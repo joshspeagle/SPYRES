@@ -18,6 +18,7 @@ use spyres_star::inlist::runner::{
     StarExtras, StarLogsOptions,
 };
 use spyres_star::io::model_io::{load_photo_bytes, write_photo_bytes};
+use spyres_star::io::photo_mesa::MesaStarPhoto;
 use spyres_star::{init_or_update_model_from_bundle, StarError, StarModel};
 
 struct TempCaseGuard {
@@ -182,17 +183,18 @@ fn test_periodic_photo_interval_digits_and_directory() {
     assert!(!custom_dir.join("x00003").exists());
     assert!(custom_dir.join("x00004").is_file());
 
-    let p2_model = load_photo_bytes(
+    let p2_model = MesaStarPhoto::decode(
         &fs::read(custom_dir.join("x00002")).expect("read x00002"),
     )
     .expect("decode x00002");
     assert_eq!(p2_model.model_number, 2);
-    let p4_model = load_photo_bytes(
+    assert_eq!(p2_model.most_recent_photo_name, "photos_custom/x00002");
+    let p4_model = MesaStarPhoto::decode(
         &fs::read(custom_dir.join("x00004")).expect("read x00004"),
     )
     .expect("decode x00004");
     assert_eq!(p4_model.model_number, 4);
-    assert_eq!(p4_model.nz, model.nz);
+    assert_eq!(usize::try_from(p4_model.nz).unwrap(), model.nz);
 }
 
 /// Termination `save_photo_when_terminate` (default vs explicit
@@ -233,10 +235,13 @@ fn test_termination_and_save_photo_number_outputs() {
     assert!(!tmp1.root.join("term_photos").join("x001").exists());
     let term_photo = tmp1.root.join("term_photos").join("x002");
     assert!(term_photo.is_file());
+    // The photo is in MESA's layout (`photo_out.f90:31-176`) and names
+    // itself (`evolve_support.f90:263, 296`).
     let loaded1 =
-        load_photo_bytes(&fs::read(&term_photo).expect("read term photo"))
+        MesaStarPhoto::decode(&fs::read(&term_photo).expect("read term photo"))
             .expect("decode term photo");
     assert_eq!(loaded1.model_number, 2);
+    assert_eq!(loaded1.most_recent_photo_name, "term_photos/x002");
 
     // 2. Explicit save_photo_filename writes directly inside case_dir
     //    (star/public/star_lib.f90:492-502, make_sdb/inlist_make_sdb:27).
@@ -265,11 +270,12 @@ fn test_termination_and_save_photo_number_outputs() {
         .expect("run named photo stage");
     assert!(tmp2.root.join("sdb.photo").is_file());
     assert!(!tmp2.root.join("photos").exists());
-    let loaded2 = load_photo_bytes(
+    let loaded2 = MesaStarPhoto::decode(
         &fs::read(tmp2.root.join("sdb.photo")).expect("read sdb.photo"),
     )
     .expect("decode sdb.photo");
     assert_eq!(loaded2.model_number, 2);
+    assert_eq!(loaded2.most_recent_photo_name, "sdb.photo");
 
     // 3. Mid-run save_photo_number writes photo at the requested step only.
     let tmp3 = TempCaseGuard::new("photo_save_num");

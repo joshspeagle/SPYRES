@@ -38,3 +38,18 @@ each ADIPLS call and reopened unnamed, so fort.15 holds the records of the last
 call, with the same irreproducible word 7.
 """
 issue = "#1654"
+
+[[masks]]
+id = "star_photo_unset_rotation_arrays"
+file = "*x[0-9]*"
+layout = "mesa_star_photo"
+photo_arrays = ["j_rot", "D_ST_start", "nu_ST_start"]
+reason = """
+With rotation_flag off, output_star_photo writes s% j_rot, s% D_ST_start and
+s% nu_ST_start (star/private/photo_out.f90:76-80) although nothing sets them:
+the first words hold heap addresses that move with address-space layout
+randomisation and the rest hold whatever the allocator left, so MESA 26.4.1's
+own photos differ from run to run. SPYRES writes 0.0 in these words. The mask
+applies only to star photos whose rotation_flag is off.
+"""
+issue = "#1673"

@@ -9,7 +9,6 @@ use crate::controls::StarError;
 use crate::io::history_cols_legacy::HistoryRow;
 use crate::io::logs_writer::{StarLogsWriter, StarStepLogExtras};
 use crate::io::model_io::write_mod_string;
-use crate::io::photo_io::try_write_photo_bytes;
 use crate::state::aux_hooks::TerminalOutputTarget;
 use crate::state::model::StarModel;
 
@@ -182,8 +181,9 @@ pub fn virial_thm_rel_err_exceeds_warn_limit(model: &StarModel) -> Option<f64> {
     }
 }
 
-/// Writes a binary `.photo` checkpoint inside `case_dir` using
-/// [`try_write_photo_bytes`], matching `star_write_photo`
+/// Writes a photo inside `case_dir` in MESA's layout
+/// ([`crate::io::photo_mesa::MesaStarPhoto`], `output_star_photo`,
+/// `star/private/photo_out.f90:31-176`), matching `star_write_photo`
 /// (`star/public/star_lib.f90:492-502`), `output`
 /// (`star/private/evolve_support.f90:243-272`), and `output_to_file`
 /// (`star/private/evolve_support.f90:275-303`).
@@ -191,12 +191,18 @@ pub fn virial_thm_rel_err_exceeds_warn_limit(model: &StarModel) -> Option<f64> {
 /// When `explicit_filename` is empty, writes
 /// `<case_dir>/<photo_directory>/<photo_restart_filename(model_number, photo_digits)>`.
 /// When `explicit_filename` is non-empty, writes `<case_dir>/<explicit_filename>`.
+/// `ctx` supplies the LOGS-writer words of the photo; its
+/// `most_recent_photo_name` is replaced by the name of this file
+/// (`evolve_support.f90:296`). An `RSP_flag` star, whose RSP block is not
+/// ported yet, still gets the SPYRES snapshot of
+/// [`crate::io::photo_io::try_write_photo_bytes`] (`#1024`).
 /// Returns `Ok(None)` if `case_dir` no longer exists (for example, when an
 /// in-memory benchmark caller already dropped its temporary staging directory).
 pub(super) fn write_photo_to_case_dir(
     model: &StarModel,
     case_dir: &Path,
     explicit_filename: &str,
+    ctx: &crate::io::photo_mesa_build::MesaPhotoContext,
 ) -> Result<Option<PathBuf>, StarError> {
     if !case_dir.exists() {
         return Ok(None);
@@ -208,6 +214,7 @@ pub(super) fn write_photo_to_case_dir(
         )));
     }
     let trimmed_explicit = explicit_filename.trim();
+    let mut mesa_name = trimmed_explicit.to_owned();
     let out_path = if trimmed_explicit.is_empty() {
         let photo_dir = model.controls.output.photo_directory.trim();
         if photo_dir.is_empty() {
@@ -226,6 +233,9 @@ pub(super) fn write_photo_to_case_dir(
             model.model_number,
             model.controls.output.photo_digits,
         )?;
+        // `trim(s% photo_directory) // '/' // trim(num_str)`
+        // (`star/private/evolve_support.f90:263`).
+        mesa_name = format!("{photo_dir}/{leaf}");
         dir_path.join(leaf)
     } else {
         let target = case_dir.join(trimmed_explicit);
@@ -241,7 +251,9 @@ pub(super) fn write_photo_to_case_dir(
         }
         target
     };
-    let bytes = try_write_photo_bytes(model)?;
+    let bytes = crate::io::photo_mesa_build::mesa_star_photo_bytes(
+        model, ctx, &mesa_name,
+    )?;
     fs::write(&out_path, bytes).map_err(|e| {
         StarError::IoError(format!(
             "failed to write photo {}: {e}",

@@ -53,6 +53,10 @@ pub struct StarLogsWriter {
     profiles_index: ProfilesIndex,
     history_interval_override: Option<usize>,
     write_profiles_override: Option<bool>,
+    /// The photo's filename words (`star/private/photo_out.f90:96-99`) as
+    /// the profile saves set them (`star/private/profile.f90:669, 706,
+    /// 1163-1184`).
+    photo_filenames: [String; 5],
 }
 
 /// Resolves the effective `history_interval` using `override_interval` when
@@ -233,6 +237,7 @@ impl StarLogsWriter {
             profiles_index,
             history_interval_override,
             write_profiles_override,
+            photo_filenames: Default::default(),
         };
         if model.job.profile_starting_model && write_profs {
             let (extra_hdr, extra_cols) = fetch_starting_profile_extras(model)?;
@@ -247,8 +252,80 @@ impl StarLogsWriter {
                 &extra_cols,
                 &ProfileEvalExtras::default(),
             )?;
+            out.note_profile_saved(model);
         }
         Ok(out)
+    }
+
+    /// Updates the photo's filename words after `do_save_profiles` wrote the
+    /// profile of `model`: `get_model_profile_filename` sets the profile,
+    /// controls and model names for the profile's slot
+    /// (`star/private/profile.f90:989, 1163-1184`), `do_profile_info` the
+    /// most recent profile (`:669`) and, with
+    /// `write_controls_info_with_profile`, the most recent controls file
+    /// (`:700-707`).
+    fn note_profile_saved(&mut self, model: &StarModel) {
+        let Some(n) = self
+            .profiles_index
+            .entries
+            .iter()
+            .find(|e| e.model_number == model.model_number)
+            .map(|e| e.profile_number)
+        else {
+            return;
+        };
+        let o = &model.controls.output;
+        let d = crate::controls::ctrls_io::ControlsUnwiredState::default();
+        let nml = |key: &str, default: &str| -> String {
+            crate::io::photo_mesa_build::namelist_string(model, key, default)
+        };
+        let dir = o.log_directory.as_str();
+        let name = |prefix: &str, suffix: &str| {
+            crate::io::photo_mesa_build::mesa_log_filename(
+                dir, prefix, n, suffix,
+            )
+        };
+        let controls_name = name(
+            &nml("controls_data_prefix", &d.controls_data_prefix),
+            &nml("controls_data_suffix", &d.controls_data_suffix),
+        );
+        let profile_name = name(
+            o.profile_data_prefix.as_str(),
+            o.profile_data_suffix.as_str(),
+        );
+        self.photo_filenames[0].clone_from(&controls_name);
+        self.photo_filenames[1] = name(
+            &nml("model_data_prefix", &d.model_data_prefix),
+            &nml("model_data_suffix", &d.model_data_suffix),
+        );
+        self.photo_filenames[2] =
+            format!("{profile_name}{}", o.profile_data_header_suffix.trim());
+        if crate::io::photo_mesa_build::namelist_bool(
+            model,
+            "write_controls_info_with_profile",
+            d.write_controls_info_with_profile,
+        ) {
+            self.photo_filenames[3] = controls_name;
+        }
+    }
+
+    /// Copies the photo words this writer owns into `ctx`: the filename
+    /// words and the history part (`star/private/photo_out.f90:96-99,
+    /// 141-157`).
+    ///
+    /// # Errors
+    /// As [`IncrementalHistoryWriter::photo_history_info`].
+    pub fn update_photo_context(
+        &self,
+        ctx: &mut crate::io::photo_mesa_build::MesaPhotoContext,
+    ) -> Result<(), StarError> {
+        ctx.filenames.clone_from(&self.photo_filenames);
+        if let Some(hw) = &self.history_writer {
+            if let Some(h) = hw.photo_history_info()? {
+                ctx.history = Some(h);
+            }
+        }
+        Ok(())
     }
 
     /// Creates a [`StarLogsWriter`] writing `history.data` directly to
@@ -284,6 +361,7 @@ impl StarLogsWriter {
             profiles_index: ProfilesIndex::default(),
             history_interval_override,
             write_profiles_override: Some(false),
+            photo_filenames: Default::default(),
         })
     }
 
@@ -557,6 +635,7 @@ impl StarLogsWriter {
                 extras.profile_columns,
                 &ProfileEvalExtras::default(),
             )?;
+            self.note_profile_saved(model);
         }
 
         if hist_due {
@@ -622,6 +701,12 @@ impl StarLogsWriter {
                 ),
             );
             write_pulse_data_sidecar(model, &out_path)?;
+            // `do_profile_info` records the file it wrote
+            // (`star/private/profile.f90:483-488, 669`).
+            self.photo_filenames[2] = format!(
+                "{fname}{}",
+                model.controls.output.profile_data_header_suffix.trim()
+            );
         }
         Ok(())
     }

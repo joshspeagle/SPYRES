@@ -10,11 +10,15 @@ issue, and the declared-artifact comparator skips exactly those words
 (``#1024``). Every other byte of the file is still compared, and the case
 table reports each mask that hid a difference.
 
-The only supported layout is ``fortran_unformatted``: a gfortran sequential
-unformatted file in which each record is a 4-byte little-endian length
-marker, the payload, and the same marker again. A mask names the number of
-``float64`` words in the records it applies to and the 1-based word to skip
-in each of them.
+Two layouts are supported. ``fortran_unformatted`` is a gfortran
+sequential unformatted file in which each record is a 4-byte little-endian
+length marker, the payload, and the same marker again; a mask names the
+number of ``float64`` words in the records it applies to and the 1-based
+word to skip in each of them. ``mesa_star_photo`` is a MESA 26.4.1 star
+photo (``output_star_photo``, ``star/private/photo_out.f90:31-176``) in that
+record format; a mask names per-zone arrays of the photo's second part
+(``photo_arrays``) and skips them only in photos written with
+``rotation_flag`` off.
 """
 
 from __future__ import annotations
@@ -28,7 +32,19 @@ import struct
 import tomllib
 from collections.abc import Sequence
 
-_LAYOUTS: frozenset[str] = frozenset({"fortran_unformatted"})
+_UNFORMATTED = "fortran_unformatted"
+_STAR_PHOTO = "mesa_star_photo"
+_LAYOUTS: frozenset[str] = frozenset({_UNFORMATTED, _STAR_PHOTO})
+# Per-zone arrays of photo part 2, in write order after `xa` and `xh`
+# (`photo_out.f90:76-80`): dq, xa(species), xh(nvar_hydro), then these.
+_PHOTO_TAIL_ARRAYS: tuple[str, ...] = (
+    "omega",
+    "j_rot",
+    "mlt_vc",
+    "conv_vel",
+    "D_ST_start",
+    "nu_ST_start",
+)
 _ISSUE_RE = re.compile(r"^#\d+$")
 _WORD_BYTES = 8
 _MARKER_BYTES = 4
@@ -41,9 +57,13 @@ class ArtifactMask:
     Attributes:
         mask_id: Short identifier reported in the case table.
         file: ``fnmatch`` pattern matched against the file name.
-        layout: File layout; only ``fortran_unformatted``.
-        record_words: Number of ``float64`` words in the records masked.
-        word: 1-based word skipped in each such record.
+        layout: ``fortran_unformatted`` or ``mesa_star_photo``.
+        record_words: Number of ``float64`` words in the records masked
+            (``fortran_unformatted``; ``0`` otherwise).
+        word: 1-based word skipped in each such record
+            (``fortran_unformatted``; ``0`` otherwise).
+        photo_arrays: Part-2 arrays skipped when ``rotation_flag`` is off
+            (``mesa_star_photo``; empty otherwise).
         reason: Why upstream's value cannot be reproduced.
         issue: Issue recording the mask (``#NNN``).
     """
@@ -55,6 +75,7 @@ class ArtifactMask:
     word: int
     reason: str
     issue: str
+    photo_arrays: tuple[str, ...] = ()
 
     def applies_to(self, relpath: str) -> bool:
         """Return whether the mask covers the file at ``relpath``."""
@@ -89,14 +110,21 @@ def load_artifact_masks(path: pathlib.Path) -> tuple[ArtifactMask, ...]:
     for idx, entry in enumerate(raw.get("masks", ())):
         where = f"{path.name} masks[{idx}]"
         try:
+            layout = str(entry["layout"])
+            photo = layout == _STAR_PHOTO
             mask = ArtifactMask(
                 mask_id=str(entry["id"]),
                 file=str(entry["file"]),
-                layout=str(entry["layout"]),
-                record_words=int(entry["record_words"]),
-                word=int(entry["word"]),
+                layout=layout,
+                record_words=0 if photo else int(entry["record_words"]),
+                word=0 if photo else int(entry["word"]),
                 reason=str(entry["reason"]).strip(),
                 issue=str(entry["issue"]),
+                photo_arrays=(
+                    tuple(str(a) for a in entry["photo_arrays"])
+                    if photo
+                    else ()
+                ),
             )
         except KeyError as exc:
             raise ValueError(f"{where}: missing key {exc}") from exc
@@ -105,7 +133,14 @@ def load_artifact_masks(path: pathlib.Path) -> tuple[ArtifactMask, ...]:
         seen.add(mask.mask_id)
         if mask.layout not in _LAYOUTS:
             raise ValueError(f"{where}: unknown layout {mask.layout!r}")
-        if mask.record_words < 1 or not 1 <= mask.word <= mask.record_words:
+        if mask.layout == _STAR_PHOTO:
+            bad = [a for a in mask.photo_arrays if a not in _PHOTO_TAIL_ARRAYS]
+            if not mask.photo_arrays or bad:
+                raise ValueError(
+                    f"{where}: photo_arrays must name some of "
+                    f"{list(_PHOTO_TAIL_ARRAYS)}, got {list(mask.photo_arrays)}"
+                )
+        elif mask.record_words < 1 or not 1 <= mask.word <= mask.record_words:
             raise ValueError(
                 f"{where}: word {mask.word} outside records of "
                 f"{mask.record_words} words"
@@ -140,6 +175,47 @@ def _records(data: bytes) -> list[tuple[int, int]] | None:
     return out
 
 
+def _photo_word_ranges(
+    data: bytes,
+    recs: list[tuple[int, int]],
+    arrays: Sequence[str],
+) -> tuple[int, list[tuple[int, int]]] | None:
+    """Locate ``arrays`` in a MESA star photo written with rotation off.
+
+    Returns the index of the part-2 record and the ``[lo, hi)`` byte ranges
+    of the named arrays inside its payload, ``([], ...)`` when
+    ``rotation_flag`` is on, or ``None`` when ``data`` is not a version-17
+    star photo. Part 1 (``photo_out.f90:51-72``) holds ``initial_z``,
+    ``total_num_solver_iterations``, ``nz``, ``nvar_hydro``, ``nvar_chem``,
+    ``nvar_total``, then the logicals ``v_flag, u_flag, rotation_flag, ...``
+    and, after the 11 logicals, ``species``.
+    """
+    if len(recs) < 6:
+        return None
+    lengths = [n for _, n in recs[:5]]
+    if lengths[0] != 4 or lengths[1] != 4 or lengths[4] != 4:
+        return None
+    (version,) = struct.unpack_from("<i", data, recs[0][0])
+    (part1,) = struct.unpack_from("<i", data, recs[1][0])
+    (part2,) = struct.unpack_from("<i", data, recs[4][0])
+    if (version, part1, part2) != (17, 1, 2) or lengths[2] < 76:
+        return None
+    body = recs[2][0]
+    nz, nvar_hydro = struct.unpack_from("<2i", data, body + 12)
+    (rotation_flag,) = struct.unpack_from("<i", data, body + 36)
+    (species,) = struct.unpack_from("<i", data, body + 72)
+    if rotation_flag != 0:
+        return 5, []
+    tail0 = nz * (1 + species + nvar_hydro)
+    ranges = []
+    for name in arrays:
+        lo = (tail0 + _PHOTO_TAIL_ARRAYS.index(name) * nz) * _WORD_BYTES
+        ranges.append((lo, lo + nz * _WORD_BYTES))
+    if ranges and max(hi for _, hi in ranges) > recs[5][1]:
+        return None
+    return 5, ranges
+
+
 def equal_under_masks(
     relpath: str,
     ref_bytes: bytes,
@@ -168,10 +244,34 @@ def equal_under_masks(
     if ref_recs is None or ref_recs != run_recs:
         return None
     hidden: collections.Counter[str] = collections.Counter()
-    for start, length in ref_recs:
+    photo_ranges: dict[str, tuple[int, list[tuple[int, int]]]] = {}
+    for mask in active:
+        if mask.layout != _STAR_PHOTO:
+            continue
+        # A file the pattern matches that is not a star photo (a binary
+        # photo, say) is compared without this mask.
+        loc = _photo_word_ranges(ref_bytes, ref_recs, mask.photo_arrays)
+        if loc is not None:
+            photo_ranges[mask.mask_id] = loc
+    for irec, (start, length) in enumerate(ref_recs):
         ref_rec = bytearray(ref_bytes[start : start + length])
         run_rec = bytearray(run_bytes[start : start + length])
         for mask in active:
+            if mask.layout == _STAR_PHOTO:
+                if mask.mask_id not in photo_ranges:
+                    continue
+                rec_idx, ranges = photo_ranges[mask.mask_id]
+                if irec != rec_idx:
+                    continue
+                for lo, hi in ranges:
+                    for w in range(lo, hi, _WORD_BYTES):
+                        if (
+                            ref_rec[w : w + _WORD_BYTES]
+                            != run_rec[w : w + _WORD_BYTES]
+                        ):
+                            hidden[mask.mask_id] += 1
+                    run_rec[lo:hi] = ref_rec[lo:hi]
+                continue
             if length != mask.record_words * _WORD_BYTES:
                 continue
             lo = (mask.word - 1) * _WORD_BYTES

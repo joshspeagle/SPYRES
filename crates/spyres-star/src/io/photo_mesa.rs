@@ -449,8 +449,9 @@ impl MesaStarPhoto {
         let nz = usize::try_from(self.nz).unwrap_or(usize::MAX);
         let sp = usize::try_from(self.species).unwrap_or(usize::MAX);
         let nvh = usize::try_from(self.nvar_hydro).unwrap_or(usize::MAX);
-        let nh = usize::try_from(self.number_of_history_columns)
-            .unwrap_or(usize::MAX);
+        // `-1` before the first history evaluation (`init.f90:581`) writes
+        // no flags or names, like `0` (`photo_out.f90:152`).
+        let nh = usize::try_from(self.number_of_history_columns).unwrap_or(0);
         let checks: [(&str, usize, usize); 15] = [
             ("dq", self.dq.len(), nz),
             ("xa", self.xa.len(), sp.saturating_mul(nz)),
@@ -688,7 +689,9 @@ fn decode_inner(bytes: &[u8]) -> Result<MesaStarPhoto, String> {
     p.model_number_of_history_values = r.int()?;
     p.need_to_set_history_names_etc = r.logical()?;
     r.end_record()?;
-    let nh = to_usize(p.number_of_history_columns, "history columns")?;
+    // `-1` before the first history evaluation (`init.f90:581`) reads no
+    // flags or names (`photo_in.f90:253`).
+    let nh = usize::try_from(p.number_of_history_columns).unwrap_or(0);
     if nh > 0 {
         p.history_value_is_integer = r.next_record()?.logicals(nh)?;
         r.end_record()?;

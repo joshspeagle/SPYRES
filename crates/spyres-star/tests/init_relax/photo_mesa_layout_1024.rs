@@ -60,3 +60,41 @@ fn mesa_star_photo_decode_rejects_truncation_and_wrong_version() {
     bad[4] = 16;
     assert!(MesaStarPhoto::decode(&bad).is_err());
 }
+
+/// Every `history_column_spec` code below the first offset in MESA's photos
+/// is the `star_history_def` id of the column it names, and every
+/// `set_var_info` index agrees with the photo's flags
+/// (`star/private/history_specs.f90:30-66`, `star/private/alloc.f90:
+/// 2301-2437`).
+#[test]
+fn history_spec_codes_and_var_indices_match_mesa_photos() {
+    use spyres_star::io::history::specs::HistoryColumnSpec;
+    use spyres_star::io::photo_mesa_build::{
+        history_spec_code, mesa_var_indices,
+    };
+    use spyres_star::io::star_history_def::{
+        history_column_names_init, HISTORY_COLUMNS,
+    };
+    let reg = history_column_names_init().unwrap();
+    for bytes in [IRRADIATED_PLANET_X084, RSP_BEP_X255] {
+        let p = MesaStarPhoto::decode(bytes).unwrap();
+        let spec = p.history_column_spec.as_ref().unwrap();
+        let mut checked = 0;
+        for (code, name) in spec.iter().zip(&p.history_names) {
+            let Some(&(_, sname)) =
+                HISTORY_COLUMNS.iter().find(|(_, n)| *n == name.as_str())
+            else {
+                continue;
+            };
+            let ours =
+                history_spec_code(&HistoryColumnSpec::Scalar(sname), &reg);
+            assert_eq!(ours, Some(*code), "history column {name}");
+            checked += 1;
+        }
+        assert!(checked > 40, "only {checked} scalar columns checked");
+        let f = p.flags;
+        let (idx, nvar) = mesa_var_indices(f[0], f[1], f[5], f[4], f[3], f[6]);
+        assert_eq!(idx, p.var_indices);
+        assert_eq!(nvar, p.nvar_hydro);
+    }
+}
