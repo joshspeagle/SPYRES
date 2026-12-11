@@ -6,11 +6,11 @@ use spyres_chem::NuclideCatalog;
 use spyres_const::{AMU, CLIGHT, KERG, LN10, M_SUN, R_SUN, SECDAY};
 
 use super::core_masses::{
-    eval_core_infall_and_rebound_cms, eval_min_gamma1,
-    eval_phase_of_evolution_checked, get_ejecta_mass, get_remnant_mass,
-    get_shock_mass_msun, PHASE_C_BURN, PHASE_HE_BURN, PHASE_IAMS,
-    PHASE_NE_BURN, PHASE_O_BURN, PHASE_PREMS, PHASE_SI_BURN, PHASE_TACHEB,
-    PHASE_TAMS, PHASE_TP_AGB, PHASE_WDCS, PHASE_ZACHEB, PHASE_ZAMS,
+    eval_min_gamma1, eval_phase_of_evolution_checked, get_ejecta_mass,
+    get_remnant_mass, get_shock_mass_msun, PHASE_C_BURN, PHASE_HE_BURN,
+    PHASE_IAMS, PHASE_NE_BURN, PHASE_O_BURN, PHASE_PREMS, PHASE_SI_BURN,
+    PHASE_TACHEB, PHASE_TAMS, PHASE_TP_AGB, PHASE_WDCS, PHASE_ZACHEB,
+    PHASE_ZAMS,
 };
 use crate::controls::StarError;
 use crate::io::history_cols_legacy::HistoryRow;
@@ -332,8 +332,10 @@ fn eval_check_limits_core(
         }
     }
 
+    // `s% fe_core_infall`, `s% non_fe_core_infall`, `s% non_fe_core_rebound`
+    // as `do_report` stored them (`star/private/report.f90:376-436`).
     let (fe_core_infall, non_fe_core_infall, non_fe_core_rebound) =
-        eval_core_infall_and_rebound_cms(model, &ctx.cores);
+        model.aux.step_hist.core_infall_rebound_cms;
 
     // --- Pre-cascade checks (`do_one_utils.f90:713-745`) ---
     if ts.max_abs_rel_run_e_err > 0.0
