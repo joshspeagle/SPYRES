@@ -18,11 +18,8 @@ use crate::lapack::{
     aux, blas, gtsv, lu, svd, zaux, zblas, zlu, zsvd, LapackError,
 };
 use crate::{GyreError, GyreNumError};
-<<<<<<< HEAD
-use spyres_mtx::zlapack_unwired as zlapack;
-=======
 use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
->>>>>>> origin/1606-r2h-strict-nan-bits
+use spyres_mtx::zlapack_unwired as zlapack;
 
 /// An element type of GYRE's templated matrices.
 pub trait Scalar: Copy + Debug + PartialEq {
@@ -295,7 +292,7 @@ impl Scalar for f64 {
         f_div_mesa(self, r)
     }
     fn div(self, b: Self) -> Self {
-        self / b
+        f_div_mesa(self, b)
     }
     fn abs_m(self) -> f64 {
         self.abs()
