@@ -139,7 +139,13 @@ impl<const N: usize> RealScalar for DualOrder1<N> {
     fn log10(self) -> Self {
         // `colors/private/{bolometric.f90:106, synthetic.f90:111}` omit `use math_lib` (#198).
         let z_val = spyres_math::libm_log10(self.val);
-        let z_d1x = spyres_const::ILN10 * spyres_math::powm1(self.val);
+        // `d log10(x)/dx = (1/ln 10) * x**(-1)`, text order (no Fortran
+        // object: MESA colors has no derivatives), routed so a `NaN`
+        // carries the x86 bits on every host (#1606).
+        let z_d1x = spyres_math::f_mul_mesa(
+            spyres_const::ILN10,
+            spyres_math::powm1(self.val),
+        );
         self.make_unary_operator(z_val, z_d1x)
     }
     #[inline]

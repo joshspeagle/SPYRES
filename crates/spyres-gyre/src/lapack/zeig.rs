@@ -16,6 +16,7 @@ use super::zsvd::zungqr;
 use super::{dlamch, ix, lsame, LapackError};
 use crate::crmath;
 use crate::fcomplex::Cplx;
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa};
 
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
 const ONE: Cplx = Cplx::new(1.0, 0.0);
@@ -32,9 +33,11 @@ fn unported(routine: &'static str, lines: &'static str) -> LapackError {
     LapackError::UnportedPath { routine, lines }
 }
 
+/// `CABS2` of `ZLATRS`: the real-part term is the `addsd` destination
+/// (`zlatrs.o:0x2ae`, `:0x7ed`, SDK `liblapack.a`, #1606).
 #[inline]
 fn cabs2(z: Cplx) -> f64 {
-    (z.re / 2.0).abs() + (z.im / 2.0).abs()
+    f_add_mesa((z.re / 2.0).abs(), (z.im / 2.0).abs())
 }
 
 /// Output of [`zgeev`].
@@ -602,11 +605,7 @@ pub fn zunghr(
 /// `ZLAHQR` (`SRC/zlahqr.f`, SDK CRMATH build with `abs_c_dp` and
 /// `sqrt_c_dp`): complex single-shift QR algorithm on upper Hessenberg `H`.
 /// Returns `INFO`.
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::float_cmp,
-    clippy::too_many_lines
-)]
+#[allow(clippy::cast_precision_loss, clippy::float_cmp, clippy::too_many_lines)]
 pub fn zlahqr(
     wantt: bool,
     wantz: bool,
@@ -751,7 +750,8 @@ pub fn zlahqr(
                     s = fmax(s, sx);
                     let xs = x.div_real(s);
                     let us = u.div_real(s);
-                    let mut y = Cplx::real_mul(s, crmath::sqrt_c(xs * xs + us * us));
+                    let mut y =
+                        Cplx::real_mul(s, crmath::sqrt_c(xs * xs + us * us));
                     if sx > 0.0 {
                         let xsx = x.div_real(sx);
                         if xsx.re * y.re + xsx.im * y.im < 0.0 {
@@ -816,7 +816,8 @@ pub fn zlahqr(
                     let sum = t1 * h[ix(j, k, ldh)]
                         + Cplx::real_mul(t2, h[ix(j, k + 1, ldh)]);
                     h[ix(j, k, ldh)] = h[ix(j, k, ldh)] - sum;
-                    h[ix(j, k + 1, ldh)] = h[ix(j, k + 1, ldh)] - sum * v2.conj();
+                    h[ix(j, k + 1, ldh)] =
+                        h[ix(j, k + 1, ldh)] - sum * v2.conj();
                 }
                 if wantz {
                     for j in iloz..=ihiz {
@@ -832,7 +833,8 @@ pub fn zlahqr(
                     temp = temp.div_real(crmath::abs_c(temp));
                     h[ix(m + 1, m, ldh)] = h[ix(m + 1, m, ldh)] * temp.conj();
                     if m + 2 <= i {
-                        h[ix(m + 2, m + 1, ldh)] = h[ix(m + 2, m + 1, ldh)] * temp;
+                        h[ix(m + 2, m + 1, ldh)] =
+                            h[ix(m + 2, m + 1, ldh)] * temp;
                     }
                     for j in m..=i {
                         if j != m + 1 {
@@ -950,7 +952,13 @@ pub fn zhseqr(
         zcopy(ilo - 1, h, ldh + 1, w, 1);
     }
     if ihi < n {
-        zcopy(n - ihi, &h[ix(ihi + 1, ihi + 1, ldh)..], ldh + 1, &mut w[ihi..], 1);
+        zcopy(
+            n - ihi,
+            &h[ix(ihi + 1, ihi + 1, ldh)..],
+            ldh + 1,
+            &mut w[ihi..],
+            1,
+        );
     }
     if initz {
         zlaset(b'A', n, n, ZERO, ONE, z, ldz);
@@ -975,11 +983,7 @@ pub fn zhseqr(
 /// # Errors
 ///
 /// [`LapackError::IllegalArgument`] on invalid options or dimensions.
-#[allow(
-    clippy::too_many_lines,
-    clippy::float_cmp,
-    clippy::cast_precision_loss
-)]
+#[allow(clippy::too_many_lines, clippy::float_cmp, clippy::cast_precision_loss)]
 pub fn zlatrs(
     uplo: u8,
     trans: u8,
@@ -1048,7 +1052,10 @@ pub fn zlatrs(
                 for i in 1..j {
                     tmax = fmax(
                         tmax,
-                        fmax(a[ix(i, j, lda)].re.abs(), a[ix(i, j, lda)].im.abs()),
+                        fmax(
+                            a[ix(i, j, lda)].re.abs(),
+                            a[ix(i, j, lda)].im.abs(),
+                        ),
                     );
                 }
             }
@@ -1057,7 +1064,10 @@ pub fn zlatrs(
                 for i in j + 1..=n {
                     tmax = fmax(
                         tmax,
-                        fmax(a[ix(i, j, lda)].re.abs(), a[ix(i, j, lda)].im.abs()),
+                        fmax(
+                            a[ix(i, j, lda)].re.abs(),
+                            a[ix(i, j, lda)].im.abs(),
+                        ),
                     );
                 }
             }
@@ -1072,11 +1082,21 @@ pub fn zlatrs(
                     cnorm[j - 1] = 0.0;
                     if upper {
                         for i in 1..j {
-                            cnorm[j - 1] += tscal * cabs2(a[ix(i, j, lda)]);
+                            // `zlatrs.o:0x7f1-0x7f5`, `:0x1ab2-0x1ab6`:
+                            // `CABS2*TSCAL`, then `CNORM + term` (#1606).
+                            cnorm[j - 1] = f_add_mesa(
+                                cnorm[j - 1],
+                                f_mul_mesa(cabs2(a[ix(i, j, lda)]), tscal),
+                            );
                         }
                     } else {
                         for i in j + 1..=n {
-                            cnorm[j - 1] += tscal * cabs2(a[ix(i, j, lda)]);
+                            // `zlatrs.o:0x7f1-0x7f5`, `:0x1ab2-0x1ab6`:
+                            // `CABS2*TSCAL`, then `CNORM + term` (#1606).
+                            cnorm[j - 1] = f_add_mesa(
+                                cnorm[j - 1],
+                                f_mul_mesa(cabs2(a[ix(i, j, lda)]), tscal),
+                            );
                         }
                     }
                     tscal *= 0.5;
@@ -1122,33 +1142,46 @@ pub fn zlatrs(
         grow = 0.0;
     } else if notran {
         if nounit {
-            grow = 0.5 / fmax(xbnd, smlnum);
+            // `MAX(XBND, SMLNUM)` keeps SMLNUM as the `maxsd` destination
+            // (`zlatrs.o:0x1290`, `:0x1535`), so a NaN XBND passes through.
+            grow = f_div_mesa(0.5, fmax(smlnum, xbnd));
             xbnd = grow;
             let mut j = jfirst as isize;
             let end = jlast as isize;
+            let mut left_early = false;
             while (jstep > 0 && j <= end) || (jstep < 0 && j >= end) {
                 if grow <= smlnum {
+                    // zlatrs.f:472 (`GO TO 60` skips `GROW = XBND`)
+                    left_early = true;
                     break;
                 }
                 let ju = j.cast_unsigned();
                 let tjj = dcabs1(a[ix(ju, ju, lda)]);
                 if tjj >= smlnum {
-                    xbnd = fmin(xbnd, fmin(1.0, tjj) * grow);
+                    // `zlatrs.o:0x1329-0x1333`
+                    xbnd = fmin(xbnd, f_mul_mesa(fmin(1.0, tjj), grow));
                 } else {
                     xbnd = 0.0;
                 }
-                if tjj + cnorm[ju - 1] >= smlnum {
-                    grow *= tjj / (tjj + cnorm[ju - 1]);
+                // `zlatrs.o:0x133e-0x1353`: CNORM(J) is the `addsd`
+                // destination, then `GROW*(TJJ/sum)` (#1606).
+                let sum = f_add_mesa(cnorm[ju - 1], tjj);
+                if sum >= smlnum {
+                    grow = f_mul_mesa(grow, f_div_mesa(tjj, sum));
                 } else {
                     grow = 0.0;
                 }
                 j += jstep;
             }
-            if grow > smlnum {
+            // zlatrs.f:501: reached only when the loop runs to its end
+            // (`zlatrs.o:0x2af4`).
+            if !left_early {
                 grow = xbnd;
             }
         } else {
-            grow = fmin(1.0, 0.5 / fmax(xbnd, smlnum));
+            // `zlatrs.o:0x13c7`/`0x14f4` (SMLNUM the `maxsd` destination)
+            // and `:0x2ca5`/`0x2927` (ONE the `minsd` destination).
+            grow = fmin(1.0, f_div_mesa(0.5, fmax(smlnum, xbnd)));
             let mut j = jfirst as isize;
             let end = jlast as isize;
             while (jstep > 0 && j <= end) || (jstep < 0 && j >= end) {
@@ -1156,35 +1189,50 @@ pub fn zlatrs(
                     break;
                 }
                 let ju = j.cast_unsigned();
-                grow *= 1.0 / (1.0 + cnorm[ju - 1]);
+                // `zlatrs.o:0x2980-0x29a0`
+                grow = f_mul_mesa(
+                    grow,
+                    f_div_mesa(1.0, f_add_mesa(1.0, cnorm[ju - 1])),
+                );
                 j += jstep;
             }
         }
     } else if nounit {
-        grow = 0.5 / fmax(xbnd, smlnum);
+        // `zlatrs.o:0x13c7` (SMLNUM the `maxsd` destination, #1606)
+        grow = f_div_mesa(0.5, fmax(smlnum, xbnd));
         xbnd = grow;
         let mut j = jfirst as isize;
         let end = jlast as isize;
+        let mut left_early = false;
         while (jstep > 0 && j <= end) || (jstep < 0 && j >= end) {
             if grow <= smlnum {
+                // zlatrs.f:556 (`GO TO 90` skips `GROW = MIN(GROW, XBND)`)
+                left_early = true;
                 break;
             }
             let ju = j.cast_unsigned();
-            let xj = 1.0 + cnorm[ju - 1];
-            grow = fmin(grow, xbnd / xj);
+            // `zlatrs.o:0x148e-0x14b8`
+            let xj = f_add_mesa(1.0, cnorm[ju - 1]);
+            grow = fmin(grow, f_div_mesa(xbnd, xj));
             let tjj = dcabs1(a[ix(ju, ju, lda)]);
             if tjj >= smlnum {
                 if xj > tjj {
-                    xbnd *= tjj / xj;
+                    // `zlatrs.o:0x145e-0x1462`
+                    xbnd = f_mul_mesa(xbnd, f_div_mesa(tjj, xj));
                 }
             } else {
                 xbnd = 0.0;
             }
             j += jstep;
         }
-        grow = fmin(grow, xbnd);
+        if !left_early {
+            // zlatrs.f:579, XBND the `minsd` destination (`zlatrs.o:0x1b2a`)
+            grow = fmin(xbnd, grow);
+        }
     } else {
-        grow = fmin(1.0, 0.5 / fmax(xbnd, smlnum));
+        // `zlatrs.o:0x13c7`/`0x14f4` (SMLNUM the `maxsd` destination) and
+        // `:0x2c81`/`0x27d9` (HALF/MAX the `minsd` destination, #1606).
+        grow = fmin(f_div_mesa(0.5, fmax(smlnum, xbnd)), 1.0);
         let mut j = jfirst as isize;
         let end = jlast as isize;
         while (jstep > 0 && j <= end) || (jstep < 0 && j >= end) {
@@ -1192,7 +1240,8 @@ pub fn zlatrs(
                 break;
             }
             let ju = j.cast_unsigned();
-            grow /= 1.0 + cnorm[ju - 1];
+            // `zlatrs.o:0x2840-0x2854`
+            grow = f_div_mesa(grow, f_add_mesa(1.0, cnorm[ju - 1]));
             j += jstep;
         }
     }
@@ -1207,6 +1256,10 @@ pub fn zlatrs(
         } else {
             xmax *= 2.0;
         }
+        // SCALE*REC keeps SCALE and XMAX*REC keeps REC as the `mulsd`
+        // destination (`zlatrs.o:0x173d-0x1741`, `:0x1c2a-0x1c2e`,
+        // `:0x1e27-0x1e31`), SCALE*HALF keeps HALF (`:0x1697`) and REC*HALF
+        // keeps REC (`:0x1840`, `:0xe40`) (#1606).
         let mut j = jfirst as isize;
         let end = jlast as isize;
         if notran {
@@ -1227,10 +1280,10 @@ pub fn zlatrs(
                     let tjj = dcabs1(tjjs);
                     if tjj > smlnum {
                         if tjj < 1.0 && xj > tjj * bignum {
-                            let rec = 1.0 / xj;
+                            let rec = f_div_mesa(1.0, xj);
                             zdscal(n, rec, x, 1);
-                            scale *= rec;
-                            xmax *= rec;
+                            scale = f_mul_mesa(scale, rec);
+                            xmax = f_mul_mesa(rec, xmax);
                         }
                         x[ju - 1] = zladiv(x[ju - 1], tjjs);
                         xj = dcabs1(x[ju - 1]);
@@ -1241,8 +1294,8 @@ pub fn zlatrs(
                                 rec /= cnorm[ju - 1];
                             }
                             zdscal(n, rec, x, 1);
-                            scale *= rec;
-                            xmax *= rec;
+                            scale = f_mul_mesa(scale, rec);
+                            xmax = f_mul_mesa(rec, xmax);
                         }
                         x[ju - 1] = zladiv(x[ju - 1], tjjs);
                         xj = dcabs1(x[ju - 1]);
@@ -1257,20 +1310,21 @@ pub fn zlatrs(
                     }
                 }
                 if xj > 1.0 {
-                    let mut rec = 1.0 / xj;
+                    let mut rec = f_div_mesa(1.0, xj);
                     if cnorm[ju - 1] > (bignum - xmax) * rec {
-                        rec *= 0.5;
+                        rec = f_mul_mesa(rec, 0.5);
                         zdscal(n, rec, x, 1);
-                        scale *= rec;
+                        scale = f_mul_mesa(scale, rec);
                     }
                 } else if xj * cnorm[ju - 1] > (bignum - xmax) {
                     zdscal(n, 0.5, x, 1);
-                    scale *= 0.5;
+                    scale = f_mul_mesa(0.5, scale);
                 }
                 if upper {
                     if ju > 1 {
                         let za = -Cplx::real_mul(tscal, x[ju - 1]);
-                        let col = a[ix(1, ju, lda)..ix(ju - 1, ju, lda) + 1].to_vec();
+                        let col =
+                            a[ix(1, ju, lda)..ix(ju - 1, ju, lda) + 1].to_vec();
                         zaxpy(ju - 1, za, &col, 1, x, 1);
                         let i = izamax(ju - 1, x, 1);
                         xmax = dcabs1(x[i - 1]);
@@ -1295,7 +1349,8 @@ pub fn zlatrs(
                 let ju = j.cast_unsigned();
                 let mut xj = dcabs1(x[ju - 1]);
                 let mut uscal = Cplx::from_real(tscal);
-                let mut rec = 1.0 / fmax(xmax, 1.0);
+                // `zlatrs.o:0x116a-0x1178`: ONE is the `maxsd` destination.
+                let mut rec = f_div_mesa(1.0, fmax(1.0, xmax));
                 let mut tjjs = if nounit {
                     let d = if tran_t {
                         a[ix(ju, ju, lda)]
@@ -1307,16 +1362,17 @@ pub fn zlatrs(
                     Cplx::from_real(tscal)
                 };
                 if cnorm[ju - 1] > (bignum - xj) * rec {
-                    rec *= 0.5;
+                    rec = f_mul_mesa(rec, 0.5);
                     let tjj = dcabs1(tjjs);
                     if tjj > 1.0 {
-                        rec = fmin(1.0, rec * tjj);
+                        // `zlatrs.o:0xece-0xee2`: REC*TJJ is the `minsd` destination.
+                        rec = fmin(f_mul_mesa(rec, tjj), 1.0);
                         uscal = zladiv(uscal, tjjs);
                     }
                     if rec < 1.0 {
                         zdscal(n, rec, x, 1);
-                        scale *= rec;
-                        xmax *= rec;
+                        scale = f_mul_mesa(scale, rec);
+                        xmax = f_mul_mesa(rec, xmax);
                     }
                 }
                 let mut csumj = ZERO;
@@ -1386,18 +1442,18 @@ pub fn zlatrs(
                         let tjj = dcabs1(tjjs);
                         if tjj > smlnum {
                             if tjj < 1.0 && xj > tjj * bignum {
-                                let rec = 1.0 / xj;
+                                let rec = f_div_mesa(1.0, xj);
                                 zdscal(n, rec, x, 1);
-                                scale *= rec;
-                                xmax *= rec;
+                                scale = f_mul_mesa(scale, rec);
+                                xmax = f_mul_mesa(rec, xmax);
                             }
                             x[ju - 1] = zladiv(x[ju - 1], tjjs);
                         } else if tjj > 0.0 {
                             if xj > tjj * bignum {
                                 let rec = (tjj * bignum) / xj;
                                 zdscal(n, rec, x, 1);
-                                scale *= rec;
-                                xmax *= rec;
+                                scale = f_mul_mesa(scale, rec);
+                                xmax = f_mul_mesa(rec, xmax);
                             }
                             x[ju - 1] = zladiv(x[ju - 1], tjjs);
                         } else {
@@ -1412,11 +1468,12 @@ pub fn zlatrs(
                 } else {
                     x[ju - 1] = zladiv(x[ju - 1], tjjs) - csumj;
                 }
-                xmax = fmax(xmax, dcabs1(x[ju - 1]));
+                // `zlatrs.o:0x10dc`: CABS1(X(J)) is the `maxsd` destination.
+                xmax = fmax(dcabs1(x[ju - 1]), xmax);
                 j += jstep;
             }
         }
-        scale /= tscal;
+        scale = f_div_mesa(scale, tscal);
     }
 
     if tscal != 1.0 {
@@ -1856,7 +1913,9 @@ pub fn zgeev(
         side = b'L';
         zlacpy(b'L', n, n, a, lda, vl, ldvl);
         zunghr(n, ilo, ihi, vl, ldvl, &tau, lw_hrd)?;
-        (_, info) = zhseqr(b'S', b'V', n, ilo, ihi, a, lda, &mut w, vl, ldvl, lw_hseqr)?;
+        (_, info) = zhseqr(
+            b'S', b'V', n, ilo, ihi, a, lda, &mut w, vl, ldvl, lw_hseqr,
+        )?;
         if wantvr {
             zlacpy(b'F', n, n, vl, ldvl, vr, ldvr);
         }
@@ -1864,10 +1923,14 @@ pub fn zgeev(
         side = b'R';
         zlacpy(b'L', n, n, a, lda, vr, ldvr);
         zunghr(n, ilo, ihi, vr, ldvr, &tau, lw_hrd)?;
-        (_, info) = zhseqr(b'S', b'V', n, ilo, ihi, a, lda, &mut w, vr, ldvr, lw_hseqr)?;
+        (_, info) = zhseqr(
+            b'S', b'V', n, ilo, ihi, a, lda, &mut w, vr, ldvr, lw_hseqr,
+        )?;
     } else {
         side = b'N';
-        (_, info) = zhseqr(b'E', b'N', n, ilo, ihi, a, lda, &mut w, vr, ldvr, lw_hseqr)?;
+        (_, info) = zhseqr(
+            b'E', b'N', n, ilo, ihi, a, lda, &mut w, vr, ldvr, lw_hseqr,
+        )?;
     }
     let eff_side = if wantvl && wantvr { b'B' } else { side };
 
@@ -1891,14 +1954,7 @@ pub fn zgeev(
     }
 
     if scalea {
-        zlascl_g(
-            cscale,
-            anrm,
-            n - info,
-            1,
-            &mut w[info..],
-            (n - info).max(1),
-        )?;
+        zlascl_g(cscale, anrm, n - info, 1, &mut w[info..], (n - info).max(1))?;
         if info > 0 && ilo > 1 {
             zlascl_g(cscale, anrm, ilo - 1, 1, &mut w, n)?;
         }

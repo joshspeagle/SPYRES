@@ -51,21 +51,34 @@ pub fn chi_info<T: IonScalar>(
     let c_chi = T::from_f64(1.987e-4);
     let offset = T::from_f64(-8.392);
     let one_half = T::from_f64(1.5);
-    let log_z_over_a = (z1 / a1).log10();
+    // Operand order (`dst` first) from `mod_ionization.o` `chi_info`
+    // (0xfd0-0x10fb), so created and meeting NaNs carry x86 bits on every
+    // host (#1606).
+    let log_z_over_a = z1.div_strict(a1).log10(); // :fff
     let quiet_nan =
         |v: f64| T::from_f64(f64::from_bits(v.to_bits() | (1_u64 << 51)));
     let chi = if t.val().is_nan() {
         // Match `mod_ionization.o:1074` (`mulsd %xmm2, %xmm0` with `t` in dst).
         quiet_nan(t.val())
     } else {
-        c_chi * t * (offset - log10_rho + one_half * log10_t - log_z_over_a)
+        // :1013 `t*1.987d-4`, :fe8 `1.5d0*log_T`, :102f, :1034, :1064, :1074.
+        t.mul_strict(c_chi).mul_strict(
+            one_half
+                .mul_strict(log10_t)
+                .add_strict(offset.sub_strict(log10_rho))
+                .sub_strict(log_z_over_a),
+        )
     };
 
     let c0 = if rho.val().is_nan() {
         // Match `mod_ionization.o:108d` (`((1.085e-4 * rho) * t) / a1`, left-to-right dst).
         quiet_nan(rho.val())
     } else {
-        T::from_f64(1.085e-4) * rho * t / a1
+        // :108d, :1091, :1099.
+        T::from_f64(1.085e-4)
+            .mul_strict(rho)
+            .mul_strict(t)
+            .div_strict(a1)
     };
     let c1 = if z1.val().is_nan() {
         quiet_nan(z1.val())
@@ -73,16 +86,21 @@ pub fn chi_info<T: IonScalar>(
         // Match `mod_ionization.o:10ba,10c8` (`((z1*z1 + z1) * rho) / (t * a1)` dst).
         quiet_nan(rho.val())
     } else {
-        T::from_f64(1.617e4).mul_strict(
-            rho.mul_strict(z1.mul_strict(z1).add_strict(z1))
-                .div_strict(t.mul_strict(a1))
-                .sqrt(),
-        )
+        // :10aa, :10ae, :10ba, :1095, :10c8, :10d2, :10d6.
+        z1.mul_strict(z1)
+            .add_strict(z1)
+            .mul_strict(rho)
+            .div_strict(t.mul_strict(a1))
+            .sqrt()
+            .mul_strict(T::from_f64(1.617e4))
     };
     let c2 = if rho.val().is_nan() {
         quiet_nan(rho.val())
     } else {
-        T::from_f64(29.38) * z1 * (rho / a1).powf(ONE_THIRD)
+        // :10be `rho/a1`, :10b2 `z1*29.38d0`, :10e7 `pow(...)*(z1*29.38d0)`.
+        rho.div_strict(a1)
+            .powf(ONE_THIRD)
+            .mul_strict(z1.mul_strict(T::from_f64(29.38)))
     };
     (chi, c0, c1, c2)
 }
@@ -101,9 +119,16 @@ pub fn chi_effective<T: IonScalar>(
     z1: T,
     z2: T,
 ) -> T {
-    let term1 = c0 / ((z2 * z2) * z2);
-    let branch_a = c1 * z2;
-    let branch_b = c2 * ((z2 / z1).powf(TWO_THIRDS) + T::from_f64(0.6));
+    // Operand order (`dst` first) from `mod_ionization.o` `chi_effective`
+    // (0xf40-0xfca), so created and meeting NaNs carry x86 bits on every
+    // host (#1606).
+    let term1 = c0.div_strict(z2.mul_strict(z2).mul_strict(z2)); // :fab-:fb8
+    let branch_a = z2.mul_strict(c1); // :f72
+    let branch_b = z2 // :f6d, :f93, :f9b
+        .div_strict(z1)
+        .powf(TWO_THIRDS)
+        .add_strict(T::from_f64(0.6))
+        .mul_strict(c2);
     // Matches `mod_ionization.o:fa5` (`minsd branch_a, branch_b` = `f_min_mesa(branch_b, branch_a)`):
     // propagates `branch_a` on NaN or ties, swallowing `branch_b = NaN` (#1148).
     let dep = if branch_b.val() < branch_a.val() {
@@ -111,7 +136,7 @@ pub fn chi_effective<T: IonScalar>(
     } else {
         branch_a
     };
-    dep + (term1 + chi)
+    dep.add_strict(term1.add_strict(chi)) // :fbc, :fc6
 }
 
 /// Compute the whole-number typical ionic charge $Z_{\mathrm{typ}} \in

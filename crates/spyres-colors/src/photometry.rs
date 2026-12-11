@@ -39,6 +39,107 @@ fn cleaned_flux_at<T: RealScalar>(
     }
 }
 
+/// `fluxes(i) * filter_on_sed_grid(i)` as `calculate_synthetic` compiles
+/// `convolved_flux = fluxes*filter_on_sed_grid` (`synthetic.f90:66`): for
+/// `n <= 3` a scalar loop (`synthetic.o:0x2920`) and otherwise a paired
+/// loop (`0x1740-0x1756`), both with the flux as destination, except the odd
+/// last element of the paired loop (`0x1784-0x178b`), whose destination is
+/// the filter value (#1606).
+#[inline]
+pub(crate) fn convolve_at<T: RealScalar>(
+    flux: T,
+    filter: f64,
+    i: usize,
+    n: usize,
+) -> T {
+    if n >= 4 && n % 2 == 1 && i == n - 1 {
+        T::from_f64(filter).mul_strict(flux)
+    } else {
+        flux.mul_strict(T::from_f64(filter))
+    }
+}
+
+/// `filt_wave(i) * filt_trans(i)` as the AB and ST zero points compile it
+/// (`synthetic.o:0x440-0x457`, `0x49c-0x4a6`; `0x980-0x996`, `0x9db-0x9e4`):
+/// the paired loop has the wavelength as destination, the odd last element
+/// the transmission (#1606).
+#[inline]
+fn wave_times_trans_at(wave: f64, trans: f64, i: usize, n: usize) -> f64 {
+    if n % 2 == 1 && i == n - 1 {
+        spyres_math::f_mul_mesa(trans, wave)
+    } else {
+        spyres_math::f_mul_mesa(wave, trans)
+    }
+}
+
+/// Simpson integrals `int_flux` and `int_filter` over `x` and their ratio
+/// with `calculate_synthetic_flux`'s length checks and `-1.0` fallback
+/// (`synthetic.f90:126-142`); `num_at` and `den_at` give the integrands.
+fn photon_flux_ratio<T, F, G>(
+    x: &[f64],
+    num_len: usize,
+    den_len: usize,
+    num_at: F,
+    den_at: G,
+) -> Result<T, ColorsError>
+where
+    T: RealScalar,
+    F: Fn(usize) -> T,
+    G: Fn(usize) -> f64,
+{
+    let n = x.len();
+    if num_len != n || den_len != n || n < 2 {
+        let got = if num_len == n { den_len } else { num_len };
+        return Err(ColorsError::InvalidArrayLength {
+            context: "calculate_synthetic_flux",
+            got,
+            expected: n.max(2),
+        });
+    }
+    let int_flux = simpson_integration_fn(x, n, num_at)?;
+    let int_filt = simpson_integration_fn(x, n, den_at)?;
+    if int_filt > 0.0 {
+        // `synthetic.o:0x19f7` (`int_flux` is the destination).
+        Ok(int_flux.div_f64(int_filt))
+    } else {
+        // `synthetic.f90:136-141`: non-positive or NaN filter integral -> `-1.0`.
+        Ok(T::from_f64(-1.0))
+    }
+}
+
+/// Recompute the photon-weighted filter integral `int(w * F * S)` of one
+/// filter in MESA's operand order when the fused native pass gives `NaN`
+/// (#1606): the integrand is `wavelengths(i) * convolved_flux(i)`
+/// (`synthetic.o:0x1f80-0x1fd2`) with `convolved_flux` from [`convolve_at`].
+#[cold]
+#[inline(never)]
+fn photon_integral_nan_bits<T: RealScalar>(
+    w: &[f64],
+    fluxes: &[T],
+    filter: &[f64],
+) -> Result<T, ColorsError> {
+    let n = w.len();
+    simpson_integration_fn(w, n, |i| {
+        T::from_f64(w[i]).mul_strict(convolve_at(
+            cleaned_flux_at(w, fluxes, i),
+            filter[i],
+            i,
+            n,
+        ))
+    })
+}
+
+/// Recompute the bolometric integral with the routed quadrature when the
+/// fused native pass gives `NaN` (#1606).
+#[cold]
+#[inline(never)]
+fn bolometric_integral_nan_bits<T: RealScalar>(
+    w: &[f64],
+    fluxes: &[T],
+) -> Result<T, ColorsError> {
+    simpson_integration_fn(w, w.len(), |i| cleaned_flux_at(w, fluxes, i))
+}
+
 /// Evaluates `-2.5 * log10(x)` matching gfortran's `mulsd [2.5]; xorpd [signbit]`
 /// (`colors/private/bolometric.o:0x16d,0x175`, `#1148`), preventing
 /// LLVM `-O3` from folding `-(2.5 * y)` into `(-2.5) * y` and dropping the
@@ -143,31 +244,16 @@ pub fn calculate_synthetic_flux<T: RealScalar>(
     convolved_flux: &[T],
     filter_on_sed_grid: &[f64],
 ) -> Result<T, ColorsError> {
-    let n = wavelengths.len();
-    if convolved_flux.len() != n || filter_on_sed_grid.len() != n || n < 2 {
-        let got = if convolved_flux.len() == n {
-            filter_on_sed_grid.len()
-        } else {
-            convolved_flux.len()
-        };
-        return Err(ColorsError::InvalidArrayLength {
-            context: "calculate_synthetic_flux",
-            got,
-            expected: n.max(2),
-        });
-    }
-    let int_flux = simpson_integration_fn(wavelengths, n, |i| {
-        convolved_flux[i] * T::from_f64(wavelengths[i])
-    })?;
-    let int_filt = simpson_integration_fn(wavelengths, n, |i| {
-        filter_on_sed_grid[i] * wavelengths[i]
-    })?;
-    if int_filt > 0.0 {
-        Ok(int_flux.div_f64(int_filt))
-    } else {
-        // `synthetic.f90:136-141`: non-positive or NaN filter integral -> `-1.0`.
-        Ok(T::from_f64(-1.0))
-    }
+    // `convolved_flux*wavelengths` and `filter_on_sed_grid*wavelengths`
+    // compile with the wavelength as destination in every lane
+    // (`synthetic.o:0x1f80-0x1fd2`, `0x1e80-0x1ed9`, #1606).
+    photon_flux_ratio(
+        wavelengths,
+        convolved_flux.len(),
+        filter_on_sed_grid.len(),
+        |i| T::from_f64(wavelengths[i]).mul_strict(convolved_flux[i]),
+        |i| spyres_math::f_mul_mesa(wavelengths[i], filter_on_sed_grid[i]),
+    )
 }
 
 /// Computes the synthetic filter magnitude
@@ -228,7 +314,7 @@ pub fn calculate_synthetic<T: RealScalar>(
     let f_on_sed =
         interpolate_array(filter_wavelengths, filter_trans, wavelengths)?;
     let convolved: Vec<T> = (0..n)
-        .map(|i| fluxes[i] * T::from_f64(f_on_sed[i]))
+        .map(|i| convolve_at(fluxes[i], f_on_sed[i], i, n))
         .collect();
     synthetic_mag_from_convolved(
         wavelengths,
@@ -272,7 +358,7 @@ pub fn calculate_synthetic_with_csv(
     let f_on_sed =
         interpolate_array(filter_wavelengths, filter_trans, wavelengths)?;
     let convolved: Vec<f64> = (0..n)
-        .map(|i| spyres_math::f_mul_mesa(fluxes[i], f_on_sed[i]))
+        .map(|i| convolve_at(fluxes[i], f_on_sed[i], i, n))
         .collect();
 
     if make_sed {
@@ -327,12 +413,22 @@ pub fn compute_vega_zero_point(
     filt_trans: &[f64],
 ) -> Result<f64, ColorsError> {
     let f_on_vega = interpolate_array(filt_wave, filt_trans, vega_wave)?;
+    // `vega_flux*filt_on_vega_grid` (`synthetic.o:0xe00-0xe51`),
+    // `vega_wave*conv_flux` (`0xf80-0xfc6`) and `vega_wave*filt_on_vega_grid`
+    // (`0x1100-0x114e`), the left operand the destination in every lane
+    // (#1606).
     let conv: Vec<f64> = vega_flux
         .iter()
         .zip(f_on_vega.iter())
-        .map(|(&vf, &ft)| vf * ft)
+        .map(|(&vf, &ft)| spyres_math::f_mul_mesa(vf, ft))
         .collect();
-    calculate_synthetic_flux(vega_wave, &conv, &f_on_vega)
+    photon_flux_ratio(
+        vega_wave,
+        conv.len(),
+        f_on_vega.len(),
+        |i| spyres_math::f_mul_mesa(vega_wave[i], conv[i]),
+        |i| spyres_math::f_mul_mesa(vega_wave[i], f_on_vega[i]),
+    )
 }
 
 /// Computes the AB photon-counting zero-point flux ($f_\nu = 3631\,$Jy,
@@ -355,19 +451,38 @@ pub fn compute_ab_zero_point(
             expected: n.max(2),
         });
     }
-    let conv: Vec<f64> = filt_wave
+    // `ab_sed_flux = 3.631d-20*((clight*1d8)/filt_wave**2)` compiles as
+    // `((clight*1d8)/(w*w))*3.631d-20` (`synthetic.o:0x60e-0x61a`), and
+    // `ab_sed_flux*filt_trans*filt_wave` as `(trans*ab)*wave` in every lane
+    // (`0x740-0x7a7`) (#1606).
+    let ab: Vec<f64> = filt_wave
         .iter()
-        .zip(filt_trans.iter())
-        .map(|(&w, &tr)| {
-            let ab_f = if w > 0.0 {
-                3.631e-20 * ((CLIGHT * 1.0e8) / (w * w))
+        .map(|&w| {
+            if w > 0.0 {
+                spyres_math::f_mul_mesa(
+                    spyres_math::f_div_mesa(
+                        CLIGHT * 1.0e8,
+                        spyres_math::f_mul_mesa(w, w),
+                    ),
+                    3.631e-20,
+                )
             } else {
                 0.0
-            };
-            ab_f * tr
+            }
         })
         .collect();
-    calculate_synthetic_flux(filt_wave, &conv, filt_trans)
+    photon_flux_ratio(
+        filt_wave,
+        n,
+        n,
+        |i| {
+            spyres_math::f_mul_mesa(
+                spyres_math::f_mul_mesa(filt_trans[i], ab[i]),
+                filt_wave[i],
+            )
+        },
+        |i| wave_times_trans_at(filt_wave[i], filt_trans[i], i, n),
+    )
 }
 
 /// Computes the ST photon-counting zero-point flux
@@ -390,8 +505,20 @@ pub fn compute_st_zero_point(
             expected: n.max(2),
         });
     }
-    let conv: Vec<f64> = filt_trans.iter().map(|&tr| 3.63e-9 * tr).collect();
-    calculate_synthetic_flux(filt_wave, &conv, filt_trans)
+    // `st_sed_flux*filt_trans*filt_wave` compiles as `(trans*3.63d-9)*wave`
+    // in every lane (`synthetic.o:0x200-0x267`) (#1606).
+    photon_flux_ratio(
+        filt_wave,
+        n,
+        n,
+        |i| {
+            spyres_math::f_mul_mesa(
+                spyres_math::f_mul_mesa(filt_trans[i], 3.63e-9),
+                filt_wave[i],
+            )
+        },
+        |i| wave_times_trans_at(filt_wave[i], filt_trans[i], i, n),
+    )
 }
 
 impl SedCube {
@@ -543,6 +670,21 @@ impl SedCube {
             }
         }
 
+        // The fused pass reorders operands, which changes only `NaN` bits;
+        // a `NaN` integral is recomputed in MESA's operand order (#1606).
+        if bol_flux.val().is_nan() {
+            bol_flux = bolometric_integral_nan_bits(w, fluxes)?;
+        }
+        for (f_idx, acc) in int_flux.iter_mut().enumerate() {
+            if acc.val().is_nan() {
+                *acc = photon_integral_nan_bits(
+                    w,
+                    fluxes,
+                    &self.filters_on_sed_grid[f_idx],
+                )?;
+            }
+        }
+
         let mut out = [T::zero(); NUM_COLORS_OUT];
         out[0] = flux_to_magnitude(bol_flux);
         out[1] = bol_flux;
@@ -561,5 +703,33 @@ impl SedCube {
             };
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod nan_bit_tests {
+    use super::{convolve_at, wave_times_trans_at};
+
+    const NAN_A: u64 = 0x7FF8_0000_0000_00A1;
+    const NAN_B: u64 = 0xFFF8_0000_0000_00B2;
+
+    /// Two `NaN`s meeting keep the destination operand of the compiled
+    /// product: the flux (or wavelength) in the paired loop, the filter (or
+    /// transmission) in the odd last element; `0 * Inf` is the x86 default
+    /// `NaN` (#1606).
+    #[test]
+    fn convolution_and_filter_weight_select_x86_nan_bits() {
+        let a = f64::from_bits(NAN_A);
+        let b = f64::from_bits(NAN_B);
+        assert_eq!(convolve_at(a, b, 0, 5).to_bits(), NAN_A);
+        assert_eq!(convolve_at(a, b, 4, 5).to_bits(), NAN_B);
+        assert_eq!(convolve_at(a, b, 2, 3).to_bits(), NAN_A);
+        assert_eq!(
+            convolve_at(0.0, f64::INFINITY, 1, 4).to_bits(),
+            0xFFF8_0000_0000_0000
+        );
+        assert_eq!(wave_times_trans_at(a, b, 0, 3).to_bits(), NAN_A);
+        assert_eq!(wave_times_trans_at(a, b, 2, 3).to_bits(), NAN_B);
+        assert_eq!(wave_times_trans_at(a, b, 3, 4).to_bits(), NAN_A);
     }
 }

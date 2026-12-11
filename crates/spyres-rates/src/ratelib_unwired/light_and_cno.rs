@@ -159,7 +159,9 @@ pub fn rate_tripalf_fxt(tf: &TFactors) -> (f64, f64) {
         + 1.732 * tf.t9
         + 49.883 * tf.t943
         + 27.426 * tf.t953;
-    let r2abe = aa + bb * cc;
+    // `ratelib.o:0xba4e` `mulsd bb,cc` (dst `cc`), `0xba58` `addsd` (dst
+    // `aa`): `T9 = +Inf` makes `0*Inf`, a created NaN (#1606).
+    let r2abe = f_add_mesa(aa, f_mul_mesa(cc, bb));
 
     let dd = 130.0 * tf.t9i32 * spyres_math::exp(-3.3364 * tf.t9i);
     let ee =
@@ -170,7 +172,9 @@ pub fn rate_tripalf_fxt(tf: &TFactors) -> (f64, f64) {
         + 0.650 * tf.t9
         + 19.176 * tf.t943
         + 6.034 * tf.t953;
-    let rbeac = dd + ee * ff;
+    // `ratelib.o:0xbb62` `mulsd ee,ff` (dst `ff`); the sum adds a NaN to a
+    // non-NaN `dd`, so its order is immaterial (#1606).
+    let rbeac = dd + f_mul_mesa(ff, ee);
 
     let xx = RC28 * 1.35e-7 * tf.t9i32 * spyres_math::exp(-24.811 * tf.t9i);
 
@@ -458,7 +462,9 @@ pub fn rate_c13an_fxt(tf: &TFactors) -> (f64, f64) {
     let aa =
         6.77e15 * tf.t9i23 * spyres_math::exp(-32.329 * tf.t9i13 - tf.t92 * Q1);
     let bb = 1.0 + 0.013 * tf.t913 + 2.04 * tf.t923 + 0.184 * tf.t9;
-    let cc = aa * bb;
+    // `ratelib.o:0x98ce` `mulsd aa,bb` (dst `bb`): `T9 = +Inf` makes `0*Inf`,
+    // a created NaN whose x86 bits are selected explicitly (#1606).
+    let cc = f_mul_mesa(bb, aa);
     let dd = 3.82e5 * tf.t9i32 * spyres_math::exp(-9.373 * tf.t9i);
     let ee = 1.41e6 * tf.t9i32 * spyres_math::exp(-11.873 * tf.t9i);
     let ff = 2.0e9 * tf.t9i32 * spyres_math::exp(-20.409 * tf.t9i);
@@ -477,10 +483,15 @@ pub fn rate_n14pg_fxt(tf: &TFactors) -> (f64, f64) {
     }
     let aa =
         4.90e7 * tf.t9i23 * spyres_math::exp(-15.228 * tf.t9i13 - tf.t92 * Q1);
-    let bb = 1.0 + 0.027 * tf.t913 - 0.778 * tf.t923 - 0.149 * tf.t9
-        + 0.261 * tf.t943
+    // `ratelib.o:0x9507`/`0x951d` `subsd` (dst = running sum): `T9 = +Inf`
+    // makes `Inf - Inf` here (#1606).
+    let bb = f_sub_mesa(
+        f_sub_mesa(1.0 + 0.027 * tf.t913, 0.778 * tf.t923),
+        0.149 * tf.t9,
+    ) + 0.261 * tf.t943
         + 0.127 * tf.t953;
-    let cc = aa * bb;
+    // `ratelib.o:0x955b` `mulsd aa,bb` (dst `bb`, #1606).
+    let cc = f_mul_mesa(bb, aa);
     let dd = 2.37e3 * tf.t9i32 * spyres_math::exp(-3.011 * tf.t9i);
     let ee = 2.19e4 * spyres_math::exp(-12.530 * tf.t9i);
     let term = cc + dd + ee;
@@ -503,7 +514,9 @@ pub fn rate_o14ap_fxt(tf: &TFactors) -> (f64, f64) {
         + 0.971 * tf.t9
         + 85.295 * tf.t943
         + 16.061 * tf.t953;
-    let cc = aa * bb;
+    // `ratelib.o:0x9179` `mulsd aa,bb` (dst `bb`): `T9 = +Inf` makes `0*Inf`,
+    // a created NaN whose x86 bits are selected explicitly (#1606).
+    let cc = f_mul_mesa(bb, aa);
     let dd = 3.31e4 * tf.t9i32 * spyres_math::exp(-11.733 * tf.t9i);
     let ee = 1.79e7 * tf.t9i32 * spyres_math::exp(-22.609 * tf.t9i);
     let ff = 9.00e3 * tf.t9113 * spyres_math::exp(-12.517 * tf.t9i);
@@ -523,8 +536,13 @@ pub fn rate_o15ag_fxt(tf: &TFactors) -> (f64, f64) {
     }
     let aa =
         3.57e11 * tf.t9i23 * spyres_math::exp(-39.584 * tf.t9i13 - tf.t92 * Q1);
-    let bb = 1.0 + 0.011 * tf.t913 - 0.273 * tf.t923 - 0.020 * tf.t9;
-    let cc = aa * bb;
+    // `ratelib.o:0x8e3b`/`0x8e3f` `subsd` (dst = running sum) and `0x8e4d`
+    // `mulsd aa,bb` (dst `bb`): `T9 = +Inf` makes `Inf - Inf` (#1606).
+    let bb = f_sub_mesa(
+        f_sub_mesa(1.0 + 0.011 * tf.t913, 0.273 * tf.t923),
+        0.020 * tf.t9,
+    );
+    let cc = f_mul_mesa(bb, aa);
     let dd =
         5.10e10 * tf.t9i23 * spyres_math::exp(-39.584 * tf.t9i13 - tf.t92 * Q2);
     let ee = 1.0
@@ -533,7 +551,8 @@ pub fn rate_o15ag_fxt(tf: &TFactors) -> (f64, f64) {
         + 0.117 * tf.t9
         + 1.81 * tf.t943
         + 0.338 * tf.t953;
-    let ff = dd * ee;
+    // `ratelib.o:0x8ec4` `mulsd dd,ee` (dst `ee`, #1606).
+    let ff = f_mul_mesa(ee, dd);
     let gg = 3.95e-1 * tf.t9i32 * spyres_math::exp(-5.849 * tf.t9i);
     let hh = 1.90e1
         * spyres_math::pow(tf.t9, 2.85)
@@ -742,14 +761,17 @@ pub fn rate_ne18ap_fxt(tf: &TFactors) -> (f64, f64) {
     let bb = spyres_math::pow(aa, FIVE_SIXTHS);
     let cc = tf.t923 * bb;
     let dd = spyres_math::pow(aa, ONE_THIRD);
-    let ee = tf.t9i13 * dd;
+    // `ratelib.o:0x7798` `mulsd T9i13,dd` (dst `dd`): `T9 = +Inf` makes
+    // `Inf*0`, a created NaN (#1606); `0x77ad` `mulsd c4,ee`, `0x77ce`
+    // `mulsd c1,exp`, `0x77dd` `divsd cc`.
+    let ee = f_mul_mesa(dd, tf.t9i13);
     let term = spyres_math::f_div_mesa(
         spyres_math::f_mul_mesa(
-            C1,
             spyres_math::exp(spyres_math::f_sub_mesa(
                 C3,
-                spyres_math::f_mul_mesa(C4, ee),
+                spyres_math::f_mul_mesa(ee, C4),
             )),
+            C1,
         ),
         cc,
     );
@@ -771,7 +793,9 @@ pub fn rate_ne19pg_fxt(tf: &TFactors) -> (f64, f64) {
         + 1.95e-2 * tf.t9
         + 3.86e-2 * tf.t943
         + 1.47e-2 * tf.t953;
-    let cc = aa * bb;
+    // `ratelib.o:0x755a` `mulsd aa,bb` (dst `bb`): `T9 = +Inf` makes `0*Inf`,
+    // a created NaN whose x86 bits are selected explicitly (#1606).
+    let cc = f_mul_mesa(bb, aa);
     let dd =
         1.89e5 * tf.t9i23 * spyres_math::exp(-19.431 * tf.t9i13 - tf.t92 * Q1);
     let ee = 1.0
@@ -780,7 +804,8 @@ pub fn rate_ne19pg_fxt(tf: &TFactors) -> (f64, f64) {
         + 0.320 * tf.t9
         + 2.80 * tf.t943
         + 1.07 * tf.t953;
-    let ff = dd * ee;
+    // `ratelib.o:0x761c` `mulsd dd,ee` (dst `ee`, #1606).
+    let ff = f_mul_mesa(ee, dd);
     let gg = 8.45e3 * tf.t9i54 * spyres_math::exp(-7.64 * tf.t9i);
     let term = cc + ff + gg;
     (term, rev_exp_mesa(term, 7.39e9 * tf.t932, 25.519, tf.t9i))

@@ -194,16 +194,40 @@ impl NeuRate {
 
     /// Converts volumetric rate ($Q$ in $\mathrm{erg\,cm^{-3}\,s^{-1}}$) to
     /// specific rate ($\epsilon = Q / \rho$ in $\mathrm{erg\,g^{-1}\,s^{-1}}$).
+    ///
+    /// This is the operand order of the `sreco` conversion in
+    /// `neu/private/mod_neu.f90:357-361`; see [`Self::to_specific_deni_lhs`]
+    /// for the other four channels.
     #[must_use]
     pub fn to_specific(self, deni: f64) -> Self {
+        self.to_specific_ordered(deni, false)
+    }
+
+    /// Same conversion as [`Self::to_specific`], with `deni` as the x86
+    /// destination of the `s * deni` product inside the `d_rho` term. This is
+    /// the operand order MESA `26.4.1` uses for `pair`, `plas`, `phot`, and
+    /// `brem` (`mod_neu.f90:335,341,347,353`; `mod_neu.o` `neutrinos`
+    /// `+0x368 mulpd %xmm2,%xmm15` and `+0x39b mulpd %xmm3,%xmm7`, where both
+    /// registers hold the broadcast `deni`). It only matters when `deni` and
+    /// the channel rate are two different NaNs (#1606).
+    #[must_use]
+    fn to_specific_deni_lhs(self, deni: f64) -> Self {
+        self.to_specific_ordered(deni, true)
+    }
+
+    fn to_specific_ordered(self, deni: f64, deni_lhs: bool) -> Self {
         let val = f_mul_mesa(self.val, deni);
+        // `mod_neu.o` `neutrinos` `+0x40b..+0x40f`: `sreco * deni` keeps
+        // `sreco` as destination (`movapd %xmm1,%xmm7; mulsd %xmm0,%xmm7`).
+        let val_deni = if deni_lhs {
+            f_mul_mesa(deni, val)
+        } else {
+            f_mul_mesa(val, deni)
+        };
         Self {
             val,
             d_t: f_mul_mesa(self.d_t, deni),
-            d_rho: f_sub_mesa(
-                f_mul_mesa(self.d_rho, deni),
-                f_mul_mesa(val, deni),
-            ),
+            d_rho: f_sub_mesa(f_mul_mesa(self.d_rho, deni), val_deni),
             d_abar: f_mul_mesa(self.d_abar, deni),
             d_zbar: f_mul_mesa(self.d_zbar, deni),
         }
@@ -362,22 +386,22 @@ pub fn neu_get(
 
     let input = NeuInputs::new(temp, logtemp, den, logden, abar, zbar);
     let mut pair = if flags.pair {
-        pair_neu(&input).to_specific(input.deni)
+        pair_neu(&input).to_specific_deni_lhs(input.deni)
     } else {
         NeuRate::ZERO
     };
     let mut plas = if flags.plas {
-        plas_neu(&input).to_specific(input.deni)
+        plas_neu(&input).to_specific_deni_lhs(input.deni)
     } else {
         NeuRate::ZERO
     };
     let mut phot = if flags.phot {
-        phot_neu(&input).to_specific(input.deni)
+        phot_neu(&input).to_specific_deni_lhs(input.deni)
     } else {
         NeuRate::ZERO
     };
     let mut brem = if flags.brem {
-        brem_neu(&input).to_specific(input.deni)
+        brem_neu(&input).to_specific_deni_lhs(input.deni)
     } else {
         NeuRate::ZERO
     };
@@ -401,20 +425,32 @@ pub fn neu_get(
         reco = reco.with_cutoff(f_cut, df_dt);
     }
 
+    // `mod_neu.f90:409-413` sums `splas + spair + ...`, but the reference
+    // object (`mod_neu.o` `neutrinos` `+0x6c8..+0x837`) adds `spair + splas`
+    // first and then `sphot`, `sbrem`, `sreco`, each `addsd` keeping the
+    // running sum as destination. The order decides which NaN survives when
+    // two channels carry different NaNs, and `Inf - Inf` creates one (#1606).
+    let sum5 = |a: f64, b: f64, c: f64, d: f64, e: f64| {
+        f_add_mesa(f_add_mesa(f_add_mesa(f_add_mesa(a, b), c), d), e)
+    };
     let total = NeuRate {
-        val: plas.val + pair.val + phot.val + brem.val + reco.val,
-        d_t: plas.d_t + pair.d_t + phot.d_t + brem.d_t + reco.d_t,
-        d_rho: plas.d_rho + pair.d_rho + phot.d_rho + brem.d_rho + reco.d_rho,
-        d_abar: plas.d_abar
-            + pair.d_abar
-            + phot.d_abar
-            + brem.d_abar
-            + reco.d_abar,
-        d_zbar: plas.d_zbar
-            + pair.d_zbar
-            + phot.d_zbar
-            + brem.d_zbar
-            + reco.d_zbar,
+        val: sum5(pair.val, plas.val, phot.val, brem.val, reco.val),
+        d_t: sum5(pair.d_t, plas.d_t, phot.d_t, brem.d_t, reco.d_t),
+        d_rho: sum5(pair.d_rho, plas.d_rho, phot.d_rho, brem.d_rho, reco.d_rho),
+        d_abar: sum5(
+            pair.d_abar,
+            plas.d_abar,
+            phot.d_abar,
+            brem.d_abar,
+            reco.d_abar,
+        ),
+        d_zbar: sum5(
+            pair.d_zbar,
+            plas.d_zbar,
+            phot.d_zbar,
+            brem.d_zbar,
+            reco.d_zbar,
+        ),
     };
     if is_bad(total.val) {
         return Err(NeuError::InvalidInput("non-finite total neutrino loss"));

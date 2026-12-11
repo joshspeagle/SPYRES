@@ -50,18 +50,30 @@ use spyres_math::{
 #[must_use]
 pub fn pair_neu(input: &NeuInputs) -> NeuRate {
     // Itoh et al. (1996) equation 2.8: polynomial factor g(lambda)
-    let gl = 1.0 - 13.04 * input.xl2
-        + 133.5 * input.xl4
-        + 1534.0 * input.xl6
-        + 918.6 * input.xl8;
-    let gldt = input.xldt
-        * (-26.08 * input.xl
-            + 534.0 * input.xl3
-            + 9204.0 * input.xl5
-            + 7348.8 * input.xl7);
+    // Sums of two variable terms go through the x86 helpers (`Inf - Inf`
+    // creates a NaN at `T = +-Inf`, #1606) in the order of `mod_neu.o`
+    // `pair_neu` (`+0x20..+0xb1` for `gl`; `+0xbd..+0x16c` for `gldt`, which
+    // gfortran evaluates as `534*xl3 - 26.08*xl + ...`; `+0x18f..+0x19b` for
+    // `a1`). Products with one constant factor cannot create a NaN and keep a
+    // lone NaN operand's bits on every host, so they stay native.
+    let gl = f_add_mesa(
+        f_add_mesa(
+            f_add_mesa(f_sub_mesa(1.0, 13.04 * input.xl2), 133.5 * input.xl4),
+            1534.0 * input.xl6,
+        ),
+        918.6 * input.xl8,
+    );
+    let gldt = f_add_mesa(
+        f_add_mesa(
+            f_sub_mesa(534.0 * input.xl3, input.xl * 26.08),
+            9204.0 * input.xl5,
+        ),
+        7348.8 * input.xl7,
+    ) * input.xldt;
 
     // Itoh et al. (1996) equation 2.7: rational-exponential factor f_pair
-    let a1 = 6.002e19 + 2.084e20 * input.zeta + 1.872e21 * input.zeta2;
+    let a1 =
+        f_add_mesa(input.zeta * 2.084e20 + 6.002e19, 1.872e21 * input.zeta2);
     let a2 = 2.084e20 + 2.0 * 1.872e21 * input.zeta;
 
     // Match gfortran unary-minus `xorpd` sign flips and SSE2 operand order in
@@ -81,37 +93,55 @@ pub fn pair_neu(input: &NeuInputs) -> NeuRate {
     let xnumda = f_mul_mesa(c, input.zetada);
     let xnumdz = f_mul_mesa(c, input.zetadz);
 
+    // `mod_neu.f90:1658-1664`; gfortran evaluates `den_a2` as
+    // `c3*xlm3 - c2*xlm2 - c4*xlm4` (`mod_neu.o` `pair_neu` `+0x2a2..+0x339`
+    // for `t9 < 10`, `+0x7b2..+0x859` otherwise).
     let (den_a1, den_a2) = if input.t9 < 10.0 {
         (
-            9.383e-1 * input.xlm1 - 4.141e-1 * input.xlm2
-                + 5.829e-2 * input.xlm3,
-            -9.383e-1 * input.xlm2 + 2.0 * 4.141e-1 * input.xlm3
-                - 3.0 * 5.829e-2 * input.xlm4,
+            f_add_mesa(
+                f_sub_mesa(input.xlm1 * 9.383e-1, 4.141e-1 * input.xlm2),
+                5.829e-2 * input.xlm3,
+            ),
+            f_sub_mesa(
+                f_sub_mesa(
+                    input.xlm3 * (2.0 * 4.141e-1),
+                    9.383e-1 * input.xlm2,
+                ),
+                (3.0 * 5.829e-2) * input.xlm4,
+            ),
         )
     } else {
         (
-            1.2383 * input.xlm1 - 8.141e-1 * input.xlm2,
-            -1.2383 * input.xlm2 + 2.0 * 8.141e-1 * input.xlm3,
+            f_sub_mesa(input.xlm1 * 1.2383, 8.141e-1 * input.xlm2),
+            f_sub_mesa(input.xlm3 * (2.0 * 8.141e-1), 1.2383 * input.xlm2),
         )
     };
 
+    // `mod_neu.o` `pair_neu` `+0x33e..+0x3ad`: `xden = a1 + zeta3`, the
+    // `zeta` derivative is the destination of each `b1` product except
+    // `xdendz`, and `a2*xldt` keeps `a2` as destination.
     let b1_z = 3.0 * input.zeta2;
-    let xden = input.zeta3 + den_a1;
-    let xdendt = b1_z * input.zetadt + den_a2 * input.xldt;
-    let xdendd = b1_z * input.zetadd;
-    let xdenda = b1_z * input.zetada;
-    let xdendz = b1_z * input.zetadz;
+    let xden = f_add_mesa(den_a1, input.zeta3);
+    let xdendt = f_add_mesa(
+        f_mul_mesa(input.zetadt, b1_z),
+        f_mul_mesa(den_a2, input.xldt),
+    );
+    let xdendd = f_mul_mesa(input.zetadd, b1_z);
+    let xdenda = f_mul_mesa(input.zetada, b1_z);
+    let xdendz = f_mul_mesa(b1_z, input.zetadz);
 
+    // `mod_neu.o` `pair_neu` `+0x3bb..+0x3d0`: each `fpair*xden..` product
+    // keeps the `xden` derivative as destination.
     let inv_xden = f_div_mesa(1.0, xden);
     let fpair = f_mul_mesa(xnum, inv_xden);
     let fpairdt =
-        f_mul_mesa(f_sub_mesa(xnumdt, f_mul_mesa(fpair, xdendt)), inv_xden);
+        f_mul_mesa(f_sub_mesa(xnumdt, f_mul_mesa(xdendt, fpair)), inv_xden);
     let fpairdd =
-        f_mul_mesa(f_sub_mesa(xnumdd, f_mul_mesa(fpair, xdendd)), inv_xden);
+        f_mul_mesa(f_sub_mesa(xnumdd, f_mul_mesa(xdendd, fpair)), inv_xden);
     let fpairda =
-        f_mul_mesa(f_sub_mesa(xnumda, f_mul_mesa(fpair, xdenda)), inv_xden);
+        f_mul_mesa(f_sub_mesa(xnumda, f_mul_mesa(xdenda, fpair)), inv_xden);
     let fpairdz =
-        f_mul_mesa(f_sub_mesa(xnumdz, f_mul_mesa(fpair, xdendz)), inv_xden);
+        f_mul_mesa(f_sub_mesa(xnumdz, f_mul_mesa(xdendz, fpair)), inv_xden);
 
     // Itoh et al. (1996) equation 2.6: q_pair factor
     let q_a1 = 10.7480 * input.xl2 + 0.3967 * input.xlp5 + 1.005;
@@ -134,10 +164,13 @@ pub fn pair_neu(input: &NeuInputs) -> NeuRate {
     let q_xdenda = f_mul_mesa(f_mul_mesa(input.rmda, d_fac), d_c);
     let q_xdendz = f_mul_mesa(f_mul_mesa(d_fac, input.rmdz), d_c);
 
+    // `mod_neu.o` `pair_neu` `+0x55a..+0x582`: gfortran forms
+    // `xdendt*xnum - (a2*xnum^2)*xden`, with `xdendt` and `a2` as the
+    // destinations of their products.
     let qpair = f_mul_mesa(q_xnum, q_xden);
     let qpairdt = f_sub_mesa(
-        f_mul_mesa(q_xnum, q_xdendt),
-        f_mul_mesa(f_mul_mesa(f_mul_mesa(q_xnum, q_xnum), q_a2), q_xden),
+        f_mul_mesa(q_xdendt, q_xnum),
+        f_mul_mesa(f_mul_mesa(q_a2, f_mul_mesa(q_xnum, q_xnum)), q_xden),
     );
     let qpairdd = f_mul_mesa(q_xdendd, q_xnum);
     let qpairda = f_mul_mesa(q_xdenda, q_xnum);
@@ -145,11 +178,14 @@ pub fn pair_neu(input: &NeuInputs) -> NeuRate {
 
     // Itoh et al. (1996) equation 2.5: combine exponential, gl, fpair, qpair
     let e_a1 = exp(f_neg_bits(f_add_mesa(input.xlm1, input.xlm1)));
-    let e_a2 = e_a1 * 2.0 * input.xlm2 * input.xldt;
+    // `mod_neu.o` `pair_neu` `+0x69f..+0x6c4`: `a1*2` is `a1 + a1`, then
+    // `xlm2 * (a1 + a1)`; `exp(-Inf) * Inf` creates a NaN at `T = 0` (#1606).
+    // `a2*fpair` keeps `a2` as destination (`+0x6c4`).
+    let e_a2 = f_mul_mesa(input.xlm2, f_add_mesa(e_a1, e_a1)) * input.xldt;
 
     let spair0 = f_mul_mesa(fpair, e_a1);
     let spairdt0 =
-        f_add_mesa(f_mul_mesa(fpairdt, e_a1), f_mul_mesa(fpair, e_a2));
+        f_add_mesa(f_mul_mesa(fpairdt, e_a1), f_mul_mesa(e_a2, fpair));
     let spairdd0 = f_mul_mesa(fpairdd, e_a1);
     let spairda0 = f_mul_mesa(fpairda, e_a1);
     let spairdz0 = f_mul_mesa(fpairdz, e_a1);
@@ -231,8 +267,10 @@ pub fn plas_neu(input: &NeuInputs) -> NeuRate {
         f_sub_mesa(f_mul_mesa(input.rmda, c00), f_mul_mesa(input.rmda, d_rm)),
         1.1095e11,
     );
+    // `mod_neu.o` `plas_neu` `+0x1c6..+0x1e9`: both `gl2dz` products keep
+    // `c00` and `d_rm` as destination (#1606).
     let gl2dz = f_mul_mesa(
-        f_sub_mesa(f_mul_mesa(input.rmdz, c00), f_mul_mesa(input.rmdz, d_rm)),
+        f_sub_mesa(f_mul_mesa(c00, input.rmdz), f_mul_mesa(d_rm, input.rmdz)),
         1.1095e11,
     );
 
@@ -264,7 +302,8 @@ pub fn plas_neu(input: &NeuInputs) -> NeuRate {
     let ftdt = f_mul_mesa(gl2dt, dft_dgl2);
     let ftdd = f_mul_mesa(gl2dd, dft_dgl2);
     let ftda = f_mul_mesa(gl2da, dft_dgl2);
-    let ftdz = f_mul_mesa(gl2dz, dft_dgl2);
+    // `+0x301`: `dft * gl2dz` keeps `dft` as destination.
+    let ftdz = f_mul_mesa(dft_dgl2, gl2dz);
 
     // Equation 4.8: longitudinal plasmon contribution f_L
     let fl_num = f_add_mesa(f_mul_mesa(gl2, 8.6), f_mul_mesa(gl72, 1.35));
@@ -279,7 +318,8 @@ pub fn plas_neu(input: &NeuInputs) -> NeuRate {
     let fldt = f_mul_mesa(gl2dt, dfl_dgl2);
     let fldd = f_mul_mesa(gl2dd, dfl_dgl2);
     let flda = f_mul_mesa(gl2da, dfl_dgl2);
-    let fldz = f_mul_mesa(gl2dz, dfl_dgl2);
+    // `+0x3a7`: `dfl * gl2dz` keeps `dfl` as destination.
+    let fldz = f_mul_mesa(dfl_dgl2, gl2dz);
 
     // Equations 4.9–4.11: 2D correction factor f_xy(x, y)
     let cc = log10(f_mul_mesa(2.0, input.rm));
@@ -290,8 +330,10 @@ pub fn plas_neu(input: &NeuInputs) -> NeuRate {
     );
     let xnumdt = f_neg_bits(f_mul_mesa(input.tempi, ILN10 * 0.5));
     let d_cc = f_mul_mesa(ILN10 * ONE_SIXTH, input.rmi);
-    let xnumdd = f_mul_mesa(d_cc, input.rmdd);
-    let xnumda = f_mul_mesa(d_cc, input.rmda);
+    // `+0x4e7`, `+0x4fe`: `rmdd` and `rmda` are destinations, `d_cc` for
+    // `rmdz` (`+0x503`).
+    let xnumdd = f_mul_mesa(input.rmdd, d_cc);
+    let xnumda = f_mul_mesa(input.rmda, d_cc);
     let xnumdz = f_mul_mesa(d_cc, input.rmdz);
 
     let xden = f_mul_mesa(
@@ -317,15 +359,20 @@ pub fn plas_neu(input: &NeuInputs) -> NeuRate {
             4.5,
         ));
         // MESA 26.4.1 object __mod_neu_MOD_plas_neu+0x642: `minsd` operand order (#1301).
-        let c_val = f_min_mesa(xden - 1.6 + 1.25 * xnum, 0.0);
+        // `+0x610..+0x618`: `(xden - 1.6) + 1.25*xnum` keeps the difference
+        // as destination.
+        let c_val = f_min_mesa(f_add_mesa(xden - 1.6, 1.25 * xnum), 0.0);
+        // `mod_neu.o` `plas_neu` `+0xbc8..+0xc3b`: `1.25*xnumd. + xdend.`
+        // keeps the product as destination; `xnumdt = -xdendt` makes
+        // `Inf - Inf` here at `T = 0` (#1606).
         let (dumdt, dumdd, dumda, dumdz) = if c_val == 0.0 {
             (0.0, 0.0, 0.0, 0.0)
         } else {
             (
-                xdendt + 1.25 * xnumdt,
-                xdendd + 1.25 * xnumdd,
-                xdenda + 1.25 * xnumda,
-                xdendz + 1.25 * xnumdz,
+                f_add_mesa(1.25 * xnumdt, xdendt),
+                f_add_mesa(1.25 * xnumdd, xdendd),
+                f_add_mesa(1.25 * xnumda, xdenda),
+                f_add_mesa(1.25 * xnumdz, xdendz),
             )
         };
         let d_val = 0.57 - 0.25 * xnum;
@@ -335,17 +382,63 @@ pub fn plas_neu(input: &NeuInputs) -> NeuRate {
             f_mul_mesa(f_add_mesa(g_exp, g_exp), a3_val),
             d_val,
         ));
-        let c01 = f1 * (dumdt + a3_val * 0.25 * xnumdt);
-        let c02 = f1 * (dumdd + a3_val * 0.25 * xnumdd);
-        let c03 = f1 * (dumda + a3_val * 0.25 * xnumda);
-        let c04 = f1 * (dumdz + a3_val * 0.25 * xnumdz);
+        // `mod_neu.o` `plas_neu` `+0x7d3..+0x902` (`mod_neu.f90:1530-1539`):
+        // `q = 0.25*a3`; `c0k = (dumd. + q*xnumd.)*f1` with per-row operand
+        // order; `(a2*xnumd. - b2*xnumd.)` with `xnumd.` as destination,
+        // except `dz` (`a2`, `b2` destinations) and `dt`, where gfortran folds
+        // `b2*xnumdt` into `xdendt * b2pos`; and the final sum keeps the `c00`
+        // term as destination for `dt` and `dz`, the `c0k` term otherwise.
+        let q = 0.25 * a3_val;
         let diff_ab = p_a1 - p_b1;
+        let b2_pos = f_neg_bits(p_b2);
+        let c01 = f_mul_mesa(f_add_mesa(dumdt, f_mul_mesa(xnumdt, q)), f1);
+        let c02 = f_mul_mesa(f_add_mesa(f_mul_mesa(xnumdd, q), dumdd), f1);
+        let c03 = f_mul_mesa(f_add_mesa(dumda, f_mul_mesa(xnumda, q)), f1);
+        let c04 = f_mul_mesa(f_add_mesa(f_mul_mesa(q, xnumdz), dumdz), f1);
         (
-            1.05 + diff_ab * g_exp,
-            (p_a2 * xnumdt - p_b2 * xnumdt) * g_exp + diff_ab * c01,
-            (p_a2 * xnumdd - p_b2 * xnumdd) * g_exp + diff_ab * c02,
-            (p_a2 * xnumda - p_b2 * xnumda) * g_exp + diff_ab * c03,
-            (p_a2 * xnumdz - p_b2 * xnumdz) * g_exp + diff_ab * c04,
+            // `+0x810`, `+0x815`: `(a1 - b1) * g` keeps the difference as
+            // destination, then `+ 1.05` keeps the product (#1606).
+            f_add_mesa(f_mul_mesa(diff_ab, g_exp), 1.05),
+            f_add_mesa(
+                f_mul_mesa(
+                    f_sub_mesa(
+                        f_mul_mesa(xnumdt, p_a2),
+                        f_mul_mesa(xdendt, b2_pos),
+                    ),
+                    g_exp,
+                ),
+                f_mul_mesa(c01, diff_ab),
+            ),
+            f_add_mesa(
+                f_mul_mesa(c02, diff_ab),
+                f_mul_mesa(
+                    f_sub_mesa(
+                        f_mul_mesa(xnumdd, p_a2),
+                        f_mul_mesa(xnumdd, p_b2),
+                    ),
+                    g_exp,
+                ),
+            ),
+            f_add_mesa(
+                f_mul_mesa(c03, diff_ab),
+                f_mul_mesa(
+                    f_sub_mesa(
+                        f_mul_mesa(xnumda, p_a2),
+                        f_mul_mesa(xnumda, p_b2),
+                    ),
+                    g_exp,
+                ),
+            ),
+            f_add_mesa(
+                f_mul_mesa(
+                    f_sub_mesa(
+                        f_mul_mesa(p_a2, xnumdz),
+                        f_mul_mesa(p_b2, xnumdz),
+                    ),
+                    g_exp,
+                ),
+                f_mul_mesa(c04, diff_ab),
+            ),
         )
     };
 
@@ -357,13 +450,15 @@ pub fn plas_neu(input: &NeuInputs) -> NeuRate {
         f_mul_mesa(f_add_mesa(ftdt, fldt), fxy),
         f_mul_mesa(fxydt, sum_ftl),
     );
+    // `+0x976`, `+0x97a`: `fxydd` and `fxyda` are destinations, `sum_ftl`
+    // for `fxydz` (`+0x97e`).
     let mut splasdd = f_add_mesa(
         f_mul_mesa(f_add_mesa(ftdd, fldd), fxy),
-        f_mul_mesa(sum_ftl, fxydd),
+        f_mul_mesa(fxydd, sum_ftl),
     );
     let mut splasda = f_add_mesa(
         f_mul_mesa(f_add_mesa(ftda, flda), fxy),
-        f_mul_mesa(sum_ftl, fxyda),
+        f_mul_mesa(fxyda, sum_ftl),
     );
     let mut splasdz = f_add_mesa(
         f_mul_mesa(f_add_mesa(ftdz, fldz), fxy),
@@ -400,7 +495,8 @@ pub fn plas_neu(input: &NeuInputs) -> NeuRate {
     splas = f_mul_mesa(s2, gl6);
     splasdt = f_add_mesa(
         f_mul_mesa(splasdt, gl6),
-        f_mul_mesa(f_mul_mesa(dgl6_dgl2, gl2dt), s2),
+        // `+0xae6`: `gl2dt * dgl6` keeps `gl2dt` as destination.
+        f_mul_mesa(f_mul_mesa(gl2dt, dgl6_dgl2), s2),
     );
     splasdd = f_add_mesa(
         f_mul_mesa(splasdd, gl6),

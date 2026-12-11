@@ -9,6 +9,7 @@ use spyres_const::{
     AVO, BOLTZM, FIVE_THIRDS, FOUR_THIRDS, HBAR, LN10, ONE_THIRD, PI,
     TWO_THIRDS,
 };
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 use crate::types::{ReaclibTerm, MAX_LN_LAMBDA};
 
@@ -354,23 +355,31 @@ pub fn eval_reaclib_terms_with_mode(
         spyres_math::pow(t9, FIVE_THIRDS),
         ln_t9,
     ];
+    // `reaclib_eval.o` (`compute_some_lambdas`): `0xb4c` `mulsd` then `0xb56`
+    // `xorpd` negates the product `-(T9inv*T9inv)`, and `0xb8d` `mulsd
+    // one_third` then `0xb9d` `xorpd` negates `-(pow*one_third)`; the sign
+    // flip lands on a NaN product too (#1606).
     let dt9fac_dt9 = [
         0.0,
-        -t9inv * t9inv,
-        -ONE_THIRD * spyres_math::pow(t9inv, FOUR_THIRDS),
+        -(t9inv * t9inv),
+        -(spyres_math::pow(t9inv, FOUR_THIRDS) * ONE_THIRD),
         ONE_THIRD * spyres_math::pow(t9inv, TWO_THIRDS),
         1.0,
         FIVE_THIRDS * spyres_math::pow(t9, TWO_THIRDS),
         t9inv,
     ];
+    // `dT9fac_dlnT = T9*dT9fac_dT9` (`reaclib_eval.f90:118`): `0xc78` `mulpd
+    // T9,dT9fac` (dst `dT9fac`) for elements 1..6 and `0xc8b` `mulsd
+    // T9inv,T9` (dst `T9`) for element 7. `T9 = +-0` or `+-Inf` creates the
+    // x86 default NaN here, selected explicitly so aarch64 matches (#1606).
     let df_dln_t = [
-        t9 * dt9fac_dt9[0],
-        t9 * dt9fac_dt9[1],
-        t9 * dt9fac_dt9[2],
-        t9 * dt9fac_dt9[3],
-        t9 * dt9fac_dt9[4],
-        t9 * dt9fac_dt9[5],
-        t9 * dt9fac_dt9[6],
+        f_mul_mesa(dt9fac_dt9[0], t9),
+        f_mul_mesa(dt9fac_dt9[1], t9),
+        f_mul_mesa(dt9fac_dt9[2], t9),
+        f_mul_mesa(dt9fac_dt9[3], t9),
+        f_mul_mesa(dt9fac_dt9[4], t9),
+        f_mul_mesa(dt9fac_dt9[5], t9),
+        f_mul_mesa(t9, dt9fac_dt9[6]),
     ];
 
     let mut indx = get_partition_fcn_indx(t9);
@@ -388,6 +397,9 @@ pub fn eval_reaclib_terms_with_mode(
         for k in 0..7 {
             ln1 += f[k] * term.coeffs[k];
         }
+        if ln1.is_nan() {
+            ln1 = reaclib_dot_nan(&f, &term.coeffs, false);
+        }
         let (ln_l, lam, dlam) = if ln1 > MAX_LN_LAMBDA {
             (MAX_LN_LAMBDA, LAM_MAX, 0.0)
         } else {
@@ -396,10 +408,15 @@ pub fn eval_reaclib_terms_with_mode(
             for k in 0..7 {
                 dln_l += df_dln_t[k] * term.coeffs[k];
             }
-            (ln1, lam_v, dln_l * lam_v)
+            if dln_l.is_nan() {
+                dln_l = reaclib_dot_nan(&df_dln_t, &term.coeffs, true);
+            }
+            // `reaclib_eval.o:0xeb7` `mulsd lambda,dot` (dst = dot).
+            (ln1, lam_v, f_mul_mesa(dln_l, lam_v))
         };
-        lam_sum += lam;
-        dlam_sum += dlam;
+        // `sum(lambdas)` (`reaclib_eval.o:0x1360`..`0x137f`: `addsd x,acc`).
+        lam_sum = f_add_mesa(lam_sum, lam);
+        dlam_sum = f_add_mesa(dlam_sum, dlam);
 
         if forward_only {
             continue;
@@ -408,11 +425,36 @@ pub fn eval_reaclib_terms_with_mode(
         let (inv_lam, dinv_lam) = eval_reaclib_inverse_term_pre(
             term, t9, t9inv, ln_t9, indx, ln_l, lam, dlam,
         );
-        rlam_sum += inv_lam;
-        drlam_sum += dinv_lam;
+        rlam_sum = f_add_mesa(rlam_sum, inv_lam);
+        drlam_sum = f_add_mesa(drlam_sum, dinv_lam);
     }
 
     (lam_sum, dlam_sum, rlam_sum, drlam_sum)
+}
+
+/// Exact x86 NaN bits for the REACLIB `dot_product` of
+/// `compute_some_lambdas` (`reaclib_eval.f90:122,131`), taken only when the
+/// native sum is NaN (non-NaN results are host-independent, #1606).
+///
+/// `reaclib_eval.o` sums elements 1..6 as `acc = acc + coeff*fac`
+/// (`0xd7d`/`0xe8a` `mulpd fac,coeff` with dst `coeff`, `0xd88`/`0xe95`
+/// `addsd prod,acc`), then adds element 7 with the product as destination:
+/// `fac(7)*coeff(7)` for `ln1` (`0xdae` `mulsd coeff,fac`, `0xdb2` `addsd
+/// acc,prod`) and `coeff(7)*dfac(7)` for `dlnL` (`0xea6` `mulsd dfac,coeff`,
+/// `0xeb3` `addsd acc,prod`).
+#[cold]
+#[inline(never)]
+fn reaclib_dot_nan(fac: &[f64; 7], coeffs: &[f64; 7], deriv: bool) -> f64 {
+    let mut acc = 0.0;
+    for k in 0..6 {
+        acc = f_add_mesa(acc, f_mul_mesa(coeffs[k], fac[k]));
+    }
+    let last = if deriv {
+        f_mul_mesa(coeffs[6], fac[6])
+    } else {
+        f_mul_mesa(fac[6], coeffs[6])
+    };
+    f_add_mesa(last, acc)
 }
 
 #[inline]
@@ -437,33 +479,51 @@ fn eval_reaclib_inverse_term_pre(
         let a = spyres_math::f_div_mesa(term.inv_part[m + 1], term.inv_part[m]);
         let blurp = spyres_math::pow(a, tfac);
         let qr = spyres_math::f_mul_mesa(term.inv_part[m], blurp);
+        // `reaclib_eval.o:0x5d9` `mulsd Qratio,log(A)` (dst `log(A)`), then
+        // `0x5e4` `mulsd dtfac_dlnT` (#1606).
         let dqr = spyres_math::f_mul_mesa(
-            spyres_math::f_mul_mesa(qr, spyres_math::log(a)),
+            spyres_math::f_mul_mesa(spyres_math::log(a), qr),
             dtfac_dln_t,
         );
         (qr, dqr)
     };
 
-    let inv_exp = f64::from(term.inv_exp);
-    let dt9i_dln_t = -t9inv;
-    let ln1_inv =
-        ln_l + term.inv_c1 + term.inv_c2 * t9inv + 1.5 * inv_exp * ln_t9;
+    // `reaclib_eval.f90:183-186` (`reaclib_eval.o:0x884` `mulsd 1.5,exp`,
+    // `0x895` `mulsd T9i,coeff2`, `0x89f` `addsd`, `0x8a5` `mulsd exp15,lnT9`,
+    // `0x8a9`/`0x8ae` `addsd x,acc`). `T9 = +-0` makes `coeff2*T9i` a
+    // created NaN when `coeff2 = 0` (#1606).
+    let inv_exp15 = f64::from(term.inv_exp) * 1.5;
+    let c2_t9i = f_mul_mesa(term.inv_c2, t9inv);
+    let ln1_inv = f_add_mesa(
+        f_add_mesa(f_add_mesa(ln_l, term.inv_c1), c2_t9i),
+        f_mul_mesa(ln_t9, inv_exp15),
+    );
     let (fac1, dfac1_dln_t) = if ln1_inv < MAX_LN_LAMBDA {
         let f1 = spyres_math::exp(ln1_inv);
         // `reaclib_eval.f90:199` (`reaclib_eval.o:0x7cf`: `maxsd .LC8(1e-99),%xmm10`, `#1148`, `#1244`).
-        let dln1 = dlam / f_max_mesa(lam, 1.0e-99)
-            + term.inv_c2 * dt9i_dln_t
-            + 1.5 * inv_exp;
-        (f1, dln1 * f1)
+        // `0x7ee` `divsd`, `0x7f7` `subsd coeff2*T9i` (the object folds
+        // `coeff2*dT9i_dlnT` into a subtraction), `0x800` `addsd 1.5*exp`,
+        // `0x809` `mulsd fac1,dln1` (dst `dln1`, #1606).
+        let dln1 = f_add_mesa(
+            f_sub_mesa(f_div_mesa(dlam, f_max_mesa(lam, 1.0e-99)), c2_t9i),
+            inv_exp15,
+        );
+        (f1, f_mul_mesa(dln1, f1))
     } else {
         (LAM_MAX, 0.0)
     };
 
-    let inv_lam = fac1 * qratio;
+    // `0x820` `mulsd fac1,Qratio` (dst `Qratio`); `0x833` `mulsd
+    // dfac1,Qratio`, `0x837` `mulsd dQratio,fac1`, `0x83c` `addsd` with dst
+    // `fac1*dQratio` (#1606).
+    let inv_lam = f_mul_mesa(qratio, fac1);
     let dinv_lam = if lam < 1.0e-99 {
         0.0
     } else {
-        dfac1_dln_t * qratio + fac1 * dqratio_dln_t
+        f_add_mesa(
+            f_mul_mesa(fac1, dqratio_dln_t),
+            f_mul_mesa(qratio, dfac1_dln_t),
+        )
     };
     (inv_lam, dinv_lam)
 }

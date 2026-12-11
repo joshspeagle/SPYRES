@@ -21,7 +21,7 @@
 //! - [`lir`] and [`lir1`] (`adipls/adipack.c/gensr/lir.d.f`)
 
 use crate::error::AdiplsError;
-use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 /// Zero the first `nn` elements of `a`, matching `zero` (`adipls/adipack.c/gensr/zero.d.f:1-23`).
 pub fn zero(a: &mut [f64], nn: usize) {
@@ -118,7 +118,8 @@ pub fn leq(
                 b[col * ib + i] = f_div_mesa(b[col * ib + i], r);
             }
         }
-        detsc *= r;
+        // `leq.d.o` +0x4fc: `detsc` is the destination.
+        detsc = f_mul_mesa(detsc, r);
     }
 
     // Partial pivoting and forward elimination (`leq.d.f:84-171`).
@@ -162,17 +163,26 @@ pub fn leq(
             }
             let j1 = j + 1;
             let row_target = j1 - i * ia;
-            let factor = -a[j1] / a[ialow];
+            // `leq.d.o` +0xcf3, +0xcff: `-a(j1)/a(ialow)` divides first and
+            // then flips the sign with `xorpd`, so a NaN pivot comes out
+            // negated (#1606).
+            let factor = f64::from_bits(
+                f_div_mesa(a[j1], a[ialow]).to_bits() ^ 0x8000_0000_0000_0000,
+            );
             for col in i..n {
                 let k_idx = col * ia + row_target;
                 let i1_idx = col * ia + i;
-                a[k_idx] += a[i1_idx] * factor;
+                // +0xd80, +0xd8f: `a(i1)` is the destination of the product,
+                // which is the destination of the sum.
+                a[k_idx] = f_add_mesa(f_mul_mesa(a[i1_idx], factor), a[k_idx]);
             }
             if m > 0 {
                 for col in 0..m {
                     let i2_idx = col * ib + row_target;
                     let i1_idx = col * ib + i;
-                    b[i2_idx] += b[i1_idx] * factor;
+                    // +0xe59, +0xe68: same operand order as for `a`.
+                    b[i2_idx] =
+                        f_add_mesa(f_mul_mesa(b[i1_idx], factor), b[i2_idx]);
                 }
             }
         }
@@ -181,12 +191,14 @@ pub fn leq(
     // Determinant product (`leq.d.f:175-186`).
     let mut err = 1.0_f64;
     for i in 0..n {
-        err *= a[i * ia + i];
+        // `leq.d.o` +0xf34: `a(idiag)` is the destination.
+        err = f_mul_mesa(a[i * ia + i], err);
         if err == 0.0_f64 {
             return 0.0_f64;
         }
     }
-    err *= detsc;
+    // +0x1030: `err` is the destination.
+    err = f_mul_mesa(err, detsc);
 
     if m == 0 {
         return err;
@@ -196,18 +208,21 @@ pub fn leq(
     let ka = (n - 1) * ia + (n - 1);
     for k in 0..m {
         let kb = k * ib + (n - 1);
-        b[kb] /= a[ka];
+        b[kb] = f_div_mesa(b[kb], a[ka]);
         for l in 1..=n2 {
             let i = n - 1 - l;
             let mut sum = 0.0_f64;
             for jj in ((i + 1)..n).rev() {
                 let ja = jj * ia + i;
                 let jb = k * ib + jj;
-                sum += a[ja] * b[jb];
+                // `leq.d.o` +0x11c7, +0x11d0: `b(jb)` is the destination of
+                // the product, which is the destination of the sum.
+                sum = f_add_mesa(f_mul_mesa(b[jb], a[ja]), sum);
             }
             let la = i * ia + i;
             let lb = k * ib + i;
-            b[lb] = (b[lb] - sum) / a[la];
+            // +0x123f, +0x126a.
+            b[lb] = f_div_mesa(f_sub_mesa(b[lb], sum), a[la]);
         }
     }
 
@@ -713,7 +728,10 @@ pub(crate) fn vinta_checked(
     }
     if nn == 2 {
         y[0] = 0.0_f64;
-        y[id] = 0.5_f64 * (x[1] - x[0]) * (a[0] + a[ia]);
+        // `vinta.d.o` +0x125, +0x162, +0x178: `x(2) - x(1)`, `a(1+ia) + a(1)`
+        // and `(0.5*dx) * sum`, each with that destination (#1606).
+        let sum = f_add_mesa(a[ia], a[0]);
+        y[id] = f_mul_mesa(0.5_f64 * f_sub_mesa(x[1], x[0]), sum);
         return true;
     }
 
@@ -741,23 +759,27 @@ pub(crate) fn vinta_checked(
         let i2 = i * 2;
         let i1 = i2 - 1;
         let i3 = i2 + 1;
-        let hn = (x[i2 - 1] - x[i1 - 1]) / 6.0_f64;
-        let hn1 = (x[i3 - 1] - x[i2 - 1]) / 6.0_f64;
+        // `vinta.d.o` +0x301..+0x4d0 (`-O0`, statement order): every
+        // operation with two variable operands takes the left one as
+        // destination except `3*hn1 + hn`, and `bh2` is
+        // `-(hn*hn*bh2/wa)`, negated last (#1606).
+        let hn = f_sub_mesa(x[i2 - 1], x[i1 - 1]) / 6.0_f64;
+        let hn1 = f_sub_mesa(x[i3 - 1], x[i2 - 1]) / 6.0_f64;
         if r * hn <= 0.0_f64 || r * hn1 <= 0.0_f64 {
             return false;
         }
-        let wa_h = hn + hn1;
-        let wb_h = hn - hn1;
-        let wd = wa_h / hn;
-        let ah = wd * (hn + wb_h);
-        let ah2_tmp = wa_h / hn1;
-        let ah1 = wa_h * wd * ah2_tmp;
-        let ah2 = ah2_tmp * (hn1 - wb_h);
-        let bh1_tmp = hn + 3.0_f64 * hn1;
-        let bh2_tmp = hn / hn1;
-        let bh = (bh1_tmp + hn) * hn / wa_h;
-        let bh1 = bh1_tmp * bh2_tmp;
-        let bh2 = -hn * hn * bh2_tmp / wa_h;
+        let wa_h = f_add_mesa(hn, hn1);
+        let wb_h = f_sub_mesa(hn, hn1);
+        let wd = f_div_mesa(wa_h, hn);
+        let ah = f_mul_mesa(wd, f_add_mesa(hn, wb_h));
+        let ah2_tmp = f_div_mesa(wa_h, hn1);
+        let ah1 = f_mul_mesa(f_mul_mesa(wa_h, wd), ah2_tmp);
+        let ah2 = f_mul_mesa(ah2_tmp, f_sub_mesa(hn1, wb_h));
+        let bh1_tmp = f_add_mesa(3.0_f64 * hn1, hn);
+        let bh2_tmp = f_div_mesa(hn, hn1);
+        let bh = f_div_mesa(f_mul_mesa(f_add_mesa(bh1_tmp, hn), hn), wa_h);
+        let bh1 = f_mul_mesa(bh1_tmp, bh2_tmp);
+        let bh2 = -f_div_mesa(f_mul_mesa(f_mul_mesa(hn, hn), bh2_tmp), wa_h);
 
         let wa = wc;
         let k2 = k3 + is;
@@ -788,18 +810,20 @@ pub(crate) fn vinta_checked(
     }
 
     let wa_x = x[n - 2];
-    let hn = (wa_x - x[n - 3]) / 6.0_f64;
-    let hn1 = (x[n - 1] - wa_x) / 6.0_f64;
+    // `vinta.d.o` +0x667..+0x7fa: `ah` is `-(hn1*hn1*wd/wa)`, negated last,
+    // and `ah2` is `(wb + hn1)*hn1/wa` (#1606).
+    let hn = f_sub_mesa(wa_x, x[n - 3]) / 6.0_f64;
+    let hn1 = f_sub_mesa(x[n - 1], wa_x) / 6.0_f64;
     if r * hn <= 0.0_f64 || r * hn1 <= 0.0_f64 {
         return false;
     }
     let wa_h = f_add_mesa(hn, hn1);
     let wd = f_div_mesa(hn1, hn);
-    let ah = f_div_mesa(f_mul_mesa(f_mul_mesa(-hn1, hn1), wd), wa_h);
+    let ah = -f_div_mesa(f_mul_mesa(f_mul_mesa(hn1, hn1), wd), wa_h);
     vsimf = f_add_mesa(f_mul_mesa(ah, wb), vsimf);
     let wb_h = f_add_mesa(f_mul_mesa(3.0_f64, hn), hn1);
     let ah1 = f_mul_mesa(wd, wb_h);
-    let ah2 = f_div_mesa(f_mul_mesa(hn1, f_add_mesa(wb_h, hn1)), wa_h);
+    let ah2 = f_div_mesa(f_mul_mesa(f_add_mesa(wb_h, hn1), hn1), wa_h);
     let wa = wc;
     let wb = a[k3 + is];
     vsimf =
@@ -1111,4 +1135,37 @@ fn lir_impl(
 
     state.last_n = n;
     inter
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vinta_two_points_opposite_infinities_give_x86_default_nan() {
+        // `vinta.d.o` +0x162: `inf + (-inf)` is invalid; x86 SSE stores the
+        // default NaN `0xFFF8000000000000` on every host.
+        let mut y = [0.0_f64; 2];
+        vinta(
+            &[0.0, 1.0],
+            &[f64::INFINITY, f64::NEG_INFINITY],
+            &mut y,
+            2,
+            1,
+            1,
+        );
+        assert_eq!(y[1].to_bits(), 0xFFF8_0000_0000_0000);
+    }
+
+    #[test]
+    fn vinta_two_points_keep_the_nan_of_the_second_ordinate() {
+        // `vinta.d.o` +0x162: `a(1+ia)` is the destination of the sum.
+        let a = [
+            f64::from_bits(0x7FF8_0000_0000_0001),
+            f64::from_bits(0x7FF8_0000_0000_0002),
+        ];
+        let mut y = [0.0_f64; 2];
+        vinta(&[0.0, 1.0], &a, &mut y, 2, 1, 1);
+        assert_eq!(y[1].to_bits(), 0x7FF8_0000_0000_0002);
+    }
 }

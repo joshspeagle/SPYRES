@@ -83,7 +83,18 @@ pub fn atm_teff(l: f64, r: f64) -> f64 {
 /// Computes the emergent luminosity $L = 4 \pi R^2 \sigma_{\mathrm{SB}} T_{\mathrm{eff}}^4$ (`atm_L` in `atm_lib.f90`).
 #[must_use]
 pub fn atm_l(teff: f64, r: f64) -> f64 {
-    4.0 * PI * r * r * BOLTZ_SIGMA * teff * teff * teff * teff
+    use spyres_math::f_mul_mesa;
+    // `atm/public/atm_lib.f90:83`; operand order from `atm/make/atm_lib.o`
+    // `__atm_lib_MOD_atm_l+0x80..0x9c`: `4*pi*R` lands in the constant's
+    // register, then `mulsd %xmm1,%xmm0` puts `R` in the destination, and the
+    // running product stays the destination for `boltz_sigma` and each `Teff`.
+    // `0 * Inf` (e.g. `R` tiny, `Teff = Inf`) creates the x86 NaN (`#1606`).
+    let r_4pi_r = f_mul_mesa(r, f_mul_mesa(4.0 * PI, r));
+    let mut l = f_mul_mesa(r_4pi_r, BOLTZ_SIGMA);
+    for _ in 0..4 {
+        l = f_mul_mesa(l, teff);
+    }
+    l
 }
 
 /// Computes $(T_{\mathrm{eff}}, g)$ from $(L, R, M, G)$ (`eval_Teff_g` in `atm_utils.f90`).

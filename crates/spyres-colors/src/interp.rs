@@ -20,6 +20,8 @@
 //!    locates the 4 globally closest grid nodes, and blends their SEDs with
 //!    inverse-distance weights $w_k \propto 1 / \max(d_k, 10^{-10})$.
 
+use spyres_math::{f_add_mesa, f_mul_mesa, f_sub_mesa};
+
 use crate::sed_cube::SedCube;
 use crate::types::{ColorsError, RealScalar, SedInterpMethod};
 use crate::utils::{
@@ -51,9 +53,21 @@ fn grid_cell_index(
 #[inline]
 #[must_use]
 pub fn h00<T: RealScalar>(t: T) -> T {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    T::from_f64(2.0) * t3 - T::from_f64(3.0) * t2 + T::one()
+    // The four bases are inlined in `hermite_interp.o`
+    // (`hermite_interp_vector` 0x352-0x3f3, `hermite_tensor_interp3d`
+    // 0x261f-0x2673): `t2 = t*t`, `t3 = t*t2`, `2*x` as `x + x`, and `3*t2`
+    // as `t2*3`, destination first (#1606).
+    let (t2, t3) = hermite_powers(t);
+    t3.add_strict(t3)
+        .sub_strict(t2.mul_strict(T::from_f64(3.0)))
+        .add_strict(T::one())
+}
+
+/// `(t*t, t*(t*t))` in the reference object's operand order (#1606).
+#[inline]
+fn hermite_powers<T: RealScalar>(t: T) -> (T, T) {
+    let t2 = t.mul_strict(t);
+    (t2, t.mul_strict(t2))
 }
 
 /// Cubic Hermite tangent basis $h_{10}(t) = t^3 - 2t^2 + t$ at the left knot
@@ -61,9 +75,9 @@ pub fn h00<T: RealScalar>(t: T) -> T {
 #[inline]
 #[must_use]
 pub fn h10<T: RealScalar>(t: T) -> T {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    t3 - T::from_f64(2.0) * t2 + t
+    // `hermite_interp.o:0x3db-0x3f3` (#1606).
+    let (t2, t3) = hermite_powers(t);
+    t3.sub_strict(t2.add_strict(t2)).add_strict(t)
 }
 
 /// Cubic Hermite value basis $h_{01}(t) = -2t^3 + 3t^2$ at the right knot
@@ -71,9 +85,11 @@ pub fn h10<T: RealScalar>(t: T) -> T {
 #[inline]
 #[must_use]
 pub fn h01<T: RealScalar>(t: T) -> T {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    T::from_f64(-2.0) * t3 + T::from_f64(3.0) * t2
+    // `-2*t3 + 3*t2` compiled as `3*t2 - 2*t3` (`hermite_interp.o:0x3cb`,
+    // #1606).
+    let (t2, t3) = hermite_powers(t);
+    t2.mul_strict(T::from_f64(3.0))
+        .sub_strict(t3.add_strict(t3))
 }
 
 /// Cubic Hermite tangent basis $h_{11}(t) = t^3 - t^2$ at the right knot
@@ -81,9 +97,9 @@ pub fn h01<T: RealScalar>(t: T) -> T {
 #[inline]
 #[must_use]
 pub fn h11<T: RealScalar>(t: T) -> T {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    t3 - t2
+    // `hermite_interp.o:0x3eb` (#1606).
+    let (t2, t3) = hermite_powers(t);
+    t3.sub_strict(t2)
 }
 
 /// Inserts candidate `(dist2, idx)` into the sorted top-4 nearest-neighbor
@@ -209,9 +225,11 @@ impl SedCube {
                 &self.meta_grid,
             );
             let sed = self.sed_at(ni, nj, nk);
-            let scale = (r / d) * (r / d);
+            // `dilute_flux` (`colors_utils.o:0x833b-0x836b`, #1606).
+            let ratio = r.div_strict(d);
+            let scale = ratio.mul_strict(ratio);
             for (dst, &src) in result[..nlam].iter_mut().zip(sed.iter()) {
-                let prod = T::from_f64(src) * scale;
+                let prod = T::from_f64(src).mul_strict(scale);
                 *dst = if !src.is_nan()
                     && !scale.val().is_nan()
                     && prod.val().is_nan()
@@ -246,10 +264,15 @@ impl SedCube {
                     let (im, ip, span_x) =
                         Self::diff_stencil(i, nx, &self.teff_grid);
 
-                    let w_val = (wx * wy) * wz;
-                    let w_dx = ((wxd * wy) * wz) * dx_t;
-                    let w_dy = ((wx * wyd) * wz) * dy_t;
-                    let w_dz = ((wx * wy) * wzd) * dz_t;
+                    // `hermite_interp.o:0x823-0x8dd`, destination first:
+                    // `wx*wy` is compiled as `wy*wx` (#1606).
+                    let w_val = wy.mul_strict(wx).mul_strict(wz);
+                    let w_dx =
+                        wxd.mul_strict(wy).mul_strict(wz).mul_strict(dx_t);
+                    let w_dy =
+                        wx.mul_strict(wyd).mul_strict(wz).mul_strict(dy_t);
+                    let w_dz =
+                        wy.mul_strict(wx).mul_strict(wzd).mul_strict(dz_t);
 
                     let f_ijk = self.sed_at(i, j, k);
                     let (f_xm, f_xp) =
@@ -266,22 +289,29 @@ impl SedCube {
                             hermite_fd_slope(f_ym[lam], f_yp[lam], span_y);
                         let df_dz =
                             hermite_fd_slope(f_zm[lam], f_zp[lam], span_z);
-                        let term_x = mul_nan_x86(w_dx, df_dx);
-                        let term_y = mul_nan_x86(w_dy, df_dy);
-                        let term_z = mul_nan_x86(w_dz, df_dz);
-                        result[lam] = result[lam]
-                            + w_val * T::from_f64(f_ijk[lam])
-                            + term_x
-                            + term_y
-                            + term_z;
+                        // x86 operand order (`hermite_interp.o:0x975-0x99e`,
+                        // destination first): `val * w`, then
+                        // `(val * w) + result`, each slope times its weight,
+                        // and the running sum plus each slope term (#1606).
+                        let term_x = mul_nan_x86(T::from_f64(df_dx), w_dx);
+                        let term_y = mul_nan_x86(T::from_f64(df_dy), w_dy);
+                        let term_z = mul_nan_x86(T::from_f64(df_dz), w_dz);
+                        result[lam] =
+                            mul_nan_x86(T::from_f64(f_ijk[lam]), w_val)
+                                .add_strict(result[lam])
+                                .add_strict(term_x)
+                                .add_strict(term_y)
+                                .add_strict(term_z);
                     }
                 }
             }
         }
 
-        let scale = (r / d) * (r / d);
+        // `dilute_flux` (`colors_utils.o:0x833b-0x836b`, #1606).
+        let ratio = r.div_strict(d);
+        let scale = ratio.mul_strict(ratio);
         for v in &mut result[..nlam] {
-            let next = *v * scale;
+            let next = v.mul_strict(scale);
             *v = if !v.val().is_nan()
                 && !scale.val().is_nan()
                 && next.val().is_nan()
@@ -304,7 +334,7 @@ impl SedCube {
             return (0, [T::one(), T::zero()], [T::zero(), T::zero()], 0.0);
         }
         let (idx, t) = find_interval_ge2(grid, val);
-        let dx = grid[idx + 1] - grid[idx];
+        let dx = f_sub_mesa(grid[idx + 1], grid[idx]);
         (idx, [h00(t), h01(t)], [h10(t), h11(t)], dx)
     }
 
@@ -322,7 +352,7 @@ impl SedCube {
         } else {
             (i - 1, i)
         };
-        (im, ip, grid[ip] - grid[im])
+        (im, ip, f_sub_mesa(grid[ip], grid[im]))
     }
 
     /// Evaluates the diluted observed SED using log-fallback 3D trilinear
@@ -535,10 +565,11 @@ fn hermite_fd_slope(fm: f64, fp: f64, span: f64) -> f64 {
     }
 }
 
+/// `dst * src` with `dst` as the x86 destination operand.
 #[inline]
-fn mul_nan_x86<T: RealScalar>(lhs: T, rhs: f64) -> T {
-    let prod = lhs.mul_strict(T::from_f64(rhs));
-    if !lhs.val().is_nan() && !rhs.is_nan() && prod.val().is_nan() {
+fn mul_nan_x86<T: RealScalar>(dst: T, src: T) -> T {
+    let prod = dst.mul_strict(src);
+    if !dst.val().is_nan() && !src.val().is_nan() && prod.val().is_nan() {
         // `#1148`: `0.0 * +-Inf` yields x86 SSE2 `-qNaN`.
         T::from_f64(MESA_X86_RUNTIME_NAN)
     } else {
@@ -610,9 +641,9 @@ pub fn hermite_tensor_interp3d(
     let ix = grid_cell_index(ix, nx, "hermite_tensor_interp3d (x)")?;
     let iy = grid_cell_index(iy, ny, "hermite_tensor_interp3d (y)")?;
     let iz = grid_cell_index(iz, nz, "hermite_tensor_interp3d (z)")?;
-    let dx = x_grid[ix + 1] - x_grid[ix];
-    let dy = y_grid[iy + 1] - y_grid[iy];
-    let dz = z_grid[iz + 1] - z_grid[iz];
+    let dx = f_sub_mesa(x_grid[ix + 1], x_grid[ix]);
+    let dy = f_sub_mesa(y_grid[iy + 1], y_grid[iy]);
+    let dz = f_sub_mesa(z_grid[iz + 1], z_grid[iz]);
     let hx = [h00(tx), h01(tx)];
     let hxd = [h10(tx), h11(tx)];
     let hy = [h00(ty), h01(ty)];
@@ -646,10 +677,27 @@ pub fn hermite_tensor_interp3d(
                     f_values[idx3(i, j, kp)],
                     span_z,
                 );
-                f_sum += (hx[kx] * hy[ky]) * hz[kz] * val;
-                f_sum += mul_nan_x86((hxd[kx] * hy[ky]) * hz[kz] * dx, df_dx);
-                f_sum += mul_nan_x86((hx[kx] * hyd[ky]) * hz[kz] * dy, df_dy);
-                f_sum += mul_nan_x86((hx[kx] * hy[ky]) * hzd[kz] * dz, df_dz);
+                // x86 operand order (`hermite_interp.o:0x2765-0x27fd`,
+                // destination first): weights multiply left to right and
+                // then by the value or slope; the first and last sums keep
+                // `f_sum` as destination, the middle two the new term (#1606).
+                let w_v = f_mul_mesa(f_mul_mesa(hx[kx], hy[ky]), hz[kz]);
+                let w_x = f_mul_mesa(
+                    f_mul_mesa(f_mul_mesa(hxd[kx], hy[ky]), hz[kz]),
+                    dx,
+                );
+                let w_y = f_mul_mesa(
+                    f_mul_mesa(f_mul_mesa(hx[kx], hyd[ky]), hz[kz]),
+                    dy,
+                );
+                let w_z = f_mul_mesa(
+                    f_mul_mesa(f_mul_mesa(hx[kx], hy[ky]), hzd[kz]),
+                    dz,
+                );
+                f_sum = f_add_mesa(f_sum, f_mul_mesa(w_v, val));
+                f_sum = f_add_mesa(mul_nan_x86(w_x, df_dx), f_sum);
+                f_sum = f_add_mesa(mul_nan_x86(w_y, df_dy), f_sum);
+                f_sum = f_add_mesa(f_sum, mul_nan_x86(w_z, df_dz));
             }
         }
     }
@@ -709,4 +757,20 @@ pub fn trilinear_interp(
         val = mesa_max(TINY, f_values[idx3(ni, nj, nk)]);
     }
     Ok(val)
+}
+
+#[cfg(test)]
+mod nan_bit_tests {
+    use super::{h00, h01, h10, h11};
+
+    /// `t = +Inf` makes `2*t3 - 3*t2` (and its mirror in `h01`) an
+    /// `Inf - Inf`, a created `NaN` with the x86 default bits on every host;
+    /// `h10` and `h11` subtract `Inf - Inf` as well (#1606).
+    #[test]
+    fn hermite_bases_at_infinite_t_give_x86_default_nan() {
+        let inf = f64::INFINITY;
+        for v in [h00(inf), h01(inf), h10(inf), h11(inf)] {
+            assert_eq!(v.to_bits(), 0xFFF8_0000_0000_0000);
+        }
+    }
 }

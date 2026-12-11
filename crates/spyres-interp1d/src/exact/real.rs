@@ -161,7 +161,48 @@ impl Real for f32 {
     }
     #[inline]
     fn sqrt(self) -> Self {
-        f32::sqrt(self)
+        let r = f32::sqrt(self);
+        if r.is_nan() {
+            resolve_nan_f32(self, self)
+        } else {
+            r
+        }
+    }
+    #[inline]
+    fn add_strict(self, rhs: Self) -> Self {
+        let r = self + rhs;
+        if r.is_nan() {
+            resolve_nan_f32(self, rhs)
+        } else {
+            r
+        }
+    }
+    #[inline]
+    fn sub_strict(self, rhs: Self) -> Self {
+        let r = self - rhs;
+        if r.is_nan() {
+            resolve_nan_f32(self, rhs)
+        } else {
+            r
+        }
+    }
+    #[inline]
+    fn mul_strict(self, rhs: Self) -> Self {
+        let r = self * rhs;
+        if r.is_nan() {
+            resolve_nan_f32(self, rhs)
+        } else {
+            r
+        }
+    }
+    #[inline]
+    fn div_strict(self, rhs: Self) -> Self {
+        let r = self / rhs;
+        if r.is_nan() {
+            resolve_nan_f32(self, rhs)
+        } else {
+            r
+        }
     }
     #[inline]
     fn abs(self) -> Self {
@@ -176,5 +217,23 @@ impl Real for f32 {
         } else {
             f32::copysign(1.0, self)
         }
+    }
+}
+
+/// The x86 SSE `addss`/`subss`/`mulss`/`divss`/`sqrtss` NaN result, the
+/// single-precision twin of `spyres_math::f_add_mesa` and its siblings: the
+/// destination (`dst`) NaN wins, else the source NaN, both quieted, else the
+/// x86 default NaN `0xFFC00000` for an invalid operation on non-NaN operands
+/// (aarch64 would give `0x7FC00000`, #1606).
+#[cold]
+#[inline(never)]
+fn resolve_nan_f32(dst: f32, src: f32) -> f32 {
+    const QUIET: u32 = 0x0040_0000;
+    if dst.is_nan() {
+        f32::from_bits(dst.to_bits() | QUIET)
+    } else if src.is_nan() {
+        f32::from_bits(src.to_bits() | QUIET)
+    } else {
+        f32::from_bits(0xFFC0_0000)
     }
 }

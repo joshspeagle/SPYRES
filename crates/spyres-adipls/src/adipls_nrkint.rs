@@ -31,6 +31,8 @@
     clippy::struct_excessive_bools
 )]
 
+use spyres_math::f_sqrt_mesa;
+
 use crate::adipls_nrkm::{nrkm, NrkmBcOut, NrkmDims, NrkmState};
 use crate::error::AdiplsError;
 use crate::model::AmdlAa;
@@ -687,7 +689,7 @@ pub fn nrkint(
             snrm += st.y1[y1at(i, ncnor1)] * st.y1[y1at(i, ncnor1)];
             det += cbc[icbc - 1][i - 1] * st.y1[y1at(i, nbc)];
         }
-        out.det = det / snrm.sqrt();
+        out.det = det / f_sqrt_mesa(snrm);
     } else {
         let d0 = st.y1[y1at(st.icnorm, 1)];
         if d0 == 0.0 {

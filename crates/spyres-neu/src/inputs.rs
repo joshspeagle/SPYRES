@@ -205,7 +205,10 @@ impl NeuInputs {
         let rmi = f_div_mesa(1.0, rm);
         let a0 = rm * 1.0e-9;
         let a1 = pow(a0, ONE_THIRD);
-        let zeta = a1 * xlm1;
+        // `zeta = a1 * xlm1` (`mod_neu.f90:504`) is compiled with `xlm1` as
+        // destination (`mod_neu.o` `set_inputs` `+0x24b mulsd %xmm0,%xmm6`
+        // after `movapd %xmm5,%xmm6`); `0 * Inf` here creates a NaN (#1606).
+        let zeta = f_mul_mesa(xlm1, a1);
         let zetadt = f_neg_bits(f_mul_mesa(f_mul_mesa(xlm2, a1), xldt));
         let a2 = f_mul_mesa(f_mul_mesa(f_mul_mesa(ONE_THIRD, a1), rmi), xlm1);
         let zetadd = f_mul_mesa(rmdd, a2);

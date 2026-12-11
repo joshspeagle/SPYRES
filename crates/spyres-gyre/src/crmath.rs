@@ -35,16 +35,25 @@ pub fn hypot(x: f64, y: f64) -> f64 {
 /// [`GyreNumError::Atan2Undefined`] when `x = y = 0` (or either is NaN):
 /// upstream falls through every branch and returns an unset result
 /// (`#169`, deferred `#196`).
+///
+/// Operand order follows the reference object (`crmath_r_dp.o` in the MESA
+/// SDK `libcrmath.a`, `atan2_r_r_dp_`): `divsd` with `y` in the destination
+/// for `y / x` (`+0xd6`, `+0x12c`) and `x` in the destination for `x / y`
+/// (`+0xf6`, `+0x150`), so `±Inf / ±Inf` gives the `x86_64` default NaN on
+/// every machine (`#165`); `subsd` with the constant `±HALFPI_DP` in the
+/// destination (`+0x11a`, `+0x170`) and `addsd` with `atan` in the
+/// destination (`+0x140`).
 #[allow(clippy::float_cmp)]
 pub fn atan2(y: f64, x: f64) -> Result<f64, GyreNumError> {
+    use spyres_math::{f_add_mesa, f_div_mesa, f_sub_mesa};
     if x > 0.0 {
-        Ok(spyres_math::atan(y / x))
+        Ok(spyres_math::atan(f_div_mesa(y, x)))
     } else if y > 0.0 {
-        Ok(HALFPI_DP - spyres_math::atan(x / y))
+        Ok(f_sub_mesa(HALFPI_DP, spyres_math::atan(f_div_mesa(x, y))))
     } else if y < 0.0 {
-        Ok(-HALFPI_DP - spyres_math::atan(x / y))
+        Ok(f_sub_mesa(-HALFPI_DP, spyres_math::atan(f_div_mesa(x, y))))
     } else if x < 0.0 {
-        Ok(spyres_math::atan(y / x) + PI_DP)
+        Ok(f_add_mesa(spyres_math::atan(f_div_mesa(y, x)), PI_DP))
     } else {
         Err(GyreNumError::Atan2Undefined { y, x })
     }
@@ -113,4 +122,25 @@ pub fn exp_c(z: Cplx) -> Cplx {
 pub fn log_c(z: Cplx) -> Result<Cplx, GyreNumError> {
     let lr = spyres_math::log(abs_c(z));
     Ok(Cplx::new(lr, atan2(z.im, z.re)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::atan2;
+    use spyres_math::{with_numerics_mode, NumericsMode};
+
+    #[test]
+    fn atan2_of_two_infinities_gives_the_x86_default_nan() {
+        with_numerics_mode(NumericsMode::Strict, || {
+            let inf = f64::INFINITY;
+            // `y / x` (x > 0) and `x / y` (y > 0, y < 0) are `Inf / Inf`.
+            for (y, x) in [(inf, inf), (-inf, inf), (inf, -inf), (-inf, -inf)] {
+                assert_eq!(
+                    atan2(y, x).unwrap().to_bits(),
+                    0xFFF8_0000_0000_0000,
+                    "atan2({y}, {x})"
+                );
+            }
+        });
+    }
 }

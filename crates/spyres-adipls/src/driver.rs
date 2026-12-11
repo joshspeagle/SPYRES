@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
 use spyres_const::PI;
-use spyres_math::powi_f90;
+use spyres_math::{f_sqrt_mesa, powi_f90};
 
 use crate::adipls_misc::trnmod;
 use crate::adipls_nrkint::NrkintState;
@@ -571,7 +571,7 @@ impl AdiplsSolver {
         let nn0 = mod_out.nn;
 
         rhs.perfac = (PI / 30.0_f64)
-            * (powi_f90(rhs.data[1], 3) / (rhs.data[0] * cgrav)).sqrt();
+            * f_sqrt_mesa(powi_f90(rhs.data[1], 3) / (rhs.data[0] * cgrav));
 
         // Model truncation (`adipls.c.d.f:1622-1651`).
         let nn0_i32 = i32::try_from(nn0).map_err(|_| {

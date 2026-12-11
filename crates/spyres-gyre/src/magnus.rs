@@ -12,6 +12,7 @@ use crate::lapack::eig::dgeev;
 use crate::lapack::zblas::{zcopy, zgemm, zscal};
 use crate::lapack::zeig::zgeev;
 use crate::GyreError;
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 const GL2_C_I: [f64; 1] = [0.5];
 
@@ -34,15 +35,26 @@ fn gl6_c_i() -> [f64; 3] {
 /// `eigen_decompose_r_+0x11e2` and `+0x11ef`), the numerators `(r*(-0) - c, r*c)` and
 /// `(-c*r, c + (-0)*r)` of the two branches (`+0x11f5..0x1238`,
 /// `+0x1530..0x1578`) and the divisor `Re qp + Im qp * r`.
+///
+/// Every operation goes through the x86 NaN helpers with the object's
+/// destination operand first (#1606): `+0x1530..0x1573` (`r = Re/Im`,
+/// `Re*r`, `(-c)*r`, `Im + Re*r`, `(-0)*r + c`) and `+0x11f5..0x1233`
+/// (`r = Im/Re`, `Im*r`, `r*(-0)`, `r*c`, `Re + Im*r`, `r*(-0) - c`).
 fn real_div_neg(c: f64, qp: Cplx) -> Cplx {
     if qp.im.abs() > qp.re.abs() {
-        let r = qp.re / qp.im;
-        let den = qp.im + qp.re * r;
-        Cplx::new((-c * r) / den, (-0.0 * r + c) / den)
+        let r = f_div_mesa(qp.re, qp.im);
+        let den = f_add_mesa(qp.im, f_mul_mesa(qp.re, r));
+        Cplx::new(
+            f_div_mesa(f_mul_mesa(-c, r), den),
+            f_div_mesa(f_add_mesa(f_mul_mesa(-0.0, r), c), den),
+        )
     } else {
-        let r = qp.im / qp.re;
-        let den = qp.re + qp.im * r;
-        Cplx::new((r * -0.0 - c) / den, (r * c) / den)
+        let r = f_div_mesa(qp.im, qp.re);
+        let den = f_add_mesa(qp.re, f_mul_mesa(qp.im, r));
+        Cplx::new(
+            f_div_mesa(f_sub_mesa(f_mul_mesa(r, -0.0), c), den),
+            f_div_mesa(f_mul_mesa(r, c), den),
+        )
     }
 }
 
@@ -53,15 +65,27 @@ fn real_div_neg(c: f64, qp: Cplx) -> Cplx {
 /// `eigen_decompose_c_+0x107c..0x10ce`) and `((-cr)*r - ci, (-ci)*r + cr)`
 /// otherwise (`+0x1370..0x13bd`), `r` and the divisor as in
 /// [`real_div_neg`].
+///
+/// Every operation goes through the x86 NaN helpers with the object's
+/// destination operand first (#1606): `+0x1370..0x13bd` (`r = Re/Im`,
+/// `r*Re`, `Im + r*Re`, `r*(-cr) - ci`, `r*(-ci) + cr`) and
+/// `+0x109c..0x10ce` (`r = Im/Re`, `Im*r`, `Im*r + Re`, `(-ci)*r - cr`,
+/// `(-ci) - (-cr)*r`).
 fn cplx_div_neg(c: Cplx, qp: Cplx) -> Cplx {
     if qp.im.abs() > qp.re.abs() {
-        let r = qp.re / qp.im;
-        let den = qp.im + qp.re * r;
-        Cplx::new(((-c.re) * r - c.im) / den, ((-c.im) * r + c.re) / den)
+        let r = f_div_mesa(qp.re, qp.im);
+        let den = f_add_mesa(qp.im, f_mul_mesa(r, qp.re));
+        Cplx::new(
+            f_div_mesa(f_sub_mesa(f_mul_mesa(r, -c.re), c.im), den),
+            f_div_mesa(f_add_mesa(f_mul_mesa(r, -c.im), c.re), den),
+        )
     } else {
-        let r = qp.im / qp.re;
-        let den = qp.re + r * qp.im;
-        Cplx::new(((-c.im) * r - c.re) / den, ((-c.im) - (-c.re) * r) / den)
+        let r = f_div_mesa(qp.im, qp.re);
+        let den = f_add_mesa(f_mul_mesa(qp.im, r), qp.re);
+        Cplx::new(
+            f_div_mesa(f_sub_mesa(f_mul_mesa(-c.im, r), c.re), den),
+            f_div_mesa(f_sub_mesa(-c.im, f_mul_mesa(-c.re, r)), den),
+        )
     }
 }
 

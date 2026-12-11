@@ -9,7 +9,7 @@ use crate::loader::kap_tables;
 use crate::low_t::{aesopus_get_with_data, kapcn_get};
 use crate::types::{KapConfig, KapError, KapLowTOption};
 use spyres_autodiff::{
-    f_add_mesa, f_div_mesa, f_max_mesa, f_min_mesa, f_mul_mesa,
+    f_add_mesa, f_div_mesa, f_max_mesa, f_min_mesa, f_mul_mesa, f_sub_mesa,
     AutoDiffReal2VarOrder1,
 };
 use spyres_const::LN10;
@@ -90,39 +90,61 @@ pub fn get_kap_results_blend_t(
             dlnkap1_dr = 0.0;
         }
 
-        // Match `kap/private/kap_eval.f90:345-364`: plain `f64` blend factor
-        // and quintic smootherstep (direct IEEE-754 division rather than
-        // `DualOrder1::div(f64)`, which multiplies by `1.0 / denom`).
-        let alfa0 = (log_t - lower_bdy) / (upper_bdy - lower_bdy);
-        let d_alfa0_dln_t = 1.0 / (upper_bdy - lower_bdy) / LN10;
+        // `kap/private/kap_eval.f90:345-364` in the operand order of
+        // `kap_eval.o` (`get_kap_results_blend_t`), every operation through
+        // the SSE helpers so NaN bits match `x86_64` on every host (`#165`):
+        // `subsd` with `logT` and `upper_bdy` in the destination, `divsd`
+        // with the numerator in the destination (`+0x1ca4..0x1cbf`).
+        let span = f_sub_mesa(upper_bdy, lower_bdy);
+        let alfa0 = f_div_mesa(f_sub_mesa(log_t, lower_bdy), span);
+        // `1d0/span/ln10` (`+0x1d2f..0x1d37`).
+        let d_alfa0_dln_t = f_div_mesa(f_div_mesa(1.0, span), LN10);
 
-        // `kap_eval.o:0x1d07-0x1d16`: gfortran computes `alfa = -alfa_term`
-        // (`xorpd`) and folds `1d0 - (-alfa_term)` into `beta = 1.0 + alfa_term`.
-        let alfa_term =
-            alfa0 * alfa0 * alfa0 * (-10.0 + alfa0 * (15.0 - 6.0 * alfa0));
+        // `+0x1ccf..0x1cf7`: `6*alfa0` (`6` in the destination),
+        // `15 - .`, `. * alfa0`, `. - 10`, then times `alfa0**3`
+        // (`(alfa0*alfa0)*alfa0`) with the polynomial in the destination.
+        // `+0x1d07..0x1d16`: gfortran computes `alfa = -alfa_term` (`xorpd`)
+        // and folds `1d0 - (-alfa_term)` into `beta = alfa_term + 1`.
+        let poly = f_sub_mesa(
+            f_mul_mesa(f_sub_mesa(15.0, f_mul_mesa(6.0, alfa0)), alfa0),
+            10.0,
+        );
+        let alfa0_cubed = f_mul_mesa(f_mul_mesa(alfa0, alfa0), alfa0);
+        let alfa_term = f_mul_mesa(poly, alfa0_cubed);
         let alfa = -alfa_term;
-        let d_alfa_dln_t = 30.0
-            * (alfa0 - 1.0)
-            * (alfa0 - 1.0)
-            * alfa0
-            * alfa0
-            * d_alfa0_dln_t;
+        // `+0x1cd3..0x1d3f`: `((30*(alfa0-1))*(alfa0-1))*alfa0`, then
+        // `alfa0 * .` (`alfa0` in the destination), then `* d_alfa0_dlnT`.
+        let alfa0_m1 = f_sub_mesa(alfa0, 1.0);
+        let t =
+            f_mul_mesa(f_mul_mesa(f_mul_mesa(30.0, alfa0_m1), alfa0_m1), alfa0);
+        let d_alfa_dln_t = f_mul_mesa(f_mul_mesa(alfa0, t), d_alfa0_dln_t);
 
-        let beta = 1.0 + alfa_term;
+        let beta = f_add_mesa(alfa_term, 1.0);
         let d_beta_dln_t = -d_alfa_dln_t;
 
         let log_kap1 = log10(kap1);
         let log_kap2 = log10(kap2);
 
-        // `kap_eval.o:0x1dc1,0x1de2` (`addsd %xmm6, %xmm0`): `alfa * ...` is
-        // `dst`, preserving `-qNaN` when both terms are `NaN` without LLVM
-        // `(-alfa_term)*x + beta*y -> beta*y - alfa_term*x` folding (`#1148`).
-        let log_kap = f_add_mesa(alfa * log_kap1, beta * log_kap2);
-        let dlnkap_dr = f_add_mesa(alfa * dlnkap1_dr, beta * dlnkap2_dr);
-        let dlnkap_dt = alfa * dlnkap1_dt
-            + beta * dlnkap2_dt
-            + d_alfa_dln_t * log_kap1 * LN10
-            + d_beta_dln_t * log_kap2 * LN10;
+        // `+0x1d93..0x1e0e`: `alfa*logKap1 + beta*logKap2` (`#1148`);
+        // `dlnkap1_dlnRho*alfa + dlnkap2_dlnRho*beta` with the partials in
+        // the destination; `alfa*dlnkap1_dlnT + beta*dlnkap2_dlnT`, then
+        // `+ (logKap1*d_alfa_dlnT)*ln10`, then `+ (d_beta_dlnT*logKap2)*ln10`.
+        let log_kap =
+            f_add_mesa(f_mul_mesa(alfa, log_kap1), f_mul_mesa(beta, log_kap2));
+        let dlnkap_dr = f_add_mesa(
+            f_mul_mesa(dlnkap1_dr, alfa),
+            f_mul_mesa(dlnkap2_dr, beta),
+        );
+        let dlnkap_dt = f_add_mesa(
+            f_add_mesa(
+                f_add_mesa(
+                    f_mul_mesa(alfa, dlnkap1_dt),
+                    f_mul_mesa(beta, dlnkap2_dt),
+                ),
+                f_mul_mesa(f_mul_mesa(log_kap1, d_alfa_dln_t), LN10),
+            ),
+            f_mul_mesa(f_mul_mesa(d_beta_dln_t, log_kap2), LN10),
+        );
         let kap_blend = exp10(log_kap);
         (beta, alfa, f_t2, kap_blend, dlnkap_dr, dlnkap_dt)
     };
@@ -180,30 +202,46 @@ pub fn get_kap_high_t_results(
             .and_then(|s| s.z_tables.first())
         {
             let (fc, fo) = (co_table0.zfrac_c, co_table0.zfrac_o);
-            dxc = f_max_mesa(xc - fc * zbase, 0.0);
-            dxo = f_max_mesa(xo - fo * zbase, 0.0);
+            // `kap_eval.o`, `get_kap_hight_results+0x4da..0x504`:
+            // `fC*Zbase` (`fC` in the destination), `XC - .`, `maxsd`.
+            dxc = f_max_mesa(f_sub_mesa(xc, f_mul_mesa(fc, zbase)), 0.0);
+            dxo = f_max_mesa(f_sub_mesa(xo, f_mul_mesa(fo, zbase)), 0.0);
 
             let frac_x = if x >= cfg.kap_type2_full_off_x {
                 0.0
             } else if x <= cfg.kap_type2_full_on_x {
                 1.0
             } else {
-                (cfg.kap_type2_full_off_x - x)
-                    / (cfg.kap_type2_full_off_x - cfg.kap_type2_full_on_x)
+                // `+0x531..0x53d`.
+                f_div_mesa(
+                    f_sub_mesa(cfg.kap_type2_full_off_x, x),
+                    f_sub_mesa(
+                        cfg.kap_type2_full_off_x,
+                        cfg.kap_type2_full_on_x,
+                    ),
+                )
             };
 
             // `kap/private/kap_eval.f90:577-588`: compute `frac_dZ` before
             // multiplying by `frac_X`.
-            let dz = z - zbase;
+            let dz = f_sub_mesa(z, zbase);
             let frac_dz = if dz <= cfg.kap_type2_full_off_dz {
                 0.0
             } else if dz >= cfg.kap_type2_full_on_dz {
                 1.0
             } else {
-                (cfg.kap_type2_full_off_dz - dz)
-                    / (cfg.kap_type2_full_off_dz - cfg.kap_type2_full_on_dz)
+                // `+0x57f..0x58b`.
+                f_div_mesa(
+                    f_sub_mesa(cfg.kap_type2_full_off_dz, dz),
+                    f_sub_mesa(
+                        cfg.kap_type2_full_off_dz,
+                        cfg.kap_type2_full_on_dz,
+                    ),
+                )
             };
-            frac_t2 = (frac_t2 * frac_x) * frac_dz;
+            // `max_frac_Type2 = 1` is folded: `frac_X * frac_dZ` with
+            // `frac_X` in the destination (`+0x58f`, `+0x924`).
+            frac_t2 = f_mul_mesa(f_mul_mesa(frac_t2, frac_x), frac_dz);
             if frac_t2 == 0.0 {
                 dxc = 0.0;
                 dxo = 0.0;
@@ -220,7 +258,8 @@ pub fn get_kap_high_t_results(
     };
 
     let alfa = frac_type2;
-    let beta = 1.0 - alfa;
+    // `+0x619`: `1d0 - frac_Type2`.
+    let beta = f_sub_mesa(1.0, alfa);
 
     let (kap_beta, dlnkap_beta_dr, dlnkap_beta_dt) = if beta > 0.0 {
         let (lk, dr, dt) = get1_kap_fixed_metal_results(
@@ -247,16 +286,30 @@ pub fn get_kap_high_t_results(
     // Always execute `kap_eval.f90:679-695`'s weighted normalization even when
     // `alfa == 0.0` or `beta == 0.0`: `(kap_i * d) / kap_i` differs by 1 ULP
     // from bare `d`, which preserves bitwise derivative parity with `libkap.a`.
-    let kap = alfa * kap_alfa + beta * kap_beta;
+    // `+0x7b8..0x7da`: `kap_alfa*alfa` (`kap_alfa` in the destination) plus
+    // `beta*kap_beta`; `+0x830..0x85c`: the partials of `rho` in the
+    // destination of their products, the products in the destination for
+    // `T`, numerators in the destination of `divsd` (`#165`).
+    let a_k = f_mul_mesa(kap_alfa, alfa);
+    let b_k = f_mul_mesa(beta, kap_beta);
+    let kap = f_add_mesa(a_k, b_k);
     if kap < 1.0e-30 {
         return Ok((frac_type2, 1.0e-30, 0.0, 0.0));
     }
-    let dlnkap_dln_rho = (alfa * kap_alfa * dlnkap_alfa_dr
-        + beta * kap_beta * dlnkap_beta_dr)
-        / kap;
-    let dlnkap_dln_t = (alfa * kap_alfa * dlnkap_alfa_dt
-        + beta * kap_beta * dlnkap_beta_dt)
-        / kap;
+    let dlnkap_dln_rho = f_div_mesa(
+        f_add_mesa(
+            f_mul_mesa(dlnkap_alfa_dr, a_k),
+            f_mul_mesa(dlnkap_beta_dr, b_k),
+        ),
+        kap,
+    );
+    let dlnkap_dln_t = f_div_mesa(
+        f_add_mesa(
+            f_mul_mesa(a_k, dlnkap_alfa_dt),
+            f_mul_mesa(b_k, dlnkap_beta_dt),
+        ),
+        kap,
+    );
     Ok((frac_type2, kap, dlnkap_dln_rho, dlnkap_dln_t))
 }
 
