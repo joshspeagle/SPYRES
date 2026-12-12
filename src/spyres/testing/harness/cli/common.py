@@ -413,7 +413,9 @@ def prefix_failures(
 
     A prefix run passes only when it ran to its cap with status ``ok`` and
     every history row it wrote is bit-identical to the same row of MESA's
-    history (``prefix_only`` full comparison).
+    history: the ``prefix_only`` full comparison reports
+    ``prefix_identical`` (its ``bit_identical`` stays false, since the run
+    covers only part of MESA's history).
     """
     out: list[str] = []
     for rec in records:
@@ -429,7 +431,7 @@ def prefix_failures(
             )
         elif fc is None:
             out.append(f"{label}: no history comparison")
-        elif not fc.bit_identical:
+        elif fc.status != "prefix_identical":
             d = fc.first_diff
             where = (
                 f" (part {d.part}, model {d.model_number}, {d.kind}"
@@ -437,7 +439,10 @@ def prefix_failures(
                 if d is not None
                 else ""
             )
-            out.append(f"{label}: first {cap} steps not bit-identical{where}")
+            out.append(
+                f"{label}: first {cap} steps {fc.status}, not bit-identical"
+                f"{where}"
+            )
     return out
 
 

@@ -931,7 +931,10 @@ def test_prefix_failures_require_the_cap_and_bit_identical_rows(
         rec,
         run_status="ok",
         steps=50,
-        full_comparison=dataclasses.replace(fc, bit_identical=True),
+        # A matching prefix: status prefix_identical, bit_identical false.
+        full_comparison=dataclasses.replace(
+            fc, status="prefix_identical", bit_identical=False
+        ),
     )
     assert cli_common.prefix_failures([good], {key: 50}) == []
     short = dataclasses.replace(good, run_status="error", steps=12)
@@ -939,6 +942,7 @@ def test_prefix_failures_require_the_cap_and_bit_identical_rows(
         good,
         full_comparison=dataclasses.replace(
             fc,
+            status="diverged",
             bit_identical=False,
             first_diff=fhc_types.FirstDiff(
                 part="LOGS/history.data",
@@ -959,6 +963,7 @@ def test_prefix_failures_require_the_cap_and_bit_identical_rows(
     msgs = cli_common.prefix_failures([short, differs, missing], {key: 50})
     assert len(msgs) == 3
     assert "after 12 of 50 steps" in msgs[0]
+    assert "diverged" in msgs[1]
     assert "model 31" in msgs[1] and "mass_conv_core" in msgs[1]
     assert "no history comparison" in msgs[2]
     # Rows of cases without a cap are not judged.
