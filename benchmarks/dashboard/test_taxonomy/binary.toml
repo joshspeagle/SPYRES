@@ -189,7 +189,6 @@ routines = [
   "binary/private/binary_mdot.f90::pick_mdot_for_implicit_rlo",
   "binary/private/binary_mdot.f90::rlo_mdot",
   "binary/private/binary_mdot.f90::set_accretion_composition",
-  "binary/private/binary_photos.f90::binary_load_photo",
   "binary/private/binary_photos.f90::binary_photo_read",
   "binary/private/binary_photos.f90::binary_photo_write",
   "binary/private/binary_photos.f90::do_saves_for_binary",

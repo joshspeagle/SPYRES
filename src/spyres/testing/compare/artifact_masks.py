@@ -42,9 +42,9 @@ _LAYOUTS: frozenset[str] = frozenset({_UNFORMATTED, _STAR_PHOTO, _RSP_GHOST})
 _PHOTO_WHEN: frozenset[str] = frozenset({"rotation_off", "rsp"})
 # `rsp_photo_out` (`star/private/rsp_def.f90:370-393`): bytes before the 24
 # face arrays beyond `xa(1:species)` (10 doubles, 2 integers, 7 doubles,
-# 3 doubles, 2 integers, then the double `Psurf_from_atm`), between the face arrays and the 9
-# work arrays (27 + 2 doubles, 5 integers and logicals, 6 doubles,
-# 4 integers and logicals), and the array counts.
+# 3 doubles, 2 integers, then the double `Psurf_from_atm`), between the
+# face arrays and the 9 work arrays (27 + 2 doubles, 5 integers and
+# logicals, 6 doubles, 4 integers and logicals), and the array counts.
 _RSP_HEAD_BYTES = 184
 _RSP_MID_BYTES = 316
 _RSP_FACE_ARRAYS = 24
