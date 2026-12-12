@@ -1225,6 +1225,13 @@ pub fn read_mod_str_with_dir(
         controls.d_omega_flag = bit(BIT_FOR_D_OMEGA);
         controls.am_nu_rot_flag = bit(BIT_FOR_AM_NU_ROT);
         controls.rti_flag = bit(BIT_FOR_RTI);
+        // `s% RSP_flag = BTEST(file_type, bit_for_RSP)` and likewise
+        // `RSP2_flag` (`read_model.f90:352-353`). The `change_RSP_flag` and
+        // `change_RSP2_flag` changes come later, in `do_star_job_controls_after`
+        // (`star/job/run_star_support.f90:2091-2103`,
+        // `crate::init::job_flags::do_star_job_rsp_flags`).
+        controls.rsp_flag = bit(BIT_FOR_RSP);
+        controls.rsp2_flag = bit(BIT_FOR_RSP2);
         // `bit_for_no_L_basic_variable` still carries the `L` column (`read_model.f90:354, 610`).
         let _ = ft & (1 << BIT_FOR_NO_L_BASIC_VARIABLE);
     } else {
@@ -1232,19 +1239,8 @@ pub fn read_mod_str_with_dir(
         controls.u_flag = u_idx.is_some();
         controls.rotation_flag = omega_idx.is_some();
         controls.rti_flag = rti_idx.is_some();
-    }
-    controls.rsp_flag = if controls.rsp2.change_rsp_flag {
-        controls.rsp2.new_rsp_flag
-    } else {
-        controls.rsp_flag || et_rsp_idx.is_some()
-    };
-    controls.rsp2_flag = if controls.rsp2.change_rsp2_flag {
-        controls.rsp2.new_rsp2_flag
-    } else {
-        controls.rsp2_flag || (w_idx.is_some() && hp_idx.is_some())
-    };
-    if controls.rsp2_flag {
-        controls.rsp_flag = false;
+        controls.rsp_flag = et_rsp_idx.is_some();
+        controls.rsp2_flag = w_idx.is_some() && hp_idx.is_some();
     }
 
     let mut model = StarModel::new(nz, chem_id, job.clone(), controls);

@@ -1268,9 +1268,7 @@ fn test_618_finalize_accepted_step_preserves_controller_dt_next_without_reclamp(
 
 #[test]
 fn test_1289_rsp2_step_does_not_cap_dt_next_by_period() {
-    use spyres_star::{
-        read_mod_str, remesh_for_rsp2, rsp_total_energy_integrals, VarLayout,
-    };
+    use spyres_star::{read_mod_str, rsp_total_energy_integrals};
 
     let mod_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/golden/rsp/rsp_BLAP_cycle0.mod");
@@ -1312,14 +1310,15 @@ fn test_1289_rsp2_step_does_not_cap_dt_next_by_period() {
 
     let mut model =
         read_mod_str(&text, controls, StarJobControls::default()).expect("mod");
-    model.layout = VarLayout::with_rsp2(model.species, true, false, true);
-    // The caller seeds `w` before `remesh_for_RSP2`
-    // as `set_RSP2_flag` does (`star/private/set_flags.f90:379-385, 412`).
-    spyres_star::rsp::rsp2_remesh::seed_rsp2_w_from_mlt_vc_if_needed(
-        &mut model,
-    )
-    .expect("seed w");
-    remesh_for_rsp2(&mut model).expect("remesh BLAP");
+    // The reader takes `RSP_flag`/`RSP2_flag` from the file's type bits
+    // (`star/private/read_model.f90:352-353`): this is an RSP model.
+    // `do_star_job_controls_after` (`star/job/run_star_support.f90:2091-2103`):
+    // `set_RSP2_flag(.true.)` on the RSP model (`w = sqrt(max(0, Et_RSP))`,
+    // `RSP_flag` off, `set_vars`, and `remesh_for_RSP2` under
+    // `RSP2_remesh_when_load`, `star/private/set_flags.f90:371-420`), then
+    // `set_RSP_flag(.false.)`.
+    spyres_star::state::star_lib_ext::star_set_rsp2_flag(&mut model, true).expect("set_RSP2_flag");
+    spyres_star::state::star_lib_ext::star_set_rsp_flag(&mut model, false).expect("set_RSP_flag");
     model.dt = 2.0;
     model.dt_next = 2.0;
     model.aux.rsp.period = 50.0; // `period / 100 = 0.5 < dt_next` if capped

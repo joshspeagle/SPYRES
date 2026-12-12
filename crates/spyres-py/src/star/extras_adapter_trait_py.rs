@@ -417,33 +417,49 @@ impl StarExtras for PyStarExtrasAdapter {
 
     fn other_build_initial_model(
         &mut self,
+        model: &mut StarModel,
         bundle: &InlistBundle,
-    ) -> Result<Option<StarModel>, StarError> {
+    ) -> Result<bool, StarError> {
         self.state.take_pending_star_err()?;
         if !self.has_other_build_initial_model {
-            return Ok(None);
+            return Ok(false);
         }
         Python::attach(|py| {
-            let ctx = PyRspBuildContext::from_bundle(bundle);
+            // The hook builds on the star `model_builder` set up
+            // (`star/private/create_initial_model.f90:89-92`). The context
+            // carries it and gives it back; a model the hook returns is the
+            // star it built.
+            let placeholder = StarModel::new(
+                0,
+                Vec::new(),
+                model.job.clone(),
+                model.controls.clone(),
+            );
+            let star = std::mem::replace(model, placeholder);
+            let ctx = PyRspBuildContext::from_bundle(bundle).with_star(star);
             let py_ctx = Py::new(py, ctx)
                 .map_err(|e| StarError::InvalidInput(format_py_err(py, &e)))?;
-            let res = self
+            let called = self
                 .py_obj
                 .bind(py)
-                .call_method1("other_build_initial_model", (py_ctx,))
-                .map_err(|e| {
-                    StarError::InvalidInput(format!(
-                        "other_build_initial_model: {}",
-                        format_py_err(py, &e)
-                    ))
-                })?;
+                .call_method1("other_build_initial_model", (py_ctx.clone_ref(py),));
+            if let Some(star) = py_ctx.borrow(py).take_star() {
+                *model = star;
+            }
+            let res = called.map_err(|e| {
+                StarError::InvalidInput(format!(
+                    "other_build_initial_model: {}",
+                    format_py_err(py, &e)
+                ))
+            })?;
             if res.is_none() {
-                return Ok(None);
+                return Ok(false);
             }
             let pm = res.extract::<PyRef<'_, PyStarModel>>().map_err(|e| {
                 StarError::InvalidInput(format_py_err(py, &PyErr::from(e)))
             })?;
-            Ok(Some(pm.inner.clone()))
+            *model = pm.inner.clone();
+            Ok(true)
         })
     }
 

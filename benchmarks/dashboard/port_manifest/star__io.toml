@@ -206,7 +206,7 @@ upstream_lines = 986
 upstream_sha256 = "e36873acc786d6be0fb0b451b0e006341f7019e828d347f4d6bba6332a3971d5"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/init/job_init.rs", "crates/spyres-star/src/init/load_model.rs", "crates/spyres-star/src/io/model_io.rs", "crates/spyres-star/src/io/read_model_extra.rs"]
-notes = "ported `read_properties`, `match_keyword`, `match_keyword_for_string`, `get_chem_col_names`, `read1_model`, `read_prev`, `read_prev_properties`, `do_read_saved_model`, and `finish_load_model` alongside `read_model_extra.rs` scalar header readers"
+notes = "ported `read_properties`, `match_keyword`, `match_keyword_for_string`, `get_chem_col_names`, `read1_model`, `read_prev`, `read_prev_properties`, `do_read_saved_model`, and `finish_load_model` alongside `read_model_extra.rs` scalar header readers close-out C2b (#1616): RSP_flag and RSP2_flag now come from the file's type bits (read_model.f90:352-353), or from the et_RSP and w/Hp columns for a file without them; the change_RSP_flag/change_RSP2_flag changes are no longer applied by the reader, only in do_star_job_controls_after (run_star_support.f90:2091-2103)."
 [files.routine_map]
 "do_read_net_name" = "crates/spyres-star/src/io/read_model_extra.rs::do_read_net_name"
 "do_read_saved_model_age" = "crates/spyres-star/src/io/read_model_extra.rs::do_read_saved_model_age"

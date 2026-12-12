@@ -242,8 +242,9 @@ struct IsothermalBallExtras;
 impl StarExtras for IsothermalBallExtras {
     fn other_build_initial_model(
         &mut self,
+        star: &mut StarModel,
         bundle: &InlistBundle,
-    ) -> Result<Option<StarModel>, StarError> {
+    ) -> Result<bool, StarError> {
         let net = get_or_load_net("basic.net", Some(&bundle.case_dir))?;
         let nz = usize::try_from(bundle.controls.x_integer_ctrl[0])
             .map_err(|_| StarError::InvalidInput(String::from("bad nz")))?;
@@ -311,7 +312,8 @@ impl StarExtras for IsothermalBallExtras {
         model.dt = 1.0e-15;
         model.dt_next = 1.0e-15;
         model.finish_init_model()?;
-        Ok(Some(model))
+        *star = model;
+        Ok(true)
     }
 }
 

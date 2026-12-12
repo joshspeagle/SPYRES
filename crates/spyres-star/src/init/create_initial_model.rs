@@ -17,8 +17,8 @@
 
 use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{
-    BOLTZM, BOLTZ_SIGMA, FOUR_THIRDS_PI, MP, PI, PI4, SECYER, STANDARD_CGRAV,
-    TWO_THIRDS,
+    BOLTZM, BOLTZ_SIGMA, FOUR_THIRDS_PI, MP, MSUN, PI, PI4, SECYER,
+    STANDARD_CGRAV, TWO_THIRDS,
 };
 use spyres_eos::{eos_pt_get_t, EosConfig, HelmTable, I_LN_S};
 use spyres_kap::{kap_get, KapConfig};
@@ -324,6 +324,51 @@ pub fn build_initial_model(
     kap_cfg: KapConfig,
 ) -> Result<StarModel, StarError> {
     build_initial_model_with_configs(controls, job, eos_cfg, kap_cfg, None)
+}
+
+/// The star `model_builder` hands to `build_initial_model` when
+/// `use_other_build_initial_model` is set, for the hook to build on
+/// (`star/private/init.f90:933-960`, `star/private/create_initial_model.f90:
+/// 89-92`): the `initial_y` default (`init.f90:891-894`), `species = 0` and
+/// no zones, `v_flag = u_flag = rotation_flag = D_omega_flag =
+/// am_nu_rot_flag = .false.`, `mstar = initial_mass*Msun`,
+/// `M_center = mstar - xmstar`, and the network from `set_net` (or
+/// `do_micro_change_net` under `initial_model_change_net`, the same choice
+/// as [`build_initial_model_with_configs`]).
+///
+/// # Errors
+/// Returns [`StarError`] if the network cannot be loaded (`'failed in
+/// set_net'`, `init.f90:956-959`).
+pub fn star_for_other_build_initial_model(
+    mut controls: StarControls,
+    mut job: StarJobControls,
+    eos_cfg: EosConfig,
+    kap_cfg: KapConfig,
+    search_dir: Option<&std::path::Path>,
+) -> Result<StarModel, StarError> {
+    crate::init::job_init::model_builder_initial_y(&mut controls);
+    controls.v_flag = false;
+    controls.u_flag = false;
+    controls.rotation_flag = false;
+    controls.d_omega_flag = false;
+    controls.am_nu_rot_flag = false;
+    let net_name = if job.change_net || job.change_initial_net {
+        job.new_net_name.trim_end_matches(' ')
+    } else {
+        controls.misc.default_net_name.trim_end_matches(' ')
+    }
+    .to_string();
+    let net = get_or_load_net(&net_name, search_dir)
+        .inspect_err(|_| println!(" failed in set_net"))?;
+    job.net_name = net_name;
+    let initial_mass = controls.initial_mass;
+    let mut model = StarModel::new(0, net.chem_id.clone(), job, controls);
+    model.eos_config = eos_cfg;
+    model.kap_config = kap_cfg;
+    // `init.f90:941-943`.
+    model.mstar = initial_mass * MSUN;
+    model.m_center = model.mstar - model.xmstar;
+    Ok(model)
 }
 
 /// Builds the isentropic initial model with an optional `search_dir` for

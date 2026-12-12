@@ -1411,9 +1411,10 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
 
     fn other_build_initial_model(
         &mut self,
+        model: &mut StarModel,
         bundle: &InlistBundle,
-    ) -> Result<Option<StarModel>, StarError> {
-        self.inner.other_build_initial_model(bundle)
+    ) -> Result<bool, StarError> {
+        self.inner.other_build_initial_model(model, bundle)
     }
 
     fn other_rsp_build_model(

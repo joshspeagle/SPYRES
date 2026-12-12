@@ -239,15 +239,22 @@ pub trait StarExtras {
     fn other_energy(&self, _m: &StarModel) -> Option<Vec<f64>> {
         None
     }
-    /// Optional custom initial model builder (`use_other_build_initial_model`).
+    /// Optional custom initial model builder (`use_other_build_initial_model`,
+    /// `star/private/create_initial_model.f90:89-92`), called on the star
+    /// `model_builder` set up: no zones yet, the network from `set_net`,
+    /// `mstar = initial_mass*Msun` and the hydro flags off
+    /// (`star/private/init.f90:933-960`). The hook builds the model on that
+    /// star, as upstream's hook does on `s`. Returns `Ok(true)` when it
+    /// built the star and `Ok(false)` when no hook is installed.
     ///
     /// # Errors
     /// Returns [`StarError`] if custom model construction fails.
     fn other_build_initial_model(
         &mut self,
+        _model: &mut StarModel,
         _bundle: &InlistBundle,
-    ) -> Result<Option<StarModel>, StarError> {
-        Ok(None)
+    ) -> Result<bool, StarError> {
+        Ok(false)
     }
     /// Optional custom `RSP` model builder (`use_other_rsp_build_model`,
     /// `star/private/rsp.f90:110-115`), called on the star `build_rsp_model`

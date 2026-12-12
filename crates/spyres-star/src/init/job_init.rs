@@ -828,11 +828,18 @@ fn init_or_update_model_impl_inner(
             // `initial_model_relax_num_steps` relax (`init.f90:1110-1118`).
             did_use_other_build_initial = true;
             let mut built =
-                extras.other_build_initial_model(bundle)?.ok_or_else(|| {
-                    StarError::InvalidInput(String::from(
-                        "use_other_build_initial_model = .true. requires an other_build_initial_model hook",
-                    ))
-                })?;
+                crate::init::create_initial_model::star_for_other_build_initial_model(
+                    build_controls.clone(),
+                    job.clone(),
+                    bundle.eos_config,
+                    bundle.kap_config.clone(),
+                    Some(&bundle.case_dir),
+                )?;
+            if !extras.other_build_initial_model(&mut built, bundle)? {
+                return Err(StarError::InvalidInput(String::from(
+                    "use_other_build_initial_model = .true. requires an other_build_initial_model hook",
+                )));
+            }
             // `s% dt = 0` from `init.f90:896`; the cap at
             // `max_years_for_timestep` comes in `model_builder_tail`.
             built.dt = 0.0;
@@ -903,7 +910,7 @@ fn init_or_update_model_impl_inner(
     let restart_settings =
         builder_restart.then(|| (model.controls.clone(), model.job.clone()));
     let preserved_net = model.job.net_name.clone();
-    // The model's own flags, as `read_model.f90:344-351` takes them from
+    // The model's own flags, as `read_model.f90:344-353` takes them from
     // the file; the `&star_job` changes are applied below.
     let preserved_flags = (
         model.controls.v_flag,
@@ -912,6 +919,8 @@ fn init_or_update_model_impl_inner(
         model.controls.rti_flag,
         model.controls.d_omega_flag,
         model.controls.am_nu_rot_flag,
+        model.controls.rsp_flag,
+        model.controls.rsp2_flag,
     );
     let preserved_tsurf_factor = model.controls.misc.tsurf_factor;
     let preserved_opacity_factor = model.controls.opacity_factor;
@@ -931,6 +940,8 @@ fn init_or_update_model_impl_inner(
         model.controls.rti_flag,
         model.controls.d_omega_flag,
         model.controls.am_nu_rot_flag,
+        model.controls.rsp_flag,
+        model.controls.rsp2_flag,
     ) = preserved_flags;
     (model.controls.initial_mass, model.controls.initial_z) =
         (preserved_m, preserved_z);

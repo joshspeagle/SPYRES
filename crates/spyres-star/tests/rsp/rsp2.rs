@@ -14,7 +14,7 @@ use spyres_star::{
     read_mod_str, remesh_for_rsp2, rsp2_adjust_vars_before_call_solver,
     rsp2_flux_limiter, rsp_total_energy_integrals, set_hydro_vars,
     solve_stationary_rsp2_w, star_evolve_step, Rsp2Config, StarControls,
-    StarJobControls, StarModel, VarLayout, X_ALFAS, X_GAMMAR,
+    StarJobControls, StarModel, X_ALFAS, X_GAMMAR,
 };
 
 #[test]
@@ -445,18 +445,15 @@ fn test_rsp2_coupled_henyey_evolution_on_blap_conserves_energy() {
 
     let mut model =
         read_mod_str(&text, controls, StarJobControls::default()).expect("mod");
-    model.layout = VarLayout::with_rsp2(model.species, true, false, true);
-    spyres_star::rsp::rsp2_remesh::seed_rsp2_w_from_mlt_vc_if_needed(
-        &mut model,
-    )
-    .expect("seed w");
-    remesh_for_rsp2(&mut model).expect("remesh BLAP");
-    // `set_vars` after `remesh_for_RSP2` (`star/private/set_flags.f90:418`):
-    // `reset_starting_vectors` and then the `set_basic_vars` latch, which
-    // gives `rho_start` the current `rho` (`star/private/hydro_vars.f90:80,
-    // 719-723`).
-    spyres_star::hydro::vars::set_vars(&mut model)
-        .expect("set_vars after remesh");
+    // The reader takes `RSP_flag`/`RSP2_flag` from the file's type bits
+    // (`star/private/read_model.f90:352-353`): this is an RSP model.
+    // `do_star_job_controls_after` (`star/job/run_star_support.f90:2091-2103`):
+    // `set_RSP2_flag(.true.)` on the RSP model (`w = sqrt(max(0, Et_RSP))`,
+    // `RSP_flag` off, `set_vars`, and `remesh_for_RSP2` under
+    // `RSP2_remesh_when_load`, `star/private/set_flags.f90:371-420`), then
+    // `set_RSP_flag(.false.)`.
+    spyres_star::state::star_lib_ext::star_set_rsp2_flag(&mut model, true).expect("set_RSP2_flag");
+    spyres_star::state::star_lib_ext::star_set_rsp_flag(&mut model, false).expect("set_RSP_flag");
     assert_eq!(model.nz, 150);
 
     model.dt = 2.0;
