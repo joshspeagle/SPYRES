@@ -280,16 +280,6 @@ pub struct ControlsUnwiredState {
     pub solver_jacobian_nzhi: i64,
     /// MESA `&controls` field `solver_inspect_soln_flag` (line `1084`).
     pub solver_inspect_soln_flag: bool,
-    /// MESA `&controls` field `solver_test_partials_write_eos_call_info` (line `1091`).
-    pub solver_test_partials_write_eos_call_info: bool,
-    /// MESA `&controls` field `solver_test_eos_partials` (line `1092`).
-    pub solver_test_eos_partials: bool,
-    /// MESA `&controls` field `solver_test_kap_partials` (line `1092`).
-    pub solver_test_kap_partials: bool,
-    /// MESA `&controls` field `solver_test_net_partials` (line `1092`).
-    pub solver_test_net_partials: bool,
-    /// MESA `&controls` field `solver_test_atm_partials` (line `1092`).
-    pub solver_test_atm_partials: bool,
     /// MESA `&controls` field `fill_arrays_with_NaNs` (line `1098`).
     pub fill_arrays_with_nans: bool,
     /// MESA `&controls` field `warn_when_get_a_bad_eos_result` (line `1099`).
@@ -326,8 +316,6 @@ pub struct ControlsUnwiredState {
     pub report_bad_negative_xa: bool,
     /// MESA `&controls` field `trace_evolve` (line `1349`).
     pub trace_evolve: bool,
-    /// MESA `&controls` field `use_other_remove_surface` (line `1390`).
-    pub use_other_remove_surface: bool,
     /// MESA `&controls` field `read_extra_controls_inlist` (line `30`).
     pub read_extra_controls_inlist: Vec<bool>,
     /// MESA `&controls` field `extra_controls_inlist_name` (line `31`).
@@ -368,11 +356,6 @@ impl Default for ControlsUnwiredState {
             solver_jacobian_nzlo: 1,
             solver_jacobian_nzhi: -1,
             solver_inspect_soln_flag: false,
-            solver_test_partials_write_eos_call_info: false,
-            solver_test_eos_partials: false,
-            solver_test_kap_partials: false,
-            solver_test_net_partials: false,
-            solver_test_atm_partials: false,
             fill_arrays_with_nans: false,
             warn_when_get_a_bad_eos_result: true,
             rsp2_map_first_period: -1,
@@ -391,7 +374,6 @@ impl Default for ControlsUnwiredState {
             report_solver_dt_info: false,
             report_bad_negative_xa: false,
             trace_evolve: false,
-            use_other_remove_surface: false,
             read_extra_controls_inlist: vec![false; 5],
             extra_controls_inlist_name: vec![String::from("undefined"); 5],
             surface_accel_div_grav_limit: -1.0,
@@ -6817,11 +6799,11 @@ fn set_controls_for_writing_part3(
     nml.solver_test_partials_k_high = controls.solver_test_partials_k_high; // ctrls_io.f90:3776
     nml.solver_show_correction_info = controls.solver_show_correction_info; // ctrls_io.f90:3777
     nml.solver_test_partials_write_eos_call_info =
-        unwired.solver_test_partials_write_eos_call_info; // ctrls_io.f90:3778
-    nml.solver_test_eos_partials = unwired.solver_test_eos_partials; // ctrls_io.f90:3779
-    nml.solver_test_kap_partials = unwired.solver_test_kap_partials; // ctrls_io.f90:3780
-    nml.solver_test_net_partials = unwired.solver_test_net_partials; // ctrls_io.f90:3781
-    nml.solver_test_atm_partials = unwired.solver_test_atm_partials; // ctrls_io.f90:3782
+        controls.solver_test_partials_write_eos_call_info; // ctrls_io.f90:3778
+    nml.solver_test_eos_partials = controls.solver_test_eos_partials; // ctrls_io.f90:3779
+    nml.solver_test_kap_partials = controls.solver_test_kap_partials; // ctrls_io.f90:3780
+    nml.solver_test_net_partials = controls.solver_test_net_partials; // ctrls_io.f90:3781
+    nml.solver_test_atm_partials = controls.solver_test_atm_partials; // ctrls_io.f90:3782
     nml.solver_test_partials_var_name
         .clone_from(&controls.solver_test_partials_var_name); // ctrls_io.f90:3783
     nml.solver_test_partials_sink_name
@@ -7289,7 +7271,7 @@ fn set_controls_for_writing_part4(
     nml.use_other_energy_implicit = controls.misc.use_other_energy_implicit; // ctrls_io.f90:4148
     nml.use_other_momentum_implicit = controls.use_other_momentum_implicit; // ctrls_io.f90:4149
     nml.use_other_momentum = controls.use_other_momentum; // ctrls_io.f90:4150
-    nml.use_other_remove_surface = unwired.use_other_remove_surface; // ctrls_io.f90:4151
+    nml.use_other_remove_surface = controls.use_other_remove_surface; // ctrls_io.f90:4151
     nml.use_other_energy = controls.use_other_energy; // ctrls_io.f90:4152
     nml.use_other_pressure = controls.use_other_pressure; // ctrls_io.f90:4153
     nml.use_other_mesh_functions = controls.mix_wind.use_other_mesh_functions; // ctrls_io.f90:4154
@@ -24261,7 +24243,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.solver_test_partials_write_eos_call_info = val;
-            unwired.solver_test_partials_write_eos_call_info = val;
+            controls.solver_test_partials_write_eos_call_info = val;
             Ok(true)
         }
         "solver_save_photo_call_number" => {
@@ -24289,28 +24271,28 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.solver_test_eos_partials = val;
-            unwired.solver_test_eos_partials = val;
+            controls.solver_test_eos_partials = val;
             Ok(true)
         }
         "solver_test_kap_partials" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.solver_test_kap_partials = val;
-            unwired.solver_test_kap_partials = val;
+            controls.solver_test_kap_partials = val;
             Ok(true)
         }
         "solver_test_net_partials" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.solver_test_net_partials = val;
-            unwired.solver_test_net_partials = val;
+            controls.solver_test_net_partials = val;
             Ok(true)
         }
         "solver_test_atm_partials" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.solver_test_atm_partials = val;
-            unwired.solver_test_atm_partials = val;
+            controls.solver_test_atm_partials = val;
             Ok(true)
         }
         "zero_when_allocate" => {
@@ -24583,7 +24565,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_remove_surface = val;
-            unwired.use_other_remove_surface = val;
+            controls.use_other_remove_surface = val;
             Ok(true)
         }
         "use_other_am_mixing" => {

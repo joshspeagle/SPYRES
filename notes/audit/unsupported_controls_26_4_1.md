@@ -19,10 +19,10 @@ Generated mechanically against **MESA 26.4.1** (git tag `26.4.1`, commit `c8c202
 | `&star_job` | 455 | 431 | 13 | 5 | 5 | 1 |
 | `&eos` | 102 | 93 | 0 | 0 | 9 | 0 |
 | `&kap` | 51 | 41 | 0 | 0 | 10 | 0 |
-| `&controls` | 1448 | 1426 | 0 | 0 | 16 | 6 |
-| `&binary_job` | 37 | 33 | 0 | 1 | 1 | 2 |
-| `&binary_controls` | 179 | 173 | 0 | 0 | 3 | 3 |
-| `&astero_search_controls` | 154 | 153 | 0 | 0 | 0 | 1 |
+| `&controls` | 1448 | 1432 | 0 | 0 | 16 | 0 |
+| `&binary_job` | 37 | 35 | 0 | 1 | 1 | 0 |
+| `&binary_controls` | 179 | 175 | 0 | 0 | 3 | 1 |
+| `&astero_search_controls` | 154 | 154 | 0 | 0 | 0 | 0 |
 
 ## Top Unsupported Physics & Solver Controls (`#147`)
 

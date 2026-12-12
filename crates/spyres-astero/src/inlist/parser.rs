@@ -808,6 +808,12 @@ fn apply_assignment(
                     StarError::InvalidInput(format!("overflow '&{sec}::{key}'"))
                 })?;
         }
+        "em_to_save" => {
+            c.em_to_save =
+                i32::try_from(expect_i64(sec, a)?).map_err(|_| {
+                    StarError::InvalidInput(format!("overflow '&{sec}::{key}'"))
+                })?;
+        }
         "order_to_save" => {
             c.order_to_save =
                 i32::try_from(expect_i64(sec, a)?).map_err(|_| {

@@ -615,7 +615,7 @@ upstream_lines = 45
 upstream_sha256 = "25e6b70850506c72e652652a2529cb694905a3d39af96dadb271feb72d87f2f4"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
-notes = "Unwired M1 T0 verbatim port of other_remove_surface.f90."
+notes = "Port of other_remove_surface.f90; StarExtras::other_remove_surface calls the default, and the stage stepper calls the hook under use_other_remove_surface (run_star_support.f90:584-594)."
 
 [files.routine_map]
 default_other_remove_surface = "crates/spyres-star/src/state/star_other_b.rs::default_other_remove_surface"
@@ -770,6 +770,7 @@ spyres_files = ["crates/spyres-astero/src/eval/scaling.rs", "crates/spyres-star/
 routine_map_partial = []
 notes = "Mass-Port Wave 1 M1 PR-a1: ported remaining 28 unmapped star_utils routines in state/star_utils_ext.rs (unwired); 118 partial routines preserved. P1 (#1616) cleared the last two: calc_Ptrb_ad_tw (rsp2_ad.rs::calc_ptrb_ad_tw) and calc_Ptot_ad_tw now return its ierr and the is_bad(Ptrb) mesa_error stop (star_utils.f90:3351-3356, 3419-3420) to every caller (momentum, Riemann, eval1_work, simple PdV work, surface work, end-of-step energy accounting) instead of a NaN pressure; Ptrb_div_etrb has no reader upstream and is not returned."
 [files.routine_map]
+write_eos_call_info = "crates/spyres-star/src/micro/micro.rs::write_eos_call_info"
 "after_C_burn" = "crates/spyres-star/src/controls/job_rotation.rs::after_c_burn"
 "after_He_burn" = "crates/spyres-star/src/controls/job_rotation.rs::after_he_burn"
 "calc_Ptot_ad_tw" = "crates/spyres-star/src/state/star_utils_ptot.rs::calc_ptot_ad_tw"

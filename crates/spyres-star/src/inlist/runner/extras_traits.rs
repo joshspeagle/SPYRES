@@ -204,6 +204,20 @@ pub trait StarExtras {
     ) -> Result<(), StarError> {
         Ok(())
     }
+    /// Cell to remove the surface down to, `other_remove_surface`, called in
+    /// `before_step_loop` when `use_other_remove_surface` is set
+    /// (`star/job/run_star_support.f90:584-590`). The default is
+    /// `default_other_remove_surface`, which returns `k = 0`
+    /// (`star/other/other_remove_surface.f90:30-42`).
+    ///
+    /// # Errors
+    /// An error plays the role of upstream `ierr /= 0`.
+    fn other_remove_surface(
+        &mut self,
+        m: &mut StarModel,
+    ) -> Result<usize, StarError> {
+        crate::state::star_other_b::default_other_remove_surface(m)
+    }
     /// `s% other_pressure(id, ierr)`, called under `use_other_pressure`
     /// before the structure solve (`star/private/evolve.f90:657-660`). It
     /// sets `model.aux.extra_pressure`, in $\mathrm{erg\,cm^{-3}}$ with

@@ -210,10 +210,10 @@ impl AsteroCaseHooks for AlphaHook {
 }
 
 #[test]
-fn test_inventory_all_153_controls_and_roundtrip_save_controls() {
+fn test_inventory_all_154_controls_and_roundtrip_save_controls() {
     let inv = supported_astero_control_inventory();
-    assert_eq!(inv.supported.len(), 153);
-    assert_eq!(ASTERO_SEARCH_CONTROLS_SUPPORTED.len(), 153);
+    assert_eq!(inv.supported.len(), 154);
+    assert_eq!(ASTERO_SEARCH_CONTROLS_SUPPORTED.len(), 154);
     assert!(inv.unused.is_empty());
     assert_eq!(ASTERO_SEARCH_CONTROLS_UNUSED, [] as [&str; 0]);
 

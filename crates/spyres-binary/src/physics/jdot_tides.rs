@@ -533,6 +533,11 @@ pub fn eval_k_div_t_radiative_q(
         * (m_star * r_phot * r_phot / pow5(separation) / (MSUN / pow3(RSUN)))
             .sqrt();
     k_div_t *= pow(1.0 + q, 5.0 / 6.0);
+    // `if (b% use_other_e2)` (`binary/private/binary_tides.f90:445-454`)
+    // reads a component that no inlist or library routine sets; it lies in
+    // the zero-filled `.bss` array `binary_handles`
+    // (`binary/public/binary_def.f90:255`), so it reads `.false.` and this
+    // default `e2` is always used (#1711).
     let e2 = 1.592e-9 * pow(m_star / MSUN, 2.84);
     k_div_t * e2 / SECYER
 }

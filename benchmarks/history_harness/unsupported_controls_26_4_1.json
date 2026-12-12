@@ -46,38 +46,38 @@
     {
       "section": "controls",
       "upstream_keys": 1448,
-      "supported_keys": 1426,
+      "supported_keys": 1432,
       "unused_keys": 0,
       "headless_gui_keys": 0,
       "terminal_output_keys": 16,
-      "unimplemented_upstream_keys": 6
+      "unimplemented_upstream_keys": 0
     },
     {
       "section": "binary_job",
       "upstream_keys": 37,
-      "supported_keys": 33,
+      "supported_keys": 35,
       "unused_keys": 0,
       "headless_gui_keys": 1,
       "terminal_output_keys": 1,
-      "unimplemented_upstream_keys": 2
+      "unimplemented_upstream_keys": 0
     },
     {
       "section": "binary_controls",
       "upstream_keys": 179,
-      "supported_keys": 173,
+      "supported_keys": 175,
       "unused_keys": 0,
       "headless_gui_keys": 0,
       "terminal_output_keys": 3,
-      "unimplemented_upstream_keys": 3
+      "unimplemented_upstream_keys": 1
     },
     {
       "section": "astero_search_controls",
       "upstream_keys": 154,
-      "supported_keys": 153,
+      "supported_keys": 154,
       "unused_keys": 0,
       "headless_gui_keys": 0,
       "terminal_output_keys": 0,
-      "unimplemented_upstream_keys": 1
+      "unimplemented_upstream_keys": 0
     }
   ],
   "unsupported_controls": [],

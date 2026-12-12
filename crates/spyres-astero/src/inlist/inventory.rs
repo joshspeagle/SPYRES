@@ -61,6 +61,7 @@ pub const ASTERO_SEARCH_CONTROLS_SUPPORTED: &[&str] = &[
     "dt_for_smaller_steps_before_age_target",
     "dydz",
     "el_to_save",
+    "em_to_save",
     "eval_chi2_at_target_age_only",
     "extra_astero_search_inlist_name",
     "f0_ov_div_f_ov",

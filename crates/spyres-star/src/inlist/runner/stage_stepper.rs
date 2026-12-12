@@ -317,9 +317,27 @@ impl<'a> StageStepper<'a> {
         if model.job.auto_extend_net {
             crate::micro::extend_net::extend_net(model, &self.bundle.case_dir)?;
         }
-        // `before_step_loop` (`star/job/run_star_support.f90:584-594`):
-        // `use_other_remove_surface` is an unsupported control (`#147`), so
-        // this is the `else` arm, `call do_remove_surface(id, s, ierr)`.
+        // `before_step_loop` (`star/job/run_star_support.f90:584-594`).
+        // On the `use_other_remove_surface` arm upstream does not check
+        // `ierr` after the cut or `do_remove_surface`; both errors are
+        // returned here (#1712).
+        if model.controls.use_other_remove_surface {
+            // `failed('other_remove_surface', ierr)` returns
+            // (`run_star_support.f90:586`).
+            let j = extras.other_remove_surface(model)?;
+            if j > 0 {
+                // `call star_remove_surface_at_cell_k(s% id, j, ierr)`
+                // (`run_star_support.f90:587-589`).
+                crate::mesh::remove_surface_cut::remove_surface_at_cell_k(
+                    model,
+                    j,
+                    Some(self.bundle.case_dir.as_path()),
+                    extras,
+                )?;
+            }
+        }
+        // `call do_remove_surface(id, s, ierr)` (`run_star_support.f90:590,
+        // 592`).
         {
             let job = model.job.clone();
             crate::init::job_init::do_remove_surface(

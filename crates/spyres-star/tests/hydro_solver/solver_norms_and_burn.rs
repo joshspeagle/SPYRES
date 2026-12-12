@@ -434,15 +434,51 @@ fn test_solver_test_partials_runs_and_ends_in_mesa_error() {
 }
 
 #[test]
+fn test_solver_test_partials_without_equation_differentiates_hook_value() {
+    // No equation name (`i_equ == 0`, `star_solver.f90:1162-1166, 1567`):
+    // the self-test differentiates `s% solver_test_partials_val`. With no
+    // hook enabled it keeps its zero start value (static `star_handles`)
+    // and the test still ends in `done solver_test_partials`.
+    let mut m = self_test_model("", "lnT", "");
+    let err = solve_henyey_step(&mut m, false)
+        .expect_err("the self-test always stops the run");
+    assert!(err.to_string().contains("done solver_test_partials"), "{err}");
+    assert_eq!(m.aux.solver_test_partials_val, 0.0);
+
+    // `solver_test_eos_partials`: the EOS hook stores `abar` of the test
+    // cell (`eos/private/eosdt_eval.f90:264-266`, `micro.f90:371-375`).
+    let mut m = self_test_model("", "lnT", "");
+    m.controls.solver_test_eos_partials = true;
+    let err = solve_henyey_step(&mut m, false)
+        .expect_err("the self-test always stops the run");
+    assert!(err.to_string().contains("done solver_test_partials"), "{err}");
+    assert_eq!(m.aux.solver_test_partials_val.to_bits(), m.abar[4].to_bits());
+    assert_eq!(m.aux.solver_test_partials_dval_dx, 0.0);
+
+    // `solver_test_kap_partials`: `kap_test_partials_val` is never
+    // assigned by kap, so the copy stores zero
+    // (`star/private/kap_support.f90:501-504`).
+    let mut m = self_test_model("", "lnT", "");
+    m.controls.solver_test_kap_partials = true;
+    m.aux.solver_test_partials_val = 7.0;
+    let err = solve_henyey_step(&mut m, false)
+        .expect_err("the self-test always stops the run");
+    assert!(err.to_string().contains("done solver_test_partials"), "{err}");
+    assert_eq!(m.aux.solver_test_partials_val, 0.0);
+
+    // No equation and no variable name: `solver_test_partials_var` is still
+    // zero, so upstream stops (`star_solver.f90:1167-1171`).
+    let mut m = self_test_model("", "", "");
+    let err = solve_henyey_step(&mut m, false).expect_err("mesa_error");
+    assert!(
+        err.to_string().contains("star_solver.f90:1170"),
+        "got {err}"
+    );
+}
+
+#[test]
 fn test_solver_test_partials_reads_outside_upstream_arrays_are_explicit_errors()
 {
-    // No equation name: upstream reads `solver_test_partials_val` and
-    // `solver_test_partials_dval_dx`, which nothing set (#169).
-    let mut m = self_test_model("", "lnT", "");
-    let err =
-        solve_henyey_step(&mut m, false).expect_err("undefined read");
-    assert!(err.to_string().contains("#169"), "got {err}");
-
     // `grad_ad` against an abundance reads `d_eos_dxa(i_grad_ad, ...)` past
     // `num_eos_d_dxa_results = 2` (`star_solver.f90:1245-1247`).
     let mut m = self_test_model("grad_ad", "h1", "he4");

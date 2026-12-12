@@ -438,6 +438,39 @@ fn do_net_inner_with_raw_timed_body(
     let stop_for_bad_nums = model.controls.stop_for_bad_nums;
     let report_ierr = model.controls.output.report_ierr;
     let unknown_screening = unknown_screening_mode(model).map(String::from);
+    // `star/private/net.f90:212-225`: with `solver_test_net_partials`, every
+    // cell that reaches `net_get` sets `s% solver_test_partials_var` and
+    // `s% solver_test_partials_dx_sink` (the same for every cell) and
+    // `net_test_partials_i`; the self-test cell is evaluated per call here
+    // (#1713).
+    let test_net = model.controls.solver_test_net_partials;
+    let (test_var, test_dx_sink, test_i) = if test_net {
+        let (vars, _) =
+            crate::state::star_utils_ext::model_var_and_equ_names(model);
+        let nvar_hydro = vars.len() as i64 - species as i64;
+        let look = |name: &str| -> i64 {
+            let name = name.trim_end();
+            vars.iter()
+                .position(|n| n.trim_end() == name)
+                .map_or(0, |i| i as i64 + 1)
+        };
+        let i_var = look(&model.controls.solver_test_partials_var_name);
+        let i_var_sink = look(&model.controls.solver_test_partials_sink_name);
+        let dx_sink = if i_var > nvar_hydro {
+            i_var_sink - nvar_hydro
+        } else {
+            0
+        };
+        (i_var, dx_sink, i_var - nvar_hydro)
+    } else {
+        (0, 0, 0)
+    };
+    let test_k0 = (0..nz).find(|&k| {
+        test_net && crate::solver::test_partials::is_test_partials_cell(model, k)
+    });
+    let test_reached = std::sync::atomic::AtomicBool::new(false);
+    let test_value: std::sync::Mutex<Option<Result<(f64, f64), String>>> =
+        std::sync::Mutex::new(None);
 
     let catalog = NuclideCatalog::builtin_ref();
     let aion: Vec<f64> = net_info
@@ -539,6 +572,9 @@ fn do_net_inner_with_raw_timed_body(
         let rho_k = rho_slice[k];
         let log_rho = lnd_slice[k] / LN10;
         let xa_k = &xa_slice[k * species..(k + 1) * species];
+        if test_net {
+            test_reached.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
 
         let mut stack_dydt = [[Quad::ZERO; NUM_RVS]; 128];
         let mut heap_dydt = Vec::new();
@@ -586,6 +622,47 @@ fn do_net_inner_with_raw_timed_body(
                          #1700)"
                     ))
                 })?;
+
+            if test_k0 == Some(k) {
+                // `net_test_partials` in `net_get`
+                // (`net/private/net_eval.f90:222-230, 291-299`).
+                let v = if net_info.doing_approx21 {
+                    let d = match w.outputs() {
+                        NetWorkOutputs::DirectCgs { d_eps_nuc_dx, .. } => {
+                            usize::try_from(test_i)
+                                .ok()
+                                .filter(|&i| i >= 1 && i <= species)
+                                .map(|i| d_eps_nuc_dx[i - 1])
+                        }
+                        _ => None,
+                    };
+                    if net_info.add_co56_to_approx21 {
+                        println!(" net: eval_net_approx21_plus_co56");
+                    } else {
+                        println!(" net: eval_net_approx21");
+                    }
+                    d.map(|d| (raw_eps, d)).ok_or_else(|| {
+                        format!(
+                            "d_eps_nuc_dx({test_i}) lies outside the \
+                             {species} species (net/private/net_eval.f90:224)"
+                        )
+                    })
+                } else {
+                    let v = net_info
+                        .reaction_index_by_name("rn14_to_c12")
+                        .map(|i| w.screened_rate[i - 1] / w.raw_rate[i - 1]);
+                    println!(" net_test_partials");
+                    v.map(|v| (v, 0.0)).ok_or_else(|| {
+                        String::from(
+                            "net_reaction(irn14_to_c12) is 0: this net has \
+                             no rn14_to_c12 (net/private/net_eval.f90:294-296)",
+                        )
+                    })
+                };
+                if let Ok(mut g) = test_value.lock() {
+                    *g = Some(v);
+                }
+            }
 
             if is_bad(raw_eps) {
                 // `ierr = -1` and, with `report_ierr`, the list-directed
@@ -886,5 +963,21 @@ fn do_net_inner_with_raw_timed_body(
         .enumerate()
         .try_for_each(|(k, (a, b, c, d, e, f, g, h, i, j, (rd, rt), r))| {
             cell(k, a, b, c, d, e, f, g, h, i, j, rd, rt, r)
-        })
+        })?;
+    if test_reached.into_inner() {
+        model.aux.solver_test_partials_var = test_var;
+        model.aux.solver_test_partials_dx_sink = test_dx_sink;
+    }
+    // `star/private/net.f90:289-292`: copy the network's value.
+    if let Some(v) = test_value.into_inner().ok().flatten() {
+        let (val, dval) = v.map_err(|msg| {
+            StarError::InvalidInput(format!(
+                "solver_test_net_partials: {msg}; upstream reads outside the \
+                 array here, so there is no defined value to reproduce (#169)"
+            ))
+        })?;
+        model.aux.solver_test_partials_val = val;
+        model.aux.solver_test_partials_dval_dx = dval;
+    }
+    Ok(())
 }

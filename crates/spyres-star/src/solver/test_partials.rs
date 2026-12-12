@@ -246,6 +246,27 @@ pub fn solver_test_partials_dx_line(
     )))
 }
 
+/// Whether cell `k0` (0-based) is the self-test cell of this solver call and
+/// iteration: `k == s% solver_test_partials_k .and. s% solver_call_number ==
+/// s% solver_test_partials_call_number .and. s% solver_iter ==
+/// s% solver_test_partials_iter_number`, the test each module hook makes
+/// (`star/private/micro.f90:351-355`, `star/private/kap_support.f90:385-389,
+/// 475-479`, `star/private/net.f90:212-215`).
+///
+/// Upstream stores the result in a module variable (`eos_test_partials`,
+/// `kap_test_partials`, `net_test_partials`) that the OpenMP cell loops share
+/// and that keeps its value for later calls; here it holds for this cell's
+/// call only (#1713).
+#[must_use]
+pub(crate) fn is_test_partials_cell(model: &StarModel, k0: usize) -> bool {
+    let c = &model.controls;
+    i64::try_from(k0 + 1).is_ok_and(|k| k == c.solver_test_partials_k)
+        && i64::try_from(model.solver_call_number)
+            .is_ok_and(|n| n == c.solver_test_partials_call_number)
+        && i64::try_from(model.aux.solver_iter)
+            .is_ok_and(|n| n == c.solver_test_partials_iter_number)
+}
+
 /// Whether the self-test fires at this iteration
 /// (`star/private/star_solver.f90:635-639`).
 #[must_use]
@@ -421,17 +442,75 @@ fn test_equ_partials(
         } else {
             test3_partials(model, cx, i_equ, ix)?;
         }
+    } else if ix.i_var != 0 {
+        // `i_equ == 0` (`star/private/star_solver.f90:1162-1166`): the value
+        // and its analytic derivative come from the EOS, opacity or network
+        // self-test hook (`model.aux.solver_test_partials_*`).
+        let dval = model.aux.solver_test_partials_dval_dx;
+        test1_partial(model, cx, 0, ix, 0, dval)?;
     } else {
-        // `i_equ == 0` reads `s% solver_test_partials_dval_dx`,
-        // `solver_test_partials_val` and `solver_test_partials_var`
-        // (`:1162-1190`, `:1567`), which only the EOS, opacity and network
-        // self-test hooks set (`star/private/micro.f90:372-375`,
-        // `star/private/net.f90:290`); nothing initializes them otherwise.
-        return Err(undefined(
-            "solver_test_partials_equ_name names no equation, so the test reads \
-             solver_test_partials_val and solver_test_partials_dval_dx, which \
-             nothing has set",
-        ));
+        // `star/private/star_solver.f90:1167-1188`.
+        let var = model.aux.solver_test_partials_var;
+        if var <= 0 {
+            println!(
+                "{}",
+                crate::solver::progress::fmt2(
+                    "need to set solver_test_partials_var",
+                    var,
+                    &[],
+                )
+            );
+            println!(
+                "{}",
+                crate::solver::progress::fmt2(
+                    "for solver_test_partials_k",
+                    model.controls.solver_test_partials_k,
+                    &[],
+                )
+            );
+            return Err(mesa_error(1170, "failed solver_test_partials"));
+        }
+        let dx_sink = model.aux.solver_test_partials_dx_sink;
+        let (j_var_xa, j_sink_xa) = if var > cx.nvar_hydro {
+            if dx_sink > cx.nvar_hydro {
+                (var - cx.nvar_hydro, dx_sink - cx.nvar_hydro)
+            } else {
+                println!(
+                    "{}",
+                    spyres_utils::fortran_write::write_list_directed(
+                        &[
+                            spyres_utils::fortran_format::FortranValue::Str(
+                                "set solver_test_partials_dx_sink to variable \
+                                 index, not to xa index"
+                            ),
+                            spyres_utils::fortran_format::FortranValue::Int(
+                                dx_sink
+                            ),
+                        ],
+                        false,
+                    )
+                    .unwrap_or_default()
+                );
+                return Err(mesa_error(1178, "failed solver_test_partials"));
+            }
+        } else {
+            (0, 0)
+        };
+        let dval = model.aux.solver_test_partials_dval_dx;
+        test1_partial(
+            model,
+            cx,
+            0,
+            &Indices {
+                i_var: var,
+                i_var_sink: dx_sink,
+                i_var_xa_index: j_var_xa,
+                i_var_sink_xa_index: j_sink_xa,
+                k: ix.k,
+            },
+            0,
+            dval,
+        )?;
     }
     println!();
     Ok(())
@@ -786,6 +865,8 @@ fn dfridr_func(
     let k0 = ix.k as usize - 1;
     let val = match i_equ {
         i if i > 0 => cx.sys.equ[k0 * cx.nvar() + i as usize - 1],
+        // `s% solver_test_partials_val` (`star_solver.f90:1567-1568`).
+        0 => model.aux.solver_test_partials_val,
         -1 => model.ln_e[k0],
         -2 => model.eps_nuc[k0],
         -3 => model.opacity[k0],

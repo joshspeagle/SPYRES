@@ -100,6 +100,28 @@ pub struct HydroAuxState {
     /// `struct_burn_mix.f90:207` and `evolve.f90:2009,2019`.
     #[serde(default)]
     pub solver_iter: usize,
+    /// `s% solver_test_partials_val` and `s% solver_test_partials_dval_dx`:
+    /// set by the EOS, opacity and network self-test hooks
+    /// (`star/private/micro.f90:372-375`,
+    /// `star/private/kap_support.f90:406-409, 501-504`,
+    /// `star/private/net.f90:289-292`) and read by `solver_test_partials`
+    /// when no equation is named (`star/private/star_solver.f90:1162-1190,
+    /// 1567`). `star_handles` is static storage
+    /// (`star_data/public/star_data_def.f90`) and no routine resets these,
+    /// so they start at zero and keep the last value stored.
+    #[serde(default)]
+    pub solver_test_partials_val: f64,
+    /// See `solver_test_partials_val`.
+    #[serde(default)]
+    pub solver_test_partials_dval_dx: f64,
+    /// `s% solver_test_partials_var` and `s% solver_test_partials_dx_sink`,
+    /// set in `do1_net` when `solver_test_net_partials`
+    /// (`star/private/net.f90:212-225`); zero at start.
+    #[serde(default)]
+    pub solver_test_partials_var: i64,
+    /// See `solver_test_partials_var`.
+    #[serde(default)]
+    pub solver_test_partials_dx_sink: i64,
     /// Cumulative count of `set_solver_vars` invocations (`num_solver_setvars`,
     /// `star/private/solver_support.f90:804`).
     #[serde(default)]
@@ -892,6 +914,10 @@ impl HydroAuxState {
             solver_ierr: None,
             doing_check_partials: false,
             solver_iter: 0,
+            solver_test_partials_val: 0.0,
+            solver_test_partials_dval_dx: 0.0,
+            solver_test_partials_var: 0,
+            solver_test_partials_dx_sink: 0,
             num_solver_setvars: 0,
             total_energy: 0.0,
             total_internal_energy_start: None,
