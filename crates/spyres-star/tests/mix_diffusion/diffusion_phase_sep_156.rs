@@ -998,7 +998,7 @@ fn build_wd_phase_sep_model(is_one: bool) -> StarModel {
     for k in 0..nz {
         model.dq[k] = 1.0 / (nz as f64);
     }
-    model.set_qs();
+    model.set_qs().expect("set_qs");
     model.set_xqs();
     model.set_m_and_dm();
 
@@ -1490,10 +1490,10 @@ fn test_diffusion_phase_sep_guards_energy_gating_and_photo_v26_restart() {
     let hook_path = tmp_dir.join("inlist_hook");
     std::fs::write(&hook_path, "&controls\n use_other_diffusion = .true.\n/\n")
         .expect("write hook inlist");
-    assert!(
-        InlistBundle::from_file(&hook_path).is_err(),
-        "use_other_diffusion must fail loudly"
-    );
+    // Upstream reads it (`star/private/element_diffusion.f90:103-108`).
+    let hook_bundle = InlistBundle::from_file(&hook_path)
+        .expect("use_other_diffusion is a supported control");
+    assert!(hook_bundle.controls.diffusion.use_other_diffusion);
     let _ = std::fs::remove_dir_all(&tmp_dir);
 
     // 2. Mutual exclusion of do_diffusion_heating && do_wd_sedimentation_heating
@@ -1767,7 +1767,7 @@ fn test_phase_sep_update_model_range_matches_set_mlt_vars_and_rotation_gating()
 
 #[test]
 fn test_diffusion_dump_call_number_and_deferred_286_287_288_guards() {
-    // 1. Strict inlist loading rejects `diffusion_dump_call_number`
+    // 1. Strict inlist loading stores `diffusion_dump_call_number`
     let tmp_dir = std::env::temp_dir()
         .join(format!("spyres_156_dump_{}", std::process::id()));
     std::fs::create_dir_all(&tmp_dir).expect("mkdir tmp");
@@ -1777,10 +1777,10 @@ fn test_diffusion_dump_call_number_and_deferred_286_287_288_guards() {
         "&controls\n  diffusion_dump_call_number = 1\n/\n",
     )
     .expect("write dump inlist");
-    assert!(
-        InlistBundle::from_file(&dump_path).is_err(),
-        "diffusion_dump_call_number must fail strict inlist validation"
-    );
+    // Upstream reads it (`star/private/element_diffusion.f90:242`).
+    let dump_bundle = InlistBundle::from_file(&dump_path)
+        .expect("diffusion_dump_call_number is a supported control");
+    assert_eq!(dump_bundle.controls.diffusion.diffusion_dump_call_number, 1);
     let _ = std::fs::remove_dir_all(&tmp_dir);
 
     // 2. Runtime `diffusion_dump_call_number`: call 1 runs when set to 2, call 2

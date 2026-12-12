@@ -260,7 +260,7 @@ impl<'a> StageStepper<'a> {
         &mut self,
         model: &mut StarModel,
         extras: &mut dyn StarExtras,
-        logs_writer: Option<&mut StarLogsWriter>,
+        mut logs_writer: Option<&mut StarLogsWriter>,
     ) -> Result<bool, StarError> {
         if self.done {
             return Ok(true);
@@ -373,6 +373,16 @@ impl<'a> StageStepper<'a> {
             }
             ExtrasDirective::KeepGoing => {}
         }
+        // `stop_is_requested(s)` at the top of `step_loop`
+        // (`star/job/run_star_support.f90:204-208`): `result = terminate`
+        // before any step.
+        if crate::init::run_star_support_extra::stop_is_requested(
+            model.model_number,
+            &model.job.stop_if_this_file_exists,
+            &self.bundle.case_dir,
+        ) {
+            return self.terminate_without_step(model, extras, logs_writer);
+        }
         // `other_cgrav` and `other_alpha_mlt` run from the installed
         // `model.aux` handles inside `set_hydro_vars` (`set_cgrav`,
         // `star/private/hydro_vars.f90:525,763-776`; `other_alpha_mlt`,
@@ -463,12 +473,7 @@ impl<'a> StageStepper<'a> {
         // `after_step_loop` (`star/job/run_star_support.f90:689-692`):
         // reset `cumulative_energy_error` before `rel_run_E_err` checks,
         // `extras_finish_step`, and history/profile output.
-        if i64::try_from(model.model_number)
-            .is_ok_and(|m| m == model.job.set_cumulative_energy_error_at_step)
-        {
-            model.aux.cumulative_energy_error =
-                model.job.new_cumulative_energy_error;
-        }
+        set_cumulative_energy_error_at_step(model);
 
         let in_step_termination = model.aux.step_hist.termination_code.clone();
         // Upstream `after_step_loop` invokes `extras_finish_step` before
@@ -549,7 +554,7 @@ impl<'a> StageStepper<'a> {
             )?;
             model.aux.step_hist.need_to_update_history_now = true;
         }
-        if let Some(lw) = logs_writer {
+        if let Some(lw) = logs_writer.as_deref_mut() {
             // `extras_finish_step` runs before `star_finish_step` in upstream
             // MESA (`star/job/run_star_support.f90:733-744`): `doing_first_model_of_run`,
             // `need_to_update_history_now`, and `need_to_set_history_names_etc`
@@ -576,12 +581,17 @@ impl<'a> StageStepper<'a> {
         if !will_terminate || is_normal_step_end {
             model.doing_first_model_of_run = false;
             let photo_interval = model.controls.output.photo_interval;
-            // `if (.not. s% doing_relax)` (`star/private/evolve.f90:2341`);
-            // `solver_save_photo_call_number` is an unsupported control.
-            if !model.aux.doing_relax
-                && photo_interval > 0
-                && model.model_number.is_multiple_of(photo_interval as usize)
-            {
+            let save_call = model.controls.misc.solver_save_photo_call_number;
+            // `will_do_photo` (`star/private/evolve.f90:2340-2348`).
+            let will_do_photo = !model.aux.doing_relax
+                && ((photo_interval > 0
+                    && model
+                        .model_number
+                        .is_multiple_of(photo_interval as usize))
+                    || (save_call > 0
+                        && i64::try_from(model.solver_call_number)
+                            .is_ok_and(|n| n == save_call - 1)));
+            if will_do_photo {
                 write_photo_to_case_dir(
                     model,
                     &self.bundle.case_dir,
@@ -591,38 +601,7 @@ impl<'a> StageStepper<'a> {
                 self.last_default_photo_model = Some(model.model_number);
             }
         }
-        // Mid-run `save_photo_number` save (`star/job/run_star_support.f90:263,1276-1281`).
-        if !is_terminating
-            && model.job.save_photo_number >= 0
-            && model.model_number == model.job.save_photo_number as usize
-        {
-            let fname = model.job.save_photo_filename.trim();
-            if !fname.is_empty()
-                || self.last_default_photo_model != Some(model.model_number)
-            {
-                write_photo_to_case_dir(
-                    model,
-                    &self.bundle.case_dir,
-                    fname,
-                    &self.photo_ctx,
-                )?;
-                if fname.is_empty() {
-                    self.last_default_photo_model = Some(model.model_number);
-                }
-            }
-        }
-        if let Some(rel_err) = rel_run_e_err_exceeds_warn_limit(model) {
-            eprintln!(
-                "WARNING: rel_run_E_err  {}  {:.16e}",
-                model.model_number, rel_err
-            );
-        }
-        if let Some(rel_err) = virial_thm_rel_err_exceeds_warn_limit(model) {
-            eprintln!(
-                "WARNING: virial_thm_rel_err  {}  {:.16e}",
-                model.model_number, rel_err
-            );
-        }
+        warn_run_errors(model);
         if will_terminate {
             return Ok(self.stop());
         }
@@ -632,7 +611,103 @@ impl<'a> StageStepper<'a> {
         crate::controls::job_rotation::after_step_rotation_and_tau(
             model, extras,
         )?;
+        // `call do_saves(id, ierr)` once the step returned `keep_going`
+        // (`star/job/run_star_support.f90:262-263`).
+        self.do_saves(model, extras, logs_writer)?;
         Ok(false)
+    }
+
+    /// `after_step_loop` with `result = terminate` and then
+    /// `terminate_normal_evolve_loop` when `step_loop` is left before a step
+    /// (`star/job/run_star_support.f90:230-258, 662-765, 768-845`): the
+    /// energy reset and warnings, `extras_finish_step` once more with its
+    /// result discarded, `star_pick_next_timestep`, the final profile and
+    /// history row through `star_finish_step`, and the termination saves at
+    /// the end of the run. No termination code is set.
+    ///
+    /// # Errors
+    /// As [`Self::step`].
+    fn terminate_without_step(
+        &mut self,
+        model: &mut StarModel,
+        extras: &mut dyn StarExtras,
+        logs_writer: Option<&mut StarLogsWriter>,
+    ) -> Result<bool, StarError> {
+        set_cumulative_energy_error_at_step(model);
+        warn_run_errors(model);
+        let _ = extras.extras_finish_step(model);
+        crate::evolve::evolve::pick_next_timestep_after_terminate(
+            model, extras,
+        )?;
+        model.aux.step_hist.need_to_update_history_now = true;
+        if let Some(lw) = logs_writer {
+            record_logs_step_with_extras(
+                lw,
+                model,
+                extras,
+                model.doing_first_model_of_run,
+                true,
+                true,
+            )?;
+            lw.update_photo_context(&mut self.photo_ctx)?;
+        }
+        model.doing_first_model_of_run = false;
+        self.set_termination_code(String::new(), false);
+        Ok(self.stop())
+    }
+
+    /// `do_saves` (`star/job/run_star_support.f90:1260-1298`): the model,
+    /// photo, pulsation data and profile requested for this model number,
+    /// each with its line.
+    fn do_saves(
+        &mut self,
+        model: &mut StarModel,
+        extras: &mut dyn StarExtras,
+        logs_writer: Option<&mut StarLogsWriter>,
+    ) -> Result<(), StarError> {
+        let mn = i64::try_from(model.model_number).unwrap_or(i64::MAX);
+        let case_dir = self.bundle.case_dir.clone();
+        if i64::try_from(model.job.save_model_number).is_ok_and(|n| n == mn) {
+            let fname = model.job.save_model_filename.trim_end().to_owned();
+            write_mod_to_path(model, &case_dir.join(&fname))?;
+            println!(" model saved to {fname}");
+        }
+        if i64::try_from(model.job.save_photo_number).is_ok_and(|n| n == mn) {
+            let fname = model.job.save_photo_filename.trim_end().to_owned();
+            // A blank name is the periodic photo, which `star_finish_step`
+            // may already have written for this model.
+            if !fname.is_empty()
+                || self.last_default_photo_model != Some(model.model_number)
+            {
+                write_photo_to_case_dir(
+                    model,
+                    &case_dir,
+                    &fname,
+                    &self.photo_ctx,
+                )?;
+                if fname.is_empty() {
+                    self.last_default_photo_model = Some(model.model_number);
+                }
+            }
+            if !fname.is_empty() {
+                println!(" photo saved to {fname}");
+            }
+        }
+        if model.job.save_pulse_data_for_model_number == mn {
+            let fname =
+                model.job.save_pulse_data_filename.trim_end().to_owned();
+            write_pulse_data_to_case_dir(model, &case_dir, &fname)?;
+            println!(" pulsation data saved to {fname}");
+        }
+        if model.job.profile_model_number == mn {
+            println!("save profile for model number{:>7}", model.model_number);
+            if let Some(lw) = logs_writer {
+                let hdr = extras.extra_profile_header_items(model)?;
+                let cols = extras.extra_profile_columns(model)?;
+                lw.save_profile_now(model, &hdr, &cols, 3)?;
+            }
+        }
+        Ok(())
     }
 
     /// End of the run: `after_evolve_loop`, then the termination saves
@@ -698,11 +773,29 @@ impl<'a> StageStepper<'a> {
             term_opt,
         );
 
-        // Termination photo save (`star/job/run_star_support.f90:789-790,823,1276-1281`).
+        // `terminate_normal_evolve_loop` sets `save_photo_number`,
+        // `save_model_number` and `save_pulse_data_for_model_number` to this
+        // model (`star/job/run_star_support.f90:789-794`), then `do_saves`
+        // (`:823, 1260-1298`) writes them in that order with their lines.
+        let mn = model.model_number;
+        let is_mn = |n: i64| usize::try_from(n).is_ok_and(|n| n == mn);
+        // A step-capped smoke stage takes the same `do_saves` path as a normal
+        // termination so later stages can reload the handoff model.
+        let is_capped_smoke =
+            self.max_steps_cap.is_some() && termination_code == "max_steps_cap";
+        let fname = model.job.save_model_filename.trim_end().to_owned();
+        if (((term_str_ok || is_capped_smoke)
+            && model.job.save_model_when_terminate)
+            || is_mn(model.job.save_model_number as i64))
+            && !fname.is_empty()
+            && !fname.eq_ignore_ascii_case("undefined")
+        {
+            write_mod_to_path(model, &bundle.case_dir.join(&fname))?;
+            println!(" model saved to {fname}");
+        }
         let save_photo_at_end = (model.job.save_photo_when_terminate
             && term_str_ok)
-            || (model.job.save_photo_number >= 0
-                && model.model_number == model.job.save_photo_number as usize);
+            || is_mn(model.job.save_photo_number as i64);
         if save_photo_at_end {
             let fname = model.job.save_photo_filename.trim();
             if !fname.is_empty()
@@ -715,33 +808,29 @@ impl<'a> StageStepper<'a> {
                     &self.photo_ctx,
                 )?;
             }
+            if !fname.is_empty() {
+                println!(" photo saved to {fname}");
+            }
         }
-
-        // A step-capped smoke stage takes the same `do_saves` path as a normal
-        // termination so later stages can reload the handoff model.
-        let is_capped_smoke =
-            self.max_steps_cap.is_some() && termination_code == "max_steps_cap";
-
-        // Termination model save (`star/job/run_star_support.f90:791-792,823,1270-1274`).
-        if (term_str_ok || is_capped_smoke)
-            && model.job.save_model_when_terminate
-            && !model.job.save_model_filename.is_empty()
-            && !model
-                .job
-                .save_model_filename
-                .eq_ignore_ascii_case("undefined")
+        if model.job.save_pulse_data_when_terminate
+            || is_mn(model.job.save_pulse_data_for_model_number)
         {
-            let out_path = bundle.case_dir.join(&model.job.save_model_filename);
-            write_mod_to_path(model, &out_path)?;
+            let fname =
+                model.job.save_pulse_data_filename.trim_end().to_owned();
+            let _ =
+                write_pulse_data_to_case_dir(model, &bundle.case_dir, &fname)?;
+            println!(" pulsation data saved to {fname}");
         }
-
-        // Termination pulsation data save (`star/job/run_star_support.f90:793-794,1283-1290`).
-        if model.job.save_pulse_data_when_terminate {
-            let _ = write_pulse_data_to_case_dir(
-                model,
-                &bundle.case_dir,
-                &model.job.save_pulse_data_filename,
-            )?;
+        // `do_saves`' `profile_model_number` save (`star/job/
+        // run_star_support.f90:1292-1296`) at the terminating model: this
+        // path has no log writer, so it is an explicit error (#1616).
+        if is_mn(model.job.profile_model_number) {
+            println!("save profile for model number{mn:>7}");
+            return Err(StarError::InvalidInput(format!(
+                "profile_model_number = {mn}: the terminate do_saves profile \
+                 save (save_profile(id, 3), star/job/run_star_support.f90:\
+                 823, 1292-1296) is not ported"
+            )));
         }
 
         Ok(())
@@ -776,6 +865,9 @@ impl<'a> StageStepper<'a> {
         stepdump_active: bool,
     ) -> Result<(StageRunReport, bool), StarError> {
         if !self.should_skip_after_evolve(stepdump_active) {
+            // `after_evolve_loop` writes the result before
+            // `extras_after_evolve` (`star/job/run_star_support.f90:865-881`).
+            crate::io::terminal::write_terminated_evolution(model)?;
             extras.extras_after_evolve(model)?;
             crate::io::terminal::after_evolve_terminal_output(
                 model,
@@ -844,6 +936,41 @@ pub(super) fn run_inlist_stage_with_logs_inner(
     )?;
     while !stepper.step(model, extras, logs_writer.as_deref_mut())? {}
     stepper.finish(model, extras)
+}
+
+/// `set_cumulative_energy_error_at_step` in `after_step_loop`
+/// (`star/job/run_star_support.f90:689-692`): resets
+/// `cumulative_energy_error` with its `write(*,1)` line.
+fn set_cumulative_energy_error_at_step(model: &mut StarModel) {
+    if i64::try_from(model.model_number)
+        .is_ok_and(|m| m == model.job.set_cumulative_energy_error_at_step)
+    {
+        use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+        println!(
+            "{}{}",
+            a55("set_cumulative_energy_error"),
+            d26_16(model.job.new_cumulative_energy_error)
+        );
+        model.aux.cumulative_energy_error =
+            model.job.new_cumulative_energy_error;
+    }
+}
+
+/// The `rel_run_E_err` and `virial_thm_rel_err` warnings of
+/// `after_step_loop` (`star/job/run_star_support.f90:699-716`).
+fn warn_run_errors(model: &StarModel) {
+    if let Some(rel_err) = rel_run_e_err_exceeds_warn_limit(model) {
+        eprintln!(
+            "WARNING: rel_run_E_err  {}  {:.16e}",
+            model.model_number, rel_err
+        );
+    }
+    if let Some(rel_err) = virial_thm_rel_err_exceeds_warn_limit(model) {
+        eprintln!(
+            "WARNING: virial_thm_rel_err  {}  {:.16e}",
+            model.model_number, rel_err
+        );
+    }
 }
 
 /// `before_step_loop` from the per-step center removals to the reports

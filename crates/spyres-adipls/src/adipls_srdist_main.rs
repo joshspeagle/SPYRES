@@ -166,6 +166,10 @@ pub struct SrdistArrays<'a> {
     /// `common/cstdio/ istdpr`. [`srdist_with_units`] sets it to its
     /// `istdpr`.
     pub istdpr: i32,
+    /// `i_inout`: `0` passes the model in memory (astero's calls); `1`
+    /// is the file mode of `redistrb.c.d.x`, an explicit error
+    /// ([`I_INOUT_FILES_ISSUE`]).
+    pub i_inout: i32,
 }
 
 /// `istdpr_def` of `common/cstdio_def/` (`adipls/adipack.c/gensr/blstio.f:21-22`).
@@ -190,6 +194,7 @@ pub fn srdist_parameter_call_records(
     cfg: &RedistrbInput,
     istdou: i32,
     istdpr: i32,
+    i_inout: i32,
 ) -> Result<Vec<UnitWrite>, AdiplsError> {
     if istdpr != ISTDPR_DEF && istdpr > 0 {
         return Err(AdiplsError::UnsupportedControl {
@@ -202,7 +207,7 @@ pub fn srdist_parameter_call_records(
         });
     }
     let (res, records) = crate::print::with_print(istdou, istdpr, || {
-        parameter_call(cfg, &mut None, istdou, istdpr)
+        parameter_call(cfg, &mut None, istdou, istdpr, i_inout)
     });
     res.map(|()| records)
 }
@@ -223,9 +228,10 @@ pub fn srdist_parameter_call_with_units(
     units: &mut FortranUnits,
     istdou: i32,
     istdpr: i32,
+    i_inout: i32,
 ) -> Result<(), AdiplsError> {
     let (res, rest) = crate::print::with_print(istdou, istdpr, || {
-        parameter_call(cfg, &mut Some(&mut *units), istdou, istdpr)
+        parameter_call(cfg, &mut Some(&mut *units), istdou, istdpr, i_inout)
     });
     for w in &rest {
         units.write(w)?;
@@ -238,6 +244,7 @@ fn parameter_call(
     units: &mut Option<&mut FortranUnits>,
     istdou: i32,
     istdpr: i32,
+    i_inout: i32,
 ) -> Result<(), AdiplsError> {
     use crate::print::{fi, fr, fs, wfmt, wlist};
     let d = RedistrbInput::default();
@@ -256,6 +263,24 @@ fn parameter_call(
                 &[fi(istdpr), fs("ttt.redistrb.out")],
             )?;
             open_unit(units, istdpr, "ttt.redistrb.out")?;
+        }
+        // :202-210: the two lines, then `call ofiles`.
+        if i_inout == 1 {
+            if istdpr > 0 {
+                wlist(
+                    istdpr,
+                    &[fs(
+                        "Files needed: input  model on unit idsin (default 2)",
+                    )],
+                )?;
+                wlist(
+                    istdpr,
+                    &[fs(
+                        "              output model on unit idsout (default 3)",
+                    )],
+                )?;
+            }
+            return Err(i_inout_files_error("199-210"));
         }
         wlist(istdou, &[fs("nn,icnmsh?")])?;
         wlist(istdou, &[fi(d.nn), fi(d.icnmsh)])?;
@@ -342,6 +367,27 @@ fn parameter_call(
             "(//' Exiting srdist'/' --------------------------------------------------')",
             &[],
         )
+    }
+}
+
+/// Deferred issue for `i_inout = 1`, the file-based mode of the standalone
+/// `redistrb.c.d.x` that MESA 26.4.1 links without `blstio` (`#1693`).
+pub const I_INOUT_FILES_ISSUE: &str = "#1693";
+
+/// `i_inout = 1` (`srdist.c.d.f:199-210, 405-460, 1343-1352`): model input
+/// and output through `ofiles` and `openfc`. Its only caller, the
+/// standalone `redistrb.c.d.x`, is linked in MESA 26.4.1 without the
+/// `blstio` block data, so `common/cstdio` is never set and the program
+/// stops at the first `ofiles` read from unit 0; there is no defined
+/// behaviour to reproduce (#1693, #169).
+fn i_inout_files_error(lines: &str) -> AdiplsError {
+    AdiplsError::UnsupportedControl {
+        control: "i_inout",
+        message: format!(
+            "srdist with i_inout = 1 (srdist.c.d.f:{lines}) reads and writes \
+             the model through ofiles/openfc; MESA 26.4.1's redistrb.c.d.x \
+             never reaches it with common/cstdio set ({I_INOUT_FILES_ISSUE})"
+        ),
     }
 }
 
@@ -589,6 +635,10 @@ fn srdist_body(
                 fi(c.idsout),
             ],
         )?;
+    }
+    // Label 7 (:405).
+    if a.i_inout == 1 {
+        return Err(i_inout_files_error("405-460"));
     }
     let mut nn = usize::try_from(nn_i)
         .map_err(|_| oob("nn = nn_res is not positive", "378"))?;

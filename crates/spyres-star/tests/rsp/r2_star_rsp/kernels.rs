@@ -171,7 +171,7 @@ fn run_one(o: &mut Oracle, c: &str) {
         model.opacity[k0] = o.input(c, &fk("opacity", k));
         let w_k = o.input(c, &fk("RSP_w", k));
         w_vals.push(w_k);
-        model.aux.rsp.et_rsp[k0] = w_k * w_k;
+        model.aux.rsp.w[k0] = w_k;
         model.v[k0] = o.input(c, &fk("v", k));
         model.aux.rsp.r_start_rsp[k0] = o.input(c, &fk("r_start", k));
         model.aux.rsp.v_start_rsp[k0] = o.input(c, &fk("v_start", k));

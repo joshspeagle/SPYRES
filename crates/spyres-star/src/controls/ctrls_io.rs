@@ -119,6 +119,10 @@ fn atm_option_to_str(opt: AtmOption) -> &'static str {
         AtmOption::TTau => "T_tau",
         AtmOption::Table => "table",
         AtmOption::IrradiatedGrey => "irradiated_grey",
+        AtmOption::FixedTeff => "fixed_Teff",
+        AtmOption::FixedTsurf => "fixed_Tsurf",
+        AtmOption::FixedPsurf => "fixed_Psurf",
+        AtmOption::FixedPsurfAndTsurf => "fixed_Psurf_and_Tsurf",
     }
 }
 
@@ -129,6 +133,10 @@ fn parse_atm_option(s: &str) -> Result<AtmOption, StarError> {
         "T_tau" => Ok(AtmOption::TTau),
         "table" => Ok(AtmOption::Table),
         "irradiated_grey" => Ok(AtmOption::IrradiatedGrey),
+        "fixed_Teff" => Ok(AtmOption::FixedTeff),
+        "fixed_Tsurf" => Ok(AtmOption::FixedTsurf),
+        "fixed_Psurf" => Ok(AtmOption::FixedPsurf),
+        "fixed_Psurf_and_Tsurf" => Ok(AtmOption::FixedPsurfAndTsurf),
         other => Err(StarError::InvalidInput(format!(
             "unrecognized '&controls::atm_option' option '{other}'"
         ))),
@@ -224,28 +232,8 @@ fn parse_energy_eqn_option(s: &str) -> Result<EnergyEqnOption, StarError> {
 pub struct ControlsUnwiredState {
     /// MESA `&controls` field `mach1_mass_upper_limit` (line `149`).
     pub mach1_mass_upper_limit: f64,
-    /// MESA `&controls` field `star_history_dbl_format` (line `173`).
-    pub star_history_dbl_format: String,
-    /// MESA `&controls` field `star_history_int_format` (line `173`).
-    pub star_history_int_format: String,
-    /// MESA `&controls` field `star_history_txt_format` (line `173`).
-    pub star_history_txt_format: String,
-    /// MESA `&controls` field `profile_int_format` (line `182`).
-    pub profile_int_format: String,
-    /// MESA `&controls` field `profile_txt_format` (line `182`).
-    pub profile_txt_format: String,
-    /// MESA `&controls` field `profile_dbl_format` (line `182`).
-    pub profile_dbl_format: String,
-    /// MESA `&controls` field `fgong_header` (line `205`).
-    pub fgong_header: Vec<String>,
     /// MESA `&controls` field `max_num_gyre_points` (line `208`).
     pub max_num_gyre_points: i64,
-    /// MESA `&controls` field `use_other_export_pulse_data` (line `1397`).
-    pub use_other_export_pulse_data: bool,
-    /// MESA `&controls` field `use_other_get_pulse_data` (line `1398`).
-    pub use_other_get_pulse_data: bool,
-    /// MESA `&controls` field `use_other_edit_pulse_data` (line `1399`).
-    pub use_other_edit_pulse_data: bool,
     /// MESA `&controls` field `trace_mass_location` (line `211`).
     pub trace_mass_location: f64,
     /// MESA `&controls` field `min_tau_for_max_abs_v_location` (line `211`).
@@ -254,28 +242,6 @@ pub struct ControlsUnwiredState {
     pub min_q_for_inner_mach1_location: f64,
     /// MESA `&controls` field `max_q_for_outer_mach1_location` (line `211`).
     pub max_q_for_outer_mach1_location: f64,
-    /// MESA `&controls` field `TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation` (line `264`).
-    pub tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation: bool,
-    /// MESA `&controls` field `TDC_use_density_form_for_eddy_viscosity` (line `4`).
-    pub tdc_use_density_form_for_eddy_viscosity: bool,
-    /// MESA `&controls` field `include_mlt_Pturb_in_thermodynamic_gradients` (line `5`).
-    pub include_mlt_pturb_in_thermodynamic_gradients: bool,
-    /// MESA `&controls` field `use_TDC_enthalpy_flux_limiter` (line `6`).
-    pub use_tdc_enthalpy_flux_limiter: bool,
-    /// MESA `&controls` field `use_rsp_form_of_scale_height` (line `266`).
-    pub use_rsp_form_of_scale_height: bool,
-    /// MESA `&controls` field `include_mlt_in_velocity_time_centering` (line `7`).
-    pub include_mlt_in_velocity_time_centering: bool,
-    /// MESA `&controls` field `TDC_hydro_use_mass_interp_face_values` (line `709`).
-    pub tdc_hydro_use_mass_interp_face_values: bool,
-    /// MESA `&controls` field `TDC_hydro_nz` (line `710`).
-    pub tdc_hydro_nz: i64,
-    /// MESA `&controls` field `TDC_hydro_nz_outer` (line `710`).
-    pub tdc_hydro_nz_outer: i64,
-    /// MESA `&controls` field `TDC_hydro_T_anchor` (line `711`).
-    pub tdc_hydro_t_anchor: f64,
-    /// MESA `&controls` field `TDC_hydro_dq_1_factor` (line `711`).
-    pub tdc_hydro_dq_1_factor: f64,
     /// MESA `&controls` field `width_for_limit_conv_vel` (line `226`).
     pub width_for_limit_conv_vel: i64,
     /// MESA `&controls` field `max_q_for_limit_conv_vel` (line `224`).
@@ -284,16 +250,8 @@ pub struct ControlsUnwiredState {
     pub max_mass_in_gm_for_limit_conv_vel: f64,
     /// MESA `&controls` field `max_r_in_cm_for_limit_conv_vel` (line `224`).
     pub max_r_in_cm_for_limit_conv_vel: f64,
-    /// MESA `&controls` field `do_normalize_dqs_as_part_of_set_qs` (line `897`).
-    pub do_normalize_dqs_as_part_of_set_qs: bool,
     /// MESA `&controls` field `RSP_Qvisc_linear_static` (line `363`).
     pub rsp_qvisc_linear_static: f64,
-    /// MESA `&controls` field `max_M_RTI_factors_full_on` (line `378`).
-    pub max_m_rti_factors_full_on: f64,
-    /// MESA `&controls` field `min_M_RTI_factors_full_off` (line `378`).
-    pub min_m_rti_factors_full_off: f64,
-    /// MESA `&controls` field `RSP_testing` (line `350`).
-    pub rsp_testing: bool,
     /// MESA `&controls` field `RSP_report_check_omega_changes` (line `350`).
     pub rsp_report_check_omega_changes: bool,
     /// MESA `&controls` field `trace_dt_control_mass_change` (line `453`).
@@ -302,38 +260,12 @@ pub struct ControlsUnwiredState {
     pub lim_trace_rotational_mdot_boost: f64,
     /// MESA `&controls` field `trace_super_eddington_wind_boost` (line `473`).
     pub trace_super_eddington_wind_boost: bool,
-    /// MESA `&controls` field `lgT_lo_for_set_new_abundances` (line `545`).
-    pub lgt_lo_for_set_new_abundances: f64,
-    /// MESA `&controls` field `lgT_hi_for_set_new_abundances` (line `545`).
-    pub lgt_hi_for_set_new_abundances: f64,
     /// MESA `&controls` field `show_mesh_changes` (line `585`).
     pub show_mesh_changes: bool,
     /// MESA `&controls` field `trace_split_merge_amr` (line `682`).
     pub trace_split_merge_amr: bool,
-    /// MESA `&controls` field `default_net_name` (line `715`).
-    pub default_net_name: String,
-    /// MESA `&controls` field `nonlocal_NiCo_kap_gamma` (line `718`).
-    pub nonlocal_nico_kap_gamma: f64,
-    /// MESA `&controls` field `dtau_gamma_NiCo_decay_heat` (line `718`).
-    pub dtau_gamma_nico_decay_heat: f64,
-    /// MESA `&controls` field `fix_d_eos_dxa_partials` (line `1358`).
-    pub fix_d_eos_dxa_partials: bool,
-    /// MESA `&controls` field `RTI_min_m_for_D_mix_floor` (line `868`).
-    pub rti_min_m_for_d_mix_floor: f64,
     /// MESA `&controls` field `compare_TDC_to_MLT` (line `2`).
     pub compare_tdc_to_mlt: bool,
-    /// MESA `&controls` field `remesh_for_TDC_pulsations_log_core_zoning` (line `708`).
-    pub remesh_for_tdc_pulsations_log_core_zoning: bool,
-    /// MESA `&controls` field `v_drag_factor` (line `860`).
-    pub v_drag_factor: f64,
-    /// MESA `&controls` field `v_drag` (line `860`).
-    pub v_drag: f64,
-    /// MESA `&controls` field `q_for_v_drag_full_off` (line `860`).
-    pub q_for_v_drag_full_off: f64,
-    /// MESA `&controls` field `q_for_v_drag_full_on` (line `860`).
-    pub q_for_v_drag_full_on: f64,
-    /// MESA `&controls` field `trace_solver_damping` (line `899`).
-    pub trace_solver_damping: bool,
     /// MESA `&controls` field `num_times_solver_reuse_mtx` (line `981`).
     pub num_times_solver_reuse_mtx: i64,
     /// MESA `&controls` field `solver_epsder_chem` (line `1096`).
@@ -342,26 +274,14 @@ pub struct ControlsUnwiredState {
     pub solver_epsder_struct: f64,
     /// MESA `&controls` field `solver_numerical_jacobian` (line `1081`).
     pub solver_numerical_jacobian: bool,
-    /// MESA `&controls` field `energy_conservation_dump_model_number` (line `1106`).
-    pub energy_conservation_dump_model_number: i64,
     /// MESA `&controls` field `solver_jacobian_nzlo` (line `1082`).
     pub solver_jacobian_nzlo: i64,
     /// MESA `&controls` field `solver_jacobian_nzhi` (line `1082`).
     pub solver_jacobian_nzhi: i64,
-    /// MESA `&controls` field `solver_check_everything` (line `1083`).
-    pub solver_check_everything: bool,
     /// MESA `&controls` field `solver_inspect_soln_flag` (line `1084`).
     pub solver_inspect_soln_flag: bool,
-    /// MESA `&controls` field `solver_show_correction_info` (line `1095`).
-    pub solver_show_correction_info: bool,
     /// MESA `&controls` field `solver_test_partials_write_eos_call_info` (line `1091`).
     pub solver_test_partials_write_eos_call_info: bool,
-    /// MESA `&controls` field `solver_save_photo_call_number` (line `1086`).
-    pub solver_save_photo_call_number: i64,
-    /// MESA `&controls` field `RSP2_min_Lc_div_L_for_convective_mixing_type` (line `18`).
-    pub rsp2_min_lc_div_l_for_convective_mixing_type: f64,
-    /// MESA `&controls` field `RSP2_min_Lt_div_L_for_overshooting_mixing_type` (line `17`).
-    pub rsp2_min_lt_div_l_for_overshooting_mixing_type: f64,
     /// MESA `&controls` field `solver_test_eos_partials` (line `1092`).
     pub solver_test_eos_partials: bool,
     /// MESA `&controls` field `solver_test_kap_partials` (line `1092`).
@@ -372,8 +292,6 @@ pub struct ControlsUnwiredState {
     pub solver_test_atm_partials: bool,
     /// MESA `&controls` field `fill_arrays_with_NaNs` (line `1098`).
     pub fill_arrays_with_nans: bool,
-    /// MESA `&controls` field `zero_when_allocate` (line `1099`).
-    pub zero_when_allocate: bool,
     /// MESA `&controls` field `warn_when_get_a_bad_eos_result` (line `1099`).
     pub warn_when_get_a_bad_eos_result: bool,
     /// MESA `&controls` field `RSP2_map_first_period` (line `33`).
@@ -404,68 +322,16 @@ pub struct ControlsUnwiredState {
     pub min_q_for_qhse_timescale: f64,
     /// MESA `&controls` field `report_solver_dt_info` (line `1348`).
     pub report_solver_dt_info: bool,
-    /// MESA `&controls` field `atm_fixed_Teff` (line `405`).
-    pub atm_fixed_teff: f64,
-    /// MESA `&controls` field `atm_fixed_Psurf` (line `407`).
-    pub atm_fixed_psurf: f64,
-    /// MESA `&controls` field `atm_fixed_Tsurf` (line `406`).
-    pub atm_fixed_tsurf: f64,
-    /// MESA `&controls` field `Tsurf_factor` (line `434`).
-    pub tsurf_factor: f64,
     /// MESA `&controls` field `report_bad_negative_xa` (line `1079`).
     pub report_bad_negative_xa: bool,
     /// MESA `&controls` field `trace_evolve` (line `1349`).
     pub trace_evolve: bool,
-    /// MESA `&controls` field `use_other_mlt_results` (line `1367`).
-    pub use_other_mlt_results: bool,
     /// MESA `&controls` field `use_other_remove_surface` (line `1390`).
     pub use_other_remove_surface: bool,
-    /// MESA `&controls` field `use_other_am_mixing` (line `1368`).
-    pub use_other_am_mixing: bool,
-    /// MESA `&controls` field `use_other_brunt` (line `1369`).
-    pub use_other_brunt: bool,
-    /// MESA `&controls` field `use_other_brunt_smoothing` (line `1369`).
-    pub use_other_brunt_smoothing: bool,
-    /// MESA `&controls` field `use_other_energy_implicit` (line `1376`).
-    pub use_other_energy_implicit: bool,
-    /// MESA `&controls` field `use_other_gradr_factor` (line `1381`).
-    pub use_other_gradr_factor: bool,
-    /// MESA `&controls` field `use_other_D_mix` (line `1382`).
-    pub use_other_d_mix: bool,
-    /// MESA `&controls` field `use_other_net_get` (line `1384`).
-    pub use_other_net_get: bool,
-    /// MESA `&controls` field `use_other_opacity_factor` (line `1385`).
-    pub use_other_opacity_factor: bool,
-    /// MESA `&controls` field `use_other_pressure` (line `1378`).
-    pub use_other_pressure: bool,
-    /// MESA `&controls` field `use_other_pgstar_plots` (line `1387`).
-    pub use_other_pgstar_plots: bool,
-    /// MESA `&controls` field `use_other_eval_fp_ft` (line `1388`).
-    pub use_other_eval_fp_ft: bool,
-    /// MESA `&controls` field `use_other_eval_i_rot` (line `1389`).
-    pub use_other_eval_i_rot: bool,
-    /// MESA `&controls` field `use_other_accreting_state` (line `1394`).
-    pub use_other_accreting_state: bool,
-    /// MESA `&controls` field `use_other_after_struct_burn_mix` (line `1395`).
-    pub use_other_after_struct_burn_mix: bool,
-    /// MESA `&controls` field `use_other_astero_freq_corr` (line `1400`).
-    pub use_other_astero_freq_corr: bool,
-    /// MESA `&controls` field `use_other_set_pgstar_controls` (line `1402`).
-    pub use_other_set_pgstar_controls: bool,
-    /// MESA `&controls` field `use_other_net_derivs` (line `1405`).
-    pub use_other_net_derivs: bool,
-    /// MESA `&controls` field `use_other_split_burn` (line `1406`).
-    pub use_other_split_burn: bool,
-    /// MESA `&controls` field `use_other_close_gaps` (line `1407`).
-    pub use_other_close_gaps: bool,
     /// MESA `&controls` field `read_extra_controls_inlist` (line `30`).
     pub read_extra_controls_inlist: Vec<bool>,
     /// MESA `&controls` field `extra_controls_inlist_name` (line `31`).
     pub extra_controls_inlist_name: Vec<String>,
-    /// MESA `&controls` field `save_controls_namelist` (line `32`).
-    pub save_controls_namelist: bool,
-    /// MESA `&controls` field `controls_namelist_name` (line `33`).
-    pub controls_namelist_name: String,
     /// MESA `&controls` field `surface_accel_div_grav_limit` (line `35`).
     pub surface_accel_div_grav_limit: f64,
     /// MESA `&controls` field `steps_before_start_stress_test` (line `927`).
@@ -478,86 +344,36 @@ impl Default for ControlsUnwiredState {
     fn default() -> Self {
         Self {
             mach1_mass_upper_limit: -1.0,
-            star_history_dbl_format: String::from("(1pes40.16e3, 1x)"),
-            star_history_int_format: String::from("(i40, 1x)"),
-            star_history_txt_format: String::from("(a40, 1x)"),
-            profile_int_format: String::from("(i40, 1x)"),
-            profile_txt_format: String::from("(a40, 1x)"),
-            profile_dbl_format: String::from("(1pes40.16e3, 1x)"),
-            fgong_header: vec![
-                String::from("FGONG file"),
-                String::from("Created by MESAstar"),
-                String::new(),
-                String::new(),
-            ],
             max_num_gyre_points: -1,
-            use_other_export_pulse_data: false,
-            use_other_get_pulse_data: false,
-            use_other_edit_pulse_data: false,
             trace_mass_location: 0.0,
             min_tau_for_max_abs_v_location: 0.0,
             min_q_for_inner_mach1_location: 0.0,
             max_q_for_outer_mach1_location: 1.0,
-            tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation: false,
-            tdc_use_density_form_for_eddy_viscosity: false,
-            include_mlt_pturb_in_thermodynamic_gradients: false,
-            use_tdc_enthalpy_flux_limiter: false,
-            use_rsp_form_of_scale_height: false,
-            include_mlt_in_velocity_time_centering: false,
-            tdc_hydro_use_mass_interp_face_values: false,
-            tdc_hydro_nz: 150,
-            tdc_hydro_nz_outer: 40,
-            tdc_hydro_t_anchor: 11e3,
-            tdc_hydro_dq_1_factor: 2e0,
             width_for_limit_conv_vel: 3,
             max_q_for_limit_conv_vel: -1.0,
             max_mass_in_gm_for_limit_conv_vel: -1.0,
             max_r_in_cm_for_limit_conv_vel: -1.0,
-            do_normalize_dqs_as_part_of_set_qs: false,
             rsp_qvisc_linear_static: 0e0,
-            max_m_rti_factors_full_on: 1e99,
-            min_m_rti_factors_full_off: 1e99,
-            rsp_testing: false,
             rsp_report_check_omega_changes: false,
             trace_dt_control_mass_change: false,
             lim_trace_rotational_mdot_boost: 1e99,
             trace_super_eddington_wind_boost: false,
-            lgt_lo_for_set_new_abundances: 5.2e0,
-            lgt_hi_for_set_new_abundances: 5.5e0,
             show_mesh_changes: false,
             trace_split_merge_amr: false,
-            default_net_name: String::from("basic.net"),
-            nonlocal_nico_kap_gamma: 0.0,
-            dtau_gamma_nico_decay_heat: 1e0,
-            fix_d_eos_dxa_partials: true,
-            rti_min_m_for_d_mix_floor: 0e0,
             compare_tdc_to_mlt: false,
-            remesh_for_tdc_pulsations_log_core_zoning: false,
-            v_drag_factor: 0e0,
-            v_drag: 0e0,
-            q_for_v_drag_full_off: 0.95e0,
-            q_for_v_drag_full_on: 0.96e0,
-            trace_solver_damping: false,
             num_times_solver_reuse_mtx: 0,
             solver_epsder_chem: 1e-5,
             solver_epsder_struct: 1e-5,
             solver_numerical_jacobian: false,
-            energy_conservation_dump_model_number: -1,
             solver_jacobian_nzlo: 1,
             solver_jacobian_nzhi: -1,
-            solver_check_everything: false,
             solver_inspect_soln_flag: false,
-            solver_show_correction_info: false,
             solver_test_partials_write_eos_call_info: false,
-            solver_save_photo_call_number: -1,
-            rsp2_min_lc_div_l_for_convective_mixing_type: 1e-4,
-            rsp2_min_lt_div_l_for_overshooting_mixing_type: 1e-4,
             solver_test_eos_partials: false,
             solver_test_kap_partials: false,
             solver_test_net_partials: false,
             solver_test_atm_partials: false,
             fill_arrays_with_nans: false,
-            zero_when_allocate: false,
             warn_when_get_a_bad_eos_result: true,
             rsp2_map_first_period: -1,
             rsp2_map_last_period: -1,
@@ -573,37 +389,11 @@ impl Default for ControlsUnwiredState {
             max_q_for_qhse_timescale: 1e0,
             min_q_for_qhse_timescale: 0e0,
             report_solver_dt_info: false,
-            atm_fixed_teff: 0.0,
-            atm_fixed_psurf: -1.0,
-            atm_fixed_tsurf: 0.0,
-            tsurf_factor: 1.0,
             report_bad_negative_xa: false,
             trace_evolve: false,
-            use_other_mlt_results: false,
             use_other_remove_surface: false,
-            use_other_am_mixing: false,
-            use_other_brunt: false,
-            use_other_brunt_smoothing: false,
-            use_other_energy_implicit: false,
-            use_other_gradr_factor: false,
-            use_other_d_mix: false,
-            use_other_net_get: false,
-            use_other_opacity_factor: false,
-            use_other_pressure: false,
-            use_other_pgstar_plots: false,
-            use_other_eval_fp_ft: false,
-            use_other_eval_i_rot: false,
-            use_other_accreting_state: false,
-            use_other_after_struct_burn_mix: false,
-            use_other_astero_freq_corr: false,
-            use_other_set_pgstar_controls: false,
-            use_other_net_derivs: false,
-            use_other_split_burn: false,
-            use_other_close_gaps: false,
             read_extra_controls_inlist: vec![false; 5],
             extra_controls_inlist_name: vec![String::from("undefined"); 5],
-            save_controls_namelist: false,
-            controls_namelist_name: String::new(),
             surface_accel_div_grav_limit: -1.0,
             steps_before_start_stress_test: 0,
             stress_test_relax: false,
@@ -5547,11 +5337,11 @@ fn set_controls_for_writing_part1(
     nml.star_history_header_name
         .clone_from(&controls.output.star_history_header_name); // ctrls_io.f90:2681
     nml.star_history_dbl_format
-        .clone_from(&unwired.star_history_dbl_format); // ctrls_io.f90:2682
+        .clone_from(&controls.misc.star_history_dbl_format); // ctrls_io.f90:2682
     nml.star_history_int_format
-        .clone_from(&unwired.star_history_int_format); // ctrls_io.f90:2683
+        .clone_from(&controls.misc.star_history_int_format); // ctrls_io.f90:2683
     nml.star_history_txt_format
-        .clone_from(&unwired.star_history_txt_format); // ctrls_io.f90:2684
+        .clone_from(&controls.misc.star_history_txt_format); // ctrls_io.f90:2684
     nml.profiles_index_name
         .clone_from(&controls.output.profiles_index_name); // ctrls_io.f90:2686
     nml.profile_data_prefix
@@ -5561,11 +5351,11 @@ fn set_controls_for_writing_part1(
     nml.profile_data_header_suffix
         .clone_from(&controls.output.profile_data_header_suffix); // ctrls_io.f90:2689
     nml.profile_int_format
-        .clone_from(&unwired.profile_int_format); // ctrls_io.f90:2690
+        .clone_from(&controls.misc.profile_int_format); // ctrls_io.f90:2690
     nml.profile_txt_format
-        .clone_from(&unwired.profile_txt_format); // ctrls_io.f90:2691
+        .clone_from(&controls.misc.profile_txt_format); // ctrls_io.f90:2691
     nml.profile_dbl_format
-        .clone_from(&unwired.profile_dbl_format); // ctrls_io.f90:2692
+        .clone_from(&controls.misc.profile_dbl_format); // ctrls_io.f90:2692
     nml.profile_header_include_sys_details =
         controls.output.profile_header_include_sys_details; // ctrls_io.f90:2693
     nml.write_profiles_flag = controls.output.write_profiles_flag; // ctrls_io.f90:2694
@@ -5597,15 +5387,15 @@ fn set_controls_for_writing_part1(
     nml.max_number_of_double_points =
         controls.max_number_of_double_points as i64; // ctrls_io.f90:2713
     nml.gyre_data_schema = controls.gyre_data_schema as i64; // ctrls_io.f90:2715
-    nml.fgong_header.clone_from(&unwired.fgong_header); // ctrls_io.f90:2717
+    nml.fgong_header.clone_from(&controls.misc.fgong_header); // ctrls_io.f90:2717
     nml.fgong_ivers = controls.fgong_ivers as i64; // ctrls_io.f90:2718
     nml.max_num_gyre_points = unwired.max_num_gyre_points; // ctrls_io.f90:2720
     nml.format_for_osc_data
         .clone_from(&controls.format_for_osc_data); // ctrls_io.f90:2721
     nml.fgong_zero_a_inside_r = controls.fgong_zero_a_inside_r; // ctrls_io.f90:2722
-    nml.use_other_export_pulse_data = unwired.use_other_export_pulse_data; // ctrls_io.f90:2723
-    nml.use_other_get_pulse_data = unwired.use_other_get_pulse_data; // ctrls_io.f90:2724
-    nml.use_other_edit_pulse_data = unwired.use_other_edit_pulse_data; // ctrls_io.f90:2725
+    nml.use_other_export_pulse_data = controls.misc.use_other_export_pulse_data; // ctrls_io.f90:2723
+    nml.use_other_get_pulse_data = controls.misc.use_other_get_pulse_data; // ctrls_io.f90:2724
+    nml.use_other_edit_pulse_data = controls.misc.use_other_edit_pulse_data; // ctrls_io.f90:2725
     nml.write_model_with_profile = controls.output.write_model_with_profile; // ctrls_io.f90:2727
     nml.model_data_prefix
         .clone_from(&controls.output.model_data_prefix); // ctrls_io.f90:2728
@@ -5700,7 +5490,7 @@ fn set_controls_for_writing_part1(
     nml.mlt_make_surface_no_mixing =
         controls.mix_wind.mlt_make_surface_no_mixing; // ctrls_io.f90:2802
     nml.do_normalize_dqs_as_part_of_set_qs =
-        unwired.do_normalize_dqs_as_part_of_set_qs; // ctrls_io.f90:2803
+        controls.do_normalize_dqs_as_part_of_set_qs; // ctrls_io.f90:2803
     nml.thermohaline_coeff = controls.thermohaline_coeff; // ctrls_io.f90:2805
     nml.thermohaline_option =
         String::from(thermohaline_option_to_str(controls.thermohaline_option)); // ctrls_io.f90:2806
@@ -5949,7 +5739,7 @@ fn set_controls_for_writing_part1(
     nml.rsp_max_dt_times_min_rad_diff_time =
         controls.rsp.max_dt_times_min_rad_diff_time; // ctrls_io.f90:2920
     nml.rsp_max_dt = controls.rsp.max_dt; // ctrls_io.f90:2921
-    nml.rsp_testing = unwired.rsp_testing; // ctrls_io.f90:2922
+    nml.rsp_testing = controls.rsp.testing; // ctrls_io.f90:2922
     nml.rsp_report_limit_dt = controls.rsp.report_limit_dt; // ctrls_io.f90:2923
     nml.rsp_use_prad_for_psurf = controls.rsp.use_prad_for_psurf; // ctrls_io.f90:2924
     nml.rsp_report_undercorrections = controls.rsp.report_undercorrections; // ctrls_io.f90:2925
@@ -6021,8 +5811,8 @@ fn set_controls_for_writing_part2(
     nml.dlnddt_rti_diffusion_factor = controls.dlnddt_rti_diffusion_factor; // ctrls_io.f90:2977
     nml.composition_rti_diffusion_factor =
         controls.composition_rti_diffusion_factor; // ctrls_io.f90:2978
-    nml.max_m_rti_factors_full_on = unwired.max_m_rti_factors_full_on; // ctrls_io.f90:2979
-    nml.min_m_rti_factors_full_off = unwired.min_m_rti_factors_full_off; // ctrls_io.f90:2980
+    nml.max_m_rti_factors_full_on = controls.max_m_rti_factors_full_on; // ctrls_io.f90:2979
+    nml.min_m_rti_factors_full_off = controls.min_m_rti_factors_full_off; // ctrls_io.f90:2980
     nml.alpha_rti_src_min_v_div_cs = controls.alpha_rti_src_min_v_div_cs; // ctrls_io.f90:2982
     nml.alpha_rti_src_max_q = controls.alpha_rti_src_max_q; // ctrls_io.f90:2983
     nml.alpha_rti_src_min_q = controls.alpha_rti_src_min_q; // ctrls_io.f90:2984
@@ -6032,9 +5822,9 @@ fn set_controls_for_writing_part2(
     nml.atm_off_table_option
         .clone_from(&controls.atm_off_table_option); // ctrls_io.f90:2991
     nml.pextra_factor = controls.pextra_factor; // ctrls_io.f90:2992
-    nml.atm_fixed_teff = unwired.atm_fixed_teff; // ctrls_io.f90:2993
-    nml.atm_fixed_psurf = unwired.atm_fixed_psurf; // ctrls_io.f90:2994
-    nml.atm_fixed_tsurf = unwired.atm_fixed_tsurf; // ctrls_io.f90:2995
+    nml.atm_fixed_teff = controls.misc.atm_fixed_teff; // ctrls_io.f90:2993
+    nml.atm_fixed_psurf = controls.misc.atm_fixed_psurf; // ctrls_io.f90:2994
+    nml.atm_fixed_tsurf = controls.misc.atm_fixed_tsurf; // ctrls_io.f90:2995
     nml.atm_t_tau_relation =
         String::from(atm_t_tau_relation_to_str(controls.atm_t_tau_relation)); // ctrls_io.f90:2997
     nml.atm_t_tau_opacity =
@@ -6055,7 +5845,7 @@ fn set_controls_for_writing_part2(
     nml.atm_irradiated_max_iters = controls.atm_irradiated_max_iters as i64; // ctrls_io.f90:3011
     nml.use_compression_outer_bc = controls.use_compression_outer_bc; // ctrls_io.f90:3013
     nml.use_momentum_outer_bc = controls.use_momentum_outer_bc; // ctrls_io.f90:3014
-    nml.tsurf_factor = unwired.tsurf_factor; // ctrls_io.f90:3015
+    nml.tsurf_factor = controls.misc.tsurf_factor; // ctrls_io.f90:3015
     nml.use_zero_pgas_outer_bc = controls.use_zero_pgas_outer_bc; // ctrls_io.f90:3016
     nml.fixed_vsurf = controls.fixed_vsurf; // ctrls_io.f90:3017
     nml.use_fixed_vsurf_outer_bc = controls.use_fixed_vsurf_outer_bc; // ctrls_io.f90:3018
@@ -6220,8 +6010,10 @@ fn set_controls_for_writing_part2(
     nml.z_fraction_ni = controls.mix_wind.z_fraction_ni; // ctrls_io.f90:3161
     nml.z_fraction_cu = controls.mix_wind.z_fraction_cu; // ctrls_io.f90:3162
     nml.z_fraction_zn = controls.mix_wind.z_fraction_zn; // ctrls_io.f90:3163
-    nml.lgt_lo_for_set_new_abundances = unwired.lgt_lo_for_set_new_abundances; // ctrls_io.f90:3165
-    nml.lgt_hi_for_set_new_abundances = unwired.lgt_hi_for_set_new_abundances; // ctrls_io.f90:3166
+    nml.lgt_lo_for_set_new_abundances =
+        controls.misc.lgt_lo_for_set_new_abundances; // ctrls_io.f90:3165
+    nml.lgt_hi_for_set_new_abundances =
+        controls.misc.lgt_hi_for_set_new_abundances; // ctrls_io.f90:3166
     nml.max_star_mass_for_gain = controls.mix_wind.max_star_mass_for_gain; // ctrls_io.f90:3169
     nml.min_star_mass_for_loss = controls.mix_wind.min_star_mass_for_loss; // ctrls_io.f90:3170
     nml.max_t_center_for_any_mass_loss =
@@ -6481,7 +6273,8 @@ fn set_controls_for_writing_part2(
     nml.use_hydro_merge_limits_in_mesh_plan =
         controls.mix_wind.use_hydro_merge_limits_in_mesh_plan; // ctrls_io.f90:3333
     nml.screening_mode.clone_from(&controls.screening_mode_name); // ctrls_io.f90:3335
-    nml.default_net_name.clone_from(&unwired.default_net_name); // ctrls_io.f90:3336
+    nml.default_net_name
+        .clone_from(&controls.misc.default_net_name); // ctrls_io.f90:3336
     nml.net_logtcut_lo = controls.net_logtcut_lo; // ctrls_io.f90:3338
     nml.net_logtcut_lim = controls.net_logtcut_lim; // ctrls_io.f90:3339
     nml.eps_nuc_factor = controls.eps_nuc_factor; // ctrls_io.f90:3341
@@ -6604,9 +6397,9 @@ fn set_controls_for_writing_part3(
     nml.min_center_ye_for_min_d_mix =
         controls.mix_wind.min_center_ye_for_min_d_mix; // ctrls_io.f90:3441
     nml.reaction_neuqs_factor = controls.reaction_neuqs_factor; // ctrls_io.f90:3442
-    nml.nonlocal_nico_kap_gamma = unwired.nonlocal_nico_kap_gamma; // ctrls_io.f90:3443
+    nml.nonlocal_nico_kap_gamma = controls.nonlocal_nico_kap_gamma; // ctrls_io.f90:3443
     nml.nonlocal_nico_decay_heat = controls.nonlocal_nico_decay_heat; // ctrls_io.f90:3444
-    nml.dtau_gamma_nico_decay_heat = unwired.dtau_gamma_nico_decay_heat; // ctrls_io.f90:3445
+    nml.dtau_gamma_nico_decay_heat = controls.dtau_gamma_nico_decay_heat; // ctrls_io.f90:3445
     nml.max_logt_for_net = controls.max_logt_for_net; // ctrls_io.f90:3446
     nml.smooth_outer_xa_big = controls.mix_wind.smooth_outer_xa_big; // ctrls_io.f90:3447
     nml.smooth_outer_xa_small = controls.mix_wind.smooth_outer_xa_small; // ctrls_io.f90:3448
@@ -6756,7 +6549,7 @@ fn set_controls_for_writing_part3(
         controls.diffusion.diffusion_maxsteps_for_isolve as i64; // ctrls_io.f90:3526
     nml.diffusion_isolve_solver
         .clone_from(&controls.diffusion.diffusion_isolve_solver); // ctrls_io.f90:3527
-    nml.fix_d_eos_dxa_partials = unwired.fix_d_eos_dxa_partials; // ctrls_io.f90:3530
+    nml.fix_d_eos_dxa_partials = controls.misc.fix_d_eos_dxa_partials; // ctrls_io.f90:3530
     nml.use_simple_es_for_kap = controls.use_simple_es_for_kap; // ctrls_io.f90:3533
     nml.use_starting_composition_for_kap =
         controls.use_starting_composition_for_kap; // ctrls_io.f90:3534
@@ -6844,17 +6637,17 @@ fn set_controls_for_writing_part3(
         controls.rti_min_dm_behind_shock_for_full_on; // ctrls_io.f90:3601
     nml.rti_energy_floor = controls.rti_energy_floor; // ctrls_io.f90:3602
     nml.rti_d_mix_floor = controls.rti_d_mix_floor; // ctrls_io.f90:3603
-    nml.rti_min_m_for_d_mix_floor = unwired.rti_min_m_for_d_mix_floor; // ctrls_io.f90:3604
+    nml.rti_min_m_for_d_mix_floor = controls.rti_min_m_for_d_mix_floor; // ctrls_io.f90:3604
     nml.rti_log_max_boost = controls.rti_log_max_boost; // ctrls_io.f90:3605
     nml.rti_m_full_boost = controls.rti_m_full_boost; // ctrls_io.f90:3606
     nml.rti_m_no_boost = controls.rti_m_no_boost; // ctrls_io.f90:3607
     nml.use_drag_energy = controls.use_drag_energy; // ctrls_io.f90:3609
     nml.drag_coefficient = controls.drag_coefficient; // ctrls_io.f90:3610
     nml.min_q_for_drag = controls.min_q_for_drag; // ctrls_io.f90:3611
-    nml.v_drag_factor = unwired.v_drag_factor; // ctrls_io.f90:3612
-    nml.v_drag = unwired.v_drag; // ctrls_io.f90:3613
-    nml.q_for_v_drag_full_off = unwired.q_for_v_drag_full_off; // ctrls_io.f90:3614
-    nml.q_for_v_drag_full_on = unwired.q_for_v_drag_full_on; // ctrls_io.f90:3615
+    nml.v_drag_factor = controls.misc.v_drag_factor; // ctrls_io.f90:3612
+    nml.v_drag = controls.misc.v_drag; // ctrls_io.f90:3613
+    nml.q_for_v_drag_full_off = controls.misc.q_for_v_drag_full_off; // ctrls_io.f90:3614
+    nml.q_for_v_drag_full_on = controls.misc.q_for_v_drag_full_on; // ctrls_io.f90:3615
     nml.velocity_logt_lower_bound = controls.velocity_logt_lower_bound; // ctrls_io.f90:3617
     nml.max_dt_yrs_for_velocity_logt_lower_bound =
         controls.max_dt_yrs_for_velocity_logt_lower_bound; // ctrls_io.f90:3618
@@ -6884,7 +6677,7 @@ fn set_controls_for_writing_part3(
     nml.tol_max_residual3 = controls.tol_max_residual3; // ctrls_io.f90:3646
     nml.warning_limit_for_max_residual =
         controls.warning_limit_for_max_residual; // ctrls_io.f90:3647
-    nml.trace_solver_damping = unwired.trace_solver_damping; // ctrls_io.f90:3648
+    nml.trace_solver_damping = controls.trace_solver_damping; // ctrls_io.f90:3648
     nml.relax_use_gold_tolerances = controls.relax_use_gold_tolerances; // ctrls_io.f90:3650
     nml.relax_tol_correction_norm = controls.relax_tol_correction_norm; // ctrls_io.f90:3651
     nml.relax_tol_max_correction = controls.relax_tol_max_correction; // ctrls_io.f90:3652
@@ -7014,15 +6807,15 @@ fn set_controls_for_writing_part3(
     nml.solver_numerical_jacobian = unwired.solver_numerical_jacobian; // ctrls_io.f90:3767
     nml.solver_jacobian_nzlo = unwired.solver_jacobian_nzlo; // ctrls_io.f90:3768
     nml.solver_jacobian_nzhi = unwired.solver_jacobian_nzhi; // ctrls_io.f90:3769
-    nml.solver_check_everything = unwired.solver_check_everything; // ctrls_io.f90:3770
+    nml.solver_check_everything = controls.solver_check_everything; // ctrls_io.f90:3770
     nml.energy_conservation_dump_model_number =
-        unwired.energy_conservation_dump_model_number; // ctrls_io.f90:3771
+        controls.misc.energy_conservation_dump_model_number; // ctrls_io.f90:3771
     nml.solver_inspect_soln_flag = unwired.solver_inspect_soln_flag; // ctrls_io.f90:3772
     nml.solver_test_partials_dx_0 = controls.solver_test_partials_dx_0; // ctrls_io.f90:3773
     nml.solver_test_partials_k = controls.solver_test_partials_k; // ctrls_io.f90:3774
     nml.solver_test_partials_k_low = controls.solver_test_partials_k_low; // ctrls_io.f90:3775
     nml.solver_test_partials_k_high = controls.solver_test_partials_k_high; // ctrls_io.f90:3776
-    nml.solver_show_correction_info = unwired.solver_show_correction_info; // ctrls_io.f90:3777
+    nml.solver_show_correction_info = controls.solver_show_correction_info; // ctrls_io.f90:3777
     nml.solver_test_partials_write_eos_call_info =
         unwired.solver_test_partials_write_eos_call_info; // ctrls_io.f90:3778
     nml.solver_test_eos_partials = unwired.solver_test_eos_partials; // ctrls_io.f90:3779
@@ -7037,9 +6830,10 @@ fn set_controls_for_writing_part3(
         .clone_from(&controls.solver_test_partials_equ_name); // ctrls_io.f90:3785
     nml.solver_test_partials_show_dx_var_name
         .clone_from(&controls.solver_test_partials_show_dx_var_name); // ctrls_io.f90:3786
-    nml.solver_save_photo_call_number = unwired.solver_save_photo_call_number; // ctrls_io.f90:3787
+    nml.solver_save_photo_call_number =
+        controls.misc.solver_save_photo_call_number; // ctrls_io.f90:3787
     nml.fill_arrays_with_nans = unwired.fill_arrays_with_nans; // ctrls_io.f90:3788
-    nml.zero_when_allocate = unwired.zero_when_allocate; // ctrls_io.f90:3789
+    nml.zero_when_allocate = controls.mix_wind.zero_when_allocate; // ctrls_io.f90:3789
     nml.warn_when_large_rel_run_e_err =
         controls.output.warn_when_large_rel_run_e_err; // ctrls_io.f90:3790
     nml.absolute_cumulative_energy_err =
@@ -7065,9 +6859,9 @@ fn set_controls_for_writing_part4(
 ) {
     nml.tdc_alpha_s = controls.tdc_alpha_s; // ctrls_io.f90:3803
     nml.tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation =
-        unwired.tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation; // ctrls_io.f90:3804
+        controls.tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation; // ctrls_io.f90:3804
     nml.tdc_use_density_form_for_eddy_viscosity =
-        unwired.tdc_use_density_form_for_eddy_viscosity; // ctrls_io.f90:3805
+        controls.tdc_use_density_form_for_eddy_viscosity; // ctrls_io.f90:3805
     nml.tdc_num_innermost_cells_forced_nonturbulent = controls
         .mix_wind
         .tdc_num_innermost_cells_forced_nonturbulent
@@ -7077,32 +6871,33 @@ fn set_controls_for_writing_part4(
         .tdc_num_outermost_cells_forced_nonturbulent
         as f64; // ctrls_io.f90:3807
     nml.include_mlt_pturb_in_thermodynamic_gradients =
-        unwired.include_mlt_pturb_in_thermodynamic_gradients; // ctrls_io.f90:3808
+        controls.include_mlt_pturb_in_thermodynamic_gradients; // ctrls_io.f90:3808
     nml.include_mlt_corr_to_tdc = controls.include_mlt_corr_to_tdc; // ctrls_io.f90:3809
-    nml.use_tdc_enthalpy_flux_limiter = unwired.use_tdc_enthalpy_flux_limiter; // ctrls_io.f90:3810
+    nml.use_tdc_enthalpy_flux_limiter =
+        controls.rsp2.use_tdc_enthalpy_flux_limiter; // ctrls_io.f90:3810
     nml.tdc_include_eturb_in_energy_equation =
         controls.tdc_include_eturb_in_energy_equation; // ctrls_io.f90:3811
-    nml.use_rsp_form_of_scale_height = unwired.use_rsp_form_of_scale_height; // ctrls_io.f90:3812
+    nml.use_rsp_form_of_scale_height = controls.use_rsp_form_of_scale_height; // ctrls_io.f90:3812
     nml.include_mlt_in_velocity_time_centering =
-        unwired.include_mlt_in_velocity_time_centering; // ctrls_io.f90:3813
+        controls.include_mlt_in_velocity_time_centering; // ctrls_io.f90:3813
     nml.compare_tdc_to_mlt = unwired.compare_tdc_to_mlt; // ctrls_io.f90:3814
     nml.tdc_hydro_use_mass_interp_face_values =
-        unwired.tdc_hydro_use_mass_interp_face_values; // ctrls_io.f90:3815
-    nml.tdc_hydro_nz = unwired.tdc_hydro_nz; // ctrls_io.f90:3816
-    nml.tdc_hydro_nz_outer = unwired.tdc_hydro_nz_outer; // ctrls_io.f90:3817
-    nml.tdc_hydro_t_anchor = unwired.tdc_hydro_t_anchor; // ctrls_io.f90:3818
-    nml.tdc_hydro_dq_1_factor = unwired.tdc_hydro_dq_1_factor; // ctrls_io.f90:3819
+        controls.tdc_hydro_use_mass_interp_face_values; // ctrls_io.f90:3815
+    nml.tdc_hydro_nz = controls.misc.tdc_hydro_nz; // ctrls_io.f90:3816
+    nml.tdc_hydro_nz_outer = controls.misc.tdc_hydro_nz_outer; // ctrls_io.f90:3817
+    nml.tdc_hydro_t_anchor = controls.misc.tdc_hydro_t_anchor; // ctrls_io.f90:3818
+    nml.tdc_hydro_dq_1_factor = controls.misc.tdc_hydro_dq_1_factor; // ctrls_io.f90:3819
     nml.remesh_for_tdc_pulsations_log_core_zoning =
-        unwired.remesh_for_tdc_pulsations_log_core_zoning; // ctrls_io.f90:3821
+        controls.misc.remesh_for_tdc_pulsations_log_core_zoning; // ctrls_io.f90:3821
     nml.rsp2_alfap = controls.rsp2.alfap; // ctrls_io.f90:3823
     nml.rsp2_alfad = controls.rsp2.alfad; // ctrls_io.f90:3824
     nml.rsp2_alfat = controls.rsp2.alfat; // ctrls_io.f90:3825
     nml.rsp2_alfam = controls.rsp2.alfam; // ctrls_io.f90:3826
     nml.rsp2_alfar = controls.rsp2.alfar; // ctrls_io.f90:3827
     nml.rsp2_min_lt_div_l_for_overshooting_mixing_type =
-        unwired.rsp2_min_lt_div_l_for_overshooting_mixing_type; // ctrls_io.f90:3828
+        controls.misc.rsp2_min_lt_div_l_for_overshooting_mixing_type; // ctrls_io.f90:3828
     nml.rsp2_min_lc_div_l_for_convective_mixing_type =
-        unwired.rsp2_min_lc_div_l_for_convective_mixing_type; // ctrls_io.f90:3829
+        controls.misc.rsp2_min_lc_div_l_for_convective_mixing_type; // ctrls_io.f90:3829
     nml.rsp2_lsurf_factor = controls.rsp2.lsurf_factor; // ctrls_io.f90:3830
     nml.rsp2_use_stellingwerf_lr = controls.rsp2.use_stellingwerf_lr; // ctrls_io.f90:3831
     nml.rsp2_remesh_when_load = controls.rsp2.remesh_when_load; // ctrls_io.f90:3832
@@ -7474,7 +7269,7 @@ fn set_controls_for_writing_part4(
     nml.trace_evolve = unwired.trace_evolve; // ctrls_io.f90:4126
     nml.zams_filename.clone_from(&controls.zams_filename); // ctrls_io.f90:4130
     nml.set_rho_to_dm_div_dv = controls.set_rho_to_dm_div_dv; // ctrls_io.f90:4131
-    nml.use_other_mlt_results = unwired.use_other_mlt_results; // ctrls_io.f90:4133
+    nml.use_other_mlt_results = controls.use_other_mlt_results; // ctrls_io.f90:4133
     nml.use_other_surface_pt = controls.use_other_surface_pt; // ctrls_io.f90:4134
     nml.use_other_kap = controls.use_other_kap; // ctrls_io.f90:4135
     nml.use_other_diffusion = controls.diffusion.use_other_diffusion; // ctrls_io.f90:4136
@@ -7483,15 +7278,15 @@ fn set_controls_for_writing_part4(
     nml.use_other_adjust_mdot = controls.use_other_adjust_mdot; // ctrls_io.f90:4138
     nml.use_other_j_for_adjust_j_lost = controls.use_other_j_for_adjust_j_lost; // ctrls_io.f90:4139
     nml.use_other_alpha_mlt = controls.use_other_alpha_mlt; // ctrls_io.f90:4140
-    nml.use_other_am_mixing = unwired.use_other_am_mixing; // ctrls_io.f90:4141
-    nml.use_other_brunt = unwired.use_other_brunt; // ctrls_io.f90:4142
-    nml.use_other_brunt_smoothing = unwired.use_other_brunt_smoothing; // ctrls_io.f90:4143
+    nml.use_other_am_mixing = controls.use_other_am_mixing; // ctrls_io.f90:4141
+    nml.use_other_brunt = controls.use_other_brunt; // ctrls_io.f90:4142
+    nml.use_other_brunt_smoothing = controls.use_other_brunt_smoothing; // ctrls_io.f90:4143
     nml.use_other_solver_monitor = controls.use_other_solver_monitor; // ctrls_io.f90:4144
     nml.use_other_build_initial_model = job.use_other_build_initial_model; // ctrls_io.f90:4145
     nml.use_other_cgrav = controls.use_other_cgrav; // ctrls_io.f90:4146
     nml.use_other_mesh_delta_coeff_factor =
         controls.mix_wind.use_other_mesh_delta_coeff_factor; // ctrls_io.f90:4147
-    nml.use_other_energy_implicit = unwired.use_other_energy_implicit; // ctrls_io.f90:4148
+    nml.use_other_energy_implicit = controls.misc.use_other_energy_implicit; // ctrls_io.f90:4148
     nml.use_other_momentum_implicit = controls.use_other_momentum_implicit; // ctrls_io.f90:4149
     nml.use_other_momentum = controls.use_other_momentum; // ctrls_io.f90:4150
     nml.use_other_remove_surface = unwired.use_other_remove_surface; // ctrls_io.f90:4151
@@ -7499,32 +7294,33 @@ fn set_controls_for_writing_part4(
     nml.use_other_pressure = controls.use_other_pressure; // ctrls_io.f90:4153
     nml.use_other_mesh_functions = controls.mix_wind.use_other_mesh_functions; // ctrls_io.f90:4154
     nml.use_other_eps_grav = controls.use_other_eps_grav; // ctrls_io.f90:4155
-    nml.use_other_gradr_factor = unwired.use_other_gradr_factor; // ctrls_io.f90:4156
-    nml.use_other_d_mix = unwired.use_other_d_mix; // ctrls_io.f90:4157
+    nml.use_other_gradr_factor = controls.misc.use_other_gradr_factor; // ctrls_io.f90:4156
+    nml.use_other_d_mix = controls.use_other_d_mix; // ctrls_io.f90:4157
     nml.use_other_neu = controls.use_other_neu; // ctrls_io.f90:4158
-    nml.use_other_net_get = unwired.use_other_net_get; // ctrls_io.f90:4159
+    nml.use_other_net_get = controls.misc.use_other_net_get; // ctrls_io.f90:4159
     nml.use_other_opacity_factor = controls.use_other_opacity_factor; // ctrls_io.f90:4160
     nml.use_other_diffusion_coefficients =
         controls.diffusion.use_other_diffusion_coefficients; // ctrls_io.f90:4161
-    nml.use_other_pgstar_plots = unwired.use_other_pgstar_plots; // ctrls_io.f90:4162
-    nml.use_other_eval_fp_ft = unwired.use_other_eval_fp_ft; // ctrls_io.f90:4163
-    nml.use_other_eval_i_rot = unwired.use_other_eval_i_rot; // ctrls_io.f90:4164
+    nml.use_other_pgstar_plots = controls.misc.use_other_pgstar_plots; // ctrls_io.f90:4162
+    nml.use_other_eval_fp_ft = controls.use_other_eval_fp_ft; // ctrls_io.f90:4163
+    nml.use_other_eval_i_rot = controls.use_other_eval_i_rot; // ctrls_io.f90:4164
     nml.use_other_torque = controls.use_other_torque; // ctrls_io.f90:4165
     nml.use_other_torque_implicit = controls.use_other_torque_implicit; // ctrls_io.f90:4166
     nml.use_other_wind = controls.use_other_wind; // ctrls_io.f90:4167
-    nml.use_other_accreting_state = unwired.use_other_accreting_state; // ctrls_io.f90:4168
+    nml.use_other_accreting_state = controls.use_other_accreting_state; // ctrls_io.f90:4168
     nml.use_other_after_struct_burn_mix =
-        unwired.use_other_after_struct_burn_mix; // ctrls_io.f90:4169
+        controls.use_other_after_struct_burn_mix; // ctrls_io.f90:4169
     nml.use_other_before_struct_burn_mix =
         controls.use_other_before_struct_burn_mix; // ctrls_io.f90:4170
-    nml.use_other_astero_freq_corr = unwired.use_other_astero_freq_corr; // ctrls_io.f90:4171
+    nml.use_other_astero_freq_corr = controls.misc.use_other_astero_freq_corr; // ctrls_io.f90:4171
     nml.use_other_timestep_limit = controls.ts_stop.use_other_timestep_limit; // ctrls_io.f90:4172
-    nml.use_other_set_pgstar_controls = unwired.use_other_set_pgstar_controls; // ctrls_io.f90:4173
+    nml.use_other_set_pgstar_controls =
+        controls.misc.use_other_set_pgstar_controls; // ctrls_io.f90:4173
     nml.use_other_screening = controls.use_other_screening; // ctrls_io.f90:4174
     nml.use_other_rate_get = controls.use_other_rate_get; // ctrls_io.f90:4175
-    nml.use_other_net_derivs = unwired.use_other_net_derivs; // ctrls_io.f90:4176
-    nml.use_other_split_burn = unwired.use_other_split_burn; // ctrls_io.f90:4177
-    nml.use_other_close_gaps = unwired.use_other_close_gaps; // ctrls_io.f90:4178
+    nml.use_other_net_derivs = controls.misc.use_other_net_derivs; // ctrls_io.f90:4176
+    nml.use_other_split_burn = controls.use_other_split_burn; // ctrls_io.f90:4177
+    nml.use_other_close_gaps = controls.use_other_close_gaps; // ctrls_io.f90:4178
     copy_vec_padded(&controls.x_ctrl, &mut nml.x_ctrl, 100, |_| 0e0); // ctrls_io.f90:4180
     copy_vec_padded(
         &controls.x_integer_ctrl,
@@ -14962,21 +14758,21 @@ fn apply_control_bucket_a_c(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.atm_fixed_teff = val;
-            unwired.atm_fixed_teff = val;
+            controls.misc.atm_fixed_teff = val;
             Ok(true)
         }
         "atm_fixed_psurf" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.atm_fixed_psurf = val;
-            unwired.atm_fixed_psurf = val;
+            controls.misc.atm_fixed_psurf = val;
             Ok(true)
         }
         "atm_fixed_tsurf" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.atm_fixed_tsurf = val;
-            unwired.atm_fixed_tsurf = val;
+            controls.misc.atm_fixed_tsurf = val;
             Ok(true)
         }
         "atm_t_tau_relation" => {
@@ -15115,7 +14911,7 @@ fn apply_control_bucket_a_c(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.controls_namelist_name.clone_from(&val);
-            unwired.controls_namelist_name = val;
+            controls.misc.controls_namelist_name = val;
             Ok(true)
         }
         _ => Ok(false),
@@ -15280,7 +15076,7 @@ fn apply_control_bucket_d_g(
             )?;
             let val = assign_expect_str(assign, "controls")?;
             nml.fgong_header[idx].clone_from(&val);
-            unwired.fgong_header[idx] = val;
+            controls.misc.fgong_header[idx] = val;
             Ok(true)
         }
         "fgong_ivers" => {
@@ -15427,7 +15223,7 @@ fn apply_control_bucket_d_g(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.do_normalize_dqs_as_part_of_set_qs = val;
-            unwired.do_normalize_dqs_as_part_of_set_qs = val;
+            controls.do_normalize_dqs_as_part_of_set_qs = val;
             Ok(true)
         }
         "do_conv_premix" => {
@@ -15574,7 +15370,7 @@ fn apply_control_bucket_d_g(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.default_net_name.clone_from(&val);
-            unwired.default_net_name = val;
+            controls.misc.default_net_name = val;
             Ok(true)
         }
         "eps_nuc_factor" => {
@@ -15707,7 +15503,7 @@ fn apply_control_bucket_d_g(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.dtau_gamma_nico_decay_heat = val;
-            unwired.dtau_gamma_nico_decay_heat = val;
+            controls.dtau_gamma_nico_decay_heat = val;
             Ok(true)
         }
         "diffusion_use_iben_macdonald" => {
@@ -16166,7 +15962,7 @@ fn apply_control_bucket_d_g(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.fix_d_eos_dxa_partials = val;
-            unwired.fix_d_eos_dxa_partials = val;
+            controls.misc.fix_d_eos_dxa_partials = val;
             Ok(true)
         }
         "get_delta_nu_from_scaled_solar" => {
@@ -16385,7 +16181,7 @@ fn apply_control_bucket_d_g(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_i64(assign, "controls")?;
             nml.energy_conservation_dump_model_number = val;
-            unwired.energy_conservation_dump_model_number = val;
+            controls.misc.energy_conservation_dump_model_number = val;
             Ok(true)
         }
         "eps_mdot_leak_frac_factor" => {
@@ -18126,7 +17922,7 @@ fn apply_control_bucket_h_o(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.include_mlt_pturb_in_thermodynamic_gradients = val;
-            unwired.include_mlt_pturb_in_thermodynamic_gradients = val;
+            controls.include_mlt_pturb_in_thermodynamic_gradients = val;
             Ok(true)
         }
         "include_mlt_corr_to_tdc" => {
@@ -18140,7 +17936,7 @@ fn apply_control_bucket_h_o(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.include_mlt_in_velocity_time_centering = val;
-            unwired.include_mlt_in_velocity_time_centering = val;
+            controls.include_mlt_in_velocity_time_centering = val;
             Ok(true)
         }
         "max_conv_vel_div_csound_maxq" => {
@@ -18540,14 +18336,14 @@ fn apply_control_bucket_h_o(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.max_m_rti_factors_full_on = val;
-            unwired.max_m_rti_factors_full_on = val;
+            controls.max_m_rti_factors_full_on = val;
             Ok(true)
         }
         "min_m_rti_factors_full_off" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.min_m_rti_factors_full_off = val;
-            unwired.min_m_rti_factors_full_off = val;
+            controls.min_m_rti_factors_full_off = val;
             Ok(true)
         }
         "mass_change" => {
@@ -18698,14 +18494,14 @@ fn apply_control_bucket_h_o(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.lgt_lo_for_set_new_abundances = val;
-            unwired.lgt_lo_for_set_new_abundances = val;
+            controls.misc.lgt_lo_for_set_new_abundances = val;
             Ok(true)
         }
         "lgt_hi_for_set_new_abundances" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.lgt_hi_for_set_new_abundances = val;
-            unwired.lgt_hi_for_set_new_abundances = val;
+            controls.misc.lgt_hi_for_set_new_abundances = val;
             Ok(true)
         }
         "max_star_mass_for_gain" => {
@@ -19492,7 +19288,7 @@ fn apply_control_bucket_h_o(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.nonlocal_nico_kap_gamma = val;
-            unwired.nonlocal_nico_kap_gamma = val;
+            controls.nonlocal_nico_kap_gamma = val;
             Ok(true)
         }
         "nonlocal_nico_decay_heat" => {
@@ -20576,21 +20372,21 @@ fn apply_control_bucket_p_r(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.profile_int_format.clone_from(&val);
-            unwired.profile_int_format = val;
+            controls.misc.profile_int_format = val;
             Ok(true)
         }
         "profile_txt_format" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.profile_txt_format.clone_from(&val);
-            unwired.profile_txt_format = val;
+            controls.misc.profile_txt_format = val;
             Ok(true)
         }
         "profile_dbl_format" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.profile_dbl_format.clone_from(&val);
-            unwired.profile_dbl_format = val;
+            controls.misc.profile_dbl_format = val;
             Ok(true)
         }
         "profile_header_include_sys_details" => {
@@ -21270,7 +21066,7 @@ fn apply_control_bucket_p_r(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.rsp_testing = val;
-            unwired.rsp_testing = val;
+            controls.rsp.testing = val;
             Ok(true)
         }
         "rsp_use_prad_for_psurf" => {
@@ -21732,7 +21528,7 @@ fn apply_control_bucket_p_r(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.rti_min_m_for_d_mix_floor = val;
-            unwired.rti_min_m_for_d_mix_floor = val;
+            controls.rti_min_m_for_d_mix_floor = val;
             Ok(true)
         }
         "rti_log_max_boost" => {
@@ -21767,21 +21563,21 @@ fn apply_control_bucket_p_r(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.remesh_for_tdc_pulsations_log_core_zoning = val;
-            unwired.remesh_for_tdc_pulsations_log_core_zoning = val;
+            controls.misc.remesh_for_tdc_pulsations_log_core_zoning = val;
             Ok(true)
         }
         "q_for_v_drag_full_off" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.q_for_v_drag_full_off = val;
-            unwired.q_for_v_drag_full_off = val;
+            controls.misc.q_for_v_drag_full_off = val;
             Ok(true)
         }
         "q_for_v_drag_full_on" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.q_for_v_drag_full_on = val;
-            unwired.q_for_v_drag_full_on = val;
+            controls.misc.q_for_v_drag_full_on = val;
             Ok(true)
         }
         "retry_for_v_above_clight" => {
@@ -21963,14 +21759,14 @@ fn apply_control_bucket_p_r(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.rsp2_min_lc_div_l_for_convective_mixing_type = val;
-            unwired.rsp2_min_lc_div_l_for_convective_mixing_type = val;
+            controls.misc.rsp2_min_lc_div_l_for_convective_mixing_type = val;
             Ok(true)
         }
         "rsp2_min_lt_div_l_for_overshooting_mixing_type" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.rsp2_min_lt_div_l_for_overshooting_mixing_type = val;
-            unwired.rsp2_min_lt_div_l_for_overshooting_mixing_type = val;
+            controls.misc.rsp2_min_lt_div_l_for_overshooting_mixing_type = val;
             Ok(true)
         }
         "rsp2_alfap" => {
@@ -22809,21 +22605,21 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.star_history_dbl_format.clone_from(&val);
-            unwired.star_history_dbl_format = val;
+            controls.misc.star_history_dbl_format = val;
             Ok(true)
         }
         "star_history_int_format" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.star_history_int_format.clone_from(&val);
-            unwired.star_history_int_format = val;
+            controls.misc.star_history_int_format = val;
             Ok(true)
         }
         "star_history_txt_format" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.star_history_txt_format.clone_from(&val);
-            unwired.star_history_txt_format = val;
+            controls.misc.star_history_txt_format = val;
             Ok(true)
         }
         "write_controls_info_with_profile" => {
@@ -22851,21 +22647,21 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_export_pulse_data = val;
-            unwired.use_other_export_pulse_data = val;
+            controls.misc.use_other_export_pulse_data = val;
             Ok(true)
         }
         "use_other_get_pulse_data" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_get_pulse_data = val;
-            unwired.use_other_get_pulse_data = val;
+            controls.misc.use_other_get_pulse_data = val;
             Ok(true)
         }
         "use_other_edit_pulse_data" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_edit_pulse_data = val;
-            unwired.use_other_edit_pulse_data = val;
+            controls.misc.use_other_edit_pulse_data = val;
             Ok(true)
         }
         "write_model_with_profile" => {
@@ -22928,14 +22724,14 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation = val;
-            unwired.tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation = val;
+            controls.tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation = val;
             Ok(true)
         }
         "tdc_use_density_form_for_eddy_viscosity" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.tdc_use_density_form_for_eddy_viscosity = val;
-            unwired.tdc_use_density_form_for_eddy_viscosity = val;
+            controls.tdc_use_density_form_for_eddy_viscosity = val;
             Ok(true)
         }
         "tdc_num_innermost_cells_forced_nonturbulent" => {
@@ -22972,7 +22768,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_tdc_enthalpy_flux_limiter = val;
-            unwired.use_tdc_enthalpy_flux_limiter = val;
+            controls.rsp2.use_tdc_enthalpy_flux_limiter = val;
             Ok(true)
         }
         "tdc_include_eturb_in_energy_equation" => {
@@ -22986,42 +22782,42 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_rsp_form_of_scale_height = val;
-            unwired.use_rsp_form_of_scale_height = val;
+            controls.use_rsp_form_of_scale_height = val;
             Ok(true)
         }
         "tdc_hydro_use_mass_interp_face_values" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.tdc_hydro_use_mass_interp_face_values = val;
-            unwired.tdc_hydro_use_mass_interp_face_values = val;
+            controls.tdc_hydro_use_mass_interp_face_values = val;
             Ok(true)
         }
         "tdc_hydro_nz" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_i64(assign, "controls")?;
             nml.tdc_hydro_nz = val;
-            unwired.tdc_hydro_nz = val;
+            controls.misc.tdc_hydro_nz = val;
             Ok(true)
         }
         "tdc_hydro_nz_outer" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_i64(assign, "controls")?;
             nml.tdc_hydro_nz_outer = val;
-            unwired.tdc_hydro_nz_outer = val;
+            controls.misc.tdc_hydro_nz_outer = val;
             Ok(true)
         }
         "tdc_hydro_t_anchor" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.tdc_hydro_t_anchor = val;
-            unwired.tdc_hydro_t_anchor = val;
+            controls.misc.tdc_hydro_t_anchor = val;
             Ok(true)
         }
         "tdc_hydro_dq_1_factor" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.tdc_hydro_dq_1_factor = val;
-            unwired.tdc_hydro_dq_1_factor = val;
+            controls.misc.tdc_hydro_dq_1_factor = val;
             Ok(true)
         }
         "width_for_limit_conv_vel" => {
@@ -24094,14 +23890,14 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.v_drag_factor = val;
-            unwired.v_drag_factor = val;
+            controls.misc.v_drag_factor = val;
             Ok(true)
         }
         "v_drag" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.v_drag = val;
-            unwired.v_drag = val;
+            controls.misc.v_drag = val;
             Ok(true)
         }
         "use_gold2_tolerances" => {
@@ -24234,7 +24030,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.trace_solver_damping = val;
-            unwired.trace_solver_damping = val;
+            controls.trace_solver_damping = val;
             Ok(true)
         }
         "use_gold_tolerances" => {
@@ -24430,7 +24226,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.solver_check_everything = val;
-            unwired.solver_check_everything = val;
+            controls.solver_check_everything = val;
             Ok(true)
         }
         "solver_inspect_soln_flag" => {
@@ -24458,7 +24254,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.solver_show_correction_info = val;
-            unwired.solver_show_correction_info = val;
+            controls.solver_show_correction_info = val;
             Ok(true)
         }
         "solver_test_partials_write_eos_call_info" => {
@@ -24472,7 +24268,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_i64(assign, "controls")?;
             nml.solver_save_photo_call_number = val;
-            unwired.solver_save_photo_call_number = val;
+            controls.misc.solver_save_photo_call_number = val;
             Ok(true)
         }
         "solver_test_partials_var_name" => {
@@ -24521,7 +24317,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.zero_when_allocate = val;
-            unwired.zero_when_allocate = val;
+            controls.mix_wind.zero_when_allocate = val;
             Ok(true)
         }
         "warn_when_large_rel_run_e_err" => {
@@ -24633,7 +24429,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.tsurf_factor = val;
-            unwired.tsurf_factor = val;
+            controls.misc.tsurf_factor = val;
             Ok(true)
         }
         "use_zero_pgas_outer_bc" => {
@@ -24738,7 +24534,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_mlt_results = val;
-            unwired.use_other_mlt_results = val;
+            controls.use_other_mlt_results = val;
             Ok(true)
         }
         "use_other_kap" => {
@@ -24794,21 +24590,21 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_am_mixing = val;
-            unwired.use_other_am_mixing = val;
+            controls.use_other_am_mixing = val;
             Ok(true)
         }
         "use_other_brunt" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_brunt = val;
-            unwired.use_other_brunt = val;
+            controls.use_other_brunt = val;
             Ok(true)
         }
         "use_other_brunt_smoothing" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_brunt_smoothing = val;
-            unwired.use_other_brunt_smoothing = val;
+            controls.use_other_brunt_smoothing = val;
             Ok(true)
         }
         "use_other_solver_monitor" => {
@@ -24836,7 +24632,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_energy_implicit = val;
-            unwired.use_other_energy_implicit = val;
+            controls.misc.use_other_energy_implicit = val;
             Ok(true)
         }
         "use_other_momentum" => {
@@ -24871,14 +24667,14 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_gradr_factor = val;
-            unwired.use_other_gradr_factor = val;
+            controls.misc.use_other_gradr_factor = val;
             Ok(true)
         }
         "use_other_d_mix" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_d_mix = val;
-            unwired.use_other_d_mix = val;
+            controls.use_other_d_mix = val;
             Ok(true)
         }
         "use_other_neu" => {
@@ -24892,7 +24688,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_net_get = val;
-            unwired.use_other_net_get = val;
+            controls.misc.use_other_net_get = val;
             Ok(true)
         }
         "use_other_opacity_factor" => {
@@ -24920,21 +24716,21 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_pgstar_plots = val;
-            unwired.use_other_pgstar_plots = val;
+            controls.misc.use_other_pgstar_plots = val;
             Ok(true)
         }
         "use_other_eval_fp_ft" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_eval_fp_ft = val;
-            unwired.use_other_eval_fp_ft = val;
+            controls.use_other_eval_fp_ft = val;
             Ok(true)
         }
         "use_other_eval_i_rot" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_eval_i_rot = val;
-            unwired.use_other_eval_i_rot = val;
+            controls.use_other_eval_i_rot = val;
             Ok(true)
         }
         "use_other_torque" => {
@@ -24962,14 +24758,14 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_accreting_state = val;
-            unwired.use_other_accreting_state = val;
+            controls.use_other_accreting_state = val;
             Ok(true)
         }
         "use_other_after_struct_burn_mix" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_after_struct_burn_mix = val;
-            unwired.use_other_after_struct_burn_mix = val;
+            controls.use_other_after_struct_burn_mix = val;
             Ok(true)
         }
         "use_other_mesh_delta_coeff_factor" => {
@@ -24990,7 +24786,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_astero_freq_corr = val;
-            unwired.use_other_astero_freq_corr = val;
+            controls.misc.use_other_astero_freq_corr = val;
             Ok(true)
         }
         "use_other_timestep_limit" => {
@@ -25004,7 +24800,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_set_pgstar_controls = val;
-            unwired.use_other_set_pgstar_controls = val;
+            controls.misc.use_other_set_pgstar_controls = val;
             Ok(true)
         }
         "use_other_screening" => {
@@ -25025,21 +24821,21 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_net_derivs = val;
-            unwired.use_other_net_derivs = val;
+            controls.misc.use_other_net_derivs = val;
             Ok(true)
         }
         "use_other_split_burn" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_split_burn = val;
-            unwired.use_other_split_burn = val;
+            controls.use_other_split_burn = val;
             Ok(true)
         }
         "use_other_close_gaps" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_close_gaps = val;
-            unwired.use_other_close_gaps = val;
+            controls.use_other_close_gaps = val;
             Ok(true)
         }
         "x_ctrl" => {
@@ -25096,14 +24892,14 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.save_controls_namelist = val;
-            unwired.save_controls_namelist = val;
+            controls.misc.save_controls_namelist = val;
             Ok(true)
         }
         _ => Ok(false),
     }
 }
 
-fn apply_control_assignment(
+pub(crate) fn apply_control_assignment(
     controls: &mut StarControls,
     job: &mut StarJobControls,
     unwired: &mut ControlsUnwiredState,

@@ -355,7 +355,7 @@ fn run_star_support_and_relax_drivers_0ulp() {
 
     let mut tol_m = load_zams_1msun_with_vars();
     multiply_tolerances(&mut tol_m).expect("multiply_tolerances");
-    assert!(!stop_is_requested(5, ""));
+    assert!(!stop_is_requested(5, "", std::path::Path::new(".")));
 
     // 2. Down-meshed ZAMS model for fast relax driver checks (mirroring MESA batch)
     let mut base = load_zams_1msun_with_vars();

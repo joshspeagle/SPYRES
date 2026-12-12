@@ -275,7 +275,7 @@ pub struct HydroAuxState {
     pub etrb: Vec<f64>,
     /// Start-of-step turbulent specific kinetic energy $e_{\mathrm{trb,start},k}$ (`etrb_start`).
     pub etrb_start: Vec<f64>,
-    /// Previous-step `RSP2` turbulent energy $e_{t,\mathrm{old},k}$ for step retry (`et_rsp_old`).
+    /// Previous-step `RSP2` turbulent velocity $w_{\mathrm{old},k}$ (`xh_old(i_w,:)`) for step retry.
     pub et_rsp_old: Vec<f64>,
     /// Previous-step `RSP2` pressure scale height $H_{P,\mathrm{old},k}$ for step retry (`hp_face_old`).
     pub hp_face_old: Vec<f64>,
@@ -393,6 +393,14 @@ pub struct HydroAuxState {
     /// writer to take over. Not part of a saved model.
     #[serde(skip)]
     pub restart_photo: Option<crate::io::photo_mesa_build::MesaPhotoContext>,
+    /// The net `xa(:, :)` is still laid out in after `set_net` changed the
+    /// star's isotopes: upstream's `set_net` does not reallocate `xa`
+    /// (`star/private/net.f90:589-691`, `alloc.f90:154-216`), and
+    /// `do_composition_fixup` maps it onto the new net
+    /// (`star/private/adjust_xyz.f90:148`). `None` when `xa` follows the
+    /// star's net. Not part of a saved model.
+    #[serde(skip)]
+    pub xa_net_before: Option<crate::micro::micro::XaNetLayout>,
     /// Whether MLT/TDC evaluations may overwrite `mlt_vc` (`okay_to_set_mlt_vc` in `evolve.f90:321`).
     pub okay_to_set_mlt_vc: bool,
     /// 1-based inner boundary zone index below constant-$q$ shell (`k_below_const_q`
@@ -522,6 +530,23 @@ pub struct HydroAuxState {
     pub am_sig_j: Vec<f64>,
     /// Extra specific angular momentum torque $\dot{j}_{\mathrm{extra},k}$ in $\mathrm{cm^2\,s^{-2}}$ (`extra_jdot`).
     pub extra_jdot: Vec<f64>,
+    /// Face angular-momentum flux `j_flux(1:nz)` with its partials, set by
+    /// `compute_j_fluxes_and_extra_jdot` when `j_rot_flag`
+    /// (`star/private/hydro_vars.f90:633-638`,
+    /// `star/private/hydro_rotation.f90:808-872`). Not part of a saved model.
+    #[serde(skip)]
+    pub j_flux: Vec<spyres_autodiff::AutoDiffRealStarOrder1>,
+    /// `j_rot_start(1:nz)`, `i_rot_start(1:nz)` and
+    /// `total_abs_angular_momentum`, set before the solve when `j_rot_flag`
+    /// (`star/private/struct_burn_mix.f90:154-160`).
+    #[serde(default)]
+    pub j_rot_start: Vec<f64>,
+    /// See [`Self::j_rot_start`].
+    #[serde(default)]
+    pub i_rot_start: Vec<f64>,
+    /// See [`Self::j_rot_start`].
+    #[serde(default)]
+    pub total_abs_angular_momentum: f64,
     /// Extra angular acceleration $\dot{\Omega}_{\mathrm{extra},k}$ in $\mathrm{rad\,s^{-2}}$ (`extra_omegadot`).
     pub extra_omegadot: Vec<f64>,
     /// Implicit torque Jacobian partial $\partial\dot{j}_{\mathrm{extra},k}/\partial\Omega_{k-1}$ (`d_extra_jdot_domega_m1`).
@@ -562,6 +587,23 @@ pub struct HydroAuxState {
     /// `star/private/hydro_vars.f90:572-579`).
     #[serde(skip)]
     pub other_alpha_mlt: Option<StarModelHookHandle>,
+    /// Optional custom `gradr_factor` hook (`other_gradr_factor`,
+    /// `star/private/hydro_vars.f90:582-585`); `None` runs upstream's
+    /// `null_other_gradr_factor` (`star/other/other_gradr_factor.f90:30-42`).
+    #[serde(skip)]
+    pub other_gradr_factor: Option<StarModelHookHandle>,
+    /// Optional custom `other_energy_implicit` hook
+    /// (`star/private/hydro_eqns.f90:141-149`); `None` runs upstream's
+    /// `default_other_energy_implicit`, which does nothing
+    /// (`star/other/other_energy_implicit.f90:30-43`).
+    #[serde(skip)]
+    pub other_energy_implicit: Option<StarModelHookHandle>,
+    /// Optional custom `other_momentum_implicit` hook
+    /// (`star/private/hydro_eqns.f90:151-159`); `None` runs upstream's
+    /// `default_other_momentum_implicit`, which does nothing
+    /// (`star/other/other_momentum_implicit.f90:30-40`).
+    #[serde(skip)]
+    pub other_momentum_implicit: Option<StarModelHookHandle>,
     /// Optional custom per-cell opacity factor hook (`other_opacity_factor`,
     /// `star/private/micro.f90:152-156`), which fills
     /// [`Self::extra_opacity_factor`].
@@ -924,6 +966,7 @@ impl HydroAuxState {
             have_mlt_vc: false,
             have_j_rot: false,
             restart_photo: None,
+            xa_net_before: None,
             // `okay_to_set_mlt_vc = .false.  ! not until have set mlt_cv_old`
             // (`set_starting_star_data`, `star/private/init.f90:541`).
             okay_to_set_mlt_vc: false,
@@ -969,6 +1012,10 @@ impl HydroAuxState {
             am_sig_omega: vec![0.0; nz],
             am_sig_j: vec![0.0; nz],
             extra_jdot: vec![0.0; nz],
+            j_flux: Vec::new(),
+            j_rot_start: Vec::new(),
+            i_rot_start: Vec::new(),
+            total_abs_angular_momentum: 0.0,
             extra_omegadot: vec![0.0; nz],
             d_extra_jdot_domega_m1: vec![0.0; nz],
             d_extra_jdot_domega_00: vec![0.0; nz],
@@ -983,6 +1030,9 @@ impl HydroAuxState {
             other_cgrav: None,
             other_j_for_adjust_j_lost: None,
             other_alpha_mlt: None,
+            other_gradr_factor: None,
+            other_energy_implicit: None,
+            other_momentum_implicit: None,
             other_opacity_factor: None,
             other_screening: None,
             other_rate_get: None,

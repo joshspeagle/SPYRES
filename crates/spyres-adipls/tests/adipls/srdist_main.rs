@@ -69,6 +69,7 @@ fn run(
             isprtp: 0,
             omgrtp: &mut omgrtp,
             istdpr: 1,
+            i_inout: 0,
         };
         srdist(st, &mut a)
     };
@@ -161,4 +162,41 @@ fn srdist_errors_when_old_mesh_exceeds_new_allocation() {
     let mut st = input("201 0\n20 0 0 0 0.001 10 0\n1 40 0.01 0 0 0 0 0 0\n100 2 0 3 0\n0 0 0 0 2 3\n");
     let (r, ..) = run(&mut st, 301, 201);
     assert!(r.is_err());
+}
+
+/// `i_inout = 1` reads and writes the model through files
+/// (`srdist.c.d.f:405-460`); MESA 26.4.1's standalone `redistrb.c.d.x`
+/// never reaches it with `common/cstdio` set, so it is an explicit error
+/// (#1693).
+#[test]
+fn srdist_with_i_inout_1_is_an_explicit_error() {
+    let mut st = SrdistState::new(
+        parse_redistrb_pruned_in(
+            "401 0\n21 0\n0 0.5 1e-3 10 0\n1 1 1 0 0 0 0 0 0\n50 2 0 3 0\n0 0 0 0 2 3\n",
+        )
+        .expect("parse"),
+    );
+    let (mut x, mut aa, mut data) = synthetic_model(200);
+    let mut xn = vec![f64::NAN; 401];
+    let mut an = vec![f64::NAN; IAA * 401];
+    let mut omgrtp = vec![0.0_f64; COMGRP_NNMAX];
+    let (mut nh, mut nn) = (200, 401);
+    let mut a = SrdistArrays {
+        x: &mut x,
+        aa: &mut aa,
+        data: &mut data,
+        xn: &mut xn,
+        an: &mut an,
+        nh: &mut nh,
+        nn: &mut nn,
+        ivar: IVAR,
+        iaa: IAA,
+        ian: IAA,
+        isprtp: 0,
+        omgrtp: &mut omgrtp,
+        istdpr: 1,
+        i_inout: 1,
+    };
+    let err = srdist(&mut st, &mut a).expect_err("i_inout = 1");
+    assert!(err.to_string().contains("#1693"), "{err}");
 }

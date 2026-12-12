@@ -47,7 +47,7 @@ fn synthetic_split_merge_model(nz: usize, xmstar: f64) -> StarModel {
     model.mstar = xmstar;
     model.r_center = 1.0e8;
     model.dq = vec![1.0 / (nz as f64); nz];
-    model.set_qs();
+    model.set_qs().expect("set_qs");
     model.set_xqs();
     model.set_m_and_dm();
     model.cgrav.fill(STANDARD_CGRAV);
@@ -182,7 +182,7 @@ fn test_remesh_split_merge_detects_nonzero_j_from_zero_old_j() {
     base.controls.mix_wind.split_merge_amr_avoid_repeated_remesh = true;
     base.dq[0] = 0.0625;
     base.dq[7] = 0.1875;
-    base.set_qs();
+    base.set_qs().expect("set_qs");
     base.set_xqs();
     base.set_m_and_dm();
 
@@ -353,7 +353,7 @@ fn test_do_etrb_reads_xh_w_directly_without_roundtrip_drift() {
     let iw = model.layout.i_w.expect("i_w slot under rsp2_flag");
     let w0 = 1.0e4 + 0.125;
     let w_last = 2.0e4 + 0.375;
-    model.aux.rsp.et_rsp.fill(999.0);
+    model.aux.rsp.w.fill(999.0);
     model.aux.etrb.fill(999.0);
     for k in 0..nz_old {
         let w = if k == 0 {
@@ -377,11 +377,11 @@ fn test_do_etrb_reads_xh_w_directly_without_roundtrip_drift() {
 
     remap_onto_dq(&mut model, &dq_new).expect("remap_onto_dq rsp2");
     assert_eq!(model.nz, nz_old + 1);
-    assert_eq!(model.aux.rsp.et_rsp[0].to_bits(), (w0 * w0).to_bits());
+    assert_eq!(model.aux.rsp.w[0].to_bits(), w0.to_bits());
     assert_eq!(model.aux.etrb[0].to_bits(), (w0 * w0).to_bits());
     assert_eq!(
-        model.aux.rsp.et_rsp[model.nz - 1].to_bits(),
-        (w_last * w_last).to_bits()
+        model.aux.rsp.w[model.nz - 1].to_bits(),
+        w_last.to_bits()
     );
     assert_eq!(
         model.aux.etrb[model.nz - 1].to_bits(),

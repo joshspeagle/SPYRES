@@ -105,7 +105,7 @@ fn test_part1_start_recomputes_q_m_dm_dm_bar_from_changed_xmstar_and_keeps_m_gra
     let (q, m, dm, dm_bar) = upstream_q_m_dm_dm_bar(&model);
     assert_ne!(bits(&model.dm[..nz]), bits(&dm), "dm must start stale");
 
-    do_step_part1_set_qs_m_and_dm(&mut model);
+    do_step_part1_set_qs_m_and_dm(&mut model).expect("set_qs");
 
     assert_eq!(bits(&model.q[..nz]), bits(&q));
     assert_eq!(bits(&model.m[..nz]), bits(&m));
@@ -122,7 +122,7 @@ fn test_part1_first_try_after_xmstar_change_resets_rho_from_new_dm() {
     scale_envelope(&mut changed, 1.0 + 1.0e-4);
     let (q, m, dm, dm_bar) = upstream_q_m_dm_dm_bar(&changed);
     let mut refreshed = changed.clone();
-    do_step_part1_set_qs_m_and_dm(&mut refreshed);
+    do_step_part1_set_qs_m_and_dm(&mut refreshed).expect("set_qs");
     assert_ne!(
         bits(&changed.dm),
         bits(&refreshed.dm),
@@ -151,7 +151,7 @@ fn test_single_star_step_after_xmstar_change_matches_step_from_refreshed_model()
     changed.dt_next = 1.0e3 * SECYER;
     scale_envelope(&mut changed, 1.0 + 1.0e-4);
     let mut refreshed = changed.clone();
-    do_step_part1_set_qs_m_and_dm(&mut refreshed);
+    do_step_part1_set_qs_m_and_dm(&mut refreshed).expect("set_qs");
 
     let rep_changed =
         star_evolve_step(&mut changed, false, false, true).expect("step");

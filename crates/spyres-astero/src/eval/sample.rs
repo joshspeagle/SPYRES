@@ -227,6 +227,30 @@ pub fn eval_spectro_and_delta_nu_chi2(
     Ok((chi2_spectro, chi2_delta_nu, delta_nu_uhz))
 }
 
+/// `if (s% use_other_astero_freq_corr) then; call s% other_astero_freq_corr
+/// (s% id, ierr); return` (`astero/private/astero_support.f90:1276-1279`).
+/// The only `other_astero_freq_corr` here is upstream's default, which does
+/// nothing (`star/other/other_astero_freq_corr.f90`), so `get_freq_corr`
+/// would leave the corrected frequencies and surface coefficients as the
+/// previous sample's evaluation left them. That carried-over state is not
+/// kept between samples in this port, so the path stops here (#169).
+///
+/// # Errors
+/// [`StarError::InvalidInput`] when `use_other_astero_freq_corr` is set.
+fn check_other_astero_freq_corr(
+    use_other_astero_freq_corr: bool,
+) -> Result<(), StarError> {
+    if use_other_astero_freq_corr {
+        return Err(StarError::InvalidInput(String::from(
+            "use_other_astero_freq_corr: get_freq_corr returns after the \
+             default other_astero_freq_corr and keeps the previous sample's \
+             corrected frequencies, which this port does not carry between \
+             samples (astero/private/astero_support.f90:1276-1279; #169)",
+        )));
+    }
+    Ok(())
+}
+
 struct L0SurfaceStageOutput {
     delta_nu_uhz: f64,
     a_div_r: f64,
@@ -241,6 +265,7 @@ struct L0SurfaceStageOutput {
 
 #[allow(clippy::too_many_arguments)]
 fn eval_l0_surface_stage(
+    use_other_astero_freq_corr: bool,
     ctrl: &AsteroSearchControls,
     model_freqs_0: &[f64],
     model_inertias_0: &[f64],
@@ -299,6 +324,7 @@ fn eval_l0_surface_stage(
         })
     });
     let model_freqs_corr_0 = if has_all_l0 {
+        check_other_astero_freq_corr(use_other_astero_freq_corr)?;
         let sc0 = apply_surface_corr(
             ctrl,
             model_freqs_0,
@@ -441,6 +467,7 @@ pub fn eval_model_astero_sample_with_output_root(
                 model_inertias_alt_down[0] = m0.inertias_alt_down;
                 model_orders_alt_down[0] = m0.orders_alt_down;
                 let l0_stage = eval_l0_surface_stage(
+                    model.controls.misc.use_other_astero_freq_corr,
                     ctrl,
                     &model_freqs[0],
                     &model_inertias[0],
@@ -498,6 +525,9 @@ pub fn eval_model_astero_sample_with_output_root(
                 all_mod.extend_from_slice(&model_freqs[l]);
                 all_in.extend_from_slice(&model_inertias[l]);
             }
+            check_other_astero_freq_corr(
+                model.controls.misc.use_other_astero_freq_corr,
+            )?;
             let sc_all = apply_surface_corr(
                 ctrl,
                 &model_freqs[0],

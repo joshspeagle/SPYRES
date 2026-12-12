@@ -138,11 +138,20 @@ impl StarModel {
     /// `star/private/star_utils.f90:712-752`): cumulative from the surface,
     /// `q(1) = 1`, `q(k) = q(k-1) - dq(k-1)`; only if some `q` leaves
     /// `[0, 1]` are they redone as surface-inward and center-outward sums
-    /// meeting at the largest cell. `dq` is not renormalized
-    /// (`do_normalize_dqs_as_part_of_set_qs = .false.`, `#381`).
-    pub fn set_qs(&mut self) {
+    /// meeting at the largest cell. With
+    /// `do_normalize_dqs_as_part_of_set_qs`, `dq` is first renormalized
+    /// (`star/private/star_utils.f90:725-728`); otherwise it is not (`#381`).
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`Self::normalize_dqs`] error for a non-positive `dq`.
+    pub fn set_qs(&mut self) -> Result<(), StarError> {
+        if self.controls.do_normalize_dqs_as_part_of_set_qs {
+            self.normalize_dqs()?;
+        }
         let nz = self.nz;
         set_qs_slice(&mut self.q[..nz], &self.dq[..nz]);
+        Ok(())
     }
 
     /// Computes exterior mass fractions `xq` (`1 - q`) from `dq` (`set_xqs` in
@@ -322,7 +331,7 @@ impl StarModel {
     /// Returns [`StarError::InvalidInput`] if any underlying mesh array is
     /// malformed.
     pub fn sync_mesh_and_pack(&mut self) -> Result<(), StarError> {
-        self.set_qs();
+        self.set_qs()?;
         self.set_xqs();
         self.set_m_and_dm();
         self.pack_xh();
@@ -470,9 +479,8 @@ impl StarModel {
                 self.xh[base + iu] = self.u[k];
             }
             if let Some(iw) = self.layout.i_w {
-                // MESA 26.4.1 object __hydro_vars_MOD_unpack_xh+0x1174: `maxsd` operand order (#1301).
-                self.xh[base + iw] =
-                    spyres_math::f_max_mesa(0.0, self.aux.rsp.et_rsp[k]).sqrt();
+                // `xh(i_w,k)` holds `s% w(k)` itself.
+                self.xh[base + iw] = self.aux.rsp.w[k];
             }
             if let Some(ihp) = self.layout.i_hp {
                 self.xh[base + ihp] = self.aux.rsp.hp_face[k];
@@ -489,6 +497,11 @@ impl StarModel {
             if let Some(iwc) = self.layout.i_w_div_wc {
                 self.xh[base + iwc] =
                     self.aux.w_div_wc.get(k).copied().unwrap_or(0.0);
+            }
+            // `s% xh(s% i_j_rot,:s% nz) = s% j_rot(:s% nz)` before
+            // `save_start_values` (`star/private/struct_burn_mix.f90:154-155`).
+            if let Some(ij) = self.layout.i_j_rot {
+                self.xh[base + ij] = self.j_rot.get(k).copied().unwrap_or(0.0);
             }
         }
     }
@@ -532,9 +545,11 @@ impl StarModel {
                     w = if w_fix < 0.0 { 0.0 } else { w_fix };
                     self.xh[base + iw] = w;
                 }
-                let et = w * w;
-                self.aux.rsp.et_rsp[k] = et;
-                self.aux.etrb[k] = et;
+                // `s% w(k) = s% xh(i_w,k)` (`star/private/hydro_vars.f90:
+                // 316-320`); `etrb` caches `get_etrb = pow2(w)`
+                // (`star/private/auto_diff_support.f90:390-394`).
+                self.aux.rsp.w[k] = w;
+                self.aux.etrb[k] = spyres_math::pow2(w);
             }
             if let Some(ihp) = self.layout.i_hp {
                 self.aux.rsp.hp_face[k] = self.xh[base + ihp];
@@ -678,7 +693,7 @@ impl StarModel {
         if self.controls.rsp2_flag {
             let alfap = crate::rsp::rsp2::X_ALFAP * self.controls.rsp2.alfap;
             for k in 0..self.nz {
-                let et = self.aux.rsp.et_rsp[k].max(0.0);
+                let et = spyres_math::pow2(self.aux.rsp.w[k]).max(0.0);
                 self.aux.etrb[k] = et;
                 self.aux.rsp.ptrb_start[k] = alfap * self.rho[k] * et;
             }
@@ -698,6 +713,10 @@ impl StarModel {
         self.ln_t_start.clone_from(&self.ln_t);
         // `s% lnR_start(k) = s% lnR(k)` (`star/private/struct_burn_mix.f90:303`).
         self.ln_r_start.clone_from(&self.ln_r);
+        // `s% j_rot_start(k) = s% j_rot(k)` (`star/private/struct_burn_mix.f90:310`).
+        let nz = self.nz.min(self.j_rot.len());
+        self.aux.j_rot_start.clear();
+        self.aux.j_rot_start.extend_from_slice(&self.j_rot[..nz]);
         // `save_start_values` leaves `rho_start` and `r_start` alone
         // (`star/private/struct_burn_mix.f90:292-295`): `set_basic_vars`
         // latches them after `reset_starting_vectors`
@@ -805,7 +824,8 @@ impl StarModel {
         self.u_old.clone_from(&self.u);
         self.xa_old.clone_from(&self.xa);
         self.dq_old.clone_from(&self.dq);
-        self.aux.et_rsp_old.clone_from(&self.aux.rsp.et_rsp);
+        // `xh_old(i_w,:)`, the `RSP2` `w` (`evolve_support.f90:69-71`).
+        self.aux.et_rsp_old.clone_from(&self.aux.rsp.w);
         self.aux.hp_face_old.clone_from(&self.aux.rsp.hp_face);
         self.aux.alpha_rti_old.clone_from(&self.aux.alpha_rti);
         // `s% xh_old(j,k) = s% xh(j,k)` keeps the unclamped `alpha_RTI` row

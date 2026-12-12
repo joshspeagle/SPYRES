@@ -17,10 +17,13 @@
 //! faces, and on a swap it is kept when that `max` fits in it
 //! (`alloc.f90:1448-1456`) and replaced by a fresh allocation otherwise
 //! (`:1457-1460`). The first remesh of a star allocates the second storage
-//! fresh (`c` is null, `alloc.f90:492-497`). `fill_arrays_with_NaNs` and
-//! `zero_when_allocate` are off (`star/defaults/controls.defaults:11574,
-//! 11584`), so a fresh allocation holds uninitialised memory. Every write to
-//! a storage is a prefix `omega(1:nz)`, so the faces ever written are the
+//! fresh (`c` is null, `alloc.f90:492-497`). With `fill_arrays_with_NaNs`
+//! and `zero_when_allocate` off (their defaults,
+//! `star/defaults/controls.defaults:11574, 11584`) a fresh allocation holds
+//! uninitialised memory; under `zero_when_allocate` it is zeroed, as is the
+//! tail a reallocation adds (`alloc.f90:1457-1460, 1782-1789`).
+//! `fill_arrays_with_NaNs` is supported only at `.false.`. Every write to a
+//! storage is a prefix `omega(1:nz)`, so the faces ever written are the
 //! prefix up to the largest `nz` it has held.
 
 /// `nz_alloc_extra` (`star_data/public/star_data_def.inc:6`).
@@ -44,6 +47,24 @@ impl OmegaStorage {
         }
     }
 
+    /// A fresh allocation under `zero_when_allocate`: every face holds 0
+    /// (`ptr(:) = 0`, `star/private/alloc.f90:1460, 1468`).
+    #[must_use]
+    pub fn fresh_zeroed(capacity: usize) -> Self {
+        Self {
+            data: vec![0.0; capacity],
+            written: capacity,
+        }
+    }
+
+    fn allocate(capacity: usize, zero_when_allocate: bool) -> Self {
+        if zero_when_allocate {
+            Self::fresh_zeroed(capacity)
+        } else {
+            Self::fresh(capacity)
+        }
+    }
+
     /// A storage whose faces all hold `values` (capacity `values.len()`).
     #[must_use]
     pub fn from_values(values: Vec<f64>) -> Self {
@@ -59,7 +80,7 @@ impl OmegaStorage {
     #[must_use]
     pub fn with_prefix(capacity: usize, values: &[f64]) -> Self {
         let mut st = Self::fresh(capacity.max(values.len()));
-        st.write_prefix(values);
+        st.write_prefix(values, false);
         st
     }
 
@@ -84,9 +105,15 @@ impl OmegaStorage {
     /// Writes `omega(1:nz)` into the storage. A storage too small for it
     /// (`nz` grown without a swap) is reallocated keeping its contents, as
     /// `do_reallocate` does (`star/private/alloc.f90:1771-1785`).
-    fn write_prefix(&mut self, omega: &[f64]) {
+    /// Under `zero_when_allocate` the added tail is zeroed
+    /// (`alloc.f90:1786-1789`).
+    fn write_prefix(&mut self, omega: &[f64], zero_when_allocate: bool) {
         if omega.len() > self.data.len() {
-            self.data.resize(omega.len() + NZ_ALLOC_EXTRA, f64::NAN);
+            let fill = if zero_when_allocate { 0.0 } else { f64::NAN };
+            self.data.resize(omega.len() + NZ_ALLOC_EXTRA, fill);
+            if zero_when_allocate {
+                self.written = self.data.len();
+            }
         }
         self.data[..omega.len()].copy_from_slice(omega);
         self.written = self.written.max(omega.len());
@@ -115,6 +142,9 @@ pub struct RecycledOmegaStorage {
     active: Option<OmegaStorage>,
     /// The storage `other_star_info` holds, `None` before the first remesh.
     spare: Option<OmegaStorage>,
+    /// `s% zero_when_allocate` (`star/private/alloc.f90:1460, 1468,
+    /// 1786-1789`), set by the caller from the star's controls.
+    pub zero_when_allocate: bool,
 }
 
 impl RecycledOmegaStorage {
@@ -147,20 +177,31 @@ impl RecycledOmegaStorage {
         let mut active = self
             .active
             .take()
-            .unwrap_or_else(|| OmegaStorage::fresh(nz_old + NZ_ALLOC_EXTRA));
-        active.write_prefix(omega_old);
+            .unwrap_or_else(|| {
+                OmegaStorage::allocate(
+                    nz_old + NZ_ALLOC_EXTRA,
+                    self.zero_when_allocate,
+                )
+            });
+        active.write_prefix(omega_old, self.zero_when_allocate);
         // `nz = max(s% prev_mesh_nz, s% nz)` (`alloc.f90:488`).
         let need = nz_old.max(nz_new);
         let (incoming, kind) = match self.spare.take() {
             None => (
-                OmegaStorage::fresh(need + NZ_ALLOC_EXTRA),
+                OmegaStorage::allocate(
+                    need + NZ_ALLOC_EXTRA,
+                    self.zero_when_allocate,
+                ),
                 IncomingOmegaStorage::FirstAllocation,
             ),
             Some(spare) if need <= spare.capacity() => {
                 (spare, IncomingOmegaStorage::Reused)
             }
             Some(_) => (
-                OmegaStorage::fresh(need + NZ_ALLOC_EXTRA),
+                OmegaStorage::allocate(
+                    need + NZ_ALLOC_EXTRA,
+                    self.zero_when_allocate,
+                ),
                 IncomingOmegaStorage::Reallocated,
             ),
         };
@@ -182,11 +223,12 @@ impl RecycledOmegaStorage {
     /// capacity keeps the contents, as `do_reallocate` does
     /// (`star/private/alloc.f90:1771-1785`).
     pub fn sync_active(&mut self, omega: &[f64]) {
+        let zero = self.zero_when_allocate;
         self.active
             .get_or_insert_with(|| {
-                OmegaStorage::fresh(omega.len() + NZ_ALLOC_EXTRA)
+                OmegaStorage::allocate(omega.len() + NZ_ALLOC_EXTRA, zero)
             })
-            .write_prefix(omega);
+            .write_prefix(omega, zero);
     }
 
     /// `load_zams_model` inside `do_relax_to_star_cut`
@@ -196,7 +238,9 @@ impl RecycledOmegaStorage {
     /// memory (`prev_mesh_nz` is set to `0` just before, `:1301`), and leaves `other_star_info` alone (it is nullified only when
     /// the star is created, `star/private/init.f90:265`).
     pub fn mark_fresh_load(&mut self, prev_mesh_nz: usize, nz: usize) {
-        self.active =
-            Some(OmegaStorage::fresh(prev_mesh_nz.max(nz) + NZ_ALLOC_EXTRA));
+        self.active = Some(OmegaStorage::allocate(
+            prev_mesh_nz.max(nz) + NZ_ALLOC_EXTRA,
+            self.zero_when_allocate,
+        ));
     }
 }

@@ -451,8 +451,7 @@ fn size_b_weight(model: &StarModel, j: usize, k: usize) -> Option<f64> {
             return None;
         }
         // `w(k)`, as packed into `xh(i_w,k)` (`star/private/hydro_vars.f90`).
-        let et = model.aux.rsp.et_rsp[k];
-        let w_k = spyres_math::f_max_mesa(0.0, et).sqrt();
+        let w_k = model.aux.rsp.w[k];
         return Some(if w_k.abs() < 1.0 {
             0.0
         } else {

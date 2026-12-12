@@ -103,3 +103,25 @@ fn test_fresh_load_marks_star_storage_uninitialised_and_keeps_spare() {
     assert_eq!(st.read(6), Some(loaded[6]));
     assert_eq!(st.read(7), None, "the load storage's tail is uninitialised");
 }
+
+/// Under `zero_when_allocate` a fresh storage holds zeros
+/// (`star/private/alloc.f90:1460, 1468`), so the first remesh reads 0 where
+/// it would otherwise read uninitialised memory, and a reused storage still
+/// keeps the stale tail an earlier mesh left.
+#[test]
+fn test_zero_when_allocate_zeroes_fresh_storage_but_keeps_reused_tails() {
+    let mut st = RecycledOmegaStorage::default();
+    st.zero_when_allocate = true;
+    let a = seq(10, 100.0);
+    assert_eq!(
+        st.swap_for_remesh(&a, 8),
+        IncomingOmegaStorage::FirstAllocation
+    );
+    assert_eq!(st.read(0), Some(0.0));
+    assert_eq!(st.read(209), Some(0.0));
+    let b = seq(8, 200.0);
+    assert_eq!(st.swap_for_remesh(&b, 9), IncomingOmegaStorage::Reused);
+    // The load storage holds `a` in faces 0..10 and 0 past it.
+    assert_eq!(st.read(9), Some(109.0));
+    assert_eq!(st.read(10), Some(0.0));
+}

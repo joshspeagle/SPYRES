@@ -298,21 +298,21 @@ pub fn unknown_screening_mode(model: &StarModel) -> Option<&str> {
 /// with a runtime error); with every factor 1, the two blank lines
 /// (`:461, 463`) are written and the sort reads `rate_raw`, a local pointer
 /// that is never associated (`:437, 466`). Either way there is nothing to
-/// reproduce (#169).
+/// reproduce (#1701).
 fn show_stuff(rate_factors: &[f64]) -> StarError {
     if rate_factors.iter().any(|&f| f != 1.0) {
         return StarError::InvalidInput(String::from(
             "show_stuff: write(*,2) of a real rate factor under format 2 \
              (a55,i12,...): gfortran runtime error 'Expected INTEGER for \
              item 2 in formatted transfer, got REAL' \
-             (star/private/net.f90:452-457; #169)",
+             (star/private/net.f90:452-457; #1701)",
         ));
     }
     println!();
     println!();
     StarError::InvalidInput(String::from(
         "show_stuff reads rate_raw, a pointer that is never associated \
-         (star/private/net.f90:437, 466): no defined value (#169)",
+         (star/private/net.f90:437, 466): no defined value (#1701)",
     ))
 }
 
@@ -386,6 +386,23 @@ fn do_net_inner_with_raw(
         }
         return Ok(());
     }
+
+    // `star/private/net.f90:84-91`: `use_other_net_derivs` fails with an
+    // `approx` net. Otherwise `net_other_net_derivs => s% other_net_derivs`,
+    // which `init.f90` leaves unassociated, so `net_derivs.f90:204` calls
+    // nothing.
+    if model.controls.misc.use_other_net_derivs
+        && model.job.net_name.contains("approx")
+    {
+        return Err(StarError::InvalidInput(String::from(
+            "use_other_net_derivs does not work with approx nets \
+             (star/private/net.f90:86-90)",
+        )));
+    }
+    // `use_other_net_get` calls `s% other_net_get` (`net.f90:231-244`), whose
+    // default `null_other_net_get` calls `net_get` with the same arguments
+    // (`star/other/other_net_get.f90:30-86`, `init.f90:628`); no other
+    // `other_net_get` can be installed here, so the evaluation below is it.
 
     let rate_factors = build_rate_factors(&model.job, net_info)?;
     let use_3a_fl87 = model.job.use_3a_fl87;
@@ -544,11 +561,11 @@ fn do_net_inner_with_raw(
                     // net.f90:799`), so upstream carries on past a failed
                     // `net_get` with the outputs it left, which have no
                     // defined value; the `ierr /= 0` report at `:336-347`
-                    // is reached only if `get_net_ptr` fails (#169).
+                    // is reached only if `get_net_ptr` fails (#1700).
                     StarError::MicrophysicsError(format!(
                         "do_net failed at zone {k}: {e} (upstream continues \
                          past the failure, star/private/net.f90:266, 799; \
-                         #169)"
+                         #1700)"
                     ))
                 })?;
 

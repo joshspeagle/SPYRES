@@ -162,23 +162,25 @@ pub fn do_element_diffusion_step(
     // `star/private/element_diffusion.f90:93`.
     model.aux.need_to_setvars = true;
 
-    if dctrl.use_other_diffusion {
-        return Err(StarError::InvalidInput(
-            "use_other_diffusion = .true. is not supported in spyres-star"
-                .into(),
-        ));
-    }
+    // `star/private/element_diffusion.f90:95-101`: upstream's
+    // `default_other_diffusion_factor` fills `extra_diffusion_factor` with 1
+    // (`star/other/other_diffusion_factor.f90:30-47`); no other
+    // `other_diffusion_factor` can be installed here.
+    let mut extra_diffusion_factor = Vec::new();
     if dctrl.use_other_diffusion_factor {
-        return Err(StarError::InvalidInput(
-            "use_other_diffusion_factor = .true. is not supported in spyres-star"
-                .into(),
-        ));
+        extra_diffusion_factor =
+            vec![0.0_f64; species.max(MAX_NUM_DIFFUSION_CLASSES) * nz];
+        crate::state::star_other_a::default_other_diffusion_factor(
+            model,
+            &mut extra_diffusion_factor,
+        )?;
     }
-    if dctrl.use_other_diffusion_coefficients {
-        return Err(StarError::InvalidInput(
-            "use_other_diffusion_coefficients = .true. is not supported in spyres-star"
-                .into(),
-        ));
+    // `star/private/element_diffusion.f90:103-108`: `other_diffusion`, upstream's
+    // `null_other_diffusion` (`star/other/other_diffusion.f90:30-43`), then
+    // return whatever its `ierr`.
+    if dctrl.use_other_diffusion {
+        model.aux.edv.resize(nz * species, 0.0);
+        return crate::state::star_other_a::null_other_diffusion(model, dt_in);
     }
 
     if nz == 0 || species == 0 {
@@ -511,7 +513,14 @@ pub fn do_element_diffusion_step(
         star_dt: model.dt,
         total_time: dt_in,
         pure_coulomb: dctrl.diffusion_use_iben_macdonald,
-        diffusion_use_paquette: dctrl.diffusion_use_paquette,
+        // `if (.not. s% diffusion_use_paquette .and. .not.
+        // s% use_other_diffusion_coefficients)` selects the Stanton & Murillo
+        // or Caplan coefficients; otherwise the Paquette ones stand, and the
+        // hook, upstream's no-op `null_other_diffusion_coefficients`
+        // (`star/other/other_diffusion_coefficients.f90:47-57`), changes
+        // nothing (`star/private/diffusion_support.f90:404-432`).
+        diffusion_use_paquette: dctrl.diffusion_use_paquette
+            || dctrl.use_other_diffusion_coefficients,
         diffusion_use_caplan: dctrl.diffusion_use_caplan,
         diffusion_use_cgs_solver: dctrl.diffusion_use_cgs_solver,
         cgs_thermal_diffusion_eta_full_on: dctrl
@@ -549,8 +558,10 @@ pub fn do_element_diffusion_step(
         tol_correction_max: dctrl.diffusion_tol_correction_max,
         tol_correction_norm: dctrl.diffusion_tol_correction_norm,
         diffusion_factor: &diffusion_factor_vec,
-        use_other_diffusion_factor: false,
-        extra_diffusion_factor: None,
+        use_other_diffusion_factor: dctrl.use_other_diffusion_factor,
+        extra_diffusion_factor: dctrl
+            .use_other_diffusion_factor
+            .then_some(extra_diffusion_factor.as_slice()),
         use_isolve: dctrl.diffusion_use_isolve,
         rtol_for_isolve: dctrl.diffusion_rtol_for_isolve,
         atol_for_isolve: dctrl.diffusion_atol_for_isolve,

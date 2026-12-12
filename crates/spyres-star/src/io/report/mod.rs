@@ -14,6 +14,7 @@
 //! - `star/private/history.f90:453-466, 614-905, 1155-1204, 3209-3217`
 
 pub mod format;
+pub mod log_formats;
 pub mod scalars;
 pub mod summaries;
 

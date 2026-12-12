@@ -393,7 +393,7 @@ pub fn star_set_mlt_vars(
 ///
 /// # Errors
 /// [`StarError::InvalidInput`] for `k` outside `1..nz`: upstream then
-/// indexes outside its arrays, with no defined result (#169). Otherwise
+/// indexes outside its arrays, with no defined result (#1702). Otherwise
 /// the EOS or opacity error.
 pub fn rsp_do1_eos_and_kap(
     model: &mut StarModel,
@@ -404,7 +404,7 @@ pub fn rsp_do1_eos_and_kap(
     if k < 1 || k > model.nz {
         return Err(StarError::InvalidInput(format!(
             "rsp_do1_eos_and_kap: k = {k} outside 1..{}: upstream reads \
-             outside its arrays (star/public/star_lib.f90:3192; #169)",
+             outside its arrays (star/public/star_lib.f90:3192; #1702)",
             model.nz
         )));
     }

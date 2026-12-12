@@ -771,3 +771,47 @@ fn test_before_step_loop_refuses_unported_rsp2_flag_change() {
         .expect_err("not ported");
     assert!(err.to_string().contains("#1616"), "{err}");
 }
+
+#[test]
+fn test_do_saves_writes_the_model_for_save_model_number() {
+    // `do_saves` writes `save_model_filename` when the model number equals
+    // `save_model_number` (`star/job/run_star_support.f90:1270-1274`).
+    let (tmp, bundle, mut model, mut extras) =
+        setup_stage("do_saves_model", "", "");
+    let mut stepper =
+        StageStepper::begin(&mut model, &bundle, &mut extras, None, None)
+            .expect("begin stepper");
+    model.job.save_model_number =
+        isize::try_from(model.model_number).expect("model number");
+    model.job.save_model_filename = String::from("mid.mod");
+    stepper
+        .do_saves(&mut model, &mut extras, None)
+        .expect("do_saves");
+    assert!(tmp.root.join("mid.mod").is_file());
+    // A model number that matches nothing writes nothing.
+    model.job.save_model_filename = String::from("other.mod");
+    model.job.save_model_number = -111;
+    stepper
+        .do_saves(&mut model, &mut extras, None)
+        .expect("do_saves");
+    assert!(!tmp.root.join("other.mod").exists());
+}
+
+#[test]
+fn test_stop_file_ends_the_run_before_a_step() {
+    // `stop_is_requested` on a multiple of 100 with the file present:
+    // `result = terminate` before `star_evolve_step`, and no termination
+    // code (`star/job/run_star_support.f90:204-208, 1137-1148`).
+    let (tmp, bundle, mut model, mut extras) =
+        setup_stage("stop_file", "", "");
+    let mut stepper =
+        StageStepper::begin(&mut model, &bundle, &mut extras, None, None)
+            .expect("begin stepper");
+    assert!(!stepper.step(&mut model, &mut extras, None).expect("first step"));
+    model.model_number = 200;
+    fs::write(tmp.root.join("stop_if_this_file_exists"), "")
+        .expect("stop file");
+    assert!(stepper.step(&mut model, &mut extras, None).expect("step"));
+    assert_eq!(model.model_number, 200);
+    assert!(!stepper.termination_code_is_set);
+}

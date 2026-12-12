@@ -126,6 +126,62 @@ fn insert_one_rate(
     Ok(())
 }
 
+/// `get_history_specs` (`star/private/history.f90:3220-3262`): the spec of
+/// each name in `names`, read with upstream's `token` and
+/// `do1_history_spec`. `None` is upstream's `specs(i) = -1`: a name that
+/// does not start with a name token, one `do1_history_spec` rejects, or a
+/// region count item (`mixing_regions`, `mix_relr_regions`,
+/// `burning_regions`, `burn_relr_regions`), which it flags as a special
+/// case (`star/private/history_specs.f90:528-536`). With `report` it prints
+/// upstream's lines for the failures.
+#[must_use]
+pub fn get_history_specs(
+    model: &StarModel,
+    names: &[&str],
+    report: bool,
+) -> Vec<Option<HistoryColumnSpec>> {
+    const SPECIAL: [&str; 4] = [
+        "mixing_regions",
+        "mix_relr_regions",
+        "burning_regions",
+        "burn_relr_regions",
+    ];
+    names
+        .iter()
+        .map(|&name| {
+            let mut tz =
+                Tokenizer::with_lengths(name, LIST_STRLEN, LIST_STRLEN);
+            let Token::Name(string) = tz.next_token() else {
+                if !name.trim().is_empty() && report {
+                    println!(
+                        " bad value for name of history item {}",
+                        name.trim_end()
+                    );
+                }
+                return None;
+            };
+            let reg = history_registry();
+            let id = do_get_history_id(reg, &string);
+            let special = id > 0 && SPECIAL.contains(&reg.names[id - 1]);
+            let mut specs = Vec::new();
+            let ok = !special
+                && do1_history_spec(&mut tz, &string, model, &mut specs)
+                    .is_ok()
+                && specs.len() == 1;
+            if !ok {
+                if report {
+                    println!(
+                        " get_history_specs failed for {}",
+                        name.trim_end()
+                    );
+                }
+                return None;
+            }
+            specs.pop()
+        })
+        .collect()
+}
+
 /// Parses the text of a level-1 `history_columns.list` (supporting
 /// `include '...'` and `include ''`) into deduplicated [`HistoryColumnSpec`]
 /// entries (`add_history_columns` in

@@ -18,8 +18,14 @@ use crate::state::model::StarModel;
 use crate::state::star_ad::{StarAdExt, StarAdOrder1, I_V_00, I_V_M1, I_V_P1};
 
 /// Evaluates the cell-centered Lagrangian momentum residual `do1_dudt_eqn`
-/// (`star/private/hydro_riemann.f90:72-290`) for zone `k` (`k == 0` uses
-/// `p_surf_opt`; interior zones `k >= 1` use `p_face_ad[k]`).
+/// (`star/private/hydro_riemann.f90:72-290`) for zone `k`: the outward
+/// flux of cell `k == 0` uses `P_surf_ad` (`p_surf_opt`, or `0` when `None`,
+/// as `do1_Riemann_momentum_eqn` passes, `:61-69`), and of every other cell
+/// `P_face_ad(k)` (`setup_momentum_flux`, `:197-208`).
+///
+/// The `v_drag` block (`:139-158`) is inactive: `v_drag_factor` defaults to
+/// `0` and is an unimplemented control that stops the run when an inlist
+/// sets it (#147), so `drag_factor = 0`.
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] if `use_other_momentum`,
@@ -48,9 +54,6 @@ pub fn try_do1_riemann_momentum_eqn(
             "Riemann dudt does not support use_mass_corrections (star/private/hydro_riemann.f90:104-105)",
         )));
     }
-    if k == 0 && p_surf_opt.is_none() {
-        return Ok(());
-    }
     let nz = model.nz;
     if model.u_start.len() < nz
         || model.energy_start.len() < nz
@@ -76,11 +79,7 @@ pub fn try_do1_riemann_momentum_eqn(
     };
 
     let p_out = if k == 0 {
-        p_surf_opt.ok_or_else(|| {
-            StarError::InvalidInput(String::from(
-                "try_do1_riemann_momentum_eqn: k == 0 requires P_surf_ad",
-            ))
-        })?
+        p_surf_opt.unwrap_or(StarAdOrder1::ZERO)
     } else {
         model.aux.p_face_ad[k]
     };
@@ -147,7 +146,32 @@ pub fn try_do1_riemann_momentum_eqn(
         sum_ad =
             sum_ad + crate::hydro::tdc_hydro::compute_tdc_uq_dm_cell(model, k);
     }
-    let dudt_expected = sum_ad / dm_k;
+    let mut dudt_expected = sum_ad / dm_k;
+
+    // Drag (`star/private/hydro_riemann.f90:139-157`): `s% u(k)` and
+    // `s% r(k)` are plain reals, so the term changes the value only.
+    let misc = &model.controls.misc;
+    let mut drag_factor = misc.v_drag_factor;
+    let v_drag = misc.v_drag;
+    let drag_fraction = if model.q[k] < misc.q_for_v_drag_full_off {
+        0.0
+    } else if model.q[k] > misc.q_for_v_drag_full_on {
+        1.0
+    } else {
+        (model.q[k] - misc.q_for_v_drag_full_off)
+            / (misc.q_for_v_drag_full_on - misc.q_for_v_drag_full_off)
+    };
+    drag_factor *= drag_fraction;
+    if drag_factor > 0.0 {
+        let u_k = model.u[k];
+        if u_k > v_drag {
+            dudt_expected = dudt_expected
+                - drag_factor * spyres_math::pow2(u_k - v_drag) / model.r[k];
+        } else if u_k < -v_drag {
+            dudt_expected = dudt_expected
+                + drag_factor * spyres_math::pow2(u_k + v_drag) / model.r[k];
+        }
+    }
 
     let u_start_k = model.u_start[k];
     // `dudt_actual_ad%val = s% dxh_u(k)/dt`,
@@ -182,16 +206,30 @@ pub fn try_do1_riemann_momentum_eqn(
     Ok(())
 }
 
-/// Evaluates [`try_do1_riemann_momentum_eqn`], panicking if validation fails or
-/// the residual is non-finite.
+/// `do1_Riemann_momentum_eqn` (`star/private/hydro_riemann.f90:61-69`):
+/// `do1_dudt_eqn` for cell `k` with `P_surf_ad = 0`.
+///
+/// # Errors
+/// As [`try_do1_riemann_momentum_eqn`].
 pub fn do1_riemann_momentum_eqn(
     model: &StarModel,
     k: usize,
-    p_surf_opt: Option<StarAdOrder1>,
     sys: &mut HenyeySystem,
-) {
-    try_do1_riemann_momentum_eqn(model, k, p_surf_opt, sys)
-        .expect("do1_riemann_momentum_eqn");
+) -> Result<(), StarError> {
+    try_do1_riemann_momentum_eqn(model, k, None, sys)
+}
+
+/// `do_surf_Riemann_dudt_eqn` (`star/private/hydro_riemann.f90:52-58`):
+/// `do1_dudt_eqn` for the surface cell with the boundary pressure `P_surf_ad`.
+///
+/// # Errors
+/// As [`try_do1_riemann_momentum_eqn`].
+pub fn do_surf_riemann_dudt_eqn(
+    model: &StarModel,
+    p_surf: StarAdOrder1,
+    sys: &mut HenyeySystem,
+) -> Result<(), StarError> {
+    try_do1_riemann_momentum_eqn(model, 0, Some(p_surf), sys)
 }
 
 pub(crate) fn eval1_work_u_flag_ad(

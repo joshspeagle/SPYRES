@@ -731,8 +731,9 @@ fn dimless_jrot_of_w(wwc: f64) -> f64 {
 /// (`do1_w_div_wc_eqn`, `star/private/hydro_eqns.f90:592-664`):
 /// $j/\sqrt{G m r} - \tfrac{2}{3} w\,C(w)/A(w)$, with the dimensionless
 /// angular momentum passed through the smooth cap between `jr_lim1` and
-/// `jr_lim2` when it exceeds `jr_lim1`. `j_rot_flag` is not supported, so
-/// `j_rot` enters as a constant (`hydro_eqns.f90:633-639`).
+/// `jr_lim2` when it exceeds `jr_lim1`. With `j_rot_flag`, `j_rot` is the
+/// solver variable `wrap_jrot_00`; otherwise it enters as a constant
+/// (`hydro_eqns.f90:633-639`).
 #[must_use]
 pub fn w_div_wc_residual(model: &StarModel, k: usize) -> StarAdOrder1 {
     let jr_lim1 = dimless_jrot_of_w(model.controls.mix_wind.w_div_wcrit_max);
@@ -749,8 +750,15 @@ pub fn w_div_wc_residual(model: &StarModel, k: usize) -> StarAdOrder1 {
         - 0.9305 * w_log_term;
 
     let r00 = crate::hydro::momentum::wrap_r_00(model, k);
-    let jrot_ratio =
-        model.j_rot[k] / (model.cgrav[k] * model.m[k] * r00).sqrt();
+    let jrot_ratio = if model.controls.j_rot_flag {
+        let jrot00 = StarAdOrder1::variable(
+            model.j_rot[k],
+            crate::state::star_ad::I_JROT_00,
+        );
+        jrot00 / (model.cgrav[k] * model.m[k] * r00).sqrt()
+    } else {
+        model.j_rot[k] / (model.cgrav[k] * model.m[k] * r00).sqrt()
+    };
     let rhs = TWO_THIRDS * w * c_ad / a_ad;
     if jrot_ratio.val.abs() > jr_lim1 {
         let mut sigmoid_jrot_ratio = 2.0 * (jr_lim2 - jr_lim1)

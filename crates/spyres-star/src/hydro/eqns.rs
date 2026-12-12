@@ -296,6 +296,13 @@ pub fn compute_x_scale_into(
                 .abs();
             x_scale[base + iwc] = f_max_mesa(w_s, 1.0);
         }
+        // `if (i == s% i_j_rot) x_scale(i,k) =
+        // 10d0*sqrt(s% cgrav(k)*s% m(k)*s% r_start(k))`
+        // (`star/private/solver_support.f90:60-61`).
+        if let Some(ij) = layout.i_j_rot {
+            x_scale[base + ij] = 10.0
+                * (model.cgrav[k] * model.m[k] * model.aux.r_start[k]).sqrt();
+        }
         if include_chem {
             // `max(s% xa_scale, s% xa_start(j, k))` (`solver_support.f90:66`,
             // `solver_support.o:0xb3b0-0xb3be`: `movsd` + `maxsd` without `abs()`).
@@ -532,12 +539,7 @@ pub fn set_momentum_bc(
 ) -> Result<(), StarError> {
     let p_surf = eval_surf_momentum_bc_pressure_ad(model);
     if model.controls.u_flag {
-        crate::hydro::riemann_ad::try_do1_riemann_momentum_eqn(
-            model,
-            0,
-            Some(p_surf),
-            sys,
-        )?;
+        crate::hydro::riemann_ad::do_surf_riemann_dudt_eqn(model, p_surf, sys)?;
         // `do_surf_Riemann_dudt_eqn` calls `do1_dudt_eqn` -> `setup_diffusion_source`,
         // which writes `s% dudt_RTI(1) = diffusion_source_ad%val/dm` unconditionally
         // (`star/private/hydro_eqns.f90:1076-1077`,
@@ -878,14 +880,13 @@ pub fn do1_chem_eqns(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
     try_do1_chem_eqns(model, k, sys).expect("do1_chem_eqns");
 }
 
-/// Rejects the switches that `eval_equations` honours and this port does not
-/// (`star/private/hydro_eqns.f90:82-83,141-159`): upstream aborts for
-/// `u_flag` with `use_mass_corrections`, and calls the user hook for
-/// `use_other_momentum_implicit`, which is not ported. `use_other_surface_PT`
-/// (`:785,838`) is honoured: [`crate::hydro::brunt_surf::eval_surf_bc`] calls
-/// the installed `other_surface_PT` hook and [`get_pt_bc_ad`] keeps `T_surf`
-/// at the outer face. `use_other_energy_implicit` is not a parsed control and
-/// is rejected when the inlist is read.
+/// Rejects the switches that `eval_equations` stops on
+/// (`star/private/hydro_eqns.f90:82-83`, `star/private/evolve.f90:328-331`):
+/// `u_flag` with `use_mass_corrections`, and `u_flag` with `v_flag`.
+/// `use_other_surface_PT` (`:785,838`) is honoured:
+/// [`crate::hydro::brunt_surf::eval_surf_bc`] calls the installed
+/// `other_surface_PT` hook and [`get_pt_bc_ad`] keeps `T_surf` at the outer
+/// face.
 fn check_unported_eval_equ_switches(
     model: &StarModel,
 ) -> Result<(), StarError> {
@@ -901,12 +902,42 @@ fn check_unported_eval_equ_switches(
             "must not have both u_flag and v_flag at the same time (star/private/evolve.f90:328-331)",
         )));
     }
-    if c.use_other_momentum_implicit {
-        return Err(StarError::InvalidInput(String::from(
-            "use_other_momentum_implicit is not supported (star/private/hydro_eqns.f90:151-159)",
-        )));
-    }
     Ok(())
+}
+
+/// `call s% other_energy_implicit(s% id, ierr)`
+/// (`star/private/hydro_eqns.f90:141-149`): the installed hook, or upstream's
+/// `default_other_energy_implicit`, which does nothing
+/// (`star/other/other_energy_implicit.f90:30-43`). A failure sets
+/// `retry_message` when it is empty and is returned.
+fn call_other_energy_implicit(model: &mut StarModel) -> Result<(), StarError> {
+    let Some(hook) = model.aux.other_energy_implicit.clone() else {
+        return Ok(());
+    };
+    hook.apply(model).inspect_err(|_| {
+        if model.retry_message.trim().is_empty() {
+            model.retry_message = String::from("other_energy_implicit failed");
+        }
+    })
+}
+
+/// `call s% other_momentum_implicit(s% id, ierr)`
+/// (`star/private/hydro_eqns.f90:151-159`): the installed hook, or upstream's
+/// `default_other_momentum_implicit`, which does nothing
+/// (`star/other/other_momentum_implicit.f90:30-40`). A failure sets
+/// `retry_message` when it is empty and is returned.
+fn call_other_momentum_implicit(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    let Some(hook) = model.aux.other_momentum_implicit.clone() else {
+        return Ok(());
+    };
+    hook.apply(model).inspect_err(|_| {
+        if model.retry_message.trim().is_empty() {
+            model.retry_message =
+                String::from("other_momentum_implicit failed");
+        }
+    })
 }
 
 /// Checks that the start-of-step arrays the equations read for every zone
@@ -1065,8 +1096,8 @@ pub fn assemble_henyey_system(
         // (`star/private/hydro_eqns.f90:176`: `if (k > 1)`).
         if k > 0 {
             if model.controls.u_flag {
-                crate::hydro::riemann_ad::try_do1_riemann_momentum_eqn(
-                    model, k, None, sys,
+                crate::hydro::riemann_ad::do1_riemann_momentum_eqn(
+                    model, k, sys,
                 )?;
             } else {
                 try_do1_momentum_eqn(model, k, sys)?;
@@ -1116,6 +1147,27 @@ pub fn assemble_henyey_system(
         // (`star/private/hydro_eqns.f90:108, 210-216`).
         if model.layout.i_equ_w_div_wc.is_some() {
             crate::hydro::rotation::do1_w_div_wc_eqn(model, k, sys);
+        }
+        // `if (do_j_rot) call do1_dj_rot_dt_eqn(s, k, nvar, op_err)`
+        // (`star/private/hydro_eqns.f90:109, 218-224`).
+        if let (Some(ij), Some(ieq)) =
+            (model.layout.i_j_rot, model.layout.i_dj_rot_dt)
+        {
+            if ij < sys.nvar {
+                let ctx =
+                    crate::hydro::solver_support_unwired::DjRotDtContext {
+                        i_dj_rot_dt: ieq,
+                        i_j_rot: ij,
+                        j_flux: &model.aux.j_flux,
+                        j_rot_start: &model.aux.j_rot_start,
+                        total_abs_angular_momentum: model
+                            .aux
+                            .total_abs_angular_momentum,
+                    };
+                crate::hydro::solver_support_unwired::do1_dj_rot_dt_eqn(
+                    model, k, sys, &ctx,
+                );
+            }
         }
         if include_chem {
             try_do1_chem_eqns(model, k, sys)?;
@@ -1175,7 +1227,17 @@ pub fn eval_henyey_equations_into(
     }
     // `star/private/hydro_eqns.f90:131-137`: revise EOS composition partials
     // for PC/Skye/ideal zones before assembling energy and momentum equations.
-    crate::micro::micro::fix_d_eos_dxa_partials(model)?;
+    if model.controls.misc.fix_d_eos_dxa_partials {
+        crate::micro::micro::fix_d_eos_dxa_partials(model)?;
+    }
+    // `star/private/hydro_eqns.f90:141-149`.
+    if model.controls.misc.use_other_energy_implicit {
+        call_other_energy_implicit(model)?;
+    }
+    // `star/private/hydro_eqns.f90:151-159`.
+    if model.controls.use_other_momentum_implicit {
+        call_other_momentum_implicit(model)?;
+    }
     // `star/private/hydro_eqns.f90:227-230` and
     // `star/private/hydro_energy.f90:394-416`: evaluate `eps_grav` only when
     // the energy equation uses the `eps_grav` form; zero it otherwise.

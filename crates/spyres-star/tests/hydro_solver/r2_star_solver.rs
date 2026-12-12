@@ -57,7 +57,10 @@ use spyres_star::hydro::momentum::{
     do1_momentum_eqn, expected_hse_grav_term, try_do_surf_momentum_eqn,
     wrap_d_00, wrap_d_m1, wrap_peos_00, wrap_peos_m1, wrap_r_00,
 };
-use spyres_star::hydro::riemann_eqns::do1_riemann_momentum_eqn;
+use spyres_star::hydro::riemann_eqns::{
+    do1_riemann_momentum_eqn, do_surf_riemann_dudt_eqn,
+    try_do1_riemann_momentum_eqn,
+};
 use spyres_star::hydro::rotation::do1_w_div_wc_eqn;
 use spyres_star::hydro::solver_support_unwired::{
     do1_dj_rot_dt_eqn, get_atm_pt_legacy_grey_and_kap,
@@ -565,7 +568,7 @@ fn r2_ad_wrappers_and_tdc_ad() {
             let w = rin(case, &format!("w_{k}"));
             let iw = m.layout.i_w.unwrap();
             m.xh[k * m.layout.nvar_hydro + iw] = w;
-            m.aux.rsp.et_rsp[k] = w * w;
+            m.aux.rsp.w[k] = w;
             m.aux.rsp.w_start[k] = rin(case, &format!("w_start_{k}"));
             m.aux.rsp.hp_face[k] = rin(case, &format!("Hp_{k}"));
             m.scale_height[k] = rin(case, &format!("scale_height_{k}"));
@@ -895,7 +898,7 @@ fn r2_rsp2_ad_wrappers() {
             m.aux.rho_start[k] = rin(case, &format!("rho_start_{k}"));
             m.csound[k] = rin(case, &format!("csound_{k}"));
             let w = rin(case, &format!("w_{k}"));
-            m.aux.rsp.et_rsp[k] = w * w;
+            m.aux.rsp.w[k] = w;
             m.aux.rsp.w_start[k] = rin(case, &format!("w_start_{k}"));
             m.aux.rsp.hp_face[k] = rin(case, &format!("hp_face_{k}"));
             m.aux.hp_face_old[k] = m.aux.rsp.hp_face[k];
@@ -2464,7 +2467,20 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             );
             set_momentum_bc(&mut m_u, &mut sys_u)
                 .expect("set_momentum_bc u leaf");
-            do1_riemann_momentum_eqn(&m_u, 2, None, &mut sys_u);
+            do1_riemann_momentum_eqn(&m_u, 2, &mut sys_u)
+                .expect("do1_riemann_momentum_eqn");
+            // `do1_Riemann_momentum_eqn` is `do1_dudt_eqn` with
+            // `P_surf_ad = 0` (`star/private/hydro_riemann.f90:61-69`); the
+            // interior cell does not read `P_surf_ad`.
+            let row_k3 = sys_u.equ.clone();
+            try_do1_riemann_momentum_eqn(
+                &m_u,
+                2,
+                Some(StarAdOrder1::constant(1.0)),
+                &mut sys_u,
+            )
+            .expect("do1_dudt_eqn");
+            assert_eq!(sys_u.equ, row_k3);
             check_out_f64(
                 case,
                 "riemann_k3",
@@ -2472,7 +2488,8 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
                 sys_u.equ[2 * nvar_u + m_u.layout.i_dv_dt],
             );
             let p_surf_u = wrap_peos_00(&m_u, 0);
-            do1_riemann_momentum_eqn(&m_u, 0, Some(p_surf_u), &mut sys_u);
+            do_surf_riemann_dudt_eqn(&m_u, p_surf_u, &mut sys_u)
+                .expect("do_surf_riemann_dudt_eqn");
             check_out_f64(
                 case,
                 "riemann_k1",
@@ -2532,7 +2549,7 @@ fn r2_solver_support_and_star_solver() {
             m.aux.alpha_rti_start = vec![0.2; nz];
             set_vars(&mut m).expect("set_vars before ssp");
             for k in 0..nz {
-                m.aux.rsp.et_rsp[k] = 1.0e8;
+                m.aux.rsp.w[k] = 1.0e4;
                 m.aux.rsp.hp_face[k] = m.scale_height[k];
                 let nvh = m.layout.nvar_hydro;
                 m.xh[k * nvh + m.layout.i_w.unwrap()] = 1.0e4;

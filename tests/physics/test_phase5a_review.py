@@ -90,7 +90,9 @@ def test_parse_inlist_bundle_exposes_all_phase5a_star_controls(
     assert parsed["rti_flag"] is False
     assert parsed["change_rti_flag"] is True
     assert parsed["new_rti_flag"] is True
-    assert parsed["rsp2_flag"] is True
+    assert parsed["rsp2_flag"] is False
+    assert parsed["change_rsp2_flag"] is True
+    assert parsed["new_rsp2_flag"] is True
     assert parsed["change_net"] is True
     assert parsed["new_net_name"] == "approx21.net"
     assert parsed["okay_to_remesh"] is False

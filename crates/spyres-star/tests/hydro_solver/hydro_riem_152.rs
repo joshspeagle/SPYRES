@@ -105,7 +105,7 @@ fn build_synthetic_model(controls: StarControls) -> StarModel {
     m.dq = vec![0.2, 0.3, 0.5];
     m.mstar = M_SUN;
     m.xmstar = M_SUN;
-    m.set_qs();
+    m.set_qs().expect("set_qs");
     m.set_xqs();
     m.set_m_and_dm();
     m.cgrav = vec![STANDARD_CGRAV; nz];
@@ -502,17 +502,17 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
     m.v = vec![1.0e5, 1.0e6, 3.0e6];
     m.v_start = m.v.clone();
     m.aux.mlt_vc_old = vec![5.0e4, 6.0e4, 7.0e4];
-    m.aux.rsp.et_rsp = vec![1.0e9, 2.0e9, 3.0e9];
+    m.aux.rsp.w = [1.0e9_f64, 2.0e9, 3.0e9].iter().map(|et| et.sqrt()).collect();
     // `calc_Ptrb_ad_tw` time-centers with `RSP2_alfap*etrb_start*rho_start`
     // (`star/private/star_utils.f90:3346`).
-    m.aux.rsp.w_start = m.aux.rsp.et_rsp.iter().map(|&et| et.sqrt()).collect();
+    m.aux.rsp.w_start = m.aux.rsp.w.clone();
     m.aux.rho_start = m.rho.clone();
-    // Perturb `lnd`, `ln_t`, and `et_rsp` from start values so time centering
+    // Perturb `lnd`, `ln_t`, and `w` from start values so time centering
     // and artificial viscosity are strictly non-trivial.
     for k in 0..m.nz {
         m.lnd[k] += 0.05;
         m.ln_t[k] += 0.03;
-        m.aux.rsp.et_rsp[k] *= 1.2;
+        m.aux.rsp.w[k] *= 1.2_f64.sqrt();
     }
     sync_ideal_gas_eos(&mut m);
     // `calc_Ptot_ad_tw` reads `rho_start` for the MLT start term
@@ -532,9 +532,9 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
     // `Ptrb = (RSP2_alfap*x_ALFAP*etrb*rho)*etrb` (`star_utils.f90:3341-3342`).
     let ptrb0_now = m.controls.rsp2.alfap
         * X_ALFAP
-        * m.aux.rsp.et_rsp[0]
+        * spyres_math::pow2(m.aux.rsp.w[0])
         * m.rho[0]
-        * m.aux.rsp.et_rsp[0];
+        * spyres_math::pow2(m.aux.rsp.w[0]);
     let ptrb0_start = m.controls.rsp2.alfap
         * spyres_math::pow2(m.aux.rsp.w_start[0])
         * m.aux.rho_start[0];
@@ -571,9 +571,9 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
     // `Ptrb = (RSP2_alfap*x_ALFAP*etrb*rho)*etrb` (`star_utils.f90:3341-3342`).
     let ptrb1_now = m.controls.rsp2.alfap
         * X_ALFAP
-        * m.aux.rsp.et_rsp[1]
+        * spyres_math::pow2(m.aux.rsp.w[1])
         * m.rho[1]
-        * m.aux.rsp.et_rsp[1];
+        * spyres_math::pow2(m.aux.rsp.w[1]);
     let ptrb1_start = m.controls.rsp2.alfap
         * spyres_math::pow2(m.aux.rsp.w_start[1])
         * m.aux.rho_start[1];
@@ -611,8 +611,7 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
         (
             I_W_00,
             Box::new(|mc: &mut StarModel, d: f64| {
-                let w = mc.aux.rsp.et_rsp[1].sqrt() + d;
-                mc.aux.rsp.et_rsp[1] = w * w;
+                mc.aux.rsp.w[1] += d;
             }),
         ),
     ] {
@@ -663,10 +662,13 @@ fn test_do_uface_and_pface_surface_peos_rsp2_uq_and_per_face_starts() {
     m.save_start_values().expect("save_start_values");
     m.save_old_values();
     m.u = vec![1.0e5, 2.0e5, 3.0e5];
-    m.aux.rsp.et_rsp = vec![1.0e9, 2.0e9, 3.0e9];
+    m.aux.rsp.w = [1.0e9_f64, 2.0e9, 3.0e9].iter().map(|et| et.sqrt()).collect();
     m.aux.rsp.ptrb_start = (0..m.nz)
         .map(|k| {
-            X_ALFAP * m.controls.rsp2.alfap * m.rho[k] * m.aux.rsp.et_rsp[k]
+            X_ALFAP
+                * m.controls.rsp2.alfap
+                * m.rho[k]
+                * spyres_math::pow2(m.aux.rsp.w[k])
         })
         .collect();
     m.aux.p_face_start = vec![-1.0; m.nz];
@@ -842,14 +844,16 @@ fn test_do1_riemann_momentum_eqn_uses_m_not_m_grav_and_time_centered_area() {
     do_uface_and_pface(&mut m).expect("do_uface_and_pface");
 
     let mut sys_base = new_sys(&m);
-    do1_riemann_momentum_eqn(&m, 1, None, &mut sys_base);
+    do1_riemann_momentum_eqn(&m, 1, &mut sys_base)
+        .expect("do1_riemann_momentum_eqn");
 
     let mut m_alt = m.clone();
     m_alt.m_grav = m_alt.m.iter().map(|&v| 0.5 * v).collect();
     m_alt.controls.drag_coefficient = 5.0;
     m_alt.aux.extra_grav[1] = StarAdOrder1::constant(999.0);
     let mut sys_alt = new_sys(&m_alt);
-    do1_riemann_momentum_eqn(&m_alt, 1, None, &mut sys_alt);
+    do1_riemann_momentum_eqn(&m_alt, 1, &mut sys_alt)
+        .expect("do1_riemann_momentum_eqn");
 
     let i_equ = m.layout.i_dv_dt;
     let nvar = sys_base.nvar;
@@ -895,7 +899,8 @@ fn test_do1_riemann_momentum_eqn_uses_m_not_m_grav_and_time_centered_area() {
             sync_ideal_gas_eos(&mut mp);
             do_uface_and_pface(&mut mp).expect("fd uface_pface");
             let mut sp = new_sys(&mp);
-            do1_riemann_momentum_eqn(&mp, 1, None, &mut sp);
+            do1_riemann_momentum_eqn(&mp, 1, &mut sp)
+                .expect("do1_riemann_momentum_eqn");
             sp.equ[nvar + i_equ]
         };
         let fd = (eval_pert(1.0) - eval_pert(-1.0)) / (2.0 * step);
@@ -913,7 +918,8 @@ fn test_do1_riemann_momentum_eqn_uses_m_not_m_grav_and_time_centered_area() {
     let mut m_mass = m.clone();
     m_mass.m[1] *= 1.1;
     let mut sys_mass = new_sys(&m_mass);
-    do1_riemann_momentum_eqn(&m_mass, 1, None, &mut sys_mass);
+    do1_riemann_momentum_eqn(&m_mass, 1, &mut sys_mass)
+        .expect("do1_riemann_momentum_eqn");
     let (_, ir2_00) = get_area_info_opt_time_center(&m, 1);
     let ie_ke = m.energy_start[1] + 0.5 * spyres_math::pow2(m.u_start[1]);
     let scal = m.dt * m.u_start[1].abs().max(m.aux.csound_start[1]) / ie_ke;
@@ -964,7 +970,8 @@ fn test_riemann_paths_carry_tidal_fp_rot_lnr_partial_without_w_div_wc_flag() {
     do_uface_and_pface(&mut m).expect("do_uface_and_pface");
     let pf1 = m.aux.p_face_ad[1];
     let mut sys_base = new_sys(&m);
-    do1_riemann_momentum_eqn(&m, 1, None, &mut sys_base);
+    do1_riemann_momentum_eqn(&m, 1, &mut sys_base)
+        .expect("do1_riemann_momentum_eqn");
     let i_equ = m.layout.i_dv_dt;
     let nvar = sys_base.nvar;
 
@@ -977,7 +984,8 @@ fn test_riemann_paths_carry_tidal_fp_rot_lnr_partial_without_w_div_wc_flag() {
             set_tidal_fp_rot(&mut mp);
             do_uface_and_pface(&mut mp).expect("fd uface_pface");
             let mut sp = new_sys(&mp);
-            do1_riemann_momentum_eqn(&mp, 1, None, &mut sp);
+            do1_riemann_momentum_eqn(&mp, 1, &mut sp)
+                .expect("do1_riemann_momentum_eqn");
             (sp.equ[nvar + i_equ], mp.aux.p_face_ad[1].val)
         };
         let (rp, pp) = eval_pert(1.0);

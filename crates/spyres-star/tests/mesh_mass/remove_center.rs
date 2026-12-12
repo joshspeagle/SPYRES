@@ -963,3 +963,69 @@ fn job_composition_edits_match_direct_adjust_xyz_calls() {
         .expect_err("unknown chem_name");
     assert!(err.to_string().contains("#169"), "{err}");
 }
+
+/// The relax actions of `do_star_job_controls_after`
+/// (`star/job/run_star_support.f90:2435-2584`) are read and reach their
+/// drivers: a relax already at its target returns at once, and an invalid
+/// multiplier is the driver's error (`star/private/relax.f90:2906-2915`).
+#[test]
+fn job_relax_actions_reach_their_drivers() {
+    let mut extras = DefaultStarExtras;
+    let base = default_zams();
+    let tmp = TempCaseGuard::new("job_relax");
+    fs::write(
+        tmp.root.join("saved.mod"),
+        write_mod_string(&base).expect("write saved.mod"),
+    )
+    .expect("save mod file");
+    let load = |extra: &str, name: &str| {
+        let inlist = tmp.root.join(name);
+        fs::write(
+            &inlist,
+            format!(
+                "&star_job\n\
+                   load_saved_model = .true.\n\
+                   load_model_filename = 'saved.mod'\n\
+                   {extra}\n\
+                 /\n\
+                 &controls\n\
+                   initial_mass = 1.0d0\n\
+                 /\n\
+                 &kap\n\
+                   zbase = 0.02d0\n\
+                 /\n"
+            ),
+        )
+        .expect("write inlist");
+        InlistBundle::from_file(&inlist).expect("parse inlist")
+    };
+    let at_target = load(
+        "relax_initial_dxdt_nuc_factor = .true.\n\
+         new_dxdt_nuc_factor = 1d0\n\
+         dxdt_nuc_factor_multiplier = 2d0\n\
+         relax_initial_mass_change = .true.\n\
+         relax_mass_change_init_mdot = 1d-7\n\
+         relax_mass_change_final_mdot = 1d-7\n\
+         relax_initial_opacity_factor = .true.\n\
+         relax_to_this_opacity_factor = 1d0",
+        "inlist_at_target",
+    );
+    assert_eq!(at_target.validation_report.unsupported_controls.len(), 0);
+    let m = init_or_update_model_from_bundle(&at_target, None, &mut extras)
+        .expect("relaxes at their targets");
+    assert_eq!(m.controls.dxdt_nuc_factor, 1.0);
+    // Already at the target: no evolve, `force_opacity_factor` stays 0
+    // (`star/private/relax.f90:1526-1530`).
+    assert_eq!(m.controls.opacity_factor, 1.0);
+    assert_eq!(m.aux.step_hist.force_opacity_factor, 0.0);
+
+    let bad = load(
+        "relax_initial_eps_nuc_factor = .true.\n\
+         new_eps_nuc_factor = 2d0\n\
+         eps_nuc_factor_multiplier = 1d0",
+        "inlist_bad_multiplier",
+    );
+    let err = init_or_update_model_from_bundle(&bad, None, &mut extras)
+        .expect_err("multiplier 1");
+    assert!(err.to_string().contains("per_step_multiplier"), "{err}");
+}

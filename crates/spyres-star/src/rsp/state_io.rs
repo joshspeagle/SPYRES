@@ -6,10 +6,11 @@
 use crate::rsp::def::{RspState, F_EDD_ISOTROPIC};
 
 impl RspState {
-    /// Returns mutable references to all `49` zone-indexed `RSP` vectors.
-    pub fn zone_vecs_mut(&mut self) -> [&mut Vec<f64>; 49] {
+    /// Returns mutable references to all `50` zone-indexed `RSP` vectors.
+    pub fn zone_vecs_mut(&mut self) -> [&mut Vec<f64>; 50] {
         [
             &mut self.et_rsp,
+            &mut self.w,
             &mut self.erad_rsp,
             &mut self.fr_rsp,
             &mut self.lc_rsp,

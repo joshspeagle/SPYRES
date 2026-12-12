@@ -65,21 +65,27 @@ pub fn relax_tsurf_factor(
 // 2. stop_is_requested (star/job/run_star_support.f90:1137-1148)
 // ===========================================================================
 
-/// Returns `true` every 100th model if `stop_if_this_file_exists` is non-empty
-/// and exists on disk (`stop_is_requested`,
-/// `star/job/run_star_support.f90:1137-1148`).
+/// `stop_is_requested` (`star/job/run_star_support.f90:1137-1148`): `true`
+/// on every 100th model when the file named by `stop_if_this_file_exists`
+/// (`trim`, relative to the run directory `case_dir`) exists, after
+/// upstream's `stopping because found file` line.
 pub fn stop_is_requested(
     model_number: usize,
     stop_if_this_file_exists: &str,
+    case_dir: &Path,
 ) -> bool {
     if !model_number.is_multiple_of(100) {
         return false;
     }
-    let trimmed = stop_if_this_file_exists.trim();
-    if trimmed.is_empty() {
+    let trimmed = stop_if_this_file_exists.trim_end();
+    if trimmed.trim_start().is_empty() {
         return false;
     }
-    Path::new(trimmed).exists()
+    if !case_dir.join(trimmed).exists() {
+        return false;
+    }
+    println!(" stopping because found file {trimmed}");
+    true
 }
 
 // ===========================================================================
@@ -569,8 +575,8 @@ mod tests {
         relax_tsurf_factor(&mut ts, 1.0, 0.5);
         assert_eq!(ts, 1.0);
 
-        assert!(!stop_is_requested(101, "/tmp/anything"));
-        assert!(!stop_is_requested(100, "   "));
+        assert!(!stop_is_requested(101, "anything", Path::new(".")));
+        assert!(!stop_is_requested(100, "   ", Path::new(".")));
 
         let parsed = read_items_str("masses ( 1.0d0, 2.5e0 )", "mem", "masses")
             .expect("read_items_str");

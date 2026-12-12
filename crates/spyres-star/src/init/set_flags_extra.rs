@@ -188,7 +188,7 @@ where
     F: FnOnce(&mut StarModel) -> Result<(), StarError>,
 {
     remesh_for_tdc_pulsations(model)?;
-    model.set_qs();
+    model.set_qs()?;
     model.set_m_and_dm();
     model.set_dm_bar();
     set_vars(model)

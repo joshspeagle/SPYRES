@@ -56,6 +56,40 @@ impl Default for TdcRemeshControls {
     }
 }
 
+impl TdcRemeshControls {
+    /// The `&controls` values `remesh_for_TDC_pulsations` reads from the
+    /// star (`star/private/tdc_hydro_support.f90:55, 167-169, 196-197, 207`,
+    /// and `TDC_hydro_use_mass_interp_face_values` in `set_Hp_face2`).
+    ///
+    /// # Errors
+    /// Returns [`StarError::InvalidInput`] for a negative `TDC_hydro_nz` or
+    /// `TDC_hydro_nz_outer`, which upstream would use as an array bound.
+    pub fn from_controls(
+        c: &crate::controls::StarControls,
+    ) -> Result<Self, StarError> {
+        let count = |v: i64, name: &str| {
+            usize::try_from(v).map_err(|_| {
+                StarError::InvalidInput(format!(
+                    "remesh_for_TDC_pulsations: {name} = {v} is negative \
+                     (star/private/tdc_hydro_support.f90:55, 196)"
+                ))
+            })
+        };
+        Ok(Self {
+            tdc_hydro_nz: count(c.misc.tdc_hydro_nz, "TDC_hydro_nz")?,
+            tdc_hydro_nz_outer: count(
+                c.misc.tdc_hydro_nz_outer,
+                "TDC_hydro_nz_outer",
+            )?,
+            tdc_hydro_t_anchor: c.misc.tdc_hydro_t_anchor,
+            tdc_hydro_dq_1_factor: c.misc.tdc_hydro_dq_1_factor,
+            log_core_zoning: c.misc.remesh_for_tdc_pulsations_log_core_zoning,
+            use_mass_interp_face_values: c
+                .tdc_hydro_use_mass_interp_face_values,
+        })
+    }
+}
+
 #[inline]
 fn wrap_r_00_33(model: &StarModel, k: usize) -> AutoDiffRealStarOrder1 {
     let mut out = AutoDiffRealStarOrder1::constant(model.r[k]);

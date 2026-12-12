@@ -9,7 +9,6 @@ use spyres_const::{
 };
 use spyres_eos::I_LN_PGAS;
 
-use super::parser::parse_star_history_columns;
 use super::specs::{HistoryColumnSpec, HistoryIsoQuery, MesaCellValue};
 use crate::controls::StarError;
 use crate::evolve::core_masses::{get_ejecta_mass, get_remnant_mass};
@@ -628,13 +627,7 @@ fn eval_scalar_column(
             MesaCellValue::Float(safe_log10(ctx.total_angular_momentum))
         }
         // `h_Tsurf_factor` (`star/private/history.f90:1487-1488`).
-        "Tsurf_factor" => MesaCellValue::Float(
-            if model.aux.step_hist.force_tsurf_factor > 0.0 {
-                model.aux.step_hist.force_tsurf_factor
-            } else {
-                1.0
-            },
-        ),
+        "Tsurf_factor" => MesaCellValue::Float(model.controls.misc.tsurf_factor),
         "tau_factor" => MesaCellValue::Float(model.controls.tau_factor),
         "tau_surface" | "surface_optical_depth" => {
             MesaCellValue::Float(model.controls.tau_factor * model.tau_base)
@@ -2274,36 +2267,58 @@ pub fn star_get_history_output(
     star_get_history_output_with_columns(model, name, &[], &[])
 }
 
+/// `get_history_values` (`star/private/history.f90:3339-3397`): the value
+/// of each spec, `None` where upstream sets `failed_to_find_value`: a spec
+/// of `-1` (`None`) or a column whose `history_getval` fails.
+///
+/// # Errors
+/// As [`StepReportContext::compute_checked`] and the row-level checks of
+/// [`evaluate_star_history_cells_with_ctx`].
+pub fn get_history_values(
+    model: &StarModel,
+    specs: &[Option<HistoryColumnSpec>],
+) -> Result<Vec<Option<MesaCellValue>>, StarError> {
+    let ctx = StepReportContext::compute_checked(model)?;
+    specs
+        .iter()
+        .map(|sp| {
+            let Some(sp) = sp else { return Ok(None) };
+            let cells = evaluate_star_history_cells_with_ctx(
+                model,
+                std::slice::from_ref(sp),
+                &ctx,
+            )?;
+            Ok(cells
+                .into_iter()
+                .next()
+                .and_then(Result::ok)
+                .map(|(_, v)| v))
+        })
+        .collect()
+}
+
 /// `star_get_history_output` (`star/public/star_lib.f90:3019-3047`): the
 /// current value of history column `name`, integers converted to `f64`.
 ///
-/// `get_history_specs` (`star/private/history.f90:3220-3262`) gives `-1` for
-/// a name that is not one history column, and `get_history_values`
-/// (`:3339-3397`) evaluates it with `history_getval`. When that fails,
-/// `get1_hist_value` (`:3266-3337`) looks the name up among the defined
-/// history columns and reads it from `extra_cols`
+/// `get_history_specs` and `get_history_values` evaluate `name` as one
+/// history item; when that fails, `get1_hist_value`
+/// (`star/private/history.f90:3266-3337`) looks the name up among the
+/// defined history columns and reads it from `extra_cols`
 /// (`data_for_extra_history_columns`) or `binary_cols`
 /// (`data_for_binary_history_columns`).
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] when the name is found nowhere
-/// (upstream returns `-huge` with `ierr = 1`, `star_lib.f90:3035-3040`), and
-/// propagates the explicit errors `history_getval` returns where upstream's
-/// behaviour is undefined.
+/// (upstream returns `-huge` with `ierr = 1`, `star_lib.f90:3035-3040`).
 pub fn star_get_history_output_with_columns(
     model: &StarModel,
     name: &str,
     extra_cols: &[(String, f64)],
     binary_cols: &[(String, f64)],
 ) -> Result<f64, StarError> {
-    let specs = parse_star_history_columns(name, None, model)
-        .ok()
-        .filter(|v| v.len() == 1);
-    if let Some(specs) = specs {
-        let row = evaluate_star_history_row(model, &specs)?;
-        if let Some((_, v)) = row.first() {
-            return Ok(v.as_f64());
-        }
+    let specs = super::parser::get_history_specs(model, &[name], false);
+    if let Some(Some(v)) = get_history_values(model, &specs)?.first() {
+        return Ok(v.as_f64());
     }
     super::names::get1_hist_value(model, name, extra_cols, binary_cols)
         .ok_or_else(|| {

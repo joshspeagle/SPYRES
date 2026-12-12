@@ -11,7 +11,6 @@ use spyres_const::{
 use crate::controls::StarError;
 use crate::inlist::runner::{DefaultStarExtras, StarExtras};
 use crate::io::report::{cached_photosphere_info, eval_photosphere_info};
-use crate::state::core_boundaries::compute_core_masses;
 use crate::state::model::StarModel;
 use crate::winds::winds::{eval_scheme_rate, DutchLowTScheme, WindScheme};
 
@@ -543,17 +542,14 @@ fn do_set_mdot_with_phot(
         }
     }
 
-    // 9. Envelope-mass wind limits (`winds.f90:271-285`).
-    if wind_mdot >= 0.0
-        && (mw.wind_h_envelope_limit > 0.0
-            || mw.wind_h_he_envelope_limit > 0.0
-            || mw.wind_he_layer_limit > 0.0)
-    {
-        let cores = compute_core_masses(model);
-        let star_mass = model.mstar / M_SUN;
-        let h_env_mass = star_mass - cores.he_core_mass;
-        let h_he_env_mass = star_mass - cores.co_core_mass;
-        let he_layer_mass = cores.he_core_mass - cores.co_core_mass;
+    // 9. Envelope-mass wind limits (`winds.f90:270-285`), from the
+    // `s% star_mass`, `s% he_core_mass` and `s% co_core_mass` the last
+    // `do_report` stored.
+    if wind_mdot >= 0.0 {
+        let sh = &model.aux.step_hist;
+        let h_env_mass = sh.report_star_mass - sh.he_core_mass;
+        let h_he_env_mass = sh.report_star_mass - sh.co_core_mass;
+        let he_layer_mass = sh.he_core_mass - sh.co_core_mass;
         if (mw.wind_h_envelope_limit > 0.0
             && h_env_mass < mw.wind_h_envelope_limit)
             || (mw.wind_h_he_envelope_limit > 0.0
@@ -569,12 +565,9 @@ fn do_set_mdot_with_phot(
 
     // 10. Heger, Langer & Woosley (2000) rotational enhancement (`winds.f90:289-302, 412-476`).
     // The stored `s% v_div_v_crit_avg_surf` from the last
-    // `set_surf_avg_rotation_info` (`winds.f90:292, 438`).
-    let v_div_v_crit_avg_surf = if model.controls.rotation_flag {
-        model.aux.surf_avg_rot.v_div_v_crit
-    } else {
-        0.0
-    };
+    // `set_surf_avg_rotation_info` (`winds.f90:292, 438`), which stores `0`
+    // without rotation (`star/private/hydro_rotation.f90:603-610`).
+    let v_div_v_crit_avg_surf = model.aux.surf_avg_rot.v_div_v_crit;
     if model.mstar_dot < 0.0
         && (model.controls.mix_wind.min_wind > 0.0
             || using_wind_scheme

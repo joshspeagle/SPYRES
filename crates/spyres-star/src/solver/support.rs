@@ -397,6 +397,7 @@ pub fn set_vars_for_solver(
     let i_hp = model.layout.i_hp;
     let i_alpha_rti = model.layout.i_alpha_rti;
     let i_w_div_wc = model.layout.i_w_div_wc;
+    let i_j_rot = model.layout.i_j_rot;
 
     // Upstream runs `set1` on every zone (`solver_support.f90:1006-1014`, an
     // OpenMP loop with no early exit) and returns after the loop, so a zone
@@ -563,9 +564,9 @@ pub fn set_vars_for_solver(
                 }
                 fail!(format!("bad num for w at zone {k}"));
             }
-            let et = w_k * w_k;
-            model.aux.rsp.et_rsp[k] = et;
-            model.aux.etrb[k] = et;
+            // `s% w(k) = x(i_w)` (`star/private/solver_support.f90:1203-1207`).
+            model.aux.rsp.w[k] = w_k;
+            model.aux.etrb[k] = spyres_math::pow2(w_k);
         }
         if let Some(ihp) = i_hp {
             let hp_k = model.xh[h_base + ihp];
@@ -701,12 +702,29 @@ pub fn set_vars_for_solver(
             }
         }
 
-        // `if (do_j_rot)` (`star/private/solver_support.f90:1295-1306`) is
-        // unreachable: `i_j_rot > 0` needs `j_rot_flag`, which only
-        // `use_j_rot_flag_with_rotation` turns on
-        // (`star/private/set_flags.f90:648-715, 778-779`), an unsupported
-        // `&star_job` control that stops the run when an inlist sets it
-        // (#147).
+        // `if (do_j_rot) s% j_rot(k) = x(i_j_rot)` with its bad-number check
+        // (`star/private/solver_support.f90:1295-1306`).
+        if let Some(ij) = i_j_rot {
+            let j_k = model.xh[h_base + ij];
+            model.j_rot[k] = j_k;
+            if !j_k.is_finite() {
+                model.retry_message = String::from("bad num for j_rot");
+                if stop_for_bad_nums {
+                    println!(
+                        "{}",
+                        fmt2("set_vars_for_solver j_rot", k1, &[j_k])
+                    );
+                    return Err(fatal_bad_num_error(
+                        "set_vars_for_solver",
+                        format!("bad num for j_rot at zone {k}: {j_k}"),
+                    ));
+                }
+                if report_ierr {
+                    report_lines.push(fmt2("bad num j_rot", k1, &[j_k]));
+                }
+                fail!(format!("bad num for j_rot at zone {k}"));
+            }
+        }
 
         // `lnR` check (`solver_support.f90:1308-1323`).
         let lnr_k = model.xh[h_base + i_lnr];

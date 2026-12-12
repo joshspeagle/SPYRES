@@ -263,9 +263,10 @@ pub fn apply_extra_heat_controls(
     dt: f64,
     extras: &dyn crate::inlist::runner::StarExtras,
 ) -> Result<(), StarError> {
-    // `if (s% use_other_energy_implicit) return` (`star/private/evolve.f90:1641`)
-    // cannot be reached: `use_other_energy_implicit = .true.` is an
-    // unsupported control that stops the run when the inlist is read (#147).
+    // `if (s% use_other_energy_implicit) return` (`star/private/evolve.f90:1641`).
+    if model.controls.misc.use_other_energy_implicit {
+        return Ok(());
+    }
     let nz = model.nz;
     if model.aux.extra_heat.len() != nz {
         model.aux.extra_heat.resize(nz, 0.0);
@@ -545,10 +546,10 @@ pub fn apply_step_pre_physics_with_extras(
     // step, then `set_rotation_info(s, .false., ierr)` and
     // `set_vars_if_needed`. Neither sets `need_to_setvars`
     // (`star/private/hydro_rotation.f90:537-586`), so the structure solve
-    // starts from the variables of the last `set_vars`. `j_rot_flag` is not
-    // a supported control, so `.not. s% j_rot_flag` holds.
+    // starts from the variables of the last `set_vars`.
     if model.controls.rotation_flag
         && model.controls.mix_wind.premix_omega
+        && !model.controls.j_rot_flag
         && dt > 0.0
     {
         match crate::rotation::omega_mix::do_solve_omega_mix_with_extras(
@@ -854,6 +855,21 @@ fn finish_energy_conservation_with_totals(
     sh.total_extra_heating = total_extra_heating;
     sh.total_energy_sources_and_sinks = total_energy_sources_and_sinks;
     sh.error_in_energy_conservation = error_in_energy_conservation;
+    // `if (s% model_number == s% energy_conservation_dump_model_number
+    // .and. .not. s% doing_relax)`: upstream writes the energy budget to the
+    // terminal and stops with `mesa_error` (`star/private/evolve.f90:1380-1594`).
+    // The terminal lines are not reproduced.
+    if i64::try_from(model.model_number).is_ok_and(|n| {
+        n == model.controls.misc.energy_conservation_dump_model_number
+    }) && !model.aux.doing_relax
+    {
+        return Err(StarError::InvalidInput(format!(
+            "mesa_error: okay_energy_conservation: \
+             energy_conservation_dump_model_number = {} reached \
+             (star/private/evolve.f90:1380-1543)",
+            model.model_number
+        )));
+    }
     Ok(())
 }
 

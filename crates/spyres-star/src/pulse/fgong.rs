@@ -479,11 +479,7 @@ pub(crate) fn build_atm(
     // structure only for `atm_option = 'T_tau'`; any other option writes
     // its message and ends in `mesa_error`.
     if atm.atm_option != AtmOption::TTau {
-        let option = match atm.atm_option {
-            AtmOption::TTau => "T_tau",
-            AtmOption::Table => "table",
-            AtmOption::IrradiatedGrey => "irradiated_grey",
-        };
+        let option = atm.atm_option.as_str();
         println!(" Cannot create atm structure for atm_option: {option}");
         return Err(GyreDataError::Upstream(
             "mesa_error: cannot create atm structure for atm_option other \

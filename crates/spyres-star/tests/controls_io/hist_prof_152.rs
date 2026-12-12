@@ -652,3 +652,51 @@ fn every_star_test_suite_column_list_parses_with_upstream_token() {
     }
     assert!(parsed > 50, "parsed only {parsed} lists ({with_rates} with rates)");
 }
+
+/// The `star_lib.f90` history and profile query wrappers
+/// (`star/public/star_lib.f90:1786-1795, 2934-3061`).
+#[test]
+fn star_lib_history_and_profile_queries_forward_like_upstream() {
+    use spyres_star::state::star_lib_io::{
+        star_get_history_output, star_get_profile_output, star_history_specs,
+        star_history_values, val_for_profile,
+    };
+    let model = load_zams_hydro(1.0);
+    // `get_history_specs`: a region count item is a special case (-1), as
+    // is a name `do1_history_spec` rejects.
+    let specs = star_history_specs(
+        &model,
+        &["mixing_regions 2", "star_mass", "no_such_column", ""],
+        false,
+    );
+    assert!(specs[0].is_none() && specs[1].is_some());
+    assert!(specs[2].is_none() && specs[3].is_none());
+    let vals = star_history_values(&model, &specs).expect("history values");
+    assert!(vals[0].is_none() && vals[2].is_none());
+    let star_mass = vals[1].expect("star_mass").as_f64();
+    let got = star_get_history_output(&model, "star_mass", &[], &[])
+        .expect("star_mass output");
+    assert_eq!(got.to_bits(), star_mass.to_bits());
+    // Not a column and not in the history names: `ierr = 1`.
+    assert!(
+        star_get_history_output(&model, "no_such_column", &[], &[]).is_err()
+    );
+
+    let extras = spyres_star::io::profile::eval::ProfileEvalExtras::default();
+    let log_t = star_get_profile_output(&model, "logT", 1, &extras, &[], &[])
+        .expect("logT at k = 1");
+    assert_eq!(
+        log_t.to_bits(),
+        (model.ln_t[0] / spyres_const::LN10).to_bits()
+    );
+    assert!(star_get_profile_output(
+        &model,
+        "no_such_col",
+        1,
+        &extras,
+        &[],
+        &[]
+    )
+    .is_err());
+    assert!(val_for_profile(&model, usize::MAX, 1, &extras).is_err());
+}

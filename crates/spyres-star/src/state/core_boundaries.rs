@@ -420,7 +420,12 @@ pub fn get_info_at_q(model: &StarModel, bdy_q: f64) -> CoreBoundaryInfo {
 /// (`do_one_utils.f90:1101-1121`). Called at every `do_report` site, after
 /// `set_phot_info`.
 pub fn store_report_core_info(model: &mut StarModel) {
+    // `s% star_mass = mstar/Msun` (`star/private/report.f90:230-231`), set
+    // by `do_report` before `get_core_info`.
+    model.aux.step_hist.report_star_mass = model.mstar / spyres_const::M_SUN;
     let cores = compute_core_masses(model);
+    model.aux.step_hist.he_core_mass = cores.he_core_mass;
+    model.aux.step_hist.co_core_mass = cores.co_core_mass;
     model.aux.step_hist.core_infall_rebound_cms =
         crate::evolve::core_masses::eval_core_infall_and_rebound_cms(
             model, &cores,

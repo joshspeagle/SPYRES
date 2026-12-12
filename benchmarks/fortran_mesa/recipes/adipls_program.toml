@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 measurement recipe (#171).
+
+schema_version = 1
+
+[recipe]
+id = "adipls_program"
+kind = "suite"
+description = "The standalone ADIPLS program adipls.c.d.x of MESA 26.4.1 (program runadi, adipls/adipack.c/adipls/main.c.d.f: setups_adi, then adipls with i_paramset = 0 and i_inout = 1) on MESA's own ADIPLS test (adipls/test/mkx): fgong-amdl.d makes amdl.mesa from Gemma.fgong, get-input prunes adipls.c.in, and the program runs on the pruned input with its standard output kept as stdout.txt. Kept: the model and input, standard output, ttt.adipls.prt (istdpr = 9), fort.9 ('Change istdpr' written to unit 9 before it is opened), agsm.mesa, ttt.adipls.ssm and adipls-status.log. Word 7 of every ttt.adipls.ssm record is an unset stack word that differs between runs (adipls_ssm_word7, #1654); every other byte is the same over repeated runs."
+modules = ["adipls"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "ADIPLS and main program: -std=legacy -w (no optimization flag, no -fno-sign-zero; adipls/make/makefile_adipls:77-80)"
+workdir = "benchmarks/fortran_mesa/adipls_program"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/adipls_program/run_program.sh",
+]
+upstream_inputs = [
+  "adipls/adipack.c/adipls/adipls.c.d.x",
+  "adipls/adipack.c/bin/fgong-amdl.d",
+  "adipls/adipack.c/bin/get-input",
+  "adipls/test/Gemma.fgong",
+  "adipls/test/adipls.c.in",
+]
+commands = [
+  "bash run_program.sh",
+  "cp \"${SCRATCH_DIR}\"/amdl.mesa \"${SCRATCH_DIR}\"/adipls.c.pruned.in \"${SCRATCH_DIR}\"/stdout.txt \"${SCRATCH_DIR}\"/ttt.adipls.prt \"${SCRATCH_DIR}\"/fort.9 \"${SCRATCH_DIR}\"/agsm.mesa \"${SCRATCH_DIR}\"/ttt.adipls.ssm \"${SCRATCH_DIR}\"/adipls-status.log .",
+]
+outputs = [
+  "benchmarks/fortran_mesa/adipls_program/amdl.mesa",
+  "benchmarks/fortran_mesa/adipls_program/adipls.c.pruned.in",
+  "benchmarks/fortran_mesa/adipls_program/stdout.txt",
+  "benchmarks/fortran_mesa/adipls_program/ttt.adipls.prt",
+  "benchmarks/fortran_mesa/adipls_program/fort.9",
+  "benchmarks/fortran_mesa/adipls_program/agsm.mesa",
+  "benchmarks/fortran_mesa/adipls_program/ttt.adipls.ssm",
+  "benchmarks/fortran_mesa/adipls_program/adipls-status.log",
+]

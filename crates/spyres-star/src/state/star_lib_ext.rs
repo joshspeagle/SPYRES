@@ -304,6 +304,30 @@ pub fn star_set_j_rot_flag(
     set_j_rot_flag(model, state, j_rot_flag)
 }
 
+/// `star_set_RSP2_flag` (`star/public/star_lib.f90:831-840`): forwards to
+/// `set_RSP2_flag` (`star/private/set_flags.f90:324-473`).
+///
+/// # Errors
+/// As `set_RSP2_flag`, including `'set_rsp2_flag true requires mlt_vc'`.
+pub fn star_set_rsp2_flag(
+    model: &mut StarModel,
+    rsp2_flag: bool,
+) -> Result<(), StarError> {
+    crate::init::job_flags::set_rsp2_flag(model, rsp2_flag)
+}
+
+/// `star_set_RSP_flag` (`star/public/star_lib.f90:843-849`): forwards to
+/// `set_RSP_flag` (`star/private/set_flags.f90:476-575`).
+///
+/// # Errors
+/// As `set_RSP_flag`.
+pub fn star_set_rsp_flag(
+    model: &mut StarModel,
+    rsp_flag: bool,
+) -> Result<(), StarError> {
+    crate::init::job_flags::set_rsp_flag(model, rsp_flag)
+}
+
 /// Remeshes `model` for TDC pulsation modeling (`remesh_for_TDC_pulsation`
 /// in `star/public/star_lib.f90:821-829`), a forward to
 /// `set_TDC_to_RSP2_mesh` (`star/private/set_flags.f90:291-322`).
@@ -710,6 +734,7 @@ pub fn star_interp_xa_to_pt(
 #[must_use]
 pub const fn get_result_reason(model: &StarModel) -> i32 {
     match model.aux.step_hist.result_reason {
+        ResultReason::Unset => 0,
         ResultReason::Normal => 1,
         ResultReason::DtIsZero => 2,
         ResultReason::NonzeroIerr => 3,
@@ -1358,7 +1383,8 @@ mod tests {
         assert!((get_dt_next(&m) - 1234.0).abs() < 1.0e-12);
         assert_eq!(star_zones(&m), 6);
         assert_eq!(get_model_number(&m), 42);
-        assert_eq!(get_result_reason(&m), 1);
+        // A new star's `result_reason = 0` (`star/private/init.f90:755`).
+        assert_eq!(get_result_reason(&m), 0);
         assert!(is_included_in_net(&m, h1).expect("h1 included"));
         assert!(!is_included_in_net(&m, fe56).expect("fe56 absent"));
         assert!(is_included_in_net(&m, 0).is_err());

@@ -1147,6 +1147,9 @@ pub fn cooling_time_scale(model: &StarModel, k: usize) -> f64 {
 /// (`get_w`, `star/private/auto_diff_support.f90:415-419`).
 #[must_use]
 pub fn get_w(model: &StarModel, k: usize) -> f64 {
+    if model.layout.i_w.is_some() {
+        return model.aux.rsp.w[k];
+    }
     spyres_autodiff::f_max_mesa(0.0, get_etrb(model, k)).sqrt()
 }
 
@@ -1156,7 +1159,7 @@ pub fn get_w(model: &StarModel, k: usize) -> f64 {
 pub fn get_etrb(model: &StarModel, k: usize) -> f64 {
     // Both arrays are sized to `nz` with the zones (`HydroAux::resize`).
     if model.layout.i_w.is_some() {
-        model.aux.rsp.et_rsp[k]
+        spyres_math::pow2(model.aux.rsp.w[k])
     } else {
         model.aux.etrb[k]
     }

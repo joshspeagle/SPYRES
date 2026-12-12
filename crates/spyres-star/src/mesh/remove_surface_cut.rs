@@ -93,11 +93,9 @@ fn do_remove_surface_prune(
     let rmid = model.rmid[skip];
     let lmid = 0.5 * (model.lum[skip] + model.lum[skip + 1]);
     let t_surf = model.t[skip];
-    // Upstream stores `Tsurf_factor` and `force_Tsurf_factor` here and
-    // `force_tau_factor` under `use_momentum_outer_bc`
-    // (`star/private/remove_shells.f90:1124-1135`); those fields are not yet
-    // exposed on `StarModel` / `StarControls`.
-    let _tsurf_factor = if lmid > 0.0 {
+    // `Tsurf_factor` and `force_Tsurf_factor`
+    // (`star/private/remove_shells.f90:1124-1130`).
+    let tsurf_factor = if lmid > 0.0 {
         let t_black_body =
             spyres_math::pow(lmid / (PI4 * rmid * rmid * BOLTZ_SIGMA), 0.25);
         t_surf / t_black_body
@@ -108,8 +106,12 @@ fn do_remove_surface_prune(
     let nz_new = nz_old - skip;
     do_prune_mesh_surface(model, nz_new)?;
 
+    model.controls.misc.tsurf_factor = tsurf_factor;
+    model.aux.step_hist.force_tsurf_factor = tsurf_factor;
+    // `star/private/remove_shells.f90:1132-1135`.
     if model.controls.use_momentum_outer_bc {
         model.controls.tau_factor = tau_factor_new;
+        model.aux.step_hist.force_tau_factor = tau_factor_new;
     }
 
     model.aux.need_to_setvars = true;
@@ -331,6 +333,8 @@ pub fn do_relax_to_star_cut(
     // (`init_model.f90:102-103`, `alloc.f90:486-489`).
     new.aux.remesh_omega_storage =
         std::mem::take(&mut model.aux.remesh_omega_storage);
+    new.aux.remesh_omega_storage.zero_when_allocate =
+        new.controls.mix_wind.zero_when_allocate;
     new.aux.remesh_omega_storage.mark_fresh_load(0, new.nz);
     // `s% gradT_excess_alpha` and `s% gradT_excess_alpha_old` are set to 0
     // only when the star is allocated (`star/private/init.f90:701-702`, in

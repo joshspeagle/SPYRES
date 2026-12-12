@@ -249,6 +249,16 @@ impl StarLogsWriter {
             write_profiles_override,
             photo_filenames: Default::default(),
         };
+        if model.job.profile_starting_model && model.aux.restart_photo.is_none() {
+            // `write(*, '(a, i12)') 'save profile for model number ',
+            // s% model_number` (`star/job/run_star_support.f90:484`), before
+            // `save_profile`, which writes nothing without
+            // `write_profiles_flag`.
+            println!(
+                "save profile for model number {:>12}",
+                model.model_number
+            );
+        }
         if model.job.profile_starting_model
             && write_profs
             && model.aux.restart_photo.is_none()
@@ -279,6 +289,43 @@ impl StarLogsWriter {
             out.note_profile_saved(model);
         }
         Ok(out)
+    }
+
+    /// `save_profile(id, priority, ierr)` (`star/public/star_lib.f90:
+    /// 1731-1745`) outside the step cadence: sets
+    /// `save_profiles_model_priority` and runs `do_save_profiles`
+    /// (`star/private/profile.f90:944-1021`), which zeroes `v`, `u` and
+    /// `omega` when their flags are off and does nothing without
+    /// `write_profiles_flag`. A stage run with profiles turned off writes
+    /// none.
+    ///
+    /// # Errors
+    /// As [`ProfilesIndex::do_save_profiles`] and the extra-column hooks.
+    pub(crate) fn save_profile_now(
+        &mut self,
+        model: &mut StarModel,
+        extra_header_items: &[(String, f64)],
+        extra_cols: &[(String, Vec<f64>)],
+        priority: i32,
+    ) -> Result<(), StarError> {
+        if self.write_profiles_override == Some(false) {
+            return Ok(());
+        }
+        model.aux.step_hist.save_profiles_model_priority = priority;
+        let ctx = StepReportContext::compute_checked(model)?;
+        let saved = self.profiles_index.do_save_profiles(
+            model,
+            &self.profile_specs,
+            &ctx,
+            &self.log_dir,
+            extra_header_items,
+            extra_cols,
+            &ProfileEvalExtras::default(),
+        )?;
+        if saved.is_some() {
+            self.note_profile_saved(model);
+        }
+        Ok(())
     }
 
     /// Updates the photo's filename words after `do_save_profiles` wrote the

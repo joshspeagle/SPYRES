@@ -312,8 +312,13 @@ pub fn get_atm_tau_base(controls: &StarControls) -> Result<f64, StarError> {
                 ))
             })
         }
-        // 'irradiated_grey' (`atm_support.f90:201-204`).
-        AtmOption::IrradiatedGrey => Ok(2.0 / 3.0),
+        // 'irradiated_grey' (`atm_support.f90:201-204`), and the default
+        // branch every other option takes (`:205-209`).
+        AtmOption::IrradiatedGrey
+        | AtmOption::FixedTeff
+        | AtmOption::FixedTsurf
+        | AtmOption::FixedPsurf
+        | AtmOption::FixedPsurfAndTsurf => Ok(2.0 / 3.0),
     }
 }
 
@@ -489,10 +494,11 @@ pub fn get_surf_pt(model: &mut StarModel, teff: f64) -> Result<(), StarError> {
 ///
 /// # Errors
 /// `mesa_error` for a bad `tau_surf` (`:828-834`), and the [`get_atm_pt`]
-/// error after upstream's `report_ierr` lines (`:967-977`). `atm_option`
-/// values other than `'T_tau'`, `'table'` and `'irradiated_grey'` cannot be
-/// set (the `fixed_*` options are not ported, and the deprecated options
-/// stop in `get_legacy`, `star/private/atm_support.f90:891-998`).
+/// error after upstream's `report_ierr` lines (`:967-977`). The `fixed_*`
+/// atmospheres are evaluated here (`:862-950`) with the `Pextra` term
+/// (`:988-1013`); for `'fixed_Psurf'` an `L_surf < 0` fails. The deprecated
+/// `atm_option` values cannot be set (they stop in `get_legacy`,
+/// `star/private/atm_support.f90:891-998`).
 pub fn get_surf_pt_args(
     model: &mut StarModel,
     teff: f64,
@@ -536,27 +542,70 @@ pub fn get_surf_pt_args(
         });
     }
 
-    get_atm_pt(
-        model,
-        tau_surf,
-        l_surf,
-        r_surf,
-        m_surf,
-        cgrav,
-        skip_partials,
-        teff,
-    )
-    .inspect_err(|_| {
-        if model.controls.output.report_ierr {
-            println!("{}", fmt1("tau_surf", &[tau_surf]));
-            println!("{}", fmt1("L_surf", &[l_surf]));
-            println!("{}", fmt1("R_surf", &[r_surf]));
-            println!("{}", fmt1("Teff", &[teff]));
-            println!("{}", fmt1("s% m(1)", &[m_surf]));
-            println!("{}", fmt1("s% cgrav(1)", &[cgrav]));
-            println!(" failed in get_atm_PT");
+    // The trivial `fixed_*` atmospheres first, then everything else
+    // through `get_atm_PT` (`star/private/hydro_vars.f90:862-987`).
+    let atm_option = model.controls.atm_option;
+    let mut sp = if atm_option.is_fixed() {
+        fixed_atm_surf_pt(
+            model,
+            atm_option,
+            tau_surf,
+            l_surf,
+            r_surf,
+            skip_partials,
+        )?
+    } else {
+        get_atm_pt(
+            model,
+            tau_surf,
+            l_surf,
+            r_surf,
+            m_surf,
+            cgrav,
+            skip_partials,
+            teff,
+        )
+        .inspect_err(|_| {
+            if model.controls.output.report_ierr {
+                println!("{}", fmt1("tau_surf", &[tau_surf]));
+                println!("{}", fmt1("L_surf", &[l_surf]));
+                println!("{}", fmt1("R_surf", &[r_surf]));
+                println!("{}", fmt1("Teff", &[teff]));
+                println!("{}", fmt1("s% m(1)", &[m_surf]));
+                println!("{}", fmt1("s% cgrav(1)", &[cgrav]));
+                println!(" failed in get_atm_PT");
+            }
+        })?
+    };
+    // `if using fixed surface, calculate Pextra`
+    // (`star/private/hydro_vars.f90:988-1013`).
+    if atm_option.is_fixed() && model.controls.pextra_factor != 0.0 {
+        let kap_surf = model.opacity[0];
+        let p_surf_atm = spyres_math::exp(sp.ln_p);
+        let pextra = model.controls.pextra_factor
+            * (kap_surf / tau_surf)
+            * (l_surf / m_surf)
+            / (6.0 * spyres_const::PI * spyres_const::CLIGHT * cgrav);
+        let p_surf = p_surf_atm + pextra;
+        if p_surf < 1e-50 {
+            sp.ln_p = -50.0 * LN10;
+            if !skip_partials {
+                sp.dlnp_dl = 0.0;
+                sp.dlnp_dlnr = 0.0;
+                sp.dlnp_dlnm = 0.0;
+                sp.dlnp_dlnkap = 0.0;
+            }
+        } else {
+            sp.ln_p = spyres_math::log(p_surf);
+            if !skip_partials {
+                sp.dlnp_dl = sp.dlnp_dl * p_surf_atm / p_surf;
+                sp.dlnp_dlnr = sp.dlnp_dlnr * p_surf_atm / p_surf;
+                sp.dlnp_dlnm = sp.dlnp_dlnm * p_surf_atm / p_surf;
+                sp.dlnp_dlnkap = sp.dlnp_dlnkap * p_surf_atm / p_surf;
+            }
         }
-    })
+    }
+    Ok(sp)
 }
 
 /// The output check of `get_surf_PT`
@@ -580,11 +629,7 @@ pub fn check_surf_pt_outputs(
     println!("{}", fmt1("bad outputs in get_surf_PT", &[]));
     println!("{}", fmt1("lnT_surf", &[sp.ln_t]));
     println!("{}", fmt1("lnP_surf", &[sp.ln_p]));
-    let atm_option = match model.controls.atm_option {
-        AtmOption::TTau => "T_tau",
-        AtmOption::Table => "table",
-        AtmOption::IrradiatedGrey => "irradiated_grey",
-    };
+    let atm_option = model.controls.atm_option.as_str();
     println!(" atm_option = {atm_option}");
     let msg = format!(
         "bad surf PT in get_surf_PT: lnT={}, lnP={}",
@@ -644,7 +689,109 @@ pub fn get_atm_pt(
         AtmOption::IrradiatedGrey => {
             eval_irradiated_surf(model, skip_partials, l, r, m, cgrav)
         }
+        // `case default: call get_legacy`, which writes 'Unknown value for
+        // atm_option' and stops (`star/private/atm_support.f90:96-102,
+        // 984-994`).
+        AtmOption::FixedTeff
+        | AtmOption::FixedTsurf
+        | AtmOption::FixedPsurf
+        | AtmOption::FixedPsurfAndTsurf => {
+            println!(
+                " Unknown value for atm_option: {}",
+                model.controls.atm_option.as_str()
+            );
+            Err(StarError::InvalidInput(String::from(
+                "mesa_error: Please amend your inlist file to correct this \
+                 problem (get_legacy, star/private/atm_support.f90:984-994)",
+            )))
+        }
     }
+}
+
+/// The trivial-atmosphere branches of `get_surf_PT`
+/// (`star/private/hydro_vars.f90:862-950`), with every partial zero except
+/// `dlnT_dlnR` and `dlnT_dL` of `'fixed_Psurf'` at `R_surf > 0`. As upstream,
+/// `'fixed_Teff'` and `'fixed_Tsurf'` store `Radiation_Pressure(T_surf)`,
+/// a pressure, as `lnP_surf` (`:875, 892`).
+///
+/// # Errors
+/// Returns [`StarError::MicrophysicsError`] for `'fixed_Psurf'` with
+/// `L_surf < 0` (retry message `'L_surf < 0'`, `:902-910`); with
+/// `stop_for_bad_nums` that is a stop.
+fn fixed_atm_surf_pt(
+    model: &mut StarModel,
+    atm_option: AtmOption,
+    tau_surf: f64,
+    l_surf: f64,
+    r_surf: f64,
+    skip_partials: bool,
+) -> Result<SurfPt, StarError> {
+    use spyres_math::{log, pow, safe_log};
+    let misc = &model.controls.misc;
+    let mut sp = SurfPt::default();
+    match atm_option {
+        AtmOption::FixedTeff => {
+            let teff = misc.atm_fixed_teff;
+            let teff4 = teff * teff * teff * teff;
+            let t_surf = pow(3.0 / 4.0 * teff4 * (tau_surf + 2.0 / 3.0), 0.25);
+            sp.ln_t = log(t_surf);
+            sp.ln_p = spyres_eos::radiation_pressure(t_surf);
+        }
+        AtmOption::FixedTsurf => {
+            let t_surf = misc.atm_fixed_tsurf;
+            sp.ln_t = log(t_surf);
+            sp.ln_p = spyres_eos::radiation_pressure(t_surf);
+        }
+        AtmOption::FixedPsurf => {
+            if l_surf < 0.0 {
+                model.retry_message = String::from("L_surf < 0");
+                let msg = format!(
+                    "get_surf_PT: L_surf <= 0 (model {}, L_surf = {l_surf})",
+                    model.model_number
+                );
+                if model.controls.stop_for_bad_nums {
+                    return Err(crate::solver::support::fatal_bad_num_error(
+                        "get_surf_PT",
+                        msg,
+                    ));
+                }
+                return Err(StarError::MicrophysicsError(msg));
+            }
+            let misc = &model.controls.misc;
+            sp.ln_p = safe_log(misc.atm_fixed_psurf);
+            if r_surf <= 0.0 {
+                sp.ln_t = 0.0;
+            } else {
+                let teff = pow(
+                    l_surf
+                        / (4.0
+                            * spyres_const::PI
+                            * r_surf
+                            * r_surf
+                            * BOLTZ_SIGMA),
+                    0.25,
+                );
+                let t_surf4 =
+                    3e0 / 4e0 * pow(teff, 4.0) * (tau_surf + 2.0 / 3.0);
+                let t_surf = pow(t_surf4, 0.25);
+                sp.ln_t = log(t_surf);
+                if !skip_partials {
+                    sp.dlnt_dlnr = -0.5;
+                    sp.dlnt_dl = 1.0 / (4.0 * l_surf);
+                }
+            }
+        }
+        AtmOption::FixedPsurfAndTsurf => {
+            sp.ln_p = safe_log(misc.atm_fixed_psurf);
+            sp.ln_t = log(misc.atm_fixed_tsurf);
+        }
+        AtmOption::TTau | AtmOption::Table | AtmOption::IrradiatedGrey => {
+            return Err(StarError::InvalidInput(String::from(
+                "fixed_atm_surf_pt: atm_option is not a fixed_* option",
+            )));
+        }
+    }
+    Ok(sp)
 }
 
 /// `get_table` (`star/private/atm_support.f90:430-689`): blends the

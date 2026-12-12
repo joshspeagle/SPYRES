@@ -902,6 +902,20 @@ fn run_struct_burn_mix_core(
     model.surf_lns = model.ln_s.first().copied().unwrap_or(0.0);
     model.num_surf_revisions = 0;
 
+    // `star/private/struct_burn_mix.f90:154-160` (`xh(i_j_rot,:)` is packed
+    // from `j_rot` in `save_start_values`).
+    if model.controls.j_rot_flag {
+        let nz = model.nz;
+        model.aux.j_rot_start = model.j_rot[..nz].to_vec();
+        model.aux.i_rot_start = model.aux.i_rot[..nz].to_vec();
+        // `dot_product(abs(s% j_rot(:s% nz)),s% dm_bar(:s% nz))`.
+        let mut total = 0.0_f64;
+        for k in 0..nz {
+            total += model.j_rot[k].abs() * model.dm_bar[k];
+        }
+        model.aux.total_abs_angular_momentum = total;
+    }
+
     if let Err(e) = model.save_start_values() {
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);

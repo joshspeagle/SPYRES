@@ -115,9 +115,8 @@ fn get_cell_energies(
     };
     let ie = model.energy[k0] * dm;
     let etrb = if model.controls.rsp2_flag {
-        // `Etrb = pow2(s% w(k))*dm` (`star/private/adjust_mesh_split_merge.f90:763`);
-        // `aux.rsp.et_rsp` stores `pow2(w)`.
-        model.aux.rsp.et_rsp[k0] * dm
+        // `Etrb = pow2(s% w(k))*dm` (`star/private/adjust_mesh_split_merge.f90:763`).
+        spyres_math::pow2(model.aux.rsp.w[k0]) * dm
     } else {
         0.0
     };
@@ -649,9 +648,8 @@ fn do_merge(
         // `s% w(i) = sqrt(cell_etrb/dm)` (`star/private/adjust_mesh_split_merge.f90:618`).
         let cell_etrb = etrb_i + etrb_ip;
         let wk = (cell_etrb / dm).sqrt();
-        let et = wk * wk;
-        model.aux.rsp.et_rsp[i0] = et;
-        model.aux.etrb[i0] = et;
+        model.aux.rsp.w[i0] = wk;
+        model.aux.etrb[i0] = spyres_math::pow2(wk);
     }
 
     if model.controls.rotation_flag {
@@ -699,6 +697,7 @@ fn do_merge(
         &mut model.aux.fp_rot,
         &mut model.aux.ft_rot,
         &mut model.aux.rsp.et_rsp,
+        &mut model.aux.rsp.w,
         // With `RSP_flag` the `xh` rows `i_erad_RSP` and `i_Fr_RSP` move
         // with the cells too (`star/private/alloc.f90:2337-2341`).
         &mut model.aux.rsp.erad_rsp,
@@ -806,7 +805,8 @@ fn do_split(
     };
     let energy = model.energy[i0];
     let etrb = if model.controls.rsp2_flag {
-        model.aux.rsp.et_rsp[i0]
+        // `etrb = pow2(s% w(i))` (`adjust_mesh_split_merge.f90:916`).
+        spyres_math::pow2(model.aux.rsp.w[i0])
     } else {
         0.0
     };
@@ -861,9 +861,10 @@ fn do_split(
     };
     let grad_etrb = if model.controls.rsp2_flag {
         get1_grad(
-            model.aux.rsp.et_rsp[il0],
-            model.aux.rsp.et_rsp[ic0],
-            model.aux.rsp.et_rsp[ir0],
+            // `adjust_mesh_split_merge.f90:972-975`.
+            spyres_math::pow2(model.aux.rsp.w[il0]),
+            spyres_math::pow2(model.aux.rsp.w[ic0]),
+            spyres_math::pow2(model.aux.rsp.w[ir0]),
             d_left,
             d_cntr,
             d_rght,
@@ -950,6 +951,7 @@ fn do_split(
             &mut model.aux.fp_rot,
             &mut model.aux.ft_rot,
             &mut model.aux.rsp.et_rsp,
+            &mut model.aux.rsp.w,
             &mut model.aux.rsp.erad_rsp,
             &mut model.aux.rsp.fr_rsp,
             &mut model.aux.etrb,
@@ -1018,10 +1020,10 @@ fn do_split(
         // `maxsd %xmm3(=0.0), %xmm0(=etrb_R)` and `%xmm1(=etrb_L)`).
         let wr = spyres_autodiff::f_max_mesa(etrb_r, 0.0).sqrt();
         let wl = spyres_autodiff::f_max_mesa(etrb_l, 0.0).sqrt();
-        model.aux.rsp.et_rsp[i0] = wr * wr;
-        model.aux.rsp.et_rsp[ip0] = wl * wl;
-        model.aux.etrb[i0] = model.aux.rsp.et_rsp[i0];
-        model.aux.etrb[ip0] = model.aux.rsp.et_rsp[ip0];
+        model.aux.rsp.w[i0] = wr;
+        model.aux.rsp.w[ip0] = wl;
+        model.aux.etrb[i0] = spyres_math::pow2(wr);
+        model.aux.etrb[ip0] = spyres_math::pow2(wl);
     }
 
     if model.controls.u_flag {
@@ -1289,6 +1291,8 @@ pub(crate) fn remesh_split_merge_with(
     // The star's own storage then holds `omega(1:nz)` and, past it, what
     // an earlier larger mesh left (`#796`).
     let nz_start = model.nz;
+    model.aux.remesh_omega_storage.zero_when_allocate =
+        model.controls.mix_wind.zero_when_allocate;
     model
         .aux
         .remesh_omega_storage

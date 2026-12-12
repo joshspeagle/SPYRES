@@ -2235,6 +2235,8 @@ pub(crate) fn set_hydro_vars_with_skips(
     skip_net_jacobian: bool,
     skips: SetHydroVarsSkips,
 ) -> Result<(), StarError> {
+    // `xa` must follow the star's net (`star/private/net.f90:589-691`).
+    crate::micro::micro::check_xa_follows_net(model)?;
     // Match `update_vars` -> `unpack_xh` -> `set_qs`
     // (`star/private/hydro_vars.f90:225-226, 359-366` and
     // `star/private/star_utils.f90:712-752`): rebuild `q` from `dq` via
@@ -2242,7 +2244,7 @@ pub(crate) fn set_hydro_vars_with_skips(
     // `eval_or_restore` invokes `set_m_and_dm` and `set_m_grav_and_grav`
     // (critical after `do_adjust_mass` sets `q = 1 - sumdq`).
     if model.nz > 0 && !model.controls.rsp_flag {
-        model.set_qs();
+        model.set_qs()?;
     }
     if skips.reset_starting_vectors {
         fill_reset_starting_vectors(model);
@@ -2367,7 +2369,15 @@ pub(crate) fn set_hydro_vars_with_skips(
                 }
             }
         }
-        if model.controls.mix_wind.use_t_tau_gradr_factor {
+        // `star/private/hydro_vars.f90:582-600`.
+        if model.controls.misc.use_other_gradr_factor {
+            match model.aux.other_gradr_factor.clone() {
+                Some(hook) => hook.apply(model)?,
+                // `null_other_gradr_factor`
+                // (`star/other/other_gradr_factor.f90:30-42`).
+                None => model.aux.mixing.gradr_factor[..nz].fill(1.0),
+            }
+        } else if model.controls.mix_wind.use_t_tau_gradr_factor {
             let t_tau_id = model.controls.atm_t_tau_relation.id();
             for k in 0..nz {
                 let dq = spyres_atm::eval_t_tau_dq_dtau(t_tau_id, model.tau[k])
@@ -2411,6 +2421,11 @@ pub(crate) fn set_hydro_vars_with_skips(
             skip_set_cz_bdy_mass,
         )?;
     }
+    // `if (s% j_rot_flag) call compute_j_fluxes_and_extra_jdot(s% id, ierr)`
+    // (`star/private/hydro_vars.f90:633-638`).
+    if model.controls.j_rot_flag {
+        compute_j_fluxes(model)?;
+    }
     // `set_hydro_vars` does not evaluate the surface boundary condition:
     // `get_surf_PT` runs in `PT_eqns_surf` on every evaluation of the
     // equations (`star/private/hydro_eqns.f90:838`), here
@@ -2423,6 +2438,44 @@ pub(crate) fn set_hydro_vars_with_skips(
     // `set_vars` does not evaluate `eps_grav` (`hydro_energy.f90:389-418`) or
     // `do_uface_and_Pface` (`hydro_eqns.f90:86`, `eval_equ_for_solver`).
     Ok(())
+}
+
+/// `compute_j_fluxes_and_extra_jdot` from `set_hydro_vars`
+/// (`star/private/hydro_rotation.f90:808-872`), storing `j_flux(1:nz)` in
+/// the 33-slot layout the `dj_rot_dt` equation reads. Upstream writes
+/// `'failed in compute_j_fluxes'` on an error (`hydro_vars.f90:635-637`).
+///
+/// # Errors
+/// [`StarError::InvalidInput`] with `use_other_torque`: the `other_torque`
+/// hook is called from the case's extras, which `set_vars` does not
+/// receive. Otherwise the errors of the flux evaluation and of a
+/// `binary_other_torque` hook.
+fn compute_j_fluxes(model: &mut StarModel) -> Result<(), StarError> {
+    if model.controls.use_other_torque {
+        return Err(StarError::InvalidInput(String::from(
+            "j_rot_flag with use_other_torque: set_hydro_vars calls \
+             other_torque through compute_j_fluxes_and_extra_jdot \
+             (star/private/hydro_rotation.f90:826-833), and SPYRES's \
+             set_vars does not receive the case's extras",
+        )));
+    }
+    let mut extras = crate::inlist::runner::DefaultStarExtras;
+    match crate::rotation::unwired::compute_j_fluxes_and_extra_jdot(
+        model,
+        &mut extras,
+    ) {
+        Ok(j_flux) => {
+            model.aux.j_flux = j_flux
+                .iter()
+                .map(crate::rotation::unwired::jflux_to_star33)
+                .collect();
+            Ok(())
+        }
+        Err(e) => {
+            println!(" failed in compute_j_fluxes");
+            Err(e)
+        }
+    }
 }
 
 #[cfg(test)]

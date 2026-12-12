@@ -214,10 +214,24 @@ struct AdiplsFiles {
     istdpr: i32,
     /// `init` of `setlog` (`data init/1/`, `adipls.c.d.f:2133`).
     setlog_init: bool,
+    /// `imldsp`, the model unit `readml` last opened (`data imldsp/-1/`,
+    /// `adipls.c.d.f:109-112`).
+    imldsp: i32,
 }
 
 impl AdiplsFiles {
     fn new(input: &AdiplsInput, dir: PathBuf) -> Self {
+        Self::with_paramset(input, dir, 1)
+    }
+
+    /// The file state after `setups_adi` and the parameter-reading part of
+    /// `adipls(i_paramset, ...)`: `1` for astero's setup call, `0` for the
+    /// standalone program, which goes on to label 10000 in the same call.
+    fn with_paramset(
+        input: &AdiplsInput,
+        dir: PathBuf,
+        i_paramset: i32,
+    ) -> Self {
         let mut io = AdiplsIo::new(dir);
         // `setups_adi`, then the parameter call, which runs `ofiles`
         // (`adipls.c.d.f:1065`) and leaves `istdpr` as the parameter input
@@ -225,7 +239,7 @@ impl AdiplsFiles {
         // 6` (`astero/private/adipls_support.f90:441-448`).
         let ((res, istdpr), setup_records) =
             print::with_print(ISTDPR_DEF, ISTDPR_DEF, || {
-                let r = echo::parameter_call(input, &mut io.cofile);
+                let r = echo::parameter_call(input, &mut io.cofile, i_paramset);
                 (r, print::istdpr())
             });
         let ofiles_err = res.err().map(|e| e.to_string());
@@ -242,6 +256,7 @@ impl AdiplsFiles {
             setlog_init: true,
             istdou: ISTDPR_DEF,
             istdpr,
+            imldsp: -1,
         }
     }
 
@@ -250,6 +265,39 @@ impl AdiplsFiles {
         let mut f = Self::new(input, dir);
         f.setup_records.clear();
         f
+    }
+}
+
+/// Where the model of a call comes from: the `i_inout` argument of
+/// `adipls` (`adipls.c.d.f:14-18, 1535-1575`).
+enum ModelSource<'a> {
+    /// `i_inout = 0`, the library call: the model arguments, set up by
+    /// `res_adimod`.
+    Args {
+        x: &'a [f64],
+        aa: &'a AmdlAa,
+        data: [f64; 8],
+    },
+    /// `i_inout = 1` with `i_paramset = 0`, the standalone program
+    /// `adipls.c.d.x`: `readml` on unit `imlds`. `next` is the line of
+    /// standard input after the parameter set, `None` at end of file.
+    File { next: Option<&'a str> },
+}
+
+impl ModelSource<'_> {
+    /// Whether this is the standalone program (`i_paramset = 0`).
+    const fn is_program(&self) -> bool {
+        matches!(self, Self::File { .. })
+    }
+
+    /// `go to 6` of the standalone program and the end of file at label
+    /// 85 (`adipls.c.d.f:1072-1098, 2013-2017`), returning `ierr_param`; a
+    /// library call goes to label 90 with `ierr_param = 0` as before.
+    fn label_6_again(&self, cntrd_raw: &str) -> Result<i32, AdiplsError> {
+        match self {
+            Self::Args { .. } => Ok(0),
+            Self::File { next } => echo::label_6_again(cntrd_raw, *next),
+        }
     }
 }
 
@@ -368,9 +416,10 @@ impl AdiplsSolver {
             .set_dir(dir);
     }
 
-    /// `istdpr` handling at label 10000 (`adipls.c.d.f:1255-1262`), library
-    /// call (`i_paramset = 1`, `out_stat = 'ut'`, `:1247-1253`).
-    fn open_istdpr(&self) -> Result<(), AdiplsError> {
+    /// `istdpr` handling at label 10000 (`adipls.c.d.f:1255-1262`) with
+    /// `out_stat` `'ut'` for a library call (`i_paramset = 1`) and `'u'`
+    /// for the standalone program (`i_paramset = 0`, `:1247-1253`).
+    fn open_istdpr(&self, out_stat: &str) -> Result<(), AdiplsError> {
         let mut f = self.files.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(e) = &f.ofiles_err {
             return Err(AdiplsError::Solver {
@@ -384,7 +433,7 @@ impl AdiplsSolver {
             print::wfmt(istdpr, "(//' Change istdpr to',i3)", &[fi(istdpr)])?;
             let nstdpr = f.io.cofile.stfile(istdpr);
             let mut idp = f.istdpp;
-            f.io.openfc(istdpr, &mut idp, "ut", "f")?;
+            f.io.openfc(istdpr, &mut idp, out_stat, "f")?;
             f.istdpp = idp;
             let Some(nstdpr) = nstdpr else {
                 // `openfc` stops first for an unlisted unit.
@@ -532,12 +581,13 @@ impl AdiplsSolver {
     }
 
     /// The opens of `adipls.c.d.f:1506-1522`: the status log and the
-    /// unformatted output units of a library call (`out_stat = 'ut'`).
+    /// unformatted output units with `out_stat`.
     fn open_outputs(
         &self,
         nfmode: i32,
         irotkr: i32,
         igm1kr: i32,
+        out_stat: &str,
     ) -> Result<crate::adipls_ofiles::Cofile, AdiplsError> {
         let dsn = &self.input.dsn;
         let mut f = self.files.lock().unwrap_or_else(PoisonError::into_inner);
@@ -558,24 +608,24 @@ impl AdiplsSolver {
         }
         print::wlist(dsn.idslog, &[fs("  ")])?;
         let mut p = f.idsgsp;
-        f.io.openfc(dsn.idsgsm, &mut p, "ut", "u")?;
+        f.io.openfc(dsn.idsgsm, &mut p, out_stat, "u")?;
         f.idsgsp = p;
         let mut p = f.idsssp;
-        f.io.openfc(dsn.idsssm, &mut p, "ut", "u")?;
+        f.io.openfc(dsn.idsssm, &mut p, out_stat, "u")?;
         f.idsssp = p;
         if nfmode >= 1 {
             let mut p = f.idsefp;
-            f.io.openfc(dsn.idsefn, &mut p, "ut", "u")?;
+            f.io.openfc(dsn.idsefn, &mut p, out_stat, "u")?;
             f.idsefp = p;
         }
         if irotkr >= 1 && dsn.idsrkr > 0 {
             let mut p = f.idsrkp;
-            f.io.openfc(dsn.idsrkr, &mut p, "ut", "u")?;
+            f.io.openfc(dsn.idsrkr, &mut p, out_stat, "u")?;
             f.idsrkp = p;
         }
         if igm1kr == 1 {
             let mut p = f.idsgkp;
-            f.io.openfc(dsn.idsgkr, &mut p, "ut", "u")?;
+            f.io.openfc(dsn.idsgkr, &mut p, out_stat, "u")?;
             f.idsgkp = p;
         }
         Ok(f.io.cofile.clone())
@@ -592,6 +642,137 @@ impl AdiplsSolver {
             .unwrap_or_else(PoisonError::into_inner)
             .io
             .write_all(&writes)
+    }
+
+    /// The model input of the standalone program (`i_inout = 1`, first run,
+    /// `adipls.c.d.f:1550-1575`): `readml` on unit `imlds`, opening the
+    /// file as `readml` does (`readml.n.d.f:72-80`), then format 910 for a
+    /// non-integral `xmod`. Returns the model and `xmod1`, which is
+    /// `csummm(1)` (`adipls.c.d.f:40, 101, 1552-1554`) and which `readml`
+    /// sets to the model number read when below one; `None` for
+    /// `icryml = -1`, where upstream goes to label 6.
+    ///
+    /// # Errors
+    /// [`AdiplsError::UnsupportedControl`] for `irotkr = 11` or `21`
+    /// (`set_rotation` and the `obsrot_file` read, `:1567-1572`, are not
+    /// ported to this path), and the errors of the file operations and of
+    /// [`crate::adipls_readml::readml`].
+    #[allow(clippy::too_many_lines)]
+    fn readml_model(
+        &self,
+        ctl: &mut CtlSaved,
+        irotkr: i32,
+    ) -> Result<Option<(crate::rhs::ResAdimodOutput, f64)>, AdiplsError> {
+        use crate::adipls_readml::{
+            readml, AmdlStream, ReadmlArgs, ReadmlState,
+        };
+        let m = &self.input.mod_ctrl;
+        let ids = m.imlds;
+        let bytes = {
+            let mut f =
+                self.files.lock().unwrap_or_else(PoisonError::into_inner);
+            if ids != f.imldsp {
+                // `if(idsp.gt.0) close(idsp); call openf(ids,'o','u')`, the
+                // header read, `close(ids); call openf(ids,'o','u')`.
+                if f.imldsp > 0 {
+                    let p = f.imldsp;
+                    f.io.units.close(p)?;
+                }
+                f.io.openf(ids, "o", "u")?;
+                f.io.units.close(ids)?;
+                f.io.openf(ids, "o", "u")?;
+                f.imldsp = ids;
+            }
+            let path =
+                f.io.units
+                    .connected_path(ids)
+                    .map(std::path::Path::to_path_buf)
+                    .ok_or_else(|| AdiplsError::Io {
+                        path: None,
+                        message: format!("model unit {ids} is not connected"),
+                    })?;
+            std::fs::read(&path).map_err(|e| AdiplsError::Io {
+                path: Some(path.display().to_string()),
+                message: e.to_string(),
+            })?
+        };
+        let mut stream = AmdlStream::from_unformatted(&bytes)?;
+        let nn_cap = stream.records.iter().map(|r| r.nn).max().unwrap_or(0);
+        let mut st = ReadmlState {
+            idsp: -1,
+            ..ReadmlState::default()
+        };
+        let mut xmod1 = m.xmod;
+        let mut data = [0.0_f64; 8];
+        let mut x = vec![0.0_f64; nn_cap];
+        let mut aa = vec![0.0_f64; crate::model::IAA_ARG * nn_cap];
+        let mut nn = 0_usize;
+        let out = readml(
+            ReadmlArgs {
+                ifind: m.ifind,
+                ids: i64::from(ids),
+                in_: i64::from(m.in_step),
+                ia: crate::model::IAA_ARG,
+                iriche: ctl.cincnt.iriche,
+                nprmod: m.nprmod,
+            },
+            &mut xmod1,
+            &mut st,
+            &mut stream,
+            &mut ctl.cincnt.iturpr,
+            &mut data,
+            &mut x,
+            &mut aa,
+            &mut nn,
+        )?;
+        if out.icry == -1 {
+            return Ok(None);
+        }
+        if out.icry == 2 {
+            print::ou_pr(
+                // Format 910, `5(1h*)` written as the five characters.
+                "(/1x,'*****',' xmod =',f10.5,' is non-integral.',' integer part used.')",
+                &[fr(m.xmod)],
+            )?;
+        }
+        if irotkr == 11 || irotkr == 21 {
+            return Err(AdiplsError::UnsupportedControl {
+                control: "irotkr",
+                message: format!(
+                    "irotkr = {irotkr} with a model read from file calls \
+                     set_rotation and reads obsrot_file from standard input \
+                     (adipls.c.d.f:1567-1572), which the port does not do"
+                ),
+            });
+        }
+        if out.nwmod == 0 {
+            // `nwmod = 0` on the first run leaves no model (`:1577`).
+            return Err(AdiplsError::Solver {
+                routine: "adipls",
+                message: "readml set no model on the first run (adipls.c.d.f:1554-1577)"
+                    .to_string(),
+            });
+        }
+        let mut amdl = AmdlAa::new_unset(nn);
+        let row = |i: usize| -> Vec<f64> {
+            (1..=nn)
+                .map(|n| aa[(n - 1) * crate::model::IAA_ARG + i - 1])
+                .collect()
+        };
+        for i in (1..=st.ivar).chain(std::iter::once(10)) {
+            amdl.set_row(i, row(i))?;
+        }
+        x.truncate(nn);
+        Ok(Some((
+            crate::rhs::ResAdimodOutput {
+                nn,
+                iturpr: ctl.cincnt.iturpr,
+                data,
+                x,
+                aa: amdl,
+            },
+            xmod1,
+        )))
     }
 
     /// Label 90 (`adipls.c.d.f:2020-2042`): close the output units and
@@ -691,30 +872,7 @@ impl AdiplsSolver {
         data_arg: [f64; 8],
         observer: &mut impl AdiplsTapObserver,
     ) -> Result<AdiplsCallResult, AdiplsError> {
-        let mut itrsig = controls.cadi_param.itrsig;
-        let iscan = controls.cadi_param.iscan;
-        if iscan > 1 && itrsig > 1 {
-            itrsig = 1;
-        }
-        let nfmode_now = self.current_nfmode();
-        let nfmod1 = nfmode_now / 10;
-        let nfmode_lo = nfmode_now % 10;
-        let nfmscn = i32::from(
-            (iscan > 1 && itrsig != 1 && nfmode_lo > 0)
-                || (self.input.int_ctrl.itmax == 0 && nfmod1 == 1),
-        );
-        let mut sigout = DefaultSigoutHandler::new(
-            &self.input,
-            // `common/coutpt/ irotkr` restored by `res_adipar(2, ...)` to the
-            // parameter-file value on every call (`adipls.c.d.f:1266-1273`,
-            // `res_adipar.c.d.f:88`), replacing what astero set (#750).
-            controls.cadi_param.irotkr,
-            controls.coutpt.nprtkr,
-            controls.coutpt.igm1kr,
-            controls.coutpt.npgmkr,
-            nfmscn,
-            self.setup.nobs_stmx,
-        );
+        let mut sigout = self.sigout_handler(controls);
         let mut res = self.run_call_with_hooks(
             controls,
             x_arg,
@@ -728,6 +886,38 @@ impl AdiplsSolver {
         res.ssm_records = sigout.state.ssm_records;
         res.modes = sigout.state.mode_store;
         Ok(res)
+    }
+
+    /// The `sigout` handler of a call, with `nfmscn` of
+    /// `adipls.c.d.f:1340-1352` as the call will set it.
+    fn sigout_handler(
+        &self,
+        controls: &AdiplsControlState,
+    ) -> DefaultSigoutHandler {
+        let mut itrsig = controls.cadi_param.itrsig;
+        let iscan = controls.cadi_param.iscan;
+        if iscan > 1 && itrsig > 1 {
+            itrsig = 1;
+        }
+        let nfmode_now = self.current_nfmode();
+        let nfmod1 = nfmode_now / 10;
+        let nfmode_lo = nfmode_now % 10;
+        let nfmscn = i32::from(
+            (iscan > 1 && itrsig != 1 && nfmode_lo > 0)
+                || (self.input.int_ctrl.itmax == 0 && nfmod1 == 1),
+        );
+        DefaultSigoutHandler::new(
+            &self.input,
+            // `common/coutpt/ irotkr` restored by `res_adipar(2, ...)` to the
+            // parameter-file value on every call (`adipls.c.d.f:1266-1273`,
+            // `res_adipar.c.d.f:88`), replacing what astero set (#750).
+            controls.cadi_param.irotkr,
+            controls.coutpt.nprtkr,
+            controls.coutpt.igm1kr,
+            controls.coutpt.npgmkr,
+            nfmscn,
+            self.setup.nobs_stmx,
+        )
     }
 
     /// Run one per-model `adipls` scan/solve call with custom
@@ -748,12 +938,26 @@ impl AdiplsSolver {
         observer: &mut impl AdiplsTapObserver,
         sigout: &mut impl SigoutHandler,
     ) -> Result<AdiplsCallResult, AdiplsError> {
+        let src = ModelSource::Args {
+            x: x_arg,
+            aa: aa_arg,
+            data: data_arg,
+        };
+        self.run_with_source(controls, &src, observer, sigout)
+    }
+
+    /// The call of [`Self::run_call_with_hooks`] with the model from `src`.
+    fn run_with_source(
+        &self,
+        controls: &AdiplsControlState,
+        src: &ModelSource<'_>,
+        observer: &mut impl AdiplsTapObserver,
+        sigout: &mut impl SigoutHandler,
+    ) -> Result<AdiplsCallResult, AdiplsError> {
         self.write_parameter_call_records()?;
         let (ou, pr) = self.cstdio();
         let ((out, pr_after), rest) = print::with_print(ou, pr, || {
-            let out = self.run_call_hooked(
-                controls, x_arg, aa_arg, data_arg, observer, sigout,
-            );
+            let out = self.run_call_hooked(controls, src, observer, sigout);
             (out, print::istdpr())
         });
         // The records printed after the last unit operation, and `istdpr`
@@ -770,9 +974,7 @@ impl AdiplsSolver {
     fn run_call_hooked(
         &self,
         controls: &AdiplsControlState,
-        x_arg: &[f64],
-        aa_arg: &AmdlAa,
-        data_arg: [f64; 8],
+        src: &ModelSource<'_>,
         observer: &mut impl AdiplsTapObserver,
         sigout: &mut impl SigoutHandler,
     ) -> Result<AdiplsCallResult, AdiplsError> {
@@ -816,9 +1018,7 @@ impl AdiplsSolver {
         }
         let out = self.run_call_inner(
             controls,
-            x_arg,
-            aa_arg,
-            data_arg,
+            src,
             observer,
             sigout,
             &mut call_saved,
@@ -852,9 +1052,7 @@ impl AdiplsSolver {
     fn run_call_inner(
         &self,
         controls: &AdiplsControlState,
-        x_arg: &[f64],
-        aa_arg: &AmdlAa,
-        data_arg: [f64; 8],
+        src: &ModelSource<'_>,
         observer: &mut impl AdiplsTapObserver,
         sigout: &mut impl SigoutHandler,
         saved: &mut CallSaved,
@@ -863,10 +1061,8 @@ impl AdiplsSolver {
             .ctl
             .take()
             .unwrap_or_else(|| CtlSaved::from_input(&self.input));
-        let out = self.run_call_body(
-            controls, x_arg, aa_arg, data_arg, observer, sigout, saved,
-            &mut ctl,
-        );
+        let out = self
+            .run_call_body(controls, src, observer, sigout, saved, &mut ctl);
         saved.ctl = Some(ctl);
         out
     }
@@ -881,18 +1077,26 @@ impl AdiplsSolver {
     fn run_call_body(
         &self,
         controls: &AdiplsControlState,
-        x_arg: &[f64],
-        aa_arg: &AmdlAa,
-        data_arg: [f64; 8],
+        src: &ModelSource<'_>,
         observer: &mut impl AdiplsTapObserver,
         sigout: &mut impl SigoutHandler,
         saved: &mut CallSaved,
         ctl: &mut CtlSaved,
     ) -> Result<AdiplsCallResult, AdiplsError> {
         observer.on_tap(AdiplsTapEvent::Enter);
-        echo::entering(1)?;
-        self.open_istdpr()?;
-        echo::res_adipar(2)?;
+        // The standalone program's `i_paramset = 0` reaches label 10000 in
+        // the call that read the parameters (`adipls.c.d.f:1215, 1240`):
+        // no new entry banner, `out_stat = 'u'` (`:1247-1250`) and no
+        // `res_adipar(2, ...)` (`:1266`).
+        let program = src.is_program();
+        let out_stat = if program { "u" } else { "ut" };
+        if !program {
+            echo::entering(1)?;
+        }
+        self.open_istdpr(out_stat)?;
+        if !program {
+            echo::res_adipar(2)?;
+        }
 
         let cprcns = Cprcns::default();
         let mut rhs = RhsDat {
@@ -966,11 +1170,12 @@ impl AdiplsSolver {
             // `adipls.c.d.f:1297-1305`: after format 112, `i_paramset > 0`
             // (every library call) goes to label 90, which closes the output
             // units and returns with `ierr_param` unchanged and no mode
-            // computed (`:2022-2042`). `i_paramset <= 0` re-reads parameters
-            // from standard input (label 6), which a library call never does.
+            // computed (`:2022-2042`). The standalone program's
+            // `i_paramset = 0` goes to label 6 for the next parameter set.
+            let ierr_param = src.label_6_again(&self.input.cntrd_raw)?;
             self.label_90(sigout)?;
             return Ok(AdiplsCallResult {
-                ierr_param: 0,
+                ierr_param,
                 nn: 0,
                 nw1: 0,
                 nibc: 0,
@@ -1042,6 +1247,7 @@ impl AdiplsSolver {
             ctl.nfmode,
             controls.cadi_param.irotkr,
             controls.coutpt.igm1kr,
+            out_stat,
         )?;
         sigout.install_cofile(&cofile);
         // `nwmod=0` (`adipls.c.d.f:1531-1533`).
@@ -1049,20 +1255,54 @@ impl AdiplsSolver {
             print::wlist(print::istdpr(), &[fs("set nwmod no. 1 to"), fi(0)])?;
         }
 
-        // `i_inout == 0`: reset input model via `res_adimod` (`adipls.c.d.f:1538-1546`).
-        let nn_in = x_arg.len();
-        let mod_out = res_adimod(
-            x_arg,
-            aa_arg,
-            data_arg,
-            nn_in,
-            IVARMD,
-            self.input.mod_ctrl.in_step,
-            ctl.cincnt.iriche,
-            &mut ctl.cincnt.iturpr,
-            ctl.rot.isprtp,
-            &mut ctl.rot.omgrtp,
-        )?;
+        // `xmod1`, `csummm(1)`: zero (`call zero(csummm,50)`, `:493`) unless
+        // `readml` sets it.
+        let mut xmod1 = 0.0_f64;
+        let mod_out = match src {
+            // `i_inout == 0`: reset input model via `res_adimod` (`adipls.c.d.f:1538-1546`).
+            ModelSource::Args {
+                x: x_arg,
+                aa: aa_arg,
+                data: data_arg,
+            } => res_adimod(
+                x_arg,
+                aa_arg,
+                *data_arg,
+                x_arg.len(),
+                IVARMD,
+                self.input.mod_ctrl.in_step,
+                ctl.cincnt.iriche,
+                &mut ctl.cincnt.iturpr,
+                ctl.rot.isprtp,
+                &mut ctl.rot.omgrtp,
+            )?,
+            // `i_inout > 0` on the first run: `readml` (`:1550-1575`).
+            ModelSource::File { .. } => {
+                let Some((m, xm)) =
+                    self.readml_model(ctl, controls.cadi_param.irotkr)?
+                else {
+                    // `icryml = -1`: `go to 6` (`:1559-1560`).
+                    let ierr_param =
+                        src.label_6_again(&self.input.cntrd_raw)?;
+                    self.label_90(sigout)?;
+                    return Ok(AdiplsCallResult {
+                        ierr_param,
+                        nn: 0,
+                        nw1: 0,
+                        nibc: 0,
+                        nfit: 0,
+                        status_log: Vec::new(),
+                        csummm: Csummm::zeroed(),
+                        icobs_st: 0,
+                        obs_st: Vec::new(),
+                        ssm_records: Vec::new(),
+                        modes: AdiModeStore::new(),
+                    });
+                };
+                xmod1 = xm;
+                m
+            }
+        };
         ctl.cincnt.iturpr = mod_out.iturpr;
         let x = mod_out.x;
         let aa = mod_out.aa;
@@ -1127,6 +1367,7 @@ impl AdiplsSolver {
         let nnw = nn - nw1 + 1;
 
         let mut csummm = Csummm::zeroed();
+        csummm.set_f64(1, xmod1)?;
         csummm.set_f64(10, aa.get(2, nn - 1)?)?;
         csummm.set_f64(11, aa.get(5, nn - 1)?)?;
         csummm.set_f64(12, xtrnc1)?;
@@ -1656,9 +1897,12 @@ impl AdiplsSolver {
         }
 
         self.write_setlog(&status_log, ctl.cincnt.eps, ctl.cincnt.epssol)?;
+        // `if(i_paramset.le.0) go to 6`, then label 85 at end of file
+        // (`:2013-2017`).
+        let ierr_param = src.label_6_again(&self.input.cntrd_raw)?;
         self.label_90(sigout)?;
         Ok(AdiplsCallResult {
-            ierr_param: 0,
+            ierr_param,
             nn,
             nw1,
             nibc,
@@ -1671,6 +1915,79 @@ impl AdiplsSolver {
             modes: AdiModeStore::new(),
         })
     }
+}
+
+/// The standalone ADIPLS program `adipls.c.d.x`: `program runadi`
+/// (`adipls/adipack.c/adipls/main.c.d.f`), which runs `setups_adi`, then
+/// `adipls(0, ierr_param, 1, ...)`, which reads its parameters from
+/// standard input, the model from unit `imlds` with `readml` and runs to
+/// the end of standard input, and finally writes `return from s/r adipls
+/// with ierr_param =`. `input` is standard input (the pruned form that
+/// `get-input` makes of `adipls.c.in`) and `dir` the working directory.
+/// Unit 6 goes to standard output, or to `stdout_file` in `dir` when given.
+/// The program is built without `-fno-sign-zero`
+/// (`adipls/make/makefile_adipls:77-80`), so `-0.0` prints with its sign.
+///
+/// One parameter set is run per call: a second set in `input` is an
+/// [`AdiplsError::UnsupportedControl`]. Returns `ierr_param`.
+///
+/// # Errors
+/// [`AdiplsError::Parse`] for malformed input,
+/// [`AdiplsError::UnsupportedControl`] for a second parameter set and for
+/// trial frequencies read from a file (`|itrsig| >= 2`, `:1500-1504`), and
+/// the errors of the call.
+pub fn run_adipls_program(
+    input: &str,
+    dir: PathBuf,
+    stdout_file: Option<&str>,
+) -> Result<i32, AdiplsError> {
+    let _sign_zero = print::SignZeroGuard::standalone();
+    let (parsed, next) = crate::parser::parse_adipls_pruned_in_first(input)?;
+    if parsed.osc.itrsig.abs() >= 2 {
+        return Err(AdiplsError::UnsupportedControl {
+            control: "itrsig",
+            message: format!(
+                "itrsig = {} reads trial frequencies from unit itrds \
+                 (adipls.c.d.f:1500-1504); the standalone port takes none",
+                parsed.osc.itrsig
+            ),
+        });
+    }
+    let controls = AdiplsControlState::from_input(&parsed);
+    let mut files = AdiplsFiles::with_paramset(&parsed, dir, 0);
+    if let Some(name) = stdout_file {
+        files.io.units.open(
+            6,
+            name,
+            UnitStatus::Unknown,
+            UnitForm::Formatted,
+        )?;
+    }
+    let solver = AdiplsSolver {
+        input: parsed,
+        setup: setups_adi(),
+        trial: Mutex::new(TrialData::default()),
+        files: Mutex::new(files),
+    };
+    let src = ModelSource::File { next };
+    let mut obs = NoopTapObserver;
+    let mut sigout = solver.sigout_handler(&controls);
+    let res = solver.run_with_source(&controls, &src, &mut obs, &mut sigout)?;
+    // `write(istdou,'(//'' return from s/r adipls with ierr_param ='',
+    // i3)') ierr_param`, then `stop` (`main.c.d.f:37-41`).
+    let (ou, pr) = solver.cstdio();
+    let (written, rest) = print::with_print(ou, pr, || {
+        print::wfmt(
+            print::istdou(),
+            "(//' return from s/r adipls with ierr_param =',i3)",
+            &[fi(res.ierr_param)],
+        )
+    });
+    written?;
+    let mut f = solver.files.lock().unwrap_or_else(PoisonError::into_inner);
+    f.io.write_all(&rest)?;
+    f.io.units.sync()?;
+    Ok(res.ierr_param)
 }
 
 #[cfg(test)]

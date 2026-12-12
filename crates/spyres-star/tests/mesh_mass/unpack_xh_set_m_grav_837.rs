@@ -30,7 +30,7 @@ fn build_basic_geometry_model() -> StarModel {
     model.mstar = model.m_center + model.xmstar;
     model.r_center = 0.5 * R_SUN;
     model.dq = vec![0.25; nz];
-    model.set_qs();
+    model.set_qs().expect("set_qs");
     model.set_xqs();
     model.set_m_and_dm();
     for k in 0..nz {

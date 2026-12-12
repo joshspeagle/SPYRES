@@ -159,6 +159,9 @@ fn run_energy_teff_def(o: &mut Oracle, c: &str) {
         model.aux.rsp.egas_rsp[k0] = o.input(c, &fk("egas", k1));
         model.aux.rsp.erad_rsp[k0] = o.input(c, &fk("erad", k1));
         w_rsp[k0] = o.input(c, &fk("RSP_w", k1));
+        // RSP's `s% RSP_Et` (`xh(i_Et_RSP,k) = RSP_w(k)**2`,
+        // `star/private/rsp.f90:179`); `RspHydWork` takes `RSP_w` from it.
+        // `aux.rsp.w` is RSP2's `s% w` and plays no part here.
         model.aux.rsp.et_rsp[k0] = w_rsp[k0] * w_rsp[k0];
         model.lum[k0] = o.input(c, &fk("L", k1));
         model.lum_start[k0] = o.input(c, &fk("L_start", k1));

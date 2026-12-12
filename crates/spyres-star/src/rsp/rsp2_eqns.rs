@@ -274,7 +274,7 @@ pub fn rsp2_adjust_vars_before_call_solver(
     let k_hi = nz as i64 - ibotom;
     let rsp = &mut model.aux.rsp;
     for k in k_lo..usize::try_from(k_hi.max(0)).unwrap_or(0) {
-        let w_cur = rsp.et_rsp[k].sqrt();
+        let w_cur = rsp.w[k];
         if w_cur > rsp2.w_min_for_damping {
             continue;
         }
@@ -300,7 +300,7 @@ pub fn rsp2_adjust_vars_before_call_solver(
         }
         let soln = (-dampr + del.sqrt()) / (2.0 * damp);
         if soln > 0.0 {
-            rsp.et_rsp[k] = soln * soln;
+            rsp.w[k] = soln;
         }
     }
     Ok(())
@@ -365,7 +365,7 @@ mod tests {
         m.lum_start = vec![1.0e35; 3];
         m.dt = 10.0;
         m.aux.rsp.resize(3);
-        m.aux.rsp.et_rsp = vec![1.0e10; 3];
+        m.aux.rsp.w = vec![1.0e5; 3];
         m.aux.rsp.w_start = vec![1.0e5; 3];
         m.aux.rsp.lt_start = vec![0.0; 3];
         m.aux.rsp.hp_face = vec![1.0e9, 2.0e9, 3.0e9];

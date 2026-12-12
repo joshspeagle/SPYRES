@@ -159,7 +159,7 @@ fn test_solver_norms_gate_chem_on_burn_or_mix_and_exclude_rsp2_w() {
     assert_eq!(nvar_hydro, 7);
     assert_eq!(nvar, 9);
 
-    model.aux.rsp.et_rsp = vec![1.0e4; nz];
+    model.aux.rsp.w = vec![1.0e2; nz];
     // `sizeB` divides by `0.1*L_start(1) + |L(k)|` and
     // `0.1*csound_start(k) + |v(k)|` with no guard
     // (`star/private/solver_support.f90:343-361`): nonzero values keep the

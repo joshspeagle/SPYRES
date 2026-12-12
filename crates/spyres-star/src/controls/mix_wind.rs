@@ -137,9 +137,13 @@ pub struct MixWindControls {
     /// Latch radiative faces to `NoMixing` after Newton iteration 3 (`make_gradr_sticky_in_solver_iters`).
     pub make_gradr_sticky_in_solver_iters: bool,
     /// Zero arrays when `star_info` allocates them (`zero_when_allocate`,
-    /// `star/defaults/controls.defaults:11584`). Read only where an unset
-    /// logical array is read (`fixed_gradr_for_rest_of_solver_iters`, #1516);
-    /// no other allocation here depends on it.
+    /// `star/defaults/controls.defaults:11584`, `star/private/alloc.f90`).
+    /// Read where upstream would otherwise read an allocation nothing set:
+    /// `fixed_gradr_for_rest_of_solver_iters` (#1516), `mass_correction_start`
+    /// (`hydro/cell_energy.rs`) and the recycled `omega` storage of a remesh
+    /// (`rotation/recycled_omega.rs`, #796). `profile_extra` is reallocated
+    /// without zeroing at every remesh (`alloc.f90:1384-1385`), so it stays
+    /// undefined.
     pub zero_when_allocate: bool,
     /// Peak $\log_{10}(T/\mathrm{K})$ threshold enabling `make_gradr_sticky_in_solver_iters` (`min_logT_for_make_gradr_sticky_in_solver_iters`).
     pub min_logt_for_make_gradr_sticky_in_solver_iters: f64,

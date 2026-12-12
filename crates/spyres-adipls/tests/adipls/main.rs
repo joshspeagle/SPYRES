@@ -15,6 +15,7 @@ mod kiner_oracle;
 mod modes_parity;
 mod ofiles_units;
 mod parameter_call;
+mod program;
 mod solver_oracle;
 mod srdist_main;
 mod srdist_oracle;
