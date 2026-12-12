@@ -139,7 +139,7 @@ pub use evolve::termination::{
 pub use evolve::timestep::{
     eval_h211_factor, eval_varcontrol, filter_limit, pick_next_timestep,
     TimestepAction, TimestepLimitReason, TimestepReport, TLIM_BINARY,
-    TLIM_NEG_X,
+    TLIM_NEG_X, TLIM_RETRY,
 };
 pub use evolve::timestep_limits::timestep_controller;
 pub use hydro::cell_energy::{

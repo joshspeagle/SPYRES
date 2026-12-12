@@ -145,6 +145,10 @@ pub(crate) mod tlim {
 /// `star_data/public/star_data_def.inc:100`).
 pub const TLIM_BINARY: usize = tlim::BINARY;
 
+/// Retry timestep limit reason code (`Tlim_retry`, 1-based;
+/// `star_data/public/star_data_def.inc:99`).
+pub const TLIM_RETRY: usize = tlim::RETRY;
+
 /// Negative mass fraction hard limit reason code (`Tlim_neg_X`, 1-based;
 /// `star_data/public/star_data_def.inc:84`).
 pub const TLIM_NEG_X: usize = tlim::NEG_X;

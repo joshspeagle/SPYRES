@@ -696,6 +696,17 @@ pub fn run_binary_test_suite_case_with_extras(
                 },
             )?;
         }
+        // `after_evolve_loop(id, .true., ierr)` frees the star after its
+        // summary (`star/job/run_star_support.f90:904-907`), so the next
+        // star's final summary sees one allocated star and prints no id
+        // (`star/private/do_one_utils.f90:310-314`).
+        for other in (idx + 1)..=2 {
+            if let Some(star) = bin.star_mut(other) {
+                if let Some(t) = star.aux.step_hist.terminal_output.as_mut() {
+                    t.star_id = None;
+                }
+            }
+        }
     }
 
     let [m1_final_g, m2_final_g] = bin.star_masses_g();
