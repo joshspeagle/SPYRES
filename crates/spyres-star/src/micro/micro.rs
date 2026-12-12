@@ -1612,6 +1612,23 @@ pub(crate) fn do_eos_fix_pgas_range(
     Ok(())
 }
 
+/// `eos_test_partials` in `Get_eosDT_Results`, reached once through
+/// `eosDT_get` (`eos/private/eosdt_eval.f90:264-268`,
+/// `eos/public/eos_lib.f90:139`), then copied by the star in
+/// `do_eos_for_cell` (`star/private/micro.f90:371-375`): the value is `abar`
+/// from the same `basic_composition_info` (#1713). Both EOS loops
+/// ([`do_eos_for_cell`] and the parallel `do_eos`) call it after a
+/// successful `get_eos` for cell `k` (0-based).
+fn copy_eos_test_partials(model: &mut StarModel, k: usize, abar: f64) {
+    if model.controls.solver_test_eos_partials
+        && crate::solver::test_partials::is_test_partials_cell(model, k)
+    {
+        println!(" eos_test_partials");
+        model.aux.solver_test_partials_val = abar;
+        model.aux.solver_test_partials_dval_dx = 0.0;
+    }
+}
+
 /// Evaluates single-cell EOS and stores all cell-centered thermodynamic fields
 /// including composition moments and `mass_correction` (`do_eos_for_cell` and
 /// `store_stuff` in `star/private/micro.f90:292-413`).
@@ -1659,16 +1676,7 @@ pub fn do_eos_for_cell(
         }
     };
     let test_cell = crate::solver::test_partials::is_test_partials_cell(model, k);
-    if model.controls.solver_test_eos_partials && test_cell {
-        // `eos_test_partials` in `Get_eosDT_Results`, reached once through
-        // `eosDT_get` (`eos/private/eosdt_eval.f90:264-268`,
-        // `eos/public/eos_lib.f90:139`), then copied by the star
-        // (`star/private/micro.f90:371-375`): the value is `abar` from the
-        // same `basic_composition_info` (#1713).
-        println!(" eos_test_partials");
-        model.aux.solver_test_partials_val = comp.abar;
-        model.aux.solver_test_partials_dval_dx = 0.0;
-    }
+    copy_eos_test_partials(model, k, comp.abar);
     store_d_eos_dxa(model, k, &out);
     model.ln_pgas[k] = out.res[I_LN_PGAS];
     model.pgas[k] = spyres_math::exp(model.ln_pgas[k]);
@@ -1931,6 +1939,33 @@ fn do_eos_inner(model: &mut StarModel) -> Result<(), StarError> {
         };
         // `star/private/micro.f90:321-324`.
         model.aux.mass_correction[k] = mass_corr;
+        // The self-test hooks of `do_eos_for_cell` (`star/private/
+        // micro.f90:371-375, 382-387`) at the one cell the self-test names,
+        // with that cell's own `basic_composition_info`.
+        let test_comp = if (model.controls.solver_test_eos_partials
+            || model.controls.solver_test_partials_write_eos_call_info)
+            && crate::solver::test_partials::is_test_partials_cell(model, k)
+        {
+            let xa_k = &model.xa[k * species..(k + 1) * species];
+            Some(
+                get_composition_info(
+                    NuclideCatalog::builtin_ref(),
+                    &model.chem_id,
+                    xa_k,
+                    true,
+                )
+                .map_err(|e| {
+                    StarError::MicrophysicsError(format!(
+                        "basic_composition_info failed in do_eos_for_cell at zone {k}: {e}"
+                    ))
+                })?,
+            )
+        } else {
+            None
+        };
+        if let Some(comp) = &test_comp {
+            copy_eos_test_partials(model, k, comp.abar);
+        }
         store_d_eos_dxa(model, k, &out);
         if let Err(err) = store_eos_for_cell(model, k, &out) {
             if stop_for_bad_nums && err.is_retriable() {
@@ -1940,6 +1975,18 @@ fn do_eos_inner(model: &mut StarModel) -> Result<(), StarError> {
                 ));
             }
             return Err(err);
+        }
+        // `star/private/micro.f90:382-387`.
+        if model.controls.solver_test_partials_write_eos_call_info {
+            if let Some(comp) = &test_comp {
+                write_eos_call_info(model, k, comp, &out.res);
+                if stop_for_bad_nums {
+                    return Err(StarError::InvalidInput(String::from(
+                        "mesa_error: do_eos_for_cell: write_eos_call_info \
+                         (star/private/micro.f90:386)",
+                    )));
+                }
+            }
         }
     }
     Ok(())
