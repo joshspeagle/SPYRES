@@ -673,6 +673,18 @@ impl StarExtras for PyStarExtrasAdapter {
         )
     }
 
+    fn other_photo_write(
+        &self,
+        model: &StarModel,
+    ) -> Result<Vec<Vec<u8>>, StarError> {
+        self.call_star_snapshot_extract(
+            self.has_other_photo_write,
+            "other_photo_write",
+            model,
+            |res| res.extract::<Vec<Vec<u8>>>(),
+        )
+    }
+
     fn extra_history_header_items(
         &self,
         model: &StarModel,

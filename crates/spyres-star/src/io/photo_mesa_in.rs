@@ -389,6 +389,8 @@ pub fn read_star_photo(
         filenames: p.filenames.clone().map(|s| s.trim_end().to_owned()),
         most_recent_photo_name: p.most_recent_photo_name.trim_end().to_owned(),
         history,
+        // A photo with hook records is refused above (#1722).
+        other_photo_records: Vec::new(),
     };
     Ok((m, ctx))
 }

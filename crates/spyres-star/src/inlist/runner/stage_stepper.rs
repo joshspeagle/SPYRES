@@ -676,6 +676,10 @@ impl<'a> StageStepper<'a> {
                         && i64::try_from(model.solver_call_number)
                             .is_ok_and(|n| n == save_call - 1)));
             if will_do_photo {
+                // `call s% other_photo_write(s% id, iounit)`
+                // (`star/private/photo_out.f90:168`).
+                self.photo_ctx.other_photo_records =
+                    extras.other_photo_write(model)?;
                 write_photo_to_case_dir(
                     model,
                     &self.bundle.case_dir,
@@ -804,6 +808,9 @@ impl<'a> StageStepper<'a> {
             if !fname.is_empty()
                 || self.last_default_photo_model != Some(model.model_number)
             {
+                // `star/private/photo_out.f90:168`.
+                self.photo_ctx.other_photo_records =
+                    extras.other_photo_write(model)?;
                 write_photo_to_case_dir(
                     model,
                     &case_dir,
@@ -965,6 +972,9 @@ impl<'a> StageStepper<'a> {
             if !fname.is_empty()
                 || self.last_default_photo_model != Some(model.model_number)
             {
+                // `star/private/photo_out.f90:168`.
+                self.photo_ctx.other_photo_records =
+                    extras.other_photo_write(model)?;
                 write_photo_to_case_dir(
                     model,
                     &bundle.case_dir,

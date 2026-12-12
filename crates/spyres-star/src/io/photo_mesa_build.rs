@@ -215,6 +215,9 @@ pub struct MesaPhotoContext {
     pub most_recent_photo_name: String,
     /// The history part, `None` before the history columns are read.
     pub history: Option<PhotoHistoryInfo>,
+    /// Bodies of the records `other_photo_write` writes
+    /// (`star/private/photo_out.f90:166-168`), from the run's extras.
+    pub other_photo_records: Vec<Vec<u8>>,
 }
 
 /// The `&controls` string `key` as the run's inlists left it, or `default`
@@ -691,7 +694,7 @@ impl MesaStarPhoto {
             } else {
                 None
             },
-            other_photo_records: Vec::new(),
+            other_photo_records: ctx.other_photo_records.clone(),
         })
     }
 }

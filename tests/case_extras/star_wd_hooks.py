@@ -32,7 +32,7 @@ class WdAccSmallDmStarExtras:
         "extras_controls": "restart",
         "extras_finish_step": "extras_finish_step",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "how_many_extra_history_columns": "extra_history_columns",
         "how_many_extra_profile_columns": "extra_profile_columns",
@@ -43,6 +43,14 @@ class WdAccSmallDmStarExtras:
         self._h1_acc_abund = 0.0
         self._h1_init_surf_abund = 0.0
         self.all_ok = True
+
+    def other_photo_write(self, _state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write` (`:70-73`)."""
+        return [
+            _helpers.unformatted_record(
+                [self._initial_h1_mass, self._h1_init_surf_abund]
+            )
+        ]
 
     def extras_startup(self, state: dict[str, Any], restart: bool) -> None:
         """Record initial `H1` mass and surface abundance (`:62-67, 76-109`)."""

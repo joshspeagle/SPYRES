@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+import struct
 from typing import Any
 
 
@@ -68,3 +69,34 @@ def zbar_div_abar_profile_column(
     abar = state["abar"]
     vals = [fdiv(float(zbar[k]), float(abar[k])) for k in range(nz)]
     return [("zbar_div_abar", vals)]
+
+
+def unformatted_record(values: Any) -> bytes:
+    """Return the body of one gfortran unformatted record of ``values``.
+
+    A ``write(iounit)`` of scalars stores them back to back in little-endian
+    order: ``real(dp)`` as 8 bytes, default ``integer`` as 4 bytes and
+    default ``logical`` as a 4-byte ``1`` or ``0``. The record markers
+    around the body are the photo writer's.
+
+    Args:
+        values: The scalars in write order; ``bool`` is a logical, ``int`` an
+            integer and ``float`` a ``real(dp)``.
+
+    Returns:
+        The record body.
+
+    Raises:
+        TypeError: If a value is of another type.
+    """
+    out = bytearray()
+    for v in values:
+        if isinstance(v, bool):
+            out += struct.pack("<i", 1 if v else 0)
+        elif isinstance(v, int):
+            out += struct.pack("<i", v)
+        elif isinstance(v, float):
+            out += struct.pack("<d", v)
+        else:
+            raise TypeError(f"no unformatted layout for {type(v).__name__}")
+    return bytes(out)

@@ -16,13 +16,14 @@ import importlib.util
 import inspect
 import pathlib
 import pkgutil
+import struct
 from typing import Any, ClassVar
 
 import pytest
 
 import tests.case_extras as case_extras
 from spyres.testing.harness import case_manifest, runner_paths
-from tests.case_extras import routine_diff
+from tests.case_extras import _helpers, routine_diff
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -348,3 +349,30 @@ def test_unmatched_end_in_included_file_raises_naming_that_file(
         routine_diff.custom_routines("star", suite_dir / "stray_end")
 
     assert str(err.value).startswith(f"{inc}:3: `end subroutine`")
+
+
+def test_unformatted_record_packs_reals_integers_and_logicals() -> None:
+    """`write(iounit)` stores real(dp) as 8 bytes and integer and logical
+    as 4 bytes, little-endian, back to back."""
+    body = _helpers.unformatted_record([1.5, 7, True, False])
+    assert body == struct.pack("<diii", 1.5, 7, 1, 0)
+    with pytest.raises(TypeError):
+        _helpers.unformatted_record(["x"])
+
+
+@pytest.mark.parametrize(
+    ("module", "cls", "size"),
+    [
+        # Record sizes of MESA 26.4.1's own photos of these cases.
+        ("star_burn_flame", "CarbonKhStarExtras", 48),
+        ("star_burn_flame", "ConductiveFlameStarExtras", 32),
+        ("star_wd_hooks", "WdAccSmallDmStarExtras", 16),
+    ],
+)
+def test_other_photo_write_writes_one_record_of_upstream_size(
+    module: str, cls: str, size: int
+) -> None:
+    """Each handler writes `extras_photo_write`'s single record."""
+    mod = importlib.import_module(f"tests.case_extras.{module}")
+    records = getattr(mod, cls)().other_photo_write({})
+    assert [len(r) for r in records] == [size]

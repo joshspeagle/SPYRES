@@ -236,7 +236,7 @@ class ConductiveFlameStarExtras:
         "extras_controls": "extras_controls",
         "extras_finish_step": "extras_finish_step",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "flame_properties": "extras_finish_step",
         "how_many_extra_history_columns": "extra_history_columns",
@@ -251,12 +251,27 @@ class ConductiveFlameStarExtras:
         self.testhub_extras: dict[str, float] = {}
         self.within_tolerance: bool | None = None
 
+    def other_photo_write(self, _state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write` (`:194-198`): the pinned surface and the
+        flame's reference position and time."""
+        return [
+            _helpers.unformatted_record(
+                [
+                    self.constant_ln_p,
+                    self.constant_ln_t,
+                    self._flame_r0,
+                    self._flame_t0,
+                ]
+            )
+        ]
+
     def extras_controls(self, _state: dict[str, Any]) -> None:
         """Register the hooks (`:201-238`). Upstream only sets procedure
         pointers here; `use_other_surface_PT` and
         `use_other_build_initial_model` come from the inlist
-        (`inlist_conductive_flame:63, 77`). `other_photo_read`/`write`
-        (`:214-215`) run only on a restart, where `extras_startup` raises.
+        (`inlist_conductive_flame:63, 77`). `other_photo_write` (`:215`) is
+        `other_photo_write` below; `other_photo_read` (`:214`) runs only on a
+        restart, where `extras_startup` raises.
         """
         return None
 
@@ -473,7 +488,7 @@ class CarbonKhStarExtras:
         "extras_controls": "restart",
         "extras_finish_step": "extras_finish_step",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "how_many_extra_history_columns": "extra_history_columns",
         "how_many_extra_profile_columns": "extra_profile_columns",
@@ -487,6 +502,21 @@ class CarbonKhStarExtras:
         self._e_eos_err_run = 0.0
         self._e_eos_err_step_blend = 0.0
         self._e_eos_err_run_blend = 0.0
+
+    def other_photo_write(self, _state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write` (`:50-55`): the six energy-error sums."""
+        return [
+            _helpers.unformatted_record(
+                [
+                    self._e_res_err_step,
+                    self._e_res_err_run,
+                    self._e_eos_err_step,
+                    self._e_eos_err_run,
+                    self._e_eos_err_step_blend,
+                    self._e_eos_err_run_blend,
+                ]
+            )
+        ]
 
     def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
         """Zero accumulators or require `other_photo_read` (`:82-102`)."""

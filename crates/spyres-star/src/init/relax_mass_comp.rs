@@ -1459,6 +1459,13 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
         self.inner.extra_profile_header_items(m)
     }
 
+    fn other_photo_write(
+        &self,
+        m: &StarModel,
+    ) -> Result<Vec<Vec<u8>>, StarError> {
+        self.inner.other_photo_write(m)
+    }
+
     fn set_staged_case_dir(&mut self, case_dir: &Path) {
         self.inner.set_staged_case_dir(case_dir);
     }
