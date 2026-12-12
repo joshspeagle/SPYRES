@@ -647,6 +647,10 @@ impl<'a> StageStepper<'a> {
         }
         warn_run_errors(model);
         if will_terminate {
+            // `terminate_normal_evolve_loop` ends with `do_saves`
+            // (`star/job/run_star_support.f90:254-258, 823`), inside this
+            // step and before `after_evolve_loop`.
+            self.termination_saves(model, extras, logs_writer)?;
             return Ok(self.stop());
         }
         // `adjust_tau_factor`, `do_rotation_near_zams` and `do_rotation`
@@ -677,7 +681,7 @@ impl<'a> StageStepper<'a> {
         &mut self,
         model: &mut StarModel,
         extras: &mut dyn StarExtras,
-        logs_writer: Option<&mut StarLogsWriter>,
+        mut logs_writer: Option<&mut StarLogsWriter>,
     ) -> Result<bool, StarError> {
         // `after_step_loop` (`star/job/run_star_support.f90:678-687`).
         model.aux.timing.after_step_loop_start();
@@ -688,7 +692,7 @@ impl<'a> StageStepper<'a> {
             model, extras,
         )?;
         model.aux.step_hist.need_to_update_history_now = true;
-        if let Some(lw) = logs_writer {
+        if let Some(lw) = logs_writer.as_deref_mut() {
             record_logs_step_with_extras(
                 lw,
                 model,
@@ -701,6 +705,8 @@ impl<'a> StageStepper<'a> {
         }
         model.doing_first_model_of_run = false;
         self.set_termination_code(String::new(), false);
+        // `terminate_normal_evolve_loop`'s `do_saves` (`:823`).
+        self.termination_saves(model, extras, logs_writer)?;
         Ok(self.stop())
     }
 
@@ -806,6 +812,8 @@ impl<'a> StageStepper<'a> {
     pub(crate) fn termination_saves(
         &mut self,
         model: &mut StarModel,
+        extras: &mut dyn StarExtras,
+        logs_writer: Option<&mut StarLogsWriter>,
     ) -> Result<(), StarError> {
         if self.termination_saves_done
             || model.aux.step_hist.result_reason != ResultReason::Normal
@@ -870,15 +878,14 @@ impl<'a> StageStepper<'a> {
             println!(" pulsation data saved to {fname}");
         }
         // `do_saves`' `profile_model_number` save (`star/job/
-        // run_star_support.f90:1292-1296`) at the terminating model: this
-        // path has no log writer, so it is an explicit error (#1616).
+        // run_star_support.f90:1292-1296`), as in [`Self::do_saves`].
         if is_mn(model.job.profile_model_number) {
             println!("save profile for model number{mn:>7}");
-            return Err(StarError::InvalidInput(format!(
-                "profile_model_number = {mn}: the terminate do_saves profile \
-                 save (save_profile(id, 3), star/job/run_star_support.f90:\
-                 823, 1292-1296) is not ported"
-            )));
+            if let Some(lw) = logs_writer {
+                let hdr = extras.extra_profile_header_items(model)?;
+                let cols = extras.extra_profile_columns(model)?;
+                lw.save_profile_now(model, &hdr, &cols, 3)?;
+            }
         }
 
         Ok(())
@@ -948,7 +955,9 @@ impl<'a> StageStepper<'a> {
             }
         }
         if termination_saves {
-            self.termination_saves(model)?;
+            // Only a run stopped by the step cap reaches the saves here; a
+            // normal termination ran them in its step.
+            self.termination_saves(model, extras, None)?;
         }
         model.aux.step_hist.history_interval_override = None;
         let StageStepper {

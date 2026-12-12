@@ -686,6 +686,7 @@ fn init_or_update_model_impl_inner(
     let mut did_create_initial_model = false;
     let mut did_use_other_build_initial = false;
     let mut did_load_saved_model = false;
+    let mut did_merger = false;
     let mut did_load_zams_model =
         existing_is_zams_seed && existing_model.is_some();
     let had_existing_model = existing_model.is_some();
@@ -745,18 +746,46 @@ fn init_or_update_model_impl_inner(
         check_initials(controls.initial_mass, controls.initial_z, &m);
         m
     } else if job.misc.create_merger_model {
-        // `call create_merger_model(s, ierr)`
-        // (`star/job/run_star_support.f90:1650-1652, 1708-1801`): the
-        // merged star is read through `star_read_model` and relaxed in
-        // composition and mass before the run's `&star_job` changes. The
-        // pieces are ported (`run_star_support_extra::create_merger_model`)
-        // but not this route through `model_builder`'s tail.
-        return Err(StarError::InvalidInput(format!(
-            "create_merger_model ('{}' + '{}'): the do_load1_star merger \
-             route is not ported (star/job/run_star_support.f90:1650-1652)",
-            job.misc.saved_model_for_merger_1.trim_end(),
-            job.misc.saved_model_for_merger_2.trim_end()
-        )));
+        // `create_merger_model` (`star/job/run_star_support.f90:1650-1652,
+        // 1708-1801`): the conflicting-option stops (`:1722-1732`), then
+        // `star_read_model` on the first star, which is `model_builder`'s
+        // saved-model route (`star/private/init.f90:827-836`). The second
+        // star and the relaxes follow the builder's tail below.
+        if job.create_pre_ms_model {
+            println!(
+                " you have both load_saved_model and \
+                 create_pre_main_sequence_model set true"
+            );
+            println!(" please pick one and try again");
+            return Err(StarError::InvalidInput(String::from(
+                "mesa_error: create_merger_model with \
+                 create_pre_main_sequence_model \
+                 (star/job/run_star_support.f90:1722-1727)",
+            )));
+        }
+        if job.create_initial_model {
+            println!(
+                " you have both load_saved_model and create_initial_model \
+                 set true"
+            );
+            println!(" please pick one and try again");
+            return Err(StarError::InvalidInput(String::from(
+                "mesa_error: create_merger_model with create_initial_model \
+                 (star/job/run_star_support.f90:1728-1732)",
+            )));
+        }
+        did_load_saved_model = true;
+        did_merger = true;
+        let m = load_saved_mod(
+            &bundle.case_dir,
+            &job.misc.saved_model_for_merger_1,
+            controls.clone(),
+            job.clone(),
+        )
+        .map_err(report_failure("load failed in do_read_saved_model"))?;
+        // `call check_initials` (`star/private/init.f90:931`).
+        check_initials(controls.initial_mass, controls.initial_z, &m);
+        m
     } else if job.create_pre_ms_model {
         did_create_pre_ms = true;
         crate::init::pre_ms::build_pre_ms_model_with_configs(
@@ -978,6 +1007,16 @@ fn init_or_update_model_impl_inner(
             }
             model_builder_tail(m, did_create_pre_ms, did_create_initial, ex)
         })?;
+    }
+    if did_merger {
+        // The rest of `create_merger_model` once `star_read_model` returned
+        // (`star/job/run_star_support.f90:1735-1800`).
+        crate::init::run_star_support_extra::create_merger_model(
+            &mut model,
+            &bundle.case_dir,
+            &job.misc.saved_model_for_merger_2,
+            extras,
+        )?;
     }
 
     // 1. Reaction network switching (`change_net` / `change_initial_net`)

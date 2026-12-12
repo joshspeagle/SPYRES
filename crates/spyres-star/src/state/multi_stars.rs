@@ -178,7 +178,11 @@ pub(crate) fn run_multi_stars(
             // (`star/job/run_star_support.f90:252-257,768-825`), so the
             // star's termination saves come before the other stars' later
             // steps; its `after_evolve_loop` waits for the end of the run.
-            steppers[i].termination_saves(&mut models[i])?;
+            steppers[i].termination_saves(
+                &mut models[i],
+                extras,
+                writers[i].as_mut(),
+            )?;
             star_done[i] = true;
             if job.stop_when_1st_finishes {
                 break;
