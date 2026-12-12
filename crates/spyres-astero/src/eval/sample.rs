@@ -230,10 +230,13 @@ pub fn eval_spectro_and_delta_nu_chi2(
 /// `if (s% use_other_astero_freq_corr) then; call s% other_astero_freq_corr
 /// (s% id, ierr); return` (`astero/private/astero_support.f90:1276-1279`).
 /// The only `other_astero_freq_corr` here is upstream's default, which does
-/// nothing (`star/other/other_astero_freq_corr.f90`), so `get_freq_corr`
-/// would leave the corrected frequencies and surface coefficients as the
-/// previous sample's evaluation left them. That carried-over state is not
-/// kept between samples in this port, so the path stops here (#169).
+/// nothing (`star/other/other_astero_freq_corr.f90:30-40`), so
+/// `get_freq_corr` returns without writing `model_freq_corr` or
+/// `surf_coef1/2` (`astero/private/astero_support.f90:1276-1279`). They keep
+/// the last values any code wrote: the plotting fallback
+/// `model_freq_corr(0,:) = model_freq(0,:)`
+/// (`astero/private/extras_support.f90:555`) or the initial module contents.
+/// That state is not reproduced here, so the path stops (#169, #1707).
 ///
 /// # Errors
 /// [`StarError::InvalidInput`] when `use_other_astero_freq_corr` is set.
@@ -243,9 +246,9 @@ fn check_other_astero_freq_corr(
     if use_other_astero_freq_corr {
         return Err(StarError::InvalidInput(String::from(
             "use_other_astero_freq_corr: get_freq_corr returns after the \
-             default other_astero_freq_corr and keeps the previous sample's \
-             corrected frequencies, which this port does not carry between \
-             samples (astero/private/astero_support.f90:1276-1279; #169)",
+             default other_astero_freq_corr without setting the corrected \
+             frequencies, which keep whatever was last written to them \
+             (astero/private/astero_support.f90:1276-1279; #169, #1707)",
         )));
     }
     Ok(())
