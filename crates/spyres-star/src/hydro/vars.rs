@@ -711,35 +711,7 @@ fn do1_mlt_2_impl(
     // `s% MLT_option`, which `steps_before_use_TDC` switches at the start of
     // each step (`crate::hydro::tdc_hydro::set_mlt_option_for_new_step`).
     let mlt_opt = model.controls.mlt_option;
-
-    // `if (k <= 0 .or. s%dt <= 0d0) using_TDC = .false.` with 1-based `k`
-    // (`star/private/turb_support.f90:232`): every face, the surface face
-    // included, may use TDC.
-    let using_tdc = mlt_opt == MltOption::Tdc
-        && model.aux.have_mlt_vc
-        && model.dt > 0.0
-        && !(model.mstar_dot.abs() > 1.0e-99 && k < model.aux.k_const_mass);
-
-    // `Eq_div_w = compute_tdc_Eq_div_w_face(s, k, ierr)` runs before the
-    // `bad_params` bailout (`star/private/turb_support.f90:236-243,292-295`),
-    // storing `Eq_ad(k)` and `Eq(k)` (`star/private/tdc_hydro.f90:352-353`).
-    // `use_other_mlt_results` replaces `Get_results`, which computes
-    // `Eq_div_w` (`star/private/turb_support.f90:176-188, 236-243`).
     let use_other_mlt = model.controls.use_other_mlt_results;
-    let eq_div_w = if !use_other_mlt
-        && using_tdc
-        && (model.controls.v_flag || model.controls.u_flag)
-        && model.controls.tdc_alpha_m > 0.0
-    {
-        let (eq_face, eq_out, chi_out) =
-            crate::hydro::tdc_hydro::compute_tdc_eq_div_w_face_with_chi(
-                model, k,
-            );
-        store_tdc_eq(model, k, eq_out, chi_out);
-        eq_face
-    } else {
-        StarAdOrder1::ZERO
-    };
 
     // `do1_mlt_eval` (`star/private/turb_support.f90:139-161`): with
     // `include_mlt_in_velocity_time_centering`, `P`, `L` and `r` are
@@ -770,43 +742,7 @@ fn do1_mlt_2_impl(
     } else {
         (p_f, lum_k, r_k)
     };
-    // `grav = cgrav*m/pow2(r)` (`turb_support.f90:258-262`).
-    let grav_e = gm_k / (r_e * r_e);
-    // `turb_support.f90:245-251`: `Ptot = P + mlt_Pturb` (upstream's
-    // `k > 0` holds for every face; only `get_gradT` passes `k = 0`).
-    let ptot_f = if model.aux.okay_to_set_mlt_vc
-        && model.controls.include_mlt_pturb_in_thermodynamic_gradients
-    {
-        p_e + model.controls.mlt_pturb_factor
-            * spyres_math::pow2(model.aux.mlt_vc_old[k])
-            * rho_f
-            / 3.0
-    } else {
-        p_e
-    };
-    // `Pr = crad*pow4(T)/3d0` (`star/private/turb_support.f90:253`).
-    let pr_f = CRAD * t_f.pow4() / 3.0;
-    let pg_f = ptot_f - pr_f;
-    let beta_ad = pg_f / ptot_f;
     let lambda_f = scale_height_ad * mixing_length_alpha;
-    let gradl_f = if model.controls.use_ledoux_criterion {
-        grada_face_ad + gradl_composition_term
-    } else {
-        grada_face_ad
-    };
-
-    // `if (k > 0)` with upstream's 1-based `k` (`star/private/
-    // turb_support.f90:271-279`): the surface face (`k = 0` here) is capped
-    // like every other face; only the pre-MS `get_gradT` call (upstream
-    // `k = 0`) is not, and it does not pass through this routine. No sign
-    // gate and no clamp; `csound_face(k)` is `star/private/micro.f90:94-100`.
-    let max_conv_vel =
-        if model.q[k] <= model.controls.output.max_conv_vel_div_csound_maxq {
-            model.face_value_alfa_beta(&model.csound, k)
-                * model.controls.max_conv_vel_div_csound
-        } else {
-            1.0e99
-        };
 
     // `starspot_tweak_gradr` before `Get_results`
     // (`star/private/turb_support.f90:183-187`,
@@ -819,15 +755,9 @@ fn do1_mlt_2_impl(
         gradr_ad
     };
 
-    let mut mix_type = MixingType::NoMixing;
-    let mut grad_t_f = gradr_spot;
-    let mut y_face_f = grad_t_f - gradl_f;
-    let mut conv_vel_f = StarAdOrder1::ZERO;
-    let mut d_f = StarAdOrder1::ZERO;
-    let mut gamma_f = StarAdOrder1::ZERO;
-
-    // `star/private/turb_support.f90:176-181`.
-    if use_other_mlt {
+    // `star/private/turb_support.f90:176-188`: `other_mlt_results` or
+    // `Get_results`.
+    let res = if use_other_mlt {
         let Some(hook) = model.aux.other_mlt_results.clone() else {
             return Err(StarError::InvalidInput(String::from(
                 "use_other_mlt_results with no other_mlt_results installed: \
@@ -874,375 +804,56 @@ fn do1_mlt_2_impl(
             energy: e_f,
         };
         let out = hook.0.call(model, &args)?;
-        mix_type = out.mixing_type;
-        grad_t_f = out.grad_t;
-        y_face_f = out.y_face;
-        conv_vel_f = out.conv_vel;
-        d_f = out.d;
-        gamma_f = out.gamma;
+        spyres_turb::TurbOutput {
+            gamma: out.gamma,
+            grad_t: out.grad_t,
+            y_face: out.y_face,
+            conv_vel: out.conv_vel,
+            d: out.d,
+            mixing_type: out.mixing_type,
+        }
     } else {
-        model.aux.mixing.superad_reduction_factor[k] = 1.0;
-    }
-
-    // `MLT_option == 'none'` bails with no mixing (`turb_support.f90:292`).
-    let bad_params = use_other_mlt
-        || mlt_opt == MltOption::None
-        || beta_ad.val < 1.0e-10
-        || mixing_length_alpha <= 0.0
-        || kap_f.val < 1.0e-10
-        || p_e.val < 1.0e-20
-        || t_f.val < 1.0e-10
-        || rho_f.val < 1.0e-20
-        || m_grav_k < 1.0e-10
-        || r_e.val < 1.0e-10
-        || cgrav_k < 1.0e-10;
-
-    if !bad_params {
-        // `Get_results` past its bail-out (`turb_support.f90:299-311`).
-        model.aux.mixing.tdc_num_iters[k] = 0;
-        model.aux.mixing.dvc_dt_tdc[k] = 0.0;
-        if using_tdc {
-            // `conv_vel_start = mlt_vc_old(k)` when `okay_to_set_mlt_vc`,
-            // else `mlt_vc(k)` (`star/private/turb_support.f90:314-318`).
-            // A missing or short array has no upstream value.
-            let (vc_src, vc_name) = if model.aux.okay_to_set_mlt_vc {
-                (&model.aux.mlt_vc_old, "mlt_vc_old")
-            } else {
-                (&model.mlt_vc, "mlt_vc")
-            };
-            let vc_old = *vc_src.get(k).ok_or_else(|| {
-                StarError::MicrophysicsError(format!(
-                    "TDC conv_vel_start needs {vc_name}({k}) \
-                     (`star/private/turb_support.f90:314-318`), but it has \
-                     {} entries for nz = {nz}",
-                    vc_src.len()
-                ))
-            })?;
-            let (dv_f, e_f) = face_dv_and_energy(model, k, alfa, beta_w, rho_f);
-            // Scale for the TDC luminosity equation
-            // (`star/private/turb_support.f90:319-325`): `L` when
-            // `s% solver_iter == 0`, otherwise `L_start`.
-            let l_ref = if model.aux.solver_iter == 0 {
-                &model.lum
-            } else if model.lum_start.len() == nz {
-                &model.lum_start
-            } else {
-                return Err(StarError::MicrophysicsError(String::from(
-                    "TDC scale needs L_start inside the solver \
-                     (`star/private/turb_support.f90:324`), but it is unset",
-                )));
-            };
-            // `turb_support.o:104a, 109f`: `maxval` uses `f_max_mesa(x, acc)` and
-            // `max(abs(L(k)), 1e-3*maxval)` has `1e-3*l_max` as `maxsd` `dst`.
-            let l_max = l_ref
-                .iter()
-                .copied()
-                .fold(f64::NEG_INFINITY, |acc, x| f_max_mesa(x, acc));
-            let scale = f_max_mesa(1.0e-3 * l_max, l_ref[k].abs());
-            let tdc_params = TdcParams {
-                conv_vel_start: vc_old,
-                mixing_length_alpha,
-                tdc_alpha_d: model.controls.tdc_alpha_d,
-                tdc_alpha_r: model.controls.tdc_alpha_r,
-                tdc_alpha_pt: model.controls.tdc_alpha_pt,
-                tdc_alpha_c: model.controls.tdc_alpha_c,
-                tdc_alpha_s: model.controls.tdc_alpha_s,
-                dt: model.dt,
+        let iso = model
+            .aux
+            .mixing
+            .dominant_iso_for_thermohaline
+            .get(k)
+            .copied()
+            .unwrap_or(0);
+        get_results(
+            model,
+            k + 1,
+            mlt_opt,
+            &GetResultsIn {
+                r: r_e,
+                l: l_e,
+                t: t_f,
+                p: p_e,
+                opacity: kap_f,
+                rho: rho_f,
+                chi_rho: chi_rho_f,
+                chi_t: chi_t_f,
+                cp: cp_f,
+                gradr: gradr_spot,
+                grada: grada_face_ad,
+                scale_height: scale_height_ad,
+                iso,
                 cgrav: cgrav_k,
                 m: m_grav_k,
-                scale,
-                max_conv_vel,
-                include_mlt_corr_to_tdc: model.controls.include_mlt_corr_to_tdc,
-                use_tdc_enthalpy_flux_limiter: model
-                    .controls
-                    .rsp2
-                    .use_tdc_enthalpy_flux_limiter,
-            };
-            let mut tdc_in = TdcInputs {
-                chi_t: chi_t_f,
-                chi_rho: chi_rho_f,
-                gradr: gradr_spot,
-                r: r_e,
-                p: ptot_f,
-                t: t_f,
-                rho: rho_f,
-                dv: dv_f,
-                cp: cp_f,
-                opacity: kap_f,
-                scale_height: scale_height_ad,
-                gradl: gradl_f,
-                grada: grada_face_ad,
-                eq_div_w,
-                grav: grav_e,
-                energy: e_f,
-            };
-            let tdc_full = set_tdc(&tdc_params, &tdc_in).map_err(|e| {
-                StarError::MicrophysicsError(format!(
-                    "TDC evaluation failed at face {k} (`star/private/turb_support.f90:337-340`): {e}"
-                ))
-            })?;
-            if tap_on {
-                crate::io::replay_tap::tdc(
-                    model,
-                    k,
-                    1,
-                    &tdc_params,
-                    &tdc_in,
-                    &tdc_full,
-                );
-            }
-            let tdc_out = tdc_full.output;
-            // `s% tdc_num_iters(k)` and `s% dvc_dt_TDC(k)` after `set_TDC`
-            // (`star/private/turb_support.f90:328-335`).
-            model.aux.mixing.tdc_num_iters[k] = tdc_iters(tdc_full.num_iters);
-            model.aux.mixing.dvc_dt_tdc[k] =
-                (tdc_out.conv_vel.val - vc_old) / model.dt;
-            // Upstream `set_TDC` (`turb/public/turb.f90:114-130`) keeps `Gamma`
-            // local and does not modify `Get_results`'s `Gamma = 0`
-            // (`star/private/turb_support.f90:288,328-334`).
-            mix_type = tdc_out.mixing_type;
-            grad_t_f = tdc_out.grad_t;
-            y_face_f = tdc_out.y_face;
-            conv_vel_f = tdc_out.conv_vel;
-            d_f = tdc_out.d;
-
-            if model.controls.mix_wind.use_superad_reduction {
-                let (gamma_factor, gradr_scaled) = eval_superad_reduction(
-                    &model.controls.mix_wind,
-                    t_f,
-                    p_e,
-                    beta_ad,
-                    grad_t_f,
-                    gradr_spot,
-                    gradl_f,
-                );
-                model.aux.mixing.superad_reduction_factor[k] = gamma_factor.val;
-                if gamma_factor.val > 1.0 {
-                    tdc_in.gradr = gradr_scaled;
-                    let tdc_full2 =
-                        set_tdc(&tdc_params, &tdc_in).map_err(|e| {
-                            StarError::MicrophysicsError(format!(
-                                "TDC superad_reduction failed at face {k}: {e}"
-                            ))
-                        })?;
-                    if tap_on {
-                        crate::io::replay_tap::tdc(
-                            model,
-                            k,
-                            2,
-                            &tdc_params,
-                            &tdc_in,
-                            &tdc_full2,
-                        );
-                    }
-                    let tdc_out2 = tdc_full2.output;
-                    // `turb_support.f90:350-356`.
-                    model.aux.mixing.tdc_num_iters[k] =
-                        tdc_iters(tdc_full2.num_iters);
-                    model.aux.mixing.dvc_dt_tdc[k] =
-                        (tdc_out2.conv_vel.val - vc_old) / model.dt;
-                    mix_type = tdc_out2.mixing_type;
-                    grad_t_f = tdc_out2.grad_t;
-                    y_face_f = tdc_out2.y_face;
-                    conv_vel_f = tdc_out2.conv_vel;
-                    d_f = tdc_out2.d;
-                }
-            }
-        } else if gradr_spot.val > gradl_f.val {
-            let mlt_params = MltParams {
-                option: mlt_opt,
+                gradl_composition_term,
                 mixing_length_alpha,
-                henyey_nu: model.controls.henyey_mlt_nu_param,
-                henyey_y: model.controls.henyey_mlt_y_param,
-                max_conv_vel,
-            };
-            let mut mlt_in = MltInputs {
-                chi_t: chi_t_f,
-                chi_rho: chi_rho_f,
-                cp: cp_f,
-                grav: grav_e,
-                lambda: lambda_f,
-                rho: rho_f,
-                p: ptot_f,
-                t: t_f,
-                opacity: kap_f,
-                gradr: gradr_spot,
-                grada: grada_face_ad,
-                gradl: gradl_f,
-            };
-            let out = set_mlt(&mlt_params, &mlt_in).map_err(|e| {
-                StarError::MicrophysicsError(format!(
-                    "set_mlt failed at face {k}: {e}"
-                ))
-            })?;
-            if tap_on {
-                crate::io::replay_tap::mlt(
-                    model,
-                    k,
-                    3,
-                    &mlt_params,
-                    &mlt_in,
-                    &out,
-                );
-            }
-            mix_type = out.mixing_type;
-            grad_t_f = out.grad_t;
-            y_face_f = out.y_face;
-            conv_vel_f = out.conv_vel;
-            d_f = out.d;
-            gamma_f = out.gamma;
-
-            if model.controls.mix_wind.use_superad_reduction {
-                let (gamma_factor, gradr_scaled) = eval_superad_reduction(
-                    &model.controls.mix_wind,
-                    t_f,
-                    p_e,
-                    beta_ad,
-                    grad_t_f,
-                    gradr_spot,
-                    gradl_f,
-                );
-                model.aux.mixing.superad_reduction_factor[k] = gamma_factor.val;
-                if gamma_factor.val > 1.0 {
-                    mlt_in.gradr = gradr_scaled;
-                    let out2 = set_mlt(&mlt_params, &mlt_in).map_err(|e| {
-                        StarError::MicrophysicsError(format!(
-                            "set_mlt superad_reduction failed at face {k}: {e}"
-                        ))
-                    })?;
-                    if tap_on {
-                        crate::io::replay_tap::mlt(
-                            model,
-                            k,
-                            4,
-                            &mlt_params,
-                            &mlt_in,
-                            &out2,
-                        );
-                    }
-                    mix_type = out2.mixing_type;
-                    grad_t_f = out2.grad_t;
-                    y_face_f = out2.y_face;
-                    conv_vel_f = out2.conv_vel;
-                    d_f = out2.d;
-                    gamma_f = out2.gamma;
-                }
-            }
-        }
-
-        // Semiconvection and thermohaline (`turb_support.f90:398-419`).
-        // Upstream invokes both unconditionally within the `no_mixing` branch
-        // so that `D` (`intent(out)` in `set_thermohaline` and
-        // `calc_semiconvection`) is always updated before the
-        // `remove_small_D_limit` check at `turb_support.f90:422-430`.
-        if mix_type == MixingType::NoMixing {
-            if gradl_composition_term < 0.0 {
-                let iso_cid = model
-                    .aux
-                    .mixing
-                    .dominant_iso_for_thermohaline
-                    .get(k)
-                    .copied()
-                    .unwrap_or(0);
-                let th_option = model.controls.thermohaline_option;
-                let xh1 = thermohaline_xh1(model, k, th_option)?;
-                let th_params = ThermohalineParams {
-                    option: th_option,
-                    gradl_composition_term,
-                    xh1,
-                    thermohaline_coeff: model.controls.thermohaline_coeff,
-                    species: driving_species_for_cid(iso_cid),
-                };
-                let th_in = ThermohalineInputs {
-                    lambda: lambda_f,
-                    grada: grada_face_ad,
-                    gradr: gradr_spot,
-                    t: t_f,
-                    opacity: kap_f,
-                    rho: rho_f,
-                    cp: cp_f,
-                };
-                let th_out =
-                    set_thermohaline(&th_params, &th_in).map_err(|e| {
-                        StarError::MicrophysicsError(format!(
-                            "thermohaline mixing failed at face {k} (`star/private/turb_support.f90:404-407`): {e}"
-                        ))
-                    })?;
-                grad_t_f = th_out.grad_t;
-                y_face_f = th_out.y_face;
-                conv_vel_f = th_out.conv_vel;
-                d_f = th_out.d;
-                mix_type = th_out.mixing_type;
-            } else if gradr_spot.val > grada_face_ad.val {
-                let sc_params = SemiconvectionParams {
-                    option: model.controls.semiconvection_option,
-                    alpha_semiconvection: model.controls.alpha_semiconvection,
-                    cgrav: cgrav_k,
-                    gradl_composition_term,
-                    m: m_grav_k,
-                };
-                let sc_in = SemiconvectionInputs {
-                    l: l_e,
-                    lambda: lambda_f,
-                    t: t_f,
-                    p: ptot_f,
-                    pr: pr_f,
-                    beta: beta_ad,
-                    opacity: kap_f,
-                    rho: rho_f,
-                    cp: cp_f,
-                    gradr: gradr_spot,
-                    grada: grada_face_ad,
-                    gradl: gradl_f,
-                };
-                let sc_out =
-                    set_semiconvection(&sc_params, &sc_in).map_err(|e| {
-                        StarError::MicrophysicsError(format!(
-                            "semiconvection failed at face {k} (`star/private/turb_support.f90:414-417`): {e}"
-                        ))
-                    })?;
-                // `calc_semiconvection` assigns `intent(out) :: D` before
-                // `if (D%val <= 0) return` (`turb/private/semiconvection.f90:79-81`).
-                d_f = sc_out.d;
-                if sc_out.mixing_type != MixingType::NoMixing {
-                    grad_t_f = sc_out.grad_t;
-                    y_face_f = sc_out.y_face;
-                    conv_vel_f = sc_out.conv_vel;
-                    mix_type = sc_out.mixing_type;
-                }
-            }
-        }
-
-        // `remove_small_D_limit` (`star/private/turb_support.f90:422-430`).
-        if d_f.val < model.controls.mix_wind.remove_small_d_limit
-            || !d_f.val.is_finite()
-        {
-            mix_type = MixingType::NoMixing;
-            grad_t_f = gradr_spot;
-            y_face_f = grad_t_f - gradl_f;
-            conv_vel_f = StarAdOrder1::ZERO;
-            d_f = StarAdOrder1::ZERO;
-            gamma_f = StarAdOrder1::ZERO;
-        }
-
-        // Forced non-turbulent boundary cells (`turb_support.f90:434-443`).
-        let n_in = model
-            .controls
-            .mix_wind
-            .tdc_num_innermost_cells_forced_nonturbulent;
-        let n_out = model
-            .controls
-            .mix_wind
-            .tdc_num_outermost_cells_forced_nonturbulent;
-        if (n_in > 0 && k + n_in >= nz) || (k + 1 < n_out) {
-            mix_type = MixingType::NoMixing;
-            grad_t_f = gradr_spot;
-            y_face_f = grad_t_f - gradl_f;
-            conv_vel_f = StarAdOrder1::ZERO;
-            d_f = StarAdOrder1::ZERO;
-            gamma_f = StarAdOrder1::ZERO;
-        }
-    }
+                alpha_semiconvection: model.controls.alpha_semiconvection,
+                thermohaline_coeff: model.controls.thermohaline_coeff,
+                face: GetResultsFace::Model { alfa, beta_w },
+            },
+        )?
+    };
+    let mix_type = res.mixing_type;
+    let grad_t_f = res.grad_t;
+    let y_face_f = res.y_face;
+    let conv_vel_f = res.conv_vel;
+    let d_f = res.d;
+    let gamma_f = res.gamma;
 
     if tap_on {
         tap_get_results(
@@ -1390,6 +1001,693 @@ pub(crate) fn thermohaline_xh1(
              #557, #169)",
         ))),
     }
+}
+
+/// Where `Get_results` takes `dV`, `energy` and `XH1` from. Upstream's
+/// `do1_mlt_eval` forms all three at every face
+/// (`star/private/turb_support.f90:166-174`); here they are formed when
+/// `Get_results` first reads them, because outside the step they can read
+/// unset storage (`rho_start`) or a network without `h1` (#169, #557).
+#[derive(Debug, Clone, Copy)]
+#[allow(clippy::large_enum_variant)]
+pub enum GetResultsFace {
+    /// Given values, as `star_mlt_results` passes `dV = 0` and `energy = 0`
+    /// (`star/public/star_lib.f90:3127-3128`).
+    Given {
+        /// `dV = 1/rho - 1/rho_start`.
+        dv: StarAdOrder1,
+        /// Face specific internal energy.
+        energy: StarAdOrder1,
+        /// `XH1`.
+        xh1: f64,
+    },
+    /// Face `k` of the model, with the face weights of `do1_mlt_2`.
+    Model {
+        /// Weight of cell `k`.
+        alfa: f64,
+        /// Weight of cell `k - 1`.
+        beta_w: f64,
+    },
+}
+
+impl GetResultsFace {
+    fn dv_and_energy(
+        &self,
+        model: &StarModel,
+        k: usize,
+        rho_f: StarAdOrder1,
+    ) -> (StarAdOrder1, StarAdOrder1) {
+        match *self {
+            Self::Given { dv, energy, .. } => (dv, energy),
+            Self::Model { alfa, beta_w } => {
+                face_dv_and_energy(model, k, alfa, beta_w, rho_f)
+            }
+        }
+    }
+
+    fn xh1(
+        &self,
+        model: &StarModel,
+        k: usize,
+        option: spyres_turb::ThermohalineOption,
+    ) -> Result<f64, StarError> {
+        match *self {
+            Self::Given { xh1, .. } => Ok(xh1),
+            Self::Model { .. } => thermohaline_xh1(model, k, option),
+        }
+    }
+}
+
+/// The arguments of `Get_results` after `s`, `k` and `MLT_option`
+/// (`star/private/turb_support.f90:198-213`).
+#[derive(Debug, Clone, Copy)]
+pub struct GetResultsIn {
+    /// Face radius $r$ (cm).
+    pub r: StarAdOrder1,
+    /// Face luminosity $L$ (erg s$^{-1}$).
+    pub l: StarAdOrder1,
+    /// Face temperature $T$ (K).
+    pub t: StarAdOrder1,
+    /// Face pressure $P$ (dyn cm$^{-2}$).
+    pub p: StarAdOrder1,
+    /// Face opacity $\kappa$ (cm$^2$ g$^{-1}$).
+    pub opacity: StarAdOrder1,
+    /// Face density $\rho$ (g cm$^{-3}$).
+    pub rho: StarAdOrder1,
+    /// $\chi_\rho$ at the face.
+    pub chi_rho: StarAdOrder1,
+    /// $\chi_T$ at the face.
+    pub chi_t: StarAdOrder1,
+    /// $C_P$ at the face (erg g$^{-1}$ K$^{-1}$).
+    pub cp: StarAdOrder1,
+    /// Radiative gradient $\nabla_{\rm rad}$.
+    pub gradr: StarAdOrder1,
+    /// Adiabatic gradient $\nabla_{\rm ad}$.
+    pub grada: StarAdOrder1,
+    /// Pressure scale height (cm).
+    pub scale_height: StarAdOrder1,
+    /// Dominant isotope for thermohaline mixing (`chem_id`).
+    pub iso: usize,
+    /// Gravitational constant (cgs).
+    pub cgrav: f64,
+    /// Enclosed gravitational mass (g).
+    pub m: f64,
+    /// Ledoux composition term.
+    pub gradl_composition_term: f64,
+    /// Mixing-length $\alpha$.
+    pub mixing_length_alpha: f64,
+    /// Semiconvection efficiency.
+    pub alpha_semiconvection: f64,
+    /// Thermohaline coefficient.
+    pub thermohaline_coeff: f64,
+    /// `dV`, `energy` and `XH1`.
+    pub face: GetResultsFace,
+}
+
+/// `Get_results` (`star/private/turb_support.f90:198-510`) at upstream's
+/// 1-based face `k1`; `k1 = 0` is valid, as `get_gradT` and
+/// `star_mlt_results` pass it, and then no TDC, no `Pturb`, no
+/// `max_conv_vel` cap and no `s%` array writes. `mlt_option` is the
+/// argument; `using_TDC` reads `s% MLT_option` (`:231`).
+///
+/// # Errors
+/// The `ierr` returns of `set_TDC`, `set_MLT`, `set_thermohaline` and
+/// `set_semiconvection`, and reads of unset storage (#169).
+#[allow(clippy::too_many_lines)]
+pub fn get_results(
+    model: &mut StarModel,
+    k1: usize,
+    mlt_option: MltOption,
+    a: &GetResultsIn,
+) -> Result<spyres_turb::TurbOutput<StarAdOrder1>, StarError> {
+    let nz = model.nz;
+    // 0-based face; read only where `k1 > 0`.
+    let k = k1.saturating_sub(1);
+    let tap_on = crate::io::replay_tap::active(model);
+    let (r_e, l_e, t_f, p_e, kap_f, rho_f) =
+        (a.r, a.l, a.t, a.p, a.opacity, a.rho);
+    let (chi_rho_f, chi_t_f, cp_f) = (a.chi_rho, a.chi_t, a.cp);
+    let (gradr_spot, grada_face_ad, scale_height_ad) =
+        (a.gradr, a.grada, a.scale_height);
+    let (cgrav_k, m_grav_k) = (a.cgrav, a.m);
+    let gradl_composition_term = a.gradl_composition_term;
+    let mixing_length_alpha = a.mixing_length_alpha;
+
+    // `:230-234`. `check_if_must_fall_back_to_MLT` (`:110-122`).
+    let using_tdc = model.controls.mlt_option == MltOption::Tdc
+        && model.aux.have_mlt_vc
+        && k1 > 0
+        && model.dt > 0.0
+        && !(model.mstar_dot.abs() > 1.0e-99 && k < model.aux.k_const_mass);
+
+    // `Eq_div_w = compute_tdc_Eq_div_w_face(s, k, ierr)` (`:236-243`),
+    // storing `Eq_ad(k)` and `Eq(k)` (`star/private/tdc_hydro.f90:352-353`).
+    let eq_div_w = if (model.controls.v_flag || model.controls.u_flag)
+        && k1 > 0
+        && using_tdc
+        && model.controls.tdc_alpha_m > 0.0
+    {
+        let (eq_face, eq_out, chi_out) =
+            crate::hydro::tdc_hydro::compute_tdc_eq_div_w_face_with_chi(
+                model, k,
+            );
+        store_tdc_eq(model, k, eq_out, chi_out);
+        eq_face
+    } else {
+        StarAdOrder1::ZERO
+    };
+
+    // `:245-251`: `Ptot = P + mlt_Pturb` with `get_rho_face(s,k)`.
+    let ptot_f = if model.aux.okay_to_set_mlt_vc
+        && model.controls.include_mlt_pturb_in_thermodynamic_gradients
+        && k1 > 0
+    {
+        p_e + model.controls.mlt_pturb_factor
+            * spyres_math::pow2(model.aux.mlt_vc_old[k])
+            * crate::state::star_utils_face::get_rho_face(model, k)
+            / 3.0
+    } else {
+        p_e
+    };
+    // `Pr = crad*pow4(T)/3d0` (`:253`).
+    let pr_f = CRAD * t_f.pow4() / 3.0;
+    let pg_f = ptot_f - pr_f;
+    let beta_ad = pg_f / ptot_f;
+    let lambda_f = scale_height_ad * mixing_length_alpha;
+    // `grav = cgrav*m/pow2(r)` (`:258-262`).
+    let grav_e = (cgrav_k * m_grav_k) / (r_e * r_e);
+    let gradl_f = if model.controls.use_ledoux_criterion {
+        grada_face_ad + gradl_composition_term
+    } else {
+        grada_face_ad
+    };
+
+    // `:270-279`; `csound_face(k)` is `star/private/micro.f90:94-100`.
+    let max_conv_vel = if k1 > 0
+        && model.q[k] <= model.controls.output.max_conv_vel_div_csound_maxq
+    {
+        model.face_value_alfa_beta(&model.csound, k)
+            * model.controls.max_conv_vel_div_csound
+    } else {
+        1.0e99
+    };
+
+    let mut mix_type = MixingType::NoMixing;
+    let mut grad_t_f = gradr_spot;
+    let mut y_face_f = grad_t_f - gradl_f;
+    let mut conv_vel_f = StarAdOrder1::ZERO;
+    let mut d_f = StarAdOrder1::ZERO;
+    let mut gamma_f = StarAdOrder1::ZERO;
+
+    if k1 != 0 {
+        model.aux.mixing.superad_reduction_factor[k] = 1.0;
+    }
+
+    // `MLT_option == 'none'` bails with no mixing (`turb_support.f90:292`).
+    let bad_params = mlt_option == MltOption::None
+        || beta_ad.val < 1.0e-10
+        || mixing_length_alpha <= 0.0
+        || kap_f.val < 1.0e-10
+        || p_e.val < 1.0e-20
+        || t_f.val < 1.0e-10
+        || rho_f.val < 1.0e-20
+        || m_grav_k < 1.0e-10
+        || r_e.val < 1.0e-10
+        || cgrav_k < 1.0e-10;
+
+    if !bad_params {
+        // `Get_results` past its bail-out (`turb_support.f90:299-311`).
+        if k1 > 0 {
+            model.aux.mixing.tdc_num_iters[k] = 0;
+            model.aux.mixing.dvc_dt_tdc[k] = 0.0;
+        }
+        if using_tdc {
+            // `conv_vel_start = mlt_vc_old(k)` when `okay_to_set_mlt_vc`,
+            // else `mlt_vc(k)` (`star/private/turb_support.f90:314-318`).
+            // A missing or short array has no upstream value.
+            let (vc_src, vc_name) = if model.aux.okay_to_set_mlt_vc {
+                (&model.aux.mlt_vc_old, "mlt_vc_old")
+            } else {
+                (&model.mlt_vc, "mlt_vc")
+            };
+            let vc_old = *vc_src.get(k).ok_or_else(|| {
+                StarError::MicrophysicsError(format!(
+                    "TDC conv_vel_start needs {vc_name}({k}) \
+                     (`star/private/turb_support.f90:314-318`), but it has \
+                     {} entries for nz = {nz}",
+                    vc_src.len()
+                ))
+            })?;
+            let (dv_f, e_f) = a.face.dv_and_energy(model, k, rho_f);
+            // Scale for the TDC luminosity equation
+            // (`star/private/turb_support.f90:319-325`): `L` when
+            // `s% solver_iter == 0`, otherwise `L_start`.
+            let l_ref = if model.aux.solver_iter == 0 {
+                &model.lum
+            } else if model.lum_start.len() == nz {
+                &model.lum_start
+            } else {
+                return Err(StarError::MicrophysicsError(String::from(
+                    "TDC scale needs L_start inside the solver \
+                     (`star/private/turb_support.f90:324`), but it is unset",
+                )));
+            };
+            // `turb_support.o:104a, 109f`: `maxval` uses `f_max_mesa(x, acc)` and
+            // `max(abs(L(k)), 1e-3*maxval)` has `1e-3*l_max` as `maxsd` `dst`.
+            let l_max = l_ref
+                .iter()
+                .copied()
+                .fold(f64::NEG_INFINITY, |acc, x| f_max_mesa(x, acc));
+            let scale = f_max_mesa(1.0e-3 * l_max, l_ref[k].abs());
+            let tdc_params = TdcParams {
+                conv_vel_start: vc_old,
+                mixing_length_alpha,
+                tdc_alpha_d: model.controls.tdc_alpha_d,
+                tdc_alpha_r: model.controls.tdc_alpha_r,
+                tdc_alpha_pt: model.controls.tdc_alpha_pt,
+                tdc_alpha_c: model.controls.tdc_alpha_c,
+                tdc_alpha_s: model.controls.tdc_alpha_s,
+                dt: model.dt,
+                cgrav: cgrav_k,
+                m: m_grav_k,
+                scale,
+                max_conv_vel,
+                include_mlt_corr_to_tdc: model.controls.include_mlt_corr_to_tdc,
+                use_tdc_enthalpy_flux_limiter: model
+                    .controls
+                    .rsp2
+                    .use_tdc_enthalpy_flux_limiter,
+            };
+            let mut tdc_in = TdcInputs {
+                chi_t: chi_t_f,
+                chi_rho: chi_rho_f,
+                gradr: gradr_spot,
+                r: r_e,
+                p: ptot_f,
+                t: t_f,
+                rho: rho_f,
+                dv: dv_f,
+                cp: cp_f,
+                opacity: kap_f,
+                scale_height: scale_height_ad,
+                gradl: gradl_f,
+                grada: grada_face_ad,
+                eq_div_w,
+                grav: grav_e,
+                energy: e_f,
+            };
+            let tdc_full = set_tdc(&tdc_params, &tdc_in).map_err(|e| {
+                StarError::MicrophysicsError(format!(
+                    "TDC evaluation failed at face {k} (`star/private/turb_support.f90:337-340`): {e}"
+                ))
+            })?;
+            if tap_on && k1 > 0 {
+                crate::io::replay_tap::tdc(
+                    model,
+                    k,
+                    1,
+                    &tdc_params,
+                    &tdc_in,
+                    &tdc_full,
+                );
+            }
+            let tdc_out = tdc_full.output;
+            // `s% tdc_num_iters(k)` and `s% dvc_dt_TDC(k)` after `set_TDC`
+            // (`star/private/turb_support.f90:328-335`).
+            model.aux.mixing.tdc_num_iters[k] = tdc_iters(tdc_full.num_iters);
+            model.aux.mixing.dvc_dt_tdc[k] =
+                (tdc_out.conv_vel.val - vc_old) / model.dt;
+            // Upstream `set_TDC` (`turb/public/turb.f90:114-130`) keeps `Gamma`
+            // local and does not modify `Get_results`'s `Gamma = 0`
+            // (`star/private/turb_support.f90:288,328-334`).
+            mix_type = tdc_out.mixing_type;
+            grad_t_f = tdc_out.grad_t;
+            y_face_f = tdc_out.y_face;
+            conv_vel_f = tdc_out.conv_vel;
+            d_f = tdc_out.d;
+
+            if model.controls.mix_wind.use_superad_reduction {
+                let (gamma_factor, gradr_scaled) = eval_superad_reduction(
+                    &model.controls.mix_wind,
+                    t_f,
+                    p_e,
+                    beta_ad,
+                    grad_t_f,
+                    gradr_spot,
+                    gradl_f,
+                );
+                if k1 != 0 {
+                    model.aux.mixing.superad_reduction_factor[k] = gamma_factor.val;
+                }
+                if gamma_factor.val > 1.0 {
+                    tdc_in.gradr = gradr_scaled;
+                    let tdc_full2 =
+                        set_tdc(&tdc_params, &tdc_in).map_err(|e| {
+                            StarError::MicrophysicsError(format!(
+                                "TDC superad_reduction failed at face {k}: {e}"
+                            ))
+                        })?;
+                    if tap_on && k1 > 0 {
+                        crate::io::replay_tap::tdc(
+                            model,
+                            k,
+                            2,
+                            &tdc_params,
+                            &tdc_in,
+                            &tdc_full2,
+                        );
+                    }
+                    let tdc_out2 = tdc_full2.output;
+                    // `turb_support.f90:350-356`.
+                    model.aux.mixing.tdc_num_iters[k] =
+                        tdc_iters(tdc_full2.num_iters);
+                    model.aux.mixing.dvc_dt_tdc[k] =
+                        (tdc_out2.conv_vel.val - vc_old) / model.dt;
+                    mix_type = tdc_out2.mixing_type;
+                    grad_t_f = tdc_out2.grad_t;
+                    y_face_f = tdc_out2.y_face;
+                    conv_vel_f = tdc_out2.conv_vel;
+                    d_f = tdc_out2.d;
+                }
+            }
+        } else if gradr_spot.val > gradl_f.val {
+            let mlt_params = MltParams {
+                option: mlt_option,
+                mixing_length_alpha,
+                henyey_nu: model.controls.henyey_mlt_nu_param,
+                henyey_y: model.controls.henyey_mlt_y_param,
+                max_conv_vel,
+            };
+            let mut mlt_in = MltInputs {
+                chi_t: chi_t_f,
+                chi_rho: chi_rho_f,
+                cp: cp_f,
+                grav: grav_e,
+                lambda: lambda_f,
+                rho: rho_f,
+                p: ptot_f,
+                t: t_f,
+                opacity: kap_f,
+                gradr: gradr_spot,
+                grada: grada_face_ad,
+                gradl: gradl_f,
+            };
+            let out = set_mlt(&mlt_params, &mlt_in).map_err(|e| {
+                StarError::MicrophysicsError(format!(
+                    "set_mlt failed at face {k}: {e}"
+                ))
+            })?;
+            if tap_on && k1 > 0 {
+                crate::io::replay_tap::mlt(
+                    model,
+                    k,
+                    3,
+                    &mlt_params,
+                    &mlt_in,
+                    &out,
+                );
+            }
+            mix_type = out.mixing_type;
+            grad_t_f = out.grad_t;
+            y_face_f = out.y_face;
+            conv_vel_f = out.conv_vel;
+            d_f = out.d;
+            gamma_f = out.gamma;
+
+            if model.controls.mix_wind.use_superad_reduction {
+                let (gamma_factor, gradr_scaled) = eval_superad_reduction(
+                    &model.controls.mix_wind,
+                    t_f,
+                    p_e,
+                    beta_ad,
+                    grad_t_f,
+                    gradr_spot,
+                    gradl_f,
+                );
+                if k1 != 0 {
+                    model.aux.mixing.superad_reduction_factor[k] = gamma_factor.val;
+                }
+                if gamma_factor.val > 1.0 {
+                    mlt_in.gradr = gradr_scaled;
+                    let out2 = set_mlt(&mlt_params, &mlt_in).map_err(|e| {
+                        StarError::MicrophysicsError(format!(
+                            "set_mlt superad_reduction failed at face {k}: {e}"
+                        ))
+                    })?;
+                    if tap_on && k1 > 0 {
+                        crate::io::replay_tap::mlt(
+                            model,
+                            k,
+                            4,
+                            &mlt_params,
+                            &mlt_in,
+                            &out2,
+                        );
+                    }
+                    mix_type = out2.mixing_type;
+                    grad_t_f = out2.grad_t;
+                    y_face_f = out2.y_face;
+                    conv_vel_f = out2.conv_vel;
+                    d_f = out2.d;
+                    gamma_f = out2.gamma;
+                }
+            }
+        }
+
+        // Semiconvection and thermohaline (`turb_support.f90:398-419`).
+        // Upstream invokes both unconditionally within the `no_mixing` branch
+        // so that `D` (`intent(out)` in `set_thermohaline` and
+        // `calc_semiconvection`) is always updated before the
+        // `remove_small_D_limit` check at `turb_support.f90:422-430`.
+        if mix_type == MixingType::NoMixing {
+            if gradl_composition_term < 0.0 {
+                let iso_cid = a.iso;
+                let th_option = model.controls.thermohaline_option;
+                let xh1 = a.face.xh1(model, k, th_option)?;
+                let th_params = ThermohalineParams {
+                    option: th_option,
+                    gradl_composition_term,
+                    xh1,
+                    thermohaline_coeff: a.thermohaline_coeff,
+                    species: driving_species_for_cid(iso_cid),
+                };
+                let th_in = ThermohalineInputs {
+                    lambda: lambda_f,
+                    grada: grada_face_ad,
+                    gradr: gradr_spot,
+                    t: t_f,
+                    opacity: kap_f,
+                    rho: rho_f,
+                    cp: cp_f,
+                };
+                let th_out =
+                    set_thermohaline(&th_params, &th_in).map_err(|e| {
+                        StarError::MicrophysicsError(format!(
+                            "thermohaline mixing failed at face {k} (`star/private/turb_support.f90:404-407`): {e}"
+                        ))
+                    })?;
+                grad_t_f = th_out.grad_t;
+                y_face_f = th_out.y_face;
+                conv_vel_f = th_out.conv_vel;
+                d_f = th_out.d;
+                mix_type = th_out.mixing_type;
+            } else if gradr_spot.val > grada_face_ad.val {
+                let sc_params = SemiconvectionParams {
+                    option: model.controls.semiconvection_option,
+                    alpha_semiconvection: a.alpha_semiconvection,
+                    cgrav: cgrav_k,
+                    gradl_composition_term,
+                    m: m_grav_k,
+                };
+                let sc_in = SemiconvectionInputs {
+                    l: l_e,
+                    lambda: lambda_f,
+                    t: t_f,
+                    p: ptot_f,
+                    pr: pr_f,
+                    beta: beta_ad,
+                    opacity: kap_f,
+                    rho: rho_f,
+                    cp: cp_f,
+                    gradr: gradr_spot,
+                    grada: grada_face_ad,
+                    gradl: gradl_f,
+                };
+                let sc_out =
+                    set_semiconvection(&sc_params, &sc_in).map_err(|e| {
+                        StarError::MicrophysicsError(format!(
+                            "semiconvection failed at face {k} (`star/private/turb_support.f90:414-417`): {e}"
+                        ))
+                    })?;
+                // `calc_semiconvection` assigns `intent(out) :: D` before
+                // `if (D%val <= 0) return` (`turb/private/semiconvection.f90:79-81`).
+                d_f = sc_out.d;
+                if sc_out.mixing_type != MixingType::NoMixing {
+                    grad_t_f = sc_out.grad_t;
+                    y_face_f = sc_out.y_face;
+                    conv_vel_f = sc_out.conv_vel;
+                    mix_type = sc_out.mixing_type;
+                }
+            }
+        }
+
+        // `remove_small_D_limit` (`star/private/turb_support.f90:422-430`).
+        if d_f.val < model.controls.mix_wind.remove_small_d_limit
+            || !d_f.val.is_finite()
+        {
+            mix_type = MixingType::NoMixing;
+            grad_t_f = gradr_spot;
+            y_face_f = grad_t_f - gradl_f;
+            conv_vel_f = StarAdOrder1::ZERO;
+            d_f = StarAdOrder1::ZERO;
+            gamma_f = StarAdOrder1::ZERO;
+        }
+
+        // Forced non-turbulent boundary cells (`turb_support.f90:434-443`).
+        let n_in = model
+            .controls
+            .mix_wind
+            .tdc_num_innermost_cells_forced_nonturbulent;
+        let n_out = model
+            .controls
+            .mix_wind
+            .tdc_num_outermost_cells_forced_nonturbulent;
+        // Upstream's 1-based `k` (`k = 0` from `get_gradT` and
+        // `star_mlt_results`).
+        let k1i = k1 as i64;
+        if k1i > nz as i64 - n_in as i64 || k1i < n_out as i64 {
+            mix_type = MixingType::NoMixing;
+            grad_t_f = gradr_spot;
+            y_face_f = grad_t_f - gradl_f;
+            conv_vel_f = StarAdOrder1::ZERO;
+            d_f = StarAdOrder1::ZERO;
+            gamma_f = StarAdOrder1::ZERO;
+        }
+    }
+
+    Ok(spyres_turb::TurbOutput {
+        gamma: gamma_f,
+        grad_t: grad_t_f,
+        y_face: y_face_f,
+        conv_vel: conv_vel_f,
+        d: d_f,
+        mixing_type: mix_type,
+    })
+}
+
+/// `get_gradT` (`star/private/turb_support.f90:58-108`): `Get_results`, or
+/// `s% other_mlt_results` under `use_other_mlt_results`, at `k = 0` on
+/// constant values with `dV = 0` and `energy = 0`, `alpha_semiconvection`
+/// and `thermohaline_coeff` from the controls. Returns
+/// `(mixing_type, gradT, Y_face, conv_vel, D, Gamma)` as values.
+///
+/// # Errors
+/// As [`get_results`]; the default `null_other_mlt_results` leaves the
+/// outputs unset, an explicit error (#169).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn get_grad_t_for_model(
+    model: &mut StarModel,
+    mlt_option: MltOption,
+    vals: [f64; 12],
+    iso: usize,
+    xh1: f64,
+    cgrav: f64,
+    m: f64,
+    gradl_composition_term: f64,
+    mixing_length_alpha: f64,
+) -> Result<(MixingType, [f64; 5]), StarError> {
+    let ad = StarAdOrder1::constant;
+    let [r, l, t, p, opacity, rho, chi_rho, chi_t, cp, gradr, grada, scale_height] =
+        vals;
+    let alpha_semiconvection = model.controls.alpha_semiconvection;
+    let thermohaline_coeff = model.controls.thermohaline_coeff;
+    let out = if model.controls.use_other_mlt_results {
+        let Some(hook) = model.aux.other_mlt_results.clone() else {
+            return Err(StarError::InvalidInput(String::from(
+                "get_gradT: use_other_mlt_results with no other_mlt_results \
+                 installed: the default null_other_mlt_results leaves gradT \
+                 unset (star/private/turb_support.f90:88-103, \
+                 star/other/other_mlt_results.f90; #169)",
+            )));
+        };
+        let args = crate::state::aux_hooks::OtherMltResultsArgs {
+            k: 0,
+            mlt_option,
+            r: ad(r),
+            l: ad(l),
+            t: ad(t),
+            p: ad(p),
+            opacity: ad(opacity),
+            rho: ad(rho),
+            dv: ad(0.0),
+            chi_rho: ad(chi_rho),
+            chi_t: ad(chi_t),
+            cp: ad(cp),
+            gradr: ad(gradr),
+            grada: ad(grada),
+            scale_height: ad(scale_height),
+            iso,
+            xh1,
+            cgrav,
+            m,
+            gradl_composition_term,
+            mixing_length_alpha,
+            alpha_semiconvection,
+            thermohaline_coeff,
+            energy: ad(0.0),
+        };
+        let o = hook.0.call(model, &args)?;
+        spyres_turb::TurbOutput {
+            gamma: o.gamma,
+            grad_t: o.grad_t,
+            y_face: o.y_face,
+            conv_vel: o.conv_vel,
+            d: o.d,
+            mixing_type: o.mixing_type,
+        }
+    } else {
+        get_results(
+            model,
+            0,
+            mlt_option,
+            &GetResultsIn {
+                r: ad(r),
+                l: ad(l),
+                t: ad(t),
+                p: ad(p),
+                opacity: ad(opacity),
+                rho: ad(rho),
+                chi_rho: ad(chi_rho),
+                chi_t: ad(chi_t),
+                cp: ad(cp),
+                gradr: ad(gradr),
+                grada: ad(grada),
+                scale_height: ad(scale_height),
+                iso,
+                cgrav,
+                m,
+                gradl_composition_term,
+                mixing_length_alpha,
+                alpha_semiconvection,
+                thermohaline_coeff,
+                face: GetResultsFace::Given {
+                    dv: ad(0.0),
+                    energy: ad(0.0),
+                    xh1,
+                },
+            },
+        )?
+    };
+    Ok((
+        out.mixing_type,
+        [
+            out.grad_t.val,
+            out.y_face.val,
+            out.conv_vel.val,
+            out.d.val,
+            out.gamma.val,
+        ],
+    ))
 }
 
 /// `dV` and `energy` at face `k` as `do1_mlt_eval` forms them

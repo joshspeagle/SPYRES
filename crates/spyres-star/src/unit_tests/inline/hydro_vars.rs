@@ -1196,3 +1196,46 @@ fn mlt_velocity_time_centering_reads_start_values() {
     do1_mlt_2(&mut m, k, None, None).expect("L_theta = 1/2");
     assert_eq!(m.gradr[k].to_bits(), (0.5 * base_gradr).to_bits());
 }
+
+/// `get_gradT` at `k = 0` (`star/private/turb_support.f90:58-108`):
+/// below the Ledoux gradient `Get_results` returns `gradT = gradr` with no
+/// mixing; above it `set_MLT` gives a convective `gradT` between `grada` and
+/// `gradr`; and `k = 0 < TDC_num_outermost_cells_forced_nonturbulent`
+/// forces no mixing (`:434-443`).
+#[test]
+fn test_get_grad_t_for_model_radiative_convective_and_forced_k0() {
+    let (mut model, _) = zams_hydro();
+    model.controls.mlt_option = MltOption::Cox;
+    let (r, l, t, p, kap, rho) = (6.0e10, 3.8e33, 1.0e6, 1.0e14, 1.0, 0.1);
+    let (chi_rho, chi_t, cp, grada, hp) = (1.0, 1.0, 3.0e8, 0.4, 1.0e9);
+    let vals = |gradr: f64| {
+        [r, l, t, p, kap, rho, chi_rho, chi_t, cp, gradr, grada, hp]
+    };
+    let call = |m: &mut StarModel, gradr: f64| {
+        get_grad_t_for_model(
+            m,
+            MltOption::Cox,
+            vals(gradr),
+            0,
+            0.7,
+            6.674e-8,
+            1.989e33,
+            0.0,
+            2.0,
+        )
+        .expect("get_gradT")
+    };
+    let (mix, out) = call(&mut model, 0.3);
+    assert_eq!(mix, MixingType::NoMixing);
+    assert_eq!(out[0].to_bits(), 0.3_f64.to_bits());
+    let (mix, out) = call(&mut model, 0.8);
+    assert_eq!(mix, MixingType::ConvectiveMixing);
+    assert!(out[0] > grada && out[0] < 0.8, "gradT = {}", out[0]);
+    model
+        .controls
+        .mix_wind
+        .tdc_num_outermost_cells_forced_nonturbulent = 1;
+    let (mix, out) = call(&mut model, 0.8);
+    assert_eq!(mix, MixingType::NoMixing);
+    assert_eq!(out[0].to_bits(), 0.8_f64.to_bits());
+}

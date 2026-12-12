@@ -396,6 +396,63 @@ pub fn star_get_kap(
     Ok(out)
 }
 
+/// `star_mlt_gradT` (`star/public/star_lib.f90:3077-3098`): forwards to
+/// `get_gradT` (`star/private/turb_support.f90:58-108`). `vals` are
+/// `(r, L, T, P, opacity, rho, chiRho, chiT, Cp, gradr, grada,
+/// scale_height)`. Returns `(mixing_type, [gradT, Y_face, conv_vel, D,
+/// Gamma])`.
+///
+/// # Errors
+/// As `get_gradT`.
+#[allow(clippy::too_many_arguments)]
+pub fn star_mlt_grad_t(
+    model: &mut StarModel,
+    mlt_option: spyres_turb::MltOption,
+    vals: [f64; 12],
+    iso: usize,
+    xh1: f64,
+    cgrav: f64,
+    m: f64,
+    gradl_composition_term: f64,
+    mixing_length_alpha: f64,
+) -> Result<(spyres_const::MixingType, [f64; 5]), StarError> {
+    crate::hydro::vars::get_grad_t_for_model(
+        model,
+        mlt_option,
+        vals,
+        iso,
+        xh1,
+        cgrav,
+        m,
+        gradl_composition_term,
+        mixing_length_alpha,
+    )
+}
+
+/// `star_mlt_results` (`star/public/star_lib.f90:3101-3133`): `Get_results`
+/// at upstream's 1-based `k` (`k = 0` is valid) with `dV = 0` ("we assume
+/// rho = rho_start") and `energy = 0` (`:3127-3128`); every other argument
+/// is the caller's, in `inp`, whose `face` is overwritten.
+///
+/// # Errors
+/// As `Get_results` (`star/private/turb_support.f90:198-510`).
+pub fn star_mlt_results(
+    model: &mut StarModel,
+    k: usize,
+    mlt_option: spyres_turb::MltOption,
+    inp: &crate::hydro::vars::GetResultsIn,
+    xh1: f64,
+) -> Result<spyres_turb::TurbOutput<crate::state::star_ad::StarAdOrder1>, StarError> {
+    use crate::state::star_ad::{StarAdExt, StarAdOrder1};
+    let mut args = *inp;
+    args.face = crate::hydro::vars::GetResultsFace::Given {
+        dv: StarAdOrder1::ZERO,
+        energy: StarAdOrder1::ZERO,
+        xh1,
+    };
+    crate::hydro::vars::get_results(model, k, mlt_option, &args)
+}
+
 /// `star_do_kap_for_cell` (`star/public/star_lib.f90:2210-2220`,
 /// `do_kap_for_cell` in `star/private/micro.f90:548-754`). The opacity
 /// factor is `opacity_factor`, which `set_hydro_vars` copies into every
