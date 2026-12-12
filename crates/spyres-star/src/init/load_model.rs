@@ -118,9 +118,8 @@ fn finish_load_model_brunt_and_report(
 /// `set_vars` so both fresh loads and `do_remove_center` start cleanly.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] on paths whose callees are not ported
-/// here (`RSP_setup_part1` / `RSP_setup_part2`), and propagates `set_vars`,
-/// `set_viscosity_vars_TDC` and brunt errors.
+/// Propagates `set_vars`, `set_viscosity_vars_TDC`, brunt and `RSP` setup
+/// errors.
 pub(crate) fn finish_load_model(
     model: &mut StarModel,
     extras: &mut dyn StarExtras,
@@ -144,12 +143,13 @@ pub(crate) fn finish_load_model_for(
     if !restart {
         model.aux.st_start.have_st_start_info = false;
     }
-    // `RSP_setup_part1` / `RSP_setup_part2` (`read_model.f90:150-156,
-    // 175-181`): an `RSP` model is set up by `rsp_driver` instead.
+    // With `RSP_flag`, `finish_load_model` runs `RSP_setup_part1` before
+    // `set_vars` and `RSP_setup_part2` after it (`read_model.f90:150-156,
+    // 175-181`); part1 picks its branch from `s% job% create_RSP_model`
+    // (`star/private/rsp.f90:256`).
     if model.controls.rsp_flag {
-        return Err(StarError::InvalidInput(String::from(
-            "finish_load_model: RSP_setup_part1 is not ported on the load_saved_model path (star/private/read_model.f90:150-156)",
-        )));
+        let build = model.job.create_rsp_model;
+        return crate::rsp::driver::rsp_finish_load_model(model, build, restart);
     }
     model.layout = VarLayout::from_controls(model.species, &model.controls);
     model.brunt_b.fill(0.0);

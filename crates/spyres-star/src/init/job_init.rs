@@ -429,14 +429,24 @@ pub(super) fn check_initials(
 /// # Errors
 /// Propagates errors from `finish_load_model`, `set_phase_of_evolution` and
 /// the relaxes.
-fn model_builder_tail(
-    model: &mut StarModel,
-    did_create_pre_ms: bool,
-    did_create_initial_model: bool,
-    extras: &mut dyn StarExtras,
-) -> Result<(), StarError> {
-    // `do k=1,s% nz; s% extra_heat(k) = 0` (`init.f90:1042-1044`).
-    // `extra_heat` is an `auto_diff` value, so its partials clear too.
+/// `model_builder` starts with `if (s% initial_y < 0) s% initial_y =
+/// max(0d0, min(1d0, 0.24d0 + 2*initial_z))` from the inlist's `initial_z`,
+/// before any model is loaded or built (`star/private/init.f90:891-894`); a
+/// loaded `.mod` file does not set `initial_y` (`read_model.f90:283, 366`).
+pub(crate) fn model_builder_initial_y(controls: &mut crate::controls::StarControls) {
+    if controls.initial_y < 0.0 {
+        // `star/make/init.o:0x804,0x80c` operand order.
+        controls.initial_y = spyres_math::f_max_mesa(
+            spyres_math::f_min_mesa(0.24 + 2.0 * controls.initial_z, 1.0),
+            0.0,
+        );
+    }
+}
+
+/// `do k=1,s% nz; s% extra_heat(k) = 0` (`star/private/init.f90:1042-1044`),
+/// on every `model_builder` route before `finish_load_model`. `extra_heat`
+/// is an `auto_diff` value, so its partials clear too.
+pub(crate) fn zero_extra_heat(model: &mut StarModel) {
     let nz = model.nz;
     let aux = &mut model.aux;
     for v in [
@@ -446,34 +456,50 @@ fn model_builder_tail(
     ] {
         v.iter_mut().take(nz).for_each(|x| *x = 0.0);
     }
+}
+
+fn model_builder_tail(
+    model: &mut StarModel,
+    did_create_pre_ms: bool,
+    did_create_initial_model: bool,
+    extras: &mut dyn StarExtras,
+) -> Result<(), StarError> {
+    zero_extra_heat(model);
     finish_load_model(model, extras)
         .map_err(report_failure("failed in finish_load_model"))?;
-    if model.controls.max_years_for_timestep > 0.0 {
-        // `init.f90:1052-1053`, `star/make/init.o:0x695`
-        // (`minsd dt_next, secyer*max_years`).
-        model.dt_next = spyres_math::f_min_mesa(
-            SECYER * model.controls.max_years_for_timestep,
-            model.dt_next,
-        );
-    }
-    // `call set_phase_of_evolution(s)` (`init.f90:1054`), with
-    // `doing_first_model_of_run = .true.` from `init.f90:921`.
-    crate::evolve::core_masses::set_phase_of_evolution_checked(
-        model,
-        model.doing_first_model_of_run,
-    )?;
-    // `eval_deltaM_total_energy_integrals(s, 1, s% nz, s% mstar, .false.,
-    // ...)` (`init.f90:1064-1075`). `SPYRES` keeps `s% total_energy`; the
-    // other totals are recomputed where history and profiles read them.
-    let (_, (_, _, _, _, _, total_energy)) =
-        crate::evolve::support::eval_delta_m_total_energy_integrals(
+    if model.controls.rsp_flag {
+        // The same cap and phase, then `rsp_total_energy_integrals`
+        // (`init.f90:1052-1063`).
+        crate::rsp::driver::model_builder_rsp_tail(model)?;
+    } else {
+        if model.controls.max_years_for_timestep > 0.0 {
+            // `init.f90:1052-1053`, `star/make/init.o:0x695`
+            // (`minsd dt_next, secyer*max_years`).
+            model.dt_next = spyres_math::f_min_mesa(
+                SECYER * model.controls.max_years_for_timestep,
+                model.dt_next,
+            );
+        }
+        // `call set_phase_of_evolution(s)` (`init.f90:1054`), with
+        // `doing_first_model_of_run = .true.` from `init.f90:921`.
+        crate::evolve::core_masses::set_phase_of_evolution_checked(
             model,
-            0,
-            model.nz,
-            model.mstar,
-            false,
-        );
-    model.aux.total_energy = total_energy;
+            model.doing_first_model_of_run,
+        )?;
+        // `eval_deltaM_total_energy_integrals(s, 1, s% nz, s% mstar,
+        // .false., ...)` (`init.f90:1064-1075`). `SPYRES` keeps
+        // `s% total_energy`; the other totals are recomputed where history
+        // and profiles read them.
+        let (_, (_, _, _, _, _, total_energy)) =
+            crate::evolve::support::eval_delta_m_total_energy_integrals(
+                model,
+                0,
+                model.nz,
+                model.mstar,
+                false,
+            );
+        model.aux.total_energy = total_energy;
+    }
     if did_create_pre_ms {
         relax_after_create_pre_ms_model(model, extras)?;
     } else if did_create_initial_model
@@ -652,18 +678,7 @@ fn init_or_update_model_impl_inner(
     }
     let job = bundle.job.clone();
     let mut controls = bundle.controls.clone();
-    // `model_builder` starts with `if (s% initial_y < 0) s% initial_y =
-    // max(0d0, min(1d0, 0.24d0 + 2*initial_z))` from the inlist's `initial_z`,
-    // before any model is loaded or built (`star/private/init.f90:891-894`);
-    // a loaded `.mod` file does not set `initial_y` (`read_model.f90:283,
-    // 366`).
-    if controls.initial_y < 0.0 {
-        // `star/make/init.o:0x804,0x80c` operand order.
-        controls.initial_y = spyres_math::f_max_mesa(
-            spyres_math::f_min_mesa(0.24 + 2.0 * controls.initial_z, 1.0),
-            0.0,
-        );
-    }
+    model_builder_initial_y(&mut controls);
     let initial_y = controls.initial_y;
     // The routes that build a model start from `s% v_flag = u_flag =
     // rotation_flag = D_omega_flag = am_nu_rot_flag = .false.`
