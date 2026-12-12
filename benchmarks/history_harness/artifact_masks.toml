@@ -5,7 +5,8 @@
 # difference. Add an entry only with a measurement showing that MESA's own
 # value changes from run to run, and a deferred issue for it.
 #
-# Keys: id (reported name), file (fnmatch on the file name), layout
+# Keys: id (reported name), file (fnmatch pattern on the file name, or on the
+# case-relative path when it contains "/"; or a list of such patterns), layout
 # (fortran_unformatted: 4-byte little-endian length marker, payload, the
 # same marker), record_words (float64 words per masked record), word
 # (1-based word skipped in each such record), reason, issue.
@@ -41,7 +42,7 @@ issue = "#1654"
 
 [[masks]]
 id = "star_photo_unset_rotation_arrays"
-file = "photos/*"
+file = ["photos/*", "*.photo"]
 layout = "mesa_star_photo"
 photo_arrays = ["j_rot", "D_ST_start", "nu_ST_start"]
 reason = """
@@ -52,6 +53,8 @@ randomisation and the rest hold whatever the allocator left, so MESA 26.4.1's
 own photos differ from run to run. SPYRES writes 0.0 in these words. The mask
 applies only to star photos whose rotation_flag is off, whatever their
 name: MESA names a photo x<digits> or, when the model number is a multiple
-of 10**photo_digits, the bare number (star/private/star_utils.f90:343-350).
+of 10**photo_digits, the bare number (star/private/star_utils.f90:343-350),
+and star_job's save_photo_filename names the photo saved at termination
+(star/make_sdb writes sdb.photo).
 """
 issue = "#1673"

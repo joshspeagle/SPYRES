@@ -56,8 +56,9 @@ class ArtifactMask:
 
     Attributes:
         mask_id: Short identifier reported in the case table.
-        file: ``fnmatch`` pattern matched against the file name, or
-            against the case-relative path when it contains ``/``.
+        file: ``fnmatch`` patterns, each matched against the file name,
+            or against the case-relative path when it contains ``/``; the
+            mask covers a file any of them matches.
         layout: ``fortran_unformatted`` or ``mesa_star_photo``.
         record_words: Number of ``float64`` words in the records masked
             (``fortran_unformatted``; ``0`` otherwise).
@@ -70,7 +71,7 @@ class ArtifactMask:
     """
 
     mask_id: str
-    file: str
+    file: tuple[str, ...]
     layout: str
     record_words: int
     word: int
@@ -80,15 +81,29 @@ class ArtifactMask:
 
     def applies_to(self, relpath: str) -> bool:
         """Return whether the mask covers the file at ``relpath``."""
-        name = (
-            relpath if "/" in self.file else pathlib.PurePosixPath(relpath).name
+        base = pathlib.PurePosixPath(relpath).name
+        return any(
+            fnmatch.fnmatchcase(relpath if "/" in pat else base, pat)
+            for pat in self.file
         )
-        return fnmatch.fnmatchcase(name, self.file)
 
 
 def default_masks_path(repo_root: pathlib.Path) -> pathlib.Path:
     """Return the declared mask list under ``repo_root``."""
     return repo_root / "benchmarks" / "history_harness" / "artifact_masks.toml"
+
+
+def _patterns(value: object) -> tuple[str, ...]:
+    """Return the ``file`` key as a tuple: one pattern or a list of them."""
+    if isinstance(value, str):
+        return (value,)
+    if (
+        isinstance(value, list)
+        and value
+        and all(isinstance(v, str) for v in value)
+    ):
+        return tuple(value)
+    raise ValueError(f"file must be a pattern or a list of them, got {value!r}")
 
 
 def load_artifact_masks(path: pathlib.Path) -> tuple[ArtifactMask, ...]:
@@ -116,7 +131,7 @@ def load_artifact_masks(path: pathlib.Path) -> tuple[ArtifactMask, ...]:
             photo = layout == _STAR_PHOTO
             mask = ArtifactMask(
                 mask_id=str(entry["id"]),
-                file=str(entry["file"]),
+                file=_patterns(entry["file"]),
                 layout=layout,
                 record_words=0 if photo else int(entry["record_words"]),
                 word=0 if photo else int(entry["word"]),
