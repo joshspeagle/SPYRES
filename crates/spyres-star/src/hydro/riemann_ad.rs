@@ -16,8 +16,8 @@ use spyres_eos::I_GAMMA1;
 use crate::controls::StarError;
 use crate::hydro::momentum::{wrap_d_00, wrap_d_m1, wrap_peos_00, wrap_r_00};
 pub use crate::hydro::riemann_eqns::{
-    do1_riemann_momentum_eqn, eval_u_flag_total_energy_rates_ad,
-    try_do1_riemann_momentum_eqn,
+    do1_riemann_momentum_eqn, do_surf_riemann_dudt_eqn,
+    eval_u_flag_total_energy_rates_ad, try_do1_riemann_momentum_eqn,
 };
 use crate::state::model::StarModel;
 use crate::state::star_ad::{

@@ -57,6 +57,20 @@ pub struct StepHistoryScalars {
     /// `do_remove_fe_core` (`star/private/remove_shells.f90:586-587`).
     #[serde(default)]
     pub fe_core_k: Option<usize>,
+    /// `s% star_mass`, `s% he_core_mass` and `s% co_core_mass` in
+    /// $M_\odot$ as the last `do_report` stored them (`mstar/Msun` at
+    /// `star/private/report.f90:231`, the core masses by `get_core_info`,
+    /// `:906, 1029-1190`); `set_mdot` reads these stored values
+    /// (`star/private/winds.f90:270-285`). The core masses start at `0`
+    /// (`star/private/init.f90:706-707`).
+    #[serde(default)]
+    pub report_star_mass: f64,
+    /// See [`Self::report_star_mass`].
+    #[serde(default)]
+    pub he_core_mass: f64,
+    /// See [`Self::report_star_mass`].
+    #[serde(default)]
+    pub co_core_mass: f64,
     /// `s% fe_core_infall`, `s% non_fe_core_infall` and
     /// `s% non_fe_core_rebound` in $\mathrm{cm\,s^{-1}}$, stored by
     /// `do_report` (`star/private/report.f90:376-436`) and read by the history
@@ -430,6 +444,9 @@ impl Default for StepHistoryScalars {
             l_surf_old: -1.0,
             l_phot: 0.0,
             fe_core_k: None,
+            report_star_mass: 0.0,
+            he_core_mass: 0.0,
+            co_core_mass: 0.0,
             core_infall_rebound_cms: (0.0, 0.0, 0.0),
             l_phot_old: 0.0,
             mstar_dot_old: 0.0,

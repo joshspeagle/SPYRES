@@ -2235,6 +2235,8 @@ pub(crate) fn set_hydro_vars_with_skips(
     skip_net_jacobian: bool,
     skips: SetHydroVarsSkips,
 ) -> Result<(), StarError> {
+    // `xa` must follow the star's net (`star/private/net.f90:589-691`).
+    crate::micro::micro::check_xa_follows_net(model)?;
     // Match `update_vars` -> `unpack_xh` -> `set_qs`
     // (`star/private/hydro_vars.f90:225-226, 359-366` and
     // `star/private/star_utils.f90:712-752`): rebuild `q` from `dq` via

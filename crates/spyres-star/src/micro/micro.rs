@@ -868,7 +868,13 @@ pub fn set_net(
     }
     // A new definition of the star's net (`star/private/net.f90:589-691`).
     model.net_definition = crate::micro::rates_run::next_net_definition();
+    let report_ierr = model.controls.output.report_ierr;
     let net_info = get_or_load_net(&trimmed, search_dir).inspect_err(|_| {
+        // `read_net_file` failing inside `net_tables` (`:715-719`), then
+        // `set_net`'s report (`:619-622`).
+        if report_ierr {
+            println!(" failed in read_net_file {trimmed}");
+        }
         println!(" set_net failed in net_tables");
     })?;
     let new_chem_id = net_info.chem_id.clone();
@@ -905,83 +911,69 @@ pub fn set_net(
         )));
     }
 
-    let remap_keep_raw = |src: &[f64]| -> Vec<f64> {
-        let mut out = vec![0.0_f64; nz * new_species];
-        if src.len() != nz * old_species {
-            return out;
-        }
-        for k in 0..nz {
-            let old_row = &src[k * old_species..(k + 1) * old_species];
-            let new_row = &mut out[k * new_species..(k + 1) * new_species];
-            for (j, &cid) in new_chem_id.iter().enumerate() {
-                if let Some(Some(i_old)) = model.net_iso.get(cid) {
-                    new_row[j] = old_row[*i_old];
-                }
-            }
-        }
-        out
-    };
-
-    let new_xa = remap_keep_raw(&model.xa);
-    let new_xa_start = remap_keep_raw(&model.xa_start);
-    let new_xa_old = remap_keep_raw(&model.xa_old);
-    apply_network_metadata(
-        model,
-        &trimmed,
-        new_species,
-        new_chem_id,
-        new_iso_names,
-        new_net_iso,
-        new_xa,
-        new_xa_start,
-        new_xa_old,
-    );
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn apply_network_metadata(
-    model: &mut StarModel,
-    trimmed_net_name: &str,
-    new_species: usize,
-    new_chem_id: Vec<usize>,
-    new_iso_names: Vec<String>,
-    new_net_iso: Vec<Option<usize>>,
-    new_xa: Vec<f64>,
-    new_xa_start: Vec<f64>,
-    new_xa_old: Vec<f64>,
-) {
-    let nz = model.nz;
-    model.job.net_name = trimmed_net_name.to_string();
+    // `xa`, `xa_start` and `xa_old` keep the shape and isotope order of the
+    // old net: `update_nvar_allocs` does not reallocate them
+    // (`star/private/alloc.f90:154-216`). Record that layout until
+    // `do_composition_fixup` maps `xa` onto the new net.
+    let changed = new_chem_id != model.chem_id;
+    if changed && !model.xa.is_empty() && model.aux.xa_net_before.is_none() {
+        model.aux.xa_net_before = Some(XaNetLayout {
+            species: old_species,
+            chem_id: model.chem_id.clone(),
+            net_iso: model.net_iso.clone(),
+        });
+    }
+    let _ = nz;
+    model.job.net_name = trimmed;
     model.species = new_species;
     model.chem_id = new_chem_id;
     model.iso_names = new_iso_names;
     model.net_iso = new_net_iso;
     model.layout = VarLayout::from_controls(new_species, &model.controls);
-    model.xa = new_xa;
-    model.xa_start = new_xa_start;
-    model.xa_old = new_xa_old;
-    // `star/private/adjust_xyz.f90:116-120`: reset reaction/composition
-    // derivatives and invalidate cached microphysics before the next set_vars.
-    model.d_epsnuc_dx.resize(nz * new_species, 0.0);
-    model.d_epsnuc_dx.fill(0.0);
-    model.dxdt_nuc.resize(nz * new_species, 0.0);
-    model.dxdt_nuc.fill(0.0);
-    model.d_dxdt_nuc_dlnd.resize(nz * new_species, 0.0);
-    model.d_dxdt_nuc_dlnd.fill(0.0);
-    model.d_dxdt_nuc_dlnt.resize(nz * new_species, 0.0);
-    model.d_dxdt_nuc_dlnt.fill(0.0);
-    model
-        .d_dxdt_nuc_dx
-        .resize(nz * new_species * new_species, 0.0);
-    model.d_dxdt_nuc_dx.fill(0.0);
-    model.aux.resize(nz, new_species);
-    model.aux.d_eps_grav_dx.fill(0.0);
-    model.aux.dln_e_dxa_for_partials.fill(0.0);
-    model.aux.dln_peos_dxa_for_partials.fill(0.0);
-    model.aux.micro_cache.clear();
-    // `star/private/adjust_xyz.f90:159` & `star/private/net.f90:687`.
+    // `s% need_to_setvars = .true.` (`star/private/net.f90:687`); the
+    // microphysics results cached for the old net are no longer valid.
     model.aux.need_to_setvars = true;
+    model.aux.micro_cache.clear();
+    Ok(())
+}
+
+/// Deferred-register issue for reads of `xa` between `set_net` and
+/// `do_composition_fixup` when the net changed its isotopes.
+pub const XA_NET_CHANGE_ISSUE: &str = "#169";
+
+/// The isotope layout of a net, as `do_composition_fixup` saves it before
+/// `do_micro_change_net` (`old_num_isos`, `old_chem_id`, `old_net_iso`,
+/// `star/private/adjust_xyz.f90:95-99`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct XaNetLayout {
+    /// `old_num_isos`.
+    pub species: usize,
+    /// `old_chem_id(1:old_num_isos)`.
+    pub chem_id: Vec<usize>,
+    /// `old_net_iso`.
+    pub net_iso: Vec<Option<usize>>,
+}
+
+/// Checks that `xa` follows the star's net before code reads it with the
+/// star's `species`. After `set_net` changes the isotopes, upstream's `xa`
+/// keeps the old net's shape until `do_composition_fixup` maps it, and a
+/// read with the new `species` crosses columns of the old array
+/// (`star/private/net.f90:589-691`): there is no defined result, so it is
+/// an explicit error ([`XA_NET_CHANGE_ISSUE`]).
+///
+/// # Errors
+/// [`StarError::InvalidInput`] while `xa` holds the old net's layout.
+pub fn check_xa_follows_net(model: &StarModel) -> Result<(), StarError> {
+    if let Some(old) = &model.aux.xa_net_before {
+        return Err(StarError::InvalidInput(format!(
+            "xa still holds the {} isotopes of the net before set_net \
+             changed it to {} (star/private/net.f90:589-691, \
+             adjust_xyz.f90:148): reading it with the new species has no \
+             defined result ({XA_NET_CHANGE_ISSUE})",
+            old.species, model.species
+        )));
+    }
+    Ok(())
 }
 
 /// [`change_model_network`] with an explicit `adjust_abundances_for_new_isos`
@@ -999,43 +991,52 @@ pub fn change_model_network_with_adjust(
     adjust_abundances_for_new_isos: bool,
 ) -> Result<(), StarError> {
     let trimmed = new_net_name.trim();
-    // A new definition of the star's net (`star/private/adjust_xyz.f90:51-59`
-    // -> `set_net`, `star/private/net.f90:589-691`).
-    model.net_definition = crate::micro::rates_run::next_net_definition();
-    let net_info = get_or_load_net(trimmed, search_dir)?;
-    let new_chem_id = net_info.chem_id.clone();
-    let new_species = new_chem_id.len();
-    if new_species == 0 {
-        return Err(StarError::InvalidInput(format!(
-            "empty species list in network '{new_net_name}'"
-        )));
-    }
-    // `star/private/adjust_xyz.f90:93`: `if (new_net_name == s% net_name) return`
-    if model.job.net_name.trim() == trimmed && new_chem_id == model.chem_id {
+    // `if (new_net_name == s% net_name) return` (`adjust_xyz.f90:93`).
+    if model.job.net_name.trim() == trimmed {
         return Ok(());
     }
-
-    let old_species = model.species;
-    let nz = model.nz;
-    let mut new_net_iso = vec![None; 7857];
-    let catalog = NuclideCatalog::builtin_ref();
-    let mut new_iso_names = Vec::with_capacity(new_species);
-    let mut new_z = Vec::with_capacity(new_species);
-    let mut new_buckets = Vec::with_capacity(new_species);
-    for (j_new, &cid) in new_chem_id.iter().enumerate() {
-        let entry = catalog.get_by_id(cid);
-        let name =
-            entry.map_or_else(|| format!("iso_{cid}"), |n| n.name.clone());
-        let z = entry.map_or(15, |n| n.z);
-        new_iso_names.push(name);
-        new_z.push(z);
-        new_buckets.push(net_composition_bucket(z));
-        if cid < new_net_iso.len() {
-            new_net_iso[cid] = Some(j_new);
+    // `old_num_isos`, `old_net_iso`, `old_chem_id` (`:95-99`): the layout
+    // `xa` holds, which is the star's net unless an earlier `set_net`
+    // changed it without a fixup.
+    let old = model.aux.xa_net_before.clone().unwrap_or_else(|| XaNetLayout {
+        species: model.species,
+        chem_id: model.chem_id.clone(),
+        net_iso: model.net_iso.clone(),
+    });
+    // `call do_micro_change_net(s, new_net_name, ierr)` (`:101-106`).
+    if let Err(e) = do_micro_change_net(model, trimmed, search_dir) {
+        model.retry_message = String::from("micro_change_net failed");
+        if model.controls.output.report_ierr {
+            println!(" micro_change_net failed");
         }
+        return Err(e);
+    }
+    // `:113-114`.
+    println!(" change to \"{trimmed}\"");
+    {
+        use spyres_utils::fortran_format::FortranValue as V;
+        let line = spyres_utils::fortran_write::write_list_directed(
+            &[
+                V::Str("number of species"),
+                V::Int(i64::try_from(model.species).unwrap_or(i64::MAX)),
+            ],
+            false,
+        )
+        .map_err(StarError::InvalidInput)?;
+        println!("{line}");
     }
 
-    let old_buckets: Vec<usize> = model
+    let nz = model.nz;
+    let new_species = model.species;
+    let new_chem_id = model.chem_id.clone();
+    let catalog = NuclideCatalog::builtin_ref();
+    let new_z: Vec<usize> = new_chem_id
+        .iter()
+        .map(|&cid| catalog.get_by_id(cid).map_or(15, |n| n.z))
+        .collect();
+    let new_buckets: Vec<usize> =
+        new_z.iter().map(|&z| net_composition_bucket(z)).collect();
+    let old_buckets: Vec<usize> = old
         .chem_id
         .iter()
         .map(|&cid| {
@@ -1043,66 +1044,75 @@ pub fn change_model_network_with_adjust(
             net_composition_bucket(z)
         })
         .collect();
-
-    let new_xa = remap_xa_for_network(
-        nz,
-        old_species,
-        &old_buckets,
-        &model.net_iso,
-        &model.xa,
-        new_species,
-        &new_iso_names,
-        &new_z,
-        &new_buckets,
-        &new_chem_id,
-        &model.ln_t,
-        &model.mlt_d,
-        model.controls.initial_z,
-        adjust_abundances_for_new_isos,
-    )?;
-
-    // `star/private/adjust_xyz.f90:148`: `if (s% generations > 1) call do_xa(s% nz_old, s% xh_old, s% xa_old)`
-    let has_valid_xa_old = isize::try_from(model.model_number)
-        .is_ok_and(|m| m > model.init_model_number)
-        && old_species > 0
-        && model.xa_old.len() == nz * old_species
-        && model
-            .xa_old
-            .chunks_exact(old_species)
-            .all(|row| row.iter().any(|&v| v > 0.0));
-    let new_xa_old = if has_valid_xa_old {
+    let new_iso_names = model.iso_names.clone();
+    // `do_xa(s% nz, s% xh, s% xa)` and, with `generations > 1`,
+    // `do_xa(s% nz_old, s% xh_old, s% xa_old)` (`:147-148`). Both read the
+    // test temperature from the current `xh` (`get_test_lgT`,
+    // `get_lnT_from_xh(s, loc)`, `:617-627`).
+    let remap = |rows: usize, src: &[f64]| {
         remap_xa_for_network(
-            nz,
-            old_species,
+            rows,
+            old.species,
             &old_buckets,
-            &model.net_iso,
-            &model.xa_old,
+            &old.net_iso,
+            src,
             new_species,
             &new_iso_names,
             &new_z,
             &new_buckets,
             &new_chem_id,
-            &model.ln_t_old,
+            &model.ln_t,
             &model.mlt_d,
             model.controls.initial_z,
             adjust_abundances_for_new_isos,
-        )?
-    } else {
-        new_xa.clone()
+        )
     };
-
-    let new_xa_start = new_xa.clone();
-    apply_network_metadata(
-        model,
-        trimmed,
-        new_species,
-        new_chem_id,
-        new_iso_names,
-        new_net_iso,
-        new_xa,
-        new_xa_start,
-        new_xa_old,
-    );
+    let new_xa = remap(nz, &model.xa)?;
+    let new_xa_old = if model.generations > 1 {
+        let nz_old = model.xa_old.len() / old.species.max(1);
+        if nz_old > nz || model.xa_old.len() != nz_old * old.species {
+            // `get_test_lgT(loc)` reads `xh(i_lnT, loc)` up to `nz_old`
+            // (`adjust_xyz.f90:617-627`), past the current model when
+            // `nz_old > nz` (#169).
+            return Err(StarError::InvalidInput(format!(
+                "change_net with generations > 1 maps xa_old of {nz_old} \
+                 cells reading lnT of the current {nz} (adjust_xyz.f90:148, \
+                 617-627): no defined result ({XA_NET_CHANGE_ISSUE})"
+            )));
+        }
+        Some(remap(nz_old, &model.xa_old)?)
+    } else {
+        None
+    };
+    model.xa = new_xa;
+    if let Some(xo) = new_xa_old {
+        model.xa_old = xo;
+    }
+    // `realloc(s% xa_start)` (`:145`) leaves it without values until the
+    // next `save_start_values`; SPYRES starts it from the new `xa`.
+    model.xa_start.clone_from(&model.xa);
+    model.aux.xa_net_before = None;
+    // The reallocations of `:116-146` (`dxdt_nuc`, `d_epsnuc_dX`,
+    // `d_dXdt_nuc_dX`, `d_eps_grav_dX`, `dlnE_dxa_for_partials`, ...).
+    model.d_epsnuc_dx.resize(nz * new_species, 0.0);
+    model.d_epsnuc_dx.fill(0.0);
+    model.dxdt_nuc.resize(nz * new_species, 0.0);
+    model.dxdt_nuc.fill(0.0);
+    model.d_dxdt_nuc_dlnd.resize(nz * new_species, 0.0);
+    model.d_dxdt_nuc_dlnd.fill(0.0);
+    model.d_dxdt_nuc_dlnt.resize(nz * new_species, 0.0);
+    model.d_dxdt_nuc_dlnt.fill(0.0);
+    model
+        .d_dxdt_nuc_dx
+        .resize(nz * new_species * new_species, 0.0);
+    model.d_dxdt_nuc_dx.fill(0.0);
+    model.aux.resize(nz, new_species);
+    model.aux.d_eps_grav_dx.fill(0.0);
+    model.aux.dln_e_dxa_for_partials.fill(0.0);
+    model.aux.dln_peos_dxa_for_partials.fill(0.0);
+    model.aux.micro_cache.clear();
+    // `:159`.
+    model.aux.need_to_setvars = true;
     Ok(())
 }
 

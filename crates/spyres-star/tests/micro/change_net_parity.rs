@@ -399,3 +399,43 @@ fn test_change_model_network_remaps_xa_old_when_generations_gt_1() {
     assert!((model.xa[0] - 0.65).abs() < 1.0e-15);
     assert!((model.xa_old[0] - 0.70).abs() < 1.0e-15);
 }
+
+/// `set_net` changes the star's isotopes but leaves `xa` in the old net's
+/// shape (`star/private/net.f90:589-691`; `update_nvar_allocs` does not
+/// reallocate it, `alloc.f90:154-216`). Reading it with the new `species`
+/// is an explicit error until `change_net` maps it
+/// (`star/private/adjust_xyz.f90:93-159`), which gives the same `xa` as a
+/// `change_net` from the old net directly.
+#[test]
+fn set_net_keeps_old_xa_layout_until_change_net_maps_it() {
+    let zone = [("h1", 0.7), ("he4", 0.28), ("c12", 0.02)];
+    let ln_t = 15.0;
+    let mut model = build_test_model("basic.net", 0.02, &[(ln_t, 0.0, &zone)]);
+    let old_xa: Vec<u64> = model.xa.iter().map(|v| v.to_bits()).collect();
+    let old_species = model.species;
+    spyres_star::micro::micro::do_micro_change_net(
+        &mut model,
+        "approx21.net",
+        None,
+    )
+    .expect("set_net");
+    assert_ne!(model.species, old_species);
+    let kept: Vec<u64> = model.xa.iter().map(|v| v.to_bits()).collect();
+    assert_eq!(kept, old_xa, "set_net leaves xa as it was");
+    let err = spyres_star::micro::micro::check_xa_follows_net(&model)
+        .expect_err("xa in the old layout");
+    assert!(err.to_string().contains("set_net"), "{err}");
+
+    let mut direct = build_test_model("basic.net", 0.02, &[(ln_t, 0.0, &zone)]);
+    change_model_network(&mut direct, "approx21.net", None).expect("direct");
+
+    // `change_net` from the state set_net left: `net_name` is already the
+    // new one, so restore it to make the fixup run, as a caller that went
+    // through `do_composition_fixup` would.
+    model.job.net_name = String::from("basic.net");
+    change_model_network(&mut model, "approx21.net", None).expect("fixup");
+    spyres_star::micro::micro::check_xa_follows_net(&model).expect("mapped");
+    let a: Vec<u64> = model.xa.iter().map(|v| v.to_bits()).collect();
+    let b: Vec<u64> = direct.xa.iter().map(|v| v.to_bits()).collect();
+    assert_eq!(a, b);
+}

@@ -61,8 +61,8 @@ use spyres_star::hydro::momentum::{
     calc_ptot_ad_tw, do1_momentum_eqn, dvdt_drag_value, try_do1_momentum_eqn,
 };
 use spyres_star::hydro::riemann_ad::{
-    calc_ptot_cell_ad, do1_riemann_momentum_eqn, do_uface_and_pface,
-    try_do1_riemann_momentum_eqn,
+    calc_ptot_cell_ad, do1_riemann_momentum_eqn, do_surf_riemann_dudt_eqn,
+    do_uface_and_pface, try_do1_riemann_momentum_eqn,
 };
 use spyres_star::hydro::rti::{
     do1_dalpha_rti_dt_eqn, set_dpdr_drhodr_info, set_rti_mixing_info,
@@ -1165,10 +1165,12 @@ fn verify_riemann_uface_and_edges(cases: &HashMap<String, OracleCase>) {
         assert_ad_oracle(c_ur, &format!("P_face_{k}"), mu.aux.p_face_ad[k]);
     }
     let mut sys_u = HenyeySystem::new(mu.nz, mu.layout.nvar(false), xu.clone());
-    do1_riemann_momentum_eqn(&mu, 1, None, &mut sys_u);
+    do1_riemann_momentum_eqn(&mu, 1, &mut sys_u)
+        .expect("do1_riemann_momentum_eqn");
     assert_zone_row_oracle(c_ur, &sys_u, 1, mu.layout.i_dv_dt);
     let p_bc = StarAdOrder1::constant(mu.peos[0]);
-    do1_riemann_momentum_eqn(&mu, 0, Some(p_bc), &mut sys_u);
+    do_surf_riemann_dudt_eqn(&mu, p_bc, &mut sys_u)
+        .expect("do_surf_riemann_dudt_eqn");
     assert_zone_row_oracle(c_ur, &sys_u, 0, mu.layout.i_dv_dt);
 
     // Riemann scal maxsd(abs(u_start), csound_start) edges (-0.0, NaN, -Inf)
