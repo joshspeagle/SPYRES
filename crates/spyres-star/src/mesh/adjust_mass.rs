@@ -170,6 +170,13 @@ pub fn do_adjust_mass_step(
     let mut delta_m = compute_delta_m(model, dt)?;
     if delta_m == 0.0 {
         reset_zero_mass_change_state(model);
+        // `do_adjust_mass` returns without setting `need_to_setvars`
+        // (`adjust_mass.f90:227-229`), and `calculate_eps_mdot` returns
+        // early too (`eps_mdot.f90:494-504`): upstream's calls after each
+        // (`evolve.f90:593, 606`) count one skip more than the single call
+        // `apply_step_pre_physics_with_extras` makes
+        // (`star/private/hydro_vars.f90:54`).
+        model.run_counters.num_skipped_setvars += 1;
         return Ok(());
     }
 
