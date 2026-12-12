@@ -31,7 +31,9 @@ import tomllib
 from collections.abc import Iterable, Mapping
 
 MAX_CASES = 16
-MODES = ("harness", "trace", "compare")
+MODES = ("harness", "trace", "compare", "determinism")
+# determinism mode: most 1-thread/4-thread pairs one job may run.
+MAX_REPEAT = 50
 # Time added to the case budget for the build artifact download, the data
 # fetch and the post-step uploads (CLAUDE.md: at least 45 minutes headroom).
 HEADROOM_MIN = 45
@@ -152,7 +154,9 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
             compares it byte for byte, ``#1024``; harness mode only) and
             ``ARTIFACTS_RUN_ID`` (the ``mesa-overlay`` ``artifacts`` run
             holding the MESA outputs; required with, and only with,
-            ``COMPARE_ARTIFACTS``).
+            ``COMPARE_ARTIFACTS``), and ``REPEAT`` (determinism mode: how
+            many 1-thread/4-thread pairs to run; each pair is budgeted at
+            twice the case timeout).
         root: Repository root of the checked-out ref.
 
     Returns:
@@ -206,6 +210,17 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
             )
     elif run_id:
         raise InputError("artifacts_run_id given without compare_artifacts")
+    raw_repeat = env.get("REPEAT", "").strip()
+    try:
+        repeat = int(raw_repeat) if raw_repeat else 1
+    except ValueError as exc:
+        raise InputError(f"bad repeat: {raw_repeat!r}") from exc
+    if not 1 <= repeat <= MAX_REPEAT:
+        raise InputError(f"repeat must be in 1..{MAX_REPEAT}")
+    if repeat != 1 and mode != "determinism":
+        raise InputError("repeat applies to mode=determinism only")
+    # Two evolutions (1 and 4 threads) per repeat.
+    runs_per_job = 2 * repeat if mode == "determinism" else 1
     budgets = case_budget_table(root) if override is None else {}
     include = []
     for suite, case in cases:
@@ -217,6 +232,12 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
                 f"{suite}/{case} has no row in case_budgets.toml; give "
                 "timeout_sec"
             )
+        job_sec = timeout * runs_per_job
+        if job_sec > MAX_TIMEOUT_SEC:
+            raise InputError(
+                f"{suite}/{case}: {runs_per_job} runs of {timeout} s exceed "
+                f"the {MAX_TIMEOUT_SEC} s a job may run; lower repeat"
+            )
         include.append(
             {
                 "suite": suite,
@@ -224,7 +245,7 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
                 "id": f"{suite}-{case}",
                 "timeout_sec": timeout,
                 "job_minutes": min(
-                    MAX_JOB_MIN, math.ceil(timeout / 60) + HEADROOM_MIN
+                    MAX_JOB_MIN, math.ceil(job_sec / 60) + HEADROOM_MIN
                 ),
             }
         )

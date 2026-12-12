@@ -201,3 +201,28 @@ def test_window_trace_args_default_window_selects_nothing() -> None:
 def test_window_trace_args_reject_an_id_without_window_fields() -> None:
     with pytest.raises(cri.InputError):
         cri.window_trace_args("ns_h_window")
+
+
+def test_plan_determinism_budgets_two_runs_per_repeat() -> None:
+    out = cri.plan(
+        _env(MODE="determinism", TIMEOUT_SEC="360", REPEAT="20"), REPO_ROOT
+    )
+    row = json.loads(out["matrix"])["include"][0]
+    assert row["timeout_sec"] == 360
+    # 40 runs of 360 s are 240 minutes, plus the headroom.
+    assert row["job_minutes"] == 240 + cri.HEADROOM_MIN
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"MODE": "harness", "REPEAT": "2"},
+        {"MODE": "determinism", "REPEAT": "0"},
+        {"MODE": "determinism", "REPEAT": "51"},
+        {"MODE": "determinism", "REPEAT": "2;rm"},
+        {"MODE": "determinism", "REPEAT": "30", "TIMEOUT_SEC": "360"},
+    ],
+)
+def test_plan_rejects_bad_repeat(over: dict[str, str]) -> None:
+    with pytest.raises(cri.InputError):
+        cri.plan(_env(**over), REPO_ROOT)

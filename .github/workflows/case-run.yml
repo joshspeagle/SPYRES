@@ -18,6 +18,11 @@ name: Case Run
 #            `mesa_stepdump_windows` bundle when the ref declares it. The job
 #            fails when the dumps differ (exit status 2); the job summary
 #            names the first differing record.
+#   determinism
+#            strict 1-thread and 4-thread runs of the case, `repeat` times
+#            (scripts/check_strict_determinism.py --repeat). Every run is
+#            compared with the first; the job fails on any difference and
+#            uploads the history files of every run.
 #
 # With compare_artifacts (harness mode only), the run keeps every declared
 # output (profiles, photos, .mod files, map.data, astero and extras outputs)
@@ -39,7 +44,7 @@ on:
         required: true
         type: string
       mode:
-        description: "harness, trace, or compare"
+        description: "harness, trace, compare, or determinism"
         required: false
         type: choice
         default: harness
@@ -47,6 +52,13 @@ on:
           - harness
           - trace
           - compare
+          - determinism
+      repeat:
+        description: >-
+          determinism only: number of 1-thread/4-thread pairs to run (1-50)
+        required: false
+        type: string
+        default: "1"
       window:
         description: >-
           compare only: window id in the mesa_stepdump_windows bundle (empty
@@ -139,6 +151,7 @@ jobs:
           RESPECT_INTERVALS: ${{ inputs.respect_intervals }}
           COMPARE_ARTIFACTS: ${{ inputs.compare_artifacts }}
           ARTIFACTS_RUN_ID: ${{ inputs.artifacts_run_id }}
+          REPEAT: ${{ inputs.repeat }}
         run: python scripts/ci/case_run_inputs.py plan --github-output "$GITHUB_OUTPUT"
 
   build:
@@ -286,6 +299,7 @@ jobs:
           CASE: ${{ matrix.case }}
           CASE_ID: ${{ matrix.id }}
           COMPARE_ARTIFACTS: ${{ needs.plan.outputs.compare_artifacts }}
+          REPEAT: ${{ inputs.repeat }}
         run: |
           OUT_DIR="${{ runner.temp }}/case-run"
           mkdir -p "$OUT_DIR"
@@ -353,6 +367,14 @@ jobs:
                   > "$LOG" 2>&1 || STATUS=$?
               fi
               ;;
+            determinism)
+              python scripts/check_strict_determinism.py \
+                --cases "$SUITE/$CASE" \
+                --repeat "$REPEAT" \
+                --keep-outputs "$OUT_DIR/runs" \
+                --json-out "$OUT_DIR/determinism.json" \
+                > "$LOG" 2>&1 || STATUS=$?
+              ;;
           esac
           cat "$LOG"
           {
@@ -383,6 +405,19 @@ jobs:
                 echo '```'
                 head -n 40 "$LOG"
                 echo '```'
+                ;;
+              determinism)
+                echo "Exit status: $STATUS (1: some run differs from the first)"
+                echo ""
+                python - "$OUT_DIR/determinism.json" <<'PY' || tail -n 20 "$LOG"
+          import json, sys
+          for rec in json.load(open(sys.argv[1]))["stress"]:
+              print(f"{rec['repeat']} repeats, {rec['mismatches']} runs differ or failed")
+              print("")
+              for r in rec["runs"]:
+                  flag = r.get("error") or ("same" if r["identical_to_first"] else "DIFFERS " + ",".join(r["files_differing_from_first"]))
+                  print(f"- r{r['repeat']:02d} {r['threads']}t: {r.get('steps', '-')} steps, {flag[:200]}")
+          PY
                 ;;
             esac
           } >> "$GITHUB_STEP_SUMMARY"

@@ -187,3 +187,45 @@ def test_trace_summary_parsing_and_step_validation() -> None:
     assert mod._validate_digest_pair(good, "x") == []
     errs = mod._validate_digest_pair({**good, "steps": 0}, "x")
     assert any("steps must be > 0" in e for e in errs)
+
+
+def test_stress_case_records_thread_and_repeat_mismatches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stress mode compares every run with the first and keeps going."""
+    mod = _load_script_module()
+    good = {"LOGS/history.data": {"bytes": 10, "sha256": "a" * 64}}
+    bad = {"LOGS/history.data": {"bytes": 10, "sha256": "b" * 64}}
+    calls: list[tuple[int, int]] = []
+
+    def fake_run(
+        suite: str,
+        case: str,
+        max_steps: int | None,
+        threads: int,
+        keep_dir: pathlib.Path | None = None,
+    ) -> tuple[str, int, dict[str, dict[str, Any]], str, int]:
+        calls.append((len(calls) // 2 + 1, threads))
+        # Run 2 with 4 threads differs; run 3 with 1 thread fails.
+        if calls[-1] == (2, 4):
+            return "y" * 64, 10, bad, "max_age", 219
+        if calls[-1] == (3, 1):
+            raise RuntimeError("trace failed")
+        return "x" * 64, 10, good, "max_age", 219
+
+    monkeypatch.setattr(mod, "_run_strict_evolution", fake_run)
+    rec = mod._stress_case("star", "1.3M_ms_high_Z", None, 3, None)
+    assert [(r["repeat"], r["threads"]) for r in rec["runs"]] == [
+        (1, 1),
+        (1, 4),
+        (2, 1),
+        (2, 4),
+        (3, 1),
+        (3, 4),
+    ]
+    assert rec["mismatches"] == 2
+    assert rec["runs"][3]["identical_to_first"] is False
+    differing = rec["runs"][3]["files_differing_from_first"]
+    assert differing == ["LOGS/history.data"]
+    assert rec["runs"][4]["error"] == "trace failed"
+    assert rec["runs"][5]["identical_to_first"] is True
