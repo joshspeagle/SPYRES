@@ -386,6 +386,14 @@ pub struct HydroAuxState {
     /// Whether the loaded model file carried `j_rot` (`have_j_rot`,
     /// `star/private/read_model.f90:347`).
     pub have_j_rot: bool,
+    /// The net `xa(:, :)` is still laid out in after `set_net` changed the
+    /// star's isotopes: upstream's `set_net` does not reallocate `xa`
+    /// (`star/private/net.f90:589-691`, `alloc.f90:154-216`), and
+    /// `do_composition_fixup` maps it onto the new net
+    /// (`star/private/adjust_xyz.f90:148`). `None` when `xa` follows the
+    /// star's net. Not part of a saved model.
+    #[serde(skip)]
+    pub xa_net_before: Option<crate::micro::micro::XaNetLayout>,
     /// Whether MLT/TDC evaluations may overwrite `mlt_vc` (`okay_to_set_mlt_vc` in `evolve.f90:321`).
     pub okay_to_set_mlt_vc: bool,
     /// 1-based inner boundary zone index below constant-$q$ shell (`k_below_const_q`
@@ -916,6 +924,7 @@ impl HydroAuxState {
             mlt_vc_old: vec![0.0; nz],
             have_mlt_vc: false,
             have_j_rot: false,
+            xa_net_before: None,
             // `okay_to_set_mlt_vc = .false.  ! not until have set mlt_cv_old`
             // (`set_starting_star_data`, `star/private/init.f90:541`).
             okay_to_set_mlt_vc: false,
