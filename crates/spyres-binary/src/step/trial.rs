@@ -762,6 +762,10 @@ impl BinarySystem {
             let [m1_new, m2_new] = self.star_masses_g();
             self.separation =
                 separation_from_j_orb(m1_new, m2_new, j_cur, e_cur);
+            // `binary_evolve.f90:356-357`.
+            if self.separation < self.min_binary_separation {
+                self.min_binary_separation = self.separation;
+            }
             self.period =
                 period_from_separation(m1_new, m2_new, self.separation);
             let r_a_cm = if self.point_mass_i == 2 && self.model_twins_flag {

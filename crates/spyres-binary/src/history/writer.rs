@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use spyres_const::SECDAY;
 use spyres_star::io::photo_mesa_build::MesaPhotoContext;
+
+use crate::system::photo_mesa_build::BinaryPhotoHistory;
 use spyres_star::{
     MesaCellValue, StarError, StarLogsWriter, MESA_REF_VERSION_NUMBER,
 };
@@ -300,6 +302,8 @@ pub struct BinaryLogsWriter {
     /// which is when `number_of_binary_history_columns` gets set
     /// (`binary/private/binary_history.f90:158-159`).
     binary_values_evaluated: bool,
+    /// The history words of the binary photo (`binary_photos.f90:136-149`).
+    photo_history: BinaryPhotoHistory,
 }
 
 impl BinaryLogsWriter {
@@ -350,7 +354,16 @@ impl BinaryLogsWriter {
                 }
             }
         }
+        // `binary_history_specs.f90:229-247`: the spec array always exists
+        // after `set_binary_history_columns`.
+        let photo_history = BinaryPhotoHistory {
+            column_spec: Some(
+                binary_specs.iter().map(|s| s.spec_code()).collect(),
+            ),
+            ..BinaryPhotoHistory::default()
+        };
         Ok(Self {
+            photo_history,
             binary_specs,
             binary_writer,
             star_writers,
@@ -398,11 +411,52 @@ impl BinaryLogsWriter {
     ) -> Result<Vec<f64>, StarError> {
         let row = evaluate_binary_history_row(sys, &self.binary_specs)?;
         self.binary_values_evaluated = true;
+        self.note_history_evaluated(sys, &row, extra_bin_cols)?;
         Ok(binary_history_row_as_f64_pairs(&row)
             .into_iter()
             .map(|(_, v)| v)
             .chain(extra_bin_cols.iter().map(|(_, v)| *v))
             .collect())
+    }
+
+    /// Records what `do_binary_history_info` leaves in `b%` after it
+    /// evaluates the values: the column count, names and integer flags
+    /// (`binary/private/binary_history.f90:150-212, 367-451`), the model
+    /// number (`:331`) and `need_to_set_binary_history_names_etc = .false.`
+    /// (`:342`).
+    fn note_history_evaluated(
+        &mut self,
+        sys: &BinarySystem,
+        row: &[(String, MesaCellValue)],
+        extra_bin_cols: &[(String, f64)],
+    ) -> Result<(), StarError> {
+        let h = &mut self.photo_history;
+        h.names = row
+            .iter()
+            .map(|(n, _)| n.clone())
+            .chain(extra_bin_cols.iter().map(|(n, _)| n.clone()))
+            .collect();
+        h.value_is_integer = row
+            .iter()
+            .map(|(_, v)| matches!(v, MesaCellValue::Int(_)))
+            .chain(extra_bin_cols.iter().map(|_| false))
+            .collect();
+        h.number_of_columns = i32::try_from(h.names.len()).map_err(|_| {
+            StarError::InvalidInput("too many binary history columns".into())
+        })?;
+        h.model_number_of_values =
+            i32::try_from(sys.model_number).map_err(|_| {
+                StarError::InvalidInput("binary model_number overflow".into())
+            })?;
+        h.need_to_set_names_etc = false;
+        Ok(())
+    }
+
+    /// The history words of the binary photo, as the last evaluation of
+    /// the binary history values left them (`binary_photos.f90:136-149`).
+    #[must_use]
+    pub const fn photo_history(&self) -> &BinaryPhotoHistory {
+        &self.photo_history
     }
 
     /// The photo words star `idx`'s LOGS writer holds, the filename words
@@ -499,7 +553,9 @@ impl BinaryLogsWriter {
         let need_extra = self.append_to_star_history && any_star_hist_due;
         let evaluated = if bin_due || need_extra {
             self.binary_values_evaluated = true;
-            Some(evaluate_binary_history_row(sys, &self.binary_specs)?)
+            let row = evaluate_binary_history_row(sys, &self.binary_specs)?;
+            self.note_history_evaluated(sys, &row, extra_bin_cols)?;
+            Some(row)
         } else {
             None
         };

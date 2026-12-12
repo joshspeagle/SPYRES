@@ -114,7 +114,7 @@ use spyres_binary::step::trial::{combine_worst_result, TrialDecision};
 use spyres_binary::system::edot::eval_coupled_edot_breakdown_with_twins;
 use spyres_binary::system::mutators::BinaryRegistry;
 use spyres_binary::system::photos::{
-    binary_load_photo, binary_photo_read, binary_photo_write,
+    binary_photo_read, binary_photo_write,
     do_saves_for_binary,
 };
 use spyres_binary::system::rlof::{
@@ -2538,7 +2538,19 @@ fn verify_io_photos_def_support_other(
             &scratch,
             Path::new("photos"),
             3,
-            None,
+            {
+            let v = b_ph
+                .binary_step_values(
+                    spyres_binary::system::photo_mesa_build::BinaryXtra::default(),
+                )
+                .unwrap();
+            &b_ph.mesa_binary_photo(
+                &v,
+                &v,
+                &spyres_binary::system::photo_mesa_build::BinaryPhotoHistory::default(),
+            )
+            .unwrap()
+        },
             [&spyres_star::io::photo_mesa_build::MesaPhotoContext::default(), &spyres_star::io::photo_mesa_build::MesaPhotoContext::default()],
         )
             .expect("do_saves_for_binary");
@@ -2558,10 +2570,14 @@ fn verify_io_photos_def_support_other(
     tsv.check_f64("photos", "rw", "ecc", b_ph.eccentricity);
     b_ph.separation = 2.0;
     b_ph.eccentricity = 0.0;
-    binary_load_photo(&saved.binary_photo, &mut b_ph, None)
-        .expect("binary_load_photo");
-    tsv.check_f64("photos", "load", "sep", b_ph.separation);
-    tsv.check_f64("photos", "load", "ecc", b_ph.eccentricity);
+    // `do_saves_for_binary` writes the MESA layout: `separation` and
+    // `eccentricity` are orbit values 5 and 7 (`binary_photos.f90:90-93`).
+    let on_disk = spyres_binary::system::photo_mesa::MesaBinaryPhoto::decode(
+        &std::fs::read(&saved.binary_photo).expect("read b_ photo"),
+    )
+    .expect("decode b_ photo");
+    tsv.check_f64("photos", "load", "sep", on_disk.orbit[4]);
+    tsv.check_f64("photos", "load", "ecc", on_disk.orbit[6]);
 
     // 4. support: worst_result, apply_binary_controls_to_star, apply_binary_job_controls_after
     let dec_from_code = |c: usize| -> TrialDecision {

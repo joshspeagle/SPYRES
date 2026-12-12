@@ -8,6 +8,7 @@ pub mod init;
 pub mod jdot;
 pub mod mutators;
 pub mod photo_mesa;
+pub mod photo_mesa_build;
 pub mod photos;
 pub mod rlof;
 pub mod snapshot;

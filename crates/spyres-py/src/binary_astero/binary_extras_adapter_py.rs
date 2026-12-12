@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use pyo3::prelude::*;
+use spyres_binary::system::photo_mesa_build::BinaryXtra;
 use spyres_binary::{
     BinaryExtras, BinaryExtrasAction, BinarySystem, DefaultBinaryExtras,
 };
@@ -30,6 +31,7 @@ pub struct PyBinaryExtrasAdapter {
     has_finish_step: bool,
     has_extra_binary_history_columns: bool,
     has_extra_star_history_columns: bool,
+    has_binary_xtra: bool,
     state: PyAdapterState,
 }
 
@@ -64,6 +66,7 @@ impl PyBinaryExtrasAdapter {
                 .hasattr("extra_binary_history_columns")?,
             has_extra_star_history_columns: b
                 .hasattr("extra_star_history_columns")?,
+            has_binary_xtra: b.hasattr("binary_xtra")?,
             py_obj: obj,
             state: PyAdapterState::default(),
         })
@@ -310,6 +313,60 @@ impl BinaryExtras for PyBinaryExtrasAdapter {
                 }
             }
         })
+    }
+
+    /// Calls the Python `binary_xtra()`, which returns three lists of
+    /// `(index, value)` pairs, indices counted from 1 as upstream's: the set
+    /// entries of `ixtra`, `xtra` and `lxtra`.
+    fn binary_xtra(&self) -> BinaryXtra {
+        let mut out = BinaryXtra::default();
+        if !self.has_binary_xtra {
+            return out;
+        }
+        Python::attach(|py| {
+            type Sparse = (
+                Vec<(usize, i32)>,
+                Vec<(usize, f64)>,
+                Vec<(usize, bool)>,
+            );
+            let got = self
+                .py_obj
+                .bind(py)
+                .call_method0("binary_xtra")
+                .and_then(|r| r.extract::<Sparse>());
+            let (ix, x, lx) = match got {
+                Ok(v) => v,
+                Err(e) => {
+                    self.state
+                        .record_py_err("binary_xtra", format_py_err(py, &e));
+                    return;
+                }
+            };
+            let n = out.xtra.len();
+            let bad = ix
+                .iter()
+                .map(|e| e.0)
+                .chain(x.iter().map(|e| e.0))
+                .chain(lx.iter().map(|e| e.0))
+                .find(|&i| i == 0 || i > n);
+            if let Some(i) = bad {
+                self.state.record_py_err(
+                    "binary_xtra",
+                    format!("index {i} outside 1..={n}"),
+                );
+                return;
+            }
+            for (i, v) in ix {
+                out.ixtra[i - 1] = v;
+            }
+            for (i, v) in x {
+                out.xtra[i - 1] = v;
+            }
+            for (i, v) in lx {
+                out.lxtra[i - 1] = v;
+            }
+        });
+        out
     }
 
     fn extra_star_history_columns(

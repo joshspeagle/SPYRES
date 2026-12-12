@@ -925,7 +925,19 @@ fn test_do_saves_for_binary_writes_periodic_photos() {
         &tmp.root,
         std::path::Path::new("photos"),
         4,
-        None,
+        {
+            let v = sys
+                .binary_step_values(
+                    spyres_binary::system::photo_mesa_build::BinaryXtra::default(),
+                )
+                .unwrap();
+            &sys.mesa_binary_photo(
+                &v,
+                &v,
+                &spyres_binary::system::photo_mesa_build::BinaryPhotoHistory::default(),
+            )
+            .unwrap()
+        },
         [&spyres_star::io::photo_mesa_build::MesaPhotoContext::default(), &spyres_star::io::photo_mesa_build::MesaPhotoContext::default()],
     )
     .expect("do_saves_for_binary");

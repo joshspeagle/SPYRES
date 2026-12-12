@@ -463,6 +463,10 @@ pub fn run_binary_test_suite_case_with_extras(
         }
     }
     bin.apply_binary_job_controls_after(false)?;
+    // `do_binary_job_controls_after` ends with `binary_finish_step`, which
+    // sets the `_old` values a photo writes (`run_binary_support.f90:
+    // 995-1005`).
+    let mut finish_old = bin.binary_step_values(extras.binary_xtra())?;
 
     // `get1_hist_value` searches the binary history columns for a trace name
     // that is not a star history column (`star/private/history.f90:
@@ -563,6 +567,12 @@ pub fn run_binary_test_suite_case_with_extras(
         dt_next = suggested_dt;
         after_step_loop_for_stars(&mut bin);
         let has_term = bin.last_termination_reason.is_some();
+        // `run_binary_support.f90:654-657`: `binary_finish_step` runs after
+        // `extras_binary_finish_step` on a `keep_going` step, before the
+        // history write lets the extras change `b% xtra` again.
+        if !has_term {
+            finish_old = bin.binary_step_values(extras.binary_xtra())?;
+        }
         let is_terminating = has_term || bin.model_number >= step_limit;
         if let Some(ref mut lw) = logs_writer {
             let (bin_due, star_due) =
@@ -631,12 +641,18 @@ pub fn run_binary_test_suite_case_with_extras(
             if let Ok(p_int) = usize::try_from(bin.controls.photo_interval) {
                 if p_int > 0 && bin.model_number.is_multiple_of(p_int) {
                     let ctx = star_photo_contexts(logs_writer.as_ref())?;
+                    let b_photo = binary_photo_now(
+                        &bin,
+                        &*extras,
+                        logs_writer.as_ref(),
+                        &finish_old,
+                    )?;
                     let _ = crate::system::photos::do_saves_for_binary(
                         &bin,
                         out_root,
                         Path::new(&bin.controls.photo_directory),
                         bin.controls.photo_digits,
-                        None,
+                        &b_photo,
                         [&ctx[0], &ctx[1]],
                     )?;
                 }
@@ -677,12 +693,18 @@ pub fn run_binary_test_suite_case_with_extras(
     // `run_binary_support.f90:785-787`: save photos at end of run.
     if let Some(out_root) = logs_opts.output_root {
         let ctx = star_photo_contexts(logs_writer.as_ref())?;
+        let b_photo = binary_photo_now(
+            &bin,
+            &*extras,
+            logs_writer.as_ref(),
+            &finish_old,
+        )?;
         let _ = crate::system::photos::do_saves_for_binary(
             &bin,
             out_root,
             Path::new(&bin.controls.photo_directory),
             bin.controls.photo_digits,
-            None,
+            &b_photo,
             [&ctx[0], &ctx[1]],
         )?;
     }
@@ -765,4 +787,19 @@ fn star_photo_contexts(
         return Ok(Default::default());
     };
     Ok([lw.star_photo_context(1)?, lw.star_photo_context(2)?])
+}
+
+/// The binary photo `binary_photo_write` would write now
+/// (`binary/private/binary_photos.f90:72-161`): the current values paired
+/// with `finish_old`, those of the last `binary_finish_step`, and the history
+/// words of the run's binary LOGS writer.
+fn binary_photo_now(
+    bin: &BinarySystem,
+    extras: &dyn BinaryExtras,
+    lw: Option<&BinaryLogsWriter>,
+    finish_old: &crate::system::photo_mesa_build::BinaryStepValues,
+) -> Result<crate::system::photo_mesa::MesaBinaryPhoto, StarError> {
+    let hist = lw.map_or_default(|w| w.photo_history().clone());
+    let cur = bin.binary_step_values(extras.binary_xtra())?;
+    bin.mesa_binary_photo(&cur, finish_old, &hist)
 }

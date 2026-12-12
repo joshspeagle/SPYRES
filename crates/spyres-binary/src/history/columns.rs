@@ -142,6 +142,19 @@ impl BinaryHistoryColumnSpec {
     pub const fn column_name(self) -> &'static str {
         self.name
     }
+
+    /// The column's `bh_*` code, which `binary_photo_write` writes as
+    /// `binary_history_column_spec` (`binary/private/binary_private_def.f90:
+    /// 28-102`, `binary_photos.f90:136-142`): its position in the upstream
+    /// column list, counted from 1.
+    #[must_use]
+    pub fn spec_code(self) -> i32 {
+        CANONICAL_BINARY_HISTORY_COLUMNS
+            .iter()
+            .position(|n| *n == self.name)
+            .and_then(|i| i32::try_from(i + 1).ok())
+            .unwrap_or(0)
+    }
 }
 
 /// Returns the default 31 `binary_history.data` column specs.

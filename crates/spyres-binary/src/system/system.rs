@@ -254,6 +254,12 @@ pub struct BinarySystem {
     pub(crate) star_b_r_cm: [f64; 2],
     /// Prior end-of-step/relax surface-averaged $\Omega$ `[omega_avg_surf_1, omega_avg_surf_2]`.
     pub(crate) star_b_omega_avg_surf: [f64; 2],
+    /// Smallest separation of any step tried, rejected ones included
+    /// (`b% min_binary_separation`, cm): set at startup
+    /// (`binary/private/binary_evolve.f90:172`) and lowered by each
+    /// `binary_evolve_step` (`:356-357`), never restored on a retry.
+    #[serde(default)]
+    pub(crate) min_binary_separation: f64,
     /// Non-serialized atomic scratchpad populated by [`BinarySpinOrbitTorqueHook`].
     #[serde(skip, default)]
     pub(crate) tide_sync_scratch: BinaryTorqueScratch,

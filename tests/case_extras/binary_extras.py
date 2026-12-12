@@ -344,6 +344,14 @@ class JdotGrCheckBinaryExtras:
         )
         return [("expected_separation", expected)]
 
+    def binary_xtra(
+        self,
+    ) -> tuple[
+        list[tuple[int, int]], list[tuple[int, float]], list[tuple[int, bool]]
+    ]:
+        """`b% xtra(ix_separation_error)`, `ix_separation_error = 1` (:30)."""
+        return [], [(1, self._separation_error)], []
+
     def check_model(self, state: dict[str, Any]) -> str | tuple[str, str]:
         """Port of `extras_binary_check_model` (:151-169)."""
         if float(state["s1_mstar_dot"]) != 0:
@@ -414,6 +422,14 @@ class JdotMlCheckBinaryExtras:
         )
         return [("expected_separation", expected)]
 
+    def binary_xtra(
+        self,
+    ) -> tuple[
+        list[tuple[int, int]], list[tuple[int, float]], list[tuple[int, bool]]
+    ]:
+        """`b% xtra(ix_separation_error)`, `ix_separation_error = 1` (:30)."""
+        return [], [(1, self._separation_error)], []
+
     def check_model(self, _state: dict[str, Any]) -> str | tuple[str, str]:
         """Port of `extras_binary_check_model` (:163-178)."""
         if abs(self._separation_error) > 1.0e-4:
@@ -467,6 +483,19 @@ class WindFedBhHmxbBinaryExtras:
         self.lx_tested_super_edd = False
         self.lx_tested_sub_edd = False
         self.both_phases_tested: bool | None = None
+
+    def binary_xtra(
+        self,
+    ) -> tuple[
+        list[tuple[int, int]], list[tuple[int, float]], list[tuple[int, bool]]
+    ]:
+        """`b% lxtra(lx_tested_super_edd)` and `b% lxtra(lx_tested_sub_edd)`,
+        indices 1 and 2 (:30-31)."""
+        return (
+            [],
+            [],
+            [(1, self.lx_tested_super_edd), (2, self.lx_tested_sub_edd)],
+        )
 
     def extras_binary_startup(
         self, _state: dict[str, Any], restart: bool
