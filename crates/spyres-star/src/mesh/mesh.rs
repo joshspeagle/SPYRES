@@ -565,6 +565,28 @@ impl StarModel {
                 self.aux.dxh_alpha_rti[k] = 0.0;
             }
         }
+        // `if (i_v == 0) s% v(1:nz) = 0d0`, and the same for `u`, `w` and
+        // `Hp_face` (`star/private/hydro_vars.f90:354-357`). An RSP load
+        // runs this after `init_HYD` set `Hp_face` (`rsp.f90:851`,
+        // `read_model.f90:162`), so its model-0 profile prints 0 there.
+        // `i_lum` is always present in SPYRES's layout (`:353`).
+        let nz = self.nz;
+        let zero = |v: &mut Vec<f64>| {
+            let n = nz.min(v.len());
+            v[..n].fill(0.0);
+        };
+        if self.layout.i_v.is_none() {
+            zero(&mut self.v);
+        }
+        if self.layout.i_u.is_none() {
+            zero(&mut self.u);
+        }
+        if self.layout.i_w.is_none() {
+            zero(&mut self.aux.rsp.w);
+        }
+        if self.layout.i_hp.is_none() {
+            zero(&mut self.aux.rsp.hp_face);
+        }
     }
 
     /// Checks that `xh` covers all `nz * nvar_hydro` slots and unpacks `xh`
