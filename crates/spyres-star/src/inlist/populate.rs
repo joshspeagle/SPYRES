@@ -4,7 +4,6 @@
 //! sections into [`crate::StarJobControls`], [`spyres_eos::EosConfig`],
 //! [`spyres_kap::KapConfig`], and [`crate::StarControls`].
 
-use spyres_rates::ScreeningMode;
 use spyres_turb::{MltOption, SemiconvectionOption, ThermohalineOption};
 
 use crate::controls::{
@@ -392,6 +391,66 @@ impl InlistBundle {
         sj.try_i64_into("star_job", &mut j.remove_initial_center_at_cell_k, "remove_initial_center_at_cell_k")?;
         sj.try_i64_into("star_job", &mut j.remove_surface_at_cell_k, "remove_surface_at_cell_k")?;
         sj.try_i64_into("star_job", &mut j.remove_initial_surface_at_cell_k, "remove_initial_surface_at_cell_k")?;
+        // Composition actions of `do_star_job_controls_after`
+        // (`star/job/run_star_support.f90:2188-2355`).
+        map_bools!(
+            "star_job",
+            sj,
+            j,
+            [
+                set_to_xa_for_accretion,
+                set_initial_to_xa_for_accretion,
+                set_uniform_xa_from_file,
+                set_uniform_initial_xa_from_file,
+                mix_section,
+                mix_initial_section,
+                zero_alpha_rti,
+                zero_initial_alpha_rti,
+                set_abundance,
+                set_initial_abundance,
+                replace_element,
+                replace_initial_element,
+            ]
+        );
+        for (dst, key) in [
+            (&mut j.set_nzlo, "set_nzlo"),
+            (&mut j.set_nzhi, "set_nzhi"),
+            (&mut j.mix_section_nzlo, "mix_section_nzlo"),
+            (&mut j.mix_section_nzhi, "mix_section_nzhi"),
+            (&mut j.set_abundance_nzlo, "set_abundance_nzlo"),
+            (&mut j.set_abundance_nzhi, "set_abundance_nzhi"),
+            (&mut j.replace_element_nzlo, "replace_element_nzlo"),
+            (&mut j.replace_element_nzhi, "replace_element_nzhi"),
+        ] {
+            sj.try_i64_into("star_job", dst, key)?;
+        }
+        map_f64s!(
+            "star_job",
+            sj,
+            j,
+            [mix_envelope_down_to_t, mix_initial_envelope_down_to_t, new_frac]
+        );
+        map_strs!(
+            "star_job",
+            sj,
+            j,
+            [file_for_uniform_xa, chem_name, chem_name1, chem_name2]
+        );
+        // `do_before_evolve_loop`, `before_step_loop` and `after_evolve_loop`
+        // (`star/job/run_star_support.f90:499-631, 899-903`).
+        map_strs!("star_job", sj, j, [echo_at_start, echo_at_end]);
+        map_f64s!(
+            "star_job",
+            sj,
+            j,
+            [
+                limit_center_logp_at_each_step,
+                remove_center_logrho_limit,
+                center_ye_limit_for_v_flag,
+                report_cell_for_xm,
+            ]
+        );
+        map_bools!("star_job", sj, j, [report_mass_not_fe56]);
         sj.try_bool_into(
             "star_job",
             &mut j.dump_missing_metals_into_heaviest,
@@ -518,6 +577,9 @@ impl InlistBundle {
                 remove_initial_surface_by_mass_msun,
                 remove_initial_surface_by_radius_cm,
                 remove_initial_surface_by_radius_rsun,
+                remove_initial_surface_by_v_surf_km_s,
+                remove_initial_surface_by_v_surf_div_cs,
+                remove_initial_surface_by_v_surf_div_v_escape,
                 min_q_for_remove_surface_by_v_surf_div_v_escape,
                 max_q_for_remove_surface_by_v_surf_div_v_escape,
                 remove_center_by_temperature,
@@ -636,69 +698,38 @@ impl InlistBundle {
                 j.net_name = s.to_string();
             }
         }
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["change_v_flag", "change_initial_v_flag"],
-        )? {
-            j.change_v_flag = b;
-        }
-        if let Some(b) = sj.try_get_bool("star_job", "new_v_flag")? {
-            j.new_v_flag = b;
-            if j.change_v_flag {
-                self.controls.v_flag = b;
+        // The flag changes are applied to the loaded or created model by
+        // `do_star_job_controls_after` (`star/job/run_star_support.f90:
+        // 2056-2136`, `crate::init::job_flags`), not here.
+        for (key, dst) in [
+            ("change_v_flag", &mut j.change_v_flag),
+            ("change_initial_v_flag", &mut j.change_initial_v_flag),
+            ("new_v_flag", &mut j.new_v_flag),
+            ("change_u_flag", &mut j.change_u_flag),
+            ("change_initial_u_flag", &mut j.change_initial_u_flag),
+            ("new_u_flag", &mut j.new_u_flag),
+            ("change_rotation_flag", &mut j.change_rotation_flag),
+            (
+                "change_initial_rotation_flag",
+                &mut j.change_initial_rotation_flag,
+            ),
+            ("new_rotation_flag", &mut j.new_rotation_flag),
+            ("change_D_omega_flag", &mut j.change_d_omega_flag),
+            (
+                "change_initial_D_omega_flag",
+                &mut j.change_initial_d_omega_flag,
+            ),
+            ("new_D_omega_flag", &mut j.new_d_omega_flag),
+            ("change_am_nu_rot_flag", &mut j.change_am_nu_rot_flag),
+            (
+                "change_initial_am_nu_rot_flag",
+                &mut j.change_initial_am_nu_rot_flag,
+            ),
+            ("new_am_nu_rot_flag", &mut j.new_am_nu_rot_flag),
+        ] {
+            if let Some(b) = sj.try_get_bool("star_job", key)? {
+                *dst = b;
             }
-        }
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["change_u_flag", "change_initial_u_flag"],
-        )? {
-            j.change_u_flag = b;
-        }
-        if let Some(b) = sj.try_get_bool("star_job", "new_u_flag")? {
-            j.new_u_flag = b;
-            if j.change_u_flag {
-                self.controls.u_flag = b;
-            }
-        }
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["change_rotation_flag", "change_initial_rotation_flag"],
-        )? {
-            j.change_rotation_flag = b;
-        }
-        if let Some(b) = sj.try_get_bool("star_job", "new_rotation_flag")? {
-            j.new_rotation_flag = b;
-            if j.change_rotation_flag {
-                self.controls.rotation_flag = b;
-            }
-        }
-        // `star_set_D_omega_flag` / `star_set_am_nu_rot_flag`
-        // (`star/job/run_star_support.f90:2119-2129`); as for
-        // `change_rotation_flag`, the `change_initial_*` forms are taken
-        // together with the `change_*` forms (no photo restart here).
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["change_D_omega_flag", "change_initial_D_omega_flag"],
-        )? {
-            j.change_d_omega_flag = b;
-        }
-        if let Some(b) = sj.try_get_bool("star_job", "new_D_omega_flag")? {
-            j.new_d_omega_flag = b;
-        }
-        if j.change_d_omega_flag {
-            self.controls.d_omega_flag = j.new_d_omega_flag;
-        }
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["change_am_nu_rot_flag", "change_initial_am_nu_rot_flag"],
-        )? {
-            j.change_am_nu_rot_flag = b;
-        }
-        if let Some(b) = sj.try_get_bool("star_job", "new_am_nu_rot_flag")? {
-            j.new_am_nu_rot_flag = b;
-        }
-        if j.change_am_nu_rot_flag {
-            self.controls.am_nu_rot_flag = j.new_am_nu_rot_flag;
         }
         if let Some(b) =
             sj.try_get_bool("star_job", "use_D_omega_for_am_nu_rot")?
@@ -895,14 +926,13 @@ impl InlistBundle {
             &mut j.extra_mass_retained_by_remove_h_env,
             "extra_mass_retained_by_remove_H_env",
         )?;
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["change_initial_rti_flag", "change_rti_flag"],
-        )? {
-            j.change_initial_rti_flag = b;
+        if let Some(b) = sj.try_get_bool("star_job", "change_RTI_flag")? {
+            j.change_rti_flag = b;
         }
-        if j.change_initial_rti_flag {
-            self.controls.rti_flag = j.new_rti_flag;
+        if let Some(b) =
+            sj.try_get_bool("star_job", "change_initial_RTI_flag")?
+        {
+            j.change_initial_rti_flag = b;
         }
         if let Some(v) =
             sj.try_get_i64("star_job", "steps_to_take_before_terminate")?
@@ -1442,17 +1472,12 @@ impl InlistBundle {
             }
         }
         if let Some(s) = ctrl.try_get_str("controls", "screening_mode")? {
-            c.screening_mode = match s.trim().to_ascii_lowercase().as_str() {
-                "no_screening" | "" => ScreeningMode::NoScreening,
-                "salpeter" => ScreeningMode::Salpeter,
-                "chugunov" => ScreeningMode::Chugunov,
-                "extended" => ScreeningMode::Extended,
-                other => {
-                    return Err(StarError::InvalidInput(format!(
-                        "unrecognized '&controls::screening_mode' option '{other}'"
-                    )));
-                }
-            };
+            // Kept as given; parsed where it is used (`get_screening_mode`,
+            // `star/private/net.f90:562-575`).
+            if let Some(mode) = crate::micro::net::screening_option(s) {
+                c.screening_mode = mode;
+            }
+            c.screening_mode_name = s.to_string();
         }
         ctrl.try_bool_into(
             "controls",

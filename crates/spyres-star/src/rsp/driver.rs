@@ -318,11 +318,15 @@ pub fn rsp_setup_model(
         // 296`): the module composition came back with the photo
         // (`restart_rsp_eos_and_kap`), and `rsp_photo_in` stopped map
         // writing (`star/private/rsp_def.f90:433-436`).
+        model.aux.rsp.nstart = 2;
         model.controls.tau_factor = model.aux.rsp.rsp_tau_factor;
         model.aux.rsp.writing_map = false;
-        // The `photo_*` arrays `rsp_photo_in` read are the state the photo
-        // was written from, which the photo restores whole.
-        let photo = RspPhotoArrays::take(model);
+        // The `photo_*` arrays `rsp_photo_in` read (a MESA photo), or, for
+        // an in-process snapshot, the state it was taken from.
+        let photo = match model.aux.rsp.photo.take() {
+            Some(p) => RspPhotoArrays::from_photo_in(p),
+            None => RspPhotoArrays::take(model),
+        };
         finish_load_model_rsp_set_vars(model)?;
         // `RSP_setup_part2` with `restart`: `finish_rsp_photo_in`
         // (`star/private/rsp.f90:306-309`).
@@ -343,6 +347,10 @@ pub fn rsp_setup_model(
         crate::rsp::def::check_ibotom(&model.controls.rsp, nz)?;
         set_rsp_xyz_from_surface(model)?;
     }
+    // `prev_cycle_run_num_steps = run_num_iters_prev_period =
+    // run_num_retries_prev_period = 0; NSTART = 1` (`rsp.f90:252-255`).
+    model.aux.rsp.prev_period_counts = [0; 3];
+    model.aux.rsp.nstart = 1;
     let dc = RspDerivedConsts::from_config(&model.controls.rsp, nz);
     // A built model keeps the composition `do_rsp_build` set; a loaded one
     // runs `init_for_rsp_eos_and_kap` (`star/private/rsp.f90:259-260`).
@@ -364,6 +372,9 @@ pub fn rsp_setup_model(
         model.dt = model.aux.rsp.rsp_dt;
     } else {
         model.aux.rsp.iwork = 0;
+        // `ELSTA = s% L(1); RSTA = s% r(1)` (`rsp.f90:263-264`).
+        model.aux.rsp.elsta = model.lum[0];
+        model.aux.rsp.rsta = model.r[0];
         model.aux.rsp.time_sec = model.time_sec;
         model.aux.rsp.time_old_sec = model.time_old_sec;
         // `star/private/rsp.f90:265-270`.
@@ -441,6 +452,8 @@ pub fn rsp_setup_model(
     // `set_Teff_info_for_eqns` sets `T_surf = T(1)`, `P_surf = Peos(1)` and
     // `Teff` from `set_phot_info` (`star/private/hydro_vars.f90:412-433`).
     crate::hydro::brunt_surf::eval_surf_bc(model)?;
+    // `TEFF = s% Teff` (`rsp.f90:323`).
+    model.aux.rsp.teff_rsp = model.teff;
     // `star/private/rsp.f90:322-326` (no guard on the step count).
     if model.aux.rsp.period > 0.0 {
         model.aux.rsp.rsp_dt = model.aux.rsp.period
@@ -654,6 +667,8 @@ fn do1_step(
     model.aux.rsp.rsp_dt = model.dt;
 
     let mut min_dr_cs = 1.0e99_f64;
+    // `i_min_dr_div_cs = -1` (`rsp.f90:704`).
+    let mut i_min_dr = -1_i32;
     let mut r_00 = model.r_center;
     for i in 1..=nz {
         let k0 = nz - i;
@@ -667,13 +682,18 @@ fn do1_step(
         let dr_cs = (r_00 - r_in) / model.csound[k0];
         if dr_cs < min_dr_cs {
             min_dr_cs = dr_cs;
+            i_min_dr = i32::try_from(i).unwrap_or(i32::MAX);
         }
     }
     model.aux.rsp.min_dr_div_cs = min_dr_cs;
+    model.aux.rsp.i_min_dr_div_cs = i_min_dr;
 
     model.aux.rsp.min_rad_diff_time = 1.0e99;
+    model.aux.rsp.i_min_rad_diff_time = -1;
     if model.controls.rsp.max_dt_times_min_rad_diff_time > 0.0 {
         let mut min_dt = 1.0e99_f64;
+        // `k_min_dt = -1` (`rsp.f90:741`).
+        let mut k_min_dt = -1_i64;
         for k0 in 0..nz {
             // `star/private/rsp.f90:739`: `l = s% V(k)/s% opacity(k)`. Fortran
             // is case-insensitive, so `s% V` is the velocity `s% v`, not the
@@ -689,9 +709,13 @@ fn do1_step(
                 dr * dr / diff * (1.0 + model.pgas[k0] / model.prad[k0]);
             if dt_cell < min_dt {
                 min_dt = dt_cell;
+                k_min_dt = (k0 + 1) as i64;
             }
         }
         model.aux.rsp.min_rad_diff_time = min_dt;
+        // `i_min_rad_diff_time = NZN-k_min_dt+1` (`rsp.f90:758`).
+        model.aux.rsp.i_min_rad_diff_time =
+            i32::try_from(nz as i64 - k_min_dt + 1).unwrap_or(i32::MAX);
     }
 
     calculate_work_integrals(model, dc, log_dir)?;
@@ -904,6 +928,30 @@ struct RspPhotoArrays {
 }
 
 impl RspPhotoArrays {
+    /// The arrays a MESA photo held (`rsp_photo_in`,
+    /// `star/private/rsp_def.f90:418-421`); `RSP_w` is kept as
+    /// `RSP_Et = w**2`, the form `SPYRES` stores.
+    fn from_photo_in(p: crate::rsp::def::RspPhotoIn) -> Self {
+        Self {
+            t: p.t,
+            pgas: p.pgas,
+            prad: p.prad,
+            egas: p.egas,
+            erad: p.erad,
+            opacity: p.opacity,
+            csound: p.csound,
+            cp: p.cp,
+            qq: p.qq,
+            r: p.r,
+            vol: p.vol,
+            et: p.w.iter().map(|w| w * w).collect(),
+            v: p.v,
+            m: p.m,
+            dm: p.dm,
+            dm_bar: p.dm_bar,
+        }
+    }
+
     fn take(model: &StarModel) -> Self {
         let n = model.nz;
         let rsp = &model.aux.rsp;

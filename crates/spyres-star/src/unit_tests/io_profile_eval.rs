@@ -302,6 +302,10 @@ fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
     model.aux.step_hist.total_energy_end = -1.0e48;
     model.aux.step_hist.total_energy_old = -1.0e48;
     model.aux.total_internal_energy_start = Some(1.0e48);
+    // Phase-2 integrals from `save_start_values`
+    // (`star/private/struct_burn_mix.f90:348-354`): internal and total energy.
+    model.aux.total_energy_integrals_start =
+        Some([1.0e48, 0.0, 0.0, 0.0, 0.0, -1.0e48]);
     model.xa = vec![
         0.70, 0.28, 0.004, 0.002, 0.008, 0.006, // cell 0
         0.50, 0.48, 0.004, 0.002, 0.008, 0.006, // cell 1

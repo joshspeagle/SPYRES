@@ -19,11 +19,6 @@ use crate::io::read_model_extra::{
 use crate::io::report::MESA_REF_VERSION_NUMBER;
 use crate::state::model::StarModel;
 
-/// `set_to_this_Tsurf_factor` default (`star/defaults/star_job.defaults:1380`).
-/// The `&star_job` control is refused (#147), so this is its value in every
-/// run.
-pub(crate) const SET_TO_THIS_TSURF_FACTOR_DEFAULT: f64 = -1.0;
-
 /// Binary `.photo` schema version matching `star_def_version = 19` in
 /// `star_data/public/star_data_def.f90`.
 pub const STAR_DEF_VERSION: i32 = 19;
@@ -1081,6 +1076,29 @@ pub fn read_mod_str(
     read_mod_str_with_dir(text, controls, job, None)
 }
 
+/// `s% job% set_to_this_Tsurf_factor` and `s% job%
+/// relax_to_this_opacity_factor` (`star/defaults/star_job.defaults:1380,
+/// 1346`). `SPYRES` does not read the `&star_job` keys that set them, so an
+/// inlist that sets one is rejected (`#147`) and they keep these defaults.
+pub(crate) const SET_TO_THIS_TSURF_FACTOR: f64 = -1.0;
+/// See [`SET_TO_THIS_TSURF_FACTOR`].
+pub(crate) const RELAX_TO_THIS_OPACITY_FACTOR: f64 = -1.0;
+
+/// `write(*,'(A)'); write(*,1) 'WARNING: changing to saved <name> =', x;
+/// write(*,'(A)')` (`star/private/read_model.f90:309-311, 319-321,
+/// 329-331`).
+fn write_saved_factor_warning(name: &str, x: f64) {
+    println!();
+    for r in crate::evolve::timestep_checks::mesa_format_records(
+        &format!("WARNING: changing to saved {name} ="),
+        &[],
+        &[x],
+    ) {
+        println!("{r}");
+    }
+    println!();
+}
+
 /// Parses a MESA `.mod` text file (`star/private/read_model.f90`), resolving
 /// any non-empty network name against `search_dir` before falling back to the
 /// built-in network bundle (`net/private/net_initialize.f90:286-302`).
@@ -1119,26 +1137,53 @@ pub fn read_mod_str_with_dir(
         > props.tau_factor * 1.0e-9
         && controls.tau_factor != job.set_to_this_tau_factor
     {
+        write_saved_factor_warning("tau_factor", props.tau_factor);
         controls.tau_factor = props.tau_factor;
         force_tau_factor = props.tau_factor;
     }
-    // `star/private/read_model.f90:317-325`. `set_to_this_Tsurf_factor` is
-    // a refused `&star_job` control (#147), so it holds its default `-1`
-    // (`star/defaults/star_job.defaults:1380`).
+    // `star/private/read_model.f90:317-325`, with the WARNING lines.
     let mut force_tsurf_factor = 0.0_f64;
     if (props.tsurf_factor - controls.misc.tsurf_factor).abs()
         > props.tsurf_factor * 1.0e-9
-        && controls.misc.tsurf_factor != SET_TO_THIS_TSURF_FACTOR_DEFAULT
+        && controls.misc.tsurf_factor != SET_TO_THIS_TSURF_FACTOR
     {
+        write_saved_factor_warning("Tsurf_factor", props.tsurf_factor);
         controls.misc.tsurf_factor = props.tsurf_factor;
         force_tsurf_factor = props.tsurf_factor;
     }
     let mut force_opacity_factor = 0.0_f64;
     if (props.opacity_factor - controls.opacity_factor).abs()
         > props.opacity_factor * 1.0e-9
+        && controls.opacity_factor != RELAX_TO_THIS_OPACITY_FACTOR
     {
+        write_saved_factor_warning("opacity_factor", props.opacity_factor);
         controls.opacity_factor = props.opacity_factor;
         force_opacity_factor = props.opacity_factor;
+    }
+    // `read_model.f90:337-342`: a warning only.
+    if (props.mixing_length_alpha - controls.mixing_length_alpha).abs()
+        > props.mixing_length_alpha * 1.0e-9
+    {
+        println!();
+        for (label, x) in [
+            (
+                "WARNING: model saved with mixing_length_alpha =",
+                props.mixing_length_alpha,
+            ),
+            (
+                "but current setting for mixing_length_alpha =",
+                controls.mixing_length_alpha,
+            ),
+        ] {
+            for r in crate::evolve::timestep_checks::mesa_format_records(
+                label,
+                &[],
+                &[x],
+            ) {
+                println!("{r}");
+            }
+        }
+        println!();
     }
 
     let find_col = |name: &str| -> Result<usize, StarError> {
@@ -1175,17 +1220,24 @@ pub fn read_mod_str_with_dir(
     let vc_idx = col_pos("conv_vel").or_else(|| col_pos("mlt_vc"));
 
     let had_non_rsp_mod = et_rsp_idx.is_none();
-    controls.v_flag |= v_idx.is_some() && !job.change_v_flag;
-    controls.u_flag |= u_idx.is_some() && !job.change_u_flag;
-    controls.rotation_flag |= omega_idx.is_some() && !job.change_rotation_flag;
-    controls.rti_flag |= rti_idx.is_some() && !job.change_initial_rti_flag;
+    // `read_model.f90:344-351`: the flags come from the file; the
+    // `&star_job` flag changes are applied afterwards to the loaded model
+    // (`run_star_support.f90:2056-2136`, `crate::init::job_flags`).
     if let Some(ft) = parsed.file_type_opt {
-        controls.d_omega_flag |=
-            (ft & (1 << BIT_FOR_D_OMEGA)) != 0 && !job.change_d_omega_flag;
-        controls.am_nu_rot_flag |=
-            (ft & (1 << BIT_FOR_AM_NU_ROT)) != 0 && !job.change_am_nu_rot_flag;
+        let bit = |b: u32| (ft & (1 << b)) != 0;
+        controls.v_flag = bit(BIT_FOR_VELOCITY);
+        controls.u_flag = bit(BIT_FOR_U);
+        controls.rotation_flag = bit(BIT_FOR_ROTATION);
+        controls.d_omega_flag = bit(BIT_FOR_D_OMEGA);
+        controls.am_nu_rot_flag = bit(BIT_FOR_AM_NU_ROT);
+        controls.rti_flag = bit(BIT_FOR_RTI);
         // `bit_for_no_L_basic_variable` still carries the `L` column (`read_model.f90:354, 610`).
         let _ = ft & (1 << BIT_FOR_NO_L_BASIC_VARIABLE);
+    } else {
+        controls.v_flag = v_idx.is_some();
+        controls.u_flag = u_idx.is_some();
+        controls.rotation_flag = omega_idx.is_some();
+        controls.rti_flag = rti_idx.is_some();
     }
     controls.rsp_flag = if controls.rsp2.change_rsp_flag {
         controls.rsp2.new_rsp_flag

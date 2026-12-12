@@ -113,7 +113,9 @@ pub(crate) fn set_mlt_vars_range(
     k_hi: usize,
 ) -> Result<(), StarError> {
     let nz = model.nz;
-    if nz == 0 || k_lo > k_hi || k_hi >= nz {
+    // `do k = nzlo, nzhi` (`star/private/turb_info.f90:52`): an empty range
+    // does nothing, and a face outside `1..nz` fails in `do1_mlt_2`.
+    if k_lo > k_hi {
         return Ok(());
     }
     if model.aux.fixed_gradr_sticky.len() != nz {
@@ -338,6 +340,20 @@ fn do1_mlt_2_impl(
 ) -> Result<(), StarError> {
     let nz = model.nz;
     if k >= nz {
+        // `write(*,3) 'bad k for do1_mlt', k, nz` and `ierr = -1`
+        // (`star/private/turb_info.f90:100-105`), with 1-based `k`.
+        let wide = |i: usize| {
+            spyres_kap::op_mono::fortran_write::i_w(
+                i64::try_from(i).unwrap_or(i64::MAX),
+                12,
+            )
+        };
+        println!(
+            "{}{}{}",
+            spyres_kap::op_mono::fortran_write::a55("bad k for do1_mlt"),
+            wide(k + 1),
+            wide(nz)
+        );
         return Err(StarError::MicrophysicsError(format!(
             "bad k for do1_mlt_2: k={k}, nz={nz}"
         )));

@@ -1162,7 +1162,12 @@ impl std::fmt::Debug for OtherAfterSolverSetmatrixHandle {
 /// `star/other/other_solver_monitor.f90:30-45`).
 pub trait OtherSolverMonitor: Send + Sync {
     /// Observes solver progress for iteration `iter`; returning `Err` aborts
-    /// the iteration loop via `oops('other_solver_monitor')`.
+    /// the iteration loop via `oops('other_solver_monitor')`. The upstream
+    /// hook returns a nonzero `ierr`, which `do_solver` prints
+    /// (`star/private/struct_burn_mix.f90:571-578`): a hook that aborts
+    /// stores that code as `model.aux.solver_ierr =
+    /// Some(SolverIerr::Known(code))` before returning `Err`; without it the
+    /// step stops with an explicit error.
     ///
     /// # Errors
     /// Returns [`crate::controls::StarError`] if the monitor requests abort (`ierr /= 0`).

@@ -395,6 +395,11 @@ fn star_evolve_step_part1_inner(
     do_step_part1_try_resets(model);
     // `star/private/evolve.f90:355-370`.
     set_first_model_of_run_info(model, first_try);
+    if first_try {
+        // `s% have_new_generation = .false.` before `prepare_for_new_step`
+        // (`star/private/evolve.f90:377`).
+        model.aux.mixing.have_new_generation = false;
+    }
 
     let dt_prev = model.dt;
     let mut dt_try = if first_try {
@@ -569,7 +574,8 @@ fn star_evolve_step_part1_inner(
         // report flags (`need_to_update_history_now`, `need_to_save_profiles_now`)
         // were already initialized at the top of `first_try`.
         model.step_retry_cnt = 0;
-        // `star/private/evolve.f90:385`.
+        // `star/private/evolve.f90:384-385`.
+        model.aux.mixing.have_new_generation = true;
         model.aux.mixing.have_new_cz_bdy_info = false;
         // After `prepare_for_new_step` on the first try
         // (`star/private/evolve.f90:386-396`).
@@ -584,11 +590,10 @@ fn star_evolve_step_part1_inner(
     let target_mod = model.model_number_old + 1;
     model.model_number = target_mod;
     // `s% solver_iter = 0` and `s% solver_adjust_iter = 0`
-    // (`star/private/evolve.f90:2009-2010, 2019-2020`). The
-    // `get_screening_mode` check (`:2024-2031`) cannot fail here: the
-    // control is parsed into a typed mode when the inlist is read.
+    // (`star/private/evolve.f90:2009-2010, 2019-2020`).
     model.aux.solver_iter = 0;
     model.solver_adjust_iter = 0;
+    check_screening_mode_for_new_try(model)?;
     // `need_to_setvars = .true.  ! always start fresh` and
     // `set_current_to_old` (`star/private/evolve.f90:319, 401`), then
     // `set_start_of_step_info` (`evolve.f90:409`).
@@ -1333,6 +1338,9 @@ pub(crate) fn star_evolve_step_outcome_checked(
     model.aux.step_hist.need_to_save_profiles_now = false;
     let retry_fac = model.controls.ts_stop.timestep_factor_for_retries;
     do_step_part1_entry_checks(model)?;
+    // `s% have_new_generation = .false.` before `prepare_for_new_step`
+    // (`star/private/evolve.f90:377`).
+    model.aux.mixing.have_new_generation = false;
     if model.controls.rsp_flag {
         return do_evolve_one_step_rsp(model, extras, clear_first_model);
     }
@@ -1505,8 +1513,10 @@ pub(crate) fn star_evolve_step_outcome_checked(
     // `set_step_switches_for_new_step` (`star/private/evolve.f90:386-396`).
     model.aux.step_hist.need_to_update_history_now =
         model.doing_first_model_of_run;
-    // `s% have_new_cz_bdy_info = .false.` once per step, after
-    // `prepare_for_new_step` (`star/private/evolve.f90:385`).
+    // `s% have_new_generation = .true.` and `s% have_new_cz_bdy_info =
+    // .false.` once per step, after `prepare_for_new_step`
+    // (`star/private/evolve.f90:384-385`).
+    model.aux.mixing.have_new_generation = true;
     model.aux.mixing.have_new_cz_bdy_info = false;
     set_step_switches_for_new_step(model);
 
@@ -1569,11 +1579,10 @@ pub(crate) fn star_evolve_step_outcome_checked(
         // `model_number_old + 1`, and every check inside the step sees it.
         model.model_number = target_mod;
         // `s% solver_iter = 0` and `s% solver_adjust_iter = 0`
-        // (`star/private/evolve.f90:2009-2010, 2019-2020`). The
-        // `get_screening_mode` check (`:2024-2031`) cannot fail here: the
-        // control is parsed into a typed mode when the inlist is read.
+        // (`star/private/evolve.f90:2009-2010, 2019-2020`).
         model.aux.solver_iter = 0;
         model.solver_adjust_iter = 0;
+        check_screening_mode_for_new_try(model)?;
         // `do_step_part1` from `reset_epsnuc_vectors` to the energy
         // integrals (`star/private/evolve.f90:397-453`). A failure there is
         // `failed(...)`: `do_step_part1 = retry` with `nonzero_ierr`
@@ -2309,9 +2318,9 @@ pub(crate) fn star_evolve_step_outcome_checked(
                 && matches!(checks, StepChecks::RunStage)
             {
                 // `prepare_to_retry` first rewrites the `*_old` arrays from
-                // `prev_mesh_*` under `restore_mesh_on_retry`
-                // (`evolve.f90:2190-2209`), before the `retry_limit` test;
-                // that rewrite is not reproduced on this exit (#1482).
+                // `prev_mesh_*` under `restore_mesh_on_retry` and normalizes
+                // `dq_old` (`evolve.f90:2190-2209`), before the
+                // `retry_limit` test sends it to the final writes.
                 let prev_mesh_rewrite =
                     model.controls.mix_wind.restore_mesh_on_retry
                         && !model.controls.rsp_flag
@@ -2321,34 +2330,33 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                     && *layout == model.layout
                             },
                         );
+                if prev_mesh_rewrite {
+                    let prev_mesh_dq =
+                        prev_mesh.as_ref().map(|(_, _, dq)| dq.as_slice());
+                    rewrite_old_from_prev_mesh(
+                        model,
+                        pre_remesh_model.as_ref(),
+                        prev_mesh_dq,
+                    )?;
+                }
                 let iterations = match &attempt {
                     Ok(rep) => rep.iterations,
                     Err(_) => 0,
                 };
-                if !prev_mesh_rewrite {
-                    let mut step_rep = finalize_accepted_step(
-                        model,
-                        iterations,
-                        0.0,
-                        None,
-                        dt_try,
-                        rsp2_e_old,
-                        retries,
-                        num_splits,
-                        num_merges,
-                        clear_first_model,
-                    );
-                    step_rep.retry_limit_exhausted = true;
-                    return Ok((step_rep, Some(String::new())));
-                }
-                abandon_step(model, pre_remesh_model.take(), saved, dt_prev)?;
-                return Err(StarError::ConvergenceFailure(format!(
-                    "retry_limit exhausted with result_reason normal \
-                     ({why}): the restore_mesh_on_retry rewrite of the old \
-                     model before the final writes \
-                     (star/private/evolve.f90:2190-2217) is not reproduced \
-                     (#1482)"
-                )));
+                let mut step_rep = finalize_accepted_step(
+                    model,
+                    iterations,
+                    0.0,
+                    None,
+                    dt_try,
+                    rsp2_e_old,
+                    retries,
+                    num_splits,
+                    num_merges,
+                    clear_first_model,
+                );
+                step_rep.retry_limit_exhausted = true;
+                return Ok((step_rep, Some(String::new())));
             }
             abandon_step(model, pre_remesh_model.take(), saved, dt_prev)?;
             return Err(StarError::StepFailure(Box::new(
@@ -2781,6 +2789,9 @@ fn do_evolve_one_step_rsp(
     }
     model.dt = dt_try;
     model.step_retry_cnt = 0;
+    // `star/private/evolve.f90:384-385`.
+    model.aux.mixing.have_new_generation = true;
+    model.aux.mixing.have_new_cz_bdy_info = false;
 
     set_step_switches_for_new_step(model);
     model.time_old_sec = model.time_sec;
@@ -2818,12 +2829,28 @@ fn do_evolve_one_step_rsp(
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }
+    // `do_struct_burn_mix` with `rsp_flag` (`star/private/struct_burn_mix.f90:50-62`)
+    // zeroes `non_epsnuc_energy_change_from_split_burn` and calls
+    // `do_rsp_step` (`:252-264`): an ierr from `rsp_one_step` is a `retry`,
+    // and the solver call is counted either way (`:57`).
+    model.aux.non_epsnuc_energy_change_from_split_burn = 0.0;
     let log_dir = model.aux.rsp.log_dir.clone();
-    let (iterations, retries) = crate::rsp::driver::rsp_one_step_with_extras(
-        model,
-        log_dir.as_deref(),
-        extras,
-    )?;
+    let (iterations, retries) =
+        match crate::rsp::driver::rsp_one_step_with_extras(
+            model,
+            log_dir.as_deref(),
+            extras,
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                if model.controls.output.report_ierr {
+                    println!(" ierr from rsp_one_step");
+                }
+                model.total_num_solver_calls += 1;
+                model.run_counters.count_solver_call(false, 0, false);
+                return Err(e);
+            }
+        };
     // `add_to_map` closes `rsp_one_step` (`star/private/rsp.f90:493-495`),
     // before this step's `do_report` (`star/private/evolve.f90:721`).
     if let Some(case_dir) = model.aux.rsp.case_dir.clone() {
@@ -3315,6 +3342,52 @@ pub fn do_step_part1_set_qs_m_and_dm(
     }
     model.set_dm_bar();
     Ok(())
+}
+
+/// The `restore_mesh_on_retry` rewrite of `prepare_to_retry`
+/// (`star/private/evolve.f90:2190-2209`) on its own: `xh_old`, `xa_old`,
+/// `dq_old`, `omega_old`, `j_rot_old` and `mlt_vc_old` take the
+/// `prev_mesh_*` model stored before `do_mesh` (`:1859-1869`), `nz_old`
+/// its `nz`, and `dq_old` is normalized. The current model is left alone.
+/// `pre_remesh` is that model when the step remeshed; without a remesh the
+/// old arrays already hold it, except `dq_old`, which takes `prev_mesh_dq`.
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if a stored `dq <= 0`, where
+/// upstream's `normalize_dqs` fails and `prepare_to_retry` terminates
+/// (`evolve.f90:2202-2205`), or if the step remeshed without keeping the
+/// stored model.
+fn rewrite_old_from_prev_mesh(
+    model: &mut StarModel,
+    pre_remesh: Option<&crate::PrimaryStateBuffer>,
+    prev_mesh_dq: Option<&[f64]>,
+) -> Result<(), StarError> {
+    if let Some(buf) = pre_remesh {
+        model.lnd_old.clone_from(&buf.lnd_old);
+        model.ln_t_old.clone_from(&buf.ln_t_old);
+        model.ln_r_old.clone_from(&buf.ln_r_old);
+        model.lum_old.clone_from(&buf.lum_old);
+        model.v_old.clone_from(&buf.v_old);
+        model.u_old.clone_from(&buf.u_old);
+        model.aux.alpha_rti_xh_old.clone_from(&buf.alpha_rti_xh_old);
+        model.aux.et_rsp_old.clone_from(&buf.et_rsp_old);
+        model.aux.hp_face_old.clone_from(&buf.hp_face_old);
+        model.xa_old.clone_from(&buf.xa_old);
+        model.dq_old.clone_from(&buf.dq_old);
+        model.aux.omega_old.clone_from(&buf.omega_old);
+        model.aux.j_rot_old.clone_from(&buf.j_rot_old);
+        model.aux.mlt_vc_old.clone_from(&buf.mlt_vc_old);
+    } else if let Some(dq) = prev_mesh_dq {
+        if dq.len() != model.dq_old.len() {
+            return Err(StarError::InvalidInput(String::from(
+                "restore_mesh_on_retry: the step remeshed without keeping \
+                 the prev_mesh model (star/private/evolve.f90:1859-1869, \
+                 2191-2208)",
+            )));
+        }
+        model.dq_old.copy_from_slice(dq);
+    }
+    crate::mesh::mesh::normalize_dqs_slice(&mut model.dq_old)
 }
 
 /// The `dq` part of a `restore_mesh_on_retry` retry, for a model whose
@@ -3821,6 +3894,31 @@ pub fn star_evolve(
 pub fn set_age(model: &mut StarModel, age_years: f64) {
     model.time_sec = age_years * SECYER;
     model.star_age = age_years;
+}
+
+/// The `get_screening_mode` check of `prepare_for_new_try`
+/// (`star/private/evolve.f90:2024-2032`): unless `RSP_flag`, a
+/// `screening_mode` that names no mode writes `'bad value for
+/// screening_mode '` and terminates with `t_failed_prepare_for_new_try`.
+///
+/// # Errors
+/// [`StarError::Terminated`] with reason `failed_prepare_for_new_try`.
+fn check_screening_mode_for_new_try(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    if model.controls.rsp_flag {
+        return Ok(());
+    }
+    let Some(name) = crate::micro::net::unknown_screening_mode(model) else {
+        return Ok(());
+    };
+    println!(" bad value for screening_mode {name}");
+    let code = String::from("failed_prepare_for_new_try");
+    model.aux.step_hist.termination_code = Some(code.clone());
+    Err(StarError::Terminated {
+        model_number: model.model_number,
+        reason: code,
+    })
 }
 
 #[cfg(test)]

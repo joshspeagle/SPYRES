@@ -104,6 +104,18 @@ pub struct MixingAuxState {
     /// True if convective boundary `i` is the top (outer) edge of a CZ
     /// (`top_conv_bdy` in `star/private/mix_info.f90:578`).
     pub top_conv_bdy: Vec<bool>,
+    /// Size of upstream's `s% top_conv_bdy` (and `conv_bdy_loc`) array: 10
+    /// when first allocated (`star/private/mix_info.f90:89, 93-95`), then
+    /// `2*(10+size)` each time a boundary is added to a full array
+    /// (`realloc`, `:594-599, 694-697, 750-786`); `0` before the first
+    /// allocation. The array is never shrunk, and every slot past
+    /// `num_conv_boundaries` holds `.false.` (`:574, 781`), so
+    /// `do_conv_bdy`, which reads slot `i` of the mesh function rather than
+    /// of the boundary (`star/private/mesh_functions.f90:294, 296`, #241),
+    /// is defined up to this size. Not part of the step's saved state, as
+    /// upstream does not restore it.
+    #[serde(default)]
+    pub conv_bdy_capacity: usize,
     /// H-burning classification flags for convective boundaries (`burn_h_conv_region`).
     pub burn_h_conv_region: Vec<bool>,
     /// He-burning classification flags for convective boundaries (`burn_he_conv_region`).
@@ -136,11 +148,14 @@ pub struct MixingAuxState {
     /// Whether `set_cz_bdy_mass` has been updated since the last mixing update
     /// (`have_new_cz_bdy_info` in `star/private/mix_info.f90:472`).
     pub have_new_cz_bdy_info: bool,
-    /// Whether the model holds a new generation after remeshing; when `false`,
+    /// Whether the model holds a new generation; when `false`,
     /// `set_hydro_vars` passes `skip_set_cz_bdy_mass = true` to
-    /// `set_mixing_info` (`star/private/evolve.f90:377, 384`, `star/private/hydro_vars.f90:81`).
-    /// Skipped in `FMPHOTO2` `v27` checkpoints because it is a transient
-    /// in-flight remesh guard that is always `true` at checkpoint boundaries.
+    /// `set_mixing_info` (`star/private/hydro_vars.f90:81`). `.false.` from
+    /// `set_starting_star_data` (`star/private/init.f90:757`) until the first
+    /// step's `prepare_for_new_step` is done, and `.false.` during each
+    /// first try's `prepare_for_new_step` (`star/private/evolve.f90:377,
+    /// 384`). Skipped in `FMPHOTO2` `v27` checkpoints, which are written
+    /// between steps, where it is `true`.
     #[serde(skip, default = "default_have_new_generation")]
     pub have_new_generation: bool,
     /// Implicit superadiabaticity reduction factor (`superad_reduction_factor`
@@ -203,6 +218,7 @@ impl MixingAuxState {
             conv_bdy_loc: Vec::new(),
             conv_bdy_q: Vec::new(),
             top_conv_bdy: Vec::new(),
+            conv_bdy_capacity: 0,
             burn_h_conv_region: Vec::new(),
             burn_he_conv_region: Vec::new(),
             burn_z_conv_region: Vec::new(),
@@ -217,7 +233,10 @@ impl MixingAuxState {
             okay_to_set_mixing_info: true,
             have_mixing_info: false,
             have_new_cz_bdy_info: false,
-            have_new_generation: true,
+            // `set_starting_star_data` (`star/private/init.f90:757`);
+            // `do_step_part1` sets it `.true.` after `prepare_for_new_step`
+            // (`star/private/evolve.f90:377, 384`).
+            have_new_generation: false,
             superad_reduction_factor: vec![1.0; nz],
             gradt_excess_alpha: 0.0,
             gradt_excess_alpha_old: 0.0,

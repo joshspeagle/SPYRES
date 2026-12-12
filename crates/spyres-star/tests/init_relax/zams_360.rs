@@ -353,6 +353,13 @@ fn loaded_1msun_zams_model() -> StarModel {
         StarJobControls::default(),
     )
     .expect("load 1.0 Msun ZAMS");
+    // A fresh star has `have_new_generation = .false.`
+    // (`star/private/init.f90:757`), so its `set_vars` skips
+    // `set_cz_bdy_mass` (`star/private/hydro_vars.f90:81`). The comparison
+    // with MESA's model 1 below wants the convective boundaries a step's
+    // `set_vars` sets, after `have_new_generation = .true.`
+    // (`star/private/evolve.f90:384`).
+    model.aux.mixing.have_new_generation = true;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
     spyres_star::io::report::set_phot_info(&mut model);
     model

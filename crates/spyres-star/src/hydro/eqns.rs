@@ -1029,9 +1029,10 @@ pub(crate) fn check_start_of_step_arrays(
             aux.source_minus_alpha_rti.len(),
             rti,
         ),
-        // `xh_start(i_alpha_RTI,:)` sets `x_scale` and the solver's start
-        // (`star/private/solver_support.f90:58-64`).
-        ("xh_start", model.xh_start.len() / nvh, rti),
+        // `xh_start` is the solver's start (`solver_dx = xh - xh_start`,
+        // `star/private/struct_burn_mix.f90:555-559`) and, for
+        // `alpha_RTI`, sets `x_scale` (`star/private/solver_support.f90:58-64`).
+        ("xh_start", model.xh_start.len() / nvh, true),
     ];
     for (name, len, needed) in checks {
         if needed && len < nz {

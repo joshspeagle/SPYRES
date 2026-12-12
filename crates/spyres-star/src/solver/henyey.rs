@@ -6,8 +6,8 @@
 //! equations across all `nz` Lagrangian zones simultaneously at each
 //! evolutionary timestep $\Delta t$ using [`bcyclic_factor_with_options`] and
 //! [`bcyclic_solve`] (Hirshman et al. 2010 odd-even cyclic reduction, with optional
-//! `DGESVX`) or sequential block-Thomas
-//! elimination ([`solve_block_tridiagonal`]), reproducing MESA `26.4.1`'s
+//! `DGESVX`), the only linear solver MESA's star solver uses
+//! (`star/private/star_solver.f90:1015-1066`), reproducing MESA `26.4.1`'s
 //! `do_solver_work`, `adjust_correction` quadratic/cubic backtracking line
 //! search, `Bdomain`, `sizequ`/`sizeB` norms, `max_tries` retry schedule,
 //! `solver_itermin`, and post-convergence checks.
@@ -16,7 +16,7 @@ use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_mtx::bcyclic::{
     bcyclic_factor_with_options, bcyclic_solve, BcyclicDgesvxOptions,
 };
-use spyres_mtx::{block_multiply_xa, solve_block_tridiagonal};
+use spyres_mtx::block_multiply_xa;
 
 use crate::controls::{StarError, StepFailureInfo};
 use crate::hydro::eqns::{eval_henyey_equations_into, HenyeySystem};
@@ -37,6 +37,7 @@ use crate::solver::support::{
     apply_bdomain, check_after_converge, fatal_bad_num_error,
     force_another_iteration, rti_check_after_converge, set_solver_vars,
 };
+use crate::state::hydro_state::SolverIerr;
 use crate::state::model::StarModel;
 
 const TOL_MSG: [&str; 15] = [
@@ -111,11 +112,26 @@ pub fn do_solver_equations(
     include_chem: bool,
     sys: &mut HenyeySystem,
 ) -> Result<(), StarError> {
+    // `eval_equations` starts with `ierr = 0` (`solver_support.f90:101`).
+    model.aux.solver_ierr = None;
     // `star/private/solver_support.f90:133-137`.
-    crate::controls::output::report_result_ierr(
+    let res = crate::controls::output::report_result_ierr(
         model.controls.output.report_ierr,
         eval_henyey_equations_into(model, include_chem, sys),
-    )?;
+    );
+    if let Err(e) = res {
+        // Upstream sets `ierr = -1` literally in `set_vars_for_solver`
+        // (`star/private/solver_support.f90:953-1451`) and passes `op_err` up
+        // from the micro, EOS and equation routines
+        // (`star/private/micro.f90:167`, `star/private/hydro_eqns.f90:135-273`).
+        // Every eval failure in the stored MESA 26.4.1 terminal logs reports
+        // -1 (766 'hydro_solver_step returned ierr -1' blocks over 41
+        // cases), so a failed evaluation carries -1.
+        if e.is_retriable() {
+            model.aux.solver_ierr = Some(SolverIerr::Known(-1));
+        }
+        return Err(e);
+    }
     if model.controls.stop_for_bad_nums {
         for (idx, &val) in sys.equ.iter().enumerate() {
             if !val.is_finite() {
@@ -150,6 +166,8 @@ pub fn do_solver_equations(
                     println!("{}{:>12}", a55("cell"), k + 1);
                     println!("{}{:>12}", a55("nz"), model.nz);
                 }
+                // `ierr = -1` (`star/private/solver_support.f90:160-162`).
+                model.aux.solver_ierr = Some(SolverIerr::Known(-1));
                 return Err(fatal_bad_num_error(
                     "eval_equations",
                     format!("equ({j}, {k}) = {val}"),
@@ -227,7 +245,7 @@ pub fn compute_corr_coeff(
     correction_factor = f_min_mesa(correction_factor, temp_correction_factor);
 
     let nvar_hydro = model.layout.nvar_hydro;
-    let xh_ref = build_xh_start_buffer(model);
+    let xh_ref = xh_start_slice(model).to_vec();
     let solver_dx = vec![0.0_f64; nz * nvar];
     let mut soln_copy = dx_scaled[..nz * nvar].to_vec();
     let _ = nvar_hydro;
@@ -243,51 +261,14 @@ pub fn compute_corr_coeff(
     correction_factor
 }
 
-fn build_xh_start_buffer(model: &StarModel) -> Vec<f64> {
-    let nz = model.nz;
-    let nvar_hydro = model.layout.nvar_hydro;
-    let mut buf = vec![0.0_f64; nz * nvar_hydro];
-    let layout = &model.layout;
-    for k in 0..nz {
-        let base = k * nvar_hydro;
-        buf[base + layout.i_lnd] = model.lnd_start[k];
-        buf[base + layout.i_lnt] = model.ln_t_start[k];
-        buf[base + layout.i_lnr] = model.ln_r_start[k];
-        buf[base + layout.i_lum] = model.lum_start[k];
-        if let Some(iv) = layout.i_v {
-            buf[base + iv] = model.v_start[k];
-        }
-        if let Some(iu) = layout.i_u {
-            buf[base + iu] = model.u_start[k];
-        }
-        if let Some(iw) = layout.i_w {
-            buf[base + iw] = model.aux.rsp.w_start[k];
-        }
-        if let Some(ihp) = layout.i_hp {
-            buf[base + ihp] = model
-                .xh_start
-                .get(base + ihp)
-                .copied()
-                .filter(|&v| v != 0.0)
-                .unwrap_or_else(|| {
-                    model.aux.rsp.hp_face.get(k).copied().unwrap_or(1.0)
-                });
-        }
-        // `xh_start(i_alpha_RTI,k) = xh(i_alpha_RTI,k)`, unclamped
-        // (`star/private/struct_burn_mix.f90:336-340`).
-        if let Some(ia) = layout.i_alpha_rti {
-            buf[base + ia] = model.xh_start[base + ia];
-        }
-        // `xh_start(i_w_div_wc,k)` is copied from `xh` in `save_start_values`
-        // (`star/private/struct_burn_mix.f90:336-340`).
-        if let Some(iwc) = layout.i_w_div_wc {
-            buf[base + iwc] =
-                model.xh_start.get(base + iwc).copied().unwrap_or_else(|| {
-                    model.aux.w_div_wc.get(k).copied().unwrap_or(0.0)
-                });
-        }
-    }
-    buf
+/// `s% xh_start`, the copy of `xh` that `save_start_values` takes
+/// (`star/private/struct_burn_mix.f90:336-340`), read directly as the
+/// solver's start (`solver_dx = xh - xh_start`,
+/// `star/private/struct_burn_mix.f90:555-559`; `x_scale`,
+/// `star/private/solver_support.f90:58-64`). `check_start_of_step_arrays`
+/// has checked that it covers every zone.
+fn xh_start_slice(model: &StarModel) -> &[f64] {
+    &model.xh_start[..model.nz * model.layout.nvar_hydro]
 }
 
 /// Computes `0.5 * sum(equ^2)` matching `eval_f` (`star/private/star_solver.f90:1901-1909`).
@@ -436,12 +417,11 @@ enum LinearSolveFail {
 }
 
 /// Solves $J\,\delta\tilde{x} = -\mathrm{equ}$ via separated `bcyclic_factor`
-/// and `bcyclic_solve` (optionally with `DGESVX`) or block-Thomas
-/// (`factor_mtx` + `solve_mtx` in `star/private/star_solver.f90:1015-1066`).
+/// and `bcyclic_solve`, optionally with `DGESVX` (`factor_mtx` + `solve_mtx`
+/// in `star/private/star_solver.f90:1015-1066`).
 fn solve_linear_henyey_system(
     model: &StarModel,
     sys: &HenyeySystem,
-    use_bcyclic: bool,
     rhs_buf: &mut Vec<f64>,
 ) -> Result<Vec<f64>, LinearSolveFail> {
     rhs_buf.clear();
@@ -453,99 +433,64 @@ fn solve_linear_henyey_system(
     // `bcyclic_factor_with_options` operates on private copies of `lblk`/`dblk`/`ublk`,
     // the caller's matrix blocks remain intact across `DGESVX` equilibration as
     // `save_*blk1` achieves upstream (`star_solver.f90:1015-1036`).
-    if use_bcyclic {
-        let opts = BcyclicDgesvxOptions {
-            use_dgesvx: model.controls.use_dgesvx_in_bcyclic,
-            use_equilibration: model.controls.use_equilibration_in_dgesvx,
-            report_min_rcond: model.controls.report_min_rcond_from_dgesxv,
-        };
-        // `star_bcyclic.f90:613-619, 849-855, 893-899`: without DGESVX,
-        // `bcyclic_factor_with_options` uses `my_getf2` / `my_getrs1` of
-        // `mtx_solve_routines.inc` (#1453, #1616).
-        let factor = bcyclic_factor_with_options(
-            sys.nvar, sys.nz, &sys.lblk, &sys.dblk, &sys.ublk, true, opts,
-        )
-        .map_err(|e| match e {
-            // `star_bcyclic.f90:654-657`: singular DGESVX factor calls
-            // `mesa_error` (fatal non-retriable abort).
-            spyres_mtx::MtxError::SingularMatrix(row) if opts.use_dgesvx => {
-                LinearSolveFail::Fatal(StarError::InvalidInput(format!(
-                    "factor_with_DGESVX: singular matrix at shell {row}"
-                )))
-            }
-            spyres_mtx::MtxError::InvalidParameter(msg) => {
-                LinearSolveFail::Fatal(StarError::InvalidInput(format!(
-                    "block-tridiagonal linear factor parameter error: {msg}"
-                )))
-            }
-            // Without DGESVX, `row + 1` is `my_getf2`'s `info`, the
-            // `ierr` that `bcyclic_factor` returns (`star_bcyclic.f90:160-169`).
-            spyres_mtx::MtxError::SingularMatrix(row) => {
-                LinearSolveFail::BadMatrix {
-                    info: (row + 1) as isize,
-                    detail: format!(
-                        "block-tridiagonal linear factor failed: {e}"
-                    ),
-                }
-            }
-            other => LinearSolveFail::BadMatrix {
-                info: -1,
-                detail: format!(
-                    "block-tridiagonal linear factor failed: {other}"
-                ),
-            },
-        })?;
-        // `write(*,4) 'DGESVX: k_min, iter, model, min rcond, rpgfac', ...`
-        // after a successful factorization (`star/private/star_bcyclic.f90:186-189`);
-        // `iter` is `do_solver_work`'s iteration, `s% solver_iter`.
-        if opts.use_dgesvx && opts.report_min_rcond {
-            if let Some(d) = factor.dgesvx_diagnostics() {
-                println!(
-                    "{}{:>12}{:>12}{:>12}{}{}",
-                    spyres_kap::op_mono::fortran_write::a55(
-                        "DGESVX: k_min, iter, model, min rcond, rpgfac"
-                    ),
-                    d.min_rcond_row + 1,
-                    model.aux.solver_iter,
-                    model.model_number,
-                    spyres_kap::op_mono::fortran_write::d26_16(d.min_rcond),
-                    spyres_kap::op_mono::fortran_write::d26_16(d.rpvgrw),
-                );
+    let opts = BcyclicDgesvxOptions {
+        use_dgesvx: model.controls.use_dgesvx_in_bcyclic,
+        use_equilibration: model.controls.use_equilibration_in_dgesvx,
+        report_min_rcond: model.controls.report_min_rcond_from_dgesxv,
+    };
+    // `star_bcyclic.f90:613-619, 849-855, 893-899`: without DGESVX,
+    // `bcyclic_factor_with_options` uses `my_getf2` / `my_getrs1` of
+    // `mtx_solve_routines.inc` (#1453, #1616).
+    let factor = bcyclic_factor_with_options(
+        sys.nvar, sys.nz, &sys.lblk, &sys.dblk, &sys.ublk, true, opts,
+    )
+    .map_err(|e| match e {
+        // `star_bcyclic.f90:654-657`: singular DGESVX factor calls
+        // `mesa_error` (fatal non-retriable abort).
+        spyres_mtx::MtxError::SingularMatrix(row) if opts.use_dgesvx => {
+            LinearSolveFail::Fatal(StarError::InvalidInput(format!(
+                "factor_with_DGESVX: singular matrix at shell {row}"
+            )))
+        }
+        spyres_mtx::MtxError::InvalidParameter(msg) => {
+            LinearSolveFail::Fatal(StarError::InvalidInput(format!(
+                "block-tridiagonal linear factor parameter error: {msg}"
+            )))
+        }
+        // Without DGESVX, `row + 1` is `my_getf2`'s `info`, the
+        // `ierr` that `bcyclic_factor` returns (`star_bcyclic.f90:160-169`).
+        spyres_mtx::MtxError::SingularMatrix(row) => {
+            LinearSolveFail::BadMatrix {
+                info: (row + 1) as isize,
+                detail: format!("block-tridiagonal linear factor failed: {e}"),
             }
         }
-        let mut soln = rhs_buf.clone();
-        bcyclic_solve(&factor, &mut soln, true)
-            .map(|()| soln)
-            .map_err(|e| match e {
-                spyres_mtx::MtxError::InvalidParameter(msg) => {
-                    LinearSolveFail::Fatal(StarError::InvalidInput(format!(
-                        "block-tridiagonal linear solve parameter error: {msg}"
-                    )))
-                }
-                spyres_mtx::MtxError::SingularMatrix(row) => {
-                    let info = if opts.use_dgesvx {
-                        (sys.nvar + 1) as isize
-                    } else {
-                        (row + 1) as isize
-                    };
-                    LinearSolveFail::BadMatrix {
-                        info,
-                        detail: format!(
-                            "block-tridiagonal linear solve failed: {e}"
-                        ),
-                    }
-                }
-                other => LinearSolveFail::BadMatrix {
-                    info: -1,
-                    detail: format!(
-                        "block-tridiagonal linear solve failed: {other}"
-                    ),
-                },
-            })
-    } else {
-        solve_block_tridiagonal(
-            sys.nvar, sys.nz, &sys.lblk, &sys.dblk, &sys.ublk, rhs_buf,
-        )
+        other => LinearSolveFail::BadMatrix {
+            info: -1,
+            detail: format!("block-tridiagonal linear factor failed: {other}"),
+        },
+    })?;
+    // `write(*,4) 'DGESVX: k_min, iter, model, min rcond, rpgfac', ...`
+    // after a successful factorization (`star/private/star_bcyclic.f90:186-189`);
+    // `iter` is `do_solver_work`'s iteration, `s% solver_iter`.
+    if opts.use_dgesvx && opts.report_min_rcond {
+        if let Some(d) = factor.dgesvx_diagnostics() {
+            println!(
+                "{}{:>12}{:>12}{:>12}{}{}",
+                spyres_kap::op_mono::fortran_write::a55(
+                    "DGESVX: k_min, iter, model, min rcond, rpgfac"
+                ),
+                d.min_rcond_row + 1,
+                model.aux.solver_iter,
+                model.model_number,
+                spyres_kap::op_mono::fortran_write::d26_16(d.min_rcond),
+                spyres_kap::op_mono::fortran_write::d26_16(d.rpvgrw),
+            );
+        }
+    }
+    let mut soln = rhs_buf.clone();
+    bcyclic_solve(&factor, &mut soln, true)
+        .map(|()| soln)
         .map_err(|e| match e {
             spyres_mtx::MtxError::InvalidParameter(msg) => {
                 LinearSolveFail::Fatal(StarError::InvalidInput(format!(
@@ -553,8 +498,13 @@ fn solve_linear_henyey_system(
                 )))
             }
             spyres_mtx::MtxError::SingularMatrix(row) => {
+                let info = if opts.use_dgesvx {
+                    (sys.nvar + 1) as isize
+                } else {
+                    (row + 1) as isize
+                };
                 LinearSolveFail::BadMatrix {
-                    info: (row + 1) as isize,
+                    info,
                     detail: format!(
                         "block-tridiagonal linear solve failed: {e}"
                     ),
@@ -567,7 +517,6 @@ fn solve_linear_henyey_system(
                 ),
             },
         })
-    }
 }
 
 fn worst_residual_site(
@@ -897,9 +846,10 @@ fn stepdump_xtra_jacobian(model: &StarModel, sys: &HenyeySystem) {
 /// * `include_chem` - When `true`, solves the fully coupled `(nvar_hydro + species)`
 ///   system; when `false`, solves the `nvar_hydro` hydrostatic/hydrodynamic
 ///   equations at fixed composition `xa`.
-/// * `use_bcyclic` - When `true`, uses Hirshman et al. (2010) odd-even parallel
-///   cyclic reduction ([`bcyclic_factor_with_options`] / [`bcyclic_solve`]); when `false`, uses
-///   sequential block-Thomas elimination ([`solve_block_tridiagonal`]).
+///
+/// The linear systems are always solved by `bcyclic_factor` /
+/// `bcyclic_solve` (`star/private/star_solver.f90:1015-1066`): MESA has no
+/// other solver path.
 ///
 /// # Errors
 /// Returns [`StarError`] if initial microphysics fails or [`StarError::StepFailure`]
@@ -908,7 +858,23 @@ fn stepdump_xtra_jacobian(model: &StarModel, sys: &HenyeySystem) {
 pub fn solve_henyey_step(
     model: &mut StarModel,
     include_chem: bool,
-    use_bcyclic: bool,
+) -> Result<HenyeySolverReport, StarError> {
+    // `newt` sets `doing_solver_iterations` and turns the rates module's
+    // `warn_rates_for_high_temp` off around the call to `solver`, restoring
+    // both afterwards (`star/private/struct_burn_mix.f90:783-797`). The parts
+    // of this routine outside the Newton loop evaluate no rates, so the flag
+    // spans the whole call.
+    let saved = model.aux.doing_solver_iterations;
+    model.aux.doing_solver_iterations = true;
+    model.aux.solver_ierr = None;
+    let res = solve_henyey_step_body(model, include_chem);
+    model.aux.doing_solver_iterations = saved;
+    res
+}
+
+fn solve_henyey_step_body(
+    model: &mut StarModel,
+    include_chem: bool,
 ) -> Result<HenyeySolverReport, StarError> {
     if model.dt <= 0.0 || model.nz == 0 {
         return Ok(HenyeySolverReport {
@@ -966,7 +932,7 @@ pub fn solve_henyey_step(
     model.aux.dxh_u.resize(nz, 0.0);
     model.aux.dxh_alpha_rti.clear();
     model.aux.dxh_alpha_rti.resize(nz, 0.0);
-    let xh_start_buf = build_xh_start_buffer(model);
+    let xh_start_buf = xh_start_slice(model).to_vec();
     let mut solver_dx = vec![0.0_f64; nz * nvar];
     for k in 0..nz {
         let h_base = k * nvar_hydro;
@@ -1007,6 +973,19 @@ pub fn solve_henyey_step(
 
     let mut sys = HenyeySystem::new(0, 0, Vec::new());
     if let Err(e) = do_solver_equations(model, include_chem, &mut sys) {
+        // `if (dbg_msg) write(*, *) 'solver failure: eval_equations returned
+        // ierr', ierr` (`star/private/star_solver.f90:266-271`).
+        if model.controls.report_solver_progress {
+            if let Some(SolverIerr::Known(code)) = model.aux.solver_ierr {
+                println!(
+                    "{}",
+                    list_text_int(
+                        "solver failure: eval_equations returned ierr",
+                        i64::from(code)
+                    )
+                );
+            }
+        }
         model.aux.doing_struct_burn_mix = saved_doing_sbm;
         model.xa_sub_xa_start.clear();
         return Err(e);
@@ -1027,6 +1006,7 @@ pub fn solve_henyey_step(
     let mut prog = SolverProgress::new(model);
     prog.set_resid(sq.equ_norm, sq.equ_max, sq.k_max, sq.j_max);
     if sq.ierr != 0 {
+        model.aux.solver_ierr = Some(SolverIerr::Known(sq.ierr));
         // `star/private/star_solver.f90:276-277`.
         if prog.dbg_msg {
             println!(
@@ -1232,6 +1212,9 @@ pub fn solve_henyey_step(
                         model.xa_sub_xa_start.clear();
                         return Err(e);
                     }
+                    // `solver_test_partials` leaves its nonzero `ierr` in `ierr`
+                    // (`star/private/star_solver.f90:332-337`); its value is not carried.
+                    model.aux.solver_ierr = Some(SolverIerr::Unknown);
                     failure_detail = msg;
                     break;
                 }
@@ -1262,32 +1245,34 @@ pub fn solve_henyey_step(
         if prog.dbg_msg {
             prog.b = Some(sys.equ.iter().map(|&r| -r).collect());
         }
-        let mut soln = match solve_linear_henyey_system(
-            model,
-            &sys,
-            use_bcyclic,
-            &mut rhs_buf,
-        ) {
-            Ok(v) => v,
-            Err(LinearSolveFail::Fatal(e)) => {
-                model.aux.doing_struct_burn_mix = saved_doing_sbm;
-                model.xa_sub_xa_start.clear();
-                return Err(e);
-            }
-            Err(LinearSolveFail::BadMatrix { info, detail }) => {
-                // `star_solver.f90:347`: `write(err_msg, '(a, i5, 3x, a)') 'info', ierr, 'bad_matrix'`
-                let oops_msg =
-                    oops(model, &format!("info{info:>5}   bad_matrix"));
-                // `b(1:nvar,1:nz) = 0d0` after a failed solve
-                // (`star/private/star_solver.f90:1040-1043`).
-                if prog.dbg_msg {
-                    prog.b = Some(vec![0.0; sys.equ.len()]);
+        let mut soln =
+            match solve_linear_henyey_system(model, &sys, &mut rhs_buf) {
+                Ok(v) => v,
+                Err(LinearSolveFail::Fatal(e)) => {
+                    model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                    model.xa_sub_xa_start.clear();
+                    return Err(e);
                 }
-                write_msg!(Some(&sys.equ), &oops_msg);
-                failure_detail = format!("{oops_msg} ({detail})");
-                break;
-            }
-        };
+                Err(LinearSolveFail::BadMatrix { info, detail }) => {
+                    // `star_solver.f90:347`: `write(err_msg, '(a, i5, 3x, a)') 'info', ierr, 'bad_matrix'`
+                    let oops_msg =
+                        oops(model, &format!("info{info:>5}   bad_matrix"));
+                    // `solve_equ` leaves the factor's `info` in `ierr`
+                    // (`star/private/star_solver.f90:346-350, 1037-1066`).
+                    model.aux.solver_ierr = Some(
+                        i32::try_from(info)
+                            .map_or(SolverIerr::Unknown, SolverIerr::Known),
+                    );
+                    // `b(1:nvar,1:nz) = 0d0` after a failed solve
+                    // (`star/private/star_solver.f90:1040-1043`).
+                    if prog.dbg_msg {
+                        prog.b = Some(vec![0.0; sys.equ.len()]);
+                    }
+                    write_msg!(Some(&sys.equ), &oops_msg);
+                    failure_detail = format!("{oops_msg} ({detail})");
+                    break;
+                }
+            };
 
         // `star/private/star_solver.f90:359-364`.
         let sb = match size_b(
@@ -1320,6 +1305,8 @@ pub fn solve_henyey_step(
             prog.set_corr(cn, sb.max_correction, sb.max_zone, sb.max_var);
         }
         if sb.ierr != 0 {
+            // `sizeB` returns its `ierr` (`star/private/star_solver.f90:359-364`).
+            model.aux.solver_ierr = Some(SolverIerr::Known(sb.ierr));
             failure_detail = oops(model, "correction rejected by sizeB");
             write_msg!(Some(&sys.equ), &failure_detail);
             break;
@@ -1508,6 +1495,8 @@ pub fn solve_henyey_step(
                 }
                 // `write(err_msg,*)` is list-directed: a leading blank
                 // (`star/private/star_solver.f90:785`).
+                // `ierr = -1` (`star/private/star_solver.f90:784`).
+                model.aux.solver_ierr = Some(SolverIerr::Known(-1));
                 failure_detail =
                     oops(model, " adjust_correction failed in eval_f");
                 write_msg!(Some(&sys.equ), &failure_detail);
@@ -1579,6 +1568,10 @@ pub fn solve_henyey_step(
                     model.xa_sub_xa_start.clear();
                     return Err(e);
                 }
+                // `set_solver_vars` runs inside `eval_equations` upstream
+                // (`star/private/solver_support.f90:109-118`), so its failure
+                // is an `eval_equations` ierr too (-1, as above).
+                model.aux.solver_ierr = Some(SolverIerr::Known(-1));
                 // `star/private/star_solver.f90:819`: rescue only the
                 // first step of a newly created model. `model_number`
                 // is already `model_number_old + 1` during the solve
@@ -1592,6 +1585,35 @@ pub fn solve_henyey_step(
                 // (`star/private/star_solver.f90:826`).
                 adjust_err =
                     String::from(" adjust_correction failed in eval_equations");
+                // `if (dbg_msg .or. dbg_adjust) write(*,2) 'adjust_correction:
+                // eval_equations returned ierr', ierr, min_corr_coeff,
+                // max_corr_coeff` (`star/private/star_solver.f90:827-829`).
+                if prog.dbg_msg {
+                    if let Some(SolverIerr::Known(code)) = model.aux.solver_ierr
+                    {
+                        println!(
+                            "{}{:>12}{}{}",
+                            spyres_kap::op_mono::fortran_write::a55(
+                                "adjust_correction: eval_equations returned ierr"
+                            ),
+                            code,
+                            spyres_kap::op_mono::fortran_write::d26_16(
+                                eff_min_coeff
+                            ),
+                            spyres_kap::op_mono::fortran_write::d26_16(
+                                correction_factor
+                            ),
+                        );
+                    } else {
+                        model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                        model.xa_sub_xa_start.clear();
+                        return Err(StarError::InvalidInput(String::from(
+                            "adjust_correction: the eval_equations ierr that \
+                             report_solver_progress prints is not known on \
+                             this path (star/private/star_solver.f90:827-829)",
+                        )));
+                    }
+                }
                 adjust_err_detail =
                     format!("adjust_correction failed in eval_equations: {e}");
                 adjust_equ_failed = true;
@@ -1711,6 +1733,12 @@ pub fn solve_henyey_step(
                     jl.emit();
                 }
             }
+            // `adjust_correction` returns `ierr /= 0` on every failure: the
+            // `eval_equations` ierr (already in `solver_ierr`) or `ierr = -1`
+            // for a bad `equ` norm (`star/private/star_solver.f90:817-860`).
+            if model.aux.solver_ierr.is_none() {
+                model.aux.solver_ierr = Some(SolverIerr::Known(-1));
+            }
             let oops_msg = if adjust_err.is_empty() {
                 oops(
                     model,
@@ -1755,6 +1783,7 @@ pub fn solve_henyey_step(
         };
         prog.set_resid(sq.equ_norm, sq.equ_max, sq.k_max, sq.j_max);
         if sq.ierr != 0 {
+            model.aux.solver_ierr = Some(SolverIerr::Known(sq.ierr));
             failure_detail = oops(model, "sizequ returned ierr");
             write_msg!(Some(&sys.equ), &failure_detail);
             break;
@@ -1982,6 +2011,14 @@ pub fn solve_henyey_step(
                         model.aux.doing_struct_burn_mix = saved_doing_sbm;
                         model.xa_sub_xa_start.clear();
                         return Err(e);
+                    }
+                    // The hook's `ierr` (`star/private/star_solver.f90:601-605`)
+                    // is the code it stored in `aux.solver_ierr`, if any.
+                    if !matches!(
+                        model.aux.solver_ierr,
+                        Some(SolverIerr::Known(_))
+                    ) {
+                        model.aux.solver_ierr = Some(SolverIerr::Unknown);
                     }
                     failure_detail = oops(model, "other_solver_monitor");
                     write_msg!(Some(&sys.equ), &failure_detail);

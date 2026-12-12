@@ -240,6 +240,24 @@ impl IncrementalHistoryWriter {
         }))
     }
 
+    /// Takes over the history part a restart photo holds
+    /// (`star/private/photo_in.f90:242-277`): the names, integer flags and
+    /// model number of the last row, as [`Self::photo_history_info`]
+    /// reports them for the next photo.
+    pub fn restore_photo_history_info(
+        &mut self,
+        h: &crate::io::photo_mesa_build::PhotoHistoryInfo,
+    ) {
+        if h.names.is_empty() {
+            return;
+        }
+        self.photo_columns = Some((
+            h.names.clone(),
+            h.is_integer.clone(),
+            usize::try_from(h.model_number_of_history_values).unwrap_or(0),
+        ));
+    }
+
     /// Removes any pre-existing file at `self.path` (and `self.header_path`) before
     /// step 1 so a step-1 stage failure never leaves a previous stage's file intact.
     pub fn clear_stale_file(&self) -> Result<(), StarError> {

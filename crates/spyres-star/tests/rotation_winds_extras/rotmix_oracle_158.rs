@@ -101,12 +101,16 @@ fn build_model(fx: &Fixture) -> StarModel {
     )
     .expect("load 20M_z2m2_high_rotation inlist");
 
-    let mut controls = bundle.controls.clone();
-    controls.rotation_flag = true;
+    // `set_flags` applies `change_D_omega_flag` when the model is loaded
+    // (`star/job/run_star_support.f90:2119-2121`), not at parse time, so the
+    // fixture applies the flag the inlist asks for itself.
     assert!(
-        controls.d_omega_flag,
+        bundle.job.change_d_omega_flag && bundle.job.new_d_omega_flag,
         "the inlist sets change_D_omega_flag and new_D_omega_flag"
     );
+    let mut controls = bundle.controls.clone();
+    controls.rotation_flag = true;
+    controls.d_omega_flag = true;
     let mut m = StarModel::new(nz, vec![2, 7], bundle.job.clone(), controls);
     m.kap_config = bundle.kap_config.clone();
     m.aux.doing_relax = fx.hdr[4] == "T";

@@ -450,6 +450,51 @@ pub struct RspState {
     /// Reference simulation time `FASE0` ($\mathrm{s}$) when map writing began (`star/private/rsp_def.f90:109`).
     #[serde(default)]
     pub fase0: f64,
+    /// `rsp_def` module scalars written to and read from photos and not
+    /// otherwise kept (`star/private/rsp_def.f90:102-112`): `TE`
+    /// (`rsp_build.f90:137`), `ELSTA` and `RSTA` (`rsp.f90:263-264`,
+    /// `rsp_build.f90:271`), `TEFF` (`rsp_build.f90:270`, `rsp.f90:323`),
+    /// `T0` (`check_cycle_completed`, `rsp.f90:987-989`) and `PERIODL`,
+    /// which nothing sets. A module real nothing has set holds the
+    /// signalling NaN of `-finit-real=snan` (`7FF4000000000000`, as MESA
+    /// 26.4.1's photos show for `ELSTA` and `PERIODL`).
+    #[serde(default = "snan")]
+    pub te: f64,
+    /// See [`Self::te`].
+    #[serde(default = "snan")]
+    pub elsta: f64,
+    /// See [`Self::te`].
+    #[serde(default = "snan")]
+    pub teff_rsp: f64,
+    /// See [`Self::te`].
+    #[serde(default = "snan")]
+    pub t0: f64,
+    /// See [`Self::te`].
+    #[serde(default = "snan")]
+    pub rsta: f64,
+    /// See [`Self::te`].
+    #[serde(default = "snan")]
+    pub periodl: f64,
+    /// `NSTART`: `1` for a built or loaded model, `2` for a restart
+    /// (`rsp.f90:80, 248, 255`).
+    #[serde(default)]
+    pub nstart: i32,
+    /// `i_min_dr_div_cs` (`rsp.f90:704-716`): the 1-based `i` of the zone
+    /// that set `min_dr_div_cs`, `-1` when none.
+    #[serde(default)]
+    pub i_min_dr_div_cs: i32,
+    /// `i_min_rad_diff_time` (`rsp.f90:720-758`).
+    #[serde(default)]
+    pub i_min_rad_diff_time: i32,
+    /// `run_num_retries_prev_period`, `prev_cycle_run_num_steps` and
+    /// `run_num_iters_prev_period` (`rsp.f90:252-254, 1015-1017`).
+    #[serde(default)]
+    pub prev_period_counts: [i32; 3],
+    /// The `photo_*` arrays `rsp_photo_in` read (`rsp_def.f90:428-431`),
+    /// which `finish_rsp_photo_in` copies into the star after `set_vars`
+    /// (`rsp_def.f90:452-482`). Not part of a saved model.
+    #[serde(skip)]
+    pub photo: Option<RspPhotoIn>,
     /// Ordered column names parsed from `RSP_map_columns_filename` (`star/private/rsp_def.f90:120`).
     #[serde(default)]
     pub map_col_names: Vec<String>,
@@ -483,6 +528,50 @@ pub struct RspState {
     /// `star/private/rsp.f90:519, 885`); `None` when the run writes no logs.
     #[serde(skip)]
     pub log_dir: Option<std::path::PathBuf>,
+}
+
+/// The signalling NaN `-finit-real=snan` leaves in an unset real
+/// (`utils/makefile_header:132`, `#1491`).
+fn snan() -> f64 {
+    f64::from_bits(0x7FF4_0000_0000_0000)
+}
+
+/// The `photo_*` arrays of `rsp_photo_in`
+/// (`star/private/rsp_def.f90:418-421`), cells `1..NZN`, surface first.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RspPhotoIn {
+    /// `photo_T`.
+    pub t: Vec<f64>,
+    /// `photo_r`.
+    pub r: Vec<f64>,
+    /// `photo_Vol`.
+    pub vol: Vec<f64>,
+    /// `photo_w`.
+    pub w: Vec<f64>,
+    /// `photo_Pgas`.
+    pub pgas: Vec<f64>,
+    /// `photo_Prad`.
+    pub prad: Vec<f64>,
+    /// `photo_csound`.
+    pub csound: Vec<f64>,
+    /// `photo_Cp`.
+    pub cp: Vec<f64>,
+    /// `photo_egas`.
+    pub egas: Vec<f64>,
+    /// `photo_erad`.
+    pub erad: Vec<f64>,
+    /// `photo_opacity`.
+    pub opacity: Vec<f64>,
+    /// `photo_QQ`.
+    pub qq: Vec<f64>,
+    /// `photo_v`.
+    pub v: Vec<f64>,
+    /// `photo_M`.
+    pub m: Vec<f64>,
+    /// `photo_dm`.
+    pub dm: Vec<f64>,
+    /// `photo_dm_bar`.
+    pub dm_bar: Vec<f64>,
 }
 
 impl RspState {
@@ -590,6 +679,17 @@ impl RspState {
             writing_map: false,
             done_writing_map: false,
             fase0: 0.0,
+            te: snan(),
+            elsta: snan(),
+            teff_rsp: snan(),
+            t0: snan(),
+            rsta: snan(),
+            periodl: snan(),
+            nstart: 0,
+            i_min_dr_div_cs: 0,
+            i_min_rad_diff_time: 0,
+            prev_period_counts: [0; 3],
+            photo: None,
             map_col_names: Vec::new(),
             chem: None,
             build: None,

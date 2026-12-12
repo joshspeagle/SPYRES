@@ -83,7 +83,7 @@ fn test_default_am_d_mix_zero_omega_transport_and_gold2_chem_increment_convergen
     star.aux.rho_start.clone_from(&star.rho);
     star.aux.r_start.clone_from(&star.r);
     spyres_star::record_start_of_step_energy_integrals(&mut star);
-    solve_henyey_step(&mut star, false, true)
+    solve_henyey_step(&mut star, false)
         .expect("equilibrate spun-up ZAMS");
 
     // Stiff gold2 convective core (dt * sig / dm = 1e13 at dt = 50 s) with
@@ -106,7 +106,7 @@ fn test_default_am_d_mix_zero_omega_transport_and_gold2_chem_increment_convergen
             star.xa[idx] = star.xa_start[idx];
         }
     }
-    let rep = solve_henyey_step(&mut star, true, true)
+    let rep = solve_henyey_step(&mut star, true)
         .expect("gold2 stiff chem step");
     assert!(
         rep.converged,

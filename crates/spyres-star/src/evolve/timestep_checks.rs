@@ -238,13 +238,13 @@ fn on_retry(
 /// edit descriptor (`timestep.f90:<line>`): gfortran stops there with the
 /// runtime error "Expected INTEGER for item <item> in formatted transfer,
 /// got REAL" before writing the record, so there is no output to reproduce.
-/// Deferred-register issue pending (format mismatches in `timestep.f90`).
+/// Deferred bug `#1689`.
 fn format_mismatch(line: u32, item: u32) -> CheckFailure {
     CheckFailure::Fatal(StarError::InvalidInput(format!(
         "star/private/timestep.f90:{line}: report_dt_hard_limit_retries \
          write passes a REAL as item {item} to an INTEGER edit descriptor; \
          gfortran stops with the runtime format error \"Expected INTEGER \
-         for item {item} in formatted transfer, got REAL\""
+         for item {item} in formatted transfer, got REAL\" (#1689)"
     )))
 }
 
@@ -256,6 +256,7 @@ fn format_mismatch(line: u32, item: u32) -> CheckFailure {
 /// element of even index going to an `a30` descriptor. gfortran accepts a
 /// REAL item under `A` and writes its eight bytes in memory order,
 /// right-justified in 30 columns, so those records are bytes, not text.
+/// Deferred bug `#1689`.
 pub(crate) fn dx_div_x_hard_limit_records(
     name: &str,
     k: i64,

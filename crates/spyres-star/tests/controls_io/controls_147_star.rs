@@ -45,7 +45,7 @@ use spyres_star::mesh::support::{
 use spyres_star::micro::micro::{
     check_tau_with_report_ierr, do_net, resolve_model_net,
 };
-use spyres_star::micro::net::high_temp_rate_warning_zone;
+use spyres_star::micro::net::rates_warning_active;
 use spyres_star::pulse::pulse::export_fgong;
 use spyres_star::pulse::pulse::export_gyre;
 use spyres_star::pulse::pulse::export_pulse_data_text;
@@ -601,31 +601,21 @@ fn test_147_report_ierr_and_warn_rates_for_high_temp_behavior() {
         Err(StarError::MicrophysicsError(_))
     ));
 
-    // `warn_rates_for_high_temp`: respects threshold, disable flag, `max_logT_for_net`,
-    // and `doing_struct_burn_mix` suppression.
-    model.controls.max_logt_for_net = 11.0;
-    model.ln_t[0] =
-        (spyres_net::MAX_SAFE_LOGT_FOR_RATES + 0.05) * spyres_const::LN10;
-    model.t[0] = spyres_math::exp(model.ln_t[0]);
-    assert_eq!(high_temp_rate_warning_zone(&model), None);
-
+    // `warn_rates_for_high_temp`: the control, except during the solver
+    // iterations, when `newt` turns it off
+    // (star/private/struct_burn_mix.f90:789-796). The per-evaluation line
+    // itself is written by the rates evaluation
+    // (rates/private/rates_support.f90:90-93).
+    model.controls.output.warn_rates_for_high_temp = false;
+    assert!(!rates_warning_active(&model));
     model.controls.output.warn_rates_for_high_temp = true;
-    let hit = high_temp_rate_warning_zone(&model)
-        .expect("zone above threshold warns");
-    assert_eq!(hit.0, 0);
-    assert!(
-        (hit.1 - (spyres_net::MAX_SAFE_LOGT_FOR_RATES + 0.05)).abs() < 1.0e-12
-    );
-
+    assert!(rates_warning_active(&model));
+    model.aux.doing_solver_iterations = true;
+    assert!(!rates_warning_active(&model));
+    model.aux.doing_solver_iterations = false;
     model.aux.doing_struct_burn_mix = true;
-    assert_eq!(high_temp_rate_warning_zone(&model), None);
+    assert!(rates_warning_active(&model));
     model.aux.doing_struct_burn_mix = false;
-
-    model.controls.max_logt_for_net = 9.95;
-    assert_eq!(high_temp_rate_warning_zone(&model), None);
-    model.controls.max_logt_for_net = 11.0;
-    model.controls.output.max_safe_logt_for_rates = 10.2;
-    assert_eq!(high_temp_rate_warning_zone(&model), None);
 
     let photo = write_photo_bytes(&model);
     let reloaded = load_photo_bytes(&photo).expect("load photo");
@@ -896,7 +886,7 @@ fn test_147_max_safe_logt_for_rates_clamping_and_net_behavior() {
 
     let temp_10_1 = spyres_math::exp(10.1 * LN10);
 
-    // Verify `resolve_model_net`, `do_net`, and `high_temp_rate_warning_zone`
+    // Verify `resolve_model_net` and `do_net`
     // propagate `output.max_safe_logt_for_rates` cleanly end-to-end.
     let mut model =
         load_zams_model(bundle.controls.clone(), bundle.job.clone())
@@ -907,7 +897,6 @@ fn test_147_max_safe_logt_for_rates_clamping_and_net_behavior() {
     model.t[0] = temp_10_1;
     model.controls.output.warn_rates_for_high_temp = true;
     model.controls.output.max_safe_logt_for_rates = 10.5;
-    assert_eq!(high_temp_rate_warning_zone(&model), None);
 
     let net_hi = resolve_model_net(&model).expect("resolve 10.5");
     assert_eq!(net_hi.max_safe_logt_for_rates, 10.5);
@@ -916,9 +905,6 @@ fn test_147_max_safe_logt_for_rates_clamping_and_net_behavior() {
     let deps_dt_hi = model.d_epsnuc_dlnt[0];
 
     model.controls.output.max_safe_logt_for_rates = 10.0;
-    let warn_hit = high_temp_rate_warning_zone(&model)
-        .expect("zone 0 at 10.1 warns under 10.0");
-    assert_eq!(warn_hit.0, 0);
     let net_lo = resolve_model_net(&model).expect("resolve 10.0");
     assert_eq!(net_lo.max_safe_logt_for_rates, 10.0);
     do_net(&mut model, &net_lo, false).expect("do_net 10.0");

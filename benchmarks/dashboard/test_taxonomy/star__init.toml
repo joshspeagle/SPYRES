@@ -69,6 +69,14 @@ provenance = "star photos MESA r26.4.1 wrote: irradiated_planet photos/x084 (mes
 reference = "crates/spyres-star/tests/data/mesa_26_4_1_photos/irradiated_planet_x084"
 
 [[tests]]
+path = "crates/spyres-star/tests/init_relax/photo_restart_read_1024.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "star photo MESA r26.4.1 wrote: irradiated_planet photos/x084 (mesa-overlay run 48614359910); read_star_photo (star/private/photo_in.f90:31-319) words compared with the fixture's own words, plus a write-read round trip; #1024"
+reference = "crates/spyres-star/tests/data/mesa_26_4_1_photos/irradiated_planet_x084"
+
+[[tests]]
 path = "crates/spyres-star/tests/init_relax/write_model_mesa_mods_1024.rs"
 language = "rust"
 module = "star"

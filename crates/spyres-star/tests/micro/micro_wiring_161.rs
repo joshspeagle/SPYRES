@@ -620,8 +620,10 @@ fn test_m4_b3_neu_net_stop_for_bad_nums_and_get_xyz_nan_parity() {
         .expect_err("overflow neu without stop retries");
     assert!(err_neu_retry.is_retriable());
 
-    // 2. `do1_net` aborts fatally when `stop_for_bad_nums = true` and scaled
-    //    `eps_nuc` overflows (`star/private/net.f90:381-390`).
+    // 2. A scaled `eps_nuc` that overflows ends `do1_net` whatever
+    //    `stop_for_bad_nums` is (`star/private/net.f90:381-390`): the
+    //    `show_stuff` dump it calls first reads `rate_raw`, which is never
+    //    associated (`:437, 466`), so the path stops there (#169).
     let mut burn_fatal = model.clone();
     let net_info = resolve_model_net(&burn_fatal).expect("resolve_model_net");
     burn_fatal.controls.eps_nuc_factor = f64::MAX;
@@ -635,8 +637,9 @@ fn test_m4_b3_neu_net_stop_for_bad_nums_and_get_xyz_nan_parity() {
     burn_retry.controls.eps_nuc_factor = f64::MAX;
     burn_retry.controls.stop_for_bad_nums = false;
     let burn_retry_err = do_net(&mut burn_retry, &net_info, false)
-        .expect_err("overflow eps_nuc without stop_for_bad_nums retries");
-    assert!(burn_retry_err.is_retriable());
+        .expect_err("overflow eps_nuc without stop_for_bad_nums stops too");
+    assert!(!burn_retry_err.is_retriable());
+    assert!(matches!(burn_retry_err, StarError::InvalidInput(_)));
 
     // 3. `get_kap` (`get_XYZ` via `star_utils.o:b5bb..b638`) turns `NaN` in
     //    `xh` into `0.0` rather than preserving `NaN` from `.clamp(0.0, 1.0)`.

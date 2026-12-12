@@ -272,29 +272,51 @@ pub struct StarJobControls {
     /// cache files and records it only.
     #[serde(default)]
     pub rate_cache_suffix: String,
-    /// Whether to change `v_flag` on startup (`change_v_flag` / `change_initial_v_flag`).
+    /// Whether to change `v_flag` at every start, restarts included
+    /// (`change_v_flag`).
     pub change_v_flag: bool,
+    /// Whether to change `v_flag` when not restarting
+    /// (`change_initial_v_flag`, `run_star_support.f90:2056-2057`).
+    #[serde(default)]
+    pub change_initial_v_flag: bool,
     /// Target `v_flag` when `change_v_flag` is true (`new_v_flag`).
     pub new_v_flag: bool,
-    /// Whether to change `u_flag` on startup (`change_u_flag` / `change_initial_u_flag`).
+    /// Whether to change `u_flag` at every start (`change_u_flag`).
     pub change_u_flag: bool,
+    /// Whether to change `u_flag` when not restarting
+    /// (`change_initial_u_flag`, `run_star_support.f90:2058-2059`).
+    #[serde(default)]
+    pub change_initial_u_flag: bool,
     /// Target `u_flag` when `change_u_flag` is true (`new_u_flag`).
     pub new_u_flag: bool,
-    /// Whether to change `rotation_flag` on startup (`change_rotation_flag`).
+    /// Whether to change `rotation_flag` at every start
+    /// (`change_rotation_flag`).
     pub change_rotation_flag: bool,
+    /// Whether to change `rotation_flag` when not restarting
+    /// (`change_initial_rotation_flag`, `run_star_support.f90:2131-2132`).
+    #[serde(default)]
+    pub change_initial_rotation_flag: bool,
     /// Target `rotation_flag` when `change_rotation_flag` is true (`new_rotation_flag`).
     pub new_rotation_flag: bool,
-    /// Whether to change `D_omega_flag` on startup (`change_D_omega_flag` /
-    /// `change_initial_D_omega_flag`, `.false.` default).
+    /// Whether to change `D_omega_flag` at every start
+    /// (`change_D_omega_flag`, `.false.` default).
     #[serde(default)]
     pub change_d_omega_flag: bool,
+    /// Whether to change `D_omega_flag` when not restarting
+    /// (`change_initial_D_omega_flag`, `run_star_support.f90:2119-2120`).
+    #[serde(default)]
+    pub change_initial_d_omega_flag: bool,
     /// Target `D_omega_flag` (`new_D_omega_flag`, `.false.` default).
     #[serde(default)]
     pub new_d_omega_flag: bool,
-    /// Whether to change `am_nu_rot_flag` on startup (`change_am_nu_rot_flag` /
-    /// `change_initial_am_nu_rot_flag`, `.false.` default).
+    /// Whether to change `am_nu_rot_flag` at every start
+    /// (`change_am_nu_rot_flag`, `.false.` default).
     #[serde(default)]
     pub change_am_nu_rot_flag: bool,
+    /// Whether to change `am_nu_rot_flag` when not restarting
+    /// (`change_initial_am_nu_rot_flag`, `run_star_support.f90:2125-2126`).
+    #[serde(default)]
+    pub change_initial_am_nu_rot_flag: bool,
     /// Target `am_nu_rot_flag` (`new_am_nu_rot_flag`, `.false.` default).
     #[serde(default)]
     pub new_am_nu_rot_flag: bool,
@@ -675,7 +697,11 @@ pub struct StarJobControls {
     /// (`relax_angular_momentum_constant_omega_center`, default `.true.`,
     /// `:1088`).
     pub relax_angular_momentum_constant_omega_center: bool,
-    /// Whether to change Rayleigh-Taylor instability flag (`change_initial_RTI_flag`).
+    /// Whether to change `RTI_flag` at every start (`change_RTI_flag`).
+    #[serde(default)]
+    pub change_rti_flag: bool,
+    /// Whether to change `RTI_flag` when not restarting
+    /// (`change_initial_RTI_flag`, `run_star_support.f90:2088-2089`).
     pub change_initial_rti_flag: bool,
     /// Target RTI flag (`new_RTI_flag`).
     pub new_rti_flag: bool,
@@ -941,6 +967,157 @@ pub struct StarJobControls {
     /// `star/job/run_star_support.f90:3333-3564`).
     #[serde(default)]
     pub remove_initial_surface_by_radius_rsun: f64,
+    /// `remove_initial_surface_by_v_surf_km_s` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface`, `star/job/run_star_support.f90:3423-3446`,
+    /// where a positive value is an explicit error, #169).
+    #[serde(default)]
+    pub remove_initial_surface_by_v_surf_km_s: f64,
+    /// `remove_initial_surface_by_v_surf_div_cs` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface`, `star/job/run_star_support.f90:3423-3446`,
+    /// where a positive value is an explicit error, #169).
+    #[serde(default)]
+    pub remove_initial_surface_by_v_surf_div_cs: f64,
+    /// `remove_initial_surface_by_v_surf_div_v_escape` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface`, `star/job/run_star_support.f90:3423-3446`,
+    /// where a positive value is an explicit error, #169).
+    #[serde(default)]
+    pub remove_initial_surface_by_v_surf_div_v_escape: f64,
+    /// `set_to_xa_for_accretion` (`star/defaults/star_job.defaults:2344`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub set_to_xa_for_accretion: bool,
+    /// `set_initial_to_xa_for_accretion` (`star/defaults/star_job.defaults:2345`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub set_initial_to_xa_for_accretion: bool,
+    /// `set_nzlo` (`star/defaults/star_job.defaults:2346`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default = "default_set_nzlo")]
+    pub set_nzlo: i64,
+    /// `set_nzhi` (`star/defaults/star_job.defaults:2347`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default = "default_set_nzhi")]
+    pub set_nzhi: i64,
+    /// `set_uniform_xa_from_file` (`star/defaults/star_job.defaults:764`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub set_uniform_xa_from_file: bool,
+    /// `set_uniform_initial_xa_from_file` (`star/defaults/star_job.defaults:763`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub set_uniform_initial_xa_from_file: bool,
+    /// `file_for_uniform_xa` (`star/defaults/star_job.defaults:762`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub file_for_uniform_xa: String,
+    /// `mix_section` (`star/defaults/star_job.defaults:780`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub mix_section: bool,
+    /// `mix_initial_section` (`star/defaults/star_job.defaults:781`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub mix_initial_section: bool,
+    /// `mix_section_nzlo` (`star/defaults/star_job.defaults:782`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default = "default_mix_section_nzlo")]
+    pub mix_section_nzlo: i64,
+    /// `mix_section_nzhi` (`star/defaults/star_job.defaults:783`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default = "default_mix_section_nzhi")]
+    pub mix_section_nzhi: i64,
+    /// `mix_envelope_down_to_T` (`star/defaults/star_job.defaults:795`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub mix_envelope_down_to_t: f64,
+    /// `mix_initial_envelope_down_to_T` (`star/defaults/star_job.defaults:796`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub mix_initial_envelope_down_to_t: f64,
+    /// `zero_alpha_RTI` (`star/defaults/star_job.defaults:1931`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub zero_alpha_rti: bool,
+    /// `zero_initial_alpha_RTI` (`star/defaults/star_job.defaults:1932`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub zero_initial_alpha_rti: bool,
+    /// `set_abundance` (`star/defaults/star_job.defaults:818`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub set_abundance: bool,
+    /// `set_initial_abundance` (`star/defaults/star_job.defaults:819`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub set_initial_abundance: bool,
+    /// `chem_name` (`star/defaults/star_job.defaults:820`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default = "default_chem_name")]
+    pub chem_name: String,
+    /// `new_frac` (`star/defaults/star_job.defaults:821`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub new_frac: f64,
+    /// `set_abundance_nzlo` (`star/defaults/star_job.defaults:822`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default = "default_set_abundance_nzlo")]
+    pub set_abundance_nzlo: i64,
+    /// `set_abundance_nzhi` (`star/defaults/star_job.defaults:823`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default = "default_set_abundance_nzhi")]
+    pub set_abundance_nzhi: i64,
+    /// `replace_element` (`star/defaults/star_job.defaults:844`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub replace_element: bool,
+    /// `replace_initial_element` (`star/defaults/star_job.defaults:845`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default)]
+    pub replace_initial_element: bool,
+    /// `chem_name1` (`star/defaults/star_job.defaults:846`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default = "default_chem_name1")]
+    pub chem_name1: String,
+    /// `chem_name2` (`star/defaults/star_job.defaults:847`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default = "default_chem_name2")]
+    pub chem_name2: String,
+    /// `replace_element_nzlo` (`star/defaults/star_job.defaults:848`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default = "default_replace_element_nzlo")]
+    pub replace_element_nzlo: i64,
+    /// `replace_element_nzhi` (`star/defaults/star_job.defaults:849`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
+    #[serde(default = "default_replace_element_nzhi")]
+    pub replace_element_nzhi: i64,
+    /// `echo_at_start` (`star/defaults/star_job.defaults:104`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default)]
+    pub echo_at_start: String,
+    /// `echo_at_end` (`star/defaults/star_job.defaults:112`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default)]
+    pub echo_at_end: String,
+    /// `limit_center_logP_at_each_step` (`star/defaults/star_job.defaults:2184`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default = "default_limit_center_logp_at_each_step")]
+    pub limit_center_logp_at_each_step: f64,
+    /// `remove_center_logRho_limit` (`star/defaults/star_job.defaults:2203`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default = "default_remove_center_logrho_limit")]
+    pub remove_center_logrho_limit: f64,
+    /// `center_ye_limit_for_v_flag` (`star/defaults/star_job.defaults:1519`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default = "default_center_ye_limit_for_v_flag")]
+    pub center_ye_limit_for_v_flag: f64,
+    /// `report_mass_not_fe56` (`star/defaults/star_job.defaults:2311`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default)]
+    pub report_mass_not_fe56: bool,
+    /// `report_cell_for_xm` (`star/defaults/star_job.defaults:2322`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default = "default_report_cell_for_xm")]
+    pub report_cell_for_xm: f64,
     /// `min_q_for_remove_surface_by_v_surf_div_v_escape` (`star/defaults/star_job.defaults:2237-2301`; read by
     /// `do_remove_initial_surface` / `do_remove_surface`,
     /// `star/job/run_star_support.f90:3333-3564`).
@@ -1113,6 +1290,12 @@ impl Default for StarJobControls {
             rate_tables_dir: String::from("rate_tables"),
             rate_cache_suffix: String::new(),
             change_v_flag: false,
+            change_initial_v_flag: false,
+            change_initial_u_flag: false,
+            change_initial_rotation_flag: false,
+            change_initial_d_omega_flag: false,
+            change_initial_am_nu_rot_flag: false,
+            change_rti_flag: false,
             new_v_flag: false,
             change_u_flag: false,
             new_u_flag: false,
@@ -1321,6 +1504,43 @@ impl Default for StarJobControls {
             remove_initial_surface_by_mass_msun: 0.0,
             remove_initial_surface_by_radius_cm: 0.0,
             remove_initial_surface_by_radius_rsun: 0.0,
+            remove_initial_surface_by_v_surf_km_s: 0.0,
+            remove_initial_surface_by_v_surf_div_cs: 0.0,
+            remove_initial_surface_by_v_surf_div_v_escape: 0.0,
+            set_to_xa_for_accretion: false,
+            set_initial_to_xa_for_accretion: false,
+            set_nzlo: -1,
+            set_nzhi: -1,
+            set_uniform_xa_from_file: false,
+            set_uniform_initial_xa_from_file: false,
+            file_for_uniform_xa: String::new(),
+            mix_section: false,
+            mix_initial_section: false,
+            mix_section_nzlo: -1,
+            mix_section_nzhi: -1,
+            mix_envelope_down_to_t: 0.0,
+            mix_initial_envelope_down_to_t: 0.0,
+            zero_alpha_rti: false,
+            zero_initial_alpha_rti: false,
+            set_abundance: false,
+            set_initial_abundance: false,
+            chem_name: String::from("he3"),
+            new_frac: 0.0,
+            set_abundance_nzlo: -1,
+            set_abundance_nzhi: -1,
+            replace_element: false,
+            replace_initial_element: false,
+            chem_name1: String::from("he3"),
+            chem_name2: String::from("he4"),
+            replace_element_nzlo: -1,
+            replace_element_nzhi: -1,
+            echo_at_start: String::new(),
+            echo_at_end: String::new(),
+            limit_center_logp_at_each_step: -1e99,
+            remove_center_logrho_limit: -1e99,
+            center_ye_limit_for_v_flag: 0.45,
+            report_mass_not_fe56: false,
+            report_cell_for_xm: -1.0,
             min_q_for_remove_surface_by_v_surf_div_v_escape: 0.0,
             max_q_for_remove_surface_by_v_surf_div_v_escape: 1.0,
             remove_surface_at_cell_k: 0,
@@ -1389,4 +1609,64 @@ const fn default_neg_one_i64() -> i64 {
 
 const fn default_neg_1e99() -> f64 {
     -1.0e99
+}
+
+fn default_set_nzlo() -> i64 {
+    -1
+}
+
+fn default_set_nzhi() -> i64 {
+    -1
+}
+
+fn default_mix_section_nzlo() -> i64 {
+    -1
+}
+
+fn default_mix_section_nzhi() -> i64 {
+    -1
+}
+
+fn default_chem_name() -> String {
+    String::from("he3")
+}
+
+fn default_set_abundance_nzlo() -> i64 {
+    -1
+}
+
+fn default_set_abundance_nzhi() -> i64 {
+    -1
+}
+
+fn default_chem_name1() -> String {
+    String::from("he3")
+}
+
+fn default_chem_name2() -> String {
+    String::from("he4")
+}
+
+fn default_replace_element_nzlo() -> i64 {
+    -1
+}
+
+fn default_replace_element_nzhi() -> i64 {
+    -1
+}
+
+fn default_limit_center_logp_at_each_step() -> f64 {
+    -1e99
+}
+
+fn default_remove_center_logrho_limit() -> f64 {
+    -1e99
+}
+
+fn default_center_ye_limit_for_v_flag() -> f64 {
+    0.45
+}
+
+fn default_report_cell_for_xm() -> f64 {
+    -1.0
 }

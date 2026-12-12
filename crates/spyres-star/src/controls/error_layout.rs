@@ -36,6 +36,20 @@ pub enum AtmOption {
 }
 
 impl AtmOption {
+    /// The `atm_option` string (`star/defaults/controls.defaults`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::TTau => "T_tau",
+            Self::Table => "table",
+            Self::IrradiatedGrey => "irradiated_grey",
+            Self::FixedTeff => "fixed_Teff",
+            Self::FixedTsurf => "fixed_Tsurf",
+            Self::FixedPsurf => "fixed_Psurf",
+            Self::FixedPsurfAndTsurf => "fixed_Psurf_and_Tsurf",
+        }
+    }
+
     /// The `fixed_*` trivial-atmosphere options, which `get_surf_PT` handles
     /// itself and follows with the `Pextra` term
     /// (`star/private/hydro_vars.f90:862-950, 989-1013`).

@@ -3,19 +3,22 @@
 //! reads `star_info` (`star/private/photo_out.f90:31-176`).
 //!
 //! Most photo words map to a SPYRES field one to one. The words of MESA
-//! bookkeeping SPYRES does not keep yet (the setvars, relax and attempt
-//! counters, `recent_log_header`, the timestep-hold sentinels and the
-//! `star_info` random-number state outside RSP) are written with the value
-//! MESA's `set_starting_star_data` gives them (`star/private/init.f90:
-//! 488-512, 720-760`), so a photo differs from MESA's in exactly those words
-//! until they are tracked (`#1024`).
+//! bookkeeping SPYRES does not keep yet (the
+//! timestep-hold sentinels and the `star_info` random-number state outside
+//! RSP) are written with the value MESA's `set_starting_star_data` gives
+//! them (`star/private/init.f90: 488-512, 720-760`), so a photo differs from
+//! MESA's in exactly those words until they are tracked (`#1024`). The
+//! setvars, relax and attempt counters come from
+//! [`crate::state::run_counters::RunCounters`].
 //!
-//! The RSP block (`rsp_photo_out`, `star/private/rsp_def.f90:365-394`) is
-//! not filled here: its module variables have no SPYRES counterpart yet, so
-//! [`MesaStarPhoto::from_model`] returns an error for an `RSP_flag` star.
+//! The RSP block (`rsp_photo_out`, `star/private/rsp_def.f90:365-394`)
+//! comes from [`crate::rsp::def::RspState`]. Upstream writes each of its
+//! arrays through `NZN + 1`, one cell past the star (`s% T(1:n)` with
+//! `n = NZN + 1`), where the `star_info` arrays and the `RSP` module arrays
+//! hold whatever earlier work left; SPYRES writes `0.0` in that cell
+//! ([`UNSET_RSP_GHOST_WORDS_ISSUE`]).
 
 use crate::controls::StarError;
-use crate::io::history::specs::{HistoryColumnSpec, HistoryIsoQuery};
 use crate::io::history::spec_codes::{
     AVERAGE_XA_OFFSET, BURNING_OFFSET, BURN_RELR_OFFSET, CATEGORY_OFFSET,
     CENTER_XA_OFFSET, CZ_MAX_OFFSET, CZ_TOP_MAX_OFFSET, C_LOG_EPS_BURN_OFFSET,
@@ -23,6 +26,7 @@ use crate::io::history::spec_codes::{
     LOG_TOTAL_MASS_OFFSET, MAX_EPS_NUC_OFFSET, MIXING_OFFSET, MIX_RELR_OFFSET,
     SURFACE_XA_OFFSET, TOTAL_MASS_OFFSET,
 };
+use crate::io::history::specs::{HistoryColumnSpec, HistoryIsoQuery};
 use crate::io::photo_mesa::{
     MesaStarPhoto, NUM_TLIM, RAND_U_LEN, STAR_NUM_XTRA_VALS,
 };
@@ -35,9 +39,146 @@ use spyres_const::MSUN;
 /// `star/private/photo_out.f90:76-80`); SPYRES writes `0.0` there.
 pub const UNSET_ROTATION_WORDS_ISSUE: &str = "#1673";
 
-/// `recent_log_header` before the first terminal header
-/// (`star/private/init.f90:339, 733`).
-const RECENT_LOG_HEADER_START: i32 = -1000;
+/// Issue for the cell past `NZN` that `rsp_photo_out` writes from memory
+/// the run did not set (`star/private/rsp_def.f90:370, 378-383, 392-393`);
+/// SPYRES writes `0.0` there.
+pub const UNSET_RSP_GHOST_WORDS_ISSUE: &str = "#1706";
+
+/// `v(0..nz)` followed by the `0.0` SPYRES writes for the cell past `NZN`
+/// ([`UNSET_RSP_GHOST_WORDS_ISSUE`]).
+fn with_ghost(v: &[f64], nz: usize) -> Vec<f64> {
+    let mut out = cells(v, nz);
+    out.push(0.0);
+    out
+}
+
+/// The `rsp_photo_out` block (`star/private/rsp_def.f90:365-394`).
+fn rsp_block(
+    model: &StarModel,
+) -> Result<crate::io::photo_mesa::MesaRspPhotoBlock, StarError> {
+    let nz = model.nz;
+    let r = &model.aux.rsp;
+    let chem = r.chem.as_ref().ok_or_else(|| {
+        StarError::InvalidInput(String::from(
+            "MESA-layout photo: the RSP module composition \
+             (init_for_rsp_eos_and_kap) is not set",
+        ))
+    })?;
+    let w: Vec<f64> = r.et_rsp.iter().take(nz).map(|et| et.sqrt()).collect();
+    let face: [&[f64]; 24] = [
+        &r.fr_rsp,
+        &r.lc_rsp,
+        &r.lt_rsp,
+        &r.y_face_rsp,
+        &r.ptrb_rsp,
+        &r.chi_rsp,
+        &r.coupl_rsp,
+        &r.pvsc_rsp,
+        &model.t,
+        &model.r,
+        &r.vol_rsp,
+        &w,
+        &model.pgas,
+        &model.prad,
+        &model.csound,
+        &model.cp,
+        &r.egas_rsp,
+        &r.erad_rsp,
+        &model.opacity,
+        &r.qq_rsp,
+        &model.v,
+        &model.m,
+        &model.dm,
+        &model.dm_bar,
+    ];
+    let work: [&[f64]; 9] = [
+        &r.ppp0, &r.ppq0, &r.ppt0, &r.ppc0, &r.vv0, &r.work, &r.workq,
+        &r.workt, &r.workc,
+    ];
+    Ok(crate::io::photo_mesa::MesaRspPhotoBlock {
+        nzn: to_i32(nz, "NZN")?,
+        xa: chem.xa.clone(),
+        comp: [
+            chem.x,
+            chem.z,
+            chem.y,
+            chem.abar,
+            chem.zbar,
+            chem.z53bar,
+            chem.xc,
+            chem.xn,
+            chem.xo,
+            chem.xne,
+        ],
+        // `IBOTOM = NZN/s% RSP_nz_div_IBOTOM` (`rsp_def.f90:245`), which
+        // `SPYRES` derives where it is used.
+        ibotom: to_i32(
+            crate::rsp::def::RspDerivedConsts::from_config(
+                &model.controls.rsp,
+                nz,
+            )
+            .ibotom,
+            "IBOTOM",
+        )?,
+        rsp_num_periods: to_i32(r.num_periods, "rsp_num_periods")?,
+        period_stats: [
+            r.rsp_dt,
+            r.period,
+            r.delta_r,
+            r.delta_mag,
+            r.grpdv,
+            r.grekm,
+            r.grekm_avg_abs,
+        ],
+        min_scales: [r.rsp_tau_factor, r.min_dr_div_cs, r.min_rad_diff_time],
+        min_scale_zones: [r.i_min_dr_div_cs, r.i_min_rad_diff_time],
+        psurf_from_atm: r.psurf_from_atm,
+        face_arrays: face.iter().map(|a| with_ghost(a, nz)).collect(),
+        energies: [
+            r.etot,
+            r.egrv,
+            r.ethe,
+            r.ekin,
+            r.ede_start,
+            r.econ,
+            r.te,
+            r.elsta,
+            r.teff_rsp,
+            r.e0,
+            r.tt1,
+            r.te_start,
+            r.t0,
+            r.un,
+            r.ull,
+            r.vmax,
+            r.rmax,
+            r.lmax,
+            r.lmin,
+            r.ekmax,
+            r.ekmin,
+            r.ekmaxl,
+            r.ekdel,
+            r.rsta,
+            r.rmin,
+            r.periodl,
+            r.period_lin,
+            r.pdvwork,
+            r.fase0,
+        ],
+        period_ints: [
+            r.inside,
+            to_i32(r.iwork, "IWORK")?,
+            to_i32(r.id_step, "ID")?,
+            r.nstart,
+            r.first,
+        ],
+        lina_periods: r.lina_periods,
+        lina_growth_rates: r.lina_growth_rates,
+        prev_period_counts: r.prev_period_counts,
+        writing_map: r.writing_map,
+        work_arrays: work.iter().map(|a| with_ghost(a, nz)).collect(),
+    })
+}
 
 /// The history part of the photo (`photo_out.f90:141-157`), as the LOGS
 /// writer last left it.
@@ -60,7 +201,7 @@ pub struct PhotoHistoryInfo {
 /// Photo words that come from the run's output bookkeeping rather than the
 /// model: the filename fields, `most_recent_photo_name` and the history
 /// part.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MesaPhotoContext {
     /// `model_controls_filename, model_data_filename,
     /// most_recent_profile_filename, most_recent_controls_filename,
@@ -69,21 +210,8 @@ pub struct MesaPhotoContext {
     /// `s% most_recent_photo_name`, set to the file being written
     /// (`star/private/evolve_support.f90:296`).
     pub most_recent_photo_name: String,
-    /// `s% recent_log_header`.
-    pub recent_log_header: i32,
     /// The history part, `None` before the history columns are read.
     pub history: Option<PhotoHistoryInfo>,
-}
-
-impl Default for MesaPhotoContext {
-    fn default() -> Self {
-        Self {
-            filenames: Default::default(),
-            most_recent_photo_name: String::new(),
-            recent_log_header: RECENT_LOG_HEADER_START,
-            history: None,
-        }
-    }
 }
 
 /// The `&controls` string `key` as the run's inlists left it, or `default`
@@ -186,7 +314,7 @@ pub fn history_spec_code(
 /// Hydro variable numbering of `set_var_info`
 /// (`star/private/alloc.f90:2301-2437`): returns the 26 indices of
 /// [`crate::io::photo_mesa::VAR_INDEX_NAMES`] (1-based, `0` when absent)
-/// and `nvar_hydro`. `j_rot_flag` is not supported and counts as off.
+/// and `nvar_hydro`.
 #[must_use]
 pub fn mesa_var_indices(
     v_flag: bool,
@@ -195,6 +323,7 @@ pub fn mesa_var_indices(
     rsp_flag: bool,
     rsp2_flag: bool,
     w_div_wc_flag: bool,
+    j_rot_flag: bool,
 ) -> ([i32; 26], i32) {
     let mut i = 0_i32;
     let mut next = |on: bool| {
@@ -218,7 +347,7 @@ pub fn mesa_var_indices(
     let i_w = next(rsp2_flag);
     let i_hp = next(rsp2_flag);
     let i_w_div_wc = next(w_div_wc_flag);
-    let i_j_rot = next(false);
+    let i_j_rot = next(j_rot_flag);
     let nvar_hydro = i;
     let (i_dlnd_dt, i_dlne_dt, i_equl, i_dlnr_dt, i_dv_dt, i_du_dt) =
         if i_v != 0 || i_u != 0 {
@@ -305,20 +434,14 @@ impl MesaStarPhoto {
     /// upstream does.
     ///
     /// # Errors
-    /// [`StarError::InvalidInput`] for an `RSP_flag` star (the RSP block is
-    /// not ported), a counter that does not fit an `i32`, or a network that
-    /// does not load.
+    /// [`StarError::InvalidInput`] for a counter that does not fit an
+    /// `i32`, a network that does not load, or an `RSP_flag` star whose
+    /// `RSP` module composition is not set.
     pub fn from_model(
         model: &StarModel,
         ctx: &MesaPhotoContext,
     ) -> Result<Self, StarError> {
         let c = &model.controls;
-        if c.rsp_flag {
-            return Err(StarError::InvalidInput(String::from(
-                "MESA-layout photo: the RSP block (star/private/rsp_def.f90:\
-                 365-394) is not ported yet (#1024)",
-            )));
-        }
         let nz = model.nz;
         let species = model.species;
         let (var_indices, nvar_hydro) = mesa_var_indices(
@@ -328,6 +451,7 @@ impl MesaStarPhoto {
             c.rsp_flag,
             c.rsp2_flag,
             c.w_div_wc_flag,
+            c.j_rot_flag,
         );
         let xh = mesa_xh(model, &var_indices, nvar_hydro)?;
         let net = crate::micro::micro::resolve_model_net(model)?;
@@ -352,24 +476,46 @@ impl MesaStarPhoto {
         // evaluation (`star/private/init.f90:581-583`).
         let hist = ctx.history.clone().unwrap_or_default();
         let have_hist = ctx.history.is_some();
+        let rc = &model.run_counters;
         let counters = [
-            0, // num_skipped_setvars: not tracked
+            i64_to_i32(rc.num_skipped_setvars, "num_skipped_setvars")?,
             to_i32(model.num_retries, "num_retries")?,
-            0, // num_setvars: not tracked
+            i64_to_i32(rc.num_setvars, "num_setvars")?,
             total_iters,
-            0, // total_num_solver_relax_iterations: not tracked
+            i64_to_i32(
+                rc.total_num_solver_relax_iterations,
+                "total_num_solver_relax_iterations",
+            )?,
             to_i32(model.total_num_solver_calls, "total_num_solver_calls")?,
-            0, // total_num_solver_relax_calls_made: not tracked
-            0, // total_num_solver_calls_converged: not tracked
-            0, // total_num_solver_relax_calls_converged: not tracked
-            0, // total_step_attempts: not tracked
-            0, // total_relax_step_attempts: not tracked
-            0, // total_step_retries: not tracked
-            0, // total_relax_step_retries: not tracked
-            0, // total_step_redos: not tracked
-            0, // total_relax_step_redos: not tracked
-            0, // total_steps_finished: not tracked
-            0, // total_relax_steps_finished: not tracked
+            i64_to_i32(
+                rc.total_num_solver_relax_calls_made,
+                "total_num_solver_relax_calls_made",
+            )?,
+            i64_to_i32(
+                rc.total_num_solver_calls_converged,
+                "total_num_solver_calls_converged",
+            )?,
+            i64_to_i32(
+                rc.total_num_solver_relax_calls_converged,
+                "total_num_solver_relax_calls_converged",
+            )?,
+            i64_to_i32(rc.total_step_attempts, "total_step_attempts")?,
+            i64_to_i32(
+                rc.total_relax_step_attempts,
+                "total_relax_step_attempts",
+            )?,
+            i64_to_i32(rc.total_step_retries, "total_step_retries")?,
+            i64_to_i32(
+                rc.total_relax_step_retries,
+                "total_relax_step_retries",
+            )?,
+            i64_to_i32(rc.total_step_redos, "total_step_redos")?,
+            i64_to_i32(rc.total_relax_step_redos, "total_relax_step_redos")?,
+            i64_to_i32(rc.total_steps_finished, "total_steps_finished")?,
+            i64_to_i32(
+                rc.total_relax_steps_finished,
+                "total_relax_steps_finished",
+            )?,
             to_i32(aux.num_hydro_merges, "num_hydro_merges")?,
             to_i32(aux.num_hydro_splits, "num_hydro_splits")?,
             to_i32(aux.num_solver_setvars, "num_solver_setvars")?,
@@ -397,7 +543,7 @@ impl MesaStarPhoto {
                 c.rsp_flag,
                 c.rti_flag,
                 c.w_div_wc_flag,
-                false, // j_rot_flag: not supported
+                c.j_rot_flag,
                 c.d_omega_flag,
                 c.am_nu_rot_flag,
                 aux.have_mlt_vc,
@@ -458,15 +604,18 @@ impl MesaStarPhoto {
                 vec![0.0; nz]
             },
             have_st_start_info: st.have_st_start_info,
-            rsp_num_periods: 0,
-            rsp_dt: 0.0,
-            rsp_period: 0.0,
-            rsp_have_set_velocities: false,
+            rsp_num_periods: to_i32(aux.rsp.num_periods, "rsp_num_periods")?,
+            rsp_dt: aux.rsp.rsp_dt,
+            rsp_period: aux.rsp.period,
+            rsp_have_set_velocities: aux.rsp.have_set_velocities,
             dt_limit_ratio: model.dt_limit_ratio,
             tau_base: model.tau_base,
             var_indices,
             filenames: ctx.filenames.clone(),
-            recent_log_header: ctx.recent_log_header,
+            recent_log_header: i64_to_i32(
+                sh.recent_log_header,
+                "recent_log_header",
+            )?,
             phase_of_evolution: sh.phase_of_evolution,
             dt_next: model.dt_next,
             dt_next_unclipped: sh.dt_next_unclipped,
@@ -528,7 +677,11 @@ impl MesaStarPhoto {
             },
             history_value_is_integer: hist.is_integer,
             history_names: hist.names,
-            rsp: None,
+            rsp: if c.rsp_flag {
+                Some(rsp_block(model)?)
+            } else {
+                None
+            },
             other_photo_records: Vec::new(),
         })
     }
@@ -536,9 +689,7 @@ impl MesaStarPhoto {
 
 /// The bytes `output_to_file` writes for `model` under `photo_name`
 /// (`star/private/evolve_support.f90:275-303`): the MESA layout, with
-/// `most_recent_photo_name = photo_name` (`:296`). An `RSP_flag` star, whose
-/// RSP block is not ported yet, gets the SPYRES snapshot of
-/// [`crate::io::photo_io::try_write_photo_bytes`] instead (`#1024`).
+/// `most_recent_photo_name = photo_name` (`:296`).
 ///
 /// # Errors
 /// As [`MesaStarPhoto::from_model`] and [`MesaStarPhoto::encode`].
@@ -547,9 +698,6 @@ pub fn mesa_star_photo_bytes(
     ctx: &MesaPhotoContext,
     photo_name: &str,
 ) -> Result<Vec<u8>, StarError> {
-    if model.controls.rsp_flag {
-        return crate::io::photo_io::try_write_photo_bytes(model);
-    }
     let mut ctx = ctx.clone();
     photo_name.clone_into(&mut ctx.most_recent_photo_name);
     MesaStarPhoto::from_model(model, &ctx)?.encode()
@@ -572,7 +720,7 @@ fn mesa_xh(
         Vec::new()
     };
     // (index into VAR_INDEX_NAMES, source vector).
-    let cols: [(usize, &[f64]); 13] = [
+    let cols: [(usize, &[f64]); 14] = [
         (0, &model.lnd),
         (1, &model.ln_t),
         (2, &model.ln_r),
@@ -586,6 +734,7 @@ fn mesa_xh(
         (10, &w),
         (11, &model.aux.rsp.hp_face),
         (12, &model.aux.w_div_wc),
+        (13, &model.j_rot),
     ];
     let mut xh = vec![0.0; nv * nz];
     for (slot, src) in cols {
@@ -618,7 +767,7 @@ mod tests {
         // irradiated_planet photo x084 (MESA 26.4.1): i_lnd..i_lum = 1..4,
         // i_dv_dt = 2, i_equL = 1, i_dlnd_dt = 3, i_dlnE_dt = 4.
         let (idx, nvar) =
-            mesa_var_indices(false, false, false, false, false, false);
+            mesa_var_indices(false, false, false, false, false, false, false);
         assert_eq!(nvar, 4);
         assert_eq!(&idx[..4], &[1, 2, 3, 4]);
         assert_eq!(&idx[14..18], &[2, 1, 3, 4]);
@@ -628,7 +777,7 @@ mod tests {
     #[test]
     fn var_indices_with_velocity_and_rsp2() {
         let (idx, nvar) =
-            mesa_var_indices(true, false, false, false, true, false);
+            mesa_var_indices(true, false, false, false, true, false, false);
         assert_eq!(nvar, 7);
         assert_eq!(idx[7], 5); // i_v
         assert_eq!((idx[10], idx[11]), (6, 7)); // i_w, i_Hp

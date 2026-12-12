@@ -344,6 +344,7 @@ pub fn op_mono_factors(model: &mut StarModel) -> Result<Vec<f64>, StarError> {
             x_ctrl: &model.controls.x_ctrl,
         };
         let f = hook.0.set_op_mono_factors(&args).map_err(|e| {
+            println!(" set_net failed in s% set_op_mono_factors");
             StarError::InvalidInput(format!(
                 "set_net failed in s% set_op_mono_factors \
                  (star/private/net.f90:679-683): {e}"

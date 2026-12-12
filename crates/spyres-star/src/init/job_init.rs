@@ -9,6 +9,7 @@ use super::load_model::{
     do_relax_initial_composition, do_relax_initial_entropy,
     do_relax_mass_to_remove_h_env, finish_load_model, load_saved_mod,
     prepare_new_model_for_relax, relax_after_create_pre_ms_model,
+    write_formats_1,
 };
 use crate::controls::{StarError, StarJobControls, VarLayout};
 use crate::hydro::vars::set_hydro_vars;
@@ -149,6 +150,9 @@ fn reject_hook_flags_without_handler(
 
 /// Copies the hooks `extras_controls` installed on the pre-load star onto the
 /// loaded model (upstream installs them on the one `s`, so they persist).
+/// Covers every hook [`crate::inlist::runner::install_star_aux_hooks`] sets,
+/// so a model built during creation or loading calls the same hooks
+/// upstream does there (`#1688`).
 fn carry_extras_hooks(
     src: &crate::state::hydro_state::HydroAuxState,
     model: &mut StarModel,
@@ -204,6 +208,47 @@ fn carry_extras_hooks(
     if src.other_split_burn.is_some() {
         aux.other_split_burn.clone_from(&src.other_split_burn);
     }
+    if src.other_accreting_state.is_some() {
+        aux.other_accreting_state
+            .clone_from(&src.other_accreting_state);
+    }
+    if src.other_after_set_mixing_info.is_some() {
+        aux.other_after_set_mixing_info
+            .clone_from(&src.other_after_set_mixing_info);
+    }
+    if src.other_after_solver_setmatrix.is_some() {
+        aux.other_after_solver_setmatrix
+            .clone_from(&src.other_after_solver_setmatrix);
+    }
+    if src.other_brunt.is_some() {
+        aux.other_brunt.clone_from(&src.other_brunt);
+    }
+    if src.other_brunt_smoothing.is_some() {
+        aux.other_brunt_smoothing
+            .clone_from(&src.other_brunt_smoothing);
+    }
+    if src.other_close_gaps.is_some() {
+        aux.other_close_gaps.clone_from(&src.other_close_gaps);
+    }
+    if src.other_d_mix.is_some() {
+        aux.other_d_mix.clone_from(&src.other_d_mix);
+    }
+    if src.other_mlt_results.is_some() {
+        aux.other_mlt_results.clone_from(&src.other_mlt_results);
+    }
+    if src.other_momentum.is_some() {
+        aux.other_momentum.clone_from(&src.other_momentum);
+    }
+    if src.other_neu.is_some() {
+        aux.other_neu.clone_from(&src.other_neu);
+    }
+    if src.other_solver_monitor.is_some() {
+        aux.other_solver_monitor
+            .clone_from(&src.other_solver_monitor);
+    }
+    if src.other_surface_pt.is_some() {
+        aux.other_surface_pt.clone_from(&src.other_surface_pt);
+    }
 }
 
 /// As [`init_or_update_model_from_bundle`], for a model the caller has just
@@ -220,7 +265,7 @@ pub fn init_model_from_zams_seed(
     seed: StarModel,
     extras: &mut dyn StarExtras,
 ) -> Result<StarModel, StarError> {
-    match init_or_update_model_impl(bundle, Some(seed), extras, true)? {
+    match init_or_update_model_impl(bundle, Some(seed), extras, true, None)? {
         InitModelOutcome::Model(m) => Ok(*m),
         InitModelOutcome::Terminate(reason) => Err(StarError::InvalidInput(
             format!("stage terminated during initialization: {reason}"),
@@ -233,7 +278,39 @@ pub(crate) fn init_or_update_model_from_bundle_outcome(
     existing_model: Option<StarModel>,
     extras: &mut dyn StarExtras,
 ) -> Result<InitModelOutcome, StarError> {
-    init_or_update_model_impl(bundle, existing_model, extras, false)
+    // `run1_star` is called with `okay_to_restart = .true.` and
+    // `restart_filename = 'restart_photo'` (`star/job/run_star.f90:37`,
+    // `star/job/run_star_support.f90:98`).
+    init_or_update_model_impl(
+        bundle,
+        existing_model,
+        extras,
+        false,
+        Some(crate::init::restart::RESTART_PHOTO_NAME),
+    )
+}
+
+/// As [`init_or_update_model_from_bundle_outcome`] for a new star of
+/// `start_run1_star` with `okay_to_restart` and `restart_filename`
+/// (`star/job/run_star_support.f90:124-160, 433-442`), as
+/// `do_run_multi_stars` starts its stars (`star/job/multi_stars_extras.inc:
+/// 35, 50-53`).
+///
+/// # Errors
+/// As [`init_or_update_model_from_bundle_outcome`].
+pub(crate) fn start_run1_star_outcome(
+    bundle: &InlistBundle,
+    extras: &mut dyn StarExtras,
+    okay_to_restart: bool,
+    restart_filename: &str,
+) -> Result<InitModelOutcome, StarError> {
+    init_or_update_model_impl(
+        bundle,
+        None,
+        extras,
+        false,
+        okay_to_restart.then_some(restart_filename),
+    )
 }
 
 fn init_or_update_model_impl(
@@ -241,12 +318,14 @@ fn init_or_update_model_impl(
     existing_model: Option<StarModel>,
     extras: &mut dyn StarExtras,
     existing_is_zams_seed: bool,
+    restart_filename: Option<&str>,
 ) -> Result<InitModelOutcome, StarError> {
     let mut outcome = init_or_update_model_impl_inner(
         bundle,
         existing_model,
         extras,
         existing_is_zams_seed,
+        restart_filename,
     )?;
     // The `&controls` namelist variables keep the values the run's inlists
     // gave them, for a later `star_read_controls`
@@ -279,23 +358,67 @@ pub(crate) fn run_model_builder_tail(
     did_create_initial_model: bool,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
+    hold_model_builder_settings(model, extras, |m, ex| {
+        model_builder_tail(m, did_create_pre_ms, did_create_initial_model, ex)
+    })
+}
+
+/// Runs `body` with the settings `model_builder` holds from before the model
+/// is read or built to its end (`star/private/init.f90:915-922,
+/// 1120-1122`): `num_trace_history_values = 0` and
+/// `warning_limit_for_max_residual = 1`, both restored afterwards, and
+/// `doing_first_model_of_run = .true.` before and after.
+/// `doing_first_model_after_restart = .false.` (`init.f90:922`) is read
+/// nowhere else in `star`, so `SPYRES` does not store it.
+fn hold_model_builder_settings(
+    model: &mut StarModel,
+    extras: &mut dyn StarExtras,
+    body: impl FnOnce(&mut StarModel, &mut dyn StarExtras) -> Result<(), StarError>,
+) -> Result<(), StarError> {
     let saved_trace_vals = model.controls.output.num_trace_history_values;
     model.controls.output.num_trace_history_values = 0;
     // `star/private/init.f90:918-919`.
     let saved_warning_limit = model.controls.warning_limit_for_max_residual;
     model.controls.warning_limit_for_max_residual = 1.0;
     model.doing_first_model_of_run = true;
-    let res = model_builder_tail(
-        model,
-        did_create_pre_ms,
-        did_create_initial_model,
-        extras,
-    );
+    let res = body(model, extras);
     model.doing_first_model_of_run = true;
     model.controls.output.num_trace_history_values = saved_trace_vals;
     // `star/private/init.f90:1122`.
     model.controls.warning_limit_for_max_residual = saved_warning_limit;
     res
+}
+
+/// `write(*,*) msg` (list-directed: one leading blank) before a failed
+/// `model_builder` step returns its `ierr` (`star/private/init.f90`).
+fn report_failure(msg: &'static str) -> impl FnOnce(StarError) -> StarError {
+    move |e| {
+        println!(" {msg}");
+        e
+    }
+}
+
+/// `check_initials` (`star/private/init.f90:1144-1159`): terminal warnings
+/// when the loaded model's `initial_mass` or `initial_z` differ from the
+/// inlist values by more than `1d-3` of them.
+pub(super) fn check_initials(
+    initial_mass: f64,
+    initial_z: f64,
+    model: &StarModel,
+) {
+    let c = &model.controls;
+    if (initial_mass - c.initial_mass).abs() > 1.0e-3 * initial_mass
+        && initial_mass > 0.0
+    {
+        write_formats_1("WARNING -- inlist initial_mass ignored", initial_mass);
+        write_formats_1("using saved initial_mass instead", c.initial_mass);
+        println!();
+    }
+    if (initial_z - c.initial_z).abs() > 1.0e-3 * initial_z && initial_z > 0.0 {
+        write_formats_1("WARNING -- inlist initial_z ignored", initial_z);
+        write_formats_1("using saved initial_z instead", c.initial_z);
+        println!();
+    }
 }
 
 /// The tail of `model_builder` after the model is read or built
@@ -321,9 +444,10 @@ fn model_builder_tail(
     ] {
         v.iter_mut().take(nz).for_each(|x| *x = 0.0);
     }
-    finish_load_model(model, extras)?;
+    finish_load_model(model, extras)
+        .map_err(report_failure("failed in finish_load_model"))?;
     if model.controls.max_years_for_timestep > 0.0 {
-        // `init.f90:1052-1053`, `star/make/init.o:0x8f0`
+        // `init.f90:1052-1053`, `star/make/init.o:0x695`
         // (`minsd dt_next, secyer*max_years`).
         model.dt_next = spyres_math::f_min_mesa(
             SECYER * model.controls.max_years_for_timestep,
@@ -356,7 +480,8 @@ fn model_builder_tail(
         // `init.f90:1110-1118`.
         let (num_steps, dt_next) =
             (model.job.initial_model_relax_num_steps, model.dt_next);
-        do_relax_num_steps(model, num_steps, dt_next, extras)?;
+        do_relax_num_steps(model, num_steps, dt_next, extras)
+            .map_err(report_failure("failed in do_relax_num_steps"))?;
     }
     Ok(())
 }
@@ -365,15 +490,13 @@ fn model_builder_tail(
 /// (`star/job/run_star_support.f90:1612-1706`), for a star with no model yet.
 ///
 /// A photo restart (`restart_photo` in the case directory, found by
-/// `doing_a_restart`, `star/job/run_star_support.f90:433-442`) is read by
-/// `load_restart_photo` (`star/private/init.f90:839-846, 908-923`) from a
-/// MESA binary photo, which a `SPYRES` photo cannot hold, so it is an explicit
-/// error rather than a fresh start. `load_saved_photo` and
-/// `create_merger_model` are rejected as unsupported controls when the
-/// inlist is read (`#147`).
+/// `doing_a_restart`, `star/job/run_star_support.f90:433-442`) takes the
+/// first route of `do_load1_star` (`:1620-1622`) and is not checked here.
+/// `load_saved_photo` and `create_merger_model` are rejected as unsupported
+/// controls when the inlist is read (`#147`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] for a photo restart, for the
+/// Returns [`StarError::InvalidInput`] for the
 /// conflicting route flags upstream stops on with `mesa_error`
 /// (`run_star_support.f90:1635-1645, 1655-1659`), and for
 /// `create_RSP2_model`, whose `model_builder` route stops with
@@ -381,14 +504,6 @@ fn model_builder_tail(
 /// (`star/private/init.f90:1026-1029`).
 fn check_load1_star_dispatch(bundle: &InlistBundle) -> Result<(), StarError> {
     let job = &bundle.job;
-    let restart_photo = bundle.case_dir.join("restart_photo");
-    if crate::init::init_extra::doing_restart(&restart_photo) {
-        return Err(StarError::InvalidInput(format!(
-            "restart from '{}' (load_restart_photo, star/private/init.f90:839-846, 908-923) \
-             needs a MESA binary photo, which SPYRES photos cannot hold",
-            restart_photo.display()
-        )));
-    }
     if job.load_saved_model {
         if job.create_pre_ms_model {
             return Err(StarError::InvalidInput(String::from(
@@ -425,6 +540,7 @@ fn init_or_update_model_impl_inner(
     mut existing_model: Option<StarModel>,
     extras: &mut dyn StarExtras,
     existing_is_zams_seed: bool,
+    restart_filename: Option<&str>,
 ) -> Result<InitModelOutcome, StarError> {
     let _net_dir_guard = NetSearchDirGuard::new(&bundle.case_dir);
     // `extras_controls` runs after `star_setup` reads the inlists and before
@@ -474,14 +590,39 @@ fn init_or_update_model_impl_inner(
             ))
         })?;
     }
-    if existing_model.is_none() {
+    // Upstream's `restart` is a photo restart only
+    // (`star/job/run_star_support.f90:433-442`). A model passed in by an API
+    // caller and a binary seed are not restarts: every `.not. restart`
+    // control applies. The `./rn` stage runner passes no model, because each
+    // `do_one` is a separate MESA process that reads the `.mod` file the
+    // earlier stage saved; it reads a `restart_photo` like any run.
+    // `restart_filename` is `None` when the caller does not allow a restart
+    // (`okay_to_restart = .false.`).
+    let restart_file = restart_filename.map(|name| {
+        crate::init::restart::restart_file_name(
+            name,
+            &bundle.controls.output.photo_directory,
+        )
+    });
+    let restart = existing_model.is_none()
+        && restart_file.as_deref().is_some_and(|f| {
+            crate::init::init_extra::doing_restart(&bundle.case_dir.join(f))
+        });
+    if existing_model.is_none() && !restart {
         check_load1_star_dispatch(bundle)?;
     }
-    match crate::rsp::driver::init_rsp_model_from_bundle(
-        bundle,
-        &mut existing_model,
-        extras,
-    )? {
+    // `do_load1_star` takes the restart route before every build route
+    // (`star/job/run_star_support.f90:1620-1622`).
+    let rsp_outcome = if restart {
+        crate::rsp::driver::InitRspOutcome::NotHandled
+    } else {
+        crate::rsp::driver::init_rsp_model_from_bundle(
+            bundle,
+            &mut existing_model,
+            extras,
+        )?
+    };
+    match rsp_outcome {
         crate::rsp::driver::InitRspOutcome::Model(mut m) => {
             carry_extras_hooks(&hooks, &mut m);
             return Ok(InitModelOutcome::Model(m));
@@ -506,21 +647,51 @@ fn init_or_update_model_impl_inner(
         );
     }
     let initial_y = controls.initial_y;
+    // The routes that build a model start from `s% v_flag = u_flag =
+    // rotation_flag = D_omega_flag = am_nu_rot_flag = .false.`
+    // (`star/private/init.f90:933-940`), whatever flags `controls` carries;
+    // the `&star_job` flag changes apply after the model is built, in
+    // `do_star_job_controls_after` (`star/job/run_star_support.f90:2056-2136`).
+    let mut build_controls = controls.clone();
+    build_controls.v_flag = false;
+    build_controls.u_flag = false;
+    build_controls.rotation_flag = false;
+    build_controls.d_omega_flag = false;
+    build_controls.am_nu_rot_flag = false;
+    // `get_zams_model` relaxes a model taken at the edge of the ZAMS file to
+    // the requested mass (`star/private/init_model.f90:118-127`); the relax
+    // runs below, once the star has its `&star_job` settings, hooks and
+    // `tau_base` (`star/job/run_star_support.f90:429-459, 1546`) and inside
+    // the settings `model_builder` holds (`star/private/init.f90:915-922`).
+    let mut zams_relax_to_mass: Option<f64> = None;
     let mut did_create_pre_ms = false;
     let mut did_create_initial_model = false;
     let mut did_use_other_build_initial = false;
     let mut did_load_saved_model = false;
     let mut did_load_zams_model =
         existing_is_zams_seed && existing_model.is_some();
-    // Upstream's `restart` is a photo restart only
-    // (`star/job/run_star_support.f90:433-442`). A model passed in by an API
-    // caller and a binary seed are not restarts either: every
-    // `.not. restart` control applies. The `./rn` stage runner passes no
-    // model, because each `do_one` is a separate MESA process that reads
-    // the `.mod` file the earlier stage saved.
-    let restart = false;
     let had_existing_model = existing_model.is_some();
-    let mut model = if let Some(mut prev) = existing_model {
+    let mut model = if restart {
+        // `star_load_restart_photo(id, restart_filename, ierr)`
+        // (`star/job/run_star_support.f90:1620-1622`).
+        let mut m = crate::init::restart::load_restart_photo(
+            bundle,
+            controls.clone(),
+            job.clone(),
+            restart_file.as_deref().unwrap_or_default(),
+        )?;
+        if m.controls.rsp_flag {
+            // An `RSP` star takes the `RSP` set-up of `finish_load_model`
+            // (`star/private/read_model.f90:150-181`) and, as the other
+            // `RSP` routes here, skips the general `&star_job` changes.
+            carry_extras_hooks(&hooks, &mut m);
+            crate::init::restart::finish_restart(&mut m, extras)?;
+            m.save_old_values();
+            extras.extras_startup(&mut m, true)?;
+            return Ok(InitModelOutcome::Model(Box::new(m)));
+        }
+        m
+    } else if let Some(mut prev) = existing_model {
         // `model_builder` starts with `s% dt = 0` and `s% termination_code =
         // -1` (`star/private/init.f90:896-897`); the routes below build or
         // read a new star, which starts that way.
@@ -529,21 +700,26 @@ fn init_or_update_model_impl_inner(
         prev
     } else if job.load_saved_model {
         did_load_saved_model = true;
-        load_saved_mod(
+        let m = load_saved_mod(
             &bundle.case_dir,
             &job.saved_model_name,
             controls.clone(),
             job.clone(),
-        )?
+        )
+        .map_err(report_failure("load failed in do_read_saved_model"))?;
+        // `call check_initials` (`star/private/init.f90:931`).
+        check_initials(controls.initial_mass, controls.initial_z, &m);
+        m
     } else if job.create_pre_ms_model {
         did_create_pre_ms = true;
         crate::init::pre_ms::build_pre_ms_model_with_configs(
-            controls.clone(),
+            build_controls.clone(),
             job.clone(),
             bundle.eos_config,
             bundle.kap_config.clone(),
             Some(&bundle.case_dir),
-        )?
+        )
+        .map_err(report_failure("failed in build_pre_ms_model"))?
     } else if job.create_initial_model {
         // `do_load1_star` (`star/job/run_star_support.f90:1677-1699`) and
         // `model_builder` (`star/private/init.f90:950-966, 1110-1117`).
@@ -574,11 +750,12 @@ fn init_or_update_model_impl_inner(
         } else {
             did_create_initial_model = true;
             crate::init::create_initial_model::build_initial_model(
-                controls.clone(),
+                build_controls.clone(),
                 job.clone(),
                 bundle.eos_config,
                 bundle.kap_config.clone(),
-            )?
+            )
+            .map_err(report_failure("failed in build_initial_model"))?
         }
     } else {
         // `do_load_zams_model` -> `get_zams_model`
@@ -587,19 +764,17 @@ fn init_or_update_model_impl_inner(
         // (`read_zams_header`, `init_model.f90:304-330`).
         did_load_zams_model = true;
         let init_mass = controls.initial_mass;
-        let (mut m, in_range) =
+        let (m, in_range) =
             crate::init::zams::load_zams_model_with_case_dir_in_range(
-                controls.clone(),
+                build_controls.clone(),
                 job.clone(),
                 Some(&bundle.case_dir),
             )?;
         if !in_range {
             // `initial_mass` lay outside the file: the model was taken at
-            // the edge mass and is relaxed to the requested one
+            // the edge mass and is relaxed to the requested one below
             // (`star/private/init_model.f90:118-127`).
-            crate::init::zams::relax_out_of_range_zams_mass(
-                &mut m, init_mass, extras,
-            )?;
+            zams_relax_to_mass = Some(init_mass);
         }
         m
     };
@@ -632,13 +807,22 @@ fn init_or_update_model_impl_inner(
     }
 
     // Preserve active model state across stages / `.mod` loads unless overridden
+    // (a restart star already has the run's controls and `&star_job` with the
+    // photo's values on them, `read_star_photo`, which it keeps).
+    let restart_settings =
+        restart.then(|| (model.controls.clone(), model.job.clone()));
     let preserved_net = model.job.net_name.clone();
-    let (preserved_v, preserved_u, preserved_rot, preserved_rti) = (
+    // The model's own flags, as `read_model.f90:344-351` takes them from
+    // the file; the `&star_job` changes are applied below.
+    let preserved_flags = (
         model.controls.v_flag,
         model.controls.u_flag,
         model.controls.rotation_flag,
         model.controls.rti_flag,
+        model.controls.d_omega_flag,
+        model.controls.am_nu_rot_flag,
     );
+    let preserved_opacity_factor = model.controls.opacity_factor;
     let (preserved_tau, preserved_m, preserved_z) = (
         model.controls.tau_factor,
         model.controls.initial_mass,
@@ -652,10 +836,10 @@ fn init_or_update_model_impl_inner(
         model.controls.v_flag,
         model.controls.u_flag,
         model.controls.rotation_flag,
-    ) = (preserved_v, preserved_u, preserved_rot);
-    if !job.change_initial_rti_flag {
-        model.controls.rti_flag = preserved_rti;
-    }
+        model.controls.rti_flag,
+        model.controls.d_omega_flag,
+        model.controls.am_nu_rot_flag,
+    ) = preserved_flags;
     (model.controls.initial_mass, model.controls.initial_z) =
         (preserved_m, preserved_z);
     // The model's `tau_factor` (as saved in a `.mod` file) replaces the
@@ -667,17 +851,39 @@ fn init_or_update_model_impl_inner(
     {
         model.controls.tau_factor = preserved_tau;
     }
+    // Likewise the model's `opacity_factor`, unless the inlist's equals
+    // `relax_to_this_opacity_factor` (`star/private/read_model.f90:327-335`).
+    if (preserved_opacity_factor - model.controls.opacity_factor).abs()
+        > preserved_opacity_factor * 1.0e-9
+        && model.controls.opacity_factor
+            != crate::io::model_io::RELAX_TO_THIS_OPACITY_FACTOR
+    {
+        model.controls.opacity_factor = preserved_opacity_factor;
+    }
     model.controls.initial_y = initial_y;
+    if let Some((c, j)) = restart_settings {
+        model.controls = c;
+        model.job = j;
+    }
     model.eos_config = bundle.eos_config;
     model.kap_config = bundle.kap_config.clone();
 
-    crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
+    // The hooks `extras_controls` installed before the model was built or
+    // loaded (`star/job/run_star_support.f90:429-459`); a model built under
+    // the guard already has them, a model carried over from an earlier stage
+    // takes them here.
     carry_extras_hooks(&hooks, &mut model);
 
     // `do_star_job_controls_before` sets `s% tau_base` from the atmosphere
-    // controls (`star/job/run_star_support.f90:1546`).
-    model.tau_base =
-        crate::hydro::brunt_surf::get_atm_tau_base(&model.controls)?;
+    // controls (`star/job/run_star_support.f90:1546`), before the model is
+    // loaded; a photo restores its own (`star/private/photo_in.f90:151`).
+    if !restart {
+        model.tau_base =
+            crate::hydro::brunt_surf::get_atm_tau_base(&model.controls)?;
+    }
+    if restart {
+        crate::init::restart::finish_restart(&mut model, extras)?;
+    }
 
     // Every `model_builder` route ends in the same tail
     // (`star/private/init.f90:1042-1121`): `extra_heat` is cleared,
@@ -697,12 +903,26 @@ fn init_or_update_model_impl_inner(
         || did_create_initial_model
         || did_use_other_build_initial
     {
-        run_model_builder_tail(
-            &mut model,
-            did_create_pre_ms,
-            did_create_initial_model || did_use_other_build_initial,
-            extras,
-        )?;
+        let did_create_initial =
+            did_create_initial_model || did_use_other_build_initial;
+        hold_model_builder_settings(&mut model, extras, |m, ex| {
+            if did_load_zams_model {
+                if let Some(init_mass) = zams_relax_to_mass {
+                    crate::init::zams::relax_out_of_range_zams_mass(
+                        m, init_mass, ex,
+                    )
+                    .map_err(report_failure("failed in get_zams_model"))?;
+                }
+                // `if (s% dt_next <= 0d0) s% dt_next =
+                // yrs_for_init_timestep(s)*secyer` (`init.f90:1015-1017`).
+                if m.dt_next <= 0.0 {
+                    m.dt_next = crate::init::zams::yrs_for_init_timestep(
+                        m.controls.initial_mass,
+                    ) * SECYER;
+                }
+            }
+            model_builder_tail(m, did_create_pre_ms, did_create_initial, ex)
+        })?;
     }
 
     // 1. Reaction network switching (`change_net` / `change_initial_net`)
@@ -784,67 +1004,12 @@ fn init_or_update_model_impl_inner(
         }
     }
 
-    // 3. Velocity and rotation flags (`change_v_flag`, `change_u_flag`,
-    // `change_rotation_flag`; `star/job/run_star_support.f90:2058-2187`).
-    if job.change_v_flag {
-        model.controls.v_flag = job.new_v_flag;
-        if job.new_v_flag && model.v.len() != model.nz {
-            model.v.resize(model.nz, 0.0);
-        }
-    }
-    if job.change_u_flag {
-        model.controls.u_flag = job.new_u_flag;
-        if job.new_u_flag && model.u.len() != model.nz {
-            model.u.resize(model.nz, 0.0);
-        }
-    }
-    // `star_set_D_omega_flag` and `star_set_am_nu_rot_flag`
-    // (`star/job/run_star_support.f90:2119-2129`,
-    // `star/private/set_flags.f90:718-745`): a change of flag zeroes the
-    // array.
-    if job.change_d_omega_flag
-        && model.controls.d_omega_flag != job.new_d_omega_flag
-    {
-        model.controls.d_omega_flag = job.new_d_omega_flag;
-        let nz = model.nz;
-        model.aux.rotmix.d_omega.resize(nz, 0.0);
-        model.aux.rotmix.d_omega[..nz].fill(0.0);
-    }
-    if job.change_am_nu_rot_flag
-        && model.controls.am_nu_rot_flag != job.new_am_nu_rot_flag
-    {
-        model.controls.am_nu_rot_flag = job.new_am_nu_rot_flag;
-        let nz = model.nz;
-        model.aux.am_nu_rot.resize(nz, 0.0);
-        model.aux.am_nu_rot[..nz].fill(0.0);
-    }
-    // `star_set_w_div_wc_flag` (`star/job/run_star_support.f90:2105-2110`,
-    // `star/private/set_flags.f90:578-645`). The new variable slot gets its
-    // value from `w_div_w_crit_roche` when `xh` is packed at the start of
-    // each solve (`star/private/struct_burn_mix.f90:150-152`), so only the
-    // flag and the layout change here.
-    if job.change_w_div_wc_flag
-        || (job.change_initial_w_div_wc_flag && !restart)
-    {
-        model.controls.w_div_wc_flag = job.new_w_div_wc_flag;
-    }
-    // Upstream changes `w_div_wc_flag` before `rotation_flag`
-    // (`run_star_support.f90:2105-2136`), and turning rotation off turns
-    // `w_div_wc_flag` off too (`star/private/set_flags.f90:766-772`).
-    if job.change_rotation_flag {
-        if model.controls.rotation_flag && !job.new_rotation_flag {
-            model.controls.w_div_wc_flag = false;
-        }
-        model.controls.rotation_flag = job.new_rotation_flag;
-        if job.new_rotation_flag && model.omega.len() != model.nz {
-            model.omega.resize(model.nz, 0.0);
-            model.j_rot.resize(model.nz, 0.0);
-        }
-    }
-
-    if job.change_initial_rti_flag {
-        model.controls.rti_flag = job.new_rti_flag;
-    }
+    // 3. The flag changes, in upstream's order
+    // (`star/job/run_star_support.f90:2056-2136`): `v_flag`, `u_flag` and
+    // `RTI_flag`, then `RSP2_flag` and `RSP_flag`, then `w_div_wc_flag`,
+    // `D_omega_flag`, `am_nu_rot_flag` and `rotation_flag`.
+    model.layout = VarLayout::from_controls(model.species, &model.controls);
+    crate::init::job_flags::do_star_job_v_u_rti_flags(&mut model, restart)?;
 
     if model.controls.rsp2.change_rsp_flag {
         if !model.controls.rsp_flag && model.controls.rsp2.new_rsp_flag {
@@ -858,6 +1023,8 @@ fn init_or_update_model_impl_inner(
     if model.controls.rsp2_flag {
         model.controls.rsp_flag = false;
     }
+
+    crate::init::job_flags::do_star_job_rotation_flags(&mut model, restart);
 
     model.layout = VarLayout::from_controls(model.species, &model.controls);
 
@@ -930,6 +1097,18 @@ fn init_or_update_model_impl_inner(
         }
     }
 
+    // `star/job/run_star_support.f90:2188-2193`.
+    if job.set_to_xa_for_accretion
+        || (job.set_initial_to_xa_for_accretion && !restart)
+    {
+        println!(" set_to_xa_for_accretion");
+        crate::state::star_lib::change_to_xa_for_accretion(
+            &mut model,
+            job.set_nzlo,
+            job.set_nzhi,
+        )?;
+    }
+
     // 4. Composition and mass, in upstream's order
     // (`star/job/run_star_support.f90:2198-2487`), with `restart = false`.
     let relax_ready = std::cell::Cell::new(did_create_pre_ms);
@@ -959,6 +1138,11 @@ fn init_or_update_model_impl_inner(
              star/job/run_star_support.f90:2240-2243) is not ported (#436)",
         )));
     }
+    // `star_uniform_xa_from_file` reads `file_for_uniform_xa` relative to
+    // the run directory (`star/job/run_star_support.f90:2246-2249`).
+    if job.set_uniform_xa_from_file {
+        uniform_xa_from_file(&mut model, &job, &bundle.case_dir)?;
+    }
     if job.relax_initial_angular_momentum && !restart {
         return Err(StarError::InvalidInput(String::from(
             "relax_initial_angular_momentum \
@@ -969,16 +1153,24 @@ fn init_or_update_model_impl_inner(
         ready_for_relax(&mut model, extras)?;
         do_relax_initial_entropy(&mut model, &job, &bundle.case_dir, extras)?;
     }
+    do_job_mixing(&mut model, &job, restart, &bundle.case_dir)?;
     // Change Z before Y, since changing Z can change Y
-    // (`star/job/run_star_support.f90:2289-2308`).
-    if job.change_z || job.change_initial_z {
-        let nz = model.nz;
-        set_z(&mut model, job.new_z, 0, nz - 1)?;
+    // (`star/job/run_star_support.f90:2288-2308`). The `change_*` and
+    // `change_initial_*` blocks are separate upstream, so with both set the
+    // change is applied twice.
+    for apply in [job.change_z, job.change_initial_z && !restart] {
+        if apply {
+            let nz = model.nz;
+            set_z(&mut model, job.new_z, 0, nz - 1)?;
+        }
     }
-    if job.change_y || job.change_initial_y {
-        let nz = model.nz;
-        set_y(&mut model, job.new_y, 0, nz - 1)?;
+    for apply in [job.change_y, job.change_initial_y && !restart] {
+        if apply {
+            let nz = model.nz;
+            set_y(&mut model, job.new_y, 0, nz - 1)?;
+        }
     }
+    do_job_abundance_edits(&mut model, &job, restart)?;
     // `star/job/run_star_support.f90:2355-2380`.
     if job.set_irradiation || (job.set_initial_irradiation && !restart) {
         model.controls.irradiation_flux = job.set_to_this_irrad_flux;
@@ -1224,7 +1416,7 @@ fn init_or_update_model_impl_inner(
         model.aux.step_hist.cumulative_energy_error_old =
             job.new_cumulative_energy_error;
     }
-    extras.extras_startup(&mut model, false)?;
+    extras.extras_startup(&mut model, restart)?;
     crate::inlist::runner::check_if_want_to_stop_warnings(
         &mut model,
         Some(&bundle.case_dir),
@@ -1239,6 +1431,176 @@ fn init_or_update_model_impl_inner(
     }
 
     Ok(InitModelOutcome::Model(Box::new(model)))
+}
+
+/// `star_uniform_xa_from_file(id, s% job% file_for_uniform_xa, ierr)`
+/// (`star/job/run_star_support.f90:2246-2249, 2284-2287`): the file is
+/// opened as `trim(filename)` in the run directory
+/// (`star/private/adjust_xyz.f90:735`).
+fn uniform_xa_from_file(
+    model: &mut StarModel,
+    job: &StarJobControls,
+    case_dir: &std::path::Path,
+) -> Result<(), StarError> {
+    let path = case_dir.join(job.file_for_uniform_xa.trim_end());
+    crate::init::adjust_xyz_extra::set_uniform_xa_from_file(model, &path)
+}
+
+/// `mix_section`, `mix_initial_envelope_down_to_T`, `mix_envelope_down_to_T`
+/// and `set_uniform_initial_xa_from_file`, after `relax_initial_entropy`
+/// and before `change_Z` (`star/job/run_star_support.f90:2261-2287`).
+/// `mix_initial_envelope_down_to_T` is tested twice upstream, the second
+/// time without `.not. restart` (`:2269, 2279`), so a fresh run mixes twice.
+fn do_job_mixing(
+    model: &mut StarModel,
+    job: &StarJobControls,
+    restart: bool,
+    case_dir: &std::path::Path,
+) -> Result<(), StarError> {
+    use crate::state::star_lib_ext::{
+        uniform_mix_envelope_down_to_t, uniform_mix_section,
+    };
+    if job.mix_section || (job.mix_initial_section && !restart) {
+        println!(" mix_section");
+        // `nzlo = max(1, nzlo_in)`, `nzhi = min(s% nz, nzhi_in)`
+        // (`star/private/adjust_xyz.f90:1389-1390`): a section ending below
+        // cell 1 is empty.
+        let lo = usize::try_from(job.mix_section_nzlo.max(1)).unwrap_or(1);
+        let hi = usize::try_from(job.mix_section_nzhi.max(0)).unwrap_or(0);
+        uniform_mix_section(model, lo, hi)?;
+    }
+    if job.mix_initial_envelope_down_to_t > 0.0 && !restart {
+        uniform_mix_envelope_down_to_t(
+            model,
+            job.mix_initial_envelope_down_to_t,
+        )?;
+    }
+    if job.mix_envelope_down_to_t > 0.0 {
+        uniform_mix_envelope_down_to_t(model, job.mix_envelope_down_to_t)?;
+    }
+    if job.mix_initial_envelope_down_to_t > 0.0 {
+        uniform_mix_envelope_down_to_t(
+            model,
+            job.mix_initial_envelope_down_to_t,
+        )?;
+    }
+    if job.set_uniform_initial_xa_from_file && !restart {
+        uniform_xa_from_file(model, job, case_dir)?;
+    }
+    Ok(())
+}
+
+/// `write(*, *)` of `items` (list-directed, `-fno-sign-zero`).
+fn write_list(
+    items: &[spyres_utils::fortran_format::FortranValue<'_>],
+) -> Result<(), StarError> {
+    let line = spyres_utils::fortran_write::write_list_directed(items, false)
+        .map_err(StarError::InvalidInput)?;
+    println!("{line}");
+    Ok(())
+}
+
+/// `get_nuclide_index(chem_name)` (`chem/public/chem_def.f90:2073-2085`):
+/// the chem id, or `None` for `nuclide_not_found`, after upstream's two
+/// `failed to find` lines (`star/job/run_star_support.f90:2325-2328`).
+fn job_chem_id(name: &str) -> Option<usize> {
+    let id = spyres_chem::NuclideCatalog::builtin_ref()
+        .get_nuclide_index(name.trim_end());
+    if id.is_none() {
+        println!(" failed to find {}", name.trim_end());
+        println!(" check valid chem_isos% names in chem/public/chem_def.f");
+    }
+    id
+}
+
+/// A 1-based cell index that is >= 1 as `usize`.
+fn cell_index(k: i64) -> usize {
+    usize::try_from(k).unwrap_or(usize::MAX)
+}
+
+/// `zero_alpha_RTI`, `set_abundance` and `replace_element`, after
+/// `change_Y` and before `set_irradiation`
+/// (`star/job/run_star_support.f90:2310-2355`).
+///
+/// # Errors
+/// An unknown `chem_name`, `chem_name1` or `chem_name2` is an error after
+/// upstream's `failed to find` lines: upstream goes on with
+/// `nuclide_not_found = -1` and reads `s% net_iso(-1)`, outside the array
+/// (`star/private/adjust_xyz.f90:1366-1367, 1439`; #169).
+fn do_job_abundance_edits(
+    model: &mut StarModel,
+    job: &StarJobControls,
+    restart: bool,
+) -> Result<(), StarError> {
+    use crate::state::star_lib_ext::{
+        replace_element_in_section, set_abundance_in_section,
+        star_zero_alpha_rti,
+    };
+    use spyres_utils::fortran_format::FortranValue::{Int, Real, Str};
+    let nz = i64::try_from(model.nz).unwrap_or(i64::MAX);
+    let unknown = |name: &str, line: u32| {
+        StarError::InvalidInput(format!(
+            "chem name '{}' is not a nuclide; upstream then reads \
+             s% net_iso(-1), outside the array \
+             (star/job/run_star_support.f90:{line}, #169)",
+            name.trim_end()
+        ))
+    };
+    if job.zero_alpha_rti || (job.zero_initial_alpha_rti && !restart) {
+        star_zero_alpha_rti(model)?;
+    }
+    if job.set_abundance || (job.set_initial_abundance && !restart) {
+        let nzlo = if job.set_abundance_nzlo <= 0 {
+            1
+        } else {
+            job.set_abundance_nzlo
+        };
+        let nzhi = if job.set_abundance_nzhi <= 0 {
+            nz
+        } else {
+            job.set_abundance_nzhi
+        };
+        write_list(&[
+            Str("set_abundance of "),
+            Str(job.chem_name.trim_end()),
+            Real(job.new_frac),
+            Int(nzlo),
+            Int(nzhi),
+        ])?;
+        let chem_id = job_chem_id(&job.chem_name)
+            .ok_or_else(|| unknown(&job.chem_name, 2330))?;
+        // `nzlo`, `nzhi` are >= 1 here.
+        let (lo, hi) = (cell_index(nzlo), cell_index(nzhi));
+        set_abundance_in_section(model, chem_id, job.new_frac, lo, hi)?;
+    }
+    if job.replace_element || (job.replace_initial_element && !restart) {
+        write_list(&[
+            Str("replace_element "),
+            Str(job.chem_name1.trim_end()),
+            Str(" by "),
+            Str(job.chem_name2.trim_end()),
+        ])?;
+        let chem_id1 = job_chem_id(&job.chem_name1);
+        let chem_id2 = job_chem_id(&job.chem_name2);
+        let nzhi = if job.replace_element_nzhi <= 0 {
+            nz
+        } else {
+            job.replace_element_nzhi
+        };
+        let nzlo = if job.replace_element_nzlo <= 0 {
+            1
+        } else {
+            job.replace_element_nzlo
+        };
+        write_list(&[Str("in section"), Int(nzlo), Int(nzhi)])?;
+        let chem_id1 =
+            chem_id1.ok_or_else(|| unknown(&job.chem_name1, 2352))?;
+        let chem_id2 =
+            chem_id2.ok_or_else(|| unknown(&job.chem_name2, 2352))?;
+        let (lo, hi) = (cell_index(nzlo), cell_index(nzhi));
+        replace_element_in_section(model, chem_id1, chem_id2, lo, hi)?;
+    }
+    Ok(())
 }
 
 /// `do_remove_center` (`star/job/run_star_support.f90:3014-3244`): each
@@ -1529,14 +1891,16 @@ fn surface_value(v: &[f64], what: &str) -> Result<f64, StarError> {
 
 /// `do_remove_initial_surface` (`star/job/run_star_support.f90:3333-3456`):
 /// each `remove_initial_surface_*` control in upstream order with its
-/// `write(*,1)` / `write(*,2)` line, skipped on a restart. The three
-/// `remove_initial_surface_by_v_surf_*` controls (`:3423-3446`) stay
-/// unsupported controls (`#147`): upstream writes their real value with
-/// format `2`, `(a55,i12,...)`, an integer edit descriptor for a real item,
-/// which the gfortran runtime rejects. Returns whether any branch ran.
+/// `write(*,1)` / `write(*,2)` line, skipped on a restart. Returns whether
+/// any branch ran.
 ///
 /// # Errors
-/// Propagates the removal routines' errors (`failed(...)` returns).
+/// Propagates the removal routines' errors (`failed(...)` returns). A
+/// positive `remove_initial_surface_by_v_surf_{km_s,div_cs,div_v_escape}`
+/// (`:3423-3446`) is an error: upstream writes the real value with format
+/// `2`, `(a55,i12,99(1pd26.16))` (`include/formats`), an integer edit
+/// descriptor for a real item, which the gfortran runtime rejects before
+/// the removal runs (#1697).
 pub(crate) fn do_remove_initial_surface(
     model: &mut StarModel,
     job: &StarJobControls,
@@ -1606,6 +1970,34 @@ pub(crate) fn do_remove_initial_surface(
         line1("remove_initial_surface_by_mass_Msun", x);
         rs::do_remove_surface_by_mass_gm(model, x * M_SUN, dir, extras)?;
         ran = true;
+    }
+    for (label, x, line) in [
+        (
+            "remove_initial_surface_by_v_surf_km_s",
+            job.remove_initial_surface_by_v_surf_km_s,
+            3424,
+        ),
+        (
+            "remove_initial_surface_by_v_surf_div_cs",
+            job.remove_initial_surface_by_v_surf_div_cs,
+            3432,
+        ),
+        (
+            "remove_initial_surface_by_v_surf_div_v_escape",
+            job.remove_initial_surface_by_v_surf_div_v_escape,
+            3440,
+        ),
+    ] {
+        if x > 0.0 {
+            // Upstream `write(*, 2)` passes a real to the `i12` edit
+            // descriptor, a gfortran runtime error, so the removal is never
+            // reached (#1697).
+            return Err(StarError::InvalidInput(format!(
+                "{label} = {x}: upstream writes this real with format 2 \
+                 (a55,i12,...), which the gfortran runtime rejects \
+                 (star/job/run_star_support.f90:{line}, #1697)"
+            )));
+        }
     }
     let nz = i64::try_from(model.nz).unwrap_or(i64::MAX);
     let k = job.remove_initial_surface_at_cell_k;

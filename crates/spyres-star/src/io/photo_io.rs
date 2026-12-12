@@ -203,7 +203,7 @@ pub fn read_photo_bytes_with_extras<
     if force_tsurf > 0.0
         && model.controls.misc.tsurf_factor != force_tsurf
         && model.controls.misc.tsurf_factor
-            != crate::io::model_io::SET_TO_THIS_TSURF_FACTOR_DEFAULT
+            != crate::io::model_io::SET_TO_THIS_TSURF_FACTOR
     {
         model.controls.misc.tsurf_factor = force_tsurf;
     }

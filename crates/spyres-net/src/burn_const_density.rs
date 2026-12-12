@@ -197,10 +197,15 @@ pub fn burn_1_zone_const_density_with_screening(
         // (`net/private/net_burn_const_density.f90:398-401,488`): upstream does
         // not guard `Cv <= 0` ahead of time; `is_bad(dfdy(nvar, nvar))` catches
         // singular `1 / Cv`.
+        // A failed `eosDT_get` writes `'failed in eosDT_get'` unconditionally
+        // and returns its ierr (`star/private/struct_burn_mix.f90:1159-1167`).
         let eos = eos_dt_get_with_logs(
             ht, rho, lg_rho, temp, lg_t, &g.chem_id, &buf.x_buf, eos_cfg,
         )
-        .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+        .map_err(|e| {
+            println!(" failed in eosDT_get");
+            NetError::IntegrationError(e.to_string())
+        })?;
         let cv = eos.res[I_CV];
         let d_cv_dlnt = eos.d_dln_t[I_CV];
         let eta = eos.res[I_ETA];

@@ -10,9 +10,7 @@ use spyres_const::{
 
 use crate::controls::StarError;
 use crate::inlist::runner::{DefaultStarExtras, StarExtras};
-use crate::io::report::{
-    cached_photosphere_info, eval_ledd_erg_s, eval_photosphere_info,
-};
+use crate::io::report::{cached_photosphere_info, eval_photosphere_info};
 use crate::state::core_boundaries::compute_core_masses;
 use crate::state::model::StarModel;
 use crate::winds::winds::{eval_scheme_rate, DutchLowTScheme, WindScheme};
@@ -313,15 +311,11 @@ fn do_set_mdot_with_phot(
 ) -> Result<f64, StarError> {
     let nz = model.nz;
     if nz == 0 {
-        model.mstar_dot = 0.0;
-        model.aux.step_hist.super_eddington_wind_mdot = 0.0;
-        model.aux.step_hist.doing_rlo_wind = false;
-        model.aux.step_hist.explicit_mstar_dot = 0.0;
-        return Ok(0.0);
-    }
-    if model.controls.hot_wind_full_on_t < model.controls.cool_wind_full_on_t {
+        // Upstream reads `s% xa(h1,nz)` and `s% T(nz)` with `nz = 0`
+        // (`star/private/winds.f90:118-131`), outside the arrays (#169).
         return Err(StarError::InvalidInput(String::from(
-            "hot_wind_full_on_T < cool_wind_full_on_T in do_set_mdot",
+            "do_set_mdot with nz = 0 reads xa(:,0) outside the array \
+             (star/private/winds.f90:118-131; #169)",
         )));
     }
 
@@ -342,18 +336,27 @@ fn do_set_mdot_with_phot(
     let m1 = model.mstar;
     let t1 = model.teff;
     let r1 = (l1 / (PI * CRAD * CLIGHT * t1 * t1 * t1 * t1)).sqrt();
-    let cgrav = model.cgrav.first().copied().unwrap_or(STANDARD_CGRAV);
+    let cgrav = model.cgrav[0];
 
+    // `s% prev_Ledd` and `s% starting_T_center` as `set_start_of_step_info`
+    // last set them (`star/private/evolve.f90:1784, 1787`); before that they
+    // have no defined value (#169).
+    let unset = |what: &str| {
+        StarError::InvalidInput(format!(
+            "do_set_mdot reads s% {what} before set_start_of_step_info sets \
+             it (star/private/evolve.f90:1784-1787): no defined value (#169)"
+        ))
+    };
     let prev_ledd = model
         .aux
         .step_hist
         .prev_ledd
-        .unwrap_or_else(|| eval_ledd_erg_s(model));
+        .ok_or_else(|| unset("prev_Ledd"))?;
     let starting_t_center = model
         .aux
         .step_hist
         .starting_t_center
-        .unwrap_or_else(|| model.t[nz - 1]);
+        .ok_or_else(|| unset("starting_T_center"))?;
 
     let (surface_h1, center_h1, surface_he4, center_he4) =
         net_h1_he4_surface_center(model);
@@ -392,8 +395,26 @@ fn do_set_mdot_with_phot(
     {
         wind_mdot = -mass_change * M_SUN / SECYER;
         if mass_change > 0.0 && xfer_ratio < 1.0 {
+            println!(
+                "{}",
+                crate::solver::progress::fmt1(
+                    "almost full roche lobe: reduce mdot by xfer_ratio",
+                    &[xfer_ratio]
+                )
+            );
             wind_mdot *= xfer_ratio;
         }
+    }
+
+    // `star/private/winds.f90:144-148`: `ierr = -1` after the message.
+    if model.controls.hot_wind_full_on_t < model.controls.cool_wind_full_on_t {
+        println!(
+            " *** set_mdot error: hot_wind_full_on_T < cool_wind_full_on_T "
+        );
+        return Err(StarError::MicrophysicsError(String::from(
+            "set_mdot error: hot_wind_full_on_T < cool_wind_full_on_T \
+             (star/private/winds.f90:144-148)",
+        )));
     }
 
     // 4. Separate hot and cool wind evaluations (`winds.f90:150-190, 314-409`).
@@ -567,15 +588,24 @@ fn do_set_mdot_with_phot(
             r1,
             v_div_v_crit_avg_surf,
         );
-        // `star/private/winds.f90:294-297`: `if (is_bad(s% rotational_mdot_boost))`
-        // aborts when `stop_for_bad_nums`.
-        if !model.aux.step_hist.rotational_mdot_boost_old.is_finite()
-            && model.controls.stop_for_bad_nums
-        {
-            return Err(StarError::ConvergenceFailure(format!(
-                "do_set_mdot: non-finite rotational_mdot_boost at model {} (star/private/winds.f90:294-297)",
-                model.model_number
-            )));
+        // `star/private/winds.f90:294-297`: a bad `s% rotational_mdot_boost`
+        // is written, and stops the run with `stop_for_bad_nums`.
+        if spyres_utils::is_bad(model.aux.step_hist.rotational_mdot_boost_old) {
+            println!(
+                "{}",
+                crate::solver::progress::fmt2(
+                    "is_bad(s% rotational_mdot_boost)",
+                    i64::try_from(model.model_number).unwrap_or(i64::MAX),
+                    &[]
+                )
+            );
+            if model.controls.stop_for_bad_nums {
+                return Err(crate::solver::support::fatal_bad_num_error(
+                    "winds: rotation_enhancement",
+                    "is_bad(s% rotational_mdot_boost) \
+                     (star/private/winds.f90:294-297)",
+                ));
+            }
         }
     }
 

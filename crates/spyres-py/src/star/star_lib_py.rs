@@ -284,23 +284,45 @@ impl PyStarLibModel {
     /// `(lnT_surf, lnP_surf)`.
     #[allow(clippy::too_many_arguments)]
     fn get_atm_pt(
-        &self,
+        &mut self,
         tau_surf: f64,
         l: f64,
         r: f64,
         m: f64,
         cgrav: f64,
+        skip_partials: bool,
         teff: f64,
     ) -> PyResult<(f64, f64)> {
-        star_lib::star_get_atm_pt(&self.model, tau_surf, l, r, m, cgrav, teff)
-            .map_err(sp)
+        star_lib::star_get_atm_pt(
+            &mut self.model,
+            tau_surf,
+            l,
+            r,
+            m,
+            cgrav,
+            skip_partials,
+            teff,
+        )
+        .map(|pt| (pt.ln_t, pt.ln_p))
+        .map_err(sp)
     }
 
-    /// `star_get_surf_PT` with both `need_atm_*` flags set
-    /// (`star/public/star_lib.f90:2250-2270`): returns `(lnT_surf,
-    /// lnP_surf)`.
-    fn get_surf_pt(&mut self) -> PyResult<(f64, f64)> {
-        star_lib::star_get_surf_pt(&mut self.model).map_err(sp)
+    /// `star_get_surf_PT` (`star/public/star_lib.f90:2250-2271`): returns
+    /// `(lnT_surf, lnP_surf)`.
+    fn get_surf_pt(
+        &mut self,
+        skip_partials: bool,
+        need_atm_psurf: bool,
+        need_atm_tsurf: bool,
+    ) -> PyResult<(f64, f64)> {
+        star_lib::star_get_surf_pt(
+            &mut self.model,
+            skip_partials,
+            need_atm_psurf,
+            need_atm_tsurf,
+        )
+        .map(|pt| (pt.ln_t, pt.ln_p))
+        .map_err(sp)
     }
 
     /// `star_solve_eos_given_PgasT` (`star/public/star_lib.f90:2114-2139`)

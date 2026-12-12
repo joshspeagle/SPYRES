@@ -44,8 +44,8 @@ use spyres_star::controls::error_layout::{
 use spyres_star::controls::{StarControls, StarJobControls};
 use spyres_star::hydro::brunt_surf::{
     atm_eos_proc, atm_kap_proc, do_brunt_b, do_brunt_n2, eval_grey_t_tau_surf,
-    eval_irradiated_surf, eval_surf_bc, get_atm_tau_base, get_surf_pt,
-    get_table, set_teff,
+    eval_irradiated_surf, eval_surf_bc, get_atm_pt, get_atm_tau_base,
+    get_surf_pt, get_table, set_teff,
 };
 use spyres_star::hydro::cell_energy::cell_rsp2_eturb;
 use spyres_star::hydro::energy::{check_dequ, do1_energy_eqn, wrap_e_cell_00};
@@ -60,8 +60,8 @@ use spyres_star::hydro::momentum::{
 use spyres_star::hydro::riemann_eqns::do1_riemann_momentum_eqn;
 use spyres_star::hydro::rotation::do1_w_div_wc_eqn;
 use spyres_star::hydro::solver_support_unwired::{
-    do1_dj_rot_dt_eqn, get_atm_pt_legacy_grey_and_kap, save_rates,
-    set_ionization_potentials, DjRotDtContext, SavedZoneRates,
+    do1_dj_rot_dt_eqn, get_atm_pt_legacy_grey_and_kap,
+    set_ionization_potentials, DjRotDtContext,
 };
 use spyres_star::hydro::tdc_hydro::{
     compute_chi_cell, compute_chi_div_w_face, compute_d_v_div_r,
@@ -149,6 +149,9 @@ use spyres_star::state::star_ad::{
     I_LND_P1, I_LNR_00, I_LNR_M1, I_LNR_P1, I_LNT_00, I_LNT_M1, I_LNT_P1,
     I_L_00, I_L_M1, I_L_P1, I_V_00, I_V_M1, I_V_P1, I_W_00, I_W_DIV_WC_00,
     I_W_DIV_WC_M1, I_W_DIV_WC_P1, I_W_M1, I_W_P1,
+};
+use spyres_star::state::zone_rates::{
+    save_rates_into, ZoneRateKind, ZoneRates,
 };
 use spyres_star::{StarModel, VarLayout};
 use spyres_turb::mlt::{set_mlt, MltInputs, MltParams};
@@ -1112,11 +1115,20 @@ fn r2_atm_t_tau_and_ids() {
                 tau_surf = m.controls.tau_factor * tau_base;
                 m.tau_base = tau_base;
                 set_teff(&mut m).expect("set_teff");
-                let pt =
-                    eval_grey_t_tau_surf(&m, tau_surf, l, r, mass, cgrav, teff);
+                let pt = eval_grey_t_tau_surf(
+                    &mut m, tau_surf, l, r, mass, cgrav, false, teff,
+                );
                 let ierr = i64::from(pt.is_err());
                 check_out_int(case, &format!("ttau_ierr_{j}"), "int", ierr);
                 let pt = pt.expect("eval_grey_t_tau_surf");
+                // `get_atm_PT` dispatches `atm_option = 'T_tau'` to
+                // `get_T_tau` (`star/private/atm_support.f90:72-81`).
+                let pt_atm = get_atm_pt(
+                    &mut m, tau_surf, l, r, mass, cgrav, false, teff,
+                )
+                .expect("get_atm_pt");
+                assert_eq!(pt_atm.ln_t.to_bits(), pt.ln_t.to_bits());
+                assert_eq!(pt_atm.ln_p.to_bits(), pt.ln_p.to_bits());
                 check_out_f64(case, &format!("ttau_lnT_{j}"), "val", pt.ln_t);
                 check_out_f64(case, &format!("ttau_lnP_{j}"), "val", pt.ln_p);
                 check_out_f64(
@@ -1156,7 +1168,7 @@ fn r2_atm_t_tau_and_ids() {
             check_out_f64(case, "tau_base_table", "val", tbl_base);
             m.tau_base = tbl_base;
             m.controls.tau_factor = 1.0;
-            let res_in = get_table(&mut m, l, r, mass, cgrav, teff);
+            let res_in = get_table(&mut m, false, l, r, mass, cgrav, teff);
             check_out_int(
                 case,
                 "tbl_in_ierr",
@@ -1167,7 +1179,8 @@ fn r2_atm_t_tau_and_ids() {
             check_out_f64(case, "tbl_in_lnT", "val", pt_in.ln_t);
             check_out_f64(case, "tbl_in_lnP", "val", pt_in.ln_p);
 
-            let res_off = get_table(&mut m, 1.0e6 * l, r, mass, cgrav, 1.2e5);
+            let res_off =
+                get_table(&mut m, false, 1.0e6 * l, r, mass, cgrav, 1.2e5);
             check_out_int(
                 case,
                 "tbl_off_ierr",
@@ -1191,7 +1204,10 @@ fn r2_atm_t_tau_and_ids() {
             m.tau_base = irr_base;
             m.controls.tau_factor = 1.0;
             m.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
-            let pt_if = eval_irradiated_surf(&mut m);
+            let pt_if = {
+                let (l1, r1, m1, g1) = (m.lum[0], m.r[0], m.m[0], m.cgrav[0]);
+                eval_irradiated_surf(&mut m, false, l1, r1, m1, g1)
+            };
             check_out_int(
                 case,
                 "irr_fixed_ierr",
@@ -1204,7 +1220,10 @@ fn r2_atm_t_tau_and_ids() {
 
             m.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Iterated;
             m.teff = teff;
-            let pt_ii = eval_irradiated_surf(&mut m);
+            let pt_ii = {
+                let (l1, r1, m1, g1) = (m.lum[0], m.r[0], m.m[0], m.cgrav[0]);
+                eval_irradiated_surf(&mut m, false, l1, r1, m1, g1)
+            };
             check_out_int(
                 case,
                 "irr_iter_ierr",
@@ -1231,13 +1250,11 @@ fn r2_atm_t_tau_and_ids() {
             )
             .expect("atm_eos_proc");
             let _ = atm_kap_proc(
-                &m.controls,
-                &m.kap_config,
+                &m,
                 &chem,
                 eos_cb.ln_rho,
                 pt_ii.ln_t,
                 &eos_cb,
-                None,
                 "r2_test",
             )
             .expect("atm_kap_proc");
@@ -1694,21 +1711,30 @@ fn r2_micro_kap_net() {
                 true,
             )
             .expect("eval_net_with_work");
-            let mut saved_rates =
-                SavedZoneRates::new(nz, net_info.num_reactions);
-            save_rates(&net_info, &net_work, 3, &mut saved_rates)
-                .expect("save_rates");
+            let mut saved_rates = ZoneRates::default();
+            saved_rates.ensure(nz, net_info.num_reactions);
+            let stride = saved_rates.stride();
+            save_rates_into(
+                &mut saved_rates.data[3 * stride..4 * stride],
+                net_info.num_reactions,
+                &net_work.raw_rate,
+                &net_work.screened_rate,
+                &net_work.eps_nuc_rate,
+                &net_work.eps_neu_rate,
+            );
             check_out_f64(
                 case,
                 "save_rates_raw0",
                 "val",
-                saved_rates.raw_rate[3 * net_info.num_reactions],
+                saved_rates.get(ZoneRateKind::Raw, 0, 3).expect("raw_rate"),
             );
             check_out_f64(
                 case,
                 "save_rates_scr0",
                 "val",
-                saved_rates.screened_rate[3 * net_info.num_reactions],
+                saved_rates
+                    .get(ZoneRateKind::Screened, 0, 3)
+                    .expect("screened_rate"),
             );
 
             // do_net + do_net_inner + save_rates + change_model_network
@@ -2787,7 +2813,7 @@ fn r2_star_solver_cases() {
             }
             m.aux.total_internal_energy_start = Some(tot_e);
 
-            let conv_fail = match solve_henyey_step(&mut m, true, true) {
+            let conv_fail = match solve_henyey_step(&mut m, true) {
                 Ok(report) => !report.converged,
                 Err(spyres_star::controls::StarError::StepFailure(_)) => true,
                 Err(other) => {

@@ -25,6 +25,17 @@ const fn need_to_setvars_default() -> bool {
     true
 }
 
+/// A nonzero upstream `ierr` left by the solver (`HydroAuxState::solver_ierr`).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize,
+)]
+pub enum SolverIerr {
+    /// The code upstream would hold.
+    Known(i32),
+    /// A nonzero code that SPYRES does not carry.
+    Unknown,
+}
+
 /// Auxiliary hydrodynamic, thermodynamic, and heating state vectors for
 /// `spyres-star` (`star_data_step_work.inc`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -64,6 +75,19 @@ pub struct HydroAuxState {
     /// Whether the model is currently inside `do_struct_burn_mix`
     /// (`doing_struct_burn_mix` in `star_data_step_work.inc`).
     pub doing_struct_burn_mix: bool,
+    /// `doing_solver_iterations`: set by `newt` around the call to `solver`
+    /// (`star/private/struct_burn_mix.f90:788, 795`), which also turns the
+    /// high-temperature rate warning off for that span (`:789-796`).
+    #[serde(default)]
+    pub doing_solver_iterations: bool,
+    /// The upstream `ierr` the solver's evaluation or exit left
+    /// (`eval_equations`, `star/private/solver_support.f90:89-163`, and the
+    /// `ierr` `hydro_solver_step` returns, `star/private/struct_burn_mix.f90:571`):
+    /// `None` for `ierr = 0`, `Some(SolverIerr::Known(code))` for a known nonzero code,
+    /// `Some(SolverIerr::Unknown)` for a nonzero code SPYRES does not carry. Reset at each
+    /// evaluation and at each solve.
+    #[serde(default)]
+    pub solver_ierr: Option<SolverIerr>,
     /// Set by the solver partials self-test before it perturbs the
     /// variables, so `set_vars_for_solver` skips `edit_lnR`
     /// (`doing_check_partials`, `star/private/star_solver.f90:654`,
@@ -202,6 +226,16 @@ pub struct HydroAuxState {
     /// `use_starting_composition_for_kap` (`star/private/micro.f90:589-591`).
     #[serde(default)]
     pub zbar_start: Vec<f64>,
+    /// `eval_total_energy_integrals` at the end of `save_start_values`
+    /// (`star/private/struct_burn_mix.f90:348-354`): the phase-2 start values
+    /// `(total_internal_energy_start, total_gravitational_energy_start,
+    /// total_radial_kinetic_energy_start,
+    /// total_rotational_kinetic_energy_start, total_turbulent_energy_start,
+    /// total_energy_start)` in erg. `None` until the first call; upstream
+    /// leaves them undefined until then (NaN only with
+    /// `fill_arrays_with_NaNs`, `star/private/evolve.f90:229-270`).
+    #[serde(default)]
+    pub total_energy_integrals_start: Option<[f64; 6]>,
     /// Composition partial derivatives $\partial\epsilon_{\mathrm{grav},k}/\partial X_{j,k}$
     /// (`d_eps_grav_dx`, `len = nz * species`).
     pub d_eps_grav_dx: Vec<f64>,
@@ -352,6 +386,13 @@ pub struct HydroAuxState {
     /// Whether the loaded model file carried `j_rot` (`have_j_rot`,
     /// `star/private/read_model.f90:347`).
     pub have_j_rot: bool,
+    /// Set when the star was loaded by a photo restart (the `restart` of
+    /// `run1_star`, `star/job/run_star_support.f90:438-442`): the photo
+    /// words of the run's output bookkeeping that `read_star_photo` read
+    /// (`star/private/photo_in.f90:162-166, 196, 242-277`), for the LOGS
+    /// writer to take over. Not part of a saved model.
+    #[serde(skip)]
+    pub restart_photo: Option<crate::io::photo_mesa_build::MesaPhotoContext>,
     /// Whether MLT/TDC evaluations may overwrite `mlt_vc` (`okay_to_set_mlt_vc` in `evolve.f90:321`).
     pub okay_to_set_mlt_vc: bool,
     /// 1-based inner boundary zone index below constant-$q$ shell (`k_below_const_q`
@@ -818,6 +859,8 @@ impl HydroAuxState {
             rotmix: crate::rotation::mix_info::RotMixArrays::default(),
             st_start: crate::rotation::mix_info::StStartInfo::default(),
             doing_struct_burn_mix: false,
+            doing_solver_iterations: false,
+            solver_ierr: None,
             doing_check_partials: false,
             solver_iter: 0,
             num_solver_setvars: 0,
@@ -854,6 +897,7 @@ impl HydroAuxState {
             latent_ddlnrho_start: vec![0.0; nz],
             latent_ddlnt_start: vec![0.0; nz],
             zbar_start: vec![0.0; nz],
+            total_energy_integrals_start: None,
             d_eps_grav_dx: vec![0.0; nz * species],
             burn_avg_epsnuc: vec![0.0; nz],
             burn_num_iters: vec![0; nz],
@@ -896,6 +940,7 @@ impl HydroAuxState {
             mlt_vc_old: vec![0.0; nz],
             have_mlt_vc: false,
             have_j_rot: false,
+            restart_photo: None,
             // `okay_to_set_mlt_vc = .false.  ! not until have set mlt_cv_old`
             // (`set_starting_star_data`, `star/private/init.f90:541`).
             okay_to_set_mlt_vc: false,

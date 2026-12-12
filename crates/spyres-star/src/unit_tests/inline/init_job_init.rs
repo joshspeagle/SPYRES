@@ -118,18 +118,38 @@ fn create_rsp2_model_without_create_rsp_model_is_an_error() {
 }
 
 #[test]
-fn restart_photo_in_case_dir_is_an_explicit_error() {
-    // `doing_a_restart` finds `restart_photo` and `load_restart_photo`
-    // reads it (`star/job/run_star_support.f90:433-442`,
-    // `star/private/init.f90:839-846`).
+fn restart_photo_in_case_dir_takes_the_restart_route() {
+    // `doing_a_restart` finds `restart_photo` and `do_load1_star` reads it
+    // with `load_restart_photo` before any other route
+    // (`star/job/run_star_support.f90:433-442, 1620-1622`,
+    // `star/private/init.f90:839-846`); a file that is not a photo fails
+    // in `read_star_photo` (`star/private/photo_in.f90:57-58`).
     let dir = empty_case_dir("restart");
     let photo = dir.join("restart_photo");
     std::fs::write(&photo, b"x").expect("write photo");
     let b = dispatch_bundle(dir.clone());
-    let msg = check_load1_star_dispatch(&b).unwrap_err().to_string();
+    check_load1_star_dispatch(&b).expect("restart is not a dispatch error");
+    let res = init_or_update_model_from_bundle_outcome(
+        &b,
+        None,
+        &mut crate::inlist::runner::DefaultStarExtras,
+    );
     std::fs::remove_file(&photo).expect("remove photo");
-    assert!(msg.contains("load_restart_photo"), "{msg}");
-    check_load1_star_dispatch(&b).expect("no photo, fresh start");
+    let Err(e) = res else {
+        panic!("a malformed restart_photo must fail");
+    };
+    assert!(e.to_string().contains("read_star_photo"), "{e}");
+}
+
+#[test]
+fn restart_file_is_restart_photo_or_a_file_in_photo_directory() {
+    // `star/job/run_star_support.f90:433-436`.
+    use crate::init::restart::restart_file_name;
+    assert_eq!(
+        restart_file_name("restart_photo  ", "photos"),
+        "restart_photo"
+    );
+    assert_eq!(restart_file_name("x084", "photos "), "photos/x084");
 }
 
 #[test]

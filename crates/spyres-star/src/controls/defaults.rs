@@ -83,6 +83,7 @@ impl Default for StarControls {
             reaction_neuqs_factor: 1.0,
             max_abs_eps_nuc: 1.0e99,
             screening_mode: ScreeningMode::Chugunov,
+            screening_mode_name: String::from("chugunov"),
             calculate_brunt_b: true,
             calculate_brunt_n2: true,
             add_atmosphere_to_pulse_data: false,

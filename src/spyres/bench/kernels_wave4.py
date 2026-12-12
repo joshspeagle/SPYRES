@@ -544,8 +544,10 @@ def bench_star_evolve_step(
         )
         return model.ln_t + model.lnd + model.xa[:, 0]
 
+    # The star solver has one linear-solve path (bcyclic,
+    # `star/private/star_solver.f90:1015-1066`), so every variant uses it.
     s0, v0 = _h.measure_and_capture(
-        n_warmup, n_repeats, lambda: _run(False, False)
+        n_warmup, n_repeats, lambda: _run(False, True)
     )
     s1, v1 = _h.measure_and_capture(
         n_warmup, n_repeats, lambda: _run(False, True)

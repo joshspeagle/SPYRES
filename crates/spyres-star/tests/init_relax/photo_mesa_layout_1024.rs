@@ -93,7 +93,8 @@ fn history_spec_codes_and_var_indices_match_mesa_photos() {
         }
         assert!(checked > 40, "only {checked} scalar columns checked");
         let f = p.flags;
-        let (idx, nvar) = mesa_var_indices(f[0], f[1], f[5], f[4], f[3], f[6]);
+        let (idx, nvar) =
+            mesa_var_indices(f[0], f[1], f[5], f[4], f[3], f[6], f[7]);
         assert_eq!(idx, p.var_indices);
         assert_eq!(nvar, p.nvar_hydro);
     }

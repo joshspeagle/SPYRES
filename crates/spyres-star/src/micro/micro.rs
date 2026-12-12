@@ -856,16 +856,23 @@ pub fn set_net(
     search_dir: Option<&Path>,
 ) -> Result<(), StarError> {
     let trimmed = model.job.net_name.trim().to_string();
-    // A new definition of the star's net (`star/private/net.f90:589-691`).
-    model.net_definition = crate::micro::rates_run::next_net_definition();
-    let net_info = get_or_load_net(&trimmed, search_dir)?;
-    let new_chem_id = net_info.chem_id.clone();
-    let new_species = new_chem_id.len();
-    if new_species == 0 {
-        return Err(StarError::InvalidInput(format!(
-            "empty species list in network '{new_net_name}'"
+    // `net_tables` (`star/private/net.f90:708-712`), then `set_net`'s
+    // report of its failure (`:619-622`).
+    if trimmed.is_empty() {
+        println!(" missing net_name -- please set it and try again");
+        println!(" set_net failed in net_tables");
+        return Err(StarError::InvalidInput(String::from(
+            "missing net_name -- please set it and try again \
+             (star/private/net.f90:708-712)",
         )));
     }
+    // A new definition of the star's net (`star/private/net.f90:589-691`).
+    model.net_definition = crate::micro::rates_run::next_net_definition();
+    let net_info = get_or_load_net(&trimmed, search_dir).inspect_err(|_| {
+        println!(" set_net failed in net_tables");
+    })?;
+    let new_chem_id = net_info.chem_id.clone();
+    let new_species = new_chem_id.len();
     let nz = model.nz;
     let old_species = model.species;
     let catalog = NuclideCatalog::builtin_ref();
@@ -879,6 +886,23 @@ pub fn set_net(
         if cid < new_net_iso.len() {
             new_net_iso[cid] = Some(j_new);
         }
+    }
+
+    // `star/private/net.f90:658-663`.
+    let in_net = |name: &str| {
+        catalog
+            .get_nuclide_index(name)
+            .and_then(|cid| new_net_iso.get(cid).copied().flatten())
+            .is_some()
+    };
+    if !(in_net("h1") && in_net("he4")) {
+        println!(" mesa/star requires both h1 and he4 in net isotopes");
+        println!(" but they are not included in {}", new_net_name.trim_end());
+        return Err(StarError::InvalidInput(format!(
+            "mesa/star requires both h1 and he4 in net isotopes but they are \
+             not included in {} (star/private/net.f90:658-663)",
+            new_net_name.trim_end()
+        )));
     }
 
     let remap_keep_raw = |src: &[f64]| -> Vec<f64> {
@@ -2676,11 +2700,21 @@ pub fn eval_kap_for_range(
             })?;
             (out.kap, out.dlnkap_dlnrho, out.dlnkap_dlnt, out.kap_fracs)
         } else {
+            // `kap_get` recomputes `X`, `Z` and `zbar` from `xa` with
+            // `basic_composition_info` (`kap/public/kap_lib.f90:207-209`):
+            // `X` sums every `Z = 1` species (`prot` included) without the
+            // `get_XYZ` clamp (`chem/public/chem_lib.f90:204-219`).
+            let kap_comp = get_composition_info(catalog, chem_id, xa_k, true)
+                .map_err(|e| {
+                StarError::MicrophysicsError(format!(
+                    "kap_get composition error at zone {k}: {e}"
+                ))
+            })?;
             let out = get_kap_results(
                 kap_cfg,
-                zbar_k,
-                xh_k,
-                z_k,
+                kap_comp.zbar,
+                kap_comp.xh,
+                kap_comp.xz,
                 xc,
                 xn,
                 xo,

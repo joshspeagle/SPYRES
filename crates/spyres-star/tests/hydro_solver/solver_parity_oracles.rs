@@ -620,7 +620,7 @@ fn test_620_solve_henyey_step_dgesvx_model_fields_and_restore() {
     model.save_old_values();
     let call_before = model.solver_call_number;
     let rep =
-        solve_henyey_step(&mut model, true, true).expect("DGESVX step passes");
+        solve_henyey_step(&mut model, true).expect("DGESVX step passes");
     assert!(rep.converged);
     assert!(model.solver_call_number > call_before);
     assert_eq!(model.solver_adjust_iter, 0);
@@ -741,7 +741,7 @@ fn test_620_other_after_solver_setmatrix_and_other_solver_monitor_hooks() {
             abort_mode: None,
         }));
     let rep =
-        solve_henyey_step(&mut model, true, true).expect("hooks allow success");
+        solve_henyey_step(&mut model, true).expect("hooks allow success");
     assert!(rep.converged);
     assert!(setmatrix_calls.load(Ordering::Relaxed) >= 1);
     assert_eq!(monitor_calls.load(Ordering::Relaxed), rep.iterations);
@@ -761,7 +761,7 @@ fn test_620_other_after_solver_setmatrix_and_other_solver_monitor_hooks() {
             calls: Arc::new(AtomicUsize::new(0)),
             abort_mode: Some(false),
         }));
-    let err = solve_henyey_step(&mut m_abort, true, true)
+    let err = solve_henyey_step(&mut m_abort, true)
         .expect_err("monitor retriable failure aborts step");
     assert!(matches!(err, StarError::StepFailure(_)));
     assert_eq!(
@@ -784,7 +784,7 @@ fn test_620_other_after_solver_setmatrix_and_other_solver_monitor_hooks() {
             calls: Arc::new(AtomicUsize::new(0)),
             abort_mode: Some(true),
         }));
-    let err_fatal = solve_henyey_step(&mut m_fatal, true, true)
+    let err_fatal = solve_henyey_step(&mut m_fatal, true)
         .expect_err("non-retriable monitor error must abort");
     assert!(!err_fatal.is_retriable());
 
@@ -792,7 +792,7 @@ fn test_620_other_after_solver_setmatrix_and_other_solver_monitor_hooks() {
     let mut m_extras = build_compact_zams(8, StarControls::default());
     install_star_aux_hooks(&HooksExtras, &mut m_extras);
     assert!(m_extras.aux.other_after_solver_setmatrix.is_some());
-    let err_hook = solve_henyey_step(&mut m_extras, true, true)
+    let err_hook = solve_henyey_step(&mut m_extras, true)
         .expect_err("fatal setmatrix hook aborts solve");
     assert!(!err_hook.is_retriable());
 }
@@ -847,7 +847,7 @@ fn test_620_stop_for_bad_nums_fatal_aborts_every_solver_site() {
     // `do_burn .or. do_mix`, `sizequ` returns `ierr = 1` without
     // `mesa_error` (`star/private/solver_support.f90:227-230`), and the
     // first call fails the solve (`star/private/star_solver.f90:274-280`).
-    let err_step = solve_henyey_step(&mut m2, true, true)
+    let err_step = solve_henyey_step(&mut m2, true)
         .expect_err("sizequ ierr fails the solve");
     assert!(err_step.is_retriable());
     assert!(matches!(err_step, StarError::StepFailure(_)));
@@ -867,7 +867,7 @@ fn test_620_stop_for_bad_nums_fatal_aborts_every_solver_site() {
         },
     );
     m3.non_nuc_neu_start[0] = f64::NAN;
-    let err_equ = solve_henyey_step(&mut m3, true, true).expect_err(
+    let err_equ = solve_henyey_step(&mut m3, true).expect_err(
         "stop_for_bad_nums on NaN equation output must abort fatally",
     );
     assert!(!err_equ.is_retriable());
@@ -885,7 +885,7 @@ fn test_620_stop_for_bad_nums_fatal_aborts_every_solver_site() {
         },
     );
     m4.energy_start[0] = f64::NAN;
-    let err_dequ = solve_henyey_step(&mut m4, true, true).expect_err(
+    let err_dequ = solve_henyey_step(&mut m4, true).expect_err(
         "stop_for_bad_nums on NaN energy partial in check_dequ must abort fatally",
     );
     assert!(!err_dequ.is_retriable());
@@ -907,7 +907,7 @@ fn test_620_retry_message_and_max_tries_zero() {
             ..StarControls::default()
         },
     );
-    let err = solve_henyey_step(&mut model, true, true)
+    let err = solve_henyey_step(&mut model, true)
         .expect_err("max_tries = 0 must not converge");
     assert!(matches!(err, StarError::StepFailure(_)));
     assert!(
@@ -1123,7 +1123,7 @@ fn test_620_singular_dgesvx_factor_fatal_and_lu_bad_matrix_retry_message() {
         Some(OtherAfterSolverSetmatrixHandle::new(MatrixPoisonHook {
             mode: MatrixPoisonMode::SingularZeroBlock,
         }));
-    let err_fatal = solve_henyey_step(&mut m_dgesvx, true, true)
+    let err_fatal = solve_henyey_step(&mut m_dgesvx, true)
         .expect_err("singular DGESVX factor must fail fatally");
     assert!(!err_fatal.is_retriable());
     assert!(matches!(err_fatal, StarError::InvalidInput(_)));
@@ -1146,7 +1146,7 @@ fn test_620_singular_dgesvx_factor_fatal_and_lu_bad_matrix_retry_message() {
         Some(OtherAfterSolverSetmatrixHandle::new(MatrixPoisonHook {
             mode: MatrixPoisonMode::SingularZeroBlock,
         }));
-    let err_lu = solve_henyey_step(&mut m_lu, true, true)
+    let err_lu = solve_henyey_step(&mut m_lu, true)
         .expect_err("singular LU factor must be retriable StepFailure");
     assert!(err_lu.is_retriable());
     assert!(matches!(err_lu, StarError::StepFailure(_)));
@@ -1180,7 +1180,7 @@ fn test_620_singular_dgesvx_factor_fatal_and_lu_bad_matrix_retry_message() {
         Some(OtherAfterSolverSetmatrixHandle::new(MatrixPoisonHook {
             mode: MatrixPoisonMode::IllConditionedRcond,
         }));
-    let err_rcond = solve_henyey_step(&mut m_rcond, true, true).expect_err(
+    let err_rcond = solve_henyey_step(&mut m_rcond, true).expect_err(
         "ill-conditioned DGESVX solve must be retriable StepFailure",
     );
     assert!(err_rcond.is_retriable(), "unexpected error: {err_rcond:?}");
@@ -1258,7 +1258,7 @@ fn test_620_solver_preserves_prior_retry_message_and_residuals_and_upstream_oops
             mode: ScriptedSetmatrixFault::PoisonCall1,
         }),
     );
-    let err_keep = solve_henyey_step(&mut m_keep, true, true)
+    let err_keep = solve_henyey_step(&mut m_keep, true)
         .expect_err("poisoned initial sizequ returns StepFailure");
     assert!(matches!(err_keep, StarError::StepFailure(_)));
     assert_eq!(m_keep.retry_message, "prior_step_message");
@@ -1280,7 +1280,7 @@ fn test_620_solver_preserves_prior_retry_message_and_residuals_and_upstream_oops
     spyres_star::record_start_of_step_energy_integrals(&mut m_ok);
     m_ok.save_old_values();
     m_ok.retry_message = String::from("preserve_until_evolve");
-    solve_henyey_step(&mut m_ok, true, true).expect("solve succeeds");
+    solve_henyey_step(&mut m_ok, true).expect("solve succeeds");
     assert_eq!(m_ok.retry_message, "preserve_until_evolve");
 
     // 3. In-loop `sizequ` `ierr` (`do_burn .or. do_mix`, a bad `equ`) gives
@@ -1303,7 +1303,7 @@ fn test_620_solver_preserves_prior_retry_message_and_residuals_and_upstream_oops
         }),
     );
     let _ =
-        solve_henyey_step(&mut m_resid, true, true).expect_err("NaN residual");
+        solve_henyey_step(&mut m_resid, true).expect_err("NaN residual");
     assert_eq!(
         m_resid.retry_message,
         "sizequ returned ierr -- give up in solver"
@@ -1326,7 +1326,7 @@ fn test_620_solver_preserves_prior_retry_message_and_residuals_and_upstream_oops
             mode: ScriptedSetmatrixFault::PoisonEquAfterCall1,
         }),
     );
-    let _ = solve_henyey_step(&mut m_equnorm, true, true)
+    let _ = solve_henyey_step(&mut m_equnorm, true)
         .expect_err("bad eval_f in adjust_correction");
     assert_eq!(
         m_equnorm.retry_message,
@@ -1350,7 +1350,7 @@ fn test_620_solver_preserves_prior_retry_message_and_residuals_and_upstream_oops
             mode: ScriptedSetmatrixFault::FailEvalAfterCall1,
         }),
     );
-    let _ = solve_henyey_step(&mut m_adjeq, true, true)
+    let _ = solve_henyey_step(&mut m_adjeq, true)
         .expect_err("eval_equations error in adjust_correction");
     // `write(err_msg,*)` is list-directed, so the message starts with a
     // blank (`star/private/star_solver.f90:826`; MESA SDK gfortran 15.2.0).

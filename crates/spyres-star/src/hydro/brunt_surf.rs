@@ -12,12 +12,13 @@ use spyres_const::{BOLTZ_SIGMA, CRAD, FOUR_PI, LN10};
 use spyres_eos::{
     eos_dt_get_rho, EosConfig, HelmTable, I_ETA, I_LN_FREE_E, I_LN_PGAS,
 };
-use spyres_kap::{get_kap_results, KapConfig};
+use spyres_kap::get_kap_results;
 
 use crate::controls::{
     AtmIrradiatedOpacity, AtmOption, AtmTTauOpacity, StarControls, StarError,
 };
 use crate::rsp::eos_kap::RspChemCache;
+use crate::solver::progress::{fmt1, fmt2};
 use crate::state::model::{StarModel, SurfPt};
 use crate::state::star_ad::{
     StarAdOrder1, I_LND_00, I_LNR_00, I_LNT_00, I_L_00,
@@ -457,35 +458,16 @@ fn set_surf_diagnostic_ad(model: &mut StarModel) {
 }
 
 /// `get_surf_PT` (`star/private/hydro_vars.f90:779-1030`) with `Teff = s% Teff`
-/// as set by `set_Teff_info_for_eqns`. Stores the result in
+/// as set by `set_Teff_info_for_eqns`, partials on, and `need_atm_Psurf` and
+/// `need_atm_Tsurf` as the surface equations set them
+/// (`star/private/hydro_eqns.f90:757-779`, both forced on with starspots,
+/// `star/private/hydro_vars.f90:443-445`). Stores the result in
 /// [`StarModel::surf_pt`].
 ///
 /// # Errors
-/// Returns [`StarError`] from the atmosphere evaluation; the deprecated
-/// `atm_option` values cannot be set (they stop in `get_legacy`,
-/// `star/private/atm_support.f90:891-998`).
+/// As [`get_surf_pt_args`].
 pub fn get_surf_pt(model: &mut StarModel, teff: f64) -> Result<(), StarError> {
-    // `L_surf = s% L(1)`, `R_surf = s% r(1)` and `s% m(1)`, unclamped
-    // (`star/private/hydro_vars.f90:817-821, 962-966`).
-    let l_surf = model.lum[0];
-    let r_surf = model.r[0];
-    let m_surf = model.m[0];
-    let cgrav = model.cgrav[0];
-    let tau_surf = model.controls.tau_factor * model.tau_base;
-    // `mesa_error('bad tau_surf in get_surf_PT')` whatever
-    // `stop_for_bad_nums` is (`star/private/hydro_vars.f90:828-834`).
-    if spyres_utils::is_bad(tau_surf) {
-        return Err(StarError::InvalidInput(format!(
-            "mesa_error: bad tau_surf in get_surf_PT: tau_factor={}, \
-             tau_base={}, tau_surf={tau_surf} \
-             (star/private/hydro_vars.f90:828-834)",
-            model.controls.tau_factor, model.tau_base
-        )));
-    }
-
-    // `need_P_surf` and `need_T_surf` (`star/private/hydro_eqns.f90:757-779`),
-    // both forced on with starspots (`hydro_vars.f90:443-445`). The solver
-    // always has an `equL` equation here (`do_equL`).
+    // The solver always has an `equL` equation here (`do_equL`).
     let c = &model.controls;
     let need_p_surf = !(c.use_compression_outer_bc
         || c.use_zero_pgas_outer_bc
@@ -497,44 +479,108 @@ pub fn get_surf_pt(model: &mut StarModel, teff: f64) -> Result<(), StarError> {
     } else {
         (need_p_surf, need_t_surf)
     };
+    let sp = get_surf_pt_args(model, teff, false, need_p_surf, need_t_surf)?;
+    model.surf_pt = sp;
+    check_surf_pt_outputs(model, &sp)
+}
 
-    if !(need_p_surf || need_t_surf) {
+/// `get_surf_PT` (`star/private/hydro_vars.f90:779-1030`) for the given
+/// `skip_partials`, `need_atm_Psurf` and `need_atm_Tsurf`, with `Teff` the
+/// caller's `s% Teff` (`:821`). Returns the surface values and partials;
+/// the bad-output check at `:1018-1027` is [`check_surf_pt_outputs`].
+///
+/// Partials start at zero (`:823-825`); with `skip_partials` an atmosphere
+/// routine may leave them so.
+///
+/// # Errors
+/// `mesa_error` for a bad `tau_surf` (`:828-834`), and the [`get_atm_pt`]
+/// error after upstream's `report_ierr` lines (`:967-977`). The `fixed_*`
+/// atmospheres are evaluated here (`:862-950`) with the `Pextra` term
+/// (`:988-1013`); for `'fixed_Psurf'` an `L_surf < 0` fails. The deprecated
+/// `atm_option` values cannot be set (they stop in `get_legacy`,
+/// `star/private/atm_support.f90:891-998`).
+pub fn get_surf_pt_args(
+    model: &mut StarModel,
+    teff: f64,
+    skip_partials: bool,
+    need_atm_psurf: bool,
+    need_atm_tsurf: bool,
+) -> Result<SurfPt, StarError> {
+    // `L_surf = s% L(1)`, `R_surf = s% r(1)` and `s% m(1)`, unclamped
+    // (`star/private/hydro_vars.f90:817-821, 962-966`).
+    let l_surf = model.lum[0];
+    let r_surf = model.r[0];
+    let m_surf = model.m[0];
+    let cgrav = model.cgrav[0];
+    let tau_surf = model.controls.tau_factor * model.tau_base;
+    // `mesa_error('bad tau_surf in get_surf_PT')` whatever
+    // `stop_for_bad_nums` is (`star/private/hydro_vars.f90:828-834`).
+    if spyres_utils::is_bad(tau_surf) {
+        println!("{}", fmt1("s% tau_factor", &[model.controls.tau_factor]));
+        println!("{}", fmt1("s% tau_base", &[model.tau_base]));
+        println!("{}", fmt1("tau_surf", &[tau_surf]));
+        return Err(StarError::InvalidInput(format!(
+            "mesa_error: bad tau_surf in get_surf_PT: tau_factor={}, \
+             tau_base={}, tau_surf={tau_surf} \
+             (star/private/hydro_vars.f90:828-834)",
+            model.controls.tau_factor, model.tau_base
+        )));
+    }
+
+    if !(need_atm_psurf || need_atm_tsurf) {
         // Special-case boundary condition (`hydro_vars.f90:839-853`): the
         // start-of-step cell-1 values, with zero partials.
         let mut ln_p = model.ln_peos_start[0];
-        if !ln_p.is_finite() {
+        if spyres_utils::is_bad(ln_p) {
             ln_p = 0.0;
         }
-        let t_surf = spyres_math::exp(model.ln_t_start[0]);
-        model.surf_pt = SurfPt {
+        let t_surf = model.aux.t_start[0];
+        return Ok(SurfPt {
             ln_t: spyres_math::log(t_surf),
             ln_p,
             ..SurfPt::default()
-        };
-        return Ok(());
+        });
     }
 
+    // The trivial `fixed_*` atmospheres first, then everything else
+    // through `get_atm_PT` (`star/private/hydro_vars.f90:862-987`).
     let atm_option = model.controls.atm_option;
-    model.surf_pt = match atm_option {
-        AtmOption::Table => {
-            get_table(model, l_surf, r_surf, m_surf, cgrav, teff)?
-        }
-        AtmOption::IrradiatedGrey => eval_irradiated_surf(model)?,
-        AtmOption::TTau => eval_grey_t_tau_surf(
-            model, tau_surf, l_surf, r_surf, m_surf, cgrav, teff,
-        )?,
-        AtmOption::FixedTeff
-        | AtmOption::FixedTsurf
-        | AtmOption::FixedPsurf
-        | AtmOption::FixedPsurfAndTsurf => {
-            fixed_atm_surf_pt(model, atm_option, tau_surf, l_surf, r_surf)?
-        }
+    let mut sp = if atm_option.is_fixed() {
+        fixed_atm_surf_pt(
+            model,
+            atm_option,
+            tau_surf,
+            l_surf,
+            r_surf,
+            skip_partials,
+        )?
+    } else {
+        get_atm_pt(
+            model,
+            tau_surf,
+            l_surf,
+            r_surf,
+            m_surf,
+            cgrav,
+            skip_partials,
+            teff,
+        )
+        .inspect_err(|_| {
+            if model.controls.output.report_ierr {
+                println!("{}", fmt1("tau_surf", &[tau_surf]));
+                println!("{}", fmt1("L_surf", &[l_surf]));
+                println!("{}", fmt1("R_surf", &[r_surf]));
+                println!("{}", fmt1("Teff", &[teff]));
+                println!("{}", fmt1("s% m(1)", &[m_surf]));
+                println!("{}", fmt1("s% cgrav(1)", &[cgrav]));
+                println!(" failed in get_atm_PT");
+            }
+        })?
     };
     // `if using fixed surface, calculate Pextra`
     // (`star/private/hydro_vars.f90:988-1013`).
     if atm_option.is_fixed() && model.controls.pextra_factor != 0.0 {
         let kap_surf = model.opacity[0];
-        let sp = &mut model.surf_pt;
         let p_surf_atm = spyres_math::exp(sp.ln_p);
         let pextra = model.controls.pextra_factor
             * (kap_surf / tau_surf)
@@ -543,39 +589,123 @@ pub fn get_surf_pt(model: &mut StarModel, teff: f64) -> Result<(), StarError> {
         let p_surf = p_surf_atm + pextra;
         if p_surf < 1e-50 {
             sp.ln_p = -50.0 * LN10;
-            sp.dlnp_dl = 0.0;
-            sp.dlnp_dlnr = 0.0;
-            sp.dlnp_dlnm = 0.0;
-            sp.dlnp_dlnkap = 0.0;
+            if !skip_partials {
+                sp.dlnp_dl = 0.0;
+                sp.dlnp_dlnr = 0.0;
+                sp.dlnp_dlnm = 0.0;
+                sp.dlnp_dlnkap = 0.0;
+            }
         } else {
             sp.ln_p = spyres_math::log(p_surf);
-            sp.dlnp_dl = sp.dlnp_dl * p_surf_atm / p_surf;
-            sp.dlnp_dlnr = sp.dlnp_dlnr * p_surf_atm / p_surf;
-            sp.dlnp_dlnm = sp.dlnp_dlnm * p_surf_atm / p_surf;
-            sp.dlnp_dlnkap = sp.dlnp_dlnkap * p_surf_atm / p_surf;
+            if !skip_partials {
+                sp.dlnp_dl = sp.dlnp_dl * p_surf_atm / p_surf;
+                sp.dlnp_dlnr = sp.dlnp_dlnr * p_surf_atm / p_surf;
+                sp.dlnp_dlnm = sp.dlnp_dlnm * p_surf_atm / p_surf;
+                sp.dlnp_dlnkap = sp.dlnp_dlnkap * p_surf_atm / p_surf;
+            }
         }
     }
-    if spyres_utils::is_bad(model.surf_pt.ln_t)
-        || spyres_utils::is_bad(model.surf_pt.ln_p)
-    {
-        // `if (len_trim(s% retry_message) == 0) s% retry_message = ...`
-        // (`star/private/hydro_vars.f90:1018-1027`).
-        if model.retry_message.trim_end().is_empty() {
-            model.retry_message = String::from("bad logT surf or logP surf");
-        }
-        let msg = format!(
-            "bad surf PT in get_surf_PT: lnT={}, lnP={}",
-            model.surf_pt.ln_t, model.surf_pt.ln_p
+    Ok(sp)
+}
+
+/// The output check of `get_surf_PT`
+/// (`star/private/hydro_vars.f90:1018-1027`): a bad `lnT_surf` or
+/// `lnP_surf` sets `retry_message` if it is empty, writes the values and
+/// `atm_option`, and fails (a `mesa_error` with `stop_for_bad_nums`).
+///
+/// # Errors
+/// [`StarError::MicrophysicsError`] for bad outputs, the fatal bad-number
+/// error with `stop_for_bad_nums`.
+pub fn check_surf_pt_outputs(
+    model: &mut StarModel,
+    sp: &SurfPt,
+) -> Result<(), StarError> {
+    if !(spyres_utils::is_bad(sp.ln_t) || spyres_utils::is_bad(sp.ln_p)) {
+        return Ok(());
+    }
+    if model.retry_message.trim_end().is_empty() {
+        model.retry_message = String::from("bad logT surf or logP surf");
+    }
+    println!("{}", fmt1("bad outputs in get_surf_PT", &[]));
+    println!("{}", fmt1("lnT_surf", &[sp.ln_t]));
+    println!("{}", fmt1("lnP_surf", &[sp.ln_p]));
+    let atm_option = model.controls.atm_option.as_str();
+    println!(" atm_option = {atm_option}");
+    let msg = format!(
+        "bad surf PT in get_surf_PT: lnT={}, lnP={}",
+        sp.ln_t, sp.ln_p
+    );
+    if model.controls.stop_for_bad_nums {
+        return Err(crate::solver::support::fatal_bad_num_error(
+            "get_surf_PT",
+            msg,
+        ));
+    }
+    Err(StarError::MicrophysicsError(msg))
+}
+
+/// `get_atm_PT` (`star/private/atm_support.f90:37-108`): the surface
+/// $(\ln T, \ln P)$ and partials of the atmosphere `atm_option` selects, at
+/// `tau_surf`, `L`, `R`, `M`, `cgrav` and `Teff`.
+///
+/// # Errors
+/// A bad `tau_surf` writes it and returns `ierr = -1` (`:62-67`); otherwise
+/// the error of `get_T_tau`, `get_table` or `get_irradiated`.
+#[allow(clippy::too_many_arguments)]
+pub fn get_atm_pt(
+    model: &mut StarModel,
+    tau_surf: f64,
+    l: f64,
+    r: f64,
+    m: f64,
+    cgrav: f64,
+    skip_partials: bool,
+    teff: f64,
+) -> Result<SurfPt, StarError> {
+    if spyres_utils::is_bad(tau_surf) {
+        println!(
+            " tau_surf{}",
+            spyres_mtx::fortran_io::list_directed_real(tau_surf)
         );
-        if model.controls.stop_for_bad_nums {
-            return Err(crate::solver::support::fatal_bad_num_error(
-                "get_surf_PT",
-                msg,
-            ));
-        }
-        return Err(StarError::MicrophysicsError(msg));
+        return Err(StarError::MicrophysicsError(format!(
+            "get_atm_PT: bad tau_surf {tau_surf} \
+             (star/private/atm_support.f90:62-67)"
+        )));
     }
-    Ok(())
+    match model.controls.atm_option {
+        AtmOption::TTau => eval_grey_t_tau_surf(
+            model,
+            tau_surf,
+            l,
+            r,
+            m,
+            cgrav,
+            skip_partials,
+            teff,
+        ),
+        AtmOption::Table => {
+            get_table(model, skip_partials, l, r, m, cgrav, teff)
+        }
+        AtmOption::IrradiatedGrey => {
+            eval_irradiated_surf(model, skip_partials, l, r, m, cgrav)
+        }
+        // `case default: call get_legacy`, which writes 'Unknown value for
+        // atm_option' and stops (`star/private/atm_support.f90:96-102,
+        // 984-994`).
+        AtmOption::FixedTeff
+        | AtmOption::FixedTsurf
+        | AtmOption::FixedPsurf
+        | AtmOption::FixedPsurfAndTsurf => {
+            println!(
+                " Unknown value for atm_option: {}",
+                model.controls.atm_option.as_str()
+            );
+            Err(StarError::InvalidInput(String::from(
+                "mesa_error: Please amend your inlist file to correct this \
+                 problem (get_legacy, star/private/atm_support.f90:984-994)",
+            )))
+        }
+    }
 }
 
 /// The trivial-atmosphere branches of `get_surf_PT`
@@ -594,6 +724,7 @@ fn fixed_atm_surf_pt(
     tau_surf: f64,
     l_surf: f64,
     r_surf: f64,
+    skip_partials: bool,
 ) -> Result<SurfPt, StarError> {
     use spyres_math::{log, pow, safe_log};
     let misc = &model.controls.misc;
@@ -644,8 +775,10 @@ fn fixed_atm_surf_pt(
                     3e0 / 4e0 * pow(teff, 4.0) * (tau_surf + 2.0 / 3.0);
                 let t_surf = pow(t_surf4, 0.25);
                 sp.ln_t = log(t_surf);
-                sp.dlnt_dlnr = -0.5;
-                sp.dlnt_dl = 1.0 / (4.0 * l_surf);
+                if !skip_partials {
+                    sp.dlnt_dlnr = -0.5;
+                    sp.dlnt_dl = 1.0 / (4.0 * l_surf);
+                }
             }
         }
         AtmOption::FixedPsurfAndTsurf => {
@@ -682,6 +815,7 @@ fn fixed_atm_surf_pt(
 /// `L < 0` or a failing table or `T_tau` evaluation.
 pub fn get_table(
     model: &mut StarModel,
+    skip_partials: bool,
     l: f64,
     r: f64,
     m: f64,
@@ -734,7 +868,7 @@ pub fn get_table(
     let b = if beta == 0.0 {
         SurfPt::default()
     } else {
-        let out = eval_table(l, r, m, cgrav, table_id, z, false, teff)
+        let out = eval_table(l, r, m, cgrav, table_id, z, skip_partials, teff)
             .map_err(|e| {
                 StarError::MicrophysicsError(format!(
                     "Call to atm_eval_table failed in get_table: {e}"
@@ -749,7 +883,16 @@ pub fn get_table(
         match model.controls.atm_off_table_option.trim_end() {
             "T_tau" => {
                 let tau = model.tau_base;
-                eval_grey_t_tau_surf(model, tau, l, r, m, cgrav, teff)?
+                eval_grey_t_tau_surf(
+                    model,
+                    tau,
+                    l,
+                    r,
+                    m,
+                    cgrav,
+                    skip_partials,
+                    teff,
+                )?
             }
             "" => {
                 // `atm_support.f90:623-627` calls `mesa_error` + `stop` rather
@@ -769,10 +912,20 @@ pub fn get_table(
             }
         }
     };
-    // `atm_support.f90:654-668`: values and raw partials blended separately.
+    // `atm_support.f90:654-668`: values and raw partials blended separately;
+    // with `skip_partials` the partials are not set.
+    let ln_t = alfa * a.ln_t + beta * b.ln_t;
+    let ln_p = alfa * a.ln_p + beta * b.ln_p;
+    if skip_partials {
+        return Ok(SurfPt {
+            ln_t,
+            ln_p,
+            ..SurfPt::default()
+        });
+    }
     Ok(SurfPt {
-        ln_t: alfa * a.ln_t + beta * b.ln_t,
-        ln_p: alfa * a.ln_p + beta * b.ln_p,
+        ln_t,
+        ln_p,
         dlnt_dl: alfa * a.dlnt_dl + beta * b.dlnt_dl,
         dlnt_dlnr: alfa * a.dlnt_dlnr + beta * b.dlnt_dlnr,
         dlnt_dlnm: alfa * a.dlnt_dlnm + beta * b.dlnt_dlnm,
@@ -891,9 +1044,11 @@ pub fn atm_eos_proc(
 }
 
 /// The installed `other_kap_get` routine and the star it is called for,
-/// which `kap_proc` uses in place of `kap_get` when `use_other_kap` is set
-/// (`get_kap` with `k = 0`, `star/private/atm_support.f90:1262-1266`,
-/// `star/private/kap_support.f90:481-487`).
+/// which the FGONG `build_atm` opacity path (`crate::pulse::fgong`) uses in
+/// place of `kap_get` when `use_other_kap` is set (`get_kap` with `k = 0`,
+/// `star/private/atm_support.f90:1262-1266`,
+/// `star/private/kap_support.f90:481-487`). [`atm_kap_proc`] reads the hook
+/// from the model itself.
 #[derive(Clone, Copy)]
 pub struct AtmOtherKap<'a> {
     /// `s% other_kap_get`.
@@ -909,9 +1064,9 @@ impl std::fmt::Debug for AtmOtherKap<'_> {
 }
 
 impl<'a> AtmOtherKap<'a> {
-    /// The hook to pass to [`atm_kap_proc`]: `None` unless `use_other_kap`
-    /// is set and a hook is installed. With `use_other_kap` and no hook,
-    /// [`atm_kap_proc`] fails at the opacity call, as upstream's
+    /// The hook for the FGONG `build_atm` path: `None` unless
+    /// `use_other_kap` is set and a hook is installed. With `use_other_kap`
+    /// and no hook, that path fails at the opacity call, as upstream's
     /// `null_other_kap_get` does (`star/other/other_kap.f90:70-71`), so the
     /// paths that never reach it (`use_simple_es_for_kap`, `'fixed'`) run.
     #[must_use]
@@ -966,60 +1121,194 @@ impl<'a> AtmOtherKap<'a> {
     }
 }
 
-/// Atmosphere opacity callback matching `kap_proc` in `star/private/atm_support.f90:1240-1287`.
-///
-/// With `use_other_kap`, `other_kap` is the installed hook
-/// ([`AtmOtherKap::for_model`]), called in place of `kap_get`.
+/// Atmosphere opacity callback, `kap_proc` (`star/private/atm_support.f90:
+/// 1240-1287`): `get_kap` at `k = 0` on the outer cell's `s% xa(:,1)` and
+/// `s% zbar(1)` (`star/private/kap_support.f90:204-524`), then the
+/// `kap <= 0 .or. is_bad(kap)` check (`:1275-1283`). Unlike
+/// `do_kap_for_cell`, upstream applies no `opacity_factor`, `opacity_max`
+/// or `opacity_min` here (`star/private/micro.f90:622-652` is the cell path
+/// only).
 ///
 /// # Errors
-/// Returns [`AtmError`] if opacity lookup or the `other_kap_get` hook fails,
-/// or if `use_other_kap` is set and `other_kap` is `None`.
-#[allow(clippy::too_many_arguments)]
+/// Returns [`AtmError`] for an `ierr` of `get_kap` or a bad opacity.
 pub fn atm_kap_proc(
-    controls: &StarControls,
-    kap_config: &KapConfig,
+    model: &StarModel,
     chem: &RspChemCache,
     ln_rho: f64,
     ln_t: f64,
     eos_res: &AtmEosCallbackResult,
-    other_kap: Option<AtmOtherKap<'_>>,
     context: &'static str,
 ) -> Result<AtmKapCallbackResult, AtmError> {
     let log_rho = ln_rho / LN10;
     let log_t = ln_t / LN10;
-    // `kap_proc` returns `get_kap` unchanged: `opacity_factor`,
-    // `opacity_max` and `opacity_min` act only on the cell opacities in
-    // `do_kap_for_cell` (`star/private/micro.f90:622-652`).
-    let (kap, dlnkap_dln_rho, dlnkap_dln_t) = if controls.use_simple_es_for_kap
-    {
-        (0.2 * (1.0 + chem.x), 0.0, 0.0)
-    } else if let Err(e) =
-        // `get_kap` with `k = 0` (`star/private/atm_support.f90:1263`,
-        // `star/private/kap_support.f90:309-444`).
-        crate::micro::op_mono::check_get_kap_op_mono(
-            &controls.op_mono,
-            0,
-            log_t,
-        )
-    {
+    let (kap, dlnkap_dln_rho, dlnkap_dln_t) =
+        atm_get_kap(model, chem, log_rho, log_t, eos_res).map_err(|e| {
+            AtmError::CallbackError {
+                context,
+                detail: format!("Call to get_kap failed in kap_proc: {e}"),
+            }
+        })?;
+    if kap <= 0.0 || spyres_utils::is_bad(kap) {
         return Err(AtmError::CallbackError {
             context,
-            detail: e.to_string(),
+            detail: format!(
+                "bad kap {kap} at logRho={log_rho}, logT={log_t} \
+                 (star/private/atm_support.f90:1275-1283)"
+            ),
         });
-    } else if controls.use_other_kap {
-        // `star/private/kap_support.f90:481-487`.
-        let Some(hook) = other_kap else {
-            return Err(AtmError::CallbackError {
-                context,
-                detail: String::from(
-                    crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR,
-                ),
-            });
+    }
+    Ok(AtmKapCallbackResult {
+        kap,
+        dlnkap_dln_rho,
+        dlnkap_dln_t,
+    })
+}
+
+/// `get_kap(s, 0, s% zbar(1), s% xa(:,1), ...)`
+/// (`star/private/kap_support.f90:204-524`), returning
+/// `(kap, dlnkap_dlnRho, dlnkap_dlnT)`. The OP mono part takes the `zbar`
+/// argument, `s% zbar(1)`; `kap_get` recomputes `zbar` from `xa(:,1)`
+/// (`kap/public/kap_lib.f90:207-209`), which `chem` holds.
+fn atm_get_kap(
+    model: &StarModel,
+    chem: &RspChemCache,
+    log_rho: f64,
+    log_t: f64,
+    eos_res: &AtmEosCallbackResult,
+) -> Result<(f64, f64, f64), StarError> {
+    use crate::micro::op_mono::{self as om, OpMonoKap};
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+    let xa = model.cell_xa(0);
+    let zbar = model.zbar[0];
+    // `star/private/kap_support.f90:274-288`: `xc`, `xn`, `xo`, `xne` with `eps = 1d-6`.
+    let (mut xc, mut xn, mut xo, mut xne) = (0.0, 0.0, 0.0, 0.0);
+    // `get_XYZ` (`star/private/star_utils.f90:2029-2043`).
+    let (mut xh, mut xhe) = (0.0, 0.0);
+    for (&cid, &xj) in model.chem_id.iter().zip(xa.iter()) {
+        let Some(n) = catalog.get_by_id(cid) else {
+            continue;
         };
-        hook.get(&chem.chem_id, &chem.xa, log_rho, log_t, eos_res, context)?
+        match n.z {
+            6 => xc += xj,
+            7 => xn += xj,
+            8 => xo += xj,
+            10 => xne += xj,
+            _ => {}
+        }
+        if n.z == 1 && (n.z_plus_n == 1 || n.z_plus_n == 2) {
+            xh += xj;
+        } else if n.z == 2 && (n.z_plus_n == 3 || n.z_plus_n == 4) {
+            xhe += xj;
+        }
+    }
+    const EPS: f64 = 1.0e-6;
+    if [xc, xn, xo, xne]
+        .iter()
+        .any(|v| !(-EPS..=1.0 + EPS).contains(v))
+    {
+        return Err(StarError::MicrophysicsError(format!(
+            "get_kap: bad mass fraction at k = 0 (xc={xc}, xn={xn}, \
+             xo={xo}, xne={xne}; star/private/kap_support.f90:276-288)"
+        )));
+    }
+    use spyres_autodiff::{f_max_mesa, f_min_mesa};
+    let xh = f_min_mesa(f_max_mesa(xh, 0.0), 1.0);
+    let xhe = f_min_mesa(f_max_mesa(xhe, 0.0), 1.0);
+    let z = f_min_mesa(f_max_mesa(1.0 - (xh + xhe), 0.0), 1.0);
+    if xh < 0.0 || xhe < 0.0 || z < 0.0 {
+        return Err(StarError::MicrophysicsError(format!(
+            "get_kap: negative mass fraction at k = 0 (xh={xh}, xhe={xhe}, \
+             Z={z}; star/private/kap_support.f90:290-300)"
+        )));
+    }
+    // `star/private/kap_support.f90:302-307`.
+    if model.controls.use_simple_es_for_kap {
+        return Ok((0.2 * (1.0 + xh), 0.0, 0.0));
+    }
+    // `star/private/kap_support.f90:309-466`: the OP mono part, `'mombarg'` giving
+    // `beta = 0` at `k < 2`.
+    let op_mono = &model.controls.op_mono;
+    let active = om::op_mono_may_be_active(op_mono);
+    // `s% op_mono_factors`, filled by the cell opacities of the same
+    // `set_vars` before the surface boundary condition
+    // (`crate::micro::other_hooks::op_mono_factors`).
+    let factors = if op_mono.is_hu() && active {
+        match &model.aux.op_mono_factors {
+            Some(f) if f.chem_id == model.chem_id => f.factors.clone(),
+            _ => {
+                return Err(StarError::InvalidInput(String::from(
+                    "get_kap at k = 0: s% op_mono_factors not set for the \
+                     current net (star/private/net.f90:676-683)",
+                )))
+            }
+        }
     } else {
-        let ko = get_kap_results(
-            kap_config,
+        Vec::new()
+    };
+    let (species, z_and_a) = if active {
+        (
+            om::species_names_and_weights(&model.chem_id)?,
+            om::species_z_and_a(&model.chem_id)?,
+        )
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let op_mono_kap = om::get_kap_op_mono(
+        op_mono,
+        &model.kap_config,
+        &om::OpMonoCell {
+            k: 0,
+            log_rho,
+            log_t,
+            zbar,
+            xa,
+            species: &species,
+            z_and_a: &z_and_a,
+            factors: &factors,
+            use_other_kap: model.controls.use_other_kap,
+        },
+    )?;
+    if let OpMonoKap::OpMono {
+        kap,
+        dlnkap_dlnd,
+        dlnkap_dlnt,
+    } = op_mono_kap
+    {
+        return Ok((kap, dlnkap_dlnd, dlnkap_dlnt));
+    }
+    // `star/private/kap_support.f90:473-494`: `other_kap_get` or `kap_get`.
+    let (kap, dlnkap_dlnd, dlnkap_dlnt) = if model.controls.use_other_kap {
+        let hook = model.aux.other_kap_get.clone().ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR,
+            ))
+        })?;
+        let args = crate::micro::other_hooks::OtherKapGetArgs {
+            model,
+            k: 0,
+            kap_config: &model.kap_config,
+            chem_id: &model.chem_id,
+            xa,
+            log10_rho: log_rho,
+            log10_t: log_t,
+            lnfree_e: eos_res.res[I_LN_FREE_E],
+            d_lnfree_e_dlnrho: eos_res.dres_dln_rho[I_LN_FREE_E],
+            d_lnfree_e_dlnt: eos_res.dres_dln_t[I_LN_FREE_E],
+            eta: eos_res.res[I_ETA],
+            d_eta_dlnrho: eos_res.dres_dln_rho[I_ETA],
+            d_eta_dlnt: eos_res.dres_dln_t[I_ETA],
+        };
+        let out = hook.0.other_kap_get(&args).map_err(|e| {
+            StarError::MicrophysicsError(format!(
+                "other_kap_get failed at k = 0: {e}"
+            ))
+        })?;
+        (out.kap, out.dlnkap_dlnrho, out.dlnkap_dlnt)
+    } else {
+        // `kap_get` recomputes `X`, `Z`, `zbar` and `xc`, `xn`, `xo`, `xne`
+        // from `xa` (`kap/public/kap_lib.f90:207-226`).
+        let out = get_kap_results(
+            &model.kap_config,
             chem.zbar,
             chem.x,
             chem.z,
@@ -1036,25 +1325,18 @@ pub fn atm_kap_proc(
             eos_res.dres_dln_rho[I_ETA],
             eos_res.dres_dln_t[I_ETA],
         )
-        .map_err(|e| AtmError::CallbackError {
-            context,
-            detail: e.to_string(),
+        .map_err(|e| {
+            StarError::MicrophysicsError(format!(
+                "get_kap_results failed at k = 0: {e}"
+            ))
         })?;
-        (ko.kap, ko.dlnkap_dln_rho, ko.dlnkap_dln_t)
+        (out.kap, out.dlnkap_dln_rho, out.dlnkap_dln_t)
     };
-    // `star/private/atm_support.f90:1274-1281`.
-    if !(kap.is_finite() && kap > 0.0) {
-        return Err(AtmError::CallbackError {
-            context,
-            detail: format!(
-                "bad opacity {kap} at logRho={log_rho}, logT={log_t}"
-            ),
-        });
-    }
-    Ok(AtmKapCallbackResult {
-        kap,
-        dlnkap_dln_rho,
-        dlnkap_dln_t,
+    // `star/private/kap_support.f90:499-523`: blend with OP mono.
+    Ok(if let OpMonoKap::Blend { beta, lnkap_op } = op_mono_kap {
+        om::blend_op_mono(beta, lnkap_op, kap, dlnkap_dlnd, dlnkap_dlnt)
+    } else {
+        (kap, dlnkap_dlnd, dlnkap_dlnt)
     })
 }
 
@@ -1079,6 +1361,19 @@ fn unused_kap_proc(
     })
 }
 
+/// The `L < 0` exit of `get_T_tau` and `get_irradiated`
+/// (`star/private/atm_support.f90:251-259, 775-785`): sets `retry_message`
+/// and, with `report_ierr`, writes `<what>`, `model_number` and `L` in
+/// format `2`; `ierr = -1`.
+fn l_negative_error(model: &mut StarModel, what: &str, l: f64) -> StarError {
+    model.retry_message = String::from(what);
+    if model.controls.output.report_ierr {
+        let n = i64::try_from(model.model_number).unwrap_or(i64::MAX);
+        println!("{}", fmt2(&what.replace(" -- ", ": "), n, &[l]));
+    }
+    StarError::MicrophysicsError(String::from(what))
+}
+
 /// Evaluates surface $(P_{\mathrm{surf}}, T_{\mathrm{surf}})$ and partials for
 /// `atm_option = 'irradiated_grey'`, updating `model.tau_base` and
 /// `model.controls.tau_factor` (`get_atm_tau_base` and `get_irradiated` in
@@ -1086,6 +1381,11 @@ fn unused_kap_proc(
 /// and `star/private/hydro_eqns.f90:922-966`).
 pub fn eval_irradiated_surf(
     model: &mut StarModel,
+    skip_partials: bool,
+    l_surf: f64,
+    r_surf: f64,
+    m_surf: f64,
+    cgrav: f64,
 ) -> Result<SurfPt, StarError> {
     let c = &model.controls;
     let t_eq = c.atm_irradiated_t_eq;
@@ -1097,10 +1397,6 @@ pub fn eval_irradiated_surf(
 
     // Upstream checks none of these controls before `atm_eval_irradiated`
     // (`star/private/atm_support.f90:769-823`).
-    let l_surf = model.lum[0];
-    let r_surf = model.r[0];
-    let m_surf = model.m[0];
-    let cgrav = model.cgrav[0];
 
     // `if (s% solver_iter > 0) kap_for_atm = s% opacity_start(1)`
     // (`star/private/atm_support.f90:769-773`).
@@ -1109,11 +1405,9 @@ pub fn eval_irradiated_surf(
     } else {
         model.opacity[0]
     };
-    // `star/private/atm_support.f90:775-783`.
+    // `star/private/atm_support.f90:775-785`.
     if l_surf < 0.0 {
-        return Err(StarError::MicrophysicsError(String::from(
-            "get_irradiated: L <= 0",
-        )));
+        return Err(l_negative_error(model, "get_irradiated: L <= 0", l_surf));
     }
 
     let irr_out = match c.atm_irradiated_opacity {
@@ -1132,7 +1426,7 @@ pub fn eval_irradiated_surf(
                 unused_kap_proc,
                 errtol,
                 0,
-                false,
+                skip_partials,
             )
             .map_err(|e| {
                 StarError::MicrophysicsError(format!(
@@ -1159,17 +1453,14 @@ pub fn eval_irradiated_surf(
                     "eval_irradiated_surf::eos_proc",
                 )
             };
-            let other_kap = AtmOtherKap::for_model(model);
             let kap_cb =
                 |ln_rho: f64, ln_t: f64, eos_res: &AtmEosCallbackResult| {
                     atm_kap_proc(
-                        &model.controls,
-                        &model.kap_config,
+                        model,
                         &chem,
                         ln_rho,
                         ln_t,
                         eos_res,
-                        other_kap,
                         "eval_irradiated_surf::kap_proc",
                     )
                 };
@@ -1187,7 +1478,7 @@ pub fn eval_irradiated_surf(
                 kap_cb,
                 errtol,
                 max_iters,
-                false,
+                skip_partials,
             )
             .map_err(|e| {
                 StarError::MicrophysicsError(format!(
@@ -1223,20 +1514,20 @@ pub fn eval_irradiated_surf(
 /// `star/private/atm_support.f90:218-392, 1176-1287`).
 #[allow(clippy::too_many_arguments)]
 pub fn eval_grey_t_tau_surf(
-    model: &StarModel,
+    model: &mut StarModel,
     tau_surf: f64,
     l_surf: f64,
     r_surf: f64,
     m_surf: f64,
     cgrav: f64,
+    skip_partials: bool,
     teff: f64,
 ) -> Result<SurfPt, StarError> {
-    // `star/private/atm_support.f90:251-258`.
+    // `star/private/atm_support.f90:251-259`.
     if l_surf < 0.0 {
-        return Err(StarError::MicrophysicsError(String::from(
-            "get_T_tau -- L <= 0",
-        )));
+        return Err(l_negative_error(model, "get_T_tau -- L <= 0", l_surf));
     }
+    let model: &StarModel = model;
     let relation_id = model.controls.atm_t_tau_relation.id();
     let errtol = model.controls.atm_t_tau_errtol;
 
@@ -1256,7 +1547,7 @@ pub fn eval_grey_t_tau_surf(
             unused_kap_proc,
             errtol,
             0,
-            false,
+            skip_partials,
             teff,
         )
         .map_err(|e| {
@@ -1282,19 +1573,16 @@ pub fn eval_grey_t_tau_surf(
                 "eval_grey_t_tau_surf::eos_proc",
             )
         };
-    let other_kap = AtmOtherKap::for_model(model);
     let kap_cb = |ln_rho: f64,
                   ln_t: f64,
                   eos_res: &AtmEosCallbackResult|
      -> Result<AtmKapCallbackResult, AtmError> {
         atm_kap_proc(
-            &model.controls,
-            &model.kap_config,
+            model,
             &chem,
             ln_rho,
             ln_t,
             eos_res,
-            other_kap,
             "eval_grey_t_tau_surf::kap_proc",
         )
     };
@@ -1322,7 +1610,7 @@ pub fn eval_grey_t_tau_surf(
                 kap_cb,
                 errtol,
                 model.controls.atm_t_tau_max_iters,
-                false,
+                skip_partials,
                 teff,
             )
             .map_err(|e| {
@@ -1342,7 +1630,7 @@ pub fn eval_grey_t_tau_surf(
             kap_cb,
             errtol,
             model.controls.atm_t_tau_max_steps,
-            false,
+            skip_partials,
             teff,
         )
         .map_err(|e| {

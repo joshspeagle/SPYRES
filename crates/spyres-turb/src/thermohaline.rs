@@ -302,12 +302,18 @@ pub fn get_diff_coeffs(
         let acx = species.chem_a / (1.0 + species.chem_a);
         let acy = 4.0 * species.chem_a / (4.0 + species.chem_a);
         let sqrt5 = spyres_math::f_sqrt_mesa(5.0);
+        // `turb/private/thermohaline.f90:133`: `sqrt5*rho*chemZ*chemZ` is
+        // evaluated left to right, `((sqrt5*rho)*chemZ)*chemZ`
+        // (`thermohaline.o` `get_d_thermohaline+0xc62..0xc86`).
         spyres_math::f_div_mesa(
             spyres_math::f_div_mesa(
                 spyres_math::f_mul_mesa(2.0 * b_coeff, pow(t, 2.5)),
                 spyres_math::f_mul_mesa(
-                    spyres_math::f_mul_mesa(sqrt5, rho),
-                    spyres_math::f_mul_mesa(species.chem_z, species.chem_z),
+                    spyres_math::f_mul_mesa(
+                        spyres_math::f_mul_mesa(sqrt5, rho),
+                        species.chem_z,
+                    ),
+                    species.chem_z,
                 ),
             ),
             spyres_math::f_add_mesa(

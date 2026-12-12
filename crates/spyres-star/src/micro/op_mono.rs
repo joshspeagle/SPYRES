@@ -315,7 +315,8 @@ pub fn op_mono_beta_for_cell(
 /// and then overwrites it with `frac% val`, where the `auto_diff` local
 /// `frac` was never assigned (`:128-133`). A derived-type component is not
 /// initialised by `-finit-real=snan`, so there is no defined value to
-/// reproduce and SPYRES returns an explicit error (`#169`).
+/// reproduce and SPYRES returns an explicit error (`#169`, deferred
+/// `#1687`).
 ///
 /// # Errors
 /// As [`frac_op_mono`], and [`StarError::InvalidInput`] for the unset read
@@ -330,7 +331,7 @@ pub fn fraction_of_op_mono(
             "fraction_of_op_mono at cell {k}: op_mono_method = 'mombarg' \
              with k < 2 returns frac% val of the auto_diff local frac, \
              which upstream never sets (star/private/kap_support.f90:128-133, \
-             #169)"
+             #169, #1687)"
         )));
     }
     Ok(frac_op_mono(c, model.ln_t[k - 1] / LN10)?.val)
