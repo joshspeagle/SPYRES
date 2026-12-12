@@ -56,10 +56,10 @@ class CepheidBlueLoopStarExtras:
                 `store_extra_info`, when upstream's integers are unset.
         """
         if self._stored_iwork is None:
+            # star/test_suite/5M_cepheid_blue_loop/src/run_star_extras.f90:214
             raise RuntimeError(
                 "5M_cepheid_blue_loop: s% extra_iwork read before "
-                "store_extra_info set it (star/test_suite/5M_cepheid_blue_loop/"
-                "src/run_star_extras.f90:214)"
+                "store_extra_info set it"
             )
         return list(self._stored_iwork)
 
