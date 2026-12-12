@@ -525,6 +525,7 @@ impl InlistBundle {
             &mut j.profile_model_number,
             "profile_model_number",
         )?;
+        map_strs!("star_job", sj, j, [stop_if_this_file_exists]);
         sj.try_bool_into(
             "star_job",
             &mut j.dump_missing_metals_into_heaviest,

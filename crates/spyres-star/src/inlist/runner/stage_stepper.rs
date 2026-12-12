@@ -365,6 +365,16 @@ impl<'a> StageStepper<'a> {
             }
             ExtrasDirective::KeepGoing => {}
         }
+        // `stop_is_requested(s)` at the top of `step_loop`
+        // (`star/job/run_star_support.f90:204-208`): `result = terminate`
+        // before any step.
+        if crate::init::run_star_support_extra::stop_is_requested(
+            model.model_number,
+            &model.job.stop_if_this_file_exists,
+            &self.bundle.case_dir,
+        ) {
+            return self.terminate_without_step(model, extras, logs_writer);
+        }
         // `other_cgrav` and `other_alpha_mlt` run from the installed
         // `model.aux` handles inside `set_hydro_vars` (`set_cgrav`,
         // `star/private/hydro_vars.f90:525,763-776`; `other_alpha_mlt`,
@@ -454,12 +464,7 @@ impl<'a> StageStepper<'a> {
         // `after_step_loop` (`star/job/run_star_support.f90:689-692`):
         // reset `cumulative_energy_error` before `rel_run_E_err` checks,
         // `extras_finish_step`, and history/profile output.
-        if i64::try_from(model.model_number)
-            .is_ok_and(|m| m == model.job.set_cumulative_energy_error_at_step)
-        {
-            model.aux.cumulative_energy_error =
-                model.job.new_cumulative_energy_error;
-        }
+        set_cumulative_energy_error_at_step(model);
 
         let in_step_termination = model.aux.step_hist.termination_code.clone();
         // Upstream `after_step_loop` invokes `extras_finish_step` before
@@ -582,18 +587,7 @@ impl<'a> StageStepper<'a> {
                 self.last_default_photo_model = Some(model.model_number);
             }
         }
-        if let Some(rel_err) = rel_run_e_err_exceeds_warn_limit(model) {
-            eprintln!(
-                "WARNING: rel_run_E_err  {}  {:.16e}",
-                model.model_number, rel_err
-            );
-        }
-        if let Some(rel_err) = virial_thm_rel_err_exceeds_warn_limit(model) {
-            eprintln!(
-                "WARNING: virial_thm_rel_err  {}  {:.16e}",
-                model.model_number, rel_err
-            );
-        }
+        warn_run_errors(model);
         if will_terminate {
             return Ok(self.stop());
         }
@@ -607,6 +601,45 @@ impl<'a> StageStepper<'a> {
         // (`star/job/run_star_support.f90:262-263`).
         self.do_saves(model, extras, logs_writer)?;
         Ok(false)
+    }
+
+    /// `after_step_loop` with `result = terminate` and then
+    /// `terminate_normal_evolve_loop` when `step_loop` is left before a step
+    /// (`star/job/run_star_support.f90:230-258, 662-765, 768-845`): the
+    /// energy reset and warnings, `extras_finish_step` once more with its
+    /// result discarded, `star_pick_next_timestep`, the final profile and
+    /// history row through `star_finish_step`, and the termination saves at
+    /// the end of the run. No termination code is set.
+    ///
+    /// # Errors
+    /// As [`Self::step`].
+    fn terminate_without_step(
+        &mut self,
+        model: &mut StarModel,
+        extras: &mut dyn StarExtras,
+        logs_writer: Option<&mut StarLogsWriter>,
+    ) -> Result<bool, StarError> {
+        set_cumulative_energy_error_at_step(model);
+        warn_run_errors(model);
+        let _ = extras.extras_finish_step(model);
+        crate::evolve::evolve::pick_next_timestep_after_terminate(
+            model, extras,
+        )?;
+        model.aux.step_hist.need_to_update_history_now = true;
+        if let Some(lw) = logs_writer {
+            record_logs_step_with_extras(
+                lw,
+                model,
+                extras,
+                model.doing_first_model_of_run,
+                true,
+                true,
+            )?;
+            lw.update_photo_context(&mut self.photo_ctx)?;
+        }
+        model.doing_first_model_of_run = false;
+        self.set_termination_code(String::new(), false);
+        Ok(self.stop())
     }
 
     /// `do_saves` (`star/job/run_star_support.f90:1260-1298`): the model,
@@ -875,6 +908,41 @@ pub(super) fn run_inlist_stage_with_logs_inner(
     )?;
     while !stepper.step(model, extras, logs_writer.as_deref_mut())? {}
     stepper.finish(model, extras)
+}
+
+/// `set_cumulative_energy_error_at_step` in `after_step_loop`
+/// (`star/job/run_star_support.f90:689-692`): resets
+/// `cumulative_energy_error` with its `write(*,1)` line.
+fn set_cumulative_energy_error_at_step(model: &mut StarModel) {
+    if i64::try_from(model.model_number)
+        .is_ok_and(|m| m == model.job.set_cumulative_energy_error_at_step)
+    {
+        use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+        println!(
+            "{}{}",
+            a55("set_cumulative_energy_error"),
+            d26_16(model.job.new_cumulative_energy_error)
+        );
+        model.aux.cumulative_energy_error =
+            model.job.new_cumulative_energy_error;
+    }
+}
+
+/// The `rel_run_E_err` and `virial_thm_rel_err` warnings of
+/// `after_step_loop` (`star/job/run_star_support.f90:699-716`).
+fn warn_run_errors(model: &StarModel) {
+    if let Some(rel_err) = rel_run_e_err_exceeds_warn_limit(model) {
+        eprintln!(
+            "WARNING: rel_run_E_err  {}  {:.16e}",
+            model.model_number, rel_err
+        );
+    }
+    if let Some(rel_err) = virial_thm_rel_err_exceeds_warn_limit(model) {
+        eprintln!(
+            "WARNING: virial_thm_rel_err  {}  {:.16e}",
+            model.model_number, rel_err
+        );
+    }
 }
 
 /// `before_step_loop` from the per-step center removals to the reports

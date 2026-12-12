@@ -367,6 +367,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "special_weak_states_file",
     "special_weak_transitions_file",
     "steps_to_take_before_terminate",
+    "stop_if_this_file_exists",
     "timescale_for_relax_angular_momentum",
     "timescale_for_relax_composition",
     "timescale_for_relax_entropy",

@@ -1244,6 +1244,10 @@ pub struct StarJobControls {
     /// `do_saves`, `star/job/run_star_support.f90:1260-1298`).
     #[serde(default = "default_profile_model_number")]
     pub profile_model_number: i64,
+    /// `stop_if_this_file_exists` (`star/defaults/star_job.defaults:586`; read by
+    /// `stop_is_requested`, `star/job/run_star_support.f90:1137-1148`).
+    #[serde(default = "default_stop_if_this_file_exists")]
+    pub stop_if_this_file_exists: String,
     /// `min_q_for_remove_surface_by_v_surf_div_v_escape` (`star/defaults/star_job.defaults:2237-2301`; read by
     /// `do_remove_initial_surface` / `do_remove_surface`,
     /// `star/job/run_star_support.f90:3333-3564`).
@@ -1699,6 +1703,7 @@ impl Default for StarJobControls {
             d_opacity_factor: 0.1,
             save_pulse_data_for_model_number: -111,
             profile_model_number: -1111,
+            stop_if_this_file_exists: String::from("stop_if_this_file_exists"),
             min_q_for_remove_surface_by_v_surf_div_v_escape: 0.0,
             max_q_for_remove_surface_by_v_surf_div_v_escape: 1.0,
             remove_surface_at_cell_k: 0,
@@ -1867,4 +1872,8 @@ fn default_save_pulse_data_for_model_number() -> i64 {
 
 fn default_profile_model_number() -> i64 {
     -1111
+}
+
+fn default_stop_if_this_file_exists() -> String {
+    String::from("stop_if_this_file_exists")
 }

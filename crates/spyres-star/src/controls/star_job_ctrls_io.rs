@@ -426,8 +426,6 @@ pub struct StarJobUnwiredState {
     pub use_j_rot_flag_with_rotation: bool,
     /// MESA `&star_job` field `relax_angular_momentum_filename` (`star_job_controls.inc:255`).
     pub relax_angular_momentum_filename: String,
-    /// MESA `&star_job` field `stop_if_this_file_exists` (`star_job_controls.inc:271`).
-    pub stop_if_this_file_exists: String,
     /// MESA `&star_job` field `change_small_net` (`star_job_controls.inc:292`).
     pub change_small_net: bool,
     /// MESA `&star_job` field `change_initial_small_net` (`star_job_controls.inc:292`).
@@ -546,7 +544,6 @@ impl Default for StarJobUnwiredState {
             use_w_div_wc_flag_with_rotation: false,
             use_j_rot_flag_with_rotation: false,
             relax_angular_momentum_filename: String::new(),
-            stop_if_this_file_exists: String::from("stop_if_this_file_exists"),
             change_small_net: false,
             change_initial_small_net: false,
             new_small_net_name: String::new(),
@@ -2443,7 +2440,7 @@ pub fn set_star_job_controls_for_writing(
     nml.steps_to_take_before_terminate =
         job.steps_to_take_before_terminate as i64; // star_job_ctrls_io.f90:1541
     nml.stop_if_this_file_exists
-        .clone_from(&unwired.stop_if_this_file_exists); // star_job_ctrls_io.f90:1542
+        .clone_from(&job.stop_if_this_file_exists); // star_job_ctrls_io.f90:1542
     nml.set_initial_age = job.set_initial_age; // star_job_ctrls_io.f90:1543
     nml.initial_age = job.initial_age; // star_job_ctrls_io.f90:1544
     nml.set_initial_model_number = job.set_initial_model_number; // star_job_ctrls_io.f90:1545
@@ -6970,7 +6967,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.stop_if_this_file_exists.clone_from(&val);
-            unwired.stop_if_this_file_exists = val;
+            job.stop_if_this_file_exists = val;
         }
         "set_initial_age" => {
             reject_scalar_subscript(assign, "star_job")?;

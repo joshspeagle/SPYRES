@@ -796,3 +796,22 @@ fn test_do_saves_writes_the_model_for_save_model_number() {
         .expect("do_saves");
     assert!(!tmp.root.join("other.mod").exists());
 }
+
+#[test]
+fn test_stop_file_ends_the_run_before_a_step() {
+    // `stop_is_requested` on a multiple of 100 with the file present:
+    // `result = terminate` before `star_evolve_step`, and no termination
+    // code (`star/job/run_star_support.f90:204-208, 1137-1148`).
+    let (tmp, bundle, mut model, mut extras) =
+        setup_stage("stop_file", "", "");
+    let mut stepper =
+        StageStepper::begin(&mut model, &bundle, &mut extras, None, None)
+            .expect("begin stepper");
+    assert!(!stepper.step(&mut model, &mut extras, None).expect("first step"));
+    model.model_number = 200;
+    fs::write(tmp.root.join("stop_if_this_file_exists"), "")
+        .expect("stop file");
+    assert!(stepper.step(&mut model, &mut extras, None).expect("step"));
+    assert_eq!(model.model_number, 200);
+    assert!(!stepper.termination_code_is_set);
+}
