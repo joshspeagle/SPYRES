@@ -14,6 +14,7 @@ pub mod star_ad;
 pub mod star_job_inc;
 pub mod star_lib;
 pub mod star_lib_ext;
+pub mod star_lib_io;
 pub mod star_lib_history_ids;
 pub mod star_lib_namelist;
 pub mod star_lib_relax;

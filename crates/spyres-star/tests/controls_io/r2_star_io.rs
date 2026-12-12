@@ -1287,6 +1287,23 @@ fn check_get1_oracle_rows(tab: &OracleTable, cid: &str, model: &StarModel) {
     }
 }
 
+/// `get_history_specs` / `get_history_values`
+/// (`star/private/history.f90:3220-3397`): one spec per name, `-1` for a
+/// region count item, and the value `history_getval` gives.
+fn check_history_query_specs(model: &StarModel) {
+    let q_specs = spyres_star::io::history::get_history_specs(
+        model,
+        &["model_number", "burning_regions 2"],
+        false,
+    );
+    assert!(q_specs[0].is_some() && q_specs[1].is_none());
+    let q_vals = spyres_star::io::history::get_history_values(model, &q_specs)
+        .expect("history values");
+    let mn = i64::try_from(model.model_number).expect("model number");
+    assert!(matches!(q_vals[0], Some(MesaCellValue::Int(v)) if v == mn));
+    assert!(q_vals[1].is_none());
+}
+
 fn check_history_extras_and_writer(
     tab: &OracleTable,
     cid: &str,
@@ -1347,6 +1364,8 @@ fn check_history_extras_and_writer(
         4
     );
     assert_eq!(eval_history_burning_regions(model, 4).len(), 4);
+
+    check_history_query_specs(model);
 
     let guard = TempDirGuard::new("hist_write");
     let hpath = guard.root.join("history.data");

@@ -203,7 +203,7 @@ pub fn virial_thm_rel_err_exceeds_warn_limit(model: &StarModel) -> Option<f64> {
 /// `utils/private/utils_c_system.c:44-50, 57-90`), and `mkdir` stops the
 /// run with `mesa_error` (`utils/public/utils_lib.f90:856-861`). That is
 /// the I/O error returned here (#1616).
-pub(super) fn write_photo_to_case_dir(
+pub(crate) fn write_photo_to_case_dir(
     model: &StarModel,
     case_dir: &Path,
     explicit_filename: &str,

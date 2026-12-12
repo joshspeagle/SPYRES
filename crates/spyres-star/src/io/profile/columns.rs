@@ -1136,6 +1136,27 @@ pub fn resolve_star_profile_columns(
     model: &StarModel,
     case_dir: Option<&Path>,
 ) -> Result<Vec<ProfileColumnSpec>, StarError> {
+    resolve_profile_columns_file(
+        model,
+        case_dir,
+        &model.job.profile_columns_file,
+    )
+}
+
+/// `set_profile_columns(id, profile_columns_file, report, ierr)`
+/// (`star/private/profile.f90:261-294`) for an explicit
+/// `profile_columns_file`, read in the run directory `case_dir`. The
+/// `report` lines (`failed to recognize item for profile columns`) are not
+/// printed; the error carries the same text.
+///
+/// # Errors
+/// As [`parse_star_profile_columns_with_net`], with rate names checked
+/// against the model's net.
+pub fn resolve_profile_columns_file(
+    model: &StarModel,
+    case_dir: Option<&Path>,
+    profile_columns_file: &str,
+) -> Result<Vec<ProfileColumnSpec>, StarError> {
     let files = ColumnsListFiles::new(
         model,
         case_dir,
@@ -1146,7 +1167,7 @@ pub fn resolve_star_profile_columns(
     add_profile_columns(
         &files,
         1,
-        &model.job.profile_columns_file,
+        profile_columns_file,
         &mut RateNet::Model(model, None),
         &mut specs,
     )?;

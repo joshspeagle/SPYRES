@@ -16,11 +16,11 @@ pub(crate) use self::eval::{
 };
 pub use self::eval::{
     evaluate_star_history_row, evaluate_star_history_row_with_ctx,
-    get_iso_val, star_get_history_output,
+    get_history_values, get_iso_val, star_get_history_output,
     star_get_history_output_with_columns,
 };
 pub use self::parser::{
-    default_star_history_specs, load_star_colors_context,
+    default_star_history_specs, get_history_specs, load_star_colors_context,
     parse_star_history_columns, resolve_star_history_columns,
 };
 pub use self::specs::{
