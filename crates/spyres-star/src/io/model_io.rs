@@ -1166,17 +1166,24 @@ pub fn read_mod_str_with_dir(
     let vc_idx = col_pos("conv_vel").or_else(|| col_pos("mlt_vc"));
 
     let had_non_rsp_mod = et_rsp_idx.is_none();
-    controls.v_flag |= v_idx.is_some() && !job.change_v_flag;
-    controls.u_flag |= u_idx.is_some() && !job.change_u_flag;
-    controls.rotation_flag |= omega_idx.is_some() && !job.change_rotation_flag;
-    controls.rti_flag |= rti_idx.is_some() && !job.change_initial_rti_flag;
+    // `read_model.f90:344-351`: the flags come from the file; the
+    // `&star_job` flag changes are applied afterwards to the loaded model
+    // (`run_star_support.f90:2056-2136`, `crate::init::job_flags`).
     if let Some(ft) = parsed.file_type_opt {
-        controls.d_omega_flag |=
-            (ft & (1 << BIT_FOR_D_OMEGA)) != 0 && !job.change_d_omega_flag;
-        controls.am_nu_rot_flag |=
-            (ft & (1 << BIT_FOR_AM_NU_ROT)) != 0 && !job.change_am_nu_rot_flag;
+        let bit = |b: u32| (ft & (1 << b)) != 0;
+        controls.v_flag = bit(BIT_FOR_VELOCITY);
+        controls.u_flag = bit(BIT_FOR_U);
+        controls.rotation_flag = bit(BIT_FOR_ROTATION);
+        controls.d_omega_flag = bit(BIT_FOR_D_OMEGA);
+        controls.am_nu_rot_flag = bit(BIT_FOR_AM_NU_ROT);
+        controls.rti_flag = bit(BIT_FOR_RTI);
         // `bit_for_no_L_basic_variable` still carries the `L` column (`read_model.f90:354, 610`).
         let _ = ft & (1 << BIT_FOR_NO_L_BASIC_VARIABLE);
+    } else {
+        controls.v_flag = v_idx.is_some();
+        controls.u_flag = u_idx.is_some();
+        controls.rotation_flag = omega_idx.is_some();
+        controls.rti_flag = rti_idx.is_some();
     }
     controls.rsp_flag = if controls.rsp2.change_rsp_flag {
         controls.rsp2.new_rsp_flag

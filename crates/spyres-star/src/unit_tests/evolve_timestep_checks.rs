@@ -733,7 +733,7 @@ fn test_do_struct_burn_mix_distinguishes_hydro_failed_to_converge_vs_nonzero_ier
     impl OtherSolverMonitor for AbortMonitor {
         fn call(
             &self,
-            _model: &mut StarModel,
+            model: &mut StarModel,
             _iter: usize,
             _passed_tol_tests: bool,
             _correction_norm: f64,
@@ -741,6 +741,9 @@ fn test_do_struct_burn_mix_distinguishes_hydro_failed_to_converge_vs_nonzero_ier
             _residual_norm: f64,
             _max_residual: f64,
         ) -> Result<(), StarError> {
+            // The hook's `ierr` (`star/private/star_solver.f90:601-605`).
+            model.aux.solver_ierr =
+                Some(crate::state::hydro_state::SolverIerr::Known(-1));
             Err(StarError::MicrophysicsError(String::from(
                 "monitor requested abort",
             )))
@@ -870,7 +873,7 @@ fn test_evolve_step_preserves_result_reason_across_remesh_abandon_and_resets_on_
     impl OtherSolverMonitor for AbortMonitor {
         fn call(
             &self,
-            _model: &mut StarModel,
+            model: &mut StarModel,
             _iter: usize,
             _passed_tol_tests: bool,
             _correction_norm: f64,
@@ -878,6 +881,9 @@ fn test_evolve_step_preserves_result_reason_across_remesh_abandon_and_resets_on_
             _residual_norm: f64,
             _max_residual: f64,
         ) -> Result<(), StarError> {
+            // The hook's `ierr` (`star/private/star_solver.f90:601-605`).
+            model.aux.solver_ierr =
+                Some(crate::state::hydro_state::SolverIerr::Known(-1));
             Err(StarError::MicrophysicsError(String::from("abort monitor")))
         }
     }

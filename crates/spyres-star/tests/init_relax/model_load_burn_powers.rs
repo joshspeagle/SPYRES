@@ -330,7 +330,7 @@ fn loaded_mod_powers_flow_into_step1_and_update_for_step2() {
     );
 
     let outcome =
-        star_evolve_step_part2(&mut model, p1, true, false, false, &mut extras)
+        star_evolve_step_part2(&mut model, p1, true, false, true, &mut extras)
             .expect("step 1 part2");
     let StarStepAttemptOutcome::Converged(conv) = outcome else {
         panic!("expected step 1 to converge, got {outcome:?}");
@@ -380,7 +380,7 @@ fn loaded_mod_powers_flow_into_step1_and_update_for_step2() {
         "step 2 part1 power_*_old",
     );
     let outcome2 =
-        star_evolve_step_part2(&mut model, p2, true, false, false, &mut extras)
+        star_evolve_step_part2(&mut model, p2, true, false, true, &mut extras)
             .expect("step 2 part2");
     assert!(
         matches!(outcome2, StarStepAttemptOutcome::Converged(_)),
@@ -397,7 +397,7 @@ fn loaded_mod_powers_flow_into_step1_and_update_for_step2() {
 fn single_call_step_persists_end_powers_across_between_step_control_mutation() {
     let mut single_model =
         load_patched_mod_via_inlist("single_call", &SENTINEL_MOD_OVERRIDES, "");
-    star_evolve_step(&mut single_model, true, false, false)
+    star_evolve_step(&mut single_model, true, false, true)
         .expect("single-call step 1");
     let step1_end = computed_powers(&single_model);
     assert_power_array_eq(
@@ -416,7 +416,7 @@ fn single_call_step_persists_end_powers_across_between_step_control_mutation() {
     // step 2 must copy persisted `power_*` from step 1 (`step1_end`) rather
     // than recomputing 0.0 from the new controls.
     single_model.controls.eps_nuc_factor = 0.0;
-    star_evolve_step(&mut single_model, true, false, false)
+    star_evolve_step(&mut single_model, true, false, true)
         .expect("single-call step 2");
     assert_power_array_eq(
         old_powers(&single_model),
@@ -472,7 +472,7 @@ fn missing_or_partial_mod_burn_powers_default_to_neg_one_like_mesa() {
             legacy.controls.initial_mass,
         ) * spyres_const::SECYER;
     }
-    star_evolve_step(&mut legacy, true, false, false)
+    star_evolve_step(&mut legacy, true, false, true)
         .expect("legacy .mod step 1 evolves cleanly");
     let step1_end = computed_powers(&legacy);
     assert_power_array_eq(
@@ -486,7 +486,7 @@ fn missing_or_partial_mod_burn_powers_default_to_neg_one_like_mesa() {
         "legacy .mod step 1 keeps power_*_old == -1.0",
     );
 
-    star_evolve_step(&mut legacy, true, false, false)
+    star_evolve_step(&mut legacy, true, false, true)
         .expect("legacy .mod step 2 evolves cleanly");
     assert_power_array_eq(
         old_powers(&legacy),
@@ -539,7 +539,7 @@ fn loaded_mod_burn_powers_interact_cleanly_with_relax_initial_tau_factor() {
         "post-relax power_h_burn should reflect relax steps, not sentinel"
     );
     let post_relax = current_powers(&model);
-    star_evolve_step(&mut model, true, false, false)
+    star_evolve_step(&mut model, true, false, true)
         .expect("post-relax step 1 succeeds");
     assert_power_array_eq(
         old_powers(&model),

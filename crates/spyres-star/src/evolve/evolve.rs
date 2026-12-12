@@ -2814,12 +2814,28 @@ fn do_evolve_one_step_rsp(
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }
+    // `do_struct_burn_mix` with `rsp_flag` (`star/private/struct_burn_mix.f90:50-62`)
+    // zeroes `non_epsnuc_energy_change_from_split_burn` and calls
+    // `do_rsp_step` (`:252-264`): an ierr from `rsp_one_step` is a `retry`,
+    // and the solver call is counted either way (`:57`).
+    model.aux.non_epsnuc_energy_change_from_split_burn = 0.0;
     let log_dir = model.aux.rsp.log_dir.clone();
-    let (iterations, retries) = crate::rsp::driver::rsp_one_step_with_extras(
-        model,
-        log_dir.as_deref(),
-        extras,
-    )?;
+    let (iterations, retries) =
+        match crate::rsp::driver::rsp_one_step_with_extras(
+            model,
+            log_dir.as_deref(),
+            extras,
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                if model.controls.output.report_ierr {
+                    println!(" ierr from rsp_one_step");
+                }
+                model.total_num_solver_calls += 1;
+                model.run_counters.count_solver_call(false, 0, false);
+                return Err(e);
+            }
+        };
     // `add_to_map` closes `rsp_one_step` (`star/private/rsp.f90:493-495`),
     // before this step's `do_report` (`star/private/evolve.f90:721`).
     if let Some(case_dir) = model.aux.rsp.case_dir.clone() {

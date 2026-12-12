@@ -119,7 +119,7 @@ fn test_coupled_u_flag_hllc_henyey_step_converges_to_strict_residual_tolerances(
     full_model.save_start_values().expect("save_start_values");
     spyres_star::record_start_of_step_energy_integrals(&mut full_model);
 
-    let report_full = solve_henyey_step(&mut full_model, false, true)
+    let report_full = solve_henyey_step(&mut full_model, false)
         .expect("full-star coupled u_flag HLLC Henyey solve should succeed");
     assert!(
         report_full.converged,
@@ -150,7 +150,7 @@ fn test_coupled_u_flag_hllc_henyey_step_converges_to_strict_residual_tolerances(
     mom_model.save_start_values().expect("save_start_values");
     spyres_star::record_start_of_step_energy_integrals(&mut mom_model);
 
-    let report_mom = solve_henyey_step(&mut mom_model, false, true)
+    let report_mom = solve_henyey_step(&mut mom_model, false)
         .expect("momentum-BC u_flag HLLC Henyey solve should succeed");
     assert!(report_mom.converged, "mom u_flag report = {report_mom:?}");
     assert!(report_mom.max_residual <= 1.0e-3);
@@ -350,7 +350,7 @@ fn test_sizeb_filter_flags_nan_propagation_and_strict_unconverged_rejection() {
     perturbed.controls.use_gold_tolerances = true;
     perturbed.lnd[2] += 0.15;
     perturbed.pack_xh();
-    let err = solve_henyey_step(&mut perturbed, false, true)
+    let err = solve_henyey_step(&mut perturbed, false)
         .expect_err("unconverged 1-iter solve must fail with StepFailure");
     match err {
         StarError::StepFailure(info) => {
@@ -417,7 +417,7 @@ fn test_solver_test_partials_runs_and_ends_in_mesa_error() {
     // Every equation against every hydro variable at cell 5, then
     // `mesa_error('done solver_test_partials')` (`star_solver.f90:673`).
     let mut m = self_test_model("all", "all", "");
-    let err = solve_henyey_step(&mut m, false, true)
+    let err = solve_henyey_step(&mut m, false)
         .expect_err("the self-test always stops the run");
     assert!(!err.is_retriable(), "fatal, got {err}");
     assert!(
@@ -428,7 +428,7 @@ fn test_solver_test_partials_runs_and_ends_in_mesa_error() {
 
     // A named quantity (`lnE`, `star_solver.f90:1081-1082`).
     let mut m = self_test_model("lnE", "lnT", "");
-    let err = solve_henyey_step(&mut m, false, true)
+    let err = solve_henyey_step(&mut m, false)
         .expect_err("the self-test always stops the run");
     assert!(err.to_string().contains("done solver_test_partials"));
 }
@@ -440,14 +440,14 @@ fn test_solver_test_partials_reads_outside_upstream_arrays_are_explicit_errors()
     // `solver_test_partials_dval_dx`, which nothing set (#169).
     let mut m = self_test_model("", "lnT", "");
     let err =
-        solve_henyey_step(&mut m, false, true).expect_err("undefined read");
+        solve_henyey_step(&mut m, false).expect_err("undefined read");
     assert!(err.to_string().contains("#169"), "got {err}");
 
     // `grad_ad` against an abundance reads `d_eos_dxa(i_grad_ad, ...)` past
     // `num_eos_d_dxa_results = 2` (`star_solver.f90:1245-1247`).
     let mut m = self_test_model("grad_ad", "h1", "he4");
     let err =
-        solve_henyey_step(&mut m, false, true).expect_err("undefined read");
+        solve_henyey_step(&mut m, false).expect_err("undefined read");
     assert!(err.to_string().contains("#169"), "got {err}");
 }
 

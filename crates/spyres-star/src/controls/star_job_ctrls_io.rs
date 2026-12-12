@@ -484,8 +484,6 @@ pub struct StarJobUnwiredState {
     pub relax_mass_change_init_mdot: f64,
     /// MESA `&star_job` field `relax_mass_change_final_mdot` (`star_job_controls.inc:181`).
     pub relax_mass_change_final_mdot: f64,
-    /// MESA `&star_job` field `change_RTI_flag` (`star_job_controls.inc:184`).
-    pub change_rti_flag: bool,
     /// MESA `&star_job` field `change_initial_RSP_flag` (`star_job_controls.inc:186`).
     pub change_initial_rsp_flag: bool,
     /// MESA `&star_job` field `change_initial_RSP2_flag` (`star_job_controls.inc:1`).
@@ -496,14 +494,6 @@ pub struct StarJobUnwiredState {
     pub change_initial_j_rot_flag: bool,
     /// MESA `&star_job` field `new_j_rot_flag` (`star_job_controls.inc:8`).
     pub new_j_rot_flag: bool,
-    /// MESA `&star_job` field `change_initial_v_flag` (`star_job_controls.inc:187`).
-    pub change_initial_v_flag: bool,
-    /// MESA `&star_job` field `change_initial_D_omega_flag` (`star_job_controls.inc:188`).
-    pub change_initial_d_omega_flag: bool,
-    /// MESA `&star_job` field `change_initial_am_nu_rot_flag` (`star_job_controls.inc:189`).
-    pub change_initial_am_nu_rot_flag: bool,
-    /// MESA `&star_job` field `change_initial_u_flag` (`star_job_controls.inc:192`).
-    pub change_initial_u_flag: bool,
     /// MESA `&star_job` field `change_reconstruction_flag` (`star_job_controls.inc:193`).
     pub change_reconstruction_flag: bool,
     /// MESA `&star_job` field `change_initial_reconstruction_flag` (`star_job_controls.inc:193`).
@@ -512,8 +502,6 @@ pub struct StarJobUnwiredState {
     pub new_reconstruction_flag: bool,
     /// MESA `&star_job` field `center_ye_limit_for_v_flag` (`star_job_controls.inc:191`).
     pub center_ye_limit_for_v_flag: f64,
-    /// MESA `&star_job` field `change_initial_rotation_flag` (`star_job_controls.inc:196`).
-    pub change_initial_rotation_flag: bool,
     /// MESA `&star_job` field `use_w_div_wc_flag_with_rotation` (`star_job_controls.inc:5`).
     pub use_w_div_wc_flag_with_rotation: bool,
     /// MESA `&star_job` field `use_j_rot_flag_with_rotation` (`star_job_controls.inc:5`).
@@ -725,21 +713,15 @@ impl Default for StarJobUnwiredState {
             relax_mass_change_max_yrs_dt: 10.0,
             relax_mass_change_init_mdot: 0.0,
             relax_mass_change_final_mdot: 0.0,
-            change_rti_flag: false,
             change_initial_rsp_flag: false,
             change_initial_rsp2_flag: false,
             change_j_rot_flag: false,
             change_initial_j_rot_flag: false,
             new_j_rot_flag: false,
-            change_initial_v_flag: false,
-            change_initial_d_omega_flag: false,
-            change_initial_am_nu_rot_flag: false,
-            change_initial_u_flag: false,
             change_reconstruction_flag: false,
             change_initial_reconstruction_flag: false,
             new_reconstruction_flag: false,
             center_ye_limit_for_v_flag: 0.45e0,
-            change_initial_rotation_flag: false,
             use_w_div_wc_flag_with_rotation: false,
             use_j_rot_flag_with_rotation: false,
             relax_angular_momentum_filename: String::new(),
@@ -2532,7 +2514,7 @@ pub fn set_star_job_controls_for_writing(
     nml.relax_mass_change_max_yrs_dt = unwired.relax_mass_change_max_yrs_dt; // star_job_ctrls_io.f90:1423
     nml.relax_mass_change_init_mdot = unwired.relax_mass_change_init_mdot; // star_job_ctrls_io.f90:1424
     nml.relax_mass_change_final_mdot = unwired.relax_mass_change_final_mdot; // star_job_ctrls_io.f90:1425
-    nml.change_rti_flag = unwired.change_rti_flag; // star_job_ctrls_io.f90:1426
+    nml.change_rti_flag = job.change_rti_flag; // star_job_ctrls_io.f90:1426
     nml.change_initial_rti_flag = job.change_initial_rti_flag; // star_job_ctrls_io.f90:1427
     nml.new_rti_flag = job.new_rti_flag; // star_job_ctrls_io.f90:1428
     nml.change_rsp_flag = rsp2.change_rsp_flag; // star_job_ctrls_io.f90:1429
@@ -2552,17 +2534,17 @@ pub fn set_star_job_controls_for_writing(
     nml.new_j_rot_flag = unwired.new_j_rot_flag; // star_job_ctrls_io.f90:1442
     nml.create_rsp_model = job.create_rsp_model; // star_job_ctrls_io.f90:1444
     nml.change_v_flag = job.change_v_flag; // star_job_ctrls_io.f90:1445
-    nml.change_initial_v_flag = unwired.change_initial_v_flag; // star_job_ctrls_io.f90:1446
+    nml.change_initial_v_flag = job.change_initial_v_flag; // star_job_ctrls_io.f90:1446
     nml.new_v_flag = job.new_v_flag; // star_job_ctrls_io.f90:1447
     nml.change_d_omega_flag = job.change_d_omega_flag; // star_job_ctrls_io.f90:1448
-    nml.change_initial_d_omega_flag = unwired.change_initial_d_omega_flag; // star_job_ctrls_io.f90:1449
+    nml.change_initial_d_omega_flag = job.change_initial_d_omega_flag; // star_job_ctrls_io.f90:1449
     nml.new_d_omega_flag = job.new_d_omega_flag; // star_job_ctrls_io.f90:1450
     nml.change_am_nu_rot_flag = job.change_am_nu_rot_flag; // star_job_ctrls_io.f90:1451
-    nml.change_initial_am_nu_rot_flag = unwired.change_initial_am_nu_rot_flag; // star_job_ctrls_io.f90:1452
+    nml.change_initial_am_nu_rot_flag = job.change_initial_am_nu_rot_flag; // star_job_ctrls_io.f90:1452
     nml.new_am_nu_rot_flag = job.new_am_nu_rot_flag; // star_job_ctrls_io.f90:1453
     nml.use_d_omega_for_am_nu_rot = job.use_d_omega_for_am_nu_rot; // star_job_ctrls_io.f90:1454
     nml.change_u_flag = job.change_u_flag; // star_job_ctrls_io.f90:1456
-    nml.change_initial_u_flag = unwired.change_initial_u_flag; // star_job_ctrls_io.f90:1457
+    nml.change_initial_u_flag = job.change_initial_u_flag; // star_job_ctrls_io.f90:1457
     nml.new_u_flag = job.new_u_flag; // star_job_ctrls_io.f90:1458
     nml.change_reconstruction_flag = unwired.change_reconstruction_flag; // star_job_ctrls_io.f90:1460
     nml.change_initial_reconstruction_flag =
@@ -2570,7 +2552,7 @@ pub fn set_star_job_controls_for_writing(
     nml.new_reconstruction_flag = unwired.new_reconstruction_flag; // star_job_ctrls_io.f90:1462
     nml.center_ye_limit_for_v_flag = unwired.center_ye_limit_for_v_flag; // star_job_ctrls_io.f90:1464
     nml.change_rotation_flag = job.change_rotation_flag; // star_job_ctrls_io.f90:1465
-    nml.change_initial_rotation_flag = unwired.change_initial_rotation_flag; // star_job_ctrls_io.f90:1466
+    nml.change_initial_rotation_flag = job.change_initial_rotation_flag; // star_job_ctrls_io.f90:1466
     nml.new_rotation_flag = job.new_rotation_flag; // star_job_ctrls_io.f90:1467
     nml.use_w_div_wc_flag_with_rotation =
         unwired.use_w_div_wc_flag_with_rotation; // star_job_ctrls_io.f90:1468
@@ -6523,7 +6505,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_rti_flag = val;
-            unwired.change_rti_flag = val;
+            job.change_rti_flag = val;
         }
         "change_initial_rti_flag" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6637,7 +6619,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_initial_v_flag = val;
-            unwired.change_initial_v_flag = val;
+            job.change_initial_v_flag = val;
         }
         "new_v_flag" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6655,7 +6637,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_initial_d_omega_flag = val;
-            unwired.change_initial_d_omega_flag = val;
+            job.change_initial_d_omega_flag = val;
         }
         "new_d_omega_flag" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6673,7 +6655,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_initial_am_nu_rot_flag = val;
-            unwired.change_initial_am_nu_rot_flag = val;
+            job.change_initial_am_nu_rot_flag = val;
         }
         "new_am_nu_rot_flag" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6697,7 +6679,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_initial_u_flag = val;
-            unwired.change_initial_u_flag = val;
+            job.change_initial_u_flag = val;
         }
         "new_u_flag" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6739,7 +6721,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_initial_rotation_flag = val;
-            unwired.change_initial_rotation_flag = val;
+            job.change_initial_rotation_flag = val;
         }
         "new_rotation_flag" => {
             reject_scalar_subscript(assign, "star_job")?;

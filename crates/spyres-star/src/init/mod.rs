@@ -4,6 +4,7 @@
 pub mod adjust_xyz_extra;
 pub mod create_initial_model;
 pub mod init_extra;
+pub(crate) mod job_flags;
 pub mod job_init;
 pub(crate) mod load_model;
 pub mod mesh_helpers_extra;

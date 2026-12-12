@@ -244,11 +244,17 @@ macro_rules! impl_py_star_model {
                 include_chem: bool,
                 use_bcyclic: bool,
             ) -> PyResult<SolverReportTuple> {
+                // MESA has only the `bcyclic` linear solver
+                // (`star/private/star_solver.f90:1015-1066`).
+                if !use_bcyclic {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "use_bcyclic = False: MESA 26.4.1 has no block-Thomas \
+                         solver path",
+                    ));
+                }
                 let inner = &mut self.inner;
                 let rep = py
-                    .detach(|| {
-                        solve_henyey_step(inner, include_chem, use_bcyclic)
-                    })
+                    .detach(|| solve_henyey_step(inner, include_chem))
                     .map_err(to_py_err)?;
                 Ok(report_to_tuple(rep))
             }
