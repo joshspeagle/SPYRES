@@ -8,21 +8,21 @@ Generated mechanically against **MESA 26.4.1** (git tag `26.4.1`, commit `c8c202
 | Namelist | Upstream `26.4.1` Scalars | Matched & Compared | Agree | Value Mismatch | Active Limit Disabled (`None`) | Skipped (Non-Scalar/Computed Rust) | Skipped (No Rust Field) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | star &controls | 1444 | 1266 | 1266 | 0 | 0 | 18 | 160 |
-| star &star_job | 455 | 291 | 291 | 0 | 0 | 1 | 163 |
+| star &star_job | 455 | 328 | 328 | 0 | 0 | 1 | 126 |
 | binary &binary_controls + &binary_job | 209 | 205 | 205 | 0 | 0 | 1 | 3 |
 | astero &astero_search_controls | 150 | 137 | 137 | 0 | 0 | 1 | 12 |
 | eos &eos | 102 | 60 | 60 | 0 | 0 | 0 | 42 |
 | kap &kap | 36 | 21 | 21 | 0 | 0 | 0 | 15 |
-| **Total** | **2396** | **1980** | **1980** | **0** | **0** | **21** | **395** |
+| **Total** | **2396** | **2017** | **2017** | **0** | **0** | **21** | **358** |
 
-Denominator: `1980 / 2396` upstream MESA `26.4.1` scalar/1-slot defaults matched and compared (`1980` agree, `0` value mismatches, `0` `None`-disabled active limits); `21` skipped due to non-scalar/computed Rust initializers; `395` skipped with no Rust field in `SPYRES` (plus `11` multi-subscript array-only upstream controls outside the scalar denominator).
+Denominator: `2017 / 2396` upstream MESA `26.4.1` scalar/1-slot defaults matched and compared (`2017` agree, `0` value mismatches, `0` `None`-disabled active limits); `21` skipped due to non-scalar/computed Rust initializers; `358` skipped with no Rust field in `SPYRES` (plus `11` multi-subscript array-only upstream controls outside the scalar denominator).
 
 ## Skipped Controls with Rust Fields (Non-Scalar / Computed Initializers)
 
 | Namelist | Control | Upstream `26.4.1` Source | Upstream Default | `SPYRES` Source | Rust Initializer | Skip Reason |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| star &controls | `accretion_species_id` | `star/defaults/controls.defaults:5647` | `''` | `crates/spyres-star/src/controls/defaults.rs:142` | `Vec::new()` | empty Vec initializer |
-| star &controls | `accretion_species_xa` | `star/defaults/controls.defaults:5648` | `0` | `crates/spyres-star/src/controls/defaults.rs:143` | `Vec::new()` | empty Vec initializer |
+| star &controls | `accretion_species_id` | `star/defaults/controls.defaults:5647` | `''` | `crates/spyres-star/src/controls/defaults.rs:143` | `Vec::new()` | empty Vec initializer |
+| star &controls | `accretion_species_xa` | `star/defaults/controls.defaults:5648` | `0` | `crates/spyres-star/src/controls/defaults.rs:144` | `Vec::new()` | empty Vec initializer |
 | star &controls | `dX_div_X_limit` | `star/defaults/controls.defaults:9976` | `0.9d0` | `crates/spyres-star/src/controls/timestep_stop.rs:650` | `<local:dx_div_x_limit>` | local variable initializer |
 | star &controls | `dX_div_X_limit_min_X` | `star/defaults/controls.defaults:9963` | `1d-3` | `crates/spyres-star/src/controls/timestep_stop.rs:649` | `<local:dx_div_x_limit_min_x>` | local variable initializer |
 | star &controls | `dX_limit_species` | `star/defaults/controls.defaults:9905` | `'h1'` | `crates/spyres-star/src/controls/timestep_stop.rs:644` | `<local:dx_limit_species>` | local variable initializer |
@@ -31,15 +31,15 @@ Denominator: `1980 / 2396` upstream MESA `26.4.1` scalar/1-slot defaults matched
 | star &controls | `xa_average_lower_limit_species` | `star/defaults/controls.defaults:1217` | `''` | `crates/spyres-star/src/controls/timestep_stop.rs:859` | `Vec::new()` | empty Vec initializer |
 | star &controls | `xa_average_upper_limit` | `star/defaults/controls.defaults:1233` | `0` | `crates/spyres-star/src/controls/timestep_stop.rs:862` | `Vec::new()` | empty Vec initializer |
 | star &controls | `xa_average_upper_limit_species` | `star/defaults/controls.defaults:1232` | `''` | `crates/spyres-star/src/controls/timestep_stop.rs:861` | `Vec::new()` | empty Vec initializer |
-| star &controls | `xa_central_lower_limit` | `star/defaults/controls.defaults:1144` | `0` | `crates/spyres-star/src/controls/defaults.rs:156` | `Vec::new()` | empty Vec initializer |
-| star &controls | `xa_central_lower_limit_species` | `star/defaults/controls.defaults:1143` | `''` | `crates/spyres-star/src/controls/defaults.rs:155` | `Vec::new()` | empty Vec initializer |
-| star &controls | `xa_central_upper_limit` | `star/defaults/controls.defaults:1165` | `0` | `crates/spyres-star/src/controls/defaults.rs:158` | `Vec::new()` | empty Vec initializer |
-| star &controls | `xa_central_upper_limit_species` | `star/defaults/controls.defaults:1164` | `''` | `crates/spyres-star/src/controls/defaults.rs:157` | `Vec::new()` | empty Vec initializer |
+| star &controls | `xa_central_lower_limit` | `star/defaults/controls.defaults:1144` | `0` | `crates/spyres-star/src/controls/defaults.rs:157` | `Vec::new()` | empty Vec initializer |
+| star &controls | `xa_central_lower_limit_species` | `star/defaults/controls.defaults:1143` | `''` | `crates/spyres-star/src/controls/defaults.rs:156` | `Vec::new()` | empty Vec initializer |
+| star &controls | `xa_central_upper_limit` | `star/defaults/controls.defaults:1165` | `0` | `crates/spyres-star/src/controls/defaults.rs:159` | `Vec::new()` | empty Vec initializer |
+| star &controls | `xa_central_upper_limit_species` | `star/defaults/controls.defaults:1164` | `''` | `crates/spyres-star/src/controls/defaults.rs:158` | `Vec::new()` | empty Vec initializer |
 | star &controls | `xa_surface_lower_limit` | `star/defaults/controls.defaults:1182` | `0` | `crates/spyres-star/src/controls/timestep_stop.rs:856` | `Vec::new()` | empty Vec initializer |
 | star &controls | `xa_surface_lower_limit_species` | `star/defaults/controls.defaults:1181` | `''` | `crates/spyres-star/src/controls/timestep_stop.rs:855` | `Vec::new()` | empty Vec initializer |
 | star &controls | `xa_surface_upper_limit` | `star/defaults/controls.defaults:1203` | `0` | `crates/spyres-star/src/controls/timestep_stop.rs:858` | `Vec::new()` | empty Vec initializer |
 | star &controls | `xa_surface_upper_limit_species` | `star/defaults/controls.defaults:1202` | `''` | `crates/spyres-star/src/controls/timestep_stop.rs:857` | `Vec::new()` | empty Vec initializer |
-| star &star_job | `required_termination_code_string` | `star/defaults/star_job.defaults:250` | `''` | `crates/spyres-star/src/controls/star_job.rs:1299` | `Vec::new()` | empty Vec initializer |
+| star &star_job | `required_termination_code_string` | `star/defaults/star_job.defaults:250` | `''` | `crates/spyres-star/src/controls/star_job.rs:1450` | `Vec::new()` | empty Vec initializer |
 | binary &binary_controls + &binary_job | `inlist_names` | `binary/defaults/binary_job.defaults:55` | `'inlist1'` | `crates/spyres-binary/src/inlist/controls.rs:493` | `[String::from("inlist1"), String::from("inlist2")]` | non-uniform array initializer |
 | astero &astero_search_controls | `l0_n_obs` | `astero/defaults/astero_search.defaults:289` | `-1` | `crates/spyres-astero/src/inlist/controls.rs:408` | `Vec::new()` | empty Vec initializer |
 
@@ -49,7 +49,7 @@ All `1266` matched scalar defaults agree with MESA `26.4.1` (`18` skipped as non
 
 ## star &star_job
 
-All `291` matched scalar defaults agree with MESA `26.4.1` (`1` skipped as non-scalar/computed Rust initializers; `163` have no Rust field).
+All `328` matched scalar defaults agree with MESA `26.4.1` (`1` skipped as non-scalar/computed Rust initializers; `126` have no Rust field).
 
 ## binary &binary_controls + &binary_job
 

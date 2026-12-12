@@ -175,8 +175,8 @@ pub fn set_rti_flag_insert(
 /// `q`/`dq`, `m`/`dm`, `dm_bar`, and hydro variables
 /// (`set_TDC_to_RSP2_mesh`, `star/private/set_flags.f90:291-322`).
 ///
-/// Accepts the remesher callback `remesh_for_tdc_pulsations` (owned by
-/// `star/private/tdc_hydro_support.f90`, M4, not yet wired in PR-a1).
+/// Takes the remesher as a callback, so tests can supply their own;
+/// [`set_tdc_to_rsp2_mesh`] passes `remesh_for_TDC_pulsations`.
 ///
 /// # Errors
 /// Propagates any error from `remesh_for_tdc_pulsations` or `set_vars`.
@@ -194,17 +194,29 @@ where
     set_vars(model)
 }
 
-/// Unwired entry point for `set_TDC_to_RSP2_mesh`
-/// (`star/private/set_flags.f90:291-322`).
+/// `set_TDC_to_RSP2_mesh` (`star/private/set_flags.f90:291-322`): writes
+/// `'doing automatic RSP style remesh for TDC Pulsations'`, then
+/// `remesh_for_TDC_pulsations` (`star/private/tdc_hydro_support.f90:37-499`),
+/// `set_qs`, `set_m_and_dm`, `set_dm_bar` and `set_vars`.
+///
+/// `TDC_hydro_nz`, `TDC_hydro_nz_outer`, `TDC_hydro_T_anchor`,
+/// `TDC_hydro_dq_1_factor` and `remesh_for_TDC_pulsations_log_core_zoning`
+/// keep their defaults (`star/defaults/controls.defaults:6545-6551`):
+/// `SPYRES` rejects an inlist that sets them (`#147`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] until M4's `remesh_for_TDC_pulsations`
-/// (`star/private/tdc_hydro_support.f90`) is wired in PR-b (`#169`).
-pub fn set_tdc_to_rsp2_mesh(_model: &mut StarModel) -> Result<(), StarError> {
-    Err(StarError::InvalidInput(String::from(
-        "set_TDC_to_RSP2_mesh requires remesh_for_TDC_pulsations \
-         (star/private/tdc_hydro_support.f90, M4), unwired in PR-a1",
-    )))
+/// Propagates any error from `remesh_for_TDC_pulsations` or `set_vars`.
+pub fn set_tdc_to_rsp2_mesh(model: &mut StarModel) -> Result<(), StarError> {
+    println!(" doing automatic RSP style remesh for TDC Pulsations");
+    let ctrl = crate::hydro::tdc_hydro_unwired::TdcRemeshControls {
+        use_mass_interp_face_values: model
+            .controls
+            .tdc_hydro_use_mass_interp_face_values,
+        ..Default::default()
+    };
+    set_tdc_to_rsp2_mesh_with_remesh(model, |m| {
+        crate::hydro::tdc_hydro_unwired::remesh_for_tdc_pulsations(m, &ctrl)
+    })
 }
 
 // ===========================================================================
@@ -613,7 +625,6 @@ mod tests {
             StarJobControls::default(),
         )
         .expect("1 Msun ZAMS should load");
-        assert!(set_tdc_to_rsp2_mesh(&mut model).is_err());
         set_tdc_to_rsp2_mesh_with_remesh(&mut model, |_| Ok(()))
             .expect("remesh post-step");
     }

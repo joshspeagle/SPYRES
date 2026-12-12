@@ -11,6 +11,8 @@
 //! - `create_merger_model` (`star/job/run_star_support.f90:1708-1801`)
 //! - `resolve_inlist_fname` (`star/job/run_star_support.f90:3567-3609`)
 //! - `multiply_tolerances` (`star/job/run_star_support.f90:3635-3677`)
+//! - `do_report_mass_not_fe56` and `do_report_cell_for_xm`
+//!   (`star/job/run_star_support.f90:1418-1473`)
 //!
 //! `do_remove_initial_surface` and `do_remove_surface` are in
 //! [`crate::init::job_init`], where they are called.
@@ -441,6 +443,115 @@ pub fn multiply_tolerances_with_factor(
 pub fn multiply_tolerances(model: &mut StarModel) -> Result<(), StarError> {
     let raw = std::env::var("MESA_TEST_SUITE_RESOLUTION_FACTOR").ok();
     multiply_tolerances_with_factor(model, raw.as_deref())
+}
+
+// ===========================================================================
+// 8. do_report_mass_not_fe56, do_report_cell_for_xm
+//    (star/job/run_star_support.f90:1418-1473)
+// ===========================================================================
+
+/// `write(*,1) label, x`, format `(a55,99(1pd26.16))` (`include/formats:1`).
+fn line1(label: &str, xs: &[f64]) {
+    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+    let vals: String = xs.iter().map(|&x| d26_16(x)).collect();
+    println!("{}{vals}", a55(label));
+}
+
+/// `write(*,2) label, k, x`, format `(a55,i12,99(1pd26.16))`
+/// (`include/formats:2`), with `k` 1-based.
+fn line2(label: &str, k: usize, xs: &[f64]) {
+    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+    let vals: String = xs.iter().map(|&x| d26_16(x)).collect();
+    println!("{}{k:>12}{vals}", a55(label));
+}
+
+/// `do_report_mass_not_fe56` (`star/job/run_star_support.f90:1418-1442`):
+/// the mass that is not `fe56`, a few surface values, and the outermost
+/// cell where `fe56` is the most abundant species (`maxloc`, first maximum).
+/// Nothing is printed when `fe56` is not in the net.
+pub fn do_report_mass_not_fe56(model: &StarModel) {
+    // `fe56 = s% net_iso(ife56)`; `if (fe56 == 0) return`.
+    let Ok((_, Some(fe56))) =
+        crate::io::report::resolve_iso_slot(model, "fe56")
+    else {
+        return;
+    };
+    let species = model.species;
+    let mut sumdq = 0.0;
+    for k in 0..model.nz {
+        sumdq += model.dq[k] * (1.0 - model.xa[k * species + fe56]);
+    }
+    line1("R", &[model.r[0]]);
+    line1(
+        "g",
+        &[model.cgrav[0] * model.mstar / (model.r[0] * model.r[0])],
+    );
+    line1("mass non fe56", &[model.xmstar * sumdq, sumdq]);
+    line1("M_center (Msun)", &[model.m_center / M_SUN]);
+    line1("xmstar (g)", &[model.xmstar]);
+    for k in 0..model.nz {
+        let row = &model.xa[k * species..(k + 1) * species];
+        // `maxloc(s% xa(:,k), dim=1)`: the first index of the maximum.
+        let mut jmax = 0;
+        for (j, &x) in row.iter().enumerate() {
+            if x > row[jmax] {
+                jmax = j;
+            }
+        }
+        if jmax == fe56 {
+            line2(
+                "mass exterior to fe56 (g)",
+                k + 1,
+                &[(1.0 - model.q[k]) * model.xmstar],
+            );
+            line2(
+                "mass coord top of fe56 (g)",
+                k + 1,
+                &[model.q[k] * model.xmstar],
+            );
+            return;
+        }
+    }
+}
+
+/// `do_report_cell_for_xm` (`star/job/run_star_support.f90:1445-1473`): the
+/// outermost cell whose exterior mass reaches `report_cell_for_xm` grams.
+pub fn do_report_cell_for_xm(model: &StarModel, report_cell_for_xm: f64) {
+    use spyres_const::{AMU, KERG, LN10};
+    let dq = report_cell_for_xm / model.xmstar;
+    if dq > 1.0 {
+        line2("report_cell_for_xm > xmstar", model.nz, &[]);
+        return;
+    }
+    let mut sumdq = 0.0;
+    for k in 0..model.nz {
+        sumdq += model.dq[k];
+        if sumdq >= dq {
+            let kk = k + 1;
+            println!();
+            line2(
+                "total mass in cells from 1 to k",
+                kk,
+                &[sumdq * model.xmstar],
+            );
+            line2("logT(k)", kk, &[model.ln_t[k] / LN10]);
+            line2("logRho(k)", kk, &[model.lnd[k] / LN10]);
+            line2(
+                "entropy(k)",
+                kk,
+                &[spyres_math::exp(model.ln_s[k]) * AMU / KERG],
+            );
+            line2("xmstar*q(k)", kk, &[model.xmstar * model.q[k]]);
+            line2("q(k)", kk, &[model.q[k]]);
+            println!();
+            return;
+        }
+    }
+    line2(
+        "total mass in cells from 1 to nz",
+        model.nz,
+        &[model.xmstar],
+    );
 }
 
 #[cfg(test)]

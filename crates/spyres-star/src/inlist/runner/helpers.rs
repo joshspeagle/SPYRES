@@ -535,6 +535,27 @@ impl<'a> StarLogsOptions<'a> {
                 root: root.to_path_buf(),
                 star_id: None,
             });
+        let writer =
+            self.build_writer_inner(model, case_dir, stage_logs_dir, extras)?;
+        // `echo_at_start` closes `do_before_evolve_loop`, after the
+        // `profile_starting_model` profile
+        // (`star/job/run_star_support.f90:499-503`).
+        let echo = model.job.echo_at_start.trim_end();
+        if !echo.is_empty() {
+            println!();
+            println!("{echo}");
+            println!();
+        }
+        Ok(writer)
+    }
+
+    fn build_writer_inner(
+        &self,
+        model: &mut StarModel,
+        case_dir: &Path,
+        stage_logs_dir: Option<&str>,
+        extras: &dyn StarExtras,
+    ) -> Result<Option<StarLogsWriter>, StarError> {
         if let Some(exp_hist) = self.explicit_history_file {
             Ok(Some(StarLogsWriter::for_explicit_history_file(
                 model,

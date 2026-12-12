@@ -816,6 +816,11 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     m_iw.controls.mix_wind.hot_wind_scheme = String::from("other");
     m_iw.controls.cool_wind_rgb_scheme = String::from("other");
     m_iw.controls.cool_wind_agb_scheme = String::from("other");
+    // `set_start_of_step_info` sets `prev_Ledd` and `starting_T_center`
+    // before any `set_mdot` (`star/private/evolve.f90:1784-1787`).
+    m_iw.aux.step_hist.prev_ledd =
+        Some(spyres_star::io::report::eval_ledd_erg_s(&m_iw));
+    m_iw.aux.step_hist.starting_t_center = Some(m_iw.t[m_iw.nz - 1]);
     m_iw.aux.step_hist.rotational_mdot_boost_old = 1.23;
     let start_mdot = -1.0e-7 * M_SUN / SECYER;
     let target_wind = 3.0e-7_f64; // Msun/yr -> mstar_dot = -3e-7 Msun/yr

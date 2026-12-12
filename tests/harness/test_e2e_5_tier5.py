@@ -276,7 +276,7 @@ def test_e2e_5_tier5_star_and_binary_suites_execution(
         encoding="utf-8",
     )
     (bad_bin / "inlist1").write_text(
-        "&star_job\n  echo_at_start = 'hi'\n/\n"
+        "&star_job\n  report_garbage_collection = .true.\n/\n"
         "&controls\n  initial_mass = 10.0\n/\n",
         encoding="utf-8",
     )

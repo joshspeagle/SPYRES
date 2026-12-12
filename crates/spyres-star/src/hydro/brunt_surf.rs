@@ -18,6 +18,7 @@ use crate::controls::{
     AtmIrradiatedOpacity, AtmOption, AtmTTauOpacity, StarControls, StarError,
 };
 use crate::rsp::eos_kap::RspChemCache;
+use crate::solver::progress::{fmt1, fmt2};
 use crate::state::model::{StarModel, SurfPt};
 use crate::state::star_ad::{
     StarAdOrder1, I_LND_00, I_LNR_00, I_LNT_00, I_L_00,
@@ -452,36 +453,16 @@ fn set_surf_diagnostic_ad(model: &mut StarModel) {
 }
 
 /// `get_surf_PT` (`star/private/hydro_vars.f90:779-1030`) with `Teff = s% Teff`
-/// as set by `set_Teff_info_for_eqns`. Stores the result in
+/// as set by `set_Teff_info_for_eqns`, partials on, and `need_atm_Psurf` and
+/// `need_atm_Tsurf` as the surface equations set them
+/// (`star/private/hydro_eqns.f90:757-779`, both forced on with starspots,
+/// `star/private/hydro_vars.f90:443-445`). Stores the result in
 /// [`StarModel::surf_pt`].
 ///
 /// # Errors
-/// Returns [`StarError`] from the atmosphere evaluation; `atm_option`
-/// values other than `'T_tau'`, `'table'` and `'irradiated_grey'` cannot be
-/// set (the `fixed_*` options are not ported, and the deprecated options stop
-/// in `get_legacy`, `star/private/atm_support.f90:891-998`).
+/// As [`get_surf_pt_args`].
 pub fn get_surf_pt(model: &mut StarModel, teff: f64) -> Result<(), StarError> {
-    // `L_surf = s% L(1)`, `R_surf = s% r(1)` and `s% m(1)`, unclamped
-    // (`star/private/hydro_vars.f90:817-821, 962-966`).
-    let l_surf = model.lum[0];
-    let r_surf = model.r[0];
-    let m_surf = model.m[0];
-    let cgrav = model.cgrav[0];
-    let tau_surf = model.controls.tau_factor * model.tau_base;
-    // `mesa_error('bad tau_surf in get_surf_PT')` whatever
-    // `stop_for_bad_nums` is (`star/private/hydro_vars.f90:828-834`).
-    if spyres_utils::is_bad(tau_surf) {
-        return Err(StarError::InvalidInput(format!(
-            "mesa_error: bad tau_surf in get_surf_PT: tau_factor={}, \
-             tau_base={}, tau_surf={tau_surf} \
-             (star/private/hydro_vars.f90:828-834)",
-            model.controls.tau_factor, model.tau_base
-        )));
-    }
-
-    // `need_P_surf` and `need_T_surf` (`star/private/hydro_eqns.f90:757-779`),
-    // both forced on with starspots (`hydro_vars.f90:443-445`). The solver
-    // always has an `equL` equation here (`do_equL`).
+    // The solver always has an `equL` equation here (`do_equL`).
     let c = &model.controls;
     let need_p_surf = !(c.use_compression_outer_bc
         || c.use_zero_pgas_outer_bc
@@ -493,53 +474,177 @@ pub fn get_surf_pt(model: &mut StarModel, teff: f64) -> Result<(), StarError> {
     } else {
         (need_p_surf, need_t_surf)
     };
+    let sp = get_surf_pt_args(model, teff, false, need_p_surf, need_t_surf)?;
+    model.surf_pt = sp;
+    check_surf_pt_outputs(model, &sp)
+}
 
-    if !(need_p_surf || need_t_surf) {
+/// `get_surf_PT` (`star/private/hydro_vars.f90:779-1030`) for the given
+/// `skip_partials`, `need_atm_Psurf` and `need_atm_Tsurf`, with `Teff` the
+/// caller's `s% Teff` (`:821`). Returns the surface values and partials;
+/// the bad-output check at `:1018-1027` is [`check_surf_pt_outputs`].
+///
+/// Partials start at zero (`:823-825`); with `skip_partials` an atmosphere
+/// routine may leave them so.
+///
+/// # Errors
+/// `mesa_error` for a bad `tau_surf` (`:828-834`), and the [`get_atm_pt`]
+/// error after upstream's `report_ierr` lines (`:967-977`). `atm_option`
+/// values other than `'T_tau'`, `'table'` and `'irradiated_grey'` cannot be
+/// set (the `fixed_*` options are not ported, and the deprecated options
+/// stop in `get_legacy`, `star/private/atm_support.f90:891-998`).
+pub fn get_surf_pt_args(
+    model: &mut StarModel,
+    teff: f64,
+    skip_partials: bool,
+    need_atm_psurf: bool,
+    need_atm_tsurf: bool,
+) -> Result<SurfPt, StarError> {
+    // `L_surf = s% L(1)`, `R_surf = s% r(1)` and `s% m(1)`, unclamped
+    // (`star/private/hydro_vars.f90:817-821, 962-966`).
+    let l_surf = model.lum[0];
+    let r_surf = model.r[0];
+    let m_surf = model.m[0];
+    let cgrav = model.cgrav[0];
+    let tau_surf = model.controls.tau_factor * model.tau_base;
+    // `mesa_error('bad tau_surf in get_surf_PT')` whatever
+    // `stop_for_bad_nums` is (`star/private/hydro_vars.f90:828-834`).
+    if spyres_utils::is_bad(tau_surf) {
+        println!("{}", fmt1("s% tau_factor", &[model.controls.tau_factor]));
+        println!("{}", fmt1("s% tau_base", &[model.tau_base]));
+        println!("{}", fmt1("tau_surf", &[tau_surf]));
+        return Err(StarError::InvalidInput(format!(
+            "mesa_error: bad tau_surf in get_surf_PT: tau_factor={}, \
+             tau_base={}, tau_surf={tau_surf} \
+             (star/private/hydro_vars.f90:828-834)",
+            model.controls.tau_factor, model.tau_base
+        )));
+    }
+
+    if !(need_atm_psurf || need_atm_tsurf) {
         // Special-case boundary condition (`hydro_vars.f90:839-853`): the
         // start-of-step cell-1 values, with zero partials.
         let mut ln_p = model.ln_peos_start[0];
-        if !ln_p.is_finite() {
+        if spyres_utils::is_bad(ln_p) {
             ln_p = 0.0;
         }
-        let t_surf = spyres_math::exp(model.ln_t_start[0]);
-        model.surf_pt = SurfPt {
+        let t_surf = model.aux.t_start[0];
+        return Ok(SurfPt {
             ln_t: spyres_math::log(t_surf),
             ln_p,
             ..SurfPt::default()
-        };
-        return Ok(());
+        });
     }
 
-    model.surf_pt = match model.controls.atm_option {
-        AtmOption::Table => {
-            get_table(model, l_surf, r_surf, m_surf, cgrav, teff)?
+    get_atm_pt(
+        model,
+        tau_surf,
+        l_surf,
+        r_surf,
+        m_surf,
+        cgrav,
+        skip_partials,
+        teff,
+    )
+    .inspect_err(|_| {
+        if model.controls.output.report_ierr {
+            println!("{}", fmt1("tau_surf", &[tau_surf]));
+            println!("{}", fmt1("L_surf", &[l_surf]));
+            println!("{}", fmt1("R_surf", &[r_surf]));
+            println!("{}", fmt1("Teff", &[teff]));
+            println!("{}", fmt1("s% m(1)", &[m_surf]));
+            println!("{}", fmt1("s% cgrav(1)", &[cgrav]));
+            println!(" failed in get_atm_PT");
         }
-        AtmOption::IrradiatedGrey => eval_irradiated_surf(model)?,
-        AtmOption::TTau => eval_grey_t_tau_surf(
-            model, tau_surf, l_surf, r_surf, m_surf, cgrav, teff,
-        )?,
-    };
-    if spyres_utils::is_bad(model.surf_pt.ln_t)
-        || spyres_utils::is_bad(model.surf_pt.ln_p)
-    {
-        // `if (len_trim(s% retry_message) == 0) s% retry_message = ...`
-        // (`star/private/hydro_vars.f90:1018-1027`).
-        if model.retry_message.trim_end().is_empty() {
-            model.retry_message = String::from("bad logT surf or logP surf");
-        }
-        let msg = format!(
-            "bad surf PT in get_surf_PT: lnT={}, lnP={}",
-            model.surf_pt.ln_t, model.surf_pt.ln_p
-        );
-        if model.controls.stop_for_bad_nums {
-            return Err(crate::solver::support::fatal_bad_num_error(
-                "get_surf_PT",
-                msg,
-            ));
-        }
-        return Err(StarError::MicrophysicsError(msg));
+    })
+}
+
+/// The output check of `get_surf_PT`
+/// (`star/private/hydro_vars.f90:1018-1027`): a bad `lnT_surf` or
+/// `lnP_surf` sets `retry_message` if it is empty, writes the values and
+/// `atm_option`, and fails (a `mesa_error` with `stop_for_bad_nums`).
+///
+/// # Errors
+/// [`StarError::MicrophysicsError`] for bad outputs, the fatal bad-number
+/// error with `stop_for_bad_nums`.
+pub fn check_surf_pt_outputs(
+    model: &mut StarModel,
+    sp: &SurfPt,
+) -> Result<(), StarError> {
+    if !(spyres_utils::is_bad(sp.ln_t) || spyres_utils::is_bad(sp.ln_p)) {
+        return Ok(());
     }
-    Ok(())
+    if model.retry_message.trim_end().is_empty() {
+        model.retry_message = String::from("bad logT surf or logP surf");
+    }
+    println!("{}", fmt1("bad outputs in get_surf_PT", &[]));
+    println!("{}", fmt1("lnT_surf", &[sp.ln_t]));
+    println!("{}", fmt1("lnP_surf", &[sp.ln_p]));
+    let atm_option = match model.controls.atm_option {
+        AtmOption::TTau => "T_tau",
+        AtmOption::Table => "table",
+        AtmOption::IrradiatedGrey => "irradiated_grey",
+    };
+    println!(" atm_option = {atm_option}");
+    let msg = format!(
+        "bad surf PT in get_surf_PT: lnT={}, lnP={}",
+        sp.ln_t, sp.ln_p
+    );
+    if model.controls.stop_for_bad_nums {
+        return Err(crate::solver::support::fatal_bad_num_error(
+            "get_surf_PT",
+            msg,
+        ));
+    }
+    Err(StarError::MicrophysicsError(msg))
+}
+
+/// `get_atm_PT` (`star/private/atm_support.f90:37-108`): the surface
+/// $(\ln T, \ln P)$ and partials of the atmosphere `atm_option` selects, at
+/// `tau_surf`, `L`, `R`, `M`, `cgrav` and `Teff`.
+///
+/// # Errors
+/// A bad `tau_surf` writes it and returns `ierr = -1` (`:62-67`); otherwise
+/// the error of `get_T_tau`, `get_table` or `get_irradiated`.
+#[allow(clippy::too_many_arguments)]
+pub fn get_atm_pt(
+    model: &mut StarModel,
+    tau_surf: f64,
+    l: f64,
+    r: f64,
+    m: f64,
+    cgrav: f64,
+    skip_partials: bool,
+    teff: f64,
+) -> Result<SurfPt, StarError> {
+    if spyres_utils::is_bad(tau_surf) {
+        println!(
+            " tau_surf{}",
+            spyres_mtx::fortran_io::list_directed_real(tau_surf)
+        );
+        return Err(StarError::MicrophysicsError(format!(
+            "get_atm_PT: bad tau_surf {tau_surf} \
+             (star/private/atm_support.f90:62-67)"
+        )));
+    }
+    match model.controls.atm_option {
+        AtmOption::TTau => eval_grey_t_tau_surf(
+            model,
+            tau_surf,
+            l,
+            r,
+            m,
+            cgrav,
+            skip_partials,
+            teff,
+        ),
+        AtmOption::Table => {
+            get_table(model, skip_partials, l, r, m, cgrav, teff)
+        }
+        AtmOption::IrradiatedGrey => {
+            eval_irradiated_surf(model, skip_partials, l, r, m, cgrav)
+        }
+    }
 }
 
 /// `get_table` (`star/private/atm_support.f90:430-689`): blends the
@@ -563,6 +668,7 @@ pub fn get_surf_pt(model: &mut StarModel, teff: f64) -> Result<(), StarError> {
 /// `L < 0` or a failing table or `T_tau` evaluation.
 pub fn get_table(
     model: &mut StarModel,
+    skip_partials: bool,
     l: f64,
     r: f64,
     m: f64,
@@ -615,7 +721,7 @@ pub fn get_table(
     let b = if beta == 0.0 {
         SurfPt::default()
     } else {
-        let out = eval_table(l, r, m, cgrav, table_id, z, false, teff)
+        let out = eval_table(l, r, m, cgrav, table_id, z, skip_partials, teff)
             .map_err(|e| {
                 StarError::MicrophysicsError(format!(
                     "Call to atm_eval_table failed in get_table: {e}"
@@ -630,7 +736,16 @@ pub fn get_table(
         match model.controls.atm_off_table_option.trim_end() {
             "T_tau" => {
                 let tau = model.tau_base;
-                eval_grey_t_tau_surf(model, tau, l, r, m, cgrav, teff)?
+                eval_grey_t_tau_surf(
+                    model,
+                    tau,
+                    l,
+                    r,
+                    m,
+                    cgrav,
+                    skip_partials,
+                    teff,
+                )?
             }
             "" => {
                 // `atm_support.f90:623-627` calls `mesa_error` + `stop` rather
@@ -650,10 +765,20 @@ pub fn get_table(
             }
         }
     };
-    // `atm_support.f90:654-668`: values and raw partials blended separately.
+    // `atm_support.f90:654-668`: values and raw partials blended separately;
+    // with `skip_partials` the partials are not set.
+    let ln_t = alfa * a.ln_t + beta * b.ln_t;
+    let ln_p = alfa * a.ln_p + beta * b.ln_p;
+    if skip_partials {
+        return Ok(SurfPt {
+            ln_t,
+            ln_p,
+            ..SurfPt::default()
+        });
+    }
     Ok(SurfPt {
-        ln_t: alfa * a.ln_t + beta * b.ln_t,
-        ln_p: alfa * a.ln_p + beta * b.ln_p,
+        ln_t,
+        ln_p,
         dlnt_dl: alfa * a.dlnt_dl + beta * b.dlnt_dl,
         dlnt_dlnr: alfa * a.dlnt_dlnr + beta * b.dlnt_dlnr,
         dlnt_dlnm: alfa * a.dlnt_dlnm + beta * b.dlnt_dlnm,
@@ -1089,6 +1214,19 @@ fn unused_kap_proc(
     })
 }
 
+/// The `L < 0` exit of `get_T_tau` and `get_irradiated`
+/// (`star/private/atm_support.f90:251-259, 775-785`): sets `retry_message`
+/// and, with `report_ierr`, writes `<what>`, `model_number` and `L` in
+/// format `2`; `ierr = -1`.
+fn l_negative_error(model: &mut StarModel, what: &str, l: f64) -> StarError {
+    model.retry_message = String::from(what);
+    if model.controls.output.report_ierr {
+        let n = i64::try_from(model.model_number).unwrap_or(i64::MAX);
+        println!("{}", fmt2(&what.replace(" -- ", ": "), n, &[l]));
+    }
+    StarError::MicrophysicsError(String::from(what))
+}
+
 /// Evaluates surface $(P_{\mathrm{surf}}, T_{\mathrm{surf}})$ and partials for
 /// `atm_option = 'irradiated_grey'`, updating `model.tau_base` and
 /// `model.controls.tau_factor` (`get_atm_tau_base` and `get_irradiated` in
@@ -1096,6 +1234,11 @@ fn unused_kap_proc(
 /// and `star/private/hydro_eqns.f90:922-966`).
 pub fn eval_irradiated_surf(
     model: &mut StarModel,
+    skip_partials: bool,
+    l_surf: f64,
+    r_surf: f64,
+    m_surf: f64,
+    cgrav: f64,
 ) -> Result<SurfPt, StarError> {
     let c = &model.controls;
     let t_eq = c.atm_irradiated_t_eq;
@@ -1107,10 +1250,6 @@ pub fn eval_irradiated_surf(
 
     // Upstream checks none of these controls before `atm_eval_irradiated`
     // (`star/private/atm_support.f90:769-823`).
-    let l_surf = model.lum[0];
-    let r_surf = model.r[0];
-    let m_surf = model.m[0];
-    let cgrav = model.cgrav[0];
 
     // `if (s% solver_iter > 0) kap_for_atm = s% opacity_start(1)`
     // (`star/private/atm_support.f90:769-773`).
@@ -1119,11 +1258,9 @@ pub fn eval_irradiated_surf(
     } else {
         model.opacity[0]
     };
-    // `star/private/atm_support.f90:775-783`.
+    // `star/private/atm_support.f90:775-785`.
     if l_surf < 0.0 {
-        return Err(StarError::MicrophysicsError(String::from(
-            "get_irradiated: L <= 0",
-        )));
+        return Err(l_negative_error(model, "get_irradiated: L <= 0", l_surf));
     }
 
     let irr_out = match c.atm_irradiated_opacity {
@@ -1142,7 +1279,7 @@ pub fn eval_irradiated_surf(
                 unused_kap_proc,
                 errtol,
                 0,
-                false,
+                skip_partials,
             )
             .map_err(|e| {
                 StarError::MicrophysicsError(format!(
@@ -1194,7 +1331,7 @@ pub fn eval_irradiated_surf(
                 kap_cb,
                 errtol,
                 max_iters,
-                false,
+                skip_partials,
             )
             .map_err(|e| {
                 StarError::MicrophysicsError(format!(
@@ -1230,20 +1367,20 @@ pub fn eval_irradiated_surf(
 /// `star/private/atm_support.f90:218-392, 1176-1287`).
 #[allow(clippy::too_many_arguments)]
 pub fn eval_grey_t_tau_surf(
-    model: &StarModel,
+    model: &mut StarModel,
     tau_surf: f64,
     l_surf: f64,
     r_surf: f64,
     m_surf: f64,
     cgrav: f64,
+    skip_partials: bool,
     teff: f64,
 ) -> Result<SurfPt, StarError> {
-    // `star/private/atm_support.f90:251-258`.
+    // `star/private/atm_support.f90:251-259`.
     if l_surf < 0.0 {
-        return Err(StarError::MicrophysicsError(String::from(
-            "get_T_tau -- L <= 0",
-        )));
+        return Err(l_negative_error(model, "get_T_tau -- L <= 0", l_surf));
     }
+    let model: &StarModel = model;
     let relation_id = model.controls.atm_t_tau_relation.id();
     let errtol = model.controls.atm_t_tau_errtol;
 
@@ -1263,7 +1400,7 @@ pub fn eval_grey_t_tau_surf(
             unused_kap_proc,
             errtol,
             0,
-            false,
+            skip_partials,
             teff,
         )
         .map_err(|e| {
@@ -1326,7 +1463,7 @@ pub fn eval_grey_t_tau_surf(
                 kap_cb,
                 errtol,
                 model.controls.atm_t_tau_max_iters,
-                false,
+                skip_partials,
                 teff,
             )
             .map_err(|e| {
@@ -1346,7 +1483,7 @@ pub fn eval_grey_t_tau_surf(
             kap_cb,
             errtol,
             model.controls.atm_t_tau_max_steps,
-            false,
+            skip_partials,
             teff,
         )
         .map_err(|e| {

@@ -98,7 +98,7 @@ impl<'a> StageStepper<'a> {
         bundle: &'a InlistBundle,
         extras: &mut dyn StarExtras,
         max_steps_cap: Option<usize>,
-        logs_writer: Option<&mut StarLogsWriter>,
+        mut logs_writer: Option<&mut StarLogsWriter>,
     ) -> Result<Self, StarError> {
         let net_dir_guard =
             crate::micro::micro::NetSearchDirGuard::new(&bundle.case_dir);
@@ -158,6 +158,14 @@ impl<'a> StageStepper<'a> {
             photo_ctx: crate::io::photo_mesa_build::MesaPhotoContext::default(),
             termination_saves_done: false,
         };
+        // A restart star brings the photo words of the run's output
+        // bookkeeping (`star/private/photo_in.f90:162-166, 196, 242-277`).
+        if let Some(ctx) = model.aux.restart_photo.take() {
+            if let Some(lw) = logs_writer.as_deref_mut() {
+                lw.restore_photo_context(&ctx);
+            }
+            stepper.photo_ctx = ctx;
+        }
         if cap == 0 {
             let was_first_model = model.doing_first_model_of_run;
             model.aux.step_hist.result_reason = ResultReason::Normal;
@@ -271,6 +279,11 @@ impl<'a> StageStepper<'a> {
             return Ok(self.stop());
         }
         model.aux.step_hist.result_reason = ResultReason::Normal;
+        // `s% center_ye` from the last `do_report` (`star/private/report.f90:
+        // 188`), read by `before_step_loop` at `:613` after the surface,
+        // fallback and center removals have changed the model.
+        let center_ye_at_report =
+            crate::io::report::center_value(model, &model.ye)?;
         // `before_step_loop` (`star/job/run_star_support.f90:567-577`)
         // runs before `extras_start_step` (`:191-194`).
         if model.job.enable_adaptive_network {
@@ -299,14 +312,35 @@ impl<'a> StageStepper<'a> {
         if model.job.remove_fallback_at_each_step {
             crate::mesh::remove_center::do_remove_fallback(model, extras)?;
         }
+        before_step_loop_tail(model, extras, center_ye_at_report)?;
         // `before_step_loop` (`star/job/run_star_support.f90:636-640`):
         // reset cumulative energy error before each step while `star_age`
-        // is below `set_cumulative_energy_error_each_step_if_age_less_than`.
+        // is below `set_cumulative_energy_error_each_step_if_age_less_than`,
+        // printing the reset every `terminal_interval` models.
         if model.star_age
             < model
                 .job
                 .set_cumulative_energy_error_each_step_if_age_less_than
         {
+            let ti = i64::try_from(model.controls.output.terminal_interval)
+                .unwrap_or(i64::MAX);
+            if ti == 0 {
+                // `mod(model_number, 0)` is an integer division by zero.
+                return Err(StarError::InvalidInput(String::from(
+                    "terminal_interval = 0: upstream evaluates \
+                     mod(model_number, terminal_interval) here \
+                     (star/job/run_star_support.f90:637, #169)",
+                )));
+            }
+            let mn = i64::try_from(model.model_number).unwrap_or(i64::MAX);
+            if mn % ti == 0 {
+                use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+                println!(
+                    "{}{}",
+                    a55("cumulative_energy_error reset to"),
+                    d26_16(model.job.new_cumulative_energy_error)
+                );
+            }
             model.aux.cumulative_energy_error =
                 model.job.new_cumulative_energy_error;
         }
@@ -410,7 +444,8 @@ impl<'a> StageStepper<'a> {
                 // retry and the `R_center < 0` retry (`evolve.f90:571-576`):
                 // `star_evolve_step` turns those into a normal terminate
                 // from the state the failed try left (the `Ok` arm above),
-                // except under `restore_mesh_on_retry`, an error (#1482).
+                // with the `*_old` arrays rewritten from the `prev_mesh_*`
+                // model under `restore_mesh_on_retry` (`evolve.f90:2190-2209`).
                 // `run1_star` then calls `after_evolve_loop` (`:118`). Read
                 // from the Fortran, not measured on a MESA run.
                 Err(StarError::StepFailure(info))
@@ -746,6 +781,13 @@ impl<'a> StageStepper<'a> {
                 model,
                 &crate::io::terminal::HistoryValueSources::single(&*extras),
             )?;
+            // `star/job/run_star_support.f90:899-903`.
+            let echo = model.job.echo_at_end.trim_end();
+            if !echo.is_empty() {
+                println!();
+                println!("{echo}");
+                println!();
+            }
         }
         if termination_saves {
             self.termination_saves(model)?;
@@ -802,6 +844,62 @@ pub(super) fn run_inlist_stage_with_logs_inner(
     )?;
     while !stepper.step(model, extras, logs_writer.as_deref_mut())? {}
     stepper.finish(model, extras)
+}
+
+/// `before_step_loop` from the per-step center removals to the reports
+/// (`star/job/run_star_support.f90:601-631`), after `remove_fallback` and
+/// before the `cumulative_energy_error` reset. `center_ye` is `s% center_ye`
+/// as the last `do_report` set it (`star/private/report.f90:188`), taken
+/// before this step's removals.
+///
+/// # Errors
+/// Propagates the removal and flag-change errors;
+/// `change_RSP2_flag_at_model_number` reached at this model is an error,
+/// as `star_set_RSP2_flag` is not ported here (#1616).
+fn before_step_loop_tail(
+    model: &mut StarModel,
+    extras: &mut dyn StarExtras,
+    center_ye: f64,
+) -> Result<(), StarError> {
+    use crate::init::run_star_support_extra::{
+        do_report_cell_for_xm, do_report_mass_not_fe56,
+    };
+    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+    let v = model.job.limit_center_logp_at_each_step;
+    if v > -1.0e90 {
+        crate::state::star_lib_ext::star_limit_center_logp(model, v, extras)?;
+    }
+    let v = model.job.remove_center_logrho_limit;
+    if v > -1.0e90 {
+        crate::state::star_lib_ext::star_remove_center_by_logrho(
+            model, v, extras,
+        )?;
+    }
+    let limit = model.job.center_ye_limit_for_v_flag;
+    if center_ye <= limit && !model.controls.v_flag && !model.controls.u_flag {
+        println!(
+            "{}{}{}",
+            a55("have reached center ye limit"),
+            d26_16(center_ye),
+            d26_16(limit)
+        );
+        println!("{}", a55("set v_flag true"));
+        model.set_v_flag(true)?;
+    }
+    let at = model.controls.rsp2.change_rsp2_flag_at_model_number;
+    if usize::try_from(at).is_ok_and(|m| m == model.model_number) {
+        return Err(StarError::InvalidInput(format!(
+            "change_RSP2_flag_at_model_number = {at} reached: star_set_RSP2_flag \
+             (star/job/run_star_support.f90:623-628) is not ported (#1616)"
+        )));
+    }
+    if model.job.report_mass_not_fe56 {
+        do_report_mass_not_fe56(model);
+    }
+    if model.job.report_cell_for_xm > 0.0 {
+        do_report_cell_for_xm(model, model.job.report_cell_for_xm);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

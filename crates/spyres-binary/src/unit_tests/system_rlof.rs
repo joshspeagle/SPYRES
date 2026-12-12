@@ -202,6 +202,8 @@ fn test_adjust_mdots_reads_stored_b_r_for_winds_and_accreted_j() {
     .expect("s2");
     spyres_star::set_hydro_vars(&mut s1, false, false).expect("h1");
     spyres_star::set_hydro_vars(&mut s2, false, false).expect("h2");
+    super::seed_start_of_step_winds(&mut s1);
+    super::seed_start_of_step_winds(&mut s2);
     spyres_star::io::report::set_phot_info(&mut s1);
     spyres_star::io::report::set_phot_info(&mut s2);
     s1.controls.reimers_scaling_factor = 0.5;

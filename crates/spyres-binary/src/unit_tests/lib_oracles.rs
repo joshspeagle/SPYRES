@@ -107,7 +107,7 @@ fn test_e2e_5_binary_case_runner_rejects_raw_unsupported_controls() {
     .expect("write synthetic binary inlist");
     std::fs::write(
         tmp_dir.join("inlist1"),
-        "&star_job\n  echo_at_start = 'hi'\n/\n\
+        "&star_job\n  report_garbage_collection = .true.\n/\n\
          &controls\n  initial_mass = 10.0\n/\n",
     )
     .expect("write synthetic component inlist1");
@@ -118,7 +118,7 @@ fn test_e2e_5_binary_case_runner_rejects_raw_unsupported_controls() {
     assert!(
         matches!(err, spyres_star::StarError::InvalidInput(_))
             && msg.contains("unsupported control")
-            && msg.contains("echo_at_start"),
+            && msg.contains("report_garbage_collection"),
         "unexpected binary case error: {msg}"
     );
 

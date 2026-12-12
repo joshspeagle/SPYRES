@@ -378,6 +378,7 @@ fn adjust_mdots_hooks_see_upstream_state() {
         )
         .expect("zams");
         set_phot_info(&mut s);
+        super::seed_start_of_step_winds(&mut s);
         s
     };
     let ctrl = BinaryInlistControls {

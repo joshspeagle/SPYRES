@@ -707,3 +707,67 @@ fn test_empty_photo_directory_fails_like_mesa_mkdir_of_empty_name() {
         "{res:?}"
     );
 }
+
+#[test]
+fn test_photo_writes_tracked_run_counters_in_photo_out_order() {
+    // `output_star_photo` writes the setvars, relax and attempt counters in
+    // `star/private/photo_out.f90:105-118` order.
+    let (_tmp, _bundle, mut model, _) = setup_stage("photo_counters", "", "");
+    let rc = &mut model.run_counters;
+    rc.num_skipped_setvars = 1;
+    rc.num_setvars = 3;
+    rc.total_num_solver_relax_iterations = 5;
+    rc.total_num_solver_relax_calls_made = 7;
+    rc.total_num_solver_calls_converged = 8;
+    rc.total_num_solver_relax_calls_converged = 9;
+    rc.total_step_attempts = 10;
+    rc.total_relax_step_attempts = 11;
+    rc.total_step_retries = 12;
+    rc.total_relax_step_retries = 13;
+    rc.total_step_redos = 14;
+    rc.total_relax_step_redos = 15;
+    rc.total_steps_finished = 16;
+    rc.total_relax_steps_finished = 17;
+    let bytes = crate::io::photo_mesa_build::mesa_star_photo_bytes(
+        &model,
+        &crate::io::photo_mesa_build::MesaPhotoContext::default(),
+        "x000",
+    )
+    .expect("photo bytes");
+    let p = crate::io::photo_mesa::MesaStarPhoto::decode(&bytes)
+        .expect("decode photo");
+    let c = p.counters;
+    assert_eq!((c[0], c[2]), (1, 3));
+    assert_eq!(c[4], 5);
+    assert_eq!(&c[6..17], &[7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+}
+
+#[test]
+fn test_before_step_loop_turns_on_v_flag_at_center_ye_limit() {
+    // `center_ye <= center_ye_limit_for_v_flag` with neither `v_flag` nor
+    // `u_flag` calls `star_set_v_flag(id, .true., ierr)`
+    // (`star/job/run_star_support.f90:613-621`); the default limit is 0.45
+    // (`star/defaults/star_job.defaults:1519`).
+    let (_tmp, _bundle, mut model, mut extras) =
+        setup_stage("center_ye_v_flag", "", "");
+    assert!(!model.controls.v_flag && !model.controls.u_flag);
+    assert_eq!(model.job.center_ye_limit_for_v_flag, 0.45);
+    before_step_loop_tail(&mut model, &mut extras, 0.46).expect("above limit");
+    assert!(!model.controls.v_flag);
+    before_step_loop_tail(&mut model, &mut extras, 0.45).expect("at limit");
+    assert!(model.controls.v_flag);
+    assert_eq!(model.v.len(), model.nz);
+}
+
+#[test]
+fn test_before_step_loop_refuses_unported_rsp2_flag_change() {
+    // `change_RSP2_flag_at_model_number` reached at this model calls
+    // `star_set_RSP2_flag` (`star/job/run_star_support.f90:623-628`).
+    let (_tmp, _bundle, mut model, mut extras) =
+        setup_stage("rsp2_flag_change", "", "");
+    model.controls.rsp2.change_rsp2_flag_at_model_number =
+        isize::try_from(model.model_number).expect("model number");
+    let err = before_step_loop_tail(&mut model, &mut extras, 0.5)
+        .expect_err("not ported");
+    assert!(err.to_string().contains("#1616"), "{err}");
+}

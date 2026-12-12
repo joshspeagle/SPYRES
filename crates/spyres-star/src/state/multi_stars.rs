@@ -20,9 +20,7 @@
 use std::path::Path;
 
 use crate::controls::StarError;
-use crate::init::job_init::{
-    init_or_update_model_from_bundle_outcome, InitModelOutcome,
-};
+use crate::init::job_init::{start_run1_star_outcome, InitModelOutcome};
 use crate::init::rn_parser::MultiStarsJob;
 use crate::inlist::parser::{InlistBundle, InlistLoadOptions};
 use crate::inlist::runner::{
@@ -101,25 +99,30 @@ pub(crate) fn run_multi_stars(
     crate::io::phase_tap::begin_stage();
     // One process, so one rates state for all its stars (#1656).
     let rates_run = crate::micro::rates_run::RatesRunScope::enter_from_env()?;
-    let bundles = job
-        .inlist_names
-        .iter()
-        .map(|name| {
-            InlistBundle::from_file_in_case_dir_with_options(
-                case_dir, name, load_opts,
-            )
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    // One slot per star, filled as the star's inlists are read; each
+    // star's stepper borrows its bundle for the rest of the run.
+    let bundles: Vec<std::cell::OnceCell<InlistBundle>> =
+        (0..n).map(|_| std::cell::OnceCell::new()).collect();
 
     // `:37-61`: `do_read_star_job_and_return_id` and `start_run1_star` for
-    // each star in turn, before any star takes a step.
+    // each star in turn, before any star takes a step; `okay_to_restart =
+    // restart_flag` (`:35`).
     let mut models: Vec<StarModel> = Vec::with_capacity(n);
     let mut writers: Vec<Option<StarLogsWriter>> = Vec::with_capacity(n);
     let mut steppers: Vec<StageStepper<'_>> = Vec::with_capacity(n);
-    for bundle in &bundles {
+    for (i, slot) in bundles.iter().enumerate() {
+        let read = InlistBundle::from_file_in_case_dir_with_options(
+            case_dir,
+            &job.inlist_names[i],
+            load_opts,
+        )?;
+        let bundle = slot.get_or_init(|| read);
         rates_run.begin_star();
-        let mut model = match init_or_update_model_from_bundle_outcome(
-            bundle, None, extras,
+        let mut model = match start_run1_star_outcome(
+            bundle,
+            extras,
+            job.restart_flag,
+            &job.restart_names[i],
         )? {
             InitModelOutcome::Model(m) => *m,
             InitModelOutcome::Terminate(reason) => {

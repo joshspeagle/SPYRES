@@ -364,6 +364,8 @@ pub fn build_initial_model_with_configs(
     controls.v_flag = false;
     controls.u_flag = false;
     controls.rotation_flag = false;
+    controls.d_omega_flag = false;
+    controls.am_nu_rot_flag = false;
 
     // `model_builder` calls `do_micro_change_net` instead of `set_net` when
     // `initial_model_change_net` is set (`init.f90:950-955`,
@@ -377,7 +379,9 @@ pub fn build_initial_model_with_configs(
     } else {
         DEFAULT_NET_NAME
     };
-    let net = get_or_load_net(net_name, search_dir)?;
+    // `write(*,*) 'failed in set_net'` (`init.f90:956-959`).
+    let net = get_or_load_net(net_name, search_dir)
+        .inspect_err(|_| println!(" failed in set_net"))?;
     job.net_name = net_name.to_string();
     let chem_id = net.chem_id.clone();
 

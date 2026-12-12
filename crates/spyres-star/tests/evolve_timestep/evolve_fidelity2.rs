@@ -12,15 +12,45 @@ use spyres_star::{
     add_overshooting, apply_predictive_mixing_from_controls,
     apply_step_pre_physics, check_termination_limits, compute_core_masses,
     do_adjust_mass_step, do_adjust_mesh, do_conv_premix, do_element_diffusion,
-    do_kap, do_set_mdot, eval_bjorklund_wind, eval_de_jager_wind,
-    eval_dutch_wind, eval_nieuwenhuijzen_wind, eval_nugis_lamers_wind,
-    eval_upstream_omega_crit, eval_van_loon_wind, eval_vink_wind,
-    find_mass_flux, load_zams_model, locate_convection_boundaries,
-    set_basic_vars, set_hydro_vars, star_evolve, star_evolve_step,
-    timestep_controller, DiffusionScheme, DutchLowTScheme, EnergyEqnOption,
-    MeshFunctionConfig, StarControls, StarError, StarJobControls, StarModel,
-    TimestepAction,
+    do_kap, eval_bjorklund_wind, eval_de_jager_wind, eval_dutch_wind,
+    eval_nieuwenhuijzen_wind, eval_nugis_lamers_wind, eval_upstream_omega_crit,
+    eval_van_loon_wind, eval_vink_wind, find_mass_flux, load_zams_model,
+    locate_convection_boundaries, set_basic_vars, set_hydro_vars, star_evolve,
+    star_evolve_step, timestep_controller, DiffusionScheme, DutchLowTScheme,
+    EnergyEqnOption, MeshFunctionConfig, StarControls, StarError,
+    StarJobControls, StarModel, TimestepAction,
 };
+
+/// `s% prev_Ledd` and `s% starting_T_center` are set by
+/// `set_start_of_step_info` (`star/private/evolve.f90:1784-1787`) before
+/// any `set_mdot`. For a model built without a step, the call sees the
+/// values that routine would set from the current state.
+fn with_start_of_step_info<T>(
+    m: &mut StarModel,
+    f: impl FnOnce(&mut StarModel) -> T,
+) -> T {
+    let had_ledd = m.aux.step_hist.prev_ledd.is_some();
+    let had_tc = m.aux.step_hist.starting_t_center.is_some();
+    if !had_ledd {
+        m.aux.step_hist.prev_ledd =
+            Some(spyres_star::io::report::eval_ledd_erg_s(m));
+    }
+    if !had_tc && m.nz > 0 {
+        m.aux.step_hist.starting_t_center = Some(m.t[m.nz - 1]);
+    }
+    let out = f(m);
+    if !had_ledd {
+        m.aux.step_hist.prev_ledd = None;
+    }
+    if !had_tc {
+        m.aux.step_hist.starting_t_center = None;
+    }
+    out
+}
+
+fn do_set_mdot(m: &mut StarModel) -> Result<f64, StarError> {
+    with_start_of_step_info(m, spyres_star::do_set_mdot)
+}
 
 fn rel_err(a: f64, b: f64) -> f64 {
     (a - b).abs() / b.abs().max(1.0e-30)

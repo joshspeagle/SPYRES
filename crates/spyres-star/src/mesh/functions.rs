@@ -4,7 +4,7 @@
 
 use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::NuclideCatalog;
-use spyres_const::{MixingType, LN10, M_SUN, R_SUN, SECYER};
+use spyres_const::{LN10, M_SUN, R_SUN, SECYER};
 
 use crate::controls::mix_wind::{MixWindControls, NUM_XA_FUNCTION};
 use crate::controls::StarError;
@@ -174,37 +174,21 @@ pub fn num_mesh_functions(model: &StarModel) -> Result<usize, StarError> {
     num_mesh_functions_with_controls(model, &model.controls.mix_wind)
 }
 
-/// Locates convective boundaries in exact upstream `locate_convection_boundaries`
-/// order (`star/private/mix_info.f90:580-623, 738-746`), returning 1-based
-/// `(conv_bdy_loc, top_conv_bdy)` pairs on the radiative side of each interface.
-fn locate_fortran_conv_boundaries(model: &StarModel) -> Vec<(usize, bool)> {
-    let nz = model.nz;
-    if nz == 0 {
-        return Vec::new();
-    }
-    let mut bdys = Vec::new();
-    let mut in_conv = model.mixing_type[nz - 1] == MixingType::ConvectiveMixing;
-    if nz >= 3 {
-        for k1 in (2..nz).rev() {
-            let k0 = k1 - 1;
-            let is_conv = model.mixing_type[k0] == MixingType::ConvectiveMixing;
-            if in_conv {
-                if !is_conv {
-                    in_conv = false;
-                    bdys.push((k1, true));
-                }
-            } else if is_conv {
-                in_conv = true;
-                bdys.push((k1 + 1, false));
-            }
-        }
-    }
-    if in_conv {
-        bdys.push((1, true));
-    }
-    bdys
-}
-
+/// `do_conv_bdy` (`star/private/mesh_functions.f90:277-305`) for the 1-based
+/// mesh-function column `i_1based`: for each stored convective boundary
+/// (`s% conv_bdy_loc(1:num_conv_boundaries)`, set by
+/// `locate_convection_boundaries`) in a cell with `dq >= convective_bdy_dq_limit`,
+/// the boundary cell and its neighbour get `convective_bdy_weight`, then the
+/// column is summed outward.
+///
+/// Upstream picks the neighbour with `s% top_conv_bdy(i)`, the slot of the
+/// mesh-function column, not of the boundary (#241). Slots past
+/// `num_conv_boundaries` hold `.false.` (`star/private/mix_info.f90:574, 781`);
+/// a slot past the array's size has no defined value.
+///
+/// # Errors
+/// [`StarError::InvalidInput`] when `i_1based` is past the size of
+/// `s% top_conv_bdy` (#241), or the array was never allocated.
 fn eval_conv_bdy_column(
     model: &StarModel,
     mw: &MixWindControls,
@@ -213,34 +197,26 @@ fn eval_conv_bdy_column(
 ) -> Result<(), StarError> {
     let nz = model.nz;
     col.fill(0.0);
-    if nz == 0 || model.dt < mw.convective_bdy_min_dt_yrs * SECYER {
+    if model.dt < mw.convective_bdy_min_dt_yrs * SECYER {
         return Ok(());
     }
-    let bdys = locate_fortran_conv_boundaries(model);
-    let num_conv = bdys.len();
-    let init_len = num_conv.max(10);
-
-    for &(k1, _) in &bdys {
-        let k0 = k1 - 1;
+    let mx = &model.aux.mixing;
+    for &k0 in &mx.conv_bdy_loc {
         if model.dq[k0] < mw.convective_bdy_dq_limit {
             continue;
         }
         col[k0] = mw.convective_bdy_weight;
-        // Upstream `star/private/mesh_functions.f90:294, 296` subscripts
-        // `s% top_conv_bdy(i)` (1-based mesh-function column `i`) instead of
-        // `s% top_conv_bdy(j)` (deferred bug #241). `mix_info.f90:89, 95`
-        // initializes `top_conv_bdy(1..=max(10, num_conv_boundaries))` with
-        // unset trailing slots `.false.`; `i > max(10, num_conv_boundaries)`
-        // would read out-of-bounds heap memory and is rejected explicitly.
-        if i_1based > init_len {
+        if i_1based > mx.conv_bdy_capacity {
             return Err(StarError::InvalidInput(format!(
-                "do_conv_bdy mesh-function column i={i_1based} exceeds initialized top_conv_bdy capacity {init_len} (upstream bug #241)"
+                "do_conv_bdy reads top_conv_bdy({i_1based}) past the array's \
+                 size {} (star/private/mesh_functions.f90:294, 296; #241)",
+                mx.conv_bdy_capacity
             )));
         }
-        let top_i = bdys.get(i_1based - 1).is_some_and(|&(_, is_top)| is_top);
-        if k1 < nz && top_i {
+        let top_i = mx.top_conv_bdy.get(i_1based - 1).copied().unwrap_or(false);
+        if k0 + 1 < nz && top_i {
             col[k0 + 1] = mw.convective_bdy_weight;
-        } else if k1 > 1 && !top_i {
+        } else if k0 > 0 && !top_i {
             col[k0 - 1] = mw.convective_bdy_weight;
         }
     }

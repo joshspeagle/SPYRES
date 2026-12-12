@@ -18,7 +18,6 @@
 use std::io::Write;
 use std::path::Path;
 
-use spyres_rates::ScreeningMode;
 use spyres_schema::NamelistAssignment;
 use spyres_turb::{MltOption, SemiconvectionOption, ThermohalineOption};
 
@@ -197,27 +196,6 @@ fn parse_atm_irradiated_opacity(
         "iterated" => Ok(AtmIrradiatedOpacity::Iterated),
         other => Err(StarError::InvalidInput(format!(
             "unrecognized '&controls::atm_irradiated_opacity' option '{other}'"
-        ))),
-    }
-}
-
-fn screening_mode_to_str(opt: ScreeningMode) -> &'static str {
-    match opt {
-        ScreeningMode::NoScreening => "no_screening",
-        ScreeningMode::Salpeter => "salpeter",
-        ScreeningMode::Chugunov => "chugunov",
-        ScreeningMode::Extended => "extended",
-    }
-}
-
-fn parse_screening_mode(s: &str) -> Result<ScreeningMode, StarError> {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "no_screening" | "" => Ok(ScreeningMode::NoScreening),
-        "salpeter" => Ok(ScreeningMode::Salpeter),
-        "chugunov" => Ok(ScreeningMode::Chugunov),
-        "extended" => Ok(ScreeningMode::Extended),
-        other => Err(StarError::InvalidInput(format!(
-            "unrecognized '&controls::screening_mode' option '{other}'"
         ))),
     }
 }
@@ -6502,8 +6480,7 @@ fn set_controls_for_writing_part2(
     nml.equal_split_density_amr = controls.mix_wind.equal_split_density_amr; // ctrls_io.f90:3332
     nml.use_hydro_merge_limits_in_mesh_plan =
         controls.mix_wind.use_hydro_merge_limits_in_mesh_plan; // ctrls_io.f90:3333
-    nml.screening_mode =
-        String::from(screening_mode_to_str(controls.screening_mode)); // ctrls_io.f90:3335
+    nml.screening_mode.clone_from(&controls.screening_mode_name); // ctrls_io.f90:3335
     nml.default_net_name.clone_from(&unwired.default_net_name); // ctrls_io.f90:3336
     nml.net_logtcut_lo = controls.net_logtcut_lo; // ctrls_io.f90:3338
     nml.net_logtcut_lim = controls.net_logtcut_lim; // ctrls_io.f90:3339
@@ -23758,9 +23735,13 @@ fn apply_control_bucket_s_z(
         "screening_mode" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
-            let parsed = parse_screening_mode(&val)?;
-            nml.screening_mode = String::from(screening_mode_to_str(parsed));
-            controls.screening_mode = parsed;
+            // Kept as given; parsed where it is used
+            // (`get_screening_mode`, `star/private/net.f90:562-575`).
+            if let Some(mode) = crate::micro::net::screening_option(&val) {
+                controls.screening_mode = mode;
+            }
+            nml.screening_mode.clone_from(&val);
+            controls.screening_mode_name = val;
             Ok(true)
         }
         "weak_rate_factor" => {

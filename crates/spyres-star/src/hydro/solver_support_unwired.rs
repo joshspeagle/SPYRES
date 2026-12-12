@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Unwired MESA `26.4.1` support routines across five files (`star__solver.toml`):
+//! Unwired MESA `26.4.1` support routines across four files (`star__solver.toml`):
 //! - `ionization_potentials.f90:37-594`: `set_ionization_potentials`
 //! - `atm_support.f90:111-147, 891-998`: `get_atm_PT_legacy_grey_and_kap`, `get_legacy`
 //! - `hydro_eqns.f90:667-719`: `do1_dj_rot_dt_eqn`
 //! - `star/private/eos_support.f90:231-268`: `solve_eos_given_DS`
-//! - `net.f90:790-811`: `save_rates`
 
 use spyres_atm::{
     eval_t_tau_uniform, AtmEosCallbackResult, AtmError, AtmEvalOutput,
@@ -15,7 +14,6 @@ use spyres_const::LN10;
 use spyres_eos::{EosInverseOutput, I_ETA, I_LN_FREE_E};
 use spyres_ionization::IONIZATION_POTENTIALS;
 use spyres_kap::get_kap_results;
-use spyres_net::{NetGeneralInfo, NetWorkState};
 
 use crate::controls::StarError;
 use crate::hydro::brunt_surf::atm_eos_proc;
@@ -419,84 +417,10 @@ pub fn solve_eos_given_ds(
     )
 }
 
-/// Per-zone saved nuclear reaction rate arrays populated by [`save_rates`]
-/// (`s% raw_rate`, `s% screened_rate`, `s% eps_nuc_rate`, `s% eps_neu_rate`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SavedZoneRates {
-    /// Number of zones (`nz`).
-    pub nz: usize,
-    /// Number of reactions (`num_reactions`).
-    pub num_reactions: usize,
-    /// Raw reaction rates (`len = nz * num_reactions`, row-major `[k * num_reactions + i]`).
-    pub raw_rate: Vec<f64>,
-    /// Screened reaction rates (`len = nz * num_reactions`).
-    pub screened_rate: Vec<f64>,
-    /// Nuclear energy rates per reaction (`len = nz * num_reactions`).
-    pub eps_nuc_rate: Vec<f64>,
-    /// Neutrino loss rates per reaction (`len = nz * num_reactions`).
-    pub eps_neu_rate: Vec<f64>,
-}
-
-impl SavedZoneRates {
-    /// Allocates zero-initialized rate buffers for `nz` zones and
-    /// `num_reactions` reactions.
-    #[must_use]
-    pub fn new(nz: usize, num_reactions: usize) -> Self {
-        let len = nz * num_reactions;
-        Self {
-            nz,
-            num_reactions,
-            raw_rate: vec![0.0; len],
-            screened_rate: vec![0.0; len],
-            eps_nuc_rate: vec![0.0; len],
-            eps_neu_rate: vec![0.0; len],
-        }
-    }
-}
-
-/// Saves reaction-by-reaction raw/screened rates and energy/neutrino rates from
-/// `n` at zone `k` (`save_rates` in `star/private/net.f90:790-811`).
-///
-/// # Errors
-/// Returns [`StarError::InvalidInput`] if `k >= out.nz`, `out.num_reactions !=
-/// g.num_reactions`, or `n` buffers are shorter than `g.num_reactions`.
-pub fn save_rates(
-    g: &NetGeneralInfo,
-    n: &NetWorkState,
-    k: usize,
-    out: &mut SavedZoneRates,
-) -> Result<(), StarError> {
-    let nr = g.num_reactions;
-    if k >= out.nz || out.num_reactions != nr {
-        return Err(StarError::InvalidInput(format!(
-            "save_rates buffer mismatch: k={k}, out=({}, {}), num_reactions={nr}",
-            out.nz, out.num_reactions
-        )));
-    }
-    if n.raw_rate.len() < nr
-        || n.screened_rate.len() < nr
-        || n.eps_nuc_rate.len() < nr
-        || n.eps_neu_rate.len() < nr
-    {
-        return Err(StarError::InvalidInput(format!(
-            "save_rates: NetWorkState buffers shorter than num_reactions={nr}"
-        )));
-    }
-    let base = k * nr;
-    for i in 0..nr {
-        out.raw_rate[base + i] = n.raw_rate[i];
-        out.screened_rate[base + i] = n.screened_rate[i];
-        out.eps_nuc_rate[base + i] = n.eps_nuc_rate[i];
-        out.eps_neu_rate[base + i] = n.eps_neu_rate[i];
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::controls::{StarControls, StarJobControls};
-    use crate::micro::micro::get_or_load_net;
 
     #[test]
     fn test_set_ionization_potentials_matches_elements() {
@@ -597,7 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn test_solve_eos_given_ds_roundtrip_and_save_rates() {
+    fn test_solve_eos_given_ds_roundtrip() {
         let mut model = StarModel::new(
             1,
             vec![1],
@@ -626,22 +550,5 @@ mod tests {
         )
         .unwrap();
         assert!((inv.log10_result - 6.0).abs() < 1.0e-9);
-
-        let net_info = get_or_load_net("basic.net", None).unwrap();
-        let mut work = NetWorkState::new(&net_info);
-        for i in 0..net_info.num_reactions {
-            let fi = (i + 1) as f64;
-            work.raw_rate[i] = 1.0e-3 * fi;
-            work.screened_rate[i] = 1.1e-3 * fi;
-            work.eps_nuc_rate[i] = 1.0e4 * fi;
-            work.eps_neu_rate[i] = -1.0e2 * fi;
-        }
-        let mut saved = SavedZoneRates::new(2, net_info.num_reactions);
-        save_rates(&net_info, &work, 1, &mut saved).unwrap();
-        let base = net_info.num_reactions;
-        assert_eq!(saved.raw_rate[base], work.raw_rate[0]);
-        assert_eq!(saved.screened_rate[base], work.screened_rate[0]);
-        assert_eq!(saved.eps_nuc_rate[base], work.eps_nuc_rate[0]);
-        assert_eq!(saved.eps_neu_rate[base], work.eps_neu_rate[0]);
     }
 }

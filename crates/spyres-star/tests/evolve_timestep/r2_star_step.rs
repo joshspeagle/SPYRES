@@ -1445,6 +1445,10 @@ mod batch4 {
                 cell_k_1based: 1,
             });
 
+            // The driver leaves `s% starting_T_center` as `reset_star` left
+            // it; any value below `max_T_center_for_full_mass_loss` (1d9 K)
+            // gives the same wind (`star/private/winds.f90:255-268`).
+            m.aux.step_hist.starting_t_center = Some(m.t[NZ - 1]);
             let mdot = do_set_mdot(&mut m).expect("do_set_mdot");
             o.expect(&case, "mstar_dot", mdot);
 

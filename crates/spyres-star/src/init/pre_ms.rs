@@ -823,7 +823,7 @@ pub fn build_pre_ms_model(
 /// opacity, MLT or root finding fails.
 #[allow(clippy::too_many_lines)]
 pub fn build_pre_ms_model_with_configs(
-    controls: StarControls,
+    mut controls: StarControls,
     job: StarJobControls,
     eos_cfg: EosConfig,
     kap_cfg: KapConfig,
@@ -831,6 +831,28 @@ pub fn build_pre_ms_model_with_configs(
 ) -> Result<StarModel, StarError> {
     // `init.f90:968-990`.
     if controls.initial_mass < MIN_MASS_FOR_CREATE_PRE_MS {
+        // `write(*,'(a,1x,f5.2)')` writes `0.03` as ` 0.03`.
+        let lines: [&str; 16] = [
+            "",
+            "",
+            "",
+            "sorry: cannot create pre-ms smaller than  0.03",
+            "please create pre-ms and then relax to lower mass as a separate operation",
+            "",
+            "here is an example:",
+            "in your inlist &controls section, set initial_mass = 0.03",
+            "in the &star_job section, add something like these lines",
+            "  relax_mass_scale = .true.",
+            "  dlgm_per_step = 1d-3 ! log10(delta M/Msun/step)",
+            "  new_mass = 2.863362d-3 ! 3 Mjupiter in Msun units",
+            "  change_mass_years_for_dt = 1",
+            "",
+            "",
+            "",
+        ];
+        for l in lines {
+            println!("{l}");
+        }
         return Err(StarError::InvalidInput(format!(
             "sorry: cannot create pre-ms smaller than \
              {MIN_MASS_FOR_CREATE_PRE_MS} (initial_mass = {}); create it and \
@@ -838,15 +860,31 @@ pub fn build_pre_ms_model_with_configs(
             controls.initial_mass
         )));
     }
+    // `model_builder` resets these before building (`init.f90:935-939`).
+    controls.v_flag = false;
+    controls.u_flag = false;
+    controls.rotation_flag = false;
+    controls.d_omega_flag = false;
+    controls.am_nu_rot_flag = false;
     let ht = crate::micro::micro::builtin_helm_table()?;
 
     // `set_net(s, s% net_name)` or `do_micro_change_net`
     // (`init.f90:991-995`), followed by `nvar_hydro > 4` check after
     // `init.f90:936-937` clears `v_flag` and `u_flag` (`star/private/pre_ms_model.f90:70-74`).
     let chem_id: Vec<usize> =
-        crate::micro::micro::get_or_load_net(&job.net_name, search_dir)?
+        crate::micro::micro::get_or_load_net(&job.net_name, search_dir)
+            .inspect_err(|_| println!(" failed in set_net"))?
             .chem_id
             .clone();
+    // `write(*,2) 'species  mass', s% species, s% mstar/Msun` with
+    // `s% mstar = s% initial_mass*Msun` (`init.f90:943, 1000`).
+    for r in crate::evolve::timestep_checks::mesa_format_records(
+        "species  mass",
+        &[i64::try_from(chem_id.len()).unwrap_or(i64::MAX)],
+        &[controls.initial_mass * M_SUN / M_SUN],
+    ) {
+        println!("{r}");
+    }
     let layout = VarLayout::with_flags(
         chem_id.len(),
         false,

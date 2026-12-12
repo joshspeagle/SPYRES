@@ -7,7 +7,7 @@ use spyres_const::{LN10, PI4, SQRT_2_DIV_3};
 use spyres_eos::{I_ETA, I_LN_FREE_E};
 use spyres_interp1d::interpolate_vector_pm;
 
-use crate::controls::{AtmOption, StarError};
+use crate::controls::StarError;
 use crate::hydro::vars::{set_hydro_vars_with_skips, SetHydroVarsSkips};
 use crate::rsp::rsp2_eqns::eval_rsp2_hp_face_zone;
 use crate::state::model::StarModel;
@@ -48,30 +48,16 @@ pub fn seed_rsp2_w_from_mlt_vc_if_needed(
 /// `get_PT_surf`, internal to `remesh_for_RSP2`
 /// (`star/private/hydro_rsp2_support.f90:125-152`): `set_phot_info` for
 /// `s% Teff`, then `get_atm_PT` (`star/private/atm_support.f90:37-108`) at
-/// `tau_factor*tau_base` with the surface `L`, `r`, `m` and `cgrav`.
-/// Returns `(P_surf, T_surf)`.
+/// `tau_factor*tau_base` with the surface `L`, `r`, `m` and `cgrav`, and
+/// `skip_partials = .true.` (`:132`). Returns `(P_surf, T_surf)`.
 fn get_pt_surf(model: &mut StarModel) -> Result<(f64, f64), StarError> {
     let teff = crate::io::report::set_phot_info(model);
     let tau_surf = model.controls.tau_factor * model.tau_base;
     let (l, r, m, cgrav) =
         (model.lum[0], model.r[0], model.m[0], model.cgrav[0]);
-    if !tau_surf.is_finite() {
-        // `get_atm_PT` returns `ierr = -1` (`atm_support.f90:62-67`).
-        return Err(StarError::InvalidInput(format!(
-            "get_P_surf failed in get_atm_PT: bad tau_surf {tau_surf} (star/private/hydro_rsp2_support.f90:141)"
-        )));
-    }
-    let sp = match model.controls.atm_option {
-        AtmOption::TTau => crate::hydro::brunt_surf::eval_grey_t_tau_surf(
-            model, tau_surf, l, r, m, cgrav, teff,
-        ),
-        AtmOption::Table => {
-            crate::hydro::brunt_surf::get_table(model, l, r, m, cgrav, teff)
-        }
-        AtmOption::IrradiatedGrey => {
-            crate::hydro::brunt_surf::eval_irradiated_surf(model)
-        }
-    }
+    let sp = crate::hydro::brunt_surf::get_atm_pt(
+        model, tau_surf, l, r, m, cgrav, true, teff,
+    )
     .map_err(|e| {
         StarError::InvalidInput(format!(
             "get_P_surf failed in get_atm_PT (star/private/hydro_rsp2_support.f90:141): {e}"
