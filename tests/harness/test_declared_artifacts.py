@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import itertools
 import pathlib
 import struct
 import types
@@ -824,3 +825,108 @@ def test_star_photo_with_rotation_on_is_compared_unmasked(
     )
     (fcomp,) = comp.files
     assert fcomp.status == "differs"
+
+
+_RSP_PHOTO_FIXTURE = (
+    case_manifest.repo_root()
+    / "crates/spyres-star/tests/data/mesa_26_4_1_photos/rsp_BEP_x255"
+)
+
+
+def _records_of(data: bytes) -> list[tuple[int, int]]:
+    out, pos = [], 0
+    while pos < len(data):
+        (n,) = struct.unpack_from("<i", data, pos)
+        out.append((pos + 4, n))
+        pos += n + 8
+    return out
+
+
+def _rsp_cell_offsets(data: bytes, cell_from_end: int) -> list[int]:
+    """File offsets of one cell of each of the 33 per-zone RSP arrays.
+
+    `cell_from_end` 0 is cell NZN+1, 1 is cell NZN. The RSP record follows
+    the record holding NZN (`star/private/rsp_def.f90:365-394`): xa, 184
+    bytes of scalars, 24 arrays of NZN+1 words, 316 bytes, 9 more arrays.
+    """
+    recs = _records_of(data)
+    (species,) = struct.unpack_from("<i", data, recs[2][0] + 72)
+    for (prev, plen), (start, length) in itertools.pairwise(recs):
+        if plen != 4:
+            continue
+        (nzn,) = struct.unpack_from("<i", data, prev)
+        n = nzn + 1
+        head = species * 8 + 184
+        if length != head + 33 * n * 8 + 316:
+            continue
+        starts = [head + j * n * 8 for j in range(24)]
+        work0 = head + 24 * n * 8 + 316
+        starts += [work0 + j * n * 8 for j in range(9)]
+        cell = (n - 1 - cell_from_end) * 8
+        return [start + s + cell for s in starts]
+    raise AssertionError("no RSP record in the fixture")
+
+
+def _rsp_photo_with(data: bytes, offsets: list[int], value: float) -> bytes:
+    out = bytearray(data)
+    for off in offsets:
+        struct.pack_into("<d", out, off, value)
+    return bytes(out)
+
+
+def _part2_tail_words(data: bytes) -> tuple[int, int]:
+    """Offset of omega in part 2 and nz, from the photo's own part 1."""
+    recs = _records_of(data)
+    body = recs[2][0]
+    nz, nvar_hydro = struct.unpack_from("<2i", data, body + 12)
+    (species,) = struct.unpack_from("<i", data, body + 72)
+    return recs[5][0] + nz * (1 + species + nvar_hydro) * 8, nz
+
+
+def _zero_unset_rotation_words_nz(run: bytes, ref: bytes) -> bytes:
+    """Zero j_rot, D_ST_start and nu_ST_start (tail arrays 1, 4, 5)."""
+    out = bytearray(run)
+    tail0, nz = _part2_tail_words(ref)
+    for idx in (1, 4, 5):
+        struct.pack_into(f"<{nz}d", out, tail0 + idx * nz * 8, *([0.0] * nz))
+    return bytes(out)
+
+
+def _set_photo_words_nz(run: bytes, ref: bytes) -> bytes:
+    """Zero mlt_vc (tail array 2), which an RSP run never sets."""
+    out = bytearray(run)
+    tail0, nz = _part2_tail_words(ref)
+    struct.pack_into(f"<{nz}d", out, tail0 + 2 * nz * 8, *([0.0] * nz))
+    return bytes(out)
+
+
+def test_rsp_photo_differing_only_in_ghost_cells_and_mlt_vc_is_identical(
+    tmp_path: pathlib.Path,
+) -> None:
+    ref = _RSP_PHOTO_FIXTURE.read_bytes()
+    run = _rsp_photo_with(ref, _rsp_cell_offsets(ref, 0), 1.25)
+    run = _set_photo_words_nz(_zero_unset_rotation_words_nz(run, ref), ref)
+    assert run != ref
+    ref_root, run_case = _write_pair(tmp_path, "photos/x255", ref, run)
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case, masks=_repo_masks()
+    )
+    (fcomp,) = comp.files
+    assert fcomp.status == "identical"
+    assert "mask:rsp_photo_ghost_cells" in fcomp.skipped
+    assert "mask:star_photo_rsp_unset_mlt_vc" in fcomp.skipped
+    assert comp.ok
+
+
+def test_rsp_photo_differing_in_last_real_cell_is_not_identical(
+    tmp_path: pathlib.Path,
+) -> None:
+    ref = _RSP_PHOTO_FIXTURE.read_bytes()
+    run = _rsp_photo_with(ref, _rsp_cell_offsets(ref, 1)[8:9], 1.25)  # T
+    ref_root, run_case = _write_pair(tmp_path, "photos/x255", ref, run)
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case, masks=_repo_masks()
+    )
+    (fcomp,) = comp.files
+    assert fcomp.status == "differs"
+    assert not comp.ok
