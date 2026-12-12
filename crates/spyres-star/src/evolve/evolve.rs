@@ -1287,7 +1287,10 @@ pub(crate) enum StepChecks<'a> {
     /// Multi-step stage evolve loop (`star/job/run_star_support.f90:207-244, 732-744`):
     /// defers `star_finish_step` (`doing_first_model_of_run = .false.`,
     /// `evolve.f90:2366`) until after `extras_finish_step` and history logging.
-    RunStage,
+    /// Holds the run directory, where `stop_is_requested` looks for its
+    /// file on each pass of `step_loop`
+    /// (`star/job/run_star_support.f90:204-208`).
+    RunStage(&'a std::path::Path),
     /// The `do_internal_evolve` step loop (`star/private/relax.f90:4068-4126`):
     /// the relax's `adjust_model` between `do_evolve_step_part1` and
     /// `do_evolve_step_part2`, and its `check_model` (`do_bare_bones_check_model`
@@ -1599,6 +1602,27 @@ pub(crate) fn star_evolve_step_outcome_checked(
         model.aux.step_hist.save_profiles_model_priority;
 
     loop {
+        // `stop_is_requested(s)` at the top of every pass of `step_loop`
+        // (`star/job/run_star_support.f90:204-208`). On a redo or retry pass
+        // `s% model_number` is still the failed try's, `model_number_old + 1`
+        // (`star/private/evolve.f90:2017`; `prepare_to_retry` and
+        // `prepare_to_redo` leave it), and `result_reason` is the failed
+        // try's. The first pass is checked by the stage stepper.
+        if !first_try {
+            if let StepChecks::RunStage(dir) = &checks {
+                let mn = model.model_number_old + 1;
+                if crate::init::run_star_support_extra::stop_is_requested(
+                    mn,
+                    &model.job.stop_if_this_file_exists,
+                    dir,
+                ) {
+                    return Err(StarError::Terminated {
+                        model_number: mn,
+                        reason: String::new(),
+                    });
+                }
+            }
+        }
         // `prepare_for_new_try` (`star/private/evolve.f90:2007, 2016`): reset
         // `result_reason` at the start of every try so retries/redos start clean
         // and only retain the cause of the terminating retry/redo.
@@ -1707,7 +1731,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
             // `do_evolve_step_part2` (`star/private/relax.f90:4070-4071`).
             let adjusted = match &mut checks {
                 StepChecks::Relax(hooks) => hooks.adjust_model(model),
-                StepChecks::Run | StepChecks::RunStage => {
+                StepChecks::Run | StepChecks::RunStage(_) => {
                     Ok(RelaxHookResult::KeepGoing)
                 }
             };
@@ -1931,7 +1955,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                     // / `star_finish_step` clears it (`evolve.f90:723,2366`,
                     // `star_utils.f90:2920`), and run `do_one_check_model`
                     // (`do_one_utils.f90:1501-1540`) after matching below.
-                    StepChecks::Run | StepChecks::RunStage => do_check_limits(
+                    StepChecks::Run | StepChecks::RunStage(_) => do_check_limits(
                         model,
                         None,
                         model.doing_first_model_of_run,
@@ -1977,7 +2001,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                         return Err(e);
                     }
                 };
-                if matches!(checks, StepChecks::Run | StepChecks::RunStage) {
+                if matches!(checks, StepChecks::Run | StepChecks::RunStage(_)) {
                     if let Err(e) = latch_report_flags_after_limit_outcome(
                         model,
                         &limit_outcome,
@@ -2038,7 +2062,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                             } else {
                                 ResultReason::Normal
                             };
-                        // In `StageStepper` (`StepChecks::RunStage`), upstream
+                        // In `StageStepper` (`StepChecks::RunStage(_)`), upstream
                         // defers `star_pick_next_timestep` and `star_finish_step`
                         // until `after_step_loop` runs `extras_finish_step`
                         // and `terminate_normal_evolve_loop`
@@ -2073,7 +2097,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                     }
                     LimitCheckOutcome::KeepGoing => {
                         let directive = match checks {
-                            StepChecks::Run | StepChecks::RunStage => {
+                            StepChecks::Run | StepChecks::RunStage(_) => {
                                 extras.extras_check_model(model)
                             }
                             StepChecks::Relax(_) => ExtrasDirective::KeepGoing,
@@ -2099,7 +2123,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                             model, extras,
                                         )?
                                     }
-                                    StepChecks::RunStage
+                                    StepChecks::RunStage(_)
                                     | StepChecks::Relax(_) => (0.0, None),
                                 };
                                 return Ok((
@@ -2214,7 +2238,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                         ts_retry_reason = Some(reason);
                                     }
                                     TimestepAction::Terminate(reason) => {
-                                        // Under `StageStepper` (`StepChecks::RunStage`),
+                                        // Under `StageStepper` (`StepChecks::RunStage(_)`),
                                         // `star_pick_next_timestep` termination keeps
                                         // the converged step (`run_star_support.f90:211-260`);
                                         // `timestep_controller` sets `ResultReason::TimestepLimits`
@@ -2222,7 +2246,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                         // `ResultReason::Normal` for `bad_dt_next` (`:47, 71-76`).
                                         if matches!(
                                             checks,
-                                            StepChecks::RunStage
+                                            StepChecks::RunStage(_)
                                         ) {
                                             model
                                                 .aux
@@ -2380,7 +2404,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
             // The writes then come from that state; the solver iteration
             // count is the last solve's, or 0 when the try made none.
             if model.aux.step_hist.result_reason == ResultReason::Normal
-                && matches!(checks, StepChecks::RunStage)
+                && matches!(checks, StepChecks::RunStage(_))
             {
                 // `prepare_to_retry` first rewrites the `*_old` arrays from
                 // `prev_mesh_*` under `restore_mesh_on_retry` and normalizes

@@ -459,7 +459,9 @@ impl<'a> StageStepper<'a> {
                 op_split_burn,
                 true,
                 extras,
-                crate::evolve::evolve::StepChecks::RunStage,
+                crate::evolve::evolve::StepChecks::RunStage(
+                    &self.bundle.case_dir,
+                ),
             ) {
                 Ok(pair) => pair,
                 // `star_evolve_step` returned `terminate`: `step_loop` is
