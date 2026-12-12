@@ -66,6 +66,25 @@ fn missing_extra_inlist_is_silent(section: &str) -> bool {
     matches!(section, "controls" | "star_job")
 }
 
+/// Writes the line upstream prints when a `&controls` or `&star_job` inlist
+/// cannot be opened (`star/private/ctrls_io.f90:674`,
+/// `star/private/star_job_ctrls_io.f90:572`), list-directed (#941).
+fn print_open_failure(section: &str, filename: &str) {
+    if section == "star_job" {
+        println!(" Failed to open control namelist file \"{filename}\"");
+    } else {
+        println!(" Failed to open control namelist file {filename}");
+    }
+}
+
+/// Writes the line upstream prints when `&controls` or `&star_job` extra
+/// inlists nest too deeply (`star/private/ctrls_io.f90:666`,
+/// `star/private/star_job_ctrls_io.f90:563`), list-directed (#941).
+fn print_too_many_levels(section: &str) {
+    let kind = if section == "star_job" { "star_job" } else { "controls" };
+    println!(" ERROR: too many levels of nested extra {kind} inlist files");
+}
+
 /// Number of abundance-limit slots per block in MESA
 /// (`star_data/public/star_data_def.inc:374-376`).
 pub(crate) const NUM_XA_LIMITS: usize = 9;
@@ -865,6 +884,7 @@ impl InlistBundle {
                     }
                     let sec = section_name.to_ascii_lowercase();
                     if missing_extra_inlist_is_silent(&sec) {
+                        print_open_failure(&sec, trimmed);
                         // `if (ierr /= 0) return` in every enclosing level
                         // (`star/private/ctrls_io.f90:706`,
                         // `star/private/star_job_ctrls_io.f90:605`); the
@@ -923,6 +943,7 @@ impl InlistBundle {
         namelist: SectionControls,
     ) -> Result<SectionControls, StarError> {
         let Some(path) = Self::resolve_inlist_path(case_dir, filename) else {
+            print_open_failure("controls", filename.trim());
             return Err(StarError::IoError(format!(
                 "Failed to open control namelist file '{filename}' in '{}'",
                 case_dir.display()
@@ -970,6 +991,7 @@ impl InlistBundle {
                 if let Some(sec) = target_section {
                     let sec = sec.to_ascii_lowercase();
                     if missing_extra_inlist_is_silent(&sec) {
+                        print_too_many_levels(&sec);
                         slots.entry(sec).or_default().aborted = true;
                         return Ok(true);
                     }
