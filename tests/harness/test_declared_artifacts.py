@@ -573,7 +573,7 @@ def _repo_masks() -> tuple[artifact_masks.ArtifactMask, ...]:
 
 
 def test_declared_mask_list_covers_word_7_of_adipls_ssm_records() -> None:
-    by_file = {m.file: m for m in _repo_masks()}
+    by_file = {f: m for m in _repo_masks() for f in m.file}
     for name in ("ttt.adipls.ssm", "fort.15"):
         mask = by_file[name]
         assert (mask.layout, mask.record_words, mask.word) == (
