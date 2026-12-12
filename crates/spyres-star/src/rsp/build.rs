@@ -391,6 +391,19 @@ pub fn do1_rsp_build(
     model: &mut StarModel,
     log_dir: Option<&Path>,
 ) -> Result<(), StarError> {
+    // `init_def(s)` (`star/private/rsp.f90:49`): the derived constants are
+    // evaluated where they are used ([`RspDerivedConsts`]); its state changes
+    // are `writing_map = .false.` and creating `log_directory`
+    // (`star/private/rsp_def.f90:182-184`).
+    model.aux.rsp.writing_map = false;
+    if let Some(dir) = log_dir {
+        std::fs::create_dir_all(dir).map_err(|e| {
+            StarError::IoError(format!(
+                "init_def: cannot create log_directory {}: {e}",
+                dir.display()
+            ))
+        })?;
+    }
     let chem = RspChemCache::from_controls(
         &model.chem_id,
         &model.job,
