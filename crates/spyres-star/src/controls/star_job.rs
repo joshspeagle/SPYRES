@@ -1396,6 +1396,38 @@ pub struct StarJobControls {
     /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
     #[serde(default = "default_dlogtsurf_factor")]
     pub dlogtsurf_factor: f64,
+    /// `T9_weaklib_full_off` (`star/defaults/star_job.defaults:2634`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2027-2049`, into the `rates_def` blend globals).
+    #[serde(default = "default_t9_weaklib_full_off")]
+    pub t9_weaklib_full_off: f64,
+    /// `T9_weaklib_full_on` (`star/defaults/star_job.defaults:2635`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2027-2049`, into the `rates_def` blend globals).
+    #[serde(default = "default_t9_weaklib_full_on")]
+    pub t9_weaklib_full_on: f64,
+    /// `weaklib_blend_hi_Z` (`star/defaults/star_job.defaults:2648`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2027-2049`, into the `rates_def` blend globals).
+    #[serde(default = "default_weaklib_blend_hi_z")]
+    pub weaklib_blend_hi_z: i64,
+    /// `T9_weaklib_full_off_hi_Z` (`star/defaults/star_job.defaults:2663`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2027-2049`, into the `rates_def` blend globals).
+    #[serde(default = "default_t9_weaklib_full_off_hi_z")]
+    pub t9_weaklib_full_off_hi_z: f64,
+    /// `T9_weaklib_full_on_hi_Z` (`star/defaults/star_job.defaults:2664`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2027-2049`, into the `rates_def` blend globals).
+    #[serde(default = "default_t9_weaklib_full_on_hi_z")]
+    pub t9_weaklib_full_on_hi_z: f64,
+    /// `set_max_dt_to_frac_lifetime` (`star/defaults/star_job.defaults:2908`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2660-2670`).
+    #[serde(default)]
+    pub set_max_dt_to_frac_lifetime: bool,
+    /// `max_frac_of_lifetime_per_step` (`star/defaults/star_job.defaults:2909`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2660-2670`).
+    #[serde(default = "default_max_frac_of_lifetime_per_step")]
+    pub max_frac_of_lifetime_per_step: f64,
+    /// `report_retries` (`star/defaults/star_job.defaults:333`; read by
+    /// the step loop of `run1_star`, `star/job/run_star_support.f90:219-222`).
+    #[serde(default)]
+    pub report_retries: bool,
 }
 
 impl StarJobControls {
@@ -1818,9 +1850,41 @@ impl Default for StarJobControls {
             relax_initial_tsurf_factor: false,
             relax_to_this_tsurf_factor: -1.0,
             dlogtsurf_factor: 0.1e0,
+            t9_weaklib_full_off: 0.01e0,
+            t9_weaklib_full_on: 0.02e0,
+            weaklib_blend_hi_z: 26,
+            t9_weaklib_full_off_hi_z: 0.063e0,
+            t9_weaklib_full_on_hi_z: 0.073e0,
+            set_max_dt_to_frac_lifetime: false,
+            max_frac_of_lifetime_per_step: -1.0,
+            report_retries: false,
             misc: crate::controls::star_job_misc::StarJobMisc::default(),
         }
     }
+}
+
+const fn default_max_frac_of_lifetime_per_step() -> f64 {
+    -1.0
+}
+
+const fn default_t9_weaklib_full_off() -> f64 {
+    0.01e0
+}
+
+const fn default_t9_weaklib_full_on() -> f64 {
+    0.02e0
+}
+
+const fn default_weaklib_blend_hi_z() -> i64 {
+    26
+}
+
+const fn default_t9_weaklib_full_off_hi_z() -> f64 {
+    0.063e0
+}
+
+const fn default_t9_weaklib_full_on_hi_z() -> f64 {
+    0.073e0
 }
 
 const fn default_set_to_this_tsurf_factor() -> f64 {

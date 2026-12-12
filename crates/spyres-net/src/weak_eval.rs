@@ -27,11 +27,6 @@ const ZERO_WEAK: WeakRateEval = WeakRateEval {
     dqneu_dln_rho: 0.0,
 };
 
-const T9_WEAKLIB_FULL_OFF: f64 = 0.01;
-const T9_WEAKLIB_FULL_ON: f64 = 0.02;
-const WEAKLIB_BLEND_HI_Z: usize = 26;
-const T9_WEAKLIB_FULL_OFF_HI_Z: f64 = 0.063;
-const T9_WEAKLIB_FULL_ON_HI_Z: f64 = 0.073;
 
 /// Output fields of [`eval1_weak_rate`], [`eval_ni56_ec_rate`], and
 /// [`eval_co56_ec_rate`] (`net/private/net_derivs.f90:1548-1667`).
@@ -129,10 +124,13 @@ fn eval_weak_blended_no_special_ierr(
             ev.dlambda_dln_t = 0.0;
             ev.dlambda_dln_rho = 0.0;
         } else {
-            let (t_off, t_on) = if e_lhs.z >= WEAKLIB_BLEND_HI_Z {
-                (T9_WEAKLIB_FULL_OFF_HI_Z, T9_WEAKLIB_FULL_ON_HI_Z)
+            // The `rates_def` blend settings (`rates/public/rates_def.f90:
+            // 175-187`), process-wide as upstream.
+            let blend = spyres_rates::weaklib_blend();
+            let (t_off, t_on) = if e_lhs.z >= blend.weaklib_blend_hi_z {
+                (blend.t9_weaklib_full_off_hi_z, blend.t9_weaklib_full_on_hi_z)
             } else {
-                (T9_WEAKLIB_FULL_OFF, T9_WEAKLIB_FULL_ON)
+                (blend.t9_weaklib_full_off, blend.t9_weaklib_full_on)
             };
             let (alfa, d_alfa_dln_t) = if t9 >= t_on {
                 (1.0, 0.0)

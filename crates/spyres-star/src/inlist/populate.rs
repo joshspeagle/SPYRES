@@ -511,6 +511,14 @@ impl InlistBundle {
             "profile_model_number",
         )?;
         map_strs!("star_job", sj, j, [stop_if_this_file_exists]);
+        // the step loop of `run1_star`, `star/job/run_star_support.f90:219-222`.
+        map_bools!("star_job", sj, j, [report_retries]);
+        // `do_star_job_controls_after`, `star/job/run_star_support.f90:2660-2670`.
+        map_bools!("star_job", sj, j, [set_max_dt_to_frac_lifetime]);
+        map_f64s!("star_job", sj, j, [max_frac_of_lifetime_per_step]);
+        // `do_star_job_controls_after`, `star/job/run_star_support.f90:2027-2049`, into the `rates_def` blend globals.
+        map_f64s!("star_job", sj, j, [t9_weaklib_full_off, t9_weaklib_full_on, t9_weaklib_full_off_hi_z, t9_weaklib_full_on_hi_z]);
+        sj.try_i64_into("star_job", &mut j.weaklib_blend_hi_z, "weaklib_blend_hi_z")?;
         // `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`.
         map_bools!("star_job", sj, j, [set_tsurf_factor, set_initial_tsurf_factor, relax_tsurf_factor, relax_initial_tsurf_factor]);
         map_f64s!("star_job", sj, j, [set_to_this_tsurf_factor, relax_to_this_tsurf_factor, dlogtsurf_factor]);

@@ -3,6 +3,8 @@
 //! `S13_r_be7_wk_li7.h5`, and `Suzuki2016.h5`) ported from
 //! `rates/private/eval_weak.f90`, `weaklib_tables.f90`, and `suzuki_tables.f90`.
 
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
 use spyres_chem::NuclideCatalog;
 use spyres_const::LN10;
 use spyres_utils::is_bad;
@@ -42,6 +44,55 @@ impl Default for WeaklibBlendControls {
             t9_weaklib_full_on_hi_z: 0.073,
         }
     }
+}
+
+// The `rates_def` module variables `T9_weaklib_full_off`,
+// `T9_weaklib_full_on`, `weaklib_blend_hi_Z`, `T9_weaklib_full_off_hi_Z` and
+// `T9_weaklib_full_on_hi_Z` (`rates/public/rates_def.f90:175-187`). They are
+// process-wide upstream: `do_star_job_controls_after` assigns them
+// (`star/job/run_star_support.f90:2027-2049`) and every later weak-rate
+// evaluation in the process reads them.
+static T9_WEAKLIB_FULL_OFF: AtomicU64 = AtomicU64::new(0.01_f64.to_bits());
+static T9_WEAKLIB_FULL_ON: AtomicU64 = AtomicU64::new(0.02_f64.to_bits());
+static WEAKLIB_BLEND_HI_Z: AtomicUsize = AtomicUsize::new(26);
+static T9_WEAKLIB_FULL_OFF_HI_Z: AtomicU64 =
+    AtomicU64::new(0.063_f64.to_bits());
+static T9_WEAKLIB_FULL_ON_HI_Z: AtomicU64 =
+    AtomicU64::new(0.073_f64.to_bits());
+
+/// The process-wide weaklib blend settings (`rates/public/rates_def.f90:
+/// 175-187`), at their `rates_def` initial values until
+/// [`set_weaklib_blend`] changes them.
+#[must_use]
+pub fn weaklib_blend() -> WeaklibBlendControls {
+    WeaklibBlendControls {
+        t9_weaklib_full_off: f64::from_bits(
+            T9_WEAKLIB_FULL_OFF.load(Ordering::Relaxed),
+        ),
+        t9_weaklib_full_on: f64::from_bits(
+            T9_WEAKLIB_FULL_ON.load(Ordering::Relaxed),
+        ),
+        weaklib_blend_hi_z: WEAKLIB_BLEND_HI_Z.load(Ordering::Relaxed),
+        t9_weaklib_full_off_hi_z: f64::from_bits(
+            T9_WEAKLIB_FULL_OFF_HI_Z.load(Ordering::Relaxed),
+        ),
+        t9_weaklib_full_on_hi_z: f64::from_bits(
+            T9_WEAKLIB_FULL_ON_HI_Z.load(Ordering::Relaxed),
+        ),
+    }
+}
+
+/// Assigns the process-wide weaklib blend settings, as
+/// `do_star_job_controls_after` assigns the `rates_def` module variables
+/// (`star/job/run_star_support.f90:2027-2049`).
+pub fn set_weaklib_blend(b: &WeaklibBlendControls) {
+    T9_WEAKLIB_FULL_OFF.store(b.t9_weaklib_full_off.to_bits(), Ordering::Relaxed);
+    T9_WEAKLIB_FULL_ON.store(b.t9_weaklib_full_on.to_bits(), Ordering::Relaxed);
+    WEAKLIB_BLEND_HI_Z.store(b.weaklib_blend_hi_z, Ordering::Relaxed);
+    T9_WEAKLIB_FULL_OFF_HI_Z
+        .store(b.t9_weaklib_full_off_hi_z.to_bits(), Ordering::Relaxed);
+    T9_WEAKLIB_FULL_ON_HI_Z
+        .store(b.t9_weaklib_full_on_hi_z.to_bits(), Ordering::Relaxed);
 }
 
 #[inline]

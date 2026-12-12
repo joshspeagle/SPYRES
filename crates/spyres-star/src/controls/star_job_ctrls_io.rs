@@ -344,10 +344,6 @@ pub struct StarJobUnwiredState {
     pub show_retry_counts_when_terminate: bool,
     /// MESA `&star_job` field `show_timestep_limit_counts_when_terminate` (`star_job_controls.inc:30`).
     pub show_timestep_limit_counts_when_terminate: bool,
-    /// MESA `&star_job` field `set_max_dt_to_frac_lifetime` (`star_job_controls.inc:59`).
-    pub set_max_dt_to_frac_lifetime: bool,
-    /// MESA `&star_job` field `max_frac_of_lifetime_per_step` (`star_job_controls.inc:60`).
-    pub max_frac_of_lifetime_per_step: f64,
     /// MESA `&star_job` field `remove_fe_core` (`star_job_controls.inc:111`).
     pub remove_fe_core: bool,
     /// MESA `&star_job` field `remove_initial_fe_core` (`star_job_controls.inc:111`).
@@ -378,18 +374,6 @@ pub struct StarJobUnwiredState {
     pub change_initial_small_net: bool,
     /// MESA `&star_job` field `new_small_net_name` (`star_job_controls.inc:294`).
     pub new_small_net_name: String,
-    /// MESA `&star_job` field `T9_weaklib_full_off` (`star_job_controls.inc:304`).
-    pub t9_weaklib_full_off: f64,
-    /// MESA `&star_job` field `T9_weaklib_full_on` (`star_job_controls.inc:304`).
-    pub t9_weaklib_full_on: f64,
-    /// MESA `&star_job` field `weaklib_blend_hi_Z` (`star_job_controls.inc:303`).
-    pub weaklib_blend_hi_z: i64,
-    /// MESA `&star_job` field `T9_weaklib_full_off_hi_Z` (`star_job_controls.inc:304`).
-    pub t9_weaklib_full_off_hi_z: f64,
-    /// MESA `&star_job` field `T9_weaklib_full_on_hi_Z` (`star_job_controls.inc:304`).
-    pub t9_weaklib_full_on_hi_z: f64,
-    /// MESA `&star_job` field `report_retries` (`star_job_controls.inc:331`).
-    pub report_retries: bool,
     /// MESA `&star_job` field `read_extra_star_job_inlist` (`star_job_controls.inc:338`).
     pub read_extra_star_job_inlist: Vec<bool>,
     /// MESA `&star_job` field `extra_star_job_inlist_name` (`star_job_controls.inc:339`).
@@ -437,8 +421,6 @@ impl Default for StarJobUnwiredState {
             save_pgstar_files_when_terminate: false,
             show_retry_counts_when_terminate: true,
             show_timestep_limit_counts_when_terminate: true,
-            set_max_dt_to_frac_lifetime: false,
-            max_frac_of_lifetime_per_step: -1.0,
             remove_fe_core: false,
             remove_initial_fe_core: false,
             zero_initial_inner_v_by_mass_msun: 0.0,
@@ -454,12 +436,6 @@ impl Default for StarJobUnwiredState {
             change_small_net: false,
             change_initial_small_net: false,
             new_small_net_name: String::new(),
-            t9_weaklib_full_off: 0.01e0,
-            t9_weaklib_full_on: 0.02e0,
-            weaklib_blend_hi_z: 26,
-            t9_weaklib_full_off_hi_z: 0.063e0,
-            t9_weaklib_full_on_hi_z: 0.073e0,
-            report_retries: false,
             read_extra_star_job_inlist: vec![false; 5],
             extra_star_job_inlist_name: vec![String::from("undefined"); 5],
             do_special_test: false,
@@ -1979,8 +1955,8 @@ pub fn set_star_job_controls_for_writing(
         .clone_from(&job.misc.saved_model_for_merger_1); // star_job_ctrls_io.f90:1228
     nml.saved_model_for_merger_2
         .clone_from(&job.misc.saved_model_for_merger_2); // star_job_ctrls_io.f90:1229
-    nml.set_max_dt_to_frac_lifetime = unwired.set_max_dt_to_frac_lifetime; // star_job_ctrls_io.f90:1230
-    nml.max_frac_of_lifetime_per_step = unwired.max_frac_of_lifetime_per_step; // star_job_ctrls_io.f90:1231
+    nml.set_max_dt_to_frac_lifetime = job.set_max_dt_to_frac_lifetime; // star_job_ctrls_io.f90:1230
+    nml.max_frac_of_lifetime_per_step = job.max_frac_of_lifetime_per_step; // star_job_ctrls_io.f90:1231
     nml.astero_just_call_my_extras_check_model =
         job.astero_just_call_my_extras_check_model; // star_job_ctrls_io.f90:1232
     nml.relax_mass = job.relax_mass; // star_job_ctrls_io.f90:1233
@@ -2382,11 +2358,11 @@ pub fn set_star_job_controls_for_writing(
     nml.mix_initial_section = job.mix_initial_section; // star_job_ctrls_io.f90:1577
     nml.mix_section_nzlo = job.mix_section_nzlo; // star_job_ctrls_io.f90:1578
     nml.mix_section_nzhi = job.mix_section_nzhi; // star_job_ctrls_io.f90:1579
-    nml.t9_weaklib_full_off = unwired.t9_weaklib_full_off; // star_job_ctrls_io.f90:1581
-    nml.t9_weaklib_full_on = unwired.t9_weaklib_full_on; // star_job_ctrls_io.f90:1582
-    nml.weaklib_blend_hi_z = unwired.weaklib_blend_hi_z; // star_job_ctrls_io.f90:1583
-    nml.t9_weaklib_full_off_hi_z = unwired.t9_weaklib_full_off_hi_z; // star_job_ctrls_io.f90:1584
-    nml.t9_weaklib_full_on_hi_z = unwired.t9_weaklib_full_on_hi_z; // star_job_ctrls_io.f90:1585
+    nml.t9_weaklib_full_off = job.t9_weaklib_full_off; // star_job_ctrls_io.f90:1581
+    nml.t9_weaklib_full_on = job.t9_weaklib_full_on; // star_job_ctrls_io.f90:1582
+    nml.weaklib_blend_hi_z = job.weaklib_blend_hi_z; // star_job_ctrls_io.f90:1583
+    nml.t9_weaklib_full_off_hi_z = job.t9_weaklib_full_off_hi_z; // star_job_ctrls_io.f90:1584
+    nml.t9_weaklib_full_on_hi_z = job.t9_weaklib_full_on_hi_z; // star_job_ctrls_io.f90:1585
     nml.use_suzuki_weak_rates = job.use_suzuki_weak_rates; // star_job_ctrls_io.f90:1587
     nml.use_3a_fl87 = job.use_3a_fl87; // star_job_ctrls_io.f90:1588
     nml.use_special_weak_rates = job.use_special_weak_rates; // star_job_ctrls_io.f90:1590
@@ -2419,7 +2395,7 @@ pub fn set_star_job_controls_for_writing(
     ); // star_job_ctrls_io.f90:1611
     nml.profile_starting_model = job.profile_starting_model; // star_job_ctrls_io.f90:1612
     nml.profile_model_number = job.profile_model_number; // star_job_ctrls_io.f90:1613
-    nml.report_retries = unwired.report_retries; // star_job_ctrls_io.f90:1614
+    nml.report_retries = job.report_retries; // star_job_ctrls_io.f90:1614
     nml.net_reaction_filename
         .clone_from(&job.misc.net_reaction_filename); // star_job_ctrls_io.f90:1616
     nml.jina_reaclib_filename
@@ -5128,13 +5104,13 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.set_max_dt_to_frac_lifetime = val;
-            unwired.set_max_dt_to_frac_lifetime = val;
+            job.set_max_dt_to_frac_lifetime = val;
         }
         "max_frac_of_lifetime_per_step" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.max_frac_of_lifetime_per_step = val;
-            unwired.max_frac_of_lifetime_per_step = val;
+            job.max_frac_of_lifetime_per_step = val;
         }
         "astero_just_call_my_extras_check_model" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7072,31 +7048,31 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.t9_weaklib_full_off = val;
-            unwired.t9_weaklib_full_off = val;
+            job.t9_weaklib_full_off = val;
         }
         "t9_weaklib_full_on" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.t9_weaklib_full_on = val;
-            unwired.t9_weaklib_full_on = val;
+            job.t9_weaklib_full_on = val;
         }
         "weaklib_blend_hi_z" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.weaklib_blend_hi_z = val;
-            unwired.weaklib_blend_hi_z = val;
+            job.weaklib_blend_hi_z = val;
         }
         "t9_weaklib_full_off_hi_z" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.t9_weaklib_full_off_hi_z = val;
-            unwired.t9_weaklib_full_off_hi_z = val;
+            job.t9_weaklib_full_off_hi_z = val;
         }
         "t9_weaklib_full_on_hi_z" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.t9_weaklib_full_on_hi_z = val;
-            unwired.t9_weaklib_full_on_hi_z = val;
+            job.t9_weaklib_full_on_hi_z = val;
         }
         "use_suzuki_weak_rates" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7250,7 +7226,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.report_retries = val;
-            unwired.report_retries = val;
+            job.report_retries = val;
         }
         "net_reaction_filename" => {
             reject_scalar_subscript(assign, "star_job")?;

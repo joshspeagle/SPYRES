@@ -1025,29 +1025,23 @@ fn init_or_update_model_impl_inner(
         line1("set_Tsurf_factor", job.set_to_this_tsurf_factor);
         model.controls.misc.tsurf_factor = job.set_to_this_tsurf_factor;
     }
-    // `star_set_age` (`star/job/run_star_support.f90:1961-1964`):
+    // `star_set_age` (`star/job/run_star_support.f90:1961-1965`):
     // `s% time = age*secyer; s% star_age = age`
     // (`star/private/evolve.f90:2399-2400`).
     if job.set_initial_age && !restart {
+        line1("set_initial_age", job.initial_age);
         model.time_sec = job.initial_age * SECYER;
         model.star_age = job.initial_age;
         model.star_age_old = job.initial_age;
-    }
-    if job.set_initial_model_number && !restart {
-        model.model_number = job.initial_model_number;
-        model.init_model_number = model.model_number as isize;
-    } else if !restart {
-        model.init_model_number = model.model_number as isize;
-    }
-    if job.set_initial_number_retries && !restart {
-        model.num_retries = job.initial_number_retries;
     }
     // `set_initial_dt` sets `dt_next` only
     // (`star/job/run_star_support.f90:1967-1975`).
     if job.set_initial_dt && !restart {
         if job.years_for_initial_dt > 0.0 {
+            line1("set_initial_dt (years)", job.years_for_initial_dt);
             model.dt_next = job.years_for_initial_dt * SECYER;
         } else if job.seconds_for_initial_dt > 0.0 {
+            line1("set_initial_dt (seconds)", job.seconds_for_initial_dt);
             model.dt_next = job.seconds_for_initial_dt;
         }
     }
@@ -1055,13 +1049,63 @@ fn init_or_update_model_impl_inner(
     // (`star/job/run_star_support.f90:1977-1986`).
     if job.limit_initial_dt && !restart {
         if job.years_for_initial_dt > 0.0 {
+            line1("limit_initial_dt (years)", job.years_for_initial_dt);
             model.dt_next =
                 // MESA 26.4.1 object __run_star_support_MOD_do_star_job_controls_after+0x34b0: `minsd` operand order (#1301).
                 spyres_math::f_min_mesa(job.years_for_initial_dt * SECYER, model.dt_next);
         } else if job.seconds_for_initial_dt > 0.0 {
+            line1("limit_initial_dt (seconds)", job.seconds_for_initial_dt);
             model.dt_next = model.dt_next.min(job.seconds_for_initial_dt);
         }
     }
+    // "enforce max_timestep on first step"
+    // (`star/job/run_star_support.f90:1988-2000`).
+    let max_timestep = if model.controls.max_years_for_timestep > 0.0 {
+        let cap = SECYER * model.controls.max_years_for_timestep;
+        if model.controls.ts_stop.max_timestep > 0.0
+            && model.controls.ts_stop.max_timestep < cap
+        {
+            model.controls.ts_stop.max_timestep
+        } else {
+            cap
+        }
+    } else {
+        model.controls.ts_stop.max_timestep
+    };
+    if max_timestep > 0.0 && max_timestep < model.dt_next {
+        line1("max_timestep (seconds)", max_timestep);
+        model.dt_next = max_timestep;
+    }
+    // `star/job/run_star_support.f90:2002-2006`.
+    if job.set_initial_model_number && !restart {
+        println!(
+            "{}",
+            crate::solver::progress::fmt2(
+                "set_initial_model_number",
+                job.initial_model_number as i64,
+                &[],
+            )
+        );
+        model.model_number = job.initial_model_number;
+        model.init_model_number = model.model_number as isize;
+    } else if !restart {
+        model.init_model_number = model.model_number as isize;
+    }
+    // `star/job/run_star_support.f90:2008-2011`.
+    if job.set_initial_number_retries && !restart {
+        println!(
+            "{}",
+            crate::solver::progress::fmt2(
+                "set_initial_number_retries",
+                job.initial_number_retries as i64,
+                &[],
+            )
+        );
+        model.num_retries = job.initial_number_retries;
+    }
+    // The `rates_def` weaklib blend settings
+    // (`star/job/run_star_support.f90:2027-2049`).
+    set_job_weaklib_blend(&job)?;
 
     // 3. The flag changes, in upstream's order
     // (`star/job/run_star_support.f90:2056-2136`): `v_flag`, `u_flag` and
@@ -1487,6 +1531,29 @@ fn init_or_update_model_impl_inner(
         }
     }
 
+    // `set_max_dt_to_frac_lifetime` (`star/job/run_star_support.f90:
+    // 2660-2670`): Iben & Laughlin (1989) as quoted in H&K (eqn 2.3).
+    if job.set_max_dt_to_frac_lifetime {
+        // `s% star_mass`, as `do_report` leaves it (`report.f90:231`).
+        let log_m = spyres_math::log10(model.mstar / spyres_const::M_SUN);
+        let log_lifetime =
+            9.921 - (3.6648 + (1.9697 - 0.9369 * log_m) * log_m) * log_m;
+        let max_dt = job.max_frac_of_lifetime_per_step
+            * SECYER
+            * spyres_math::exp10(log_lifetime);
+        if max_dt < model.controls.ts_stop.max_timestep {
+            model.controls.ts_stop.max_timestep = max_dt;
+            write_list(&[
+                spyres_utils::fortran_format::FortranValue::Str(
+                    "set_max_dt_to_frac_lifetime: lg(maxdt/secyer)",
+                ),
+                spyres_utils::fortran_format::FortranValue::Real(spyres_math::log10(
+                    model.controls.ts_stop.max_timestep / SECYER,
+                )),
+            ])?;
+        }
+    }
+
     model.sync_mesh_and_pack()?;
     // `other_cgrav` runs inside the `set_vars` below (`set_cgrav`,
     // `star/private/hydro_vars.f90:525,763-776`) from the installed handle.
@@ -1538,6 +1605,48 @@ fn init_or_update_model_impl_inner(
     }
 
     Ok(InitModelOutcome::Model(Box::new(model)))
+}
+
+/// The weaklib blocks of `do_star_job_controls_after`
+/// (`star/job/run_star_support.f90:2027-2049`): each `&star_job` value that
+/// differs from the process-wide `rates_def` setting (by more than `1d-6`
+/// for the temperatures) is written and assigned.
+///
+/// # Errors
+/// A `weaklib_blend_hi_Z` other than the current setting: upstream writes
+/// the integer through `1pd26.16` (`:2038`), which stops a gfortran run
+/// (#1710).
+fn set_job_weaklib_blend(job: &StarJobControls) -> Result<(), StarError> {
+    let mut b = spyres_rates::weaklib_blend();
+    if (job.t9_weaklib_full_off - b.t9_weaklib_full_off).abs() > 1.0e-6 {
+        line1("set T9_weaklib_full_off", job.t9_weaklib_full_off);
+        b.t9_weaklib_full_off = job.t9_weaklib_full_off;
+    }
+    if (job.t9_weaklib_full_on - b.t9_weaklib_full_on).abs() > 1.0e-6 {
+        line1("set T9_weaklib_full_on", job.t9_weaklib_full_on);
+        b.t9_weaklib_full_on = job.t9_weaklib_full_on;
+    }
+    if job.weaklib_blend_hi_z != b.weaklib_blend_hi_z as i64 {
+        // `write(*,1)` of an integer through `1pd26.16` stops the run with
+        // "Expected REAL for item 2 in formatted transfer, got INTEGER"
+        // (`star/job/run_star_support.f90:2038`, #1710).
+        return Err(StarError::InvalidInput(format!(
+            "weaklib_blend_hi_Z = {}: MESA 26.4.1 writes it through format 1 \
+             (a55,99(1pd26.16)), a gfortran runtime error \
+             (star/job/run_star_support.f90:2038, #1710)",
+            job.weaklib_blend_hi_z
+        )));
+    }
+    if (job.t9_weaklib_full_off_hi_z - b.t9_weaklib_full_off_hi_z).abs() > 1.0e-6 {
+        line1("set T9_weaklib_full_off_hi_Z", job.t9_weaklib_full_off_hi_z);
+        b.t9_weaklib_full_off_hi_z = job.t9_weaklib_full_off_hi_z;
+    }
+    if (job.t9_weaklib_full_on_hi_z - b.t9_weaklib_full_on_hi_z).abs() > 1.0e-6 {
+        line1("set T9_weaklib_full_on_hi_Z", job.t9_weaklib_full_on_hi_z);
+        b.t9_weaklib_full_on_hi_z = job.t9_weaklib_full_on_hi_z;
+    }
+    spyres_rates::set_weaklib_blend(&b);
+    Ok(())
 }
 
 /// `write(*,1) label, x`, format `(a55,99(1pd26.16))` (`include/formats:1`).

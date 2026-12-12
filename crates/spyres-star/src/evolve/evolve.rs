@@ -2267,6 +2267,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
             return Err(err);
         }
 
+        // `report_retries` (`star/job/run_star_support.f90:219-222`).
+        crate::io::terminal::write_retry_reason(model)?;
         // `prepare_to_retry` (`star/private/evolve.f90:2176-2277`):
         // `s% dt = s% dt*retry_factor` from the current `dt` (`:2223`).
         let next_retries = retries + 1;
@@ -3028,6 +3030,8 @@ fn do_evolve_one_step_rsp(
                 model.aux.need_to_setvars = true;
             }
             RspTry::Retry(err) => {
+                // `report_retries` (`star/job/run_star_support.f90:219-222`).
+                crate::io::terminal::write_retry_reason(model)?;
                 if !prepare_to_retry_rsp(model, &mut retry_cnt, err)? {
                     // `retry_limit` reached with `result_reason` normal:
                     // `prepare_to_retry` returns `terminate`
