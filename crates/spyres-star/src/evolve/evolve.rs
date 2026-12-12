@@ -3675,12 +3675,15 @@ fn set_first_model_of_run_info(model: &mut StarModel, first_try: bool) {
 }
 
 /// The run-wide step counters of `star_info` (`star/private/evolve.f90:72-91`),
-/// kept across a restore of the pre-remesh model: MESA never rolls them back.
-#[derive(Clone, Copy)]
-struct StepCounters([i64; 8]);
+/// kept across a restore of the pre-remesh model or of a binary trial: MESA
+/// never rolls them back.
+#[derive(Clone, Copy, Debug)]
+pub struct StepCounters([i64; 8]);
 
 impl StepCounters {
-    fn take(model: &StarModel) -> Self {
+    /// Reads the eight counters from `model.aux.step_hist`.
+    #[must_use]
+    pub fn take(model: &StarModel) -> Self {
         let sh = &model.aux.step_hist;
         Self([
             sh.total_step_attempts,
@@ -3694,7 +3697,8 @@ impl StepCounters {
         ])
     }
 
-    fn put(self, model: &mut StarModel) {
+    /// Writes the eight counters back into `model.aux.step_hist`.
+    pub fn put(self, model: &mut StarModel) {
         let sh = &mut model.aux.step_hist;
         [
             sh.total_step_attempts,

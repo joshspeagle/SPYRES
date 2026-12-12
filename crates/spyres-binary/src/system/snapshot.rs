@@ -2,6 +2,7 @@
 //! In-memory stellar and binary step snapshots for redo/retry rollbacks
 //! (infrastructure, no upstream counterpart).
 
+use spyres_star::evolve::evolve::StepCounters;
 use spyres_star::{PrimaryStateBuffer, StarError, StarModel};
 
 use crate::system::edot::EdotBreakdown;
@@ -272,17 +273,27 @@ impl BinaryStepSnapshot {
 
     /// Restores the saved in-memory donor and optional companion star models in
     /// place while preserving `controls`, `job`, and cumulative counters.
+    ///
+    /// The run-wide step counters (`total_step_attempts`, ...) are kept as
+    /// they are: `binary_set_current_to_old` and the stars'
+    /// `set_current_to_old` never roll them back, so every implicit
+    /// mass-transfer iteration and retry counts
+    /// (`star/private/evolve.f90:72-91, 480-492`).
     pub fn restore_stars(
         &self,
         donor: &mut StarModel,
         companion_star: Option<&mut StarModel>,
     ) -> Result<(), StarError> {
+        let donor_counters = StepCounters::take(donor);
         self.donor_state.restore_into(donor)?;
+        donor_counters.put(donor);
 
         if let (Some(acc), Some(comp)) =
             (companion_star, self.companion_state.as_ref())
         {
+            let acc_counters = StepCounters::take(acc);
             comp.restore_into(acc)?;
+            acc_counters.put(acc);
         }
         Ok(())
     }
