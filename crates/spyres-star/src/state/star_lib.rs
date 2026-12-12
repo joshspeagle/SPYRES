@@ -356,6 +356,46 @@ pub fn star_do_eos_for_cell(
     crate::micro::micro::do_eos_for_cell(model, k)
 }
 
+/// `star_get_kap` (`star/public/star_lib.f90:2170-2195`): `get_kap` for one
+/// point (`star/private/kap_support.f90:204-524`), with `k` in upstream
+/// numbering. `lnfree_e` and `eta` are `[value, d/dlnRho, d/dlnT]`. Returns
+/// `(kap_fracs, kap, dlnkap_dlnRho, dlnkap_dlnT)`; `kap_fracs` is `None`
+/// where upstream leaves the `intent(out)` array unassigned
+/// (`use_simple_es_for_kap` and a pure OP mono opacity). At the self-test
+/// cell, `solver_test_kap_partials` stores `kap_test_partials_val`, which
+/// kap never assigns (zero), as `get_kap` does (`:406-409, 501-504`, #1713).
+///
+/// # Errors
+/// The `ierr` returns of `get_kap` and its callees.
+#[allow(clippy::too_many_arguments)]
+pub fn star_get_kap(
+    model: &mut StarModel,
+    k: usize,
+    zbar: f64,
+    xa: &[f64],
+    log_rho: f64,
+    log_t: f64,
+    lnfree_e: [f64; 3],
+    eta: [f64; 3],
+) -> Result<(Option<[f64; spyres_kap::NUM_KAP_FRACS]>, f64, f64, f64), StarError>
+{
+    // `kap_get` recomputes X, Z, zbar and the CNO and Ne fractions from `xa`
+    // (`kap/public/kap_lib.f90:207-226`).
+    let chem =
+        crate::rsp::eos_kap::RspChemCache::from_xa(&model.chem_id, xa.to_vec())?;
+    let out = crate::hydro::brunt_surf::get_kap_point(
+        model, k, zbar, xa, &chem, log_rho, log_t, lnfree_e, eta,
+    )?;
+    if model.controls.solver_test_kap_partials
+        && k >= 1
+        && crate::solver::test_partials::is_test_partials_cell(model, k - 1)
+    {
+        model.aux.solver_test_partials_val = 0.0;
+        model.aux.solver_test_partials_dval_dx = 0.0;
+    }
+    Ok(out)
+}
+
 /// `star_do_kap_for_cell` (`star/public/star_lib.f90:2210-2220`,
 /// `do_kap_for_cell` in `star/private/micro.f90:548-754`). The opacity
 /// factor is `opacity_factor`, which `set_hydro_vars` copies into every

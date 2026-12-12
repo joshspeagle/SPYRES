@@ -1141,8 +1141,26 @@ pub fn atm_kap_proc(
 ) -> Result<AtmKapCallbackResult, AtmError> {
     let log_rho = ln_rho / LN10;
     let log_t = ln_t / LN10;
-    let (kap, dlnkap_dln_rho, dlnkap_dln_t) =
-        atm_get_kap(model, chem, log_rho, log_t, eos_res).map_err(|e| {
+    let (_, kap, dlnkap_dln_rho, dlnkap_dln_t) = get_kap_point(
+        model,
+        0,
+        model.zbar[0],
+        model.cell_xa(0),
+        chem,
+        log_rho,
+        log_t,
+        [
+            eos_res.res[I_LN_FREE_E],
+            eos_res.dres_dln_rho[I_LN_FREE_E],
+            eos_res.dres_dln_t[I_LN_FREE_E],
+        ],
+        [
+            eos_res.res[I_ETA],
+            eos_res.dres_dln_rho[I_ETA],
+            eos_res.dres_dln_t[I_ETA],
+        ],
+    )
+    .map_err(|e| {
             AtmError::CallbackError {
                 context,
                 detail: format!("Call to get_kap failed in kap_proc: {e}"),
@@ -1164,22 +1182,33 @@ pub fn atm_kap_proc(
     })
 }
 
-/// `get_kap(s, 0, s% zbar(1), s% xa(:,1), ...)`
-/// (`star/private/kap_support.f90:204-524`), returning
-/// `(kap, dlnkap_dlnRho, dlnkap_dlnT)`. The OP mono part takes the `zbar`
-/// argument, `s% zbar(1)`; `kap_get` recomputes `zbar` from `xa(:,1)`
-/// (`kap/public/kap_lib.f90:207-209`), which `chem` holds.
-fn atm_get_kap(
+/// `get_kap(s, k, zbar, xa, logRho, logT, lnfree_e, ..., eta, ...)`
+/// (`star/private/kap_support.f90:204-524`) for one point, with `k` in
+/// upstream numbering (`0` for the atmosphere, `atm_support.f90:1262`).
+/// Returns `(kap_fracs, kap, dlnkap_dlnRho, dlnkap_dlnT)`; `kap_fracs` is
+/// `None` on the two returns that leave the `intent(out)` array unassigned
+/// (`use_simple_es_for_kap`, `:302-307`, and a pure OP mono opacity,
+/// `:466-468`). The OP mono part takes the `zbar` argument; `kap_get`
+/// recomputes `zbar` from `xa` (`kap/public/kap_lib.f90:207-209`), which
+/// `chem` holds. `lnfree_e` and `eta` are `[value, d/dlnRho, d/dlnT]`.
+///
+/// # Errors
+/// The `ierr` returns of `get_kap` and its callees.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn get_kap_point(
     model: &StarModel,
+    k: usize,
+    zbar: f64,
+    xa: &[f64],
     chem: &RspChemCache,
     log_rho: f64,
     log_t: f64,
-    eos_res: &AtmEosCallbackResult,
-) -> Result<(f64, f64, f64), StarError> {
+    lnfree_e: [f64; 3],
+    eta: [f64; 3],
+) -> Result<(Option<[f64; spyres_kap::NUM_KAP_FRACS]>, f64, f64, f64), StarError>
+{
     use crate::micro::op_mono::{self as om, OpMonoKap};
     let catalog = spyres_chem::NuclideCatalog::builtin_ref();
-    let xa = model.cell_xa(0);
-    let zbar = model.zbar[0];
     // `star/private/kap_support.f90:274-288`: `xc`, `xn`, `xo`, `xne` with `eps = 1d-6`.
     let (mut xc, mut xn, mut xo, mut xne) = (0.0, 0.0, 0.0, 0.0);
     // `get_XYZ` (`star/private/star_utils.f90:2029-2043`).
@@ -1207,7 +1236,7 @@ fn atm_get_kap(
         .any(|v| !(-EPS..=1.0 + EPS).contains(v))
     {
         return Err(StarError::MicrophysicsError(format!(
-            "get_kap: bad mass fraction at k = 0 (xc={xc}, xn={xn}, \
+            "get_kap: bad mass fraction at k = {k} (xc={xc}, xn={xn}, \
              xo={xo}, xne={xne}; star/private/kap_support.f90:276-288)"
         )));
     }
@@ -1217,13 +1246,13 @@ fn atm_get_kap(
     let z = f_min_mesa(f_max_mesa(1.0 - (xh + xhe), 0.0), 1.0);
     if xh < 0.0 || xhe < 0.0 || z < 0.0 {
         return Err(StarError::MicrophysicsError(format!(
-            "get_kap: negative mass fraction at k = 0 (xh={xh}, xhe={xhe}, \
+            "get_kap: negative mass fraction at k = {k} (xh={xh}, xhe={xhe}, \
              Z={z}; star/private/kap_support.f90:290-300)"
         )));
     }
     // `star/private/kap_support.f90:302-307`.
     if model.controls.use_simple_es_for_kap {
-        return Ok((0.2 * (1.0 + xh), 0.0, 0.0));
+        return Ok((None, 0.2 * (1.0 + xh), 0.0, 0.0));
     }
     // `star/private/kap_support.f90:309-466`: the OP mono part, `'mombarg'` giving
     // `beta = 0` at `k < 2`.
@@ -1236,8 +1265,8 @@ fn atm_get_kap(
         match &model.aux.op_mono_factors {
             Some(f) if f.chem_id == model.chem_id => f.factors.clone(),
             _ => {
-                return Err(StarError::InvalidInput(String::from(
-                    "get_kap at k = 0: s% op_mono_factors not set for the \
+                return Err(StarError::InvalidInput(format!(
+                    "get_kap at k = {k}: s% op_mono_factors not set for the \
                      current net (star/private/net.f90:676-683)",
                 )))
             }
@@ -1257,7 +1286,7 @@ fn atm_get_kap(
         op_mono,
         &model.kap_config,
         &om::OpMonoCell {
-            k: 0,
+            k,
             log_rho,
             log_t,
             zbar,
@@ -1274,10 +1303,10 @@ fn atm_get_kap(
         dlnkap_dlnt,
     } = op_mono_kap
     {
-        return Ok((kap, dlnkap_dlnd, dlnkap_dlnt));
+        return Ok((None, kap, dlnkap_dlnd, dlnkap_dlnt));
     }
     // `star/private/kap_support.f90:473-494`: `other_kap_get` or `kap_get`.
-    let (kap, dlnkap_dlnd, dlnkap_dlnt) = if model.controls.use_other_kap {
+    let (kap_fracs, kap, dlnkap_dlnd, dlnkap_dlnt) = if model.controls.use_other_kap {
         let hook = model.aux.other_kap_get.clone().ok_or_else(|| {
             StarError::InvalidInput(String::from(
                 crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR,
@@ -1285,25 +1314,25 @@ fn atm_get_kap(
         })?;
         let args = crate::micro::other_hooks::OtherKapGetArgs {
             model,
-            k: 0,
+            k,
             kap_config: &model.kap_config,
             chem_id: &model.chem_id,
             xa,
             log10_rho: log_rho,
             log10_t: log_t,
-            lnfree_e: eos_res.res[I_LN_FREE_E],
-            d_lnfree_e_dlnrho: eos_res.dres_dln_rho[I_LN_FREE_E],
-            d_lnfree_e_dlnt: eos_res.dres_dln_t[I_LN_FREE_E],
-            eta: eos_res.res[I_ETA],
-            d_eta_dlnrho: eos_res.dres_dln_rho[I_ETA],
-            d_eta_dlnt: eos_res.dres_dln_t[I_ETA],
+            lnfree_e: lnfree_e[0],
+            d_lnfree_e_dlnrho: lnfree_e[1],
+            d_lnfree_e_dlnt: lnfree_e[2],
+            eta: eta[0],
+            d_eta_dlnrho: eta[1],
+            d_eta_dlnt: eta[2],
         };
         let out = hook.0.other_kap_get(&args).map_err(|e| {
             StarError::MicrophysicsError(format!(
-                "other_kap_get failed at k = 0: {e}"
+                "other_kap_get failed at k = {k}: {e}"
             ))
         })?;
-        (out.kap, out.dlnkap_dlnrho, out.dlnkap_dlnt)
+        (out.kap_fracs, out.kap, out.dlnkap_dlnrho, out.dlnkap_dlnt)
     } else {
         // `kap_get` recomputes `X`, `Z`, `zbar` and `xc`, `xn`, `xo`, `xne`
         // from `xa` (`kap/public/kap_lib.f90:207-226`).
@@ -1318,26 +1347,28 @@ fn atm_get_kap(
             chem.xne,
             log_rho,
             log_t,
-            eos_res.res[I_LN_FREE_E],
-            eos_res.dres_dln_rho[I_LN_FREE_E],
-            eos_res.dres_dln_t[I_LN_FREE_E],
-            eos_res.res[I_ETA],
-            eos_res.dres_dln_rho[I_ETA],
-            eos_res.dres_dln_t[I_ETA],
+            lnfree_e[0],
+            lnfree_e[1],
+            lnfree_e[2],
+            eta[0],
+            eta[1],
+            eta[2],
         )
         .map_err(|e| {
             StarError::MicrophysicsError(format!(
-                "get_kap_results failed at k = 0: {e}"
+                "get_kap_results failed at k = {k}: {e}"
             ))
         })?;
-        (out.kap, out.dlnkap_dln_rho, out.dlnkap_dln_t)
+        (out.kap_fracs, out.kap, out.dlnkap_dln_rho, out.dlnkap_dln_t)
     };
     // `star/private/kap_support.f90:499-523`: blend with OP mono.
-    Ok(if let OpMonoKap::Blend { beta, lnkap_op } = op_mono_kap {
-        om::blend_op_mono(beta, lnkap_op, kap, dlnkap_dlnd, dlnkap_dlnt)
-    } else {
-        (kap, dlnkap_dlnd, dlnkap_dlnt)
-    })
+    let (kap, dlnkap_dlnd, dlnkap_dlnt) =
+        if let OpMonoKap::Blend { beta, lnkap_op } = op_mono_kap {
+            om::blend_op_mono(beta, lnkap_op, kap, dlnkap_dlnd, dlnkap_dlnt)
+        } else {
+            (kap, dlnkap_dlnd, dlnkap_dlnt)
+        };
+    Ok((Some(kap_fracs), kap, dlnkap_dlnd, dlnkap_dlnt))
 }
 
 fn unused_eos_proc(
