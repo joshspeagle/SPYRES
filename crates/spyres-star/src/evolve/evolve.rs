@@ -2030,6 +2030,34 @@ pub(crate) fn star_evolve_step_outcome_checked(
                         let max_redos = model.controls.ts_stop.redo_limit;
                         redo_cnt += 1;
                         if max_redos > 0 && redo_cnt > max_redos {
+                            report_redo_limit(model, redo_cnt);
+                            // `prepare_to_redo` returns `terminate` with `t_redo_limit` and no
+                            // restore (`star/private/evolve.f90:2161-2167`). A redo leaves
+                            // `result_reason` normal, so `do_evolve_one_step` runs
+                            // `terminate_normal_evolve_loop` on the state the redone try left
+                            // (`run_star_support.f90:254-258`), as for an exhausted retry.
+                            if model.aux.step_hist.result_reason == ResultReason::Normal
+                                && matches!(checks, StepChecks::RunStage(_))
+                            {
+                                let iterations = match &attempt {
+                                    Ok(rep) => rep.iterations,
+                                    Err(_) => 0,
+                                };
+                                let mut step_rep = finalize_accepted_step(
+                                    model,
+                                    iterations,
+                                    0.0,
+                                    None,
+                                    dt_try,
+                                    rsp2_e_old,
+                                    retries,
+                                    num_splits,
+                                    num_merges,
+                                    clear_first_model,
+                                );
+                                step_rep.retry_limit_exhausted = true;
+                                return Ok((step_rep, Some(String::from("redo_limit"))));
+                            }
                             abandon_step(
                                 model,
                                 pre_remesh_model.take(),
@@ -2312,6 +2340,34 @@ pub(crate) fn star_evolve_step_outcome_checked(
             if model.controls.ts_stop.redo_limit > 0
                 && redo_cnt > model.controls.ts_stop.redo_limit
             {
+                report_redo_limit(model, redo_cnt);
+                // `prepare_to_redo` returns `terminate` with `t_redo_limit` and no
+                // restore (`star/private/evolve.f90:2161-2167`). A redo leaves
+                // `result_reason` normal, so `do_evolve_one_step` runs
+                // `terminate_normal_evolve_loop` on the state the redone try left
+                // (`run_star_support.f90:254-258`), as for an exhausted retry.
+                if model.aux.step_hist.result_reason == ResultReason::Normal
+                    && matches!(checks, StepChecks::RunStage(_))
+                {
+                    let iterations = match &attempt {
+                        Ok(rep) => rep.iterations,
+                        Err(_) => 0,
+                    };
+                    let mut step_rep = finalize_accepted_step(
+                        model,
+                        iterations,
+                        0.0,
+                        None,
+                        dt_try,
+                        rsp2_e_old,
+                        retries,
+                        num_splits,
+                        num_merges,
+                        clear_first_model,
+                    );
+                    step_rep.retry_limit_exhausted = true;
+                    return Ok((step_rep, Some(String::from("redo_limit"))));
+                }
                 abandon_step(model, pre_remesh_model.take(), saved, dt_prev)?;
                 return Err(StarError::Terminated {
                     model_number: target_mod,
@@ -3359,6 +3415,19 @@ fn is_at_or_past_max_age(model: &StarModel) -> bool {
             .controls
             .max_age_in_seconds
             .is_some_and(|lim| lim > 0.0 && time_sec >= lim)
+}
+
+/// The lines `prepare_to_redo` writes when `redo_cnt` passes `redo_limit`
+/// (`star/private/evolve.f90:2161-2165`, `report_problems` at `:2280-2284`).
+fn report_redo_limit(model: &StarModel, redo_cnt: usize) {
+    use crate::solver::progress::fmt2;
+    let as_i64 = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
+    println!("{}", fmt2("redo_cnt", as_i64(redo_cnt), &[]));
+    println!(
+        "{}",
+        fmt2("redo_limit", as_i64(model.controls.ts_stop.redo_limit), &[])
+    );
+    println!(" stopping because of problems -- too many redos");
 }
 
 /// Abandons the step: restores the pre-step state, the previous `dt` and the

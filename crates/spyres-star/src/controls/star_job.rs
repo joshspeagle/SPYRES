@@ -159,6 +159,16 @@ pub struct StarJobControls {
     /// `star/job/run_star_support.f90:815-822`).
     #[serde(default = "default_true")]
     pub show_timestep_limit_counts_when_terminate: bool,
+    /// Write `do_show_log_description` before the model is loaded
+    /// (`show_log_description_at_start`, `.true.` default,
+    /// `star/job/run_star_support.f90:444-448`).
+    #[serde(default = "default_true")]
+    pub show_log_description_at_start: bool,
+    /// Wait for a line on standard input after the termination lines
+    /// (`pause_before_terminate`, `.false.` default,
+    /// `star/job/run_star_support.f90:875-878`).
+    #[serde(default)]
+    pub pause_before_terminate: bool,
     /// Output pulsation filename on termination (`save_pulse_data_filename`).
     pub save_pulse_data_filename: String,
     /// Pulsation export format (`"GYRE"`, `"FGONG"`, `"OSC"`).
@@ -1564,6 +1574,8 @@ impl Default for StarJobControls {
             save_pulse_data_when_terminate: false,
             show_retry_counts_when_terminate: true,
             show_timestep_limit_counts_when_terminate: true,
+            show_log_description_at_start: true,
+            pause_before_terminate: false,
             save_pulse_data_filename: String::from("undefined"),
             pulse_data_format: String::from("FGONG"),
             save_stella_data_when_terminate: false,

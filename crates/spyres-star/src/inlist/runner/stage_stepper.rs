@@ -1047,6 +1047,25 @@ impl<'a> StageStepper<'a> {
                     println!("termination code: {code}");
                 }
             }
+            // `pause_before_terminate` (`:875-878`): the line, then a
+            // list-directed `read(*,*)`. At end of input gfortran stops the
+            // program with a runtime error, so an empty standard input is an
+            // error here.
+            if model.job.pause_before_terminate {
+                println!("pause_before_terminate: hit RETURN to continue");
+                let mut line = String::new();
+                let n = std::io::stdin().read_line(&mut line).map_err(|e| {
+                    StarError::IoError(format!(
+                        "pause_before_terminate: reading standard input: {e}"
+                    ))
+                })?;
+                if n == 0 {
+                    return Err(StarError::IoError(String::from(
+                        "pause_before_terminate: end of standard input \
+                         (read(*,*) at star/job/run_star_support.f90:877)",
+                    )));
+                }
+            }
             extras.extras_after_evolve(model)?;
             crate::io::terminal::after_evolve_terminal_output(
                 model,

@@ -316,10 +316,6 @@ pub(super) fn copy_vec_padded<T: Clone>(
 /// [`StarJobControls`] or [`Rsp2Controls`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct StarJobUnwiredState {
-    /// MESA `&star_job` field `pause_before_terminate` (`star_job_controls.inc:11`).
-    pub pause_before_terminate: bool,
-    /// MESA `&star_job` field `show_log_description_at_start` (`star_job_controls.inc:15`).
-    pub show_log_description_at_start: bool,
     /// MESA `&star_job` field `disable_pgstar_during_relax_flag` (`star_job_controls.inc:22`).
     pub disable_pgstar_during_relax_flag: bool,
     /// MESA `&star_job` field `clear_initial_pgstar_history` (`star_job_controls.inc:22`).
@@ -375,8 +371,6 @@ pub struct StarJobUnwiredState {
 impl Default for StarJobUnwiredState {
     fn default() -> Self {
         Self {
-            pause_before_terminate: false,
-            show_log_description_at_start: true,
             disable_pgstar_during_relax_flag: true,
             clear_initial_pgstar_history: true,
             clear_pgstar_history: false,
@@ -1828,12 +1822,12 @@ pub fn set_star_job_controls_for_writing(
         .clone_from(&job.misc.ionization_cache_dir); // star_job_ctrls_io.f90:1169
     nml.kap_cache_dir.clone_from(&job.misc.kap_cache_dir); // star_job_ctrls_io.f90:1170
     nml.rates_cache_dir.clone_from(&job.misc.rates_cache_dir); // star_job_ctrls_io.f90:1171
-    nml.pause_before_terminate = unwired.pause_before_terminate; // star_job_ctrls_io.f90:1172
+    nml.pause_before_terminate = job.pause_before_terminate; // star_job_ctrls_io.f90:1172
     nml.profile_columns_file
         .clone_from(&job.profile_columns_file); // star_job_ctrls_io.f90:1173
     nml.history_columns_file
         .clone_from(&job.history_columns_file); // star_job_ctrls_io.f90:1174
-    nml.show_log_description_at_start = unwired.show_log_description_at_start; // star_job_ctrls_io.f90:1175
+    nml.show_log_description_at_start = job.show_log_description_at_start; // star_job_ctrls_io.f90:1175
     nml.list_net_reactions = job.list_net_reactions; // star_job_ctrls_io.f90:1176
     nml.show_net_reactions_info = job.show_net_reactions_info; // star_job_ctrls_io.f90:1177
     nml.show_net_species_info = job.show_net_species_info; // star_job_ctrls_io.f90:1178
@@ -4720,7 +4714,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.pause_before_terminate = val;
-            unwired.pause_before_terminate = val;
+            job.pause_before_terminate = val;
         }
         "profile_columns_file" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -4738,7 +4732,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.show_log_description_at_start = val;
-            unwired.show_log_description_at_start = val;
+            job.show_log_description_at_start = val;
         }
         "list_net_reactions" => {
             reject_scalar_subscript(assign, "star_job")?;

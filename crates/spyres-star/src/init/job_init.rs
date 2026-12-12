@@ -599,9 +599,26 @@ fn init_or_update_model_impl_inner(
         );
         shell.eos_config = bundle.eos_config;
         shell.kap_config = bundle.kap_config.clone();
-        // `multiply_tolerances` after `star_setup`
-        // (`star/job/run_star_support.f90:390-392, 3635-3677`).
+        // `add_fpe_checks` and `multiply_tolerances` after `star_setup`
+        // (`star/job/run_star_support.f90:386-392, 3612-3677`).
+        add_fpe_checks()?;
         crate::init::run_star_support_extra::multiply_tolerances(&mut shell)?;
+        // Module-level partials self-tests force one thread
+        // (`star/job/run_star_support.f90:397-402`). SPYRES's strict mode
+        // gives the same result on any thread count, so only the line is
+        // written.
+        let c = &shell.controls;
+        if (c.solver_test_atm_partials
+            || c.solver_test_eos_partials
+            || c.solver_test_kap_partials
+            || c.solver_test_net_partials)
+            && c.solver_test_partials_k > 0
+            && c.solver_test_partials_dx_0 > 0.0
+        {
+            println!(
+                " Forcing single-thread mode for testing of module-level partials"
+            );
+        }
         // Blank OP mono data paths take their environment variables after
         // the inlists are read and before `extras_controls`
         // (`star/job/run_star_support.f90:407-417`).
@@ -658,6 +675,12 @@ fn init_or_update_model_impl_inner(
     // builds the star with `model_builder`'s `restart` branch
     // (`star/private/init.f90:839-845`), while `do_load1_star`'s own
     // `restart` stays `.false.` for the `&star_job` changes after it.
+    // `show_log_description_at_start .and. .not. restart`
+    // (`star/job/run_star_support.f90:444-448`).
+    if bundle.job.show_log_description_at_start && !restart {
+        println!();
+        show_log_description();
+    }
     let photo_load = existing_model.is_none()
         && !restart
         && bundle.job.misc.load_saved_photo;
@@ -3036,4 +3059,73 @@ fn write_uniform_initial_composition_lines(job: &StarJobControls) {
 fn conflict_lines(flags: &str) {
     println!(" you have both {flags}");
     println!(" please pick one and try again");
+}
+
+/// `add_fpe_checks` (`star/job/run_star_support.f90:3612-3632`): a
+/// `MESA_FPE_CHECKS_ON` of exactly one character `1` writes its line and
+/// sets `fill_arrays_with_NaNs`. A longer value does not fit the
+/// `character(len=1)` buffer, so `status` is nonzero and nothing happens.
+///
+/// # Errors
+/// [`StarError::InvalidInput`] when the check is switched on:
+/// `fill_arrays_with_NaNs` is not ported (#1704).
+fn add_fpe_checks() -> Result<(), StarError> {
+    let Ok(value) = std::env::var("MESA_FPE_CHECKS_ON") else {
+        return Ok(());
+    };
+    if value.len() > 1 || !value.starts_with('1') {
+        return Ok(());
+    }
+    println!(" FPE checking is on");
+    Err(StarError::InvalidInput(String::from(
+        "MESA_FPE_CHECKS_ON=1 sets fill_arrays_with_NaNs, which is not ported \
+         (star/job/run_star_support.f90:3627-3630, #1704)",
+    )))
+}
+
+/// `do_show_log_description` (`star/private/do_one_utils.f90:68-113`).
+fn show_log_description() {
+    const LINES: &[&str] = &[
+        "",
+        " The terminal output contains the following information",
+        "",
+        "      'step' is the number of steps since the start of the run,",
+        "      'lg_dt' is log10 timestep in years,",
+        "      'age_yr' is the simulated years since the start run,",
+        "      'lg_Tcntr' is log10 center temperature (K),",
+        "      'lg_Dcntr' is log10 center density (g/cm^3),",
+        "      'lg_Tmax' is log10 max temperature (K),",
+        "      'Teff' is the surface temperature (K),",
+        "      'lg_R' is log10 surface radius (Rsun),",
+        "      'lg_L' is log10 surface luminosity (Lsun),",
+        "      'lg_LH' is log10 total PP and CNO hydrogen burning power (Lsun),",
+        "      'lg_L3a' is log10 total triple-alpha helium burning power (Lsun),",
+        "      'lg_gsurf' is log10 surface gravity,",
+        "      'lg_Lnuc' is log10 nuclear power (Lsun),",
+        "      'lg_Lneu' is log10 total neutrino power (Lsun),",
+        "      'lg_Lphoto' is log10 total photodisintegration (Lsun),",
+        "      'Mass' is the total stellar baryonic mass (Msun),",
+        "      'lg_Mdot' is log10 magnitude of rate of change of mass (Msun/year),",
+        "      'lg_Dsurf' is log10 surface density (g/cm^3),",
+        "      'H_env' is the amount of mass where H is dominant,",
+        "      'He_core' is the largest mass where He is dominant.",
+        "      'CO_core' is the largest mass where CO is dominant.",
+        "      'H_cntr' is the center H1 mass fraction,",
+        "      'He_cntr' is the center He4 mass fraction,",
+        "      'C_cntr' is the center C12 mass fraction,",
+        "      'N_cntr' is the center N14 mass fraction,",
+        "      'O_cntr' is the center O16 mass fraction,",
+        "      'Ne_cntr' is the center Ne20 mass fraction,",
+        "      'gam_cntr' is the center plasma interaction parameter,",
+        "      'eta_cntr' is the center electron degeneracy parameter,",
+        "      'zones' is the number of zones in the current model,",
+        "      'iters' is the number of solver iterations for the current step,",
+        "      'retry' is the number of step retries required during the run,",
+        "      'dt_limit' is an indication of what limited the timestep.",
+        "",
+        " All this and more are saved in the LOGS directory during the run.",
+    ];
+    for line in LINES {
+        println!("{line}");
+    }
 }

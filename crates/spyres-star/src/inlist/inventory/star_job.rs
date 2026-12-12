@@ -172,6 +172,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "num_timescales_for_relax_angular_momentum",
     "num_timescales_for_relax_entropy",
     "opacity_max_multiplier",
+    "pause_before_terminate",
     "pre_ms_check_radiative_core_lnuc_div_l_limit",
     "pre_ms_check_radiative_core_min_mass",
     "pre_ms_check_radiative_core_start",
@@ -409,6 +410,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "set_uniform_xa_from_file",
     "set_v_center",
     "show_eqns_and_vars_names",
+    "show_log_description_at_start",
     "show_net_reactions_info",
     "show_net_species_info",
     "show_retry_counts_when_terminate",
@@ -482,15 +484,9 @@ pub const STAR_JOB_HEADLESS_GUI: &[&str] = &[
 /// print MESA's terminal log or pause for interactive input.
 ///
 /// Upstream uses at MESA `26.4.1`:
-/// - `pause_before_terminate`: `star/defaults/star_job.defaults:31-40`,
-///   `star/job/run_star_support.f90:875-878` (interactive RETURN prompt to
-///   inspect PGSTAR windows before exit).
-/// - `show_log_description_at_start`: `star/job/run_star_support.f90:444`.
 /// - `warn_run_star_extras`: `star/defaults/star_job.defaults:2994-3004`,
 ///   `star/job/other_extras.f90:38-204` (disables legacy Fortran null-pointer
 ///   hook warning).
 pub const STAR_JOB_TERMINAL_OUTPUT: &[&str] = &[
-    "pause_before_terminate",
-    "show_log_description_at_start",
     "warn_run_star_extras",
 ];

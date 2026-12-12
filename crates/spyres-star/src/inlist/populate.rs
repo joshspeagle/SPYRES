@@ -562,6 +562,8 @@ impl InlistBundle {
                 save_pulse_data_when_terminate,
                 show_retry_counts_when_terminate,
                 show_timestep_limit_counts_when_terminate,
+                show_log_description_at_start,
+                pause_before_terminate,
                 auto_extend_net,
                 set_initial_age,
                 set_initial_model_number,
@@ -778,10 +780,8 @@ impl InlistBundle {
             &mut j.save_photo_number,
             "save_photo_number",
         )?;
-        // Type-check `&star_job` terminal/timing keys accepted under `#147`
-        // (`star/job/run_star_support.f90:875-878`,
-        // `star/job/other_extras.f90:38-204`).
-        let _ = sj.try_get_bool("star_job", "pause_before_terminate")?;
+        // Type-check `&star_job` terminal keys accepted under `#147`
+        // (`star/job/other_extras.f90:38-204`).
         let _ = sj.try_get_bool("star_job", "warn_run_star_extras")?;
         if let Some(b) = sj.try_get_bool("star_job", "change_net")? {
             j.change_net = b;
