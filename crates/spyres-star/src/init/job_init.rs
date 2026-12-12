@@ -765,11 +765,17 @@ fn init_or_update_model_impl_inner(
         }
         if m.controls.rsp_flag {
             // An `RSP` star takes the `RSP` set-up of `finish_load_model`
-            // (`star/private/read_model.f90:150-181`) and, as the other
-            // `RSP` routes here, skips the general `&star_job` changes.
+            // (`star/private/read_model.f90:150-181`), then the `&star_job`
+            // changes with `restart = .true.` (`run_star_support.f90:463`).
             carry_extras_hooks(&hooks, &mut m);
             crate::init::restart::finish_restart(&mut m, extras)?;
+            crate::rsp::driver::rsp_star_job_controls_after(
+                &mut m, bundle, restart, extras,
+            )?;
             m.save_old_values();
+            set_job_cumulative_energy_error(&mut m, &bundle.job, restart);
+            println!();
+            println!();
             extras.extras_startup(&mut m, true)?;
             return Ok(InitModelOutcome::Model(Box::new(m)));
         }
@@ -1099,6 +1105,98 @@ fn init_or_update_model_impl_inner(
         )?;
     }
 
+    do_star_job_controls_after(
+        &mut model,
+        &job,
+        bundle,
+        restart,
+        did_create_pre_ms,
+        extras,
+    )?;
+
+    model.sync_mesh_and_pack()?;
+    // `other_cgrav` runs inside the `set_vars` below (`set_cgrav`,
+    // `star/private/hydro_vars.f90:525,763-776`) from the installed handle.
+    crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
+
+    set_hydro_vars(&mut model, false, false)?;
+    // Re-applying `report.f90:278` here offsets the non-upstream
+    // `set_hydro_vars` reset above so `extras_startup` (`run_star_support.f90:
+    // 479`) still sees `k_B/baryon` as `finish_load_model` (`read_model.f90:
+    // 198`) left it.
+    crate::io::report::do_report_entropy(&mut model)?;
+    if model.controls.rsp2_flag {
+        let (e0, _) =
+            crate::rsp::driver::rsp_total_energy_integrals(&mut model);
+        model.aux.total_energy = e0;
+        model.aux.rsp.total_energy_old = e0;
+        model.aux.rsp.time_sec = model.time_sec;
+        model.aux.rsp.time_old_sec = model.aux.rsp.time_sec;
+    }
+    model.save_start_values()?;
+    model.save_old_values();
+    model.m_center_old = model.m_center;
+    model.xmstar_old = model.xmstar;
+    model.r_center_old = model.r_center;
+    model.l_center_old = model.l_center;
+    model.v_center_old = model.v_center;
+    set_job_cumulative_energy_error(&mut model, &job, restart);
+    // The two blank lines after `do_star_job_controls_after`
+    // (`star/job/run_star_support.f90:466-467`).
+    println!();
+    println!();
+    extras.extras_startup(&mut model, restart)?;
+    if !model.job.net_name.trim().is_empty() {
+        // `rates_cache_suffix_for_star` (`star/private/star_private_def.f90:442`).
+        model
+            .rates_run
+            .set_cache_suffix_once(&model.job.rate_cache_suffix)
+            .map_err(|e| StarError::MicrophysicsError(e.to_string()))?;
+        let _ = resolve_model_net(&model)?;
+    }
+
+    Ok(InitModelOutcome::Model(Box::new(model)))
+}
+
+/// The `set_cumulative_energy_error` block of `write_start_info`
+/// (`star/job/run_star_support.f90:2762-2767`): its line is written in
+/// `write_start_info`, and the value is set here, after `save_old_values`,
+/// which would otherwise overwrite it.
+pub(crate) fn set_job_cumulative_energy_error(
+    model: &mut StarModel,
+    job: &StarJobControls,
+    restart: bool,
+) {
+    let at_init_step = i64::try_from(model.model_number)
+        .is_ok_and(|m| m == job.set_cumulative_energy_error_at_step);
+    if job.set_cumulative_energy_error
+        || (job.set_initial_cumulative_energy_error && !restart)
+        || at_init_step
+    {
+        model.aux.cumulative_energy_error = job.new_cumulative_energy_error;
+        model.aux.step_hist.cumulative_energy_error_old =
+            job.new_cumulative_energy_error;
+    }
+}
+
+/// `do_star_job_controls_after` (`star/job/run_star_support.f90:1895-2670`)
+/// and the `write_start_info` and `check_if_want_to_stop_warnings` calls of
+/// `before_evolve_loop` that follow it, for every route of `do_load1_star`,
+/// the `RSP` routes included (#1716). `did_create_pre_ms` tells whether the
+/// star was built on `new_net_name` already.
+///
+/// # Errors
+/// The failures of the `&star_job` changes and relaxes, as upstream's
+/// `failed(...)` returns.
+#[allow(clippy::too_many_lines)]
+pub(crate) fn do_star_job_controls_after(
+    model: &mut StarModel,
+    job: &StarJobControls,
+    bundle: &InlistBundle,
+    restart: bool,
+    did_create_pre_ms: bool,
+    extras: &mut dyn StarExtras,
+) -> Result<(), StarError> {
     // 1. Reaction network switching (`change_net` / `change_initial_net`)
     // A pre-MS model is already built on `new_net_name` (`pre_ms_change_net`,
     // `star/job/run_star_support.f90:1661-1667`), and `change_net` returns
@@ -1114,7 +1212,7 @@ fn init_or_update_model_impl_inner(
         // `star_change_to_new_net(id, s% job% adjust_abundances_for_new_isos,
         // ...)` (`star/job/run_star_support.f90:1912-1916`).
         crate::micro::micro::change_model_network_with_adjust(
-            &mut model,
+            model,
             &job.new_net_name,
             Some(&bundle.case_dir),
             job.adjust_abundances_for_new_isos,
@@ -1131,7 +1229,7 @@ fn init_or_update_model_impl_inner(
             job.new_small_net_name.trim_end()
         ))])?;
         crate::micro::micro::change_model_network_with_adjust(
-            &mut model,
+            model,
             &job.new_small_net_name,
             Some(&bundle.case_dir),
             job.adjust_abundances_for_new_isos,
@@ -1154,12 +1252,12 @@ fn init_or_update_model_impl_inner(
         }
         if is_history {
             crate::io::history::parser::resolve_star_history_columns(
-                &model,
+                model,
                 Some(&bundle.case_dir),
             )?;
         } else {
             crate::io::profile::columns::resolve_star_profile_columns(
-                &model,
+                model,
                 Some(&bundle.case_dir),
             )?;
         }
@@ -1268,7 +1366,7 @@ fn init_or_update_model_impl_inner(
         );
         model.num_retries = job.initial_number_retries;
     }
-    apply_steps_to_take_before_terminate(&mut model);
+    apply_steps_to_take_before_terminate(model);
     // `star/job/run_star_support.f90:2021-2025`.
     if job.steps_before_start_timing > 0 {
         model.job.first_model_for_timing = i64::try_from(model.model_number)
@@ -1285,18 +1383,18 @@ fn init_or_update_model_impl_inner(
     }
     // The `rates_def` weaklib blend settings
     // (`star/job/run_star_support.f90:2027-2049`).
-    set_job_weaklib_blend(&job)?;
+    set_job_weaklib_blend(job)?;
 
     // 3. The flag changes, in upstream's order
     // (`star/job/run_star_support.f90:2056-2136`): `v_flag`, `u_flag` and
     // `RTI_flag`, then `RSP2_flag` and `RSP_flag`, then `w_div_wc_flag`,
     // `D_omega_flag`, `am_nu_rot_flag` and `rotation_flag`.
     model.layout = VarLayout::from_controls(model.species, &model.controls);
-    crate::init::job_flags::do_star_job_v_u_rti_flags(&mut model, restart)?;
+    crate::init::job_flags::do_star_job_v_u_rti_flags(model, restart)?;
 
-    crate::init::job_flags::do_star_job_rsp_flags(&mut model, restart)?;
+    crate::init::job_flags::do_star_job_rsp_flags(model, restart)?;
 
-    crate::init::job_flags::do_star_job_rotation_flags(&mut model, restart);
+    crate::init::job_flags::do_star_job_rotation_flags(model, restart);
 
     model.layout = VarLayout::from_controls(model.species, &model.controls);
 
@@ -1340,12 +1438,12 @@ fn init_or_update_model_impl_inner(
     if model.controls.rotation_flag && job.set_omega {
         let w = model.job.new_omega;
         println!("{}", crate::solver::progress::fmt1("new_omega", &[w]));
-        apply_uniform_rotation(&mut model, w);
+        apply_uniform_rotation(model, w);
     }
     if model.controls.rotation_flag && job.set_initial_omega && !restart {
         let w = model.job.new_omega;
         println!("{}", crate::solver::progress::fmt1("new_omega", &[w]));
-        apply_uniform_rotation(&mut model, w);
+        apply_uniform_rotation(model, w);
     }
     if model.controls.rotation_flag && job.set_surface_rotation_v {
         model.job.new_omega = job.new_surface_rotation_v * 1.0e5 / model.r[0];
@@ -1354,7 +1452,7 @@ fn init_or_update_model_impl_inner(
             "{}",
             crate::solver::progress::fmt1("new_surface_rotation_v", &[job.new_surface_rotation_v, w])
         );
-        apply_uniform_rotation(&mut model, w);
+        apply_uniform_rotation(model, w);
     }
     if model.controls.rotation_flag
         && job.set_initial_surface_rotation_v
@@ -1366,11 +1464,11 @@ fn init_or_update_model_impl_inner(
             "{}",
             crate::solver::progress::fmt2(
                 "new_surface_rotation_v",
-                model_number_i64(&model),
+                model_number_i64(model),
                 &[job.new_surface_rotation_v, w],
             )
         );
-        apply_uniform_rotation(&mut model, w);
+        apply_uniform_rotation(model, w);
     }
     // `new_omega = new_omega_div_omega_crit*star_surface_omega_crit(id,
     // ierr)`, in two separate blocks (`set_omega_div_omega_crit` and
@@ -1385,18 +1483,18 @@ fn init_or_update_model_impl_inner(
     for apply in set_div_crit {
         if model.controls.rotation_flag && apply {
             let omega_crit =
-                crate::io::report::star_surface_omega_crit(&mut model);
+                crate::io::report::star_surface_omega_crit(model);
             model.job.new_omega = job.new_omega_div_omega_crit * omega_crit;
             let w = model.job.new_omega;
             println!(
                 "{}",
                 crate::solver::progress::fmt2(
                     "new_omega_div_omega_crit",
-                    model_number_i64(&model),
+                    model_number_i64(model),
                     &[job.new_omega_div_omega_crit, w],
                 )
             );
-            apply_uniform_rotation(&mut model, w);
+            apply_uniform_rotation(model, w);
         }
     }
 
@@ -1406,7 +1504,7 @@ fn init_or_update_model_impl_inner(
     {
         println!(" set_to_xa_for_accretion");
         crate::state::star_lib::change_to_xa_for_accretion(
-            &mut model,
+            model,
             job.set_nzlo,
             job.set_nzhi,
         )?;
@@ -1436,23 +1534,23 @@ fn init_or_update_model_impl_inner(
             Ok(())
         };
     if job.set_uniform_initial_composition && !restart {
-        write_uniform_initial_composition_lines(&job);
-        set_uniform_initial_composition(&mut model, &job)?;
+        write_uniform_initial_composition_lines(job);
+        set_uniform_initial_composition(model, job)?;
     }
     if job.relax_initial_composition && !restart {
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         do_relax_initial_composition(
-            &mut model,
-            &job,
+            model,
+            job,
             &bundle.case_dir,
             extras,
         )?;
     }
     // `star/job/run_star_support.f90:2240-2243`.
     if job.relax_initial_to_xaccrete && !restart {
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         crate::state::star_lib_ext::star_relax_to_xaccrete(
-            &mut model,
+            model,
             isize::try_from(job.num_steps_to_relax_composition)
                 .unwrap_or(isize::MAX),
             extras,
@@ -1461,22 +1559,22 @@ fn init_or_update_model_impl_inner(
     // `star_uniform_xa_from_file` reads `file_for_uniform_xa` relative to
     // the run directory (`star/job/run_star_support.f90:2246-2249`).
     if job.set_uniform_xa_from_file {
-        uniform_xa_from_file(&mut model, &job, &bundle.case_dir)?;
+        uniform_xa_from_file(model, job, &bundle.case_dir)?;
     }
     if job.relax_initial_angular_momentum && !restart {
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         do_relax_initial_angular_momentum(
-            &mut model,
-            &job,
+            model,
+            job,
             &bundle.case_dir,
             extras,
         )?;
     }
     if job.relax_initial_entropy && !restart {
-        ready_for_relax(&mut model, extras)?;
-        do_relax_initial_entropy(&mut model, &job, &bundle.case_dir, extras)?;
+        ready_for_relax(model, extras)?;
+        do_relax_initial_entropy(model, job, &bundle.case_dir, extras)?;
     }
-    do_job_mixing(&mut model, &job, restart, &bundle.case_dir)?;
+    do_job_mixing(model, job, restart, &bundle.case_dir)?;
     // Change Z before Y, since changing Z can change Y
     // (`star/job/run_star_support.f90:2288-2308`). The `change_*` and
     // `change_initial_*` blocks are separate upstream, so with both set the
@@ -1484,16 +1582,16 @@ fn init_or_update_model_impl_inner(
     for apply in [job.change_z, job.change_initial_z && !restart] {
         if apply {
             let nz = model.nz;
-            set_z(&mut model, job.new_z, 0, nz - 1)?;
+            set_z(model, job.new_z, 0, nz - 1)?;
         }
     }
     for apply in [job.change_y, job.change_initial_y && !restart] {
         if apply {
             let nz = model.nz;
-            set_y(&mut model, job.new_y, 0, nz - 1)?;
+            set_y(model, job.new_y, 0, nz - 1)?;
         }
     }
-    do_job_abundance_edits(&mut model, &job, restart)?;
+    do_job_abundance_edits(model, job, restart)?;
     // `star/job/run_star_support.f90:2355-2380`.
     if job.set_irradiation || (job.set_initial_irradiation && !restart) {
         // `write(*,2) 'set_irradiation'`: the label alone.
@@ -1528,12 +1626,12 @@ fn init_or_update_model_impl_inner(
             continue;
         }
         println!("{}", crate::solver::progress::fmt1(label, &[job.new_z]));
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         let c = &model.controls;
         let (dlnz, minq, maxq) =
             (c.relax_dlnz, job.relax_z_minq, job.relax_z_maxq);
-        do_relax_z(&mut model, job.new_z, dlnz, minq, maxq, extras)?;
-        let z = crate::state::star_lib::get_current_z(&model)?;
+        do_relax_z(model, job.new_z, dlnz, minq, maxq, extras)?;
+        let z = crate::state::star_lib::get_current_z(model)?;
         println!("{}", crate::solver::progress::fmt1("new z", &[z]));
     }
     for (wanted, label) in [
@@ -1544,39 +1642,39 @@ fn init_or_update_model_impl_inner(
             continue;
         }
         println!("{}", crate::solver::progress::fmt1(label, &[job.new_y]));
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         let c = &model.controls;
         let (dy, minq, maxq) = (c.relax_dy, job.relax_y_minq, job.relax_y_maxq);
-        do_relax_y(&mut model, job.new_y, dy, minq, maxq, extras)?;
-        let y = crate::state::star_lib::get_current_y(&model)?;
+        do_relax_y(model, job.new_y, dy, minq, maxq, extras)?;
+        let y = crate::state::star_lib::get_current_y(model)?;
         println!("{}", crate::solver::progress::fmt1("new y", &[y]));
     }
     if job.relax_mass {
         println!("{}", crate::solver::progress::fmt1("relax_mass", &[job.new_mass]));
-        ready_for_relax(&mut model, extras)?;
-        do_relax_mass(&mut model, job.new_mass, job.lg_max_abs_mdot, extras)?;
+        ready_for_relax(model, extras)?;
+        do_relax_mass(model, job.new_mass, job.lg_max_abs_mdot, extras)?;
     }
     if job.relax_mass_to_remove_h_env {
         println!("{}", crate::solver::progress::fmt1("relax_mass_to_remove_H_env_mass", &[]));
-        ready_for_relax(&mut model, extras)?;
-        do_relax_mass_to_remove_h_env(&mut model, &job, extras)?;
+        ready_for_relax(model, extras)?;
+        do_relax_mass_to_remove_h_env(model, job, extras)?;
     }
-    do_job_factor_relaxes(&mut model, &job, restart, extras, &ready_for_relax)?;
+    do_job_factor_relaxes(model, job, restart, extras, &ready_for_relax)?;
     if job.relax_initial_mass && !restart {
         println!("{}", crate::solver::progress::fmt1("relax_initial_mass to new_mass", &[job.new_mass]));
-        ready_for_relax(&mut model, extras)?;
-        do_relax_mass(&mut model, job.new_mass, job.lg_max_abs_mdot, extras)?;
+        ready_for_relax(model, extras)?;
+        do_relax_mass(model, job.new_mass, job.lg_max_abs_mdot, extras)?;
     }
     if job.relax_initial_mass_to_remove_h_env && !restart {
         println!("{}", crate::solver::progress::fmt1("relax_initial_mass_to_remove_H_env", &[]));
-        ready_for_relax(&mut model, extras)?;
-        do_relax_mass_to_remove_h_env(&mut model, &job, extras)?;
+        ready_for_relax(model, extras)?;
+        do_relax_mass_to_remove_h_env(model, job, extras)?;
     }
     if job.relax_mass_scale || (job.relax_initial_mass_scale && !restart) {
         println!("{}", crate::solver::progress::fmt1("relax_mass_scale", &[job.new_mass]));
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         do_relax_mass_scale(
-            &mut model,
+            model,
             job.new_mass,
             job.dlgm_per_step,
             job.change_mass_years_for_dt,
@@ -1588,9 +1686,9 @@ fn init_or_update_model_impl_inner(
     // order (`star/job/run_star_support.f90:2489-2567`).
     if job.relax_core || (job.relax_initial_core && !restart) {
         println!("{}", crate::solver::progress::fmt1("relax_core", &[job.new_core_mass]));
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         do_relax_core(
-            &mut model,
+            model,
             job.new_core_mass,
             job.dlg_core_mass_per_step,
             job.relax_core_years_for_dt,
@@ -1602,14 +1700,14 @@ fn init_or_update_model_impl_inner(
     // `call do_remove_center(id, s, restart, ierr)`
     // (`star/job/run_star_support.f90:2499`), after `relax_core` and before
     // `relax_M_center` (`:2502`).
-    if do_remove_center(&mut model, &job, restart, extras)? {
+    if do_remove_center(model, job, restart, extras)? {
         relax_ready.set(false);
     }
     if job.relax_m_center || (job.relax_initial_m_center && !restart) {
         println!("{}", crate::solver::progress::fmt1("relax_M_center", &[job.new_mass]));
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         do_relax_m_center(
-            &mut model,
+            model,
             job.new_mass,
             job.dlgm_per_step,
             job.relax_m_center_dt,
@@ -1620,9 +1718,9 @@ fn init_or_update_model_impl_inner(
     // (`star/job/run_star_support.f90:2510-2532`).
     if job.relax_r_center || (job.relax_initial_r_center && !restart) {
         line1("relax_R_center", job.new_r_center);
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         crate::init::relax_extra::do_relax_r_center(
-            &mut model,
+            model,
             job.new_r_center,
             job.dlgr_per_step,
             job.relax_r_center_dt,
@@ -1631,9 +1729,9 @@ fn init_or_update_model_impl_inner(
     }
     if job.relax_v_center || (job.relax_initial_v_center && !restart) {
         line1("relax_v_center", job.new_v_center);
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         crate::init::relax_extra::do_relax_v_center(
-            &mut model,
+            model,
             job.new_v_center,
             job.dv_per_step,
             job.relax_v_center_dt,
@@ -1642,9 +1740,9 @@ fn init_or_update_model_impl_inner(
     }
     if job.relax_l_center || (job.relax_initial_l_center && !restart) {
         line1("relax_L_center", job.new_l_center);
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         crate::init::relax_extra::do_relax_l_center(
-            &mut model,
+            model,
             job.new_l_center,
             job.dlgl_per_step,
             job.relax_l_center_dt,
@@ -1654,9 +1752,9 @@ fn init_or_update_model_impl_inner(
     // `star/job/run_star_support.f90:2534-2540`.
     if job.relax_tsurf_factor || (job.relax_initial_tsurf_factor && !restart) {
         line1("relax_Tsurf_factor", job.relax_to_this_tsurf_factor);
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         crate::init::relax_extra::do_relax_tsurf_factor(
-            &mut model,
+            model,
             job.relax_to_this_tsurf_factor,
             job.dlogtsurf_factor,
             extras,
@@ -1664,9 +1762,9 @@ fn init_or_update_model_impl_inner(
     }
     if job.relax_tau_factor || (job.relax_initial_tau_factor && !restart) {
         line1("relax_tau_factor", job.relax_to_this_tau_factor);
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         do_relax_tau_factor(
-            &mut model,
+            model,
             job.relax_to_this_tau_factor,
             job.dlogtau_factor,
             extras,
@@ -1678,9 +1776,9 @@ fn init_or_update_model_impl_inner(
         || (job.relax_initial_opacity_factor && !restart)
     {
         line1("relax_opacity_factor", job.relax_to_this_opacity_factor);
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         crate::init::relax_extra::do_relax_opacity_factor(
-            &mut model,
+            model,
             job.relax_to_this_opacity_factor,
             job.d_opacity_factor,
             extras,
@@ -1703,9 +1801,9 @@ fn init_or_update_model_impl_inner(
                 &[job.relax_irradiation_max_yrs_dt],
             )
         );
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         do_relax_irradiation(
-            &mut model,
+            model,
             job.relax_irradiation_min_steps,
             job.new_irradiation_flux,
             job.column_depth_for_irradiation,
@@ -1734,7 +1832,7 @@ fn init_or_update_model_impl_inner(
             "relax_mass_change -- final_mass_change",
             job.relax_mass_change_final_mdot,
         );
-        ready_for_relax(&mut model, extras)?;
+        ready_for_relax(model, extras)?;
         let min_steps = i32::try_from(job.relax_mass_change_min_steps)
             .map_err(|_| {
                 StarError::InvalidInput(String::from(
@@ -1742,7 +1840,7 @@ fn init_or_update_model_impl_inner(
                 ))
             })?;
         crate::init::relax_extra::do_relax_mass_change(
-            &mut model,
+            model,
             min_steps,
             job.relax_mass_change_init_mdot,
             job.relax_mass_change_final_mdot,
@@ -1753,13 +1851,13 @@ fn init_or_update_model_impl_inner(
     // `call do_remove_initial_surface(id, s, restart, ierr)` then
     // `call do_remove_surface(id, s, ierr)` (`star/job/run_star_support.f90:2587-2591`).
     let surface_removed = do_remove_initial_surface(
-        &mut model,
-        &job,
+        model,
+        job,
         restart,
         &bundle.case_dir,
         extras,
     )?;
-    if do_remove_surface(&mut model, &job, &bundle.case_dir, extras)?
+    if do_remove_surface(model, job, &bundle.case_dir, extras)?
         || surface_removed
     {
         relax_ready.set(false);
@@ -1814,11 +1912,11 @@ fn init_or_update_model_impl_inner(
                 }
                 _ => {}
             }
-            ready_for_relax(&mut model, extras)?;
+            ready_for_relax(model, extras)?;
             do_relax_uniform_omega(
-                &mut model, kind, target, n, dt_yrs, extras,
+                model, kind, target, n, dt_yrs, extras,
             )?;
-            let mn = model_number_i64(&model);
+            let mn = model_number_i64(model);
             match i {
                 1 => println!("{}", fmt1("new_omega", &[model.job.new_omega])),
                 2 | 3 => println!(
@@ -1875,65 +1973,12 @@ fn init_or_update_model_impl_inner(
         }
     }
 
-    write_start_info(&model, &job, restart)?;
+    write_start_info(model, job, restart)?;
     crate::inlist::runner::check_if_want_to_stop_warnings(
-        &mut model,
+        model,
         Some(&bundle.case_dir),
     );
-
-    model.sync_mesh_and_pack()?;
-    // `other_cgrav` runs inside the `set_vars` below (`set_cgrav`,
-    // `star/private/hydro_vars.f90:525,763-776`) from the installed handle.
-    crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
-
-    set_hydro_vars(&mut model, false, false)?;
-    // Re-applying `report.f90:278` here offsets the non-upstream
-    // `set_hydro_vars` reset above so `extras_startup` (`run_star_support.f90:
-    // 479`) still sees `k_B/baryon` as `finish_load_model` (`read_model.f90:
-    // 198`) left it.
-    crate::io::report::do_report_entropy(&mut model)?;
-    if model.controls.rsp2_flag {
-        let (e0, _) =
-            crate::rsp::driver::rsp_total_energy_integrals(&mut model);
-        model.aux.total_energy = e0;
-        model.aux.rsp.total_energy_old = e0;
-        model.aux.rsp.time_sec = model.time_sec;
-        model.aux.rsp.time_old_sec = model.aux.rsp.time_sec;
-    }
-    model.save_start_values()?;
-    model.save_old_values();
-    model.m_center_old = model.m_center;
-    model.xmstar_old = model.xmstar;
-    model.r_center_old = model.r_center;
-    model.l_center_old = model.l_center;
-    model.v_center_old = model.v_center;
-    // The `set_cumulative_energy_error` line is written in its place in
-    // `write_start_info`; the value is set here, after `save_old_values`.
-    let at_init_step = i64::try_from(model.model_number)
-        .is_ok_and(|m| m == job.set_cumulative_energy_error_at_step);
-    if job.set_cumulative_energy_error
-        || (job.set_initial_cumulative_energy_error && !restart)
-        || at_init_step
-    {
-        model.aux.cumulative_energy_error = job.new_cumulative_energy_error;
-        model.aux.step_hist.cumulative_energy_error_old =
-            job.new_cumulative_energy_error;
-    }
-    // The two blank lines after `do_star_job_controls_after`
-    // (`star/job/run_star_support.f90:466-467`).
-    println!();
-    println!();
-    extras.extras_startup(&mut model, restart)?;
-    if !model.job.net_name.trim().is_empty() {
-        // `rates_cache_suffix_for_star` (`star/private/star_private_def.f90:442`).
-        model
-            .rates_run
-            .set_cache_suffix_once(&model.job.rate_cache_suffix)
-            .map_err(|e| StarError::MicrophysicsError(e.to_string()))?;
-        let _ = resolve_model_net(&model)?;
-    }
-
-    Ok(InitModelOutcome::Model(Box::new(model)))
+    Ok(())
 }
 
 /// The weaklib blocks of `do_star_job_controls_after`

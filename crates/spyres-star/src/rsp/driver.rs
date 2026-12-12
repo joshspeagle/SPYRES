@@ -39,59 +39,46 @@ use crate::rsp::stats::{
 };
 use crate::state::model::StarModel;
 
-fn apply_rsp_job_overrides(model: &mut StarModel, job: &StarJobControls) {
-    // `star/job/run_star_support.f90:1949-1986` (`set_tau_factor`, `limit_initial_dt`).
-    if job.set_tau_factor || job.set_initial_tau_factor {
-        model.controls.tau_factor = job.set_to_this_tau_factor;
-        model.aux.rsp.rsp_tau_factor = job.set_to_this_tau_factor;
+/// `do_star_job_controls_after` on an `RSP` star
+/// (`star/job/run_star_support.f90:463`), which every route of
+/// `do_load1_star` reaches (#1716). The `RSP` step works on its own copy of
+/// `s% time` (`aux.rsp.time_sec`, copied back to `time_sec` after each
+/// step), so a `set_initial_age` there is carried into that copy.
+pub(crate) fn rsp_star_job_controls_after(
+    model: &mut StarModel,
+    bundle: &InlistBundle,
+    restart: bool,
+    extras: &mut dyn StarExtras,
+) -> Result<(), StarError> {
+    let time_before = model.time_sec;
+    crate::init::job_init::do_star_job_controls_after(
+        model,
+        &bundle.job,
+        bundle,
+        restart,
+        false,
+        extras,
+    )?;
+    if model.time_sec.to_bits() != time_before.to_bits() {
+        model.aux.rsp.time_sec = model.time_sec;
     }
-    if job.set_initial_age {
-        // `star_set_age` (`star/private/evolve.f90:2399-2400`).
-        model.time_sec = job.initial_age * SECYER;
-        model.star_age = job.initial_age;
-        model.star_age_old = job.initial_age;
-        model.aux.rsp.time_sec = job.initial_age * SECYER;
-        model.aux.rsp.time_old_sec = model.aux.rsp.time_sec;
-    }
-    if job.set_initial_model_number {
-        model.model_number = job.initial_model_number;
-    }
-    if job.set_initial_cumulative_energy_error {
-        model.aux.cumulative_energy_error = job.new_cumulative_energy_error;
-    }
-    // `star/job/run_star_support.f90:2013-2019`.
-    crate::init::job_init::apply_steps_to_take_before_terminate(model);
-    if job.set_initial_dt {
-        if job.years_for_initial_dt > 0.0 {
-            model.dt = job.years_for_initial_dt * SECYER;
-            model.dt_next = model.dt;
-            model.aux.rsp.rsp_dt = model.dt;
-        } else if job.seconds_for_initial_dt > 0.0 {
-            model.dt = job.seconds_for_initial_dt;
-            model.dt_next = model.dt;
-            model.aux.rsp.rsp_dt = model.dt;
-        }
-    }
-    if job.limit_initial_dt {
-        let cap = if job.years_for_initial_dt > 0.0 {
-            Some(job.years_for_initial_dt * SECYER)
-        } else if job.seconds_for_initial_dt > 0.0 {
-            Some(job.seconds_for_initial_dt)
-        } else {
-            None
-        };
-        if let Some(cap) = cap {
-            if model.dt_next > 0.0 {
-                model.dt_next = f_min_mesa(model.dt_next, cap);
-            }
-            if model.dt > 0.0 {
-                model.dt = f_min_mesa(model.dt, cap);
-            }
-            if model.aux.rsp.rsp_dt > 0.0 {
-                model.aux.rsp.rsp_dt = f_min_mesa(model.aux.rsp.rsp_dt, cap);
-            }
-        }
-    }
+    Ok(())
+}
+
+/// The end of `before_evolve_loop` for an `RSP` star once
+/// `do_star_job_controls_after` has run: the `set_cumulative_energy_error`
+/// value (`star/job/run_star_support.f90:2762-2767`), the two blank lines
+/// (`:466-467`) and `extras_startup` (`:479`).
+fn rsp_finish_before_evolve(
+    model: &mut StarModel,
+    job: &StarJobControls,
+    restart: bool,
+    extras: &mut dyn StarExtras,
+) -> Result<(), StarError> {
+    crate::init::job_init::set_job_cumulative_energy_error(model, job, restart);
+    println!();
+    println!();
+    extras.extras_startup(model, restart)
 }
 
 /// Outcome from `init_rsp_model_from_bundle` (`None` falls through to
@@ -161,12 +148,10 @@ pub(crate) fn init_rsp_model_from_bundle(
             )?;
             m
         };
-        apply_rsp_job_overrides(&mut model, job);
-        model.controls.output.need_to_set_history_names_etc = true;
-        model.aux.step_hist.need_to_update_history_now = false;
+        rsp_star_job_controls_after(&mut model, bundle, false, extras)?;
         model.save_old_values();
         crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
-        extras.extras_startup(&mut model, false)?;
+        rsp_finish_before_evolve(&mut model, job, false, extras)?;
         return Ok(InitRspOutcome::Model(Box::new(model)));
     }
 
@@ -190,11 +175,9 @@ pub(crate) fn init_rsp_model_from_bundle(
             }
             prev.eos_config = bundle.eos_config;
             prev.kap_config = bundle.kap_config.clone();
-            apply_rsp_job_overrides(&mut prev, job);
-            prev.controls.output.need_to_set_history_names_etc = true;
-            prev.aux.step_hist.need_to_update_history_now = false;
+            rsp_star_job_controls_after(&mut prev, bundle, false, extras)?;
             crate::inlist::runner::install_star_aux_hooks(&*extras, &mut prev);
-            extras.extras_startup(&mut prev, false)?;
+            rsp_finish_before_evolve(&mut prev, job, false, extras)?;
             return Ok(InitRspOutcome::Model(Box::new(prev)));
         }
     }
@@ -241,15 +224,15 @@ pub(crate) fn init_rsp_model_from_bundle(
             m.controls.v_flag = true;
             m.eos_config = bundle.eos_config;
             m.kap_config = bundle.kap_config.clone();
-            apply_rsp_job_overrides(&mut m, job);
-            m.controls.output.need_to_set_history_names_etc = true;
-            m.aux.step_hist.need_to_update_history_now = false;
             crate::inlist::runner::install_star_aux_hooks(&*extras, &mut m);
             // `star/private/init.f90:1042-1044`.
             crate::init::job_init::zero_extra_heat(&mut m);
             rsp_setup_model(&mut m, false, false)?;
+            // `do_star_job_controls_after` follows `model_builder`, whose
+            // `finish_load_model` ran the `RSP` set-up above.
+            rsp_star_job_controls_after(&mut m, bundle, false, extras)?;
             m.save_old_values();
-            extras.extras_startup(&mut m, false)?;
+            rsp_finish_before_evolve(&mut m, job, false, extras)?;
             return Ok(InitRspOutcome::Model(Box::new(m)));
         }
     }
