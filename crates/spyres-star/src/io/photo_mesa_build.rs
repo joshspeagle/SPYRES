@@ -3,12 +3,13 @@
 //! reads `star_info` (`star/private/photo_out.f90:31-176`).
 //!
 //! Most photo words map to a SPYRES field one to one. The words of MESA
-//! bookkeeping SPYRES does not keep yet (the setvars, relax and attempt
-//! counters, the timestep-hold sentinels and the
-//! `star_info` random-number state outside RSP) are written with the value
-//! MESA's `set_starting_star_data` gives them (`star/private/init.f90:
-//! 488-512, 720-760`), so a photo differs from MESA's in exactly those words
-//! until they are tracked (`#1024`).
+//! bookkeeping SPYRES does not keep yet (the
+//! timestep-hold sentinels and the `star_info` random-number state outside
+//! RSP) are written with the value MESA's `set_starting_star_data` gives
+//! them (`star/private/init.f90: 488-512, 720-760`), so a photo differs from
+//! MESA's in exactly those words until they are tracked (`#1024`). The
+//! setvars, relax and attempt counters come from
+//! [`crate::state::run_counters::RunCounters`].
 //!
 //! The RSP block (`rsp_photo_out`, `star/private/rsp_def.f90:365-394`)
 //! comes from [`crate::rsp::def::RspState`]. Upstream writes each of its
@@ -475,24 +476,46 @@ impl MesaStarPhoto {
         // evaluation (`star/private/init.f90:581-583`).
         let hist = ctx.history.clone().unwrap_or_default();
         let have_hist = ctx.history.is_some();
+        let rc = &model.run_counters;
         let counters = [
-            0, // num_skipped_setvars: not tracked
+            i64_to_i32(rc.num_skipped_setvars, "num_skipped_setvars")?,
             to_i32(model.num_retries, "num_retries")?,
-            0, // num_setvars: not tracked
+            i64_to_i32(rc.num_setvars, "num_setvars")?,
             total_iters,
-            0, // total_num_solver_relax_iterations: not tracked
+            i64_to_i32(
+                rc.total_num_solver_relax_iterations,
+                "total_num_solver_relax_iterations",
+            )?,
             to_i32(model.total_num_solver_calls, "total_num_solver_calls")?,
-            0, // total_num_solver_relax_calls_made: not tracked
-            0, // total_num_solver_calls_converged: not tracked
-            0, // total_num_solver_relax_calls_converged: not tracked
-            0, // total_step_attempts: not tracked
-            0, // total_relax_step_attempts: not tracked
-            0, // total_step_retries: not tracked
-            0, // total_relax_step_retries: not tracked
-            0, // total_step_redos: not tracked
-            0, // total_relax_step_redos: not tracked
-            0, // total_steps_finished: not tracked
-            0, // total_relax_steps_finished: not tracked
+            i64_to_i32(
+                rc.total_num_solver_relax_calls_made,
+                "total_num_solver_relax_calls_made",
+            )?,
+            i64_to_i32(
+                rc.total_num_solver_calls_converged,
+                "total_num_solver_calls_converged",
+            )?,
+            i64_to_i32(
+                rc.total_num_solver_relax_calls_converged,
+                "total_num_solver_relax_calls_converged",
+            )?,
+            i64_to_i32(rc.total_step_attempts, "total_step_attempts")?,
+            i64_to_i32(
+                rc.total_relax_step_attempts,
+                "total_relax_step_attempts",
+            )?,
+            i64_to_i32(rc.total_step_retries, "total_step_retries")?,
+            i64_to_i32(
+                rc.total_relax_step_retries,
+                "total_relax_step_retries",
+            )?,
+            i64_to_i32(rc.total_step_redos, "total_step_redos")?,
+            i64_to_i32(rc.total_relax_step_redos, "total_relax_step_redos")?,
+            i64_to_i32(rc.total_steps_finished, "total_steps_finished")?,
+            i64_to_i32(
+                rc.total_relax_steps_finished,
+                "total_relax_steps_finished",
+            )?,
             to_i32(aux.num_hydro_merges, "num_hydro_merges")?,
             to_i32(aux.num_hydro_splits, "num_hydro_splits")?,
             to_i32(aux.num_solver_setvars, "num_solver_setvars")?,

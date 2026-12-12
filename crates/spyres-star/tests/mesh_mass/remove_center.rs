@@ -840,3 +840,126 @@ fn remove_initial_surface_by_mass_fraction_q_matches_direct_cut() {
     assert_eq!(got.nz, expect.nz);
     assert_eq!(got.m[0].to_bits(), expect.m[0].to_bits());
 }
+
+/// A positive `remove_initial_surface_by_v_surf_*` is read, then errors at
+/// its `write(*, 2)` line (`star/job/run_star_support.f90:3423-3446`), where
+/// upstream hands a real to the `i12` edit descriptor (#1697).
+#[test]
+fn remove_initial_surface_by_v_surf_controls_error_at_upstream_write() {
+    let mut extras = DefaultStarExtras;
+    let base = default_zams();
+    let tmp = TempCaseGuard::new("surface_v_surf");
+    fs::write(
+        tmp.root.join("saved.mod"),
+        write_mod_string(&base).expect("write saved.mod"),
+    )
+    .expect("save mod file");
+    for key in [
+        "remove_initial_surface_by_v_surf_km_s",
+        "remove_initial_surface_by_v_surf_div_cs",
+        "remove_initial_surface_by_v_surf_div_v_escape",
+    ] {
+        let inlist = tmp.root.join(format!("inlist_{key}"));
+        fs::write(
+            &inlist,
+            format!(
+                "&star_job\n\
+                   load_saved_model = .true.\n\
+                   load_model_filename = 'saved.mod'\n\
+                   {key} = 1d0\n\
+                 /\n\
+                 &controls\n\
+                   initial_mass = 1.0d0\n\
+                 /\n\
+                 &kap\n\
+                   zbase = 0.02d0\n\
+                 /\n"
+            ),
+        )
+        .expect("write inlist");
+        let bundle = InlistBundle::from_file(&inlist).expect("parse inlist");
+        assert_eq!(bundle.validation_report.unsupported_controls.len(), 0);
+        let err = init_or_update_model_from_bundle(&bundle, None, &mut extras)
+            .expect_err("format 2 with a real item");
+        let msg = err.to_string();
+        assert!(msg.contains(key) && msg.contains("#1697"), "{msg}");
+    }
+}
+
+/// `mix_section`, `set_abundance` and `replace_element` run in upstream
+/// order (`star/job/run_star_support.f90:2261-2355`) on the loaded model,
+/// matching the `adjust_xyz` routines called directly; an unknown
+/// `chem_name` is an error (`nuclide_not_found`, #169).
+#[test]
+fn job_composition_edits_match_direct_adjust_xyz_calls() {
+    use spyres_star::init::adjust_xyz_extra::{
+        do_replace, do_set_abundance, do_uniform_mix_section,
+    };
+    let mut extras = DefaultStarExtras;
+    let base = default_zams();
+    let tmp = TempCaseGuard::new("job_xyz");
+    fs::write(
+        tmp.root.join("saved.mod"),
+        write_mod_string(&base).expect("write saved.mod"),
+    )
+    .expect("save mod file");
+    let load = |extra: &str, name: &str| {
+        let inlist = tmp.root.join(name);
+        fs::write(
+            &inlist,
+            format!(
+                "&star_job\n\
+                   load_saved_model = .true.\n\
+                   load_model_filename = 'saved.mod'\n\
+                   {extra}\n\
+                 /\n\
+                 &controls\n\
+                   initial_mass = 1.0d0\n\
+                 /\n\
+                 &kap\n\
+                   zbase = 0.02d0\n\
+                 /\n"
+            ),
+        )
+        .expect("write inlist");
+        InlistBundle::from_file(&inlist).expect("parse inlist")
+    };
+    let plain = load("", "inlist_plain");
+    let mut expect =
+        init_or_update_model_from_bundle(&plain, None, &mut extras)
+            .expect("plain load");
+    let he3 = expect.chem_id[expect.iso_names.iter().position(|n| n == "he3").expect("he3")];
+    let he4 = expect.chem_id[expect.iso_names.iter().position(|n| n == "he4").expect("he4")];
+    do_uniform_mix_section(&mut expect, 1, 10).expect("mix");
+    do_set_abundance(&mut expect, he4, 0.5, 2, 5).expect("set");
+    let nz = expect.nz;
+    do_replace(&mut expect, he3, he4, 1, nz).expect("replace");
+
+    let edits = "mix_initial_section = .true.\n\
+                 mix_section_nzlo = -3\n\
+                 mix_section_nzhi = 10\n\
+                 set_initial_abundance = .true.\n\
+                 chem_name = 'he4'\n\
+                 new_frac = 0.5d0\n\
+                 set_abundance_nzlo = 2\n\
+                 set_abundance_nzhi = 5\n\
+                 replace_initial_element = .true.\n\
+                 chem_name1 = 'he3'\n\
+                 chem_name2 = 'he4'";
+    let job = load(edits, "inlist_edits");
+    assert_eq!(job.validation_report.unsupported_controls.len(), 0);
+    let got = init_or_update_model_from_bundle(&job, None, &mut extras)
+        .expect("job composition edits");
+    assert_eq!(got.xa.len(), expect.xa.len());
+    for (a, b) in got.xa.iter().zip(&expect.xa) {
+        assert_eq!(a.to_bits(), b.to_bits());
+    }
+
+    let bad = load(
+        "set_initial_abundance = .true.\n chem_name = 'xx99'",
+        "inlist_bad",
+    );
+    let err = init_or_update_model_from_bundle(&bad, None, &mut extras)
+        .expect_err("unknown chem_name");
+    assert!(err.to_string().contains("#169"), "{err}");
+}

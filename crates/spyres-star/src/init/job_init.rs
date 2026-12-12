@@ -1097,6 +1097,18 @@ fn init_or_update_model_impl_inner(
         }
     }
 
+    // `star/job/run_star_support.f90:2188-2193`.
+    if job.set_to_xa_for_accretion
+        || (job.set_initial_to_xa_for_accretion && !restart)
+    {
+        println!(" set_to_xa_for_accretion");
+        crate::state::star_lib::change_to_xa_for_accretion(
+            &mut model,
+            job.set_nzlo,
+            job.set_nzhi,
+        )?;
+    }
+
     // 4. Composition and mass, in upstream's order
     // (`star/job/run_star_support.f90:2198-2487`), with `restart = false`.
     let relax_ready = std::cell::Cell::new(did_create_pre_ms);
@@ -1126,6 +1138,11 @@ fn init_or_update_model_impl_inner(
              star/job/run_star_support.f90:2240-2243) is not ported (#436)",
         )));
     }
+    // `star_uniform_xa_from_file` reads `file_for_uniform_xa` relative to
+    // the run directory (`star/job/run_star_support.f90:2246-2249`).
+    if job.set_uniform_xa_from_file {
+        uniform_xa_from_file(&mut model, &job, &bundle.case_dir)?;
+    }
     if job.relax_initial_angular_momentum && !restart {
         return Err(StarError::InvalidInput(String::from(
             "relax_initial_angular_momentum \
@@ -1136,16 +1153,24 @@ fn init_or_update_model_impl_inner(
         ready_for_relax(&mut model, extras)?;
         do_relax_initial_entropy(&mut model, &job, &bundle.case_dir, extras)?;
     }
+    do_job_mixing(&mut model, &job, restart, &bundle.case_dir)?;
     // Change Z before Y, since changing Z can change Y
-    // (`star/job/run_star_support.f90:2289-2308`).
-    if job.change_z || job.change_initial_z {
-        let nz = model.nz;
-        set_z(&mut model, job.new_z, 0, nz - 1)?;
+    // (`star/job/run_star_support.f90:2288-2308`). The `change_*` and
+    // `change_initial_*` blocks are separate upstream, so with both set the
+    // change is applied twice.
+    for apply in [job.change_z, job.change_initial_z && !restart] {
+        if apply {
+            let nz = model.nz;
+            set_z(&mut model, job.new_z, 0, nz - 1)?;
+        }
     }
-    if job.change_y || job.change_initial_y {
-        let nz = model.nz;
-        set_y(&mut model, job.new_y, 0, nz - 1)?;
+    for apply in [job.change_y, job.change_initial_y && !restart] {
+        if apply {
+            let nz = model.nz;
+            set_y(&mut model, job.new_y, 0, nz - 1)?;
+        }
     }
+    do_job_abundance_edits(&mut model, &job, restart)?;
     // `star/job/run_star_support.f90:2355-2380`.
     if job.set_irradiation || (job.set_initial_irradiation && !restart) {
         model.controls.irradiation_flux = job.set_to_this_irrad_flux;
@@ -1406,6 +1431,176 @@ fn init_or_update_model_impl_inner(
     }
 
     Ok(InitModelOutcome::Model(Box::new(model)))
+}
+
+/// `star_uniform_xa_from_file(id, s% job% file_for_uniform_xa, ierr)`
+/// (`star/job/run_star_support.f90:2246-2249, 2284-2287`): the file is
+/// opened as `trim(filename)` in the run directory
+/// (`star/private/adjust_xyz.f90:735`).
+fn uniform_xa_from_file(
+    model: &mut StarModel,
+    job: &StarJobControls,
+    case_dir: &std::path::Path,
+) -> Result<(), StarError> {
+    let path = case_dir.join(job.file_for_uniform_xa.trim_end());
+    crate::init::adjust_xyz_extra::set_uniform_xa_from_file(model, &path)
+}
+
+/// `mix_section`, `mix_initial_envelope_down_to_T`, `mix_envelope_down_to_T`
+/// and `set_uniform_initial_xa_from_file`, after `relax_initial_entropy`
+/// and before `change_Z` (`star/job/run_star_support.f90:2261-2287`).
+/// `mix_initial_envelope_down_to_T` is tested twice upstream, the second
+/// time without `.not. restart` (`:2269, 2279`), so a fresh run mixes twice.
+fn do_job_mixing(
+    model: &mut StarModel,
+    job: &StarJobControls,
+    restart: bool,
+    case_dir: &std::path::Path,
+) -> Result<(), StarError> {
+    use crate::state::star_lib_ext::{
+        uniform_mix_envelope_down_to_t, uniform_mix_section,
+    };
+    if job.mix_section || (job.mix_initial_section && !restart) {
+        println!(" mix_section");
+        // `nzlo = max(1, nzlo_in)`, `nzhi = min(s% nz, nzhi_in)`
+        // (`star/private/adjust_xyz.f90:1389-1390`): a section ending below
+        // cell 1 is empty.
+        let lo = usize::try_from(job.mix_section_nzlo.max(1)).unwrap_or(1);
+        let hi = usize::try_from(job.mix_section_nzhi.max(0)).unwrap_or(0);
+        uniform_mix_section(model, lo, hi)?;
+    }
+    if job.mix_initial_envelope_down_to_t > 0.0 && !restart {
+        uniform_mix_envelope_down_to_t(
+            model,
+            job.mix_initial_envelope_down_to_t,
+        )?;
+    }
+    if job.mix_envelope_down_to_t > 0.0 {
+        uniform_mix_envelope_down_to_t(model, job.mix_envelope_down_to_t)?;
+    }
+    if job.mix_initial_envelope_down_to_t > 0.0 {
+        uniform_mix_envelope_down_to_t(
+            model,
+            job.mix_initial_envelope_down_to_t,
+        )?;
+    }
+    if job.set_uniform_initial_xa_from_file && !restart {
+        uniform_xa_from_file(model, job, case_dir)?;
+    }
+    Ok(())
+}
+
+/// `write(*, *)` of `items` (list-directed, `-fno-sign-zero`).
+fn write_list(
+    items: &[spyres_utils::fortran_format::FortranValue<'_>],
+) -> Result<(), StarError> {
+    let line = spyres_utils::fortran_write::write_list_directed(items, false)
+        .map_err(StarError::InvalidInput)?;
+    println!("{line}");
+    Ok(())
+}
+
+/// `get_nuclide_index(chem_name)` (`chem/public/chem_def.f90:2073-2085`):
+/// the chem id, or `None` for `nuclide_not_found`, after upstream's two
+/// `failed to find` lines (`star/job/run_star_support.f90:2325-2328`).
+fn job_chem_id(name: &str) -> Option<usize> {
+    let id = spyres_chem::NuclideCatalog::builtin_ref()
+        .get_nuclide_index(name.trim_end());
+    if id.is_none() {
+        println!(" failed to find {}", name.trim_end());
+        println!(" check valid chem_isos% names in chem/public/chem_def.f");
+    }
+    id
+}
+
+/// A 1-based cell index that is >= 1 as `usize`.
+fn cell_index(k: i64) -> usize {
+    usize::try_from(k).unwrap_or(usize::MAX)
+}
+
+/// `zero_alpha_RTI`, `set_abundance` and `replace_element`, after
+/// `change_Y` and before `set_irradiation`
+/// (`star/job/run_star_support.f90:2310-2355`).
+///
+/// # Errors
+/// An unknown `chem_name`, `chem_name1` or `chem_name2` is an error after
+/// upstream's `failed to find` lines: upstream goes on with
+/// `nuclide_not_found = -1` and reads `s% net_iso(-1)`, outside the array
+/// (`star/private/adjust_xyz.f90:1366-1367, 1439`; #169).
+fn do_job_abundance_edits(
+    model: &mut StarModel,
+    job: &StarJobControls,
+    restart: bool,
+) -> Result<(), StarError> {
+    use crate::state::star_lib_ext::{
+        replace_element_in_section, set_abundance_in_section,
+        star_zero_alpha_rti,
+    };
+    use spyres_utils::fortran_format::FortranValue::{Int, Real, Str};
+    let nz = i64::try_from(model.nz).unwrap_or(i64::MAX);
+    let unknown = |name: &str, line: u32| {
+        StarError::InvalidInput(format!(
+            "chem name '{}' is not a nuclide; upstream then reads \
+             s% net_iso(-1), outside the array \
+             (star/job/run_star_support.f90:{line}, #169)",
+            name.trim_end()
+        ))
+    };
+    if job.zero_alpha_rti || (job.zero_initial_alpha_rti && !restart) {
+        star_zero_alpha_rti(model)?;
+    }
+    if job.set_abundance || (job.set_initial_abundance && !restart) {
+        let nzlo = if job.set_abundance_nzlo <= 0 {
+            1
+        } else {
+            job.set_abundance_nzlo
+        };
+        let nzhi = if job.set_abundance_nzhi <= 0 {
+            nz
+        } else {
+            job.set_abundance_nzhi
+        };
+        write_list(&[
+            Str("set_abundance of "),
+            Str(job.chem_name.trim_end()),
+            Real(job.new_frac),
+            Int(nzlo),
+            Int(nzhi),
+        ])?;
+        let chem_id = job_chem_id(&job.chem_name)
+            .ok_or_else(|| unknown(&job.chem_name, 2330))?;
+        // `nzlo`, `nzhi` are >= 1 here.
+        let (lo, hi) = (cell_index(nzlo), cell_index(nzhi));
+        set_abundance_in_section(model, chem_id, job.new_frac, lo, hi)?;
+    }
+    if job.replace_element || (job.replace_initial_element && !restart) {
+        write_list(&[
+            Str("replace_element "),
+            Str(job.chem_name1.trim_end()),
+            Str(" by "),
+            Str(job.chem_name2.trim_end()),
+        ])?;
+        let chem_id1 = job_chem_id(&job.chem_name1);
+        let chem_id2 = job_chem_id(&job.chem_name2);
+        let nzhi = if job.replace_element_nzhi <= 0 {
+            nz
+        } else {
+            job.replace_element_nzhi
+        };
+        let nzlo = if job.replace_element_nzlo <= 0 {
+            1
+        } else {
+            job.replace_element_nzlo
+        };
+        write_list(&[Str("in section"), Int(nzlo), Int(nzhi)])?;
+        let chem_id1 =
+            chem_id1.ok_or_else(|| unknown(&job.chem_name1, 2352))?;
+        let chem_id2 =
+            chem_id2.ok_or_else(|| unknown(&job.chem_name2, 2352))?;
+        let (lo, hi) = (cell_index(nzlo), cell_index(nzhi));
+        replace_element_in_section(model, chem_id1, chem_id2, lo, hi)?;
+    }
+    Ok(())
 }
 
 /// `do_remove_center` (`star/job/run_star_support.f90:3014-3244`): each
@@ -1696,14 +1891,16 @@ fn surface_value(v: &[f64], what: &str) -> Result<f64, StarError> {
 
 /// `do_remove_initial_surface` (`star/job/run_star_support.f90:3333-3456`):
 /// each `remove_initial_surface_*` control in upstream order with its
-/// `write(*,1)` / `write(*,2)` line, skipped on a restart. The three
-/// `remove_initial_surface_by_v_surf_*` controls (`:3423-3446`) stay
-/// unsupported controls (`#147`): upstream writes their real value with
-/// format `2`, `(a55,i12,...)`, an integer edit descriptor for a real item,
-/// which the gfortran runtime rejects. Returns whether any branch ran.
+/// `write(*,1)` / `write(*,2)` line, skipped on a restart. Returns whether
+/// any branch ran.
 ///
 /// # Errors
-/// Propagates the removal routines' errors (`failed(...)` returns).
+/// Propagates the removal routines' errors (`failed(...)` returns). A
+/// positive `remove_initial_surface_by_v_surf_{km_s,div_cs,div_v_escape}`
+/// (`:3423-3446`) is an error: upstream writes the real value with format
+/// `2`, `(a55,i12,99(1pd26.16))` (`include/formats`), an integer edit
+/// descriptor for a real item, which the gfortran runtime rejects before
+/// the removal runs (#1697).
 pub(crate) fn do_remove_initial_surface(
     model: &mut StarModel,
     job: &StarJobControls,
@@ -1773,6 +1970,34 @@ pub(crate) fn do_remove_initial_surface(
         line1("remove_initial_surface_by_mass_Msun", x);
         rs::do_remove_surface_by_mass_gm(model, x * M_SUN, dir, extras)?;
         ran = true;
+    }
+    for (label, x, line) in [
+        (
+            "remove_initial_surface_by_v_surf_km_s",
+            job.remove_initial_surface_by_v_surf_km_s,
+            3424,
+        ),
+        (
+            "remove_initial_surface_by_v_surf_div_cs",
+            job.remove_initial_surface_by_v_surf_div_cs,
+            3432,
+        ),
+        (
+            "remove_initial_surface_by_v_surf_div_v_escape",
+            job.remove_initial_surface_by_v_surf_div_v_escape,
+            3440,
+        ),
+    ] {
+        if x > 0.0 {
+            // Upstream `write(*, 2)` passes a real to the `i12` edit
+            // descriptor, a gfortran runtime error, so the removal is never
+            // reached (#1697).
+            return Err(StarError::InvalidInput(format!(
+                "{label} = {x}: upstream writes this real with format 2 \
+                 (a55,i12,...), which the gfortran runtime rejects \
+                 (star/job/run_star_support.f90:{line}, #1697)"
+            )));
+        }
     }
     let nz = i64::try_from(model.nz).unwrap_or(i64::MAX);
     let k = job.remove_initial_surface_at_cell_k;

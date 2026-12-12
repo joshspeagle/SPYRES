@@ -456,9 +456,16 @@ pub fn do_uniform_mix_envelope_down_to_t(
 /// `nzlo_1based..=nzhi_1based`, rescaling all other species to preserve sum 1
 /// (`do_set_abundance`, `star/private/adjust_xyz.f90:1426-1466`).
 ///
+/// The isotope is looked up before the section is visited, so a missing
+/// isotope is an error even for an empty section (`nzlo_1based >
+/// nzhi_1based`), which otherwise changes nothing but sets
+/// `need_to_setvars`.
+///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `chem_id` is not in the net or
-/// `[nzlo_1based, nzhi_1based]` is out of bounds (`#169`).
+/// Returns [`StarError::InvalidInput`] if `chem_id` is not in the net
+/// (upstream's `ierr = -1`, after printing
+/// `do_set_abundance: failed to find requested iso in current net`) or a
+/// non-empty `[nzlo_1based, nzhi_1based]` is out of bounds (`#169`).
 pub fn do_set_abundance(
     model: &mut StarModel,
     chem_id: usize,
@@ -467,6 +474,9 @@ pub fn do_set_abundance(
     nzhi_1based: usize,
 ) -> Result<(), StarError> {
     let Some(j) = resolve_chem_slot(model, chem_id) else {
+        println!(
+            " do_set_abundance: failed to find requested iso in current net"
+        );
         return Err(StarError::InvalidInput(String::from(
             "do_set_abundance: failed to find requested iso in current net \
              (star/private/adjust_xyz.f90:1441-1445)",
