@@ -154,6 +154,11 @@ fn test_f4_28_log_lh_separates_hydrogen_helium_and_metal_burning_powers() {
     let mut model =
         load_zams_model(controls, StarJobControls::default()).expect("zams");
     model.dt = 100.0 * SECYER;
+    // As in a step after `prepare_for_new_step` (`star/private/evolve.f90:
+    // 384`): a fresh star's `set_vars` skips `set_cz_bdy_mass`
+    // (`star/private/init.f90:757`, `star/private/hydro_vars.f90:81`), and
+    // this row reads the convective core it sets.
+    model.aux.mixing.have_new_generation = true;
     set_hydro_vars(&mut model, false, false).expect("hydro");
 
     let i_pp = category_id("pp") - 1;

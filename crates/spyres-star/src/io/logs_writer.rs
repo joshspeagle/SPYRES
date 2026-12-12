@@ -155,7 +155,9 @@ impl StarLogsWriter {
         // 205-268`).
         let write_profs = write_profiles_override
             .unwrap_or(model.controls.output.write_profiles_flag);
-        if model.job.profile_starting_model && write_profs {
+        // Not on a restart (`.not. restart`, `run_star_support.f90:482`).
+        let starting = model.aux.restart_photo.is_none();
+        if model.job.profile_starting_model && write_profs && starting {
             crate::hydro::vars::set_vars(model)?;
         }
         Self::build(
@@ -247,7 +249,10 @@ impl StarLogsWriter {
             write_profiles_override,
             photo_filenames: Default::default(),
         };
-        if model.job.profile_starting_model && write_profs {
+        if model.job.profile_starting_model
+            && write_profs
+            && model.aux.restart_photo.is_none()
+        {
             // `save_profile` at the start of the run goes through
             // `do_save_profiles`, which zeroes `v`, `u` and `omega` when
             // their flags are off (`star/job/run_star_support.f90:482-487`,
@@ -335,6 +340,21 @@ impl StarLogsWriter {
             }
         }
         Ok(())
+    }
+
+    /// Takes over the photo words of a restart photo this writer owns: the
+    /// filename words and the history part (`star/private/photo_in.f90:
+    /// 162-166, 242-277`).
+    pub fn restore_photo_context(
+        &mut self,
+        ctx: &crate::io::photo_mesa_build::MesaPhotoContext,
+    ) {
+        self.photo_filenames.clone_from(&ctx.filenames);
+        if let (Some(hw), Some(h)) =
+            (self.history_writer.as_mut(), ctx.history.as_ref())
+        {
+            hw.restore_photo_history_info(h);
+        }
     }
 
     /// Creates a [`StarLogsWriter`] writing `history.data` directly to

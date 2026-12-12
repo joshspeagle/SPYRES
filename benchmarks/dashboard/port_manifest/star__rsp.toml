@@ -284,9 +284,9 @@ module = "star"
 upstream_lines = 863
 upstream_sha256 = "9e7806a1fe241f32ac8f61de5309643a6091419b329629a3103d4d4ab2ebb151"
 status = "ported_unchecked"
-spyres_files = ["crates/spyres-star/src/io/photo_io.rs", "crates/spyres-star/src/rsp/def.rs", "crates/spyres-star/src/rsp/driver.rs", "crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/state_io.rs", "crates/spyres-star/src/rsp/stats.rs", "crates/spyres-star/src/rsp/unwired.rs"]
+spyres_files = ["crates/spyres-star/src/io/photo_io.rs", "crates/spyres-star/src/io/photo_mesa_build.rs", "crates/spyres-star/src/io/photo_mesa_in.rs", "crates/spyres-star/src/rsp/def.rs", "crates/spyres-star/src/rsp/driver.rs", "crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/state_io.rs", "crates/spyres-star/src/rsp/stats.rs", "crates/spyres-star/src/rsp/unwired.rs"]
 routine_map_partial = []
-notes = "#1616: copy_results no longer writes gradT_sub_grada and errors for NZN < 2 (#169); set_star_vars has no set_m_grav_and_grav (finish_load_model sets grav first); finish_rsp_photo_in restores the photo arrays after set_vars. Unwired check_R, check_for_T_or_P_inversions (#169/#1306), rsp_phase_time0, turn_on_time_weighting, turn_off_time_weighting remain unflagged."
+notes = "#1616: copy_results no longer writes gradT_sub_grada and errors for NZN < 2 (#169); set_star_vars has no set_m_grav_and_grav (finish_load_model sets grav first); finish_rsp_photo_in restores the photo arrays after set_vars. L-restart 1b (#1024): rsp_photo_out and rsp_photo_in write and read the MESA layout (io/photo_mesa_build.rs rsp_block, io/photo_mesa_in.rs rsp_photo_in); the module scalars TE, ELSTA, TEFF, T0, RSTA, PERIODL, NSTART, i_min_dr_div_cs, i_min_rad_diff_time and the three prev-period counts are now RspState fields set where upstream sets them (unset reals hold the -finit-real=snan value), IBOTOM is checked against NZN/RSP_nz_div_IBOTOM, and the cell past NZN that upstream writes from unset memory is written as 0.0 and dropped on read. Unwired check_R, check_for_T_or_P_inversions (#169/#1306), rsp_phase_time0, turn_on_time_weighting, turn_off_time_weighting remain unflagged."
 [files.routine_map]
 "check_R" = "crates/spyres-star/src/rsp/unwired.rs::check_r"
 "check_for_T_or_P_inversions" = "crates/spyres-star/src/rsp/unwired.rs::check_for_t_or_p_inversions"
@@ -302,8 +302,8 @@ notes = "#1616: copy_results no longer writes gradT_sub_grada and errors for NZN
 "rsp_WORKQ" = "crates/spyres-star/src/rsp/stats.rs::calculate_work_integrals"
 "rsp_WORKT" = "crates/spyres-star/src/rsp/stats.rs::calculate_work_integrals"
 "rsp_phase_time0" = "crates/spyres-star/src/rsp/unwired.rs::rsp_phase_time0"
-"rsp_photo_in" = "crates/spyres-star/src/io/photo_io.rs::read_photo_bytes"
-"rsp_photo_out" = "crates/spyres-star/src/io/photo_io.rs::output_star_photo"
+"rsp_photo_in" = "crates/spyres-star/src/io/photo_mesa_in.rs::rsp_photo_in"
+"rsp_photo_out" = "crates/spyres-star/src/io/photo_mesa_build.rs::rsp_block"
 "set_build_vars" = "crates/spyres-star/src/rsp/grid.rs::finish_build_rsp_model"
 "set_star_vars" = "crates/spyres-star/src/rsp/grid.rs::set_star_vars_rsp"
 "turn_off_time_weighting" = "crates/spyres-star/src/rsp/def.rs::turn_off_time_weighting"

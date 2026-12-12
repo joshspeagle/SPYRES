@@ -46,9 +46,7 @@ use crate::state::star_lib_relax::{
     do_relax_to_xaccrete, do_relax_tsurf_factor, do_relax_v_center,
     OpacityFactorState, TsurfFactorState,
 };
-use crate::state::star_lib_tdc::{
-    set_j_rot_flag, set_tdc_to_rsp2_mesh, JRotFlagState, TdcHydroRemeshConfig,
-};
+use crate::state::star_lib_tdc::{set_j_rot_flag, JRotFlagState};
 use crate::state::star_utils_ext::{
     do_boxcar_mixing, get_tau_at_r, interp_xa_to_pt, set_zero_alpha_rti,
     smooth_abundances,
@@ -306,16 +304,14 @@ pub fn star_set_j_rot_flag(
     set_j_rot_flag(model, state, j_rot_flag)
 }
 
-/// Remeshes `model` for TDC pulsation modeling
-/// (`remesh_for_TDC_pulsation` in `star/public/star_lib.f90:821-829`).
+/// Remeshes `model` for TDC pulsation modeling (`remesh_for_TDC_pulsation`
+/// in `star/public/star_lib.f90:821-829`), a forward to
+/// `set_TDC_to_RSP2_mesh` (`star/private/set_flags.f90:291-322`).
 ///
 /// # Errors
-/// Propagates [`set_tdc_to_rsp2_mesh`] errors.
-pub fn remesh_for_tdc_pulsation(
-    model: &mut StarModel,
-    cfg: &TdcHydroRemeshConfig,
-) -> Result<(), StarError> {
-    set_tdc_to_rsp2_mesh(model, cfg)
+/// Propagates [`crate::init::set_flags_extra::set_tdc_to_rsp2_mesh`] errors.
+pub fn remesh_for_tdc_pulsation(model: &mut StarModel) -> Result<(), StarError> {
+    crate::init::set_flags_extra::set_tdc_to_rsp2_mesh(model)
 }
 
 /// Returns `true` when catalog nuclide `species_chem_id` is in `model`'s
@@ -1386,8 +1382,7 @@ mod tests {
         assert_eq!(m.layout.nvar_hydro, old_nvar);
 
         let mut extras = DefaultStarExtras;
-        let _ =
-            remesh_for_tdc_pulsation(&mut m, &TdcHydroRemeshConfig::default());
+        let _ = remesh_for_tdc_pulsation(&mut m);
         check_remove_surface_noop(&mut m, &mut extras)
             .expect("surface k=1 noop");
     }
