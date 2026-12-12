@@ -1186,6 +1186,10 @@ pub struct StarJobControls {
     pub filename_for_profile_when_terminate: String,
     /// Save a priority-3 profile of the starting model before step 1 (`profile_starting_model` in `star_job.defaults:282`).
     pub profile_starting_model: bool,
+    /// Library-initialization keys of `starlib_init`
+    /// (`star/public/star_lib.f90:155-171`).
+    #[serde(default)]
+    pub misc: crate::controls::star_job_misc::StarJobMisc,
 }
 
 impl StarJobControls {
@@ -1557,6 +1561,7 @@ impl Default for StarJobControls {
             write_profile_when_terminate: false,
             filename_for_profile_when_terminate: String::new(),
             profile_starting_model: false,
+            misc: crate::controls::star_job_misc::StarJobMisc::default(),
         }
     }
 }

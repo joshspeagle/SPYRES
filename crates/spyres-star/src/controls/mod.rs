@@ -17,6 +17,7 @@ pub mod output;
 pub mod read_controls;
 pub mod star_job;
 pub mod star_job_ctrls_io;
+pub mod star_job_misc;
 pub mod timestep_stop;
 
 use spyres_rates::ScreeningMode;

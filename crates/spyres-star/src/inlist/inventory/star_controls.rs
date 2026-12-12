@@ -131,6 +131,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "atm_t_tau_opacity",
     "atm_t_tau_relation",
     "atm_table",
+    "bad_max_correction_series_limit",
     "base_of_inject_extra_ergs_sec",
     "bjorklund_scaling_factor",
     "blocker_scaling_factor",
@@ -156,6 +157,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "co_core_boundary_he4_fraction",
     "co_core_mass_limit",
     "column_depth_for_irradiation",
+    "compare_tdc_to_mlt",
     "composition_rti_diffusion_factor",
     "controls_data_prefix",
     "controls_data_suffix",
@@ -610,6 +612,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "low_logt_op_mono_full_on",
     "m_function_param",
     "m_function_weight",
+    "mach1_mass_upper_limit",
     "make_gradr_sticky_in_solver_iters",
     "mass_change",
     "mass_change_full_off_dt",
@@ -646,9 +649,11 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "max_logt_for_opacity_factor_off",
     "max_logt_for_opacity_factor_on",
     "max_m_rti_factors_full_on",
+    "max_mass_in_gm_for_limit_conv_vel",
     "max_mdot_jump_for_rotation",
     "max_mdot_redo_cnt",
     "max_model_number",
+    "max_num_gyre_points",
     "max_num_merge_cells",
     "max_num_merge_surface_cells",
     "max_num_profile_models",
@@ -663,8 +668,12 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "max_q_for_dt_div_min_dr_div_cs_limit",
     "max_q_for_k_below_const_q",
     "max_q_for_k_const_mass",
+    "max_q_for_limit_conv_vel",
     "max_q_for_nu_omega_zero_in_convection_region",
+    "max_q_for_outer_mach1_location",
+    "max_q_for_qhse_timescale",
     "max_q_for_uniform_extra_heat",
+    "max_r_in_cm_for_limit_conv_vel",
     "max_rel_delta_ie_for_mesh_total_energy_balance",
     "max_resid_jump_limit",
     "max_rotational_mdot_boost",
@@ -778,13 +787,16 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "min_q_for_conv_timescale",
     "min_q_for_drag",
     "min_q_for_dt_div_min_dr_div_cs_limit",
+    "min_q_for_inner_mach1_location",
     "min_q_for_k_below_const_q",
     "min_q_for_k_const_mass",
+    "min_q_for_qhse_timescale",
     "min_q_for_uniform_extra_heat",
     "min_semiconvection_gap",
     "min_star_mass_for_loss",
     "min_surface_cell_dq",
     "min_t_for_fe56ec_fake_factor",
+    "min_tau_for_max_abs_v_location",
     "min_thermohaline_dropout",
     "min_thermohaline_gap",
     "min_timestep_factor",
@@ -830,6 +842,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "num_cells_for_smooth_brunt_b",
     "num_cells_for_smooth_gradl_composition_term",
     "num_steps_to_hold_mesh_after_retry",
+    "num_times_solver_reuse_mtx",
     "num_trace_history_values",
     "okay_to_reduce_gradt_excess",
     "okay_to_remesh",
@@ -985,9 +998,20 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "rsp2_alfat",
     "rsp2_assume_hse",
     "rsp2_dq_1_factor",
+    "rsp2_grekm_avg_abs_frac_new",
+    "rsp2_grekm_avg_abs_limit",
     "rsp2_lsurf_factor",
+    "rsp2_map_columns_filename",
+    "rsp2_map_filename",
+    "rsp2_map_first_period",
+    "rsp2_map_history_filename",
+    "rsp2_map_last_period",
+    "rsp2_map_zone_interval",
+    "rsp2_max_num_periods",
     "rsp2_min_lc_div_l_for_convective_mixing_type",
     "rsp2_min_lt_div_l_for_overshooting_mixing_type",
+    "rsp2_min_max_r_for_periods",
+    "rsp2_num_innermost_cells_forced_nonturbulent",
     "rsp2_num_outermost_cells_forced_nonturbulent",
     "rsp2_nz",
     "rsp2_nz_div_ibotom",
@@ -1004,6 +1028,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "rsp2_w_min_for_damping",
     "rsp2_work_filename",
     "rsp2_work_period",
+    "rsp2_write_map",
     "rsp_alfa",
     "rsp_alfac",
     "rsp_alfad",
@@ -1056,6 +1081,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "rsp_nz_outer",
     "rsp_psurf",
     "rsp_qvisc_linear",
+    "rsp_qvisc_linear_static",
     "rsp_qvisc_quadratic",
     "rsp_relax_adjust_inner_mass_distribution",
     "rsp_relax_alfap_before_alfat",
@@ -1138,10 +1164,16 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "smooth_outer_xa_big",
     "smooth_outer_xa_small",
     "solver_check_everything",
+    "solver_epsder_chem",
+    "solver_epsder_struct",
+    "solver_inspect_soln_flag",
     "solver_itermin",
     "solver_itermin_until_reduce_min_corr_coeff",
     "solver_iters_timestep_limit",
+    "solver_jacobian_nzhi",
+    "solver_jacobian_nzlo",
     "solver_max_tries_before_reject",
+    "solver_numerical_jacobian",
     "solver_reduced_min_corr_coeff",
     "solver_save_photo_call_number",
     "solver_show_correction_info",
@@ -1188,6 +1220,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "star_species_mass_min_limit",
     "star_species_mass_min_limit_iso",
     "start_time_for_inject_extra_ergs_sec",
+    "steps_before_start_stress_test",
     "steps_before_use_gold2_tolerances",
     "steps_before_use_gold_tolerances",
     "steps_before_use_tdc",
@@ -1208,6 +1241,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "stop_for_bad_nums",
     "stop_near_zams",
     "stop_when_reach_this_cumulative_extra_heating",
+    "stress_test_relax",
     "sum_xa_hard_limit",
     "sum_xa_hard_limit_for_hight",
     "super_eddington_scaling_factor",
@@ -1222,6 +1256,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "surf_avg_tau_min",
     "surf_omega_div_omega_crit_limit",
     "surf_omega_div_omega_crit_tol",
+    "surface_accel_div_grav_limit",
     "surface_avg_abundance_dq",
     "t_function1_weight",
     "t_function2_param",
@@ -1262,6 +1297,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "timestep_factor_for_retries",
     "tiny_corr_coeff_limit",
     "tiny_corr_factor",
+    "tol_bad_max_correction",
     "tol_correction_extreme_t_limit",
     "tol_correction_high_t_limit",
     "tol_correction_norm",
@@ -1278,6 +1314,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "tol_residual_norm3",
     "total_mass_for_inject_extra_ergs_sec",
     "trace_history_value_name",
+    "trace_mass_location",
     "trace_mesh_adjust_error_in_conservation",
     "trace_solver_damping",
     "tsurf_factor",
@@ -1382,12 +1419,14 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "w_div_wcrit_max",
     "w_div_wcrit_max2",
     "warn_rates_for_high_temp",
+    "warn_when_get_a_bad_eos_result",
     "warn_when_large_rel_run_e_err",
     "warn_when_large_virial_thm_rel_err",
     "warning_limit_for_max_residual",
     "weak_rate_factor",
     "when_to_stop_atol",
     "when_to_stop_rtol",
+    "width_for_limit_conv_vel",
     "wind_boost_full_off_l_div_ledd",
     "wind_boost_full_on_l_div_ledd",
     "wind_h_envelope_limit",
@@ -1455,15 +1494,10 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "zero_when_allocate",
 ];
 
-/// Parsed-but-unused `&controls` keys (`#147`): MESA `26.4.1` reads and stores
-/// each one (`star/private/ctrls_io.f90`) but no routine reads it back. A
-/// search of the whole `26.4.1` source tree, including every test suite's
-/// extras, finds no use outside `ctrls_io.f90`, `star_controls.inc` and
-/// `controls.defaults`; `surface_accel_div_grav_limit` only names a
-/// termination code (`star/private/star_private_def.f90:192`) and
-/// `max_q_for_outer_mach1_location` appears only in a comment
-/// (`star_data/public/star_data_step_work.inc:769`).
-pub const CONTROLS_UNUSED: &[&str] = &[
+/// The `&controls` keys upstream reads into the star and never reads back
+/// (listed in the doc of [`CONTROLS_UNUSED`]), all in [`CONTROLS_SUPPORTED`].
+/// The reader type-checks them as `store_controls` would (`#1616`).
+pub(crate) const CONTROLS_UNREAD: &[&str] = &[
     "bad_max_correction_series_limit",
     "compare_tdc_to_mlt",
     "mach1_mass_upper_limit",
@@ -1504,3 +1538,28 @@ pub const CONTROLS_UNUSED: &[&str] = &[
     "warn_when_get_a_bad_eos_result",
     "width_for_limit_conv_vel",
 ];
+
+/// `&controls` keys refused as parsed-but-unused (`#147`). Empty: the keys
+/// MESA `26.4.1` reads and stores but never reads back (a search of the
+/// whole source tree, test suites included, finds no reader outside
+/// `ctrls_io.f90`, `star_controls.inc` and `controls.defaults`;
+/// `surface_accel_div_grav_limit` only names a termination code,
+/// `star/private/star_private_def.f90:192`, and
+/// `max_q_for_outer_mach1_location` appears only in a comment,
+/// `star_data/public/star_data_step_work.inc:769`) are accepted as upstream's
+/// namelist accepts them, listed in [`CONTROLS_SUPPORTED`] and stored by
+/// `store_controls` with no effect on a run (`#1616`):
+/// `bad_max_correction_series_limit`, `compare_tdc_to_mlt`,
+/// `mach1_mass_upper_limit`, `max_mass_in_gm_for_limit_conv_vel`,
+/// `max_num_gyre_points`, `max_q_for_limit_conv_vel`,
+/// `max_q_for_outer_mach1_location`, `max_q_for_qhse_timescale`,
+/// `max_r_in_cm_for_limit_conv_vel`, `min_q_for_inner_mach1_location`,
+/// `min_q_for_qhse_timescale`, `min_tau_for_max_abs_v_location`,
+/// `num_times_solver_reuse_mtx`, the `rsp2_*` map, period and
+/// `grekm` keys, `rsp_qvisc_linear_static`, `solver_epsder_*`,
+/// `solver_inspect_soln_flag`, `solver_jacobian_nzhi/nzlo`,
+/// `solver_numerical_jacobian`, `steps_before_start_stress_test`,
+/// `stress_test_relax`, `surface_accel_div_grav_limit`,
+/// `tol_bad_max_correction`, `trace_mass_location`,
+/// `warn_when_get_a_bad_eos_result` and `width_for_limit_conv_vel`.
+pub const CONTROLS_UNUSED: &[&str] = &[];

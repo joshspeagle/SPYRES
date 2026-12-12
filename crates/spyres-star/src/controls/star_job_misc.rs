@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `&star_job` keys that `starlib_init` passes to the module initializers
+//! (`star/public/star_lib.f90:155-171`, `do_star_init` in
+//! `star/private/init.f90`), on [`crate::StarJobControls::misc`]. Defaults
+//! follow `star/defaults/star_job.defaults` at MESA `26.4.1`.
+
+/// Library-initialization `&star_job` keys (`starlib_init`).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct StarJobMisc {
+    /// Cache directory of the `eosDT` tables (`eosDT_cache_dir`, `''`
+    /// default, `star_job.defaults:90`). It names cache files only: a cache
+    /// holds the table values read from the data files.
+    pub eosdt_cache_dir: String,
+    /// Cache directory of the ionization tables (`ionization_cache_dir`,
+    /// `''` default, `star_job.defaults:91`); cache files only.
+    pub ionization_cache_dir: String,
+    /// Cache directory of the opacity tables (`kap_cache_dir`, `''`
+    /// default, `star_job.defaults:92`); cache files only.
+    pub kap_cache_dir: String,
+    /// Cache directory of the rate tables (`rates_cache_dir`, `''` default,
+    /// `star_job.defaults:93`); cache files only.
+    pub rates_cache_dir: String,
+    /// Isotope data file in `chem_data` (`chem_isotopes_filename`,
+    /// `'isotopes.data'` default, `star_job.defaults:28`).
+    pub chem_isotopes_filename: String,
+    /// Reaction list file of the rates module (`net_reaction_filename`,
+    /// `'reactions.list'` default, `star_job.defaults:2554`).
+    pub net_reaction_filename: String,
+    /// REACLIB file, `''` for the default set (`jina_reaclib_filename`,
+    /// `star_job.defaults:2581`).
+    pub jina_reaclib_filename: String,
+    /// Strong REACLIB rates are zero below this `T9` when `> 0`; `<= 0`
+    /// keeps `rates_def`'s `1d-2` (`jina_reaclib_min_T9`, `-1` default,
+    /// `star_job.defaults:2594`, `rates/public/rates_def.f90:1143`,
+    /// `rates/private/ratelib.f90:4148, 4202, 4233`).
+    pub jina_reaclib_min_t9: f64,
+    /// Prefix of the ionization table files (`ionization_file_prefix`,
+    /// `'ion'` default, `star_job.defaults:2812`).
+    pub ionization_file_prefix: String,
+    /// Suffix of the `Z = 1` ionization table files
+    /// (`ionization_Z1_suffix`, `''` default, `star_job.defaults:2813`).
+    pub ionization_z1_suffix: String,
+}
+
+impl Default for StarJobMisc {
+    fn default() -> Self {
+        Self {
+            eosdt_cache_dir: String::new(),
+            ionization_cache_dir: String::new(),
+            kap_cache_dir: String::new(),
+            rates_cache_dir: String::new(),
+            chem_isotopes_filename: String::from("isotopes.data"),
+            net_reaction_filename: String::from("reactions.list"),
+            jina_reaclib_filename: String::new(),
+            jina_reaclib_min_t9: -1.0,
+            ionization_file_prefix: String::from("ion"),
+            ionization_z1_suffix: String::new(),
+        }
+    }
+}
+
+impl StarJobMisc {
+    /// Rejects the data-file choices this port cannot honour: its chemistry,
+    /// rates and ionization data are the MESA `26.4.1` files the defaults
+    /// name, and the REACLIB `T9` floor is `rates_def`'s `1d-2`
+    /// (`#147`: an input that cannot be done as asked is an error).
+    ///
+    /// # Errors
+    /// [`crate::StarError::InvalidInput`] naming the first such key.
+    pub fn check_supported(&self) -> Result<(), crate::StarError> {
+        let d = Self::default();
+        let fixed = [
+            (
+                "chem_isotopes_filename",
+                &self.chem_isotopes_filename,
+                &d.chem_isotopes_filename,
+            ),
+            (
+                "net_reaction_filename",
+                &self.net_reaction_filename,
+                &d.net_reaction_filename,
+            ),
+            (
+                "jina_reaclib_filename",
+                &self.jina_reaclib_filename,
+                &d.jina_reaclib_filename,
+            ),
+            (
+                "ionization_file_prefix",
+                &self.ionization_file_prefix,
+                &d.ionization_file_prefix,
+            ),
+            (
+                "ionization_Z1_suffix",
+                &self.ionization_z1_suffix,
+                &d.ionization_z1_suffix,
+            ),
+        ];
+        for (name, val, def) in fixed {
+            if val.trim_end() != def.trim_end() {
+                return Err(crate::StarError::InvalidInput(format!(
+                    "&star_job::{name} = '{}': only the MESA 26.4.1 default \
+                     '{def}' data is available (star/public/star_lib.f90:\
+                     155-171; #147)",
+                    val.trim_end()
+                )));
+            }
+        }
+        // `if (reaclib_min_T9_in > 0 .and. reaclib_min_T9_in /=
+        // reaclib_min_T9) reaclib_min_T9 = reaclib_min_T9_in`
+        // (`star/private/star_private_def.f90:493-494`); the default floor
+        // is 1d-2.
+        if self.jina_reaclib_min_t9 > 0.0 && self.jina_reaclib_min_t9 != 1e-2 {
+            return Err(crate::StarError::InvalidInput(format!(
+                "&star_job::jina_reaclib_min_T9 = {}: the REACLIB floor is \
+                 fixed at rates_def's 1d-2 in this port \
+                 (rates/private/ratelib.f90:4148; #147)",
+                self.jina_reaclib_min_t9
+            )));
+        }
+        Ok(())
+    }
+}
