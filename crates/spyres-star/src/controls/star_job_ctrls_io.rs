@@ -356,20 +356,6 @@ pub struct StarJobUnwiredState {
     pub zero_initial_inner_v_by_mass_msun: f64,
     /// MESA `&star_job` field `zero_inner_v_by_mass_Msun` (`star_job_controls.inc:134`).
     pub zero_inner_v_by_mass_msun: f64,
-    /// MESA `&star_job` field `relax_Tsurf_factor` (`star_job_controls.inc:168`).
-    pub relax_tsurf_factor: bool,
-    /// MESA `&star_job` field `relax_initial_Tsurf_factor` (`star_job_controls.inc:168`).
-    pub relax_initial_tsurf_factor: bool,
-    /// MESA `&star_job` field `set_Tsurf_factor` (`star_job_controls.inc:169`).
-    pub set_tsurf_factor: bool,
-    /// MESA `&star_job` field `set_initial_Tsurf_factor` (`star_job_controls.inc:169`).
-    pub set_initial_tsurf_factor: bool,
-    /// MESA `&star_job` field `relax_to_this_Tsurf_factor` (`star_job_controls.inc:170`).
-    pub relax_to_this_tsurf_factor: f64,
-    /// MESA `&star_job` field `set_to_this_Tsurf_factor` (`star_job_controls.inc:170`).
-    pub set_to_this_tsurf_factor: f64,
-    /// MESA `&star_job` field `dlogTsurf_factor` (`star_job_controls.inc:171`).
-    pub dlogtsurf_factor: f64,
     /// MESA `&star_job` field `change_initial_RSP_flag` (`star_job_controls.inc:186`).
     pub change_initial_rsp_flag: bool,
     /// MESA `&star_job` field `change_initial_RSP2_flag` (`star_job_controls.inc:1`).
@@ -467,13 +453,6 @@ impl Default for StarJobUnwiredState {
             remove_initial_fe_core: false,
             zero_initial_inner_v_by_mass_msun: 0.0,
             zero_inner_v_by_mass_msun: 0.0,
-            relax_tsurf_factor: false,
-            relax_initial_tsurf_factor: false,
-            set_tsurf_factor: false,
-            set_initial_tsurf_factor: false,
-            relax_to_this_tsurf_factor: -1.0,
-            set_to_this_tsurf_factor: -1.0,
-            dlogtsurf_factor: 0.1e0,
             change_initial_rsp_flag: false,
             change_initial_rsp2_flag: false,
             change_j_rot_flag: false,
@@ -2219,13 +2198,13 @@ pub fn set_star_job_controls_for_writing(
     nml.d_opacity_factor = job.d_opacity_factor; // star_job_ctrls_io.f90:1399
     nml.relax_opacity_factor = job.relax_opacity_factor; // star_job_ctrls_io.f90:1400
     nml.relax_initial_opacity_factor = job.relax_initial_opacity_factor; // star_job_ctrls_io.f90:1401
-    nml.relax_tsurf_factor = unwired.relax_tsurf_factor; // star_job_ctrls_io.f90:1403
-    nml.relax_initial_tsurf_factor = unwired.relax_initial_tsurf_factor; // star_job_ctrls_io.f90:1404
-    nml.set_tsurf_factor = unwired.set_tsurf_factor; // star_job_ctrls_io.f90:1405
-    nml.set_initial_tsurf_factor = unwired.set_initial_tsurf_factor; // star_job_ctrls_io.f90:1406
-    nml.relax_to_this_tsurf_factor = unwired.relax_to_this_tsurf_factor; // star_job_ctrls_io.f90:1407
-    nml.set_to_this_tsurf_factor = unwired.set_to_this_tsurf_factor; // star_job_ctrls_io.f90:1408
-    nml.dlogtsurf_factor = unwired.dlogtsurf_factor; // star_job_ctrls_io.f90:1409
+    nml.relax_tsurf_factor = job.relax_tsurf_factor; // star_job_ctrls_io.f90:1403
+    nml.relax_initial_tsurf_factor = job.relax_initial_tsurf_factor; // star_job_ctrls_io.f90:1404
+    nml.set_tsurf_factor = job.set_tsurf_factor; // star_job_ctrls_io.f90:1405
+    nml.set_initial_tsurf_factor = job.set_initial_tsurf_factor; // star_job_ctrls_io.f90:1406
+    nml.relax_to_this_tsurf_factor = job.relax_to_this_tsurf_factor; // star_job_ctrls_io.f90:1407
+    nml.set_to_this_tsurf_factor = job.set_to_this_tsurf_factor; // star_job_ctrls_io.f90:1408
+    nml.dlogtsurf_factor = job.dlogtsurf_factor; // star_job_ctrls_io.f90:1409
     nml.relax_irradiation = job.relax_irradiation; // star_job_ctrls_io.f90:1411
     nml.relax_initial_irradiation = job.relax_initial_irradiation; // star_job_ctrls_io.f90:1412
     nml.set_irradiation = job.set_irradiation; // star_job_ctrls_io.f90:1413
@@ -6100,43 +6079,43 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.relax_tsurf_factor = val;
-            unwired.relax_tsurf_factor = val;
+            job.relax_tsurf_factor = val;
         }
         "relax_initial_tsurf_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.relax_initial_tsurf_factor = val;
-            unwired.relax_initial_tsurf_factor = val;
+            job.relax_initial_tsurf_factor = val;
         }
         "set_tsurf_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.set_tsurf_factor = val;
-            unwired.set_tsurf_factor = val;
+            job.set_tsurf_factor = val;
         }
         "set_initial_tsurf_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.set_initial_tsurf_factor = val;
-            unwired.set_initial_tsurf_factor = val;
+            job.set_initial_tsurf_factor = val;
         }
         "relax_to_this_tsurf_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.relax_to_this_tsurf_factor = val;
-            unwired.relax_to_this_tsurf_factor = val;
+            job.relax_to_this_tsurf_factor = val;
         }
         "set_to_this_tsurf_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.set_to_this_tsurf_factor = val;
-            unwired.set_to_this_tsurf_factor = val;
+            job.set_to_this_tsurf_factor = val;
         }
         "dlogtsurf_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.dlogtsurf_factor = val;
-            unwired.dlogtsurf_factor = val;
+            job.dlogtsurf_factor = val;
         }
         "relax_irradiation" => {
             reject_scalar_subscript(assign, "star_job")?;

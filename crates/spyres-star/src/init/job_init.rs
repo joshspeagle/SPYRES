@@ -867,6 +867,7 @@ fn init_or_update_model_impl_inner(
         model.controls.d_omega_flag,
         model.controls.am_nu_rot_flag,
     );
+    let preserved_tsurf_factor = model.controls.misc.tsurf_factor;
     let preserved_opacity_factor = model.controls.opacity_factor;
     let (preserved_tau, preserved_m, preserved_z) = (
         model.controls.tau_factor,
@@ -895,6 +896,14 @@ fn init_or_update_model_impl_inner(
         && model.controls.tau_factor != job.set_to_this_tau_factor
     {
         model.controls.tau_factor = preserved_tau;
+    }
+    // Likewise the model's `Tsurf_factor`, unless the inlist's equals
+    // `set_to_this_Tsurf_factor` (`star/private/read_model.f90:317-325`).
+    if (preserved_tsurf_factor - model.controls.misc.tsurf_factor).abs()
+        > preserved_tsurf_factor * 1.0e-9
+        && model.controls.misc.tsurf_factor != job.set_to_this_tsurf_factor
+    {
+        model.controls.misc.tsurf_factor = preserved_tsurf_factor;
     }
     // Likewise the model's `opacity_factor`, unless the inlist's equals
     // `relax_to_this_opacity_factor` (`star/private/read_model.f90:327-335`).
@@ -1008,7 +1017,13 @@ fn init_or_update_model_impl_inner(
     // the flag changes and relaxes (`star/job/run_star_support.f90:1957-2012`).
     // `set_tau_factor` (`star/job/run_star_support.f90:1949-1953`).
     if job.set_tau_factor || (job.set_initial_tau_factor && !restart) {
+        line1("set_tau_factor", job.set_to_this_tau_factor);
         model.controls.tau_factor = job.set_to_this_tau_factor;
+    }
+    // `set_Tsurf_factor` (`star/job/run_star_support.f90:1955-1959`).
+    if job.set_tsurf_factor || (job.set_initial_tsurf_factor && !restart) {
+        line1("set_Tsurf_factor", job.set_to_this_tsurf_factor);
+        model.controls.misc.tsurf_factor = job.set_to_this_tsurf_factor;
     }
     // `star_set_age` (`star/job/run_star_support.f90:1961-1964`):
     // `s% time = age*secyer; s% star_age = age`
@@ -1323,6 +1338,18 @@ fn init_or_update_model_impl_inner(
             extras,
         )?;
     }
+    // `star/job/run_star_support.f90:2534-2540`.
+    if job.relax_tsurf_factor || (job.relax_initial_tsurf_factor && !restart)
+    {
+        line1("relax_Tsurf_factor", job.relax_to_this_tsurf_factor);
+        ready_for_relax(&mut model, extras)?;
+        crate::init::relax_extra::do_relax_tsurf_factor(
+            &mut model,
+            job.relax_to_this_tsurf_factor,
+            job.dlogtsurf_factor,
+            extras,
+        )?;
+    }
     if job.relax_tau_factor || (job.relax_initial_tau_factor && !restart) {
         ready_for_relax(&mut model, extras)?;
         do_relax_tau_factor(
@@ -1339,16 +1366,12 @@ fn init_or_update_model_impl_inner(
     {
         line1("relax_opacity_factor", job.relax_to_this_opacity_factor);
         ready_for_relax(&mut model, extras)?;
-        let mut force = model.aux.step_hist.force_opacity_factor;
-        let res = crate::init::relax_extra::do_relax_opacity_factor(
+        crate::init::relax_extra::do_relax_opacity_factor(
             &mut model,
-            &mut force,
             job.relax_to_this_opacity_factor,
             job.d_opacity_factor,
             extras,
-        );
-        model.aux.step_hist.force_opacity_factor = force;
-        res?;
+        )?;
     }
     if job.relax_irradiation || (job.relax_initial_irradiation && !restart) {
         ready_for_relax(&mut model, extras)?;

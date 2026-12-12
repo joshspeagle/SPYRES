@@ -41,10 +41,9 @@ use crate::state::star_lib_namelist::{
 };
 use crate::state::star_lib_relax::{
     do_relax_dxdt_nuc_factor, do_relax_eps_nuc_factor, do_relax_l_center,
-    do_relax_mass_change, do_relax_max_surf_dq, do_relax_opacity_factor,
-    do_relax_opacity_max, do_relax_r_center, do_relax_to_limit,
-    do_relax_to_xaccrete, do_relax_tsurf_factor, do_relax_v_center,
-    OpacityFactorState, TsurfFactorState,
+    do_relax_mass_change, do_relax_max_surf_dq, do_relax_opacity_max,
+    do_relax_r_center, do_relax_to_limit, do_relax_to_xaccrete,
+    do_relax_v_center,
 };
 use crate::state::star_lib_tdc::{set_j_rot_flag, JRotFlagState};
 use crate::state::star_utils_ext::{
@@ -592,43 +591,39 @@ pub fn star_relax_to_xaccrete(
     do_relax_to_xaccrete(model, num_steps_to_use, extras)
 }
 
-/// Relaxes `opacity_factor` linearly toward `new_opacity_factor`, updating
-/// `opacity_state.force_opacity_factor` after evolution
-/// (`star_relax_opacity_factor` in `star/public/star_lib.f90:1511-1519`).
+/// `star_relax_opacity_factor` (`star/public/star_lib.f90:1511-1519`):
+/// forwards to `do_relax_opacity_factor` (`star/private/relax.f90:1505-1550`),
+/// which sets `s% force_opacity_factor` on success.
 ///
 /// # Errors
-/// Propagates [`do_relax_opacity_factor`] errors.
+/// Propagates [`crate::init::relax_extra::do_relax_opacity_factor`] errors.
 pub fn star_relax_opacity_factor(
     model: &mut StarModel,
-    opacity_state: &mut OpacityFactorState,
     new_opacity_factor: f64,
     dopacity_factor: f64,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    do_relax_opacity_factor(
+    crate::init::relax_extra::do_relax_opacity_factor(
         model,
-        opacity_state,
         new_opacity_factor,
         dopacity_factor,
         extras,
     )
 }
 
-/// Relaxes `tsurf_factor` logarithmically toward `new_tsurf_factor`
-/// (`star_relax_Tsurf_factor` in `star/public/star_lib.f90:1522-1530`).
+/// `star_relax_Tsurf_factor` (`star/public/star_lib.f90:1522-1530`):
+/// forwards to `do_relax_Tsurf_factor` (`star/private/relax.f90:1619-1677`).
 ///
 /// # Errors
-/// Propagates [`do_relax_tsurf_factor`] errors.
+/// Propagates [`crate::init::relax_extra::do_relax_tsurf_factor`] errors.
 pub fn star_relax_tsurf_factor(
     model: &mut StarModel,
-    tsurf_state: &mut TsurfFactorState,
     new_tsurf_factor: f64,
     dlog_tsurf_factor: f64,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    do_relax_tsurf_factor(
+    crate::init::relax_extra::do_relax_tsurf_factor(
         model,
-        tsurf_state,
         new_tsurf_factor,
         dlog_tsurf_factor,
         extras,
@@ -1397,10 +1392,7 @@ mod tests {
     fn relax_and_remove_shells_guard_smoke() {
         let mut m = test_model(6);
         let mut extras = DefaultStarExtras;
-        let mut tsurf = TsurfFactorState::default();
-        let mut opacity_state = OpacityFactorState {
-            force_opacity_factor: 7.5,
-        };
+        m.aux.step_hist.force_opacity_factor = 7.5;
         let rc = m.r_center;
         let vc = m.v_center;
         let lc = m.l_center;
@@ -1429,16 +1421,9 @@ mod tests {
         star_relax_max_surf_dq(&mut m, 1.0e-12, 0.5, &mut extras)
             .expect("max_surf_dq noop");
         assert!(star_relax_to_xaccrete(&mut m, 0, &mut extras).is_err());
-        star_relax_opacity_factor(
-            &mut m,
-            &mut opacity_state,
-            1.0,
-            0.1,
-            &mut extras,
-        )
-        .expect("op");
-        assert_eq!(opacity_state.force_opacity_factor, 7.5);
-        star_relax_tsurf_factor(&mut m, &mut tsurf, 1.0, 0.1, &mut extras)
+        star_relax_opacity_factor(&mut m, 1.0, 0.1, &mut extras).expect("op");
+        assert_eq!(m.aux.step_hist.force_opacity_factor, 7.5);
+        star_relax_tsurf_factor(&mut m, 1.0, 0.1, &mut extras)
             .expect("tsurf noop");
         star_relax_mass_change(&mut m, 2, 0.0, 0.0, 1.0, &mut extras)
             .expect("mass change noop");

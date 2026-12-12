@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Relaxation loops from `star/private/relax.f90` built on
 //! `crate::init::relax_driver::do_internal_evolve` (`do_relax_to_limit`,
-//! `do_relax_to_xaccrete`, `do_relax_opacity_factor`, `do_relax_Tsurf_factor`,
-//! `do_relax_mass_change`, `do_relax_R_center`, `do_relax_v_center`,
+//! `do_relax_to_xaccrete`, `do_relax_mass_change`, `do_relax_R_center`, `do_relax_v_center`,
 //! `do_relax_L_center`, `do_relax_dxdt_nuc_factor`, `do_relax_eps_nuc_factor`,
 //! `do_relax_opacity_max`, and `do_relax_max_surf_dq`).
 
@@ -20,34 +19,6 @@ use crate::init::relax_mass_comp::{do1_relax_l_center, do1_relax_r_center};
 use crate::inlist::runner::StarExtras;
 use crate::mesh::accretion_xa::get_xa_for_accretion;
 use crate::state::model::StarModel;
-
-/// Unwired forced-opacity multiplier state corresponding to
-/// `s% force_opacity_factor` (`star_data_def.inc` and
-/// `star/private/relax.f90:1548`).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct OpacityFactorState {
-    /// Forced opacity multiplier persisted across restart (`0.0` disables).
-    pub force_opacity_factor: f64,
-}
-
-/// Unwired surface temperature modifier state corresponding to
-/// `s% Tsurf_factor` and `s% force_Tsurf_factor` (`star_data_def.inc`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TsurfFactorState {
-    /// Active surface-temperature multiplier (`Tsurf_factor`, `1.0` default).
-    pub tsurf_factor: f64,
-    /// Forced surface-temperature multiplier persisted across restart (`0.0` disables).
-    pub force_tsurf_factor: f64,
-}
-
-impl Default for TsurfFactorState {
-    fn default() -> Self {
-        Self {
-            tsurf_factor: 1.0,
-            force_tsurf_factor: 0.0,
-        }
-    }
-}
 
 fn finished() -> RelaxHookResult {
     RelaxHookResult::Terminate(String::from(RELAX_FINISHED_OKAY))
@@ -177,166 +148,6 @@ pub fn do_relax_to_xaccrete(
     model.controls.mix_factor = mix_factor;
     model.controls.do_element_diffusion = do_element_diffusion;
     res
-}
-
-struct RelaxOpacityFactorHooks {
-    new_opacity_factor: f64,
-    dopacity_factor: f64,
-}
-
-impl RelaxHooks for RelaxOpacityFactorHooks {
-    fn before_evolve(
-        &mut self,
-        model: &mut StarModel,
-    ) -> Result<(), StarError> {
-        turn_off_winds(model);
-        model.controls.max_model_number = None;
-        Ok(())
-    }
-
-    fn check_model(
-        &mut self,
-        model: &mut StarModel,
-    ) -> Result<RelaxHookResult, StarError> {
-        let cur = model.controls.opacity_factor;
-        if (cur - self.new_opacity_factor).abs() < 1.0e-15 {
-            model.controls.opacity_factor = self.new_opacity_factor;
-            return Ok(finished());
-        }
-        let next = if self.new_opacity_factor < cur {
-            f_max_mesa(cur - self.dopacity_factor, self.new_opacity_factor)
-        } else {
-            f_min_mesa(cur + self.dopacity_factor, self.new_opacity_factor)
-        };
-        model.controls.opacity_factor = next;
-        model.controls.ts_stop.max_timestep = SECYER * (model.dt / SECYER);
-        Ok(RelaxHookResult::KeepGoing)
-    }
-}
-
-/// Relaxes `opacity_factor` by linear step `dopacity_factor` toward
-/// `new_opacity_factor`, updating `opacity_state.force_opacity_factor` on
-/// completion (`do_relax_opacity_factor` in `star/private/relax.f90:1505-1616`).
-///
-/// # Errors
-/// Returns [`StarError::InvalidInput`] if `new_opacity_factor <= 0.0`, and
-/// propagates evolution failures.
-pub fn do_relax_opacity_factor(
-    model: &mut StarModel,
-    opacity_state: &mut OpacityFactorState,
-    new_opacity_factor: f64,
-    dopacity_factor: f64,
-    extras: &mut dyn StarExtras,
-) -> Result<(), StarError> {
-    if new_opacity_factor <= 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "do_relax_opacity_factor: invalid new_opacity_factor={new_opacity_factor} \
-             (star/private/relax.f90:1521-1525)"
-        )));
-    }
-    if (new_opacity_factor - model.controls.opacity_factor).abs() <= 1.0e-6 {
-        model.controls.opacity_factor = new_opacity_factor;
-        return Ok(());
-    }
-    let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
-    let mut hooks = RelaxOpacityFactorHooks {
-        new_opacity_factor,
-        dopacity_factor,
-    };
-    let res = do_internal_evolve(model, &mut hooks, true, extras);
-    model.controls.max_model_number = max_model_number;
-    res?;
-    // `if (ierr == 0) s% force_opacity_factor = s% opacity_factor`
-    // (`star/private/relax.f90:1548`).
-    opacity_state.force_opacity_factor = model.controls.opacity_factor;
-    Ok(())
-}
-
-struct RelaxTsurfFactorHooks<'a> {
-    state: &'a mut TsurfFactorState,
-    new_tsurf_factor: f64,
-    dlog_tsurf_factor: f64,
-}
-
-impl RelaxHooks for RelaxTsurfFactorHooks<'_> {
-    fn before_evolve(
-        &mut self,
-        model: &mut StarModel,
-    ) -> Result<(), StarError> {
-        turn_off_winds(model);
-        model.controls.max_model_number = None;
-        Ok(())
-    }
-
-    fn check_model(
-        &mut self,
-        model: &mut StarModel,
-    ) -> Result<RelaxHookResult, StarError> {
-        let cur = self.state.tsurf_factor;
-        if (cur - self.new_tsurf_factor).abs() < 1.0e-15 {
-            self.state.tsurf_factor = self.new_tsurf_factor;
-            return Ok(finished());
-        }
-        let next = if self.new_tsurf_factor < cur {
-            f_max_mesa(
-                exp10(safe_log10(cur) - self.dlog_tsurf_factor),
-                self.new_tsurf_factor,
-            )
-        } else {
-            f_min_mesa(
-                exp10(safe_log10(cur) + self.dlog_tsurf_factor),
-                self.new_tsurf_factor,
-            )
-        };
-        self.state.tsurf_factor = next;
-        model.controls.ts_stop.max_timestep = SECYER * (model.dt / SECYER);
-        Ok(RelaxHookResult::KeepGoing)
-    }
-}
-
-/// Relaxes `tsurf_state.tsurf_factor` geometrically by `dlog_tsurf_factor`
-/// per step toward `new_tsurf_factor`, updating `force_tsurf_factor`
-/// (`do_relax_Tsurf_factor` in `star/private/relax.f90:1619-1740`).
-///
-/// # Errors
-/// Returns [`StarError::InvalidInput`] if `new_tsurf_factor <= 0.0`, and
-/// propagates evolution failures.
-pub fn do_relax_tsurf_factor(
-    model: &mut StarModel,
-    tsurf_state: &mut TsurfFactorState,
-    new_tsurf_factor: f64,
-    dlog_tsurf_factor: f64,
-    extras: &mut dyn StarExtras,
-) -> Result<(), StarError> {
-    if new_tsurf_factor <= 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "do_relax_Tsurf_factor: invalid new_Tsurf_factor={new_tsurf_factor} \
-             (star/private/relax.f90:1635-1639)"
-        )));
-    }
-    if (new_tsurf_factor - tsurf_state.tsurf_factor).abs() <= 1.0e-6 {
-        tsurf_state.tsurf_factor = new_tsurf_factor;
-        return Ok(());
-    }
-    let max_model_number = model.controls.max_model_number;
-    model.controls.max_model_number = None;
-    let res = {
-        let mut hooks = RelaxTsurfFactorHooks {
-            state: tsurf_state,
-            new_tsurf_factor,
-            dlog_tsurf_factor,
-        };
-        do_internal_evolve(model, &mut hooks, true, extras)
-    };
-    model.controls.max_model_number = max_model_number;
-    res?;
-    tsurf_state.force_tsurf_factor = if new_tsurf_factor == 1.0 {
-        0.0
-    } else {
-        tsurf_state.tsurf_factor
-    };
-    Ok(())
 }
 
 struct RelaxMassChangeHooks {
@@ -866,8 +677,7 @@ pub fn do_relax_max_surf_dq(
 mod tests {
     use super::*;
     use crate::controls::{StarControls, StarJobControls};
-    use crate::init::relax_driver::{RelaxHookResult, RelaxHooks};
-    use crate::inlist::runner::DefaultStarExtras;
+    use crate::init::relax_driver::RelaxHooks;
     use spyres_chem::NuclideCatalog;
 
     fn mini_model(nz: usize) -> StarModel {
@@ -889,72 +699,8 @@ mod tests {
     }
 
     #[test]
-    fn opacity_factor_state_only_updates_on_evolve_success() {
-        let mut extras = DefaultStarExtras;
+    fn center_check_models_propagate_missing_xh_errors() {
         let mut m = mini_model(2);
-        m.controls.opacity_factor = 1.0;
-        let mut op_state = OpacityFactorState {
-            force_opacity_factor: 9.25,
-        };
-        do_relax_opacity_factor(
-            &mut m,
-            &mut op_state,
-            1.0 + 1.0e-7,
-            0.1,
-            &mut extras,
-        )
-        .expect("close-target early return");
-        assert_eq!(m.controls.opacity_factor, 1.0 + 1.0e-7);
-        assert_eq!(op_state.force_opacity_factor, 9.25);
-
-        assert!(do_relax_opacity_factor(
-            &mut m,
-            &mut op_state,
-            -1.0,
-            0.1,
-            &mut extras,
-        )
-        .is_err());
-        assert_eq!(op_state.force_opacity_factor, 9.25);
-    }
-
-    #[test]
-    fn check_model_rounds_max_timestep_via_secyer_and_propagates_xh_errs() {
-        let mut m = mini_model(2);
-        let expected_max_ts = SECYER * (m.dt / SECYER);
-
-        let mut op_hooks = RelaxOpacityFactorHooks {
-            new_opacity_factor: 2.0,
-            dopacity_factor: 0.2,
-        };
-        let res = op_hooks
-            .check_model(&mut m)
-            .expect("opacity check_model step");
-        assert_eq!(res, RelaxHookResult::KeepGoing);
-        assert_eq!(
-            m.controls.ts_stop.max_timestep.to_bits(),
-            expected_max_ts.to_bits()
-        );
-
-        let mut ts_state = TsurfFactorState {
-            tsurf_factor: 1.0,
-            force_tsurf_factor: 1.0,
-        };
-        let mut ts_hooks = RelaxTsurfFactorHooks {
-            state: &mut ts_state,
-            new_tsurf_factor: 4.0,
-            dlog_tsurf_factor: 0.1,
-        };
-        m.controls.ts_stop.max_timestep = 0.0;
-        let res = ts_hooks
-            .check_model(&mut m)
-            .expect("tsurf check_model step");
-        assert_eq!(res, RelaxHookResult::KeepGoing);
-        assert_eq!(
-            m.controls.ts_stop.max_timestep.to_bits(),
-            expected_max_ts.to_bits()
-        );
-
         m.xh.clear();
         let mut r_hooks = RelaxRCenterHooks {
             new_r_center: 2.0e9,

@@ -1076,11 +1076,6 @@ pub fn read_mod_str(
     read_mod_str_with_dir(text, controls, job, None)
 }
 
-/// `s% job% set_to_this_Tsurf_factor` (`star/defaults/star_job.defaults:1380`).
-/// `SPYRES` does not read the `&star_job` key that sets it, so an inlist
-/// that sets it is rejected (`#147`) and it keeps this default.
-pub(crate) const SET_TO_THIS_TSURF_FACTOR: f64 = -1.0;
-
 /// `write(*,'(A)'); write(*,1) 'WARNING: changing to saved <name> =', x;
 /// write(*,'(A)')` (`star/private/read_model.f90:309-311, 319-321,
 /// 329-331`).
@@ -1142,7 +1137,7 @@ pub fn read_mod_str_with_dir(
     let mut force_tsurf_factor = 0.0_f64;
     if (props.tsurf_factor - controls.misc.tsurf_factor).abs()
         > props.tsurf_factor * 1.0e-9
-        && controls.misc.tsurf_factor != SET_TO_THIS_TSURF_FACTOR
+        && controls.misc.tsurf_factor != job.set_to_this_tsurf_factor
     {
         write_saved_factor_warning("Tsurf_factor", props.tsurf_factor);
         controls.misc.tsurf_factor = props.tsurf_factor;

@@ -1368,6 +1368,34 @@ pub struct StarJobControls {
     /// (`star/public/star_lib.f90:155-171`).
     #[serde(default)]
     pub misc: crate::controls::star_job_misc::StarJobMisc,
+    /// `set_Tsurf_factor` (`star/defaults/star_job.defaults:1381`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default)]
+    pub set_tsurf_factor: bool,
+    /// `set_initial_Tsurf_factor` (`star/defaults/star_job.defaults:1382`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default)]
+    pub set_initial_tsurf_factor: bool,
+    /// `set_to_this_Tsurf_factor` (`star/defaults/star_job.defaults:1380`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default = "default_set_to_this_tsurf_factor")]
+    pub set_to_this_tsurf_factor: f64,
+    /// `relax_Tsurf_factor` (`star/defaults/star_job.defaults:1365`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default)]
+    pub relax_tsurf_factor: bool,
+    /// `relax_initial_Tsurf_factor` (`star/defaults/star_job.defaults:1366`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default)]
+    pub relax_initial_tsurf_factor: bool,
+    /// `relax_to_this_Tsurf_factor` (`star/defaults/star_job.defaults:1363`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default = "default_relax_to_this_tsurf_factor")]
+    pub relax_to_this_tsurf_factor: f64,
+    /// `dlogTsurf_factor` (`star/defaults/star_job.defaults:1364`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default = "default_dlogtsurf_factor")]
+    pub dlogtsurf_factor: f64,
 }
 
 impl StarJobControls {
@@ -1783,9 +1811,28 @@ impl Default for StarJobControls {
             write_profile_when_terminate: false,
             filename_for_profile_when_terminate: String::new(),
             profile_starting_model: false,
+            set_tsurf_factor: false,
+            set_initial_tsurf_factor: false,
+            set_to_this_tsurf_factor: -1.0,
+            relax_tsurf_factor: false,
+            relax_initial_tsurf_factor: false,
+            relax_to_this_tsurf_factor: -1.0,
+            dlogtsurf_factor: 0.1e0,
             misc: crate::controls::star_job_misc::StarJobMisc::default(),
         }
     }
+}
+
+const fn default_set_to_this_tsurf_factor() -> f64 {
+    -1.0
+}
+
+const fn default_relax_to_this_tsurf_factor() -> f64 {
+    -1.0
+}
+
+const fn default_dlogtsurf_factor() -> f64 {
+    0.1e0
 }
 
 const fn default_min_x_for_keep() -> f64 {

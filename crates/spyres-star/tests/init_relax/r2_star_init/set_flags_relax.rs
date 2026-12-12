@@ -23,11 +23,13 @@ use spyres_star::inlist::runner::DefaultStarExtras;
 use spyres_star::mesh::adjust::do_adjust_mesh;
 use spyres_star::state::star_lib::star_relax_uniform_omega;
 use spyres_star::state::star_lib_ext::star_set_j_rot_flag;
+use spyres_star::init::relax_extra::{
+    do_relax_opacity_factor, do_relax_tsurf_factor,
+};
 use spyres_star::state::star_lib_relax::{
     do_relax_dxdt_nuc_factor, do_relax_eps_nuc_factor, do_relax_mass_change,
-    do_relax_max_surf_dq, do_relax_opacity_factor, do_relax_opacity_max,
-    do_relax_to_limit, do_relax_to_xaccrete, do_relax_tsurf_factor,
-    OpacityFactorState, TsurfFactorState,
+    do_relax_max_surf_dq, do_relax_opacity_max, do_relax_to_limit,
+    do_relax_to_xaccrete,
 };
 use spyres_star::state::star_lib_tdc::JRotFlagState;
 use spyres_star::{
@@ -369,26 +371,18 @@ fn run_star_support_and_relax_drivers_0ulp() {
 
     // Standalone relax_* drivers (`star_lib_relax` + `star_lib` + `relax_mass_comp`)
     let mut m_tsurf = base.clone();
-    let mut ts_state = TsurfFactorState::default();
-    do_relax_tsurf_factor(&mut m_tsurf, &mut ts_state, 1.05, 0.1, &mut extras)
+    do_relax_tsurf_factor(&mut m_tsurf, 1.05, 0.1, &mut extras)
         .expect("RLX_TSURF");
     let rlx_ts = rows_with_prefix("RLX_TSURF");
     assert_eq!(
-        ts_state.tsurf_factor.to_bits(),
+        m_tsurf.controls.misc.tsurf_factor.to_bits(),
         from_hex_f64(rlx_ts[0][2]).to_bits(),
         "RLX_TSURF"
     );
 
     let mut m_opac = base.clone();
-    let mut op_state = OpacityFactorState::default();
-    do_relax_opacity_factor(
-        &mut m_opac,
-        &mut op_state,
-        1.02,
-        0.05,
-        &mut extras,
-    )
-    .expect("RLX_OPAC");
+    do_relax_opacity_factor(&mut m_opac, 1.02, 0.05, &mut extras)
+        .expect("RLX_OPAC");
     let rlx_op = rows_with_prefix("RLX_OPAC");
     assert_eq!(
         m_opac.controls.opacity_factor.to_bits(),

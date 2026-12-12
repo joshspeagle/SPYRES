@@ -511,6 +511,9 @@ impl InlistBundle {
             "profile_model_number",
         )?;
         map_strs!("star_job", sj, j, [stop_if_this_file_exists]);
+        // `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`.
+        map_bools!("star_job", sj, j, [set_tsurf_factor, set_initial_tsurf_factor, relax_tsurf_factor, relax_initial_tsurf_factor]);
+        map_f64s!("star_job", sj, j, [set_to_this_tsurf_factor, relax_to_this_tsurf_factor, dlogtsurf_factor]);
         sj.try_bool_into(
             "star_job",
             &mut j.dump_missing_metals_into_heaviest,
