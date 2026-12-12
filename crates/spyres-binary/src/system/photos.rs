@@ -141,6 +141,7 @@ pub fn do_saves_for_binary(
     binary_photo_directory: &Path,
     photo_digits: usize,
     ce: Option<&BinaryCeState>,
+    star_ctx: [&MesaPhotoContext; 2],
 ) -> Result<BinarySavedPhotoPaths, StarError> {
     let str_photo = photo_restart_filename(sys.model_number, photo_digits)?;
     let bin_dir = if binary_photo_directory.is_absolute() {
@@ -177,15 +178,14 @@ pub fn do_saves_for_binary(
         })?;
         let p = dir.join(format!("1_{str_photo}"));
         // `trim(s% photo_directory) // '/1_' // str_photo`
-        // (`binary/private/binary_photos.f90:54`). The star
-        // LOGS words of the photo are not carried into the binary driver
-        // yet (`#1024`).
+        // (`binary/private/binary_photos.f90:54`); the LOGS words come from
+        // the run's star 1 LOGS writer.
         let name = format!(
             "{}/1_{str_photo}",
             s1.controls.output.photo_directory.trim()
         );
         let bytes =
-            mesa_star_photo_bytes(s1, &MesaPhotoContext::default(), &name)?;
+            mesa_star_photo_bytes(s1, star_ctx[0], &name)?;
         fs::write(&p, bytes).map_err(|e| {
             StarError::IoError(format!("failed writing star1 photo: {e}"))
         })?;
@@ -206,15 +206,14 @@ pub fn do_saves_for_binary(
         })?;
         let p = dir.join(format!("2_{str_photo}"));
         // `trim(s% photo_directory) // '/2_' // str_photo`
-        // (`binary/private/binary_photos.f90:59`). The star
-        // LOGS words of the photo are not carried into the binary driver
-        // yet (`#1024`).
+        // (`binary/private/binary_photos.f90:59`); the LOGS words come from
+        // the run's star 2 LOGS writer.
         let name = format!(
             "{}/2_{str_photo}",
             s2.controls.output.photo_directory.trim()
         );
         let bytes =
-            mesa_star_photo_bytes(s2, &MesaPhotoContext::default(), &name)?;
+            mesa_star_photo_bytes(s2, star_ctx[1], &name)?;
         fs::write(&p, bytes).map_err(|e| {
             StarError::IoError(format!("failed writing star2 photo: {e}"))
         })?;
@@ -309,6 +308,7 @@ mod tests {
             std::path::Path::new("photos"),
             5,
             None,
+            [&super::MesaPhotoContext::default(), &super::MesaPhotoContext::default()],
         )
         .unwrap();
         assert!(paths.binary_photo.is_file());
@@ -350,6 +350,7 @@ mod tests {
             std::path::Path::new("photos"),
             3,
             None,
+            [&super::MesaPhotoContext::default(), &super::MesaPhotoContext::default()],
         )
         .unwrap();
         let p1 = paths.star1_photo.expect("1_x900 written");

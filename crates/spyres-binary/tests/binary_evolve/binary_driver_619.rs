@@ -926,6 +926,7 @@ fn test_do_saves_for_binary_writes_periodic_photos() {
         std::path::Path::new("photos"),
         4,
         None,
+        [&spyres_star::io::photo_mesa_build::MesaPhotoContext::default(), &spyres_star::io::photo_mesa_build::MesaPhotoContext::default()],
     )
     .expect("do_saves_for_binary");
     assert!(saved.binary_photo.exists());

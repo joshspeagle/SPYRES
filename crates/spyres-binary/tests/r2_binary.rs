@@ -2533,7 +2533,14 @@ fn verify_io_photos_def_support_other(
     );
     b_ph.model_number = 3;
     let saved =
-        do_saves_for_binary(&b_ph, &scratch, Path::new("photos"), 3, None)
+        do_saves_for_binary(
+            &b_ph,
+            &scratch,
+            Path::new("photos"),
+            3,
+            None,
+            [&spyres_star::io::photo_mesa_build::MesaPhotoContext::default(), &spyres_star::io::photo_mesa_build::MesaPhotoContext::default()],
+        )
             .expect("do_saves_for_binary");
     let raw_bytes = binary_photo_write(&b_ph, None, |w| {
         default_other_binary_photo_write(b_ph.donor_i as i32, w)

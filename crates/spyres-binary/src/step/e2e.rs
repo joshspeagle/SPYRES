@@ -630,12 +630,14 @@ pub fn run_binary_test_suite_case_with_extras(
         if let Some(out_root) = logs_opts.output_root {
             if let Ok(p_int) = usize::try_from(bin.controls.photo_interval) {
                 if p_int > 0 && bin.model_number.is_multiple_of(p_int) {
+                    let ctx = star_photo_contexts(logs_writer.as_ref())?;
                     let _ = crate::system::photos::do_saves_for_binary(
                         &bin,
                         out_root,
                         Path::new(&bin.controls.photo_directory),
                         bin.controls.photo_digits,
                         None,
+                        [&ctx[0], &ctx[1]],
                     )?;
                 }
             }
@@ -674,12 +676,14 @@ pub fn run_binary_test_suite_case_with_extras(
     }
     // `run_binary_support.f90:785-787`: save photos at end of run.
     if let Some(out_root) = logs_opts.output_root {
+        let ctx = star_photo_contexts(logs_writer.as_ref())?;
         let _ = crate::system::photos::do_saves_for_binary(
             &bin,
             out_root,
             Path::new(&bin.controls.photo_directory),
             bin.controls.photo_digits,
             None,
+            [&ctx[0], &ctx[1]],
         )?;
     }
     extras.after_evolve(&mut bin)?;
@@ -750,3 +754,15 @@ pub fn run_binary_test_suite_case_with_extras(
 #[cfg(test)]
 #[path = "../unit_tests/inline/step_e2e.rs"]
 mod tests;
+
+/// Each star's photo words from the run's LOGS writers, for
+/// `do_saves_for_binary` (`binary/private/binary_photos.f90:52-61`).
+fn star_photo_contexts(
+    lw: Option<&BinaryLogsWriter>,
+) -> Result<[spyres_star::io::photo_mesa_build::MesaPhotoContext; 2], StarError>
+{
+    let Some(lw) = lw else {
+        return Ok(Default::default());
+    };
+    Ok([lw.star_photo_context(1)?, lw.star_photo_context(2)?])
+}

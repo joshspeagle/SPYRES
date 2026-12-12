@@ -8,6 +8,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use spyres_const::SECDAY;
+use spyres_star::io::photo_mesa_build::MesaPhotoContext;
 use spyres_star::{
     MesaCellValue, StarError, StarLogsWriter, MESA_REF_VERSION_NUMBER,
 };
@@ -402,6 +403,25 @@ impl BinaryLogsWriter {
             .map(|(_, v)| v)
             .chain(extra_bin_cols.iter().map(|(_, v)| *v))
             .collect())
+    }
+
+    /// The photo words star `idx`'s LOGS writer holds, the filename words
+    /// and the history part (`star/private/photo_out.f90:96-99, 141-157`),
+    /// for the star photos `do_saves_for_binary` writes
+    /// (`binary/private/binary_photos.f90:52-61`). Empty when the run
+    /// writes no LOGS for that star.
+    ///
+    /// # Errors
+    /// Propagates [`StarLogsWriter::update_photo_context`] failures.
+    pub fn star_photo_context(
+        &self,
+        idx: usize,
+    ) -> Result<MesaPhotoContext, StarError> {
+        let mut ctx = MesaPhotoContext::default();
+        if let Some(Some(w)) = self.star_writers.get(idx.wrapping_sub(1)) {
+            w.update_photo_context(&mut ctx)?;
+        }
+        Ok(ctx)
     }
 
     /// Path of the binary history file.
