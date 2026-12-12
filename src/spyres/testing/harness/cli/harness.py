@@ -728,7 +728,7 @@ def _run_selected_entries(
             gaps,
             work_root,
             ns.mesa_dir,
-            ns.prefix_caps.get(entry.key, ns.max_steps),
+            getattr(ns, "prefix_caps", {}).get(entry.key, ns.max_steps),
             ns.numerics_mode,
             bool(ns.allow_unsupported_controls),
             ns.extras_factory,
