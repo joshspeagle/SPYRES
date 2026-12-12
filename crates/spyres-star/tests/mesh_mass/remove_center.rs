@@ -1005,13 +1005,19 @@ fn job_relax_actions_reach_their_drivers() {
          dxdt_nuc_factor_multiplier = 2d0\n\
          relax_initial_mass_change = .true.\n\
          relax_mass_change_init_mdot = 1d-7\n\
-         relax_mass_change_final_mdot = 1d-7",
+         relax_mass_change_final_mdot = 1d-7\n\
+         relax_initial_opacity_factor = .true.\n\
+         relax_to_this_opacity_factor = 1d0",
         "inlist_at_target",
     );
     assert_eq!(at_target.validation_report.unsupported_controls.len(), 0);
     let m = init_or_update_model_from_bundle(&at_target, None, &mut extras)
         .expect("relaxes at their targets");
     assert_eq!(m.controls.dxdt_nuc_factor, 1.0);
+    // Already at the target: no evolve, `force_opacity_factor` stays 0
+    // (`star/private/relax.f90:1526-1530`).
+    assert_eq!(m.controls.opacity_factor, 1.0);
+    assert_eq!(m.aux.step_hist.force_opacity_factor, 0.0);
 
     let bad = load(
         "relax_initial_eps_nuc_factor = .true.\n\

@@ -378,14 +378,6 @@ pub struct StarJobUnwiredState {
     pub zero_initial_inner_v_by_mass_msun: f64,
     /// MESA `&star_job` field `zero_inner_v_by_mass_Msun` (`star_job_controls.inc:134`).
     pub zero_inner_v_by_mass_msun: f64,
-    /// MESA `&star_job` field `relax_to_this_opacity_factor` (`star_job_controls.inc:156`).
-    pub relax_to_this_opacity_factor: f64,
-    /// MESA `&star_job` field `d_opacity_factor` (`star_job_controls.inc:156`).
-    pub d_opacity_factor: f64,
-    /// MESA `&star_job` field `relax_opacity_factor` (`star_job_controls.inc:155`).
-    pub relax_opacity_factor: bool,
-    /// MESA `&star_job` field `relax_initial_opacity_factor` (`star_job_controls.inc:155`).
-    pub relax_initial_opacity_factor: bool,
     /// MESA `&star_job` field `relax_Tsurf_factor` (`star_job_controls.inc:168`).
     pub relax_tsurf_factor: bool,
     /// MESA `&star_job` field `relax_initial_Tsurf_factor` (`star_job_controls.inc:168`).
@@ -452,8 +444,6 @@ pub struct StarJobUnwiredState {
     pub t9_weaklib_full_off_hi_z: f64,
     /// MESA `&star_job` field `T9_weaklib_full_on_hi_Z` (`star_job_controls.inc:304`).
     pub t9_weaklib_full_on_hi_z: f64,
-    /// MESA `&star_job` field `profile_model_number` (`star_job_controls.inc:329`).
-    pub profile_model_number: i64,
     /// MESA `&star_job` field `report_retries` (`star_job_controls.inc:331`).
     pub report_retries: bool,
     /// MESA `&star_job` field `net_reaction_filename` (`star_job_controls.inc:333`).
@@ -468,8 +458,6 @@ pub struct StarJobUnwiredState {
     pub extra_star_job_inlist_name: Vec<String>,
     /// MESA `&star_job` field `do_special_test` (`star_job_controls.inc:361`).
     pub do_special_test: bool,
-    /// MESA `&star_job` field `save_pulse_data_for_model_number` (`star_job_controls.inc:341`).
-    pub save_pulse_data_for_model_number: i64,
     /// MESA `&star_job` field `chem_isotopes_filename` (`star_job_controls.inc:345`).
     pub chem_isotopes_filename: String,
     /// MESA `&star_job` field `ionization_file_prefix` (`star_job_controls.inc:347`).
@@ -534,10 +522,6 @@ impl Default for StarJobUnwiredState {
             remove_initial_fe_core: false,
             zero_initial_inner_v_by_mass_msun: 0.0,
             zero_inner_v_by_mass_msun: 0.0,
-            relax_to_this_opacity_factor: -1.0,
-            d_opacity_factor: 0.1e0,
-            relax_opacity_factor: false,
-            relax_initial_opacity_factor: false,
             relax_tsurf_factor: false,
             relax_initial_tsurf_factor: false,
             set_tsurf_factor: false,
@@ -571,7 +555,6 @@ impl Default for StarJobUnwiredState {
             weaklib_blend_hi_z: 26,
             t9_weaklib_full_off_hi_z: 0.063e0,
             t9_weaklib_full_on_hi_z: 0.073e0,
-            profile_model_number: -1111,
             report_retries: false,
             net_reaction_filename: String::from("reactions.list"),
             jina_reaclib_filename: String::new(),
@@ -579,7 +562,6 @@ impl Default for StarJobUnwiredState {
             read_extra_star_job_inlist: vec![false; 5],
             extra_star_job_inlist_name: vec![String::from("undefined"); 5],
             do_special_test: false,
-            save_pulse_data_for_model_number: -111,
             chem_isotopes_filename: String::from("isotopes.data"),
             ionization_file_prefix: String::from("ion"),
             ionization_z1_suffix: String::new(),
@@ -2299,10 +2281,10 @@ pub fn set_star_job_controls_for_writing(
         job.adjust_tau_factor_to_surf_density; // star_job_ctrls_io.f90:1395
     nml.base_for_adjust_tau_factor_to_surf_density =
         job.base_for_adjust_tau_factor_to_surf_density; // star_job_ctrls_io.f90:1396
-    nml.relax_to_this_opacity_factor = unwired.relax_to_this_opacity_factor; // star_job_ctrls_io.f90:1398
-    nml.d_opacity_factor = unwired.d_opacity_factor; // star_job_ctrls_io.f90:1399
-    nml.relax_opacity_factor = unwired.relax_opacity_factor; // star_job_ctrls_io.f90:1400
-    nml.relax_initial_opacity_factor = unwired.relax_initial_opacity_factor; // star_job_ctrls_io.f90:1401
+    nml.relax_to_this_opacity_factor = job.relax_to_this_opacity_factor; // star_job_ctrls_io.f90:1398
+    nml.d_opacity_factor = job.d_opacity_factor; // star_job_ctrls_io.f90:1399
+    nml.relax_opacity_factor = job.relax_opacity_factor; // star_job_ctrls_io.f90:1400
+    nml.relax_initial_opacity_factor = job.relax_initial_opacity_factor; // star_job_ctrls_io.f90:1401
     nml.relax_tsurf_factor = unwired.relax_tsurf_factor; // star_job_ctrls_io.f90:1403
     nml.relax_initial_tsurf_factor = unwired.relax_initial_tsurf_factor; // star_job_ctrls_io.f90:1404
     nml.set_tsurf_factor = unwired.set_tsurf_factor; // star_job_ctrls_io.f90:1405
@@ -2538,7 +2520,7 @@ pub fn set_star_job_controls_for_writing(
         |_| String::new(),
     ); // star_job_ctrls_io.f90:1611
     nml.profile_starting_model = job.profile_starting_model; // star_job_ctrls_io.f90:1612
-    nml.profile_model_number = unwired.profile_model_number; // star_job_ctrls_io.f90:1613
+    nml.profile_model_number = job.profile_model_number; // star_job_ctrls_io.f90:1613
     nml.report_retries = unwired.report_retries; // star_job_ctrls_io.f90:1614
     nml.net_reaction_filename
         .clone_from(&unwired.net_reaction_filename); // star_job_ctrls_io.f90:1616
@@ -2567,7 +2549,7 @@ pub fn set_star_job_controls_for_writing(
     nml.replace_element_nzhi = job.replace_element_nzhi; // star_job_ctrls_io.f90:1636
     nml.do_special_test = unwired.do_special_test; // star_job_ctrls_io.f90:1637
     nml.save_pulse_data_for_model_number =
-        unwired.save_pulse_data_for_model_number; // star_job_ctrls_io.f90:1639
+        job.save_pulse_data_for_model_number; // star_job_ctrls_io.f90:1639
     nml.save_pulse_data_when_terminate = job.save_pulse_data_when_terminate; // star_job_ctrls_io.f90:1640
     nml.save_pulse_data_filename
         .clone_from(&job.save_pulse_data_filename); // star_job_ctrls_io.f90:1641
@@ -6148,25 +6130,25 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.relax_to_this_opacity_factor = val;
-            unwired.relax_to_this_opacity_factor = val;
+            job.relax_to_this_opacity_factor = val;
         }
         "d_opacity_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.d_opacity_factor = val;
-            unwired.d_opacity_factor = val;
+            job.d_opacity_factor = val;
         }
         "relax_opacity_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.relax_opacity_factor = val;
-            unwired.relax_opacity_factor = val;
+            job.relax_opacity_factor = val;
         }
         "relax_initial_opacity_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.relax_initial_opacity_factor = val;
-            unwired.relax_initial_opacity_factor = val;
+            job.relax_initial_opacity_factor = val;
         }
         "adjust_tau_factor_to_surf_density" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7364,7 +7346,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.profile_model_number = val;
-            unwired.profile_model_number = val;
+            job.profile_model_number = val;
         }
         "report_retries" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7506,7 +7488,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.save_pulse_data_for_model_number = val;
-            unwired.save_pulse_data_for_model_number = val;
+            job.save_pulse_data_for_model_number = val;
         }
         "save_pulse_data_when_terminate" => {
             reject_scalar_subscript(assign, "star_job")?;

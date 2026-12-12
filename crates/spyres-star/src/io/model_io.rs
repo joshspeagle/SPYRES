@@ -1125,8 +1125,11 @@ pub fn read_mod_str_with_dir(
         force_tsurf_factor = props.tsurf_factor;
     }
     let mut force_opacity_factor = 0.0_f64;
+    // `.and. s% opacity_factor /= s% job% relax_to_this_opacity_factor`:
+    // not when the inlist just set it (`read_model.f90:327-328`).
     if (props.opacity_factor - controls.opacity_factor).abs()
         > props.opacity_factor * 1.0e-9
+        && controls.opacity_factor != job.relax_to_this_opacity_factor
     {
         controls.opacity_factor = props.opacity_factor;
         force_opacity_factor = props.opacity_factor;

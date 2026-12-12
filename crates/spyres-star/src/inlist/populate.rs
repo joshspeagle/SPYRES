@@ -502,6 +502,29 @@ impl InlistBundle {
             &mut j.relax_mass_change_min_steps,
             "relax_mass_change_min_steps",
         )?;
+        map_bools!(
+            "star_job",
+            sj,
+            j,
+            [relax_opacity_factor, relax_initial_opacity_factor]
+        );
+        map_f64s!(
+            "star_job",
+            sj,
+            j,
+            [relax_to_this_opacity_factor, d_opacity_factor]
+        );
+        // `do_saves` (`star/job/run_star_support.f90:1260-1298`).
+        sj.try_i64_into(
+            "star_job",
+            &mut j.save_pulse_data_for_model_number,
+            "save_pulse_data_for_model_number",
+        )?;
+        sj.try_i64_into(
+            "star_job",
+            &mut j.profile_model_number,
+            "profile_model_number",
+        )?;
         sj.try_bool_into(
             "star_job",
             &mut j.dump_missing_metals_into_heaviest,

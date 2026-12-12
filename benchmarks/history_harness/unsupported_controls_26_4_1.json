@@ -19,11 +19,11 @@
     {
       "section": "star_job",
       "upstream_keys": 455,
-      "supported_keys": 367,
+      "supported_keys": 373,
       "unused_keys": 17,
       "headless_gui_keys": 3,
       "terminal_output_keys": 8,
-      "unimplemented_upstream_keys": 60
+      "unimplemented_upstream_keys": 54
     },
     {
       "section": "eos",

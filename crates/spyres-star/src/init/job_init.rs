@@ -1132,6 +1132,24 @@ fn init_or_update_model_impl_inner(
             extras,
         )?;
     }
+    // `star/job/run_star_support.f90:2550-2556`; `do_relax_opacity_factor`
+    // sets `s% force_opacity_factor` on success (`star/private/relax.f90:1548`).
+    if job.relax_opacity_factor
+        || (job.relax_initial_opacity_factor && !restart)
+    {
+        line1("relax_opacity_factor", job.relax_to_this_opacity_factor);
+        ready_for_relax(&mut model, extras)?;
+        let mut force = model.aux.step_hist.force_opacity_factor;
+        let res = crate::init::relax_extra::do_relax_opacity_factor(
+            &mut model,
+            &mut force,
+            job.relax_to_this_opacity_factor,
+            job.d_opacity_factor,
+            extras,
+        );
+        model.aux.step_hist.force_opacity_factor = force;
+        res?;
+    }
     if job.relax_irradiation || (job.relax_initial_irradiation && !restart) {
         ready_for_relax(&mut model, extras)?;
         do_relax_irradiation(

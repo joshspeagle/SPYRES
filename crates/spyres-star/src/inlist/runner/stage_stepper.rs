@@ -252,7 +252,7 @@ impl<'a> StageStepper<'a> {
         &mut self,
         model: &mut StarModel,
         extras: &mut dyn StarExtras,
-        logs_writer: Option<&mut StarLogsWriter>,
+        mut logs_writer: Option<&mut StarLogsWriter>,
     ) -> Result<bool, StarError> {
         if self.done {
             return Ok(true);
@@ -540,7 +540,7 @@ impl<'a> StageStepper<'a> {
             )?;
             model.aux.step_hist.need_to_update_history_now = true;
         }
-        if let Some(lw) = logs_writer {
+        if let Some(lw) = logs_writer.as_deref_mut() {
             // `extras_finish_step` runs before `star_finish_step` in upstream
             // MESA (`star/job/run_star_support.f90:733-744`): `doing_first_model_of_run`,
             // `need_to_update_history_now`, and `need_to_set_history_names_etc`
@@ -582,26 +582,6 @@ impl<'a> StageStepper<'a> {
                 self.last_default_photo_model = Some(model.model_number);
             }
         }
-        // Mid-run `save_photo_number` save (`star/job/run_star_support.f90:263,1276-1281`).
-        if !is_terminating
-            && model.job.save_photo_number >= 0
-            && model.model_number == model.job.save_photo_number as usize
-        {
-            let fname = model.job.save_photo_filename.trim();
-            if !fname.is_empty()
-                || self.last_default_photo_model != Some(model.model_number)
-            {
-                write_photo_to_case_dir(
-                    model,
-                    &self.bundle.case_dir,
-                    fname,
-                    &self.photo_ctx,
-                )?;
-                if fname.is_empty() {
-                    self.last_default_photo_model = Some(model.model_number);
-                }
-            }
-        }
         if let Some(rel_err) = rel_run_e_err_exceeds_warn_limit(model) {
             eprintln!(
                 "WARNING: rel_run_E_err  {}  {:.16e}",
@@ -623,7 +603,64 @@ impl<'a> StageStepper<'a> {
         crate::controls::job_rotation::after_step_rotation_and_tau(
             model, extras,
         )?;
+        // `call do_saves(id, ierr)` once the step returned `keep_going`
+        // (`star/job/run_star_support.f90:262-263`).
+        self.do_saves(model, extras, logs_writer)?;
         Ok(false)
+    }
+
+    /// `do_saves` (`star/job/run_star_support.f90:1260-1298`): the model,
+    /// photo, pulsation data and profile requested for this model number,
+    /// each with its line.
+    fn do_saves(
+        &mut self,
+        model: &mut StarModel,
+        extras: &mut dyn StarExtras,
+        logs_writer: Option<&mut StarLogsWriter>,
+    ) -> Result<(), StarError> {
+        let mn = i64::try_from(model.model_number).unwrap_or(i64::MAX);
+        let case_dir = self.bundle.case_dir.clone();
+        if i64::try_from(model.job.save_model_number).is_ok_and(|n| n == mn) {
+            let fname = model.job.save_model_filename.trim_end().to_owned();
+            write_mod_to_path(model, &case_dir.join(&fname))?;
+            println!(" model saved to {fname}");
+        }
+        if i64::try_from(model.job.save_photo_number).is_ok_and(|n| n == mn) {
+            let fname = model.job.save_photo_filename.trim_end().to_owned();
+            // A blank name is the periodic photo, which `star_finish_step`
+            // may already have written for this model.
+            if !fname.is_empty()
+                || self.last_default_photo_model != Some(model.model_number)
+            {
+                write_photo_to_case_dir(
+                    model,
+                    &case_dir,
+                    &fname,
+                    &self.photo_ctx,
+                )?;
+                if fname.is_empty() {
+                    self.last_default_photo_model = Some(model.model_number);
+                }
+            }
+            if !fname.is_empty() {
+                println!(" photo saved to {fname}");
+            }
+        }
+        if model.job.save_pulse_data_for_model_number == mn {
+            let fname =
+                model.job.save_pulse_data_filename.trim_end().to_owned();
+            write_pulse_data_to_case_dir(model, &case_dir, &fname)?;
+            println!(" pulsation data saved to {fname}");
+        }
+        if model.job.profile_model_number == mn {
+            println!("save profile for model number{:>7}", model.model_number);
+            if let Some(lw) = logs_writer {
+                let hdr = extras.extra_profile_header_items(model)?;
+                let cols = extras.extra_profile_columns(model)?;
+                lw.save_profile_now(model, &hdr, &cols, 3)?;
+            }
+        }
+        Ok(())
     }
 
     /// End of the run: `after_evolve_loop`, then the termination saves
@@ -689,11 +726,29 @@ impl<'a> StageStepper<'a> {
             term_opt,
         );
 
-        // Termination photo save (`star/job/run_star_support.f90:789-790,823,1276-1281`).
+        // `terminate_normal_evolve_loop` sets `save_photo_number`,
+        // `save_model_number` and `save_pulse_data_for_model_number` to this
+        // model (`star/job/run_star_support.f90:789-794`), then `do_saves`
+        // (`:823, 1260-1298`) writes them in that order with their lines.
+        let mn = model.model_number;
+        let is_mn = |n: i64| usize::try_from(n).is_ok_and(|n| n == mn);
+        // A step-capped smoke stage takes the same `do_saves` path as a normal
+        // termination so later stages can reload the handoff model.
+        let is_capped_smoke =
+            self.max_steps_cap.is_some() && termination_code == "max_steps_cap";
+        let fname = model.job.save_model_filename.trim_end().to_owned();
+        if (((term_str_ok || is_capped_smoke)
+            && model.job.save_model_when_terminate)
+            || is_mn(model.job.save_model_number as i64))
+            && !fname.is_empty()
+            && !fname.eq_ignore_ascii_case("undefined")
+        {
+            write_mod_to_path(model, &bundle.case_dir.join(&fname))?;
+            println!(" model saved to {fname}");
+        }
         let save_photo_at_end = (model.job.save_photo_when_terminate
             && term_str_ok)
-            || (model.job.save_photo_number >= 0
-                && model.model_number == model.job.save_photo_number as usize);
+            || is_mn(model.job.save_photo_number as i64);
         if save_photo_at_end {
             let fname = model.job.save_photo_filename.trim();
             if !fname.is_empty()
@@ -706,33 +761,18 @@ impl<'a> StageStepper<'a> {
                     &self.photo_ctx,
                 )?;
             }
+            if !fname.is_empty() {
+                println!(" photo saved to {fname}");
+            }
         }
-
-        // A step-capped smoke stage takes the same `do_saves` path as a normal
-        // termination so later stages can reload the handoff model.
-        let is_capped_smoke =
-            self.max_steps_cap.is_some() && termination_code == "max_steps_cap";
-
-        // Termination model save (`star/job/run_star_support.f90:791-792,823,1270-1274`).
-        if (term_str_ok || is_capped_smoke)
-            && model.job.save_model_when_terminate
-            && !model.job.save_model_filename.is_empty()
-            && !model
-                .job
-                .save_model_filename
-                .eq_ignore_ascii_case("undefined")
+        if model.job.save_pulse_data_when_terminate
+            || is_mn(model.job.save_pulse_data_for_model_number)
         {
-            let out_path = bundle.case_dir.join(&model.job.save_model_filename);
-            write_mod_to_path(model, &out_path)?;
-        }
-
-        // Termination pulsation data save (`star/job/run_star_support.f90:793-794,1283-1290`).
-        if model.job.save_pulse_data_when_terminate {
-            let _ = write_pulse_data_to_case_dir(
-                model,
-                &bundle.case_dir,
-                &model.job.save_pulse_data_filename,
-            )?;
+            let fname =
+                model.job.save_pulse_data_filename.trim_end().to_owned();
+            let _ =
+                write_pulse_data_to_case_dir(model, &bundle.case_dir, &fname)?;
+            println!(" pulsation data saved to {fname}");
         }
 
         Ok(())

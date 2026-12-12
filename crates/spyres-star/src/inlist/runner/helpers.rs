@@ -537,6 +537,16 @@ impl<'a> StarLogsOptions<'a> {
             });
         let writer =
             self.build_writer_inner(model, case_dir, stage_logs_dir, extras)?;
+        // `star/job/run_star_support.f90:490-497`: `star_set_vars(id, 0d0)`,
+        // then the model is written to `initial.mod` in the run directory.
+        if i64::try_from(model.model_number)
+            .is_ok_and(|n| n == model.job.save_model_number as i64)
+        {
+            crate::hydro::vars::set_vars(model)?;
+            println!("write initial model {:>12}", model.model_number);
+            write_mod_to_path(model, &case_dir.join("initial.mod"))?;
+            println!(" saved to initial.mod");
+        }
         // `echo_at_start` closes `do_before_evolve_loop`, after the
         // `profile_starting_model` profile
         // (`star/job/run_star_support.f90:499-503`).

@@ -1220,6 +1220,30 @@ pub struct StarJobControls {
     /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
     #[serde(default = "default_relax_l_center_dt")]
     pub relax_l_center_dt: f64,
+    /// `relax_opacity_factor` (`star/defaults/star_job.defaults:1348`; read by
+    /// `relax_opacity_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:2550-2556`, and `read_model.f90:327-328`).
+    #[serde(default)]
+    pub relax_opacity_factor: bool,
+    /// `relax_initial_opacity_factor` (`star/defaults/star_job.defaults:1349`; read by
+    /// `relax_opacity_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:2550-2556`, and `read_model.f90:327-328`).
+    #[serde(default)]
+    pub relax_initial_opacity_factor: bool,
+    /// `relax_to_this_opacity_factor` (`star/defaults/star_job.defaults:1346`; read by
+    /// `relax_opacity_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:2550-2556`, and `read_model.f90:327-328`).
+    #[serde(default = "default_relax_to_this_opacity_factor")]
+    pub relax_to_this_opacity_factor: f64,
+    /// `d_opacity_factor` (`star/defaults/star_job.defaults:1347`; read by
+    /// `relax_opacity_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:2550-2556`, and `read_model.f90:327-328`).
+    #[serde(default = "default_d_opacity_factor")]
+    pub d_opacity_factor: f64,
+    /// `save_pulse_data_for_model_number` (`star/defaults/star_job.defaults:321`; read by
+    /// `do_saves`, `star/job/run_star_support.f90:1260-1298`).
+    #[serde(default = "default_save_pulse_data_for_model_number")]
+    pub save_pulse_data_for_model_number: i64,
+    /// `profile_model_number` (`star/defaults/star_job.defaults:283`; read by
+    /// `do_saves`, `star/job/run_star_support.f90:1260-1298`).
+    #[serde(default = "default_profile_model_number")]
+    pub profile_model_number: i64,
     /// `min_q_for_remove_surface_by_v_surf_div_v_escape` (`star/defaults/star_job.defaults:2237-2301`; read by
     /// `do_remove_initial_surface` / `do_remove_surface`,
     /// `star/job/run_star_support.f90:3333-3564`).
@@ -1669,6 +1693,12 @@ impl Default for StarJobControls {
             relax_initial_l_center: false,
             dlgl_per_step: 5e-2,
             relax_l_center_dt: 3.1558149984e1,
+            relax_opacity_factor: false,
+            relax_initial_opacity_factor: false,
+            relax_to_this_opacity_factor: -1.0,
+            d_opacity_factor: 0.1,
+            save_pulse_data_for_model_number: -111,
+            profile_model_number: -1111,
             min_q_for_remove_surface_by_v_surf_div_v_escape: 0.0,
             max_q_for_remove_surface_by_v_surf_div_v_escape: 1.0,
             remove_surface_at_cell_k: 0,
@@ -1821,4 +1851,20 @@ fn default_dlgl_per_step() -> f64 {
 
 fn default_relax_l_center_dt() -> f64 {
     3.1558149984e1
+}
+
+fn default_relax_to_this_opacity_factor() -> f64 {
+    -1.0
+}
+
+fn default_d_opacity_factor() -> f64 {
+    0.1
+}
+
+fn default_save_pulse_data_for_model_number() -> i64 {
+    -111
+}
+
+fn default_profile_model_number() -> i64 {
+    -1111
 }
