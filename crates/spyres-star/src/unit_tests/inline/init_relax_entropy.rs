@@ -8,7 +8,7 @@ fn parse_reads_num_pts_then_pairs_ignoring_trailing_values() {
     // The first record's trailing values and the third value of a row
     // are dropped by list-directed reads.
     let text = "3 ignored\n0.0 1.5 9.9\n0.5 2.5\n1.0 3.5\n";
-    let (xq, s) = parse_entropy_profile_str(text).unwrap();
+    let (xq, s) = parse_entropy_profile_str(text, "relax_entropy.data").unwrap();
     assert_eq!(xq, vec![0.0, 0.5, 1.0]);
     assert_eq!(s, vec![1.5, 2.5, 3.5]);
 }
@@ -16,17 +16,17 @@ fn parse_reads_num_pts_then_pairs_ignoring_trailing_values() {
 #[test]
 fn parse_accepts_commas_blank_records_and_split_rows() {
     let text = "2\n\n0.25d0, 4.0\n\n0.75\n 8.0\n";
-    let (xq, s) = parse_entropy_profile_str(text).unwrap();
+    let (xq, s) = parse_entropy_profile_str(text, "relax_entropy.data").unwrap();
     assert_eq!(xq, vec![0.25, 0.75]);
     assert_eq!(s, vec![4.0, 8.0]);
 }
 
 #[test]
 fn parse_rejects_truncated_file_and_bad_header_and_bad_number() {
-    assert!(parse_entropy_profile_str("").is_err());
-    assert!(parse_entropy_profile_str("two\n0 1\n").is_err());
-    assert!(parse_entropy_profile_str("3\n0 1\n0.5 2\n").is_err());
-    assert!(parse_entropy_profile_str("1\n0 abc\n").is_err());
+    assert!(parse_entropy_profile_str("", "relax_entropy.data").is_err());
+    assert!(parse_entropy_profile_str("two\n0 1\n", "relax_entropy.data").is_err());
+    assert!(parse_entropy_profile_str("3\n0 1\n0.5 2\n", "relax_entropy.data").is_err());
+    assert!(parse_entropy_profile_str("1\n0 abc\n", "relax_entropy.data").is_err());
 }
 
 #[test]

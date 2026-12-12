@@ -170,3 +170,16 @@ fn multiply_tolerances_turns_no_limit_into_a_zero_limit_above_factor_one() {
     multiply_tolerances_with_factor(&mut n, Some("0.5")).expect("factor");
     assert_eq!(n.controls.max_model_number, None);
 }
+
+/// A list-directed read starts on a new record, continues onto later records
+/// while short, skips blank records and drops values left on its last record
+/// (`star/job/run_star_support.f90:2810, 2827`).
+#[test]
+fn list_directed_read_spans_records_and_drops_leftovers() {
+    use crate::init::relax_entropy::ListDirectedRecords;
+    let mut r = ListDirectedRecords::new("2 3 extra\n\n0.1, 0.2\n0.3 0.4 9\n0.5\n");
+    assert_eq!(r.read(2), Some(vec!["2", "3"]));
+    assert_eq!(r.read(4), Some(vec!["0.1", "0.2", "0.3", "0.4"]));
+    assert_eq!(r.read(1), Some(vec!["0.5"]));
+    assert_eq!(r.read(1), None);
+}
