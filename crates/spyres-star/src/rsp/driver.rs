@@ -299,13 +299,13 @@ pub(crate) fn module_chem(
 
 /// Completes `rsp_setup_part1`, `begin_calculation`, and `rsp_setup_part2`
 /// for a freshly built, loaded `.mod`, or restarted `.photo` `RSP` model
-/// (`star/private/rsp.f90:220-334, 817-857`): [`rsp_finish_load_model`],
-/// then, for a built or loaded model, [`model_builder_rsp_tail`]. A restart
+/// (`star/private/rsp.f90:220-334, 817-857`): `rsp_finish_load_model`,
+/// then, for a built or loaded model, `model_builder_rsp_tail`. A restart
 /// takes `model_builder`'s restart branch, which caps `dt_next` and returns
 /// (`star/private/init.f90:899-911`).
 ///
 /// # Errors
-/// As [`rsp_finish_load_model`] and [`model_builder_rsp_tail`].
+/// As `rsp_finish_load_model` and `model_builder_rsp_tail`.
 pub fn rsp_setup_model(
     model: &mut StarModel,
     build_flag: bool,
