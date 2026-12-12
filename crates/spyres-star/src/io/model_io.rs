@@ -952,10 +952,10 @@ fn read1_model<'a>(
             model.aux.alpha_rti[k] = model.aux.alpha_rti_xh[k].max(0.0);
         }
         if let Some(idx) = cols.w_idx {
+            // `xh(i_w,k)` read as `s% w(k)` (`star/private/read_model.f90`).
             let w_val = parse_fortran_f64(toks[offset + idx])?;
-            let et = w_val * w_val;
-            model.aux.etrb[k] = et;
-            model.aux.rsp.et_rsp[k] = et;
+            model.aux.rsp.w[k] = w_val;
+            model.aux.etrb[k] = spyres_math::pow2(w_val);
         } else if let Some(idx) = cols.et_rsp_idx {
             let et = parse_fortran_f64(toks[offset + idx])?;
             model.aux.etrb[k] = et;

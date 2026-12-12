@@ -241,7 +241,7 @@ pub struct HydroAuxState {
     pub etrb: Vec<f64>,
     /// Start-of-step turbulent specific kinetic energy $e_{\mathrm{trb,start},k}$ (`etrb_start`).
     pub etrb_start: Vec<f64>,
-    /// Previous-step `RSP2` turbulent energy $e_{t,\mathrm{old},k}$ for step retry (`et_rsp_old`).
+    /// Previous-step `RSP2` turbulent velocity $w_{\mathrm{old},k}$ (`xh_old(i_w,:)`) for step retry.
     pub et_rsp_old: Vec<f64>,
     /// Previous-step `RSP2` pressure scale height $H_{P,\mathrm{old},k}$ for step retry (`hp_face_old`).
     pub hp_face_old: Vec<f64>,

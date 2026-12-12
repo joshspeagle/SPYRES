@@ -246,8 +246,14 @@ impl RspDerivedConsts {
 /// persisted across `.mod` (`32812`) and `.photo` checkpoints.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct RspState {
-    /// Specific turbulent energy $e_t = w^2$ (`et_RSP`), radiation energy `erad_RSP`, and flux `Fr_RSP`.
+    /// `RSP` specific turbulent energy $e_t$ (`s% RSP_Et`, `xh(i_Et_RSP,:)`).
     pub et_rsp: Vec<f64>,
+    /// `RSP2` cell turbulent velocity $w$ in $\mathrm{cm\,s^{-1}}$
+    /// (`s% w`, `xh(i_w,:)`, `star_data/public/star_data_step_work.inc:42`);
+    /// $e_t = w^2$ is derived from it (`get_etrb`,
+    /// `star/private/auto_diff_support.f90:390-394`).
+    #[serde(default)]
+    pub w: Vec<f64>,
     /// Specific radiation energy $e_{\mathrm{rad}}$ ($\mathrm{erg\,g^{-1}}$).
     pub erad_rsp: Vec<f64>,
     /// Face radiative flux $F_r = L_r / (4\pi r^2)$ ($\mathrm{erg\,cm^{-2}\,s^{-1}}$).
@@ -580,6 +586,7 @@ impl RspState {
     pub fn new(nz: usize) -> Self {
         Self {
             et_rsp: vec![0.0; nz],
+            w: vec![0.0; nz],
             erad_rsp: vec![0.0; nz],
             fr_rsp: vec![0.0; nz],
             lc_rsp: vec![0.0; nz],

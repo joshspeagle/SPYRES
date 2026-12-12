@@ -159,7 +159,7 @@ fn run_energy_teff_def(o: &mut Oracle, c: &str) {
         model.aux.rsp.egas_rsp[k0] = o.input(c, &fk("egas", k1));
         model.aux.rsp.erad_rsp[k0] = o.input(c, &fk("erad", k1));
         w_rsp[k0] = o.input(c, &fk("RSP_w", k1));
-        model.aux.rsp.et_rsp[k0] = w_rsp[k0] * w_rsp[k0];
+        model.aux.rsp.w[k0] = w_rsp[k0];
         model.lum[k0] = o.input(c, &fk("L", k1));
         model.lum_start[k0] = o.input(c, &fk("L_start", k1));
         model.opacity[k0] = o.input(c, &fk("opacity", k1));

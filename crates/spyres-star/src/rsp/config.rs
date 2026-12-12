@@ -376,8 +376,14 @@ pub struct Rsp2Controls {
     pub change_rsp_flag: bool,
     /// Target `RSP_flag` (`false`).
     pub new_rsp_flag: bool,
+    /// `change_initial_RSP_flag`: change `RSP_flag` on a fresh start only
+    /// (`false`).
+    pub change_initial_rsp_flag: bool,
     /// Change `RSP2_flag` on startup (`false`).
     pub change_rsp2_flag: bool,
+    /// `change_initial_RSP2_flag`: change `RSP2_flag` on a fresh start only
+    /// (`false`).
+    pub change_initial_rsp2_flag: bool,
     /// Model number at which `RSP2_flag` toggles (`-111`).
     pub change_rsp2_flag_at_model_number: isize,
     /// Target `RSP2_flag` (`false`).
@@ -418,8 +424,10 @@ impl Default for Rsp2Controls {
             work_period: -1,
             work_filename: String::from("work.data"),
             change_rsp_flag: false,
+            change_initial_rsp_flag: false,
             new_rsp_flag: false,
             change_rsp2_flag: false,
+            change_initial_rsp2_flag: false,
             change_rsp2_flag_at_model_number: -111,
             new_rsp2_flag: false,
             create_rsp2_model: false,

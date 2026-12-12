@@ -278,7 +278,7 @@ fn run_6zone_hyd(o: &mut Oracle, c: &str) {
         model.t[k0] = o.input(c, &fk("T", k1));
         model.v[k0] = o.input(c, &fk("v", k1));
         w_vals[k0] = o.input(c, &fk("RSP_w", k1));
-        model.aux.rsp.et_rsp[k0] = w_vals[k0] * w_vals[k0];
+        model.aux.rsp.w[k0] = w_vals[k0];
         model.aux.rsp.fr_rsp[k0] = o.input(c, &fk("Fr", k1));
         model.lum[k0] = o.input(c, &fk("L", k1));
         model.lum_start[k0] = o.input(c, &fk("L_start", k1));

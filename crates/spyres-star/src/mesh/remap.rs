@@ -1652,9 +1652,8 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
         for k in 0..nz {
             if unchanged_face_for_vel(k, &cell_type) {
                 let wk = w_old[comes_from[k]];
-                let et = spyres_math::pow2(wk);
-                model.aux.rsp.et_rsp[k] = et;
-                model.aux.etrb[k] = et;
+                model.aux.rsp.w[k] = wk;
+                model.aux.etrb[k] = spyres_math::pow2(wk);
                 continue;
             }
             let (et_sum, _dq_s) = adjust1_control_volume(
@@ -1671,14 +1670,13 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
                 true,
             )?;
             let wk = f_max_mesa(et_sum / model.dq[k], 0.0).sqrt();
-            let et = spyres_math::pow2(wk);
-            model.aux.rsp.et_rsp[k] = et;
-            model.aux.etrb[k] = et;
+            model.aux.rsp.w[k] = wk;
+            model.aux.etrb[k] = spyres_math::pow2(wk);
         }
         let new_et_tot: f64 = model
             .dq
             .iter()
-            .zip(&model.aux.rsp.et_rsp)
+            .zip(&model.aux.etrb)
             .map(|(d, &et)| d * et)
             .sum();
         let err = (old_et_tot - new_et_tot).abs()

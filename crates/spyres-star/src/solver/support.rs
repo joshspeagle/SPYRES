@@ -504,9 +504,9 @@ pub fn set_vars_for_solver(
                 }
                 fail!(format!("bad num for w at zone {k}"));
             }
-            let et = w_k * w_k;
-            model.aux.rsp.et_rsp[k] = et;
-            model.aux.etrb[k] = et;
+            // `s% w(k) = x(i_w)` (`star/private/solver_support.f90:1203-1207`).
+            model.aux.rsp.w[k] = w_k;
+            model.aux.etrb[k] = spyres_math::pow2(w_k);
         }
         if let Some(ihp) = i_hp {
             let hp_k = model.xh[h_base + ihp];

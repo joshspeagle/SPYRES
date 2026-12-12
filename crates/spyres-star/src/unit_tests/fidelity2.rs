@@ -859,11 +859,11 @@ fn test_634_rsp2_set_hydro_vars_runs_set_mixing_info_before_set_rsp2_vars() {
     model.pack_xh();
     model.xh_start.copy_from_slice(&model.xh);
     model.controls.rsp2_flag = true;
-    // Zero turbulent energy (`et_rsp = 0.0`) so `conv_vel` and `d_mix` are zero:
+    // Zero turbulent velocity (`w = 0.0`) so `conv_vel` and `d_mix` are zero:
     // `set_mixing_info` still classifies `mixing_type` from `Lc`/`Lt`
     // (`mix_info.f90:131-147`), and `set_RSP2_vars` (`hydro_rsp2.f90:53-111`)
     // must not clobber `mixing_type`, `mlt_mixing_type`, `gradt`, or `gradt_sub_grada`.
-    model.aux.rsp.et_rsp = vec![0.0; nz];
+    model.aux.rsp.w = vec![0.0; nz];
     model.aux.rsp.hp_face = vec![1.0e9; nz];
     model.aux.rsp.lc_rsp = vec![0.0; nz];
     model.aux.rsp.lt_rsp = vec![0.0; nz];
@@ -876,14 +876,14 @@ fn test_634_rsp2_set_hydro_vars_runs_set_mixing_info_before_set_rsp2_vars() {
     assert_eq!(
         model.mixing_type[k_conv],
         MixingType::ConvectiveMixing,
-        "set_mixing_info must keep ConvectiveMixing from Lc even with et_rsp=0 (#634)"
+        "set_mixing_info must keep ConvectiveMixing from Lc even with w=0 (#634)"
     );
     assert_eq!(model.conv_vel[k_conv].to_bits(), 0.0_f64.to_bits());
     assert_eq!(model.d_mix[k_conv].to_bits(), 0.0_f64.to_bits());
     assert_eq!(
         model.aux.mixing.mlt_mixing_type[k_mlt],
         MixingType::ConvectiveMixing,
-        "set_RSP2_vars must not overwrite mlt_mixing_type when et_rsp=0 (#634)"
+        "set_RSP2_vars must not overwrite mlt_mixing_type when w=0 (#634)"
     );
     assert_eq!(
         model.gradt[k_mlt].to_bits(),

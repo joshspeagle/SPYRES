@@ -78,7 +78,7 @@ fn rsp2_ad_eval_ptrb_cell_ad_is_alfap_x_alfap_etrb_squared_rho() {
     let rho = exp(-11.986_3_f64);
     let et = 1.017_3_e10_f64;
     model.rho[1] = rho;
-    model.aux.rsp.et_rsp[1] = et;
+    model.aux.rsp.w[1] = et.sqrt();
 
     let ptrb_ad = eval_rsp2_ptrb_cell_ad(&model, 1, false)
         .expect("eval_rsp2_ptrb_cell_ad");

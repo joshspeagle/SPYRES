@@ -213,7 +213,7 @@ fn test_remesh_for_rsp2_and_profile_equations_preserve_mass_and_monotonic_radius
     // `Hp` residuals are not zero before the first solve.
     assert!(res.equ_hp.iter().all(|x| x.is_finite()));
     assert!(res.equ_etrb.iter().all(|x| x.is_finite()));
-    assert!(model.aux.rsp.et_rsp.iter().any(|&et| et > 0.0));
+    assert!(model.aux.rsp.w.iter().any(|&w| w > 0.0));
 }
 
 fn build_rsp2_jacobian_test_model() -> StarModel {
@@ -270,7 +270,7 @@ fn build_rsp2_jacobian_test_model() -> StarModel {
     spyres_star::hydro::vars::set_vars(&mut model)
         .expect("set_vars after remesh");
     assert_eq!(model.layout.nvar_hydro, 7);
-    assert!(model.aux.rsp.et_rsp.iter().any(|&et| et > 0.0));
+    assert!(model.aux.rsp.w.iter().any(|&w| w > 0.0));
 
     let nz = model.nz;
     let nz_f = f64::from(u32::try_from(nz).expect("nz fits u32"));
@@ -278,7 +278,7 @@ fn build_rsp2_jacobian_test_model() -> StarModel {
         let phase = f64::from(u32::try_from(k).expect("k fits u32")) / nz_f;
         model.v[k] = 4.0e5 * (1.0 - phase) * spyres_math::cos(2.5 * phase);
         let w_k = 1.8e5 * spyres_math::sin(PI * phase).max(0.05);
-        model.aux.rsp.et_rsp[k] = w_k * w_k;
+        model.aux.rsp.w[k] = w_k;
     }
     model.ln_t[15] = model.ln_t[14] + 0.35;
     model.dt = 25.0;
@@ -482,7 +482,7 @@ fn test_rsp2_coupled_henyey_evolution_on_blap_conserves_energy() {
         "unexpected RSP2 cumulative relative energy error: {rel_e_err:.3e}"
     );
     assert!(model.v[0].is_finite() && model.v[0].abs() > 0.0);
-    assert!(model.aux.rsp.et_rsp.iter().any(|&et| et > 0.0));
+    assert!(model.aux.rsp.w.iter().any(|&w| w > 0.0));
 }
 
 /// `set_RSP2_flag` with `RSP2_remesh_when_load` remeshes and then redoes

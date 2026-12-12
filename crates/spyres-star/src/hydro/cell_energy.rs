@@ -367,7 +367,9 @@ pub fn cell_specific_rotational_energy(model: &StarModel, k: usize) -> f64 {
 #[must_use]
 pub fn cell_rsp2_eturb(model: &StarModel, k: usize) -> f64 {
     if model.layout.i_w.is_some() {
-        model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0)
+        // `get_etrb = pow2(s% w(k))`
+        // (`star/private/auto_diff_support.f90:390-394`).
+        model.aux.rsp.w.get(k).map_or(0.0, |&w| spyres_math::pow2(w))
     } else {
         model.aux.etrb.get(k).copied().unwrap_or(0.0)
     }

@@ -470,9 +470,8 @@ impl StarModel {
                 self.xh[base + iu] = self.u[k];
             }
             if let Some(iw) = self.layout.i_w {
-                // MESA 26.4.1 object __hydro_vars_MOD_unpack_xh+0x1174: `maxsd` operand order (#1301).
-                self.xh[base + iw] =
-                    spyres_math::f_max_mesa(0.0, self.aux.rsp.et_rsp[k]).sqrt();
+                // `xh(i_w,k)` holds `s% w(k)` itself.
+                self.xh[base + iw] = self.aux.rsp.w[k];
             }
             if let Some(ihp) = self.layout.i_hp {
                 self.xh[base + ihp] = self.aux.rsp.hp_face[k];
@@ -537,9 +536,11 @@ impl StarModel {
                     w = if w_fix < 0.0 { 0.0 } else { w_fix };
                     self.xh[base + iw] = w;
                 }
-                let et = w * w;
-                self.aux.rsp.et_rsp[k] = et;
-                self.aux.etrb[k] = et;
+                // `s% w(k) = s% xh(i_w,k)` (`star/private/hydro_vars.f90:
+                // 316-320`); `etrb` caches `get_etrb = pow2(w)`
+                // (`star/private/auto_diff_support.f90:390-394`).
+                self.aux.rsp.w[k] = w;
+                self.aux.etrb[k] = spyres_math::pow2(w);
             }
             if let Some(ihp) = self.layout.i_hp {
                 self.aux.rsp.hp_face[k] = self.xh[base + ihp];
@@ -683,7 +684,7 @@ impl StarModel {
         if self.controls.rsp2_flag {
             let alfap = crate::rsp::rsp2::X_ALFAP * self.controls.rsp2.alfap;
             for k in 0..self.nz {
-                let et = self.aux.rsp.et_rsp[k].max(0.0);
+                let et = spyres_math::pow2(self.aux.rsp.w[k]).max(0.0);
                 self.aux.etrb[k] = et;
                 self.aux.rsp.ptrb_start[k] = alfap * self.rho[k] * et;
             }
@@ -808,7 +809,8 @@ impl StarModel {
         self.u_old.clone_from(&self.u);
         self.xa_old.clone_from(&self.xa);
         self.dq_old.clone_from(&self.dq);
-        self.aux.et_rsp_old.clone_from(&self.aux.rsp.et_rsp);
+        // `xh_old(i_w,:)`, the `RSP2` `w` (`evolve_support.f90:69-71`).
+        self.aux.et_rsp_old.clone_from(&self.aux.rsp.w);
         self.aux.hp_face_old.clone_from(&self.aux.rsp.hp_face);
         self.aux.alpha_rti_old.clone_from(&self.aux.alpha_rti);
         // `s% xh_old(j,k) = s% xh(j,k)` keeps the unclamped `alpha_RTI` row

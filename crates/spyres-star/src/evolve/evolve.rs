@@ -171,7 +171,7 @@ pub fn restore_from_old(model: &mut StarModel) -> Result<(), StarError> {
     model.u.clone_from(&model.u_old);
     model.xa.clone_from(&model.xa_old);
     model.dq.clone_from(&model.dq_old);
-    model.aux.rsp.et_rsp.clone_from(&model.aux.et_rsp_old);
+    model.aux.rsp.w.clone_from(&model.aux.et_rsp_old);
     model.aux.rsp.hp_face.clone_from(&model.aux.hp_face_old);
     // `s% xh(j,k) = s% xh_old(j,k)` restores the unclamped `alpha_RTI` row
     // (`star/private/evolve_support.f90:186-188`), and the variables follow
@@ -3712,7 +3712,7 @@ pub fn sync_snapshot_step_generation(
         buf.u_old.clone_from(&buf.u);
         buf.xa_old.clone_from(&buf.xa);
         buf.dq_old.clone_from(&buf.dq);
-        buf.et_rsp_old.clone_from(&buf.rsp.et_rsp);
+        buf.et_rsp_old.clone_from(&buf.rsp.w);
         buf.hp_face_old.clone_from(&buf.rsp.hp_face);
         buf.alpha_rti_old.clone_from(&buf.alpha_rti);
         buf.alpha_rti_xh_old.clone_from(&buf.alpha_rti_xh);

@@ -120,7 +120,7 @@ fn build_rsp2_model(o: &mut Oracle) -> StarModel {
         model.v_start[k0] = o.input(cid, &fk("v_start", k1));
         let w_k = o.input(cid, &fk("w", k1));
         let w_s = o.input(cid, &fk("w_start", k1));
-        model.aux.rsp.et_rsp[k0] = w_k * w_k;
+        model.aux.rsp.w[k0] = w_k;
         model.aux.rsp.w_start[k0] = w_s;
         model.aux.rsp.hp_face[k0] = o.input(cid, &fk("Hp_face", k1));
         let _ = o.input(cid, &fk("Hp_face_start", k1));
@@ -288,8 +288,8 @@ pub(crate) fn run(o: &mut Oracle) {
         );
     }
 
-    for val in &mut model.aux.rsp.et_rsp[2..6] {
-        *val = 50.0_f64 * 50.0_f64;
+    for val in &mut model.aux.rsp.w[2..6] {
+        *val = 50.0_f64;
     }
     rsp2_adjust_vars_before_call_solver(&mut model).expect("RSP2 routine");
     for k1 in 1..=nz {
@@ -298,14 +298,14 @@ pub(crate) fn run(o: &mut Oracle) {
             o,
             "rsp2_adjust_w",
             &fk("w", k1),
-            model.aux.rsp.et_rsp[k0].sqrt(),
+            model.aux.rsp.w[k0],
         );
     }
     model.save_start_values().expect("save_start_values");
     for k0 in 0..nz {
         assert_eq!(
             model.aux.rsp.w_start[k0].to_bits(),
-            model.aux.rsp.et_rsp[k0].sqrt().to_bits(),
+            model.aux.rsp.w[k0].to_bits(),
             "save_start_values w_start({k0}) mismatch"
         );
     }
