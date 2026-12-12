@@ -382,6 +382,11 @@ pub struct RspState {
     /// Initial benchmark energy $E_0$ ($\mathrm{erg}$).
     pub e0: f64,
     /// Start-of-step total energy $E_{\mathrm{start}}$ ($\mathrm{erg}$).
+    /// Upstream never sets `EDE_start` before `EDE_start = EDE_start-E0`
+    /// (`star/private/rsp_step.f90:569`), so it starts as the signalling NaN
+    /// of `-finit-real=snan` and that subtraction quiets it to
+    /// `7FFC000000000000`, as MESA 26.4.1's RSP photos record it (#1706).
+    #[serde(default = "snan")]
     pub ede_start: f64,
     /// Cumulative radiated boundary energy $E_{\mathrm{con}}$ ($\mathrm{erg}$).
     pub econ: f64,
@@ -454,7 +459,10 @@ pub struct RspState {
     #[serde(default)]
     pub done_writing_map: bool,
     /// Reference simulation time `FASE0` ($\mathrm{s}$) when map writing began (`star/private/rsp_def.f90:109`).
-    #[serde(default)]
+    /// Only map writing sets it (`star/private/rsp.f90:536`); until then it
+    /// holds the signalling NaN of `-finit-real=snan`, which MESA 26.4.1's
+    /// RSP photos record (#1706).
+    #[serde(default = "snan")]
     pub fase0: f64,
     /// `rsp_def` module scalars written to and read from photos and not
     /// otherwise kept (`star/private/rsp_def.f90:102-112`): `TE`
@@ -650,7 +658,7 @@ impl RspState {
             psurf_from_atm: 0.0,
             etot: 0.0,
             e0: 0.0,
-            ede_start: 0.0,
+            ede_start: snan(),
             econ: 0.0,
             egrv: 0.0,
             ethe: 0.0,
@@ -685,7 +693,7 @@ impl RspState {
             iwork: 0,
             writing_map: false,
             done_writing_map: false,
-            fase0: 0.0,
+            fase0: snan(),
             te: snan(),
             elsta: snan(),
             teff_rsp: snan(),
