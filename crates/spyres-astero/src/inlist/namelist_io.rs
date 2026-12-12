@@ -431,6 +431,7 @@ impl AsteroSearchControls {
         );
         let _ = writeln!(out, "   el_to_save = {}", self.el_to_save);
         let _ = writeln!(out, "   order_to_save = {}", self.order_to_save);
+        let _ = writeln!(out, "   em_to_save = {}", self.em_to_save);
         let _ = writeln!(out, "   adipls_irotkr = {}", self.adipls_irotkr);
         let _ = writeln!(out, "   adipls_nprtkr = {}", self.adipls_nprtkr);
         let _ = writeln!(out, "   adipls_igm1kr = {}", self.adipls_igm1kr);

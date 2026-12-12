@@ -35,6 +35,20 @@ pub fn fmt2(label: &str, i: i64, vals: &[f64]) -> String {
     s
 }
 
+/// Formats `2` to `8` of `include/formats`: `(a55, Ni12, 99(1pd26.16))`
+/// with `N = ints.len()`.
+#[must_use]
+pub fn fmt_ints(label: &str, ints: &[i64], vals: &[f64]) -> String {
+    let mut s = fortran_a(label, 55);
+    for &i in ints {
+        s.push_str(&fortran_i(i, 12));
+    }
+    for &v in vals {
+        s.push_str(&d26_16(v));
+    }
+    s
+}
+
 /// Fortran `Iw` output (asterisks on overflow).
 #[must_use]
 fn fortran_i(i: i64, w: usize) -> String {

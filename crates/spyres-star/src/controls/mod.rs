@@ -562,6 +562,11 @@ pub struct StarControls {
     pub use_other_eval_fp_ft: bool,
     /// Use the installed `other_eval_i_rot` hook in `set1_i_rot` (`use_other_eval_i_rot`).
     pub use_other_eval_i_rot: bool,
+    /// Call `other_remove_surface` before `do_remove_surface` in
+    /// `before_step_loop` (`use_other_remove_surface`,
+    /// `star/job/run_star_support.f90:584-594`).
+    #[serde(default)]
+    pub use_other_remove_surface: bool,
     /// Mass-weighted TDC face weights (`TDC_hydro_use_mass_interp_face_values`, `controls.defaults:6546`).
     pub tdc_hydro_use_mass_interp_face_values: bool,
     /// Start-of-step `mlt_vc_old` for the TDC eddy-viscosity `w` (`TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation`, `controls.defaults:2372`).
@@ -943,6 +948,28 @@ pub struct StarControls {
     /// Equation name for the self-test (`solver_test_partials_equ_name`, blank default; `controls.defaults:11535`).
     #[serde(default)]
     pub solver_test_partials_equ_name: String,
+    /// Copy the EOS self-test value into `solver_test_partials_val` at the
+    /// self-test cell (`solver_test_eos_partials`,
+    /// `star/private/micro.f90:351-375`).
+    #[serde(default)]
+    pub solver_test_eos_partials: bool,
+    /// Copy the opacity self-test value (`solver_test_kap_partials`,
+    /// `star/private/kap_support.f90:385-409, 475-504`).
+    #[serde(default)]
+    pub solver_test_kap_partials: bool,
+    /// Copy the network self-test value and set the self-test variable
+    /// (`solver_test_net_partials`, `star/private/net.f90:212-292`).
+    #[serde(default)]
+    pub solver_test_net_partials: bool,
+    /// `solver_test_atm_partials`: stored only; its one use is behind
+    /// `.false.` (`star/private/hydro_vars.f90:957-984`).
+    #[serde(default)]
+    pub solver_test_atm_partials: bool,
+    /// Write `write_eos_call_info` at the self-test cell
+    /// (`solver_test_partials_write_eos_call_info`,
+    /// `star/private/micro.f90:382-388`).
+    #[serde(default)]
+    pub solver_test_partials_write_eos_call_info: bool,
     /// Iteration count before reducing `min_corr_coeff` (`solver_itermin_until_reduce_min_corr_coeff`, `8` default).
     pub solver_itermin_until_reduce_min_corr_coeff: usize,
     /// Reduced `min_corr_coeff` after `solver_itermin_until_reduce_min_corr_coeff` (`solver_reduced_min_corr_coeff`, `0.1` default).

@@ -118,16 +118,10 @@ impl<'a> StageStepper<'a> {
         );
         let t0 = Instant::now();
 
-        // `star/job/run_star_support.f90:2014-2019`: positive/zero
-        // `steps_to_take_before_terminate` sets `max_model_number = model_number + steps`
-        // and MESA still enters `do_evolve_one_step` at least once (`run_star_support.f90:108-116`),
-        // stopping via `do_check_limits` with `"max_model_number"`.
-        if model.job.steps_to_take_before_terminate >= 0 {
-            model.controls.max_model_number =
-                Some(model.model_number.saturating_add(
-                    model.job.steps_to_take_before_terminate as usize,
-                ));
-        }
+        // `steps_to_take_before_terminate` set `max_model_number` in
+        // `do_star_job_controls_after` (`star/job/run_star_support.f90:
+        // 2013-2019`); MESA still enters `do_evolve_one_step` at least once
+        // (`:108-116`), stopping via `do_check_limits`.
         let cap = max_steps_cap.unwrap_or_else(|| {
             let min_job_cap = if model.job.steps_to_take_before_terminate >= 0 {
                 (model.job.steps_to_take_before_terminate as usize)
@@ -137,6 +131,9 @@ impl<'a> StageStepper<'a> {
             };
             50_000_usize.max(min_job_cap)
         });
+        // `start_run1_star` (`star/job/run_star_support.f90:167-171`): a
+        // new run starts without timing.
+        model.aux.timing = crate::state::timing::StarTiming::default();
         let init_hr = extract_history_row(model)?;
         let mut stepper = Self {
             bundle,
@@ -279,6 +276,24 @@ impl<'a> StageStepper<'a> {
             return Ok(self.stop());
         }
         model.aux.step_hist.result_reason = ResultReason::Normal;
+        // `before_step_loop` (`star/job/run_star_support.f90:527-543`).
+        let first_model_for_timing = model.job.first_model_for_timing;
+        model.aux.timing.before_step_loop_start(
+            i64::try_from(model.model_number).unwrap_or(i64::MAX),
+            first_model_for_timing,
+        );
+        // Garbage collection (`star/job/run_star_support.f90:545-561`):
+        // every `num_steps_for_garbage_collection` models upstream calls
+        // `star_do_garbage_collection`, which is `eos_shutdown` then
+        // `eos_init` (`star/private/init.f90:1218-1230`). That frees the
+        // loaded EOS table data (`eos/public/eos_def.f90:568-640`), and the
+        // tables are read again from the same files when next needed; the
+        // EOS handles and their controls stay. The values the star sees are
+        // the same, so SPYRES keeps its loaded tables and the call has no
+        // counterpart. `report_garbage_collection`, which writes the counts
+        // of loaded tables before and after, is refused as an unsupported
+        // control: those counts depend on the freeing.
+        let _ = model.job.num_steps_for_garbage_collection;
         // `s% center_ye` from the last `do_report` (`star/private/report.f90:
         // 188`), read by `before_step_loop` at `:613` after the surface,
         // fallback and center removals have changed the model.
@@ -296,9 +311,27 @@ impl<'a> StageStepper<'a> {
         if model.job.auto_extend_net {
             crate::micro::extend_net::extend_net(model, &self.bundle.case_dir)?;
         }
-        // `before_step_loop` (`star/job/run_star_support.f90:584-594`):
-        // `use_other_remove_surface` is an unsupported control (`#147`), so
-        // this is the `else` arm, `call do_remove_surface(id, s, ierr)`.
+        // `before_step_loop` (`star/job/run_star_support.f90:584-594`).
+        // On the `use_other_remove_surface` arm upstream does not check
+        // `ierr` after the cut or `do_remove_surface`; both errors are
+        // returned here (#1712).
+        if model.controls.use_other_remove_surface {
+            // `failed('other_remove_surface', ierr)` returns
+            // (`run_star_support.f90:586`).
+            let j = extras.other_remove_surface(model)?;
+            if j > 0 {
+                // `call star_remove_surface_at_cell_k(s% id, j, ierr)`
+                // (`run_star_support.f90:587-589`).
+                crate::mesh::remove_surface_cut::remove_surface_at_cell_k(
+                    model,
+                    j,
+                    Some(self.bundle.case_dir.as_path()),
+                    extras,
+                )?;
+            }
+        }
+        // `call do_remove_surface(id, s, ierr)` (`run_star_support.f90:590,
+        // 592`).
         {
             let job = model.job.clone();
             crate::init::job_init::do_remove_surface(
@@ -334,16 +367,20 @@ impl<'a> StageStepper<'a> {
             }
             let mn = i64::try_from(model.model_number).unwrap_or(i64::MAX);
             if mn % ti == 0 {
-                use spyres_kap::op_mono::fortran_write::{a55, d26_16};
                 println!(
-                    "{}{}",
-                    a55("cumulative_energy_error reset to"),
-                    d26_16(model.job.new_cumulative_energy_error)
+                    "{}",
+                    before_step_fmt1(
+                        "cumulative_energy_error reset to",
+                        &[model.job.new_cumulative_energy_error],
+                    )
                 );
             }
             model.aux.cumulative_energy_error =
                 model.job.new_cumulative_energy_error;
         }
+        // The end of `before_step_loop` (`star/job/run_star_support.f90:
+        // 642-655`).
+        model.aux.timing.before_step_loop_end();
         match extras.extras_start_step(model) {
             ExtrasDirective::Terminate(reason) => {
                 let is_set = !reason.trim().is_empty();
@@ -422,14 +459,25 @@ impl<'a> StageStepper<'a> {
                 op_split_burn,
                 true,
                 extras,
-                crate::evolve::evolve::StepChecks::RunStage,
+                crate::evolve::evolve::StepChecks::RunStage(
+                    &self.bundle.case_dir,
+                ),
             ) {
                 Ok(pair) => pair,
+                // `star_evolve_step` returned `terminate`: `step_loop` is
+                // left, `after_step_loop` runs with `result = terminate`,
+                // and `terminate_normal_evolve_loop` follows when
+                // `result_reason` is still normal
+                // (`star/job/run_star_support.f90:230-258`).
                 Err(StarError::Terminated { reason, .. }) => {
                     let is_set = !reason.trim().is_empty()
                         || model.aux.step_hist.termination_code.is_some();
                     self.set_termination_code(reason, is_set);
-                    return Ok(self.stop());
+                    return self.finish_terminated_step_loop(
+                        model,
+                        extras,
+                        logs_writer,
+                    );
                 }
                 // `prepare_to_retry` returns `terminate` once `retry_cnt`
                 // passes `retry_limit` and sets no `termination_code`
@@ -462,7 +510,11 @@ impl<'a> StageStepper<'a> {
                     if info.retry_limit_exhausted =>
                 {
                     self.set_termination_code(String::new(), false);
-                    return Ok(self.stop());
+                    return self.finish_terminated_step_loop(
+                        model,
+                        extras,
+                        logs_writer,
+                    );
                 }
                 Err(e) => return Err(e),
             };
@@ -470,10 +522,13 @@ impl<'a> StageStepper<'a> {
         self.total_newton_iterations += step_rep.iterations;
         self.total_retries += step_rep.retries;
 
+        // `after_step_loop` (`star/job/run_star_support.f90:678-687`).
+        model.aux.timing.after_step_loop_start();
         // `after_step_loop` (`star/job/run_star_support.f90:689-692`):
         // reset `cumulative_energy_error` before `rel_run_E_err` checks,
         // `extras_finish_step`, and history/profile output.
         set_cumulative_energy_error_at_step(model);
+        after_step_loop_energy_checks(model)?;
 
         let in_step_termination = model.aux.step_hist.termination_code.clone();
         // Upstream `after_step_loop` invokes `extras_finish_step` before
@@ -512,10 +567,39 @@ impl<'a> StageStepper<'a> {
             ExtrasDirective::Error(msg) => {
                 return Err(StarError::ConvergenceFailure(msg));
             }
+            // `after_step_loop` skips `star_finish_step` for any result but
+            // `keep_going`; `do_evolve_one_step` then writes three lines and
+            // ends the evolve loop with `ierr = 0`, so `after_evolve_loop`
+            // runs as for any other end (`star/job/run_star_support.f90:
+            // 740, 246-252`; `redo = 1`, `retry = 2`,
+            // `star_data/public/star_data_def.inc:18-21`).
             ExtrasDirective::Retry | ExtrasDirective::Redo => {
-                return Err(StarError::ConvergenceFailure(String::from(
-                    "extras_finish_step must return keep_going or terminate (run_star_support.f90:249)",
-                )));
+                use crate::solver::progress::{fmt1, fmt2};
+                let result = if matches!(finish_dir, ExtrasDirective::Redo) {
+                    1
+                } else {
+                    2
+                };
+                println!(
+                    "{}",
+                    fmt2(
+                        "ERROR in result value in run_star_extras: model",
+                        i64::try_from(model.model_number).unwrap_or(i64::MAX),
+                        &[],
+                    )
+                );
+                println!(
+                    "{}",
+                    fmt1(
+                        "extras_finish_step must return keep_going or terminate",
+                        &[],
+                    )
+                );
+                println!("{}", fmt2("result", result, &[]));
+                if !will_terminate {
+                    self.set_termination_code(String::new(), false);
+                }
+                return Ok(self.stop());
             }
             ExtrasDirective::Terminate(reason) => {
                 if !will_terminate {
@@ -601,8 +685,11 @@ impl<'a> StageStepper<'a> {
                 self.last_default_photo_model = Some(model.model_number);
             }
         }
-        warn_run_errors(model);
         if will_terminate {
+            // `terminate_normal_evolve_loop` ends with `do_saves`
+            // (`star/job/run_star_support.f90:254-258, 823`), inside this
+            // step and before `after_evolve_loop`.
+            self.termination_saves(model, extras, logs_writer)?;
             return Ok(self.stop());
         }
         // `adjust_tau_factor`, `do_rotation_near_zams` and `do_rotation`
@@ -614,6 +701,8 @@ impl<'a> StageStepper<'a> {
         // `call do_saves(id, ierr)` once the step returned `keep_going`
         // (`star/job/run_star_support.f90:262-263`).
         self.do_saves(model, extras, logs_writer)?;
+        // `star/job/run_star_support.f90:266-273`.
+        model.aux.timing.evolve_one_step_end();
         Ok(false)
     }
 
@@ -633,14 +722,39 @@ impl<'a> StageStepper<'a> {
         extras: &mut dyn StarExtras,
         logs_writer: Option<&mut StarLogsWriter>,
     ) -> Result<bool, StarError> {
+        self.set_termination_code(String::new(), false);
+        self.finish_terminated_step_loop(model, extras, logs_writer)
+    }
+
+    /// `step_loop` left with `result = terminate`: `after_step_loop`
+    /// (`star/job/run_star_support.f90:662-765`) resets the energy error,
+    /// checks and warns, and calls `extras_finish_step` once more with its
+    /// result discarded (`:734-737`); `star_finish_step` does not run. When
+    /// `result_reason` is still normal, `terminate_normal_evolve_loop`
+    /// (`:254-258, 768-845`) follows: `star_pick_next_timestep`, the final
+    /// profile and history row through `star_finish_step`, and the
+    /// termination saves. The termination code is set by the caller.
+    ///
+    /// # Errors
+    /// Propagates the energy check, logging and save errors.
+    fn finish_terminated_step_loop(
+        &mut self,
+        model: &mut StarModel,
+        extras: &mut dyn StarExtras,
+        mut logs_writer: Option<&mut StarLogsWriter>,
+    ) -> Result<bool, StarError> {
+        model.aux.timing.after_step_loop_start();
         set_cumulative_energy_error_at_step(model);
-        warn_run_errors(model);
+        after_step_loop_energy_checks(model)?;
         let _ = extras.extras_finish_step(model);
+        if model.aux.step_hist.result_reason != ResultReason::Normal {
+            return Ok(self.stop());
+        }
         crate::evolve::evolve::pick_next_timestep_after_terminate(
             model, extras,
         )?;
         model.aux.step_hist.need_to_update_history_now = true;
-        if let Some(lw) = logs_writer {
+        if let Some(lw) = logs_writer.as_deref_mut() {
             record_logs_step_with_extras(
                 lw,
                 model,
@@ -652,7 +766,8 @@ impl<'a> StageStepper<'a> {
             lw.update_photo_context(&mut self.photo_ctx)?;
         }
         model.doing_first_model_of_run = false;
-        self.set_termination_code(String::new(), false);
+        // `terminate_normal_evolve_loop`'s `do_saves` (`:823`).
+        self.termination_saves(model, extras, logs_writer)?;
         Ok(self.stop())
     }
 
@@ -758,6 +873,8 @@ impl<'a> StageStepper<'a> {
     pub(crate) fn termination_saves(
         &mut self,
         model: &mut StarModel,
+        extras: &mut dyn StarExtras,
+        logs_writer: Option<&mut StarLogsWriter>,
     ) -> Result<(), StarError> {
         if self.termination_saves_done
             || model.aux.step_hist.result_reason != ResultReason::Normal
@@ -765,6 +882,42 @@ impl<'a> StageStepper<'a> {
             return Ok(());
         }
         self.termination_saves_done = true;
+        // `show_retry_counts_when_terminate` and
+        // `show_timestep_limit_counts_when_terminate`, before `do_saves`
+        // (`star/job/run_star_support.f90:807-822`).
+        let show = |counts: &[usize], suffix: &str| {
+            let sh = &model.aux.step_hist;
+            for (i, &n) in counts.iter().enumerate().take(
+                crate::state::star_private_def::DT_WHY_STR.len(),
+            ) {
+                if n > 0 {
+                    let name = match sh.dt_why_str_binary.as_deref() {
+                        Some(label)
+                            if i + 1 == crate::evolve::timestep::tlim::BINARY =>
+                        {
+                            label.trim_end()
+                        }
+                        _ => crate::state::star_private_def::DT_WHY_STR[i]
+                            .trim_end(),
+                    };
+                    println!(
+                        "{}",
+                        crate::solver::progress::fmt2(
+                            &format!("{name}{suffix}"),
+                            i64::try_from(n).unwrap_or(i64::MAX),
+                            &[],
+                        )
+                    );
+                }
+            }
+            println!();
+        };
+        if model.job.show_retry_counts_when_terminate {
+            show(&model.aux.step_hist.dt_why_retry_count, " retries");
+        }
+        if model.job.show_timestep_limit_counts_when_terminate {
+            show(&model.aux.step_hist.dt_why_count, " dt limit");
+        }
         let bundle = self.bundle;
         let termination_code = self.termination_code.as_str();
         let term_opt = self.termination_code_is_set.then_some(termination_code);
@@ -788,8 +941,9 @@ impl<'a> StageStepper<'a> {
             && model.job.save_model_when_terminate)
             || is_mn(model.job.save_model_number as i64))
             && !fname.is_empty()
-            && !fname.eq_ignore_ascii_case("undefined")
         {
+            // The default name `'undefined'` is written like any other
+            // (`star/job/run_star_support.f90:1270-1273`).
             write_mod_to_path(model, &bundle.case_dir.join(&fname))?;
             println!(" model saved to {fname}");
         }
@@ -822,15 +976,14 @@ impl<'a> StageStepper<'a> {
             println!(" pulsation data saved to {fname}");
         }
         // `do_saves`' `profile_model_number` save (`star/job/
-        // run_star_support.f90:1292-1296`) at the terminating model: this
-        // path has no log writer, so it is an explicit error (#1616).
+        // run_star_support.f90:1292-1296`), as in [`Self::do_saves`].
         if is_mn(model.job.profile_model_number) {
             println!("save profile for model number{mn:>7}");
-            return Err(StarError::InvalidInput(format!(
-                "profile_model_number = {mn}: the terminate do_saves profile \
-                 save (save_profile(id, 3), star/job/run_star_support.f90:\
-                 823, 1292-1296) is not ported"
-            )));
+            if let Some(lw) = logs_writer {
+                let hdr = extras.extra_profile_header_items(model)?;
+                let cols = extras.extra_profile_columns(model)?;
+                lw.save_profile_now(model, &hdr, &cols, 3)?;
+            }
         }
 
         Ok(())
@@ -865,9 +1018,54 @@ impl<'a> StageStepper<'a> {
         stepdump_active: bool,
     ) -> Result<(StageRunReport, bool), StarError> {
         if !self.should_skip_after_evolve(stepdump_active) {
+            // `after_evolve_loop` (`star/job/run_star_support.f90:856-861`).
+            if model.aux.timing.after_evolve_loop() {
+                let net_name = model.job.net_name.clone();
+                let counts = crate::state::timing::ShowTimesCounts {
+                    nz: model.nz,
+                    nvar_total: model.layout.nvar_total,
+                    net_name: &net_name,
+                    species: model.species,
+                    total_num_solver_iterations: model
+                        .total_num_solver_iterations,
+                };
+                for line in crate::state::timing::show_times(
+                    &mut model.aux.timing,
+                    &counts,
+                ) {
+                    println!("{line}");
+                }
+            }
             // `after_evolve_loop` writes the result before
             // `extras_after_evolve` (`star/job/run_star_support.f90:865-881`).
             crate::io::terminal::write_terminated_evolution(model)?;
+            // `termination_code > 0`: `'termination code: ' //
+            // trim(termination_code_str(...))` (`:870-873`).
+            if self.termination_code_is_set {
+                let code = self.termination_code.trim();
+                if !code.is_empty() {
+                    println!("termination code: {code}");
+                }
+            }
+            // `pause_before_terminate` (`:875-878`): the line, then a
+            // list-directed `read(*,*)`. At end of input gfortran stops the
+            // program with a runtime error, so an empty standard input is an
+            // error here.
+            if model.job.pause_before_terminate {
+                println!("pause_before_terminate: hit RETURN to continue");
+                let mut line = String::new();
+                let n = std::io::stdin().read_line(&mut line).map_err(|e| {
+                    StarError::IoError(format!(
+                        "pause_before_terminate: reading standard input: {e}"
+                    ))
+                })?;
+                if n == 0 {
+                    return Err(StarError::IoError(String::from(
+                        "pause_before_terminate: end of standard input \
+                         (read(*,*) at star/job/run_star_support.f90:877)",
+                    )));
+                }
+            }
             extras.extras_after_evolve(model)?;
             crate::io::terminal::after_evolve_terminal_output(
                 model,
@@ -882,7 +1080,9 @@ impl<'a> StageStepper<'a> {
             }
         }
         if termination_saves {
-            self.termination_saves(model)?;
+            // Only a run stopped by the step cap reaches the saves here; a
+            // normal termination ran them in its step.
+            self.termination_saves(model, extras, None)?;
         }
         model.aux.step_hist.history_interval_override = None;
         let StageStepper {
@@ -956,21 +1156,55 @@ fn set_cumulative_energy_error_at_step(model: &mut StarModel) {
     }
 }
 
-/// The `rel_run_E_err` and `virial_thm_rel_err` warnings of
-/// `after_step_loop` (`star/job/run_star_support.f90:699-716`).
-fn warn_run_errors(model: &StarModel) {
+/// `before_step_loop`'s own format `1`, `(a35, 99(1pe26.16))`
+/// (`star/job/run_star_support.f90:516`): an `E` exponent letter where
+/// `include/formats` has `D`.
+fn before_step_fmt1(label: &str, vals: &[f64]) -> String {
+    use spyres_kap::op_mono::fortran_write::d26_16;
+    let mut s = format!("{label:>35}");
+    for &v in vals {
+        s.push_str(&d26_16(v).replacen('D', "E", 1));
+    }
+    s
+}
+
+/// The energy checks of `after_step_loop`
+/// (`star/job/run_star_support.f90:694-716`): a bad `total_energy_end`
+/// sets `ierr = 1`, which `failed('after_step_loop', ierr)` reports (`:241`),
+/// and the `rel_run_E_err` and `virial_thm_rel_err` warnings are format-2
+/// lines on standard output.
+///
+/// # Errors
+/// [`StarError::InvalidInput`] when `total_energy_end` is NaN or infinite.
+fn after_step_loop_energy_checks(model: &StarModel) -> Result<(), StarError> {
+    use crate::solver::progress::{fmt2, list_text_int};
+    let mn = i64::try_from(model.model_number).unwrap_or(i64::MAX);
+    if spyres_utils::is_bad(model.aux.step_hist.total_energy_end) {
+        println!("{}", list_text_int("after_step_loop ierr", 1));
+        return Err(StarError::InvalidInput(String::from(
+            "after_step_loop: total_energy_end is bad \
+             (star/job/run_star_support.f90:694-697)",
+        )));
+    }
     if let Some(rel_err) = rel_run_e_err_exceeds_warn_limit(model) {
-        eprintln!(
-            "WARNING: rel_run_E_err  {}  {:.16e}",
-            model.model_number, rel_err
-        );
+        println!("{}", fmt2("WARNING: rel_run_E_err", mn, &[rel_err]));
     }
     if let Some(rel_err) = virial_thm_rel_err_exceeds_warn_limit(model) {
-        eprintln!(
-            "WARNING: virial_thm_rel_err  {}  {:.16e}",
-            model.model_number, rel_err
+        println!(
+            "{}",
+            fmt2(
+                "WARNING: virial_thm_rel_err",
+                mn,
+                &[
+                    rel_err,
+                    model.controls.output.warn_when_large_virial_thm_rel_err,
+                    model.aux.step_hist.total_gravitational_energy_end.abs(),
+                    model.aux.step_hist.virial_thm_p_avg,
+                ],
+            )
         );
     }
+    Ok(())
 }
 
 /// `before_step_loop` from the per-step center removals to the reports
@@ -980,9 +1214,7 @@ fn warn_run_errors(model: &StarModel) {
 /// before this step's removals.
 ///
 /// # Errors
-/// Propagates the removal and flag-change errors;
-/// `change_RSP2_flag_at_model_number` reached at this model is an error,
-/// as `star_set_RSP2_flag` is not ported here (#1616).
+/// Propagates the removal and flag-change errors.
 fn before_step_loop_tail(
     model: &mut StarModel,
     extras: &mut dyn StarExtras,
@@ -991,7 +1223,6 @@ fn before_step_loop_tail(
     use crate::init::run_star_support_extra::{
         do_report_cell_for_xm, do_report_mass_not_fe56,
     };
-    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
     let v = model.job.limit_center_logp_at_each_step;
     if v > -1.0e90 {
         crate::state::star_lib_ext::star_limit_center_logp(model, v, extras)?;
@@ -1005,20 +1236,28 @@ fn before_step_loop_tail(
     let limit = model.job.center_ye_limit_for_v_flag;
     if center_ye <= limit && !model.controls.v_flag && !model.controls.u_flag {
         println!(
-            "{}{}{}",
-            a55("have reached center ye limit"),
-            d26_16(center_ye),
-            d26_16(limit)
+            "{}",
+            before_step_fmt1("have reached center ye limit", &[center_ye, limit])
         );
-        println!("{}", a55("set v_flag true"));
+        println!("{}", before_step_fmt1("set v_flag true", &[]));
         model.set_v_flag(true)?;
     }
+    // `star/job/run_star_support.f90:623-628`.
     let at = model.controls.rsp2.change_rsp2_flag_at_model_number;
     if usize::try_from(at).is_ok_and(|m| m == model.model_number) {
-        return Err(StarError::InvalidInput(format!(
-            "change_RSP2_flag_at_model_number = {at} reached: star_set_RSP2_flag \
-             (star/job/run_star_support.f90:623-628) is not ported (#1616)"
-        )));
+        use spyres_utils::fortran_format::FortranValue::{Int, Logical, Str};
+        let new_flag = model.controls.rsp2.new_rsp2_flag;
+        let line = spyres_utils::fortran_write::write_list_directed(
+            &[
+                Str("have reached model number for new_RSP2_flag"),
+                Int(i64::try_from(model.model_number).unwrap_or(i64::MAX)),
+                Logical(new_flag),
+            ],
+            false,
+        )
+        .map_err(StarError::InvalidInput)?;
+        println!("{line}");
+        crate::state::star_lib_ext::star_set_rsp2_flag(model, new_flag)?;
     }
     if model.job.report_mass_not_fe56 {
         do_report_mass_not_fe56(model);

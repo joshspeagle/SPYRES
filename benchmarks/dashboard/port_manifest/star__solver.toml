@@ -620,7 +620,7 @@ spyres_files = ["crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/
 routine_map_partial = []
 notes = "P8: Get_results (Ptot with mlt_Pturb, MLT_option none bail) and do1_mlt_eval (include_mlt_in_velocity_time_centering P/L/r with Peos_face_start saved by save_start_values, use_other_mlt_results hook with an explicit error for the null default, whose outputs are unset) are ported in hydro/vars.rs::do1_mlt_2_impl. P1 (#1616) reviewed get_gradT (init/pre_ms.rs::get_grad_t) against Get_results at k = 0 (gradL_composition_term = 0, so no thermohaline branch) and replaced the not-ported error for use_other_mlt_results with the null_other_mlt_results #169 error: SPYRES installs hooks on the loaded model, after the pre-MS build."
 [files.routine_map]
-"Get_results" = "crates/spyres-star/src/hydro/vars.rs::do1_mlt_2+eval_superad_reduction+thermohaline_xh1+tap_get_results"
+"Get_results" = "crates/spyres-star/src/hydro/vars.rs::get_results+eval_superad_reduction"
 "Get_results::set_superad_reduction" = "crates/spyres-star/src/hydro/vars.rs::eval_superad_reduction"
 "check_if_must_fall_back_to_MLT" = "crates/spyres-star/src/hydro/vars.rs::do1_mlt_2"
 "do1_mlt_eval" = "crates/spyres-star/src/hydro/vars.rs::do1_mlt_2+face_dv_and_energy+thermohaline_xh1+starspot_tweak_gradr+tap_get_results"

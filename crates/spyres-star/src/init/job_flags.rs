@@ -19,11 +19,11 @@
 //! `set_u_flag` work on `xh` itself ([`StarModel::set_v_flag`],
 //! [`StarModel::set_u_flag`]); `xh` is packed from the arrays first.
 //!
-//! `change_j_rot_flag`, `use_w_div_wc_flag_with_rotation` and
+//! The `j_rot_flag` controls (`change_j_rot_flag`, `change_initial_j_rot_flag`,
+//! `new_j_rot_flag`) and `use_w_div_wc_flag_with_rotation` /
 //! `use_j_rot_flag_with_rotation` are development controls
-//! (`star/defaults/star_job_dev.defaults:67-95`) that SPYRES does not read,
-//! so an inlist that sets them is rejected (`#147`); their defaults are
-//! `.false.`, which these routines reproduce.
+//! (`star/defaults/star_job_dev.defaults:67-95`), read as upstream reads them
+//! (`star/job/run_star_support.f90:2112-2116`, `star/private/set_flags.f90:774-782`).
 
 use crate::controls::StarError;
 use crate::state::model::StarModel;

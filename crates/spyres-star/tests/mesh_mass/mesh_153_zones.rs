@@ -177,10 +177,14 @@ fn test_do_adjust_mesh_resets_cgrav_to_standard_cgrav_on_merge_and_split() {
     assert!((sum_dq - 1.0).abs() < 1.0e-14);
 }
 
-/// Verify `do_prune_mesh_surface` shifts `cgrav` and `aux.mass_correction`
-/// for kept zones and updates `m_grav` using `use_mass_corrections`.
+/// `do_prune_mesh_surface` shifts only upstream's arrays: `lnT`, `D_mix` and
+/// `mlt_vc` always (`star/private/mesh_adjust.f90:594-596`). `cgrav` and
+/// `mass_correction` are not among them, so they keep their first `nz`
+/// values, as `resize_star_info_arrays` leaves them
+/// (`star/private/remove_shells.f90:1073`), until `finish_load_model`'s
+/// `set_vars` sets them again.
 #[test]
-fn test_do_prune_mesh_surface_shifts_cgrav_and_mass_correction() {
+fn test_do_prune_mesh_surface_shifts_upstream_arrays_and_keeps_cgrav_prefix() {
     let mut model = solar_zams_model(1.0);
     let nz_old = model.nz;
     let skip = 5_usize;
@@ -189,9 +193,12 @@ fn test_do_prune_mesh_surface_shifts_cgrav_and_mass_correction() {
     for k in 0..nz_old {
         model.cgrav[k] = STANDARD_CGRAV * (1.0 + 1.0e-3 * (k as f64));
         model.aux.mass_correction[k] = 1.0 + 1.0e-4 * (k as f64);
+        model.mlt_vc[k] = 1.0e3 * (1.0 + k as f64);
     }
     let old_cgrav = model.cgrav.clone();
     let old_mc = model.aux.mass_correction.clone();
+    let old_lnt = model.ln_t.clone();
+    let old_vc = model.mlt_vc.clone();
 
     do_prune_mesh_surface(&mut model, nz_new).expect("prune surface");
     assert_eq!(model.nz, nz_new);
@@ -199,11 +206,13 @@ fn test_do_prune_mesh_surface_shifts_cgrav_and_mass_correction() {
     assert_eq!(model.aux.mass_correction.len(), nz_new);
 
     for k in 0..nz_new {
-        assert_eq!(model.cgrav[k].to_bits(), old_cgrav[k + skip].to_bits());
+        assert_eq!(model.cgrav[k].to_bits(), old_cgrav[k].to_bits());
         assert_eq!(
             model.aux.mass_correction[k].to_bits(),
-            old_mc[k + skip].to_bits()
+            old_mc[k].to_bits()
         );
+        assert_eq!(model.ln_t[k].to_bits(), old_lnt[k + skip].to_bits());
+        assert_eq!(model.mlt_vc[k].to_bits(), old_vc[k + skip].to_bits());
     }
     let exp_mg_inner = model.m_center
         + model.dm[nz_new - 1] * model.aux.mass_correction[nz_new - 1];

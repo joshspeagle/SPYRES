@@ -60,6 +60,91 @@ pub fn build_rate_factors(
     Ok(factors)
 }
 
+/// `set_rate_factors` (`star/job/run_star_support.f90:1476-1527`), which
+/// `set_net` calls twice, once inside `net_tables` (`star/private/net.f90:729`)
+/// and once after `set_chem_names` (`:670`). It stores the factors for the
+/// star's current net definition, so later net evaluations read them as
+/// upstream reads `s% rate_factors`, and writes the `set special rate factor
+/// for` lines (list-directed, `:1520-1522`). A reaction absent from the net
+/// prints `Failed to find reaction_for_special_factor` (`:1513-1515`), and
+/// after the loop `mesa_error` stops the run (`:1525`).
+///
+/// # Errors
+/// [`StarError::InvalidInput`] when a named reaction is not in the net.
+pub fn set_rate_factors(
+    model: &mut StarModel,
+    net_info: &NetGeneralInfo,
+) -> Result<(), StarError> {
+    // `s% rate_factors(:) = 1` (`:1493`).
+    let mut factors = vec![1.0_f64; net_info.num_reactions];
+    let job = &model.job;
+    let skip = job.num_special_rate_factors == 0
+        || ((job.change_initial_net || job.change_net)
+            && job.new_net_name.trim_end() != job.net_name.trim_end());
+    let mut missing = Vec::new();
+    if !skip {
+        for i in 0..job.num_special_rate_factors {
+            let name = job
+                .reaction_for_special_factor
+                .get(i)
+                .map_or("", |s| s.trim());
+            if name.is_empty() {
+                continue;
+            }
+            let fac = job.special_rate_factor.get(i).copied().unwrap_or(1.0);
+            // `j = net_reaction_ptr(rates_reaction_id(name))`, `0` when the
+            // reaction is unknown or not in the net (`:1509-1511`).
+            let j = net_info.reaction_index_by_name(name).unwrap_or(0);
+            let line = |text: &str| {
+                format!(
+                    "{}{}",
+                    crate::solver::progress::list_text_int(
+                        &format!("{text}{name}"),
+                        i64::try_from(j).unwrap_or(i64::MAX),
+                    ),
+                    spyres_mtx::fortran_io::list_directed_real(fac)
+                )
+            };
+            if j == 0 {
+                println!("{}", line("Failed to find reaction_for_special_factor "));
+                missing.push(name.to_string());
+                continue;
+            }
+            factors[j - 1] = fac;
+            println!("{}", line("set special rate factor for "));
+        }
+    }
+    model.aux.rate_factors = Some((model.net_definition, factors));
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        // `if (error) call mesa_error(__FILE__,__LINE__)` (`:1525`).
+        Err(StarError::InvalidInput(format!(
+            "reaction_for_special_factor not found in active network '{}': {} \
+             (star/job/run_star_support.f90:1512-1518,1525)",
+            model.job.net_name,
+            missing.join(", ")
+        )))
+    }
+}
+
+/// The `s% rate_factors` that [`set_rate_factors`] stored for the star's
+/// current net definition. A star made without a `set_net` (direct library
+/// use) has none stored; its factors are built from the same `&star_job`
+/// controls by [`build_rate_factors`].
+///
+/// # Errors
+/// Propagates [`build_rate_factors`] errors.
+pub fn current_rate_factors(
+    model: &StarModel,
+    net_info: &NetGeneralInfo,
+) -> Result<Vec<f64>, StarError> {
+    match &model.aux.rate_factors {
+        Some((def, f)) if *def == model.net_definition => Ok(f.clone()),
+        _ => build_rate_factors(&model.job, net_info),
+    }
+}
+
 pub(crate) fn scale_eps_nuc_categories(
     raw_cats: &[f64; NUM_CATEGORIES],
     eps_val: f64,
@@ -333,6 +418,24 @@ fn do_net_inner_with_raw(
     model: &mut StarModel,
     net_info: &NetGeneralInfo,
     skip_jacobian: bool,
+    raw: Option<(&mut Vec<f64>, &mut Vec<f64>)>,
+) -> Result<(), StarError> {
+    // `start_time` / `update_time(..., s% time_nonburn_net)` (`star/private/net.f90:103, 125`).
+    let timing_start = model.aux.timing.start_time();
+    let timed = do_net_inner_with_raw_timed_body(model, net_info, skip_jacobian, raw);
+    model.aux.timing.update_time(
+        timing_start,
+        crate::state::timing::TimeBucket::NonburnNet,
+    );
+    timed
+}
+
+/// The body of [`do_net_inner_with_raw`], between its timers.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn do_net_inner_with_raw_timed_body(
+    model: &mut StarModel,
+    net_info: &NetGeneralInfo,
+    skip_jacobian: bool,
     mut raw: Option<(&mut Vec<f64>, &mut Vec<f64>)>,
 ) -> Result<(), StarError> {
     let nz = model.nz;
@@ -404,7 +507,7 @@ fn do_net_inner_with_raw(
     // (`star/other/other_net_get.f90:30-86`, `init.f90:628`); no other
     // `other_net_get` can be installed here, so the evaluation below is it.
 
-    let rate_factors = build_rate_factors(&model.job, net_info)?;
+    let rate_factors = current_rate_factors(model, net_info)?;
     let use_3a_fl87 = model.job.use_3a_fl87;
     let use_suzuki = model.job.use_suzuki_weak_rates;
     let weak_rate_factor = model.controls.weak_rate_factor;
@@ -420,6 +523,39 @@ fn do_net_inner_with_raw(
     let stop_for_bad_nums = model.controls.stop_for_bad_nums;
     let report_ierr = model.controls.output.report_ierr;
     let unknown_screening = unknown_screening_mode(model).map(String::from);
+    // `star/private/net.f90:212-225`: with `solver_test_net_partials`, every
+    // cell that reaches `net_get` sets `s% solver_test_partials_var` and
+    // `s% solver_test_partials_dx_sink` (the same for every cell) and
+    // `net_test_partials_i`; the self-test cell is evaluated per call here
+    // (#1713).
+    let test_net = model.controls.solver_test_net_partials;
+    let (test_var, test_dx_sink, test_i) = if test_net {
+        let (vars, _) =
+            crate::state::star_utils_ext::model_var_and_equ_names(model);
+        let nvar_hydro = vars.len() as i64 - species as i64;
+        let look = |name: &str| -> i64 {
+            let name = name.trim_end();
+            vars.iter()
+                .position(|n| n.trim_end() == name)
+                .map_or(0, |i| i as i64 + 1)
+        };
+        let i_var = look(&model.controls.solver_test_partials_var_name);
+        let i_var_sink = look(&model.controls.solver_test_partials_sink_name);
+        let dx_sink = if i_var > nvar_hydro {
+            i_var_sink - nvar_hydro
+        } else {
+            0
+        };
+        (i_var, dx_sink, i_var - nvar_hydro)
+    } else {
+        (0, 0, 0)
+    };
+    let test_k0 = (0..nz).find(|&k| {
+        test_net && crate::solver::test_partials::is_test_partials_cell(model, k)
+    });
+    let test_reached = std::sync::atomic::AtomicBool::new(false);
+    let test_value: std::sync::Mutex<Option<Result<(f64, f64), String>>> =
+        std::sync::Mutex::new(None);
 
     let catalog = NuclideCatalog::builtin_ref();
     let aion: Vec<f64> = net_info
@@ -521,6 +657,9 @@ fn do_net_inner_with_raw(
         let rho_k = rho_slice[k];
         let log_rho = lnd_slice[k] / LN10;
         let xa_k = &xa_slice[k * species..(k + 1) * species];
+        if test_net {
+            test_reached.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
 
         let mut stack_dydt = [[Quad::ZERO; NUM_RVS]; 128];
         let mut heap_dydt = Vec::new();
@@ -568,6 +707,47 @@ fn do_net_inner_with_raw(
                          #1700)"
                     ))
                 })?;
+
+            if test_k0 == Some(k) {
+                // `net_test_partials` in `net_get`
+                // (`net/private/net_eval.f90:222-230, 291-299`).
+                let v = if net_info.doing_approx21 {
+                    let d = match w.outputs() {
+                        NetWorkOutputs::DirectCgs { d_eps_nuc_dx, .. } => {
+                            usize::try_from(test_i)
+                                .ok()
+                                .filter(|&i| i >= 1 && i <= species)
+                                .map(|i| d_eps_nuc_dx[i - 1])
+                        }
+                        NetWorkOutputs::Molar { .. } => None,
+                    };
+                    if net_info.add_co56_to_approx21 {
+                        println!(" net: eval_net_approx21_plus_co56");
+                    } else {
+                        println!(" net: eval_net_approx21");
+                    }
+                    d.map(|d| (raw_eps, d)).ok_or_else(|| {
+                        format!(
+                            "d_eps_nuc_dx({test_i}) lies outside the \
+                             {species} species (net/private/net_eval.f90:224)"
+                        )
+                    })
+                } else {
+                    let v = net_info
+                        .reaction_index_by_name("rn14_to_c12")
+                        .map(|i| w.screened_rate[i - 1] / w.raw_rate[i - 1]);
+                    println!(" net_test_partials");
+                    v.map(|v| (v, 0.0)).ok_or_else(|| {
+                        String::from(
+                            "net_reaction(irn14_to_c12) is 0: this net has \
+                             no rn14_to_c12 (net/private/net_eval.f90:294-296)",
+                        )
+                    })
+                };
+                if let Ok(mut g) = test_value.lock() {
+                    *g = Some(v);
+                }
+            }
 
             if is_bad(raw_eps) {
                 // `ierr = -1` and, with `report_ierr`, the list-directed
@@ -868,5 +1048,21 @@ fn do_net_inner_with_raw(
         .enumerate()
         .try_for_each(|(k, (a, b, c, d, e, f, g, h, i, j, (rd, rt), r))| {
             cell(k, a, b, c, d, e, f, g, h, i, j, rd, rt, r)
-        })
+        })?;
+    if test_reached.into_inner() {
+        model.aux.solver_test_partials_var = test_var;
+        model.aux.solver_test_partials_dx_sink = test_dx_sink;
+    }
+    // `star/private/net.f90:289-292`: copy the network's value.
+    if let Some(v) = test_value.into_inner().ok().flatten() {
+        let (val, dval) = v.map_err(|msg| {
+            StarError::InvalidInput(format!(
+                "solver_test_net_partials: {msg}; upstream reads outside the \
+                 array here, so there is no defined value to reproduce (#169)"
+            ))
+        })?;
+        model.aux.solver_test_partials_val = val;
+        model.aux.solver_test_partials_dval_dx = dval;
+    }
+    Ok(())
 }

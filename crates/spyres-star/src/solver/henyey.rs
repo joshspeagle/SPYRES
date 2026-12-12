@@ -1245,34 +1245,42 @@ fn solve_henyey_step_body(
         if prog.dbg_msg {
             prog.b = Some(sys.equ.iter().map(|&r| -r).collect());
         }
-        let mut soln =
-            match solve_linear_henyey_system(model, &sys, &mut rhs_buf) {
-                Ok(v) => v,
-                Err(LinearSolveFail::Fatal(e)) => {
-                    model.aux.doing_struct_burn_mix = saved_doing_sbm;
-                    model.xa_sub_xa_start.clear();
-                    return Err(e);
+        // `start_time` / `update_time(..., s% time_solver_matrix)` around
+        // `factor_mtx` and `solve_mtx` (`star/private/star_solver.f90:
+        // 1005-1041`).
+        let timing_start = model.aux.timing.start_time();
+        let solved = solve_linear_henyey_system(model, &sys, &mut rhs_buf);
+        model.aux.timing.update_time(
+            timing_start,
+            crate::state::timing::TimeBucket::SolverMatrix,
+        );
+        let mut soln = match solved {
+            Ok(v) => v,
+            Err(LinearSolveFail::Fatal(e)) => {
+                model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                model.xa_sub_xa_start.clear();
+                return Err(e);
+            }
+            Err(LinearSolveFail::BadMatrix { info, detail }) => {
+                // `star_solver.f90:347`: `write(err_msg, '(a, i5, 3x, a)') 'info', ierr, 'bad_matrix'`
+                let oops_msg =
+                    oops(model, &format!("info{info:>5}   bad_matrix"));
+                // `solve_equ` leaves the factor's `info` in `ierr`
+                // (`star/private/star_solver.f90:346-350, 1037-1066`).
+                model.aux.solver_ierr = Some(
+                    i32::try_from(info)
+                        .map_or(SolverIerr::Unknown, SolverIerr::Known),
+                );
+                // `b(1:nvar,1:nz) = 0d0` after a failed solve
+                // (`star/private/star_solver.f90:1040-1043`).
+                if prog.dbg_msg {
+                    prog.b = Some(vec![0.0; sys.equ.len()]);
                 }
-                Err(LinearSolveFail::BadMatrix { info, detail }) => {
-                    // `star_solver.f90:347`: `write(err_msg, '(a, i5, 3x, a)') 'info', ierr, 'bad_matrix'`
-                    let oops_msg =
-                        oops(model, &format!("info{info:>5}   bad_matrix"));
-                    // `solve_equ` leaves the factor's `info` in `ierr`
-                    // (`star/private/star_solver.f90:346-350, 1037-1066`).
-                    model.aux.solver_ierr = Some(
-                        i32::try_from(info)
-                            .map_or(SolverIerr::Unknown, SolverIerr::Known),
-                    );
-                    // `b(1:nvar,1:nz) = 0d0` after a failed solve
-                    // (`star/private/star_solver.f90:1040-1043`).
-                    if prog.dbg_msg {
-                        prog.b = Some(vec![0.0; sys.equ.len()]);
-                    }
-                    write_msg!(Some(&sys.equ), &oops_msg);
-                    failure_detail = format!("{oops_msg} ({detail})");
-                    break;
-                }
-            };
+                write_msg!(Some(&sys.equ), &oops_msg);
+                failure_detail = format!("{oops_msg} ({detail})");
+                break;
+            }
+        };
 
         // `star/private/star_solver.f90:359-364`.
         let sb = match size_b(

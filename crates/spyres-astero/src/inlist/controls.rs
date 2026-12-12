@@ -370,6 +370,11 @@ pub struct AsteroSearchControls {
     pub el_to_save: i32,
     /// Radial order $n_{pg}$ of mode eigenfunction to save (`order_to_save`).
     pub order_to_save: i32,
+    /// Azimuthal order $m$ of the mode to save (`em_to_save`): in the
+    /// namelist (`astero/public/astero_def.f90:251, 398`), default `-1` from
+    /// its declaration (it has no `astero_search.defaults` entry); no
+    /// upstream routine reads it, and the namelist write prints it.
+    pub em_to_save: i32,
     /// ADIPLS rotational kernel control (`adipls_irotkr`).
     pub adipls_irotkr: i32,
     /// ADIPLS rotational kernel print point count (`adipls_nprtkr`).
@@ -541,6 +546,7 @@ impl Default for AsteroSearchControls {
             save_mode_filename: String::new(),
             el_to_save: 0,
             order_to_save: 0,
+            em_to_save: -1,
             adipls_irotkr: 0,
             adipls_nprtkr: 0,
             adipls_igm1kr: 0,

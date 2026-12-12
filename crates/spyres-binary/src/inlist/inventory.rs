@@ -15,7 +15,9 @@ use spyres_star::{
     supported_star_control_inventory, SectionControls, StarError,
 };
 
-/// Supported `&binary_job` keys.
+/// Supported `&binary_job` keys. The include keys `read_extra_binary_job_inlist`
+/// and `extra_binary_job_inlist_name` are consumed by the inlist reader
+/// (`binary/private/binary_job_ctrls_io.f90:128-139`).
 pub const BINARY_JOB_SUPPORTED: &[&str] = &[
     "binary_history_columns_file",
     "change_ignore_rlof_flag",
@@ -33,6 +35,7 @@ pub const BINARY_JOB_SUPPORTED: &[&str] = &[
     "change_point_mass_i",
     "change_separation_eccentricity",
     "evolve_both_stars",
+    "extra_binary_job_inlist_name",
     "inlist_names",
     "log_lnuc_div_l_for_relax_primary_to_th_eq",
     "max_steps_for_relax_primary_to_th_eq",
@@ -46,6 +49,7 @@ pub const BINARY_JOB_SUPPORTED: &[&str] = &[
     "new_point_mass_i",
     "new_separation",
     "no_history_during_relax_primary_to_th_eq",
+    "read_extra_binary_job_inlist",
     "relax_primary_to_th_eq",
     "reset_age_for_relax_primary_to_th_eq",
     "tsync_for_relax_primary_to_th_eq",
@@ -78,7 +82,15 @@ pub const BINARY_CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
     "write_header_frequency",
 ];
 
-/// Supported `&binary_controls` keys.
+/// Supported `&binary_controls` keys. The include keys
+/// `read_extra_binary_controls_inlist` and `extra_binary_controls_inlist_name`
+/// are consumed by the inlist reader
+/// (`binary/private/binary_ctrls_io.f90:317-328`).
+///
+/// `use_other_e2` is not listed: it has a default
+/// (`binary/defaults/binary_controls.defaults:1514`) but is not in the
+/// `&binary_controls` namelist group, so an inlist that sets it fails
+/// upstream's namelist read; SPYRES refuses it (#1711).
 pub const BINARY_CONTROLS_SUPPORTED: &[&str] = &[
     "accretion_powered_irradiation",
     "accretor_overflow_terminate",
@@ -122,6 +134,7 @@ pub const BINARY_CONTROLS_SUPPORTED: &[&str] = &[
     "do_wind_mass_transfer_2",
     "dt_reduction_factor_for_j",
     "dt_softening_factor",
+    "extra_binary_controls_inlist_name",
     "f_sync_switch_from_rot_defor",
     "f_sync_switch_lim",
     "f_sync_switch_width",
@@ -196,6 +209,7 @@ pub const BINARY_CONTROLS_SUPPORTED: &[&str] = &[
     "photo_digits",
     "photo_directory",
     "photo_interval",
+    "read_extra_binary_controls_inlist",
     "report_rlo_solver_progress",
     "roche_min_mdot",
     "solver_type",

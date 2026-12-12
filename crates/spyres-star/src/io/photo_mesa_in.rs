@@ -18,7 +18,6 @@ use std::path::Path;
 use spyres_utils::fortran_unformatted::RecordReader;
 
 use crate::controls::{StarControls, StarError, StarJobControls, VarLayout};
-use crate::io::model_io::SET_TO_THIS_TSURF_FACTOR;
 use crate::io::photo_mesa::{MesaStarPhoto, FLAG_RSP, STAR_DEF_VERSION};
 use crate::io::photo_mesa_build::{
     mesa_var_indices, MesaPhotoContext, PhotoHistoryInfo,
@@ -191,7 +190,7 @@ pub fn read_star_photo(
     // `star/private/photo_in.f90:101-106`.
     if force_tsurf > 0.0
         && m.controls.misc.tsurf_factor != force_tsurf
-        && m.controls.misc.tsurf_factor != SET_TO_THIS_TSURF_FACTOR
+        && m.controls.misc.tsurf_factor != m.job.set_to_this_tsurf_factor
     {
         m.controls.misc.tsurf_factor = force_tsurf;
         write_formats_1(

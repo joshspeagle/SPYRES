@@ -71,9 +71,6 @@ use spyres_star::state::star_lib_ext::{
     star_zones, uniform_mix_envelope_down_to_t, uniform_mix_section,
     write_star_job, write_star_job_id,
 };
-use spyres_star::state::star_lib_relax::{
-    OpacityFactorState, TsurfFactorState,
-};
 use spyres_star::state::star_lib_tdc::JRotFlagState;
 use spyres_star::state::star_other_a::{
     default_other_adjust_mlt_gradt_fraction,
@@ -1653,26 +1650,22 @@ fn verify_star_lib(t: &mut OracleTable, m: &mut StarModel, work_dir: &Path) {
         )
         .is_ok(),
     );
-    let mut op_st = OpacityFactorState::default();
     t.assert_ierr_ok(
         "sl_rlx_opfac",
         "ierr",
         star_relax_opacity_factor(
             m,
-            &mut op_st,
             m.controls.opacity_factor,
             0.1,
             &mut extras,
         )
         .is_ok(),
     );
-    let mut ts_st = TsurfFactorState::default();
-    let ts_target = ts_st.tsurf_factor;
+    let ts_target = m.controls.misc.tsurf_factor;
     t.assert_ierr_ok(
         "sl_rlx_tsurf",
         "ierr",
-        star_relax_tsurf_factor(m, &mut ts_st, ts_target, 0.1, &mut extras)
-            .is_ok(),
+        star_relax_tsurf_factor(m, ts_target, 0.1, &mut extras).is_ok(),
     );
     t.assert_ierr_ok(
         "sl_rlx_mdot",

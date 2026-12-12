@@ -149,6 +149,26 @@ pub struct StarJobControls {
     pub save_photo_number: isize,
     /// Whether to export pulsation data on termination (`save_pulse_data_when_terminate`).
     pub save_pulse_data_when_terminate: bool,
+    /// Write the per-limit retry counts at a normal termination
+    /// (`show_retry_counts_when_terminate`, `.true.` default,
+    /// `star/job/run_star_support.f90:807-814`).
+    #[serde(default = "default_true")]
+    pub show_retry_counts_when_terminate: bool,
+    /// Write the per-limit timestep-limit counts at a normal termination
+    /// (`show_timestep_limit_counts_when_terminate`, `.true.` default,
+    /// `star/job/run_star_support.f90:815-822`).
+    #[serde(default = "default_true")]
+    pub show_timestep_limit_counts_when_terminate: bool,
+    /// Write `do_show_log_description` before the model is loaded
+    /// (`show_log_description_at_start`, `.true.` default,
+    /// `star/job/run_star_support.f90:444-448`).
+    #[serde(default = "default_true")]
+    pub show_log_description_at_start: bool,
+    /// Wait for a line on standard input after the termination lines
+    /// (`pause_before_terminate`, `.false.` default,
+    /// `star/job/run_star_support.f90:875-878`).
+    #[serde(default)]
+    pub pause_before_terminate: bool,
     /// Output pulsation filename on termination (`save_pulse_data_filename`).
     pub save_pulse_data_filename: String,
     /// Pulsation export format (`"GYRE"`, `"FGONG"`, `"OSC"`).
@@ -1368,6 +1388,122 @@ pub struct StarJobControls {
     /// (`star/public/star_lib.f90:155-171`).
     #[serde(default)]
     pub misc: crate::controls::star_job_misc::StarJobMisc,
+    /// `set_Tsurf_factor` (`star/defaults/star_job.defaults:1381`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default)]
+    pub set_tsurf_factor: bool,
+    /// `set_initial_Tsurf_factor` (`star/defaults/star_job.defaults:1382`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default)]
+    pub set_initial_tsurf_factor: bool,
+    /// `set_to_this_Tsurf_factor` (`star/defaults/star_job.defaults:1380`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default = "default_set_to_this_tsurf_factor")]
+    pub set_to_this_tsurf_factor: f64,
+    /// `relax_Tsurf_factor` (`star/defaults/star_job.defaults:1365`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default)]
+    pub relax_tsurf_factor: bool,
+    /// `relax_initial_Tsurf_factor` (`star/defaults/star_job.defaults:1366`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default)]
+    pub relax_initial_tsurf_factor: bool,
+    /// `relax_to_this_Tsurf_factor` (`star/defaults/star_job.defaults:1363`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default = "default_relax_to_this_tsurf_factor")]
+    pub relax_to_this_tsurf_factor: f64,
+    /// `dlogTsurf_factor` (`star/defaults/star_job.defaults:1364`; read by
+    /// `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`).
+    #[serde(default = "default_dlogtsurf_factor")]
+    pub dlogtsurf_factor: f64,
+    /// `T9_weaklib_full_off` (`star/defaults/star_job.defaults:2634`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2027-2049`, into the `rates_def` blend globals).
+    #[serde(default = "default_t9_weaklib_full_off")]
+    pub t9_weaklib_full_off: f64,
+    /// `T9_weaklib_full_on` (`star/defaults/star_job.defaults:2635`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2027-2049`, into the `rates_def` blend globals).
+    #[serde(default = "default_t9_weaklib_full_on")]
+    pub t9_weaklib_full_on: f64,
+    /// `weaklib_blend_hi_Z` (`star/defaults/star_job.defaults:2648`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2027-2049`, into the `rates_def` blend globals).
+    #[serde(default = "default_weaklib_blend_hi_z")]
+    pub weaklib_blend_hi_z: i64,
+    /// `T9_weaklib_full_off_hi_Z` (`star/defaults/star_job.defaults:2663`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2027-2049`, into the `rates_def` blend globals).
+    #[serde(default = "default_t9_weaklib_full_off_hi_z")]
+    pub t9_weaklib_full_off_hi_z: f64,
+    /// `T9_weaklib_full_on_hi_Z` (`star/defaults/star_job.defaults:2664`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2027-2049`, into the `rates_def` blend globals).
+    #[serde(default = "default_t9_weaklib_full_on_hi_z")]
+    pub t9_weaklib_full_on_hi_z: f64,
+    /// `set_max_dt_to_frac_lifetime` (`star/defaults/star_job.defaults:2908`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2660-2670`).
+    #[serde(default)]
+    pub set_max_dt_to_frac_lifetime: bool,
+    /// `max_frac_of_lifetime_per_step` (`star/defaults/star_job.defaults:2909`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2660-2670`).
+    #[serde(default = "default_max_frac_of_lifetime_per_step")]
+    pub max_frac_of_lifetime_per_step: f64,
+    /// `report_retries` (`star/defaults/star_job.defaults:333`; read by
+    /// the step loop of `run1_star`, `star/job/run_star_support.f90:219-222`).
+    #[serde(default)]
+    pub report_retries: bool,
+    /// `first_model_for_timing` (`star/defaults/star_job.defaults:2891`; read by
+    /// `before_step_loop` and `do_star_job_controls_after`, `star/job/run_star_support.f90:527-543, 2021-2025, 2195-2196`).
+    #[serde(default = "default_first_model_for_timing")]
+    pub first_model_for_timing: i64,
+    /// `steps_before_start_timing` (`star/defaults/star_job.defaults:2892`; read by
+    /// `before_step_loop` and `do_star_job_controls_after`, `star/job/run_star_support.f90:527-543, 2021-2025, 2195-2196`).
+    #[serde(default = "default_steps_before_start_timing")]
+    pub steps_before_start_timing: i64,
+    /// `num_steps_for_garbage_collection` (`star/defaults/star_job.defaults:2934`; read by
+    /// `before_step_loop`, `star/job/run_star_support.f90:545-561`; a no-op in SPYRES (see `StageStepper::step`)).
+    #[serde(default = "default_num_steps_for_garbage_collection")]
+    pub num_steps_for_garbage_collection: i64,
+    /// `list_net_reactions` (`star/defaults/star_job.defaults:152`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`)).
+    #[serde(default)]
+    pub list_net_reactions: bool,
+    /// `show_net_reactions_info` (`star/defaults/star_job.defaults:142`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`)).
+    #[serde(default)]
+    pub show_net_reactions_info: bool,
+    /// `show_net_species_info` (`star/defaults/star_job.defaults:132`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`)).
+    #[serde(default)]
+    pub show_net_species_info: bool,
+    /// `show_eqns_and_vars_names` (`star/defaults/star_job.defaults:162`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`)).
+    #[serde(default)]
+    pub show_eqns_and_vars_names: bool,
+    /// `do_special_test` (`star/defaults/star_job.defaults:3011`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`)).
+    #[serde(default)]
+    pub do_special_test: bool,
+    /// `relax_angular_momentum_filename` (`star/defaults/star_job.defaults:1087`; read by
+    /// `do_relax_initial_angular_momentum`, `star/job/run_star_support.f90:2857-2884`).
+    #[serde(default = "default_relax_angular_momentum_filename")]
+    pub relax_angular_momentum_filename: String,
+    /// `remove_fe_core` (`star/defaults/star_job.defaults:2126`; read by
+    /// `do_remove_center`, `star/job/run_star_support.f90:3194-3204`).
+    #[serde(default)]
+    pub remove_fe_core: bool,
+    /// `remove_initial_fe_core` (`star/defaults/star_job.defaults:2125`; read by
+    /// `do_remove_center`, `star/job/run_star_support.f90:3194-3204`).
+    #[serde(default)]
+    pub remove_initial_fe_core: bool,
+    /// `change_small_net` (`star/defaults/star_job.defaults:2685`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:1918-1925`).
+    #[serde(default)]
+    pub change_small_net: bool,
+    /// `change_initial_small_net` (`star/defaults/star_job.defaults:2687`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:1918-1925`).
+    #[serde(default)]
+    pub change_initial_small_net: bool,
+    /// `new_small_net_name` (`star/defaults/star_job.defaults:2686`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:1918-1925`).
+    #[serde(default = "default_new_small_net_name")]
+    pub new_small_net_name: String,
 }
 
 impl StarJobControls {
@@ -1436,6 +1572,10 @@ impl Default for StarJobControls {
             save_photo_filename: String::new(),
             save_photo_number: -1,
             save_pulse_data_when_terminate: false,
+            show_retry_counts_when_terminate: true,
+            show_timestep_limit_counts_when_terminate: true,
+            show_log_description_at_start: true,
+            pause_before_terminate: false,
             save_pulse_data_filename: String::from("undefined"),
             pulse_data_format: String::from("FGONG"),
             save_stella_data_when_terminate: false,
@@ -1783,9 +1923,94 @@ impl Default for StarJobControls {
             write_profile_when_terminate: false,
             filename_for_profile_when_terminate: String::new(),
             profile_starting_model: false,
+            set_tsurf_factor: false,
+            set_initial_tsurf_factor: false,
+            set_to_this_tsurf_factor: -1.0,
+            relax_tsurf_factor: false,
+            relax_initial_tsurf_factor: false,
+            relax_to_this_tsurf_factor: -1.0,
+            dlogtsurf_factor: 0.1e0,
+            t9_weaklib_full_off: 0.01e0,
+            t9_weaklib_full_on: 0.02e0,
+            weaklib_blend_hi_z: 26,
+            t9_weaklib_full_off_hi_z: 0.063e0,
+            t9_weaklib_full_on_hi_z: 0.073e0,
+            set_max_dt_to_frac_lifetime: false,
+            max_frac_of_lifetime_per_step: -1.0,
+            report_retries: false,
+            first_model_for_timing: -1,
+            steps_before_start_timing: -1,
+            num_steps_for_garbage_collection: 0,
+            list_net_reactions: false,
+            show_net_reactions_info: false,
+            show_net_species_info: false,
+            show_eqns_and_vars_names: false,
+            do_special_test: false,
+            relax_angular_momentum_filename: String::new(),
+            remove_fe_core: false,
+            remove_initial_fe_core: false,
+            change_small_net: false,
+            change_initial_small_net: false,
+            new_small_net_name: String::new(),
             misc: crate::controls::star_job_misc::StarJobMisc::default(),
         }
     }
+}
+
+fn default_new_small_net_name() -> String {
+    String::new()
+}
+
+fn default_relax_angular_momentum_filename() -> String {
+    String::new()
+}
+
+const fn default_num_steps_for_garbage_collection() -> i64 {
+    0
+}
+
+const fn default_first_model_for_timing() -> i64 {
+    -1
+}
+
+const fn default_steps_before_start_timing() -> i64 {
+    -1
+}
+
+const fn default_max_frac_of_lifetime_per_step() -> f64 {
+    -1.0
+}
+
+const fn default_t9_weaklib_full_off() -> f64 {
+    0.01e0
+}
+
+const fn default_t9_weaklib_full_on() -> f64 {
+    0.02e0
+}
+
+const fn default_weaklib_blend_hi_z() -> i64 {
+    26
+}
+
+const fn default_t9_weaklib_full_off_hi_z() -> f64 {
+    0.063e0
+}
+
+const fn default_t9_weaklib_full_on_hi_z() -> f64 {
+    0.073e0
+}
+
+const fn default_set_to_this_tsurf_factor() -> f64 {
+    -1.0
+}
+
+const fn default_relax_to_this_tsurf_factor() -> f64 {
+    -1.0
+}
+
+const fn default_dlogtsurf_factor() -> f64 {
+    0.1e0
 }
 
 const fn default_min_x_for_keep() -> f64 {

@@ -1076,11 +1076,6 @@ pub fn read_mod_str(
     read_mod_str_with_dir(text, controls, job, None)
 }
 
-/// `s% job% set_to_this_Tsurf_factor` (`star/defaults/star_job.defaults:1380`).
-/// `SPYRES` does not read the `&star_job` key that sets it, so an inlist
-/// that sets it is rejected (`#147`) and it keeps this default.
-pub(crate) const SET_TO_THIS_TSURF_FACTOR: f64 = -1.0;
-
 /// `write(*,'(A)'); write(*,1) 'WARNING: changing to saved <name> =', x;
 /// write(*,'(A)')` (`star/private/read_model.f90:309-311, 319-321,
 /// 329-331`).
@@ -1142,7 +1137,7 @@ pub fn read_mod_str_with_dir(
     let mut force_tsurf_factor = 0.0_f64;
     if (props.tsurf_factor - controls.misc.tsurf_factor).abs()
         > props.tsurf_factor * 1.0e-9
-        && controls.misc.tsurf_factor != SET_TO_THIS_TSURF_FACTOR
+        && controls.misc.tsurf_factor != job.set_to_this_tsurf_factor
     {
         write_saved_factor_warning("Tsurf_factor", props.tsurf_factor);
         controls.misc.tsurf_factor = props.tsurf_factor;
@@ -1230,6 +1225,13 @@ pub fn read_mod_str_with_dir(
         controls.d_omega_flag = bit(BIT_FOR_D_OMEGA);
         controls.am_nu_rot_flag = bit(BIT_FOR_AM_NU_ROT);
         controls.rti_flag = bit(BIT_FOR_RTI);
+        // `s% RSP_flag = BTEST(file_type, bit_for_RSP)` and likewise
+        // `RSP2_flag` (`read_model.f90:352-353`). The `change_RSP_flag` and
+        // `change_RSP2_flag` changes come later, in `do_star_job_controls_after`
+        // (`star/job/run_star_support.f90:2091-2103`,
+        // `crate::init::job_flags::do_star_job_rsp_flags`).
+        controls.rsp_flag = bit(BIT_FOR_RSP);
+        controls.rsp2_flag = bit(BIT_FOR_RSP2);
         // `bit_for_no_L_basic_variable` still carries the `L` column (`read_model.f90:354, 610`).
         let _ = ft & (1 << BIT_FOR_NO_L_BASIC_VARIABLE);
     } else {
@@ -1237,19 +1239,8 @@ pub fn read_mod_str_with_dir(
         controls.u_flag = u_idx.is_some();
         controls.rotation_flag = omega_idx.is_some();
         controls.rti_flag = rti_idx.is_some();
-    }
-    controls.rsp_flag = if controls.rsp2.change_rsp_flag {
-        controls.rsp2.new_rsp_flag
-    } else {
-        controls.rsp_flag || et_rsp_idx.is_some()
-    };
-    controls.rsp2_flag = if controls.rsp2.change_rsp2_flag {
-        controls.rsp2.new_rsp2_flag
-    } else {
-        controls.rsp2_flag || (w_idx.is_some() && hp_idx.is_some())
-    };
-    if controls.rsp2_flag {
-        controls.rsp_flag = false;
+        controls.rsp_flag = et_rsp_idx.is_some();
+        controls.rsp2_flag = w_idx.is_some() && hp_idx.is_some();
     }
 
     let mut model = StarModel::new(nz, chem_id, job.clone(), controls);

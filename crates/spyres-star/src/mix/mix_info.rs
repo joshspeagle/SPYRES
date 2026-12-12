@@ -98,6 +98,22 @@ pub fn set_mixing_info_with_skip(
     model: &mut StarModel,
     skip_set_cz_bdy_mass: bool,
 ) -> Result<(), StarError> {
+    // `start_time` / `update_time(..., s% time_set_mixing_info)` (`star/private/mix_info.f90:80, 382`).
+    let timing_start = model.aux.timing.start_time();
+    let timed = set_mixing_info_with_skip_timed_body(model, skip_set_cz_bdy_mass);
+    model.aux.timing.update_time(
+        timing_start,
+        crate::state::timing::TimeBucket::SetMixingInfo,
+    );
+    timed
+}
+
+/// The body of [`set_mixing_info_with_skip`], between its timers.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn set_mixing_info_with_skip_timed_body(
+    model: &mut StarModel,
+    skip_set_cz_bdy_mass: bool,
+) -> Result<(), StarError> {
     let nz = model.nz;
     if nz == 0 {
         return Ok(());

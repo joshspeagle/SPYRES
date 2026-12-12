@@ -652,16 +652,15 @@ fn test_terminal_timing_controls_validation_and_copy_cleaned() {
         .iter()
         .map(|(s, k)| (s.as_str(), k.as_str()))
         .collect();
-    for expected in [
-        ("star_job", "pause_before_terminate"),
-        ("star_job", "first_model_for_timing"),
-        ("star_job", "warn_run_star_extras"),
-    ] {
-        assert!(
-            recorded.contains(&expected),
-            "missing terminal_output_keys entry {expected:?}: {recorded:?}"
-        );
-    }
+    assert!(
+        recorded.contains(&("star_job", "warn_run_star_extras")),
+        "missing terminal_output_keys entry warn_run_star_extras: {recorded:?}"
+    );
+    // `after_evolve_loop` reads `pause_before_terminate`
+    // (`star/job/run_star_support.f90:875-878`), so it is a `&star_job`
+    // field, not a recorded terminal-only key.
+    assert!(!recorded.contains(&("star_job", "pause_before_terminate")));
+    assert!(!bundle.job.pause_before_terminate);
 
     copy_cleaned_star_case(&src_dir, &dst_dir).expect("copy cleaned star case");
     let cleaned_bundle = InlistBundle::from_file(&dst_dir.join("inlist"))

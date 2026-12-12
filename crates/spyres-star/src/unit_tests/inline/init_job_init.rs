@@ -207,3 +207,23 @@ fn model_builder_tail_caps_dt_next_and_sets_energy_and_phase() {
         );
     assert_eq!(m.aux.total_energy.to_bits(), e_tot.to_bits());
 }
+
+/// A `weaklib_blend_hi_Z` other than the `rates_def` value stops: upstream
+/// writes the integer through `1pd26.16`, a gfortran runtime error
+/// (`star/job/run_star_support.f90:2038`, #1710). The `rates_def` defaults
+/// leave the process-wide blend settings as they are.
+#[test]
+fn weaklib_blend_hi_z_change_is_the_gfortran_format_error() {
+    let job = StarJobControls {
+        weaklib_blend_hi_z: 30,
+        ..StarJobControls::default()
+    };
+    let err = set_job_weaklib_blend(&job).expect_err("format 1 integer");
+    assert!(err.to_string().contains("#1710"), "{err}");
+    set_job_weaklib_blend(&StarJobControls::default())
+        .expect("rates_def defaults");
+    assert_eq!(
+        spyres_rates::weaklib_blend(),
+        spyres_rates::WeaklibBlendControls::default()
+    );
+}

@@ -30,28 +30,6 @@ use crate::inlist::runner::StarExtras;
 use crate::mesh::accretion_xa::get_xa_for_accretion;
 use crate::state::model::StarModel;
 
-/// Unwired surface temperature factor state (`s% Tsurf_factor` and
-/// `s% force_Tsurf_factor`, `star_data/public/star_data_step_input.inc`), kept
-/// local to `init/` until wired into [`crate::controls::StarControls`] in
-/// PR-b.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct RelaxTsurfState {
-    /// Current surface temperature scale factor (`s% Tsurf_factor`).
-    pub tsurf_factor: f64,
-    /// Forced surface temperature scale factor saved at end of relax
-    /// (`s% force_Tsurf_factor`).
-    pub force_tsurf_factor: f64,
-}
-
-impl Default for RelaxTsurfState {
-    fn default() -> Self {
-        Self {
-            tsurf_factor: 1.0,
-            force_tsurf_factor: 0.0,
-        }
-    }
-}
-
 fn turn_off_winds_and_clear_max_model(model: &mut StarModel) {
     turn_off_winds(model);
     model.controls.max_model_number = None;
@@ -416,7 +394,6 @@ impl RelaxHooks for RelaxOpacityFactor {
 /// propagates errors from `do_internal_evolve`.
 pub fn do_relax_opacity_factor(
     model: &mut StarModel,
-    force_opacity_factor: &mut f64,
     new_opacity_factor: f64,
     dopacity_factor: f64,
     extras: &mut dyn StarExtras,
@@ -440,7 +417,8 @@ pub fn do_relax_opacity_factor(
     let res = do_internal_evolve(model, &mut hooks, true, extras);
     model.controls.max_model_number = max_model_number;
     if res.is_ok() {
-        *force_opacity_factor = model.controls.opacity_factor;
+        model.aux.step_hist.force_opacity_factor =
+            model.controls.opacity_factor;
     }
     res
 }
@@ -452,8 +430,6 @@ pub fn do_relax_opacity_factor(
 /// Hook state for `do_relax_Tsurf_factor` (`star/private/relax.f90:1680-1740`).
 #[derive(Debug, Clone, Copy)]
 pub struct RelaxTsurfFactor {
-    /// Current `s% Tsurf_factor` value updated across steps.
-    pub tsurf_factor: f64,
     /// `rpar(1)`: target surface temperature factor.
     pub new_tsurf_factor: f64,
     /// `rpar(2)`: maximum $\log_{10}$ change per step.
@@ -485,9 +461,9 @@ impl RelaxHooks for RelaxTsurfFactor {
         &mut self,
         model: &mut StarModel,
     ) -> Result<RelaxHookResult, StarError> {
-        let current = self.tsurf_factor;
+        let current = model.controls.misc.tsurf_factor;
         if (current - self.new_tsurf_factor).abs() < 1.0e-15 {
-            self.tsurf_factor = self.new_tsurf_factor;
+            model.controls.misc.tsurf_factor = self.new_tsurf_factor;
             return Ok(finished());
         }
         let next = step_towards_target(
@@ -496,26 +472,26 @@ impl RelaxHooks for RelaxTsurfFactor {
             self.dlogtsurf_factor,
             true,
         );
-        self.tsurf_factor = next;
+        model.controls.misc.tsurf_factor = next;
         model.controls.ts_stop.max_timestep = SECYER * (model.dt / SECYER);
         Ok(RelaxHookResult::KeepGoing)
     }
 }
 
-/// Relaxes `state.tsurf_factor` in $\log_{10}$ space toward `new_tsurf_factor`
-/// (`do_relax_Tsurf_factor`, `star/private/relax.f90:1619-1677`).
+/// Relaxes `s% Tsurf_factor` (`model.controls.misc.tsurf_factor`) in
+/// $\log_{10}$ space toward `new_tsurf_factor` (`do_relax_Tsurf_factor`,
+/// `star/private/relax.f90:1619-1677`).
 ///
-/// Matches upstream `relax.f90:1669-1673`: after a successful run, sets
-/// `force_tsurf_factor = 0.0` when `new_tsurf_factor == 1.0` and
-/// `state.tsurf_factor` otherwise. Where upstream `relax.f90:1666` invokes
-/// `mesa_error` on failure, this Rust port returns `Err(...)`.
+/// After a successful run, sets `s% force_Tsurf_factor` to `0` when
+/// `new_tsurf_factor == 1` and to `s% Tsurf_factor` otherwise
+/// (`relax.f90:1669-1673`). Where upstream calls `mesa_error` on failure
+/// (`relax.f90:1662-1667`), this returns the error.
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] for `new_tsurf_factor <= 0` or
 /// propagates errors from `do_internal_evolve`.
 pub fn do_relax_tsurf_factor(
     model: &mut StarModel,
-    state: &mut RelaxTsurfState,
     new_tsurf_factor: f64,
     dlogtsurf_factor: f64,
     extras: &mut dyn StarExtras,
@@ -526,26 +502,24 @@ pub fn do_relax_tsurf_factor(
              (star/private/relax.f90:1635-1639)"
         )));
     }
-    if (new_tsurf_factor - state.tsurf_factor).abs() <= 1.0e-6 {
-        state.tsurf_factor = new_tsurf_factor;
+    if (new_tsurf_factor - model.controls.misc.tsurf_factor).abs() <= 1.0e-6 {
+        model.controls.misc.tsurf_factor = new_tsurf_factor;
         return Ok(());
     }
     let max_model_number = model.controls.max_model_number;
     model.controls.max_model_number = None;
     let mut hooks = RelaxTsurfFactor {
-        tsurf_factor: state.tsurf_factor,
         new_tsurf_factor,
         dlogtsurf_factor,
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
-    state.tsurf_factor = hooks.tsurf_factor;
     model.controls.max_model_number = max_model_number;
     res?;
-    if new_tsurf_factor == 1.0 {
-        state.force_tsurf_factor = 0.0;
+    model.aux.step_hist.force_tsurf_factor = if new_tsurf_factor == 1.0 {
+        0.0
     } else {
-        state.force_tsurf_factor = state.tsurf_factor;
-    }
+        model.controls.misc.tsurf_factor
+    };
     Ok(())
 }
 
@@ -1426,10 +1400,8 @@ mod tests {
     fn relax_opacity_factor_and_tsurf_factor_step_and_validate() {
         let mut model = zams_fixture();
         let mut extras = DefaultStarExtras;
-        let mut force_op = 0.0;
         assert!(do_relax_opacity_factor(
             &mut model,
-            &mut force_op,
             0.0,
             0.1,
             &mut extras
@@ -1438,7 +1410,6 @@ mod tests {
         model.controls.opacity_factor = 1.0;
         do_relax_opacity_factor(
             &mut model,
-            &mut force_op,
             1.0 + 5.0e-7,
             0.1,
             &mut extras,
@@ -1464,17 +1435,16 @@ mod tests {
         );
         assert!((model.controls.opacity_factor - 1.3).abs() < 1.0e-15);
 
-        let mut ts_state = RelaxTsurfState::default();
         assert!(do_relax_tsurf_factor(
             &mut model,
-            &mut ts_state,
             0.0,
             0.1,
             &mut extras
         )
         .is_err());
+        model.controls.misc.tsurf_factor = 1.0;
+        model.controls.ts_stop.max_timestep = 0.0;
         let mut ts_hooks = RelaxTsurfFactor {
-            tsurf_factor: 1.0,
             new_tsurf_factor: 2.0,
             dlogtsurf_factor: 0.1,
         };
@@ -1487,7 +1457,14 @@ mod tests {
             ts_hooks.check_model(&mut model).expect("step"),
             RelaxHookResult::KeepGoing
         );
-        assert!((ts_hooks.tsurf_factor - exp10(0.1)).abs() < 1.0e-14);
+        assert!(
+            (model.controls.misc.tsurf_factor - exp10(0.1)).abs() < 1.0e-14
+        );
+        // `s% max_timestep = secyer*s% time_step` (`relax.f90:1738`).
+        assert_eq!(
+            model.controls.ts_stop.max_timestep.to_bits(),
+            (SECYER * (model.dt / SECYER)).to_bits()
+        );
     }
 
     #[test]

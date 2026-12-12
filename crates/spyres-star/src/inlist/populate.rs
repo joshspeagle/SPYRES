@@ -511,6 +511,39 @@ impl InlistBundle {
             "profile_model_number",
         )?;
         map_strs!("star_job", sj, j, [stop_if_this_file_exists]);
+        // `do_star_job_controls_after`, `star/job/run_star_support.f90:1918-1925`.
+        map_bools!("star_job", sj, j, [change_small_net, change_initial_small_net]);
+        map_strs!("star_job", sj, j, [new_small_net_name]);
+        // `do_remove_center`, `star/job/run_star_support.f90:3194-3204`.
+        map_bools!("star_job", sj, j, [remove_fe_core, remove_initial_fe_core]);
+        // `do_relax_initial_angular_momentum`, `star/job/run_star_support.f90:2857-2884`.
+        map_strs!("star_job", sj, j, [relax_angular_momentum_filename]);
+        // `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`).
+        map_bools!("star_job", sj, j, [list_net_reactions, show_net_reactions_info, show_net_species_info, show_eqns_and_vars_names, do_special_test]);
+        // `before_step_loop`, `star/job/run_star_support.f90:545-561`; a no-op in SPYRES (see `StageStepper::step`).
+        sj.try_i64_into("star_job", &mut j.num_steps_for_garbage_collection, "num_steps_for_garbage_collection")?;
+        // `before_step_loop` and `do_star_job_controls_after`, `star/job/run_star_support.f90:527-543, 2021-2025, 2195-2196`.
+        sj.try_i64_into(
+            "star_job",
+            &mut j.first_model_for_timing,
+            "first_model_for_timing",
+        )?;
+        sj.try_i64_into(
+            "star_job",
+            &mut j.steps_before_start_timing,
+            "steps_before_start_timing",
+        )?;
+        // the step loop of `run1_star`, `star/job/run_star_support.f90:219-222`.
+        map_bools!("star_job", sj, j, [report_retries]);
+        // `do_star_job_controls_after`, `star/job/run_star_support.f90:2660-2670`.
+        map_bools!("star_job", sj, j, [set_max_dt_to_frac_lifetime]);
+        map_f64s!("star_job", sj, j, [max_frac_of_lifetime_per_step]);
+        // `do_star_job_controls_after`, `star/job/run_star_support.f90:2027-2049`, into the `rates_def` blend globals.
+        map_f64s!("star_job", sj, j, [t9_weaklib_full_off, t9_weaklib_full_on, t9_weaklib_full_off_hi_z, t9_weaklib_full_on_hi_z]);
+        sj.try_i64_into("star_job", &mut j.weaklib_blend_hi_z, "weaklib_blend_hi_z")?;
+        // `set_Tsurf_factor` and `relax_Tsurf_factor` in `do_star_job_controls_after`, `star/job/run_star_support.f90:1955-1959, 2534-2540`, and `read_model.f90:317-318` / `photo_in.f90:102`.
+        map_bools!("star_job", sj, j, [set_tsurf_factor, set_initial_tsurf_factor, relax_tsurf_factor, relax_initial_tsurf_factor]);
+        map_f64s!("star_job", sj, j, [set_to_this_tsurf_factor, relax_to_this_tsurf_factor, dlogtsurf_factor]);
         sj.try_bool_into(
             "star_job",
             &mut j.dump_missing_metals_into_heaviest,
@@ -527,6 +560,10 @@ impl InlistBundle {
                 save_model_when_terminate,
                 save_photo_when_terminate,
                 save_pulse_data_when_terminate,
+                show_retry_counts_when_terminate,
+                show_timestep_limit_counts_when_terminate,
+                show_log_description_at_start,
+                pause_before_terminate,
                 auto_extend_net,
                 set_initial_age,
                 set_initial_model_number,
@@ -550,6 +587,11 @@ impl InlistBundle {
                 change_w_div_wc_flag,
                 change_initial_w_div_wc_flag,
                 new_w_div_wc_flag,
+                change_initial_j_rot_flag,
+                change_j_rot_flag,
+                new_j_rot_flag,
+                use_j_rot_flag_with_rotation,
+                use_w_div_wc_flag_with_rotation,
                 write_profile_when_terminate,
                 profile_starting_model,
                 set_omega,
@@ -738,11 +780,8 @@ impl InlistBundle {
             &mut j.save_photo_number,
             "save_photo_number",
         )?;
-        // Type-check `&star_job` terminal/timing keys accepted under `#147`
-        // (`star/job/run_star_support.f90:527-538,875-878`,
-        // `star/job/other_extras.f90:38-204`).
-        let _ = sj.try_get_bool("star_job", "pause_before_terminate")?;
-        let _ = sj.try_get_i64("star_job", "first_model_for_timing")?;
+        // Type-check `&star_job` terminal keys accepted under `#147`
+        // (`star/job/other_extras.f90:38-204`).
         let _ = sj.try_get_bool("star_job", "warn_run_star_extras")?;
         if let Some(b) = sj.try_get_bool("star_job", "change_net")? {
             j.change_net = b;
@@ -1214,6 +1253,12 @@ impl InlistBundle {
                 use_other_am_mixing,
                 use_other_eval_fp_ft,
                 use_other_eval_i_rot,
+                use_other_remove_surface,
+                solver_test_partials_write_eos_call_info,
+                solver_test_eos_partials,
+                solver_test_kap_partials,
+                solver_test_net_partials,
+                solver_test_atm_partials,
                 tdc_hydro_use_mass_interp_face_values,
                 tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation,
                 tdc_use_density_form_for_eddy_viscosity,

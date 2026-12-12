@@ -260,8 +260,42 @@ pub fn do_terminal_summary(
 /// lies outside the array (`star_data/public/star_data_def.inc:333`), so
 /// upstream reads past its start (#1705).
 pub fn write_terminated_evolution(model: &StarModel) -> Result<(), StarError> {
-    let text = match model.aux.step_hist.result_reason {
-        ResultReason::Normal => return Ok(()),
+    if model.aux.step_hist.result_reason == ResultReason::Normal {
+        return Ok(());
+    }
+    let text = result_reason_text(model)?;
+    println!("terminated evolution: {text}");
+    Ok(())
+}
+
+/// The `report_retries` line of the step loop
+/// (`star/job/run_star_support.f90:219-222`):
+/// `write(*,'(i6,3x,a,/)') model_number, 'retry reason ' //
+/// trim(result_reason_str(s% result_reason))`. The model number is the one
+/// the failed try ran as, `model_number_old + 1`
+/// (`star/private/evolve.f90:2017`).
+///
+/// # Errors
+/// As [`write_terminated_evolution`] for a `result_reason` of `0`.
+pub fn write_retry_reason(model: &StarModel) -> Result<(), StarError> {
+    if !model.job.report_retries {
+        return Ok(());
+    }
+    let text = result_reason_text(model)?;
+    let n = (model.model_number_old + 1).to_string();
+    let n = if n.len() > 6 { "*".repeat(6) } else { format!("{n:>6}") };
+    println!("{n}   retry reason {text}\n");
+    Ok(())
+}
+
+/// `trim(result_reason_str(s% result_reason))`
+/// (`star_data/public/star_data_def.f90:134-152`).
+///
+/// # Errors
+/// [`StarError::InvalidInput`] for the `0` of a new star (#1705).
+fn result_reason_text(model: &StarModel) -> Result<&'static str, StarError> {
+    Ok(match model.aux.step_hist.result_reason {
+        ResultReason::Normal => "normal",
         ResultReason::Unset => {
             return Err(StarError::InvalidInput(String::from(
                 "after_evolve_loop: result_reason is still 0, and \
@@ -277,9 +311,7 @@ pub fn write_terminated_evolution(model: &StarModel) -> Result<(), StarError> {
         ResultReason::TimestepLimits => "cannot find acceptable model",
         ResultReason::AbsRelRunEErr => "abs_rel_run_E_err",
         ResultReason::ForcedStop => "forced_stop",
-    };
-    println!("terminated evolution: {text}");
-    Ok(())
+    })
 }
 
 /// The end of `after_evolve_loop` after a normal result
@@ -784,7 +816,7 @@ fn show_trace_history_values(
 }
 
 /// One formatted `write(io, fmt)` of `items`, each record ended by a newline.
-fn write_line(
+pub(crate) fn write_line(
     fmt: &str,
     items: &[FortranValue<'_>],
 ) -> Result<String, StarError> {

@@ -59,6 +59,8 @@ fn apply_rsp_job_overrides(model: &mut StarModel, job: &StarJobControls) {
     if job.set_initial_cumulative_energy_error {
         model.aux.cumulative_energy_error = job.new_cumulative_energy_error;
     }
+    // `star/job/run_star_support.f90:2013-2019`.
+    crate::init::job_init::apply_steps_to_take_before_terminate(model);
     if job.set_initial_dt {
         if job.years_for_initial_dt > 0.0 {
             model.dt = job.years_for_initial_dt * SECYER;
@@ -108,13 +110,20 @@ pub(crate) fn init_rsp_model_from_bundle(
     extras: &mut dyn StarExtras,
 ) -> Result<InitRspOutcome, StarError> {
     let job = &bundle.job;
-    let controls = &bundle.controls;
+    // `model_builder`'s `initial_y` default (`star/private/init.f90:891-894`)
+    // comes before both of its RSP routes.
+    let mut builder_controls = bundle.controls.clone();
+    crate::init::job_init::model_builder_initial_y(&mut builder_controls);
+    let controls = &builder_controls;
 
     // `do_load1_star` takes `load_saved_model` and
     // `create_pre_main_sequence_model` ahead of `create_RSP_model`
     // (`star/job/run_star_support.f90:1629-1671`).
     if job.create_rsp_model && !job.load_saved_model && !job.create_pre_ms_model
     {
+        // `if (.not. restart) write(*, *) 'create initial RSP model'`
+        // (`star/job/run_star_support.f90:1670`); no restart reaches here.
+        println!(" create initial RSP model");
         let mut model = if controls.rsp.use_other_rsp_build_model {
             // `build_rsp_model` (`star/private/rsp.f90:70-136`): the star is
             // set up, the hook builds on it (typically through
@@ -236,6 +245,8 @@ pub(crate) fn init_rsp_model_from_bundle(
             m.controls.output.need_to_set_history_names_etc = true;
             m.aux.step_hist.need_to_update_history_now = false;
             crate::inlist::runner::install_star_aux_hooks(&*extras, &mut m);
+            // `star/private/init.f90:1042-1044`.
+            crate::init::job_init::zero_extra_heat(&mut m);
             rsp_setup_model(&mut m, false, false)?;
             m.save_old_values();
             extras.extras_startup(&mut m, false)?;
@@ -293,8 +304,43 @@ pub(crate) fn module_chem(
 
 /// Completes `rsp_setup_part1`, `begin_calculation`, and `rsp_setup_part2`
 /// for a freshly built, loaded `.mod`, or restarted `.photo` `RSP` model
-/// (`star/private/rsp.f90:220-334, 817-857`).
+/// (`star/private/rsp.f90:220-334, 817-857`): `rsp_finish_load_model`,
+/// then, for a built or loaded model, `model_builder_rsp_tail`. A restart
+/// takes `model_builder`'s restart branch, which caps `dt_next` and returns
+/// (`star/private/init.f90:899-911`).
+///
+/// # Errors
+/// As `rsp_finish_load_model` and `model_builder_rsp_tail`.
 pub fn rsp_setup_model(
+    model: &mut StarModel,
+    build_flag: bool,
+    restart_flag: bool,
+) -> Result<(), StarError> {
+    rsp_finish_load_model(model, build_flag, restart_flag)?;
+    if restart_flag {
+        // `star/private/init.f90:910-911`.
+        if model.controls.max_years_for_timestep > 0.0 {
+            model.dt_next = f_min_mesa(
+                model.dt_next,
+                SECYER * model.controls.max_years_for_timestep,
+            );
+        }
+    } else {
+        model_builder_rsp_tail(model)?;
+    }
+    Ok(())
+}
+
+/// `finish_load_model` for an `RSP` star (`star/private/read_model.f90:69-205`
+/// with `RSP_setup_part1` and `RSP_setup_part2`, `star/private/rsp.f90:
+/// 220-334`). `build_flag` is `s% job% create_RSP_model`, which selects
+/// `rsp_setup_part1`'s branch (`rsp.f90:256`); `restart_flag` is
+/// `finish_load_model`'s `restart`.
+///
+/// # Errors
+/// The `rsp_setup_part1` option check, `set_vars`, `get_surf_P_T_kap` and the
+/// photo restore.
+pub(crate) fn rsp_finish_load_model(
     model: &mut StarModel,
     build_flag: bool,
     restart_flag: bool,
@@ -331,15 +377,7 @@ pub fn rsp_setup_model(
         // `RSP_setup_part2` with `restart`: `finish_rsp_photo_in`
         // (`star/private/rsp.f90:306-309`).
         photo.restore(model)?;
-        finish_load_model_rsp_tail(model)?;
-        // `star/private/init.f90:910-911`.
-        if model.controls.max_years_for_timestep > 0.0 {
-            model.dt_next = f_min_mesa(
-                model.dt_next,
-                SECYER * model.controls.max_years_for_timestep,
-            );
-        }
-        return Ok(());
+        return finish_load_model_rsp_tail(model);
     }
 
     if !build_flag {
@@ -470,36 +508,41 @@ pub fn rsp_setup_model(
             peos1 * model.controls.rsp.set_psurf_to_multiple_of_initial_p1;
     }
 
-    finish_load_model_rsp_tail(model)?;
+    finish_load_model_rsp_tail(model)
+}
 
-    // `star/private/init.f90:1052-1053`, after `finish_load_model` for built
-    // and loaded models: caps `dt_next` only. The reference object computes
-    // `secyer*max_years` first and then `minsd dt_next` into it
-    // (`star/make/init.o:0x8f0`), so a NaN `dt_next` comes through.
+/// The part of `model_builder` after `finish_load_model` for a built or
+/// loaded `RSP` star (`star/private/init.f90:1052-1063`): the
+/// `max_years_for_timestep` cap, `set_phase_of_evolution`, and
+/// `rsp_total_energy_integrals` into `s% total_energy`, for built and loaded
+/// models alike. `calculate_energies` also moves `EDE_start` and the
+/// `EKMAX`/`EKMIN` extremes (`star/private/rsp_step.f90:568-571`), so the call
+/// is made even where the total is already known.
+///
+/// # Errors
+/// `set_phase_of_evolution`'s checks.
+pub(crate) fn model_builder_rsp_tail(model: &mut StarModel) -> Result<(), StarError> {
+    // `star/private/init.f90:1052-1053`: caps `dt_next` only. The reference
+    // object computes `secyer*max_years` first and then `minsd dt_next` into
+    // it (`star/make/init.o:0x8f0`), so a NaN `dt_next` comes through.
     if model.controls.max_years_for_timestep > 0.0 {
         model.dt_next = f_min_mesa(
             SECYER * model.controls.max_years_for_timestep,
             model.dt_next,
         );
     }
-    if build_flag {
-        let (etot, _) = rsp_total_energy_integrals(model);
-        model.aux.total_energy = etot;
-        model.aux.rsp.total_energy_old = etot;
-        model.aux.step_hist.total_energy_old = etot;
-    } else {
-        model.aux.total_energy = model.aux.rsp.etot;
-        model.aux.rsp.total_energy_old = model.aux.rsp.etot;
-        model.aux.step_hist.total_energy_old = model.aux.rsp.etot;
-    }
-    if !restart_flag {
-        // `star/private/init.f90:921, 1054` (runs after `finish_load_model`
-        // for loaded and built models, skipped on `.photo` restarts at `:912`).
-        crate::evolve::core_masses::set_phase_of_evolution_checked(
-            model,
-            model.doing_first_model_of_run,
-        )?;
-    }
+    // `call set_phase_of_evolution(s)` (`init.f90:1054`), with
+    // `doing_first_model_of_run = .true.` from `init.f90:921`.
+    crate::evolve::core_masses::set_phase_of_evolution_checked(
+        model,
+        model.doing_first_model_of_run,
+    )?;
+    // `if (s% RSP_flag) call rsp_total_energy_integrals(...)`
+    // (`init.f90:1056-1063`).
+    let (etot, _) = rsp_total_energy_integrals(model);
+    model.aux.total_energy = etot;
+    model.aux.rsp.total_energy_old = etot;
+    model.aux.step_hist.total_energy_old = etot;
     Ok(())
 }
 

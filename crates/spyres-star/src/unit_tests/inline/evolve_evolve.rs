@@ -619,3 +619,42 @@ fn test_zero_priority_profile_interval_on_mod_path_is_an_explicit_error() {
     m.controls.output.priority_profile_interval = 30;
     assert_eq!(latch_with(&mut m).expect("not a multiple"), (true, 1));
 }
+
+/// `star_evolve_step` is `star_evolve_step_part1` and then, on
+/// `keep_going`, `star_evolve_step_part2` (`star/public/star_lib.f90:541-563`):
+/// `star_evolve_step_once` leaves the model bit-identical to calling the two
+/// parts with the same remesh and operator-split choices.
+#[test]
+fn test_star_evolve_step_once_equals_part1_then_part2_bit_for_bit() {
+    let dt = 1.0e3 * 3.15576e7;
+    let mut a = zams_1m();
+    a.dt_next = dt;
+    let mut b = zams_1m();
+    b.dt_next = dt;
+    let mut ex_a = DefaultStarExtras;
+    let mut ex_b = DefaultStarExtras;
+    let out = star_evolve_step_once(&mut a, true, &mut ex_a).expect("once");
+    assert!(
+        matches!(out, StarEvolveStepResult::KeepGoing(_)),
+        "expected keep_going, got {out:?}"
+    );
+    let do_remesh =
+        b.controls.okay_to_remesh && b.controls.mesh_delta_coeff > 0.0;
+    let op_split_burn = b.controls.op_split_burn;
+    let p1 = star_evolve_step_part1(&mut b, true, true, do_remesh, &mut ex_b)
+        .expect("part1");
+    let p2 =
+        star_evolve_step_part2(&mut b, p1, true, op_split_burn, true, &mut ex_b)
+            .expect("part2");
+    assert!(matches!(p2, StarStepAttemptOutcome::Converged(_)));
+    assert_eq!(a.nz, b.nz);
+    let bits = |m: &StarModel| -> Vec<u64> {
+        m.ln_t[..m.nz]
+            .iter()
+            .chain(m.lnd[..m.nz].iter())
+            .map(|x| x.to_bits())
+            .collect()
+    };
+    assert_eq!(bits(&a), bits(&b));
+    assert_eq!(a.dt.to_bits(), b.dt.to_bits());
+}

@@ -197,19 +197,21 @@ pub fn read_photo_bytes_with_extras<
     {
         model.controls.tau_factor = model.aux.step_hist.force_tau_factor;
     }
-    // `star/private/photo_in.f90:101-105`; `set_to_this_Tsurf_factor` is a
-    // refused `&star_job` control (#147) and holds its default `-1`.
+    // `star/private/photo_in.f90:101-105`.
     let force_tsurf = model.aux.step_hist.force_tsurf_factor;
     if force_tsurf > 0.0
         && model.controls.misc.tsurf_factor != force_tsurf
         && model.controls.misc.tsurf_factor
-            != crate::io::model_io::SET_TO_THIS_TSURF_FACTOR
+            != model.job.set_to_this_tsurf_factor
     {
         model.controls.misc.tsurf_factor = force_tsurf;
     }
+    // `star/private/photo_in.f90:107-110`.
     if model.aux.step_hist.force_opacity_factor > 0.0
         && model.controls.opacity_factor
             != model.aux.step_hist.force_opacity_factor
+        && model.controls.opacity_factor
+            != model.job.relax_to_this_opacity_factor
     {
         model.controls.opacity_factor =
             model.aux.step_hist.force_opacity_factor;

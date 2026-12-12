@@ -116,7 +116,8 @@ pub use evolve::core_masses::{
 };
 pub use evolve::evolve::{
     restore_from_old, star_evolve, star_evolve_step, star_evolve_step_part1,
-    star_evolve_step_part2, star_evolve_step_with_extras,
+    star_evolve_step_once, star_evolve_step_part2, star_evolve_step_with_extras,
+    StarEvolveStepResult,
     star_finalize_terminated_step, star_pick_next_timestep_after_step,
     EvolveStepReport, StarPickTimestepOutcome, StarStepAttemptOutcome,
     StarStepConverged, StarStepPart1State,

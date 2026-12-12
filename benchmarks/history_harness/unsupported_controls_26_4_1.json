@@ -19,11 +19,11 @@
     {
       "section": "star_job",
       "upstream_keys": 455,
-      "supported_keys": 393,
-      "unused_keys": 17,
-      "headless_gui_keys": 3,
-      "terminal_output_keys": 8,
-      "unimplemented_upstream_keys": 34
+      "supported_keys": 435,
+      "unused_keys": 13,
+      "headless_gui_keys": 5,
+      "terminal_output_keys": 1,
+      "unimplemented_upstream_keys": 1
     },
     {
       "section": "eos",
@@ -46,38 +46,38 @@
     {
       "section": "controls",
       "upstream_keys": 1448,
-      "supported_keys": 1426,
+      "supported_keys": 1432,
       "unused_keys": 0,
       "headless_gui_keys": 0,
       "terminal_output_keys": 16,
-      "unimplemented_upstream_keys": 6
+      "unimplemented_upstream_keys": 0
     },
     {
       "section": "binary_job",
       "upstream_keys": 37,
-      "supported_keys": 33,
+      "supported_keys": 35,
       "unused_keys": 0,
       "headless_gui_keys": 1,
       "terminal_output_keys": 1,
-      "unimplemented_upstream_keys": 2
+      "unimplemented_upstream_keys": 0
     },
     {
       "section": "binary_controls",
       "upstream_keys": 179,
-      "supported_keys": 173,
+      "supported_keys": 175,
       "unused_keys": 0,
       "headless_gui_keys": 0,
       "terminal_output_keys": 3,
-      "unimplemented_upstream_keys": 3
+      "unimplemented_upstream_keys": 1
     },
     {
       "section": "astero_search_controls",
       "upstream_keys": 154,
-      "supported_keys": 153,
+      "supported_keys": 154,
       "unused_keys": 0,
       "headless_gui_keys": 0,
       "terminal_output_keys": 0,
-      "unimplemented_upstream_keys": 1
+      "unimplemented_upstream_keys": 0
     }
   ],
   "unsupported_controls": [],
@@ -85,28 +85,8 @@
     "decision": "#147",
     "keys": [
       {
-        "section": "star_job",
-        "key": "show_log_description_at_start",
-        "case_count": 100
-      },
-      {
-        "section": "star_job",
-        "key": "show_retry_counts_when_terminate",
-        "case_count": 6
-      },
-      {
-        "section": "star_job",
-        "key": "show_timestep_limit_counts_when_terminate",
-        "case_count": 6
-      },
-      {
         "section": "controls",
         "key": "show_diffusion_info",
-        "case_count": 3
-      },
-      {
-        "section": "star_job",
-        "key": "first_model_for_timing",
         "case_count": 3
       },
       {
@@ -117,11 +97,6 @@
       {
         "section": "eos",
         "key": "logt_lo",
-        "case_count": 2
-      },
-      {
-        "section": "star_job",
-        "key": "pause_before_terminate",
         "case_count": 2
       },
       {
@@ -142,16 +117,6 @@
       {
         "section": "controls",
         "key": "rsp_trace_rsp_build_model",
-        "case_count": 1
-      },
-      {
-        "section": "star_job",
-        "key": "show_net_reactions_info",
-        "case_count": 1
-      },
-      {
-        "section": "star_job",
-        "key": "show_net_species_info",
         "case_count": 1
       },
       {
@@ -4656,9 +4621,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 77,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4670,10 +4633,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 27,
-      "terminal_output_keys": [
-        "star_job::first_model_for_timing",
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4685,9 +4645,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 19,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4699,11 +4657,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 263,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start",
-        "star_job::show_retry_counts_when_terminate",
-        "star_job::show_timestep_limit_counts_when_terminate"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4717,9 +4671,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 17,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4731,10 +4683,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 1,
-      "terminal_output_keys": [
-        "star_job::pause_before_terminate",
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4746,10 +4695,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 1,
-      "terminal_output_keys": [
-        "star_job::pause_before_terminate",
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4765,9 +4711,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 18,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4779,9 +4723,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 66,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4793,11 +4735,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 263,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start",
-        "star_job::show_retry_counts_when_terminate",
-        "star_job::show_timestep_limit_counts_when_terminate"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4809,11 +4747,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 295,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start",
-        "star_job::show_retry_counts_when_terminate",
-        "star_job::show_timestep_limit_counts_when_terminate"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4825,9 +4759,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 20,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4839,9 +4771,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 20,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4865,9 +4795,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4879,9 +4807,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 24,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4893,9 +4819,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 68,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4907,9 +4831,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 100,
-      "terminal_output_keys": [
-        "star_job::first_model_for_timing"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4933,9 +4855,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 66,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4952,9 +4872,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 100,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4966,9 +4884,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4982,8 +4898,7 @@
       "headless_plotting_keys_count": 3,
       "terminal_output_keys": [
         "eos::logt_hi",
-        "eos::logt_lo",
-        "star_job::show_log_description_at_start"
+        "eos::logt_lo"
       ]
     },
     {
@@ -4996,9 +4911,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 109,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5010,9 +4923,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5024,9 +4935,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 87,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5038,9 +4947,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 22,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5054,10 +4961,7 @@
       "headless_plotting_keys_count": 48,
       "terminal_output_keys": [
         "eos::logt_hi",
-        "eos::logt_lo",
-        "star_job::show_log_description_at_start",
-        "star_job::show_net_reactions_info",
-        "star_job::show_net_species_info"
+        "eos::logt_lo"
       ]
     },
     {
@@ -5070,9 +4974,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 24,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5085,7 +4987,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 14,
       "terminal_output_keys": [
-        "star_job::show_log_description_at_start",
         "star_job::warn_run_star_extras"
       ]
     },
@@ -5099,9 +5000,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5115,9 +5014,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 5,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5129,9 +5026,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5143,9 +5038,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 59,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5157,9 +5050,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5171,9 +5062,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 28,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5185,9 +5074,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 29,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5199,9 +5086,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 41,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5213,9 +5098,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 65,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5227,9 +5110,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5241,9 +5122,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5255,9 +5134,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 67,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5270,9 +5147,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5284,9 +5159,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5299,9 +5172,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 56,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5313,9 +5184,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 19,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5332,8 +5201,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 29,
       "terminal_output_keys": [
-        "controls::show_diffusion_info",
-        "star_job::show_log_description_at_start"
+        "controls::show_diffusion_info"
       ]
     },
     {
@@ -5346,9 +5214,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5361,9 +5227,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5375,9 +5239,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5391,8 +5253,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 255,
       "terminal_output_keys": [
-        "controls::show_diffusion_info",
-        "star_job::show_log_description_at_start"
+        "controls::show_diffusion_info"
       ]
     },
     {
@@ -5407,9 +5268,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5421,9 +5280,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 324,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5435,9 +5292,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 5,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5449,9 +5304,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 72,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5463,9 +5316,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5477,9 +5328,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5491,9 +5340,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 254,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5506,9 +5353,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 58,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5520,9 +5365,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 64,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5534,9 +5377,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5548,11 +5389,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 288,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start",
-        "star_job::show_retry_counts_when_terminate",
-        "star_job::show_timestep_limit_counts_when_terminate"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5576,9 +5413,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 14,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5590,9 +5425,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5604,9 +5437,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 75,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5618,9 +5449,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 76,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5632,9 +5461,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 75,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5646,9 +5473,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 75,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5660,9 +5485,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 75,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5674,9 +5497,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 14,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5688,9 +5509,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5702,9 +5521,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 20,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5720,8 +5537,7 @@
       "terminal_output_keys": [
         "controls::rsp_report_limit_dt",
         "controls::rsp_report_undercorrections",
-        "controls::rsp_trace_rsp_build_model",
-        "star_job::show_log_description_at_start"
+        "controls::rsp_trace_rsp_build_model"
       ]
     },
     {
@@ -5734,9 +5550,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 1,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5748,9 +5562,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5762,11 +5574,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 258,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start",
-        "star_job::show_retry_counts_when_terminate",
-        "star_job::show_timestep_limit_counts_when_terminate"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5790,10 +5598,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::first_model_for_timing",
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5806,9 +5611,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 255,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5834,9 +5637,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 55,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5848,9 +5649,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 41,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5862,9 +5661,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 15,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5876,9 +5673,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 17,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5891,8 +5686,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 11,
       "terminal_output_keys": [
-        "controls::show_diffusion_info",
-        "star_job::show_log_description_at_start"
+        "controls::show_diffusion_info"
       ]
     },
     {
@@ -5905,9 +5699,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 17,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5920,9 +5712,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 11,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5934,9 +5724,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5948,11 +5736,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 263,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start",
-        "star_job::show_retry_counts_when_terminate",
-        "star_job::show_timestep_limit_counts_when_terminate"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "binary",
@@ -5967,8 +5751,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 92,
       "terminal_output_keys": [
-        "binary_controls::terminal_interval",
-        "star_job::show_log_description_at_start"
+        "binary_controls::terminal_interval"
       ]
     },
     {
@@ -5983,9 +5766,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 84,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "binary",
@@ -5998,9 +5779,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 1,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "binary",
@@ -6013,9 +5792,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "binary",
@@ -6028,9 +5805,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "binary",
@@ -6043,9 +5818,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 85,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "binary",
@@ -6058,9 +5831,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "binary",
@@ -6073,9 +5844,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "astero",
@@ -6089,9 +5858,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "astero",
@@ -6104,9 +5871,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "astero",
@@ -6120,9 +5885,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 173,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "astero",
@@ -6135,9 +5898,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 173,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "astero",
@@ -6150,9 +5911,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 173,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "astero",
@@ -6165,9 +5924,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 173,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "astero",
@@ -6180,9 +5937,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 173,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "astero",
@@ -6195,9 +5950,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 36,
-      "terminal_output_keys": [
-        "star_job::show_log_description_at_start"
-      ]
+      "terminal_output_keys": []
     }
   ]
 }

@@ -137,6 +137,22 @@ pub fn do_element_diffusion_step(
     model: &mut StarModel,
     dt_in: f64,
 ) -> Result<(), StarError> {
+    // `start_time` / `update_time(..., s% time_element_diffusion)` (`star/private/element_diffusion.f90:110, 436`).
+    let timing_start = model.aux.timing.start_time();
+    let timed = do_element_diffusion_step_timed_body(model, dt_in);
+    model.aux.timing.update_time(
+        timing_start,
+        crate::state::timing::TimeBucket::ElementDiffusion,
+    );
+    timed
+}
+
+/// The body of [`do_element_diffusion_step`], between its timers.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn do_element_diffusion_step_timed_body(
+    model: &mut StarModel,
+    dt_in: f64,
+) -> Result<(), StarError> {
     let nz = model.nz;
     let species = model.species;
 

@@ -16,13 +16,13 @@ Generated mechanically against **MESA 26.4.1** (git tag `26.4.1`, commit `c8c202
 
 | Section | Upstream `26.4.1` | Supported | Unused (`#147`) | Headless GUI (`#173`) | Terminal output (`#147`) | Unimplemented |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `&star_job` | 455 | 393 | 17 | 3 | 8 | 34 |
+| `&star_job` | 455 | 435 | 13 | 5 | 1 | 1 |
 | `&eos` | 102 | 93 | 0 | 0 | 9 | 0 |
 | `&kap` | 51 | 41 | 0 | 0 | 10 | 0 |
-| `&controls` | 1448 | 1426 | 0 | 0 | 16 | 6 |
-| `&binary_job` | 37 | 33 | 0 | 1 | 1 | 2 |
-| `&binary_controls` | 179 | 173 | 0 | 0 | 3 | 3 |
-| `&astero_search_controls` | 154 | 153 | 0 | 0 | 0 | 1 |
+| `&controls` | 1448 | 1432 | 0 | 0 | 16 | 0 |
+| `&binary_job` | 37 | 35 | 0 | 1 | 1 | 0 |
+| `&binary_controls` | 179 | 175 | 0 | 0 | 3 | 1 |
+| `&astero_search_controls` | 154 | 154 | 0 | 0 | 0 | 0 |
 
 ## Top Unsupported Physics & Solver Controls (`#147`)
 
@@ -35,20 +35,13 @@ These keys only gate or format text that MESA writes to the terminal. Strict val
 
 | Control | Cases |
 | :--- | ---: |
-| `&star_job::show_log_description_at_start` | 100 |
-| `&star_job::show_retry_counts_when_terminate` | 6 |
-| `&star_job::show_timestep_limit_counts_when_terminate` | 6 |
 | `&controls::show_diffusion_info` | 3 |
-| `&star_job::first_model_for_timing` | 3 |
 | `&eos::logt_hi` | 2 |
 | `&eos::logt_lo` | 2 |
-| `&star_job::pause_before_terminate` | 2 |
 | `&binary_controls::terminal_interval` | 1 |
 | `&controls::rsp_report_limit_dt` | 1 |
 | `&controls::rsp_report_undercorrections` | 1 |
 | `&controls::rsp_trace_rsp_build_model` | 1 |
-| `&star_job::show_net_reactions_info` | 1 |
-| `&star_job::show_net_species_info` | 1 |
 | `&star_job::warn_run_star_extras` | 1 |
 
 ## Headless Plotting Controls Inventory (Issue `#173`)

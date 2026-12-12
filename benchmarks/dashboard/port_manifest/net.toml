@@ -287,9 +287,11 @@ module = "net"
 upstream_lines = 1210
 upstream_sha256 = "167060f4a53cf6afa708fbd91a41b48031d485862dbd24944043c2d1a5b06bb7"
 status = "ported_unchecked"
-spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/initialize.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/derivs.rs", "crates/spyres-net/src/burn.rs", "crates/spyres-net/src/burn_const_density.rs", "crates/spyres-net/src/burn_const_p.rs", "crates/spyres-net/src/unwired_api.rs"]
-notes = "Replicate-first completed under Wave 2 M9 PR-b3 (33/33 routines ported_unchecked, 12 N/A): clean1 and clean_up_fractions ported into unwired_api.rs delegating to derivs_support.rs; all 33 net_lib routines verified."
+spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/initialize.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/derivs.rs", "crates/spyres-net/src/burn.rs", "crates/spyres-net/src/burn_const_density.rs", "crates/spyres-net/src/burn_const_p.rs", "crates/spyres-net/src/unwired_api.rs", "crates/spyres-star/src/init/job_init.rs"]
+notes = "Replicate-first completed under Wave 2 M9 PR-b3 (33/33 routines ported_unchecked, 12 N/A; show_net_reactions and show_net_reactions_and_info since ported in the star start-up info block, #1616): clean1 and clean_up_fractions ported into unwired_api.rs delegating to derivs_support.rs; all 33 net_lib routines verified."
 [files.routine_map]
+"show_net_reactions" = "crates/spyres-star/src/init/job_init.rs::write_start_info"
+"show_net_reactions_and_info" = "crates/spyres-star/src/init/job_init.rs::show_net_reactions_and_info"
 "clean1" = "crates/spyres-net/src/unwired_api.rs::clean1"
 "clean_up_fractions" = "crates/spyres-net/src/unwired_api.rs::clean_up_fractions"
 "eval_neutrino_Q" = "crates/spyres-net/src/unwired_api.rs::eval_neutrino_q"

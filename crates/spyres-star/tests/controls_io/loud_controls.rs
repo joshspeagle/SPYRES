@@ -80,13 +80,18 @@ fn test_terminal_output_keys_pass_strict_validation_and_are_recorded() {
     assert_eq!(out.trace_history_value_name[0], "rel_E_err");
     assert_eq!(out.trace_history_value_name.len(), 50);
     assert_eq!(out.extra_terminal_output_file, "log1");
-    for key in [
-        "show_log_description_at_start",
-        "pause_before_terminate",
-        "first_model_for_timing",
-        "warn_run_star_extras",
-    ] {
-        assert!(recorded.contains(&key), "{key} not recorded: {recorded:?}");
+    assert!(
+        recorded.contains(&"warn_run_star_extras"),
+        "warn_run_star_extras not recorded: {recorded:?}"
+    );
+    // `do_before_evolve_loop` writes the log description and
+    // `after_evolve_loop` pauses under these two
+    // (`star/job/run_star_support.f90:444-448, 875-878`), so they are read
+    // into `&star_job`, not recorded as terminal-only keys.
+    assert!(!term_bundle.job.show_log_description_at_start);
+    assert!(!term_bundle.job.pause_before_terminate);
+    for key in ["show_log_description_at_start", "pause_before_terminate"] {
+        assert!(!recorded.contains(&key), "{key} recorded: {recorded:?}");
     }
     // The solver reads these two (`star/private/star_solver.f90:194,
     // 614-616`).
@@ -164,8 +169,8 @@ fn test_unknown_section_key_unused_and_removed_aliases_fail_loudly() {
     for (tag, body, expected) in [
         (
             "unused_job",
-            "&star_job\n  save_model_number = 42\n/\n",
-            "save_model_number",
+            "&star_job\n  report_garbage_collection = .true.\n/\n",
+            "report_garbage_collection",
         ),
         (
             "unused_neg_mass_frac",

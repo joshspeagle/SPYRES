@@ -125,3 +125,54 @@ fn test_eval_zone_eps_nuc_categories_matches_do_net_mesa_80() {
         "mesa_80.net must produce non-zero nuclear energy categories"
     );
 }
+
+fn rate_factor_model(net_name: &str) -> (StarModel, std::sync::Arc<NetGeneralInfo>) {
+    let net_info = crate::micro::micro::get_or_load_net(net_name, None)
+        .expect("load network");
+    let job = StarJobControls {
+        net_name: String::from(net_name),
+        ..Default::default()
+    };
+    let model = StarModel::new(
+        1,
+        net_info.chem_id.clone(),
+        job,
+        StarControls::default(),
+    );
+    (model, net_info)
+}
+
+#[test]
+fn set_rate_factors_stores_the_special_factor_at_its_net_reaction() {
+    // `s% rate_factors(j) = s% job% special_rate_factor(i)` with
+    // `j = net_reaction_ptr(rates_reaction_id(name))`
+    // (`star/job/run_star_support.f90:1509-1519`).
+    let (mut model, net_info) = rate_factor_model("basic.net");
+    let name = "r_c12_ag_o16";
+    let j = net_info.reaction_index_by_name(name).expect("reaction in net");
+    model.job.num_special_rate_factors = 1;
+    model.job.reaction_for_special_factor = vec![String::from(name)];
+    model.job.special_rate_factor = vec![0.5];
+    set_rate_factors(&mut model, &net_info).expect("set_rate_factors");
+    let stored = current_rate_factors(&model, &net_info).expect("stored");
+    assert_eq!(stored.len(), net_info.num_reactions);
+    for (i, &f) in stored.iter().enumerate() {
+        assert_eq!(f, if i + 1 == j { 0.5 } else { 1.0 });
+    }
+}
+
+#[test]
+fn set_rate_factors_fails_after_the_loop_for_a_reaction_not_in_the_net() {
+    // A reaction the net lacks sets `error = .true.`, the loop goes on, and
+    // `mesa_error` follows it (`star/job/run_star_support.f90:1512-1525`).
+    let (mut model, net_info) = rate_factor_model("basic.net");
+    model.job.num_special_rate_factors = 2;
+    model.job.reaction_for_special_factor =
+        vec![String::from("r_no_such_rate"), String::from("r_c12_ag_o16")];
+    model.job.special_rate_factor = vec![2.0, 0.5];
+    let err = set_rate_factors(&mut model, &net_info).expect_err("missing");
+    assert!(err.to_string().contains("r_no_such_rate"));
+    let j = net_info.reaction_index_by_name("r_c12_ag_o16").expect("in net");
+    let stored = current_rate_factors(&model, &net_info).expect("stored");
+    assert_eq!(stored[j - 1], 0.5);
+}

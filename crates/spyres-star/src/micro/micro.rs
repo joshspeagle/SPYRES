@@ -22,7 +22,8 @@ use spyres_const::{
 use spyres_eos::{
     eos_dt_get_from_weights_with_tables, eos_dt_get_zones_with_logs,
     CmsTableSet, EosConfig, EosDtTableSet, EosEvalOutput, HelmTable, I_CHI_RHO,
-    I_CHI_T, I_CP, I_CV, I_ETA, I_FRAC_IDEAL, I_FRAC_PC, I_FRAC_SKYE, I_GAMMA1,
+    I_CHI_T, I_CP, I_CV, I_DE_DRHO, I_ETA, I_FRAC_CMS, I_FRAC_FREE_EOS,
+    I_FRAC_HELM, I_FRAC_IDEAL, I_FRAC_OPAL_SCVH, I_FRAC_PC, I_FRAC_SKYE, I_GAMMA1,
     I_GAMMA3, I_GRAD_AD, I_LATENT_DDLNRHO, I_LATENT_DDLNT, I_LN_E, I_LN_FREE_E,
     I_LN_PGAS, I_LN_S, I_MU, NUM_EOS_BASIC_RESULTS,
 };
@@ -930,6 +931,10 @@ pub fn set_net(
     model.iso_names = new_iso_names;
     model.net_iso = new_net_iso;
     model.layout = VarLayout::from_controls(new_species, &model.controls);
+    // `s% set_rate_factors` inside `net_tables` (`star/private/net.f90:729`)
+    // and again after `set_chem_names` (`:670`).
+    crate::micro::net::set_rate_factors(model, &net_info)?;
+    crate::micro::net::set_rate_factors(model, &net_info)?;
     // `s% need_to_setvars = .true.` (`star/private/net.f90:687`); the
     // microphysics results cached for the old net are no longer valid.
     model.aux.need_to_setvars = true;
@@ -998,11 +1003,15 @@ pub fn change_model_network_with_adjust(
     // `old_num_isos`, `old_net_iso`, `old_chem_id` (`:95-99`): the layout
     // `xa` holds, which is the star's net unless an earlier `set_net`
     // changed it without a fixup.
-    let old = model.aux.xa_net_before.clone().unwrap_or_else(|| XaNetLayout {
-        species: model.species,
-        chem_id: model.chem_id.clone(),
-        net_iso: model.net_iso.clone(),
-    });
+    let old = model
+        .aux
+        .xa_net_before
+        .clone()
+        .unwrap_or_else(|| XaNetLayout {
+            species: model.species,
+            chem_id: model.chem_id.clone(),
+            net_iso: model.net_iso.clone(),
+        });
     // `call do_micro_change_net(s, new_net_name, ierr)` (`:101-106`).
     if let Err(e) = do_micro_change_net(model, trimmed, search_dir) {
         model.retry_message = String::from("micro_change_net failed");
@@ -1607,6 +1616,23 @@ pub(crate) fn do_eos_fix_pgas_range(
     Ok(())
 }
 
+/// `eos_test_partials` in `Get_eosDT_Results`, reached once through
+/// `eosDT_get` (`eos/private/eosdt_eval.f90:264-268`,
+/// `eos/public/eos_lib.f90:139`), then copied by the star in
+/// `do_eos_for_cell` (`star/private/micro.f90:371-375`): the value is `abar`
+/// from the same `basic_composition_info` (#1713). Both EOS loops
+/// ([`do_eos_for_cell`] and the parallel `do_eos`) call it after a
+/// successful `get_eos` for cell `k` (0-based).
+fn copy_eos_test_partials(model: &mut StarModel, k: usize, abar: f64) {
+    if model.controls.solver_test_eos_partials
+        && crate::solver::test_partials::is_test_partials_cell(model, k)
+    {
+        println!(" eos_test_partials");
+        model.aux.solver_test_partials_val = abar;
+        model.aux.solver_test_partials_dval_dx = 0.0;
+    }
+}
+
 /// Evaluates single-cell EOS and stores all cell-centered thermodynamic fields
 /// including composition moments and `mass_correction` (`do_eos_for_cell` and
 /// `store_stuff` in `star/private/micro.f90:292-413`).
@@ -1653,6 +1679,8 @@ pub fn do_eos_for_cell(
             return Err(err);
         }
     };
+    let test_cell = crate::solver::test_partials::is_test_partials_cell(model, k);
+    copy_eos_test_partials(model, k, comp.abar);
     store_d_eos_dxa(model, k, &out);
     model.ln_pgas[k] = out.res[I_LN_PGAS];
     model.pgas[k] = spyres_math::exp(model.ln_pgas[k]);
@@ -1665,7 +1693,137 @@ pub fn do_eos_for_cell(
         }
         return Err(err);
     }
+    // `star/private/micro.f90:382-388`.
+    if model.controls.solver_test_partials_write_eos_call_info && test_cell {
+        write_eos_call_info(model, k, &comp, &out.res);
+        if stop_for_bad_nums {
+            return Err(StarError::InvalidInput(String::from(
+                "mesa_error: do_eos_for_cell: write_eos_call_info \
+                 (star/private/micro.f90:386)",
+            )));
+        }
+    }
     Ok(())
+}
+
+/// `write_eos_call_info` (`star/private/star_utils.f90:3549-3608`) for cell
+/// `k` (0-based), right after `store_stuff`, so `s% eos_frac_*(k)` and
+/// `s% dE_dRho(k)` equal this call's `res` and `s% X(k)`, `s% Z(k)` its
+/// `basic_composition_info` (`star/private/micro.f90:320-323, 472, 489-495`).
+fn write_eos_call_info(
+    model: &StarModel,
+    k: usize,
+    comp: &spyres_chem::CompositionResult,
+    res: &[f64],
+) {
+    use crate::solver::progress::fmt1;
+    use spyres_utils::fortran_format::FortranValue;
+    let species = model.species;
+    let (vars, _) =
+        crate::state::star_utils_ext::model_var_and_equ_names(model);
+    let nvar_hydro = vars.len().saturating_sub(species) as i64;
+    let k1 = k as i64 + 1;
+    let catalog = NuclideCatalog::builtin_ref();
+    let xa_k = &model.xa[k * species..(k + 1) * species];
+    let mut out = String::new();
+    let mut line = |s: String| {
+        out.push_str(&s);
+        out.push('\n');
+    };
+    line(String::new());
+    let mut sum = 0.0;
+    for (j, &x) in xa_k.iter().enumerate() {
+        let name = catalog
+            .get_by_id(model.chem_id[j])
+            .map_or(String::new(), |n| n.name.trim_end().to_string());
+        let j1 = j as i64 + 1;
+        // `write(*,4)`: `(a55,3i12,99(1pd26.16))` (`include/formats`).
+        line(format!(
+            "{}{:>12}{:>12}{:>12}{}",
+            spyres_kap::op_mono::fortran_write::a55(&format!("xa(j,k) {name}")),
+            j1,
+            j1 + nvar_hydro,
+            k1,
+            spyres_kap::op_mono::fortran_write::d26_16(x)
+        ));
+    }
+    // `sum(xa(:,k))`: gfortran sums in index order.
+    for &x in xa_k {
+        sum += x;
+    }
+    line(fmt1("sum(xa) =", &[sum]));
+    line(fmt1("Pgas = ", &[model.pgas[k]]));
+    line(fmt1("logPgas = ", &[model.ln_pgas[k] / LN10]));
+    line(fmt1("rho = ", &[model.rho[k]]));
+    line(fmt1("T = ", &[model.t[k]]));
+    line(fmt1(
+        "logQ = ",
+        &[model.lnd[k] / LN10 - 2.0 * model.ln_t[k] / LN10 + 12.0],
+    ));
+    line(String::new());
+    for (label, i) in [
+        ("eos_frac_OPAL_SCVH", I_FRAC_OPAL_SCVH),
+        ("eos_frac_HELM", I_FRAC_HELM),
+        ("eos_frac_Skye", I_FRAC_SKYE),
+        ("eos_frac_PC", I_FRAC_PC),
+        ("eos_frac_FreeEOS", I_FRAC_FREE_EOS),
+        ("eos_frac_CMS", I_FRAC_CMS),
+        ("eos_frac_ideal", I_FRAC_IDEAL),
+    ] {
+        line(fmt1(label, &[res[i]]));
+    }
+    line(String::new());
+    line(fmt1("Peos = ", &[model.peos[k]]));
+    line(fmt1("Prad = ", &[model.prad[k]]));
+    line(fmt1("logPeos = ", &[model.ln_peos[k] / LN10]));
+    line(fmt1("logS = ", &[model.ln_s[k] / LN10]));
+    line(fmt1("logE = ", &[model.ln_e[k] / LN10]));
+    line(fmt1("energy = ", &[model.energy[k]]));
+    line(fmt1("grada = ", &[model.grada[k]]));
+    line(fmt1("Cv = ", &[model.cv[k]]));
+    line(fmt1("dE_dRho = ", &[res[I_DE_DRHO]]));
+    line(fmt1("cp = ", &[model.cp[k]]));
+    line(fmt1("gamma1 = ", &[model.gamma1[k]]));
+    line(fmt1("gamma3 = ", &[model.gamma3[k]]));
+    line(fmt1("eta = ", &[model.eta[k]]));
+    line(fmt1("gam = ", &[model.gam[k]]));
+    line(fmt1("mu = ", &[model.mu[k]]));
+    line(fmt1("log_free_e = ", &[model.lnfree_e[k] / LN10]));
+    line(fmt1("chiRho = ", &[model.chi_rho[k]]));
+    line(fmt1("chiT = ", &[model.chi_t[k]]));
+    line(String::new());
+    line(
+        spyres_utils::fortran_write::write_list_directed(
+            &[
+                FortranValue::Str("do_eos_for_cell k, nz"),
+                FortranValue::Int(k1),
+                FortranValue::Int(model.nz as i64),
+            ],
+            false,
+        )
+        .unwrap_or_default(),
+    );
+    line(fmt1("logRho = ", &[model.lnd[k] / LN10]));
+    line(fmt1("logT = ", &[model.ln_t[k] / LN10]));
+    line(fmt1("z = ", &[comp.xz]));
+    line(fmt1("x = ", &[comp.xh]));
+    line(fmt1("abar = ", &[model.abar[k]]));
+    line(fmt1("zbar = ", &[model.zbar[k]]));
+    line(String::new());
+    line(fmt1("tau = ", &[model.tau[k]]));
+    line(String::new());
+    line(
+        spyres_utils::fortran_write::write_list_directed(
+            &[
+                FortranValue::Str("s% eos_rq% tiny_fuzz"),
+                FortranValue::Real(model.eos_config.free_eos.tiny_fuzz),
+            ],
+            false,
+        )
+        .unwrap_or_default(),
+    );
+    line(String::new());
+    print!("{out}");
 }
 
 /// Evaluates `do_eos_for_cell` over zones `k_lo..=k_hi` where `mask[k]` holds
@@ -1785,6 +1943,33 @@ fn do_eos_inner(model: &mut StarModel) -> Result<(), StarError> {
         };
         // `star/private/micro.f90:321-324`.
         model.aux.mass_correction[k] = mass_corr;
+        // The self-test hooks of `do_eos_for_cell` (`star/private/
+        // micro.f90:371-375, 382-387`) at the one cell the self-test names,
+        // with that cell's own `basic_composition_info`.
+        let test_comp = if (model.controls.solver_test_eos_partials
+            || model.controls.solver_test_partials_write_eos_call_info)
+            && crate::solver::test_partials::is_test_partials_cell(model, k)
+        {
+            let xa_k = &model.xa[k * species..(k + 1) * species];
+            Some(
+                get_composition_info(
+                    NuclideCatalog::builtin_ref(),
+                    &model.chem_id,
+                    xa_k,
+                    true,
+                )
+                .map_err(|e| {
+                    StarError::MicrophysicsError(format!(
+                        "basic_composition_info failed in do_eos_for_cell at zone {k}: {e}"
+                    ))
+                })?,
+            )
+        } else {
+            None
+        };
+        if let Some(comp) = &test_comp {
+            copy_eos_test_partials(model, k, comp.abar);
+        }
         store_d_eos_dxa(model, k, &out);
         if let Err(err) = store_eos_for_cell(model, k, &out) {
             if stop_for_bad_nums && err.is_retriable() {
@@ -1794,6 +1979,18 @@ fn do_eos_inner(model: &mut StarModel) -> Result<(), StarError> {
                 ));
             }
             return Err(err);
+        }
+        // `star/private/micro.f90:382-387`.
+        if model.controls.solver_test_partials_write_eos_call_info {
+            if let Some(comp) = &test_comp {
+                write_eos_call_info(model, k, comp, &out.res);
+                if stop_for_bad_nums {
+                    return Err(StarError::InvalidInput(String::from(
+                        "mesa_error: do_eos_for_cell: write_eos_call_info \
+                         (star/private/micro.f90:386)",
+                    )));
+                }
+            }
         }
     }
     Ok(())
@@ -2454,6 +2651,11 @@ pub fn eval_kap_for_range(
         return Ok(());
     }
     let k_end = k_hi.min(nz - 1);
+    // One `get_kap` per cell, each counted under `doing_timing`
+    // (`star/private/kap_support.f90:255`).
+    for _ in k_lo..=k_end {
+        model.aux.timing.count_get_kap();
+    }
     let species = model.species;
     if model.aux.kap_frac.len() != nz {
         model.aux.kap_frac.resize(nz, [0.0; 4]);
@@ -2841,6 +3043,18 @@ pub fn eval_kap_for_range(
         model.d_opacity_dlnt[k] = dlnt;
         model.aux.kap_frac[k] = fracs;
         model.aux.kap_frac_op_mono[k] = frac_op_mono;
+        // `star/private/kap_support.f90:406-409, 501-504`: the star copies
+        // `kap_test_partials_val` and `kap_test_partials_dval_dx`, which no
+        // kap routine assigns (`kap/private/op_eval.f90:31`,
+        // `kap/private/op_ev.f90:26` only import them); they are static
+        // module storage (`kap/public/kap_def.f90:497`, `.bss`), so zero
+        // (#1713).
+        if model.controls.solver_test_kap_partials
+            && crate::solver::test_partials::is_test_partials_cell(model, k)
+        {
+            model.aux.solver_test_partials_val = 0.0;
+            model.aux.solver_test_partials_dval_dx = 0.0;
+        }
     }
     Ok(())
 }

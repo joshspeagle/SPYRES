@@ -200,22 +200,6 @@ reason = "Public wrapper around get_net_ptr resolving an integer handle to a For
 
 [[na]]
 upstream_path = "net/public/net_lib.f90"
-routine = "show_net_reactions"
-first = 193
-last = 208
-category = "fortran_io"
-reason = "Prints net reaction names to Fortran I/O unit iounit."
-
-[[na]]
-upstream_path = "net/public/net_lib.f90"
-routine = "show_net_reactions_and_info"
-first = 211
-last = 258
-category = "fortran_io"
-reason = "Formats and prints net reaction Q-values, categories, and metadata to Fortran I/O unit iounit."
-
-[[na]]
-upstream_path = "net/public/net_lib.f90"
 routine = "show_net_species"
 first = 261
 last = 276

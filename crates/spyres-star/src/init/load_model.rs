@@ -12,15 +12,16 @@ use crate::controls::error_layout::{
 };
 use crate::controls::{StarControls, StarError, StarJobControls, VarLayout};
 use crate::hydro::vars::set_hydro_vars;
-use crate::init::relax_comp::parse_composition_profile_str;
 use crate::init::relax_driver::{
     do_relax_num_steps, do_relax_to_radiative_core,
 };
 use crate::init::relax_entropy::{
-    do_relax_entropy, parse_entropy_profile_str, RelaxEntropyTarget,
+    do_relax_entropy, parse_angular_momentum_profile_str,
+    parse_entropy_profile_str, RelaxEntropyTarget,
 };
 use crate::init::relax_mass_comp::{
-    do_relax_composition, do_relax_mass, do_relax_mass_scale,
+    do_relax_angular_momentum, do_relax_composition,
+    RelaxAngularMomentumConfig, do_relax_mass, do_relax_mass_scale,
 };
 use crate::inlist::runner::StarExtras;
 use crate::io::model_io::read_mod_str_with_dir;
@@ -116,9 +117,8 @@ fn finish_load_model_brunt_and_report(
 /// `set_vars` so both fresh loads and `do_remove_center` start cleanly.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] on paths whose callees are not ported
-/// here (`RSP_setup_part1` / `RSP_setup_part2`), and propagates `set_vars`,
-/// `set_viscosity_vars_TDC` and brunt errors.
+/// Propagates `set_vars`, `set_viscosity_vars_TDC`, brunt and `RSP` setup
+/// errors.
 pub(crate) fn finish_load_model(
     model: &mut StarModel,
     extras: &mut dyn StarExtras,
@@ -142,12 +142,13 @@ pub(crate) fn finish_load_model_for(
     if !restart {
         model.aux.st_start.have_st_start_info = false;
     }
-    // `RSP_setup_part1` / `RSP_setup_part2` (`read_model.f90:150-156,
-    // 175-181`): an `RSP` model is set up by `rsp_driver` instead.
+    // With `RSP_flag`, `finish_load_model` runs `RSP_setup_part1` before
+    // `set_vars` and `RSP_setup_part2` after it (`read_model.f90:150-156,
+    // 175-181`); part1 picks its branch from `s% job% create_RSP_model`
+    // (`star/private/rsp.f90:256`).
     if model.controls.rsp_flag {
-        return Err(StarError::InvalidInput(String::from(
-            "finish_load_model: RSP_setup_part1 is not ported on the load_saved_model path (star/private/read_model.f90:150-156)",
-        )));
+        let build = model.job.create_rsp_model;
+        return crate::rsp::driver::rsp_finish_load_model(model, build, restart);
     }
     model.layout = VarLayout::from_controls(model.species, &model.controls);
     model.brunt_b.fill(0.0);
@@ -327,32 +328,149 @@ pub(super) fn do_relax_mass_to_remove_h_env(
 }
 
 /// `do_relax_initial_composition` (`star/job/run_star_support.f90:2793-2845`):
-/// reads `relax_composition_filename` (`num_pts num_species`, then
-/// `xq xa(1:num_species)` per line) and relaxes to it with
-/// `star_relax_composition` over `num_steps_to_relax_composition` steps.
+/// reads `relax_composition_filename` with list-directed reads
+/// (`num_pts num_species`, then `xq xa(1:num_species)` per point) and relaxes
+/// to it with `star_relax_composition` over `num_steps_to_relax_composition`
+/// steps. Each failure writes upstream's lines before the error. The
+/// `'open failed', ierr, iounit` line (`:2806`) is not written: its `iostat`
+/// and `newunit` values are gfortran's.
 ///
 /// # Errors
-/// Returns [`StarError::IoError`] when the file cannot be read,
-/// [`StarError::InvalidInput`] when it is malformed or its species count
-/// differs from the model, and the relax error.
+/// Returns [`StarError::IoError`] when the file cannot be opened,
+/// [`StarError::InvalidInput`] when a read fails or the species count
+/// differs from the model (`ierr = -1`, `:2817-2824`), and the relax error.
 pub(super) fn do_relax_initial_composition(
     model: &mut StarModel,
     job: &StarJobControls,
     case_dir: &Path,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    let path = case_dir.join(job.relax_composition_filename.trim());
+    use crate::init::relax_entropy::ListDirectedRecords;
+    write_relax_initial_header("relax_initial_composition");
+    let fname = job.relax_composition_filename.trim();
+    let path = case_dir.join(fname);
     let text = fs::read_to_string(&path).map_err(|e| {
+        println!("failed to open {fname}");
         StarError::IoError(format!(
             "failed to open {} (star/job/run_star_support.f90:2803-2809): {e}",
             path.display()
         ))
     })?;
-    let profile = parse_composition_profile_str(&text, Some(model.species))?;
+    let mut records = ListDirectedRecords::new(&text);
+    let header = records.read(2).and_then(|h| {
+        Some((h[0].parse::<usize>().ok()?, h[1].parse::<usize>().ok()?))
+    });
+    let Some((num_pts, num_species)) = header else {
+        println!("failed while trying to read 1st line of {fname}");
+        return Err(StarError::InvalidInput(format!(
+            "failed while trying to read 1st line of {fname} \
+             (star/job/run_star_support.f90:2810-2815)"
+        )));
+    };
+    if num_species != model.species {
+        println!(" Error in {fname}");
+        println!("got {num_species:>4} species");
+        println!("expected {:>4} species", model.species);
+        println!();
+        return Err(StarError::InvalidInput(format!(
+            "{fname} has {num_species} species, the model has {} \
+             (star/job/run_star_support.f90:2816-2824)",
+            model.species
+        )));
+    }
+    let mut xq = Vec::with_capacity(num_pts);
+    let mut xa = Vec::with_capacity(num_pts * num_species);
+    for i in 0..num_pts {
+        let row = records.read(1 + num_species).and_then(|vals| {
+            vals.iter()
+                .map(|t| crate::init::zams::parse_fortran_f64(t).ok())
+                .collect::<Option<Vec<f64>>>()
+        });
+        let Some(row) = row else {
+            println!("failed while trying to read {fname}");
+            println!(
+                "{}",
+                crate::solver::progress::list_text_int(
+                    "line",
+                    i64::try_from(i + 2).unwrap_or(i64::MAX),
+                )
+            );
+            println!(" perhaps wrong info in 1st line?");
+            println!(
+                " 1st line must have num_pts and num_species in that order"
+            );
+            return Err(StarError::InvalidInput(format!(
+                "failed while trying to read {fname} at line {} \
+                 (star/job/run_star_support.f90:2826-2838)",
+                i + 2
+            )));
+        };
+        xq.push(row[0]);
+        xa.extend_from_slice(&row[1..]);
+    }
+    let profile = crate::init::relax_comp::CompositionProfile {
+        num_pts,
+        species: num_species,
+        xq,
+        xa,
+    };
     do_relax_composition(
         model,
         job.num_steps_to_relax_composition,
         &profile,
+        extras,
+    )
+}
+
+/// `write(*,'(A)')` then `write(*,1) label`, which opens each
+/// `do_relax_initial_*` reader (`star/job/run_star_support.f90:2800-2801,
+/// 2854-2855, 2915-2916`); format 1 ends at its first `1pd26.16`.
+fn write_relax_initial_header(label: &str) {
+    println!();
+    println!("{}", spyres_kap::op_mono::fortran_write::a55(label));
+}
+
+/// `do_relax_initial_angular_momentum`
+/// (`star/job/run_star_support.f90:2847-2889`): reads the target specific
+/// angular momentum from `relax_angular_momentum_filename` and runs
+/// `star_relax_angular_momentum` (`star/public/star_lib.f90`), which is
+/// `do_relax_angular_momentum` with the `&star_job` relax controls.
+///
+/// # Errors
+/// Returns [`StarError`] when the file cannot be opened or read, or when
+/// the relax fails.
+pub(super) fn do_relax_initial_angular_momentum(
+    model: &mut StarModel,
+    job: &StarJobControls,
+    case_dir: &Path,
+    extras: &mut dyn StarExtras,
+) -> Result<(), StarError> {
+    write_relax_initial_header("relax_initial_angular_momentum");
+    let fname = job.relax_angular_momentum_filename.trim();
+    let path = case_dir.join(fname);
+    let text = fs::read_to_string(&path).map_err(|e| {
+        println!("failed to open \"{fname}\"");
+        StarError::IoError(format!(
+            "failed to open \"{}\" (star/job/run_star_support.f90:2857-2863): \
+             {e}",
+            path.display()
+        ))
+    })?;
+    let (xq, angular_momentum) = parse_angular_momentum_profile_str(&text, fname)?;
+    let config = RelaxAngularMomentumConfig {
+        timescale_for_relax_angular_momentum: job
+            .timescale_for_relax_angular_momentum,
+        max_dt_for_relax_angular_momentum: job.max_dt_for_relax_angular_momentum,
+        num_timescales_for_relax_angular_momentum: job
+            .num_timescales_for_relax_angular_momentum,
+        constant_omega_center: job.relax_angular_momentum_constant_omega_center,
+    };
+    do_relax_angular_momentum(
+        model,
+        job.max_steps_to_relax_angular_momentum,
+        &angular_momentum,
+        &xq,
+        config,
         extras,
     )
 }
@@ -373,8 +491,11 @@ pub(super) fn do_relax_initial_entropy(
     case_dir: &Path,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    let path = case_dir.join(job.relax_entropy_filename.trim());
+    write_relax_initial_header("relax_initial_entropy");
+    let fname = job.relax_entropy_filename.trim();
+    let path = case_dir.join(fname);
     let text = fs::read_to_string(&path).map_err(|e| {
+        println!("failed to open \"{fname}\"");
         StarError::IoError(format!(
             "failed to open {} (star/job/run_star_support.f90:2918-2923): {e}",
             path.display()
@@ -395,7 +516,7 @@ pub(super) fn do_relax_initial_entropy(
             )));
         }
     }
-    let (xq, entropy) = parse_entropy_profile_str(&text)?;
+    let (xq, entropy) = parse_entropy_profile_str(&text, fname)?;
     let target = RelaxEntropyTarget::new(&xq, &entropy)?;
     do_relax_entropy(model, job.max_steps_to_relax_entropy, target, extras)
 }

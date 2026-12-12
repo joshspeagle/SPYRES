@@ -157,60 +157,111 @@ impl RelaxEntropyTarget {
 /// pairs are read (`ierr /= 0`, `run_star_support.f90:2924-2930, 2993-3000`).
 pub fn parse_entropy_profile_str(
     text: &str,
+    fname: &str,
 ) -> Result<(Vec<f64>, Vec<f64>), StarError> {
-    let mut records = text
-        .lines()
-        .map(|l| {
-            l.split(|c: char| c.is_whitespace() || c == ',')
-                .filter(|t| !t.is_empty())
-                .collect::<Vec<_>>()
-        })
-        .filter(|toks| !toks.is_empty());
-    let first = records.next().ok_or_else(|| {
-        StarError::InvalidInput(String::from(
-            "failed while trying to read 1st line of the relax_entropy file \
-             (star/job/run_star_support.f90:2924-2930)",
-        ))
-    })?;
-    let num_pts: usize = first[0].parse().map_err(|_| {
-        StarError::InvalidInput(String::from(
-            "failed while trying to read 1st line of the relax_entropy file: \
-             num_pts must be an integer (star/job/run_star_support.f90:2924)",
-        ))
-    })?;
-    let mut xq = Vec::with_capacity(num_pts);
-    let mut entropy = Vec::with_capacity(num_pts);
-    let mut pending: Vec<&str> = Vec::new();
-    for i in 0..num_pts {
-        // One list-directed read of two values; leftover values of the last
-        // record read are dropped.
-        pending.clear();
-        while pending.len() < 2 {
-            let Some(rec) = records.next() else {
-                return Err(StarError::InvalidInput(format!(
-                    "failed while trying to read the relax_entropy file at \
-                     line {} (perhaps wrong info in 1st line; the 1st line \
-                     must have num_pts) (star/job/run_star_support.f90:\
-                     2993-3000)",
-                    i + 2
-                )));
-            };
-            pending.extend(rec);
+    parse_xq_profile_str(text, fname, "2924-2930", "2993-3000")
+}
+
+/// Reads the profile of `do_relax_initial_angular_momentum`
+/// (`star/job/run_star_support.f90:2857-2884`): `num_pts` on the first
+/// record, then `num_pts` pairs `xq angular_momentum`, read as
+/// [`parse_entropy_profile_str`] reads its file.
+///
+/// # Errors
+/// As [`parse_entropy_profile_str`] (`run_star_support.f90:2865-2870,
+/// 2873-2882`).
+pub fn parse_angular_momentum_profile_str(
+    text: &str,
+    fname: &str,
+) -> Result<(Vec<f64>, Vec<f64>), StarError> {
+    parse_xq_profile_str(text, fname, "2865-2870", "2873-2882")
+}
+
+/// The records of a file read with list-directed `read(iounit, *)`:
+/// values separated by blanks or commas, blank records skipped.
+pub(crate) struct ListDirectedRecords<'a> {
+    records: Box<dyn Iterator<Item = Vec<&'a str>> + 'a>,
+}
+
+impl<'a> ListDirectedRecords<'a> {
+    pub(crate) fn new(text: &'a str) -> Self {
+        Self {
+            records: Box::new(
+                text.lines()
+                    .map(|l| {
+                        l.split(|c: char| c.is_whitespace() || c == ',')
+                            .filter(|t| !t.is_empty())
+                            .collect::<Vec<_>>()
+                    })
+                    .filter(|toks| !toks.is_empty()),
+            ),
         }
-        let parse = |tok: &str| {
-            crate::init::zams::parse_fortran_f64(tok).map_err(|_| {
-                StarError::InvalidInput(format!(
-                    "failed while trying to read the relax_entropy file at \
-                     line {}: '{tok}' is not a number \
-                     (star/job/run_star_support.f90:2993-3000)",
-                    i + 2
-                ))
-            })
-        };
-        xq.push(parse(pending[0])?);
-        entropy.push(parse(pending[1])?);
     }
-    Ok((xq, entropy))
+
+    /// One `read(iounit, *)` of `n` values: it starts on a new record,
+    /// continues onto the next record while short, and drops the values left
+    /// on the last record read. `None` at end of file.
+    pub(crate) fn read(&mut self, n: usize) -> Option<Vec<&'a str>> {
+        let mut values = Vec::with_capacity(n);
+        while values.len() < n {
+            values.extend(self.records.next()?);
+        }
+        values.truncate(n);
+        Some(values)
+    }
+}
+
+/// The list-directed `num_pts` then `(xq, value)` reader shared by the
+/// `relax_initial_entropy` and `relax_initial_angular_momentum` files.
+/// `file` is the file name as the inlist gives it, written in upstream's
+/// failure lines; `first_cite` and `row_cite` are the `run_star_support.f90`
+/// lines of the two error branches.
+fn parse_xq_profile_str(
+    text: &str,
+    file: &str,
+    first_cite: &str,
+    row_cite: &str,
+) -> Result<(Vec<f64>, Vec<f64>), StarError> {
+    let mut records = ListDirectedRecords::new(text);
+    let Some(num_pts) =
+        records.read(1).and_then(|first| first[0].parse::<usize>().ok())
+    else {
+        println!("failed while trying to read 1st line of {file}");
+        return Err(StarError::InvalidInput(format!(
+            "failed while trying to read 1st line of {file}: num_pts must \
+             be an integer (star/job/run_star_support.f90:{first_cite})"
+        )));
+    };
+    let mut xq = Vec::with_capacity(num_pts);
+    let mut values = Vec::with_capacity(num_pts);
+    for i in 0..num_pts {
+        let pair = records.read(2).and_then(|pair| {
+            let xq_i = crate::init::zams::parse_fortran_f64(pair[0]).ok()?;
+            let v_i = crate::init::zams::parse_fortran_f64(pair[1]).ok()?;
+            Some((xq_i, v_i))
+        });
+        let Some((xq_i, v_i)) = pair else {
+            println!("failed while trying to read {file}");
+            println!(
+                "{}",
+                crate::solver::progress::list_text_int(
+                    "line",
+                    i64::try_from(i + 2).unwrap_or(i64::MAX),
+                )
+            );
+            println!(" perhaps wrong info in 1st line?");
+            println!(" 1st line must have num_pts");
+            return Err(StarError::InvalidInput(format!(
+                "failed while trying to read {file} at line {} \
+                 (perhaps wrong info in 1st line; the 1st line must have \
+                 num_pts) (star/job/run_star_support.f90:{row_cite})",
+                i + 2
+            )));
+        };
+        xq.push(xq_i);
+        values.push(v_i);
+    }
+    Ok((xq, values))
 }
 
 /// `before_evolve_relax_entropy`, `relax_entropy_adjust_model` and
@@ -278,6 +329,20 @@ pub(crate) fn do_relax_entropy(
     let max_model_number = model.controls.max_model_number;
     let new_max_model_number = max_steps_to_use + model.model_number + 1;
     model.controls.max_model_number = Some(new_max_model_number);
+    // `star/private/relax.f90:728`.
+    let line = spyres_utils::fortran_write::write_list_directed(
+        &[
+            spyres_utils::fortran_format::FortranValue::Str(
+                "relax_entropy: max_steps_to_use",
+            ),
+            spyres_utils::fortran_format::FortranValue::Int(
+                i64::try_from(max_steps_to_use).unwrap_or(i64::MAX),
+            ),
+        ],
+        false,
+    )
+    .map_err(StarError::InvalidInput)?;
+    println!("{line}");
 
     let c = &mut model.controls;
     let dxdt_nuc_factor = c.dxdt_nuc_factor;

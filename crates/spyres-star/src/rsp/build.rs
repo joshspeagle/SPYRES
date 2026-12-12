@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use spyres_const::SECYER;
 use spyres_eos::EosConfig;
 use spyres_kap::{KapCoOption, KapConfig, KapLowTOption, KapOption};
 
@@ -313,8 +314,12 @@ fn do_rsp_build_with_rng(
 
 /// The rest of `build_rsp_model` after the build
 /// (`star/private/rsp.f90:122-136`): random velocities, `rsp_dt`, and
-/// `finish_build_rsp_model`, then `finish_load_model`
-/// (`star/private/init.f90:1046`).
+/// `finish_build_rsp_model`. Then `model_builder`'s `do_create_RSP_model`
+/// branch and tail (`star/private/init.f90:1018-1025, 1042-1063`):
+/// `generations = 1`, `dt_next = 1d-2*secyer` (replaced by `rsp_dt` in
+/// `rsp_setup_part1`, `rsp.f90:286-287`), `extra_heat = 0`,
+/// `finish_load_model`, the `max_years_for_timestep` cap,
+/// `set_phase_of_evolution` and `rsp_total_energy_integrals`.
 ///
 /// # Errors
 /// Returns [`StarError`] if no build has run on this star, or a later step
@@ -339,6 +344,10 @@ pub fn finish_rsp_build_model(model: &mut StarModel) -> Result<(), StarError> {
     if model.dt.is_finite() {
         finish_build_from_scratch(model)?;
     }
+    // `star/private/init.f90:1024-1025, 1042-1044`.
+    model.generations = 1;
+    model.dt_next = 1.0e-2 * SECYER;
+    crate::init::job_init::zero_extra_heat(model);
     crate::rsp::driver::rsp_setup_model(model, true, false)?;
     model.mstar_start = model.mstar;
     model.mstar_old = model.mstar;
@@ -382,6 +391,19 @@ pub fn do1_rsp_build(
     model: &mut StarModel,
     log_dir: Option<&Path>,
 ) -> Result<(), StarError> {
+    // `init_def(s)` (`star/private/rsp.f90:49`): the derived constants are
+    // evaluated where they are used ([`RspDerivedConsts`]); its state changes
+    // are `writing_map = .false.` and creating `log_directory`
+    // (`star/private/rsp_def.f90:182-184`).
+    model.aux.rsp.writing_map = false;
+    if let Some(dir) = log_dir {
+        std::fs::create_dir_all(dir).map_err(|e| {
+            StarError::IoError(format!(
+                "init_def: cannot create log_directory {}: {e}",
+                dir.display()
+            ))
+        })?;
+    }
     let chem = RspChemCache::from_controls(
         &model.chem_id,
         &model.job,

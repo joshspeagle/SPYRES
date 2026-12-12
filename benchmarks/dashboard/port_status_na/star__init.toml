@@ -73,13 +73,6 @@ reason = "Reads MESA_FORCE_PGSTAR_FLAG environment variable to override pgstar_f
 
 [[na]]
 upstream_path = "star/job/run_star_support.f90"
-routine = "show_times"
-parent = ""
-category = "debug"
-reason = "Formats and sorts per-module wall-clock profiling breakdowns onto Fortran stdout."
-
-[[na]]
-upstream_path = "star/job/run_star_support.f90"
 routine = "write_colors_info"
 parent = ""
 category = "stub"
@@ -91,13 +84,6 @@ routine = "error"
 parent = "read_items"
 category = "fortran_io"
 reason = "Closes Fortran iounit and sets ierr = -1 inside read_items."
-
-[[na]]
-upstream_path = "star/job/run_star_support.f90"
-routine = "save1"
-parent = "show_times"
-category = "debug"
-reason = "Appends a named timer entry into show_times arrays."
 
 [[na]]
 upstream_path = "star/private/adjust_mass.f90"

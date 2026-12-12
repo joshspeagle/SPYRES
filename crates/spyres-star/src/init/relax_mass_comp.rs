@@ -1411,9 +1411,10 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
 
     fn other_build_initial_model(
         &mut self,
+        model: &mut StarModel,
         bundle: &InlistBundle,
-    ) -> Result<Option<StarModel>, StarError> {
-        self.inner.other_build_initial_model(bundle)
+    ) -> Result<bool, StarError> {
+        self.inner.other_build_initial_model(model, bundle)
     }
 
     fn other_rsp_build_model(
@@ -1692,6 +1693,20 @@ pub fn do_relax_angular_momentum(
         max_steps_to_use,
         config.max_dt_for_relax_angular_momentum,
     );
+    // `star/private/relax.f90:982`.
+    let line = spyres_utils::fortran_write::write_list_directed(
+        &[
+            spyres_utils::fortran_format::FortranValue::Str(
+                "relax_angular_momentum: max_steps_to_use",
+            ),
+            spyres_utils::fortran_format::FortranValue::Int(
+                i64::try_from(max_steps_to_use).unwrap_or(i64::MAX),
+            ),
+        ],
+        false,
+    )
+    .map_err(StarError::InvalidInput)?;
+    println!("{line}");
     let am_d_mix_factor = model.controls.mix_wind.am_d_mix_factor;
     let max_timestep = model.controls.ts_stop.max_timestep;
     let use_other_torque = model.controls.use_other_torque;

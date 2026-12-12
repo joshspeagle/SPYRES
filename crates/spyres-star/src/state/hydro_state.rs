@@ -100,6 +100,28 @@ pub struct HydroAuxState {
     /// `struct_burn_mix.f90:207` and `evolve.f90:2009,2019`.
     #[serde(default)]
     pub solver_iter: usize,
+    /// `s% solver_test_partials_val` and `s% solver_test_partials_dval_dx`:
+    /// set by the EOS, opacity and network self-test hooks
+    /// (`star/private/micro.f90:372-375`,
+    /// `star/private/kap_support.f90:406-409, 501-504`,
+    /// `star/private/net.f90:289-292`) and read by `solver_test_partials`
+    /// when no equation is named (`star/private/star_solver.f90:1162-1190,
+    /// 1567`). `star_handles` is static storage
+    /// (`star_data/public/star_data_def.f90`) and no routine resets these,
+    /// so they start at zero and keep the last value stored.
+    #[serde(default)]
+    pub solver_test_partials_val: f64,
+    /// See `solver_test_partials_val`.
+    #[serde(default)]
+    pub solver_test_partials_dval_dx: f64,
+    /// `s% solver_test_partials_var` and `s% solver_test_partials_dx_sink`,
+    /// set in `do1_net` when `solver_test_net_partials`
+    /// (`star/private/net.f90:212-225`); zero at start.
+    #[serde(default)]
+    pub solver_test_partials_var: i64,
+    /// See `solver_test_partials_var`.
+    #[serde(default)]
+    pub solver_test_partials_dx_sink: i64,
     /// Cumulative count of `set_solver_vars` invocations (`num_solver_setvars`,
     /// `star/private/solver_support.f90:804`).
     #[serde(default)]
@@ -393,6 +415,10 @@ pub struct HydroAuxState {
     /// writer to take over. Not part of a saved model.
     #[serde(skip)]
     pub restart_photo: Option<crate::io::photo_mesa_build::MesaPhotoContext>,
+    /// Run timing (`s% doing_timing`, `s% time_*`, `s% timing_num_*` and
+    /// the `s% job%` step-loop clocks); terminal output only, not saved.
+    #[serde(skip)]
+    pub timing: crate::state::timing::StarTiming,
     /// The net `xa(:, :)` is still laid out in after `set_net` changed the
     /// star's isotopes: upstream's `set_net` does not reallocate `xa`
     /// (`star/private/net.f90:589-691`, `alloc.f90:154-216`), and
@@ -869,6 +895,11 @@ pub struct HydroAuxState {
     /// is unmeasured (`#169`, `#822`, `#991`).
     #[serde(skip)]
     pub burn_zone_mass_non_rsp_computed: bool,
+    /// `s% rate_factors` as `set_rate_factors` stored them at the last
+    /// `set_net`, with the net definition they belong to
+    /// (`star/job/run_star_support.f90:1476-1527`).
+    #[serde(skip)]
+    pub rate_factors: Option<(u64, Vec<f64>)>,
 }
 
 impl HydroAuxState {
@@ -888,6 +919,10 @@ impl HydroAuxState {
             solver_ierr: None,
             doing_check_partials: false,
             solver_iter: 0,
+            solver_test_partials_val: 0.0,
+            solver_test_partials_dval_dx: 0.0,
+            solver_test_partials_var: 0,
+            solver_test_partials_dx_sink: 0,
             num_solver_setvars: 0,
             total_energy: 0.0,
             total_internal_energy_start: None,
@@ -966,6 +1001,7 @@ impl HydroAuxState {
             have_mlt_vc: false,
             have_j_rot: false,
             restart_photo: None,
+            timing: crate::state::timing::StarTiming::default(),
             xa_net_before: None,
             // `okay_to_set_mlt_vc = .false.  ! not until have set mlt_cv_old`
             // (`set_starting_star_data`, `star/private/init.f90:541`).
@@ -1107,6 +1143,7 @@ impl HydroAuxState {
             planned_mesh: crate::mesh::adjust::PlannedMeshSlot::default(),
             micro_cache: crate::micro::cache::MicrophysicsCache::default(),
             burn_zone_mass_non_rsp_computed: false,
+            rate_factors: None,
         }
     }
 

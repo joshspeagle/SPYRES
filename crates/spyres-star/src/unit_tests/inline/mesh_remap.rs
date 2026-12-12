@@ -619,3 +619,42 @@ fn test_mesh_m2_b5_nan_operand_order_trim_end_and_jtot_parity() {
     // 6. `compute_delta_m` rejects `NaN` dt.
     assert!(compute_delta_m(&mut m_j, f64::NAN).is_err());
 }
+
+/// `show_errors` (`star/private/mesh_adjust.f90:389-425`) walks the runs
+/// of changed cells and needs `cell_type(2)`, which a one-cell model does
+/// not hold (#169).
+#[test]
+fn test_show_errors_walks_changed_runs_and_errors_on_one_cell_model() {
+    let cell_type = [
+        CellType::Unchanged,
+        CellType::Split,
+        CellType::Split,
+        CellType::Unchanged,
+    ];
+    let comes_from = [0_usize, 1, 1, 2];
+    let dq = [0.25; 4];
+    let energy_new = [1.0, 2.0, 3.0, 4.0];
+    let dq_old = [0.25, 0.5, 0.25];
+    let energy_old = [1.0, 2.5, 4.0];
+    super::show_errors(
+        &cell_type,
+        &comes_from,
+        &dq,
+        &energy_new,
+        &dq_old,
+        &energy_old,
+        3,
+    )
+    .expect("show_errors");
+    let err = super::show_errors(
+        &[CellType::Unchanged],
+        &[0],
+        &[1.0],
+        &[1.0],
+        &[1.0],
+        &[1.0],
+        1,
+    )
+    .expect_err("one-cell model");
+    assert!(err.to_string().contains("#169"), "{err}");
+}

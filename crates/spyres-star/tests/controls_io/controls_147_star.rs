@@ -675,7 +675,6 @@ fn test_147_inventory_parity_and_excluded_keys_still_rejected() {
         // `rates_init` fails when the special weak files cannot be opened
         // (`rates/private/load_ecapture.f90:66-69`).
         "&star_job\n  use_special_weak_rates = .true.\n  special_weak_states_file = 'missing.states'\n/\n",
-        "&star_job\n  use_w_div_wc_flag_with_rotation = .true.\n/\n",
     ]
     .iter()
     .enumerate()

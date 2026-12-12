@@ -262,26 +262,10 @@ pub fn create_merger_model_from_models(
         xq[out_idx] = partial_mass / total_mass;
     }
 
-    // Turn off rotation before relaxing (`star_set_rotation_flag(id, .false.)`,
-    // `star/private/set_flags.f90:759-773`).
-    if model.controls.rotation_flag {
-        model.controls.rotation_flag = false;
-        let nz = model.nz;
-        for val in model.omega.iter_mut().take(nz) {
-            *val = 0.0;
-        }
-        for val in model.j_rot.iter_mut().take(nz) {
-            *val = 0.0;
-        }
-        for val in model.aux.rotmix.d_omega.iter_mut().take(nz) {
-            *val = 0.0;
-        }
-        for val in model.aux.am_nu_rot.iter_mut().take(nz) {
-            *val = 0.0;
-        }
-        model.controls.w_div_wc_flag = false;
-    }
-
+    // `call star_set_rotation_flag(id, .false., ierr)`
+    // (`star/job/run_star_support.f90:1780-1784`).
+    crate::init::job_flags::star_set_rotation_flag(model, false);
+    println!(" Relaxing composition to merger composition");
     let profile = CompositionProfile {
         num_pts: n_pts,
         species,
@@ -294,6 +278,7 @@ pub fn create_merger_model_from_models(
         &profile,
         extras,
     )?;
+    println!(" Relaxing star mass to total merger mass");
     do_relax_mass_scale(
         model,
         total_mass / M_SUN,
@@ -303,48 +288,35 @@ pub fn create_merger_model_from_models(
     )
 }
 
-/// Loads `saved_model_1` and `saved_model_2`, checks pre-MS / initial-model
-/// mutual exclusion, and executes `create_merger_model_from_models`
-/// (`create_merger_model`, `star/job/run_star_support.f90:1708-1801`).
+/// The part of `create_merger_model` after the first star is read
+/// (`star/job/run_star_support.f90:1735-1800`): reads `saved_model_2` into a
+/// second star and runs [`create_merger_model_from_models`]. The caller has
+/// read `saved_model_for_merger_1` into `model` through `star_read_model`
+/// (`:1733-1734`).
+///
+/// Upstream's second star takes the run's `&controls` (`store_controls`,
+/// `:1745-1746`) and a `&star_job` that is never read. The merger uses only
+/// its `entropy`, `dm`, `xa` and `mstar`, which come from the file and the
+/// `set_vars` of `finish_load_model`, so `model`'s `&star_job` stands in for
+/// it.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] on conflicting job flags or propagates
-/// errors from `load_saved_mod`, `finish_load_model`, or
+/// Propagates errors from `load_saved_mod`, `finish_load_model`, or
 /// [`create_merger_model_from_models`].
 pub fn create_merger_model(
     model: &mut StarModel,
     case_dir: &Path,
-    saved_model_1: &str,
     saved_model_2: &str,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    if model.job.create_pre_ms_model {
-        return Err(StarError::InvalidInput(String::from(
-            "you have both load_saved_model and create_pre_main_sequence_model \
-             set true (star/job/run_star_support.f90:1722-1727)",
-        )));
-    }
-    if model.job.create_initial_model {
-        return Err(StarError::InvalidInput(String::from(
-            "you have both load_saved_model and create_initial_model set true \
-             (star/job/run_star_support.f90:1728-1732)",
-        )));
-    }
-    let loaded1 = load_saved_mod(
-        case_dir,
-        saved_model_1,
-        model.controls.clone(),
-        model.job.clone(),
-    )?;
-    *model = loaded1;
-    finish_load_model(model, extras)?;
-
     let mut aux = load_saved_mod(
         case_dir,
         saved_model_2,
         model.controls.clone(),
         model.job.clone(),
     )?;
+    aux.eos_config = model.eos_config;
+    aux.kap_config = model.kap_config.clone();
     finish_load_model(&mut aux, extras)?;
 
     let steps = model.job.num_steps_to_relax_composition;
@@ -432,12 +404,56 @@ pub fn multiply_tolerances_with_factor(
              '{trimmed}' (#169)"
         ))
     })?;
-    model.controls.mesh_delta_coeff *= factor;
-    model.controls.ts_stop.time_delta_coeff *= factor;
-    if let Some(max_mod) = model.controls.max_model_number {
-        let scaled = ((max_mod as f64) / factor / factor) as isize;
-        model.controls.max_model_number = usize::try_from(scaled).ok();
+    // List-directed `write(*,*)` lines (`:3656-3675`).
+    let ld_real = spyres_mtx::fortran_io::list_directed_real;
+    let ld_int = |text: &str, i: i64| {
+        crate::solver::progress::list_text_int(text, i)
+    };
+    for line in [
+        "",
+        "***",
+    ] {
+        println!(" {line}");
     }
+    println!(
+        " MESA_TEST_SUITE_RESOLUTION_FACTOR set to{}",
+        ld_real(factor)
+    );
+    for line in [
+        "***",
+        "Warning: This environment variable is for testing purposes",
+        "          and should be set to 1 during normal MESA use.",
+        "***",
+        "Multiplying mesh_delta_coeff and time_delta_coeff by this factor,",
+        "and max_model_number by its inverse twice:",
+        "",
+    ] {
+        println!(" {line}");
+    }
+    let c = &mut model.controls;
+    println!("    old mesh_delta_coeff = {}", ld_real(c.mesh_delta_coeff));
+    c.mesh_delta_coeff *= factor;
+    println!("    new mesh_delta_coeff = {}", ld_real(c.mesh_delta_coeff));
+    println!(" ");
+    println!(
+        "    old time_delta_coeff = {}",
+        ld_real(c.ts_stop.time_delta_coeff)
+    );
+    c.ts_stop.time_delta_coeff *= factor;
+    println!(
+        "    new time_delta_coeff = {}",
+        ld_real(c.ts_stop.time_delta_coeff)
+    );
+    println!(" ");
+    // `max_model_number` is a default integer, `-1` (no limit) stored as
+    // `None`; the real quotient is truncated toward zero on assignment, and
+    // a result `>= 0` is a limit (`star/private/do_one_utils.f90:798`).
+    let old = c.max_model_number.map_or(-1_i64, |m| m as i64);
+    println!("{}", ld_int("   old max_model_number = ", old));
+    let scaled = (old as f64 / factor / factor) as i64;
+    c.max_model_number = usize::try_from(scaled).ok();
+    println!("{}", ld_int("   new max_model_number = ", scaled));
+    println!(" ");
     Ok(())
 }
 

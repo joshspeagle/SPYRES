@@ -316,22 +316,6 @@ pub(super) fn copy_vec_padded<T: Clone>(
 /// [`StarJobControls`] or [`Rsp2Controls`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct StarJobUnwiredState {
-    /// MESA `&star_job` field `pause_before_terminate` (`star_job_controls.inc:11`).
-    pub pause_before_terminate: bool,
-    /// MESA `&star_job` field `show_log_description_at_start` (`star_job_controls.inc:15`).
-    pub show_log_description_at_start: bool,
-    /// MESA `&star_job` field `list_net_reactions` (`star_job_controls.inc:15`).
-    pub list_net_reactions: bool,
-    /// MESA `&star_job` field `show_net_reactions_info` (`star_job_controls.inc:16`).
-    pub show_net_reactions_info: bool,
-    /// MESA `&star_job` field `show_net_species_info` (`star_job_controls.inc:16`).
-    pub show_net_species_info: bool,
-    /// MESA `&star_job` field `first_model_for_timing` (`star_job_controls.inc:18`).
-    pub first_model_for_timing: i64,
-    /// MESA `&star_job` field `steps_before_start_timing` (`star_job_controls.inc:18`).
-    pub steps_before_start_timing: i64,
-    /// MESA `&star_job` field `show_eqns_and_vars_names` (`star_job_controls.inc:20`).
-    pub show_eqns_and_vars_names: bool,
     /// MESA `&star_job` field `disable_pgstar_during_relax_flag` (`star_job_controls.inc:22`).
     pub disable_pgstar_during_relax_flag: bool,
     /// MESA `&star_job` field `clear_initial_pgstar_history` (`star_job_controls.inc:22`).
@@ -340,46 +324,14 @@ pub struct StarJobUnwiredState {
     pub clear_pgstar_history: bool,
     /// MESA `&star_job` field `save_pgstar_files_when_terminate` (`star_job_controls.inc:22`).
     pub save_pgstar_files_when_terminate: bool,
-    /// MESA `&star_job` field `show_retry_counts_when_terminate` (`star_job_controls.inc:30`).
-    pub show_retry_counts_when_terminate: bool,
-    /// MESA `&star_job` field `show_timestep_limit_counts_when_terminate` (`star_job_controls.inc:30`).
-    pub show_timestep_limit_counts_when_terminate: bool,
-    /// MESA `&star_job` field `set_max_dt_to_frac_lifetime` (`star_job_controls.inc:59`).
-    pub set_max_dt_to_frac_lifetime: bool,
-    /// MESA `&star_job` field `max_frac_of_lifetime_per_step` (`star_job_controls.inc:60`).
-    pub max_frac_of_lifetime_per_step: f64,
-    /// MESA `&star_job` field `remove_fe_core` (`star_job_controls.inc:111`).
-    pub remove_fe_core: bool,
-    /// MESA `&star_job` field `remove_initial_fe_core` (`star_job_controls.inc:111`).
-    pub remove_initial_fe_core: bool,
     /// MESA `&star_job` field `zero_initial_inner_v_by_mass_Msun` (`star_job_controls.inc:134`).
     pub zero_initial_inner_v_by_mass_msun: f64,
     /// MESA `&star_job` field `zero_inner_v_by_mass_Msun` (`star_job_controls.inc:134`).
     pub zero_inner_v_by_mass_msun: f64,
-    /// MESA `&star_job` field `relax_Tsurf_factor` (`star_job_controls.inc:168`).
-    pub relax_tsurf_factor: bool,
-    /// MESA `&star_job` field `relax_initial_Tsurf_factor` (`star_job_controls.inc:168`).
-    pub relax_initial_tsurf_factor: bool,
-    /// MESA `&star_job` field `set_Tsurf_factor` (`star_job_controls.inc:169`).
-    pub set_tsurf_factor: bool,
-    /// MESA `&star_job` field `set_initial_Tsurf_factor` (`star_job_controls.inc:169`).
-    pub set_initial_tsurf_factor: bool,
-    /// MESA `&star_job` field `relax_to_this_Tsurf_factor` (`star_job_controls.inc:170`).
-    pub relax_to_this_tsurf_factor: f64,
-    /// MESA `&star_job` field `set_to_this_Tsurf_factor` (`star_job_controls.inc:170`).
-    pub set_to_this_tsurf_factor: f64,
-    /// MESA `&star_job` field `dlogTsurf_factor` (`star_job_controls.inc:171`).
-    pub dlogtsurf_factor: f64,
     /// MESA `&star_job` field `change_initial_RSP_flag` (`star_job_controls.inc:186`).
     pub change_initial_rsp_flag: bool,
     /// MESA `&star_job` field `change_initial_RSP2_flag` (`star_job_controls.inc:1`).
     pub change_initial_rsp2_flag: bool,
-    /// MESA `&star_job` field `change_j_rot_flag` (`star_job_controls.inc:8`).
-    pub change_j_rot_flag: bool,
-    /// MESA `&star_job` field `change_initial_j_rot_flag` (`star_job_controls.inc:8`).
-    pub change_initial_j_rot_flag: bool,
-    /// MESA `&star_job` field `new_j_rot_flag` (`star_job_controls.inc:8`).
-    pub new_j_rot_flag: bool,
     /// MESA `&star_job` field `change_reconstruction_flag` (`star_job_controls.inc:193`).
     pub change_reconstruction_flag: bool,
     /// MESA `&star_job` field `change_initial_reconstruction_flag` (`star_job_controls.inc:193`).
@@ -390,36 +342,10 @@ pub struct StarJobUnwiredState {
     pub center_ye_limit_for_v_flag: f64,
     /// MESA `&star_job` field `change_initial_rotation_flag` (`star_job_controls.inc:196`).
     pub change_initial_rotation_flag: bool,
-    /// MESA `&star_job` field `use_w_div_wc_flag_with_rotation` (`star_job_controls.inc:5`).
-    pub use_w_div_wc_flag_with_rotation: bool,
-    /// MESA `&star_job` field `use_j_rot_flag_with_rotation` (`star_job_controls.inc:5`).
-    pub use_j_rot_flag_with_rotation: bool,
-    /// MESA `&star_job` field `relax_angular_momentum_filename` (`star_job_controls.inc:255`).
-    pub relax_angular_momentum_filename: String,
-    /// MESA `&star_job` field `change_small_net` (`star_job_controls.inc:292`).
-    pub change_small_net: bool,
-    /// MESA `&star_job` field `change_initial_small_net` (`star_job_controls.inc:292`).
-    pub change_initial_small_net: bool,
-    /// MESA `&star_job` field `new_small_net_name` (`star_job_controls.inc:294`).
-    pub new_small_net_name: String,
-    /// MESA `&star_job` field `T9_weaklib_full_off` (`star_job_controls.inc:304`).
-    pub t9_weaklib_full_off: f64,
-    /// MESA `&star_job` field `T9_weaklib_full_on` (`star_job_controls.inc:304`).
-    pub t9_weaklib_full_on: f64,
-    /// MESA `&star_job` field `weaklib_blend_hi_Z` (`star_job_controls.inc:303`).
-    pub weaklib_blend_hi_z: i64,
-    /// MESA `&star_job` field `T9_weaklib_full_off_hi_Z` (`star_job_controls.inc:304`).
-    pub t9_weaklib_full_off_hi_z: f64,
-    /// MESA `&star_job` field `T9_weaklib_full_on_hi_Z` (`star_job_controls.inc:304`).
-    pub t9_weaklib_full_on_hi_z: f64,
-    /// MESA `&star_job` field `report_retries` (`star_job_controls.inc:331`).
-    pub report_retries: bool,
     /// MESA `&star_job` field `read_extra_star_job_inlist` (`star_job_controls.inc:338`).
     pub read_extra_star_job_inlist: Vec<bool>,
     /// MESA `&star_job` field `extra_star_job_inlist_name` (`star_job_controls.inc:339`).
     pub extra_star_job_inlist_name: Vec<String>,
-    /// MESA `&star_job` field `do_special_test` (`star_job_controls.inc:361`).
-    pub do_special_test: bool,
     /// MESA `&star_job` field `extras_lipar` (`star_job_controls.inc:349`).
     pub extras_lipar: i64,
     /// MESA `&star_job` field `extras_lrpar` (`star_job_controls.inc:349`).
@@ -440,65 +366,26 @@ pub struct StarJobUnwiredState {
     pub warn_run_star_extras: bool,
     /// MESA `&star_job` field `report_garbage_collection` (`star_job_controls.inc:366`).
     pub report_garbage_collection: bool,
-    /// MESA `&star_job` field `num_steps_for_garbage_collection` (`star_job_controls.inc:367`).
-    pub num_steps_for_garbage_collection: i64,
 }
 
 impl Default for StarJobUnwiredState {
     fn default() -> Self {
         Self {
-            pause_before_terminate: false,
-            show_log_description_at_start: true,
-            list_net_reactions: false,
-            show_net_reactions_info: false,
-            show_net_species_info: false,
-            first_model_for_timing: -1,
-            steps_before_start_timing: -1,
-            show_eqns_and_vars_names: false,
             disable_pgstar_during_relax_flag: true,
             clear_initial_pgstar_history: true,
             clear_pgstar_history: false,
             save_pgstar_files_when_terminate: false,
-            show_retry_counts_when_terminate: true,
-            show_timestep_limit_counts_when_terminate: true,
-            set_max_dt_to_frac_lifetime: false,
-            max_frac_of_lifetime_per_step: -1.0,
-            remove_fe_core: false,
-            remove_initial_fe_core: false,
             zero_initial_inner_v_by_mass_msun: 0.0,
             zero_inner_v_by_mass_msun: 0.0,
-            relax_tsurf_factor: false,
-            relax_initial_tsurf_factor: false,
-            set_tsurf_factor: false,
-            set_initial_tsurf_factor: false,
-            relax_to_this_tsurf_factor: -1.0,
-            set_to_this_tsurf_factor: -1.0,
-            dlogtsurf_factor: 0.1e0,
             change_initial_rsp_flag: false,
             change_initial_rsp2_flag: false,
-            change_j_rot_flag: false,
-            change_initial_j_rot_flag: false,
-            new_j_rot_flag: false,
             change_reconstruction_flag: false,
             change_initial_reconstruction_flag: false,
             new_reconstruction_flag: false,
             center_ye_limit_for_v_flag: 0.45e0,
             change_initial_rotation_flag: false,
-            use_w_div_wc_flag_with_rotation: false,
-            use_j_rot_flag_with_rotation: false,
-            relax_angular_momentum_filename: String::new(),
-            change_small_net: false,
-            change_initial_small_net: false,
-            new_small_net_name: String::new(),
-            t9_weaklib_full_off: 0.01e0,
-            t9_weaklib_full_on: 0.02e0,
-            weaklib_blend_hi_z: 26,
-            t9_weaklib_full_off_hi_z: 0.063e0,
-            t9_weaklib_full_on_hi_z: 0.073e0,
-            report_retries: false,
             read_extra_star_job_inlist: vec![false; 5],
             extra_star_job_inlist_name: vec![String::from("undefined"); 5],
-            do_special_test: false,
             extras_lipar: 0,
             extras_lrpar: 0,
             extras_lcpar: 0,
@@ -509,7 +396,6 @@ impl Default for StarJobUnwiredState {
             extras_lpar: vec![false; 20],
             warn_run_star_extras: true,
             report_garbage_collection: false,
-            num_steps_for_garbage_collection: 0,
         }
     }
 }
@@ -1936,18 +1822,18 @@ pub fn set_star_job_controls_for_writing(
         .clone_from(&job.misc.ionization_cache_dir); // star_job_ctrls_io.f90:1169
     nml.kap_cache_dir.clone_from(&job.misc.kap_cache_dir); // star_job_ctrls_io.f90:1170
     nml.rates_cache_dir.clone_from(&job.misc.rates_cache_dir); // star_job_ctrls_io.f90:1171
-    nml.pause_before_terminate = unwired.pause_before_terminate; // star_job_ctrls_io.f90:1172
+    nml.pause_before_terminate = job.pause_before_terminate; // star_job_ctrls_io.f90:1172
     nml.profile_columns_file
         .clone_from(&job.profile_columns_file); // star_job_ctrls_io.f90:1173
     nml.history_columns_file
         .clone_from(&job.history_columns_file); // star_job_ctrls_io.f90:1174
-    nml.show_log_description_at_start = unwired.show_log_description_at_start; // star_job_ctrls_io.f90:1175
-    nml.list_net_reactions = unwired.list_net_reactions; // star_job_ctrls_io.f90:1176
-    nml.show_net_reactions_info = unwired.show_net_reactions_info; // star_job_ctrls_io.f90:1177
-    nml.show_net_species_info = unwired.show_net_species_info; // star_job_ctrls_io.f90:1178
-    nml.first_model_for_timing = unwired.first_model_for_timing; // star_job_ctrls_io.f90:1179
-    nml.steps_before_start_timing = unwired.steps_before_start_timing; // star_job_ctrls_io.f90:1180
-    nml.show_eqns_and_vars_names = unwired.show_eqns_and_vars_names; // star_job_ctrls_io.f90:1181
+    nml.show_log_description_at_start = job.show_log_description_at_start; // star_job_ctrls_io.f90:1175
+    nml.list_net_reactions = job.list_net_reactions; // star_job_ctrls_io.f90:1176
+    nml.show_net_reactions_info = job.show_net_reactions_info; // star_job_ctrls_io.f90:1177
+    nml.show_net_species_info = job.show_net_species_info; // star_job_ctrls_io.f90:1178
+    nml.first_model_for_timing = job.first_model_for_timing; // star_job_ctrls_io.f90:1179
+    nml.steps_before_start_timing = job.steps_before_start_timing; // star_job_ctrls_io.f90:1180
+    nml.show_eqns_and_vars_names = job.show_eqns_and_vars_names; // star_job_ctrls_io.f90:1181
     nml.pgstar_flag = job.pgstar_flag; // star_job_ctrls_io.f90:1182
     nml.disable_pgstar_during_relax_flag =
         unwired.disable_pgstar_during_relax_flag; // star_job_ctrls_io.f90:1183
@@ -1962,9 +1848,9 @@ pub fn set_star_job_controls_for_writing(
     nml.save_photo_number = job.save_photo_number as i64; // star_job_ctrls_io.f90:1191
     nml.write_profile_when_terminate = job.write_profile_when_terminate; // star_job_ctrls_io.f90:1192
     nml.show_retry_counts_when_terminate =
-        unwired.show_retry_counts_when_terminate; // star_job_ctrls_io.f90:1193
+        job.show_retry_counts_when_terminate; // star_job_ctrls_io.f90:1193
     nml.show_timestep_limit_counts_when_terminate =
-        unwired.show_timestep_limit_counts_when_terminate; // star_job_ctrls_io.f90:1194
+        job.show_timestep_limit_counts_when_terminate; // star_job_ctrls_io.f90:1194
     nml.filename_for_profile_when_terminate
         .clone_from(&job.filename_for_profile_when_terminate); // star_job_ctrls_io.f90:1195
     nml.create_pre_main_sequence_model = job.create_pre_ms_model; // star_job_ctrls_io.f90:1196
@@ -2015,8 +1901,8 @@ pub fn set_star_job_controls_for_writing(
         .clone_from(&job.misc.saved_model_for_merger_1); // star_job_ctrls_io.f90:1228
     nml.saved_model_for_merger_2
         .clone_from(&job.misc.saved_model_for_merger_2); // star_job_ctrls_io.f90:1229
-    nml.set_max_dt_to_frac_lifetime = unwired.set_max_dt_to_frac_lifetime; // star_job_ctrls_io.f90:1230
-    nml.max_frac_of_lifetime_per_step = unwired.max_frac_of_lifetime_per_step; // star_job_ctrls_io.f90:1231
+    nml.set_max_dt_to_frac_lifetime = job.set_max_dt_to_frac_lifetime; // star_job_ctrls_io.f90:1230
+    nml.max_frac_of_lifetime_per_step = job.max_frac_of_lifetime_per_step; // star_job_ctrls_io.f90:1231
     nml.astero_just_call_my_extras_check_model =
         job.astero_just_call_my_extras_check_model; // star_job_ctrls_io.f90:1232
     nml.relax_mass = job.relax_mass; // star_job_ctrls_io.f90:1233
@@ -2084,7 +1970,7 @@ pub fn set_star_job_controls_for_writing(
     nml.remove_center_by_infall_kms = job.remove_center_by_infall_kms; // star_job_ctrls_io.f90:1297
     nml.remove_center_at_inner_max_abs_v =
         job.remove_center_at_inner_max_abs_v; // star_job_ctrls_io.f90:1298
-    nml.remove_fe_core = unwired.remove_fe_core; // star_job_ctrls_io.f90:1299
+    nml.remove_fe_core = job.remove_fe_core; // star_job_ctrls_io.f90:1299
     nml.remove_fallback_at_each_step = job.remove_fallback_at_each_step; // star_job_ctrls_io.f90:1300
     nml.fallback_check_total_energy = job.fallback_check_total_energy; // star_job_ctrls_io.f90:1301
     nml.remove_fallback_speed_limit = job.remove_fallback_speed_limit; // star_job_ctrls_io.f90:1302
@@ -2122,7 +2008,7 @@ pub fn set_star_job_controls_for_writing(
         job.remove_initial_center_by_infall_kms; // star_job_ctrls_io.f90:1323
     nml.remove_initial_center_at_inner_max_abs_v =
         job.remove_initial_center_at_inner_max_abs_v; // star_job_ctrls_io.f90:1324
-    nml.remove_initial_fe_core = unwired.remove_initial_fe_core; // star_job_ctrls_io.f90:1325
+    nml.remove_initial_fe_core = job.remove_initial_fe_core; // star_job_ctrls_io.f90:1325
     nml.zero_initial_inner_v_by_mass_msun =
         unwired.zero_initial_inner_v_by_mass_msun; // star_job_ctrls_io.f90:1327
     nml.zero_inner_v_by_mass_msun = unwired.zero_inner_v_by_mass_msun; // star_job_ctrls_io.f90:1328
@@ -2219,13 +2105,13 @@ pub fn set_star_job_controls_for_writing(
     nml.d_opacity_factor = job.d_opacity_factor; // star_job_ctrls_io.f90:1399
     nml.relax_opacity_factor = job.relax_opacity_factor; // star_job_ctrls_io.f90:1400
     nml.relax_initial_opacity_factor = job.relax_initial_opacity_factor; // star_job_ctrls_io.f90:1401
-    nml.relax_tsurf_factor = unwired.relax_tsurf_factor; // star_job_ctrls_io.f90:1403
-    nml.relax_initial_tsurf_factor = unwired.relax_initial_tsurf_factor; // star_job_ctrls_io.f90:1404
-    nml.set_tsurf_factor = unwired.set_tsurf_factor; // star_job_ctrls_io.f90:1405
-    nml.set_initial_tsurf_factor = unwired.set_initial_tsurf_factor; // star_job_ctrls_io.f90:1406
-    nml.relax_to_this_tsurf_factor = unwired.relax_to_this_tsurf_factor; // star_job_ctrls_io.f90:1407
-    nml.set_to_this_tsurf_factor = unwired.set_to_this_tsurf_factor; // star_job_ctrls_io.f90:1408
-    nml.dlogtsurf_factor = unwired.dlogtsurf_factor; // star_job_ctrls_io.f90:1409
+    nml.relax_tsurf_factor = job.relax_tsurf_factor; // star_job_ctrls_io.f90:1403
+    nml.relax_initial_tsurf_factor = job.relax_initial_tsurf_factor; // star_job_ctrls_io.f90:1404
+    nml.set_tsurf_factor = job.set_tsurf_factor; // star_job_ctrls_io.f90:1405
+    nml.set_initial_tsurf_factor = job.set_initial_tsurf_factor; // star_job_ctrls_io.f90:1406
+    nml.relax_to_this_tsurf_factor = job.relax_to_this_tsurf_factor; // star_job_ctrls_io.f90:1407
+    nml.set_to_this_tsurf_factor = job.set_to_this_tsurf_factor; // star_job_ctrls_io.f90:1408
+    nml.dlogtsurf_factor = job.dlogtsurf_factor; // star_job_ctrls_io.f90:1409
     nml.relax_irradiation = job.relax_irradiation; // star_job_ctrls_io.f90:1411
     nml.relax_initial_irradiation = job.relax_initial_irradiation; // star_job_ctrls_io.f90:1412
     nml.set_irradiation = job.set_irradiation; // star_job_ctrls_io.f90:1413
@@ -2256,9 +2142,9 @@ pub fn set_star_job_controls_for_writing(
     nml.change_w_div_wc_flag = job.change_w_div_wc_flag; // star_job_ctrls_io.f90:1437
     nml.change_initial_w_div_wc_flag = job.change_initial_w_div_wc_flag; // star_job_ctrls_io.f90:1438
     nml.new_w_div_wc_flag = job.new_w_div_wc_flag; // star_job_ctrls_io.f90:1439
-    nml.change_j_rot_flag = unwired.change_j_rot_flag; // star_job_ctrls_io.f90:1440
-    nml.change_initial_j_rot_flag = unwired.change_initial_j_rot_flag; // star_job_ctrls_io.f90:1441
-    nml.new_j_rot_flag = unwired.new_j_rot_flag; // star_job_ctrls_io.f90:1442
+    nml.change_j_rot_flag = job.change_j_rot_flag; // star_job_ctrls_io.f90:1440
+    nml.change_initial_j_rot_flag = job.change_initial_j_rot_flag; // star_job_ctrls_io.f90:1441
+    nml.new_j_rot_flag = job.new_j_rot_flag; // star_job_ctrls_io.f90:1442
     nml.create_rsp_model = job.create_rsp_model; // star_job_ctrls_io.f90:1444
     nml.change_v_flag = job.change_v_flag; // star_job_ctrls_io.f90:1445
     nml.change_initial_v_flag = job.change_initial_v_flag; // star_job_ctrls_io.f90:1446
@@ -2282,8 +2168,8 @@ pub fn set_star_job_controls_for_writing(
     nml.change_initial_rotation_flag = job.change_initial_rotation_flag; // star_job_ctrls_io.f90:1466
     nml.new_rotation_flag = job.new_rotation_flag; // star_job_ctrls_io.f90:1467
     nml.use_w_div_wc_flag_with_rotation =
-        unwired.use_w_div_wc_flag_with_rotation; // star_job_ctrls_io.f90:1468
-    nml.use_j_rot_flag_with_rotation = unwired.use_j_rot_flag_with_rotation; // star_job_ctrls_io.f90:1469
+        job.use_w_div_wc_flag_with_rotation; // star_job_ctrls_io.f90:1468
+    nml.use_j_rot_flag_with_rotation = job.use_j_rot_flag_with_rotation; // star_job_ctrls_io.f90:1469
     nml.set_omega = job.set_omega; // star_job_ctrls_io.f90:1470
     nml.set_initial_omega = job.set_initial_omega; // star_job_ctrls_io.f90:1471
     nml.set_omega_step_limit = job.set_omega_step_limit as i64; // star_job_ctrls_io.f90:1472
@@ -2342,7 +2228,7 @@ pub fn set_star_job_controls_for_writing(
     nml.num_timescales_for_relax_angular_momentum =
         job.num_timescales_for_relax_angular_momentum; // star_job_ctrls_io.f90:1512
     nml.relax_angular_momentum_filename
-        .clone_from(&unwired.relax_angular_momentum_filename); // star_job_ctrls_io.f90:1513
+        .clone_from(&job.relax_angular_momentum_filename); // star_job_ctrls_io.f90:1513
     nml.relax_angular_momentum_constant_omega_center =
         job.relax_angular_momentum_constant_omega_center; // star_job_ctrls_io.f90:1514
     nml.relax_initial_entropy = job.relax_initial_entropy; // star_job_ctrls_io.f90:1515
@@ -2401,10 +2287,10 @@ pub fn set_star_job_controls_for_writing(
     nml.change_net = job.change_net; // star_job_ctrls_io.f90:1561
     nml.change_initial_net = job.change_initial_net; // star_job_ctrls_io.f90:1562
     nml.new_net_name.clone_from(&job.new_net_name); // star_job_ctrls_io.f90:1563
-    nml.change_small_net = unwired.change_small_net; // star_job_ctrls_io.f90:1564
-    nml.change_initial_small_net = unwired.change_initial_small_net; // star_job_ctrls_io.f90:1565
+    nml.change_small_net = job.change_small_net; // star_job_ctrls_io.f90:1564
+    nml.change_initial_small_net = job.change_initial_small_net; // star_job_ctrls_io.f90:1565
     nml.new_small_net_name
-        .clone_from(&unwired.new_small_net_name); // star_job_ctrls_io.f90:1566
+        .clone_from(&job.new_small_net_name); // star_job_ctrls_io.f90:1566
     nml.h_he_net.clone_from(&job.h_he_net); // star_job_ctrls_io.f90:1568
     nml.co_net.clone_from(&job.co_net); // star_job_ctrls_io.f90:1569
     nml.adv_net.clone_from(&job.adv_net); // star_job_ctrls_io.f90:1570
@@ -2418,11 +2304,11 @@ pub fn set_star_job_controls_for_writing(
     nml.mix_initial_section = job.mix_initial_section; // star_job_ctrls_io.f90:1577
     nml.mix_section_nzlo = job.mix_section_nzlo; // star_job_ctrls_io.f90:1578
     nml.mix_section_nzhi = job.mix_section_nzhi; // star_job_ctrls_io.f90:1579
-    nml.t9_weaklib_full_off = unwired.t9_weaklib_full_off; // star_job_ctrls_io.f90:1581
-    nml.t9_weaklib_full_on = unwired.t9_weaklib_full_on; // star_job_ctrls_io.f90:1582
-    nml.weaklib_blend_hi_z = unwired.weaklib_blend_hi_z; // star_job_ctrls_io.f90:1583
-    nml.t9_weaklib_full_off_hi_z = unwired.t9_weaklib_full_off_hi_z; // star_job_ctrls_io.f90:1584
-    nml.t9_weaklib_full_on_hi_z = unwired.t9_weaklib_full_on_hi_z; // star_job_ctrls_io.f90:1585
+    nml.t9_weaklib_full_off = job.t9_weaklib_full_off; // star_job_ctrls_io.f90:1581
+    nml.t9_weaklib_full_on = job.t9_weaklib_full_on; // star_job_ctrls_io.f90:1582
+    nml.weaklib_blend_hi_z = job.weaklib_blend_hi_z; // star_job_ctrls_io.f90:1583
+    nml.t9_weaklib_full_off_hi_z = job.t9_weaklib_full_off_hi_z; // star_job_ctrls_io.f90:1584
+    nml.t9_weaklib_full_on_hi_z = job.t9_weaklib_full_on_hi_z; // star_job_ctrls_io.f90:1585
     nml.use_suzuki_weak_rates = job.use_suzuki_weak_rates; // star_job_ctrls_io.f90:1587
     nml.use_3a_fl87 = job.use_3a_fl87; // star_job_ctrls_io.f90:1588
     nml.use_special_weak_rates = job.use_special_weak_rates; // star_job_ctrls_io.f90:1590
@@ -2455,7 +2341,7 @@ pub fn set_star_job_controls_for_writing(
     ); // star_job_ctrls_io.f90:1611
     nml.profile_starting_model = job.profile_starting_model; // star_job_ctrls_io.f90:1612
     nml.profile_model_number = job.profile_model_number; // star_job_ctrls_io.f90:1613
-    nml.report_retries = unwired.report_retries; // star_job_ctrls_io.f90:1614
+    nml.report_retries = job.report_retries; // star_job_ctrls_io.f90:1614
     nml.net_reaction_filename
         .clone_from(&job.misc.net_reaction_filename); // star_job_ctrls_io.f90:1616
     nml.jina_reaclib_filename
@@ -2481,7 +2367,7 @@ pub fn set_star_job_controls_for_writing(
     nml.chem_name2.clone_from(&job.chem_name2); // star_job_ctrls_io.f90:1634
     nml.replace_element_nzlo = job.replace_element_nzlo; // star_job_ctrls_io.f90:1635
     nml.replace_element_nzhi = job.replace_element_nzhi; // star_job_ctrls_io.f90:1636
-    nml.do_special_test = unwired.do_special_test; // star_job_ctrls_io.f90:1637
+    nml.do_special_test = job.do_special_test; // star_job_ctrls_io.f90:1637
     nml.save_pulse_data_for_model_number =
         job.save_pulse_data_for_model_number; // star_job_ctrls_io.f90:1639
     nml.save_pulse_data_when_terminate = job.save_pulse_data_when_terminate; // star_job_ctrls_io.f90:1640
@@ -2523,7 +2409,7 @@ pub fn set_star_job_controls_for_writing(
     nml.warn_run_star_extras = unwired.warn_run_star_extras; // star_job_ctrls_io.f90:1660
     nml.report_garbage_collection = unwired.report_garbage_collection; // star_job_ctrls_io.f90:1661
     nml.num_steps_for_garbage_collection =
-        unwired.num_steps_for_garbage_collection; // star_job_ctrls_io.f90:1662
+        job.num_steps_for_garbage_collection; // star_job_ctrls_io.f90:1662
 }
 
 /// Formats [`StarJobNamelistBuffer`] in Fortran `&STAR_JOB` namelist format
@@ -4828,7 +4714,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.pause_before_terminate = val;
-            unwired.pause_before_terminate = val;
+            job.pause_before_terminate = val;
         }
         "profile_columns_file" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -4846,43 +4732,43 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.show_log_description_at_start = val;
-            unwired.show_log_description_at_start = val;
+            job.show_log_description_at_start = val;
         }
         "list_net_reactions" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.list_net_reactions = val;
-            unwired.list_net_reactions = val;
+            job.list_net_reactions = val;
         }
         "show_net_reactions_info" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.show_net_reactions_info = val;
-            unwired.show_net_reactions_info = val;
+            job.show_net_reactions_info = val;
         }
         "show_net_species_info" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.show_net_species_info = val;
-            unwired.show_net_species_info = val;
+            job.show_net_species_info = val;
         }
         "first_model_for_timing" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.first_model_for_timing = val;
-            unwired.first_model_for_timing = val;
+            job.first_model_for_timing = val;
         }
         "steps_before_start_timing" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.steps_before_start_timing = val;
-            unwired.steps_before_start_timing = val;
+            job.steps_before_start_timing = val;
         }
         "show_eqns_and_vars_names" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.show_eqns_and_vars_names = val;
-            unwired.show_eqns_and_vars_names = val;
+            job.show_eqns_and_vars_names = val;
         }
         "pgstar_flag" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -4954,13 +4840,13 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.show_retry_counts_when_terminate = val;
-            unwired.show_retry_counts_when_terminate = val;
+            job.show_retry_counts_when_terminate = val;
         }
         "show_timestep_limit_counts_when_terminate" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.show_timestep_limit_counts_when_terminate = val;
-            unwired.show_timestep_limit_counts_when_terminate = val;
+            job.show_timestep_limit_counts_when_terminate = val;
         }
         "filename_for_profile_when_terminate" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -5164,13 +5050,13 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.set_max_dt_to_frac_lifetime = val;
-            unwired.set_max_dt_to_frac_lifetime = val;
+            job.set_max_dt_to_frac_lifetime = val;
         }
         "max_frac_of_lifetime_per_step" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.max_frac_of_lifetime_per_step = val;
-            unwired.max_frac_of_lifetime_per_step = val;
+            job.max_frac_of_lifetime_per_step = val;
         }
         "astero_just_call_my_extras_check_model" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -5536,7 +5422,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.remove_fe_core = val;
-            unwired.remove_fe_core = val;
+            job.remove_fe_core = val;
         }
         "remove_fallback_at_each_step" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -5686,7 +5572,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.remove_initial_fe_core = val;
-            unwired.remove_initial_fe_core = val;
+            job.remove_initial_fe_core = val;
         }
         "zero_initial_inner_v_by_mass_msun" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6100,43 +5986,43 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.relax_tsurf_factor = val;
-            unwired.relax_tsurf_factor = val;
+            job.relax_tsurf_factor = val;
         }
         "relax_initial_tsurf_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.relax_initial_tsurf_factor = val;
-            unwired.relax_initial_tsurf_factor = val;
+            job.relax_initial_tsurf_factor = val;
         }
         "set_tsurf_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.set_tsurf_factor = val;
-            unwired.set_tsurf_factor = val;
+            job.set_tsurf_factor = val;
         }
         "set_initial_tsurf_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.set_initial_tsurf_factor = val;
-            unwired.set_initial_tsurf_factor = val;
+            job.set_initial_tsurf_factor = val;
         }
         "relax_to_this_tsurf_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.relax_to_this_tsurf_factor = val;
-            unwired.relax_to_this_tsurf_factor = val;
+            job.relax_to_this_tsurf_factor = val;
         }
         "set_to_this_tsurf_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.set_to_this_tsurf_factor = val;
-            unwired.set_to_this_tsurf_factor = val;
+            job.set_to_this_tsurf_factor = val;
         }
         "dlogtsurf_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.dlogtsurf_factor = val;
-            unwired.dlogtsurf_factor = val;
+            job.dlogtsurf_factor = val;
         }
         "relax_irradiation" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6316,19 +6202,19 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_j_rot_flag = val;
-            unwired.change_j_rot_flag = val;
+            job.change_j_rot_flag = val;
         }
         "change_initial_j_rot_flag" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_initial_j_rot_flag = val;
-            unwired.change_initial_j_rot_flag = val;
+            job.change_initial_j_rot_flag = val;
         }
         "new_j_rot_flag" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.new_j_rot_flag = val;
-            unwired.new_j_rot_flag = val;
+            job.new_j_rot_flag = val;
         }
         "create_rsp_model" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6460,13 +6346,13 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.use_w_div_wc_flag_with_rotation = val;
-            unwired.use_w_div_wc_flag_with_rotation = val;
+            job.use_w_div_wc_flag_with_rotation = val;
         }
         "use_j_rot_flag_with_rotation" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.use_j_rot_flag_with_rotation = val;
-            unwired.use_j_rot_flag_with_rotation = val;
+            job.use_j_rot_flag_with_rotation = val;
         }
         "set_omega" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6736,7 +6622,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.relax_angular_momentum_filename.clone_from(&val);
-            unwired.relax_angular_momentum_filename = val;
+            job.relax_angular_momentum_filename = val;
         }
         "relax_initial_entropy" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7024,19 +6910,19 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_small_net = val;
-            unwired.change_small_net = val;
+            job.change_small_net = val;
         }
         "change_initial_small_net" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_initial_small_net = val;
-            unwired.change_initial_small_net = val;
+            job.change_initial_small_net = val;
         }
         "new_small_net_name" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.new_small_net_name.clone_from(&val);
-            unwired.new_small_net_name = val;
+            job.new_small_net_name = val;
         }
         "h_he_net" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7108,31 +6994,31 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.t9_weaklib_full_off = val;
-            unwired.t9_weaklib_full_off = val;
+            job.t9_weaklib_full_off = val;
         }
         "t9_weaklib_full_on" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.t9_weaklib_full_on = val;
-            unwired.t9_weaklib_full_on = val;
+            job.t9_weaklib_full_on = val;
         }
         "weaklib_blend_hi_z" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.weaklib_blend_hi_z = val;
-            unwired.weaklib_blend_hi_z = val;
+            job.weaklib_blend_hi_z = val;
         }
         "t9_weaklib_full_off_hi_z" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.t9_weaklib_full_off_hi_z = val;
-            unwired.t9_weaklib_full_off_hi_z = val;
+            job.t9_weaklib_full_off_hi_z = val;
         }
         "t9_weaklib_full_on_hi_z" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.t9_weaklib_full_on_hi_z = val;
-            unwired.t9_weaklib_full_on_hi_z = val;
+            job.t9_weaklib_full_on_hi_z = val;
         }
         "use_suzuki_weak_rates" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7286,7 +7172,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.report_retries = val;
-            unwired.report_retries = val;
+            job.report_retries = val;
         }
         "net_reaction_filename" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7416,7 +7302,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.do_special_test = val;
-            unwired.do_special_test = val;
+            job.do_special_test = val;
         }
         "save_pulse_data_for_model_number" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7584,7 +7470,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.num_steps_for_garbage_collection = val;
-            unwired.num_steps_for_garbage_collection = val;
+            job.num_steps_for_garbage_collection = val;
         }
         _ => {
             return Err(StarError::InvalidInput(format!(
