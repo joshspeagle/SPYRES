@@ -903,9 +903,10 @@ def test_canary_prefix_preset_is_the_long_single_stage_passing_cases() -> None:
         assert key in passing
         assert projected[key] > 600.0
         assert len(stages[key]) == 1
-    caps = cli_common.prefix_caps(selected, projected, 400.0)
+    steps = {(r.suite, r.case): r.steps for r in base}
+    caps = cli_common.prefix_caps(selected, projected, 400.0, steps)
     assert set(caps) == keys
-    assert all(cap >= 1 for cap in caps.values())
+    assert all(1 <= cap < steps[key] for key, cap in caps.items())
 
 
 def test_prefix_caps_refuse_a_multi_stage_case() -> None:
@@ -916,7 +917,7 @@ def test_prefix_caps_refuse_a_multi_stage_case() -> None:
     assert multi
     projected = {multi[0].key: 1000.0}
     with pytest.raises(ValueError, match="single-stage"):
-        cli_common.prefix_caps(multi[:1], projected, 400.0)
+        cli_common.prefix_caps(multi[:1], projected, 400.0, {multi[0].key: 9})
 
 
 def test_prefix_failures_require_the_cap_and_bit_identical_rows(
@@ -966,5 +967,25 @@ def test_prefix_failures_require_the_cap_and_bit_identical_rows(
     assert "diverged" in msgs[1]
     assert "model 31" in msgs[1] and "mass_conv_core" in msgs[1]
     assert "no history comparison" in msgs[2]
+    # A run that ended the whole case before its cap passes when its full
+    # history is bit-identical, and fails otherwise.
+    whole = dataclasses.replace(
+        good,
+        steps=40,
+        termination_matches=True,
+        full_comparison=dataclasses.replace(
+            fc,
+            status="prefix_identical",
+            bit_identical=False,
+            identical_rows=40,
+            total_ref_rows=40,
+            total_run_rows=40,
+        ),
+    )
+    assert cli_common.prefix_failures([whole], {key: 50}) == []
+    early = dataclasses.replace(whole, full_comparison=differs.full_comparison)
+    assert len(cli_common.prefix_failures([early], {key: 50})) == 1
+    wrong_end = dataclasses.replace(whole, termination_matches=False)
+    assert len(cli_common.prefix_failures([wrong_end], {key: 50})) == 1
     # Rows of cases without a cap are not judged.
     assert cli_common.prefix_failures([differs], {}) == []

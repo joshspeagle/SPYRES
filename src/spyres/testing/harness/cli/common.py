@@ -355,7 +355,8 @@ def prefix_steps(
     """Return the step cap that runs about ``prefix_sec`` of a case.
 
     Args:
-        total_steps: MESA's steps over the whole (single-stage) case.
+        total_steps: Steps over the whole (single-stage) case, counted as
+            the harness counts them (the baseline record's ``steps``).
         projected_sec: Projected wall time (s) of the whole case.
         prefix_sec: Wall time (s) the prefix should take.
 
@@ -379,16 +380,24 @@ def prefix_caps(
     entries: Sequence[case_manifest.CaseManifestEntry],
     projected: Mapping[tuple[str, str], float],
     prefix_sec: float,
+    totals: Mapping[tuple[str, str], int],
 ) -> dict[tuple[str, str], int]:
     """Return the ``--prefix-sec`` step cap of every selected case.
+
+    Args:
+        entries: Selected cases.
+        projected: Projected wall time (s) of each whole case.
+        prefix_sec: Wall time (s) each prefix should take.
+        totals: Steps of each whole case in the unit ``--max-steps`` caps
+            (the baseline records' ``steps``; the MESA stage and testhub
+            tables count binary models and relax steps differently).
 
     Raises:
         ValueError: If a case has more than one MESA stage (a per-stage cap
             would start the next stage from a different model than MESA),
-            or lacks a MESA step count or a projected time.
+            or lacks a step count or a projected time.
     """
     stages = _mesa_stage_steps()
-    totals = _mesa_case_steps()
     caps: dict[tuple[str, str], int] = {}
     for e in entries:
         label = _label(e.key)
@@ -398,7 +407,7 @@ def prefix_caps(
         proj = projected.get(e.key)
         if total is None or proj is None:
             raise ValueError(
-                f"{label}: --prefix-sec needs a MESA step count and a "
+                f"{label}: --prefix-sec needs a baseline step count and a "
                 "projected time in case_budgets.toml"
             )
         caps[e.key] = prefix_steps(total, proj, prefix_sec)
@@ -411,11 +420,13 @@ def prefix_failures(
 ) -> list[str]:
     """Return one message per prefix run that is not bit-identical to MESA.
 
-    A prefix run passes only when it ran to its cap with status ``ok`` and
+    A prefix run passes when it ran to its cap with status ``ok`` and
     every history row it wrote is bit-identical to the same row of MESA's
     history: the ``prefix_only`` full comparison reports
     ``prefix_identical`` (its ``bit_identical`` stays false, since the run
-    covers only part of MESA's history).
+    covers only part of MESA's history). A run that finished the whole case
+    before its cap passes when it reached upstream's termination and every
+    row of MESA's history matched.
     """
     out: list[str] = []
     for rec in records:
@@ -424,6 +435,17 @@ def prefix_failures(
             continue
         label = _label((rec.suite, rec.case))
         fc = rec.full_comparison
+        if (
+            rec.run_status == "ok"
+            and rec.steps < cap
+            and rec.termination_matches
+            and fc is not None
+            and fc.status in ("prefix_identical", "bit_identical")
+            and fc.identical_rows == fc.total_ref_rows == fc.total_run_rows
+        ):
+            # The whole case ran (a prefix_only comparison still reports
+            # prefix_identical) and every MESA row matched.
+            continue
         if rec.run_status != "ok" or rec.steps != cap:
             out.append(
                 f"{label}: run {rec.run_status} after {rec.steps} of "

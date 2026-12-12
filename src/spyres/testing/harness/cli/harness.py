@@ -932,7 +932,10 @@ def harness_main(argv: list[str] | None = None) -> int:
     if ns.prefix_sec is not None:
         try:
             ns.prefix_caps = _cli_common.prefix_caps(
-                selected, projected, float(ns.prefix_sec)
+                selected,
+                projected,
+                float(ns.prefix_sec),
+                {(r.suite, r.case): r.steps for r in base_records},
             )
         except ValueError as exc:
             print(f"cannot plan prefix runs: {exc}", file=sys.stderr)
