@@ -166,6 +166,10 @@ pub struct SrdistArrays<'a> {
     /// `common/cstdio/ istdpr`. [`srdist_with_units`] sets it to its
     /// `istdpr`.
     pub istdpr: i32,
+    /// `i_inout` (`srdist.c.d.f:1`): `0` passes the model in memory, as
+    /// `astero` does (`astero/private/adipls_support.f90:354`); `1` is the
+    /// file-driven mode, refused (#1693).
+    pub i_inout: i32,
 }
 
 /// `istdpr_def` of `common/cstdio_def/` (`adipls/adipack.c/gensr/blstio.f:21-22`).
@@ -589,6 +593,23 @@ fn srdist_body(
                 fi(c.idsout),
             ],
         )?;
+    }
+    // Label 7 (`:398-460`): `i_inout = 1` reads the input model from unit
+    // `idsin` through `openfc`/`rdamdl` and `:1325-1352` writes the result
+    // to `idsout`. Its only caller, the standalone `redistrb.c.d.x`, is
+    // linked without `blstio`, so `common/cstdio` stays zero and that program
+    // stops at its first read in MESA 26.4.1 (#1693). No defined behaviour
+    // exists to reproduce on this path.
+    if a.i_inout == 1 {
+        return Err(AdiplsError::UnsupportedControl {
+            control: "i_inout",
+            message: String::from(
+                "i_inout = 1: srdist's file-driven mode \
+                 (adipls/adipack.c/adiajobs/sr/srdist.c.d.f:398-460, 1325-1352) \
+                 is reached only by redistrb.c.d.x, which MESA 26.4.1 links \
+                 without blstio and which stops at its first read (#1693)",
+            ),
+        });
     }
     let mut nn = usize::try_from(nn_i)
         .map_err(|_| oob("nn = nn_res is not positive", "378"))?;

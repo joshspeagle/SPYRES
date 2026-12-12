@@ -571,6 +571,7 @@ impl AsteroAdipls {
                 // `istdpr` is the `adipls.stdout` unit (`:378-379`), set by
                 // `run_srdist` from the solver's `common/cstdio/`.
                 istdpr: ADIPLS_STDOUT_UNIT,
+                i_inout: 0,
             };
             self.solver
                 .run_srdist(state, &mut arrays)

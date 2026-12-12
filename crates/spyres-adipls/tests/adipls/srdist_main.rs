@@ -69,6 +69,7 @@ fn run(
             isprtp: 0,
             omgrtp: &mut omgrtp,
             istdpr: 1,
+            i_inout: 0,
         };
         srdist(st, &mut a)
     };
