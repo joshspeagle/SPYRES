@@ -692,6 +692,16 @@ impl<'a> StageStepper<'a> {
             self.termination_saves(model, extras, logs_writer)?;
             return Ok(self.stop());
         }
+        // `update_pgstar_plots` after `star_finish_step` returned
+        // `keep_going` (`star/job/run_star_support.f90:746-750`): its
+        // `update_pgstar_data` gathers this model's history data
+        // (`star/private/pgstar_full.f90:1587, 1603-1608`), after the photo
+        // `star_finish_step` wrote. The plots themselves are not ported
+        // (#173).
+        if model.job.pgstar_flag {
+            model.aux.step_hist.history_data_model_number =
+                model.model_number as i64;
+        }
         // `adjust_tau_factor`, `do_rotation_near_zams` and `do_rotation`
         // after `star_finish_step` returned `keep_going`
         // (`star/job/run_star_support.f90:752-763`).

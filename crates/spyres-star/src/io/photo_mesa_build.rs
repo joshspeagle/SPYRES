@@ -668,8 +668,14 @@ impl MesaStarPhoto {
             } else {
                 -1
             },
+            // The later of the last history row and the last other
+            // gathering of history data (terminal trace values or `pgstar`,
+            // `star/private/history.f90:493`).
             model_number_of_history_values: if have_hist {
-                hist.model_number_of_history_values
+                hist.model_number_of_history_values.max(i64_to_i32(
+                    sh.history_data_model_number,
+                    "model_number_of_history_values",
+                )?)
             } else {
                 -1
             },

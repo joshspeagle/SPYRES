@@ -338,6 +338,16 @@ pub struct StepHistoryScalars {
     /// 450`, `.false.` from `star/private/init.f90:547`).
     #[serde(skip)]
     pub just_wrote_terminal_header: bool,
+    /// The model number at which history data were last gathered outside a
+    /// history row, or `-1` before that: by a terminal summary with trace
+    /// history values (`show_trace_history_values`,
+    /// `star/private/do_one_utils.f90:469`) or by `pgstar` at the end of a
+    /// step (`update_pgstar_data`, `star/private/pgstar_full.f90:1587,
+    /// 1603-1608`). Both call `do_get_data_for_history_columns`, which sets
+    /// `s% model_number_of_history_values` (`star/private/history.f90:493`)
+    /// as a history row does.
+    #[serde(skip, default = "default_history_data_model_number")]
+    pub history_data_model_number: i64,
     /// Where `extra_terminal_output_file` is resolved, set by the run driver
     /// that writes `LOGS` (upstream opens it relative to the working
     /// directory of the run, `star/private/do_one_utils.f90:120-122`). `None`
@@ -411,6 +421,10 @@ pub struct TlimDiagnostics {
     /// `s% Tlim_dt_div_min_dr_div_cs_cell`, written by `min_dr_div_cs`
     /// (`star/private/timestep.f90:2083`).
     pub tlim_dt_div_min_dr_div_cs_cell: i32,
+}
+
+const fn default_history_data_model_number() -> i64 {
+    -1
 }
 
 const fn default_recent_log_header() -> i64 {
@@ -544,6 +558,7 @@ impl Default for StepHistoryScalars {
             save_profiles_model_priority: 0,
             recent_log_header: default_recent_log_header(),
             just_wrote_terminal_header: false,
+            history_data_model_number: default_history_data_model_number(),
             terminal_output: None,
             dt_why_str_binary: None,
             history_interval_override: None,
