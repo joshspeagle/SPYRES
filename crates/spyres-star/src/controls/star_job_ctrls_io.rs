@@ -364,8 +364,6 @@ pub struct StarJobUnwiredState {
     pub extras_lpar: Vec<bool>,
     /// MESA `&star_job` field `warn_run_star_extras` (`star_job_controls.inc:363`).
     pub warn_run_star_extras: bool,
-    /// MESA `&star_job` field `report_garbage_collection` (`star_job_controls.inc:366`).
-    pub report_garbage_collection: bool,
 }
 
 impl Default for StarJobUnwiredState {
@@ -395,7 +393,6 @@ impl Default for StarJobUnwiredState {
             extras_cpar: vec![String::new(); 20],
             extras_lpar: vec![false; 20],
             warn_run_star_extras: true,
-            report_garbage_collection: false,
         }
     }
 }
@@ -2407,7 +2404,7 @@ pub fn set_star_job_controls_for_writing(
         |_| String::new(),
     ); // star_job_ctrls_io.f90:1658
     nml.warn_run_star_extras = unwired.warn_run_star_extras; // star_job_ctrls_io.f90:1660
-    nml.report_garbage_collection = unwired.report_garbage_collection; // star_job_ctrls_io.f90:1661
+    nml.report_garbage_collection = job.report_garbage_collection; // star_job_ctrls_io.f90:1661
     nml.num_steps_for_garbage_collection =
         job.num_steps_for_garbage_collection; // star_job_ctrls_io.f90:1662
 }
@@ -7464,7 +7461,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.report_garbage_collection = val;
-            unwired.report_garbage_collection = val;
+            job.report_garbage_collection = val;
         }
         "num_steps_for_garbage_collection" => {
             reject_scalar_subscript(assign, "star_job")?;

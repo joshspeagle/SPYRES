@@ -1457,9 +1457,13 @@ pub struct StarJobControls {
     #[serde(default = "default_steps_before_start_timing")]
     pub steps_before_start_timing: i64,
     /// `num_steps_for_garbage_collection` (`star/defaults/star_job.defaults:2934`; read by
-    /// `before_step_loop`, `star/job/run_star_support.f90:545-561`; a no-op in SPYRES (see `StageStepper::step`)).
+    /// `before_step_loop`, `star/job/run_star_support.f90:545-561`).
     #[serde(default = "default_num_steps_for_garbage_collection")]
     pub num_steps_for_garbage_collection: i64,
+    /// `report_garbage_collection` (`star/defaults/star_job.defaults:2947`;
+    /// read by `before_step_loop`, `star/job/run_star_support.f90:547-560`).
+    #[serde(default)]
+    pub report_garbage_collection: bool,
     /// `list_net_reactions` (`star/defaults/star_job.defaults:152`; read by
     /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`)).
     #[serde(default)]
@@ -1941,6 +1945,7 @@ impl Default for StarJobControls {
             first_model_for_timing: -1,
             steps_before_start_timing: -1,
             num_steps_for_garbage_collection: 0,
+            report_garbage_collection: false,
             list_net_reactions: false,
             show_net_reactions_info: false,
             show_net_species_info: false,

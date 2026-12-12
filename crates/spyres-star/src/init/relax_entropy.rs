@@ -264,6 +264,143 @@ fn parse_xq_profile_str(
     Ok((xq, values))
 }
 
+/// The entropy profile of `do_relax_initial_entropy` when
+/// `get_entropy_for_relax_from_eos` names an EOS
+/// (`star/job/run_star_support.f90:2932-3002`): after `num_pts`, each
+/// record gives `xq var1 var2`, and the entropy of the cell nearest `xq`
+/// comes from the EOS: `eosDT_get` with `(Rho, T) = (var1, var2)`,
+/// `eosPT_get` with `(Pgas, T)`, or, for `'eosDE'` and any other value,
+/// `eosDT_get_T` solving for `T` at `(Rho, E)`. An unknown value prints
+/// upstream's warning and sets `ierr = 1`, which the next read overwrites,
+/// so its rows take the `'eosDE'` branch (#534).
+///
+/// # Errors
+/// Returns [`StarError`] on the read failures of
+/// [`parse_entropy_profile_str`] (`:2924-2930, 2993-3000`) and when an EOS
+/// call fails (`:2961-2991`), after printing upstream's line.
+pub fn parse_entropy_profile_with_eos(
+    text: &str,
+    fname: &str,
+    which: &str,
+    model: &StarModel,
+) -> Result<(Vec<f64>, Vec<f64>), StarError> {
+    let mut records = ListDirectedRecords::new(text);
+    let Some(num_pts) =
+        records.read(1).and_then(|first| first[0].parse::<usize>().ok())
+    else {
+        println!("failed while trying to read 1st line of {fname}");
+        return Err(StarError::InvalidInput(format!(
+            "failed while trying to read 1st line of {fname}: num_pts must \
+             be an integer (star/job/run_star_support.f90:2924-2930)"
+        )));
+    };
+    if !matches!(which, "eosDT" | "eosPT" | "eosDE") {
+        // `:2932-2939`: `write(*,*)` of the `character(len=strlen)` value.
+        println!(
+            " invalid value for get_entropy_for_relax_from_eos ={which:<256}"
+        );
+    }
+    let ht = crate::micro::micro::builtin_helm_table()?;
+    let cfg = &model.eos_config;
+    let (nz, species) = (model.nz, model.species);
+    let mut xq = Vec::with_capacity(num_pts);
+    let mut entropy = Vec::with_capacity(num_pts);
+    for i in 0..num_pts {
+        // `:2945`: `read(iounit,*,iostat=ierr) xq(i), var1, var2`.
+        let row = records.read(3).and_then(|v| {
+            let f = |t: &str| crate::init::zams::parse_fortran_f64(t).ok();
+            Some((f(v[0])?, f(v[1])?, f(v[2])?))
+        });
+        let Some((xq_i, var1, var2)) = row else {
+            println!("failed while trying to read {fname}");
+            println!(
+                "{}",
+                crate::solver::progress::list_text_int(
+                    "line",
+                    i64::try_from(i + 2).unwrap_or(i64::MAX),
+                )
+            );
+            println!(" perhaps wrong info in 1st line?");
+            println!(" 1st line must have num_pts");
+            return Err(StarError::InvalidInput(format!(
+                "failed while trying to read {fname} at line {} \
+                 (star/job/run_star_support.f90:2993-3000)",
+                i + 2
+            )));
+        };
+        // `:2947-2951`: the first k with `1-q(k) <= xq <= 1-q(k+1)`, or
+        // `nz` when the loop runs out.
+        let k = (0..nz.saturating_sub(1))
+            .find(|&k| 1.0 - model.q[k] <= xq_i && 1.0 - model.q[k + 1] >= xq_i)
+            .unwrap_or(nz.saturating_sub(1));
+        let xa_k = &model.xa[k * species..(k + 1) * species];
+        let fail = |what: &str, e: &dyn std::fmt::Display| {
+            println!(" failed in {what}");
+            StarError::MicrophysicsError(format!(
+                "do_relax_initial_entropy: {what} failed at row {}: {e} \
+                 (star/job/run_star_support.f90:2953-2991)",
+                i + 1
+            ))
+        };
+        let ln_s = match which {
+            // `:2953-2962`.
+            "eosDT" => {
+                spyres_eos::eos_dt_get(ht, var1, var2, &model.chem_id, xa_k, cfg)
+                    .map_err(|e| fail("eosDT_get", &e))?
+                    .res[spyres_eos::I_LN_S]
+            }
+            // `:2963-2973`.
+            "eosPT" => {
+                spyres_eos::eos_pt_get_with_linear(
+                    ht,
+                    &model.chem_id,
+                    xa_k,
+                    spyres_math::log10(var1),
+                    spyres_math::log10(var2),
+                    Some(var1),
+                    Some(var2),
+                    cfg,
+                )
+                .map_err(|e| fail("eosPT_get", &e))?
+                .eos
+                .res[spyres_eos::I_LN_S]
+            }
+            // `:2974-2991`, with `logT_tol = logE_tol = 1d-8` and
+            // `MAX_ITERS = 20` (`:2910-2911`).
+            _ => {
+                let t_guess_gas =
+                    2.0 * var2 * model.abar[k] * spyres_const::MP
+                        / (3.0 * spyres_const::KERG * (1.0 + model.zbar[k]));
+                let t_guess_rad =
+                    spyres_math::pow(var2 / spyres_const::CRAD, 0.25);
+                // `run_star_support.o:0x24c6`: `minsd T_guess_gas,
+                // T_guess_rad`.
+                let log_t_guess =
+                    spyres_math::log10(f_min_mesa(t_guess_rad, t_guess_gas));
+                spyres_eos::eos_dt_get_t(
+                    ht,
+                    &model.chem_id,
+                    xa_k,
+                    spyres_math::log10(var1),
+                    spyres_eos::I_LN_E as isize,
+                    spyres_math::log10(var2) * spyres_const::LN10,
+                    log_t_guess,
+                    1.0e-8,
+                    1.0e-8 * spyres_const::LN10,
+                    20,
+                    cfg,
+                )
+                .map_err(|e| fail("eosDT_get_T (as eosDE)", &e))?
+                .eos
+                .res[spyres_eos::I_LN_S]
+            }
+        };
+        xq.push(xq_i);
+        entropy.push(spyres_math::exp(ln_s));
+    }
+    Ok((xq, entropy))
+}
+
 /// `before_evolve_relax_entropy`, `relax_entropy_adjust_model` and
 /// `relax_entropy_check_model` (`star/private/relax.f90:811-917`).
 struct RelaxEntropy {

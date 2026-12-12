@@ -322,6 +322,8 @@ fn before_step_loop_for_stars(
         stars.push(s2);
     }
     for s in stars {
+        // `star/job/run_star_support.f90:545-561`.
+        spyres_star::inlist::runner::stage_stepper::before_step_garbage_collection(s)?;
         // `star/job/run_star_support.f90:567-577`.
         if s.job.enable_adaptive_network {
             spyres_star::micro::adjust_net::check_adjust_net(s, case_dir)?;

@@ -297,6 +297,66 @@ pub struct EosDtTableSet {
 
 static BUILTIN_DT_TABLES: OnceLock<EosDtTableSet> = OnceLock::new();
 
+/// `num_FreeEOS_Xs` by `num_FreeEOS_Zs` (`eos/public/eos_def.f90:203-204`),
+/// the larger of the two table grids.
+const XZ_FLAG_IX: usize = 12;
+const XZ_FLAG_IZ: usize = 15;
+const XZ_FLAGS_PER_KIND: usize = XZ_FLAG_IX * XZ_FLAG_IZ;
+
+/// `eosDT_XZ_loaded` and `FreeEOS_XZ_loaded` (`eos/public/eos_def.f90:
+/// 374-375`): the `(X, Z)` tables the EOS has read since `eos_init`
+/// cleared them (`:468-470`). Upstream sets a flag when
+/// `load_single_eosDT_table_by_id` reads the table
+/// (`eos/private/eosdt_load_tables.f90:96-110`) and frees the data when
+/// `eos_shutdown` clears it. SPYRES keeps the data it has read, so the
+/// flags are kept apart from the cache and record what upstream would hold.
+/// They are process-wide, as upstream's module variables are.
+static XZ_LOADED: [AtomicBool; 2 * XZ_FLAGS_PER_KIND] =
+    [const { AtomicBool::new(false) }; 2 * XZ_FLAGS_PER_KIND];
+
+fn xz_flag(
+    kind: EosDtTableKind,
+    ix_1based: usize,
+    iz_1based: usize,
+) -> Option<&'static AtomicBool> {
+    if ix_1based == 0 || ix_1based > XZ_FLAG_IX {
+        return None;
+    }
+    if iz_1based == 0 || iz_1based > XZ_FLAG_IZ {
+        return None;
+    }
+    let base = match kind {
+        EosDtTableKind::OpalScvh => 0,
+        EosDtTableKind::FreeEos => XZ_FLAGS_PER_KIND,
+    };
+    XZ_LOADED
+        .get(base + (ix_1based - 1) * XZ_FLAG_IZ + (iz_1based - 1))
+}
+
+/// `num_eos_files_loaded` (`eos/public/eos_lib.f90:872-879`): the number
+/// of eosDT (OPAL/SCVH) and FreeEOS `(X, Z)` tables read since the last
+/// `eos_init`, as `(num_DT, num_FreeEOS)`.
+#[must_use]
+pub fn num_eos_files_loaded() -> (usize, usize) {
+    let count = |r: std::ops::Range<usize>| {
+        XZ_LOADED[r].iter().filter(|f| f.load(Ordering::Relaxed)).count()
+    };
+    (
+        count(0..XZ_FLAGS_PER_KIND),
+        count(XZ_FLAGS_PER_KIND..2 * XZ_FLAGS_PER_KIND),
+    )
+}
+
+/// What `eos_shutdown` followed by `eos_init` does to the loaded flags
+/// (`star/private/init.f90:1218-1230`, `eos/public/eos_def.f90:468-470,
+/// 568-640`): every `(X, Z)` table counts as not loaded again. The table
+/// data stay cached, since a reread gives the same values.
+pub fn clear_eos_files_loaded() {
+    for f in &XZ_LOADED {
+        f.store(false, Ordering::Relaxed);
+    }
+}
+
 impl EosDtTableSet {
     /// Returns a reference to the lazily initialized `EosDtTableSet`.
     #[must_use]
@@ -350,6 +410,13 @@ impl EosDtTableSet {
             });
         }
 
+        // `eos/private/eosdt_load_tables.f90:96-110`: the table counts as
+        // loaded from its first use.
+        if let Some(f) = xz_flag(kind, ix_1based, iz_1based) {
+            if !f.load(Ordering::Relaxed) {
+                f.store(true, Ordering::Relaxed);
+            }
+        }
         let tl_key = (self.set_id, kind, ix_1based, iz_1based);
         if let Some(hit) = Self::lookup_tl_slice(tl_key) {
             return Ok(Arc::clone(&hit.table));
