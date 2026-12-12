@@ -589,11 +589,10 @@ fn star_evolve_step_part1_inner(
     let target_mod = model.model_number_old + 1;
     model.model_number = target_mod;
     // `s% solver_iter = 0` and `s% solver_adjust_iter = 0`
-    // (`star/private/evolve.f90:2009-2010, 2019-2020`). The
-    // `get_screening_mode` check (`:2024-2031`) cannot fail here: the
-    // control is parsed into a typed mode when the inlist is read.
+    // (`star/private/evolve.f90:2009-2010, 2019-2020`).
     model.aux.solver_iter = 0;
     model.solver_adjust_iter = 0;
+    check_screening_mode_for_new_try(model)?;
     // `need_to_setvars = .true.  ! always start fresh` and
     // `set_current_to_old` (`star/private/evolve.f90:319, 401`), then
     // `set_start_of_step_info` (`evolve.f90:409`).
@@ -1577,11 +1576,10 @@ pub(crate) fn star_evolve_step_outcome_checked(
         // `model_number_old + 1`, and every check inside the step sees it.
         model.model_number = target_mod;
         // `s% solver_iter = 0` and `s% solver_adjust_iter = 0`
-        // (`star/private/evolve.f90:2009-2010, 2019-2020`). The
-        // `get_screening_mode` check (`:2024-2031`) cannot fail here: the
-        // control is parsed into a typed mode when the inlist is read.
+        // (`star/private/evolve.f90:2009-2010, 2019-2020`).
         model.aux.solver_iter = 0;
         model.solver_adjust_iter = 0;
+        check_screening_mode_for_new_try(model)?;
         // `do_step_part1` from `reset_epsnuc_vectors` to the energy
         // integrals (`star/private/evolve.f90:397-453`). A failure there is
         // `failed(...)`: `do_step_part1 = retry` with `nonzero_ierr`
@@ -3890,6 +3888,31 @@ pub fn star_evolve(
 pub fn set_age(model: &mut StarModel, age_years: f64) {
     model.time_sec = age_years * SECYER;
     model.star_age = age_years;
+}
+
+/// The `get_screening_mode` check of `prepare_for_new_try`
+/// (`star/private/evolve.f90:2024-2032`): unless `RSP_flag`, a
+/// `screening_mode` that names no mode writes `'bad value for
+/// screening_mode '` and terminates with `t_failed_prepare_for_new_try`.
+///
+/// # Errors
+/// [`StarError::Terminated`] with reason `failed_prepare_for_new_try`.
+fn check_screening_mode_for_new_try(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    if model.controls.rsp_flag {
+        return Ok(());
+    }
+    let Some(name) = crate::micro::net::unknown_screening_mode(model) else {
+        return Ok(());
+    };
+    println!(" bad value for screening_mode {name}");
+    let code = String::from("failed_prepare_for_new_try");
+    model.aux.step_hist.termination_code = Some(code.clone());
+    Err(StarError::Terminated {
+        model_number: model.model_number,
+        reason: code,
+    })
 }
 
 #[cfg(test)]

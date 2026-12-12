@@ -13,7 +13,7 @@ use spyres_chem::{get_composition_info, NuclideCatalog};
 use spyres_eos::EosEvalOutput;
 
 use crate::controls::{StarControls, StarError, StarJobControls};
-use crate::state::model::StarModel;
+use crate::state::model::{StarModel, SurfPt};
 
 /// `star_set_net`, `star_set_var_info`, `star_set_chem_names` and
 /// `star_allocate_arrays` (`star/public/star_lib.f90:301-345`) on a new star:
@@ -188,62 +188,98 @@ pub fn star_basic_composition_info(
     Ok(())
 }
 
-/// `star_get_atm_PT` (`star/public/star_lib.f90:2223-2247`, `get_atm_PT` in
-/// `star/private/atm_support.f90:37-147`) for `atm_option = 'T_tau'`:
-/// returns $(\ln T_{\rm surf}, \ln P_{\rm surf})$.
+/// `star_build_atm` (`star/public/star_lib.f90:683-690`): forwards to
+/// `build_atm` (`star/private/atm_support.f90:1001-1027`) for the given
+/// `L`, `R`, `Teff`, `M` and `cgrav`. Returns the atmosphere structure
+/// upstream stores in `s% atm_structure_num_pts` and `s% atm_structure`.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] for another `atm_option`, and the
-/// atmosphere error otherwise.
+/// [`StarError::InvalidInput`] when the model has no surface cell, and the
+/// `build_atm` error.
+pub fn star_build_atm(
+    model: &StarModel,
+    l: f64,
+    r: f64,
+    teff: f64,
+    m: f64,
+    cgrav: f64,
+) -> Result<spyres_atm::AtmStructure, StarError> {
+    let atm = crate::pulse::fgong::PulseAtmInput::from_model(model)
+        .ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                "star_build_atm: the model has no surface abar(1)",
+            ))
+        })?;
+    let ctx = crate::pulse::gyre_data::GyreAtmInput {
+        atm,
+        species: model.species,
+        chem_id: &model.chem_id,
+        xa_surf: model.xa.get(..model.species).unwrap_or(&[]),
+        eos_config: &model.eos_config,
+        teff,
+    };
+    let opacity_1 = model.opacity.first().copied().ok_or_else(|| {
+        StarError::InvalidInput(String::from(
+            "star_build_atm: the model has no cell-1 opacity",
+        ))
+    })?;
+    crate::pulse::fgong::build_atm(&ctx, opacity_1, l, r, teff, m, cgrav)
+        .map_err(|e| StarError::InvalidInput(e.to_string()))
+}
+
+/// `star_get_atm_PT` (`star/public/star_lib.f90:2223-2247`): forwards to
+/// `get_atm_PT` (`star/private/atm_support.f90:37-108`). Returns the surface
+/// $(\ln T, \ln P)$ and their partials.
+///
+/// # Errors
+/// As [`crate::hydro::brunt_surf::get_atm_pt`].
 #[allow(clippy::too_many_arguments)]
 pub fn star_get_atm_pt(
-    model: &StarModel,
+    model: &mut StarModel,
     tau_surf: f64,
     l: f64,
     r: f64,
     m: f64,
     cgrav: f64,
+    skip_partials: bool,
     teff: f64,
-) -> Result<(f64, f64), StarError> {
-    if model.controls.atm_option != crate::controls::AtmOption::TTau {
-        return Err(StarError::InvalidInput(String::from(
-            "star_get_atm_PT is available for atm_option = 'T_tau' only \
-             (star/private/atm_support.f90:37-147)",
-        )));
-    }
-    let pt = crate::hydro::brunt_surf::eval_grey_t_tau_surf(
-        model, tau_surf, l, r, m, cgrav, teff,
-    )?;
-    Ok((pt.ln_t, pt.ln_p))
+) -> Result<SurfPt, StarError> {
+    crate::hydro::brunt_surf::get_atm_pt(
+        model,
+        tau_surf,
+        l,
+        r,
+        m,
+        cgrav,
+        skip_partials,
+        teff,
+    )
 }
 
-/// `star_get_surf_PT` with `need_atm_Psurf = need_atm_Tsurf = .true.`
-/// (`star/public/star_lib.f90:2250-2270`, `get_surf_PT` in
-/// `star/private/hydro_vars.f90:779-1030`) at `s% Teff`: returns
-/// $(\ln T_{\rm surf}, \ln P_{\rm surf})$.
+/// `star_get_surf_PT` (`star/public/star_lib.f90:2250-2271`): forwards to
+/// `get_surf_PT` (`star/private/hydro_vars.f90:779-1030`), which reads
+/// `Teff = s% Teff` (`:821`). Returns the surface $(\ln T, \ln P)$ and
+/// their partials.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] when the controls do not ask for the
-/// atmosphere's `P_surf` and `T_surf`, and the atmosphere error otherwise.
+/// As [`crate::hydro::brunt_surf::get_surf_pt_args`] and
+/// [`crate::hydro::brunt_surf::check_surf_pt_outputs`].
 pub fn star_get_surf_pt(
     model: &mut StarModel,
-) -> Result<(f64, f64), StarError> {
-    let c = &model.controls;
-    if c.use_compression_outer_bc
-        || c.use_zero_pgas_outer_bc
-        || c.use_fixed_psurf_outer_bc
-        || c.use_fixed_vsurf_outer_bc
-        || c.rsp2_flag
-        || c.use_rsp_l_eqn_outer_bc
-    {
-        return Err(StarError::InvalidInput(String::from(
-            "star_get_surf_PT with need_atm_Psurf and need_atm_Tsurf needs \
-             the atmosphere outer boundary condition",
-        )));
-    }
+    skip_partials: bool,
+    need_atm_psurf: bool,
+    need_atm_tsurf: bool,
+) -> Result<SurfPt, StarError> {
     let teff = model.teff;
-    crate::hydro::brunt_surf::get_surf_pt(model, teff)?;
-    Ok((model.surf_pt.ln_t, model.surf_pt.ln_p))
+    let sp = crate::hydro::brunt_surf::get_surf_pt_args(
+        model,
+        teff,
+        skip_partials,
+        need_atm_psurf,
+        need_atm_tsurf,
+    )?;
+    crate::hydro::brunt_surf::check_surf_pt_outputs(model, &sp)?;
+    Ok(sp)
 }
 
 /// `star_solve_eos_given_PgasT` (`star/public/star_lib.f90:2114-2139`,
@@ -334,18 +370,46 @@ pub fn star_do_kap_for_cell(
     crate::micro::micro::eval_kap_for_range(model, k, k)
 }
 
-/// `star_set_mlt_vars` (`star/public/star_lib.f90:3064-3074`,
-/// `set_mlt_vars` in `star/private/turb_info.f90:40-67`) for the 0-based
+/// `star_set_mlt_vars` (`star/public/star_lib.f90:3064-3074`): forwards to
+/// `set_mlt_vars` (`star/private/turb_info.f90:40-67`) for the 0-based
 /// faces `k_lo..=k_hi`.
 ///
 /// # Errors
-/// Returns [`StarError`] from the MLT evaluation.
+/// Returns [`StarError`] from the MLT evaluation, including a face outside
+/// the model (`bad k for do1_mlt`, `star/private/turb_info.f90:100-105`).
 pub fn star_set_mlt_vars(
     model: &mut StarModel,
     k_lo: usize,
     k_hi: usize,
 ) -> Result<(), StarError> {
     crate::hydro::vars::set_mlt_vars_range(model, k_lo, k_hi)
+}
+
+/// `rsp_do1_eos_and_kap` (`star/public/star_lib.f90:3187-3193`): forwards
+/// to `do1_eos_and_kap(s, s% nz+1-k, ierr)`
+/// (`star/private/rsp_step.f90:1086-1123`) for the 1-based cell `k`.
+/// `chem` and `wk` hold what upstream keeps in the `rsp_step` module
+/// (the composition and the `RSP` work arrays).
+///
+/// # Errors
+/// [`StarError::InvalidInput`] for `k` outside `1..nz`: upstream then
+/// indexes outside its arrays, with no defined result (#169). Otherwise
+/// the EOS or opacity error.
+pub fn rsp_do1_eos_and_kap(
+    model: &mut StarModel,
+    chem: &crate::rsp::eos_kap::RspChemCache,
+    wk: &mut crate::rsp::hyd_vars::RspHydWork,
+    k: usize,
+) -> Result<(), StarError> {
+    if k < 1 || k > model.nz {
+        return Err(StarError::InvalidInput(format!(
+            "rsp_do1_eos_and_kap: k = {k} outside 1..{}: upstream reads \
+             outside its arrays (star/public/star_lib.f90:3192; #169)",
+            model.nz
+        )));
+    }
+    let i = model.nz + 1 - k;
+    crate::rsp::hyd_vars::do1_eos_and_kap(model, chem, wk, i)
 }
 
 /// `star_write_model` (`star/public/star_lib.f90:483-489`, `do_write_model`

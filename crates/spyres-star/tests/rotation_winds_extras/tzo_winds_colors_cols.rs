@@ -14,11 +14,42 @@ use std::path::PathBuf;
 
 use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
 use spyres_star::{
-    do_set_mdot, evaluate_star_history_row, load_zams_model,
-    parse_star_history_columns, set_hydro_vars, set_mdot, DutchLowTScheme,
-    StarControls, StarError, StarJobControls, StarModel, WindScheme,
+    evaluate_star_history_row, load_zams_model, parse_star_history_columns,
+    set_hydro_vars, set_mdot, DutchLowTScheme, StarControls, StarError,
+    StarJobControls, StarModel, WindScheme,
 };
 use spyres_utils::require_mesa_test_input_path;
+
+/// `s% prev_Ledd` and `s% starting_T_center` are set by
+/// `set_start_of_step_info` (`star/private/evolve.f90:1784-1787`) before
+/// any `set_mdot`. For a model built without a step, the call sees the
+/// values that routine would set from the current state.
+fn with_start_of_step_info<T>(
+    m: &mut StarModel,
+    f: impl FnOnce(&mut StarModel) -> T,
+) -> T {
+    let had_ledd = m.aux.step_hist.prev_ledd.is_some();
+    let had_tc = m.aux.step_hist.starting_t_center.is_some();
+    if !had_ledd {
+        m.aux.step_hist.prev_ledd =
+            Some(spyres_star::io::report::eval_ledd_erg_s(m));
+    }
+    if !had_tc && m.nz > 0 {
+        m.aux.step_hist.starting_t_center = Some(m.t[m.nz - 1]);
+    }
+    let out = f(m);
+    if !had_ledd {
+        m.aux.step_hist.prev_ledd = None;
+    }
+    if !had_tc {
+        m.aux.step_hist.starting_t_center = None;
+    }
+    out
+}
+
+fn do_set_mdot(m: &mut StarModel) -> Result<f64, StarError> {
+    with_start_of_step_info(m, spyres_star::do_set_mdot)
+}
 
 struct TempCaseGuard {
     root: PathBuf,

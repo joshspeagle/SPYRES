@@ -162,6 +162,11 @@ fn test_default_star_controls_zbase_sentinel_and_wind_surface_z_fallback() {
     // `finish_load_model` ends in `do_report`, whose `set_phot_info` sets
     // `Teff` (`star/private/report.f90:327`); `set_vars` does not.
     crate::io::report::set_phot_info(&mut m_lowz);
+    // `set_start_of_step_info` sets `prev_Ledd` and `starting_T_center`
+    // before any `set_mdot` (`star/private/evolve.f90:1784-1787`).
+    m_lowz.aux.step_hist.prev_ledd =
+        Some(crate::io::report::eval_ledd_erg_s(&m_lowz));
+    m_lowz.aux.step_hist.starting_t_center = Some(m_lowz.t[m_lowz.nz - 1]);
     let mut m_solarz = m_lowz.clone();
     m_solarz.kap_config.zbase = 0.02;
 
@@ -203,6 +208,11 @@ fn test_do_set_mdot_with_extras_requires_cache_and_reads_cached_photosphere() {
     )
     .expect("1 Msun ZAMS");
     set_hydro_vars(&mut model, false, false).expect("init hydro");
+    // `set_start_of_step_info` sets `prev_Ledd` and `starting_T_center`
+    // before any `set_mdot` (`star/private/evolve.f90:1784-1787`).
+    model.aux.step_hist.prev_ledd =
+        Some(crate::io::report::eval_ledd_erg_s(&model));
+    model.aux.step_hist.starting_t_center = Some(model.t[model.nz - 1]);
     let extras = CaptureWindExtras(std::cell::Cell::new(None));
 
     let err =
@@ -289,6 +299,11 @@ fn test_mdot_redo_iwind_uses_live_get_phot_info_l() {
     model.controls.cool_wind_rgb_scheme = String::from("other");
     model.controls.cool_wind_agb_scheme = String::from("other");
     model.mstar_dot = -2.0e-7 * M_SUN / SECYER;
+    // `set_start_of_step_info` sets `prev_Ledd` and `starting_T_center`
+    // before any `set_mdot` (`star/private/evolve.f90:1784-1787`).
+    model.aux.step_hist.prev_ledd =
+        Some(crate::io::report::eval_ledd_erg_s(&model));
+    model.aux.step_hist.starting_t_center = Some(model.t[model.nz - 1]);
 
     // With empty cache, `select_mdot_action` (`evolve.f90:800-801`) still runs
     // and passes live `get_phot_info(..., ph_L, ...)`.

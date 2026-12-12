@@ -21,8 +21,8 @@ Denominator: `1980 / 2396` upstream MESA `26.4.1` scalar/1-slot defaults matched
 
 | Namelist | Control | Upstream `26.4.1` Source | Upstream Default | `SPYRES` Source | Rust Initializer | Skip Reason |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| star &controls | `accretion_species_id` | `star/defaults/controls.defaults:5647` | `''` | `crates/spyres-star/src/controls/defaults.rs:142` | `Vec::new()` | empty Vec initializer |
-| star &controls | `accretion_species_xa` | `star/defaults/controls.defaults:5648` | `0` | `crates/spyres-star/src/controls/defaults.rs:143` | `Vec::new()` | empty Vec initializer |
+| star &controls | `accretion_species_id` | `star/defaults/controls.defaults:5647` | `''` | `crates/spyres-star/src/controls/defaults.rs:143` | `Vec::new()` | empty Vec initializer |
+| star &controls | `accretion_species_xa` | `star/defaults/controls.defaults:5648` | `0` | `crates/spyres-star/src/controls/defaults.rs:144` | `Vec::new()` | empty Vec initializer |
 | star &controls | `dX_div_X_limit` | `star/defaults/controls.defaults:9976` | `0.9d0` | `crates/spyres-star/src/controls/timestep_stop.rs:650` | `<local:dx_div_x_limit>` | local variable initializer |
 | star &controls | `dX_div_X_limit_min_X` | `star/defaults/controls.defaults:9963` | `1d-3` | `crates/spyres-star/src/controls/timestep_stop.rs:649` | `<local:dx_div_x_limit_min_x>` | local variable initializer |
 | star &controls | `dX_limit_species` | `star/defaults/controls.defaults:9905` | `'h1'` | `crates/spyres-star/src/controls/timestep_stop.rs:644` | `<local:dx_limit_species>` | local variable initializer |
@@ -31,10 +31,10 @@ Denominator: `1980 / 2396` upstream MESA `26.4.1` scalar/1-slot defaults matched
 | star &controls | `xa_average_lower_limit_species` | `star/defaults/controls.defaults:1217` | `''` | `crates/spyres-star/src/controls/timestep_stop.rs:859` | `Vec::new()` | empty Vec initializer |
 | star &controls | `xa_average_upper_limit` | `star/defaults/controls.defaults:1233` | `0` | `crates/spyres-star/src/controls/timestep_stop.rs:862` | `Vec::new()` | empty Vec initializer |
 | star &controls | `xa_average_upper_limit_species` | `star/defaults/controls.defaults:1232` | `''` | `crates/spyres-star/src/controls/timestep_stop.rs:861` | `Vec::new()` | empty Vec initializer |
-| star &controls | `xa_central_lower_limit` | `star/defaults/controls.defaults:1144` | `0` | `crates/spyres-star/src/controls/defaults.rs:156` | `Vec::new()` | empty Vec initializer |
-| star &controls | `xa_central_lower_limit_species` | `star/defaults/controls.defaults:1143` | `''` | `crates/spyres-star/src/controls/defaults.rs:155` | `Vec::new()` | empty Vec initializer |
-| star &controls | `xa_central_upper_limit` | `star/defaults/controls.defaults:1165` | `0` | `crates/spyres-star/src/controls/defaults.rs:158` | `Vec::new()` | empty Vec initializer |
-| star &controls | `xa_central_upper_limit_species` | `star/defaults/controls.defaults:1164` | `''` | `crates/spyres-star/src/controls/defaults.rs:157` | `Vec::new()` | empty Vec initializer |
+| star &controls | `xa_central_lower_limit` | `star/defaults/controls.defaults:1144` | `0` | `crates/spyres-star/src/controls/defaults.rs:157` | `Vec::new()` | empty Vec initializer |
+| star &controls | `xa_central_lower_limit_species` | `star/defaults/controls.defaults:1143` | `''` | `crates/spyres-star/src/controls/defaults.rs:156` | `Vec::new()` | empty Vec initializer |
+| star &controls | `xa_central_upper_limit` | `star/defaults/controls.defaults:1165` | `0` | `crates/spyres-star/src/controls/defaults.rs:159` | `Vec::new()` | empty Vec initializer |
+| star &controls | `xa_central_upper_limit_species` | `star/defaults/controls.defaults:1164` | `''` | `crates/spyres-star/src/controls/defaults.rs:158` | `Vec::new()` | empty Vec initializer |
 | star &controls | `xa_surface_lower_limit` | `star/defaults/controls.defaults:1182` | `0` | `crates/spyres-star/src/controls/timestep_stop.rs:856` | `Vec::new()` | empty Vec initializer |
 | star &controls | `xa_surface_lower_limit_species` | `star/defaults/controls.defaults:1181` | `''` | `crates/spyres-star/src/controls/timestep_stop.rs:855` | `Vec::new()` | empty Vec initializer |
 | star &controls | `xa_surface_upper_limit` | `star/defaults/controls.defaults:1203` | `0` | `crates/spyres-star/src/controls/timestep_stop.rs:858` | `Vec::new()` | empty Vec initializer |

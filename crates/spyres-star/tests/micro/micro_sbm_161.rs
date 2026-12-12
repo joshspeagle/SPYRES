@@ -15,7 +15,7 @@ use spyres_star::micro::micro::{
     change_model_network, do_eos, do_net, do_neu, get_or_load_net,
     resolve_model_net, set_basic_vars,
 };
-use spyres_star::micro::net::high_temp_rate_warning_zone;
+use spyres_star::micro::net::rates_warning_active;
 use spyres_star::{
     do_struct_burn_mix, load_zams_model, op_split_burn_zones,
     record_start_of_step_energy_integrals, set_hydro_vars, StarControls,
@@ -219,7 +219,6 @@ fn test_do_net_zero_factors_clears_split_and_burn_avg_epsnuc_and_warnings() {
     let mut model = default_zams_approx21();
     let nz = model.nz;
     let sp = model.species;
-    let kc = nz - 1;
 
     model.aux.doing_struct_burn_mix = true;
     model.controls.op_split_burn = true;
@@ -258,28 +257,18 @@ fn test_do_net_zero_factors_clears_split_and_burn_avg_epsnuc_and_warnings() {
         .iter()
         .all(|row| row.iter().all(|&v| v == 0.0)));
 
-    // high_temp_rate_warning_zone gating: suppressed during the solver
-    // iterations (`newt`, star/private/struct_burn_mix.f90:789-796) but not
-    // merely while doing_struct_burn_mix, and when abar > max_abar_for_burning
-    // (including max_abar == 0).
-    model.ln_t[kc] = 10.5 * LN10;
+    // The high-T rates warning is on unless the control is off or `newt` has
+    // turned it off for the solver iterations
+    // (star/private/struct_burn_mix.f90:789-796); doing_struct_burn_mix alone
+    // does not suppress it.
     model.controls.output.warn_rates_for_high_temp = true;
-    model.controls.output.max_safe_logt_for_rates = 10.0;
     model.aux.doing_solver_iterations = true;
-    assert_eq!(high_temp_rate_warning_zone(&model), None);
+    assert!(!rates_warning_active(&model));
     model.aux.doing_solver_iterations = false;
-    assert!(high_temp_rate_warning_zone(&model).is_some());
-
+    assert!(rates_warning_active(&model));
+    model.controls.output.warn_rates_for_high_temp = false;
+    assert!(!rates_warning_active(&model));
     model.aux.doing_struct_burn_mix = false;
-    model.controls.max_abar_for_burning = 0.0;
-    assert_eq!(high_temp_rate_warning_zone(&model), None);
-
-    model.controls.max_abar_for_burning = 1.0e99;
-    model.controls.max_logt_for_net = 10.2;
-    let (warn_k, warn_logt) = high_temp_rate_warning_zone(&model)
-        .expect("high-T rate warning must fire for core zone");
-    assert_eq!(warn_k, kc);
-    assert!((warn_logt - 10.2).abs() < 1.0e-14);
 }
 
 #[test]
