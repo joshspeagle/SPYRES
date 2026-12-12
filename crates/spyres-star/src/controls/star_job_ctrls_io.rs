@@ -348,10 +348,6 @@ pub struct StarJobUnwiredState {
     pub show_retry_counts_when_terminate: bool,
     /// MESA `&star_job` field `show_timestep_limit_counts_when_terminate` (`star_job_controls.inc:30`).
     pub show_timestep_limit_counts_when_terminate: bool,
-    /// MESA `&star_job` field `save_star_job_namelist` (`star_job_controls.inc:51`).
-    pub save_star_job_namelist: bool,
-    /// MESA `&star_job` field `star_job_namelist_name` (`star_data/private/star_job_controls.inc:52`).
-    pub star_job_namelist_name: String,
     /// MESA `&star_job` field `create_merger_model` (`star_job_controls.inc:23`).
     pub create_merger_model: bool,
     /// MESA `&star_job` field `saved_model_for_merger_1` (`star_job_controls.inc:24`).
@@ -482,8 +478,6 @@ pub struct StarJobUnwiredState {
     pub use_j_rot_flag_with_rotation: bool,
     /// MESA `&star_job` field `relax_angular_momentum_filename` (`star_job_controls.inc:255`).
     pub relax_angular_momentum_filename: String,
-    /// MESA `&star_job` field `stop_if_this_file_exists` (`star_job_controls.inc:271`).
-    pub stop_if_this_file_exists: String,
     /// MESA `&star_job` field `change_small_net` (`star_job_controls.inc:292`).
     pub change_small_net: bool,
     /// MESA `&star_job` field `change_initial_small_net` (`star_job_controls.inc:292`).
@@ -555,8 +549,6 @@ impl Default for StarJobUnwiredState {
             saved_photo_name: String::from("undefined"),
             show_retry_counts_when_terminate: true,
             show_timestep_limit_counts_when_terminate: true,
-            save_star_job_namelist: false,
-            star_job_namelist_name: String::new(),
             create_merger_model: false,
             saved_model_for_merger_1: String::from("undefined"),
             saved_model_for_merger_2: String::from("undefined"),
@@ -622,7 +614,6 @@ impl Default for StarJobUnwiredState {
             use_w_div_wc_flag_with_rotation: false,
             use_j_rot_flag_with_rotation: false,
             relax_angular_momentum_filename: String::new(),
-            stop_if_this_file_exists: String::from("stop_if_this_file_exists"),
             change_small_net: false,
             change_initial_small_net: false,
             new_small_net_name: String::new(),
@@ -2141,9 +2132,9 @@ pub fn set_star_job_controls_for_writing(
     nml.max_tries_for_create_initial_model =
         job.max_tries_for_create_initial_model as i64; // star_job_ctrls_io.f90:1218
     nml.initial_model_eps = job.initial_model_eps; // star_job_ctrls_io.f90:1220
-    nml.save_star_job_namelist = unwired.save_star_job_namelist; // star_job_ctrls_io.f90:1221
+    nml.save_star_job_namelist = job.misc.save_star_job_namelist; // star_job_ctrls_io.f90:1221
     nml.star_job_namelist_name
-        .clone_from(&unwired.star_job_namelist_name); // star_job_ctrls_io.f90:1222
+        .clone_from(&job.misc.star_job_namelist_name); // star_job_ctrls_io.f90:1222
     nml.echo_at_start.clone_from(&job.echo_at_start); // star_job_ctrls_io.f90:1223
     nml.echo_at_end.clone_from(&job.echo_at_end); // star_job_ctrls_io.f90:1224
     nml.load_saved_model = job.load_saved_model; // star_job_ctrls_io.f90:1225
@@ -2515,7 +2506,7 @@ pub fn set_star_job_controls_for_writing(
     nml.steps_to_take_before_terminate =
         job.steps_to_take_before_terminate as i64; // star_job_ctrls_io.f90:1541
     nml.stop_if_this_file_exists
-        .clone_from(&unwired.stop_if_this_file_exists); // star_job_ctrls_io.f90:1542
+        .clone_from(&job.misc.stop_if_this_file_exists); // star_job_ctrls_io.f90:1542
     nml.set_initial_age = job.set_initial_age; // star_job_ctrls_io.f90:1543
     nml.initial_age = job.initial_age; // star_job_ctrls_io.f90:1544
     nml.set_initial_model_number = job.set_initial_model_number; // star_job_ctrls_io.f90:1545
@@ -4923,7 +4914,7 @@ pub fn get_star_job(
     scan_namelist_control(&formatted, name)
 }
 
-fn apply_star_job_assignment(
+pub(crate) fn apply_star_job_assignment(
     job: &mut StarJobControls,
     rsp2: &mut Rsp2Controls,
     unwired: &mut StarJobUnwiredState,
@@ -5248,13 +5239,13 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.save_star_job_namelist = val;
-            unwired.save_star_job_namelist = val;
+            job.misc.save_star_job_namelist = val;
         }
         "star_job_namelist_name" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.star_job_namelist_name.clone_from(&val);
-            unwired.star_job_namelist_name = val;
+            job.misc.star_job_namelist_name = val;
         }
         "echo_at_start" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7042,7 +7033,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.stop_if_this_file_exists.clone_from(&val);
-            unwired.stop_if_this_file_exists = val;
+            job.misc.stop_if_this_file_exists = val;
         }
         "set_initial_age" => {
             reject_scalar_subscript(assign, "star_job")?;

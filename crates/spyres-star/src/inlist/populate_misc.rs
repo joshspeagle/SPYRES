@@ -29,9 +29,27 @@ impl InlistBundle {
                     jina_reaclib_filename,
                     ionization_file_prefix,
                     ionization_z1_suffix,
+                    stop_if_this_file_exists,
+                    star_job_namelist_name,
                 ]
             );
             map_f64s!("star_job", sj, m, [jina_reaclib_min_t9]);
+            map_bools!("star_job", sj, m, [save_star_job_namelist]);
+            // `pre_ms_logT_surf_limit`, `pre_ms_logP_surf_limit`
+            // (`star_job.defaults:429-430`), passed to
+            // `star_create_pre_ms_model` (`star/job/run_star_support.f90:1660-1667`)
+            // and read at `star/private/pre_ms_model.f90:417-422`.
+            let j = &mut self.job;
+            sj.try_f64_into(
+                "star_job",
+                &mut j.pre_ms_log_t_surf_limit,
+                "pre_ms_logt_surf_limit",
+            )?;
+            sj.try_f64_into(
+                "star_job",
+                &mut j.pre_ms_log_p_surf_limit,
+                "pre_ms_logp_surf_limit",
+            )?;
         }
         self.job.misc.check_supported()
     }
@@ -217,6 +235,52 @@ impl InlistBundle {
                 "ierr from write_controls {}: {e}",
                 self.controls.misc.controls_namelist_name.trim_end()
             ))
+        })
+    }
+
+    /// `call write_star_job(s, s% job% star_job_namelist_name, ierr)` when
+    /// `save_star_job_namelist` (`star/job/run_star_support.f90:1592-1599`):
+    /// the `&star_job` namelist as read, written in the run directory. A
+    /// blank name fails to open, as upstream's `open(file='')` does.
+    ///
+    /// # Errors
+    /// Returns [`StarError`] when an assignment cannot be stored or the file
+    /// cannot be written (`'ierr from write_star_job '`).
+    pub(crate) fn save_star_job_namelist(&self) -> Result<(), StarError> {
+        use crate::controls::star_job_ctrls_io::{
+            apply_star_job_assignment, do_write_star_job,
+            StarJobNamelistBuffer, StarJobUnwiredState,
+        };
+        let mut scratch_job = crate::StarJobControls::default();
+        let mut scratch_rsp2 = self.controls.rsp2.clone();
+        let mut unwired = StarJobUnwiredState::default();
+        let mut nml = StarJobNamelistBuffer::default();
+        if let Some(sj) = self.sections.get("star_job") {
+            for assign in sj.namelist_assignments() {
+                apply_star_job_assignment(
+                    &mut scratch_job,
+                    &mut scratch_rsp2,
+                    &mut unwired,
+                    &mut nml,
+                    &assign,
+                )?;
+            }
+        }
+        let name = self.job.misc.star_job_namelist_name.trim_end();
+        let path = if name.is_empty() {
+            std::path::PathBuf::new()
+        } else {
+            self.case_dir.join(name)
+        };
+        do_write_star_job(
+            &self.job,
+            &self.controls.rsp2,
+            &unwired,
+            &mut nml,
+            &path,
+        )
+        .map_err(|e| {
+            StarError::IoError(format!("ierr from write_star_job {name}: {e}"))
         })
     }
 }

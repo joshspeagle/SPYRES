@@ -41,6 +41,18 @@ pub struct StarJobMisc {
     /// Suffix of the `Z = 1` ionization table files
     /// (`ionization_Z1_suffix`, `''` default, `star_job.defaults:2813`).
     pub ionization_z1_suffix: String,
+    /// Every 100th model, stop the run if this file exists
+    /// (`stop_if_this_file_exists`, `'stop_if_this_file_exists'` default,
+    /// `star_job.defaults:586`, `stop_is_requested` in
+    /// `star/job/run_star_support.f90:1137-1148`).
+    pub stop_if_this_file_exists: String,
+    /// Write the `&star_job` namelist after reading it
+    /// (`save_star_job_namelist`, `.false.` default,
+    /// `star_job.defaults:2977`, `star/job/run_star_support.f90:1592-1599`).
+    pub save_star_job_namelist: bool,
+    /// File for `save_star_job_namelist` (`star_job_namelist_name`, `''`
+    /// default, `star_job.defaults:2987`).
+    pub star_job_namelist_name: String,
 }
 
 impl Default for StarJobMisc {
@@ -56,6 +68,9 @@ impl Default for StarJobMisc {
             jina_reaclib_min_t9: -1.0,
             ionization_file_prefix: String::from("ion"),
             ionization_z1_suffix: String::new(),
+            stop_if_this_file_exists: String::from("stop_if_this_file_exists"),
+            save_star_job_namelist: false,
+            star_job_namelist_name: String::new(),
         }
     }
 }

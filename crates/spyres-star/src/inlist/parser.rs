@@ -646,6 +646,11 @@ impl InlistBundle {
         bundle.populate_typed_structs_with_options(
             options.allow_unsupported_controls,
         )?;
+        // `do_read_star_job_and_return_id`
+        // (`star/job/run_star_support.f90:1592-1599`).
+        if bundle.job.misc.save_star_job_namelist {
+            bundle.save_star_job_namelist()?;
+        }
         // `do_one_setup` (`star/private/ctrls_io.f90:604-611`).
         if bundle.controls.misc.save_controls_namelist {
             bundle.save_controls_namelist()?;

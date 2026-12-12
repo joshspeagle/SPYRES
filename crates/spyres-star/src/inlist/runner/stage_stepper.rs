@@ -405,6 +405,28 @@ impl<'a> StageStepper<'a> {
                 .filter(|lw| !lw.is_explicit_history_file())
                 .map(|lw| lw.log_dir().to_path_buf());
         }
+        // `if (stop_is_requested(s))` at the top of `step_loop`
+        // (`star/job/run_star_support.f90:204-208, 1137-1148`). Upstream
+        // then leaves the loop with `result = terminate` and no step, and
+        // runs `after_step_loop` and `terminate_normal_evolve_loop` on the
+        // unchanged model; that stepless ending is not ported, so the run
+        // stops with an error here.
+        let stop_file = model.job.misc.stop_if_this_file_exists.trim_end();
+        if !stop_file.is_empty()
+            && crate::init::run_star_support_extra::stop_is_requested(
+                model.model_number,
+                &self.bundle.case_dir.join(stop_file).to_string_lossy(),
+            )
+        {
+            println!(" stopping because found file {stop_file}");
+            return Err(StarError::InvalidInput(format!(
+                "stop_if_this_file_exists: found {stop_file}; the terminate \
+                 before a step (after_step_loop and \
+                 terminate_normal_evolve_loop on the unchanged model, \
+                 star/job/run_star_support.f90:204-208, 240-258) is not \
+                 ported"
+            )));
+        }
         let (step_rep, check_term_opt) =
             match crate::evolve::evolve::star_evolve_step_outcome_checked(
                 model,
