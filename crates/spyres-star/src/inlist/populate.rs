@@ -165,6 +165,7 @@ impl InlistBundle {
         allow_unsupported_controls: bool,
     ) -> Result<(), StarError> {
         self.populate_star_job()?;
+        self.populate_star_job_misc()?;
         self.populate_eos_kap_with_options(allow_unsupported_controls)?;
         self.populate_colors()?;
         self.populate_controls_physics()?;

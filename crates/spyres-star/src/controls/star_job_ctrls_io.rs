@@ -316,14 +316,6 @@ pub(super) fn copy_vec_padded<T: Clone>(
 /// [`StarJobControls`] or [`Rsp2Controls`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct StarJobUnwiredState {
-    /// MESA `&star_job` field `eosDT_cache_dir` (`star_job_controls.inc:5`).
-    pub eosdt_cache_dir: String,
-    /// MESA `&star_job` field `ionization_cache_dir` (`star_job_controls.inc:5`).
-    pub ionization_cache_dir: String,
-    /// MESA `&star_job` field `kap_cache_dir` (`star_job_controls.inc:5`).
-    pub kap_cache_dir: String,
-    /// MESA `&star_job` field `rates_cache_dir` (`star_job_controls.inc:5`).
-    pub rates_cache_dir: String,
     /// MESA `&star_job` field `pause_before_terminate` (`star_job_controls.inc:11`).
     pub pause_before_terminate: bool,
     /// MESA `&star_job` field `show_log_description_at_start` (`star_job_controls.inc:15`).
@@ -570,12 +562,6 @@ pub struct StarJobUnwiredState {
     pub profile_model_number: i64,
     /// MESA `&star_job` field `report_retries` (`star_job_controls.inc:331`).
     pub report_retries: bool,
-    /// MESA `&star_job` field `net_reaction_filename` (`star_job_controls.inc:333`).
-    pub net_reaction_filename: String,
-    /// MESA `&star_job` field `jina_reaclib_filename` (`star_job_controls.inc:333`).
-    pub jina_reaclib_filename: String,
-    /// MESA `&star_job` field `jina_reaclib_min_T9` (`star_job_controls.inc:334`).
-    pub jina_reaclib_min_t9: f64,
     /// MESA `&star_job` field `read_extra_star_job_inlist` (`star_job_controls.inc:338`).
     pub read_extra_star_job_inlist: Vec<bool>,
     /// MESA `&star_job` field `extra_star_job_inlist_name` (`star_job_controls.inc:339`).
@@ -608,12 +594,6 @@ pub struct StarJobUnwiredState {
     pub do_special_test: bool,
     /// MESA `&star_job` field `save_pulse_data_for_model_number` (`star_job_controls.inc:341`).
     pub save_pulse_data_for_model_number: i64,
-    /// MESA `&star_job` field `chem_isotopes_filename` (`star_job_controls.inc:345`).
-    pub chem_isotopes_filename: String,
-    /// MESA `&star_job` field `ionization_file_prefix` (`star_job_controls.inc:347`).
-    pub ionization_file_prefix: String,
-    /// MESA `&star_job` field `ionization_Z1_suffix` (`star_job_controls.inc:347`).
-    pub ionization_z1_suffix: String,
     /// MESA `&star_job` field `extras_lipar` (`star_job_controls.inc:349`).
     pub extras_lipar: i64,
     /// MESA `&star_job` field `extras_lrpar` (`star_job_controls.inc:349`).
@@ -641,10 +621,6 @@ pub struct StarJobUnwiredState {
 impl Default for StarJobUnwiredState {
     fn default() -> Self {
         Self {
-            eosdt_cache_dir: String::new(),
-            ionization_cache_dir: String::new(),
-            kap_cache_dir: String::new(),
-            rates_cache_dir: String::new(),
             pause_before_terminate: false,
             show_log_description_at_start: true,
             list_net_reactions: false,
@@ -768,9 +744,6 @@ impl Default for StarJobUnwiredState {
             mix_initial_envelope_down_to_t: 0.0,
             profile_model_number: -1111,
             report_retries: false,
-            net_reaction_filename: String::from("reactions.list"),
-            jina_reaclib_filename: String::new(),
-            jina_reaclib_min_t9: -1.0,
             read_extra_star_job_inlist: vec![false; 5],
             extra_star_job_inlist_name: vec![String::from("undefined"); 5],
             set_abundance_nzlo: -1,
@@ -787,9 +760,6 @@ impl Default for StarJobUnwiredState {
             replace_element_nzhi: -1,
             do_special_test: false,
             save_pulse_data_for_model_number: -111,
-            chem_isotopes_filename: String::from("isotopes.data"),
-            ionization_file_prefix: String::from("ion"),
-            ionization_z1_suffix: String::new(),
             extras_lipar: 0,
             extras_lrpar: 0,
             extras_lcpar: 0,
@@ -2222,11 +2192,11 @@ pub fn set_star_job_controls_for_writing(
     nml: &mut StarJobNamelistBuffer,
 ) {
     nml.mesa_dir.clone_from(&job.mesa_dir); // star_job_ctrls_io.f90:1167
-    nml.eosdt_cache_dir.clone_from(&unwired.eosdt_cache_dir); // star_job_ctrls_io.f90:1168
+    nml.eosdt_cache_dir.clone_from(&job.misc.eosdt_cache_dir); // star_job_ctrls_io.f90:1168
     nml.ionization_cache_dir
-        .clone_from(&unwired.ionization_cache_dir); // star_job_ctrls_io.f90:1169
-    nml.kap_cache_dir.clone_from(&unwired.kap_cache_dir); // star_job_ctrls_io.f90:1170
-    nml.rates_cache_dir.clone_from(&unwired.rates_cache_dir); // star_job_ctrls_io.f90:1171
+        .clone_from(&job.misc.ionization_cache_dir); // star_job_ctrls_io.f90:1169
+    nml.kap_cache_dir.clone_from(&job.misc.kap_cache_dir); // star_job_ctrls_io.f90:1170
+    nml.rates_cache_dir.clone_from(&job.misc.rates_cache_dir); // star_job_ctrls_io.f90:1171
     nml.pause_before_terminate = unwired.pause_before_terminate; // star_job_ctrls_io.f90:1172
     nml.profile_columns_file
         .clone_from(&job.profile_columns_file); // star_job_ctrls_io.f90:1173
@@ -2748,10 +2718,10 @@ pub fn set_star_job_controls_for_writing(
     nml.profile_model_number = unwired.profile_model_number; // star_job_ctrls_io.f90:1613
     nml.report_retries = unwired.report_retries; // star_job_ctrls_io.f90:1614
     nml.net_reaction_filename
-        .clone_from(&unwired.net_reaction_filename); // star_job_ctrls_io.f90:1616
+        .clone_from(&job.misc.net_reaction_filename); // star_job_ctrls_io.f90:1616
     nml.jina_reaclib_filename
-        .clone_from(&unwired.jina_reaclib_filename); // star_job_ctrls_io.f90:1617
-    nml.jina_reaclib_min_t9 = unwired.jina_reaclib_min_t9; // star_job_ctrls_io.f90:1618
+        .clone_from(&job.misc.jina_reaclib_filename); // star_job_ctrls_io.f90:1617
+    nml.jina_reaclib_min_t9 = job.misc.jina_reaclib_min_t9; // star_job_ctrls_io.f90:1618
     nml.rate_tables_dir.clone_from(&job.rate_tables_dir); // star_job_ctrls_io.f90:1619
     nml.rate_cache_suffix.clone_from(&job.rate_cache_suffix); // star_job_ctrls_io.f90:1620
     nml.read_extra_star_job_inlist
@@ -2779,11 +2749,11 @@ pub fn set_star_job_controls_for_writing(
     nml.save_pulse_data_filename
         .clone_from(&job.save_pulse_data_filename); // star_job_ctrls_io.f90:1641
     nml.chem_isotopes_filename
-        .clone_from(&unwired.chem_isotopes_filename); // star_job_ctrls_io.f90:1643
+        .clone_from(&job.misc.chem_isotopes_filename); // star_job_ctrls_io.f90:1643
     nml.ionization_file_prefix
-        .clone_from(&unwired.ionization_file_prefix); // star_job_ctrls_io.f90:1644
+        .clone_from(&job.misc.ionization_file_prefix); // star_job_ctrls_io.f90:1644
     nml.ionization_z1_suffix
-        .clone_from(&unwired.ionization_z1_suffix); // star_job_ctrls_io.f90:1645
+        .clone_from(&job.misc.ionization_z1_suffix); // star_job_ctrls_io.f90:1645
     nml.extras_lipar = unwired.extras_lipar; // star_job_ctrls_io.f90:1646
     nml.extras_lrpar = unwired.extras_lrpar; // star_job_ctrls_io.f90:1647
     nml.extras_lcpar = unwired.extras_lcpar; // star_job_ctrls_io.f90:1648
@@ -5095,25 +5065,25 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.eosdt_cache_dir.clone_from(&val);
-            unwired.eosdt_cache_dir = val;
+            job.misc.eosdt_cache_dir = val;
         }
         "ionization_cache_dir" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.ionization_cache_dir.clone_from(&val);
-            unwired.ionization_cache_dir = val;
+            job.misc.ionization_cache_dir = val;
         }
         "kap_cache_dir" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.kap_cache_dir.clone_from(&val);
-            unwired.kap_cache_dir = val;
+            job.misc.kap_cache_dir = val;
         }
         "rates_cache_dir" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.rates_cache_dir.clone_from(&val);
-            unwired.rates_cache_dir = val;
+            job.misc.rates_cache_dir = val;
         }
         "pause_before_terminate" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7583,19 +7553,19 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.net_reaction_filename.clone_from(&val);
-            unwired.net_reaction_filename = val;
+            job.misc.net_reaction_filename = val;
         }
         "jina_reaclib_filename" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.jina_reaclib_filename.clone_from(&val);
-            unwired.jina_reaclib_filename = val;
+            job.misc.jina_reaclib_filename = val;
         }
         "jina_reaclib_min_t9" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.jina_reaclib_min_t9 = val;
-            unwired.jina_reaclib_min_t9 = val;
+            job.misc.jina_reaclib_min_t9 = val;
         }
         "rate_tables_dir" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7731,19 +7701,19 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.chem_isotopes_filename.clone_from(&val);
-            unwired.chem_isotopes_filename = val;
+            job.misc.chem_isotopes_filename = val;
         }
         "ionization_file_prefix" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.ionization_file_prefix.clone_from(&val);
-            unwired.ionization_file_prefix = val;
+            job.misc.ionization_file_prefix = val;
         }
         "ionization_z1_suffix" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.ionization_z1_suffix.clone_from(&val);
-            unwired.ionization_z1_suffix = val;
+            job.misc.ionization_z1_suffix = val;
         }
         "extras_lipar" => {
             reject_scalar_subscript(assign, "star_job")?;

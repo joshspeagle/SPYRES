@@ -9,6 +9,33 @@ use crate::inlist::parser::InlistBundle;
 use crate::inlist::populate::{map_bools, map_f64s, map_strs};
 
 impl InlistBundle {
+    /// Stores the `starlib_init` `&star_job` keys
+    /// (`star/private/star_job_ctrls_io.f90`, `star/public/star_lib.f90:155-171`)
+    /// and rejects data-file choices this port cannot honour.
+    pub(crate) fn populate_star_job_misc(&mut self) -> Result<(), StarError> {
+        if let Some(sj) = self.sections.get("star_job") {
+            let m = &mut self.job.misc;
+            map_strs!(
+                "star_job",
+                sj,
+                m,
+                [
+                    eosdt_cache_dir,
+                    ionization_cache_dir,
+                    kap_cache_dir,
+                    rates_cache_dir,
+                    chem_isotopes_filename,
+                    net_reaction_filename,
+                    jina_reaclib_filename,
+                    ionization_file_prefix,
+                    ionization_z1_suffix,
+                ]
+            );
+            map_f64s!("star_job", sj, m, [jina_reaclib_min_t9]);
+        }
+        self.job.misc.check_supported()
+    }
+
     /// Stores the sweep's `&controls` keys (`store_controls`,
     /// `star/private/ctrls_io.f90:767-2486`).
     pub(crate) fn populate_controls_misc(&mut self) -> Result<(), StarError> {
