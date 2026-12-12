@@ -304,6 +304,30 @@ pub fn star_set_j_rot_flag(
     set_j_rot_flag(model, state, j_rot_flag)
 }
 
+/// `star_set_RSP2_flag` (`star/public/star_lib.f90:831-840`): forwards to
+/// `set_RSP2_flag` (`star/private/set_flags.f90:324-473`).
+///
+/// # Errors
+/// As `set_RSP2_flag`, including `'set_rsp2_flag true requires mlt_vc'`.
+pub fn star_set_rsp2_flag(
+    model: &mut StarModel,
+    rsp2_flag: bool,
+) -> Result<(), StarError> {
+    crate::init::job_flags::set_rsp2_flag(model, rsp2_flag)
+}
+
+/// `star_set_RSP_flag` (`star/public/star_lib.f90:843-849`): forwards to
+/// `set_RSP_flag` (`star/private/set_flags.f90:476-575`).
+///
+/// # Errors
+/// As `set_RSP_flag`.
+pub fn star_set_rsp_flag(
+    model: &mut StarModel,
+    rsp_flag: bool,
+) -> Result<(), StarError> {
+    crate::init::job_flags::set_rsp_flag(model, rsp_flag)
+}
+
 /// Remeshes `model` for TDC pulsation modeling (`remesh_for_TDC_pulsation`
 /// in `star/public/star_lib.f90:821-829`), a forward to
 /// `set_TDC_to_RSP2_mesh` (`star/private/set_flags.f90:291-322`).
