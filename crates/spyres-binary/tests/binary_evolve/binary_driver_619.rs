@@ -103,6 +103,13 @@ fn two_star_binary(
     s2.controls.use_other_wind = true;
     spyres_star::io::report::set_phot_info(&mut s1);
     spyres_star::io::report::set_phot_info(&mut s2);
+    // `set_start_of_step_info` latches these before `do_set_mdot` reads
+    // them (`star/private/evolve.f90:1784-1787`).
+    for m in [&mut s1, &mut s2] {
+        m.aux.step_hist.prev_ledd =
+            Some(spyres_star::io::report::eval_ledd_erg_s(m));
+        m.aux.step_hist.starting_t_center = Some(m.t[m.nz - 1]);
+    }
     let scheme = if max_tries > 0 {
         "roche_lobe"
     } else {
