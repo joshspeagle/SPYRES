@@ -34,7 +34,36 @@ impl InlistBundle {
                 ]
             );
             map_f64s!("star_job", sj, m, [jina_reaclib_min_t9]);
-            map_bools!("star_job", sj, m, [save_star_job_namelist]);
+            map_bools!(
+                "star_job",
+                sj,
+                m,
+                [
+                    save_star_job_namelist,
+                    load_saved_photo,
+                    create_merger_model
+                ]
+            );
+            map_strs!(
+                "star_job",
+                sj,
+                m,
+                [
+                    saved_photo_name,
+                    saved_model_for_merger_1,
+                    saved_model_for_merger_2,
+                ]
+            );
+            sj.try_i64_into(
+                "star_job",
+                &mut m.profile_model_number,
+                "profile_model_number",
+            )?;
+            sj.try_i64_into(
+                "star_job",
+                &mut m.save_pulse_data_for_model_number,
+                "save_pulse_data_for_model_number",
+            )?;
             // `pre_ms_logT_surf_limit`, `pre_ms_logP_surf_limit`
             // (`star_job.defaults:429-430`), passed to
             // `star_create_pre_ms_model` (`star/job/run_star_support.f90:1660-1667`)

@@ -340,20 +340,10 @@ pub struct StarJobUnwiredState {
     pub clear_pgstar_history: bool,
     /// MESA `&star_job` field `save_pgstar_files_when_terminate` (`star_job_controls.inc:22`).
     pub save_pgstar_files_when_terminate: bool,
-    /// MESA `&star_job` field `load_saved_photo` (`star_job_controls.inc:16`).
-    pub load_saved_photo: bool,
-    /// MESA `&star_job` field `saved_photo_name` (`star_job_controls.inc:17`).
-    pub saved_photo_name: String,
     /// MESA `&star_job` field `show_retry_counts_when_terminate` (`star_job_controls.inc:30`).
     pub show_retry_counts_when_terminate: bool,
     /// MESA `&star_job` field `show_timestep_limit_counts_when_terminate` (`star_job_controls.inc:30`).
     pub show_timestep_limit_counts_when_terminate: bool,
-    /// MESA `&star_job` field `create_merger_model` (`star_job_controls.inc:23`).
-    pub create_merger_model: bool,
-    /// MESA `&star_job` field `saved_model_for_merger_1` (`star_job_controls.inc:24`).
-    pub saved_model_for_merger_1: String,
-    /// MESA `&star_job` field `saved_model_for_merger_2` (`star_job_controls.inc:25`).
-    pub saved_model_for_merger_2: String,
     /// MESA `&star_job` field `set_max_dt_to_frac_lifetime` (`star_job_controls.inc:59`).
     pub set_max_dt_to_frac_lifetime: bool,
     /// MESA `&star_job` field `max_frac_of_lifetime_per_step` (`star_job_controls.inc:60`).
@@ -494,8 +484,6 @@ pub struct StarJobUnwiredState {
     pub t9_weaklib_full_off_hi_z: f64,
     /// MESA `&star_job` field `T9_weaklib_full_on_hi_Z` (`star_job_controls.inc:304`).
     pub t9_weaklib_full_on_hi_z: f64,
-    /// MESA `&star_job` field `profile_model_number` (`star_job_controls.inc:329`).
-    pub profile_model_number: i64,
     /// MESA `&star_job` field `report_retries` (`star_job_controls.inc:331`).
     pub report_retries: bool,
     /// MESA `&star_job` field `read_extra_star_job_inlist` (`star_job_controls.inc:338`).
@@ -504,8 +492,6 @@ pub struct StarJobUnwiredState {
     pub extra_star_job_inlist_name: Vec<String>,
     /// MESA `&star_job` field `do_special_test` (`star_job_controls.inc:361`).
     pub do_special_test: bool,
-    /// MESA `&star_job` field `save_pulse_data_for_model_number` (`star_job_controls.inc:341`).
-    pub save_pulse_data_for_model_number: i64,
     /// MESA `&star_job` field `extras_lipar` (`star_job_controls.inc:349`).
     pub extras_lipar: i64,
     /// MESA `&star_job` field `extras_lrpar` (`star_job_controls.inc:349`).
@@ -545,13 +531,8 @@ impl Default for StarJobUnwiredState {
             clear_initial_pgstar_history: true,
             clear_pgstar_history: false,
             save_pgstar_files_when_terminate: false,
-            load_saved_photo: false,
-            saved_photo_name: String::from("undefined"),
             show_retry_counts_when_terminate: true,
             show_timestep_limit_counts_when_terminate: true,
-            create_merger_model: false,
-            saved_model_for_merger_1: String::from("undefined"),
-            saved_model_for_merger_2: String::from("undefined"),
             set_max_dt_to_frac_lifetime: false,
             max_frac_of_lifetime_per_step: -1.0,
             relax_initial_r_center: false,
@@ -622,12 +603,10 @@ impl Default for StarJobUnwiredState {
             weaklib_blend_hi_z: 26,
             t9_weaklib_full_off_hi_z: 0.063e0,
             t9_weaklib_full_on_hi_z: 0.073e0,
-            profile_model_number: -1111,
             report_retries: false,
             read_extra_star_job_inlist: vec![false; 5],
             extra_star_job_inlist_name: vec![String::from("undefined"); 5],
             do_special_test: false,
-            save_pulse_data_for_model_number: -111,
             extras_lipar: 0,
             extras_lrpar: 0,
             extras_lcpar: 0,
@@ -2085,8 +2064,8 @@ pub fn set_star_job_controls_for_writing(
     nml.save_pgstar_files_when_terminate =
         unwired.save_pgstar_files_when_terminate; // star_job_ctrls_io.f90:1186
     nml.save_photo_when_terminate = job.save_photo_when_terminate; // star_job_ctrls_io.f90:1187
-    nml.load_saved_photo = unwired.load_saved_photo; // star_job_ctrls_io.f90:1188
-    nml.saved_photo_name.clone_from(&unwired.saved_photo_name); // star_job_ctrls_io.f90:1189
+    nml.load_saved_photo = job.misc.load_saved_photo; // star_job_ctrls_io.f90:1188
+    nml.saved_photo_name.clone_from(&job.misc.saved_photo_name); // star_job_ctrls_io.f90:1189
     nml.save_photo_filename.clone_from(&job.save_photo_filename); // star_job_ctrls_io.f90:1190
     nml.save_photo_number = job.save_photo_number as i64; // star_job_ctrls_io.f90:1191
     nml.write_profile_when_terminate = job.write_profile_when_terminate; // star_job_ctrls_io.f90:1192
@@ -2139,11 +2118,11 @@ pub fn set_star_job_controls_for_writing(
     nml.echo_at_end.clone_from(&job.echo_at_end); // star_job_ctrls_io.f90:1224
     nml.load_saved_model = job.load_saved_model; // star_job_ctrls_io.f90:1225
     nml.load_model_filename.clone_from(&job.saved_model_name); // star_job_ctrls_io.f90:1226
-    nml.create_merger_model = unwired.create_merger_model; // star_job_ctrls_io.f90:1227
+    nml.create_merger_model = job.misc.create_merger_model; // star_job_ctrls_io.f90:1227
     nml.saved_model_for_merger_1
-        .clone_from(&unwired.saved_model_for_merger_1); // star_job_ctrls_io.f90:1228
+        .clone_from(&job.misc.saved_model_for_merger_1); // star_job_ctrls_io.f90:1228
     nml.saved_model_for_merger_2
-        .clone_from(&unwired.saved_model_for_merger_2); // star_job_ctrls_io.f90:1229
+        .clone_from(&job.misc.saved_model_for_merger_2); // star_job_ctrls_io.f90:1229
     nml.set_max_dt_to_frac_lifetime = unwired.set_max_dt_to_frac_lifetime; // star_job_ctrls_io.f90:1230
     nml.max_frac_of_lifetime_per_step = unwired.max_frac_of_lifetime_per_step; // star_job_ctrls_io.f90:1231
     nml.astero_just_call_my_extras_check_model =
@@ -2583,7 +2562,7 @@ pub fn set_star_job_controls_for_writing(
         |_| String::new(),
     ); // star_job_ctrls_io.f90:1611
     nml.profile_starting_model = job.profile_starting_model; // star_job_ctrls_io.f90:1612
-    nml.profile_model_number = unwired.profile_model_number; // star_job_ctrls_io.f90:1613
+    nml.profile_model_number = job.misc.profile_model_number; // star_job_ctrls_io.f90:1613
     nml.report_retries = unwired.report_retries; // star_job_ctrls_io.f90:1614
     nml.net_reaction_filename
         .clone_from(&job.misc.net_reaction_filename); // star_job_ctrls_io.f90:1616
@@ -2612,7 +2591,7 @@ pub fn set_star_job_controls_for_writing(
     nml.replace_element_nzhi = job.replace_element_nzhi; // star_job_ctrls_io.f90:1636
     nml.do_special_test = unwired.do_special_test; // star_job_ctrls_io.f90:1637
     nml.save_pulse_data_for_model_number =
-        unwired.save_pulse_data_for_model_number; // star_job_ctrls_io.f90:1639
+        job.misc.save_pulse_data_for_model_number; // star_job_ctrls_io.f90:1639
     nml.save_pulse_data_when_terminate = job.save_pulse_data_when_terminate; // star_job_ctrls_io.f90:1640
     nml.save_pulse_data_filename
         .clone_from(&job.save_pulse_data_filename); // star_job_ctrls_io.f90:1641
@@ -5053,13 +5032,13 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.load_saved_photo = val;
-            unwired.load_saved_photo = val;
+            job.misc.load_saved_photo = val;
         }
         "saved_photo_name" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.saved_photo_name.clone_from(&val);
-            unwired.saved_photo_name = val;
+            job.misc.saved_photo_name = val;
         }
         "save_photo_filename" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -5275,19 +5254,19 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.create_merger_model = val;
-            unwired.create_merger_model = val;
+            job.misc.create_merger_model = val;
         }
         "saved_model_for_merger_1" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.saved_model_for_merger_1.clone_from(&val);
-            unwired.saved_model_for_merger_1 = val;
+            job.misc.saved_model_for_merger_1 = val;
         }
         "saved_model_for_merger_2" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.saved_model_for_merger_2.clone_from(&val);
-            unwired.saved_model_for_merger_2 = val;
+            job.misc.saved_model_for_merger_2 = val;
         }
         "set_max_dt_to_frac_lifetime" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7409,7 +7388,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.profile_model_number = val;
-            unwired.profile_model_number = val;
+            job.misc.profile_model_number = val;
         }
         "report_retries" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7551,7 +7530,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.save_pulse_data_for_model_number = val;
-            unwired.save_pulse_data_for_model_number = val;
+            job.misc.save_pulse_data_for_model_number = val;
         }
         "save_pulse_data_when_terminate" => {
             reject_scalar_subscript(assign, "star_job")?;

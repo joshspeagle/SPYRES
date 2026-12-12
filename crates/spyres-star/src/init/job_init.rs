@@ -492,8 +492,8 @@ fn model_builder_tail(
 /// A photo restart (`restart_photo` in the case directory, found by
 /// `doing_a_restart`, `star/job/run_star_support.f90:433-442`) takes the
 /// first route of `do_load1_star` (`:1620-1622`) and is not checked here.
-/// `load_saved_photo` and `create_merger_model` are rejected as unsupported
-/// controls when the inlist is read (`#147`).
+/// `load_saved_photo` takes its own route before these checks
+/// (`:1624-1628`).
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] for the
@@ -505,6 +505,12 @@ fn model_builder_tail(
 fn check_load1_star_dispatch(bundle: &InlistBundle) -> Result<(), StarError> {
     let job = &bundle.job;
     if job.load_saved_model {
+        if job.misc.create_merger_model {
+            return Err(StarError::InvalidInput(String::from(
+                "you have both load_saved_model and create_merger_model set true \
+                 (star/job/run_star_support.f90:1630-1634)",
+            )));
+        }
         if job.create_pre_ms_model {
             return Err(StarError::InvalidInput(String::from(
                 "you have both load_saved_model and create_pre_main_sequence_model set true \
@@ -608,12 +614,22 @@ fn init_or_update_model_impl_inner(
         && restart_file.as_deref().is_some_and(|f| {
             crate::init::init_extra::doing_restart(&bundle.case_dir.join(f))
         });
-    if existing_model.is_none() && !restart {
+    // `else if (s% job% load_saved_photo)`: `star_load_restart_photo` on
+    // `saved_photo_name`, the second route of `do_load1_star`
+    // (`star/job/run_star_support.f90:1624-1628`). `star_load_restart_photo`
+    // builds the star with `model_builder`'s `restart` branch
+    // (`star/private/init.f90:839-845`), while `do_load1_star`'s own
+    // `restart` stays `.false.` for the `&star_job` changes after it.
+    let photo_load = existing_model.is_none()
+        && !restart
+        && bundle.job.misc.load_saved_photo;
+    let builder_restart = restart || photo_load;
+    if existing_model.is_none() && !builder_restart {
         check_load1_star_dispatch(bundle)?;
     }
     // `do_load1_star` takes the restart route before every build route
-    // (`star/job/run_star_support.f90:1620-1622`).
-    let rsp_outcome = if restart {
+    // (`star/job/run_star_support.f90:1620-1628`).
+    let rsp_outcome = if builder_restart {
         crate::rsp::driver::InitRspOutcome::NotHandled
     } else {
         crate::rsp::driver::init_rsp_model_from_bundle(
@@ -671,15 +687,31 @@ fn init_or_update_model_impl_inner(
     let mut did_load_zams_model =
         existing_is_zams_seed && existing_model.is_some();
     let had_existing_model = existing_model.is_some();
-    let mut model = if restart {
-        // `star_load_restart_photo(id, restart_filename, ierr)`
-        // (`star/job/run_star_support.f90:1620-1622`).
+    let mut model = if builder_restart {
+        // `star_load_restart_photo(id, restart_filename, ierr)` or, for
+        // `load_saved_photo`, on `saved_photo_name`
+        // (`star/job/run_star_support.f90:1620-1628`).
+        let photo_name = if photo_load {
+            let name = job.misc.saved_photo_name.trim_end().to_owned();
+            println!("load saved photo {name}");
+            println!();
+            name
+        } else {
+            restart_file.clone().unwrap_or_default()
+        };
         let mut m = crate::init::restart::load_restart_photo(
             bundle,
             controls.clone(),
             job.clone(),
-            restart_file.as_deref().unwrap_or_default(),
+            &photo_name,
         )?;
+        if m.controls.rsp_flag && photo_load {
+            return Err(StarError::InvalidInput(String::from(
+                "load_saved_photo of an RSP photo: the RSP route after a \
+                 non-restart photo load is not ported \
+                 (star/job/run_star_support.f90:1624-1628)",
+            )));
+        }
         if m.controls.rsp_flag {
             // An `RSP` star takes the `RSP` set-up of `finish_load_model`
             // (`star/private/read_model.f90:150-181`) and, as the other
@@ -710,6 +742,19 @@ fn init_or_update_model_impl_inner(
         // `call check_initials` (`star/private/init.f90:931`).
         check_initials(controls.initial_mass, controls.initial_z, &m);
         m
+    } else if job.misc.create_merger_model {
+        // `call create_merger_model(s, ierr)`
+        // (`star/job/run_star_support.f90:1650-1652, 1708-1801`): the
+        // merged star is read through `star_read_model` and relaxed in
+        // composition and mass before the run's `&star_job` changes. The
+        // pieces are ported (`run_star_support_extra::create_merger_model`)
+        // but not this route through `model_builder`'s tail.
+        return Err(StarError::InvalidInput(format!(
+            "create_merger_model ('{}' + '{}'): the do_load1_star merger \
+             route is not ported (star/job/run_star_support.f90:1650-1652)",
+            job.misc.saved_model_for_merger_1.trim_end(),
+            job.misc.saved_model_for_merger_2.trim_end()
+        )));
     } else if job.create_pre_ms_model {
         did_create_pre_ms = true;
         crate::init::pre_ms::build_pre_ms_model_with_configs(
@@ -810,7 +855,7 @@ fn init_or_update_model_impl_inner(
     // (a restart star already has the run's controls and `&star_job` with the
     // photo's values on them, `read_star_photo`, which it keeps).
     let restart_settings =
-        restart.then(|| (model.controls.clone(), model.job.clone()));
+        builder_restart.then(|| (model.controls.clone(), model.job.clone()));
     let preserved_net = model.job.net_name.clone();
     // The model's own flags, as `read_model.f90:344-351` takes them from
     // the file; the `&star_job` changes are applied below.
@@ -877,11 +922,11 @@ fn init_or_update_model_impl_inner(
     // `do_star_job_controls_before` sets `s% tau_base` from the atmosphere
     // controls (`star/job/run_star_support.f90:1546`), before the model is
     // loaded; a photo restores its own (`star/private/photo_in.f90:151`).
-    if !restart {
+    if !builder_restart {
         model.tau_base =
             crate::hydro::brunt_surf::get_atm_tau_base(&model.controls)?;
     }
-    if restart {
+    if builder_restart {
         crate::init::restart::finish_restart(&mut model, extras)?;
     }
 

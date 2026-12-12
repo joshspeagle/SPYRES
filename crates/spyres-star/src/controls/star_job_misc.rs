@@ -53,6 +53,32 @@ pub struct StarJobMisc {
     /// File for `save_star_job_namelist` (`star_job_namelist_name`, `''`
     /// default, `star_job.defaults:2987`).
     pub star_job_namelist_name: String,
+    /// Build the star from the photo `saved_photo_name` (`load_saved_photo`,
+    /// `.false.` default, `star_job_dev.defaults:105`,
+    /// `star/job/run_star_support.f90:1624-1628`).
+    pub load_saved_photo: bool,
+    /// Photo read under `load_saved_photo` (`saved_photo_name`,
+    /// `'undefined'` default, `star_job_dev.defaults:106`).
+    pub saved_photo_name: String,
+    /// Build the star by merging two saved models (`create_merger_model`,
+    /// `.false.` default, `star_job_dev.defaults:135`,
+    /// `star/job/run_star_support.f90:1650-1652, 1708-1801`).
+    pub create_merger_model: bool,
+    /// First model of the merger (`saved_model_for_merger_1`, `'undefined'`
+    /// default, `star_job_dev.defaults:136`).
+    pub saved_model_for_merger_1: String,
+    /// Second model of the merger (`saved_model_for_merger_2`, `'undefined'`
+    /// default, `star_job_dev.defaults:137`).
+    pub saved_model_for_merger_2: String,
+    /// Save a priority-3 profile at this model (`profile_model_number`,
+    /// `-1111` default, `star_job.defaults:283`, `do_saves` in
+    /// `star/job/run_star_support.f90:1292-1296`).
+    pub profile_model_number: i64,
+    /// Export pulsation data at this model
+    /// (`save_pulse_data_for_model_number`, `-111` default,
+    /// `star_job.defaults:321`, `star/job/run_star_support.f90:793-794,
+    /// 1283-1290`).
+    pub save_pulse_data_for_model_number: i64,
 }
 
 impl Default for StarJobMisc {
@@ -71,6 +97,13 @@ impl Default for StarJobMisc {
             stop_if_this_file_exists: String::from("stop_if_this_file_exists"),
             save_star_job_namelist: false,
             star_job_namelist_name: String::new(),
+            load_saved_photo: false,
+            saved_photo_name: String::from("undefined"),
+            create_merger_model: false,
+            saved_model_for_merger_1: String::from("undefined"),
+            saved_model_for_merger_2: String::from("undefined"),
+            profile_model_number: -1111,
+            save_pulse_data_for_model_number: -111,
         }
     }
 }

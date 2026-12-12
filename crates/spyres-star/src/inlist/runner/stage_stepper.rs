@@ -638,6 +638,11 @@ impl<'a> StageStepper<'a> {
                 }
             }
         }
+        // The rest of the mid-run `do_saves` (`star/job/run_star_support.f90:
+        // 263, 1283-1296`).
+        if !is_terminating {
+            do_saves_pulse_and_profile(model, &self.bundle.case_dir)?;
+        }
         if let Some(rel_err) = rel_run_e_err_exceeds_warn_limit(model) {
             eprintln!(
                 "WARNING: rel_run_E_err  {}  {:.16e}",
@@ -762,14 +767,15 @@ impl<'a> StageStepper<'a> {
             write_mod_to_path(model, &out_path)?;
         }
 
-        // Termination pulsation data save (`star/job/run_star_support.f90:793-794,1283-1290`).
+        // Termination pulsation data save: `save_pulse_data_when_terminate`
+        // sets `save_pulse_data_for_model_number` to this model, then
+        // `do_saves` (`star/job/run_star_support.f90:793-794, 823,
+        // 1283-1296`).
         if model.job.save_pulse_data_when_terminate {
-            let _ = write_pulse_data_to_case_dir(
-                model,
-                &bundle.case_dir,
-                &model.job.save_pulse_data_filename,
-            )?;
+            model.job.misc.save_pulse_data_for_model_number =
+                i64::try_from(model.model_number).unwrap_or(i64::MAX);
         }
+        do_saves_pulse_and_profile(model, &bundle.case_dir)?;
 
         Ok(())
     }
@@ -932,3 +938,39 @@ fn before_step_loop_tail(
 #[cfg(test)]
 #[path = "../../unit_tests/inline/inlist_runner_stage_stepper.rs"]
 mod tests;
+
+/// The pulsation-data and profile parts of `do_saves`
+/// (`star/job/run_star_support.f90:1283-1296`): export pulsation data when
+/// `model_number == save_pulse_data_for_model_number`, and save a
+/// priority-3 profile when `model_number == profile_model_number`.
+///
+/// # Errors
+/// The pulsation export errors (`failed('star_export_pulse_data')`). The
+/// `profile_model_number` save is not ported here (it needs the run's log
+/// writer at this point of `do_saves`), so reaching it is an error.
+fn do_saves_pulse_and_profile(
+    model: &mut StarModel,
+    case_dir: &std::path::Path,
+) -> Result<(), StarError> {
+    let mnum = i64::try_from(model.model_number).unwrap_or(i64::MAX);
+    if mnum == model.job.misc.save_pulse_data_for_model_number {
+        let _ = write_pulse_data_to_case_dir(
+            model,
+            case_dir,
+            &model.job.save_pulse_data_filename,
+        )?;
+        println!(
+            " pulsation data saved to {}",
+            model.job.save_pulse_data_filename.trim_end()
+        );
+    }
+    if mnum == model.job.misc.profile_model_number {
+        println!("save profile for model number{mnum:>7}");
+        return Err(StarError::InvalidInput(format!(
+            "profile_model_number = {mnum}: the do_saves profile save \
+             (save_profile(id, 3), star/job/run_star_support.f90:1292-1296) \
+             is not ported"
+        )));
+    }
+    Ok(())
+}
