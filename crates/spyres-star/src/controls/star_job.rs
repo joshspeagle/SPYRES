@@ -1460,6 +1460,30 @@ pub struct StarJobControls {
     /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`)).
     #[serde(default)]
     pub do_special_test: bool,
+    /// `relax_angular_momentum_filename` (`star/defaults/star_job.defaults:1087`; read by
+    /// `do_relax_initial_angular_momentum`, `star/job/run_star_support.f90:2857-2884`).
+    #[serde(default = "default_relax_angular_momentum_filename")]
+    pub relax_angular_momentum_filename: String,
+    /// `remove_fe_core` (`star/defaults/star_job.defaults:2126`; read by
+    /// `do_remove_center`, `star/job/run_star_support.f90:3194-3204`).
+    #[serde(default)]
+    pub remove_fe_core: bool,
+    /// `remove_initial_fe_core` (`star/defaults/star_job.defaults:2125`; read by
+    /// `do_remove_center`, `star/job/run_star_support.f90:3194-3204`).
+    #[serde(default)]
+    pub remove_initial_fe_core: bool,
+    /// `change_small_net` (`star/defaults/star_job.defaults:2685`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:1918-1925`).
+    #[serde(default)]
+    pub change_small_net: bool,
+    /// `change_initial_small_net` (`star/defaults/star_job.defaults:2687`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:1918-1925`).
+    #[serde(default)]
+    pub change_initial_small_net: bool,
+    /// `new_small_net_name` (`star/defaults/star_job.defaults:2686`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:1918-1925`).
+    #[serde(default = "default_new_small_net_name")]
+    pub new_small_net_name: String,
 }
 
 impl StarJobControls {
@@ -1898,9 +1922,23 @@ impl Default for StarJobControls {
             show_net_species_info: false,
             show_eqns_and_vars_names: false,
             do_special_test: false,
+            relax_angular_momentum_filename: String::new(),
+            remove_fe_core: false,
+            remove_initial_fe_core: false,
+            change_small_net: false,
+            change_initial_small_net: false,
+            new_small_net_name: String::new(),
             misc: crate::controls::star_job_misc::StarJobMisc::default(),
         }
     }
+}
+
+fn default_new_small_net_name() -> String {
+    String::new()
+}
+
+fn default_relax_angular_momentum_filename() -> String {
+    String::new()
 }
 
 const fn default_num_steps_for_garbage_collection() -> i64 {

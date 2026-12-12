@@ -25,6 +25,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "change_initial_rsp2_flag",
     "change_initial_rsp_flag",
     "change_initial_rti_flag",
+    "change_initial_small_net",
     "change_initial_u_flag",
     "change_initial_v_flag",
     "change_initial_w_div_wc_flag",
@@ -37,6 +38,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "change_rsp2_flag",
     "change_rsp_flag",
     "change_rti_flag",
+    "change_small_net",
     "change_u_flag",
     "change_v_flag",
     "change_w_div_wc_flag",
@@ -153,6 +155,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "new_rsp2_flag",
     "new_rsp_flag",
     "new_rti_flag",
+    "new_small_net_name",
     "new_surface_rotation_v",
     "new_u_flag",
     "new_v_center",
@@ -189,6 +192,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "reaction_for_special_factor",
     "read_extra_star_job_inlist",
     "relax_angular_momentum_constant_omega_center",
+    "relax_angular_momentum_filename",
     "relax_composition_filename",
     "relax_core",
     "relax_core_years_for_dt",
@@ -282,6 +286,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "remove_center_to_reduce_co56_ni56",
     "remove_fallback_at_each_step",
     "remove_fallback_speed_limit",
+    "remove_fe_core",
     "remove_initial_center_at_cell_k",
     "remove_initial_center_at_inner_max_abs_v",
     "remove_initial_center_by_c12_o16",
@@ -299,6 +304,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "remove_initial_center_by_temperature",
     "remove_initial_center_by_ye",
     "remove_initial_center_to_reduce_co56_ni56",
+    "remove_initial_fe_core",
     "remove_initial_surface_at_cell_k",
     "remove_initial_surface_at_he_core_boundary",
     "remove_initial_surface_by_density",
@@ -452,7 +458,17 @@ pub const STAR_JOB_UNUSED: &[&str] = &[
 ];
 
 /// Headless `&star_job` GUI flags (`#147`).
+///
+/// `clear_pgstar_history` and `clear_initial_pgstar_history` choose between
+/// `start_new_run_for_pgstar` and `restart_run_for_pgstar`
+/// (`star/job/run_star_support.f90:1938-1946`): the first empties an existing
+/// `LOGS/pgstar.dat` and both reset the PGSTAR plot history
+/// (`star/private/pgstar_full.f90:64-94`). `SPYRES` keeps no PGSTAR history
+/// and writes no `pgstar.dat` (plotting is `#173`), so neither choice has an
+/// effect here.
 pub const STAR_JOB_HEADLESS_GUI: &[&str] = &[
+    "clear_initial_pgstar_history",
+    "clear_pgstar_history",
     "disable_pgstar_during_relax_flag",
     "pgstar_flag",
     "save_pgstar_files_when_terminate",

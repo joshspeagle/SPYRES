@@ -511,6 +511,13 @@ impl InlistBundle {
             "profile_model_number",
         )?;
         map_strs!("star_job", sj, j, [stop_if_this_file_exists]);
+        // `do_star_job_controls_after`, `star/job/run_star_support.f90:1918-1925`.
+        map_bools!("star_job", sj, j, [change_small_net, change_initial_small_net]);
+        map_strs!("star_job", sj, j, [new_small_net_name]);
+        // `do_remove_center`, `star/job/run_star_support.f90:3194-3204`.
+        map_bools!("star_job", sj, j, [remove_fe_core, remove_initial_fe_core]);
+        // `do_relax_initial_angular_momentum`, `star/job/run_star_support.f90:2857-2884`.
+        map_strs!("star_job", sj, j, [relax_angular_momentum_filename]);
         // `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`).
         map_bools!("star_job", sj, j, [list_net_reactions, show_net_reactions_info, show_net_species_info, show_eqns_and_vars_names, do_special_test]);
         // `before_step_loop`, `star/job/run_star_support.f90:545-561`; a no-op in SPYRES (see `StageStepper::step`).

@@ -332,10 +332,6 @@ pub struct StarJobUnwiredState {
     pub show_retry_counts_when_terminate: bool,
     /// MESA `&star_job` field `show_timestep_limit_counts_when_terminate` (`star_job_controls.inc:30`).
     pub show_timestep_limit_counts_when_terminate: bool,
-    /// MESA `&star_job` field `remove_fe_core` (`star_job_controls.inc:111`).
-    pub remove_fe_core: bool,
-    /// MESA `&star_job` field `remove_initial_fe_core` (`star_job_controls.inc:111`).
-    pub remove_initial_fe_core: bool,
     /// MESA `&star_job` field `zero_initial_inner_v_by_mass_Msun` (`star_job_controls.inc:134`).
     pub zero_initial_inner_v_by_mass_msun: f64,
     /// MESA `&star_job` field `zero_inner_v_by_mass_Msun` (`star_job_controls.inc:134`).
@@ -354,14 +350,6 @@ pub struct StarJobUnwiredState {
     pub center_ye_limit_for_v_flag: f64,
     /// MESA `&star_job` field `change_initial_rotation_flag` (`star_job_controls.inc:196`).
     pub change_initial_rotation_flag: bool,
-    /// MESA `&star_job` field `relax_angular_momentum_filename` (`star_job_controls.inc:255`).
-    pub relax_angular_momentum_filename: String,
-    /// MESA `&star_job` field `change_small_net` (`star_job_controls.inc:292`).
-    pub change_small_net: bool,
-    /// MESA `&star_job` field `change_initial_small_net` (`star_job_controls.inc:292`).
-    pub change_initial_small_net: bool,
-    /// MESA `&star_job` field `new_small_net_name` (`star_job_controls.inc:294`).
-    pub new_small_net_name: String,
     /// MESA `&star_job` field `read_extra_star_job_inlist` (`star_job_controls.inc:338`).
     pub read_extra_star_job_inlist: Vec<bool>,
     /// MESA `&star_job` field `extra_star_job_inlist_name` (`star_job_controls.inc:339`).
@@ -399,8 +387,6 @@ impl Default for StarJobUnwiredState {
             save_pgstar_files_when_terminate: false,
             show_retry_counts_when_terminate: true,
             show_timestep_limit_counts_when_terminate: true,
-            remove_fe_core: false,
-            remove_initial_fe_core: false,
             zero_initial_inner_v_by_mass_msun: 0.0,
             zero_inner_v_by_mass_msun: 0.0,
             change_initial_rsp_flag: false,
@@ -410,10 +396,6 @@ impl Default for StarJobUnwiredState {
             new_reconstruction_flag: false,
             center_ye_limit_for_v_flag: 0.45e0,
             change_initial_rotation_flag: false,
-            relax_angular_momentum_filename: String::new(),
-            change_small_net: false,
-            change_initial_small_net: false,
-            new_small_net_name: String::new(),
             read_extra_star_job_inlist: vec![false; 5],
             extra_star_job_inlist_name: vec![String::from("undefined"); 5],
             extras_lipar: 0,
@@ -2000,7 +1982,7 @@ pub fn set_star_job_controls_for_writing(
     nml.remove_center_by_infall_kms = job.remove_center_by_infall_kms; // star_job_ctrls_io.f90:1297
     nml.remove_center_at_inner_max_abs_v =
         job.remove_center_at_inner_max_abs_v; // star_job_ctrls_io.f90:1298
-    nml.remove_fe_core = unwired.remove_fe_core; // star_job_ctrls_io.f90:1299
+    nml.remove_fe_core = job.remove_fe_core; // star_job_ctrls_io.f90:1299
     nml.remove_fallback_at_each_step = job.remove_fallback_at_each_step; // star_job_ctrls_io.f90:1300
     nml.fallback_check_total_energy = job.fallback_check_total_energy; // star_job_ctrls_io.f90:1301
     nml.remove_fallback_speed_limit = job.remove_fallback_speed_limit; // star_job_ctrls_io.f90:1302
@@ -2038,7 +2020,7 @@ pub fn set_star_job_controls_for_writing(
         job.remove_initial_center_by_infall_kms; // star_job_ctrls_io.f90:1323
     nml.remove_initial_center_at_inner_max_abs_v =
         job.remove_initial_center_at_inner_max_abs_v; // star_job_ctrls_io.f90:1324
-    nml.remove_initial_fe_core = unwired.remove_initial_fe_core; // star_job_ctrls_io.f90:1325
+    nml.remove_initial_fe_core = job.remove_initial_fe_core; // star_job_ctrls_io.f90:1325
     nml.zero_initial_inner_v_by_mass_msun =
         unwired.zero_initial_inner_v_by_mass_msun; // star_job_ctrls_io.f90:1327
     nml.zero_inner_v_by_mass_msun = unwired.zero_inner_v_by_mass_msun; // star_job_ctrls_io.f90:1328
@@ -2258,7 +2240,7 @@ pub fn set_star_job_controls_for_writing(
     nml.num_timescales_for_relax_angular_momentum =
         job.num_timescales_for_relax_angular_momentum; // star_job_ctrls_io.f90:1512
     nml.relax_angular_momentum_filename
-        .clone_from(&unwired.relax_angular_momentum_filename); // star_job_ctrls_io.f90:1513
+        .clone_from(&job.relax_angular_momentum_filename); // star_job_ctrls_io.f90:1513
     nml.relax_angular_momentum_constant_omega_center =
         job.relax_angular_momentum_constant_omega_center; // star_job_ctrls_io.f90:1514
     nml.relax_initial_entropy = job.relax_initial_entropy; // star_job_ctrls_io.f90:1515
@@ -2317,10 +2299,10 @@ pub fn set_star_job_controls_for_writing(
     nml.change_net = job.change_net; // star_job_ctrls_io.f90:1561
     nml.change_initial_net = job.change_initial_net; // star_job_ctrls_io.f90:1562
     nml.new_net_name.clone_from(&job.new_net_name); // star_job_ctrls_io.f90:1563
-    nml.change_small_net = unwired.change_small_net; // star_job_ctrls_io.f90:1564
-    nml.change_initial_small_net = unwired.change_initial_small_net; // star_job_ctrls_io.f90:1565
+    nml.change_small_net = job.change_small_net; // star_job_ctrls_io.f90:1564
+    nml.change_initial_small_net = job.change_initial_small_net; // star_job_ctrls_io.f90:1565
     nml.new_small_net_name
-        .clone_from(&unwired.new_small_net_name); // star_job_ctrls_io.f90:1566
+        .clone_from(&job.new_small_net_name); // star_job_ctrls_io.f90:1566
     nml.h_he_net.clone_from(&job.h_he_net); // star_job_ctrls_io.f90:1568
     nml.co_net.clone_from(&job.co_net); // star_job_ctrls_io.f90:1569
     nml.adv_net.clone_from(&job.adv_net); // star_job_ctrls_io.f90:1570
@@ -5452,7 +5434,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.remove_fe_core = val;
-            unwired.remove_fe_core = val;
+            job.remove_fe_core = val;
         }
         "remove_fallback_at_each_step" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -5602,7 +5584,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.remove_initial_fe_core = val;
-            unwired.remove_initial_fe_core = val;
+            job.remove_initial_fe_core = val;
         }
         "zero_initial_inner_v_by_mass_msun" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6652,7 +6634,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.relax_angular_momentum_filename.clone_from(&val);
-            unwired.relax_angular_momentum_filename = val;
+            job.relax_angular_momentum_filename = val;
         }
         "relax_initial_entropy" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6940,19 +6922,19 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_small_net = val;
-            unwired.change_small_net = val;
+            job.change_small_net = val;
         }
         "change_initial_small_net" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_initial_small_net = val;
-            unwired.change_initial_small_net = val;
+            job.change_initial_small_net = val;
         }
         "new_small_net_name" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.new_small_net_name.clone_from(&val);
-            unwired.new_small_net_name = val;
+            job.new_small_net_name = val;
         }
         "h_he_net" => {
             reject_scalar_subscript(assign, "star_job")?;

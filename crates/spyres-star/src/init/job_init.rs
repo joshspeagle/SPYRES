@@ -6,7 +6,8 @@
 use spyres_const::SECYER;
 
 use super::load_model::{
-    do_relax_initial_composition, do_relax_initial_entropy,
+    do_relax_initial_angular_momentum, do_relax_initial_composition,
+    do_relax_initial_entropy,
     do_relax_mass_to_remove_h_env, finish_load_model, load_saved_mod,
     prepare_new_model_for_relax, relax_after_create_pre_ms_model,
     write_formats_1,
@@ -1000,6 +1001,27 @@ fn init_or_update_model_impl_inner(
             job.adjust_abundances_for_new_isos,
         )?;
     }
+    // `star_change_to_new_small_net` is `change_small_net`, which calls
+    // `do_composition_fixup` as `change_net` does
+    // (`star/private/adjust_xyz.f90:62-70`;
+    // `star/job/run_star_support.f90:1918-1925`).
+    if job.change_small_net || (job.change_initial_small_net && !restart) {
+        use spyres_utils::fortran_format::FortranValue::{Int, Str};
+        write_list(&[Str(&format!(
+            "change small net to {}",
+            job.new_small_net_name.trim_end()
+        ))])?;
+        crate::micro::micro::change_model_network_with_adjust(
+            &mut model,
+            &job.new_small_net_name,
+            Some(&bundle.case_dir),
+            job.adjust_abundances_for_new_isos,
+        )?;
+        write_list(&[
+            Str("number of species"),
+            Int(i64::try_from(model.species).unwrap_or(i64::MAX)),
+        ])?;
+    }
 
     // `model_builder` ends with `doing_first_model_of_run = .true.`
     // (`star/private/init.f90:1120`), and every fresh (non-restart) run
@@ -1263,10 +1285,13 @@ fn init_or_update_model_impl_inner(
         uniform_xa_from_file(&mut model, &job, &bundle.case_dir)?;
     }
     if job.relax_initial_angular_momentum && !restart {
-        return Err(StarError::InvalidInput(String::from(
-            "relax_initial_angular_momentum \
-             (star/job/run_star_support.f90:2251-2254) is not ported (#436)",
-        )));
+        ready_for_relax(&mut model, extras)?;
+        do_relax_initial_angular_momentum(
+            &mut model,
+            &job,
+            &bundle.case_dir,
+            extras,
+        )?;
     }
     if job.relax_initial_entropy && !restart {
         ready_for_relax(&mut model, extras)?;
@@ -2179,10 +2204,9 @@ fn do_job_abundance_edits(
 /// `remove_center_*` / `remove_initial_center_*` control in upstream order,
 /// with its `write(*,1)` or `write(*,2)` line (`include/formats:1-2`). The
 /// `initial` forms are skipped on a restart. `remove_fe_core` and
-/// `remove_initial_fe_core` (`:3196-3206`) are not accepted by the inlist
-/// reader (unsupported controls, `#147`): upstream reads `s% fe_core_k` as
-/// set by the last `do_report`, which SPYRES does not store. Returns whether
-/// any branch ran.
+/// `remove_initial_fe_core` (`:3194-3204`) cut at `s% fe_core_k` as the last
+/// `do_report` set it (`model.aux.step_hist.fe_core_k`). Returns whether any
+/// branch ran.
 ///
 /// # Errors
 /// Propagates the removal routines' errors (`failed(...)` returns).
@@ -2341,6 +2365,19 @@ fn do_remove_center(
     if job.remove_center_at_inner_max_abs_v {
         println!("{}", a55("remove_initial_center_at_inner_max_abs_v"));
         rs::do_remove_center_at_inner_max_abs_v(model, extras)?;
+        ran = true;
+    }
+    // `star_remove_fe_core` at the `s% fe_core_k` that `do_report` set in
+    // `finish_load_model`; both branches print the `initial` label
+    // (`:3194-3204`).
+    if job.remove_initial_fe_core && !restart {
+        println!("{}", a55("remove_initial_fe_core"));
+        rs::do_remove_fe_core(model, extras)?;
+        ran = true;
+    }
+    if job.remove_fe_core {
+        println!("{}", a55("remove_initial_fe_core"));
+        rs::do_remove_fe_core(model, extras)?;
         ran = true;
     }
     let x = job.remove_initial_center_by_mass_fraction_q;

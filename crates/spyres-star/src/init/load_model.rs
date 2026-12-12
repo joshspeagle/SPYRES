@@ -17,10 +17,12 @@ use crate::init::relax_driver::{
     do_relax_num_steps, do_relax_to_radiative_core,
 };
 use crate::init::relax_entropy::{
-    do_relax_entropy, parse_entropy_profile_str, RelaxEntropyTarget,
+    do_relax_entropy, parse_angular_momentum_profile_str,
+    parse_entropy_profile_str, RelaxEntropyTarget,
 };
 use crate::init::relax_mass_comp::{
-    do_relax_composition, do_relax_mass, do_relax_mass_scale,
+    do_relax_angular_momentum, do_relax_composition,
+    RelaxAngularMomentumConfig, do_relax_mass, do_relax_mass_scale,
 };
 use crate::inlist::runner::StarExtras;
 use crate::io::model_io::read_mod_str_with_dir;
@@ -341,6 +343,7 @@ pub(super) fn do_relax_initial_composition(
     case_dir: &Path,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
+    write_relax_initial_header("relax_initial_composition");
     let path = case_dir.join(job.relax_composition_filename.trim());
     let text = fs::read_to_string(&path).map_err(|e| {
         StarError::IoError(format!(
@@ -353,6 +356,57 @@ pub(super) fn do_relax_initial_composition(
         model,
         job.num_steps_to_relax_composition,
         &profile,
+        extras,
+    )
+}
+
+/// `write(*,'(A)')` then `write(*,1) label`, which opens each
+/// `do_relax_initial_*` reader (`star/job/run_star_support.f90:2800-2801,
+/// 2854-2855, 2915-2916`); format 1 ends at its first `1pd26.16`.
+fn write_relax_initial_header(label: &str) {
+    println!();
+    println!("{}", spyres_kap::op_mono::fortran_write::a55(label));
+}
+
+/// `do_relax_initial_angular_momentum`
+/// (`star/job/run_star_support.f90:2847-2889`): reads the target specific
+/// angular momentum from `relax_angular_momentum_filename` and runs
+/// `star_relax_angular_momentum` (`star/public/star_lib.f90`), which is
+/// `do_relax_angular_momentum` with the `&star_job` relax controls.
+///
+/// # Errors
+/// Returns [`StarError`] when the file cannot be opened or read, or when
+/// the relax fails.
+pub(super) fn do_relax_initial_angular_momentum(
+    model: &mut StarModel,
+    job: &StarJobControls,
+    case_dir: &Path,
+    extras: &mut dyn StarExtras,
+) -> Result<(), StarError> {
+    write_relax_initial_header("relax_initial_angular_momentum");
+    let path = case_dir.join(job.relax_angular_momentum_filename.trim());
+    let text = fs::read_to_string(&path).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to open \"{}\" (star/job/run_star_support.f90:2857-2863): \
+             {e}",
+            path.display()
+        ))
+    })?;
+    let (xq, angular_momentum) = parse_angular_momentum_profile_str(&text)?;
+    let config = RelaxAngularMomentumConfig {
+        timescale_for_relax_angular_momentum: job
+            .timescale_for_relax_angular_momentum,
+        max_dt_for_relax_angular_momentum: job.max_dt_for_relax_angular_momentum,
+        num_timescales_for_relax_angular_momentum: job
+            .num_timescales_for_relax_angular_momentum,
+        constant_omega_center: job.relax_angular_momentum_constant_omega_center,
+    };
+    do_relax_angular_momentum(
+        model,
+        job.max_steps_to_relax_angular_momentum,
+        &angular_momentum,
+        &xq,
+        config,
         extras,
     )
 }
@@ -373,6 +427,7 @@ pub(super) fn do_relax_initial_entropy(
     case_dir: &Path,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
+    write_relax_initial_header("relax_initial_entropy");
     let path = case_dir.join(job.relax_entropy_filename.trim());
     let text = fs::read_to_string(&path).map_err(|e| {
         StarError::IoError(format!(
