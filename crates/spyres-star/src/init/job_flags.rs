@@ -75,8 +75,7 @@ pub(crate) fn do_star_job_v_u_rti_flags(
 
 /// The flag changes of `do_star_job_controls_after` after `RSP_flag`
 /// (`star/job/run_star_support.f90:2101-2136`): `w_div_wc_flag`,
-/// `D_omega_flag`, `am_nu_rot_flag` and `rotation_flag` (`j_rot_flag` is a
-/// development control SPYRES does not read).
+/// `j_rot_flag`, `D_omega_flag`, `am_nu_rot_flag` and `rotation_flag`.
 pub(crate) fn do_star_job_rotation_flags(model: &mut StarModel, restart: bool) {
     let job = model.job.clone();
     // `run_star_support.f90:2101-2106`.
@@ -85,6 +84,11 @@ pub(crate) fn do_star_job_rotation_flags(model: &mut StarModel, restart: bool) {
     {
         write_new_flag("new_w_div_wc_flag", job.new_w_div_wc_flag);
         star_set_w_div_wc_flag(model, job.new_w_div_wc_flag);
+    }
+    // `run_star_support.f90:2112-2116`.
+    if job.change_j_rot_flag || (job.change_initial_j_rot_flag && !restart) {
+        write_new_flag("new_j_rot_flag", job.new_j_rot_flag);
+        star_set_j_rot_flag(model, job.new_j_rot_flag);
     }
     // `run_star_support.f90:2115-2125`.
     if job.change_d_omega_flag || (job.change_initial_d_omega_flag && !restart)
@@ -179,6 +183,26 @@ pub(crate) fn set_w_div_wc_flag(model: &mut StarModel, w_div_wc_flag: bool) {
     set_var_info(model);
 }
 
+/// `set_j_rot_flag` (`star/private/set_flags.f90:648-715`). As for
+/// `w_div_wc`, the variable inserted with `xh(i_j_rot, 1:nz) = 0`
+/// (`:683-687`) takes `j_rot` when `xh` is packed before each solve
+/// (`star/private/struct_burn_mix.f90:154-155`), so the flag and the layout
+/// change here.
+pub(crate) fn set_j_rot_flag(model: &mut StarModel, j_rot_flag: bool) {
+    if model.controls.j_rot_flag == j_rot_flag {
+        return;
+    }
+    model.controls.j_rot_flag = j_rot_flag;
+    set_var_info(model);
+}
+
+/// `star_set_j_rot_flag` (`star/public/star_lib.f90:812-819`): writes
+/// `"setting j_rot flag", j_rot_flag` and calls `set_j_rot_flag`.
+pub(crate) fn star_set_j_rot_flag(model: &mut StarModel, flag: bool) {
+    write_new_flag("setting j_rot flag", flag);
+    set_j_rot_flag(model, flag);
+}
+
 /// `set_D_omega_flag` (`star/private/set_flags.f90:718-730`): a change of
 /// flag zeroes `D_omega(1:nz)`.
 pub(crate) fn set_d_omega_flag(model: &mut StarModel, d_omega_flag: bool) {
@@ -219,7 +243,7 @@ pub(crate) fn star_set_rotation_flag(
 
 /// `set_rotation_flag(id, .false., ierr)` (`star/private/set_flags.f90:
 /// 748-772`): zeroes `omega`, `j_rot`, `D_omega` and `am_nu_rot`, then turns
-/// `w_div_wc_flag` (and `j_rot_flag`, which SPYRES does not carry) off.
+/// `w_div_wc_flag` and `j_rot_flag` off.
 fn set_rotation_flag_off(model: &mut StarModel) {
     if !model.controls.rotation_flag {
         return;
@@ -233,4 +257,64 @@ fn set_rotation_flag_off(model: &mut StarModel) {
     model.aux.am_nu_rot.resize(nz, 0.0);
     model.aux.am_nu_rot[..nz].fill(0.0);
     set_w_div_wc_flag(model, false);
+    set_j_rot_flag(model, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{StarControls, StarJobControls};
+
+    fn star(job: StarJobControls) -> StarModel {
+        StarModel::new(3, vec![1, 2], job, StarControls::default())
+    }
+
+    /// `set_rotation_flag(.true.)` turns `w_div_wc_flag` and then
+    /// `j_rot_flag` on under the `use_*_with_rotation` controls, numbering
+    /// `j_rot` after `w_div_wc` (`set_flags.f90:774-782`,
+    /// `alloc.f90:2359-2369`); `set_rotation_flag(.false.)` turns both off
+    /// (`set_flags.f90:766-772`).
+    #[test]
+    fn rotation_with_use_flags_turns_w_div_wc_and_j_rot_on_and_off() {
+        let mut m = star(StarJobControls {
+            use_w_div_wc_flag_with_rotation: true,
+            use_j_rot_flag_with_rotation: true,
+            ..StarJobControls::default()
+        });
+        let nvar0 = m.layout.nvar_hydro;
+        crate::controls::job_rotation::set_flags_rotation_flag_on(&mut m);
+        assert!(m.controls.w_div_wc_flag && m.controls.j_rot_flag);
+        assert_eq!(m.layout.i_w_div_wc, Some(nvar0));
+        assert_eq!(m.layout.i_j_rot, Some(nvar0 + 1));
+        assert_eq!(m.layout.i_dj_rot_dt, Some(nvar0 + 1));
+        assert_eq!(m.layout.nvar_hydro, nvar0 + 2);
+        set_rotation_flag_off(&mut m);
+        assert!(!m.controls.w_div_wc_flag && !m.controls.j_rot_flag);
+        assert_eq!(m.layout.i_j_rot, None);
+        assert_eq!(m.layout.nvar_hydro, nvar0);
+    }
+
+    /// `j_rot_flag` alone does not come with rotation unless
+    /// `use_w_div_wc_flag_with_rotation` is also set
+    /// (`set_flags.f90:774-782`); `change_j_rot_flag` sets it directly
+    /// (`run_star_support.f90:2112-2116`).
+    #[test]
+    fn j_rot_flag_needs_w_div_wc_with_rotation_or_change_j_rot_flag() {
+        let mut m = star(StarJobControls {
+            use_j_rot_flag_with_rotation: true,
+            ..StarJobControls::default()
+        });
+        crate::controls::job_rotation::set_flags_rotation_flag_on(&mut m);
+        assert!(!m.controls.j_rot_flag);
+        let mut m = star(StarJobControls {
+            change_initial_j_rot_flag: true,
+            new_j_rot_flag: true,
+            ..StarJobControls::default()
+        });
+        do_star_job_rotation_flags(&mut m, true);
+        assert!(!m.controls.j_rot_flag, "initial change skipped on restart");
+        do_star_job_rotation_flags(&mut m, false);
+        assert!(m.controls.j_rot_flag);
+        assert!(m.layout.i_j_rot.is_some());
+    }
 }

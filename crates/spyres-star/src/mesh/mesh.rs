@@ -490,6 +490,11 @@ impl StarModel {
                 self.xh[base + iwc] =
                     self.aux.w_div_wc.get(k).copied().unwrap_or(0.0);
             }
+            // `s% xh(s% i_j_rot,:s% nz) = s% j_rot(:s% nz)` before
+            // `save_start_values` (`star/private/struct_burn_mix.f90:154-155`).
+            if let Some(ij) = self.layout.i_j_rot {
+                self.xh[base + ij] = self.j_rot.get(k).copied().unwrap_or(0.0);
+            }
         }
     }
 
@@ -698,6 +703,10 @@ impl StarModel {
         self.ln_t_start.clone_from(&self.ln_t);
         // `s% lnR_start(k) = s% lnR(k)` (`star/private/struct_burn_mix.f90:303`).
         self.ln_r_start.clone_from(&self.ln_r);
+        // `s% j_rot_start(k) = s% j_rot(k)` (`star/private/struct_burn_mix.f90:310`).
+        let nz = self.nz.min(self.j_rot.len());
+        self.aux.j_rot_start.clear();
+        self.aux.j_rot_start.extend_from_slice(&self.j_rot[..nz]);
         // `save_start_values` leaves `rho_start` and `r_start` alone
         // (`star/private/struct_burn_mix.f90:292-295`): `set_basic_vars`
         // latches them after `reset_starting_vectors`

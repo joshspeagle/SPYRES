@@ -377,6 +377,7 @@ pub fn set_vars_for_solver(
     let i_hp = model.layout.i_hp;
     let i_alpha_rti = model.layout.i_alpha_rti;
     let i_w_div_wc = model.layout.i_w_div_wc;
+    let i_j_rot = model.layout.i_j_rot;
 
     // Upstream runs `set1` on every zone (`solver_support.f90:1006-1014`, an
     // OpenMP loop with no early exit) and returns after the loop, so a zone
@@ -601,6 +602,23 @@ pub fn set_vars_for_solver(
                     ));
                 }
                 fail!(format!("bad num for w_div_w_crit_roche at zone {k}"));
+            }
+        }
+
+        // `if (do_j_rot) s% j_rot(k) = x(i_j_rot)` with its bad-number check
+        // (`star/private/solver_support.f90:1295-1306`).
+        if let Some(ij) = i_j_rot {
+            let j_k = model.xh[h_base + ij];
+            model.j_rot[k] = j_k;
+            if !j_k.is_finite() {
+                model.retry_message = String::from("bad num for j_rot");
+                if stop_for_bad_nums {
+                    return Err(fatal_bad_num_error(
+                        "set_vars_for_solver",
+                        format!("bad num for j_rot at zone {k}: {j_k}"),
+                    ));
+                }
+                fail!(format!("bad num for j_rot at zone {k}"));
             }
         }
 

@@ -286,6 +286,14 @@ fn build_xh_start_buffer(model: &StarModel) -> Vec<f64> {
                     model.aux.w_div_wc.get(k).copied().unwrap_or(0.0)
                 });
         }
+        // `xh_start(i_j_rot,k)` is copied from `xh`, which holds `j_rot`
+        // (`star/private/struct_burn_mix.f90:154-155, 336-340`).
+        if let Some(ij) = layout.i_j_rot {
+            buf[base + ij] =
+                model.xh_start.get(base + ij).copied().unwrap_or_else(|| {
+                    model.j_rot.get(k).copied().unwrap_or(0.0)
+                });
+        }
     }
     buf
 }

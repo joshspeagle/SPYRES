@@ -1136,8 +1136,13 @@ fn finish_mdot_attempt(
             "velocity exceeded clight at model {target_mod}"
         )));
     }
-    let omega_res =
-        run_post_henyey_omega_mix(model, dt_try, target_mod, extras);
+    // `if (.not. s% j_rot_flag) do_struct_burn_mix = do_mix_omega(s,dt)`
+    // (`star/private/struct_burn_mix.f90:201-202`).
+    let omega_res = if model.controls.j_rot_flag {
+        Ok(())
+    } else {
+        run_post_henyey_omega_mix(model, dt_try, target_mod, extras)
+    };
     if model.controls.use_other_after_struct_burn_mix {
         // `call s% other_after_struct_burn_mix(s% id, dt, do_struct_burn_mix)`
         // (`star/private/struct_burn_mix.f90:204-205`): its `res` is

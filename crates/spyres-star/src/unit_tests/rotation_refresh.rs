@@ -554,3 +554,53 @@ fn test_set_surf_avg_rotation_info_stores_and_zeroes() {
     assert_eq!(m.aux.surf_avg_rot.omega, 0.0);
     assert_eq!(m.aux.surf_avg_rot.lrad_div_ledd, 0.0);
 }
+
+/// With `j_rot_flag` (`set_flags.f90:648-715`), `set_hydro_vars` fills
+/// `j_flux` (`hydro_vars.f90:633-638`), `save_start_values` sets
+/// `j_rot_start` (`struct_burn_mix.f90:310`), `xh(i_j_rot)` holds `j_rot`
+/// (`:154-155`), the `dj_rot_dt` residual built from them is finite in
+/// every cell (`hydro_eqns.f90:667-719`), and the `j_rot` variable has the
+/// `x_scale` of `solver_support.f90:60-61`.
+#[test]
+fn test_j_rot_flag_wires_j_flux_start_values_and_dj_rot_dt_equation() {
+    let mut m = rotating_model();
+    crate::init::job_flags::set_w_div_wc_flag(&mut m, true);
+    crate::init::job_flags::set_j_rot_flag(&mut m, true);
+    let ij = m.layout.i_j_rot.expect("i_j_rot");
+    // The flag changes the layout only; `xh` is packed with it before the
+    // next evaluation, as `do_star_job_controls_after`'s callers do.
+    m.pack_xh();
+    crate::set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
+    assert_eq!(m.aux.j_flux.len(), m.nz);
+    assert_eq!(m.aux.j_flux[m.nz - 1].val.to_bits(), 0);
+    m.save_start_values().expect("save_start_values");
+    let nv = m.layout.nvar_hydro;
+    for k in 0..m.nz {
+        assert_eq!(m.xh[k * nv + ij].to_bits(), m.j_rot[k].to_bits());
+        assert_eq!(m.aux.j_rot_start[k].to_bits(), m.j_rot[k].to_bits());
+    }
+    m.dt = 1.0e7;
+    m.aux.total_abs_angular_momentum =
+        (0..m.nz).map(|k| m.j_rot[k].abs() * m.dm_bar[k]).sum();
+    let nvar = m.layout.nvar(false);
+    let mut x_scale = Vec::new();
+    crate::hydro::eqns::compute_x_scale_into(&m, false, &mut x_scale);
+    let mut sys =
+        crate::hydro::eqns::HenyeySystem::new(m.nz, nvar, x_scale.clone());
+    let ieq = m.layout.i_dj_rot_dt.expect("i_dj_rot_dt");
+    let ctx = crate::hydro::solver_support_unwired::DjRotDtContext {
+        i_dj_rot_dt: ieq,
+        i_j_rot: ij,
+        j_flux: &m.aux.j_flux,
+        j_rot_start: &m.aux.j_rot_start,
+        total_abs_angular_momentum: m.aux.total_abs_angular_momentum,
+    };
+    for k in 0..m.nz {
+        crate::hydro::solver_support_unwired::do1_dj_rot_dt_eqn(
+            &m, k, &mut sys, &ctx,
+        );
+        assert!(sys.equ[k * nvar + ieq].is_finite(), "cell {k}");
+        let want = 10.0 * (m.cgrav[k] * m.m[k] * m.aux.r_start[k]).sqrt();
+        assert_eq!(x_scale[k * nvar + ij].to_bits(), want.to_bits());
+    }
+}
