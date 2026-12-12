@@ -1186,6 +1186,91 @@ fn adjust1_control_volume(
 }
 
 #[inline]
+/// `write(*,2) <label>, s% model_number, err, new_tot, old_tot` of the
+/// `trace_mesh_adjust_error_in_conservation` blocks
+/// (`star/private/mesh_adjust.f90:368, 2174, 2423, 2715`).
+fn trace_conservation(label: &str, model_number: usize, vals: [f64; 3]) {
+    println!(
+        "{}",
+        crate::solver::progress::fmt2(label, model_number as i64, &vals)
+    );
+}
+
+/// `write(*,*) 'err too large'` and the `mesa_error` that follows it.
+fn conservation_err_too_large(line: u32, what: &str) -> StarError {
+    println!(" err too large");
+    StarError::InvalidInput(format!(
+        "mesa_error: {what} (star/private/mesh_adjust.f90:{line})"
+    ))
+}
+
+/// `show_errors` (`star/private/mesh_adjust.f90:389-425`): the internal
+/// energy error of each run of changed cells. `comes_from` is 0-based.
+///
+/// # Errors
+/// `cell_type(2)` read in a one-cell model has no defined value (#169).
+fn show_errors(
+    cell_type: &[CellType],
+    comes_from: &[usize],
+    dq: &[f64],
+    energy_new: &[f64],
+    dq_old: &[f64],
+    energy_old: &[f64],
+    nz_old: usize,
+) -> Result<(), StarError> {
+    use crate::solver::progress::{fmt2, fmt_ints};
+    let nz = dq.len();
+    if nz < 2 {
+        return Err(StarError::InvalidInput(String::from(
+            "show_errors reads cell_type(2) in a one-cell model \
+             (star/private/mesh_adjust.f90:400; #169)",
+        )));
+    }
+    let dot = |a: &[f64], b: &[f64]| -> f64 {
+        a.iter().zip(b).fold(0.0, |acc, (x, y)| acc + x * y)
+    };
+    // 1-based indices, as upstream.
+    let mut k_outer = 2_usize;
+    println!();
+    loop {
+        if cell_type[k_outer - 1] == CellType::Unchanged && k_outer != nz {
+            k_outer += 1;
+            continue;
+        }
+        let k0 = k_outer;
+        let k0_from = comes_from[k_outer - 1] + 1;
+        for k in (k0 + 1)..=nz {
+            if cell_type[k - 1] != CellType::Unchanged && k != nz {
+                continue;
+            }
+            let new_sum = dot(&dq[k0 - 1..k], &energy_new[k0 - 1..k]);
+            let k_from = comes_from[k - 1] + 1;
+            let (lo, hi) = (k0_from - 1, k_from.max(k0_from - 1));
+            let old_sum = dot(&dq_old[lo..hi], &energy_old[lo..hi]);
+            let err = (old_sum - new_sum).abs()
+                / f_max_mesa(f_max_mesa(old_sum.abs(), new_sum.abs()), 1.0);
+            println!(
+                "{}",
+                fmt_ints(
+                    "section err",
+                    &[k0 as i64, k as i64, k0_from as i64, k_from as i64],
+                    &[err, old_sum, new_sum],
+                )
+            );
+            k_outer = k;
+            break;
+        }
+        if k_outer == nz {
+            break;
+        }
+        k_outer += 1;
+    }
+    println!("{}", fmt2("nz_old", nz_old as i64, &[]));
+    println!("{}", fmt2("nz", nz as i64, &[]));
+    println!();
+    Ok(())
+}
+
 fn unchanged_face_for_vel(k: usize, cell_type: &[CellType]) -> bool {
     matches!(cell_type[k], CellType::Unchanged | CellType::Revised)
         && (k == 0 || cell_type[k - 1] == CellType::Unchanged)
@@ -1593,10 +1678,16 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
         let err = (old_ke_tot - new_ke_tot).abs()
             / f_max_mesa(f_max_mesa(new_ke_tot, 1.0), old_ke_tot);
         model.aux.mesh_adjust_ke_conservation = err;
-        if mw.trace_mesh_adjust_error_in_conservation && err > 1.0e-10 {
-            return Err(StarError::InvalidInput(format!(
-                "mesh_adjust KE conservation error {err} > 1e-10"
-            )));
+        // `star/private/mesh_adjust.f90:2173-2180`.
+        if mw.trace_mesh_adjust_error_in_conservation {
+            trace_conservation(
+                "mesh adjust error in conservation of KE",
+                model.model_number,
+                [err, new_ke_tot, old_ke_tot],
+            );
+            if err > 1.0e-10 {
+                return Err(conservation_err_too_large(2178, "do_v"));
+            }
         }
     }
 
@@ -1636,10 +1727,16 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
         let err = (old_ke_tot - new_ke_tot).abs()
             / f_max_mesa(f_max_mesa(new_ke_tot, 1.0), old_ke_tot);
         model.aux.mesh_adjust_ke_conservation = err;
-        if mw.trace_mesh_adjust_error_in_conservation && err > 1.0e-10 {
-            return Err(StarError::InvalidInput(format!(
-                "mesh_adjust KE (u_flag) conservation error {err} > 1e-10"
-            )));
+        // `star/private/mesh_adjust.f90:2422-2429`.
+        if mw.trace_mesh_adjust_error_in_conservation {
+            trace_conservation(
+                "mesh adjust error in conservation of KE",
+                model.model_number,
+                [err, new_ke_tot, old_ke_tot],
+            );
+            if err > 1.0e-10 {
+                return Err(conservation_err_too_large(2427, "do_u"));
+            }
         }
     }
     crate::io::phase_tap::remesh_sub("post_vel", model, None, false);
@@ -1684,10 +1781,16 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
         let err = (old_et_tot - new_et_tot).abs()
             / f_max_mesa(old_et_tot, f_max_mesa(new_et_tot, 1.0));
         model.aux.mesh_adjust_eturb_conservation = err;
-        if mw.trace_mesh_adjust_error_in_conservation && err > 1.0e-10 {
-            return Err(StarError::InvalidInput(format!(
-                "mesh_adjust turbulent-energy conservation error {err} > 1e-10"
-            )));
+        // `star/private/mesh_adjust.f90:2714-2721`.
+        if mw.trace_mesh_adjust_error_in_conservation {
+            trace_conservation(
+                "mesh adjust error in conservation of turbulent energy",
+                model.model_number,
+                [err, new_et_tot, old_et_tot],
+            );
+            if err > 1.0e-10 {
+                return Err(conservation_err_too_large(2719, "do_etrb"));
+            }
         }
 
         if model.layout.i_hp.is_some() {
@@ -1952,10 +2055,25 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
             total_internal_energy2.abs(),
         );
     model.aux.mesh_adjust_ie_conservation = ie_err;
-    if mw.trace_mesh_adjust_error_in_conservation && ie_err > 1.0e-8 {
-        return Err(StarError::InvalidInput(format!(
-            "mesh_adjust IE conservation error {ie_err} > 1e-8"
-        )));
+    // `star/private/mesh_adjust.f90:366-375`.
+    if mw.trace_mesh_adjust_error_in_conservation {
+        trace_conservation(
+            "mesh adjust error in conservation of IE",
+            model.model_number,
+            [ie_err, total_internal_energy2, total_internal_energy1],
+        );
+        if ie_err > 1.0e-8 {
+            show_errors(
+                &cell_type,
+                &comes_from,
+                &model.dq[..nz],
+                &energy_new,
+                &dq_old,
+                &energy_old,
+                nz_old,
+            )?;
+            return Err(conservation_err_too_large(373, "mesh adjust"));
+        }
     }
     crate::io::phase_tap::remesh_sub(
         "post_lnt",
@@ -2273,55 +2391,60 @@ pub fn do_prune_mesh_surface(
         return Err(short(name, len, nz_old));
     }
 
+    // `star/private/mesh_adjust.f90:584-592`: `xh` and `xa`.
     model
         .xa
         .copy_within((skip * species)..(nz_old * species), 0);
     model.xh.copy_within((skip * nvar)..(nz_old * nvar), 0);
-    for vec in [
-        &mut model.lnd,
-        &mut model.ln_t,
-        &mut model.ln_r,
-        &mut model.lum,
-        &mut model.v,
-        &mut model.u,
-        &mut model.m_grav,
-        &mut model.r,
-        &mut model.rmid,
-        &mut model.rho,
-        &mut model.t,
-        &mut model.energy,
-        &mut model.ln_e,
-        &mut model.d_mix,
-        &mut model.mlt_vc,
-        &mut model.j_rot,
-        &mut model.omega,
-        &mut model.cgrav,
-        &mut model.aux.mass_correction,
-        &mut model.aux.i_rot,
-        &mut model.aux.fp_rot,
-        &mut model.aux.ft_rot,
-        &mut model.aux.alpha_rti,
-        &mut model.aux.alpha_rti_xh,
-        &mut model.aux.dpdr_drhodr_info,
-    ] {
-        if vec.len() >= nz_old {
-            vec.copy_within(skip..nz_old, 0);
+    // `prune1` (`:622-629`) on exactly upstream's arrays and gates
+    // (`:594-618`). The other arrays keep their first `nz` values, as
+    // `resize_star_info_arrays` leaves them (`remove_shells.f90:1073`), until
+    // `finish_load_model` sets them again.
+    let prune1 = |p: &mut Vec<f64>| p.copy_within(skip..nz_old, 0);
+    prune1(&mut model.ln_t);
+    prune1(&mut model.d_mix);
+    prune1(&mut model.mlt_vc);
+    if model.controls.rotation_flag {
+        prune1(&mut model.j_rot);
+        // `prune1_ad(s% i_rot, ...)` (`:599, 631-638`).
+        model.aux.i_rot.copy_within(skip..nz_old, 0);
+        prune1(&mut model.omega);
+        let rm = &mut model.aux.rotmix;
+        for v in [
+            &mut rm.nu_st,
+            &mut rm.d_st,
+            &mut rm.d_dsi,
+            &mut rm.d_sh,
+            &mut rm.d_ssi,
+            &mut rm.d_es,
+            &mut rm.d_gsf,
+        ] {
+            if v.len() < nz_old {
+                return Err(short("rotation mixing", v.len(), nz_old));
+            }
+            prune1(v);
         }
     }
-    for vec in [
-        &mut model.aux.rotmix.nu_st,
-        &mut model.aux.rotmix.d_st,
-        &mut model.aux.rotmix.d_dsi,
-        &mut model.aux.rotmix.d_sh,
-        &mut model.aux.rotmix.d_ssi,
-        &mut model.aux.rotmix.d_es,
-        &mut model.aux.rotmix.d_gsf,
-        &mut model.aux.rotmix.d_omega,
+    if model.controls.d_omega_flag {
+        prune1(&mut model.aux.rotmix.d_omega);
+    }
+    if model.controls.rti_flag {
+        prune1(&mut model.aux.dpdr_drhodr_info);
+    }
+    // `resize_star_info_arrays` gives every array `nz` entries; `resize_zones`
+    // does not cover these.
+    let rm = &mut model.aux.rotmix;
+    for v in [
+        &mut rm.nu_st,
+        &mut rm.d_st,
+        &mut rm.d_dsi,
+        &mut rm.d_sh,
+        &mut rm.d_ssi,
+        &mut rm.d_es,
+        &mut rm.d_gsf,
+        &mut rm.d_omega,
     ] {
-        if vec.len() >= nz_old {
-            vec.copy_within(skip..nz_old, 0);
-            vec.truncate(nz_new);
-        }
+        v.truncate(nz_new);
     }
     model.resize_zones(nz_new);
     model.mstar = new_mstar;
