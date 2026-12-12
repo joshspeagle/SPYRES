@@ -8,8 +8,11 @@
 //! RSP) are written with the value MESA's `set_starting_star_data` gives
 //! them (`star/private/init.f90: 488-512, 720-760`), so a photo differs from
 //! MESA's in exactly those words until they are tracked (`#1024`). The
-//! setvars, relax and attempt counters come from
-//! [`crate::state::run_counters::RunCounters`].
+//! setvars and solver counters come from
+//! [`crate::state::run_counters::RunCounters`], and the step attempt, retry,
+//! redo and finished totals from `aux.step_hist`, where
+//! `crate::evolve::evolve::count_step_part1` and `count_step_part2` count
+//! them (`star/private/evolve.f90:72-83, 480-492`).
 //!
 //! The RSP block (`rsp_photo_out`, `star/private/rsp_def.f90:365-394`)
 //! comes from [`crate::rsp::def::RspState`]. Upstream writes each of its
@@ -499,21 +502,21 @@ impl MesaStarPhoto {
                 rc.total_num_solver_relax_calls_converged,
                 "total_num_solver_relax_calls_converged",
             )?,
-            i64_to_i32(rc.total_step_attempts, "total_step_attempts")?,
+            i64_to_i32(sh.total_step_attempts, "total_step_attempts")?,
             i64_to_i32(
-                rc.total_relax_step_attempts,
+                sh.total_relax_step_attempts,
                 "total_relax_step_attempts",
             )?,
-            i64_to_i32(rc.total_step_retries, "total_step_retries")?,
+            i64_to_i32(sh.total_step_retries, "total_step_retries")?,
             i64_to_i32(
-                rc.total_relax_step_retries,
+                sh.total_relax_step_retries,
                 "total_relax_step_retries",
             )?,
-            i64_to_i32(rc.total_step_redos, "total_step_redos")?,
-            i64_to_i32(rc.total_relax_step_redos, "total_relax_step_redos")?,
-            i64_to_i32(rc.total_steps_finished, "total_steps_finished")?,
+            i64_to_i32(sh.total_step_redos, "total_step_redos")?,
+            i64_to_i32(sh.total_relax_step_redos, "total_relax_step_redos")?,
+            i64_to_i32(sh.total_steps_finished, "total_steps_finished")?,
             i64_to_i32(
-                rc.total_relax_steps_finished,
+                sh.total_relax_steps_finished,
                 "total_relax_steps_finished",
             )?,
             to_i32(aux.num_hydro_merges, "num_hydro_merges")?,

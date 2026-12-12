@@ -7,7 +7,9 @@
 //! `star_data/public/star_data_step_work.inc:877, 912, 1152-1155`. They live in
 //! the static `star_handles` array (`star_data/public/star_data_def.f90:110`),
 //! so the ones upstream never assigns before they are first read hold zero.
-//! `num_solver_setvars` is `aux.num_solver_setvars`.
+//! `num_solver_setvars` is `aux.num_solver_setvars`; the step attempt,
+//! retry, redo and finished totals (`evolve.f90:72-83, 480-492`) are in
+//! `aux.step_hist` (`crate::evolve::evolve::count_step_part1`).
 //! Every increment site keeps upstream's file and line in its comment.
 
 use std::sync::OnceLock;
@@ -16,19 +18,6 @@ use std::time::Instant;
 /// `system_clock` rate for an `integer(i8)` count under gfortran: ticks are
 /// nanoseconds (`evolve.f90:299, 363`).
 const SYSTEM_CLOCK_RATE_I8: i64 = 1_000_000_000;
-
-/// Outcome of `do_step_part1` or `do_step_part2` as counted by
-/// `do_evolve_step_part1` / `do_evolve_step_part2`
-/// (`star/private/evolve.f90:71-82, 482-494`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StepPartResult {
-    /// `keep_going` or `terminate`.
-    Finished,
-    /// `redo`.
-    Redo,
-    /// `retry`.
-    Retry,
-}
 
 /// Run counters kept on [`crate::state::model::StarModel`] for the history
 /// columns of `history_getval`.
@@ -47,22 +36,6 @@ pub struct RunCounters {
     pub num_skipped_setvars: i64,
     /// `s% num_setvars`.
     pub num_setvars: i64,
-    /// `s% total_step_attempts`.
-    pub total_step_attempts: i64,
-    /// `s% total_relax_step_attempts`.
-    pub total_relax_step_attempts: i64,
-    /// `s% total_step_retries`.
-    pub total_step_retries: i64,
-    /// `s% total_relax_step_retries`.
-    pub total_relax_step_retries: i64,
-    /// `s% total_step_redos`.
-    pub total_step_redos: i64,
-    /// `s% total_relax_step_redos`.
-    pub total_relax_step_redos: i64,
-    /// `s% total_steps_finished`.
-    pub total_steps_finished: i64,
-    /// `s% total_relax_steps_finished`.
-    pub total_relax_steps_finished: i64,
     /// `s% k_for_test_CpT_absMdot_div_L` (1-based; `0` until `do_adjust_mass`
     /// first sets it, `star/private/adjust_mass.f90:214, 350-358`). An
     /// integer as upstream: `test_set_undefined` stores `-999`
@@ -92,49 +65,6 @@ fn system_clock_i8() -> i64 {
 }
 
 impl RunCounters {
-    /// `do_evolve_step_part1` after `do_step_part1` returns
-    /// (`star/private/evolve.f90:72-82`).
-    pub fn count_step_part1(&mut self, doing_relax: bool, r: StepPartResult) {
-        self.total_step_attempts += 1;
-        if doing_relax {
-            self.total_relax_step_attempts += 1;
-        }
-        match r {
-            StepPartResult::Redo => self.count_redo(doing_relax),
-            StepPartResult::Retry => self.count_retry(doing_relax),
-            StepPartResult::Finished => {}
-        }
-    }
-
-    /// `do_evolve_step_part2` after `do_step_part2` returns
-    /// (`star/private/evolve.f90:482-494`).
-    pub fn count_step_part2(&mut self, doing_relax: bool, r: StepPartResult) {
-        match r {
-            StepPartResult::Redo => self.count_redo(doing_relax),
-            StepPartResult::Retry => self.count_retry(doing_relax),
-            StepPartResult::Finished => {
-                self.total_steps_finished += 1;
-                if doing_relax {
-                    self.total_relax_steps_finished += 1;
-                }
-            }
-        }
-    }
-
-    const fn count_redo(&mut self, doing_relax: bool) {
-        self.total_step_redos += 1;
-        if doing_relax {
-            self.total_relax_step_redos += 1;
-        }
-    }
-
-    const fn count_retry(&mut self, doing_relax: bool) {
-        self.total_step_retries += 1;
-        if doing_relax {
-            self.total_relax_step_retries += 1;
-        }
-    }
-
     /// The counters after `do_solver_converge` or `do_rsp_step` in
     /// `do_struct_burn_mix` (`star/private/struct_burn_mix.f90:55-60, 175-187`);
     /// `total_num_solver_iterations` and `total_num_solver_calls_made` are
@@ -177,25 +107,7 @@ impl RunCounters {
 
 #[cfg(test)]
 mod tests {
-    use super::{RunCounters, StepPartResult};
-
-    #[test]
-    fn step_counts_follow_do_evolve_step_part1_and_part2() {
-        let mut c = RunCounters::default();
-        c.count_step_part1(false, StepPartResult::Finished);
-        c.count_step_part2(false, StepPartResult::Retry);
-        c.count_step_part1(true, StepPartResult::Redo);
-        c.count_step_part1(true, StepPartResult::Finished);
-        c.count_step_part2(true, StepPartResult::Finished);
-        assert_eq!(c.total_step_attempts, 3);
-        assert_eq!(c.total_relax_step_attempts, 2);
-        assert_eq!(c.total_step_retries, 1);
-        assert_eq!(c.total_relax_step_retries, 0);
-        assert_eq!(c.total_step_redos, 1);
-        assert_eq!(c.total_relax_step_redos, 1);
-        assert_eq!(c.total_steps_finished, 1);
-        assert_eq!(c.total_relax_steps_finished, 1);
-    }
+    use super::RunCounters;
 
     #[test]
     fn solver_counts_follow_struct_burn_mix() {

@@ -711,7 +711,9 @@ fn test_empty_photo_directory_fails_like_mesa_mkdir_of_empty_name() {
 #[test]
 fn test_photo_writes_tracked_run_counters_in_photo_out_order() {
     // `output_star_photo` writes the setvars, relax and attempt counters in
-    // `star/private/photo_out.f90:105-118` order.
+    // `star/private/photo_out.f90:105-118` order, the step totals from where
+    // `count_step_part1` and `count_step_part2` count them, and
+    // `read_star_photo` restores every one (`photo_in.f90:179-188`).
     let (_tmp, _bundle, mut model, _) = setup_stage("photo_counters", "", "");
     let rc = &mut model.run_counters;
     rc.num_skipped_setvars = 1;
@@ -720,14 +722,15 @@ fn test_photo_writes_tracked_run_counters_in_photo_out_order() {
     rc.total_num_solver_relax_calls_made = 7;
     rc.total_num_solver_calls_converged = 8;
     rc.total_num_solver_relax_calls_converged = 9;
-    rc.total_step_attempts = 10;
-    rc.total_relax_step_attempts = 11;
-    rc.total_step_retries = 12;
-    rc.total_relax_step_retries = 13;
-    rc.total_step_redos = 14;
-    rc.total_relax_step_redos = 15;
-    rc.total_steps_finished = 16;
-    rc.total_relax_steps_finished = 17;
+    let sh = &mut model.aux.step_hist;
+    sh.total_step_attempts = 10;
+    sh.total_relax_step_attempts = 11;
+    sh.total_step_retries = 12;
+    sh.total_relax_step_retries = 13;
+    sh.total_step_redos = 14;
+    sh.total_relax_step_redos = 15;
+    sh.total_steps_finished = 16;
+    sh.total_relax_steps_finished = 17;
     let bytes = crate::io::photo_mesa_build::mesa_star_photo_bytes(
         &model,
         &crate::io::photo_mesa_build::MesaPhotoContext::default(),

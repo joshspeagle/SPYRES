@@ -269,13 +269,29 @@ pub fn read_star_photo(
         m.dt_next = m.aux.step_hist.dt_next_unclipped;
     }
 
-    // Fifth part (`photo_in.f90:176-196`). `SPYRES` keeps the counters it
-    // tracks; the others (`num_skipped_setvars`, `num_setvars`, the relax
-    // counters, `total_num_solver_calls_converged`, the attempt, retry, redo
-    // and finished-step totals, and `model_number_for_last_retry_old`) are
-    // not stored, and the writer gives them their starting values (#1024).
+    // Fifth part (`photo_in.f90:176-196`): every counter in
+    // `photo_in.f90:179-188` order. `model_number_for_last_retry_old` is not
+    // stored, and the writer gives it its starting value (#1024).
     let c = p.counters;
     let cnt = |i: usize| to_usize(c[i], "most_recent_photo_name");
+    {
+        let rc = &mut m.run_counters;
+        rc.num_skipped_setvars = i64::from(c[0]);
+        rc.num_setvars = i64::from(c[2]);
+        rc.total_num_solver_relax_iterations = i64::from(c[4]);
+        rc.total_num_solver_relax_calls_made = i64::from(c[6]);
+        rc.total_num_solver_calls_converged = i64::from(c[7]);
+        rc.total_num_solver_relax_calls_converged = i64::from(c[8]);
+        let sh = &mut m.aux.step_hist;
+        sh.total_step_attempts = i64::from(c[9]);
+        sh.total_relax_step_attempts = i64::from(c[10]);
+        sh.total_step_retries = i64::from(c[11]);
+        sh.total_relax_step_retries = i64::from(c[12]);
+        sh.total_step_redos = i64::from(c[13]);
+        sh.total_relax_step_redos = i64::from(c[14]);
+        sh.total_steps_finished = i64::from(c[15]);
+        sh.total_relax_steps_finished = i64::from(c[16]);
+    }
     m.num_retries = cnt(1)?;
     m.total_num_solver_iterations = cnt(3)?;
     m.total_num_solver_calls = cnt(5)?;
