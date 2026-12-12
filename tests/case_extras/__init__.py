@@ -266,8 +266,7 @@ ADAPTER_SERVED_BINARY_HANDLERS: frozenset[str] = frozenset(
 # Roles a handler may declare in `upstream_routines` for an upstream routine it
 # does not execute: "output" (writes only terminal output, files or columns
 # that no comparison reads), "restart" (photo read and the extra-info storage
-# it restores, since the harness never restarts from a photo, and photo write
-# hooks not yet ported, #1722; photos are compared since #1024) and "inert"
+# it restores; the harness never restarts from a photo) and "inert"
 # (has no effect for any inlist the case runs: dead branches, unused
 # constants, or logic disabled by the case's inlists). Any other value names
 # the handler method that implements the routine.

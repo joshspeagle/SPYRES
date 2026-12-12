@@ -361,18 +361,33 @@ def test_unformatted_record_packs_reals_integers_and_logicals() -> None:
 
 
 @pytest.mark.parametrize(
-    ("module", "cls", "size"),
+    ("module", "cls", "part", "sizes"),
     [
-        # Record sizes of MESA 26.4.1's own photos of these cases.
-        ("star_burn_flame", "CarbonKhStarExtras", 48),
-        ("star_burn_flame", "ConductiveFlameStarExtras", 32),
-        ("star_wd_hooks", "WdAccSmallDmStarExtras", 16),
+        # Record sizes of each case's extras_photo_write in MESA 26.4.1:
+        # real(dp) 8 bytes, integer and logical 4 bytes.
+        ("star_burn_flame", "CarbonKhStarExtras", 1, [48]),
+        ("star_burn_flame", "ConductiveFlameStarExtras", 1, [32]),
+        ("star_wd_hooks", "WdAccSmallDmStarExtras", 1, [16]),
+        ("star_agb_hb", "C13PocketStarExtras", 1, [48]),
+        ("star_agb_hb", "C13PocketStarExtras", 2, [68]),
+        ("star_agb_hb", "C13PocketStarExtras", 3, []),
+        ("star_agb_hb", "C13PocketStarExtras", 4, [16]),
+        ("star_agb_hb", "Hb2MStarExtras", 3, [8]),
+        ("star_agb_hb", "Hb2MStarExtras", 1, []),
+        ("star_burn_flame", "CburnInwardStarExtras", 2, [32]),
+        ("star_burn_flame", "CburnInwardStarExtras", 1, []),
+        ("star_burn_flame", "PisnStarExtras", 7, [8]),
+        ("star_burn_flame", "PisnStarExtras", 1, []),
+        ("star_ccsn_iip", "CcsnIIpStarExtras", 2, [40, 28]),
+        ("star_ns_wd_simplex", "WdNovaBurstStarExtras", 1, [8]),
     ],
 )
-def test_other_photo_write_writes_one_record_of_upstream_size(
-    module: str, cls: str, size: int
+def test_other_photo_write_writes_upstream_record_sizes(
+    module: str, cls: str, part: int, sizes: list[int]
 ) -> None:
-    """Each handler writes `extras_photo_write`'s single record."""
+    """Each handler writes the records `extras_photo_write` writes for the
+    inlist part `x_integer_ctrl(1)`."""
     mod = importlib.import_module(f"tests.case_extras.{module}")
-    records = getattr(mod, cls)().other_photo_write({})
-    assert [len(r) for r in records] == [size]
+    state = {"x_integer_ctrl": [part]}
+    records = getattr(mod, cls)().other_photo_write(state)
+    assert [len(r) for r in records] == sizes

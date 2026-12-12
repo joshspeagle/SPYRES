@@ -28,9 +28,45 @@ class C13PocketStarExtras:
         "extras_controls": "restart",
         "extras_finish_step": "extras_finish_step",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
     }
+
+    def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write` (`run_star_extras.f90`): one record chosen
+        by `x_integer_ctrl(1)`; part 3 writes none."""
+        part = int(state["x_integer_ctrl"][0])
+        if part == 1:
+            values: list[float | int | bool] = [
+                float(self.ms_t0),
+                float(self.cheb_t0),
+                float(self.ms_t1),
+                float(self.cheb_t1),
+                float(self.m_1dup),
+                float(self.mcore_tacheb),
+            ]
+        elif part == 2:
+            values = [
+                float(self.mcore_at_tp),
+                float(self.age_at_tp),
+                float(self.mcore_min_after_tp),
+                float(self.mcore_1tp),
+                float(self.age_1tp),
+                int(self.tp_count),
+                bool(self.in_lhe_peak),
+                float(self.mcore_2tp_with_3dup),
+                float(self.age_2tp_with_3dup),
+                int(self.tp_with_3dup),
+            ]
+        elif part == 4:
+            values = [
+                int(self.tp_count),
+                bool(self.in_lhe_peak),
+                float(self.initial_surface_c12),
+            ]
+        else:
+            return []
+        return [_helpers.unformatted_record(values)]
 
     def __init__(self) -> None:
         self.ms_t0 = 0.0
@@ -288,11 +324,17 @@ class Hb2MStarExtras:
         "extras_controls": "restart",
         "extras_finish_step": "extras_finish_step",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "how_many_extra_history_columns": "extra_history_columns",
         "how_many_extra_profile_columns": "extra_profile_columns",
     }
+
+    def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write`: `mass_conv_core_y050` in part 3 only."""
+        if int(state["x_integer_ctrl"][0]) != 3:
+            return []
+        return [_helpers.unformatted_record([float(self._mass_conv_core_y050)])]
 
     def __init__(self) -> None:
         self._mass_conv_core_y050 = -1.0

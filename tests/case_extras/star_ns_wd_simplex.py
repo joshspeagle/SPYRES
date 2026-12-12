@@ -129,10 +129,18 @@ class WdNovaBurstStarExtras:
         "extras_check_model": "extras_check_model",
         "extras_controls": "restart",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "how_many_extra_profile_columns": "extra_profile_columns",
     }
+
+    def other_photo_write(self, _state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write`: `num_bursts, waiting_for_burst`."""
+        return [
+            _helpers.unformatted_record(
+                [int(self.num_bursts), bool(self.waiting_for_burst)]
+            )
+        ]
 
     def __init__(self) -> None:
         self.num_bursts = 0

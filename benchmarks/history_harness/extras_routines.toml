@@ -5,8 +5,8 @@
 # the template or the testhub skeleton (tests/case_extras/routine_diff.py).
 # role is what the attached handler declares in `upstream_routines`: the
 # handler method that implements the routine, "output" (writes only output
-# no comparison reads), "restart" (photo read hooks, and photo write hooks not
-# yet ported, #1722; the harness never restarts from a photo),
+# no comparison reads), "restart" (photo read hooks; the harness never
+# restarts from a photo),
 # "inert" (no effect for the case's inlists), or "undeclared" when no
 # attached handler declares it. An attached handler with an undeclared
 # routine makes the case unported (extras_status.toml, #148).
@@ -177,7 +177,7 @@ routines = [
   { file = "run_star_extras.f90", name = "extras_controls", role = "restart" },
   { file = "run_star_extras.f90", name = "extras_finish_step", role = "extras_finish_step" },
   { file = "run_star_extras.f90", name = "extras_photo_read", role = "restart" },
-  { file = "run_star_extras.f90", name = "extras_photo_write", role = "restart" },
+  { file = "run_star_extras.f90", name = "extras_photo_write", role = "other_photo_write" },
   { file = "run_star_extras.f90", name = "extras_startup", role = "extras_startup" },
 ]
 
@@ -208,7 +208,7 @@ routines = [
   { file = "run_star_extras.f90", name = "extras_controls", role = "restart" },
   { file = "run_star_extras.f90", name = "extras_finish_step", role = "extras_finish_step" },
   { file = "run_star_extras.f90", name = "extras_photo_read", role = "restart" },
-  { file = "run_star_extras.f90", name = "extras_photo_write", role = "restart" },
+  { file = "run_star_extras.f90", name = "extras_photo_write", role = "other_photo_write" },
   { file = "run_star_extras.f90", name = "extras_startup", role = "extras_startup" },
   { file = "run_star_extras.f90", name = "has_ignited", role = "extras_finish_step" },
   { file = "run_star_extras.f90", name = "how_many_extra_history_columns", role = "extra_history_columns" },
@@ -226,7 +226,7 @@ routines = [
   { file = "run_star_extras.f90", name = "extras_controls", role = "extras_controls" },
   { file = "run_star_extras.f90", name = "extras_finish_step", role = "extras_finish_step" },
   { file = "run_star_extras.f90", name = "extras_photo_read", role = "restart" },
-  { file = "run_star_extras.f90", name = "extras_photo_write", role = "restart" },
+  { file = "run_star_extras.f90", name = "extras_photo_write", role = "other_photo_write" },
   { file = "run_star_extras.f90", name = "extras_start_step", role = "extras_start_step" },
   { file = "run_star_extras.f90", name = "extras_startup", role = "extras_startup" },
   { file = "run_star_extras.f90", name = "how_many_extra_profile_columns", role = "extra_profile_columns" },
@@ -298,7 +298,7 @@ routines = [
   { file = "run_star_extras.f90", name = "extras_after_evolve", role = "extras_after_evolve" },
   { file = "run_star_extras.f90", name = "extras_controls", role = "restart" },
   { file = "run_star_extras.f90", name = "extras_photo_read", role = "restart" },
-  { file = "run_star_extras.f90", name = "extras_photo_write", role = "restart" },
+  { file = "run_star_extras.f90", name = "extras_photo_write", role = "inert" },
 ]
 
 [[cases]]
@@ -411,7 +411,7 @@ routines = [
   { file = "run_star_extras.f90", name = "extras_controls", role = "restart" },
   { file = "run_star_extras.f90", name = "extras_finish_step", role = "extras_finish_step" },
   { file = "run_star_extras.f90", name = "extras_photo_read", role = "restart" },
-  { file = "run_star_extras.f90", name = "extras_photo_write", role = "restart" },
+  { file = "run_star_extras.f90", name = "extras_photo_write", role = "other_photo_write" },
   { file = "run_star_extras.f90", name = "extras_startup", role = "extras_startup" },
   { file = "run_star_extras.f90", name = "how_many_extra_history_columns", role = "extra_history_columns" },
   { file = "run_star_extras.f90", name = "how_many_extra_profile_columns", role = "extra_profile_columns" },
@@ -671,7 +671,7 @@ routines = [
   { file = "run_star_extras.f90", name = "extras_controls", role = "extras_controls" },
   { file = "run_star_extras.f90", name = "extras_finish_step", role = "extras_finish_step" },
   { file = "run_star_extras.f90", name = "extras_photo_read", role = "restart" },
-  { file = "run_star_extras.f90", name = "extras_photo_write", role = "restart" },
+  { file = "run_star_extras.f90", name = "extras_photo_write", role = "other_photo_write" },
   { file = "run_star_extras.f90", name = "extras_start_step", role = "extras_start_step" },
   { file = "run_star_extras.f90", name = "extras_startup", role = "extras_startup" },
   { file = "run_star_extras.f90", name = "gamma1_integral", role = "extra_history_columns" },
@@ -967,7 +967,7 @@ routines = [
   { file = "run_star_extras.f90", name = "extras_check_model", role = "extras_check_model" },
   { file = "run_star_extras.f90", name = "extras_controls", role = "restart" },
   { file = "run_star_extras.f90", name = "extras_photo_read", role = "restart" },
-  { file = "run_star_extras.f90", name = "extras_photo_write", role = "restart" },
+  { file = "run_star_extras.f90", name = "extras_photo_write", role = "other_photo_write" },
   { file = "run_star_extras.f90", name = "extras_startup", role = "extras_startup" },
   { file = "run_star_extras.f90", name = "how_many_extra_profile_columns", role = "extra_profile_columns" },
 ]

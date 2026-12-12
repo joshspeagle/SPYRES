@@ -122,11 +122,26 @@ class CburnInwardStarExtras:
         "extras_controls": "restart",
         "extras_finish_step": "extras_finish_step",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "has_ignited": "extras_finish_step",
         "how_many_extra_history_columns": "extra_history_columns",
     }
+
+    def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write`: the ignition and flame values in part 2."""
+        if int(state["x_integer_ctrl"][0]) != 2:
+            return []
+        return [
+            _helpers.unformatted_record(
+                [
+                    float(self._ign_mass),
+                    float(self._ign_density),
+                    float(self._ign_co_core_mass),
+                    float(self._flame_mass),
+                ]
+            )
+        ]
 
     def __init__(self) -> None:
         self._ign_mass = -1.0
@@ -639,7 +654,7 @@ class PisnStarExtras:
         "extras_controls": "extras_controls",
         "extras_finish_step": "extras_finish_step",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_start_step": "extras_start_step",
         "extras_startup": "extras_startup",
         "gamma1_integral": "extra_history_columns",
@@ -650,6 +665,14 @@ class PisnStarExtras:
         # no `pisn` inlist sets it.
         "remove_ejecta_one_cell_per_step": "inert",
     }
+
+    def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write`: `gamma1_cntr_pulse_start` in part 7."""
+        if int(state["x_integer_ctrl"][0]) != 7:
+            return []
+        return [
+            _helpers.unformatted_record([float(self._gamma1_cntr_pulse_start)])
+        ]
 
     def __init__(self) -> None:
         self._gamma1_cntr_pulse_start = _DBL_HUGE
