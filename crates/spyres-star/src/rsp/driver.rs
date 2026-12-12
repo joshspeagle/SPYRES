@@ -59,6 +59,8 @@ fn apply_rsp_job_overrides(model: &mut StarModel, job: &StarJobControls) {
     if job.set_initial_cumulative_energy_error {
         model.aux.cumulative_energy_error = job.new_cumulative_energy_error;
     }
+    // `star/job/run_star_support.f90:2013-2019`.
+    crate::init::job_init::apply_steps_to_take_before_terminate(model);
     if job.set_initial_dt {
         if job.years_for_initial_dt > 0.0 {
             model.dt = job.years_for_initial_dt * SECYER;
@@ -119,6 +121,9 @@ pub(crate) fn init_rsp_model_from_bundle(
     // (`star/job/run_star_support.f90:1629-1671`).
     if job.create_rsp_model && !job.load_saved_model && !job.create_pre_ms_model
     {
+        // `if (.not. restart) write(*, *) 'create initial RSP model'`
+        // (`star/job/run_star_support.f90:1670`); no restart reaches here.
+        println!(" create initial RSP model");
         let mut model = if controls.rsp.use_other_rsp_build_model {
             // `build_rsp_model` (`star/private/rsp.f90:70-136`): the star is
             // set up, the hook builds on it (typically through

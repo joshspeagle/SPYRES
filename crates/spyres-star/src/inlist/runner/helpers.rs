@@ -163,10 +163,10 @@ pub fn virial_thm_rel_err_exceeds_warn_limit(model: &StarModel) -> Option<f64> {
     {
         return None;
     }
+    // No guard on the divisor: upstream divides by `virial_thm_P_avg` as it
+    // stands, so a zero gives an infinite error that warns
+    // (`star/job/run_star_support.f90:708`).
     let virial = model.aux.step_hist.virial_thm_p_avg;
-    if virial == 0.0 || !virial.is_finite() {
-        return None;
-    }
     let rel_err = (1.0
         + model.aux.step_hist.total_gravitational_energy_end / virial)
         .abs();

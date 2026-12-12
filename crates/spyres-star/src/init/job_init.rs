@@ -534,18 +534,21 @@ fn check_load1_star_dispatch(bundle: &InlistBundle) -> Result<(), StarError> {
     let job = &bundle.job;
     if job.load_saved_model {
         if job.misc.create_merger_model {
+            conflict_lines("load_saved_model and create_merger_model set true");
             return Err(StarError::InvalidInput(String::from(
                 "you have both load_saved_model and create_merger_model set true \
                  (star/job/run_star_support.f90:1630-1634)",
             )));
         }
         if job.create_pre_ms_model {
+            conflict_lines("load_saved_model and create_pre_main_sequence_model set true");
             return Err(StarError::InvalidInput(String::from(
                 "you have both load_saved_model and create_pre_main_sequence_model set true \
                  (star/job/run_star_support.f90:1635-1639)",
             )));
         }
         if job.create_initial_model {
+            conflict_lines("load_saved_model and create_initial_model set true");
             return Err(StarError::InvalidInput(String::from(
                 "you have both load_saved_model and create_initial_model set true \
                  (star/job/run_star_support.f90:1641-1645)",
@@ -555,6 +558,10 @@ fn check_load1_star_dispatch(bundle: &InlistBundle) -> Result<(), StarError> {
     }
     if job.create_pre_ms_model {
         if job.create_initial_model {
+            // `if (.not. restart) write(*, *) 'create pre-main-sequence
+            // model'` comes before the check (`:1654`).
+            println!(" create pre-main-sequence model");
+            conflict_lines("create_pre_main_sequence_model and create_initial_model set true");
             return Err(StarError::InvalidInput(String::from(
                 "you have both create_pre_main_sequence_model and create_initial_model set true \
                  (star/job/run_star_support.f90:1655-1659)",
@@ -592,6 +599,9 @@ fn init_or_update_model_impl_inner(
         );
         shell.eos_config = bundle.eos_config;
         shell.kap_config = bundle.kap_config.clone();
+        // `multiply_tolerances` after `star_setup`
+        // (`star/job/run_star_support.f90:390-392, 3635-3677`).
+        crate::init::run_star_support_extra::multiply_tolerances(&mut shell)?;
         // Blank OP mono data paths take their environment variables after
         // the inlists are read and before `extras_controls`
         // (`star/job/run_star_support.f90:407-417`).
@@ -750,6 +760,9 @@ fn init_or_update_model_impl_inner(
         prev
     } else if job.load_saved_model {
         did_load_saved_model = true;
+        // `star/job/run_star_support.f90:1646-1647`.
+        println!("load saved model {}", job.saved_model_name.trim_end());
+        println!();
         let m = load_saved_mod(
             &bundle.case_dir,
             &job.saved_model_name,
@@ -803,6 +816,9 @@ fn init_or_update_model_impl_inner(
         m
     } else if job.create_pre_ms_model {
         did_create_pre_ms = true;
+        // `if (.not. restart) write(*, *) ...` (`:1654`); the restart route
+        // was taken above.
+        println!(" create pre-main-sequence model");
         crate::init::pre_ms::build_pre_ms_model_with_configs(
             build_controls.clone(),
             job.clone(),
@@ -814,6 +830,7 @@ fn init_or_update_model_impl_inner(
     } else if job.create_initial_model {
         // `do_load1_star` (`star/job/run_star_support.f90:1677-1699`) and
         // `model_builder` (`star/private/init.f90:950-966, 1110-1117`).
+        println!(" create initial model");
         if job.create_pre_ms_model {
             return Err(StarError::InvalidInput(String::from(
                 "you have both create_initial_model and create_pre_main_sequence_model set true",
@@ -1102,6 +1119,29 @@ fn init_or_update_model_impl_inner(
         ])?;
     }
 
+    // `star_set_history_columns` and `star_set_profile_columns`, each after
+    // its `read` line (`star/job/run_star_support.f90:1926-1934`): the
+    // column lists are read here, so a bad item stops the run at start-up.
+    for (file, is_history) in [
+        (job.history_columns_file.trim_end(), true),
+        (job.profile_columns_file.trim_end(), false),
+    ] {
+        if !file.is_empty() {
+            println!(" read {file}");
+        }
+        if is_history {
+            crate::io::history::parser::resolve_star_history_columns(
+                &model,
+                Some(&bundle.case_dir),
+            )?;
+        } else {
+            crate::io::profile::columns::resolve_star_profile_columns(
+                &model,
+                Some(&bundle.case_dir),
+            )?;
+        }
+    }
+
     // `model_builder` ends with `doing_first_model_of_run = .true.`
     // (`star/private/init.f90:1120`), and every fresh (non-restart) run
     // starts with `need_to_set_history_names_etc = .true.` (`init.f90:583`)
@@ -1205,6 +1245,7 @@ fn init_or_update_model_impl_inner(
         );
         model.num_retries = job.initial_number_retries;
     }
+    apply_steps_to_take_before_terminate(&mut model);
     // `star/job/run_star_support.f90:2021-2025`.
     if job.steps_before_start_timing > 0 {
         model.job.first_model_for_timing = i64::try_from(model.model_number)
@@ -1271,18 +1312,42 @@ fn init_or_update_model_impl_inner(
     // Uniform rotation (`star_set_uniform_omega`), after the flag changes and
     // before the composition changes and relaxes, in upstream's order
     // (`star/job/run_star_support.f90:2138-2187`).
+    // Each block writes `s% job% new_omega`, which `relax_omega` and the
+    // extras read later.
     if model.controls.rotation_flag && job.set_omega {
-        apply_uniform_rotation(&mut model, job.new_omega);
+        let w = model.job.new_omega;
+        println!("{}", crate::solver::progress::fmt1("new_omega", &[w]));
+        apply_uniform_rotation(&mut model, w);
     }
     if model.controls.rotation_flag && job.set_initial_omega && !restart {
-        apply_uniform_rotation(&mut model, job.new_omega);
+        let w = model.job.new_omega;
+        println!("{}", crate::solver::progress::fmt1("new_omega", &[w]));
+        apply_uniform_rotation(&mut model, w);
+    }
+    if model.controls.rotation_flag && job.set_surface_rotation_v {
+        model.job.new_omega = job.new_surface_rotation_v * 1.0e5 / model.r[0];
+        let w = model.job.new_omega;
+        println!(
+            "{}",
+            crate::solver::progress::fmt1("new_surface_rotation_v", &[job.new_surface_rotation_v, w])
+        );
+        apply_uniform_rotation(&mut model, w);
     }
     if model.controls.rotation_flag
-        && (job.set_surface_rotation_v
-            || (job.set_initial_surface_rotation_v && !restart))
+        && job.set_initial_surface_rotation_v
+        && !restart
     {
-        let new_omega = job.new_surface_rotation_v * 1.0e5 / model.r[0];
-        apply_uniform_rotation(&mut model, new_omega);
+        model.job.new_omega = job.new_surface_rotation_v * 1.0e5 / model.r[0];
+        let w = model.job.new_omega;
+        println!(
+            "{}",
+            crate::solver::progress::fmt2(
+                "new_surface_rotation_v",
+                model_number_i64(&model),
+                &[job.new_surface_rotation_v, w],
+            )
+        );
+        apply_uniform_rotation(&mut model, w);
     }
     // `new_omega = new_omega_div_omega_crit*star_surface_omega_crit(id,
     // ierr)`, in two separate blocks (`set_omega_div_omega_crit` and
@@ -1298,10 +1363,17 @@ fn init_or_update_model_impl_inner(
         if model.controls.rotation_flag && apply {
             let omega_crit =
                 crate::io::report::star_surface_omega_crit(&mut model);
-            apply_uniform_rotation(
-                &mut model,
-                job.new_omega_div_omega_crit * omega_crit,
+            model.job.new_omega = job.new_omega_div_omega_crit * omega_crit;
+            let w = model.job.new_omega;
+            println!(
+                "{}",
+                crate::solver::progress::fmt2(
+                    "new_omega_div_omega_crit",
+                    model_number_i64(&model),
+                    &[job.new_omega_div_omega_crit, w],
+                )
             );
+            apply_uniform_rotation(&mut model, w);
         }
     }
 
@@ -1340,10 +1412,11 @@ fn init_or_update_model_impl_inner(
             }
             Ok(())
         };
-    if job.set_uniform_initial_composition {
+    if job.set_uniform_initial_composition && !restart {
+        write_uniform_initial_composition_lines(&job);
         set_uniform_initial_composition(&mut model, &job)?;
     }
-    if job.relax_initial_composition {
+    if job.relax_initial_composition && !restart {
         ready_for_relax(&mut model, extras)?;
         do_relax_initial_composition(
             &mut model,
@@ -1424,37 +1497,60 @@ fn init_or_update_model_impl_inner(
         model.l_center = job.new_l_center * spyres_const::L_SUN;
     }
     // `star_relax_Z` / `star_relax_Y` (`star/job/run_star_support.f90:2386-2420`).
-    for _ in 0..(usize::from(job.relax_initial_z) + usize::from(job.relax_z)) {
+    for (wanted, label) in [
+        (job.relax_initial_z && !restart, "relax_initial_Z"),
+        (job.relax_z, "relax_Z"),
+    ] {
+        if !wanted {
+            continue;
+        }
+        println!("{}", crate::solver::progress::fmt1(label, &[job.new_z]));
         ready_for_relax(&mut model, extras)?;
         let c = &model.controls;
         let (dlnz, minq, maxq) =
             (c.relax_dlnz, job.relax_z_minq, job.relax_z_maxq);
         do_relax_z(&mut model, job.new_z, dlnz, minq, maxq, extras)?;
+        let z = crate::state::star_lib::get_current_z(&model)?;
+        println!("{}", crate::solver::progress::fmt1("new z", &[z]));
     }
-    for _ in 0..(usize::from(job.relax_initial_y) + usize::from(job.relax_y)) {
+    for (wanted, label) in [
+        (job.relax_initial_y && !restart, "relax_initial_Y"),
+        (job.relax_y, "relax_Y"),
+    ] {
+        if !wanted {
+            continue;
+        }
+        println!("{}", crate::solver::progress::fmt1(label, &[job.new_y]));
         ready_for_relax(&mut model, extras)?;
         let c = &model.controls;
         let (dy, minq, maxq) = (c.relax_dy, job.relax_y_minq, job.relax_y_maxq);
         do_relax_y(&mut model, job.new_y, dy, minq, maxq, extras)?;
+        let y = crate::state::star_lib::get_current_y(&model)?;
+        println!("{}", crate::solver::progress::fmt1("new y", &[y]));
     }
     if job.relax_mass {
+        println!("{}", crate::solver::progress::fmt1("relax_mass", &[job.new_mass]));
         ready_for_relax(&mut model, extras)?;
         do_relax_mass(&mut model, job.new_mass, job.lg_max_abs_mdot, extras)?;
     }
     if job.relax_mass_to_remove_h_env {
+        println!("{}", crate::solver::progress::fmt1("relax_mass_to_remove_H_env_mass", &[]));
         ready_for_relax(&mut model, extras)?;
         do_relax_mass_to_remove_h_env(&mut model, &job, extras)?;
     }
     do_job_factor_relaxes(&mut model, &job, restart, extras, &ready_for_relax)?;
     if job.relax_initial_mass && !restart {
+        println!("{}", crate::solver::progress::fmt1("relax_initial_mass to new_mass", &[job.new_mass]));
         ready_for_relax(&mut model, extras)?;
         do_relax_mass(&mut model, job.new_mass, job.lg_max_abs_mdot, extras)?;
     }
     if job.relax_initial_mass_to_remove_h_env && !restart {
+        println!("{}", crate::solver::progress::fmt1("relax_initial_mass_to_remove_H_env", &[]));
         ready_for_relax(&mut model, extras)?;
         do_relax_mass_to_remove_h_env(&mut model, &job, extras)?;
     }
     if job.relax_mass_scale || (job.relax_initial_mass_scale && !restart) {
+        println!("{}", crate::solver::progress::fmt1("relax_mass_scale", &[job.new_mass]));
         ready_for_relax(&mut model, extras)?;
         do_relax_mass_scale(
             &mut model,
@@ -1468,6 +1564,7 @@ fn init_or_update_model_impl_inner(
     // 5. Inner boundary, `tau_factor` and irradiation relaxes, in upstream's
     // order (`star/job/run_star_support.f90:2489-2567`).
     if job.relax_core || (job.relax_initial_core && !restart) {
+        println!("{}", crate::solver::progress::fmt1("relax_core", &[job.new_core_mass]));
         ready_for_relax(&mut model, extras)?;
         do_relax_core(
             &mut model,
@@ -1486,6 +1583,7 @@ fn init_or_update_model_impl_inner(
         relax_ready.set(false);
     }
     if job.relax_m_center || (job.relax_initial_m_center && !restart) {
+        println!("{}", crate::solver::progress::fmt1("relax_M_center", &[job.new_mass]));
         ready_for_relax(&mut model, extras)?;
         do_relax_m_center(
             &mut model,
@@ -1566,6 +1664,22 @@ fn init_or_update_model_impl_inner(
         )?;
     }
     if job.relax_irradiation || (job.relax_initial_irradiation && !restart) {
+        // `star/job/run_star_support.f90:2560-2561`.
+        println!(
+            "{}",
+            crate::solver::progress::fmt2(
+                "relax_irradiation -- min steps",
+                job.relax_irradiation_min_steps,
+                &[],
+            )
+        );
+        println!(
+            "{}",
+            crate::solver::progress::fmt1(
+                "relax_irradiation -- max yrs dt",
+                &[job.relax_irradiation_max_yrs_dt],
+            )
+        );
         ready_for_relax(&mut model, extras)?;
         do_relax_irradiation(
             &mut model,
@@ -1635,46 +1749,80 @@ fn init_or_update_model_impl_inner(
         let (n, dt_yrs) =
             (job.num_steps_to_relax_rotation, job.relax_omega_max_yrs_dt);
         let relaxes = [
-            (job.relax_omega, RelaxOmegaKind::NewOmega, job.new_omega),
-            (
-                job.relax_initial_omega && !restart,
-                RelaxOmegaKind::NewOmega,
-                job.new_omega,
-            ),
+            (job.relax_omega, RelaxOmegaKind::NewOmega),
+            (job.relax_initial_omega && !restart, RelaxOmegaKind::NewOmega),
             (
                 job.relax_omega_div_omega_crit,
                 RelaxOmegaKind::NewOmegaDivOmegaCrit,
-                job.new_omega_div_omega_crit,
             ),
             (
                 job.relax_initial_omega_div_omega_crit && !restart,
                 RelaxOmegaKind::NewOmegaDivOmegaCrit,
-                job.new_omega_div_omega_crit,
             ),
             (
                 job.relax_surface_rotation_v,
                 RelaxOmegaKind::NewSurfaceRotationV,
-                job.new_surface_rotation_v,
             ),
             (
                 job.relax_initial_surface_rotation_v && !restart,
                 RelaxOmegaKind::NewSurfaceRotationV,
-                job.new_surface_rotation_v,
             ),
         ];
-        for (i, (wanted, kind, target)) in relaxes.into_iter().enumerate() {
+        let (fmt1, fmt2) =
+            (crate::solver::progress::fmt1, crate::solver::progress::fmt2);
+        let v_surf = job.new_surface_rotation_v;
+        for (i, (wanted, kind)) in relaxes.into_iter().enumerate() {
             if !(rot && wanted) {
                 continue;
+            }
+            // `s% job% new_omega` as the earlier blocks left it.
+            let target = match kind {
+                RelaxOmegaKind::NewOmega => model.job.new_omega,
+                RelaxOmegaKind::NewOmegaDivOmegaCrit => {
+                    job.new_omega_div_omega_crit
+                }
+                RelaxOmegaKind::NewSurfaceRotationV => v_surf,
+            };
+            match i {
+                0 => println!("{}", fmt1("new_omega", &[model.job.new_omega])),
+                5 => {
+                    println!("{}", fmt1("new_omega", &[model.job.new_omega]));
+                    println!(" call star_relax_uniform_omega");
+                }
+                _ => {}
             }
             ready_for_relax(&mut model, extras)?;
             do_relax_uniform_omega(
                 &mut model, kind, target, n, dt_yrs, extras,
             )?;
-            if i == 4 {
-                // `s% job% new_omega = new_surface_rotation_v*1d5/s% r(1)`
-                // after `relax_surface_rotation_v` only (`:2633`).
-                model.job.new_omega =
-                    job.new_surface_rotation_v * 1.0e5 / model.r[0];
+            let mn = model_number_i64(&model);
+            match i {
+                1 => println!("{}", fmt1("new_omega", &[model.job.new_omega])),
+                2 | 3 => println!(
+                    "{}",
+                    fmt2(
+                        "new_omega_div_omega_crit",
+                        mn,
+                        &[job.new_omega_div_omega_crit],
+                    )
+                ),
+                4 => {
+                    // `s% job% new_omega = new_surface_rotation_v*1d5/s% r(1)`
+                    // after `relax_surface_rotation_v` only (`:2633`).
+                    model.job.new_omega = v_surf * 1.0e5 / model.r[0];
+                    println!(
+                        "{}",
+                        fmt1(
+                            "new_surface_rotation_v",
+                            &[v_surf, model.job.new_omega],
+                        )
+                    );
+                }
+                5 => println!(
+                    "{}",
+                    fmt2("new_surface_rotation_v", mn, &[v_surf])
+                ),
+                _ => {}
             }
         }
     }
@@ -2812,3 +2960,80 @@ pub(crate) fn do_remove_surface(
 #[cfg(test)]
 #[path = "../unit_tests/inline/init_job_init.rs"]
 mod tests;
+
+/// `steps_to_take_before_terminate >= 0` sets `max_model_number` from the
+/// model number at start-up and writes two format-2 lines
+/// (`star/job/run_star_support.f90:2013-2019`).
+pub(crate) fn apply_steps_to_take_before_terminate(model: &mut StarModel) {
+    let steps = model.job.steps_to_take_before_terminate;
+    if steps < 0 {
+        return;
+    }
+    let max_model_number = model.model_number.saturating_add(steps as usize);
+    model.controls.max_model_number = Some(max_model_number);
+    println!(
+        "{}",
+        crate::solver::progress::fmt2(
+            "steps_to_take_before_terminate",
+            steps as i64,
+            &[],
+        )
+    );
+    println!(
+        "{}",
+        crate::solver::progress::fmt2(
+            "max_model_number",
+            i64::try_from(max_model_number).unwrap_or(i64::MAX),
+            &[],
+        )
+    );
+}
+
+/// `s% model_number` as a default integer for format `2` lines.
+fn model_number_i64(model: &StarModel) -> i64 {
+    i64::try_from(model.model_number).unwrap_or(i64::MAX)
+}
+
+/// The lines `set_uniform_initial_composition` writes before
+/// `star_set_standard_composition` (`star/job/run_star_support.f90:2199-2226`).
+fn write_uniform_initial_composition_lines(job: &StarJobControls) {
+    use crate::solver::progress::{fmt1, fmt2};
+    println!();
+    println!("{}", fmt1("set_uniform_initial_composition", &[]));
+    println!("{}", fmt1("initial_h1", &[job.initial_h1]));
+    println!("{}", fmt1("initial_h2", &[job.initial_h2]));
+    println!("{}", fmt1("initial_he3", &[job.initial_he3]));
+    println!("{}", fmt1("initial_he4", &[job.initial_he4]));
+    // `chem/public/chem_def.f90:300-309`.
+    let metals = match job.initial_zfracs {
+        1 => Some("metals AG89"),
+        2 => Some("metals GN93"),
+        3 => Some("metals GS98"),
+        4 => Some("metals L03"),
+        5 => Some("metals AGS05"),
+        6 => Some("metals AGSS09"),
+        7 => Some("metals L09"),
+        8 => Some("metals A09_Prz"),
+        9 => Some("metals MB22_photospheric"),
+        10 => Some("metals AAG21_photospheric"),
+        _ => None,
+    };
+    match metals {
+        Some(m) => println!("{}", fmt1(m, &[])),
+        None => println!(
+            "{}",
+            fmt2(
+                "unknown value for initial_zfracs",
+                i64::from(job.initial_zfracs),
+                &[],
+            )
+        ),
+    }
+}
+
+/// The two list-directed lines `do_load1_star` writes before `mesa_error`
+/// for conflicting route flags (`star/job/run_star_support.f90:1630-1659`).
+fn conflict_lines(flags: &str) {
+    println!(" you have both {flags}");
+    println!(" please pick one and try again");
+}

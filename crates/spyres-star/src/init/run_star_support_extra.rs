@@ -404,12 +404,56 @@ pub fn multiply_tolerances_with_factor(
              '{trimmed}' (#169)"
         ))
     })?;
-    model.controls.mesh_delta_coeff *= factor;
-    model.controls.ts_stop.time_delta_coeff *= factor;
-    if let Some(max_mod) = model.controls.max_model_number {
-        let scaled = ((max_mod as f64) / factor / factor) as isize;
-        model.controls.max_model_number = usize::try_from(scaled).ok();
+    // List-directed `write(*,*)` lines (`:3656-3675`).
+    let ld_real = spyres_mtx::fortran_io::list_directed_real;
+    let ld_int = |text: &str, i: i64| {
+        crate::solver::progress::list_text_int(text, i)
+    };
+    for line in [
+        "",
+        "***",
+    ] {
+        println!(" {line}");
     }
+    println!(
+        " MESA_TEST_SUITE_RESOLUTION_FACTOR set to{}",
+        ld_real(factor)
+    );
+    for line in [
+        "***",
+        "Warning: This environment variable is for testing purposes",
+        "          and should be set to 1 during normal MESA use.",
+        "***",
+        "Multiplying mesh_delta_coeff and time_delta_coeff by this factor,",
+        "and max_model_number by its inverse twice:",
+        "",
+    ] {
+        println!(" {line}");
+    }
+    let c = &mut model.controls;
+    println!("    old mesh_delta_coeff = {}", ld_real(c.mesh_delta_coeff));
+    c.mesh_delta_coeff *= factor;
+    println!("    new mesh_delta_coeff = {}", ld_real(c.mesh_delta_coeff));
+    println!(" ");
+    println!(
+        "    old time_delta_coeff = {}",
+        ld_real(c.ts_stop.time_delta_coeff)
+    );
+    c.ts_stop.time_delta_coeff *= factor;
+    println!(
+        "    new time_delta_coeff = {}",
+        ld_real(c.ts_stop.time_delta_coeff)
+    );
+    println!(" ");
+    // `max_model_number` is a default integer, `-1` (no limit) stored as
+    // `None`; the real quotient is truncated toward zero on assignment, and
+    // a result `>= 0` is a limit (`star/private/do_one_utils.f90:798`).
+    let old = c.max_model_number.map_or(-1_i64, |m| m as i64);
+    println!("{}", ld_int("   old max_model_number = ", old));
+    let scaled = (old as f64 / factor / factor) as i64;
+    c.max_model_number = usize::try_from(scaled).ok();
+    println!("{}", ld_int("   new max_model_number = ", scaled));
+    println!(" ");
     Ok(())
 }
 

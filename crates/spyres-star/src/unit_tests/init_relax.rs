@@ -128,3 +128,45 @@ fn test_apply_uniform_rotation_sets_need_to_setvars_and_zeroes_rotmix() {
         .iter()
         .all(|&v| v.to_bits() == 5.0_f64.to_bits()));
 }
+
+#[test]
+fn multiply_tolerances_scales_coeffs_and_truncates_max_model_number() {
+    // `mesh_delta_coeff` and `time_delta_coeff` times the factor,
+    // `max_model_number` divided by it twice and truncated to a default
+    // integer (`star/job/run_star_support.f90:3664-3673`).
+    use crate::init::run_star_support_extra::multiply_tolerances_with_factor;
+    let mut m = crate::state::model::StarModel::new(
+        1,
+        vec![1, 2],
+        crate::controls::StarJobControls::default(),
+        crate::controls::StarControls::default(),
+    );
+    m.controls.mesh_delta_coeff = 1.5;
+    m.controls.ts_stop.time_delta_coeff = 0.5;
+    m.controls.max_model_number = Some(101);
+    multiply_tolerances_with_factor(&mut m, Some("2")).expect("factor");
+    assert_eq!(m.controls.mesh_delta_coeff, 3.0);
+    assert_eq!(m.controls.ts_stop.time_delta_coeff, 1.0);
+    assert_eq!(m.controls.max_model_number, Some(25));
+}
+
+#[test]
+fn multiply_tolerances_turns_no_limit_into_a_zero_limit_above_factor_one() {
+    // The default `-1` becomes `-1/f/f`, which truncates to `0` for `f > 1`:
+    // a limit, since `max_model_number >= 0` stops the run
+    // (`star/private/do_one_utils.f90:798`).
+    use crate::init::run_star_support_extra::multiply_tolerances_with_factor;
+    let mut m = crate::state::model::StarModel::new(
+        1,
+        vec![1, 2],
+        crate::controls::StarJobControls::default(),
+        crate::controls::StarControls::default(),
+    );
+    m.controls.max_model_number = None;
+    multiply_tolerances_with_factor(&mut m, Some("2")).expect("factor");
+    assert_eq!(m.controls.max_model_number, Some(0));
+    let mut n = m.clone();
+    n.controls.max_model_number = None;
+    multiply_tolerances_with_factor(&mut n, Some("0.5")).expect("factor");
+    assert_eq!(n.controls.max_model_number, None);
+}
