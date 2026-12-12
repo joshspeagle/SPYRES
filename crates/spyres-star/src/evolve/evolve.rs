@@ -730,6 +730,64 @@ pub fn star_evolve_step_part2(
     res
 }
 
+/// Result of [`star_evolve_step_once`]: upstream's `keep_going`, `redo` and
+/// `retry` (`star/public/star_lib.f90:541-563`); `terminate` is an `Err`.
+#[derive(Debug)]
+pub enum StarEvolveStepResult {
+    /// `keep_going`: both parts converged.
+    KeepGoing(StarStepConverged),
+    /// `redo`, from `other_before_struct_burn_mix` or
+    /// `other_after_struct_burn_mix` (`star/private/evolve.f90:678-680`).
+    Redo,
+    /// `retry` from either part, with its reason and cause.
+    Retry {
+        /// Diagnostic retry cause string.
+        reason: String,
+        /// Underlying retriable [`StarError`], if any.
+        cause: Option<Box<StarError>>,
+    },
+}
+
+/// `star_evolve_step` (`star/public/star_lib.f90:541-563`): one try of the
+/// step, `star_evolve_step_part1` and then, on `keep_going`,
+/// `star_evolve_step_part2`, with no retry or redo loop (that loop is the
+/// caller's, as in `run_star_support`'s `step_loop`). The remesh and
+/// operator-split arguments are read from the controls as the stage path
+/// reads them; `use_bcyclic` is the default solver path.
+///
+/// # Errors
+/// `terminate`: a non-retriable error of either part.
+pub fn star_evolve_step_once(
+    model: &mut StarModel,
+    first_try: bool,
+    extras: &mut dyn StarExtras,
+) -> Result<StarEvolveStepResult, StarError> {
+    let do_remesh =
+        model.controls.okay_to_remesh && model.controls.mesh_delta_coeff > 0.0;
+    let part1 = match star_evolve_step_part1(model, first_try, true, do_remesh, extras) {
+        Ok(state) => state,
+        Err(e) if e.is_retriable() => {
+            return Ok(StarEvolveStepResult::Retry {
+                reason: e.to_string(),
+                cause: Some(Box::new(e)),
+            })
+        }
+        Err(e) => return Err(e),
+    };
+    let op_split_burn = model.controls.op_split_burn;
+    let out =
+        star_evolve_step_part2(model, part1, first_try, op_split_burn, true, extras)?;
+    if std::mem::take(&mut model.aux.struct_burn_mix_redo) {
+        return Ok(StarEvolveStepResult::Redo);
+    }
+    Ok(match out {
+        StarStepAttemptOutcome::Converged(c) => StarEvolveStepResult::KeepGoing(c),
+        StarStepAttemptOutcome::Retry { reason, cause, .. } => {
+            StarEvolveStepResult::Retry { reason, cause }
+        }
+    })
+}
+
 #[allow(clippy::too_many_lines)]
 fn star_evolve_step_part2_inner(
     model: &mut StarModel,
