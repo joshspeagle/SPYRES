@@ -302,7 +302,7 @@ fn op_split_burn_zones_timed_body(
 
     let ht = crate::micro::micro::builtin_helm_table()?;
     let rate_factors =
-        crate::micro::micro::build_rate_factors(&model.job, &net_info)?;
+        crate::micro::net::current_rate_factors(model, &net_info)?;
     let weak_rate_factor = model.controls.weak_rate_factor;
     let eos_cfg = &model.eos_config;
 

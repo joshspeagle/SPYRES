@@ -67,16 +67,41 @@ fn change_net(
     Ok(())
 }
 
-/// The line written before `star_set_profile_columns` re-reads
-/// `profile_columns_file` after a net change
-/// (`star/job/run_star_support.f90:1823-1824, 1842-1843`). The re-read
-/// itself is not repeated: SPYRES resolves profile column names against the
-/// current species when a profile is written.
-fn echo_profile_columns_read(model: &StarModel) {
+/// `star_set_profile_columns(s% id, s% job% profile_columns_file, .true.,
+/// ierr)` after a net change (`star/job/run_star_support.f90:1824-1827,
+/// 1843-1846`), with the `read` line written before it. The column list is
+/// read again against the new net. With `report = .true.` an item it cannot
+/// recognize is written (`star/private/profile.f90:192-193`) and `ierr = -1`
+/// reaches `before_step_loop`, whose `failed('extend_net', ierr)` writes its
+/// line (`run_star_support.f90:581, 1151-1156`) and stops the step.
+fn reread_profile_columns(
+    model: &StarModel,
+    case_dir: &Path,
+) -> Result<(), StarError> {
     let file = model.job.profile_columns_file.trim_end();
     if !file.is_empty() {
         println!(" read {file}");
     }
+    if let Err(e) =
+        crate::io::profile::columns::resolve_star_profile_columns(
+            model,
+            Some(case_dir),
+        )
+    {
+        let msg = e.to_string();
+        if let Some(rest) =
+            msg.split("failed to recognize item for profile columns: ").nth(1)
+        {
+            let item = rest.split(" (star/").next().unwrap_or(rest);
+            println!(" failed to recognize item for profile columns: {item}");
+            println!(
+                "{}",
+                crate::solver::progress::list_text_int("extend_net ierr", -1)
+            );
+        }
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Extends the network when the evolutionary stage needs it (`extend_net`,
@@ -85,10 +110,9 @@ fn echo_profile_columns_read(model: &StarModel) {
 ///
 /// `s% log_max_temperature` and `s% log_center_density` are the `do_report`
 /// values (`star/private/report.f90:173-174`), evaluated here from the
-/// current model. After a change upstream re-reads `profile_columns_file`
-/// (`star_set_profile_columns`, `run_star_support.f90:1823-1827,1842-1846`);
-/// SPYRES resolves profile column names against the current species when a
-/// profile is written, so the re-read leaves the columns unchanged.
+/// current model. After a change `profile_columns_file` is read again
+/// against the new net (`star_set_profile_columns`,
+/// `run_star_support.f90:1823-1827,1842-1846`).
 ///
 /// # Errors
 /// Propagates [`change_model_network_with_adjust`] errors.
@@ -117,7 +141,7 @@ pub fn extend_net(
         if log_max_temperature > 9.0 || log_center_density > 9.0 {
             let adv = model.job.adv_net.clone();
             change_net(model, &adv, case_dir)?;
-            echo_profile_columns_read(model);
+            reread_profile_columns(model, case_dir)?;
             return Ok(true);
         }
         return Ok(false);
@@ -135,7 +159,7 @@ pub fn extend_net(
         if log_max_temperature > 8.3 || log_center_density > 8.5 {
             let co = model.job.co_net.clone();
             change_net(model, &co, case_dir)?;
-            echo_profile_columns_read(model);
+            reread_profile_columns(model, case_dir)?;
             return Ok(true);
         }
     }

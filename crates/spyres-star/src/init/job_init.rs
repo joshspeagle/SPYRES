@@ -877,6 +877,20 @@ fn init_or_update_model_impl_inner(
         m
     };
 
+    // Every load and build route of `model_builder` calls `set_net` on the
+    // star's net (`star/private/init.f90:954,993`, `read_model.f90:381`,
+    // `init_model.f90:193`, `rsp.f90:83-85`), and `set_net` calls
+    // `set_rate_factors` twice (`star/private/net.f90:670,729`). The restart
+    // route has already run `set_net` (`init.f90:905`, `load_restart_photo`).
+    if !builder_restart {
+        let net_info = crate::micro::micro::get_or_load_net(
+            model.job.net_name.trim(),
+            Some(&bundle.case_dir),
+        )?;
+        crate::micro::net::set_rate_factors(&mut model, &net_info)?;
+        crate::micro::net::set_rate_factors(&mut model, &net_info)?;
+    }
+
     if did_load_saved_model {
         // `if (s% dt_next < 0) s% dt_next = yrs_for_init_timestep(s)*secyer`
         // after `do_read_saved_model` (`star/private/init.f90:932`): a

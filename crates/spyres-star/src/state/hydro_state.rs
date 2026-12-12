@@ -895,6 +895,11 @@ pub struct HydroAuxState {
     /// is unmeasured (`#169`, `#822`, `#991`).
     #[serde(skip)]
     pub burn_zone_mass_non_rsp_computed: bool,
+    /// `s% rate_factors` as `set_rate_factors` stored them at the last
+    /// `set_net`, with the net definition they belong to
+    /// (`star/job/run_star_support.f90:1476-1527`).
+    #[serde(skip)]
+    pub rate_factors: Option<(u64, Vec<f64>)>,
 }
 
 impl HydroAuxState {
@@ -1138,6 +1143,7 @@ impl HydroAuxState {
             planned_mesh: crate::mesh::adjust::PlannedMeshSlot::default(),
             micro_cache: crate::micro::cache::MicrophysicsCache::default(),
             burn_zone_mass_non_rsp_computed: false,
+            rate_factors: None,
         }
     }
 

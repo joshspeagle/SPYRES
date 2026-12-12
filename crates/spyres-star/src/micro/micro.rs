@@ -931,6 +931,10 @@ pub fn set_net(
     model.iso_names = new_iso_names;
     model.net_iso = new_net_iso;
     model.layout = VarLayout::from_controls(new_species, &model.controls);
+    // `s% set_rate_factors` inside `net_tables` (`star/private/net.f90:729`)
+    // and again after `set_chem_names` (`:670`).
+    crate::micro::net::set_rate_factors(model, &net_info)?;
+    crate::micro::net::set_rate_factors(model, &net_info)?;
     // `s% need_to_setvars = .true.` (`star/private/net.f90:687`); the
     // microphysics results cached for the old net are no longer valid.
     model.aux.need_to_setvars = true;
