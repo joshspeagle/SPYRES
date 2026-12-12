@@ -1291,6 +1291,8 @@ pub(crate) fn remesh_split_merge_with(
     // The star's own storage then holds `omega(1:nz)` and, past it, what
     // an earlier larger mesh left (`#796`).
     let nz_start = model.nz;
+    model.aux.remesh_omega_storage.zero_when_allocate =
+        model.controls.mix_wind.zero_when_allocate;
     model
         .aux
         .remesh_omega_storage

@@ -1017,7 +1017,7 @@ fn test_set_hydro_vars_runs_set_qs_after_adjust_mass_and_skips_rsp() {
     );
 
     let mut expected_ref = model.clone();
-    expected_ref.set_qs();
+    expected_ref.set_qs().expect("set_qs");
     expected_ref.set_m_and_dm();
     expected_ref
         .set_m_grav_and_grav()

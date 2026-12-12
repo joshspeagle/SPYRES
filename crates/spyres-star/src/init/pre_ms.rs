@@ -760,14 +760,19 @@ fn build1_pre_ms_model(
 
     let mstar1 = m;
 
-    // `do_normalize_dqs_as_part_of_set_qs = .false.` (not parsed; the
-    // `controls.defaults:8993` default), so `normalize_dqs` then `set_qs`
-    // (`pre_ms_model.f90:645-656`).
-    normalize_dqs_slice(&mut dq).map_err(|err| {
-        StarError::InvalidInput(format!(
-            "normalize_dqs failed in pre ms model: {err}"
-        ))
-    })?;
+    // `normalize_dqs` unless `do_normalize_dqs_as_part_of_set_qs`, then
+    // `set_qs`, which normalizes under that flag
+    // (`pre_ms_model.f90:640-651`, `star/private/star_utils.f90:725-728`).
+    if !ctx.controls.do_normalize_dqs_as_part_of_set_qs {
+        normalize_dqs_slice(&mut dq).map_err(|err| {
+            StarError::InvalidInput(format!(
+                "normalize_dqs failed in pre ms model: {err}"
+            ))
+        })?;
+    }
+    if ctx.controls.do_normalize_dqs_as_part_of_set_qs {
+        normalize_dqs_slice(&mut dq)?;
+    }
     set_qs_slice(&mut q, &dq);
 
     Ok(PreMsBuild {
@@ -812,7 +817,8 @@ pub fn build_pre_ms_model(
 /// `star/private/pre_ms_model.f90:34-288`, and its caller `model_builder`,
 /// `star/private/init.f90:894, 944, 966-1007`).
 ///
-/// The network is `job.net_name`, which already holds `new_net_name` when
+/// The network is `default_net_name`, or `job.net_name`, which holds
+/// `new_net_name`, when
 /// `change_net` or `change_initial_net` is set (`pre_ms_change_net`,
 /// `star/job/run_star_support.f90:1661-1667`); `search_dir` is passed to the
 /// network loader.
@@ -824,7 +830,7 @@ pub fn build_pre_ms_model(
 #[allow(clippy::too_many_lines)]
 pub fn build_pre_ms_model_with_configs(
     mut controls: StarControls,
-    job: StarJobControls,
+    mut job: StarJobControls,
     eos_cfg: EosConfig,
     kap_cfg: KapConfig,
     search_dir: Option<&Path>,
@@ -868,9 +874,19 @@ pub fn build_pre_ms_model_with_configs(
     controls.am_nu_rot_flag = false;
     let ht = crate::micro::micro::builtin_helm_table()?;
 
-    // `set_net(s, s% net_name)` or `do_micro_change_net`
-    // (`init.f90:991-995`), followed by `nvar_hydro > 4` check after
-    // `init.f90:936-937` clears `v_flag` and `u_flag` (`star/private/pre_ms_model.f90:70-74`).
+    // `s% net_name = s% default_net_name` (`init.f90:934`), then
+    // `set_net(s, s% net_name)`, or `do_micro_change_net` on
+    // `new_net_name` under `pre_ms_change_net` (`init.f90:991-995`,
+    // `star/job/run_star_support.f90:1666`), followed by `nvar_hydro > 4`
+    // check after `init.f90:936-937` clears `v_flag` and `u_flag`
+    // (`star/private/pre_ms_model.f90:70-74`).
+    if !(job.change_net || job.change_initial_net) {
+        job.net_name = controls
+            .misc
+            .default_net_name
+            .trim_end_matches(' ')
+            .to_string();
+    }
     let chem_id: Vec<usize> =
         crate::micro::micro::get_or_load_net(&job.net_name, search_dir)
             .inspect_err(|_| println!(" failed in set_net"))?

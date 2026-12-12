@@ -1360,6 +1360,8 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
     // see [`crate::rotation::recycled_omega`].
     let omega_old_prefix: Vec<f64> =
         model.omega.iter().take(nz_old).copied().collect();
+    model.aux.remesh_omega_storage.zero_when_allocate =
+        model.controls.mix_wind.zero_when_allocate;
     let incoming = model
         .aux
         .remesh_omega_storage
@@ -1394,7 +1396,7 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
         .fill(model.controls.mixing_length_alpha);
     model.dq.copy_from_slice(&plan.dq_new);
     fix_tail_dq(&mut model.dq)?;
-    model.set_qs();
+    model.set_qs()?;
     model.set_xqs();
     // Upstream returns `remesh = keep_going` here with `nz`, `dq` and `q`
     // already resized and the variables not yet remapped

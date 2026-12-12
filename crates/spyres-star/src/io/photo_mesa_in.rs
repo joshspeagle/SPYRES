@@ -188,19 +188,16 @@ pub fn read_star_photo(
         m.controls.tau_factor = force_tau;
         write_formats_1("set tau_factor to photo value", m.controls.tau_factor);
     }
-    // `s% Tsurf_factor` is the `&controls` default `1`
-    // (`star/defaults/controls.defaults:4702`); an inlist that sets it is
-    // rejected (`#147`).
-    let tsurf_factor = 1.0_f64;
+    // `star/private/photo_in.f90:101-106`.
     if force_tsurf > 0.0
-        && tsurf_factor != force_tsurf
-        && tsurf_factor != SET_TO_THIS_TSURF_FACTOR
+        && m.controls.misc.tsurf_factor != force_tsurf
+        && m.controls.misc.tsurf_factor != SET_TO_THIS_TSURF_FACTOR
     {
-        return Err(StarError::InvalidInput(format!(
-            "read_star_photo: the photo sets Tsurf_factor to {force_tsurf:e} \
-             (star/private/photo_in.f90:102-106); SPYRES holds Tsurf_factor \
-             at 1 (#147)"
-        )));
+        m.controls.misc.tsurf_factor = force_tsurf;
+        write_formats_1(
+            "set Tsurf_factor to photo value",
+            m.controls.misc.tsurf_factor,
+        );
     }
     if force_opacity > 0.0
         && m.controls.opacity_factor != force_opacity

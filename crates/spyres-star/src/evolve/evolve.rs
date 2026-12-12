@@ -219,7 +219,7 @@ pub fn restore_from_old(model: &mut StarModel) -> Result<(), StarError> {
     model.aux.total_energy = model.aux.step_hist.total_energy_old;
     model.aux.cumulative_energy_error =
         model.aux.step_hist.cumulative_energy_error_old;
-    model.set_qs();
+    model.set_qs()?;
     model.set_xqs();
     model.set_m_and_dm();
     model.pack_xh();
@@ -439,8 +439,9 @@ fn star_evolve_step_part1_inner(
     // first try the binary step loop has run them already, before it resets
     // and remeshes both stars.
     if !first_try || prepare_new_step {
-        do_step_part1_set_qs_m_and_dm(model);
-        if let Err(e) = do_step_part1_rotation(model) {
+        if let Err(e) = do_step_part1_set_qs_m_and_dm(model)
+            .and_then(|()| do_step_part1_rotation(model))
+        {
             set_nonzero_ierr_if_retriable(model, &e);
             return Err(e);
         }
@@ -1377,8 +1378,9 @@ pub(crate) fn star_evolve_step_outcome_checked(
     // `set_qs`, `set_m_and_dm`, `set_dm_bar` and the rotation block of
     // `do_step_part1` (`star/private/evolve.f90:335-353`) for the first try;
     // a redo or retry runs them at the top of the try loop.
-    do_step_part1_set_qs_m_and_dm(model);
-    if let Err(e) = do_step_part1_rotation(model) {
+    if let Err(e) = do_step_part1_set_qs_m_and_dm(model)
+        .and_then(|()| do_step_part1_rotation(model))
+    {
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }
@@ -1562,8 +1564,9 @@ pub(crate) fn star_evolve_step_outcome_checked(
             // `do_evolve_step_part1` and `do_step_part1` entry checks on a
             // redo or retry (`star/private/evolve.f90:57-60, 323-331`).
             do_step_part1_entry_checks(model)?;
-            do_step_part1_set_qs_m_and_dm(model);
-            if let Err(e) = do_step_part1_rotation(model) {
+            if let Err(e) = do_step_part1_set_qs_m_and_dm(model)
+                .and_then(|()| do_step_part1_rotation(model))
+            {
                 set_nonzero_ierr_if_retriable(model, &e);
                 return Err(e);
             }
@@ -2727,8 +2730,9 @@ fn do_evolve_one_step_rsp(
     model.aux.need_to_setvars = true;
     // `reset_starting_vectors` (`star/private/evolve.f90:333`).
     crate::state::star_utils_start::reset_starting_vectors(model);
-    do_step_part1_set_qs_m_and_dm(model);
-    if let Err(e) = do_step_part1_rotation(model) {
+    if let Err(e) = do_step_part1_set_qs_m_and_dm(model)
+        .and_then(|()| do_step_part1_rotation(model))
+    {
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }
@@ -3572,13 +3576,16 @@ pub(crate) fn count_step_part2(model: &mut StarModel, retry: bool) {
 /// from `dq_old`, `M_center_old` and `xmstar_old`
 /// (`star/private/evolve_support.f90:158-159, 192-203`), so the call gives
 /// the same values.
-pub fn do_step_part1_set_qs_m_and_dm(model: &mut StarModel) {
-    model.set_qs();
+pub fn do_step_part1_set_qs_m_and_dm(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    model.set_qs()?;
     for k in 0..model.nz {
         model.m[k] = model.m_center + model.q[k] * model.xmstar;
         model.dm[k] = model.dq[k] * model.xmstar;
     }
     model.set_dm_bar();
+    Ok(())
 }
 
 /// The `restore_mesh_on_retry` rewrite of `prepare_to_retry`
@@ -3642,8 +3649,7 @@ pub fn restore_prev_mesh_dq_on_retry(
     model: &mut StarModel,
 ) -> Result<(), StarError> {
     model.normalize_dqs()?;
-    do_step_part1_set_qs_m_and_dm(model);
-    Ok(())
+    do_step_part1_set_qs_m_and_dm(model)
 }
 
 /// Syncs Step `N`'s `new_generation` (`*_old` generation fields, `generations`,

@@ -880,14 +880,13 @@ pub fn do1_chem_eqns(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
     try_do1_chem_eqns(model, k, sys).expect("do1_chem_eqns");
 }
 
-/// Rejects the switches that `eval_equations` honours and this port does not
-/// (`star/private/hydro_eqns.f90:82-83,141-159`): upstream aborts for
-/// `u_flag` with `use_mass_corrections`, and calls the user hook for
-/// `use_other_momentum_implicit`, which is not ported. `use_other_surface_PT`
-/// (`:785,838`) is honoured: [`crate::hydro::brunt_surf::eval_surf_bc`] calls
-/// the installed `other_surface_PT` hook and [`get_pt_bc_ad`] keeps `T_surf`
-/// at the outer face. `use_other_energy_implicit` is not a parsed control and
-/// is rejected when the inlist is read.
+/// Rejects the switches that `eval_equations` stops on
+/// (`star/private/hydro_eqns.f90:82-83`, `star/private/evolve.f90:328-331`):
+/// `u_flag` with `use_mass_corrections`, and `u_flag` with `v_flag`.
+/// `use_other_surface_PT` (`:785,838`) is honoured:
+/// [`crate::hydro::brunt_surf::eval_surf_bc`] calls the installed
+/// `other_surface_PT` hook and [`get_pt_bc_ad`] keeps `T_surf` at the outer
+/// face.
 fn check_unported_eval_equ_switches(
     model: &StarModel,
 ) -> Result<(), StarError> {
@@ -903,12 +902,42 @@ fn check_unported_eval_equ_switches(
             "must not have both u_flag and v_flag at the same time (star/private/evolve.f90:328-331)",
         )));
     }
-    if c.use_other_momentum_implicit {
-        return Err(StarError::InvalidInput(String::from(
-            "use_other_momentum_implicit is not supported (star/private/hydro_eqns.f90:151-159)",
-        )));
-    }
     Ok(())
+}
+
+/// `call s% other_energy_implicit(s% id, ierr)`
+/// (`star/private/hydro_eqns.f90:141-149`): the installed hook, or upstream's
+/// `default_other_energy_implicit`, which does nothing
+/// (`star/other/other_energy_implicit.f90:30-43`). A failure sets
+/// `retry_message` when it is empty and is returned.
+fn call_other_energy_implicit(model: &mut StarModel) -> Result<(), StarError> {
+    let Some(hook) = model.aux.other_energy_implicit.clone() else {
+        return Ok(());
+    };
+    hook.apply(model).inspect_err(|_| {
+        if model.retry_message.trim().is_empty() {
+            model.retry_message = String::from("other_energy_implicit failed");
+        }
+    })
+}
+
+/// `call s% other_momentum_implicit(s% id, ierr)`
+/// (`star/private/hydro_eqns.f90:151-159`): the installed hook, or upstream's
+/// `default_other_momentum_implicit`, which does nothing
+/// (`star/other/other_momentum_implicit.f90:30-40`). A failure sets
+/// `retry_message` when it is empty and is returned.
+fn call_other_momentum_implicit(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    let Some(hook) = model.aux.other_momentum_implicit.clone() else {
+        return Ok(());
+    };
+    hook.apply(model).inspect_err(|_| {
+        if model.retry_message.trim().is_empty() {
+            model.retry_message =
+                String::from("other_momentum_implicit failed");
+        }
+    })
 }
 
 /// Checks that the start-of-step arrays the equations read for every zone
@@ -1198,7 +1227,17 @@ pub fn eval_henyey_equations_into(
     }
     // `star/private/hydro_eqns.f90:131-137`: revise EOS composition partials
     // for PC/Skye/ideal zones before assembling energy and momentum equations.
-    crate::micro::micro::fix_d_eos_dxa_partials(model)?;
+    if model.controls.misc.fix_d_eos_dxa_partials {
+        crate::micro::micro::fix_d_eos_dxa_partials(model)?;
+    }
+    // `star/private/hydro_eqns.f90:141-149`.
+    if model.controls.misc.use_other_energy_implicit {
+        call_other_energy_implicit(model)?;
+    }
+    // `star/private/hydro_eqns.f90:151-159`.
+    if model.controls.use_other_momentum_implicit {
+        call_other_momentum_implicit(model)?;
+    }
     // `star/private/hydro_eqns.f90:227-230` and
     // `star/private/hydro_energy.f90:394-416`: evaluate `eps_grav` only when
     // the energy equation uses the `eps_grav` form; zero it otherwise.

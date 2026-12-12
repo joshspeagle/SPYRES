@@ -371,6 +371,34 @@ pub trait StarExtras {
         None
     }
 
+    /// Optional `other_gradr_factor` hook installed onto
+    /// `model.aux.other_gradr_factor` (`star/private/hydro_vars.f90:582-585`,
+    /// under `use_other_gradr_factor`).
+    fn other_gradr_factor_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
+    /// Optional `other_energy_implicit` hook installed onto
+    /// `model.aux.other_energy_implicit` (`star/private/hydro_eqns.f90:141-149`,
+    /// under `use_other_energy_implicit`).
+    fn other_energy_implicit_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
+    /// Optional `other_momentum_implicit` hook installed onto
+    /// `model.aux.other_momentum_implicit`
+    /// (`star/private/hydro_eqns.f90:151-159`, under
+    /// `use_other_momentum_implicit`).
+    fn other_momentum_implicit_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
     /// Optional per-cell opacity factor hook installed onto
     /// `model.aux.other_opacity_factor` (`other_opacity_factor`, called from
     /// `star/private/micro.f90:152-156` under `use_other_opacity_factor`).
@@ -562,7 +590,9 @@ pub trait StarExtras {
 }
 
 /// Installs any `other_overshooting_scheme`, `other_adjust_mlt_gradT_fraction`,
-/// `other_cgrav`, `other_alpha_mlt`, `other_screening`, `other_rate_get`,
+/// `other_cgrav`, `other_alpha_mlt`, `other_gradr_factor`,
+/// `other_energy_implicit`, `other_momentum_implicit`, `other_screening`,
+/// `other_rate_get`,
 /// `other_kap_get`,
 /// `other_surface_PT`, `other_mesh_functions`, and
 /// `other_mesh_delta_coeff_factor` handles exposed by `extras` onto
@@ -586,6 +616,15 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     }
     if let Some(handle) = extras.other_alpha_mlt_handle() {
         model.aux.other_alpha_mlt = Some(handle);
+    }
+    if let Some(handle) = extras.other_gradr_factor_handle() {
+        model.aux.other_gradr_factor = Some(handle);
+    }
+    if let Some(handle) = extras.other_energy_implicit_handle() {
+        model.aux.other_energy_implicit = Some(handle);
+    }
+    if let Some(handle) = extras.other_momentum_implicit_handle() {
+        model.aux.other_momentum_implicit = Some(handle);
     }
     if let Some(handle) = extras.other_opacity_factor_handle() {
         model.aux.other_opacity_factor = Some(handle);

@@ -176,7 +176,7 @@ pub fn read_photo_bytes_with_extras<
     model.job = job;
 
     // Restore photo-authoritative state (`star/private/photo_in.f90:71-125, 248-250`).
-    // Note: `j_rot_flag`, `Tsurf_factor`, `set_to_this_Tsurf_factor`, and
+    // Note: `j_rot_flag`, `set_to_this_Tsurf_factor`, and
     // `relax_to_this_opacity_factor` are not wired on `StarControls`/`StarJobControls`
     // (#169), while `force_tsurf_factor` and `force_opacity_factor` are preserved.
     model.controls.initial_z = photo_initial_z;
@@ -196,6 +196,16 @@ pub fn read_photo_bytes_with_extras<
         && model.controls.tau_factor != model.job.set_to_this_tau_factor
     {
         model.controls.tau_factor = model.aux.step_hist.force_tau_factor;
+    }
+    // `star/private/photo_in.f90:101-105`; `set_to_this_Tsurf_factor` is a
+    // refused `&star_job` control (#147) and holds its default `-1`.
+    let force_tsurf = model.aux.step_hist.force_tsurf_factor;
+    if force_tsurf > 0.0
+        && model.controls.misc.tsurf_factor != force_tsurf
+        && model.controls.misc.tsurf_factor
+            != crate::io::model_io::SET_TO_THIS_TSURF_FACTOR
+    {
+        model.controls.misc.tsurf_factor = force_tsurf;
     }
     if model.aux.step_hist.force_opacity_factor > 0.0
         && model.controls.opacity_factor

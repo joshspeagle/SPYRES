@@ -346,7 +346,7 @@ pub fn remesh_for_tdc_pulsations(
         next.t[k] = spyres_math::exp(lnt_new[k]);
     }
     next.xa = xa_new;
-    next.set_qs();
+    next.set_qs()?;
     next.set_m_and_dm();
     next.set_dm_bar();
     next.set_m_grav_and_grav()?;
@@ -427,7 +427,7 @@ pub fn remesh_for_tdc_pulsations(
         let hp = eval_rsp2_hp_face_zone(&next, k);
         next.aux.rsp.hp_face[k] = hp;
     }
-    next.set_qs();
+    next.set_qs()?;
     next.set_m_and_dm();
     next.set_dm_bar();
     set_vars_for_new_step(&mut next)?;

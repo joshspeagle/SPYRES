@@ -150,7 +150,7 @@ pub struct RspConfig {
     #[serde(default)]
     pub trace_rsp_build_model: bool,
     /// `RSP_testing` (`false`, `controls.defaults:3217`): extra checks in
-    /// `STAH` (`rsp_build.f90:707-748`). Not yet accepted from inlists.
+    /// `STAH` (`rsp_build.f90:707-748`).
     #[serde(default)]
     pub testing: bool,
     /// Divisor setting `IBOTOM = nz / nz_div_ibotom` (`30.0`).

@@ -168,19 +168,9 @@ fn test_unknown_section_key_unused_and_removed_aliases_fail_loudly() {
             "save_model_number",
         ),
         (
-            "unused_bad_max_corr_series",
-            "&controls\n  bad_max_correction_series_limit = 5\n/\n",
-            "bad_max_correction_series_limit",
-        ),
-        (
             "unused_neg_mass_frac",
             "&controls\n  neg_mass_fraction_hold = 1.0d-4\n/\n",
             "neg_mass_fraction_hold",
-        ),
-        (
-            "unused_bad_max_corr",
-            "&controls\n  tol_bad_max_correction = 1.0d-2\n/\n",
-            "tol_bad_max_correction",
         ),
     ] {
         let p = tmp.root.join(format!("inlist_{tag}"));
@@ -192,6 +182,21 @@ fn test_unknown_section_key_unused_and_removed_aliases_fail_loudly() {
             "expected '{expected}' in error: {e}"
         );
     }
+
+    // `&controls` keys upstream stores and never reads are accepted, as its
+    // namelist accepts them (`CONTROLS_UNREAD`, #1616).
+    for body in [
+        "&controls\n  bad_max_correction_series_limit = 5\n/\n",
+        "&controls\n  tol_bad_max_correction = 1.0d-2\n/\n",
+    ] {
+        let p = tmp.root.join("inlist_unread_ok");
+        fs::write(&p, body).expect("write");
+        InlistBundle::from_file(&p).expect("unread control is accepted");
+    }
+    let p = tmp.root.join("inlist_unread_bad_type");
+    fs::write(&p, "&controls\n  tol_bad_max_correction = .true.\n/\n")
+        .expect("write");
+    assert!(InlistBundle::from_file(&p).is_err());
 
     for (idx, body) in [
         "&star_job\n  saved_model_name = 'm.mod'\n/\n",

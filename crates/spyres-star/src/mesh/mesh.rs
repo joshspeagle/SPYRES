@@ -138,11 +138,20 @@ impl StarModel {
     /// `star/private/star_utils.f90:712-752`): cumulative from the surface,
     /// `q(1) = 1`, `q(k) = q(k-1) - dq(k-1)`; only if some `q` leaves
     /// `[0, 1]` are they redone as surface-inward and center-outward sums
-    /// meeting at the largest cell. `dq` is not renormalized
-    /// (`do_normalize_dqs_as_part_of_set_qs = .false.`, `#381`).
-    pub fn set_qs(&mut self) {
+    /// meeting at the largest cell. With
+    /// `do_normalize_dqs_as_part_of_set_qs`, `dq` is first renormalized
+    /// (`star/private/star_utils.f90:725-728`); otherwise it is not (`#381`).
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`Self::normalize_dqs`] error for a non-positive `dq`.
+    pub fn set_qs(&mut self) -> Result<(), StarError> {
+        if self.controls.do_normalize_dqs_as_part_of_set_qs {
+            self.normalize_dqs()?;
+        }
         let nz = self.nz;
         set_qs_slice(&mut self.q[..nz], &self.dq[..nz]);
+        Ok(())
     }
 
     /// Computes exterior mass fractions `xq` (`1 - q`) from `dq` (`set_xqs` in
@@ -322,7 +331,7 @@ impl StarModel {
     /// Returns [`StarError::InvalidInput`] if any underlying mesh array is
     /// malformed.
     pub fn sync_mesh_and_pack(&mut self) -> Result<(), StarError> {
-        self.set_qs();
+        self.set_qs()?;
         self.set_xqs();
         self.set_m_and_dm();
         self.pack_xh();

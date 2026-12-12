@@ -164,6 +164,7 @@ impl InlistBundle {
         allow_unsupported_controls: bool,
     ) -> Result<(), StarError> {
         self.populate_star_job()?;
+        self.populate_star_job_misc()?;
         self.populate_eos_kap_with_options(allow_unsupported_controls)?;
         self.populate_colors()?;
         self.populate_controls_physics()?;
@@ -171,6 +172,7 @@ impl InlistBundle {
         self.populate_controls_solver()?;
         self.populate_controls_limits()?;
         self.populate_controls_phase5b()?;
+        self.populate_controls_misc()?;
         if let Some(ctrl) = self.sections.get("controls") {
             crate::controls::diffusion::populate_diffusion_controls(
                 ctrl,
@@ -233,6 +235,7 @@ impl InlistBundle {
         b.populate_controls_solver()?;
         b.populate_controls_limits()?;
         b.populate_controls_phase5b()?;
+        b.populate_controls_misc()?;
         if let Some(ctrl) = b.sections.get("controls") {
             crate::controls::diffusion::populate_diffusion_controls(
                 ctrl,
@@ -1351,6 +1354,12 @@ impl InlistBundle {
                 "T_tau" => AtmOption::TTau,
                 "table" => AtmOption::Table,
                 "irradiated_grey" => AtmOption::IrradiatedGrey,
+                // Trivial atmospheres handled by `get_surf_PT`
+                // (`star/private/hydro_vars.f90:862-950`).
+                "fixed_Teff" => AtmOption::FixedTeff,
+                "fixed_Tsurf" => AtmOption::FixedTsurf,
+                "fixed_Psurf" => AtmOption::FixedPsurf,
+                "fixed_Psurf_and_Tsurf" => AtmOption::FixedPsurfAndTsurf,
                 // Deprecated options such as 'simple_photosphere' stop here (#468).
                 other => {
                     return Err(StarError::InvalidInput(format!(

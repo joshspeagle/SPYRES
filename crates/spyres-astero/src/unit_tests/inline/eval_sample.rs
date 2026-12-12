@@ -424,7 +424,7 @@ fn kjeldsen_pre_have_all_l0_delta_nu_model_regression_snapshot() {
     let dup_pos = [1900.0, 1900.0, 2100.0];
     let ine = [1.0e-7; 3];
     let out_pos = super::eval_l0_surface_stage(
-        &ctrl, &dup_pos, &ine, 135.0, 2500.0, 2600.0, 3078.0, 99.5,
+        false, &ctrl, &dup_pos, &ine, 135.0, 2500.0, 2600.0, 3078.0, 99.5,
     )
     .expect("l0 stage pos");
     assert!(out_pos.mode_match_failed);
@@ -439,7 +439,7 @@ fn kjeldsen_pre_have_all_l0_delta_nu_model_regression_snapshot() {
     // `a_div_r` keeps `-1.0`.
     let dup_mod = [1000.0, 1000.0, 2500.0];
     let out_dup = super::eval_l0_surface_stage(
-        &ctrl, &dup_mod, &ine, 135.0, 2500.0, 2600.0, 3078.0, 99.5,
+        false, &ctrl, &dup_mod, &ine, 135.0, 2500.0, 2600.0, 3078.0, 99.5,
     )
     .expect("l0 stage neg r");
     assert!(out_dup.mode_match_failed);
@@ -456,7 +456,7 @@ fn kjeldsen_pre_have_all_l0_delta_nu_model_regression_snapshot() {
     ctrl.correction_factor = 0.0;
     let ok_mod = [1900.0, 2035.0, 2170.0];
     let out_cf0 = super::eval_l0_surface_stage(
-        &ctrl, &ok_mod, &ine, 135.0, 2500.0, 2600.0, 3078.0, 142.25,
+        false, &ctrl, &ok_mod, &ine, 135.0, 2500.0, 2600.0, 3078.0, 142.25,
     )
     .expect("cf=0 l0 stage");
     assert!(!out_cf0.mode_match_failed);
@@ -562,6 +562,7 @@ fn sample_rejects_bad_seismo_fraction_and_matches_have_all_l0_prev_anchor() {
     l0_ctrl.freq_target[0] = vec![1900.0, 2035.0, 2170.0];
     l0_ctrl.freq_sigma[0] = vec![1.0; 3];
     let ok_tail_dup = super::eval_l0_surface_stage(
+        false,
         &l0_ctrl,
         &[1900.0, 2035.0, 2035.0],
         &[1.0e-7; 3],
@@ -575,6 +576,7 @@ fn sample_rejects_bad_seismo_fraction_and_matches_have_all_l0_prev_anchor() {
     assert!(!ok_tail_dup.mode_match_failed);
 
     let fail_prev_dup = super::eval_l0_surface_stage(
+        false,
         &l0_ctrl,
         &[1900.0, 2035.0, 1900.0],
         &[1.0e-7; 3],

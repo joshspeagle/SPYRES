@@ -128,6 +128,22 @@ pub struct PulseDataHooks<'a> {
     pub other_edit_pulse_data: Option<&'a OtherEditPulseData>,
 }
 
+impl PulseDataHooks<'_> {
+    /// The star's `use_other_*_pulse_data` controls with no hook procedure
+    /// associated, upstream's default (`star/private/init.f90` assigns none),
+    /// so every flag leaves the standard path in place
+    /// (`star/private/pulse.f90:67, 113, 141`).
+    #[must_use]
+    pub fn flags_of(c: &crate::controls::StarControls) -> Self {
+        Self {
+            use_other_export_pulse_data: c.misc.use_other_export_pulse_data,
+            use_other_get_pulse_data: c.misc.use_other_get_pulse_data,
+            use_other_edit_pulse_data: c.misc.use_other_edit_pulse_data,
+            ..Self::default()
+        }
+    }
+}
+
 impl std::fmt::Debug for PulseDataHooks<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PulseDataHooks")
@@ -153,7 +169,7 @@ impl std::fmt::Debug for PulseDataHooks<'_> {
 /// Fetches pulsation arrays (`get_pulse_data`, `star/private/pulse.f90:89-147`)
 /// across all seven MESA formats (`cafein`, `fgong`, `osc`, `gyre`, `gsm`,
 /// `saio`, `gr1d`, case-insensitive) with no user hooks installed
-/// ([`get_pulse_data_with_hooks`] with [`PulseDataHooks::default`]).
+/// ([`get_pulse_data_with_hooks`] with [`PulseDataHooks::flags_of`]).
 ///
 /// # Errors
 /// As [`get_pulse_data_with_hooks`].
@@ -170,7 +186,7 @@ pub fn get_pulse_data(
         add_center_point,
         keep_surface_point,
         add_atmosphere,
-        &PulseDataHooks::default(),
+        &PulseDataHooks::flags_of(&model.controls),
     )
 }
 
@@ -329,13 +345,10 @@ pub fn write_pulse_data(
         ("cafein", PulseDataset::Cafein { global, point }) => {
             Ok(PulseSerialized::Text(write_cafein_data(global, point)))
         }
-        ("fgong", PulseDataset::Fgong { global, point }) => write_fgong_data(
-            global,
-            point,
-            &default_fgong_header(),
-            c.fgong_ivers,
-        )
-        .map(PulseSerialized::Text),
+        ("fgong", PulseDataset::Fgong { global, point }) => {
+            write_fgong_data(global, point, &fgong_header_of(c), c.fgong_ivers)
+                .map(PulseSerialized::Text)
+        }
         ("osc", PulseDataset::Osc { global, point }) => write_osc_data(
             global,
             point,
@@ -383,7 +396,7 @@ pub fn write_pulse_data(
 /// Writes pulsation data for `data_format` to `filename`
 /// (`export_pulse_data`, `star/private/pulse.f90:42-86`) with no user hooks
 /// installed ([`export_pulse_data_with_hooks`] with
-/// [`PulseDataHooks::default`]).
+/// [`PulseDataHooks::flags_of`]).
 ///
 /// # Errors
 /// As [`export_pulse_data_with_hooks`].
@@ -402,7 +415,7 @@ pub fn export_pulse_data(
         add_center_point,
         keep_surface_point,
         add_atmosphere,
-        &PulseDataHooks::default(),
+        &PulseDataHooks::flags_of(&model.controls),
     )
 }
 
@@ -496,6 +509,14 @@ pub fn export_pulse_data_text(
 
 /// `version_number` of MESA 26.4.1 (`$MESA_DIR/data/version_number`).
 pub const MESA_VERSION_NUMBER: &str = "r26.4.1";
+
+/// The four `fgong_header` lines the star holds
+/// (`star/private/pulse_fgong.f90:691-693`).
+fn fgong_header_of(c: &crate::controls::StarControls) -> [String; 4] {
+    std::array::from_fn(|i| {
+        c.misc.fgong_header.get(i).cloned().unwrap_or_default()
+    })
+}
 
 /// `fgong_header` defaults (`star/defaults/controls.defaults:655-658`).
 #[must_use]

@@ -94,8 +94,10 @@ pub fn do_remove_center(
     // `dq` is normalized exactly once before `q` is set: here unless
     // `do_normalize_dqs_as_part_of_set_qs` (`remove_shells.f90:682-688`), else
     // at the start of `set_qs` (`star_utils.f90:725-728`).
-    model.normalize_dqs()?;
-    model.set_qs();
+    if !model.controls.do_normalize_dqs_as_part_of_set_qs {
+        model.normalize_dqs()?;
+    }
+    model.set_qs()?;
     model.generations = 1;
 
     // `prune_star_info_arrays` (`remove_shells.f90:693`).

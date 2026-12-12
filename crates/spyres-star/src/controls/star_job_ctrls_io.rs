@@ -316,14 +316,6 @@ pub(super) fn copy_vec_padded<T: Clone>(
 /// [`StarJobControls`] or [`Rsp2Controls`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct StarJobUnwiredState {
-    /// MESA `&star_job` field `eosDT_cache_dir` (`star_job_controls.inc:5`).
-    pub eosdt_cache_dir: String,
-    /// MESA `&star_job` field `ionization_cache_dir` (`star_job_controls.inc:5`).
-    pub ionization_cache_dir: String,
-    /// MESA `&star_job` field `kap_cache_dir` (`star_job_controls.inc:5`).
-    pub kap_cache_dir: String,
-    /// MESA `&star_job` field `rates_cache_dir` (`star_job_controls.inc:5`).
-    pub rates_cache_dir: String,
     /// MESA `&star_job` field `pause_before_terminate` (`star_job_controls.inc:11`).
     pub pause_before_terminate: bool,
     /// MESA `&star_job` field `show_log_description_at_start` (`star_job_controls.inc:15`).
@@ -348,24 +340,10 @@ pub struct StarJobUnwiredState {
     pub clear_pgstar_history: bool,
     /// MESA `&star_job` field `save_pgstar_files_when_terminate` (`star_job_controls.inc:22`).
     pub save_pgstar_files_when_terminate: bool,
-    /// MESA `&star_job` field `load_saved_photo` (`star_job_controls.inc:16`).
-    pub load_saved_photo: bool,
-    /// MESA `&star_job` field `saved_photo_name` (`star_job_controls.inc:17`).
-    pub saved_photo_name: String,
     /// MESA `&star_job` field `show_retry_counts_when_terminate` (`star_job_controls.inc:30`).
     pub show_retry_counts_when_terminate: bool,
     /// MESA `&star_job` field `show_timestep_limit_counts_when_terminate` (`star_job_controls.inc:30`).
     pub show_timestep_limit_counts_when_terminate: bool,
-    /// MESA `&star_job` field `save_star_job_namelist` (`star_job_controls.inc:51`).
-    pub save_star_job_namelist: bool,
-    /// MESA `&star_job` field `star_job_namelist_name` (`star_data/private/star_job_controls.inc:52`).
-    pub star_job_namelist_name: String,
-    /// MESA `&star_job` field `create_merger_model` (`star_job_controls.inc:23`).
-    pub create_merger_model: bool,
-    /// MESA `&star_job` field `saved_model_for_merger_1` (`star_job_controls.inc:24`).
-    pub saved_model_for_merger_1: String,
-    /// MESA `&star_job` field `saved_model_for_merger_2` (`star_job_controls.inc:25`).
-    pub saved_model_for_merger_2: String,
     /// MESA `&star_job` field `set_max_dt_to_frac_lifetime` (`star_job_controls.inc:59`).
     pub set_max_dt_to_frac_lifetime: bool,
     /// MESA `&star_job` field `max_frac_of_lifetime_per_step` (`star_job_controls.inc:60`).
@@ -436,24 +414,12 @@ pub struct StarJobUnwiredState {
     pub t9_weaklib_full_on_hi_z: f64,
     /// MESA `&star_job` field `report_retries` (`star_job_controls.inc:331`).
     pub report_retries: bool,
-    /// MESA `&star_job` field `net_reaction_filename` (`star_job_controls.inc:333`).
-    pub net_reaction_filename: String,
-    /// MESA `&star_job` field `jina_reaclib_filename` (`star_job_controls.inc:333`).
-    pub jina_reaclib_filename: String,
-    /// MESA `&star_job` field `jina_reaclib_min_T9` (`star_job_controls.inc:334`).
-    pub jina_reaclib_min_t9: f64,
     /// MESA `&star_job` field `read_extra_star_job_inlist` (`star_job_controls.inc:338`).
     pub read_extra_star_job_inlist: Vec<bool>,
     /// MESA `&star_job` field `extra_star_job_inlist_name` (`star_job_controls.inc:339`).
     pub extra_star_job_inlist_name: Vec<String>,
     /// MESA `&star_job` field `do_special_test` (`star_job_controls.inc:361`).
     pub do_special_test: bool,
-    /// MESA `&star_job` field `chem_isotopes_filename` (`star_job_controls.inc:345`).
-    pub chem_isotopes_filename: String,
-    /// MESA `&star_job` field `ionization_file_prefix` (`star_job_controls.inc:347`).
-    pub ionization_file_prefix: String,
-    /// MESA `&star_job` field `ionization_Z1_suffix` (`star_job_controls.inc:347`).
-    pub ionization_z1_suffix: String,
     /// MESA `&star_job` field `extras_lipar` (`star_job_controls.inc:349`).
     pub extras_lipar: i64,
     /// MESA `&star_job` field `extras_lrpar` (`star_job_controls.inc:349`).
@@ -481,10 +447,6 @@ pub struct StarJobUnwiredState {
 impl Default for StarJobUnwiredState {
     fn default() -> Self {
         Self {
-            eosdt_cache_dir: String::new(),
-            ionization_cache_dir: String::new(),
-            kap_cache_dir: String::new(),
-            rates_cache_dir: String::new(),
             pause_before_terminate: false,
             show_log_description_at_start: true,
             list_net_reactions: false,
@@ -497,15 +459,8 @@ impl Default for StarJobUnwiredState {
             clear_initial_pgstar_history: true,
             clear_pgstar_history: false,
             save_pgstar_files_when_terminate: false,
-            load_saved_photo: false,
-            saved_photo_name: String::from("undefined"),
             show_retry_counts_when_terminate: true,
             show_timestep_limit_counts_when_terminate: true,
-            save_star_job_namelist: false,
-            star_job_namelist_name: String::new(),
-            create_merger_model: false,
-            saved_model_for_merger_1: String::from("undefined"),
-            saved_model_for_merger_2: String::from("undefined"),
             set_max_dt_to_frac_lifetime: false,
             max_frac_of_lifetime_per_step: -1.0,
             remove_fe_core: false,
@@ -541,15 +496,9 @@ impl Default for StarJobUnwiredState {
             t9_weaklib_full_off_hi_z: 0.063e0,
             t9_weaklib_full_on_hi_z: 0.073e0,
             report_retries: false,
-            net_reaction_filename: String::from("reactions.list"),
-            jina_reaclib_filename: String::new(),
-            jina_reaclib_min_t9: -1.0,
             read_extra_star_job_inlist: vec![false; 5],
             extra_star_job_inlist_name: vec![String::from("undefined"); 5],
             do_special_test: false,
-            chem_isotopes_filename: String::from("isotopes.data"),
-            ionization_file_prefix: String::from("ion"),
-            ionization_z1_suffix: String::new(),
             extras_lipar: 0,
             extras_lrpar: 0,
             extras_lcpar: 0,
@@ -1982,11 +1931,11 @@ pub fn set_star_job_controls_for_writing(
     nml: &mut StarJobNamelistBuffer,
 ) {
     nml.mesa_dir.clone_from(&job.mesa_dir); // star_job_ctrls_io.f90:1167
-    nml.eosdt_cache_dir.clone_from(&unwired.eosdt_cache_dir); // star_job_ctrls_io.f90:1168
+    nml.eosdt_cache_dir.clone_from(&job.misc.eosdt_cache_dir); // star_job_ctrls_io.f90:1168
     nml.ionization_cache_dir
-        .clone_from(&unwired.ionization_cache_dir); // star_job_ctrls_io.f90:1169
-    nml.kap_cache_dir.clone_from(&unwired.kap_cache_dir); // star_job_ctrls_io.f90:1170
-    nml.rates_cache_dir.clone_from(&unwired.rates_cache_dir); // star_job_ctrls_io.f90:1171
+        .clone_from(&job.misc.ionization_cache_dir); // star_job_ctrls_io.f90:1169
+    nml.kap_cache_dir.clone_from(&job.misc.kap_cache_dir); // star_job_ctrls_io.f90:1170
+    nml.rates_cache_dir.clone_from(&job.misc.rates_cache_dir); // star_job_ctrls_io.f90:1171
     nml.pause_before_terminate = unwired.pause_before_terminate; // star_job_ctrls_io.f90:1172
     nml.profile_columns_file
         .clone_from(&job.profile_columns_file); // star_job_ctrls_io.f90:1173
@@ -2007,8 +1956,8 @@ pub fn set_star_job_controls_for_writing(
     nml.save_pgstar_files_when_terminate =
         unwired.save_pgstar_files_when_terminate; // star_job_ctrls_io.f90:1186
     nml.save_photo_when_terminate = job.save_photo_when_terminate; // star_job_ctrls_io.f90:1187
-    nml.load_saved_photo = unwired.load_saved_photo; // star_job_ctrls_io.f90:1188
-    nml.saved_photo_name.clone_from(&unwired.saved_photo_name); // star_job_ctrls_io.f90:1189
+    nml.load_saved_photo = job.misc.load_saved_photo; // star_job_ctrls_io.f90:1188
+    nml.saved_photo_name.clone_from(&job.misc.saved_photo_name); // star_job_ctrls_io.f90:1189
     nml.save_photo_filename.clone_from(&job.save_photo_filename); // star_job_ctrls_io.f90:1190
     nml.save_photo_number = job.save_photo_number as i64; // star_job_ctrls_io.f90:1191
     nml.write_profile_when_terminate = job.write_profile_when_terminate; // star_job_ctrls_io.f90:1192
@@ -2054,18 +2003,18 @@ pub fn set_star_job_controls_for_writing(
     nml.max_tries_for_create_initial_model =
         job.max_tries_for_create_initial_model as i64; // star_job_ctrls_io.f90:1218
     nml.initial_model_eps = job.initial_model_eps; // star_job_ctrls_io.f90:1220
-    nml.save_star_job_namelist = unwired.save_star_job_namelist; // star_job_ctrls_io.f90:1221
+    nml.save_star_job_namelist = job.misc.save_star_job_namelist; // star_job_ctrls_io.f90:1221
     nml.star_job_namelist_name
-        .clone_from(&unwired.star_job_namelist_name); // star_job_ctrls_io.f90:1222
+        .clone_from(&job.misc.star_job_namelist_name); // star_job_ctrls_io.f90:1222
     nml.echo_at_start.clone_from(&job.echo_at_start); // star_job_ctrls_io.f90:1223
     nml.echo_at_end.clone_from(&job.echo_at_end); // star_job_ctrls_io.f90:1224
     nml.load_saved_model = job.load_saved_model; // star_job_ctrls_io.f90:1225
     nml.load_model_filename.clone_from(&job.saved_model_name); // star_job_ctrls_io.f90:1226
-    nml.create_merger_model = unwired.create_merger_model; // star_job_ctrls_io.f90:1227
+    nml.create_merger_model = job.misc.create_merger_model; // star_job_ctrls_io.f90:1227
     nml.saved_model_for_merger_1
-        .clone_from(&unwired.saved_model_for_merger_1); // star_job_ctrls_io.f90:1228
+        .clone_from(&job.misc.saved_model_for_merger_1); // star_job_ctrls_io.f90:1228
     nml.saved_model_for_merger_2
-        .clone_from(&unwired.saved_model_for_merger_2); // star_job_ctrls_io.f90:1229
+        .clone_from(&job.misc.saved_model_for_merger_2); // star_job_ctrls_io.f90:1229
     nml.set_max_dt_to_frac_lifetime = unwired.set_max_dt_to_frac_lifetime; // star_job_ctrls_io.f90:1230
     nml.max_frac_of_lifetime_per_step = unwired.max_frac_of_lifetime_per_step; // star_job_ctrls_io.f90:1231
     nml.astero_just_call_my_extras_check_model =
@@ -2508,10 +2457,10 @@ pub fn set_star_job_controls_for_writing(
     nml.profile_model_number = job.profile_model_number; // star_job_ctrls_io.f90:1613
     nml.report_retries = unwired.report_retries; // star_job_ctrls_io.f90:1614
     nml.net_reaction_filename
-        .clone_from(&unwired.net_reaction_filename); // star_job_ctrls_io.f90:1616
+        .clone_from(&job.misc.net_reaction_filename); // star_job_ctrls_io.f90:1616
     nml.jina_reaclib_filename
-        .clone_from(&unwired.jina_reaclib_filename); // star_job_ctrls_io.f90:1617
-    nml.jina_reaclib_min_t9 = unwired.jina_reaclib_min_t9; // star_job_ctrls_io.f90:1618
+        .clone_from(&job.misc.jina_reaclib_filename); // star_job_ctrls_io.f90:1617
+    nml.jina_reaclib_min_t9 = job.misc.jina_reaclib_min_t9; // star_job_ctrls_io.f90:1618
     nml.rate_tables_dir.clone_from(&job.rate_tables_dir); // star_job_ctrls_io.f90:1619
     nml.rate_cache_suffix.clone_from(&job.rate_cache_suffix); // star_job_ctrls_io.f90:1620
     nml.read_extra_star_job_inlist
@@ -2539,11 +2488,11 @@ pub fn set_star_job_controls_for_writing(
     nml.save_pulse_data_filename
         .clone_from(&job.save_pulse_data_filename); // star_job_ctrls_io.f90:1641
     nml.chem_isotopes_filename
-        .clone_from(&unwired.chem_isotopes_filename); // star_job_ctrls_io.f90:1643
+        .clone_from(&job.misc.chem_isotopes_filename); // star_job_ctrls_io.f90:1643
     nml.ionization_file_prefix
-        .clone_from(&unwired.ionization_file_prefix); // star_job_ctrls_io.f90:1644
+        .clone_from(&job.misc.ionization_file_prefix); // star_job_ctrls_io.f90:1644
     nml.ionization_z1_suffix
-        .clone_from(&unwired.ionization_z1_suffix); // star_job_ctrls_io.f90:1645
+        .clone_from(&job.misc.ionization_z1_suffix); // star_job_ctrls_io.f90:1645
     nml.extras_lipar = unwired.extras_lipar; // star_job_ctrls_io.f90:1646
     nml.extras_lrpar = unwired.extras_lrpar; // star_job_ctrls_io.f90:1647
     nml.extras_lcpar = unwired.extras_lcpar; // star_job_ctrls_io.f90:1648
@@ -4836,7 +4785,7 @@ pub fn get_star_job(
     scan_namelist_control(&formatted, name)
 }
 
-fn apply_star_job_assignment(
+pub(crate) fn apply_star_job_assignment(
     job: &mut StarJobControls,
     rsp2: &mut Rsp2Controls,
     unwired: &mut StarJobUnwiredState,
@@ -4855,25 +4804,25 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.eosdt_cache_dir.clone_from(&val);
-            unwired.eosdt_cache_dir = val;
+            job.misc.eosdt_cache_dir = val;
         }
         "ionization_cache_dir" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.ionization_cache_dir.clone_from(&val);
-            unwired.ionization_cache_dir = val;
+            job.misc.ionization_cache_dir = val;
         }
         "kap_cache_dir" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.kap_cache_dir.clone_from(&val);
-            unwired.kap_cache_dir = val;
+            job.misc.kap_cache_dir = val;
         }
         "rates_cache_dir" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.rates_cache_dir.clone_from(&val);
-            unwired.rates_cache_dir = val;
+            job.misc.rates_cache_dir = val;
         }
         "pause_before_terminate" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -4975,13 +4924,13 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.load_saved_photo = val;
-            unwired.load_saved_photo = val;
+            job.misc.load_saved_photo = val;
         }
         "saved_photo_name" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.saved_photo_name.clone_from(&val);
-            unwired.saved_photo_name = val;
+            job.misc.saved_photo_name = val;
         }
         "save_photo_filename" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -5161,13 +5110,13 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.save_star_job_namelist = val;
-            unwired.save_star_job_namelist = val;
+            job.misc.save_star_job_namelist = val;
         }
         "star_job_namelist_name" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.star_job_namelist_name.clone_from(&val);
-            unwired.star_job_namelist_name = val;
+            job.misc.star_job_namelist_name = val;
         }
         "echo_at_start" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -5197,19 +5146,19 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.create_merger_model = val;
-            unwired.create_merger_model = val;
+            job.misc.create_merger_model = val;
         }
         "saved_model_for_merger_1" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.saved_model_for_merger_1.clone_from(&val);
-            unwired.saved_model_for_merger_1 = val;
+            job.misc.saved_model_for_merger_1 = val;
         }
         "saved_model_for_merger_2" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.saved_model_for_merger_2.clone_from(&val);
-            unwired.saved_model_for_merger_2 = val;
+            job.misc.saved_model_for_merger_2 = val;
         }
         "set_max_dt_to_frac_lifetime" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7343,19 +7292,19 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.net_reaction_filename.clone_from(&val);
-            unwired.net_reaction_filename = val;
+            job.misc.net_reaction_filename = val;
         }
         "jina_reaclib_filename" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.jina_reaclib_filename.clone_from(&val);
-            unwired.jina_reaclib_filename = val;
+            job.misc.jina_reaclib_filename = val;
         }
         "jina_reaclib_min_t9" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.jina_reaclib_min_t9 = val;
-            unwired.jina_reaclib_min_t9 = val;
+            job.misc.jina_reaclib_min_t9 = val;
         }
         "rate_tables_dir" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7491,19 +7440,19 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.chem_isotopes_filename.clone_from(&val);
-            unwired.chem_isotopes_filename = val;
+            job.misc.chem_isotopes_filename = val;
         }
         "ionization_file_prefix" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.ionization_file_prefix.clone_from(&val);
-            unwired.ionization_file_prefix = val;
+            job.misc.ionization_file_prefix = val;
         }
         "ionization_z1_suffix" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.ionization_z1_suffix.clone_from(&val);
-            unwired.ionization_z1_suffix = val;
+            job.misc.ionization_z1_suffix = val;
         }
         "extras_lipar" => {
             reject_scalar_subscript(assign, "star_job")?;

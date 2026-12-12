@@ -532,11 +532,8 @@ pub fn write_mod_string(model: &StarModel) -> Result<String, StarError> {
             )
         });
     let sh = &model.aux.step_hist;
-    let tsurf_factor = if sh.force_tsurf_factor > 0.0 {
-        sh.force_tsurf_factor
-    } else {
-        1.0
-    };
+    // `s% Tsurf_factor` (`star/private/write_model.f90:153-155`).
+    let tsurf_factor = c.misc.tsurf_factor;
     let data = ModWriteData {
         version_number: MESA_REF_VERSION_NUMBER,
         star_mass: model.mstar / MSUN,
@@ -1141,17 +1138,14 @@ pub fn read_mod_str_with_dir(
         controls.tau_factor = props.tau_factor;
         force_tau_factor = props.tau_factor;
     }
-    // `s% Tsurf_factor` while the model is read: `SPYRES` carries
-    // `Tsurf_factor` only as `force_tsurf_factor` (`0` on a fresh star,
-    // `star/private/init.f90:511`), and the `&controls` value is its default
-    // `1` (`star/defaults/controls.defaults:4702`; an inlist that sets it is
-    // rejected, `#147`).
-    let s_tsurf_factor = 1.0_f64;
+    // `star/private/read_model.f90:317-325`, with the WARNING lines.
     let mut force_tsurf_factor = 0.0_f64;
-    if (props.tsurf_factor - s_tsurf_factor).abs() > props.tsurf_factor * 1.0e-9
-        && s_tsurf_factor != SET_TO_THIS_TSURF_FACTOR
+    if (props.tsurf_factor - controls.misc.tsurf_factor).abs()
+        > props.tsurf_factor * 1.0e-9
+        && controls.misc.tsurf_factor != SET_TO_THIS_TSURF_FACTOR
     {
         write_saved_factor_warning("Tsurf_factor", props.tsurf_factor);
+        controls.misc.tsurf_factor = props.tsurf_factor;
         force_tsurf_factor = props.tsurf_factor;
     }
     let mut force_opacity_factor = 0.0_f64;
@@ -1339,7 +1333,7 @@ pub fn read_mod_str_with_dir(
             model.dq.clone_from(&saved_dq);
             model.dq_old = saved_dq;
         }
-        model.set_qs();
+        model.set_qs()?;
         model.set_xqs();
         model.set_m_and_dm();
         model.pack_xh();
@@ -1354,7 +1348,7 @@ pub fn read_mod_str_with_dir(
         if (saved_dq.iter().sum::<f64>() - 1.0).abs() <= 1.0e-12 {
             model.dq.clone_from(&saved_dq);
             model.dq_old = saved_dq;
-            model.set_qs();
+            model.set_qs()?;
             model.set_xqs();
             model.set_m_and_dm();
             model.set_m_grav_and_grav()?;

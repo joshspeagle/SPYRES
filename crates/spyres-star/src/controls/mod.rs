@@ -10,12 +10,14 @@ mod defaults;
 pub mod diffusion;
 pub mod error_layout;
 pub(crate) mod job_rotation;
+pub mod misc;
 pub mod mix_wind;
 pub mod op_mono;
 pub mod output;
 pub mod read_controls;
 pub mod star_job;
 pub mod star_job_ctrls_io;
+pub mod star_job_misc;
 pub mod timestep_stop;
 
 use spyres_rates::ScreeningMode;
@@ -1091,6 +1093,9 @@ pub struct StarControls {
     pub ts_stop: crate::controls::timestep_stop::TimestepStopControls,
     /// History, radial profile, and report-averaging output controls (`controls.defaults:216-857`).
     pub output: crate::controls::output::OutputControls,
+    /// `&controls` keys wired by the controls-reader sweep (`#1616`).
+    #[serde(default)]
+    pub misc: crate::controls::misc::MiscControls,
     /// Element diffusion and white-dwarf phase separation controls (`controls.defaults:6880-7650`).
     pub diffusion: crate::controls::diffusion::DiffusionControls,
     /// OP monochromatic opacity controls (`controls.defaults:7666-7817`).

@@ -146,7 +146,32 @@ pub fn try_do1_riemann_momentum_eqn(
         sum_ad =
             sum_ad + crate::hydro::tdc_hydro::compute_tdc_uq_dm_cell(model, k);
     }
-    let dudt_expected = sum_ad / dm_k;
+    let mut dudt_expected = sum_ad / dm_k;
+
+    // Drag (`star/private/hydro_riemann.f90:139-157`): `s% u(k)` and
+    // `s% r(k)` are plain reals, so the term changes the value only.
+    let misc = &model.controls.misc;
+    let mut drag_factor = misc.v_drag_factor;
+    let v_drag = misc.v_drag;
+    let drag_fraction = if model.q[k] < misc.q_for_v_drag_full_off {
+        0.0
+    } else if model.q[k] > misc.q_for_v_drag_full_on {
+        1.0
+    } else {
+        (model.q[k] - misc.q_for_v_drag_full_off)
+            / (misc.q_for_v_drag_full_on - misc.q_for_v_drag_full_off)
+    };
+    drag_factor *= drag_fraction;
+    if drag_factor > 0.0 {
+        let u_k = model.u[k];
+        if u_k > v_drag {
+            dudt_expected = dudt_expected
+                - drag_factor * spyres_math::pow2(u_k - v_drag) / model.r[k];
+        } else if u_k < -v_drag {
+            dudt_expected = dudt_expected
+                + drag_factor * spyres_math::pow2(u_k + v_drag) / model.r[k];
+        }
+    }
 
     let u_start_k = model.u_start[k];
     // `dudt_actual_ad%val = s% dxh_u(k)/dt`,

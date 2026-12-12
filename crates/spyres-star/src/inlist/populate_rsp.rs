@@ -179,6 +179,7 @@ pub(crate) fn populate_rsp_inlist(
             &mut r.report_undercorrections,
         ),
         ("rsp_trace_rsp_build_model", &mut r.trace_rsp_build_model),
+        ("rsp_testing", &mut r.testing),
     ] {
         ctrl.try_bool_into("controls", dst, k)?;
     }

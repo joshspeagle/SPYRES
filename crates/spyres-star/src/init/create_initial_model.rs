@@ -33,12 +33,6 @@ use crate::state::model::StarModel;
 /// integration grids.
 const NZMAX: usize = 100_000;
 
-/// Upstream `default_net_name` control default
-/// (`star/defaults/controls.defaults:6759`), which `model_builder` installs
-/// as `s% net_name` before building (`star/private/init.f90:933`). The control
-/// itself is not parsed, so an inlist that sets it is rejected as unsupported.
-const DEFAULT_NET_NAME: &str = "basic.net";
-
 /// Composition and microphysics shared by every integration
 /// (the module variables of `create_initial_model.f90:32-39`).
 struct BuildCtx<'a> {
@@ -340,7 +334,7 @@ pub fn build_initial_model(
 /// When `job.change_net` is enabled, loads `job.new_net_name`
 /// (`do_micro_change_net` in `init.f90:950-955` and
 /// `initial_model_change_net` in `run_star_support.f90:1695`); otherwise loads
-/// `default_net_name` (`basic.net`, `init.f90:933`). Sets
+/// `controls.misc.default_net_name` (`init.f90:934`). Sets
 /// `model.job.net_name` to the loaded network name.
 ///
 /// # Errors
@@ -370,14 +364,14 @@ pub fn build_initial_model_with_configs(
     // `model_builder` calls `do_micro_change_net` instead of `set_net` when
     // `initial_model_change_net` is set (`init.f90:950-955`,
     // `run_star_support.f90:1695`).
-    // `s% net_name = s% default_net_name` (`init.f90:933`) is the net unless
+    // `s% net_name = s% default_net_name` (`init.f90:934`) is the net unless
     // `initial_model_change_net` (`change_net .or. change_initial_net` for a
     // non-restart, `star/job/run_star_support.f90:1695`) selects
     // `new_net_name` (`init.f90:950-952`).
     let net_name = if job.change_net || job.change_initial_net {
         job.new_net_name.trim_end_matches(' ')
     } else {
-        DEFAULT_NET_NAME
+        controls.misc.default_net_name.trim_end_matches(' ')
     };
     // `write(*,*) 'failed in set_net'` (`init.f90:956-959`).
     let net = get_or_load_net(net_name, search_dir)

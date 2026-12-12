@@ -711,9 +711,9 @@ fn remap_xa_for_network(
     mlt_d: &[f64],
     initial_z: f64,
     adjust_abundances_for_new_isos: bool,
+    lgt_lo: f64,
+    lgt_hi: f64,
 ) -> Result<Vec<f64>, StarError> {
-    const LGT_LO: f64 = 5.2;
-    const LGT_HI: f64 = 5.5;
     const MAX_SUM_ABS: f64 = 10.0;
     const XSUM_TOL: f64 = 1.0e-2;
     const TINY_X: f64 = 1.0e-99;
@@ -741,12 +741,12 @@ fn remap_xa_for_network(
             } else if new_z[j] > 5 {
                 let xsol = spyres_chem::chem_xsol(&new_iso_names[j]);
                 new_row[j] = zfrac * xsol;
-            } else if lg_t >= LGT_HI {
+            } else if lg_t >= lgt_hi {
                 new_row[j] = 0.0;
             } else {
                 let xsol = spyres_chem::chem_xsol(&new_iso_names[j]);
-                if lg_t > LGT_LO {
-                    let phase = (lg_t - LGT_LO) / (LGT_HI - LGT_LO);
+                if lg_t > lgt_lo {
+                    let phase = (lg_t - lgt_lo) / (lgt_hi - lgt_lo);
                     new_row[j] =
                         (xsol * 0.5) * (1.0 + spyres_math::cospi(phase));
                 } else {
@@ -1065,6 +1065,8 @@ pub fn change_model_network_with_adjust(
             &model.mlt_d,
             model.controls.initial_z,
             adjust_abundances_for_new_isos,
+            model.controls.misc.lgt_lo_for_set_new_abundances,
+            model.controls.misc.lgt_hi_for_set_new_abundances,
         )
     };
     let new_xa = remap(nz, &model.xa)?;

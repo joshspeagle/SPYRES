@@ -2244,7 +2244,7 @@ pub(crate) fn set_hydro_vars_with_skips(
     // `eval_or_restore` invokes `set_m_and_dm` and `set_m_grav_and_grav`
     // (critical after `do_adjust_mass` sets `q = 1 - sumdq`).
     if model.nz > 0 && !model.controls.rsp_flag {
-        model.set_qs();
+        model.set_qs()?;
     }
     if skips.reset_starting_vectors {
         fill_reset_starting_vectors(model);
@@ -2369,7 +2369,15 @@ pub(crate) fn set_hydro_vars_with_skips(
                 }
             }
         }
-        if model.controls.mix_wind.use_t_tau_gradr_factor {
+        // `star/private/hydro_vars.f90:582-600`.
+        if model.controls.misc.use_other_gradr_factor {
+            match model.aux.other_gradr_factor.clone() {
+                Some(hook) => hook.apply(model)?,
+                // `null_other_gradr_factor`
+                // (`star/other/other_gradr_factor.f90:30-42`).
+                None => model.aux.mixing.gradr_factor[..nz].fill(1.0),
+            }
+        } else if model.controls.mix_wind.use_t_tau_gradr_factor {
             let t_tau_id = model.controls.atm_t_tau_relation.id();
             for k in 0..nz {
                 let dq = spyres_atm::eval_t_tau_dq_dtau(t_tau_id, model.tau[k])

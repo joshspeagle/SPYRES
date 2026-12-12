@@ -355,18 +355,25 @@ impl BinarySystem {
                 // (`binary/private/run_binary_support.f90:455-456`);
                 // `star_evolve_step_part1` skips them on this first try and
                 // runs them on every later one.
-                spyres_star::evolve::evolve::do_step_part1_set_qs_m_and_dm(
-                    &mut self.donor,
-                );
-                let rotation = spyres_star::evolve::evolve::do_step_part1_rotation(
-                    &mut self.donor,
-                )
+                let rotation =
+                    spyres_star::evolve::evolve::do_step_part1_set_qs_m_and_dm(
+                        &mut self.donor,
+                    )
+                    .and_then(|()| {
+                        spyres_star::evolve::evolve::do_step_part1_rotation(
+                            &mut self.donor,
+                        )
+                    })
                 .and_then(|()| match self.companion {
                     BinaryCompanion::Star(ref mut s2) => {
                         spyres_star::evolve::evolve::do_step_part1_set_qs_m_and_dm(
                             s2,
-                        );
-                        spyres_star::evolve::evolve::do_step_part1_rotation(s2)
+                        )
+                        .and_then(|()| {
+                            spyres_star::evolve::evolve::do_step_part1_rotation(
+                                s2,
+                            )
+                        })
                     }
                     BinaryCompanion::PointMass { .. } => Ok(()),
                 });

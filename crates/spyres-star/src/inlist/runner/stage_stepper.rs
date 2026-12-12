@@ -581,12 +581,17 @@ impl<'a> StageStepper<'a> {
         if !will_terminate || is_normal_step_end {
             model.doing_first_model_of_run = false;
             let photo_interval = model.controls.output.photo_interval;
-            // `if (.not. s% doing_relax)` (`star/private/evolve.f90:2341`);
-            // `solver_save_photo_call_number` is an unsupported control.
-            if !model.aux.doing_relax
-                && photo_interval > 0
-                && model.model_number.is_multiple_of(photo_interval as usize)
-            {
+            let save_call = model.controls.misc.solver_save_photo_call_number;
+            // `will_do_photo` (`star/private/evolve.f90:2340-2348`).
+            let will_do_photo = !model.aux.doing_relax
+                && ((photo_interval > 0
+                    && model
+                        .model_number
+                        .is_multiple_of(photo_interval as usize))
+                    || (save_call > 0
+                        && i64::try_from(model.solver_call_number)
+                            .is_ok_and(|n| n == save_call - 1)));
+            if will_do_photo {
                 write_photo_to_case_dir(
                     model,
                     &self.bundle.case_dir,
@@ -815,6 +820,17 @@ impl<'a> StageStepper<'a> {
             let _ =
                 write_pulse_data_to_case_dir(model, &bundle.case_dir, &fname)?;
             println!(" pulsation data saved to {fname}");
+        }
+        // `do_saves`' `profile_model_number` save (`star/job/
+        // run_star_support.f90:1292-1296`) at the terminating model: this
+        // path has no log writer, so it is an explicit error (#1616).
+        if is_mn(model.job.profile_model_number) {
+            println!("save profile for model number{mn:>7}");
+            return Err(StarError::InvalidInput(format!(
+                "profile_model_number = {mn}: the terminate do_saves profile \
+                 save (save_profile(id, 3), star/job/run_star_support.f90:\
+                 823, 1292-1296) is not ported"
+            )));
         }
 
         Ok(())

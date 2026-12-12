@@ -17,10 +17,6 @@ const CAT_PP: usize = 0;
 const CAT_CNO: usize = 1;
 const CAT_3ALF: usize = 2;
 
-/// Upstream `star/defaults/controls_dev.defaults:44-45` RSP2 mixing-type luminosity ratios.
-const RSP2_MIN_LT_DIV_L_FOR_OVERSHOOTING_MIXING_TYPE: f64 = 1.0e-4;
-const RSP2_MIN_LC_DIV_L_FOR_CONVECTIVE_MIXING_TYPE: f64 = 1.0e-4;
-
 /// Computes the face-interpolated density $\rho_{\mathrm{face},k}$ at interior
 /// face $k \in \{1, \dots, \mathrm{nz}-1\}$ (`star/private/mix_info.f90:118-119`).
 #[must_use]
@@ -168,11 +164,19 @@ pub fn set_mixing_info_with_skip(
             model.aux.mixing.cdc[k] = cdc_fac[k] * model.d_mix[k];
             let l_val = f_max_mesa(model.lum[k].abs(), 1.0e-99);
             if model.aux.rsp.lt_rsp[k].abs()
-                > l_val * RSP2_MIN_LT_DIV_L_FOR_OVERSHOOTING_MIXING_TYPE
+                > l_val
+                    * model
+                        .controls
+                        .misc
+                        .rsp2_min_lt_div_l_for_overshooting_mixing_type
             {
                 model.mixing_type[k] = MixingType::OvershootMixing;
             } else if model.aux.rsp.lc_rsp[k].abs()
-                > l_val * RSP2_MIN_LC_DIV_L_FOR_CONVECTIVE_MIXING_TYPE
+                > l_val
+                    * model
+                        .controls
+                        .misc
+                        .rsp2_min_lc_div_l_for_convective_mixing_type
             {
                 model.mixing_type[k] = MixingType::ConvectiveMixing;
             } else {

@@ -452,8 +452,10 @@ pub fn cleanup_for_lina(
         model.pgas[k] = model.peos[k] - model.prad[k];
     }
     model.dq[nzn - 1] = (model.m[nzn - 1] - model.m_center) / model.xmstar;
-    model.normalize_dqs()?;
-    model.set_qs();
+    if !model.controls.do_normalize_dqs_as_part_of_set_qs {
+        model.normalize_dqs()?;
+    }
+    model.set_qs()?;
     model.set_xqs();
     model.set_m_and_dm();
     // `star/private/rsp_def.f90:754-760`.
@@ -641,8 +643,10 @@ pub fn finish_build_rsp_model(
     }
     model.l_center = l_surf;
     model.dq[nzn - 1] = (model.m[nzn - 1] - model.m_center) / model.xmstar;
-    model.normalize_dqs()?;
-    model.set_qs();
+    if !model.controls.do_normalize_dqs_as_part_of_set_qs {
+        model.normalize_dqs()?;
+    }
+    model.set_qs()?;
     model.set_xqs();
     model.set_m_and_dm();
     model.pack_xh();
@@ -727,8 +731,10 @@ pub fn set_star_vars_rsp(
         model.dq[k] = model.dm[k] / sum_dm;
     }
     model.xmstar = sum_dm;
-    model.normalize_dqs()?;
-    model.set_qs();
+    if !model.controls.do_normalize_dqs_as_part_of_set_qs {
+        model.normalize_dqs()?;
+    }
+    model.set_qs()?;
     model.set_xqs();
     model.m[0] = model.mstar;
     for k in 1..nzn {
