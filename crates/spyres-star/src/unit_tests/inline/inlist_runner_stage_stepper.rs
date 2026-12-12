@@ -760,16 +760,21 @@ fn test_before_step_loop_turns_on_v_flag_at_center_ye_limit() {
 }
 
 #[test]
-fn test_before_step_loop_refuses_unported_rsp2_flag_change() {
+fn test_before_step_loop_rsp2_flag_change_reaches_set_rsp2_flag() {
     // `change_RSP2_flag_at_model_number` reached at this model calls
-    // `star_set_RSP2_flag` (`star/job/run_star_support.f90:623-628`).
+    // `star_set_RSP2_flag(id, new_RSP2_flag, ierr)`
+    // (`star/job/run_star_support.f90:623-628`). A model without `mlt_vc`
+    // fails there as upstream does (`star/private/set_flags.f90:384-387`).
     let (_tmp, _bundle, mut model, mut extras) =
         setup_stage("rsp2_flag_change", "", "");
+    assert!(!model.controls.rsp2_flag);
+    model.aux.have_mlt_vc = false;
     model.controls.rsp2.change_rsp2_flag_at_model_number =
         isize::try_from(model.model_number).expect("model number");
+    model.controls.rsp2.new_rsp2_flag = true;
     let err = before_step_loop_tail(&mut model, &mut extras, 0.5)
-        .expect_err("not ported");
-    assert!(err.to_string().contains("#1616"), "{err}");
+        .expect_err("set_rsp2_flag true requires mlt_vc");
+    assert!(err.to_string().contains("set_flags.f90:384-387"), "{err}");
 }
 
 #[test]

@@ -83,7 +83,6 @@ fn test_terminal_output_keys_pass_strict_validation_and_are_recorded() {
     for key in [
         "show_log_description_at_start",
         "pause_before_terminate",
-        "first_model_for_timing",
         "warn_run_star_extras",
     ] {
         assert!(recorded.contains(&key), "{key} not recorded: {recorded:?}");
@@ -164,8 +163,8 @@ fn test_unknown_section_key_unused_and_removed_aliases_fail_loudly() {
     for (tag, body, expected) in [
         (
             "unused_job",
-            "&star_job\n  save_model_number = 42\n/\n",
-            "save_model_number",
+            "&star_job\n  report_garbage_collection = .true.\n/\n",
+            "report_garbage_collection",
         ),
         (
             "unused_neg_mass_frac",

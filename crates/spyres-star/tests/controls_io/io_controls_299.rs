@@ -654,7 +654,6 @@ fn test_terminal_timing_controls_validation_and_copy_cleaned() {
         .collect();
     for expected in [
         ("star_job", "pause_before_terminate"),
-        ("star_job", "first_model_for_timing"),
         ("star_job", "warn_run_star_extras"),
     ] {
         assert!(
