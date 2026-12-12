@@ -110,8 +110,12 @@ fn zgesvx_matches_sdk_liblapack_bit_for_bit() {
         let mut af = vec![Cplx::new(0.0, 0.0); n * n];
         let mut x = vec![Cplx::new(0.0, 0.0); n * nrhs];
         let mut ipiv = vec![0_usize; n];
+        let mut equed = b'N';
+        let mut r = vec![0.0_f64; n];
+        let mut c = vec![0.0_f64; n];
         let got = zgesvx(
-            b'E', trans, n, nrhs, &mut a, &mut af, &mut ipiv, &mut b, &mut x,
+            b'E', trans, n, nrhs, &mut a, &mut af, &mut ipiv, &mut equed,
+            &mut r, &mut c, &mut b, &mut x,
         )
         .unwrap_or_else(|e| panic!("{id}: {e:?}"));
 

@@ -23,10 +23,6 @@ use spyres_math::f_add_mesa;
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
 const ONE: Cplx = Cplx::new(1.0, 0.0);
 
-fn unported(routine: &'static str, lines: &'static str) -> LapackError {
-    LapackError::UnportedPath { routine, lines }
-}
-
 /// `ZLADIV` (`SRC/zladiv.f`, SDK CRMATH build): `x/y` through [`dladiv`].
 #[must_use]
 pub fn zladiv(x: Cplx, y: Cplx) -> Cplx {
@@ -129,14 +125,14 @@ pub fn zlacpy(
 }
 
 /// `ZLANGE` (`SRC/zlange.f`, SDK CRMATH build), norms `'M'` (max abs),
-/// `'1'`/`'O'` (max column sum) and `'I'` (max row sum), with
-/// `|z| = hypot(Re z, Im z)` ([`crmath::abs_c`]).
+/// `'1'`/`'O'` (max column sum), `'I'` (max row sum) and `'F'`/`'E'`
+/// (Frobenius, through [`zlassq`]), with `|z| = hypot(Re z, Im z)`
+/// ([`crmath::abs_c`]).
 ///
 /// # Errors
 ///
-/// [`LapackError::UnportedPath`] for `'F'`/`'E'` (`ZLASSQ`, lines
-/// 193-202); [`LapackError::IllegalArgument`] for any other `norm`, for
-/// which upstream returns an unset value.
+/// [`LapackError::IllegalArgument`] for any other `norm`, for which
+/// upstream returns an unset value.
 pub fn zlange(
     norm: u8,
     m: usize,
@@ -184,7 +180,13 @@ pub fn zlange(
             }
         }
     } else if lsame(norm, b'F') || lsame(norm, b'E') {
-        return Err(unported("ZLANGE", "193-202"));
+        // zlange.f:193-202
+        let mut scale = 0.0_f64;
+        let mut sum = 1.0_f64;
+        for j in 1..=n {
+            zlassq(m, &a[ix(1, j, lda)..], 1, &mut scale, &mut sum);
+        }
+        value = scale * sum.sqrt();
     } else {
         return Err(LapackError::IllegalArgument {
             routine: "ZLANGE",
@@ -192,6 +194,112 @@ pub fn zlange(
         });
     }
     Ok(value)
+}
+
+/// `ZLASSQ` (`SRC/zlassq.f90`): updates `(scale, sumsq)` so that
+/// `scale**2 * sumsq` gains `sum |x(i)|**2` over the `n` entries of `x`
+/// (stride `incx > 0`), with Blue's three accumulators. The constants are
+/// `LA_CONSTANTS`' `dtsml = 2**-511`, `dtbig = 2**486`, `dssml = 2**537`,
+/// `dsbig = 2**-538` (`SRC/la_constants.f90:119-130`).
+pub fn zlassq(
+    n: usize,
+    x: &[Cplx],
+    incx: usize,
+    scale: &mut f64,
+    sumsq: &mut f64,
+) {
+    const TSML: f64 = f64::from_bits(0x2000_0000_0000_0000); // 2**-511
+    const TBIG: f64 = f64::from_bits(0x5E50_0000_0000_0000); // 2**486
+    const SSML: f64 = f64::from_bits(0x6180_0000_0000_0000); // 2**537
+    const SBIG: f64 = f64::from_bits(0x1E50_0000_0000_0000); // 2**-538
+                                                             // zlassq.f90:148-156
+    if scale.is_nan() || sumsq.is_nan() {
+        return;
+    }
+    if *sumsq == 0.0 {
+        *scale = 1.0;
+    }
+    if *scale == 0.0 {
+        *scale = 1.0;
+        *sumsq = 0.0;
+    }
+    if n == 0 {
+        return;
+    }
+    // zlassq.f90:166-192
+    let mut notbig = true;
+    let mut asml = 0.0_f64;
+    let mut amed = 0.0_f64;
+    let mut abig = 0.0_f64;
+    let mut acc = |ax: f64, notbig: &mut bool| {
+        if ax > TBIG {
+            let t = ax * SBIG;
+            abig += t * t;
+            *notbig = false;
+        } else if ax < TSML {
+            if *notbig {
+                let t = ax * SSML;
+                asml += t * t;
+            }
+        } else {
+            amed += ax * ax;
+        }
+    };
+    for i in 0..n {
+        let z = x[i * incx];
+        acc(z.re.abs(), &mut notbig);
+        acc(z.im.abs(), &mut notbig);
+    }
+    // zlassq.f90:196-219
+    if *sumsq > 0.0 {
+        let ax = *scale * sumsq.sqrt();
+        if ax > TBIG {
+            if *scale > 1.0 {
+                *scale *= SBIG;
+                abig += *scale * (*scale * *sumsq);
+            } else {
+                abig += *scale * (*scale * (SBIG * (SBIG * *sumsq)));
+            }
+        } else if ax < TSML {
+            if notbig {
+                if *scale < 1.0 {
+                    *scale *= SSML;
+                    asml += *scale * (*scale * *sumsq);
+                } else {
+                    asml += *scale * (*scale * (SSML * (SSML * *sumsq)));
+                }
+            }
+        } else {
+            amed += *scale * (*scale * *sumsq);
+        }
+    }
+    // zlassq.f90:224-259
+    if abig > 0.0 {
+        if amed > 0.0 || amed.is_nan() {
+            abig += (amed * SBIG) * SBIG;
+        }
+        *scale = 1.0 / SBIG;
+        *sumsq = abig;
+    } else if asml > 0.0 {
+        if amed > 0.0 || amed.is_nan() {
+            let amed = amed.sqrt();
+            let asml = asml.sqrt() / SSML;
+            let (ymin, ymax) = if asml > amed {
+                (amed, asml)
+            } else {
+                (asml, amed)
+            };
+            *scale = 1.0;
+            let r = ymin / ymax;
+            *sumsq = (ymax * ymax) * (1.0 + r * r);
+        } else {
+            *scale = 1.0 / SSML;
+            *sumsq = asml;
+        }
+    } else {
+        *scale = 1.0;
+        *sumsq = amed;
+    }
 }
 
 /// `ZLARFG` (`SRC/zlarfg.f`, SDK CRMATH build): elementary reflector `H`
@@ -293,14 +401,14 @@ pub fn zlarf(
     Ok(())
 }
 
-/// `ZLASR` (`SRC/zlasr.f`), `PIVOT = 'V'`: apply the real plane rotations
+/// `ZLASR` (`SRC/zlasr.f`): apply the real plane rotations
 /// `(c(j), s(j))` to the complex `A` from the left (`side = 'L'`) or right
-/// (`'R'`), forward (`direct = 'F'`) or backward (`'B'`).
+/// (`'R'`), forward (`direct = 'F'`) or backward (`'B'`), with variable
+/// (`pivot = 'V'`), top (`'T'`) or bottom (`'B'`) pivot.
 ///
 /// # Errors
 ///
-/// [`LapackError::IllegalArgument`] for invalid options;
-/// [`LapackError::UnportedPath`] for `PIVOT = 'T'` or `'B'`.
+/// [`LapackError::IllegalArgument`] for invalid options.
 #[allow(clippy::many_single_char_names)]
 pub fn zlasr(
     side: u8,
@@ -320,10 +428,10 @@ pub fn zlasr(
             info: 1,
         });
     }
-    if !lsame(pivot, b'V') {
-        if lsame(pivot, b'T') || lsame(pivot, b'B') {
-            return Err(unported("ZLASR", "294-344, 377-427"));
-        }
+    let pv = lsame(pivot, b'V');
+    let pt = lsame(pivot, b'T');
+    let pb = lsame(pivot, b'B');
+    if !pv && !pt && !pb {
         return Err(LapackError::IllegalArgument {
             routine: "ZLASR",
             info: 2,
@@ -353,17 +461,71 @@ pub fn zlasr(
         }
     };
     let (len, inner) = if left { (m, n) } else { (n, m) };
-    let js: Vec<usize> = if fwd {
-        (1..len).collect()
+    if pv {
+        let js: Vec<usize> = if fwd {
+            (1..len).collect()
+        } else {
+            (1..len).rev().collect()
+        };
+        for j in js {
+            for i in 1..=inner {
+                if left {
+                    rot(a, j, ix(j + 1, i, lda), ix(j, i, lda));
+                } else {
+                    rot(a, j, ix(i, j + 1, lda), ix(i, j, lda));
+                }
+            }
+        }
+    } else if pt {
+        // A(J) = CTEMP*TEMP - STEMP*A(1); A(1) = STEMP*TEMP + CTEMP*A(1),
+        // TEMP = A(J), rotation J-1 (zlasr.f:294-318, 377-401)
+        let js: Vec<usize> = if fwd {
+            (2..=len).collect()
+        } else {
+            (2..=len).rev().collect()
+        };
+        for j in js {
+            let ctemp = c[j - 2];
+            let stemp = s[j - 2];
+            if ctemp != 1.0 || stemp != 0.0 {
+                for i in 1..=inner {
+                    let (pj, p1) = if left {
+                        (ix(j, i, lda), ix(1, i, lda))
+                    } else {
+                        (ix(i, j, lda), ix(i, 1, lda))
+                    };
+                    let temp = a[pj];
+                    a[pj] = Cplx::real_mul(ctemp, temp)
+                        - Cplx::real_mul(stemp, a[p1]);
+                    a[p1] = Cplx::real_mul(stemp, temp)
+                        + Cplx::real_mul(ctemp, a[p1]);
+                }
+            }
+        }
     } else {
-        (1..len).rev().collect()
-    };
-    for j in js {
-        for i in 1..=inner {
-            if left {
-                rot(a, j, ix(j + 1, i, lda), ix(j, i, lda));
-            } else {
-                rot(a, j, ix(i, j + 1, lda), ix(i, j, lda));
+        // A(J) = STEMP*A(LEN) + CTEMP*TEMP; A(LEN) = CTEMP*A(LEN) - STEMP*TEMP,
+        // TEMP = A(J), rotation J (zlasr.f:319-343, 402-426)
+        let js: Vec<usize> = if fwd {
+            (1..len).collect()
+        } else {
+            (1..len).rev().collect()
+        };
+        for j in js {
+            let ctemp = c[j - 1];
+            let stemp = s[j - 1];
+            if ctemp != 1.0 || stemp != 0.0 {
+                for i in 1..=inner {
+                    let (pj, pl) = if left {
+                        (ix(j, i, lda), ix(len, i, lda))
+                    } else {
+                        (ix(i, j, lda), ix(i, len, lda))
+                    };
+                    let temp = a[pj];
+                    a[pj] = Cplx::real_mul(stemp, a[pl])
+                        + Cplx::real_mul(ctemp, temp);
+                    a[pl] = Cplx::real_mul(ctemp, a[pl])
+                        - Cplx::real_mul(stemp, temp);
+                }
             }
         }
     }
