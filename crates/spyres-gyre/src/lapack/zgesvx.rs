@@ -20,10 +20,6 @@ use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa};
 const ONE: Cplx = Cplx::new(1.0, 0.0);
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
 
-fn unported(routine: &'static str, lines: &'static str) -> LapackError {
-    LapackError::UnportedPath { routine, lines }
-}
-
 /// `CABS1(z) = ABS(DBLE(z)) + ABS(DIMAG(z))`.
 fn cabs1(z: Cplx) -> f64 {
     f_add_mesa(z.re.abs(), z.im.abs())
@@ -177,7 +173,8 @@ pub fn zlacn2(
                 return;
             }
             120 => {
-                let temp = f_mul_mesa(2.0, f_div_mesa(dzsum1(n, x), (3 * n) as f64));
+                let temp =
+                    f_mul_mesa(2.0, f_div_mesa(dzsum1(n, x), (3 * n) as f64));
                 if temp > *est {
                     zcopy(n, x, 1, v, 1);
                     *est = temp;
@@ -722,15 +719,21 @@ pub struct ZGesvx {
     pub info: usize,
 }
 
-/// `ZGESVX` (`SRC/zgesvx.f`) with `FACT = 'N'` or `'E'`: solve `A*X = B`
-/// (or `A**T*X = B`, `A**H*X = B`). `A` and `B` are overwritten by their
-/// equilibrated forms, `af`/`ipiv` receive the factors and `x` the
-/// solution (column-major, leading dimension `n`).
+/// `ZGESVX` (`SRC/zgesvx.f`): solve `A*X = B` (or `A**T*X = B`,
+/// `A**H*X = B`). `A` and `B` are overwritten by their equilibrated
+/// forms and `x` receives the solution (column-major, leading dimension
+/// `n`).
+///
+/// `equed`, `r` and `c` are upstream's in/out `EQUED`, `R(n)` and `C(n)`:
+/// inputs for `FACT = 'F'` (with `af`/`ipiv` holding the factors of the
+/// equilibrated `A`), outputs for `FACT = 'E'` (`r`/`c` are then the
+/// scale factors, `equed` the equilibration applied) and set to `'N'` for
+/// `FACT = 'N'` or `'E'` on entry (zgesvx.f:399-402).
 ///
 /// # Errors
 ///
-/// [`LapackError::UnportedPath`] for `FACT = 'F'`; propagates the errors
-/// of the routines it calls.
+/// [`LapackError::IllegalArgument`] for the argument checks of
+/// zgesvx.f:410-466; propagates the errors of the routines it calls.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn zgesvx(
     fact: u8,
@@ -740,27 +743,72 @@ pub fn zgesvx(
     a: &mut [Cplx],
     af: &mut [Cplx],
     ipiv: &mut [usize],
+    equed: &mut u8,
+    r: &mut [f64],
+    c: &mut [f64],
     b: &mut [Cplx],
     x: &mut [Cplx],
 ) -> Result<ZGesvx, LapackError> {
+    let illegal = |info: i32| LapackError::IllegalArgument {
+        routine: "ZGESVX",
+        info,
+    };
+    // zgesvx.f:395-408
     let nofact = lsame(fact, b'N');
     let equil = lsame(fact, b'E');
     let notran = lsame(trans, b'N');
-    if !nofact && !equil {
-        if !lsame(fact, b'F') {
-            // zgesvx.f:404-405: INFO = -1.
-            return Err(LapackError::IllegalArgument {
-                routine: "ZGESVX",
-                info: -1,
-            });
-        }
-        return Err(unported("ZGESVX", "426-428"));
+    let (mut rowequ, mut colequ);
+    let (mut smlnum, mut bignum) = (0.0, 0.0);
+    if nofact || equil {
+        *equed = b'N';
+        rowequ = false;
+        colequ = false;
+    } else {
+        rowequ = lsame(*equed, b'R') || lsame(*equed, b'B');
+        colequ = lsame(*equed, b'C') || lsame(*equed, b'B');
+        smlnum = dlamch::SFMIN;
+        bignum = 1.0 / smlnum;
     }
-    if !notran && !lsame(trans, b'T') && !lsame(trans, b'C') {
-        return Err(LapackError::IllegalArgument {
-            routine: "ZGESVX",
-            info: -2,
-        });
+    // zgesvx.f:412-466 (N, NRHS, LDA, LDAF, LDB and LDX hold by
+    // construction: usize dimensions, leading dimension max(1, n))
+    let mut rowcnd = 0.0;
+    let mut colcnd = 0.0;
+    if !nofact && !equil && !lsame(fact, b'F') {
+        return Err(illegal(-1));
+    } else if !notran && !lsame(trans, b'T') && !lsame(trans, b'C') {
+        return Err(illegal(-2));
+    } else if lsame(fact, b'F') && !(rowequ || colequ || lsame(*equed, b'N')) {
+        return Err(illegal(-10));
+    }
+    if rowequ {
+        let mut rcmin = bignum;
+        let mut rcmax = 0.0;
+        for &rj in &r[..n] {
+            rcmin = fmin(rcmin, rj);
+            rcmax = fmax(rcmax, rj);
+        }
+        if rcmin <= 0.0 {
+            return Err(illegal(-11));
+        } else if n > 0 {
+            rowcnd = fmax(rcmin, smlnum) / fmin(rcmax, bignum);
+        } else {
+            rowcnd = 1.0;
+        }
+    }
+    if colequ {
+        let mut rcmin = bignum;
+        let mut rcmax = 0.0;
+        for &cj in &c[..n] {
+            rcmin = fmin(rcmin, cj);
+            rcmax = fmax(rcmax, cj);
+        }
+        if rcmin <= 0.0 {
+            return Err(illegal(-12));
+        } else if n > 0 {
+            colcnd = fmax(rcmin, smlnum) / fmin(rcmax, bignum);
+        } else {
+            colcnd = 1.0;
+        }
     }
     let ld = n.max(1);
     let mut out = ZGesvx {
@@ -771,22 +819,17 @@ pub fn zgesvx(
         rpvgrw: 0.0,
         info: 0,
     };
-    let mut r = vec![0.0_f64; n];
-    let mut c = vec![0.0_f64; n];
-    let mut rowequ = false;
-    let mut colequ = false;
-    let mut rowcnd = 0.0;
-    let mut colcnd = 0.0;
     if equil {
+        // zgesvx.f:473-487
         let (rr, cc, rc, cd, amax, infequ) = zgeequ(n, n, a, ld);
-        r.clone_from(&rr);
-        c.clone_from(&cc);
+        r[..n].copy_from_slice(&rr);
+        c[..n].copy_from_slice(&cc);
         rowcnd = rc;
         colcnd = cd;
         if infequ == 0 {
-            out.equed = zlaqge(n, n, a, ld, &r, &c, rowcnd, colcnd, amax);
-            rowequ = lsame(out.equed, b'R') || lsame(out.equed, b'B');
-            colequ = lsame(out.equed, b'C') || lsame(out.equed, b'B');
+            *equed = zlaqge(n, n, a, ld, r, c, rowcnd, colcnd, amax);
+            rowequ = lsame(*equed, b'R') || lsame(*equed, b'B');
+            colequ = lsame(*equed, b'C') || lsame(*equed, b'B');
         }
     }
     if notran {
@@ -804,19 +847,23 @@ pub fn zgesvx(
             }
         }
     }
-    zlacpy(b'F', n, n, a, ld, af, ld);
-    out.info = zgetrf(n, n, af, ld, ipiv)?;
-    if out.info > 0 {
-        let info = out.info;
-        let mut rpvgrw = zlantr_max(b'U', b'N', info, info, af, ld)?;
-        if rpvgrw == 0.0 {
-            rpvgrw = 1.0;
-        } else {
-            rpvgrw = f_div_mesa(zlange(b'M', n, info, a, ld)?, rpvgrw);
+    if nofact || equil {
+        // zgesvx.f:508-534; FACT = 'F' keeps the given AF and IPIV.
+        zlacpy(b'F', n, n, a, ld, af, ld);
+        out.info = zgetrf(n, n, af, ld, ipiv)?;
+        if out.info > 0 {
+            let info = out.info;
+            let mut rpvgrw = zlantr_max(b'U', b'N', info, info, af, ld)?;
+            if rpvgrw == 0.0 {
+                rpvgrw = 1.0;
+            } else {
+                rpvgrw = f_div_mesa(zlange(b'M', n, info, a, ld)?, rpvgrw);
+            }
+            out.equed = *equed;
+            out.rpvgrw = rpvgrw;
+            out.rcond = 0.0;
+            return Ok(out);
         }
-        out.rpvgrw = rpvgrw;
-        out.rcond = 0.0;
-        return Ok(out);
     }
     let norm = if notran { b'1' } else { b'I' };
     let anorm = zlange(norm, n, n, a, ld)?;
@@ -854,6 +901,7 @@ pub fn zgesvx(
             *f = f_div_mesa(*f, rowcnd);
         }
     }
+    out.equed = *equed;
     out.rpvgrw = rpvgrw;
     if out.rcond < dlamch::EPS {
         out.info = n + 1;

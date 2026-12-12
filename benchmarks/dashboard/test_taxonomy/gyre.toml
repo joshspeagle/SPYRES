@@ -455,6 +455,27 @@ kind = "oracle"
 provenance = "crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_zgesvx_vectors.tsv & benchmarks/fortran_mesa/gyre_zgesvx_vectors/ (#1301)"
 
 [[tests]]
+path = "crates/spyres-gyre/tests/gyre/lapack_zsvd_oracles.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_lapack_zsvd_oracles.tsv & benchmarks/fortran_mesa/gyre_lapack_zsvd_oracles/ (#170)"
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/lapack_zeig_records.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_lapack_zeig_oracles.tsv & benchmarks/fortran_mesa/gyre_lapack_zeig_oracles/ (#170)"
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/lapack_dsvd_oracles.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_lapack_dsvd_oracles.tsv & benchmarks/fortran_mesa/gyre_lapack_dsvd_oracles/ (#170)"
+
+[[tests]]
 path = "crates/spyres-gyre/tests/gyre/signed_zero_oracle.rs"
 language = "rust"
 module = "gyre"
@@ -845,3 +866,16 @@ routines = [
   "gyre/gyre/src/matrix/band_sysmtx_m.fypp::soln_vec_hom_${S}$_",
   "gyre/gyre/src/matrix/band_sysmtx_m.fypp::soln_vec_inhom_${S}$_",
 ]
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/lapack_misc_oracle.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "Reference BLAS/LAPACK 3.12.0 ZGEMM, ZTRSM and ZGESVX(FACT='F') IEEE-754 hex oracle from the MESA SDK x86_64-linux-26.6.1 crmath-slot liblapack/libblas (benchmarks/fortran_mesa/gyre_lapack_misc_oracles/mesa_26_4_1_gyre_lapack_misc.hex & benchmarks/fortran_mesa/gyre_lapack_misc_oracles/, #170)"
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/sysmtx_dump.rs"
+language = "rust"
+module = "gyre"
+kind = "invariant"

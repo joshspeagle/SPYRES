@@ -30,11 +30,17 @@
 //! hosted in [`spyres_mtx::lapack`] and re-exported here; the remaining
 //! modules (`svd`, `eig`, `z*`) stay in `spyres-gyre`. The ported paths are
 //! those GYRE's calls reach (measured by line coverage in package G0) plus the
-//! small branches next to them. Paths that GYRE's calls never take and that
-//! would need further routines (blocked algorithms for blocks larger than the
-//! `ILAENV` block size, `DLASCL` rescaling of tiny or huge matrices, the
-//! careful-solve path of `DLATRS`, the `DLASQ1` path of `DBDSQR`) return
-//! [`LapackError::UnportedPath`] instead of computing something different.
+//! small branches next to them. The complex SVD (`zgesvd`, `zsvd`, `zqr`,
+//! `dlasq`) is ported whole: every `ZGESVD` job and path, with the blocked
+//! QR, LQ and bidiagonal reductions and the `DLASQ1` path of `ZBDSQR`. The
+//! real SVD (`svd`) ports `DGESVD` with `JOBU = JOBVT = 'A'` (the only job
+//! GYRE passes, and the only one exposed) for every shape and workspace
+//! size, including the blocked reductions, `DLASCL` rescaling and both
+//! `DBDSQR` paths. The complex eigensolver (`zeig`) ports blocked `ZGEHRD`
+//! and `ZHSEQR` through `ZLAQR0`. Paths still missing return
+//! [`LapackError::UnportedPath`] instead of computing something different:
+//! the blocked `ZGETRF` here (`zlu`), and the paths of the real subset hosted
+//! in [`spyres_mtx::lapack`] that GYRE's calls do not reach.
 //!
 //! # Conventions
 //!
@@ -74,5 +80,8 @@ lapack_mod!(zblas);
 lapack_mod!(zlu);
 lapack_mod!(zgesvx);
 lapack_mod!(zsvd);
+lapack_mod!(zqr);
+lapack_mod!(zgesvd);
+lapack_mod!(dlasq);
 lapack_mod!(zeig);
 lapack_mod!(stevr);

@@ -249,6 +249,16 @@ reason = "MESA reads an unset hint at exact interior knots; result depends on st
 
 [[test_gaps]]
 kind = "rust_ignore"
+crate = "spyres-gyre"
+file = "crates/spyres-gyre/tests/gyre/lapack_dsvd_oracles.rs"
+test_name = "dgesvd_nan_input_info_records_match_sdk_liblapack_bit_for_bit"
+issue = "#1606"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "The 4 DGESVD records with a NaN entry in A (ids 40-43, INFO = 3) match the MESA SDK liblapack in INFO, WORK(1) and every non-NaN output, but 135 NaN outputs carry the opposite sign bit. The real arithmetic in crates/spyres-gyre/src/lapack/svd.rs is not yet routed through the spyres-math x86 NaN helpers (#1606 convention); the companion test compares every other record bit for bit."
+
+[[test_gaps]]
+kind = "rust_ignore"
 crate = "spyres-ionization"
 file = "crates/spyres-ionization/tests/ionization/mesa_26_4_1_oracles.rs"
 test_name = "mesa_26_4_1_ionization_0_ulp_all_oracles_interior_knot_rows"

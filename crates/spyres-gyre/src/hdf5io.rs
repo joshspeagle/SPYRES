@@ -312,6 +312,22 @@ impl GroupRef<'_> {
         self.put_dset(name, shape, re_im.len() / 2, Data::C128(re_im.to_vec()))
     }
 
+    /// `hi%write_dset(name, data)` for a real dataset of Fortran shape
+    /// `shape` (`write_dset_rd_<rank>_`, file type `H5T_IEEE_F64LE`):
+    /// `data` holds the elements in Fortran order.
+    ///
+    /// # Errors
+    ///
+    /// Read-only file; `data` not matching `shape`.
+    pub fn write_dset_r(
+        &mut self,
+        name: &str,
+        shape: &[usize],
+        data: &[f64],
+    ) -> Result<(), GyreError> {
+        self.put_dset(name, shape, data.len(), Data::F64(data.to_vec()))
+    }
+
     /// `hi%write_dset(name, data)` for a default-integer dataset of Fortran
     /// shape `shape` (`write_dset_is_<rank>_`, file type `H5T_STD_I32LE`).
     ///
