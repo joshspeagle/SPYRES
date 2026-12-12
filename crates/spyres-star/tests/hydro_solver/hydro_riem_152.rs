@@ -842,14 +842,16 @@ fn test_do1_riemann_momentum_eqn_uses_m_not_m_grav_and_time_centered_area() {
     do_uface_and_pface(&mut m).expect("do_uface_and_pface");
 
     let mut sys_base = new_sys(&m);
-    do1_riemann_momentum_eqn(&m, 1, None, &mut sys_base);
+    do1_riemann_momentum_eqn(&m, 1, &mut sys_base)
+        .expect("do1_riemann_momentum_eqn");
 
     let mut m_alt = m.clone();
     m_alt.m_grav = m_alt.m.iter().map(|&v| 0.5 * v).collect();
     m_alt.controls.drag_coefficient = 5.0;
     m_alt.aux.extra_grav[1] = StarAdOrder1::constant(999.0);
     let mut sys_alt = new_sys(&m_alt);
-    do1_riemann_momentum_eqn(&m_alt, 1, None, &mut sys_alt);
+    do1_riemann_momentum_eqn(&m_alt, 1, &mut sys_alt)
+        .expect("do1_riemann_momentum_eqn");
 
     let i_equ = m.layout.i_dv_dt;
     let nvar = sys_base.nvar;
@@ -895,7 +897,8 @@ fn test_do1_riemann_momentum_eqn_uses_m_not_m_grav_and_time_centered_area() {
             sync_ideal_gas_eos(&mut mp);
             do_uface_and_pface(&mut mp).expect("fd uface_pface");
             let mut sp = new_sys(&mp);
-            do1_riemann_momentum_eqn(&mp, 1, None, &mut sp);
+            do1_riemann_momentum_eqn(&mp, 1, &mut sp)
+                .expect("do1_riemann_momentum_eqn");
             sp.equ[nvar + i_equ]
         };
         let fd = (eval_pert(1.0) - eval_pert(-1.0)) / (2.0 * step);
@@ -913,7 +916,8 @@ fn test_do1_riemann_momentum_eqn_uses_m_not_m_grav_and_time_centered_area() {
     let mut m_mass = m.clone();
     m_mass.m[1] *= 1.1;
     let mut sys_mass = new_sys(&m_mass);
-    do1_riemann_momentum_eqn(&m_mass, 1, None, &mut sys_mass);
+    do1_riemann_momentum_eqn(&m_mass, 1, &mut sys_mass)
+        .expect("do1_riemann_momentum_eqn");
     let (_, ir2_00) = get_area_info_opt_time_center(&m, 1);
     let ie_ke = m.energy_start[1] + 0.5 * spyres_math::pow2(m.u_start[1]);
     let scal = m.dt * m.u_start[1].abs().max(m.aux.csound_start[1]) / ie_ke;
@@ -964,7 +968,8 @@ fn test_riemann_paths_carry_tidal_fp_rot_lnr_partial_without_w_div_wc_flag() {
     do_uface_and_pface(&mut m).expect("do_uface_and_pface");
     let pf1 = m.aux.p_face_ad[1];
     let mut sys_base = new_sys(&m);
-    do1_riemann_momentum_eqn(&m, 1, None, &mut sys_base);
+    do1_riemann_momentum_eqn(&m, 1, &mut sys_base)
+        .expect("do1_riemann_momentum_eqn");
     let i_equ = m.layout.i_dv_dt;
     let nvar = sys_base.nvar;
 
@@ -977,7 +982,8 @@ fn test_riemann_paths_carry_tidal_fp_rot_lnr_partial_without_w_div_wc_flag() {
             set_tidal_fp_rot(&mut mp);
             do_uface_and_pface(&mut mp).expect("fd uface_pface");
             let mut sp = new_sys(&mp);
-            do1_riemann_momentum_eqn(&mp, 1, None, &mut sp);
+            do1_riemann_momentum_eqn(&mp, 1, &mut sp)
+                .expect("do1_riemann_momentum_eqn");
             (sp.equ[nvar + i_equ], mp.aux.p_face_ad[1].val)
         };
         let (rp, pp) = eval_pert(1.0);

@@ -323,17 +323,17 @@ upstream_lines = 459
 upstream_sha256 = "d960faa4066ae8072c70e5efd45cf173b68fa9c84977546092b270cc88c4ab34"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/riemann.rs", "crates/spyres-star/src/hydro/riemann_ad.rs", "crates/spyres-star/src/hydro/riemann_eqns.rs"]
-routine_map_partial = ["do1_Riemann_momentum_eqn", "do1_dudt_eqn", "do1_dudt_eqn::setup_geometry_source", "do_surf_Riemann_dudt_eqn"]
-notes = "Updated for #1247 (#637, #885, #1148): 0-ULP HLLC face & momentum residuals, use_other_momentum*/use_mass_corrections rejection, negative mlt_vc_old in calc_ptot_cell_ad, f_max_mesa(|u_start|, csound_start), bad-residual error. Defers v_drag* and use_other_pressure (#637 Q2) and PPM face reconstruction."
+routine_map_partial = []
+notes = "Updated for #1247 (#637, #885, #1148): 0-ULP HLLC face & momentum residuals, use_other_momentum*/use_mass_corrections rejection, negative mlt_vc_old in calc_ptot_cell_ad, f_max_mesa(|u_start|, csound_start), bad-residual error. Defers v_drag* and use_other_pressure (#637 Q2) and PPM face reconstruction. Zero-partials solver lane 2 batch 5: do1_Riemann_momentum_eqn, do1_dudt_eqn, setup_geometry_source and do_surf_Riemann_dudt_eqn cleared. do1_riemann_momentum_eqn is do1_dudt_eqn with P_surf_ad = 0 (star/private/hydro_riemann.f90:61-69) and returns its ierr instead of panicking, do_surf_riemann_dudt_eqn passes the boundary pressure (:52-58), and the surface cell no longer returns early without P_surf_ad. The v_drag block (:139-158) is inactive: v_drag_factor defaults to 0 and is an unimplemented control that stops the run when set (#147)."
 [files.routine_map]
-"do1_Riemann_momentum_eqn" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn+try_do1_riemann_momentum_eqn"
-"do1_dudt_eqn" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn+try_do1_riemann_momentum_eqn"
+"do1_Riemann_momentum_eqn" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn"
+"do1_dudt_eqn" = "crates/spyres-star/src/hydro/riemann_eqns.rs::try_do1_riemann_momentum_eqn"
 "do1_uface_and_Pface" = "crates/spyres-star/src/hydro/riemann_ad.rs::do_uface_and_pface"
-"do_surf_Riemann_dudt_eqn" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn+try_do1_riemann_momentum_eqn"
+"do_surf_Riemann_dudt_eqn" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do_surf_riemann_dudt_eqn"
 "do_uface_and_Pface" = "crates/spyres-star/src/hydro/riemann_ad.rs::do_uface_and_pface"
 "get_G" = "crates/spyres-star/src/hydro/riemann_ad.rs::do_uface_and_pface"
 "do1_dudt_eqn::setup_momentum_flux" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn+try_do1_riemann_momentum_eqn"
-"do1_dudt_eqn::setup_geometry_source" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn+try_do1_riemann_momentum_eqn"
+"do1_dudt_eqn::setup_geometry_source" = "crates/spyres-star/src/hydro/riemann_eqns.rs::try_do1_riemann_momentum_eqn"
 "do1_dudt_eqn::setup_gravity_source" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn+try_do1_riemann_momentum_eqn"
 "do1_dudt_eqn::setup_diffusion_source" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn+try_do1_riemann_momentum_eqn"
 

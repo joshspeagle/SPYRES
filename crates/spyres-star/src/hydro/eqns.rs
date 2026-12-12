@@ -532,12 +532,7 @@ pub fn set_momentum_bc(
 ) -> Result<(), StarError> {
     let p_surf = eval_surf_momentum_bc_pressure_ad(model);
     if model.controls.u_flag {
-        crate::hydro::riemann_ad::try_do1_riemann_momentum_eqn(
-            model,
-            0,
-            Some(p_surf),
-            sys,
-        )?;
+        crate::hydro::riemann_ad::do_surf_riemann_dudt_eqn(model, p_surf, sys)?;
         // `do_surf_Riemann_dudt_eqn` calls `do1_dudt_eqn` -> `setup_diffusion_source`,
         // which writes `s% dudt_RTI(1) = diffusion_source_ad%val/dm` unconditionally
         // (`star/private/hydro_eqns.f90:1076-1077`,
@@ -1065,8 +1060,8 @@ pub fn assemble_henyey_system(
         // (`star/private/hydro_eqns.f90:176`: `if (k > 1)`).
         if k > 0 {
             if model.controls.u_flag {
-                crate::hydro::riemann_ad::try_do1_riemann_momentum_eqn(
-                    model, k, None, sys,
+                crate::hydro::riemann_ad::do1_riemann_momentum_eqn(
+                    model, k, sys,
                 )?;
             } else {
                 try_do1_momentum_eqn(model, k, sys)?;

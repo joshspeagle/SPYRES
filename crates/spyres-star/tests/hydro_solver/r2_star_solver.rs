@@ -57,7 +57,10 @@ use spyres_star::hydro::momentum::{
     do1_momentum_eqn, expected_hse_grav_term, try_do_surf_momentum_eqn,
     wrap_d_00, wrap_d_m1, wrap_peos_00, wrap_peos_m1, wrap_r_00,
 };
-use spyres_star::hydro::riemann_eqns::do1_riemann_momentum_eqn;
+use spyres_star::hydro::riemann_eqns::{
+    do1_riemann_momentum_eqn, do_surf_riemann_dudt_eqn,
+    try_do1_riemann_momentum_eqn,
+};
 use spyres_star::hydro::rotation::do1_w_div_wc_eqn;
 use spyres_star::hydro::solver_support_unwired::{
     do1_dj_rot_dt_eqn, get_atm_pt_legacy_grey_and_kap,
@@ -2466,7 +2469,20 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             );
             set_momentum_bc(&mut m_u, &mut sys_u)
                 .expect("set_momentum_bc u leaf");
-            do1_riemann_momentum_eqn(&m_u, 2, None, &mut sys_u);
+            do1_riemann_momentum_eqn(&m_u, 2, &mut sys_u)
+                .expect("do1_riemann_momentum_eqn");
+            // `do1_Riemann_momentum_eqn` is `do1_dudt_eqn` with
+            // `P_surf_ad = 0` (`star/private/hydro_riemann.f90:61-69`); the
+            // interior cell does not read `P_surf_ad`.
+            let row_k3 = sys_u.equ.clone();
+            try_do1_riemann_momentum_eqn(
+                &m_u,
+                2,
+                Some(StarAdOrder1::constant(1.0)),
+                &mut sys_u,
+            )
+            .expect("do1_dudt_eqn");
+            assert_eq!(sys_u.equ, row_k3);
             check_out_f64(
                 case,
                 "riemann_k3",
@@ -2474,7 +2490,8 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
                 sys_u.equ[2 * nvar_u + m_u.layout.i_dv_dt],
             );
             let p_surf_u = wrap_peos_00(&m_u, 0);
-            do1_riemann_momentum_eqn(&m_u, 0, Some(p_surf_u), &mut sys_u);
+            do_surf_riemann_dudt_eqn(&m_u, p_surf_u, &mut sys_u)
+                .expect("do_surf_riemann_dudt_eqn");
             check_out_f64(
                 case,
                 "riemann_k1",
