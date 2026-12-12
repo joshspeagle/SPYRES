@@ -724,6 +724,18 @@ fn mesa_xh(
 ) -> Result<Vec<f64>, StarError> {
     let nz = model.nz;
     let nv = usize::try_from(nvar_hydro).unwrap_or(0);
+    // `xh(i_w_div_wc,:)` keeps the solver's last iterate
+    // (`star/private/struct_burn_mix.f90:150-152` before the solve, then the
+    // corrections); `w_div_w_crit_roche` is clipped from it in
+    // `set_vars_for_solver` (`solver_support.f90:1276-1283`) and recomputed
+    // after the step (`hydro_rotation.f90:238, 371, 390`), so the photo reads
+    // the packed slot, not `aux.w_div_wc`.
+    let w_div_wc_xh: Vec<f64> = match model.layout.i_w_div_wc {
+        Some(iwc) if model.xh.len() == nz * model.layout.nvar_hydro => (0..nz)
+            .map(|k| model.xh[k * model.layout.nvar_hydro + iwc])
+            .collect(),
+        _ => model.aux.w_div_wc.clone(),
+    };
     let w: Vec<f64> = if model.controls.rsp2_flag {
         (0..nz)
             .map(|k| crate::io::profile_getval_extra::get_w(model, k))
@@ -745,7 +757,7 @@ fn mesa_xh(
         (9, &model.aux.alpha_rti),
         (10, &w),
         (11, &model.aux.rsp.hp_face),
-        (12, &model.aux.w_div_wc),
+        (12, &w_div_wc_xh),
         (13, &model.j_rot),
     ];
     let mut xh = vec![0.0; nv * nz];
