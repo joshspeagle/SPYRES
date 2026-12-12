@@ -169,8 +169,8 @@ fn test_unknown_section_key_unused_and_removed_aliases_fail_loudly() {
     for (tag, body, expected) in [
         (
             "unused_job",
-            "&star_job\n  report_garbage_collection = .true.\n/\n",
-            "report_garbage_collection",
+            "&star_job\n  zero_inner_v_by_mass_msun = 1.0\n/\n",
+            "zero_inner_v_by_mass_msun",
         ),
         (
             "unused_neg_mass_frac",

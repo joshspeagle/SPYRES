@@ -1046,7 +1046,9 @@ fn do_struct_burn_mix_timed_body(
     model.controls.op_split_burn = op_split_burn;
     model.aux.doing_struct_burn_mix = false;
 
-    // `set_vars_if_needed` (`star/private/evolve.f90:580-666`).
+    // The last `set_vars_if_needed` of the set-up
+    // (`star/private/evolve.f90:666`) has already run, so the flag is clear
+    // here. Upstream makes no call at this point, so a skip is not counted.
     if model.aux.need_to_setvars {
         if let Err(e) = crate::hydro::vars::set_vars(model) {
             model.controls.op_split_burn = saved_op_split;
@@ -1054,9 +1056,6 @@ fn do_struct_burn_mix_timed_body(
             return Err(e);
         }
         model.aux.need_to_setvars = false;
-    } else {
-        // `star/private/hydro_vars.f90:54`.
-        model.run_counters.num_skipped_setvars += 1;
     }
     model.ln_t_start.clone_from(&model.ln_t);
     crate::hydro::vars::latch_v_start(model);

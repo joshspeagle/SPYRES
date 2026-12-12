@@ -320,6 +320,9 @@ impl BinarySystem {
             };
             s.aux.step_hist.timestep_hold =
                 i64::try_from(star_target + hold_span).unwrap_or(i64::MAX);
+            // `s% why_Tlim = Tlim_retry` (`evolve.f90:2275`), which the
+            // terminal summary of the finished step prints.
+            s.why_tlim = spyres_star::TLIM_RETRY;
         };
         update_hold(&mut self.donor, star_target_mods[d_idx]);
         if let BinaryCompanion::Star(ref mut s2) = self.companion {

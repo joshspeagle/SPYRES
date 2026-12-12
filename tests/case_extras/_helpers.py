@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+import struct
 from typing import Any
 
 
@@ -68,3 +69,66 @@ def zbar_div_abar_profile_column(
     abar = state["abar"]
     vals = [fdiv(float(zbar[k]), float(abar[k])) for k in range(nz)]
     return [("zbar_div_abar", vals)]
+
+
+def unformatted_record(values: Any) -> bytes:
+    """Return the body of one gfortran unformatted record of ``values``.
+
+    A ``write(iounit)`` of scalars stores them back to back in little-endian
+    order: ``real(dp)`` as 8 bytes, default ``integer`` as 4 bytes and
+    default ``logical`` as a 4-byte ``1`` or ``0``. The record markers
+    around the body are the photo writer's.
+
+    Args:
+        values: The scalars in write order; ``bool`` is a logical, ``int`` an
+            integer and ``float`` a ``real(dp)``.
+
+    Returns:
+        The record body.
+
+    Raises:
+        TypeError: If a value is of another type.
+    """
+    out = bytearray()
+    for v in values:
+        if isinstance(v, bool):
+            out += struct.pack("<i", 1 if v else 0)
+        elif isinstance(v, int):
+            out += struct.pack("<i", v)
+        elif isinstance(v, float):
+            out += struct.pack("<d", v)
+        else:
+            raise TypeError(f"no unformatted layout for {type(v).__name__}")
+    return bytes(out)
+
+
+def fortran_e(val: float, width: int, digits: int) -> str:
+    """Format as GNU Fortran `Ew.d` output (`0.ddddE+dd`), `w = width`.
+
+    Digits are the correctly rounded decimal expansion. Zero is written
+    unsigned (MESA compiles with `-fno-sign-zero`). Without an `Ee` part an
+    exponent of magnitude 100 to 999 is written as `+ddd` with no `E`.
+    Non-finite values are `NaN`, `Infinity` or `-Infinity`, right-justified,
+    and a value that does not fit is `width` asterisks.
+    """
+    if math.isnan(val):
+        return f"{'NaN':>{width}}"
+    if math.isinf(val):
+        text = "-Infinity" if val < 0.0 else "Infinity"
+        return text.rjust(width) if len(text) <= width else "*" * width
+    if val == 0.0:
+        body = f"0.{'0' * digits}E+00"
+        return f"{body:>{width}}"
+    sign = "-" if val < 0.0 else ""
+    s = f"{abs(val):.{digits - 1}E}"
+    mant, exp_str = s.split("E")
+    shifted = f"0.{mant.replace('.', '')[:digits]}"
+    exp_i = int(exp_str) + 1
+    if abs(exp_i) <= 99:
+        exp_text = f"E{exp_i:+03d}"
+    elif abs(exp_i) <= 999:
+        exp_text = f"{exp_i:+04d}"
+    else:
+        return "*" * width
+    body = f"{sign}{shifted}{exp_text}"
+    return body.rjust(width) if len(body) <= width else "*" * width

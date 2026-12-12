@@ -16,13 +16,14 @@ import importlib.util
 import inspect
 import pathlib
 import pkgutil
+import struct
 from typing import Any, ClassVar
 
 import pytest
 
 import tests.case_extras as case_extras
 from spyres.testing.harness import case_manifest, runner_paths
-from tests.case_extras import routine_diff
+from tests.case_extras import _helpers, routine_diff
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -348,3 +349,60 @@ def test_unmatched_end_in_included_file_raises_naming_that_file(
         routine_diff.custom_routines("star", suite_dir / "stray_end")
 
     assert str(err.value).startswith(f"{inc}:3: `end subroutine`")
+
+
+def test_unformatted_record_packs_reals_integers_and_logicals() -> None:
+    """`write(iounit)` stores real(dp) as 8 bytes and integer and logical
+    as 4 bytes, little-endian, back to back."""
+    body = _helpers.unformatted_record([1.5, 7, True, False])
+    assert body == struct.pack("<diii", 1.5, 7, 1, 0)
+    with pytest.raises(TypeError):
+        _helpers.unformatted_record(["x"])
+
+
+@pytest.mark.parametrize(
+    ("module", "cls", "part", "sizes"),
+    [
+        # Record sizes of each case's extras_photo_write in MESA 26.4.1:
+        # real(dp) 8 bytes, integer and logical 4 bytes.
+        ("star_burn_flame", "CarbonKhStarExtras", 1, [48]),
+        ("star_burn_flame", "ConductiveFlameStarExtras", 1, [32]),
+        ("star_wd_hooks", "WdAccSmallDmStarExtras", 1, [16]),
+        ("star_agb_hb", "C13PocketStarExtras", 1, [48]),
+        ("star_agb_hb", "C13PocketStarExtras", 2, [68]),
+        ("star_agb_hb", "C13PocketStarExtras", 3, []),
+        ("star_agb_hb", "C13PocketStarExtras", 4, [16]),
+        ("star_agb_hb", "Hb2MStarExtras", 3, [8]),
+        ("star_agb_hb", "Hb2MStarExtras", 1, []),
+        ("star_burn_flame", "CburnInwardStarExtras", 2, [32]),
+        ("star_burn_flame", "CburnInwardStarExtras", 1, []),
+        ("star_burn_flame", "PisnStarExtras", 7, [8]),
+        ("star_burn_flame", "PisnStarExtras", 1, []),
+        ("star_ccsn_iip", "CcsnIIpStarExtras", 2, [40, 28]),
+        ("star_ns_wd_simplex", "WdNovaBurstStarExtras", 1, [8]),
+    ],
+)
+def test_other_photo_write_writes_upstream_record_sizes(
+    module: str, cls: str, part: int, sizes: list[int]
+) -> None:
+    """Each handler writes the records `extras_photo_write` writes for the
+    inlist part `x_integer_ctrl(1)`."""
+    mod = importlib.import_module(f"tests.case_extras.{module}")
+    state = {"x_integer_ctrl": [part]}
+    records = getattr(mod, cls)().other_photo_write(state)
+    assert [len(r) for r in records] == sizes
+
+
+def test_cepheid_extra_iwork_holds_the_flags_finish_step_stored() -> None:
+    """`store_extra_info` at the end of `extras_finish_step` writes the two
+    crossing flags as 1 or 0; before it, the integers are unset."""
+    mod = importlib.import_module("tests.case_extras.star_burn_flame")
+    handler = mod.CepheidBlueLoopStarExtras()
+    with pytest.raises(RuntimeError):
+        handler.extra_iwork({})
+    handler.extras_finish_step({})
+    assert handler.extra_iwork({}) == [0, 0]
+    handler._have_crossed_red_edge = True
+    assert handler.extra_iwork({}) == [0, 0]
+    handler.extras_finish_step({})
+    assert handler.extra_iwork({}) == [1, 0]

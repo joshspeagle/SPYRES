@@ -30,18 +30,38 @@ class CepheidBlueLoopStarExtras:
     """
 
     upstream_routines: ClassVar[dict[str, str]] = {
-        "alloc_extra_info": "restart",
+        "alloc_extra_info": "extra_iwork",
         "extras_check_model": "extras_check_model",
         "extras_finish_step": "extras_finish_step",
         "extras_startup": "extras_startup",
-        "move_extra_info": "restart",
-        "store_extra_info": "restart",
+        "move_extra_info": "extras_finish_step",
+        "store_extra_info": "extras_finish_step",
         "unpack_extra_info": "restart",
     }
 
     def __init__(self) -> None:
         self._have_crossed_red_edge = False
         self._have_crossed_blue_edge = False
+        # `s% extra_iwork(1:2)` as `store_extra_info` last left it; `None`
+        # before the first store (the allocated integers are unset).
+        self._stored_iwork: list[int] | None = None
+
+    def extra_iwork(self, _state: dict[str, Any]) -> list[int]:
+        """`s% extra_iwork`, which `alloc_extra_info` sizes to the two
+        flags (`:226-230, 247-277`) and `output_star_photo` writes
+        (`star/private/photo_out.f90:127-130`).
+
+        Raises:
+            RuntimeError: If a photo is written before the first
+                `store_extra_info`, when upstream's integers are unset.
+        """
+        if self._stored_iwork is None:
+            # star/test_suite/5M_cepheid_blue_loop/src/run_star_extras.f90:214
+            raise RuntimeError(
+                "5M_cepheid_blue_loop: s% extra_iwork read before "
+                "store_extra_info set it"
+            )
+        return list(self._stored_iwork)
 
     def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
         """Reset crossing flags or fail loudly on photo restart (`:57-73`)."""
@@ -89,7 +109,12 @@ class CepheidBlueLoopStarExtras:
         return "keep_going"
 
     def extras_finish_step(self, _state: dict[str, Any]) -> str:
-        """Keep going after step acceptance (`:206-215`)."""
+        """`store_extra_info` (`:214`): `move_flg` stores each flag as 1 or
+        0 (`:258-259, 305-316`); then keep going."""
+        self._stored_iwork = [
+            1 if self._have_crossed_red_edge else 0,
+            1 if self._have_crossed_blue_edge else 0,
+        ]
         return "keep_going"
 
 
@@ -122,11 +147,26 @@ class CburnInwardStarExtras:
         "extras_controls": "restart",
         "extras_finish_step": "extras_finish_step",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "has_ignited": "extras_finish_step",
         "how_many_extra_history_columns": "extra_history_columns",
     }
+
+    def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write`: the ignition and flame values in part 2."""
+        if int(state["x_integer_ctrl"][0]) != 2:
+            return []
+        return [
+            _helpers.unformatted_record(
+                [
+                    float(self._ign_mass),
+                    float(self._ign_density),
+                    float(self._ign_co_core_mass),
+                    float(self._flame_mass),
+                ]
+            )
+        ]
 
     def __init__(self) -> None:
         self._ign_mass = -1.0
@@ -236,7 +276,7 @@ class ConductiveFlameStarExtras:
         "extras_controls": "extras_controls",
         "extras_finish_step": "extras_finish_step",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "flame_properties": "extras_finish_step",
         "how_many_extra_history_columns": "extra_history_columns",
@@ -251,12 +291,27 @@ class ConductiveFlameStarExtras:
         self.testhub_extras: dict[str, float] = {}
         self.within_tolerance: bool | None = None
 
+    def other_photo_write(self, _state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write` (`:194-198`): the pinned surface and the
+        flame's reference position and time."""
+        return [
+            _helpers.unformatted_record(
+                [
+                    self.constant_ln_p,
+                    self.constant_ln_t,
+                    self._flame_r0,
+                    self._flame_t0,
+                ]
+            )
+        ]
+
     def extras_controls(self, _state: dict[str, Any]) -> None:
         """Register the hooks (`:201-238`). Upstream only sets procedure
         pointers here; `use_other_surface_PT` and
         `use_other_build_initial_model` come from the inlist
-        (`inlist_conductive_flame:63, 77`). `other_photo_read`/`write`
-        (`:214-215`) run only on a restart, where `extras_startup` raises.
+        (`inlist_conductive_flame:63, 77`). `other_photo_write` (`:215`) is
+        `other_photo_write` below; `other_photo_read` (`:214`) runs only on a
+        restart, where `extras_startup` raises.
         """
         return None
 
@@ -473,7 +528,7 @@ class CarbonKhStarExtras:
         "extras_controls": "restart",
         "extras_finish_step": "extras_finish_step",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "how_many_extra_history_columns": "extra_history_columns",
         "how_many_extra_profile_columns": "extra_profile_columns",
@@ -487,6 +542,21 @@ class CarbonKhStarExtras:
         self._e_eos_err_run = 0.0
         self._e_eos_err_step_blend = 0.0
         self._e_eos_err_run_blend = 0.0
+
+    def other_photo_write(self, _state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write` (`:50-55`): the six energy-error sums."""
+        return [
+            _helpers.unformatted_record(
+                [
+                    self._e_res_err_step,
+                    self._e_res_err_run,
+                    self._e_eos_err_step,
+                    self._e_eos_err_run,
+                    self._e_eos_err_step_blend,
+                    self._e_eos_err_run_blend,
+                ]
+            )
+        ]
 
     def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
         """Zero accumulators or require `other_photo_read` (`:82-102`)."""
@@ -609,7 +679,7 @@ class PisnStarExtras:
         "extras_controls": "extras_controls",
         "extras_finish_step": "extras_finish_step",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_start_step": "extras_start_step",
         "extras_startup": "extras_startup",
         "gamma1_integral": "extra_history_columns",
@@ -620,6 +690,14 @@ class PisnStarExtras:
         # no `pisn` inlist sets it.
         "remove_ejecta_one_cell_per_step": "inert",
     }
+
+    def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write`: `gamma1_cntr_pulse_start` in part 7."""
+        if int(state["x_integer_ctrl"][0]) != 7:
+            return []
+        return [
+            _helpers.unformatted_record([float(self._gamma1_cntr_pulse_start)])
+        ]
 
     def __init__(self) -> None:
         self._gamma1_cntr_pulse_start = _DBL_HUGE

@@ -17,8 +17,11 @@ number of ``float64`` words in the records it applies to and the 1-based
 word to skip in each of them. ``mesa_star_photo`` is a MESA 26.4.1 star
 photo (``output_star_photo``, ``star/private/photo_out.f90:31-176``) in that
 record format; a mask names per-zone arrays of the photo's second part
-(``photo_arrays``) and skips them only in photos written with
-``rotation_flag`` off.
+(``photo_arrays``) and skips them only in photos whose ``photo_when``
+condition holds (``rotation_off``, the default, or ``rsp``).
+``mesa_rsp_photo_ghost_cells`` skips cell ``NZN+1`` of the 33 per-zone
+arrays of the RSP record of a star photo written with ``RSP_flag`` on
+(``rsp_photo_out``, ``star/private/rsp_def.f90:365-394``).
 """
 
 from __future__ import annotations
@@ -34,7 +37,18 @@ from collections.abc import Sequence
 
 _UNFORMATTED = "fortran_unformatted"
 _STAR_PHOTO = "mesa_star_photo"
-_LAYOUTS: frozenset[str] = frozenset({_UNFORMATTED, _STAR_PHOTO})
+_RSP_GHOST = "mesa_rsp_photo_ghost_cells"
+_LAYOUTS: frozenset[str] = frozenset({_UNFORMATTED, _STAR_PHOTO, _RSP_GHOST})
+_PHOTO_WHEN: frozenset[str] = frozenset({"rotation_off", "rsp"})
+# `rsp_photo_out` (`star/private/rsp_def.f90:370-393`): bytes before the 24
+# face arrays beyond `xa(1:species)` (10 doubles, 2 integers, 7 doubles,
+# 3 doubles, 2 integers, then the double `Psurf_from_atm`), between the
+# face arrays and the 9 work arrays (27 + 2 doubles, 5 integers and
+# logicals, 6 doubles, 4 integers and logicals), and the array counts.
+_RSP_HEAD_BYTES = 184
+_RSP_MID_BYTES = 316
+_RSP_FACE_ARRAYS = 24
+_RSP_WORK_ARRAYS = 9
 # Per-zone arrays of photo part 2, in write order after `xa` and `xh`
 # (`photo_out.f90:76-80`): dq, xa(species), xh(nvar_hydro), then these.
 _PHOTO_TAIL_ARRAYS: tuple[str, ...] = (
@@ -56,37 +70,58 @@ class ArtifactMask:
 
     Attributes:
         mask_id: Short identifier reported in the case table.
-        file: ``fnmatch`` pattern matched against the file name.
-        layout: ``fortran_unformatted`` or ``mesa_star_photo``.
+        file: ``fnmatch`` patterns, each matched against the file name,
+            or against the case-relative path when it contains ``/``; the
+            mask covers a file any of them matches.
+        layout: ``fortran_unformatted``, ``mesa_star_photo`` or
+            ``mesa_rsp_photo_ghost_cells``.
         record_words: Number of ``float64`` words in the records masked
             (``fortran_unformatted``; ``0`` otherwise).
         word: 1-based word skipped in each such record
             (``fortran_unformatted``; ``0`` otherwise).
-        photo_arrays: Part-2 arrays skipped when ``rotation_flag`` is off
-            (``mesa_star_photo``; empty otherwise).
+        photo_arrays: Part-2 arrays skipped (``mesa_star_photo``; empty
+            otherwise).
+        photo_when: Photos the part-2 mask applies to: ``rotation_off``
+            (``rotation_flag`` off) or ``rsp`` (``RSP_flag`` on).
         reason: Why upstream's value cannot be reproduced.
         issue: Issue recording the mask (``#NNN``).
     """
 
     mask_id: str
-    file: str
+    file: tuple[str, ...]
     layout: str
     record_words: int
     word: int
     reason: str
     issue: str
     photo_arrays: tuple[str, ...] = ()
+    photo_when: str = "rotation_off"
 
     def applies_to(self, relpath: str) -> bool:
         """Return whether the mask covers the file at ``relpath``."""
-        return fnmatch.fnmatchcase(
-            pathlib.PurePosixPath(relpath).name, self.file
+        base = pathlib.PurePosixPath(relpath).name
+        return any(
+            fnmatch.fnmatchcase(relpath if "/" in pat else base, pat)
+            for pat in self.file
         )
 
 
 def default_masks_path(repo_root: pathlib.Path) -> pathlib.Path:
     """Return the declared mask list under ``repo_root``."""
     return repo_root / "benchmarks" / "history_harness" / "artifact_masks.toml"
+
+
+def _patterns(value: object) -> tuple[str, ...]:
+    """Return the ``file`` key as a tuple: one pattern or a list of them."""
+    if isinstance(value, str):
+        return (value,)
+    if (
+        isinstance(value, list)
+        and value
+        and all(isinstance(v, str) for v in value)
+    ):
+        return tuple(value)
+    raise ValueError(f"file must be a pattern or a list of them, got {value!r}")
 
 
 def load_artifact_masks(path: pathlib.Path) -> tuple[ArtifactMask, ...]:
@@ -112,12 +147,13 @@ def load_artifact_masks(path: pathlib.Path) -> tuple[ArtifactMask, ...]:
         try:
             layout = str(entry["layout"])
             photo = layout == _STAR_PHOTO
+            no_words = layout in (_STAR_PHOTO, _RSP_GHOST)
             mask = ArtifactMask(
                 mask_id=str(entry["id"]),
-                file=str(entry["file"]),
+                file=_patterns(entry["file"]),
                 layout=layout,
-                record_words=0 if photo else int(entry["record_words"]),
-                word=0 if photo else int(entry["word"]),
+                record_words=0 if no_words else int(entry["record_words"]),
+                word=0 if no_words else int(entry["word"]),
                 reason=str(entry["reason"]).strip(),
                 issue=str(entry["issue"]),
                 photo_arrays=(
@@ -125,6 +161,7 @@ def load_artifact_masks(path: pathlib.Path) -> tuple[ArtifactMask, ...]:
                     if photo
                     else ()
                 ),
+                photo_when=str(entry.get("photo_when", "rotation_off")),
             )
         except KeyError as exc:
             raise ValueError(f"{where}: missing key {exc}") from exc
@@ -140,6 +177,13 @@ def load_artifact_masks(path: pathlib.Path) -> tuple[ArtifactMask, ...]:
                     f"{where}: photo_arrays must name some of "
                     f"{list(_PHOTO_TAIL_ARRAYS)}, got {list(mask.photo_arrays)}"
                 )
+            if mask.photo_when not in _PHOTO_WHEN:
+                raise ValueError(
+                    f"{where}: photo_when must be one of "
+                    f"{sorted(_PHOTO_WHEN)}, got {mask.photo_when!r}"
+                )
+        elif mask.layout == _RSP_GHOST:
+            pass
         elif mask.record_words < 1 or not 1 <= mask.word <= mask.record_words:
             raise ValueError(
                 f"{where}: word {mask.word} outside records of "
@@ -175,20 +219,15 @@ def _records(data: bytes) -> list[tuple[int, int]] | None:
     return out
 
 
-def _photo_word_ranges(
-    data: bytes,
-    recs: list[tuple[int, int]],
-    arrays: Sequence[str],
-) -> tuple[int, list[tuple[int, int]]] | None:
-    """Locate ``arrays`` in a MESA star photo written with rotation off.
+def _photo_header(
+    data: bytes, recs: list[tuple[int, int]]
+) -> dict[str, int] | None:
+    """Read part 1 of a version-17 MESA star photo, or ``None``.
 
-    Returns the index of the part-2 record and the ``[lo, hi)`` byte ranges
-    of the named arrays inside its payload, ``([], ...)`` when
-    ``rotation_flag`` is on, or ``None`` when ``data`` is not a version-17
-    star photo. Part 1 (``photo_out.f90:51-72``) holds ``initial_z``,
+    Part 1 (``photo_out.f90:51-72``) holds ``initial_z``,
     ``total_num_solver_iterations``, ``nz``, ``nvar_hydro``, ``nvar_chem``,
-    ``nvar_total``, then the logicals ``v_flag, u_flag, rotation_flag, ...``
-    and, after the 11 logicals, ``species``.
+    ``nvar_total``, then the logicals ``v_flag, u_flag, rotation_flag,
+    RSP2_flag, RSP_flag, ...`` and, after the 11 logicals, ``species``.
     """
     if len(recs) < 6:
         return None
@@ -203,8 +242,39 @@ def _photo_word_ranges(
     body = recs[2][0]
     nz, nvar_hydro = struct.unpack_from("<2i", data, body + 12)
     (rotation_flag,) = struct.unpack_from("<i", data, body + 36)
+    (rsp_flag,) = struct.unpack_from("<i", data, body + 44)
     (species,) = struct.unpack_from("<i", data, body + 72)
-    if rotation_flag != 0:
+    return {
+        "nz": nz,
+        "nvar_hydro": nvar_hydro,
+        "rotation_flag": rotation_flag,
+        "rsp_flag": rsp_flag,
+        "species": species,
+    }
+
+
+def _photo_word_ranges(
+    data: bytes,
+    recs: list[tuple[int, int]],
+    arrays: Sequence[str],
+    when: str,
+) -> tuple[int, list[tuple[int, int]]] | None:
+    """Locate ``arrays`` in the part-2 record of a MESA star photo.
+
+    Returns the index of the part-2 record and the ``[lo, hi)`` byte ranges
+    of the named arrays inside its payload, ``(5, [])`` when the photo does
+    not meet ``when`` (``rotation_off``: ``rotation_flag`` off; ``rsp``:
+    ``RSP_flag`` on), or ``None`` when ``data`` is not a version-17 star
+    photo.
+    """
+    hdr = _photo_header(data, recs)
+    if hdr is None:
+        return None
+    nz, nvar_hydro, species = hdr["nz"], hdr["nvar_hydro"], hdr["species"]
+    if when == "rsp":
+        if hdr["rsp_flag"] == 0:
+            return 5, []
+    elif hdr["rotation_flag"] != 0:
         return 5, []
     tail0 = nz * (1 + species + nvar_hydro)
     ranges = []
@@ -214,6 +284,43 @@ def _photo_word_ranges(
     if ranges and max(hi for _, hi in ranges) > recs[5][1]:
         return None
     return 5, ranges
+
+
+def _rsp_ghost_ranges(
+    data: bytes, recs: list[tuple[int, int]]
+) -> tuple[int, list[tuple[int, int]]] | None:
+    """Locate cell ``NZN+1`` of each per-zone array of the RSP record.
+
+    ``rsp_photo_out`` writes ``NZN`` in one record and, in the next,
+    ``xa(1:species)``, scalars, 24 arrays of ``n = NZN+1`` cells, scalars
+    and 9 more such arrays (``star/private/rsp_def.f90:365-394``). Returns
+    the record index and the byte range of cell ``n`` of each of the 33
+    arrays, ``(0, [])`` for a star photo with ``RSP_flag`` off, or ``None``
+    when ``data`` is not a version-17 star photo or holds no record of the
+    expected length after an ``NZN`` record.
+    """
+    hdr = _photo_header(data, recs)
+    if hdr is None:
+        return None
+    if hdr["rsp_flag"] == 0:
+        return 0, []
+    head = hdr["species"] * _WORD_BYTES + _RSP_HEAD_BYTES
+    for i in range(6, len(recs)):
+        if recs[i - 1][1] != 4:
+            continue
+        (nzn,) = struct.unpack_from("<i", data, recs[i - 1][0])
+        n = nzn + 1
+        arrays = _RSP_FACE_ARRAYS + _RSP_WORK_ARRAYS
+        if nzn < 1 or recs[i][1] != head + arrays * n * _WORD_BYTES + (
+            _RSP_MID_BYTES
+        ):
+            continue
+        work0 = head + _RSP_FACE_ARRAYS * n * _WORD_BYTES + _RSP_MID_BYTES
+        starts = [head + j * n * _WORD_BYTES for j in range(_RSP_FACE_ARRAYS)]
+        starts += [work0 + j * n * _WORD_BYTES for j in range(_RSP_WORK_ARRAYS)]
+        ghost = (n - 1) * _WORD_BYTES
+        return i, [(a + ghost, a + ghost + _WORD_BYTES) for a in starts]
+    return None
 
 
 def equal_under_masks(
@@ -246,18 +353,23 @@ def equal_under_masks(
     hidden: collections.Counter[str] = collections.Counter()
     photo_ranges: dict[str, tuple[int, list[tuple[int, int]]]] = {}
     for mask in active:
-        if mask.layout != _STAR_PHOTO:
-            continue
         # A file the pattern matches that is not a star photo (a binary
         # photo, say) is compared without this mask.
-        loc = _photo_word_ranges(ref_bytes, ref_recs, mask.photo_arrays)
+        if mask.layout == _STAR_PHOTO:
+            loc = _photo_word_ranges(
+                ref_bytes, ref_recs, mask.photo_arrays, mask.photo_when
+            )
+        elif mask.layout == _RSP_GHOST:
+            loc = _rsp_ghost_ranges(ref_bytes, ref_recs)
+        else:
+            continue
         if loc is not None:
             photo_ranges[mask.mask_id] = loc
     for irec, (start, length) in enumerate(ref_recs):
         ref_rec = bytearray(ref_bytes[start : start + length])
         run_rec = bytearray(run_bytes[start : start + length])
         for mask in active:
-            if mask.layout == _STAR_PHOTO:
+            if mask.layout in (_STAR_PHOTO, _RSP_GHOST):
                 if mask.mask_id not in photo_ranges:
                     continue
                 rec_idx, ranges = photo_ranges[mask.mask_id]

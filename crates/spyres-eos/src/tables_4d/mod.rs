@@ -24,7 +24,8 @@ pub use spline::{
 };
 pub use table_set::{
     eosdt_relative_data_path, eosdt_table_stem, eosdt_table_stem_with_controls,
-    format_xz_str, get_eosdt_table_filenames, DtXzInfo, EosDtTableSet,
+    clear_eos_files_loaded, format_xz_str, get_eosdt_table_filenames,
+    num_eos_files_loaded, DtXzInfo, EosDtTableSet,
 };
 
 use crate::types::{

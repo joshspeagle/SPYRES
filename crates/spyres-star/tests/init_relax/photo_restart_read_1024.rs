@@ -47,9 +47,9 @@ fn bits(v: &[f64]) -> Vec<u64> {
 }
 
 /// Every word of MESA's photo that `SPYRES` keeps comes back bit for bit
-/// when the star read from it is written again. The words `SPYRES` does not
-/// track (the setvars, relax, attempt, retry, redo and finished-step
-/// counters, `model_number_for_last_retry_old`, `have_previous_conv_vel`)
+/// when the star read from it is written again, every counter of
+/// `photo_in.f90:179-188` included. The words `SPYRES` does not track
+/// (`model_number_for_last_retry_old`, `have_previous_conv_vel`)
 /// and the rotation words MESA writes from unset memory with rotation off
 /// (`j_rot`, `D_ST_start`, `nu_ST_start`, #1673) are not compared.
 #[test]
@@ -88,9 +88,7 @@ fn mesa_photo_read_then_written_keeps_every_tracked_word() {
         back.dt_next_unclipped.to_bits(),
         orig.dt_next_unclipped.to_bits()
     );
-    for i in [1, 3, 5, 17, 18, 19, 20, 21, 22] {
-        assert_eq!(back.counters[i], orig.counters[i], "counter {i}");
-    }
+    assert_eq!(back.counters, orig.counters);
     assert_eq!(bits(&back.step_reals), bits(&orig.step_reals));
     assert_eq!(back.why_tlim, orig.why_tlim);
     assert_eq!(back.dt_why_count, orig.dt_why_count);
@@ -215,9 +213,10 @@ fn mesa_rsp_photo_block_read_then_written_keeps_every_word() {
 }
 
 /// An `RSP` photo `SPYRES` writes after a restart set-up reads back and
-/// sets up to a star that writes the same bytes.
+/// sets up to a star that writes the same bytes, apart from the one
+/// `set_vars` the second set-up counts in `num_setvars`.
 #[test]
-fn spyres_rsp_photo_round_trip_is_byte_identical() {
+fn spyres_rsp_photo_round_trip_is_byte_identical_but_num_setvars() {
     let (mut model, ctx) = read(&fixture("rsp_BEP_x255"));
     restart(&mut model);
     let first = MesaStarPhoto::from_model(&model, &ctx)
@@ -239,7 +238,13 @@ fn spyres_rsp_photo_round_trip_is_byte_identical() {
         .unwrap();
     std::fs::remove_file(&path).unwrap();
     std::fs::remove_dir(&dir).unwrap();
-    assert!(first == second, "round-trip RSP photo bytes differ");
+    // The second restart's `set_vars` counts once more, as upstream's does
+    // (`star/private/hydro_vars.f90:78`); every other byte comes back.
+    let mut b = MesaStarPhoto::decode(&second).unwrap();
+    let a = MesaStarPhoto::decode(&first).unwrap();
+    assert_eq!(b.counters[2], a.counters[2] + 1, "num_setvars");
+    b.counters[2] = a.counters[2];
+    assert!(first == b.encode().unwrap(), "round-trip RSP photo bytes differ");
 }
 
 /// A star read from MESA's `irradiated_planet` photo goes through the

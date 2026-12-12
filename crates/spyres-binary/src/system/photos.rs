@@ -14,6 +14,7 @@ use spyres_star::{StarError, STAR_DEF_VERSION};
 use spyres_utils::bin_codec;
 
 use crate::physics::ce::BinaryCeState;
+use crate::system::photo_mesa::MesaBinaryPhoto;
 use crate::system::system::BinarySystem;
 
 const BINARY_PHOTO_MAGIC: &[u8; 8] = b"FMBINPH1";
@@ -129,8 +130,10 @@ where
     other_read(&payload.extra_bytes)
 }
 
-/// Writes `b_<str_photo>` and active star component checkpoints (`1_<str_photo>`,
-/// `2_<str_photo>`) (`binary/private/binary_photos.f90:34-70`).
+/// Writes `b_<str_photo>` (the MESA layout `b_photo`, built by
+/// [`BinarySystem::mesa_binary_photo`]) and active star component
+/// checkpoints (`1_<str_photo>`, `2_<str_photo>`)
+/// (`binary/private/binary_photos.f90:34-70`).
 ///
 /// # Errors
 /// Propagates filesystem I/O or serialization errors from [`binary_photo_write`]
@@ -140,7 +143,8 @@ pub fn do_saves_for_binary(
     case_dir: &Path,
     binary_photo_directory: &Path,
     photo_digits: usize,
-    ce: Option<&BinaryCeState>,
+    b_photo: &MesaBinaryPhoto,
+    star_ctx: [&MesaPhotoContext; 2],
 ) -> Result<BinarySavedPhotoPaths, StarError> {
     let str_photo = photo_restart_filename(sys.model_number, photo_digits)?;
     let bin_dir = if binary_photo_directory.is_absolute() {
@@ -155,7 +159,8 @@ pub fn do_saves_for_binary(
         ))
     })?;
     let bin_path = bin_dir.join(format!("b_{str_photo}"));
-    let bytes = binary_photo_write(sys, ce, |_| Ok(()))?;
+    // `binary_photo_write(b% binary_id, iounit)` (`binary_photos.f90:49`).
+    let bytes = b_photo.encode()?;
     fs::write(&bin_path, bytes).map_err(|e| {
         StarError::IoError(format!(
             "failed in do_saves_for_binary {}: {e}",
@@ -177,15 +182,14 @@ pub fn do_saves_for_binary(
         })?;
         let p = dir.join(format!("1_{str_photo}"));
         // `trim(s% photo_directory) // '/1_' // str_photo`
-        // (`binary/private/binary_photos.f90:54`). The star
-        // LOGS words of the photo are not carried into the binary driver
-        // yet (`#1024`).
+        // (`binary/private/binary_photos.f90:54`); the LOGS words come from
+        // the run's star 1 LOGS writer.
         let name = format!(
             "{}/1_{str_photo}",
             s1.controls.output.photo_directory.trim()
         );
         let bytes =
-            mesa_star_photo_bytes(s1, &MesaPhotoContext::default(), &name)?;
+            mesa_star_photo_bytes(s1, star_ctx[0], &name)?;
         fs::write(&p, bytes).map_err(|e| {
             StarError::IoError(format!("failed writing star1 photo: {e}"))
         })?;
@@ -206,15 +210,14 @@ pub fn do_saves_for_binary(
         })?;
         let p = dir.join(format!("2_{str_photo}"));
         // `trim(s% photo_directory) // '/2_' // str_photo`
-        // (`binary/private/binary_photos.f90:59`). The star
-        // LOGS words of the photo are not carried into the binary driver
-        // yet (`#1024`).
+        // (`binary/private/binary_photos.f90:59`); the LOGS words come from
+        // the run's star 2 LOGS writer.
         let name = format!(
             "{}/2_{str_photo}",
             s2.controls.output.photo_directory.trim()
         );
         let bytes =
-            mesa_star_photo_bytes(s2, &MesaPhotoContext::default(), &name)?;
+            mesa_star_photo_bytes(s2, star_ctx[1], &name)?;
         fs::write(&p, bytes).map_err(|e| {
             StarError::IoError(format!("failed writing star2 photo: {e}"))
         })?;
@@ -275,10 +278,18 @@ mod tests {
     use spyres_star::{load_zams_model, StarControls, StarJobControls};
 
     use super::{
-        binary_load_photo, binary_photo_read, binary_photo_write,
+        binary_photo_read, binary_photo_write,
         do_saves_for_binary,
     };
+    use crate::system::photo_mesa_build::{BinaryPhotoHistory, BinaryXtra};
     use crate::system::system::BinarySystem;
+
+    /// The photo of `sys` with its `_old` values equal to the current ones.
+    fn photo_of(sys: &BinarySystem) -> super::MesaBinaryPhoto {
+        let v = sys.binary_step_values(BinaryXtra::default()).unwrap();
+        sys.mesa_binary_photo(&v, &v, &BinaryPhotoHistory::default())
+            .unwrap()
+    }
 
     #[test]
     fn smoke_binary_photos_roundtrip() {
@@ -308,17 +319,20 @@ mod tests {
             &tmp,
             std::path::Path::new("photos"),
             5,
-            None,
+            &photo_of(&sys),
+            [&super::MesaPhotoContext::default(), &super::MesaPhotoContext::default()],
         )
         .unwrap();
         assert!(paths.binary_photo.is_file());
         assert!(paths.star1_photo.is_some());
         assert!(paths.star2_photo.is_none());
 
-        let mut from_disk = sys.clone();
-        from_disk.model_number = 0;
-        binary_load_photo(&paths.binary_photo, &mut from_disk, None).unwrap();
-        assert_eq!(from_disk.model_number, 7);
+        let on_disk = super::MesaBinaryPhoto::decode(
+            &std::fs::read(&paths.binary_photo).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(on_disk.model_number, [7, 7]);
+        assert_eq!(on_disk.orbit[4].to_bits(), 2.0e12_f64.to_bits());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -349,7 +363,8 @@ mod tests {
             &tmp,
             std::path::Path::new("photos"),
             3,
-            None,
+            &photo_of(&sys),
+            [&super::MesaPhotoContext::default(), &super::MesaPhotoContext::default()],
         )
         .unwrap();
         let p1 = paths.star1_photo.expect("1_x900 written");

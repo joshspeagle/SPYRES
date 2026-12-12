@@ -153,6 +153,9 @@ pub struct PyStarExtrasAdapter {
     pub(super) has_other_rsp_linear_analysis: bool,
     pub(super) has_extra_history_columns: bool,
     pub(super) has_extra_profile_columns: bool,
+    pub(super) has_other_photo_write: bool,
+    pub(super) has_extra_iwork: bool,
+    pub(super) has_extra_work: bool,
     pub(super) has_extra_history_header_items: bool,
     pub(super) has_extra_profile_header_items: bool,
     /// The extras object sets `wants_star_model = True`: every snapshot
@@ -208,6 +211,9 @@ impl PyStarExtrasAdapter {
                 .hasattr("other_rsp_linear_analysis")?,
             has_extra_history_columns: b.hasattr("extra_history_columns")?,
             has_extra_profile_columns: b.hasattr("extra_profile_columns")?,
+            has_other_photo_write: b.hasattr("other_photo_write")?,
+            has_extra_iwork: b.hasattr("extra_iwork")?,
+            has_extra_work: b.hasattr("extra_work")?,
             has_extra_history_header_items: b
                 .hasattr("extra_history_header_items")?,
             has_extra_profile_header_items: b

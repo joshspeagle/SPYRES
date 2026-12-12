@@ -324,6 +324,26 @@ pub trait StarExtras {
     ) -> Result<Vec<(String, f64)>, StarError> {
         Ok(Vec::new())
     }
+    /// `other_photo_write` (`star/private/photo_out.f90:166-168`): the bodies
+    /// of the unformatted records the hook writes between photo parts 7
+    /// and 8, in order. The default hook writes none
+    /// (`star/other/other_photo_write.f90`).
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if the hook fails.
+    fn other_photo_write(&self, _m: &StarModel) -> Result<Vec<Vec<u8>>, StarError> {
+        Ok(Vec::new())
+    }
+    /// `s% extra_iwork(1:len_extra_iwork)` and `s% extra_work(1:len_extra_work)`
+    /// as the run's extras last stored them (`star_alloc_extras`,
+    /// `star/private/alloc.f90:100-120`); `output_star_photo` writes them
+    /// (`star/private/photo_out.f90:127-134`). The default stores none.
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if the hook fails.
+    fn extra_info(&self, _m: &StarModel) -> Result<(Vec<i32>, Vec<f64>), StarError> {
+        Ok((Vec::new(), Vec::new()))
+    }
     /// Receives the staged temporary case directory path before stage execution
     /// so caller-supplied extras write auxiliary outputs inside the staged copy.
     fn set_staged_case_dir(&mut self, _case_dir: &Path) {}

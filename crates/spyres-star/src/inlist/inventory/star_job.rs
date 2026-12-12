@@ -344,6 +344,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "replace_element_nzlo",
     "replace_initial_element",
     "report_cell_for_xm",
+    "report_garbage_collection",
     "report_mass_not_fe56",
     "report_retries",
     "required_termination_code_string",

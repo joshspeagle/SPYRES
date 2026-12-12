@@ -889,12 +889,17 @@ fn test_rsp_driver_energy_integrals_and_bundle_overrides_zero_mesa_dir() {
     assert_eq!(etot_rad.to_bits(), etot_hydro.to_bits());
 
     // Continuation stage bundle (`keep_rsp`): `set_tau_factor`, `set_initial_tau_factor`,
-    // and `limit_initial_dt` (`run_star_support.f90:1949-1986`).
+    // and `limit_initial_dt` (`run_star_support.f90:1949-1986`). Upstream's
+    // `do_star_job_controls_after` changes `s% tau_factor` and `s% dt_next`
+    // only: `s% dt`, `s% rsp_dt` and the RSP module value `rsp_tau_factor`
+    // (set in `rsp_setup_part1`, `rsp.f90:125, 268, 296`) are left as they
+    // were (#1716).
     let mut prev = build_synthetic_rsp_model(12, false);
     prev.dt = 50.0;
     prev.dt_next = 50.0;
     prev.aux.rsp.rsp_dt = 50.0;
     prev.controls.tau_factor = 1.0;
+    let prev_rsp_tau_factor = prev.aux.rsp.rsp_tau_factor;
 
     let job = StarJobControls {
         set_tau_factor: true,
@@ -924,10 +929,13 @@ fn test_rsp_driver_energy_integrals_and_bundle_overrides_zero_mesa_dir() {
     )
     .expect("keep_rsp update");
     assert_eq!(updated.controls.tau_factor, 0.25);
-    assert_eq!(updated.aux.rsp.rsp_tau_factor, 0.25);
+    assert_eq!(
+        updated.aux.rsp.rsp_tau_factor.to_bits(),
+        prev_rsp_tau_factor.to_bits()
+    );
     assert_eq!(updated.dt_next, 12.5);
-    assert_eq!(updated.dt, 12.5);
-    assert_eq!(updated.aux.rsp.rsp_dt, 12.5);
+    assert_eq!(updated.dt, 50.0);
+    assert_eq!(updated.aux.rsp.rsp_dt, 50.0);
 
     // `limit_initial_dt` must never enlarge a smaller existing `dt_next`.
     let mut bundle_bigger = bundle.clone();
@@ -942,7 +950,10 @@ fn test_rsp_driver_energy_integrals_and_bundle_overrides_zero_mesa_dir() {
     )
     .expect("keep_rsp limit_initial_dt no enlarge");
     assert_eq!(updated2.controls.tau_factor, 0.5);
-    assert_eq!(updated2.aux.rsp.rsp_tau_factor, 0.5);
+    assert_eq!(
+        updated2.aux.rsp.rsp_tau_factor.to_bits(),
+        prev_rsp_tau_factor.to_bits()
+    );
     assert_eq!(updated2.dt_next, 12.5);
 
     // Zero period (`target_dt == 0`) fails loudly in `do1_step`.

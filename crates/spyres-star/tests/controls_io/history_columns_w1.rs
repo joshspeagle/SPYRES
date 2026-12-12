@@ -699,17 +699,26 @@ fn test_955_entropy_history_and_profile_columns_use_kerg_per_baryon() {
     let prof_tab = read_mesa_log_str(&prof_txt).expect("parse profile");
     let p_ent = prof_tab.column("entropy").expect("entropy col");
     assert_eq!(p_ent.len(), nz);
-    assert!((p_ent[0] - 12.0).abs() <= 1.0e-12);
-    assert!((p_ent[nz - 1] - 2.0).abs() <= 1.0e-12);
-    assert_eq!(
-        p_ent[0].to_bits(),
-        eval_cell_entropy_kerg(&model, 0).to_bits()
-    );
+    // The profile prints `s% entropy(k)` (`star/private/profile_getval.f90:
+    // 993-994`): CGS `exp(lnS)` before `do_report` (`micro.f90:470`), as
+    // MESA 26.4.1's model-0 RSP profile shows (#1727).
+    let prof_cgs = |v: f64, s: f64| (v - s).abs() <= 1.0e-15 * s;
+    assert!(prof_cgs(p_ent[0], s_hi_cgs));
+    assert!(prof_cgs(p_ent[nz - 1], s_lo_cgs));
 
     // `do_report_entropy` aligns `model.entropy` itself with report units,
     // while `build_pulse_points` keeps CAFEIN CGS `exp(eval_face(lnS))`.
     do_report_entropy(&mut model).expect("do_report_entropy");
     assert_eq!(model.entropy[0].to_bits(), expected_surf.to_bits());
+    let prof_after = read_mesa_log_str(&format_star_profile_text(&model, &pspecs))
+        .expect("parse profile after report");
+    let p_after = prof_after.column("entropy").expect("entropy col");
+    assert!((p_after[0] - 12.0).abs() <= 1.0e-12);
+    assert!((p_after[nz - 1] - 2.0).abs() <= 1.0e-12);
+    assert_eq!(
+        p_after[0].to_bits(),
+        eval_cell_entropy_kerg(&model, 0).to_bits()
+    );
     let pts = build_pulse_points(&model, false, false, 1.0e99);
     assert!(pts[0].entropy > 1.0e6);
     let row_post_report = evaluate_star_history_row(&model, &hspecs)

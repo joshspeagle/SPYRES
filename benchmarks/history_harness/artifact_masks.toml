@@ -1,11 +1,15 @@
-# Declared byte masks for MESA 26.4.1 artifact words that upstream does not
-# write reproducibly (#1024). The declared-artifact comparator
+# Declared byte masks for MESA 26.4.1 artifact words that carry no
+# information (#1024): memory upstream writes without setting, whose value
+# depends on the run or the build. The declared-artifact comparator
 # (spyres.testing.compare.artifact_masks) skips exactly these words and
 # compares every other byte; the case table reports each mask that hid a
 # difference. Add an entry only with a measurement showing that MESA's own
-# value changes from run to run, and a deferred issue for it.
+# value changes between runs or between builds, evidence that nothing reads
+# the words afterwards, and an issue. Values the build sets reproducibly,
+# such as the signalling NaN of -finit-real=snan, are reproduced, not masked.
 #
-# Keys: id (reported name), file (fnmatch on the file name), layout
+# Keys: id (reported name), file (fnmatch pattern on the file name, or on the
+# case-relative path when it contains "/"; or a list of such patterns), layout
 # (fortran_unformatted: 4-byte little-endian length marker, payload, the
 # same marker), record_words (float64 words per masked record), word
 # (1-based word skipped in each such record), reason, issue.
@@ -41,7 +45,7 @@ issue = "#1654"
 
 [[masks]]
 id = "star_photo_unset_rotation_arrays"
-file = "*x[0-9]*"
+file = ["photos/*", "*.photo"]
 layout = "mesa_star_photo"
 photo_arrays = ["j_rot", "D_ST_start", "nu_ST_start"]
 reason = """
@@ -50,6 +54,43 @@ s% nu_ST_start (star/private/photo_out.f90:76-80) although nothing sets them:
 the first words hold heap addresses that move with address-space layout
 randomisation and the rest hold whatever the allocator left, so MESA 26.4.1's
 own photos differ from run to run. SPYRES writes 0.0 in these words. The mask
-applies only to star photos whose rotation_flag is off.
+applies only to star photos whose rotation_flag is off, whatever their
+name: MESA names a photo x<digits> or, when the model number is a multiple
+of 10**photo_digits, the bare number (star/private/star_utils.f90:343-350),
+and star_job's save_photo_filename names the photo saved at termination
+(star/make_sdb writes sdb.photo).
 """
 issue = "#1673"
+
+[[masks]]
+id = "star_photo_rsp_unset_mlt_vc"
+file = ["photos/*", "*.photo"]
+layout = "mesa_star_photo"
+photo_arrays = ["mlt_vc"]
+photo_when = "rsp"
+reason = """
+An RSP run never computes mlt_vc, and its photos record have_mlt_vc false,
+but output_star_photo still writes s% mlt_vc(1:nz)
+(star/private/photo_out.f90:76-80). The words hold whatever the allocator
+left: two builds of MESA 26.4.1 (the CI reference build and a local build)
+write different values in every cell of star/rsp_Cepheid's photo 1000, while
+repeat captures on one build agree. Nothing reads them, so they carry no
+information. SPYRES writes 0.0. The mask applies only to photos written with
+RSP_flag on.
+"""
+issue = "#1706"
+
+[[masks]]
+id = "rsp_photo_ghost_cells"
+file = ["photos/*", "*.photo"]
+layout = "mesa_rsp_photo_ghost_cells"
+reason = """
+rsp_photo_out writes each per-zone RSP array over n = NZN+1 cells
+(star/private/rsp_def.f90:365-394), but RSP sets only cells 1 to NZN of most
+of them, so cell NZN+1 holds whatever the allocator left. Two builds of MESA
+26.4.1 write different values there in star/rsp_Cepheid's photo 1000 while
+repeat captures on one build agree, and no later computation reads them.
+The mask skips cell NZN+1 of the 33 arrays of the RSP record, and only in
+photos written with RSP_flag on.
+"""
+issue = "#1706"

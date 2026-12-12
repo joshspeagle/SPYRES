@@ -350,7 +350,7 @@ class CcsnIIpStarExtras:
         "extras_controls": "extras_controls",
         "extras_finish_step": "extras_finish_step",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_start_step": "extras_start_step",
         "extras_startup": "extras_startup",
         "how_many_extra_profile_columns": "extra_profile_columns",
@@ -362,6 +362,29 @@ class CcsnIIpStarExtras:
         "write_stella_data": "output",
         "write_stella_files": "output",
     }
+
+    def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write`: two records, the second with the inlist
+        part `x_integer_ctrl(I_INLIST_PART)`."""
+        return [
+            _helpers.unformatted_record(
+                [
+                    float(self.initial_nico),
+                    float(self.initial_m_center),
+                    float(self.initial_mass),
+                    float(self.initial_time),
+                    float(self.initial_he_core_mass),
+                ]
+            ),
+            _helpers.unformatted_record(
+                [
+                    float(self.start_m),
+                    float(self.stop_m),
+                    int(state["x_integer_ctrl"][0]),
+                    float(self.max_mass_h),
+                ]
+            ),
+        ]
 
     def __init__(self) -> None:
         self.stella_params: dict[str, Any] = {

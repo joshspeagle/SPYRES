@@ -170,6 +170,13 @@ pub fn do_adjust_mass_step(
     let mut delta_m = compute_delta_m(model, dt)?;
     if delta_m == 0.0 {
         reset_zero_mass_change_state(model);
+        // `do_adjust_mass` returns without setting `need_to_setvars`
+        // (`adjust_mass.f90:227-229`), and `calculate_eps_mdot` returns
+        // early too (`eps_mdot.f90:494-504`): upstream's calls after each
+        // (`evolve.f90:593, 606`) count one skip more than the single call
+        // `apply_step_pre_physics_with_extras` makes
+        // (`star/private/hydro_vars.f90:54`).
+        model.run_counters.num_skipped_setvars += 1;
         return Ok(());
     }
 
@@ -783,8 +790,11 @@ fn do_adjust_mass_core_timed_body(
     set_basic_vars(model)?;
     if need_eps_mdot {
         // `set_vars_if_needed(s, dt, 'after do_adjust_mass')`
-        // (`star/private/evolve.f90:593`); `set_vars` clears the flag
-        // (`star/private/hydro_vars.f90:653`).
+        // (`star/private/evolve.f90:593`) reaches `set_vars`, since
+        // `do_adjust_mass` set `need_to_setvars` (`adjust_mass.f90:234`);
+        // `set_vars` counts the call and clears the flag
+        // (`star/private/hydro_vars.f90:78, 653`).
+        model.run_counters.num_setvars += 1;
         set_hydro_vars(model, false, false)?;
         model.aux.need_to_setvars = false;
         // `set_hydro_vars` has already run `set_qs` (`hydro_vars.rs`,
@@ -823,6 +833,14 @@ fn do_adjust_mass_core_timed_body(
         sh.energy_change_from_do_adjust_mass_and_calculate_eps_mdot =
             e_after - sh.total_energy_before_adjust_mass;
     } else {
+        // `set_vars_if_needed(s, dt, 'after do_adjust_mass')`
+        // (`star/private/evolve.f90:593`) with no mass change: a set flag
+        // runs `set_vars` there, and the call after `calculate_eps_mdot`
+        // (`:606`), which `apply_step_pre_physics_with_extras` makes,
+        // skips; a clear flag skips at both. Either way upstream counts one
+        // skip more than the single call made here
+        // (`star/private/hydro_vars.f90:54`).
+        model.run_counters.num_skipped_setvars += 1;
         model.eps_mdot.fill(0.0);
         model.aux.step_hist.clear_adjust_mass_energy_fields();
     }

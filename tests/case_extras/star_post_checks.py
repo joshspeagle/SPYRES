@@ -60,7 +60,7 @@ class ConvCoreCpmStarExtras:
         "extras_after_evolve": "extras_after_evolve",
         "extras_controls": "restart",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "inert",
     }
 
     def __init__(self) -> None:

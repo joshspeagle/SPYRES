@@ -243,6 +243,13 @@ pub fn do_terminal_summary(
         let text = output_terminal_summary(model, target.star_id, sources)?;
         append_to_extra_terminal_output_file(model, &target, &text);
     }
+    // The terminal copy's `show_trace_history_values` gathers the history
+    // data when there are trace values (`:467-469`), which records this
+    // model in `model_number_of_history_values` (`history.f90:493`).
+    if model.controls.output.num_trace_history_values > 0 {
+        model.aux.step_hist.history_data_model_number =
+            model.model_number as i64;
+    }
     // `s% just_wrote_terminal_header = .false.` (`:450`) runs for the
     // terminal copy whether or not the file is written.
     model.aux.step_hist.just_wrote_terminal_header = false;

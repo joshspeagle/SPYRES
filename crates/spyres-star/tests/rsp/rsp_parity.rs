@@ -1049,7 +1049,11 @@ fn test_rsp_write_map_emits_pm3d_map_and_rotates_history_file() {
     let rep = run_test_suite_case_with_logs(
         &case_dir,
         false,
-        Some(500),
+        // The RSP set-up of the load takes `rsp_dt` from the saved
+        // `dt_next` (18.2 s) before `set_initial_dt` changes `dt_next`
+        // (`star/private/rsp.f90:265-269`, `run_star_support.f90:459-463`):
+        // two periods take 991 steps; the cap is 1.5 times that.
+        Some(1500),
         false,
         logs_opts,
     )

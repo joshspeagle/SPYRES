@@ -475,16 +475,15 @@ pub(super) fn do_relax_initial_angular_momentum(
     )
 }
 
-/// `do_relax_initial_entropy` (`star/job/run_star_support.f90:2891-3009`)
-/// for `get_entropy_for_relax_from_eos = ''`: reads the target entropy from
-/// `relax_entropy_filename` and runs `star_relax_entropy`
-/// (`star/public/star_lib.f90:1444-1459`).
+/// `do_relax_initial_entropy` (`star/job/run_star_support.f90:2891-3009`):
+/// reads the target entropy from `relax_entropy_filename`, directly or
+/// through the EOS named by `get_entropy_for_relax_from_eos`, and runs
+/// `star_relax_entropy` (`star/public/star_lib.f90:1444-1459`). Upstream
+/// runs an unknown EOS name through the `'eosDE'` branch (#534).
 ///
 /// # Errors
-/// Returns [`StarError`] when the file cannot be opened or read, when
-/// `get_entropy_for_relax_from_eos` is not `''`, or when the relax fails.
-/// The `'eosDT'`, `'eosPT'` and `'eosDE'` options are not ported (#436),
-/// and upstream runs any other value through the `'eosDE'` branch (#534).
+/// Returns [`StarError`] when the file cannot be opened or read, when an
+/// EOS call fails, or when the relax fails.
 pub(super) fn do_relax_initial_entropy(
     model: &mut StarModel,
     job: &StarJobControls,
@@ -501,22 +500,14 @@ pub(super) fn do_relax_initial_entropy(
             path.display()
         ))
     })?;
-    match job.get_entropy_for_relax_from_eos.as_str() {
-        "" => {}
-        // `'eosDT'`, `'eosPT'` and `'eosDE'` are not ported. An invalid value
-        // sets `ierr = 1` (`star/job/run_star_support.f90:2932-2939`) without
-        // returning, the read loop overwrites `ierr`, and every row takes the
-        // final `else` (`eosDE`) branch (#534), so it shares that error.
-        _ => {
-            return Err(StarError::InvalidInput(format!(
-                "get_entropy_for_relax_from_eos = '{}' \
-                 (star/job/run_star_support.f90:2941-2994) is not ported \
-                 (#436)",
-                job.get_entropy_for_relax_from_eos
-            )));
-        }
-    }
-    let (xq, entropy) = parse_entropy_profile_str(&text, fname)?;
+    let which = job.get_entropy_for_relax_from_eos.trim_end();
+    let (xq, entropy) = if which.is_empty() {
+        parse_entropy_profile_str(&text, fname)?
+    } else {
+        crate::init::relax_entropy::parse_entropy_profile_with_eos(
+            &text, fname, which, model,
+        )?
+    };
     let target = RelaxEntropyTarget::new(&xq, &entropy)?;
     do_relax_entropy(model, job.max_steps_to_relax_entropy, target, extras)
 }

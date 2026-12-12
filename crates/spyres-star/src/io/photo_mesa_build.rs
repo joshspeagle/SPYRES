@@ -8,8 +8,11 @@
 //! RSP) are written with the value MESA's `set_starting_star_data` gives
 //! them (`star/private/init.f90: 488-512, 720-760`), so a photo differs from
 //! MESA's in exactly those words until they are tracked (`#1024`). The
-//! setvars, relax and attempt counters come from
-//! [`crate::state::run_counters::RunCounters`].
+//! setvars and solver counters come from
+//! [`crate::state::run_counters::RunCounters`], and the step attempt, retry,
+//! redo and finished totals from `aux.step_hist`, where
+//! `crate::evolve::evolve::count_step_part1` and `count_step_part2` count
+//! them (`star/private/evolve.f90:72-83, 480-492`).
 //!
 //! The RSP block (`rsp_photo_out`, `star/private/rsp_def.f90:365-394`)
 //! comes from [`crate::rsp::def::RspState`]. Upstream writes each of its
@@ -201,7 +204,7 @@ pub struct PhotoHistoryInfo {
 /// Photo words that come from the run's output bookkeeping rather than the
 /// model: the filename fields, `most_recent_photo_name` and the history
 /// part.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct MesaPhotoContext {
     /// `model_controls_filename, model_data_filename,
     /// most_recent_profile_filename, most_recent_controls_filename,
@@ -212,6 +215,12 @@ pub struct MesaPhotoContext {
     pub most_recent_photo_name: String,
     /// The history part, `None` before the history columns are read.
     pub history: Option<PhotoHistoryInfo>,
+    /// Bodies of the records `other_photo_write` writes
+    /// (`star/private/photo_out.f90:166-168`), from the run's extras.
+    pub other_photo_records: Vec<Vec<u8>>,
+    /// `s% extra_iwork` and `s% extra_work` (`photo_out.f90:127-134`), from
+    /// the run's extras.
+    pub extra_info: (Vec<i32>, Vec<f64>),
 }
 
 /// The `&controls` string `key` as the run's inlists left it, or `default`
@@ -499,21 +508,21 @@ impl MesaStarPhoto {
                 rc.total_num_solver_relax_calls_converged,
                 "total_num_solver_relax_calls_converged",
             )?,
-            i64_to_i32(rc.total_step_attempts, "total_step_attempts")?,
+            i64_to_i32(sh.total_step_attempts, "total_step_attempts")?,
             i64_to_i32(
-                rc.total_relax_step_attempts,
+                sh.total_relax_step_attempts,
                 "total_relax_step_attempts",
             )?,
-            i64_to_i32(rc.total_step_retries, "total_step_retries")?,
+            i64_to_i32(sh.total_step_retries, "total_step_retries")?,
             i64_to_i32(
-                rc.total_relax_step_retries,
+                sh.total_relax_step_retries,
                 "total_relax_step_retries",
             )?,
-            i64_to_i32(rc.total_step_redos, "total_step_redos")?,
-            i64_to_i32(rc.total_relax_step_redos, "total_relax_step_redos")?,
-            i64_to_i32(rc.total_steps_finished, "total_steps_finished")?,
+            i64_to_i32(sh.total_step_redos, "total_step_redos")?,
+            i64_to_i32(sh.total_relax_step_redos, "total_relax_step_redos")?,
+            i64_to_i32(sh.total_steps_finished, "total_steps_finished")?,
             i64_to_i32(
-                rc.total_relax_steps_finished,
+                sh.total_relax_steps_finished,
                 "total_relax_steps_finished",
             )?,
             to_i32(aux.num_hydro_merges, "num_hydro_merges")?,
@@ -654,8 +663,8 @@ impl MesaStarPhoto {
             rand_j97,
             rand_u,
             rand_c_cd_cm,
-            extra_iwork: Vec::new(),
-            extra_work: Vec::new(),
+            extra_iwork: ctx.extra_info.0.clone(),
+            extra_work: ctx.extra_info.1.clone(),
             ixtra: vec![0; STAR_NUM_XTRA_VALS],
             xtra: vec![0.0; STAR_NUM_XTRA_VALS],
             lxtra: vec![false; STAR_NUM_XTRA_VALS],
@@ -665,8 +674,14 @@ impl MesaStarPhoto {
             } else {
                 -1
             },
+            // The later of the last history row and the last other
+            // gathering of history data (terminal trace values or `pgstar`,
+            // `star/private/history.f90:493`).
             model_number_of_history_values: if have_hist {
-                hist.model_number_of_history_values
+                hist.model_number_of_history_values.max(i64_to_i32(
+                    sh.history_data_model_number,
+                    "model_number_of_history_values",
+                )?)
             } else {
                 -1
             },
@@ -682,7 +697,7 @@ impl MesaStarPhoto {
             } else {
                 None
             },
-            other_photo_records: Vec::new(),
+            other_photo_records: ctx.other_photo_records.clone(),
         })
     }
 }
@@ -712,6 +727,18 @@ fn mesa_xh(
 ) -> Result<Vec<f64>, StarError> {
     let nz = model.nz;
     let nv = usize::try_from(nvar_hydro).unwrap_or(0);
+    // `xh(i_w_div_wc,:)` keeps the solver's last iterate
+    // (`star/private/struct_burn_mix.f90:150-152` before the solve, then the
+    // corrections); `w_div_w_crit_roche` is clipped from it in
+    // `set_vars_for_solver` (`solver_support.f90:1276-1283`) and recomputed
+    // after the step (`hydro_rotation.f90:238, 371, 390`), so the photo reads
+    // the packed slot, not `aux.w_div_wc`.
+    let w_div_wc_xh: Vec<f64> = match model.layout.i_w_div_wc {
+        Some(iwc) if model.xh.len() == nz * model.layout.nvar_hydro => (0..nz)
+            .map(|k| model.xh[k * model.layout.nvar_hydro + iwc])
+            .collect(),
+        _ => model.aux.w_div_wc.clone(),
+    };
     let w: Vec<f64> = if model.controls.rsp2_flag {
         (0..nz)
             .map(|k| crate::io::profile_getval_extra::get_w(model, k))
@@ -733,7 +760,7 @@ fn mesa_xh(
         (9, &model.aux.alpha_rti),
         (10, &w),
         (11, &model.aux.rsp.hp_face),
-        (12, &model.aux.w_div_wc),
+        (12, &w_div_wc_xh),
         (13, &model.j_rot),
     ];
     let mut xh = vec![0.0; nv * nz];

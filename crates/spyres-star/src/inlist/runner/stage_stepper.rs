@@ -284,16 +284,13 @@ impl<'a> StageStepper<'a> {
         );
         // Garbage collection (`star/job/run_star_support.f90:545-561`):
         // every `num_steps_for_garbage_collection` models upstream calls
-        // `star_do_garbage_collection`, which is `eos_shutdown` then
-        // `eos_init` (`star/private/init.f90:1218-1230`). That frees the
-        // loaded EOS table data (`eos/public/eos_def.f90:568-640`), and the
-        // tables are read again from the same files when next needed; the
-        // EOS handles and their controls stay. The values the star sees are
-        // the same, so SPYRES keeps its loaded tables and the call has no
-        // counterpart. `report_garbage_collection`, which writes the counts
-        // of loaded tables before and after, is refused as an unsupported
-        // control: those counts depend on the freeing.
-        let _ = model.job.num_steps_for_garbage_collection;
+        // `star_do_garbage_collection`, `eos_shutdown` then `eos_init`
+        // (`star/private/init.f90:1218-1230`), which frees the loaded EOS
+        // tables; they are read again from the same files when next needed,
+        // so the values the star sees do not change. SPYRES keeps the data
+        // and clears only the loaded flags that `report_garbage_collection`
+        // counts.
+        before_step_garbage_collection(model)?;
         // `s% center_ye` from the last `do_report` (`star/private/report.f90:
         // 188`), read by `before_step_loop` at `:613` after the surface,
         // fallback and center removals have changed the model.
@@ -676,6 +673,11 @@ impl<'a> StageStepper<'a> {
                         && i64::try_from(model.solver_call_number)
                             .is_ok_and(|n| n == save_call - 1)));
             if will_do_photo {
+                // `call s% other_photo_write(s% id, iounit)`
+                // (`star/private/photo_out.f90:168`).
+                self.photo_ctx.other_photo_records =
+                    extras.other_photo_write(model)?;
+                self.photo_ctx.extra_info = extras.extra_info(model)?;
                 write_photo_to_case_dir(
                     model,
                     &self.bundle.case_dir,
@@ -691,6 +693,16 @@ impl<'a> StageStepper<'a> {
             // step and before `after_evolve_loop`.
             self.termination_saves(model, extras, logs_writer)?;
             return Ok(self.stop());
+        }
+        // `update_pgstar_plots` after `star_finish_step` returned
+        // `keep_going` (`star/job/run_star_support.f90:746-750`): its
+        // `update_pgstar_data` gathers this model's history data
+        // (`star/private/pgstar_full.f90:1587, 1603-1608`), after the photo
+        // `star_finish_step` wrote. The plots themselves are not ported
+        // (#173).
+        if model.job.pgstar_flag {
+            model.aux.step_hist.history_data_model_number =
+                model.model_number as i64;
         }
         // `adjust_tau_factor`, `do_rotation_near_zams` and `do_rotation`
         // after `star_finish_step` returned `keep_going`
@@ -794,6 +806,10 @@ impl<'a> StageStepper<'a> {
             if !fname.is_empty()
                 || self.last_default_photo_model != Some(model.model_number)
             {
+                // `star/private/photo_out.f90:168`.
+                self.photo_ctx.other_photo_records =
+                    extras.other_photo_write(model)?;
+                self.photo_ctx.extra_info = extras.extra_info(model)?;
                 write_photo_to_case_dir(
                     model,
                     &case_dir,
@@ -955,6 +971,10 @@ impl<'a> StageStepper<'a> {
             if !fname.is_empty()
                 || self.last_default_photo_model != Some(model.model_number)
             {
+                // `star/private/photo_out.f90:168`.
+                self.photo_ctx.other_photo_records =
+                    extras.other_photo_write(model)?;
+                self.photo_ctx.extra_info = extras.extra_info(model)?;
                 write_photo_to_case_dir(
                     model,
                     &bundle.case_dir,
@@ -1271,3 +1291,54 @@ fn before_step_loop_tail(
 #[cfg(test)]
 #[path = "../../unit_tests/inline/inlist_runner_stage_stepper.rs"]
 mod tests;
+
+/// The garbage-collection block of `before_step_loop`
+/// (`star/job/run_star_support.f90:545-561`): at every
+/// `num_steps_for_garbage_collection`-th model, `eos_shutdown` and
+/// `eos_init` clear the loaded EOS tables, and with
+/// `report_garbage_collection` the counts of loaded tables are written
+/// before the collection and on the next step.
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if a count overflows a default
+/// integer in the report line.
+pub fn before_step_garbage_collection(
+    model: &StarModel,
+) -> Result<(), StarError> {
+    let n = model.job.num_steps_for_garbage_collection;
+    let mn = i64::try_from(model.model_number).unwrap_or(i64::MAX);
+    if n <= 0 || mn <= 1 {
+        return Ok(());
+    }
+    let report = |what: &str| -> Result<(), StarError> {
+        let (num_dt, num_free) = spyres_eos::tables_4d::num_eos_files_loaded();
+        let to_i64 = |v: usize| i64::try_from(v).unwrap_or(i64::MAX);
+        use spyres_utils::fortran_format::FortranValue;
+        use spyres_utils::fortran_write::write_list_directed;
+        let line = write_list_directed(
+            &[
+                FortranValue::Str(what),
+                FortranValue::Int(mn),
+                FortranValue::Str("num eosDT"),
+                FortranValue::Int(to_i64(num_dt)),
+                FortranValue::Str("num FreeEOS"),
+                FortranValue::Int(to_i64(num_free)),
+            ],
+            false,
+        )
+        .map_err(StarError::InvalidInput)?;
+        println!("{line}");
+        Ok(())
+    };
+    if mn % n == 0 {
+        if model.job.report_garbage_collection {
+            report("Start garbage collection model_number")?;
+        }
+        spyres_eos::tables_4d::clear_eos_files_loaded();
+    }
+    // `:557-560`: the step after a collection reports again.
+    if (mn - 1) % n == 0 && model.job.report_garbage_collection {
+        report("End garbage collection model_number  ")?;
+    }
+    Ok(())
+}

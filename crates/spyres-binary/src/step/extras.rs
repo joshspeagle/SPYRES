@@ -127,6 +127,14 @@ pub trait BinaryExtras {
         Vec::new()
     }
 
+    /// The `b% ixtra`, `b% xtra` and `b% lxtra` values the run's
+    /// `run_binary_extras.f90` holds now, which the binary photo writes
+    /// (`binary/private/binary_photos.f90:131-133`); zero unless the extras
+    /// set them (`binary_evolve.f90:175-177`).
+    fn binary_xtra(&self) -> crate::system::photo_mesa_build::BinaryXtra {
+        crate::system::photo_mesa_build::BinaryXtra::default()
+    }
+
     /// Additional `(name, value)` columns appended to component star `LOGS1` /
     /// `LOGS2` `history.data` (`star_idx` in `1..=2`).
     fn extra_star_history_columns(

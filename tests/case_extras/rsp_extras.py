@@ -14,6 +14,7 @@ from typing import Any, ClassVar
 import numpy as np
 
 from spyres import _rust, constants, interp_1d
+from tests.case_extras import _helpers
 
 _FORTRAN_REAL_RE = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([EeDd][+-]?\d+)?")
 _FORTRAN_NAME_RE = re.compile(r"[A-Za-z_]\w*")
@@ -91,38 +92,6 @@ def _list_directed_real(tok: str) -> float | None:
 def _fmt_d(val: float, width: int, digits: int) -> str:
     """Format as Fortran `1pd<width>.<digits>` (`D` exponent letter)."""
     return f"{val:{width}.{digits}E}".replace("E", "D")
-
-
-def _fmt_e(val: float, width: int, digits: int) -> str:
-    """Format as GNU Fortran `Ew.d` output (`0.ddddE+dd`), `w = width`.
-
-    Digits are the correctly rounded decimal expansion. Zero is written
-    unsigned (MESA compiles with `-fno-sign-zero`). Without an `Ee` part an
-    exponent of magnitude 100 to 999 is written as `+ddd` with no `E`.
-    Non-finite values are `NaN`, `Infinity` or `-Infinity`, right-justified,
-    and a value that does not fit is `width` asterisks.
-    """
-    if math.isnan(val):
-        return f"{'NaN':>{width}}"
-    if math.isinf(val):
-        text = "-Infinity" if val < 0.0 else "Infinity"
-        return text.rjust(width) if len(text) <= width else "*" * width
-    if val == 0.0:
-        body = f"0.{'0' * digits}E+00"
-        return f"{body:>{width}}"
-    sign = "-" if val < 0.0 else ""
-    s = f"{abs(val):.{digits - 1}E}"
-    mant, exp_str = s.split("E")
-    shifted = f"0.{mant.replace('.', '')[:digits]}"
-    exp_i = int(exp_str) + 1
-    if abs(exp_i) <= 99:
-        exp_text = f"E{exp_i:+03d}"
-    elif abs(exp_i) <= 999:
-        exp_text = f"{exp_i:+04d}"
-    else:
-        return "*" * width
-    body = f"{sign}{shifted}{exp_text}"
-    return body.rjust(width) if len(body) <= width else "*" * width
 
 
 def _fmt_list_real(val: float) -> str:
@@ -308,7 +277,7 @@ def _write_eigfunc(run_dir: pathlib.Path, md: Any) -> None:
             md.xi_h[k][1],
             md.dw_dx[k],
         )
-        lines.append("".join(f" {_fmt_e(v, 24, 16)}" for v in vals))
+        lines.append("".join(f" {_helpers.fortran_e(v, 24, 16)}" for v in vals))
     path = run_dir / f"eigfunc.{md.n_pg}.dat"
     path.write_text("\n".join(lines) + "\n", encoding="ascii")
 
@@ -636,10 +605,9 @@ class RspCheck2ndCrossingExtras(RspPeriodLimitExtras):
             p_days = float(periods_days[0])
             eta = float(growths[0])
             print("            P(days)         growth", flush=True)
-            print(
-                f"  0  {_fmt_e(p_days, 16, 5)}{_fmt_e(eta, 16, 5)}",
-                flush=True,
-            )
+            p_txt = _helpers.fortran_e(p_days, 16, 5)
+            eta_txt = _helpers.fortran_e(eta, 16, 5)
+            print(f"  0  {p_txt}{eta_txt}", flush=True)
             if (not have_first) and eta > 0.0:
                 print(" failed to find red edge", flush=True)
                 raise ValueError("failed to find red edge")

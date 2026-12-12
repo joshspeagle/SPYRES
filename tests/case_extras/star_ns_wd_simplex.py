@@ -129,10 +129,18 @@ class WdNovaBurstStarExtras:
         "extras_check_model": "extras_check_model",
         "extras_controls": "restart",
         "extras_photo_read": "restart",
-        "extras_photo_write": "restart",
+        "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "how_many_extra_profile_columns": "extra_profile_columns",
     }
+
+    def other_photo_write(self, _state: dict[str, Any]) -> list[bytes]:
+        """`extras_photo_write`: `num_bursts, waiting_for_burst`."""
+        return [
+            _helpers.unformatted_record(
+                [int(self.num_bursts), bool(self.waiting_for_burst)]
+            )
+        ]
 
     def __init__(self) -> None:
         self.num_bursts = 0
@@ -939,6 +947,165 @@ def _check_one_sigma_limit(
     return sigmas_coeff < 0.0 and value < limit
 
 
+def _a40(text: str) -> str:
+    """Fortran `a40` of `trim(text)`: right-justified, or its first 40
+    characters when longer."""
+    text = text.rstrip()
+    return text[:40] if len(text) >= 40 else text.rjust(40)
+
+
+def _fortran_1pd(val: float, width: int, digits: int) -> str:
+    """GNU Fortran `1pDw.d` (`d.dddD+ee`; an exponent of 100 to 999 is
+    written `+eee` without the `D`), right-justified in `width`."""
+    val = 0.0 if val == 0.0 else val  # -fno-sign-zero
+    mant, exp_str = f"{val:.{digits}E}".split("E")
+    exp_i = int(exp_str)
+    exp_text = f"D{exp_i:+03d}" if abs(exp_i) <= 99 else f"{exp_i:+04d}"
+    body = mant + exp_text
+    return body.rjust(width) if len(body) <= width else "*" * width
+
+
+def _write1(name: str, val: float) -> str:
+    """`write1` of `show_best`: `(a40,99f20.10)` when `abs(x) < 1d6`, else
+    `(a40,99e20.10)`
+    (`star/test_suite/simplex_solar_calibration/src/simplex_search_run_support.f90:2379-2387`).
+    """
+    if abs(val) < 1.0e6:
+        val = 0.0 if val == 0.0 else val  # -fno-sign-zero
+        return _a40(name) + f"{val:20.10f}"
+    return _a40(name) + _helpers.fortran_e(val, 20, 10)
+
+
+def show_best_lines(
+    cfg: dict[str, Any],
+    best: dict[str, float],
+    best_model_number: int,
+    current: dict[str, float],
+) -> list[str]:
+    """Lines `show_best` writes for the best model of a simplex sample
+    (`star/test_suite/simplex_solar_calibration/src/simplex_search_run_support.f90:2220-2390`).
+
+    Args:
+        cfg: Simplex search controls.
+        best: `best_*` values `store_best_info` saved (`:2393-2420`).
+        best_model_number: `best_model_number`.
+        current: `current_*` starting values `simplex_extras_controls` set
+            (`:938-947`).
+
+    Returns:
+        The lines, without newlines.
+    """
+    out: list[str] = []
+
+    def term(key: str, value: float) -> float:
+        diff = (value - float(cfg[f"{key}_target"])) / float(
+            cfg[f"{key}_sigma"]
+        )
+        return diff * diff  # pow2
+
+    for key, name in (
+        ("Teff", "Teff"),
+        ("logL", "logL"),
+        ("logg", "logg"),
+        ("FeH", "FeH"),
+        ("logR", "logR"),
+    ):
+        if float(cfg[f"{key}_sigma"]) > 0 and bool(
+            cfg[f"include_{key}_in_chi2"]
+        ):
+            out.append("")
+            out.append(_write1(f"{name} chi2term", term(key, best[key])))
+            out.append(_write1(name, best[key]))
+            out.append(_write1(f"{name}_obs", float(cfg[f"{key}_target"])))
+            out.append(_write1(f"{name}_sigma", float(cfg[f"{key}_sigma"])))
+    if float(cfg["age_sigma"]) > 0 and bool(cfg["include_age_in_chi2"]):
+        out.append("")
+        out.append(
+            _a40("age chi2term")
+            + _helpers.fortran_e(term("age", best["age"]), 20, 10)
+        )
+        out.append(_a40("age") + _fortran_1pd(best["age"], 20, 10))
+        out.append(
+            _a40("age_target") + _fortran_1pd(float(cfg["age_target"]), 20, 10)
+        )
+        out.append(
+            _a40("age_sigma") + _fortran_1pd(float(cfg["age_sigma"]), 20, 10)
+        )
+    if float(cfg["surface_Z_div_X_sigma"]) > 0 and bool(
+        cfg["include_surface_Z_div_X_in_chi2"]
+    ):
+        out.append("")
+        chi2term = term("surface_Z_div_X", best["surface_Z_div_X"])
+        out.append(
+            _a40("surface_Z_div_X chi2term")
+            + _helpers.fortran_e(chi2term, 20, 10)
+        )
+        out.append(_write1("surface_Z_div_X", best["surface_Z_div_X"]))
+        out.append(
+            _write1("surface_Z_div_X_obs", float(cfg["surface_Z_div_X_target"]))
+        )
+        out.append(
+            _write1(
+                "surface_Z_div_X_sigma", float(cfg["surface_Z_div_X_sigma"])
+            )
+        )
+    for key in ("surface_He", "Rcz", "solar_cs_rms"):
+        if float(cfg[f"{key}_sigma"]) > 0 and bool(
+            cfg[f"include_{key}_in_chi2"]
+        ):
+            out.append("")
+            out.append(_write1(f"{key} chi2term", term(key, best[key])))
+            out.append(_write1(key, best[key]))
+            out.append(_write1(f"{key}_obs", float(cfg[f"{key}_target"])))
+            out.append(_write1(f"{key}_sigma", float(cfg[f"{key}_sigma"])))
+    for key in ("my_var1", "my_var2", "my_var3"):
+        if float(cfg[f"{key}_sigma"]) > 0 and bool(
+            cfg[f"include_{key}_in_chi2"]
+        ):
+            name = str(cfg[f"{key}_name"]).rstrip()
+            out.append("")
+            out.append(_write1(f"{name} chi2term", term(key, best[key])))
+            out.append(_write1(name, best[key]))
+            out.append(_write1(f"{name}_obs", float(cfg[f"{key}_target"])))
+            out.append(_write1(f"{name}_sigma", float(cfg[f"{key}_sigma"])))
+    out.append("")
+    for label, key in (
+        ("R/Rsun", "radius"),
+        ("logL/Lsun", "logL"),
+        ("Teff", "Teff"),
+        ("logg", "logg"),
+        ("FeH", "FeH"),
+        ("logR", "logR"),
+        ("surface_Z_div_X", "surface_Z_div_X"),
+        ("surface_He", "surface_He"),
+        ("Rcz", "Rcz"),
+        ("solar_cs_rms", "solar_cs_rms"),
+    ):
+        out.append(_write1(label, best[key]))
+    out.append("")
+    for label, key in (
+        ("initial h1", "h1"),
+        ("initial he3", "he3"),
+        ("initial he4", "he4"),
+        ("initial Y", "Y"),
+        ("initial Z", "Z"),
+        ("initial FeH", "FeH"),
+    ):
+        out.append(_write1(label, current[key]))
+    out.append("")
+    out.append(_write1("mass/Msun", current["mass"]))
+    out.append(_write1("alpha", current["alpha"]))
+    out.append(_write1("f_ov", current["f_ov"]))
+    out.append(_a40("age") + _fortran_1pd(best["age"], 26, 16))
+    out.append("")
+    out.append(_write1("chi^2", best["chi2"]))
+    out.append("")
+    out.append(_a40("model number") + f"{best_model_number:16d}")
+    out.append("")
+    out.append("")
+    return out
+
+
 class SimplexSolarCalibrationStarExtras:
     """Simplex solar-calibration callbacks and `gradr_grada_function` mesh
     weight from
@@ -949,8 +1116,9 @@ class SimplexSolarCalibrationStarExtras:
 
     Applies single-sample (`just_do_first_values`) startup controls,
     age-target timestep ramp-down, `dt_next` clamp, observable extraction,
-    and `chi2` termination checks; multi-sample simplex optimization remains
-    unported (`#162`).
+    `chi2` termination checks, and `eval1`'s `write_best` of the sample's
+    best model; multi-sample simplex optimization remains unported
+    (`#162`).
     """
 
     upstream_routines: ClassVar[dict[str, str]] = {
@@ -969,6 +1137,11 @@ class SimplexSolarCalibrationStarExtras:
         "set_my_vars": "extras_check_model",
         "will_set_my_param": "inert",
     }
+    # `simplex_search_run_support.f90` routines this handler ports beyond
+    # the `run_star_extras.f90` table above: `store_best_info` (`:2393-2420`)
+    # in `_run_check_model_body`; `eval1`'s `write_best` (`:829-834`,
+    # `:2423-2449`) and `show_best` (`:2220-2390`) in
+    # `extras_after_evolve`.
 
     def __init__(self) -> None:
         self._active = False
@@ -999,6 +1172,11 @@ class SimplexSolarCalibrationStarExtras:
         self._solar_data: (
             tuple[list[float], list[float], list[float]] | None
         ) = None
+        self._case_dir: pathlib.Path | None = None
+        self._sample_number = 0
+        self._best: dict[str, float] = {}
+        self._best_model_number = 0
+        self._current: dict[str, float] = {}
 
     def _reset_run_state(
         self,
@@ -1013,6 +1191,8 @@ class SimplexSolarCalibrationStarExtras:
         self._simplex_max_dt_next = 1.0e99
         self._best_chi2 = -1.0
         self._num_chi2_too_big = 0
+        # `do_run_star_simplex` (`:98`): one sample per run here.
+        self._sample_number = 0
         self._rcz = 0.0
         self._chi2 = -1.0
         self._feh = -1.0
@@ -1436,7 +1616,26 @@ class SimplexSolarCalibrationStarExtras:
                     break
 
         if self._best_chi2 <= 0.0 or chi2 < self._best_chi2:
+            # `save_best_info` -> `store_best_info` (`:1266-1268, 2393-2420`).
             self._best_chi2 = chi2
+            self._best = {
+                "chi2": chi2,
+                "age": star_age,
+                "radius": float(state["photosphere_r"]),
+                "logL": float(state["log_surface_luminosity"]),
+                "Teff": float(state["teff"]),
+                "logg": self._logg,
+                "FeH": self._feh,
+                "logR": self._logr,
+                "surface_Z_div_X": self._surface_z_div_x,
+                "surface_He": self._surface_he,
+                "Rcz": self._rcz,
+                "solar_cs_rms": self._solar_cs_rms,
+                "my_var1": self._my_var1,
+                "my_var2": self._my_var2,
+                "my_var3": self._my_var3,
+            }
+            self._best_model_number = int(state["model_number"])
 
         directive = "keep_going"
         if bool(cfg["include_age_in_chi2"]) and star_age >= float(
@@ -1476,6 +1675,7 @@ class SimplexSolarCalibrationStarExtras:
             return {}
 
         cfg = read_simplex_search_controls(case_dir)
+        self._case_dir = case_dir
         if not bool(cfg["just_do_first_values"]):
             msg = (
                 "multi-sample simplex search optimization is not ported (#162)"
@@ -1504,6 +1704,22 @@ class SimplexSolarCalibrationStarExtras:
         new_mass = float(cfg["first_mass"])
         he3_val = float(cfg["Y_frac_he3"]) * y_val
         he4_val = y_val - he3_val
+        if bool(cfg["Y_depends_on_Z"]):
+            z_val = 1.0 - (x_val + y_val)
+        else:
+            z_val = x_val * initial_z_div_x
+        # `current_*` (`:938-947`).
+        self._current = {
+            "Y": y_val,
+            "FeH": feh,
+            "mass": new_mass,
+            "alpha": alpha,
+            "f_ov": f_ov,
+            "h1": x_val,
+            "he3": he3_val,
+            "he4": he4_val,
+            "Z": z_val,
+        }
 
         updates: dict[str, Any] = {
             "mixing_length_alpha": alpha,
@@ -1579,7 +1795,40 @@ class SimplexSolarCalibrationStarExtras:
         )
         if at_target or bool(cfg["save_info_for_last_model"]):
             self._run_check_model_body(state)
+        if bool(cfg["save_info_for_last_model"]):
+            raise NotImplementedError(
+                "simplex save_info_for_last_model (:1020-1038) is not ported"
+                " (#162)"
+            )
+        self._write_best_after_run()
         return None
+
+    def _write_best_after_run(self) -> None:
+        """`eval1` after `run1_star` (`:819-834`): with a chi^2 found, count
+        the sample and `write_best` it to `<sample_results_dir>/
+        <prefix><num_digits-digit number><postfix>` (`:2423-2449`)."""
+        cfg = self._cfg
+        if self._best_chi2 < 0.0:
+            return
+        self._sample_number += 1
+        if not bool(cfg["write_best_model_data_for_each_sample"]):
+            return
+        if self._case_dir is None:
+            raise RuntimeError("simplex write_best: no case directory")
+        digits = int(cfg["num_digits"])
+        name = (
+            str(cfg["sample_results_prefix"]).rstrip()
+            + f"{self._sample_number:0{digits}d}"
+            + str(cfg["sample_results_postfix"]).rstrip()
+        )
+        out_dir = self._case_dir / str(cfg["sample_results_dir"]).rstrip()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        lines = show_best_lines(
+            cfg, self._best, self._best_model_number, self._current
+        )
+        (out_dir / name).write_text(
+            "".join(f"{line}\n" for line in lines), encoding="utf-8"
+        )
 
     def other_mesh_functions(
         self, state: dict[str, Any]

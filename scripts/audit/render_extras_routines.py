@@ -41,7 +41,8 @@ _HEADER = """\
 # the template or the testhub skeleton (tests/case_extras/routine_diff.py).
 # role is what the attached handler declares in `upstream_routines`: the
 # handler method that implements the routine, "output" (writes only output
-# no comparison reads), "restart" (photo hooks; the harness never restarts),
+# no comparison reads), "restart" (photo read hooks; the harness never
+# restarts from a photo),
 # "inert" (no effect for the case's inlists), or "undeclared" when no
 # attached handler declares it. An attached handler with an undeclared
 # routine makes the case unported (extras_status.toml, #148).

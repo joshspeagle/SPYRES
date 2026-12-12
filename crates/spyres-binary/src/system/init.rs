@@ -461,6 +461,7 @@ impl BinarySystem {
             star_b_m_g: [0.0; 2],
             star_b_r_cm: [0.0; 2],
             star_b_omega_avg_surf: [0.0; 2],
+            min_binary_separation: 0.0,
             tide_sync_scratch: BinaryTorqueScratch::default(),
             other_tides: BinaryTidesOtherHandle::default(),
             ce: BinaryCeState::default(),
@@ -478,6 +479,8 @@ impl BinarySystem {
         }
         sys.refresh_binary_star_baselines()?;
         sys.refresh_tidal_deformation_hooks(false)?;
+        // `binary/private/binary_evolve.f90:172`.
+        sys.min_binary_separation = sys.separation;
         Ok(sys)
     }
 

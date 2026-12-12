@@ -2862,10 +2862,11 @@ fn do_evolve_one_step_rsp(
         });
     }
 
-    // `star/private/evolve.f90:355-365`.
-    if model.doing_first_model_of_run {
-        model.run_counters.start_system_clock();
-    }
+    // The `doing_first_model_of_run` block (`star/private/evolve.f90:355-370`)
+    // runs for RSP as well: the terminal header, the clock, the `initial_*`
+    // values and `timestep_hold = -111`. This is the first try; the RSP
+    // retry loop below does not come back through it.
+    set_first_model_of_run_info(model, true);
     // `do_step_part1` -> `prepare_for_new_step` (`evolve.f90:376-385, 1882-1897`).
     model.aux.need_to_setvars = true;
     // `reset_starting_vectors` (`star/private/evolve.f90:333`).
@@ -2957,6 +2958,19 @@ fn do_evolve_one_step_rsp(
     let (e_old, _) = crate::rsp::driver::rsp_total_energy_integrals(model);
     model.aux.rsp.total_energy_old = e_old;
     model.aux.step_hist.total_energy_old = e_old;
+    // After the RSP branch, every step sets the surface cell's energy and,
+    // once per run, the initial energy integrals (`evolve.f90:439-452`).
+    let surf_e = if model.nz > 0 {
+        crate::hydro::cell_energy::cell_specific_total_energy(model, 0)
+    } else {
+        0.0
+    };
+    let sh = &mut model.aux.step_hist;
+    sh.surface_cell_specific_total_energy_old = surf_e;
+    if !sh.have_initial_energy_integrals {
+        sh.total_energy_initial = e_old;
+        sh.have_initial_energy_integrals = true;
+    }
     model.aux.rsp.time_old_sec = model.aux.rsp.time_sec;
     // `star/private/evolve.f90:72-74`.
     count_step_part1(model, false);
@@ -2970,16 +2984,26 @@ fn do_evolve_one_step_rsp(
     let mut retry_limit_exhausted = false;
     let (check_term, iterations, retries) = loop {
         let outcome = 'attempt: {
-            // `do_step_part2` (`evolve.f90:580-723`).
-            if model.aux.need_to_setvars {
-                if let Err(e) = set_vars_for_new_try(model) {
-                    set_nonzero_ierr_if_retriable(model, &e);
-                    return Err(e);
-                }
+            // `do_step_part2` (`evolve.f90:580-723`): `set_vars_if_needed`
+            // at the start of `implicit_mdot_loop` (`:580`).
+            if let Err(e) = set_vars_for_new_try(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
             }
             // `if (s% RSP_flag) call set_cgrav(s, ierr)` at the start of
             // `implicit_mdot_loop` (`star/private/evolve.f90:583-586`).
             if let Err(e) = crate::hydro::vars::set_cgrav(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
+            }
+            // `other_pressure`, `check_for_extra_heat`, their
+            // `set_vars_if_needed` calls and `set_cz_bdy_mass` run for RSP
+            // too (`star/private/evolve.f90:657-672`).
+            if let Err(e) =
+                crate::evolve::support::other_pressure_and_extra_heat(
+                    model, model.dt, extras,
+                )
+            {
                 set_nonzero_ierr_if_retriable(model, &e);
                 return Err(e);
             }

@@ -27,7 +27,7 @@ use crate::io::profile_getval_extra::{
 };
 use crate::io::report::{
     csound_face_at, equatorial_and_polar_r_cm, eval_astero_report_scalars,
-    eval_cell_entropy_kerg, eval_upstream_omega_crit, get_ledd,
+    eval_upstream_omega_crit, get_ledd,
     resolve_iso_slot, safe_log10, StepReportContext,
 };
 use crate::pulse::gyre_data::interp_val_to_pt_slices;
@@ -497,7 +497,11 @@ pub(crate) fn eval_profile_scalar(
 
         "energy" | "cell_specific_IE" => MesaCellValue::Float(model.energy[k]),
         "logE" => MesaCellValue::Float(model.ln_e[k] / LN10),
-        "entropy" => MesaCellValue::Float(eval_cell_entropy_kerg(model, k)),
+        // `val = s% entropy(k)` (`profile_getval.f90:993-994`): CGS
+        // `exp(lnS)` after `micro.f90:470`, kerg per baryon after `do_report`
+        // (`report.f90:278`); a profile written before the first report
+        // prints the CGS value.
+        "entropy" => MesaCellValue::Float(model.entropy[k]),
         "logS" => MesaCellValue::Float(model.ln_s[k] / LN10),
         "grada" => MesaCellValue::Float(model.grada[k]),
         "dE_dRho" => MesaCellValue::Float(model.eos_res[k][I_DE_DRHO]),
@@ -880,10 +884,11 @@ pub(crate) fn eval_profile_scalar(
             })
         }
         "lamb_S" => MesaCellValue::Float(2.0_f64.sqrt() * cs_f / model.r[k]),
-        "lamb_S2" => {
-            let s = 2.0_f64.sqrt() * cs_f / model.r[k];
-            MesaCellValue::Float(s * s)
-        }
+        // `2d0*pow2(s% csound_face(k)/s% r(k))`
+        // (`star/private/profile_getval.f90:2133`).
+        "lamb_S2" => MesaCellValue::Float(
+            2.0 * spyres_math::pow2(cs_f / model.r[k]),
+        ),
         "log_lamb_Sl1" | "log_lamb_Sl2" | "log_lamb_Sl3" | "log_lamb_Sl10" => {
             let l_factor = match name {
                 "log_lamb_Sl1" => 2.0_f64,
