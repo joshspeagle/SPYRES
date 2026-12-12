@@ -821,14 +821,12 @@ impl BinarySystem {
             (m_d_new, m_a_new, am_rem_a)
         };
 
-        // `binary/private/binary_timestep.f90:123-126`, with no clamp.
+        // `binary/private/binary_timestep.f90:123`, with no clamp. `b% env`
+        // itself is stored only when `binary_pick_next_timestep` runs
+        // (`pick_binary_timestep`), which a terminating trial skips
+        // (`run_binary_support.f90:542-544`).
         let env_d_new =
             m_d_new / MSUN - compute_core_masses_msun(&self.donor).0;
-        self.env_by_star[self.donor_i - 1] = env_d_new;
-        if let BinaryCompanion::Star(ref s2) = self.companion {
-            self.env_by_star[2 - self.donor_i] =
-                s2.mstar / MSUN - compute_core_masses_msun(s2).0;
-        }
         let c = &self.controls;
         let ts_ctrl = BinaryTimestepControls {
             donor_time_step_yr: dt_used / SECYER,

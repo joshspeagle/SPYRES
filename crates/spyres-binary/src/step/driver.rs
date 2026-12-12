@@ -636,6 +636,8 @@ impl BinarySystem {
                                 }
                             }
 
+                            // `run_binary_support.f90:584`.
+                            self.generations = self.donor.generations;
                             match decision {
                                 TrialDecision::KeepGoing => {
                                     return self.finish_accepted_step(
@@ -1257,6 +1259,8 @@ impl BinarySystem {
                     }
                 }
 
+                // `run_binary_support.f90:584`.
+                self.generations = self.donor.generations;
                 match decision {
                     TrialDecision::KeepGoing => {
                         return self.finish_accepted_step(
