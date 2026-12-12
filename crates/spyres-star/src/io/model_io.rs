@@ -1079,13 +1079,10 @@ pub fn read_mod_str(
     read_mod_str_with_dir(text, controls, job, None)
 }
 
-/// `s% job% set_to_this_Tsurf_factor` and `s% job%
-/// relax_to_this_opacity_factor` (`star/defaults/star_job.defaults:1380,
-/// 1346`). `SPYRES` does not read the `&star_job` keys that set them, so an
-/// inlist that sets one is rejected (`#147`) and they keep these defaults.
+/// `s% job% set_to_this_Tsurf_factor` (`star/defaults/star_job.defaults:1380`).
+/// `SPYRES` does not read the `&star_job` key that sets it, so an inlist
+/// that sets it is rejected (`#147`) and it keeps this default.
 pub(crate) const SET_TO_THIS_TSURF_FACTOR: f64 = -1.0;
-/// See [`SET_TO_THIS_TSURF_FACTOR`].
-pub(crate) const RELAX_TO_THIS_OPACITY_FACTOR: f64 = -1.0;
 
 /// `write(*,'(A)'); write(*,1) 'WARNING: changing to saved <name> =', x;
 /// write(*,'(A)')` (`star/private/read_model.f90:309-311, 319-321,
@@ -1158,9 +1155,11 @@ pub fn read_mod_str_with_dir(
         force_tsurf_factor = props.tsurf_factor;
     }
     let mut force_opacity_factor = 0.0_f64;
+    // `.and. s% opacity_factor /= s% job% relax_to_this_opacity_factor`:
+    // not when the inlist just set it (`read_model.f90:327-328`).
     if (props.opacity_factor - controls.opacity_factor).abs()
         > props.opacity_factor * 1.0e-9
-        && controls.opacity_factor != RELAX_TO_THIS_OPACITY_FACTOR
+        && controls.opacity_factor != job.relax_to_this_opacity_factor
     {
         write_saved_factor_warning("opacity_factor", props.opacity_factor);
         controls.opacity_factor = props.opacity_factor;

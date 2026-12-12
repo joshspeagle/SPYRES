@@ -18,9 +18,7 @@ use std::path::Path;
 use spyres_utils::fortran_unformatted::RecordReader;
 
 use crate::controls::{StarControls, StarError, StarJobControls, VarLayout};
-use crate::io::model_io::{
-    RELAX_TO_THIS_OPACITY_FACTOR, SET_TO_THIS_TSURF_FACTOR,
-};
+use crate::io::model_io::SET_TO_THIS_TSURF_FACTOR;
 use crate::io::photo_mesa::{MesaStarPhoto, FLAG_RSP, STAR_DEF_VERSION};
 use crate::io::photo_mesa_build::{
     mesa_var_indices, MesaPhotoContext, PhotoHistoryInfo,
@@ -206,7 +204,7 @@ pub fn read_star_photo(
     }
     if force_opacity > 0.0
         && m.controls.opacity_factor != force_opacity
-        && m.controls.opacity_factor != RELAX_TO_THIS_OPACITY_FACTOR
+        && m.controls.opacity_factor != m.job.relax_to_this_opacity_factor
     {
         m.controls.opacity_factor = force_opacity;
         write_formats_1(

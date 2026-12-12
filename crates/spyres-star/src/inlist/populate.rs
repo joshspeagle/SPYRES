@@ -449,6 +449,82 @@ impl InlistBundle {
             ]
         );
         map_bools!("star_job", sj, j, [report_mass_not_fe56]);
+        // Relax actions of `do_star_job_controls_after`
+        // (`star/job/run_star_support.f90:2435-2584`).
+        map_bools!(
+            "star_job",
+            sj,
+            j,
+            [
+                relax_dxdt_nuc_factor,
+                relax_initial_dxdt_nuc_factor,
+                relax_eps_nuc_factor,
+                relax_initial_eps_nuc_factor,
+                relax_opacity_max,
+                relax_initial_opacity_max,
+                relax_max_surf_dq,
+                relax_initial_max_surf_dq,
+                relax_mass_change,
+                relax_initial_mass_change,
+                relax_initial_r_center,
+                relax_v_center,
+                relax_initial_v_center,
+                relax_initial_l_center,
+            ]
+        );
+        map_f64s!(
+            "star_job",
+            sj,
+            j,
+            [
+                new_dxdt_nuc_factor,
+                dxdt_nuc_factor_multiplier,
+                new_eps_nuc_factor,
+                eps_nuc_factor_multiplier,
+                new_opacity_max,
+                opacity_max_multiplier,
+                new_max_surf_dq,
+                max_surf_dq_multiplier,
+                relax_mass_change_max_yrs_dt,
+                relax_mass_change_init_mdot,
+                relax_mass_change_final_mdot,
+                dlgr_per_step,
+                relax_r_center_dt,
+                dv_per_step,
+                relax_v_center_dt,
+                dlgl_per_step,
+                relax_l_center_dt,
+            ]
+        );
+        sj.try_i64_into(
+            "star_job",
+            &mut j.relax_mass_change_min_steps,
+            "relax_mass_change_min_steps",
+        )?;
+        map_bools!(
+            "star_job",
+            sj,
+            j,
+            [relax_opacity_factor, relax_initial_opacity_factor]
+        );
+        map_f64s!(
+            "star_job",
+            sj,
+            j,
+            [relax_to_this_opacity_factor, d_opacity_factor]
+        );
+        // `do_saves` (`star/job/run_star_support.f90:1260-1298`).
+        sj.try_i64_into(
+            "star_job",
+            &mut j.save_pulse_data_for_model_number,
+            "save_pulse_data_for_model_number",
+        )?;
+        sj.try_i64_into(
+            "star_job",
+            &mut j.profile_model_number,
+            "profile_model_number",
+        )?;
+        map_strs!("star_job", sj, j, [stop_if_this_file_exists]);
         sj.try_bool_into(
             "star_job",
             &mut j.dump_missing_metals_into_heaviest,
@@ -884,18 +960,9 @@ impl InlistBundle {
         {
             j.relax_irradiation_min_steps = v;
         }
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["relax_r_center", "relax_initial_r_center"],
-        )? {
-            j.relax_r_center = b;
-        }
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["relax_l_center", "relax_initial_l_center"],
-        )? {
-            j.relax_l_center = b;
-        }
+        // `relax_R_center` / `relax_L_center` and their `initial` forms are
+        // separate controls (`star/job/run_star_support.f90:2510-2532`).
+        map_bools!("star_job", sj, j, [relax_r_center, relax_l_center]);
         sj.try_f64_into(
             "star_job",
             &mut j.new_irradiation_flux,
