@@ -360,12 +360,6 @@ pub struct StarJobUnwiredState {
     pub change_initial_rsp_flag: bool,
     /// MESA `&star_job` field `change_initial_RSP2_flag` (`star_job_controls.inc:1`).
     pub change_initial_rsp2_flag: bool,
-    /// MESA `&star_job` field `change_j_rot_flag` (`star_job_controls.inc:8`).
-    pub change_j_rot_flag: bool,
-    /// MESA `&star_job` field `change_initial_j_rot_flag` (`star_job_controls.inc:8`).
-    pub change_initial_j_rot_flag: bool,
-    /// MESA `&star_job` field `new_j_rot_flag` (`star_job_controls.inc:8`).
-    pub new_j_rot_flag: bool,
     /// MESA `&star_job` field `change_reconstruction_flag` (`star_job_controls.inc:193`).
     pub change_reconstruction_flag: bool,
     /// MESA `&star_job` field `change_initial_reconstruction_flag` (`star_job_controls.inc:193`).
@@ -376,10 +370,6 @@ pub struct StarJobUnwiredState {
     pub center_ye_limit_for_v_flag: f64,
     /// MESA `&star_job` field `change_initial_rotation_flag` (`star_job_controls.inc:196`).
     pub change_initial_rotation_flag: bool,
-    /// MESA `&star_job` field `use_w_div_wc_flag_with_rotation` (`star_job_controls.inc:5`).
-    pub use_w_div_wc_flag_with_rotation: bool,
-    /// MESA `&star_job` field `use_j_rot_flag_with_rotation` (`star_job_controls.inc:5`).
-    pub use_j_rot_flag_with_rotation: bool,
     /// MESA `&star_job` field `relax_angular_momentum_filename` (`star_job_controls.inc:255`).
     pub relax_angular_momentum_filename: String,
     /// MESA `&star_job` field `change_small_net` (`star_job_controls.inc:292`).
@@ -455,16 +445,11 @@ impl Default for StarJobUnwiredState {
             zero_inner_v_by_mass_msun: 0.0,
             change_initial_rsp_flag: false,
             change_initial_rsp2_flag: false,
-            change_j_rot_flag: false,
-            change_initial_j_rot_flag: false,
-            new_j_rot_flag: false,
             change_reconstruction_flag: false,
             change_initial_reconstruction_flag: false,
             new_reconstruction_flag: false,
             center_ye_limit_for_v_flag: 0.45e0,
             change_initial_rotation_flag: false,
-            use_w_div_wc_flag_with_rotation: false,
-            use_j_rot_flag_with_rotation: false,
             relax_angular_momentum_filename: String::new(),
             change_small_net: false,
             change_initial_small_net: false,
@@ -2235,9 +2220,9 @@ pub fn set_star_job_controls_for_writing(
     nml.change_w_div_wc_flag = job.change_w_div_wc_flag; // star_job_ctrls_io.f90:1437
     nml.change_initial_w_div_wc_flag = job.change_initial_w_div_wc_flag; // star_job_ctrls_io.f90:1438
     nml.new_w_div_wc_flag = job.new_w_div_wc_flag; // star_job_ctrls_io.f90:1439
-    nml.change_j_rot_flag = unwired.change_j_rot_flag; // star_job_ctrls_io.f90:1440
-    nml.change_initial_j_rot_flag = unwired.change_initial_j_rot_flag; // star_job_ctrls_io.f90:1441
-    nml.new_j_rot_flag = unwired.new_j_rot_flag; // star_job_ctrls_io.f90:1442
+    nml.change_j_rot_flag = job.change_j_rot_flag; // star_job_ctrls_io.f90:1440
+    nml.change_initial_j_rot_flag = job.change_initial_j_rot_flag; // star_job_ctrls_io.f90:1441
+    nml.new_j_rot_flag = job.new_j_rot_flag; // star_job_ctrls_io.f90:1442
     nml.create_rsp_model = job.create_rsp_model; // star_job_ctrls_io.f90:1444
     nml.change_v_flag = job.change_v_flag; // star_job_ctrls_io.f90:1445
     nml.change_initial_v_flag = job.change_initial_v_flag; // star_job_ctrls_io.f90:1446
@@ -2261,8 +2246,8 @@ pub fn set_star_job_controls_for_writing(
     nml.change_initial_rotation_flag = job.change_initial_rotation_flag; // star_job_ctrls_io.f90:1466
     nml.new_rotation_flag = job.new_rotation_flag; // star_job_ctrls_io.f90:1467
     nml.use_w_div_wc_flag_with_rotation =
-        unwired.use_w_div_wc_flag_with_rotation; // star_job_ctrls_io.f90:1468
-    nml.use_j_rot_flag_with_rotation = unwired.use_j_rot_flag_with_rotation; // star_job_ctrls_io.f90:1469
+        job.use_w_div_wc_flag_with_rotation; // star_job_ctrls_io.f90:1468
+    nml.use_j_rot_flag_with_rotation = job.use_j_rot_flag_with_rotation; // star_job_ctrls_io.f90:1469
     nml.set_omega = job.set_omega; // star_job_ctrls_io.f90:1470
     nml.set_initial_omega = job.set_initial_omega; // star_job_ctrls_io.f90:1471
     nml.set_omega_step_limit = job.set_omega_step_limit as i64; // star_job_ctrls_io.f90:1472
@@ -6295,19 +6280,19 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_j_rot_flag = val;
-            unwired.change_j_rot_flag = val;
+            job.change_j_rot_flag = val;
         }
         "change_initial_j_rot_flag" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_initial_j_rot_flag = val;
-            unwired.change_initial_j_rot_flag = val;
+            job.change_initial_j_rot_flag = val;
         }
         "new_j_rot_flag" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.new_j_rot_flag = val;
-            unwired.new_j_rot_flag = val;
+            job.new_j_rot_flag = val;
         }
         "create_rsp_model" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6439,13 +6424,13 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.use_w_div_wc_flag_with_rotation = val;
-            unwired.use_w_div_wc_flag_with_rotation = val;
+            job.use_w_div_wc_flag_with_rotation = val;
         }
         "use_j_rot_flag_with_rotation" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.use_j_rot_flag_with_rotation = val;
-            unwired.use_j_rot_flag_with_rotation = val;
+            job.use_j_rot_flag_with_rotation = val;
         }
         "set_omega" => {
             reject_scalar_subscript(assign, "star_job")?;
