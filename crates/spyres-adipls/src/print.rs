@@ -13,8 +13,12 @@
 //! `0`, so every `if (istdpr > 0)` write is skipped, and records of the other
 //! writes are dropped.
 //!
-//! ADIPLS is compiled without `-fno-sign-zero` (`adipls/make/makefile_adipls:
-//! 77-89`), so negative zero prints with its sign.
+//! gfortran's `sign_zero` is a runtime option the main program sets from
+//! its own compile flags. In `astero`, the `star` main program is built with
+//! `-fno-sign-zero`, so `-0.0` prints without its sign. The standalone
+//! `adipls.c.d.x` is built with plain `gfortran -std=legacy`
+//! (`adipls/make/makefile_adipls:77-80`), so there it keeps its sign
+//! ([`SignZeroGuard`]).
 //!
 //! [`AdiplsSolver`]: crate::AdiplsSolver
 
@@ -24,11 +28,11 @@ use std::collections::HashMap;
 use spyres_utils::fortran_format::{FortranFormat, FortranValue};
 use spyres_utils::fortran_write::write_list_directed;
 
-/// gfortran's `sign_zero` runtime option, set by the main program's flags:
-/// MESA `26.4.1` builds with `-fno-sign-zero` (`utils/makefile_header:132`),
+/// gfortran's `sign_zero` runtime option of a library call: MESA `26.4.1`
+/// builds its programs with `-fno-sign-zero` (`utils/makefile_header:132`),
 /// so `-0.0` prints without its minus sign (as `0.00000E+00` in the
 /// `sigout` solution tables of `ttt.adipls.prt`).
-const SIGN_ZERO: bool = false;
+const SIGN_ZERO_LIBRARY: bool = false;
 
 use crate::adipls_ofiles::{UnitForm, UnitWrite};
 use crate::error::AdiplsError;
@@ -46,8 +50,33 @@ struct Context {
 
 thread_local! {
     static CONTEXT: RefCell<Option<Context>> = const { RefCell::new(None) };
-    static FORMATS: RefCell<HashMap<&'static str, FortranFormat>> =
+    static FORMATS: RefCell<HashMap<(&'static str, bool), FortranFormat>> =
         RefCell::new(HashMap::new());
+    static SIGN_ZERO: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(SIGN_ZERO_LIBRARY) };
+}
+
+/// Sets gfortran's `sign_zero` for the output of this thread while it is
+/// alive, as the main program `runadi` of `adipls.c.d.x` does
+/// (`adipls/adipack.c/adipls/main.c.d.f`, built without
+/// `-fno-sign-zero`), and restores the previous value when dropped.
+pub(crate) struct SignZeroGuard {
+    previous: bool,
+}
+
+impl SignZeroGuard {
+    /// Print `-0.0` with its sign (`sign_zero = true`) until dropped.
+    pub(crate) fn standalone() -> Self {
+        Self {
+            previous: SIGN_ZERO.with(|c| c.replace(true)),
+        }
+    }
+}
+
+impl Drop for SignZeroGuard {
+    fn drop(&mut self) {
+        SIGN_ZERO.with(|c| c.set(self.previous));
+    }
 }
 
 /// Run `f` with a print context whose units are `istdou` and `istdpr`, and
@@ -144,13 +173,14 @@ pub(crate) fn wfmt(
     if CONTEXT.with(|c| c.borrow().is_none()) {
         return Ok(());
     }
+    let sign_zero = SIGN_ZERO.with(std::cell::Cell::get);
     let lines = FORMATS.with(|m| {
         let mut m = m.borrow_mut();
-        let f = m.entry(fmt).or_insert_with(|| {
+        let f = m.entry((fmt, sign_zero)).or_insert_with(|| {
             #[allow(clippy::expect_used)]
             FortranFormat::parse_statement(fmt)
                 .expect("transcribed ADIPLS format")
-                .with_sign_zero(SIGN_ZERO)
+                .with_sign_zero(sign_zero)
         });
         f.write_statement(items)
     });
@@ -169,7 +199,7 @@ pub(crate) fn wlist(
     if CONTEXT.with(|c| c.borrow().is_none()) {
         return Ok(());
     }
-    let line = write_list_directed(items, SIGN_ZERO)
+    let line = write_list_directed(items, SIGN_ZERO.with(std::cell::Cell::get))
         .map_err(|e| engine_err("*", &e))?;
     push(unit, vec![line]);
     Ok(())

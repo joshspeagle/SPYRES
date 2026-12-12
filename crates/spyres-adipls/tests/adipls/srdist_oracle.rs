@@ -145,6 +145,7 @@ fn read_summary(dir: &Path) -> Vec<RefRow> {
 /// `call_001/` when `first_call_files`) with the parameter file `redistrb`
 /// and compare everything; then, for `then_model = Some(model)`, one more
 /// call on that capture model, returning its error message, if any.
+#[allow(clippy::too_many_lines)]
 fn check_reference(
     cap: &Path,
     refs: &Path,
@@ -200,6 +201,7 @@ fn check_reference(
             isprtp: 0,
             omgrtp: &mut omgrtp,
             istdpr: UNIT,
+            i_inout: 0,
         };
         let ierr = srdist_with_units(&mut st, &mut a, &mut units, UNIT, UNIT)
             .map_err(|e| e.to_string())?;

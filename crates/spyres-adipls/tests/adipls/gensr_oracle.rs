@@ -1455,6 +1455,7 @@ fn readml_matches_mesa_libadipls(rec: &Rec) {
                 in_: c[3] as i64,
                 ia: 10,
                 iriche: c[4] as i32,
+                nprmod: 0,
             },
             &mut xmod,
             &mut st,
