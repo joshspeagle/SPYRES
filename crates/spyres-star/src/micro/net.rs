@@ -333,6 +333,24 @@ fn do_net_inner_with_raw(
     model: &mut StarModel,
     net_info: &NetGeneralInfo,
     skip_jacobian: bool,
+    raw: Option<(&mut Vec<f64>, &mut Vec<f64>)>,
+) -> Result<(), StarError> {
+    // `start_time` / `update_time(..., s% time_nonburn_net)` (`star/private/net.f90:103, 125`).
+    let timing_start = model.aux.timing.start_time();
+    let timed = do_net_inner_with_raw_timed_body(model, net_info, skip_jacobian, raw);
+    model.aux.timing.update_time(
+        timing_start,
+        crate::state::timing::TimeBucket::NonburnNet,
+    );
+    timed
+}
+
+/// The body of [`do_net_inner_with_raw`], between its timers.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn do_net_inner_with_raw_timed_body(
+    model: &mut StarModel,
+    net_info: &NetGeneralInfo,
+    skip_jacobian: bool,
     mut raw: Option<(&mut Vec<f64>, &mut Vec<f64>)>,
 ) -> Result<(), StarError> {
     let nz = model.nz;

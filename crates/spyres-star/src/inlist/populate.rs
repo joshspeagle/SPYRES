@@ -511,6 +511,19 @@ impl InlistBundle {
             "profile_model_number",
         )?;
         map_strs!("star_job", sj, j, [stop_if_this_file_exists]);
+        // `before_step_loop`, `star/job/run_star_support.f90:545-561`; a no-op in SPYRES (see `StageStepper::step`).
+        sj.try_i64_into("star_job", &mut j.num_steps_for_garbage_collection, "num_steps_for_garbage_collection")?;
+        // `before_step_loop` and `do_star_job_controls_after`, `star/job/run_star_support.f90:527-543, 2021-2025, 2195-2196`.
+        sj.try_i64_into(
+            "star_job",
+            &mut j.first_model_for_timing,
+            "first_model_for_timing",
+        )?;
+        sj.try_i64_into(
+            "star_job",
+            &mut j.steps_before_start_timing,
+            "steps_before_start_timing",
+        )?;
         // the step loop of `run1_star`, `star/job/run_star_support.f90:219-222`.
         map_bools!("star_job", sj, j, [report_retries]);
         // `do_star_job_controls_after`, `star/job/run_star_support.f90:2660-2670`.
@@ -755,10 +768,9 @@ impl InlistBundle {
             "save_photo_number",
         )?;
         // Type-check `&star_job` terminal/timing keys accepted under `#147`
-        // (`star/job/run_star_support.f90:527-538,875-878`,
+        // (`star/job/run_star_support.f90:875-878`,
         // `star/job/other_extras.f90:38-204`).
         let _ = sj.try_get_bool("star_job", "pause_before_terminate")?;
-        let _ = sj.try_get_i64("star_job", "first_model_for_timing")?;
         let _ = sj.try_get_bool("star_job", "warn_run_star_extras")?;
         if let Some(b) = sj.try_get_bool("star_job", "change_net")? {
             j.change_net = b;

@@ -998,11 +998,15 @@ pub fn change_model_network_with_adjust(
     // `old_num_isos`, `old_net_iso`, `old_chem_id` (`:95-99`): the layout
     // `xa` holds, which is the star's net unless an earlier `set_net`
     // changed it without a fixup.
-    let old = model.aux.xa_net_before.clone().unwrap_or_else(|| XaNetLayout {
-        species: model.species,
-        chem_id: model.chem_id.clone(),
-        net_iso: model.net_iso.clone(),
-    });
+    let old = model
+        .aux
+        .xa_net_before
+        .clone()
+        .unwrap_or_else(|| XaNetLayout {
+            species: model.species,
+            chem_id: model.chem_id.clone(),
+            net_iso: model.net_iso.clone(),
+        });
     // `call do_micro_change_net(s, new_net_name, ierr)` (`:101-106`).
     if let Err(e) = do_micro_change_net(model, trimmed, search_dir) {
         model.retry_message = String::from("micro_change_net failed");
@@ -2454,6 +2458,11 @@ pub fn eval_kap_for_range(
         return Ok(());
     }
     let k_end = k_hi.min(nz - 1);
+    // One `get_kap` per cell, each counted under `doing_timing`
+    // (`star/private/kap_support.f90:255`).
+    for _ in k_lo..=k_end {
+        model.aux.timing.count_get_kap();
+    }
     let species = model.species;
     if model.aux.kap_frac.len() != nz {
         model.aux.kap_frac.resize(nz, [0.0; 4]);

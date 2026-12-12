@@ -326,10 +326,6 @@ pub struct StarJobUnwiredState {
     pub show_net_reactions_info: bool,
     /// MESA `&star_job` field `show_net_species_info` (`star_job_controls.inc:16`).
     pub show_net_species_info: bool,
-    /// MESA `&star_job` field `first_model_for_timing` (`star_job_controls.inc:18`).
-    pub first_model_for_timing: i64,
-    /// MESA `&star_job` field `steps_before_start_timing` (`star_job_controls.inc:18`).
-    pub steps_before_start_timing: i64,
     /// MESA `&star_job` field `show_eqns_and_vars_names` (`star_job_controls.inc:20`).
     pub show_eqns_and_vars_names: bool,
     /// MESA `&star_job` field `disable_pgstar_during_relax_flag` (`star_job_controls.inc:22`).
@@ -400,8 +396,6 @@ pub struct StarJobUnwiredState {
     pub warn_run_star_extras: bool,
     /// MESA `&star_job` field `report_garbage_collection` (`star_job_controls.inc:366`).
     pub report_garbage_collection: bool,
-    /// MESA `&star_job` field `num_steps_for_garbage_collection` (`star_job_controls.inc:367`).
-    pub num_steps_for_garbage_collection: i64,
 }
 
 impl Default for StarJobUnwiredState {
@@ -412,8 +406,6 @@ impl Default for StarJobUnwiredState {
             list_net_reactions: false,
             show_net_reactions_info: false,
             show_net_species_info: false,
-            first_model_for_timing: -1,
-            steps_before_start_timing: -1,
             show_eqns_and_vars_names: false,
             disable_pgstar_during_relax_flag: true,
             clear_initial_pgstar_history: true,
@@ -449,7 +441,6 @@ impl Default for StarJobUnwiredState {
             extras_lpar: vec![false; 20],
             warn_run_star_extras: true,
             report_garbage_collection: false,
-            num_steps_for_garbage_collection: 0,
         }
     }
 }
@@ -1885,8 +1876,8 @@ pub fn set_star_job_controls_for_writing(
     nml.list_net_reactions = unwired.list_net_reactions; // star_job_ctrls_io.f90:1176
     nml.show_net_reactions_info = unwired.show_net_reactions_info; // star_job_ctrls_io.f90:1177
     nml.show_net_species_info = unwired.show_net_species_info; // star_job_ctrls_io.f90:1178
-    nml.first_model_for_timing = unwired.first_model_for_timing; // star_job_ctrls_io.f90:1179
-    nml.steps_before_start_timing = unwired.steps_before_start_timing; // star_job_ctrls_io.f90:1180
+    nml.first_model_for_timing = job.first_model_for_timing; // star_job_ctrls_io.f90:1179
+    nml.steps_before_start_timing = job.steps_before_start_timing; // star_job_ctrls_io.f90:1180
     nml.show_eqns_and_vars_names = unwired.show_eqns_and_vars_names; // star_job_ctrls_io.f90:1181
     nml.pgstar_flag = job.pgstar_flag; // star_job_ctrls_io.f90:1182
     nml.disable_pgstar_during_relax_flag =
@@ -2463,7 +2454,7 @@ pub fn set_star_job_controls_for_writing(
     nml.warn_run_star_extras = unwired.warn_run_star_extras; // star_job_ctrls_io.f90:1660
     nml.report_garbage_collection = unwired.report_garbage_collection; // star_job_ctrls_io.f90:1661
     nml.num_steps_for_garbage_collection =
-        unwired.num_steps_for_garbage_collection; // star_job_ctrls_io.f90:1662
+        job.num_steps_for_garbage_collection; // star_job_ctrls_io.f90:1662
 }
 
 /// Formats [`StarJobNamelistBuffer`] in Fortran `&STAR_JOB` namelist format
@@ -4810,13 +4801,13 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.first_model_for_timing = val;
-            unwired.first_model_for_timing = val;
+            job.first_model_for_timing = val;
         }
         "steps_before_start_timing" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.steps_before_start_timing = val;
-            unwired.steps_before_start_timing = val;
+            job.steps_before_start_timing = val;
         }
         "show_eqns_and_vars_names" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7524,7 +7515,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.num_steps_for_garbage_collection = val;
-            unwired.num_steps_for_garbage_collection = val;
+            job.num_steps_for_garbage_collection = val;
         }
         _ => {
             return Err(StarError::InvalidInput(format!(

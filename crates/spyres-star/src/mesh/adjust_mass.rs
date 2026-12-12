@@ -488,6 +488,29 @@ fn do_adjust_mass_core(
     x_accreted: Option<&[f64]>,
     explicit_ka_kb: Option<(usize, usize)>,
 ) -> Result<(), StarError> {
+    // `start_time` / `update_time(..., s% time_adjust_mass)` (`star/private/adjust_mass.f90:232, 519`).
+    let timing_start = model.aux.timing.start_time();
+    let timed = do_adjust_mass_core_timed_body(model, old_mstar, new_mstar, old_xmstar, new_xmstar_in, delta_m, dt, x_accreted, explicit_ka_kb);
+    model.aux.timing.update_time(
+        timing_start,
+        crate::state::timing::TimeBucket::AdjustMass,
+    );
+    timed
+}
+
+/// The body of [`do_adjust_mass_core`], between its timers.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn do_adjust_mass_core_timed_body(
+    model: &mut StarModel,
+    old_mstar: f64,
+    new_mstar: f64,
+    old_xmstar: f64,
+    new_xmstar_in: f64,
+    delta_m: f64,
+    dt: f64,
+    x_accreted: Option<&[f64]>,
+    explicit_ka_kb: Option<(usize, usize)>,
+) -> Result<(), StarError> {
     let (nz, species) = (model.nz, model.species);
     if let Some(x_acc) = x_accreted {
         if x_acc.len() < species {

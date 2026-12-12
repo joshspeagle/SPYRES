@@ -37,6 +37,8 @@ pub fn get_eos(
     t: f64,
     log_t: f64,
 ) -> Result<EosEvalOutput, StarError> {
+    // `star/private/eos_support.f90:67-68`.
+    model.aux.timing.count_get_eos();
     let ctx = EosZoneContext::new(&model.chem_id)?;
     let res = ctx.eval_cell(k, xa, rho, log_rho, t, log_t, &model.eos_config);
     match res {

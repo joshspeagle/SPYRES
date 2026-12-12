@@ -393,6 +393,10 @@ pub struct HydroAuxState {
     /// writer to take over. Not part of a saved model.
     #[serde(skip)]
     pub restart_photo: Option<crate::io::photo_mesa_build::MesaPhotoContext>,
+    /// Run timing (`s% doing_timing`, `s% time_*`, `s% timing_num_*` and
+    /// the `s% job%` step-loop clocks); terminal output only, not saved.
+    #[serde(skip)]
+    pub timing: crate::state::timing::StarTiming,
     /// The net `xa(:, :)` is still laid out in after `set_net` changed the
     /// star's isotopes: upstream's `set_net` does not reallocate `xa`
     /// (`star/private/net.f90:589-691`, `alloc.f90:154-216`), and
@@ -966,6 +970,7 @@ impl HydroAuxState {
             have_mlt_vc: false,
             have_j_rot: false,
             restart_photo: None,
+            timing: crate::state::timing::StarTiming::default(),
             xa_net_before: None,
             // `okay_to_set_mlt_vc = .false.  ! not until have set mlt_cv_old`
             // (`set_starting_star_data`, `star/private/init.f90:541`).

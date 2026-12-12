@@ -196,6 +196,22 @@ pub fn op_split_burn_zones(
     model: &mut StarModel,
     dt: f64,
 ) -> Result<(), StarError> {
+    // `start_time` / `update_time(..., s% time_solve_burn)` (`star/private/struct_burn_mix.f90:877, 921`).
+    let timing_start = model.aux.timing.start_time();
+    let timed = op_split_burn_zones_timed_body(model, dt);
+    model.aux.timing.update_time(
+        timing_start,
+        crate::state::timing::TimeBucket::SolveBurn,
+    );
+    timed
+}
+
+/// The body of [`op_split_burn_zones`], between its timers.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn op_split_burn_zones_timed_body(
+    model: &mut StarModel,
+    dt: f64,
+) -> Result<(), StarError> {
     let nz = model.nz;
     let species = model.species;
     if nz == 0 || species == 0 {
@@ -990,6 +1006,25 @@ fn run_struct_burn_mix_core(
 /// Returns [`StarError`] if microphysics or Newton-Raphson convergence
 /// fails, or [`StarError::InvalidInput`] when `use_bcyclic` is `false`.
 pub fn do_struct_burn_mix(
+    model: &mut StarModel,
+    dt: f64,
+    op_split_burn: bool,
+    use_bcyclic: bool,
+    overshoot_configs: &[OvershootConfig],
+) -> Result<HenyeySolverReport, StarError> {
+    // `start_time` / `update_time(..., s% time_struct_burn_mix)` (`star/private/struct_burn_mix.f90:69, 209`).
+    let timing_start = model.aux.timing.start_time();
+    let timed = do_struct_burn_mix_timed_body(model, dt, op_split_burn, use_bcyclic, overshoot_configs);
+    model.aux.timing.update_time(
+        timing_start,
+        crate::state::timing::TimeBucket::StructBurnMix,
+    );
+    timed
+}
+
+/// The body of [`do_struct_burn_mix`], between its timers.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn do_struct_burn_mix_timed_body(
     model: &mut StarModel,
     dt: f64,
     op_split_burn: bool,

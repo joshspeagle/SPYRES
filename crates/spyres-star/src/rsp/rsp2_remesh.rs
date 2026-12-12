@@ -355,6 +355,8 @@ fn revise_lnt_for_qhse(
         let log_t_guess = next.ln_t[k] / LN10;
         let log_t_tol = 1.0e-11;
         let log_p_tol = 1.0e-11;
+        // `star/private/eos_support.f90:215`.
+        next.aux.timing.count_solve_eos();
         let inv = crate::micro::eos_support::solve_eos_given_dp(
             next,
             k,

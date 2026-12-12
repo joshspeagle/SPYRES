@@ -100,6 +100,23 @@ pub fn do_solve_omega_mix_with_extras(
     dt_total: f64,
     extras: &mut dyn StarExtras,
 ) -> Result<OmegaMixOutcome, StarError> {
+    // `start_time` / `update_time(..., s% time_solve_omega_mix)` (`star/private/solve_omega_mix.f90:76, 320`).
+    let timing_start = model.aux.timing.start_time();
+    let timed = do_solve_omega_mix_with_extras_timed_body(model, dt_total, extras);
+    model.aux.timing.update_time(
+        timing_start,
+        crate::state::timing::TimeBucket::SolveOmegaMix,
+    );
+    timed
+}
+
+/// The body of [`do_solve_omega_mix_with_extras`], between its timers.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn do_solve_omega_mix_with_extras_timed_body(
+    model: &mut StarModel,
+    dt_total: f64,
+    extras: &mut dyn StarExtras,
+) -> Result<OmegaMixOutcome, StarError> {
     let nz = model.nz;
     if nz == 0 {
         return Ok(OmegaMixOutcome::KeepGoing);

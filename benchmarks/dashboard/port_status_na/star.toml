@@ -619,27 +619,6 @@ reason = "Diagnostic stdout printer formatting an nvar x nvar Jacobian matrix bl
 
 [[na]]
 upstream_path = "star/private/star_utils.f90"
-routine = "start_time"
-parent = ""
-category = "debug"
-reason = "Wall-clock profiling timer start using Fortran system_clock and s% doing_timing (for show_times); omitted in Rust."
-
-[[na]]
-upstream_path = "star/private/star_utils.f90"
-routine = "total_times"
-parent = ""
-category = "debug"
-reason = "Sums s% time_* wall-clock profiling accumulators for start_time/update_time/show_times; omitted in Rust."
-
-[[na]]
-upstream_path = "star/private/star_utils.f90"
-routine = "update_time"
-parent = ""
-category = "debug"
-reason = "Wall-clock profiling timer accumulator using Fortran system_clock and s% doing_timing (for show_times); omitted in Rust."
-
-[[na]]
-upstream_path = "star/private/star_utils.f90"
 routine = "write_eos_call_info"
 parent = ""
 category = "debug"
@@ -665,13 +644,6 @@ routine = "do_starlib_init"
 parent = ""
 category = "fortran_global"
 reason = "Initializes global Fortran module state (`init::do_star_init`, Paquette coefficients, `init_alloc`, `have_done_starlib_init`); replaced by lazy static caches in Rust."
-
-[[na]]
-upstream_path = "star/public/star_lib.f90"
-routine = "eval_total_times"
-parent = ""
-category = "debug"
-reason = "Sums internal Fortran `s% time_*` wall-clock profiling accumulators (`star_utils::total_times`); omitted in Rust."
 
 [[na]]
 upstream_path = "star/public/star_lib.f90"

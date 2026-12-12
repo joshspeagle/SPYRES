@@ -76,6 +76,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "file_for_uniform_xa",
     "filename_for_profile_when_terminate",
     "filename_of_special_rate",
+    "first_model_for_timing",
     "get_entropy_for_relax_from_eos",
     "h_he_net",
     "history_columns_file",
@@ -158,6 +159,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "new_y",
     "new_z",
     "num_special_rate_factors",
+    "num_steps_for_garbage_collection",
     "num_steps_to_relax_composition",
     "num_steps_to_relax_rotation",
     "num_timescales_for_relax_angular_momentum",
@@ -398,6 +400,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "special_weak_states_file",
     "special_weak_transitions_file",
     "star_job_namelist_name",
+    "steps_before_start_timing",
     "steps_to_take_before_terminate",
     "stop_if_this_file_exists",
     "t9_weaklib_full_off",
@@ -456,9 +459,6 @@ pub const STAR_JOB_HEADLESS_GUI: &[&str] = &[
 /// print MESA's terminal log or pause for interactive input.
 ///
 /// Upstream uses at MESA `26.4.1`:
-/// - `first_model_for_timing`: `star/defaults/star_job.defaults:2880-2891`,
-///   `star/job/run_star_support.f90:527-538,858-863,1159-1257,2195-2196`
-///   (starts wall-clock timers printed to stdout by `show_times`).
 /// - `pause_before_terminate`: `star/defaults/star_job.defaults:31-40`,
 ///   `star/job/run_star_support.f90:875-878` (interactive RETURN prompt to
 ///   inspect PGSTAR windows before exit).
@@ -472,7 +472,6 @@ pub const STAR_JOB_HEADLESS_GUI: &[&str] = &[
 ///   `star/job/other_extras.f90:38-204` (disables legacy Fortran null-pointer
 ///   hook warning).
 pub const STAR_JOB_TERMINAL_OUTPUT: &[&str] = &[
-    "first_model_for_timing",
     "pause_before_terminate",
     "show_log_description_at_start",
     "show_net_reactions_info",

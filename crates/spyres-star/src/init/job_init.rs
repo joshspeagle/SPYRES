@@ -1103,6 +1103,20 @@ fn init_or_update_model_impl_inner(
         );
         model.num_retries = job.initial_number_retries;
     }
+    // `star/job/run_star_support.f90:2021-2025`.
+    if job.steps_before_start_timing > 0 {
+        model.job.first_model_for_timing = i64::try_from(model.model_number)
+            .unwrap_or(i64::MAX)
+            + job.steps_before_start_timing;
+        println!(
+            "{}",
+            crate::solver::progress::fmt2(
+                "steps_before_start_timing",
+                job.steps_before_start_timing,
+                &[],
+            )
+        );
+    }
     // The `rates_def` weaklib blend settings
     // (`star/job/run_star_support.f90:2027-2049`).
     set_job_weaklib_blend(&job)?;
@@ -1199,6 +1213,18 @@ fn init_or_update_model_impl_inner(
             job.set_nzlo,
             job.set_nzhi,
         )?;
+    }
+
+    // `star/job/run_star_support.f90:2195-2196`.
+    if model.job.first_model_for_timing > 0 {
+        println!(
+            "{}",
+            crate::solver::progress::fmt2(
+                "first_model_for_timing",
+                model.job.first_model_for_timing,
+                &[],
+            )
+        );
     }
 
     // 4. Composition and mass, in upstream's order
@@ -1383,8 +1409,7 @@ fn init_or_update_model_impl_inner(
         )?;
     }
     // `star/job/run_star_support.f90:2534-2540`.
-    if job.relax_tsurf_factor || (job.relax_initial_tsurf_factor && !restart)
-    {
+    if job.relax_tsurf_factor || (job.relax_initial_tsurf_factor && !restart) {
         line1("relax_Tsurf_factor", job.relax_to_this_tsurf_factor);
         ready_for_relax(&mut model, extras)?;
         crate::init::relax_extra::do_relax_tsurf_factor(
@@ -1547,9 +1572,11 @@ fn init_or_update_model_impl_inner(
                 spyres_utils::fortran_format::FortranValue::Str(
                     "set_max_dt_to_frac_lifetime: lg(maxdt/secyer)",
                 ),
-                spyres_utils::fortran_format::FortranValue::Real(spyres_math::log10(
-                    model.controls.ts_stop.max_timestep / SECYER,
-                )),
+                spyres_utils::fortran_format::FortranValue::Real(
+                    spyres_math::log10(
+                        model.controls.ts_stop.max_timestep / SECYER,
+                    ),
+                ),
             ])?;
         }
     }
@@ -1637,11 +1664,14 @@ fn set_job_weaklib_blend(job: &StarJobControls) -> Result<(), StarError> {
             job.weaklib_blend_hi_z
         )));
     }
-    if (job.t9_weaklib_full_off_hi_z - b.t9_weaklib_full_off_hi_z).abs() > 1.0e-6 {
+    if (job.t9_weaklib_full_off_hi_z - b.t9_weaklib_full_off_hi_z).abs()
+        > 1.0e-6
+    {
         line1("set T9_weaklib_full_off_hi_Z", job.t9_weaklib_full_off_hi_z);
         b.t9_weaklib_full_off_hi_z = job.t9_weaklib_full_off_hi_z;
     }
-    if (job.t9_weaklib_full_on_hi_z - b.t9_weaklib_full_on_hi_z).abs() > 1.0e-6 {
+    if (job.t9_weaklib_full_on_hi_z - b.t9_weaklib_full_on_hi_z).abs() > 1.0e-6
+    {
         line1("set T9_weaklib_full_on_hi_Z", job.t9_weaklib_full_on_hi_z);
         b.t9_weaklib_full_on_hi_z = job.t9_weaklib_full_on_hi_z;
     }
@@ -1928,7 +1958,10 @@ fn do_remove_center(
     let mut ran = false;
 
     if job.remove_center_by_temperature > 0.0 {
-        line1("remove_center_by_temperature", job.remove_center_by_temperature);
+        line1(
+            "remove_center_by_temperature",
+            job.remove_center_by_temperature,
+        );
         rc::do_remove_center_by_temperature(
             model,
             job.remove_center_by_temperature,

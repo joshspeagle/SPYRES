@@ -27,7 +27,6 @@ const ZERO_WEAK: WeakRateEval = WeakRateEval {
     dqneu_dln_rho: 0.0,
 };
 
-
 /// Output fields of [`eval1_weak_rate`], [`eval_ni56_ec_rate`], and
 /// [`eval_co56_ec_rate`] (`net/private/net_derivs.f90:1548-1667`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,7 +127,10 @@ fn eval_weak_blended_no_special_ierr(
             // 175-187`), process-wide as upstream.
             let blend = spyres_rates::weaklib_blend();
             let (t_off, t_on) = if e_lhs.z >= blend.weaklib_blend_hi_z {
-                (blend.t9_weaklib_full_off_hi_z, blend.t9_weaklib_full_on_hi_z)
+                (
+                    blend.t9_weaklib_full_off_hi_z,
+                    blend.t9_weaklib_full_on_hi_z,
+                )
             } else {
                 (blend.t9_weaklib_full_off, blend.t9_weaklib_full_on)
             };

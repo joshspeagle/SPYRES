@@ -119,6 +119,19 @@ struct SavedData {
 /// Returns [`StarError`] if zone-table validation, EOS/opacity/MLT updates, or
 /// optional diagnostic snapshot I/O fails.
 pub fn do_conv_premix(model: &mut StarModel) -> Result<usize, StarError> {
+    // `start_time` / `update_time(..., s% time_conv_premix)` (`star/private/conv_premix.f90:106, 178`).
+    let timing_start = model.aux.timing.start_time();
+    let timed = do_conv_premix_timed_body(model);
+    model.aux.timing.update_time(
+        timing_start,
+        crate::state::timing::TimeBucket::ConvPremix,
+    );
+    timed
+}
+
+/// The body of [`do_conv_premix`], between its timers.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn do_conv_premix_timed_body(model: &mut StarModel) -> Result<usize, StarError> {
     let nz = model.nz;
     if nz < 2 || model.species == 0 {
         model.aux.need_to_setvars = true;

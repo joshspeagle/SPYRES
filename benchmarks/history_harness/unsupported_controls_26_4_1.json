@@ -19,11 +19,11 @@
     {
       "section": "star_job",
       "upstream_keys": 455,
-      "supported_keys": 413,
+      "supported_keys": 416,
       "unused_keys": 17,
       "headless_gui_keys": 3,
-      "terminal_output_keys": 8,
-      "unimplemented_upstream_keys": 14
+      "terminal_output_keys": 7,
+      "unimplemented_upstream_keys": 12
     },
     {
       "section": "eos",
@@ -102,11 +102,6 @@
       {
         "section": "controls",
         "key": "show_diffusion_info",
-        "case_count": 3
-      },
-      {
-        "section": "star_job",
-        "key": "first_model_for_timing",
         "case_count": 3
       },
       {
@@ -4671,7 +4666,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 27,
       "terminal_output_keys": [
-        "star_job::first_model_for_timing",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -4907,9 +4901,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 100,
-      "terminal_output_keys": [
-        "star_job::first_model_for_timing"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5791,7 +5783,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "star_job::first_model_for_timing",
         "star_job::show_log_description_at_start"
       ]
     },

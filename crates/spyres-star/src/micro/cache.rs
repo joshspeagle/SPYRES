@@ -777,7 +777,15 @@ fn eval_raw_microphysics_with_net_raw(
     // is not part of `set_micro_vars`: `set_hydro_vars` calls it
     // unconditionally afterwards (`star/private/hydro_vars.f90:527`).
     set_basic_vars_with(model, fix_xa)?;
-    do_eos(model)?;
+    // `start_time` / `update_time(..., s% time_eos)` around `do_eos`
+    // (`star/private/micro.f90:199-201`).
+    let timing_start = model.aux.timing.start_time();
+    let eos = do_eos(model);
+    model
+        .aux
+        .timing
+        .update_time(timing_start, crate::state::timing::TimeBucket::Eos);
+    eos?;
     crate::micro::micro::latch_csound_start(model);
     crate::micro::micro::set_micro_face_values(model);
     if !(skip_kap && skip_neu) {
@@ -785,10 +793,21 @@ fn eval_raw_microphysics_with_net_raw(
             crate::micro::op_mono::prepare_op_mono(model)?;
         }
         crate::micro::micro::set_extra_opacity_factor(model)?;
-        do_neu(model)?;
-        if !skip_kap {
-            eval_kap_all_cells(model)?;
-        }
+        // `start_time` / `update_time(..., s% time_neu_kap)` around the
+        // `do1_neu_kap` loop (`star/private/micro.f90:159-170`).
+        let timing_start = model.aux.timing.start_time();
+        let neu_kap = do_neu(model).and_then(|()| {
+            if skip_kap {
+                Ok(())
+            } else {
+                eval_kap_all_cells(model)
+            }
+        });
+        model.aux.timing.update_time(
+            timing_start,
+            crate::state::timing::TimeBucket::NeuKap,
+        );
+        neu_kap?;
     }
     if !skip_net {
         let net_info = resolve_model_net(model)?;

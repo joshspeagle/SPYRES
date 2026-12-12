@@ -29,6 +29,8 @@ pub fn eval_vars(
     // every cell has been visited. `do1_specific_volume` stops at once
     // (`mesa_error`, `:779`).
     let mut ierr: Option<StarError> = None;
+    // `start_time` / `update_time(..., s% time_eos)` (`:708, 717`).
+    let timing_start = model.aux.timing.start_time();
     for i in i_min..=i_max {
         do1_specific_volume(model, dc, wk, i)?;
         if let Err(op_err) = do1_eos_and_kap(model, chem, wk, i) {
@@ -36,6 +38,10 @@ pub fn eval_vars(
         }
         calc_prad(model, wk, i);
     }
+    model
+        .aux
+        .timing
+        .update_time(timing_start, crate::state::timing::TimeBucket::Eos);
     if let Some(err) = ierr {
         return Err(err);
     }

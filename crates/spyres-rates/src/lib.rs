@@ -106,8 +106,8 @@ pub use user_tables::{
 };
 pub use weak::{
     eval_weak_reaction_info, eval_weak_reaction_pair,
-    eval_weak_reaction_pair_ierr, try_bilinear_interp_2d, try_eval_suzuki_one,
-    try_eval_weak_reaction_with_table, try_eval_weak_reaction_with_table_ierr,
-    set_weaklib_blend, try_eval_weaklib_one, weaklib_blend,
-    WeaklibBlendControls,
+    eval_weak_reaction_pair_ierr, set_weaklib_blend, try_bilinear_interp_2d,
+    try_eval_suzuki_one, try_eval_weak_reaction_with_table,
+    try_eval_weak_reaction_with_table_ierr, try_eval_weaklib_one,
+    weaklib_blend, WeaklibBlendControls,
 };

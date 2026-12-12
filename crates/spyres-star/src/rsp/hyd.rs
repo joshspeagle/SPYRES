@@ -143,6 +143,10 @@ pub fn hyd(
                 model.controls.solver_test_partials_k = test_partials_k;
                 return Ok((iter - 1, retries));
             }
+            // `start_time` / `update_time(..., s% time_solver_matrix)`
+            // around `solve_for_corrections` and `apply_corrections`
+            // (`star/private/rsp_step.f90:303-307`).
+            let timing_start = model.aux.timing.start_time();
             solve_for_corrections(band)?;
             if crate::io::stepdump::active() {
                 let (dxnorm, dxmax, dxk, dxj) =
@@ -157,6 +161,10 @@ pub fn hyd(
                 );
             }
             let c = apply_corrections(model, dc, wk, band, dxh)?;
+            model.aux.timing.update_time(
+                timing_start,
+                crate::state::timing::TimeBucket::SolverMatrix,
+            );
             if crate::io::stepdump::active() {
                 stepdump_rsp_line(
                     model.model_number,

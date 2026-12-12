@@ -45,6 +45,19 @@ use crate::state::star_ad::{
 /// Returns [`StarError::MicrophysicsError`] if `set_mlt` / `set_tdc` fails at
 /// any face.
 pub fn set_mlt_vars(model: &mut StarModel) -> Result<(), StarError> {
+    // `start_time` / `update_time(..., s% time_mlt)` (`star/private/turb_info.f90:51, 65`).
+    let timing_start = model.aux.timing.start_time();
+    let timed = set_mlt_vars_timed_body(model);
+    model.aux.timing.update_time(
+        timing_start,
+        crate::state::timing::TimeBucket::Mlt,
+    );
+    timed
+}
+
+/// The body of [`set_mlt_vars`], between its timers.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn set_mlt_vars_timed_body(model: &mut StarModel) -> Result<(), StarError> {
     let nz = model.nz;
     if nz == 0 {
         return Ok(());
@@ -2230,6 +2243,24 @@ fn update_vars_with_skips(
 /// Returns [`StarError`] if any microphysics, MLT, mixing, or boundary
 /// evaluation fails.
 pub(crate) fn set_hydro_vars_with_skips(
+    model: &mut StarModel,
+    skip_net: bool,
+    skip_net_jacobian: bool,
+    skips: SetHydroVarsSkips,
+) -> Result<(), StarError> {
+    // `start_time` / `update_time(..., s% time_set_hydro_vars)` (`star/private/hydro_vars.f90:507, 651`).
+    let timing_start = model.aux.timing.start_time();
+    let timed = set_hydro_vars_with_skips_timed_body(model, skip_net, skip_net_jacobian, skips);
+    model.aux.timing.update_time(
+        timing_start,
+        crate::state::timing::TimeBucket::SetHydroVars,
+    );
+    timed
+}
+
+/// The body of [`set_hydro_vars_with_skips`], between its timers.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn set_hydro_vars_with_skips_timed_body(
     model: &mut StarModel,
     skip_net: bool,
     skip_net_jacobian: bool,

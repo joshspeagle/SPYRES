@@ -1428,6 +1428,18 @@ pub struct StarJobControls {
     /// the step loop of `run1_star`, `star/job/run_star_support.f90:219-222`).
     #[serde(default)]
     pub report_retries: bool,
+    /// `first_model_for_timing` (`star/defaults/star_job.defaults:2891`; read by
+    /// `before_step_loop` and `do_star_job_controls_after`, `star/job/run_star_support.f90:527-543, 2021-2025, 2195-2196`).
+    #[serde(default = "default_first_model_for_timing")]
+    pub first_model_for_timing: i64,
+    /// `steps_before_start_timing` (`star/defaults/star_job.defaults:2892`; read by
+    /// `before_step_loop` and `do_star_job_controls_after`, `star/job/run_star_support.f90:527-543, 2021-2025, 2195-2196`).
+    #[serde(default = "default_steps_before_start_timing")]
+    pub steps_before_start_timing: i64,
+    /// `num_steps_for_garbage_collection` (`star/defaults/star_job.defaults:2934`; read by
+    /// `before_step_loop`, `star/job/run_star_support.f90:545-561`; a no-op in SPYRES (see `StageStepper::step`)).
+    #[serde(default = "default_num_steps_for_garbage_collection")]
+    pub num_steps_for_garbage_collection: i64,
 }
 
 impl StarJobControls {
@@ -1858,9 +1870,24 @@ impl Default for StarJobControls {
             set_max_dt_to_frac_lifetime: false,
             max_frac_of_lifetime_per_step: -1.0,
             report_retries: false,
+            first_model_for_timing: -1,
+            steps_before_start_timing: -1,
+            num_steps_for_garbage_collection: 0,
             misc: crate::controls::star_job_misc::StarJobMisc::default(),
         }
     }
+}
+
+const fn default_num_steps_for_garbage_collection() -> i64 {
+    0
+}
+
+const fn default_first_model_for_timing() -> i64 {
+    -1
+}
+
+const fn default_steps_before_start_timing() -> i64 {
+    -1
 }
 
 const fn default_max_frac_of_lifetime_per_step() -> f64 {

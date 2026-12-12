@@ -1136,6 +1136,22 @@ pub fn remesh_star_before_step(
     model: &mut StarModel,
     dt_prev: f64,
 ) -> Result<(usize, usize, Option<PrimaryStateBuffer>), StarError> {
+    // `start_time` / `update_time(..., s% time_remesh)` (`star/private/evolve.f90:1974, 1984`).
+    let timing_start = model.aux.timing.start_time();
+    let timed = remesh_star_before_step_timed_body(model, dt_prev);
+    model.aux.timing.update_time(
+        timing_start,
+        crate::state::timing::TimeBucket::Remesh,
+    );
+    timed
+}
+
+/// The body of [`remesh_star_before_step`], between its timers.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn remesh_star_before_step_timed_body(
+    model: &mut StarModel,
+    dt_prev: f64,
+) -> Result<(usize, usize, Option<PrimaryStateBuffer>), StarError> {
     let mw = &model.controls.mix_wind;
     // `restore_mesh_on_retry .and. model_number_for_last_retry >
     // model_number - num_steps_to_hold_mesh_after_retry`

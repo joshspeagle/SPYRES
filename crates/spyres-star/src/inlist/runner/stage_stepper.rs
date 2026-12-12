@@ -137,6 +137,9 @@ impl<'a> StageStepper<'a> {
             };
             50_000_usize.max(min_job_cap)
         });
+        // `start_run1_star` (`star/job/run_star_support.f90:167-171`): a
+        // new run starts without timing.
+        model.aux.timing = crate::state::timing::StarTiming::default();
         let init_hr = extract_history_row(model)?;
         let mut stepper = Self {
             bundle,
@@ -279,6 +282,24 @@ impl<'a> StageStepper<'a> {
             return Ok(self.stop());
         }
         model.aux.step_hist.result_reason = ResultReason::Normal;
+        // `before_step_loop` (`star/job/run_star_support.f90:527-543`).
+        let first_model_for_timing = model.job.first_model_for_timing;
+        model.aux.timing.before_step_loop_start(
+            i64::try_from(model.model_number).unwrap_or(i64::MAX),
+            first_model_for_timing,
+        );
+        // Garbage collection (`star/job/run_star_support.f90:545-561`):
+        // every `num_steps_for_garbage_collection` models upstream calls
+        // `star_do_garbage_collection`, which is `eos_shutdown` then
+        // `eos_init` (`star/private/init.f90:1218-1230`). That frees the
+        // loaded EOS table data (`eos/public/eos_def.f90:568-640`), and the
+        // tables are read again from the same files when next needed; the
+        // EOS handles and their controls stay. The values the star sees are
+        // the same, so SPYRES keeps its loaded tables and the call has no
+        // counterpart. `report_garbage_collection`, which writes the counts
+        // of loaded tables before and after, is refused as an unsupported
+        // control: those counts depend on the freeing.
+        let _ = model.job.num_steps_for_garbage_collection;
         // `s% center_ye` from the last `do_report` (`star/private/report.f90:
         // 188`), read by `before_step_loop` at `:613` after the surface,
         // fallback and center removals have changed the model.
@@ -344,6 +365,9 @@ impl<'a> StageStepper<'a> {
             model.aux.cumulative_energy_error =
                 model.job.new_cumulative_energy_error;
         }
+        // The end of `before_step_loop` (`star/job/run_star_support.f90:
+        // 642-655`).
+        model.aux.timing.before_step_loop_end();
         match extras.extras_start_step(model) {
             ExtrasDirective::Terminate(reason) => {
                 let is_set = !reason.trim().is_empty();
@@ -470,6 +494,8 @@ impl<'a> StageStepper<'a> {
         self.total_newton_iterations += step_rep.iterations;
         self.total_retries += step_rep.retries;
 
+        // `after_step_loop` (`star/job/run_star_support.f90:678-687`).
+        model.aux.timing.after_step_loop_start();
         // `after_step_loop` (`star/job/run_star_support.f90:689-692`):
         // reset `cumulative_energy_error` before `rel_run_E_err` checks,
         // `extras_finish_step`, and history/profile output.
@@ -614,6 +640,8 @@ impl<'a> StageStepper<'a> {
         // `call do_saves(id, ierr)` once the step returned `keep_going`
         // (`star/job/run_star_support.f90:262-263`).
         self.do_saves(model, extras, logs_writer)?;
+        // `star/job/run_star_support.f90:266-273`.
+        model.aux.timing.evolve_one_step_end();
         Ok(false)
     }
 
@@ -633,6 +661,8 @@ impl<'a> StageStepper<'a> {
         extras: &mut dyn StarExtras,
         logs_writer: Option<&mut StarLogsWriter>,
     ) -> Result<bool, StarError> {
+        // `after_step_loop` (`star/job/run_star_support.f90:678-687`).
+        model.aux.timing.after_step_loop_start();
         set_cumulative_energy_error_at_step(model);
         warn_run_errors(model);
         let _ = extras.extras_finish_step(model);
@@ -865,6 +895,24 @@ impl<'a> StageStepper<'a> {
         stepdump_active: bool,
     ) -> Result<(StageRunReport, bool), StarError> {
         if !self.should_skip_after_evolve(stepdump_active) {
+            // `after_evolve_loop` (`star/job/run_star_support.f90:856-861`).
+            if model.aux.timing.after_evolve_loop() {
+                let net_name = model.job.net_name.clone();
+                let counts = crate::state::timing::ShowTimesCounts {
+                    nz: model.nz,
+                    nvar_total: model.layout.nvar_total,
+                    net_name: &net_name,
+                    species: model.species,
+                    total_num_solver_iterations: model
+                        .total_num_solver_iterations,
+                };
+                for line in crate::state::timing::show_times(
+                    &mut model.aux.timing,
+                    &counts,
+                ) {
+                    println!("{line}");
+                }
+            }
             // `after_evolve_loop` writes the result before
             // `extras_after_evolve` (`star/job/run_star_support.f90:865-881`).
             crate::io::terminal::write_terminated_evolution(model)?;
