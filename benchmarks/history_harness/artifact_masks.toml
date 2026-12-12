@@ -41,7 +41,7 @@ issue = "#1654"
 
 [[masks]]
 id = "star_photo_unset_rotation_arrays"
-file = "*x[0-9]*"
+file = "photos/*"
 layout = "mesa_star_photo"
 photo_arrays = ["j_rot", "D_ST_start", "nu_ST_start"]
 reason = """
@@ -50,6 +50,8 @@ s% nu_ST_start (star/private/photo_out.f90:76-80) although nothing sets them:
 the first words hold heap addresses that move with address-space layout
 randomisation and the rest hold whatever the allocator left, so MESA 26.4.1's
 own photos differ from run to run. SPYRES writes 0.0 in these words. The mask
-applies only to star photos whose rotation_flag is off.
+applies only to star photos whose rotation_flag is off, whatever their
+name: MESA names a photo x<digits> or, when the model number is a multiple
+of 10**photo_digits, the bare number (star/private/star_utils.f90:343-350).
 """
 issue = "#1673"

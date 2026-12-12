@@ -773,6 +773,24 @@ def test_star_photo_differing_only_in_unset_rotation_words_is_identical(
     assert comp.ok
 
 
+@pytest.mark.parametrize("relpath", ["photos/1000", "photos/1_x084"])
+def test_star_photo_mask_covers_every_photo_name(
+    tmp_path: pathlib.Path, relpath: str
+) -> None:
+    # A model number that is a multiple of 10**photo_digits names the photo
+    # by the bare number (`star/private/star_utils.f90:343-347`), and a
+    # binary's star photos carry the star's prefix.
+    ref = _PHOTO_FIXTURE.read_bytes()
+    run = _zero_unset_rotation_words(ref)
+    ref_root, run_case = _write_pair(tmp_path, relpath, ref, run)
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case, masks=_repo_masks()
+    )
+    (fcomp,) = comp.files
+    assert fcomp.status == "identical"
+    assert fcomp.skipped == ("mask:star_photo_unset_rotation_arrays",)
+
+
 def test_star_photo_differing_in_mlt_vc_is_not_identical(
     tmp_path: pathlib.Path,
 ) -> None:

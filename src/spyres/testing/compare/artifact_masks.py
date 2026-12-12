@@ -56,7 +56,8 @@ class ArtifactMask:
 
     Attributes:
         mask_id: Short identifier reported in the case table.
-        file: ``fnmatch`` pattern matched against the file name.
+        file: ``fnmatch`` pattern matched against the file name, or
+            against the case-relative path when it contains ``/``.
         layout: ``fortran_unformatted`` or ``mesa_star_photo``.
         record_words: Number of ``float64`` words in the records masked
             (``fortran_unformatted``; ``0`` otherwise).
@@ -79,9 +80,10 @@ class ArtifactMask:
 
     def applies_to(self, relpath: str) -> bool:
         """Return whether the mask covers the file at ``relpath``."""
-        return fnmatch.fnmatchcase(
-            pathlib.PurePosixPath(relpath).name, self.file
+        name = (
+            relpath if "/" in self.file else pathlib.PurePosixPath(relpath).name
         )
+        return fnmatch.fnmatchcase(name, self.file)
 
 
 def default_masks_path(repo_root: pathlib.Path) -> pathlib.Path:
