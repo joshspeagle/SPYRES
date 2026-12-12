@@ -3490,7 +3490,19 @@ fn restore_attempt_state(
             std::mem::take(&mut model.aux.step_hist.dt_why_retry_count);
         let saved_result_reason = model.aux.step_hist.result_reason;
         let saved_counters = StepCounters::take(model);
+        // `prepare_to_retry` and `set_current_to_old` leave
+        // `have_new_generation` and `have_new_cz_bdy_info` as the step set
+        // them (`star/private/evolve.f90:376-385, 2176-2277`,
+        // `evolve_support.f90:147-240`). The snapshot was taken inside
+        // `prepare_for_new_step`, while `have_new_generation` was still
+        // false (`:377`); restoring it would skip `set_cz_bdy_mass` in the
+        // retry's mixing info (`mix_info.f90:237`) and report the previous
+        // model's convective boundaries (#1714).
+        let have_new_generation = model.aux.mixing.have_new_generation;
+        let have_new_cz_bdy_info = model.aux.mixing.have_new_cz_bdy_info;
         buf.restore_into(model)?;
+        model.aux.mixing.have_new_generation = have_new_generation;
+        model.aux.mixing.have_new_cz_bdy_info = have_new_cz_bdy_info;
         saved_counters.put(model);
         model.aux.step_hist.dt_why_count = saved_why;
         model.aux.step_hist.dt_why_retry_count = saved_why_retry;
