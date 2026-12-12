@@ -2970,16 +2970,26 @@ fn do_evolve_one_step_rsp(
     let mut retry_limit_exhausted = false;
     let (check_term, iterations, retries) = loop {
         let outcome = 'attempt: {
-            // `do_step_part2` (`evolve.f90:580-723`).
-            if model.aux.need_to_setvars {
-                if let Err(e) = set_vars_for_new_try(model) {
-                    set_nonzero_ierr_if_retriable(model, &e);
-                    return Err(e);
-                }
+            // `do_step_part2` (`evolve.f90:580-723`): `set_vars_if_needed`
+            // at the start of `implicit_mdot_loop` (`:580`).
+            if let Err(e) = set_vars_for_new_try(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
             }
             // `if (s% RSP_flag) call set_cgrav(s, ierr)` at the start of
             // `implicit_mdot_loop` (`star/private/evolve.f90:583-586`).
             if let Err(e) = crate::hydro::vars::set_cgrav(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
+            }
+            // `other_pressure`, `check_for_extra_heat`, their
+            // `set_vars_if_needed` calls and `set_cz_bdy_mass` run for RSP
+            // too (`star/private/evolve.f90:657-672`).
+            if let Err(e) =
+                crate::evolve::support::other_pressure_and_extra_heat(
+                    model, model.dt, extras,
+                )
+            {
                 set_nonzero_ierr_if_retriable(model, &e);
                 return Err(e);
             }

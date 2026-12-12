@@ -579,8 +579,39 @@ pub fn apply_step_pre_physics_with_extras(
         }
     }
 
-    // `star/private/evolve.f90:657-662`: `other_pressure` under
-    // `use_other_pressure`, then `set_vars_if_needed`.
+    other_pressure_and_extra_heat(model, dt, extras)
+}
+
+/// `set_vars_if_needed` (`star/private/hydro_vars.f90:47-59`) at a site
+/// where `set_vars` needs no step-specific set-up: `set_vars` when
+/// `need_to_setvars`, which it clears (`:653`), and otherwise one more
+/// skip counted (`:54`).
+fn set_vars_if_needed_here(model: &mut StarModel) -> Result<(), StarError> {
+    if model.aux.need_to_setvars {
+        crate::hydro::vars::set_vars(model)?;
+        // `star/private/hydro_vars.f90:653`.
+        model.aux.need_to_setvars = false;
+    } else {
+        // `star/private/hydro_vars.f90:54`.
+        model.run_counters.num_skipped_setvars += 1;
+    }
+    Ok(())
+}
+
+/// The end of the `implicit_mdot_loop` set-up before `do_struct_burn_mix`,
+/// with or without `RSP_flag` (`star/private/evolve.f90:657-672`):
+/// `other_pressure` under `use_other_pressure` and `set_vars_if_needed`,
+/// `check_for_extra_heat` and `set_vars_if_needed`, then `set_cz_bdy_mass`
+/// unless the step has new boundary info.
+///
+/// # Errors
+/// Returns the [`StarError`] of `other_pressure`, `check_for_extra_heat` or
+/// `set_vars`.
+pub(crate) fn other_pressure_and_extra_heat(
+    model: &mut StarModel,
+    dt: f64,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
+) -> Result<(), StarError> {
     if model.controls.use_other_pressure {
         extras.other_pressure(model).map_err(|e| {
             StarError::ConvergenceFailure(format!(
@@ -588,20 +619,9 @@ pub fn apply_step_pre_physics_with_extras(
             ))
         })?;
     }
-    if model.aux.need_to_setvars {
-        crate::hydro::vars::set_vars(model)?;
-        model.aux.need_to_setvars = false;
-    }
-
-    // `check_for_extra_heat` after `other_pressure`, then
-    // `set_vars_if_needed` (`star/private/evolve.f90:664-666`), and
-    // `set_cz_bdy_mass` unless the step has new boundary info (`:669-672`).
+    set_vars_if_needed_here(model)?;
     apply_extra_heat_controls(model, dt, extras)?;
-    if model.aux.need_to_setvars {
-        crate::hydro::vars::set_vars(model)?;
-        // `star/private/hydro_vars.f90:653`.
-        model.aux.need_to_setvars = false;
-    }
+    set_vars_if_needed_here(model)?;
     if !model.aux.mixing.have_new_cz_bdy_info {
         crate::mix::mix_info::set_cz_bdy_mass(model);
     }
@@ -945,6 +965,8 @@ pub fn snapshot_step_old_extras(model: &mut StarModel) {
 /// Returns the [`StarError`] of [`set_hydro_vars`].
 pub fn set_vars_for_new_step(model: &mut StarModel) -> Result<(), StarError> {
     if !model.aux.need_to_setvars {
+        // `star/private/hydro_vars.f90:54`.
+        model.run_counters.num_skipped_setvars += 1;
         return Ok(());
     }
     // `s% okay_to_set_mixing_info = .true.` at the start of the step
@@ -973,6 +995,8 @@ pub fn set_vars_for_new_step(model: &mut StarModel) -> Result<(), StarError> {
 /// Returns the [`StarError`] of [`set_hydro_vars`].
 pub fn set_vars_for_new_try(model: &mut StarModel) -> Result<(), StarError> {
     if !model.aux.need_to_setvars {
+        // `star/private/hydro_vars.f90:54`.
+        model.run_counters.num_skipped_setvars += 1;
         return Ok(());
     }
     model.aux.mixing.okay_to_set_mixing_info = true;

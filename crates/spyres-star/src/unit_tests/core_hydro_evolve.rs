@@ -70,7 +70,7 @@ fn test_verify_photo_restart_parity_succeeds_after_max_age_termination() {
 /// `update_radius` reads the reset density; with `need_to_setvars = false`
 /// it does nothing; `have_new_generation` is restored.
 #[test]
-fn test_set_vars_for_new_step_refreshes_rho_after_lnd_reset_and_respects_flag()
+fn test_set_vars_for_new_step_refreshes_rho_after_lnd_reset_and_counts_calls()
 {
     let controls = StarControls {
         initial_mass: 1.0,
@@ -89,12 +89,31 @@ fn test_set_vars_for_new_step_refreshes_rho_after_lnd_reset_and_respects_flag()
     model.aux.mixing.have_new_generation = true;
 
     model.aux.need_to_setvars = false;
+    let skipped = model.run_counters.num_skipped_setvars;
+    let calls = model.run_counters.num_setvars;
     crate::evolve::support::set_vars_for_new_step(&mut model).expect("skip");
     assert_eq!(model.rho, stale);
+    // A skip is counted (`star/private/hydro_vars.f90:54`).
+    assert_eq!(model.run_counters.num_skipped_setvars, skipped + 1);
+    assert_eq!(model.run_counters.num_setvars, calls);
 
     model.aux.need_to_setvars = true;
     crate::evolve::support::set_vars_for_new_step(&mut model)
         .expect("set_vars");
+    // `set_vars` counts the call (`star/private/hydro_vars.f90:78`).
+    assert_eq!(model.run_counters.num_skipped_setvars, skipped + 1);
+    assert_eq!(model.run_counters.num_setvars, calls + 1);
+    // `other_pressure` and `check_for_extra_heat` change nothing here, so
+    // both `set_vars_if_needed` calls after them skip
+    // (`star/private/evolve.f90:661, 666`).
+    crate::evolve::support::other_pressure_and_extra_heat(
+        &mut model,
+        1.0,
+        &mut crate::inlist::runner::DefaultStarExtras,
+    )
+    .expect("other_pressure and extra heat");
+    assert_eq!(model.run_counters.num_skipped_setvars, skipped + 3);
+    assert_eq!(model.run_counters.num_setvars, calls + 1);
     for k in 0..nz {
         assert_eq!(
             model.rho[k].to_bits(),
