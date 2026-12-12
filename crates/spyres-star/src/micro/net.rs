@@ -634,7 +634,7 @@ fn do_net_inner_with_raw_timed_body(
                                 .filter(|&i| i >= 1 && i <= species)
                                 .map(|i| d_eps_nuc_dx[i - 1])
                         }
-                        _ => None,
+                        NetWorkOutputs::Molar { .. } => None,
                     };
                     if net_info.add_co56_to_approx21 {
                         println!(" net: eval_net_approx21_plus_co56");
