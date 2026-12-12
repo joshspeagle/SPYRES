@@ -100,3 +100,35 @@ def unformatted_record(values: Any) -> bytes:
         else:
             raise TypeError(f"no unformatted layout for {type(v).__name__}")
     return bytes(out)
+
+
+def fortran_e(val: float, width: int, digits: int) -> str:
+    """Format as GNU Fortran `Ew.d` output (`0.ddddE+dd`), `w = width`.
+
+    Digits are the correctly rounded decimal expansion. Zero is written
+    unsigned (MESA compiles with `-fno-sign-zero`). Without an `Ee` part an
+    exponent of magnitude 100 to 999 is written as `+ddd` with no `E`.
+    Non-finite values are `NaN`, `Infinity` or `-Infinity`, right-justified,
+    and a value that does not fit is `width` asterisks.
+    """
+    if math.isnan(val):
+        return f"{'NaN':>{width}}"
+    if math.isinf(val):
+        text = "-Infinity" if val < 0.0 else "Infinity"
+        return text.rjust(width) if len(text) <= width else "*" * width
+    if val == 0.0:
+        body = f"0.{'0' * digits}E+00"
+        return f"{body:>{width}}"
+    sign = "-" if val < 0.0 else ""
+    s = f"{abs(val):.{digits - 1}E}"
+    mant, exp_str = s.split("E")
+    shifted = f"0.{mant.replace('.', '')[:digits]}"
+    exp_i = int(exp_str) + 1
+    if abs(exp_i) <= 99:
+        exp_text = f"E{exp_i:+03d}"
+    elif abs(exp_i) <= 999:
+        exp_text = f"{exp_i:+04d}"
+    else:
+        return "*" * width
+    body = f"{sign}{shifted}{exp_text}"
+    return body.rjust(width) if len(body) <= width else "*" * width

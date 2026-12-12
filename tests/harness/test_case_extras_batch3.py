@@ -1467,3 +1467,121 @@ def test_simplex_extras_py_roundtrip_and_strict_5step_trace(
     )
     assert math.isfinite(float(captured["last_step"]["surface_he3"]))
     assert float(captured["last_step"]["surface_he3"]) > 0.0
+
+
+# MESA 26.4.1's star/simplex_solar_calibration outputs/sample_0001.data,
+# lines 25-59 (`show_best`'s summary after the chi^2 terms): every value is
+# printed with 10 decimals, so formatting the printed values again must give
+# the same text.
+_SAMPLE_0001_SUMMARY = """\
+
+                                  R/Rsun        0.9999737093
+                               logL/Lsun       -0.0014622638
+                                    Teff     5767.2227210740
+                                    logg        4.4380904634
+                                     FeH        0.0536082429
+                                    logR       -0.0000114180
+                         surface_Z_div_X        0.0259425282
+                              surface_He        0.2538463493
+                                     Rcz        0.7143597954
+                            solar_cs_rms        0.0005633931
+
+                              initial h1        0.7025009525
+                             initial he3        0.0000277240
+                             initial he4        0.2772118146
+                               initial Y        0.2772395386
+                               initial Z        0.0202595089
+                             initial FeH        0.0995779410
+
+                               mass/Msun        1.0000000000
+                                   alpha        1.9446893445
+                                    f_ov        0.0314081331
+                                     age    4.6100000000000000D+09
+
+                                   chi^2        3.5432692381
+
+                            model number             953
+
+
+"""
+
+
+def test_show_best_summary_matches_mesa_sample_file_layout() -> None:
+    mod = star_ns_wd_simplex
+    cfg = dict(mod._SIMPLEX_SEARCH_DEFAULTS)
+    for key in cfg:
+        if key.startswith("include_") and key.endswith("_in_chi2"):
+            cfg[key] = False
+    best = {
+        "radius": 0.9999737093,
+        "logL": -0.0014622638,
+        "Teff": 5767.2227210740,
+        "logg": 4.4380904634,
+        "FeH": 0.0536082429,
+        "logR": -0.0000114180,
+        "surface_Z_div_X": 0.0259425282,
+        "surface_He": 0.2538463493,
+        "Rcz": 0.7143597954,
+        "solar_cs_rms": 0.0005633931,
+        "age": 4.61e9,
+        "chi2": 3.5432692381,
+    }
+    current = {
+        "h1": 0.7025009525,
+        "he3": 0.0000277240,
+        "he4": 0.2772118146,
+        "Y": 0.2772395386,
+        "Z": 0.0202595089,
+        "FeH": 0.0995779410,
+        "mass": 1.0,
+        "alpha": 1.9446893445,
+        "f_ov": 0.0314081331,
+    }
+    lines = mod.show_best_lines(cfg, best, 953, current)
+    assert "".join(f"{line}\n" for line in lines) == _SAMPLE_0001_SUMMARY
+
+
+def test_show_best_writes_enabled_chi2_terms_in_upstream_order() -> None:
+    mod = star_ns_wd_simplex
+    cfg = dict(mod._SIMPLEX_SEARCH_DEFAULTS)
+    cfg.update(
+        include_logL_in_chi2=True,
+        logL_target=0.0,
+        logL_sigma=0.05,
+        include_surface_Z_div_X_in_chi2=True,
+        surface_Z_div_X_target=0.02292,
+        surface_Z_div_X_sigma=1e-3,
+        include_my_var1_in_chi2=True,
+        my_var1_target=5772.0,
+        my_var1_sigma=65.0,
+        my_var1_name="my_Teff",
+    )
+    best = dict.fromkeys(
+        (
+            "radius logL Teff logg FeH logR surface_Z_div_X surface_He Rcz "
+            "solar_cs_rms age chi2 my_var1 my_var2 my_var3"
+        ).split(),
+        1.0,
+    )
+    current = dict.fromkeys("h1 he3 he4 Y Z FeH mass alpha f_ov".split(), 0.5)
+    lines = mod.show_best_lines(cfg, best, 1, current)
+    labels = [line[:40].strip() for line in lines[:15]]
+    assert labels == [
+        "",
+        "logL chi2term",
+        "logL",
+        "logL_obs",
+        "logL_sigma",
+        "",
+        "surface_Z_div_X chi2term",
+        "surface_Z_div_X",
+        "surface_Z_div_X_obs",
+        "surface_Z_div_X_sigma",
+        "",
+        "my_Teff chi2term",
+        "my_Teff",
+        "my_Teff_obs",
+        "my_Teff_sigma",
+    ]
+    # `(a40,e20.10,99f20.10)` for the Z/X term: ((1 - 0.02292)/1e-3)**2.
+    assert lines[6].endswith("0.9546853264E+06")
