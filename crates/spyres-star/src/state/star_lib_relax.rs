@@ -97,6 +97,28 @@ impl RelaxHooks for RelaxToXaccreteHooks {
                 row[j] = (1.0 - frac) * row[j] + frac * self.xa_target[j];
             }
         }
+        // `write(*,2) 'relax to xaccrete: fraction', s% model_number, frac`
+        // (`star/private/relax.f90:682-683`).
+        let ti = i64::try_from(model.controls.output.terminal_interval)
+            .unwrap_or(i64::MAX);
+        if ti == 0 {
+            // `mod(model_number, 0)` is an integer division by zero.
+            return Err(StarError::InvalidInput(String::from(
+                "terminal_interval = 0: upstream evaluates \
+                 mod(model_number, terminal_interval) here \
+                 (star/private/relax.f90:682, #169)",
+            )));
+        }
+        let mn = i64::try_from(model.model_number).unwrap_or(i64::MAX);
+        if mn % ti == 0 {
+            use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+            println!(
+                "{}{:>12}{}",
+                a55("relax to xaccrete: fraction"),
+                model.model_number,
+                d26_16(frac)
+            );
+        }
         if elapsed >= self.num_steps_to_use {
             return Ok(finished());
         }
@@ -117,6 +139,13 @@ pub fn do_relax_to_xaccrete(
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
     if num_steps_to_use <= 0 {
+        // `write(*,2)` (`star/private/relax.f90:578-582`).
+        println!(
+            "{}{num_steps_to_use:>12}",
+            spyres_kap::op_mono::fortran_write::a55(
+                "invalid num_steps_to_use to relax_to_xaccrete"
+            )
+        );
         return Err(StarError::InvalidInput(format!(
             "do_relax_to_xaccrete: invalid num_steps_to_use={num_steps_to_use} \
              (star/private/relax.f90:578-582)"
@@ -127,6 +156,18 @@ pub fn do_relax_to_xaccrete(
     let starting_model_number = model.model_number;
     let max_model_number = model.controls.max_model_number;
     model.controls.max_model_number = Some(steps + 1);
+    // `star/private/relax.f90:600`.
+    let line = spyres_utils::fortran_write::write_list_directed(
+        &[
+            spyres_utils::fortran_format::FortranValue::Str("num_steps_to_use"),
+            spyres_utils::fortran_format::FortranValue::Int(
+                i64::try_from(steps).unwrap_or(i64::MAX),
+            ),
+        ],
+        false,
+    )
+    .map_err(StarError::InvalidInput)?;
+    println!("{line}");
     let dxdt_nuc_factor = model.controls.dxdt_nuc_factor;
     model.controls.dxdt_nuc_factor = 0.0;
     let mix_factor = model.controls.mix_factor;

@@ -19,8 +19,8 @@
     {
       "section": "star_job",
       "upstream_keys": 455,
-      "supported_keys": 427,
-      "unused_keys": 17,
+      "supported_keys": 431,
+      "unused_keys": 13,
       "headless_gui_keys": 5,
       "terminal_output_keys": 5,
       "unimplemented_upstream_keys": 1

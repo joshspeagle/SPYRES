@@ -1028,9 +1028,7 @@ fn warn_run_errors(model: &StarModel) {
 /// before this step's removals.
 ///
 /// # Errors
-/// Propagates the removal and flag-change errors;
-/// `change_RSP2_flag_at_model_number` reached at this model is an error,
-/// as `star_set_RSP2_flag` is not ported here (#1616).
+/// Propagates the removal and flag-change errors.
 fn before_step_loop_tail(
     model: &mut StarModel,
     extras: &mut dyn StarExtras,
@@ -1061,12 +1059,22 @@ fn before_step_loop_tail(
         println!("{}", a55("set v_flag true"));
         model.set_v_flag(true)?;
     }
+    // `star/job/run_star_support.f90:623-628`.
     let at = model.controls.rsp2.change_rsp2_flag_at_model_number;
     if usize::try_from(at).is_ok_and(|m| m == model.model_number) {
-        return Err(StarError::InvalidInput(format!(
-            "change_RSP2_flag_at_model_number = {at} reached: star_set_RSP2_flag \
-             (star/job/run_star_support.f90:623-628) is not ported (#1616)"
-        )));
+        use spyres_utils::fortran_format::FortranValue::{Int, Logical, Str};
+        let new_flag = model.controls.rsp2.new_rsp2_flag;
+        let line = spyres_utils::fortran_write::write_list_directed(
+            &[
+                Str("have reached model number for new_RSP2_flag"),
+                Int(i64::try_from(model.model_number).unwrap_or(i64::MAX)),
+                Logical(new_flag),
+            ],
+            false,
+        )
+        .map_err(StarError::InvalidInput)?;
+        println!("{line}");
+        crate::state::star_lib_ext::star_set_rsp2_flag(model, new_flag)?;
     }
     if model.job.report_mass_not_fe56 {
         do_report_mass_not_fe56(model);

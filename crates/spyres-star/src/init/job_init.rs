@@ -1273,11 +1273,15 @@ fn init_or_update_model_impl_inner(
             extras,
         )?;
     }
+    // `star/job/run_star_support.f90:2240-2243`.
     if job.relax_initial_to_xaccrete && !restart {
-        return Err(StarError::InvalidInput(String::from(
-            "relax_initial_to_xaccrete (star_relax_to_xaccrete, \
-             star/job/run_star_support.f90:2240-2243) is not ported (#436)",
-        )));
+        ready_for_relax(&mut model, extras)?;
+        crate::state::star_lib_ext::star_relax_to_xaccrete(
+            &mut model,
+            isize::try_from(job.num_steps_to_relax_composition)
+                .unwrap_or(isize::MAX),
+            extras,
+        )?;
     }
     // `star_uniform_xa_from_file` reads `file_for_uniform_xa` relative to
     // the run directory (`star/job/run_star_support.f90:2246-2249`).
