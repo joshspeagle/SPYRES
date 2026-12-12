@@ -80,13 +80,22 @@ def _build_harness_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--mesa-dir", default=None)
     p_run.add_argument(
         "--preset",
-        choices=("pr-ci", "has-reference", "passes", "canary", "all"),
+        choices=(
+            "pr-ci",
+            "has-reference",
+            "passes",
+            "canary",
+            "canary-prefix",
+            "all",
+        ),
         default="pr-ci",
         help=(
             "Cases to run: 'pr-ci', 'has-reference', 'passes' (the cases "
             "whose committed baseline verdict is pass), 'canary' (the "
             "passing cases projected to finish within --canary-max-sec, "
-            "#682), or 'all'. --cases overrides it."
+            "#682), 'canary-prefix' (the passing single-stage cases "
+            "projected past --canary-max-sec, run with --prefix-sec), or "
+            "'all'. --cases overrides it."
         ),
     )
     p_run.add_argument(
@@ -96,6 +105,21 @@ def _build_harness_parser() -> argparse.ArgumentParser:
         help=(
             "Projected wall-time limit (s) of the 'canary' preset, read from "
             "benchmarks/history_harness/case_budgets.toml (default 600)."
+        ),
+    )
+    p_run.add_argument(
+        "--prefix-sec",
+        type=_cli_common._positive_float,
+        default=None,
+        metavar="SEC",
+        help=(
+            "Run each selected single-stage case for about SEC seconds: "
+            "its step cap is floor(SEC x S / P), with S MESA's steps and P "
+            "its projected time (case_budgets.toml). Exit 1 unless every "
+            "run reaches its cap and the history rows it wrote are "
+            "bit-identical to the same rows of MESA's history (the T1 "
+            "prefix canary). Not combined with --max-steps, "
+            "--step-cap-factor or baseline updates."
         ),
     )
     p_run.add_argument(
@@ -704,7 +728,7 @@ def _run_selected_entries(
             gaps,
             work_root,
             ns.mesa_dir,
-            ns.max_steps,
+            getattr(ns, "prefix_caps", {}).get(entry.key, ns.max_steps),
             ns.numerics_mode,
             bool(ns.allow_unsupported_controls),
             ns.extras_factory,
@@ -845,7 +869,22 @@ def harness_main(argv: list[str] | None = None) -> int:
     gaps = case_manifest.load_known_gaps(ns.known_gaps)
     base_records = _cli_common._baseline_records(ns)
     projected: dict[tuple[str, str], float] = {}
-    if ns.preset == "canary" and not ns.cases:
+    if ns.prefix_sec is not None and (
+        ns.max_steps is not None
+        or ns.step_cap_factor is not None
+        or ns.update_baseline
+        or ns.save_baseline
+    ):
+        print(
+            "--prefix-sec cannot be combined with --max-steps, "
+            "--step-cap-factor, --update-baseline or --save-baseline",
+            file=sys.stderr,
+        )
+        return 1
+    if ns.preset == "canary-prefix" and ns.prefix_sec is None:
+        print("--preset canary-prefix needs --prefix-sec", file=sys.stderr)
+        return 1
+    if ns.preset in ("canary", "canary-prefix") or ns.prefix_sec is not None:
         projected = case_budgets.load_projected_times(
             case_budgets.default_path()
             if ns.case_budgets is None
@@ -853,7 +892,7 @@ def harness_main(argv: list[str] | None = None) -> int:
         )
     eligible_keys = (
         harness_budgets.canary_candidate_keys(base_records)
-        if ns.preset == "canary"
+        if ns.preset in ("canary", "canary-prefix")
         else harness_budgets.passing_keys(base_records)
     )
     selected = _cli_common._select_entries(
@@ -889,6 +928,18 @@ def harness_main(argv: list[str] | None = None) -> int:
                 f"{len(selected)} cases",
                 flush=True,
             )
+    ns.prefix_caps = {}
+    if ns.prefix_sec is not None:
+        try:
+            ns.prefix_caps = _cli_common.prefix_caps(
+                selected,
+                projected,
+                float(ns.prefix_sec),
+                {(r.suite, r.case): r.steps for r in base_records},
+            )
+        except ValueError as exc:
+            print(f"cannot plan prefix runs: {exc}", file=sys.stderr)
+            return 1
     if ns.list_bundles:
         for name in sorted({n for e in selected for n in e.data_bundles}):
             print(name)
@@ -942,6 +993,10 @@ def harness_main(argv: list[str] | None = None) -> int:
     run_info: dict[str, Any] = {
         "numerics_mode": ns.numerics_mode,
         "max_steps": ns.max_steps,
+        "prefix_sec": ns.prefix_sec,
+        "prefix_caps": {
+            _cli_common._label(k): v for k, v in sorted(ns.prefix_caps.items())
+        },
         "allow_unsupported_controls": bool(ns.allow_unsupported_controls),
         "timeout_sec": ns.timeout_sec,
         "short_budget_sec": ns.short_budget_sec,
@@ -992,7 +1047,7 @@ def harness_main(argv: list[str] | None = None) -> int:
             if r.verdict == _cli_common.UNTESTED
         ],
     }
-    return _cli_common._report_and_gate(
+    status = _cli_common._report_and_gate(
         ns,
         manifest,
         gaps,
@@ -1001,6 +1056,18 @@ def harness_main(argv: list[str] | None = None) -> int:
         short_keys=ns.short_budget_keys,
         fig_links=fig_links,
     )
+    if ns.prefix_caps:
+        failures = _cli_common.prefix_failures(records, ns.prefix_caps)
+        print(
+            f"[harness] prefix canary: {len(ns.prefix_caps) - len(failures)} "
+            f"of {len(ns.prefix_caps)} prefixes bit-identical to MESA",
+            flush=True,
+        )
+        for msg in failures:
+            print(f"[harness] prefix canary FAIL {msg}", flush=True)
+        if failures:
+            return 1
+    return status
 
 
 if __name__ == "__main__":

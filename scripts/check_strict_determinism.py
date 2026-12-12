@@ -17,6 +17,11 @@ Implements Items 15 and 16 of `#165` and the uncapped campaign extension (#144):
 3. Supports `--json-out <path>` to emit a machine-portable summary JSON and
    `--compare <json_a> <json_b>` to gate cross-architecture (`x86_64` vs
    `aarch64`) bit-identity in CI.
+4. With `--repeat N` (N > 1), runs the 1-thread and 4-thread pair N times per
+   case, records every mismatch instead of stopping at the first, checks that
+   every run of a case gives the same history digest, and keeps the history
+   files of each run under `--keep-outputs` (a stress check for intermittent
+   mismatches). The exit status is 1 when any run differs.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ import os
 import pathlib
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -148,8 +154,12 @@ def _run_strict_evolution(
     case: str,
     max_steps: int | None,
     threads: int,
+    keep_dir: pathlib.Path | None = None,
 ) -> tuple[str, int, dict[str, dict[str, Any]], str, int]:
     """Run ``spyres trace`` in an isolated subprocess with ``threads``.
+
+    When ``keep_dir`` is given, the history files of the run are copied
+    there (same relative paths) before the temporary directory is removed.
 
     Returns:
         ``(combined_sha256, total_bytes, per_file_digests, termination_code,
@@ -182,6 +192,14 @@ def _run_strict_evolution(
                 f"{proc.stdout}\n{proc.stderr}"
             )
         files = _collect_history_digests(out_dir, suite)
+        if keep_dir is not None:
+            for rel in files:
+                dest = keep_dir / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(out_dir / rel, dest)
+            (keep_dir / "trace_stdout.txt").write_text(
+                proc.stdout, encoding="utf-8"
+            )
         combined_sha, total_bytes = _combined_files_digest(files)
         term, steps = _parse_trace_summary(proc.stdout)
         if steps <= 0:
@@ -242,6 +260,79 @@ def _measure_case(
         "history_4t_sha256": sha_4t,
         "history_files": files_1t,
         "thread_1_vs_4_byte_identical": identical,
+    }
+
+
+def _stress_case(
+    suite: str,
+    case: str,
+    max_steps: int | None,
+    repeat: int,
+    keep_root: pathlib.Path | None,
+) -> dict[str, Any]:
+    """Run the 1-thread and 4-thread pair ``repeat`` times for one case.
+
+    Every run is compared with the first 1-thread run of the case, so a
+    mismatch between repeats is found as well as one between thread counts.
+    A run that fails is recorded with its error and the loop continues.
+
+    Returns:
+        Record with one entry per run (``repeat``, ``threads``, digest,
+        steps, termination code, and the history files whose digest differs
+        from the first run) and ``mismatches``, the number of runs that
+        differ or failed.
+    """
+    runs: list[dict[str, Any]] = []
+    first: tuple[str, int, dict[str, dict[str, Any]], str, int] | None = None
+    mismatches = 0
+    for i in range(1, repeat + 1):
+        for threads in (1, 4):
+            keep = (
+                None
+                if keep_root is None
+                else keep_root / f"{suite}__{case}" / f"r{i:02d}_{threads}t"
+            )
+            entry: dict[str, Any] = {"repeat": i, "threads": threads}
+            try:
+                res = _run_strict_evolution(
+                    suite, case, max_steps, threads, keep_dir=keep
+                )
+            except RuntimeError as err:
+                entry["error"] = str(err)[:2000]
+                mismatches += 1
+                runs.append(entry)
+                continue
+            sha, nbytes, files, term, steps = res
+            if first is None:
+                first = res
+            entry.update(
+                {
+                    "history_sha256": sha,
+                    "history_bytes": nbytes,
+                    "steps": steps,
+                    "termination_code": term,
+                }
+            )
+            differs = sorted(
+                rel
+                for rel in set(files) | set(first[2])
+                if files.get(rel) != first[2].get(rel)
+            )
+            entry["files_differing_from_first"] = differs
+            identical = (
+                sha == first[0] and term == first[3] and steps == first[4]
+            )
+            entry["identical_to_first"] = identical
+            if not identical:
+                mismatches += 1
+            runs.append(entry)
+    return {
+        "suite": suite,
+        "case": case,
+        "max_steps": max_steps,
+        "repeat": repeat,
+        "runs": runs,
+        "mismatches": mismatches,
     }
 
 
@@ -496,6 +587,21 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Optional diagnostic step cap (<= 0 or omitted runs uncapped).",
     )
     parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help=(
+            "Run the 1-thread and 4-thread pair this many times per case "
+            "and report every mismatch (stress mode when > 1)."
+        ),
+    )
+    parser.add_argument(
+        "--keep-outputs",
+        type=pathlib.Path,
+        default=None,
+        help="Stress mode: directory to keep the history files of each run.",
+    )
+    parser.add_argument(
         "--json-out",
         type=pathlib.Path,
         default=None,
@@ -533,7 +639,24 @@ def main(argv: list[str] | None = None) -> int:
         if (args.max_steps is None or int(args.max_steps) <= 0)
         else int(args.max_steps)
     )
-    summary = _measure(args.vectors, _resolve_cases(args), max_steps)
+    status = 0
+    if int(args.repeat) > 1:
+        records = [
+            _stress_case(
+                suite, case, max_steps, int(args.repeat), args.keep_outputs
+            )
+            for suite, case in _resolve_cases(args)
+        ]
+        summary: dict[str, Any] = {
+            "os": platform.system(),
+            "arch": platform.machine(),
+            "numerics_mode": "strict",
+            "stress": records,
+        }
+        if any(int(rec["mismatches"]) > 0 for rec in records):
+            status = 1
+    else:
+        summary = _measure(args.vectors, _resolve_cases(args), max_steps)
     payload = (
         json.dumps(summary, indent=2, sort_keys=True, allow_nan=False) + "\n"
     )
@@ -541,7 +664,7 @@ def main(argv: list[str] | None = None) -> int:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(payload, encoding="utf-8")
     sys.stdout.write(payload)
-    return 0
+    return status
 
 
 if __name__ == "__main__":

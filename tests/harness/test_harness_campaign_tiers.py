@@ -874,3 +874,118 @@ def test_canary_preset_is_the_passing_cases_within_the_projected_limit() -> (
         assert keys == expected
         assert keys, "the canary must not be empty"
         assert not (keys & slow_keys)
+
+
+def test_prefix_steps_scales_the_mesa_steps_to_the_prefix_time() -> None:
+    """The prefix cap is floor(SEC x S / P), kept below MESA's last step."""
+    assert cli_common.prefix_steps(1000, 2000.0, 400.0) == 200
+    # A case slower than the prefix still runs one step.
+    assert cli_common.prefix_steps(9, 760.0, 1.0) == 1
+    # A prefix as long as the case stops one step short of MESA's end.
+    assert cli_common.prefix_steps(100, 50.0, 400.0) == 99
+    with pytest.raises(ValueError):
+        cli_common.prefix_steps(1, 10.0, 5.0)
+
+
+def test_canary_prefix_preset_is_the_long_single_stage_passing_cases() -> None:
+    """'canary-prefix' complements 'canary' over single-stage cases."""
+    manifest = case_manifest.load_case_manifest()
+    _, _, base = report_inventory.build_manifest_inventory_records()
+    passing = harness_budgets.canary_candidate_keys(base)
+    projected = case_budgets.load_projected_times(case_budgets.default_path())
+    selected = cli_common._select_entries(
+        manifest, "canary-prefix", None, passing, projected, 600.0
+    )
+    keys = {e.key for e in selected}
+    assert keys, "the prefix canary must not be empty"
+    stages = cli_common._mesa_stage_steps()
+    for key in keys:
+        assert key in passing
+        assert projected[key] > 600.0
+        assert len(stages[key]) == 1
+    steps = {(r.suite, r.case): r.steps for r in base}
+    caps = cli_common.prefix_caps(selected, projected, 400.0, steps)
+    assert set(caps) == keys
+    assert all(1 <= cap < steps[key] for key, cap in caps.items())
+
+
+def test_prefix_caps_refuse_a_multi_stage_case() -> None:
+    """A per-stage cap would start the next stage from another model."""
+    manifest = case_manifest.load_case_manifest()
+    stages = cli_common._mesa_stage_steps()
+    multi = [e for e in manifest.cases if len(stages.get(e.key, ())) > 1]
+    assert multi
+    projected = {multi[0].key: 1000.0}
+    with pytest.raises(ValueError, match="single-stage"):
+        cli_common.prefix_caps(multi[:1], projected, 400.0, {multi[0].key: 9})
+
+
+def test_prefix_failures_require_the_cap_and_bit_identical_rows(
+    baseline_records: list[Record],
+) -> None:
+    """A prefix passes only at its cap, ok, and bit-identical to MESA."""
+    rec = next(r for r in baseline_records if r.full_comparison is not None)
+    fc = rec.full_comparison
+    assert fc is not None
+    key = (rec.suite, rec.case)
+    good = dataclasses.replace(
+        rec,
+        run_status="ok",
+        steps=50,
+        # A matching prefix: status prefix_identical, bit_identical false.
+        full_comparison=dataclasses.replace(
+            fc, status="prefix_identical", bit_identical=False
+        ),
+    )
+    assert cli_common.prefix_failures([good], {key: 50}) == []
+    short = dataclasses.replace(good, run_status="error", steps=12)
+    differs = dataclasses.replace(
+        good,
+        full_comparison=dataclasses.replace(
+            fc,
+            status="diverged",
+            bit_identical=False,
+            first_diff=fhc_types.FirstDiff(
+                part="LOGS/history.data",
+                kind="value",
+                model_number=31,
+                row_index=30,
+                run_row_index=30,
+                column="mass_conv_core",
+                ref_value="1.0",
+                run_value="2.0",
+                abs_diff=1.0,
+                rel_diff=1.0,
+                ulp_diff=None,
+            ),
+        ),
+    )
+    missing = dataclasses.replace(good, full_comparison=None)
+    msgs = cli_common.prefix_failures([short, differs, missing], {key: 50})
+    assert len(msgs) == 3
+    assert "after 12 of 50 steps" in msgs[0]
+    assert "diverged" in msgs[1]
+    assert "model 31" in msgs[1] and "mass_conv_core" in msgs[1]
+    assert "no history comparison" in msgs[2]
+    # A run that ended the whole case before its cap passes when its full
+    # history is bit-identical, and fails otherwise.
+    whole = dataclasses.replace(
+        good,
+        steps=40,
+        termination_matches=True,
+        full_comparison=dataclasses.replace(
+            fc,
+            status="prefix_identical",
+            bit_identical=False,
+            identical_rows=40,
+            total_ref_rows=40,
+            total_run_rows=40,
+        ),
+    )
+    assert cli_common.prefix_failures([whole], {key: 50}) == []
+    early = dataclasses.replace(whole, full_comparison=differs.full_comparison)
+    assert len(cli_common.prefix_failures([early], {key: 50})) == 1
+    wrong_end = dataclasses.replace(whole, termination_matches=False)
+    assert len(cli_common.prefix_failures([wrong_end], {key: 50})) == 1
+    # Rows of cases without a cap are not judged.
+    assert cli_common.prefix_failures([differs], {}) == []
