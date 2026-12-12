@@ -681,3 +681,75 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
           path: ${{ runner.temp }}/canary/
+
+  # T1 prefix canary: the passing single-stage cases too long for the
+  # uncapped canary run about 400 s each, and every history row they write
+  # must be bit-identical to the same row of MESA's history. An early
+  # divergence in a long case then fails the train instead of waiting for
+  # the nightly campaign.
+  train-canary-prefix:
+    name: Train Prefix Canary (shard ${{ matrix.shard }}/6)
+    needs: changes
+    if: >-
+      needs.changes.outputs.engine_runs == 'true' &&
+      (startsWith(github.head_ref, 'train-') || inputs.tier == 't1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    env:
+      HARNESS_SELECT: >-
+        --preset canary-prefix
+        --canary-max-sec 600
+        --prefix-sec 400
+        --numerics-mode strict
+        --shard ${{ matrix.shard }}/6
+        --timeout-sec 1500
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up SPYRES (release)
+        uses: ./.github/actions/setup-spyres
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          pip-spec: '-e ".[test]"'
+          release: "true"
+
+      - name: Fetch on-demand data bundles for this prefix shard
+        uses: ./.github/actions/fetch-case-bundles
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          harness-args: ${{ env.HARNESS_SELECT }}
+
+      - name: Restore the rate-table cache
+        uses: ./.github/actions/rates-cache
+
+      - name: Run one prefix canary shard
+        run: |
+          OUT_DIR="${{ runner.temp }}/canary-prefix"
+          mkdir -p "$OUT_DIR"
+          # shellcheck disable=SC2086
+          spyres harness run \
+            $HARNESS_SELECT \
+            --jobs 2 \
+            --max-rss-gb 5.5 \
+            --case-rss-ceilings \
+            --work-dir "$OUT_DIR/logs" \
+            --markdown-out "$OUT_DIR/shard_${{ matrix.shard }}.md" \
+            --json-out "$OUT_DIR/shard_${{ matrix.shard }}.json" \
+            2>&1 | tee "$OUT_DIR/run.log"
+          status=${PIPESTATUS[0]}
+          grep "prefix canary" "$OUT_DIR/run.log" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
+
+      - name: Upload prefix canary shard report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: train-canary-prefix-shard-${{ matrix.shard }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/canary-prefix/
