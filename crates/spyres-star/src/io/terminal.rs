@@ -816,7 +816,7 @@ fn show_trace_history_values(
 }
 
 /// One formatted `write(io, fmt)` of `items`, each record ended by a newline.
-fn write_line(
+pub(crate) fn write_line(
     fmt: &str,
     items: &[FortranValue<'_>],
 ) -> Result<String, StarError> {

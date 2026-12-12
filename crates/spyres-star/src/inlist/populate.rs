@@ -511,6 +511,8 @@ impl InlistBundle {
             "profile_model_number",
         )?;
         map_strs!("star_job", sj, j, [stop_if_this_file_exists]);
+        // `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`).
+        map_bools!("star_job", sj, j, [list_net_reactions, show_net_reactions_info, show_net_species_info, show_eqns_and_vars_names, do_special_test]);
         // `before_step_loop`, `star/job/run_star_support.f90:545-561`; a no-op in SPYRES (see `StageStepper::step`).
         sj.try_i64_into("star_job", &mut j.num_steps_for_garbage_collection, "num_steps_for_garbage_collection")?;
         // `before_step_loop` and `do_star_job_controls_after`, `star/job/run_star_support.f90:527-543, 2021-2025, 2195-2196`.

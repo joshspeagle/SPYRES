@@ -11,6 +11,7 @@ use super::load_model::{
     prepare_new_model_for_relax, relax_after_create_pre_ms_model,
     write_formats_1,
 };
+use crate::controls::error_layout::{AtmOption, AtmTTauOpacity, AtmTTauRelation};
 use crate::controls::{StarError, StarJobControls, VarLayout};
 use crate::hydro::vars::set_hydro_vars;
 use crate::init::relax::{
@@ -1291,14 +1292,27 @@ fn init_or_update_model_impl_inner(
     do_job_abundance_edits(&mut model, &job, restart)?;
     // `star/job/run_star_support.f90:2355-2380`.
     if job.set_irradiation || (job.set_initial_irradiation && !restart) {
+        // `write(*,2) 'set_irradiation'`: the label alone.
+        println!(
+            "{}",
+            spyres_kap::op_mono::fortran_write::a55("set_irradiation")
+        );
         model.controls.irradiation_flux = job.set_to_this_irrad_flux;
         model.controls.column_depth_for_irradiation =
             job.column_depth_for_irradiation;
     }
+    if job.do_special_test {
+        // `star_special_test` is empty (`star/public/star_lib.f90:1650-1657`).
+        write_list(&[spyres_utils::fortran_format::FortranValue::Str(
+            "do_special_test",
+        )])?;
+    }
     if job.set_v_center || (job.set_initial_v_center && !restart) {
+        line1("set_v_center", job.new_v_center);
         model.v_center = job.new_v_center;
     }
     if job.set_l_center || (job.set_initial_l_center && !restart) {
+        line1("set_L_center", job.new_l_center);
         model.l_center = job.new_l_center * spyres_const::L_SUN;
     }
     // `star_relax_Z` / `star_relax_Y` (`star/job/run_star_support.f90:2386-2420`).
@@ -1420,6 +1434,7 @@ fn init_or_update_model_impl_inner(
         )?;
     }
     if job.relax_tau_factor || (job.relax_initial_tau_factor && !restart) {
+        line1("relax_tau_factor", job.relax_to_this_tau_factor);
         ready_for_relax(&mut model, extras)?;
         do_relax_tau_factor(
             &mut model,
@@ -1581,6 +1596,12 @@ fn init_or_update_model_impl_inner(
         }
     }
 
+    write_start_info(&model, &job, restart)?;
+    crate::inlist::runner::check_if_want_to_stop_warnings(
+        &mut model,
+        Some(&bundle.case_dir),
+    );
+
     model.sync_mesh_and_pack()?;
     // `other_cgrav` runs inside the `set_vars` below (`set_cgrav`,
     // `star/private/hydro_vars.f90:525,763-776`) from the installed handle.
@@ -1607,6 +1628,8 @@ fn init_or_update_model_impl_inner(
     model.r_center_old = model.r_center;
     model.l_center_old = model.l_center;
     model.v_center_old = model.v_center;
+    // The `set_cumulative_energy_error` line is written in its place in
+    // `write_start_info`; the value is set here, after `save_old_values`.
     let at_init_step = i64::try_from(model.model_number)
         .is_ok_and(|m| m == job.set_cumulative_energy_error_at_step);
     if job.set_cumulative_energy_error
@@ -1617,11 +1640,11 @@ fn init_or_update_model_impl_inner(
         model.aux.step_hist.cumulative_energy_error_old =
             job.new_cumulative_energy_error;
     }
+    // The two blank lines after `do_star_job_controls_after`
+    // (`star/job/run_star_support.f90:466-467`).
+    println!();
+    println!();
     extras.extras_startup(&mut model, restart)?;
-    crate::inlist::runner::check_if_want_to_stop_warnings(
-        &mut model,
-        Some(&bundle.case_dir),
-    );
     if !model.job.net_name.trim().is_empty() {
         // `rates_cache_suffix_for_star` (`star/private/star_private_def.f90:442`).
         model
@@ -1806,6 +1829,236 @@ fn do_job_mixing(
     if job.set_uniform_initial_xa_from_file && !restart {
         uniform_xa_from_file(model, job, case_dir)?;
     }
+    Ok(())
+}
+
+/// The "print out info about selected non-standard parameter settings"
+/// block that ends `do_star_job_controls_after`
+/// (`star/job/run_star_support.f90:2672-2788`), up to
+/// `check_if_want_to_stop_warnings`, which the caller runs next.
+///
+/// # Errors
+/// A failed net lookup, or a reaction or species the tables do not name.
+fn write_start_info(
+    model: &StarModel,
+    job: &StarJobControls,
+    restart: bool,
+) -> Result<(), StarError> {
+    use spyres_kap::op_mono::fortran_write::a55;
+    use spyres_utils::fortran_format::FortranValue::{Logical, Str};
+    let c = &model.controls;
+    write_list(&[Str(&format!("net name {}", model.job.net_name.trim_end()))])?;
+    for (flag, name) in [
+        (c.do_element_diffusion, "do_element_diffusion"),
+        (c.rsp_flag, "RSP_flag"),
+        (c.v_flag, "v_flag"),
+        (c.u_flag, "u_flag"),
+        (c.rotation_flag, "rotation_flag"),
+        (c.w_div_wc_flag, "w_div_wc_flag"),
+        (c.j_rot_flag, "j_rot_flag"),
+    ] {
+        if flag {
+            write_list(&[Str(name), Logical(flag)])?;
+        }
+    }
+    if c.mix_factor != 1.0 {
+        line1("mix_factor", c.mix_factor);
+    }
+    if (model.tau_base - 2.0 / 3.0).abs() > 1e-4 {
+        line1("tau_base", model.tau_base);
+    }
+    if (c.tau_factor - 1.0).abs() > 1e-4 {
+        line1("tau_factor", c.tau_factor);
+    }
+    if c.eps_grav_factor != 1.0 {
+        line1("eps_grav_factor", c.eps_grav_factor);
+    }
+    if c.mix_wind.eps_mdot_factor != 1.0 {
+        line1("eps_mdot_factor", c.mix_wind.eps_mdot_factor);
+    }
+    if c.dxdt_nuc_factor != 1.0 {
+        line1("dxdt_nuc_factor", c.dxdt_nuc_factor);
+    }
+    // `write(*,1)` with only the label: the record ends at the first
+    // `1pd26.16` with no item left.
+    if !(c.atm_option == AtmOption::TTau
+        && c.atm_t_tau_relation == AtmTTauRelation::Eddington
+        && c.atm_t_tau_opacity == AtmTTauOpacity::Fixed)
+    {
+        println!("{}", a55(&format!("atm_option: {}", c.atm_option.as_str())));
+    }
+    if model.m_center != 0.0 {
+        line1("xmstar/mstar", model.xmstar / model.mstar);
+        line1("xmstar (g)", model.xmstar);
+        line1("M_center (g)", model.m_center);
+        line1("xmstar/Msun", model.xmstar / spyres_const::M_SUN);
+        line1("M_center/Msun", model.m_center / spyres_const::M_SUN);
+    }
+    if (c.v_flag || c.u_flag) && model.v_center != 0.0 {
+        line1("v_center (cm/s)", model.v_center);
+    }
+    if model.r_center != 0.0 {
+        line1("R_center (cm)", model.r_center);
+        line1("R_center/Rsun", model.r_center / spyres_const::RSUN);
+        let r = model.r_center;
+        line1(
+            "core density",
+            model.m_center / (4.0 * spyres_const::PI / 3.0 * r * r * r),
+        );
+    }
+    if model.l_center != 0.0 {
+        line1("L_center/Lsun", model.l_center / spyres_const::LSUN);
+    }
+    if c.opacity_max > 0.0 {
+        line1("opacity_max", c.opacity_max);
+    }
+    if c.opacity_min > 0.0 {
+        line1("opacity_min", c.opacity_min);
+    }
+    if job.show_net_reactions_info || job.list_net_reactions {
+        let g = resolve_model_net(model)?;
+        if job.show_net_reactions_info {
+            println!(" net reactions ");
+            show_net_reactions_and_info(&g)?;
+        }
+        if job.list_net_reactions {
+            println!(" net reactions ");
+            // `show_net_reactions` (`net/public/net_lib.f90:193-208`).
+            for r in &g.reactions {
+                if r.id > 0 {
+                    println!("{}", r.name.trim_end());
+                }
+            }
+        }
+    }
+    let at_init_step = i64::try_from(model.model_number)
+        .is_ok_and(|m| m == job.set_cumulative_energy_error_at_step);
+    if job.set_cumulative_energy_error
+        || (job.set_initial_cumulative_energy_error && !restart)
+        || at_init_step
+    {
+        line1("set_cumulative_energy_error", job.new_cumulative_energy_error);
+    }
+    if job.show_net_species_info {
+        println!(" species");
+        let cat = spyres_chem::NuclideCatalog::builtin_ref();
+        for (j, &cid) in model.chem_id.iter().enumerate() {
+            let name = cat.get_by_id(cid).map(|n| n.name.as_str()).ok_or_else(
+                || {
+                    StarError::InvalidInput(format!(
+                        "show_net_species_info: no chem_isos entry for chem_id {cid}"
+                    ))
+                },
+            )?;
+            // `(i6,3x,a)` of `character(len=iso_name_length)`, 8 wide
+            // (`chem/public/chem_def.f90:63`).
+            println!("{:>6}   {name:<8}", j + 1);
+        }
+        println!();
+    }
+    if job.show_eqns_and_vars_names {
+        let (vars, equs) = crate::state::star_utils_ext::model_var_and_equ_names(model);
+        // `character(len=name_len)`, 80 wide
+        // (`star_data/public/star_data_def.inc:358`).
+        for (i, (v, e)) in vars.iter().zip(&equs).enumerate() {
+            let (v, e) = (format!("{v:<80}"), format!("{e:<80}"));
+            write_list(&[
+                spyres_utils::fortran_format::FortranValue::Int(
+                    i64::try_from(i + 1).unwrap_or(i64::MAX),
+                ),
+                Str(&v),
+                Str(&e),
+            ])?;
+        }
+        println!();
+    }
+    let k = &model.kap_config;
+    write_list(&[Str(&format!("kap_option {}", k.kap_option.prefix()))])?;
+    write_list(&[Str(&format!(
+        "kap_CO_option {}",
+        k.kap_co_option.prefix()
+    ))])?;
+    write_list(&[Str(&format!(
+        "kap_lowT_option {}",
+        k.kap_low_t_option.prefix()
+    ))])?;
+    println!(
+        "{}{:>12}",
+        a55("OMP_NUM_THREADS"),
+        spyres_utils::unwired::utils_omp_get_max_threads()
+    );
+    Ok(())
+}
+
+/// `show_net_reactions_and_info` (`net/public/net_lib.f90:211-258`) on
+/// standard output.
+///
+/// # Errors
+/// A reaction whose category has no `category_name`.
+fn show_net_reactions_and_info(
+    g: &spyres_net::NetGeneralInfo,
+) -> Result<(), StarError> {
+    use crate::io::terminal::write_line;
+    use spyres_utils::fortran_format::FortranValue::{Int, Real, Str};
+    let mut out = String::from("\n");
+    out.push_str(&write_line(
+        "(4x,a30,3a16,4x,a4,4x,a20)",
+        &[
+            Str("name"),
+            Str("Qtotal"),
+            Str("Qneu"),
+            Str("category"),
+            Str("info"),
+            Str("source"),
+        ],
+    )?);
+    for (x, r) in g.reactions.iter().enumerate() {
+        if r.id == 0 {
+            continue;
+        }
+        let i = i64::try_from(x + 1).unwrap_or(i64::MAX);
+        let weak_id = g.weak_reaction_index.get(x).copied().unwrap_or(0);
+        let weaklib_reaction = weak_id > 0
+            && g.weaklib_ids.get(weak_id - 1).is_some_and(|&w| w > 0);
+        let name = r.name.trim_end();
+        // `if (reaction_Name(id) == info) info = ''`; `info` is
+        // `character(len=maxlen_reaction_Info)`, 72 wide
+        // (`rates/public/rates_def.f90:124`).
+        let info = if r.info == name { "" } else { r.info.as_str() };
+        let info = format!("{info:<72}");
+        let cat = spyres_chem::category_name(usize::from(r.category))
+            .ok_or_else(|| {
+                StarError::InvalidInput(format!(
+                    "show_net_reactions_and_info: reaction {name} has no \
+                     category_name for category {}",
+                    r.category
+                ))
+            })?;
+        let (q, qneu) = (r.std_q, r.std_qneu);
+        out.push_str(&if weaklib_reaction {
+            write_line(
+                "(i4,a30,16x,a7,9x,4x,a10,4x,a66)",
+                &[Int(i), Str(name), Str("weaklib"), Str(cat), Str(&info)],
+            )?
+        } else if qneu != 0.0 {
+            write_line(
+                "(i4,a30,2f16.6,4x,a10,4x,a66)",
+                &[Int(i), Str(name), Real(q), Real(qneu), Str(cat), Str(&info)],
+            )?
+        } else if q != 0.0 {
+            write_line(
+                "(i4,a30,f16.6,16x,4x,a10,4x,a66)",
+                &[Int(i), Str(name), Real(q), Str(cat), Str(&info)],
+            )?
+        } else {
+            write_line(
+                "(i4,a30,16x,16x,4x,a10,4x,a66)",
+                &[Int(i), Str(name), Str(cat), Str(&info)],
+            )?
+        });
+    }
+    out.push('\n');
+    print!("{out}");
     Ok(())
 }
 

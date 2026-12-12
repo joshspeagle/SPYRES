@@ -19,11 +19,11 @@
     {
       "section": "star_job",
       "upstream_keys": 455,
-      "supported_keys": 416,
+      "supported_keys": 421,
       "unused_keys": 17,
       "headless_gui_keys": 3,
-      "terminal_output_keys": 7,
-      "unimplemented_upstream_keys": 12
+      "terminal_output_keys": 5,
+      "unimplemented_upstream_keys": 9
     },
     {
       "section": "eos",
@@ -137,16 +137,6 @@
       {
         "section": "controls",
         "key": "rsp_trace_rsp_build_model",
-        "case_count": 1
-      },
-      {
-        "section": "star_job",
-        "key": "show_net_reactions_info",
-        "case_count": 1
-      },
-      {
-        "section": "star_job",
-        "key": "show_net_species_info",
         "case_count": 1
       },
       {
@@ -5047,9 +5037,7 @@
       "terminal_output_keys": [
         "eos::logt_hi",
         "eos::logt_lo",
-        "star_job::show_log_description_at_start",
-        "star_job::show_net_reactions_info",
-        "star_job::show_net_species_info"
+        "star_job::show_log_description_at_start"
       ]
     },
     {

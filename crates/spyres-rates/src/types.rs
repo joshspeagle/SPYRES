@@ -258,6 +258,10 @@ pub struct ReactionInfo {
     /// Low-temperature laboratory decay rate $\lambda_{\mathrm{low}\,T}$
     /// ($\mathrm{s^{-1}}$).
     pub weak_lowt_rate: f64,
+    /// `reaction_Info(ir)` without its trailing blanks: the info column of
+    /// `reaction_parameters` (`rates/private/rates_initialize.f90:1021-1033`)
+    /// or, for a reaction added from its handle, the handle (`:390`).
+    pub info: String,
 }
 
 impl ReactionInfo {

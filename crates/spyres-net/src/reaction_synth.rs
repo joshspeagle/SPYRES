@@ -356,5 +356,8 @@ pub fn synthesize_reaction_info(
         std_q,
         std_qneu,
         weak_lowt_rate,
+        // `reaction_Info(ir) = reaction_handle`
+        // (`rates/private/rates_initialize.f90:390`).
+        info: handle.to_string(),
     })
 }

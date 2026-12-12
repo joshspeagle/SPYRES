@@ -1440,6 +1440,26 @@ pub struct StarJobControls {
     /// `before_step_loop`, `star/job/run_star_support.f90:545-561`; a no-op in SPYRES (see `StageStepper::step`)).
     #[serde(default = "default_num_steps_for_garbage_collection")]
     pub num_steps_for_garbage_collection: i64,
+    /// `list_net_reactions` (`star/defaults/star_job.defaults:152`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`)).
+    #[serde(default)]
+    pub list_net_reactions: bool,
+    /// `show_net_reactions_info` (`star/defaults/star_job.defaults:142`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`)).
+    #[serde(default)]
+    pub show_net_reactions_info: bool,
+    /// `show_net_species_info` (`star/defaults/star_job.defaults:132`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`)).
+    #[serde(default)]
+    pub show_net_species_info: bool,
+    /// `show_eqns_and_vars_names` (`star/defaults/star_job.defaults:162`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`)).
+    #[serde(default)]
+    pub show_eqns_and_vars_names: bool,
+    /// `do_special_test` (`star/defaults/star_job.defaults:3011`; read by
+    /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2363-2367, 2750-2777` (written by `job_init::write_start_info`)).
+    #[serde(default)]
+    pub do_special_test: bool,
 }
 
 impl StarJobControls {
@@ -1873,6 +1893,11 @@ impl Default for StarJobControls {
             first_model_for_timing: -1,
             steps_before_start_timing: -1,
             num_steps_for_garbage_collection: 0,
+            list_net_reactions: false,
+            show_net_reactions_info: false,
+            show_net_species_info: false,
+            show_eqns_and_vars_names: false,
+            do_special_test: false,
             misc: crate::controls::star_job_misc::StarJobMisc::default(),
         }
     }

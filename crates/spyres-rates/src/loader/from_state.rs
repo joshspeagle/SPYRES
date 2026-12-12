@@ -156,6 +156,7 @@ fn reactions(st: &RatesState) -> Result<Vec<ReactionInfo>, RatesError> {
             std_q: st.std_reaction_qs[x],
             std_qneu: st.std_reaction_neu_qs[x],
             weak_lowt_rate: st.weak_low_t_rate[x],
+            info: st.reaction_info[x].trim_end().to_string(),
         });
     }
     Ok(out)

@@ -60,6 +60,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "dlgr_per_step",
     "dlogtau_factor",
     "dlogtsurf_factor",
+    "do_special_test",
     "dump_missing_metals_into_heaviest",
     "dv_per_step",
     "dxdt_nuc_factor_multiplier",
@@ -101,6 +102,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "lg_max_abs_mdot",
     "limit_center_logp_at_each_step",
     "limit_initial_dt",
+    "list_net_reactions",
     "load_model_filename",
     "load_saved_model",
     "load_saved_photo",
@@ -396,6 +398,9 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "set_uniform_initial_xa_from_file",
     "set_uniform_xa_from_file",
     "set_v_center",
+    "show_eqns_and_vars_names",
+    "show_net_reactions_info",
+    "show_net_species_info",
     "special_rate_factor",
     "special_weak_states_file",
     "special_weak_transitions_file",
@@ -466,16 +471,12 @@ pub const STAR_JOB_HEADLESS_GUI: &[&str] = &[
 /// - `show_retry_counts_when_terminate`: `star/job/run_star_support.f90:807`.
 /// - `show_timestep_limit_counts_when_terminate`:
 ///   `star/job/run_star_support.f90:815`.
-/// - `show_net_reactions_info`: `star/job/run_star_support.f90:2750`.
-/// - `show_net_species_info`: `star/job/run_star_support.f90:2769`.
 /// - `warn_run_star_extras`: `star/defaults/star_job.defaults:2994-3004`,
 ///   `star/job/other_extras.f90:38-204` (disables legacy Fortran null-pointer
 ///   hook warning).
 pub const STAR_JOB_TERMINAL_OUTPUT: &[&str] = &[
     "pause_before_terminate",
     "show_log_description_at_start",
-    "show_net_reactions_info",
-    "show_net_species_info",
     "show_retry_counts_when_terminate",
     "show_timestep_limit_counts_when_terminate",
     "warn_run_star_extras",

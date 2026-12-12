@@ -16,7 +16,7 @@ Generated mechanically against **MESA 26.4.1** (git tag `26.4.1`, commit `c8c202
 
 | Section | Upstream `26.4.1` | Supported | Unused (`#147`) | Headless GUI (`#173`) | Terminal output (`#147`) | Unimplemented |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `&star_job` | 455 | 416 | 17 | 3 | 7 | 12 |
+| `&star_job` | 455 | 421 | 17 | 3 | 5 | 9 |
 | `&eos` | 102 | 93 | 0 | 0 | 9 | 0 |
 | `&kap` | 51 | 41 | 0 | 0 | 10 | 0 |
 | `&controls` | 1448 | 1426 | 0 | 0 | 16 | 6 |
@@ -46,8 +46,6 @@ These keys only gate or format text that MESA writes to the terminal. Strict val
 | `&controls::rsp_report_limit_dt` | 1 |
 | `&controls::rsp_report_undercorrections` | 1 |
 | `&controls::rsp_trace_rsp_build_model` | 1 |
-| `&star_job::show_net_reactions_info` | 1 |
-| `&star_job::show_net_species_info` | 1 |
 | `&star_job::warn_run_star_extras` | 1 |
 
 ## Headless Plotting Controls Inventory (Issue `#173`)

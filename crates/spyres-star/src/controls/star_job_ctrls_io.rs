@@ -320,14 +320,6 @@ pub struct StarJobUnwiredState {
     pub pause_before_terminate: bool,
     /// MESA `&star_job` field `show_log_description_at_start` (`star_job_controls.inc:15`).
     pub show_log_description_at_start: bool,
-    /// MESA `&star_job` field `list_net_reactions` (`star_job_controls.inc:15`).
-    pub list_net_reactions: bool,
-    /// MESA `&star_job` field `show_net_reactions_info` (`star_job_controls.inc:16`).
-    pub show_net_reactions_info: bool,
-    /// MESA `&star_job` field `show_net_species_info` (`star_job_controls.inc:16`).
-    pub show_net_species_info: bool,
-    /// MESA `&star_job` field `show_eqns_and_vars_names` (`star_job_controls.inc:20`).
-    pub show_eqns_and_vars_names: bool,
     /// MESA `&star_job` field `disable_pgstar_during_relax_flag` (`star_job_controls.inc:22`).
     pub disable_pgstar_during_relax_flag: bool,
     /// MESA `&star_job` field `clear_initial_pgstar_history` (`star_job_controls.inc:22`).
@@ -374,8 +366,6 @@ pub struct StarJobUnwiredState {
     pub read_extra_star_job_inlist: Vec<bool>,
     /// MESA `&star_job` field `extra_star_job_inlist_name` (`star_job_controls.inc:339`).
     pub extra_star_job_inlist_name: Vec<String>,
-    /// MESA `&star_job` field `do_special_test` (`star_job_controls.inc:361`).
-    pub do_special_test: bool,
     /// MESA `&star_job` field `extras_lipar` (`star_job_controls.inc:349`).
     pub extras_lipar: i64,
     /// MESA `&star_job` field `extras_lrpar` (`star_job_controls.inc:349`).
@@ -403,10 +393,6 @@ impl Default for StarJobUnwiredState {
         Self {
             pause_before_terminate: false,
             show_log_description_at_start: true,
-            list_net_reactions: false,
-            show_net_reactions_info: false,
-            show_net_species_info: false,
-            show_eqns_and_vars_names: false,
             disable_pgstar_during_relax_flag: true,
             clear_initial_pgstar_history: true,
             clear_pgstar_history: false,
@@ -430,7 +416,6 @@ impl Default for StarJobUnwiredState {
             new_small_net_name: String::new(),
             read_extra_star_job_inlist: vec![false; 5],
             extra_star_job_inlist_name: vec![String::from("undefined"); 5],
-            do_special_test: false,
             extras_lipar: 0,
             extras_lrpar: 0,
             extras_lcpar: 0,
@@ -1873,12 +1858,12 @@ pub fn set_star_job_controls_for_writing(
     nml.history_columns_file
         .clone_from(&job.history_columns_file); // star_job_ctrls_io.f90:1174
     nml.show_log_description_at_start = unwired.show_log_description_at_start; // star_job_ctrls_io.f90:1175
-    nml.list_net_reactions = unwired.list_net_reactions; // star_job_ctrls_io.f90:1176
-    nml.show_net_reactions_info = unwired.show_net_reactions_info; // star_job_ctrls_io.f90:1177
-    nml.show_net_species_info = unwired.show_net_species_info; // star_job_ctrls_io.f90:1178
+    nml.list_net_reactions = job.list_net_reactions; // star_job_ctrls_io.f90:1176
+    nml.show_net_reactions_info = job.show_net_reactions_info; // star_job_ctrls_io.f90:1177
+    nml.show_net_species_info = job.show_net_species_info; // star_job_ctrls_io.f90:1178
     nml.first_model_for_timing = job.first_model_for_timing; // star_job_ctrls_io.f90:1179
     nml.steps_before_start_timing = job.steps_before_start_timing; // star_job_ctrls_io.f90:1180
-    nml.show_eqns_and_vars_names = unwired.show_eqns_and_vars_names; // star_job_ctrls_io.f90:1181
+    nml.show_eqns_and_vars_names = job.show_eqns_and_vars_names; // star_job_ctrls_io.f90:1181
     nml.pgstar_flag = job.pgstar_flag; // star_job_ctrls_io.f90:1182
     nml.disable_pgstar_during_relax_flag =
         unwired.disable_pgstar_during_relax_flag; // star_job_ctrls_io.f90:1183
@@ -2412,7 +2397,7 @@ pub fn set_star_job_controls_for_writing(
     nml.chem_name2.clone_from(&job.chem_name2); // star_job_ctrls_io.f90:1634
     nml.replace_element_nzlo = job.replace_element_nzlo; // star_job_ctrls_io.f90:1635
     nml.replace_element_nzhi = job.replace_element_nzhi; // star_job_ctrls_io.f90:1636
-    nml.do_special_test = unwired.do_special_test; // star_job_ctrls_io.f90:1637
+    nml.do_special_test = job.do_special_test; // star_job_ctrls_io.f90:1637
     nml.save_pulse_data_for_model_number =
         job.save_pulse_data_for_model_number; // star_job_ctrls_io.f90:1639
     nml.save_pulse_data_when_terminate = job.save_pulse_data_when_terminate; // star_job_ctrls_io.f90:1640
@@ -4783,19 +4768,19 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.list_net_reactions = val;
-            unwired.list_net_reactions = val;
+            job.list_net_reactions = val;
         }
         "show_net_reactions_info" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.show_net_reactions_info = val;
-            unwired.show_net_reactions_info = val;
+            job.show_net_reactions_info = val;
         }
         "show_net_species_info" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.show_net_species_info = val;
-            unwired.show_net_species_info = val;
+            job.show_net_species_info = val;
         }
         "first_model_for_timing" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -4813,7 +4798,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.show_eqns_and_vars_names = val;
-            unwired.show_eqns_and_vars_names = val;
+            job.show_eqns_and_vars_names = val;
         }
         "pgstar_flag" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7347,7 +7332,7 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.do_special_test = val;
-            unwired.do_special_test = val;
+            job.do_special_test = val;
         }
         "save_pulse_data_for_model_number" => {
             reject_scalar_subscript(assign, "star_job")?;
