@@ -17,7 +17,9 @@ workdir = "benchmarks/fortran_mesa/adipls_program"
 requires_mesa = true
 pristine_mesa_safe = true
 deterministic = true
-sources = []
+sources = [
+  "benchmarks/fortran_mesa/adipls_program/run_program.sh",
+]
 upstream_inputs = [
   "adipls/adipack.c/adipls/adipls.c.d.x",
   "adipls/adipack.c/bin/fgong-amdl.d",
@@ -26,7 +28,7 @@ upstream_inputs = [
   "adipls/test/adipls.c.in",
 ]
 commands = [
-  "export aprgdir=\"${MESA_DIR}/adipls/adipack.c\" PATH=\"${MESA_DIR}/adipls/adipack.c/bin:${PATH}\" && cd \"${SCRATCH_DIR}\" && fgong-amdl.d \"${MESA_DIR}/adipls/test/Gemma.fgong\" amdl.mesa > /dev/null && get-input \"${MESA_DIR}/adipls/test/adipls.c.in\" > adipls.c.pruned.in && \"${aprgdir}/adipls/adipls.c.d.x\" < adipls.c.pruned.in > stdout.txt",
+  "bash run_program.sh",
   "cp \"${SCRATCH_DIR}\"/amdl.mesa \"${SCRATCH_DIR}\"/adipls.c.pruned.in \"${SCRATCH_DIR}\"/stdout.txt \"${SCRATCH_DIR}\"/ttt.adipls.prt \"${SCRATCH_DIR}\"/fort.9 \"${SCRATCH_DIR}\"/agsm.mesa \"${SCRATCH_DIR}\"/ttt.adipls.ssm \"${SCRATCH_DIR}\"/adipls-status.log .",
 ]
 outputs = [
