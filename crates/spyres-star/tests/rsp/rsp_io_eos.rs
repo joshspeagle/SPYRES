@@ -195,7 +195,13 @@ fn test_rsp2_mod_columns_and_inlist_namelist_roundtrip() {
     std::fs::write(&tmp_path, inlist_str).expect("write temp inlist");
     let bundle = InlistBundle::from_file(&tmp_path).expect("inlist");
     let _ = std::fs::remove_file(&tmp_path);
-    assert!(bundle.controls.rsp2_flag);
+    // The reader leaves `RSP2_flag` alone; `change_RSP2_flag` is applied to
+    // the model at load (`star/job/run_star_support.f90:2094-2106`).
+    assert!(!bundle.controls.rsp2_flag);
+    assert!(
+        bundle.controls.rsp2.change_rsp2_flag
+            && bundle.controls.rsp2.new_rsp2_flag
+    );
     assert_eq!(
         (bundle.controls.rsp.nz, bundle.controls.rsp.nz_outer),
         (200, 60)

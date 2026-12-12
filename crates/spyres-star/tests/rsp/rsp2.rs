@@ -485,28 +485,8 @@ fn test_rsp2_coupled_henyey_evolution_on_blap_conserves_energy() {
     assert!(model.aux.rsp.w.iter().any(|&w| w > 0.0));
 }
 
-/// `set_RSP2_flag` with `RSP2_remesh_when_load` remeshes and then redoes
-/// `set_vars` (`star/private/set_flags.f90:410-418`), whose
-/// `reset_starting_vectors` and `set_basic_vars` latch give every cell
-/// `rho_start = rho` on the new mesh (`star/private/hydro_vars.f90:80,
-/// 719-723`). Without that `set_vars`, `rho_start` keeps the `-1d99` marker
-/// that `remesh_for_rsp2` leaves.
-#[test]
-fn test_rsp2_remesh_when_load_redoes_set_vars_so_rho_start_is_rho() {
-    use spyres_star::init::job_init::init_or_update_model_from_bundle;
-    use spyres_star::inlist::runner::DefaultStarExtras;
-    use spyres_star::{InlistBundle, InlistLoadOptions};
-
-    let dir = std::env::temp_dir()
-        .join(format!("spyres_rsp2_remesh_load_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    let inlist = "\
-&star_job
-   change_v_flag = .true.
-   new_v_flag = .true.
-   change_RSP2_flag = .true.
-   new_RSP2_flag = .true.
-/
+/// The &controls of the RSP2 remesh-on-load tests below.
+const RSP2_REMESH_CONTROLS: &str = "\
 &kap
    Zbase = 0.02d0
 /
@@ -527,6 +507,22 @@ fn test_rsp2_remesh_when_load_redoes_set_vars_so_rho_start_is_rho() {
    RSP2_nz_div_IBOTOM = 6.0
 /
 ";
+
+/// Builds the 1 Msun ZAMS model of `star_job` + [`RSP2_REMESH_CONTROLS`].
+fn rsp2_remesh_model(
+    star_job: &str,
+    tag: &str,
+) -> Result<spyres_star::StarModel, spyres_star::controls::StarError> {
+    use spyres_star::init::job_init::init_or_update_model_from_bundle;
+    use spyres_star::inlist::runner::DefaultStarExtras;
+    use spyres_star::{InlistBundle, InlistLoadOptions};
+
+    let dir = std::env::temp_dir().join(format!(
+        "spyres_rsp2_remesh_load_{tag}_{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let inlist = format!("{star_job}{RSP2_REMESH_CONTROLS}");
     std::fs::write(dir.join("inlist"), inlist).expect("write inlist");
     let bundle = InlistBundle::from_file_with_options(
         &dir.join("inlist"),
@@ -536,7 +532,42 @@ fn test_rsp2_remesh_when_load_redoes_set_vars_so_rho_start_is_rho() {
     let model =
         init_or_update_model_from_bundle(&bundle, None, &mut DefaultStarExtras);
     let _ = std::fs::remove_dir_all(&dir);
-    let model = model.expect("init with RSP2 remesh");
+    model
+}
+
+/// `change_RSP2_flag` on a model loaded from the ZAMS file stops with
+/// `'set_rsp2_flag true requires mlt_vc'` (`star/private/set_flags.f90:
+/// 379-388`): `have_mlt_vc` is set only by a `.mod` file's type bit or after
+/// a step (`star/private/read_model.f90:348`, `evolve.f90:698`).
+#[test]
+fn test_change_rsp2_flag_on_zams_load_without_mlt_vc_is_an_error() {
+    let err = rsp2_remesh_model(
+        "&star_job\n   change_v_flag = .true.\n   new_v_flag = .true.\n   \
+         change_RSP2_flag = .true.\n   new_RSP2_flag = .true.\n/\n",
+        "no_vc",
+    )
+    .expect_err("RSP2 on a ZAMS load needs mlt_vc");
+    assert!(format!("{err:?}").contains("requires mlt_vc"), "{err:?}");
+}
+
+/// `set_RSP2_flag` with `RSP2_remesh_when_load` remeshes and then redoes
+/// `set_vars` (`star/private/set_flags.f90:410-418`), whose
+/// `reset_starting_vectors` and `set_basic_vars` latch give every cell
+/// `rho_start = rho` on the new mesh (`star/private/hydro_vars.f90:80,
+/// 719-723`). Without that `set_vars`, `rho_start` keeps the `-1d99` marker
+/// that `remesh_for_rsp2` leaves. The model is marked as having `mlt_vc`, as
+/// after a step (`evolve.f90:698`), so `w` starts from it (`:379-383`).
+#[test]
+fn test_rsp2_remesh_when_load_redoes_set_vars_so_rho_start_is_rho() {
+    use spyres_star::state::star_lib_ext::star_set_rsp2_flag;
+
+    let mut model = rsp2_remesh_model(
+        "&star_job\n   change_v_flag = .true.\n   new_v_flag = .true.\n/\n",
+        "vc",
+    )
+    .expect("init ZAMS model");
+    model.aux.have_mlt_vc = true;
+    star_set_rsp2_flag(&mut model, true).expect("set_RSP2_flag with remesh");
     assert!(model.controls.rsp2_flag);
     assert_eq!(model.nz, 80);
     for k in 0..model.nz {
