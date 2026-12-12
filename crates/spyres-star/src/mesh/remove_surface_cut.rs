@@ -333,6 +333,8 @@ pub fn do_relax_to_star_cut(
     // (`init_model.f90:102-103`, `alloc.f90:486-489`).
     new.aux.remesh_omega_storage =
         std::mem::take(&mut model.aux.remesh_omega_storage);
+    new.aux.remesh_omega_storage.zero_when_allocate =
+        new.controls.mix_wind.zero_when_allocate;
     new.aux.remesh_omega_storage.mark_fresh_load(0, new.nz);
     // `s% gradT_excess_alpha` and `s% gradT_excess_alpha_old` are set to 0
     // only when the star is allocated (`star/private/init.f90:701-702`, in

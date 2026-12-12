@@ -1360,6 +1360,8 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
     // see [`crate::rotation::recycled_omega`].
     let omega_old_prefix: Vec<f64> =
         model.omega.iter().take(nz_old).copied().collect();
+    model.aux.remesh_omega_storage.zero_when_allocate =
+        model.controls.mix_wind.zero_when_allocate;
     let incoming = model
         .aux
         .remesh_omega_storage

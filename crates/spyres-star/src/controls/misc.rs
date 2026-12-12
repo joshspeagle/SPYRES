@@ -175,6 +175,11 @@ pub struct MiscControls {
     /// (`star/private/remove_shells.f90:1124-1130`) and written as the
     /// `Tsurf_factor` history column (`star/private/history.f90:1487-1488`).
     pub tsurf_factor: f64,
+    /// Call `other_astero_freq_corr` in place of astero's surface
+    /// correction (`use_other_astero_freq_corr`, `.false.` default,
+    /// `controls.defaults:11792`,
+    /// `astero/private/astero_support.f90:1276-1279`).
+    pub use_other_astero_freq_corr: bool,
 }
 
 impl Default for MiscControls {
@@ -224,6 +229,7 @@ impl Default for MiscControls {
             profile_int_format: String::from("(i40, 1x)"),
             profile_txt_format: String::from("(a40, 1x)"),
             tsurf_factor: 1e0,
+            use_other_astero_freq_corr: false,
         }
     }
 }

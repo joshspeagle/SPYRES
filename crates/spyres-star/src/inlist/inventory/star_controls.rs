@@ -1070,6 +1070,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "rsp_target_steps_per_cycle",
     "rsp_tau_surf_for_atm_grey_with_kap",
     "rsp_teff",
+    "rsp_testing",
     "rsp_theta",
     "rsp_thetae",
     "rsp_thetaq",
@@ -1305,6 +1306,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_other_after_struct_burn_mix",
     "use_other_alpha_mlt",
     "use_other_am_mixing",
+    "use_other_astero_freq_corr",
     "use_other_before_struct_burn_mix",
     "use_other_brunt",
     "use_other_brunt_smoothing",
@@ -1450,6 +1452,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "z_fraction_v",
     "z_fraction_zn",
     "zams_filename",
+    "zero_when_allocate",
 ];
 
 /// Parsed-but-unused `&controls` keys (`#147`): MESA `26.4.1` reads and stores

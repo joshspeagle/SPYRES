@@ -61,6 +61,7 @@ impl InlistBundle {
                 save_controls_namelist,
                 use_other_net_get,
                 use_other_net_derivs,
+                use_other_astero_freq_corr,
             ]
         );
         map_strs!(

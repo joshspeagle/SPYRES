@@ -274,8 +274,6 @@ pub struct ControlsUnwiredState {
     pub max_r_in_cm_for_limit_conv_vel: f64,
     /// MESA `&controls` field `RSP_Qvisc_linear_static` (line `363`).
     pub rsp_qvisc_linear_static: f64,
-    /// MESA `&controls` field `RSP_testing` (line `350`).
-    pub rsp_testing: bool,
     /// MESA `&controls` field `RSP_report_check_omega_changes` (line `350`).
     pub rsp_report_check_omega_changes: bool,
     /// MESA `&controls` field `trace_dt_control_mass_change` (line `453`).
@@ -316,8 +314,6 @@ pub struct ControlsUnwiredState {
     pub solver_test_atm_partials: bool,
     /// MESA `&controls` field `fill_arrays_with_NaNs` (line `1098`).
     pub fill_arrays_with_nans: bool,
-    /// MESA `&controls` field `zero_when_allocate` (line `1099`).
-    pub zero_when_allocate: bool,
     /// MESA `&controls` field `warn_when_get_a_bad_eos_result` (line `1099`).
     pub warn_when_get_a_bad_eos_result: bool,
     /// MESA `&controls` field `RSP2_map_first_period` (line `33`).
@@ -354,8 +350,6 @@ pub struct ControlsUnwiredState {
     pub trace_evolve: bool,
     /// MESA `&controls` field `use_other_remove_surface` (line `1390`).
     pub use_other_remove_surface: bool,
-    /// MESA `&controls` field `use_other_astero_freq_corr` (line `1400`).
-    pub use_other_astero_freq_corr: bool,
     /// MESA `&controls` field `read_extra_controls_inlist` (line `30`).
     pub read_extra_controls_inlist: Vec<bool>,
     /// MESA `&controls` field `extra_controls_inlist_name` (line `31`).
@@ -382,7 +376,6 @@ impl Default for ControlsUnwiredState {
             max_mass_in_gm_for_limit_conv_vel: -1.0,
             max_r_in_cm_for_limit_conv_vel: -1.0,
             rsp_qvisc_linear_static: 0e0,
-            rsp_testing: false,
             rsp_report_check_omega_changes: false,
             trace_dt_control_mass_change: false,
             lim_trace_rotational_mdot_boost: 1e99,
@@ -403,7 +396,6 @@ impl Default for ControlsUnwiredState {
             solver_test_net_partials: false,
             solver_test_atm_partials: false,
             fill_arrays_with_nans: false,
-            zero_when_allocate: false,
             warn_when_get_a_bad_eos_result: true,
             rsp2_map_first_period: -1,
             rsp2_map_last_period: -1,
@@ -422,7 +414,6 @@ impl Default for ControlsUnwiredState {
             report_bad_negative_xa: false,
             trace_evolve: false,
             use_other_remove_surface: false,
-            use_other_astero_freq_corr: false,
             read_extra_controls_inlist: vec![false; 5],
             extra_controls_inlist_name: vec![String::from("undefined"); 5],
             surface_accel_div_grav_limit: -1.0,
@@ -5770,7 +5761,7 @@ fn set_controls_for_writing_part1(
     nml.rsp_max_dt_times_min_rad_diff_time =
         controls.rsp.max_dt_times_min_rad_diff_time; // ctrls_io.f90:2920
     nml.rsp_max_dt = controls.rsp.max_dt; // ctrls_io.f90:2921
-    nml.rsp_testing = unwired.rsp_testing; // ctrls_io.f90:2922
+    nml.rsp_testing = controls.rsp.testing; // ctrls_io.f90:2922
     nml.rsp_report_limit_dt = controls.rsp.report_limit_dt; // ctrls_io.f90:2923
     nml.rsp_use_prad_for_psurf = controls.rsp.use_prad_for_psurf; // ctrls_io.f90:2924
     nml.rsp_report_undercorrections = controls.rsp.report_undercorrections; // ctrls_io.f90:2925
@@ -6865,7 +6856,7 @@ fn set_controls_for_writing_part3(
     nml.solver_save_photo_call_number =
         controls.misc.solver_save_photo_call_number; // ctrls_io.f90:3787
     nml.fill_arrays_with_nans = unwired.fill_arrays_with_nans; // ctrls_io.f90:3788
-    nml.zero_when_allocate = unwired.zero_when_allocate; // ctrls_io.f90:3789
+    nml.zero_when_allocate = controls.mix_wind.zero_when_allocate; // ctrls_io.f90:3789
     nml.warn_when_large_rel_run_e_err =
         controls.output.warn_when_large_rel_run_e_err; // ctrls_io.f90:3790
     nml.absolute_cumulative_energy_err =
@@ -7344,7 +7335,7 @@ fn set_controls_for_writing_part4(
         controls.use_other_after_struct_burn_mix; // ctrls_io.f90:4169
     nml.use_other_before_struct_burn_mix =
         controls.use_other_before_struct_burn_mix; // ctrls_io.f90:4170
-    nml.use_other_astero_freq_corr = unwired.use_other_astero_freq_corr; // ctrls_io.f90:4171
+    nml.use_other_astero_freq_corr = controls.misc.use_other_astero_freq_corr; // ctrls_io.f90:4171
     nml.use_other_timestep_limit = controls.ts_stop.use_other_timestep_limit; // ctrls_io.f90:4172
     nml.use_other_set_pgstar_controls =
         controls.misc.use_other_set_pgstar_controls; // ctrls_io.f90:4173
@@ -21098,7 +21089,7 @@ fn apply_control_bucket_p_r(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.rsp_testing = val;
-            unwired.rsp_testing = val;
+            controls.rsp.testing = val;
             Ok(true)
         }
         "rsp_use_prad_for_psurf" => {
@@ -24345,7 +24336,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.zero_when_allocate = val;
-            unwired.zero_when_allocate = val;
+            controls.mix_wind.zero_when_allocate = val;
             Ok(true)
         }
         "warn_when_large_rel_run_e_err" => {
@@ -24814,7 +24805,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_astero_freq_corr = val;
-            unwired.use_other_astero_freq_corr = val;
+            controls.misc.use_other_astero_freq_corr = val;
             Ok(true)
         }
         "use_other_timestep_limit" => {
