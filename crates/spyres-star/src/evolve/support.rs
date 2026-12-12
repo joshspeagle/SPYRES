@@ -545,10 +545,10 @@ pub fn apply_step_pre_physics_with_extras(
     // step, then `set_rotation_info(s, .false., ierr)` and
     // `set_vars_if_needed`. Neither sets `need_to_setvars`
     // (`star/private/hydro_rotation.f90:537-586`), so the structure solve
-    // starts from the variables of the last `set_vars`. `j_rot_flag` is not
-    // a supported control, so `.not. s% j_rot_flag` holds.
+    // starts from the variables of the last `set_vars`.
     if model.controls.rotation_flag
         && model.controls.mix_wind.premix_omega
+        && !model.controls.j_rot_flag
         && dt > 0.0
     {
         match crate::rotation::omega_mix::do_solve_omega_mix_with_extras(

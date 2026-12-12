@@ -776,6 +776,9 @@ impl<'a> StageStepper<'a> {
         stepdump_active: bool,
     ) -> Result<(StageRunReport, bool), StarError> {
         if !self.should_skip_after_evolve(stepdump_active) {
+            // `after_evolve_loop` writes the result before
+            // `extras_after_evolve` (`star/job/run_star_support.f90:865-881`).
+            crate::io::terminal::write_terminated_evolution(model)?;
             extras.extras_after_evolve(model)?;
             crate::io::terminal::after_evolve_terminal_output(
                 model,

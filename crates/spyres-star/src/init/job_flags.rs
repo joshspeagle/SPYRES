@@ -73,10 +73,150 @@ pub(crate) fn do_star_job_v_u_rti_flags(
     Ok(())
 }
 
+/// The `RSP2_flag` and `RSP_flag` changes of `do_star_job_controls_after`
+/// (`star/job/run_star_support.f90:2094-2106`), between `RTI_flag` and
+/// `w_div_wc_flag`.
+///
+/// # Errors
+/// As [`set_rsp2_flag`] and [`set_rsp_flag`].
+pub(crate) fn do_star_job_rsp_flags(
+    model: &mut StarModel,
+    restart: bool,
+) -> Result<(), StarError> {
+    let rsp2 = model.controls.rsp2.clone();
+    if rsp2.change_rsp2_flag || (rsp2.change_initial_rsp2_flag && !restart) {
+        write_new_flag("new_RSP2_flag", rsp2.new_rsp2_flag);
+        set_rsp2_flag(model, rsp2.new_rsp2_flag)?;
+    }
+    if rsp2.change_rsp_flag || (rsp2.change_initial_rsp_flag && !restart) {
+        write_new_flag("new_RSP_flag", rsp2.new_rsp_flag);
+        set_rsp_flag(model, rsp2.new_rsp_flag)?;
+    }
+    Ok(())
+}
+
+/// `set_RSP2_flag` (`star/private/set_flags.f90:324-473`).
+///
+/// Turning it on inserts `w` and `Hp` (`:371-387`): `w = sqrt(max(0,
+/// Et_RSP))` when `RSP_flag` is set, else from the face `mlt_vc` when the
+/// model has it, else the error `'set_rsp2_flag true requires mlt_vc'`;
+/// `Hp` starts at 0 for `set_RSP2_vars`. It then turns `RSP_flag` off,
+/// `v_flag` on, runs `set_vars` and `set_RSP2_vars`, and under
+/// `RSP2_remesh_when_load` remeshes with `remesh_for_RSP2`, `set_qs`,
+/// `set_m_and_dm`, `set_dm_bar` and `set_vars` (`:396-420`). Turning it off
+/// removes the two variables. The per-cell arrays carry `w` and `Hp`
+/// (`aux.rsp.w`, `aux.rsp.hp_face`), so the `xh` column moves of `insert1`
+/// and `remove1` are the layout change of `set_var_info`.
+///
+/// # Errors
+/// The `mlt_vc` error above, and the errors of the routines it calls.
+pub(crate) fn set_rsp2_flag(
+    model: &mut StarModel,
+    rsp2_flag: bool,
+) -> Result<(), StarError> {
+    if model.controls.rsp2_flag == rsp2_flag {
+        return Ok(());
+    }
+    model.controls.rsp2_flag = rsp2_flag;
+    set_var_info(model);
+    println!(" set_RSP2 variables and equations");
+    if rsp2_flag {
+        let nz = model.nz;
+        model.aux.rsp.resize(nz);
+        if model.controls.rsp_flag {
+            // `:375-378`.
+            for k in 0..nz {
+                model.aux.rsp.w[k] =
+                    spyres_math::f_max_mesa(0.0, model.aux.rsp.et_rsp[k])
+                        .sqrt();
+            }
+        } else if model.aux.have_mlt_vc {
+            // `:379-383`.
+            for k in 0..nz.saturating_sub(1) {
+                model.aux.rsp.w[k] = 0.5 * (model.mlt_vc[k] + model.mlt_vc[k + 1])
+                    / spyres_const::SQRT_2_DIV_3;
+            }
+            if nz > 0 {
+                model.aux.rsp.w[nz - 1] =
+                    0.5 * model.mlt_vc[nz - 1] / spyres_const::SQRT_2_DIV_3;
+            }
+        } else {
+            println!(" set_rsp2_flag true requires mlt_vc");
+            return Err(StarError::InvalidInput(String::from(
+                "set_rsp2_flag true requires mlt_vc \
+                 (star/private/set_flags.f90:384-387)",
+            )));
+        }
+        // `insert1(s% i_Hp)  ! will be initialized by set_RSP2_vars` (`:388`).
+        model.aux.rsp.hp_face[..nz].fill(0.0);
+        // `insert(s% xh_old, i_var)` gives the new rows 0 when
+        // `generations > 1` (`:433-435`).
+        if model.generations > 1 {
+            model.aux.et_rsp_old.clear();
+            model.aux.et_rsp_old.resize(nz, 0.0);
+        }
+    }
+    if !rsp2_flag {
+        return Ok(());
+    }
+    // `:396-399`.
+    if model.controls.rsp_flag {
+        set_rsp_flag(model, false)?;
+    }
+    // `:401-402`.
+    prepare_xh_for_flag_change(model);
+    model.set_v_flag(true)?;
+    // `:404-408`.
+    crate::hydro::vars::set_vars(model)?;
+    crate::rsp::rsp2_ad::update_rsp2_vars_ad(model)?;
+    // `:410-420`.
+    if model.controls.rsp2.remesh_when_load {
+        println!(" doing automatic remesh for RSP2");
+        crate::rsp::rsp2_remesh::remesh_for_rsp2(model)?;
+        model.set_qs();
+        model.set_m_and_dm();
+        model.set_dm_bar();
+        crate::hydro::vars::set_vars(model)?;
+    }
+    Ok(())
+}
+
+/// `set_RSP_flag` (`star/private/set_flags.f90:476-575`). Turning it on
+/// removes `L` and inserts `Et_RSP`, `erad_RSP` and `Fr_RSP` at 0, then
+/// turns `v_flag` on; turning it off removes the three and inserts `L`
+/// from `s% L` (`:494-519`). The per-cell arrays carry the variables, so
+/// the `xh` moves are the layout change of `set_var_info`.
+///
+/// # Errors
+/// As [`StarModel::set_v_flag`].
+pub(crate) fn set_rsp_flag(
+    model: &mut StarModel,
+    rsp_flag: bool,
+) -> Result<(), StarError> {
+    if model.controls.rsp_flag == rsp_flag {
+        return Ok(());
+    }
+    model.controls.rsp_flag = rsp_flag;
+    set_var_info(model);
+    if rsp_flag {
+        let nz = model.nz;
+        model.aux.rsp.resize(nz);
+        model.aux.rsp.et_rsp[..nz].fill(0.0);
+        model.aux.rsp.erad_rsp[..nz].fill(0.0);
+        model.aux.rsp.fr_rsp[..nz].fill(0.0);
+        // The burning-zone history values were set by non-`RSP` steps
+        // (`crate::io::report::summaries::eval_epsnuc_zones_checked`).
+        model.aux.burn_zone_mass_non_rsp_computed = true;
+        // `:521`.
+        prepare_xh_for_flag_change(model);
+        model.set_v_flag(true)?;
+    }
+    Ok(())
+}
+
 /// The flag changes of `do_star_job_controls_after` after `RSP_flag`
 /// (`star/job/run_star_support.f90:2101-2136`): `w_div_wc_flag`,
-/// `D_omega_flag`, `am_nu_rot_flag` and `rotation_flag` (`j_rot_flag` is a
-/// development control SPYRES does not read).
+/// `j_rot_flag`, `D_omega_flag`, `am_nu_rot_flag` and `rotation_flag`.
 pub(crate) fn do_star_job_rotation_flags(model: &mut StarModel, restart: bool) {
     let job = model.job.clone();
     // `run_star_support.f90:2101-2106`.
@@ -85,6 +225,11 @@ pub(crate) fn do_star_job_rotation_flags(model: &mut StarModel, restart: bool) {
     {
         write_new_flag("new_w_div_wc_flag", job.new_w_div_wc_flag);
         star_set_w_div_wc_flag(model, job.new_w_div_wc_flag);
+    }
+    // `run_star_support.f90:2112-2116`.
+    if job.change_j_rot_flag || (job.change_initial_j_rot_flag && !restart) {
+        write_new_flag("new_j_rot_flag", job.new_j_rot_flag);
+        star_set_j_rot_flag(model, job.new_j_rot_flag);
     }
     // `run_star_support.f90:2115-2125`.
     if job.change_d_omega_flag || (job.change_initial_d_omega_flag && !restart)
@@ -179,6 +324,26 @@ pub(crate) fn set_w_div_wc_flag(model: &mut StarModel, w_div_wc_flag: bool) {
     set_var_info(model);
 }
 
+/// `set_j_rot_flag` (`star/private/set_flags.f90:648-715`). As for
+/// `w_div_wc`, the variable inserted with `xh(i_j_rot, 1:nz) = 0`
+/// (`:683-687`) takes `j_rot` when `xh` is packed before each solve
+/// (`star/private/struct_burn_mix.f90:154-155`), so the flag and the layout
+/// change here.
+pub(crate) fn set_j_rot_flag(model: &mut StarModel, j_rot_flag: bool) {
+    if model.controls.j_rot_flag == j_rot_flag {
+        return;
+    }
+    model.controls.j_rot_flag = j_rot_flag;
+    set_var_info(model);
+}
+
+/// `star_set_j_rot_flag` (`star/public/star_lib.f90:812-819`): writes
+/// `"setting j_rot flag", j_rot_flag` and calls `set_j_rot_flag`.
+pub(crate) fn star_set_j_rot_flag(model: &mut StarModel, flag: bool) {
+    write_new_flag("setting j_rot flag", flag);
+    set_j_rot_flag(model, flag);
+}
+
 /// `set_D_omega_flag` (`star/private/set_flags.f90:718-730`): a change of
 /// flag zeroes `D_omega(1:nz)`.
 pub(crate) fn set_d_omega_flag(model: &mut StarModel, d_omega_flag: bool) {
@@ -219,7 +384,7 @@ pub(crate) fn star_set_rotation_flag(
 
 /// `set_rotation_flag(id, .false., ierr)` (`star/private/set_flags.f90:
 /// 748-772`): zeroes `omega`, `j_rot`, `D_omega` and `am_nu_rot`, then turns
-/// `w_div_wc_flag` (and `j_rot_flag`, which SPYRES does not carry) off.
+/// `w_div_wc_flag` and `j_rot_flag` off.
 fn set_rotation_flag_off(model: &mut StarModel) {
     if !model.controls.rotation_flag {
         return;
@@ -233,4 +398,64 @@ fn set_rotation_flag_off(model: &mut StarModel) {
     model.aux.am_nu_rot.resize(nz, 0.0);
     model.aux.am_nu_rot[..nz].fill(0.0);
     set_w_div_wc_flag(model, false);
+    set_j_rot_flag(model, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{StarControls, StarJobControls};
+
+    fn star(job: StarJobControls) -> StarModel {
+        StarModel::new(3, vec![1, 2], job, StarControls::default())
+    }
+
+    /// `set_rotation_flag(.true.)` turns `w_div_wc_flag` and then
+    /// `j_rot_flag` on under the `use_*_with_rotation` controls, numbering
+    /// `j_rot` after `w_div_wc` (`set_flags.f90:774-782`,
+    /// `alloc.f90:2359-2369`); `set_rotation_flag(.false.)` turns both off
+    /// (`set_flags.f90:766-772`).
+    #[test]
+    fn rotation_with_use_flags_turns_w_div_wc_and_j_rot_on_and_off() {
+        let mut m = star(StarJobControls {
+            use_w_div_wc_flag_with_rotation: true,
+            use_j_rot_flag_with_rotation: true,
+            ..StarJobControls::default()
+        });
+        let nvar0 = m.layout.nvar_hydro;
+        crate::controls::job_rotation::set_flags_rotation_flag_on(&mut m);
+        assert!(m.controls.w_div_wc_flag && m.controls.j_rot_flag);
+        assert_eq!(m.layout.i_w_div_wc, Some(nvar0));
+        assert_eq!(m.layout.i_j_rot, Some(nvar0 + 1));
+        assert_eq!(m.layout.i_dj_rot_dt, Some(nvar0 + 1));
+        assert_eq!(m.layout.nvar_hydro, nvar0 + 2);
+        set_rotation_flag_off(&mut m);
+        assert!(!m.controls.w_div_wc_flag && !m.controls.j_rot_flag);
+        assert_eq!(m.layout.i_j_rot, None);
+        assert_eq!(m.layout.nvar_hydro, nvar0);
+    }
+
+    /// `j_rot_flag` alone does not come with rotation unless
+    /// `use_w_div_wc_flag_with_rotation` is also set
+    /// (`set_flags.f90:774-782`); `change_j_rot_flag` sets it directly
+    /// (`run_star_support.f90:2112-2116`).
+    #[test]
+    fn j_rot_flag_needs_w_div_wc_with_rotation_or_change_j_rot_flag() {
+        let mut m = star(StarJobControls {
+            use_j_rot_flag_with_rotation: true,
+            ..StarJobControls::default()
+        });
+        crate::controls::job_rotation::set_flags_rotation_flag_on(&mut m);
+        assert!(!m.controls.j_rot_flag);
+        let mut m = star(StarJobControls {
+            change_initial_j_rot_flag: true,
+            new_j_rot_flag: true,
+            ..StarJobControls::default()
+        });
+        do_star_job_rotation_flags(&mut m, true);
+        assert!(!m.controls.j_rot_flag, "initial change skipped on restart");
+        do_star_job_rotation_flags(&mut m, false);
+        assert!(m.controls.j_rot_flag);
+        assert!(m.layout.i_j_rot.is_some());
+    }
 }

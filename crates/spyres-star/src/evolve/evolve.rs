@@ -171,7 +171,7 @@ pub fn restore_from_old(model: &mut StarModel) -> Result<(), StarError> {
     model.u.clone_from(&model.u_old);
     model.xa.clone_from(&model.xa_old);
     model.dq.clone_from(&model.dq_old);
-    model.aux.rsp.et_rsp.clone_from(&model.aux.et_rsp_old);
+    model.aux.rsp.w.clone_from(&model.aux.et_rsp_old);
     model.aux.rsp.hp_face.clone_from(&model.aux.hp_face_old);
     // `s% xh(j,k) = s% xh_old(j,k)` restores the unclamped `alpha_RTI` row
     // (`star/private/evolve_support.f90:186-188`), and the variables follow
@@ -1135,8 +1135,13 @@ fn finish_mdot_attempt(
             "velocity exceeded clight at model {target_mod}"
         )));
     }
-    let omega_res =
-        run_post_henyey_omega_mix(model, dt_try, target_mod, extras);
+    // `if (.not. s% j_rot_flag) do_struct_burn_mix = do_mix_omega(s,dt)`
+    // (`star/private/struct_burn_mix.f90:201-202`).
+    let omega_res = if model.controls.j_rot_flag {
+        Ok(())
+    } else {
+        run_post_henyey_omega_mix(model, dt_try, target_mod, extras)
+    };
     if model.controls.use_other_after_struct_burn_mix {
         // `call s% other_after_struct_burn_mix(s% id, dt, do_struct_burn_mix)`
         // (`star/private/struct_burn_mix.f90:204-205`): its `res` is
@@ -2812,170 +2817,226 @@ fn do_evolve_one_step_rsp(
     // `star/private/evolve.f90:72-74`.
     count_step_part1(model, false);
 
-    // `do_step_part2` (`evolve.f90:580-723`).
-    if model.aux.need_to_setvars {
-        if let Err(e) = set_vars_for_new_try(model) {
-            set_nonzero_ierr_if_retriable(model, &e);
-            return Err(e);
-        }
-    }
-    // `if (s% RSP_flag) call set_cgrav(s, ierr)` at the start of
-    // `implicit_mdot_loop` (`star/private/evolve.f90:583-586`).
-    if let Err(e) = crate::hydro::vars::set_cgrav(model) {
-        set_nonzero_ierr_if_retriable(model, &e);
-        return Err(e);
-    }
-    // `do_struct_burn_mix` with `rsp_flag` (`star/private/struct_burn_mix.f90:50-62`)
-    // zeroes `non_epsnuc_energy_change_from_split_burn` and calls
-    // `do_rsp_step` (`:252-264`): an ierr from `rsp_one_step` is a `retry`,
-    // and the solver call is counted either way (`:57`).
-    model.aux.non_epsnuc_energy_change_from_split_burn = 0.0;
-    let log_dir = model.aux.rsp.log_dir.clone();
-    let (iterations, retries) =
-        match crate::rsp::driver::rsp_one_step_with_extras(
-            model,
-            log_dir.as_deref(),
-            extras,
-        ) {
-            Ok(v) => v,
-            Err(e) => {
-                if model.controls.output.report_ierr {
-                    println!(" ierr from rsp_one_step");
+    // The `step_loop` of `do_evolve_one_step`
+    // (`star/job/run_star_support.f90:202-238`): a retry or redo goes back
+    // through `prepare_to_retry` / `prepare_to_redo` and `do_step_part1`
+    // with `first_try = .false.`.
+    let mut redo_cnt = 0_usize;
+    let mut retry_cnt = 0_usize;
+    let mut retry_limit_exhausted = false;
+    let (check_term, iterations, retries) = loop {
+        let outcome = 'attempt: {
+            // `do_step_part2` (`evolve.f90:580-723`).
+            if model.aux.need_to_setvars {
+                if let Err(e) = set_vars_for_new_try(model) {
+                    set_nonzero_ierr_if_retriable(model, &e);
+                    return Err(e);
                 }
-                model.total_num_solver_calls += 1;
-                model.run_counters.count_solver_call(false, 0, false);
+            }
+            // `if (s% RSP_flag) call set_cgrav(s, ierr)` at the start of
+            // `implicit_mdot_loop` (`star/private/evolve.f90:583-586`).
+            if let Err(e) = crate::hydro::vars::set_cgrav(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
                 return Err(e);
             }
-        };
-    // `add_to_map` closes `rsp_one_step` (`star/private/rsp.f90:493-495`),
-    // before this step's `do_report` (`star/private/evolve.f90:721`).
-    if let Some(case_dir) = model.aux.rsp.case_dir.clone() {
-        crate::rsp::driver::rsp_after_step_map(
-            model,
-            &case_dir,
-            log_dir.as_deref(),
-            &*extras,
-        )?;
-    } else if model.controls.rsp.write_map {
-        return Err(StarError::InvalidInput(String::from(
-            "RSP_write_map needs the run's case directory to open \
-             RSP_map_columns_filename (star/private/rsp.f90:585-590)",
-        )));
-    }
-    model.aux.step_hist.last_solver_iterations = iterations;
-    model.total_num_solver_iterations += iterations;
-    // `star/private/struct_burn_mix.f90:55-60` (no relax counters on RSP).
-    model.total_num_solver_calls += 1;
-    model.run_counters.count_solver_call(false, 0, true);
-    model.num_retries += retries;
-    model.time_sec = model.aux.rsp.time_sec;
-    model.star_age = model.aux.rsp.time_sec / SECYER;
-    model.time_old_sec = model.aux.rsp.time_old_sec;
-    model.dt_next = model.aux.rsp.rsp_dt;
-    model.aux.step_hist.dt_next_unclipped = model.dt_next;
-    // Upstream only updates `dt_old = dt` at step start in `new_generation`
-    // (`star/private/evolve_support.f90:83`, `#1253`).
-
-    let (etot, mut total_radiation) =
-        crate::rsp::driver::rsp_total_energy_integrals(model);
-    if model.aux.rsp.just_set_velocities {
-        model.aux.rsp.total_energy_old = etot;
-        model.aux.step_hist.total_energy_old = etot;
-        total_radiation = 0.0;
-    }
-    update_rsp_step_energy_conservation(
-        model,
-        model.dt,
-        etot,
-        total_radiation,
-    )?;
-    apply_max_timestep_hi_t_limit(model);
-    crate::state::core_boundaries::set_power_info(model)?;
-    // `star/private/evolve.f90:717-723, 2366`, ending in `do_report`
-    // (`evolve.f90:721`) -> `set_phot_info` (`star/private/report.f90:327`).
-    model.aux.step_hist.total_angular_momentum =
-        Some(crate::hydro::rotation::total_angular_momentum(model));
-    crate::evolve::support::do_report_rotation_info(model);
-    crate::evolve::support::do_report_age(model);
-    crate::io::report::set_phot_info(model);
-    // `get_core_info` (`star/private/report.f90:906`).
-    crate::state::core_boundaries::store_report_core_info(model);
-    if let Err(e) = crate::io::report::do_report_entropy(model) {
-        set_nonzero_ierr_if_retriable(model, &e);
-        return Err(e);
-    }
-    if let Err(e) = crate::io::report::do_report_v_div_csound(model) {
-        set_nonzero_ierr_if_retriable(model, &e);
-        return Err(e);
-    }
-    // `star/private/evolve.f90:725-728, 490-493`.
-    model.run_counters.set_total_elapsed_time();
-    count_step_part2(model, false);
-    crate::evolve::core_masses::set_phase_of_evolution_checked(
-        model,
-        model.doing_first_model_of_run,
-    )?;
-    // `run_star_support.f90:211-212`: run `do_one_check_model` (`do_check_limits`
-    // once per step, `#1012`) before `extras_check_model` while `doing_first_model_of_run`
-    // retains its step-entry value (`do_one_utils.f90:1501-1540`).
-    let limit_outcome =
-        do_check_limits(model, None, model.doing_first_model_of_run)?;
-    let mut need_update_history =
-        model.aux.step_hist.need_to_update_history_now;
-    // `rsp_one_step` may already have set `need_to_save_profiles_now`
-    // (`star/private/rsp.f90:432, 477`); `do_one_check_model` only ever sets
-    // it (`star/private/do_one_utils.f90:50-54`), and it is cleared only in
-    // `prepare_for_new_step` (`star/private/evolve.f90:1941`).
-    let mut need_save_profiles = model.aux.step_hist.need_to_save_profiles_now;
-    let mut save_profiles_priority =
-        model.aux.step_hist.save_profiles_model_priority;
-    latch_report_flags_after_limit_outcome(
-        model,
-        &limit_outcome,
-        &mut need_update_history,
-        &mut need_save_profiles,
-        &mut save_profiles_priority,
-        &*extras,
-    )?;
-    model.aux.step_hist.need_to_update_history_now = need_update_history;
-    model.aux.step_hist.need_to_save_profiles_now = need_save_profiles;
-    model.aux.step_hist.save_profiles_model_priority = save_profiles_priority;
-
-    let check_term = match limit_outcome {
-        LimitCheckOutcome::KeepGoing => {
-            match extras.extras_check_model(model) {
-                ExtrasDirective::KeepGoing => None,
-                ExtrasDirective::Terminate(reason) => Some(reason),
-                ExtrasDirective::TerminateBlank => {
-                    model.aux.step_hist.termination_code = Some(String::new());
-                    Some(String::new())
-                }
-                ExtrasDirective::Error(msg) => {
-                    return Err(StarError::ConvergenceFailure(msg));
-                }
-                ExtrasDirective::Retry | ExtrasDirective::Redo => {
-                    return Err(StarError::InvalidInput(String::from(
-                    "do_evolve_one_step_rsp does not support outer Retry/Redo from extras_check_model",
+            // `do_struct_burn_mix` with `rsp_flag`
+            // (`star/private/struct_burn_mix.f90:50-62`) zeroes
+            // `non_epsnuc_energy_change_from_split_burn` and calls
+            // `do_rsp_step` (`:252-264`): an ierr from `rsp_one_step` is a
+            // `retry`, and the solver call is counted either way (`:57`).
+            // `mesa_error` stops inside it come back as errors that are not
+            // retriable.
+            model.aux.non_epsnuc_energy_change_from_split_burn = 0.0;
+            let log_dir = model.aux.rsp.log_dir.clone();
+            let (iterations, retries) =
+                match crate::rsp::driver::rsp_one_step_with_extras(
+                    model,
+                    log_dir.as_deref(),
+                    extras,
+                ) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        if !e.is_retriable() {
+                            return Err(e);
+                        }
+                        if model.controls.output.report_ierr {
+                            println!(" ierr from rsp_one_step");
+                        }
+                        model.total_num_solver_calls += 1;
+                        model.run_counters.count_solver_call(false, 0, false);
+                        break 'attempt RspTry::Retry(Some(e));
+                    }
+                };
+            // `add_to_map` closes `rsp_one_step` (`star/private/rsp.f90:493-495`),
+            // before this step's `do_report` (`star/private/evolve.f90:721`).
+            if let Some(case_dir) = model.aux.rsp.case_dir.clone() {
+                crate::rsp::driver::rsp_after_step_map(
+                    model,
+                    &case_dir,
+                    log_dir.as_deref(),
+                    &*extras,
+                )?;
+            } else if model.controls.rsp.write_map {
+                return Err(StarError::InvalidInput(String::from(
+                    "RSP_write_map needs the run's case directory to open \
+                 RSP_map_columns_filename (star/private/rsp.f90:585-590)",
                 )));
+            }
+            model.aux.step_hist.last_solver_iterations = iterations;
+            model.total_num_solver_iterations += iterations;
+            // `star/private/struct_burn_mix.f90:55-60` (no relax counters on RSP).
+            model.total_num_solver_calls += 1;
+            model.run_counters.count_solver_call(false, 0, true);
+            model.num_retries += retries;
+            model.time_sec = model.aux.rsp.time_sec;
+            model.star_age = model.aux.rsp.time_sec / SECYER;
+            model.time_old_sec = model.aux.rsp.time_old_sec;
+            model.dt_next = model.aux.rsp.rsp_dt;
+            model.aux.step_hist.dt_next_unclipped = model.dt_next;
+            // Upstream only updates `dt_old = dt` at step start in `new_generation`
+            // (`star/private/evolve_support.f90:83`, `#1253`).
+
+            let (etot, mut total_radiation) =
+                crate::rsp::driver::rsp_total_energy_integrals(model);
+            if model.aux.rsp.just_set_velocities {
+                model.aux.rsp.total_energy_old = etot;
+                model.aux.step_hist.total_energy_old = etot;
+                total_radiation = 0.0;
+            }
+            update_rsp_step_energy_conservation(
+                model,
+                model.dt,
+                etot,
+                total_radiation,
+            )?;
+            apply_max_timestep_hi_t_limit(model);
+            crate::state::core_boundaries::set_power_info(model)?;
+            // `star/private/evolve.f90:717-723, 2366`, ending in `do_report`
+            // (`evolve.f90:721`) -> `set_phot_info` (`star/private/report.f90:327`).
+            model.aux.step_hist.total_angular_momentum =
+                Some(crate::hydro::rotation::total_angular_momentum(model));
+            crate::evolve::support::do_report_rotation_info(model);
+            crate::evolve::support::do_report_age(model);
+            crate::io::report::set_phot_info(model);
+            // `get_core_info` (`star/private/report.f90:906`).
+            crate::state::core_boundaries::store_report_core_info(model);
+            if let Err(e) = crate::io::report::do_report_entropy(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
+            }
+            if let Err(e) = crate::io::report::do_report_v_div_csound(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
+            }
+            // `star/private/evolve.f90:725-728, 490-493`.
+            model.run_counters.set_total_elapsed_time();
+            count_step_part2(model, false);
+            crate::evolve::core_masses::set_phase_of_evolution_checked(
+                model,
+                model.doing_first_model_of_run,
+            )?;
+            // `run_star_support.f90:211-212`: run `do_one_check_model` (`do_check_limits`
+            // once per step, `#1012`) before `extras_check_model` while `doing_first_model_of_run`
+            // retains its step-entry value (`do_one_utils.f90:1501-1540`).
+            let limit_outcome =
+                do_check_limits(model, None, model.doing_first_model_of_run)?;
+            let mut need_update_history =
+                model.aux.step_hist.need_to_update_history_now;
+            // `rsp_one_step` may already have set `need_to_save_profiles_now`
+            // (`star/private/rsp.f90:432, 477`); `do_one_check_model` only ever sets
+            // it (`star/private/do_one_utils.f90:50-54`), and it is cleared only in
+            // `prepare_for_new_step` (`star/private/evolve.f90:1941`).
+            let mut need_save_profiles =
+                model.aux.step_hist.need_to_save_profiles_now;
+            let mut save_profiles_priority =
+                model.aux.step_hist.save_profiles_model_priority;
+            latch_report_flags_after_limit_outcome(
+                model,
+                &limit_outcome,
+                &mut need_update_history,
+                &mut need_save_profiles,
+                &mut save_profiles_priority,
+                &*extras,
+            )?;
+            model.aux.step_hist.need_to_update_history_now =
+                need_update_history;
+            model.aux.step_hist.need_to_save_profiles_now = need_save_profiles;
+            model.aux.step_hist.save_profiles_model_priority =
+                save_profiles_priority;
+
+            let check_term = match limit_outcome {
+                LimitCheckOutcome::KeepGoing => {
+                    match extras.extras_check_model(model) {
+                        ExtrasDirective::KeepGoing => None,
+                        ExtrasDirective::Terminate(reason) => Some(reason),
+                        ExtrasDirective::TerminateBlank => {
+                            model.aux.step_hist.termination_code =
+                                Some(String::new());
+                            Some(String::new())
+                        }
+                        ExtrasDirective::Error(msg) => {
+                            return Err(StarError::ConvergenceFailure(msg));
+                        }
+                        ExtrasDirective::Retry => {
+                            break 'attempt RspTry::Retry(None);
+                        }
+                        ExtrasDirective::Redo => {
+                            break 'attempt RspTry::Redo;
+                        }
+                    }
                 }
+                LimitCheckOutcome::Terminate { code, .. } => {
+                    model.aux.step_hist.termination_code = Some(code.clone());
+                    model.aux.step_hist.result_reason =
+                        if code == "exceeded max abs rel_run_E_err" {
+                            ResultReason::AbsRelRunEErr
+                        } else {
+                            ResultReason::Normal
+                        };
+                    Some(code)
+                }
+                LimitCheckOutcome::Retry { .. } => {
+                    break 'attempt RspTry::Retry(None);
+                }
+                LimitCheckOutcome::Redo { .. } => {
+                    break 'attempt RspTry::Redo;
+                }
+            };
+            RspTry::Done(check_term, iterations, retries)
+        };
+        match outcome {
+            RspTry::Done(check_term, iterations, retries) => {
+                break (check_term, iterations, retries);
+            }
+            RspTry::Redo => {
+                // `prepare_to_redo` (`star/private/evolve.f90:2148-2173`).
+                redo_cnt += 1;
+                let redo_limit = model.controls.ts_stop.redo_limit;
+                if redo_limit > 0 && redo_cnt > redo_limit {
+                    return Err(StarError::Terminated {
+                        model_number: model.model_number,
+                        reason: String::from("redo_limit"),
+                    });
+                }
+                model.num_redos += 1;
+                set_current_to_old_rsp(model);
+                extras.other_set_current_to_old(model);
+                model.aux.need_to_setvars = true;
+            }
+            RspTry::Retry(err) => {
+                if !prepare_to_retry_rsp(model, &mut retry_cnt, err)? {
+                    // `retry_limit` reached with `result_reason` normal:
+                    // `prepare_to_retry` returns `terminate`
+                    // (`star/private/evolve.f90:2214-2217`) and
+                    // `terminate_normal_evolve_loop` runs from the state the
+                    // failed try left (`run_star_support.f90:254-258`).
+                    retry_limit_exhausted = true;
+                    break (Some(String::new()), 0, retry_cnt);
+                }
+                extras.other_set_current_to_old(model);
             }
         }
-        LimitCheckOutcome::Terminate { code, .. } => {
-            model.aux.step_hist.termination_code = Some(code.clone());
-            model.aux.step_hist.result_reason =
-                if code == "exceeded max abs rel_run_E_err" {
-                    ResultReason::AbsRelRunEErr
-                } else {
-                    ResultReason::Normal
-                };
-            Some(code)
-        }
-        LimitCheckOutcome::Retry { reason }
-        | LimitCheckOutcome::Redo { reason, .. } => {
-            return Err(StarError::InvalidInput(format!(
-                "do_evolve_one_step_rsp does not support outer Retry/Redo from do_check_limits ({reason})"
-            )));
-        }
+        rsp_step_part1_new_try(model)?;
     };
     let normal_end = model.aux.step_hist.result_reason == ResultReason::Normal;
     if normal_end {
@@ -2998,10 +3059,193 @@ fn do_evolve_one_step_rsp(
             num_merges: 0,
             varcontrol: 0.0,
             converged: true,
-            retry_limit_exhausted: false,
+            retry_limit_exhausted,
         },
         check_term,
     ))
+}
+
+/// The outcome of one try of an RSP step.
+enum RspTry {
+    /// The try finished: the termination request, solver iterations and
+    /// RSP inner retries.
+    Done(Option<String>, usize, usize),
+    /// `retry`, with the `rsp_one_step` error when that was the cause.
+    Retry(Option<StarError>),
+    /// `redo`.
+    Redo,
+}
+
+/// `set_current_to_old` for an RSP star (`star/private/evolve_support.f90:
+/// 147-240`): the scalars only. The `xh`, `xa`, `dq`, `mlt_vc` and rotation
+/// block is skipped under `RSP_flag` (`:180`), so the RSP variables keep
+/// the failed try's values and `rsp_one_step` starts again from its start
+/// values. `extra_work`, `xtra` and the hook are the caller's.
+fn set_current_to_old_rsp(model: &mut StarModel) {
+    model.mstar = model.mstar_old;
+    model.xmstar = model.xmstar_old;
+    model.m_center = model.m_center_old;
+    model.r_center = model.r_center_old;
+    model.l_center = model.l_center_old;
+    model.v_center = model.v_center_old;
+    model.aux.cumulative_energy_error =
+        model.aux.step_hist.cumulative_energy_error_old;
+    model.aux.total_energy = model.aux.step_hist.total_energy_old;
+    model.teff = model.aux.step_hist.teff_old;
+    model.mstar_dot = model.aux.step_hist.mstar_dot_old;
+    model.dt_limit_ratio = model.dt_limit_ratio_old;
+    model.aux.mixing.gradt_excess_alpha =
+        model.aux.mixing.gradt_excess_alpha_old;
+    model.aux.crystal_core_boundary_mass =
+        model.aux.mixing.crystal_core_boundary_mass_old;
+    let sh = &mut model.aux.step_hist;
+    sh.total_angular_momentum = sh.total_angular_momentum_old;
+    sh.l_phot = sh.l_phot_old;
+    sh.power_h_burn = sh.power_h_burn_old;
+    sh.power_he_burn = sh.power_he_burn_old;
+    sh.power_z_burn = sh.power_z_burn_old;
+    sh.power_photo = sh.power_photo_old;
+    sh.power_nuc_burn = sh.power_nuc_burn_old;
+    model.aux.need_to_setvars = true;
+}
+
+/// `prepare_to_retry` for an RSP star (`star/private/evolve.f90:2176-2277`):
+/// no `prev_mesh` rewrite (`:2192`), `retry_cnt` against `retry_limit`,
+/// `dt*timestep_factor_for_retries`, the `min_timestep_limit` stop, the
+/// `max_timestep` cap, `set_current_to_old`, `num_retries` against
+/// `max_number_retries`, and the retry hold.
+///
+/// Returns `false` when `retry_limit` is reached with `result_reason`
+/// normal, where upstream goes on to the normal terminate.
+///
+/// # Errors
+/// [`StarError::StepFailure`] when `retry_limit` is reached with another
+/// `result_reason`, and [`StarError::Terminated`] for the
+/// `min_timestep_limit` and `max_number_retries` stops.
+fn prepare_to_retry_rsp(
+    model: &mut StarModel,
+    retry_cnt: &mut usize,
+    err: Option<StarError>,
+) -> Result<bool, StarError> {
+    model.aux.need_to_setvars = true;
+    *retry_cnt += 1;
+    let retry_limit = model.controls.ts_stop.retry_limit;
+    let dt_floor =
+        spyres_autodiff::f_max_mesa(model.controls.min_timestep_limit, 0.0);
+    let target_mod = model.model_number;
+    if retry_limit > 0 && *retry_cnt > retry_limit {
+        if model.aux.step_hist.result_reason == ResultReason::Normal {
+            return Ok(false);
+        }
+        let attempt = match err {
+            Some(e) => Err(e),
+            None => Err(StarError::ConvergenceFailure(String::from(
+                "RSP step retry requested",
+            ))),
+        };
+        return Err(StarError::StepFailure(Box::new(
+            build_exhausted_step_failure(
+                attempt,
+                target_mod,
+                model.dt,
+                model.dt,
+                dt_floor,
+                *retry_cnt,
+                retry_limit,
+                String::from("RSP retry"),
+            ),
+        )));
+    }
+    // `:2223-2224`.
+    model.dt *= model.controls.ts_stop.timestep_factor_for_retries;
+    // `:2238-2247`.
+    if model.dt <= dt_floor {
+        model.aux.step_hist.result_reason = ResultReason::TimestepLimits;
+        return Err(StarError::Terminated {
+            model_number: target_mod,
+            reason: String::from("min_timestep_limit"),
+        });
+    }
+    // `:2250-2255`.
+    if model.controls.max_years_for_timestep > 0.0 {
+        model.controls.ts_stop.max_timestep =
+            SECYER * model.controls.max_years_for_timestep;
+    }
+    if model.controls.ts_stop.max_timestep > 0.0
+        && model.dt > model.controls.ts_stop.max_timestep
+    {
+        model.dt = model.controls.ts_stop.max_timestep;
+    }
+    // `:2257`.
+    set_current_to_old_rsp(model);
+    // `:2259-2266`.
+    model.num_retries += 1;
+    let max_num_retries = model.controls.max_number_retries;
+    if max_num_retries >= 0 && (model.num_retries as isize) > max_num_retries {
+        return Err(StarError::Terminated {
+            model_number: target_mod,
+            reason: String::from("max_number_retries"),
+        });
+    }
+    // `:2268-2275`.
+    model.aux.step_hist.model_number_for_last_retry = target_mod as i64;
+    let hold_span = if model.why_tlim_neg_x {
+        model
+            .controls
+            .ts_stop
+            .retry_hold
+            .max(model.controls.ts_stop.neg_mass_fraction_hold)
+    } else {
+        model.controls.ts_stop.retry_hold
+    };
+    model.aux.step_hist.timestep_hold = (target_mod + hold_span) as i64;
+    model.why_tlim = crate::evolve::timestep::tlim::RETRY;
+    Ok(true)
+}
+
+/// `do_step_part1` with `first_try = .false.` for an RSP star
+/// (`star/private/evolve.f90:57-60, 316-453`): the entry checks, the per-try
+/// resets, `reset_epsnuc_vectors`, `prepare_for_new_try` (`:1992-2034`),
+/// `set_start_of_step_info`, `set_cz_bdy_mass` when there is no new
+/// boundary information, and the RSP start-of-step energy integrals;
+/// `do_evolve_step_part1` then counts the try (`:72-83`).
+///
+/// # Errors
+/// As the routines it calls.
+fn rsp_step_part1_new_try(model: &mut StarModel) -> Result<(), StarError> {
+    do_step_part1_entry_checks(model)?;
+    model.aux.step_hist.rotational_mdot_boost_old = 0.0;
+    model.aux.need_to_setvars = true;
+    crate::state::star_utils_start::reset_starting_vectors(model);
+    do_step_part1_set_qs_m_and_dm(model);
+    if let Err(e) = do_step_part1_rotation(model) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
+    do_step_part1_try_resets(model);
+    set_first_model_of_run_info(model, false);
+    crate::state::star_utils_ext::reset_epsnuc_vectors(model)?;
+    // `prepare_for_new_try` (`:2007-2020`).
+    model.aux.step_hist.result_reason = ResultReason::Normal;
+    model.aux.step_hist.termination_code = None;
+    model.aux.solver_iter = 0;
+    model.solver_adjust_iter = 0;
+    model.model_number = model.model_number_old + 1;
+    if let Err(e) =
+        set_start_of_step_info(model, StartOfStepCall::AfterPrepareForNewTry)
+    {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
+    if !model.aux.mixing.have_new_cz_bdy_info {
+        crate::mix::mix_info::set_cz_bdy_mass(model);
+    }
+    model.mstar_dot = 0.0;
+    let (e_old, _) = crate::rsp::driver::rsp_total_energy_integrals(model);
+    model.aux.rsp.total_energy_old = e_old;
+    model.aux.step_hist.total_energy_old = e_old;
+    count_step_part1(model, true);
+    Ok(())
 }
 
 /// The per-step switches `do_step_part1` applies on a step's first try,
@@ -3478,7 +3722,7 @@ pub fn sync_snapshot_step_generation(
         buf.u_old.clone_from(&buf.u);
         buf.xa_old.clone_from(&buf.xa);
         buf.dq_old.clone_from(&buf.dq);
-        buf.et_rsp_old.clone_from(&buf.rsp.et_rsp);
+        buf.et_rsp_old.clone_from(&buf.rsp.w);
         buf.hp_face_old.clone_from(&buf.rsp.hp_face);
         buf.alpha_rti_old.clone_from(&buf.alpha_rti);
         buf.alpha_rti_xh_old.clone_from(&buf.alpha_rti_xh);

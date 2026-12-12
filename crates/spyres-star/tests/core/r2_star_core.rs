@@ -1355,6 +1355,10 @@ fn verify_star_lib(t: &mut OracleTable, m: &mut StarModel, work_dir: &Path) {
         "model_number",
         i64::try_from(get_model_number(m)).expect("i64"),
     );
+    // The driver sets `s% result_reason = result_reason_normal` before
+    // `get_result_reason` (star_core_r2_star_lib.inc:87).
+    m.aux.step_hist.result_reason =
+        spyres_star::state::aux_hooks::ResultReason::Normal;
     t.assert_ierr_ok("sl_basic_1", "ierr_rr", true);
     t.assert_i(
         "sl_basic_1",

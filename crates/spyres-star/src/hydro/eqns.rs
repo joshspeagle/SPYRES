@@ -296,6 +296,13 @@ pub fn compute_x_scale_into(
                 .abs();
             x_scale[base + iwc] = f_max_mesa(w_s, 1.0);
         }
+        // `if (i == s% i_j_rot) x_scale(i,k) =
+        // 10d0*sqrt(s% cgrav(k)*s% m(k)*s% r_start(k))`
+        // (`star/private/solver_support.f90:60-61`).
+        if let Some(ij) = layout.i_j_rot {
+            x_scale[base + ij] = 10.0
+                * (model.cgrav[k] * model.m[k] * model.aux.r_start[k]).sqrt();
+        }
         if include_chem {
             // `max(s% xa_scale, s% xa_start(j, k))` (`solver_support.f90:66`,
             // `solver_support.o:0xb3b0-0xb3be`: `movsd` + `maxsd` without `abs()`).
@@ -1116,6 +1123,27 @@ pub fn assemble_henyey_system(
         // (`star/private/hydro_eqns.f90:108, 210-216`).
         if model.layout.i_equ_w_div_wc.is_some() {
             crate::hydro::rotation::do1_w_div_wc_eqn(model, k, sys);
+        }
+        // `if (do_j_rot) call do1_dj_rot_dt_eqn(s, k, nvar, op_err)`
+        // (`star/private/hydro_eqns.f90:109, 218-224`).
+        if let (Some(ij), Some(ieq)) =
+            (model.layout.i_j_rot, model.layout.i_dj_rot_dt)
+        {
+            if ij < sys.nvar {
+                let ctx =
+                    crate::hydro::solver_support_unwired::DjRotDtContext {
+                        i_dj_rot_dt: ieq,
+                        i_j_rot: ij,
+                        j_flux: &model.aux.j_flux,
+                        j_rot_start: &model.aux.j_rot_start,
+                        total_abs_angular_momentum: model
+                            .aux
+                            .total_abs_angular_momentum,
+                    };
+                crate::hydro::solver_support_unwired::do1_dj_rot_dt_eqn(
+                    model, k, sys, &ctx,
+                );
+            }
         }
         if include_chem {
             try_do1_chem_eqns(model, k, sys)?;

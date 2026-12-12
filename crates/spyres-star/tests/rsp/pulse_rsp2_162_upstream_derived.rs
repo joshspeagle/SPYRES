@@ -373,9 +373,9 @@ fn test_rsp2_time_centering_scal_and_unclamped_hp() {
         * model.aux.rho_start[k_turb];
     let p_now_expected = model.controls.rsp2.alfap
         * (2.0 / 3.0)
-        * model.aux.rsp.et_rsp[k_turb]
+        * spyres_math::pow2(model.aux.rsp.w[k_turb])
         * model.rho[k_turb]
-        * model.aux.rsp.et_rsp[k_turb];
+        * spyres_math::pow2(model.aux.rsp.w[k_turb]);
     assert!(
         (ptrb_tw - (0.6 * p_now_expected + 0.4 * pt_s)).abs()
             <= 1.0e-12 * ptrb_tw.abs().max(1.0)
@@ -391,7 +391,7 @@ fn test_rsp2_time_centering_scal_and_unclamped_hp() {
     assert!((r_a - r_b).abs() > 1.0e-10);
 
     // 5. `set_energy_eqn_scal` applies `dedt_eqn_r_scale` to `do1_turbulent_energy_eqn`.
-    model.aux.rsp.et_rsp[k_turb] *= 1.1;
+    model.aux.rsp.w[k_turb] *= 1.1_f64.sqrt();
     model.pack_xh();
     model.controls.dedt_eqn_r_scale = 1.0e8;
     let res_hi = eval_rsp2_profile_equations(&mut model)

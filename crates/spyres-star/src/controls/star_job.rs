@@ -719,6 +719,28 @@ pub struct StarJobControls {
     /// `star/defaults/star_job_dev.defaults:64`, default `.false.`).
     #[serde(default)]
     pub new_w_div_wc_flag: bool,
+    /// Whether to set `j_rot_flag` to [`Self::new_j_rot_flag`] at every
+    /// start (`change_j_rot_flag`, `star_job_controls_dev.inc:8`,
+    /// `run_star_support.f90:2112-2116`), default `.false.`.
+    #[serde(default)]
+    pub change_j_rot_flag: bool,
+    /// As [`Self::change_j_rot_flag`] when not restarting
+    /// (`change_initial_j_rot_flag`), default `.false.`.
+    #[serde(default)]
+    pub change_initial_j_rot_flag: bool,
+    /// Target `j_rot_flag` (`new_j_rot_flag`), default `.false.`.
+    #[serde(default)]
+    pub new_j_rot_flag: bool,
+    /// Turn `w_div_wc_flag` on with rotation
+    /// (`use_w_div_wc_flag_with_rotation`, `star_job_controls_dev.inc:5`,
+    /// `set_flags.f90:774-782`), default `.false.`.
+    #[serde(default)]
+    pub use_w_div_wc_flag_with_rotation: bool,
+    /// Also turn `j_rot_flag` on with rotation when
+    /// [`Self::use_w_div_wc_flag_with_rotation`]
+    /// (`use_j_rot_flag_with_rotation`), default `.false.`.
+    #[serde(default)]
+    pub use_j_rot_flag_with_rotation: bool,
     /// Termination codes accepted by `test_suite` verification, in subscript
     /// order (`required_termination_code_string(1:9)`,
     /// `star_data/public/star_data_def.inc:369`). An unsubscripted
@@ -1447,6 +1469,11 @@ impl Default for StarJobControls {
             change_w_div_wc_flag: false,
             change_initial_w_div_wc_flag: false,
             new_w_div_wc_flag: false,
+            change_j_rot_flag: false,
+            change_initial_j_rot_flag: false,
+            new_j_rot_flag: false,
+            use_w_div_wc_flag_with_rotation: false,
+            use_j_rot_flag_with_rotation: false,
             required_termination_code_string: Vec::new(),
             steps_to_take_before_terminate: -1,
             remove_initial_center_by_temperature: 0.0,

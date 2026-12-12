@@ -177,6 +177,28 @@ pub fn compute_j_fluxes_and_extra_jdot(
     Ok(j_flux)
 }
 
+/// `j_flux(k)` in the 33-slot layout of `auto_diff_real_star_order1`
+/// (`star/private/auto_diff_support.f90`): the standard partials through
+/// [`crate::solver::auto_diff_unwired::star24_to_star33`] and the
+/// `j_rot_00`/`j_rot_p1` partials into their slots. Forward-mode partials
+/// are computed slot by slot, so the values are those of an evaluation in
+/// the 33-slot type.
+#[must_use]
+pub fn jflux_to_star33(
+    j: &JFluxOrder1,
+) -> spyres_autodiff::AutoDiffRealStarOrder1 {
+    use crate::solver::auto_diff_unwired::{
+        star24_to_star33, I33_JROT_00, I33_JROT_P1,
+    };
+    let mut d1 = [0.0_f64; NUM_STAR_AD_VARS];
+    d1.copy_from_slice(&j.d1[..NUM_STAR_AD_VARS]);
+    let mut out =
+        star24_to_star33(&crate::state::star_ad::StarAdOrder1::new(j.val, d1));
+    out.d1[I33_JROT_00] = j.d1[I_JROT_00];
+    out.d1[I33_JROT_P1] = j.d1[I_JROT_P1];
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -180,10 +180,6 @@ fn adjust_tau_factor(model: &mut StarModel) {
 
 /// `star_set_rotation_flag(id, .true.)` (`star/public/star_lib.f90:894-914`)
 /// with `set_rotation_flag` (`star/private/set_flags.f90:748-804`).
-///
-/// `use_w_div_wc_flag_with_rotation` and `use_j_rot_flag_with_rotation` are
-/// not ported (`#505`); they default to `.false.`, so `w_div_wc_flag` is not
-/// turned on here.
 pub(crate) fn set_rotation_flag_on(model: &mut StarModel) {
     if model.controls.rotation_flag {
         return;
@@ -213,6 +209,13 @@ pub(crate) fn set_flags_rotation_flag_on(model: &mut StarModel) {
     model.aux.rotmix.d_omega.resize(nz, 0.0);
     model.aux.rotmix.d_omega.fill(0.0);
     model.aux.am_nu_rot.fill(0.0);
+    // `set_flags.f90:774-782`.
+    if model.job.use_w_div_wc_flag_with_rotation {
+        crate::init::job_flags::set_w_div_wc_flag(model, true);
+        if model.job.use_j_rot_flag_with_rotation {
+            crate::init::job_flags::set_j_rot_flag(model, true);
+        }
+    }
     // `nu_ST`, `D_ST`, `D_DSI`, `D_SH`, `D_SSI`, `D_ES` and `D_GSF` are zeroed
     // (`set_flags.f90:784-790`). `prev_mesh_omega` and `prev_mesh_j_rot`
     // (`:792-793`) have no `StarModel` field.

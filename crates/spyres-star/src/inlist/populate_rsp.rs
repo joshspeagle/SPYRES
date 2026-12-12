@@ -12,25 +12,24 @@ pub(crate) fn populate_rsp_inlist(
     c: &mut StarControls,
 ) -> Result<(), StarError> {
     if let Some(sj) = sj {
-        let chg_rsp = match sj.try_get_bool("star_job", "change_rsp_flag")? {
-            Some(b) => Some(b),
-            None => sj.try_get_bool("star_job", "change_initial_rsp_flag")?,
-        };
-        if let Some(b) = chg_rsp {
+        // The flag changes apply to the loaded or built model in
+        // `do_star_job_controls_after` (`star/job/run_star_support.f90:
+        // 2094-2106`, `crate::init::job_flags::do_star_job_rsp_flags`), so
+        // the reader leaves `RSP_flag` and `RSP2_flag` alone.
+        if let Some(b) = sj.try_get_bool("star_job", "change_rsp_flag")? {
             c.rsp2.change_rsp_flag = b;
+        }
+        if let Some(b) = sj.try_get_bool("star_job", "change_initial_rsp_flag")? {
+            c.rsp2.change_initial_rsp_flag = b;
         }
         if let Some(b) = sj.try_get_bool("star_job", "new_rsp_flag")? {
             c.rsp2.new_rsp_flag = b;
-            if c.rsp2.change_rsp_flag {
-                c.rsp_flag = b;
-            }
         }
-        let chg_rsp2 = match sj.try_get_bool("star_job", "change_rsp2_flag")? {
-            Some(b) => Some(b),
-            None => sj.try_get_bool("star_job", "change_initial_rsp2_flag")?,
-        };
-        if let Some(b) = chg_rsp2 {
+        if let Some(b) = sj.try_get_bool("star_job", "change_rsp2_flag")? {
             c.rsp2.change_rsp2_flag = b;
+        }
+        if let Some(b) = sj.try_get_bool("star_job", "change_initial_rsp2_flag")? {
+            c.rsp2.change_initial_rsp2_flag = b;
         }
         if let Some(v) =
             sj.try_get_i64("star_job", "change_rsp2_flag_at_model_number")?
@@ -39,9 +38,6 @@ pub(crate) fn populate_rsp_inlist(
         }
         if let Some(b) = sj.try_get_bool("star_job", "new_rsp2_flag")? {
             c.rsp2.new_rsp2_flag = b;
-            if c.rsp2.change_rsp2_flag {
-                c.rsp2_flag = b;
-            }
         }
         if let Some(b) = sj.try_get_bool("star_job", "create_rsp2_model")? {
             c.rsp2.create_rsp2_model = b;

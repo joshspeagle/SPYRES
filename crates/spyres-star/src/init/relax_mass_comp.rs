@@ -1259,15 +1259,25 @@ fn eval_relax_extra_jdot(
     let (xq_star, vals) = interpolant.interpolate_to_model(model)?;
     let mut jdot = vec![0.0_f64; nz];
     // Upstream divides by `s% dt` with no check (`star/private/relax.f90:
-    // 1196-1206`). Its `j_rot_flag` branch reads `j_rot_start`; the port
-    // has no `j_rot_flag` star state yet (the `&star_job` switches
-    // `change_j_rot_flag` are parsed but not applied), so only the `j_rot`
-    // branch is reachable.
+    // 1196-1206`); with `j_rot_flag` the difference is taken from
+    // `j_rot_start` (`:1197-1201`).
     let dt = model.dt;
     let tau_sec = config.timescale_for_relax_angular_momentum * SECYER;
     let factor = 1.0 - spyres_math::exp(-dt / tau_sec);
+    let j_ref: Vec<f64> = if model.controls.j_rot_flag {
+        if model.aux.j_rot_start.len() < nz {
+            return Err(StarError::InvalidInput(format!(
+                "do_relax_angular_momentum with j_rot_flag requires \
+                 j_rot_start length {} >= nz {nz}",
+                model.aux.j_rot_start.len()
+            )));
+        }
+        model.aux.j_rot_start[..nz].to_vec()
+    } else {
+        model.j_rot[..nz].to_vec()
+    };
     for k in 0..nz {
-        jdot[k] = factor * (vals[k] - model.j_rot[k]) / dt;
+        jdot[k] = factor * (vals[k] - j_ref[k]) / dt;
     }
     if config.constant_omega_center {
         if let Some(&x_last) = interpolant.xq().last() {
@@ -1290,7 +1300,8 @@ fn eval_relax_extra_jdot(
                 let omega_target = vals[ki] / i_rot_ki;
                 for k in (ki + 1)..nz {
                     let j_rot_target = omega_target * model.aux.i_rot[k];
-                    jdot[k] = factor * (j_rot_target - model.j_rot[k]) / dt;
+                    // `relax.f90:1219-1227`.
+                    jdot[k] = factor * (j_rot_target - j_ref[k]) / dt;
                 }
             }
         }

@@ -27,10 +27,10 @@ fn remesh_for_rsp2_initial_setvars_preserves_upstream_skipped_fields() {
     model.aux.rsp.resize(nz);
     model.save_start_values().expect("save_start_values");
     set_hydro_vars(&mut model, false, false).expect("warmup");
-    // Seed positive `et_rsp` so `seed_rsp2_w_from_mlt_vc_if_needed` reads
+    // Seed a positive `w` so `seed_rsp2_w_from_mlt_vc_if_needed` reads
     // existing turbulent energy without running its unseeded MLT fallback.
     let k = nz / 2;
-    model.aux.rsp.et_rsp[k] = 1.0e8;
+    model.aux.rsp.w[k] = 1.0e4;
     // Stop right after `setvars` + `eval_surf_bc` (before mesh cloning) so
     // pre-remesh fields on `model` can be inspected directly.
     model.controls.rsp2.t_anchor = spyres_math::exp(model.ln_t[0]) * 0.5;

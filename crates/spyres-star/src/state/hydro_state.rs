@@ -275,7 +275,7 @@ pub struct HydroAuxState {
     pub etrb: Vec<f64>,
     /// Start-of-step turbulent specific kinetic energy $e_{\mathrm{trb,start},k}$ (`etrb_start`).
     pub etrb_start: Vec<f64>,
-    /// Previous-step `RSP2` turbulent energy $e_{t,\mathrm{old},k}$ for step retry (`et_rsp_old`).
+    /// Previous-step `RSP2` turbulent velocity $w_{\mathrm{old},k}$ (`xh_old(i_w,:)`) for step retry.
     pub et_rsp_old: Vec<f64>,
     /// Previous-step `RSP2` pressure scale height $H_{P,\mathrm{old},k}$ for step retry (`hp_face_old`).
     pub hp_face_old: Vec<f64>,
@@ -522,6 +522,23 @@ pub struct HydroAuxState {
     pub am_sig_j: Vec<f64>,
     /// Extra specific angular momentum torque $\dot{j}_{\mathrm{extra},k}$ in $\mathrm{cm^2\,s^{-2}}$ (`extra_jdot`).
     pub extra_jdot: Vec<f64>,
+    /// Face angular-momentum flux `j_flux(1:nz)` with its partials, set by
+    /// `compute_j_fluxes_and_extra_jdot` when `j_rot_flag`
+    /// (`star/private/hydro_vars.f90:633-638`,
+    /// `star/private/hydro_rotation.f90:808-872`). Not part of a saved model.
+    #[serde(skip)]
+    pub j_flux: Vec<spyres_autodiff::AutoDiffRealStarOrder1>,
+    /// `j_rot_start(1:nz)`, `i_rot_start(1:nz)` and
+    /// `total_abs_angular_momentum`, set before the solve when `j_rot_flag`
+    /// (`star/private/struct_burn_mix.f90:154-160`).
+    #[serde(default)]
+    pub j_rot_start: Vec<f64>,
+    /// See [`Self::j_rot_start`].
+    #[serde(default)]
+    pub i_rot_start: Vec<f64>,
+    /// See [`Self::j_rot_start`].
+    #[serde(default)]
+    pub total_abs_angular_momentum: f64,
     /// Extra angular acceleration $\dot{\Omega}_{\mathrm{extra},k}$ in $\mathrm{rad\,s^{-2}}$ (`extra_omegadot`).
     pub extra_omegadot: Vec<f64>,
     /// Implicit torque Jacobian partial $\partial\dot{j}_{\mathrm{extra},k}/\partial\Omega_{k-1}$ (`d_extra_jdot_domega_m1`).
@@ -969,6 +986,10 @@ impl HydroAuxState {
             am_sig_omega: vec![0.0; nz],
             am_sig_j: vec![0.0; nz],
             extra_jdot: vec![0.0; nz],
+            j_flux: Vec::new(),
+            j_rot_start: Vec::new(),
+            i_rot_start: Vec::new(),
+            total_abs_angular_momentum: 0.0,
             extra_omegadot: vec![0.0; nz],
             d_extra_jdot_domega_m1: vec![0.0; nz],
             d_extra_jdot_domega_00: vec![0.0; nz],

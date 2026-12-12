@@ -412,7 +412,7 @@ fn test_gradt_excess_alpha_and_rsp2_lval_nan_operand_order() {
     rsp2.controls.rsp2_flag = true;
     rsp2.controls.mixing_length_alpha = 1.5;
     rsp2.aux.eps_nuc_categories = vec![[0.0; 24]; nz];
-    rsp2.aux.rsp.et_rsp = vec![1.0e10; nz];
+    rsp2.aux.rsp.w = vec![1.0e5; nz];
     rsp2.aux.rsp.hp_face = vec![1.0e8; nz];
     rsp2.aux.rsp.lc_rsp = vec![0.0; nz];
     rsp2.aux.rsp.lt_rsp = vec![0.0; nz];

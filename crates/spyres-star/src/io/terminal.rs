@@ -249,6 +249,39 @@ pub fn do_terminal_summary(
     Ok(())
 }
 
+/// `write(*,'(a)') 'terminated evolution: ' // trim(result_reason_str(s%
+/// result_reason))` when `result_reason /= result_reason_normal`
+/// (`star/job/run_star_support.f90:865-868`), with the strings of
+/// `result_reason_init` (`star_data/public/star_data_def.f90:134-152`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when `result_reason` still holds the
+/// `0` of a new star (`star/private/init.f90:755`): `result_reason_str(0)`
+/// lies outside the array (`star_data/public/star_data_def.inc:333`), so
+/// upstream reads past its start (#1705).
+pub fn write_terminated_evolution(model: &StarModel) -> Result<(), StarError> {
+    let text = match model.aux.step_hist.result_reason {
+        ResultReason::Normal => return Ok(()),
+        ResultReason::Unset => {
+            return Err(StarError::InvalidInput(String::from(
+                "after_evolve_loop: result_reason is still 0, and \
+                 result_reason_str(0) is outside the array \
+                 (star/job/run_star_support.f90:865-868, \
+                 star_data/public/star_data_def.inc:333; #1705)",
+            )))
+        }
+        ResultReason::DtIsZero => "dt_is_zero",
+        ResultReason::NonzeroIerr => "nonzero_ierr",
+        ResultReason::HydroFailedToConverge => "hydro_failed",
+        ResultReason::AdjustMeshFailed => "adjust_mesh_failed",
+        ResultReason::TimestepLimits => "cannot find acceptable model",
+        ResultReason::AbsRelRunEErr => "abs_rel_run_E_err",
+        ResultReason::ForcedStop => "forced_stop",
+    };
+    println!("terminated evolution: {text}");
+    Ok(())
+}
+
 /// The end of `after_evolve_loop` after a normal result
 /// (`star/job/run_star_support.f90:883-897`): `show_terminal_header` and
 /// `write_terminal_summary` (`star/public/star_lib.f90:1685-1708`), which

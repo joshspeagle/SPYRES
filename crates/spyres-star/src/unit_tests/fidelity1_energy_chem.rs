@@ -155,7 +155,7 @@ fn test_hydro_energy_luminosity_time_centering_and_heating_channels() {
     model.aux.eq_ad[k] = StarAdOrder1::from_dlnd_dlnt_00(5.0e2, 50.0, 25.0);
     // Upstream reads `pow2(w)` and `pow2(w_start)`
     // (`star/private/auto_diff_support.f90:396-400,434-439`).
-    model.aux.rsp.et_rsp[k] = 2.0e11;
+    model.aux.rsp.w[k] = 2.0e11_f64.sqrt();
     model.aux.rsp.w_start[k] = 1.0e11_f64.sqrt();
     model.controls.rti_flag = true;
     model.controls.dedt_rti_diffusion_factor = 1.5;
@@ -170,7 +170,10 @@ fn test_hydro_energy_luminosity_time_centering_and_heating_channels() {
     assert!(sources.val.is_finite() && sources.d1[I_V_00] != 0.0);
 
     let d_eturb = setup_d_turbulent_energy_dt(&model, k);
-    assert!((d_eturb.val - (2.0e11 - 1.0e11) / model.dt).abs() < 1.0e-10);
+    let expected_eturb = (spyres_math::pow2(model.aux.rsp.w[k])
+        - spyres_math::pow2(model.aux.rsp.w_start[k]))
+        / model.dt;
+    assert!((d_eturb.val - expected_eturb).abs() < 1.0e-10);
 
     // Check TDC turbulent energy time derivative
     model.controls.rsp2_flag = false;

@@ -2413,10 +2413,10 @@ pub fn set_star_job_controls_for_writing(
     nml.change_initial_rti_flag = job.change_initial_rti_flag; // star_job_ctrls_io.f90:1427
     nml.new_rti_flag = job.new_rti_flag; // star_job_ctrls_io.f90:1428
     nml.change_rsp_flag = rsp2.change_rsp_flag; // star_job_ctrls_io.f90:1429
-    nml.change_initial_rsp_flag = unwired.change_initial_rsp_flag; // star_job_ctrls_io.f90:1430
+    nml.change_initial_rsp_flag = rsp2.change_initial_rsp_flag; // star_job_ctrls_io.f90:1430
     nml.new_rsp_flag = rsp2.new_rsp_flag; // star_job_ctrls_io.f90:1431
     nml.change_rsp2_flag = rsp2.change_rsp2_flag; // star_job_ctrls_io.f90:1432
-    nml.change_initial_rsp2_flag = unwired.change_initial_rsp2_flag; // star_job_ctrls_io.f90:1433
+    nml.change_initial_rsp2_flag = rsp2.change_initial_rsp2_flag; // star_job_ctrls_io.f90:1433
     nml.change_rsp2_flag_at_model_number =
         rsp2.change_rsp2_flag_at_model_number as i64; // star_job_ctrls_io.f90:1434
     nml.new_rsp2_flag = rsp2.new_rsp2_flag; // star_job_ctrls_io.f90:1435
@@ -6424,7 +6424,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_initial_rsp_flag = val;
-            unwired.change_initial_rsp_flag = val;
+            rsp2.change_initial_rsp_flag = val;
         }
         "new_rsp_flag" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6442,7 +6442,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_initial_rsp2_flag = val;
-            unwired.change_initial_rsp2_flag = val;
+            rsp2.change_initial_rsp2_flag = val;
         }
         "change_rsp2_flag_at_model_number" => {
             reject_scalar_subscript(assign, "star_job")?;

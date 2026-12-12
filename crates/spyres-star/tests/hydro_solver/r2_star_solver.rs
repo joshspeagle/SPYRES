@@ -565,7 +565,7 @@ fn r2_ad_wrappers_and_tdc_ad() {
             let w = rin(case, &format!("w_{k}"));
             let iw = m.layout.i_w.unwrap();
             m.xh[k * m.layout.nvar_hydro + iw] = w;
-            m.aux.rsp.et_rsp[k] = w * w;
+            m.aux.rsp.w[k] = w;
             m.aux.rsp.w_start[k] = rin(case, &format!("w_start_{k}"));
             m.aux.rsp.hp_face[k] = rin(case, &format!("Hp_{k}"));
             m.scale_height[k] = rin(case, &format!("scale_height_{k}"));
@@ -895,7 +895,7 @@ fn r2_rsp2_ad_wrappers() {
             m.aux.rho_start[k] = rin(case, &format!("rho_start_{k}"));
             m.csound[k] = rin(case, &format!("csound_{k}"));
             let w = rin(case, &format!("w_{k}"));
-            m.aux.rsp.et_rsp[k] = w * w;
+            m.aux.rsp.w[k] = w;
             m.aux.rsp.w_start[k] = rin(case, &format!("w_start_{k}"));
             m.aux.rsp.hp_face[k] = rin(case, &format!("hp_face_{k}"));
             m.aux.hp_face_old[k] = m.aux.rsp.hp_face[k];
@@ -2532,7 +2532,7 @@ fn r2_solver_support_and_star_solver() {
             m.aux.alpha_rti_start = vec![0.2; nz];
             set_vars(&mut m).expect("set_vars before ssp");
             for k in 0..nz {
-                m.aux.rsp.et_rsp[k] = 1.0e8;
+                m.aux.rsp.w[k] = 1.0e4;
                 m.aux.rsp.hp_face[k] = m.scale_height[k];
                 let nvh = m.layout.nvar_hydro;
                 m.xh[k * nvh + m.layout.i_w.unwrap()] = 1.0e4;

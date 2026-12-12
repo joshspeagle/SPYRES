@@ -62,7 +62,7 @@ fn test_split_merge_small_mesh_and_rsp2_cell_energies() {
     rsp_m.dm[0] = 2.0e28;
     rsp_m.energy[0] = 1.0e14;
     let w0 = 1.2345e5_f64;
-    rsp_m.aux.rsp.et_rsp[0] = spyres_math::pow2(w0);
+    rsp_m.aux.rsp.w[0] = w0;
     let (_, _, _, _, etrb) =
         get_cell_energies(&rsp_m, 0).expect("rsp2 get_cell_energies");
     let expected_etrb = spyres_math::pow2(w0) * rsp_m.dm[0];

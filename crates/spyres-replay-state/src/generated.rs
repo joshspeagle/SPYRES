@@ -2696,6 +2696,7 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.rsp.vol_rsp.fill(POISON);
     m.aux.rsp.vol_start.fill(POISON);
     m.aux.rsp.vv0.fill(POISON);
+    m.aux.rsp.w.fill(POISON);
     m.aux.rsp.w_start.fill(POISON);
     m.aux.rsp.work.fill(POISON);
     m.aux.rsp.workc.fill(POISON);
@@ -4386,6 +4387,7 @@ pub fn visit_reals(
     f("aux.rsp.vol_rsp", &m.aux.rsp.vol_rsp);
     f("aux.rsp.vol_start", &m.aux.rsp.vol_start);
     f("aux.rsp.vv0", &m.aux.rsp.vv0);
+    f("aux.rsp.w", &m.aux.rsp.w);
     f("aux.rsp.w_start", &m.aux.rsp.w_start);
     f("aux.rsp.work", &m.aux.rsp.work);
     f("aux.rsp.workc", &m.aux.rsp.workc);
@@ -9263,6 +9265,7 @@ pub fn visit_reals_mut(
     f("aux.rsp.vol_rsp", &mut m.aux.rsp.vol_rsp[..]);
     f("aux.rsp.vol_start", &mut m.aux.rsp.vol_start[..]);
     f("aux.rsp.vv0", &mut m.aux.rsp.vv0[..]);
+    f("aux.rsp.w", &mut m.aux.rsp.w[..]);
     f("aux.rsp.w_start", &mut m.aux.rsp.w_start[..]);
     f("aux.rsp.work", &mut m.aux.rsp.work[..]);
     f("aux.rsp.workc", &mut m.aux.rsp.workc[..]);

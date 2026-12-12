@@ -15,6 +15,10 @@
     serde::Deserialize,
 )]
 pub enum ResultReason {
+    /// `0`, the value `set_starting_star_data` gives a new star
+    /// (`star/private/init.f90:755`) until its first step sets one; it has
+    /// no `result_reason_str` entry (`star_data_def.inc:333`).
+    Unset,
     /// Normal completion (`result_reason_normal = 1`, `:312`).
     #[default]
     Normal,
@@ -515,7 +519,8 @@ impl Default for StepHistoryScalars {
             force_opacity_factor: 0.0,
             cumulative_extra_heating: 0.0,
             termination_code: None,
-            result_reason: ResultReason::Normal,
+            // `s% result_reason = 0` (`star/private/init.f90:755`).
+            result_reason: ResultReason::Unset,
             need_to_update_history_now: false,
             need_to_save_profiles_now: false,
             // `set_starting_star_data` (`star/private/init.f90:761`).

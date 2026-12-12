@@ -716,11 +716,11 @@ fn test_set_mixing_info_skip_cz_bdy_mass_and_have_new_generation() {
 #[test]
 fn test_set_mixing_info_rsp2_and_rti_branches_match_upstream() {
     // 1. RSP2 branch (`mix_info.f90:126-142`): computes `conv_vel`, `d_mix`,
-    //    `cdc`, and mixing_type thresholds from `et_rsp`/`hp_face`/`lt`/`lc`.
+    //    `cdc`, and mixing_type thresholds from `w`/`hp_face`/`lt`/`lc`.
     let mut m_rsp2 = zams_4m();
     let nz = m_rsp2.nz;
     m_rsp2.controls.rsp2_flag = true;
-    m_rsp2.aux.rsp.et_rsp = vec![1.0e10; nz];
+    m_rsp2.aux.rsp.w = vec![1.0e5; nz];
     m_rsp2.aux.rsp.hp_face = vec![1.0e9; nz];
     m_rsp2.aux.rsp.lc_rsp = vec![0.0; nz];
     m_rsp2.aux.rsp.lt_rsp = vec![0.0; nz];
@@ -738,7 +738,7 @@ fn test_set_mixing_info_rsp2_and_rti_branches_match_upstream() {
     // Unsized RSP2 arrays must fail loudly rather than silently skipping.
     let mut m_bad_rsp2 = zams_4m();
     m_bad_rsp2.controls.rsp2_flag = true;
-    m_bad_rsp2.aux.rsp.et_rsp.clear();
+    m_bad_rsp2.aux.rsp.w.clear();
     assert!(set_mixing_info(&mut m_bad_rsp2).is_err());
 
     // 2. RTI branch (`mix_info.f90:79-84, 230-231, 2373-2436`): runs

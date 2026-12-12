@@ -22,7 +22,7 @@ pub fn seed_rsp2_w_from_mlt_vc_if_needed(
 ) -> Result<(), StarError> {
     let nz = model.nz;
     model.aux.rsp.resize(nz);
-    if model.aux.rsp.et_rsp.iter().any(|&et| et > 0.0) {
+    if model.aux.rsp.w.iter().any(|&w| w > 0.0) {
         return Ok(());
     }
     if model.mlt_vc.len() < nz || model.mlt_vc.iter().all(|&v| v <= 0.0) {
@@ -39,7 +39,7 @@ pub fn seed_rsp2_w_from_mlt_vc_if_needed(
         let vc0 = model.mlt_vc[k];
         let vc1 = model.mlt_vc.get(k + 1).copied().unwrap_or(0.0);
         let wk = 0.5 * (vc0 + vc1) / SQRT_2_DIV_3;
-        model.aux.rsp.et_rsp[k] = wk * wk;
+        model.aux.rsp.w[k] = wk;
         model.aux.rsp.w_start[k] = wk;
     }
     Ok(())
@@ -235,9 +235,7 @@ pub fn remesh_for_rsp2(model: &mut StarModel) -> Result<(), StarError> {
         None
     };
     let lnt_new = pm(&xm_mid_old, &model.ln_t[..nz_old], &xm_mid)?;
-    let w_old: Vec<f64> = (0..nz_old)
-        .map(|k| model.aux.rsp.et_rsp[k].sqrt())
-        .collect();
+    let w_old: Vec<f64> = model.aux.rsp.w[..nz_old].to_vec();
     let w_new = pm(&xm_mid_old, &w_old, &xm_mid)?;
     let species = model.species;
     let mut xa_new = vec![0.0_f64; nz * species];
@@ -311,9 +309,7 @@ pub fn remesh_for_rsp2(model: &mut StarModel) -> Result<(), StarError> {
     // `interpolate1_cell_val` for `lnT` and `w`, `interpolate1_xa`, and
     // `rescale_xa` (`:293-326`).
     next.ln_t[..nz].copy_from_slice(&lnt_new[..nz]);
-    for k in 0..nz {
-        next.aux.rsp.et_rsp[k] = w_new[k] * w_new[k];
-    }
+    next.aux.rsp.w[..nz].copy_from_slice(&w_new[..nz]);
     for k in 0..nz {
         let row = &mut xa_new[k * species..(k + 1) * species];
         let sum_xa = row.iter().fold(0.0_f64, |acc, &x| acc + x);

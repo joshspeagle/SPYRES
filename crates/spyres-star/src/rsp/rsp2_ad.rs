@@ -14,8 +14,7 @@
 //! same. `Eq_ad` and `Uq_ad` are kept on the model (`model.aux.eq_ad`,
 //! `model.aux.uq_ad`), where the energy and momentum equations read them.
 //!
-//! The turbulent velocity `w(k)` is stored as `et_rsp = w^2`; `wrap_w`
-//! recovers `w = sqrt(w^2)`, which is exact for $2^{-511} \le w \le 2^{511}$.
+//! The turbulent velocity `w(k)` is `model.aux.rsp.w` (`s% w`).
 
 use spyres_const::{BOLTZ_SIGMA, CLIGHT, CRAD, PI, PI4, SQRT_2_DIV_3};
 use spyres_eos::{I_CHI_RHO, I_CHI_T, I_CP, I_GRAD_AD};
@@ -59,10 +58,10 @@ pub(super) fn maxval_mesa_f64(vals: &[f64]) -> f64 {
     acc
 }
 
-/// `s% w(k)` from the `w^2` store.
+/// `s% w(k)`.
 #[inline]
 fn w_val(model: &StarModel, k: usize) -> f64 {
-    model.aux.rsp.et_rsp[k].sqrt()
+    model.aux.rsp.w[k]
 }
 
 /// `wrap_w_00` (`star/private/auto_diff_support.f90:370-377`), and

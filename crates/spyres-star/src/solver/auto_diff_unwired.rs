@@ -299,8 +299,7 @@ fn wrap_eos_pair(
 
 #[inline]
 fn w_cell(model: &StarModel, k: usize) -> f64 {
-    let et = model.aux.rsp.et_rsp[k];
-    (if et < 0.0 { 0.0 } else { et }).sqrt()
+    model.aux.rsp.w[k]
 }
 
 /// Wraps $T_{k-1}$ wrt $\ln T_{k-1}$
@@ -1361,7 +1360,7 @@ mod tests {
             model.aux.dxh_v[k] = 10.0 * (kf + 1.0);
             model.aux.dxh_u[k] = -5.0 * (kf + 1.0);
             model.dq[k] = 1.0 / (nz as f64);
-            model.aux.rsp.et_rsp[k] = spyres_math::pow2(100.0 * (kf + 1.0));
+            model.aux.rsp.w[k] = 100.0 * (kf + 1.0);
             model.aux.rsp.w_start[k] = 90.0 * (kf + 1.0);
             model.aux.rsp.hp_face[k] = 1.0e9 * (kf + 1.0);
             model.opacity[k] = 0.4 + 0.1 * kf;
