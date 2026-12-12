@@ -748,6 +748,13 @@ fn build_binary_fixture(
     if let BinaryCompanion::Star(ref mut s2_box) = sys.companion {
         **s2_box = s2_orig;
     }
+    // `set_start_of_step_info` latches these before `do_set_mdot` reads
+    // them (`star/private/evolve.f90:1784-1787`); the fixture calls the
+    // wind code on models loaded outside a step.
+    seed_start_of_step_winds(&mut sys.donor);
+    if let BinaryCompanion::Star(ref mut s2_box) = sys.companion {
+        seed_start_of_step_winds(s2_box);
+    }
     let r1_phot = sys
         .donor
         .photosphere
@@ -2806,4 +2813,14 @@ fn binary_r2_full_tsv_0ulp_parity() {
         tsv.rows.len(),
         tsv.mismatches.join("\n")
     );
+}
+
+/// Sets `prev_Ledd` and `starting_T_center` the way
+/// `set_start_of_step_info` would (`star/private/evolve.f90:1784-1787`).
+fn seed_start_of_step_winds(m: &mut StarModel) {
+    m.aux.step_hist.prev_ledd =
+        Some(spyres_star::io::report::eval_ledd_erg_s(m));
+    if m.nz > 0 {
+        m.aux.step_hist.starting_t_center = Some(m.t[m.nz - 1]);
+    }
 }
