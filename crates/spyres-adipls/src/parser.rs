@@ -647,11 +647,47 @@ pub fn parse_adipls_pruned_in(text: &str) -> Result<AdiplsInput, AdiplsError> {
     let lines: Vec<(usize, &str)> =
         text.lines().enumerate().map(|(i, s)| (i + 1, s)).collect();
     let mut cursor = 0_usize;
+    let input = parse_first_set(&lines, &mut cursor)?;
+    for &(lineno, trailing) in &lines[cursor..] {
+        if !trailing.trim().is_empty() {
+            return Err(AdiplsError::Parse {
+                kind: KIND,
+                line: lineno,
+                message: format!(
+                    "unexpected trailing data after cntrd sections: '{trailing}'"
+                ),
+            });
+        }
+    }
+    Ok(input)
+}
 
-    let files = parse_ofiles_block(&lines, &mut cursor, KIND)?;
+/// The standard input of the standalone program as `adipls` reads it
+/// (`adipls.c.d.f:1065-1204`): `ofiles`, then the first parameter set,
+/// and the next line, which label 6 reads as the next `cntrd`
+/// (`read(istdin,'(a)',end=85)`, `:1079`); `None` at end of file.
+///
+/// # Errors
+/// As [`parse_adipls_pruned_in`], without the check for trailing data.
+pub fn parse_adipls_pruned_in_first(
+    text: &str,
+) -> Result<(AdiplsInput, Option<&str>), AdiplsError> {
+    let lines: Vec<(usize, &str)> =
+        text.lines().enumerate().map(|(i, s)| (i + 1, s)).collect();
+    let mut cursor = 0_usize;
+    let input = parse_first_set(&lines, &mut cursor)?;
+    Ok((input, lines.get(cursor).map(|&(_, l)| l)))
+}
 
-    let (cntrd_line, cntrd_str) =
-        next_line(&lines, &mut cursor, KIND, "cntrd line")?;
+fn parse_first_set(
+    lines: &[(usize, &str)],
+    cursor: &mut usize,
+) -> Result<AdiplsInput, AdiplsError> {
+    const KIND: &str = "adipls.c.pruned.in";
+
+    let files = parse_ofiles_block(lines, cursor, KIND)?;
+
+    let (cntrd_line, cntrd_str) = next_line(lines, cursor, KIND, "cntrd line")?;
     // `read(istdin,'(a)') cntrd` into `character cntrd*50`
     // (`adipls.c.d.f:24, 1079`): the first 50 characters of the line.
     let cntrd_raw: String = cntrd_str.chars().take(50).collect::<String>();
@@ -668,57 +704,45 @@ pub fn parse_adipls_pruned_in(text: &str) -> Result<AdiplsInput, AdiplsError> {
     }
 
     let dsn = if cntrd.dsn {
-        parse_dsn_section(&lines, &mut cursor, KIND)?
+        parse_dsn_section(lines, cursor, KIND)?
     } else {
         AdiplsDsnControls::default()
     };
     let mod_ctrl = if cntrd.model {
-        parse_mod_section(&lines, &mut cursor, KIND)?
+        parse_mod_section(lines, cursor, KIND)?
     } else {
         AdiplsModControls::default()
     };
     let osc = if cntrd.osc {
-        parse_osc_section(&lines, &mut cursor, KIND)?
+        parse_osc_section(lines, cursor, KIND)?
     } else {
         AdiplsOscControls::default()
     };
     let rot = if cntrd.rot {
-        parse_rot_section(&lines, &mut cursor, KIND)?
+        parse_rot_section(lines, cursor, KIND)?
     } else {
         AdiplsRotControls::default()
     };
     let cst = if cntrd.cst {
-        parse_cst_section(&lines, &mut cursor, KIND)?
+        parse_cst_section(lines, cursor, KIND)?
     } else {
         AdiplsCstControls::default()
     };
     let int_ctrl = if cntrd.int {
-        parse_int_section(&lines, &mut cursor, KIND)?
+        parse_int_section(lines, cursor, KIND)?
     } else {
         AdiplsIntControls::default()
     };
     let out = if cntrd.out {
-        parse_out_section(&lines, &mut cursor, KIND)?
+        parse_out_section(lines, cursor, KIND)?
     } else {
         AdiplsOutControls::default()
     };
     let dgn = if cntrd.dgn {
-        parse_dgn_section(&lines, &mut cursor, KIND)?
+        parse_dgn_section(lines, cursor, KIND)?
     } else {
         AdiplsDgnControls::default()
     };
-
-    for &(lineno, trailing) in &lines[cursor..] {
-        if !trailing.trim().is_empty() {
-            return Err(AdiplsError::Parse {
-                kind: KIND,
-                line: lineno,
-                message: format!(
-                    "unexpected trailing data after cntrd sections: '{trailing}'"
-                ),
-            });
-        }
-    }
 
     Ok(AdiplsInput {
         files,

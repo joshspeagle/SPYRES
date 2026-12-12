@@ -571,6 +571,8 @@ impl AsteroAdipls {
                 // `istdpr` is the `adipls.stdout` unit (`:378-379`), set by
                 // `run_srdist` from the solver's `common/cstdio/`.
                 istdpr: ADIPLS_STDOUT_UNIT,
+                // `i_inout = 0` (`astero/private/adipls_support.f90:354, 315`).
+                i_inout: 0,
             };
             self.solver
                 .run_srdist(state, &mut arrays)
@@ -941,7 +943,8 @@ impl AsteroAdipls {
             if let Some(cfg) = &self.redistrb_input {
                 // The parameter call `srdist(1, ...)` prints with `istdou =
                 // istdpr = 6`, the terminal (`adipls_support.f90:508-518`).
-                let records = srdist_parameter_call_records(cfg, 6, 6)
+                // `i_inout = 0` (`astero/private/adipls_support.f90:511-516`).
+                let records = srdist_parameter_call_records(cfg, 6, 6, 0)
                     .map_err(map_adipls_err)?;
                 AdiplsIo::new(case_dir.clone())
                     .write_all(&records)

@@ -81,8 +81,10 @@ pub(super) fn ou_then_pr(
 /// `adipls.c.d.f:515-990` (the `Default` of each section), except `cntrd`
 /// itself, which is printed before it is read, and `istdpr`, which has no
 /// default there and is printed as `common/cstdio/` holds it. Reading the
-/// output section sets `istdpr` (`:1177`), and the call ends with
-/// `End parameter input` and `res_adipar(1, ...)` (`:1215-1227`).
+/// output section sets `istdpr` (`:1177`). With `i_paramset = 1` the call
+/// ends with `End parameter input` and `res_adipar(1, ...)`
+/// (`:1215-1227`); the standalone program's `i_paramset = 0` goes on to
+/// label 10000 instead.
 ///
 /// # Errors
 /// The errors of `ofiles` (#169) and of the print engine.
@@ -90,6 +92,7 @@ pub(super) fn ou_then_pr(
 pub(super) fn parameter_call(
     input: &AdiplsInput,
     cofile: &mut crate::adipls_ofiles::Cofile,
+    i_paramset: i32,
 ) -> Result<(), AdiplsError> {
     use crate::parser::{
         AdiplsCstControls, AdiplsDgnControls, AdiplsDsnControls,
@@ -106,7 +109,7 @@ pub(super) fn parameter_call(
             fu(crate::rhs::ADIPLS_NOBS_STMAX),
         ],
     )?;
-    entering(1)?;
+    entering(i_paramset)?;
     let ou = istdou();
     for line in [" Files needed:", " Model input on unit imlds (default 2)"] {
         wlist(ou, &[fs(line)])?;
@@ -332,12 +335,69 @@ pub(super) fn parameter_call(
             &[fi(g.imstsl), fi(g.imissl), fi(g.imjssl), fi(g.idgnrk)],
         )?;
     }
+    // `if(i_paramset.eq.1.and.init_paramset.eq.0)` (`:1215`).
+    if i_paramset != 1 {
+        return Ok(());
+    }
     let pr = istdpr();
     wfmt(ou, "(//' End parameter input')", &[])?;
     if pr > 0 && pr != ou {
         wfmt(pr, "(//' End parameter input')", &[])?;
     }
     res_adipar(1)
+}
+
+/// Label 6 reached again in the standalone program (`i_paramset = 0`,
+/// `adipls.c.d.f:1072-1086`): the separator, `cntrd?` and the `cntrd` of
+/// the parameter set just run, then the `read(istdin,'(a)',end=85)` of the
+/// next one. `next` is the next line of standard input, `None` at end of
+/// file. Returns `ierr_param`: `0` at end of file (label 85, `:2017`), and
+/// `-1` for a `cntrd` that selects no input (format 103, then label 90 with
+/// `ierr_param = -1` from `:483`).
+///
+/// # Errors
+/// [`AdiplsError::UnsupportedControl`] for a second parameter set: the port
+/// runs one set per program run.
+pub(super) fn label_6_again(
+    cntrd_raw: &str,
+    next: Option<&str>,
+) -> Result<i32, AdiplsError> {
+    let ou = istdou();
+    wfmt(
+        ou,
+        "(//' ----------------------------------------------'//)",
+        &[],
+    )?;
+    wlist(ou, &[fs(" cntrd?")])?;
+    wlist(ou, &[fs(&format!("{cntrd_raw:<50}"))])?;
+    let Some(line) = next else {
+        return Ok(0);
+    };
+    let cntrd: String = line.chars().take(50).collect();
+    let has = |k: &str| cntrd.contains(k);
+    // `ircmod+ircosc+irccst+ircint+ircout+ircdgn.eq.0` (`:1095-1098`).
+    if !(has("mod")
+        || has("osc")
+        || has("cst")
+        || has("int")
+        || has("out")
+        || has("dgn"))
+    {
+        wfmt(
+            ou,
+            "(//' ***** Warning. Empty cntrd: ',a35/'       Execution terminated.')",
+            &[fs(&format!("{cntrd:<50}"))],
+        )?;
+        return Ok(-1);
+    }
+    Err(AdiplsError::UnsupportedControl {
+        control: "cntrd",
+        message: format!(
+            "a second parameter set ('{}') in the standalone adipls input: \
+             the port runs one set per run (adipls.c.d.f:2013, 1072)",
+            cntrd.trim_end()
+        ),
+    })
 }
 
 /// The per-call values of the parameters that the echo prints, as they

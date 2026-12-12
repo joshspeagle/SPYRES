@@ -6,8 +6,11 @@
 //! Upstream reads an unformatted Fortran file. Here the file is an
 //! [`AmdlStream`] of in-memory records with the same sequential position
 //! (`read`, `rewind`, end of file), so the `ifind`/`xmod`/`nrd` logic runs
-//! unchanged. `write` diagnostics, the model printout (`nprmod`) and the
-//! unused model-name argument are not reproduced.
+//! unchanged. The `write` diagnostics and the model printout (`nprmod`) go
+//! to the print context of the call (`print.rs`); outside one they
+//! are dropped. Opening the file (`openf`, `:72-80`) is the caller's, which
+//! hands the records over as an [`AmdlStream`] ([`AmdlStream::from_unformatted`]).
+//! The model-name argument is unused upstream.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -23,6 +26,7 @@
 )]
 
 use crate::error::AdiplsError;
+use crate::print::{fi, fr, istdou, istdpr, wfmt};
 
 /// Single-precision `0.1` promoted to double (`readml.n.d.f:81`).
 const SP_0P1: f64 = 0.1_f32 as f64;
@@ -49,6 +53,81 @@ pub struct AmdlStream {
     pub records: Vec<AmdlRecord>,
     /// Index of the next record to read.
     pub pos: usize,
+}
+
+impl AmdlStream {
+    /// The records of an `amdl` file as written by Fortran sequential
+    /// unformatted output (4-byte record markers, little-endian), positioned
+    /// at the start. Each record is `nmod, nn, data(8)` and the
+    /// `ivarrd*nn` values of `aa1`, with `ivarrd` taken from `data(8)` of
+    /// the first record as `readml` does (`readml.n.d.f:78-92, 109-110`).
+    /// Reading stops at the first record that does not hold that many
+    /// values, where upstream's `read(ids, end=90, err=90)` ends.
+    ///
+    /// # Errors
+    /// [`AdiplsError::Io`] when the first record is not a model header
+    /// (`readml.n.d.f:78` has no `end=`/`err=` branch).
+    pub fn from_unformatted(bytes: &[u8]) -> Result<Self, AdiplsError> {
+        let mut r = spyres_utils::fortran_unformatted::RecordReader::new(bytes);
+        let mut records = Vec::new();
+        let mut ivarrd: Option<usize> = None;
+        while !r.at_end() {
+            if r.next_record().is_err() {
+                break;
+            }
+            let body = r.raw_record();
+            let Some(rec) = parse_amdl_record(body, &mut ivarrd) else {
+                break;
+            };
+            records.push(rec);
+        }
+        if records.is_empty() {
+            return Err(AdiplsError::Io {
+                path: None,
+                message: "amdl file has no model record (readml.n.d.f:78)"
+                    .to_string(),
+            });
+        }
+        Ok(Self { records, pos: 0 })
+    }
+}
+
+fn parse_amdl_record(
+    body: &[u8],
+    ivarrd: &mut Option<usize>,
+) -> Option<AmdlRecord> {
+    let int = |o: usize| -> Option<i32> {
+        Some(i32::from_le_bytes(body.get(o..o + 4)?.try_into().ok()?))
+    };
+    let real = |o: usize| -> Option<f64> {
+        Some(f64::from_le_bytes(body.get(o..o + 8)?.try_into().ok()?))
+    };
+    let nmod = int(0)?;
+    let nn = usize::try_from(int(4)?).ok()?;
+    let mut data = [0.0_f64; 8];
+    for (i, d) in data.iter_mut().enumerate() {
+        *d = real(8 + 8 * i)?;
+    }
+    let ivr = *ivarrd.get_or_insert_with(|| {
+        let idata8 = (data[7] + SP_0P1) as i64;
+        if idata8 >= 100 {
+            9
+        } else if idata8 >= 10 {
+            7
+        } else {
+            6
+        }
+    });
+    let mut aa1 = Vec::with_capacity(ivr * nn);
+    for k in 0..ivr * nn {
+        aa1.push(real(72 + 8 * k)?);
+    }
+    Some(AmdlRecord {
+        nmod,
+        nn,
+        data,
+        aa1,
+    })
 }
 
 /// Values `readml` keeps between calls (`save`, `data` statements and the
@@ -108,7 +187,29 @@ pub struct ReadmlArgs {
     pub ia: usize,
     /// Richardson-extrapolation flag of `common/cincnt/` (`iriche`).
     pub iriche: i32,
+    /// Print every `nn/nprmod`-th point of the model when positive
+    /// (`nprmod`, `readml.n.d.f:274-280`).
+    pub nprmod: i32,
 }
+
+/// `write(istdou, fmt) items`, then `if(istdou.ne.istdpr.and.istdpr.gt.0)
+/// write(istdpr, fmt) items`, the pattern of the `readml` messages.
+fn ou_pr(
+    fmt: &'static str,
+    items: &[spyres_utils::fortran_format::FortranValue<'_>],
+) -> Result<(), AdiplsError> {
+    let (ou, pr) = (istdou(), istdpr());
+    wfmt(ou, fmt, items)?;
+    if ou != pr && pr > 0 {
+        wfmt(pr, fmt, items)?;
+    }
+    Ok(())
+}
+
+/// Format 150 (`readml.n.d.f:299-300`), `10(1h*)` written as the ten
+/// characters it produces.
+const F150: &str =
+    "(//1x,'**********',' model no',i4,' not on d/s',i4,'. last model was no',i4)";
 
 /// Results of [`readml`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,6 +229,13 @@ enum Label {
     L210,
     L215,
 }
+
+/// `amsun` (`readml.n.d.f:68`).
+const AMSUN: f64 = 1.989e33;
+
+/// Format 111 (`readml.n.d.f:295-296`).
+const F111: &str =
+    "(//' **** Warning in s/r readml. nn reduced from',i5,' to',i5)";
 
 /// Read a model (`readml`,
 /// `adipls/adipack.c/adipls/readml.n.d.f:1-302`).
@@ -159,6 +267,7 @@ pub fn readml(
         in_,
         ia,
         iriche,
+        nprmod,
     } = a;
     // readml.n.d.f:72-94
     if ids != st.idsp {
@@ -200,10 +309,19 @@ pub fn readml(
         match label {
             Label::L2 => {
                 // readml.n.d.f:109-117
+                // `end=90, err=90`: format 150, `icry = -1` (`:284-288`).
+                let at_90 = |st: &ReadmlState| {
+                    ou_pr(
+                        F150,
+                        &[fi(nummod as i32), fi(ids as i32), fi(st.nrd as i32)],
+                    )
+                };
                 let Some(rec) = stream.records.get(stream.pos) else {
+                    at_90(st)?;
                     return Ok(ReadmlOutput { icry: -1, nwmod });
                 };
                 if rec.aa1.len() < st.ivarrd * rec.nn {
+                    at_90(st)?;
                     return Ok(ReadmlOutput { icry: -1, nwmod });
                 }
                 st.nmod = rec.nmod;
@@ -262,6 +380,11 @@ pub fn readml(
     if (st.idata8 / 10) % 10 == 2 {
         st.iggt = 1;
         *iturpr = 8;
+        // Format 105 (`:151-153, 292-294`).
+        ou_pr(
+            "(//' Model contains g/(g tilde) in aa(6,.).'/' Surface value =',1pe13.5/' iturpr reset to 8')",
+            &[fr(a1(7, nnr0))],
+        )?;
     } else {
         st.iggt = 0;
     }
@@ -272,6 +395,8 @@ pub fn readml(
         let nshift = usize::from(iriche == 1 && (nnr0 as i64 - nsin) % 2 != 1);
         let nnr = nnr0;
         if nshift != 0 {
+            // Format 111 (`:173-176, 295-296`).
+            ou_pr(F111, &[fi(nnr0 as i32), fi((nnr0 - nshift) as i32)])?;
             *nn = nnr0 - nshift;
         }
         if sincen {
@@ -320,6 +445,8 @@ pub fn readml(
             (nnr - 1) / inn + 1
         };
         if iriche == 1 && (nnn - nsin) % 2 == 0 {
+            // Format 111 (`:213-216`).
+            ou_pr(F111, &[fi(nnn as i32), fi((nnn - 1) as i32)])?;
             nnn -= 1;
         }
         *nn = nnn as usize;
@@ -343,6 +470,11 @@ pub fn readml(
             }
         }
         if n1 != nnr {
+            // Format 112 (`:236-241, 297-298`).
+            ou_pr(
+                "(//' **** error in s/r readml in taking every',i4,'-th point. nnr, nn =',2i5)",
+                &[fi(inn as i32), fi(nnr as i32), fi(nnn as i32)],
+            )?;
             return Ok(ReadmlOutput { icry: -1, nwmod });
         }
     }
@@ -369,6 +501,43 @@ pub fn readml(
     // readml.n.d.f:266
     if *xmod < 1.0 {
         *xmod = f64::from(st.nmod);
+    }
+    // `readml.n.d.f:268-272`.
+    let fin =
+        "(/' Finish reading model with M =',f10.5,' Msun, R =',1pe13.5,' cm'/)";
+    let fin_items = [fr(data[0] / AMSUN), fr(data[1])];
+    wfmt(istdou(), fin, &fin_items)?;
+    if istdpr() > 0 && istdpr() != istdou() {
+        wfmt(istdpr(), fin, &fin_items)?;
+    }
+    // `readml.n.d.f:274-280`, format 128.
+    if nprmod > 0 && istdpr() > 0 {
+        if ivar < 6 {
+            // `aa(6, n)` is not set for `ivar < 6` models: upstream prints
+            // whatever the array held (#169).
+            return Err(AdiplsError::Solver {
+                routine: "readml",
+                message: format!(
+                    "nprmod > 0 prints aa(1-6,.) of a model with ivar = {ivar}, \
+                     whose aa(6,.) readml never set (readml.n.d.f:274-280, #169)"
+                ),
+            });
+        }
+        let step = (nnf / nprmod as usize).max(1);
+        let mut items = vec![fr(*xmod)];
+        items.extend(data.iter().map(|&d| fr(d)));
+        for n in (1..=nnf).step_by(step) {
+            items.push(fi(n as i32));
+            items.push(fr(x[n - 1]));
+            for i in 1..=6 {
+                items.push(fr(aa[aai(i, n)]));
+            }
+        }
+        wfmt(
+            istdpr(),
+            "(///' model no',f15.8//' data:',1p8e13.5//' n,x,aa(1-6):'//(i5,0pf10.7,1p6e13.5))",
+            &items,
+        )?;
     }
     Ok(ReadmlOutput { icry, nwmod })
 }

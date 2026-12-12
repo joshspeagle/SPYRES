@@ -676,15 +676,6 @@ category = "dead_code"
 reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
 
 [[na]]
-upstream_path = "adipls/adipack.c/adipls/main.c.d.f"
-routine = "runadi"
-parent = ""
-first = 1
-last = 41
-category = "standalone_program"
-reason = "Standalone ADIPLS main program; MESA calls the adipls entry point directly (astero/private/adipls_support.f90:398)."
-
-[[na]]
 upstream_path = "adipls/adipack.c/adipls/rdfrqr.d.f"
 routine = "rdobsf"
 parent = ""

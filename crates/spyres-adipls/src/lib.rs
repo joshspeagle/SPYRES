@@ -103,7 +103,10 @@ pub use controls::{
     CadrParam, CoutptKernelControls, ResolvedPulseExportFlags,
     SetAdiplsControlsArgs,
 };
-pub use driver::{reset_nfit_after_truncation, AdiplsCallResult, AdiplsSolver};
+pub use driver::{
+    reset_nfit_after_truncation, run_adipls_program, AdiplsCallResult,
+    AdiplsSolver,
+};
 pub use error::AdiplsError;
 pub use gensr::{
     aramax, deriv2, derive, derivk, leq, leqdet, leqsd, lininh4, lir, lir1,
@@ -124,11 +127,11 @@ pub use output::{
 };
 pub use parser::{
     parse_adipls_pruned_file, parse_adipls_pruned_in,
-    parse_redistrb_pruned_file, parse_redistrb_pruned_in, AdiFileUnit,
-    AdiplsCstControls, AdiplsDgnControls, AdiplsDsnControls, AdiplsInput,
-    AdiplsIntControls, AdiplsModControls, AdiplsOscControls, AdiplsOutControls,
-    AdiplsRotControls, CntrdSections, RedistrbInput, ADIPLS_DEFAULT_EPSPRC,
-    ADIPLS_DEFAULT_EPSUFL,
+    parse_adipls_pruned_in_first, parse_redistrb_pruned_file,
+    parse_redistrb_pruned_in, AdiFileUnit, AdiplsCstControls,
+    AdiplsDgnControls, AdiplsDsnControls, AdiplsInput, AdiplsIntControls,
+    AdiplsModControls, AdiplsOscControls, AdiplsOutControls, AdiplsRotControls,
+    CntrdSections, RedistrbInput, ADIPLS_DEFAULT_EPSPRC, ADIPLS_DEFAULT_EPSUFL,
 };
 pub use postproc::{
     kiner, kiner_with_observer, kiner_with_state, setobs_st, setssm, sigout,

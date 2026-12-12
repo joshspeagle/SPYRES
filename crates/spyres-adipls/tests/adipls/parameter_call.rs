@@ -100,7 +100,7 @@ fn test_srdist_parameter_call_standard_output_matches_mesa_astero_adipls_bytes()
     let cfg = spyres_adipls::parse_redistrb_pruned_in(ASTERO_ADIPLS_REDISTRB)
         .expect("parse");
     let mut got = String::new();
-    for w in spyres_adipls::srdist_parameter_call_records(&cfg, 6, 6)
+    for w in spyres_adipls::srdist_parameter_call_records(&cfg, 6, 6, 0)
         .expect("records")
     {
         assert_eq!(w.unit, 6);
@@ -114,7 +114,21 @@ fn test_srdist_parameter_call_standard_output_matches_mesa_astero_adipls_bytes()
 fn test_srdist_parameter_call_records_with_istdpr_9_is_an_explicit_error() {
     let cfg = spyres_adipls::parse_redistrb_pruned_in(ASTERO_ADIPLS_REDISTRB)
         .expect("parse");
-    assert!(spyres_adipls::srdist_parameter_call_records(&cfg, 6, 9).is_err());
+    assert!(
+        spyres_adipls::srdist_parameter_call_records(&cfg, 6, 9, 0).is_err()
+    );
+}
+
+/// The parameter call with `i_inout = 1` reaches `ofiles`
+/// (`srdist.c.d.f:202-210`), which MESA 26.4.1's standalone
+/// `redistrb.c.d.x` cannot run (#1693): an explicit error.
+#[test]
+fn test_srdist_parameter_call_with_i_inout_1_is_an_explicit_error() {
+    let cfg = spyres_adipls::parse_redistrb_pruned_in(ASTERO_ADIPLS_REDISTRB)
+        .expect("parse");
+    let err = spyres_adipls::srdist_parameter_call_records(&cfg, 6, 6, 1)
+        .expect_err("i_inout = 1");
+    assert!(err.to_string().contains("#1693"), "{err}");
 }
 
 /// The parameter call with `istdpr = 29` (`srdist.c.d.f:81-87`): `Change
@@ -136,7 +150,7 @@ fn test_srdist_parameter_call_with_istdpr_29_matches_mesa_libadipls_files() {
     units
         .open(6, "stdout.txt", UnitStatus::Unknown, UnitForm::Formatted)
         .expect("open");
-    spyres_adipls::srdist_parameter_call_with_units(&cfg, &mut units, 6, 29)
+    spyres_adipls::srdist_parameter_call_with_units(&cfg, &mut units, 6, 29, 0)
         .expect("parameter call");
     units.close(6).expect("close");
     units.close(29).expect("close");
