@@ -1038,15 +1038,16 @@ fn init_or_update_model_impl_inner(
         ready_for_relax(&mut model, extras)?;
         do_relax_mass_to_remove_h_env(&mut model, &job, extras)?;
     }
-    if job.relax_initial_mass {
+    do_job_factor_relaxes(&mut model, &job, restart, extras, &ready_for_relax)?;
+    if job.relax_initial_mass && !restart {
         ready_for_relax(&mut model, extras)?;
         do_relax_mass(&mut model, job.new_mass, job.lg_max_abs_mdot, extras)?;
     }
-    if job.relax_initial_mass_to_remove_h_env {
+    if job.relax_initial_mass_to_remove_h_env && !restart {
         ready_for_relax(&mut model, extras)?;
         do_relax_mass_to_remove_h_env(&mut model, &job, extras)?;
     }
-    if job.relax_mass_scale || job.relax_initial_mass_scale {
+    if job.relax_mass_scale || (job.relax_initial_mass_scale && !restart) {
         ready_for_relax(&mut model, extras)?;
         do_relax_mass_scale(
             &mut model,
@@ -1087,12 +1088,40 @@ fn init_or_update_model_impl_inner(
             extras,
         )?;
     }
-    if job.relax_r_center || job.relax_l_center {
-        return Err(StarError::InvalidInput(String::from(
-            "relax_R_center / relax_L_center (star_relax_R_center, \
-             star_relax_L_center; star/private/relax.f90:2490-2889) are not \
-             ported (#436)",
-        )));
+    // `relax_R_center`, `relax_v_center`, `relax_L_center`
+    // (`star/job/run_star_support.f90:2510-2532`).
+    if job.relax_r_center || (job.relax_initial_r_center && !restart) {
+        line1("relax_R_center", job.new_r_center);
+        ready_for_relax(&mut model, extras)?;
+        crate::init::relax_extra::do_relax_r_center(
+            &mut model,
+            job.new_r_center,
+            job.dlgr_per_step,
+            job.relax_r_center_dt,
+            extras,
+        )?;
+    }
+    if job.relax_v_center || (job.relax_initial_v_center && !restart) {
+        line1("relax_v_center", job.new_v_center);
+        ready_for_relax(&mut model, extras)?;
+        crate::init::relax_extra::do_relax_v_center(
+            &mut model,
+            job.new_v_center,
+            job.dv_per_step,
+            job.relax_v_center_dt,
+            extras,
+        )?;
+    }
+    if job.relax_l_center || (job.relax_initial_l_center && !restart) {
+        line1("relax_L_center", job.new_l_center);
+        ready_for_relax(&mut model, extras)?;
+        crate::init::relax_extra::do_relax_l_center(
+            &mut model,
+            job.new_l_center,
+            job.dlgl_per_step,
+            job.relax_l_center_dt,
+            extras,
+        )?;
     }
     if job.relax_tau_factor || (job.relax_initial_tau_factor && !restart) {
         ready_for_relax(&mut model, extras)?;
@@ -1114,10 +1143,45 @@ fn init_or_update_model_impl_inner(
             extras,
         )?;
     }
+    // `star/job/run_star_support.f90:2569-2585`.
+    if job.relax_mass_change || (job.relax_initial_mass_change && !restart) {
+        use spyres_kap::op_mono::fortran_write::a55;
+        // `write(*,2)`: `(a55,i12,...)`.
+        println!(
+            "{}{:>12}",
+            a55("relax_mass_change -- min steps"),
+            job.relax_mass_change_min_steps
+        );
+        line1(
+            "relax_mass_change -- max yrs dt",
+            job.relax_mass_change_max_yrs_dt,
+        );
+        line1(
+            "relax_mass_change -- initial_mass_change",
+            job.relax_mass_change_init_mdot,
+        );
+        line1(
+            "relax_mass_change -- final_mass_change",
+            job.relax_mass_change_final_mdot,
+        );
+        ready_for_relax(&mut model, extras)?;
+        let min_steps = i32::try_from(job.relax_mass_change_min_steps)
+            .map_err(|_| {
+                StarError::InvalidInput(String::from(
+                    "relax_mass_change_min_steps is not a default integer",
+                ))
+            })?;
+        crate::init::relax_extra::do_relax_mass_change(
+            &mut model,
+            min_steps,
+            job.relax_mass_change_init_mdot,
+            job.relax_mass_change_final_mdot,
+            job.relax_mass_change_max_yrs_dt,
+            extras,
+        )?;
+    }
     // `call do_remove_initial_surface(id, s, restart, ierr)` then
     // `call do_remove_surface(id, s, ierr)` (`star/job/run_star_support.f90:2587-2591`).
-    // `relax_mass_change` (`:2574-2585`), between the irradiation relax and
-    // these calls, is an unsupported control (`#147`).
     let surface_removed = do_remove_initial_surface(
         &mut model,
         &job,
@@ -1264,6 +1328,79 @@ fn init_or_update_model_impl_inner(
     }
 
     Ok(InitModelOutcome::Model(Box::new(model)))
+}
+
+/// `write(*,1) label, x`, format `(a55,99(1pd26.16))` (`include/formats:1`).
+fn line1(label: &str, x: f64) {
+    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+    println!("{}{}", a55(label), d26_16(x));
+}
+
+/// `relax_dxdt_nuc_factor`, `relax_eps_nuc_factor`, `relax_opacity_max` and
+/// `relax_max_surf_dq` with their `initial` forms, after
+/// `relax_mass_to_remove_H_env` (`star/job/run_star_support.f90:2435-2465`).
+fn do_job_factor_relaxes(
+    model: &mut StarModel,
+    job: &StarJobControls,
+    restart: bool,
+    extras: &mut dyn StarExtras,
+    ready_for_relax: &dyn Fn(
+        &mut StarModel,
+        &mut dyn StarExtras,
+    ) -> Result<(), StarError>,
+) -> Result<(), StarError> {
+    use crate::init::relax_extra::{
+        do_relax_dxdt_nuc_factor, do_relax_eps_nuc_factor,
+        do_relax_max_surf_dq, do_relax_opacity_max,
+    };
+    type Relax = fn(
+        &mut StarModel,
+        f64,
+        f64,
+        &mut dyn StarExtras,
+    ) -> Result<(), StarError>;
+    let steps: [(bool, &str, f64, f64, Relax); 4] = [
+        (
+            job.relax_dxdt_nuc_factor
+                || (job.relax_initial_dxdt_nuc_factor && !restart),
+            "relax_dxdt_nuc_factor",
+            job.new_dxdt_nuc_factor,
+            job.dxdt_nuc_factor_multiplier,
+            do_relax_dxdt_nuc_factor,
+        ),
+        (
+            job.relax_eps_nuc_factor
+                || (job.relax_initial_eps_nuc_factor && !restart),
+            "relax_eps_nuc_factor",
+            job.new_eps_nuc_factor,
+            job.eps_nuc_factor_multiplier,
+            do_relax_eps_nuc_factor,
+        ),
+        (
+            job.relax_opacity_max
+                || (job.relax_initial_opacity_max && !restart),
+            "relax_opacity_max",
+            job.new_opacity_max,
+            job.opacity_max_multiplier,
+            do_relax_opacity_max,
+        ),
+        (
+            job.relax_max_surf_dq
+                || (job.relax_initial_max_surf_dq && !restart),
+            "relax_max_surf_dq",
+            job.new_max_surf_dq,
+            job.max_surf_dq_multiplier,
+            do_relax_max_surf_dq,
+        ),
+    ];
+    for (on, label, new_value, multiplier, relax) in steps {
+        if on {
+            line1(label, new_value);
+            ready_for_relax(model, extras)?;
+            relax(model, new_value, multiplier, extras)?;
+        }
+    }
+    Ok(())
 }
 
 /// `star_uniform_xa_from_file(id, s% job% file_for_uniform_xa, ierr)`

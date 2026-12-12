@@ -1092,6 +1092,134 @@ pub struct StarJobControls {
     /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
     #[serde(default = "default_report_cell_for_xm")]
     pub report_cell_for_xm: f64,
+    /// `relax_dxdt_nuc_factor` (`star/defaults/star_job.defaults:1187`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_dxdt_nuc_factor: bool,
+    /// `relax_initial_dxdt_nuc_factor` (`star/defaults/star_job.defaults:1188`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_initial_dxdt_nuc_factor: bool,
+    /// `new_dxdt_nuc_factor` (`star/defaults/star_job.defaults:1189`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub new_dxdt_nuc_factor: f64,
+    /// `dxdt_nuc_factor_multiplier` (`star/defaults/star_job.defaults:1190`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub dxdt_nuc_factor_multiplier: f64,
+    /// `relax_eps_nuc_factor` (`star/defaults/star_job.defaults:1208`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_eps_nuc_factor: bool,
+    /// `relax_initial_eps_nuc_factor` (`star/defaults/star_job.defaults:1209`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_initial_eps_nuc_factor: bool,
+    /// `new_eps_nuc_factor` (`star/defaults/star_job.defaults:1210`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub new_eps_nuc_factor: f64,
+    /// `eps_nuc_factor_multiplier` (`star/defaults/star_job.defaults:1211`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub eps_nuc_factor_multiplier: f64,
+    /// `relax_opacity_max` (`star/defaults/star_job.defaults:1229`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_opacity_max: bool,
+    /// `relax_initial_opacity_max` (`star/defaults/star_job.defaults:1230`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_initial_opacity_max: bool,
+    /// `new_opacity_max` (`star/defaults/star_job.defaults:1231`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub new_opacity_max: f64,
+    /// `opacity_max_multiplier` (`star/defaults/star_job.defaults:1232`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub opacity_max_multiplier: f64,
+    /// `relax_max_surf_dq` (`star/defaults/star_job.defaults:1250`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_max_surf_dq: bool,
+    /// `relax_initial_max_surf_dq` (`star/defaults/star_job.defaults:1251`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_initial_max_surf_dq: bool,
+    /// `new_max_surf_dq` (`star/defaults/star_job.defaults:1252`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub new_max_surf_dq: f64,
+    /// `max_surf_dq_multiplier` (`star/defaults/star_job.defaults:1253`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub max_surf_dq_multiplier: f64,
+    /// `relax_mass_change` (`star/defaults/star_job.defaults:1403`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_mass_change: bool,
+    /// `relax_initial_mass_change` (`star/defaults/star_job.defaults:1404`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_initial_mass_change: bool,
+    /// `relax_mass_change_min_steps` (`star/defaults/star_job.defaults:1405`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default = "default_relax_mass_change_min_steps")]
+    pub relax_mass_change_min_steps: i64,
+    /// `relax_mass_change_max_yrs_dt` (`star/defaults/star_job.defaults:1406`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default = "default_relax_mass_change_max_yrs_dt")]
+    pub relax_mass_change_max_yrs_dt: f64,
+    /// `relax_mass_change_init_mdot` (`star/defaults/star_job.defaults:1407`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_mass_change_init_mdot: f64,
+    /// `relax_mass_change_final_mdot` (`star/defaults/star_job.defaults:1408`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_mass_change_final_mdot: f64,
+    /// `relax_initial_R_center` (`star/defaults/star_job.defaults:1918`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_initial_r_center: bool,
+    /// `dlgR_per_step` (`star/defaults/star_job.defaults:1920`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default = "default_dlgr_per_step")]
+    pub dlgr_per_step: f64,
+    /// `relax_R_center_dt` (`star/defaults/star_job.defaults:1921`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default = "default_relax_r_center_dt")]
+    pub relax_r_center_dt: f64,
+    /// `relax_v_center` (`star/defaults/star_job.defaults:1962`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_v_center: bool,
+    /// `relax_initial_v_center` (`star/defaults/star_job.defaults:1963`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_initial_v_center: bool,
+    /// `dv_per_step` (`star/defaults/star_job.defaults:1965`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub dv_per_step: f64,
+    /// `relax_v_center_dt` (`star/defaults/star_job.defaults:1966`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_v_center_dt: f64,
+    /// `relax_initial_L_center` (`star/defaults/star_job.defaults:1998`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default)]
+    pub relax_initial_l_center: bool,
+    /// `dlgL_per_step` (`star/defaults/star_job.defaults:2000`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default = "default_dlgl_per_step")]
+    pub dlgl_per_step: f64,
+    /// `relax_L_center_dt` (`star/defaults/star_job.defaults:2001`; read by
+    /// the relax actions of `do_star_job_controls_after`, `star/job/run_star_support.f90:2435-2584`).
+    #[serde(default = "default_relax_l_center_dt")]
+    pub relax_l_center_dt: f64,
     /// `min_q_for_remove_surface_by_v_surf_div_v_escape` (`star/defaults/star_job.defaults:2237-2301`; read by
     /// `do_remove_initial_surface` / `do_remove_surface`,
     /// `star/job/run_star_support.f90:3333-3564`).
@@ -1509,6 +1637,38 @@ impl Default for StarJobControls {
             center_ye_limit_for_v_flag: 0.45,
             report_mass_not_fe56: false,
             report_cell_for_xm: -1.0,
+            relax_dxdt_nuc_factor: false,
+            relax_initial_dxdt_nuc_factor: false,
+            new_dxdt_nuc_factor: 0.0,
+            dxdt_nuc_factor_multiplier: 0.0,
+            relax_eps_nuc_factor: false,
+            relax_initial_eps_nuc_factor: false,
+            new_eps_nuc_factor: 0.0,
+            eps_nuc_factor_multiplier: 0.0,
+            relax_opacity_max: false,
+            relax_initial_opacity_max: false,
+            new_opacity_max: 0.0,
+            opacity_max_multiplier: 0.0,
+            relax_max_surf_dq: false,
+            relax_initial_max_surf_dq: false,
+            new_max_surf_dq: 0.0,
+            max_surf_dq_multiplier: 0.0,
+            relax_mass_change: false,
+            relax_initial_mass_change: false,
+            relax_mass_change_min_steps: 10,
+            relax_mass_change_max_yrs_dt: 10.0,
+            relax_mass_change_init_mdot: 0.0,
+            relax_mass_change_final_mdot: 0.0,
+            relax_initial_r_center: false,
+            dlgr_per_step: 3e-3,
+            relax_r_center_dt: 3.1558149984e1,
+            relax_v_center: false,
+            relax_initial_v_center: false,
+            dv_per_step: 0.0,
+            relax_v_center_dt: 0.0,
+            relax_initial_l_center: false,
+            dlgl_per_step: 5e-2,
+            relax_l_center_dt: 3.1558149984e1,
             min_q_for_remove_surface_by_v_surf_div_v_escape: 0.0,
             max_q_for_remove_surface_by_v_surf_div_v_escape: 1.0,
             remove_surface_at_cell_k: 0,
@@ -1637,4 +1797,28 @@ fn default_center_ye_limit_for_v_flag() -> f64 {
 
 fn default_report_cell_for_xm() -> f64 {
     -1.0
+}
+
+fn default_relax_mass_change_min_steps() -> i64 {
+    10
+}
+
+fn default_relax_mass_change_max_yrs_dt() -> f64 {
+    10.0
+}
+
+fn default_dlgr_per_step() -> f64 {
+    3e-3
+}
+
+fn default_relax_r_center_dt() -> f64 {
+    3.1558149984e1
+}
+
+fn default_dlgl_per_step() -> f64 {
+    5e-2
+}
+
+fn default_relax_l_center_dt() -> f64 {
+    3.1558149984e1
 }
