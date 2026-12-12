@@ -111,6 +111,13 @@ fn opt_real(r: &Record, name: &str) -> Result<Option<f64>, String> {
     }
 }
 
+fn real(r: &Record, name: &str) -> Result<f64, String> {
+    match r.value(name) {
+        Some(Value::Real(x)) => Ok(*x),
+        other => Err(format!("{name}: expected a real, found {other:?}")),
+    }
+}
+
 fn logical(r: &Record, name: &str) -> Result<bool, String> {
     match r.value(name) {
         Some(Value::Logical(b)) => Ok(*b),
@@ -209,6 +216,72 @@ fn flags_from_indices(m: &mut StarModel, r: &Record) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// A binding of one of `star_bcyclic`'s dense block routines, which read
+/// only their arguments.
+const fn dense(call: Call) -> Binding {
+    Binding {
+        cells: Cells::Single,
+        record_inputs: &[],
+        call,
+    }
+}
+
+/// `nvar` of a dense block call, refusing the `use_DGESVX_in_bcyclic`
+/// branch: its per-block Rust functions (`factor_with_dgesvx`,
+/// `solve_with_dgesvx`, `solve1_with_dgesvx` in spyres-mtx `bcyclic.rs`)
+/// are private.
+fn dense_nvar(r: &Record) -> Result<usize, String> {
+    if logical(r, "use_DGESVX_in_bcyclic")? {
+        return Err("use_DGESVX_in_bcyclic: per-block DGESVX functions are \
+                    private in spyres-mtx"
+            .into());
+    }
+    usize::try_from(int(r, "arg_nvar")?).map_err(|e| e.to_string())
+}
+
+/// The leading `(n, n)` block of MESA's column-major matrix argument
+/// `name`, row-major as spyres-mtx `dense.rs` stores it.
+fn block_in(r: &Record, name: &str, n: usize) -> Result<Vec<f64>, String> {
+    let mesa = vec_arg(r, name)?;
+    if mesa.len() != n * n {
+        return Err(format!("{name}: {} entries for nvar {n}", mesa.len()));
+    }
+    let mut a = vec![0.0; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            a[i * n + j] = mesa[i + j * n];
+        }
+    }
+    Ok(a)
+}
+
+/// A row-major `(n, n)` block as MESA's column-major argument.
+fn block_out(a: &[f64], n: usize) -> Value {
+    let mut mesa = vec![0.0; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            mesa[i + j * n] = a[i * n + j];
+        }
+    }
+    Value::Vec(mesa)
+}
+
+/// MESA's 1-based `ipivot` argument as 0-based row indices.
+fn pivots_in(r: &Record, n: usize) -> Result<Vec<usize>, String> {
+    match r.value("arg_ipivot") {
+        Some(Value::IntVec(v)) if v.len() == n => v
+            .iter()
+            .map(|&p| usize::try_from(p - 1).map_err(|_| format!("ipivot {p}")))
+            .collect(),
+        other => Err(format!("arg_ipivot: expected {n} integers, {other:?}")),
+    }
+}
+
+/// 0-based pivot rows as MESA's 1-based `ipivot`.
+fn pivots_out(ipiv: &[usize]) -> Value {
+    Value::IntVec(ipiv.iter().map(|&p| mesa_int(p + 1)).collect())
 }
 
 /// Side of MESA's square `(n, n)` block slice of a record entry.
@@ -335,12 +408,7 @@ fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
     *m.eps_grav_ad
         .get_mut(k)
         .ok_or("eps_grav_ad shorter than nz")? = ad;
-    if let Some(c) = comp {
-        *m.aux
-            .eps_grav_composition_term
-            .get_mut(k)
-            .ok_or("eps_grav_composition_term shorter than nz")? = c;
-    }
+    set_composition_term(m, k, comp)?;
     if let Some(d) = m.aux.d_eps_grav_dx.get_mut(k * species..(k + 1) * species)
     {
         d.fill(0.0);
@@ -348,6 +416,23 @@ fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
     let dt = m.dt;
     fill_d_eps_grav_dx_cell(m, k, used_std, inc_comp, dt);
     m.eps_grav_ad[k] = m.controls.eps_grav_factor * m.eps_grav_ad[k];
+    Ok(())
+}
+
+/// Stores the composition term `do_std_eps_grav` evaluated in
+/// `s% eps_grav_composition_term(k)` (`eps_grav.f90:374`), as
+/// [`eps_grav_cell`] does; `None` leaves the cell alone.
+fn set_composition_term(
+    m: &mut StarModel,
+    k: usize,
+    comp: Option<f64>,
+) -> Result<(), String> {
+    if let Some(c) = comp {
+        *m.aux
+            .eps_grav_composition_term
+            .get_mut(k)
+            .ok_or("eps_grav_composition_term shorter than nz")? = c;
+    }
     Ok(())
 }
 
@@ -580,13 +665,23 @@ fn do1_mlt_2(
 }
 
 /// `calc_Ptot_ad_tw(s, k, skip_Peos, skip_mlt_Pturb, Ptot_ad, d_Ptot_dxa,
-/// ierr)`, which has two live counterparts (neither returns `d_Ptot_dxa`):
-/// with `skip_mlt_Pturb = .true.` the momentum equation's
-/// `hydro/momentum.rs::calc_ptot_ad_tw`; with `skip_mlt_Pturb = .false.`
-/// under `u_flag` the Riemann solver's `hydro/riemann_ad.rs::calc_ptot_cell_ad`
-/// (`hydro_riemann.f90:218,353,355`; the recorded `k` is the cell passed,
-/// so no `m1` shift). `skip_Peos = .true.` and the energy equation's
-/// `skip_mlt_Pturb = .false.` call (`hydro_energy.f90:865`) are not bound.
+/// ierr)` has three live counterparts, told apart by the arguments the
+/// callers pass (only the energy equation's returns `d_Ptot_dxa`; for the
+/// other two it comes from `hydro/momentum.rs::d_ptot_dxa`):
+/// - `skip_mlt_Pturb = .true.`, `skip_Peos = .false.`: the momentum
+///   equation's `get_dPtot_face_info` (`hydro_momentum.f90:485,491`),
+///   `hydro/momentum.rs::calc_ptot_ad_tw`;
+/// - `skip_mlt_Pturb = .false.` under `u_flag`: the Riemann solver
+///   (`hydro_riemann.f90:218,353,355`), `hydro/riemann_ad.rs::
+///   calc_ptot_cell_ad` (the recorded `k` is the cell passed, so no `m1`
+///   shift);
+/// - otherwise the energy equation's `eval_simple_PdV_work`
+///   (`hydro_energy.f90:865`; the only caller with `skip_Peos = .true.`),
+///   `hydro/work.rs::eval_simple_pdv_p_tot_ad`, which includes the MLT
+///   turbulent pressure under the caller's own `include_mlt_Pturb` test.
+///
+/// The energy equation also passes (`.false.`, `.true.`) when it leaves out
+/// the turbulent pressure; those calls go to the momentum counterpart.
 fn calc_ptot(
     m: &mut StarModel,
     k: usize,
@@ -594,30 +689,37 @@ fn calc_ptot(
 ) -> Result<Outputs, String> {
     let skip_peos = logical(r, "arg_skip_peos")?;
     let skip_pturb = logical(r, "arg_skip_mlt_pturb")?;
-    let x = match (skip_peos, skip_pturb, m.controls.u_flag) {
-        (false, true, _) => {
+    let (x, d_dxa) = match (skip_peos, skip_pturb, m.controls.u_flag) {
+        (false, true, _) => (
             spyres_star::hydro::momentum::calc_ptot_ad_tw(m, k, false)
-                .map_err(|e| e.to_string())?
-        }
-        (false, false, true) => {
+                .map_err(|e| e.to_string())?,
+            None,
+        ),
+        (false, false, true) => (
             spyres_star::hydro::riemann_ad::calc_ptot_cell_ad(
                 m, k, false, false,
             )
-            .map_err(|e| e.to_string())?
-        }
+            .map_err(|e| e.to_string())?,
+            None,
+        ),
         _ => {
-            return Err(format!(
-                "no counterpart for skip_Peos={skip_peos}, \
-                 skip_mlt_Pturb={skip_pturb} without u_flag"
-            ))
+            let (ptot, dxa) =
+                spyres_star::hydro::work::eval_simple_pdv_p_tot_ad(
+                    m, k, skip_peos,
+                )
+                .map_err(|e| e.to_string())?;
+            (ptot, Some(dxa))
         }
     };
     // `d_Ptot_dxa(j)` (star_utils.f90:3404-3407); MESA's dummy has
     // `species` entries.
-    let d_dxa = (0..m.species)
-        .map(|j| spyres_star::hydro::momentum::d_ptot_dxa(m, k, j))
-        .collect::<Result<Vec<f64>, _>>()
-        .map_err(|e| e.to_string())?;
+    let d_dxa = match d_dxa {
+        Some(dxa) => dxa,
+        None => (0..m.species)
+            .map(|j| spyres_star::hydro::momentum::d_ptot_dxa(m, k, j))
+            .collect::<Result<Vec<f64>, _>>()
+            .map_err(|e| e.to_string())?,
+    };
     Ok(vec![("ptot_ad", ad(&x)), ("d_ptot_dxa", Value::Vec(d_dxa))])
 }
 
@@ -672,6 +774,12 @@ pub fn excluded(fam: &str, name: &str) -> Option<&'static str> {
         .map(|(_, _, why)| *why)
 }
 
+/// `using_velocity_time_centering` as hydro/energy.rs passes it to the work
+/// functions (`vel_tc`).
+fn vel_tc(m: &StarModel) -> bool {
+    m.controls.using_velocity_time_centering && m.dt > 0.0
+}
+
 /// Binding of family `fam` (`DO_EOS_FOR_CELL`, ...).
 #[must_use]
 #[allow(clippy::too_many_lines)]
@@ -697,6 +805,47 @@ pub fn get(fam: &str) -> Option<Binding> {
         "DO_EOS_FOR_CELL" => model(do_eos_for_cell),
         // routine_map: store_eos_for_cell -> micro.rs::store_eos_for_cell
         "STORE_EOS_FOR_CELL" => model(store_eos),
+        // routine_map: dense_factor -> spyres-mtx dense.rs dgetrf, the
+        // per-block factor of bcyclic_factor (normalize_odd_matrix and the
+        // row-1 factor), star_bcyclic.f90:592-683.
+        "DENSE_FACTOR" => Some(dense(|_, _, r| {
+            let n = dense_nvar(r)?;
+            let mut a = block_in(r, "arg_mtxf", n)?;
+            let mut ipiv = vec![0usize; n];
+            spyres_mtx::dense::dgetrf(n, &mut a, &mut ipiv)
+                .map_err(|e| e.to_string())?;
+            Ok(vec![
+                ("mtxf", block_out(&a, n)),
+                ("ipivot", pivots_out(&ipiv)),
+            ])
+        })),
+        // routine_map: dense_solve -> spyres-mtx dense.rs dgetrs_multi, the
+        // per-block L and U solves of normalize_odd_matrix
+        // (star_bcyclic.f90:822-896; its columns are dense_solve1 calls).
+        "DENSE_SOLVE" => Some(dense(|_, _, r| {
+            let n = dense_nvar(r)?;
+            let lu = block_in(r, "arg_mtxf", n)?;
+            let ipiv = pivots_in(r, n)?;
+            let mut x = block_in(r, "arg_x_mtx", n)?;
+            spyres_mtx::dense::dgetrs_multi(n, n, &lu, &ipiv, &mut x)
+                .map_err(|e| e.to_string())?;
+            Ok(vec![("x_mtx", block_out(&x, n))])
+        })),
+        // routine_map: dense_solve1 -> spyres-mtx dense.rs dgetrs, the
+        // per-block right-hand-side solves of bcyclic_solve
+        // (star_bcyclic.f90:899-970).
+        "DENSE_SOLVE1" => Some(dense(|_, _, r| {
+            let n = dense_nvar(r)?;
+            let lu = block_in(r, "arg_mtxf", n)?;
+            let ipiv = pivots_in(r, n)?;
+            // The root solve passes the whole solution vector
+            // (star_bcyclic.f90:768); only its first block is solved.
+            let mut x = vec_arg(r, "arg_x_vec")?.to_vec();
+            let head = x.get_mut(..n).ok_or("arg_x_vec shorter than nvar")?;
+            spyres_mtx::dense::dgetrs(n, &lu, &ipiv, head)
+                .map_err(|e| e.to_string())?;
+            Ok(vec![("x_vec", Value::Vec(x))])
+        })),
         // No per-cell counterpart: do1_neu_kap's neutrino half is the sweep
         // micro.rs::do_neu (do_neu_inner), run on a one-cell model.
         "DO_NEU_FOR_CELL" => Some(Binding {
@@ -799,6 +948,140 @@ pub fn get(fam: &str) -> Option<Binding> {
         }),
         // routine_map: do1_radius_eqn -> hydro/momentum.rs; live as above.
         "DO1_RADIUS_EQN" => henyey(do1_radius_eqn),
+        // routine_map: get_face_weights -> mesh.rs StarModel::get_face_weights
+        // (live in momentum, MLT, TDC and Riemann code).
+        "GET_FACE_WEIGHTS" => model(|m, k, _| {
+            let (alfa, beta) = m.get_face_weights(k);
+            Ok(vec![
+                ("alfa", Value::Real(alfa)),
+                ("beta", Value::Real(beta)),
+            ])
+        }),
+        // routine_map: adjust_gradT_fraction -> mix/mix_info.rs; live from
+        // hydro/vars.rs do1_mlt_2 (set_mlt_vars).
+        "ADJUST_GRADT_FRACTION" => model(|m, k, r| {
+            let f = real(r, "arg_f")?;
+            spyres_star::mix::mix_info::adjust_gradt_fraction(m, k, f)
+                .map_err(|e| e.to_string())?;
+            Ok(Vec::new())
+        }),
+        // routine_map: adjust_gradT_excess -> mix/mix_info.rs; live from
+        // adjust_gradt_fraction.
+        "ADJUST_GRADT_EXCESS" => model(|m, k, _| {
+            spyres_star::mix::mix_info::adjust_gradt_excess(m, k)
+                .map_err(|e| e.to_string())?;
+            Ok(Vec::new())
+        }),
+        // routine_map: eval1_A_times_v_face_ad -> hydro/work.rs
+        // eval1_a_times_v_face_v_flag_ad, live from eval1_work_v_flag_ad
+        // with vel_tc as hydro/energy.rs sets it.
+        "EVAL1_A_TIMES_V_FACE_AD" => model(|m, k, _| {
+            let x =
+                hydro::work::eval1_a_times_v_face_v_flag_ad(m, k, vel_tc(m));
+            Ok(vec![("a_times_v_face_ad", ad(&x))])
+        }),
+        // routine_map: eval1_work -> hydro/work.rs eval1_work_v_flag_ad,
+        // live from eval_v_flag_dwork_dm_ad, and for u_flag
+        // hydro/riemann_eqns.rs eval1_work_u_flag_ad. The surface and centre work
+        // (work_outward_at_surface, work_inward_at_center) are stored by
+        // hydro/energy.rs and evolve/support.rs, not here.
+        "EVAL1_WORK" => model(|m, k, r| {
+            if m.controls.u_flag {
+                // The u_flag branch (P_face_ad, hydro_energy.f90:675-678)
+                // has its own live counterpart. Its composition partials
+                // are Av_face*0 upstream and have no Rust counterpart.
+                let w = hydro::riemann_eqns::eval1_work_u_flag_ad(m, k);
+                return Ok(vec![
+                    ("work_ad", ad(&w)),
+                    ("work", Value::Real(w.val)),
+                ]);
+            }
+            let skip_p = logical(r, "arg_skip_peos")?;
+            let (w, d_cell, d_above) =
+                hydro::work::eval1_work_v_flag_ad(m, k, skip_p, vel_tc(m))
+                    .map_err(|e| e.to_string())?;
+            Ok(vec![
+                ("work_ad", ad(&w)),
+                ("work", Value::Real(w.val)),
+                ("d_work_dxa00", Value::Vec(d_cell)),
+                ("d_work_dxam1", Value::Vec(d_above)),
+            ])
+        }),
+        // routine_map: get_eos -> micro.rs EosZoneContext::eval_cell, live in
+        // do_eos and the eps_grav composition term. dres_dxa is MESA's
+        // (num_eos_d_dxa_results, species) array in column-major order.
+        "GET_EOS" => model(|m, k, r| {
+            use spyres_star::micro::micro::EosZoneContext;
+            let ctx =
+                EosZoneContext::new(&m.chem_id).map_err(|e| e.to_string())?;
+            let out = ctx
+                .eval_cell(
+                    k,
+                    vec_arg(r, "arg_xa")?,
+                    real(r, "arg_rho")?,
+                    real(r, "arg_logrho")?,
+                    real(r, "arg_t")?,
+                    real(r, "arg_logt")?,
+                    &m.eos_config,
+                )
+                .map_err(|e| e.to_string())?;
+            let dxa: Vec<f64> = out.d_dxa.iter().flatten().copied().collect();
+            Ok(vec![
+                ("res", Value::Vec(out.res.to_vec())),
+                ("dres_dlnrho", Value::Vec(out.d_dlnd.to_vec())),
+                ("dres_dlnt", Value::Vec(out.d_dln_t.to_vec())),
+                ("dres_dxa", Value::Vec(dxa)),
+            ])
+        }),
+        // routine_map: eval_eps_grav_composition -> hydro/eps_grav.rs
+        // eval_eps_grav_composition_term, live from the standard eps_grav
+        // cell evaluation (eval_eps_grav_std_cell_with_ctx). Upstream also
+        // stores d_eps_grav_dx(:, k) here (eps_grav.f90:302-305); the live
+        // store is the sweep's fill_d_eps_grav_dx_cell, run after the call.
+        "EVAL_EPS_GRAV_COMPOSITION" => model(|m, k, _| {
+            use spyres_star::micro::micro::EosZoneContext;
+            let ctx =
+                EosZoneContext::new(&m.chem_id).map_err(|e| e.to_string())?;
+            let x = hydro::eps_grav::eval_eps_grav_composition_term(m, k, &ctx)
+                .map_err(|e| e.to_string())?;
+            let dt = m.dt;
+            hydro::eps_grav::fill_d_eps_grav_dx_cell(m, k, true, true, dt);
+            // The value is also stored in s% eps_grav_composition_term(k)
+            // (eps_grav.f90:374).
+            set_composition_term(m, k, Some(x.val))?;
+            Ok(vec![("arg_eps_grav_composition_term", ad(&x))])
+        }),
+        // routine_map: do_std_eps_grav -> hydro/eps_grav.rs
+        // eval_eps_grav_std_cell (live through eval_eps_grav_cell), then the
+        // sweep's d_eps_grav_dx store for the composition term.
+        "DO_STD_EPS_GRAV" => model(|m, k, _| {
+            let (x, comp) =
+                hydro::eps_grav::eval_eps_grav_std_cell_with_ctx(m, k, None)
+                    .map_err(|e| e.to_string())?;
+            set_composition_term(m, k, comp)?;
+            let (inc, dt) = (m.controls.include_composition_in_eps_grav, m.dt);
+            hydro::eps_grav::fill_d_eps_grav_dx_cell(m, k, true, inc, dt);
+            Ok(vec![("eps_grav", ad(&x))])
+        }),
+        // routine_map: eval1_eps_grav_and_partials -> hydro/eps_grav.rs
+        // eval_eps_grav_cell (the sweep's per-cell evaluation, before
+        // eps_grav_factor), then the sweep's d_eps_grav_dx store.
+        "EVAL1_EPS_GRAV_AND_PARTIALS" => model(|m, k, _| {
+            let c = &m.controls;
+            let (on, off) = (
+                c.gamma_ln_s_eps_grav_full_on,
+                c.gamma_ln_s_eps_grav_full_off,
+            );
+            let (x, used_std, comp) =
+                hydro::eps_grav::eval_eps_grav_cell_terms(m, k, on, off, None)
+                    .map_err(|e| e.to_string())?;
+            set_composition_term(m, k, comp)?;
+            let inc =
+                m.controls.include_composition_in_eps_grav && m.species > 0;
+            let dt = m.dt;
+            hydro::eps_grav::fill_d_eps_grav_dx_cell(m, k, used_std, inc, dt);
+            Ok(vec![("eps_grav", ad(&x))])
+        }),
         // routine_map: do1_Riemann_momentum_eqn -> hydro/riemann_eqns.rs
         // try_do1_riemann_momentum_eqn; live as above (u_flag).
         "DO1_RIEMANN_MOMENTUM_EQN" => henyey(do1_riemann_momentum_eqn),

@@ -10,6 +10,7 @@ description = "Replays per-cell MESA 26.4.1 star routines from captured star sta
 [dependencies]
 spyres-const = { path = "../spyres-const" }
 spyres-eos = { path = "../spyres-eos" }
+spyres-mtx = { path = "../spyres-mtx" }
 spyres-replay = { path = "../spyres-replay" }
 spyres-star = { path = "../spyres-star" }
 spyres-turb = { path = "../spyres-turb" }

@@ -360,7 +360,7 @@ pub fn eval_v_flag_dwork_dm_ad(
 ///
 /// # Errors
 /// As [`crate::state::star_utils_ptot::calc_ptot_ad_tw`].
-pub(crate) fn eval_simple_pdv_p_tot_ad(
+pub fn eval_simple_pdv_p_tot_ad(
     model: &StarModel,
     k: usize,
     skip_peos: bool,
