@@ -100,6 +100,7 @@ fn test_eval_star_intrinsic_wind_cgs_eccentric_matches_tout_enhancement() {
     )
     .expect("ZAMS");
     spyres_star::io::report::set_phot_info(&mut star);
+    super::seed_start_of_step_winds(&mut star);
     let r_phot_cm =
         crate::system::jdot::star_photosphere_radius_cm(&star).expect("r_phot");
     let rl_cm = 4.0 * r_phot_cm;
