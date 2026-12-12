@@ -30,18 +30,37 @@ class CepheidBlueLoopStarExtras:
     """
 
     upstream_routines: ClassVar[dict[str, str]] = {
-        "alloc_extra_info": "restart",
+        "alloc_extra_info": "extra_iwork",
         "extras_check_model": "extras_check_model",
         "extras_finish_step": "extras_finish_step",
         "extras_startup": "extras_startup",
-        "move_extra_info": "restart",
-        "store_extra_info": "restart",
+        "move_extra_info": "extras_finish_step",
+        "store_extra_info": "extras_finish_step",
         "unpack_extra_info": "restart",
     }
 
     def __init__(self) -> None:
         self._have_crossed_red_edge = False
         self._have_crossed_blue_edge = False
+        # `s% extra_iwork(1:2)` as `store_extra_info` last left it; `None`
+        # before the first store (the allocated integers are unset).
+        self._stored_iwork: list[int] | None = None
+
+    def extra_iwork(self, _state: dict[str, Any]) -> list[int]:
+        """`s% extra_iwork`, which `alloc_extra_info` sizes to the two
+        flags (`:226-230, 247-277`) and `output_star_photo` writes
+        (`star/private/photo_out.f90:127-130`).
+
+        Raises:
+            RuntimeError: If a photo is written before the first
+                `store_extra_info`, when upstream's integers are unset.
+        """
+        if self._stored_iwork is None:
+            raise RuntimeError(
+                "5M_cepheid_blue_loop: s% extra_iwork read before "
+                "store_extra_info set it (run_star_extras.f90:214)"
+            )
+        return list(self._stored_iwork)
 
     def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
         """Reset crossing flags or fail loudly on photo restart (`:57-73`)."""
@@ -89,7 +108,12 @@ class CepheidBlueLoopStarExtras:
         return "keep_going"
 
     def extras_finish_step(self, _state: dict[str, Any]) -> str:
-        """Keep going after step acceptance (`:206-215`)."""
+        """`store_extra_info` (`:214`): `move_flg` stores each flag as 1 or
+        0 (`:258-259, 305-316`); then keep going."""
+        self._stored_iwork = [
+            1 if self._have_crossed_red_edge else 0,
+            1 if self._have_crossed_blue_edge else 0,
+        ]
         return "keep_going"
 
 

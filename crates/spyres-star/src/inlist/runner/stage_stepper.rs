@@ -680,6 +680,7 @@ impl<'a> StageStepper<'a> {
                 // (`star/private/photo_out.f90:168`).
                 self.photo_ctx.other_photo_records =
                     extras.other_photo_write(model)?;
+                self.photo_ctx.extra_info = extras.extra_info(model)?;
                 write_photo_to_case_dir(
                     model,
                     &self.bundle.case_dir,
@@ -811,6 +812,7 @@ impl<'a> StageStepper<'a> {
                 // `star/private/photo_out.f90:168`.
                 self.photo_ctx.other_photo_records =
                     extras.other_photo_write(model)?;
+                self.photo_ctx.extra_info = extras.extra_info(model)?;
                 write_photo_to_case_dir(
                     model,
                     &case_dir,
@@ -975,6 +977,7 @@ impl<'a> StageStepper<'a> {
                 // `star/private/photo_out.f90:168`.
                 self.photo_ctx.other_photo_records =
                     extras.other_photo_write(model)?;
+                self.photo_ctx.extra_info = extras.extra_info(model)?;
                 write_photo_to_case_dir(
                     model,
                     &bundle.case_dir,

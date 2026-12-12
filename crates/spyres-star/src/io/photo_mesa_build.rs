@@ -204,7 +204,7 @@ pub struct PhotoHistoryInfo {
 /// Photo words that come from the run's output bookkeeping rather than the
 /// model: the filename fields, `most_recent_photo_name` and the history
 /// part.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct MesaPhotoContext {
     /// `model_controls_filename, model_data_filename,
     /// most_recent_profile_filename, most_recent_controls_filename,
@@ -218,6 +218,9 @@ pub struct MesaPhotoContext {
     /// Bodies of the records `other_photo_write` writes
     /// (`star/private/photo_out.f90:166-168`), from the run's extras.
     pub other_photo_records: Vec<Vec<u8>>,
+    /// `s% extra_iwork` and `s% extra_work` (`photo_out.f90:127-134`), from
+    /// the run's extras.
+    pub extra_info: (Vec<i32>, Vec<f64>),
 }
 
 /// The `&controls` string `key` as the run's inlists left it, or `default`
@@ -660,8 +663,8 @@ impl MesaStarPhoto {
             rand_j97,
             rand_u,
             rand_c_cd_cm,
-            extra_iwork: Vec::new(),
-            extra_work: Vec::new(),
+            extra_iwork: ctx.extra_info.0.clone(),
+            extra_work: ctx.extra_info.1.clone(),
             ixtra: vec![0; STAR_NUM_XTRA_VALS],
             xtra: vec![0.0; STAR_NUM_XTRA_VALS],
             lxtra: vec![false; STAR_NUM_XTRA_VALS],

@@ -673,6 +673,25 @@ impl StarExtras for PyStarExtrasAdapter {
         )
     }
 
+    fn extra_info(
+        &self,
+        model: &StarModel,
+    ) -> Result<(Vec<i32>, Vec<f64>), StarError> {
+        let ints = self.call_star_snapshot_extract(
+            self.has_extra_iwork,
+            "extra_iwork",
+            model,
+            |res| res.extract::<Vec<i32>>(),
+        )?;
+        let dbls = self.call_star_snapshot_extract(
+            self.has_extra_work,
+            "extra_work",
+            model,
+            |res| res.extract::<Vec<f64>>(),
+        )?;
+        Ok((ints, dbls))
+    }
+
     fn other_photo_write(
         &self,
         model: &StarModel,

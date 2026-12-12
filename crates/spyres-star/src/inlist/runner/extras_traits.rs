@@ -334,6 +334,16 @@ pub trait StarExtras {
     fn other_photo_write(&self, _m: &StarModel) -> Result<Vec<Vec<u8>>, StarError> {
         Ok(Vec::new())
     }
+    /// `s% extra_iwork(1:len_extra_iwork)` and `s% extra_work(1:len_extra_work)`
+    /// as the run's extras last stored them (`star_alloc_extras`,
+    /// `star/private/alloc.f90:100-120`); `output_star_photo` writes them
+    /// (`star/private/photo_out.f90:127-134`). The default stores none.
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if the hook fails.
+    fn extra_info(&self, _m: &StarModel) -> Result<(Vec<i32>, Vec<f64>), StarError> {
+        Ok((Vec::new(), Vec::new()))
+    }
     /// Receives the staged temporary case directory path before stage execution
     /// so caller-supplied extras write auxiliary outputs inside the staged copy.
     fn set_staged_case_dir(&mut self, _case_dir: &Path) {}

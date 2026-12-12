@@ -391,3 +391,18 @@ def test_other_photo_write_writes_upstream_record_sizes(
     state = {"x_integer_ctrl": [part]}
     records = getattr(mod, cls)().other_photo_write(state)
     assert [len(r) for r in records] == sizes
+
+
+def test_cepheid_extra_iwork_holds_the_flags_finish_step_stored() -> None:
+    """`store_extra_info` at the end of `extras_finish_step` writes the two
+    crossing flags as 1 or 0; before it, the integers are unset."""
+    mod = importlib.import_module("tests.case_extras.star_burn_flame")
+    handler = mod.CepheidBlueLoopStarExtras()
+    with pytest.raises(RuntimeError):
+        handler.extra_iwork({})
+    handler.extras_finish_step({})
+    assert handler.extra_iwork({}) == [0, 0]
+    handler._have_crossed_red_edge = True
+    assert handler.extra_iwork({}) == [0, 0]
+    handler.extras_finish_step({})
+    assert handler.extra_iwork({}) == [1, 0]

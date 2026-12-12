@@ -391,6 +391,7 @@ pub fn read_star_photo(
         history,
         // A photo with hook records is refused above (#1722).
         other_photo_records: Vec::new(),
+        extra_info: (Vec::new(), Vec::new()),
     };
     Ok((m, ctx))
 }

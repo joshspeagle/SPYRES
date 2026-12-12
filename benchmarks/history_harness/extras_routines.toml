@@ -114,12 +114,12 @@ suite = "star"
 case = "5M_cepheid_blue_loop"
 handler = "CepheidBlueLoopStarExtras"
 routines = [
-  { file = "run_star_extras.f90", name = "alloc_extra_info", role = "restart" },
+  { file = "run_star_extras.f90", name = "alloc_extra_info", role = "extra_iwork" },
   { file = "run_star_extras.f90", name = "extras_check_model", role = "extras_check_model" },
   { file = "run_star_extras.f90", name = "extras_finish_step", role = "extras_finish_step" },
   { file = "run_star_extras.f90", name = "extras_startup", role = "extras_startup" },
-  { file = "run_star_extras.f90", name = "move_extra_info", role = "restart" },
-  { file = "run_star_extras.f90", name = "store_extra_info", role = "restart" },
+  { file = "run_star_extras.f90", name = "move_extra_info", role = "extras_finish_step" },
+  { file = "run_star_extras.f90", name = "store_extra_info", role = "extras_finish_step" },
   { file = "run_star_extras.f90", name = "unpack_extra_info", role = "restart" },
 ]
 
