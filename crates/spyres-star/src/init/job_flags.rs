@@ -173,7 +173,7 @@ pub(crate) fn set_rsp2_flag(
     if model.controls.rsp2.remesh_when_load {
         println!(" doing automatic remesh for RSP2");
         crate::rsp::rsp2_remesh::remesh_for_rsp2(model)?;
-        model.set_qs();
+        model.set_qs()?;
         model.set_m_and_dm();
         model.set_dm_bar();
         crate::hydro::vars::set_vars(model)?;

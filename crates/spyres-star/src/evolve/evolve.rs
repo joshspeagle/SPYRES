@@ -3221,7 +3221,7 @@ fn rsp_step_part1_new_try(model: &mut StarModel) -> Result<(), StarError> {
     model.aux.step_hist.rotational_mdot_boost_old = 0.0;
     model.aux.need_to_setvars = true;
     crate::state::star_utils_start::reset_starting_vectors(model);
-    do_step_part1_set_qs_m_and_dm(model);
+    do_step_part1_set_qs_m_and_dm(model)?;
     if let Err(e) = do_step_part1_rotation(model) {
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);

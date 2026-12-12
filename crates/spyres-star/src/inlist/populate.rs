@@ -132,23 +132,6 @@ impl SectionControls {
         }
         Ok(())
     }
-
-    #[inline]
-    pub(crate) fn try_any_bool(
-        &self,
-        section: &str,
-        keys: &[&str],
-    ) -> Result<Option<bool>, StarError> {
-        let mut found: Option<bool> = None;
-        for k in keys {
-            if let Some(b) = self.try_get_bool(section, k)? {
-                if found.is_none() {
-                    found = Some(b);
-                }
-            }
-        }
-        Ok(found)
-    }
 }
 
 impl InlistBundle {
