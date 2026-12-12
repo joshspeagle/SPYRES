@@ -360,10 +360,6 @@ pub struct StarJobUnwiredState {
     pub save_star_job_namelist: bool,
     /// MESA `&star_job` field `star_job_namelist_name` (`star_data/private/star_job_controls.inc:52`).
     pub star_job_namelist_name: String,
-    /// MESA `&star_job` field `echo_at_start` (`star_job_controls.inc:54`).
-    pub echo_at_start: String,
-    /// MESA `&star_job` field `echo_at_end` (`star_job_controls.inc:54`).
-    pub echo_at_end: String,
     /// MESA `&star_job` field `create_merger_model` (`star_job_controls.inc:23`).
     pub create_merger_model: bool,
     /// MESA `&star_job` field `saved_model_for_merger_1` (`star_job_controls.inc:24`).
@@ -396,18 +392,12 @@ pub struct StarJobUnwiredState {
     pub relax_l_center_dt: f64,
     /// MESA `&star_job` field `remove_fe_core` (`star_job_controls.inc:111`).
     pub remove_fe_core: bool,
-    /// MESA `&star_job` field `limit_center_logP_at_each_step` (`star_job_controls.inc:116`).
-    pub limit_center_logp_at_each_step: f64,
-    /// MESA `&star_job` field `remove_center_logRho_limit` (`star_job_controls.inc:110`).
-    pub remove_center_logrho_limit: f64,
     /// MESA `&star_job` field `remove_initial_fe_core` (`star_job_controls.inc:111`).
     pub remove_initial_fe_core: bool,
     /// MESA `&star_job` field `zero_initial_inner_v_by_mass_Msun` (`star_job_controls.inc:134`).
     pub zero_initial_inner_v_by_mass_msun: f64,
     /// MESA `&star_job` field `zero_inner_v_by_mass_Msun` (`star_job_controls.inc:134`).
     pub zero_inner_v_by_mass_msun: f64,
-    /// MESA `&star_job` field `report_mass_not_fe56` (`star_job_controls.inc:137`).
-    pub report_mass_not_fe56: bool,
     /// MESA `&star_job` field `relax_dxdt_nuc_factor` (`star_job_controls.inc:139`).
     pub relax_dxdt_nuc_factor: bool,
     /// MESA `&star_job` field `relax_initial_dxdt_nuc_factor` (`star_job_controls.inc:139`).
@@ -500,8 +490,6 @@ pub struct StarJobUnwiredState {
     pub change_initial_reconstruction_flag: bool,
     /// MESA `&star_job` field `new_reconstruction_flag` (`star_job_controls.inc:193`).
     pub new_reconstruction_flag: bool,
-    /// MESA `&star_job` field `center_ye_limit_for_v_flag` (`star_job_controls.inc:191`).
-    pub center_ye_limit_for_v_flag: f64,
     /// MESA `&star_job` field `change_initial_rotation_flag` (`star_job_controls.inc:196`).
     pub change_initial_rotation_flag: bool,
     /// MESA `&star_job` field `use_w_div_wc_flag_with_rotation` (`star_job_controls.inc:5`).
@@ -510,8 +498,6 @@ pub struct StarJobUnwiredState {
     pub use_j_rot_flag_with_rotation: bool,
     /// MESA `&star_job` field `relax_angular_momentum_filename` (`star_job_controls.inc:255`).
     pub relax_angular_momentum_filename: String,
-    /// MESA `&star_job` field `report_cell_for_xm` (`star_job_controls.inc:242`).
-    pub report_cell_for_xm: f64,
     /// MESA `&star_job` field `stop_if_this_file_exists` (`star_job_controls.inc:271`).
     pub stop_if_this_file_exists: String,
     /// MESA `&star_job` field `change_small_net` (`star_job_controls.inc:292`).
@@ -603,8 +589,6 @@ impl Default for StarJobUnwiredState {
             show_timestep_limit_counts_when_terminate: true,
             save_star_job_namelist: false,
             star_job_namelist_name: String::new(),
-            echo_at_start: String::new(),
-            echo_at_end: String::new(),
             create_merger_model: false,
             saved_model_for_merger_1: String::from("undefined"),
             saved_model_for_merger_2: String::from("undefined"),
@@ -621,12 +605,9 @@ impl Default for StarJobUnwiredState {
             dlgl_per_step: 5e-2,
             relax_l_center_dt: 3.1558149984e1,
             remove_fe_core: false,
-            limit_center_logp_at_each_step: -1e99,
-            remove_center_logrho_limit: -1e99,
             remove_initial_fe_core: false,
             zero_initial_inner_v_by_mass_msun: 0.0,
             zero_inner_v_by_mass_msun: 0.0,
-            report_mass_not_fe56: false,
             relax_dxdt_nuc_factor: false,
             relax_initial_dxdt_nuc_factor: false,
             new_dxdt_nuc_factor: 0.0,
@@ -673,12 +654,10 @@ impl Default for StarJobUnwiredState {
             change_reconstruction_flag: false,
             change_initial_reconstruction_flag: false,
             new_reconstruction_flag: false,
-            center_ye_limit_for_v_flag: 0.45e0,
             change_initial_rotation_flag: false,
             use_w_div_wc_flag_with_rotation: false,
             use_j_rot_flag_with_rotation: false,
             relax_angular_momentum_filename: String::new(),
-            report_cell_for_xm: -1.0,
             stop_if_this_file_exists: String::from("stop_if_this_file_exists"),
             change_small_net: false,
             change_initial_small_net: false,
@@ -2207,8 +2186,8 @@ pub fn set_star_job_controls_for_writing(
     nml.save_star_job_namelist = unwired.save_star_job_namelist; // star_job_ctrls_io.f90:1221
     nml.star_job_namelist_name
         .clone_from(&unwired.star_job_namelist_name); // star_job_ctrls_io.f90:1222
-    nml.echo_at_start.clone_from(&unwired.echo_at_start); // star_job_ctrls_io.f90:1223
-    nml.echo_at_end.clone_from(&unwired.echo_at_end); // star_job_ctrls_io.f90:1224
+    nml.echo_at_start.clone_from(&job.echo_at_start); // star_job_ctrls_io.f90:1223
+    nml.echo_at_end.clone_from(&job.echo_at_end); // star_job_ctrls_io.f90:1224
     nml.load_saved_model = job.load_saved_model; // star_job_ctrls_io.f90:1225
     nml.load_model_filename.clone_from(&job.saved_model_name); // star_job_ctrls_io.f90:1226
     nml.create_merger_model = unwired.create_merger_model; // star_job_ctrls_io.f90:1227
@@ -2290,9 +2269,9 @@ pub fn set_star_job_controls_for_writing(
     nml.fallback_check_total_energy = job.fallback_check_total_energy; // star_job_ctrls_io.f90:1301
     nml.remove_fallback_speed_limit = job.remove_fallback_speed_limit; // star_job_ctrls_io.f90:1302
     nml.remove_center_set_zero_v_center = job.remove_center_set_zero_v_center; // star_job_ctrls_io.f90:1303
-    nml.limit_center_logp_at_each_step = unwired.limit_center_logp_at_each_step; // star_job_ctrls_io.f90:1304
+    nml.limit_center_logp_at_each_step = job.limit_center_logp_at_each_step; // star_job_ctrls_io.f90:1304
     nml.remove_center_adjust_l_center = job.remove_center_adjust_l_center; // star_job_ctrls_io.f90:1305
-    nml.remove_center_logrho_limit = unwired.remove_center_logrho_limit; // star_job_ctrls_io.f90:1306
+    nml.remove_center_logrho_limit = job.remove_center_logrho_limit; // star_job_ctrls_io.f90:1306
     nml.remove_initial_center_at_cell_k =
         job.remove_initial_center_at_cell_k; // star_job_ctrls_io.f90:1308
     nml.remove_initial_center_by_temperature =
@@ -2381,7 +2360,7 @@ pub fn set_star_job_controls_for_writing(
         job.remove_initial_surface_by_v_surf_div_cs; // star_job_ctrls_io.f90:1362
     nml.remove_initial_surface_by_v_surf_div_v_escape =
         job.remove_initial_surface_by_v_surf_div_v_escape; // star_job_ctrls_io.f90:1363
-    nml.report_mass_not_fe56 = unwired.report_mass_not_fe56; // star_job_ctrls_io.f90:1365
+    nml.report_mass_not_fe56 = job.report_mass_not_fe56; // star_job_ctrls_io.f90:1365
     nml.relax_dxdt_nuc_factor = unwired.relax_dxdt_nuc_factor; // star_job_ctrls_io.f90:1366
     nml.relax_initial_dxdt_nuc_factor = unwired.relax_initial_dxdt_nuc_factor; // star_job_ctrls_io.f90:1367
     nml.new_dxdt_nuc_factor = unwired.new_dxdt_nuc_factor; // star_job_ctrls_io.f90:1368
@@ -2478,7 +2457,7 @@ pub fn set_star_job_controls_for_writing(
     nml.change_initial_reconstruction_flag =
         unwired.change_initial_reconstruction_flag; // star_job_ctrls_io.f90:1461
     nml.new_reconstruction_flag = unwired.new_reconstruction_flag; // star_job_ctrls_io.f90:1462
-    nml.center_ye_limit_for_v_flag = unwired.center_ye_limit_for_v_flag; // star_job_ctrls_io.f90:1464
+    nml.center_ye_limit_for_v_flag = job.center_ye_limit_for_v_flag; // star_job_ctrls_io.f90:1464
     nml.change_rotation_flag = job.change_rotation_flag; // star_job_ctrls_io.f90:1465
     nml.change_initial_rotation_flag = unwired.change_initial_rotation_flag; // star_job_ctrls_io.f90:1466
     nml.new_rotation_flag = job.new_rotation_flag; // star_job_ctrls_io.f90:1467
@@ -2555,7 +2534,7 @@ pub fn set_star_job_controls_for_writing(
         .clone_from(&job.relax_entropy_filename); // star_job_ctrls_io.f90:1520
     nml.get_entropy_for_relax_from_eos
         .clone_from(&job.get_entropy_for_relax_from_eos); // star_job_ctrls_io.f90:1521
-    nml.report_cell_for_xm = unwired.report_cell_for_xm; // star_job_ctrls_io.f90:1522
+    nml.report_cell_for_xm = job.report_cell_for_xm; // star_job_ctrls_io.f90:1522
     nml.set_to_xa_for_accretion = job.set_to_xa_for_accretion; // star_job_ctrls_io.f90:1523
     nml.set_initial_to_xa_for_accretion =
         job.set_initial_to_xa_for_accretion; // star_job_ctrls_io.f90:1524
@@ -5323,13 +5302,13 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.echo_at_start.clone_from(&val);
-            unwired.echo_at_start = val;
+            job.echo_at_start = val;
         }
         "echo_at_end" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.echo_at_end.clone_from(&val);
-            unwired.echo_at_end = val;
+            job.echo_at_end = val;
         }
         "load_saved_model" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -5767,7 +5746,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.limit_center_logp_at_each_step = val;
-            unwired.limit_center_logp_at_each_step = val;
+            job.limit_center_logp_at_each_step = val;
         }
         "remove_center_adjust_l_center" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -5779,7 +5758,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_logrho_limit = val;
-            unwired.remove_center_logrho_limit = val;
+            job.remove_center_logrho_limit = val;
         }
         "remove_initial_center_at_cell_k" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6097,7 +6076,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.report_mass_not_fe56 = val;
-            unwired.report_mass_not_fe56 = val;
+            job.report_mass_not_fe56 = val;
         }
         "relax_dxdt_nuc_factor" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6637,7 +6616,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.center_ye_limit_for_v_flag = val;
-            unwired.center_ye_limit_for_v_flag = val;
+            job.center_ye_limit_for_v_flag = val;
         }
         "change_rotation_flag" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6985,7 +6964,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.report_cell_for_xm = val;
-            unwired.report_cell_for_xm = val;
+            job.report_cell_for_xm = val;
         }
         "set_to_xa_for_accretion" => {
             reject_scalar_subscript(assign, "star_job")?;

@@ -1064,6 +1064,34 @@ pub struct StarJobControls {
     /// `do_star_job_controls_after`, `star/job/run_star_support.f90:2188-2355`).
     #[serde(default = "default_replace_element_nzhi")]
     pub replace_element_nzhi: i64,
+    /// `echo_at_start` (`star/defaults/star_job.defaults:104`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default)]
+    pub echo_at_start: String,
+    /// `echo_at_end` (`star/defaults/star_job.defaults:112`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default)]
+    pub echo_at_end: String,
+    /// `limit_center_logP_at_each_step` (`star/defaults/star_job.defaults:2184`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default = "default_limit_center_logp_at_each_step")]
+    pub limit_center_logp_at_each_step: f64,
+    /// `remove_center_logRho_limit` (`star/defaults/star_job.defaults:2203`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default = "default_remove_center_logrho_limit")]
+    pub remove_center_logrho_limit: f64,
+    /// `center_ye_limit_for_v_flag` (`star/defaults/star_job.defaults:1519`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default = "default_center_ye_limit_for_v_flag")]
+    pub center_ye_limit_for_v_flag: f64,
+    /// `report_mass_not_fe56` (`star/defaults/star_job.defaults:2311`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default)]
+    pub report_mass_not_fe56: bool,
+    /// `report_cell_for_xm` (`star/defaults/star_job.defaults:2322`; read by
+    /// `before_step_loop` / `do_before_evolve_loop` / `after_evolve_loop`, `star/job/run_star_support.f90:499-631, 899-903`).
+    #[serde(default = "default_report_cell_for_xm")]
+    pub report_cell_for_xm: f64,
     /// `min_q_for_remove_surface_by_v_surf_div_v_escape` (`star/defaults/star_job.defaults:2237-2301`; read by
     /// `do_remove_initial_surface` / `do_remove_surface`,
     /// `star/job/run_star_support.f90:3333-3564`).
@@ -1474,6 +1502,13 @@ impl Default for StarJobControls {
             chem_name2: String::from("he4"),
             replace_element_nzlo: -1,
             replace_element_nzhi: -1,
+            echo_at_start: String::new(),
+            echo_at_end: String::new(),
+            limit_center_logp_at_each_step: -1e99,
+            remove_center_logrho_limit: -1e99,
+            center_ye_limit_for_v_flag: 0.45,
+            report_mass_not_fe56: false,
+            report_cell_for_xm: -1.0,
             min_q_for_remove_surface_by_v_surf_div_v_escape: 0.0,
             max_q_for_remove_surface_by_v_surf_div_v_escape: 1.0,
             remove_surface_at_cell_k: 0,
@@ -1586,4 +1621,20 @@ fn default_replace_element_nzlo() -> i64 {
 
 fn default_replace_element_nzhi() -> i64 {
     -1
+}
+
+fn default_limit_center_logp_at_each_step() -> f64 {
+    -1e99
+}
+
+fn default_remove_center_logrho_limit() -> f64 {
+    -1e99
+}
+
+fn default_center_ye_limit_for_v_flag() -> f64 {
+    0.45
+}
+
+fn default_report_cell_for_xm() -> f64 {
+    -1.0
 }

@@ -435,6 +435,21 @@ impl InlistBundle {
             j,
             [file_for_uniform_xa, chem_name, chem_name1, chem_name2]
         );
+        // `do_before_evolve_loop`, `before_step_loop` and `after_evolve_loop`
+        // (`star/job/run_star_support.f90:499-631, 899-903`).
+        map_strs!("star_job", sj, j, [echo_at_start, echo_at_end]);
+        map_f64s!(
+            "star_job",
+            sj,
+            j,
+            [
+                limit_center_logp_at_each_step,
+                remove_center_logrho_limit,
+                center_ye_limit_for_v_flag,
+                report_cell_for_xm,
+            ]
+        );
+        map_bools!("star_job", sj, j, [report_mass_not_fe56]);
         sj.try_bool_into(
             "star_job",
             &mut j.dump_missing_metals_into_heaviest,

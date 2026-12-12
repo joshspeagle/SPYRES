@@ -741,3 +741,33 @@ fn test_photo_writes_tracked_run_counters_in_photo_out_order() {
     assert_eq!(c[4], 5);
     assert_eq!(&c[6..17], &[7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
 }
+
+#[test]
+fn test_before_step_loop_turns_on_v_flag_at_center_ye_limit() {
+    // `center_ye <= center_ye_limit_for_v_flag` with neither `v_flag` nor
+    // `u_flag` calls `star_set_v_flag(id, .true., ierr)`
+    // (`star/job/run_star_support.f90:613-621`); the default limit is 0.45
+    // (`star/defaults/star_job.defaults:1519`).
+    let (_tmp, _bundle, mut model, mut extras) =
+        setup_stage("center_ye_v_flag", "", "");
+    assert!(!model.controls.v_flag && !model.controls.u_flag);
+    assert_eq!(model.job.center_ye_limit_for_v_flag, 0.45);
+    before_step_loop_tail(&mut model, &mut extras, 0.46).expect("above limit");
+    assert!(!model.controls.v_flag);
+    before_step_loop_tail(&mut model, &mut extras, 0.45).expect("at limit");
+    assert!(model.controls.v_flag);
+    assert_eq!(model.v.len(), model.nz);
+}
+
+#[test]
+fn test_before_step_loop_refuses_unported_rsp2_flag_change() {
+    // `change_RSP2_flag_at_model_number` reached at this model calls
+    // `star_set_RSP2_flag` (`star/job/run_star_support.f90:623-628`).
+    let (_tmp, _bundle, mut model, mut extras) =
+        setup_stage("rsp2_flag_change", "", "");
+    model.controls.rsp2.change_rsp2_flag_at_model_number =
+        isize::try_from(model.model_number).expect("model number");
+    let err = before_step_loop_tail(&mut model, &mut extras, 0.5)
+        .expect_err("not ported");
+    assert!(err.to_string().contains("#1616"), "{err}");
+}
