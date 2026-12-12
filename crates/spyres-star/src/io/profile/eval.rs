@@ -884,10 +884,11 @@ pub(crate) fn eval_profile_scalar(
             })
         }
         "lamb_S" => MesaCellValue::Float(2.0_f64.sqrt() * cs_f / model.r[k]),
-        "lamb_S2" => {
-            let s = 2.0_f64.sqrt() * cs_f / model.r[k];
-            MesaCellValue::Float(s * s)
-        }
+        // `2d0*pow2(s% csound_face(k)/s% r(k))`
+        // (`star/private/profile_getval.f90:2133`).
+        "lamb_S2" => MesaCellValue::Float(
+            2.0 * spyres_math::pow2(cs_f / model.r[k]),
+        ),
         "log_lamb_Sl1" | "log_lamb_Sl2" | "log_lamb_Sl3" | "log_lamb_Sl10" => {
             let l_factor = match name {
                 "log_lamb_Sl1" => 2.0_f64,
