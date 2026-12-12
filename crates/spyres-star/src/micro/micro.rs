@@ -944,7 +944,7 @@ pub fn set_net(
 
 /// Deferred-register issue for reads of `xa` between `set_net` and
 /// `do_composition_fixup` when the net changed its isotopes.
-pub const XA_NET_CHANGE_ISSUE: &str = "#169";
+pub const XA_NET_CHANGE_ISSUE: &str = "#1717";
 
 /// The isotope layout of a net, as `do_composition_fixup` saves it before
 /// `do_micro_change_net` (`old_num_isos`, `old_chem_id`, `old_net_iso`,
