@@ -560,6 +560,8 @@ impl InlistBundle {
                 save_model_when_terminate,
                 save_photo_when_terminate,
                 save_pulse_data_when_terminate,
+                show_retry_counts_when_terminate,
+                show_timestep_limit_counts_when_terminate,
                 auto_extend_net,
                 set_initial_age,
                 set_initial_model_number,

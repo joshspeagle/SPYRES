@@ -821,6 +821,42 @@ impl<'a> StageStepper<'a> {
             return Ok(());
         }
         self.termination_saves_done = true;
+        // `show_retry_counts_when_terminate` and
+        // `show_timestep_limit_counts_when_terminate`, before `do_saves`
+        // (`star/job/run_star_support.f90:807-822`).
+        let show = |counts: &[usize], suffix: &str| {
+            let sh = &model.aux.step_hist;
+            for (i, &n) in counts.iter().enumerate().take(
+                crate::state::star_private_def::DT_WHY_STR.len(),
+            ) {
+                if n > 0 {
+                    let name = match sh.dt_why_str_binary.as_deref() {
+                        Some(label)
+                            if i + 1 == crate::evolve::timestep::tlim::BINARY =>
+                        {
+                            label.trim_end()
+                        }
+                        _ => crate::state::star_private_def::DT_WHY_STR[i]
+                            .trim_end(),
+                    };
+                    println!(
+                        "{}",
+                        crate::solver::progress::fmt2(
+                            &format!("{name}{suffix}"),
+                            i64::try_from(n).unwrap_or(i64::MAX),
+                            &[],
+                        )
+                    );
+                }
+            }
+            println!();
+        };
+        if model.job.show_retry_counts_when_terminate {
+            show(&model.aux.step_hist.dt_why_retry_count, " retries");
+        }
+        if model.job.show_timestep_limit_counts_when_terminate {
+            show(&model.aux.step_hist.dt_why_count, " dt limit");
+        }
         let bundle = self.bundle;
         let termination_code = self.termination_code.as_str();
         let term_opt = self.termination_code_is_set.then_some(termination_code);

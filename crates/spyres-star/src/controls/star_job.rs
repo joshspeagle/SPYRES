@@ -149,6 +149,16 @@ pub struct StarJobControls {
     pub save_photo_number: isize,
     /// Whether to export pulsation data on termination (`save_pulse_data_when_terminate`).
     pub save_pulse_data_when_terminate: bool,
+    /// Write the per-limit retry counts at a normal termination
+    /// (`show_retry_counts_when_terminate`, `.true.` default,
+    /// `star/job/run_star_support.f90:807-814`).
+    #[serde(default = "default_true")]
+    pub show_retry_counts_when_terminate: bool,
+    /// Write the per-limit timestep-limit counts at a normal termination
+    /// (`show_timestep_limit_counts_when_terminate`, `.true.` default,
+    /// `star/job/run_star_support.f90:815-822`).
+    #[serde(default = "default_true")]
+    pub show_timestep_limit_counts_when_terminate: bool,
     /// Output pulsation filename on termination (`save_pulse_data_filename`).
     pub save_pulse_data_filename: String,
     /// Pulsation export format (`"GYRE"`, `"FGONG"`, `"OSC"`).
@@ -1552,6 +1562,8 @@ impl Default for StarJobControls {
             save_photo_filename: String::new(),
             save_photo_number: -1,
             save_pulse_data_when_terminate: false,
+            show_retry_counts_when_terminate: true,
+            show_timestep_limit_counts_when_terminate: true,
             save_pulse_data_filename: String::from("undefined"),
             pulse_data_format: String::from("FGONG"),
             save_stella_data_when_terminate: false,

@@ -411,6 +411,8 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "show_eqns_and_vars_names",
     "show_net_reactions_info",
     "show_net_species_info",
+    "show_retry_counts_when_terminate",
+    "show_timestep_limit_counts_when_terminate",
     "special_rate_factor",
     "special_weak_states_file",
     "special_weak_transitions_file",
@@ -484,16 +486,11 @@ pub const STAR_JOB_HEADLESS_GUI: &[&str] = &[
 ///   `star/job/run_star_support.f90:875-878` (interactive RETURN prompt to
 ///   inspect PGSTAR windows before exit).
 /// - `show_log_description_at_start`: `star/job/run_star_support.f90:444`.
-/// - `show_retry_counts_when_terminate`: `star/job/run_star_support.f90:807`.
-/// - `show_timestep_limit_counts_when_terminate`:
-///   `star/job/run_star_support.f90:815`.
 /// - `warn_run_star_extras`: `star/defaults/star_job.defaults:2994-3004`,
 ///   `star/job/other_extras.f90:38-204` (disables legacy Fortran null-pointer
 ///   hook warning).
 pub const STAR_JOB_TERMINAL_OUTPUT: &[&str] = &[
     "pause_before_terminate",
     "show_log_description_at_start",
-    "show_retry_counts_when_terminate",
-    "show_timestep_limit_counts_when_terminate",
     "warn_run_star_extras",
 ];

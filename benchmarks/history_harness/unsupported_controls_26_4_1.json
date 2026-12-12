@@ -19,10 +19,10 @@
     {
       "section": "star_job",
       "upstream_keys": 455,
-      "supported_keys": 431,
+      "supported_keys": 433,
       "unused_keys": 13,
       "headless_gui_keys": 5,
-      "terminal_output_keys": 5,
+      "terminal_output_keys": 3,
       "unimplemented_upstream_keys": 1
     },
     {
@@ -88,16 +88,6 @@
         "section": "star_job",
         "key": "show_log_description_at_start",
         "case_count": 100
-      },
-      {
-        "section": "star_job",
-        "key": "show_retry_counts_when_terminate",
-        "case_count": 6
-      },
-      {
-        "section": "star_job",
-        "key": "show_timestep_limit_counts_when_terminate",
-        "case_count": 6
       },
       {
         "section": "controls",
@@ -4684,9 +4674,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 263,
       "terminal_output_keys": [
-        "star_job::show_log_description_at_start",
-        "star_job::show_retry_counts_when_terminate",
-        "star_job::show_timestep_limit_counts_when_terminate"
+        "star_job::show_log_description_at_start"
       ]
     },
     {
@@ -4778,9 +4766,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 263,
       "terminal_output_keys": [
-        "star_job::show_log_description_at_start",
-        "star_job::show_retry_counts_when_terminate",
-        "star_job::show_timestep_limit_counts_when_terminate"
+        "star_job::show_log_description_at_start"
       ]
     },
     {
@@ -4794,9 +4780,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 295,
       "terminal_output_keys": [
-        "star_job::show_log_description_at_start",
-        "star_job::show_retry_counts_when_terminate",
-        "star_job::show_timestep_limit_counts_when_terminate"
+        "star_job::show_log_description_at_start"
       ]
     },
     {
@@ -5529,9 +5513,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 288,
       "terminal_output_keys": [
-        "star_job::show_log_description_at_start",
-        "star_job::show_retry_counts_when_terminate",
-        "star_job::show_timestep_limit_counts_when_terminate"
+        "star_job::show_log_description_at_start"
       ]
     },
     {
@@ -5743,9 +5725,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 258,
       "terminal_output_keys": [
-        "star_job::show_log_description_at_start",
-        "star_job::show_retry_counts_when_terminate",
-        "star_job::show_timestep_limit_counts_when_terminate"
+        "star_job::show_log_description_at_start"
       ]
     },
     {
@@ -5928,9 +5908,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 263,
       "terminal_output_keys": [
-        "star_job::show_log_description_at_start",
-        "star_job::show_retry_counts_when_terminate",
-        "star_job::show_timestep_limit_counts_when_terminate"
+        "star_job::show_log_description_at_start"
       ]
     },
     {

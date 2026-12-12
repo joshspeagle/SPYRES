@@ -16,7 +16,7 @@ Generated mechanically against **MESA 26.4.1** (git tag `26.4.1`, commit `c8c202
 
 | Section | Upstream `26.4.1` | Supported | Unused (`#147`) | Headless GUI (`#173`) | Terminal output (`#147`) | Unimplemented |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `&star_job` | 455 | 431 | 13 | 5 | 5 | 1 |
+| `&star_job` | 455 | 433 | 13 | 5 | 3 | 1 |
 | `&eos` | 102 | 93 | 0 | 0 | 9 | 0 |
 | `&kap` | 51 | 41 | 0 | 0 | 10 | 0 |
 | `&controls` | 1448 | 1432 | 0 | 0 | 16 | 0 |
@@ -36,8 +36,6 @@ These keys only gate or format text that MESA writes to the terminal. Strict val
 | Control | Cases |
 | :--- | ---: |
 | `&star_job::show_log_description_at_start` | 100 |
-| `&star_job::show_retry_counts_when_terminate` | 6 |
-| `&star_job::show_timestep_limit_counts_when_terminate` | 6 |
 | `&controls::show_diffusion_info` | 3 |
 | `&eos::logt_hi` | 2 |
 | `&eos::logt_lo` | 2 |

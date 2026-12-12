@@ -328,10 +328,6 @@ pub struct StarJobUnwiredState {
     pub clear_pgstar_history: bool,
     /// MESA `&star_job` field `save_pgstar_files_when_terminate` (`star_job_controls.inc:22`).
     pub save_pgstar_files_when_terminate: bool,
-    /// MESA `&star_job` field `show_retry_counts_when_terminate` (`star_job_controls.inc:30`).
-    pub show_retry_counts_when_terminate: bool,
-    /// MESA `&star_job` field `show_timestep_limit_counts_when_terminate` (`star_job_controls.inc:30`).
-    pub show_timestep_limit_counts_when_terminate: bool,
     /// MESA `&star_job` field `zero_initial_inner_v_by_mass_Msun` (`star_job_controls.inc:134`).
     pub zero_initial_inner_v_by_mass_msun: f64,
     /// MESA `&star_job` field `zero_inner_v_by_mass_Msun` (`star_job_controls.inc:134`).
@@ -385,8 +381,6 @@ impl Default for StarJobUnwiredState {
             clear_initial_pgstar_history: true,
             clear_pgstar_history: false,
             save_pgstar_files_when_terminate: false,
-            show_retry_counts_when_terminate: true,
-            show_timestep_limit_counts_when_terminate: true,
             zero_initial_inner_v_by_mass_msun: 0.0,
             zero_inner_v_by_mass_msun: 0.0,
             change_initial_rsp_flag: false,
@@ -1860,9 +1854,9 @@ pub fn set_star_job_controls_for_writing(
     nml.save_photo_number = job.save_photo_number as i64; // star_job_ctrls_io.f90:1191
     nml.write_profile_when_terminate = job.write_profile_when_terminate; // star_job_ctrls_io.f90:1192
     nml.show_retry_counts_when_terminate =
-        unwired.show_retry_counts_when_terminate; // star_job_ctrls_io.f90:1193
+        job.show_retry_counts_when_terminate; // star_job_ctrls_io.f90:1193
     nml.show_timestep_limit_counts_when_terminate =
-        unwired.show_timestep_limit_counts_when_terminate; // star_job_ctrls_io.f90:1194
+        job.show_timestep_limit_counts_when_terminate; // star_job_ctrls_io.f90:1194
     nml.filename_for_profile_when_terminate
         .clone_from(&job.filename_for_profile_when_terminate); // star_job_ctrls_io.f90:1195
     nml.create_pre_main_sequence_model = job.create_pre_ms_model; // star_job_ctrls_io.f90:1196
@@ -4852,13 +4846,13 @@ pub(crate) fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.show_retry_counts_when_terminate = val;
-            unwired.show_retry_counts_when_terminate = val;
+            job.show_retry_counts_when_terminate = val;
         }
         "show_timestep_limit_counts_when_terminate" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.show_timestep_limit_counts_when_terminate = val;
-            unwired.show_timestep_limit_counts_when_terminate = val;
+            job.show_timestep_limit_counts_when_terminate = val;
         }
         "filename_for_profile_when_terminate" => {
             reject_scalar_subscript(assign, "star_job")?;
