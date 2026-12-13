@@ -405,28 +405,18 @@
   ],
   "open_pull_requests": [
     {
-      "number": 1663,
-      "title": "Move the progress dashboard onto the routine table (#174, #1279)",
+      "number": 1738,
+      "title": "Harness: register mesa-artifacts-v1 bundle and enforce artifact gate (#1735)",
       "draft": false
     },
     {
-      "number": 1665,
-      "title": "gyre: port the remaining GYRE LAPACK paths and sysmtx dump_ (P4 batch 4, #170, #1616)",
+      "number": 1740,
+      "title": "fix(rsp,star): MESA 26.4.1 artifact parity across rsp cases (#1727)",
       "draft": false
     },
     {
-      "number": 1667,
-      "title": "tooling(replay): bind energy-path and star_bcyclic routines (#1313)",
-      "draft": false
-    },
-    {
-      "number": 1728,
-      "title": "star: photos write and read the step totals; photo mask covers every photo name (#1719)",
-      "draft": false
-    },
-    {
-      "number": 1729,
-      "title": "train: declared artifacts match MESA for counters, photo hooks, RSP and profile words (#1024)",
+      "number": 1741,
+      "title": "fix(astero,star): MESA 26.4.1 declared artifact parity across astero cases (#1726)",
       "draft": false
     }
   ],
@@ -2826,6 +2816,14 @@
     {
       "number": 1717,
       "title": "[Deferred bug] set_net leaves xa, xa_start and xa_old in the old net's layout until do_composition_fixup maps them",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1739,
+      "title": "[Deferred bug] RSP_setup_part1 copies unset s% r(1) into RSTA before set_vars on model load",
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
@@ -5936,7 +5934,7 @@
     {
       "number": 1716,
       "title": "[Parity] RSP routes skip do_star_job_controls_after (apply_rsp_job_overrides)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "task"
@@ -5945,7 +5943,7 @@
     {
       "number": 1719,
       "title": "[Parity] Photos write zero step attempt, retry, redo and finished totals",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -5954,7 +5952,7 @@
     {
       "number": 1720,
       "title": "[Parity] Photos count fewer set_vars skips and calls than MESA",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -5963,7 +5961,7 @@
     {
       "number": 1723,
       "title": "[Parity] RSP photos: energy integrals, recent_log_header, mlt_vc and ST words differ",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: pulsation",
         "area: star",
@@ -5973,7 +5971,7 @@
     {
       "number": 1724,
       "title": "[Parity] Photo model_number_of_history_values differs in five cases",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -5982,7 +5980,7 @@
     {
       "number": 1725,
       "title": "[Parity] star/high_rot_darkening photos differ in xh while the history matches",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -5994,6 +5992,78 @@
       "state": "open",
       "labels": [
         "area: binary",
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1731,
+      "title": "[Parity] double_bh: star 1 run tallies three steps short of MESA in binary photos",
+      "state": "open",
+      "labels": [
+        "area: binary",
+        "bug"
+      ]
+    },
+    {
+      "number": 1732,
+      "title": "[Parity] jdot_ml_check: binary photo xtra_old keeps MESA's stale value from model 350",
+      "state": "open",
+      "labels": [
+        "area: binary",
+        "bug"
+      ]
+    },
+    {
+      "number": 1733,
+      "title": "[Parity] star_plus_point_mass: terminal log retry label and pgbinary.dat differ",
+      "state": "open",
+      "labels": [
+        "area: binary",
+        "bug"
+      ]
+    },
+    {
+      "number": 1742,
+      "title": "[Parity] star artifact residuals: 15M_dynamo, ccsn_IIp, make_co_wd, ppisn",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1743,
+      "title": "[Parity] stage_logs/.stage_logs_dirs.tsv scratch record leaks into MESA artifact manifests",
+      "state": "closed",
+      "labels": [
+        "area: tooling",
+        "bug"
+      ]
+    },
+    {
+      "number": 1744,
+      "title": "[Parity] star/ccsn_IIp: missing stage_logs profiles, mesa.{abn,hyd}, and LOGS_part1/photo diffs",
+      "state": "closed",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1745,
+      "title": "[Parity] star/make_co_wd: 15 photos differ from MESA 26.4.1",
+      "state": "closed",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1746,
+      "title": "[Parity] star/ppisn: 31 profiles and 23 photos differ from MESA 26.4.1",
+      "state": "closed",
+      "labels": [
         "area: star",
         "bug"
       ]
@@ -6036,6 +6106,11 @@
       "state": "open"
     },
     {
+      "number": 1024,
+      "title": "[Parity] Compare profiles, photos, and final models in strict verification harness (DECISIONS #103)",
+      "state": "open"
+    },
+    {
       "number": 1410,
       "title": "[Deferred bug] interp_2d evbicub, herm2ev and interp_evbicub pass unset cell hints i, j to herm2xy",
       "state": "open"
@@ -6043,6 +6118,36 @@
     {
       "number": 1606,
       "title": "Strict NaN bits: route NaN-creating arithmetic outside spyres-math through the x86 helpers and test it on macOS",
+      "state": "open"
+    },
+    {
+      "number": 1726,
+      "title": "[Port] Astero search cases write MESA's profiles, photos and final models",
+      "state": "open"
+    },
+    {
+      "number": 1727,
+      "title": "[Parity] Terminal log and RSP profile text outputs differ in three cases",
+      "state": "open"
+    },
+    {
+      "number": 1731,
+      "title": "[Parity] double_bh: star 1 run tallies three steps short of MESA in binary photos",
+      "state": "open"
+    },
+    {
+      "number": 1732,
+      "title": "[Parity] jdot_ml_check: binary photo xtra_old keeps MESA's stale value from model 350",
+      "state": "open"
+    },
+    {
+      "number": 1733,
+      "title": "[Parity] star_plus_point_mass: terminal log retry label and pgbinary.dat differ",
+      "state": "open"
+    },
+    {
+      "number": 1742,
+      "title": "[Parity] star artifact residuals: 15M_dynamo, ccsn_IIp, make_co_wd, ppisn",
       "state": "open"
     }
   ]

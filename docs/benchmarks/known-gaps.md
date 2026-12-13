@@ -9,17 +9,17 @@ Instead of capping steps or loosening checks to force passing runs, unfinished o
 
 | Suite | Target Cases | Stored `26.4.1` Refs | `no_reference_yet` | Strict-Validated | Diagnostic Runs | Reach Upstream Term | Tolerance Pass | Declared Gaps | Acceptance Pass (`pass`) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `star` | 90 | 90 | 0 | 90 | 0 | 90 | 0 | 0 | 90 |
-| `binary` | 8 | 8 | 0 | 8 | 0 | 8 | 0 | 0 | 8 |
-| `astero` | 8 | 8 | 0 | 8 | 0 | 8 | 0 | 0 | 8 |
-| **Total** | **106** | **106** | **0** | **106** | **0** | **106** | **0** | **0** | **106** |
+| `star` | 90 | 90 | 0 | 90 | 0 | 90 | 0 | 13 | 77 |
+| `binary` | 8 | 8 | 0 | 8 | 0 | 8 | 0 | 3 | 5 |
+| `astero` | 8 | 8 | 0 | 8 | 0 | 8 | 0 | 5 | 3 |
+| **Total** | **106** | **106** | **0** | **106** | **0** | **106** | **0** | **21** | **85** |
 
 `Strict-Validated` counts cases whose unmodified inlists pass strict control validation (`#147`). `Diagnostic Runs` counts cases that strict validation rejects and that were rerun with the unsupported controls ignored; their numbers show where the engine stands and can never count as a pass. `Reach Upstream Term` counts runs of either kind.
 
 - **Undeclared Failures**: `0`
 - **Unmeasured Pre-Strict Baseline Rows**: `0` legacy rows await full-history bit-identity measurement and are excluded from acceptance pass counts.
 - **Full-History Reference Bundle Scope**: `mesa-histories-v4` captures per-stage `stage_logs/` for all 12 multi-part `star` cases sharing `LOGS`, separate `LOGS_*` for `star/1M_pre_ms_to_wd` and `star/ccsn_IIp`, and 22 full 53-column `tracks/` across the 5 `astero` search cases. Cases with `MESA_SKIP_OPTIONAL=t` (43 cases) record only executed non-optional stages, `star/twin_studies` uses one interleaved `LOGS/history.data`, and `star/rsp_check_2nd_crossing` is a zero-step artifact case; multi-part `star` harness runs snapshot matching per-stage `stage_logs/` while keeping final `LOGS/history.data`.
-- **Within Numeric Tolerance While Governed as Gaps**: `0` cases.
+- **Within Numeric Tolerance While Governed as Gaps**: `21` cases (`star/15M_dynamo` ([#1742](https://github.com/joshspeagle/SPYRES/issues/1742)), `star/ccsn_IIp` ([#1742](https://github.com/joshspeagle/SPYRES/issues/1742)), `star/make_co_wd` ([#1742](https://github.com/joshspeagle/SPYRES/issues/1742)), `star/ppisn` ([#1742](https://github.com/joshspeagle/SPYRES/issues/1742)), `star/rsp_BEP` ([#1727](https://github.com/joshspeagle/SPYRES/issues/1727)), `star/rsp_BLAP` ([#1727](https://github.com/joshspeagle/SPYRES/issues/1727)), `star/rsp_Cepheid` ([#1727](https://github.com/joshspeagle/SPYRES/issues/1727)), `star/rsp_Delta_Scuti` ([#1727](https://github.com/joshspeagle/SPYRES/issues/1727)), `star/rsp_RR_Lyrae` ([#1727](https://github.com/joshspeagle/SPYRES/issues/1727)), `star/rsp_Type_II_Cepheid` ([#1727](https://github.com/joshspeagle/SPYRES/issues/1727)), `star/rsp_gyre` ([#1727](https://github.com/joshspeagle/SPYRES/issues/1727)), `star/rsp_save_and_load_file` ([#1727](https://github.com/joshspeagle/SPYRES/issues/1727)), `star/twin_studies` ([#1024](https://github.com/joshspeagle/SPYRES/issues/1024)), `binary/double_bh` ([#1731](https://github.com/joshspeagle/SPYRES/issues/1731)), `binary/jdot_ml_check` ([#1732](https://github.com/joshspeagle/SPYRES/issues/1732)), `binary/star_plus_point_mass` ([#1733](https://github.com/joshspeagle/SPYRES/issues/1733)), `astero/example_astero` ([#1726](https://github.com/joshspeagle/SPYRES/issues/1726)), `astero/fast_from_file` ([#1726](https://github.com/joshspeagle/SPYRES/issues/1726)), `astero/fast_newuoa` ([#1726](https://github.com/joshspeagle/SPYRES/issues/1726)), `astero/fast_scan_grid` ([#1726](https://github.com/joshspeagle/SPYRES/issues/1726)), `astero/fast_simplex` ([#1726](https://github.com/joshspeagle/SPYRES/issues/1726))) meet numeric tolerances while remaining declared gaps under active tracking issues.
 
 ## Cases Without a Stored `26.4.1` Reference (`no_reference_yet`)
 
@@ -32,11 +32,39 @@ Cases lacking a committed MESA `26.4.1` baseline report `no reference yet` and c
 
 | Tracking Issue | Declared Case Count | Primary Focus |
 | :--- | ---: | :--- |
+| [#1727](https://github.com/joshspeagle/SPYRES/issues/1727) | 8 | Open #140 gap issue |
+| [#1726](https://github.com/joshspeagle/SPYRES/issues/1726) | 5 | Open #140 gap issue |
+| [#1742](https://github.com/joshspeagle/SPYRES/issues/1742) | 4 | Open #140 gap issue |
+| [#1024](https://github.com/joshspeagle/SPYRES/issues/1024) | 1 | Open #140 gap issue |
+| [#1731](https://github.com/joshspeagle/SPYRES/issues/1731) | 1 | Open #140 gap issue |
+| [#1732](https://github.com/joshspeagle/SPYRES/issues/1732) | 1 | Open #140 gap issue |
+| [#1733](https://github.com/joshspeagle/SPYRES/issues/1733) | 1 | Open #140 gap issue |
 
-## Known-Gaps Registry (0 Cases)
+## Known-Gaps Registry (21 Cases)
 
 | Suite | Case | Issue | Expected Term | Baseline Outcome | Mechanism |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| `star` | `15M_dynamo` | [#1742](https://github.com/joshspeagle/SPYRES/issues/1742) | `xa_central_lower_limit` | `xa_central_lower_limit` (4690 steps; strict) | History and all 51 physics/output artifacts match byte-for-byte; only MESA capture scratch bookkeeper stage_logs/.stage_logs_dirs.tsv is missing. |
+| `star` | `ccsn_IIp` | [#1742](https://github.com/joshspeagle/SPYRES/issues/1742) | `extras_finish_step` | `extras_finish_step` (4182 steps; strict) | History passes bit-identically, but multi-part stage_logs profiles and mesa.{abn,hyd} are missing and LOGS_part1/profile{1,2}.data and photos/x284 differ. |
+| `star` | `make_co_wd` | [#1742](https://github.com/joshspeagle/SPYRES/issues/1742) | `log_L_lower_limit` | `log_L_lower_limit` (3716 steps; strict) | History and 230/246 artifacts pass bit-identically, while 15 photos (1000, 2000, x050..x607) differ in trailing words and stage_logs/.stage_logs_dirs.tsv is missing. |
+| `star` | `ppisn` | [#1742](https://github.com/joshspeagle/SPYRES/issues/1742) | `Successful test: evolved 100 days past first relax` | `Successful test: evolved 100 days past first relax` (3023 steps; strict) | History passes bit-identically, while 31 LOGS profiles (incl. prehydro/gamma1/prerelax/postrelax) and 23 photos differ from MESA 26.4.1. |
+| `star` | `rsp_BEP` | [#1727](https://github.com/joshspeagle/SPYRES/issues/1727) | `extras_finish_step` | `extras_finish_step` (7255 steps; strict) | History and LINA extras pass bit-identically; 7 RSP photos differ pending #1727 (work integral grouping). |
+| `star` | `rsp_BLAP` | [#1727](https://github.com/joshspeagle/SPYRES/issues/1727) | `extras_finish_step` | `extras_finish_step` (7318 steps; strict) | History and LINA extras pass bit-identically; 7 RSP photos differ pending #1727 (work integral grouping). |
+| `star` | `rsp_Cepheid` | [#1727](https://github.com/joshspeagle/SPYRES/issues/1727) | `extras_finish_step` | `extras_finish_step` (7266 steps; strict) | History and LINA extras pass bit-identically; 4 RSP photos differ pending #1727 (work integral grouping). |
+| `star` | `rsp_Delta_Scuti` | [#1727](https://github.com/joshspeagle/SPYRES/issues/1727) | `extras_finish_step` | `extras_finish_step` (7973 steps; strict) | History and LINA extras pass bit-identically; 7 RSP photos differ pending #1727 (work integral grouping). |
+| `star` | `rsp_RR_Lyrae` | [#1727](https://github.com/joshspeagle/SPYRES/issues/1727) | `extras_finish_step` | `extras_finish_step` (7220 steps; strict) | History and LINA extras pass bit-identically; 4 RSP photos differ pending #1727 (work integral grouping). |
+| `star` | `rsp_Type_II_Cepheid` | [#1727](https://github.com/joshspeagle/SPYRES/issues/1727) | `extras_finish_step` | `extras_finish_step` (14683 steps; strict) | History and LINA extras pass bit-identically; 10 RSP photos differ pending #1727 (work integral grouping). |
+| `star` | `rsp_gyre` | [#1727](https://github.com/joshspeagle/SPYRES/issues/1727) | `extras_finish_step` | `extras_finish_step` (6215 steps; strict) | History passes bit-identically; 16 RSP photos differ pending #1727 (work integral grouping and LINA extra state). |
+| `star` | `rsp_save_and_load_file` | [#1727](https://github.com/joshspeagle/SPYRES/issues/1727) | `extras_finish_step` | `extras_finish_step` (7266 steps; strict) | History passes bit-identically; model-0 profile1.data (center_eta, v_div_csound) and photos/{4000,x216} (PERIODLIN/RSTA) differ pending #1727. |
+| `star` | `twin_studies` | [#1024](https://github.com/joshspeagle/SPYRES/issues/1024) | `forced_stop` | `forced_stop` (160 steps; strict) | MESA 26.4.1 reference artifacts recapture pending (prior mesa-overlay capture ref_mismatch; history passes bit-identically). |
+| `binary` | `double_bh` | [#1731](https://github.com/joshspeagle/SPYRES/issues/1731) | `extras_binary_finish_step` | `extras_binary_finish_step` (1022 steps; strict) | History passes bit-identically; 7 star-1 binary photos differ in step tallies and star-2 dt_why pending #1731. |
+| `binary` | `jdot_ml_check` | [#1732](https://github.com/joshspeagle/SPYRES/issues/1732) | `max_age` | `max_age` (889 steps; strict) | History passes bit-identically; 11 binary photos (b_x350..b_x889) differ in stale xtra_old pending #1732. |
+| `binary` | `star_plus_point_mass` | [#1733](https://github.com/joshspeagle/SPYRES/issues/1733) | `xa_central_lower_limit` | `xa_central_lower_limit` (309 steps; strict) | History passes bit-identically; log1 dt_limit label and photos/pgbinary.dat differ pending #1733. |
+| `astero` | `example_astero` | [#1726](https://github.com/joshspeagle/SPYRES/issues/1726) | `good chi^2` | `astero_use_first_values_samples=1_best_chi2=2.800488e0_term=good chi^2` (737 steps; strict) | History passes bit-identically; 32 search/track profiles, photos, and final.mod are uncaptured/missing and 2 sample artifacts are extra pending #1726. |
+| `astero` | `fast_from_file` | [#1726](https://github.com/joshspeagle/SPYRES/issues/1726) | `limit_num_chi2_too_big` | `astero_from_file_samples=2_best_chi2=1.026587e0_term=limit_num_chi2_too_big` (1016 steps; strict) | History passes bit-identically; 39 LOGS profiles/photos/models are uncaptured/missing and 2 sample history artifacts are extra pending #1726. |
+| `astero` | `fast_newuoa` | [#1726](https://github.com/joshspeagle/SPYRES/issues/1726) | `age_target` | `astero_newuoa_samples=8_best_chi2=3.333388e5_term=age_target` (3835 steps; strict) | History passes bit-identically; 24 LOGS profiles/photos/models are uncaptured/missing and 8 sample history artifacts are extra pending #1726. |
+| `astero` | `fast_scan_grid` | [#1726](https://github.com/joshspeagle/SPYRES/issues/1726) | `limit_num_chi2_too_big` | `astero_scan_grid_samples=4_best_chi2=5.724267e-1_term=limit_num_chi2_too_big` (1765 steps; strict) | History passes bit-identically; 45 LOGS profiles/photos/models are uncaptured/missing and 4 sample history artifacts are extra pending #1726. |
+| `astero` | `fast_simplex` | [#1726](https://github.com/joshspeagle/SPYRES/issues/1726) | `chi2_search_limit2` | `astero_simplex_samples=6_best_chi2=4.606467e-2_term=chi2_search_limit2` (2724 steps; strict) | History passes bit-identically; 117 LOGS profiles/photos/models are uncaptured/missing and 7 sample history artifacts are extra pending #1726. |
 
 ## Declared Test-Suite Gaps (`[[test_gaps]]`, 36 Markers)
 
@@ -122,7 +150,7 @@ from spyres.testing.harness import case_manifest
 manifest = case_manifest.load_case_manifest()
 gaps = case_manifest.load_known_gaps()
 assert len(manifest.cases) == 106
-assert len(gaps) == 0
+assert len(gaps) == 21
 no_ref = [
     c.case for c in manifest.cases
     if c.reference_status == "no_reference_yet"

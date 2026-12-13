@@ -75,7 +75,10 @@ def test_case_manifest_covers_all_106_mesa_26_4_1_cases_and_known_gaps() -> (
         by_key[("star", "1.3M_ms_high_Z")].required_termination
         == "log_L_upper_limit"
     )
-    assert gaps == {}
+    history_gaps = {k: v for k, v in gaps.items() if v.gap_kind != "artifact"}
+    assert history_gaps == {}
+    assert ("star", "twin_studies") in gaps
+    assert gaps[("star", "twin_studies")].gap_kind == "artifact"
 
     root = case_manifest.repo_root()
     for entry in manifest.cases:
@@ -325,7 +328,7 @@ def test_governance_verdict_semantics_and_negative_gate_paths(
         _case_verdict.evaluate_case_record(
             mesa_spec, {}, ok_out, root_dir=tmp_path
         ).verdict
-        == "pass"
+        == "pass (history only)"
     )
     rec_fail = _case_verdict.evaluate_case_record(
         mesa_spec, {}, bad_tol_out, root_dir=tmp_path
@@ -429,7 +432,7 @@ def test_diagnostic_run_never_passes_and_is_labelled(
         _case_verdict.evaluate_case_record(
             spec, {}, identical, root_dir=tmp_path
         ).verdict
-        == "pass"
+        == "pass (history only)"
     )
     diag = _verdict_types.TraceRunOutcome(
         suite="star",
@@ -1159,8 +1162,8 @@ def test_unported_extras_never_count_as_pass(
         )
         return str(rec.verdict)
 
-    assert _verdict("stock") == "pass"
-    assert _verdict("ported") == "pass"
+    assert _verdict("stock") == "pass (history only)"
+    assert _verdict("ported") == "pass (history only)"
     assert _verdict("unported") == "fail (undeclared)"
 
 
@@ -1410,7 +1413,7 @@ def test_binary_harness_compares_component_logs1_and_logs2_tracks(
         ),
         root_dir=tmp_path,
     )
-    assert rec_ok.verdict == "pass"
+    assert rec_ok.verdict == "pass (history only)"
     assert rec_ok.is_within_tolerances
     assert set(rec_ok.component_comparisons) == {"LOGS1", "LOGS2"}
 
@@ -2263,7 +2266,7 @@ def test_decisions_103_full_history_verdict_separates_pass_tol_fail(
     rec_pass = _case_verdict.evaluate_case_record(
         spec_pass, gaps, _outcome("demo_pass", run_pass_hist), root_dir=tmp_path
     )
-    assert rec_pass.verdict == "pass"
+    assert rec_pass.verdict == "pass (history only)"
     assert rec_pass.bit_identical is True
     assert rec_pass.first_diff is None
     assert rec_pass.is_tolerance_pass is False
@@ -2289,7 +2292,7 @@ def test_decisions_103_full_history_verdict_separates_pass_tol_fail(
 
     records = [rec_pass, rec_tol, rec_fail]
     summary = report_json.summarize_records(manifest, records, gaps)
-    assert summary["passing_mesa_26_4_1"] == 1
+    assert summary["passing_mesa_26_4_1"] == 0
     assert summary["tolerance_passing_mesa_26_4_1"] == 1
     assert summary["bit_identical_mesa_26_4_1"] == 1
     assert summary["undeclared_failures"] == ["star/demo_fail"]
@@ -2316,7 +2319,7 @@ def test_decisions_103_full_history_verdict_separates_pass_tol_fail(
         manifest, gaps, stored, base_dir=tmp_path
     )
     assert [r.verdict for r in rebuilt] == [
-        "pass",
+        "pass (history only)",
         "tolerance pass (#152)",
         "fail (not bit-identical)",
     ]
@@ -2348,7 +2351,7 @@ def test_decisions_103_full_history_verdict_separates_pass_tol_fail(
     )
     assert (
         "| Acceptance passes against MESA `26.4.1` (`pass`, bit-identical)"
-        " | 1 |"
+        " | 0 |"
     ) in md
     assert (
         "| Tolerance passes against MESA `26.4.1` "
@@ -2486,7 +2489,7 @@ def test_v4_stage_logs_judged_across_all_parts(
         _run_outcome(run_ok / "LOGS" / "history.data"),
         root_dir=tmp_path,
     )
-    assert rec_ok.verdict == "pass"
+    assert rec_ok.verdict == "pass (history only)"
     assert rec_ok.bit_identical is True
 
     # Earlier stage 1 diff fails even though final LOGS/history.data is exact.
@@ -3161,7 +3164,7 @@ def test_end_to_end_verdict_fails_on_one_ulp_missing_col_and_missing_part(
     rec_ok = _case_verdict.evaluate_case_record(
         spec, {}, _outcome(run_ok), root_dir=tmp_path
     )
-    assert rec_ok.verdict == "pass"
+    assert rec_ok.verdict == "pass (history only)"
     assert rec_ok.bit_identical is True
 
     # (a) 1-ULP difference in log_L fails strict verdict with ulp_diff == 1.
@@ -3311,7 +3314,7 @@ def test_strict_pass_enforces_per_stage_step_counts(
         enforce_step_counts=True,
         root_dir=tmp_path,
     )
-    assert rec_ok.verdict == "pass"
+    assert rec_ok.verdict == "pass (history only)"
     assert rec_ok.bit_identical is True
     assert rec_ok.final_stage_steps == 5
 
@@ -3592,7 +3595,7 @@ def test_multistage_case_report_reports_matching_scope_step_pairs(
     rec = _case_verdict.evaluate_case_record(
         spec, {}, outcome, enforce_step_counts=True, root_dir=tmp_path
     )
-    assert rec.verdict == "pass"
+    assert rec.verdict == "pass (history only)"
     assert rec.steps == 496
     assert rec.mesa_steps == 377
     assert rec.final_stage_steps == 377
@@ -3625,7 +3628,7 @@ def test_multistage_case_report_reports_matching_scope_step_pairs(
         enforce_step_counts=True,
     )
     assert rebuilt.final_stage_steps == 377
-    assert rebuilt.verdict == "pass"
+    assert rebuilt.verdict == "pass (history only)"
 
     # Multi-stage early stop without MESA stage counts avoids scalar fallback.
     early = dataclasses.replace(
@@ -3708,7 +3711,7 @@ def test_missing_numerics_mode_defaults_to_unknown_and_cannot_pass(
         dataclasses.replace(omitted, numerics_mode="strict"),
         root_dir=tmp_path,
     )
-    assert strict_rec.verdict == "pass"
+    assert strict_rec.verdict == "pass (history only)"
     row_no_mode = report_json.record_to_dict(strict_rec)
     row_no_mode.pop("numerics_mode", None)
     manifest = case_manifest.HarnessManifest(
@@ -4104,7 +4107,10 @@ def test_slimmed_baseline_raises_loudly_on_new_tolerance_column(
     reloaded = report_inventory.records_from_stored_rows(
         manifest, {}, stored, base_dir=tmp_path
     )
-    assert [r.verdict for r in reloaded] == ["pass", "pass"]
+    assert [r.verdict for r in reloaded] == [
+        "pass (history only)",
+        "pass (history only)",
+    ]
 
     # Adding a final tolerance column on main star case fails loudly.
     tight_star_final = dataclasses.replace(
@@ -4235,6 +4241,7 @@ def test_harness_merge_save_baseline_emits_slim_without_reinflating(
         "timeout_sec": 600.0,
         "short_budget_sec": None,
         "max_rss_gb": 5.5,
+        "compare_artifacts": False,
         "shard": [1, 1],
         "short_budget_cases": [],
         "selected_cases": [f"{spec.suite}/{spec.case}"],

@@ -716,6 +716,7 @@ def _shard_payloads(
         "timeout_sec": 600.0,
         "short_budget_sec": None,
         "max_rss_gb": 5.5,
+        "compare_artifacts": False,
     }
     run.update(settings)
     out: list[dict[str, Any]] = []
@@ -792,7 +793,12 @@ def test_harness_merge_of_baseline_shards_reproduces_the_baseline(
     base_path = report_json.default_baseline_json_path()
     reports = []
     for i, shard in enumerate(
-        _shard_payloads(_baseline_payload(), 4, enforce_step_counts=True)
+        _shard_payloads(
+            _baseline_payload(),
+            4,
+            enforce_step_counts=True,
+            compare_artifacts=True,
+        )
     ):
         p = tmp_path / f"shard_{i}.json"
         p.write_text(json.dumps(shard), encoding="utf-8")
@@ -989,3 +995,124 @@ def test_prefix_failures_require_the_cap_and_bit_identical_rows(
     assert len(cli_common.prefix_failures([wrong_end], {key: 50})) == 1
     # Rows of cases without a cap are not judged.
     assert cli_common.prefix_failures([differs], {}) == []
+
+
+def test_shard_merge_and_baseline_regression_enforce_artifacts(
+    baseline_records: list[Record],
+    tmp_path: pathlib.Path,
+) -> None:
+    """Shards enforce compare_artifacts/strict_headers and artifact regress."""
+    from spyres.testing.compare import declared_artifacts
+
+    assert "compare_artifacts" in harness_shards.RUN_SETTING_KEYS
+    assert "strict_headers" in harness_shards.RUN_SETTING_KEYS
+
+    payload = _baseline_payload()
+    shards = _shard_payloads(
+        payload, 2, compare_artifacts=True, strict_headers=False
+    )
+    shards[1]["run"]["compare_artifacts"] = False
+    with pytest.raises(ValueError, match="compare_artifacts"):
+        harness_shards.merge_shard_payloads(shards)
+
+    shards_hdr = _shard_payloads(
+        payload, 2, compare_artifacts=True, strict_headers=False
+    )
+    shards_hdr[1]["run"]["strict_headers"] = True
+    with pytest.raises(ValueError, match="strict_headers"):
+        harness_shards.merge_shard_payloads(shards_hdr)
+
+    # Rehydration via records_from_stored_rows preserves artifacts_comparison.
+    manifest = case_manifest.load_case_manifest()
+    base_raw = next(
+        r
+        for r in baseline_records
+        if r.executed and r.verdict == "pass" and r.full_comparison is not None
+    )
+    ok_arts = declared_artifacts.CaseArtifactsComparison(
+        suite=base_raw.suite,
+        case=base_raw.case,
+        status="ok",
+        byte_identical=True,
+        total_ref_files=2,
+        total_run_files=2,
+        identical_files=2,
+        differing_files=0,
+        missing_run_files=0,
+        extra_run_files=0,
+        covered_kinds=("mod", "profile"),
+        files=(),
+    )
+    diff_arts = declared_artifacts.CaseArtifactsComparison(
+        suite=base_raw.suite,
+        case=base_raw.case,
+        status="differs",
+        byte_identical=False,
+        total_ref_files=2,
+        total_run_files=2,
+        identical_files=1,
+        differing_files=1,
+        missing_run_files=0,
+        extra_run_files=0,
+        covered_kinds=("mod", "profile"),
+        files=(
+            declared_artifacts.FileArtifactComparison(
+                relpath="final.mod",
+                kind="mod",
+                status="differs",
+                diff_category="data_differs",
+                byte_identical=False,
+                first_diff_byte=16,
+            ),
+        ),
+    )
+
+    row_dict = report_json.record_to_dict(
+        dataclasses.replace(base_raw, artifacts_comparison=diff_arts)
+    )
+    rebuilt = report_inventory.records_from_stored_rows(
+        manifest,
+        {},
+        {(base_raw.suite, base_raw.case): row_dict},
+        enforce_step_counts=True,
+        enforce_artifacts=True,
+        default_numerics_mode="strict",
+    )
+    by_key = {(r.suite, r.case): r for r in rebuilt}
+    rebuilt_rec = by_key[(base_raw.suite, base_raw.case)]
+    assert rebuilt_rec.artifacts_comparison is not None
+    assert rebuilt_rec.verdict == "fail (artifact)"
+    assert rebuilt_rec.is_undeclared_failure
+
+    # Baseline regression checks for declared artifacts.
+    find = baseline_regression.find_baseline_regressions
+    pre_art_base = dataclasses.replace(base_raw, artifacts_comparison=None)
+    art_pass_base = dataclasses.replace(base_raw, artifacts_comparison=ok_arts)
+    art_diff_run = dataclasses.replace(base_raw, artifacts_comparison=diff_arts)
+
+    # Pre-artifact baseline stays non-regressing on history pass.
+    assert find([art_diff_run], [pre_art_base]) == []
+    # History-only run against artifact-passing baseline stays non-regressing.
+    assert find([pre_art_base], [art_pass_base]) == []
+    # Losing artifact byte-identity reports "lost artifact byte-identity".
+    (reg,) = find([art_diff_run], [art_pass_base])
+    assert reg.kind == "lost artifact byte-identity"
+    assert "final.mod" in reg.detail
+
+    # Workflow wiring assertions for #1735.
+    workflows = case_manifest.repo_root() / ".github" / "workflows"
+    shard_yml = (workflows / "campaign-shard.yml").read_text(encoding="utf-8")
+    campaign_yml = (workflows / "campaign.yml").read_text(encoding="utf-8")
+    case_run_yml = (workflows / "case-run.yml").read_text(encoding="utf-8")
+    assert 'include-artifacts: "true"' in shard_yml
+    assert "--compare-artifacts" in shard_yml
+    assert "classify_artifact_kind" in shard_yml
+    assert "artifacts_summary" in campaign_yml
+    assert "include-artifacts:" in case_run_yml
+    assert "mesa_artifacts" in (
+        case_manifest.repo_root()
+        / ".github"
+        / "actions"
+        / "fetch-case-bundles"
+        / "action.yml"
+    ).read_text(encoding="utf-8")

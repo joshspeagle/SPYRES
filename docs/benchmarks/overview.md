@@ -8,7 +8,7 @@
 2. **Safe Rust (`crates/spyres-*`)**: Canonical implementation in `NumericsMode::Strict` (`crlibm`, no FMA contraction, 4-thread `rayon` pool).
 3. **Python / PyO3 (`spyres._rust`)**: C-contiguous `numpy.float64` bindings releasing the Python GIL.
 
-The acceptance pass rate against MESA `26.4.1` references currently stands at **106 / 106 passing cases** (`0` tolerance passes, `0` declared gaps, `0` unmeasured pre-strict, `0` awaiting reference runs; see [Declared Known Gaps](known-gaps.md) and [Port Coverage Map](coverage-map.md)).
+The acceptance pass rate against MESA `26.4.1` references currently stands at **85 / 106 passing cases** (`0` tolerance passes, `21` declared gaps, `0` unmeasured pre-strict, `0` awaiting reference runs; see [Declared Known Gaps](known-gaps.md) and [Port Coverage Map](coverage-map.md)).
 
 ---
 

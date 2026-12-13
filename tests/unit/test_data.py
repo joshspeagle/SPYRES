@@ -257,6 +257,7 @@ def test_bundles_manifest_and_directory_resolution(
         "rates_data",
         "mesa_test_inputs",
         "mesa_histories",
+        "mesa_artifacts",
         "mesa_module_hex",
         "mesa_stepdumps",
         "mesa_astero_tracks",
@@ -270,6 +271,7 @@ def test_bundles_manifest_and_directory_resolution(
     }
     on_demand = {b.name for b in bundles if b.on_demand}
     assert on_demand == {
+        "mesa_artifacts",
         "mesa_replay",
         "mesa_stepdump_windows",
         "mesa_13bvn_full_chain",
@@ -378,6 +380,14 @@ def test_bundles_manifest_and_directory_resolution(
     assert (
         fetch.resolve_mesa_histories_dir(data_dir=exp_dir)
         == (tmp_path / "mesa_histories").resolve()
+    )
+    art_env = tmp_path / "art_env"
+    monkeypatch.setenv("SPYRES_ARTIFACTS_DIR", str(art_env))
+    assert fetch.resolve_mesa_artifacts_dir() == art_env.resolve()
+    monkeypatch.delenv("SPYRES_ARTIFACTS_DIR")
+    assert (
+        fetch.resolve_mesa_artifacts_dir(data_dir=exp_dir)
+        == (tmp_path / "mesa_artifacts").resolve()
     )
     hex_env = tmp_path / "hex_env"
     monkeypatch.setenv("SPYRES_MODULE_HEX_DIR", str(hex_env))

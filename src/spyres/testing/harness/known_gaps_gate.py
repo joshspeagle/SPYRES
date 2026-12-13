@@ -162,6 +162,23 @@ def _evaluate_cargo_ignored_logs(
     )
 
 
+def _is_exact_zero(val: Any) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool) and val == 0
+
+
+def _artifacts_comparison_ok(arts_cmp: Any) -> bool:
+    """Return True iff ``artifacts_comparison`` proves byte-identical pass."""
+    if not isinstance(arts_cmp, Mapping):
+        return False
+    return (
+        arts_cmp.get("status") == "ok"
+        and arts_cmp.get("byte_identical") is True
+        and _is_exact_zero(arts_cmp.get("differing_files"))
+        and _is_exact_zero(arts_cmp.get("missing_run_files"))
+        and _is_exact_zero(arts_cmp.get("extra_run_files"))
+    )
+
+
 def _row_bit_identical(row: Mapping[str, Any]) -> bool | None:
     """Resolve tri-state bit-identity from a harness JSON case row."""
     raw = row.get("bit_identical")
@@ -182,7 +199,12 @@ def _row_bit_identical(row: Mapping[str, Any]) -> bool | None:
         art_cmp.get("byte_identical"), bool
     ):
         art_ok = bool(art_cmp["byte_identical"])
-        return art_ok if hist_ok is None else (hist_ok and art_ok)
+        hist_ok = art_ok if hist_ok is None else (hist_ok and art_ok)
+
+    arts_cmp = row.get("artifacts_comparison")
+    if arts_cmp is not None:
+        arts_ok = _artifacts_comparison_ok(arts_cmp)
+        return arts_ok if hist_ok is None else (hist_ok and arts_ok)
     return hist_ok
 
 
@@ -208,6 +230,9 @@ def _extract_verdict_issue(verdict: str) -> str | None:
 @dataclasses.dataclass
 class _HarnessReportBuckets:
     passes: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
+    history_only_passes: dict[tuple[str, str], str] = dataclasses.field(
+        default_factory=dict
+    )
     tol_passes: dict[tuple[str, str], str] = dataclasses.field(
         default_factory=dict
     )
@@ -249,6 +274,14 @@ def _evaluate_harness_reports(
 
     for report_path in harness_report_paths:
         payload = json.loads(report_path.read_text(encoding="utf-8"))
+        raw_run = payload.get("run")
+        run_has_block = isinstance(raw_run, Mapping)
+        run_compare_artifacts: bool | None = None
+        if run_has_block:
+            raw_cmp_flag = raw_run.get("compare_artifacts")
+            run_compare_artifacts = (
+                raw_cmp_flag if isinstance(raw_cmp_flag, bool) else None
+            )
         rows = payload.get("cases", ())
         if not isinstance(rows, list):
             raise ValueError(
@@ -264,12 +297,16 @@ def _evaluate_harness_reports(
             key = (suite, case)
             label = f"{suite}/{case}"
             gap = history_gaps.get(key)
+            is_artifact_gap = gap is not None and gap.gap_kind == "artifact"
+            history_gap = None if is_artifact_gap else gap
+            arts_cmp = row.get("artifacts_comparison")
+            has_artifacts = isinstance(arts_cmp, Mapping)
             is_undec_flag = bool(row.get("is_undeclared_failure"))
             if _is_non_acceptance_verdict(verdict) and not is_undec_flag:
                 continue
 
             if verdict.startswith("inconclusive"):
-                if gap is not None and not is_undec_flag:
+                if history_gap is not None and not is_undec_flag:
                     buckets.declared_gaps[key] = f"{label} ({verdict})"
                 else:
                     buckets.inconclusive[key] = (
@@ -284,6 +321,13 @@ def _evaluate_harness_reports(
                         f"{label} (verdict=pass with bit_identical=false "
                         "[invalid_non_identical_pass])"
                     )
+                elif run_has_block and (
+                    not has_artifacts or not _artifacts_comparison_ok(arts_cmp)
+                ):
+                    buckets.undeclared[key] = (
+                        f"{label} (verdict=pass without valid "
+                        "artifacts_comparison [missing_artifacts_comparison])"
+                    )
                 elif require_bit_identical_evidence and bit_id is not True:
                     buckets.undeclared[key] = (
                         f"{label} (verdict=pass missing bit_identical "
@@ -291,10 +335,40 @@ def _evaluate_harness_reports(
                     )
                 else:
                     buckets.passes[key] = label
-                    if gap is not None:
+                    if history_gap is not None:
                         buckets.stale[key] = (
-                            f"{label} ({gap.issue}) passes bit-identically "
-                            "[stale_known_gap]"
+                            f"{label} ({history_gap.issue}) passes "
+                            "bit-identically [stale_known_gap]"
+                        )
+                    elif is_artifact_gap and has_artifacts:
+                        assert gap is not None
+                        buckets.stale[key] = (
+                            f"{label} ({gap.issue}) passes declared "
+                            "artifacts bit-identically [stale_known_gap]"
+                        )
+            elif verdict == "pass (history only)":
+                if run_compare_artifacts is True or (
+                    run_has_block and run_compare_artifacts is None
+                ):
+                    buckets.undeclared[key] = (
+                        f"{label} ({verdict} [history_only_in_artifact_run])"
+                    )
+                elif is_undec_flag or bit_id is False:
+                    buckets.undeclared[key] = (
+                        f"{label} ({verdict} with bit_identical=false "
+                        "[invalid_non_identical_pass])"
+                    )
+                elif require_bit_identical_evidence and bit_id is not True:
+                    buckets.undeclared[key] = (
+                        f"{label} ({verdict} missing bit_identical "
+                        "evidence [unverified_pass])"
+                    )
+                else:
+                    buckets.history_only_passes[key] = label
+                    if history_gap is not None:
+                        buckets.stale[key] = (
+                            f"{label} ({history_gap.issue}) passes "
+                            "history bit-identically [stale_known_gap]"
                         )
             elif verdict == "unmeasured (pre-strict)":
                 buckets.undeclared[key] = (
@@ -305,15 +379,18 @@ def _evaluate_harness_reports(
                 "tolerance pass ("
             ):
                 verdict_issue = _extract_verdict_issue(verdict)
-                if gap is None or is_undec_flag:
+                if history_gap is None or is_undec_flag:
                     buckets.undeclared[key] = (
                         f"{label} ({verdict} without known_gaps.toml "
                         "entry [undeclared_non_identical])"
                     )
-                elif verdict_issue is not None and verdict_issue != gap.issue:
+                elif (
+                    verdict_issue is not None
+                    and verdict_issue != history_gap.issue
+                ):
                     buckets.undeclared[key] = (
                         f"{label} ({verdict} != known_gaps.toml "
-                        f"{gap.issue} [issue_mismatch])"
+                        f"{history_gap.issue} [issue_mismatch])"
                     )
                 elif bit_id is True:
                     buckets.undeclared[key] = (
@@ -326,21 +403,54 @@ def _evaluate_harness_reports(
                         "evidence [unverified_tolerance_pass])"
                     )
                 else:
-                    buckets.tol_passes[key] = f"{label} ({gap.issue})"
+                    buckets.tol_passes[key] = f"{label} ({history_gap.issue})"
             elif verdict.startswith("declared gap ("):
                 verdict_issue = _extract_verdict_issue(verdict)
-                if gap is None or is_undec_flag:
+                full_cmp = row.get("full_history_comparison")
+                hist_failed = row.get("bit_identical") is False or (
+                    isinstance(full_cmp, Mapping)
+                    and full_cmp.get("bit_identical") is False
+                )
+                effective_gap = (
+                    gap
+                    if (is_artifact_gap and has_artifacts and not hist_failed)
+                    else history_gap
+                )
+                if is_artifact_gap and not hist_failed and not has_artifacts:
+                    buckets.undeclared[key] = (
+                        f"{label} ({verdict} missing artifacts_comparison "
+                        "[missing_artifacts_comparison])"
+                    )
+                elif (
+                    effective_gap is not None
+                    and effective_gap is gap
+                    and is_artifact_gap
+                    and _artifacts_comparison_ok(arts_cmp)
+                ):
+                    assert gap is not None
+                    buckets.stale[key] = (
+                        f"{label} ({gap.issue}) passes declared "
+                        "artifacts bit-identically [stale_known_gap]"
+                    )
+                elif effective_gap is None or is_undec_flag:
                     buckets.undeclared[key] = (
                         f"{label} ({verdict} [undeclared_non_identical])"
                     )
-                elif verdict_issue is not None and verdict_issue != gap.issue:
+                elif (
+                    verdict_issue is not None
+                    and verdict_issue != effective_gap.issue
+                ):
                     buckets.undeclared[key] = (
                         f"{label} ({verdict} != known_gaps.toml "
-                        f"{gap.issue} [issue_mismatch])"
+                        f"{effective_gap.issue} [issue_mismatch])"
                     )
                 else:
                     buckets.declared_gaps[key] = f"{label} ({verdict})"
-            elif gap is None or is_undec_flag:
+            elif (
+                verdict == "fail (artifact)"
+                or history_gap is None
+                or is_undec_flag
+            ):
                 buckets.undeclared[key] = (
                     f"{label} ({verdict} [undeclared_non_identical])"
                 )
@@ -433,6 +543,9 @@ def verify_known_gaps_gate(
         fail_on_imperative_skips=fail_on_imperative_skips,
         harness_reports_checked=len(harness_report_paths),
         history_passes=tuple(hb.passes[k] for k in sorted(hb.passes)),
+        history_only_passes=tuple(
+            hb.history_only_passes[k] for k in sorted(hb.history_only_passes)
+        ),
         history_tolerance_passes=tuple(
             hb.tol_passes[k] for k in sorted(hb.tol_passes)
         ),
@@ -480,6 +593,8 @@ def render_markdown_summary(result: gap_markers.KnownGapsAuditResult) -> str:
                 f"`{result.harness_reports_checked}`",
                 f"- **Bit-identical passes (`pass`)**: "
                 f"`{len(result.history_passes)}`",
+                f"- **History-only passes (`pass (history only)`)**: "
+                f"`{len(result.history_only_passes)}`",
                 "- **Tolerance passes (declared non-identical)**: "
                 f"`{len(result.history_tolerance_passes)}`",
                 "- **Declared failing/interim gaps**: "
