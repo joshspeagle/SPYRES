@@ -849,6 +849,7 @@ dependencies = [
  "numpy",
  "pyo3",
  "rayon",
+ "spyres-adipls",
  "spyres-astero",
  "spyres-atm",
  "spyres-autodiff",

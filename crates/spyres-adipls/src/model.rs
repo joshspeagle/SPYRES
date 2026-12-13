@@ -105,6 +105,177 @@ impl FgongModel {
             var,
         })
     }
+
+    /// Parse an ASCII FGONG file (`fgong-amdl.d.f:44-63`).
+    ///
+    /// Expects 4 title lines, integer header line `nn, iconst, ivar, ivers`
+    /// (`(4i10)` or whitespace-delimited), `iconst` globals in `(5e16.9)`
+    /// fixed-width blocks, and `nn` zone blocks each containing `ivar` floats
+    /// in `(5e16.9)` fixed-width format (handling adjacent signed fields with
+    /// no separating whitespace).
+    ///
+    /// # Errors
+    /// Returns [`AdiplsError::Parse`] on malformed headers or floats, or
+    /// [`AdiplsError::InvalidModel`] when dimensions fail validation.
+    pub fn from_fgong_str(raw: &str) -> Result<Self, AdiplsError> {
+        const KIND: &str = "fgong";
+        let mut lines = raw.lines().enumerate().map(|(i, s)| (i + 1, s));
+        for title_idx in 1..=4 {
+            if lines.next().is_none() {
+                return Err(AdiplsError::Parse {
+                    kind: KIND,
+                    line: title_idx,
+                    message: String::from(
+                        "unexpected EOF in FGONG 4-line header",
+                    ),
+                });
+            }
+        }
+
+        let (dim_lineno, dim_line) =
+            lines.next().ok_or(AdiplsError::Parse {
+                kind: KIND,
+                line: 5,
+                message: String::from(
+                    "missing FGONG dimension line (nn, iconst, ivar, ivers)",
+                ),
+            })?;
+        let dims = parse_fgong_dims_line(dim_line, KIND, dim_lineno)?;
+        let (nn, iconst, ivar) = (dims[0], dims[1], dims[2]);
+
+        let glob =
+            read_fgong_fixed_block(&mut lines, iconst, KIND, dim_lineno)?;
+        let mut var = Vec::with_capacity(ivar.saturating_mul(nn));
+        for zone_idx in 0..nn {
+            let zone_vals = read_fgong_fixed_block(
+                &mut lines,
+                ivar,
+                KIND,
+                dim_lineno + zone_idx,
+            )?;
+            var.extend_from_slice(&zone_vals);
+        }
+
+        Self::new(glob, ivar, nn, var)
+    }
+}
+
+fn parse_fgong_dims_line(
+    line: &str,
+    kind: &'static str,
+    lineno: usize,
+) -> Result<[usize; 4], AdiplsError> {
+    let ws: Vec<&str> = line.split_whitespace().collect();
+    if ws.len() == 4 {
+        let mut out = [0_usize; 4];
+        for (i, tok) in ws.iter().enumerate() {
+            out[i] = tok.parse::<usize>().map_err(|_| AdiplsError::Parse {
+                kind,
+                line: lineno,
+                message: format!("invalid FGONG dimension integer `{tok}`"),
+            })?;
+        }
+        return Ok(out);
+    }
+    let bytes = line.as_bytes();
+    if bytes.len() < 31 {
+        return Err(AdiplsError::Parse {
+            kind,
+            line: lineno,
+            message: String::from("FGONG dimension line must have 4 integers"),
+        });
+    }
+    let mut out = [0_usize; 4];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let start = i * 10;
+        let end = (start + 10).min(line.len());
+        let tok = line[start..end].trim();
+        *slot = tok.parse::<usize>().map_err(|_| AdiplsError::Parse {
+            kind,
+            line: lineno,
+            message: format!("invalid FGONG `(4i10)` integer `{tok}`"),
+        })?;
+    }
+    Ok(out)
+}
+
+fn parse_fgong_e16(
+    tok: &str,
+    kind: &'static str,
+    lineno: usize,
+) -> Result<f64, AdiplsError> {
+    let trimmed = tok.trim();
+    let norm = if trimmed.contains(['d', 'D']) {
+        trimmed.replace(['d', 'D'], "E")
+    } else {
+        trimmed.to_owned()
+    };
+    let parsed = if let Ok(v) = norm.parse::<f64>() {
+        Ok(v)
+    } else {
+        let b = norm.as_bytes();
+        let mut fixed = None;
+        for i in (1..b.len()).rev() {
+            if (b[i] == b'+' || b[i] == b'-')
+                && b[i - 1] != b'E'
+                && b[i - 1] != b'e'
+            {
+                let mut buf = String::with_capacity(norm.len() + 1);
+                buf.push_str(&norm[..i]);
+                buf.push('E');
+                buf.push_str(&norm[i..]);
+                fixed = buf.parse::<f64>().ok();
+                break;
+            }
+        }
+        fixed.ok_or_else(|| AdiplsError::Parse {
+            kind,
+            line: lineno,
+            message: format!("invalid FGONG float `{trimmed}`"),
+        })
+    }?;
+    if !parsed.is_finite() {
+        return Err(AdiplsError::Parse {
+            kind,
+            line: lineno,
+            message: format!("non-finite FGONG float `{trimmed}`"),
+        });
+    }
+    Ok(parsed)
+}
+
+fn read_fgong_fixed_block<'a>(
+    lines: &mut impl Iterator<Item = (usize, &'a str)>,
+    count: usize,
+    kind: &'static str,
+    fallback_line: usize,
+) -> Result<Vec<f64>, AdiplsError> {
+    let mut vals = Vec::with_capacity(count);
+    while vals.len() < count {
+        let (lineno, line) = lines.next().ok_or(AdiplsError::Parse {
+            kind,
+            line: fallback_line,
+            message: format!(
+                "unexpected EOF reading {count} FGONG `(5e16.9)` values"
+            ),
+        })?;
+        for field in 0..5 {
+            if vals.len() == count {
+                break;
+            }
+            let start = field * 16;
+            if start >= line.len() {
+                return Err(AdiplsError::Parse {
+                    kind,
+                    line: lineno,
+                    message: String::from("truncated FGONG `(5e16.9)` line"),
+                });
+            }
+            let end = (start + 16).min(line.len());
+            vals.push(parse_fgong_e16(&line[start..end], kind, lineno)?);
+        }
+    }
+    Ok(vals)
 }
 
 /// Ten-row AMDL structure matrix `aa(1:10, 1:nn)` with explicit tracking of
@@ -280,6 +451,39 @@ pub struct FgongAmdlOutput {
     pub aa: AmdlAa,
 }
 
+impl FgongAmdlOutput {
+    /// Encode `nmod = 1`, `nn`, `data(1:8)`, and `aa(1:6, 1:nn)` as a single
+    /// Fortran sequential unformatted AMDL record (`fgong-amdl.d.f:119`).
+    ///
+    /// # Errors
+    /// Returns [`AdiplsError::InvalidModel`] if `nn` overflows `i32`, or
+    /// [`AdiplsError::UnsetAmdlRow`] / [`AdiplsError::InvalidAmdlIndex`] if any
+    /// required row `1..=6` is unset or shorter than `nn`.
+    pub fn to_unformatted_bytes(&self) -> Result<Vec<u8>, AdiplsError> {
+        let nn_i32 =
+            i32::try_from(self.nn).map_err(|_| AdiplsError::InvalidModel {
+                message: format!("AMDL zone count {} overflows i32", self.nn),
+            })?;
+        let rows = [
+            self.aa.row(1)?,
+            self.aa.row(2)?,
+            self.aa.row(3)?,
+            self.aa.row(4)?,
+            self.aa.row(5)?,
+            self.aa.row(6)?,
+        ];
+        let mut writer = spyres_utils::fortran_unformatted::RecordWriter::new();
+        writer.int(1).int(nn_i32).reals(&self.data);
+        for zone in 0..self.nn {
+            for row in rows {
+                writer.real(row[zone]);
+            }
+        }
+        writer.end_record();
+        Ok(writer.finish())
+    }
+}
+
 /// Output of [`store_amdl`] (`astero/private/adipls_support.f90:688-802`).
 ///
 /// Populates `x(1:nn)`, `data(1:8)`, and `aa` rows `1..=5` and `10` (1-based).
@@ -316,6 +520,29 @@ pub fn fgong_amdl(
     cgrav: f64,
     model: &FgongModel,
 ) -> Result<FgongAmdlOutput, AdiplsError> {
+    fgong_amdl_with_exp(cgrav, model, exp)
+}
+
+/// Standalone `fgong-amdl.d.f:73` conversion from FGONG to AMDL format.
+///
+/// Identical to [`fgong_amdl`] except `q(n) = exp(var(2, n))` calls
+/// [`spyres_math::libm_exp`] (glibc `libm` `exp`) matching `adiajobs/fgong-amdl.d.f`,
+/// which is compiled without `LOAD_CRMATH`.
+///
+/// # Errors
+/// Propagates the same [`AdiplsError::InvalidModel`] conditions as [`fgong_amdl`].
+pub fn fgong_amdl_standalone(
+    cgrav: f64,
+    model: &FgongModel,
+) -> Result<FgongAmdlOutput, AdiplsError> {
+    fgong_amdl_with_exp(cgrav, model, spyres_math::libm_exp)
+}
+
+fn fgong_amdl_with_exp(
+    cgrav: f64,
+    model: &FgongModel,
+    exp_fn: fn(f64) -> f64,
+) -> Result<FgongAmdlOutput, AdiplsError> {
     let ivar = model.ivar;
     let nn = model.nn;
     let glob = &model.glob;
@@ -335,13 +562,13 @@ pub fn fgong_amdl(
 
     let (wvar, mut nn) = prepare_fgong_work_var(model)?;
 
-    // `adipls_support.f90:859-865`: q = exp(var(2,:)), x = var(1,:)/glob(2),
-    // then force x(1) = 0, q(1) = 0.
+    // `adipls_support.f90:859-865` / `fgong-amdl.d.f:72-74`: q = exp(var(2,:)),
+    // x = var(1,:)/glob(2), then force x(1) = 0, q(1) = 0.
     let mut q = Vec::with_capacity(nn);
     let mut x = Vec::with_capacity(nn);
     for n in 0..nn {
         let base = n * ivar;
-        q.push(exp(wvar[base + 1]));
+        q.push(exp_fn(wvar[base + 1]));
         x.push(wvar[base] / glob[1]);
     }
     x[0] = 0.0_f64;
