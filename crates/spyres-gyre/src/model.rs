@@ -671,13 +671,30 @@ impl<'a> ListReader<'a> {
     }
 }
 
-fn parse_real(tok: &str) -> Result<f64, GyreError> {
+pub(crate) fn parse_real(tok: &str) -> Result<f64, GyreError> {
     let t: String = tok
         .chars()
         .map(|c| if c == 'd' || c == 'D' { 'e' } else { c })
         .collect();
-    t.parse::<f64>()
-        .map_err(|_| GyreError::Abort("invalid real in MESA model file"))
+    if let Ok(v) = t.parse::<f64>() {
+        return Ok(v);
+    }
+    let bytes = t.as_bytes();
+    for i in (1..bytes.len()).rev() {
+        if (bytes[i] == b'+' || bytes[i] == b'-')
+            && bytes[i - 1] != b'e'
+            && bytes[i - 1] != b'E'
+        {
+            let mut fixed = String::with_capacity(t.len() + 1);
+            fixed.push_str(&t[..i]);
+            fixed.push('e');
+            fixed.push_str(&t[i..]);
+            if let Ok(v) = fixed.parse::<f64>() {
+                return Ok(v);
+            }
+        }
+    }
+    Err(GyreError::Abort("invalid real in MESA model file"))
 }
 
 fn parse_int(tok: &str) -> Result<i64, GyreError> {

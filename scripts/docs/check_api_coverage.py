@@ -52,6 +52,7 @@ PYO3_MODULE_TO_CRATE: dict[str, str] = {
     "binary_astero.gyre_mesa_py": "spyres-gyre",
     "infra.bench_batch_py": "spyres-bench",
     "infra.data_py": "spyres-data",
+    "infra.gyre_adipls_hex_probe_py": "spyres-testing",
     "infra.math_hex_probe_py": "spyres-math",
     "infra.math_vec_audit_py": "spyres-math",
     "infra.schema_parse_py": "spyres-schema",

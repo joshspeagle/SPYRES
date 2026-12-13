@@ -64,6 +64,8 @@ PROBE_MODULES: frozenset[str] = frozenset(
         "rates",
         "atm",
         "net",
+        "gyre",
+        "adipls",
     }
 )
 
@@ -73,6 +75,7 @@ def _get_module_probes() -> dict[str, _hex_helpers.ProbeFn]:
     from spyres.testing.probes import (
         _const_math,
         _eos_ionization,
+        _gyre_adipls,
         _interp_mtx,
         _kap_atm_colors,
         _rates_net_neu,
@@ -97,6 +100,8 @@ def _get_module_probes() -> dict[str, _hex_helpers.ProbeFn]:
         "rates": _rates_net_neu._probe_rates,
         "atm": _kap_atm_colors._probe_atm,
         "net": _rates_net_neu._probe_net,
+        "gyre": _gyre_adipls._probe_gyre,
+        "adipls": _gyre_adipls._probe_adipls,
     }
 
 

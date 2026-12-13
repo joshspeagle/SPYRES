@@ -111,7 +111,7 @@ Every Rust `#[ignore]` and Python `xfail`/`skip` marker in the repository is tra
 
 ## Level-2 Module Hex Reference Gaps (`benchmarks/module_hex/`)
 
-- **Checked vs MESA `26.4.1` `raw_bits_hex`**: `306,132` / `306,132` outputs at `0 ULP` across `17` probed modules (`13` modules with every probed value at `0 ULP`; `348,321` total captured upstream values).
+- **Checked vs MESA `26.4.1` `raw_bits_hex`**: `306,360` / `306,360` outputs at `0 ULP` across `19` probed modules (`15` modules with every probed value at `0 ULP`; `348,321` total captured upstream values).
 
 | Module | Status | Checked / Expected | 0 ULP | Max ULP | Issue | Notes |
 | :--- | :--- | ---: | ---: | ---: | :--- | :--- |
@@ -136,8 +136,8 @@ Every Rust `#[ignore]` and Python `xfail`/`skip` marker in the repository is tra
 | `turb` | `pass_0_ulp` | 71 / 71 | 71 | 0 | none | All 71 test_turb.f90 MLT and TDC outputs at 0 ULP. |
 | `sample` | `zero_values_in_mesa_reference` | 0 / 0 | 0 | 0 | none | Upstream sample package has no test/ directory in MESA 26.4.1. |
 | `star_data` | `zero_values_in_mesa_reference` | 0 / 0 | 0 | 0 | none | Upstream star_data/test emits zero floating-point values in exact_tested_values.tsv. |
-| `gyre` | `unported_hex_harness` | 0 / 136 | 0 | 0 | [#170](https://github.com/joshspeagle/SPYRES/issues/170) | 136 upstream bundled GYRE pulsation eigenfrequency outputs tracked under #170. |
-| `adipls` | `unported_hex_harness` | 0 / 92 | 0 | 0 | [#171](https://github.com/joshspeagle/SPYRES/issues/171) | 92 upstream bundled ADIPLS pulsation eigenfrequency outputs tracked under #171. |
+| `gyre` | `pass_0_ulp` | 136 / 136 | 136 | 0 | none | All 136 test_gyre.f90 freq('UHZ') and E_norm() outputs at 0 ULP. |
+| `adipls` | `pass_0_ulp` | 92 / 92 | 92 | 0 | none | All 92 adipls/test set-obs.d 16 nu and inertia outputs at 0 ULP. |
 | `star` | `unported_hex_harness` | 0 / 386 | 0 | 0 | [#140](https://github.com/joshspeagle/SPYRES/issues/140) | 386 upstream star/test console values (plus 240 history_exact_hex cells) tracked under stellar parity issues. |
 | `binary` | `pass_0_ulp` | 5 / 5 | 5 | 0 | none | All 5 RL timestep & L2 mass-loss checks. |
 | `astero` | `zero_values_in_mesa_reference` | 0 / 0 | 0 | 0 | none | Upstream astero/test emits zero floating-point values in exact_tested_values.tsv. |

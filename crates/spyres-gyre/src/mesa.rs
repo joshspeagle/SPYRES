@@ -487,3 +487,112 @@ fn run_ad_bracket<'a, B: RealBvp<'a>>(
         _ => Err(GyreError::Abort("Invalid ad_search")),
     }
 }
+
+/// Parsed MESA-format `.gyre` model `(global_data, point_data, version)`.
+pub type MesaModelInputs = (Vec<f64>, Vec<Vec<f64>>, i32);
+
+/// Parses a MESA-format `.gyre` model string into `(global_data, point_data, version)`
+/// matching `gyre_mesa_m::load_model` / `mesa_file_m::read_mesa_data`.
+///
+/// Handles v1 files where line 1 omits `version` (`4` header fields `n M R L`)
+/// as well as v19+ files that place `version` on line 1.
+///
+/// # Errors
+/// Returns [`GyreError::Abort`] if the header, point count, row index, or
+/// numeric tokens are malformed.
+pub fn parse_mesa_model_inputs(
+    contents: &str,
+) -> Result<MesaModelInputs, GyreError> {
+    let mut lines = contents.lines().filter(|l| !l.trim().is_empty());
+    let head_line = lines
+        .next()
+        .ok_or(GyreError::Abort("Empty MESA GYRE model file"))?;
+    let head: Vec<&str> = head_line.split_whitespace().collect();
+    if head.len() < 4 {
+        return Err(GyreError::Abort("Malformed MESA GYRE model header"));
+    }
+    let n: usize = head[0].parse().map_err(|_| {
+        GyreError::Abort("Invalid mesh count in MESA GYRE header")
+    })?;
+    let global_data = vec![
+        crate::model::parse_real(head[1])?,
+        crate::model::parse_real(head[2])?,
+        crate::model::parse_real(head[3])?,
+    ];
+    let version: i32 = if head.len() == 4 {
+        1
+    } else {
+        head[4].parse().map_err(|_| {
+            GyreError::Abort("Invalid version in MESA GYRE header")
+        })?
+    };
+
+    let mut point_data = Vec::with_capacity(n);
+    for expected_k in 1..=n {
+        let row_line = lines
+            .next()
+            .ok_or(GyreError::Abort("Unexpected EOF in MESA GYRE model"))?;
+        let cols: Vec<&str> = row_line.split_whitespace().collect();
+        if cols.len() < 2 {
+            return Err(GyreError::Abort("Malformed MESA GYRE model row"));
+        }
+        let k_chk: usize = cols[0].parse().map_err(|_| {
+            GyreError::Abort("Invalid zone index in MESA GYRE row")
+        })?;
+        if k_chk != expected_k {
+            return Err(GyreError::Abort(
+                "Non-sequential zone index in MESA GYRE row",
+            ));
+        }
+        let mut row = Vec::with_capacity(cols.len() - 1);
+        for tok in &cols[1..] {
+            row.push(crate::model::parse_real(tok)?);
+        }
+        point_data.push(row);
+    }
+
+    Ok((global_data, point_data, version))
+}
+
+/// Runs the upstream MESA `gyre/test` driver (`test_gyre.f90`) and returns
+/// all `REAL(md%freq('UHZ'))` and `md%E_norm()` values in exact order.
+///
+/// Calls `init(gyre_in)`, sets `GYRE_DIR`, evaluates `l = 0, 1` via
+/// `read_model`, then reloads via `parse_mesa_model_inputs` + `set_model`
+/// and evaluates `l = 0, 1` again (matching all 136 values in
+/// `gyre/exact_tested_values.tsv`).
+///
+/// # Errors
+/// Propagates any namelist, model-parsing, or eigensolver [`GyreError`].
+pub fn run_gyre_test_suite_values(
+    gyre_in: &str,
+    model_text: &str,
+    gyre_dir: &str,
+) -> Result<Vec<f64>, GyreError> {
+    let mut gyre = GyreMesa::init(gyre_in)?;
+    gyre.set_constant_str("GYRE_DIR", gyre_dir)?;
+
+    let mut values = Vec::new();
+    let collect = |gyre: &mut GyreMesa,
+                   l: i32,
+                   out: &mut Vec<f64>|
+     -> Result<(), GyreError> {
+        gyre.get_modes(l, &mut |md| {
+            out.push(md.freq("UHZ")?.re);
+            out.push(md.e_norm()?);
+            Ok(0)
+        })
+    };
+
+    gyre.read_model("model.dat", model_text)?;
+    collect(&mut gyre, 0, &mut values)?;
+    collect(&mut gyre, 1, &mut values)?;
+
+    let (global_data, point_data, version) =
+        parse_mesa_model_inputs(model_text)?;
+    gyre.set_model(&global_data, &point_data, version)?;
+    collect(&mut gyre, 0, &mut values)?;
+    collect(&mut gyre, 1, &mut values)?;
+
+    Ok(values)
+}
