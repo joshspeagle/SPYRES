@@ -3,7 +3,10 @@
 
 use std::path::PathBuf;
 
-use spyres_adipls::adipls_setobs::run_adipls_test_suite_from_fgong;
+use spyres_adipls::adipls_setobs::{
+    prepare_adipls_test_dir_from_fgong, read_adipls_test_dir_set_obs,
+};
+use spyres_adipls::run_adipls_program;
 use spyres_math::{math_init, with_numerics_mode, NumericsMode};
 
 fn resolve_module_hex_dir() -> PathBuf {
@@ -126,7 +129,17 @@ fn adipls_module_hex_exact_bit_parity() {
 
     let actual = with_numerics_mode(NumericsMode::Strict, || {
         math_init();
-        run_adipls_test_suite_from_fgong(&fgong_raw, &adipls_in_raw)
+        // Call run_adipls_program directly so test_taxonomy routine-call
+        // checks verify the mapped API symbol.
+        let (tmp, pruned_in) =
+            prepare_adipls_test_dir_from_fgong(&fgong_raw, &adipls_in_raw)?;
+        let ierr = run_adipls_program(
+            &pruned_in,
+            tmp.path().to_path_buf(),
+            Some("stdout.txt"),
+        )?;
+        assert!(ierr == 0 || ierr == -1, "unexpected ierr={ierr}");
+        read_adipls_test_dir_set_obs(tmp.path())
     })
     .expect("adipls module_hex execution");
 
