@@ -232,7 +232,7 @@ pub fn save_profile(
     eval_extras: &ProfileEvalExtras<'_>,
 ) -> Result<Option<PathBuf>, StarError> {
     model.aux.step_hist.save_profiles_model_priority = priority;
-    index.do_save_profiles(
+    let saved = index.do_save_profiles(
         model,
         specs,
         ctx,
@@ -240,7 +240,12 @@ pub fn save_profile(
         extra_header_items,
         extra_cols,
         eval_extras,
-    )
+    )?;
+    if saved.is_some() {
+        model.aux.step_hist.last_direct_saved_profile_number =
+            index.entries.last().map(|e| e.profile_number);
+    }
+    Ok(saved)
 }
 
 /// `star_write_profile_info` (`star/public/star_lib.f90:1748-1758`):

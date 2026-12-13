@@ -67,8 +67,10 @@ fn make_after_evolve_test_extras<'a, 'h>(
         sample_number: 1,
         case_dir: root,
         output_root: root,
+        write_profiles_enabled: false,
         best_sample,
         best_model: None,
+        astero_termination_reason: None,
         averages: SampleAverages::NONE,
         bad_count: 0,
         astero_using_revised_max_yr_dt: false,
@@ -234,8 +236,10 @@ fn best_model_files_exist_when_case_extras_after_evolve_runs() {
             sample_number: 5,
             case_dir: &root,
             output_root: &root,
+            write_profiles_enabled: false,
             best_sample: Some(sample(0.5, 1.0e9, 7)),
             best_model: Some(zams_model()),
+            astero_termination_reason: None,
             averages: SampleAverages::NONE,
             bad_count: 0,
             astero_using_revised_max_yr_dt: false,
@@ -271,8 +275,10 @@ fn best_model_files_exist_when_case_extras_after_evolve_runs() {
             sample_number: 6,
             case_dir: &root,
             output_root: &root,
+            write_profiles_enabled: false,
             best_sample: None,
             best_model: None,
+            astero_termination_reason: None,
             averages: SampleAverages::NONE,
             bad_count: 0,
             astero_using_revised_max_yr_dt: false,
@@ -411,8 +417,10 @@ fn extras_check_model_requires_photosphere_cache_and_reads_cached_l_phot() {
         sample_number: 1,
         case_dir: &root,
         output_root: &root,
+        write_profiles_enabled: false,
         best_sample: None,
         best_model: None,
+        astero_termination_reason: None,
         averages: avg,
         bad_count: 0,
         astero_using_revised_max_yr_dt: false,
@@ -475,8 +483,10 @@ fn test_astero_extras_check_model_propagates_short_power_array_error() {
         sample_number: 1,
         case_dir: &root,
         output_root: &root,
+        write_profiles_enabled: false,
         best_sample: None,
         best_model: None,
+        astero_termination_reason: None,
         averages: SampleAverages::NONE,
         bad_count: 0,
         astero_using_revised_max_yr_dt: false,
@@ -506,6 +516,75 @@ fn test_astero_extras_check_model_propagates_short_power_array_error() {
         ),
         Err(StarError::InvalidInput(_))
     ));
+
+    fs::remove_dir_all(&root).expect("remove scratch root");
+}
+
+#[test]
+fn save_best_info_writes_priority3_profile_and_mirrors_revised_max_yr_dt() {
+    let root = std::env::temp_dir().join(format!(
+        "spyres_astero_save_best_prof_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("create scratch root");
+
+    let ctrl = AsteroSearchControls {
+        write_profile_for_best_model: true,
+        best_model_profile_filename: String::from("best.profile"),
+        astero_results_directory: String::from("outputs"),
+        eval_chi2_at_target_age_only: true,
+        age_target: 100.25,
+        num_smaller_steps_before_age_target: 50,
+        dt_for_smaller_steps_before_age_target: 1.0,
+        ..AsteroSearchControls::default()
+    };
+    let mut model = zams_model();
+    model.model_number = 42;
+    model.star_age = 100.0;
+    model.controls.max_years_for_timestep = 10.0;
+    model.controls.output.write_profiles_flag = true;
+    model.controls.output.write_controls_info_with_profile = true;
+    model.dt = 10.0 * spyres_const::SECYER;
+    model.dt_next = 10.0 * spyres_const::SECYER;
+
+    let mut hooks = AfterEvolveCaptureHooks {
+        seen_best_chi2: Vec::new(),
+        response: Ok(None),
+    };
+    let mut extras =
+        make_after_evolve_test_extras(&ctrl, &mut hooks, &root, None);
+    extras.write_profiles_enabled = true;
+
+    // Checking-age timestep reduction mirrors into `model.aux.step_hist` for photos.
+    assert!(matches!(
+        StarExtras::extras_check_model(&mut extras, &mut model),
+        ExtrasDirective::KeepGoing
+    ));
+    assert!(model.aux.step_hist.astero_using_revised_max_yr_dt);
+    assert!(
+        (model.aux.step_hist.astero_revised_max_yr_dt - 0.25).abs() <= 1.0e-12
+    );
+
+    // `save_best_info` writes `outputs/best.profile` without controls sidecar
+    // AND saves priority-3 `LOGS/profile1.data` + `LOGS/profiles.index`,
+    // restoring `write_controls_info_with_profile`.
+    let improving = sample(1.25, 100.0, 42);
+    let _ = extras.save_best_and_final_checks(&mut model, &improving);
+    assert!(extras.best_model.is_none());
+    assert!(model.controls.output.write_controls_info_with_profile);
+    assert!(root.join("outputs").join("best.profile").is_file());
+    assert!(root.join("LOGS").join("profile1.data").is_file());
+    let idx = fs::read_to_string(root.join("LOGS").join("profiles.index"))
+        .expect("read profiles.index");
+    assert!(
+        idx.contains("          42           3           1"),
+        "{idx}"
+    );
+    assert_eq!(
+        model.aux.step_hist.last_direct_saved_profile_number,
+        Some(1)
+    );
 
     fs::remove_dir_all(&root).expect("remove scratch root");
 }

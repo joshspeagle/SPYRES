@@ -6,13 +6,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use spyres_num::SimplexOp;
-use spyres_star::controls::StarError;
+use spyres_star::controls::{StarError, StarJobControls};
 use spyres_star::init::job_init::init_or_update_model_from_bundle;
 use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
 use spyres_star::inlist::runner::{
-    run_inlist_stage_with_logs, StageRunReport, StarLogsOptions,
+    run_inlist_stage_with_logs, termination_code_string_okay_opt,
+    StageRunReport, StarLogsOptions,
 };
 use spyres_star::io::history_cols_legacy::extract_history_row;
+use spyres_star::state::aux_hooks::ResultReason;
 use spyres_star::state::model::StarModel;
 
 use crate::eval::sample::{
@@ -323,6 +325,170 @@ pub(crate) fn failed_sample_result(
     })
 }
 
+/// `star_info` and `&star_job` state allocated once before the search loop and
+/// preserved across `eval1` tracks when upstream calls
+/// `run1_star(do_alloc_star=.false.)`
+/// (`astero/private/astero_run_support.f90:58, 224-232`,
+/// `star/private/init.f90:349-387, 478-775`,
+/// `star/job/run_star_support.f90:789-794`).
+#[derive(Debug, Clone)]
+struct PersistentStarState {
+    photo: isize,
+    model: isize,
+    pulse_data: i64,
+    have_initial_energy_integrals: bool,
+    total_energy_initial: f64,
+    astero_revised_max_yr_dt: f64,
+    using_revised_net_name: bool,
+    revised_net_name: String,
+    using_revised_max_yr_dt: bool,
+    revised_max_yr_dt: f64,
+    cumulative_extra_heating: f64,
+    total_step_attempts: i64,
+    total_relax_step_attempts: i64,
+    total_step_retries: i64,
+    total_relax_step_retries: i64,
+    total_step_redos: i64,
+    total_relax_step_redos: i64,
+    total_steps_finished: i64,
+    total_relax_steps_finished: i64,
+    dt_why_count: Vec<usize>,
+    dt_why_retry_count: Vec<usize>,
+}
+
+impl PersistentStarState {
+    fn from_job(job: &StarJobControls) -> Self {
+        Self {
+            photo: job.save_photo_number,
+            model: job.save_model_number,
+            pulse_data: job.save_pulse_data_for_model_number,
+            have_initial_energy_integrals: false,
+            total_energy_initial: 0.0,
+            astero_revised_max_yr_dt: 0.0,
+            using_revised_net_name: false,
+            revised_net_name: String::new(),
+            using_revised_max_yr_dt: false,
+            revised_max_yr_dt: 0.0,
+            cumulative_extra_heating: 0.0,
+            total_step_attempts: 0,
+            total_relax_step_attempts: 0,
+            total_step_retries: 0,
+            total_relax_step_retries: 0,
+            total_step_redos: 0,
+            total_relax_step_redos: 0,
+            total_steps_finished: 0,
+            total_relax_steps_finished: 0,
+            dt_why_count: Vec::new(),
+            dt_why_retry_count: Vec::new(),
+        }
+    }
+
+    fn apply_to_job(&self, job: &mut StarJobControls) {
+        job.save_photo_number = self.photo;
+        job.save_model_number = self.model;
+        job.save_pulse_data_for_model_number = self.pulse_data;
+    }
+
+    /// Merges prior tracks' `alloc_star_data`-only `star_info` state into a
+    /// freshly initialized track model (adding prior cumulative counters on top
+    /// of any pre-MS/relax steps performed by `init_or_update_model_from_bundle`,
+    /// `star/private/init.f90:349-387, 478-775`).
+    fn apply_after_init(&self, model: &mut StarModel) {
+        let sh = &mut model.aux.step_hist;
+        if self.have_initial_energy_integrals {
+            sh.have_initial_energy_integrals = true;
+            sh.total_energy_initial = self.total_energy_initial;
+        }
+        sh.astero_revised_max_yr_dt = self.astero_revised_max_yr_dt;
+        if self.using_revised_net_name && !sh.using_revised_net_name {
+            sh.using_revised_net_name = true;
+            sh.revised_net_name.clone_from(&self.revised_net_name);
+        }
+        if self.using_revised_max_yr_dt && !sh.using_revised_max_yr_dt {
+            sh.using_revised_max_yr_dt = true;
+            sh.revised_max_yr_dt = self.revised_max_yr_dt;
+        }
+        sh.cumulative_extra_heating += self.cumulative_extra_heating;
+        sh.total_step_attempts += self.total_step_attempts;
+        sh.total_relax_step_attempts += self.total_relax_step_attempts;
+        sh.total_step_retries += self.total_step_retries;
+        sh.total_relax_step_retries += self.total_relax_step_retries;
+        sh.total_step_redos += self.total_step_redos;
+        sh.total_relax_step_redos += self.total_relax_step_redos;
+        sh.total_steps_finished += self.total_steps_finished;
+        sh.total_relax_steps_finished += self.total_relax_steps_finished;
+        if sh.dt_why_count.len() < self.dt_why_count.len() {
+            sh.dt_why_count.resize(self.dt_why_count.len(), 0);
+        }
+        for (dst, &src) in sh.dt_why_count.iter_mut().zip(&self.dt_why_count) {
+            *dst += src;
+        }
+        if sh.dt_why_retry_count.len() < self.dt_why_retry_count.len() {
+            sh.dt_why_retry_count
+                .resize(self.dt_why_retry_count.len(), 0);
+        }
+        for (dst, &src) in sh
+            .dt_why_retry_count
+            .iter_mut()
+            .zip(&self.dt_why_retry_count)
+        {
+            *dst += src;
+        }
+    }
+
+    /// Captures post-track `alloc_star_data`-only `star_info` state and mirrors
+    /// `terminate_normal_evolve_loop` (`star/job/run_star_support.f90:254,
+    /// 789-794`) using the pre-`after_evolve` termination status.
+    fn update_after_track(
+        &mut self,
+        model: &StarModel,
+        stage: &StageRunReport,
+    ) {
+        let sh = &model.aux.step_hist;
+        self.have_initial_energy_integrals = sh.have_initial_energy_integrals;
+        self.total_energy_initial = sh.total_energy_initial;
+        self.astero_revised_max_yr_dt = sh.astero_revised_max_yr_dt;
+        self.using_revised_net_name = sh.using_revised_net_name;
+        self.revised_net_name.clone_from(&sh.revised_net_name);
+        self.using_revised_max_yr_dt = sh.using_revised_max_yr_dt;
+        self.revised_max_yr_dt = sh.revised_max_yr_dt;
+        self.cumulative_extra_heating = sh.cumulative_extra_heating;
+        self.total_step_attempts = sh.total_step_attempts;
+        self.total_relax_step_attempts = sh.total_relax_step_attempts;
+        self.total_step_retries = sh.total_step_retries;
+        self.total_relax_step_retries = sh.total_relax_step_retries;
+        self.total_step_redos = sh.total_step_redos;
+        self.total_relax_step_redos = sh.total_relax_step_redos;
+        self.total_steps_finished = sh.total_steps_finished;
+        self.total_relax_steps_finished = sh.total_relax_steps_finished;
+        self.dt_why_count.clone_from(&sh.dt_why_count);
+        self.dt_why_retry_count.clone_from(&sh.dt_why_retry_count);
+
+        if sh.result_reason != ResultReason::Normal {
+            return;
+        }
+        let term_opt = stage
+            .has_termination_code
+            .then_some(stage.termination_code.as_str());
+        let term_str_ok = termination_code_string_okay_opt(
+            &model.job.required_termination_code_string,
+            term_opt,
+        );
+        if model.job.save_photo_when_terminate && term_str_ok {
+            self.photo =
+                isize::try_from(model.model_number).unwrap_or(isize::MAX);
+        }
+        if model.job.save_model_when_terminate && term_str_ok {
+            self.model =
+                isize::try_from(model.model_number).unwrap_or(isize::MAX);
+        }
+        if model.job.save_pulse_data_when_terminate {
+            self.pulse_data =
+                i64::try_from(model.model_number).unwrap_or(i64::MAX);
+        }
+    }
+}
+
 /// Evolves one stellar track for `params`, optionally streaming `LOGS/history.data`,
 /// with the case's `set_param` hook ([`AsteroCaseHooks`]) (`eval1`,
 /// `astero/private/astero_run_support.f90:230-256`).
@@ -357,6 +523,7 @@ pub fn run_single_astero_track_with_case_hooks(
     // histories read `+0.0` (`0.0000000000000000E+000`).
     let mut surf_coefs = (0.0, 0.0);
     let mut module_ratios: Option<AsteroSampleResult> = None;
+    let mut persistent_state = PersistentStarState::from_job(&base_bundle.job);
     run_track(
         base_bundle,
         ctrl,
@@ -370,6 +537,7 @@ pub fn run_single_astero_track_with_case_hooks(
         SampleAverages::NONE,
         &mut surf_coefs,
         &mut module_ratios,
+        &mut persistent_state,
     )
 }
 
@@ -389,8 +557,10 @@ fn run_track(
     averages: SampleAverages,
     surf_coefs: &mut (f64, f64),
     module_ratios: &mut Option<AsteroSampleResult>,
+    persistent_state: &mut PersistentStarState,
 ) -> Result<(AsteroSampleResult, StageRunReport, StarModel), StarError> {
     let mut bundle = base_bundle.clone();
+    persistent_state.apply_to_job(&mut bundle.job);
     apply_params_to_bundle(
         &mut bundle,
         ctrl,
@@ -404,6 +574,8 @@ fn run_track(
             Some(bundle.controls.max_model_number.map_or(cap, |m| m.min(cap)));
     }
     let just_call_my_extras = bundle.job.astero_just_call_my_extras_check_model;
+    let write_profiles_enabled = logs_opts.output_root.is_some()
+        && logs_opts.write_profiles_override != Some(false);
     let mut extras = AsteroTrackExtras {
         ctrl,
         hooks: set_param,
@@ -412,8 +584,10 @@ fn run_track(
         sample_number,
         case_dir,
         output_root,
+        write_profiles_enabled,
         best_sample: None,
         best_model: None,
+        astero_termination_reason: None,
         averages,
         bad_count: 0,
         astero_using_revised_max_yr_dt: false,
@@ -431,7 +605,9 @@ fn run_track(
     };
     let mut model =
         init_or_update_model_from_bundle(&bundle, None, &mut extras)?;
-    let mut logs_writer = logs_opts.build_writer(&mut model, case_dir, None)?;
+    persistent_state.apply_after_init(&mut model);
+    let mut logs_writer = logs_opts
+        .build_writer_with_extras(&mut model, case_dir, None, &extras)?;
     let mut stage = run_inlist_stage_with_logs(
         &mut model,
         &bundle,
@@ -443,6 +619,12 @@ fn run_track(
     module_ratios.clone_from(&extras.module_ratios);
     if let Some(err) = extras.eval_error.take() {
         return Err(err);
+    }
+    persistent_state.update_after_track(&model, &stage);
+    if !stage.has_termination_code {
+        if let Some(reason) = extras.astero_termination_reason.take() {
+            stage.termination_code = reason;
+        }
     }
     if let Some(code) = extras.after_evolve_termination.take() {
         stage.has_termination_code = true;
@@ -666,6 +848,8 @@ pub fn run_star_astero_with_case_hooks(
     // histories read `+0.0` (`0.0000000000000000E+000`).
     let mut last_surf_coefs = (0.0, 0.0);
     let mut last_module_ratios: Option<AsteroSampleResult> = None;
+    let mut persistent_state = PersistentStarState::from_job(&base_bundle.job);
+    let tracks_dir = results_base.join("tracks");
     let mut eval_param_set = |p: AsteroParamSet,
                               op_code: Option<SimplexOp>|
      -> Result<f64, StarError> {
@@ -675,9 +859,25 @@ pub fn run_star_astero_with_case_hooks(
         tracks_evaluated += 1;
         let next_sample_num =
             samples.iter().map(|s| s.sample_number).max().unwrap_or(0) + 1;
-        let sample_hist_path =
-            out_dir.join(format!("sample_{tracks_evaluated:04}_history.data"));
-        let trial_logs = if want_logs {
+        let sample_hist_path = tracks_dir
+            .join(format!("sample_{tracks_evaluated:04}_history.data"));
+        let trial_logs = if let Some(out_root) = logs_opts.output_root {
+            // Stream `LOGS/history.data`, `LOGS/profile*.data`, and
+            // `LOGS/profiles.index` directly under `out_root` across tracks,
+            // matching upstream `eval1` (`astero_run_support.f90:224-229`).
+            StarLogsOptions {
+                output_root: Some(out_root),
+                explicit_history_file: None,
+                history_interval_override: logs_opts.history_interval_override,
+                write_profiles_override: logs_opts.write_profiles_override,
+            }
+        } else if logs_opts.explicit_history_file.is_some() {
+            fs::create_dir_all(&tracks_dir).map_err(|e| {
+                StarError::IoError(format!(
+                    "failed to create astero tracks directory '{}': {e}",
+                    tracks_dir.display()
+                ))
+            })?;
             StarLogsOptions {
                 output_root: None,
                 explicit_history_file: Some(sample_hist_path.as_path()),
@@ -702,9 +902,11 @@ pub fn run_star_astero_with_case_hooks(
             SampleAverages::from_samples(&samples, active_ctrl),
             &mut last_surf_coefs,
             &mut last_module_ratios,
+            &mut persistent_state,
         )?;
         sample.op_code = op_code;
-        total_steps += stage.steps_taken;
+        let track_steps = stage.steps_taken;
+        total_steps += track_steps;
         let stage_term = stage.termination_code.clone();
         track_stages.push(stage);
         last_termination.clone_from(&stage_term);
@@ -715,39 +917,60 @@ pub fn run_star_astero_with_case_hooks(
         // `LOGS/history.data` without `position='append'` because
         // `doing_first_model_of_run` is set (`star/private/history.f90:313-321`).
         // The history left at the end of a search is therefore the last
-        // track's, accepted or not, so every track overwrites it here (#430).
-        if want_logs && sample_hist_path.is_file() {
-            if let Some(exp_dst) = logs_opts.explicit_history_file {
-                if let Some(parent) = exp_dst.parent() {
-                    fs::create_dir_all(parent).map_err(|e| {
+        // track's, accepted or not, while SPYRES archives every track copy
+        // under `tracks/sample_NNNN_history.data` outside `outputs/` (#430).
+        if want_logs && track_steps > 0 {
+            if let Some(out_root) = logs_opts.output_root {
+                let track_hist = out_root
+                    .join(m.controls.output.log_directory.trim())
+                    .join(m.controls.output.star_history_name.trim());
+                if track_hist.is_file() {
+                    fs::create_dir_all(&tracks_dir).map_err(|e| {
                         StarError::IoError(format!(
-                            "failed to create history dir '{}': {e}",
-                            parent.display()
+                            "failed to create astero tracks directory '{}': {e}",
+                            tracks_dir.display()
+                        ))
+                    })?;
+                    fs::copy(&track_hist, &sample_hist_path).map_err(|e| {
+                        StarError::IoError(format!(
+                            "failed copying track history to '{}': {e}",
+                            sample_hist_path.display()
+                        ))
+                    })?;
+                    if let Some(exp_dst) = logs_opts.explicit_history_file {
+                        if let Some(parent) = exp_dst.parent() {
+                            fs::create_dir_all(parent).map_err(|e| {
+                                StarError::IoError(format!(
+                                    "failed to create history dir '{}': {e}",
+                                    parent.display()
+                                ))
+                            })?;
+                        }
+                        fs::copy(&track_hist, exp_dst).map_err(|e| {
+                            StarError::IoError(format!(
+                                "failed copying history to '{}': {e}",
+                                exp_dst.display()
+                            ))
+                        })?;
+                    }
+                }
+            } else if let Some(exp_dst) = logs_opts.explicit_history_file {
+                if sample_hist_path.is_file() {
+                    if let Some(parent) = exp_dst.parent() {
+                        fs::create_dir_all(parent).map_err(|e| {
+                            StarError::IoError(format!(
+                                "failed to create history dir '{}': {e}",
+                                parent.display()
+                            ))
+                        })?;
+                    }
+                    fs::copy(&sample_hist_path, exp_dst).map_err(|e| {
+                        StarError::IoError(format!(
+                            "failed copying history to '{}': {e}",
+                            exp_dst.display()
                         ))
                     })?;
                 }
-                fs::copy(&sample_hist_path, exp_dst).map_err(|e| {
-                    StarError::IoError(format!(
-                        "failed copying history to '{}': {e}",
-                        exp_dst.display()
-                    ))
-                })?;
-            } else if let Some(out_root) = logs_opts.output_root {
-                let dst_dir = out_root.join(&m.controls.output.log_directory);
-                fs::create_dir_all(&dst_dir).map_err(|e| {
-                    StarError::IoError(format!(
-                        "failed creating log dir '{}': {e}",
-                        dst_dir.display()
-                    ))
-                })?;
-                let dst_hist =
-                    dst_dir.join(&m.controls.output.star_history_name);
-                fs::copy(&sample_hist_path, &dst_hist).map_err(|e| {
-                    StarError::IoError(format!(
-                        "failed copying history to '{}': {e}",
-                        dst_hist.display()
-                    ))
-                })?;
             }
         }
         last_model = Some(m);
@@ -803,7 +1026,7 @@ pub fn run_star_astero_with_case_hooks(
             {
                 let _ = eval_param_set(p, None)?;
             }
-            &active_ctrl.from_file_output_filename
+            Some(active_ctrl.from_file_output_filename.as_str())
         }
         "scan_grid" => {
             for p in build_scan_grid_params(active_ctrl)
@@ -813,7 +1036,7 @@ pub fn run_star_astero_with_case_hooks(
             {
                 let _ = eval_param_set(p, None)?;
             }
-            &active_ctrl.scan_grid_output_filename
+            Some(active_ctrl.scan_grid_output_filename.as_str())
         }
         "simplex" => {
             run_simplex_driver(
@@ -821,7 +1044,7 @@ pub fn run_star_astero_with_case_hooks(
                 initial_simplex,
                 &mut eval_param_set,
             )?;
-            &active_ctrl.simplex_output_filename
+            Some(active_ctrl.simplex_output_filename.as_str())
         }
         "newuoa" | "bobyqa" => {
             run_powell_driver(
@@ -830,14 +1053,16 @@ pub fn run_star_astero_with_case_hooks(
                 &mut |p| eval_param_set(p, None),
             )?;
             if effective_st == "bobyqa" {
-                &active_ctrl.bobyqa_output_filename
+                Some(active_ctrl.bobyqa_output_filename.as_str())
             } else {
-                &active_ctrl.newuoa_output_filename
+                Some(active_ctrl.newuoa_output_filename.as_str())
             }
         }
         "use_first_values" => {
+            // `astero/private/astero_run_support.f90:171-174`: single `eval1`
+            // call writes no search-results summary table.
             let _ = eval_param_set(active_ctrl.first_params(), None)?;
-            &active_ctrl.scan_grid_output_filename
+            None
         }
         other => {
             return Err(StarError::InvalidInput(format!(
@@ -845,12 +1070,14 @@ pub fn run_star_astero_with_case_hooks(
             )));
         }
     };
-    write_search_results_table(
-        &out_dir.join(results_fname),
-        active_ctrl,
-        &samples,
-        scan_grid_total,
-    )?;
+    if let Some(results_fname) = results_fname {
+        write_search_results_table(
+            &out_dir.join(results_fname),
+            active_ctrl,
+            &samples,
+            scan_grid_total,
+        )?;
+    }
     let best_sample_idx = samples
         .iter()
         .enumerate()
@@ -868,4 +1095,94 @@ pub fn run_star_astero_with_case_hooks(
         last_termination,
         last_model,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PersistentStarState;
+    use spyres_star::controls::{StarControls, StarJobControls};
+    use spyres_star::inlist::runner::StageRunReport;
+    use spyres_star::io::history_cols_legacy::extract_history_row;
+    use spyres_star::state::aux_hooks::ResultReason;
+    use spyres_star::state::model::StarModel;
+
+    fn dummy_stage(code: &str, has_code: bool) -> StageRunReport {
+        let model = StarModel::new(
+            4,
+            vec![1],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        let hr = extract_history_row(&model).expect("history row");
+        StageRunReport {
+            inlist_name: String::from("inlist"),
+            steps_taken: 10,
+            total_newton_iterations: 20,
+            total_retries: 0,
+            termination_code: String::from(code),
+            has_termination_code: has_code,
+            runtime_sec: 0.1,
+            final_history: hr,
+            history_rows: vec![hr],
+            counters: None,
+        }
+    }
+
+    #[test]
+    fn persistent_star_state_carries_alloc_only_fields_and_term_saves() {
+        let job = StarJobControls {
+            save_photo_when_terminate: true,
+            save_model_when_terminate: true,
+            required_termination_code_string: vec![String::from("xtra1")],
+            ..StarJobControls::default()
+        };
+
+        let mut state = PersistentStarState::from_job(&job);
+
+        // Track 1 ends with unset termination code (`s% termination_code == 0`):
+        // updates persistent save numbers and captures alloc-only counters.
+        let mut m1 =
+            StarModel::new(4, vec![1], job.clone(), StarControls::default());
+        m1.model_number = 298;
+        m1.aux.step_hist.result_reason = ResultReason::Normal;
+        m1.aux.step_hist.have_initial_energy_integrals = true;
+        m1.aux.step_hist.total_energy_initial = -1.5e47;
+        m1.aux.step_hist.total_step_attempts = 413;
+        m1.aux.step_hist.total_relax_step_attempts = 115;
+        m1.aux.step_hist.total_steps_finished = 413;
+        m1.aux.step_hist.total_relax_steps_finished = 115;
+        m1.aux.step_hist.dt_why_count[0] = 37;
+        state
+            .update_after_track(&m1, &dummy_stage("extras_check_model", false));
+        assert_eq!(state.photo, 298);
+        assert_eq!(state.model, 298);
+
+        // Track 2 merges Track 1's alloc-only fields on top of its own init
+        // relax counts and preserves Track 1's initial energy integral.
+        let mut m2 =
+            StarModel::new(4, vec![1], job.clone(), StarControls::default());
+        state.apply_to_job(&mut m2.job);
+        assert_eq!(m2.job.save_photo_number, 298);
+        assert_eq!(m2.job.save_model_number, 298);
+        m2.aux.step_hist.total_step_attempts = 115;
+        m2.aux.step_hist.total_relax_step_attempts = 115;
+        m2.aux.step_hist.total_steps_finished = 115;
+        m2.aux.step_hist.total_relax_steps_finished = 115;
+        m2.aux.step_hist.dt_why_count[0] = 5;
+        state.apply_after_init(&mut m2);
+        assert!(m2.aux.step_hist.have_initial_energy_integrals);
+        assert_eq!(m2.aux.step_hist.total_energy_initial, -1.5e47);
+        assert_eq!(m2.aux.step_hist.total_step_attempts, 528);
+        assert_eq!(m2.aux.step_hist.total_relax_step_attempts, 230);
+        assert_eq!(m2.aux.step_hist.dt_why_count[0], 42);
+
+        // Track 2 stops on `max_age` (does not match `'xtra1'`): counters
+        // advance, while persistent save_photo_number / save_model_number stay 298.
+        m2.model_number = 364;
+        m2.aux.step_hist.result_reason = ResultReason::Normal;
+        state.update_after_track(&m2, &dummy_stage("max_age", true));
+        assert_eq!(state.photo, 298);
+        assert_eq!(state.model, 298);
+        assert_eq!(state.total_step_attempts, 528);
+    }
 }

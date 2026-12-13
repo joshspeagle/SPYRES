@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Inline unit tests for `search/e2e.rs`.
 
-use super::{finalize_astero_case_report, is_astero_search_passed};
+use std::fs;
+
+use super::{
+    copy_generated_staged_artifacts, finalize_astero_case_report,
+    is_astero_search_passed, snapshot_staged_files,
+};
 use crate::eval::sample::AsteroSampleResult;
 use crate::inlist::controls::{AsteroSearchControls, MAX_CONSTRAINTS};
 use crate::search::driver::AsteroSearchReport;
@@ -224,4 +229,55 @@ fn test_finalize_astero_case_report_preserves_multitrack_stages() {
     assert_eq!(case_rep.total_steps, 1016);
     assert_eq!(case_rep.total_newton_iterations, 2020);
     assert_eq!(case_rep.total_retries, 3);
+}
+
+#[test]
+fn test_copy_generated_staged_artifacts_preserves_photos_and_models() {
+    let base = std::env::temp_dir()
+        .join(format!("spyres_astero_staged_copy_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let staged = base.join("staged");
+    let out_root = base.join("out");
+    fs::create_dir_all(staged.join("docs")).expect("docs");
+    fs::create_dir_all(out_root.join("LOGS")).expect("out LOGS");
+    fs::write(staged.join("inlist"), "orig inlist\n").expect("inlist");
+    fs::write(staged.join("rn"), "#!/bin/sh\n").expect("rn");
+    fs::write(staged.join("input.mod"), "unchanged\n").expect("input.mod");
+    fs::write(staged.join("docs").join("readme.txt"), "doc\n").expect("doc");
+    fs::write(out_root.join("LOGS").join("history.data"), "streamed\n")
+        .expect("streamed hist");
+
+    let pre = snapshot_staged_files(&staged).expect("pre snapshot");
+
+    // Simulate artifacts written inside `TempCaseStaging` during evolution.
+    fs::write(staged.join("inlist"), "rewritten driver\n").expect("inlist 2");
+    fs::write(staged.join("final.mod"), "final model bytes\n")
+        .expect("final.mod");
+    fs::create_dir_all(staged.join("photos")).expect("photos");
+    fs::write(staged.join("photos").join("x050"), b"photo50").expect("x050");
+    fs::create_dir_all(staged.join("LOGS")).expect("staged LOGS");
+    fs::write(staged.join("LOGS").join("history.data"), "stale\n")
+        .expect("staged hist");
+
+    let copied = copy_generated_staged_artifacts(&staged, &pre, &out_root)
+        .expect("copy generated artifacts");
+    assert_eq!(copied.len(), 2);
+    assert_eq!(
+        fs::read_to_string(out_root.join("final.mod")).expect("read final"),
+        "final model bytes\n"
+    );
+    assert_eq!(
+        fs::read(out_root.join("photos").join("x050")).expect("read x050"),
+        b"photo50"
+    );
+    assert!(!out_root.join("inlist").exists());
+    assert!(!out_root.join("input.mod").exists());
+    assert!(!out_root.join("docs").exists());
+    assert_eq!(
+        fs::read_to_string(out_root.join("LOGS").join("history.data"))
+            .expect("streamed history preserved"),
+        "streamed\n"
+    );
+
+    fs::remove_dir_all(&base).expect("cleanup");
 }
