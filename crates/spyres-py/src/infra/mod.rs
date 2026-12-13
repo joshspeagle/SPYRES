@@ -12,11 +12,15 @@ pub mod bench_batch_py;
 pub mod data_py;
 /// Level-2 exact-hex test-suite probes for `gyre` and `adipls`.
 pub mod gyre_adipls_hex_probe_py;
+/// Level-2 exact-hex test-suite probes for `mtx`, `interp_1d`, and `interp_2d`.
+pub mod interp_mtx_hex_probe_py;
 /// Level-2 exact-hex test-suite probes for `math` and `auto_diff`.
 pub mod math_hex_probe_py;
 /// Reference-vector `Strict` digest, `Fast`-vs-`Strict` audit, and dispatch
 /// timing.
 pub mod math_vec_audit_py;
+/// Level-2 exact-hex test-suite probe for `num`.
+pub mod num_hex_probe_py;
 /// Tier A (`spyres-schema`) bindings for `.defaults`, columns, and namelists.
 pub mod schema_parse_py;
 /// Tier A (`spyres-testing`) bindings for Fortran float and golden parsers.
@@ -35,8 +39,10 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     schema_parse_py::register(m)?;
     data_py::register(m)?;
     gyre_adipls_hex_probe_py::register(m)?;
+    interp_mtx_hex_probe_py::register(m)?;
     math_hex_probe_py::register(m)?;
     math_vec_audit_py::register(m)?;
+    num_hex_probe_py::register(m)?;
     trace_py::register(m)?;
     #[cfg(feature = "bench")]
     bench_batch_py::register(m)?;
