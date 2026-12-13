@@ -309,7 +309,8 @@ def records_from_stored_rows(
             if full_comp is None
             and "bit_identical" not in stored
             and not has_strict_artifact
-            and stored.get("verdict") in ("pass", "unmeasured (pre-strict)")
+            and stored.get("verdict")
+            in ("pass", "pass (history only)", "unmeasured (pre-strict)")
             else None
         )
         raw_ccomps = stored.get("component_comparisons")

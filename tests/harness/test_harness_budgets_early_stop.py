@@ -312,6 +312,7 @@ def test_shards_with_early_stop_cannot_update_the_baseline(
         "timeout_sec": 600.0,
         "short_budget_sec": None,
         "max_rss_gb": 5.5,
+        "compare_artifacts": False,
         "early_stop_on_divergence": True,
         "selected_cases": [],
     }
@@ -933,7 +934,7 @@ def test_enforced_step_counts_relabel_a_pass_with_another_stage_count() -> None:
     key = ("star", "high_mass")
     mesa = stage_steps.load_mesa_stage_steps()[key]
     same = _verdict(key, mesa, enforce=True)
-    assert same.verdict == "pass"
+    assert same.verdict == "pass (history only)"
     off = _verdict(key, (mesa[-1] + 2,), enforce=True)
     assert off.verdict == "fail (step count)"
     assert off.is_undeclared_failure
@@ -958,7 +959,7 @@ def test_enforced_step_counts_check_every_stage_of_a_multi_stage_case() -> None:
     key = ("star", "make_he_wd")
     mesa = stage_steps.load_mesa_stage_steps()[key]
     assert mesa == (78, 136)
-    assert _verdict(key, mesa, enforce=True).verdict == "pass"
+    assert _verdict(key, mesa, enforce=True).verdict == "pass (history only)"
     first = _verdict(key, (79, 136), enforce=True)
     assert first.verdict == "fail (step count)"
     assert "stage 1 (79 vs 78)" in first.error_message
@@ -1000,7 +1001,7 @@ def test_enforced_correct_counts_of_a_save_and_load_case_pass() -> None:
     key = ("star", "rsp_save_and_load_file")
     assert stage_steps.load_mesa_stage_steps()[key] == (50, 7216)
     rec = _verdict(key, (50, 7216), enforce=True)
-    assert rec.verdict == "pass"
+    assert rec.verdict == "pass (history only)"
     assert rec.steps == 7266
 
 

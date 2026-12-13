@@ -330,13 +330,18 @@ def test_stale_gap_status_only_when_unexpected_passes_are_the_sole_finding(
 
 
 def _write_harness_report(
-    path: pathlib.Path, cases: list[dict[str, object]]
+    path: pathlib.Path,
+    cases: list[dict[str, object]],
+    *,
+    compare_artifacts: bool | None = True,
 ) -> pathlib.Path:
     """Write a minimal harness JSON payload containing ``cases``."""
-    payload = {
-        "run": {"numerics_mode": "strict"},
-        "cases": cases,
-    }
+    payload: dict[str, object] = {"cases": cases}
+    if compare_artifacts is not None:
+        payload["run"] = {
+            "numerics_mode": "strict",
+            "compare_artifacts": compare_artifacts,
+        }
     path.write_text(json.dumps(payload), encoding="utf-8")
     return path
 
@@ -429,6 +434,13 @@ def test_harness_json_gate_separates_tolerance_pass_from_pass(
                 "executed": True,
                 "verdict": "pass",
                 "bit_identical": True,
+                "artifacts_comparison": {
+                    "status": "ok",
+                    "byte_identical": True,
+                    "differing_files": 0,
+                    "missing_run_files": 0,
+                    "extra_run_files": 0,
+                },
                 "is_undeclared_failure": False,
             },
             {
@@ -499,7 +511,7 @@ def test_harness_json_gate_separates_tolerance_pass_from_pass(
         for item in res_bogus.undeclared_non_identical_cases
     )
 
-    # 4. Legacy row without bit_identical passes unless strict evidence asked.
+    # 4. Legacy row (no run/bit_identical) passes unless strict evidence asked.
     legacy_pass = _write_harness_report(
         tmp_path / "legacy_pass.json",
         [
@@ -511,6 +523,7 @@ def test_harness_json_gate_separates_tolerance_pass_from_pass(
                 "full_history_comparison": {"status": "no_history"},
             },
         ],
+        compare_artifacts=None,
     )
     assert known_gaps_gate.verify_known_gaps_gate(
         tmp_path, harness_report_paths=[legacy_pass]
@@ -678,6 +691,13 @@ def test_harness_json_gate_separates_tolerance_pass_from_pass(
                 "executed": True,
                 "verdict": "pass",
                 "bit_identical": True,
+                "artifacts_comparison": {
+                    "status": "ok",
+                    "byte_identical": True,
+                    "differing_files": 0,
+                    "missing_run_files": 0,
+                    "extra_run_files": 0,
+                },
             },
         ],
     )
@@ -744,7 +764,7 @@ def test_gate_accepts_real_case_report_payload_with_ci_flags(
             rec,
             verdict=(
                 "unmeasured (pre-strict)"
-                if rec.verdict == "pass"
+                if rec.verdict in ("pass", "pass (history only)")
                 else rec.verdict
             ),
             full_comparison=None,
@@ -858,8 +878,9 @@ def test_gate_accepts_real_case_report_payload_with_ci_flags(
             )
         else:
             new_verdict = (
-                "pass"
-                if rec.verdict in ("unmeasured (pre-strict)", "pass")
+                "pass (history only)"
+                if rec.verdict
+                in ("unmeasured (pre-strict)", "pass", "pass (history only)")
                 else rec.verdict
             )
             strict_records.append(
@@ -973,7 +994,7 @@ def test_known_gaps_gate_enforces_artifact_gaps_and_comparisons(
                 "suite": "star",
                 "case": "art_case",
                 "executed": True,
-                "verdict": "pass",
+                "verdict": "pass (history only)",
                 "bit_identical": True,
             }
         ],
@@ -984,6 +1005,7 @@ def test_known_gaps_gate_enforces_artifact_gaps_and_comparisons(
         require_bit_identical_evidence=True,
     )
     assert res_hist.ok, known_gaps_gate.render_markdown_summary(res_hist)
+    assert res_hist.history_only_passes == ("star/art_case",)
     assert res_hist.stale_history_gaps == ()
 
     # 2. Artifact gap passing WITH artifacts_comparison IS stale (status 3).
@@ -1001,6 +1023,9 @@ def test_known_gaps_gate_enforces_artifact_gaps_and_comparisons(
                     "byte_identical": True,
                     "total_ref_files": 2,
                     "total_run_files": 2,
+                    "differing_files": 0,
+                    "missing_run_files": 0,
+                    "extra_run_files": 0,
                 },
             }
         ],
@@ -1121,3 +1146,196 @@ def test_known_gaps_gate_enforces_artifact_gaps_and_comparisons(
     assert any(
         "star/sneaky_pass" in s for s in res_bad.undeclared_non_identical_cases
     )
+
+
+def test_gate_and_merge_fail_closed_on_missing_artifact_fields(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Gate and shard merge fail closed on incomplete or history-only rows."""
+    from spyres.testing.harness import harness_shards
+    from spyres.testing.harness.cli import harness as cli_harness
+
+    repo = _write_fake_repo(tmp_path)
+    gaps_path = repo / "benchmarks" / "history_harness" / "known_gaps.toml"
+    gaps_path.write_text(
+        gaps_path.read_text(encoding="utf-8")
+        + '\n[[gaps]]\nsuite = "star"\ncase = "art_case"\n'
+        'issue = "#161"\ngap_kind = "artifact"\n'
+        'reason = "Expected artifact gap."\n',
+        encoding="utf-8",
+    )
+
+    def _write_run_rep(
+        name: str,
+        rows: list[dict[str, object]],
+        *,
+        compare_artifacts: bool,
+    ) -> pathlib.Path:
+        p = tmp_path / name
+        p.write_text(
+            json.dumps(
+                {
+                    "run": {"compare_artifacts": compare_artifacts},
+                    "cases": rows,
+                }
+            ),
+            encoding="utf-8",
+        )
+        return p
+
+    # 1. pass without artifacts_comparison fails when compare_artifacts=True.
+    missing_arts = _write_run_rep(
+        "missing_arts.json",
+        [
+            {
+                "suite": "star",
+                "case": "bit_ok",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+            }
+        ],
+        compare_artifacts=True,
+    )
+    r_miss = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[missing_arts],
+        require_bit_identical_evidence=True,
+    )
+    assert not r_miss.ok
+    assert any(
+        "missing_artifacts_comparison" in item
+        for item in r_miss.undeclared_non_identical_cases
+    )
+
+    # 2. pass with incomplete artifacts_comparison or zero-file no_reference.
+    incomplete_arts = _write_run_rep(
+        "incomplete_arts.json",
+        [
+            {
+                "suite": "star",
+                "case": "bit_ok",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": {
+                    "status": "ok",
+                    "byte_identical": True,
+                },
+            },
+            {
+                "suite": "star",
+                "case": "zero_noref",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": {
+                    "status": "no_reference",
+                    "byte_identical": False,
+                    "total_ref_files": 0,
+                    "total_run_files": 0,
+                },
+            },
+        ],
+        compare_artifacts=True,
+    )
+    r_inc = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[incomplete_arts],
+        require_bit_identical_evidence=True,
+    )
+    assert not r_inc.ok
+    assert len(r_inc.undeclared_non_identical_cases) == 2
+
+    # 3. pass (history only) allowed iff compare_artifacts is False.
+    hist_row = [
+        {
+            "suite": "star",
+            "case": "bit_ok",
+            "executed": True,
+            "verdict": "pass (history only)",
+            "bit_identical": True,
+        }
+    ]
+    r_hist_ok = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[
+            _write_run_rep("h_ok.json", hist_row, compare_artifacts=False)
+        ],
+        require_bit_identical_evidence=True,
+    )
+    assert r_hist_ok.ok
+    assert r_hist_ok.history_passes == ()
+    assert r_hist_ok.history_only_passes == ("star/bit_ok",)
+
+    r_hist_bad = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[
+            _write_run_rep("h_bad.json", hist_row, compare_artifacts=True)
+        ],
+        require_bit_identical_evidence=True,
+    )
+    assert not r_hist_bad.ok
+    assert any(
+        "history_only_in_artifact_run" in item
+        for item in r_hist_bad.undeclared_non_identical_cases
+    )
+
+    # 4. declared gap row for an artifact gap whose artifacts passed is stale.
+    stale_decl = _write_run_rep(
+        "stale_decl.json",
+        [
+            {
+                "suite": "star",
+                "case": "art_case",
+                "executed": True,
+                "verdict": "declared gap (#161)",
+                "bit_identical": True,
+                "artifacts_comparison": {
+                    "status": "ok",
+                    "byte_identical": True,
+                    "total_ref_files": 1,
+                    "total_run_files": 1,
+                    "differing_files": 0,
+                    "missing_run_files": 0,
+                    "extra_run_files": 0,
+                },
+            }
+        ],
+        compare_artifacts=True,
+    )
+    r_stale_decl = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[stale_decl],
+        require_bit_identical_evidence=True,
+    )
+    assert not r_stale_decl.ok
+    assert r_stale_decl.only_unexpected_passes
+    assert len(r_stale_decl.stale_history_gaps) == 1
+
+    # 5. Shard merge rejects reports lacking boolean run.compare_artifacts.
+    bad_shard = tmp_path / "bad_shard.json"
+    bad_shard.write_text(
+        json.dumps(
+            {
+                "cases": [],
+                "run": {
+                    "shard": [1, 1],
+                    "numerics_mode": "strict",
+                    "max_steps": None,
+                    "allow_unsupported_controls": False,
+                    "timeout_sec": 600.0,
+                    "short_budget_sec": None,
+                    "max_rss_gb": 5.5,
+                    "enforce_step_counts": True,
+                    "selected_cases": [],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="compare_artifacts"):
+        harness_shards.merge_shard_payloads(
+            [json.loads(bad_shard.read_text(encoding="utf-8"))]
+        )
+    assert cli_harness.harness_main(["merge", str(bad_shard)]) == 1

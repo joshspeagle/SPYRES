@@ -157,11 +157,33 @@ jobs:
         run: |
           OUT_DIR="${{ runner.temp }}/campaign-harness-shard"
           mkdir -p "$OUT_DIR"
-          python3 - "$OUT_DIR" <<'PY'
-          import pathlib, sys
+          python3 - "$OUT_DIR" "${{ matrix.shard }}" <<'PY'
+          import json, pathlib, sys
           from spyres.testing.compare import declared_artifacts
           out_dir = pathlib.Path(sys.argv[1])
+          shard = sys.argv[2]
           logs_dir = out_dir / "logs"
+          keep_by_case: dict[tuple[str, str], set[str]] = {}
+          report_path = out_dir / f"shard_{shard}.json"
+          if report_path.is_file():
+              payload = json.loads(report_path.read_text(encoding="utf-8"))
+              for row in payload.get("cases", ()):
+                  ac = row.get("artifacts_comparison")
+                  if not isinstance(ac, dict) or ac.get("status") == "ok":
+                      continue
+                  kept = keep_by_case.setdefault(
+                      (str(row.get("suite", "")), str(row.get("case", ""))),
+                      set(),
+                  )
+                  for entry in ac.get("files", ()):
+                      if entry.get("status") in ("differs", "extra_run_file"):
+                          rel = entry.get("relpath")
+                          if isinstance(rel, str):
+                              kept.add(rel)
+                  for entry in ac.get("unreferenced_run_files", ()):
+                      rel = entry.get("relpath")
+                      if isinstance(rel, str):
+                          kept.add(rel)
           lines = []
           if logs_dir.is_dir():
               for suite_dir in sorted(logs_dir.iterdir()):
@@ -170,6 +192,9 @@ jobs:
                   for case_dir in sorted(suite_dir.iterdir()):
                       if not case_dir.is_dir():
                           continue
+                      kept = keep_by_case.get(
+                          (suite_dir.name, case_dir.name), set()
+                      )
                       for p in sorted(case_dir.rglob("*")):
                           if not p.is_file():
                               continue
@@ -179,11 +204,14 @@ jobs:
                                   case_rel
                               )
                               is not None
+                              and case_rel not in kept
                           ):
                               p.unlink()
                               continue
-                          if p.name.endswith(".data") or p.name.endswith(
-                              ".stepdump"
+                          if (
+                              case_rel in kept
+                              or p.name.endswith(".data")
+                              or p.name.endswith(".stepdump")
                           ):
                               rel = p.relative_to(logs_dir)
                               lines.append(

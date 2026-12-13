@@ -814,7 +814,9 @@ def evaluate_case_record(
                         verdict = "fail (step count)"
                         is_undeclared = True
                 elif strict_identical and not has_missing_stage_logs:
-                    verdict = "pass"
+                    verdict = (
+                        "pass" if enforce_artifacts else "pass (history only)"
+                    )
                     is_stale_gap = history_gap is not None
                 elif full_io_error:
                     if full_comp is not None and full_comp.error:
@@ -907,42 +909,53 @@ def evaluate_case_record(
             verdict = "fail (undeclared)"
             is_undeclared = True
 
-    if enforce_artifacts and artifacts_comparison is not None:
-        artifact_missing_ref = (
-            artifacts_comparison.status == "no_reference"
-            and artifacts_comparison.total_run_files > 0
-        )
-        artifact_failed = (not artifacts_comparison.ok) or artifact_missing_ref
-        if artifact_failed:
-            art_err = artifacts_comparison.first_failure_summary()
-            if not art_err and artifact_missing_ref:
-                art_err = (
-                    "no reference artifacts "
-                    f"({artifacts_comparison.total_run_files} run files)"
-                )
-            if art_err and art_err not in comp_err:
-                comp_err = "; ".join(
-                    filter(None, [comp_err, f"artifact: {art_err}"])
-                )
+    if enforce_artifacts:
+        if artifacts_comparison is None:
             if verdict == "pass" or verdict.startswith("tolerance pass"):
-                if gap is not None and gap.gap_kind == "artifact":
-                    verdict = f"declared gap ({gap.issue})"
-                    is_undeclared = False
-                    is_stale_gap = False
-                    gap_issue = gap.issue
-                    gap_reason = gap.reason
-                else:
-                    verdict = "fail (artifact)"
-                    is_undeclared = True
-                    is_stale_gap = False
-        elif (
-            gap is not None
-            and gap.gap_kind == "artifact"
-            and (verdict == "pass" or verdict.startswith("tolerance pass"))
-        ):
-            is_stale_gap = True
-            gap_issue = gap.issue
-            gap_reason = gap.reason
+                comp_err = "; ".join(
+                    filter(
+                        None,
+                        [comp_err, "artifact: missing artifacts_comparison"],
+                    )
+                )
+                verdict = "fail (artifact)"
+                is_undeclared = True
+                is_stale_gap = False
+        else:
+            artifact_missing_ref = artifacts_comparison.status == "no_reference"
+            artifact_failed = (
+                not artifacts_comparison.ok
+            ) or artifact_missing_ref
+            if artifact_failed:
+                art_err = artifacts_comparison.first_failure_summary()
+                if not art_err and artifact_missing_ref:
+                    art_err = (
+                        "no reference artifacts "
+                        f"({artifacts_comparison.total_run_files} run files)"
+                    )
+                if art_err and art_err not in comp_err:
+                    comp_err = "; ".join(
+                        filter(None, [comp_err, f"artifact: {art_err}"])
+                    )
+                if verdict == "pass" or verdict.startswith("tolerance pass"):
+                    if gap is not None and gap.gap_kind == "artifact":
+                        verdict = f"declared gap ({gap.issue})"
+                        is_undeclared = False
+                        is_stale_gap = False
+                        gap_issue = gap.issue
+                        gap_reason = gap.reason
+                    else:
+                        verdict = "fail (artifact)"
+                        is_undeclared = True
+                        is_stale_gap = False
+            elif (
+                gap is not None
+                and gap.gap_kind == "artifact"
+                and (verdict == "pass" or verdict.startswith("tolerance pass"))
+            ):
+                is_stale_gap = True
+                gap_issue = gap.issue
+                gap_reason = gap.reason
 
     mesa_total_steps, mesa_total_retries = (
         _reference_paths.extract_reference_total_counts(

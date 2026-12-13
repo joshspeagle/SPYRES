@@ -94,6 +94,13 @@ def _handle_merge_subcommand(ns: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    cmp_art = settings.get("compare_artifacts")
+    if not isinstance(cmp_art, bool):
+        print(
+            "shard reports missing boolean 'run.compare_artifacts'",
+            file=sys.stderr,
+        )
+        return 1
     manifest = case_manifest.load_case_manifest(ns.manifest)
     gaps = case_manifest.load_known_gaps(ns.known_gaps)
     base_dir = pathlib.Path(ns.manifest).parent if ns.manifest else None
@@ -104,7 +111,7 @@ def _handle_merge_subcommand(ns: argparse.Namespace) -> int:
         base_dir,
         max_steps=ns.max_steps,
         enforce_step_counts=bool(settings["enforce_step_counts"]),
-        enforce_artifacts=bool(settings.get("compare_artifacts", False)),
+        enforce_artifacts=cmp_art,
         default_numerics_mode=ns.numerics_mode,
     )
     records = [

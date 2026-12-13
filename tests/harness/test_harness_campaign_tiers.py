@@ -716,6 +716,7 @@ def _shard_payloads(
         "timeout_sec": 600.0,
         "short_budget_sec": None,
         "max_rss_gb": 5.5,
+        "compare_artifacts": False,
     }
     run.update(settings)
     out: list[dict[str, Any]] = []

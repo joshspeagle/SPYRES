@@ -163,6 +163,7 @@ class KnownGapsAuditResult:
     fail_on_imperative_skips: bool = False
     harness_reports_checked: int = 0
     history_passes: tuple[str, ...] = ()
+    history_only_passes: tuple[str, ...] = ()
     history_tolerance_passes: tuple[str, ...] = ()
     history_declared_gaps: tuple[str, ...] = ()
     inconclusive_harness_cases: tuple[str, ...] = ()
@@ -234,6 +235,7 @@ class KnownGapsAuditResult:
             "fail_on_imperative_skips": self.fail_on_imperative_skips,
             "harness_reports_checked": self.harness_reports_checked,
             "history_passes": list(self.history_passes),
+            "history_only_passes": list(self.history_only_passes),
             "history_tolerance_passes": list(self.history_tolerance_passes),
             "history_declared_gaps": list(self.history_declared_gaps),
             "inconclusive_harness_cases": list(self.inconclusive_harness_cases),

@@ -255,6 +255,10 @@ def merge_shard_payloads(payloads: list[dict[str, Any]]) -> MergedShards:
         run = payload.get("run")
         if not isinstance(run, dict) or not run.get("shard"):
             raise ValueError(f"report {pos} has no 'run.shard' block")
+        if not isinstance(run.get("compare_artifacts"), bool):
+            raise ValueError(
+                f"report {pos} missing boolean 'run.compare_artifacts'"
+            )
         runs.append(run)
     settings = {k: runs[0].get(k) for k in RUN_SETTING_KEYS}
     for run in runs[1:]:

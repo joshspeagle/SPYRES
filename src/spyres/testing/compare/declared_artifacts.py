@@ -185,6 +185,19 @@ def discover_reference_artifacts(
     return merged
 
 
+def has_reference_manifest(
+    suite: str,
+    case: str,
+    ref_roots: Sequence[pathlib.Path],
+) -> bool:
+    """Return whether any reference root holds ``artifacts_manifest.json``."""
+    for root in ref_roots:
+        for cand in (root / "runs" / suite / case, root / suite / case):
+            if (cand / "artifacts_manifest.json").is_file():
+                return True
+    return False
+
+
 def discover_run_artifacts(
     run_case_dir: pathlib.Path,
 ) -> dict[str, tuple[ArtifactKind, pathlib.Path]]:
@@ -479,7 +492,8 @@ class CaseArtifactsComparison:
         declared skips (provenance header values, ``artifact_masks.toml``).
         """
         return (
-            self.differing_files == 0
+            self.status == "ok"
+            and self.differing_files == 0
             and self.missing_run_files == 0
             and self.extra_run_files == 0
         )
@@ -583,6 +597,7 @@ def compare_case_artifacts(
         The per-file and per-case comparison.
     """
     ref_map = discover_reference_artifacts(suite, case, ref_roots)
+    ref_manifest = has_reference_manifest(suite, case, ref_roots)
     run_map = discover_run_artifacts(run_case_dir)
     covered_kinds = tuple(sorted({kind for kind, _ in ref_map.values()}))
     covered_set = set(covered_kinds)
@@ -698,7 +713,7 @@ def compare_case_artifacts(
             run_bytes=len(run_raw),
             run_sha256=_sha256_hex(run_raw),
         )
-        if kind in covered_set:
+        if ref_manifest or kind in covered_set:
             kind_counts[kind]["extra_run_file"] += 1
             files.append(entry)
         else:
@@ -710,7 +725,7 @@ def compare_case_artifacts(
     missing_n = sum(1 for f in files if f.status == "missing_run_file")
     extra_n = sum(1 for f in files if f.status == "extra_run_file")
 
-    if not ref_map:
+    if not ref_manifest and not ref_map:
         status: Literal["ok", "differs", "no_reference"] = "no_reference"
         byte_ident = False
     elif differ_n == 0 and missing_n == 0 and extra_n == 0:

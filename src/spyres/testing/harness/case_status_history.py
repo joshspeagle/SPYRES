@@ -44,6 +44,7 @@ TIMINGS_REL = pathlib.Path("benchmarks/history_harness/case_timings.toml")
 
 #: Timeline symbol of each verdict class, by verdict prefix, in legend order.
 _SYMBOLS: tuple[tuple[str, str, str], ...] = (
+    ("pass (history only)", "H", "`pass (history only)`"),
     ("pass", "P", "`pass`"),
     ("declared gap", "G", "declared gap"),
     ("scaffolding", "S", "pulsation scaffolding"),
