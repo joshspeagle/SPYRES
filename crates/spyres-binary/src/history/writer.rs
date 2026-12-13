@@ -558,6 +558,15 @@ impl BinaryLogsWriter {
         self.binary_writer.path()
     }
 
+    /// Path of component star `idx` (`1` or `2`) history file, when written.
+    #[must_use]
+    pub fn star_history_path(&self, idx: usize) -> Option<&Path> {
+        self.star_writers
+            .get(idx.wrapping_sub(1))
+            .and_then(|opt| opt.as_ref())
+            .and_then(StarLogsWriter::history_path)
+    }
+
     /// Records a converged coupled binary step (`run_binary_support.f90:662-752`),
     /// forwarding each component star's own pre-step `doing_first_model_of_run`
     /// flag (`star_is_first = [star_1, star_2]`), and clearing each written

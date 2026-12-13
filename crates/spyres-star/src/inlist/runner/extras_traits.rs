@@ -358,7 +358,8 @@ pub trait StarExtras {
     }
     /// Returns whether this [`StarExtras`] implementation consumes restored
     /// `extra_iwork`, `extra_work`, `ixtra`, `xtra`, and `lxtra` photo words.
-    /// Defaults to `false` so [`crate::init::restart::finish_restart`] fails
+    /// Defaults to `false` so
+    /// [`crate::io::photo_mesa_in::read_star_photo_with_extras`] fails
     /// loudly instead of silently dropping photo extras state.
     fn supports_photo_xtra(&self) -> bool {
         false

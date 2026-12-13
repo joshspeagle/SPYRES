@@ -9,8 +9,8 @@ use super::extras_traits::{
     install_star_aux_hooks, DefaultStarExtras, StarExtras,
 };
 use super::helpers::{
-    termination_code_string_okay_opt, write_mod_to_path, CaseRunReport,
-    StageRunReport, StarLogsOptions, StarPhotoRestartReport,
+    termination_code_string_okay_opt, CaseRunReport, StageRunReport,
+    StarLogsOptions, StarPhotoRestartReport,
 };
 use super::stage_stepper::run_inlist_stage_with_logs_inner;
 use crate::controls::StarError;
@@ -438,11 +438,43 @@ fn prepare_extras_for_case(
     extras.set_output_dir(output_dir);
 }
 
+fn resolve_restart_final_model<'a>(
+    final_model: Option<&'a str>,
+    output_mod: Option<&'a str>,
+) -> Option<&'a str> {
+    match final_model.map(str::trim) {
+        Some("") | None => Some(output_mod.unwrap_or("final.mod")),
+        Some("skip") => None,
+        Some(name) => Some(name),
+    }
+}
+
+fn remove_preexisting_final_model(
+    case_dir: &Path,
+    out_root: Option<&Path>,
+    target_final_model: Option<&str>,
+) -> Result<(), StarError> {
+    let Some(name) = target_final_model else {
+        return Ok(());
+    };
+    for dir in std::iter::once(case_dir).chain(out_root) {
+        let p = dir.join(name);
+        if p.is_file() {
+            fs::remove_file(&p).map_err(|e| {
+                StarError::IoError(format!(
+                    "failed to remove stale target final_model {}: {e}",
+                    p.display()
+                ))
+            })?;
+        }
+    }
+    Ok(())
+}
+
 fn export_final_restart_model(
     case_dir: &Path,
     out_root: &Path,
-    model: &StarModel,
-    output_mod: Option<&str>,
+    target_final_model: &str,
 ) -> Result<PathBuf, StarError> {
     fs::create_dir_all(out_root).map_err(|e| {
         StarError::IoError(format!(
@@ -450,17 +482,16 @@ fn export_final_restart_model(
             out_root.display()
         ))
     })?;
-    let dest = out_root.join("final.mod");
-    let save_name = model.job.save_model_filename.trim();
-    let candidate = (!save_name.is_empty() && save_name != "undefined")
-        .then(|| case_dir.join(save_name))
-        .filter(|p| p.is_file())
-        .or_else(|| {
-            output_mod
-                .map(|name| case_dir.join(name))
-                .filter(|p| p.is_file())
-        });
-    if let Some(src) = candidate {
+    let src = case_dir.join(target_final_model);
+    if !src.is_file() {
+        return Err(StarError::IoError(format!(
+            "restarted run did not write final_model {} \
+             (star/test_suite/each_test_run:166, 190)",
+            src.display()
+        )));
+    }
+    let dest = out_root.join(target_final_model);
+    if src != dest {
         fs::copy(&src, &dest).map_err(|e| {
             StarError::IoError(format!(
                 "failed to copy final model {} -> {}: {e}",
@@ -468,19 +499,20 @@ fn export_final_restart_model(
                 dest.display()
             ))
         })?;
-    } else {
-        write_mod_to_path(model, &dest)?;
     }
     Ok(dest)
 }
 
 /// Restarts only the final `do_one` stage of an upstream MESA `test_suite` case
 /// from `photo_path` (upstream `./re <photo>` semantics), emitting fresh logs
-/// under `logs_opts.output_root` and writing `final.mod` for comparison.
+/// under `logs_opts.output_root` and verifying `final_model` (defaulting to
+/// `output_mod` or `final.mod`) was written without synthesizing from memory.
 ///
 /// # Errors
 /// Returns [`StarError`] if `photo_path` is missing, `inlist` parsing or
-/// photo restart fails, or the final stage is a `multi_stars` stage.
+/// photo restart fails, the target `final_model` file was not created by the
+/// restarted stage, or the final stage is a `multi_stars` stage.
+#[allow(clippy::too_many_arguments)]
 pub fn run_test_suite_photo_restart_with_extras(
     orig_case_dir: &Path,
     photo_path: &Path,
@@ -488,6 +520,7 @@ pub fn run_test_suite_photo_restart_with_extras(
     max_steps: Option<usize>,
     logs_opts: StarLogsOptions<'_>,
     load_opts: InlistLoadOptions,
+    final_model: Option<&str>,
     extras: &mut dyn StarExtras,
 ) -> Result<StarPhotoRestartReport, StarError> {
     if !photo_path.is_file() {
@@ -539,6 +572,14 @@ pub fn run_test_suite_photo_restart_with_extras(
         )));
     }
 
+    let target_final_model =
+        resolve_restart_final_model(final_model, output_mod);
+    remove_preexisting_final_model(
+        case_dir,
+        logs_opts.output_root,
+        target_final_model,
+    )?;
+
     let staged_photo = case_dir.join(crate::init::restart::RESTART_PHOTO_NAME);
     fs::copy(photo_path, &staged_photo).map_err(|e| {
         StarError::IoError(format!(
@@ -549,27 +590,32 @@ pub fn run_test_suite_photo_restart_with_extras(
     })?;
 
     let stage = execute_do_one_stage(
-        case_dir,
-        inlist,
-        output_mod,
-        logs_dir,
-        max_steps,
-        logs_opts,
-        load_opts,
-        extras,
-        t0,
+        case_dir, inlist, output_mod, logs_dir, max_steps, logs_opts,
+        load_opts, extras, t0,
     )?;
 
     let saved_model_path = if !stage.terminated_in_init
         && !stage.abnormal_termination
         && !stage.stage_term_mismatch
+        && !stage.is_capped_smoke
+        && !stage.is_stepdump_done
     {
-        if let (Some(model), Some(out_root)) =
-            (stage.model.as_ref(), logs_opts.output_root)
-        {
-            Some(export_final_restart_model(
-                case_dir, out_root, model, output_mod,
-            )?)
+        if let Some(target_name) = target_final_model {
+            if let Some(out_root) = logs_opts.output_root {
+                Some(export_final_restart_model(
+                    case_dir,
+                    out_root,
+                    target_name,
+                )?)
+            } else if !case_dir.join(target_name).is_file() {
+                return Err(StarError::IoError(format!(
+                    "restarted run did not write final_model {} \
+                     (star/test_suite/each_test_run:166, 190)",
+                    case_dir.join(target_name).display()
+                )));
+            } else {
+                None
+            }
         } else {
             None
         }
@@ -807,4 +853,59 @@ pub fn run_test_suite_case_with_extras(
         verify_restart,
         photo_restart_verified,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_suite_driver_{tag}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn export_final_restart_model_errors_when_missing_never_synthesizes() {
+        let root = scratch_dir("missing_final");
+        let case_dir = root.join("case");
+        let out_root = root.join("out");
+        fs::create_dir_all(&case_dir).unwrap();
+        let err = export_final_restart_model(&case_dir, &out_root, "tams.mod")
+            .expect_err("missing target final_model must fail loudly");
+        assert!(err.to_string().contains("tams.mod"), "{err}");
+        assert!(!out_root.join("tams.mod").exists());
+        assert!(!out_root.join("final.mod").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remove_preexisting_final_model_deletes_stale_targets() {
+        let root = scratch_dir("remove_stale");
+        let case_dir = root.join("case");
+        let out_root = root.join("out");
+        fs::create_dir_all(&case_dir).unwrap();
+        fs::create_dir_all(&out_root).unwrap();
+        fs::write(case_dir.join("shock_part5.mod"), b"stale_case").unwrap();
+        fs::write(out_root.join("shock_part5.mod"), b"stale_out").unwrap();
+
+        remove_preexisting_final_model(
+            &case_dir,
+            Some(&out_root),
+            Some("shock_part5.mod"),
+        )
+        .expect("remove stale final_model");
+        assert!(!case_dir.join("shock_part5.mod").exists());
+        assert!(!out_root.join("shock_part5.mod").exists());
+
+        fs::write(case_dir.join("shock_part5.mod"), b"fresh").unwrap();
+        let copied =
+            export_final_restart_model(&case_dir, &out_root, "shock_part5.mod")
+                .expect("copies actual target final_model");
+        assert_eq!(copied, out_root.join("shock_part5.mod"));
+        assert_eq!(fs::read(&copied).unwrap(), b"fresh");
+        let _ = fs::remove_dir_all(&root);
+    }
 }

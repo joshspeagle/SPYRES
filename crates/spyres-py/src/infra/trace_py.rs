@@ -18,8 +18,8 @@ use spyres_binary::{
     run_binary_test_suite_photo_restart_with_extras, BinaryLogsOptions,
 };
 use spyres_star::inlist::runner::{
-    run_test_suite_case_with_extras,
-    run_test_suite_photo_restart_with_extras, StarLogsOptions,
+    run_test_suite_case_with_extras, run_test_suite_photo_restart_with_extras,
+    StarLogsOptions,
 };
 use spyres_star::io::log_reader::{read_mesa_log_file, MesaHeaderValue};
 use spyres_star::InlistLoadOptions;
@@ -54,7 +54,7 @@ where
 
 /// Restarts the final stage of an upstream `star/test_suite/<case>`
 /// directory from a MESA or SPYRES restart photo, emitting fresh `LOGS/`
-/// history rows and `final.mod` under `out_target`.
+/// history rows and verifying the target `final_model` under `out_target`.
 #[pyfunction]
 #[pyo3(signature = (
     case_dir,
@@ -66,7 +66,8 @@ where
     write_profiles=false,
     numerics_mode=None,
     allow_unsupported_controls=false,
-    extras=None
+    extras=None,
+    final_model=None
 ))]
 #[allow(clippy::too_many_arguments)]
 pub fn trace_star_photo_restart<'py>(
@@ -81,6 +82,7 @@ pub fn trace_star_photo_restart<'py>(
     numerics_mode: Option<&str>,
     allow_unsupported_controls: bool,
     extras: Option<Py<PyAny>>,
+    final_model: Option<&str>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let mode = parse_opt_mode(numerics_mode)?;
     let load_opts = InlistLoadOptions {
@@ -101,6 +103,7 @@ pub fn trace_star_photo_restart<'py>(
                 max_steps,
                 opts,
                 load_opts,
+                final_model,
                 ex,
             )
         })
@@ -120,7 +123,7 @@ pub fn trace_star_photo_restart<'py>(
 
 /// Restarts a `binary/test_suite/<case>` directory from a MESA `b_<photo>`
 /// checkpoint set, emitting fresh `binary_history.data`, component `LOGS/`,
-/// and `final.mod` under `out_target`.
+/// and verifying the target `final_model` under `out_target`.
 #[pyfunction]
 #[pyo3(signature = (
     case_dir,
@@ -130,7 +133,8 @@ pub fn trace_star_photo_restart<'py>(
     respect_intervals=true,
     numerics_mode=None,
     allow_unsupported_controls=false,
-    extras=None
+    extras=None,
+    final_model=None
 ))]
 #[allow(clippy::too_many_arguments)]
 pub fn trace_binary_photo_restart<'py>(
@@ -143,6 +147,7 @@ pub fn trace_binary_photo_restart<'py>(
     numerics_mode: Option<&str>,
     allow_unsupported_controls: bool,
     extras: Option<Py<PyAny>>,
+    final_model: Option<&str>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let mode = parse_opt_mode(numerics_mode)?;
     let load_opts = InlistLoadOptions {
@@ -162,12 +167,15 @@ pub fn trace_binary_photo_restart<'py>(
                 max_steps,
                 opts,
                 load_opts,
+                final_model,
                 ex,
             )
         })
     })?;
     let out = binary_report_to_pydict(py, &rep.report)?;
     out.set_item("photo_model_number", rep.photo_model_number)?;
+    out.set_item("star1_photo_model_number", rep.star1_photo_model_number)?;
+    out.set_item("star2_photo_model_number", rep.star2_photo_model_number)?;
     out.set_item(
         "saved_model_path",
         rep.saved_model_path.map(|p| p.display().to_string()),
@@ -175,6 +183,14 @@ pub fn trace_binary_photo_restart<'py>(
     out.set_item(
         "history_path",
         rep.history_path.map(|p| p.display().to_string()),
+    )?;
+    out.set_item(
+        "star1_history_path",
+        rep.star1_history_path.map(|p| p.display().to_string()),
+    )?;
+    out.set_item(
+        "star2_history_path",
+        rep.star2_history_path.map(|p| p.display().to_string()),
     )?;
     Ok(out)
 }

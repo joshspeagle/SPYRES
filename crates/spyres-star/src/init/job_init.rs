@@ -773,6 +773,7 @@ fn init_or_update_model_impl_inner(
             controls.clone(),
             job.clone(),
             &photo_name,
+            extras,
         )?;
         if m.controls.rsp_flag && photo_load {
             return Err(StarError::InvalidInput(String::from(

@@ -708,6 +708,8 @@ def _run_entry_photo_restart(
     max_rss_gb: float | None,
     base_dir: pathlib.Path | None,
     ref_roots: list[pathlib.Path],
+    artifacts_comparison: Any = None,
+    expected_stage_final_model: int | None = None,
 ) -> photo_restart.RestartCheck:
     case_dir = runner_paths.resolve_case_dir(
         entry.suite, entry.case, mesa_dir=mesa_dir
@@ -735,6 +737,11 @@ def _run_entry_photo_restart(
         extras_factory=eff_extras_factory,
         timeout_sec=timeout_sec,
         max_rss_gb=max_rss_gb,
+        reference_status=entry.reference_status,
+        required_termination=entry.required_termination,
+        expected_stage_final_model=expected_stage_final_model,
+        artifacts_comparison=artifacts_comparison,
+        base_dir=base_dir,
     )
 
 
@@ -773,6 +780,7 @@ def _with_photo_restart(
         ]
 
     ref_roots = _resolve_artifact_ref_roots(base_dir, artifacts_ref_dir)
+    stage_table = _cli_common._mesa_stage_steps()
     out: list[_verdict_types.CaseHarnessRecord] = []
     for r in records:
         if not r.executed:
@@ -791,6 +799,8 @@ def _with_photo_restart(
             continue
         timeout_sec = _cli_common._case_timeout(ns, entry) if ns else None
         max_rss = _cli_common._report_raised_ceiling(ns, entry) if ns else None
+        mesa_stages = stage_table.get(entry.key, ())
+        expected_final = mesa_stages[-1] if mesa_stages else None
         chk = _run_entry_photo_restart(
             entry,
             directive,
@@ -804,6 +814,8 @@ def _with_photo_restart(
             max_rss_gb=max_rss,
             base_dir=base_dir,
             ref_roots=ref_roots,
+            artifacts_comparison=r.artifacts_comparison,
+            expected_stage_final_model=expected_final,
         )
         out.append(dataclasses.replace(r, photo_restart=chk))
     return out
@@ -901,41 +913,21 @@ def _photo_restart_only_record(
     gaps: dict[tuple[str, str], case_manifest.KnownGapSpec],
     chk: photo_restart.RestartCheck,
     max_rss: float | None,
+    *,
+    base_dir: pathlib.Path | None = None,
+    numerics_mode: str = "strict",
 ) -> _verdict_types.CaseHarnessRecord:
-    gap = gaps.get(entry.key)
-    executed = chk.status in ("pass", "fail")
-    if chk.status == "pass":
-        verdict = "pass"
-        run_status = "ok"
-    elif chk.status == "fail":
-        verdict = "fail (mismatch)"
-        run_status = "error"
-    else:
-        verdict = "skipped"
-        run_status = chk.status
-    return _verdict_types.CaseHarnessRecord(
-        suite=entry.suite,
-        case=entry.case,
-        reference_status=entry.reference_status,
-        reference_path=entry.reference_path,
-        required_termination=entry.required_termination,
-        verdict=verdict,
-        executed=executed,
-        run_status=run_status,
-        observed_termination="",
-        termination_matches=(chk.status == "pass"),
-        steps=chk.remaining_rows or 0,
-        retries=0,
-        wall_time_sec=chk.elapsed_sec or 0.0,
-        peak_rss_gb=0.0,
-        known_gap_issue=gap.issue if gap else "",
-        known_gap_reason=gap.reason if gap else "",
-        comparison=None,
-        error_message=chk.reason if chk.status == "fail" else "",
-        is_undeclared_failure=(chk.status == "fail"),
+    """Attach ``chk`` to an unexecuted inventory record without mutating
+    main verdicts, stale-gap flags, or baseline metrics.
+    """
+    base_rec = _case_verdict.evaluate_case_record(
+        entry, gaps, None, root_dir=base_dir
+    )
+    return dataclasses.replace(
+        base_rec,
         photo_restart=chk,
         max_rss_gb=max_rss,
-        numerics_mode="strict",
+        numerics_mode=numerics_mode,
     )
 
 
@@ -945,6 +937,8 @@ def _run_photo_restart_only_entries(
     work_root: pathlib.Path,
     ns: argparse.Namespace,
     base_dir: pathlib.Path | None,
+    *,
+    base_artifacts_by_key: dict[tuple[str, str], Any] | None = None,
 ) -> list[_verdict_types.CaseHarnessRecord]:
     root = runner_paths.resolve_mesa_test_root(ns.mesa_dir)
     by_suite = {
@@ -954,11 +948,19 @@ def _run_photo_restart_only_entries(
     ref_roots = _resolve_artifact_ref_roots(
         base_dir, getattr(ns, "artifacts_ref_dir", None)
     )
+    stage_table = _cli_common._mesa_stage_steps()
 
     def run_one(
         entry: case_manifest.CaseManifestEntry,
     ) -> _verdict_types.CaseHarnessRecord:
         cap = _cli_common._report_raised_ceiling(ns, entry)
+        mesa_stages = stage_table.get(entry.key, ())
+        expected_final = mesa_stages[-1] if mesa_stages else None
+        base_arts = (
+            base_artifacts_by_key.get(entry.key)
+            if base_artifacts_by_key is not None
+            else None
+        )
         chk = _run_entry_photo_restart(
             entry,
             by_suite[entry.suite].get(entry.case),
@@ -974,9 +976,15 @@ def _run_photo_restart_only_entries(
             max_rss_gb=cap,
             base_dir=base_dir,
             ref_roots=ref_roots,
+            artifacts_comparison=base_arts,
+            expected_stage_final_model=expected_final,
         )
-        return dataclasses.replace(
-            _photo_restart_only_record(entry, gaps, chk, cap),
+        return _photo_restart_only_record(
+            entry,
+            gaps,
+            chk,
+            cap,
+            base_dir=base_dir,
             numerics_mode=ns.numerics_mode,
         )
 
@@ -1049,6 +1057,15 @@ def harness_main(argv: list[str] | None = None) -> int:
         return _cli_merge._handle_merge_subcommand(ns)
     eff_mode = runner_paths.resolve_effective_numerics_mode(ns.numerics_mode)
     ns.numerics_mode = eff_mode
+    if getattr(ns, "photo_restart_only", False) and (
+        ns.update_baseline or ns.save_baseline
+    ):
+        print(
+            "--photo-restart-only runs only the restart instrument and "
+            "cannot be combined with --update-baseline or --save-baseline",
+            file=sys.stderr,
+        )
+        return 1
     if ns.gate and eff_mode != "strict":
         print(
             "--gate requires strict numerics mode "
@@ -1248,8 +1265,18 @@ def harness_main(argv: list[str] | None = None) -> int:
             work_root = pathlib.Path(ns.work_dir)
             work_root.mkdir(parents=True, exist_ok=True)
         if ns.photo_restart_only:
+            base_artifacts_by_key = {
+                (b.suite, b.case): b.artifacts_comparison
+                for b in base_records
+                if b.artifacts_comparison is not None
+            }
             records = _run_photo_restart_only_entries(
-                selected, gaps, work_root, ns, base_dir
+                selected,
+                gaps,
+                work_root,
+                ns,
+                base_dir,
+                base_artifacts_by_key=base_artifacts_by_key,
             )
         else:
             records = _run_selected_entries(
@@ -1370,12 +1397,21 @@ def harness_main(argv: list[str] | None = None) -> int:
             r
             for r in pr_rows
             if r.photo_restart is not None
-            and r.photo_restart.status in ("pass", "fail")
+            and (
+                r.photo_restart.status in ("pass", "fail")
+                or r.photo_restart.status.startswith("diagnostic")
+            )
         ]
         pr_pass = [
             r
             for r in pr_checked
             if r.photo_restart is not None and r.photo_restart.status == "pass"
+        ]
+        pr_diag = [
+            r
+            for r in pr_checked
+            if r.photo_restart is not None
+            and r.photo_restart.status.startswith("diagnostic")
         ]
         pr_fail = [
             r
@@ -1384,7 +1420,8 @@ def harness_main(argv: list[str] | None = None) -> int:
         ]
         print(
             f"[harness] photo-restart: {len(pr_pass)}/{len(pr_checked)} "
-            f"restarted cases passed",
+            f"restarted cases passed "
+            f"({len(pr_diag)} diagnostic, {len(pr_fail)} failed)",
             flush=True,
         )
         for r in pr_fail:

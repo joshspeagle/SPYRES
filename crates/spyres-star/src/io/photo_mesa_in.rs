@@ -47,32 +47,62 @@ fn to_usize(v: i32, what: &str) -> Result<usize, StarError> {
 
 /// Reads the MESA photo `fname` (resolved as `path`) into a star with the
 /// run's `controls` and `job` (`read_star_photo`,
-/// `star/private/photo_in.f90:31-319`).
+/// `star/private/photo_in.f90:31-319`), using default photo-read hooks.
 ///
-/// The network named in the photo is looked up in `search_dir` before the
-/// built-in networks, as a `.mod` load does. Returns the star and the photo
-/// words of the run's output bookkeeping.
-///
-/// An `RSP` star's block is read by `rsp_photo_in`. Words with no
-/// `SPYRES` counterpart are checked rather than dropped: a `Tsurf_factor`
-/// override (`photo_in.f90:102-106`; `SPYRES` holds `Tsurf_factor` at its
-/// default) is an explicit error, while `extra_iwork`, `extra_work`, `ixtra`,
-/// `xtra`, `lxtra`, and `other_photo_write` records (`photo_in.f90:206-240,
-/// 284-288`) are preserved in [`MesaPhotoContext`] for `StarExtras`.
+/// See [`read_star_photo_with_extras`] for details on `other_photo_read` and
+/// extra-state handling.
 ///
 /// # Errors
-/// [`StarError::IoError`] when the file cannot be read, is from another
-/// `star_def_version` or is malformed; [`StarError::InvalidInput`] for the
-/// unsupported words above, a network whose species count differs from the
-/// photo's, or variable indices that differ from `set_var_info`'s for the
-/// photo's flags.
-#[allow(clippy::too_many_lines)]
+/// As [`read_star_photo_with_extras`].
 pub fn read_star_photo(
     controls: StarControls,
     job: StarJobControls,
     fname: &str,
     path: &Path,
     search_dir: Option<&Path>,
+) -> Result<(StarModel, MesaPhotoContext), StarError> {
+    let mut extras = crate::inlist::runner::DefaultStarExtras;
+    read_star_photo_with_extras(
+        controls,
+        job,
+        fname,
+        path,
+        search_dir,
+        &mut extras,
+    )
+}
+
+/// Reads the MESA photo `fname` (resolved as `path`) into a star with the
+/// run's `controls`, `job`, and [`crate::inlist::runner::StarExtras`] hooks
+/// (`read_star_photo`, `star/private/photo_in.f90:31-319`).
+///
+/// The network named in the photo is looked up in `search_dir` before the
+/// built-in networks, as a `.mod` load does. Returns the star and the photo
+/// words of the run's output bookkeeping.
+///
+/// An `RSP` star's block is read by `rsp_photo_in` (`photo_in.f90:277-280`),
+/// followed immediately by `extras.other_photo_read` (`photo_in.f90:282-290`)
+/// before `need_to_setvars = true` (`photo_in.f90:291`). Words with no
+/// `SPYRES` counterpart are checked rather than dropped: a `Tsurf_factor`
+/// override (`photo_in.f90:102-106`; `SPYRES` holds `Tsurf_factor` at its
+/// default) is an explicit error, while `extra_iwork`, `extra_work`, `ixtra`,
+/// `xtra`, `lxtra`, and `other_photo_write` records (`photo_in.f90:198-240,
+/// 284-288`) require `extras.supports_photo_xtra()` and `other_photo_read`.
+///
+/// # Errors
+/// [`StarError::IoError`] when the file cannot be read, is from another
+/// `star_def_version` or is malformed; [`StarError::InvalidInput`] for the
+/// unsupported words above, a network whose species count differs from the
+/// photo's, variable indices that differ from `set_var_info`'s for the
+/// photo's flags, or photo `xtra`/`other_photo_read` rejection by `extras`.
+#[allow(clippy::too_many_lines)]
+pub fn read_star_photo_with_extras(
+    controls: StarControls,
+    job: StarJobControls,
+    fname: &str,
+    path: &Path,
+    search_dir: Option<&Path>,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
 ) -> Result<(StarModel, MesaPhotoContext), StarError> {
     // `write(*, *) 'read ', trim(fname)` (`photo_in.f90:49`).
     println!(" read {}", fname.trim_end());
@@ -353,17 +383,11 @@ pub fn read_star_photo(
     });
 
     // `if (s% rsp_flag) call rsp_photo_in(s, iounit, ierr)`
-    // (`photo_in.f90:279-282`).
+    // (`photo_in.f90:277-280`).
     if let Some(block) = &p.rsp {
         rsp_photo_in(&mut m, block)?;
     }
 
-    // `call s% other_photo_read(s% id, iounit, ierr)` runs in `finish_restart`
-    // (`star/private/photo_in.f90:284-291`) once extras are attached; store the
-    // records and extra words in `MesaPhotoContext` until then.
-
-    // `s% need_to_setvars = .true.` (`photo_in.f90:293`).
-    m.aux.need_to_setvars = true;
     let ctx = MesaPhotoContext {
         filenames: p.filenames.clone().map(|s| s.trim_end().to_owned()),
         most_recent_photo_name: p.most_recent_photo_name.trim_end().to_owned(),
@@ -374,6 +398,21 @@ pub fn read_star_photo(
         xtra: p.xtra.clone(),
         lxtra: p.lxtra.clone(),
     };
+
+    // `call s% other_photo_read(s% id, iounit, ierr)`
+    // (`star/private/photo_in.f90:282-290`) runs inside `read_star_photo`,
+    // right after `rsp_photo_in` and before `s% need_to_setvars = .true.`.
+    if ctx.has_non_default_xtra() && !extras.supports_photo_xtra() {
+        return Err(StarError::InvalidInput(String::from(
+            "read_star_photo: photo holds extra_iwork, extra_work, \
+             ixtra, xtra or lxtra words (star/private/photo_in.f90:198-240) \
+             and extras does not opt into supports_photo_xtra",
+        )));
+    }
+    extras.other_photo_read(&mut m, &ctx.other_photo_records)?;
+
+    // `s% need_to_setvars = .true.` (`photo_in.f90:291`).
+    m.aux.need_to_setvars = true;
     Ok((m, ctx))
 }
 

@@ -20,8 +20,11 @@ from typing import Any
 
 from spyres import _rust, _stage_logs_runner
 from spyres.data import fetch
+from spyres.testing.compare import declared_artifacts
 from spyres.testing.harness import (
+    _reference_paths,
     _verdict_types,
+    case_manifest,
     early_stop,
     photo_restart,
     runner_paths,
@@ -1215,13 +1218,20 @@ def run_photo_restart_inprocess(
     allow_unsupported_controls: bool = False,
     extras_factory: str | None = None,
     extras: Any = None,
+    final_model: str | None = None,
 ) -> dict[str, Any]:
     """Invoke ``trace_{star,binary}_photo_restart`` directly in-process."""
     if max_steps is not None and max_steps < 0:
         raise ValueError(f"max_steps must be non-negative, got {max_steps}")
     eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
     runner_paths._clear_stale_history_outputs(out_dir, True)
-    (out_dir / "final.mod").unlink(missing_ok=True)
+    target_mod = (
+        final_model.strip()
+        if isinstance(final_model, str) and final_model.strip()
+        else "final.mod"
+    )
+    if target_mod != "skip":
+        (out_dir / target_mod).unlink(missing_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     resolved_extras = extras
@@ -1243,6 +1253,7 @@ def run_photo_restart_inprocess(
                 numerics_mode=eff_mode,
                 allow_unsupported_controls=allow_unsupported_controls,
                 extras=resolved_extras,
+                final_model=final_model,
             )
         )
     if suite == "binary":
@@ -1256,76 +1267,35 @@ def run_photo_restart_inprocess(
                 numerics_mode=eff_mode,
                 allow_unsupported_controls=allow_unsupported_controls,
                 extras=resolved_extras,
+                final_model=final_model,
             )
         )
     raise ValueError(f"photo restart is not supported for suite {suite!r}")
 
 
-def run_photo_restart_case(
+def _dir_has_artifacts(root: pathlib.Path) -> bool:
+    if not root.is_dir():
+        return False
+    if (root / "PROVENANCE.json").is_file() or (root / "runs").is_dir():
+        return True
+    return any((root / s).is_dir() for s in case_manifest.VALID_SUITES)
+
+
+def _invoke_photo_restart_worker(
     suite: str,
     case_dir: pathlib.Path,
+    photo_path: pathlib.Path,
     out_dir: pathlib.Path,
     *,
-    directive: photo_restart.RestartDirective | None,
-    ref_roots: list[pathlib.Path],
-    full_history_path: pathlib.Path | None,
-    max_steps: int | None = None,
-    respect_intervals: bool = True,
-    numerics_mode: str | None = None,
-    allow_unsupported_controls: bool = False,
-    extras_factory: str | None = None,
-    timeout_sec: float | None = None,
-    max_rss_gb: float | None = None,
-) -> photo_restart.RestartCheck:
-    """Resolve the MESA photo, run a guarded restart, and compare outputs."""
-    if directive is None:
-        return photo_restart.RestartCheck(
-            "unknown", reason="case not in do1_test_source"
-        )
-    if not directive.restarts:
-        return photo_restart.RestartCheck(
-            "not restarted upstream", photo=directive.photo
-        )
-    if suite not in ("star", "binary"):
-        return photo_restart.RestartCheck(
-            "unsupported",
-            photo=directive.photo,
-            reason=f"photo restart runner does not support suite {suite!r}",
-        )
-
-    photo_dir, full_model, ref_err = photo_restart.resolve_restart_references(
-        suite, case_dir.name, directive, ref_roots, full_history_path
-    )
-    if ref_err or photo_dir is None or full_model is None:
-        return photo_restart.RestartCheck(
-            "fail",
-            photo=directive.photo,
-            reason=ref_err or "missing MESA reference artifacts",
-        )
-    assert full_history_path is not None
-
-    photo_name, hdr_mnum = photo_restart.resolve_restart_photo(
-        directive,
-        photo_dir,
-        binary=(suite == "binary"),
-        full_history_path=full_history_path,
-        full_model_path=full_model,
-    )
-    if photo_name is None:
-        return photo_restart.RestartCheck(
-            "fail",
-            photo=directive.photo,
-            reason=(
-                f"restart photo {directive.photo!r} not found in {photo_dir}"
-            ),
-        )
-    photo_path = (
-        photo_dir / f"b_{photo_name}"
-        if suite == "binary"
-        else photo_dir / photo_name
-    )
-
-    eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
+    max_steps: int | None,
+    respect_intervals: bool,
+    eff_mode: str,
+    allow_unsupported_controls: bool,
+    extras_factory: str | None,
+    timeout_sec: float | None,
+    max_rss_gb: float | None,
+    final_model: str | None,
+) -> tuple[dict[str, Any], float, str, str]:
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="spyres_pre_worker_") as meta_dir:
         meta_root = pathlib.Path(meta_dir)
@@ -1356,6 +1326,8 @@ def run_photo_restart_case(
             cmd.append("--allow-unsupported-controls")
         if extras_factory:
             cmd.extend(["--extras-factory", extras_factory])
+        if final_model:
+            cmd.extend(["--final-model", final_model])
 
         cap_kb = int(max_rss_gb * 1.0e6) if max_rss_gb is not None else None
         kill_status = ""
@@ -1399,71 +1371,390 @@ def run_photo_restart_case(
 
         wall = time.monotonic() - t0
         if kill_status:
-            return photo_restart.RestartCheck(
-                "fail",
-                photo=photo_name,
-                reason=f"restart worker {kill_status} after {wall:.1f}s",
-                elapsed_sec=wall,
-                photo_model_number=hdr_mnum,
-            )
+            return {}, wall, kill_status, ""
         if not meta_json.is_file():
             err_text = stderr_path.read_text(encoding="utf-8", errors="replace")
             detail = _summarize_worker_error(err_text) or f"exit={retcode}"
-            return photo_restart.RestartCheck(
-                "fail",
-                photo=photo_name,
-                reason=detail,
-                elapsed_sec=wall,
-                photo_model_number=hdr_mnum,
-            )
+            return {}, wall, "", detail
         payload = json.loads(meta_json.read_text(encoding="utf-8"))
+        return payload, wall, "", ""
 
-    if payload.get("error"):
+
+def run_photo_restart_case(
+    suite: str,
+    case_dir: pathlib.Path,
+    out_dir: pathlib.Path,
+    *,
+    directive: photo_restart.RestartDirective | None,
+    ref_roots: list[pathlib.Path],
+    full_history_path: pathlib.Path | None,
+    max_steps: int | None = None,
+    respect_intervals: bool = True,
+    numerics_mode: str | None = None,
+    allow_unsupported_controls: bool = False,
+    extras_factory: str | None = None,
+    timeout_sec: float | None = None,
+    max_rss_gb: float | None = None,
+    reference_status: str = "",
+    required_termination: str = "",
+    expected_stage_final_model: int | None = None,
+    artifacts_comparison: declared_artifacts.CaseArtifactsComparison | None = (
+        None
+    ),
+    base_dir: pathlib.Path | None = None,
+) -> photo_restart.RestartCheck:
+    """Resolve the MESA photo, run a guarded restart, and compare outputs."""
+    if reference_status == "no_reference_yet":
+        return photo_restart.RestartCheck(
+            "no reference yet",
+            photo=directive.photo if directive else "",
+            reason="case has no MESA 26.4.1 reference yet",
+        )
+    if directive is None:
+        return photo_restart.RestartCheck(
+            "unknown", reason="case not in do1_test_source"
+        )
+
+    ref_map = declared_artifacts.discover_reference_artifacts(
+        suite, case_dir.name, ref_roots
+    )
+    has_ref_entry = bool(ref_map) or declared_artifacts.has_reference_manifest(
+        suite, case_dir.name, ref_roots
+    )
+    bundle_active = any(_dir_has_artifacts(r) for r in ref_roots)
+    no_art_ref = (
+        artifacts_comparison is not None
+        and artifacts_comparison.status == "no_reference"
+    )
+
+    if not has_ref_entry and (bundle_active or no_art_ref):
+        return photo_restart.RestartCheck(
+            "no reference yet",
+            photo=directive.photo,
+            reason=f"no reference artifacts found for {suite}/{case_dir.name}",
+        )
+    if not directive.restarts:
+        return photo_restart.RestartCheck(
+            "not restarted upstream", photo=directive.photo
+        )
+    if suite not in ("star", "binary"):
+        return photo_restart.RestartCheck(
+            "unsupported",
+            photo=directive.photo,
+            reason=f"photo restart runner does not support suite {suite!r}",
+        )
+
+    photo_dir, full_model, ref_err = photo_restart.resolve_restart_references(
+        suite, case_dir.name, directive, ref_roots, full_history_path
+    )
+    if ref_err or photo_dir is None or full_model is None:
+        if not has_ref_entry:
+            return photo_restart.RestartCheck(
+                "no reference yet",
+                photo=directive.photo,
+                reason=ref_err or "no reference artifacts found",
+            )
         return photo_restart.RestartCheck(
             "fail",
+            photo=directive.photo,
+            reason=ref_err or "missing MESA reference artifacts",
+        )
+    assert full_history_path is not None
+
+    has_mf_photo, mf_photo = photo_restart.load_manifest_restart_photo(
+        suite, case_dir.name, ref_roots
+    )
+    photo_name, hdr_mnum = photo_restart.resolve_restart_photo(
+        directive,
+        photo_dir,
+        binary=(suite == "binary"),
+        full_history_path=full_history_path,
+        full_model_path=full_model,
+        manifest_photo=mf_photo,
+        has_manifest_photo=has_mf_photo,
+    )
+    if photo_name is None:
+        if has_mf_photo and mf_photo is None:
+            reason = (
+                "artifacts_manifest.json recorded upstream_restart_photo=null "
+                f"for {suite}/{case_dir.name}"
+            )
+        elif has_mf_photo:
+            reason = (
+                f"manifest upstream_restart_photo {mf_photo!r} not found in "
+                f"{photo_dir}"
+            )
+        else:
+            reason = (
+                f"restart photo {directive.photo!r} not found in {photo_dir}"
+            )
+        return photo_restart.RestartCheck(
+            "fail",
+            photo=mf_photo or directive.photo,
+            reason=reason,
+        )
+
+    is_binary = suite == "binary"
+    photo_path = (
+        photo_dir / f"b_{photo_name}" if is_binary else photo_dir / photo_name
+    )
+    photo_dir_rel = photo_dir.name
+    if is_binary:
+        photo_relpaths = [f"{photo_dir_rel}/b_{photo_name}"]
+        for idx in ("1", "2"):
+            if (photo_dir / f"{idx}_{photo_name}").is_file():
+                photo_relpaths.append(f"{photo_dir_rel}/{idx}_{photo_name}")
+    else:
+        photo_relpaths = [f"{photo_dir_rel}/{photo_name}"]
+    art_err = photo_restart.verify_restart_photo_artifact(
+        photo_relpaths, artifacts_comparison, ref_map=ref_map
+    )
+
+    eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
+    target_final_model = (
+        directive.final_model
+        if directive.final_model not in ("", "skip")
+        else None
+    )
+    controls_ignored = bool(allow_unsupported_controls)
+    n_controls_ignored = 0
+    strict_rejection = ""
+
+    payload, total_wall, kill_status, worker_err = _invoke_photo_restart_worker(
+        suite,
+        case_dir,
+        photo_path,
+        out_dir,
+        max_steps=max_steps,
+        respect_intervals=respect_intervals,
+        eff_mode=eff_mode,
+        allow_unsupported_controls=controls_ignored,
+        extras_factory=extras_factory,
+        timeout_sec=timeout_sec,
+        max_rss_gb=max_rss_gb,
+        final_model=target_final_model,
+    )
+    strict_err = str(payload.get("error") or worker_err or "")
+    if (
+        not controls_ignored
+        and not kill_status
+        and strict_err
+        and _verdict_types.is_unsupported_controls_rejection(strict_err)
+    ):
+        strict_rejection = strict_err
+        n_controls_ignored = _verdict_types.count_unsupported_controls(
+            strict_err
+        )
+        controls_ignored = True
+        payload, diag_wall, kill_status, worker_err = (
+            _invoke_photo_restart_worker(
+                suite,
+                case_dir,
+                photo_path,
+                out_dir,
+                max_steps=max_steps,
+                respect_intervals=respect_intervals,
+                eff_mode=eff_mode,
+                allow_unsupported_controls=True,
+                extras_factory=extras_factory,
+                timeout_sec=timeout_sec,
+                max_rss_gb=max_rss_gb,
+                final_model=target_final_model,
+            )
+        )
+        total_wall += diag_wall
+
+    diag_status = (
+        f"diagnostic ({n_controls_ignored} controls ignored)"
+        if n_controls_ignored > 0
+        else "diagnostic (controls ignored)"
+    )
+
+    def _fail_status() -> str:
+        return diag_status if controls_ignored else "fail"
+
+    if kill_status:
+        return photo_restart.RestartCheck(
+            _fail_status(),
             photo=photo_name,
-            reason=str(payload["error"]),
-            elapsed_sec=wall,
+            reason=f"restart worker {kill_status} after {total_wall:.1f}s",
+            elapsed_sec=total_wall,
             photo_model_number=hdr_mnum,
+            controls_ignored=controls_ignored,
+            n_controls_ignored=n_controls_ignored,
+            strict_rejection=strict_rejection,
+            required_termination=required_termination,
+            artifact_verified=(art_err == ""),
         )
-    if not payload.get("passed", False):
-        term = str(payload.get("termination_code") or "failed")
+    if worker_err or payload.get("error"):
+        err_detail = str(payload.get("error") or worker_err)
         return photo_restart.RestartCheck(
-            "fail",
+            _fail_status(),
             photo=photo_name,
-            reason=f"restarted run did not terminate cleanly ({term})",
-            elapsed_sec=wall,
-            photo_model_number=payload.get("photo_model_number", hdr_mnum),
+            reason=err_detail,
+            elapsed_sec=total_wall,
+            photo_model_number=hdr_mnum,
+            controls_ignored=controls_ignored,
+            n_controls_ignored=n_controls_ignored,
+            strict_rejection=strict_rejection,
+            required_termination=required_termination,
+            artifact_verified=(art_err == ""),
         )
+
+    obs_term = str(payload.get("termination_code") or "")
+    steps_taken = (
+        int(payload["total_steps"])
+        if payload.get("total_steps") is not None
+        else None
+    )
     photo_mnum = int(payload.get("photo_model_number") or hdr_mnum or 0)
+    expected_steps = (
+        expected_stage_final_model - photo_mnum
+        if expected_stage_final_model is not None and max_steps is None
+        else None
+    )
+    term_ok = (
+        case_manifest.termination_matches(required_termination, obs_term)
+        if required_termination and max_steps is None
+        else True
+    )
+    steps_ok = (
+        steps_taken == expected_steps
+        if expected_steps is not None and steps_taken is not None
+        else True
+    )
+
+    if not payload.get("passed", False):
+        return photo_restart.RestartCheck(
+            _fail_status(),
+            photo=photo_name,
+            reason=(
+                f"restarted run did not terminate cleanly "
+                f"({obs_term or 'failed'})"
+            ),
+            elapsed_sec=total_wall,
+            photo_model_number=photo_mnum,
+            controls_ignored=controls_ignored,
+            n_controls_ignored=n_controls_ignored,
+            strict_rejection=strict_rejection,
+            observed_termination=obs_term,
+            required_termination=required_termination,
+            termination_matches=False if required_termination else None,
+            steps_taken=steps_taken,
+            expected_steps=expected_steps,
+            artifact_verified=(art_err == ""),
+        )
+
     raw_mod = payload.get("saved_model_path")
     raw_hist = payload.get("history_path")
     if not raw_mod or not raw_hist:
         return photo_restart.RestartCheck(
-            "fail",
+            _fail_status(),
             photo=photo_name,
             reason="restarted run missing saved_model_path or history_path",
-            elapsed_sec=wall,
+            elapsed_sec=total_wall,
             photo_model_number=photo_mnum,
+            controls_ignored=controls_ignored,
+            n_controls_ignored=n_controls_ignored,
+            strict_rejection=strict_rejection,
+            observed_termination=obs_term,
+            required_termination=required_termination,
+            termination_matches=(term_ok if required_termination else None),
+            steps_taken=steps_taken,
+            expected_steps=expected_steps,
+            artifact_verified=(art_err == ""),
         )
     restart_mod = pathlib.Path(str(raw_mod))
     restart_hist = pathlib.Path(str(raw_hist))
     if not restart_hist.is_file():
         return photo_restart.RestartCheck(
-            "fail",
+            _fail_status(),
             photo=photo_name,
             reason=f"restarted history {restart_hist} was not written",
-            elapsed_sec=wall,
+            elapsed_sec=total_wall,
             photo_model_number=photo_mnum,
+            controls_ignored=controls_ignored,
+            n_controls_ignored=n_controls_ignored,
+            strict_rejection=strict_rejection,
+            observed_termination=obs_term,
+            required_termination=required_termination,
+            termination_matches=(term_ok if required_termination else None),
+            steps_taken=steps_taken,
+            expected_steps=expected_steps,
+            artifact_verified=(art_err == ""),
         )
+
+    component_histories: list[
+        tuple[str, pathlib.Path, pathlib.Path | None, int | None]
+    ] = []
+    if is_binary:
+        comp_refs = _reference_paths.resolve_binary_component_reference_paths(
+            case_dir.name, root_dir=base_dir
+        )
+        for cname, ref_cpath in sorted(comp_refs.items()):
+            key_prefix = "star1" if cname == "LOGS1" else "star2"
+            raw_ch = payload.get(f"{key_prefix}_history_path")
+            raw_cm = payload.get(f"{key_prefix}_photo_model_number")
+            run_cpath = pathlib.Path(str(raw_ch)) if raw_ch else None
+            c_mnum = int(raw_cm) if raw_cm is not None else photo_mnum
+            component_histories.append((cname, ref_cpath, run_cpath, c_mnum))
+
     cmp = photo_restart.compare_restart(
-        full_model, restart_mod, full_history_path, restart_hist, photo_mnum
+        full_model,
+        restart_mod,
+        full_history_path,
+        restart_hist,
+        photo_mnum,
+        component_histories=component_histories,
     )
-    return dataclasses.replace(
-        cmp,
+    notes: list[str] = []
+    if not term_ok:
+        notes.append(
+            f"restarted termination {obs_term!r} != {required_termination!r}"
+        )
+    if not steps_ok:
+        end_mnum = photo_mnum + (steps_taken or 0)
+        notes.append(
+            f"restarted stage took {steps_taken} steps (final model "
+            f"{end_mnum}), expected {expected_steps} "
+            f"(MESA final model {expected_stage_final_model})"
+        )
+    if cmp.status != "pass" and cmp.reason:
+        notes.append(cmp.reason)
+    if art_err:
+        notes.append(art_err)
+
+    if controls_ignored:
+        final_status = diag_status
+        reason = (
+            "; ".join(notes)
+            if notes
+            else f"strict controls rejected ({n_controls_ignored} ignored)"
+        )
+    elif notes:
+        final_status = "fail"
+        reason = "; ".join(notes)
+    else:
+        final_status = "pass"
+        reason = ""
+
+    return photo_restart.RestartCheck(
+        status=final_status,
         photo=photo_name,
-        elapsed_sec=wall,
+        reason=reason,
+        elapsed_sec=total_wall,
         photo_model_number=photo_mnum,
+        remaining_rows=cmp.remaining_rows,
+        controls_ignored=controls_ignored,
+        n_controls_ignored=n_controls_ignored,
+        strict_rejection=strict_rejection,
+        observed_termination=obs_term,
+        required_termination=required_termination,
+        termination_matches=(term_ok if required_termination else None),
+        steps_taken=steps_taken,
+        expected_steps=expected_steps,
+        artifact_verified=(art_err == ""),
+        component_rows=cmp.component_rows,
     )
 
 
@@ -1482,6 +1773,7 @@ def _photo_restart_worker_main(argv: list[str]) -> int:
     p.add_argument("--numerics-mode", default="strict")
     p.add_argument("--allow-unsupported-controls", action="store_true")
     p.add_argument("--extras-factory", default=None)
+    p.add_argument("--final-model", default=None)
     ns = p.parse_args(argv)
     try:
         rep = run_photo_restart_inprocess(
@@ -1494,6 +1786,7 @@ def _photo_restart_worker_main(argv: list[str]) -> int:
             numerics_mode=ns.numerics_mode,
             allow_unsupported_controls=bool(ns.allow_unsupported_controls),
             extras_factory=ns.extras_factory,
+            final_model=ns.final_model,
         )
         payload: dict[str, Any] = {
             "passed": bool(rep.get("passed", False)),
@@ -1502,6 +1795,10 @@ def _photo_restart_worker_main(argv: list[str]) -> int:
             "photo_model_number": rep.get("photo_model_number"),
             "saved_model_path": rep.get("saved_model_path"),
             "history_path": rep.get("history_path"),
+            "star1_photo_model_number": rep.get("star1_photo_model_number"),
+            "star2_photo_model_number": rep.get("star2_photo_model_number"),
+            "star1_history_path": rep.get("star1_history_path"),
+            "star2_history_path": rep.get("star2_history_path"),
         }
     except BaseException as exc:
         if isinstance(exc, (KeyboardInterrupt, SystemExit, GeneratorExit)):

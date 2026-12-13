@@ -64,3 +64,90 @@ fn test_remove_fallback_at_each_step_in_binary_runs_star_remove_fallback() {
     assert!(!changed);
     assert_eq!(bin.donor.nz, nz);
 }
+
+fn scratch_binary_e2e_dir(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_binary_e2e_{tag}_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn test_binary_restart_clears_stale_final_model_and_errors_when_missing() {
+    let root = scratch_binary_e2e_dir("missing_final");
+    let case_dir = root.join("case");
+    let out_root = root.join("out");
+    fs::create_dir_all(&case_dir).unwrap();
+    fs::create_dir_all(&out_root).unwrap();
+    fs::write(out_root.join("custom.mod"), b"stale_out").unwrap();
+    fs::write(case_dir.join("custom.mod"), b"stale_case").unwrap();
+
+    let mut s1 = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    spyres_star::io::report::set_phot_info(&mut s1);
+    s1.job.save_model_when_terminate = false;
+    s1.job.save_model_filename = String::from("custom.mod");
+    let mut bin = BinarySystem::new_point_mass(s1, 1.4, 2.0, 0.0, false, 0.0);
+    bin.last_termination_reason = Some(String::from("max_age"));
+
+    let mut extras = crate::DefaultBinaryExtras;
+    let err = run_binary_evolve_session(
+        &case_dir,
+        "test_binary_restart",
+        &mut bin,
+        BinaryStepValues::default(),
+        None,
+        true,
+        Some("custom.mod"),
+        0,
+        None,
+        BinaryLogsOptions {
+            output_root: Some(&out_root),
+            ..BinaryLogsOptions::default()
+        },
+        &mut extras,
+        Instant::now(),
+    )
+    .expect_err("missing target final_model on binary restart must error");
+    assert!(err.to_string().contains("custom.mod"), "{err}");
+    assert!(!out_root.join("custom.mod").exists());
+    assert!(!case_dir.join("custom.mod").exists());
+
+    // When save_model_when_terminate saves the matching target_final_model, it succeeds.
+    if let Some(s) = bin.star_mut(1) {
+        s.job.save_model_when_terminate = true;
+    }
+    let (rep, saved, _, _, _) = run_binary_evolve_session(
+        &case_dir,
+        "test_binary_restart_ok",
+        &mut bin,
+        BinaryStepValues::default(),
+        None,
+        true,
+        Some("custom.mod"),
+        0,
+        None,
+        BinaryLogsOptions {
+            output_root: Some(&out_root),
+            ..BinaryLogsOptions::default()
+        },
+        &mut extras,
+        Instant::now(),
+    )
+    .expect("saving custom.mod succeeds");
+    assert_eq!(rep.termination_code, "max_age");
+    assert_eq!(
+        saved.as_deref(),
+        Some(out_root.join("custom.mod").as_path())
+    );
+    assert!(out_root.join("custom.mod").is_file());
+    let _ = fs::remove_dir_all(&root);
+}
