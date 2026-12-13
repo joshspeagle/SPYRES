@@ -9,7 +9,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-WORK_ROOT="${MESA_GROUND_TRUTH_ROOT:-$HOME/mesa-ground-truth-26.4.1}"
+MESA_RELEASE="${MESA_RELEASE:-26.4.1}"
+WORK_ROOT="${MESA_GROUND_TRUTH_ROOT:-$HOME/mesa-ground-truth-${MESA_RELEASE}}"
 export MESA_GROUND_TRUTH_ROOT="$WORK_ROOT"
 export SPYRES_DIR="${SPYRES_DIR:-$REPO_ROOT}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"

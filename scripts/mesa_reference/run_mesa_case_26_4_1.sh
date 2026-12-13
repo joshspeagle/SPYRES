@@ -13,7 +13,8 @@
 
 set -eu
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="${MESA_GROUND_TRUTH_ROOT:-$HOME/mesa-ground-truth-26.4.1}"
+MESA_RELEASE="${MESA_RELEASE:-26.4.1}"
+ROOT_DIR="${MESA_GROUND_TRUTH_ROOT:-$HOME/mesa-ground-truth-${MESA_RELEASE}}"
 
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/env_mesa.sh"

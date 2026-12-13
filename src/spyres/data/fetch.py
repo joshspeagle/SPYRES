@@ -57,6 +57,79 @@ class UpstreamReference:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class ReleaseMetadata:
+    """GitHub release target metadata parsed from ``[release]``.
+
+    Attributes:
+        repo: GitHub ``owner/name`` repository hosting release assets.
+        tag: Release tag hosting the data bundles (for example ``data-v1``).
+    """
+
+    repo: str
+    tag: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class UpstreamReleaseConfig:
+    """Canonical upstream MESA release and SPYRES bundle release configuration.
+
+    Attributes:
+        upstream: Resolved upstream MESA and SDK provenance record.
+        release: GitHub release repository and bundle tag metadata.
+    """
+
+    upstream: UpstreamReference
+    release: ReleaseMetadata
+
+    @property
+    def mesa_release(self) -> str:
+        """Normalized bare MESA release string (for example ``26.4.1``)."""
+        raw = self.upstream.git_tag or self.upstream.version_number
+        return raw.lstrip("r")
+
+    @property
+    def mesa_release_slug(self) -> str:
+        """Underscore-separated MESA release slug (for example ``26_4_1``)."""
+        return self.mesa_release.replace(".", "_")
+
+    @property
+    def sdk_short_version(self) -> str:
+        """Short MESA SDK version suffix without host-platform prefix."""
+        ver = self.upstream.sdk_version
+        for prefix in ("x86_64-linux-", "aarch64-linux-", "aarch64-macos-"):
+            if ver.startswith(prefix):
+                return ver.removeprefix(prefix)
+        return ver
+
+    @property
+    def default_mesa_dirname(self) -> str:
+        """Default unpacked upstream MESA directory basename."""
+        archive = self.upstream.archive
+        if archive:
+            stem = pathlib.Path(archive).stem
+            if stem.endswith(".tar"):
+                stem = pathlib.Path(stem).stem
+            if stem:
+                return stem
+        return f"mesa-{self.mesa_release}"
+
+    @property
+    def default_mesasdk_dirname(self) -> str:
+        """Default unpacked MESA SDK directory basename."""
+        return f"mesasdk-{self.sdk_short_version}"
+
+    @property
+    def default_ground_truth_dirname(self) -> str:
+        """Default local MESA ground-truth staging directory basename."""
+        return f"mesa-ground-truth-{self.mesa_release}"
+
+    @property
+    def sdk_archive_name(self) -> str:
+        """Default MESA SDK archive filename for ``sdk_version``."""
+        return f"mesasdk-{self.upstream.sdk_version}.tar.gz"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class ReleaseBundle:
     """Metadata and checksum record for one ``data-v1`` release archive."""
 
@@ -257,17 +330,8 @@ def _read_bundles_toml(resolved_path: pathlib.Path) -> dict[str, Any]:
     return tomllib.loads(resolved_path.read_text(encoding="utf-8"))
 
 
-def load_upstream_reference(
-    manifest_path: pathlib.Path | None = None,
-) -> UpstreamReference:
-    """Load ``[upstream_reference]`` metadata from ``bundles.toml``."""
-    path = (
-        manifest_path
-        if manifest_path is not None
-        else pathlib.Path(__file__).with_name("bundles.toml")
-    ).resolve()
-    raw = _read_bundles_toml(path)
-    ref = raw["upstream_reference"]
+def _parse_upstream_reference(ref: dict[str, Any]) -> UpstreamReference:
+    """Parse one TOML table into an ``UpstreamReference`` instance."""
     return UpstreamReference(
         name=str(ref["name"]),
         version_number=str(ref["version_number"]),
@@ -285,6 +349,156 @@ def load_upstream_reference(
     )
 
 
+def _normalize_release_tag(value: str) -> str:
+    """Normalize MESA release identifiers such as ``r26.4.1`` to ``26.4.1``."""
+    return value.strip().lstrip("r")
+
+
+def load_upstream_reference(
+    manifest_path: pathlib.Path | None = None,
+) -> UpstreamReference:
+    """Load ``[upstream_reference]`` metadata from ``bundles.toml``.
+
+    Args:
+        manifest_path: Optional path to a ``bundles.toml`` manifest.
+
+    Returns:
+        Parsed ``UpstreamReference`` metadata for the default pinned release.
+    """
+    path = (
+        manifest_path
+        if manifest_path is not None
+        else pathlib.Path(__file__).with_name("bundles.toml")
+    ).resolve()
+    raw = _read_bundles_toml(path)
+    return _parse_upstream_reference(raw["upstream_reference"])
+
+
+def load_release_metadata(
+    manifest_path: pathlib.Path | None = None,
+    *,
+    bundle_tag: str | None = None,
+) -> ReleaseMetadata:
+    """Load ``[release]`` metadata from ``bundles.toml``.
+
+    Args:
+        manifest_path: Optional path to a ``bundles.toml`` manifest.
+        bundle_tag: Optional release tag override (defaults to manifest tag).
+
+    Returns:
+        Parsed ``ReleaseMetadata`` with any tag override applied.
+    """
+    path = (
+        manifest_path
+        if manifest_path is not None
+        else pathlib.Path(__file__).with_name("bundles.toml")
+    ).resolve()
+    raw = _read_bundles_toml(path)
+    rel = raw["release"]
+    tag = bundle_tag if bundle_tag is not None else str(rel["tag"])
+    return ReleaseMetadata(repo=str(rel["repo"]), tag=tag)
+
+
+def resolve_upstream_reference(
+    manifest_path: pathlib.Path | None = None,
+    *,
+    mesa_release: str | None = None,
+    sdk_version: str | None = None,
+    version_number: str | None = None,
+    git_tag: str | None = None,
+    git_commit: str | None = None,
+) -> UpstreamReference:
+    """Resolve upstream MESA provenance from ``bundles.toml`` with overrides.
+
+    Checks ``[[upstream_releases]]`` if present when ``mesa_release`` is given,
+    falling back to ``[upstream_reference]`` with explicit overrides applied.
+
+    Args:
+        manifest_path: Optional path to a ``bundles.toml`` manifest.
+        mesa_release: Optional bare release override (for example ``26.4.1``).
+        sdk_version: Optional MESA SDK version override.
+        version_number: Optional ``data/version_number`` override.
+        git_tag: Optional upstream git tag override.
+        git_commit: Optional upstream git commit SHA override.
+
+    Returns:
+        Resolved ``UpstreamReference`` record.
+    """
+    path = (
+        manifest_path
+        if manifest_path is not None
+        else pathlib.Path(__file__).with_name("bundles.toml")
+    ).resolve()
+    raw = _read_bundles_toml(path)
+
+    selected_raw: dict[str, Any] = raw["upstream_reference"]
+    if mesa_release is not None:
+        want = _normalize_release_tag(mesa_release)
+        for cand in raw.get("upstream_releases", ()):
+            cand_tag = _normalize_release_tag(str(cand.get("git_tag", "")))
+            cand_ver = _normalize_release_tag(
+                str(cand.get("version_number", ""))
+            )
+            if want in {cand_tag, cand_ver}:
+                selected_raw = cand
+                break
+
+    base = _parse_upstream_reference(selected_raw)
+    updates: dict[str, str] = {}
+    if mesa_release is not None:
+        norm = _normalize_release_tag(mesa_release)
+        if norm != _normalize_release_tag(base.git_tag):
+            updates["name"] = f"MESA {norm}"
+            updates["git_tag"] = norm
+            updates["version_number"] = f"r{norm}"
+            updates["archive"] = f"mesa-{norm}.zip"
+    if version_number is not None:
+        updates["version_number"] = version_number
+    if git_tag is not None:
+        updates["git_tag"] = git_tag
+    if git_commit is not None:
+        updates["git_commit"] = git_commit
+    if sdk_version is not None:
+        updates["sdk_version"] = sdk_version
+    return dataclasses.replace(base, **updates) if updates else base
+
+
+def load_release_config(
+    manifest_path: pathlib.Path | None = None,
+    *,
+    mesa_release: str | None = None,
+    sdk_version: str | None = None,
+    bundle_tag: str | None = None,
+    version_number: str | None = None,
+    git_tag: str | None = None,
+    git_commit: str | None = None,
+) -> UpstreamReleaseConfig:
+    """Load canonical upstream MESA and GitHub release config with overrides.
+
+    Args:
+        manifest_path: Optional path to a ``bundles.toml`` manifest.
+        mesa_release: Optional bare MESA release override.
+        sdk_version: Optional MESA SDK version override.
+        bundle_tag: Optional GitHub release bundle tag override.
+        version_number: Optional MESA ``version_number`` override.
+        git_tag: Optional upstream MESA git tag override.
+        git_commit: Optional upstream MESA git commit SHA override.
+
+    Returns:
+        Combined ``UpstreamReleaseConfig`` instance.
+    """
+    upstream = resolve_upstream_reference(
+        manifest_path,
+        mesa_release=mesa_release,
+        sdk_version=sdk_version,
+        version_number=version_number,
+        git_tag=git_tag,
+        git_commit=git_commit,
+    )
+    release = load_release_metadata(manifest_path, bundle_tag=bundle_tag)
+    return UpstreamReleaseConfig(upstream=upstream, release=release)
+
+
 def load_bundles_manifest(
     manifest_path: pathlib.Path | None = None,
 ) -> tuple[str, str, tuple[ReleaseBundle, ...]]:
@@ -295,9 +509,9 @@ def load_bundles_manifest(
         else pathlib.Path(__file__).with_name("bundles.toml")
     ).resolve()
     raw = _read_bundles_toml(path)
-    rel = raw["release"]
-    repo = str(rel["repo"])
-    tag = str(rel["tag"])
+    rel = load_release_metadata(path)
+    repo = rel.repo
+    tag = rel.tag
     items: list[ReleaseBundle] = []
     for entry in raw["bundles"]:
         sentinels = tuple(str(p) for p in entry.get("sentinel_relpaths", ()))

@@ -1,35 +1,37 @@
-"""Capture exact IEEE-754 hex/bit patterns and FP compiler flags for MESA 26.4.1 module tests.
+"""Capture IEEE-754 hex patterns and FP compiler flags for MESA module tests.
 
 Uses the external ``LD_PRELOAD`` library ``libgfortran_hex_tap.so`` (built from
-``scripts/gfortran_hex_tap.c``) to intercept ``libgfortran`` floating-point write
-transfers in memory prior to decimal formatting across all 25 MESA module
-``test/`` suites (plus recording ``sample``, which has no ``test/`` directory),
-without modifying any file inside ``$MESA_DIR``. Also extracts DWARF
-``DW_AT_producer`` strings and Makefile flags to document every compiler/linker
-setting affecting floating-point evaluation.
+``scripts/mesa_reference/gfortran_hex_tap.c``) to intercept ``libgfortran``
+floating-point write transfers in memory prior to decimal formatting across MESA
+module ``test/`` suites (plus recording ``sample``, which has no ``test/``
+directory), without modifying any file inside ``$MESA_DIR``. Also extracts
+DWARF ``DW_AT_producer`` strings and Makefile flags to document every compiler
+and linker setting affecting floating-point evaluation.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import pathlib
 import shutil
 import struct
 import subprocess
+import sys
 import time
+from collections.abc import Sequence
 from typing import Any
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
-ROOT_DIR = pathlib.Path(
-    os.environ.get(
-        "MESA_GROUND_TRUTH_ROOT",
-        str(pathlib.Path.home() / "mesa-ground-truth-26.4.1"),
-    )
-)
-MESA_DIR = pathlib.Path(
-    os.environ.get("MESA_DIR", str(pathlib.Path.home() / "mesa-26.04.1"))
-)
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+import _release_config  # noqa: E402
+
+DEFAULT_CONFIG = _release_config.load_config()
+ROOT_DIR = _release_config.default_ground_truth_root(DEFAULT_CONFIG)
+MESA_DIR = _release_config.default_mesa_dir(DEFAULT_CONFIG)
+MESASDK_ROOT = _release_config.default_mesasdk_root(DEFAULT_CONFIG)
 ENV_SCRIPT = SCRIPT_DIR / "env_mesa.sh"
 HEX_TAP_SRC = SCRIPT_DIR / "gfortran_hex_tap.c"
 HEX_TAP_SO = ROOT_DIR / "build/libgfortran_hex_tap.so"
@@ -66,11 +68,31 @@ MODULES_IN_INSTALL_ORDER = [
 
 
 def run_with_mesa_env(
-    cmd: str, cwd: pathlib.Path, extra_env: dict[str, str] | None = None
+    cmd: str,
+    cwd: pathlib.Path,
+    extra_env: dict[str, str] | None = None,
+    *,
+    mesa_dir: pathlib.Path | None = None,
+    mesasdk_root: pathlib.Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a bash snippet after sourcing ``env_mesa.sh``."""
+    """Run a bash snippet after sourcing ``env_mesa.sh``.
+
+    Args:
+        cmd: Shell command string to execute.
+        cwd: Working directory for command execution.
+        extra_env: Optional additional environment overrides.
+        mesa_dir: Optional explicit ``MESA_DIR`` override.
+        mesasdk_root: Optional explicit ``MESASDK_ROOT`` override.
+
+    Returns:
+        Completed subprocess status and captured stdio.
+    """
     env = os.environ.copy()
     env["OMP_NUM_THREADS"] = "1"
+    if mesa_dir is not None:
+        env["MESA_DIR"] = str(mesa_dir)
+    if mesasdk_root is not None:
+        env["MESASDK_ROOT"] = str(mesasdk_root)
     if extra_env:
         env.update(extra_env)
     full_cmd = f"set -eu; source {ENV_SCRIPT}; {cmd}"
@@ -84,7 +106,7 @@ def run_with_mesa_env(
 
 
 def extract_dwarf_producers(binary_paths: list[pathlib.Path]) -> list[str]:
-    """Extract unique DWARF ``DW_AT_producer`` strings from archives/binaries."""
+    """Extract unique DWARF ``DW_AT_producer`` strings from binaries."""
     producers: set[str] = set()
     for bp in binary_paths:
         if not bp.exists():
@@ -102,12 +124,39 @@ def extract_dwarf_producers(binary_paths: list[pathlib.Path]) -> list[str]:
     return sorted(producers)
 
 
-def extract_fp_compiler_flags() -> dict[str, Any]:
-    """Collect global and per-module floating-point compiler and math-library settings."""
+def extract_fp_compiler_flags(
+    *,
+    mesa_dir: pathlib.Path | None = None,
+    mesasdk_root: pathlib.Path | None = None,
+    root_dir: pathlib.Path | None = None,
+    sdk_version: str | None = None,
+    compiler: str | None = None,
+) -> dict[str, Any]:
+    """Collect global and per-module floating-point compiler and math settings.
+
+    Args:
+        mesa_dir: Unpacked built MESA directory (defaults to ``MESA_DIR``).
+        mesasdk_root: MESA SDK directory (defaults to ``MESASDK_ROOT``).
+        root_dir: Ground-truth root directory (defaults to ``ROOT_DIR``).
+        sdk_version: MESA SDK identifier (defaults to canonical config).
+        compiler: Compiler description (defaults to canonical config).
+
+    Returns:
+        Structured dictionary of compiler, optimizer, and per-module DWARF
+        floating-point settings.
+    """
+    eff_mesa = mesa_dir if mesa_dir is not None else MESA_DIR
+    eff_sdk = mesasdk_root if mesasdk_root is not None else MESASDK_ROOT
+    eff_root = root_dir if root_dir is not None else ROOT_DIR
+    eff_sdk_ver = sdk_version or DEFAULT_CONFIG.sdk_short_version
+    eff_compiler = compiler or DEFAULT_CONFIG.upstream.compiler
     p_ver = run_with_mesa_env(
         "gfortran.exec -v 2>&1 && echo '---OPT---' && "
-        "gfortran.exec -Q --help=optimizers -O2 -ftree-vectorize -fprotect-parens -fno-sign-zero -march=x86-64 -mtune=generic",
-        ROOT_DIR,
+        "gfortran.exec -Q --help=optimizers -O2 -ftree-vectorize "
+        "-fprotect-parens -fno-sign-zero -march=x86-64 -mtune=generic",
+        eff_root,
+        mesa_dir=eff_mesa,
+        mesasdk_root=eff_sdk,
     )
     ver_part, _, opt_part = p_ver.stdout.partition("---OPT---")
 
@@ -140,7 +189,9 @@ def extract_fp_compiler_flags() -> dict[str, Any]:
     # Inspect ISA target flags (-mfma, -msse2, -mavx, -mfpmath)
     p_target = run_with_mesa_env(
         "gfortran.exec -Q --help=target -O2 -march=x86-64 -mtune=generic",
-        ROOT_DIR,
+        eff_root,
+        mesa_dir=eff_mesa,
+        mesasdk_root=eff_sdk,
     )
     isa_states: dict[str, str] = {}
     for ln in p_target.stdout.splitlines():
@@ -163,25 +214,25 @@ def extract_fp_compiler_flags() -> dict[str, Any]:
 
     per_module: dict[str, Any] = {}
     for mod in MODULES_IN_INSTALL_ORDER:
-        lib_candidates = list((MESA_DIR / "lib").glob(f"lib{mod}*.a"))
+        lib_candidates = list((eff_mesa / "lib").glob(f"lib{mod}*.a"))
         if mod == "gyre":
-            lib_candidates.extend((MESA_DIR / "lib").glob("libgyre*.a"))
+            lib_candidates.extend((eff_mesa / "lib").glob("libgyre*.a"))
         test_exe = (
-            MESA_DIR / mod / "test" / ("star" if mod == "star" else "tester")
+            eff_mesa / mod / "test" / ("star" if mod == "star" else "tester")
         )
         if mod == "forum":
-            test_exe = MESA_DIR / "forum/forum/bin/test_order"
+            test_exe = eff_mesa / "forum/forum/bin/test_order"
         producers = extract_dwarf_producers([*lib_candidates, test_exe])
 
         makefile_notes: list[str] = []
         for mf in (
-            MESA_DIR / mod / "make/makefile",
-            MESA_DIR / mod / "Makefile",
-            MESA_DIR / "adipls/adipack.c/adipls/Makefile",
-            MESA_DIR / "gyre/gyre/src/build/Make.inc",
+            eff_mesa / mod / "make/makefile",
+            eff_mesa / mod / "Makefile",
+            eff_mesa / "adipls/adipack.c/adipls/Makefile",
+            eff_mesa / "gyre/gyre/src/build/Make.inc",
         ):
             if mf.exists() and (
-                mod in str(mf.relative_to(MESA_DIR)).split("/")[0]
+                mod in str(mf.relative_to(eff_mesa)).split("/")[0]
             ):
                 txt = mf.read_text(encoding="utf-8", errors="replace")
                 for ln in txt.splitlines():
@@ -198,7 +249,7 @@ def extract_fp_compiler_flags() -> dict[str, Any]:
                         )
                     ) and not ln.strip().startswith("#"):
                         makefile_notes.append(
-                            f"{mf.relative_to(MESA_DIR)}: {ln.strip()}"
+                            f"{mf.relative_to(eff_mesa)}: {ln.strip()}"
                         )
 
         per_module[mod] = {
@@ -207,28 +258,53 @@ def extract_fp_compiler_flags() -> dict[str, Any]:
         }
 
     return {
-        "compiler_executable": "gfortran (MESA SDK 26.6.1 wrapper -> gfortran.exec, GNU Fortran GCC 15.2.0)",
+        "compiler_executable": (
+            f"gfortran (MESA SDK {eff_sdk_ver} wrapper -> gfortran.exec, "
+            f"{eff_compiler})"
+        ),
         "compiler_verbose_config": ver_part.strip(),
         "architecture_and_fma_policy": {
             "arch": "x86_64",
             "effective_march": "-march=x86-64 -mtune=generic",
-            "hardware_fp_unit": "-mfpmath=sse (64-bit SSE2 IEEE-754 registers, no x87 80-bit excess precision)",
+            "hardware_fp_unit": (
+                "-mfpmath=sse (64-bit SSE2 IEEE-754 registers, no x87 80-bit "
+                "excess precision)"
+            ),
             "fma_instructions_enabled": False,
             "note": (
-                "Although GCC defaults to -ffp-contract=fast when not overridden on x86_64, "
-                "-march=x86-64 disables FMA3/FMA4/AVX2 instruction generation (-mfma [disabled]), "
-                "so fused multiply-add contraction is not emitted in generated machine code."
+                "Although GCC defaults to -ffp-contract=fast when not "
+                "overridden on x86_64, -march=x86-64 disables FMA3/FMA4/AVX2 "
+                "instruction generation (-mfma [disabled]), so fused "
+                "multiply-add contraction is not emitted in generated code."
             ),
             "isa_target_flags": isa_states,
         },
         "global_mesa_fortran_fp_flags": {
-            "optimization": "-O2 -ftree-vectorize (COMPILE_TO_TEST / COMPILE_TO_DEPLOY) or -O (COMPILE_NO_OPT for namelist I/O)",
-            "parentheses_protection": "-fprotect-parens (prevents algebraic reassociation across parentheses)",
-            "signed_zero": "-fno-sign-zero (treats -0.0 as unsigned in SIGN and formatted output)",
-            "range_and_nan_init": "-fno-range-check -finit-real=snan (SKIP_NAN_TRAPS=YES, no -ffpe-trap by default)",
-            "standard": "-std=f2008 (filtered out on legacy F77/extension files)",
+            "optimization": (
+                "-O2 -ftree-vectorize (COMPILE_TO_TEST / COMPILE_TO_DEPLOY) "
+                "or -O (COMPILE_NO_OPT for namelist I/O)"
+            ),
+            "parentheses_protection": (
+                "-fprotect-parens (prevents algebraic reassociation across "
+                "parentheses)"
+            ),
+            "signed_zero": (
+                "-fno-sign-zero (treats -0.0 as unsigned in SIGN and "
+                "formatted output)"
+            ),
+            "range_and_nan_init": (
+                "-fno-range-check -finit-real=snan (SKIP_NAN_TRAPS=YES, "
+                "no -ffpe-trap by default)"
+            ),
+            "standard": (
+                "-std=f2008 (filtered out on legacy F77/extension files)"
+            ),
             "openmp": "-fopenmp",
-            "math_slot": "MESASDK_MATH_SLOT=crmath (links libcrmath.so + libcrlibm.so.0 for correctly rounded 0.5-ULP transcendentals, plus math-slots/crmath BLAS/LAPACK)",
+            "math_slot": (
+                "MESASDK_MATH_SLOT=crmath (links libcrmath.so + libcrlibm.so.0 "
+                "for correctly rounded 0.5-ULP transcendentals, plus "
+                "math-slots/crmath BLAS/LAPACK)"
+            ),
             "effective_gcc_fp_optimizer_flags": fp_optimizer_states,
         },
         "per_module": per_module,
@@ -238,7 +314,7 @@ def extract_fp_compiler_flags() -> dict[str, Any]:
 def write_history_exact_hex(
     hist_path: pathlib.Path, out_tsv: pathlib.Path
 ) -> int:
-    """Convert parsed float64 cells of ``star/test/LOGS/history.data`` to exact hex."""
+    """Convert float64 cells of ``star/test/LOGS/history.data`` to hex."""
     lines = hist_path.read_text(encoding="utf-8").splitlines()
     if len(lines) < 7:
         return 0
@@ -252,32 +328,67 @@ def write_history_exact_hex(
             toks = ln.split()
             if not toks:
                 continue
-            for c_idx, (cname, tok) in enumerate(zip(col_names, toks), 1):
+            for c_idx, (cname, tok) in enumerate(
+                zip(col_names, toks, strict=False), 1
+            ):
                 val = float(tok.replace("D", "E").replace("d", "e"))
                 bits = struct.unpack(">Q", struct.pack(">d", val))[0]
                 fh.write(
-                    f"{r_idx}\t{c_idx}\t{cname}\t{tok}\t{val.hex()}\t0x{bits:016x}\n"
+                    f"{r_idx}\t{c_idx}\t{cname}\t{tok}\t"
+                    f"{val.hex()}\t0x{bits:016x}\n"
                 )
                 count += 1
     return count
 
 
-def run_module_test(mod: str) -> dict[str, Any]:
-    """Execute ``<mod>/test`` in a sibling temporary directory with ``libgfortran_hex_tap.so``."""
-    mod_out = OUT_ROOT / mod
+def run_module_test(
+    mod: str,
+    *,
+    mesa_dir: pathlib.Path | None = None,
+    mesasdk_root: pathlib.Path | None = None,
+    root_dir: pathlib.Path | None = None,
+    out_root: pathlib.Path | None = None,
+    hex_tap_so: pathlib.Path | None = None,
+    mesa_release: str | None = None,
+) -> dict[str, Any]:
+    """Run ``<mod>/test`` in a temporary directory with hex tap preload.
+
+    Args:
+        mod: MESA module directory name.
+        mesa_dir: Built MESA tree root (defaults to ``MESA_DIR``).
+        mesasdk_root: MESA SDK root (defaults to ``MESASDK_ROOT``).
+        root_dir: Ground-truth staging root (defaults to ``ROOT_DIR``).
+        out_root: Module hex output directory (defaults to ``OUT_ROOT``).
+        hex_tap_so: Path to compiled ``libgfortran_hex_tap.so``.
+        mesa_release: MESA release string for reporting.
+
+    Returns:
+        Summary dictionary for the module's test and captured values.
+    """
+    eff_mesa = mesa_dir if mesa_dir is not None else MESA_DIR
+    eff_sdk = mesasdk_root if mesasdk_root is not None else MESASDK_ROOT
+    eff_root = root_dir if root_dir is not None else ROOT_DIR
+    eff_out = out_root if out_root is not None else OUT_ROOT
+    eff_so = hex_tap_so if hex_tap_so is not None else HEX_TAP_SO
+    eff_rel = mesa_release or DEFAULT_CONFIG.mesa_release
+
+    mod_out = eff_out / mod
     mod_out.mkdir(parents=True, exist_ok=True)
 
-    src_test_dir = MESA_DIR / mod / "test"
+    src_test_dir = eff_mesa / mod / "test"
     if not src_test_dir.is_dir():
         return {
             "module": mod,
             "has_test_dir": False,
             "check_passed": True,
-            "note": "Package has no test/ directory in upstream MESA 26.4.1 (library client example only).",
+            "note": (
+                f"Package has no test/ directory in upstream MESA {eff_rel} "
+                "(library client example only)."
+            ),
             "exact_values_captured": 0,
         }
 
-    tmp_test_dir = MESA_DIR / mod / "_hex_test_tmp"
+    tmp_test_dir = eff_mesa / mod / "_hex_test_tmp"
     if tmp_test_dir.exists():
         shutil.rmtree(tmp_test_dir)
     shutil.copytree(src_test_dir, tmp_test_dir, symlinks=True)
@@ -296,12 +407,15 @@ def run_module_test(mod: str) -> dict[str, Any]:
                 "fgong-amdl.d Gemma.fgong amdl.mesa > .list && "
                 "scan-amdl.d amdl.mesa >> .list && "
                 "adipls.c.d adipls.c.in >> .list && "
-                f'HEX_TAP_UNIT=10 HEX_TAP_OUT="{exact_tsv}" LD_PRELOAD="{HEX_TAP_SO}" '
+                f'HEX_TAP_UNIT=10 HEX_TAP_OUT="{exact_tsv}" '
+                f'LD_PRELOAD="{eff_so}" '
                 "set-obs.d 16 mesa >> .list && "
                 "mv obs.mesa obs.txt && "
                 "ndiff -quiet -relerr 1e-9 obs.txt obs.test.txt"
             )
-            res = run_with_mesa_env(cmd, tmp_test_dir)
+            res = run_with_mesa_env(
+                cmd, tmp_test_dir, mesa_dir=eff_mesa, mesasdk_root=eff_sdk
+            )
             if (tmp_test_dir / "obs.txt").exists():
                 shutil.copyfile(tmp_test_dir / "obs.txt", stdout_save)
             check_ok = res.returncode == 0
@@ -309,11 +423,14 @@ def run_module_test(mod: str) -> dict[str, Any]:
         elif mod == "star":
             cmd = (
                 "rm -f restart_photo && "
-                f'HEX_TAP_UNIT=6 HEX_TAP_OUT="{exact_tsv}" LD_PRELOAD="{HEX_TAP_SO}" ./star > log && '
+                f'HEX_TAP_UNIT=6 HEX_TAP_OUT="{exact_tsv}" '
+                f'LD_PRELOAD="{eff_so}" ./star > log && '
                 "grep 'stop because star_age >= max_age' log > tmp.txt && "
                 "diff tmp.txt test_output"
             )
-            res = run_with_mesa_env(cmd, tmp_test_dir)
+            res = run_with_mesa_env(
+                cmd, tmp_test_dir, mesa_dir=eff_mesa, mesasdk_root=eff_sdk
+            )
             if (tmp_test_dir / "log").exists():
                 shutil.copyfile(tmp_test_dir / "log", stdout_save)
             hist_p = tmp_test_dir / "LOGS/history.data"
@@ -327,31 +444,40 @@ def run_module_test(mod: str) -> dict[str, Any]:
             err_msg = res.stderr.strip()
         elif mod == "gyre":
             cmd = (
-                f'HEX_TAP_UNIT=6 HEX_TAP_OUT="{exact_tsv}" LD_PRELOAD="{HEX_TAP_SO}" ./rn > tmp.txt 2>&1 && '
+                f'HEX_TAP_UNIT=6 HEX_TAP_OUT="{exact_tsv}" '
+                f'LD_PRELOAD="{eff_so}" ./rn > tmp.txt 2>&1 && '
                 "ndiff -quiet -relerr 1.0e-6 tmp.txt test_output"
             )
-            res = run_with_mesa_env(cmd, tmp_test_dir)
+            res = run_with_mesa_env(
+                cmd, tmp_test_dir, mesa_dir=eff_mesa, mesasdk_root=eff_sdk
+            )
             if (tmp_test_dir / "tmp.txt").exists():
                 shutil.copyfile(tmp_test_dir / "tmp.txt", stdout_save)
             check_ok = res.returncode == 0
             err_msg = res.stderr.strip()
         elif mod == "math":
             cmd = (
-                f'HEX_TAP_UNIT=6 HEX_TAP_OUT="{exact_tsv}" LD_PRELOAD="{HEX_TAP_SO}" ./rn > tmp.txt 2>&1 && '
+                f'HEX_TAP_UNIT=6 HEX_TAP_OUT="{exact_tsv}" '
+                f'LD_PRELOAD="{eff_so}" ./rn > tmp.txt 2>&1 && '
                 'backend=$(head -n 1 tmp.txt | tr -d "[:space:]") && '
                 'diff -b tmp.txt "test_output.${backend}"'
             )
-            res = run_with_mesa_env(cmd, tmp_test_dir)
+            res = run_with_mesa_env(
+                cmd, tmp_test_dir, mesa_dir=eff_mesa, mesasdk_root=eff_sdk
+            )
             if (tmp_test_dir / "tmp.txt").exists():
                 shutil.copyfile(tmp_test_dir / "tmp.txt", stdout_save)
             check_ok = res.returncode == 0
             err_msg = res.stderr.strip()
         else:
             cmd = (
-                f'HEX_TAP_UNIT=6 HEX_TAP_OUT="{exact_tsv}" LD_PRELOAD="{HEX_TAP_SO}" ./rn > tmp.txt 2>&1 && '
+                f'HEX_TAP_UNIT=6 HEX_TAP_OUT="{exact_tsv}" '
+                f'LD_PRELOAD="{eff_so}" ./rn > tmp.txt 2>&1 && '
                 "diff -b tmp.txt test_output"
             )
-            res = run_with_mesa_env(cmd, tmp_test_dir)
+            res = run_with_mesa_env(
+                cmd, tmp_test_dir, mesa_dir=eff_mesa, mesasdk_root=eff_sdk
+            )
             if (tmp_test_dir / "tmp.txt").exists():
                 shutil.copyfile(tmp_test_dir / "tmp.txt", stdout_save)
             check_ok = res.returncode == 0
@@ -371,16 +497,16 @@ def run_module_test(mod: str) -> dict[str, Any]:
         "check_passed": check_ok,
         "wall_seconds": round(wall_s, 3),
         "exact_values_captured": n_vals,
-        "exact_values_file": str(exact_tsv.relative_to(ROOT_DIR))
+        "exact_values_file": str(exact_tsv.relative_to(eff_root))
         if exact_tsv.exists()
         else None,
-        "test_output_file": str(stdout_save.relative_to(ROOT_DIR))
+        "test_output_file": str(stdout_save.relative_to(eff_root))
         if stdout_save.exists()
         else None,
     }
     if mod == "star" and (mod_out / "history_exact_hex.tsv").exists():
         info["star_history_hex_file"] = str(
-            (mod_out / "history_exact_hex.tsv").relative_to(ROOT_DIR)
+            (mod_out / "history_exact_hex.tsv").relative_to(eff_root)
         )
         info["star_history_hex_cells"] = extra_hist_cells
     if not check_ok:
@@ -388,35 +514,158 @@ def run_module_test(mod: str) -> dict[str, Any]:
     return info
 
 
-def main() -> None:
-    OUT_ROOT.mkdir(parents=True, exist_ok=True)
-    ROOT_DIR.joinpath("build").mkdir(parents=True, exist_ok=True)
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    """Parse CLI arguments for module hex test capture.
+
+    Args:
+        argv: Optional argument sequence for programmatic invocation.
+
+    Returns:
+        Parsed CLI namespace.
+    """
+    parser = argparse.ArgumentParser(
+        description=(
+            "Capture IEEE-754 hex outputs and FP compiler settings across "
+            "MESA module test suites."
+        ),
+    )
+    _release_config.add_release_args(parser)
+    parser.add_argument(
+        "--mesa-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Built MESA root directory (default from env or release config).",
+    )
+    parser.add_argument(
+        "--mesasdk-root",
+        type=pathlib.Path,
+        default=None,
+        help="MESA SDK root directory (default from env or release config).",
+    )
+    parser.add_argument(
+        "--ground-truth-root",
+        type=pathlib.Path,
+        default=None,
+        help="Ground-truth staging root (default from env or release config).",
+    )
+    parser.add_argument(
+        "--out-root",
+        type=pathlib.Path,
+        default=None,
+        help="Output directory (default: <ground-truth-root>/module_tests).",
+    )
+    parser.add_argument(
+        "--modules",
+        nargs="+",
+        default=None,
+        help="Subset of MESA modules to run (default: all install modules).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    """Build the LD_PRELOAD hex tap library and capture module test outputs.
+
+    Args:
+        argv: Optional argument sequence for programmatic invocation.
+    """
+    args = parse_args(argv)
+    cfg = _release_config.config_from_args(args)
+    root_dir = (
+        args.ground_truth_root
+        if args.ground_truth_root is not None
+        else _release_config.default_ground_truth_root(cfg)
+    )
+    mesa_dir = (
+        args.mesa_dir
+        if args.mesa_dir is not None
+        else _release_config.default_mesa_dir(cfg)
+    )
+    mesasdk_root = (
+        args.mesasdk_root
+        if args.mesasdk_root is not None
+        else _release_config.default_mesasdk_root(cfg)
+    )
+    out_root = (
+        args.out_root
+        if args.out_root is not None
+        else root_dir / "module_tests"
+    )
+    hex_tap_so = root_dir / "build/libgfortran_hex_tap.so"
+    selected_modules = (
+        list(args.modules)
+        if args.modules is not None
+        else list(MODULES_IN_INSTALL_ORDER)
+    )
+    unknown = [m for m in selected_modules if m not in MODULES_IN_INSTALL_ORDER]
+    if unknown:
+        raise ValueError(f"Unknown MESA module(s): {', '.join(unknown)}")
+
+    out_root.mkdir(parents=True, exist_ok=True)
+    hex_tap_so.parent.mkdir(parents=True, exist_ok=True)
 
     # Compile libgfortran_hex_tap.so
     comp = run_with_mesa_env(
-        f'gcc -O2 -fPIC -shared "{HEX_TAP_SRC}" -o "{HEX_TAP_SO}" -ldl -lquadmath -lpthread',
-        ROOT_DIR,
+        (
+            f'gcc -O2 -fPIC -shared "{HEX_TAP_SRC}" '
+            f'-o "{hex_tap_so}" -ldl -lquadmath -lpthread'
+        ),
+        root_dir,
+        mesa_dir=mesa_dir,
+        mesasdk_root=mesasdk_root,
     )
     if comp.returncode != 0:
         raise RuntimeError(
             f"Failed to compile libgfortran_hex_tap.so: {comp.stderr}"
         )
 
-    fp_flags = extract_fp_compiler_flags()
-    (OUT_ROOT / "compiler_fp_flags.json").write_text(
+    fp_flags = extract_fp_compiler_flags(
+        mesa_dir=mesa_dir,
+        mesasdk_root=mesasdk_root,
+        root_dir=root_dir,
+        sdk_version=cfg.sdk_short_version,
+        compiler=cfg.upstream.compiler,
+    )
+    (out_root / "compiler_fp_flags.json").write_text(
         json.dumps(fp_flags, indent=2) + "\n", encoding="utf-8"
     )
 
     # Write concise human-readable Markdown summary of FP compiler flags
     md_lines = [
-        "# MESA 26.4.1 Floating-Point Compiler & Math-Library Flags",
+        (
+            f"# MESA {cfg.mesa_release} Floating-Point Compiler "
+            "& Math-Library Flags"
+        ),
         "",
-        "- **Compiler**: MESA SDK `x86_64-linux-26.6.1` `gfortran` (`GNU Fortran (GCC) 15.2.0`)",
-        "- **Target ISA & FP Unit**: `-march=x86-64 -mtune=generic -mfpmath=sse` (SSE2 64-bit IEEE-754 registers; `-mfma` disabled, so zero hardware FMA contraction instructions are emitted)",
-        "- **Optimization**: `-O2 -ftree-vectorize` (`COMPILE_TO_TEST` / `COMPILE_TO_DEPLOY`), `-O` (`COMPILE_NO_OPT` on namelist I/O)",
-        "- **Parentheses & Reassociation**: `-fprotect-parens` (`-fno-associative-math`, `-fno-unsafe-math-optimizations`, `-fno-fast-math`)",
-        "- **Signed Zero & NaN Initialization**: `-fno-sign-zero -fno-range-check -finit-real=snan` (`SKIP_NAN_TRAPS=YES`)",
-        "- **Math Backend**: `MESASDK_MATH_SLOT=crmath` (`MATH_BACKEND = 'CRMATH'`, linking `libcrmath.so` + `libcrlibm.so.0` correctly rounded 0.5-ULP elementary functions and `math-slots/crmath` BLAS/LAPACK)",
+        (
+            f"- **Compiler**: MESA SDK `x86_64-linux-{cfg.sdk_short_version}` "
+            f"`gfortran` (`{cfg.upstream.compiler}`)"
+        ),
+        (
+            "- **Target ISA & FP Unit**: `-march=x86-64 -mtune=generic "
+            "-mfpmath=sse` (SSE2 64-bit IEEE-754 registers; `-mfma` disabled, "
+            "so zero hardware FMA contraction instructions are emitted)"
+        ),
+        (
+            "- **Optimization**: `-O2 -ftree-vectorize` "
+            "(`COMPILE_TO_TEST` / `COMPILE_TO_DEPLOY`), "
+            "`-O` (`COMPILE_NO_OPT` on namelist I/O)"
+        ),
+        (
+            "- **Parentheses & Reassociation**: `-fprotect-parens` "
+            "(`-fno-associative-math`, `-fno-unsafe-math-optimizations`, "
+            "`-fno-fast-math`)"
+        ),
+        (
+            "- **Signed Zero & NaN Initialization**: `-fno-sign-zero "
+            "-fno-range-check -finit-real=snan` (`SKIP_NAN_TRAPS=YES`)"
+        ),
+        (
+            "- **Math Backend**: `MESASDK_MATH_SLOT=crmath` "
+            "(`MATH_BACKEND = 'CRMATH'`, linking `libcrmath.so` + "
+            "`libcrlibm.so.0` correctly rounded 0.5-ULP elementary functions "
+            "and `math-slots/crmath` BLAS/LAPACK)"
+        ),
         "",
         "## Per-Module DWARF `DW_AT_producer` Strings",
         "",
@@ -431,13 +680,21 @@ def main() -> None:
             for ml in mdata["makefile_compile_lines"][:4]:
                 md_lines.append(f"- `{ml}`")
         md_lines.append("")
-    (OUT_ROOT / "compiler_fp_flags.md").write_text(
+    (out_root / "compiler_fp_flags.md").write_text(
         "\n".join(md_lines) + "\n", encoding="utf-8"
     )
 
     results: list[dict[str, Any]] = []
-    for mod in MODULES_IN_INSTALL_ORDER:
-        r = run_module_test(mod)
+    for mod in selected_modules:
+        r = run_module_test(
+            mod,
+            mesa_dir=mesa_dir,
+            mesasdk_root=mesasdk_root,
+            root_dir=root_dir,
+            out_root=out_root,
+            hex_tap_so=hex_tap_so,
+            mesa_release=cfg.mesa_release,
+        )
         results.append(r)
         print(
             f"[module_hex] {mod:12s}: passed={r['check_passed']} "
@@ -446,7 +703,9 @@ def main() -> None:
         )
 
     summary = {
-        "total_packages_in_install": len(MODULES_IN_INSTALL_ORDER),
+        "mesa_release": cfg.mesa_release,
+        "sdk_version": cfg.sdk_short_version,
+        "total_packages_in_install": len(selected_modules),
         "packages_with_test_dir": sum(1 for r in results if r["has_test_dir"]),
         "all_checks_passed": all(r["check_passed"] for r in results),
         "total_exact_values_captured": sum(
@@ -454,12 +713,13 @@ def main() -> None:
         ),
         "modules": results,
     }
-    (OUT_ROOT / "summary.json").write_text(
+    (out_root / "summary.json").write_text(
         json.dumps(summary, indent=2) + "\n", encoding="utf-8"
     )
     print(
-        f"Completed: {summary['packages_with_test_dir']}/{summary['total_packages_in_install']} "
-        f"module tests run, all_passed={summary['all_checks_passed']}, "
+        f"Completed: {summary['packages_with_test_dir']}/"
+        f"{summary['total_packages_in_install']} module tests run, "
+        f"all_passed={summary['all_checks_passed']}, "
         f"total_exact_values={summary['total_exact_values_captured']}"
     )
 

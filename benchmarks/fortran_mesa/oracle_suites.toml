@@ -1,0 +1,2560 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Canonical MESA Fortran oracle, tap, and benchmark suite manifest.
+# Kept outside benchmarks/fortran_mesa/recipes/ so `_oracle_provenance --check-recipes`
+# validates declarative v1 recipes independently while `run_all_oracles.py` links both.
+
+schema_version = 1
+
+[metadata]
+meta_subdirs = ["recipes"]
+description = "Complete index of Fortran MESA oracle, tap, probe, coverage, and benchmark suites."
+
+[[suites]]
+id = "adipls_gensr_oracles"
+kind = "driver"
+description = "MESA 26.4.1 ADIPLS `gensr` Reference Oracles"
+workdir = "benchmarks/fortran_mesa/adipls_gensr_oracles"
+covered_subdirs = ["adipls_gensr_oracles"]
+modules = ["adipls"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "adipls_kiner_oracles"
+kind = "driver"
+description = "MESA 26.4.1 ADIPLS `kiner` Reference Oracles"
+workdir = "benchmarks/fortran_mesa/adipls_kiner_oracles"
+covered_subdirs = ["adipls_kiner_oracles"]
+modules = ["adipls"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "adipls_oracles"
+kind = "tap"
+description = "ADIPLS Reach Measurement and Hex Oracles from MESA 26.4.1 (`#171`, Package A0)"
+workdir = "benchmarks/fortran_mesa/adipls_oracles"
+covered_subdirs = ["adipls_oracles"]
+modules = [
+  "adipls",
+  "astero",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT=\"${SCRATCH_DIR}/adipls_oracle_driver\"",
+  "python3 run_oracles.py oracles --driver \"${SCRATCH_DIR}/adipls_oracle_driver\" --out \"${SCRATCH_DIR}/data\"",
+]
+notes = "Full A0 reach/oracle campaign requires tapped ADIPLS overlay via build_adipls_overlay.sh."
+
+[[suites]]
+id = "adipls_program"
+kind = "suite"
+description = "The standalone ADIPLS program adipls.c.d.x of MESA 26.4.1 (program runadi, adipls/adipack.c/adipls/main.c.d.f: setups_adi, then adipls with i_paramset = 0 and i_inout = 1) on MESA's own ADIPLS test (adipls/test/mkx):..."
+workdir = "benchmarks/fortran_mesa/adipls_program"
+covered_subdirs = ["adipls_program"]
+modules = ["adipls"]
+recipe = "benchmarks/fortran_mesa/recipes/adipls_program.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "bash run_program.sh",
+  "cp \"${SCRATCH_DIR}\"/amdl.mesa \"${SCRATCH_DIR}\"/adipls.c.pruned.in \"${SCRATCH_DIR}\"/stdout.txt \"${SCRATCH_DIR}\"/ttt.adipls.prt \"${SCRATCH_DIR}\"/fort.9 \"${SCRATCH_DIR}\"/agsm.mesa \"${SCRATCH_DIR}\"/ttt.adipls.ssm \"${SCRATCH_DIR}\"/adipls-status.log .",
+]
+
+[[suites]]
+id = "adipls_setup_stdout"
+kind = "suite"
+description = "The standard output of setups_adi and of the parameter-reading call adipls(1, ...) that astero's setup_adipls makes with istdou = istdpr = 6 (astero/private/adipls_support.f90:441-448): the setups_adi banner, the entr..."
+workdir = "benchmarks/fortran_mesa/adipls_ssm_word7"
+covered_subdirs = ["adipls_setup_stdout"]
+modules = [
+  "adipls",
+  "astero",
+]
+recipe = "benchmarks/fortran_mesa/recipes/adipls_setup_stdout.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; awk '/^call adipls to read adipls.c.pruned.in$/{f=1;next} /^ back from 1st call on adipls$/{f=0} f' \"${SCRATCH_DIR}/plain1/$c/out.txt\" > \"${SCRATCH_DIR}/$c.setup.txt\"; done",
+  "for c in example_astero fast_scan_grid fast_simplex surface_effects; do cmp \"${SCRATCH_DIR}/astero_adipls.setup.txt\" \"${SCRATCH_DIR}/$c.setup.txt\"; done",
+  "mkdir -p ../adipls_setup_stdout && cp \"${SCRATCH_DIR}/astero_adipls.setup.txt\" ../adipls_setup_stdout/parameter_call.txt",
+  "awk '/^call srdist to read redistrb.c.pruned.in$/{f=1;next} /^ back from 1st call on srdist$/{f=0} f' \"${SCRATCH_DIR}/plain1/astero_adipls/out.txt\" > ../adipls_setup_stdout/srdist_parameter_call.txt",
+]
+
+[[suites]]
+id = "adipls_solver_oracles"
+kind = "driver"
+description = "MESA 26.4.1 ADIPLS Solver-Path Reference Oracles"
+workdir = "benchmarks/fortran_mesa/adipls_solver_oracles"
+covered_subdirs = ["adipls_solver_oracles"]
+modules = ["adipls"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "adipls_srdist_redist"
+kind = "driver"
+description = "Later calls of srdist on stored models, as astero/private/adipls_support.f90 would make them with do_redistribute_mesh = .true. (no MESA 26.4.1 test case does: astero_adipls's run_star_extras.f90 passes do_restribute_..."
+workdir = "benchmarks/fortran_mesa/adipls_oracles"
+covered_subdirs = ["srdist_redist"]
+modules = ["adipls"]
+recipe = "benchmarks/fortran_mesa/recipes/adipls_srdist_redist.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make srdist_oracle_driver MESA_DIR=\"${MESA_DIR}\" && mv srdist_oracle_driver \"${SCRATCH_DIR}/\"",
+  "mkdir -p \"${SCRATCH_DIR}/run\" && cd \"${SCRATCH_DIR}/run\" && C=\"${SPYRES_DATA_DIR:-$HOME/.cache/spyres/data}/mesa_adipls_captures/astero_adipls/a0tap\" && ../srdist_oracle_driver \"${MESA_DIR}/astero/test_suite/astero_adipls/redistrb.c.pruned.in\" \"$C\"/call_0000*.amdl.bin > out.txt",
+  "python srdist_oracle_refs.py --run \"${SCRATCH_DIR}/run\" --out ../srdist_redist",
+  "C=\"${SPYRES_DATA_DIR:-$HOME/.cache/spyres/data}/mesa_adipls_captures/astero_adipls/a0tap\" && for v in a b c d e f g h i j; do mkdir -p \"${SCRATCH_DIR}/run_$v\" && (cd \"${SCRATCH_DIR}/run_$v\" && ../srdist_oracle_driver \"$OLDPWD/../srdist_redist/variants/$v/redistrb.in\" \"$C\"/call_000001.amdl.bin \"$C\"/call_000005.amdl.bin \"$C\"/call_000009.amdl.bin > out.txt) && python srdist_oracle_refs.py --run \"${SCRATCH_DIR}/run_$v\" --out ../srdist_redist/variants/$v --models 1,5,9 --no-first-call-files; done",
+  "mkdir -p \"${SCRATCH_DIR}/param29\" && (cd \"${SCRATCH_DIR}/param29\" && SRDIST_PARAM_ISTDPR=29 ../srdist_oracle_driver \"${MESA_DIR}/astero/test_suite/astero_adipls/redistrb.c.pruned.in\" > stdout.txt) && mkdir -p ../srdist_redist/param_istdpr29 && cp \"${SCRATCH_DIR}/param29\"/stdout.txt \"${SCRATCH_DIR}/param29\"/fort.29 \"${SCRATCH_DIR}/param29\"/ttt.redistrb.out ../srdist_redist/param_istdpr29/",
+]
+
+[[suites]]
+id = "adipls_ssm_word7"
+kind = "tap"
+description = "Word 7 of the ADIPLS short-summary records ssmmod and ssummm that sigout writes to unit idsssm (adipls/adipack.c/adipls/sigout.c.d.f:363-366). setssm sets words 1-6 only; word 7 is an unsaved stack slot. Measured in t..."
+workdir = "benchmarks/fortran_mesa/adipls_ssm_word7"
+covered_subdirs = ["adipls_ssm_word7"]
+modules = [
+  "adipls",
+  "astero",
+]
+recipe = "benchmarks/fortran_mesa/recipes/adipls_ssm_word7.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make",
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/plain2\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/tap1\" bash run_case.sh $c tap; done",
+  "python summarize.py \"${SCRATCH_DIR}/plain1\" \"${SCRATCH_DIR}/plain2\" \"${SCRATCH_DIR}/tap1\" > word7.tsv",
+]
+
+[[suites]]
+id = "adipls_text_outputs"
+kind = "suite"
+description = "The four text files and the two short-summary files (ttt.adipls.ssm, unit 15 on the first call, and fort.15, unit 15 on later calls; word 7 of every record differs between runs, adipls_ssm_word7) ADIPLS writes in the..."
+workdir = "benchmarks/fortran_mesa/adipls_ssm_word7"
+covered_subdirs = ["adipls_text_outputs"]
+modules = [
+  "adipls",
+  "astero",
+]
+recipe = "benchmarks/fortran_mesa/recipes/adipls_text_outputs.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/plain2\" bash run_case.sh $c; done",
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do for f in ttt.adipls.prt fort.9 adipls.stdout adipls-status.log; do cmp \"${SCRATCH_DIR}/plain1/$c/$f\" \"${SCRATCH_DIR}/plain2/$c/$f\" && mkdir -p ../adipls_text_outputs/$c && cp \"${SCRATCH_DIR}/plain1/$c/$f\" ../adipls_text_outputs/$c/; done; done",
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do for f in ttt.adipls.ssm fort.15; do cp \"${SCRATCH_DIR}/plain1/$c/$f\" ../adipls_text_outputs/$c/; done; done",
+]
+
+[[suites]]
+id = "adjust_mass_oracle"
+kind = "probe"
+description = "MESA 26.4.1 `adjust_mass` reference (`#385`)"
+workdir = "benchmarks/fortran_mesa/adjust_mass_oracle"
+covered_subdirs = ["adjust_mass_oracle"]
+modules = ["star"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = []
+notes = "Captured from modified star/test_suite/4M_pre_ms_to_wd per README.md."
+
+[[suites]]
+id = "astero_r2_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for astero/{public,private} modules against libastero.a and libadipls.a."
+workdir = "benchmarks/fortran_mesa/astero_r2_oracles"
+covered_subdirs = ["astero_r2_oracles"]
+modules = ["astero"]
+recipe = "benchmarks/fortran_mesa/recipes/astero_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "astero_surface_ratios_oracle"
+kind = "driver"
+description = "MESA 26.4.1 Astero Kjeldsen Surface Correction and Ratio Sigma Oracle"
+workdir = "benchmarks/fortran_mesa/astero_surface_ratios_oracle"
+covered_subdirs = ["astero_surface_ratios_oracle"]
+modules = ["astero"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean",
+]
+
+[[suites]]
+id = "astero_track_tap"
+kind = "tap"
+description = "Per-Track MESA 26.4.1 Histories for Astero Search Cases (`#430`)"
+workdir = "benchmarks/fortran_mesa/astero_track_tap"
+covered_subdirs = ["astero_track_tap"]
+modules = ["astero"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = ["OUT=\"${SCRATCH_DIR}\" bash run_tracks.sh"]
+notes = "Requires STORED_THINNED pointing at mesa_histories/thinned/astero."
+
+[[suites]]
+id = "atm_oracles"
+kind = "driver"
+description = "Surface atmosphere and outer boundary condition oracle table across T-tau, table, and irradiated regimes."
+workdir = "benchmarks/fortran_mesa/atm_oracles"
+covered_subdirs = ["atm_oracles"]
+modules = ["atm"]
+recipe = "benchmarks/fortran_mesa/recipes/atm_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+
+[[suites]]
+id = "atm_r2_oracles"
+kind = "driver"
+description = "Round-2 atm IEEE-754 hex oracles covering all remaining atm_t_tau_uniform/varying build+eval internals, atm_utils/table_atm loaders and splines, all T(tau) relations, atm_table blend regions, atm_irradiated error/iter..."
+workdir = "benchmarks/fortran_mesa/atm_r2_oracles"
+covered_subdirs = ["atm_r2_oracles"]
+modules = ["atm"]
+recipe = "benchmarks/fortran_mesa/recipes/atm_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "auto_diff_r2_oracles"
+kind = "driver"
+description = "Round-2 #1523 IEEE-754 Z16.16 hex oracles covering all auto_diff derived types (1var/2var/4var/15var/star order1, 2var order2/order3, tdc) and support_functions across regular, partial, edge, NaN/Inf, integer, and com..."
+workdir = "benchmarks/fortran_mesa/auto_diff_r2_oracles"
+covered_subdirs = ["auto_diff_r2_oracles"]
+modules = ["auto_diff"]
+recipe = "benchmarks/fortran_mesa/recipes/auto_diff_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "autodiff_minmax_oracles"
+kind = "driver"
+description = "MESA 26.4.1 `auto_diff` Max/Min Reference Oracles"
+workdir = "benchmarks/fortran_mesa/autodiff_minmax_oracles"
+covered_subdirs = ["autodiff_minmax_oracles"]
+modules = ["auto_diff"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "autodiff_support_int"
+kind = "audit"
+description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/autodiff_support_int."
+workdir = "benchmarks/fortran_mesa/autodiff_support_int"
+covered_subdirs = ["autodiff_support_int"]
+modules = ["auto_diff"]
+requires_mesa = false
+requires_sdk = false
+requires_on_demand = false
+runnable_in_batch = false
+commands = []
+notes = "Static operand-order audit tables for auto_diff int minmax."
+
+[[suites]]
+id = "autodiff_tdc_minmax_oracles"
+kind = "driver"
+description = "MESA 26.4.1 `auto_diff_real_tdc` Max/Min Reference Oracles"
+workdir = "benchmarks/fortran_mesa/autodiff_tdc_minmax_oracles"
+covered_subdirs = ["autodiff_tdc_minmax_oracles"]
+modules = ["auto_diff"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "band_multiply_xa_oracles"
+kind = "driver"
+description = "MESA 26.4.1 `band_multiply_xa` Reference Oracles"
+workdir = "benchmarks/fortran_mesa/band_multiply_xa_oracles"
+covered_subdirs = ["band_multiply_xa_oracles"]
+modules = ["mtx"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "binary_edd_oracle"
+kind = "driver"
+description = "MESA 26.4.1 Binary Eddington Accretion Reference Oracle (`#1009`)"
+workdir = "benchmarks/fortran_mesa/binary_edd_oracle"
+covered_subdirs = ["binary_edd_oracle"]
+modules = ["binary"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean",
+]
+
+[[suites]]
+id = "binary_r2_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for MESA 26.4.1 binary physics, orbital evolution, tides, Roche deformation, RLOF, CE, irradiation, timestep, history, namelist IO, photos, and default hooks."
+workdir = "benchmarks/fortran_mesa/binary_r2_oracles"
+covered_subdirs = ["binary_r2_oracles"]
+modules = ["binary"]
+recipe = "benchmarks/fortran_mesa/recipes/binary_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "binary_rlof_fixture"
+kind = "fixture"
+description = "Binary RLOF test-fixture check reproducing synthetic point-mass donor cases."
+workdir = "benchmarks/fortran_mesa/binary_rlof_fixture"
+covered_subdirs = ["binary_rlof_fixture"]
+modules = [
+  "binary",
+  "star",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "python3 run_fixture_check.py --mesa-dir \"${MESA_DIR}\" --out \"${SCRATCH_DIR}/results.json\"",
+]
+
+[[suites]]
+id = "binary_search_oracles"
+kind = "driver"
+description = "MESA 26.4.1 `binary_search` Reference Oracles"
+workdir = "benchmarks/fortran_mesa/binary_search_oracles"
+covered_subdirs = ["binary_search_oracles"]
+modules = ["num"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "brent_oracles"
+kind = "driver"
+description = "MESA 26.4.1 `brent_safe_zero` Reference Oracles"
+workdir = "benchmarks/fortran_mesa/brent_oracles"
+covered_subdirs = ["brent_oracles"]
+modules = ["num"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "center_omega_oracle"
+kind = "driver"
+description = "MESA 26.4.1 `center_omega_div_omega_crit` Evaluation-Order Oracle (`#1031`)"
+workdir = "benchmarks/fortran_mesa/center_omega_oracle"
+covered_subdirs = ["center_omega_oracle"]
+modules = ["star"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean",
+]
+
+[[suites]]
+id = "chem_oracles"
+kind = "driver"
+description = "Comprehensive chem catalog, Lodders (2003), solar scales, composition, Q-value, nuclide-set, and edge-case IEEE-754 hex oracles from libchem.a."
+workdir = "benchmarks/fortran_mesa/chem_oracles"
+covered_subdirs = ["chem_oracles"]
+modules = ["chem"]
+recipe = "benchmarks/fortran_mesa/recipes/chem_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "colors_history_oracle"
+kind = "driver"
+description = "MESA 26.4.1 Colors History Reference Oracle (`#1036`)"
+workdir = "benchmarks/fortran_mesa/colors_history_oracle"
+covered_subdirs = ["colors_history_oracle"]
+modules = [
+  "colors",
+  "star",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean",
+]
+
+[[suites]]
+id = "colors_loader_oracles"
+kind = "driver"
+description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/colors_loader_oracles."
+workdir = "benchmarks/fortran_mesa/colors_loader_oracles"
+covered_subdirs = ["colors_loader_oracles"]
+modules = ["colors"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all generate clean",
+]
+
+[[suites]]
+id = "colors_oracles"
+kind = "driver"
+description = "Wave-2 colors #1286/#1156/#1157 IEEE-754 Z16 hex oracles: bolometric, synthetic, zero points, history, utilities, and cube/file-stencil Hermite/Linear/KNN SED interpolation."
+workdir = "benchmarks/fortran_mesa/colors_oracles"
+covered_subdirs = ["colors_oracles"]
+modules = ["colors"]
+recipe = "benchmarks/fortran_mesa/recipes/colors_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "colors_r2_oracles"
+kind = "driver"
+description = "Wide MESA 26.4.1 colors IEEE-754 hex oracles across Kurucz2003all, compact 1D/3D cube and file-stencil fixtures, Johnson/Gaia/multi-band filters, Vega/AB/ST systems, Hermite/Linear/KNN methods, ES14.6 CSV emission, in..."
+workdir = "benchmarks/fortran_mesa/colors_r2_oracles"
+covered_subdirs = ["colors_r2_oracles"]
+modules = ["colors"]
+recipe = "benchmarks/fortran_mesa/recipes/colors_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "conv_time_scale_oracle"
+kind = "driver"
+description = "MESA 26.4.1 `conv_time_scale` Operand-Order Reference Oracle (`#1030`)"
+workdir = "benchmarks/fortran_mesa/conv_time_scale_oracle"
+covered_subdirs = ["conv_time_scale_oracle"]
+modules = ["star"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean",
+]
+
+[[suites]]
+id = "coverage"
+kind = "coverage"
+description = "MESA 26.4.1 gcov Coverage Overlay & Runner"
+workdir = "benchmarks/fortran_mesa/coverage"
+covered_subdirs = ["coverage"]
+modules = [
+  "star",
+  "binary",
+  "astero",
+  "adipls",
+  "gyre",
+  "eos",
+  "kap",
+  "net",
+  "rates",
+  "neu",
+  "atm",
+  "turb",
+  "chem",
+  "colors",
+  "ionization",
+  "mtx",
+  "num",
+  "interp_1d",
+  "interp_2d",
+  "auto_diff",
+  "math",
+  "const",
+  "utils",
+  "star_data",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = [
+  "GCOV_OVERLAY=\"${SCRATCH_DIR}/gcov_overlay\" bash build_gcov_overlay.sh",
+]
+notes = "Multi-stage gcov MESA overlay build and full case_manifest census."
+
+[[suites]]
+id = "diffusion_oracles"
+kind = "driver"
+description = "Element diffusion, Paquette collision integrals, diffusion matrix coefficients, and phase separation oracles."
+workdir = "benchmarks/fortran_mesa/diffusion_oracles"
+covered_subdirs = ["diffusion_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/diffusion_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+
+[[suites]]
+id = "drag_oracle"
+kind = "driver"
+description = "MESA 26.4.1 Drag Energy & Momentum Autodiff Oracle"
+workdir = "benchmarks/fortran_mesa/drag_oracle"
+covered_subdirs = ["drag_oracle"]
+modules = [
+  "star",
+  "auto_diff",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean",
+]
+
+[[suites]]
+id = "eos_ierr_tap"
+kind = "tap"
+description = "`ierr` After the `other_eos_results` Hook in `star/other_physics_hooks`"
+workdir = "benchmarks/fortran_mesa/eos_ierr_tap"
+covered_subdirs = ["eos_ierr_tap"]
+modules = [
+  "eos",
+  "star",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = []
+notes = "Applies eos_ierr_tap.patch in an overlay and runs compare_history.py."
+
+[[suites]]
+id = "eos_oracles"
+kind = "driver"
+description = "MESA EOS component and inverse-solver oracle table (DFERMI, ALFA, HELM, ideal, PC, Skye, OPAL/SCVH)."
+workdir = "benchmarks/fortran_mesa/eos_oracles"
+covered_subdirs = ["eos_oracles"]
+modules = ["eos"]
+recipe = "benchmarks/fortran_mesa/recipes/eos_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "eos_parity_1161_oracles"
+kind = "driver"
+description = "MESA 26.4.1 EOS Parity `#1161` Hex Oracle Generator"
+workdir = "benchmarks/fortran_mesa/eos_parity_1161_oracles"
+covered_subdirs = ["eos_parity_1161_oracles"]
+modules = ["eos"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all generate clean",
+]
+
+[[suites]]
+id = "eos_parity_1254_oracles"
+kind = "driver"
+description = "Wave-2 EOS #1254 IEEE-754 Z16 hex oracles: pre_z, PC CORMIX (#886), min/max/cvttsd2si (#1160/#108), unary negation, guards/inout (#1162), and callable eos_lib helpers."
+workdir = "benchmarks/fortran_mesa/eos_parity_1254_oracles"
+covered_subdirs = ["eos_parity_1254_oracles"]
+modules = ["eos"]
+recipe = "benchmarks/fortran_mesa/recipes/eos_parity_1254_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "eos_parity_1505_oracles"
+kind = "driver"
+description = "Round-1 EOS #1505 IEEE-754 Z16 hex oracles covering PC, CMS, ideal, HELM polynomials and results, Skye regimes and nonideal helpers, gauss_fermi, eos_blend, eosPT/DT inverse solvers, eos_gamma helpers, FreeEOS/OPAL_SC..."
+workdir = "benchmarks/fortran_mesa/eos_parity_1505_oracles"
+covered_subdirs = ["eos_parity_1505_oracles"]
+modules = ["eos"]
+recipe = "benchmarks/fortran_mesa/recipes/eos_parity_1505_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "eos_pgas_ion_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for eosPT_eval::get_Pgas, ideal EOS, and ion_offset::compute_ion_offset."
+workdir = "benchmarks/fortran_mesa/eos_pgas_ion_oracles"
+covered_subdirs = ["eos_pgas_ion_oracles"]
+modules = ["eos"]
+recipe = "benchmarks/fortran_mesa/recipes/eos_pgas_ion_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "eos_r2_oracles"
+kind = "driver"
+description = "Phase B Round 2-A EOS #1529 wide-grid, option-toggle, table/cache loader, namelist I/O, inverse solver, and IEEE-754 edge Z16 hex oracles."
+workdir = "benchmarks/fortran_mesa/eos_r2_oracles"
+covered_subdirs = ["eos_r2_oracles"]
+modules = ["eos"]
+recipe = "benchmarks/fortran_mesa/recipes/eos_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "eos_replay_capture"
+kind = "replay"
+description = "Deterministic EOS regimes replay fixture covering HELM (use_FreeEOS=F), HELM+FreeEOS, FreeEOS+Skye, Skye (ns_c), and cool OPAL/SCVH (irradiated_planet) via site-6 MESA 26.4.1 probes."
+workdir = "."
+covered_subdirs = []
+modules = [
+  "star",
+  "eos",
+]
+recipe = "benchmarks/fortran_mesa/recipes/eos_replay_capture.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${OUT_DIR}\" --models 2 --families EOS --cases star/carbon_kh star/wd_c_core_ignition star/irradiated_planet star/make_env star/ns_c",
+  "python3 benchmarks/fortran_mesa/replay/make_eos_regimes_sample.py --capture-dirs \"${OUT_DIR}\" --output crates/spyres-replay/tests/data/eos_regimes_sample.replay",
+]
+[suites.env]
+OMP_NUM_THREADS = "4"
+
+[[suites]]
+id = "eps_mdot_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for star/private/eps_mdot::calculate_eps_mdot and surface energy rate helpers."
+workdir = "benchmarks/fortran_mesa/eps_mdot_oracles"
+covered_subdirs = ["eps_mdot_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/eps_mdot_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "excor7_oracles"
+kind = "checksum"
+description = "SHA-256 and sampled IEEE-754 hex digest of MESA data/eosPC_support_data/EXCOR7.data."
+workdir = "benchmarks/fortran_mesa/excor7_oracles"
+covered_subdirs = ["excor7_oracles"]
+modules = ["eos"]
+recipe = "benchmarks/fortran_mesa/recipes/excor7_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "python3 generate_excor7_checksum.py --mesa-dir \"${MESA_DIR}\"",
+]
+
+[[suites]]
+id = "find0_oracles"
+kind = "driver"
+description = "MESA 26.4.1 `find0` Reference Oracles"
+workdir = "benchmarks/fortran_mesa/find0_oracles"
+covered_subdirs = ["find0_oracles"]
+modules = ["num"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "fortran_format_oracle"
+kind = "driver"
+description = "gfortran output of Fortran edit descriptors (E, ES, EN, D, F, G, I, B, O, Z, A, L, X, T, TL, TR, P, SP, strings, repeats, groups, and the runtime error for DT on an intrinsic type) written one value at a time with adv..."
+workdir = "benchmarks/fortran_mesa/fortran_format_oracle"
+covered_subdirs = ["fortran_format_oracle"]
+modules = [
+  "adipls",
+  "binary",
+  "star",
+  "utils",
+]
+recipe = "benchmarks/fortran_mesa/recipes/fortran_format_oracle.toml"
+requires_mesa = false
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESASDK_ROOT=\"${MESASDK_ROOT}\" run clean",
+  "make MESASDK_ROOT=\"${MESASDK_ROOT}\" run-write clean",
+]
+
+[[suites]]
+id = "fortran_mesa_benchmarks"
+kind = "bench"
+description = "Portable Wave 1 to Wave 5 Fortran MESA kernel and solver benchmarks."
+workdir = "benchmarks/fortran_mesa"
+covered_subdirs = []
+modules = [
+  "const",
+  "utils",
+  "math",
+  "mtx",
+  "auto_diff",
+  "interp_1d",
+  "interp_2d",
+  "chem",
+  "colors",
+  "eos",
+  "kap",
+  "rates",
+  "neu",
+  "net",
+  "ionization",
+  "atm",
+  "turb",
+  "star",
+  "binary",
+  "astero",
+  "adipls",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}/build\" clean run run_wave2 run_wave3a run_wave3b run_wave4 run_wave5",
+]
+
+[[suites]]
+id = "fvbicub_fd_probe"
+kind = "probe"
+description = "Finite-difference probes of MESA's own interp_2d output"
+workdir = "benchmarks/fortran_mesa/fvbicub_fd_probe"
+covered_subdirs = ["fvbicub_fd_probe"]
+modules = [
+  "atm",
+  "ionization",
+  "interp_2d",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = []
+notes = "Manual finite-difference probe drivers comparing MESA interp_2d partials."
+
+[[suites]]
+id = "gyre_band_oracles"
+kind = "driver"
+description = "MESA 26.4.1 GYRE Band System-Matrix Reference Oracle"
+workdir = "benchmarks/fortran_mesa/gyre_band_oracles"
+covered_subdirs = ["gyre_band_oracles"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" generate clean",
+]
+
+[[suites]]
+id = "gyre_ext_oracles"
+kind = "driver"
+description = "MESA 26.4.1 GYRE `ext_real_m` / `ext_complex_m` Reference Oracle"
+workdir = "benchmarks/fortran_mesa/gyre_ext_oracles"
+covered_subdirs = ["gyre_ext_oracles"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" generate clean",
+]
+
+[[suites]]
+id = "gyre_g1_vectors"
+kind = "driver"
+description = "GYRE G1 Numerics-Substrate Reference Vectors from MESA 26.4.1 (`#170`, Package G1)"
+workdir = "benchmarks/fortran_mesa/gyre_g1_vectors"
+covered_subdirs = ["gyre_g1_vectors"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+]
+
+[[suites]]
+id = "gyre_g2_vectors"
+kind = "driver"
+description = "GYRE G2 Real LAPACK/BLAS Reference Vectors (`#170`, Package G2)"
+workdir = "benchmarks/fortran_mesa/gyre_g2_vectors"
+covered_subdirs = ["gyre_g2_vectors"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+]
+
+[[suites]]
+id = "gyre_g4_vectors"
+kind = "driver"
+description = "GYRE G4 Complex LAPACK/BLAS Reference Vectors (`#170`, Package G4)"
+workdir = "benchmarks/fortran_mesa/gyre_g4_vectors"
+covered_subdirs = ["gyre_g4_vectors"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+]
+
+[[suites]]
+id = "gyre_lapack_dsvd_oracles"
+kind = "driver"
+description = "GYRE Real SVD Reference Values (`#170`)"
+workdir = "benchmarks/fortran_mesa/gyre_lapack_dsvd_oracles"
+covered_subdirs = ["gyre_lapack_dsvd_oracles"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+]
+
+[[suites]]
+id = "gyre_lapack_misc_oracles"
+kind = "driver"
+description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/gyre_lapack_misc_oracles."
+workdir = "benchmarks/fortran_mesa/gyre_lapack_misc_oracles"
+covered_subdirs = ["gyre_lapack_misc_oracles"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+]
+
+[[suites]]
+id = "gyre_lapack_zeig_oracles"
+kind = "driver"
+description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/gyre_lapack_zeig_oracles."
+workdir = "benchmarks/fortran_mesa/gyre_lapack_zeig_oracles"
+covered_subdirs = ["gyre_lapack_zeig_oracles"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+]
+
+[[suites]]
+id = "gyre_lapack_zsvd_oracles"
+kind = "driver"
+description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/gyre_lapack_zsvd_oracles."
+workdir = "benchmarks/fortran_mesa/gyre_lapack_zsvd_oracles"
+covered_subdirs = ["gyre_lapack_zsvd_oracles"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+]
+
+[[suites]]
+id = "gyre_minmax_oracle"
+kind = "driver"
+description = "GYRE MAX/MIN Operand-Order Rows (`#1301`)"
+workdir = "benchmarks/fortran_mesa/gyre_minmax_oracle"
+covered_subdirs = ["gyre_minmax_oracle"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+]
+
+[[suites]]
+id = "gyre_oracles"
+kind = "tap"
+description = "GYRE 8.1 Reach Measurement and Hex Oracles from MESA 26.4.1 (`#170`, Package G0)"
+workdir = "benchmarks/fortran_mesa/gyre_oracles"
+covered_subdirs = ["gyre_oracles"]
+modules = [
+  "gyre",
+  "star",
+  "astero",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT=\"${SCRATCH_DIR}/gyre_oracle_driver\"",
+  "python3 run_oracles.py verify --driver \"${SCRATCH_DIR}/gyre_oracle_driver\" --out \"${SCRATCH_DIR}/verify\"",
+]
+notes = "Full G0 reach campaign requires GYRE overlay build via build_overlay.sh."
+
+[[suites]]
+id = "gyre_pulse_data"
+kind = "tap"
+description = "MESA 26.4.1 GYRE Pulsation-Data Captures (`#170`, Package G3b)"
+workdir = "benchmarks/fortran_mesa/gyre_pulse_data"
+covered_subdirs = ["gyre_pulse_data"]
+modules = [
+  "gyre",
+  "star",
+  "astero",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = ["WORK=\"${SCRATCH_DIR}\" bash run_capture.sh"]
+
+[[suites]]
+id = "gyre_r2_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for GYRE 8.1 MESA 26.4.1 models, modes, and standalone library kernels."
+workdir = "benchmarks/fortran_mesa/gyre_r2_oracles"
+covered_subdirs = ["gyre_r2_oracles"]
+modules = ["gyre"]
+recipe = "benchmarks/fortran_mesa/recipes/gyre_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "gyre_scale_oracles"
+kind = "driver"
+description = "MESA 26.4.1 GYRE `scale_` Reference Oracles"
+workdir = "benchmarks/fortran_mesa/gyre_scale_oracles"
+covered_subdirs = ["gyre_scale_oracles"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "gyre_signed_zero_oracle"
+kind = "driver"
+description = "GYRE Signed-Zero Rows (`#1301`)"
+workdir = "benchmarks/fortran_mesa/gyre_signed_zero_oracle"
+covered_subdirs = ["gyre_signed_zero_oracle"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+]
+
+[[suites]]
+id = "gyre_special_oracles"
+kind = "driver"
+description = "MESA 26.4.1 GYRE Special-Function Reference Oracle"
+workdir = "benchmarks/fortran_mesa/gyre_special_oracles"
+covered_subdirs = ["gyre_special_oracles"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" generate clean",
+]
+
+[[suites]]
+id = "gyre_tar_oracles"
+kind = "driver"
+description = "MESA 26.4.1 GYRE TAR Reference Oracle"
+workdir = "benchmarks/fortran_mesa/gyre_tar_oracles"
+covered_subdirs = ["gyre_tar_oracles"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" generate clean",
+]
+
+[[suites]]
+id = "gyre_tidal_oracles"
+kind = "driver"
+description = "MESA 26.4.1 GYRE Tidal-Coefficient Reference Oracle"
+workdir = "benchmarks/fortran_mesa/gyre_tidal_oracles"
+covered_subdirs = ["gyre_tidal_oracles"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" generate clean",
+]
+
+[[suites]]
+id = "gyre_zgesvx_vectors"
+kind = "driver"
+description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/gyre_zgesvx_vectors."
+workdir = "benchmarks/fortran_mesa/gyre_zgesvx_vectors"
+covered_subdirs = ["gyre_zgesvx_vectors"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+]
+
+[[suites]]
+id = "hdf5io_oracles"
+kind = "driver"
+description = "forum hdf5io_t reads (group, dataset and attribute names; datasets and attributes converted to real(dp), real(sp), integer and character) of the h5py-written spyres-hdf5 fixtures, as IEEE-754 hex."
+workdir = "benchmarks/fortran_mesa/hdf5io_oracles"
+covered_subdirs = ["hdf5io_oracles"]
+modules = ["forum"]
+recipe = "benchmarks/fortran_mesa/recipes/hdf5io_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+
+[[suites]]
+id = "hydro_eqns_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for star/private/{hydro_eqns,hydro_energy,hydro_momentum,hydro_riemann,hydro_temperature,hydro_chem_eqns,hydro_alpha_rti_eqns,eps_grav,tdc_hydro,mix_info}."
+workdir = "benchmarks/fortran_mesa/hydro_eqns_oracles"
+covered_subdirs = ["hydro_eqns_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/hydro_eqns_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "interp2d_hint_probe"
+kind = "probe"
+description = "interp_2d unset-hint probe (#1410)"
+workdir = "benchmarks/fortran_mesa/interp2d_hint_probe"
+covered_subdirs = ["interp2d_hint_probe"]
+modules = [
+  "interp_2d",
+  "atm",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean",
+]
+notes = "Requires bicub_db_hint_probe.patch applied in an instrumented MESA overlay."
+
+[[suites]]
+id = "interp2d_zonfind_oracles"
+kind = "driver"
+description = "2D interpolation zonfind_db exact-knot, uniform-index, bipm, and Akima single-point/distinct-cell IEEE-754 hex oracles linking MESA 26.4.1 libinterp_2d.a."
+workdir = "benchmarks/fortran_mesa/interp2d_zonfind_oracles"
+covered_subdirs = ["interp2d_zonfind_oracles"]
+modules = ["interp_2d"]
+recipe = "benchmarks/fortran_mesa/recipes/interp2d_zonfind_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "interp2d_zonfind_tap"
+kind = "tap"
+description = "`interp_evbicub_db` Entry `(i, j)` Stack-Reuse Measurement (`#1255` / `#1270`)"
+workdir = "benchmarks/fortran_mesa/interp2d_zonfind_tap"
+covered_subdirs = ["interp2d_zonfind_tap"]
+modules = [
+  "interp_2d",
+  "star",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = []
+notes = "Requires mesa_interp2d_tap.patch applied in an instrumented MESA overlay."
+
+[[suites]]
+id = "interp_1d_r2_oracles"
+kind = "driver"
+description = "Round-2-A interp_1d #1588 IEEE-754 Z16.16/Z8.8 hex oracles covering all 111 routines across interp_1d_lib, interp_1d_lib_sg, interp_1d_pm{,_sg,_autodiff}, interp_1d_mp{,_sg,_autodiff}, and interp_1d_misc{,_sg} (includ..."
+workdir = "benchmarks/fortran_mesa/interp_1d_r2_oracles"
+covered_subdirs = ["interp_1d_r2_oracles"]
+modules = ["interp_1d"]
+recipe = "benchmarks/fortran_mesa/recipes/interp_1d_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "interp_2d_r2_oracles"
+kind = "driver"
+description = "Round-2-A interp_2d IEEE-754 hex oracles covering all 81 callable routines across bicub_{db,sg}, bipm_{db,sg}, akima760_{db,sg}, renka790_{db,sg}, and interp_2d_lib_{db,sg} (all BCs -1..=7, ict modes -1..=6, vector ev..."
+workdir = "benchmarks/fortran_mesa/interp_2d_r2_oracles"
+covered_subdirs = ["interp_2d_r2_oracles"]
+modules = ["interp_2d"]
+recipe = "benchmarks/fortran_mesa/recipes/interp_2d_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "ionization_oracles"
+kind = "driver"
+description = "Comprehensive ionization table evaluation, Fe56-in-He4 bicubic spline, chi_info/chi_effective, and non-aborting loader IEEE-754 binary64 hex oracles from libionization.a."
+workdir = "benchmarks/fortran_mesa/ionization_oracles"
+covered_subdirs = ["ionization_oracles"]
+modules = ["ionization"]
+recipe = "benchmarks/fortran_mesa/recipes/ionization_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "ionization_r2_oracles"
+kind = "driver"
+description = "Wide-grid, loader/cache/init (Init_ion_tables, ion_read_sizes, Load_ion_Table, Load1_ion_Table, Read_ion_Cache, Check_ion_Interpolation_Data, ionization_init), and IEEE-754 edge oracle vectors from libionization.a."
+workdir = "benchmarks/fortran_mesa/ionization_r2_oracles"
+covered_subdirs = ["ionization_r2_oracles"]
+modules = ["ionization"]
+recipe = "benchmarks/fortran_mesa/recipes/ionization_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "kap_parity_1250_oracles"
+kind = "driver"
+description = "MESA 26.4.1 kap parity (#1250) hex oracle suite across fixed, CO, AESOPUS, kapCN, Potekhin/Blouin conduction, Compton, blend_T, locate_log, and get_output_string."
+workdir = "benchmarks/fortran_mesa/kap_parity_1250_oracles"
+covered_subdirs = ["kap_parity_1250_oracles"]
+modules = ["kap"]
+recipe = "benchmarks/fortran_mesa/recipes/kap_parity_1250_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" clean compile generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "kap_r2_oracles"
+kind = "driver"
+description = "Generate MESA 26.4.1 kap Round 2 wide-grid Z16.16 hex oracles covering all non-bundle kap routines"
+workdir = "benchmarks/fortran_mesa/kap_r2_oracles"
+covered_subdirs = ["kap_r2_oracles"]
+modules = ["kap"]
+recipe = "benchmarks/fortran_mesa/recipes/kap_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = ["make generate"]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "ledoux_hb_2m_experiment"
+kind = "experiment"
+description = "`star/test_suite/hb_2M` `use_Ledoux_criterion` 2x2 Experiment (`#155`)"
+workdir = "benchmarks/fortran_mesa/ledoux_hb_2m_experiment"
+covered_subdirs = ["ledoux_hb_2m_experiment"]
+modules = ["star"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = [
+  "python3 run_ledoux_experiment.py run --engine mesa --ledoux true --work-root \"${SCRATCH_DIR}/mesa_true\"",
+]
+notes = "Runs a 2x2 MESA vs SPYRES comparison experiment across two engines."
+
+[[suites]]
+id = "libm_inventory"
+kind = "audit"
+description = "Numeric library symbols imported by the MESA 26.4.1 reference build (`#1301`)"
+workdir = "benchmarks/fortran_mesa/libm_inventory"
+covered_subdirs = ["libm_inventory"]
+modules = [
+  "math",
+  "const",
+  "utils",
+  "star",
+  "adipls",
+  "gyre",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "python3 gen_inventory.py --mesa-dir \"${MESA_DIR}\" --sdk-dir \"${MESASDK_ROOT}\" --out \"${SCRATCH_DIR}\"",
+]
+
+[[suites]]
+id = "lina_dgeev_oracle"
+kind = "driver"
+description = "LINA DGEEV Reference Calls for MESA 26.4.1 (`#807`)"
+workdir = "benchmarks/fortran_mesa/lina_dgeev_oracle"
+covered_subdirs = ["lina_dgeev_oracle"]
+modules = [
+  "star",
+  "mtx",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = ["make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" all"]
+
+[[suites]]
+id = "list_directed_real"
+kind = "driver"
+description = "GNU Fortran List-Directed `real(dp)` Reference Oracle (`#1022`)"
+workdir = "benchmarks/fortran_mesa/list_directed_real"
+covered_subdirs = ["list_directed_real"]
+modules = ["star"]
+requires_mesa = false
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD_DIR=\"${SCRATCH_DIR}\" all run clean",
+]
+
+[[suites]]
+id = "math_hex_vectors"
+kind = "driver"
+description = "IEEE-754 binary64 hex vectors for spyres-math primitives compiled against MESA libmath and CRMATH."
+workdir = "benchmarks/fortran_mesa/math_hex_vectors"
+covered_subdirs = ["math_hex_vectors"]
+modules = ["math"]
+recipe = "benchmarks/fortran_mesa/recipes/math_hex_vectors.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+
+[[suites]]
+id = "math_powi_oracles"
+kind = "driver"
+description = "Extended IEEE-754 binary64 hex oracles for math_lib::pow_i_ across |iy| > 2200 up to +/-i32::MAX."
+workdir = "benchmarks/fortran_mesa/math_powi_oracles"
+covered_subdirs = ["math_powi_oracles"]
+modules = ["math"]
+recipe = "benchmarks/fortran_mesa/recipes/math_powi_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+
+[[suites]]
+id = "math_r2_oracles"
+kind = "driver"
+description = "Wide MESA 26.4.1 IEEE-754 bit-exact hex oracles for math CRMATH, math_pown, pre_z(1..=1000), math_io, and libgcc real(qp) arithmetic (#1541, #1555)."
+workdir = "benchmarks/fortran_mesa/math_r2_oracles"
+covered_subdirs = ["math_r2_oracles"]
+modules = ["math"]
+recipe = "benchmarks/fortran_mesa/recipes/math_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+
+[[suites]]
+id = "micro_neu_oracles"
+kind = "driver"
+description = "Per-cell star/private/neu.f90 do_neu_for_cell IEEE-754 hex reference table."
+workdir = "benchmarks/fortran_mesa/micro_neu_oracles"
+covered_subdirs = ["micro_neu_oracles"]
+modules = [
+  "star",
+  "neu",
+]
+recipe = "benchmarks/fortran_mesa/recipes/micro_neu_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "minmax_audit"
+kind = "audit"
+description = "Fortran min/max operand-order audit (`#1301`)"
+workdir = "benchmarks/fortran_mesa/minmax_audit"
+covered_subdirs = ["minmax_audit"]
+modules = [
+  "star",
+  "auto_diff",
+  "gyre",
+  "math",
+  "utils",
+]
+requires_mesa = false
+requires_sdk = false
+requires_on_demand = false
+runnable_in_batch = false
+commands = []
+notes = "Static operand-order audit tables generated from reference object files."
+
+[[suites]]
+id = "module_hex"
+kind = "tap"
+description = "LD_PRELOAD libgfortran_hex_tap capture across MESA 26.4.1 module test suites for mesa_module_hex bundle."
+workdir = "."
+covered_subdirs = []
+modules = [
+  "const",
+  "utils",
+  "math",
+  "mtx",
+  "auto_diff",
+  "num",
+  "interp_1d",
+  "interp_2d",
+  "chem",
+  "colors",
+  "eos",
+  "kap",
+  "rates",
+  "neu",
+  "net",
+  "ionization",
+  "atm",
+  "turb",
+  "star_data",
+  "gyre",
+  "adipls",
+  "star",
+  "binary",
+  "astero",
+]
+recipe = "benchmarks/fortran_mesa/recipes/module_hex.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = ["python3 scripts/mesa_reference/run_module_hex_tests.py"]
+[suites.env]
+OMP_NUM_THREADS = "1"
+
+[[suites]]
+id = "mtx_r2_oracles"
+kind = "driver"
+description = "Oracles from compiled libmtx.a and mtx/public/{mtx_solve_routines.inc,mtx_tridiag_decsol.dek} covering remaining applicable mtx routines across edge dimensions, signs, NaN/Inf, subnormal pivots, sparse formats, precon..."
+workdir = "benchmarks/fortran_mesa/mtx_r2_oracles"
+covered_subdirs = ["mtx_r2_oracles"]
+modules = ["mtx"]
+recipe = "benchmarks/fortran_mesa/recipes/mtx_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+
+[[suites]]
+id = "net_oracles"
+kind = "driver"
+description = "Nuclear reaction network net::net_get IEEE-754 hex reference table across canonical networks."
+workdir = "benchmarks/fortran_mesa/net_oracles"
+covered_subdirs = ["net_oracles"]
+modules = ["net"]
+recipe = "benchmarks/fortran_mesa/recipes/net_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "net_oracles_516"
+kind = "driver"
+description = "One-zone approx21_cr60_plus_co56.net net_get oracle at the 20M_z2m2_high_rotation model-1 zone-650 state."
+workdir = "benchmarks/fortran_mesa/net_oracles_516"
+covered_subdirs = ["net_oracles_516"]
+modules = ["net"]
+recipe = "benchmarks/fortran_mesa/recipes/net_oracles_516.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "net_r2_oracles"
+kind = "driver"
+description = "Nuclear reaction network (`net`) Phase B Round 2-A wide IEEE-754 hex oracle suite across net initialization, screening, weak rates, derivatives, approx21, utilities, and stepper kernels."
+workdir = "benchmarks/fortran_mesa/net_r2_oracles"
+covered_subdirs = ["net_r2_oracles"]
+modules = ["net"]
+recipe = "benchmarks/fortran_mesa/recipes/net_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "neu_get_oracles"
+kind = "driver"
+description = "MESA 26.4.1 `neu_get` Cutoff & Validation Oracles (`#1153`)"
+workdir = "benchmarks/fortran_mesa/neu_get_oracles"
+covered_subdirs = ["neu_get_oracles"]
+modules = ["neu"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "neu_oracles"
+kind = "driver"
+description = "Itoh et al. (1996) 5-channel thermal neutrino loss and partial-derivative IEEE-754 hex oracle table."
+workdir = "benchmarks/fortran_mesa/neu_oracles"
+covered_subdirs = ["neu_oracles"]
+modules = ["neu"]
+recipe = "benchmarks/fortran_mesa/recipes/neu_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+
+[[suites]]
+id = "neu_r2_oracles"
+kind = "driver"
+description = "Wide MESA 26.4.1 Z16.16 IEEE-754 hex grid oracles covering all 13 applicable routines of neu (ifermi12, zfermim12, set_inputs, pair_neu, plas_neu, phot_neu, brem_neu_weak_degen, brem_neu_liquid_metal, brem_neu, reco_n..."
+workdir = "benchmarks/fortran_mesa/neu_r2_oracles"
+covered_subdirs = ["neu_r2_oracles"]
+modules = ["neu"]
+recipe = "benchmarks/fortran_mesa/recipes/neu_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "newuoa"
+kind = "driver"
+description = "Powell NEWUOA and BIGDEN hex reference vectors linked against MESA libnum."
+workdir = "benchmarks/fortran_mesa/newuoa"
+covered_subdirs = ["newuoa"]
+modules = ["num"]
+recipe = "benchmarks/fortran_mesa/recipes/newuoa.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD=\"${SCRATCH_DIR:-build}\" runs clean",
+]
+
+[[suites]]
+id = "num_lib_nan_oracles"
+kind = "driver"
+description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/num_lib_nan_oracles."
+workdir = "benchmarks/fortran_mesa/num_lib_nan_oracles"
+covered_subdirs = ["num_lib_nan_oracles"]
+modules = ["num"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "num_r2_oracles"
+kind = "driver"
+description = "Round-2-A num #1525 IEEE-754 hex oracles covering accurate_sum, accurate_sum_auto_diff_star_order1, binary_search_sg, mod_qsort, mod_random, linear_interp, two_piece_linear_coeffs, mod_integrate, dense_output, safe_ro..."
+workdir = "benchmarks/fortran_mesa/num_r2_oracles"
+covered_subdirs = ["num_r2_oracles"]
+modules = ["num"]
+recipe = "benchmarks/fortran_mesa/recipes/num_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "omega_mix_oracles"
+kind = "driver"
+description = "Shellular Roche distortion and real(qp) do_solve_omega_mix angular momentum transport hex oracle table."
+workdir = "benchmarks/fortran_mesa/omega_mix_oracles"
+covered_subdirs = ["omega_mix_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/omega_mix_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "op_mono_hu_kap"
+kind = "driver"
+description = "MESA 26.4.1 `'hu'` OP Mono Opacity References (`#286`)"
+workdir = "benchmarks/fortran_mesa/op_mono_hu_kap"
+covered_subdirs = ["op_mono_hu_kap"]
+modules = [
+  "kap",
+  "star",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = true
+runnable_in_batch = false
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
+]
+notes = "Requires on-demand op_mono_op4stars archive via MONO_DIR and CACHE."
+
+[[suites]]
+id = "op_mono_hu_radacc"
+kind = "driver"
+description = "MESA 26.4.1 `'hu'` OP Mono Radiative-Acceleration References (`#286`)"
+workdir = "benchmarks/fortran_mesa/op_mono_hu_radacc"
+covered_subdirs = ["op_mono_hu_radacc"]
+modules = [
+  "kap",
+  "star",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = true
+runnable_in_batch = false
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
+]
+notes = "Requires on-demand op_mono_op4stars archive via MONO_DIR and CACHE."
+
+[[suites]]
+id = "op_mono_master_grid"
+kind = "driver"
+description = "MESA 26.4.1 Mombarg Master-Grid Loader Reference (`#286`)"
+workdir = "benchmarks/fortran_mesa/op_mono_master_grid"
+covered_subdirs = ["op_mono_master_grid"]
+modules = ["kap"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = true
+runnable_in_batch = false
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
+]
+notes = "Requires on-demand op_mono_master_grid archive via MASTER_GRID."
+
+[[suites]]
+id = "op_mono_mombarg_kap"
+kind = "driver"
+description = "MESA 26.4.1 Mombarg OP Mono Opacity References (`#286`)"
+workdir = "benchmarks/fortran_mesa/op_mono_mombarg_kap"
+covered_subdirs = ["op_mono_mombarg_kap"]
+modules = [
+  "kap",
+  "star",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = true
+runnable_in_batch = false
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
+]
+notes = "Requires on-demand op_mono_master_grid archive via MASTER_GRID."
+
+[[suites]]
+id = "op_mono_op4stars"
+kind = "driver"
+description = "MESA 26.4.1 OP4STARS Loader Reference (`#286`)"
+workdir = "benchmarks/fortran_mesa/op_mono_op4stars"
+covered_subdirs = ["op_mono_op4stars"]
+modules = ["kap"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = true
+runnable_in_batch = false
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
+]
+notes = "Requires on-demand op_mono_op4stars archive via MONO_DIR and CACHE."
+
+[[suites]]
+id = "overshoot_cb_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for overshoot_utils::eval_conv_bdy_r and eval_conv_bdy_Hp."
+workdir = "benchmarks/fortran_mesa/overshoot_cb_oracles"
+covered_subdirs = ["overshoot_cb_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/overshoot_cb_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "pulse_export_tap"
+kind = "tap"
+description = "Pulse-Export State Tap for MESA 26.4.1 (`#491`)"
+workdir = "benchmarks/fortran_mesa/pulse_export_tap"
+covered_subdirs = ["pulse_export_tap"]
+modules = [
+  "star",
+  "astero",
+  "gyre",
+  "adipls",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = []
+notes = "Built and invoked via PULSE_TAP_OBJS with run_mesa_case_26_4_1.sh."
+
+[[suites]]
+id = "rates_cache_oracles"
+kind = "driver"
+description = "Rate-table cache state oracle: reaction order, approx21 rate positions and lazily filled rates caches of two nets defined in one process, run with an empty and then with a filled rates cache, plus one cache file MESA..."
+workdir = "benchmarks/fortran_mesa/rates_cache_oracles"
+covered_subdirs = ["rates_cache_oracles"]
+modules = [
+  "rates",
+  "net",
+]
+recipe = "benchmarks/fortran_mesa/recipes/rates_cache_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "rates_oracles"
+kind = "driver"
+description = "Nuclear reaction rate, screening, detailed-balance, pycnonuclear, and weaklib IEEE-754 hex oracle tables, plus the rates_def and suzuki_tables module state built by the faithful readers."
+workdir = "benchmarks/fortran_mesa/rates_oracles"
+covered_subdirs = ["rates_oracles"]
+modules = ["rates"]
+recipe = "benchmarks/fortran_mesa/recipes/rates_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+
+[[suites]]
+id = "rates_r2_oracles"
+kind = "driver"
+description = "Wide grid, IEEE edge values, reaclib arities, rates_api/reaclib_support, custom weak/rate tables, and reach gap closers for librates.a."
+workdir = "benchmarks/fortran_mesa/rates_r2_oracles"
+covered_subdirs = ["rates_r2_oracles"]
+modules = ["rates"]
+recipe = "benchmarks/fortran_mesa/recipes/rates_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" clean all generate",
+  "make clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "recycled_omega"
+kind = "tap"
+description = "Recycled `omega` Reads in `binary/double_bh` (`#796`)"
+workdir = "benchmarks/fortran_mesa/recycled_omega"
+covered_subdirs = ["recycled_omega"]
+modules = [
+  "star",
+  "binary",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = []
+notes = "Applies mesa_omega_tap.patch in an overlay and runs compare_omega_reads.py."
+
+[[suites]]
+id = "relax_154_oracles"
+kind = "tap"
+description = "MESA 26.4.1 Initial-Model Captures for the `#154` Oracle Tests"
+workdir = "benchmarks/fortran_mesa/relax_154_oracles"
+covered_subdirs = ["relax_154_oracles"]
+modules = ["star"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "python3 run_relax154_oracles.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}/scratch\" --out \"${SCRATCH_DIR}/out\"",
+]
+
+[[suites]]
+id = "replay_capture"
+kind = "replay"
+description = "Instrumented MESA overlay record/replay capture of in-step turb and microphysics calls for spyres-replay."
+workdir = "."
+covered_subdirs = ["replay"]
+modules = [
+  "star",
+  "turb",
+  "eos",
+  "kap",
+]
+recipe = "benchmarks/fortran_mesa/recipes/replay_capture.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${OUT_DIR}\" --models 2 --cases star/ns_c",
+  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}/kap\" --out \"${OUT_DIR}\" --probes benchmarks/fortran_mesa/replay/probes.toml --families KAP,KAP_EC --models 2 --cases astero/example_astero star/1M_thermohaline star/high_z star/irradiated_planet star/make_brown_dwarf star/make_metals star/make_sdb star/ns_c star/simplex_solar_calibration star/wd_cool_0.6M star/wd_he_shell_ignition star/wd_stable_h_burn",
+  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}/kap\" --out \"${OUT_DIR}\" --probes benchmarks/fortran_mesa/replay/probes.toml --families KAP,KAP_EC --reuse-overlay --models 9 --timeout-sec 300 --cases star/c13_pocket",
+  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}/kap\" --out \"${OUT_DIR}\" --probes benchmarks/fortran_mesa/replay/probes.toml --families KAP,KAP_EC --reuse-overlay --window-models 2 --cases star/rsp_Delta_Scuti",
+  "python3 benchmarks/fortran_mesa/replay/select_kap_sample.py --capture-dir \"${OUT_DIR}\" --out crates/spyres-replay/tests/data/kap_regimes_sample.replay",
+]
+[suites.env]
+OMP_NUM_THREADS = "4"
+
+[[suites]]
+id = "rotmix_oracles"
+kind = "tap"
+description = "Model-2 update_rotation_mixing_info entry and exit capture from 20M_z2m2_high_rotation overlay run."
+workdir = "benchmarks/fortran_mesa/rotmix_oracles"
+covered_subdirs = ["rotmix_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/rotmix_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "python3 make_fixture.py \"${SCRATCH_DIR}/rotmix-in.txt\" \"${SCRATCH_DIR}/rotmix-out.txt\" 1 mesa_26_4_1_rotmix_20M_model2.txt",
+]
+
+[[suites]]
+id = "rsp_lina_fixtures"
+kind = "suite"
+description = "Upstream MESA RSP init/step1 models, LINA eigenmodes, 5M 2nd crossing table, and star/test history."
+workdir = "."
+covered_subdirs = []
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/rsp_lina_fixtures.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "python3 scripts/mesa_reference/gen_rsp_and_star_test_fixtures.py --mesa-dir \"${MESA_DIR}\" --repo-root .",
+]
+[suites.env]
+OMP_NUM_THREADS = "4"
+
+[[suites]]
+id = "rsp_lina_format_oracle"
+kind = "driver"
+description = "gfortran output of the I3, e15.8, e15.6, e16.5, d16.10 and F7.4 edit descriptors of the RSP LINA_work, LINA_eigen, LINA_period_growth and work-integral files (star/private/rsp_lina.f90:1096-1142, star/private/rsp_buil..."
+workdir = "benchmarks/fortran_mesa/rsp_lina_format_oracle"
+covered_subdirs = ["rsp_lina_format_oracle"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/rsp_lina_format_oracle.toml"
+requires_mesa = false
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = ["make MESASDK_ROOT=\"${MESASDK_ROOT}\" run clean"]
+
+[[suites]]
+id = "rsp_map_d18_10_oracle"
+kind = "driver"
+description = "gfortran output of the d18.10 edit descriptors of the RSP map writer, add_to_map (star/private/rsp.f90:543-548), for finite, zero, subnormal, extreme, tie, NaN and infinite binary64 values. No MESA routine is called;..."
+workdir = "benchmarks/fortran_mesa/rsp_map_d18_10_oracle"
+covered_subdirs = ["rsp_map_d18_10_oracle"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/rsp_map_d18_10_oracle.toml"
+requires_mesa = false
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = ["make MESASDK_ROOT=\"${MESASDK_ROOT}\" run clean"]
+
+[[suites]]
+id = "rsp_relax_icap_tap"
+kind = "tap"
+description = "ICAP/ICAT Read Tap for `RELAX_ENV`"
+workdir = "benchmarks/fortran_mesa/rsp_relax_icap_tap"
+covered_subdirs = ["rsp_relax_icap_tap"]
+modules = ["star"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "RSP_ICAP_WORK=\"${SCRATCH_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" bash build_overlay.sh",
+  "RSP_ICAP_WORK=\"${SCRATCH_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" bash run_cases.sh",
+]
+
+[[suites]]
+id = "simplex_op_code_oracles"
+kind = "driver"
+description = "MESA 26.4.1 `simplex_op_code` Reference Oracles"
+workdir = "benchmarks/fortran_mesa/simplex_op_code_oracles"
+covered_subdirs = ["simplex_op_code_oracles"]
+modules = ["num"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "simplex_oracles"
+kind = "driver"
+description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/simplex_oracles."
+workdir = "benchmarks/fortran_mesa/simplex_oracles"
+covered_subdirs = ["simplex_oracles"]
+modules = ["num"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "solver_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for star/private/star_bcyclic (DGESVX) and solver_support::{eval_equations,set_solver_vars,set_vars_for_solver,edit_lnR}."
+workdir = "benchmarks/fortran_mesa/solver_oracles"
+covered_subdirs = ["solver_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/solver_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "star_1177_oracles"
+kind = "driver"
+description = "MESA 26.4.1 `star` #1177 Reference Oracles"
+workdir = "benchmarks/fortran_mesa/star_1177_oracles"
+covered_subdirs = ["star_1177_oracles"]
+modules = ["star"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" BUILD=\"${SCRATCH_DIR}\" runs clean",
+]
+
+[[suites]]
+id = "star_core_r2_oracles"
+kind = "driver"
+description = "Round-2 star core shard IEEE-754 hex oracles covering star_private_def, star_utils, star/other/other_*, star_lib, and star/job/*.inc hooks."
+workdir = "benchmarks/fortran_mesa/star_core_r2_oracles"
+covered_subdirs = ["star_core_r2_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/star_core_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "star_init_r2_oracles"
+kind = "driver"
+description = "Round-2 star__init IEEE-754 hex oracles covering mass_utils, eps_mdot, adjust_mass, mesh_functions, adjust_mesh_support, mesh_plan, adjust_mesh, mesh_adjust, adjust_mesh_split_merge, create_initial_model, pre_ms_model..."
+workdir = "benchmarks/fortran_mesa/star_init_r2_oracles"
+covered_subdirs = ["star_init_r2_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/star_init_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "star_io_r2_oracles"
+kind = "driver"
+description = "Round-2 star__io IEEE-754 hex and exact oracles covering star_history_def, star_profile_def, history_specs, report, history, profile, profile_getval, read_model, write_model, ctrls_io, and star_job_ctrls_io."
+workdir = "benchmarks/fortran_mesa/star_io_r2_oracles"
+covered_subdirs = ["star_io_r2_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/star_io_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "star_log_format_oracle"
+kind = "driver"
+description = "gfortran output of the default star history and profile column formats (1pes40.16e3, 1x), (i40, 1x) and (a40, 1x) (star/defaults/controls.defaults; star/private/history.f90:584-595, 1166-1236; star/private/profile.f90..."
+workdir = "benchmarks/fortran_mesa/star_log_format_oracle"
+covered_subdirs = ["star_log_format_oracle"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/star_log_format_oracle.toml"
+requires_mesa = false
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = ["make MESASDK_ROOT=\"${MESASDK_ROOT}\" run clean"]
+
+[[suites]]
+id = "star_rsp_r2_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for star/private/{rsp_def,rsp_eval_eos_and_kap,rsp_step,rsp,rsp_relax_env,rsp_lina,hydro_rsp2,pulse*}."
+workdir = "benchmarks/fortran_mesa/star_rsp_r2_oracles"
+covered_subdirs = ["star_rsp_r2_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/star_rsp_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "star_solver_r2_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for star__solver (auto_diff_support, atm_support, brunt, eos_support, ionization_potentials, kap_support, micro, mod_typical_charge, net, neu, tdc_hydro, tdc_hydro_support, hydro_vars, turb_suppor..."
+workdir = "benchmarks/fortran_mesa/star_solver_r2_oracles"
+covered_subdirs = ["star_solver_r2_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/star_solver_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESA_DIR:+${MESASDK_ROOT}}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "star_step_r2_oracles"
+kind = "driver"
+description = "IEEE-754 binary64 hex oracles for star__step routines (hydro_rotation, rotation_mix_info, magnetic_diffusion, mix_info, overshoot*, gravity_darkening, turb_info, diffusion_procs, element_diffusion, winds, evolve, do_o..."
+workdir = "benchmarks/fortran_mesa/star_step_r2_oracles"
+covered_subdirs = ["star_step_r2_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/star_step_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "stepdumps"
+kind = "tap"
+description = "Solver iteration step-dump overlay across star_solver and rsp_step for mesa_stepdumps and window bundles."
+workdir = "."
+covered_subdirs = ["stepdumps"]
+modules = [
+  "star",
+  "binary",
+  "astero",
+]
+recipe = "benchmarks/fortran_mesa/recipes/stepdumps.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "python3 benchmarks/fortran_mesa/stepdumps/run_stepdumps.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${OUT_DIR}\" --steps 3 --cases star/1.3M_ms_high_Z",
+]
+[suites.env]
+OMP_NUM_THREADS = "4"
+
+[[suites]]
+id = "sticky_gradr_tap"
+kind = "tap"
+description = "Sticky-gradr flag on early-return faces (`set_mlt_vars`)"
+workdir = "benchmarks/fortran_mesa/sticky_gradr_tap"
+covered_subdirs = ["sticky_gradr_tap"]
+modules = [
+  "turb",
+  "star",
+]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = false
+commands = []
+notes = "Builds overlay via build_overlay.sh and runs selected test cases."
+
+[[suites]]
+id = "terminal_log_oracles"
+kind = "suite"
+description = "extra_terminal_output_file (log1) written by MESA 26.4.1 for binary/jdot_ls_check: terminal headers and summaries (star/private/do_one_utils.f90:58-536) and profile save lines (star/private/profile.f90:671-716), inclu..."
+workdir = "."
+covered_subdirs = ["terminal_log"]
+modules = [
+  "star",
+  "binary",
+]
+recipe = "benchmarks/fortran_mesa/recipes/terminal_log_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "OUT=\"${SCRATCH_DIR}/runs/binary\" bash scripts/mesa_reference/run_mesa_case_26_4_1.sh binary jdot_ls_check",
+  "cp \"${SCRATCH_DIR}/runs/binary/jdot_ls_check/log1\" benchmarks/fortran_mesa/terminal_log/mesa_26_4_1_jdot_ls_check_log1.txt",
+]
+[suites.env]
+OMP_NUM_THREADS = "4"
+OPENBLAS_NUM_THREADS = "4"
+
+[[suites]]
+id = "turb_mix_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for turb::set_semiconvection, set_thermohaline, and calc_semiconvection."
+workdir = "benchmarks/fortran_mesa/turb_mix_oracles"
+covered_subdirs = ["turb_mix_oracles"]
+modules = ["turb"]
+recipe = "benchmarks/fortran_mesa/recipes/turb_mix_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "turb_r2_oracles"
+kind = "driver"
+description = "Wide IEEE-754 hex oracle suite for all MESA turb, mlt, semiconvection, thermohaline, tdc, and tdc_support routines and edge cases."
+workdir = "benchmarks/fortran_mesa/turb_r2_oracles"
+covered_subdirs = ["turb_r2_oracles"]
+modules = ["turb"]
+recipe = "benchmarks/fortran_mesa/recipes/turb_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "turb_tdc_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracle values and 33-lane d1Array partial derivatives for turb::set_TDC."
+workdir = "benchmarks/fortran_mesa/turb_tdc_oracles"
+covered_subdirs = ["turb_tdc_oracles"]
+modules = ["turb"]
+recipe = "benchmarks/fortran_mesa/recipes/turb_tdc_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "utils_append_oracles"
+kind = "driver"
+description = "Byte oracles for utils_lib append_line, append_data and append_data_filter_badnums: format reversion, -fno-sign-zero, NaN/Inf under E/ES/D/F/G editing, -1d99 substitution, initialize/append, n = 0 on an existing or mi..."
+workdir = "benchmarks/fortran_mesa/utils_append_oracles"
+covered_subdirs = ["utils_append_oracles"]
+modules = ["utils"]
+recipe = "benchmarks/fortran_mesa/recipes/utils_append_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "utils_dict_oracles"
+kind = "driver"
+description = "Oracles from compiled libutils.a for integer_dict, integer_idict descending order (#1109), remove_underbars (#1119), and utils_nan_dp."
+workdir = "benchmarks/fortran_mesa/utils_dict_oracles"
+covered_subdirs = ["utils_dict_oracles"]
+modules = ["utils"]
+recipe = "benchmarks/fortran_mesa/recipes/utils_dict_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+
+[[suites]]
+id = "utils_r2_oracles"
+kind = "driver"
+description = "Round-2 utils IEEE-754 hex and byte oracles covering utils_dict, utils_idict (AVL rotations, APHash collisions, unhashed lookup, map), utils_nan_{sp,dp,qp} (0D-4D), token, split_line, strip, switch_str, Str{Up,Low}Cas..."
+workdir = "benchmarks/fortran_mesa/utils_r2_oracles"
+covered_subdirs = ["utils_r2_oracles"]
+modules = ["utils"]
+recipe = "benchmarks/fortran_mesa/recipes/utils_r2_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "weak_info_oracles"
+kind = "driver"
+description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/weak_info_oracles."
+workdir = "benchmarks/fortran_mesa/weak_info_oracles"
+covered_subdirs = ["weak_info_oracles"]
+modules = ["rates"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+
+[[suites]]
+id = "winds_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for star/private/winds::{do_set_mdot,eval_rlo_wind,eval_super_eddington_wind}."
+workdir = "benchmarks/fortran_mesa/winds_oracles"
+covered_subdirs = ["winds_oracles"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/winds_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
+id = "zams_1p0_oracle"
+kind = "tap"
+description = "1.0 Msun ZAMS model-0 get_zams_model IEEE-754 hex oracle from instrumented binary_rlof overlay."
+workdir = "."
+covered_subdirs = ["zams_1p0_oracle"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/zams_1p0_oracle.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "python3 benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_instrumented.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\"",
+]
