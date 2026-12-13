@@ -3,8 +3,7 @@
 
 use std::path::PathBuf;
 
-use spyres_gyre::mesa::{parse_mesa_model_inputs, GyreMesa};
-use spyres_gyre::GyreError;
+use spyres_gyre::mesa::run_gyre_test_suite_values;
 use spyres_math::{math_init, with_numerics_mode, NumericsMode};
 
 fn resolve_module_hex_dir() -> PathBuf {
@@ -128,31 +127,7 @@ fn gyre_module_hex_exact_bit_parity() {
     let gyre_dir_str = gyre_dir.to_string_lossy();
     let actual = with_numerics_mode(NumericsMode::Strict, || {
         math_init();
-        let mut gyre = GyreMesa::init(&gyre_in)?;
-        gyre.set_constant_str("GYRE_DIR", &gyre_dir_str)?;
-
-        let mut values = Vec::with_capacity(136);
-        let collect = |gyre: &mut GyreMesa,
-                       l: i32,
-                       out: &mut Vec<f64>|
-         -> Result<(), GyreError> {
-            gyre.get_modes(l, &mut |md| {
-                out.push(md.freq("UHZ")?.re);
-                out.push(md.e_norm()?);
-                Ok(0)
-            })
-        };
-
-        gyre.read_model("model.dat", &model_text)?;
-        collect(&mut gyre, 0, &mut values)?;
-        collect(&mut gyre, 1, &mut values)?;
-
-        let (global_data, point_data, version) =
-            parse_mesa_model_inputs(&model_text)?;
-        gyre.set_model(&global_data, &point_data, version)?;
-        collect(&mut gyre, 0, &mut values)?;
-        collect(&mut gyre, 1, &mut values)?;
-        Ok::<Vec<f64>, GyreError>(values)
+        run_gyre_test_suite_values(&gyre_in, &model_text, &gyre_dir_str)
     })
     .expect("gyre module_hex execution");
 

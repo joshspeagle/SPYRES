@@ -492,23 +492,25 @@ fn run_ad_bracket<'a, B: RealBvp<'a>>(
 pub type MesaModelInputs = (Vec<f64>, Vec<Vec<f64>>, i32);
 
 /// Parses a MESA-format `.gyre` model string into `(global_data, point_data, version)`
-/// matching `gyre_mesa_m::load_model` / `mesa_file_m::read_mesa_data`.
+/// matching `gyre/test/src/test_gyre.f90:66-108`.
 ///
-/// Handles v1 files where line 1 omits `version` (`4` header fields `n M R L`)
-/// as well as v19+ files that place `version` on line 1.
+/// Accepts only version `1` (`4` or `5` header fields), `19`, or `100`
+/// (`5` header fields), and requires exactly `18` data columns per point row.
 ///
 /// # Errors
-/// Returns [`GyreError::Abort`] if the header, point count, row index, or
-/// numeric tokens are malformed.
+/// Returns [`GyreError::Abort`] if the header, version (`Unrecognized MESA
+/// file version`), point count, column count, row index, or numeric tokens are
+/// malformed.
 pub fn parse_mesa_model_inputs(
     contents: &str,
 ) -> Result<MesaModelInputs, GyreError> {
+    const TEST_GYRE_POINT_COLS: usize = 18;
     let mut lines = contents.lines().filter(|l| !l.trim().is_empty());
     let head_line = lines
         .next()
         .ok_or(GyreError::Abort("Empty MESA GYRE model file"))?;
     let head: Vec<&str> = head_line.split_whitespace().collect();
-    if head.len() < 4 {
+    if head.len() != 4 && head.len() != 5 {
         return Err(GyreError::Abort("Malformed MESA GYRE model header"));
     }
     let n: usize = head[0].parse().map_err(|_| {
@@ -526,6 +528,9 @@ pub fn parse_mesa_model_inputs(
             GyreError::Abort("Invalid version in MESA GYRE header")
         })?
     };
+    if !matches!(version, 1 | 19 | 100) {
+        return Err(GyreError::Abort("Unrecognized MESA file version"));
+    }
 
     let mut point_data = Vec::with_capacity(n);
     for expected_k in 1..=n {
@@ -533,8 +538,10 @@ pub fn parse_mesa_model_inputs(
             .next()
             .ok_or(GyreError::Abort("Unexpected EOF in MESA GYRE model"))?;
         let cols: Vec<&str> = row_line.split_whitespace().collect();
-        if cols.len() < 2 {
-            return Err(GyreError::Abort("Malformed MESA GYRE model row"));
+        if cols.len() != TEST_GYRE_POINT_COLS + 1 {
+            return Err(GyreError::Abort(
+                "Expected 18 point_data columns in MESA GYRE model row",
+            ));
         }
         let k_chk: usize = cols[0].parse().map_err(|_| {
             GyreError::Abort("Invalid zone index in MESA GYRE row")
@@ -544,7 +551,7 @@ pub fn parse_mesa_model_inputs(
                 "Non-sequential zone index in MESA GYRE row",
             ));
         }
-        let mut row = Vec::with_capacity(cols.len() - 1);
+        let mut row = Vec::with_capacity(TEST_GYRE_POINT_COLS);
         for tok in &cols[1..] {
             row.push(crate::model::parse_real(tok)?);
         }
@@ -595,4 +602,63 @@ pub fn run_gyre_test_suite_values(
     collect(&mut gyre, 1, &mut values)?;
 
     Ok(values)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_model(header: &str, n_cols: usize) -> String {
+        let cols = (1..=n_cols)
+            .map(|c| format!("{c}.0"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        format!("{header}\n1 {cols}\n")
+    }
+
+    #[test]
+    fn parse_mesa_model_inputs_accepts_versions_1_19_100_with_18_cols() {
+        for (hdr, expected_ver) in [
+            ("1 1.0 2.0 3.0", 1),
+            ("1 1.0 2.0 3.0 1", 1),
+            ("1 1.0 2.0 3.0 19", 19),
+            ("1 1.0 2.0 3.0 100", 100),
+        ] {
+            let (glob, pts, ver) =
+                parse_mesa_model_inputs(&sample_model(hdr, 18))
+                    .expect("accepted version");
+            assert_eq!(glob, vec![1.0, 2.0, 3.0]);
+            assert_eq!(ver, expected_ver);
+            assert_eq!(pts.len(), 1);
+            assert_eq!(pts[0].len(), 18);
+        }
+    }
+
+    #[test]
+    fn parse_mesa_model_inputs_rejects_unsupported_versions_and_col_counts() {
+        for bad_hdr in
+            ["1 1.0 2.0 3.0 2", "1 1.0 2.0 3.0 101", "1 1.0 2.0 3.0 120"]
+        {
+            let err = parse_mesa_model_inputs(&sample_model(bad_hdr, 18))
+                .expect_err("must reject version");
+            assert!(
+                matches!(
+                    err,
+                    GyreError::Abort("Unrecognized MESA file version")
+                ),
+                "unexpected error for {bad_hdr}: {err:?}"
+            );
+        }
+        for bad_cols in [17, 19] {
+            let err = parse_mesa_model_inputs(&sample_model(
+                "1 1.0 2.0 3.0 19",
+                bad_cols,
+            ))
+            .expect_err("must reject wrong column count");
+            assert!(
+                matches!(err, GyreError::Abort(_)),
+                "unexpected error for {bad_cols} cols: {err:?}"
+            );
+        }
+    }
 }

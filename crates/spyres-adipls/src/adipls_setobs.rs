@@ -38,9 +38,12 @@ pub struct SetObsMode {
 }
 
 /// Extract `(l, nord, frq, ekin)` rows from an unformatted `agsm.mesa` file
-/// using `set-obs.d 16` (`icase0 = 6`, `rdfreq.d.f:213-228`).
+/// using `set-obs.d 16` (`icase0 = 6`, `icase2 = 0`, `set-obs.d.f:122-137`,
+/// `rdfreq.d.f:213-228`).
 ///
-/// Skips `x`-records where `cs(2) <= 1.0`. For each mode record, sets
+/// Skips `x`-records where `cs(2) <= 1.0`, and when rotational splitting is
+/// active (`icase = ics(5)`, `irotsl = mod(icase/100, 10) == 1`) skips
+/// non-zonal modes (`cs(38) != 0`). For retained mode records, sets
 /// `sig = cs(21)` (falling back to `cs(20)` if `sig <= 0.0`), computes
 /// `frq = sqrt(sig / cs(20)) * 16666.6666667d0 / cs(25)`, and reads
 /// `ekin = cs(24)`.
@@ -63,6 +66,16 @@ pub fn read_agsm_set_obs_icase6(
             .map_err(|message| AdiplsError::InvalidModel { message })?;
         // `rdfreq.d.f`: skip model x-records (`cs(2) <= 1.d0`).
         if cs[1] <= 1.0_f64 {
+            continue;
+        }
+        // `set-obs.d.f:21,122-137`: `equivalence(cs(39), ics(1))` places
+        // `icase = ics(5)` in the low 32 bits of `cs(41)` (`cs[40]`). With
+        // `icasin = 16` (`icase2 = 0`), skip non-zonal (`cs(38) != 0`) modes
+        // whenever rotational splitting is active (`irotsl == 1`).
+        #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+        let icase = (cs[40].to_bits() & 0xffff_ffff) as u32 as i32;
+        let irotsl = (icase / 100) % 10;
+        if irotsl == 1 && cs[37] != 0.0_f64 {
             continue;
         }
         let l_f = cs[17].round();
@@ -214,4 +227,53 @@ pub fn run_adipls_test_suite_from_fgong(
         });
     }
     read_adipls_test_dir_set_obs(tmp.path())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agsm_record(icase: u32, cs38_em: f64, cs21_sig: f64) -> Vec<u8> {
+        let mut cs = [0.0_f64; AGSM_CS_LEN];
+        cs[1] = 2.0_f64;
+        cs[17] = 1.0_f64;
+        cs[18] = 2.0_f64;
+        cs[19] = 1.0_f64;
+        cs[20] = cs21_sig;
+        cs[23] = 0.25_f64;
+        cs[24] = 1.0_f64;
+        cs[37] = cs38_em;
+        cs[40] = f64::from_bits(u64::from(icase));
+        let mut bytes = Vec::with_capacity(4 + AGSM_CS_LEN * 8 + 4);
+        let rec_len = u32::try_from(AGSM_CS_LEN * 8).expect("agsm byte len");
+        bytes.extend_from_slice(&rec_len.to_le_bytes());
+        for word in cs {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        bytes.extend_from_slice(&rec_len.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn read_agsm_set_obs_icase6_filters_non_zonal_when_irotsl_one() {
+        let mut bytes = Vec::new();
+        // irotsl == 0 (icase = 10) with cs(38) != 0: kept.
+        bytes.extend_from_slice(&agsm_record(10, 1.0_f64, 4.0_f64));
+        // irotsl == 1 (icase = 110) with cs(38) == 0: kept.
+        bytes.extend_from_slice(&agsm_record(110, 0.0_f64, 9.0_f64));
+        // irotsl == 1 (icase = 110) with cs(38) = +1 / -1: skipped.
+        bytes.extend_from_slice(&agsm_record(110, 1.0_f64, 16.0_f64));
+        bytes.extend_from_slice(&agsm_record(110, -1.0_f64, 25.0_f64));
+
+        let modes = read_agsm_set_obs_icase6(&bytes).expect("parse agsm");
+        assert_eq!(modes.len(), 2);
+        assert_eq!(
+            modes[0].frq_uhz.to_bits(),
+            (2.0_f64 * RDFREQ_UHZ_SCALE).to_bits()
+        );
+        assert_eq!(
+            modes[1].frq_uhz.to_bits(),
+            (3.0_f64 * RDFREQ_UHZ_SCALE).to_bits()
+        );
+    }
 }
