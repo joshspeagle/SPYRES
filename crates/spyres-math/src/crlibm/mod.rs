@@ -17,14 +17,63 @@ mod td;
 mod trig;
 mod trigpi;
 
-pub use asincos::{acos_rd, acospi_rd, asin_rz, asinpi_rz};
-pub use atan::{atan_rn, atan_rz, atanpi_rz};
-pub use csh::{cosh_rz, sinh_rz};
-pub use exp::{exp_rd, exp_rn, expm1_rz};
-pub use log::{log10_rn, log10_rz, log1p_rz, log2_rz, log_rn, log_rz};
-pub use pow::pow_rn;
-pub use trig::{cos_rz, sin_rz, tan_rz};
-pub use trigpi::{cospi_rz, sinpi_rz, tanpi_rz};
+use crate::sse_ops::X86_DEFAULT_NAN;
+
+/// Returns the pure-Rust `crlibm` result `r`, or the `x86_64` default NaN when
+/// `r` is a NaN created from non-NaN arguments (`args_nan == false`), so
+/// `Strict` mode matches `x86_64` MESA `26.4.1` bit-for-bit on every
+/// architecture including `aarch64` (`#165`).
+#[inline]
+fn x86_nan(args_nan: bool, r: f64) -> f64 {
+    if r.is_nan() && !args_nan {
+        f64::from_bits(X86_DEFAULT_NAN)
+    } else {
+        r
+    }
+}
+
+macro_rules! crlibm_unary {
+    ($submod:ident :: $name:ident) => {
+        #[doc = concat!("Pure-Rust `crlibm::", stringify!($name), "` with the `x86_64` default-NaN rule.")]
+        #[must_use]
+        #[inline]
+        pub fn $name(x: f64) -> f64 {
+            x86_nan(x.is_nan(), $submod::$name(x))
+        }
+    };
+}
+
+crlibm_unary!(asincos::acos_rd);
+crlibm_unary!(asincos::acospi_rd);
+crlibm_unary!(asincos::asin_rz);
+crlibm_unary!(asincos::asinpi_rz);
+crlibm_unary!(atan::atan_rn);
+crlibm_unary!(atan::atan_rz);
+crlibm_unary!(atan::atanpi_rz);
+crlibm_unary!(csh::cosh_rz);
+crlibm_unary!(csh::sinh_rz);
+crlibm_unary!(exp::exp_rd);
+crlibm_unary!(exp::exp_rn);
+crlibm_unary!(exp::expm1_rz);
+crlibm_unary!(log::log10_rn);
+crlibm_unary!(log::log10_rz);
+crlibm_unary!(log::log1p_rz);
+crlibm_unary!(log::log2_rz);
+crlibm_unary!(log::log_rn);
+crlibm_unary!(log::log_rz);
+crlibm_unary!(trig::cos_rz);
+crlibm_unary!(trig::sin_rz);
+crlibm_unary!(trig::tan_rz);
+crlibm_unary!(trigpi::cospi_rz);
+crlibm_unary!(trigpi::sinpi_rz);
+crlibm_unary!(trigpi::tanpi_rz);
+
+/// Pure-Rust `crlibm::pow_rn` with the `x86_64` default-NaN rule.
+#[must_use]
+#[inline]
+pub fn pow_rn(x: f64, y: f64) -> f64 {
+    x86_nan(x.is_nan() || y.is_nan(), pow::pow_rn(x, y))
+}
 
 /// No-op initialization hook replacing `crlibm_init()` in strict IEEE-754
 /// Rust; always returns `0`.

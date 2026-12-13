@@ -1,4 +1,4 @@
-# Generated from pure-Rust spyres_math::crlibm::* (verified vs C & mpmath)
+# Regression snapshot (self-generated from pure-Rust spyres_math::crlibm::*; verified vs C & mpmath; not an external reference)
 # func	mode	category	x_hex	y_hex	expected_hex
 exp_rn	RN	tie	0000000000000000	0000000000000000	3FF0000000000000
 exp_rd	RD	tie	0000000000000000	0000000000000000	3FF0000000000000

@@ -4,6 +4,18 @@
 
 use spyres_math::crlibm;
 
+const X86_DEFAULT_NAN: u64 = 0xFFF8_0000_0000_0000;
+
+/// Normalizes a NaN created from non-NaN inputs to `x86_64` default NaN
+/// (`#165`), matching `main`'s C oracle wrapper rule across architectures.
+fn x86_nan(args_nan: bool, r: f64) -> f64 {
+    if r.is_nan() && !args_nan {
+        f64::from_bits(X86_DEFAULT_NAN)
+    } else {
+        r
+    }
+}
+
 struct SplitMix64(u64);
 
 impl SplitMix64 {
@@ -130,7 +142,7 @@ fn check_unary(
 
     for &x in &unary_special_and_edge_inputs() {
         let r = rust_fn(x);
-        let c = c_fn(x);
+        let c = x86_nan(x.is_nan(), c_fn(x));
         assert_eq!(
             r.to_bits(),
             c.to_bits(),
@@ -143,7 +155,7 @@ fn check_unary(
 
     for &x in extra {
         let r = rust_fn(x);
-        let c = c_fn(x);
+        let c = x86_nan(x.is_nan(), c_fn(x));
         assert_eq!(
             r.to_bits(),
             c.to_bits(),
@@ -168,7 +180,7 @@ fn check_unary(
             }
         };
         let r = rust_fn(x);
-        let c = c_fn(x);
+        let c = x86_nan(x.is_nan(), c_fn(x));
         assert_eq!(
             r.to_bits(),
             c.to_bits(),
@@ -365,7 +377,10 @@ fn test_crlibm_diff_pow_rn() {
     for &x in &special_vals {
         for &y in &special_vals {
             let r = crlibm::pow_rn(x, y);
-            let c = spyres_crlibm_sys::pow_rn(x, y);
+            let c = x86_nan(
+                x.is_nan() || y.is_nan(),
+                spyres_crlibm_sys::pow_rn(x, y),
+            );
             assert_eq!(
                 r.to_bits(),
                 c.to_bits(),
@@ -402,7 +417,8 @@ fn test_crlibm_diff_pow_rn() {
     ];
     for &(x, y) in &hard_pairs {
         let r = crlibm::pow_rn(x, y);
-        let c = spyres_crlibm_sys::pow_rn(x, y);
+        let c =
+            x86_nan(x.is_nan() || y.is_nan(), spyres_crlibm_sys::pow_rn(x, y));
         assert_eq!(
             r.to_bits(),
             c.to_bits(),
@@ -429,7 +445,8 @@ fn test_crlibm_diff_pow_rn() {
             ),
         };
         let r = crlibm::pow_rn(x, y);
-        let c = spyres_crlibm_sys::pow_rn(x, y);
+        let c =
+            x86_nan(x.is_nan() || y.is_nan(), spyres_crlibm_sys::pow_rn(x, y));
         assert_eq!(
             r.to_bits(),
             c.to_bits(),
@@ -906,7 +923,7 @@ fn test_crlibm_accurate_phase_tmd_vectors_match_c() {
     for (name, r_fn, c_fn, in_bits, out_bits) in DIFF_TMD_CASES {
         let x = f64::from_bits(in_bits);
         let r = r_fn(x).to_bits();
-        let c = c_fn(x).to_bits();
+        let c = x86_nan(x.is_nan(), c_fn(x)).to_bits();
         assert_eq!(r, out_bits, "{name} TMD rust mismatch");
         assert_eq!(c, out_bits, "{name} TMD c mismatch");
     }
@@ -914,18 +931,22 @@ fn test_crlibm_accurate_phase_tmd_vectors_match_c() {
     let py = f64::from_bits(0x400d_5ec6_e5b5_6d9c);
     assert_eq!(crlibm::pow_rn(px, py).to_bits(), 0x4071_590f_a47f_338e);
     assert_eq!(
-        spyres_crlibm_sys::pow_rn(px, py).to_bits(),
+        x86_nan(
+            px.is_nan() || py.is_nan(),
+            spyres_crlibm_sys::pow_rn(px, py)
+        )
+        .to_bits(),
         0x4071_590f_a47f_338e
     );
 }
 
 #[test]
-fn test_crlibm_pure_rust_reference_vectors_match_bit_for_bit() {
+fn test_crlibm_pure_rust_regression_snapshot_matches_bit_for_bit() {
     use std::fs;
     use std::path::Path;
 
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data/crlibm_pure_rust_vectors.tsv");
+        .join("tests/data/crlibm_pure_rust_regression_snapshot.tsv");
     let raw = fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
     let mut seen_funcs = std::collections::BTreeSet::new();
@@ -949,8 +970,9 @@ fn test_crlibm_pure_rust_reference_vectors_match_bit_for_bit() {
         let expected = u64::from_str_radix(cols[5], 16).expect("valid hex out");
         let x = f64::from_bits(xb);
         let y = f64::from_bits(yb);
+        let args_nan = x.is_nan() || (func == "pow_rn" && y.is_nan());
 
-        let (rust_out, c_out) = match func {
+        let (rust_out, c_raw) = match func {
             "exp_rn" => (crlibm::exp_rn(x), spyres_crlibm_sys::exp_rn(x)),
             "exp_rd" => (crlibm::exp_rd(x), spyres_crlibm_sys::exp_rd(x)),
             "expm1_rz" => (crlibm::expm1_rz(x), spyres_crlibm_sys::expm1_rz(x)),
@@ -984,6 +1006,7 @@ fn test_crlibm_pure_rust_reference_vectors_match_bit_for_bit() {
             "pow_rn" => (crlibm::pow_rn(x, y), spyres_crlibm_sys::pow_rn(x, y)),
             other => panic!("unknown crlibm function `{other}` in TSV"),
         };
+        let c_out = x86_nan(args_nan, c_raw);
 
         assert_eq!(
             rust_out.to_bits(),
@@ -1008,6 +1031,6 @@ fn test_crlibm_pure_rust_reference_vectors_match_bit_for_bit() {
     );
     assert!(
         row_count >= 250,
-        "expected >= 250 reference vectors, got {row_count}"
+        "expected >= 250 regression snapshot rows, got {row_count}"
     );
 }

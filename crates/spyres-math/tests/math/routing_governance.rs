@@ -174,6 +174,9 @@ fn test_no_disallowed_methods_suppression_outside_math_crates() {
 fn manifest_sections_with_dep(manifest: &str, dep_name: &str) -> Vec<String> {
     let mut section = String::new();
     let mut found = Vec::new();
+    let suffix = format!(".{dep_name}");
+    let dq_pkg = format!("\"{dep_name}\"");
+    let sq_pkg = format!("'{dep_name}'");
     for raw in manifest.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -181,10 +184,20 @@ fn manifest_sections_with_dep(manifest: &str, dep_name: &str) -> Vec<String> {
         }
         if line.starts_with('[') && line.ends_with(']') {
             section = line[1..line.len() - 1].trim().to_string();
+            if let Some(parent) = section.strip_suffix(&suffix) {
+                let p = parent.trim();
+                if p.ends_with("dependencies") {
+                    found.push(p.to_string());
+                }
+            }
             continue;
         }
-        if let Some((lhs, _)) = line.split_once('=') {
-            if lhs.trim() == dep_name {
+        if let Some((lhs, rhs)) = line.split_once('=') {
+            let rhs = rhs.trim();
+            if lhs.trim() == dep_name
+                || (section.ends_with("dependencies")
+                    && (rhs.contains(&dq_pkg) || rhs.contains(&sq_pkg)))
+            {
                 found.push(section.clone());
             }
         }
@@ -372,5 +385,30 @@ fn test_no_runtime_src_calls_spyres_crlibm_sys() {
     assert!(
         offenders.is_empty(),
         "runtime or non-oracle source files must not call `spyres_crlibm_sys` (#165): {offenders:?}"
+    );
+}
+
+#[test]
+fn test_manifest_sections_with_dep_catches_table_and_renamed_forms() {
+    let sample = "\
+[package]
+name = \"spyres-crlibm-sys\"
+
+[dependencies.spyres-crlibm-sys]
+path = \"../spyres-crlibm-sys\"
+
+[target.'cfg(unix)'.dependencies]
+c_oracle = { package = \"spyres-crlibm-sys\", path = \"../spyres-crlibm-sys\" }
+
+[dev-dependencies]
+spyres-crlibm-sys = { path = \"../spyres-crlibm-sys\" }
+";
+    assert_eq!(
+        manifest_sections_with_dep(sample, "spyres-crlibm-sys"),
+        vec![
+            "dependencies",
+            "target.'cfg(unix)'.dependencies",
+            "dev-dependencies",
+        ]
     );
 }

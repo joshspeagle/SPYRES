@@ -31,7 +31,7 @@ VECTORS_TSV = (
     / "spyres-math"
     / "tests"
     / "data"
-    / "crlibm_pure_rust_vectors.tsv"
+    / "crlibm_pure_rust_regression_snapshot.tsv"
 )
 
 EXPOSED_SUITE_MAP: dict[str, tuple[str, str]] = {

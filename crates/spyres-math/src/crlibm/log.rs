@@ -214,6 +214,9 @@ pub fn log_rn(x: f64) -> f64 {
 /// Natural logarithm rounded toward zero (`log_rz`, `log.c:622-787`).
 #[must_use]
 pub fn log_rz(x: f64) -> f64 {
+    if x == 1.0 {
+        return 0.0;
+    }
     let (ed, index, zh, zl, ph, pl, logih, logim) = match log_prepare(x) {
         LogPre::Return(v) => return v,
         LogPre::Reduced {
