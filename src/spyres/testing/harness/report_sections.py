@@ -906,7 +906,7 @@ def _render_declared_artifacts_section(
             f"{row['missing_run_file']} | {row['extra_run_file']} | "
             f"{row['unreferenced_run_file']} |"
         )
-    skip_rows = [c for c in comps if c.skipped_files]
+    skip_rows = [c for c in comps if c.identical_with_skips_count > 0]
     if skip_rows:
         lines.extend(
             [
@@ -919,10 +919,11 @@ def _render_declared_artifacts_section(
             ]
         )
         for comp in skip_rows:
-            applied = sorted({s for f in comp.skipped_files for s in f.skipped})
+            applied = comp.effective_applied_skips
             lines.append(
                 f"| `{comp.suite}` | `{comp.case}` | "
-                f"{len(comp.skipped_files)} | `{', '.join(applied)}` |"
+                f"{comp.identical_with_skips_count} | "
+                f"`{', '.join(applied)}` |"
             )
     diff_rows = [c for c in comps if c.status == "differs"]
     if diff_rows:

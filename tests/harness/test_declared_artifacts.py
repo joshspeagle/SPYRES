@@ -1418,3 +1418,146 @@ def test_producer_chain_no_reference_zero_run_files_and_missing_comp_fail(
     )
     assert rec_missing.verdict == "fail (artifact)"
     assert "missing artifacts_comparison" in rec_missing.error_message
+
+
+def test_slim_comparison_drops_identical_entries_and_preserves_aggregates(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Baseline slimming drops identical entries losslessly and idempotently."""
+    from spyres.testing.compare import history_types
+    from spyres.testing.compare.history import types as fhc_types
+
+    _, spec, _, _, outcome, ok_hist, full_pass = _producer_manifest_and_hist(
+        tmp_path, monkeypatch, case="demo"
+    )
+    ident = declared_artifacts.FileArtifactComparison(
+        relpath="final.mod",
+        kind="mod",
+        status="identical",
+        diff_category="identical",
+        byte_identical=True,
+        ref_bytes=100,
+        run_bytes=100,
+    )
+    skipped = declared_artifacts.FileArtifactComparison(
+        relpath="LOGS/profile1.data",
+        kind="profile",
+        status="identical",
+        diff_category="identical_with_skips",
+        byte_identical=False,
+        ref_bytes=200,
+        run_bytes=200,
+        skipped=("provenance:date",),
+    )
+    diff = declared_artifacts.FileArtifactComparison(
+        relpath="photos/x010",
+        kind="photo",
+        status="differs",
+        diff_category="data_differs",
+        byte_identical=False,
+        ref_bytes=300,
+        run_bytes=300,
+        first_diff_byte=16,
+    )
+    unref = declared_artifacts.FileArtifactComparison(
+        relpath="astero_best.txt",
+        kind="astero_output",
+        status="extra_run_file",
+        diff_category="extra_run_file",
+        byte_identical=False,
+        run_bytes=42,
+    )
+    full = declared_artifacts.CaseArtifactsComparison(
+        suite="star",
+        case="demo",
+        status="differs",
+        byte_identical=False,
+        total_ref_files=3,
+        total_run_files=4,
+        identical_files=2,
+        differing_files=1,
+        missing_run_files=0,
+        extra_run_files=0,
+        covered_kinds=("mod", "photo", "profile"),
+        files=(ident, skipped, diff),
+        unreferenced_run_files=(unref,),
+        counts_by_kind={
+            "mod": {
+                "ref_files": 1,
+                "identical": 1,
+                "differs": 0,
+                "missing_run_file": 0,
+                "extra_run_file": 0,
+                "unreferenced_run_file": 0,
+            },
+            "profile": {
+                "ref_files": 1,
+                "identical": 1,
+                "differs": 0,
+                "missing_run_file": 0,
+                "extra_run_file": 0,
+                "unreferenced_run_file": 0,
+            },
+            "photo": {
+                "ref_files": 1,
+                "identical": 0,
+                "differs": 1,
+                "missing_run_file": 0,
+                "extra_run_file": 0,
+                "unreferenced_run_file": 0,
+            },
+            "astero_output": {
+                "ref_files": 0,
+                "identical": 0,
+                "differs": 0,
+                "missing_run_file": 0,
+                "extra_run_file": 0,
+                "unreferenced_run_file": 1,
+            },
+        },
+        error="photos/x010: data_differs",
+    )
+
+    slim = declared_artifacts.slim_comparison(full)
+    assert slim.slimmed is True
+    assert slim.files == (diff,)
+    assert slim.unreferenced_run_files == (unref,)
+    assert slim.skipped_file_count == 1
+    assert slim.applied_skips == ("provenance:date",)
+    assert slim.identical_with_skips_count == 1
+    assert slim.effective_applied_skips == ("provenance:date",)
+
+    roundtrip = declared_artifacts.comparison_from_dict(slim.to_dict())
+    assert roundtrip == slim
+    assert declared_artifacts.slim_comparison(roundtrip) == slim
+
+    agg_full = declared_artifacts.aggregate_artifact_counts([full])
+    agg_slim = declared_artifacts.aggregate_artifact_counts([roundtrip])
+    assert agg_slim == agg_full
+
+    rec_full = _case_verdict.evaluate_case_record(
+        spec,
+        {},
+        outcome,
+        precomputed_comparison=cast(history_types.HistoryComparison, ok_hist),
+        precomputed_full_comparison=cast(
+            fhc_types.FullHistoryComparison, full_pass
+        ),
+        artifacts_comparison=full,
+        enforce_artifacts=True,
+    )
+    rec_slim = _case_verdict.evaluate_case_record(
+        spec,
+        {},
+        outcome,
+        precomputed_comparison=cast(history_types.HistoryComparison, ok_hist),
+        precomputed_full_comparison=cast(
+            fhc_types.FullHistoryComparison, full_pass
+        ),
+        artifacts_comparison=roundtrip,
+        enforce_artifacts=True,
+    )
+    assert report_sections._render_declared_artifacts_section(
+        [rec_slim]
+    ) == report_sections._render_declared_artifacts_section([rec_full])
