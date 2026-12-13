@@ -584,3 +584,9 @@ language = "rust"
 module = "star"
 kind = "oracle"
 provenance = "MESA 26.4.1 star/private/diffusion_procs.f90 setup_struct_info, calc_g_rad_hu, set1_g_rad_hu and update_rad_accel_face via the committed Fortran driver in benchmarks/fortran_mesa/op_mono_hu_radacc (2,193 faces in 3 runs identical; needs the op_mono_op4stars bundle, #286)"
+
+[[tests]]
+path = "crates/spyres-star/tests/micro/rates_cache_1656_star.rs"
+language = "rust"
+module = "star"
+kind = "invariant"

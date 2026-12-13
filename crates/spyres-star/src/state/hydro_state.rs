@@ -943,6 +943,11 @@ pub struct HydroAuxState {
     /// (`star/job/run_star_support.f90:1476-1527`).
     #[serde(skip)]
     pub rate_factors: Option<(u64, Vec<f64>)>,
+    /// Case/search directory used when the model's current net was resolved so
+    /// subsequent `resolve_model_net` calls outside `NetSearchDirGuard`
+    /// hit the same `NET_CACHE` entry rather than redefining `model.net_definition`.
+    #[serde(skip)]
+    pub net_search_dir: Option<std::path::PathBuf>,
 }
 
 impl HydroAuxState {
@@ -1190,6 +1195,7 @@ impl HydroAuxState {
             micro_cache: crate::micro::cache::MicrophysicsCache::default(),
             burn_zone_mass_non_rsp_computed: false,
             rate_factors: None,
+            net_search_dir: None,
         }
     }
 
