@@ -418,7 +418,8 @@ fn test_interp1d_module_hex_zero_ulp() {
         idx += 1;
         assert_eq!(idx, 117);
 
-        // Rows 117..234: unported f32 (`_sg`) single-precision block
+        // Rows 117..234: single-precision f32 (_sg) block is verified at 0 ULP
+        // in exact_module_hex.rs.
         let sg_rows = &rows[117..];
         assert_eq!(sg_rows.len(), 117);
         for (offset, row) in sg_rows.iter().enumerate() {

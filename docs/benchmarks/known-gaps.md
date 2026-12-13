@@ -90,26 +90,26 @@ Every Rust `#[ignore]` and Python `xfail`/`skip` marker in the repository is tra
 
 ## Level-2 Module Hex Reference Gaps (`benchmarks/module_hex/`)
 
-- **Checked vs MESA `26.4.1` `raw_bits_hex`**: `306,132` / `306,132` outputs at `0 ULP` across `17` probed modules (`13` modules with every probed value at `0 ULP`; `348,321` total captured upstream values).
+- **Checked vs MESA `26.4.1` `raw_bits_hex`**: `307,037` / `307,037` outputs at `0 ULP` across `18` probed modules (`18` modules with every probed value at `0 ULP`; `348,321` total captured upstream values).
 
 | Module | Status | Checked / Expected | 0 ULP | Max ULP | Issue | Notes |
 | :--- | :--- | ---: | ---: | ---: | :--- | :--- |
 | `const` | `pass_0_ulp` | 23 / 23 | 23 | 0 | none | All 23 CGS constants of the Rust `spyres-const` crate. |
 | `utils` | `zero_values_in_mesa_reference` | 0 / 0 | 0 | 0 | none | Upstream utils/test emits zero floating-point values in exact_tested_values.tsv. |
 | `math` | `pass_0_ulp` | 99 / 99 | 99 | 0 | none | All 99 CRMATH evaluations (33 functions at x={0.1,0.2,0.4}) of math. |
-| `mtx` | `partial_0_ulp` | 7 / 22 | 7 | 0 | [#365](https://github.com/joshspeagle/SPYRES/issues/365) | All 7 tested test_square1+2 entries at 0 ULP. |
+| `mtx` | `pass_0_ulp` | 22 / 22 | 22 | 0 | none | All 22 tested test_square1/2/inv LU and dgemv entries at 0 ULP. |
 | `auto_diff` | `pass_0_ulp` | 387 / 387 | 387 | 0 | none | All 387 auto_diff RHS outputs at 0 ULP (paired with 387 analytical LHS values across 774 TSV entries). |
 | `forum` | `zero_values_in_mesa_reference` | 0 / 0 | 0 | 0 | none | Upstream forum/test emits zero floating-point values in exact_tested_values.tsv. |
-| `num` | `unported_hex_harness` | 0 / 570 | 0 | 0 | [#365](https://github.com/joshspeagle/SPYRES/issues/365) | 570 upstream num Brent/Newton/ODE test printouts await direct TSV harness mapping. |
-| `interp_1d` | `partial_0_ulp` | 22 / 234 | 22 | 0 | [#365](https://github.com/joshspeagle/SPYRES/issues/365) | test3 (interp_pm asc/desc) & test1 (interp_m3q asc/desc) values. |
-| `interp_2d` | `partial_0_ulp` | 4 / 104 | 4 | 0 | [#365](https://github.com/joshspeagle/SPYRES/issues/365) | All 4 midpoint bicubic spline coefficients at 0 ULP. |
+| `num` | `pass_0_ulp` | 570 / 570 | 570 | 0 | none | All 570 num test_suite outputs (test_newton, test_support, test_brent, test_integrate) at 0 ULP. |
+| `interp_1d` | `pass_0_ulp` | 234 / 234 | 234 | 0 | none | All 234 interp_1d f64/f32 test-suite outputs at 0 ULP. |
+| `interp_2d` | `pass_0_ulp` | 104 / 104 | 104 | 0 | none | All 104 interp_2d f64_arr/f64/f32 test outputs at 0 ULP. |
 | `chem` | `pass_0_ulp` | 1,102 / 1,102 | 1,102 | 0 | none | All 1,102 chem/test/src/test_chem.f90 outputs at 0 ULP (286 Lodders 2003 atom percents + 816 do_tests properties). |
 | `colors` | `pass_0_ulp` | 175 / 175 | 175 | 0 | none | All 175 SPYRES colors outputs (150 eval_colors, 21 solar SED samples, 4 Flux_actual) at 0 ULP; 59 input/formula echoes skipped. |
 | `eos` | `pass_0_ulp` | 391 / 391 | 391 | 0 | none | All 391 eos/test outputs at 0 ULP (320 Do_One, 16 get_Rho_T, 40 test1_eosPT_for_ck, 15 do_test_eos_blend). |
 | `kap` | `pass_0_ulp` | 21 / 21 | 21 | 0 | none | All 21 gs98, CO-enhanced, and AESOPUS outputs at 0 ULP. |
 | `rates` | `pass_0_ulp` | 3,639 / 3,639 | 3,639 | 0 | none | 3,639/3,639 rates outputs at 0 ULP (all 2,763 raw rates, 12 screening, 2 weak_info, 846 weak, 4 Coulomb, 6 Suzuki/ecapture, pycno, r3, 4 rev_c1 test_rates). |
 | `neu` | `pass_0_ulp` | 300,000 / 300,000 | 300,000 | 0 | none | All 10,000 records (300,000 outputs) of neu at 0 ULP. |
-| `net` | `partial_0_ulp` | 116 / 124 | 116 | 0 | [#161](https://github.com/joshspeagle/SPYRES/issues/161) | 116/116 net_get outputs at 0 ULP across 7 networks (max_ulp=0); 8 one-zone burn rows remain unchecked. |
+| `net` | `pass_0_ulp` | 124 / 124 | 124 | 0 | none | All 124/124 net_get + one-zone burn outputs at 0 ULP (max_ulp=0). |
 | `ionization` | `pass_0_ulp` | 31 / 31 | 31 | 0 | none | 28/28 eval_ionization channels at 0 ULP; 3 Fe56-in-He4 table offsets. |
 | `atm` | `pass_0_ulp` | 39 / 39 | 39 | 0 | none | All 39 computed atm outputs across 7 tables, 5 T(tau) varying, 2 T(tau) uniform, and irradiated atmospheres. |
 | `turb` | `pass_0_ulp` | 71 / 71 | 71 | 0 | none | All 71 test_turb.f90 MLT and TDC outputs at 0 ULP. |

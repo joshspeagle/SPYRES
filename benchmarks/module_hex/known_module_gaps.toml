@@ -1,8 +1,9 @@
 # Declared Level-2 module-hex gaps against upstream MESA 26.4.1 (#144).
 # Clean 0-ULP modules (const: 23/23, math: 99/99, auto_diff: 387/387,
+# interp_1d: 234/234, interp_2d: 104/104, mtx: 22/22, num: 570/570,
 # binary: 5/5, chem: 1102/1102, eos: 391/391, neu: 300000/300000,
 # rates: 3639/3639, ionization: 31/31, atm: 39/39, kap: 21/21, turb: 71/71,
-# colors: 175/175)
+# colors: 175/175, net: 124/124)
 # are omitted here and fail if any regression occurs. Remaining packages must
 # declare open issues and ULP ceilings; improving a nonzero_ulp module to
 # 0 ULP fails as a stale gap.
@@ -31,48 +32,6 @@ reason = "Upstream star_data/test emits zero floating-point values in exact_test
 module = "astero"
 status = "zero_values_in_mesa_reference"
 reason = "Upstream astero/test emits zero floating-point values in exact_tested_values.tsv."
-
-[[gaps]]
-module = "interp_1d"
-status = "partial_0_ulp"
-issue = "#365"
-max_declared_ulp = 0
-min_zero_ulp_count = 22
-expect_nonzero_ulp = false
-reason = "22 tested test1 (m3q asc/desc) and test3 (pm asc/desc) values match at 0 ULP; remaining 212 entries await test2/remesh probe wiring."
-
-[[gaps]]
-module = "mtx"
-status = "partial_0_ulp"
-issue = "#365"
-max_declared_ulp = 0
-min_zero_ulp_count = 7
-expect_nonzero_ulp = false
-reason = "All 7 tested test_square1 and test_square2 dense LU entries match at 0 ULP; remaining 15 banded/sparse outputs await probe wiring."
-
-[[gaps]]
-module = "interp_2d"
-status = "partial_0_ulp"
-issue = "#365"
-max_declared_ulp = 0
-min_zero_ulp_count = 4
-expect_nonzero_ulp = false
-reason = "All 4 interior midpoint bicubic spline coefficients match at 0 ULP; remaining 100 evaluated grid/derivative rows await probe wiring."
-
-[[gaps]]
-module = "num"
-status = "unported_hex_harness"
-issue = "#365"
-reason = "570 upstream num Brent/Newton/ODE test printouts await direct TSV harness mapping."
-
-[[gaps]]
-module = "net"
-status = "partial_0_ulp"
-issue = "#161"
-max_declared_ulp = 0
-min_zero_ulp_count = 116
-expect_nonzero_ulp = false
-reason = "All 116 net_get outputs match at 0 ULP across 7 upstream nets; 8 one-zone burn rows remain unchecked."
 
 [[gaps]]
 module = "gyre"

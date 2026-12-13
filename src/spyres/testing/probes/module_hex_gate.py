@@ -60,6 +60,7 @@ PROBE_MODULES: frozenset[str] = frozenset(
         "interp_2d",
         "colors",
         "turb",
+        "num",
         "neu",
         "rates",
         "atm",
@@ -75,6 +76,7 @@ def _get_module_probes() -> dict[str, _hex_helpers.ProbeFn]:
         _eos_ionization,
         _interp_mtx,
         _kap_atm_colors,
+        _num,
         _rates_net_neu,
         _turb_autodiff,
     )
@@ -93,6 +95,7 @@ def _get_module_probes() -> dict[str, _hex_helpers.ProbeFn]:
         "interp_2d": _interp_mtx._probe_interp_2d,
         "colors": _kap_atm_colors._probe_colors,
         "turb": _turb_autodiff._probe_turb,
+        "num": _num._probe_num,
         "neu": _rates_net_neu._probe_neu,
         "rates": _rates_net_neu._probe_rates,
         "atm": _kap_atm_colors._probe_atm,

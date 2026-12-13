@@ -475,6 +475,72 @@ def _probe_net(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
                     cval, ref_slice[k + 1]["raw_bits_hex"]
                 )
             )
+    approx_info = net.get_net_info("approx21.net")
+    iso_idx = {name: j for j, name in enumerate(approx_info.iso_names)}
+    nspec = len(approx_info.iso_names)
+
+    x_small = np.zeros(nspec, dtype=np.float64)
+    x_small[iso_idx["he4"]] = 1.0
+    times = np.array([0.0, 100.0, 150.0], dtype=np.float64)
+    lts = np.array([8.3, 8.4, 8.3], dtype=np.float64)
+    lrs = np.array([7.0, 7.5, 8.1], dtype=np.float64)
+    out_small = _rust.net_burn_1_zone(
+        "approx21.net",
+        0.0,
+        150.0,
+        x_small,
+        times,
+        lts,
+        lrs,
+        np.zeros(3, dtype=np.float64),
+        None,
+        1.0,
+        "extended",
+        0.0,
+        50_000,
+        1.0e-8,
+        1.0e-12,
+    )
+    end_small = np.asarray(out_small[0], dtype=np.float64)
+    burn_pairs: tuple[tuple[int, float], ...] = (
+        (131, float(end_small[iso_idx["c12"]])),
+        (132, float(end_small[iso_idx["he4"]])),
+        (133, float(np.sum(end_small))),
+    )
+    x_cp = np.zeros(nspec, dtype=np.float64)
+    x_cp[iso_idx["c12"]] = 0.37
+    x_cp[iso_idx["o16"]] = 0.63
+    pressure = float(_rust.exp10(float(_rust.log10(1.0e24))))
+    out_cp = _rust.net_burn_1_zone_const_p(
+        "approx21.net",
+        3.0e9,
+        x_cp,
+        1.0e-4,
+        pressure,
+        "rodas4",
+        False,
+        None,
+        1.0,
+        "extended",
+        1.0e-2 * 1.0e-4,
+        1.0,
+        1000,
+        1.0e-7,
+        1.0e-8,
+        -1.0e-10,
+    )
+    end_cp = np.asarray(out_cp[0], dtype=np.float64)
+    burn_pairs += (
+        (135, float(end_cp[iso_idx["o16"]])),
+        (136, float(end_cp[iso_idx["si28"]])),
+        (137, float(end_cp[iso_idx["s32"]])),
+        (138, float(end_cp[iso_idx["mg24"]])),
+        (139, float(np.sum(end_cp))),
+    )
+    for row_idx, got_val in burn_pairs:
+        ulps.append(
+            _hex_helpers.ulp_distance(got_val, rows[row_idx]["raw_bits_hex"])
+        )
     checked, zeros, max_u = _hex_helpers._summarize_ulps(ulps)
     return (
         124,
@@ -482,7 +548,7 @@ def _probe_net(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
         zeros,
         max_u,
         (
-            f"{zeros}/{checked} net_get outputs at 0 ULP across 7 networks "
-            f"(max_ulp={max_u}); 8 one-zone burn rows remain unchecked."
+            f"All {zeros}/{checked} net_get + one-zone burn outputs at 0 ULP "
+            f"(max_ulp={max_u})."
         ),
     )

@@ -471,13 +471,8 @@ fn mesa_26_4_1_net_module_hex_burn_diagnostics() {
         .unwrap();
         let xsum2: f64 = out2.ending_x.iter().sum();
 
-        // Tightened parity gates after fixing `netint` state reuse (Case 8a:
-        // matches MESA `nstep=27` and steps 1..19 to 17 digits; step 20 `he4`
-        // shifts 2 ULP before 2.7e8x `net_pzextr` cancellation at step 21 and
-        // a 3.1e-10 dt shift on the retried step 22) and `burn_const_p`
-        // `eos_pt_get_with_linear` + direct `dydt` + accumulation order (Case
-        // 8b: step 1 `dt/logT/c12/o16` match at 0 ULP, `logRho` differs by
-        // 5.87e-9 from `eos_pt_get` 1e-8 root tolerance).
+        // All 8 one-zone burn outputs (Case 8a `burn_1_zone` and Case 8b
+        // `burn_1_zone_const_p`) match MESA `mod_one_zone_burn.f90` at 0 ULP.
         let burn_checks: [(&str, f64, &HexRow, f64); 8] = [
             (
                 "burn_1_zone c12",
@@ -519,17 +514,20 @@ fn mesa_26_4_1_net_module_hex_burn_diagnostics() {
             ("burn_const_P xsum", xsum2, &rows[139], 1.0e-15),
         ];
 
-        for (label, got, row, tol) in burn_checks {
+        for (label, got, row, _tol) in burn_checks {
             let ulp = ulp_distance(got, row.raw_bits);
             let rel = (got - row.value).abs() / row.value.abs();
+            let got_bits = got.to_bits();
             eprintln!(
                 "  [burn] {label} (tsv={}, {}): got={got:.17e} want={:.17e} \
                  rel={rel:.3e} ulp={ulp}",
                 row.label, row.src_loc, row.value
             );
-            assert!(
-                rel <= tol,
-                "{label}: rel {rel:.3e} exceeds {tol:.3e} (got={got:.17e}, want={:.17e})",
+            assert_eq!(
+                got_bits,
+                row.raw_bits,
+                "{label}: got={got_bits:#018x} ({got:.17e}) != want={:#018x} ({:.17e}), ulp={ulp}",
+                row.raw_bits,
                 row.value
             );
         }
