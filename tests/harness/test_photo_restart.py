@@ -3,14 +3,24 @@
 
 from __future__ import annotations
 
+import argparse
+import dataclasses
+import json
 import os
 import pathlib
+import struct
 
 import pytest
 
-from spyres.testing.harness import _case_verdict, _verdict_types
+from spyres.testing.harness import (
+    _case_verdict,
+    _verdict_types,
+    baseline_regression,
+    report_sections,
+)
 from spyres.testing.harness import case_manifest as cm
 from spyres.testing.harness import photo_restart as pr
+from spyres.testing.harness.cli import common as cli_common
 from spyres.testing.harness.cli import harness as cli_harness
 
 _DO1 = """\
@@ -210,3 +220,174 @@ def _executed(case: str) -> _verdict_types.CaseHarnessRecord:
     return _case_verdict.evaluate_case_record(
         entry, cm.load_known_gaps(), outcome
     )
+
+
+def _pack_rec(body: bytes) -> bytes:
+    sz = struct.pack("<i", len(body))
+    return sz + body + sz
+
+
+def _write_star_photo(
+    path: pathlib.Path,
+    mnum: int,
+    age_yr: float,
+    *,
+    mtime_ns: int = 1_776_902_400_000_000_000,
+) -> None:
+    rec3 = bytearray(148)
+    struct.pack_into("<i", rec3, 80, mnum)
+    struct.pack_into("<d", rec3, 140, age_yr * 3.15576e7)
+    raw = (
+        _pack_rec(struct.pack("<i", 17))
+        + _pack_rec(struct.pack("<i", 1))
+        + _pack_rec(bytes(rec3))
+    )
+    path.write_bytes(raw)
+    os.utime(path, ns=(mtime_ns, mtime_ns))
+
+
+def _write_binary_photo(
+    path: pathlib.Path,
+    mnum: int,
+    age_yr: float,
+    *,
+    mtime_ns: int = 1_776_902_400_000_000_000,
+) -> None:
+    rec2 = struct.pack("<2d2i", age_yr, age_yr, mnum, mnum)
+    raw = _pack_rec(struct.pack("<i", 17)) + _pack_rec(rec2)
+    path.write_bytes(raw)
+    os.utime(path, ns=(mtime_ns, mtime_ns))
+
+
+def test_resolve_restart_photo_handles_tied_mtimes_with_stage_bounds(
+    tmp_path: pathlib.Path,
+) -> None:
+    star_photos = tmp_path / "star_photos"
+    star_photos.mkdir()
+    # Earlier stage photos (older ages, larger model numbers) and final stage
+    # photos (newer ages, smaller model numbers), all with identical mtimes.
+    _write_star_photo(star_photos / "x100", 100, 1.0e5)
+    _write_star_photo(star_photos / "x200", 200, 2.0e5)
+    _write_star_photo(star_photos / "x020", 20, 1.0e8)
+    _write_star_photo(star_photos / "x040", 40, 2.0e8)
+    _write_star_photo(star_photos / "x060", 60, 3.0e8)
+    _write_star_photo(star_photos / "x080", 80, 4.0e8)
+    _write_star_photo(star_photos / "x090", 90, 4.5e8)
+    hist = tmp_path / "history.data"
+    hist.write_text(
+        "\n" * 5 + "model_number star_age\n" + "1 9.0e7\n" + "95 5.0e8\n",
+        encoding="utf-8",
+    )
+    d_auto = pr.RestartDirective("1M_pre_ms_to_wd", "final.mod", "auto")
+    assert pr.resolve_restart_photo(
+        d_auto, star_photos, binary=False, full_history_path=hist
+    ) == ("x060", 60)
+
+    bin_photos = tmp_path / "bin_photos"
+    bin_photos.mkdir()
+    for mnum, age in [(50, 1.0e6), (100, 2.0e6), (150, 3.0e6), (200, 4.0e6)]:
+        _write_binary_photo(bin_photos / f"b_x{mnum:03d}", mnum, age)
+    bhist = tmp_path / "binary_history.data"
+    bhist.write_text(
+        "\n" * 5 + "model_number age\n1 0.0\n220 5.0e6\n", encoding="utf-8"
+    )
+    assert pr.resolve_restart_photo(
+        pr.RestartDirective("jdot_ls_check", "final.mod", "auto"),
+        bin_photos,
+        binary=True,
+        full_history_path=bhist,
+    ) == ("x100", 100)
+
+
+def test_restart_check_serialization_and_markdown_table() -> None:
+    chk = pr.RestartCheck(
+        "pass",
+        photo="x050",
+        elapsed_sec=1.23456,
+        photo_model_number=50,
+        remaining_rows=17,
+    )
+    assert chk.to_dict() == {
+        "status": "pass",
+        "photo": "x050",
+        "elapsed_sec": 1.2346,
+        "photo_model_number": 50,
+        "remaining_rows": 17,
+    }
+    rec = dataclasses.replace(_executed("1.3M_ms_high_Z"), photo_restart=chk)
+    md = "\n".join(report_sections._render_photo_restart_section([rec]))
+    assert (
+        "| `star` | `1.3M_ms_high_Z` | `x050` | 50 | 17 | pass | 1.23 | - |"
+        in md
+    )
+
+
+def test_photo_restart_only_skips_baseline_regression_gate(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manifest = cm.load_case_manifest()
+    rec = dataclasses.replace(
+        _executed("1.3M_ms_high_Z"),
+        verdict="pass",
+        is_undeclared_failure=False,
+        is_stale_known_gap=False,
+    )
+    called = False
+
+    def _fake_regressions(
+        _ns: object,
+        _records: object,
+        _short_budget: object = frozenset(),
+    ) -> list[baseline_regression.BaselineRegression]:
+        nonlocal called
+        called = True
+        return [
+            baseline_regression.BaselineRegression(
+                "star", "1.3M_ms_high_Z", "left tolerance", "none vs 0"
+            )
+        ]
+
+    monkeypatch.setattr(cli_common, "_baseline_regressions", _fake_regressions)
+    json_out = tmp_path / "report.json"
+    ns = argparse.Namespace(
+        numerics_mode="strict",
+        max_steps=None,
+        allow_unsupported_controls=False,
+        manifest=None,
+        known_gaps=None,
+        baseline_json=None,
+        markdown_out=None,
+        json_out=str(json_out),
+        update_baseline=None,
+        save_baseline=None,
+        gate=True,
+        budgeted_keys=frozenset(),
+        photo_restart_only=True,
+    )
+    rc_only = cli_common._report_and_gate(
+        ns,
+        manifest,
+        {},
+        [rec],
+        {"photo_restart_only": True, "timeout_sec": 600.0},
+    )
+    assert rc_only == 0
+    assert not called
+    payload_only = json.loads(json_out.read_text(encoding="utf-8"))
+    assert payload_only["summary"]["regressions_vs_baseline"] == []
+
+    ns.photo_restart_only = False
+    rc_full = cli_common._report_and_gate(
+        ns,
+        manifest,
+        {},
+        [rec],
+        {"photo_restart_only": False, "timeout_sec": 600.0},
+    )
+    assert rc_full == 1
+    assert called
+    payload_full = json.loads(json_out.read_text(encoding="utf-8"))
+    assert payload_full["summary"]["regressions_vs_baseline"] == [
+        "star/1.3M_ms_high_Z: left tolerance (none vs 0)"
+    ]

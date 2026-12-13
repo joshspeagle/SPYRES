@@ -32,6 +32,7 @@ pub struct PyBinaryExtrasAdapter {
     has_extra_binary_history_columns: bool,
     has_extra_star_history_columns: bool,
     has_binary_xtra: bool,
+    has_set_binary_xtra: bool,
     state: PyAdapterState,
 }
 
@@ -67,6 +68,7 @@ impl PyBinaryExtrasAdapter {
             has_extra_star_history_columns: b
                 .hasattr("extra_star_history_columns")?,
             has_binary_xtra: b.hasattr("binary_xtra")?,
+            has_set_binary_xtra: b.hasattr("set_binary_xtra")?,
             py_obj: obj,
             state: PyAdapterState::default(),
         })
@@ -367,6 +369,29 @@ impl BinaryExtras for PyBinaryExtrasAdapter {
             }
         });
         out
+    }
+
+    fn supports_set_binary_xtra(&self) -> bool {
+        self.has_set_binary_xtra
+    }
+
+    fn set_binary_xtra(&mut self, xtra: &BinaryXtra) {
+        if !self.has_set_binary_xtra {
+            return;
+        }
+        Python::attach(|py| {
+            let args = (
+                xtra.ixtra.as_slice(),
+                xtra.xtra.as_slice(),
+                xtra.lxtra.as_slice(),
+            );
+            if let Err(e) =
+                self.py_obj.bind(py).call_method1("set_binary_xtra", args)
+            {
+                self.state
+                    .record_py_err("set_binary_xtra", format_py_err(py, &e));
+            }
+        });
     }
 
     fn extra_star_history_columns(

@@ -277,6 +277,7 @@ impl BinarySystem {
                     post_mesh_snap.as_ref().unwrap_or(&pre_step_snap)
                 };
                 self.restore_snapshot(snap)?;
+                extras.set_binary_xtra(&self.xtra_old);
                 if restore_pre_mesh {
                     // Each star's `prepare_to_retry` runs `normalize_dqs` on
                     // the restored `prev_mesh_dq`, and `set_current_to_old`
@@ -459,6 +460,7 @@ impl BinarySystem {
                         self.restore_snapshot(
                             post_mesh_snap.as_ref().unwrap_or(&pre_step_snap),
                         )?;
+                        extras.set_binary_xtra(&self.xtra_old);
                         self.apply_retry_holds(&retry_holds);
                         self.apply_latched_report_flags(&latched_reports);
                         self.donor.dt = dt_try;
@@ -1340,6 +1342,7 @@ impl BinarySystem {
                         } else {
                             self.restore_snapshot(&trial_snap)?;
                         }
+                        extras.set_binary_xtra(&self.xtra_old);
                         self.apply_redo_rotation(&redo_end, will_skip_acc)?;
                         for (idx, flag) in wind_flags.into_iter().enumerate() {
                             if let Some(s) = self.star_mut(idx + 1) {

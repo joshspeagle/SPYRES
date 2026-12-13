@@ -26,6 +26,7 @@ from spyres.testing.compare import (
 from spyres.testing.compare.history.types import DEFAULT_IGNORED_HEADER_KEYS
 from spyres.testing.harness import (
     _case_verdict,
+    _reference_paths,
     _verdict_types,
     case_budgets,
     case_manifest,
@@ -292,11 +293,19 @@ def _build_harness_parser() -> argparse.ArgumentParser:
         "--photo-restart-check",
         action="store_true",
         help=(
-            "Record, for every case, upstream's photo-restart check "
-            "(do1_test_source's restart photo). SPYRES has no restart "
-            "runner yet, so a case upstream restarts is reported "
-            "'unsupported' and nothing extra is run "
+            "After each executed case, restart its final stage from the "
+            "upstream MESA photo named by do1_test_source and require exact "
+            "byte-for-byte final-model and remaining-history parity "
             "(spyres.testing.harness.photo_restart)."
+        ),
+    )
+    p_run.add_argument(
+        "--photo-restart-only",
+        action="store_true",
+        help=(
+            "Skip cold step-0 case runs and restart only the final stage of "
+            "each selected case directly from the MESA photo in "
+            "--artifacts-ref-dir / SPYRES_ARTIFACTS_DIR."
         ),
     )
     p_run.add_argument(
@@ -537,8 +546,10 @@ def _dir_has_artifact_references(root: pathlib.Path) -> bool:
 def _validate_artifact_ref_roots(
     base_dir: pathlib.Path | None,
     artifacts_ref_dir: str | None,
+    *,
+    flag: str = "--compare-artifacts",
 ) -> str:
-    """Return an error string if ``--compare-artifacts`` has no valid root."""
+    """Return an error string if artifact checks have no valid root."""
     explicit = (
         artifacts_ref_dir or os.environ.get("SPYRES_ARTIFACTS_DIR", "")
     ).strip()
@@ -546,18 +557,23 @@ def _validate_artifact_ref_roots(
         explicit_path = pathlib.Path(explicit).expanduser()
         if not _dir_has_artifact_references(explicit_path):
             return (
-                "--compare-artifacts: artifact reference directory "
+                f"{flag}: artifact reference directory "
                 f"{explicit_path} does not exist or contains no "
                 "PROVENANCE.json or reference suite directories"
             )
         return ""
     if base_dir is not None and _dir_has_artifact_references(base_dir):
         return ""
-    artifacts_dir = fetch.resolve_mesa_artifacts_dir()
+    try:
+        artifacts_dir = fetch.resolve_mesa_artifacts_dir()
+    except FileNotFoundError:
+        artifacts_dir = pathlib.Path(
+            "~/.cache/spyres/mesa_artifacts"
+        ).expanduser()
     if _dir_has_artifact_references(artifacts_dir):
         return ""
     return (
-        "--compare-artifacts: no artifact reference bundle found at "
+        f"{flag}: no artifact reference bundle found at "
         f"{artifacts_dir} (set --artifacts-ref-dir / SPYRES_ARTIFACTS_DIR "
         "or run 'spyres data fetch --bundle mesa_artifacts')"
     )
@@ -678,8 +694,64 @@ def _compare_run_artifact(
     )
 
 
+def _run_entry_photo_restart(
+    entry: case_manifest.CaseManifestEntry,
+    directive: photo_restart.RestartDirective | None,
+    work_root: pathlib.Path,
+    mesa_dir: str | None,
+    *,
+    max_steps: int | None,
+    numerics_mode: str,
+    allow_unsupported_controls: bool,
+    extras_factory: str | None,
+    timeout_sec: float | None,
+    max_rss_gb: float | None,
+    base_dir: pathlib.Path | None,
+    ref_roots: list[pathlib.Path],
+) -> photo_restart.RestartCheck:
+    case_dir = runner_paths.resolve_case_dir(
+        entry.suite, entry.case, mesa_dir=mesa_dir
+    )
+    out_dir = work_root / entry.suite / entry.case / "photo_restart"
+    eff_extras_factory = extras_factory or entry.extras_factory or None
+    full_history = (
+        _reference_paths.resolve_reference_history_path(
+            entry.reference_path, root_dir=base_dir
+        )
+        if entry.reference_path
+        else None
+    )
+    return harness_runner.run_photo_restart_case(
+        entry.suite,
+        case_dir,
+        out_dir,
+        directive=directive,
+        ref_roots=ref_roots,
+        full_history_path=full_history,
+        max_steps=max_steps,
+        respect_intervals=True,
+        numerics_mode=numerics_mode,
+        allow_unsupported_controls=allow_unsupported_controls,
+        extras_factory=eff_extras_factory,
+        timeout_sec=timeout_sec,
+        max_rss_gb=max_rss_gb,
+    )
+
+
 def _with_photo_restart(
-    records: list[_verdict_types.CaseHarnessRecord], mesa_dir: str | None
+    records: list[_verdict_types.CaseHarnessRecord],
+    mesa_dir: str | None,
+    *,
+    work_root: pathlib.Path | None = None,
+    manifest_by_key: dict[tuple[str, str], case_manifest.CaseManifestEntry]
+    | None = None,
+    base_dir: pathlib.Path | None = None,
+    artifacts_ref_dir: str | None = None,
+    max_steps: int | None = None,
+    numerics_mode: str = "strict",
+    allow_unsupported_controls: bool = False,
+    extras_factory: str | None = None,
+    ns: argparse.Namespace | None = None,
 ) -> list[_verdict_types.CaseHarnessRecord]:
     """Attach each executed case's photo-restart check result."""
     root = runner_paths.resolve_mesa_test_root(mesa_dir)
@@ -687,17 +759,54 @@ def _with_photo_restart(
         suite: photo_restart.load_restart_directives(root, suite)
         for suite in {r.suite for r in records}
     }
-    return [
-        dataclasses.replace(
-            r,
-            photo_restart=photo_restart.check_status(
-                by_suite[r.suite].get(r.case)
-            ),
+    if work_root is None:
+        return [
+            dataclasses.replace(
+                r,
+                photo_restart=photo_restart.check_status(
+                    by_suite[r.suite].get(r.case)
+                ),
+            )
+            if r.executed
+            else r
+            for r in records
+        ]
+
+    ref_roots = _resolve_artifact_ref_roots(base_dir, artifacts_ref_dir)
+    out: list[_verdict_types.CaseHarnessRecord] = []
+    for r in records:
+        if not r.executed:
+            out.append(r)
+            continue
+        directive = by_suite[r.suite].get(r.case)
+        entry = (
+            manifest_by_key.get((r.suite, r.case)) if manifest_by_key else None
         )
-        if r.executed
-        else r
-        for r in records
-    ]
+        if entry is None:
+            out.append(
+                dataclasses.replace(
+                    r, photo_restart=photo_restart.check_status(directive)
+                )
+            )
+            continue
+        timeout_sec = _cli_common._case_timeout(ns, entry) if ns else None
+        max_rss = _cli_common._report_raised_ceiling(ns, entry) if ns else None
+        chk = _run_entry_photo_restart(
+            entry,
+            directive,
+            work_root,
+            mesa_dir,
+            max_steps=max_steps,
+            numerics_mode=numerics_mode,
+            allow_unsupported_controls=allow_unsupported_controls,
+            extras_factory=extras_factory,
+            timeout_sec=timeout_sec,
+            max_rss_gb=max_rss,
+            base_dir=base_dir,
+            ref_roots=ref_roots,
+        )
+        out.append(dataclasses.replace(r, photo_restart=chk))
+    return out
 
 
 def _append_progress(
@@ -749,6 +858,131 @@ def _runs_alone(
     return ns.max_rss_gb is None or entry.max_rss_gb > ns.max_rss_gb
 
 
+def _run_with_worker_pool(
+    selected: list[case_manifest.CaseManifestEntry],
+    work_root: pathlib.Path,
+    ns: argparse.Namespace,
+    worker: Callable[
+        [case_manifest.CaseManifestEntry], _verdict_types.CaseHarnessRecord
+    ],
+) -> list[_verdict_types.CaseHarnessRecord]:
+    jobs = max(1, int(ns.jobs))
+    done: dict[int, _verdict_types.CaseHarnessRecord] = {}
+
+    def finish(idx: int, rec: _verdict_types.CaseHarnessRecord) -> None:
+        done[idx] = rec
+        if rec.executed:
+            _append_progress(work_root, rec)
+        print(
+            report_inventory.format_harness_progress_line(
+                len(done), len(selected), rec
+            ),
+            flush=True,
+        )
+
+    alone = [
+        idx
+        for idx, entry in enumerate(selected)
+        if jobs == 1 or _runs_alone(ns, entry)
+    ]
+    for idx in alone:
+        finish(idx, worker(selected[idx]))
+    shared = [idx for idx in range(len(selected)) if idx not in done]
+    if shared:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            fut_to_idx = {pool.submit(worker, selected[i]): i for i in shared}
+            for fut in concurrent.futures.as_completed(fut_to_idx):
+                finish(fut_to_idx[fut], fut.result())
+    return [done[i] for i in range(len(selected))]
+
+
+def _photo_restart_only_record(
+    entry: case_manifest.CaseManifestEntry,
+    gaps: dict[tuple[str, str], case_manifest.KnownGapSpec],
+    chk: photo_restart.RestartCheck,
+    max_rss: float | None,
+) -> _verdict_types.CaseHarnessRecord:
+    gap = gaps.get(entry.key)
+    executed = chk.status in ("pass", "fail")
+    if chk.status == "pass":
+        verdict = "pass"
+        run_status = "ok"
+    elif chk.status == "fail":
+        verdict = "fail (mismatch)"
+        run_status = "error"
+    else:
+        verdict = "skipped"
+        run_status = chk.status
+    return _verdict_types.CaseHarnessRecord(
+        suite=entry.suite,
+        case=entry.case,
+        reference_status=entry.reference_status,
+        reference_path=entry.reference_path,
+        required_termination=entry.required_termination,
+        verdict=verdict,
+        executed=executed,
+        run_status=run_status,
+        observed_termination="",
+        termination_matches=(chk.status == "pass"),
+        steps=chk.remaining_rows or 0,
+        retries=0,
+        wall_time_sec=chk.elapsed_sec or 0.0,
+        peak_rss_gb=0.0,
+        known_gap_issue=gap.issue if gap else "",
+        known_gap_reason=gap.reason if gap else "",
+        comparison=None,
+        error_message=chk.reason if chk.status == "fail" else "",
+        is_undeclared_failure=(chk.status == "fail"),
+        photo_restart=chk,
+        max_rss_gb=max_rss,
+        numerics_mode="strict",
+    )
+
+
+def _run_photo_restart_only_entries(
+    selected: list[case_manifest.CaseManifestEntry],
+    gaps: dict[tuple[str, str], case_manifest.KnownGapSpec],
+    work_root: pathlib.Path,
+    ns: argparse.Namespace,
+    base_dir: pathlib.Path | None,
+) -> list[_verdict_types.CaseHarnessRecord]:
+    root = runner_paths.resolve_mesa_test_root(ns.mesa_dir)
+    by_suite = {
+        suite: photo_restart.load_restart_directives(root, suite)
+        for suite in {e.suite for e in selected}
+    }
+    ref_roots = _resolve_artifact_ref_roots(
+        base_dir, getattr(ns, "artifacts_ref_dir", None)
+    )
+
+    def run_one(
+        entry: case_manifest.CaseManifestEntry,
+    ) -> _verdict_types.CaseHarnessRecord:
+        cap = _cli_common._report_raised_ceiling(ns, entry)
+        chk = _run_entry_photo_restart(
+            entry,
+            by_suite[entry.suite].get(entry.case),
+            work_root,
+            ns.mesa_dir,
+            max_steps=getattr(ns, "prefix_caps", {}).get(
+                entry.key, ns.max_steps
+            ),
+            numerics_mode=ns.numerics_mode,
+            allow_unsupported_controls=bool(ns.allow_unsupported_controls),
+            extras_factory=ns.extras_factory,
+            timeout_sec=_cli_common._case_timeout(ns, entry),
+            max_rss_gb=cap,
+            base_dir=base_dir,
+            ref_roots=ref_roots,
+        )
+        return dataclasses.replace(
+            _photo_restart_only_record(entry, gaps, chk, cap),
+            numerics_mode=ns.numerics_mode,
+        )
+
+    return _run_with_worker_pool(selected, work_root, ns, run_one)
+
+
 def _run_selected_entries(
     selected: list[case_manifest.CaseManifestEntry],
     gaps: dict[tuple[str, str], case_manifest.KnownGapSpec],
@@ -762,7 +996,6 @@ def _run_selected_entries(
     Otherwise the cases that must run alone (:func:`_runs_alone`) run first,
     one after another, and the rest then share ``--jobs`` workers.
     """
-    jobs = max(1, int(ns.jobs))
     deadline = (
         time.monotonic() + float(ns.deadline_sec)
         if getattr(ns, "deadline_sec", None) is not None
@@ -796,33 +1029,7 @@ def _run_selected_entries(
         )
         return dataclasses.replace(rec, max_rss_gb=cap)
 
-    done: dict[int, _verdict_types.CaseHarnessRecord] = {}
-
-    def finish(idx: int, rec: _verdict_types.CaseHarnessRecord) -> None:
-        done[idx] = rec
-        if rec.executed:
-            _append_progress(work_root, rec)
-        print(
-            report_inventory.format_harness_progress_line(
-                len(done), len(selected), rec
-            ),
-            flush=True,
-        )
-
-    alone = [
-        idx
-        for idx, entry in enumerate(selected)
-        if jobs == 1 or _runs_alone(ns, entry)
-    ]
-    for idx in alone:
-        finish(idx, run(selected[idx]))
-    shared = [idx for idx in range(len(selected)) if idx not in done]
-    if shared:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-            fut_to_idx = {pool.submit(run, selected[i]): i for i in shared}
-            for fut in concurrent.futures.as_completed(fut_to_idx):
-                finish(fut_to_idx[fut], fut.result())
-    return [done[i] for i in range(len(selected))]
+    return _run_with_worker_pool(selected, work_root, ns, run)
 
 
 def harness_main(argv: list[str] | None = None) -> int:
@@ -1013,8 +1220,19 @@ def harness_main(argv: list[str] | None = None) -> int:
             flush=True,
         )
     base_dir = pathlib.Path(ns.manifest).parent if ns.manifest else None
-    if ns.compare_artifacts:
-        art_err = _validate_artifact_ref_roots(base_dir, ns.artifacts_ref_dir)
+    if ns.compare_artifacts or ns.photo_restart_check or ns.photo_restart_only:
+        flag = (
+            "--photo-restart-only"
+            if ns.photo_restart_only
+            else (
+                "--photo-restart-check"
+                if ns.photo_restart_check and not ns.compare_artifacts
+                else "--compare-artifacts"
+            )
+        )
+        art_err = _validate_artifact_ref_roots(
+            base_dir, ns.artifacts_ref_dir, flag=flag
+        )
         if art_err:
             print(art_err, file=sys.stderr)
             return 1
@@ -1029,11 +1247,33 @@ def harness_main(argv: list[str] | None = None) -> int:
         else:
             work_root = pathlib.Path(ns.work_dir)
             work_root.mkdir(parents=True, exist_ok=True)
-        records = _run_selected_entries(selected, gaps, work_root, ns, base_dir)
-        if ns.photo_restart_check:
-            records = _with_photo_restart(records, ns.mesa_dir)
+        if ns.photo_restart_only:
+            records = _run_photo_restart_only_entries(
+                selected, gaps, work_root, ns, base_dir
+            )
+        else:
+            records = _run_selected_entries(
+                selected, gaps, work_root, ns, base_dir
+            )
+            if ns.photo_restart_check:
+                manifest_by_key = {e.key: e for e in selected}
+                records = _with_photo_restart(
+                    records,
+                    ns.mesa_dir,
+                    work_root=work_root,
+                    manifest_by_key=manifest_by_key,
+                    base_dir=base_dir,
+                    artifacts_ref_dir=getattr(ns, "artifacts_ref_dir", None),
+                    max_steps=ns.max_steps,
+                    numerics_mode=ns.numerics_mode,
+                    allow_unsupported_controls=bool(
+                        ns.allow_unsupported_controls
+                    ),
+                    extras_factory=ns.extras_factory,
+                    ns=ns,
+                )
 
-        if ns.figures_dir is not None:
+        if ns.figures_dir is not None and not ns.photo_restart_only:
             fig_links = _cli_common._render_harness_figures(
                 manifest,
                 records,
@@ -1079,6 +1319,8 @@ def harness_main(argv: list[str] | None = None) -> int:
         "early_stop_on_divergence": bool(ns.early_stop_on_divergence),
         "enforce_step_counts": bool(ns.enforce_step_counts),
         "compare_artifacts": bool(getattr(ns, "compare_artifacts", False)),
+        "photo_restart_check": bool(getattr(ns, "photo_restart_check", False)),
+        "photo_restart_only": bool(getattr(ns, "photo_restart_only", False)),
         "strict_headers": bool(getattr(ns, "strict_headers", False)),
         "stop_on_excess_steps": (
             [ns.step_margin_abs, ns.step_margin_frac]
@@ -1121,6 +1363,38 @@ def harness_main(argv: list[str] | None = None) -> int:
         for msg in failures:
             print(f"[harness] prefix canary FAIL {msg}", flush=True)
         if failures:
+            return 1
+    if ns.photo_restart_check or ns.photo_restart_only:
+        pr_rows = [r for r in records if r.photo_restart is not None]
+        pr_checked = [
+            r
+            for r in pr_rows
+            if r.photo_restart is not None
+            and r.photo_restart.status in ("pass", "fail")
+        ]
+        pr_pass = [
+            r
+            for r in pr_checked
+            if r.photo_restart is not None and r.photo_restart.status == "pass"
+        ]
+        pr_fail = [
+            r
+            for r in pr_checked
+            if r.photo_restart is not None and r.photo_restart.status == "fail"
+        ]
+        print(
+            f"[harness] photo-restart: {len(pr_pass)}/{len(pr_checked)} "
+            f"restarted cases passed",
+            flush=True,
+        )
+        for r in pr_fail:
+            assert r.photo_restart is not None
+            print(
+                f"[harness] photo-restart FAIL {r.suite}/{r.case}: "
+                f"{r.photo_restart.reason}",
+                flush=True,
+            )
+        if pr_fail and (ns.photo_restart_only or ns.gate):
             return 1
     return status
 

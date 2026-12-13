@@ -267,3 +267,99 @@ fn mesa_photo_restart_set_up_keeps_the_photo_state() {
     assert_eq!(back.have_st_start_info, orig.have_st_start_info);
     assert_eq!(back.dt_next.to_bits(), orig.dt_next.to_bits());
 }
+
+#[derive(Default)]
+struct RecordingPhotoReadExtras {
+    seen_records: Vec<Vec<u8>>,
+}
+
+impl spyres_star::StarExtras for RecordingPhotoReadExtras {
+    fn supports_photo_xtra(&self) -> bool {
+        true
+    }
+
+    fn other_photo_read(
+        &mut self,
+        _m: &mut spyres_star::StarModel,
+        records: &[Vec<u8>],
+    ) -> Result<(), spyres_star::StarError> {
+        self.seen_records = records.to_vec();
+        Ok(())
+    }
+}
+
+#[test]
+fn star_photo_preserves_xtra_and_dispatches_other_photo_read() {
+    let (model, mut ctx) = read(&fixture("irradiated_planet_x084"));
+    ctx.extra_info = (vec![7, -3], vec![1.25, -2.5]);
+    ctx.ixtra[0] = 42;
+    ctx.xtra[3] = 3.5;
+    ctx.lxtra[2] = true;
+    ctx.other_photo_records = vec![b"hook_state_v1".to_vec()];
+    let bytes = MesaStarPhoto::from_model(&model, &ctx)
+        .unwrap()
+        .encode()
+        .unwrap();
+
+    let dir = std::env::temp_dir().join(format!(
+        "spyres_photo_xtra_hook_{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("restart_photo");
+    std::fs::write(&path, &bytes).unwrap();
+
+    let (mut m_err, ctx2) = read(&path);
+    assert_eq!(ctx2.extra_info, (vec![7, -3], vec![1.25, -2.5]));
+    assert_eq!(ctx2.ixtra[0], 42);
+    assert_eq!(ctx2.xtra[3].to_bits(), 3.5_f64.to_bits());
+    assert!(ctx2.lxtra[2]);
+    assert_eq!(ctx2.other_photo_records, vec![b"hook_state_v1".to_vec()]);
+    m_err.aux.restart_photo = Some(ctx2);
+
+    let err = spyres_star::init::restart::finish_restart(
+        &mut m_err,
+        &mut spyres_star::inlist::runner::DefaultStarExtras,
+    );
+    assert!(
+        err.is_err(),
+        "default extras must reject non-default photo xtra/records"
+    );
+
+    let (mut m_ok, ctx_ok) = read(&path);
+    m_ok.aux.restart_photo = Some(ctx_ok);
+    let mut extras = RecordingPhotoReadExtras::default();
+    spyres_star::init::restart::finish_restart(&mut m_ok, &mut extras)
+        .expect("custom supports_photo_xtra + other_photo_read accepts");
+    assert_eq!(extras.seen_records, vec![b"hook_state_v1".to_vec()]);
+
+    // Non-default xtra/extra_info with empty other_photo_records must still fail
+    // loudly under DefaultStarExtras and succeed under supports_photo_xtra.
+    let mut ctx_xtra_only = ctx;
+    ctx_xtra_only.other_photo_records = Vec::new();
+    let xtra_only_bytes = MesaStarPhoto::from_model(&model, &ctx_xtra_only)
+        .unwrap()
+        .encode()
+        .unwrap();
+    let xtra_only_path = dir.join("restart_photo_xtra_only");
+    std::fs::write(&xtra_only_path, &xtra_only_bytes).unwrap();
+
+    let (mut m_xtra_err, ctx_xtra_1) = read(&xtra_only_path);
+    m_xtra_err.aux.restart_photo = Some(ctx_xtra_1);
+    let xtra_err = spyres_star::init::restart::finish_restart(
+        &mut m_xtra_err,
+        &mut spyres_star::inlist::runner::DefaultStarExtras,
+    )
+    .expect_err("default extras must reject non-default xtra without opt-in");
+    assert!(xtra_err.to_string().contains("supports_photo_xtra"));
+
+    let (mut m_xtra_ok, ctx_xtra_2) = read(&xtra_only_path);
+    m_xtra_ok.aux.restart_photo = Some(ctx_xtra_2);
+    let mut extras_xtra = RecordingPhotoReadExtras::default();
+    spyres_star::init::restart::finish_restart(&mut m_xtra_ok, &mut extras_xtra)
+        .expect("supports_photo_xtra accepts non-default xtra");
+
+    std::fs::remove_file(&xtra_only_path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
+}

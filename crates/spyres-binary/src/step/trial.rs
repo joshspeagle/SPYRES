@@ -907,10 +907,11 @@ impl BinarySystem {
         }
 
         if self.last_termination_reason.is_none() {
-            // `binary_finish_step` (`binary/private/binary_evolve.f90:506, 530-531`)
-            // runs only when the step result is keep_going
+            // `binary_finish_step` (`binary/private/binary_evolve.f90:506,
+            // 530-531, 566-568`) runs only when the step result is keep_going
             // (`run_binary_support.f90:657`).
             self.env_old_by_star = self.env_by_star;
+            self.xtra_old = extras.binary_xtra();
             self.change_factor = update_change_factor_after_step(
                 self.doing_first_model_of_run,
                 self.change_factor,

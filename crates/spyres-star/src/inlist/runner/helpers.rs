@@ -450,6 +450,20 @@ pub struct CaseRunReport {
     pub assertions_passed: bool,
 }
 
+/// Telemetry and output artifact paths returned by restarting the final stage of
+/// a `test_suite` case from a MESA or SPYRES restart photo.
+#[derive(Debug, Clone)]
+pub struct StarPhotoRestartReport {
+    /// Standard [`CaseRunReport`] for the restarted final stage.
+    pub report: CaseRunReport,
+    /// `model_number` read from the restart photo before taking restarted steps.
+    pub photo_model_number: usize,
+    /// Path to the final saved `.mod` written inside `output_root` (when any).
+    pub saved_model_path: Option<PathBuf>,
+    /// Path to the restarted `history.data` written inside `output_root` (when any).
+    pub history_path: Option<PathBuf>,
+}
+
 /// Configuration for incremental MESA `LOGS/` file emission (`history.data`,
 /// `profileN.data`, `profiles.index`) during stage and `test_suite` execution (`#163`).
 #[derive(Debug, Clone, Copy, Default)]

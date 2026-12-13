@@ -78,6 +78,23 @@ pub fn finish_restart(
     model: &mut StarModel,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
+    if let Some(ctx) = model.aux.restart_photo.as_ref() {
+        if ctx.has_non_default_xtra() && !extras.supports_photo_xtra() {
+            return Err(StarError::InvalidInput(String::from(
+                "finish_restart: photo holds extra_iwork, extra_work, \
+                 ixtra, xtra or lxtra words (star/private/photo_in.f90:198-240) \
+                 and extras does not opt into supports_photo_xtra",
+            )));
+        }
+    }
+    let other_records = model
+        .aux
+        .restart_photo
+        .as_ref()
+        .map(|ctx| ctx.other_photo_records.clone());
+    if let Some(records) = other_records {
+        extras.other_photo_read(model, &records)?;
+    }
     let dq = model.dq.clone();
     if model.controls.rsp_flag {
         // The mesh and basic variables of an `RSP` `.mod` load

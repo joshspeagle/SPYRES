@@ -201,25 +201,39 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     raw_ca = env.get("COMPARE_ARTIFACTS", "").strip().lower()
     if raw_ca not in ("", "true", "false"):
         raise InputError(f"bad compare_artifacts: {raw_ca!r}")
+    raw_pr = env.get("PHOTO_RESTART_CHECK", "").strip().lower()
+    if raw_pr not in ("", "true", "false"):
+        raise InputError(f"bad photo_restart_check: {raw_pr!r}")
+    photo_restart_check = raw_pr == "true"
     run_id = env.get("ARTIFACTS_RUN_ID", "").strip()
     if mode != "harness":
         if run_id:
             raise InputError("artifacts_run_id applies to mode=harness only")
+        if photo_restart_check:
+            raise InputError("photo_restart_check applies to mode=harness only")
         compare_artifacts = False
     else:
         compare_artifacts = raw_ca != "false"
-        if compare_artifacts:
+        if compare_artifacts or photo_restart_check:
             if run_id:
                 if not _RUN_ID_RE.fullmatch(run_id):
                     raise InputError(f"bad artifacts_run_id: {run_id!r}")
             elif ARTIFACTS_BUNDLE not in declared_bundles(root):
+                need_what = (
+                    "compare_artifacts"
+                    if compare_artifacts
+                    else "photo_restart_check"
+                )
                 raise InputError(
-                    f"compare_artifacts needs the {ARTIFACTS_BUNDLE} bundle "
+                    f"{need_what} needs the {ARTIFACTS_BUNDLE} bundle "
                     "or artifacts_run_id, but the bundle is not declared on "
                     "this ref"
                 )
         elif run_id:
-            raise InputError("artifacts_run_id given without compare_artifacts")
+            raise InputError(
+                "artifacts_run_id given without compare_artifacts or "
+                "photo_restart_check"
+            )
     raw_repeat = env.get("REPEAT", "").strip()
     try:
         repeat = int(raw_repeat) if raw_repeat else 1
@@ -265,6 +279,7 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
         "matrix": json.dumps(matrix, separators=(",", ":")),
         "job_minutes": str(max_job_minutes),
         "compare_artifacts": "true" if compare_artifacts else "false",
+        "photo_restart_check": "true" if photo_restart_check else "false",
         "artifacts_run_id": run_id,
     }
 

@@ -275,6 +275,24 @@ pub fn init_model_from_zams_seed(
     }
 }
 
+/// Initializes a binary component star by loading a named MESA restart photo
+/// (`1_<photo>` / `2_<photo>`) under `bundle` with `restart = true`.
+///
+/// # Errors
+/// As [`init_or_update_model_from_bundle`].
+pub fn init_model_from_restart_photo(
+    bundle: &InlistBundle,
+    restart_filename: &str,
+    extras: &mut dyn StarExtras,
+) -> Result<StarModel, StarError> {
+    match start_run1_star_outcome(bundle, extras, true, restart_filename)? {
+        InitModelOutcome::Model(m) => Ok(*m),
+        InitModelOutcome::Terminate(reason) => Err(StarError::InvalidInput(
+            format!("restart terminated during initialization: {reason}"),
+        )),
+    }
+}
+
 pub(crate) fn init_or_update_model_from_bundle_outcome(
     bundle: &InlistBundle,
     existing_model: Option<StarModel>,

@@ -280,6 +280,12 @@ pub struct BinarySystem {
     #[serde(skip, default)]
     pub history_column_specs:
         Option<Vec<crate::history::columns::BinaryHistoryColumnSpec>>,
+    /// `b% ixtra_old`, `b% xtra_old`, and `b% lxtra_old`, stored by
+    /// `binary_finish_step` (`binary/private/binary_evolve.f90:566-568`) and
+    /// restored into `ixtra`/`xtra`/`lxtra` by `binary_set_current_to_old` on
+    /// every redo and retry (`binary/private/binary_evolve.f90:638-640`).
+    #[serde(skip, default)]
+    pub xtra_old: crate::system::photo_mesa_build::BinaryXtra,
 }
 
 impl BinarySystem {

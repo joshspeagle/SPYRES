@@ -55,13 +55,10 @@ fn to_usize(v: i32, what: &str) -> Result<usize, StarError> {
 ///
 /// An `RSP` star's block is read by `rsp_photo_in`. Words with no
 /// `SPYRES` counterpart are checked rather than dropped: a `Tsurf_factor`
-/// override
-/// (`photo_in.f90:102-106`; `SPYRES` holds `Tsurf_factor` at its default),
-/// non-default `extra_iwork`, `extra_work`, `ixtra`, `xtra` or `lxtra`
-/// words (`photo_in.f90:206-240`, which `run_star_extras` would read), or
-/// records of an `other_photo_write` hook (the default `other_photo_read`
-/// reads none, so upstream fails at the closing part number,
-/// `photo_in.f90:284-288`) is an explicit error.
+/// override (`photo_in.f90:102-106`; `SPYRES` holds `Tsurf_factor` at its
+/// default) is an explicit error, while `extra_iwork`, `extra_work`, `ixtra`,
+/// `xtra`, `lxtra`, and `other_photo_write` records (`photo_in.f90:206-240,
+/// 284-288`) are preserved in [`MesaPhotoContext`] for `StarExtras`.
 ///
 /// # Errors
 /// [`StarError::IoError`] when the file cannot be read, is from another
@@ -339,18 +336,6 @@ pub fn read_star_photo(
     m.aux.rsp.rng.unpack(&packed);
 
     // Sixth part (`photo_in.f90:198-277`).
-    if !p.extra_iwork.is_empty()
-        || !p.extra_work.is_empty()
-        || p.ixtra.iter().any(|&v| v != 0)
-        || p.xtra.iter().any(|&v| v != 0.0)
-        || p.lxtra.iter().any(|&v| v)
-    {
-        return Err(StarError::InvalidInput(String::from(
-            "read_star_photo: the photo holds extra_iwork, extra_work, \
-             ixtra, xtra or lxtra words (star/private/photo_in.f90:198-240), \
-             which SPYRES stars do not carry (#1024)",
-        )));
-    }
     m.controls.output.need_to_set_history_names_etc =
         p.need_to_set_history_names_etc;
     let history = (p.number_of_history_columns >= 0
@@ -373,15 +358,9 @@ pub fn read_star_photo(
         rsp_photo_in(&mut m, block)?;
     }
 
-    // `call s% other_photo_read(s% id, iounit, ierr)` then the closing part
-    // number (`photo_in.f90:284-291`): the default hook reads nothing.
-    if !p.other_photo_records.is_empty() {
-        return Err(failed(
-            "final read_part_number",
-            "the photo holds other_photo_write records and SPYRES has no \
-             other_photo_read hook to read them",
-        ));
-    }
+    // `call s% other_photo_read(s% id, iounit, ierr)` runs in `finish_restart`
+    // (`star/private/photo_in.f90:284-291`) once extras are attached; store the
+    // records and extra words in `MesaPhotoContext` until then.
 
     // `s% need_to_setvars = .true.` (`photo_in.f90:293`).
     m.aux.need_to_setvars = true;
@@ -389,9 +368,11 @@ pub fn read_star_photo(
         filenames: p.filenames.clone().map(|s| s.trim_end().to_owned()),
         most_recent_photo_name: p.most_recent_photo_name.trim_end().to_owned(),
         history,
-        // A photo with hook records is refused above (#1722).
-        other_photo_records: Vec::new(),
-        extra_info: (Vec::new(), Vec::new()),
+        other_photo_records: p.other_photo_records.clone(),
+        extra_info: (p.extra_iwork.clone(), p.extra_work.clone()),
+        ixtra: p.ixtra.clone(),
+        xtra: p.xtra.clone(),
+        lxtra: p.lxtra.clone(),
     };
     Ok((m, ctx))
 }

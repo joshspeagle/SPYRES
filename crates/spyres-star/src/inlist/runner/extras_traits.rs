@@ -334,6 +334,35 @@ pub trait StarExtras {
     fn other_photo_write(&self, _m: &StarModel) -> Result<Vec<Vec<u8>>, StarError> {
         Ok(Vec::new())
     }
+    /// `other_photo_read` (`star/private/photo_in.f90:284-288`): consumes the
+    /// hook records written by `other_photo_write` during a photo restart.
+    ///
+    /// Upstream's default `other_photo_read` reads nothing, causing MESA to
+    /// fail at the closing part number when `records` is non-empty. Likewise
+    /// the default returns [`StarError::InvalidInput`] if `!records.is_empty()`.
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if `!records.is_empty()` or reading fails.
+    fn other_photo_read(
+        &mut self,
+        _m: &mut StarModel,
+        records: &[Vec<u8>],
+    ) -> Result<(), StarError> {
+        if !records.is_empty() {
+            return Err(StarError::InvalidInput(String::from(
+                "photo holds other_photo_write records and SPYRES has no \
+                 other_photo_read handler (star/private/photo_in.f90:284-288)",
+            )));
+        }
+        Ok(())
+    }
+    /// Returns whether this [`StarExtras`] implementation consumes restored
+    /// `extra_iwork`, `extra_work`, `ixtra`, `xtra`, and `lxtra` photo words.
+    /// Defaults to `false` so [`crate::init::restart::finish_restart`] fails
+    /// loudly instead of silently dropping photo extras state.
+    fn supports_photo_xtra(&self) -> bool {
+        false
+    }
     /// `s% extra_iwork(1:len_extra_iwork)` and `s% extra_work(1:len_extra_work)`
     /// as the run's extras last stored them (`star_alloc_extras`,
     /// `star/private/alloc.f90:100-120`); `output_star_photo` writes them

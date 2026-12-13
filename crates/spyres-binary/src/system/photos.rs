@@ -14,7 +14,8 @@ use spyres_star::{StarError, STAR_DEF_VERSION};
 use spyres_utils::bin_codec;
 
 use crate::physics::ce::BinaryCeState;
-use crate::system::photo_mesa::MesaBinaryPhoto;
+use crate::system::photo_mesa::{MesaBinaryPhoto, BINARY_NUM_XTRA_VALS};
+use crate::system::photo_mesa_build::{BinaryPhotoHistory, BinaryXtra};
 use crate::system::system::BinarySystem;
 
 const BINARY_PHOTO_MAGIC: &[u8; 8] = b"FMBINPH1";
@@ -272,6 +273,74 @@ pub fn binary_load_photo(
     binary_photo_read(&bytes, sys, ce, |_| Ok(()))
 }
 
+/// Decoded MESA 26.4.1 `b_<photo>` binary photo plus split `cur`/`old` xtra and
+/// history metadata (`binary/private/binary_photos.f90:198-321`).
+#[derive(Debug, Clone)]
+pub struct LoadedMesaBinaryPhoto {
+    /// Decoded raw [`MesaBinaryPhoto`] records.
+    pub photo: MesaBinaryPhoto,
+    /// Current-step `ixtra`, `xtra`, `lxtra` restored to `BinaryExtras`.
+    pub cur_xtra: BinaryXtra,
+    /// Previous-step `ixtra_old`, `xtra_old`, `lxtra_old` kept for retries.
+    pub old_xtra: BinaryXtra,
+    /// Saved binary history column specification and naming state.
+    pub photo_history: BinaryPhotoHistory,
+}
+
+/// Reads and decodes a MESA 26.4.1 `b_<photo>` checkpoint file (`photo_path`),
+/// rejecting unsupported `other_binary_photo_write` records.
+///
+/// # Errors
+/// Returns [`StarError::IoError`] if the file cannot be read, or
+/// [`StarError::InvalidInput`] on version mismatch, malformed records, or
+/// non-empty `other_binary_photo_write` records.
+pub fn load_mesa_binary_photo(
+    photo_path: &Path,
+) -> Result<LoadedMesaBinaryPhoto, StarError> {
+    let bytes = fs::read(photo_path).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to open binary photo {}: {e}",
+            photo_path.display()
+        ))
+    })?;
+    let photo = MesaBinaryPhoto::decode(&bytes)?;
+    if !photo.other_photo_records.is_empty() {
+        return Err(StarError::InvalidInput(format!(
+            "binary photo {} contains other_binary_photo_write records, \
+             which SPYRES does not support",
+            photo_path.display()
+        )));
+    }
+    let cur_xtra = BinaryXtra {
+        ixtra: photo.ixtra[..BINARY_NUM_XTRA_VALS].to_vec(),
+        xtra: photo.xtra[..BINARY_NUM_XTRA_VALS].to_vec(),
+        lxtra: photo.lxtra[..BINARY_NUM_XTRA_VALS].to_vec(),
+    };
+    let old_xtra = BinaryXtra {
+        ixtra: photo.ixtra[BINARY_NUM_XTRA_VALS..].to_vec(),
+        xtra: photo.xtra[BINARY_NUM_XTRA_VALS..].to_vec(),
+        lxtra: photo.lxtra[BINARY_NUM_XTRA_VALS..].to_vec(),
+    };
+    let photo_history = BinaryPhotoHistory {
+        column_spec: photo.history_column_spec.clone(),
+        number_of_columns: photo.number_of_history_columns,
+        model_number_of_values: photo.model_number_of_history_values,
+        need_to_set_names_etc: photo.need_to_set_history_names_etc,
+        value_is_integer: photo.history_value_is_integer.clone(),
+        names: photo
+            .history_names
+            .iter()
+            .map(|s| s.trim_end().to_owned())
+            .collect(),
+    };
+    Ok(LoadedMesaBinaryPhoto {
+        photo,
+        cur_xtra,
+        old_xtra,
+        photo_history,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use spyres_star::io::report::set_phot_info;
@@ -370,6 +439,182 @@ mod tests {
         let p1 = paths.star1_photo.expect("1_x900 written");
         assert!(p1.ends_with("1_x900") && p1.is_file());
         assert!(paths.star2_photo.is_some());
-        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = std::fs::remove_file(&p1);
+        if let Some(ref p2) = paths.star2_photo {
+            let _ = std::fs::remove_file(p2);
+        }
+        let _ = std::fs::remove_file(&paths.binary_photo);
+        let _ = std::fs::remove_dir(tmp.join("photos"));
+        let _ = std::fs::remove_dir(&tmp);
+    }
+
+    #[test]
+    fn mesa_binary_photo_load_restores_xtra_donor_swap_and_rejects_other_records()
+    {
+        let make = || {
+            let mut s = load_zams_model(
+                StarControls {
+                    zbase: 0.02,
+                    ..StarControls::default()
+                },
+                StarJobControls::default(),
+            )
+            .unwrap();
+            set_phot_info(&mut s);
+            s
+        };
+        let mut sys = BinarySystem::new_two_stars(make(), make(), 5.0, 0.0);
+        sys.swap_donor_and_accretor().unwrap();
+        sys.model_number = 42;
+        sys.binary_age_yr = 1.5e6;
+        sys.separation = 3.0e12;
+        sys.rl = [1.1e11, 2.2e11];
+        sys.rl_relative_gap = [-0.25, -0.5];
+
+        let mut cur_xtra = BinaryXtra::default();
+        cur_xtra.ixtra[1] = 9;
+        cur_xtra.xtra[2] = 4.25;
+        cur_xtra.lxtra[3] = true;
+        let mut old_xtra = BinaryXtra::default();
+        old_xtra.ixtra[0] = 3;
+
+        let cur = sys.binary_step_values(cur_xtra.clone()).unwrap();
+        let old = sys.binary_step_values(old_xtra.clone()).unwrap();
+        let photo = sys
+            .mesa_binary_photo(&cur, &old, &BinaryPhotoHistory::default())
+            .unwrap();
+
+        let dir = std::env::temp_dir().join(format!(
+            "spyres_binary_photo_load_{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let b_path = dir.join("b_x042");
+        std::fs::write(&b_path, photo.encode().unwrap()).unwrap();
+
+        let loaded = super::load_mesa_binary_photo(&b_path).unwrap();
+        assert_eq!(loaded.cur_xtra, cur_xtra);
+        assert_eq!(loaded.old_xtra, old_xtra);
+        let (rebuilt, finish_old) = BinarySystem::from_mesa_binary_photo(
+            &loaded,
+            (Some(Box::new(make())), Some(Box::new(make()))),
+            sys.controls.clone(),
+        )
+        .unwrap();
+        assert_eq!(rebuilt.donor_i, 2);
+        assert_eq!(rebuilt.model_number, 42);
+        assert_eq!(rebuilt.separation.to_bits(), 3.0e12_f64.to_bits());
+        assert_eq!(rebuilt.rl[0].to_bits(), 1.1e11_f64.to_bits());
+        assert_eq!(rebuilt.rl[1].to_bits(), 2.2e11_f64.to_bits());
+        assert_eq!(rebuilt.xtra_old, old_xtra);
+        assert_eq!(finish_old.xtra, old_xtra);
+
+        let mut bad_photo = photo;
+        bad_photo.other_photo_records = vec![b"unsupported".to_vec()];
+        let bad_path = dir.join("b_bad");
+        std::fs::write(&bad_path, bad_photo.encode().unwrap()).unwrap();
+        let err = super::load_mesa_binary_photo(&bad_path);
+        assert!(err.is_err());
+
+        std::fs::remove_file(&b_path).unwrap();
+        std::fs::remove_file(&bad_path).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
+    #[test]
+    fn binary_xtra_is_non_default_and_xtra_old_updates_at_finish_step() {
+        struct XtraLifecycleExtras {
+            cur: BinaryXtra,
+            step_calls: usize,
+        }
+        impl crate::BinaryExtras for XtraLifecycleExtras {
+            fn binary_xtra(&self) -> BinaryXtra {
+                self.cur.clone()
+            }
+
+            fn set_binary_xtra(&mut self, xtra: &BinaryXtra) {
+                self.cur = xtra.clone();
+            }
+
+            fn check_model(
+                &mut self,
+                _bin: &mut BinarySystem,
+            ) -> crate::BinaryExtrasAction {
+                self.step_calls += 1;
+                if self.step_calls == 2 {
+                    self.cur.xtra[0] = 999.0;
+                    return crate::BinaryExtrasAction::Retry;
+                }
+                crate::BinaryExtrasAction::KeepGoing
+            }
+        }
+
+        let mut x = BinaryXtra::default();
+        assert!(!x.is_non_default());
+        x.ixtra[0] = 1;
+        assert!(x.is_non_default());
+        x.ixtra[0] = 0;
+        x.xtra[1] = -2.0;
+        assert!(x.is_non_default());
+        x.xtra[1] = 0.0;
+        x.lxtra[2] = true;
+        assert!(x.is_non_default());
+
+        let mut donor = load_zams_model(
+            StarControls {
+                initial_mass: 1.0,
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("1.0 Msun ZAMS");
+        set_phot_info(&mut donor);
+        let bctrl = crate::BinaryInlistControls {
+            m1_msun: 1.0,
+            m2_msun: 0.8,
+            initial_period_in_days: 5.0,
+            mdot_scheme: String::from("roche_lobe"),
+            terminate_if_initial_overflow: false,
+            ..crate::BinaryInlistControls::default()
+        };
+        let mut sys = BinarySystem::from_controls_point_mass(donor, bctrl)
+            .expect("detached point-mass binary");
+
+        let mut init_xtra = BinaryXtra::default();
+        init_xtra.xtra[0] = 1.0;
+        sys.xtra_old = init_xtra.clone();
+        let mut extras = XtraLifecycleExtras {
+            cur: init_xtra,
+            step_calls: 0,
+        };
+        let _ = sys
+            .try_step_with_extras(1.0e5, &mut extras)
+            .expect("step 1");
+        assert_eq!(sys.xtra_old.xtra[0].to_bits(), 1.0_f64.to_bits());
+
+        // Simulate post-finish_step mutation (e.g. during history output);
+        // step 2 retry must roll back to 1.0 rather than latching 5.0 at step start.
+        extras.cur.xtra[0] = 5.0;
+        let _ = sys
+            .try_step_with_extras(1.0e5, &mut extras)
+            .expect("step 2");
+        assert_eq!(extras.step_calls, 3);
+        assert_eq!(extras.cur.xtra[0].to_bits(), 1.0_f64.to_bits());
+        assert_eq!(sys.xtra_old.xtra[0].to_bits(), 1.0_f64.to_bits());
+
+        sys.donor.dt_next = 5.0e6;
+        sys.max_timestep_sec = 2.5e5;
+        assert_eq!(
+            crate::step::e2e::cap_binary_dt_next_with_max_timestep(&sys)
+                .to_bits(),
+            2.5e5_f64.to_bits()
+        );
+        sys.max_timestep_sec = 1.0e99;
+        assert_eq!(
+            crate::step::e2e::cap_binary_dt_next_with_max_timestep(&sys)
+                .to_bits(),
+            5.0e6_f64.to_bits()
+        );
     }
 }

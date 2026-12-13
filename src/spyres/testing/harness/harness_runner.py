@@ -23,12 +23,15 @@ from spyres.data import fetch
 from spyres.testing.harness import (
     _verdict_types,
     early_stop,
+    photo_restart,
     runner_paths,
     testhub_counters,
 )
 
 __all__ = [
     "run_case_with_diagnostic",
+    "run_photo_restart_case",
+    "run_photo_restart_inprocess",
     "run_trace_inprocess",
     "run_traced_case",
 ]
@@ -1196,3 +1199,319 @@ def run_case_with_diagnostic(
         n_controls_ignored=n_ignored,
         strict_rejection=strict_message,
     )
+
+
+def run_photo_restart_inprocess(
+    suite: str,
+    case_dir: pathlib.Path,
+    photo_path: pathlib.Path,
+    out_dir: pathlib.Path,
+    *,
+    max_steps: int | None = None,
+    skip_optional: bool = True,
+    respect_intervals: bool = True,
+    write_profiles: bool = False,
+    numerics_mode: str | None = None,
+    allow_unsupported_controls: bool = False,
+    extras_factory: str | None = None,
+    extras: Any = None,
+) -> dict[str, Any]:
+    """Invoke ``trace_{star,binary}_photo_restart`` directly in-process."""
+    if max_steps is not None and max_steps < 0:
+        raise ValueError(f"max_steps must be non-negative, got {max_steps}")
+    eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
+    runner_paths._clear_stale_history_outputs(out_dir, True)
+    (out_dir / "final.mod").unlink(missing_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    resolved_extras = extras
+    if resolved_extras is None and extras_factory:
+        factory = runner_paths.load_extras_factory(extras_factory)
+        if factory is not None:
+            resolved_extras = factory(suite, case_dir)
+
+    if suite == "star":
+        return dict(
+            _rust.trace_star_photo_restart(
+                str(case_dir),
+                str(photo_path),
+                str(out_dir),
+                max_steps=max_steps,
+                skip_optional=skip_optional,
+                respect_intervals=respect_intervals,
+                write_profiles=write_profiles,
+                numerics_mode=eff_mode,
+                allow_unsupported_controls=allow_unsupported_controls,
+                extras=resolved_extras,
+            )
+        )
+    if suite == "binary":
+        return dict(
+            _rust.trace_binary_photo_restart(
+                str(case_dir),
+                str(photo_path),
+                str(out_dir),
+                max_steps=max_steps,
+                respect_intervals=respect_intervals,
+                numerics_mode=eff_mode,
+                allow_unsupported_controls=allow_unsupported_controls,
+                extras=resolved_extras,
+            )
+        )
+    raise ValueError(f"photo restart is not supported for suite {suite!r}")
+
+
+def run_photo_restart_case(
+    suite: str,
+    case_dir: pathlib.Path,
+    out_dir: pathlib.Path,
+    *,
+    directive: photo_restart.RestartDirective | None,
+    ref_roots: list[pathlib.Path],
+    full_history_path: pathlib.Path | None,
+    max_steps: int | None = None,
+    respect_intervals: bool = True,
+    numerics_mode: str | None = None,
+    allow_unsupported_controls: bool = False,
+    extras_factory: str | None = None,
+    timeout_sec: float | None = None,
+    max_rss_gb: float | None = None,
+) -> photo_restart.RestartCheck:
+    """Resolve the MESA photo, run a guarded restart, and compare outputs."""
+    if directive is None:
+        return photo_restart.RestartCheck(
+            "unknown", reason="case not in do1_test_source"
+        )
+    if not directive.restarts:
+        return photo_restart.RestartCheck(
+            "not restarted upstream", photo=directive.photo
+        )
+    if suite not in ("star", "binary"):
+        return photo_restart.RestartCheck(
+            "unsupported",
+            photo=directive.photo,
+            reason=f"photo restart runner does not support suite {suite!r}",
+        )
+
+    photo_dir, full_model, ref_err = photo_restart.resolve_restart_references(
+        suite, case_dir.name, directive, ref_roots, full_history_path
+    )
+    if ref_err or photo_dir is None or full_model is None:
+        return photo_restart.RestartCheck(
+            "fail",
+            photo=directive.photo,
+            reason=ref_err or "missing MESA reference artifacts",
+        )
+    assert full_history_path is not None
+
+    photo_name, hdr_mnum = photo_restart.resolve_restart_photo(
+        directive,
+        photo_dir,
+        binary=(suite == "binary"),
+        full_history_path=full_history_path,
+        full_model_path=full_model,
+    )
+    if photo_name is None:
+        return photo_restart.RestartCheck(
+            "fail",
+            photo=directive.photo,
+            reason=(
+                f"restart photo {directive.photo!r} not found in {photo_dir}"
+            ),
+        )
+    photo_path = (
+        photo_dir / f"b_{photo_name}"
+        if suite == "binary"
+        else photo_dir / photo_name
+    )
+
+    eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
+    t0 = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="spyres_pre_worker_") as meta_dir:
+        meta_root = pathlib.Path(meta_dir)
+        worker_tmp = meta_root / "tmp"
+        worker_tmp.mkdir(parents=True, exist_ok=True)
+        meta_json = meta_root / "result.json"
+        stderr_path = meta_root / "stderr.log"
+        stdout_path = meta_root / "stdout.log"
+
+        cmd = [
+            sys.executable,
+            "-m",
+            "spyres.testing.harness.harness_runner",
+            "--photo-restart-worker",
+            suite,
+            str(case_dir),
+            str(photo_path),
+            str(out_dir),
+            str(meta_json),
+            "--numerics-mode",
+            eff_mode,
+        ]
+        if max_steps is not None:
+            cmd.extend(["--max-steps", str(max_steps)])
+        if respect_intervals:
+            cmd.append("--respect-intervals")
+        if allow_unsupported_controls:
+            cmd.append("--allow-unsupported-controls")
+        if extras_factory:
+            cmd.extend(["--extras-factory", extras_factory])
+
+        cap_kb = int(max_rss_gb * 1.0e6) if max_rss_gb is not None else None
+        kill_status = ""
+        worker_env = _build_worker_env(
+            worker_tmp,
+            eff_mode,
+            rust_only=not _has_active_extras_handler(
+                suite, case_dir, extras_factory
+            ),
+        )
+        with (
+            stderr_path.open("w", encoding="utf-8") as err_fh,
+            stdout_path.open("w", encoding="utf-8") as out_fh,
+            subprocess.Popen(
+                cmd,
+                stdout=out_fh,
+                stderr=err_fh,
+                env=worker_env,
+                start_new_session=(os.name == "posix"),
+            ) as proc,
+        ):
+            try:
+                while proc.poll() is None:
+                    rss_kb = runner_paths._proc_rss_kb(proc.pid)
+                    elapsed = time.monotonic() - t0
+                    if timeout_sec is not None and elapsed > timeout_sec:
+                        kill_status = "timeout"
+                    elif cap_kb is not None and rss_kb > cap_kb:
+                        kill_status = "oom_killed"
+                    if kill_status:
+                        _kill_worker_group(proc)
+                        break
+                    try:
+                        proc.wait(timeout=0.2)
+                        break
+                    except subprocess.TimeoutExpired:
+                        pass
+            finally:
+                _kill_worker_group(proc)
+            retcode = proc.returncode
+
+        wall = time.monotonic() - t0
+        if kill_status:
+            return photo_restart.RestartCheck(
+                "fail",
+                photo=photo_name,
+                reason=f"restart worker {kill_status} after {wall:.1f}s",
+                elapsed_sec=wall,
+                photo_model_number=hdr_mnum,
+            )
+        if not meta_json.is_file():
+            err_text = stderr_path.read_text(encoding="utf-8", errors="replace")
+            detail = _summarize_worker_error(err_text) or f"exit={retcode}"
+            return photo_restart.RestartCheck(
+                "fail",
+                photo=photo_name,
+                reason=detail,
+                elapsed_sec=wall,
+                photo_model_number=hdr_mnum,
+            )
+        payload = json.loads(meta_json.read_text(encoding="utf-8"))
+
+    if payload.get("error"):
+        return photo_restart.RestartCheck(
+            "fail",
+            photo=photo_name,
+            reason=str(payload["error"]),
+            elapsed_sec=wall,
+            photo_model_number=hdr_mnum,
+        )
+    if not payload.get("passed", False):
+        term = str(payload.get("termination_code") or "failed")
+        return photo_restart.RestartCheck(
+            "fail",
+            photo=photo_name,
+            reason=f"restarted run did not terminate cleanly ({term})",
+            elapsed_sec=wall,
+            photo_model_number=payload.get("photo_model_number", hdr_mnum),
+        )
+    photo_mnum = int(payload.get("photo_model_number") or hdr_mnum or 0)
+    raw_mod = payload.get("saved_model_path")
+    raw_hist = payload.get("history_path")
+    if not raw_mod or not raw_hist:
+        return photo_restart.RestartCheck(
+            "fail",
+            photo=photo_name,
+            reason="restarted run missing saved_model_path or history_path",
+            elapsed_sec=wall,
+            photo_model_number=photo_mnum,
+        )
+    restart_mod = pathlib.Path(str(raw_mod))
+    restart_hist = pathlib.Path(str(raw_hist))
+    if not restart_hist.is_file():
+        return photo_restart.RestartCheck(
+            "fail",
+            photo=photo_name,
+            reason=f"restarted history {restart_hist} was not written",
+            elapsed_sec=wall,
+            photo_model_number=photo_mnum,
+        )
+    cmp = photo_restart.compare_restart(
+        full_model, restart_mod, full_history_path, restart_hist, photo_mnum
+    )
+    return dataclasses.replace(
+        cmp,
+        photo=photo_name,
+        elapsed_sec=wall,
+        photo_model_number=photo_mnum,
+    )
+
+
+def _photo_restart_worker_main(argv: list[str]) -> int:
+    import argparse
+
+    p = argparse.ArgumentParser(prog="spyres-photo-restart-worker")
+    p.add_argument("--photo-restart-worker", action="store_true")
+    p.add_argument("suite", choices=("star", "binary"))
+    p.add_argument("case_dir")
+    p.add_argument("photo_path")
+    p.add_argument("out_dir")
+    p.add_argument("meta_json")
+    p.add_argument("--max-steps", type=int, default=None)
+    p.add_argument("--respect-intervals", action="store_true")
+    p.add_argument("--numerics-mode", default="strict")
+    p.add_argument("--allow-unsupported-controls", action="store_true")
+    p.add_argument("--extras-factory", default=None)
+    ns = p.parse_args(argv)
+    try:
+        rep = run_photo_restart_inprocess(
+            ns.suite,
+            pathlib.Path(ns.case_dir),
+            pathlib.Path(ns.photo_path),
+            pathlib.Path(ns.out_dir),
+            max_steps=ns.max_steps,
+            respect_intervals=ns.respect_intervals,
+            numerics_mode=ns.numerics_mode,
+            allow_unsupported_controls=bool(ns.allow_unsupported_controls),
+            extras_factory=ns.extras_factory,
+        )
+        payload: dict[str, Any] = {
+            "passed": bool(rep.get("passed", False)),
+            "termination_code": str(rep.get("termination_code", "")),
+            "total_steps": int(rep.get("total_steps", 0)),
+            "photo_model_number": rep.get("photo_model_number"),
+            "saved_model_path": rep.get("saved_model_path"),
+            "history_path": rep.get("history_path"),
+        }
+    except BaseException as exc:
+        if isinstance(exc, (KeyboardInterrupt, SystemExit, GeneratorExit)):
+            raise
+        payload = {"passed": False, "error": str(exc)}
+    pathlib.Path(ns.meta_json).write_text(
+        json.dumps(payload, allow_nan=False), encoding="utf-8"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_photo_restart_worker_main(sys.argv[1:]))

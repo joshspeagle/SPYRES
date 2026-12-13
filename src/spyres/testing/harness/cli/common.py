@@ -795,7 +795,11 @@ def _report_and_gate(
         mpath = pathlib.Path(ns.markdown_out)
         mpath.parent.mkdir(parents=True, exist_ok=True)
         mpath.write_text(md_text, encoding="utf-8")
-    regressions = _baseline_regressions(ns, records, short_keys)
+    regressions = (
+        []
+        if getattr(ns, "photo_restart_only", False)
+        else _baseline_regressions(ns, records, short_keys)
+    )
     payload["summary"]["regressions_vs_baseline"] = [
         r.label for r in regressions
     ]
