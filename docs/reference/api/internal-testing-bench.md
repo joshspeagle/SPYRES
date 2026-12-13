@@ -203,6 +203,11 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 Low-level Safe Rust PyO3 bindings exposed via `spyres._rust` for tracing, log reading, and benchmark kernels (`_ArrF64` denotes a `float64` NumPy `ndarray`).
 
+### `gyre_adipls_hex_probe_py`
+
+- **`adipls_test_suite_values`** (`(mesa_test_inputs_dir: str) -> list[float]`): Evaluates the standalone MESA `adipls/test` recipe (`fgong-amdl.d`, `get-input`, `adipls.c.d`, `set-obs.d 16`) in `NumericsMode::Strict` and returns the 92 flattened `(frq_uhz, ekin)` eigenmode outputs.
+- **`gyre_test_suite_values`** (`(mesa_test_inputs_dir: str) -> list[float]`): Evaluates the MESA `gyre/test` driver (`read_model` and `set_model`, `l = 0, 1`) in `NumericsMode::Strict` and returns the 136 flattened `(freq_uhz, e_norm)` eigenmode outputs.
+
 ### `trace_py`
 
 - **`mesa_read_log_file`** (`(path: str) -> dict[str, Any]`): Reads a 6-line-header MESA ASCII table (`history.data`, `profileN.data`, or `binary_history.data`) into a dictionary of headers and 1D `float64` arrays.

@@ -10,6 +10,8 @@ pub mod bench_batch_py;
 /// Data bindings for `.safetensors` table conversion, `SHA-256` hashing, and
 /// physical constants probes.
 pub mod data_py;
+/// Level-2 exact-hex test-suite probes for `gyre` and `adipls`.
+pub mod gyre_adipls_hex_probe_py;
 /// Level-2 exact-hex test-suite probes for `math` and `auto_diff`.
 pub mod math_hex_probe_py;
 /// Reference-vector `Strict` digest, `Fast`-vs-`Strict` audit, and dispatch
@@ -32,6 +34,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     testing_parse_py::register(m)?;
     schema_parse_py::register(m)?;
     data_py::register(m)?;
+    gyre_adipls_hex_probe_py::register(m)?;
     math_hex_probe_py::register(m)?;
     math_vec_audit_py::register(m)?;
     trace_py::register(m)?;
