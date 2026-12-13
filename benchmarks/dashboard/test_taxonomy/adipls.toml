@@ -469,3 +469,16 @@ precision = "exact"
 routines = [
   "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::srdist",
 ]
+
+[[tests]]
+path = "crates/spyres-adipls/tests/adipls/adipls_module_hex.rs"
+language = "rust"
+module = "adipls"
+kind = "oracle"
+provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 adipls/test 92 set-obs.d IEEE-754 hex outputs, #171)"
+
+[[tests.oracles]]
+reference = "mesa_module_hex:adipls/exact_tested_values.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/module_hex.toml"
+precision = "exact"
+routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]

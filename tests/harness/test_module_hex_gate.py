@@ -51,9 +51,18 @@ def test_live_module_hex_gate_and_summary_match() -> None:
     assert by_mod["colors"].status == "pass_0_ulp"
     assert by_mod["colors"].checked_values == 175
     assert by_mod["colors"].zero_ulp_values == 175
-    assert by_mod["net"].status == "partial_0_ulp"
-    assert by_mod["net"].checked_values == 116
-    assert by_mod["net"].zero_ulp_values == 116
+    for mod, count in (
+        ("gyre", 136),
+        ("adipls", 92),
+        ("net", 140),
+        ("mtx", 22),
+        ("interp_2d", 104),
+        ("interp_1d", 234),
+        ("num", 570),
+    ):
+        assert by_mod[mod].status == "pass_0_ulp"
+        assert by_mod[mod].checked_values == count
+        assert by_mod[mod].zero_ulp_values == count
 
     summary_path = root / module_hex_gate.DEFAULT_SUMMARY_JSON_REL
     assert summary_path.is_file()
@@ -62,14 +71,37 @@ def test_live_module_hex_gate_and_summary_match() -> None:
 
 
 def test_ieee754_hex_and_ulp_helpers() -> None:
-    """Verify exact big-endian hex conversion and signed-magnitude ULP math."""
+    """Verify bit-exact equality rules and signed-magnitude ULP diagnostics."""
     pi_hex = _hex_helpers.float64_to_raw_hex(constants.PI)
     assert pi_hex == "0x400921fb54442d18"
     assert _hex_helpers.raw_hex_to_float64(pi_hex) == constants.PI
     assert _hex_helpers.ulp_distance(constants.PI, pi_hex) == 0
-    assert _hex_helpers.ulp_distance(-0.0, "0x0000000000000000") == 0
+    assert _hex_helpers.ulp_distance(-0.0, "0x0000000000000000") == 1
+    assert _hex_helpers.ulp_distance(-0.0, "0x8000000000000000") == 0
     assert _hex_helpers.ulp_distance(1.0, "0x3ff0000000000001") == 1
-    assert _hex_helpers.ulp_distance(float("nan"), "0x7ff8000000000000") == 0
+    nan_hex = _hex_helpers.float64_to_raw_hex(float("nan"))
+    assert _hex_helpers.ulp_distance(float("nan"), nan_hex) == 0
+    assert _hex_helpers.ulp_distance(float("nan"), "0x7ff8000000000001") == (
+        1 << 63
+    )
+    assert _hex_helpers.ulp_distance(float("nan"), "0xfff8000000000000") == (
+        1 << 63
+    )
+
+    assert _hex_helpers.ulp_distance_f32(0.1, "0x3dcccccd") == 0
+    assert _hex_helpers.ulp_distance_f32(0.1, "0x3dccccce") == 1
+    assert _hex_helpers.ulp_distance_f32(-0.0, "0x00000000") == 1
+    assert _hex_helpers.ulp_distance_f32(-0.0, "0x80000000") == 0
+    assert (
+        _hex_helpers.ulp_distance_f32(1.401298464324817e-45, "0x80000001") == 2
+    )
+    assert _hex_helpers.ulp_distance_f32(float("nan"), "0x7fc00000") == 0
+    assert _hex_helpers.ulp_distance_f32(float("nan"), "0xffc00000") == (
+        1 << 31
+    )
+    assert _hex_helpers.ulp_distance_f32(1.0, "0x7fc00000") == (1 << 31)
+    with pytest.raises(ValueError, match="8-hex-digit"):
+        _hex_helpers.ulp_distance_f32(1.0, "0x3ff0000000000000")
 
 
 def test_resolve_hex_root_fails_when_missing(tmp_path: pathlib.Path) -> None:
