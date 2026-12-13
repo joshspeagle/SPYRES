@@ -6,7 +6,6 @@ upstream_path = "interp_1d/private/interp_1d_misc.f90"
 module = "interp_1d"
 upstream_lines = 712
 upstream_sha256 = "752d1c35e83158fba96415c2b4377cd0016d30a38678d43bbb3228c0d4a67740"
-status = "partial"
 spyres_files = [
   "crates/spyres-interp1d/src/exact/misc.rs",
   "crates/spyres-interp1d/src/exact/ad.rs",
@@ -37,7 +36,6 @@ upstream_path = "interp_1d/private/interp_1d_misc_sg.f90"
 module = "interp_1d"
 upstream_lines = 289
 upstream_sha256 = "71d8b43382c40836e84f2b693826bf6a78566e8e7b55a5ffd97bb6b51c4ef6eb"
-status = "partial"
 spyres_files = [
   "crates/spyres-interp1d/src/exact/misc.rs",
 ]
@@ -58,7 +56,6 @@ upstream_path = "interp_1d/private/interp_1d_mp.f90"
 module = "interp_1d"
 upstream_lines = 388
 upstream_sha256 = "f95b4438390f5050e0f25839de0b176d24ed2be95cce4004c3787aea0594c715"
-status = "partial"
 spyres_files = [
   "crates/spyres-interp1d/src/exact/mp.rs",
 ]
@@ -72,7 +69,6 @@ upstream_path = "interp_1d/private/interp_1d_mp_autodiff.f90"
 module = "interp_1d"
 upstream_lines = 391
 upstream_sha256 = "5718f47d2160c9d3f3999adc799abc33e27bb34f7cdc027e24456c6d90d4a93c"
-status = "partial"
 spyres_files = [
   "crates/spyres-interp1d/src/exact/mp.rs",
   "crates/spyres-interp1d/src/exact/ad.rs",
@@ -87,7 +83,6 @@ upstream_path = "interp_1d/private/interp_1d_mp_sg.f90"
 module = "interp_1d"
 upstream_lines = 384
 upstream_sha256 = "311c6fc14a3a9b29431129bffcddc791964b7acc4a5f4b5ddba1d5e57ddfe69f"
-status = "partial"
 spyres_files = [
   "crates/spyres-interp1d/src/exact/mp.rs",
 ]
@@ -101,7 +96,6 @@ upstream_path = "interp_1d/private/interp_1d_pm.f90"
 module = "interp_1d"
 upstream_lines = 458
 upstream_sha256 = "9e93c7177155d712717485326a6ceb4189a06d339d705ea0008c6dcf97e613da"
-status = "partial"
 spyres_files = [
   "crates/spyres-interp1d/src/exact/pm.rs",
 ]
@@ -118,7 +112,6 @@ upstream_path = "interp_1d/private/interp_1d_pm_autodiff.f90"
 module = "interp_1d"
 upstream_lines = 468
 upstream_sha256 = "1293b31f268c031c2f907cb4a940dbef7aa755b13ae2b43c91d619f536fbd658"
-status = "partial"
 spyres_files = [
   "crates/spyres-interp1d/src/exact/pm.rs",
   "crates/spyres-interp1d/src/exact/ad.rs",
@@ -136,7 +129,6 @@ upstream_path = "interp_1d/private/interp_1d_pm_sg.f90"
 module = "interp_1d"
 upstream_lines = 453
 upstream_sha256 = "3dcde5726939b121ed456e7c518bf09983e18941e2d2bc1f38d2e23a84dc6148"
-status = "partial"
 spyres_files = [
   "crates/spyres-interp1d/src/exact/pm.rs",
 ]
@@ -153,7 +145,6 @@ upstream_path = "interp_1d/public/interp_1d_def.f90"
 module = "interp_1d"
 upstream_lines = 34
 upstream_sha256 = "188a821d65d3e3e16ed72d05056f31ebac8648cbdb6aea6c74fc343dee549649"
-status = "partial"
 spyres_files = ["crates/spyres-interp1d/src/lib.rs"]
 notes = "lib.rs::MpLimiter ports average/quartic/super_bee limiter options; pm/mp work-size constants omitted"
 
@@ -162,7 +153,6 @@ upstream_path = "interp_1d/public/interp_1d_lib.f90"
 module = "interp_1d"
 upstream_lines = 894
 upstream_sha256 = "dbf373701198dff432271fa90d0dd6c8a1f98ef561269cc84e5442aaeebabe0d"
-status = "partial"
 spyres_files = [
   "crates/spyres-interp1d/src/exact/lib_api.rs",
   "crates/spyres-interp1d/src/exact/ad.rs",
@@ -216,7 +206,6 @@ upstream_path = "interp_1d/public/interp_1d_lib_sg.f90"
 module = "interp_1d"
 upstream_lines = 498
 upstream_sha256 = "ad75e8934924936d3a7d03b82b58f06e6edf7f2b2c176a945e8898d34f52b175"
-status = "partial"
 spyres_files = [
   "crates/spyres-interp1d/src/exact/lib_api.rs",
 ]

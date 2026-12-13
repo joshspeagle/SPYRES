@@ -6,7 +6,6 @@ upstream_path = "atm/preprocessor/src/ckread.f90"
 module = "atm"
 upstream_lines = 164
 upstream_sha256 = "1c3b75b0cf6feeee2fcd34b994eb98265c89b4a3d25f33bbb4ac3b1005aaea62"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -14,7 +13,6 @@ upstream_path = "atm/preprocessor/src/create_BT_Settl.f90"
 module = "atm"
 upstream_lines = 440
 upstream_sha256 = "48aa87c1e963de9534c64a2f42eea02460144dbfd9d17d788342ffc3673e3648"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -22,7 +20,6 @@ upstream_path = "atm/preprocessor/src/create_table_atm.f90"
 module = "atm"
 upstream_lines = 298
 upstream_sha256 = "b865d4d1bad224f71f1128f990ff62c245393d66f6f236c98122d1da812386f6"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -30,7 +27,6 @@ upstream_path = "atm/preprocessor/src/create_tau100.f90"
 module = "atm"
 upstream_lines = 712
 upstream_sha256 = "f49eb8fe3636ee07879c517c9bc21caa15c3504f8b8c57363eaa123dfe7b6c2a"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -38,7 +34,6 @@ upstream_path = "atm/preprocessor/src/create_wd_tau25.f90"
 module = "atm"
 upstream_lines = 170
 upstream_sha256 = "721bd332995ca69712885e8d6e73739d180dc7ac7e02f0e563f6a7600a0f883b"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -46,7 +41,6 @@ upstream_path = "atm/preprocessor/src/nextgen.f90"
 module = "atm"
 upstream_lines = 191
 upstream_sha256 = "706ec25d298f6daa50a8f46a28c049720c485576ba15645a19b58232c796ca28"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -54,7 +48,6 @@ upstream_path = "atm/preprocessor/src/plot.f90"
 module = "atm"
 upstream_lines = 153
 upstream_sha256 = "9f357ba4c1b6954c9bab8fb90ee427ed42014920a19ccbacdc644003d01a8063"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -62,7 +55,6 @@ upstream_path = "atm/preprocessor/src/table_merge.f90"
 module = "atm"
 upstream_lines = 228
 upstream_sha256 = "599c28b21101f8016078b92330dcdea6963a20c0a156b403592954b903980bc4"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -70,7 +62,6 @@ upstream_path = "atm/preprocessor/src/tau100_Ts.dek"
 module = "atm"
 upstream_lines = 112
 upstream_sha256 = "fc49e4a056fb02f9551eb308dac857f7e9b0654317604408f8bb11ec15a37e04"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -78,10 +69,7 @@ upstream_path = "atm/private/atm_irradiated.f90"
 module = "atm"
 upstream_lines = 334
 upstream_sha256 = "e0ae9d8196a53a178bff0f1caa154537c75502e08153ae852a62f50bcbd57918"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-atm/src/irradiated.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv"]
-evidence_tests = ["crates/spyres-atm/tests/atm/mesa_26_4_1_oracles.rs"]
 notes = "All 2 irradiated-atmosphere routines ported faithfully in irradiated.rs and verified 0-ULP against libatm.a (dropping Teff which upstream also ignores beyond eval_Teff_g, removing invented finiteness/positivity guards, and checking only L, R, M <= 0 upfront; Closes #1159 for irradiated)."
 [files.routine_map]
 "eval_data" = "crates/spyres-atm/src/irradiated.rs::eval_irradiated+eval_irradiated_data"
@@ -92,10 +80,7 @@ upstream_path = "atm/private/atm_t_tau_relations.f90"
 module = "atm"
 upstream_lines = 367
 upstream_sha256 = "83be2dd60ef4a06e57a2f86cabb5b1d44bf01ee414feb8db43bd0c41276dd57a"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-atm/src/t_tau_relations.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv"]
-evidence_tests = ["crates/spyres-atm/tests/atm/mesa_26_4_1_oracles.rs"]
 notes = "All 11 T(tau) relation and dq/dtau routines ported cleanly in t_tau_relations.rs (UnknownId replaces mesa_error; Trampedach_solar stdout warning omitted) and verified 0-ULP across all relations and dq/dtau derivatives."
 [files.routine_map]
 "eval_Eddington" = "crates/spyres-atm/src/t_tau_relations.rs::eval_t_tau"
@@ -115,7 +100,6 @@ upstream_path = "atm/private/atm_t_tau_uniform.f90"
 module = "atm"
 upstream_lines = 702
 upstream_sha256 = "235432ea8971cc1fd6a380e729d25585e993738d7f153d63b6e83bd5f86963c5"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-atm/src/t_tau_uniform.rs", "crates/spyres-atm/src/dopri5_atm.rs", "crates/spyres-atm/src/utils.rs"]
 notes = "All 6 uniform-opacity T(tau) routines ported verbatim in t_tau_uniform.rs using dopri5_atm.rs (an adapter over the verbatim do_dopri5 of spyres-num); eval_data and eval_T_tau_uniform match upstream 0-ULP, and build_T_tau_uniform* implement build_t_tau_uniform + build_t_tau_uniform_with_kap (with kap_proc signature), remove invented upfront get_T_tau_base validation, and run online build_solout returning partial outward-in profiles on irtrn=-1 (#1274 irtrn=0 handled explicitly; Refs #1101, #1159)."
 [files.routine_map]
@@ -131,7 +115,6 @@ upstream_path = "atm/private/atm_t_tau_varying.f90"
 module = "atm"
 upstream_lines = 824
 upstream_sha256 = "b87a6638575b10f4316b38f63d177977c0652d3b66c51f27a1f888dd985ebad5"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-atm/src/t_tau_varying.rs", "crates/spyres-atm/src/dopri5_atm.rs", "crates/spyres-atm/src/utils.rs"]
 notes = "All 8 active routines ported verbatim in t_tau_varying.rs using dopri5_atm.rs (an adapter over the verbatim do_dopri5 of spyres-num) (eval_data_try::eval_solout is N/A with IOUT=0); removes upfront get_T_tau_base check, implements online build_solout returning partial outward-in profiles on irtrn=-1 (#1274), and preserves mod_dopri5.f step-halving on stage errors, NaN error rejection, and lout=0 stiffness monitoring (Refs #1101, #1159)."
 [files.routine_map]
@@ -149,10 +132,7 @@ upstream_path = "atm/private/atm_table.f90"
 module = "atm"
 upstream_lines = 447
 upstream_sha256 = "b4942b7a4139bd1e28d32b5b63b2a22f93d2943c7fa41f8af5337e99603f1e23"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-atm/src/table.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv"]
-evidence_tests = ["crates/spyres-atm/tests/atm/mesa_26_4_1_oracles.rs"]
 notes = "All 3 table-lookup routines ported faithfully in table.rs and verified 0-ULP across all 7 tables and blend edges (#1148 f_min_mesa corner blend matching atm_table.o:0x3c8; NaN logTeff pure_grey fallthrough; #169 / #1242 guards upstream bicub_db NaN segfault via get_table_values; Closes #1158)."
 [files.routine_map]
 "eval_table" = "crates/spyres-atm/src/table.rs::eval_table"
@@ -164,7 +144,6 @@ upstream_path = "atm/private/atm_utils.f90"
 module = "atm"
 upstream_lines = 207
 upstream_sha256 = "9832ae436836e08da1afa3bb9501f27746d243183bd42cdf6c857fc068a66bf6"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-atm/src/utils.rs", "crates/spyres-atm/src/table_parse.rs", "crates/spyres-atm/src/e2_data.rs"]
 notes = "All 5 active routines ported across utils.rs, table_parse.rs, and e2_data.rs (shutdown is N/A in port_status_na/atm.toml); eval_Teff_g, eval_Paczynski_gradr, and eval_E2 match upstream 0-ULP, and atm_utils_init + create_e2_interpolant construct the 571-point Steffen spline and initialize table_atm matching builtin tables bit-for-bit."
 [files.routine_map]
@@ -179,7 +158,6 @@ upstream_path = "atm/private/e2_pairs.dek"
 module = "atm"
 upstream_lines = 581
 upstream_sha256 = "0e2780b0c0c5544084c8e0f33e9b4e8859d409dbe1a4e7820dfca3113ea55100"
-status = "partial"
 spyres_files = ["crates/spyres-atm/src/e2_data.rs", "crates/spyres-atm/src/table_parse.rs", "crates/spyres-atm/data/atm_tables.bin"]
 notes = "All 571 E2 spline pairs transcribed verbatim in e2_data.rs and unpacked in atm_tables.bin; 0 routines, verified bit-for-bit against create_e2_interpolant and eval_E2 0-ULP oracles."
 
@@ -188,7 +166,6 @@ upstream_path = "atm/private/table_atm.f90"
 module = "atm"
 upstream_lines = 684
 upstream_sha256 = "674d7603fcb66327b13a1eae50cad1afef22a9b8d85a3c7d5bbb53e6c0f855e4"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-atm/src/table.rs", "crates/spyres-atm/src/table_parse.rs", "crates/spyres-atm/data/atm_tables.bin"]
 notes = "All 5 active routines ported across table.rs and table_parse.rs (table_atm_shutdown, free_table_summary, and get_table_values::failed are N/A; 0 unmapped, 0 partial); get_table_values and do_interp match upstream 0-ULP (#169 / #1242), and table_atm_init, load_table_summary, and load_atm_table parse upstream summary and .tbl ASCII files into bicubic splines matching atm_tables.bin bit-for-bit."
 [files.routine_map]
@@ -203,7 +180,6 @@ upstream_path = "atm/public/atm_def.f90"
 module = "atm"
 upstream_lines = 146
 upstream_sha256 = "aaf6a6bcc9eeb965db156d876815184168926bcbd3df78f4f79bbe37e3fad733"
-status = "partial"
 spyres_files = ["crates/spyres-atm/src/types.rs", "crates/spyres-atm/src/t_tau_relations.rs", "crates/spyres-atm/src/table.rs", "crates/spyres-atm/src/table_parse.rs"]
 notes = "Constants (ATM_T_TAU_*, ATM_TABLE_*, atm_* indices, num_results_for_build_atm=19) and callback traits ported across types.rs, t_tau_relations.rs, and table.rs; global ai_* pointer arrays and debugging flags omitted via LazyLock BuiltinAtmTables (0 routines)."
 
@@ -212,10 +188,7 @@ upstream_path = "atm/public/atm_lib.f90"
 module = "atm"
 upstream_lines = 93
 upstream_sha256 = "037dbd3857436d9d5249552154ac81251d61593836ff5e09153a27c85537a45e"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-atm/src/utils.rs", "crates/spyres-atm/src/lib.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv"]
-evidence_tests = ["crates/spyres-atm/tests/atm/mesa_26_4_1_oracles.rs"]
 notes = "All 3 utility functions (atm_Teff, atm_L, atm_black_body_T) ported faithfully in utils.rs and verified 0-ULP against libatm.a, plus star::atm_support enum dispatch wrappers in lib.rs; global init/shutdown and table summary globals omitted (star::inlist::populate default wiring lives in crates/spyres-star, outside spyres-atm scope; Refs #1159)."
 [files.routine_map]
 "atm_L" = "crates/spyres-atm/src/utils.rs::atm_l"

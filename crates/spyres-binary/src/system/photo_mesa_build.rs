@@ -258,7 +258,11 @@ impl BinarySystem {
             ignore_rlof_flag: [cur.ignore_rlof_flag, old.ignore_rlof_flag],
             model_twins_flag: [cur.model_twins_flag, old.model_twins_flag],
             dt_why_reason: [cur.dt_why_reason, old.dt_why_reason],
-            have_star: [self.point_mass_i != 1, self.point_mass_i != 2],
+            // `b% have_star_1/2` are set once from the job controls
+            // (`binary/private/run_binary_support.f90:152-160`) and keep
+            // their values after `set_point_mass_i` turns a star into a
+            // point mass.
+            have_star: [true, self.have_star_2()],
             ce_flag: [cur.ce_flag, old.ce_flag],
             ce_init: [cur.ce_init, old.ce_init],
             ce_nz: to_i32(ce.ce_nz, "CE_nz")?,
