@@ -83,7 +83,7 @@ def test_plan_builds_matrix_and_timeout_with_45_minute_headroom() -> None:
         ]
     }
     assert out["job_minutes"] == "95"
-    assert out["compare_artifacts"] == "false"
+    assert out["compare_artifacts"] == "true"
     assert out["artifacts_run_id"] == ""
 
 
@@ -128,12 +128,20 @@ def test_plan_allows_19800_seconds_within_the_355_minute_job_limit() -> None:
         {"RESPECT_INTERVALS": "yes"},
         {"RESPECT_INTERVALS": "true;rm"},
         {"COMPARE_ARTIFACTS": "yes"},
-        {"COMPARE_ARTIFACTS": "true"},
         {"COMPARE_ARTIFACTS": "true", "ARTIFACTS_RUN_ID": "12;rm"},
         {"COMPARE_ARTIFACTS": "true", "ARTIFACTS_RUN_ID": "0"},
         {"COMPARE_ARTIFACTS": "false", "ARTIFACTS_RUN_ID": "123"},
-        {"ARTIFACTS_RUN_ID": "123"},
         {"MODE": "trace", "COMPARE_ARTIFACTS": "true", "ARTIFACTS_RUN_ID": "1"},
+        {
+            "MODE": "compare",
+            "COMPARE_ARTIFACTS": "true",
+            "ARTIFACTS_RUN_ID": "1",
+        },
+        {
+            "MODE": "determinism",
+            "COMPARE_ARTIFACTS": "true",
+            "ARTIFACTS_RUN_ID": "1",
+        },
     ],
 )
 def test_plan_rejects_invalid_inputs(over: dict[str, str]) -> None:
@@ -141,15 +149,47 @@ def test_plan_rejects_invalid_inputs(over: dict[str, str]) -> None:
         cri.plan(_env(**over), REPO_ROOT)
 
 
-def test_plan_compare_artifacts_passes_the_mesa_artifacts_run() -> None:
-    out = cri.plan(
+def test_plan_compare_artifacts_supports_bundle_default_and_run_id_override(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Harness mode defaults to mesa_artifacts and allows run-id override."""
+    out_default = cri.plan(_env(COMPARE_ARTIFACTS="true"), REPO_ROOT)
+    assert out_default["compare_artifacts"] == "true"
+    assert out_default["artifacts_run_id"] == ""
+
+    out_override = cri.plan(
         _env(COMPARE_ARTIFACTS="true", ARTIFACTS_RUN_ID="48300000000"),
         REPO_ROOT,
     )
-    assert out["compare_artifacts"] == "true"
-    assert out["artifacts_run_id"] == "48300000000"
-    out = cri.plan(_env(COMPARE_ARTIFACTS="false"), REPO_ROOT)
-    assert out["compare_artifacts"] == "false"
+    assert out_override["compare_artifacts"] == "true"
+    assert out_override["artifacts_run_id"] == "48300000000"
+
+    out_off = cri.plan(_env(COMPARE_ARTIFACTS="false"), REPO_ROOT)
+    assert out_off["compare_artifacts"] == "false"
+    assert out_off["artifacts_run_id"] == ""
+
+    # Non-harness modes ignore the workflow default compare_artifacts=true.
+    for mode in ("trace", "compare", "determinism"):
+        out_mode = cri.plan(
+            _env(MODE=mode, COMPARE_ARTIFACTS="true"), REPO_ROOT
+        )
+        assert out_mode["compare_artifacts"] == "false"
+        assert out_mode["artifacts_run_id"] == ""
+
+    # Missing mesa_artifacts declaration fails closed without artifacts_run_id.
+    mini = tmp_path / "repo"
+    (mini / "benchmarks" / "history_harness").mkdir(parents=True)
+    (mini / "src" / "spyres" / "data").mkdir(parents=True)
+    (mini / "benchmarks" / "history_harness" / "case_manifest.toml").write_text(
+        '[[cases]]\nsuite = "star"\ncase = "1.3M_ms_high_Z"\n',
+        encoding="utf-8",
+    )
+    (mini / "src" / "spyres" / "data" / "bundles.toml").write_text(
+        '[[bundles]]\nname = "mesa_histories"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(cri.InputError, match="mesa_artifacts"):
+        cri.plan(_env(COMPARE_ARTIFACTS="true"), mini)
 
 
 @pytest.mark.parametrize("mode", ["trace", "harness", "compare"])

@@ -597,7 +597,9 @@ def _render_stage_step_section(
             f"{d.run} / {d.mesa if d.mesa is not None else '-'}"
             for d in r.stage_step_deltas
         )
-        warn = " (warning)" if r.verdict == "pass" else ""
+        warn = (
+            " (warning)" if r.verdict in ("pass", "pass (history only)") else ""
+        )
         lines.append(
             f"| `{r.suite}` | `{r.case}` | {r.verdict}{warn} | {stages} |"
         )

@@ -493,24 +493,74 @@ def _resolve_artifact_ref_roots(
     base_dir: pathlib.Path | None,
     artifacts_ref_dir: str | None,
 ) -> list[pathlib.Path]:
-    roots: list[pathlib.Path] = []
+    candidates: list[pathlib.Path] = []
     explicit = artifacts_ref_dir or os.environ.get("SPYRES_ARTIFACTS_DIR", "")
     if explicit.strip():
-        roots.append(pathlib.Path(explicit.strip()).expanduser())
+        candidates.append(pathlib.Path(explicit.strip()).expanduser())
     if base_dir is not None:
-        roots.append(base_dir)
-    roots.append(case_manifest.repo_root())
+        candidates.append(base_dir)
+    candidates.append(case_manifest.repo_root())
     try:
-        roots.append(fetch.resolve_mesa_histories_dir())
+        candidates.append(fetch.resolve_mesa_artifacts_dir())
     except FileNotFoundError:
         pass
-    roots.append(
+    try:
+        candidates.append(fetch.resolve_mesa_histories_dir())
+    except FileNotFoundError:
+        pass
+    candidates.append(
         case_manifest.repo_root()
         / "benchmarks"
         / "history_harness"
         / "reference_artifacts"
     )
+    roots: list[pathlib.Path] = []
+    seen: set[pathlib.Path] = set()
+    for cand in candidates:
+        resolved = cand.resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            roots.append(cand)
     return roots
+
+
+def _dir_has_artifact_references(root: pathlib.Path) -> bool:
+    if not root.is_dir():
+        return False
+    if (root / "PROVENANCE.json").is_file():
+        return True
+    if (root / "runs").is_dir():
+        return True
+    return any((root / suite).is_dir() for suite in case_manifest.VALID_SUITES)
+
+
+def _validate_artifact_ref_roots(
+    base_dir: pathlib.Path | None,
+    artifacts_ref_dir: str | None,
+) -> str:
+    """Return an error string if ``--compare-artifacts`` has no valid root."""
+    explicit = (
+        artifacts_ref_dir or os.environ.get("SPYRES_ARTIFACTS_DIR", "")
+    ).strip()
+    if explicit:
+        explicit_path = pathlib.Path(explicit).expanduser()
+        if not _dir_has_artifact_references(explicit_path):
+            return (
+                "--compare-artifacts: artifact reference directory "
+                f"{explicit_path} does not exist or contains no "
+                "PROVENANCE.json or reference suite directories"
+            )
+        return ""
+    if base_dir is not None and _dir_has_artifact_references(base_dir):
+        return ""
+    artifacts_dir = fetch.resolve_mesa_artifacts_dir()
+    if _dir_has_artifact_references(artifacts_dir):
+        return ""
+    return (
+        "--compare-artifacts: no artifact reference bundle found at "
+        f"{artifacts_dir} (set --artifacts-ref-dir / SPYRES_ARTIFACTS_DIR "
+        "or run 'spyres data fetch --bundle mesa_artifacts')"
+    )
 
 
 def _execute_one_entry(
@@ -963,6 +1013,11 @@ def harness_main(argv: list[str] | None = None) -> int:
             flush=True,
         )
     base_dir = pathlib.Path(ns.manifest).parent if ns.manifest else None
+    if ns.compare_artifacts:
+        art_err = _validate_artifact_ref_roots(base_dir, ns.artifacts_ref_dir)
+        if art_err:
+            print(art_err, file=sys.stderr)
+            return 1
 
     fig_links: dict[tuple[str, str], str] | None = None
     with contextlib.ExitStack() as stack:

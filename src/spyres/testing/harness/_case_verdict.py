@@ -354,6 +354,9 @@ def evaluate_case_record(
     the record.
     """
     gap = known_gaps.get(spec.key)
+    history_gap = (
+        None if (gap is not None and gap.gap_kind == "artifact") else gap
+    )
     gap_issue = gap.issue if gap is not None else ""
     gap_reason = gap.reason if gap is not None else ""
     base = case_manifest.repo_root() if root_dir is None else root_dir
@@ -711,9 +714,9 @@ def evaluate_case_record(
         if outcome.numerics_mode != "strict":
             pass
         elif verdict == "interim reference (within tol)":
-            is_stale_gap = gap is not None
+            is_stale_gap = history_gap is not None
         else:
-            is_undeclared = gap is None
+            is_undeclared = history_gap is None
     elif outcome.numerics_mode != "strict":
         # #143: non-strict runs can never pass and are recorded as
         # diagnostic.
@@ -740,8 +743,8 @@ def evaluate_case_record(
             elif spec.uses_library_extras or spec.extras_status == "unported":
                 # A case whose upstream extras logic is not executed did not
                 # run what upstream runs, so it cannot count as passing.
-                if gap is not None:
-                    verdict = f"declared gap ({gap.issue})"
+                if history_gap is not None:
+                    verdict = f"declared gap ({history_gap.issue})"
                 else:
                     verdict = "fail (undeclared)"
                     is_undeclared = True
@@ -751,8 +754,8 @@ def evaluate_case_record(
                 # pass.
                 if step_gate not in comp_err:
                     comp_err = "; ".join(filter(None, [comp_err, step_gate]))
-                if gap is not None:
-                    verdict = f"declared gap ({gap.issue})"
+                if history_gap is not None:
+                    verdict = f"declared gap ({history_gap.issue})"
                 else:
                     verdict = "fail (step count)"
                     is_undeclared = True
@@ -805,14 +808,16 @@ def evaluate_case_record(
                         comp_err = "; ".join(
                             filter(None, [comp_err, strict_step_diff])
                         )
-                    if gap is not None:
-                        verdict = f"declared gap ({gap.issue})"
+                    if history_gap is not None:
+                        verdict = f"declared gap ({history_gap.issue})"
                     else:
                         verdict = "fail (step count)"
                         is_undeclared = True
                 elif strict_identical and not has_missing_stage_logs:
-                    verdict = "pass"
-                    is_stale_gap = gap is not None
+                    verdict = (
+                        "pass" if enforce_artifacts else "pass (history only)"
+                    )
+                    is_stale_gap = history_gap is not None
                 elif full_io_error:
                     if full_comp is not None and full_comp.error:
                         err_s = _step_gate._sanitize_error_message(
@@ -838,8 +843,8 @@ def evaluate_case_record(
                         # pass).
                         verdict = "fail (missing stage_logs)"
                         is_undeclared = True
-                    elif gap is not None:
-                        verdict = f"declared gap ({gap.issue})"
+                    elif history_gap is not None:
+                        verdict = f"declared gap ({history_gap.issue})"
                     else:
                         verdict = "fail (undeclared)"
                         is_undeclared = True
@@ -868,8 +873,8 @@ def evaluate_case_record(
                                 None, [comp_err, artifact_comparison.message]
                             )
                         )
-                    if gap is not None:
-                        verdict = f"tolerance pass ({gap.issue})"
+                    if history_gap is not None:
+                        verdict = f"tolerance pass ({history_gap.issue})"
                         is_stale_gap = False
                     else:
                         verdict = "fail (not bit-identical)"
@@ -881,8 +886,8 @@ def evaluate_case_record(
                     comp_err = "; ".join(filter(None, [comp_err, err_s]))
             verdict = "fail (missing stage_logs)"
             is_undeclared = True
-        elif gap is not None:
-            verdict = f"declared gap ({gap.issue})"
+        elif history_gap is not None:
+            verdict = f"declared gap ({history_gap.issue})"
         elif outcome.status in ("timeout", "oom_killed"):
             # A run cut off by its time or memory budget is inconclusive: it
             # never counts as passing, and the baseline gate checks it as a
@@ -904,20 +909,53 @@ def evaluate_case_record(
             verdict = "fail (undeclared)"
             is_undeclared = True
 
-    if (
-        enforce_artifacts
-        and artifacts_comparison is not None
-        and not artifacts_comparison.ok
-    ):
-        art_err = artifacts_comparison.first_failure_summary()
-        if art_err and art_err not in comp_err:
-            comp_err = "; ".join(
-                filter(None, [comp_err, f"artifact: {art_err}"])
-            )
-        if verdict == "pass" or verdict.startswith("tolerance pass"):
-            verdict = "fail (artifact)"
-            is_undeclared = True
-            is_stale_gap = False
+    if enforce_artifacts:
+        if artifacts_comparison is None:
+            if verdict == "pass" or verdict.startswith("tolerance pass"):
+                comp_err = "; ".join(
+                    filter(
+                        None,
+                        [comp_err, "artifact: missing artifacts_comparison"],
+                    )
+                )
+                verdict = "fail (artifact)"
+                is_undeclared = True
+                is_stale_gap = False
+        else:
+            artifact_missing_ref = artifacts_comparison.status == "no_reference"
+            artifact_failed = (
+                not artifacts_comparison.ok
+            ) or artifact_missing_ref
+            if artifact_failed:
+                art_err = artifacts_comparison.first_failure_summary()
+                if not art_err and artifact_missing_ref:
+                    art_err = (
+                        "no reference artifacts "
+                        f"({artifacts_comparison.total_run_files} run files)"
+                    )
+                if art_err and art_err not in comp_err:
+                    comp_err = "; ".join(
+                        filter(None, [comp_err, f"artifact: {art_err}"])
+                    )
+                if verdict == "pass" or verdict.startswith("tolerance pass"):
+                    if gap is not None and gap.gap_kind == "artifact":
+                        verdict = f"declared gap ({gap.issue})"
+                        is_undeclared = False
+                        is_stale_gap = False
+                        gap_issue = gap.issue
+                        gap_reason = gap.reason
+                    else:
+                        verdict = "fail (artifact)"
+                        is_undeclared = True
+                        is_stale_gap = False
+            elif (
+                gap is not None
+                and gap.gap_kind == "artifact"
+                and (verdict == "pass" or verdict.startswith("tolerance pass"))
+            ):
+                is_stale_gap = True
+                gap_issue = gap.issue
+                gap_reason = gap.reason
 
     mesa_total_steps, mesa_total_retries = (
         _reference_paths.extract_reference_total_counts(

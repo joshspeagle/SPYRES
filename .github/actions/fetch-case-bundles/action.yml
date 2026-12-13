@@ -15,6 +15,13 @@ inputs:
   github-token:
     description: GitHub token used for release bundle downloads.
     required: true
+  include-artifacts:
+    description: >-
+      Also fetch the on-demand `mesa_artifacts` reference bundle into
+      `$RUNNER_TEMP/spyres-artifacts` and export `SPYRES_ARTIFACTS_DIR`
+      (#1735).
+    required: false
+    default: "false"
 
 runs:
   using: "composite"
@@ -25,19 +32,29 @@ runs:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
         HARNESS_ARGS: ${{ inputs.harness-args }}
+        INCLUDE_ARTIFACTS: ${{ inputs.include-artifacts }}
       run: |
         set -euo pipefail
         # shellcheck disable=SC2086
-        BUNDLES=$(spyres harness run $HARNESS_ARGS --list-bundles)
+        CASE_BUNDLES=$(spyres harness run $HARNESS_ARGS --list-bundles)
+        BUNDLES="$CASE_BUNDLES"
+        if [ "$INCLUDE_ARTIFACTS" = "true" ]; then
+          BUNDLES=$(printf '%s\n%s\n' "$BUNDLES" "mesa_artifacts" | awk 'NF' | sort -u)
+        fi
         if [ -z "$BUNDLES" ]; then
           echo "The selected cases need no on-demand data bundle."
           exit 0
         fi
         echo "On-demand bundles: $(echo $BUNDLES)"
         # Outside ~/.cache/spyres, which actions/cache saves under the
-        # repository's 10 GB cache limit (the master grid alone is 7.6 GB).
+        # repository's 10 GB cache limit (the master grid and mesa_artifacts
+        # are ~7.6-7.8 GB unpacked each).
         DEST="$RUNNER_TEMP/spyres-on-demand"
+        ARTIFACTS_DEST="$RUNNER_TEMP/spyres-artifacts"
         mkdir -p "$DEST"
+        if [ "$INCLUDE_ARTIFACTS" = "true" ]; then
+          mkdir -p "$ARTIFACTS_DEST"
+        fi
         # Peak disk use: every bundle unpacked, plus the largest archive,
         # which is deleted once it is unpacked, plus 2 GiB for the runs.
         # shellcheck disable=SC2086
@@ -57,12 +74,24 @@ runs:
         fi
         ARGS=()
         for b in $BUNDLES; do ARGS+=(--bundle "$b"); done
-        spyres data fetch "${ARGS[@]}" --dest "$DEST"
-        # The harness workers keep a variable that is already set
-        # (harness_runner._build_worker_env), so these take precedence.
-        ENV_LINES=$(python -c 'import sys; from spyres.data import fetch; print("\n".join(f"{k}={v}" for k, v in sorted(fetch.bundle_environment(sys.argv[1]).items())))' "$DEST")
-        if [ -z "$ENV_LINES" ]; then
-          echo "::error::the fetched bundles exported no environment variable"
-          exit 1
+        if [ "$INCLUDE_ARTIFACTS" = "true" ]; then
+          SPYRES_ARTIFACTS_DIR="$ARTIFACTS_DEST" \
+            spyres data fetch "${ARGS[@]}" --dest "$DEST"
+          if [ ! -f "$ARTIFACTS_DEST/PROVENANCE.json" ]; then
+            echo "::error::mesa_artifacts bundle missing PROVENANCE.json in $ARTIFACTS_DEST"
+            exit 1
+          fi
+          echo "SPYRES_ARTIFACTS_DIR=$ARTIFACTS_DEST" | tee -a "$GITHUB_ENV"
+        else
+          spyres data fetch "${ARGS[@]}" --dest "$DEST"
         fi
-        echo "$ENV_LINES" | tee -a "$GITHUB_ENV"
+        if [ -n "$CASE_BUNDLES" ]; then
+          # The harness workers keep a variable that is already set
+          # (harness_runner._build_worker_env), so these take precedence.
+          ENV_LINES=$(python -c 'import sys; from spyres.data import fetch; print("\n".join(f"{k}={v}" for k, v in sorted(fetch.bundle_environment(sys.argv[1]).items())))' "$DEST")
+          if [ -z "$ENV_LINES" ]; then
+            echo "::error::the fetched bundles exported no environment variable"
+            exit 1
+          fi
+          echo "$ENV_LINES" | tee -a "$GITHUB_ENV"
+        fi

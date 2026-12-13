@@ -10,7 +10,7 @@ from types import ModuleType
 
 import pytest
 
-from spyres.testing.compare import history_types
+from spyres.testing.compare import declared_artifacts, history_types
 from spyres.testing.compare.history import types as fhc_types
 from spyres.testing.harness import (
     _step_gate,
@@ -280,6 +280,20 @@ def test_merge_baseline_candidate_main_mixes_slim_and_full_rows(
             known_gap_reason="",
             comparison=_comp(diff_unused=0.0 if bit_identical else 1.0e-4),
             full_comparison=_full(case_name, bit_identical=bit_identical),
+            artifacts_comparison=declared_artifacts.CaseArtifactsComparison(
+                suite="star",
+                case=case_name,
+                status="ok",
+                byte_identical=True,
+                total_ref_files=1,
+                total_run_files=1,
+                identical_files=1,
+                differing_files=0,
+                missing_run_files=0,
+                extra_run_files=0,
+                covered_kinds=("profile",),
+                files=(),
+            ),
         )
 
     base_payload = report_json.build_deterministic_baseline_payload(

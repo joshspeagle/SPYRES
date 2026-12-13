@@ -145,6 +145,22 @@ test_only = true
 description = "Full MESA 26.4.1 reference histories, multi-part stage_logs (12 shared-LOGS star cases), full 53-column astero search tracks (5 cases, 22 tracks), declared artifacts, testhub.yml, sanitized input inlists, command.txt, and SHA-256 provenance for all 106 test-suite cases (SDK 26.6.1, gfortran 15.2.0)."
 
 [[bundles]]
+name = "mesa_artifacts"
+archive = "mesa-artifacts-v1.tar.zst"
+kind = "tar_zst"
+bundle_root = "mesa_artifacts"
+target_relpath = "."
+manifest_file = "bundle_hashes/mesa_artifacts.sha256.tsv"
+sentinel_relpaths = ["PROVENANCE.json", "SHA256SUMS.tsv", "runs/star/1.3M_ms_high_Z/artifacts_manifest.json", "runs/binary/double_bh/artifacts_manifest.json", "runs/astero/astero_gyre/artifacts_manifest.json"]
+archive_sha256 = "06ecdbfd8cad3af329b19b191b440a7a2dfc087165c13695835500d2b1708d07"
+archive_size_bytes = 1277510888
+unpacked_sha256 = ""
+unpacked_size_bytes = 7828255260
+test_only = true
+on_demand = true
+description = "MESA 26.4.1 declared non-history reference artifacts (#1024, #1735) for 105 of 106 test-suite cases (star/twin_studies pending recapture under #1024): 1,505 radial profiles/indexes, 1,324 binary restart photos, 218 .mod files, 160 extras outputs, 65 astero outputs, 1 RSP map, and per-case artifacts_manifest.json (3,380 members, SDK 26.6.1, gfortran 15.2.0). Opt-in; fetch with spyres data fetch --bundle mesa_artifacts."
+
+[[bundles]]
 name = "mesa_module_hex"
 archive = "mesa-module-hex-v1.tar.zst"
 kind = "tar_zst"

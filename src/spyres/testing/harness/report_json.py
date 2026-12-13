@@ -153,7 +153,8 @@ def summarize_records(
                 "passes_with_step_count_differences": [
                     f"{r.suite}/{r.case}"
                     for r in records
-                    if r.verdict == "pass" and r.step_count_differs
+                    if r.verdict in ("pass", "pass (history only)")
+                    and r.step_count_differs
                 ]
             }
             if any(r.stage_steps for r in records)

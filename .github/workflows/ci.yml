@@ -570,6 +570,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           harness-args: ${{ env.HARNESS_SELECT }}
+          include-artifacts: "true"
 
       # Persisted rate-table cache keyed on rates_data and the table source
       # (#1656): a warm runner skips most of the harness pre-warm.
@@ -583,6 +584,7 @@ jobs:
           # shellcheck disable=SC2086
           spyres harness run \
             $HARNESS_SELECT \
+            --compare-artifacts \
             --jobs 2 \
             --max-rss-gb 5.5 \
             --case-rss-ceilings \

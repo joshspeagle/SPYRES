@@ -190,7 +190,7 @@ def test_finished_run_with_matching_tracks_passes(
         for c in rec.component_comparisons.values()
     )
     assert not rec.has_component_error
-    assert rec.verdict == "pass"
+    assert rec.verdict == "pass (history only)"
 
 
 def test_whole_history_comparison_pairs_different_tracks(
@@ -295,7 +295,10 @@ def test_stored_track_rows_rebuild_the_same_verdict(
     manifest = case_manifest.HarnessManifest(
         mesa_release="26.4.1", zenodo_record="19722306", cases=(spec,)
     )
-    for n_run, verdict in ((3, "pass"), (2, "fail (undeclared)")):
+    for n_run, verdict in (
+        (3, "pass (history only)"),
+        (2, "fail (undeclared)"),
+    ):
         tracks = _run_tracks(tmp_path / str(n_run), n_run)
         rec = _evaluate(tmp_path, _outcome(tmp_path / str(n_run), tracks))
         row = report_json.record_to_dict(rec)
@@ -492,7 +495,7 @@ def test_v4_runs_astero_tracks_compare_full_53_col_layout(
         ),
         spec=spec,
     )
-    assert rec_ok.verdict == "pass"
+    assert rec_ok.verdict == "pass (history only)"
     assert rec_ok.bit_identical is True
     assert rec_ok.full_comparison is not None
     assert all(p.reference_kind == "full" for p in rec_ok.full_comparison.parts)
