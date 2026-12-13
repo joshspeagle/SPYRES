@@ -9,9 +9,11 @@
 //!    `acosh`, `atanh`, `cbrt`, `hypot`, and `mul_add`).
 //! 2. No `allow(...disallowed_methods...)` suppression exists anywhere under
 //!    `crates/` outside `spyres-math` and `spyres-crlibm-sys`.
-//! 3. `spyres-crlibm-sys` is the sole crate in `crates/` permitted to use
-//!    `unsafe`, enforces `unsafe_op_in_unsafe_fn = "deny"`, and no other crate
-//!    relaxes `unsafe_code = "forbid"`.
+//! 3. `spyres-crlibm-sys` is strictly a test-only C oracle (`[dev-dependencies]`
+//!    only, `unsafe_op_in_unsafe_fn = "deny"`), every runtime engine crate
+//!    enforces `unsafe_code = "forbid"`, zero runtime crates depend on
+//!    `spyres-crlibm-sys`, and zero runtime `src/` files call
+//!    `spyres_crlibm_sys::`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -169,6 +171,27 @@ fn test_no_disallowed_methods_suppression_outside_math_crates() {
     }
 }
 
+fn manifest_sections_with_dep(manifest: &str, dep_name: &str) -> Vec<String> {
+    let mut section = String::new();
+    let mut found = Vec::new();
+    for raw in manifest.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].trim().to_string();
+            continue;
+        }
+        if let Some((lhs, _)) = line.split_once('=') {
+            if lhs.trim() == dep_name {
+                found.push(section.clone());
+            }
+        }
+    }
+    found
+}
+
 #[test]
 fn test_spyres_crlibm_sys_is_sole_unsafe_crate_in_workspace() {
     let root = workspace_root();
@@ -181,6 +204,7 @@ fn test_spyres_crlibm_sys_is_sole_unsafe_crate_in_workspace() {
 
     let crates_root = root.join("crates");
     let mut seen_crlibm = false;
+    let mut seen_dev_dep_user = false;
     let mut on_disk_members = Vec::new();
 
     for entry in fs::read_dir(&crates_root).expect("crates directory") {
@@ -199,6 +223,18 @@ fn test_spyres_crlibm_sys_is_sole_unsafe_crate_in_workspace() {
         on_disk_members.push(format!("crates/{crate_name}"));
         let manifest =
             fs::read_to_string(&manifest_path).expect("read crate Cargo.toml");
+
+        for section in
+            manifest_sections_with_dep(&manifest, "spyres-crlibm-sys")
+        {
+            assert_eq!(
+                section, "dev-dependencies",
+                "{} lists `spyres-crlibm-sys` in non-dev section `[{section}]` \
+                 (must be strictly test-only `[dev-dependencies]`)",
+                manifest_path.display()
+            );
+            seen_dev_dep_user = true;
+        }
 
         if crate_name == "spyres-crlibm-sys" {
             seen_crlibm = true;
@@ -247,6 +283,10 @@ fn test_spyres_crlibm_sys_is_sole_unsafe_crate_in_workspace() {
         );
     }
     assert!(seen_crlibm, "spyres-crlibm-sys crate must exist");
+    assert!(
+        seen_dev_dep_user,
+        "spyres-crlibm-sys must remain wired as a `[dev-dependencies]` test oracle in spyres-math"
+    );
 }
 
 /// A test that switches the process-wide numerics mode must not share a test
@@ -301,10 +341,11 @@ fn test_numerics_mode_is_switched_only_in_dedicated_test_binaries() {
     );
 }
 
-/// Every strict-mode `crlibm` call goes through `src/crlibm.rs`, which gives a
-/// NaN created by `crlibm` the `x86_64` bits on every machine (`#165`).
+/// Zero runtime `src/` files call `spyres_crlibm_sys::`; the vendored C crate
+/// stays strictly confined to `spyres-crlibm-sys` itself and test-oracle code
+/// under `spyres-math/tests/` (`#165`).
 #[test]
-fn test_crlibm_is_called_only_through_the_x86_nan_wrappers() {
+fn test_no_runtime_src_calls_spyres_crlibm_sys() {
     let crates_root = workspace_root().join("crates");
     let mut files = Vec::new();
     collect_rs_files(&crates_root, &mut files);
@@ -316,8 +357,7 @@ fn test_crlibm_is_called_only_through_the_x86_nan_wrappers() {
             .to_string_lossy()
             .replace('\\', "/");
         if rel.starts_with("spyres-crlibm-sys/")
-            || rel == "spyres-math/src/crlibm.rs"
-            || rel == "spyres-math/tests/math/routing_governance.rs"
+            || rel.starts_with("spyres-math/tests/")
         {
             continue;
         }
@@ -331,7 +371,6 @@ fn test_crlibm_is_called_only_through_the_x86_nan_wrappers() {
     }
     assert!(
         offenders.is_empty(),
-        "direct `spyres_crlibm_sys` calls bypass the x86 NaN wrappers in \
-         spyres-math/src/crlibm.rs (#165): {offenders:?}"
+        "runtime or non-oracle source files must not call `spyres_crlibm_sys` (#165): {offenders:?}"
     );
 }

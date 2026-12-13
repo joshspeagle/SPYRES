@@ -8,6 +8,12 @@ module = "math"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-math/tests/math/crlibm_diff.rs"
+language = "rust"
+module = "math"
+kind = "invariant"
+
+[[tests]]
 path = "crates/spyres-math/tests/math/glibc_cpow_vectors.rs"
 language = "rust"
 module = "math"
@@ -115,6 +121,12 @@ kind = "invariant"
 [[tests]]
 path = "crates/spyres-math/tests/math/routing_governance.rs"
 language = "rust"
+module = "math"
+kind = "invariant"
+
+[[tests]]
+path = "tests/physics/test_crlibm_mpmath_oracle.py"
+language = "python"
 module = "math"
 kind = "invariant"
 
