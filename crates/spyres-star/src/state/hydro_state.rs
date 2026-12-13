@@ -17,6 +17,25 @@ use crate::state::star_ad::{StarAdExt, StarAdOrder1};
 /// (`star/private/struct_burn_mix.f90:313`).
 pub const PVSC_START_UNSET: f64 = -1.0e99;
 
+/// Signalling NaN filled into real arrays by `set_nan` when
+/// `fill_arrays_with_NaNs` is `.true.` (`utils/private/utils_nan_dp.f90:33`,
+/// `star/private/alloc.f90:1756, 1785`).
+pub(crate) const MESA_ALLOC_SNAN: f64 = f64::from_bits(0x7FF0_0000_0000_0001);
+
+fn alloc_report_zone_array(
+    nz: usize,
+    fill_arrays_with_nans: bool,
+    zero_when_allocate: bool,
+) -> Vec<f64> {
+    if fill_arrays_with_nans {
+        vec![MESA_ALLOC_SNAN; nz]
+    } else if zero_when_allocate {
+        vec![0.0; nz]
+    } else {
+        Vec::new()
+    }
+}
+
 const fn default_k_below_const_q() -> usize {
     1
 }
@@ -443,6 +462,30 @@ pub struct HydroAuxState {
     /// `None` before the first report, when upstream's `surface_h1` is unset.
     #[serde(default)]
     pub report_surface_h1: Option<f64>,
+    /// Central electron degeneracy stored by the last `do_report`
+    /// (`s% center_degeneracy = center_value(s, s% eta)`,
+    /// `star/private/report.f90:177`), read by `profile.f90:541`
+    /// (`center_eta`), `history.f90:2061` (`center_degeneracy`), and
+    /// `do_one_utils.f90:822` (`eta_center_limit`). `None` until the first
+    /// `do_report` (`#1727`).
+    #[serde(default)]
+    pub center_degeneracy: Option<f64>,
+    /// Per-zone Mach number `s% v_div_csound(1:nz) = v/s% csound_face(k)`
+    /// stored by the last `do_report` (`star/private/report.f90:301-323`),
+    /// read by `profile_getval.f90:981-984` and `add_to_map`
+    /// (`star/private/rsp.f90:546`). Empty until `do_report` unless
+    /// `fill_arrays_with_NaNs` (`alloc.f90:753, 1756`) or `zero_when_allocate`
+    /// (`alloc.f90:1758`) initializes it (`#1727`).
+    #[serde(default)]
+    pub v_div_csound: Vec<f64>,
+    /// Per-zone acoustic step `s% dr_div_csound(1:nz) = dr/s% csound(k)`
+    /// stored by the last `do_report` (`star/private/report.f90:286-299`),
+    /// read by `profile_getval.f90:671-682` (`acoustic_depth`,
+    /// `acoustic_radius`, `acoustic_r_div_R_phot`). Empty until `do_report`
+    /// unless `fill_arrays_with_NaNs` (`alloc.f90:761, 1756`) or
+    /// `zero_when_allocate` (`alloc.f90:1758`) initializes it (`#1727`).
+    #[serde(default)]
+    pub dr_div_csound: Vec<f64>,
     /// Start-of-step face pressure `Peos_face_start(k) = get_Peos_face_val(s,k)`
     /// in dyn cm^-2, stored by `save_start_values`
     /// (`star/private/struct_burn_mix.f90:300`).
@@ -1010,6 +1053,9 @@ impl HydroAuxState {
             k_const_mass: 0,
             eta_rti: vec![0.0; nz],
             report_surface_h1: None,
+            center_degeneracy: None,
+            v_div_csound: Vec::new(),
+            dr_div_csound: Vec::new(),
             peos_face_start: Vec::new(),
             etamid_rti: vec![0.0; nz],
             sig_rti: vec![0.0; nz],
@@ -1283,6 +1329,46 @@ impl HydroAuxState {
         self.xa_removed.resize(species, 0.0);
         self.mixing.resize(nz);
         self.rsp.resize(nz);
+    }
+
+    /// Initializes `v_div_csound` and `dr_div_csound` per `alloc.f90:753,
+    /// 761, 1466-1469, 1753-1759`.
+    pub(crate) fn init_report_zone_arrays(
+        &mut self,
+        nz: usize,
+        fill_arrays_with_nans: bool,
+        zero_when_allocate: bool,
+    ) {
+        self.v_div_csound = alloc_report_zone_array(
+            nz,
+            fill_arrays_with_nans,
+            zero_when_allocate,
+        );
+        self.dr_div_csound = alloc_report_zone_array(
+            nz,
+            fill_arrays_with_nans,
+            zero_when_allocate,
+        );
+    }
+
+    /// Grows `v_div_csound` and `dr_div_csound` on mesh expansion per
+    /// `do_reallocate` (`star/private/alloc.f90:1771-1794`), never zero-filling
+    /// when `zero_when_allocate` is false.
+    pub(crate) fn resize_report_zone_arrays(
+        &mut self,
+        nz: usize,
+        fill_arrays_with_nans: bool,
+        zero_when_allocate: bool,
+    ) {
+        for v in [&mut self.v_div_csound, &mut self.dr_div_csound] {
+            if fill_arrays_with_nans {
+                if nz > v.len() {
+                    v.resize(nz, MESA_ALLOC_SNAN);
+                }
+            } else if zero_when_allocate && nz > v.len() {
+                v.resize(nz, 0.0);
+            }
+        }
     }
 
     /// Snapshots start-of-step thermodynamic and turbulent velocity arrays.

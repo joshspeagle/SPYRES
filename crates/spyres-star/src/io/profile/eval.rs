@@ -97,6 +97,41 @@ fn face_interp_failed(column: &str, e: &GyreDataError) -> StarError {
     ))
 }
 
+/// Reads stored `s% v_div_csound(k)` (`star/private/report.f90:316`,
+/// `profile_getval.f90:981-984`), failing loudly with
+/// [`StarError::InvalidInput`] if unset (`Vec::new()`, shorter than `nz`, or
+/// `NaN` from `fill_arrays_with_NaNs` at `alloc.f90:753, 1756`).
+pub(crate) fn read_stored_v_div_csound(
+    model: &StarModel,
+    k: usize,
+) -> Result<f64, StarError> {
+    let vdc = &model.aux.v_div_csound;
+    if vdc.len() < model.nz {
+        return Err(StarError::InvalidInput(format!(
+            "v_div_csound unset (len {} for nz = {}; \
+             star/private/report.f90:316, profile_getval.f90:981-984)",
+            vdc.len(),
+            model.nz
+        )));
+    }
+    let val = vdc.get(k).copied().ok_or_else(|| {
+        StarError::InvalidInput(format!(
+            "v_div_csound[{k}] unset (len {} for nz = {}; \
+             star/private/report.f90:316, profile_getval.f90:981-984)",
+            vdc.len(),
+            model.nz
+        ))
+    })?;
+    if val.is_nan() {
+        return Err(StarError::InvalidInput(format!(
+            "v_div_csound[{k}] is unset NaN \
+             (star/private/alloc.f90:753, report.f90:316, \
+             profile_getval.f90:981-984)"
+        )));
+    }
+    Ok(val)
+}
+
 /// `s% extra_opacity_factor(k)`, which `set_micro_vars` fills with
 /// `s% opacity_factor` for every cell unless `use_other_opacity_factor`
 /// (`star/private/micro.f90:152-157`). SPYRES has no `other_opacity_factor`
@@ -289,19 +324,21 @@ impl ProfilePrefixCache {
             Vec::new()
         };
         let (acoustic_depth, acoustic_radius) = if need_ac {
-            let dr_cs: Vec<f64> = (0..nz)
-                .map(|j| {
-                    let dr = if j + 1 == nz {
-                        model.r[j] - model.r_center
-                    } else {
-                        model.r[j] - model.r[j + 1]
-                    };
-                    dr / model.csound[j]
-                })
-                .collect();
+            if model.aux.dr_div_csound.len() < nz {
+                return Err(unset_at(
+                    "dr_div_csound",
+                    model.aux.dr_div_csound.len(),
+                ));
+            }
+            let dr_cs = &model.aux.dr_div_csound[..nz];
+            for (j, &x) in dr_cs.iter().enumerate() {
+                if x.is_nan() {
+                    return Err(unset_at("dr_div_csound", j));
+                }
+            }
             let mut ad = Vec::with_capacity(nz);
             let mut acc_d = 0.0;
-            for &x in &dr_cs {
+            for &x in dr_cs {
                 ad.push(acc_d);
                 acc_d += x;
             }
@@ -915,7 +952,11 @@ pub(crate) fn eval_profile_scalar(
         } else {
             0.0
         }),
-        "v_div_csound" | "v_div_cs" => MesaCellValue::Float(v_k / cs_f),
+        // `val = s% v_div_csound(k)` (`star/private/profile_getval.f90:
+        // 981-984`), set by `do_report` (`star/private/report.f90:316`).
+        "v_div_csound" | "v_div_cs" => {
+            MesaCellValue::Float(read_stored_v_div_csound(model, k)?)
+        }
         "v_div_r" => {
             let vf = if model.controls.u_flag {
                 model.aux.u_face_ad[k].val

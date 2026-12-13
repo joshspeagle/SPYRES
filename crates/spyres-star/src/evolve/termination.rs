@@ -353,8 +353,14 @@ fn eval_check_limits_core(
 
     // `star/private/do_one_utils.f90:651`.
     let center_gamma = center_value(model, &model.gam)?;
-    // `star/private/report.f90:173-177, 188-190`.
-    let center_degeneracy = center_value(model, &model.eta)?;
+    // `star/private/report.f90:177`, read by `do_one_utils.f90:822`.
+    let center_degeneracy = model.aux.center_degeneracy.ok_or_else(|| {
+        StarError::InvalidInput(String::from(
+            "do_check_limits: `center_degeneracy` is unset; no do_report \
+             has populated s% center_degeneracy \
+             (star/private/report.f90:177, do_one_utils.f90:822)",
+        ))
+    })?;
     let center_ye = center_value(model, &model.ye)?;
     let log_center_temperature = center_value(model, &model.ln_t)? / LN10;
     let log_center_density = center_value(model, &model.lnd)? / LN10;

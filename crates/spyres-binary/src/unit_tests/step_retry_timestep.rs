@@ -24,6 +24,7 @@ fn test_eval_star_stopping_limits_propagates_redo_retry_terminate_and_err() {
         StarJobControls::default(),
     )
     .expect("1.5 Msun donor");
+    spyres_star::do_report_summaries(&mut donor).expect("do_report_summaries");
     spyres_star::io::report::set_phot_info(&mut donor);
     donor.dt = 1.0e3 * SECYER;
     donor.dt_next = donor.dt;
@@ -105,6 +106,7 @@ pub(crate) fn point_mass_test_system(max_tries: i64) -> BinarySystem {
         StarJobControls::default(),
     )
     .expect("1.0 Msun ZAMS");
+    spyres_star::do_report_summaries(&mut donor).expect("do_report_summaries");
     spyres_star::io::report::set_phot_info(&mut donor);
     let bctrl = BinaryInlistControls {
         m1_msun: 1.0,
@@ -212,6 +214,8 @@ fn test_850_1048_eval_star_stopping_limits_checks_star1_first_and_latches_logs()
         StarJobControls::default(),
     )
     .expect("ZAMS s2");
+    spyres_star::do_report_summaries(&mut s1).expect("do_report_summaries s1");
+    spyres_star::do_report_summaries(&mut s2).expect("do_report_summaries s2");
     set_phot_info(&mut s1);
     set_phot_info(&mut s2);
 

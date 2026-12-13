@@ -804,6 +804,13 @@ impl StarModel {
             .mixing
             .alpha_mlt
             .fill(model.controls.mixing_length_alpha);
+        // `fill_arrays_with_NaNs` is only supported at `.false.`
+        // (`inlist/inventory/star_controls.rs:62`).
+        model.aux.init_report_zone_arrays(
+            nz,
+            false,
+            model.controls.mix_wind.zero_when_allocate,
+        );
         // The case's `other_*` hooks are set on the star in `extras_controls`,
         // before any model is built or loaded
         // (`star/job/run_star_support.f90:429-459`).
