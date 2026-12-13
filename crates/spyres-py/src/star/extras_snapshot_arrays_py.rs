@@ -422,10 +422,33 @@ pub(crate) fn build_star_snapshot<'py>(
             d.set_item("surface_he4", y)?;
         }
     }
+    set_star_photo_xtra_arrays(py, &d, model)?;
     Ok(d)
 }
 
-/// Centre boundary, shock, `RTI` and EOS-limit scalars that a
+fn set_star_photo_xtra_arrays(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
+    model: &StarModel,
+) -> PyResult<()> {
+    if let Some(rp) = model.aux.restart_photo.as_ref() {
+        d.set_item("extra_iwork", PyList::new(py, &rp.extra_info.0)?)?;
+        d.set_item("extra_work", PyList::new(py, &rp.extra_info.1)?)?;
+        d.set_item("ixtra", PyList::new(py, &rp.ixtra)?)?;
+        d.set_item("xtra", PyList::new(py, &rp.xtra)?)?;
+        d.set_item("lxtra", PyList::new(py, &rp.lxtra)?)?;
+    } else {
+        let n = spyres_star::io::photo_mesa::STAR_NUM_XTRA_VALS;
+        d.set_item("extra_iwork", PyList::empty(py))?;
+        d.set_item("extra_work", PyList::empty(py))?;
+        d.set_item("ixtra", PyList::new(py, vec![0_i32; n])?)?;
+        d.set_item("xtra", PyList::new(py, vec![0.0_f64; n])?)?;
+        d.set_item("lxtra", PyList::new(py, vec![false; n])?)?;
+    }
+    Ok(())
+}
+
+/// Center boundary, shock, `RTI` and EOS-limit scalars that a
 /// `run_star_extras` reads from `star_info`: `s% v_center`, `s% R_center`,
 /// `s% center_R_lower_limit` (upstream default `-1`,
 /// `star/defaults/controls.defaults:1784`, when the inlist leaves it unset),

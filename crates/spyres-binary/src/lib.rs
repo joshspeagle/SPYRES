@@ -99,8 +99,9 @@ pub use physics::roche_deformation::{
 pub use step::e2e::{
     run_binary_test_suite_case, run_binary_test_suite_case_with_extras,
     run_binary_test_suite_case_with_logs,
-    run_binary_test_suite_case_with_options, BinaryCaseRunReport,
-    BinaryLogsOptions,
+    run_binary_test_suite_case_with_options,
+    run_binary_test_suite_photo_restart_with_extras, BinaryCaseRunReport,
+    BinaryLogsOptions, BinaryPhotoRestartReport,
 };
 pub use step::extras::{BinaryExtras, BinaryExtrasAction, DefaultBinaryExtras};
 pub use step::timestep::{
@@ -112,6 +113,10 @@ pub use system::edot::{
     eval_coupled_edot, eval_coupled_edot_breakdown, EdotBreakdown,
 };
 pub use system::jdot::{eval_gated_jdot, JdotBreakdown};
+pub use system::photo_mesa_build::{
+    BinaryPhotoHistory, BinaryStepValues, BinaryXtra,
+};
+pub use system::photos::{load_mesa_binary_photo, LoadedMesaBinaryPhoto};
 pub use system::rlof::{
     blend_explicit_mdot, eval_scheme_explicit_mdot,
     eval_scheme_explicit_mdot_with_steps, prepare_coupled_mdots,

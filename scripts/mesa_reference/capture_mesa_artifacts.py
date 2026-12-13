@@ -57,7 +57,10 @@ from spyres.testing.compare import declared_artifacts  # noqa: E402
 from spyres.testing.compare.history.types import (  # noqa: E402
     DEFAULT_IGNORED_HEADER_KEYS,
 )
-from spyres.testing.harness import regenerated_inputs  # noqa: E402
+from spyres.testing.harness import (  # noqa: E402
+    photo_restart,
+    regenerated_inputs,
+)
 
 _SKIP_PRE_TOP: frozenset[str] = frozenset(
     {"docs", "make", "src", ".mesa_temp_cache", "LOGS", "photos"}
@@ -136,6 +139,47 @@ def stage_logs_needed(work_case: pathlib.Path) -> bool:
         if "\t" in line
     ]
     return len(dirs) > 1 and len(set(dirs)) < len(dirs)
+
+
+def resolve_upstream_restart_photo(
+    suite: str,
+    case: str,
+    *,
+    mesa_dir: pathlib.Path,
+    work_case: pathlib.Path,
+) -> str | None:
+    """Resolve the photo upstream ``each_test_run`` restarts from.
+
+    Prefers an explicit ``restart_photo: <name>`` entry logged to
+    ``testhub.yml`` when present, otherwise follows
+    ``<mesa_dir>/<suite>/test_suite/do1_test_source`` and evaluates
+    ``antepenultimate_photo`` on the freshly written ``work_case/photos``
+    timestamps when the directive requests ``auto``.
+    """
+    testhub_path = work_case / "testhub.yml"
+    if testhub_path.is_file():
+        for raw_line in testhub_path.read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines():
+            key, sep, val = raw_line.partition(":")
+            if sep and key.strip() == "restart_photo":
+                name = val.strip()
+                return name or None
+
+    do1_path = mesa_dir / suite / "test_suite" / "do1_test_source"
+    if not do1_path.is_file():
+        return None
+    directives = photo_restart.parse_do1_test_source(
+        do1_path.read_text(encoding="utf-8", errors="replace")
+    )
+    directive = directives.get(case)
+    if directive is None or not directive.restarts:
+        return None
+    if directive.photo == "auto":
+        return photo_restart.antepenultimate_photo(
+            work_case / "photos", binary=(suite == "binary")
+        )
+    return directive.photo
 
 
 def _load_bmh(repo_root: pathlib.Path) -> Any:
@@ -511,6 +555,10 @@ def capture_one_case(
         collected[rel] = {"kind": kind, "bytes": len(raw), "sha256": sha}
         kind_counts[kind] += 1
 
+    upstream_restart_photo = resolve_upstream_restart_photo(
+        suite, case, mesa_dir=mesa_dir, work_case=work_case
+    )
+
     if rn_killed is not None:
         status = rn_killed
     elif rn_rc != 0:
@@ -531,6 +579,7 @@ def capture_one_case(
         "stage_steps": telem.get("stage_steps"),
         "stage_codes": telem.get("stage_codes"),
         "regenerated_inputs": [r.file for r in reference.regenerated],
+        "upstream_restart_photo": upstream_restart_photo,
         "threads": threads,
         "wall_sec": wall_sec,
         "peak_rss_mb": peak_rss_mb,

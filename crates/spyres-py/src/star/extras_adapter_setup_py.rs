@@ -154,6 +154,8 @@ pub struct PyStarExtrasAdapter {
     pub(super) has_extra_history_columns: bool,
     pub(super) has_extra_profile_columns: bool,
     pub(super) has_other_photo_write: bool,
+    pub(super) has_other_photo_read: bool,
+    pub(super) supports_photo_xtra: bool,
     pub(super) has_extra_iwork: bool,
     pub(super) has_extra_work: bool,
     pub(super) has_extra_history_header_items: bool,
@@ -212,6 +214,11 @@ impl PyStarExtrasAdapter {
             has_extra_history_columns: b.hasattr("extra_history_columns")?,
             has_extra_profile_columns: b.hasattr("extra_profile_columns")?,
             has_other_photo_write: b.hasattr("other_photo_write")?,
+            has_other_photo_read: b.hasattr("other_photo_read")?,
+            supports_photo_xtra: b
+                .getattr("supports_photo_xtra")
+                .and_then(|v| v.is_truthy())
+                .unwrap_or(false),
             has_extra_iwork: b.hasattr("extra_iwork")?,
             has_extra_work: b.hasattr("extra_work")?,
             has_extra_history_header_items: b
