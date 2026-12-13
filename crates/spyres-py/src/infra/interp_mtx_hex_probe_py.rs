@@ -16,7 +16,7 @@ use spyres_interp2d::exact::lib_api::{
     interp_mkbicub_sg, interp_mkbipm,
 };
 use spyres_math::{cos, exp, sin, with_numerics_mode, NumericsMode};
-use spyres_mtx::multiply_xa;
+use spyres_mtx::lapack::blas::dgemv;
 
 #[allow(clippy::excessive_precision)]
 const TEST_DATA_U: [f64; 100] = [
@@ -499,18 +499,31 @@ fn eval_interp_2d_sg_case(
     Ok(())
 }
 
-/// Evaluates `b = vec_x^T * A` via `spyres_mtx::multiply_xa` in `NumericsMode::Strict`.
+/// Evaluates `y = A * vec_x` via `spyres_mtx::lapack::blas::dgemv('N', ...)`
+/// in `NumericsMode::Strict` (`test_square.f90:72,88`).
 #[pyfunction]
-pub fn mtx_multiply_xa(
+pub fn mtx_dgemv(
     n: usize,
-    a_flat: Vec<f64>,
+    a_col_major: Vec<f64>,
     vec_x: Vec<f64>,
 ) -> PyResult<Vec<f64>> {
     with_numerics_mode(NumericsMode::Strict, || {
-        let mut out_b = vec![0.0_f64; n];
-        multiply_xa(n, &a_flat, &vec_x, &mut out_b)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(out_b)
+        let mut out_y = vec![0.0_f64; n];
+        dgemv(
+            b'N',
+            n,
+            n,
+            1.0_f64,
+            &a_col_major,
+            n,
+            &vec_x,
+            1,
+            0.0_f64,
+            &mut out_y,
+            1,
+        )
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(out_y)
     })
 }
 
@@ -546,7 +559,7 @@ pub fn interp_2d_test_suite_values() -> PyResult<Vec<f64>> {
 
 /// Registers `mtx` and `interp_1d`/`interp_2d` hex probe bindings on `spyres._rust`.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(mtx_multiply_xa, m)?)?;
+    m.add_function(wrap_pyfunction!(mtx_dgemv, m)?)?;
     m.add_function(wrap_pyfunction!(interp_1d_test_suite_values, m)?)?;
     m.add_function(wrap_pyfunction!(interp_2d_test_suite_values, m)?)?;
     Ok(())

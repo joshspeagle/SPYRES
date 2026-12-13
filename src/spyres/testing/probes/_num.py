@@ -16,7 +16,8 @@ def _probe_num(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
         "num",
         _rust.num_test_suite_values(),
         (
-            "All 570 num test_suite outputs (test_newton, test_support, "
-            "test_brent, test_integrate) at 0 ULP."
+            "All 570 num test_suite rows at 0 ULP (312 computed "
+            "solver/root/sort/integrate outputs, 58 binary_search/Brent "
+            "endpoint echoes/bounds, 200 upstream reference literals)."
         ),
     )

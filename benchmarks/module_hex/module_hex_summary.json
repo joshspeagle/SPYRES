@@ -5,8 +5,8 @@
   "total_exact_values_captured": 348321,
   "modules_with_executable_probes": 18,
   "modules_passing_0_ulp": 18,
-  "total_values_checked": 307037,
-  "total_values_0_ulp": 307037,
+  "total_values_checked": 307053,
+  "total_values_0_ulp": 307053,
   "modules": [
     {
       "module": "const",
@@ -50,7 +50,7 @@
       "zero_ulp_values": 22,
       "max_ulp": 0,
       "issue": null,
-      "notes": "All 22 tested test_square1/2/inv LU and dgemv entries at 0 ULP."
+      "notes": "All 22 test_square1/2/inv rows at 0 ULP (16 computed LU/dgemv outputs + 6 echoed RHS vector literals B1, B2)."
     },
     {
       "module": "auto_diff",
@@ -83,7 +83,7 @@
       "zero_ulp_values": 570,
       "max_ulp": 0,
       "issue": null,
-      "notes": "All 570 num test_suite outputs (test_newton, test_support, test_brent, test_integrate) at 0 ULP."
+      "notes": "All 570 num test_suite rows at 0 ULP (312 computed solver/root/sort/integrate outputs, 58 binary_search/Brent endpoint echoes/bounds, 200 upstream reference literals)."
     },
     {
       "module": "interp_1d",
@@ -177,12 +177,12 @@
       "module": "net",
       "status": "pass_0_ulp",
       "upstream_exact_values": 140,
-      "expected_outputs": 124,
-      "checked_values": 124,
-      "zero_ulp_values": 124,
+      "expected_outputs": 140,
+      "checked_values": 140,
+      "zero_ulp_values": 140,
       "max_ulp": 0,
       "issue": null,
-      "notes": "All 124/124 net_get + one-zone burn outputs at 0 ULP (max_ulp=0)."
+      "notes": "All 140/140 net TSV rows at 0 ULP (124 computed net_get + one-zone burn outputs + 14 upstream logT/logRho inputs + 2 burn threshold literals)."
     },
     {
       "module": "ionization",

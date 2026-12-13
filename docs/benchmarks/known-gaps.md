@@ -90,17 +90,17 @@ Every Rust `#[ignore]` and Python `xfail`/`skip` marker in the repository is tra
 
 ## Level-2 Module Hex Reference Gaps (`benchmarks/module_hex/`)
 
-- **Checked vs MESA `26.4.1` `raw_bits_hex`**: `307,037` / `307,037` outputs at `0 ULP` across `18` probed modules (`18` modules with every probed value at `0 ULP`; `348,321` total captured upstream values).
+- **Checked vs MESA `26.4.1` `raw_bits_hex`**: `307,053` / `307,053` outputs at `0 ULP` across `18` probed modules (`18` modules with every probed value at `0 ULP`; `348,321` total captured upstream values).
 
 | Module | Status | Checked / Expected | 0 ULP | Max ULP | Issue | Notes |
 | :--- | :--- | ---: | ---: | ---: | :--- | :--- |
 | `const` | `pass_0_ulp` | 23 / 23 | 23 | 0 | none | All 23 CGS constants of the Rust `spyres-const` crate. |
 | `utils` | `zero_values_in_mesa_reference` | 0 / 0 | 0 | 0 | none | Upstream utils/test emits zero floating-point values in exact_tested_values.tsv. |
 | `math` | `pass_0_ulp` | 99 / 99 | 99 | 0 | none | All 99 CRMATH evaluations (33 functions at x={0.1,0.2,0.4}) of math. |
-| `mtx` | `pass_0_ulp` | 22 / 22 | 22 | 0 | none | All 22 tested test_square1/2/inv LU and dgemv entries at 0 ULP. |
+| `mtx` | `pass_0_ulp` | 22 / 22 | 22 | 0 | none | All 22 test_square1/2/inv rows at 0 ULP (16 computed LU/dgemv outputs + 6 echoed RHS vector literals B1, B2). |
 | `auto_diff` | `pass_0_ulp` | 387 / 387 | 387 | 0 | none | All 387 auto_diff RHS outputs at 0 ULP (paired with 387 analytical LHS values across 774 TSV entries). |
 | `forum` | `zero_values_in_mesa_reference` | 0 / 0 | 0 | 0 | none | Upstream forum/test emits zero floating-point values in exact_tested_values.tsv. |
-| `num` | `pass_0_ulp` | 570 / 570 | 570 | 0 | none | All 570 num test_suite outputs (test_newton, test_support, test_brent, test_integrate) at 0 ULP. |
+| `num` | `pass_0_ulp` | 570 / 570 | 570 | 0 | none | All 570 num test_suite rows at 0 ULP (312 computed solver/root/sort/integrate outputs, 58 binary_search/Brent endpoint echoes/bounds, 200 upstream reference literals). |
 | `interp_1d` | `pass_0_ulp` | 234 / 234 | 234 | 0 | none | All 234 interp_1d f64/f32 test-suite outputs at 0 ULP. |
 | `interp_2d` | `pass_0_ulp` | 104 / 104 | 104 | 0 | none | All 104 interp_2d f64_arr/f64/f32 test outputs at 0 ULP. |
 | `chem` | `pass_0_ulp` | 1,102 / 1,102 | 1,102 | 0 | none | All 1,102 chem/test/src/test_chem.f90 outputs at 0 ULP (286 Lodders 2003 atom percents + 816 do_tests properties). |
@@ -109,7 +109,7 @@ Every Rust `#[ignore]` and Python `xfail`/`skip` marker in the repository is tra
 | `kap` | `pass_0_ulp` | 21 / 21 | 21 | 0 | none | All 21 gs98, CO-enhanced, and AESOPUS outputs at 0 ULP. |
 | `rates` | `pass_0_ulp` | 3,639 / 3,639 | 3,639 | 0 | none | 3,639/3,639 rates outputs at 0 ULP (all 2,763 raw rates, 12 screening, 2 weak_info, 846 weak, 4 Coulomb, 6 Suzuki/ecapture, pycno, r3, 4 rev_c1 test_rates). |
 | `neu` | `pass_0_ulp` | 300,000 / 300,000 | 300,000 | 0 | none | All 10,000 records (300,000 outputs) of neu at 0 ULP. |
-| `net` | `pass_0_ulp` | 124 / 124 | 124 | 0 | none | All 124/124 net_get + one-zone burn outputs at 0 ULP (max_ulp=0). |
+| `net` | `pass_0_ulp` | 140 / 140 | 140 | 0 | none | All 140/140 net TSV rows at 0 ULP (124 computed net_get + one-zone burn outputs + 14 upstream logT/logRho inputs + 2 burn threshold literals). |
 | `ionization` | `pass_0_ulp` | 31 / 31 | 31 | 0 | none | 28/28 eval_ionization channels at 0 ULP; 3 Fe56-in-He4 table offsets. |
 | `atm` | `pass_0_ulp` | 39 / 39 | 39 | 0 | none | All 39 computed atm outputs across 7 tables, 5 T(tau) varying, 2 T(tau) uniform, and irradiated atmospheres. |
 | `turb` | `pass_0_ulp` | 71 / 71 | 71 | 0 | none | All 71 test_turb.f90 MLT and TDC outputs at 0 ULP. |

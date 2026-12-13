@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Level-2 IEEE-754 module-hex parity tests for `spyres-net` against MESA
-//! `26.4.1` `net/test/test_output` (`exact_tested_values.tsv`, 116 `net_get`
-//! outputs across 7 networks + 8 one-zone burn outputs).
+//! `26.4.1` `net/test/test_output` (`exact_tested_values.tsv`, all 140 rows:
+//! 116 computed `net_get` outputs, 14 `logT`/`logRho` inputs, and 10
+//! one-zone burn outputs + threshold literals).
 
 #![forbid(unsafe_code)]
 #![allow(
@@ -50,16 +51,17 @@ fn signed_magnitude(bits: u64) -> i128 {
 
 fn ulp_distance(actual: f64, expected_bits: u64) -> u64 {
     let actual_bits = actual.to_bits();
+    if actual_bits == expected_bits {
+        return 0;
+    }
     if actual.is_nan() || f64::from_bits(expected_bits).is_nan() {
-        return if actual_bits == expected_bits {
-            0
-        } else {
-            u64::MAX
-        };
+        return u64::MAX;
     }
     let a = signed_magnitude(actual_bits);
     let b = signed_magnitude(expected_bits);
-    u64::try_from((a - b).unsigned_abs()).unwrap_or(u64::MAX)
+    u64::try_from((a - b).unsigned_abs())
+        .unwrap_or(u64::MAX)
+        .max(1)
 }
 
 fn parse_hex_bits(raw: &str) -> u64 {
@@ -250,6 +252,15 @@ fn build_test_composition(
     xin
 }
 
+struct NetHexBlock {
+    net_name: &'static str,
+    start: usize,
+    end: usize,
+    lt: f64,
+    lr: f64,
+    eta_override: Option<f64>,
+}
+
 #[test]
 fn mesa_26_4_1_net_module_hex_zero_ulp() {
     let Some(tsv_path) = resolve_module_hex_tsv() else {
@@ -265,14 +276,65 @@ fn mesa_26_4_1_net_module_hex_zero_ulp() {
         cat_map.insert(name, c - 1);
     }
 
-    let blocks: [(&str, usize, usize); 7] = [
-        ("basic.net", 0, 10),
-        ("o18_and_ne22.net", 10, 20),
-        ("pp_extras.net", 20, 30),
-        ("cno_extras.net", 30, 40),
-        ("approx21.net", 40, 84),
-        ("approx21_plus_co56.net", 84, 126),
-        ("approx21_cr60_plus_co56.net", 126, 130),
+    // Matching `mod_test_net.f90:41-42,74-75,126-127,135-136` and
+    // `test_net_do_one.f90:71-102`.
+    let blocks = [
+        NetHexBlock {
+            net_name: "basic.net",
+            start: 0,
+            end: 10,
+            lt: 7.833,
+            lr: 2.0,
+            eta_override: None,
+        },
+        NetHexBlock {
+            net_name: "o18_and_ne22.net",
+            start: 10,
+            end: 20,
+            lt: 7.833,
+            lr: 2.0,
+            eta_override: None,
+        },
+        NetHexBlock {
+            net_name: "pp_extras.net",
+            start: 20,
+            end: 30,
+            lt: 7.833,
+            lr: 2.0,
+            eta_override: None,
+        },
+        NetHexBlock {
+            net_name: "cno_extras.net",
+            start: 30,
+            end: 40,
+            lt: 7.833,
+            lr: 2.0,
+            eta_override: None,
+        },
+        NetHexBlock {
+            net_name: "approx21.net",
+            start: 40,
+            end: 84,
+            lt: 9.6,
+            lr: 6.0,
+            eta_override: None,
+        },
+        NetHexBlock {
+            net_name: "approx21_plus_co56.net",
+            start: 84,
+            end: 126,
+            lt: 9.6,
+            lr: 6.0,
+            eta_override: None,
+        },
+        NetHexBlock {
+            net_name: "approx21_cr60_plus_co56.net",
+            start: 126,
+            end: 130,
+            lt: 4.623_300_792_265_933_3,
+            lr: -10.746_410_107_891_649,
+            eta_override: Some(-22.590_260_158_215_202),
+        },
     ];
 
     with_numerics_mode(NumericsMode::Strict, || {
@@ -281,18 +343,17 @@ fn mesa_26_4_1_net_module_hex_zero_ulp() {
         let mut max_ulp = 0_u64;
         let mut failures: Vec<String> = Vec::new();
 
-        for (net_name, start, end) in blocks {
+        for b in blocks {
+            let (net_name, start, end, lt, lr, eta_override) =
+                (b.net_name, b.start, b.end, b.lt, b.lr, b.eta_override);
             let g = NetGeneralInfo::from_name(net_name)
                 .unwrap_or_else(|e| panic!("failed to load {net_name}: {e}"));
             let xin = build_test_composition(net_name, &g, cat);
             let comp = get_composition_info(cat, &g.chem_id, &xin, false)
                 .unwrap_or_else(|e| panic!("composition_info failed: {e}"));
 
-            let lt = rows[start].value;
-            let lr = rows[start + 1].value;
-            let (temp, rho, eta) = if net_name == "approx21_cr60_plus_co56.net"
-            {
-                (exp10(9.6), exp10(6.0), -22.590_260_158_215_202)
+            let (temp, rho, eta) = if let Some(eta_ov) = eta_override {
+                (exp10(9.6), exp10(6.0), eta_ov)
             } else {
                 (exp10(lt), exp10(lr), 0.0)
             };
@@ -337,7 +398,10 @@ fn mesa_26_4_1_net_module_hex_zero_ulp() {
                 }
             };
 
-            if net_name == "approx21_cr60_plus_co56.net" {
+            record("log temp", lt, &rows[start]);
+            record("log rho", lr, &rows[start + 1]);
+
+            if eta_override.is_some() {
                 for (row, rxn_name) in [
                     (&rows[start + 2], "rco56ec_to_fe56"),
                     (&rows[start + 3], "rni56ec_to_co56"),
@@ -381,7 +445,7 @@ fn mesa_26_4_1_net_module_hex_zero_ulp() {
         for line in &failures {
             eprintln!("{line}");
         }
-        assert_eq!(checked, 116, "expected 116 checked net_get hex values");
+        assert_eq!(checked, 130, "expected 130 checked net_get hex rows");
         assert_eq!(
             max_ulp, 0,
             "{zeros}/{checked} at 0 ULP (max_ulp={max_ulp})"
@@ -471,50 +535,24 @@ fn mesa_26_4_1_net_module_hex_burn_diagnostics() {
         .unwrap();
         let xsum2: f64 = out2.ending_x.iter().sum();
 
-        // All 8 one-zone burn outputs (Case 8a `burn_1_zone` and Case 8b
-        // `burn_1_zone_const_p`) match MESA `mod_one_zone_burn.f90` at 0 ULP.
-        let burn_checks: [(&str, f64, &HexRow, f64); 8] = [
-            (
-                "burn_1_zone c12",
-                out1.ending_x[idx("c12")],
-                &rows[131],
-                5.0e-11,
-            ),
-            (
-                "burn_1_zone he4",
-                out1.ending_x[idx("he4")],
-                &rows[132],
-                2.0e-9,
-            ),
-            ("burn_1_zone xsum", xsum1, &rows[133], 1.0e-14),
-            (
-                "burn_const_P o16",
-                out2.ending_x[idx("o16")],
-                &rows[135],
-                1.0e-13,
-            ),
-            (
-                "burn_const_P si28",
-                out2.ending_x[idx("si28")],
-                &rows[136],
-                1.0e-13,
-            ),
-            (
-                "burn_const_P s32",
-                out2.ending_x[idx("s32")],
-                &rows[137],
-                1.0e-12,
-            ),
-            (
-                "burn_const_P mg24",
-                out2.ending_x[idx("mg24")],
-                &rows[138],
-                1.0e-12,
-            ),
-            ("burn_const_P xsum", xsum2, &rows[139], 1.0e-15),
+        // All 10 one-zone burn rows (Case 8a `burn_1_zone` and Case 8b
+        // `burn_1_zone_const_p`, including the two `0.01`
+        // `min_for_show_peak_abundances` threshold literals from
+        // `mod_one_zone_burn.f90:622`) match MESA `26.4.1` bit for bit.
+        let burn_checks: [(&str, f64, &HexRow); 10] = [
+            ("burn_1_zone threshold", 0.01, &rows[130]),
+            ("burn_1_zone c12", out1.ending_x[idx("c12")], &rows[131]),
+            ("burn_1_zone he4", out1.ending_x[idx("he4")], &rows[132]),
+            ("burn_1_zone xsum", xsum1, &rows[133]),
+            ("burn_const_P threshold", 0.01, &rows[134]),
+            ("burn_const_P o16", out2.ending_x[idx("o16")], &rows[135]),
+            ("burn_const_P si28", out2.ending_x[idx("si28")], &rows[136]),
+            ("burn_const_P s32", out2.ending_x[idx("s32")], &rows[137]),
+            ("burn_const_P mg24", out2.ending_x[idx("mg24")], &rows[138]),
+            ("burn_const_P xsum", xsum2, &rows[139]),
         ];
 
-        for (label, got, row, _tol) in burn_checks {
+        for (label, got, row) in burn_checks {
             let ulp = ulp_distance(got, row.raw_bits);
             let rel = (got - row.value).abs() / row.value.abs();
             let got_bits = got.to_bits();

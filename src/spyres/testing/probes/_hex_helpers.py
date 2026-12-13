@@ -51,15 +51,18 @@ def _ulp_distance_ieee(
     frac_mask: int,
     is_nan: bool,
 ) -> int:
-    """Compute signed-magnitude ULP distance for IEEE-754 bit patterns."""
+    """Return 0 only for bit-identical IEEE-754 patterns, else >= 1 ULP."""
+    if act_bits == ref_bits:
+        return 0
     act_is_nan = (act_bits & exp_mask) == exp_mask and (act_bits & frac_mask)
     ref_is_nan = (ref_bits & exp_mask) == exp_mask and (ref_bits & frac_mask)
     if act_is_nan or ref_is_nan or is_nan:
-        return 0 if (act_is_nan and ref_is_nan) else (1 << sign_shift)
-    return abs(
+        return 1 << sign_shift
+    dist = abs(
         _to_signed_magnitude_bits(act_bits, sign_shift)
         - _to_signed_magnitude_bits(ref_bits, sign_shift)
     )
+    return max(1, dist)
 
 
 def ulp_distance(actual: float, ref_raw_bits_hex: str) -> int:

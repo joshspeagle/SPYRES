@@ -55,7 +55,7 @@ def _probe_neu(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
         for j in range(30):
             ref_hex.append(rows[base + j]["raw_bits_hex"])
     ref_bits = np.array([int(h, 16) for h in ref_hex], dtype=np.uint64)
-    diff_idx = np.flatnonzero((act_bits != ref_bits) | np.isnan(flat_act))
+    diff_idx = np.flatnonzero(act_bits != ref_bits)
     total = len(ref_hex)
     if diff_idx.size == 0:
         return (
@@ -392,31 +392,37 @@ def _net_test_composition(
 def _probe_net(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
     rows = _hex_helpers.load_tsv_rows(hex_root, "net")
     cat_map = {chem.category_name(c): c - 1 for c in range(1, 25)}
-    blocks: tuple[tuple[str, int, int], ...] = (
-        ("basic.net", 0, 10),
-        ("o18_and_ne22.net", 10, 20),
-        ("pp_extras.net", 20, 30),
-        ("cno_extras.net", 30, 40),
-        ("approx21.net", 40, 84),
-        ("approx21_plus_co56.net", 84, 126),
-        ("approx21_cr60_plus_co56.net", 126, 130),
+    blocks: tuple[tuple[str, int, int, float, float, float | None], ...] = (
+        ("basic.net", 0, 10, 7.833, 2.0, None),
+        ("o18_and_ne22.net", 10, 20, 7.833, 2.0, None),
+        ("pp_extras.net", 20, 30, 7.833, 2.0, None),
+        ("cno_extras.net", 30, 40, 7.833, 2.0, None),
+        ("approx21.net", 40, 84, 9.6, 6.0, None),
+        ("approx21_plus_co56.net", 84, 126, 9.6, 6.0, None),
+        (
+            "approx21_cr60_plus_co56.net",
+            126,
+            130,
+            4.6233007922659333,
+            -10.746410107891649,
+            -22.590260158215202,
+        ),
     )
-    ulps: list[int] = []
-    for net_name, start, end in blocks:
+    actual: list[float] = []
+    for net_name, start, end, lt, lr, eta_override in blocks:
         info = net.get_net_info(net_name)
         xin = _net_test_composition(net_name, info.iso_names)
         comp = chem.composition_info(list(info.chem_id), xin, backend="rust")
-        lt = _hex_helpers.raw_hex_to_float64(rows[start]["raw_bits_hex"])
-        lr = _hex_helpers.raw_hex_to_float64(rows[start + 1]["raw_bits_hex"])
-        if net_name == "approx21_cr60_plus_co56.net":
+        if eta_override is not None:
             # `test_net_do_one.f90:89-102` sets T,Rho from 9.6,6.0 first.
             temp = float(_rust.exp10(9.6))
             rho = float(_rust.exp10(6.0))
-            eta = -22.590260158215202
+            eta = eta_override
         else:
             temp = float(_rust.exp10(lt))
             rho = float(_rust.exp10(lr))
             eta = 0.0
+        actual.extend((lt, lr))
         out = _rust.net_eval(
             net_name,
             xin,
@@ -438,43 +444,24 @@ def _probe_net(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
         )
         eps_nuc, deps_dr, deps_dt = out[0], out[1], out[2]
         cats, rate_raw = out[8], out[10]
-        if net_name == "approx21_cr60_plus_co56.net":
+        if eta_override is not None:
             rxn_map = {name: j for j, name in enumerate(info.reaction_names)}
-            for off_idx, rxn_name in (
-                (start + 2, "rco56ec_to_fe56"),
-                (start + 3, "rni56ec_to_co56"),
-            ):
-                ulps.append(
-                    _hex_helpers.ulp_distance(
-                        float(rate_raw[rxn_map[rxn_name]]),
-                        rows[off_idx]["raw_bits_hex"],
-                    )
-                )
+            actual.append(float(rate_raw[rxn_map["rco56ec_to_fe56"]]))
+            actual.append(float(rate_raw[rxn_map["rni56ec_to_co56"]]))
             continue
-        vals = (
-            float(_rust.log10(eps_nuc)),
-            float(eps_nuc),
-            float(deps_dt * temp / eps_nuc),
-            float(deps_dr * rho / eps_nuc),
+        actual.extend(
+            (
+                float(_rust.log10(eps_nuc)),
+                float(eps_nuc),
+                float(deps_dt * temp / eps_nuc),
+                float(deps_dr * rho / eps_nuc),
+            )
         )
         ref_slice = rows[start + 2 : end]
-        for j in range(4):
-            ulps.append(
-                _hex_helpers.ulp_distance(vals[j], ref_slice[j]["raw_bits_hex"])
-            )
         for k in range(4, len(ref_slice), 2):
             cname = ref_slice[k]["label"].strip()
             cval = float(cats[cat_map[cname]])
-            ulps.append(
-                _hex_helpers.ulp_distance(
-                    float(_rust.log10(cval)), ref_slice[k]["raw_bits_hex"]
-                )
-            )
-            ulps.append(
-                _hex_helpers.ulp_distance(
-                    cval, ref_slice[k + 1]["raw_bits_hex"]
-                )
-            )
+            actual.extend((float(_rust.log10(cval)), cval))
     approx_info = net.get_net_info("approx21.net")
     iso_idx = {name: j for j, name in enumerate(approx_info.iso_names)}
     nspec = len(approx_info.iso_names)
@@ -502,10 +489,13 @@ def _probe_net(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
         1.0e-12,
     )
     end_small = np.asarray(out_small[0], dtype=np.float64)
-    burn_pairs: tuple[tuple[int, float], ...] = (
-        (131, float(end_small[iso_idx["c12"]])),
-        (132, float(end_small[iso_idx["he4"]])),
-        (133, float(np.sum(end_small))),
+    actual.extend(
+        (
+            0.01,
+            float(end_small[iso_idx["c12"]]),
+            float(end_small[iso_idx["he4"]]),
+            float(np.sum(end_small)),
+        )
     )
     x_cp = np.zeros(nspec, dtype=np.float64)
     x_cp[iso_idx["c12"]] = 0.37
@@ -530,25 +520,23 @@ def _probe_net(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
         -1.0e-10,
     )
     end_cp = np.asarray(out_cp[0], dtype=np.float64)
-    burn_pairs += (
-        (135, float(end_cp[iso_idx["o16"]])),
-        (136, float(end_cp[iso_idx["si28"]])),
-        (137, float(end_cp[iso_idx["s32"]])),
-        (138, float(end_cp[iso_idx["mg24"]])),
-        (139, float(np.sum(end_cp))),
-    )
-    for row_idx, got_val in burn_pairs:
-        ulps.append(
-            _hex_helpers.ulp_distance(got_val, rows[row_idx]["raw_bits_hex"])
-        )
-    checked, zeros, max_u = _hex_helpers._summarize_ulps(ulps)
-    return (
-        124,
-        checked,
-        zeros,
-        max_u,
+    actual.extend(
         (
-            f"All {zeros}/{checked} net_get + one-zone burn outputs at 0 ULP "
-            f"(max_ulp={max_u})."
+            0.01,
+            float(end_cp[iso_idx["o16"]]),
+            float(end_cp[iso_idx["si28"]]),
+            float(end_cp[iso_idx["s32"]]),
+            float(end_cp[iso_idx["mg24"]]),
+            float(np.sum(end_cp)),
+        )
+    )
+    return _hex_helpers.compare_hex_suite(
+        hex_root,
+        "net",
+        actual,
+        (
+            "All 140/140 net TSV rows at 0 ULP (124 computed net_get + "
+            "one-zone burn outputs + 14 upstream logT/logRho inputs + "
+            "2 burn threshold literals)."
         ),
     )

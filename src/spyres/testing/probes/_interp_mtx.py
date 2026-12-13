@@ -59,11 +59,9 @@ def _probe_mtx(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
         x_sol = _solve_dense_list(a_mat, b_vec)
         a_col_flat = [
             float(v)
-            for v in np.ascontiguousarray(
-                np.asarray(a_mat, dtype=np.float64).T.ravel()
-            )
+            for v in np.asfortranarray(a_mat, dtype=np.float64).ravel(order="F")
         ]
-        prod = _rust.mtx_multiply_xa(len(b_vec), a_col_flat, x_sol)
+        prod = _rust.mtx_dgemv(len(b_vec), a_col_flat, x_sol)
         actual.extend(b_vec)
         actual.extend(float(v) for v in prod)
 
@@ -71,7 +69,10 @@ def _probe_mtx(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
         hex_root,
         "mtx",
         actual,
-        "All 22 tested test_square1/2/inv LU and dgemv entries at 0 ULP.",
+        (
+            "All 22 test_square1/2/inv rows at 0 ULP (16 computed LU/dgemv "
+            "outputs + 6 echoed RHS vector literals B1, B2)."
+        ),
     )
 
 
