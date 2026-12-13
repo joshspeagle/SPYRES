@@ -323,9 +323,11 @@ impl BinarySystem {
             };
             s.aux.step_hist.timestep_hold =
                 i64::try_from(star_target + hold_span).unwrap_or(i64::MAX);
-            // `s% why_Tlim = Tlim_retry` (`evolve.f90:2275`), which the
-            // terminal summary of the finished step prints.
+            // `s% why_Tlim = Tlim_retry` (`star/private/evolve.f90:2269, 2275`),
+            // which the terminal summary of the finished step prints
+            // (`star/private/do_one_utils.f90:389`).
             s.why_tlim = spyres_star::TLIM_RETRY;
+            s.why_tlim_neg_x = false;
         };
         update_hold(&mut self.donor, star_target_mods[d_idx]);
         if let BinaryCompanion::Star(ref mut s2) = self.companion {
@@ -384,15 +386,27 @@ impl BinarySystem {
         acc_conv: Option<&StarStepConverged>,
         outer_retry: usize,
     ) {
-        let _ = star_finalize_terminated_step(
-            &mut self.donor,
-            donor_conv,
-            outer_retry,
-        );
+        // `binary/private/run_binary_support.f90:731-748`,
+        // `star/job/run_star_support.f90:781`: `terminate_normal_evolve_loop`
+        // calls `star_pick_next_timestep` for each active star whose
+        // `result_reason == result_reason_normal`.
+        if self.donor.aux.step_hist.result_reason
+            == spyres_star::state::aux_hooks::ResultReason::Normal
+        {
+            let _ = star_finalize_terminated_step(
+                &mut self.donor,
+                donor_conv,
+                outer_retry,
+            );
+        }
         if let (BinaryCompanion::Star(ref mut s2), Some(conv_a)) =
             (&mut self.companion, acc_conv)
         {
-            let _ = star_finalize_terminated_step(s2, conv_a, outer_retry);
+            if s2.aux.step_hist.result_reason
+                == spyres_star::state::aux_hooks::ResultReason::Normal
+            {
+                let _ = star_finalize_terminated_step(s2, conv_a, outer_retry);
+            }
         }
     }
 

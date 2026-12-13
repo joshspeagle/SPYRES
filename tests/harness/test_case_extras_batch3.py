@@ -907,6 +907,10 @@ def test_batch3_binary_jdot_ls_and_wind_fed_bhhmxb(
     assert wf.finish_step(sup_state) == "keep_going"
     wf.extras_binary_after_evolve({})
     assert wf.both_phases_tested is True
+    wf.set_binary_xtra([0] * 30, [0.0] * 30, [False, True] + [False] * 28)
+    assert wf.lx_tested_super_edd is False
+    assert wf.lx_tested_sub_edd is True
+    assert wf.binary_xtra() == ([], [], [(1, False), (2, True)])
 
     with pytest.raises(RuntimeError, match="above Eddington"):
         wf.finish_step(

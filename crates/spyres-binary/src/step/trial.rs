@@ -438,8 +438,8 @@ impl BinarySystem {
             StarStepConverged,
             Option<StarStepConverged>,
         ) = if evolve_accretor_first {
-            let conv_a = if let Some(saved) = skip_acc {
-                saved.conv
+            let acc_res = if let Some(saved) = skip_acc {
+                Ok(saved.conv)
             } else if let (Some(p1_a), BinaryCompanion::Star(ref mut s2)) =
                 (acc_part1.take(), &mut self.companion)
             {
@@ -462,14 +462,10 @@ impl BinarySystem {
                             donor_part1.restore_guards(&mut self.donor);
                             return Ok(SingleTrialOutcome::CutDt(conv.dt));
                         }
-                        conv
+                        Ok(conv)
                     }
                     Ok(StarStepAttemptOutcome::Retry { cause, .. }) => {
-                        donor_part1.restore_guards(&mut self.donor);
-                        return Ok(SingleTrialOutcome::StarSolverRetry {
-                            dt_used: dt_star_try,
-                            cause,
-                        });
+                        Err(cause)
                     }
                     Err(e) => {
                         donor_part1.restore_guards(&mut self.donor);
@@ -493,7 +489,10 @@ impl BinarySystem {
                     return Err(e);
                 }
             }
-            let conv_d =
+            // `binary/private/run_binary_support.f90:480-505`: the `part2`
+            // loop runs both stars and combines results via `worst_result`,
+            // never short-circuiting when pass 1 returns `retry`.
+            let donor_res =
                 match spyres_star::io::stepdump::with_star_id(donor_id, || {
                     finish_single_star_attempt_with_extras(
                         &mut self.donor,
@@ -504,20 +503,33 @@ impl BinarySystem {
                         extras,
                     )
                 })? {
-                    StarStepAttemptOutcome::Converged(conv) => conv,
-                    StarStepAttemptOutcome::Retry { cause, .. } => {
-                        return Ok(SingleTrialOutcome::StarSolverRetry {
-                            dt_used: conv_a.dt,
-                            cause,
-                        });
-                    }
+                    StarStepAttemptOutcome::Converged(conv) => Ok(conv),
+                    StarStepAttemptOutcome::Retry { cause, .. } => Err(cause),
                 };
+            let conv_a = match acc_res {
+                Ok(conv) => conv,
+                Err(cause) => {
+                    return Ok(SingleTrialOutcome::StarSolverRetry {
+                        dt_used: dt_star_try,
+                        cause,
+                    });
+                }
+            };
+            let conv_d = match donor_res {
+                Ok(conv) => conv,
+                Err(cause) => {
+                    return Ok(SingleTrialOutcome::StarSolverRetry {
+                        dt_used: conv_a.dt,
+                        cause,
+                    });
+                }
+            };
             if conv_d.dt < 0.999_999 * conv_a.dt {
                 return Ok(SingleTrialOutcome::CutDt(conv_d.dt));
             }
             (conv_d, Some(conv_a))
         } else {
-            let conv_d =
+            let donor_res =
                 match spyres_star::io::stepdump::with_star_id(donor_id, || {
                     finish_single_star_attempt_with_extras(
                         &mut self.donor,
@@ -528,17 +540,9 @@ impl BinarySystem {
                         extras,
                     )
                 }) {
-                    Ok(StarStepAttemptOutcome::Converged(conv)) => conv,
+                    Ok(StarStepAttemptOutcome::Converged(conv)) => Ok(conv),
                     Ok(StarStepAttemptOutcome::Retry { cause, .. }) => {
-                        if let (Some(p1_a), BinaryCompanion::Star(s2)) =
-                            (acc_part1.take(), &mut self.companion)
-                        {
-                            p1_a.restore_guards(s2);
-                        }
-                        return Ok(SingleTrialOutcome::StarSolverRetry {
-                            dt_used: dt_star_try,
-                            cause,
-                        });
+                        Err(cause)
                     }
                     Err(e) => {
                         if let (Some(p1_a), BinaryCompanion::Star(s2)) =
@@ -549,8 +553,10 @@ impl BinarySystem {
                         return Err(e);
                     }
                 };
-            let opt_acc = if let Some(saved) = skip_acc {
-                Some(saved.conv)
+            // `binary/private/run_binary_support.f90:480-505`: run pass 2 even
+            // when pass 1 returned `retry`, combining via `worst_result`.
+            let acc_res = if let Some(saved) = skip_acc {
+                Ok(Some(saved.conv))
             } else if let (Some(p1_a), BinaryCompanion::Star(ref mut s2)) =
                 (acc_part1.take(), &mut self.companion)
             {
@@ -577,21 +583,35 @@ impl BinarySystem {
                         )
                     },
                 )? {
-                    StarStepAttemptOutcome::Converged(conv) => {
-                        if conv.dt < 0.999_999 * conv_d.dt {
-                            return Ok(SingleTrialOutcome::CutDt(conv.dt));
-                        }
-                        Some(conv)
-                    }
-                    StarStepAttemptOutcome::Retry { cause, .. } => {
-                        return Ok(SingleTrialOutcome::StarSolverRetry {
-                            dt_used: conv_d.dt,
-                            cause,
-                        });
-                    }
+                    StarStepAttemptOutcome::Converged(conv) => Ok(Some(conv)),
+                    StarStepAttemptOutcome::Retry { cause, .. } => Err(cause),
                 }
             } else {
-                None
+                Ok(None)
+            };
+            let conv_d = match donor_res {
+                Ok(conv) => conv,
+                Err(cause) => {
+                    return Ok(SingleTrialOutcome::StarSolverRetry {
+                        dt_used: dt_star_try,
+                        cause,
+                    });
+                }
+            };
+            let opt_acc = match acc_res {
+                Ok(Some(conv)) => {
+                    if conv.dt < 0.999_999 * conv_d.dt {
+                        return Ok(SingleTrialOutcome::CutDt(conv.dt));
+                    }
+                    Some(conv)
+                }
+                Ok(None) => None,
+                Err(cause) => {
+                    return Ok(SingleTrialOutcome::StarSolverRetry {
+                        dt_used: conv_d.dt,
+                        cause,
+                    });
+                }
             };
             (conv_d, opt_acc)
         };
@@ -907,10 +927,11 @@ impl BinarySystem {
         }
 
         if self.last_termination_reason.is_none() {
-            // `binary_finish_step` (`binary/private/binary_evolve.f90:506, 530-531`)
-            // runs only when the step result is keep_going
+            // `binary_finish_step` (`binary/private/binary_evolve.f90:506,
+            // 530-531, 566-568`) runs only when the step result is keep_going
             // (`run_binary_support.f90:657`).
             self.env_old_by_star = self.env_by_star;
+            self.xtra_old = extras.binary_xtra();
             self.change_factor = update_change_factor_after_step(
                 self.doing_first_model_of_run,
                 self.change_factor,

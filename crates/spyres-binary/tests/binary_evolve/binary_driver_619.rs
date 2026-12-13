@@ -16,7 +16,7 @@ use spyres_binary::{
 use spyres_const::{MSUN, SECYER};
 use spyres_star::{
     do_adjust_mass_step, load_zams_model, InlistLoadOptions, StarControls,
-    StarError, StarJobControls, StarModel, TLIM_BINARY,
+    StarError, StarJobControls, StarModel, TLIM_BINARY, TLIM_RETRY,
 };
 
 struct TempDir619 {
@@ -147,9 +147,13 @@ fn test_dt_why_str_binary_and_star_why_tlim_on_set_star_timesteps() {
             self.seen_tlim.push(bin.donor.why_tlim);
             self.seen_neg_x.push(bin.donor.why_tlim_neg_x);
             if self.calls == 1 {
-                // Retry restores `pre_step_snap` (`why_tlim_neg_x = true`
-                // and uncapped `dt_next`); top-of-loop `set_star_timesteps`
-                // must re-apply `TLIM_BINARY` and clear `why_tlim_neg_x`.
+                // `star/private/evolve.f90:2257, 2275`,
+                // `star/private/evolve_support.f90:147-240`,
+                // `binary/private/binary_timestep.f90:80-83`: retry leaves
+                // `dt_next` already capped by try 1 (`dt_next == dt_min`), so
+                // `prepare_to_retry` sets `why_Tlim = Tlim_retry` and try 2's
+                // `set_star_timesteps` keeps `TLIM_RETRY` while refreshing
+                // `dt_why_str_binary` and keeping `why_tlim_neg_x = false`.
                 BinaryExtrasAction::Retry
             } else {
                 BinaryExtrasAction::KeepGoing
@@ -184,7 +188,7 @@ fn test_dt_why_str_binary_and_star_why_tlim_on_set_star_timesteps() {
         .expect("step succeeds after outer retry");
     assert_eq!(probe.calls, 2);
     assert_eq!(probe.seen_str, vec!["b_jorb", "b_jorb"]);
-    assert_eq!(probe.seen_tlim, vec![TLIM_BINARY, TLIM_BINARY]);
+    assert_eq!(probe.seen_tlim, vec![TLIM_BINARY, TLIM_RETRY]);
     assert_eq!(probe.seen_neg_x, vec![false, false]);
 }
 
