@@ -132,7 +132,7 @@ upstream_path = "star/private/solver_support.f90"
 routine = "edit_dlnR_dt_above_k_below_just_added"
 parent = ""
 category = "stub"
-reason = "dead/no-op placeholder assigning unused local lnR_start and returning immediately (solver_support.f90:1537-1545)."
+reason = "no-op: copies s% k_below_just_added into a local, returns when it is 1, and otherwise assigns the unused local lnR_start; nothing outside the routine changes (solver_support.f90:1537-1545)."
 
 [[na]]
 upstream_path = "star/private/solver_support.f90"

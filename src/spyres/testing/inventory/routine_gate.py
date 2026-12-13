@@ -112,6 +112,28 @@ def match_routines(key: str, routines: list[list[Any]]) -> list[list[Any]]:
     ]
 
 
+def canonical_routine_id(row: list[Any], all_rows: list[list[Any]]) -> str:
+    """Return an unambiguous ``routine_map`` key for one inventory routine.
+
+    The MESA gcov census keys routines as ``<file>:<this id>`` (`#1520`).
+
+    Args:
+        row: One routine row of the routine inventory
+            (``[name, kind, parent, first, last, ...]``).
+        all_rows: Every routine row of the same file.
+
+    Returns:
+        ``name`` or ``parent::name`` when that names exactly this routine,
+        otherwise the same followed by ``@<first line>``.
+    """
+    name = str(row[0])
+    parent = str(row[2])
+    base = f"{parent}::{name}" if parent else name
+    if name and len(match_routines(base, all_rows)) == 1:
+        return base
+    return f"{base}@{int(row[3])}"
+
+
 def structural_errors(
     manifest: port_manifest.PortManifest,
     inventory: dict[str, Any],

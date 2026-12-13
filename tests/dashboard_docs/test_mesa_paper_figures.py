@@ -116,35 +116,57 @@ def _write_minimal_coverage_tree(root: pathlib.Path) -> None:
         'archive_md5 = "0123456789abcdef0123456789abcdef"\n\n'
         '[[files]]\nupstream_path = "star/private/a.f90"\nmodule = "star"\n'
         'upstream_lines = 100\nupstream_sha256 = "' + "0" * 64 + '"\n'
-        'status = "absent"\n\n'
+        "\n"
         '[[files]]\nupstream_path = "star/private/b.f90"\nmodule = "star"\n'
         'upstream_lines = 50\nupstream_sha256 = "' + "1" * 64 + '"\n'
-        'status = "stub"\n\n'
+        "\n"
         '[[files]]\nupstream_path = "star/private/c.f90"\nmodule = "star"\n'
         'upstream_lines = 40\nupstream_sha256 = "' + "2" * 64 + '"\n'
-        'status = "partial"\n\n'
+        "\n"
         '[[files]]\nupstream_path = "star/private/d.f90"\nmodule = "star"\n'
         'upstream_lines = 30\nupstream_sha256 = "' + "3" * 64 + '"\n'
-        'status = "ported_unchecked"\n'
         'spyres_files = ["crates/spyres-star/src/d.rs"]\n'
         "[files.routine_map]\n"
         'sub_d = "crates/spyres-star/src/d.rs::sub_d"\n\n'
         '[[files]]\nupstream_path = "star/private/e.f90"\nmodule = "star"\n'
         'upstream_lines = 20\nupstream_sha256 = "' + "4" * 64 + '"\n'
-        'status = "kernel_reference_vectors"\n'
         'spyres_files = ["crates/spyres-star/src/e.rs"]\n'
-        'evidence_artifacts = ["art.txt"]\nevidence_tests = ["test_e.py"]\n'
         "[files.routine_map]\n"
         'sub_e = "crates/spyres-star/src/e.rs::sub_e"\n\n'
         '[[files]]\nupstream_path = "const/public/c.f90"\nmodule = "const"\n'
         'upstream_lines = 60\nupstream_sha256 = "' + "5" * 64 + '"\n'
-        'status = "case_level_evidence"\n'
         'spyres_files = ["crates/spyres-const/src/lib.rs"]\n'
-        'evidence_artifacts = ["art_c.txt"]\nevidence_tests = ["test_c.py"]\n'
-        'harness_cases = ["star/c1"]\n'
         '[files.routine_map]\nsub_c = "crates/spyres-const/src/lib.rs::c"\n',
         encoding="utf-8",
     )
+
+    # Routine inventory (#174): a.f90 has one unmapped routine of 10 own
+    # lines; d.f90 one routine of 20 own lines mapped in full to d.rs.
+    (dash_dir / "routine_inventory.json").write_text(
+        json.dumps(
+            {
+                "files": {
+                    "star/private/a.f90": {
+                        "lines": 100,
+                        "outside": 90,
+                        "routines": [["sub_a", "subroutine", "", 1, 10]],
+                    },
+                    "star/private/d.f90": {
+                        "lines": 30,
+                        "outside": 10,
+                        "routines": [["sub_d", "subroutine", "", 1, 20]],
+                    },
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (dash_dir / "test_taxonomy.toml").write_text(
+        "[metadata]\nschema_version = 1\n", encoding="utf-8"
+    )
+    star_src = root / "crates" / "spyres-star" / "src"
+    star_src.mkdir(parents=True, exist_ok=True)
+    (star_src / "d.rs").write_text("pub fn sub_d() {}\n", encoding="utf-8")
 
     audit_dir = root / "notes" / "audit"
     audit_dir.mkdir(parents=True, exist_ok=True)
@@ -265,7 +287,7 @@ def test_generated_known_gaps_and_coverage_map_pages_are_fresh() -> None:
 def test_coverage_map_column_sums_and_no_dashboard_json(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Verify `Absent+Stub+Partial+Ported(Unverified)+Verified == LOC`."""
+    """Module rows give routine-table lines, never hand-set statuses."""
     _write_minimal_coverage_tree(tmp_path)
     cov_mod = cast(
         _CoverageMapRenderer,
@@ -284,23 +306,18 @@ def test_coverage_map_column_sums_and_no_dashboard_json(
     checked_totals = 0
     for line in rendered.splitlines():
         if line.startswith(
-            ("| `star` |", "| `const` |", "| **Core", "| **All")
+            ("| `star` |", "| **Core", "| **In-Scope", "| **All")
         ):
             cols = [
                 c.replace("*", "").replace(",", "").strip()
                 for c in line.strip("|").split("|")
             ]
-            up_loc = int(cols[1])
-            absent = int(cols[2])
-            stub = int(cols[3])
-            partial = int(cols[4])
-            ported_unchecked = int(cols[5])
-            verified = int(cols[6])
-            assert (
-                absent + stub + partial + ported_unchecked + verified == up_loc
-            )
+            applicable, full, partial, exact = map(int, cols[2:6])
+            assert (applicable, full, partial, exact) == (30, 20, 0, 0)
+            assert cols[8:10] == ["66.7%", "0.0%"]
             checked_totals += 1
     assert checked_totals == 4
+    assert "Ported (Unchecked)" not in rendered
 
 
 def test_known_gaps_mutated_counts_and_within_tol_guard(

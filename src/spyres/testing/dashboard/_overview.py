@@ -14,6 +14,7 @@ import itertools
 from typing import Any, NamedTuple
 from urllib.parse import quote
 
+from spyres.testing.dashboard import _collect
 from spyres.testing.harness import case_manifest
 
 REPO_URL = "https://github.com/joshspeagle/SPYRES"
@@ -67,26 +68,23 @@ def _badge(label: str, message: str, color: str, link: str) -> str:
     return f"[![{label}: {message}]({url})]({link})"
 
 
-def _pct(part: int, whole: int) -> float:
-    return 100.0 * part / whole if whole else 0.0
-
-
 def _shares(row: dict[str, Any]) -> tuple[float, float, float]:
-    """Return (evidence, ported, in progress) as percentages of upstream.
+    """Return (exact oracle, full, started) as percentages.
 
-    `evidence` is lines with MESA `26.4.1` reference vectors or case-level
-    evidence; `ported` is all ported lines including those; `in progress`
-    adds lines whose file is partially ported or a stub.
+    All three are shares of the applicable routine lines of the routine
+    table (`_collect.add_shares`): `full` counts routines ported in full,
+    `exact oracle` the full routines an exact MESA oracle covers, and
+    `started` adds the partially ported routines.
     """
-    up = int(row["upstream_lines"])
-    evidence = int(row["mesa_checked_total"])
-    ported = int(row["ported_total"])
-    started = ported + int(row["partial"]) + int(row["stub"])
-    return _pct(evidence, up), _pct(ported, up), _pct(started, up)
+    return (
+        float(row["pct_oracle_exact"]),
+        float(row["pct_full"]),
+        float(row["pct_started"]),
+    )
 
 
 def _bar(row: dict[str, Any]) -> str:
-    """Twenty-cell bar: full block ported, shaded in progress, light absent."""
+    """Twenty-cell bar: full block ported, shaded partial, light absent."""
     _, ported, started = _shares(row)
     n_ported = round(ported / 100.0 * _BAR_WIDTH)
     n_started = max(round(started / 100.0 * _BAR_WIDTH), n_ported)
@@ -98,6 +96,8 @@ def _bar(row: dict[str, Any]) -> str:
 
 
 def _css_class(row: dict[str, Any]) -> str:
+    if int(row["lines_applicable"]) == 0:
+        return "na"
     _, ported, started = _shares(row)
     if ported >= 50.0:
         return "ported"
@@ -108,44 +108,38 @@ def _css_class(row: dict[str, Any]) -> str:
     return "absent"
 
 
-def _sum(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    keys = (
-        "upstream_lines",
-        "absent",
-        "stub",
-        "partial",
-        "ported_unchecked",
-        "ported_total",
-        "mesa_checked_total",
-    )
-    return {k: sum(int(r[k]) for r in rows) for k in keys}
-
-
 def _table_row(label: str, row: dict[str, Any]) -> str:
-    _, ported, started = _shares(row)
+    exact, ported, started = _shares(row)
+    applicable = int(row["routines_total"]) - int(row["routines_na"])
+    if applicable == 0:
+        return f"| {label} | `every routine N/A` | - | - | - | 0 / 0 / 0 | 0 |"
     return (
         f"| {label} | `{_bar(row)}` | {ported:.0f}% | {started:.0f}% | "
-        f"{int(row['upstream_lines']):,} |"
+        f"{exact:.0f}% | {int(row['routines_full']):,} / "
+        f"{int(row['routines_partial']):,} / {applicable:,} | "
+        f"{int(row['lines_applicable']):,} |"
     )
 
 
 def _mermaid_pie(total: dict[str, Any]) -> list[str]:
-    def k(key: str) -> str:
-        return f"{int(total[key]) / 1000.0:.1f}"
+    def k(num: int) -> str:
+        return f"{num / 1000.0:.1f}"
 
+    exact = int(total["lines_oracle_exact"])
+    full = int(total["lines_full"])
+    other = int(total["lines_unmapped"]) + int(total["lines_deferred_scope"])
     return [
         "```mermaid",
         "%%{init: {'themeVariables': {'pie1': '#1a7f37', 'pie2': '#7fc97f', "
         "'pie3': '#f2cc60', 'pie4': '#d0d7de', "
         "'pieSectionTextColor': '#000000', 'pieStrokeColor': '#57606a'}}}%%",
         "pie showData",
-        "    title Engine upstream lines by status (thousands)",
-        f'    "Ported, with MESA reference evidence" : '
-        f"{k('mesa_checked_total')}",
-        f'    "Ported, not yet checked against MESA" : {k("ported_unchecked")}',
-        f'    "In progress (file partly ported)" : '
-        f"{(int(total['partial']) + int(total['stub'])) / 1000.0:.1f}",
-        f'    "Not started" : {k("absent")}',
+        "    title Applicable routine lines in v0.1.0 scope (thousands)",
+        f'    "Full, with an exact MESA oracle" : {k(exact)}',
+        f'    "Full, no exact oracle yet" : {k(full - exact)}',
+        f'    "Partial (some branches unported)" : '
+        f"{k(int(total['lines_partial']))}",
+        f'    "Not mapped" : {k(other)}',
         "```",
     ]
 
@@ -169,10 +163,15 @@ def _mermaid_map(by_module: dict[str, dict[str, Any]]) -> list[str]:
         lines.append("        direction TB")
         for mod in modules:
             row = by_module[mod]
-            _, ported, started = _shares(row)
+            exact, ported, _ = _shares(row)
+            if int(row["routines_deferred_scope"]):
+                text = "deferred (#172)"
+            elif int(row["lines_applicable"]):
+                text = f"{ported:.0f}% full<br/>{exact:.0f}% exact oracle"
+            else:
+                text = "all N/A"
             lines.append(
-                f'        {mod}["<b>{mod}</b><br/>{ported:.0f}% ported<br/>'
-                f'{started:.0f}% started"]:::{_css_class(row)}'
+                f'        {mod}["<b>{mod}</b><br/>{text}"]:::{_css_class(row)}'
             )
         rows = [
             modules[i : i + _MAP_ROW] for i in range(0, len(modules), _MAP_ROW)
@@ -193,6 +192,7 @@ def _mermaid_map(by_module: dict[str, dict[str, Any]]) -> list[str]:
             "    classDef partial fill:#f2cc60,color:#000000,stroke:#57606a",
             "    classDef started fill:#fff8c5,color:#000000,stroke:#57606a",
             "    classDef absent fill:#d0d7de,color:#000000,stroke:#57606a",
+            "    classDef na fill:#ffffff,color:#57606a,stroke:#57606a",
             "```",
         ]
     )
@@ -227,7 +227,7 @@ def badge_specs(data: dict[str, Any], head: dict[str, Any]) -> list[BadgeSpec]:
     Returns:
         Badge specifications, one per headline metric.
     """
-    eng = head["engine_tot"]
+    scope = head["in_scope_tot"]
     hh = head["hh_tot"]
     cov = data["coverage"]
     rs_pct = float(cov["rust"]["overall"]["percent"])
@@ -236,10 +236,17 @@ def badge_specs(data: dict[str, Any], head: dict[str, Any]) -> list[BadgeSpec]:
     undeclared_color = "1a7f37" if hh["undeclared_failures"] == 0 else "cf222e"
     return [
         BadgeSpec(
-            "engine-ported",
-            "engine ported",
-            f"{eng['pct_ported']:.1f}%",
+            "routines-ported",
+            "routines ported",
+            f"{scope['pct_full']:.1f}%",
             "2da44e",
+            _DOCS_PAGE,
+        ),
+        BadgeSpec(
+            "exact-oracle",
+            "exact MESA oracle",
+            f"{scope['pct_oracle_exact']:.1f}%",
+            "1a7f37",
             _DOCS_PAGE,
         ),
         BadgeSpec(
@@ -326,17 +333,14 @@ def render_overview(data: dict[str, Any], head: dict[str, Any]) -> list[str]:
             f"{sorted(set(grouped) ^ set(by_module))}"
         )
 
+    scope = head["in_scope_tot"]
     eng = head["engine_tot"]
+    n_scope = head["n_in_scope_modules"]
     hh = head["hh_tot"]
     cov = data["coverage"]
     rs_pct = float(cov["rust"]["overall"]["percent"])
     py_pct = float(cov["python"]["overall"]["percent"])
-    engine_rows = [
-        by_module[m] for m in ("star_data", "star", "binary", "astero")
-    ]
-    engine_sum = _sum(engine_rows)
-    engine_ported = int(eng["ported_total"])
-    engine_up = int(eng["upstream_lines"])
+    n_applicable = int(scope["routines_total"]) - int(scope["routines_na"])
     n_prs = len(data["github"]["open_pull_requests"])
 
     badges = " ".join(
@@ -347,10 +351,22 @@ def render_overview(data: dict[str, Any], head: dict[str, Any]) -> list[str]:
     lines: list[str] = [
         badges,
         "",
-        f"**{eng['pct_ported']:.1f}% of the stellar-evolution engine is "
-        f"ported** ({engine_ported / 1000.0:.1f}k of "
-        f"{engine_up / 1000.0:.0f}k upstream MESA `26.4.1` lines in `star`, "
-        "`star_data`, `binary` and `astero`). Upstream test-suite cases "
+        f"**{scope['pct_full']:.1f}% of applicable upstream routine lines "
+        f"are ported in full** across the {n_scope} modules in `v0.1.0` "
+        "scope (every module but `stella`, deferred to after `v0.1.0`, "
+        f"[#172]({REPO_URL}/issues/172)): "
+        f"{int(scope['routines_full']):,} of {n_applicable:,} applicable "
+        f"routines full, {int(scope['routines_partial']):,} partial, and "
+        f"{int(scope['routines_oracle_exact']):,} "
+        f"({scope['pct_oracle_exact']:.1f}% of the lines) checked by an "
+        "exact MESA `26.4.1` oracle; "
+        f"{int(scope['routines_case_reached']):,} full routines "
+        f"({scope['pct_case_reached']:.1f}% of the lines) are case-reached "
+        "in the MESA census (MESA ran them in a case SPYRES reproduces bit "
+        "for bit, which does not show the Rust counterpart ran). The "
+        "stellar-evolution engine (`star`, "
+        f"`star_data`, `binary`, `astero`) is at {eng['pct_full']:.1f}% "
+        "full. Upstream test-suite cases "
         f"passing: **{hh['passing']} / {hh['total']}** "
         f"({hh.get('tolerance_pass', 0)} tolerance pass, "
         f"{hh.get('unmeasured_pre_strict', 0)} unmeasured pre-strict); "
@@ -358,29 +374,32 @@ def render_overview(data: dict[str, Any], head: dict[str, Any]) -> list[str]:
         f"and {hh['within_numeric_tol']} are within tolerance of the MESA "
         "history.",
         "",
-        *_mermaid_pie(engine_sum),
+        *_mermaid_pie(scope),
         "",
         "### Modules",
         "",
         *_mermaid_map(by_module),
         "",
-        "Colour: green = at least half ported; yellow = at least half "
-        "started; pale = started; grey = not started. An arrow runs from a "
-        "group to the group built on it. Percentages are shares of upstream "
-        "lines from the port manifest.",
+        "Colour: green = at least half full; yellow = at least half "
+        "started; pale = started; grey = not started; white = every "
+        "routine N/A. An arrow runs from a group to the group built on it. "
+        "Percentages are shares of applicable routine lines (own lines of "
+        "routines not declared N/A) from the "
+        "[routine table](routine-table.md).",
         "",
-        "| Module | Progress | Ported | Started | Upstream lines |",
-        "| :--- | :--- | ---: | ---: | ---: |",
+        "| Module | Progress | Full | Started | Exact oracle | "
+        "Routines full / partial / applicable | Applicable lines |",
+        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
     ]
     for title, modules in MODULE_GROUPS:
         group_rows = [by_module[m] for m in modules]
-        lines.append(_table_row(f"**{title}**", _sum(group_rows)))
+        lines.append(_table_row(f"**{title}**", _collect.sum_rows(group_rows)))
         lines.extend(_table_row(f"`{m}`", by_module[m]) for m in modules)
     lines.extend(
         [
             "",
-            "Bar: `█` ported, `▒` started (file partly ported), "
-            "`░` not started.",
+            "Bar: `█` full, `▒` partial (some branches unported), "
+            "`░` not mapped.",
             "",
             "### Upstream test-suite cases",
             "",
