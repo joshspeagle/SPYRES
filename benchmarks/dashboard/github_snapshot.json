@@ -405,63 +405,28 @@
   ],
   "open_pull_requests": [
     {
-      "number": 1585,
-      "title": "Train w3q: #1546 #1564 #1565",
+      "number": 1663,
+      "title": "Move the progress dashboard onto the routine table (#174, #1279)",
       "draft": false
     },
     {
-      "number": 1614,
-      "title": "Clear hydro_rotation partial maps and star step parity guards",
+      "number": 1665,
+      "title": "gyre: port the remaining GYRE LAPACK paths and sysmtx dump_ (P4 batch 4, #170, #1616)",
       "draft": false
     },
     {
-      "number": 1615,
-      "title": "Enforce strict NaN bit semantics outside spyres-star",
+      "number": 1667,
+      "title": "tooling(replay): bind energy-path and star_bcyclic routines (#1313)",
       "draft": false
     },
     {
-      "number": 1617,
-      "title": "star: port remaining winds/timestep/turb_info branches (P8 batch 1, #1616)",
+      "number": 1728,
+      "title": "star: photos write and read the step totals; photo mask covers every photo name (#1719)",
       "draft": false
     },
     {
-      "number": 1618,
-      "title": "star: port remaining adjust_mass/create_initial_model branches (P7 batch 1, #1616)",
-      "draft": false
-    },
-    {
-      "number": 1619,
-      "title": "star: port history/profile/pulse output routines (P6 batch 1, #1616)",
-      "draft": false
-    },
-    {
-      "number": 1620,
-      "title": "binary: complete every partially ported routine (P9, #1616)",
-      "draft": false
-    },
-    {
-      "number": 1622,
-      "title": "mtx/rates: complete mtx partial routines and LAPACK paths (P5 batch 1, #1616)",
-      "draft": false
-    },
-    {
-      "number": 1623,
-      "title": "gyre: complete 60 partial routines, ext oracle, HDF5 io (P4 batch 1, #1616)",
-      "draft": false
-    },
-    {
-      "number": 1624,
-      "title": "Train w3v: #1614 #1617",
-      "draft": false
-    },
-    {
-      "number": 1625,
-      "title": "harness: opt-in declared non-history artifact preservation and comparison (#1024)",
-      "draft": false
-    },
-    {
-      "number": 1626,
-      "title": "star: port mixing, RTI, brunt, neu and omega-mix branches (P8 batch 2, #1616)",
+      "number": 1729,
+      "title": "train: declared artifacts match MESA for counters, photo hooks, RSP and profile words (#1024)",
       "draft": false
     }
   ],
@@ -495,8 +460,8 @@
       "title": "[Deferred bug] RSP2 \"intentional fixes\" to upstream: verify each against 26.4.1, restore upstream behaviour, keep the fixes for later",
       "state": "open",
       "kind": "upstream-bug",
-      "parity_pending": true,
-      "needs_confirmation": true
+      "parity_pending": false,
+      "needs_confirmation": false
     },
     {
       "number": 181,
@@ -584,7 +549,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 197,
@@ -592,7 +557,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 198,
@@ -1099,19 +1064,11 @@
       "needs_confirmation": false
     },
     {
-      "number": 657,
-      "title": "[Deferred bug] takata reads unset yy points when iasn >= 2",
-      "state": "open",
-      "kind": "upstream-bug",
-      "parity_pending": true,
-      "needs_confirmation": false
-    },
-    {
       "number": 658,
       "title": "[Deferred bug] signew leaves its result unassigned on icry = -1, and callers use it",
       "state": "open",
       "kind": "upstream-bug",
-      "parity_pending": true,
+      "parity_pending": false,
       "needs_confirmation": false
     },
     {
@@ -1143,7 +1100,7 @@
       "title": "[Deferred bug] mtx 0-based sparse helpers mix index bases: row_sparse_0_based_to_dense and find_loc_in_column_0_based read out of bounds",
       "state": "open",
       "kind": "upstream-bug",
-      "parity_pending": true,
+      "parity_pending": false,
       "needs_confirmation": false
     },
     {
@@ -1167,7 +1124,7 @@
       "title": "[Deferred bug] bicub_db.f has implicit none commented out, so fvbicub_db's basis locals are single precision in a real(dp) interpolator",
       "state": "open",
       "kind": "upstream-bug",
-      "parity_pending": true,
+      "parity_pending": false,
       "needs_confirmation": false
     },
     {
@@ -1199,7 +1156,7 @@
       "title": "[Deferred bug] DGBSVX_banded_wrapper: lower-band fill loop indexes AB and pre_conditioner past matrix_size when n_lower_bands > 1",
       "state": "open",
       "kind": "upstream-bug",
-      "parity_pending": true,
+      "parity_pending": false,
       "needs_confirmation": false
     },
     {
@@ -1239,7 +1196,7 @@
       "title": "[Deferred bug] extra-inlist recursion resets the parent's remaining slots, so MESA skips later read_extra_* files (star_job_ctrls_io.f90:596-607)",
       "state": "open",
       "kind": "upstream-bug",
-      "parity_pending": true,
+      "parity_pending": false,
       "needs_confirmation": false
     },
     {
@@ -1263,7 +1220,7 @@
       "title": "[Deferred bug] astero: adipls_irotkr is overwritten by the ADIPLS parameter-file value (res_adipar reset)",
       "state": "open",
       "kind": "upstream-bug",
-      "parity_pending": true,
+      "parity_pending": false,
       "needs_confirmation": false
     },
     {
@@ -1304,7 +1261,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 826,
@@ -1312,7 +1269,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 827,
@@ -1320,7 +1277,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 835,
@@ -1328,7 +1285,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 842,
@@ -1360,7 +1317,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 900,
@@ -1368,7 +1325,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 903,
@@ -1376,7 +1333,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 904,
@@ -1384,7 +1341,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 905,
@@ -1392,7 +1349,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 906,
@@ -1400,7 +1357,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 907,
@@ -1408,7 +1365,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 909,
@@ -1416,7 +1373,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 910,
@@ -1424,7 +1381,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 911,
@@ -1432,7 +1389,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 912,
@@ -1440,7 +1397,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 913,
@@ -1456,7 +1413,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 918,
@@ -1472,7 +1429,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 920,
@@ -1480,7 +1437,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 921,
@@ -1496,7 +1453,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 923,
@@ -1504,7 +1461,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 928,
@@ -1512,7 +1469,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 929,
@@ -1520,7 +1477,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 930,
@@ -1528,7 +1485,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 931,
@@ -1536,14 +1493,14 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 941,
       "title": "[Deferred bug] `read_controls` discards the read's `ierr`: a missing controls inlist is silently ignored",
       "state": "open",
       "kind": "upstream-bug",
-      "parity_pending": true,
+      "parity_pending": false,
       "needs_confirmation": false
     },
     {
@@ -1568,7 +1525,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 953,
@@ -1576,14 +1533,14 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 991,
       "title": "[Deferred bug] RSP runs write epsnuc_M_* from burn_zone_mass that report.f90 never sets when rsp_flag is on",
       "state": "open",
       "kind": "upstream-bug",
-      "parity_pending": true,
+      "parity_pending": false,
       "needs_confirmation": false
     },
     {
@@ -2120,7 +2077,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 1386,
@@ -2199,8 +2156,8 @@
       "title": "[Deferred bug] ADIPLS takata reads yy at mesh points it did not set in this call",
       "state": "open",
       "kind": "upstream-bug",
-      "parity_pending": true,
-      "needs_confirmation": true
+      "parity_pending": false,
+      "needs_confirmation": false
     },
     {
       "number": 1399,
@@ -2296,7 +2253,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 1414,
@@ -2320,7 +2277,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 1420,
@@ -2343,7 +2300,7 @@
       "title": "[Deferred bug] ADIPLS sigsol adds gravpo's dsig after gravpo returns icry = -1 without setting it",
       "state": "open",
       "kind": "upstream-bug",
-      "parity_pending": true,
+      "parity_pending": false,
       "needs_confirmation": false
     },
     {
@@ -2424,7 +2381,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 1438,
@@ -2480,7 +2437,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 1445,
@@ -2496,7 +2453,7 @@
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
-      "needs_confirmation": true
+      "needs_confirmation": false
     },
     {
       "number": 1447,
@@ -2613,6 +2570,262 @@
     {
       "number": 1516,
       "title": "[Deferred bug] fixed_gradr_for_rest_of_solver_iters is read unset when stickiness comes from min_logT_for_make_gradr_sticky_in_solver_iters",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1654,
+      "title": "[Deferred bug] ADIPLS short-summary records write an unset 8th-byte word (word 7 of `ssummm` and `ssmmod`)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": true,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1656,
+      "title": "[Deferred bug] Trajectory depends on the rates cache: rate-table creation fills global reverse-rate caches that reorder later nets, and approx21 keeps its rate positions in module globals",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": true,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1668,
+      "title": "[Deferred bug] do_burn returns keep_going after a failed zone, with a thread-schedule-dependent set of burned zones",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1669,
+      "title": "[Deferred bug] do_remove_center_by_radius_cm discards its own range errors and silently removes nothing",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1671,
+      "title": "[Deferred bug] do_one_check_model: mod(model_number, priority_profile_interval) with priority_profile_interval = 0",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1672,
+      "title": "[Deferred bug] set_start_of_step_info reads T(nz) and r(1) when nz = 0",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1673,
+      "title": "[Deferred bug] Star photos write unset j_rot, D_ST_start and nu_ST_start when rotation is off",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1674,
+      "title": "[Deferred bug] alloc_colors_handle_using_inlist: colors_setup_hooks resets ierr after a failed colors_setup_tables",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1679,
+      "title": "[Deferred bug] use_other_split_burn without an installed other_split_burn reads undefined values (null procedure pointer, unset outputs)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1683,
+      "title": "[Deferred bug] solver diagnostics index arrays at 0 when every residual or correction is zero (sizequ dbg trace, sizeB show_stuff)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1687,
+      "title": "[Deferred bug] fraction_of_op_mono overwrites the 'mombarg' atmosphere beta = 0 with an unset auto_diff value",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1689,
+      "title": "[Deferred bug] timestep.f90 report_dt_hard_limit_retries writes pass REALs to integer descriptors and an array to a30",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1690,
+      "title": "[Deferred bug] ADIPLS srdist congruent mesh (icnmsh = 1) interpolates on never-set kinter, ninter and nnew",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1691,
+      "title": "[Deferred bug] ADIPLS srdist reads xn(ni1) with ni1 never assigned when a point is added at a convection-zone boundary",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1692,
+      "title": "[Deferred bug] ADIPLS srdist reads ndisc, which only icase >= 20 sets",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1693,
+      "title": "[Deferred bug] ADIPLS standalone redistrb.c.d.x is linked without blstio, so common/cstdio is never set and the program stops at its first read",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1695,
+      "title": "[Deferred bug] do_solver_converge passes an unset logical `report` to do_solver",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1697,
+      "title": "[Deferred bug] remove_initial_surface_by_v_surf_* write a real through an i12 edit descriptor",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1698,
+      "title": "[Deferred bug] cell_start_specific_PE_qp reads mass_correction_start, which is never assigned",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1700,
+      "title": "[Deferred bug] do1_net: save_rates resets ierr and masks a failed net_get",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1701,
+      "title": "[Deferred bug] net.f90 show_stuff: real rate factor under an integer edit, and unassociated rate_raw",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1702,
+      "title": "[Deferred bug] rsp_do1_eos_and_kap: no range check on k",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1703,
+      "title": "[Deferred bug] get_surf_PT fixed_Teff/fixed_Tsurf store a pressure in lnP_surf",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1704,
+      "title": "[Deferred bug] alloc.f90 leaves new and resized star_info arrays uninitialized; SPYRES zero-fills them",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1705,
+      "title": "[Deferred bug] result_reason starts at 0, outside result_reason_str, and after_evolve_loop can index it before any step",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1706,
+      "title": "[Deferred bug] rsp_photo_out writes and rsp_photo_in reads one cell past NZN from unset memory",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1707,
+      "title": "[Deferred bug] use_other_astero_freq_corr with the default hook reuses the previous sample's frequency correction",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1710,
+      "title": "[Deferred bug] weaklib_blend_hi_Z is written through a real edit descriptor (gfortran runtime stop)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1711,
+      "title": "[Deferred bug] use_other_e2 is defaulted but missing from the binary_controls namelist and never stored",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1712,
+      "title": "[Deferred bug] use_other_remove_surface arm ignores ierr from the surface cut and do_remove_surface",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1713,
+      "title": "[Deferred bug] solver_test_{eos,kap,net}_partials flags are shared module variables across OpenMP cell loops",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1717,
+      "title": "[Deferred bug] set_net leaves xa, xa_start and xa_old in the old net's layout until do_composition_fixup maps them",
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
@@ -4890,7 +5103,7 @@
     {
       "number": 1058,
       "title": "[Parity] astero: uninitialized module surf_coefs read before first get_freq_corr (measured 0.0 emulation)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: astero",
         "parity-pending"
@@ -5259,7 +5472,7 @@
     {
       "number": 1157,
       "title": "[Parity] colors: grid search endpoints, is_dummy_axis 1e-30 tolerance, NaN clamps in trilinear/radius, remove_dat trimming, and strict inlist validation",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug",
@@ -5669,7 +5882,7 @@
     {
       "number": 1482,
       "title": "[Parity] Star: retry_limit exhausted with a normal result_reason (R_center < 0, implicit-wind retry) does not run the normal terminate from the failed try",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -5686,6 +5899,104 @@
       "title": "[Parity] star VarLayout orders (i_w, i_hp) before i_alpha_rti vs MESA alloc.f90 (i_alpha_RTI, i_w, i_Hp)",
       "state": "open",
       "labels": []
+    },
+    {
+      "number": 1675,
+      "title": "[Parity] star/twin_studies from an empty rates cache: SPYRES cold run stays on the warm trajectory, MESA departs (#1656)",
+      "state": "open",
+      "labels": [
+        "area: microphysics",
+        "task"
+      ]
+    },
+    {
+      "number": 1677,
+      "title": "[Parity] colors: remove the built-in filter, atmosphere and Vega fallbacks when a data path does not resolve (#147)",
+      "state": "open",
+      "labels": [
+        "area: microphysics",
+        "bug"
+      ]
+    },
+    {
+      "number": 1688,
+      "title": "[Parity] run_star_extras hooks are installed after model creation; upstream runs extras_controls before it",
+      "state": "open",
+      "labels": []
+    },
+    {
+      "number": 1714,
+      "title": "[Parity] star/tzo loses bit-identity in part 3 at model 126 (mass_conv_core) on main",
+      "state": "closed",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1716,
+      "title": "[Parity] RSP routes skip do_star_job_controls_after (apply_rsp_job_overrides)",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "task"
+      ]
+    },
+    {
+      "number": 1719,
+      "title": "[Parity] Photos write zero step attempt, retry, redo and finished totals",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1720,
+      "title": "[Parity] Photos count fewer set_vars skips and calls than MESA",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1723,
+      "title": "[Parity] RSP photos: energy integrals, recent_log_header, mlt_vc and ST words differ",
+      "state": "open",
+      "labels": [
+        "area: pulsation",
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1724,
+      "title": "[Parity] Photo model_number_of_history_values differs in five cases",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1725,
+      "title": "[Parity] star/high_rot_darkening photos differ in xh while the history matches",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1727,
+      "title": "[Parity] Terminal log and RSP profile text outputs differ in three cases",
+      "state": "open",
+      "labels": [
+        "area: binary",
+        "area: star",
+        "bug"
+      ]
     }
   ],
   "known_gaps_issues": [
@@ -5695,23 +6006,8 @@
       "state": "open"
     },
     {
-      "number": 154,
-      "title": "[Audit C3] Relaxation machinery and initial-model construction (`relax.f90`, `create_initial_model.f90`, `init_model.f90`)",
-      "state": "open"
-    },
-    {
-      "number": 160,
-      "title": "[Audit C9] Binary step structure, orbital integrator and implicit mass transfer",
-      "state": "open"
-    },
-    {
       "number": 161,
       "title": "[Audit C10] Microphysics control coverage and gaps (EOS, opacity, nets and rates, atmospheres, neutrinos)",
-      "state": "open"
-    },
-    {
-      "number": 162,
-      "title": "[Audit C11] Pulsation, asteroseismology and optimizers",
       "state": "open"
     },
     {
@@ -5740,18 +6036,13 @@
       "state": "open"
     },
     {
-      "number": 680,
-      "title": "[Deferred bug] bicub_db.f has implicit none commented out, so fvbicub_db's basis locals are single precision in a real(dp) interpolator",
-      "state": "open"
-    },
-    {
       "number": 1410,
       "title": "[Deferred bug] interp_2d evbicub, herm2ev and interp_evbicub pass unset cell hints i, j to herm2xy",
       "state": "open"
     },
     {
-      "number": 1621,
-      "title": "mtx bcyclic zero-pivot solve: NaN sign differs from MESA (0xFFF8 vs 0x7FF8)",
+      "number": 1606,
+      "title": "Strict NaN bits: route NaN-creating arithmetic outside spyres-math through the x86 helpers and test it on macOS",
       "state": "open"
     }
   ]

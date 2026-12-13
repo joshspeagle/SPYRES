@@ -45,7 +45,11 @@ use crate::state::star_ad::{StarAdExt, StarAdOrder1, I_LND_00, I_LNT_00};
 /// Uses `get_eos(xa_start, rho, T)` and, when
 /// `use_time_centered_eps_grav && !doing_relax`, additionally evaluates
 /// `get_eos(xa, rho_start, T_start)` with `theta = 0.5`.
-fn eval_eps_grav_composition_term(
+///
+/// # Errors
+/// Returns [`StarError::MicrophysicsError`] if `get_eos` fails or the
+/// term is non-finite.
+pub fn eval_eps_grav_composition_term(
     model: &StarModel,
     k: usize,
     ctx: &EosZoneContext,
@@ -126,7 +130,10 @@ fn eval_eps_grav_composition_term(
 
 /// `do_std_eps_grav` with the composition term's value when evaluated
 /// (`s% eps_grav_composition_term(k)`, `star/private/eps_grav.f90:374`).
-fn eval_eps_grav_std_cell_with_ctx(
+///
+/// # Errors
+/// As [`eval_eps_grav_std_cell`].
+pub fn eval_eps_grav_std_cell_with_ctx(
     model: &StarModel,
     k: usize,
     ctx: Option<&EosZoneContext>,

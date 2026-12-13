@@ -7,9 +7,8 @@
 //! and solved by `XGBTRS` (LAPACK 3.12.0, [`Scalar::gbtrf`],
 //! [`Scalar::gbtrs_n`]).
 //!
-//! `dump_` (`band_sysmtx_m.fypp:618-681`) is not ported: no GYRE routine
-//! calls a system matrix's `dump`, so it is dead code in the reference
-//! build.
+//! `dump_` (`band_sysmtx_m.fypp:618-681`) is in [`crate::sysmtx_dump`]; no
+//! GYRE routine calls a system matrix's `dump`.
 
 use crate::scalar::Scalar;
 use crate::GyreError;
@@ -103,7 +102,7 @@ impl<T: Scalar> BandSysmtx<T> {
 
     /// `get_row_(i_0, j_0, R)` for `SIZE(R) = len`
     /// (`gyre/gyre/src/matrix/band_sysmtx_m.fypp:279-305`), 1-based.
-    fn get_row(&self, i_0: usize, j_0: usize, len: usize) -> Vec<T> {
+    pub(crate) fn get_row(&self, i_0: usize, j_0: usize, len: usize) -> Vec<T> {
         (j_0..j_0 + len)
             .map(|j| self.a_b[self.at(i_0, j)])
             .collect()

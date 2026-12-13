@@ -30,8 +30,9 @@
 //! - [`grid`], [`grid_refine`]: grids and their refinement;
 //! - [`context`]: context, null rotation and frequency scales;
 //! - [`rad`]: radial equations, boundaries, collocation and the BVP;
-//! - [`sysmtx`], [`band_sysmtx`], [`sysmtx_factory`]: the block and banded
-//!   system matrices and the factory that selects one;
+//! - [`sysmtx`], [`band_sysmtx`], [`sysmtx_factory`], [`sysmtx_dump`]: the
+//!   block and banded system matrices, the factory that selects one and
+//!   their HDF5 `dump`;
 //! - [`search`]: scans, discriminants, Brent and the bracket search;
 //! - [`mode`]: waves and modes.
 //!
@@ -112,6 +113,7 @@ pub mod special_m;
 pub mod status;
 pub mod strings;
 pub mod sysmtx;
+pub mod sysmtx_dump;
 pub mod sysmtx_factory;
 pub mod tar_eigen_m;
 pub mod tar_fit_m;

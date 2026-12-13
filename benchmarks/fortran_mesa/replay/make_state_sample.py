@@ -5,8 +5,8 @@
 Keeps the ``#`` header, ``RUN``, the ``SCHEMA`` lines of the state record
 families, ``CONFIG EOS``, the ``SST_*`` records, and ``--calls`` complete
 calls per routine, evenly spaced in file order (an entry record and its
-exit record, matched by ``seq``; ``0`` leaves a routine out). Nested calls
-keep their own pairs.
+exit record, matched by ``seq``; ``0`` leaves a routine out, with its
+``SCHEMA`` and ``SST_`` lines). Nested calls keep their own pairs.
 
 Usage::
 
@@ -56,15 +56,22 @@ def main() -> None:
             continue
         step = max(1, len(s) // n)
         keep[fam] = set(s[::step][:n])
+
+    def kept(tag: str) -> bool:
+        """Whether the sample keeps calls of the routine of ``tag``."""
+        return bool(keep.get(tag.split("_", 1)[1]))
+
     out = []
     for ln in lines:
         tag = ln.split(" ", 1)[0]
         if ln.startswith("#") or ln == "RUN" or ln.startswith("CONFIG EOS"):
             out.append(ln)
         elif tag == "SCHEMA" and ln.split(" ")[1].startswith(STATE):
-            out.append(ln)
+            if kept(ln.split(" ")[1]):
+                out.append(ln)
         elif tag.startswith("SST_"):
-            out.append(ln)
+            if kept(tag):
+                out.append(ln)
         elif tag.startswith(("SIN_", "SOUT_")):
             fam = tag.split("_", 1)[1]
             if ln.split(" ")[5] in keep.get(fam, set()):

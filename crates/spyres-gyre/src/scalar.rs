@@ -292,7 +292,7 @@ impl Scalar for f64 {
         f_div_mesa(self, r)
     }
     fn div(self, b: Self) -> Self {
-        self / b
+        f_div_mesa(self, b)
     }
     fn abs_m(self) -> f64 {
         self.abs()
@@ -623,8 +623,12 @@ impl Scalar for Cplx {
         let mut af = vec![Cplx::new(0.0, 0.0); n * n];
         let mut ipiv = vec![0usize; n];
         let mut x = vec![Cplx::new(0.0, 0.0); n * nrhs];
+        let mut equed = b'N';
+        let mut r = vec![0.0_f64; n];
+        let mut c = vec![0.0_f64; n];
         let o = crate::lapack::zgesvx::zgesvx(
-            b'E', b'N', n, nrhs, &mut a_, &mut af, &mut ipiv, &mut b_, &mut x,
+            b'E', b'N', n, nrhs, &mut a_, &mut af, &mut ipiv, &mut equed,
+            &mut r, &mut c, &mut b_, &mut x,
         )?;
         if o.info != 0 {
             return Err(GyreError::LapackInfo {

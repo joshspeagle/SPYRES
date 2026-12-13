@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Reference LAPACK 3.12.0 complex SVD path GYRE uses (`ZGESVD('A','A')`
-//! on square matrices): `SRC/zgesvd.f`, `zgebrd.f`, `zgebd2.f`,
-//! `zgeqrf.f` (workspace query only), `zungbr.f`, `zungqr.f`, `zung2r.f`,
-//! `zunglq.f`, `zungl2.f`, `zbdsqr.f`, double precision, as the MESA SDK
+//! Reference LAPACK 3.12.0 complex SVD building blocks: `SRC/zgebrd.f`
+//! (blocked, with `zlabrd.f`), `zgebd2.f`, `zungbr.f`, `zungqr.f`,
+//! `zung2r.f`, `zunglq.f`, `zungl2.f` (blocked and unblocked) and
+//! `zbdsqr.f` (with and without vectors), double precision, as the MESA SDK
 //! `26.6.1` builds them (`gfortran -O2 -fPIC`; `zbdsqr` with the SDK's
-//! CRMATH tolerance, see [`zbdsqr`]).
+//! CRMATH tolerance, see [`zbdsqr`]), and [`zgesvd`], the
+//! `ZGESVD('A','A')` call GYRE makes. The full `ZGESVD` is
+//! [`super::zgesvd`].
 
 use super::aux::{dlartg, dlas2, dlasv2, fmax, fmin, sign};
-use super::zaux::{zlacgv, zlacpy, zlange, zlarf, zlarfg, zlasr};
-use super::zblas::{zdrot_in, zdscal, zscal, zswap_in};
-use super::{dlamch, ilaenv_mnthr, ix, lsame, LapackError};
+use super::dlasq::dlasq1;
+use super::zaux::{zlacgv, zlarf, zlarfg, zlasr};
+use super::zblas::{zdrot_in, zdscal, zgemm, zgemv, zscal, zswap_in};
+use super::zgesvd::zgesvd_impl;
+use super::zqr::{sub, vsub, zlarfb, zlarft};
+use super::{dlamch, ix, lsame, LapackError};
 use crate::fcomplex::Cplx;
 
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
@@ -22,21 +27,18 @@ const NB32: usize = 32;
 /// (`SRC/ilaenv.f:614-660`).
 const NX128: usize = 128;
 
-fn unported(routine: &'static str, lines: &'static str) -> LapackError {
-    LapackError::UnportedPath { routine, lines }
-}
-
 fn bad(routine: &'static str, info: i32) -> LapackError {
     LapackError::IllegalArgument { routine, info }
 }
 
-/// `ZGEBD2` (`SRC/zgebd2.f`), `m >= n`: unblocked reduction of the complex
-/// `m x n` `A` to real upper bidiagonal form `Q**H*A*P = B`. `work` needs
-/// `max(m, n)` entries.
+/// `ZGEBD2` (`SRC/zgebd2.f`): unblocked reduction of the complex `m x n`
+/// `A` to real bidiagonal form `Q**H*A*P = B` (upper for `m >= n`, lower
+/// otherwise). `work` needs `max(m, n)` entries.
 ///
 /// # Errors
 ///
-/// [`LapackError::UnportedPath`] for `m < n` (lines 279-322).
+/// [`LapackError::IllegalArgument`] for `lda < max(1, m)`; propagates
+/// `ZLARF` errors.
 #[allow(clippy::too_many_arguments)]
 pub fn zgebd2(
     m: usize,
@@ -53,7 +55,7 @@ pub fn zgebd2(
         return Err(bad("ZGEBD2", -4));
     }
     if m < n {
-        return Err(unported("ZGEBD2", "279-322"));
+        return zgebd2_lower(m, n, a, lda, d, e, tauq, taup, work);
     }
     for i in 1..=n {
         // H(i) annihilates A(i+1:m, i) (zgebd2.f:244-255)
@@ -106,15 +108,80 @@ pub fn zgebd2(
     Ok(())
 }
 
+/// `ZGEBD2` for `m < n` (`SRC/zgebd2.f:279-322`): reduce to lower
+/// bidiagonal form.
+#[allow(clippy::too_many_arguments)]
+fn zgebd2_lower(
+    m: usize,
+    n: usize,
+    a: &mut [Cplx],
+    lda: usize,
+    d: &mut [f64],
+    e: &mut [f64],
+    tauq: &mut [Cplx],
+    taup: &mut [Cplx],
+    work: &mut [Cplx],
+) -> Result<(), LapackError> {
+    for i in 1..=m {
+        // G(i) annihilates A(i, i+1:n) (zgebd2.f:284-296)
+        zlacgv(n - i + 1, &mut a[ix(i, i, lda)..], lda);
+        let mut alpha = a[ix(i, i, lda)];
+        let xs = ix(i, n.min(i + 1), lda);
+        taup[i - 1] = zlarfg(n - i + 1, &mut alpha, &mut a[xs..], lda);
+        d[i - 1] = alpha.re;
+        a[ix(i, i, lda)] = ONE;
+        if i < m {
+            let v = vsub(a, ix(i, i, lda), n - i + 1, lda);
+            zlarf(
+                b'R',
+                m - i,
+                n - i + 1,
+                &v,
+                lda,
+                taup[i - 1],
+                &mut a[ix(i + 1, i, lda)..],
+                lda,
+                work,
+            )?;
+        }
+        zlacgv(n - i + 1, &mut a[ix(i, i, lda)..], lda);
+        a[ix(i, i, lda)] = Cplx::from_real(d[i - 1]);
+        if i < m {
+            // H(i) annihilates A(i+2:m, i) (zgebd2.f:301-311)
+            let mut alpha = a[ix(i + 1, i, lda)];
+            let xs = ix(m.min(i + 2), i, lda);
+            tauq[i - 1] = zlarfg(m - i, &mut alpha, &mut a[xs..], 1);
+            e[i - 1] = alpha.re;
+            a[ix(i + 1, i, lda)] = ONE;
+            let v = vsub(a, ix(i + 1, i, lda), m - i, 1);
+            zlarf(
+                b'L',
+                m - i,
+                n - i,
+                &v,
+                1,
+                tauq[i - 1].conj(),
+                &mut a[ix(i + 1, i + 1, lda)..],
+                lda,
+                work,
+            )?;
+            a[ix(i + 1, i, lda)] = Cplx::from_real(e[i - 1]);
+        } else {
+            tauq[i - 1] = ZERO;
+        }
+    }
+    Ok(())
+}
+
 /// `ZGEBRD` (`SRC/zgebrd.f`): reduction to bidiagonal form. With
-/// `NB = 32` and crossover `NX = 128` the blocked loop (lines 304-338) runs
-/// only for `min(m, n) > 128`; otherwise the whole matrix goes to
-/// [`zgebd2`].
+/// `NB = 32` and crossover `NX = 128` the blocked loop ([`zlabrd`] plus
+/// two `ZGEMM` updates, lines 304-338) runs for `min(m, n) > 128` when the
+/// declared workspace `lwork` allows; the rest goes to [`zgebd2`].
 ///
 /// # Errors
 ///
 /// [`LapackError::IllegalArgument`] for `lwork < max(1, m, n)`;
-/// [`LapackError::UnportedPath`] for the blocked path.
+/// propagates errors of the routines called.
 #[allow(clippy::too_many_arguments)]
 pub fn zgebrd(
     m: usize,
@@ -127,6 +194,7 @@ pub fn zgebrd(
     taup: &mut [Cplx],
     lwork: usize,
 ) -> Result<(), LapackError> {
+    let mut nb = NB32.max(1);
     if lda < m.max(1) {
         return Err(bad("ZGEBRD", -4));
     } else if lwork < m.max(n).max(1) {
@@ -136,23 +204,604 @@ pub fn zgebrd(
     if minmn == 0 {
         return Ok(());
     }
-    // zgebrd.f:276-302: NX = MAX(NB, ILAENV(3)) = 128 when NB < MINMN
-    let nx = if NB32 > 1 && NB32 < minmn {
-        NB32.max(NX128)
+    // zgebrd.f:272-302
+    let ldwrkx = m;
+    let ldwrky = n;
+    let mut nx;
+    if nb > 1 && nb < minmn {
+        // Set the crossover point NX
+        nx = nb.max(NX128);
+        // Determine when to switch from blocked to unblocked code
+        if nx < minmn {
+            let ws = (m + n) * nb;
+            if lwork < ws {
+                // Not enough work space for the optimal NB, consider using
+                // a smaller block size (ILAENV(2) = 2)
+                let nbmin = 2;
+                if lwork >= (m + n) * nbmin {
+                    nb = lwork / (m + n);
+                } else {
+                    nb = 1;
+                    nx = minmn;
+                }
+            }
+        }
     } else {
-        minmn
-    };
-    if nx < minmn {
-        return Err(unported("ZGEBRD", "284-338"));
+        nx = minmn;
     }
+    let mut x = vec![ZERO; ldwrkx * nb];
+    let mut y = vec![ZERO; ldwrky * nb];
+    // zgebrd.f:304-338
+    let mut i = 1;
+    while i + nx <= minmn {
+        // Reduce rows and columns i:i+nb-1 to bidiagonal form and return
+        // the matrices X and Y which are needed to update the unreduced
+        // part of the matrix
+        zlabrd(
+            m - i + 1,
+            n - i + 1,
+            nb,
+            &mut a[ix(i, i, lda)..],
+            lda,
+            &mut d[i - 1..],
+            &mut e[i - 1..],
+            &mut tauq[i - 1..],
+            &mut taup[i - 1..],
+            &mut x,
+            ldwrkx,
+            &mut y,
+            ldwrky,
+        )?;
+        // Update the trailing submatrix A(i+nb:m,i+nb:n), using an update
+        // of the form A := A - V*Y**H - X*U**H
+        let vpan = sub(a, ix(i + nb, i, lda), m - i - nb + 1, nb, lda);
+        zgemm(
+            b'N',
+            b'C',
+            m - i - nb + 1,
+            n - i - nb + 1,
+            nb,
+            -ONE,
+            &vpan,
+            lda,
+            &y[nb..],
+            ldwrky,
+            ONE,
+            &mut a[ix(i + nb, i + nb, lda)..],
+            lda,
+        )?;
+        let upan = sub(a, ix(i, i + nb, lda), nb, n - i - nb + 1, lda);
+        zgemm(
+            b'N',
+            b'N',
+            m - i - nb + 1,
+            n - i - nb + 1,
+            nb,
+            -ONE,
+            &x[nb..],
+            ldwrkx,
+            &upan,
+            lda,
+            ONE,
+            &mut a[ix(i + nb, i + nb, lda)..],
+            lda,
+        )?;
+        // Copy diagonal and off-diagonal elements of B back into A
+        if m >= n {
+            for j in i..i + nb {
+                a[ix(j, j, lda)] = Cplx::from_real(d[j - 1]);
+                a[ix(j, j + 1, lda)] = Cplx::from_real(e[j - 1]);
+            }
+        } else {
+            for j in i..i + nb {
+                a[ix(j, j, lda)] = Cplx::from_real(d[j - 1]);
+                a[ix(j + 1, j, lda)] = Cplx::from_real(e[j - 1]);
+            }
+        }
+        i += nb;
+    }
+    // Use unblocked code to reduce the remainder of the matrix
+    // (zgebrd.f:342-343)
     let mut work = vec![ZERO; m.max(n)];
-    zgebd2(m, n, a, lda, d, e, tauq, taup, &mut work)
+    zgebd2(
+        m - i + 1,
+        n - i + 1,
+        &mut a[ix(i, i, lda)..],
+        lda,
+        &mut d[i - 1..],
+        &mut e[i - 1..],
+        &mut tauq[i - 1..],
+        &mut taup[i - 1..],
+        &mut work,
+    )
+}
+
+/// `ZLABRD` (`SRC/zlabrd.f`): reduce the first `nb` rows and columns of
+/// the `m x n` `A` to bidiagonal form and return the `m x nb` `X` and
+/// `n x nb` `Y` that `ZGEBRD` needs to update the rest.
+///
+/// # Errors
+///
+/// Propagates `ZGEMV` errors.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn zlabrd(
+    m: usize,
+    n: usize,
+    nb: usize,
+    a: &mut [Cplx],
+    lda: usize,
+    d: &mut [f64],
+    e: &mut [f64],
+    tauq: &mut [Cplx],
+    taup: &mut [Cplx],
+    x: &mut [Cplx],
+    ldx: usize,
+    y: &mut [Cplx],
+    ldy: usize,
+) -> Result<(), LapackError> {
+    if m == 0 || n == 0 {
+        return Ok(());
+    }
+    let ia = |i: usize, j: usize| ix(i, j, lda);
+    let ixx = |i: usize, j: usize| ix(i, j, ldx);
+    let iy = |i: usize, j: usize| ix(i, j, ldy);
+    if m >= n {
+        // Reduce to upper bidiagonal form (zlabrd.f:254-329)
+        for i in 1..=nb {
+            // Update A(i:m,i)
+            zlacgv(i - 1, &mut y[iy(i, 1)..], ldy);
+            let am = sub(a, ia(i, 1), m - i + 1, i - 1, lda);
+            zgemv(
+                b'N',
+                m - i + 1,
+                i - 1,
+                -ONE,
+                &am,
+                lda,
+                &y[iy(i, 1)..],
+                ldy,
+                ONE,
+                &mut a[ia(i, i)..],
+                1,
+            )?;
+            zlacgv(i - 1, &mut y[iy(i, 1)..], ldy);
+            let ac = vsub(a, ia(1, i), i - 1, 1);
+            zgemv(
+                b'N',
+                m - i + 1,
+                i - 1,
+                -ONE,
+                &x[ixx(i, 1)..],
+                ldx,
+                &ac,
+                1,
+                ONE,
+                &mut a[ia(i, i)..],
+                1,
+            )?;
+            // Generate reflection Q(i) to annihilate A(i+1:m,i)
+            let mut alpha = a[ia(i, i)];
+            let xs = ia(m.min(i + 1), i);
+            tauq[i - 1] = zlarfg(m - i + 1, &mut alpha, &mut a[xs..], 1);
+            d[i - 1] = alpha.re;
+            if i < n {
+                a[ia(i, i)] = ONE;
+                // Compute Y(i+1:n,i)
+                zgemv(
+                    b'C',
+                    m - i + 1,
+                    n - i,
+                    ONE,
+                    &a[ia(i, i + 1)..],
+                    lda,
+                    &a[ia(i, i)..],
+                    1,
+                    ZERO,
+                    &mut y[iy(i + 1, i)..],
+                    1,
+                )?;
+                zgemv(
+                    b'C',
+                    m - i + 1,
+                    i - 1,
+                    ONE,
+                    &a[ia(i, 1)..],
+                    lda,
+                    &a[ia(i, i)..],
+                    1,
+                    ZERO,
+                    &mut y[iy(1, i)..],
+                    1,
+                )?;
+                let ym = sub(y, iy(i + 1, 1), n - i, i - 1, ldy);
+                let yc = vsub(y, iy(1, i), i - 1, 1);
+                zgemv(
+                    b'N',
+                    n - i,
+                    i - 1,
+                    -ONE,
+                    &ym,
+                    ldy,
+                    &yc,
+                    1,
+                    ONE,
+                    &mut y[iy(i + 1, i)..],
+                    1,
+                )?;
+                zgemv(
+                    b'C',
+                    m - i + 1,
+                    i - 1,
+                    ONE,
+                    &x[ixx(i, 1)..],
+                    ldx,
+                    &a[ia(i, i)..],
+                    1,
+                    ZERO,
+                    &mut y[iy(1, i)..],
+                    1,
+                )?;
+                let yc = vsub(y, iy(1, i), i - 1, 1);
+                zgemv(
+                    b'C',
+                    i - 1,
+                    n - i,
+                    -ONE,
+                    &a[ia(1, i + 1)..],
+                    lda,
+                    &yc,
+                    1,
+                    ONE,
+                    &mut y[iy(i + 1, i)..],
+                    1,
+                )?;
+                zscal(n - i, tauq[i - 1], &mut y[iy(i + 1, i)..], 1);
+                // Update A(i,i+1:n)
+                zlacgv(n - i, &mut a[ia(i, i + 1)..], lda);
+                zlacgv(i, &mut a[ia(i, 1)..], lda);
+                let ar = vsub(a, ia(i, 1), i, lda);
+                zgemv(
+                    b'N',
+                    n - i,
+                    i,
+                    -ONE,
+                    &y[iy(i + 1, 1)..],
+                    ldy,
+                    &ar,
+                    lda,
+                    ONE,
+                    &mut a[ia(i, i + 1)..],
+                    lda,
+                )?;
+                zlacgv(i, &mut a[ia(i, 1)..], lda);
+                zlacgv(i - 1, &mut x[ixx(i, 1)..], ldx);
+                let am = sub(a, ia(1, i + 1), i - 1, n - i, lda);
+                zgemv(
+                    b'C',
+                    i - 1,
+                    n - i,
+                    -ONE,
+                    &am,
+                    lda,
+                    &x[ixx(i, 1)..],
+                    ldx,
+                    ONE,
+                    &mut a[ia(i, i + 1)..],
+                    lda,
+                )?;
+                zlacgv(i - 1, &mut x[ixx(i, 1)..], ldx);
+                // Generate reflection P(i) to annihilate A(i,i+2:n)
+                let mut alpha = a[ia(i, i + 1)];
+                let xs = ia(i, n.min(i + 2));
+                taup[i - 1] = zlarfg(n - i, &mut alpha, &mut a[xs..], lda);
+                e[i - 1] = alpha.re;
+                a[ia(i, i + 1)] = ONE;
+                // Compute X(i+1:m,i)
+                zgemv(
+                    b'N',
+                    m - i,
+                    n - i,
+                    ONE,
+                    &a[ia(i + 1, i + 1)..],
+                    lda,
+                    &a[ia(i, i + 1)..],
+                    lda,
+                    ZERO,
+                    &mut x[ixx(i + 1, i)..],
+                    1,
+                )?;
+                zgemv(
+                    b'C',
+                    n - i,
+                    i,
+                    ONE,
+                    &y[iy(i + 1, 1)..],
+                    ldy,
+                    &a[ia(i, i + 1)..],
+                    lda,
+                    ZERO,
+                    &mut x[ixx(1, i)..],
+                    1,
+                )?;
+                let xc = vsub(x, ixx(1, i), i, 1);
+                zgemv(
+                    b'N',
+                    m - i,
+                    i,
+                    -ONE,
+                    &a[ia(i + 1, 1)..],
+                    lda,
+                    &xc,
+                    1,
+                    ONE,
+                    &mut x[ixx(i + 1, i)..],
+                    1,
+                )?;
+                zgemv(
+                    b'N',
+                    i - 1,
+                    n - i,
+                    ONE,
+                    &a[ia(1, i + 1)..],
+                    lda,
+                    &a[ia(i, i + 1)..],
+                    lda,
+                    ZERO,
+                    &mut x[ixx(1, i)..],
+                    1,
+                )?;
+                let xm = sub(x, ixx(i + 1, 1), m - i, i - 1, ldx);
+                let xc = vsub(x, ixx(1, i), i - 1, 1);
+                zgemv(
+                    b'N',
+                    m - i,
+                    i - 1,
+                    -ONE,
+                    &xm,
+                    ldx,
+                    &xc,
+                    1,
+                    ONE,
+                    &mut x[ixx(i + 1, i)..],
+                    1,
+                )?;
+                zscal(m - i, taup[i - 1], &mut x[ixx(i + 1, i)..], 1);
+                zlacgv(n - i, &mut a[ia(i, i + 1)..], lda);
+            }
+        }
+    } else {
+        // Reduce to lower bidiagonal form (zlabrd.f:334-411)
+        for i in 1..=nb {
+            // Update A(i,i:n)
+            zlacgv(n - i + 1, &mut a[ia(i, i)..], lda);
+            zlacgv(i - 1, &mut a[ia(i, 1)..], lda);
+            let ar = vsub(a, ia(i, 1), i - 1, lda);
+            zgemv(
+                b'N',
+                n - i + 1,
+                i - 1,
+                -ONE,
+                &y[iy(i, 1)..],
+                ldy,
+                &ar,
+                lda,
+                ONE,
+                &mut a[ia(i, i)..],
+                lda,
+            )?;
+            zlacgv(i - 1, &mut a[ia(i, 1)..], lda);
+            zlacgv(i - 1, &mut x[ixx(i, 1)..], ldx);
+            let am = sub(a, ia(1, i), i - 1, n - i + 1, lda);
+            zgemv(
+                b'C',
+                i - 1,
+                n - i + 1,
+                -ONE,
+                &am,
+                lda,
+                &x[ixx(i, 1)..],
+                ldx,
+                ONE,
+                &mut a[ia(i, i)..],
+                lda,
+            )?;
+            zlacgv(i - 1, &mut x[ixx(i, 1)..], ldx);
+            // Generate reflection P(i) to annihilate A(i,i+1:n)
+            let mut alpha = a[ia(i, i)];
+            let xs = ia(i, n.min(i + 1));
+            taup[i - 1] = zlarfg(n - i + 1, &mut alpha, &mut a[xs..], lda);
+            d[i - 1] = alpha.re;
+            if i < m {
+                a[ia(i, i)] = ONE;
+                // Compute X(i+1:m,i)
+                zgemv(
+                    b'N',
+                    m - i,
+                    n - i + 1,
+                    ONE,
+                    &a[ia(i + 1, i)..],
+                    lda,
+                    &a[ia(i, i)..],
+                    lda,
+                    ZERO,
+                    &mut x[ixx(i + 1, i)..],
+                    1,
+                )?;
+                zgemv(
+                    b'C',
+                    n - i + 1,
+                    i - 1,
+                    ONE,
+                    &y[iy(i, 1)..],
+                    ldy,
+                    &a[ia(i, i)..],
+                    lda,
+                    ZERO,
+                    &mut x[ixx(1, i)..],
+                    1,
+                )?;
+                let xc = vsub(x, ixx(1, i), i - 1, 1);
+                zgemv(
+                    b'N',
+                    m - i,
+                    i - 1,
+                    -ONE,
+                    &a[ia(i + 1, 1)..],
+                    lda,
+                    &xc,
+                    1,
+                    ONE,
+                    &mut x[ixx(i + 1, i)..],
+                    1,
+                )?;
+                zgemv(
+                    b'N',
+                    i - 1,
+                    n - i + 1,
+                    ONE,
+                    &a[ia(1, i)..],
+                    lda,
+                    &a[ia(i, i)..],
+                    lda,
+                    ZERO,
+                    &mut x[ixx(1, i)..],
+                    1,
+                )?;
+                let xm = sub(x, ixx(i + 1, 1), m - i, i - 1, ldx);
+                let xc = vsub(x, ixx(1, i), i - 1, 1);
+                zgemv(
+                    b'N',
+                    m - i,
+                    i - 1,
+                    -ONE,
+                    &xm,
+                    ldx,
+                    &xc,
+                    1,
+                    ONE,
+                    &mut x[ixx(i + 1, i)..],
+                    1,
+                )?;
+                zscal(m - i, taup[i - 1], &mut x[ixx(i + 1, i)..], 1);
+                zlacgv(n - i + 1, &mut a[ia(i, i)..], lda);
+                // Update A(i+1:m,i)
+                zlacgv(i - 1, &mut y[iy(i, 1)..], ldy);
+                let am = sub(a, ia(i + 1, 1), m - i, i - 1, lda);
+                zgemv(
+                    b'N',
+                    m - i,
+                    i - 1,
+                    -ONE,
+                    &am,
+                    lda,
+                    &y[iy(i, 1)..],
+                    ldy,
+                    ONE,
+                    &mut a[ia(i + 1, i)..],
+                    1,
+                )?;
+                zlacgv(i - 1, &mut y[iy(i, 1)..], ldy);
+                let ac = vsub(a, ia(1, i), i, 1);
+                zgemv(
+                    b'N',
+                    m - i,
+                    i,
+                    -ONE,
+                    &x[ixx(i + 1, 1)..],
+                    ldx,
+                    &ac,
+                    1,
+                    ONE,
+                    &mut a[ia(i + 1, i)..],
+                    1,
+                )?;
+                // Generate reflection Q(i) to annihilate A(i+2:m,i)
+                let mut alpha = a[ia(i + 1, i)];
+                let xs = ia(m.min(i + 2), i);
+                tauq[i - 1] = zlarfg(m - i, &mut alpha, &mut a[xs..], 1);
+                e[i - 1] = alpha.re;
+                a[ia(i + 1, i)] = ONE;
+                // Compute Y(i+1:n,i)
+                zgemv(
+                    b'C',
+                    m - i,
+                    n - i,
+                    ONE,
+                    &a[ia(i + 1, i + 1)..],
+                    lda,
+                    &a[ia(i + 1, i)..],
+                    1,
+                    ZERO,
+                    &mut y[iy(i + 1, i)..],
+                    1,
+                )?;
+                zgemv(
+                    b'C',
+                    m - i,
+                    i - 1,
+                    ONE,
+                    &a[ia(i + 1, 1)..],
+                    lda,
+                    &a[ia(i + 1, i)..],
+                    1,
+                    ZERO,
+                    &mut y[iy(1, i)..],
+                    1,
+                )?;
+                let ym = sub(y, iy(i + 1, 1), n - i, i - 1, ldy);
+                let yc = vsub(y, iy(1, i), i - 1, 1);
+                zgemv(
+                    b'N',
+                    n - i,
+                    i - 1,
+                    -ONE,
+                    &ym,
+                    ldy,
+                    &yc,
+                    1,
+                    ONE,
+                    &mut y[iy(i + 1, i)..],
+                    1,
+                )?;
+                zgemv(
+                    b'C',
+                    m - i,
+                    i,
+                    ONE,
+                    &x[ixx(i + 1, 1)..],
+                    ldx,
+                    &a[ia(i + 1, i)..],
+                    1,
+                    ZERO,
+                    &mut y[iy(1, i)..],
+                    1,
+                )?;
+                let yc = vsub(y, iy(1, i), i, 1);
+                zgemv(
+                    b'C',
+                    i,
+                    n - i,
+                    -ONE,
+                    &a[ia(1, i + 1)..],
+                    lda,
+                    &yc,
+                    1,
+                    ONE,
+                    &mut y[iy(i + 1, i)..],
+                    1,
+                )?;
+                zscal(n - i, tauq[i - 1], &mut y[iy(i + 1, i)..], 1);
+            } else {
+                zlacgv(n - i + 1, &mut a[ia(i, i)..], lda);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `ZGEQRF(m, n, ..., LWORK = -1)` (`SRC/zgeqrf.f:180-203`): the optimal
 /// workspace `WORK(1)` of the workspace query, `N*NB` (1 when
-/// `min(m, n) = 0`). The factorisation itself is not ported (GYRE reaches
-/// `ZGEQRF` only through `ZGESVD`'s workspace query).
+/// `min(m, n) = 0`). The factorisation is [`super::zqr::zgeqrf`].
 #[must_use]
 pub fn zgeqrf_lwkopt(m: usize, n: usize) -> usize {
     if m.min(n) == 0 {
@@ -256,13 +905,13 @@ pub fn zung2r(
 }
 
 /// `ZUNGQR` (`SRC/zungqr.f`): unblocked ([`zung2r`]) unless
-/// `k > NX = 128`.
+/// `k > NX = 128`, then blocked ([`zlarft`]/[`zlarfb`], `NB = 32` or what
+/// the declared `lwork` allows).
 ///
 /// # Errors
 ///
 /// [`LapackError::IllegalArgument`] for `lwork < max(1, n)` and as
-/// [`zung2r`]; [`LapackError::UnportedPath`] for the blocked path
-/// (`ZLARFT`/`ZLARFB`, lines 220-280).
+/// [`zung2r`].
 #[allow(clippy::too_many_arguments)]
 pub fn zungqr(
     m: usize,
@@ -285,12 +934,118 @@ pub fn zungqr(
     if n == 0 {
         return Ok(());
     }
-    // zungqr.f:195-218: NX = ILAENV(3) = 128 when NB < K
-    if NB32 > 1 && NB32 < k && NX128 < k {
-        return Err(unported("ZUNGQR", "220-280"));
+    // zungqr.f:195-218
+    let mut nb = NB32;
+    let mut nbmin = 2;
+    let mut nx = 0;
+    let ldwork = n;
+    if nb > 1 && nb < k {
+        // Determine when to cross over from blocked to unblocked code
+        nx = NX128;
+        if nx < k {
+            // Determine if workspace is large enough for blocked code
+            let iws = ldwork * nb;
+            if lwork < iws {
+                // Not enough workspace to use optimal NB: reduce NB and
+                // determine the minimum value of NB (ILAENV(2) = 2)
+                nb = lwork / ldwork;
+                nbmin = 2;
+            }
+        }
     }
     let mut work = vec![ZERO; n];
-    zung2r(m, n, k, a, lda, tau, &mut work)
+    let (ki, kk);
+    if nb >= nbmin && nb < k && nx < k {
+        // Use blocked code after the last block. The first kk columns are
+        // handled by the block method (zungqr.f:225-234)
+        ki = ((k - nx - 1) / nb) * nb;
+        kk = k.min(ki + nb);
+        // Set A(1:kk,kk+1:n) to zero
+        for j in kk + 1..=n {
+            for i in 1..=kk {
+                a[ix(i, j, lda)] = ZERO;
+            }
+        }
+    } else {
+        ki = 0;
+        kk = 0;
+    }
+    // Use unblocked code for the last or only block (zungqr.f:241-243)
+    if kk < n {
+        zung2r(
+            m - kk,
+            n - kk,
+            k - kk,
+            &mut a[ix(kk + 1, kk + 1, lda)..],
+            lda,
+            &tau[kk..],
+            &mut work,
+        )?;
+    }
+    if kk > 0 {
+        // Use blocked code (zungqr.f:249-279)
+        let mut t = vec![ZERO; nb * nb];
+        let mut w = vec![ZERO; ldwork * nb];
+        let mut i = ki + 1;
+        loop {
+            let ib = nb.min(k - i + 1);
+            if i + ib <= n {
+                // Form the triangular factor of the block reflector
+                // H = H(i) H(i+1) . . . H(i+ib-1)
+                let v = sub(a, ix(i, i, lda), m - i + 1, ib, lda);
+                zlarft(
+                    b'F',
+                    b'C',
+                    m - i + 1,
+                    ib,
+                    &v,
+                    lda,
+                    &tau[i - 1..],
+                    &mut t,
+                    nb,
+                )?;
+                // Apply H to A(i:m,i+ib:n) from the left
+                zlarfb(
+                    b'L',
+                    b'N',
+                    b'F',
+                    b'C',
+                    m - i + 1,
+                    n - i - ib + 1,
+                    ib,
+                    &v,
+                    lda,
+                    &t,
+                    nb,
+                    &mut a[ix(i, i + ib, lda)..],
+                    lda,
+                    &mut w,
+                    ldwork,
+                )?;
+            }
+            // Apply H to rows i:m of current block
+            zung2r(
+                m - i + 1,
+                ib,
+                ib,
+                &mut a[ix(i, i, lda)..],
+                lda,
+                &tau[i - 1..],
+                &mut work,
+            )?;
+            // Set rows 1:i-1 of current block to zero
+            for j in i..i + ib {
+                for l in 1..i {
+                    a[ix(l, j, lda)] = ZERO;
+                }
+            }
+            if i <= nb {
+                break;
+            }
+            i -= nb;
+        }
+    }
+    Ok(())
 }
 
 /// `ZUNGL2` (`SRC/zungl2.f`): form the `m x n` `Q` with orthonormal rows
@@ -361,13 +1116,12 @@ pub fn zungl2(
 }
 
 /// `ZUNGLQ` (`SRC/zunglq.f`): unblocked ([`zungl2`]) unless
-/// `k > NX = 128`.
+/// `k > NX = 128`, then blocked as [`zungqr`].
 ///
 /// # Errors
 ///
 /// [`LapackError::IllegalArgument`] for `lwork < max(1, m)` and as
-/// [`zungl2`]; [`LapackError::UnportedPath`] for the blocked path
-/// (`ZLARFT`/`ZLARFB`, lines 219-279).
+/// [`zungl2`].
 #[allow(clippy::too_many_arguments)]
 pub fn zunglq(
     m: usize,
@@ -390,12 +1144,113 @@ pub fn zunglq(
     if m == 0 {
         return Ok(());
     }
-    // zunglq.f:194-217: NX = ILAENV(3) = 128 when NB < K
-    if NB32 > 1 && NB32 < k && NX128 < k {
-        return Err(unported("ZUNGLQ", "219-279"));
+    // zunglq.f:194-217
+    let mut nb = NB32;
+    let mut nbmin = 2;
+    let mut nx = 0;
+    let ldwork = m;
+    if nb > 1 && nb < k {
+        nx = NX128;
+        if nx < k {
+            let iws = ldwork * nb;
+            if lwork < iws {
+                nb = lwork / ldwork;
+                nbmin = 2;
+            }
+        }
     }
     let mut work = vec![ZERO; m];
-    zungl2(m, n, k, a, lda, tau, &mut work)
+    let (ki, kk);
+    if nb >= nbmin && nb < k && nx < k {
+        // Use blocked code after the last block. The first kk rows are
+        // handled by the block method (zunglq.f:224-233)
+        ki = ((k - nx - 1) / nb) * nb;
+        kk = k.min(ki + nb);
+        // Set A(kk+1:m,1:kk) to zero
+        for j in 1..=kk {
+            for i in kk + 1..=m {
+                a[ix(i, j, lda)] = ZERO;
+            }
+        }
+    } else {
+        ki = 0;
+        kk = 0;
+    }
+    // Use unblocked code for the last or only block (zunglq.f:240-242)
+    if kk < m {
+        zungl2(
+            m - kk,
+            n - kk,
+            k - kk,
+            &mut a[ix(kk + 1, kk + 1, lda)..],
+            lda,
+            &tau[kk..],
+            &mut work,
+        )?;
+    }
+    if kk > 0 {
+        // Use blocked code (zunglq.f:248-278)
+        let mut t = vec![ZERO; nb * nb];
+        let mut w = vec![ZERO; ldwork * nb];
+        let mut i = ki + 1;
+        loop {
+            let ib = nb.min(k - i + 1);
+            if i + ib <= m {
+                // Form the triangular factor of the block reflector
+                let v = sub(a, ix(i, i, lda), ib, n - i + 1, lda);
+                zlarft(
+                    b'F',
+                    b'R',
+                    n - i + 1,
+                    ib,
+                    &v,
+                    lda,
+                    &tau[i - 1..],
+                    &mut t,
+                    nb,
+                )?;
+                // Apply H**H to A(i+ib:m,i:n) from the right
+                zlarfb(
+                    b'R',
+                    b'C',
+                    b'F',
+                    b'R',
+                    m - i - ib + 1,
+                    n - i + 1,
+                    ib,
+                    &v,
+                    lda,
+                    &t,
+                    nb,
+                    &mut a[ix(i + ib, i, lda)..],
+                    lda,
+                    &mut w,
+                    ldwork,
+                )?;
+            }
+            // Apply H**H to columns i:n of current block
+            zungl2(
+                ib,
+                n - i + 1,
+                ib,
+                &mut a[ix(i, i, lda)..],
+                lda,
+                &tau[i - 1..],
+                &mut work,
+            )?;
+            // Set columns 1:i-1 of current block to zero
+            for j in 1..i {
+                for l in i..i + ib {
+                    a[ix(l, j, lda)] = ZERO;
+                }
+            }
+            if i <= nb {
+                break;
+            }
+            i -= nb;
+        }
+    }
+    Ok(())
 }
 
 /// `ZUNGBR` (`SRC/zungbr.f`): generate `Q` (`vect = 'Q'`) or `P**H`
@@ -479,13 +1334,13 @@ pub fn zungbr(
     }
 }
 
-/// `ZBDSQR` (`SRC/zbdsqr.f`) with singular vectors (`ncvt > 0` or
-/// `nru > 0`) and `ncc = 0`: SVD of a real bidiagonal matrix by implicit
-/// zero-shift / shifted QR, applying the rotations to the complex `VT`
-/// (`n x ncvt`) and `U` (`nru x n`). `uplo = 'U'` or `'L'`. `d`
-/// (length `n`) receives the singular values in decreasing order, `e`
+/// `ZBDSQR` (`SRC/zbdsqr.f`) with `ncc = 0`: SVD of a real bidiagonal
+/// matrix by implicit zero-shift / shifted QR, applying the rotations to
+/// the complex `VT` (`n x ncvt`) and `U` (`nru x n`); without singular
+/// vectors (`ncvt = nru = 0`) by dqds ([`dlasq1`]). `uplo = 'U'` or `'L'`.
+/// `d` (length `n`) receives the singular values in decreasing order, `e`
 /// (length `n-1`) is destroyed. Returns `INFO` (`> 0`: number of
-/// unconverged superdiagonals).
+/// unconverged superdiagonals, or `DLASQ1`'s failure code).
 ///
 /// **SDK difference.** As for `DBDSQR` ([`super::svd::dbdsqr`]), the MESA
 /// SDK `crmath`-slot object evaluates
@@ -495,9 +1350,10 @@ pub fn zungbr(
 ///
 /// # Errors
 ///
-/// [`LapackError::IllegalArgument`] for an invalid `uplo`;
-/// [`LapackError::UnportedPath`] for no singular vectors (`DLASQ1`, lines
-/// 328-335).
+/// [`LapackError::IllegalArgument`] for an invalid `uplo`, and when the
+/// no-vector path ([`dlasq1`], `ncvt = nru = 0`) ends with `DLASQ1`'s
+/// `INFO = 2` but `e` has fewer than `n` entries (upstream then writes
+/// `E(N)` past the declared `E(N-1)`).
 #[allow(clippy::too_many_arguments)]
 pub fn zbdsqr(
     uplo: u8,
@@ -519,7 +1375,7 @@ pub fn zbdsqr(
     clippy::cast_precision_loss,
     clippy::many_single_char_names
 )]
-fn zbdsqr_tol(
+pub(crate) fn zbdsqr_tol(
     uplo: u8,
     n: usize,
     ncvt: usize,
@@ -547,7 +1403,15 @@ fn zbdsqr_tol(
     if n > 1 {
         let rotate = ncvt > 0 || nru > 0;
         if !rotate {
-            return Err(unported("ZBDSQR", "328-335"));
+            // No singular vectors: dqds (zbdsqr.f:328-335); INFO = 2 falls
+            // through to the QR iteration below
+            let mut work = vec![0.0_f64; 4 * n];
+            let qinfo = dlasq1(n, d, e, &mut work)?;
+            if qinfo != 2 {
+                // DLASQ1's INFO is 0, 1 or 3 here (its argument and
+                // DLASQ2's negative-data errors cannot arise)
+                return Ok(usize::try_from(qinfo).unwrap_or(0));
+            }
         }
         let nm1 = n - 1;
         let nm12 = nm1 + nm1;
@@ -1062,21 +1926,18 @@ pub struct Zgesvd {
     pub info: usize,
 }
 
-/// `ZGESVD` (`SRC/zgesvd.f`), `JOBU = JOBVT = 'A'`, `m >= n` with
-/// `m < MNTHR` (path 10, the square case GYRE uses): `A = U*S*VT`. `A` is
-/// destroyed (it holds `ZGEBRD`'s output), `U` is `m x m`, `VT` is
-/// `n x n` (leading dimensions `m` and `n`). `lwork` is the complex
+/// `ZGESVD` (`SRC/zgesvd.f`) with `JOBU = JOBVT = 'A'` and leading
+/// dimensions `m`, `m`, `n` (the call GYRE makes): `A = U*S*VT`. `A` is
+/// destroyed, `U` is `m x m`, `VT` is `n x n`. `lwork` is the complex
 /// workspace size the caller declares (GYRE passes `3*n`); it enters the
-/// size checks and the workspace passed down. The real workspace
-/// `RWORK(5*min(m, n))` is allocated here.
+/// size checks and selects the workspace variants, as upstream. The real
+/// workspace `RWORK(5*min(m, n))` is allocated here. Every shape and job
+/// is [`super::zgesvd::zgesvd_full`].
 ///
 /// # Errors
 ///
-/// [`LapackError::IllegalArgument`] when `lwork` is below the minimum
-/// `2*n + m`; [`LapackError::UnportedPath`] for other shapes (`m < n`,
-/// lines 2167-3677; `m >= MNTHR`, lines 661-2055) and for the rescaling of
-/// matrices with norms outside `[SMLNUM, BIGNUM]` (`ZLASCL`/`DLASCL`, lines
-/// 646-653, 3679-3692).
+/// [`LapackError::IllegalArgument`] when `lwork` is below `MINWRK`;
+/// propagates errors of the routines called.
 pub fn zgesvd(
     m: usize,
     n: usize,
@@ -1131,7 +1992,6 @@ pub fn zbdsqr_with_tolmul(
     zbdsqr_tol(uplo, n, ncvt, nru, d, e, vt, ldvt, u, ldu, Some(tolmul))
 }
 
-#[allow(clippy::many_single_char_names)]
 fn zgesvd_tol(
     m: usize,
     n: usize,
@@ -1141,63 +2001,28 @@ fn zgesvd_tol(
     lwork: usize,
     tolmul: Option<f64>,
 ) -> Result<Zgesvd, LapackError> {
-    let lda = m.max(1);
-    let ldu = m.max(1);
-    let ldvt = n.max(1);
     let minmn = m.min(n);
-    if minmn == 0 {
-        // zgesvd.f:625-627 (WORK(1) = MAXWRK = MINWRK = 1)
-        return Ok(Zgesvd {
-            s: Vec::new(),
-            work1: 1.0,
-            info: 0,
-        });
-    }
-    if m < n {
-        return Err(unported("ZGESVD", "2167-3677"));
-    }
-    let mnthr = ilaenv_mnthr(m, n);
-    if m >= mnthr {
-        return Err(unported("ZGESVD", "661-2055"));
-    }
-    // Workspace bookkeeping, path 10 (zgesvd.f:313-343, 441-465, 615-616)
-    let lwork_zgebrd = (m + n) * NB32;
-    let mut maxwrk = 2 * n + lwork_zgebrd;
-    let lwork_zungbr_q = zungbr_lwkopt(b'Q', m, m, n);
-    maxwrk = maxwrk.max(2 * n + lwork_zungbr_q);
-    let lwork_zungbr_p = zungbr_lwkopt(b'P', n, n, n);
-    maxwrk = maxwrk.max(2 * n + lwork_zungbr_p);
-    let minwrk = 2 * n + m;
-    maxwrk = maxwrk.max(minwrk);
-    if lwork < minwrk {
-        return Err(bad("ZGESVD", -13));
-    }
-    // Machine constants and scaling test (zgesvd.f:640-653)
-    let eps = dlamch::PREC;
-    let smlnum = dlamch::SFMIN.sqrt() / eps;
-    let bignum = 1.0 / smlnum;
-    let anrm = zlange(b'M', m, n, a, lda)?;
-    if (anrm > 0.0 && anrm < smlnum) || anrm > bignum {
-        return Err(unported("ZGESVD", "646-653, 3679-3692"));
-    }
-    // Path 10 (zgesvd.f:2056-2134): bidiagonalise, form Q and P**H, QR
-    let itauq = 1;
-    let itaup = itauq + n;
-    let iwork = itaup + n;
-    let lw = lwork + 1 - iwork;
-    let mut s = vec![0.0_f64; n];
-    // RWORK(IE), IE = 1: the superdiagonal of B
-    let mut e = vec![0.0_f64; n];
-    let mut tauq = vec![ZERO; n];
-    let mut taup = vec![ZERO; n];
-    zgebrd(m, n, a, lda, &mut s, &mut e, &mut tauq, &mut taup, lw)?;
-    zlacpy(b'L', m, n, a, lda, u, ldu);
-    zungbr(b'Q', m, m, n, u, ldu, &tauq, lw)?;
-    zlacpy(b'U', n, n, a, lda, vt, ldvt);
-    zungbr(b'P', n, n, n, vt, ldvt, &taup, lw)?;
-    let info =
-        zbdsqr_tol(b'U', n, n, m, &mut s, &mut e, vt, ldvt, u, ldu, tolmul)?;
-    #[allow(clippy::cast_precision_loss)]
-    let work1 = maxwrk as f64;
-    Ok(Zgesvd { s, work1, info })
+    let mut s = vec![0.0_f64; minmn];
+    let mut rwork = vec![0.0_f64; 5 * minmn];
+    let r = zgesvd_impl(
+        b'A',
+        b'A',
+        m,
+        n,
+        a,
+        m.max(1),
+        &mut s,
+        u,
+        m.max(1),
+        vt,
+        n.max(1),
+        lwork,
+        &mut rwork,
+        tolmul,
+    )?;
+    Ok(Zgesvd {
+        s,
+        work1: r.work1,
+        info: r.info,
+    })
 }
