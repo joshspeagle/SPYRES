@@ -110,14 +110,13 @@ def test_stale_monolith_ignored_when_fragments_exist(
         module="const",
         upstream_lines=42,
         upstream_sha256="a" * 64,
-        status=port_manifest.PortStatus.PARTIAL,
         spyres_files=("crates/spyres-const/src/lib.rs",),
     )
     (pm_dir / "const.toml").write_text(
         port_manifest.dump_port_manifest_entries((pm_entry,), "const"),
         encoding="utf-8",
     )
-    stale_pm_entry = dataclasses_replace_pm_absent(pm_entry)
+    stale_pm_entry = pm_entry_without_files(pm_entry)
     stale_pm_path = tmp_path / "benchmarks" / "dashboard" / "port_manifest.toml"
     stale_pm_path.write_text(
         port_manifest.dump_port_manifest(
@@ -220,7 +219,9 @@ def test_stale_monolith_ignored_when_fragments_exist(
     assert [e.upstream_path for e in pm_loaded.entries] == [
         "const/public/const_def.f90"
     ]
-    assert pm_loaded.entries[0].status == port_manifest.PortStatus.PARTIAL
+    assert pm_loaded.entries[0].spyres_files == (
+        "crates/spyres-const/src/lib.rs",
+    )
 
     tax_loaded = taxonomy_types.load_test_taxonomy(stale_tax_path)
     assert [r.path for r in tax_loaded.entries] == [
@@ -249,7 +250,7 @@ def test_stale_monolith_ignored_when_fragments_exist(
         )
 
 
-def dataclasses_replace_pm_absent(
+def pm_entry_without_files(
     entry: port_manifest.PortManifestEntry,
 ) -> port_manifest.PortManifestEntry:
     return port_manifest.PortManifestEntry(
@@ -257,7 +258,6 @@ def dataclasses_replace_pm_absent(
         module=entry.module,
         upstream_lines=entry.upstream_lines,
         upstream_sha256=entry.upstream_sha256,
-        status=port_manifest.PortStatus.ABSENT,
     )
 
 
@@ -291,7 +291,6 @@ def test_fragment_wrong_star_subarea_rejected(tmp_path: pathlib.Path) -> None:
         module="star",
         upstream_lines=100,
         upstream_sha256="a" * 64,
-        status=port_manifest.PortStatus.ABSENT,
     )
     (frag_dir / "star__solver.toml").write_text(
         port_manifest.dump_port_manifest_entries((io_entry,), "star__solver"),
@@ -416,7 +415,6 @@ def test_apply_routine_map_proposal_updates_fragment_and_merges(
         module="star",
         upstream_lines=120,
         upstream_sha256="b" * 64,
-        status=port_manifest.PortStatus.ABSENT,
     )
     (frag_dir / "star__solver.toml").write_text(
         port_manifest.dump_port_manifest_entries((entry,), "star__solver"),
@@ -455,7 +453,9 @@ def test_apply_routine_map_proposal_updates_fragment_and_merges(
     frag_entries = port_manifest.parse_port_manifest_entries_text(
         (frag_dir / "star__solver.toml").read_text(encoding="utf-8")
     )
-    assert frag_entries[0].status == port_manifest.PortStatus.PARTIAL
+    assert frag_entries[0].routine_map == (
+        ("solve_star", "crates/spyres-star/src/solver/mod.rs::solve"),
+    )
     assert '  "star/private/star_solver.f90",' in rec_path.read_text(
         encoding="utf-8"
     )
@@ -632,7 +632,6 @@ def test_incomplete_fragment_dir_raises_despite_stale_monolith(
         module="const",
         upstream_lines=42,
         upstream_sha256="a" * 64,
-        status=port_manifest.PortStatus.ABSENT,
     )
     stale_pm = tmp_path / "benchmarks" / "dashboard" / "port_manifest.toml"
     stale_pm.write_text(

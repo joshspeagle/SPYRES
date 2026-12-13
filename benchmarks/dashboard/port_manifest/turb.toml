@@ -6,7 +6,6 @@ upstream_path = "turb/private/mlt.f90"
 module = "turb"
 upstream_lines = 183
 upstream_sha256 = "7837296cacb59a9f96375da8166a077613ca13d32734ec484529c2c8a598bfc2"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-turb/src/mlt.rs"]
 notes = "0-ULP parity verified across all MLT options and edge cases (incl. NaN sign ordering and mlt_option trailing-whitespace rules) via turb_r2_oracles (#1556)."
 [files.routine_map]
@@ -17,7 +16,6 @@ upstream_path = "turb/private/semiconvection.f90"
 module = "turb"
 upstream_lines = 131
 upstream_sha256 = "9e12d2122c6ba005cb0a76f7ac002cba1b019915d89dec02a740326f9431ffac"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-turb/src/semiconvection.rs"]
 notes = "0-ULP parity verified across Langer_85 options and edge cases (incl. NaN D<=0 fallthrough at semiconvection.f90:81 and NaN sign ordering) via turb_r2_oracles (#1556)."
 [files.routine_map]
@@ -28,7 +26,6 @@ upstream_path = "turb/private/tdc.f90"
 module = "turb"
 upstream_lines = 381
 upstream_sha256 = "7d653824883b736a241943da0a103117a94b6095156c72df9cf4af911e4a13b9"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-turb/src/tdc.rs", "crates/spyres-turb/src/tdc_search.rs"]
 notes = "0-ULP parity verified across get_TDC_solution and bracket_plus_Newton_search via turb_r2_oracles (#1556)."
 [files.routine_map]
@@ -40,7 +37,6 @@ upstream_path = "turb/private/tdc_support.f90"
 module = "turb"
 upstream_lines = 681
 upstream_sha256 = "c1511359d308987d419c9154647e1472aa6635ace0a416ed68b7a9f061963aa5"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-turb/src/tdc_dual.rs", "crates/spyres-turb/src/tdc_search.rs", "crates/spyres-turb/src/tdc_support.rs"]
 notes = "0-ULP parity verified across all mapped tdc_support routines (incl. safe_tanh, set_Y, convert/unconvert, eval_xis/Af, compute_Q, bisection searches, and NaN/Inf/subnormal edges) via turb_r2_oracles (#1556)."
 [files.routine_map]
@@ -61,7 +57,6 @@ upstream_path = "turb/private/thermohaline.f90"
 module = "turb"
 upstream_lines = 363
 upstream_sha256 = "da5e83aa591b1b2d50e3100e882c254f4ef8a21989b6b1837e3217a77bc8a877"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-turb/src/thermohaline.rs"]
 notes = "0-ULP parity verified across Kippenhahn, Traxler_Garaud_Stellmach_11, Brown_Garaud_Stellmach_13, NR, and edge cases via turb_r2_oracles (#1556)."
 [files.routine_map]
@@ -77,7 +72,6 @@ upstream_path = "turb/public/turb.f90"
 module = "turb"
 upstream_lines = 294
 upstream_sha256 = "551913f04564ef47ff9bd43a4f7ba6570492ca0b15b6f0078616b30f8ebc1d32"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-turb/src/lib.rs", "crates/spyres-turb/src/mlt.rs", "crates/spyres-turb/src/semiconvection.rs", "crates/spyres-turb/src/tdc.rs", "crates/spyres-turb/src/thermohaline.rs"]
 notes = "0-ULP parity verified across set_MLT, set_TDC (incl. c0 left-to-right associativity at turb.f90:160), set_semiconvection, and set_thermohaline via turb_r2_oracles (#1556)."
 [files.routine_map]

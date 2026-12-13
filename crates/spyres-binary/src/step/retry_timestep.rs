@@ -3,10 +3,10 @@
 //! selection (`binary/private/binary_timestep.f90:33-322`,
 //! `run_binary_support.f90:523-625`).
 
-use spyres_const::SECYER;
+use spyres_const::{MSUN, SECYER};
 use spyres_star::inlist::runner::DefaultStarExtras;
 use spyres_star::{
-    do_check_limits, star_finalize_terminated_step,
+    compute_core_masses_msun, do_check_limits, star_finalize_terminated_step,
     star_pick_next_timestep_after_step, LimitCheckOutcome, StarError,
     StarModel, StarPickTimestepOutcome, StarStepConverged,
 };
@@ -206,6 +206,9 @@ impl BinarySystem {
         pre_step_snap: &BinaryStepSnapshot,
         cause: Option<StarError>,
     ) -> Result<f64, StarError> {
+        // `run_binary_support.f90:584`: every result other than keep_going
+        // reaches this copy before the stars prepare to redo or retry.
+        self.generations = self.donor.generations;
         let next_retries = *outer_retry + 1;
         self.donor.step_retry_cnt = next_retries;
         if let BinaryCompanion::Star(ref mut s2) = self.companion {
@@ -413,6 +416,14 @@ impl BinarySystem {
         // `b% ignore_hard_limits_this_step` and `b% max_timestep` are read
         // when the function runs, so a `set_*` call made by
         // `extras_binary_check_model` in this trial counts.
+        // `binary/private/binary_timestep.f90:123-126`: `b% env` is set on
+        // entry, before the hard-limit checks, so the photo of a terminating
+        // step keeps the previous step's values.
+        self.env_by_star[self.donor_i - 1] = ts_ctrl.env_donor;
+        if let BinaryCompanion::Star(ref s2) = self.companion {
+            self.env_by_star[2 - self.donor_i] =
+                s2.mstar / MSUN - compute_core_masses_msun(s2).0;
+        }
         let ctrl = BinaryTimestepControls {
             ignore_hard_limits_this_step: self.ignore_hard_limits_this_step,
             max_timestep_sec: self.max_timestep_sec,

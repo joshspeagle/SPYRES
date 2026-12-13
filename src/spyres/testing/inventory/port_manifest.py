@@ -4,14 +4,20 @@
 Every upstream source file in MESA release ``26.4.1`` (plus bundled ``GYRE``,
 ``ADIPLS``, ``STELLA``, and ``pgstar``/``pgbinary`` plotting) has one entry
 recording its exact upstream line count, ``SHA-256`` digest, implementing
-``SPYRES`` files, status tier, public-routine mapping, and verification
-evidence links.
+``SPYRES`` files, and routine mapping.
+
+The manifest holds no status (`#174`): how far a file is ported,
+oracle-checked and case-reached (MESA census) is derived per routine by
+``routine_table`` from the routine map, the declared N/A routines, the
+verified oracle entries of the test taxonomy, and the MESA gcov census
+joined with the strict passes of the case table. The retired keys
+``status``, ``evidence_artifacts``, ``evidence_tests`` and ``harness_cases``
+are rejected when parsing.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import enum
 import json
 import pathlib
 import tomllib
@@ -62,53 +68,14 @@ DEFERRED_SCOPE_MODULES: frozenset[str] = frozenset({"stella"})
 DEFERRED_SCOPE_ISSUES: dict[str, str] = {"stella": "#172"}
 
 
-class PortStatus(enum.StrEnum):
-    """Ordered port and verification status tiers for an upstream file."""
-
-    ABSENT = "absent"
-    STUB = "stub"
-    PARTIAL = "partial"
-    PORTED_UNCHECKED = "ported_unchecked"
-    KERNEL_REFERENCE_VECTORS = "kernel_reference_vectors"
-    CASE_LEVEL_EVIDENCE = "case_level_evidence"
-
-    @property
-    def rank(self) -> int:
-        """Integer promotion rank (0 = ``absent`` .. 5 = ``case``)."""
-        order = (
-            PortStatus.ABSENT,
-            PortStatus.STUB,
-            PortStatus.PARTIAL,
-            PortStatus.PORTED_UNCHECKED,
-            PortStatus.KERNEL_REFERENCE_VECTORS,
-            PortStatus.CASE_LEVEL_EVIDENCE,
-        )
-        return order.index(self)
-
-    @property
-    def is_ported(self) -> bool:
-        """Whether status is at least ``ported_unchecked``."""
-        return self.rank >= PortStatus.PORTED_UNCHECKED.rank
-
-    @property
-    def is_mesa_checked(self) -> bool:
-        """Whether status is backed by committed MESA 26.4.1 evidence."""
-        return self.rank >= PortStatus.KERNEL_REFERENCE_VECTORS.rank
-
-    @property
-    def label(self) -> str:
-        """Human-readable dashboard label for this status."""
-        labels = {
-            PortStatus.ABSENT: "absent",
-            PortStatus.STUB: "stub",
-            PortStatus.PARTIAL: "partial",
-            PortStatus.PORTED_UNCHECKED: "ported (unchecked)",
-            PortStatus.KERNEL_REFERENCE_VECTORS: (
-                "kernel matches MESA reference vectors"
-            ),
-            PortStatus.CASE_LEVEL_EVIDENCE: "case-level evidence",
-        }
-        return labels[self]
+# Keys removed from the schema with the hand-set status (`#174`). A
+# fragment that still carries one is rejected so the status cannot return.
+RETIRED_ENTRY_KEYS: tuple[str, ...] = (
+    "status",
+    "evidence_artifacts",
+    "evidence_tests",
+    "harness_cases",
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -120,15 +87,11 @@ class PortManifestEntry:
         module: Canonical dashboard module name in ``MODULE_ORDER``.
         upstream_lines: Exact line count in MESA 26.4.1.
         upstream_sha256: Lowercase hexadecimal SHA-256 of the upstream file.
-        status: Port and verification status tier.
         spyres_files: Implementing repository-relative source paths.
         routine_map: Mapping from upstream public Fortran routine name to
             ``<spyres_file>::<symbol>[+<symbol>...]``.
         routine_map_partial: ``routine_map`` keys whose Rust counterpart is
             known to implement only part of the upstream routine.
-        evidence_artifacts: Committed generated reference/comparison artifacts.
-        evidence_tests: Test files exercising ``evidence_artifacts``.
-        harness_cases: Passing ``<suite>/<case>`` IDs for case-level evidence.
         notes: Provenance note (e.g. ``coverage-map.md`` or audit finding ID).
     """
 
@@ -136,13 +99,9 @@ class PortManifestEntry:
     module: str
     upstream_lines: int
     upstream_sha256: str
-    status: PortStatus
     spyres_files: tuple[str, ...] = ()
     routine_map: tuple[tuple[str, str], ...] = ()
     routine_map_partial: tuple[str, ...] = ()
-    evidence_artifacts: tuple[str, ...] = ()
-    evidence_tests: tuple[str, ...] = ()
-    harness_cases: tuple[str, ...] = ()
     notes: str = ""
 
     def routine_dict(self) -> dict[str, str]:
@@ -174,15 +133,35 @@ class PortManifest:
 
 
 def _parse_file_items(
-    files_raw: object, source_name: str
+    files_raw: object, source_name: str, *, drop_retired: bool = False
 ) -> tuple[PortManifestEntry, ...]:
-    """Parse a ``[[files]]`` list into typed ``PortManifestEntry`` records."""
+    """Parse a ``[[files]]`` list into typed ``PortManifestEntry`` records.
+
+    Args:
+        files_raw: The ``files`` array of a parsed TOML document.
+        source_name: Label included in validation error messages.
+        drop_retired: Ignore `RETIRED_ENTRY_KEYS` instead of rejecting them,
+            for reading a base revision from before their retirement.
+
+    Returns:
+        Parsed entries in file order.
+
+    Raises:
+        ValueError: If the array is malformed or, unless ``drop_retired``,
+            an entry carries a retired key.
+    """
     if not isinstance(files_raw, list):
         raise ValueError(f"{source_name}: expected [[files]] array")
     entries: list[PortManifestEntry] = []
     for item in files_raw:
         if not isinstance(item, dict):
             raise ValueError(f"{source_name}: [[files]] item must be a table")
+        retired = sorted(k for k in RETIRED_ENTRY_KEYS if k in item)
+        if retired and not drop_retired:
+            raise ValueError(
+                f"{source_name}: {item.get('upstream_path')}: retired keys "
+                f"{retired} (#174: status is derived from the routine table)"
+            )
         rmap_raw = item.get("routine_map", {})
         if not isinstance(rmap_raw, dict):
             raise ValueError(
@@ -195,22 +174,12 @@ def _parse_file_items(
                 module=str(item["module"]),
                 upstream_lines=int(item["upstream_lines"]),
                 upstream_sha256=str(item["upstream_sha256"]),
-                status=PortStatus(str(item["status"])),
                 spyres_files=tuple(
                     str(x) for x in item.get("spyres_files", [])
                 ),
                 routine_map=rmap,
                 routine_map_partial=tuple(
                     str(x) for x in item.get("routine_map_partial", [])
-                ),
-                evidence_artifacts=tuple(
-                    str(x) for x in item.get("evidence_artifacts", [])
-                ),
-                evidence_tests=tuple(
-                    str(x) for x in item.get("evidence_tests", [])
-                ),
-                harness_cases=tuple(
-                    str(x) for x in item.get("harness_cases", [])
                 ),
                 notes=str(item.get("notes", "")),
             )
@@ -219,13 +188,14 @@ def _parse_file_items(
 
 
 def parse_port_manifest_entries_text(
-    text: str, source_name: str = "<memory>"
+    text: str, source_name: str = "<memory>", *, drop_retired: bool = False
 ) -> tuple[PortManifestEntry, ...]:
     """Parse fragment TOML ``[[files]]`` entries (without ``[metadata]``).
 
     Args:
         text: UTF-8 TOML fragment text.
         source_name: Label included in validation error messages.
+        drop_retired: Ignore retired keys (see `_parse_file_items`).
 
     Returns:
         Tuple of parsed ``PortManifestEntry`` records.
@@ -236,30 +206,35 @@ def parse_port_manifest_entries_text(
     raw: dict[str, Any] = tomllib.loads(text)
     if "metadata" in raw:
         raise ValueError(f"{source_name}: fragment must not define [metadata]")
-    return _parse_file_items(raw.get("files", []), source_name)
+    return _parse_file_items(
+        raw.get("files", []), source_name, drop_retired=drop_retired
+    )
 
 
 def parse_port_manifest_text(
-    text: str, source_name: str = "<memory>"
+    text: str, source_name: str = "<memory>", *, drop_retired: bool = False
 ) -> PortManifest:
     """Parse ``port_manifest.toml`` TOML text into a ``PortManifest``.
 
     Args:
         text: UTF-8 TOML text of a port manifest.
         source_name: Label included in validation error messages.
+        drop_retired: Ignore retired keys (see `_parse_file_items`).
 
     Returns:
         Parsed ``PortManifest`` instance.
 
     Raises:
-        ValueError: If required schema fields or status values are invalid.
+        ValueError: If required schema fields are invalid.
     """
     raw = tomllib.loads(text)
     meta = raw.get("metadata", {})
     files_raw = raw.get("files", [])
     if not isinstance(files_raw, list) or not files_raw:
         raise ValueError(f"{source_name}: expected non-empty [[files]] array")
-    entries = _parse_file_items(files_raw, source_name)
+    entries = _parse_file_items(
+        files_raw, source_name, drop_retired=drop_retired
+    )
 
     return PortManifest(
         schema_version=int(meta.get("schema_version", 1)),
@@ -377,7 +352,6 @@ def render_manifest_entry_lines(entry: PortManifestEntry) -> list[str]:
         f"module = {_toml_str(entry.module)}",
         f"upstream_lines = {entry.upstream_lines}",
         f"upstream_sha256 = {_toml_str(entry.upstream_sha256)}",
-        f"status = {_toml_str(entry.status.value)}",
     ]
     if entry.spyres_files:
         lines.append(f"spyres_files = {_toml_str_array(entry.spyres_files)}")
@@ -386,16 +360,6 @@ def render_manifest_entry_lines(entry: PortManifestEntry) -> list[str]:
             "routine_map_partial = "
             f"{_toml_str_array(entry.routine_map_partial)}"
         )
-    if entry.evidence_artifacts:
-        lines.append(
-            f"evidence_artifacts = {_toml_str_array(entry.evidence_artifacts)}"
-        )
-    if entry.evidence_tests:
-        lines.append(
-            f"evidence_tests = {_toml_str_array(entry.evidence_tests)}"
-        )
-    if entry.harness_cases:
-        lines.append(f"harness_cases = {_toml_str_array(entry.harness_cases)}")
     if entry.notes:
         lines.append(f"notes = {_toml_str(entry.notes)}")
     if entry.routine_map:
@@ -471,22 +435,17 @@ def verify_port_manifest(
     manifest: PortManifest,
     repo_root: pathlib.Path,
     mesa_dir: pathlib.Path | None = None,
-    baseline_harness_json: pathlib.Path | None = None,
     base_manifest: PortManifest | None = None,
-    changed_paths: frozenset[str] | None = None,
 ) -> list[str]:
-    """Validate ``manifest`` schema, line counts, routines, evidence, and diffs.
+    """Validate ``manifest`` schema, line counts, routine maps, and diffs.
 
     Args:
         manifest: Loaded ``PortManifest`` under check.
         repo_root: Repository checkout root directory.
         mesa_dir: Optional MESA 26.4.1 source/test-inputs directory for live
-            line-count, SHA-256, and Fortran public-routine verification.
-        baseline_harness_json: Optional path to ``baseline_run_26_4_1.json``
-            used to verify ``case_level_evidence`` passing cases.
-        base_manifest: Optional base-branch ``PortManifest`` for PR promotion
-            and upstream-digest immutability checks.
-        changed_paths: Repository-relative paths changed in ``base...HEAD``.
+            line-count and SHA-256 verification.
+        base_manifest: Optional base-branch ``PortManifest`` for the
+            upstream-metadata immutability check.
 
     Returns:
         List of human-readable validation error strings (empty when valid).
@@ -497,7 +456,5 @@ def verify_port_manifest(
         manifest=manifest,
         repo_root=repo_root,
         mesa_dir=mesa_dir,
-        baseline_harness_json=baseline_harness_json,
         base_manifest=base_manifest,
-        changed_paths=changed_paths,
     )
