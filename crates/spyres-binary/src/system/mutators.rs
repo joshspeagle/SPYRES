@@ -368,6 +368,18 @@ impl BinarySystem {
         self.set_separation_eccentricity(self.separation, self.eccentricity)
     }
 
+    /// `b% have_star_2` (`binary/private/run_binary_support.f90:152-160`):
+    /// `evolve_both_stars`, unless the job switches twin modelling on.
+    /// `b% have_star_1` is always `.true.`.
+    #[must_use]
+    pub fn have_star_2(&self) -> bool {
+        let c = &self.controls;
+        c.evolve_both_stars
+            && !((c.change_initial_model_twins_flag
+                || c.change_model_twins_flag)
+                && c.new_model_twins_flag)
+    }
+
     /// Applies `&binary_job` `change_*` / `change_initial_*` overrides
     /// (`do_binary_job_controls_after` in `binary/private/run_binary_support.f90:894-1014`).
     pub fn apply_binary_job_controls_after(
