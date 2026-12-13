@@ -18,6 +18,7 @@ default = []
 bench = ["dep:spyres-bench"]
 
 [dependencies]
+spyres-adipls = { path = "../spyres-adipls" }
 spyres-astero = { path = "../spyres-astero" }
 spyres-atm = { path = "../spyres-atm" }
 spyres-autodiff = { path = "../spyres-autodiff" }

@@ -1504,3 +1504,22 @@ fn parse_f64_token(
     }
     Ok(val)
 }
+
+/// Filter a raw `adipls.c.in` control deck with the exact MESA `get-input`
+/// rule (`adipls/adipack.c/bin/get-input`: `grep -E '# *$|@ *$' | sed -e
+/// 's/ *[#,@] *$//'`).
+#[must_use]
+pub fn prune_adipls_c_in(raw: &str) -> String {
+    let mut out = String::new();
+    for line in raw.lines() {
+        let trimmed_spaces = line.trim_end_matches(' ');
+        if let Some(stripped) = trimmed_spaces
+            .strip_suffix('#')
+            .or_else(|| trimmed_spaces.strip_suffix('@'))
+        {
+            out.push_str(stripped.trim_end_matches(' '));
+            out.push('\n');
+        }
+    }
+    out
+}
