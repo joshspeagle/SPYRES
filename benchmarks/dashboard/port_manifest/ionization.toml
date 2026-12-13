@@ -6,7 +6,6 @@ upstream_path = "ionization/preprocessor/src/def_args.f90"
 module = "ionization"
 upstream_lines = 51
 upstream_sha256 = "a627c286a2780c8402e7ffa4054ea82b388c6bb370b908780b47e3b8865faa7b"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -14,7 +13,6 @@ upstream_path = "ionization/preprocessor/src/def_const.f90"
 module = "ionization"
 upstream_lines = 78
 upstream_sha256 = "d5653754a6b8696a54530511e105de3c100815346e23d151b02fa6d841ffb719"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -22,7 +20,6 @@ upstream_path = "ionization/preprocessor/src/def_type.f90"
 module = "ionization"
 upstream_lines = 21
 upstream_sha256 = "da7ff2f476065f95607db4fb6b8f27bd4b8cc59c02554829292d5c24d56b99f8"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -30,7 +27,6 @@ upstream_path = "ionization/preprocessor/src/lib_alert.f90"
 module = "ionization"
 upstream_lines = 40
 upstream_sha256 = "aabdbf452e39ccb2b2c5770cd163cc9f0924203dffcae888d79334e93804cf68"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -38,7 +34,6 @@ upstream_path = "ionization/preprocessor/src/lib_rkqsstep.f90"
 module = "ionization"
 upstream_lines = 181
 upstream_sha256 = "160099e05c7ba44e1a5dae760883242ea4ec05e881e2542f4b23565774fb66d9"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -46,7 +41,6 @@ upstream_path = "ionization/preprocessor/src/lib_util.f90"
 module = "ionization"
 upstream_lines = 50
 upstream_sha256 = "f1ae8b309252f0e5d87d16b91f8d831d9a9c802fb3668540fb90bf5b1a4c2f4a"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -54,7 +48,6 @@ upstream_path = "ionization/preprocessor/src/main.f90"
 module = "ionization"
 upstream_lines = 495
 upstream_sha256 = "9baa564249a6b1454ef0d3b6bafb6823bf1ac207158eb96e7c55f8d5357652e0"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -62,7 +55,6 @@ upstream_path = "ionization/preprocessor/src/maintest.f90"
 module = "ionization"
 upstream_lines = 122
 upstream_sha256 = "a344b1a03c7ded32dbe9ad451e23cff8c8b469f9212b6709c1901ed468219ebf"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -70,7 +62,6 @@ upstream_path = "ionization/preprocessor/src/mod_bi.f90"
 module = "ionization"
 upstream_lines = 88
 upstream_sha256 = "c18c0d5797dda4bdd806c468f54ff445e7e127cb83dd0c464fa08fd8e670c460"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -78,7 +69,6 @@ upstream_path = "ionization/preprocessor/src/mod_density.f90"
 module = "ionization"
 upstream_lines = 104
 upstream_sha256 = "1595357f6e92ed94505d4dfb79b1d1950d6b1679faa5f1a34fa667b4793466f8"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -86,7 +76,6 @@ upstream_path = "ionization/preprocessor/src/mod_fast_tfdh.f90"
 module = "ionization"
 upstream_lines = 112
 upstream_sha256 = "77f54e278269d21f765218776317e70177fae1eeec2be8e511bb43cb49e398d6"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -94,7 +83,6 @@ upstream_path = "ionization/preprocessor/src/mod_gfdi.f90"
 module = "ionization"
 upstream_lines = 97
 upstream_sha256 = "58b10f149c890e9234334404825571c72cf4094fc35792cba726e2dba11a01ae"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -102,7 +90,6 @@ upstream_path = "ionization/preprocessor/src/mod_run_tfdh.f90"
 module = "ionization"
 upstream_lines = 92
 upstream_sha256 = "425362a92d8d3a58a2d23e64636396f358098cffba6e45fc978a598be78b29ae"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -110,7 +97,6 @@ upstream_path = "ionization/preprocessor/src/mod_tfdh.f90"
 module = "ionization"
 upstream_lines = 196
 upstream_sha256 = "b5049265bca0d312afa94941e8c36948a41d0981274028e036d1f6ce253be7ad"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -118,7 +104,6 @@ upstream_path = "ionization/preprocessor/src/root_chi.f90"
 module = "ionization"
 upstream_lines = 164
 upstream_sha256 = "9417576b2b12cfb52ffac5738634c4bc3126f2978d110d73e75e47d9024e8da0"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -126,7 +111,6 @@ upstream_path = "ionization/preprocessor/src/root_vex.f90"
 module = "ionization"
 upstream_lines = 62
 upstream_sha256 = "20f3032da7eae54264e0a1a6daa0e7285e013b50217b4e161b3e05cc3e86c6a4"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -134,7 +118,6 @@ upstream_path = "ionization/private/ion_table_plot.f90"
 module = "ionization"
 upstream_lines = 273
 upstream_sha256 = "b9bfbb7c73315c91e1ff6bd700c827d0d2813bb1082e4dedc3b4da79592d8878"
-status = "absent"
 notes = "seeded from coverage-map.md section 7: absent"
 
 [[files]]
@@ -142,10 +125,7 @@ upstream_path = "ionization/private/ion_tables_eval.f90"
 module = "ionization"
 upstream_lines = 576
 upstream_sha256 = "5657dd763216fc6b65dbc9eeddf275377d8c754f03d930b4a76f8efa3f84575f"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/ionization_oracles/mesa_26_4_1_ionization_oracles.tsv"]
-evidence_tests = ["crates/spyres-ionization/tests/ionization/mesa_26_4_1_oracles.rs"]
 notes = "8/8 routines full with 0-ULP libionization.a hex/edge oracle parity (#1154, #1277): Locate_logQ/Locate_logT use fortran_cvttsd2si+1 overflow/NaN clamping (#1148) while retaining #43 validate_eval_axes (#1242), Get_ion_Results preserves exact -1/-2/-3 ierr precedence via IonError::mesa_ierr and allows unused non-finite log10_rho/log10_t when positive finite Rho/T are passed, Get_ion_for_X/eval_for_x/try_eval_for_x/interp2_z/eval_generic/eval_zones match c1 unary-negation -0.0, select XTable(1) whenever X < 1e-6 or num_Xs == 1 (even for NaN X), and return Err(InvalidInput) on NaN X when num_Xs > 1 (ion_tables_eval.f90:260-292), and Get_ion_ZResults preserves x86 quiet-NaN bits explicitly."
 [files.routine_map]
 "Do_ion_Interpolations" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::do_ion_interpolations+IonTableGrid::eval_xtable+IonTableGrid::prepare_qt_basis"
@@ -162,7 +142,6 @@ upstream_path = "ionization/private/ion_tables_load.f90"
 module = "ionization"
 upstream_lines = 556
 upstream_sha256 = "de20e1099cc59f51b625f2e1595e939982ff7b735f5478440d8913cb99305fcb"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-ionization/src/ion_ascii.rs", "crates/spyres-ionization/src/ion_cache.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs"]
 notes = "14/14 routines ported verbatim across ion_ascii.rs, ion_cache.rs, and ion_table_load.rs (13/14 exact 0-ULP oracled; request_user_to_reinstall is an unconditional stdout+stop mesa_error exit stub with no outputs): read_ion_cache uses 1d-6 double threshold (ion_tables_load.f90:485), load1_ion_table writes header (h.x, h.z) to .bin cache (ion_tables_load.f90:351-353), load1_ion_failed is pub and tested against truncated ASCII blocks, and Check_ion_Interpolation_Data zeros NaN/Inf post-fit. Kept at ported_unchecked pending reach/ionization.toml (#1521)."
 [files.routine_map]
@@ -186,7 +165,6 @@ upstream_path = "ionization/private/mod_ionization.f90"
 module = "ionization"
 upstream_lines = 237
 upstream_sha256 = "d05067183770c22dadb4b2e35d4726607d3e4b813c55375eed3ae95bb8e0b2b8"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-ionization/src/fe56_he4.rs", "crates/spyres-ionization/src/fe56_he4_data_a.rs", "crates/spyres-ionization/src/fe56_he4_data_b.rs", "crates/spyres-ionization/src/fe56_he4_data_c.rs", "crates/spyres-ionization/src/typical_charge.rs"]
 notes = "7/7 non-N/A routines full with 0-ULP libionization.a hex/edge oracle parity (do_init_ionization in port_status_na/ionization.toml); Fe56He4Table::from_data_dir, load_fe56_he4_table_summary, and open_fe56_he4_file load upstream 105x30 data_dir tables cleanly alongside compiled builtin table, chi_info matches mod_ionization.f90:218-227 x86 NaN propagation order, chi_effective matches minsd operand order, and Fe56He4Table::eval rejects OOB/NaN (#43, #169, #1242, #1285). Kept at ported_unchecked pending reach/ionization.toml (#1521)."
 [files.routine_map]
@@ -203,7 +181,6 @@ upstream_path = "ionization/public/ionization_def.f90"
 module = "ionization"
 upstream_lines = 172
 upstream_sha256 = "f0ddf2d3a763472a3b7f0a8984d06603a531ad77ad1beefd8366b242deabbd7c"
-status = "partial"
 spyres_files = ["crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs"]
 notes = "0/1 mapped; ion_def_init Fortran module-global initialization declared N/A in port_status_na/ionization.toml. Ion channel indices, grid arrays, result names, and ION_MIN_VERSION=49 are exposed as compile-time constants in lib.rs and ion_table_load.rs."
 
@@ -212,7 +189,6 @@ upstream_path = "ionization/public/ionization_lib.f90"
 module = "ionization"
 upstream_lines = 92
 upstream_sha256 = "546d4b0d1347d993e72a943026177d011e1591d8c978fdef224d3a64acfbf531"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-ionization/src/fe56_he4.rs", "crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs", "crates/spyres-ionization/src/unwired_api.rs"]
 notes = "4/4 non-N/A routines full (create_ion_table_files stop stub N/A in port_status_na/ionization.toml; create_table_plot_files forwards only to N/A ion_table_plot::do_create_table_plot_files so excluded from exact numeric oracles): eval_ionization, eval_charge_of_Fe56_in_He4, and ionization_init match Strict 0-ULP MESA 26.4.1 oracles across real Z1_suffix='', synthetic _CO_0/_CO_1/custom prefixes, cold/warm .bin caching, and IEEE edges (#1559). Kept at ported_unchecked pending reach/ionization.toml (#1521)."
 [files.routine_map]

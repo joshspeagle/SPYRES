@@ -21,7 +21,9 @@ committed MESA ``26.4.1`` artifact (`#563`). Each entry names:
 Checks, applied per entry and per routine (``CHECKS``):
 
 ``reference``
-    the reference exists in an allowed location or bundle manifest;
+    the reference exists in an allowed location or bundle manifest, and a
+    repository reference holds at least one data row (a line that is not
+    blank or a comment; a JSON reference must not be empty);
 ``origin``
     a repository file carries a MESA ``26.4.1`` header and is not a
     self-generated snapshot, or it is a verbatim upstream copy listed in
@@ -38,9 +40,10 @@ Checks, applied per entry and per routine (``CHECKS``):
     items appears in a committed repository reference (hex literals as hex
     text, decimal literals as an equal ``float64``);
 ``scope``
-    some ``#[test]`` function reaches both a call to the routine's Rust
-    target and the reference data (through helper functions of the same
-    file), so the assertion that uses the data exercises the routine;
+    the test file exists, and some ``#[test]`` function reaches both a call
+    to the routine's Rust target and the reference data (through helper
+    functions of the same file), so the assertion that uses the data
+    exercises the routine;
 ``precision``
     ``exact`` entries show a 0-ULP comparison on that path; ``print``
     entries state a positive tolerance.
@@ -346,6 +349,31 @@ def _check_bundle_reference(
     )
 
 
+_COMMENT_PREFIXES = ("#", "!", "//", "%")
+
+
+def has_data_rows(rel: str, text: str) -> bool:
+    """Return whether a repository reference holds any data.
+
+    Args:
+        rel: Repository-relative path (its suffix selects JSON handling).
+        text: Decoded file text.
+
+    Returns:
+        ``True`` when a JSON file parses to a non-empty value, or another
+        file has a line that is neither blank nor a comment.
+    """
+    if rel.endswith(".json"):
+        try:
+            return bool(json.loads(text))
+        except json.JSONDecodeError:
+            return False
+    return any(
+        ln.strip() and not ln.lstrip().startswith(_COMMENT_PREFIXES)
+        for ln in text.splitlines()
+    )
+
+
 def check_reference_entry(
     ctx: _Ctx, entry: OracleEntry
 ) -> list[tuple[str, str]]:
@@ -358,6 +386,8 @@ def check_reference_entry(
         return [("reference", f"{ref!r} is outside the reference areas")]
     if not path.is_file():
         return [("reference", f"{ref!r} does not exist")]
+    if not has_data_rows(ref, _ref_text(ctx, ref)):
+        return [("reference", f"{ref!r} has no data rows")]
     golden = (
         _load_golden(ctx).get(ref) if ref.startswith(GOLDEN_PREFIX) else None
     )
@@ -701,6 +731,8 @@ def _scope_and_exact(
     full: pathlib.Path,
 ) -> list[tuple[str, str]]:
     """Run the ``scope`` and (for exact entries) ``precision`` checks."""
+    if not full.is_file():
+        return [("scope", f"test file {full.name!r} does not exist")]
     if full.suffix != ".rs" or not code:
         return [("scope", "only Rust test files can be scoped")]
     if parsed is None:

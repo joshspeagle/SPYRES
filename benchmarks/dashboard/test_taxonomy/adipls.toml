@@ -431,15 +431,6 @@ routines = [
 ]
 
 [[tests.oracles]]
-reference = "benchmarks/fortran_mesa/adipls_program/adipls-status.log"
-recipe = "benchmarks/fortran_mesa/recipes/adipls_program.toml"
-precision = "exact"
-routines = [
-  "adipls/adipack.c/adipls/main.c.d.f::runadi",
-  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
-]
-
-[[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_program/ttt.adipls.ssm"
 recipe = "benchmarks/fortran_mesa/recipes/adipls_program.toml"
 precision = "exact"

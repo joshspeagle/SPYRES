@@ -131,85 +131,129 @@ def _collect_plotting_panel_counts(
     }
 
 
+# Routine-table counts copied into each module row (`#174`). The routine
+# and line counts are per evidence level of `routine_table.LEVELS`; the file
+# counts are per derived status of `routine_table.FILE_STATUSES`.
+ROUTINE_ROW_KEYS: tuple[str, ...] = (
+    "upstream_files",
+    "upstream_lines",
+    "lines_in_routines",
+    "lines_outside_routines",
+    "routines_total",
+    *(f"routines_{lv}" for lv in routine_table.LEVELS),
+    *(f"lines_{lv}" for lv in routine_table.LEVELS),
+    *(f"files_{st}" for st in routine_table.FILE_STATUSES),
+)
+
+
+def add_shares(row: dict[str, Any]) -> dict[str, Any]:
+    """Add the routine-line shares to a module or group row, in place.
+
+    The denominator is the applicable routine lines: the own lines of every
+    routine not declared not applicable (full, partial, unmapped and
+    deferred-scope routines). Lines outside any routine (declarations,
+    module headers, data) belong to no routine and are not in it.
+
+    Args:
+        row: Row holding the `ROUTINE_ROW_KEYS` counts.
+
+    Returns:
+        ``row`` with ``lines_applicable``, ``pct_full``, ``pct_started``
+        (full or partial), ``pct_oracle_exact`` and ``pct_case_reached``
+        (percent, one decimal).
+    """
+    app = sum(
+        int(row[f"lines_{lv}"])
+        for lv in ("full", "partial", "unmapped", "deferred_scope")
+    )
+
+    def pct(num: int) -> float:
+        return round(100.0 * num / app, 1) if app else 0.0
+
+    full = int(row["lines_full"])
+    row["lines_applicable"] = app
+    row["pct_full"] = pct(full)
+    row["pct_started"] = pct(full + int(row["lines_partial"]))
+    row["pct_oracle_exact"] = pct(int(row["lines_oracle_exact"]))
+    row["pct_case_reached"] = pct(int(row["lines_case_reached"]))
+    return row
+
+
+def sum_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Sum module rows into a group row and recompute its shares.
+
+    Args:
+        rows: Module rows of `collect_module_coverage`.
+
+    Returns:
+        Row with every count summed and the shares of `add_shares`.
+    """
+    keys = (
+        *ROUTINE_ROW_KEYS,
+        "deferred_scope",
+        "rust_lines",
+        "python_jax_lines",
+    )
+    out: dict[str, Any] = {k: sum(int(r.get(k, 0)) for r in rows) for k in keys}
+    return add_shares(out)
+
+
 def collect_module_coverage(
     manifest: port_manifest.PortManifest, repo_root: pathlib.Path
 ) -> dict[str, Any]:
-    """Aggregate upstream line counts by status plus Rust and JAX/Python LOC."""
-    st_enum = port_manifest.PortStatus
-    counts: dict[str, dict[str, int]] = {
-        mod: {st.value: 0 for st in st_enum}
-        for mod in port_manifest.MODULE_ORDER
-    }
-    file_counts: dict[str, int] = {mod: 0 for mod in port_manifest.MODULE_ORDER}
-    for entry in manifest.entries:
-        counts[entry.module][entry.status.value] += entry.upstream_lines
-        file_counts[entry.module] += 1
+    """Aggregate routine-table counts per module plus Rust and Python LOC.
 
-    inv_path = repo_root / routine_inventory.INVENTORY_RELPATH
-    rt_modules: dict[str, dict[str, Any]] = {}
-    if inv_path.is_file():
-        inv = routine_inventory.load_inventory(inv_path)
-        rt = routine_table.build_table(
-            manifest,
-            inv,
-            repo_root,
-            oracle_ids=(set(), set()),
-            gaps=[],
-        )
-        rt_modules = rt["modules"]
+    Every count comes from `routine_table.build_table` with the verified
+    oracle ids and the reach gate (`#1520`) applied, so the dashboard and the
+    routine table agree. The hand-set ``status`` of the port manifest is not
+    read (`#174`).
+
+    Args:
+        manifest: Loaded port manifest.
+        repo_root: Repository checkout root.
+
+    Returns:
+        ``rows`` (one per module of `port_manifest.MODULE_ORDER`, with
+        `ROUTINE_ROW_KEYS`, the shares of `add_shares`, ``deferred_scope``
+        upstream lines and code line counts) and module metadata.
+
+    Raises:
+        FileNotFoundError: If the routine inventory is missing.
+    """
+    inv = routine_inventory.load_inventory(
+        repo_root / routine_inventory.INVENTORY_RELPATH
+    )
+    rt = routine_table.build_table(
+        manifest,
+        inv,
+        repo_root,
+        oracle_ids=routine_table.oracle_routine_ids(repo_root, manifest),
+        gaps=[],
+    )
+    rt_modules: dict[str, dict[str, Any]] = rt["modules"]
 
     rows: list[dict[str, Any]] = []
     for mod in port_manifest.MODULE_ORDER:
-        d = counts[mod]
-        up_loc = sum(d.values())
-        is_deferred = mod in port_manifest.DEFERRED_SCOPE_MODULES
         rt_mod = rt_modules.get(mod, {})
-        ported_loc = (
-            d[st_enum.PORTED_UNCHECKED.value]
-            + d[st_enum.KERNEL_REFERENCE_VECTORS.value]
-            + d[st_enum.CASE_LEVEL_EVIDENCE.value]
-        )
-        verified_loc = (
-            d[st_enum.KERNEL_REFERENCE_VECTORS.value]
-            + d[st_enum.CASE_LEVEL_EVIDENCE.value]
-        )
+        counts = {
+            "upstream_files": int(rt_mod.get("files", 0)),
+            "routines_total": int(rt_mod.get("routines", 0)),
+            **{
+                k: int(rt_mod.get(k, 0))
+                for k in ROUTINE_ROW_KEYS
+                if k not in ("upstream_files", "routines_total")
+            },
+        }
+        is_deferred = mod in port_manifest.DEFERRED_SCOPE_MODULES
         rs_dirs, py_dirs = MODULE_CODE_PATHS[mod]
-        rows.append(
-            {
-                "module": mod,
-                "upstream_files": file_counts[mod],
-                "upstream_lines": up_loc,
-                "absent": d[st_enum.ABSENT.value],
-                "stub": d[st_enum.STUB.value],
-                "partial": d[st_enum.PARTIAL.value],
-                "ported_unchecked": d[st_enum.PORTED_UNCHECKED.value],
-                "kernel_reference_vectors": d[
-                    st_enum.KERNEL_REFERENCE_VECTORS.value
-                ],
-                "case_level_evidence": d[st_enum.CASE_LEVEL_EVIDENCE.value],
-                "deferred_scope": up_loc if is_deferred else 0,
-                "routines_total": int(rt_mod.get("routines", 0)),
-                "routines_deferred_scope": int(
-                    rt_mod.get("routines_deferred_scope", 0)
-                ),
-                "lines_deferred_scope": int(
-                    rt_mod.get("lines_deferred_scope", 0)
-                ),
-                "routines_na": int(rt_mod.get("routines_na", 0)),
-                "lines_na": int(rt_mod.get("lines_na", 0)),
-                "routines_unmapped": int(rt_mod.get("routines_unmapped", 0)),
-                "ported_total": ported_loc,
-                "mesa_checked_total": verified_loc,
-                "pct_ported": (
-                    round(100.0 * ported_loc / up_loc, 1) if up_loc else 0.0
-                ),
-                "pct_mesa_checked": (
-                    round(100.0 * verified_loc / up_loc, 1) if up_loc else 0.0
-                ),
-                "rust_lines": _count_dir_lines(repo_root, rs_dirs, ".rs"),
-                "python_jax_lines": _count_dir_lines(repo_root, py_dirs, ".py"),
-            }
-        )
+        row: dict[str, Any] = {
+            "module": mod,
+            **counts,
+            "deferred_scope": counts["upstream_lines"] if is_deferred else 0,
+            "rust_lines": _count_dir_lines(repo_root, rs_dirs, ".rs"),
+            "python_jax_lines": _count_dir_lines(repo_root, py_dirs, ".py"),
+        }
+        rows.append(add_shares(row))
 
     infra_rs = _count_dir_lines(
         repo_root,

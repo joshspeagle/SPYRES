@@ -103,15 +103,7 @@ class RoutineSpan:
         return self.last - self.first
 
 
-def canonical_routine_id(row: list[Any], all_rows: list[list[Any]]) -> str:
-    """Return an unambiguous ``routine_gate`` identifier for one routine row."""
-    name = str(row[0])
-    parent = str(row[2])
-    first = int(row[3])
-    base = f"{parent}::{name}" if parent else name
-    if name and len(routine_gate.match_routines(base, all_rows)) == 1:
-        return base
-    return f"{base}@{first}"
+canonical_routine_id = routine_gate.canonical_routine_id
 
 
 class InventoryMapper:

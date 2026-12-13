@@ -6,7 +6,6 @@ upstream_path = "astero/private/pgstar_astero_plots.f90"
 module = "plotting"
 upstream_lines = 645
 upstream_sha256 = "d78aad1785d3311a7cf221ccdea7eacea3aa82071f61bcf69a061a6620d12240"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -14,7 +13,6 @@ upstream_path = "astero/private/pgstar_astero_plots_stub.f90"
 module = "plotting"
 upstream_lines = 45
 upstream_sha256 = "6f08f08710c2cf0468264438e3fa82e60f46f63c5fad4c107b54a85569136aa9"
-status = "absent"
 notes = "seeded from coverage-map.md (ported): stub upstream"
 
 [[files]]
@@ -22,7 +20,6 @@ upstream_path = "binary/other/pgbinary_decorator.f90"
 module = "plotting"
 upstream_lines = 47
 upstream_sha256 = "7f7b84e74c8f650cd256751a17139f4460117fb1ec286a9a318385bda0fb27be"
-status = "absent"
 notes = "not ported (#173)"
 
 [[files]]
@@ -30,7 +27,6 @@ upstream_path = "binary/private/pgbinary_ctrls_io.f90"
 module = "plotting"
 upstream_lines = 2846
 upstream_sha256 = "e19469ad952cf0d63fc7f0556899557b5d856da9fe1ccfafb02f8931f1fa4507"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -38,7 +34,6 @@ upstream_path = "binary/private/pgbinary_full.f90"
 module = "plotting"
 upstream_lines = 1071
 upstream_sha256 = "c1934742034d5832017f46850b59fa9fb82872e546040ff2de3f84086dd5bdbd"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -46,7 +41,6 @@ upstream_path = "binary/private/pgbinary_grid.f90"
 module = "plotting"
 upstream_lines = 576
 upstream_sha256 = "00f125a081831e15899b2895c5a36ccc43695b49259478d2968f9b9464f7169f"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -54,7 +48,6 @@ upstream_path = "binary/private/pgbinary_hist_track.f90"
 module = "plotting"
 upstream_lines = 827
 upstream_sha256 = "978152ff53cb807339570ab8419aa2c26f070cca2ae638fcf01a461c9c3f3b97"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -62,7 +55,6 @@ upstream_path = "binary/private/pgbinary_history_panels.f90"
 module = "plotting"
 upstream_lines = 915
 upstream_sha256 = "d0797ad7d4302aed2f37dc06e28485ac7e69a1482bcbb96f0a7f9f32fe5577a1"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -70,7 +62,6 @@ upstream_path = "binary/private/pgbinary_lib.f90"
 module = "plotting"
 upstream_lines = 184
 upstream_sha256 = "2a9768c3c129794a6711ad8c88507e6898f634ff79c8351986e9e294c9d6fa5d"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -78,7 +69,6 @@ upstream_path = "binary/private/pgbinary_orbit.f90"
 module = "plotting"
 upstream_lines = 300
 upstream_sha256 = "23101020c55234a6ef58643655a4a3c554a2eaa4c745a225e69a03bf647f1290"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -86,7 +76,6 @@ upstream_path = "binary/private/pgbinary_star.f90"
 module = "plotting"
 upstream_lines = 618
 upstream_sha256 = "d5a0326da70ef693dce13ebff5689fd25371426ae9a20039fe0aa69cce0dc84d"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -94,7 +83,6 @@ upstream_path = "binary/private/pgbinary_stub.f90"
 module = "plotting"
 upstream_lines = 225
 upstream_sha256 = "5327c627e794998dc47bf6d22a4202157f002f9c67d31feabdcc48fe6e09c01e"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -102,7 +90,6 @@ upstream_path = "binary/private/pgbinary_summary.f90"
 module = "plotting"
 upstream_lines = 448
 upstream_sha256 = "b3edf14810aa40d50cd6324a2c5a60dff28993b00123c54316c62ec22c4b4af7"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -110,7 +97,6 @@ upstream_path = "binary/private/pgbinary_summary_history.f90"
 module = "plotting"
 upstream_lines = 286
 upstream_sha256 = "84eab5620eafda37a1e3a6fe55f5a93fc28976b5a93d7648cc64b67f2345439b"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -118,7 +104,6 @@ upstream_path = "binary/private/pgbinary_support.f90"
 module = "plotting"
 upstream_lines = 711
 upstream_sha256 = "f44c641079786abad3eceb9b47ee89fa66a9de15cd0a9160ae5a3e06bdd02c81"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -126,7 +111,6 @@ upstream_path = "binary/public/binary_pgbinary.f90"
 module = "plotting"
 upstream_lines = 166
 upstream_sha256 = "e637173a426c08ad9b7da6007d314b9252d753c5015f695580dc428c6b7ddf8d"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): plotting"
 
 [[files]]
@@ -134,7 +118,6 @@ upstream_path = "binary/public/pgbinary_controls.inc"
 module = "plotting"
 upstream_lines = 977
 upstream_sha256 = "73252886fa61a59dd2676ca204f9d0171f3cefb5d56375988aaa1ebfa9f56363"
-status = "absent"
 notes = "not ported (#173)"
 
 [[files]]
@@ -142,7 +125,6 @@ upstream_path = "star/other/pgstar_decorator.f90"
 module = "plotting"
 upstream_lines = 83
 upstream_sha256 = "230623888f9a6c53316198776bb8edbc8166c55779193a9c02fbc928be118c01"
-status = "absent"
 notes = "not ported (#173)"
 
 [[files]]
@@ -150,7 +132,6 @@ upstream_path = "star/private/pgstar_abundance.f90"
 module = "plotting"
 upstream_lines = 403
 upstream_sha256 = "2c24f1e57dd955ffa908cf4a729fbf7cfc6b607e188b1268c2def462c2867d69"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -158,7 +139,6 @@ upstream_path = "star/private/pgstar_color_magnitude.f90"
 module = "plotting"
 upstream_lines = 924
 upstream_sha256 = "0f74a2d83e7fab66b9c03d36a3322c8ab15e0a1cacd8784f0b1a6fafde90e712"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -166,7 +146,6 @@ upstream_path = "star/private/pgstar_colors.f90"
 module = "plotting"
 upstream_lines = 206
 upstream_sha256 = "a4a3e41244f90c54e0154d7fd7a03fb899d04823f3ab493f037f86bf1eaf64e2"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -174,7 +153,6 @@ upstream_path = "star/private/pgstar_ctrls_io.f90"
 module = "plotting"
 upstream_lines = 6694
 upstream_sha256 = "952c7c56a63bf2b7c823ba6f7026bf064a2a1a0bd5ae7b2e461af5b48e98386c"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -182,7 +160,6 @@ upstream_path = "star/private/pgstar_dpg_dnu.f90"
 module = "plotting"
 upstream_lines = 86
 upstream_sha256 = "ab4b15bd1a569f8e5a54af9d2c911e862625f83d1282125eafec499c60b8340d"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -190,7 +167,6 @@ upstream_path = "star/private/pgstar_dynamo.f90"
 module = "plotting"
 upstream_lines = 316
 upstream_sha256 = "4ca8eb2cb43a949316c4692eaef471330873be7d68a191a11fbc25e69e50c927"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -198,7 +174,6 @@ upstream_path = "star/private/pgstar_full.f90"
 module = "plotting"
 upstream_lines = 1687
 upstream_sha256 = "d186e9f81372c51e37818f69ec3764f74f74c8d8c1fc7641bda4dd8448ba9e78"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -206,7 +181,6 @@ upstream_path = "star/private/pgstar_grid.f90"
 module = "plotting"
 upstream_lines = 1018
 upstream_sha256 = "7dc517eb637be73635f1b7c4388b68d08c2385309a625571c9f95d34984233ba"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -214,7 +188,6 @@ upstream_path = "star/private/pgstar_hist_track.f90"
 module = "plotting"
 upstream_lines = 838
 upstream_sha256 = "c124f33429abe94a9ca99d5ee6f56ff237abb12016068ce6dd59b857dd5ab2b3"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -222,7 +195,6 @@ upstream_path = "star/private/pgstar_history_panels.f90"
 module = "plotting"
 upstream_lines = 966
 upstream_sha256 = "a908aafb47ca1cf7919fd5ad55f04c153314f69b7f23c5dba9c4f4c2b96ac5d0"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -230,7 +202,6 @@ upstream_path = "star/private/pgstar_hr.f90"
 module = "plotting"
 upstream_lines = 177
 upstream_sha256 = "1db6e9d15ed56564b123b148f67b2a4c69e3e8cdd5ba9988fd515b73509dbc49"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -238,7 +209,6 @@ upstream_path = "star/private/pgstar_kipp.f90"
 module = "plotting"
 upstream_lines = 816
 upstream_sha256 = "d5878f99ec89d096a630a724567df92a07177802f822334ec020f07394475206"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -246,7 +216,6 @@ upstream_path = "star/private/pgstar_l_r.f90"
 module = "plotting"
 upstream_lines = 89
 upstream_sha256 = "d9f8bbde0d6cacb60a4c3ef4a1267528be8f53d72adea968b4c41134541ad174"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -254,7 +223,6 @@ upstream_path = "star/private/pgstar_l_teff.f90"
 module = "plotting"
 upstream_lines = 89
 upstream_sha256 = "65a849837b20b9ed42831a5fba7b6ec99c7e0255b42d8f721d6cadc23c0b8c6c"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -262,7 +230,6 @@ upstream_path = "star/private/pgstar_l_v.f90"
 module = "plotting"
 upstream_lines = 89
 upstream_sha256 = "8e8cc9a258d0afe278d50eaca995295077d78e616fe53cb8c7f264f659037d61"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -270,7 +237,6 @@ upstream_path = "star/private/pgstar_logg_logt.f90"
 module = "plotting"
 upstream_lines = 90
 upstream_sha256 = "c3ee04344b148a7758a0bb6bff3d63a436186fa6685adbd3ba16d7b7a8a4e8b7"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -278,7 +244,6 @@ upstream_path = "star/private/pgstar_logg_teff.f90"
 module = "plotting"
 upstream_lines = 90
 upstream_sha256 = "55285715a365200c80c3b013c1cb8e5ad10a82ec6722b9ce033b6e510194abf5"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -286,7 +251,6 @@ upstream_path = "star/private/pgstar_logl_r.f90"
 module = "plotting"
 upstream_lines = 98
 upstream_sha256 = "1c09d479762b32a117caeaf86f2ae38a08ecb100fa34f9887438f092910b163e"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -294,7 +258,6 @@ upstream_path = "star/private/pgstar_logl_teff.f90"
 module = "plotting"
 upstream_lines = 89
 upstream_sha256 = "49c54a35501ee0025437dbb620a8171056927860ecb660b908e448e76a341a01"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -302,7 +265,6 @@ upstream_path = "star/private/pgstar_logl_v.f90"
 module = "plotting"
 upstream_lines = 95
 upstream_sha256 = "6edc336e962eae36b3b481ef0222570ed39bba8566c832d1457ab46f5e9dfeb2"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -310,7 +272,6 @@ upstream_path = "star/private/pgstar_mixing_ds.f90"
 module = "plotting"
 upstream_lines = 563
 upstream_sha256 = "995495b9edba6b60f620faba67e17b8b7e4c52a0ced689be227776e80cf6cd66"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -318,7 +279,6 @@ upstream_path = "star/private/pgstar_mode_prop.f90"
 module = "plotting"
 upstream_lines = 291
 upstream_sha256 = "4c03fce107dcbaf495badff18ec34edfea22a232a2246278ee88800431488f27"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -326,7 +286,6 @@ upstream_path = "star/private/pgstar_network.f90"
 module = "plotting"
 upstream_lines = 284
 upstream_sha256 = "bef5419b3590cc8931f5b70b43e19a9e28bade572238afb0375414d226db7e56"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -334,7 +293,6 @@ upstream_path = "star/private/pgstar_power.f90"
 module = "plotting"
 upstream_lines = 280
 upstream_sha256 = "56a2e8eb12fccd81016de4ffdeb7d0e54807122060492a3c380c8731500c6798"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -342,7 +300,6 @@ upstream_path = "star/private/pgstar_production.f90"
 module = "plotting"
 upstream_lines = 351
 upstream_sha256 = "29642c70de2a2c579277fb1c0bd3e69b4ea7db4abe56f07bfaefbef117ce81d2"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -350,7 +307,6 @@ upstream_path = "star/private/pgstar_profile_panels.f90"
 module = "plotting"
 upstream_lines = 1008
 upstream_sha256 = "1df659fa0527a0198c5cf0d4fab974758dc96d50ee0eb7ae5332cc5971d48c95"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -358,7 +314,6 @@ upstream_path = "star/private/pgstar_r_l.f90"
 module = "plotting"
 upstream_lines = 89
 upstream_sha256 = "a0d1fa74625e2227a2c4e0695797d04547c997e7cfcf32ea6cb85178ad1f3815"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -366,7 +321,6 @@ upstream_path = "star/private/pgstar_r_teff.f90"
 module = "plotting"
 upstream_lines = 89
 upstream_sha256 = "a6b3cc38f6990484161596e403f70783bb341f2ebb89d02b01b98c0f657efc39"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -374,7 +328,6 @@ upstream_path = "star/private/pgstar_rti.f90"
 module = "plotting"
 upstream_lines = 483
 upstream_sha256 = "fad62435bdfd698063b847349d0e62a08ae558efb0a7171538b82d28d72e3ed9"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -382,7 +335,6 @@ upstream_path = "star/private/pgstar_stub.f90"
 module = "plotting"
 upstream_lines = 187
 upstream_sha256 = "9a30455d5d7da2151983f456c9e96a01ff23e8dbac93d4470f84ef0fe86d466d"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -390,7 +342,6 @@ upstream_path = "star/private/pgstar_summary.f90"
 module = "plotting"
 upstream_lines = 449
 upstream_sha256 = "dfa28a9527562b473f9f8ac4c86aa7e267c6b56d45f092fcce5d3e18d4292457"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -398,7 +349,6 @@ upstream_path = "star/private/pgstar_summary_burn.f90"
 module = "plotting"
 upstream_lines = 303
 upstream_sha256 = "49d6fbdcf6e4b237ebc123cca175bf20d4851cc02acfb3d3b9b36f869a5d45cd"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -406,7 +356,6 @@ upstream_path = "star/private/pgstar_summary_history.f90"
 module = "plotting"
 upstream_lines = 283
 upstream_sha256 = "afaf1a842a97ffde1dc34c42c7fcf963e89174b366be78a1e2649bb44307222f"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -414,7 +363,6 @@ upstream_path = "star/private/pgstar_summary_profile.f90"
 module = "plotting"
 upstream_lines = 307
 upstream_sha256 = "3887c743f9708ecbac814c32cc6dde70bb03be58e87dcd16aac164cba1e2f140"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -422,7 +370,6 @@ upstream_path = "star/private/pgstar_support.f90"
 module = "plotting"
 upstream_lines = 1758
 upstream_sha256 = "af91ce67d699c0a9737a3b23c608fe9f14d5c7f41a27895a60c37b1e4498b8e2"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -430,7 +377,6 @@ upstream_path = "star/private/pgstar_tmaxrho.f90"
 module = "plotting"
 upstream_lines = 109
 upstream_sha256 = "0a658b427536cca0804c0b2a99b1fd789c1e28fce17bd0a6e696f0eb4965533c"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -438,7 +384,6 @@ upstream_path = "star/private/pgstar_trho.f90"
 module = "plotting"
 upstream_lines = 109
 upstream_sha256 = "13a6a70916e4971f116ea45ad794e6a29f9c39460ff48befadacbc1b69135693"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -446,7 +391,6 @@ upstream_path = "star/private/pgstar_trho_profile.f90"
 module = "plotting"
 upstream_lines = 566
 upstream_sha256 = "a03733eed6f0c9cb1e8922bc96c7c099f6ad6458ff492f42287bc5950d104303"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): no plotting layer in Rust; quick"
 
 [[files]]
@@ -454,7 +398,6 @@ upstream_path = "star_data/private/pgstar_controls.inc"
 module = "plotting"
 upstream_lines = 2135
 upstream_sha256 = "b36f4be271c618f4360d3331cd570dbdf4cf2fe4d68d699bc5967f5f66822e16"
-status = "absent"
 notes = "not ported (#173)"
 
 [[files]]
@@ -462,5 +405,4 @@ upstream_path = "star_data/public/star_pgstar.f90"
 module = "plotting"
 upstream_lines = 258
 upstream_sha256 = "d7f79bec8bf84b5898b0bfa54bd681e864a05c512eb769e5971245defbee3f12"
-status = "absent"
 notes = "seeded from coverage-map.md (absent): pgstar data"

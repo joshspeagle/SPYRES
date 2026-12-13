@@ -6,7 +6,6 @@ upstream_path = "neu/plotter/src/neu_plotter.f90"
 module = "neu"
 upstream_lines = 352
 upstream_sha256 = "c81302e2c2dcc73527c47ce4aa5e1e7f03bdbd1babcd306661830126576b0681"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -14,7 +13,6 @@ upstream_path = "neu/private/mod_neu.f90"
 module = "neu"
 upstream_lines = 1715
 upstream_sha256 = "fb50de57b05940aa105f1dd5d4da0c5cf48f59beec2d744b2f33dbd335f2bf47"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-neu/src/brem.rs", "crates/spyres-neu/src/inputs.rs", "crates/spyres-neu/src/lib.rs", "crates/spyres-neu/src/pair_plas.rs", "crates/spyres-neu/src/phot.rs", "crates/spyres-neu/src/reco.rs"]
 notes = "12/12 routines mapped (ifermi12, zfermim12, set_inputs, phot_neu, brem_neu_weak_degen, brem_neu_liquid_metal, brem_neu, reco_neu, plas_neu, pair_neu, neutrinos, neutrinos::store). Covered 0-ULP by MESA 26.4.1 Round-2 Z16.16 oracles (#1560), with verbatim SSE2 NaN/rounding parity fixes in inputs.rs, phot.rs, pair_plas.rs, and brem.rs matching mod_neu.f90:499-1715. lib.rs::neu_get matches mod_neu.f90:223-448 cutoff-before-validation order, unvalidated abar/zbar/log10_Tlim, post-kernel is_bad(snu) guard, and verbatim #1194 dummy checks at :240,:266 when T or Rho is omitted above cutoff."
 [files.routine_map]
@@ -36,7 +34,6 @@ upstream_path = "neu/public/neu_def.f90"
 module = "neu"
 upstream_lines = 46
 upstream_sha256 = "2c75fae860b2159783568a72f43c51661c233d1bc8afae32b8838842fbe4e506"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-neu/src/inputs.rs", "crates/spyres-neu/src/lib.rs"]
 notes = "neu_def constants (Tmin_neu, log10Tmin_neu, num_neu_types, num_neu_rvs, channel indices) ported in inputs.rs and lib.rs (0 subroutines/functions in upstream file)."
 
@@ -45,7 +42,6 @@ upstream_path = "neu/public/neu_lib.f90"
 module = "neu"
 upstream_lines = 71
 upstream_sha256 = "55370ec0fa797356a7accd53dfc64454a558b4c278b03816a1f29f252db3f06d"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-neu/src/lib.rs"]
 notes = "neu_get delegates to lib.rs::neu_get, aligned with mod_neu.f90:223-448 cutoff-before-validation order and #1194 dummy-argument semantics (#1153)."
 [files.routine_map]

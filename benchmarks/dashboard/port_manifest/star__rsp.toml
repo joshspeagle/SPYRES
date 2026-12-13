@@ -6,7 +6,6 @@ upstream_path = "star/other/other_rsp_build_model.f90"
 module = "star"
 upstream_lines = 51
 upstream_sha256 = "67d0371455b49342c5a56e01a1fc407a1cac9038231f5641fd0c477f3da5a5de"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/rsp/unwired.rs"]
 notes = "Unwired PR-a port of null_other_rsp_build_model returning ierr = -1 error."
 [files.routine_map]
@@ -17,7 +16,6 @@ upstream_path = "star/other/other_rsp_linear_analysis.f90"
 module = "star"
 upstream_lines = 44
 upstream_sha256 = "9ab57224d084dd842329369d072e6793e1ecb3a29810a9189ea515623ea167ec"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/rsp/unwired.rs"]
 notes = "Unwired PR-a port of null_other_rsp_linear_analysis returning ierr = -1 error."
 [files.routine_map]
@@ -28,7 +26,6 @@ upstream_path = "star/private/hydro_rsp2.f90"
 module = "star"
 upstream_lines = 1243
 upstream_sha256 = "8deb696db0ba4f7e960d70752dc4c9bfe259afb3db6d3a6add8067b6f4f24e76"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/hydro/tdc_hydro.rs", "crates/spyres-star/src/mesh/mesh.rs", "crates/spyres-star/src/rsp/rsp2.rs", "crates/spyres-star/src/rsp/rsp2_ad.rs", "crates/spyres-star/src/rsp/rsp2_eqns.rs"]
 notes = "Audited against star/private/hydro_rsp2.f90 (MESA 26.4.1): removed invented denominator/positivity clamps in rsp2, rsp2_ad, and rsp2_eqns; aligned eval_rsp2_hp_face_* dlnp!=0 removal, compute_d_v_div_r r_p1==0->1, wrap_opt_time_center_v_p1 center zeroing, L_eqn maxval_mesa_f64 scaling, Hp_eqn StarAdOrder1::max/f_max_mesa denominator, non-turbulent w_00/csound(k), set_energy_eqn_scal usage, and RSP2_adjust_vars_before_call_solver ibotom truncation; keeps 34 routines partial due to et_rsp=w^2 storage, mesh/mesh.rs::save_start_values ownership (set_etrb_start_vars), NaN propagation vs Result error returns, and omitted logging."
 [files.routine_map]
@@ -72,7 +69,6 @@ upstream_path = "star/private/hydro_rsp2_support.f90"
 module = "star"
 upstream_lines = 445
 upstream_sha256 = "a393df84a2fba4a74b722bb42853a9fe580b6464345c3b2f057c28d43cf7239f"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/rsp/rsp2_eqns.rs", "crates/spyres-star/src/rsp/rsp2_remesh.rs"]
 notes = "Audited against star/private/hydro_rsp2_support.f90 (MESA 26.4.1): removed invented lnt00-lntm1 clamp and xm_anchor>=xmstar check in find_xm_anchor, aligned r_center f_max_mesa(1.0, r_center) operand order, removed rescale_xa sum_xa>0 guard and w clamping, added check_new_lnR r<=r_next and set_new_lnd is_finite checks; keeps 14 routines partial because remesh_for_rsp2 wraps sub-steps monolithically, uses HELM eos_dt_get_t vs solve_eos_given_DP, writes log(P) vs upstream log10(P)/ln10, omits surface do_kap+get_PT_surf inside QHSE loop, and runs trailing set_hydro_vars."
 [files.routine_map]
@@ -96,7 +92,6 @@ upstream_path = "star/private/pulse.f90"
 module = "star"
 upstream_lines = 185
 upstream_sha256 = "dae4945cfd8ea3cd3f8c196305ea87ea1d9d7fefa10bf2f4c34cfc13ab6b376d"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/exporters.rs", "crates/spyres-star/src/pulse/pulse.rs"]
 notes = "P6 batch 1: use_other_export/get/edit_pulse_data hooks ported through PulseDataHooks (star/private/pulse.f90:67-71, 113-117, 141-143); the edit hook after a failed producer reads unset arrays and is an explicit #169 error."
 [files.routine_map]
@@ -109,7 +104,6 @@ upstream_path = "star/private/pulse_cafein.f90"
 module = "star"
 upstream_lines = 722
 upstream_sha256 = "52b329e8c177ba885aa04d89668bc135bbd8a3aafbd49cf37cda69b4d58940e2"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/cafein.rs"]
 notes = "M5 PR-b1: wired T_tau build_atm and store_point_data_atm_cafein; extracted store_point_data_env and store_point_data_ctr cleanly."
 [files.routine_map]
@@ -125,7 +119,6 @@ upstream_path = "star/private/pulse_fgong.f90"
 module = "star"
 upstream_lines = 710
 upstream_sha256 = "79294505f8ff8759341a9f9a9cb0fa3decd9a843fd9f57bbe85b779f9c8992c1"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/fgong.rs", "crates/spyres-star/src/pulse/write.rs"]
 notes = "M5 PR-b1: shared build_atm_structure_parts and canonical pulse::utils routines (including capped double points via qsort_index)."
 [files.routine_map]
@@ -140,7 +133,6 @@ upstream_path = "star/private/pulse_gr1d.f90"
 module = "star"
 upstream_lines = 182
 upstream_sha256 = "c577dccaa6d7fc471380b7a385633d158651b88dfc3d9e39e2026b8f0257d2b3"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/gr1d.rs"]
 notes = "P6 batch 1: store_point_data_env reads v and ye directly (v is zero without v_flag, star/private/hydro_vars.f90:354). get_gr1d_data/write_gr1d_data keep the #169 errors (#525). P6 batch 3: the legacy export_gr1d was removed."
 [files.routine_map]
@@ -153,7 +145,6 @@ upstream_path = "star/private/pulse_gsm.f90"
 module = "star"
 upstream_lines = 130
 upstream_sha256 = "14e8e42085abd7c9d24963e59f7d13603986e178bde389fe61ac92c57b0f012c"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/gsm.rs"]
 notes = "M5 PR-b1: implemented Safe Rust HDF5 v0 writer write_gsm_data / encode_gsm_hdf5 for schemas 110 and 120; try_export_gsm_data delegates directly to get_gyre_data."
 [files.routine_map]
@@ -164,7 +155,6 @@ upstream_path = "star/private/pulse_gyre.f90"
 module = "star"
 upstream_lines = 476
 upstream_sha256 = "c0d93ce9bbed98a4ccc94a5d379d64f6ef640f5a61fbc9d1c42bb5dd00db73da"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/gyre_data.rs", "crates/spyres-star/src/pulse/write.rs"]
 notes = "P6 batch 1: schema 120 re-evaluates eval_eps_grav_and_partials for every cell before storing (star/private/pulse_gyre.f90:191-200): in place in star_get_pulse_data_gyre_in_place, on a copy in star_get_pulse_data_gyre; n_atm = 1 accepted, n_atm = 0 stops at the j /= nn+1 check as upstream. build_atm non-T_tau options remain unported in fgong.rs (atm_support.f90, package P8)."
 [files.routine_map]
@@ -179,7 +169,6 @@ upstream_path = "star/private/pulse_osc.f90"
 module = "star"
 upstream_lines = 608
 upstream_sha256 = "3cd219c8468f58567795084a5a079a6915a37d7cdceb098433bb48ebfb34e184"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/osc.rs", "crates/spyres-star/src/pulse/write.rs"]
 notes = "M5 PR-b1: wired T_tau build_atm + store_point_data_atm_osc and shared pulse::utils helpers."
 [files.routine_map]
@@ -194,7 +183,6 @@ upstream_path = "star/private/pulse_saio.f90"
 module = "star"
 upstream_lines = 347
 upstream_sha256 = "7efa580aa7a6e64a56dde03be2c733c844404b755908a91548e4880474412b09"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/saio.rs"]
 notes = "P6 batch 1: store_saio_data_env transcribed; upstream never sets kap (star/private/pulse_saio.f90:246) and its read at :275 is the explicit #169 error (#524). P6 batch 3: the legacy export_saio and its interpolated-opacity store_saio_data_env_legacy were removed."
 [files.routine_map]
@@ -208,7 +196,6 @@ upstream_path = "star/private/pulse_utils.f90"
 module = "star"
 upstream_lines = 525
 upstream_sha256 = "1c17884c6f025cc5759fc21db3ad606d2a38d0eada63ea222cdd6f31596ca20f"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/utils.rs"]
 notes = "M5 PR-b1: moved all 9 canonical verbatim pulse_utils.f90 routines into pulse/utils.rs (including max_number_of_double_points > 0 via qsort_index, eval_face_X, eval_center_X) with legacy 0-based helpers preserved (#522)."
 [files.routine_map]
@@ -227,7 +214,6 @@ upstream_path = "star/private/rsp.f90"
 module = "star"
 upstream_lines = 1030
 upstream_sha256 = "481a1207fc939f2cf293cb3e71aacaeebdb906a69fec793ef6790545622e518e"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/io/rsp_map.rs", "crates/spyres-star/src/rsp/build.rs", "crates/spyres-star/src/rsp/driver.rs", "crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/stats.rs"]
 routine_map_partial = []
 notes = "#1616: read_map_specs uses the shared Fortran tokenizer with upstream errors; build_rsp_model split into new_rsp_star/do_rsp_build/finish_rsp_build_model and do1_rsp_build ported (the other_rsp_build_model hook builds on the star); rsp_setup_model runs finish_load_model's RSP sequence, including set_vars on a photo restart."
@@ -256,7 +242,6 @@ upstream_path = "star/private/rsp_build.f90"
 module = "star"
 upstream_lines = 986
 upstream_sha256 = "4337e53418e6dea0d053beb8f5a89ccbbceda393579567fb3f70268ee6044f12"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/rsp/build.rs", "crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/stah.rs"]
 notes = "M5 PR-b5: removed invented .max(0.0) clamps in CFLUX w_0 and STAH R_1, aligned Et floor branch (<= efl02) and :772 D expression, and upgraded citations. All 17 routines remain partial (#198 libm paths, omitted RSP_testing prints, do_rsp_build control defaults)."
 [files.routine_map]
@@ -283,7 +268,6 @@ upstream_path = "star/private/rsp_def.f90"
 module = "star"
 upstream_lines = 863
 upstream_sha256 = "9e7806a1fe241f32ac8f61de5309643a6091419b329629a3103d4d4ab2ebb151"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/io/photo_io.rs", "crates/spyres-star/src/io/photo_mesa_build.rs", "crates/spyres-star/src/io/photo_mesa_in.rs", "crates/spyres-star/src/rsp/def.rs", "crates/spyres-star/src/rsp/driver.rs", "crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/state_io.rs", "crates/spyres-star/src/rsp/stats.rs", "crates/spyres-star/src/rsp/unwired.rs"]
 routine_map_partial = []
 notes = "#1616: copy_results no longer writes gradT_sub_grada and errors for NZN < 2 (#169); set_star_vars has no set_m_grav_and_grav (finish_load_model sets grav first); finish_rsp_photo_in restores the photo arrays after set_vars. L-restart 1b (#1024): rsp_photo_out and rsp_photo_in write and read the MESA layout (io/photo_mesa_build.rs rsp_block, io/photo_mesa_in.rs rsp_photo_in); the module scalars TE, ELSTA, TEFF, T0, RSTA, PERIODL, NSTART, i_min_dr_div_cs, i_min_rad_diff_time and the three prev-period counts are now RspState fields set where upstream sets them (unset reals hold the -finit-real=snan value), IBOTOM is checked against NZN/RSP_nz_div_IBOTOM, and the cell past NZN that upstream writes from unset memory is written as 0.0 and dropped on read. Unwired check_R, check_for_T_or_P_inversions (#169/#1306), rsp_phase_time0, turn_on_time_weighting, turn_off_time_weighting remain unflagged."
@@ -314,7 +298,6 @@ upstream_path = "star/private/rsp_eval_eos_and_kap.f90"
 module = "star"
 upstream_lines = 1047
 upstream_sha256 = "0d266eb104bd27b3e681a70b27f08cd417ada6317dc5fb2879e8778462bf7ef7"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/rsp/driver.rs", "crates/spyres-star/src/rsp/eos_inv.rs", "crates/spyres-star/src/rsp/eos_kap.rs"]
 routine_map_partial = []
 notes = "#1616: eval1_kap uses extra_opacity_factor(k) under use_other_opacity_factor (other_opacity_factor hook, default fill with opacity_factor). Earlier M5 PR-b5 work aligned f_max_mesa/f_min_mesa operand orders and added the vol_rsp update in set_Rho_for_new_Pgas."
@@ -341,7 +324,6 @@ upstream_path = "star/private/rsp_lina.f90"
 module = "star"
 upstream_lines = 1269
 upstream_sha256 = "49984363407751f526128b28aeaff48dcdeacbdd9fcb4883a93c7c976402ba5d"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/lina.rs", "crates/spyres-star/src/rsp/lina_io.rs", "crates/spyres-star/src/rsp/turb_partials.rs"]
 notes = "M5 PR-b5: replaced normc.max with upstream normc < abs(DVRC) comparison, removed invented grid.et == 0.0 guard in turb_partials, filed #1427 (#169) for do_LINA IMI=0/444 OOB reads, and upgraded citations. do_LINA (#169/#1427, #198) and mesa_eos_kap (wraps eval_mesa_eos_and_kap) remain partial; SORT remains full."
 [files.routine_map]
@@ -354,7 +336,6 @@ upstream_path = "star/private/rsp_relax_env.f90"
 module = "star"
 upstream_lines = 1335
 upstream_sha256 = "26c1d51add3b47f3f464578f8e5195e796b580d4d4b9cf9bffb72cafbf1fdb6a"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/relax_env.rs"]
 notes = "M5 PR-b5: aligned all 6 RELAX_ENV f_max_mesa calls with rsp_relax_env.o operand order, removed invented T/V <= 0.0 guards in EOP and grid.et == 0.0 guard in turb_partials. Both remain partial (EOP uses simplified eval1_gamma_pt_get_rho; RELAX_ENV omits aalfa/RSP_eddi/stop branches)."
 [files.routine_map]
@@ -366,7 +347,6 @@ upstream_path = "star/private/rsp_step.f90"
 module = "star"
 upstream_lines = 3834
 upstream_sha256 = "f0fc12b02bbe0c7eb3673648fcf582c89cb69a7c6afc6d548956b3ba05e4e6ba"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/rsp/eqns.rs", "crates/spyres-star/src/rsp/eqns_cell.rs", "crates/spyres-star/src/rsp/hyd.rs", "crates/spyres-star/src/rsp/hyd_flux.rs", "crates/spyres-star/src/rsp/hyd_turb.rs", "crates/spyres-star/src/rsp/hyd_vars.rs", "crates/spyres-star/src/rsp/hyd_work.rs", "crates/spyres-star/src/rsp/unwired.rs"]
 notes = "Audited against star/private/rsp_step.f90 (MESA 26.4.1): removed invented hyd.rs max_iters.max(2) floor and silent dt=dt_max clamp (errors on HYD compressing innermost cell), aligned get_phot_l_and_r, set_1st_iter_R_using_v_start, and apply_corrections f_max_mesa operand orders against star_utils.o and rsp_step.o, aligned do1_specific_volume vol<=0.0 and et_rsp.sqrt(), and kept unwired calc_Fr/d_Prad_dm_Fr_eqn in rsp/unwired.rs plus calc_Hp_face/calc_Lc hex oracle checks (#1177); keeps 31 routines partial for #169 ibotom.max(1) OOB guards (check_omega, calc_Chi, calc_Eq, calc_source_sink), rsp2_flag branch in calculate_energies, and omitted trace/logging/other_* hooks."
 [files.routine_map]

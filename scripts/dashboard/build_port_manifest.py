@@ -4,11 +4,11 @@
 
 Counts exact upstream line counts and SHA-256 digests directly from
 ``mesa-26.04.1.zip`` (including bundled ``gyre-8.1.tar.gz``, ``ADIPLS``,
-``STELLA``, and ``pgstar``/``pgbinary``), seeds statuses and file mappings from
-``notes/audit/coverage-map.md`` and repository crate inspection, maps public
-Fortran routines to verified ``SPYRES`` symbols, downgrades any ``PORTED``
-candidate missing a public-routine counterpart to ``partial``, and ensures zero
-entries start in a ``verified`` tier (`#174`).
+``STELLA``, and ``pgstar``/``pgbinary``), seeds file mappings from
+``notes/audit/coverage-map.md`` and repository crate inspection, and maps
+public Fortran routines to verified ``SPYRES`` symbols for files the audit
+classified as ported. The manifest records no status (`#174`); the routine
+table derives it.
 """
 
 from __future__ import annotations
@@ -128,17 +128,17 @@ def _resolve_coverage_map_files(upstream_path: str, raw_fm: str) -> list[str]:
 
 
 def _parse_coverage_map() -> dict[
-    str, tuple[port_manifest.PortStatus, list[str], str]
+    str, tuple[_seed_mappings.Seed, list[str], str]
 ]:
     """Parse per-file classifications from ``notes/audit/coverage-map.md``."""
     cm_path = REPO_ROOT / "notes" / "audit" / "coverage-map.md"
     status_lookup = {
-        "ABSENT": port_manifest.PortStatus.ABSENT,
-        "STUB": port_manifest.PortStatus.STUB,
-        "PARTIAL": port_manifest.PortStatus.PARTIAL,
-        "PORTED": port_manifest.PortStatus.PORTED_UNCHECKED,
+        "ABSENT": _seed_mappings.Seed.ABSENT,
+        "STUB": _seed_mappings.Seed.STUB,
+        "PARTIAL": _seed_mappings.Seed.PARTIAL,
+        "PORTED": _seed_mappings.Seed.PORTED,
     }
-    parsed: dict[str, tuple[port_manifest.PortStatus, list[str], str]] = {}
+    parsed: dict[str, tuple[_seed_mappings.Seed, list[str], str]] = {}
     for line in cm_path.read_text(encoding="utf-8").splitlines():
         if not line.startswith("|"):
             continue
@@ -152,9 +152,9 @@ def _parse_coverage_map() -> dict[
         st = status_lookup[st_raw]
         fm_files = _resolve_coverage_map_files(up, cols[3])
         note = f"seeded from coverage-map.md ({st_raw.lower()}): {cols[4]}"
-        if st != port_manifest.PortStatus.ABSENT and not fm_files:
-            st = port_manifest.PortStatus.ABSENT
-        if st == port_manifest.PortStatus.ABSENT:
+        if st != _seed_mappings.Seed.ABSENT and not fm_files:
+            st = _seed_mappings.Seed.ABSENT
+        if st == _seed_mappings.Seed.ABSENT:
             fm_files = []
         parsed[up] = (st, fm_files, note)
     return parsed
@@ -269,7 +269,7 @@ def build_manifest(mesa_zip: pathlib.Path, out_path: pathlib.Path) -> None:
         mod, nlines, sha, text = sources[relpath]
         if relpath in _seed_mappings.POST_AUDIT_PARTIALS:
             fm_files, note = _seed_mappings.POST_AUDIT_PARTIALS[relpath]
-            status = port_manifest.PortStatus.PARTIAL
+            status = _seed_mappings.Seed.PARTIAL
         elif relpath in cm_rows:
             status, fm_files, note = cm_rows[relpath]
         else:
@@ -278,7 +278,7 @@ def build_manifest(mesa_zip: pathlib.Path, out_path: pathlib.Path) -> None:
             )
 
         routine_pairs: tuple[tuple[str, str], ...] = ()
-        if status == port_manifest.PortStatus.PORTED_UNCHECKED:
+        if status == _seed_mappings.Seed.PORTED:
             hinted_files = {
                 t.split("::", 1)[0]
                 for t in _seed_mappings.ROUTINE_COUNTERPART_HINTS.get(
@@ -290,9 +290,9 @@ def build_manifest(mesa_zip: pathlib.Path, out_path: pathlib.Path) -> None:
                 relpath, text, merged_fm, sym_cache, sources
             )
             if missing:
-                status = port_manifest.PortStatus.PARTIAL
+                status = _seed_mappings.Seed.PARTIAL
                 note = (
-                    f"{note}; downgraded to partial (unmapped public "
+                    f"{note}; not mapped (unmapped public "
                     f"routines: {', '.join(missing[:5])})"
                 )
             else:
@@ -305,7 +305,6 @@ def build_manifest(mesa_zip: pathlib.Path, out_path: pathlib.Path) -> None:
                 module=mod,
                 upstream_lines=nlines,
                 upstream_sha256=sha,
-                status=status,
                 spyres_files=tuple(fm_files),
                 routine_map=routine_pairs,
                 notes=note,
