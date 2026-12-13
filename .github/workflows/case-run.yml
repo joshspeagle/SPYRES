@@ -98,6 +98,14 @@ on:
         required: false
         type: boolean
         default: true
+      photo_restart_check:
+        description: >-
+          harness only: also restart the final stage from MESA's written
+          photo and check byte-for-byte final-model and history parity
+          (--photo-restart-check, default false)
+        required: false
+        type: boolean
+        default: false
       artifacts_run_id:
         description: >-
           compare_artifacts override (optional): id of a mesa-overlay.yml run
@@ -133,6 +141,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       job_minutes: ${{ steps.plan.outputs.job_minutes }}
       compare_artifacts: ${{ steps.plan.outputs.compare_artifacts }}
+      photo_restart_check: ${{ steps.plan.outputs.photo_restart_check }}
       artifacts_run_id: ${{ steps.plan.outputs.artifacts_run_id }}
     steps:
       - name: Checkout repository
@@ -153,6 +162,7 @@ jobs:
           MAX_RSS_GB: ${{ inputs.max_rss_gb }}
           RESPECT_INTERVALS: ${{ inputs.respect_intervals }}
           COMPARE_ARTIFACTS: ${{ inputs.compare_artifacts }}
+          PHOTO_RESTART_CHECK: ${{ inputs.photo_restart_check }}
           ARTIFACTS_RUN_ID: ${{ inputs.artifacts_run_id }}
           REPEAT: ${{ inputs.repeat }}
         run: python scripts/ci/case_run_inputs.py plan --github-output "$GITHUB_OUTPUT"
@@ -258,14 +268,14 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           harness-args: --cases ${{ matrix.suite }}/${{ matrix.case }}
-          include-artifacts: ${{ needs.plan.outputs.compare_artifacts == 'true' && needs.plan.outputs.artifacts_run_id == '' }}
+          include-artifacts: ${{ (needs.plan.outputs.compare_artifacts == 'true' || needs.plan.outputs.photo_restart_check == 'true') && needs.plan.outputs.artifacts_run_id == '' }}
 
       # Optional override: MESA outputs of this case from a mesa-overlay
       # artifacts run when artifacts_run_id is given. Only a record whose
       # status is ok and whose step counts matched the ledgers is a reference;
       # anything else stops the job (fail closed).
       - name: Download the MESA outputs of the case (compare_artifacts override)
-        if: needs.plan.outputs.compare_artifacts == 'true' && needs.plan.outputs.artifacts_run_id != ''
+        if: (needs.plan.outputs.compare_artifacts == 'true' || needs.plan.outputs.photo_restart_check == 'true') && needs.plan.outputs.artifacts_run_id != ''
         uses: actions/download-artifact@v8
         with:
           name: mesa-overlay-artifacts-${{ matrix.id }}
@@ -274,7 +284,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Check the MESA outputs are a reference (compare_artifacts override)
-        if: needs.plan.outputs.compare_artifacts == 'true' && needs.plan.outputs.artifacts_run_id != ''
+        if: (needs.plan.outputs.compare_artifacts == 'true' || needs.plan.outputs.photo_restart_check == 'true') && needs.plan.outputs.artifacts_run_id != ''
         env:
           SUITE: ${{ matrix.suite }}
           CASE: ${{ matrix.case }}
@@ -306,6 +316,7 @@ jobs:
           CASE: ${{ matrix.case }}
           CASE_ID: ${{ matrix.id }}
           COMPARE_ARTIFACTS: ${{ needs.plan.outputs.compare_artifacts }}
+          PHOTO_RESTART_CHECK: ${{ needs.plan.outputs.photo_restart_check }}
           REPEAT: ${{ inputs.repeat }}
         run: |
           OUT_DIR="${{ runner.temp }}/case-run"
@@ -316,7 +327,15 @@ jobs:
             harness)
               ARTIFACT_ARGS=""
               if [ "$COMPARE_ARTIFACTS" = "true" ]; then
-                ARTIFACT_ARGS="--compare-artifacts --artifacts-ref-dir $SPYRES_ARTIFACTS_DIR"
+                ARTIFACT_ARGS="--compare-artifacts"
+              fi
+              if [ "$PHOTO_RESTART_CHECK" = "true" ]; then
+                ARTIFACT_ARGS="$ARTIFACT_ARGS --photo-restart-check"
+              fi
+              if [ "$COMPARE_ARTIFACTS" = "true" ] || [ "$PHOTO_RESTART_CHECK" = "true" ]; then
+                if [ -n "${SPYRES_ARTIFACTS_DIR:-}" ]; then
+                  ARTIFACT_ARGS="$ARTIFACT_ARGS --artifacts-ref-dir $SPYRES_ARTIFACTS_DIR"
+                fi
               fi
               # shellcheck disable=SC2086
               spyres harness run \

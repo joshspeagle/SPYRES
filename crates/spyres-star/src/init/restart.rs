@@ -25,24 +25,26 @@ pub const RESTART_PHOTO_NAME: &str = "restart_photo";
 /// branch once the caller has installed the run's hooks.
 ///
 /// # Errors
-/// The errors of [`crate::io::photo_mesa_in::read_star_photo`] and of
-/// `set_net`.
+/// The errors of [`crate::io::photo_mesa_in::read_star_photo_with_extras`]
+/// and of `set_net`.
 pub(crate) fn load_restart_photo(
     bundle: &InlistBundle,
     controls: StarControls,
     job: StarJobControls,
     restart_filename: &str,
+    extras: &mut dyn StarExtras,
 ) -> Result<StarModel, StarError> {
     // `initial_mass = s% initial_mass; initial_z = s% initial_z`
     // (`init.f90:888-889`), the inlist values.
     let (initial_mass, initial_z) = (controls.initial_mass, controls.initial_z);
     let path = bundle.case_dir.join(restart_filename);
-    let (mut m, ctx) = crate::io::photo_mesa_in::read_star_photo(
+    let (mut m, ctx) = crate::io::photo_mesa_in::read_star_photo_with_extras(
         controls,
         job,
         restart_filename,
         &path,
         Some(&bundle.case_dir),
+        extras,
     )?;
     // `s% doing_first_model_of_run = .false.` (`init.f90:900`);
     // `doing_first_model_after_restart` (`:901`) is read nowhere in `star`.

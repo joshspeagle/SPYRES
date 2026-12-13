@@ -128,13 +128,13 @@ thread_local! {
 
 /// RAII guard pushing a canonicalized case directory onto the thread-local
 /// `.net` search stack used by [`resolve_model_net`].
-pub(crate) struct NetSearchDirGuard {
+pub struct NetSearchDirGuard {
     _private: (),
 }
 
 impl NetSearchDirGuard {
     /// Enters a scoped network search directory for the current thread.
-    pub(crate) fn new(dir: &Path) -> Self {
+    pub fn new(dir: &Path) -> Self {
         let canonical = canonical_dir_path(dir);
         ACTIVE_NET_SEARCH_DIR.with(|stack| stack.borrow_mut().push(canonical));
         Self { _private: () }

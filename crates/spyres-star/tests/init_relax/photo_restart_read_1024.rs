@@ -7,7 +7,9 @@ use std::path::PathBuf;
 
 use spyres_star::io::photo_mesa::MesaStarPhoto;
 use spyres_star::io::photo_mesa_build::MesaPhotoContext;
-use spyres_star::io::photo_mesa_in::read_star_photo;
+use spyres_star::io::photo_mesa_in::{
+    read_star_photo, read_star_photo_with_extras,
+};
 use spyres_star::{StarControls, StarJobControls};
 
 fn fixture(name: &str) -> PathBuf {
@@ -266,4 +268,188 @@ fn mesa_photo_restart_set_up_keeps_the_photo_state() {
     assert_eq!(bits(&back.xh), bits(&orig.xh));
     assert_eq!(back.have_st_start_info, orig.have_st_start_info);
     assert_eq!(back.dt_next.to_bits(), orig.dt_next.to_bits());
+}
+
+#[derive(Default)]
+struct RecordingPhotoReadExtras {
+    seen_records: Vec<Vec<u8>>,
+    override_x_ctrl_0: Option<f64>,
+}
+
+impl spyres_star::StarExtras for RecordingPhotoReadExtras {
+    fn supports_photo_xtra(&self) -> bool {
+        true
+    }
+
+    fn other_photo_read(
+        &mut self,
+        m: &mut spyres_star::StarModel,
+        records: &[Vec<u8>],
+    ) -> Result<(), spyres_star::StarError> {
+        self.seen_records = records.to_vec();
+        if let Some(val) = self.override_x_ctrl_0 {
+            m.controls.x_ctrl[0] = val;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn star_photo_preserves_xtra_and_dispatches_other_photo_read() {
+    let (model, mut ctx) = read(&fixture("irradiated_planet_x084"));
+    ctx.extra_info = (vec![7, -3], vec![1.25, -2.5]);
+    ctx.ixtra[0] = 42;
+    ctx.xtra[3] = 3.5;
+    ctx.lxtra[2] = true;
+    ctx.other_photo_records = vec![b"hook_state_v1".to_vec()];
+    let bytes = MesaStarPhoto::from_model(&model, &ctx)
+        .unwrap()
+        .encode()
+        .unwrap();
+
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_photo_xtra_hook_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("restart_photo");
+    std::fs::write(&path, &bytes).unwrap();
+
+    let ctrl = StarControls {
+        zbase: model.controls.initial_z,
+        ..StarControls::default()
+    };
+    let err = read_star_photo(
+        ctrl.clone(),
+        StarJobControls::default(),
+        "restart_photo",
+        &path,
+        None,
+    )
+    .expect_err(
+        "default extras must reject non-default xtra inside read_star_photo",
+    );
+    assert!(err.to_string().contains("supports_photo_xtra"), "{err}");
+
+    let mut extras = RecordingPhotoReadExtras {
+        override_x_ctrl_0: Some(9.25),
+        ..RecordingPhotoReadExtras::default()
+    };
+    let (mut m_ok, ctx2) = read_star_photo_with_extras(
+        ctrl,
+        StarJobControls::default(),
+        "restart_photo",
+        &path,
+        None,
+        &mut extras,
+    )
+    .expect("read_star_photo_with_extras must invoke other_photo_read");
+    assert_eq!(ctx2.extra_info, (vec![7, -3], vec![1.25, -2.5]));
+    assert_eq!(ctx2.ixtra[0], 42);
+    assert_eq!(ctx2.xtra[3].to_bits(), 3.5_f64.to_bits());
+    assert!(ctx2.lxtra[2]);
+    assert_eq!(ctx2.other_photo_records, vec![b"hook_state_v1".to_vec()]);
+    assert_eq!(extras.seen_records, vec![b"hook_state_v1".to_vec()]);
+    assert!(m_ok.aux.need_to_setvars);
+    assert_eq!(m_ok.controls.x_ctrl[0].to_bits(), 9.25_f64.to_bits());
+    m_ok.aux.restart_photo = Some(ctx2);
+    spyres_star::init::restart::finish_restart(
+        &mut m_ok,
+        &mut spyres_star::inlist::runner::DefaultStarExtras,
+    )
+    .expect("finish_restart runs after read_star_photo_with_extras");
+
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
+}
+
+#[test]
+fn star_photo_xtra_only_and_records_only_reject_default_extras_in_read() {
+    let (model, ctx) = read(&fixture("irradiated_planet_x084"));
+    let dir = std::env::temp_dir().join(format!(
+        "spyres_photo_xtra_records_only_{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let ctrl = StarControls {
+        zbase: model.controls.initial_z,
+        ..StarControls::default()
+    };
+
+    // Non-empty `other_photo_records` with clean xtra must fail directly
+    // inside `read_star_photo` (`star/private/photo_in.f90:284-288`).
+    let ctx_records_only = MesaPhotoContext {
+        history: ctx.history.clone(),
+        filenames: ctx.filenames.clone(),
+        most_recent_photo_name: ctx.most_recent_photo_name.clone(),
+        other_photo_records: vec![b"hook_state_v1".to_vec()],
+        ..MesaPhotoContext::default()
+    };
+    let records_only_bytes =
+        MesaStarPhoto::from_model(&model, &ctx_records_only)
+            .unwrap()
+            .encode()
+            .unwrap();
+    let records_only_path = dir.join("restart_photo_records_only");
+    std::fs::write(&records_only_path, &records_only_bytes).unwrap();
+    let rec_err = read_star_photo(
+        ctrl.clone(),
+        StarJobControls::default(),
+        "restart_photo",
+        &records_only_path,
+        None,
+    )
+    .expect_err(
+        "default extras must reject other_photo_records inside read_star_photo",
+    );
+    assert!(
+        rec_err.to_string().contains("other_photo_read"),
+        "{rec_err}"
+    );
+
+    // Non-default xtra/extra_info with empty other_photo_records must also fail
+    // inside `read_star_photo` under DefaultStarExtras and succeed under
+    // `read_star_photo_with_extras` with supports_photo_xtra.
+    let mut ctx_xtra_only = ctx;
+    ctx_xtra_only.xtra[3] = 3.5;
+    ctx_xtra_only.other_photo_records = Vec::new();
+    let xtra_only_bytes = MesaStarPhoto::from_model(&model, &ctx_xtra_only)
+        .unwrap()
+        .encode()
+        .unwrap();
+    let xtra_only_path = dir.join("restart_photo_xtra_only");
+    std::fs::write(&xtra_only_path, &xtra_only_bytes).unwrap();
+
+    let xtra_err = read_star_photo(
+        ctrl.clone(),
+        StarJobControls::default(),
+        "restart_photo",
+        &xtra_only_path,
+        None,
+    )
+    .expect_err(
+        "default extras must reject non-default xtra in read_star_photo",
+    );
+    assert!(xtra_err.to_string().contains("supports_photo_xtra"));
+
+    let mut extras_xtra = RecordingPhotoReadExtras::default();
+    let (mut m_xtra_ok, ctx_xtra_2) = read_star_photo_with_extras(
+        ctrl,
+        StarJobControls::default(),
+        "restart_photo",
+        &xtra_only_path,
+        None,
+        &mut extras_xtra,
+    )
+    .expect(
+        "supports_photo_xtra accepts non-default xtra in read_star_photo_with_extras",
+    );
+    m_xtra_ok.aux.restart_photo = Some(ctx_xtra_2);
+    spyres_star::init::restart::finish_restart(
+        &mut m_xtra_ok,
+        &mut extras_xtra,
+    )
+    .expect("finish_restart preserves model");
+
+    std::fs::remove_file(&records_only_path).unwrap();
+    std::fs::remove_file(&xtra_only_path).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
 }

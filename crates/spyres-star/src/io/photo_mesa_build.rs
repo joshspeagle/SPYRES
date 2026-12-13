@@ -219,8 +219,34 @@ pub struct MesaPhotoContext {
     /// (`star/private/photo_out.f90:166-168`), from the run's extras.
     pub other_photo_records: Vec<Vec<u8>>,
     /// `s% extra_iwork` and `s% extra_work` (`photo_out.f90:127-134`), from
-    /// the run's extras.
+    /// the run's extras or loaded restart photo.
     pub extra_info: (Vec<i32>, Vec<f64>),
+    /// `s% ixtra` (`photo_out.f90:136`).
+    pub ixtra: Vec<i32>,
+    /// `s% xtra` (`photo_out.f90:137`).
+    pub xtra: Vec<f64>,
+    /// `s% lxtra` (`photo_out.f90:138`).
+    pub lxtra: Vec<bool>,
+}
+
+impl MesaPhotoContext {
+    /// Returns `true` when the photo holds non-empty `extra_iwork`/
+    /// `extra_work` or any non-default `ixtra`/`xtra`/`lxtra` word.
+    #[must_use]
+    pub fn has_non_default_xtra(&self) -> bool {
+        !self.extra_info.0.is_empty()
+            || !self.extra_info.1.is_empty()
+            || self.ixtra.iter().any(|&v| v != 0)
+            || self.xtra.iter().any(|&v| v != 0.0)
+            || self.lxtra.iter().any(|&v| v)
+    }
+}
+
+fn pad_star_xtra<T: Copy>(src: &[T], default: T) -> Vec<T> {
+    let mut out = vec![default; STAR_NUM_XTRA_VALS];
+    let n = src.len().min(STAR_NUM_XTRA_VALS);
+    out[..n].copy_from_slice(&src[..n]);
+    out
 }
 
 /// The `&controls` string `key` as the run's inlists left it, or `default`
@@ -665,9 +691,9 @@ impl MesaStarPhoto {
             rand_c_cd_cm,
             extra_iwork: ctx.extra_info.0.clone(),
             extra_work: ctx.extra_info.1.clone(),
-            ixtra: vec![0; STAR_NUM_XTRA_VALS],
-            xtra: vec![0.0; STAR_NUM_XTRA_VALS],
-            lxtra: vec![false; STAR_NUM_XTRA_VALS],
+            ixtra: pad_star_xtra(&ctx.ixtra, 0),
+            xtra: pad_star_xtra(&ctx.xtra, 0.0),
+            lxtra: pad_star_xtra(&ctx.lxtra, false),
             history_column_spec: have_hist.then(|| hist.spec.clone()),
             number_of_history_columns: if have_hist {
                 to_i32(hist.names.len(), "number_of_history_columns")?

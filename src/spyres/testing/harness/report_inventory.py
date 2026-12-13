@@ -374,12 +374,24 @@ def records_from_stored_rows(
             )
         raw_photo = stored.get("photo_restart")
         if isinstance(raw_photo, dict):
+            raw_elapsed = raw_photo.get("elapsed_sec")
+            raw_mnum = raw_photo.get("photo_model_number")
+            raw_rows = raw_photo.get("remaining_rows")
             rec = dataclasses.replace(
                 rec,
                 photo_restart=photo_restart.RestartCheck(
                     status=str(raw_photo["status"]),
                     photo=str(raw_photo.get("photo", "")),
                     reason=str(raw_photo.get("reason", "")),
+                    elapsed_sec=(
+                        float(raw_elapsed) if raw_elapsed is not None else None
+                    ),
+                    photo_model_number=(
+                        int(raw_mnum) if raw_mnum is not None else None
+                    ),
+                    remaining_rows=(
+                        int(raw_rows) if raw_rows is not None else None
+                    ),
                 ),
             )
         records.append(rec)

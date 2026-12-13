@@ -1466,6 +1466,18 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
         self.inner.other_photo_write(m)
     }
 
+    fn other_photo_read(
+        &mut self,
+        m: &mut StarModel,
+        records: &[Vec<u8>],
+    ) -> Result<(), StarError> {
+        self.inner.other_photo_read(m, records)
+    }
+
+    fn supports_photo_xtra(&self) -> bool {
+        self.inner.supports_photo_xtra()
+    }
+
     fn extra_info(
         &self,
         m: &StarModel,

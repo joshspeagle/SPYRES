@@ -14,10 +14,12 @@ use spyres_astero::{
     run_astero_test_suite_case_with_hooks, AsteroCaseHooks,
 };
 use spyres_binary::{
-    run_binary_test_suite_case_with_extras, BinaryLogsOptions,
+    run_binary_test_suite_case_with_extras,
+    run_binary_test_suite_photo_restart_with_extras, BinaryLogsOptions,
 };
 use spyres_star::inlist::runner::{
-    run_test_suite_case_with_extras, StarLogsOptions,
+    run_test_suite_case_with_extras, run_test_suite_photo_restart_with_extras,
+    StarLogsOptions,
 };
 use spyres_star::io::log_reader::{read_mesa_log_file, MesaHeaderValue};
 use spyres_star::InlistLoadOptions;
@@ -48,6 +50,149 @@ where
     } else {
         f()
     }
+}
+
+/// Restarts the final stage of an upstream `star/test_suite/<case>`
+/// directory from a MESA or SPYRES restart photo, emitting fresh `LOGS/`
+/// history rows and verifying the target `final_model` under `out_target`.
+#[pyfunction]
+#[pyo3(signature = (
+    case_dir,
+    photo_path,
+    out_target,
+    max_steps=None,
+    skip_optional=true,
+    respect_intervals=true,
+    write_profiles=false,
+    numerics_mode=None,
+    allow_unsupported_controls=false,
+    extras=None,
+    final_model=None
+))]
+#[allow(clippy::too_many_arguments)]
+pub fn trace_star_photo_restart<'py>(
+    py: Python<'py>,
+    case_dir: &str,
+    photo_path: &str,
+    out_target: &str,
+    max_steps: Option<usize>,
+    skip_optional: bool,
+    respect_intervals: bool,
+    write_profiles: bool,
+    numerics_mode: Option<&str>,
+    allow_unsupported_controls: bool,
+    extras: Option<Py<PyAny>>,
+    final_model: Option<&str>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let mode = parse_opt_mode(numerics_mode)?;
+    let load_opts = InlistLoadOptions {
+        allow_unsupported_controls,
+    };
+    let opts = StarLogsOptions::from_target(
+        Path::new(out_target),
+        true,
+        respect_intervals,
+        write_profiles,
+    );
+    let rep = run_with_star_extras(py, extras, |ex| {
+        run_in_opt_mode(mode, || {
+            run_test_suite_photo_restart_with_extras(
+                Path::new(case_dir),
+                Path::new(photo_path),
+                skip_optional,
+                max_steps,
+                opts,
+                load_opts,
+                final_model,
+                ex,
+            )
+        })
+    })?;
+    let out = case_report_to_pydict(py, &rep.report)?;
+    out.set_item("photo_model_number", rep.photo_model_number)?;
+    out.set_item(
+        "saved_model_path",
+        rep.saved_model_path.map(|p| p.display().to_string()),
+    )?;
+    out.set_item(
+        "history_path",
+        rep.history_path.map(|p| p.display().to_string()),
+    )?;
+    Ok(out)
+}
+
+/// Restarts a `binary/test_suite/<case>` directory from a MESA `b_<photo>`
+/// checkpoint set, emitting fresh `binary_history.data`, component `LOGS/`,
+/// and verifying the target `final_model` under `out_target`.
+#[pyfunction]
+#[pyo3(signature = (
+    case_dir,
+    photo_path,
+    out_target,
+    max_steps=None,
+    respect_intervals=true,
+    numerics_mode=None,
+    allow_unsupported_controls=false,
+    extras=None,
+    final_model=None
+))]
+#[allow(clippy::too_many_arguments)]
+pub fn trace_binary_photo_restart<'py>(
+    py: Python<'py>,
+    case_dir: &str,
+    photo_path: &str,
+    out_target: &str,
+    max_steps: Option<usize>,
+    respect_intervals: bool,
+    numerics_mode: Option<&str>,
+    allow_unsupported_controls: bool,
+    extras: Option<Py<PyAny>>,
+    final_model: Option<&str>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let mode = parse_opt_mode(numerics_mode)?;
+    let load_opts = InlistLoadOptions {
+        allow_unsupported_controls,
+    };
+    let opts = BinaryLogsOptions {
+        output_root: Some(Path::new(out_target)),
+        explicit_binary_history_file: None,
+        history_interval_override: (!respect_intervals).then_some(1),
+        write_star_logs: true,
+    };
+    let rep = run_with_binary_extras(py, extras, |ex| {
+        run_in_opt_mode(mode, || {
+            run_binary_test_suite_photo_restart_with_extras(
+                Path::new(case_dir),
+                Path::new(photo_path),
+                max_steps,
+                opts,
+                load_opts,
+                final_model,
+                ex,
+            )
+        })
+    })?;
+    let out = binary_report_to_pydict(py, &rep.report)?;
+    out.set_item("photo_model_number", rep.photo_model_number)?;
+    out.set_item("star1_photo_model_number", rep.star1_photo_model_number)?;
+    out.set_item("star2_photo_model_number", rep.star2_photo_model_number)?;
+    out.set_item(
+        "saved_model_path",
+        rep.saved_model_path.map(|p| p.display().to_string()),
+    )?;
+    out.set_item(
+        "history_path",
+        rep.history_path.map(|p| p.display().to_string()),
+    )?;
+    out.set_item(
+        "star1_history_path",
+        rep.star1_history_path.map(|p| p.display().to_string()),
+    )?;
+    out.set_item(
+        "star2_history_path",
+        rep.star2_history_path.map(|p| p.display().to_string()),
+    )?;
+    Ok(out)
 }
 
 /// Runs an upstream `star/test_suite/<case>` directory while streaming
@@ -297,7 +442,9 @@ pub fn mesa_read_log_file<'py>(
 /// Registers incremental tracer and MESA log-reader functions on `spyres._rust`.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(trace_star_case, m)?)?;
+    m.add_function(wrap_pyfunction!(trace_star_photo_restart, m)?)?;
     m.add_function(wrap_pyfunction!(trace_binary_case, m)?)?;
+    m.add_function(wrap_pyfunction!(trace_binary_photo_restart, m)?)?;
     m.add_function(wrap_pyfunction!(trace_astero_case, m)?)?;
     m.add_function(wrap_pyfunction!(mesa_read_log_file, m)?)?;
     Ok(())

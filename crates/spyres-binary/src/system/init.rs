@@ -17,8 +17,11 @@ use crate::physics::orbit::{
 };
 use crate::physics::roche_deformation::BinaryTidalDeformationHook;
 use crate::step::e2e::apply_binary_controls_to_star;
+use crate::step::timestep::binary_dt_why_str;
 use crate::system::edot::EdotBreakdown;
 use crate::system::jdot::{star_photosphere_radius_cm, JdotBreakdown};
+use crate::system::photo_mesa_build::BinaryStepValues;
+use crate::system::photos::LoadedMesaBinaryPhoto;
 use crate::system::rlof::CoupledMdotAccounting;
 use crate::system::system::{
     compute_rl_and_gaps, BinaryCompanion, BinaryStepCounters, BinarySystem,
@@ -631,5 +634,247 @@ impl BinarySystem {
                 Some(make_torque_hook(3 - self.donor_i, self.rl[1]));
         }
         Ok(())
+    }
+
+    /// Reconstructs a [`BinarySystem`] and previous-step [`BinaryStepValues`]
+    /// from a decoded MESA 26.4.1 `b_<photo>` checkpoint and component stars
+    /// (`binary_photos.f90:198-321`, `binary_evolve.f90:190-204`).
+    ///
+    /// # Errors
+    /// Returns [`StarError::InvalidInput`] if star indices, CE profiles, or
+    /// required component stars disagree with the photo.
+    pub fn from_mesa_binary_photo(
+        loaded: &LoadedMesaBinaryPhoto,
+        stars: (Option<Box<StarModel>>, Option<Box<StarModel>>),
+        controls: BinaryInlistControls,
+    ) -> Result<(Self, BinaryStepValues), StarError> {
+        spyres_math::math_init();
+        let p = &loaded.photo;
+        let o = &p.orbit;
+        let to_usize = |v: i32, what: &str| {
+            usize::try_from(v).map_err(|_| {
+                StarError::InvalidInput(format!(
+                    "MESA binary photo has negative {what}: {v}"
+                ))
+            })
+        };
+        let mut d_i = to_usize(p.star_indices[0], "d_i")?;
+        let pm_i = to_usize(p.star_indices[4], "point_mass_i")?;
+        if !(1..=2).contains(&d_i) || pm_i > 2 {
+            return Err(StarError::InvalidInput(format!(
+                "invalid binary photo indices d_i={d_i}, point_mass_i={pm_i}"
+            )));
+        }
+        if d_i == pm_i {
+            // `binary/private/binary_evolve.f90:191-196`.
+            println!("WARNING: restart has donor star set as point mass");
+            println!("switching donor");
+            d_i = 3 - d_i;
+        }
+        let a_i = 3 - d_i;
+
+        let (s1_opt, s2_opt) = stars;
+        let omega_by_star = [
+            s1_opt.as_ref().map_or(0.0, |s| s.aux.surf_avg_rot.omega),
+            s2_opt.as_ref().map_or(0.0, |s| s.aux.surf_avg_rot.omega),
+        ];
+        let (donor, companion, collapsed_star) = match (s1_opt, s2_opt, pm_i) {
+            (Some(s1), Some(s2), 0) => {
+                if d_i == 1 {
+                    (*s1, BinaryCompanion::Star(s2), None)
+                } else {
+                    (*s2, BinaryCompanion::Star(s1), None)
+                }
+            }
+            (Some(s1), s2_collapsed, 2) => (
+                *s1,
+                BinaryCompanion::PointMass {
+                    mass_g: o[22],
+                    m_bh_zero_eq_g: o[30],
+                    is_black_hole: controls
+                        .use_radiation_corrected_transfer_rate,
+                },
+                s2_collapsed,
+            ),
+            (s1_collapsed, Some(s2), 1) => (
+                *s2,
+                BinaryCompanion::PointMass {
+                    mass_g: o[20],
+                    m_bh_zero_eq_g: o[30],
+                    is_black_hole: controls
+                        .use_radiation_corrected_transfer_rate,
+                },
+                s1_collapsed,
+            ),
+            _ => {
+                return Err(StarError::InvalidInput(format!(
+                    "missing required star model(s) for binary photo \
+                     d_i={d_i}, point_mass_i={pm_i}, have_star={:?}",
+                    p.have_star
+                )));
+            }
+        };
+
+        let rl_by_star = [o[16], o[18]];
+        let gap_by_star = [o[8], o[10]];
+        let (rl, rl_relative_gap) = if d_i == 1 {
+            (rl_by_star, gap_by_star)
+        } else {
+            (
+                [rl_by_star[1], rl_by_star[0]],
+                [gap_by_star[1], gap_by_star[0]],
+            )
+        };
+
+        let ce_nz = to_usize(p.ce_nz, "CE_nz")?;
+        let unflatten = |v: &[f64]| -> Result<Vec<[f64; 4]>, StarError> {
+            if v.len() != 4 * ce_nz {
+                return Err(StarError::InvalidInput(format!(
+                    "CE profile length mismatch: expected {}, got {}",
+                    4 * ce_nz,
+                    v.len()
+                )));
+            }
+            Ok(v.as_chunks::<4>().0.to_vec())
+        };
+        let mut ce = BinaryCeState {
+            ce_init: p.ce_init[0],
+            ce_nz,
+            ce_initial_radius: p.ce_initial[0],
+            ce_initial_separation: p.ce_initial[1],
+            ce_initial_mdonor: p.ce_initial[2],
+            ce_initial_maccretor: p.ce_initial[3],
+            ce_initial_age: p.ce_initial[4],
+            ce_initial_model_number: p.ce_initial[5].round() as usize,
+            ce_b_initial_age: p.ce_initial[6],
+            ce_b_initial_model_number: p.ce_initial[7].round() as usize,
+            ce_num1: to_usize(p.ce_num[0], "CE_num1")?,
+            ce_num2: to_usize(p.ce_num[2], "CE_num2")?,
+            ce_lambda1: p.ce_pairs[0],
+            ce_lambda2: p.ce_pairs[2],
+            ce_ebind1: p.ce_pairs[4],
+            ce_ebind2: p.ce_pairs[6],
+            ce_years_detached: p.ce_pairs[8],
+            ..BinaryCeState::default()
+        };
+        if let Some(prof) = &p.ce_profiles {
+            ce.ce_m.clone_from(&prof[0]);
+            ce.ce_entropy = unflatten(&prof[1])?;
+            ce.ce_u_in = unflatten(&prof[2])?;
+            ce.ce_u_out = unflatten(&prof[3])?;
+            ce.ce_omega_in = unflatten(&prof[4])?;
+            ce.ce_omega_out = unflatten(&prof[5])?;
+        }
+
+        let dt_why_reason = p.dt_why_reason[0];
+        let dt_why_str_binary = if dt_why_reason == 0 {
+            String::new()
+        } else {
+            String::from(binary_dt_why_str(dt_why_reason))
+        };
+        let use_implicit_rlof = controls.max_tries_to_achieve > 0
+            && controls.implicit_scheme_tolerance > 0.0;
+        let mass_transfer_alpha = controls.mass_transfer_alpha;
+        let mass_transfer_beta = controls.mass_transfer_beta;
+        let mass_transfer_delta = controls.mass_transfer_delta;
+        let mass_transfer_gamma = controls.mass_transfer_gamma;
+
+        let mut sys = Self {
+            donor,
+            companion,
+            separation: o[4],
+            period: o[31],
+            eccentricity: o[6],
+            angular_momentum_j: o[2],
+            rl,
+            rl_relative_gap,
+            init_rl_relative_gap_old: rl_relative_gap,
+            mtransfer_rate: o[0],
+            step_mtransfer_rate: o[0],
+            initial_mass_msun: [0.0; 2],
+            initial_binary_period_sec: 0.0,
+            jdot: 0.0,
+            binary_age_yr: p.binary_age[0],
+            model_number: to_usize(p.model_number[0], "model_number")?,
+            generations: u8::try_from(p.generations).unwrap_or(0),
+            doing_first_model_of_run: false,
+            max_timestep_sec: o[33],
+            dt_why_reason,
+            dt_why_str_binary,
+            ce_flag: p.ce_flag[0],
+            mass_transfer_alpha,
+            mass_transfer_beta,
+            mass_transfer_delta,
+            mass_transfer_gamma,
+            use_implicit_rlof,
+            change_factor: o[35],
+            env_by_star: [o[26], o[28]],
+            env_old_by_star: [o[27], o[29]],
+            implicit_function_lo_hi: [None; 2],
+            controls,
+            point_mass_i: pm_i,
+            donor_i: d_i,
+            ignore_rlof_flag: p.ignore_rlof_flag[0],
+            model_twins_flag: p.model_twins_flag[0],
+            fixed_xfer_fraction: 0.0,
+            eq_initial_bh_mass: o[30],
+            ignore_hard_limits_this_step: false,
+            have_to_reduce_timestep_due_to_j: false,
+            donor_started_implicit_wind: false,
+            t_sync: [0.0; 2],
+            using_jdot_mb: [p.using_jdot_mb[0], p.using_jdot_mb[2]],
+            cumulative_j_ext: 0.0,
+            last_mdot: CoupledMdotAccounting::default(),
+            last_jdot: JdotBreakdown::default(),
+            last_edot: EdotBreakdown::default(),
+            last_termination_reason: None,
+            counters: BinaryStepCounters::default(),
+            collapsed_star,
+            star_b_m_g: [o[20], o[22]],
+            star_b_r_cm: [o[12], o[14]],
+            star_b_omega_avg_surf: omega_by_star,
+            min_binary_separation: o[37],
+            tide_sync_scratch: BinaryTorqueScratch::default(),
+            other_tides: BinaryTidesOtherHandle::default(),
+            ce,
+            history_column_specs: None,
+            xtra_old: loaded.old_xtra.clone(),
+        };
+        sys.refresh_tidal_deformation_hooks(false)?;
+
+        let finish_old = BinaryStepValues {
+            model_number: p.model_number[1],
+            binary_age: p.binary_age[1],
+            mtransfer_rate: o[1],
+            angular_momentum_j: o[3],
+            separation: o[5],
+            eccentricity: o[7],
+            env: [o[27], o[29]],
+            period: o[32],
+            rl_relative_gap: [o[9], o[11]],
+            r: [o[13], o[15]],
+            rl: [o[17], o[19]],
+            m: [o[21], o[23]],
+            using_jdot_mb: [p.using_jdot_mb[1], p.using_jdot_mb[3]],
+            max_timestep: o[34],
+            change_factor: o[36],
+            star_indices: [
+                p.star_indices[1],
+                p.star_indices[3],
+                p.star_indices[5],
+            ],
+            ignore_rlof_flag: p.ignore_rlof_flag[1],
+            model_twins_flag: p.model_twins_flag[1],
+            ce_flag: p.ce_flag[1],
+            ce_init: p.ce_init[1],
+            ce_num: [p.ce_num[1], p.ce_num[3]],
+            ce_lambda: [p.ce_pairs[1], p.ce_pairs[3]],
+            ce_ebind: [p.ce_pairs[5], p.ce_pairs[7]],
+            ce_years_detached: p.ce_pairs[9],
+            dt_why_reason: p.dt_why_reason[1],
+            xtra: loaded.old_xtra.clone(),
+        };
+        let _ = a_i;
+        Ok((sys, finish_old))
     }
 }

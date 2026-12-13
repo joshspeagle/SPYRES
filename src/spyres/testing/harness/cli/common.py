@@ -746,6 +746,39 @@ def _untested_note(run_info: Mapping[str, Any]) -> str:
     )
 
 
+def _committed_case_table_targets() -> tuple[pathlib.Path, ...]:
+    root = case_manifest.repo_root()
+    return (
+        report_json.default_baseline_json_path().resolve(),
+        (root / "notes" / "audit" / "case_table.json").resolve(),
+        (root / "notes" / "audit" / "case_table.md").resolve(),
+        (root / "benchmarks" / "history_harness" / "case_table.json").resolve(),
+    )
+
+
+def _photo_restart_only_refusal(ns: argparse.Namespace) -> str | None:
+    if not getattr(ns, "photo_restart_only", False):
+        return None
+    if getattr(ns, "update_baseline", None) or getattr(
+        ns, "save_baseline", None
+    ):
+        return (
+            "--photo-restart-only runs only the restart instrument and "
+            "cannot be combined with --update-baseline or --save-baseline"
+        )
+    committed = _committed_case_table_targets()
+    for flag, raw in (
+        ("--json-out", getattr(ns, "json_out", None)),
+        ("--markdown-out", getattr(ns, "markdown_out", None)),
+    ):
+        if raw and pathlib.Path(str(raw)).resolve() in committed:
+            return (
+                f"--photo-restart-only cannot overwrite committed {flag} "
+                f"target {raw}"
+            )
+    return None
+
+
 def _report_and_gate(
     ns: argparse.Namespace,
     manifest: case_manifest.HarnessManifest,
@@ -774,6 +807,10 @@ def _report_and_gate(
     Returns:
         Exit status (``1`` when ``--gate`` fails, else ``0``).
     """
+    pr_refusal = _photo_restart_only_refusal(ns)
+    if pr_refusal:
+        raise ValueError(pr_refusal)
+    photo_restart_only = bool(getattr(ns, "photo_restart_only", False))
     payload = report_json.build_report_payload(
         manifest,
         records,
@@ -782,20 +819,31 @@ def _report_and_gate(
     )
     payload["run"] = run_info
     if ns.markdown_out:
-        md_text = report_markdown.render_case_table_markdown(
-            manifest,
-            records,
-            summary=payload["summary"],
-            known_gaps=gaps,
-            figure_links=fig_links,
-        )
-        if short_keys:
-            md_text += _short_budget_note(short_keys, run_info)
-        md_text += _untested_note(run_info)
+        if photo_restart_only:
+            md_text = report_markdown.render_photo_restart_markdown(
+                manifest,
+                records,
+                summary=payload["summary"],
+            )
+        else:
+            md_text = report_markdown.render_case_table_markdown(
+                manifest,
+                records,
+                summary=payload["summary"],
+                known_gaps=gaps,
+                figure_links=fig_links,
+            )
+            if short_keys:
+                md_text += _short_budget_note(short_keys, run_info)
+            md_text += _untested_note(run_info)
         mpath = pathlib.Path(ns.markdown_out)
         mpath.parent.mkdir(parents=True, exist_ok=True)
         mpath.write_text(md_text, encoding="utf-8")
-    regressions = _baseline_regressions(ns, records, short_keys)
+    regressions = (
+        []
+        if photo_restart_only
+        else _baseline_regressions(ns, records, short_keys)
+    )
     payload["summary"]["regressions_vs_baseline"] = [
         r.label for r in regressions
     ]
@@ -829,6 +877,23 @@ def _report_and_gate(
         _write_json_file(ns.save_baseline, b_payload)
 
     summary = payload["summary"]
+    if photo_restart_only:
+        pr_sum = summary.get("photo_restart_summary") or {}
+        pr_fails = list(pr_sum.get("failures") or ())
+        if problems:
+            print(
+                "shard reports are not one complete campaign: "
+                + "; ".join(problems),
+                file=sys.stderr,
+            )
+        if ns.gate and (pr_fails or problems):
+            if pr_fails:
+                print(
+                    "photo-restart failures: " + ", ".join(pr_fails),
+                    file=sys.stderr,
+                )
+            return 1
+        return 0
     if regressions:
         print(
             "regressed against the baseline run: "
