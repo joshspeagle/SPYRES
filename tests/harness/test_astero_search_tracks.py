@@ -115,7 +115,7 @@ def _run_tracks(
     last_rows: int = N_ROWS,
     kick_track: int | None = None,
 ) -> tuple[pathlib.Path, ...]:
-    out = root / "run" / "outputs"
+    out = root / "run" / "tracks"
     paths = []
     for track in range(1, n_tracks + 1):
         paths.append(
@@ -348,7 +348,8 @@ def test_locate_track_histories_orders_tracks_and_clears_stale_ones(
     """Run tracks are found in track order and removed before a rerun."""
     out = tmp_path / "run"
     for track in (2, 1, 10, 3, 4, 5, 6, 7, 8, 9):
-        _write_track(out / "outputs" / f"sample_{track:04d}_history.data", 1)
+        _write_track(out / "tracks" / f"sample_{track:04d}_history.data", 1)
+    (out / "outputs").mkdir(parents=True, exist_ok=True)
     (out / "outputs" / "sample_0001.data").write_text("summary\n")
     found = runner_paths.locate_track_histories(out, True)
     assert [p.name[:11] for p in found] == [
@@ -358,11 +359,15 @@ def test_locate_track_histories_orders_tracks_and_clears_stale_ones(
     runner_paths._clear_stale_history_outputs(out, True)
     assert runner_paths.locate_track_histories(out, True) == ()
     assert (out / "outputs" / "sample_0001.data").is_file()
+    _write_track(out / "tracks" / "sample_0001_history.data", 1)
+    runner_paths.clear_stale_artifact_outputs(out)
+    assert not (out / "tracks").exists()
+    assert not (out / "outputs").exists()
 
 
 def test_locate_track_histories_rejects_a_gap(tmp_path: pathlib.Path) -> None:
     """A run whose track numbers skip one is reported, not compared."""
-    out = tmp_path / "run" / "outputs"
+    out = tmp_path / "run" / "tracks"
     _write_track(out / "sample_0001_history.data", 1)
     _write_track(out / "sample_0003_history.data", 3)
     with pytest.raises(ValueError, match="not numbered"):
@@ -480,7 +485,7 @@ def test_v4_runs_astero_tracks_compare_full_53_col_layout(
         track_reference_dir="runs/astero/demo_search/tracks",
     )
 
-    out_ok = tmp_path / "run_ok" / "outputs"
+    out_ok = tmp_path / "run_ok" / "tracks"
     ok_tracks = tuple(
         _write_track(out_ok / f"sample_{t:04d}_history.data", t)
         for t in range(1, n_tracks + 1)
@@ -500,7 +505,7 @@ def test_v4_runs_astero_tracks_compare_full_53_col_layout(
     assert rec_ok.full_comparison is not None
     assert all(p.reference_kind == "full" for p in rec_ok.full_comparison.parts)
 
-    out_tol = tmp_path / "run_tol" / "outputs"
+    out_tol = tmp_path / "run_tol" / "tracks"
     tol_tracks = (
         _write_track(out_tol / "sample_0001_history.data", 1),
         _write_track(

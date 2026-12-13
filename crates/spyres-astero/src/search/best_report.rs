@@ -7,9 +7,11 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
+use spyres_star::inlist::runner::StarExtras;
 use spyres_star::io::profile::{
-    format_star_profile_text_checked, resolve_star_profile_columns,
+    resolve_star_profile_columns, ProfileEvalExtras, ProfilesIndex,
 };
+use spyres_star::io::report::StepReportContext;
 use spyres_star::pulse::fgong::{get_fgong_data, PulseDataInput};
 use spyres_star::pulse::gyre_data::star_get_pulse_data_gyre;
 use spyres_star::pulse::pulse::default_fgong_header;
@@ -17,6 +19,7 @@ use spyres_star::pulse::write::{
     fortran_0pe, fortran_1pe, write_fgong_data, write_gyre_data,
 };
 use spyres_star::state::star_lib::star_write_model;
+use spyres_star::state::star_lib_io::{save_profile, star_write_profile_info};
 use spyres_star::{StarError, StarModel};
 
 use crate::eval::sample::AsteroSampleResult;
@@ -356,11 +359,19 @@ pub fn write_best_sample_file(
     })
 }
 
+/// Writes `best_model_*` files (`save_best_info`,
+/// `astero/private/extras_support.f90:780-858`) and, when
+/// `write_profile_for_best_model` and `write_profiles_enabled` are true,
+/// saves a priority-3 profile into `<output_root>/<log_directory>/` via
+/// `save_profile(s% id, 3, ierr)` (`:840`).
 pub(crate) fn write_best_model_artifacts(
     out_dir: &Path,
+    output_root: &Path,
     ctrl: &AsteroSearchControls,
-    model: &StarModel,
+    model: &mut StarModel,
     case_dir: &Path,
+    write_profiles_enabled: bool,
+    star_extras: &dyn StarExtras,
 ) -> Result<(), StarError> {
     if !(ctrl.save_model_for_best_model
         || ctrl.write_fgong_for_best_model
@@ -423,15 +434,53 @@ pub(crate) fn write_best_model_artifacts(
         })?;
     }
     if ctrl.write_profile_for_best_model {
-        let specs = resolve_star_profile_columns(model, Some(case_dir))?;
-        let txt = format_star_profile_text_checked(model, &specs)?;
-        let p = out_dir.join(ctrl.best_model_profile_filename.trim());
-        fs::write(&p, txt).map_err(|e| {
-            StarError::IoError(format!(
-                "failed writing best profile '{}': {e}",
-                p.display()
-            ))
-        })?;
+        // `astero/private/extras_support.f90:825-842, 966-967`: disable
+        // controls output only for `best_model_profile_filename`, restore it,
+        // then call `save_profile(s% id, 3, ierr)`, forwarding active
+        // `StarExtras` extra profile columns and header items to both.
+        let saved_write_controls =
+            model.controls.output.write_controls_info_with_profile;
+        model.controls.output.write_controls_info_with_profile = false;
+        let write_res = (|| -> Result<(), StarError> {
+            let specs = resolve_star_profile_columns(model, Some(case_dir))?;
+            let ctx = StepReportContext::compute_checked(model)?;
+            let extra_hdr = star_extras.extra_profile_header_items(model)?;
+            let extra_cols = star_extras.extra_profile_columns(model)?;
+            let p = out_dir.join(ctrl.best_model_profile_filename.trim());
+            star_write_profile_info(
+                model,
+                &p,
+                &specs,
+                &ctx,
+                &extra_hdr,
+                &extra_cols,
+                &ProfileEvalExtras::default(),
+            )?;
+            Ok(())
+        })();
+        model.controls.output.write_controls_info_with_profile =
+            saved_write_controls;
+        write_res?;
+        if write_profiles_enabled {
+            let specs = resolve_star_profile_columns(model, Some(case_dir))?;
+            let ctx = StepReportContext::compute_checked(model)?;
+            let extra_hdr = star_extras.extra_profile_header_items(model)?;
+            let extra_cols = star_extras.extra_profile_columns(model)?;
+            let log_dir =
+                output_root.join(model.controls.output.log_directory.trim());
+            let mut profiles_index = ProfilesIndex::default();
+            let _ = save_profile(
+                &mut profiles_index,
+                model,
+                3,
+                &specs,
+                &ctx,
+                &log_dir,
+                &extra_hdr,
+                &extra_cols,
+                &ProfileEvalExtras::default(),
+            )?;
+        }
     }
     Ok(())
 }

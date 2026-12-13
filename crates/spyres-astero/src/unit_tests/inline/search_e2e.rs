@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Inline unit tests for `search/e2e.rs`.
 
-use super::{finalize_astero_case_report, is_astero_search_passed};
+use std::fs;
+
+use super::{
+    copy_generated_staged_artifacts, finalize_astero_case_report,
+    is_astero_search_passed, snapshot_staged_files,
+};
 use crate::eval::sample::AsteroSampleResult;
 use crate::inlist::controls::{AsteroSearchControls, MAX_CONSTRAINTS};
 use crate::search::driver::AsteroSearchReport;
@@ -224,4 +229,173 @@ fn test_finalize_astero_case_report_preserves_multitrack_stages() {
     assert_eq!(case_rep.total_steps, 1016);
     assert_eq!(case_rep.total_newton_iterations, 2020);
     assert_eq!(case_rep.total_retries, 3);
+}
+
+#[test]
+fn test_copy_generated_staged_artifacts_preserves_photos_and_models() {
+    let base = std::env::temp_dir()
+        .join(format!("spyres_astero_staged_copy_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let staged = base.join("staged");
+    let out_root = base.join("out");
+    fs::create_dir_all(staged.join("docs")).expect("docs");
+    fs::create_dir_all(out_root.join("LOGS")).expect("out LOGS");
+    fs::write(staged.join("inlist"), "orig inlist\n").expect("inlist");
+    fs::write(staged.join("rn"), "#!/bin/sh\n").expect("rn");
+    fs::write(staged.join("input.mod"), "unchanged\n").expect("input.mod");
+    fs::write(staged.join("docs").join("readme.txt"), "doc\n").expect("doc");
+    fs::write(out_root.join("LOGS").join("history.data"), "streamed\n")
+        .expect("streamed hist");
+
+    let pre = snapshot_staged_files(&staged).expect("pre snapshot");
+
+    // Simulate artifacts written inside `TempCaseStaging` during evolution.
+    fs::write(staged.join("inlist"), "rewritten driver\n").expect("inlist 2");
+    fs::write(staged.join("final.mod"), "final model bytes\n")
+        .expect("final.mod");
+    fs::create_dir_all(staged.join("photos")).expect("photos");
+    fs::write(staged.join("photos").join("x050"), b"photo50").expect("x050");
+    fs::create_dir_all(staged.join("LOGS")).expect("staged LOGS");
+    fs::write(staged.join("LOGS").join("history.data"), "stale\n")
+        .expect("staged hist");
+
+    let copied = copy_generated_staged_artifacts(&staged, &pre, &out_root)
+        .expect("copy generated artifacts");
+    assert_eq!(copied.len(), 2);
+    assert_eq!(
+        fs::read_to_string(out_root.join("final.mod")).expect("read final"),
+        "final model bytes\n"
+    );
+    assert_eq!(
+        fs::read(out_root.join("photos").join("x050")).expect("read x050"),
+        b"photo50"
+    );
+    assert!(!out_root.join("inlist").exists());
+    assert!(!out_root.join("input.mod").exists());
+    assert!(!out_root.join("docs").exists());
+    assert_eq!(
+        fs::read_to_string(out_root.join("LOGS").join("history.data"))
+            .expect("streamed history preserved"),
+        "streamed\n"
+    );
+
+    fs::remove_dir_all(&base).expect("cleanup");
+}
+
+#[test]
+fn test_finalize_empty_track_stages_keeps_has_termination_code_false() {
+    let last_mod = StarModel::new(
+        4,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    let rep = AsteroSearchReport {
+        search_type: String::from("from_file"),
+        samples: vec![sample_with_model(1, 10, 1.5)],
+        best_sample_idx: Some(0),
+        best_chi2: 1.5,
+        total_steps: 10,
+        track_stages: Vec::new(),
+        best_termination: Some(String::from("chi2_search_limit2")),
+        last_termination: String::from("chi2_search_limit2"),
+        last_model: None,
+    };
+    let case_rep = finalize_astero_case_report(
+        "empty_tracks_fallback",
+        &rep,
+        &last_mod,
+        0.5,
+        None,
+        false,
+        false,
+    )
+    .expect("finalize fallback report");
+    assert_eq!(case_rep.stages.len(), 1);
+    assert!(!case_rep.stages[0].has_termination_code);
+    assert_eq!(case_rep.stages[0].termination_code, "");
+    assert!(case_rep
+        .termination_code
+        .ends_with("_term=chi2_search_limit2"));
+}
+
+#[test]
+fn test_run_astero_search_case_copies_staged_artifacts_on_error() {
+    use spyres_star::controls::StarError;
+    use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
+    use spyres_star::inlist::runner::StarLogsOptions;
+
+    struct FailingSetParamHook;
+    impl crate::search::driver::AsteroCaseHooks for FailingSetParamHook {
+        fn set_param(
+            &mut self,
+            bundle: &mut InlistBundle,
+            _ctrl: &AsteroSearchControls,
+            _name: &str,
+            _val: f64,
+        ) -> Result<(), StarError> {
+            fs::write(bundle.case_dir.join("err_artifact.dat"), b"partial\n")
+                .expect("write staged artifact before error");
+            Err(StarError::InvalidInput(String::from("boom during search")))
+        }
+
+        fn set_constraint_value(
+            &mut self,
+            _model: &StarModel,
+            _ctrl: &AsteroSearchControls,
+            _name: &str,
+        ) -> Result<f64, StarError> {
+            Ok(0.0)
+        }
+    }
+
+    let base = std::env::temp_dir()
+        .join(format!("spyres_astero_err_copy_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let src_dir = base.join("err_case");
+    let out_root = base.join("out");
+    fs::create_dir_all(&src_dir).expect("src_dir");
+    fs::create_dir_all(&out_root).expect("out_root");
+    fs::write(
+        src_dir.join("inlist"),
+        "&star_job\n/\n&controls\n/\n&kap\n/\n",
+    )
+    .expect("inlist");
+    fs::write(
+        src_dir.join("inlist_astero_search_controls"),
+        "&astero_search_controls\n\
+           search_type = 'use_first_values'\n\
+           param_name(1) = 'initial_mass'\n\
+         /\n",
+    )
+    .expect("astero controls");
+
+    let staging =
+        super::TempCaseStaging::new(&src_dir).expect("create TempCaseStaging");
+    let logs_opts = StarLogsOptions {
+        output_root: Some(&out_root),
+        ..StarLogsOptions::default()
+    };
+    let mut hook = FailingSetParamHook;
+    let err = super::run_astero_search_case(
+        &staging,
+        "err_case",
+        None,
+        false,
+        logs_opts,
+        InlistLoadOptions::default(),
+        Some(&mut hook),
+    )
+    .expect_err("expected search error");
+    assert!(
+        matches!(err, StarError::InvalidInput(ref m) if m == "boom during search")
+    );
+    assert_eq!(
+        fs::read(out_root.join("err_artifact.dat"))
+            .expect("staged artifact copied despite error"),
+        b"partial\n"
+    );
+
+    drop(staging);
+    fs::remove_dir_all(&base).expect("cleanup");
 }

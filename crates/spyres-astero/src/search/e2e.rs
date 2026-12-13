@@ -2,6 +2,7 @@
 //! End-to-end runner and RAII temporary staging (`TempCaseStaging`) for
 //! coupled `astero` pulsation and optimization runs (`#148`).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -107,6 +108,114 @@ fn copy_dir_tree(
         }
     }
     Ok(())
+}
+
+fn collect_staged_files(
+    root: &Path,
+    dir: &Path,
+    depth: usize,
+    out: &mut BTreeMap<PathBuf, Vec<u8>>,
+) -> Result<(), StarError> {
+    if depth > 12 || !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in
+        fs::read_dir(dir).map_err(|e| StarError::IoError(e.to_string()))?
+    {
+        let entry = entry.map_err(|e| StarError::IoError(e.to_string()))?;
+        let name = entry.file_name();
+        if depth == 0 && (name == "docs" || name == ".mesa_temp_cache") {
+            continue;
+        }
+        let path = entry.path();
+        let meta = fs::metadata(&path)
+            .map_err(|e| StarError::IoError(e.to_string()))?;
+        if meta.is_dir() {
+            collect_staged_files(root, &path, depth + 1, out)?;
+        } else if meta.is_file() {
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|e| StarError::IoError(e.to_string()))?
+                .to_path_buf();
+            let bytes = fs::read(&path)
+                .map_err(|e| StarError::IoError(e.to_string()))?;
+            out.insert(rel, bytes);
+        }
+    }
+    Ok(())
+}
+
+/// Snapshots relative file contents under `staged_dir` prior to running a
+/// search case, skipping `docs/` and `.mesa_temp_cache/`.
+pub(crate) fn snapshot_staged_files(
+    staged_dir: &Path,
+) -> Result<BTreeMap<PathBuf, Vec<u8>>, StarError> {
+    let mut snap = BTreeMap::new();
+    collect_staged_files(staged_dir, staged_dir, 0, &mut snap)?;
+    Ok(snap)
+}
+
+/// Copies files created or modified inside `staged_dir` (such as `photos/`,
+/// `final.mod`, and case-root pulsation outputs) into `out_root` before
+/// [`TempCaseStaging`] drops, skipping driver wrappers (`rn`,
+/// `.rn_stage_capture`, `inlist`) and preserving streamed history files
+/// already written directly under `out_root`.
+pub(crate) fn copy_generated_staged_artifacts(
+    staged_dir: &Path,
+    pre_snapshot: &BTreeMap<PathBuf, Vec<u8>>,
+    out_root: &Path,
+) -> Result<Vec<PathBuf>, StarError> {
+    let mut copied = Vec::new();
+    if !staged_dir.is_dir() {
+        return Ok(copied);
+    }
+    if let (Ok(a), Ok(b)) =
+        (fs::canonicalize(staged_dir), fs::canonicalize(out_root))
+    {
+        if a == b {
+            return Ok(copied);
+        }
+    }
+    let post = snapshot_staged_files(staged_dir)?;
+    for (rel, bytes) in post {
+        let is_root_driver =
+            rel.parent().is_none_or(|p| p.as_os_str().is_empty())
+                && matches!(
+                    rel.file_name().and_then(|n| n.to_str()),
+                    Some("rn" | ".rn_stage_capture" | "inlist")
+                );
+        if is_root_driver {
+            continue;
+        }
+        if pre_snapshot.get(&rel).is_some_and(|prev| prev == &bytes) {
+            continue;
+        }
+        let dst = out_root.join(&rel);
+        let is_streamed_hist = matches!(
+            rel.file_name().and_then(|n| n.to_str()),
+            Some("history.data" | "map_history.data" | "binary_history.data")
+        );
+        if is_streamed_hist && dst.is_file() {
+            continue;
+        }
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent).map_err(|e| {
+                StarError::IoError(format!(
+                    "failed creating artifact directory '{}': {e}",
+                    parent.display()
+                ))
+            })?;
+        }
+        fs::copy(staged_dir.join(&rel), &dst).map_err(|e| {
+            StarError::IoError(format!(
+                "failed copying staged artifact '{}' to '{}': {e}",
+                rel.display(),
+                dst.display()
+            ))
+        })?;
+        copied.push(rel);
+    }
+    Ok(copied)
 }
 
 /// Executes a single `astero/test_suite/<case>` directory inside [`TempCaseStaging`].
@@ -292,7 +401,13 @@ fn run_astero_search_case(
     let ctrl =
         parse_astero_search_controls_with_options(case_dir, inlist_opts)?;
 
-    let search_rep = run_star_astero_with_case_hooks(
+    let pre_snapshot = if logs_opts.output_root.is_some() {
+        Some(snapshot_staged_files(case_dir)?)
+    } else {
+        None
+    };
+
+    let search_res = run_star_astero_with_case_hooks(
         case_dir,
         "inlist",
         max_steps_per_stage,
@@ -300,7 +415,19 @@ fn run_astero_search_case(
         logs_opts,
         inlist_opts,
         set_param,
-    )?;
+    );
+    if let (Some(out_root), Some(pre_snap)) =
+        (logs_opts.output_root, pre_snapshot.as_ref())
+    {
+        if let Err(copy_err) =
+            copy_generated_staged_artifacts(case_dir, pre_snap, out_root)
+        {
+            if search_res.is_ok() {
+                return Err(copy_err);
+            }
+        }
+    }
+    let search_rep = search_res?;
     let last_mod = search_rep.last_model.as_ref().ok_or_else(|| {
         StarError::ConvergenceFailure(format!(
             "{case_name}: no astero tracks evaluated"
@@ -437,9 +564,8 @@ fn finalize_astero_case_report(
             steps_taken: search_rep.total_steps,
             total_newton_iterations: search_rep.total_steps * 2,
             total_retries: 0,
-            termination_code: effective_term.to_string(),
-            has_termination_code: !effective_term.trim().is_empty()
-                || search_rep.best_termination.is_some(),
+            termination_code: String::new(),
+            has_termination_code: false,
             runtime_sec,
             final_history: stage_hr,
             history_rows: vec![stage_hr],
