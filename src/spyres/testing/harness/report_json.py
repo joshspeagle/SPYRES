@@ -498,6 +498,11 @@ def build_deterministic_baseline_payload(
         else:
             comp = r.comparison
             ccomps = r.component_comparisons
+        ac = (
+            declared_artifacts.slim_comparison(r.artifacts_comparison)
+            if r.artifacts_comparison is not None
+            else None
+        )
         normalized.append(
             dataclasses.replace(
                 r,
@@ -507,6 +512,7 @@ def build_deterministic_baseline_payload(
                 comparison=comp,
                 component_comparisons=ccomps,
                 full_comparison=fc,
+                artifacts_comparison=ac,
             )
         )
     return build_report_payload(

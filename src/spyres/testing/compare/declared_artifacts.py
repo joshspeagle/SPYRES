@@ -478,11 +478,28 @@ class CaseArtifactsComparison:
         default_factory=dict
     )
     error: str = ""
+    skipped_file_count: int | None = None
+    applied_skips: tuple[str, ...] = ()
+    slimmed: bool = False
 
     @property
     def skipped_files(self) -> tuple[FileArtifactComparison, ...]:
         """Files that matched only with provenance fields or masks skipped."""
         return tuple(f for f in self.files if f.skipped)
+
+    @property
+    def identical_with_skips_count(self) -> int:
+        """Count of files identical only with provenance or mask skips."""
+        if self.skipped_file_count is not None:
+            return self.skipped_file_count
+        return len(self.skipped_files)
+
+    @property
+    def effective_applied_skips(self) -> tuple[str, ...]:
+        """Sorted skip tags applied on files identical under skips."""
+        if self.applied_skips or self.slimmed:
+            return self.applied_skips
+        return tuple(sorted({s for f in self.skipped_files for s in f.skipped}))
 
     @property
     def ok(self) -> bool:
@@ -516,7 +533,7 @@ class CaseArtifactsComparison:
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize this case artifact comparison into JSON types."""
-        return {
+        out: dict[str, Any] = {
             "suite": self.suite,
             "case": self.case,
             "status": self.status,
@@ -535,6 +552,25 @@ class CaseArtifactsComparison:
             ],
             "error": self.error,
         }
+        if self.slimmed:
+            out["slimmed"] = True
+        if self.skipped_file_count is not None:
+            out["skipped_file_count"] = self.skipped_file_count
+        if self.applied_skips:
+            out["applied_skips"] = list(self.applied_skips)
+        return out
+
+
+def slim_comparison(comp: CaseArtifactsComparison) -> CaseArtifactsComparison:
+    """Return a copy omitting identical per-file entries for baseline JSON."""
+    kept = tuple(f for f in comp.files if f.status != "identical")
+    return dataclasses.replace(
+        comp,
+        files=kept,
+        skipped_file_count=comp.identical_with_skips_count,
+        applied_skips=comp.effective_applied_skips,
+        slimmed=True,
+    )
 
 
 def _match_with_skips(
@@ -814,6 +850,7 @@ def comparison_from_dict(raw: Mapping[str, Any]) -> CaseArtifactsComparison:
             )
         return tuple(out)
 
+    raw_skip_cnt = raw.get("skipped_file_count")
     return CaseArtifactsComparison(
         suite=str(raw["suite"]),
         case=str(raw["case"]),
@@ -835,6 +872,11 @@ def comparison_from_dict(raw: Mapping[str, Any]) -> CaseArtifactsComparison:
             for k, v in dict(raw.get("counts_by_kind", {})).items()
         },
         error=str(raw.get("error", "")),
+        skipped_file_count=(
+            int(raw_skip_cnt) if raw_skip_cnt is not None else None
+        ),
+        applied_skips=tuple(str(s) for s in raw.get("applied_skips", ())),
+        slimmed=bool(raw.get("slimmed", False)),
     )
 
 
@@ -897,6 +939,13 @@ def aggregate_artifact_counts(
                 "unreferenced_run_file",
             ):
                 entry[field] += int(counts.get(field, 0))
+            if int(counts.get("ref_files", 0)) > 0:
+                kind_has_ref.add(k)
+            if any(
+                int(counts.get(fld, 0)) > 0
+                for fld in ("differs", "missing_run_file", "extra_run_file")
+            ):
+                kind_differs.add(k)
             entry["categories"].update(kind_cats.get(k, {}))
         for k in kind_has_ref:
             by_kind[k]["cases_with_ref"] += 1
@@ -918,7 +967,7 @@ def aggregate_artifact_counts(
         "files_total_ref": sum(c.total_ref_files for c in comparisons),
         "files_identical": sum(c.identical_files for c in comparisons),
         "files_identical_with_skips": sum(
-            len(c.skipped_files) for c in comparisons
+            c.identical_with_skips_count for c in comparisons
         ),
         "files_differing": sum(c.differing_files for c in comparisons),
         "files_missing_run": sum(c.missing_run_files for c in comparisons),
