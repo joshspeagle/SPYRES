@@ -40,9 +40,14 @@ pub(crate) enum SingleTrialOutcome {
         saved_acc: Option<SavedAccretorTrial>,
     },
     CutDt(f64),
-    /// Upstream `run_binary_support.f90:467-476`: both stars accreting or
-    /// point-mass donor accreting triggers immediate termination.
-    TerminateEarly(String),
+    /// Upstream `run_binary_support.f90:467-476, 514`: both stars accreting,
+    /// point-mass donor accreting, or `CE_binary_evolve_step` returning
+    /// `terminate` exits `step_loop`.
+    TerminateEarly {
+        reason: String,
+        donor_conv: Option<Box<StarStepConverged>>,
+        acc_conv: Option<Box<StarStepConverged>>,
+    },
     /// Single-attempt stellar solver failure (`star_evolve_step_part2 = retry`).
     StarSolverRetry {
         dt_used: f64,
@@ -419,16 +424,20 @@ impl BinarySystem {
                 {
                     p1_a.restore_guards(s2);
                 }
-                return Ok(SingleTrialOutcome::TerminateEarly(String::from(
-                    "both_stars_accreting",
-                )));
+                return Ok(SingleTrialOutcome::TerminateEarly {
+                    reason: String::from("both_stars_accreting"),
+                    donor_conv: None,
+                    acc_conv: None,
+                });
             }
             evolve_accretor_first = true;
         } else if self.point_mass_i != 0 && self.donor.mstar_dot > 0.0 {
             donor_part1.restore_guards(&mut self.donor);
-            return Ok(SingleTrialOutcome::TerminateEarly(String::from(
-                "donor_accreting",
-            )));
+            return Ok(SingleTrialOutcome::TerminateEarly {
+                reason: String::from("donor_accreting"),
+                donor_conv: None,
+                acc_conv: None,
+            });
         }
 
         refresh_star_irradiation_heat(&mut self.donor);
@@ -457,13 +466,7 @@ impl BinarySystem {
                     },
                 );
                 match res_a {
-                    Ok(StarStepAttemptOutcome::Converged(conv)) => {
-                        if conv.dt < 0.999_999 * dt_star_try {
-                            donor_part1.restore_guards(&mut self.donor);
-                            return Ok(SingleTrialOutcome::CutDt(conv.dt));
-                        }
-                        Ok(conv)
-                    }
+                    Ok(StarStepAttemptOutcome::Converged(conv)) => Ok(conv),
                     Ok(StarStepAttemptOutcome::Retry { cause, .. }) => {
                         Err(cause)
                     }
@@ -524,6 +527,9 @@ impl BinarySystem {
                     });
                 }
             };
+            if conv_a.dt < 0.999_999 * dt_star_try {
+                return Ok(SingleTrialOutcome::CutDt(conv_a.dt));
+            }
             if conv_d.dt < 0.999_999 * conv_a.dt {
                 return Ok(SingleTrialOutcome::CutDt(conv_d.dt));
             }
@@ -633,7 +639,11 @@ impl BinarySystem {
                     return Ok(SingleTrialOutcome::RetryStep(dt_used));
                 }
                 BinaryExtrasAction::Terminate(r) => {
-                    return Ok(SingleTrialOutcome::TerminateEarly(r));
+                    return Ok(SingleTrialOutcome::TerminateEarly {
+                        reason: r,
+                        donor_conv: Some(Box::new(donor_conv)),
+                        acc_conv: acc_conv.map(Box::new),
+                    });
                 }
                 BinaryExtrasAction::Error(msg) => {
                     return Err(StarError::ConvergenceFailure(msg));

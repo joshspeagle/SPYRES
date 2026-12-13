@@ -152,6 +152,43 @@ pub(crate) enum StarTimestepsResult {
     Retry { is_dmdot_hard: bool },
 }
 
+fn fallback_terminated_conv(star: &StarModel) -> StarStepConverged {
+    StarStepConverged {
+        solver_report: spyres_star::HenyeySolverReport {
+            converged: true,
+            iterations: 0,
+            residual_norm: 0.0,
+            max_residual: 0.0,
+            correction_norm: 0.0,
+            max_correction: 0.0,
+        },
+        dt: star.dt,
+        rsp2_e_old: star.aux.rsp.total_energy_old,
+        num_splits: 0,
+        num_merges: 0,
+    }
+}
+
+fn finalize_one_terminated_star(
+    star: &mut StarModel,
+    conv: Option<&StarStepConverged>,
+    outer_retry: usize,
+) {
+    if star.aux.step_hist.result_reason
+        != spyres_star::state::aux_hooks::ResultReason::Normal
+    {
+        return;
+    }
+    let fallback;
+    let conv_ref = if let Some(c) = conv {
+        c
+    } else {
+        fallback = fallback_terminated_conv(star);
+        &fallback
+    };
+    let _ = star_finalize_terminated_step(star, conv_ref, outer_retry);
+}
+
 impl BinarySystem {
     pub(crate) fn advance_redo_counters_and_check_limit(
         &self,
@@ -382,7 +419,7 @@ impl BinarySystem {
 
     pub(crate) fn finalize_terminated_star_steps(
         &mut self,
-        donor_conv: &StarStepConverged,
+        donor_conv: Option<&StarStepConverged>,
         acc_conv: Option<&StarStepConverged>,
         outer_retry: usize,
     ) {
@@ -390,23 +427,9 @@ impl BinarySystem {
         // `star/job/run_star_support.f90:781`: `terminate_normal_evolve_loop`
         // calls `star_pick_next_timestep` for each active star whose
         // `result_reason == result_reason_normal`.
-        if self.donor.aux.step_hist.result_reason
-            == spyres_star::state::aux_hooks::ResultReason::Normal
-        {
-            let _ = star_finalize_terminated_step(
-                &mut self.donor,
-                donor_conv,
-                outer_retry,
-            );
-        }
-        if let (BinaryCompanion::Star(ref mut s2), Some(conv_a)) =
-            (&mut self.companion, acc_conv)
-        {
-            if s2.aux.step_hist.result_reason
-                == spyres_star::state::aux_hooks::ResultReason::Normal
-            {
-                let _ = star_finalize_terminated_step(s2, conv_a, outer_retry);
-            }
+        finalize_one_terminated_star(&mut self.donor, donor_conv, outer_retry);
+        if let BinaryCompanion::Star(ref mut s2) = self.companion {
+            finalize_one_terminated_star(s2, acc_conv, outer_retry);
         }
     }
 

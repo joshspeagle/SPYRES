@@ -663,7 +663,7 @@ impl BinarySystem {
                                         // `terminate_normal_evolve_loop` ->
                                         // `star_pick_next_timestep`.
                                         self.finalize_terminated_star_steps(
-                                            &donor_conv,
+                                            Some(&donor_conv),
                                             acc_conv.as_ref(),
                                             outer_retry,
                                         );
@@ -672,7 +672,7 @@ impl BinarySystem {
                                 }
                                 TrialDecision::Terminate(reason) => {
                                     self.finalize_terminated_star_steps(
-                                        &donor_conv,
+                                        Some(&donor_conv),
                                         acc_conv.as_ref(),
                                         outer_retry,
                                     );
@@ -742,14 +742,25 @@ impl BinarySystem {
                                 }
                             }
                         }
-                        Ok(SingleTrialOutcome::TerminateEarly(reason)) => {
-                            // `run_binary_support.f90:584`.
+                        Ok(SingleTrialOutcome::TerminateEarly {
+                            reason,
+                            donor_conv,
+                            acc_conv,
+                        }) => {
+                            // `run_binary_support.f90:584, 654, 731-748`,
+                            // `star/job/run_star_support.f90:781`.
                             self.generations = self.donor.generations;
                             self.last_termination_reason = Some(reason);
-                            return self.finish_accepted_step(
+                            let out = self.finish_accepted_step(
                                 pre_step_snap.mtransfer_rate,
                                 extras,
+                            )?;
+                            self.finalize_terminated_star_steps(
+                                donor_conv.as_deref(),
+                                acc_conv.as_deref(),
+                                outer_retry,
                             );
+                            return Ok(out);
                         }
                         Ok(SingleTrialOutcome::CutDt(dt_cut)) => {
                             self.counters.num_dt_cuts += 1;
@@ -948,14 +959,25 @@ impl BinarySystem {
                             }
                             (dt_used, ts_ctrl, donor_conv, acc_conv, saved_acc)
                         }
-                        Ok(SingleTrialOutcome::TerminateEarly(reason)) => {
-                            // `run_binary_support.f90:584`.
+                        Ok(SingleTrialOutcome::TerminateEarly {
+                            reason,
+                            donor_conv,
+                            acc_conv,
+                        }) => {
+                            // `run_binary_support.f90:584, 654, 731-748`,
+                            // `star/job/run_star_support.f90:781`.
                             self.generations = self.donor.generations;
                             self.last_termination_reason = Some(reason);
-                            return self.finish_accepted_step(
+                            let out = self.finish_accepted_step(
                                 pre_step_snap.mtransfer_rate,
                                 extras,
+                            )?;
+                            self.finalize_terminated_star_steps(
+                                donor_conv.as_deref(),
+                                acc_conv.as_deref(),
+                                outer_retry,
                             );
+                            return Ok(out);
                         }
                         Ok(SingleTrialOutcome::StarSolverRetry {
                             dt_used,
@@ -1307,7 +1329,7 @@ impl BinarySystem {
                             // `terminate_normal_evolve_loop` ->
                             // `star_pick_next_timestep`.
                             self.finalize_terminated_star_steps(
-                                &donor_conv,
+                                Some(&donor_conv),
                                 acc_conv.as_ref(),
                                 outer_retry,
                             );
@@ -1319,7 +1341,7 @@ impl BinarySystem {
                             self.mtransfer_rate = 0.0;
                         }
                         self.finalize_terminated_star_steps(
-                            &donor_conv,
+                            Some(&donor_conv),
                             acc_conv.as_ref(),
                             outer_retry,
                         );

@@ -57,6 +57,15 @@ impl PyBinaryExtrasAdapter {
         } else {
             None
         };
+        let has_binary_xtra = b.hasattr("binary_xtra")?;
+        let has_set_binary_xtra = b.hasattr("set_binary_xtra")?;
+        if has_binary_xtra && !has_set_binary_xtra {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "binary extras object defines `binary_xtra` without \
+                 `set_binary_xtra`; redo/retry cannot restore binary \
+                 xtra_old state (binary/private/binary_evolve.f90:638-640)",
+            ));
+        }
         Ok(Self {
             startup_method,
             after_evolve_method,
@@ -67,8 +76,8 @@ impl PyBinaryExtrasAdapter {
                 .hasattr("extra_binary_history_columns")?,
             has_extra_star_history_columns: b
                 .hasattr("extra_star_history_columns")?,
-            has_binary_xtra: b.hasattr("binary_xtra")?,
-            has_set_binary_xtra: b.hasattr("set_binary_xtra")?,
+            has_binary_xtra,
+            has_set_binary_xtra,
             py_obj: obj,
             state: PyAdapterState::default(),
         })
@@ -375,6 +384,16 @@ impl BinaryExtras for PyBinaryExtrasAdapter {
     /// `*_old` arrays (`binary/private/binary_evolve.f90:638-640`).
     fn set_binary_xtra(&mut self, xtra: &BinaryXtra) {
         if !self.has_set_binary_xtra {
+            if self.has_binary_xtra {
+                self.state.record_py_err(
+                    "set_binary_xtra",
+                    String::from(
+                        "binary extras object defines `binary_xtra` without \
+                         `set_binary_xtra` \
+                         (binary/private/binary_evolve.f90:638-640)",
+                    ),
+                );
+            }
             return;
         }
         Python::attach(|py| {

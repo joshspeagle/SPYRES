@@ -475,10 +475,74 @@ fn test_1731_finish_step_termination_finalizes_normal_star_and_skips_non_normal(
         num_splits: 0,
         num_merges: 0,
     };
-    sys.finalize_terminated_star_steps(&dummy_conv, None, 0);
+    sys.finalize_terminated_star_steps(Some(&dummy_conv), None, 0);
     let after_non_normal: usize =
         sys.donor.aux.step_hist.dt_why_count.iter().sum();
     assert_eq!(after_non_normal, after);
+}
+
+#[test]
+fn test_1731_terminate_early_finalizes_normal_star_and_skips_non_normal() {
+    use spyres_star::state::aux_hooks::ResultReason;
+
+    struct DonorAccretingExtras {
+        reason_override: Option<ResultReason>,
+    }
+
+    impl BinaryExtras for DonorAccretingExtras {
+        fn other_adjust_mdots(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> Result<(), StarError> {
+            bin.donor.mstar_dot = 1.0e-10;
+            if let Some(rr) = self.reason_override {
+                bin.donor.aux.step_hist.result_reason = rr;
+            }
+            Ok(())
+        }
+    }
+
+    let mut sys_norm =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    sys_norm.controls.use_other_adjust_mdots = true;
+    let before_norm: usize =
+        sys_norm.donor.aux.step_hist.dt_why_count.iter().sum();
+    let _ = sys_norm
+        .try_step_with_extras(
+            1.0e5,
+            &mut DonorAccretingExtras {
+                reason_override: None,
+            },
+        )
+        .expect("TerminateEarly donor_accreting");
+    assert_eq!(
+        sys_norm.last_termination_reason.as_deref(),
+        Some("donor_accreting")
+    );
+    let after_norm: usize =
+        sys_norm.donor.aux.step_hist.dt_why_count.iter().sum();
+    assert_eq!(after_norm - before_norm, 1);
+
+    let mut sys_non_norm =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    sys_non_norm.controls.use_other_adjust_mdots = true;
+    let before_non_norm: usize =
+        sys_non_norm.donor.aux.step_hist.dt_why_count.iter().sum();
+    let _ = sys_non_norm
+        .try_step_with_extras(
+            1.0e5,
+            &mut DonorAccretingExtras {
+                reason_override: Some(ResultReason::TimestepLimits),
+            },
+        )
+        .expect("TerminateEarly donor_accreting non-Normal");
+    assert_eq!(
+        sys_non_norm.last_termination_reason.as_deref(),
+        Some("donor_accreting")
+    );
+    let after_non_norm: usize =
+        sys_non_norm.donor.aux.step_hist.dt_why_count.iter().sum();
+    assert_eq!(after_non_norm, before_non_norm);
 }
 
 #[test]
