@@ -482,6 +482,15 @@ impl StarLogsWriter {
         self.history_writer.is_some()
     }
 
+    /// Number of history rows written by this stage's writer (`0` when no
+    /// rows were emitted, such as an `extras_start_step` early stop).
+    #[must_use]
+    pub fn history_rows_written(&self) -> usize {
+        self.history_writer
+            .as_ref()
+            .map_or(0, IncrementalHistoryWriter::rows_written)
+    }
+
     fn history_rotation_target(
         &self,
         o: &crate::OutputControls,

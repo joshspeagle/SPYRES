@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
+use spyres_star::inlist::runner::StarExtras;
 use spyres_star::io::profile::{
     resolve_star_profile_columns, ProfileEvalExtras, ProfilesIndex,
 };
@@ -370,6 +371,7 @@ pub(crate) fn write_best_model_artifacts(
     model: &mut StarModel,
     case_dir: &Path,
     write_profiles_enabled: bool,
+    star_extras: &dyn StarExtras,
 ) -> Result<(), StarError> {
     if !(ctrl.save_model_for_best_model
         || ctrl.write_fgong_for_best_model
@@ -432,28 +434,38 @@ pub(crate) fn write_best_model_artifacts(
         })?;
     }
     if ctrl.write_profile_for_best_model {
-        // `astero/private/extras_support.f90:825-842`: disable controls
-        // output only for `best_model_profile_filename`, restore it, then
-        // call `save_profile(s% id, 3, ierr)`.
+        // `astero/private/extras_support.f90:825-842, 966-967`: disable
+        // controls output only for `best_model_profile_filename`, restore it,
+        // then call `save_profile(s% id, 3, ierr)`, forwarding active
+        // `StarExtras` extra profile columns and header items to both.
         let saved_write_controls =
             model.controls.output.write_controls_info_with_profile;
         model.controls.output.write_controls_info_with_profile = false;
-        let specs = resolve_star_profile_columns(model, Some(case_dir))?;
-        let ctx = StepReportContext::compute_checked(model)?;
-        let p = out_dir.join(ctrl.best_model_profile_filename.trim());
-        let write_res = star_write_profile_info(
-            model,
-            &p,
-            &specs,
-            &ctx,
-            &[],
-            &[],
-            &ProfileEvalExtras::default(),
-        );
+        let write_res = (|| -> Result<(), StarError> {
+            let specs = resolve_star_profile_columns(model, Some(case_dir))?;
+            let ctx = StepReportContext::compute_checked(model)?;
+            let extra_hdr = star_extras.extra_profile_header_items(model)?;
+            let extra_cols = star_extras.extra_profile_columns(model)?;
+            let p = out_dir.join(ctrl.best_model_profile_filename.trim());
+            star_write_profile_info(
+                model,
+                &p,
+                &specs,
+                &ctx,
+                &extra_hdr,
+                &extra_cols,
+                &ProfileEvalExtras::default(),
+            )?;
+            Ok(())
+        })();
         model.controls.output.write_controls_info_with_profile =
             saved_write_controls;
         write_res?;
         if write_profiles_enabled {
+            let specs = resolve_star_profile_columns(model, Some(case_dir))?;
+            let ctx = StepReportContext::compute_checked(model)?;
+            let extra_hdr = star_extras.extra_profile_header_items(model)?;
+            let extra_cols = star_extras.extra_profile_columns(model)?;
             let log_dir =
                 output_root.join(model.controls.output.log_directory.trim());
             let mut profiles_index = ProfilesIndex::default();
@@ -464,8 +476,8 @@ pub(crate) fn write_best_model_artifacts(
                 &specs,
                 &ctx,
                 &log_dir,
-                &[],
-                &[],
+                &extra_hdr,
+                &extra_cols,
                 &ProfileEvalExtras::default(),
             )?;
         }

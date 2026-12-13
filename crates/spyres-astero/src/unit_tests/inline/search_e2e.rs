@@ -281,3 +281,121 @@ fn test_copy_generated_staged_artifacts_preserves_photos_and_models() {
 
     fs::remove_dir_all(&base).expect("cleanup");
 }
+
+#[test]
+fn test_finalize_empty_track_stages_keeps_has_termination_code_false() {
+    let last_mod = StarModel::new(
+        4,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    let rep = AsteroSearchReport {
+        search_type: String::from("from_file"),
+        samples: vec![sample_with_model(1, 10, 1.5)],
+        best_sample_idx: Some(0),
+        best_chi2: 1.5,
+        total_steps: 10,
+        track_stages: Vec::new(),
+        best_termination: Some(String::from("chi2_search_limit2")),
+        last_termination: String::from("chi2_search_limit2"),
+        last_model: None,
+    };
+    let case_rep = finalize_astero_case_report(
+        "empty_tracks_fallback",
+        &rep,
+        &last_mod,
+        0.5,
+        None,
+        false,
+        false,
+    )
+    .expect("finalize fallback report");
+    assert_eq!(case_rep.stages.len(), 1);
+    assert!(!case_rep.stages[0].has_termination_code);
+    assert_eq!(case_rep.stages[0].termination_code, "");
+    assert!(case_rep
+        .termination_code
+        .ends_with("_term=chi2_search_limit2"));
+}
+
+#[test]
+fn test_run_astero_search_case_copies_staged_artifacts_on_error() {
+    use spyres_star::controls::StarError;
+    use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
+    use spyres_star::inlist::runner::StarLogsOptions;
+
+    struct FailingSetParamHook;
+    impl crate::search::driver::AsteroCaseHooks for FailingSetParamHook {
+        fn set_param(
+            &mut self,
+            bundle: &mut InlistBundle,
+            _ctrl: &AsteroSearchControls,
+            _name: &str,
+            _val: f64,
+        ) -> Result<(), StarError> {
+            fs::write(bundle.case_dir.join("err_artifact.dat"), b"partial\n")
+                .expect("write staged artifact before error");
+            Err(StarError::InvalidInput(String::from("boom during search")))
+        }
+
+        fn set_constraint_value(
+            &mut self,
+            _model: &StarModel,
+            _ctrl: &AsteroSearchControls,
+            _name: &str,
+        ) -> Result<f64, StarError> {
+            Ok(0.0)
+        }
+    }
+
+    let base = std::env::temp_dir()
+        .join(format!("spyres_astero_err_copy_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let src_dir = base.join("err_case");
+    let out_root = base.join("out");
+    fs::create_dir_all(&src_dir).expect("src_dir");
+    fs::create_dir_all(&out_root).expect("out_root");
+    fs::write(
+        src_dir.join("inlist"),
+        "&star_job\n/\n&controls\n/\n&kap\n/\n",
+    )
+    .expect("inlist");
+    fs::write(
+        src_dir.join("inlist_astero_search_controls"),
+        "&astero_search_controls\n\
+           search_type = 'use_first_values'\n\
+           param_name(1) = 'initial_mass'\n\
+         /\n",
+    )
+    .expect("astero controls");
+
+    let staging =
+        super::TempCaseStaging::new(&src_dir).expect("create TempCaseStaging");
+    let logs_opts = StarLogsOptions {
+        output_root: Some(&out_root),
+        ..StarLogsOptions::default()
+    };
+    let mut hook = FailingSetParamHook;
+    let err = super::run_astero_search_case(
+        &staging,
+        "err_case",
+        None,
+        false,
+        logs_opts,
+        InlistLoadOptions::default(),
+        Some(&mut hook),
+    )
+    .expect_err("expected search error");
+    assert!(
+        matches!(err, StarError::InvalidInput(ref m) if m == "boom during search")
+    );
+    assert_eq!(
+        fs::read(out_root.join("err_artifact.dat"))
+            .expect("staged artifact copied despite error"),
+        b"partial\n"
+    );
+
+    drop(staging);
+    fs::remove_dir_all(&base).expect("cleanup");
+}

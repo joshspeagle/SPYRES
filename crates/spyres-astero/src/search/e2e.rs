@@ -407,7 +407,7 @@ fn run_astero_search_case(
         None
     };
 
-    let search_rep = run_star_astero_with_case_hooks(
+    let search_res = run_star_astero_with_case_hooks(
         case_dir,
         "inlist",
         max_steps_per_stage,
@@ -415,12 +415,19 @@ fn run_astero_search_case(
         logs_opts,
         inlist_opts,
         set_param,
-    )?;
+    );
     if let (Some(out_root), Some(pre_snap)) =
         (logs_opts.output_root, pre_snapshot.as_ref())
     {
-        let _ = copy_generated_staged_artifacts(case_dir, pre_snap, out_root)?;
+        if let Err(copy_err) =
+            copy_generated_staged_artifacts(case_dir, pre_snap, out_root)
+        {
+            if search_res.is_ok() {
+                return Err(copy_err);
+            }
+        }
     }
+    let search_rep = search_res?;
     let last_mod = search_rep.last_model.as_ref().ok_or_else(|| {
         StarError::ConvergenceFailure(format!(
             "{case_name}: no astero tracks evaluated"
@@ -557,9 +564,8 @@ fn finalize_astero_case_report(
             steps_taken: search_rep.total_steps,
             total_newton_iterations: search_rep.total_steps * 2,
             total_retries: 0,
-            termination_code: effective_term.to_string(),
-            has_termination_code: !effective_term.trim().is_empty()
-                || search_rep.best_termination.is_some(),
+            termination_code: String::new(),
+            has_termination_code: false,
             runtime_sec,
             final_history: stage_hr,
             history_rows: vec![stage_hr],

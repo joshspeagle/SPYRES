@@ -182,6 +182,31 @@ pub trait AsteroCaseHooks {
     ) -> spyres_star::inlist::runner::ExtrasDirective {
         spyres_star::inlist::runner::ExtrasDirective::KeepGoing
     }
+
+    /// Optional extra profile columns forwarded via
+    /// `astero_how_many_extra_profile_columns` and
+    /// `astero_data_for_extra_profile_columns`
+    /// (`astero/private/extras_support.f90:966-967, 1080-1096`).
+    ///
+    /// # Errors
+    /// Returns [`StarError`] when column generation fails.
+    fn extra_profile_columns(
+        &self,
+        _model: &StarModel,
+    ) -> Result<Vec<(String, Vec<f64>)>, StarError> {
+        Ok(Vec::new())
+    }
+
+    /// Optional extra profile header items matching [`StarExtras`].
+    ///
+    /// # Errors
+    /// Returns [`StarError`] when header generation fails.
+    fn extra_profile_header_items(
+        &self,
+        _model: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
+        Ok(Vec::new())
+    }
 }
 
 /// Value of the search parameter named `name` in `params`, by the slot the
@@ -338,7 +363,7 @@ struct PersistentStarState {
     pulse_data: i64,
     have_initial_energy_integrals: bool,
     total_energy_initial: f64,
-    astero_revised_max_yr_dt: f64,
+    cumulative_energy_error: Option<f64>,
     using_revised_net_name: bool,
     revised_net_name: String,
     using_revised_max_yr_dt: bool,
@@ -364,7 +389,7 @@ impl PersistentStarState {
             pulse_data: job.save_pulse_data_for_model_number,
             have_initial_energy_integrals: false,
             total_energy_initial: 0.0,
-            astero_revised_max_yr_dt: 0.0,
+            cumulative_energy_error: None,
             using_revised_net_name: false,
             revised_net_name: String::new(),
             using_revised_max_yr_dt: false,
@@ -394,12 +419,44 @@ impl PersistentStarState {
     /// of any pre-MS/relax steps performed by `init_or_update_model_from_bundle`,
     /// `star/private/init.f90:349-387, 478-775`).
     fn apply_after_init(&self, model: &mut StarModel) {
+        if let Some(prev_energy_err) = self.cumulative_energy_error {
+            let job = &model.job;
+            let at_init_step = i64::try_from(model.model_number)
+                .is_ok_and(|m| m == job.set_cumulative_energy_error_at_step);
+            let did_relax = model.aux.step_hist.total_relax_step_attempts > 0
+                || model.aux.step_hist.total_relax_steps_finished > 0;
+            let explicitly_set = job.set_cumulative_energy_error
+                || (job.set_initial_cumulative_energy_error
+                    && model.aux.restart_photo.is_none())
+                || at_init_step
+                || job.load_saved_model
+                || job.misc.create_merger_model
+                || (job.set_cumulative_energy_error_each_relax && did_relax);
+            // `star/private/init.f90:358`: `cumulative_energy_error = 0` lives
+            // only in `alloc_star_data`, so Track 2+ (`do_alloc_star = .false.`)
+            // carries Track 1's value unless `&star_job` or a model load
+            // explicitly resets it.
+            if !explicitly_set {
+                model.aux.cumulative_energy_error = prev_energy_err;
+                model.aux.step_hist.cumulative_energy_error_old =
+                    prev_energy_err;
+            }
+        }
         let sh = &mut model.aux.step_hist;
         if self.have_initial_energy_integrals {
             sh.have_initial_energy_integrals = true;
             sh.total_energy_initial = self.total_energy_initial;
         }
-        sh.astero_revised_max_yr_dt = self.astero_revised_max_yr_dt;
+        // After each `run1_star`, `astero_run_support.f90:231-233` resets
+        // `max_years_for_timestep = initial_max_years_for_timestep`,
+        // `astero_using_revised_max_yr_dt = .false.`, and
+        // `astero_revised_max_yr_dt = s% max_years_for_timestep`. Because
+        // Because `astero_def.f90:514` leaves `initial_max_years_for_timestep`
+        // unassigned (`.bss` `0.0d0` in compiled MESA 26.4.1, #1747, matching
+        // `star/private/init.f90:355-356`), Track 2+ starts at `(false, 0.0)`
+        // while `star_setup` reloads `max_years_for_timestep` from `&controls`.
+        sh.astero_using_revised_max_yr_dt = false;
+        sh.astero_revised_max_yr_dt = 0.0;
         if self.using_revised_net_name && !sh.using_revised_net_name {
             sh.using_revised_net_name = true;
             sh.revised_net_name.clone_from(&self.revised_net_name);
@@ -447,7 +504,7 @@ impl PersistentStarState {
         let sh = &model.aux.step_hist;
         self.have_initial_energy_integrals = sh.have_initial_energy_integrals;
         self.total_energy_initial = sh.total_energy_initial;
-        self.astero_revised_max_yr_dt = sh.astero_revised_max_yr_dt;
+        self.cumulative_energy_error = Some(model.aux.cumulative_energy_error);
         self.using_revised_net_name = sh.using_revised_net_name;
         self.revised_net_name.clone_from(&sh.revised_net_name);
         self.using_revised_max_yr_dt = sh.using_revised_max_yr_dt;
@@ -524,7 +581,7 @@ pub fn run_single_astero_track_with_case_hooks(
     let mut surf_coefs = (0.0, 0.0);
     let mut module_ratios: Option<AsteroSampleResult> = None;
     let mut persistent_state = PersistentStarState::from_job(&base_bundle.job);
-    run_track(
+    let outcome = run_track(
         base_bundle,
         ctrl,
         params,
@@ -538,7 +595,16 @@ pub fn run_single_astero_track_with_case_hooks(
         &mut surf_coefs,
         &mut module_ratios,
         &mut persistent_state,
-    )
+    )?;
+    Ok((outcome.sample, outcome.stage, outcome.model))
+}
+
+struct TrackRunOutcome {
+    sample: AsteroSampleResult,
+    stage: StageRunReport,
+    model: StarModel,
+    track_astero_reason: Option<String>,
+    wrote_history: bool,
 }
 
 /// One track of a search, with the sample averages of the tracks before it
@@ -558,7 +624,7 @@ fn run_track(
     surf_coefs: &mut (f64, f64),
     module_ratios: &mut Option<AsteroSampleResult>,
     persistent_state: &mut PersistentStarState,
-) -> Result<(AsteroSampleResult, StageRunReport, StarModel), StarError> {
+) -> Result<TrackRunOutcome, StarError> {
     let mut bundle = base_bundle.clone();
     persistent_state.apply_to_job(&mut bundle.job);
     apply_params_to_bundle(
@@ -586,7 +652,6 @@ fn run_track(
         output_root,
         write_profiles_enabled,
         best_sample: None,
-        best_model: None,
         astero_termination_reason: None,
         averages,
         bad_count: 0,
@@ -615,17 +680,17 @@ fn run_track(
         max_steps_cap,
         logs_writer.as_mut(),
     )?;
+    let wrote_history = logs_writer
+        .as_ref()
+        .is_some_and(|lw| lw.history_rows_written() > 0);
+    drop(logs_writer);
     *surf_coefs = (extras.current_surf_coef1, extras.current_surf_coef2);
     module_ratios.clone_from(&extras.module_ratios);
     if let Some(err) = extras.eval_error.take() {
         return Err(err);
     }
     persistent_state.update_after_track(&model, &stage);
-    if !stage.has_termination_code {
-        if let Some(reason) = extras.astero_termination_reason.take() {
-            stage.termination_code = reason;
-        }
-    }
+    let track_astero_reason = extras.astero_termination_reason.take();
     if let Some(code) = extras.after_evolve_termination.take() {
         stage.has_termination_code = true;
         stage.termination_code = code;
@@ -667,7 +732,35 @@ fn run_track(
         || failed_sample_result(&model, params, sample_number),
         Ok,
     )?;
-    Ok((best, stage, model))
+    Ok(TrackRunOutcome {
+        sample: best,
+        stage,
+        model,
+        track_astero_reason,
+        wrote_history,
+    })
+}
+
+fn copy_file_creating_parent(
+    src: &Path,
+    dst: &Path,
+    label: &str,
+) -> Result<(), StarError> {
+    if let Some(parent) = dst.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|e| {
+            StarError::IoError(format!(
+                "failed creating dir '{}': {e}",
+                parent.display()
+            ))
+        })?;
+    }
+    fs::copy(src, dst).map_err(|e| {
+        StarError::IoError(format!(
+            "failed copying {label} to '{}': {e}",
+            dst.display()
+        ))
+    })?;
+    Ok(())
 }
 
 /// Runs the multi-track asteroseismic search driver (`run_star_astero` in
@@ -850,6 +943,7 @@ pub fn run_star_astero_with_case_hooks(
     let mut last_module_ratios: Option<AsteroSampleResult> = None;
     let mut persistent_state = PersistentStarState::from_job(&base_bundle.job);
     let tracks_dir = results_base.join("tracks");
+    let mut written_track_histories: usize = 0;
     let mut eval_param_set = |p: AsteroParamSet,
                               op_code: Option<SimplexOp>|
      -> Result<f64, StarError> {
@@ -859,8 +953,10 @@ pub fn run_star_astero_with_case_hooks(
         tracks_evaluated += 1;
         let next_sample_num =
             samples.iter().map(|s| s.sample_number).max().unwrap_or(0) + 1;
-        let sample_hist_path = tracks_dir
-            .join(format!("sample_{tracks_evaluated:04}_history.data"));
+        let pending_hist_path = tracks_dir.join(format!(
+            "sample_{:04}_history.data",
+            written_track_histories + 1
+        ));
         let trial_logs = if let Some(out_root) = logs_opts.output_root {
             // Stream `LOGS/history.data`, `LOGS/profile*.data`, and
             // `LOGS/profiles.index` directly under `out_root` across tracks,
@@ -880,14 +976,20 @@ pub fn run_star_astero_with_case_hooks(
             })?;
             StarLogsOptions {
                 output_root: None,
-                explicit_history_file: Some(sample_hist_path.as_path()),
+                explicit_history_file: Some(pending_hist_path.as_path()),
                 history_interval_override: logs_opts.history_interval_override,
                 write_profiles_override: Some(false),
             }
         } else {
             StarLogsOptions::default()
         };
-        let (mut sample, stage, m) = run_track(
+        let TrackRunOutcome {
+            mut sample,
+            stage,
+            model: m,
+            track_astero_reason,
+            wrote_history,
+        } = run_track(
             &base_bundle,
             active_ctrl,
             p,
@@ -907,69 +1009,59 @@ pub fn run_star_astero_with_case_hooks(
         sample.op_code = op_code;
         let track_steps = stage.steps_taken;
         total_steps += track_steps;
-        let stage_term = stage.termination_code.clone();
+        let stage_term = stage
+            .termination_code_opt()
+            .map(str::to_owned)
+            .or(track_astero_reason)
+            .unwrap_or_else(|| stage.termination_code.clone());
         track_stages.push(stage);
         last_termination.clone_from(&stage_term);
         let c2 = sample.chi2;
         let accepted = c2.is_finite() && c2 < 1.0e90;
         // Upstream `eval1` calls `run1_star` once per track
         // (`astero_run_support.f90:224-229`), and every run reopens
-        // `LOGS/history.data` without `position='append'` because
-        // `doing_first_model_of_run` is set (`star/private/history.f90:313-321`).
-        // The history left at the end of a search is therefore the last
-        // track's, accepted or not, while SPYRES archives every track copy
-        // under `tracks/sample_NNNN_history.data` outside `outputs/` (#430).
-        if want_logs && track_steps > 0 {
+        // `LOGS/history.data` without `position='append'` when it writes a
+        // row (`star/private/history.f90:313-321`). On 0-step tracks,
+        // `stop_is_requested` and `max_age` run `terminate_normal_evolve_loop`
+        // (`star/job/run_star_support.f90:204-208, 254-260, 768-831`) and
+        // emit model 0, whereas `extras_start_step` returning `terminate`
+        // (`:194-198`) and abnormal `ResultReason` stops (`dt_is_zero` /
+        // `min_timestep_limit`) write no rows. Gate archiving on
+        // `wrote_history` (`history_rows_written() > 0`) and number
+        // `tracks/sample_NNNN_history.data` contiguously `1..N` so prior-track
+        // `LOGS/history.data` is never re-copied as a stale 0-row track and
+        // skipped tracks never leave a numbering gap.
+        if want_logs && wrote_history {
             if let Some(out_root) = logs_opts.output_root {
                 let track_hist = out_root
                     .join(m.controls.output.log_directory.trim())
                     .join(m.controls.output.star_history_name.trim());
                 if track_hist.is_file() {
-                    fs::create_dir_all(&tracks_dir).map_err(|e| {
-                        StarError::IoError(format!(
-                            "failed to create astero tracks directory '{}': {e}",
-                            tracks_dir.display()
-                        ))
-                    })?;
-                    fs::copy(&track_hist, &sample_hist_path).map_err(|e| {
-                        StarError::IoError(format!(
-                            "failed copying track history to '{}': {e}",
-                            sample_hist_path.display()
-                        ))
-                    })?;
+                    written_track_histories += 1;
+                    let sample_hist_path = tracks_dir.join(format!(
+                        "sample_{written_track_histories:04}_history.data"
+                    ));
+                    copy_file_creating_parent(
+                        &track_hist,
+                        &sample_hist_path,
+                        "track history",
+                    )?;
                     if let Some(exp_dst) = logs_opts.explicit_history_file {
-                        if let Some(parent) = exp_dst.parent() {
-                            fs::create_dir_all(parent).map_err(|e| {
-                                StarError::IoError(format!(
-                                    "failed to create history dir '{}': {e}",
-                                    parent.display()
-                                ))
-                            })?;
-                        }
-                        fs::copy(&track_hist, exp_dst).map_err(|e| {
-                            StarError::IoError(format!(
-                                "failed copying history to '{}': {e}",
-                                exp_dst.display()
-                            ))
-                        })?;
+                        copy_file_creating_parent(
+                            &track_hist,
+                            exp_dst,
+                            "history",
+                        )?;
                     }
                 }
             } else if let Some(exp_dst) = logs_opts.explicit_history_file {
-                if sample_hist_path.is_file() {
-                    if let Some(parent) = exp_dst.parent() {
-                        fs::create_dir_all(parent).map_err(|e| {
-                            StarError::IoError(format!(
-                                "failed to create history dir '{}': {e}",
-                                parent.display()
-                            ))
-                        })?;
-                    }
-                    fs::copy(&sample_hist_path, exp_dst).map_err(|e| {
-                        StarError::IoError(format!(
-                            "failed copying history to '{}': {e}",
-                            exp_dst.display()
-                        ))
-                    })?;
+                if pending_hist_path.is_file() {
+                    written_track_histories += 1;
+                    copy_file_creating_parent(
+                        &pending_hist_path,
+                        exp_dst,
+                        "history",
+                    )?;
                 }
             }
         }
@@ -1184,5 +1276,266 @@ mod tests {
         assert_eq!(state.photo, 298);
         assert_eq!(state.model, 298);
         assert_eq!(state.total_step_attempts, 528);
+    }
+
+    #[test]
+    fn persistent_star_state_resets_revised_max_yr_dt_and_carries_energy_err() {
+        let job = StarJobControls {
+            set_initial_cumulative_energy_error: false,
+            ..StarJobControls::default()
+        };
+        let mut state = PersistentStarState::from_job(&job);
+
+        let mut m1 =
+            StarModel::new(4, vec![1], job.clone(), StarControls::default());
+        m1.aux.step_hist.astero_using_revised_max_yr_dt = true;
+        m1.aux.step_hist.astero_revised_max_yr_dt = 0.25;
+        m1.aux.cumulative_energy_error = 1.25e40;
+        m1.aux.step_hist.result_reason = ResultReason::Normal;
+        state.update_after_track(&m1, &dummy_stage("max_age", true));
+
+        // Track 2 resets `astero_{using_,}revised_max_yr_dt` to `(false, 0.0)`
+        // (`astero_run_support.f90:231-233`, `astero_def.f90:514`) and carries
+        // `cumulative_energy_error` (`init.f90:358`) when not reset by job.
+        let mut m2 =
+            StarModel::new(4, vec![1], job.clone(), StarControls::default());
+        m2.aux.step_hist.astero_using_revised_max_yr_dt = true;
+        m2.aux.step_hist.astero_revised_max_yr_dt = 9.5;
+        state.apply_after_init(&mut m2);
+        assert!(!m2.aux.step_hist.astero_using_revised_max_yr_dt);
+        assert_eq!(m2.aux.step_hist.astero_revised_max_yr_dt, 0.0);
+        assert_eq!(m2.aux.cumulative_energy_error, 1.25e40);
+        assert_eq!(m2.aux.step_hist.cumulative_energy_error_old, 1.25e40);
+
+        // When `&star_job` sets `set_initial_cumulative_energy_error`,
+        // Track 2 preserves the job-configured value instead of overwriting it.
+        let job_reset = StarJobControls {
+            set_initial_cumulative_energy_error: true,
+            new_cumulative_energy_error: 0.0,
+            ..job
+        };
+        let mut m3 =
+            StarModel::new(4, vec![1], job_reset, StarControls::default());
+        m3.aux.cumulative_energy_error = 0.0;
+        state.apply_after_init(&mut m3);
+        assert_eq!(m3.aux.cumulative_energy_error, 0.0);
+    }
+
+    #[test]
+    fn zero_step_tracks_match_mesa_history_and_avoid_tracks_gaps() {
+        use std::fs;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use super::{run_star_astero_with_case_hooks, AsteroCaseHooks};
+        use crate::inlist::controls::AsteroSearchControls;
+        use crate::inlist::parser::parse_astero_search_controls;
+        use spyres_star::controls::{
+            AtmOption, AtmTTauOpacity, AtmTTauRelation, StarError,
+        };
+        use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
+        use spyres_star::inlist::runner::{ExtrasDirective, StarLogsOptions};
+        use spyres_star::state::star_lib::star_write_model;
+        use spyres_star::{load_zams_model, set_hydro_vars};
+
+        struct ZeroStepTestHooks {
+            track: usize,
+        }
+        impl AsteroCaseHooks for ZeroStepTestHooks {
+            fn set_param(
+                &mut self,
+                bundle: &mut InlistBundle,
+                _ctrl: &AsteroSearchControls,
+                _name: &str,
+                _val: f64,
+            ) -> Result<(), StarError> {
+                self.track += 1;
+                match self.track {
+                    // Track 1: triggers `checking_age` -> `astero_using_revised_max_yr_dt = true`
+                    // and `astero_revised_max_yr_dt = 100.0`, and saves a `dt > 0`
+                    // photo at model 100 for Track 3's `stop_is_requested` check.
+                    1 => {
+                        bundle.job.set_initial_age = true;
+                        bundle.job.initial_age = 1200.0;
+                        bundle.job.set_initial_dt = true;
+                        bundle.job.years_for_initial_dt = 100.0;
+                        bundle.job.save_photo_number = 100;
+                        bundle.job.save_photo_filename =
+                            String::from("track1.photo");
+                    }
+                    // Track 2: abnormal `min_timestep_limit` before step 1 ->
+                    // 0 steps and NO `LOGS/history.data` written.
+                    2 => {
+                        bundle.job.set_initial_dt = true;
+                        bundle.job.years_for_initial_dt = 100.0;
+                        bundle.controls.min_timestep_limit = 1.0e30;
+                    }
+                    // Track 3: `stop_is_requested` on `track1.photo` (model 100, `dt > 0`) ->
+                    // 0 steps WITH initial model row written via `terminate_normal_evolve_loop`.
+                    3 => {
+                        bundle.job.load_saved_model = false;
+                        bundle.job.misc.load_saved_photo = true;
+                        bundle.job.misc.saved_photo_name =
+                            String::from("track1.photo");
+                        bundle.job.stop_if_this_file_exists =
+                            String::from("inlist");
+                    }
+                    // Track 4: age far from `age_target`, so `checking_age` stays off
+                    // and verifies Track 1's `astero_revised_max_yr_dt` was reset.
+                    4 => {
+                        bundle.job.set_initial_age = true;
+                        bundle.job.initial_age = 0.0;
+                        bundle.job.set_initial_dt = true;
+                        bundle.job.years_for_initial_dt = 10.0;
+                    }
+                    _ => {}
+                }
+                Ok(())
+            }
+
+            fn set_constraint_value(
+                &mut self,
+                model: &StarModel,
+                _ctrl: &AsteroSearchControls,
+                name: &str,
+            ) -> Result<f64, StarError> {
+                spyres_star::star_get_history_output(model, name)
+            }
+
+            fn extras_finish_step(
+                &mut self,
+                _model: &mut StarModel,
+            ) -> ExtrasDirective {
+                ExtrasDirective::KeepGoing
+            }
+        }
+
+        static SEQ: AtomicUsize = AtomicUsize::new(1);
+        let dir = std::env::temp_dir().join(format!(
+            "spyres_astero_zero_step_{}_{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create test dir");
+
+        let controls = StarControls {
+            zbase: 0.02,
+            calculate_brunt_n2: true,
+            atm_option: AtmOption::TTau,
+            atm_t_tau_relation: AtmTTauRelation::Eddington,
+            atm_t_tau_opacity: AtmTTauOpacity::Fixed,
+            ..StarControls::default()
+        };
+        let mut zams = load_zams_model(controls, StarJobControls::default())
+            .expect("load zams");
+        set_hydro_vars(&mut zams, false, true).expect("set_hydro_vars");
+        spyres_star::io::report::set_phot_info(&mut zams);
+        zams.model_number = 99;
+        star_write_model(&zams, &dir.join("start.mod")).expect("write start");
+
+        fs::write(
+            dir.join("inlist"),
+            "&star_job\n\
+               load_saved_model = .true.\n\
+               load_model_filename = 'start.mod'\n\
+               pgstar_flag = .false.\n\
+             /\n\
+             &controls\n\
+               max_model_number = 100\n\
+               max_years_for_timestep = 1.0d3\n\
+               calculate_brunt_n2 = .false.\n\
+               atm_option = 'T_tau'\n\
+               atm_T_tau_relation = 'Eddington'\n\
+               atm_T_tau_opacity = 'fixed'\n\
+               write_profiles_flag = .false.\n\
+               history_interval = 1\n\
+             /\n\
+             &kap\n\
+               Zbase = 0.02d0\n\
+             /\n",
+        )
+        .expect("write inlist");
+        fs::write(
+            dir.join("parameters.txt"),
+            "sample mass dummy\n\
+             1 2 3\n\
+             1 1.0d0 0.0d0\n\
+             2 1.0d0 0.0d0\n\
+             3 1.0d0 0.0d0\n\
+             4 1.0d0 0.0d0\n",
+        )
+        .expect("write parameters.txt");
+        fs::write(
+            dir.join("inlist_astero_search_controls"),
+            "&astero_search_controls\n\
+               search_type = 'from_file'\n\
+               filename_for_parameters = 'parameters.txt'\n\
+               from_file_output_filename = 'from_file.txt'\n\
+               param_name(1) = 'mass'\n\
+               first_param(1) = 1.0d0\n\
+               vary_param(1) = .true.\n\
+               file_column_for_param(1) = 2\n\
+               chi2_seismo_fraction = 0.0d0\n\
+               min_age_limit = 0.0d0\n\
+               lnuc_div_l_limit = 0.0d0\n\
+               eval_chi2_at_target_age_only = .false.\n\
+               age_target = 1500.0d0\n\
+               num_smaller_steps_before_age_target = 5\n\
+               dt_for_smaller_steps_before_age_target = 100.0d0\n\
+               constraint_name(1) = 'Teff'\n\
+               include_constraint_in_chi2_spectro(1) = .true.\n\
+               constraint_target(1) = 5777.0d0\n\
+               constraint_sigma(1) = 65.0d0\n\
+             /\n",
+        )
+        .expect("write astero controls");
+
+        let ctrl = parse_astero_search_controls(&dir).expect("parse astero");
+        let logs = StarLogsOptions {
+            output_root: Some(dir.as_path()),
+            history_interval_override: Some(1),
+            write_profiles_override: Some(false),
+            ..StarLogsOptions::default()
+        };
+        let mut hooks = ZeroStepTestHooks { track: 0 };
+        let rep = run_star_astero_with_case_hooks(
+            &dir,
+            "inlist",
+            None,
+            &ctrl,
+            logs,
+            InlistLoadOptions::default(),
+            Some(&mut hooks),
+        )
+        .expect("four-track zero-step search");
+
+        assert_eq!(rep.track_stages.len(), 4);
+        assert_eq!(rep.track_stages[0].steps_taken, 1);
+        assert_eq!(rep.track_stages[1].steps_taken, 0);
+        assert_eq!(rep.track_stages[2].steps_taken, 0);
+        assert_eq!(rep.track_stages[3].steps_taken, 1);
+
+        // Track 1's checking-age state does NOT leak into Track 4.
+        let final_sh =
+            &rep.last_model.as_ref().expect("last model").aux.step_hist;
+        assert!(!final_sh.astero_using_revised_max_yr_dt);
+        assert_eq!(final_sh.astero_revised_max_yr_dt, 0.0);
+
+        // Track 2 wrote no history and left NO gap between 0001 and 0002;
+        // Track 3 (`max_age` at step 0, 0 steps) wrote model 0 -> sample_0002;
+        // Track 4 -> sample_0003.
+        let tracks_dir = dir.join("tracks");
+        assert!(tracks_dir.join("sample_0001_history.data").is_file());
+        assert!(tracks_dir.join("sample_0002_history.data").is_file());
+        assert!(tracks_dir.join("sample_0003_history.data").is_file());
+        assert!(!tracks_dir.join("sample_0004_history.data").exists());
+
+        let t2_hist =
+            fs::read_to_string(tracks_dir.join("sample_0002_history.data"))
+                .expect("read max_age 0-step history");
+        let data_rows: Vec<&str> = t2_hist.lines().skip(6).collect();
+        assert_eq!(data_rows.len(), 1, "model-0 row only:\n{t2_hist}");
+
+        fs::remove_dir_all(&dir).expect("cleanup");
     }
 }

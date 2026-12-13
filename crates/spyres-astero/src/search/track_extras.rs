@@ -44,9 +44,6 @@ pub(crate) struct AsteroTrackExtras<'a, 'h> {
     /// writes priority-3 profiles into `<output_root>/<log_directory>/`.
     pub(crate) write_profiles_enabled: bool,
     pub(crate) best_sample: Option<AsteroSampleResult>,
-    /// Optional pre-populated best model (used by unit tests invoking
-    /// `extras_after_evolve` directly without `save_best_and_final_checks`).
-    pub(crate) best_model: Option<StarModel>,
     /// Diagnostic label for a termination returned by
     /// `do_astero_extras_check_model` (`astero/private/extras_support.f90:56-669`),
     /// which returns `terminate` with `s% termination_code == 0` so
@@ -391,7 +388,6 @@ impl AsteroTrackExtras<'_, '_> {
             .is_none_or(|b| b.chi2 <= 0.0 || sample.chi2 < b.chi2)
         {
             self.best_sample = Some(sample.clone());
-            self.best_model = None;
             let results_dir =
                 self.output_root.join(&self.ctrl.astero_results_directory);
             if let Err(e) = write_best_model_artifacts(
@@ -401,6 +397,7 @@ impl AsteroTrackExtras<'_, '_> {
                 model,
                 self.case_dir,
                 self.write_profiles_enabled,
+                self,
             ) {
                 self.eval_error = Some(e);
                 return self.astero_terminate("AsteroBestSaveError");
@@ -871,6 +868,25 @@ impl StarExtras for AsteroTrackExtras<'_, '_> {
         ]
     }
 
+    fn extra_profile_columns(
+        &self,
+        model: &StarModel,
+    ) -> Result<Vec<(String, Vec<f64>)>, StarError> {
+        self.hooks
+            .as_deref()
+            .map_or_else(|| Ok(Vec::new()), |h| h.extra_profile_columns(model))
+    }
+
+    fn extra_profile_header_items(
+        &self,
+        model: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
+        self.hooks.as_deref().map_or_else(
+            || Ok(Vec::new()),
+            |h| h.extra_profile_header_items(model),
+        )
+    }
+
     fn extras_after_evolve(
         &mut self,
         model: &mut StarModel,
@@ -899,20 +915,9 @@ impl StarExtras for AsteroTrackExtras<'_, '_> {
         // `save_best_info` writes `best_model_*` files during the track
         // (`extras_support.f90:780-858,1116`), before `extras_after_evolve`
         // runs (where cases such as `fast_scan_grid` move them to
-        // `sample_<N>.*`). If a caller pre-populated `best_model` without
-        // running `save_best_and_final_checks`, materialize them now.
+        // `sample_<N>.*`).
         let results_dir =
             self.output_root.join(&self.ctrl.astero_results_directory);
-        if let Some(mut best_model) = self.best_model.take() {
-            write_best_model_artifacts(
-                &results_dir,
-                self.output_root,
-                self.ctrl,
-                &mut best_model,
-                self.case_dir,
-                self.write_profiles_enabled,
-            )?;
-        }
         let best_chi2 = self.best_sample.as_ref().map_or(-1.0, |b| b.chi2);
         if let Some(hook) = self.hooks.as_deref_mut() {
             if let Some(code) = hook.extras_after_evolve_for_sample(

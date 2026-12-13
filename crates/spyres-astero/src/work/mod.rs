@@ -116,4 +116,18 @@ impl AsteroCaseHooks for WorkRunStarExtras {
         extras_after_evolve(&mut copy)?;
         Ok(None)
     }
+
+    fn extra_profile_columns(
+        &self,
+        model: &StarModel,
+    ) -> Result<Vec<(String, Vec<f64>)>, StarError> {
+        <Self as StarExtras>::extra_profile_columns(self, model)
+    }
+
+    fn extra_profile_header_items(
+        &self,
+        model: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
+        <Self as StarExtras>::extra_profile_header_items(self, model)
+    }
 }

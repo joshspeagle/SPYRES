@@ -69,7 +69,6 @@ fn make_after_evolve_test_extras<'a, 'h>(
         output_root: root,
         write_profiles_enabled: false,
         best_sample,
-        best_model: None,
         astero_termination_reason: None,
         averages: SampleAverages::NONE,
         bad_count: 0,
@@ -237,8 +236,7 @@ fn best_model_files_exist_when_case_extras_after_evolve_runs() {
             case_dir: &root,
             output_root: &root,
             write_profiles_enabled: false,
-            best_sample: Some(sample(0.5, 1.0e9, 7)),
-            best_model: Some(zams_model()),
+            best_sample: None,
             astero_termination_reason: None,
             averages: SampleAverages::NONE,
             bad_count: 0,
@@ -255,6 +253,9 @@ fn best_model_files_exist_when_case_extras_after_evolve_runs() {
             current_surf_coef2: 0.0,
             module_ratios: None,
         };
+        let dir = extras
+            .save_best_and_final_checks(&mut model, &sample(0.5, 1.0e9, 7));
+        assert!(matches!(dir, ExtrasDirective::KeepGoing));
         StarExtras::extras_after_evolve(&mut extras, &mut model)
             .expect("extras_after_evolve with a best model");
     }
@@ -277,7 +278,6 @@ fn best_model_files_exist_when_case_extras_after_evolve_runs() {
             output_root: &root,
             write_profiles_enabled: false,
             best_sample: None,
-            best_model: None,
             astero_termination_reason: None,
             averages: SampleAverages::NONE,
             bad_count: 0,
@@ -419,7 +419,6 @@ fn extras_check_model_requires_photosphere_cache_and_reads_cached_l_phot() {
         output_root: &root,
         write_profiles_enabled: false,
         best_sample: None,
-        best_model: None,
         astero_termination_reason: None,
         averages: avg,
         bad_count: 0,
@@ -485,7 +484,6 @@ fn test_astero_extras_check_model_propagates_short_power_array_error() {
         output_root: &root,
         write_profiles_enabled: false,
         best_sample: None,
-        best_model: None,
         astero_termination_reason: None,
         averages: SampleAverages::NONE,
         bad_count: 0,
@@ -571,7 +569,6 @@ fn save_best_info_writes_priority3_profile_and_mirrors_revised_max_yr_dt() {
     // restoring `write_controls_info_with_profile`.
     let improving = sample(1.25, 100.0, 42);
     let _ = extras.save_best_and_final_checks(&mut model, &improving);
-    assert!(extras.best_model.is_none());
     assert!(model.controls.output.write_controls_info_with_profile);
     assert!(root.join("outputs").join("best.profile").is_file());
     assert!(root.join("LOGS").join("profile1.data").is_file());
@@ -585,6 +582,155 @@ fn save_best_info_writes_priority3_profile_and_mirrors_revised_max_yr_dt() {
         model.aux.step_hist.last_direct_saved_profile_number,
         Some(1)
     );
+
+    fs::remove_dir_all(&root).expect("remove scratch root");
+}
+
+struct ExtraProfileColumnsHooks {
+    fail: bool,
+}
+
+impl AsteroCaseHooks for ExtraProfileColumnsHooks {
+    fn set_param(
+        &mut self,
+        _bundle: &mut InlistBundle,
+        _ctrl: &AsteroSearchControls,
+        _name: &str,
+        _val: f64,
+    ) -> Result<(), StarError> {
+        Ok(())
+    }
+
+    fn set_constraint_value(
+        &mut self,
+        _model: &StarModel,
+        _ctrl: &AsteroSearchControls,
+        _name: &str,
+    ) -> Result<f64, StarError> {
+        Ok(0.0)
+    }
+
+    fn extra_profile_columns(
+        &self,
+        model: &StarModel,
+    ) -> Result<Vec<(String, Vec<f64>)>, StarError> {
+        if self.fail {
+            return Err(StarError::InvalidInput(String::from(
+                "simulated extra_profile_columns failure",
+            )));
+        }
+        Ok(vec![(
+            String::from("astero_extra_prof"),
+            (0..model.nz).map(|k| (k + 1) as f64 * 1.5).collect(),
+        )])
+    }
+
+    fn extra_profile_header_items(
+        &self,
+        _model: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
+        Ok(vec![(String::from("astero_prof_hdr"), 42.25)])
+    }
+}
+
+#[test]
+fn save_best_info_passes_extra_profile_hooks_and_propagates_errors() {
+    let root = std::env::temp_dir()
+        .join(format!("spyres_astero_extra_prof_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("create scratch root");
+
+    let ctrl = AsteroSearchControls {
+        write_profile_for_best_model: true,
+        best_model_profile_filename: String::from("best.profile"),
+        astero_results_directory: String::from("outputs"),
+        ..AsteroSearchControls::default()
+    };
+    let mut model = zams_model();
+    model.model_number = 7;
+    model.controls.output.write_profiles_flag = true;
+    model.controls.output.write_controls_info_with_profile = true;
+
+    let mut hooks = ExtraProfileColumnsHooks { fail: false };
+    {
+        let mut extras = AsteroTrackExtras {
+            ctrl: &ctrl,
+            hooks: Some(&mut hooks),
+            after_evolve_termination: None,
+            params: ctrl.first_params(),
+            sample_number: 1,
+            case_dir: &root,
+            output_root: &root,
+            write_profiles_enabled: true,
+            best_sample: None,
+            astero_termination_reason: None,
+            averages: SampleAverages::NONE,
+            bad_count: 0,
+            astero_using_revised_max_yr_dt: false,
+            astero_revised_max_yr_dt: 0.0,
+            astero_max_dt_next: 1.0e99,
+            constraint_values: [0.0; MAX_CONSTRAINTS],
+            checked_model_number: None,
+            eval_error: None,
+            just_call_my_extras: false,
+            current_chi2: 0.0,
+            current_delta_nu_model: 0.0,
+            current_surf_coef1: 0.0,
+            current_surf_coef2: 0.0,
+            module_ratios: None,
+        };
+        let dir = extras
+            .save_best_and_final_checks(&mut model, &sample(0.5, 100.0, 7));
+        assert!(matches!(dir, ExtrasDirective::KeepGoing));
+    }
+
+    for path in [
+        root.join("outputs").join("best.profile"),
+        root.join("LOGS").join("profile1.data"),
+    ] {
+        let txt = fs::read_to_string(&path).expect("read profile");
+        assert!(txt.contains("astero_prof_hdr"), "{path:?}:\n{txt}");
+        assert!(txt.contains("astero_extra_prof"), "{path:?}:\n{txt}");
+        assert!(txt.contains("1.5000000000000000E+00"), "{path:?}:\n{txt}");
+    }
+
+    // Hook error fails loudly and still restores `write_controls_info_with_profile`.
+    let mut failing_hooks = ExtraProfileColumnsHooks { fail: true };
+    let mut failing_extras = AsteroTrackExtras {
+        ctrl: &ctrl,
+        hooks: Some(&mut failing_hooks),
+        after_evolve_termination: None,
+        params: ctrl.first_params(),
+        sample_number: 2,
+        case_dir: &root,
+        output_root: &root,
+        write_profiles_enabled: true,
+        best_sample: None,
+        astero_termination_reason: None,
+        averages: SampleAverages::NONE,
+        bad_count: 0,
+        astero_using_revised_max_yr_dt: false,
+        astero_revised_max_yr_dt: 0.0,
+        astero_max_dt_next: 1.0e99,
+        constraint_values: [0.0; MAX_CONSTRAINTS],
+        checked_model_number: None,
+        eval_error: None,
+        just_call_my_extras: false,
+        current_chi2: 0.0,
+        current_delta_nu_model: 0.0,
+        current_surf_coef1: 0.0,
+        current_surf_coef2: 0.0,
+        module_ratios: None,
+    };
+    let dir = failing_extras
+        .save_best_and_final_checks(&mut model, &sample(0.25, 100.0, 7));
+    assert!(matches!(dir, ExtrasDirective::Terminate(ref m) if m.is_empty()));
+    assert!(matches!(
+        failing_extras.eval_error,
+        Some(StarError::InvalidInput(ref msg))
+            if msg.contains("simulated extra_profile_columns failure")
+    ));
+    assert!(model.controls.output.write_controls_info_with_profile);
 
     fs::remove_dir_all(&root).expect("remove scratch root");
 }
