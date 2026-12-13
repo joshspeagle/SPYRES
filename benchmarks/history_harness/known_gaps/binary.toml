@@ -1,3 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Known-gaps fragment for 'binary' (merged by merge_registries).
 
+[[gaps]]
+suite = "binary"
+case = "double_bh"
+issue = "#1731"
+gap_kind = "artifact"
+reason = "History passes bit-identically; 7 star-1 binary photos differ in step tallies and star-2 dt_why pending #1731."
+
+[[gaps]]
+suite = "binary"
+case = "jdot_ml_check"
+issue = "#1732"
+gap_kind = "artifact"
+reason = "History passes bit-identically; 11 binary photos (b_x350..b_x889) differ in stale xtra_old pending #1732."
+
+[[gaps]]
+suite = "binary"
+case = "star_plus_point_mass"
+issue = "#1733"
+gap_kind = "artifact"
+reason = "History passes bit-identically; log1 dt_limit label and photos/pgbinary.dat differ pending #1733."
+

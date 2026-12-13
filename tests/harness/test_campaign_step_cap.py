@@ -490,7 +490,7 @@ def _planned_shards(count: int) -> list[dict[str, Any]]:
         "short_budget_sec": None,
         "max_rss_gb": 5.5,
         "enforce_step_counts": True,
-        "compare_artifacts": False,
+        "compare_artifacts": True,
         "step_cap_factor": 1.5,
         "shard_plan": plan,
     }

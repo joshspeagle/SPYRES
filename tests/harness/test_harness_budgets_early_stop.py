@@ -877,7 +877,7 @@ def _stored_pass_rows(
         for r in raw["cases"]
         if (r["suite"], r["case"]) == key and r["executed"]
     )
-    assert row["verdict"] == "pass"
+    assert row["bit_identical"] is True
     strict_fc = fhc_types.comparison_to_dict(
         fhc_types.FullHistoryComparison(
             suite=key[0],
@@ -1000,17 +1000,17 @@ def test_enforced_correct_counts_of_a_save_and_load_case_pass() -> None:
     # total of 7266 steps is 50 + 7216 and matches MESA stage by stage.
     key = ("star", "rsp_save_and_load_file")
     assert stage_steps.load_mesa_stage_steps()[key] == (50, 7216)
-    rec = _verdict(key, (50, 7216), enforce=True)
+    rec = _verdict(key, (50, 7216), enforce=True, gaps={})
     assert rec.verdict == "pass (history only)"
     assert rec.steps == 7266
 
 
 def test_enforced_wrong_count_in_either_stage_of_save_and_load_fails() -> None:
     key = ("star", "rsp_save_and_load_file")
-    first = _verdict(key, (51, 7216), enforce=True)
+    first = _verdict(key, (51, 7216), enforce=True, gaps={})
     assert first.verdict == "fail (step count)"
     assert "stage 1 (51 vs 50)" in first.error_message
-    last = _verdict(key, (50, 7266), enforce=True)
+    last = _verdict(key, (50, 7266), enforce=True, gaps={})
     assert last.verdict == "fail (step count)"
     assert "stage 2 (7266 vs 7216)" in last.error_message
 

@@ -793,7 +793,12 @@ def test_harness_merge_of_baseline_shards_reproduces_the_baseline(
     base_path = report_json.default_baseline_json_path()
     reports = []
     for i, shard in enumerate(
-        _shard_payloads(_baseline_payload(), 4, enforce_step_counts=True)
+        _shard_payloads(
+            _baseline_payload(),
+            4,
+            enforce_step_counts=True,
+            compare_artifacts=True,
+        )
     ):
         p = tmp_path / f"shard_{i}.json"
         p.write_text(json.dumps(shard), encoding="utf-8")

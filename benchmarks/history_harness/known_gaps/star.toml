@@ -8,6 +8,90 @@ issue = "#1024"
 gap_kind = "artifact"
 reason = "MESA 26.4.1 reference artifacts recapture pending (prior mesa-overlay capture ref_mismatch; history passes bit-identically)."
 
+[[gaps]]
+suite = "star"
+case = "15M_dynamo"
+issue = "#1742"
+gap_kind = "artifact"
+reason = "History and all 51 physics/output artifacts match byte-for-byte; only MESA capture scratch bookkeeper stage_logs/.stage_logs_dirs.tsv is missing."
+
+[[gaps]]
+suite = "star"
+case = "ccsn_IIp"
+issue = "#1742"
+gap_kind = "artifact"
+reason = "History passes bit-identically, but multi-part stage_logs profiles and mesa.{abn,hyd} are missing and LOGS_part1/profile{1,2}.data and photos/x284 differ."
+
+[[gaps]]
+suite = "star"
+case = "make_co_wd"
+issue = "#1742"
+gap_kind = "artifact"
+reason = "History and 230/246 artifacts pass bit-identically, while 15 photos (1000, 2000, x050..x607) differ in trailing words and stage_logs/.stage_logs_dirs.tsv is missing."
+
+[[gaps]]
+suite = "star"
+case = "ppisn"
+issue = "#1742"
+gap_kind = "artifact"
+reason = "History passes bit-identically, while 31 LOGS profiles (incl. prehydro/gamma1/prerelax/postrelax) and 23 photos differ from MESA 26.4.1."
+
+[[gaps]]
+suite = "star"
+case = "rsp_BEP"
+issue = "#1727"
+gap_kind = "artifact"
+reason = "History and LINA extras pass bit-identically; 7 RSP photos differ pending #1727 (work integral grouping)."
+
+[[gaps]]
+suite = "star"
+case = "rsp_BLAP"
+issue = "#1727"
+gap_kind = "artifact"
+reason = "History and LINA extras pass bit-identically; 7 RSP photos differ pending #1727 (work integral grouping)."
+
+[[gaps]]
+suite = "star"
+case = "rsp_Cepheid"
+issue = "#1727"
+gap_kind = "artifact"
+reason = "History and LINA extras pass bit-identically; 4 RSP photos differ pending #1727 (work integral grouping)."
+
+[[gaps]]
+suite = "star"
+case = "rsp_Delta_Scuti"
+issue = "#1727"
+gap_kind = "artifact"
+reason = "History and LINA extras pass bit-identically; 7 RSP photos differ pending #1727 (work integral grouping)."
+
+[[gaps]]
+suite = "star"
+case = "rsp_RR_Lyrae"
+issue = "#1727"
+gap_kind = "artifact"
+reason = "History and LINA extras pass bit-identically; 4 RSP photos differ pending #1727 (work integral grouping)."
+
+[[gaps]]
+suite = "star"
+case = "rsp_Type_II_Cepheid"
+issue = "#1727"
+gap_kind = "artifact"
+reason = "History and LINA extras pass bit-identically; 10 RSP photos differ pending #1727 (work integral grouping)."
+
+[[gaps]]
+suite = "star"
+case = "rsp_gyre"
+issue = "#1727"
+gap_kind = "artifact"
+reason = "History passes bit-identically; 16 RSP photos differ pending #1727 (work integral grouping and LINA extra state)."
+
+[[gaps]]
+suite = "star"
+case = "rsp_save_and_load_file"
+issue = "#1727"
+gap_kind = "artifact"
+reason = "History passes bit-identically; model-0 profile1.data (center_eta, v_div_csound) and photos/{4000,x216} (PERIODLIN/RSTA) differ pending #1727."
+
 [[test_gaps]]
 kind = "python_xfail"
 file = "tests/physics/test_star_wave4_1.py"

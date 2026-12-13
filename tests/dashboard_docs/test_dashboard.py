@@ -12,7 +12,7 @@ import subprocess
 import pytest
 
 from spyres.data import fetch
-from spyres.testing.compare import history_types
+from spyres.testing.compare import declared_artifacts, history_types
 from spyres.testing.dashboard import (
     _collect,
     _coverage,
@@ -646,6 +646,21 @@ def test_dashboard_separates_pass_and_tolerance_pass_and_surfaces_first_diff(
                 if i == 0
                 else dataclasses.replace(fc_diff, case=manifest.cases[i].case)
             ),
+            artifacts_comparison=declared_artifacts.CaseArtifactsComparison(
+                suite="star",
+                case=manifest.cases[i].case,
+                status="ok",
+                byte_identical=True,
+                total_ref_files=1,
+                total_run_files=1,
+                identical_files=1,
+                differing_files=0,
+                missing_run_files=0,
+                extra_run_files=0,
+                covered_kinds=("profile",),
+                files=(),
+            ),
+            enforce_artifacts=True,
         )
         for i in range(3)
     ]
