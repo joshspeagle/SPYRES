@@ -336,6 +336,21 @@ jobs:
           print(f"- Declared tolerance passes (`tolerance pass`): `{len(gate.get('history_tolerance_passes', []))}`")
           print(f"- Undeclared non-identical cases: `{len(gate.get('undeclared_non_identical_cases', []))}`")
           print(f"- Stale gaps (now bit-identical): `{len(gate.get('stale_history_gaps', []))}`")
+          arts = summary.get("artifacts_summary")
+          if isinstance(arts, dict):
+              print(
+                  f"- Declared artifacts (`#1024`, `#1735`): "
+                  f"`{arts.get('cases_ok', 0)}` ok / "
+                  f"`{arts.get('cases_differing', 0)}` differing / "
+                  f"`{arts.get('cases_no_reference', 0)}` no reference "
+                  f"(`{arts.get('cases_checked', 0)}` checked; "
+                  f"`{arts.get('files_identical', 0)}`/"
+                  f"`{arts.get('files_total_ref', 0)}` ref files matched, "
+                  f"`{arts.get('files_identical_with_skips', 0)}` with skips, "
+                  f"`{arts.get('files_differing', 0)}` differing, "
+                  f"`{arts.get('files_missing_run', 0)}` missing, "
+                  f"`{arts.get('files_extra_run', 0)}` extra)"
+              )
           print("- Per-case shard LOGS/ directories are preserved in `campaign-history-harness-shard-*-attempt-*` (30-day retention).")
           PY
           if [ -f "$OUT_DIR/known_gaps_gate.md" ]; then

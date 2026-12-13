@@ -226,9 +226,19 @@ def resolve_mesa_histories_dir(
     explicit: str | pathlib.Path | None = None,
     data_dir: pathlib.Path | None = None,
 ) -> pathlib.Path:
-    """Resolve the extraction root for ``mesa-histories-v3.tar.zst``."""
+    """Resolve the extraction root for ``mesa-histories-v4.tar.zst``."""
     return _resolve_sibling_bundle_dir(
         explicit, "SPYRES_HISTORIES_DIR", "mesa_histories", data_dir
+    )
+
+
+def resolve_mesa_artifacts_dir(
+    explicit: str | pathlib.Path | None = None,
+    data_dir: pathlib.Path | None = None,
+) -> pathlib.Path:
+    """Resolve the extraction root for ``mesa-artifacts-v1.tar.zst``."""
+    return _resolve_sibling_bundle_dir(
+        explicit, "SPYRES_ARTIFACTS_DIR", "mesa_artifacts", data_dir
     )
 
 
@@ -388,6 +398,8 @@ def _resolve_bundle_target_root(
         return test_root
     if bundle.bundle_root == "mesa_histories":
         return resolve_mesa_histories_dir(data_dir=data_root)
+    if bundle.bundle_root == "mesa_artifacts":
+        return resolve_mesa_artifacts_dir(data_dir=data_root)
     if bundle.bundle_root == "mesa_module_hex":
         return resolve_mesa_module_hex_dir(data_dir=data_root)
     return data_root

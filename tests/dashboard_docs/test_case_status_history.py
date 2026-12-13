@@ -132,6 +132,7 @@ def test_shallow_clone_is_refused_with_an_error(
 
 def test_verdict_symbols_follow_the_verdict_prefix() -> None:
     assert csh.verdict_symbol("pass") == "P"
+    assert csh.verdict_symbol("pass (history only)") == "H"
     assert csh.verdict_symbol("declared gap (#154)") == "G"
     assert csh.verdict_symbol("scaffolding (#171)") == "S"
     assert csh.verdict_symbol("fail (step overrun)") == "F"

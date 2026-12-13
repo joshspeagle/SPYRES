@@ -120,7 +120,7 @@ def render_known_gaps_markdown(repo_root: pathlib.Path) -> str:
         for r in records
         if r.is_within_tolerances
         and r.termination_matches
-        and r.verdict != "pass"
+        and r.verdict not in ("pass", "pass (history only)")
     ]
     gap_records = [
         r

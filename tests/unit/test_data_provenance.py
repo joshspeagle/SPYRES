@@ -1172,3 +1172,181 @@ def test_embedded_ion_tables_reproducible_from_mesa_26_4_1_and_matches_rust(
     assert "ValueError" in proc_bad.stderr
     assert "ion_02z60x.data" in proc_bad.stderr
     assert "field X = 0.8" in proc_bad.stderr
+
+
+def test_build_mesa_artifacts_bundle_roundtrip_and_fail_closed(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``build_mesa_artifacts`` packs deterministically and fails closed."""
+    import json
+
+    from spyres.data import _archive
+    from spyres.testing.compare import declared_artifacts
+
+    script_path = _REPO_ROOT / "scripts" / "data" / "build_mesa_artifacts.py"
+    spec = importlib.util.spec_from_file_location(
+        "build_mesa_artifacts", script_path
+    )
+    assert spec is not None and spec.loader is not None
+    bma = importlib.util.module_from_spec(spec)
+    sys.modules["build_mesa_artifacts"] = bma
+    spec.loader.exec_module(bma)
+
+    stage = tmp_path / "stage"
+    case_dir = stage / "runs" / "star" / "1.3M_ms_high_Z"
+    (case_dir / "LOGS").mkdir(parents=True)
+    (case_dir / "photos").mkdir(parents=True)
+    (case_dir / "inlists").mkdir(parents=True)
+    (case_dir / "tracks").mkdir(parents=True)
+
+    mod_bytes = b"36 -- model\n"
+    prof_bytes = b"profile data\n"
+    photo_bytes = b"\x04\x00\x00\x00\xff\xfe\x00\x01binary-photo"
+    (case_dir / "final.mod").write_bytes(mod_bytes)
+    (case_dir / "LOGS" / "profile1.data").write_bytes(prof_bytes)
+    (case_dir / "photos" / "x050").write_bytes(photo_bytes)
+    # Non-declared files must never enter the archive.
+    (case_dir / "LOGS" / "history.data").write_text("hist\n", encoding="utf-8")
+    (case_dir / "out.txt").write_text("log\n", encoding="utf-8")
+    (case_dir / "mk.log").write_text("mk\n", encoding="utf-8")
+    (case_dir / "inlists" / "inlist").write_text(
+        "&star_job/\n", encoding="utf-8"
+    )
+    (case_dir / "tracks" / "track_0001.data").write_text(
+        "t\n", encoding="utf-8"
+    )
+
+    def _write_manifest(**overrides: object) -> None:
+        mf: dict[str, object] = {
+            "suite": "star",
+            "case": "1.3M_ms_high_Z",
+            "status": "ok",
+            "ref_matched": True,
+            "ref_reason": None,
+            "rn_exit_code": 0,
+            "threads": 4,
+            "stage_steps": [219],
+            "stage_codes": ["log_L_upper_limit"],
+            "regenerated_inputs": [],
+            "counts_by_kind": {"mod": 1, "photo": 1, "profile": 1},
+            "files": {
+                "LOGS/profile1.data": {
+                    "kind": "profile",
+                    "bytes": len(prof_bytes),
+                    "sha256": hashlib.sha256(prof_bytes).hexdigest(),
+                },
+                "final.mod": {
+                    "kind": "mod",
+                    "bytes": len(mod_bytes),
+                    "sha256": hashlib.sha256(mod_bytes).hexdigest(),
+                },
+                "photos/x050": {
+                    "kind": "photo",
+                    "bytes": len(photo_bytes),
+                    "sha256": hashlib.sha256(photo_bytes).hexdigest(),
+                },
+            },
+        }
+        mf.update(overrides)
+        (case_dir / "artifacts_manifest.json").write_text(
+            json.dumps(mf, indent=2) + "\n", encoding="utf-8"
+        )
+
+    _write_manifest()
+    arc_a = tmp_path / "a" / "mesa-artifacts-v1.tar.zst"
+    tsv_a = tmp_path / "a" / "mesa_artifacts.sha256.tsv"
+    arc_b = tmp_path / "b" / "mesa-artifacts-v1.tar.zst"
+    tsv_b = tmp_path / "b" / "mesa_artifacts.sha256.tsv"
+
+    res_a = bma.build_artifacts_bundle(
+        stage,
+        arc_a,
+        tsv_a,
+        repo_root=_REPO_ROOT,
+        missing_case_notes={"star/twin_studies": ("#1024", "recapture")},
+        threads=1,
+    )
+    res_b = bma.build_artifacts_bundle(
+        stage,
+        arc_b,
+        tsv_b,
+        repo_root=_REPO_ROOT,
+        missing_case_notes={"star/twin_studies": ("#1024", "recapture")},
+        threads=1,
+    )
+    assert res_a.archive_sha256 == res_b.archive_sha256
+    assert arc_a.read_bytes() == arc_b.read_bytes()
+    assert res_a.cases_included == 1
+    assert res_a.member_count == 6  # PROVENANCE, SHA256SUMS, manifest + 3 arts
+
+    # Round-trip unpack through _archive._install_archive + manifest check.
+    unpack_dir = tmp_path / "unpacked"
+    bundle = fetch.ReleaseBundle(
+        name="mesa_artifacts",
+        archive=arc_a.name,
+        kind="tar_zst",
+        target_relpath=".",
+        archive_sha256=res_a.archive_sha256,
+        archive_size_bytes=res_a.archive_size_bytes,
+        unpacked_sha256="",
+        unpacked_size_bytes=res_a.unpacked_size_bytes,
+        test_only=True,
+        description="test",
+        sentinel_relpaths=("PROVENANCE.json", "SHA256SUMS.tsv"),
+        bundle_root="mesa_artifacts",
+        manifest_file=tsv_a.name,
+        manifest_dir=str(tsv_a.parent),
+        on_demand=True,
+    )
+    _archive._install_archive(arc_a, unpack_dir, bundle)
+    assert _archive._verify_per_file_manifest(
+        unpack_dir, tsv_a.name, tsv_a.parent
+    )
+    assert (
+        unpack_dir / "runs" / "star" / "1.3M_ms_high_Z" / "photos" / "x050"
+    ).read_bytes() == photo_bytes
+    assert not (
+        unpack_dir
+        / "runs"
+        / "star"
+        / "1.3M_ms_high_Z"
+        / "LOGS"
+        / "history.data"
+    ).exists()
+    assert not (
+        unpack_dir / "runs" / "star" / "1.3M_ms_high_Z" / "out.txt"
+    ).exists()
+    disc = declared_artifacts.discover_reference_artifacts(
+        "star", "1.3M_ms_high_Z", [unpack_dir]
+    )
+    assert sorted(disc) == ["LOGS/profile1.data", "final.mod", "photos/x050"]
+    prov = json.loads((unpack_dir / "PROVENANCE.json").read_text("utf-8"))
+    assert prov["missing_cases"]["star/twin_studies"]["issue"] == "#1024"
+
+    # Fail-closed checks: ref_matched=False rejected unless allow_unmatched.
+    _write_manifest(status="ref_mismatch", ref_matched=False, ref_reason="diff")
+    with pytest.raises(ValueError, match="status='ref_mismatch'"):
+        bma.build_artifacts_bundle(
+            stage,
+            tmp_path / "fail1.tar.zst",
+            tmp_path / "fail1.tsv",
+            repo_root=_REPO_ROOT,
+        )
+    res_unm = bma.build_artifacts_bundle(
+        stage,
+        tmp_path / "ok_unm.tar.zst",
+        tmp_path / "ok_unm.tsv",
+        repo_root=_REPO_ROOT,
+        allow_unmatched=True,
+    )
+    assert len(res_unm.unmatched_cases) == 1
+
+    # Missing manifest fails closed.
+    (case_dir / "artifacts_manifest.json").unlink()
+    with pytest.raises(ValueError, match=r"missing artifacts_manifest\.json"):
+        bma.build_artifacts_bundle(
+            stage,
+            tmp_path / "fail2.tar.zst",
+            tmp_path / "fail2.tsv",
+            repo_root=_REPO_ROOT,
+        )

@@ -242,9 +242,14 @@ class CaseHarnessRecord:
         """Return declared artifact byte-identity verdict when measured."""
         if self.artifacts_comparison is None:
             return None
-        if self.artifacts_comparison.total_ref_files == 0:
-            return None
-        return bool(self.artifacts_comparison.byte_identical)
+        if self.artifacts_comparison.status == "no_reference":
+            return (
+                False if self.artifacts_comparison.total_run_files > 0 else None
+            )
+        return bool(
+            self.artifacts_comparison.status == "ok"
+            and self.artifacts_comparison.byte_identical
+        )
 
     @property
     def bit_identical(self) -> bool | None:

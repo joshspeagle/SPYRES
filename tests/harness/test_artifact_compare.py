@@ -248,7 +248,7 @@ def test_live_manifest_uses_mesa_26_4_1_artifact_with_declared_gap(
     pass_rec = _case_verdict.evaluate_case_record(
         entry, synth_gaps, _outcome(), artifact_comparison=pass_cmp
     )
-    assert pass_rec.verdict == "pass"
+    assert pass_rec.verdict == "pass (history only)"
     assert pass_rec.is_stale_known_gap
 
     _, _, records = report_inventory.build_manifest_inventory_records()
@@ -268,7 +268,7 @@ def test_verdict_passes_when_artifact_steps_and_termination_agree(
     rec = _case_verdict.evaluate_case_record(
         _judged_entry(), {}, _outcome(), artifact_comparison=cmp
     )
-    assert rec.verdict == "pass"
+    assert rec.verdict == "pass (history only)"
     assert not rec.is_undeclared_failure
 
 
@@ -555,6 +555,6 @@ def test_artifact_byte_equality_separates_pass_from_tolerance_pass(
     pass_rec = _case_verdict.evaluate_case_record(
         entry, synth_gaps, outcome, artifact_comparison=exact
     )
-    assert pass_rec.verdict == "pass"
+    assert pass_rec.verdict == "pass (history only)"
     assert pass_rec.bit_identical is True
     assert pass_rec.is_stale_known_gap is True

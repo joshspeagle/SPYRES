@@ -28,7 +28,7 @@ from typing import Protocol, cast
 
 import pytest
 
-from spyres.testing.compare import history_types
+from spyres.testing.compare import declared_artifacts, history_types
 from spyres.testing.compare.history import types as fhc_types
 from spyres.testing.harness import _step_gate
 
@@ -650,6 +650,22 @@ def test_known_gaps_renderer_separates_tolerance_pass_from_pass(
                 "full_history_comparison": (
                     fhc_types.comparison_to_dict(fc_tol)
                 ),
+                "artifacts_comparison": (
+                    declared_artifacts.CaseArtifactsComparison(
+                        suite="star",
+                        case="c_tol",
+                        status="ok",
+                        byte_identical=True,
+                        total_ref_files=1,
+                        total_run_files=1,
+                        identical_files=1,
+                        differing_files=0,
+                        missing_run_files=0,
+                        extra_run_files=0,
+                        covered_kinds=("profile",),
+                        files=(),
+                    ).to_dict()
+                ),
                 "comparison": history_types.comparison_to_dict(comp),
             },
             {
@@ -665,6 +681,22 @@ def test_known_gaps_renderer_separates_tolerance_pass_from_pass(
                 "bit_identical": True,
                 "full_history_comparison": (
                     fhc_types.comparison_to_dict(fc_pass)
+                ),
+                "artifacts_comparison": (
+                    declared_artifacts.CaseArtifactsComparison(
+                        suite="star",
+                        case="c_pass",
+                        status="ok",
+                        byte_identical=True,
+                        total_ref_files=1,
+                        total_run_files=1,
+                        identical_files=1,
+                        differing_files=0,
+                        missing_run_files=0,
+                        extra_run_files=0,
+                        covered_kinds=("profile",),
+                        files=(),
+                    ).to_dict()
                 ),
                 "comparison": history_types.comparison_to_dict(comp),
             },

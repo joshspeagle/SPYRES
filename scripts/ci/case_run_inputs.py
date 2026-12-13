@@ -47,6 +47,7 @@ MIN_HEADROOM_MIN = 25
 MAX_TIMEOUT_SEC = (MAX_JOB_MIN - MIN_HEADROOM_MIN) * 60
 MAX_RSS_LIMIT_GB = 14.0
 WINDOWS_BUNDLE = "mesa_stepdump_windows"
+ARTIFACTS_BUNDLE = "mesa_artifacts"
 _NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*")
 _RUN_ID_RE = re.compile(r"[1-9][0-9]{0,19}")
 _WINDOW_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -151,12 +152,14 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
             (empty: the per-case budget of ``case_budgets.toml``),
             ``MAX_RSS_GB``, and optional ``RESPECT_INTERVALS``,
             ``COMPARE_ARTIFACTS`` (``true`` keeps every declared output and
-            compares it byte for byte, ``#1024``; harness mode only) and
-            ``ARTIFACTS_RUN_ID`` (the ``mesa-overlay`` ``artifacts`` run
-            holding the MESA outputs; required with, and only with,
-            ``COMPARE_ARTIFACTS``), and ``REPEAT`` (determinism mode: how
-            many 1-thread/4-thread pairs to run; each pair is budgeted at
-            twice the case timeout).
+            compares it byte for byte, ``#1024``, ``#1735``; defaults to
+            ``true`` in ``harness`` mode and is ignored in other modes) and
+            ``ARTIFACTS_RUN_ID`` (optional ``mesa-overlay`` ``artifacts`` run
+            holding the MESA outputs; empty uses the ``mesa_artifacts`` release
+            bundle, non-empty overrides it; allowed only in ``harness`` mode
+            with ``COMPARE_ARTIFACTS`` enabled), and ``REPEAT`` (determinism
+            mode: how many 1-thread/4-thread pairs to run; each pair is
+            budgeted at twice the case timeout).
         root: Repository root of the checked-out ref.
 
     Returns:
@@ -198,18 +201,25 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     raw_ca = env.get("COMPARE_ARTIFACTS", "").strip().lower()
     if raw_ca not in ("", "true", "false"):
         raise InputError(f"bad compare_artifacts: {raw_ca!r}")
-    compare_artifacts = raw_ca == "true"
     run_id = env.get("ARTIFACTS_RUN_ID", "").strip()
-    if compare_artifacts:
-        if mode != "harness":
-            raise InputError("compare_artifacts applies to mode=harness only")
-        if not _RUN_ID_RE.fullmatch(run_id):
-            raise InputError(
-                "compare_artifacts needs artifacts_run_id, the mesa-overlay "
-                f"artifacts run holding the MESA outputs, got {run_id!r}"
-            )
-    elif run_id:
-        raise InputError("artifacts_run_id given without compare_artifacts")
+    if mode != "harness":
+        if run_id:
+            raise InputError("artifacts_run_id applies to mode=harness only")
+        compare_artifacts = False
+    else:
+        compare_artifacts = raw_ca != "false"
+        if compare_artifacts:
+            if run_id:
+                if not _RUN_ID_RE.fullmatch(run_id):
+                    raise InputError(f"bad artifacts_run_id: {run_id!r}")
+            elif ARTIFACTS_BUNDLE not in declared_bundles(root):
+                raise InputError(
+                    f"compare_artifacts needs the {ARTIFACTS_BUNDLE} bundle "
+                    "or artifacts_run_id, but the bundle is not declared on "
+                    "this ref"
+                )
+        elif run_id:
+            raise InputError("artifacts_run_id given without compare_artifacts")
     raw_repeat = env.get("REPEAT", "").strip()
     try:
         repeat = int(raw_repeat) if raw_repeat else 1
@@ -222,7 +232,8 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     # Two evolutions (1 and 4 threads) per repeat.
     runs_per_job = 2 * repeat if mode == "determinism" else 1
     budgets = case_budget_table(root) if override is None else {}
-    include = []
+    include: list[dict[str, object]] = []
+    max_job_minutes = 0
     for suite, case in cases:
         timeout = (
             override if override is not None else budgets.get((suite, case))
@@ -238,21 +249,21 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
                 f"{suite}/{case}: {runs_per_job} runs of {timeout} s exceed "
                 f"the {MAX_TIMEOUT_SEC} s a job may run; lower repeat"
             )
+        job_minutes = min(MAX_JOB_MIN, math.ceil(job_sec / 60) + HEADROOM_MIN)
+        max_job_minutes = max(max_job_minutes, job_minutes)
         include.append(
             {
                 "suite": suite,
                 "case": case,
                 "id": f"{suite}-{case}",
                 "timeout_sec": timeout,
-                "job_minutes": min(
-                    MAX_JOB_MIN, math.ceil(job_sec / 60) + HEADROOM_MIN
-                ),
+                "job_minutes": job_minutes,
             }
         )
     matrix = {"include": include}
     return {
         "matrix": json.dumps(matrix, separators=(",", ":")),
-        "job_minutes": str(max(int(m["job_minutes"]) for m in include)),
+        "job_minutes": str(max_job_minutes),
         "compare_artifacts": "true" if compare_artifacts else "false",
         "artifacts_run_id": run_id,
     }
