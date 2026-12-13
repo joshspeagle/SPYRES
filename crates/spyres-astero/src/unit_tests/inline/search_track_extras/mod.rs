@@ -69,6 +69,7 @@ pub(super) fn zams_model() -> StarModel {
     let mut model =
         load_zams_model(controls, StarJobControls::default()).expect("zams");
     set_hydro_vars(&mut model, false, true).expect("set_hydro_vars");
+    spyres_star::do_report_summaries(&mut model).expect("do_report_summaries");
     spyres_star::io::report::set_phot_info(&mut model);
     model
 }
