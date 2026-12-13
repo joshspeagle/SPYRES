@@ -215,8 +215,6 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-docs
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -314,7 +312,10 @@ jobs:
           path: ${{ runner.temp }}/audit-renders/
 
       - name: Build diagnostic figures, MkDocs site, and verify snippets
+        env:
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-docs
         run: |
+          mkdir -p "$SPYRES_RATES_CACHE"
           python scripts/docs/figures/build_docs_figures.py
           mkdocs build --strict --site-dir site
           pytest tests/dashboard_docs/test_docs_brand.py tests/dashboard_docs/test_docs_snippets.py tests/dashboard_docs/test_mesa_paper_figures.py tests/dashboard_docs/test_dashboard.py -v
