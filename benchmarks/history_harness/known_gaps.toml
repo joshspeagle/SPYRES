@@ -11,62 +11,6 @@
 # decorator must appear bijectively here and cite an open GitHub issue.
 
 [[gaps]]
-suite = "astero"
-case = "example_astero"
-issue = "#1726"
-gap_kind = "artifact"
-reason = "History passes bit-identically; 32 search/track profiles, photos, and final.mod are uncaptured/missing and 2 sample artifacts are extra pending #1726."
-
-[[gaps]]
-suite = "astero"
-case = "fast_from_file"
-issue = "#1726"
-gap_kind = "artifact"
-reason = "History passes bit-identically; 39 LOGS profiles/photos/models are uncaptured/missing and 2 sample history artifacts are extra pending #1726."
-
-[[gaps]]
-suite = "astero"
-case = "fast_newuoa"
-issue = "#1726"
-gap_kind = "artifact"
-reason = "History passes bit-identically; 24 LOGS profiles/photos/models are uncaptured/missing and 8 sample history artifacts are extra pending #1726."
-
-[[gaps]]
-suite = "astero"
-case = "fast_scan_grid"
-issue = "#1726"
-gap_kind = "artifact"
-reason = "History passes bit-identically; 45 LOGS profiles/photos/models are uncaptured/missing and 4 sample history artifacts are extra pending #1726."
-
-[[gaps]]
-suite = "astero"
-case = "fast_simplex"
-issue = "#1726"
-gap_kind = "artifact"
-reason = "History passes bit-identically; 117 LOGS profiles/photos/models are uncaptured/missing and 7 sample history artifacts are extra pending #1726."
-
-[[gaps]]
-suite = "binary"
-case = "double_bh"
-issue = "#1731"
-gap_kind = "artifact"
-reason = "History passes bit-identically; 7 star-1 binary photos differ in step tallies and star-2 dt_why pending #1731."
-
-[[gaps]]
-suite = "binary"
-case = "jdot_ml_check"
-issue = "#1732"
-gap_kind = "artifact"
-reason = "History passes bit-identically; 11 binary photos (b_x350..b_x889) differ in stale xtra_old pending #1732."
-
-[[gaps]]
-suite = "binary"
-case = "star_plus_point_mass"
-issue = "#1733"
-gap_kind = "artifact"
-reason = "History passes bit-identically; log1 dt_limit label and photos/pgbinary.dat differ pending #1733."
-
-[[gaps]]
 suite = "star"
 case = "15M_dynamo"
 issue = "#1742"
@@ -93,62 +37,6 @@ case = "ppisn"
 issue = "#1742"
 gap_kind = "artifact"
 reason = "History passes bit-identically, while 31 LOGS profiles (incl. prehydro/gamma1/prerelax/postrelax) and 23 photos differ from MESA 26.4.1."
-
-[[gaps]]
-suite = "star"
-case = "rsp_BEP"
-issue = "#1727"
-gap_kind = "artifact"
-reason = "History and LINA extras pass bit-identically; 7 RSP photos differ pending #1727 (work integral grouping)."
-
-[[gaps]]
-suite = "star"
-case = "rsp_BLAP"
-issue = "#1727"
-gap_kind = "artifact"
-reason = "History and LINA extras pass bit-identically; 7 RSP photos differ pending #1727 (work integral grouping)."
-
-[[gaps]]
-suite = "star"
-case = "rsp_Cepheid"
-issue = "#1727"
-gap_kind = "artifact"
-reason = "History and LINA extras pass bit-identically; 4 RSP photos differ pending #1727 (work integral grouping)."
-
-[[gaps]]
-suite = "star"
-case = "rsp_Delta_Scuti"
-issue = "#1727"
-gap_kind = "artifact"
-reason = "History and LINA extras pass bit-identically; 7 RSP photos differ pending #1727 (work integral grouping)."
-
-[[gaps]]
-suite = "star"
-case = "rsp_RR_Lyrae"
-issue = "#1727"
-gap_kind = "artifact"
-reason = "History and LINA extras pass bit-identically; 4 RSP photos differ pending #1727 (work integral grouping)."
-
-[[gaps]]
-suite = "star"
-case = "rsp_Type_II_Cepheid"
-issue = "#1727"
-gap_kind = "artifact"
-reason = "History and LINA extras pass bit-identically; 10 RSP photos differ pending #1727 (work integral grouping)."
-
-[[gaps]]
-suite = "star"
-case = "rsp_gyre"
-issue = "#1727"
-gap_kind = "artifact"
-reason = "History passes bit-identically; 16 RSP photos differ pending #1727 (work integral grouping and LINA extra state)."
-
-[[gaps]]
-suite = "star"
-case = "rsp_save_and_load_file"
-issue = "#1727"
-gap_kind = "artifact"
-reason = "History passes bit-identically; model-0 profile1.data (center_eta, v_div_csound) and photos/{4000,x216} (PERIODLIN/RSTA) differ pending #1727."
 
 [[gaps]]
 suite = "star"

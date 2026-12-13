@@ -207,11 +207,15 @@ pub fn get_grpdv(model: &mut StarModel, dc: &RspDerivedConsts) {
         let dm = model.dm[k0];
         let rsp = &mut model.aux.rsp;
         let dv = rsp.vv0[idx] - rsp.vol_rsp[k0];
-        rsp.work[idx] += dv
-            * dm
-            * (dc.theta * (rsp.ppp0[idx] + rsp.ppq0[idx])
-                + dc.theta1
-                    * (model.pgas[k0] + model.prad[k0] + rsp.pvsc_rsp[k0]))
+        // Left-associative `(WORK(I) + dVol*dm*(...)) - dt*dm*Eq(k)`
+        // (`star/private/rsp.f90:804-807`); Rust `+= a - b` would group
+        // `WORK(I) + (a - b)`.
+        rsp.work[idx] = (rsp.work[idx]
+            + dv * dm
+                * (dc.theta * (rsp.ppp0[idx] + rsp.ppq0[idx])
+                    + dc.theta1
+                        * ((model.pgas[k0] + model.prad[k0])
+                            + rsp.pvsc_rsp[k0])))
             - dt * dm * rsp.eq_rsp[k0];
         rsp.workq[idx] +=
             dv * dm * (dc.theta * rsp.ppq0[idx] + dc.theta1 * rsp.pvsc_rsp[k0]);
@@ -249,7 +253,12 @@ pub fn calculate_work_integrals(
                 dc.theta * rsp.ppq0[idx] + dc.theta1 * rsp.pvsc_start[k0];
             let ptrb_tw =
                 dc.thetat * rsp.ppt0[idx] + dc.thetat1 * rsp.ptrb_start[k0];
-            rsp.work[idx] += dvol * dm * (p_tw + pvsc_tw + ptrb_tw)
+            // Left-associative `(WORK(I) + dVol*dm*(P_tw + Pvsc_tw + Ptrb_tw))
+            // - dt*dm*Eq(k)` (`star/private/rsp.f90:877-879`,
+            // `star/make/rsp.o:0x1715-0x171e`); Rust `+= a - b` would group
+            // `WORK(I) + (a - b)`.
+            rsp.work[idx] = (rsp.work[idx]
+                + dvol * dm * (p_tw + pvsc_tw + ptrb_tw))
                 - dt * dm * rsp.eq_rsp[k0];
             rsp.workq[idx] += dvol * dm * pvsc_tw;
             rsp.workt[idx] += dvol * dm * ptrb_tw;
@@ -387,5 +396,76 @@ mod tests {
         rsp.first = 1;
         rsp.tt1 = f64::NEG_INFINITY;
         assert!(check_cycle_completed(&mut model, &dc).is_err());
+    }
+
+    /// `star/private/rsp_def.f90:108`: `PERIODLIN` starts as the `-finit-real=snan`
+    /// signalling NaN (`utils/makefile_header:132`, `#1727`).
+    #[test]
+    fn rsp_state_new_initializes_period_lin_to_snan() {
+        let rsp = crate::rsp::def::RspState::new(4);
+        assert_eq!(rsp.period_lin.to_bits(), 0x7FF4_0000_0000_0000);
+    }
+
+    /// `star/private/rsp.f90:804-807, 877-879` (`star/make/rsp.o:0x1715-0x171e`):
+    /// `WORK(I) = WORK(I) + pdv_term - eq_term` evaluates left-associatively as
+    /// `(WORK(I) + pdv_term) - eq_term`, not `WORK(I) + (pdv_term - eq_term)`.
+    #[test]
+    fn work_integrals_group_left_to_right_in_calculate_and_get_grpdv() {
+        let net =
+            crate::micro::micro::get_or_load_net("o18_and_ne22.net", None)
+                .expect("net");
+        let ctrl = StarControls {
+            rsp_flag: true,
+            ..StarControls::default()
+        };
+        let mut model = StarModel::new(
+            1,
+            net.chem_id.clone(),
+            StarJobControls::default(),
+            ctrl,
+        );
+        let dc = RspDerivedConsts::from_config(&model.controls.rsp, 1);
+        model.dm[0] = 1.0;
+        model.dt = 1.0;
+        // Choose `work = 2^52` (ULP = 1.0), `pdv = 0.75`, `eq = 0.25` so that
+        // `(2^52 + 0.75) - 0.25 = 2^52 + 1.0 != 2^52 = 2^52 + (0.75 - 0.25)`
+        // in IEEE-754 float64.
+        let work0 = (1_u64 << 52) as f64;
+        let pdv = 0.75_f64;
+        let eq = 0.25_f64;
+        let expected_left = (work0 + pdv) - eq;
+        let wrong_right = work0 + (pdv - eq);
+        assert_ne!(expected_left.to_bits(), wrong_right.to_bits());
+
+        // `calculate_work_integrals` (`rsp.f90:877-879`)
+        let mut m_calc = model.clone();
+        m_calc.aux.rsp.inside = 1;
+        m_calc.aux.rsp.iwork = 1;
+        m_calc.aux.rsp.ekdel = 1.0;
+        m_calc.aux.rsp.work[0] = work0;
+        m_calc.aux.rsp.vv0[0] = 2.0;
+        m_calc.aux.rsp.vol_start[0] = 1.0;
+        m_calc.aux.rsp.ppp0[0] = pdv;
+        m_calc.aux.rsp.pgas_start[0] = pdv;
+        m_calc.aux.rsp.prad_start[0] = 0.0;
+        m_calc.aux.rsp.eq_rsp[0] = eq;
+        super::calculate_work_integrals(&mut m_calc, &dc, None)
+            .expect("calculate_work_integrals");
+        assert_eq!(m_calc.aux.rsp.pdvwork.to_bits(), expected_left.to_bits());
+        assert_eq!(m_calc.aux.rsp.grpdv.to_bits(), expected_left.to_bits());
+
+        // `get_grpdv` (`rsp.f90:804-807`)
+        let mut m_gr = model;
+        m_gr.aux.rsp.ekdel = 1.0;
+        m_gr.aux.rsp.work[0] = work0;
+        m_gr.aux.rsp.vv0[0] = 2.0;
+        m_gr.aux.rsp.vol_rsp[0] = 1.0;
+        m_gr.aux.rsp.ppp0[0] = pdv;
+        m_gr.pgas[0] = pdv;
+        m_gr.prad[0] = 0.0;
+        m_gr.aux.rsp.eq_rsp[0] = eq;
+        super::get_grpdv(&mut m_gr, &dc);
+        assert_eq!(m_gr.aux.rsp.pdvwork.to_bits(), expected_left.to_bits());
+        assert_eq!(m_gr.aux.rsp.grpdv.to_bits(), expected_left.to_bits());
     }
 }

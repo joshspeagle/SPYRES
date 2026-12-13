@@ -152,6 +152,43 @@ pub(crate) enum StarTimestepsResult {
     Retry { is_dmdot_hard: bool },
 }
 
+fn fallback_terminated_conv(star: &StarModel) -> StarStepConverged {
+    StarStepConverged {
+        solver_report: spyres_star::HenyeySolverReport {
+            converged: true,
+            iterations: 0,
+            residual_norm: 0.0,
+            max_residual: 0.0,
+            correction_norm: 0.0,
+            max_correction: 0.0,
+        },
+        dt: star.dt,
+        rsp2_e_old: star.aux.rsp.total_energy_old,
+        num_splits: 0,
+        num_merges: 0,
+    }
+}
+
+fn finalize_one_terminated_star(
+    star: &mut StarModel,
+    conv: Option<&StarStepConverged>,
+    outer_retry: usize,
+) {
+    if star.aux.step_hist.result_reason
+        != spyres_star::state::aux_hooks::ResultReason::Normal
+    {
+        return;
+    }
+    let fallback;
+    let conv_ref = if let Some(c) = conv {
+        c
+    } else {
+        fallback = fallback_terminated_conv(star);
+        &fallback
+    };
+    let _ = star_finalize_terminated_step(star, conv_ref, outer_retry);
+}
+
 impl BinarySystem {
     pub(crate) fn advance_redo_counters_and_check_limit(
         &self,
@@ -323,9 +360,11 @@ impl BinarySystem {
             };
             s.aux.step_hist.timestep_hold =
                 i64::try_from(star_target + hold_span).unwrap_or(i64::MAX);
-            // `s% why_Tlim = Tlim_retry` (`evolve.f90:2275`), which the
-            // terminal summary of the finished step prints.
+            // `s% why_Tlim = Tlim_retry` (`star/private/evolve.f90:2269, 2275`),
+            // which the terminal summary of the finished step prints
+            // (`star/private/do_one_utils.f90:389`).
             s.why_tlim = spyres_star::TLIM_RETRY;
+            s.why_tlim_neg_x = false;
         };
         update_hold(&mut self.donor, star_target_mods[d_idx]);
         if let BinaryCompanion::Star(ref mut s2) = self.companion {
@@ -380,19 +419,17 @@ impl BinarySystem {
 
     pub(crate) fn finalize_terminated_star_steps(
         &mut self,
-        donor_conv: &StarStepConverged,
+        donor_conv: Option<&StarStepConverged>,
         acc_conv: Option<&StarStepConverged>,
         outer_retry: usize,
     ) {
-        let _ = star_finalize_terminated_step(
-            &mut self.donor,
-            donor_conv,
-            outer_retry,
-        );
-        if let (BinaryCompanion::Star(ref mut s2), Some(conv_a)) =
-            (&mut self.companion, acc_conv)
-        {
-            let _ = star_finalize_terminated_step(s2, conv_a, outer_retry);
+        // `binary/private/run_binary_support.f90:731-748`,
+        // `star/job/run_star_support.f90:781`: `terminate_normal_evolve_loop`
+        // calls `star_pick_next_timestep` for each active star whose
+        // `result_reason == result_reason_normal`.
+        finalize_one_terminated_star(&mut self.donor, donor_conv, outer_retry);
+        if let BinaryCompanion::Star(ref mut s2) = self.companion {
+            finalize_one_terminated_star(s2, acc_conv, outer_retry);
         }
     }
 

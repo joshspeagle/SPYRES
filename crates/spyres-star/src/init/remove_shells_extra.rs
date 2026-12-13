@@ -1049,12 +1049,27 @@ mod tests {
         let mut m6 = base.clone();
         m6.controls.v_flag = true;
         m6.v = vec![10.0; m6.nz];
-        // `minloc` skips the NaN in cell 1 (`remove_shells.f90:569`).
+        // `minloc` skips the NaN in cell 1 (`remove_shells.f90:569`), cuts at
+        // `nz0 - 3`, and then `finish_load_model` -> `do_report` rejects the
+        // remaining NaN velocity at cell 1 (`star/private/report.f90:309-314`).
         m6.v[0] = f64::NAN;
         m6.v[nz0 - 3] = -5.0e7;
-        do_remove_center_at_inner_max_abs_v(&mut m6, &mut extras)
-            .expect("minloc v cut");
+        assert!(matches!(
+            do_remove_center_at_inner_max_abs_v(&mut m6, &mut extras),
+            Err(StarError::MicrophysicsError(_))
+        ));
         assert_eq!(m6.nz, nz0 - 3);
+
+        // When the NaN lies inside the excised core, `minloc` still skips it
+        // and `finish_load_model` -> `do_report` succeeds on the finite cells.
+        let mut m6b = base.clone();
+        m6b.controls.v_flag = true;
+        m6b.v = vec![10.0; m6b.nz];
+        m6b.v[nz0 - 1] = f64::NAN;
+        m6b.v[nz0 - 3] = -5.0e7;
+        do_remove_center_at_inner_max_abs_v(&mut m6b, &mut extras)
+            .expect("minloc v cut with excised NaN");
+        assert_eq!(m6b.nz, nz0 - 3);
 
         let mut m7 = base.clone();
         do_remove_fe_core(&mut m7, &mut extras).expect("fe core noop on zams");

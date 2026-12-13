@@ -541,6 +541,7 @@ fn test_147_add_atmosphere_to_pulse_data_fgong_and_roundtrip() {
             .expect("zams");
     // `finish_load_model` ends in `do_report` -> `set_phot_info`
     // (`star/private/init.f90:1046`, `read_model.f90:198`, `report.f90:327`).
+    spyres_star::do_report_summaries(&mut model).expect("do_report_summaries");
     spyres_star::io::report::set_phot_info(&mut model);
     let with_atm = export_pulse_by_format(&model, "FGONG");
     let direct_atm =
@@ -1039,6 +1040,7 @@ fn test_147_pulse_center_profile_sidecar_and_terminate_save() {
             .expect("zams");
     // `finish_load_model` ends in `do_report` -> `set_phot_info`
     // (`star/private/init.f90:1046`, `read_model.f90:198`, `report.f90:327`).
+    spyres_star::do_report_summaries(&mut model).expect("do_report_summaries");
     spyres_star::io::report::set_phot_info(&mut model);
     // 1. `add_center_point_to_pulse_data`: exact center-point omission vs direct `export_gyre`.
     let no_center = export_pulse_with_controls(&model);

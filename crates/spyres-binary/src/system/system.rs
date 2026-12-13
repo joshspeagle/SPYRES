@@ -218,6 +218,12 @@ pub struct BinarySystem {
     /// before the first step (`binarydata_init`).
     #[serde(default)]
     pub env_old_by_star: [f64; 2],
+    /// `b% ixtra_old`, `b% xtra_old`, and `b% lxtra_old`, stored by
+    /// `binary_finish_step` (`binary/private/binary_evolve.f90:566-568`) and
+    /// restored into `ixtra`/`xtra`/`lxtra` by `binary_set_current_to_old` on
+    /// every redo and retry (`binary/private/binary_evolve.f90:638-640`).
+    #[serde(skip, default)]
+    pub xtra_old: crate::system::photo_mesa_build::BinaryXtra,
     /// `[implicit_function_lo, implicit_function_hi]` of the implicit mass
     /// transfer solver (`binary/public/binary_data.inc:160`). Upstream sets
     /// them only in `pick_mdot_for_implicit_rlo`

@@ -94,3 +94,27 @@ The mask skips cell NZN+1 of the 33 arrays of the RSP record, and only in
 photos written with RSP_flag on.
 """
 issue = "#1706"
+
+[[masks]]
+id = "rsp_photo_unset_rsta"
+file = ["photos/*", "*.photo"]
+layout = "mesa_rsp_photo_scalars"
+rsp_scalars = ["RSTA"]
+rsp_when = "loaded_model"
+reason = """
+When loading a saved RSP model (create_RSP_model = .false.), do_read_saved_model
+allocates s% r without zeroing (read_model.f90:399, alloc.f90:616,1465-1469,
+1754-1758; zero_when_allocate = .false. in controls.defaults:11584), and
+read1_model fills xh(i_lnR,k) and s% L(k) (read_model.f90:596-615) but not
+s% r(k). finish_load_model (read_model.f90:150) calls RSP_setup_part1 before
+set_vars (read_model.f90:162), and RSP_setup_part1 executes RSTA = s% r(1)
+(star/private/rsp.f90:264) before copy_from_xh_to_rsp (rsp.f90:271) unpacks
+s% r. RSTA is never read anywhere in MESA 26.4.1, and its photo bytes
+(rsp_def.f90:387) change across MESA builds and allocator states on
+star/rsp_save_and_load_file (0x0000000000000000 in the CI reference photos,
+0x35E84E6C97A964BD in a local build, 0xD5D5D5D5D5D5D5D5 under MALLOC_PERTURB_=42).
+The mask skips RSTA only in RSP photos whose PERIODLIN is the unset-real
+signalling NaN (0x7FF4000000000000), which distinguishes loaded models from
+create_RSP_model runs where rsp_build.f90:271 sets RSTA deterministically.
+"""
+issue = "#1739"

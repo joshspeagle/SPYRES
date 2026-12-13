@@ -479,7 +479,7 @@ fn test_eval_conv_time_scale_zone_matches_left_to_right_upstream_order() {
 }
 
 #[test]
-fn test_do_report_entropy_matches_mesa_report_and_preserves_cgs_solver_path() {
+fn test_do_report_summaries_matches_report_and_preserves_cgs_solver_path() {
     let mut model = crate::init::zams::load_zams_model(
         StarControls {
             zbase: 0.02,
@@ -496,19 +496,29 @@ fn test_do_report_entropy_matches_mesa_report_and_preserves_cgs_solver_path() {
     for k in 0..model.nz {
         let expected = spyres_math::exp(model.ln_s[k]) / (AVO * KERG);
         assert_eq!(model.entropy[k].to_bits(), expected.to_bits(), "{k}");
+        let dr = if k + 1 == model.nz {
+            model.r[k] - model.r_center
+        } else {
+            model.r[k] - model.r[k + 1]
+        };
+        assert_eq!(
+            model.aux.dr_div_csound[k].to_bits(),
+            (dr / model.csound[k]).to_bits(),
+            "{k}"
+        );
     }
 
     // Subsequent `set_hydro_vars` repopulates CGS `exp(lnS)` for solver
-    // `eval_eps_grav_lns_cell`; `do_report_entropy` restores k_B/baryon.
+    // `eval_eps_grav_lns_cell`; `do_report_summaries` restores k_B/baryon.
     crate::hydro::vars::set_hydro_vars(&mut model, false, false)
         .expect("set_hydro_vars");
     assert!(model.entropy[0] > 1.0e6);
-    do_report_entropy(&mut model).expect("do_report_entropy");
+    do_report_summaries(&mut model).expect("do_report_summaries");
     assert!(model.entropy[0] < 1.0e4);
 }
 
 #[test]
-fn test_do_report_entropy_errors_on_non_finite_and_short_arrays() {
+fn test_do_report_summaries_errors_on_non_finite_and_short_arrays() {
     let mut model = crate::init::zams::load_zams_model(
         StarControls {
             zbase: 0.02,
@@ -519,7 +529,7 @@ fn test_do_report_entropy_errors_on_non_finite_and_short_arrays() {
     .expect("zams");
     model.ln_s[0] = f64::NAN;
     assert!(matches!(
-        do_report_entropy(&mut model),
+        do_report_summaries(&mut model),
         Err(StarError::MicrophysicsError(_))
     ));
 
@@ -527,14 +537,14 @@ fn test_do_report_entropy_errors_on_non_finite_and_short_arrays() {
     // while `f64::INFINITY` preserves `+inf` across both math backends.
     model.ln_s[0] = f64::INFINITY;
     assert!(matches!(
-        do_report_entropy(&mut model),
+        do_report_summaries(&mut model),
         Err(StarError::MicrophysicsError(_))
     ));
 
     model.ln_s[0] = 20.0;
     model.entropy.pop();
     assert!(matches!(
-        do_report_entropy(&mut model),
+        do_report_summaries(&mut model),
         Err(StarError::InvalidInput(_))
     ));
 }
@@ -876,4 +886,384 @@ fn test_star_log_formats_match_gfortran_for_every_oracle_row() {
         assert_eq!(got, field, "row {key}");
     }
     assert_eq!((nd, ni, na), (46, 7, 6), "every oracle row consumed");
+}
+
+/// `profile.f90:541` (`center_eta = s% center_degeneracy`) and
+/// `profile_getval.f90:981-984` (`v_div_csound = s% v_div_csound(k)`) read
+/// the values stored by the last `do_report` (`report.f90:177, 316`), so a
+/// subsequent `set_vars` without a new `do_report` (as in
+/// `profile_starting_model`, `run_star_support.f90:482-486`) updates `eta`
+/// and `csound` while leaving `center_eta` and `v_div_csound` at the
+/// `do_report` snapshot (`#1727`).
+#[test]
+fn test_profile_reads_do_report_center_eta_and_v_div_csound_across_set_vars() {
+    use crate::io::log_reader::read_mesa_log_str;
+    use crate::io::profile::{
+        format_star_profile_text, parse_star_profile_columns,
+    };
+
+    let mut model = crate::init::zams::load_zams_model(
+        StarControls {
+            zbase: 0.02,
+            v_flag: true,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams");
+    model.v = vec![1.0e5; model.nz];
+    crate::init::load_model::finish_load_model(
+        &mut model,
+        &mut crate::inlist::runner::DefaultStarExtras,
+    )
+    .expect("finish_load_model");
+
+    let reported_eta = model
+        .aux
+        .center_degeneracy
+        .expect("center_degeneracy set by do_report");
+    let reported_vdc0 = model.aux.v_div_csound[0];
+    assert_eq!(
+        reported_eta.to_bits(),
+        center_value(&model, &model.eta).expect("eta").to_bits()
+    );
+    assert_eq!(
+        reported_vdc0.to_bits(),
+        (model.v[0] / csound_face_at(&model, 0)).to_bits()
+    );
+
+    // Mutate `eta` and `csound` as a post-`do_report` `star_set_vars` would,
+    // without calling `do_report` again.
+    let updated_eta = model.eta[model.nz - 1] + 0.25;
+    let updated_cs0 = model.csound[0] * 1.1;
+    for e in &mut model.eta {
+        *e += 0.25;
+    }
+    model.csound[0] = updated_cs0;
+
+    let specs = parse_star_profile_columns(
+        "zone\ncsound\neta\nv_div_csound\n",
+        None,
+    )
+    .expect("specs");
+    let tbl = read_mesa_log_str(&format_star_profile_text(&model, &specs))
+        .expect("parse profile");
+    let got_center_eta = match tbl
+        .header
+        .iter()
+        .find(|(k, _)| k == "center_eta")
+        .map(|(_, v)| v)
+    {
+        Some(crate::io::log_reader::MesaHeaderValue::Float(v)) => *v,
+        other => panic!("unexpected center_eta header: {other:?}"),
+    };
+    let got_vdc0 = tbl.column("v_div_csound").expect("v_div_csound")[0];
+    let got_cs0 = tbl.column("csound").expect("csound")[0];
+    let got_eta_c = tbl.column("eta").expect("eta")[model.nz - 1];
+
+    assert_eq!(got_center_eta.to_bits(), reported_eta.to_bits());
+    assert_eq!(got_vdc0.to_bits(), reported_vdc0.to_bits());
+    assert_eq!(got_cs0.to_bits(), updated_cs0.to_bits());
+    assert_eq!(got_eta_c.to_bits(), updated_eta.to_bits());
+}
+
+#[test]
+fn test_unset_report_fields_alloc_resize_and_fail_loud_readers() {
+    use crate::evolve::termination::do_check_limits;
+    use crate::io::history::{
+        evaluate_star_history_row, parse_star_history_columns,
+    };
+    use crate::io::profile::{
+        format_star_profile_text_checked, parse_star_profile_columns,
+    };
+    use crate::io::rsp_map::{format_rsp_map_rows, parse_rsp_map_columns};
+    use crate::state::hydro_state::MESA_ALLOC_SNAN;
+
+    // 1. Default (`fill_arrays_with_nans = false`,
+    //    `zero_when_allocate = false`):
+    //    `center_degeneracy` is `None`, `v_div_csound` / `dr_div_csound` start
+    //    empty, and `resize_zones` / `aux.resize` never zero-fill them.
+    let mut model = crate::init::zams::load_zams_model(
+        StarControls {
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams");
+    assert!(model.aux.center_degeneracy.is_none());
+    assert_eq!(model.aux.v_div_csound, [] as [f64; 0]);
+    assert_eq!(model.aux.dr_div_csound, [] as [f64; 0]);
+
+    let nz0 = model.nz;
+    model.aux.resize(nz0 + 4, model.species);
+    assert_eq!(model.aux.v_div_csound, [] as [f64; 0]);
+    assert_eq!(model.aux.dr_div_csound, [] as [f64; 0]);
+    model.resize_zones(nz0 + 8);
+    assert_eq!(model.aux.v_div_csound, [] as [f64; 0]);
+    assert_eq!(model.aux.dr_div_csound, [] as [f64; 0]);
+    model.resize_zones(nz0);
+    assert_eq!(model.aux.v_div_csound, [] as [f64; 0]);
+    assert_eq!(model.aux.dr_div_csound, [] as [f64; 0]);
+
+    // Pre-`do_report` reads must fail loudly with `StarError::InvalidInput`.
+    let zone_only = parse_star_profile_columns("zone\n", None).expect("zone");
+    assert!(matches!(
+        format_star_profile_text_checked(&model, &zone_only),
+        Err(StarError::InvalidInput(ref msg)) if msg.contains("center_eta")
+    ));
+    let hspecs =
+        parse_star_history_columns("center_degeneracy\n", None, &model)
+            .expect("history spec");
+    assert!(matches!(
+        evaluate_star_history_row(&model, &hspecs),
+        Err(StarError::InvalidInput(ref msg))
+            if msg.contains("center_degeneracy")
+    ));
+    assert!(matches!(
+        do_check_limits(&mut model, None, false),
+        Err(StarError::InvalidInput(ref msg))
+            if msg.contains("center_degeneracy")
+    ));
+
+    // Populate `center_degeneracy` only so profile body/prefix errors surface.
+    model.aux.center_degeneracy = Some(0.0);
+    let vdc_specs =
+        parse_star_profile_columns("zone\nv_div_csound\n", None).expect("vdc");
+    assert!(matches!(
+        format_star_profile_text_checked(&model, &vdc_specs),
+        Err(StarError::InvalidInput(ref msg)) if msg.contains("v_div_csound")
+    ));
+    let ac_specs = parse_star_profile_columns("zone\nacoustic_radius\n", None)
+        .expect("ac_r");
+    assert!(matches!(
+        format_star_profile_text_checked(&model, &ac_specs),
+        Err(StarError::InvalidInput(ref msg)) if msg.contains("dr_div_csound")
+    ));
+    let ac_d_specs = parse_star_profile_columns("zone\nacoustic_depth\n", None)
+        .expect("ac_d");
+    assert!(matches!(
+        format_star_profile_text_checked(&model, &ac_d_specs),
+        Err(StarError::InvalidInput(ref msg)) if msg.contains("dr_div_csound")
+    ));
+    let (_, rsp_cols) =
+        parse_rsp_map_columns("v_div_csound\n", "map.list", &[])
+            .expect("rsp map cols");
+    assert!(matches!(
+        format_rsp_map_rows(&model, &rsp_cols, &[], 1, 1, 0.0),
+        Err(StarError::InvalidInput(ref msg)) if msg.contains("v_div_csound")
+    ));
+
+    // 2. `fill_arrays_with_NaNs` (`alloc.f90:753, 761, 1756, 1785`):
+    //    `init_report_zone_arrays` / `resize_report_zone_arrays` fills with
+    //    `MESA_ALLOC_SNAN` when enabled, and readers reject NaN
+    //    pre-`do_report`.
+    let mut nan_model = StarModel::new(
+        4,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    nan_model.aux.init_report_zone_arrays(4, true, false);
+    assert_eq!(nan_model.aux.v_div_csound.len(), 4);
+    assert_eq!(nan_model.aux.dr_div_csound.len(), 4);
+    assert!(nan_model
+        .aux
+        .v_div_csound
+        .iter()
+        .all(|v| v.to_bits() == MESA_ALLOC_SNAN.to_bits()));
+    assert!(nan_model
+        .aux
+        .dr_div_csound
+        .iter()
+        .all(|v| v.to_bits() == MESA_ALLOC_SNAN.to_bits()));
+    nan_model.aux.resize_report_zone_arrays(6, true, false);
+    assert_eq!(nan_model.aux.v_div_csound.len(), 6);
+    assert!(nan_model
+        .aux
+        .v_div_csound
+        .iter()
+        .all(|v| v.to_bits() == MESA_ALLOC_SNAN.to_bits()));
+
+    // Check NaN reads fail loudly with `InvalidInput`.
+    let mut nan_zams = crate::init::zams::load_zams_model(
+        StarControls {
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams");
+    nan_zams.aux.center_degeneracy = Some(0.0);
+    nan_zams.aux.v_div_csound = vec![MESA_ALLOC_SNAN; nan_zams.nz];
+    nan_zams.aux.dr_div_csound = vec![MESA_ALLOC_SNAN; nan_zams.nz];
+    assert!(matches!(
+        format_star_profile_text_checked(&nan_zams, &vdc_specs),
+        Err(StarError::InvalidInput(ref msg)) if msg.contains("v_div_csound")
+    ));
+    assert!(matches!(
+        format_star_profile_text_checked(&nan_zams, &ac_specs),
+        Err(StarError::InvalidInput(ref msg)) if msg.contains("dr_div_csound")
+    ));
+    assert!(matches!(
+        format_rsp_map_rows(&nan_zams, &rsp_cols, &[], 1, 1, 0.0),
+        Err(StarError::InvalidInput(ref msg)) if msg.contains("v_div_csound")
+    ));
+
+    // 3. `zero_when_allocate` (`alloc.f90:1758, 1788`): allocates zeros.
+    let mut zero_ctrl = StarControls::default();
+    zero_ctrl.mix_wind.zero_when_allocate = true;
+    let mut zero_model =
+        StarModel::new(3, vec![1], StarJobControls::default(), zero_ctrl);
+    assert_eq!(zero_model.aux.v_div_csound, vec![0.0; 3]);
+    assert_eq!(zero_model.aux.dr_div_csound, vec![0.0; 3]);
+    zero_model.resize_zones(5);
+    assert_eq!(zero_model.aux.v_div_csound, vec![0.0; 5]);
+    assert_eq!(zero_model.aux.dr_div_csound, vec![0.0; 5]);
+}
+
+#[test]
+fn test_termination_and_history_read_stored_center_degeneracy() {
+    use crate::evolve::termination::{do_check_limits, LimitCheckOutcome};
+    use crate::io::history::{
+        evaluate_star_history_row, parse_star_history_columns, MesaCellValue,
+    };
+
+    let mut model = crate::init::zams::load_zams_model(
+        StarControls {
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams");
+    do_report_summaries(&mut model).expect("do_report_summaries");
+    let stored = model
+        .aux
+        .center_degeneracy
+        .expect("stored center_degeneracy");
+
+    // Mutate `eta` well past `eta_center_limit` without running `do_report`:
+    // both history `center_degeneracy` and `do_check_limits` must read the
+    // stored `center_degeneracy`, not recompute from `model.eta`.
+    model.controls.ts_stop.eta_center_limit = Some(stored + 1.0);
+    for e in &mut model.eta {
+        *e += 10.0;
+    }
+    let hspecs =
+        parse_star_history_columns("center_degeneracy\n", None, &model)
+            .expect("history spec");
+    let row = evaluate_star_history_row(&model, &hspecs).expect("row");
+    let got = match row[0].1 {
+        MesaCellValue::Float(v) => v,
+        MesaCellValue::Int(i) => panic!("unexpected int: {i}"),
+    };
+    assert_eq!(got.to_bits(), stored.to_bits());
+    assert!(matches!(
+        do_check_limits(&mut model, None, false).expect("check limits"),
+        LimitCheckOutcome::KeepGoing
+    ));
+
+    // Conversely, lower `eta` below the limit while keeping stored
+    // `center_degeneracy >= limit`.
+    model.aux.center_degeneracy = Some(stored + 2.0);
+    for e in &mut model.eta {
+        *e = -5.0;
+    }
+    let out = do_check_limits(&mut model, None, false).expect("terminate");
+    assert!(matches!(
+        out,
+        LimitCheckOutcome::Terminate { ref code, .. }
+            if code == "eta_center_limit"
+    ));
+}
+
+#[test]
+fn test_do_report_summaries_single_loop_error_order() {
+    let mut base = crate::init::zams::load_zams_model(
+        StarControls {
+            zbase: 0.02,
+            v_flag: true,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams");
+    base.v = vec![1.0e5; base.nz];
+
+    // Zone 0: `entropy` is checked before `dr_div_csound` and `v`.
+    let mut m = base.clone();
+    m.ln_s[0] = f64::NAN;
+    m.csound[0] = 0.0;
+    m.v[0] = f64::NAN;
+    let err = do_report_summaries(&mut m).expect_err("entropy fails first");
+    assert!(
+        matches!(
+            err,
+            StarError::MicrophysicsError(ref s)
+                if s.contains("entropy") && s.contains("zone 1")
+        ),
+        "{err:?}"
+    );
+
+    // Zone 0: `dr_div_csound` precedes `v` / `v_div_csound` at zone 0 AND
+    // precedes `entropy` at zone 1 (`do k=1,nz` single loop).
+    let mut m = base.clone();
+    m.csound[0] = 0.0;
+    m.v[0] = f64::NAN;
+    m.ln_s[1] = f64::NAN;
+    let err = do_report_summaries(&mut m).expect_err("dr_div_csound fails");
+    assert!(
+        matches!(
+            err,
+            StarError::MicrophysicsError(ref s)
+                if s.contains("dr_div_csound") && s.contains("zone 1")
+        ),
+        "{err:?}"
+    );
+
+    // Zone 0: `v` precedes `v_div_csound` and zone 1 `entropy`.
+    let mut m = base.clone();
+    m.v[0] = f64::NAN;
+    m.ln_s[1] = f64::NAN;
+    let err = do_report_summaries(&mut m).expect_err("v fails");
+    assert!(
+        matches!(
+            err,
+            StarError::MicrophysicsError(ref s)
+                if s.contains("report: v not finite") && s.contains("zone 1")
+        ),
+        "{err:?}"
+    );
+
+    // Zone 0: finite `dr_div_csound` and finite `v`, non-finite
+    // `v / csound_face` (`v_div_csound` fails before zone 2 `entropy`).
+    let mut m = base.clone();
+    m.r[0] = m.r[1] + 1.0e50;
+    m.csound[0] = 1.0e-100;
+    m.v[0] = 1.0e250;
+    m.ln_s[1] = f64::NAN;
+    let err = do_report_summaries(&mut m).expect_err("v_div_csound fails");
+    assert!(
+        matches!(
+            err,
+            StarError::MicrophysicsError(ref s)
+                if s.contains("v_div_csound") && s.contains("zone 1")
+        ),
+        "{err:?}"
+    );
+
+    // Valid zone 0 advances to zone 1 (`dr_div_csound` fails before `v[1]`).
+    let mut m = base;
+    m.csound[1] = 0.0;
+    m.v[1] = f64::NAN;
+    let err = do_report_summaries(&mut m).expect_err("zone 2 dr_div_csound");
+    assert!(
+        matches!(
+            err,
+            StarError::MicrophysicsError(ref s)
+                if s.contains("dr_div_csound") && s.contains("zone 2")
+        ),
+        "{err:?}"
+    );
 }

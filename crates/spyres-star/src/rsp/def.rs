@@ -361,7 +361,14 @@ pub struct RspState {
     pub num_periods: usize,
     /// Current nonlinear period, linear reference period, and nominal `rsp_dt` ($\mathrm{s}$).
     pub period: f64,
-    /// Reference linear period `PERIODLIN` ($\mathrm{s}$).
+    /// Reference linear period `PERIODLIN` ($\mathrm{s}$)
+    /// (`star/private/rsp_def.f90:108`).
+    /// Set by `build_rsp_model` (`star/private/rsp.f90:126`) and
+    /// `rsp_one_step` on velocity initialization (`star/private/rsp.f90:469`);
+    /// a model loaded via `load_saved_model` (`create_RSP_model = .false.`)
+    /// skips both (`star/private/rsp.f90:256-288`), leaving the signalling NaN
+    /// of `-finit-real=snan` (`utils/makefile_header:132`, `#1727`).
+    #[serde(default = "snan")]
     pub period_lin: f64,
     /// Nominal timestep $P / N_{\mathrm{steps/cycle}}$ ($\mathrm{s}$).
     pub rsp_dt: f64,
@@ -525,14 +532,6 @@ pub struct RspState {
     /// reads (`star/private/rsp.f90:136`); `None` before any build.
     #[serde(skip)]
     pub build: Option<Box<crate::rsp::build::RspBuildScratch>>,
-    /// `s% v_div_csound(1:nz)` as the last `do_report` left it
-    /// (`star/private/report.f90:301-322`). `add_to_map` reads it before the
-    /// current step's `do_report` (`star/private/rsp.f90:493-546`,
-    /// `star/private/evolve.f90:721`), so map rows carry the previous step's
-    /// value. Empty until the first `RSP` step report; not in photos, as
-    /// upstream recomputes it on load.
-    #[serde(skip)]
-    pub v_div_csound: Vec<f64>,
     /// The run's case directory, where upstream (run from it) opens
     /// `RSP_map_columns_filename`; `None` outside a staged run.
     #[serde(skip)]
@@ -648,7 +647,7 @@ impl RspState {
             lina_growth_rates: [0.0; 3],
             num_periods: 0,
             period: 0.0,
-            period_lin: 0.0,
+            period_lin: snan(),
             rsp_dt: 0.0,
             delta_r: 0.0,
             delta_mag: 0.0,
@@ -708,7 +707,6 @@ impl RspState {
             map_col_names: Vec::new(),
             chem: None,
             build: None,
-            v_div_csound: Vec::new(),
             case_dir: None,
             log_dir: None,
         }

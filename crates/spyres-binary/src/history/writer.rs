@@ -552,9 +552,17 @@ impl BinaryLogsWriter {
 
         let need_extra = self.append_to_star_history && any_star_hist_due;
         let evaluated = if bin_due || need_extra {
-            self.binary_values_evaluated = true;
             let row = evaluate_binary_history_row(sys, &self.binary_specs)?;
-            self.note_history_evaluated(sys, &row, extra_bin_cols)?;
+            if bin_due {
+                // `binary/private/binary_history.f90:56-90, 92-98, 158-159, 331, 342`:
+                // `data_for_binary_history_columns` (called by component star
+                // history when `append_to_star_history` is set) does not invoke
+                // `do_binary_history_info`, so only `write_binary_history_info`
+                // sets `number_of_binary_history_columns` and the binary photo
+                // history state.
+                self.binary_values_evaluated = true;
+                self.note_history_evaluated(sys, &row, extra_bin_cols)?;
+            }
             Some(row)
         } else {
             None

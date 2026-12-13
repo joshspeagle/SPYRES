@@ -953,17 +953,15 @@ fn star_evolve_step_part2_inner(
             // `star/private/evolve.f90:717`.
             model.aux.step_hist.total_angular_momentum =
                 Some(crate::hydro::rotation::total_angular_momentum(model));
-            // `do_report` (`star/private/evolve.f90:720-721`), with
-            // `set_phot_info` (`star/private/report.f90:327`) and
-            // `entropy` conversion (`star/private/report.f90:278`).
+            // `do_report` (`star/private/evolve.f90:720-721`,
+            // `star/private/report.f90:177, 260, 276-327, 906`).
             crate::evolve::support::do_report_rotation_info(model);
-            crate::io::report::set_phot_info(model);
-            // `get_core_info` (`star/private/report.f90:906`).
-            crate::state::core_boundaries::store_report_core_info(model);
-            if let Err(e) = crate::io::report::do_report_entropy(model) {
+            if let Err(e) = crate::io::report::do_report_summaries(model) {
                 set_nonzero_ierr_if_retriable(model, &e);
                 return Err(e);
             }
+            crate::io::report::set_phot_info(model);
+            crate::state::core_boundaries::store_report_core_info(model);
             // `star/private/evolve.f90:725-728, 490-493`.
             model.run_counters.set_total_elapsed_time();
             return Ok(StarStepAttemptOutcome::Converged(StarStepConverged {
@@ -1899,14 +1897,10 @@ pub(crate) fn star_evolve_step_outcome_checked(
             // `star/private/evolve.f90:717`.
             model.aux.step_hist.total_angular_momentum =
                 Some(crate::hydro::rotation::total_angular_momentum(model));
-            // `do_report` (`star/private/evolve.f90:720-721`), with
-            // `set_phot_info` (`star/private/report.f90:327`) and
-            // `entropy` conversion (`star/private/report.f90:278`).
+            // `do_report` (`star/private/evolve.f90:720-721`,
+            // `star/private/report.f90:177, 260, 276-327, 906`).
             crate::evolve::support::do_report_rotation_info(model);
-            crate::io::report::set_phot_info(model);
-            // `get_core_info` (`star/private/report.f90:906`).
-            crate::state::core_boundaries::store_report_core_info(model);
-            if let Err(e) = crate::io::report::do_report_entropy(model) {
+            if let Err(e) = crate::io::report::do_report_summaries(model) {
                 if !e.is_retriable() {
                     count_step_part2(model, false);
                     abandon_step(
@@ -1919,6 +1913,9 @@ pub(crate) fn star_evolve_step_outcome_checked(
                 }
                 model.aux.step_hist.result_reason = ResultReason::NonzeroIerr;
                 attempt = Err(e);
+            } else {
+                crate::io::report::set_phot_info(model);
+                crate::state::core_boundaries::store_report_core_info(model);
             }
         }
         // `do_evolve_step_part2` counts `retry` as a retry and `keep_going`
@@ -3085,17 +3082,13 @@ fn do_evolve_one_step_rsp(
                 Some(crate::hydro::rotation::total_angular_momentum(model));
             crate::evolve::support::do_report_rotation_info(model);
             crate::evolve::support::do_report_age(model);
+            if let Err(e) = crate::io::report::do_report_summaries(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
+            }
             crate::io::report::set_phot_info(model);
             // `get_core_info` (`star/private/report.f90:906`).
             crate::state::core_boundaries::store_report_core_info(model);
-            if let Err(e) = crate::io::report::do_report_entropy(model) {
-                set_nonzero_ierr_if_retriable(model, &e);
-                return Err(e);
-            }
-            if let Err(e) = crate::io::report::do_report_v_div_csound(model) {
-                set_nonzero_ierr_if_retriable(model, &e);
-                return Err(e);
-            }
             // `star/private/evolve.f90:725-728, 490-493`.
             model.run_counters.set_total_elapsed_time();
             count_step_part2(model, false);

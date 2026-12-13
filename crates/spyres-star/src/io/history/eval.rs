@@ -1398,8 +1398,17 @@ fn eval_scalar_column(
         } else {
             1.0
         }),
+        // `case(h_center_degeneracy): val = s% center_degeneracy`
+        // (`star/private/history.f90:2061`, set by `report.f90:177`).
         "center_degeneracy" => {
-            MesaCellValue::Float(center_value(model, &model.eta)?)
+            let eta = model.aux.center_degeneracy.ok_or_else(|| {
+                StarError::InvalidInput(String::from(
+                    "history column `center_degeneracy`: unset; no do_report \
+                     has populated s% center_degeneracy \
+                     (star/private/report.f90:177, history.f90:2061)",
+                ))
+            })?;
+            MesaCellValue::Float(eta)
         }
         "center_eps_nuc" => {
             MesaCellValue::Float(center_value(model, &model.eps_nuc)?)

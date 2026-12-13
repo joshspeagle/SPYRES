@@ -69,6 +69,7 @@ pub(super) fn zams_model() -> StarModel {
     let mut model =
         load_zams_model(controls, StarJobControls::default()).expect("zams");
     set_hydro_vars(&mut model, false, true).expect("set_hydro_vars");
+    spyres_star::do_report_summaries(&mut model).expect("do_report_summaries");
     spyres_star::io::report::set_phot_info(&mut model);
     model
 }
@@ -86,8 +87,9 @@ fn make_extras<'a, 'h>(
         sample_number: 1,
         case_dir: root,
         output_root: root,
+        write_profiles_enabled: false,
         best_sample: None,
-        best_model: None,
+        astero_termination_reason: None,
         averages: SampleAverages::NONE,
         bad_count: 0,
         astero_using_revised_max_yr_dt: false,
@@ -442,15 +444,23 @@ fn extras_nu_max_guard_after_get_chi2_just_call_my_extras_and_save_mode() {
     let mut extras = make_extras(&nu_ctrl, &mut hooks, &root);
     assert!(matches!(
         extras.extras_check_model(&mut model),
-        ExtrasDirective::Terminate(ref m) if m == "must supply nu_max"
+        ExtrasDirective::Terminate(ref m) if m.is_empty()
     ));
+    assert_eq!(
+        extras.astero_termination_reason.as_deref(),
+        Some("must supply nu_max")
+    );
     nu_ctrl.nu_max = 2500.0;
     nu_ctrl.nu_max_sigma = 0.0;
     let mut extras_sig = make_extras(&nu_ctrl, &mut hooks, &root);
     assert!(matches!(
         extras_sig.extras_check_model(&mut model),
-        ExtrasDirective::Terminate(ref m) if m == "must supply nu_max_sigma"
+        ExtrasDirective::Terminate(ref m) if m.is_empty()
     ));
+    assert_eq!(
+        extras_sig.astero_termination_reason.as_deref(),
+        Some("must supply nu_max_sigma")
+    );
 
     // 2. `other_after_get_chi2` hook called after `get_chi2` when `chi2_seismo_fraction > 0`.
     let mut hook_ctrl = AsteroSearchControls {
@@ -478,8 +488,9 @@ fn extras_nu_max_guard_after_get_chi2_just_call_my_extras_and_save_mode() {
         sample_number: 1,
         case_dir: &root,
         output_root: &root,
+        write_profiles_enabled: false,
         best_sample: None,
-        best_model: None,
+        astero_termination_reason: None,
         averages: SampleAverages::NONE,
         bad_count: 0,
         astero_using_revised_max_yr_dt: false,
@@ -497,8 +508,10 @@ fn extras_nu_max_guard_after_get_chi2_just_call_my_extras_and_save_mode() {
     };
     let dir = after_extras.extras_check_model(&mut model);
     let finish_dir = after_extras.extras_finish_step(&mut model);
-    assert!(
-        matches!(dir, ExtrasDirective::Terminate(ref m) if m == "other_after_get_chi2")
+    assert!(matches!(dir, ExtrasDirective::Terminate(ref m) if m.is_empty()));
+    assert_eq!(
+        after_extras.astero_termination_reason.as_deref(),
+        Some("other_after_get_chi2")
     );
     assert!(matches!(finish_dir, ExtrasDirective::KeepGoing));
     assert_eq!(after_hook.after_calls, 1);
@@ -542,8 +555,9 @@ fn extras_nu_max_guard_after_get_chi2_just_call_my_extras_and_save_mode() {
         sample_number: 1,
         case_dir: Path::new("nonexistent_astero_mode_save_dir"),
         output_root: Path::new("nonexistent_astero_mode_save_dir"),
+        write_profiles_enabled: false,
         best_sample: None,
-        best_model: None,
+        astero_termination_reason: None,
         averages: SampleAverages::NONE,
         bad_count: 0,
         astero_using_revised_max_yr_dt: false,
@@ -561,6 +575,10 @@ fn extras_nu_max_guard_after_get_chi2_just_call_my_extras_and_save_mode() {
     };
     let save_dir = missing_case.extras_check_model(&mut model);
     assert!(
-        matches!(save_dir, ExtrasDirective::Terminate(ref m) if m == "AsteroModeSaveError")
+        matches!(save_dir, ExtrasDirective::Terminate(ref m) if m.is_empty())
+    );
+    assert_eq!(
+        missing_case.astero_termination_reason.as_deref(),
+        Some("AsteroModeSaveError")
     );
 }

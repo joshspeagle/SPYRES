@@ -197,3 +197,65 @@ fn rsp_one_step_without_module_composition_is_an_error() {
         "{err:?}"
     );
 }
+
+/// On photo restart, `set_vars` fills `s% csound_face` using
+/// `face_value_alfa_beta` weights (`micro.f90:94-100`) before
+/// `finish_rsp_photo_in` restores `photo_csound` into `s% csound` without
+/// overwriting `s% csound_face`, so `do_report` (`report.f90:316`) divides
+/// by `set_vars`'s `alfa/beta`-weighted `csound_face` rather than `0.5` or
+/// `photo_csound` (`rsp/driver.rs:357-378`).
+#[test]
+fn rsp_restart_v_div_csound_uses_set_vars_alfa_beta_csound_face_weights() {
+    let mut model = crate::init::zams::load_zams_model(
+        StarControls {
+            zbase: 0.02,
+            rsp_flag: true,
+            v_flag: true,
+            rsp_x: 0.70,
+            rsp_z: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams");
+    let nz = model.nz;
+    assert!(nz >= 4);
+    model.aux.rsp.chem = Some(
+        crate::rsp::eos_kap::RspChemCache::from_controls(
+            &model.chem_id,
+            &model.job,
+            &model.controls,
+        )
+        .expect("chem"),
+    );
+    model.aux.rsp.rsp_tau_factor = model.controls.tau_factor;
+    model.v = vec![1.0e5; nz];
+
+    // Give `photo` csound distinct from `set_vars`'s csound so restoring
+    // `photo` after `set_vars` measurably differs from `set_vars` csound.
+    for c in &mut model.csound {
+        *c *= 2.0;
+    }
+    let photo_csound = model.csound.clone();
+
+    super::rsp_finish_load_model(&mut model, false, true)
+        .expect("rsp_finish_load_model restart");
+
+    // `model.csound` was restored from the photo (`photo_csound`), whereas
+    // `v_div_csound` used `set_vars`'s `alfa/beta`-weighted `csound_face`.
+    assert_eq!(model.csound[1].to_bits(), photo_csound[1].to_bits());
+
+    // Recompute the exact `set_vars` csound independently to verify both the
+    // `alfa/beta` face weighting and that `0.5` midpoint differs.
+    let mut set_vars_model = model.clone();
+    super::finish_load_model_rsp_set_vars(&mut set_vars_model)
+        .expect("set_vars");
+    let sv_cs = &set_vars_model.csound;
+    let alfa_beta_face_1 = set_vars_model.face_value_alfa_beta(sv_cs, 1);
+    let half_face_1 = 0.5 * (sv_cs[1] + sv_cs[0]);
+    assert_ne!(alfa_beta_face_1.to_bits(), half_face_1.to_bits());
+    assert_eq!(
+        model.aux.v_div_csound[1].to_bits(),
+        (model.v[1] / alfa_beta_face_1).to_bits()
+    );
+}

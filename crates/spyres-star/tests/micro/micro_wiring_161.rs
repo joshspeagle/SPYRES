@@ -499,6 +499,7 @@ fn test_profile_columns_and_star_micro_inlist_population() {
     do_eos(&mut model).expect("do_eos");
     do_kap(&mut model).expect("do_kap");
     do_neu(&mut model).expect("do_neu");
+    spyres_star::do_report_summaries(&mut model).expect("do_report_summaries");
     let specs = parse_star_profile_columns(
         "zone\nnonnucneu_plas\nnonnucneu_brem\nnonnucneu_phot\nnonnucneu_pair\n\
          nonnucneu_reco\nkap_frac_lowT\nkap_frac_highT\nkap_frac_Type2\n\

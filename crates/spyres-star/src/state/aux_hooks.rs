@@ -381,6 +381,13 @@ pub struct StepHistoryScalars {
     /// (`star_data_step_work.inc:925-940,1014-1015`).
     #[serde(default)]
     pub tlim_diag: TlimDiagnostics,
+    /// Profile slot number saved by a direct `star_lib_io::save_profile` call
+    /// (for example from `astero`'s `save_best_info`), pending sync into
+    /// `StarLogsWriter`'s photo filename words
+    /// (`star/private/profile.f90:669, 706, 989, 1163-1184`,
+    /// `star/private/photo_out.f90:95-98`).
+    #[serde(default)]
+    pub last_direct_saved_profile_number: Option<usize>,
 }
 
 /// Upstream 1-based culprit indices (species `j`, cell `k`, category) that
@@ -566,6 +573,7 @@ impl Default for StepHistoryScalars {
             dt_why_count: default_dt_why_counts(),
             dt_why_retry_count: default_dt_why_counts(),
             tlim_diag: TlimDiagnostics::default(),
+            last_direct_saved_profile_number: None,
         }
     }
 }

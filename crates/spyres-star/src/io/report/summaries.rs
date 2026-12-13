@@ -1293,9 +1293,13 @@ pub fn eval_cell_entropy_kerg(model: &StarModel, k: usize) -> f64 {
     spyres_math::exp(model.ln_s[k]) / (AVO * KERG)
 }
 
-/// Report-unit entropy update of `do_report` (`report.f90:278-284`:
-/// `s% entropy(k) = exp(s% lnS(k))/(avo*kerg)`), and the `surface_h1` store
-/// (`report.f90:260`) that `set_RTI_mixing_info` reads.
+/// Combined scalar and per-zone updates of `do_report`
+/// (`star/private/report.f90:177, 260, 276-325`):
+/// - `s% center_degeneracy = center_value(s, s% eta)` (`:177`)
+/// - `s% surface_h1 = surface_avg_x(s, h1)` (`:260`)
+/// - single `do k = 1, nz` loop (`:276-325`) computing `entropy(k)`,
+///   `dr_div_csound(k)`, `v`, and `v_div_csound(k)` with `is_bad` checks in
+///   that exact upstream order.
 ///
 /// Updates `model.entropy[..nz]` in place without modifying `need_to_setvars`,
 /// matching upstream `evolve.f90:1774` / `report.f90:278`. Subsequent pre-solve
@@ -1308,45 +1312,80 @@ pub fn eval_cell_entropy_kerg(model: &StarModel, k: usize) -> f64 {
 /// `set_hydro_vars` (`eval_henyey_equations_into` after `set_vars_for_solver`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `entropy` or `ln_s` is shorter than
-/// `model.nz`, or [`StarError::MicrophysicsError`] if any updated cell entropy
-/// is non-finite (`is_bad(s% entropy(k))` in `report.f90:279-284`).
-pub fn do_report_entropy(model: &mut StarModel) -> Result<(), StarError> {
-    if model.entropy.len() < model.nz || model.ln_s.len() < model.nz {
+/// Returns [`StarError::InvalidInput`] if required model arrays are shorter
+/// than `model.nz`, or [`StarError::MicrophysicsError`] if `entropy`,
+/// `dr_div_csound`, `v`, or `v_div_csound` is non-finite at any zone
+/// (`is_bad` in `report.f90:279-323`).
+pub fn do_report_summaries(model: &mut StarModel) -> Result<(), StarError> {
+    do_report_summaries_with_face(model, None)
+}
+
+/// Same as [`do_report_summaries`], using an explicit `csound_face` slice
+/// when the preceding `set_vars` (`star/private/micro.f90:94-100`) and
+/// `finish_rsp_photo_in` (`star/private/rsp_def.f90:452-482`) leave
+/// `s% csound_face` holding the `set_vars` values while `s% csound` holds
+/// `photo_csound`.
+///
+/// # Errors
+/// Same as [`do_report_summaries`], plus [`StarError::InvalidInput`] if
+/// `csound_face` is shorter than `model.nz`.
+pub(crate) fn do_report_summaries_with_face(
+    model: &mut StarModel,
+    csound_face: Option<&[f64]>,
+) -> Result<(), StarError> {
+    let nz = model.nz;
+    if model.entropy.len() < nz
+        || model.ln_s.len() < nz
+        || model.dq.len() < nz
+        || model.eta.len() < nz
+        || model.xa.len() < nz * model.species
+        || model.r.len() < nz
+        || model.csound.len() < nz
+        || (model.controls.u_flag && model.u.len() < nz)
+        || (!model.controls.u_flag
+            && model.controls.v_flag
+            && model.v.len() < nz)
+        || csound_face.is_some_and(|cf| cf.len() < nz)
+    {
         return Err(StarError::InvalidInput(String::from(
-            "do_report_entropy: model arrays shorter than nz \
-             (star/private/report.f90:276-284)",
+            "do_report_summaries: model arrays shorter than nz \
+             (star/private/report.f90:177, 260, 276-325)",
         )));
     }
-    for k in 0..model.nz {
+    // `s% center_degeneracy = center_value(s, s% eta)` (`report.f90:177`)
+    // and `s% surface_h1 = surface_avg_x(s, h1)` (`report.f90:260`).
+    model.aux.center_degeneracy = Some(center_value(model, &model.eta)?);
+    model.aux.report_surface_h1 =
+        Some(crate::io::report::surface_avg_x_by_name(model, "h1"));
+
+    let mut dr_div_cs = Vec::with_capacity(nz);
+    let mut v_div_cs = Vec::with_capacity(nz);
+    for k in 0..nz {
         let s_kerg = eval_cell_entropy_kerg(model, k);
         if !s_kerg.is_finite() {
             return Err(StarError::MicrophysicsError(format!(
-                "do_report_entropy: non-finite entropy at zone {k} \
-                 (star/private/report.f90:278-284)"
+                "report: s% entropy(k) not finite at zone {} \
+                 (star/private/report.f90:278-284)",
+                k + 1
             )));
         }
         model.entropy[k] = s_kerg;
-    }
-    // `s% surface_h1 = surface_avg_x(s,h1)` (`star/private/report.f90:260`),
-    // read by `set_RTI_mixing_info` (`star/private/mix_info.f90:2010`).
-    model.aux.report_surface_h1 =
-        Some(crate::io::report::surface_avg_x_by_name(model, "h1"));
-    Ok(())
-}
 
-/// `s% v_div_csound(k) = v/s% csound_face(k)` of `do_report`
-/// (`star/private/report.f90:301-322`), stored in
-/// `model.aux.rsp.v_div_csound` for the `RSP` map, which reads the value the
-/// previous step's report left (`star/private/rsp.f90:546`).
-///
-/// # Errors
-/// Returns [`StarError::MicrophysicsError`] if `v` or `v_div_csound` is not
-/// finite at some zone (`is_bad` in `star/private/report.f90:309-322`).
-pub fn do_report_v_div_csound(model: &mut StarModel) -> Result<(), StarError> {
-    let nz = model.nz;
-    let mut out = Vec::with_capacity(nz);
-    for k in 0..nz {
+        let dr = if k + 1 == nz {
+            model.r[k] - model.r_center
+        } else {
+            model.r[k] - model.r[k + 1]
+        };
+        let dr_cs = dr / model.csound[k];
+        if !dr_cs.is_finite() {
+            return Err(StarError::MicrophysicsError(format!(
+                "report: s% dr_div_csound(k) not finite at zone {} \
+                 (star/private/report.f90:292-299)",
+                k + 1
+            )));
+        }
+        dr_div_cs.push(dr_cs);
+
         let v = if model.controls.u_flag {
             model.u[k]
         } else if model.controls.v_flag {
@@ -1356,20 +1395,27 @@ pub fn do_report_v_div_csound(model: &mut StarModel) -> Result<(), StarError> {
         };
         if !v.is_finite() {
             return Err(StarError::MicrophysicsError(format!(
-                "report: v not finite at zone {} (star/private/report.f90:309)",
+                "report: v not finite at zone {} \
+                 (star/private/report.f90:309-314)",
                 k + 1
             )));
         }
-        let vdc = v / csound_face_at(model, k);
+
+        let cs_f = match csound_face {
+            Some(cf) => cf[k],
+            None => csound_face_at(model, k),
+        };
+        let vdc = v / cs_f;
         if !vdc.is_finite() {
             return Err(StarError::MicrophysicsError(format!(
-                "report: v_div_csound not finite at zone {} \
-                 (star/private/report.f90:317)",
+                "report: s% v_div_csound(k) not finite at zone {} \
+                 (star/private/report.f90:316-323)",
                 k + 1
             )));
         }
-        out.push(vdc);
+        v_div_cs.push(vdc);
     }
-    model.aux.rsp.v_div_csound = out;
+    model.aux.dr_div_csound = dr_div_cs;
+    model.aux.v_div_csound = v_div_cs;
     Ok(())
 }
