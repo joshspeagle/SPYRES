@@ -18,8 +18,7 @@ use crate::io::profile_getval_extra::{
 };
 use crate::io::report::log_formats::{LogHeaderValue, StarLogFormats};
 use crate::io::report::{
-    center_avg_x_by_name, center_value, StepReportContext,
-    MESA_REF_VERSION_NUMBER,
+    center_avg_x_by_name, StepReportContext, MESA_REF_VERSION_NUMBER,
 };
 use crate::state::model::StarModel;
 
@@ -227,10 +226,13 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
     push_hdr_val(&mut hdr, "Teff", model.teff, stop_bad)?;
     push_hdr_val(&mut hdr, "photosphere_L", ctx.phot.l_lsun, stop_bad)?;
     push_hdr_val(&mut hdr, "photosphere_r", ctx.phot.r_rsun, stop_bad)?;
+    // `call do_val(i, 'center_eta', s% center_degeneracy)`
+    // (`star/private/profile.f90:541`), stored by `do_report`
+    // (`star/private/report.f90:177`; `#1727`).
     push_hdr_val(
         &mut hdr,
         "center_eta",
-        center_value(model, &model.eta)?,
+        model.aux.center_degeneracy,
         stop_bad,
     )?;
     for (label, iso) in [

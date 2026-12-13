@@ -915,7 +915,19 @@ pub(crate) fn eval_profile_scalar(
         } else {
             0.0
         }),
-        "v_div_csound" | "v_div_cs" => MesaCellValue::Float(v_k / cs_f),
+        // `val = s% v_div_csound(k)` (`star/private/profile_getval.f90:
+        // 981-984`), set by `do_report` (`star/private/report.f90:316`).
+        "v_div_csound" | "v_div_cs" => {
+            let vdc = model.aux.v_div_csound.get(k).copied().ok_or_else(|| {
+                StarError::InvalidInput(format!(
+                    "v_div_csound[{k}] unset (len {} for nz = {}; \
+                     star/private/report.f90:316, profile_getval.f90:981-984)",
+                    model.aux.v_div_csound.len(),
+                    model.nz
+                ))
+            })?;
+            MesaCellValue::Float(vdc)
+        }
         "v_div_r" => {
             let vf = if model.controls.u_flag {
                 model.aux.u_face_ad[k].val

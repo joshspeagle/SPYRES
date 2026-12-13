@@ -103,7 +103,9 @@ fn finish_load_model_brunt_and_report(
     crate::io::report::set_phot_info(model);
     // `get_core_info` (`star/private/report.f90:906`).
     crate::state::core_boundaries::store_report_core_info(model);
-    crate::io::report::do_report_entropy(model)
+    crate::io::report::do_report_entropy(model)?;
+    crate::io::report::do_report_center_degeneracy(model)?;
+    crate::io::report::do_report_v_div_csound(model)
 }
 
 /// `finish_load_model` (`star/private/read_model.f90:69-205`) for a model
@@ -296,6 +298,8 @@ pub(crate) fn prepare_new_model_for_relax(
     // `get_core_info` (`star/private/report.f90:906`).
     crate::state::core_boundaries::store_report_core_info(model);
     crate::io::report::do_report_entropy(model)?;
+    crate::io::report::do_report_center_degeneracy(model)?;
+    crate::io::report::do_report_v_div_csound(model)?;
     model.save_start_values()?;
     model.save_old_values();
     model.m_center_old = model.m_center;

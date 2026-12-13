@@ -357,10 +357,23 @@ pub(crate) fn rsp_finish_load_model(
             None => RspPhotoArrays::take(model),
         };
         finish_load_model_rsp_set_vars(model)?;
+        // `set_vars` sets `s% csound_face` via `micro.f90:94-100`, and
+        // `finish_rsp_photo_in` (`star/private/rsp_def.f90:452-482`) restores
+        // `photo_csound` into `s% csound` without overwriting `s% csound_face`,
+        // so `do_report` (`report.f90:316`) divides by `set_vars`'s
+        // `csound_face`.
+        let mut csound_face = Vec::with_capacity(nz);
+        for k in 0..nz {
+            csound_face.push(if k == 0 {
+                model.csound[0]
+            } else {
+                model.face_value_alfa_beta(&model.csound, k)
+            });
+        }
         // `RSP_setup_part2` with `restart`: `finish_rsp_photo_in`
         // (`star/private/rsp.f90:306-309`).
         photo.restore(model)?;
-        return finish_load_model_rsp_tail(model);
+        return finish_load_model_rsp_tail(model, Some(&csound_face));
     }
 
     if !build_flag {
@@ -491,7 +504,7 @@ pub(crate) fn rsp_finish_load_model(
             peos1 * model.controls.rsp.set_psurf_to_multiple_of_initial_p1;
     }
 
-    finish_load_model_rsp_tail(model)
+    finish_load_model_rsp_tail(model, None)
 }
 
 /// The part of `model_builder` after `finish_load_model` for a built or
@@ -910,7 +923,10 @@ fn finish_load_model_rsp_set_vars(
 
 /// Tail of `finish_load_model` after `RSP_setup_part2`
 /// (`star/private/read_model.f90:184-203`).
-fn finish_load_model_rsp_tail(model: &mut StarModel) -> Result<(), StarError> {
+fn finish_load_model_rsp_tail(
+    model: &mut StarModel,
+    restart_csound_face: Option<&[f64]>,
+) -> Result<(), StarError> {
     model.aux.doing_finish_load_model = true;
     let finish_post = (|| -> Result<(), StarError> {
         if model.controls.calculate_brunt_b {
@@ -926,6 +942,14 @@ fn finish_load_model_rsp_tail(model: &mut StarModel) -> Result<(), StarError> {
         crate::io::report::set_phot_info(model);
         // `get_core_info` (`star/private/report.f90:906`).
         crate::state::core_boundaries::store_report_core_info(model);
+        // `s% entropy`, `s% center_degeneracy`, `s% v_div_csound`
+        // (`star/private/report.f90:177, 278, 316`; `#1727`).
+        crate::io::report::do_report_entropy(model)?;
+        crate::io::report::do_report_center_degeneracy(model)?;
+        crate::io::report::do_report_v_div_csound_with_face(
+            model,
+            restart_csound_face,
+        )?;
         Ok(())
     })();
     model.aux.doing_finish_load_model = false;

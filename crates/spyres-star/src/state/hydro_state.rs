@@ -443,6 +443,18 @@ pub struct HydroAuxState {
     /// `None` before the first report, when upstream's `surface_h1` is unset.
     #[serde(default)]
     pub report_surface_h1: Option<f64>,
+    /// Central electron degeneracy stored by the last `do_report`
+    /// (`s% center_degeneracy = center_value(s, s% eta)`,
+    /// `star/private/report.f90:177`), read by `profile.f90:541`
+    /// (`center_eta`) (`#1727`).
+    #[serde(default)]
+    pub center_degeneracy: f64,
+    /// Per-zone Mach number `s% v_div_csound(1:nz) = v/s% csound_face(k)`
+    /// stored by the last `do_report` (`star/private/report.f90:301-322`),
+    /// read by `profile_getval.f90:981-984` and `add_to_map`
+    /// (`star/private/rsp.f90:546`) (`#1727`).
+    #[serde(default)]
+    pub v_div_csound: Vec<f64>,
     /// Start-of-step face pressure `Peos_face_start(k) = get_Peos_face_val(s,k)`
     /// in dyn cm^-2, stored by `save_start_values`
     /// (`star/private/struct_burn_mix.f90:300`).
@@ -1010,6 +1022,8 @@ impl HydroAuxState {
             k_const_mass: 0,
             eta_rti: vec![0.0; nz],
             report_surface_h1: None,
+            center_degeneracy: 0.0,
+            v_div_csound: vec![0.0; nz],
             peos_face_start: Vec::new(),
             etamid_rti: vec![0.0; nz],
             sig_rti: vec![0.0; nz],
@@ -1234,6 +1248,7 @@ impl HydroAuxState {
             &mut self.e_field,
             &mut self.g_field_element_diffusion,
             &mut self.extra_opacity_factor,
+            &mut self.v_div_csound,
         ] {
             v.resize(nz, 0.0);
         }

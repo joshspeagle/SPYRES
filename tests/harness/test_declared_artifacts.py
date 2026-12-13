@@ -930,3 +930,167 @@ def test_rsp_photo_differing_in_last_real_cell_is_not_identical(
     (fcomp,) = comp.files
     assert fcomp.status == "differs"
     assert not comp.ok
+
+
+def _rsp_scalar_offset(data: bytes, scalar_index: int) -> int:
+    """File offset of middle-block RSP scalar ``scalar_index`` (``RSTA``=23,
+    ``RMIN``=24, ``PERIODLIN``=26; ``star/private/rsp_def.f90:384-388``).
+    """
+    recs = _records_of(data)
+    species = int(struct.unpack_from("<i", data, recs[2][0] + 72)[0])
+    for (prev, plen), (start, length) in itertools.pairwise(recs):
+        if plen != 4:
+            continue
+        nzn = int(struct.unpack_from("<i", data, prev)[0])
+        n = nzn + 1
+        head = species * 8 + 184
+        if length != head + 33 * n * 8 + 316:
+            continue
+        mid0 = head + 24 * n * 8
+        return start + mid0 + scalar_index * 8
+    raise AssertionError("no RSP record in the fixture")
+
+
+def _with_u64_at(data: bytes, offset: int, bits: int) -> bytes:
+    out = bytearray(data)
+    struct.pack_into("<Q", out, offset, bits)
+    return bytes(out)
+
+
+def _with_rsp_flag(data: bytes, rsp_flag: int) -> bytes:
+    out = bytearray(data)
+    recs = _records_of(data)
+    struct.pack_into("<i", out, recs[2][0] + 44, rsp_flag)
+    return bytes(out)
+
+
+_SNAN_U64 = 0x7FF4_0000_0000_0000
+
+
+def test_rsp_photo_unset_rsta_masked_only_when_rsp_on_and_periodlin_snan(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``rsp_photo_unset_rsta`` masks RSTA on loaded RSP models (#1739)."""
+    base = _RSP_PHOTO_FIXTURE.read_bytes()
+    rsta_off = _rsp_scalar_offset(base, 23)
+    plin_off = _rsp_scalar_offset(base, 26)
+
+    # Loaded-model RSP photo: RSP_flag != 0 and PERIODLIN == sNaN.
+    ref_loaded = _with_u64_at(base, plin_off, _SNAN_U64)
+    run_loaded = _with_u64_at(ref_loaded, rsta_off, 0x4281_8C63_9CC1_5B33)
+    ref_root, run_case = _write_pair(
+        tmp_path / "loaded", "photos/x216", ref_loaded, run_loaded
+    )
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case, masks=_repo_masks()
+    )
+    (fcomp,) = comp.files
+    assert fcomp.status == "identical"
+    assert fcomp.skipped == ("mask:rsp_photo_unset_rsta",)
+    assert comp.ok
+
+    # Same RSTA + sNaN bytes with RSP_flag == 0 must not be masked.
+    ref_non_rsp = _with_rsp_flag(ref_loaded, 0)
+    run_non_rsp = _with_rsp_flag(run_loaded, 0)
+    ref_root2, run_case2 = _write_pair(
+        tmp_path / "non_rsp", "photos/x216", ref_non_rsp, run_non_rsp
+    )
+    comp2 = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root2], run_case2, masks=_repo_masks()
+    )
+    assert comp2.files[0].status == "differs"
+    assert not comp2.ok
+
+
+def test_rsp_photo_rsta_diff_fails_when_periodlin_is_finite(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``create_RSP_model`` photos (finite PERIODLIN) still compare RSTA."""
+    ref = _RSP_PHOTO_FIXTURE.read_bytes()
+    rsta_off = _rsp_scalar_offset(ref, 23)
+    plin_off = _rsp_scalar_offset(ref, 26)
+    (plin_bits,) = struct.unpack_from("<Q", ref, plin_off)
+    assert plin_bits != _SNAN_U64
+    run = _with_u64_at(ref, rsta_off, 0)
+    assert run != ref
+    ref_root, run_case = _write_pair(tmp_path, "photos/x255", ref, run)
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case, masks=_repo_masks()
+    )
+    assert comp.files[0].status == "differs"
+    assert not comp.ok
+
+
+@pytest.mark.parametrize(
+    ("scalar_index", "new_bits"),
+    [
+        (24, 0x4230_0000_0000_0000),  # RMIN (adjacent to RSTA)
+        (26, 0x0000_0000_0000_0000),  # PERIODLIN (sNaN in ref vs 0.0 in run)
+    ],
+)
+def test_rsp_photo_adjacent_scalar_diff_fails_even_when_periodlin_snan(
+    tmp_path: pathlib.Path, scalar_index: int, new_bits: int
+) -> None:
+    """Neighboring scalars RMIN and PERIODLIN remain strictly compared."""
+    base = _RSP_PHOTO_FIXTURE.read_bytes()
+    rsta_off = _rsp_scalar_offset(base, 23)
+    plin_off = _rsp_scalar_offset(base, 26)
+    adj_off = _rsp_scalar_offset(base, scalar_index)
+    ref = _with_u64_at(base, plin_off, _SNAN_U64)
+    run = _with_u64_at(
+        _with_u64_at(ref, rsta_off, 0x4281_8C63_9CC1_5B33), adj_off, new_bits
+    )
+    ref_root, run_case = _write_pair(tmp_path, "photos/x216", ref, run)
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case, masks=_repo_masks()
+    )
+    assert comp.files[0].status == "differs"
+    assert not comp.ok
+
+
+@pytest.mark.parametrize(
+    ("entry", "match"),
+    [
+        (
+            'id = "a"\nfile = "photos/*"\nlayout = "mesa_rsp_photo_scalars"\n'
+            'rsp_scalars = []\nrsp_when = "loaded_model"\n'
+            'reason = "r"\nissue = "#1739"\n',
+            "rsp_scalars",
+        ),
+        (
+            'id = "a"\nfile = "photos/*"\nlayout = "mesa_rsp_photo_scalars"\n'
+            'rsp_scalars = ["NO_SUCH"]\nrsp_when = "loaded_model"\n'
+            'reason = "r"\nissue = "#1739"\n',
+            "rsp_scalars",
+        ),
+        (
+            'id = "a"\nfile = "photos/*"\nlayout = "mesa_rsp_photo_scalars"\n'
+            'rsp_scalars = "RSTA"\nrsp_when = "loaded_model"\n'
+            'reason = "r"\nissue = "#1739"\n',
+            "rsp_scalars",
+        ),
+        (
+            'id = "a"\nfile = "photos/*"\nlayout = "mesa_rsp_photo_scalars"\n'
+            'rsp_scalars = ["RSTA"]\nrsp_when = "always"\n'
+            'reason = "r"\nissue = "#1739"\n',
+            "rsp_when",
+        ),
+        (
+            'id = "a"\nfile = "photos/*"\nlayout = "mesa_rsp_photo_scalars"\n'
+            'rsp_scalars = ["RSTA"]\nreason = "r"\nissue = "#1739"\n',
+            "missing key",
+        ),
+        (
+            'id = "a"\nfile = "photos/*"\nlayout = "mesa_rsp_photo_scalars"\n'
+            'rsp_when = "loaded_model"\nreason = "r"\nissue = "#1739"\n',
+            "missing key",
+        ),
+    ],
+)
+def test_mask_list_rejects_malformed_rsp_scalar_entries(
+    tmp_path: pathlib.Path, entry: str, match: str
+) -> None:
+    path = tmp_path / "artifact_masks.toml"
+    path.write_text("[[masks]]\n" + entry, encoding="utf-8")
+    with pytest.raises(ValueError, match=match):
+        artifact_masks.load_artifact_masks(path)

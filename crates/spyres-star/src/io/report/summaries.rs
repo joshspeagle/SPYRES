@@ -1335,15 +1335,45 @@ pub fn do_report_entropy(model: &mut StarModel) -> Result<(), StarError> {
     Ok(())
 }
 
+/// `s% center_degeneracy = center_value(s, s% eta)` of `do_report`
+/// (`star/private/report.f90:177`), read by `profile.f90:541` (`center_eta`)
+/// (`#1727`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `dq` or `eta` is shorter than
+/// `model.nz`.
+pub fn do_report_center_degeneracy(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    model.aux.center_degeneracy = center_value(model, &model.eta)?;
+    Ok(())
+}
+
 /// `s% v_div_csound(k) = v/s% csound_face(k)` of `do_report`
-/// (`star/private/report.f90:301-322`), stored in
-/// `model.aux.rsp.v_div_csound` for the `RSP` map, which reads the value the
-/// previous step's report left (`star/private/rsp.f90:546`).
+/// (`star/private/report.f90:301-322`), stored in `model.aux.v_div_csound`
+/// and read by `profile_getval.f90:981-984` and the `RSP` map
+/// (`star/private/rsp.f90:546`).
 ///
 /// # Errors
 /// Returns [`StarError::MicrophysicsError`] if `v` or `v_div_csound` is not
 /// finite at some zone (`is_bad` in `star/private/report.f90:309-322`).
 pub fn do_report_v_div_csound(model: &mut StarModel) -> Result<(), StarError> {
+    do_report_v_div_csound_with_face(model, None)
+}
+
+/// Same as [`do_report_v_div_csound`], using an explicit `csound_face` slice
+/// when the preceding `set_vars` (`star/private/micro.f90:94-100`) and
+/// `finish_rsp_photo_in` (`star/private/rsp_def.f90:452-482`) leave
+/// `s% csound_face` holding the `set_vars` values while `s% csound` holds
+/// `photo_csound`.
+///
+/// # Errors
+/// Returns [`StarError::MicrophysicsError`] if `v` or `v_div_csound` is not
+/// finite at some zone (`is_bad` in `star/private/report.f90:309-322`).
+pub(crate) fn do_report_v_div_csound_with_face(
+    model: &mut StarModel,
+    csound_face: Option<&[f64]>,
+) -> Result<(), StarError> {
     let nz = model.nz;
     let mut out = Vec::with_capacity(nz);
     for k in 0..nz {
@@ -1360,7 +1390,11 @@ pub fn do_report_v_div_csound(model: &mut StarModel) -> Result<(), StarError> {
                 k + 1
             )));
         }
-        let vdc = v / csound_face_at(model, k);
+        let cs_f = match csound_face {
+            Some(cf) => cf[k],
+            None => csound_face_at(model, k),
+        };
+        let vdc = v / cs_f;
         if !vdc.is_finite() {
             return Err(StarError::MicrophysicsError(format!(
                 "report: v_div_csound not finite at zone {} \
@@ -1370,6 +1404,6 @@ pub fn do_report_v_div_csound(model: &mut StarModel) -> Result<(), StarError> {
         }
         out.push(vdc);
     }
-    model.aux.rsp.v_div_csound = out;
+    model.aux.v_div_csound = out;
     Ok(())
 }

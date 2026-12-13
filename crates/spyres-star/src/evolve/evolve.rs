@@ -964,6 +964,16 @@ fn star_evolve_step_part2_inner(
                 set_nonzero_ierr_if_retriable(model, &e);
                 return Err(e);
             }
+            if let Err(e) =
+                crate::io::report::do_report_center_degeneracy(model)
+            {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
+            }
+            if let Err(e) = crate::io::report::do_report_v_div_csound(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
+            }
             // `star/private/evolve.f90:725-728, 490-493`.
             model.run_counters.set_total_elapsed_time();
             return Ok(StarStepAttemptOutcome::Converged(StarStepConverged {
@@ -1906,7 +1916,14 @@ pub(crate) fn star_evolve_step_outcome_checked(
             crate::io::report::set_phot_info(model);
             // `get_core_info` (`star/private/report.f90:906`).
             crate::state::core_boundaries::store_report_core_info(model);
-            if let Err(e) = crate::io::report::do_report_entropy(model) {
+            let report_res = crate::io::report::do_report_entropy(model)
+                .and_then(|()| {
+                    crate::io::report::do_report_center_degeneracy(model)
+                })
+                .and_then(|()| {
+                    crate::io::report::do_report_v_div_csound(model)
+                });
+            if let Err(e) = report_res {
                 if !e.is_retriable() {
                     count_step_part2(model, false);
                     abandon_step(
@@ -3089,6 +3106,12 @@ fn do_evolve_one_step_rsp(
             // `get_core_info` (`star/private/report.f90:906`).
             crate::state::core_boundaries::store_report_core_info(model);
             if let Err(e) = crate::io::report::do_report_entropy(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
+            }
+            if let Err(e) =
+                crate::io::report::do_report_center_degeneracy(model)
+            {
                 set_nonzero_ierr_if_retriable(model, &e);
                 return Err(e);
             }

@@ -22,6 +22,10 @@ condition holds (``rotation_off``, the default, or ``rsp``).
 ``mesa_rsp_photo_ghost_cells`` skips cell ``NZN+1`` of the 33 per-zone
 arrays of the RSP record of a star photo written with ``RSP_flag`` on
 (``rsp_photo_out``, ``star/private/rsp_def.f90:365-394``).
+``mesa_rsp_photo_scalars`` skips named float64 scalars (``rsp_scalars``) in
+the middle scalar block of that RSP record (``rsp_def.f90:384-388``) when
+``RSP_flag`` is on and ``rsp_when`` holds (``loaded_model``: ``PERIODLIN``
+still holds the ``-finit-real=snan`` signalling NaN ``0x7FF4000000000000``).
 """
 
 from __future__ import annotations
@@ -38,8 +42,12 @@ from collections.abc import Sequence
 _UNFORMATTED = "fortran_unformatted"
 _STAR_PHOTO = "mesa_star_photo"
 _RSP_GHOST = "mesa_rsp_photo_ghost_cells"
-_LAYOUTS: frozenset[str] = frozenset({_UNFORMATTED, _STAR_PHOTO, _RSP_GHOST})
+_RSP_SCALARS = "mesa_rsp_photo_scalars"
+_LAYOUTS: frozenset[str] = frozenset(
+    {_UNFORMATTED, _STAR_PHOTO, _RSP_GHOST, _RSP_SCALARS}
+)
 _PHOTO_WHEN: frozenset[str] = frozenset({"rotation_off", "rsp"})
+_RSP_WHEN: frozenset[str] = frozenset({"loaded_model"})
 # `rsp_photo_out` (`star/private/rsp_def.f90:370-393`): bytes before the 24
 # face arrays beyond `xa(1:species)` (10 doubles, 2 integers, 7 doubles,
 # 3 doubles, 2 integers, then the double `Psurf_from_atm`), between the
@@ -49,6 +57,42 @@ _RSP_HEAD_BYTES = 184
 _RSP_MID_BYTES = 316
 _RSP_FACE_ARRAYS = 24
 _RSP_WORK_ARRAYS = 9
+# Float64 scalars in the middle block of `rsp_photo_out`, in write order
+# immediately after the 24 face arrays (`star/private/rsp_def.f90:384-388`).
+_RSP_MID_SCALARS: tuple[str, ...] = (
+    "ETOT",
+    "EGRV",
+    "ETHE",
+    "EKIN",
+    "EDE_start",
+    "ECON",
+    "TE",
+    "ELSTA",
+    "TEFF",
+    "E0",
+    "TT1",
+    "TE_start",
+    "T0",
+    "UN",
+    "ULL",
+    "VMAX",
+    "RMAX",
+    "LMAX",
+    "LMIN",
+    "EKMAX",
+    "EKMIN",
+    "EKMAXL",
+    "EKDEL",
+    "RSTA",
+    "RMIN",
+    "PERIODL",
+    "PERIODLIN",
+    "PDVWORK",
+    "FASE0",
+)
+# Signalling NaN written by gfortran `-finit-real=snan`
+# (`utils/makefile_header:132`).
+_SNAN_BYTES = struct.pack("<Q", 0x7FF4_0000_0000_0000)
 # Per-zone arrays of photo part 2, in write order after `xa` and `xh`
 # (`photo_out.f90:76-80`): dq, xa(species), xh(nvar_hydro), then these.
 _PHOTO_TAIL_ARRAYS: tuple[str, ...] = (
@@ -73,8 +117,8 @@ class ArtifactMask:
         file: ``fnmatch`` patterns, each matched against the file name,
             or against the case-relative path when it contains ``/``; the
             mask covers a file any of them matches.
-        layout: ``fortran_unformatted``, ``mesa_star_photo`` or
-            ``mesa_rsp_photo_ghost_cells``.
+        layout: ``fortran_unformatted``, ``mesa_star_photo``,
+            ``mesa_rsp_photo_ghost_cells`` or ``mesa_rsp_photo_scalars``.
         record_words: Number of ``float64`` words in the records masked
             (``fortran_unformatted``; ``0`` otherwise).
         word: 1-based word skipped in each such record
@@ -83,6 +127,10 @@ class ArtifactMask:
             otherwise).
         photo_when: Photos the part-2 mask applies to: ``rotation_off``
             (``rotation_flag`` off) or ``rsp`` (``RSP_flag`` on).
+        rsp_scalars: Middle-block RSP photo scalars skipped
+            (``mesa_rsp_photo_scalars``; empty otherwise).
+        rsp_when: RSP photos the scalar mask applies to: ``loaded_model``
+            (``RSP_flag`` on and ``PERIODLIN`` holds ``-finit-real=snan``).
         reason: Why upstream's value cannot be reproduced.
         issue: Issue recording the mask (``#NNN``).
     """
@@ -96,6 +144,8 @@ class ArtifactMask:
     issue: str
     photo_arrays: tuple[str, ...] = ()
     photo_when: str = "rotation_off"
+    rsp_scalars: tuple[str, ...] = ()
+    rsp_when: str = "loaded_model"
 
     def applies_to(self, relpath: str) -> bool:
         """Return whether the mask covers the file at ``relpath``."""
@@ -147,7 +197,24 @@ def load_artifact_masks(path: pathlib.Path) -> tuple[ArtifactMask, ...]:
         try:
             layout = str(entry["layout"])
             photo = layout == _STAR_PHOTO
-            no_words = layout in (_STAR_PHOTO, _RSP_GHOST)
+            rsp_scalars_layout = layout == _RSP_SCALARS
+            no_words = layout in (_STAR_PHOTO, _RSP_GHOST, _RSP_SCALARS)
+            raw_rsp_scalars = entry["rsp_scalars"] if rsp_scalars_layout else ()
+            if rsp_scalars_layout and (
+                not isinstance(raw_rsp_scalars, list)
+                or not all(isinstance(s, str) for s in raw_rsp_scalars)
+            ):
+                raise ValueError(
+                    f"{where}: rsp_scalars must be a list of scalar names, "
+                    f"got {raw_rsp_scalars!r}"
+                )
+            raw_rsp_when = (
+                entry["rsp_when"] if rsp_scalars_layout else "loaded_model"
+            )
+            if rsp_scalars_layout and not isinstance(raw_rsp_when, str):
+                raise ValueError(
+                    f"{where}: rsp_when must be a string, got {raw_rsp_when!r}"
+                )
             mask = ArtifactMask(
                 mask_id=str(entry["id"]),
                 file=_patterns(entry["file"]),
@@ -162,6 +229,8 @@ def load_artifact_masks(path: pathlib.Path) -> tuple[ArtifactMask, ...]:
                     else ()
                 ),
                 photo_when=str(entry.get("photo_when", "rotation_off")),
+                rsp_scalars=tuple(raw_rsp_scalars),
+                rsp_when=raw_rsp_when,
             )
         except KeyError as exc:
             raise ValueError(f"{where}: missing key {exc}") from exc
@@ -184,6 +253,18 @@ def load_artifact_masks(path: pathlib.Path) -> tuple[ArtifactMask, ...]:
                 )
         elif mask.layout == _RSP_GHOST:
             pass
+        elif mask.layout == _RSP_SCALARS:
+            bad = [s for s in mask.rsp_scalars if s not in _RSP_MID_SCALARS]
+            if not mask.rsp_scalars or bad:
+                raise ValueError(
+                    f"{where}: rsp_scalars must name some of "
+                    f"{list(_RSP_MID_SCALARS)}, got {list(mask.rsp_scalars)}"
+                )
+            if mask.rsp_when not in _RSP_WHEN:
+                raise ValueError(
+                    f"{where}: rsp_when must be one of "
+                    f"{sorted(_RSP_WHEN)}, got {mask.rsp_when!r}"
+                )
         elif mask.record_words < 1 or not 1 <= mask.word <= mask.record_words:
             raise ValueError(
                 f"{where}: word {mask.word} outside records of "
@@ -286,6 +367,29 @@ def _photo_word_ranges(
     return 5, ranges
 
 
+def _find_rsp_record(
+    data: bytes, recs: list[tuple[int, int]], species: int
+) -> tuple[int, int, int] | None:
+    """Locate the RSP payload record after its ``NZN`` record.
+
+    Returns ``(rec_index, head_bytes, n)`` where ``n = NZN + 1``, or ``None``
+    when no matching RSP record exists (`star/private/rsp_def.f90:365-394`).
+    """
+    head = species * _WORD_BYTES + _RSP_HEAD_BYTES
+    arrays = _RSP_FACE_ARRAYS + _RSP_WORK_ARRAYS
+    for i in range(6, len(recs)):
+        if recs[i - 1][1] != 4:
+            continue
+        (nzn,) = struct.unpack_from("<i", data, recs[i - 1][0])
+        n = nzn + 1
+        if nzn < 1 or recs[i][1] != head + arrays * n * _WORD_BYTES + (
+            _RSP_MID_BYTES
+        ):
+            continue
+        return i, head, n
+    return None
+
+
 def _rsp_ghost_ranges(
     data: bytes, recs: list[tuple[int, int]]
 ) -> tuple[int, list[tuple[int, int]]] | None:
@@ -304,23 +408,53 @@ def _rsp_ghost_ranges(
         return None
     if hdr["rsp_flag"] == 0:
         return 0, []
-    head = hdr["species"] * _WORD_BYTES + _RSP_HEAD_BYTES
-    for i in range(6, len(recs)):
-        if recs[i - 1][1] != 4:
-            continue
-        (nzn,) = struct.unpack_from("<i", data, recs[i - 1][0])
-        n = nzn + 1
-        arrays = _RSP_FACE_ARRAYS + _RSP_WORK_ARRAYS
-        if nzn < 1 or recs[i][1] != head + arrays * n * _WORD_BYTES + (
-            _RSP_MID_BYTES
-        ):
-            continue
-        work0 = head + _RSP_FACE_ARRAYS * n * _WORD_BYTES + _RSP_MID_BYTES
-        starts = [head + j * n * _WORD_BYTES for j in range(_RSP_FACE_ARRAYS)]
-        starts += [work0 + j * n * _WORD_BYTES for j in range(_RSP_WORK_ARRAYS)]
-        ghost = (n - 1) * _WORD_BYTES
-        return i, [(a + ghost, a + ghost + _WORD_BYTES) for a in starts]
-    return None
+    found = _find_rsp_record(data, recs, hdr["species"])
+    if found is None:
+        return None
+    rec_idx, head, n = found
+    work0 = head + _RSP_FACE_ARRAYS * n * _WORD_BYTES + _RSP_MID_BYTES
+    starts = [head + j * n * _WORD_BYTES for j in range(_RSP_FACE_ARRAYS)]
+    starts += [work0 + j * n * _WORD_BYTES for j in range(_RSP_WORK_ARRAYS)]
+    ghost = (n - 1) * _WORD_BYTES
+    return rec_idx, [(a + ghost, a + ghost + _WORD_BYTES) for a in starts]
+
+
+def _rsp_scalar_ranges(
+    data: bytes,
+    recs: list[tuple[int, int]],
+    scalars: Sequence[str],
+    when: str,
+) -> tuple[int, list[tuple[int, int]]] | None:
+    """Locate named middle-block scalars of the RSP record.
+
+    Returns ``(rec_idx, ranges)``, ``(0, [])`` when ``RSP_flag`` is off,
+    ``(rec_idx, [])`` when ``when`` does not hold (for ``loaded_model``,
+    ``PERIODLIN`` is not the ``-finit-real=snan`` signalling NaN), or ``None``
+    when ``data`` is not a version-17 star photo with an RSP record.
+    """
+    hdr = _photo_header(data, recs)
+    if hdr is None:
+        return None
+    if hdr["rsp_flag"] == 0:
+        return 0, []
+    found = _find_rsp_record(data, recs, hdr["species"])
+    if found is None:
+        return None
+    rec_idx, head, n = found
+    mid0 = head + _RSP_FACE_ARRAYS * n * _WORD_BYTES
+    if when == "loaded_model":
+        plin_off = (
+            recs[rec_idx][0]
+            + mid0
+            + _RSP_MID_SCALARS.index("PERIODLIN") * _WORD_BYTES
+        )
+        if data[plin_off : plin_off + _WORD_BYTES] != _SNAN_BYTES:
+            return rec_idx, []
+    ranges = []
+    for name in scalars:
+        lo = mid0 + _RSP_MID_SCALARS.index(name) * _WORD_BYTES
+        ranges.append((lo, lo + _WORD_BYTES))
+    return rec_idx, ranges
 
 
 def equal_under_masks(
@@ -361,6 +495,10 @@ def equal_under_masks(
             )
         elif mask.layout == _RSP_GHOST:
             loc = _rsp_ghost_ranges(ref_bytes, ref_recs)
+        elif mask.layout == _RSP_SCALARS:
+            loc = _rsp_scalar_ranges(
+                ref_bytes, ref_recs, mask.rsp_scalars, mask.rsp_when
+            )
         else:
             continue
         if loc is not None:
@@ -369,7 +507,7 @@ def equal_under_masks(
         ref_rec = bytearray(ref_bytes[start : start + length])
         run_rec = bytearray(run_bytes[start : start + length])
         for mask in active:
-            if mask.layout in (_STAR_PHOTO, _RSP_GHOST):
+            if mask.layout in (_STAR_PHOTO, _RSP_GHOST, _RSP_SCALARS):
                 if mask.mask_id not in photo_ranges:
                     continue
                 rec_idx, ranges = photo_ranges[mask.mask_id]

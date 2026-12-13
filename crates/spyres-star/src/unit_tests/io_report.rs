@@ -877,3 +877,79 @@ fn test_star_log_formats_match_gfortran_for_every_oracle_row() {
     }
     assert_eq!((nd, ni, na), (46, 7, 6), "every oracle row consumed");
 }
+
+/// `profile.f90:541` (`center_eta = s% center_degeneracy`) and
+/// `profile_getval.f90:981-984` (`v_div_csound = s% v_div_csound(k)`) read
+/// the values stored by the last `do_report` (`report.f90:177, 316`), so a
+/// subsequent `set_vars` without a new `do_report` (as in
+/// `profile_starting_model`, `run_star_support.f90:482-486`) updates `eta`
+/// and `csound` while leaving `center_eta` and `v_div_csound` at the
+/// `do_report` snapshot (`#1727`).
+#[test]
+fn test_profile_reads_do_report_center_eta_and_v_div_csound_across_set_vars() {
+    use crate::io::log_reader::read_mesa_log_str;
+    use crate::io::profile::{
+        format_star_profile_text, parse_star_profile_columns,
+    };
+
+    let mut model = crate::init::zams::load_zams_model(
+        StarControls {
+            zbase: 0.02,
+            v_flag: true,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams");
+    model.v = vec![1.0e5; model.nz];
+    crate::init::load_model::finish_load_model(
+        &mut model,
+        &mut crate::inlist::runner::DefaultStarExtras,
+    )
+    .expect("finish_load_model");
+
+    let reported_eta = model.aux.center_degeneracy;
+    let reported_vdc0 = model.aux.v_div_csound[0];
+    assert_eq!(
+        reported_eta.to_bits(),
+        center_value(&model, &model.eta).expect("eta").to_bits()
+    );
+    assert_eq!(
+        reported_vdc0.to_bits(),
+        (model.v[0] / csound_face_at(&model, 0)).to_bits()
+    );
+
+    // Mutate `eta` and `csound` as a post-`do_report` `star_set_vars` would,
+    // without calling `do_report` again.
+    let updated_eta = model.eta[model.nz - 1] + 0.25;
+    let updated_cs0 = model.csound[0] * 1.1;
+    for e in &mut model.eta {
+        *e += 0.25;
+    }
+    model.csound[0] = updated_cs0;
+
+    let specs = parse_star_profile_columns(
+        "zone\ncsound\neta\nv_div_csound\n",
+        None,
+    )
+    .expect("specs");
+    let tbl = read_mesa_log_str(&format_star_profile_text(&model, &specs))
+        .expect("parse profile");
+    let got_center_eta = match tbl
+        .header
+        .iter()
+        .find(|(k, _)| k == "center_eta")
+        .map(|(_, v)| v)
+    {
+        Some(crate::io::log_reader::MesaHeaderValue::Float(v)) => *v,
+        other => panic!("unexpected center_eta header: {other:?}"),
+    };
+    let got_vdc0 = tbl.column("v_div_csound").expect("v_div_csound")[0];
+    let got_cs0 = tbl.column("csound").expect("csound")[0];
+    let got_eta_c = tbl.column("eta").expect("eta")[model.nz - 1];
+
+    assert!((got_center_eta - reported_eta).abs() <= 1.0e-14);
+    assert!((got_vdc0 - reported_vdc0).abs() <= 1.0e-14 * reported_vdc0.abs());
+    assert!((got_cs0 - updated_cs0).abs() <= 1.0e-14 * updated_cs0.abs());
+    assert!((got_eta_c - updated_eta).abs() <= 1.0e-14);
+}

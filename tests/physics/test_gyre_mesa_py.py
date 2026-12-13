@@ -288,12 +288,21 @@ def test_rsp_gyre_live_other_rsp_linear_analysis_and_velocities(
     assert res["v_center"] == 0.0
     assert captured["mode_idx"] == 1
     assert res["rsp_period"] / 86400.0 == pytest.approx(2.8153, rel=1.0e-3)
-    assert [p / 86400.0 for p in res["lina_periods"]] == pytest.approx(
+    # `rsp_set_gyre_linear_analysis` never writes `s% rsp_LINA_periods` or
+    # `s% rsp_LINA_growth_rates`
+    # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:176-191`; #1727).
+    assert "lina_periods" not in res
+    assert "lina_growth_rates" not in res
+    gyre_check = _rust.GyreMesa(str(rsp_dir / "gyre.in"))
+    gyre_check.set_mesa_constants("mesa")
+    gyre_check.set_model(captured["handle"], False, False, False)
+    modes_check = gyre_check.get_modes_full(0)[:3]
+    assert [1.0 / (m.freq[0] * 86400.0) for m in modes_check] == pytest.approx(
         [3.9579, 2.8153, 2.1533], rel=1.0e-3
     )
-    assert res["lina_growth_rates"] == pytest.approx(
-        [0.02176, 0.1043, 0.05522], rel=1.0e-2
-    )
+    assert [
+        4.0 * math.pi * m.freq[1] / m.freq[0] for m in modes_check
+    ] == pytest.approx([0.02176, 0.1043, 0.05522], rel=1.0e-2)
 
     # `star_write_pulse_data` and `process_mode_` write `gyre.data` and
     # `eigfunc.<n_pg>.dat` for the first three modes into the run directory
