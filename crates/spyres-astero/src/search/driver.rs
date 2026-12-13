@@ -197,7 +197,8 @@ pub trait AsteroCaseHooks {
         Ok(Vec::new())
     }
 
-    /// Optional extra profile header items matching [`StarExtras`].
+    /// Optional extra profile header items matching
+    /// [`spyres_star::inlist::runner::StarExtras`].
     ///
     /// # Errors
     /// Returns [`StarError`] when header generation fails.
