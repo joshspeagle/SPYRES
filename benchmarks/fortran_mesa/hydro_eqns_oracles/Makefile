@@ -54,10 +54,11 @@ SDK_LIBS := $(shell mesasdk_crmath_link) $(shell mesasdk_crlibm_link) $(shell me
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 endif
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_hydro_eqns_oracles
-OUT ?= mesa_26_4_1_hydro_eqns_oracles.tsv
-
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_hydro_eqns_oracles.tsv
 .PHONY: all generate run clean
 
 all: $(BIN)
@@ -67,6 +68,7 @@ $(BIN): gen_hydro_eqns_oracles.f90
 	$(FC) $(FFLAGS) $(MESA_INCS) -J$(BUILD_DIR) gen_hydro_eqns_oracles.f90 $(MESA_STAR_LIBS) $(SDK_LIBS) -o $@
 
 generate: $(BIN)
+	@mkdir -p "$(dir $(abspath $(OUT)))"
 	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MESA_DIR="$(MESA_DIR)" MESASDK_VERSION_STR="$(SDK_VER)" ORACLE_FFLAGS="$(FFLAGS)" $(BIN) "$(OUT)"
 
 run: generate

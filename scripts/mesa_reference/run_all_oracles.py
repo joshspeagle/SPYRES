@@ -14,7 +14,6 @@ import dataclasses
 import json
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -269,6 +268,108 @@ def filter_suites(
     return selected, []
 
 
+def _is_within(path: pathlib.Path, parent: pathlib.Path) -> bool:
+    """Return True if resolved ``path`` is equal to or inside ``parent``."""
+    return path.resolve().is_relative_to(parent.resolve())
+
+
+def _sanitize_report_path(
+    path: pathlib.Path | None,
+    *,
+    repo_root: pathlib.Path,
+    label: str,
+) -> str:
+    """Return repo-relative POSIX path or redacted ``<label>`` placeholder."""
+    if path is None:
+        return ""
+    resolved = path.resolve()
+    try:
+        return resolved.relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        return f"<{label}>"
+
+
+def _redact_paths_in_text(
+    text: str,
+    *,
+    replacements: Sequence[tuple[str, str]],
+) -> str:
+    """Replace absolute local filesystem prefixes with placeholder tokens."""
+    out = text
+    for raw, token in sorted(
+        replacements, key=lambda pair: len(pair[0]), reverse=True
+    ):
+        if raw:
+            out = out.replace(raw, token)
+    return out
+
+
+def _git_status_porcelain(repo_root: pathlib.Path) -> tuple[bool, list[str]]:
+    """Return ``(is_git_repo, dirty_status_lines)`` for ``repo_root``."""
+    if not (repo_root / ".git").exists():
+        return False, []
+    proc = subprocess.run(
+        ["git", "-C", str(repo_root), "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return False, []
+    dirty = [line for line in proc.stdout.splitlines() if line]
+    return True, dirty
+
+
+def validate_overwrite_policy(
+    *,
+    repo_root: pathlib.Path,
+    scratch_dir: pathlib.Path,
+    out_dir: pathlib.Path | None,
+    allow_overwrite: bool,
+) -> tuple[bool, set[str]]:
+    """Enforce scratch isolation unless ``--allow-overwrite`` + clean git.
+
+    Returns:
+        ``(is_git_repo, dirty_lines_baseline)`` for runtime clean-tree checks.
+
+    Raises:
+        ValueError: If scratch/output paths write into ``repo_root`` without
+            ``allow_overwrite``, or ``allow_overwrite`` is requested on a dirty
+            or non-git working tree.
+    """
+    is_git_repo, dirty_lines = _git_status_porcelain(repo_root)
+    if allow_overwrite:
+        if not is_git_repo:
+            raise ValueError(
+                "--allow-overwrite requires a git repository with a clean "
+                "working tree; no .git directory found under --repo-root."
+            )
+        if dirty_lines:
+            sample = ", ".join(dirty_lines[:5])
+            raise ValueError(
+                "--allow-overwrite refused on dirty git working tree; "
+                f"commit or stash changes first ({sample})."
+            )
+        return is_git_repo, set()
+
+    if out_dir is None:
+        raise ValueError(
+            "Scratch-isolated runs require a non-repo --out-dir unless "
+            "--allow-overwrite is explicitly set on a clean git tree."
+        )
+    if _is_within(scratch_dir, repo_root):
+        raise ValueError(
+            "Refusing --scratch-dir inside repository root without "
+            "--allow-overwrite."
+        )
+    if _is_within(out_dir, repo_root):
+        raise ValueError(
+            "Refusing --out-dir inside repository root without "
+            "--allow-overwrite."
+        )
+    return is_git_repo, set(dirty_lines)
+
+
 def _build_suite_env(
     *,
     base_env: dict[str, str],
@@ -276,18 +377,27 @@ def _build_suite_env(
     mesa_dir: pathlib.Path,
     mesasdk_root: pathlib.Path,
     suite_scratch: pathlib.Path,
-    out_dir: pathlib.Path,
+    suite_out_dir: pathlib.Path | None,
     mesa_release: str,
     sdk_version: str,
+    allow_overwrite: bool,
 ) -> dict[str, str]:
     """Construct an isolated environment dictionary for one oracle suite."""
     env = dict(base_env)
+    suite_build = suite_scratch / "build"
     env["MESA_DIR"] = str(mesa_dir)
     env["MESASDK_ROOT"] = str(mesasdk_root)
     env["SCRATCH_DIR"] = str(suite_scratch)
-    env["OUT_DIR"] = str(out_dir)
+    env["BUILD_DIR"] = str(suite_build)
+    env["BUILD"] = str(suite_build)
     env["MESA_RELEASE"] = mesa_release
+    env["RELEASE_SLUG"] = mesa_release.replace(".", "_")
     env["MESA_SDK_VERSION"] = sdk_version
+    env["ALLOW_OVERWRITE"] = "1" if allow_overwrite else "0"
+    if suite_out_dir is not None:
+        env["OUT_DIR"] = str(suite_out_dir)
+    else:
+        env.pop("OUT_DIR", None)
     env.setdefault("OMP_NUM_THREADS", "1")
     env.setdefault("OPENBLAS_NUM_THREADS", "1")
     sdk_bin = mesasdk_root / "bin"
@@ -306,13 +416,61 @@ def _has_mesa_tree(mesa_dir: pathlib.Path) -> bool:
     ).is_file()
 
 
-def _has_sdk(mesasdk_root: pathlib.Path) -> bool:
-    """Return True if MESA SDK directory or ``gfortran`` binary is usable."""
-    if (mesasdk_root / "bin" / "gfortran").is_file():
-        return True
-    if mesasdk_root.is_dir() and (mesasdk_root / "bin").is_dir():
-        return True
-    return shutil.which("gfortran") is not None
+def _validate_pinned_sdk(
+    mesasdk_root: pathlib.Path,
+    expected_sdk_version: str,
+) -> tuple[bool, str]:
+    """Verify ``mesasdk_root`` provides the exact pinned MESA SDK version."""
+    gfortran = mesasdk_root / "bin" / "gfortran"
+    init_sh = mesasdk_root / "bin" / "mesasdk_init.sh"
+    ver_bin = mesasdk_root / "bin" / "mesasdk_version"
+    if not gfortran.is_file():
+        return False, "MESASDK_ROOT missing bin/gfortran: <mesasdk_root>"
+    if not init_sh.is_file():
+        return (
+            False,
+            "MESASDK_ROOT missing bin/mesasdk_init.sh: <mesasdk_root>",
+        )
+    if not ver_bin.is_file():
+        return (
+            False,
+            "MESASDK_ROOT missing bin/mesasdk_version: <mesasdk_root>",
+        )
+    ver_env = dict(os.environ)
+    ver_env["MESASDK_ROOT"] = str(mesasdk_root)
+    proc = subprocess.run(
+        ["bash", "-c", '"$MESASDK_ROOT/bin/mesasdk_version"'],
+        env=ver_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return (
+            False,
+            f"MESASDK_ROOT bin/mesasdk_version exited {proc.returncode}",
+        )
+    actual = proc.stdout.strip()
+    if actual != expected_sdk_version:
+        return (
+            False,
+            f"MESASDK_ROOT version mismatch: found {actual!r}, expected "
+            f"{expected_sdk_version!r}",
+        )
+    return True, ""
+
+
+def _build_bash_command(cmd: str, *, requires_sdk: bool) -> str:
+    """Construct non-login ``bash -c`` command script for one suite step."""
+    if requires_sdk:
+        return (
+            "set -eo pipefail\n"
+            "set +u\n"
+            'source "$MESASDK_ROOT/bin/mesasdk_init.sh"\n'
+            "set -u\n"
+            f"{cmd}"
+        )
+    return f"set -euo pipefail\n{cmd}"
 
 
 def run_suites(
@@ -322,10 +480,11 @@ def run_suites(
     mesa_dir: pathlib.Path,
     mesasdk_root: pathlib.Path,
     scratch_dir: pathlib.Path,
-    out_dir: pathlib.Path,
+    out_dir: pathlib.Path | None,
     mesa_release: str,
     sdk_version: str,
     bundle_tag: str,
+    allow_overwrite: bool = False,
     explicit_suite_filter: bool = False,
     include_non_batch: bool = False,
     dry_run: bool = False,
@@ -339,18 +498,38 @@ def run_suites(
         mesa_dir: Target MESA installation directory.
         mesasdk_root: Target MESA SDK installation directory.
         scratch_dir: Scratch directory for suite builds and temporary outputs.
-        out_dir: Output root exported as ``OUT_DIR``.
+        out_dir: Output root exported as per-suite ``OUT_DIR``, or ``None``
+            when ``allow_overwrite=True`` writes to committed paths.
         mesa_release: Canonical or overridden MESA release string.
         sdk_version: Canonical or overridden MESA SDK version string.
         bundle_tag: Canonical or overridden SPYRES data release tag.
+        allow_overwrite: Permit writing into committed repo paths (only
+            allowed on a clean git working tree).
         explicit_suite_filter: True when ``--suite`` was passed explicitly.
         include_non_batch: True to include non-batch suites automatically.
         dry_run: True to log commands without executing subprocesses.
         fail_fast: True to abort immediately after first failing suite.
 
     Returns:
-        Structured execution report dict.
+        Structured execution report dict with redacted local paths.
     """
+    is_git_repo, dirty_baseline = validate_overwrite_policy(
+        repo_root=repo_root,
+        scratch_dir=scratch_dir,
+        out_dir=out_dir,
+        allow_overwrite=allow_overwrite,
+    )
+    redactions: list[tuple[str, str]] = [
+        (str(out_dir.resolve()), "<out_dir>")
+        if out_dir is not None
+        else ("", ""),
+        (str(scratch_dir.resolve()), "<scratch_dir>"),
+        (str(mesa_dir.resolve()), "<mesa_dir>"),
+        (str(mesasdk_root.resolve()), "<mesasdk_root>"),
+        (str(repo_root.resolve()), "<repo_root>"),
+        (str(pathlib.Path.home().resolve()), "$HOME"),
+    ]
+
     results: list[dict[str, Any]] = []
     counts: dict[str, int] = {
         "total": len(suites),
@@ -363,6 +542,7 @@ def run_suites(
 
     for suite in suites:
         suite_scratch = scratch_dir / suite.id
+        suite_out = out_dir / suite.id if out_dir is not None else None
         suite_cwd = (repo_root / suite.workdir).resolve()
         should_skip = not suite.runnable_in_batch and not (
             include_non_batch or explicit_suite_filter
@@ -410,8 +590,21 @@ def run_suites(
                     "kind": suite.kind,
                     "modules": list(suite.modules),
                     "workdir": suite.workdir,
-                    "cwd": str(suite_cwd),
-                    "scratch_dir": str(suite_scratch),
+                    "cwd": suite.workdir,
+                    "scratch_dir": _sanitize_report_path(
+                        suite_scratch,
+                        repo_root=repo_root,
+                        label=f"scratch_dir/{suite.id}",
+                    ),
+                    "out_dir": (
+                        _sanitize_report_path(
+                            suite_out,
+                            repo_root=repo_root,
+                            label=f"out_dir/{suite.id}",
+                        )
+                        if suite_out is not None
+                        else "<committed_suite_dir>"
+                    ),
                     "status": "dry_run",
                     "commands": list(suite.commands),
                     "wall_seconds": 0.0,
@@ -432,7 +625,7 @@ def run_suites(
                     "modules": list(suite.modules),
                     "workdir": suite.workdir,
                     "status": "failed",
-                    "reason": f"MESA_DIR missing valid tree: {mesa_dir}",
+                    "reason": "MESA_DIR missing valid tree: <mesa_dir>",
                     "commands": list(suite.commands),
                     "wall_seconds": 0.0,
                 }
@@ -445,41 +638,43 @@ def run_suites(
                 break
             continue
 
-        if suite.requires_sdk and not _has_sdk(mesasdk_root):
-            counts["failed"] += 1
-            results.append(
-                {
-                    "id": suite.id,
-                    "kind": suite.kind,
-                    "modules": list(suite.modules),
-                    "workdir": suite.workdir,
-                    "status": "failed",
-                    "reason": (
-                        f"MESASDK_ROOT missing gfortran: {mesasdk_root}"
-                    ),
-                    "commands": list(suite.commands),
-                    "wall_seconds": 0.0,
-                }
-            )
-            print(
-                f"[FAIL] {suite.id}: MESASDK_ROOT missing ({mesasdk_root})",
-                file=sys.stderr,
-            )
-            if fail_fast:
-                break
-            continue
+        if suite.requires_sdk:
+            sdk_ok, sdk_reason = _validate_pinned_sdk(mesasdk_root, sdk_version)
+            if not sdk_ok:
+                counts["failed"] += 1
+                results.append(
+                    {
+                        "id": suite.id,
+                        "kind": suite.kind,
+                        "modules": list(suite.modules),
+                        "workdir": suite.workdir,
+                        "status": "failed",
+                        "reason": sdk_reason,
+                        "commands": list(suite.commands),
+                        "wall_seconds": 0.0,
+                    }
+                )
+                print(
+                    f"[FAIL] {suite.id}: {sdk_reason} ({mesasdk_root})",
+                    file=sys.stderr,
+                )
+                if fail_fast:
+                    break
+                continue
 
-        suite_scratch.mkdir(parents=True, exist_ok=True)
-        out_dir.mkdir(parents=True, exist_ok=True)
+        (suite_scratch / "build").mkdir(parents=True, exist_ok=True)
+        if suite_out is not None:
+            suite_out.mkdir(parents=True, exist_ok=True)
         suite_env = _build_suite_env(
             base_env=base_env,
             suite=suite,
             mesa_dir=mesa_dir,
             mesasdk_root=mesasdk_root,
             suite_scratch=suite_scratch,
-            out_dir=out_dir,
+            suite_out_dir=suite_out,
             mesa_release=mesa_release,
             sdk_version=sdk_version,
+            allow_overwrite=allow_overwrite,
         )
 
         t0 = time.monotonic()
@@ -488,8 +683,11 @@ def run_suites(
         stderr_tail = ""
         stdout_tail = ""
         for cmd in suite.commands:
+            bash_script = _build_bash_command(
+                cmd, requires_sdk=suite.requires_sdk
+            )
             proc = subprocess.run(
-                ["bash", "-lc", f"set -euo pipefail\n{cmd}"],
+                ["bash", "-c", bash_script],
                 cwd=str(suite_cwd),
                 env=suite_env,
                 capture_output=True,
@@ -504,7 +702,17 @@ def run_suites(
                 break
         wall_s = round(time.monotonic() - t0, 3)
 
-        if failed_cmd is None:
+        dirty_after_err = ""
+        if failed_cmd is None and not allow_overwrite and is_git_repo:
+            _, dirty_after = _git_status_porcelain(repo_root)
+            new_dirty = sorted(set(dirty_after) - dirty_baseline)
+            if new_dirty:
+                dirty_after_err = (
+                    "Suite modified repository files without "
+                    f"--allow-overwrite: {', '.join(new_dirty[:5])}"
+                )
+
+        if failed_cmd is None and not dirty_after_err:
             counts["passed"] += 1
             results.append(
                 {
@@ -519,6 +727,25 @@ def run_suites(
                 }
             )
             print(f"[PASS] {suite.id} ({wall_s:.2f}s)")
+        elif dirty_after_err:
+            counts["failed"] += 1
+            results.append(
+                {
+                    "id": suite.id,
+                    "kind": suite.kind,
+                    "modules": list(suite.modules),
+                    "workdir": suite.workdir,
+                    "status": "failed",
+                    "reason": _redact_paths_in_text(
+                        dirty_after_err, replacements=redactions
+                    ),
+                    "commands": list(suite.commands),
+                    "wall_seconds": wall_s,
+                }
+            )
+            print(f"[FAIL] {suite.id}: {dirty_after_err}", file=sys.stderr)
+            if fail_fast:
+                break
         else:
             counts["failed"] += 1
             results.append(
@@ -529,9 +756,15 @@ def run_suites(
                     "workdir": suite.workdir,
                     "status": "failed",
                     "returncode": rc,
-                    "failed_command": failed_cmd,
-                    "stdout_tail": stdout_tail,
-                    "stderr_tail": stderr_tail,
+                    "failed_command": _redact_paths_in_text(
+                        failed_cmd or "", replacements=redactions
+                    ),
+                    "stdout_tail": _redact_paths_in_text(
+                        stdout_tail, replacements=redactions
+                    ),
+                    "stderr_tail": _redact_paths_in_text(
+                        stderr_tail, replacements=redactions
+                    ),
                     "commands": list(suite.commands),
                     "wall_seconds": wall_s,
                 }
@@ -550,8 +783,21 @@ def run_suites(
             "sdk_version": sdk_version,
             "bundle_tag": bundle_tag,
         },
-        "mesa_dir": str(mesa_dir),
-        "mesasdk_root": str(mesasdk_root),
+        "mesa_dir": _sanitize_report_path(
+            mesa_dir, repo_root=repo_root, label="mesa_dir"
+        ),
+        "mesasdk_root": _sanitize_report_path(
+            mesasdk_root, repo_root=repo_root, label="mesasdk_root"
+        ),
+        "scratch_dir": _sanitize_report_path(
+            scratch_dir, repo_root=repo_root, label="scratch_dir"
+        ),
+        "out_dir": (
+            _sanitize_report_path(out_dir, repo_root=repo_root, label="out_dir")
+            if out_dir is not None
+            else "<committed_suite_dirs>"
+        ),
+        "allow_overwrite": allow_overwrite,
         "dry_run": dry_run,
         "counts": counts,
         "results": results,
@@ -603,7 +849,18 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--out-dir",
         type=pathlib.Path,
         default=None,
-        help="Bundle capture OUT_DIR (default: <scratch-dir>/out).",
+        help=(
+            "Per-suite scratch output root (default: <scratch-dir>/out; "
+            "omitted with --allow-overwrite to update committed outputs)."
+        ),
+    )
+    parser.add_argument(
+        "--allow-overwrite",
+        action="store_true",
+        help=(
+            "Allow writing regenerated oracles into committed repository "
+            "files (refused unless the git working tree is clean)."
+        ),
     )
     parser.add_argument(
         "--suite",
@@ -681,7 +938,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 0
 
-    cfg = _release_config.config_from_args(args)
+    try:
+        cfg = _release_config.config_from_args(args)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     mesa_dir = (
         args.mesa_dir.resolve()
         if args.mesa_dir is not None
@@ -743,26 +1004,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         scratch_dir = pathlib.Path(temp_scratch.name).resolve()
 
     try:
-        out_dir = (
-            args.out_dir.resolve()
-            if args.out_dir is not None
-            else scratch_dir / "out"
-        )
+        run_out_dir: pathlib.Path | None
+        if args.allow_overwrite and args.out_dir is None:
+            run_out_dir = None
+        elif args.out_dir is not None:
+            run_out_dir = args.out_dir.resolve()
+        else:
+            run_out_dir = scratch_dir / "out"
         report = run_suites(
             suites=selected,
             repo_root=repo_root,
             mesa_dir=mesa_dir,
             mesasdk_root=mesasdk_root,
             scratch_dir=scratch_dir,
-            out_dir=out_dir,
+            out_dir=run_out_dir,
             mesa_release=cfg.mesa_release,
             sdk_version=cfg.upstream.sdk_version,
             bundle_tag=cfg.release.tag,
+            allow_overwrite=bool(args.allow_overwrite),
             explicit_suite_filter=bool(args.suite),
             include_non_batch=args.include_non_batch,
             dry_run=args.dry_run,
             fail_fast=args.fail_fast,
         )
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     finally:
         if temp_scratch is not None:
             temp_scratch.cleanup()

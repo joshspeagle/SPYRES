@@ -24,9 +24,11 @@ MESA_LIBS := $(MESA_DIR)/lib/libeos.a $(MESA_DIR)/lib/libinterp_2d.a \
 	$(shell mesasdk_crlibm_link) $(shell mesasdk_hdf5_link)
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_eos_r2_oracles
-OUT ?= mesa_26_4_1_eos_r2_oracles.tsv
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_eos_r2_oracles.tsv
 SCRATCH_MESA := $(BUILD_DIR)/mesa_root
 SCRATCH_CACHES := $(BUILD_DIR)/caches
 SCRATCH_IO := $(BUILD_DIR)/scratch_io

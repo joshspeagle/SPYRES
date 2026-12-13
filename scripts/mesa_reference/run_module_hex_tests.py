@@ -150,6 +150,12 @@ def extract_fp_compiler_flags(
     eff_root = root_dir if root_dir is not None else ROOT_DIR
     eff_sdk_ver = sdk_version or DEFAULT_CONFIG.sdk_short_version
     eff_compiler = compiler or DEFAULT_CONFIG.upstream.compiler
+    if eff_compiler.startswith("gfortran "):
+        compiler_exec_label = (
+            f"GNU Fortran GCC {eff_compiler.removeprefix('gfortran ')}"
+        )
+    else:
+        compiler_exec_label = eff_compiler
     p_ver = run_with_mesa_env(
         "gfortran.exec -v 2>&1 && echo '---OPT---' && "
         "gfortran.exec -Q --help=optimizers -O2 -ftree-vectorize "
@@ -260,7 +266,7 @@ def extract_fp_compiler_flags(
     return {
         "compiler_executable": (
             f"gfortran (MESA SDK {eff_sdk_ver} wrapper -> gfortran.exec, "
-            f"{eff_compiler})"
+            f"{compiler_exec_label})"
         ),
         "compiler_verbose_config": ver_part.strip(),
         "architecture_and_fma_policy": {
@@ -631,6 +637,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
 
     # Write concise human-readable Markdown summary of FP compiler flags
+    md_compiler = (
+        f"GNU Fortran (GCC) {cfg.upstream.compiler.removeprefix('gfortran ')}"
+        if cfg.upstream.compiler.startswith("gfortran ")
+        else cfg.upstream.compiler
+    )
     md_lines = [
         (
             f"# MESA {cfg.mesa_release} Floating-Point Compiler "
@@ -639,7 +650,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         "",
         (
             f"- **Compiler**: MESA SDK `x86_64-linux-{cfg.sdk_short_version}` "
-            f"`gfortran` (`{cfg.upstream.compiler}`)"
+            f"`gfortran` (`{md_compiler}`)"
         ),
         (
             "- **Target ISA & FP Unit**: `-march=x86-64 -mtune=generic "
@@ -705,7 +716,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     summary = {
         "mesa_release": cfg.mesa_release,
         "sdk_version": cfg.sdk_short_version,
-        "total_packages_in_install": len(selected_modules),
+        "total_packages_in_install": len(MODULES_IN_INSTALL_ORDER),
         "packages_with_test_dir": sum(1 for r in results if r["has_test_dir"]),
         "all_checks_passed": all(r["check_passed"] for r in results),
         "total_exact_values_captured": sum(

@@ -37,11 +37,11 @@ upstream_inputs = [
   "astero/test_suite/astero_adipls/redistrb.c.pruned.in",
 ]
 commands = [
-  "make srdist_oracle_driver MESA_DIR=\"${MESA_DIR}\" && mv srdist_oracle_driver \"${SCRATCH_DIR}/\"",
+  "make \"${SCRATCH_DIR}/srdist_oracle_driver\" SRDIST_OUT=\"${SCRATCH_DIR}/srdist_oracle_driver\" MESA_DIR=\"${MESA_DIR}\"",
   "mkdir -p \"${SCRATCH_DIR}/run\" && cd \"${SCRATCH_DIR}/run\" && C=\"${SPYRES_DATA_DIR:-$HOME/.cache/spyres/data}/mesa_adipls_captures/astero_adipls/a0tap\" && ../srdist_oracle_driver \"${MESA_DIR}/astero/test_suite/astero_adipls/redistrb.c.pruned.in\" \"$C\"/call_0000*.amdl.bin > out.txt",
-  "python srdist_oracle_refs.py --run \"${SCRATCH_DIR}/run\" --out ../srdist_redist",
-  "C=\"${SPYRES_DATA_DIR:-$HOME/.cache/spyres/data}/mesa_adipls_captures/astero_adipls/a0tap\" && for v in a b c d e f g h i j; do mkdir -p \"${SCRATCH_DIR}/run_$v\" && (cd \"${SCRATCH_DIR}/run_$v\" && ../srdist_oracle_driver \"$OLDPWD/../srdist_redist/variants/$v/redistrb.in\" \"$C\"/call_000001.amdl.bin \"$C\"/call_000005.amdl.bin \"$C\"/call_000009.amdl.bin > out.txt) && python srdist_oracle_refs.py --run \"${SCRATCH_DIR}/run_$v\" --out ../srdist_redist/variants/$v --models 1,5,9 --no-first-call-files; done",
-  "mkdir -p \"${SCRATCH_DIR}/param29\" && (cd \"${SCRATCH_DIR}/param29\" && SRDIST_PARAM_ISTDPR=29 ../srdist_oracle_driver \"${MESA_DIR}/astero/test_suite/astero_adipls/redistrb.c.pruned.in\" > stdout.txt) && mkdir -p ../srdist_redist/param_istdpr29 && cp \"${SCRATCH_DIR}/param29\"/stdout.txt \"${SCRATCH_DIR}/param29\"/fort.29 \"${SCRATCH_DIR}/param29\"/ttt.redistrb.out ../srdist_redist/param_istdpr29/",
+  "python srdist_oracle_refs.py --run \"${SCRATCH_DIR}/run\" --out \"${OUT_DIR:-../srdist_redist}\"",
+  "C=\"${SPYRES_DATA_DIR:-$HOME/.cache/spyres/data}/mesa_adipls_captures/astero_adipls/a0tap\" && for v in a b c d e f g h i j; do mkdir -p \"${SCRATCH_DIR}/run_$v\" && (cd \"${SCRATCH_DIR}/run_$v\" && ../srdist_oracle_driver \"$OLDPWD/../srdist_redist/variants/$v/redistrb.in\" \"$C\"/call_000001.amdl.bin \"$C\"/call_000005.amdl.bin \"$C\"/call_000009.amdl.bin > out.txt) && python srdist_oracle_refs.py --run \"${SCRATCH_DIR}/run_$v\" --out \"${OUT_DIR:-../srdist_redist}/variants/$v\" --models 1,5,9 --no-first-call-files; done",
+  "mkdir -p \"${SCRATCH_DIR}/param29\" && (cd \"${SCRATCH_DIR}/param29\" && SRDIST_PARAM_ISTDPR=29 ../srdist_oracle_driver \"${MESA_DIR}/astero/test_suite/astero_adipls/redistrb.c.pruned.in\" > stdout.txt) && mkdir -p \"${OUT_DIR:-../srdist_redist}/param_istdpr29\" && cp \"${SCRATCH_DIR}/param29\"/stdout.txt \"${SCRATCH_DIR}/param29\"/fort.29 \"${SCRATCH_DIR}/param29\"/ttt.redistrb.out \"${OUT_DIR:-../srdist_redist}/param_istdpr29/\"",
 ]
 outputs = [
   "benchmarks/fortran_mesa/srdist_redist/summary.tsv",

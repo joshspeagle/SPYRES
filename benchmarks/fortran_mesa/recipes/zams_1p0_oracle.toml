@@ -24,6 +24,6 @@ legacy_recipes = [
   "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_instrumented.py",
 ]
 commands = [
-  "python3 benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_instrumented.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\"",
+  "python3 benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_instrumented.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out-dir \"${OUT_DIR:-benchmarks/fortran_mesa/binary_rlof_fixture/instrumented}\" --release-slug \"${RELEASE_SLUG:-26_4_1}\"",
 ]
 outputs = ["benchmarks/fortran_mesa/zams_1p0_oracle/zams_model0_1p0Msun_26_4_1.tsv"]

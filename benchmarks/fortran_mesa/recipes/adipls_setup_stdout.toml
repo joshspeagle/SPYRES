@@ -30,8 +30,8 @@ upstream_inputs = [
 commands = [
   "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; awk '/^call adipls to read adipls.c.pruned.in$/{f=1;next} /^ back from 1st call on adipls$/{f=0} f' \"${SCRATCH_DIR}/plain1/$c/out.txt\" > \"${SCRATCH_DIR}/$c.setup.txt\"; done",
   "for c in example_astero fast_scan_grid fast_simplex surface_effects; do cmp \"${SCRATCH_DIR}/astero_adipls.setup.txt\" \"${SCRATCH_DIR}/$c.setup.txt\"; done",
-  "mkdir -p ../adipls_setup_stdout && cp \"${SCRATCH_DIR}/astero_adipls.setup.txt\" ../adipls_setup_stdout/parameter_call.txt",
-  "awk '/^call srdist to read redistrb.c.pruned.in$/{f=1;next} /^ back from 1st call on srdist$/{f=0} f' \"${SCRATCH_DIR}/plain1/astero_adipls/out.txt\" > ../adipls_setup_stdout/srdist_parameter_call.txt",
+  "mkdir -p \"${OUT_DIR:-../adipls_setup_stdout}\" && cp \"${SCRATCH_DIR}/astero_adipls.setup.txt\" \"${OUT_DIR:-../adipls_setup_stdout}/parameter_call.txt\"",
+  "mkdir -p \"${OUT_DIR:-../adipls_setup_stdout}\" && awk '/^call srdist to read redistrb.c.pruned.in$/{f=1;next} /^ back from 1st call on srdist$/{f=0} f' \"${SCRATCH_DIR}/plain1/astero_adipls/out.txt\" > \"${OUT_DIR:-../adipls_setup_stdout}/srdist_parameter_call.txt\"",
 ]
 outputs = [
   "benchmarks/fortran_mesa/adipls_setup_stdout/parameter_call.txt",

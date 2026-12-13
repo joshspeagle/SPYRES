@@ -10,6 +10,8 @@ FC := $(MESASDK_ROOT)/bin/gfortran
 endif
 FFLAGS ?= -O2 -ftree-vectorize -fno-range-check -fprotect-parens -fno-sign-zero -finit-real=snan -std=f2008 -ffree-line-length-none
 
+OUT_DIR ?= .
+OUT_ABS := $(abspath $(OUT_DIR))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_star_log_format_oracle
 
@@ -22,10 +24,11 @@ $(BIN): gen_star_log_format_oracle.f90
 	$(FC) $(FFLAGS) -J$(BUILD_DIR) $< -o $@
 
 run: $(BIN)
-	$(BIN) > expected.txt
+	@mkdir -p "$(OUT_ABS)"
+	$(BIN) > "$(OUT_ABS)/expected.txt"
 
 check: $(BIN)
-	$(BIN) | cmp - expected.txt
+	$(BIN) | cmp - "$(OUT_ABS)/expected.txt"
 
 clean:
 	rm -f $(BIN) $(BUILD_DIR)/*.mod

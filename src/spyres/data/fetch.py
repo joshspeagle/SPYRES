@@ -399,30 +399,86 @@ def load_release_metadata(
     return ReleaseMetadata(repo=str(rel["repo"]), tag=tag)
 
 
+_REQUIRED_UPSTREAM_PROVENANCE_FIELDS: tuple[str, ...] = (
+    "git_commit",
+    "release_date",
+    "zenodo_record",
+    "zenodo_doi",
+    "archive_md5",
+    "sdk_version",
+    "sdk_zenodo_record",
+    "compiler",
+    "math_backend",
+)
+
+
+def _match_upstream_entry(
+    raw: dict[str, Any],
+    want: str,
+) -> dict[str, Any] | None:
+    """Return matching manifest table for normalized release tag ``want``."""
+    candidates = [
+        raw["upstream_reference"],
+        *raw.get("upstream_releases", ()),
+    ]
+    for cand in candidates:
+        cand_tag = _normalize_release_tag(str(cand.get("git_tag", "")))
+        cand_ver = _normalize_release_tag(str(cand.get("version_number", "")))
+        if want in {cand_tag, cand_ver}:
+            return dict(cand)
+    return None
+
+
 def resolve_upstream_reference(
     manifest_path: pathlib.Path | None = None,
     *,
     mesa_release: str | None = None,
-    sdk_version: str | None = None,
+    name: str | None = None,
     version_number: str | None = None,
     git_tag: str | None = None,
     git_commit: str | None = None,
+    release_date: str | None = None,
+    zenodo_record: str | None = None,
+    zenodo_doi: str | None = None,
+    archive: str | None = None,
+    archive_md5: str | None = None,
+    sdk_version: str | None = None,
+    sdk_zenodo_record: str | None = None,
+    compiler: str | None = None,
+    math_backend: str | None = None,
 ) -> UpstreamReference:
-    """Resolve upstream MESA provenance from ``bundles.toml`` with overrides.
+    """Resolve upstream MESA provenance from ``bundles.toml`` or full fields.
 
-    Checks ``[[upstream_releases]]`` if present when ``mesa_release`` is given,
-    falling back to ``[upstream_reference]`` with explicit overrides applied.
+    Matches ``mesa_release`` (or an overridden ``git_tag`` /
+    ``version_number``) against ``[upstream_reference]`` and
+    ``[[upstream_releases]]``. Unlisted releases raise ``ValueError`` unless
+    every non-derivable provenance field required by :class:`UpstreamReference`
+    is explicitly provided; fields from ``[upstream_reference]`` are never
+    silently inherited across releases.
 
     Args:
         manifest_path: Optional path to a ``bundles.toml`` manifest.
-        mesa_release: Optional bare release override (for example ``26.4.1``).
-        sdk_version: Optional MESA SDK version override.
+        mesa_release: Optional bare release selector (for example ``26.4.1``).
+        name: Optional human-readable release name override.
         version_number: Optional ``data/version_number`` override.
         git_tag: Optional upstream git tag override.
         git_commit: Optional upstream git commit SHA override.
+        release_date: Optional upstream release date (``YYYY-MM-DD``).
+        zenodo_record: Optional upstream MESA Zenodo record ID.
+        zenodo_doi: Optional upstream MESA Zenodo DOI string.
+        archive: Optional upstream MESA archive filename.
+        archive_md5: Optional upstream MESA archive MD5 checksum.
+        sdk_version: Optional MESA SDK version override.
+        sdk_zenodo_record: Optional MESA SDK Zenodo record ID.
+        compiler: Optional Fortran compiler string.
+        math_backend: Optional math backend identifier.
 
     Returns:
         Resolved ``UpstreamReference`` record.
+
+    Raises:
+        ValueError: If an unlisted release lacks any required provenance field
+            or an empty release identifier is provided.
     """
     path = (
         manifest_path
@@ -430,37 +486,90 @@ def resolve_upstream_reference(
         else pathlib.Path(__file__).with_name("bundles.toml")
     ).resolve()
     raw = _read_bundles_toml(path)
+    explicit: dict[str, str | None] = {
+        "name": name,
+        "version_number": version_number,
+        "git_tag": git_tag,
+        "git_commit": git_commit,
+        "release_date": release_date,
+        "zenodo_record": zenodo_record,
+        "zenodo_doi": zenodo_doi,
+        "archive": archive,
+        "archive_md5": archive_md5,
+        "sdk_version": sdk_version,
+        "sdk_zenodo_record": sdk_zenodo_record,
+        "compiler": compiler,
+        "math_backend": math_backend,
+    }
+    updates = {
+        key: value for key, value in explicit.items() if value is not None
+    }
 
-    selected_raw: dict[str, Any] = raw["upstream_reference"]
-    if mesa_release is not None:
-        want = _normalize_release_tag(mesa_release)
-        for cand in raw.get("upstream_releases", ()):
-            cand_tag = _normalize_release_tag(str(cand.get("git_tag", "")))
-            cand_ver = _normalize_release_tag(
-                str(cand.get("version_number", ""))
-            )
-            if want in {cand_tag, cand_ver}:
-                selected_raw = cand
-                break
+    default_ref = raw["upstream_reference"]
+    default_tag = _normalize_release_tag(str(default_ref.get("git_tag", "")))
+    default_ver = _normalize_release_tag(
+        str(default_ref.get("version_number", ""))
+    )
+    selector: str | None = mesa_release
+    if selector is None and git_tag is not None:
+        if _normalize_release_tag(git_tag) not in {default_tag, default_ver}:
+            selector = git_tag
+    if selector is None and version_number is not None:
+        norm_ver = _normalize_release_tag(version_number)
+        if norm_ver not in {default_tag, default_ver}:
+            selector = version_number
 
-    base = _parse_upstream_reference(selected_raw)
-    updates: dict[str, str] = {}
-    if mesa_release is not None:
-        norm = _normalize_release_tag(mesa_release)
-        if norm != _normalize_release_tag(base.git_tag):
-            updates["name"] = f"MESA {norm}"
-            updates["git_tag"] = norm
-            updates["version_number"] = f"r{norm}"
-            updates["archive"] = f"mesa-{norm}.zip"
-    if version_number is not None:
-        updates["version_number"] = version_number
-    if git_tag is not None:
-        updates["git_tag"] = git_tag
-    if git_commit is not None:
-        updates["git_commit"] = git_commit
-    if sdk_version is not None:
-        updates["sdk_version"] = sdk_version
-    return dataclasses.replace(base, **updates) if updates else base
+    if selector is None:
+        base = _parse_upstream_reference(default_ref)
+        return dataclasses.replace(base, **updates) if updates else base
+
+    want = _normalize_release_tag(selector)
+    if not want:
+        raise ValueError("Requested MESA release identifier must not be empty.")
+    matched_raw = _match_upstream_entry(raw, want)
+    if matched_raw is not None:
+        base = _parse_upstream_reference(matched_raw)
+        return dataclasses.replace(base, **updates) if updates else base
+
+    missing = [
+        field
+        for field in _REQUIRED_UPSTREAM_PROVENANCE_FIELDS
+        if not (explicit[field] and explicit[field].strip())  # type: ignore[union-attr]
+    ]
+    if missing:
+        missing_str = ", ".join(missing)
+        raise ValueError(
+            f"Unknown MESA release {want!r} has no [upstream_reference] or "
+            f"[[upstream_releases]] entry in {path.name}; add an "
+            "[[upstream_releases]] entry or provide all required provenance "
+            f"fields explicitly (missing: {missing_str})."
+        )
+    assert git_commit is not None
+    assert release_date is not None
+    assert zenodo_record is not None
+    assert zenodo_doi is not None
+    assert archive_md5 is not None
+    assert sdk_version is not None
+    assert sdk_zenodo_record is not None
+    assert compiler is not None
+    assert math_backend is not None
+    return UpstreamReference(
+        name=name if name is not None else f"MESA {want}",
+        version_number=(
+            version_number if version_number is not None else f"r{want}"
+        ),
+        git_tag=git_tag if git_tag is not None else want,
+        git_commit=git_commit,
+        release_date=release_date,
+        zenodo_record=zenodo_record,
+        zenodo_doi=zenodo_doi,
+        archive=archive if archive is not None else f"mesa-{want}.zip",
+        archive_md5=archive_md5,
+        sdk_version=sdk_version,
+        sdk_zenodo_record=sdk_zenodo_record,
+        compiler=compiler,
+        math_backend=math_backend,
+    )
 
 
 def load_release_config(
@@ -469,9 +578,18 @@ def load_release_config(
     mesa_release: str | None = None,
     sdk_version: str | None = None,
     bundle_tag: str | None = None,
+    name: str | None = None,
     version_number: str | None = None,
     git_tag: str | None = None,
     git_commit: str | None = None,
+    release_date: str | None = None,
+    zenodo_record: str | None = None,
+    zenodo_doi: str | None = None,
+    archive: str | None = None,
+    archive_md5: str | None = None,
+    sdk_zenodo_record: str | None = None,
+    compiler: str | None = None,
+    math_backend: str | None = None,
 ) -> UpstreamReleaseConfig:
     """Load canonical upstream MESA and GitHub release config with overrides.
 
@@ -480,9 +598,18 @@ def load_release_config(
         mesa_release: Optional bare MESA release override.
         sdk_version: Optional MESA SDK version override.
         bundle_tag: Optional GitHub release bundle tag override.
+        name: Optional human-readable release name override.
         version_number: Optional MESA ``version_number`` override.
         git_tag: Optional upstream MESA git tag override.
         git_commit: Optional upstream MESA git commit SHA override.
+        release_date: Optional upstream release date (``YYYY-MM-DD``).
+        zenodo_record: Optional upstream MESA Zenodo record ID.
+        zenodo_doi: Optional upstream MESA Zenodo DOI string.
+        archive: Optional upstream MESA archive filename.
+        archive_md5: Optional upstream MESA archive MD5 checksum.
+        sdk_zenodo_record: Optional MESA SDK Zenodo record ID.
+        compiler: Optional Fortran compiler string.
+        math_backend: Optional math backend identifier.
 
     Returns:
         Combined ``UpstreamReleaseConfig`` instance.
@@ -490,10 +617,19 @@ def load_release_config(
     upstream = resolve_upstream_reference(
         manifest_path,
         mesa_release=mesa_release,
-        sdk_version=sdk_version,
+        name=name,
         version_number=version_number,
         git_tag=git_tag,
         git_commit=git_commit,
+        release_date=release_date,
+        zenodo_record=zenodo_record,
+        zenodo_doi=zenodo_doi,
+        archive=archive,
+        archive_md5=archive_md5,
+        sdk_version=sdk_version,
+        sdk_zenodo_record=sdk_zenodo_record,
+        compiler=compiler,
+        math_backend=math_backend,
     )
     release = load_release_metadata(manifest_path, bundle_tag=bundle_tag)
     return UpstreamReleaseConfig(upstream=upstream, release=release)

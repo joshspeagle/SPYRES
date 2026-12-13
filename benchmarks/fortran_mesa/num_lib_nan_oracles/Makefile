@@ -8,7 +8,10 @@
 # Writes nothing under MESA_DIR.
 
 MESA_DIR ?= $(HOME)/mesa-26.04.1
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD ?= build
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_num_lib_nan.hex
 include $(MESA_DIR)/utils/makefile_header
 
 DRIVER_FLAGS = $(FCbasic) $(FCopt) $(FCfree) -ffp-contract=off -I$(MESA_INCLUDE_DIR)
@@ -22,7 +25,8 @@ $(BUILD)/num_lib_nan_oracle: num_lib_nan_oracle.f90
 	$(FC) $(DRIVER_FLAGS) -J$(BUILD) -o $@ num_lib_nan_oracle.f90 $(LIBS)
 
 runs: $(BUILD)/num_lib_nan_oracle
-	(ulimit -f 40000; timeout 120 $(BUILD)/num_lib_nan_oracle mesa_26_4_1_num_lib_nan.hex $(MESA_DIR)/data/version_number)
+	mkdir -p "$(dir $(abspath $(OUT)))"
+	(ulimit -f 40000; timeout 120 $(BUILD)/num_lib_nan_oracle "$(abspath $(OUT))" $(MESA_DIR)/data/version_number)
 
 clean:
 	python3 -c "import pathlib, shutil; p = pathlib.Path('$(BUILD)'); shutil.rmtree(p) if p.exists() else None"

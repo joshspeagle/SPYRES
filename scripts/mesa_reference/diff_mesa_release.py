@@ -2,16 +2,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Diff a target MESA release tree against pinned SPYRES reference metadata.
 
-Compares an unpacked target MESA source tree (``--mesa-dir``) against:
+Compares a pristine unpacked target MESA release tree (``--mesa-dir``) against:
 1. ``benchmarks/dashboard/port_manifest/`` SHA-256 digests and line counts,
-   detecting modified, removed, and newly added upstream files.
+   detecting modified, removed, and newly added upstream files while excluding
+   build-generated artifacts (``*/make/*`` and installed ``public/`` copies).
 2. ``benchmarks/dashboard/routine_inventory.json`` using
    :mod:`spyres.testing.inventory._fortran_routines` to report added, removed,
    and modified Fortran routines in changed files without failing on SHA-256
    mismatches.
-3. Upstream ``defaults/*.defaults`` files compared against either an explicit
-   baseline MESA tree (``--base-mesa-dir``) or the committed MESA namelist key
-   inventory.
+3. Upstream ``defaults/*.defaults`` files compared against an explicit
+   baseline MESA tree (``--base-mesa-dir``) or the pinned cached
+   ``mesa_test_inputs`` directory (matching the baseline release) so both
+   key changes and default-value changes are detected. Key-only namelist
+   fallback is disabled unless ``--allow-namelist-keys`` is specified.
 
 Emits structured JSON (``--json-out``) and prioritized Markdown review reports
 (``--markdown-out``) ranked by affected ``spyres_files`` and mapped routines.
@@ -33,6 +36,7 @@ _SRC_DIR: str = str(REPO_ROOT / "src")
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
+from spyres.data import fetch  # noqa: E402
 from spyres.testing.inventory import (  # noqa: E402
     _fortran_routines,
     _port_parsers,
@@ -62,6 +66,110 @@ DEFAULTS_SECTION_MAP: dict[str, str | None] = {
 DEFAULT_NAMELIST_KEYS_REL = (
     "crates/spyres-schema/data/mesa_26_4_1_namelist_keys.txt"
 )
+
+_INSTALLED_BUILD_PUBLIC_RELPATHS: frozenset[str] = frozenset(
+    {
+        "gyre/public/gyre_mesa_m.f90",
+    }
+)
+
+
+def _is_build_generated_relpath(rel: str) -> bool:
+    """Return ``True`` for MESA build artifacts and installed public copies."""
+    parts = rel.split("/")
+    if len(parts) >= 2 and parts[1] == "make":
+        return True
+    return rel in _INSTALLED_BUILD_PUBLIC_RELPATHS
+
+
+def _sanitize_report_path(
+    path: pathlib.Path | None,
+    *,
+    repo_root: pathlib.Path,
+    label: str,
+) -> str:
+    """Return repo-relative POSIX path or redacted ``<label>`` placeholder."""
+    if path is None:
+        return ""
+    resolved = path.resolve()
+    try:
+        return resolved.relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        return f"<{label}>"
+
+
+def _validate_target_mesa_dir(mesa_dir: pathlib.Path) -> str:
+    """Validate target MESA tree and return its ``data/version_number``."""
+    if not mesa_dir.exists() or not mesa_dir.is_dir():
+        raise FileNotFoundError(
+            "Target MESA directory does not exist or is not a directory: "
+            f"{mesa_dir}"
+        )
+    ver_file = mesa_dir / "data" / "version_number"
+    version = (
+        ver_file.read_text(encoding="utf-8", errors="replace").strip()
+        if ver_file.is_file()
+        else ""
+    )
+    has_module = any(
+        (mesa_dir / mod).is_dir() for mod in _port_parsers.CORE_UPSTREAM_MODULES
+    )
+    if not version or not has_module:
+        raise ValueError(
+            "Target directory is not a valid MESA release tree (missing "
+            f"data/version_number or core module directories): {mesa_dir}"
+        )
+    return version
+
+
+def _validate_base_mesa_dir(base_mesa_dir: pathlib.Path) -> pathlib.Path:
+    """Validate explicit ``--base-mesa-dir`` root and return resolved path."""
+    if not base_mesa_dir.exists():
+        raise FileNotFoundError(
+            f"Baseline --base-mesa-dir does not exist: {base_mesa_dir}"
+        )
+    if not base_mesa_dir.is_dir():
+        raise NotADirectoryError(
+            f"Baseline --base-mesa-dir is not a directory: {base_mesa_dir}"
+        )
+    resolved = base_mesa_dir.resolve()
+    has_ver = (resolved / "data" / "version_number").is_file()
+    has_defaults = bool(_discover_defaults_relpaths(resolved))
+    if not (has_ver or has_defaults):
+        raise ValueError(
+            "Baseline --base-mesa-dir is not a valid MESA tree or "
+            f"mesa_test_inputs directory: {resolved}"
+        )
+    return resolved
+
+
+def _resolve_pinned_mesa_test_inputs(
+    *,
+    expected_version: str,
+    target_mesa_dir: pathlib.Path,
+    explicit_test_inputs_dir: pathlib.Path | None = None,
+) -> pathlib.Path | None:
+    """Locate pinned ``mesa_test_inputs`` cache matching ``expected_version``.
+
+    Avoids reading ``$MESA_DIR`` so setting ``MESA_DIR`` to a candidate new
+    release cannot silently mask defaults value changes.
+    """
+    cand = (
+        explicit_test_inputs_dir.resolve()
+        if explicit_test_inputs_dir is not None
+        else (fetch.resolve_data_dir().parent / "mesa_test_inputs").resolve()
+    )
+    if not cand.is_dir() or cand == target_mesa_dir:
+        return None
+    ver_file = cand / "data" / "version_number"
+    if not ver_file.is_file():
+        return None
+    ver = ver_file.read_text(encoding="utf-8", errors="replace").strip()
+    if ver != expected_version:
+        return None
+    if not _discover_defaults_relpaths(cand):
+        return None
+    return cand
 
 
 def _load_diff_mesa_defaults(repo_root: pathlib.Path) -> Any:
@@ -349,6 +457,9 @@ def _diff_defaults(
     repo_root: pathlib.Path,
     mesa_dir: pathlib.Path,
     base_mesa_dir: pathlib.Path | None,
+    baseline_mode: str,
+    baseline_source: str,
+    baseline_label: str,
     namelist_keys_path: pathlib.Path | None,
 ) -> dict[str, Any]:
     """Compare target MESA ``*.defaults`` keys and values against baseline.
@@ -356,49 +467,40 @@ def _diff_defaults(
     Args:
         repo_root: Repository root used for locating helper audit scripts.
         mesa_dir: Target MESA checkout root.
-        base_mesa_dir: Optional baseline MESA tree or ``mesa_test_inputs``.
-        namelist_keys_path: Optional fallback bare namelist-keys file path.
+        base_mesa_dir: Baseline MESA tree or ``mesa_test_inputs`` directory.
+        baseline_mode: Baseline mode identifier (``base_mesa_dir``,
+            ``pinned_mesa_test_inputs``, or ``namelist_keys_inventory``).
+        baseline_source: Human-readable baseline description for headers.
+        baseline_label: Sanitized repo-relative or redacted baseline path.
+        namelist_keys_path: Fallback bare namelist-keys file path when in
+            ``namelist_keys_inventory`` mode.
 
     Returns:
         Structured defaults diff report dict.
     """
     dmd = _load_diff_mesa_defaults(repo_root)
-    resolved_nml_path = namelist_keys_path
-    if resolved_nml_path is None:
-        candidate = repo_root / DEFAULT_NAMELIST_KEYS_REL
-        if candidate.is_file():
-            resolved_nml_path = candidate
-
-    if base_mesa_dir is not None and base_mesa_dir.is_dir():
-        baseline_mode = "base_mesa_dir"
-        baseline_path_str = str(base_mesa_dir)
+    if base_mesa_dir is not None:
         rel_files = sorted(
             set(DEFAULTS_SECTION_MAP)
             | _discover_defaults_relpaths(base_mesa_dir)
             | _discover_defaults_relpaths(mesa_dir)
         )
         nml_sections: dict[str, frozenset[str]] = {}
-    elif resolved_nml_path is not None and resolved_nml_path.is_file():
-        baseline_mode = "namelist_keys_inventory"
-        baseline_path_str = str(resolved_nml_path)
-        nml_sections = _parse_namelist_keys_file(resolved_nml_path)
+    elif baseline_mode == "namelist_keys_inventory":
+        assert namelist_keys_path is not None
+        nml_sections = _parse_namelist_keys_file(namelist_keys_path)
         rel_files = sorted(
             set(DEFAULTS_SECTION_MAP) | _discover_defaults_relpaths(mesa_dir)
         )
     else:
-        baseline_mode = "none"
-        baseline_path_str = ""
-        nml_sections = {}
-        rel_files = sorted(
-            set(DEFAULTS_SECTION_MAP) | _discover_defaults_relpaths(mesa_dir)
-        )
+        raise ValueError(f"Unsupported defaults baseline mode: {baseline_mode}")
 
     file_diffs: list[dict[str, Any]] = []
     for rel_file in rel_files:
         new_vals, new_keys = _scan_defaults_keys_and_values(
             dmd, mesa_dir, rel_file
         )
-        if baseline_mode == "base_mesa_dir" and base_mesa_dir is not None:
+        if base_mesa_dir is not None:
             old_vals, old_keys = _scan_defaults_keys_and_values(
                 dmd, base_mesa_dir, rel_file
             )
@@ -423,7 +525,7 @@ def _diff_defaults(
                 "removed_keys": removed_keys,
                 "changed_values": changed_values,
             }
-        elif baseline_mode == "namelist_keys_inventory":
+        else:
             sec = DEFAULTS_SECTION_MAP.get(rel_file)
             if sec is None or sec not in nml_sections:
                 if not new_keys:
@@ -447,17 +549,6 @@ def _diff_defaults(
                     "removed_keys": [],
                     "changed_values": [],
                 }
-        else:
-            if not new_keys:
-                continue
-            entry = {
-                "rel_file": rel_file,
-                "baseline_available": False,
-                "target_key_count": len(new_keys),
-                "added_keys": [],
-                "removed_keys": [],
-                "changed_values": [],
-            }
 
         if (
             entry["added_keys"]
@@ -468,17 +559,24 @@ def _diff_defaults(
 
     return {
         "baseline_mode": baseline_mode,
-        "baseline_path": baseline_path_str,
+        "baseline_source": baseline_source,
+        "baseline_path": baseline_label,
         "files": file_diffs,
     }
 
 
 def _priority_for_spyres_entry(
-    *, routine_hits: int, has_routine_map: bool, file_changed: bool
+    *,
+    routine_hits: int,
+    same_span_hits: int,
+    has_routine_map: bool,
+    file_changed: bool,
 ) -> tuple[int, str]:
     """Assign review priority tier for an affected SPYRES file."""
     if routine_hits > 0:
         return 0, "P0_mapped_routine_changed"
+    if same_span_hits > 0:
+        return 0, "P0_needs_review"
     if has_routine_map and file_changed:
         return 1, "P1_mapped_file_changed"
     return 2, "P2_linked_file_changed"
@@ -492,24 +590,38 @@ def compare_mesa_release(
     routine_inventory_path: pathlib.Path | None = None,
     base_mesa_dir: pathlib.Path | None = None,
     namelist_keys_path: pathlib.Path | None = None,
+    allow_namelist_keys: bool = False,
+    mesa_test_inputs_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
-    """Compare ``mesa_dir`` against baseline port manifest, routines, defaults.
+    """Compare a pristine ``mesa_dir`` against baseline manifest and defaults.
 
     Args:
-        mesa_dir: Unpacked target MESA checkout root.
+        mesa_dir: Pristine unpacked target MESA release root directory.
         repo_root: SPYRES repository root holding dashboard metadata.
         port_manifest_path: Optional override path for ``port_manifest`` TOML
             file or fragment directory.
         routine_inventory_path: Optional override path for
             ``routine_inventory.json``.
         base_mesa_dir: Optional baseline MESA tree or ``mesa_test_inputs`` dir.
-        namelist_keys_path: Optional fallback bare namelist-keys inventory file.
+        namelist_keys_path: Optional fallback bare namelist-keys inventory file
+            (used only with ``allow_namelist_keys=True``).
+        allow_namelist_keys: Explicitly permit key-only namelist fallback when
+            no ``base_mesa_dir`` or matching ``mesa_test_inputs`` tree exists.
+        mesa_test_inputs_dir: Optional override path for pinned
+            ``mesa_test_inputs`` cache resolution.
 
     Returns:
         Structured delta report dictionary suitable for JSON and Markdown
         rendering.
+
+    Raises:
+        FileNotFoundError: If target MESA tree, baseline inventory, explicit
+            ``--base-mesa-dir``, or required defaults baseline is missing.
+        NotADirectoryError: If explicit ``--base-mesa-dir`` is not a directory.
+        ValueError: If target or baseline MESA directories fail validation.
     """
     resolved_mesa = mesa_dir.resolve()
+    target_version = _validate_target_mesa_dir(resolved_mesa)
     resolved_repo = repo_root.resolve()
     manifest_src = (
         port_manifest_path.resolve()
@@ -526,19 +638,80 @@ def compare_mesa_release(
         if routine_inventory_path is not None
         else resolved_repo / routine_inventory.INVENTORY_RELPATH
     )
-    baseline_inv: dict[str, Any] = (
-        routine_inventory.load_inventory(inv_path)
-        if inv_path.is_file()
-        else {"files": {}}
-    )
-    inv_files: dict[str, Any] = baseline_inv.get("files", {})
+    if not inv_path.is_file():
+        raise FileNotFoundError(
+            f"Baseline routine_inventory.json not found: {inv_path}"
+        )
+    baseline_inv: dict[str, Any] = routine_inventory.load_inventory(inv_path)
+    raw_inv_files = baseline_inv.get("files")
+    if not isinstance(raw_inv_files, dict) or (
+        manifest.entries and not raw_inv_files
+    ):
+        raise ValueError(
+            f"Baseline routine_inventory.json has no file entries: {inv_path}"
+        )
+    inv_files: dict[str, Any] = raw_inv_files
 
-    ver_file = resolved_mesa / "data" / "version_number"
-    target_version = (
-        ver_file.read_text(encoding="utf-8", errors="replace").strip()
-        if ver_file.is_file()
-        else "unknown"
+    resolved_base: pathlib.Path | None = (
+        _validate_base_mesa_dir(base_mesa_dir)
+        if base_mesa_dir is not None
+        else None
     )
+
+    defaults_base_dir: pathlib.Path | None = resolved_base
+    resolved_nml_path: pathlib.Path | None = None
+    if resolved_base is not None:
+        defaults_mode = "base_mesa_dir"
+        defaults_source = (
+            f"explicit --base-mesa-dir ({manifest.upstream_version})"
+        )
+        defaults_label = _sanitize_report_path(
+            resolved_base, repo_root=resolved_repo, label="base_mesa_dir"
+        )
+    else:
+        pinned_inputs = _resolve_pinned_mesa_test_inputs(
+            expected_version=manifest.upstream_version,
+            target_mesa_dir=resolved_mesa,
+            explicit_test_inputs_dir=mesa_test_inputs_dir,
+        )
+        if pinned_inputs is not None:
+            defaults_base_dir = pinned_inputs
+            defaults_mode = "pinned_mesa_test_inputs"
+            defaults_source = (
+                f"pinned mesa_test_inputs ({manifest.upstream_version})"
+            )
+            defaults_label = _sanitize_report_path(
+                pinned_inputs,
+                repo_root=resolved_repo,
+                label="pinned_mesa_test_inputs",
+            )
+        elif allow_namelist_keys:
+            cand_nml = (
+                namelist_keys_path.resolve()
+                if namelist_keys_path is not None
+                else resolved_repo / DEFAULT_NAMELIST_KEYS_REL
+            )
+            if not cand_nml.is_file():
+                raise FileNotFoundError(
+                    f"Fallback namelist keys file not found: {cand_nml}"
+                )
+            resolved_nml_path = cand_nml
+            defaults_mode = "namelist_keys_inventory"
+            defaults_source = (
+                "explicit --allow-namelist-keys "
+                "(key-only fallback; default values NOT checked)"
+            )
+            defaults_label = _sanitize_report_path(
+                cand_nml, repo_root=resolved_repo, label="namelist_keys"
+            )
+        else:
+            raise FileNotFoundError(
+                "Cannot diff *.defaults values: neither --base-mesa-dir nor a "
+                f"valid pinned mesa_test_inputs tree "
+                f"({manifest.upstream_version}) was found. Pass "
+                "--base-mesa-dir <path> or opt into key-only mode with "
+                "--allow-namelist-keys."
+            )
 
     seen_paths: set[str] = set()
     modified_files: list[dict[str, Any]] = []
@@ -585,6 +758,7 @@ def compare_mesa_release(
                     "upstream_paths": [],
                     "mapped_routines_impacted": [],
                     "changed_routine_hits": 0,
+                    "same_span_routine_hits": 0,
                     "has_routine_map": False,
                     "abs_line_delta": 0,
                 },
@@ -596,16 +770,22 @@ def compare_mesa_release(
             for item in r_diff["mapped_routines_impacted"]:
                 if item["spyres_target"].startswith(f"{sf}::"):
                     rec["mapped_routines_impacted"].append(item)
-                    if item.get("impact") != "possible_same_span":
+                    if item.get("impact") == "possible_same_span":
+                        rec["same_span_routine_hits"] += 1
+                    else:
                         rec["changed_routine_hits"] += 1
-            if sf in hit_map and rec["changed_routine_hits"] == 0:
+            if (
+                sf in hit_map
+                and rec["changed_routine_hits"] == 0
+                and rec["same_span_routine_hits"] == 0
+            ):
                 rec["has_routine_map"] = True
 
     for entry in manifest.entries:
         up = entry.upstream_path
         seen_paths.add(up)
         target_file = resolved_mesa / up
-        base_file = base_mesa_dir / up if base_mesa_dir is not None else None
+        base_file = resolved_base / up if resolved_base is not None else None
         base_routines = list(inv_files.get(up, {}).get("routines", []))
 
         if not target_file.is_file():
@@ -676,6 +856,7 @@ def compare_mesa_release(
         _record_spyres_impact(entry, r_diff, line_delta)
 
     added_files: list[dict[str, Any]] = []
+    excluded_build_artifacts: list[str] = []
     if resolved_mesa.is_dir():
         for disk_path in sorted(resolved_mesa.rglob("*")):
             if not disk_path.is_file():
@@ -685,6 +866,9 @@ def compare_mesa_release(
                 continue
             mod = _port_parsers.classify_upstream_relpath(rel)
             if mod is None:
+                continue
+            if _is_build_generated_relpath(rel):
+                excluded_build_artifacts.append(rel)
                 continue
             new_sha, new_lines, _ = _sha256_and_lines(disk_path)
             r_diff = _diff_file_routines(
@@ -712,6 +896,7 @@ def compare_mesa_release(
     for rec in spyres_acc.values():
         tier, label = _priority_for_spyres_entry(
             routine_hits=int(rec["changed_routine_hits"]),
+            same_span_hits=int(rec["same_span_routine_hits"]),
             has_routine_map=bool(rec["has_routine_map"]),
             file_changed=True,
         )
@@ -723,6 +908,7 @@ def compare_mesa_release(
                 "modules": sorted(rec["modules"]),
                 "upstream_paths": sorted(set(rec["upstream_paths"])),
                 "changed_routine_hits": rec["changed_routine_hits"],
+                "same_span_routine_hits": rec["same_span_routine_hits"],
                 "mapped_routines_impacted": rec["mapped_routines_impacted"],
                 "abs_line_delta": rec["abs_line_delta"],
             }
@@ -730,6 +916,10 @@ def compare_mesa_release(
     ranked_spyres.sort(
         key=lambda item: (
             int(item["priority_rank"]),
+            -(
+                int(item["changed_routine_hits"])
+                + int(item["same_span_routine_hits"])
+            ),
             -int(item["changed_routine_hits"]),
             -len(item["upstream_paths"]),
             -int(item["abs_line_delta"]),
@@ -740,12 +930,11 @@ def compare_mesa_release(
     defaults_diff = _diff_defaults(
         repo_root=resolved_repo,
         mesa_dir=resolved_mesa,
-        base_mesa_dir=base_mesa_dir.resolve()
-        if base_mesa_dir is not None
-        else None,
-        namelist_keys_path=namelist_keys_path.resolve()
-        if namelist_keys_path is not None
-        else None,
+        base_mesa_dir=defaults_base_dir,
+        baseline_mode=defaults_mode,
+        baseline_source=defaults_source,
+        baseline_label=defaults_label,
+        namelist_keys_path=resolved_nml_path,
     )
 
     modules_list: list[dict[str, Any]] = []
@@ -800,14 +989,22 @@ def compare_mesa_release(
         "baseline": {
             "upstream_version": manifest.upstream_version,
             "upstream_commit": manifest.upstream_commit,
-            "port_manifest_path": str(manifest_src),
-            "routine_inventory_path": str(inv_path),
+            "port_manifest_path": _sanitize_report_path(
+                manifest_src, repo_root=resolved_repo, label="port_manifest"
+            ),
+            "routine_inventory_path": _sanitize_report_path(
+                inv_path, repo_root=resolved_repo, label="routine_inventory"
+            ),
             "defaults_baseline_mode": defaults_diff["baseline_mode"],
+            "defaults_baseline_source": defaults_diff["baseline_source"],
             "defaults_baseline_path": defaults_diff["baseline_path"],
         },
         "target": {
-            "mesa_dir": str(resolved_mesa),
+            "mesa_dir": _sanitize_report_path(
+                resolved_mesa, repo_root=resolved_repo, label="mesa_dir"
+            ),
             "version_number": target_version,
+            "excluded_build_artifacts": excluded_build_artifacts,
         },
         "summary": {
             "files_total_manifest": len(manifest.entries),
@@ -856,6 +1053,11 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         f"(`{base['upstream_commit'][:7]}`)",
         f"- **Target `version_number`**: `{tgt['version_number']}`",
         f"- **Defaults baseline mode**: `{base['defaults_baseline_mode']}`",
+        (
+            f"- **Defaults baseline source**: "
+            f"`{base['defaults_baseline_source']}` "
+            f"(`{base['defaults_baseline_path']}`)"
+        ),
         "",
         "## Summary",
         "",
@@ -885,8 +1087,8 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         lines.extend(
             [
                 "| Priority | `spyres_file` | Modules | Routine Hits | "
-                "Upstream Files | Line Delta |",
-                "| :--- | :--- | :--- | ---: | ---: | ---: |",
+                "Same-Span Hits | Upstream Files | Line Delta |",
+                "| :--- | :--- | :--- | ---: | ---: | ---: | ---: |",
             ]
         )
         for item in ranked_spyres:
@@ -894,6 +1096,7 @@ def render_markdown_report(report: dict[str, Any]) -> str:
             lines.append(
                 f"| `{item['priority']}` | `{item['spyres_file']}` | "
                 f"`{mods}` | {item['changed_routine_hits']} | "
+                f"{item.get('same_span_routine_hits', 0)} | "
                 f"{len(item['upstream_paths'])} | {item['abs_line_delta']} |"
             )
     else:
@@ -1008,13 +1211,20 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--mesa-dir",
         type=pathlib.Path,
         required=True,
-        help="Target unpacked MESA release root directory.",
+        help=(
+            "Pristine unpacked target MESA release root directory "
+            "(build products under */make/* and installed public copies are "
+            "excluded)."
+        ),
     )
     parser.add_argument(
         "--base-mesa-dir",
         type=pathlib.Path,
         default=None,
-        help="Optional baseline MESA root or mesa_test_inputs dir.",
+        help=(
+            "Baseline MESA root or mesa_test_inputs dir (defaults to pinned "
+            "cached mesa_test_inputs matching upstream_version)."
+        ),
     )
     parser.add_argument(
         "--repo-root",
@@ -1038,7 +1248,19 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--namelist-keys",
         type=pathlib.Path,
         default=None,
-        help="Optional fallback baseline bare namelist-keys file path.",
+        help=(
+            "Fallback bare namelist-keys file path (used only with "
+            "--allow-namelist-keys)."
+        ),
+    )
+    parser.add_argument(
+        "--allow-namelist-keys",
+        action="store_true",
+        help=(
+            "Allow key-only namelist fallback when neither --base-mesa-dir "
+            "nor pinned mesa_test_inputs is available (default values NOT "
+            "checked)."
+        ),
     )
     parser.add_argument(
         "--json-out",
@@ -1063,14 +1285,19 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint for comparing a target MESA release tree."""
     args = parse_args(argv)
-    report = compare_mesa_release(
-        mesa_dir=args.mesa_dir,
-        repo_root=args.repo_root,
-        port_manifest_path=args.port_manifest,
-        routine_inventory_path=args.routine_inventory,
-        base_mesa_dir=args.base_mesa_dir,
-        namelist_keys_path=args.namelist_keys,
-    )
+    try:
+        report = compare_mesa_release(
+            mesa_dir=args.mesa_dir,
+            repo_root=args.repo_root,
+            port_manifest_path=args.port_manifest,
+            routine_inventory_path=args.routine_inventory,
+            base_mesa_dir=args.base_mesa_dir,
+            namelist_keys_path=args.namelist_keys,
+            allow_namelist_keys=bool(args.allow_namelist_keys),
+        )
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     md_text = render_markdown_report(report)
 
     if args.json_out is not None:

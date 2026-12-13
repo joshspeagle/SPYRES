@@ -46,11 +46,13 @@ SDK_LIBS := $(shell mesasdk_crmath_link) $(shell mesasdk_crlibm_link) $(shell me
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 endif
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 SCRATCH_MESA := $(BUILD_DIR)/mesa_root
 SCRATCH_CACHES := $(BUILD_DIR)/caches
 BIN := $(BUILD_DIR)/gen_net_r2_oracles
-OUT ?= mesa_26_4_1_net_r2_oracles.tsv
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_net_r2_oracles.tsv
 DIAG_OUT ?=
 
 .PHONY: all generate run clean

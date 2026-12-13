@@ -17,5 +17,5 @@ pristine_mesa_safe = true
 deterministic = true
 sources = ["benchmarks/fortran_mesa/excor7_oracles/generate_excor7_checksum.py"]
 upstream_inputs = ["data/eosPC_support_data/EXCOR7.data"]
-commands = ["python3 generate_excor7_checksum.py --mesa-dir \"${MESA_DIR}\""]
+commands = ["mkdir -p \"${OUT_DIR:-.}\" && python3 generate_excor7_checksum.py --mesa-dir \"${MESA_DIR}\" --out \"${OUT_DIR:-.}/excor7_${RELEASE_SLUG:-26_4_1}_checksum.tsv\""]
 outputs = ["benchmarks/fortran_mesa/excor7_oracles/excor7_26_4_1_checksum.tsv"]

@@ -162,10 +162,25 @@ def test_canonical_release_config_defaults_and_overrides(
     assert cfg.default_mesasdk_dirname == "mesasdk-26.6.1"
     assert cfg.sdk_archive_name == "mesasdk-x86_64-linux-26.6.1.tar.gz"
 
+    with pytest.raises(ValueError, match="missing:"):
+        _release_config.load_config(
+            mesa_release="26.8.1",
+            sdk_version="x86_64-linux-26.8.0",
+            bundle_tag="data-v2",
+        )
+
     bumped = _release_config.load_config(
         mesa_release="26.8.1",
+        git_commit="0123456789abcdef",
+        release_date="2026-08-15",
+        zenodo_record="20000001",
+        zenodo_doi="10.5281/zenodo.20000001",
+        archive_md5="fedcba0123456789",
         sdk_version="x86_64-linux-26.8.0",
+        sdk_zenodo_record="20000002",
         bundle_tag="data-v2",
+        compiler="gfortran 16.0.0",
+        math_backend="CRMATH",
     )
     assert bumped.mesa_release == "26.8.1"
     assert bumped.upstream.version_number == "r26.8.1"
@@ -337,6 +352,9 @@ def test_diff_mesa_release_reports_routines_defaults_and_priority(
     report = json.loads(json_out.read_text(encoding="utf-8"))
     s = report["summary"]
     assert report["target"]["version_number"] == "r26.8.1"
+    assert report["target"]["mesa_dir"] == "<mesa_dir>"
+    assert report["baseline"]["defaults_baseline_path"] == "<base_mesa_dir>"
+    assert str(tmp_path) not in json.dumps(report)
     assert s["modified_files"] == 2
     assert s["removed_files"] == 1
     assert s["added_files"] == 1
@@ -376,32 +394,240 @@ def test_diff_mesa_release_reports_routines_defaults_and_priority(
 
 
 def test_diff_mesa_release_namelist_fallback_and_unparseable_fortran(
+    monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """Verify namelist-keys fallback and resilient Fortran parsing."""
+    """Verify strict defaults baseline, opt-in namelist fallback, ranking."""
+    monkeypatch.setenv(
+        "SPYRES_DATA_DIR", str(tmp_path / "empty_cache" / "data")
+    )
     repo = tmp_path / "repo"
     _write_synthetic_repo(repo)
+    same_span_alpha = (
+        "module alpha_mod\n"
+        "contains\n"
+        "subroutine alpha_keep(x)\n"
+        "  integer, intent(inout) :: x\n"
+        "  x = x + 1\n"
+        "end subroutine alpha_keep\n"
+        "subroutine alpha_change(y)\n"
+        "  integer, intent(inout) :: y\n"
+        "  y = y + 9\n"
+        "end subroutine alpha_change\n"
+        "subroutine alpha_drop(z)\n"
+        "  integer, intent(inout) :: z\n"
+        "  z = z + 3\n"
+        "end subroutine alpha_drop\n"
+        "end module alpha_mod\n"
+    )
     target_mesa = tmp_path / "target_mesa"
     _write_mesa_tree(
         target_mesa,
         "r26.8.1",
         {
-            "star/private/alpha.f90": "end subroutine orphan_unmatched\n",
+            "star/private/alpha.f90": same_span_alpha,
+            "eos/private/beta.f90": "end subroutine orphan_unmatched\n",
             "star/defaults/controls.defaults": "brand_new_ctrl = 5\n",
             "star/defaults/controls_dev.defaults": "dev_flag = .true.\n",
         },
     )
 
+    with pytest.raises(FileNotFoundError, match="--base-mesa-dir"):
+        diff_mesa_release.compare_mesa_release(
+            mesa_dir=target_mesa,
+            repo_root=repo,
+        )
+
     report = diff_mesa_release.compare_mesa_release(
         mesa_dir=target_mesa,
         repo_root=repo,
+        allow_namelist_keys=True,
     )
-    assert report["baseline"]["defaults_baseline_mode"] == (
-        "namelist_keys_inventory"
+    assert (
+        report["baseline"]["defaults_baseline_mode"]
+        == "namelist_keys_inventory"
     )
+    assert (
+        "allow-namelist-keys"
+        in (report["baseline"]["defaults_baseline_source"])
+    )
+    md = diff_mesa_release.render_markdown_report(report)
+    assert "Defaults baseline source" in md
+    assert "allow-namelist-keys" in md
+
     def_by_file = {f["rel_file"]: f for f in report["defaults"]["files"]}
     assert def_by_file["star/defaults/controls.defaults"]["added_keys"] == [
         "brand_new_ctrl"
     ]
     assert "star/defaults/controls_dev.defaults" not in def_by_file
-    assert report["summary"]["modified_files"] == 1
+    assert report["summary"]["modified_files"] == 2
+
+    ranked = report["affected_spyres_files"]
+    assert ranked[0]["spyres_file"] == "crates/spyres-star/src/alpha.rs"
+    assert ranked[0]["priority_rank"] == 0
+    assert ranked[0]["priority"] == "P0_needs_review"
+    assert ranked[0]["same_span_routine_hits"] == 1
+
+
+def test_diff_mesa_release_loud_validation_failures(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    """Fail cleanly on invalid --mesa-dir, missing inventory, bad base."""
+    monkeypatch.setenv(
+        "SPYRES_DATA_DIR", str(tmp_path / "empty_cache" / "data")
+    )
+    repo = tmp_path / "repo"
+    base_alpha, base_beta, base_gamma = _write_synthetic_repo(repo)
+    valid_target = tmp_path / "valid_target"
+    _write_mesa_tree(
+        valid_target,
+        "r26.4.1",
+        {
+            "star/private/alpha.f90": base_alpha,
+            "eos/private/beta.f90": base_beta,
+            "kap/private/gamma.f90": base_gamma,
+        },
+    )
+
+    # 1. Missing or non-MESA --mesa-dir
+    assert (
+        diff_mesa_release.main(
+            [
+                "--mesa-dir",
+                str(tmp_path / "does_not_exist"),
+                "--repo-root",
+                str(repo),
+            ]
+        )
+        == 2
+    )
+    empty_dir = tmp_path / "not_a_mesa_dir"
+    empty_dir.mkdir()
+    assert (
+        diff_mesa_release.main(
+            ["--mesa-dir", str(empty_dir), "--repo-root", str(repo)]
+        )
+        == 2
+    )
+
+    # 2. Missing routine_inventory.json
+    assert (
+        diff_mesa_release.main(
+            [
+                "--mesa-dir",
+                str(valid_target),
+                "--repo-root",
+                str(repo),
+                "--routine-inventory",
+                str(tmp_path / "missing_inv.json"),
+                "--allow-namelist-keys",
+            ]
+        )
+        == 2
+    )
+
+    # 3. Non-directory --base-mesa-dir
+    regular_file = tmp_path / "not_a_dir.txt"
+    regular_file.write_text("hi\n", encoding="utf-8")
+    assert (
+        diff_mesa_release.main(
+            [
+                "--mesa-dir",
+                str(valid_target),
+                "--base-mesa-dir",
+                str(regular_file),
+                "--repo-root",
+                str(repo),
+            ]
+        )
+        == 2
+    )
+    assert (
+        diff_mesa_release.main(
+            [
+                "--mesa-dir",
+                str(valid_target),
+                "--base-mesa-dir",
+                str(tmp_path / "missing_base"),
+                "--repo-root",
+                str(repo),
+            ]
+        )
+        == 2
+    )
+
+
+def test_diff_mesa_release_built_tree_exclusion_and_pinned_test_inputs(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    """Exclude build products and diff defaults via pinned test inputs."""
+    repo = tmp_path / "repo"
+    base_alpha, base_beta, base_gamma = _write_synthetic_repo(repo)
+    pinned_inputs = tmp_path / "cache" / "mesa_test_inputs"
+    _write_mesa_tree(
+        pinned_inputs,
+        "r26.4.1",
+        {
+            "star/defaults/controls.defaults": (
+                "initial_mass = 1.0d0\nold_key = 1\n"
+            ),
+        },
+    )
+    monkeypatch.setenv("SPYRES_DATA_DIR", str(tmp_path / "cache" / "data"))
+
+    # Even when $MESA_DIR points to target_mesa, pinned test_inputs is used.
+    target_mesa = tmp_path / "built_target"
+    _write_mesa_tree(
+        target_mesa,
+        "r26.4.1",
+        {
+            "star/private/alpha.f90": base_alpha,
+            "eos/private/beta.f90": base_beta,
+            "kap/private/gamma.f90": base_gamma,
+            "adipls/make/ofiles_blstio.f": "subroutine b()\nend\n",
+            "binary/make/pgbinary.f90": "module pgbinary\nend module\n",
+            "star/make/pgstar.f90": "module pgstar\nend module\n",
+            "gyre/public/gyre_mesa_m.f90": "module gyre_mesa_m\nend module\n",
+            "star/defaults/controls.defaults": (
+                "initial_mass = 1.5d0\nold_key = 1\n"
+            ),
+        },
+    )
+    monkeypatch.setenv("MESA_DIR", str(target_mesa))
+
+    json_out = tmp_path / "report.json"
+    md_out = tmp_path / "report.md"
+    rc = diff_mesa_release.main(
+        [
+            "--mesa-dir",
+            str(target_mesa),
+            "--repo-root",
+            str(repo),
+            "--json-out",
+            str(json_out),
+            "--markdown-out",
+            str(md_out),
+            "--fail-on-diff",
+        ]
+    )
+    assert rc == 1
+    rep = json.loads(json_out.read_text(encoding="utf-8"))
+    assert rep["summary"]["unchanged_files"] == 3
+    assert rep["summary"]["added_files"] == 0
+    assert rep["target"]["excluded_build_artifacts"] == [
+        "adipls/make/ofiles_blstio.f",
+        "binary/make/pgbinary.f90",
+        "gyre/public/gyre_mesa_m.f90",
+        "star/make/pgstar.f90",
+    ]
+    assert rep["baseline"]["defaults_baseline_mode"] == (
+        "pinned_mesa_test_inputs"
+    )
+    assert rep["defaults"]["files"][0]["changed_values"] == [
+        {"key": "initial_mass", "old_value": "1.0d0", "new_value": "1.5d0"}
+    ]
+    assert str(tmp_path) not in json_out.read_text(encoding="utf-8")
+    assert "Defaults baseline source" in md_out.read_text(encoding="utf-8")
+    assert "pristine" in (diff_mesa_release.__doc__ or "").lower()

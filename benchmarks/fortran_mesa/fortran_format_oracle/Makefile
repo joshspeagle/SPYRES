@@ -17,6 +17,8 @@ FFLAGS ?= -O2 -ftree-vectorize -fno-range-check -fprotect-parens -fno-sign-zero 
 WFLAGS_ADIPLS = -std=legacy -w
 WFLAGS_MESA = -std=legacy -w -fno-sign-zero
 
+OUT_DIR ?= .
+OUT_ABS := $(abspath $(OUT_DIR))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_fortran_format_oracle
 DT_BIN := $(BUILD_DIR)/dt_intrinsic_error
@@ -46,13 +48,14 @@ $(W_NSZ): gen_fortran_write_oracle.f90
 
 # The oracle writes its scratch file w.tmp in the build directory.
 run-write: $(W_SZ) $(W_NSZ)
-	cd $(BUILD_DIR) && ./gen_write_sign_zero > ../expected_write_sign_zero.txt
-	cd $(BUILD_DIR) && ./gen_write_no_sign_zero > ../expected_write_no_sign_zero.txt
+	@mkdir -p "$(OUT_ABS)"
+	cd $(BUILD_DIR) && ./gen_write_sign_zero > "$(OUT_ABS)/expected_write_sign_zero.txt"
+	cd $(BUILD_DIR) && ./gen_write_no_sign_zero > "$(OUT_ABS)/expected_write_no_sign_zero.txt"
 	rm -f $(BUILD_DIR)/w.tmp
 
 check-write: $(W_SZ) $(W_NSZ)
-	cd $(BUILD_DIR) && ./gen_write_sign_zero | cmp - ../expected_write_sign_zero.txt
-	cd $(BUILD_DIR) && ./gen_write_no_sign_zero | cmp - ../expected_write_no_sign_zero.txt
+	cd $(BUILD_DIR) && ./gen_write_sign_zero | cmp - "$(OUT_ABS)/expected_write_sign_zero.txt"
+	cd $(BUILD_DIR) && ./gen_write_no_sign_zero | cmp - "$(OUT_ABS)/expected_write_no_sign_zero.txt"
 	rm -f $(BUILD_DIR)/w.tmp
 
 # Each DT run must stop with a nonzero status; its runtime-error line is kept.
@@ -64,12 +67,13 @@ define dt_rows
 endef
 
 run: $(BIN) $(DT_BIN)
-	$(BIN) > expected.txt
-	{ $(dt_rows); } > expected_dt_error.txt
+	@mkdir -p "$(OUT_ABS)"
+	$(BIN) > "$(OUT_ABS)/expected.txt"
+	{ $(dt_rows); } > "$(OUT_ABS)/expected_dt_error.txt"
 
 check: $(BIN) $(DT_BIN)
-	$(BIN) | cmp - expected.txt
-	{ $(dt_rows); } | cmp - expected_dt_error.txt
+	$(BIN) | cmp - "$(OUT_ABS)/expected.txt"
+	{ $(dt_rows); } | cmp - "$(OUT_ABS)/expected_dt_error.txt"
 
 clean:
 	rm -f $(BIN) $(DT_BIN) $(W_SZ) $(W_NSZ) $(BUILD_DIR)/*.mod $(BUILD_DIR)/*.err

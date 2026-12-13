@@ -59,12 +59,14 @@ SDK_LIBS := $(shell mesasdk_crmath_link) $(shell mesasdk_crlibm_link) $(shell me
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 endif
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
-BIN := $(CURDIR)/$(BUILD_DIR)/gen_star_init_r2_oracles
-OUT ?= mesa_26_4_1_star_init_r2_oracles.tsv
-SCRATCH_MESA := $(CURDIR)/$(BUILD_DIR)/m
-SCRATCH_CACHES := $(CURDIR)/$(BUILD_DIR)/c
-SCRATCH_RUN := $(CURDIR)/$(BUILD_DIR)/r
+BIN := $(abspath $(BUILD_DIR))/gen_star_init_r2_oracles
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_star_init_r2_oracles.tsv
+SCRATCH_MESA := $(abspath $(BUILD_DIR))/m
+SCRATCH_CACHES := $(abspath $(BUILD_DIR))/c
+SCRATCH_RUN := $(abspath $(BUILD_DIR))/r
 EFFECTIVE_CACHES := $(if $(MESA_CACHES_DIR),$(MESA_CACHES_DIR),$(SCRATCH_CACHES))
 
 .PHONY: all compile generate run clean
@@ -79,7 +81,7 @@ $(BIN): gen_star_init_r2_oracles.f90 mass_utils_eps_cases.inc mesh_cases.inc ini
 
 generate: $(BIN)
 	@MESA_DIR="$(MESA_DIR)" python3 -c 'import os, pathlib, shutil; mdir = pathlib.Path(os.environ["MESA_DIR"]); root = pathlib.Path("$(SCRATCH_MESA)"); caches = pathlib.Path("$(EFFECTIVE_CACHES)"); rdir = pathlib.Path("$(SCRATCH_RUN)"); shutil.rmtree(root, ignore_errors=True); root.mkdir(parents=True, exist_ok=True); [os.symlink(p, root / p.name) for p in mdir.iterdir() if p.name != "data"]; droot = root / "data"; droot.mkdir(parents=True, exist_ok=True); [os.symlink(p, droot / p.name) for p in (mdir / "data").iterdir() if not p.is_dir() or p.is_symlink()]; [((droot / d.name / "cache").mkdir(parents=True, exist_ok=True), [os.symlink(s, droot / d.name / s.name) for s in d.iterdir() if s.name != "cache"]) for d in (mdir / "data").iterdir() if d.is_dir() and not d.is_symlink()]; [caches.joinpath(d).mkdir(parents=True, exist_ok=True) for d in ("eosDT_cache", "kap_cache", "ionization_cache", "rates_cache", "colors_cache")]; shutil.rmtree(rdir, ignore_errors=True); rdir.mkdir(parents=True, exist_ok=True)' && \
-	cd "$(SCRATCH_RUN)" && OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MESA_CACHES_DIR="$(EFFECTIVE_CACHES)" MESA_DIR="$(SCRATCH_MESA)" MESASDK_VERSION_STR="$(SDK_VER)" ORACLE_FFLAGS="$(FFLAGS)" "$(BIN)" "$(CURDIR)/$(OUT)" "$(SCRATCH_RUN)"
+	cd "$(SCRATCH_RUN)" && OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MESA_CACHES_DIR="$(EFFECTIVE_CACHES)" MESA_DIR="$(SCRATCH_MESA)" MESASDK_VERSION_STR="$(SDK_VER)" ORACLE_FFLAGS="$(FFLAGS)" "$(BIN)" "$(abspath $(OUT))" "$(SCRATCH_RUN)"
 
 run: generate
 

@@ -371,6 +371,15 @@ def main() -> int:
         help="Path to SPYRES repository root.",
     )
     parser.add_argument(
+        "--out-dir",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Output root directory "
+            "(default: <repo-root>/tests/fixtures/golden)."
+        ),
+    )
+    parser.add_argument(
         "--skip-rsp-models",
         action="store_true",
         help="Skip regenerating the 14 rsp_*_{init,step1}_<release>.mod files.",
@@ -390,7 +399,11 @@ def main() -> int:
     env["MESA_DIR"] = str(args.mesa_dir)
     env.setdefault("OMP_NUM_THREADS", "4")
 
-    golden = args.repo_root / "tests" / "fixtures" / "golden"
+    golden = (
+        args.out_dir.resolve()
+        if args.out_dir is not None
+        else args.repo_root / "tests" / "fixtures" / "golden"
+    )
     commit = args.git_commit or cfg.upstream.git_commit
     if not args.skip_rsp_models:
         generate_rsp_models_and_lina(

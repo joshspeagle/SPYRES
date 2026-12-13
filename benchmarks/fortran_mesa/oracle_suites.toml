@@ -73,7 +73,7 @@ requires_on_demand = false
 runnable_in_batch = true
 commands = [
   "bash run_program.sh",
-  "cp \"${SCRATCH_DIR}\"/amdl.mesa \"${SCRATCH_DIR}\"/adipls.c.pruned.in \"${SCRATCH_DIR}\"/stdout.txt \"${SCRATCH_DIR}\"/ttt.adipls.prt \"${SCRATCH_DIR}\"/fort.9 \"${SCRATCH_DIR}\"/agsm.mesa \"${SCRATCH_DIR}\"/ttt.adipls.ssm \"${SCRATCH_DIR}\"/adipls-status.log .",
+  "mkdir -p \"${OUT_DIR:-.}\" && cp \"${SCRATCH_DIR}\"/amdl.mesa \"${SCRATCH_DIR}\"/adipls.c.pruned.in \"${SCRATCH_DIR}\"/stdout.txt \"${SCRATCH_DIR}\"/ttt.adipls.prt \"${SCRATCH_DIR}\"/fort.9 \"${SCRATCH_DIR}\"/agsm.mesa \"${SCRATCH_DIR}\"/ttt.adipls.ssm \"${SCRATCH_DIR}\"/adipls-status.log \"${OUT_DIR:-.}/\"",
 ]
 
 [[suites]]
@@ -94,8 +94,8 @@ runnable_in_batch = true
 commands = [
   "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; awk '/^call adipls to read adipls.c.pruned.in$/{f=1;next} /^ back from 1st call on adipls$/{f=0} f' \"${SCRATCH_DIR}/plain1/$c/out.txt\" > \"${SCRATCH_DIR}/$c.setup.txt\"; done",
   "for c in example_astero fast_scan_grid fast_simplex surface_effects; do cmp \"${SCRATCH_DIR}/astero_adipls.setup.txt\" \"${SCRATCH_DIR}/$c.setup.txt\"; done",
-  "mkdir -p ../adipls_setup_stdout && cp \"${SCRATCH_DIR}/astero_adipls.setup.txt\" ../adipls_setup_stdout/parameter_call.txt",
-  "awk '/^call srdist to read redistrb.c.pruned.in$/{f=1;next} /^ back from 1st call on srdist$/{f=0} f' \"${SCRATCH_DIR}/plain1/astero_adipls/out.txt\" > ../adipls_setup_stdout/srdist_parameter_call.txt",
+  "mkdir -p \"${OUT_DIR:-../adipls_setup_stdout}\" && cp \"${SCRATCH_DIR}/astero_adipls.setup.txt\" \"${OUT_DIR:-../adipls_setup_stdout}/parameter_call.txt\"",
+  "mkdir -p \"${OUT_DIR:-../adipls_setup_stdout}\" && awk '/^call srdist to read redistrb.c.pruned.in$/{f=1;next} /^ back from 1st call on srdist$/{f=0} f' \"${SCRATCH_DIR}/plain1/astero_adipls/out.txt\" > \"${OUT_DIR:-../adipls_setup_stdout}/srdist_parameter_call.txt\"",
 ]
 
 [[suites]]
@@ -126,11 +126,11 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "make srdist_oracle_driver MESA_DIR=\"${MESA_DIR}\" && mv srdist_oracle_driver \"${SCRATCH_DIR}/\"",
+  "make \"${SCRATCH_DIR}/srdist_oracle_driver\" SRDIST_OUT=\"${SCRATCH_DIR}/srdist_oracle_driver\" MESA_DIR=\"${MESA_DIR}\"",
   "mkdir -p \"${SCRATCH_DIR}/run\" && cd \"${SCRATCH_DIR}/run\" && C=\"${SPYRES_DATA_DIR:-$HOME/.cache/spyres/data}/mesa_adipls_captures/astero_adipls/a0tap\" && ../srdist_oracle_driver \"${MESA_DIR}/astero/test_suite/astero_adipls/redistrb.c.pruned.in\" \"$C\"/call_0000*.amdl.bin > out.txt",
-  "python srdist_oracle_refs.py --run \"${SCRATCH_DIR}/run\" --out ../srdist_redist",
-  "C=\"${SPYRES_DATA_DIR:-$HOME/.cache/spyres/data}/mesa_adipls_captures/astero_adipls/a0tap\" && for v in a b c d e f g h i j; do mkdir -p \"${SCRATCH_DIR}/run_$v\" && (cd \"${SCRATCH_DIR}/run_$v\" && ../srdist_oracle_driver \"$OLDPWD/../srdist_redist/variants/$v/redistrb.in\" \"$C\"/call_000001.amdl.bin \"$C\"/call_000005.amdl.bin \"$C\"/call_000009.amdl.bin > out.txt) && python srdist_oracle_refs.py --run \"${SCRATCH_DIR}/run_$v\" --out ../srdist_redist/variants/$v --models 1,5,9 --no-first-call-files; done",
-  "mkdir -p \"${SCRATCH_DIR}/param29\" && (cd \"${SCRATCH_DIR}/param29\" && SRDIST_PARAM_ISTDPR=29 ../srdist_oracle_driver \"${MESA_DIR}/astero/test_suite/astero_adipls/redistrb.c.pruned.in\" > stdout.txt) && mkdir -p ../srdist_redist/param_istdpr29 && cp \"${SCRATCH_DIR}/param29\"/stdout.txt \"${SCRATCH_DIR}/param29\"/fort.29 \"${SCRATCH_DIR}/param29\"/ttt.redistrb.out ../srdist_redist/param_istdpr29/",
+  "python srdist_oracle_refs.py --run \"${SCRATCH_DIR}/run\" --out \"${OUT_DIR:-../srdist_redist}\"",
+  "C=\"${SPYRES_DATA_DIR:-$HOME/.cache/spyres/data}/mesa_adipls_captures/astero_adipls/a0tap\" && for v in a b c d e f g h i j; do mkdir -p \"${SCRATCH_DIR}/run_$v\" && (cd \"${SCRATCH_DIR}/run_$v\" && ../srdist_oracle_driver \"$OLDPWD/../srdist_redist/variants/$v/redistrb.in\" \"$C\"/call_000001.amdl.bin \"$C\"/call_000005.amdl.bin \"$C\"/call_000009.amdl.bin > out.txt) && python srdist_oracle_refs.py --run \"${SCRATCH_DIR}/run_$v\" --out \"${OUT_DIR:-../srdist_redist}/variants/$v\" --models 1,5,9 --no-first-call-files; done",
+  "mkdir -p \"${SCRATCH_DIR}/param29\" && (cd \"${SCRATCH_DIR}/param29\" && SRDIST_PARAM_ISTDPR=29 ../srdist_oracle_driver \"${MESA_DIR}/astero/test_suite/astero_adipls/redistrb.c.pruned.in\" > stdout.txt) && mkdir -p \"${OUT_DIR:-../srdist_redist}/param_istdpr29\" && cp \"${SCRATCH_DIR}/param29\"/stdout.txt \"${SCRATCH_DIR}/param29\"/fort.29 \"${SCRATCH_DIR}/param29\"/ttt.redistrb.out \"${OUT_DIR:-../srdist_redist}/param_istdpr29/\"",
 ]
 
 [[suites]]
@@ -149,9 +149,9 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "make",
-  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/plain2\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/tap1\" bash run_case.sh $c tap; done",
-  "python summarize.py \"${SCRATCH_DIR}/plain1\" \"${SCRATCH_DIR}/plain2\" \"${SCRATCH_DIR}/tap1\" > word7.tsv",
+  "make OUT_DIR=\"${SCRATCH_DIR}\"",
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/plain2\" bash run_case.sh $c; SSM_TAP_SO=\"${SCRATCH_DIR}/ssm_write_tap.so\" OUT=\"${SCRATCH_DIR}/tap1\" bash run_case.sh $c tap; done",
+  "mkdir -p \"${OUT_DIR:-.}\" && python summarize.py \"${SCRATCH_DIR}/plain1\" \"${SCRATCH_DIR}/plain2\" \"${SCRATCH_DIR}/tap1\" > \"${OUT_DIR:-.}/word7.tsv\"",
 ]
 
 [[suites]]
@@ -171,8 +171,8 @@ requires_on_demand = false
 runnable_in_batch = true
 commands = [
   "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/plain2\" bash run_case.sh $c; done",
-  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do for f in ttt.adipls.prt fort.9 adipls.stdout adipls-status.log; do cmp \"${SCRATCH_DIR}/plain1/$c/$f\" \"${SCRATCH_DIR}/plain2/$c/$f\" && mkdir -p ../adipls_text_outputs/$c && cp \"${SCRATCH_DIR}/plain1/$c/$f\" ../adipls_text_outputs/$c/; done; done",
-  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do for f in ttt.adipls.ssm fort.15; do cp \"${SCRATCH_DIR}/plain1/$c/$f\" ../adipls_text_outputs/$c/; done; done",
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do for f in ttt.adipls.prt fort.9 adipls.stdout adipls-status.log; do cmp \"${SCRATCH_DIR}/plain1/$c/$f\" \"${SCRATCH_DIR}/plain2/$c/$f\" && mkdir -p \"${OUT_DIR:-../adipls_text_outputs}/$c\" && cp \"${SCRATCH_DIR}/plain1/$c/$f\" \"${OUT_DIR:-../adipls_text_outputs}/$c/\"; done; done",
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do for f in ttt.adipls.ssm fort.15; do mkdir -p \"${OUT_DIR:-../adipls_text_outputs}/$c\" && cp \"${SCRATCH_DIR}/plain1/$c/$f\" \"${OUT_DIR:-../adipls_text_outputs}/$c/\"; done; done",
 ]
 
 [[suites]]
@@ -781,8 +781,8 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${OUT_DIR}\" --models 2 --families EOS --cases star/carbon_kh star/wd_c_core_ignition star/irradiated_planet star/make_env star/ns_c",
-  "python3 benchmarks/fortran_mesa/replay/make_eos_regimes_sample.py --capture-dirs \"${OUT_DIR}\" --output crates/spyres-replay/tests/data/eos_regimes_sample.replay",
+  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${SCRATCH_DIR}/captures\" --models 2 --families EOS --cases star/carbon_kh star/wd_c_core_ignition star/irradiated_planet star/make_env star/ns_c",
+  "mkdir -p \"${OUT_DIR:-crates/spyres-replay/tests/data}\" && python3 benchmarks/fortran_mesa/replay/make_eos_regimes_sample.py --capture-dirs \"${SCRATCH_DIR}/captures\" --output \"${OUT_DIR:-crates/spyres-replay/tests/data}/eos_regimes_sample.replay\"",
 ]
 [suites.env]
 OMP_NUM_THREADS = "4"
@@ -819,7 +819,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "python3 generate_excor7_checksum.py --mesa-dir \"${MESA_DIR}\"",
+  "mkdir -p \"${OUT_DIR:-.}\" && python3 generate_excor7_checksum.py --mesa-dir \"${MESA_DIR}\" --out \"${OUT_DIR:-.}/excor7_${RELEASE_SLUG:-26_4_1}_checksum.tsv\"",
 ]
 
 [[suites]]
@@ -956,7 +956,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
 ]
 
 [[suites]]
@@ -971,7 +971,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
 ]
 
 [[suites]]
@@ -986,7 +986,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
 ]
 
 [[suites]]
@@ -1001,7 +1001,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
 ]
 
 [[suites]]
@@ -1016,7 +1016,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
 ]
 
 [[suites]]
@@ -1031,7 +1031,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
 ]
 
 [[suites]]
@@ -1046,7 +1046,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
 ]
 
 [[suites]]
@@ -1061,7 +1061,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
 ]
 
 [[suites]]
@@ -1148,7 +1148,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
 ]
 
 [[suites]]
@@ -1208,7 +1208,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "make MESA_DIR=\"${MESA_DIR}\" OUT_DIR=\"${SCRATCH_DIR}\" generate",
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
 ]
 
 [[suites]]
@@ -1617,7 +1617,7 @@ requires_mesa = true
 requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
-commands = ["python3 scripts/mesa_reference/run_module_hex_tests.py"]
+commands = ["python3 scripts/mesa_reference/run_module_hex_tests.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" ${OUT_DIR:+--ground-truth-root \"${SCRATCH_DIR}\" --out-root \"${OUT_DIR}\"}"]
 [suites.env]
 OMP_NUM_THREADS = "1"
 
@@ -2056,11 +2056,11 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${OUT_DIR}\" --models 2 --cases star/ns_c",
-  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}/kap\" --out \"${OUT_DIR}\" --probes benchmarks/fortran_mesa/replay/probes.toml --families KAP,KAP_EC --models 2 --cases astero/example_astero star/1M_thermohaline star/high_z star/irradiated_planet star/make_brown_dwarf star/make_metals star/make_sdb star/ns_c star/simplex_solar_calibration star/wd_cool_0.6M star/wd_he_shell_ignition star/wd_stable_h_burn",
-  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}/kap\" --out \"${OUT_DIR}\" --probes benchmarks/fortran_mesa/replay/probes.toml --families KAP,KAP_EC --reuse-overlay --models 9 --timeout-sec 300 --cases star/c13_pocket",
-  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}/kap\" --out \"${OUT_DIR}\" --probes benchmarks/fortran_mesa/replay/probes.toml --families KAP,KAP_EC --reuse-overlay --window-models 2 --cases star/rsp_Delta_Scuti",
-  "python3 benchmarks/fortran_mesa/replay/select_kap_sample.py --capture-dir \"${OUT_DIR}\" --out crates/spyres-replay/tests/data/kap_regimes_sample.replay",
+  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${SCRATCH_DIR}/captures\" --models 2 --cases star/ns_c",
+  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}/kap\" --out \"${SCRATCH_DIR}/captures\" --probes benchmarks/fortran_mesa/replay/probes.toml --families KAP,KAP_EC --models 2 --cases astero/example_astero star/1M_thermohaline star/high_z star/irradiated_planet star/make_brown_dwarf star/make_metals star/make_sdb star/ns_c star/simplex_solar_calibration star/wd_cool_0.6M star/wd_he_shell_ignition star/wd_stable_h_burn",
+  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}/kap\" --out \"${SCRATCH_DIR}/captures\" --probes benchmarks/fortran_mesa/replay/probes.toml --families KAP,KAP_EC --reuse-overlay --models 9 --timeout-sec 300 --cases star/c13_pocket",
+  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}/kap\" --out \"${SCRATCH_DIR}/captures\" --probes benchmarks/fortran_mesa/replay/probes.toml --families KAP,KAP_EC --reuse-overlay --window-models 2 --cases star/rsp_Delta_Scuti",
+  "mkdir -p \"${OUT_DIR:-crates/spyres-replay/tests/data}\" && python3 benchmarks/fortran_mesa/replay/select_kap_sample.py --capture-dir \"${SCRATCH_DIR}/captures\" --out \"${OUT_DIR:-crates/spyres-replay/tests/data}/kap_regimes_sample.replay\"",
 ]
 [suites.env]
 OMP_NUM_THREADS = "4"
@@ -2078,7 +2078,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "python3 make_fixture.py \"${SCRATCH_DIR}/rotmix-in.txt\" \"${SCRATCH_DIR}/rotmix-out.txt\" 1 mesa_26_4_1_rotmix_20M_model2.txt",
+  "mkdir -p \"${OUT_DIR:-.}\" && python3 make_fixture.py \"${SCRATCH_DIR}/rotmix-in.txt\" \"${SCRATCH_DIR}/rotmix-out.txt\" 1 \"${OUT_DIR:-.}/mesa_${RELEASE_SLUG:-26_4_1}_rotmix_20M_model2.txt\"",
 ]
 
 [[suites]]
@@ -2094,7 +2094,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "python3 scripts/mesa_reference/gen_rsp_and_star_test_fixtures.py --mesa-dir \"${MESA_DIR}\" --repo-root .",
+  "python3 scripts/mesa_reference/gen_rsp_and_star_test_fixtures.py --mesa-dir \"${MESA_DIR}\" --repo-root . --out-dir \"${OUT_DIR:-tests/fixtures/golden}\"",
 ]
 [suites.env]
 OMP_NUM_THREADS = "4"
@@ -2353,7 +2353,7 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "python3 benchmarks/fortran_mesa/stepdumps/run_stepdumps.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${OUT_DIR}\" --steps 3 --cases star/1.3M_ms_high_Z",
+  "python3 benchmarks/fortran_mesa/stepdumps/run_stepdumps.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${OUT_DIR:-${SCRATCH_DIR}/out}\" --steps 3 --cases star/1.3M_ms_high_Z",
 ]
 [suites.env]
 OMP_NUM_THREADS = "4"
@@ -2392,7 +2392,7 @@ requires_on_demand = false
 runnable_in_batch = true
 commands = [
   "OUT=\"${SCRATCH_DIR}/runs/binary\" bash scripts/mesa_reference/run_mesa_case_26_4_1.sh binary jdot_ls_check",
-  "cp \"${SCRATCH_DIR}/runs/binary/jdot_ls_check/log1\" benchmarks/fortran_mesa/terminal_log/mesa_26_4_1_jdot_ls_check_log1.txt",
+  "mkdir -p \"${OUT_DIR:-benchmarks/fortran_mesa/terminal_log}\" && cp \"${SCRATCH_DIR}/runs/binary/jdot_ls_check/log1\" \"${OUT_DIR:-benchmarks/fortran_mesa/terminal_log}/mesa_${RELEASE_SLUG:-26_4_1}_jdot_ls_check_log1.txt\"",
 ]
 [suites.env]
 OMP_NUM_THREADS = "4"
@@ -2556,5 +2556,5 @@ requires_sdk = true
 requires_on_demand = false
 runnable_in_batch = true
 commands = [
-  "python3 benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_instrumented.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\"",
+  "python3 benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_instrumented.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out-dir \"${OUT_DIR:-benchmarks/fortran_mesa/binary_rlof_fixture/instrumented}\" --release-slug \"${RELEASE_SLUG:-26_4_1}\"",
 ]

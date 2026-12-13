@@ -16,6 +16,7 @@
 MESA_DIR ?= $(HOME)/mesa-26.04.1
 ADIPLS_LIB ?= $(MESA_DIR)/lib/libadipls.a
 OUT ?= adipls_oracle_driver
+SRDIST_OUT ?= srdist_oracle_driver
 COVERAGE ?= no
 FC = gfortran
 
@@ -26,6 +27,7 @@ else
 endif
 
 $(OUT) : adipls_oracle_driver.f90 $(ADIPLS_LIB) $(EXTRA_OBJS)
+	mkdir -p "$(dir $(abspath $(OUT)))"
 	$(FC) -O0 -ffree-line-length-none -J$(dir $(OUT)) -o $@ adipls_oracle_driver.f90 \
 	   $(EXTRA_OBJS) $(ADIPLS_LIB) $(LDWRAP) -lm $(COV_FLAGS)
 
@@ -33,8 +35,9 @@ $(OUT) : adipls_oracle_driver.f90 $(ADIPLS_LIB) $(EXTRA_OBJS)
 # as in MESA's FCbasic2 (utils/makefile_header:132): the main program sets
 # the run-time sign-of-zero option for every list-directed and formatted
 # write the library makes.
-srdist_oracle_driver : srdist_oracle_driver.f90 $(ADIPLS_LIB)
-	$(FC) -O0 -fno-sign-zero -ffree-line-length-none -o $@ srdist_oracle_driver.f90 \
+$(SRDIST_OUT) : srdist_oracle_driver.f90 $(ADIPLS_LIB)
+	mkdir -p "$(dir $(abspath $(SRDIST_OUT)))"
+	$(FC) -O0 -fno-sign-zero -ffree-line-length-none -J$(dir $(abspath $(SRDIST_OUT))) -o $@ srdist_oracle_driver.f90 \
 	   $(ADIPLS_LIB) -lm
 
 .PHONY: clean

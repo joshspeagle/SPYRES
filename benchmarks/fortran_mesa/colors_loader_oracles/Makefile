@@ -22,10 +22,11 @@ MESA_LIBS := $(MESA_DIR)/lib/libcolors.a $(MESA_DIR)/lib/libinterp_1d.a \
 	$(shell mesasdk_blas_link) $(shell mesasdk_hdf5_link)
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_colors_loader_oracles
-OUT ?= mesa_26_4_1_colors_loader_oracles.tsv
-
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_colors_loader_oracles.tsv
 .PHONY: all generate clean
 
 all: $(BIN)

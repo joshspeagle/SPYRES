@@ -31,9 +31,9 @@ upstream_inputs = [
   "astero/test_suite/surface_effects",
 ]
 commands = [
-  "make",
-  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/plain2\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/tap1\" bash run_case.sh $c tap; done",
-  "python summarize.py \"${SCRATCH_DIR}/plain1\" \"${SCRATCH_DIR}/plain2\" \"${SCRATCH_DIR}/tap1\" > word7.tsv",
+  "make OUT_DIR=\"${SCRATCH_DIR}\"",
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/plain2\" bash run_case.sh $c; SSM_TAP_SO=\"${SCRATCH_DIR}/ssm_write_tap.so\" OUT=\"${SCRATCH_DIR}/tap1\" bash run_case.sh $c tap; done",
+  "mkdir -p \"${OUT_DIR:-.}\" && python summarize.py \"${SCRATCH_DIR}/plain1\" \"${SCRATCH_DIR}/plain2\" \"${SCRATCH_DIR}/tap1\" > \"${OUT_DIR:-.}/word7.tsv\"",
 ]
 outputs = [
   "benchmarks/fortran_mesa/adipls_ssm_word7/word7.tsv",

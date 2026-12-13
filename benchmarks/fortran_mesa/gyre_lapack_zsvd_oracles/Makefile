@@ -8,13 +8,21 @@ MESA_DIR ?= $(HOME)/mesa-26.04.1
 include $(MESA_DIR)/utils/makefile_header
 
 OUT_DIR ?= .
-VECTORS = ../../../crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_lapack_zsvd_oracles.tsv
+BUILD_DIR ?= $(OUT_DIR)
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
+ifeq ($(abspath $(OUT_DIR)),$(abspath .))
+VECTORS ?= ../../../crates/spyres-gyre/tests/data/mesa_$(RELEASE_SLUG)_gyre_lapack_zsvd_oracles.tsv
+else
+VECTORS ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_gyre_lapack_zsvd_oracles.tsv
+endif
 
-$(OUT_DIR)/gen_gyre_lapack_zsvd_oracles : gen_gyre_lapack_zsvd_oracles.f90
-	gfortran -O2 -J$(OUT_DIR) -o $@ $< $(LOAD_CRMATH) $(LOAD_LAPACK) $(LOAD_BLAS)
+$(BUILD_DIR)/gen_gyre_lapack_zsvd_oracles : gen_gyre_lapack_zsvd_oracles.f90
+	mkdir -p "$(BUILD_DIR)"
+	gfortran -O2 -J$(BUILD_DIR) -o $@ $< $(LOAD_CRMATH) $(LOAD_LAPACK) $(LOAD_BLAS)
 
-generate : $(OUT_DIR)/gen_gyre_lapack_zsvd_oracles
-	$(OUT_DIR)/gen_gyre_lapack_zsvd_oracles $(OUT_DIR)/zsvd.tsv
-	cp $(OUT_DIR)/zsvd.tsv $(VECTORS)
+generate : $(BUILD_DIR)/gen_gyre_lapack_zsvd_oracles
+	mkdir -p "$(BUILD_DIR)" "$(dir $(abspath $(VECTORS)))"
+	$(BUILD_DIR)/gen_gyre_lapack_zsvd_oracles $(BUILD_DIR)/zsvd.tsv
+	cp $(BUILD_DIR)/zsvd.tsv "$(abspath $(VECTORS))"
 
 .PHONY: generate

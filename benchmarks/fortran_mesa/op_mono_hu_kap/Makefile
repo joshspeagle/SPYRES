@@ -17,9 +17,11 @@
 MESA_DIR ?= ../../../../mesa
 include $(MESA_DIR)/utils/makefile_header
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_hu_kap_oracle
-OUT ?= mesa_26_4_1_hu_kap_reference.tsv
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_hu_kap_reference.tsv
 MODEL ?= $(MESA_DIR)/star/test_suite/radiative_levitation/sdb.mod
 CACHE ?= $(BUILD_DIR)/no-such-dir/op_mono_cache.bin
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
