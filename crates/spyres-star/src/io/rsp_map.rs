@@ -255,7 +255,8 @@ pub fn format_rsp_map_header(col_names: &[String]) -> String {
 ///
 /// # Errors
 /// [`StarError::InvalidInput`] when [`StepReportContext::compute_checked`] rejects an unmeasured `RSP`
-/// `burn_zone_mass` read (`#991`).
+/// `burn_zone_mass` read (`#991`), or when `v_div_csound` / `dr_div_csound`
+/// is requested before `do_report` has stored it.
 pub fn format_rsp_map_rows(
     model: &StarModel,
     cols: &[RspMapColumn],
@@ -297,6 +298,15 @@ pub fn format_rsp_map_rows(
             let _ = write!(out, " {k:>4}");
             for (col, &slot) in cols.iter().zip(&nuclide_slots) {
                 let v = match col {
+                    // `get_profile_val` returns stored `s% v_div_csound(k)`
+                    // (`profile_getval.f90:981-984`, set by `report.f90:316`).
+                    RspMapColumn::Builtin(ProfileColumnSpec::Scalar(name))
+                        if matches!(*name, "v_div_csound" | "v_div_cs") =>
+                    {
+                        crate::io::profile::eval::read_stored_v_div_csound(
+                            model, kk,
+                        )?
+                    }
                     RspMapColumn::Builtin(ProfileColumnSpec::Scalar(name)) => {
                         match eval_profile_scalar(
                             name, model, &ctx, &prefixes, kk,

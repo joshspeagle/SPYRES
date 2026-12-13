@@ -1107,14 +1107,12 @@ pub fn set_start_of_step_info(
         // `do_report` (`evolve.f90:1774`).
         do_report_rotation_info(model);
         do_report_age(model);
+        crate::io::report::do_report_summaries(model)?;
         // `call set_phot_info(s)` (`report.f90:327`) sets `s% Teff`, which
         // `set_mdot` reads next (`evolve.f90:427`).
         crate::io::report::set_phot_info(model);
         // `get_core_info` (`star/private/report.f90:906`).
         crate::state::core_boundaries::store_report_core_info(model);
-        crate::io::report::do_report_entropy(model)?;
-        crate::io::report::do_report_center_degeneracy(model)?;
-        crate::io::report::do_report_v_div_csound(model)?;
     }
     // `s% starting_T_center = s% T(nz)` (`evolve.f90:1784`): with `nz = 0`
     // MESA reads `T(0)`, outside the array (#1672).

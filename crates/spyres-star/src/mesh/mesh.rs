@@ -998,5 +998,10 @@ impl StarModel {
             ad.resize(nz, StarAdOrder1::ZERO);
         }
         self.aux.resize(nz, sp);
+        self.aux.resize_report_zone_arrays(
+            nz,
+            false,
+            self.controls.mix_wind.zero_when_allocate,
+        );
     }
 }

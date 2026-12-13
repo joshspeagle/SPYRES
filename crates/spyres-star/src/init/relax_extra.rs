@@ -1343,6 +1343,8 @@ mod tests {
         )
         .expect("1 Msun ZAMS should load");
         model.pack_xh();
+        crate::io::report::do_report_summaries(&mut model)
+            .expect("do_report_summaries");
         model
     }
 

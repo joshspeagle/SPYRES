@@ -391,6 +391,8 @@ fn photo_restart_keeps_rsp_module_composition_stops_map_and_restores_tau_factor(
         read_mod_str(&mod_text, controls.clone(), StarJobControls::default())
             .expect("parse rsp_cepheid_cycle0.mod");
     assert!(model.controls.rsp_flag);
+    spyres_star::rsp_setup_model(&mut model, false, false)
+        .expect("rsp_setup_model");
     let saved = RspChemCache::from_controls(
         &model.chem_id,
         &model.job,
@@ -479,9 +481,11 @@ fn photo_restart_installs_case_hooks_before_restart_set_vars() {
         zbase: 0.007,
         ..Default::default()
     };
-    let model =
+    let mut model =
         read_mod_str(&mod_text, controls.clone(), StarJobControls::default())
             .expect("parse rsp_cepheid_cycle0.mod");
+    spyres_star::rsp_setup_model(&mut model, false, false)
+        .expect("rsp_setup_model");
     let bytes = write_photo_bytes(&model);
     let mut restart_controls = controls;
     restart_controls.use_other_opacity_factor = true;

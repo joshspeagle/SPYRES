@@ -229,12 +229,14 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
     // `call do_val(i, 'center_eta', s% center_degeneracy)`
     // (`star/private/profile.f90:541`), stored by `do_report`
     // (`star/private/report.f90:177`; `#1727`).
-    push_hdr_val(
-        &mut hdr,
-        "center_eta",
-        model.aux.center_degeneracy,
-        stop_bad,
-    )?;
+    let center_degeneracy = model.aux.center_degeneracy.ok_or_else(|| {
+        StarError::InvalidInput(String::from(
+            "profile header `center_eta`: `center_degeneracy` is unset; \
+             no do_report has populated it (star/private/report.f90:177, \
+             profile.f90:541)",
+        ))
+    })?;
+    push_hdr_val(&mut hdr, "center_eta", center_degeneracy, stop_bad)?;
     for (label, iso) in [
         ("center_h1", "h1"),
         ("center_he3", "he3"),

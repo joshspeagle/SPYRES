@@ -18,7 +18,7 @@ use spyres_const::{
     MixingType, AVO, FOUR_PI, KERG, LN10, L_SUN, M_SUN, PI, R_SUN, SECYER,
 };
 use spyres_star::io::report::{
-    do_report_entropy, eval_cell_entropy_kerg, eval_shock_info,
+    do_report_summaries, eval_cell_entropy_kerg, eval_shock_info,
     eval_surface_w_div_w_kep, gravity_darkening_l_coeff,
     gravity_darkening_table, gravity_darkening_teff_coeff,
 };
@@ -644,6 +644,7 @@ fn test_mass_adjust_boundary_columns_and_state_restore() {
 #[test]
 fn test_955_entropy_history_and_profile_columns_use_kerg_per_baryon() {
     let mut model = zams_model();
+    do_report_summaries(&mut model).expect("initial do_report_summaries");
     let nz = model.nz;
     assert!(nz >= 6);
     // Keep outer half above 4 k_B/baryon (`m4`/`mu4` trigger) and inner core
@@ -706,9 +707,9 @@ fn test_955_entropy_history_and_profile_columns_use_kerg_per_baryon() {
     assert!(prof_cgs(p_ent[0], s_hi_cgs));
     assert!(prof_cgs(p_ent[nz - 1], s_lo_cgs));
 
-    // `do_report_entropy` aligns `model.entropy` itself with report units,
+    // `do_report_summaries` aligns `model.entropy` itself with report units,
     // while `build_pulse_points` keeps CAFEIN CGS `exp(eval_face(lnS))`.
-    do_report_entropy(&mut model).expect("do_report_entropy");
+    do_report_summaries(&mut model).expect("do_report_summaries");
     assert_eq!(model.entropy[0].to_bits(), expected_surf.to_bits());
     let prof_after = read_mesa_log_str(&format_star_profile_text(&model, &pspecs))
         .expect("parse profile after report");

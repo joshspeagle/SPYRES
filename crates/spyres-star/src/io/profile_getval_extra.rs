@@ -1542,6 +1542,8 @@ mod tests {
             cats[0] =
                 spyres_math::powi(10.0, i32::try_from(k).expect("k fits i32"));
         }
+        crate::io::report::do_report_summaries(&mut model)
+            .expect("do_report_summaries");
         model
     }
 

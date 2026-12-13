@@ -1558,6 +1558,8 @@ mod batch4 {
                 m.yhe_mass[k] = xhe4;
             }
             let _ = 2.0 * M_SUN;
+            spyres_star::do_report_summaries(&mut m)
+                .expect("do_report_summaries");
 
             let outcome =
                 do_check_limits(&mut m, None, false).expect("do_check_limits");

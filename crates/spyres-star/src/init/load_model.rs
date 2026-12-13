@@ -100,12 +100,11 @@ fn finish_load_model_brunt_and_report(
     }
     crate::evolve::support::do_report_rotation_info(model);
     crate::evolve::support::do_report_age(model);
+    crate::io::report::do_report_summaries(model)?;
     crate::io::report::set_phot_info(model);
     // `get_core_info` (`star/private/report.f90:906`).
     crate::state::core_boundaries::store_report_core_info(model);
-    crate::io::report::do_report_entropy(model)?;
-    crate::io::report::do_report_center_degeneracy(model)?;
-    crate::io::report::do_report_v_div_csound(model)
+    Ok(())
 }
 
 /// `finish_load_model` (`star/private/read_model.f90:69-205`) for a model
@@ -290,16 +289,14 @@ pub(crate) fn prepare_new_model_for_relax(
     model.aux.doing_finish_load_model = false;
     set_vars_result?;
     // `finish_load_model` ends in `do_report` (`read_model.f90:198`), which
-    // sets `s% Teff` in `set_phot_info` (`star/private/report.f90:327`) and
-    // converts `s% entropy` to `k_B/baryon` (`star/private/report.f90:278`).
+    // populates the stored report summaries (`report.f90:177, 260, 276-325`)
+    // and sets `s% Teff` in `set_phot_info` (`star/private/report.f90:327`).
     crate::evolve::support::do_report_rotation_info(model);
     crate::evolve::support::do_report_age(model);
+    crate::io::report::do_report_summaries(model)?;
     crate::io::report::set_phot_info(model);
     // `get_core_info` (`star/private/report.f90:906`).
     crate::state::core_boundaries::store_report_core_info(model);
-    crate::io::report::do_report_entropy(model)?;
-    crate::io::report::do_report_center_degeneracy(model)?;
-    crate::io::report::do_report_v_div_csound(model)?;
     model.save_start_values()?;
     model.save_old_values();
     model.m_center_old = model.m_center;

@@ -937,19 +937,16 @@ fn finish_load_model_rsp_tail(
         }
         crate::evolve::support::do_report_rotation_info(model);
         crate::evolve::support::do_report_age(model);
-        // `do_report` (`star/private/read_model.f90:198`) calls
-        // `set_phot_info` (`star/private/report.f90:327`).
-        crate::io::report::set_phot_info(model);
+        // `do_report` (`star/private/read_model.f90:198`): report summaries
+        // (`star/private/report.f90:177, 260, 276-325`; `#1727`), then
+        // `set_phot_info` (`star/private/report.f90:327`), then
         // `get_core_info` (`star/private/report.f90:906`).
-        crate::state::core_boundaries::store_report_core_info(model);
-        // `s% entropy`, `s% center_degeneracy`, `s% v_div_csound`
-        // (`star/private/report.f90:177, 278, 316`; `#1727`).
-        crate::io::report::do_report_entropy(model)?;
-        crate::io::report::do_report_center_degeneracy(model)?;
-        crate::io::report::do_report_v_div_csound_with_face(
+        crate::io::report::do_report_summaries_with_face(
             model,
             restart_csound_face,
         )?;
+        crate::io::report::set_phot_info(model);
+        crate::state::core_boundaries::store_report_core_info(model);
         Ok(())
     })();
     model.aux.doing_finish_load_model = false;

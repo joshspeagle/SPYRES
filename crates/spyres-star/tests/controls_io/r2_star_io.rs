@@ -490,6 +490,7 @@ fn build_snapshot_from_tsv(
     m.lum_start.clone_from(&m.lum);
     m.v_start.clone_from(&m.v);
     m.u_start.clone_from(&m.u);
+    spyres_star::do_report_summaries(&mut m).expect("do_report_summaries");
     let _ = set_phot_info(&mut m);
     (m, net)
 }
