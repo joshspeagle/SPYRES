@@ -11,14 +11,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use spyres_astero::{
     parse_astero_search_controls, run_single_astero_track_with_case_hooks,
-    AsteroCaseHooks, AsteroSearchControls,
+    run_star_astero_with_case_hooks, AsteroCaseHooks, AsteroSearchControls,
 };
 use spyres_const::SECYER;
 use spyres_star::controls::{
     AtmOption, AtmTTauOpacity, AtmTTauRelation, StarControls, StarError,
     StarJobControls,
 };
-use spyres_star::inlist::parser::InlistBundle;
+use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
 use spyres_star::inlist::runner::StarLogsOptions;
 use spyres_star::state::model::StarModel;
 use spyres_star::state::star_lib::star_write_model;
@@ -387,11 +387,26 @@ fn test_checking_age_hits_target_age_via_check_model_and_finish_step() {
     )
     .expect("checking_age track succeeds");
     assert_eq!(stage.steps_taken, 2);
-    assert_eq!(stage.termination_code, "age_target");
+    assert!(!stage.has_termination_code);
     assert!((end_model.star_age - 1500.0).abs() <= 1.0e-9);
     assert!((sample.age_yr - 1500.0).abs() <= 1.0e-9);
     assert!((end_model.dt / SECYER - 500.0).abs() <= 1.0e-9);
     assert!(sample.chi2.is_finite() && sample.chi2 < 1.0e90);
+
+    let mut hooks = MockSearchHooks;
+    let search_rep = run_star_astero_with_case_hooks(
+        &dir.path,
+        "inlist",
+        Some(base.model_number + 6),
+        &ctrl,
+        StarLogsOptions::default(),
+        InlistLoadOptions::default(),
+        Some(&mut hooks),
+    )
+    .expect("checking_age search succeeds");
+    assert_eq!(search_rep.last_termination, "age_target");
+    assert_eq!(search_rep.best_termination.as_deref(), Some("age_target"));
+    assert!(!search_rep.track_stages[0].has_termination_code);
 }
 
 #[test]

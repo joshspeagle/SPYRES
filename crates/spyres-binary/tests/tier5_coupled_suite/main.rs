@@ -1167,6 +1167,7 @@ fn test_edot_isotropic_eccentricity_enhancement_and_mdot_redo_boost() {
     c1.mix_wind.implicit_mdot_boost = 0.1;
     let mut star =
         load_zams_model(c1, StarJobControls::default()).expect("20 Msun ZAMS");
+    spyres_star::do_report_summaries(&mut star).expect("do_report_summaries");
     for k in 0..star.nz {
         star.omega[k] = 1.0e-3;
     }

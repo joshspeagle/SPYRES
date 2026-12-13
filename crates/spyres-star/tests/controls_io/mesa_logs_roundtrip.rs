@@ -276,6 +276,7 @@ fn test_incremental_flush_survives_mid_run_drop_and_profiles_evict_by_priority()
         load_zams_model(controls, StarJobControls::default()).expect("zams");
     model.dt = 1.0e3 * SECYER;
     set_hydro_vars(&mut model, false, false).expect("hydro");
+    spyres_star::do_report_summaries(&mut model).expect("do_report_summaries");
     model.save_start_values().expect("save_start_values");
 
     let abort_hist_path = tmp.path().join("aborted_history.data");
@@ -362,6 +363,7 @@ fn incremental_history_recreates_deleted_file_with_header_on_next_row() {
         load_zams_model(controls, StarJobControls::default()).expect("zams");
     model.dt = 1.0e3 * SECYER;
     set_hydro_vars(&mut model, false, false).expect("hydro");
+    spyres_star::do_report_summaries(&mut model).expect("do_report_summaries");
     model.save_start_values().expect("save_start_values");
 
     let path = tmp.path().join("history.data");

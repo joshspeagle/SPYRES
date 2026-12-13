@@ -24,6 +24,7 @@ fn test_eval_star_stopping_limits_propagates_redo_retry_terminate_and_err() {
         StarJobControls::default(),
     )
     .expect("1.5 Msun donor");
+    spyres_star::do_report_summaries(&mut donor).expect("do_report_summaries");
     spyres_star::io::report::set_phot_info(&mut donor);
     donor.dt = 1.0e3 * SECYER;
     donor.dt_next = donor.dt;
@@ -105,6 +106,7 @@ pub(crate) fn point_mass_test_system(max_tries: i64) -> BinarySystem {
         StarJobControls::default(),
     )
     .expect("1.0 Msun ZAMS");
+    spyres_star::do_report_summaries(&mut donor).expect("do_report_summaries");
     spyres_star::io::report::set_phot_info(&mut donor);
     let bctrl = BinaryInlistControls {
         m1_msun: 1.0,
@@ -212,6 +214,8 @@ fn test_850_1048_eval_star_stopping_limits_checks_star1_first_and_latches_logs()
         StarJobControls::default(),
     )
     .expect("ZAMS s2");
+    spyres_star::do_report_summaries(&mut s1).expect("do_report_summaries s1");
+    spyres_star::do_report_summaries(&mut s2).expect("do_report_summaries s2");
     set_phot_info(&mut s1);
     set_phot_info(&mut s2);
 
@@ -460,4 +464,91 @@ fn test_1449_profile_interval_does_not_leak_need_to_save_profiles_to_model_51()
     assert_eq!(sys.donor.model_number, 53);
     assert!(sys.donor.aux.step_hist.need_to_update_history_now);
     assert!(sys.donor.aux.step_hist.need_to_save_profiles_now);
+}
+
+#[test]
+fn test_1733_append_to_star_history_does_not_mark_binary_values_evaluated_until_bin_due(
+) {
+    use crate::BinaryLogsWriter;
+    use spyres_star::{io::report::set_phot_info, read_mesa_log_file};
+    use std::path::PathBuf;
+
+    struct ScratchDir(PathBuf);
+    impl ScratchDir {
+        fn new(tag: &str) -> Self {
+            let dir = std::env::temp_dir()
+                .join(format!("spyres_1733_{tag}_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("create temp dir");
+            Self(dir)
+        }
+    }
+    impl Drop for ScratchDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let mut donor = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1.0 Msun ZAMS");
+    set_phot_info(&mut donor);
+    donor.controls.output.log_directory = String::from("LOGS1");
+    donor.controls.output.history_interval = 5;
+    donor.dt = 10.0 * SECYER;
+    donor.dt_next = 10.0 * SECYER;
+
+    let bctrl = BinaryInlistControls {
+        m1_msun: 1.0,
+        m2_msun: 0.8,
+        initial_period_in_days: 5.0,
+        history_interval: 5,
+        append_to_star_history: true,
+        terminate_if_initial_overflow: false,
+        ..BinaryInlistControls::default()
+    };
+    let mut sys = BinarySystem::from_controls_point_mass(donor, bctrl)
+        .expect("detached point-mass binary");
+    sys.model_number = 1;
+    sys.donor.model_number = 1;
+
+    let tmp = ScratchDir::new("pgbinary_eval");
+    let mut writer =
+        BinaryLogsWriter::for_run(&sys, &tmp.0, &tmp.0, None, None, true)
+            .expect("BinaryLogsWriter");
+
+    // Model 1 (`history_interval = 5`, `star_is_first = [true, false]`):
+    // `append_to_star_history` evaluates binary columns for `LOGS1/history.data`
+    // (`binary/private/binary_history.f90:56-90`) without marking binary
+    // history evaluated (`pgbinary.dat` skips model 1, `#1733`).
+    sys.donor.aux.step_hist.need_to_update_history_now = true;
+    writer
+        .record_step(&mut sys, [true, false], false)
+        .expect("record step 1");
+    assert!(
+        !writer.binary_history_values_evaluated(),
+        "append_to_star_history alone must not set binary_values_evaluated"
+    );
+    let s1_hist = read_mesa_log_file(&tmp.0.join("LOGS1").join("history.data"))
+        .expect("LOGS1/history.data");
+    assert_eq!(s1_hist.column("model_number"), Some(&[1.0][..]));
+    assert!(
+        s1_hist.column("binary_separation").is_some(),
+        "binary columns still append to component history"
+    );
+
+    // Model 5 (`bin_due = true`): `write_binary_history_info` runs and marks
+    // binary history values evaluated.
+    sys.model_number = 5;
+    sys.donor.model_number = 5;
+    writer
+        .record_step(&mut sys, [false, false], false)
+        .expect("record step 5");
+    assert!(writer.binary_history_values_evaluated());
 }

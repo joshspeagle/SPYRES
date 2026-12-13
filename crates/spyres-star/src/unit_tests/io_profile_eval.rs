@@ -78,6 +78,8 @@ acoustic_r_div_R_phot
     model.eps_grav_ad[1].val = 4.5;
     model.aux.ergs_error = vec![1.25e32, -2.5e31];
     model.brunt_n2 = vec![4.0e-6, -9.0e-6];
+    crate::io::report::do_report_summaries(&mut model)
+        .expect("do_report_summaries");
 
     let ctx =
         StepReportContext::compute(&model).expect("StepReportContext::compute");
@@ -357,6 +359,8 @@ fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
     // (`star/private/hydro_vars.f90:550, 1050-1076`).
     model.mu_start.clone_from(&model.mu);
     crate::rotation::mix_info::set_grad_density_and_temperature(&mut model);
+    crate::io::report::do_report_summaries(&mut model)
+        .expect("do_report_summaries");
     let mut all_text = String::new();
     let mut failed: Vec<&str> = Vec::new();
     for &(_, name) in PROFILE_COLUMNS {

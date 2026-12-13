@@ -86,6 +86,9 @@ def test_e2e_5_test_side_binary_extras_hooks() -> None:
         "terminate",
         "Terminate because of large error in orbital separation",
     )
+    gr.set_binary_xtra([0] * 30, [1.0e-6] + [0.0] * 29, [False] * 30)
+    assert gr.binary_xtra() == ([], [(1, 1.0e-6)], [])
+    assert gr.check_model({"s1_mstar_dot": 0.0}) == "keep_going"
     assert gr.check_model({"s1_mstar_dot": -1.0e18}) == (
         "terminate",
         "terminate due to beginning of RLO",
@@ -116,6 +119,9 @@ def test_e2e_5_test_side_binary_extras_hooks() -> None:
         "terminate",
         "Terminate because of large error in orbital separation",
     )
+    ml.set_binary_xtra([0] * 30, [-1.5e-14] + [0.0] * 29, [False] * 30)
+    assert ml.binary_xtra() == ([], [(1, -1.5e-14)], [])
+    assert ml.check_model({}) == "keep_going"
     ml_state["separation"] = ml_cols[0][1] * constants.RSUN
     ml.extra_binary_history_columns(ml_state)
     assert ml.check_model({}) == "keep_going"

@@ -384,7 +384,7 @@ def clear_stale_artifact_outputs(out_target: pathlib.Path) -> None:
     """Remove stale non-history outputs under ``out_target`` before a run."""
     if not out_target.is_dir():
         return
-    for sub in ("photos", "photos1", "photos2", "outputs"):
+    for sub in ("photos", "photos1", "photos2", "outputs", "tracks"):
         sub_dir = out_target / sub
         if sub_dir.is_dir():
             shutil.rmtree(sub_dir)
@@ -397,6 +397,11 @@ def clear_stale_artifact_outputs(out_target: pathlib.Path) -> None:
         "7B_2nd_crossing.data",
         "profiles.index",
         "*prof*.data",
+        "adipls-status.log",
+        "adipls.stdout",
+        "agsm.mesa",
+        "fort.*",
+        "ttt.adipls.*",
     ):
         for stale in out_target.rglob(pattern):
             if stale.is_file():
@@ -410,9 +415,10 @@ def locate_track_histories(
     """Locate the per-track histories of an ``astero`` search run (``#430``).
 
     The ``astero`` driver writes every track it evolves to
-    ``<astero_results_directory>/sample_NNNN_history.data``, numbering
-    tracks from 1 in evaluation order whether or not the search accepted
-    them, while MESA keeps only the last track in ``LOGS/history.data``.
+    ``tracks/sample_NNNN_history.data``, numbering tracks from 1 in
+    evaluation order whether or not the search accepted them, while MESA
+    keeps only the last track in ``LOGS/history.data`` and keeps
+    ``outputs/`` free of extra non-MESA files.
 
     Args:
         out_target: Output file or root directory passed to the tracer.

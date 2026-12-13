@@ -1138,11 +1138,12 @@ fn init_or_update_model_impl_inner(
     crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
 
     set_hydro_vars(&mut model, false, false)?;
-    // Re-applying `report.f90:278` here offsets the non-upstream
+    // Re-applying `report.f90:177, 260, 276-325` here offsets the non-upstream
     // `set_hydro_vars` reset above so `extras_startup` (`run_star_support.f90:
-    // 479`) still sees `k_B/baryon` as `finish_load_model` (`read_model.f90:
-    // 198`) left it.
-    crate::io::report::do_report_entropy(&mut model)?;
+    // 479`) and subsequent history/profile/limit checks see populated report
+    // fields (`entropy` in `k_B/baryon`, `center_degeneracy`, `dr_div_csound`,
+    // `v_div_csound`).
+    crate::io::report::do_report_summaries(&mut model)?;
     if model.controls.rsp2_flag {
         let (e0, _) =
             crate::rsp::driver::rsp_total_energy_integrals(&mut model);

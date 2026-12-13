@@ -27,6 +27,7 @@ fn numerics_mode_is_recorded_in_history_profile_and_photo_but_not_in_mod() {
     )
     .expect("load 1 Msun ZAMS");
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+    spyres_star::do_report_summaries(&mut model).expect("do_report_summaries");
 
     let hist_specs = default_star_history_specs();
     let prof_specs = default_star_profile_specs();

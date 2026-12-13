@@ -438,6 +438,7 @@ impl BinarySystem {
             change_factor: controls.initial_change_factor,
             env_by_star: [0.0; 2],
             env_old_by_star: [0.0; 2],
+            xtra_old: crate::system::photo_mesa_build::BinaryXtra::default(),
             implicit_function_lo_hi: [None; 2],
             controls,
             point_mass_i,

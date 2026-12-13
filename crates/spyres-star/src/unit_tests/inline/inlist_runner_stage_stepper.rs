@@ -810,16 +810,80 @@ fn test_stop_file_ends_the_run_before_a_step() {
     // `stop_is_requested` on a multiple of 100 with the file present:
     // `result = terminate` before `star_evolve_step`, and no termination
     // code (`star/job/run_star_support.f90:204-208, 1137-1148`).
-    let (tmp, bundle, mut model, mut extras) =
-        setup_stage("stop_file", "", "");
+    let (tmp, bundle, mut model, mut extras) = setup_stage("stop_file", "", "");
     let mut stepper =
         StageStepper::begin(&mut model, &bundle, &mut extras, None, None)
             .expect("begin stepper");
-    assert!(!stepper.step(&mut model, &mut extras, None).expect("first step"));
+    assert!(!stepper
+        .step(&mut model, &mut extras, None)
+        .expect("first step"));
     model.model_number = 200;
     fs::write(tmp.root.join("stop_if_this_file_exists"), "")
         .expect("stop file");
     assert!(stepper.step(&mut model, &mut extras, None).expect("step"));
     assert_eq!(model.model_number, 200);
     assert!(!stepper.termination_code_is_set);
+}
+
+#[test]
+fn test_direct_save_profile_syncs_photo_filenames_when_hist_and_prof_not_due() {
+    let (tmp, _bundle, mut model, extras) =
+        setup_stage("direct_save_profile_photo_names", "", "");
+    model.controls.output.history_interval = 50;
+    model.controls.output.profile_interval = 50;
+    model.controls.output.write_profiles_flag = true;
+    model.controls.output.write_controls_info_with_profile = false;
+    model.model_number = 7;
+    model.aux.step_hist.need_to_update_history_now = false;
+    model.aux.step_hist.need_to_save_profiles_now = false;
+
+    let mut lw = crate::io::logs_writer::StarLogsWriter::for_stage(
+        &model, &tmp.root, &tmp.root, None, None,
+    )
+    .expect("logs writer");
+    let specs = crate::io::profile::resolve_star_profile_columns(
+        &model,
+        Some(&tmp.root),
+    )
+    .expect("profile specs");
+    let ctx = crate::io::report::StepReportContext::compute_checked(&model)
+        .expect("step report ctx");
+    let log_dir = tmp.root.join(model.controls.output.log_directory.trim());
+    let mut index = crate::io::profile::ProfilesIndex::default();
+    let saved = crate::state::star_lib_io::save_profile(
+        &mut index,
+        &mut model,
+        3,
+        &specs,
+        &ctx,
+        &log_dir,
+        &[],
+        &[],
+        &crate::io::profile::ProfileEvalExtras::default(),
+    )
+    .expect("direct save_profile");
+    assert!(saved.is_some());
+    assert_eq!(
+        model.aux.step_hist.last_direct_saved_profile_number,
+        Some(1)
+    );
+
+    // Neither history nor profile is due on model 7, yet the direct profile
+    // save must still populate `MesaPhotoContext::filenames`.
+    assert!(!lw.is_history_due(&model, false, false));
+    assert!(!lw.is_profile_due(&model, false, false));
+    super::super::helpers::record_logs_step_with_extras(
+        &mut lw, &mut model, &extras, false, false, true,
+    )
+    .expect("record_logs_step_with_extras");
+    assert_eq!(model.aux.step_hist.last_direct_saved_profile_number, None);
+
+    let mut photo_ctx =
+        crate::io::photo_mesa_build::MesaPhotoContext::default();
+    lw.update_photo_context(&mut photo_ctx)
+        .expect("update_photo_context");
+    assert_eq!(photo_ctx.filenames[0], "LOGS/controls1.data");
+    assert_eq!(photo_ctx.filenames[1], "LOGS/profile1.mod");
+    assert_eq!(photo_ctx.filenames[2], "LOGS/profile1.data");
+    assert_eq!(photo_ctx.filenames[3], "");
 }

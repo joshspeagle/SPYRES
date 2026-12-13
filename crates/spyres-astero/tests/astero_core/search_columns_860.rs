@@ -11,13 +11,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use spyres_astero::{
     parse_astero_search_controls, run_single_astero_track_with_case_hooks,
-    AsteroCaseHooks, AsteroSearchControls,
+    run_star_astero_with_case_hooks, AsteroCaseHooks, AsteroSearchControls,
 };
 use spyres_star::controls::{
     AtmOption, AtmTTauOpacity, AtmTTauRelation, StarControls, StarError,
     StarJobControls,
 };
-use spyres_star::inlist::parser::InlistBundle;
+use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
 use spyres_star::inlist::runner::StarLogsOptions;
 use spyres_star::io::report::{
     eval_astero_report_scalars, eval_photosphere_info,
@@ -192,8 +192,22 @@ fn single_track_writes_five_astero_extra_history_columns() {
         Some(&mut hooks),
     )
     .expect("run single track");
-    assert_eq!(stage.termination_code, "chi2_search_limit2");
+    assert!(!stage.has_termination_code);
     assert_eq!(sample.model_number, end_model.model_number);
+
+    let mut hooks_rep = TeffHooks;
+    let search_rep = run_star_astero_with_case_hooks(
+        &dir.path,
+        "inlist",
+        Some(start_model.model_number + 5),
+        &ctrl,
+        StarLogsOptions::default(),
+        InlistLoadOptions::default(),
+        Some(&mut hooks_rep),
+    )
+    .expect("run single track search report");
+    assert_eq!(search_rep.last_termination, "chi2_search_limit2");
+    assert!(!search_rep.track_stages[0].has_termination_code);
 
     // Verify `sample.delta_nu_uhz` and the 5 appended `LOGS/history.data`
     // columns against upstream `report.f90:329-354` &
@@ -394,7 +408,7 @@ fn kjeldsen_correction_factor_zero_records_minus_one_sentinels_in_history() {
         Some(&mut hooks),
     )
     .expect("run single track");
-    assert_eq!(stage.termination_code, "chi2_search_limit2");
+    assert!(!stage.has_termination_code);
     assert_eq!(sample.a_div_r, -1.0);
     assert_eq!(sample.correction_r, -1.0);
     assert_eq!(sample.surf_coef1, -1.0);

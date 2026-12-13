@@ -246,7 +246,7 @@ pub use io::profile::{
 };
 pub use io::report::{
     cached_photosphere_info, center_avg_x_by_name, center_value,
-    center_value_by, do_report_entropy, eval_cell_entropy_kerg,
+    center_value_by, do_report_summaries, eval_cell_entropy_kerg,
     eval_center_omega_div_omega_crit, eval_conv_and_mx_summary,
     eval_conv_time_scale_zone, eval_conv_time_scales, eval_epsnuc_zones,
     eval_epsnuc_zones_checked, eval_photosphere_info,

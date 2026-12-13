@@ -249,7 +249,8 @@ impl StarLogsWriter {
             write_profiles_override,
             photo_filenames: Default::default(),
         };
-        if model.job.profile_starting_model && model.aux.restart_photo.is_none() {
+        if model.job.profile_starting_model && model.aux.restart_photo.is_none()
+        {
             // `write(*, '(a, i12)') 'save profile for model number ',
             // s% model_number` (`star/job/run_star_support.f90:484`), before
             // `save_profile`, which writes nothing without
@@ -329,22 +330,13 @@ impl StarLogsWriter {
     }
 
     /// Updates the photo's filename words after `do_save_profiles` wrote the
-    /// profile of `model`: `get_model_profile_filename` sets the profile,
-    /// controls and model names for the profile's slot
+    /// profile of `model` in slot `n`: `get_model_profile_filename` sets the
+    /// profile, controls and model names for the profile's slot
     /// (`star/private/profile.f90:989, 1163-1184`), `do_profile_info` the
     /// most recent profile (`:669`) and, with
     /// `write_controls_info_with_profile`, the most recent controls file
     /// (`:700-707`).
-    fn note_profile_saved(&mut self, model: &StarModel) {
-        let Some(n) = self
-            .profiles_index
-            .entries
-            .iter()
-            .find(|e| e.model_number == model.model_number)
-            .map(|e| e.profile_number)
-        else {
-            return;
-        };
+    fn note_profile_number_saved(&mut self, model: &StarModel, n: usize) {
         let o = &model.controls.output;
         let dir = o.log_directory.as_str();
         let name = |prefix: &str, suffix: &str| {
@@ -367,6 +359,32 @@ impl StarLogsWriter {
             format!("{profile_name}{}", o.profile_data_header_suffix.trim());
         if o.write_controls_info_with_profile {
             self.photo_filenames[3] = controls_name;
+        }
+    }
+
+    fn note_profile_saved(&mut self, model: &StarModel) {
+        let Some(n) = self
+            .profiles_index
+            .entries
+            .iter()
+            .find(|e| e.model_number == model.model_number)
+            .map(|e| e.profile_number)
+        else {
+            return;
+        };
+        self.note_profile_number_saved(model, n);
+    }
+
+    /// Applies any profile slot written directly via
+    /// [`crate::state::star_lib_io::save_profile`] (for example from
+    /// `astero`'s `save_best_info`) into this writer's photo filename words
+    /// (`star/private/profile.f90:669, 706, 989, 1163-1184`,
+    /// `star/private/photo_out.f90:95-98`).
+    pub(crate) fn sync_direct_saved_profile(&mut self, model: &mut StarModel) {
+        if let Some(n) =
+            model.aux.step_hist.last_direct_saved_profile_number.take()
+        {
+            self.note_profile_number_saved(model, n);
         }
     }
 
@@ -470,6 +488,15 @@ impl StarLogsWriter {
     #[must_use]
     pub(crate) const fn has_history_writer(&self) -> bool {
         self.history_writer.is_some()
+    }
+
+    /// Number of history rows written by this stage's writer (`0` when no
+    /// rows were emitted, such as an `extras_start_step` early stop).
+    #[must_use]
+    pub fn history_rows_written(&self) -> usize {
+        self.history_writer
+            .as_ref()
+            .map_or(0, IncrementalHistoryWriter::rows_written)
     }
 
     fn history_rotation_target(

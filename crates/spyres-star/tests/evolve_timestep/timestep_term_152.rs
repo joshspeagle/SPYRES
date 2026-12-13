@@ -35,6 +35,7 @@ fn zams_model(mass_msun: f64) -> StarModel {
     // standalone call takes the step `dt = dt_next` the driver would.
     model.dt = model.dt_next;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+    spyres_star::do_report_summaries(&mut model).expect("do_report_summaries");
     spyres_star::io::report::set_phot_info(&mut model);
     model.save_start_values().expect("save_start_values");
     model.save_old_values();
@@ -610,6 +611,8 @@ fn test_termination_cascade_max_model_number_phase_first_model_and_redos() {
     assert!((fe_inf - 5.0e7).abs() <= 1.0e-6);
     // The stopping checks read `s% fe_core_infall` as `do_report` stored it
     // (`star/private/report.f90:376-436`, `do_one_utils.f90:1101-1121`).
+    spyres_star::do_report_summaries(&mut m_fe)
+        .expect("do_report_summaries");
     spyres_star::state::core_boundaries::store_report_core_info(&mut m_fe);
 
     m_fe.aux.step_hist.total_energy_end = 0.0;

@@ -618,6 +618,7 @@ pub(super) fn record_logs_step_with_extras(
     is_terminating: bool,
     is_normal_result: bool,
 ) -> Result<(), StarError> {
+    lw.sync_direct_saved_profile(model);
     if is_terminating && !is_normal_result {
         return Ok(());
     }

@@ -327,7 +327,6 @@ class RspGyreExtras(RspPeriodLimitExtras):
         modes = gyre.get_modes_full(0)
         max_modes = 3
         periods = [0.0] * max_modes
-        growth_rates = [0.0] * max_modes
         npts = [0] * max_modes
         v_modes: list[list[float]] = [[] for _ in range(max_modes)]
         num_written = 0
@@ -337,7 +336,7 @@ class RspGyreExtras(RspPeriodLimitExtras):
             if num_written >= max_modes:
                 continue
             num_written += 1
-            freq_re, freq_im = md.freq
+            freq_re, _freq_im = md.freq
             if md.n_pg < 1:
                 # `period(md%n_pg)` with `n_pg < 1` indexes outside
                 # `period(modes)`
@@ -353,7 +352,6 @@ class RspGyreExtras(RspPeriodLimitExtras):
                 continue
             idx = md.n_pg - 1
             periods[idx] = 1.0 / freq_re
-            growth_rates[idx] = 4.0 * constants.PI * freq_im / freq_re
             npts[idx] = len(md.x)
             v_modes[idx] = [xr for xr, _xi in md.xi_r]
             _write_eigfunc(resolved_dir, md)
@@ -422,13 +420,15 @@ class RspGyreExtras(RspPeriodLimitExtras):
                 f"mode_for_setting_periodlin={mode_idx}"
             )
 
+        # `rsp_set_gyre_linear_analysis` sets `s% v`, `s% v_center`,
+        # `s% xh(s% i_v, :)` and `s% rsp_period`, and never writes
+        # `s% rsp_LINA_periods` or `s% rsp_LINA_growth_rates`
+        # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:176-191`; #1727).
         return {
             "handled": True,
             "v": v_star,
             "v_center": 0.0,
             "rsp_period": periods[mode_idx],
-            "lina_periods": periods,
-            "lina_growth_rates": growth_rates,
         }
 
 
