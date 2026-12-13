@@ -319,8 +319,10 @@ impl BinaryStepSnapshot {
     }
 }
 
-/// Restores `buf` into `star`, keeping the run-wide tallies MESA never rolls
-/// back (see [`BinaryStepSnapshot::restore_stars`]).
+/// Restores `buf` into `star`, keeping the run-wide tallies and `why_Tlim`
+/// MESA never rolls back (`star/private/evolve_support.f90:147-240`,
+/// `star/private/evolve.f90:2171, 2257, 2275`; see
+/// [`BinaryStepSnapshot::restore_stars`]).
 fn restore_keeping_run_tallies(
     buf: &PrimaryStateBuffer,
     star: &mut StarModel,
@@ -328,9 +330,13 @@ fn restore_keeping_run_tallies(
     let counters = StepCounters::take(star);
     let why = std::mem::take(&mut star.aux.step_hist.dt_why_count);
     let why_retry = std::mem::take(&mut star.aux.step_hist.dt_why_retry_count);
+    let why_tlim = star.why_tlim;
+    let why_tlim_neg_x = star.why_tlim_neg_x;
     buf.restore_into(star)?;
     counters.put(star);
     star.aux.step_hist.dt_why_count = why;
     star.aux.step_hist.dt_why_retry_count = why_retry;
+    star.why_tlim = why_tlim;
+    star.why_tlim_neg_x = why_tlim_neg_x;
     Ok(())
 }

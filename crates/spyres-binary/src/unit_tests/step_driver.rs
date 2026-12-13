@@ -335,3 +335,271 @@ fn test_binary_step2_redo_and_retry_preserve_dt_old_and_model_number() {
     // so accepted Step 2 keeps `dt_old == dt1` until Step 3 begins.
     assert_eq!(sys.donor.dt_old.to_bits(), dt1.to_bits());
 }
+
+#[test]
+fn test_1732_binary_xtra_old_restores_extras_on_redo_and_retry() {
+    use crate::system::photo_mesa_build::BinaryXtra;
+
+    struct XtraRollbackProbe {
+        xtra0: f64,
+        calls: usize,
+        seen: Vec<u64>,
+    }
+
+    impl BinaryExtras for XtraRollbackProbe {
+        fn binary_xtra(&self) -> BinaryXtra {
+            let mut out = BinaryXtra::default();
+            out.xtra[0] = self.xtra0;
+            out
+        }
+
+        fn set_binary_xtra(&mut self, xtra: &BinaryXtra) {
+            self.xtra0 = xtra.xtra[0];
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.calls += 1;
+            self.seen.push(self.xtra0.to_bits());
+            match self.calls {
+                2 => BinaryExtrasAction::Redo,
+                3 => {
+                    self.xtra0 = -7.0;
+                    BinaryExtrasAction::Retry
+                }
+                _ => BinaryExtrasAction::KeepGoing,
+            }
+        }
+    }
+
+    let mut donor = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1.0 Msun ZAMS");
+    spyres_star::io::report::set_phot_info(&mut donor);
+    let bctrl = BinaryInlistControls {
+        m1_msun: 1.0,
+        m2_msun: 0.8,
+        initial_period_in_days: 5.0,
+        mdot_scheme: String::from("roche_lobe"),
+        max_tries_to_achieve: 4,
+        terminate_if_initial_overflow: false,
+        ..BinaryInlistControls::default()
+    };
+    let mut sys = BinarySystem::from_controls_point_mass(donor, bctrl)
+        .expect("detached point-mass binary");
+    let saved_val = -1.453_382_868_899_793_8e-14_f64;
+    let mut extras = XtraRollbackProbe {
+        xtra0: saved_val,
+        calls: 0,
+        seen: Vec::new(),
+    };
+    let _ = sys
+        .try_step_with_extras(1.0e5, &mut extras)
+        .expect("step 1");
+    assert_eq!(sys.xtra_old.xtra[0].to_bits(), saved_val.to_bits());
+
+    // Simulate `data_for_extra_binary_history_columns` mutating `b% xtra(1)`
+    // after `binary_finish_step` stored `xtra_old` (`#1732`).
+    let post_hist_val = 9.25e-5_f64;
+    extras.xtra0 = post_hist_val;
+    let _ = sys
+        .try_step_with_extras(2.0e5, &mut extras)
+        .expect("step 2 succeeds after redo and retry");
+    assert_eq!(
+        extras.seen,
+        vec![
+            saved_val.to_bits(),
+            post_hist_val.to_bits(),
+            saved_val.to_bits(),
+            saved_val.to_bits(),
+        ]
+    );
+    assert_eq!(sys.xtra_old.xtra[0].to_bits(), saved_val.to_bits());
+}
+
+#[test]
+fn test_1731_finish_step_termination_finalizes_normal_star_and_skips_non_normal(
+) {
+    struct FinishStepTerminateExtras;
+
+    impl BinaryExtras for FinishStepTerminateExtras {
+        fn finish_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            BinaryExtrasAction::Terminate(String::from(
+                "extras_binary_finish_step",
+            ))
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let before: usize = sys.donor.aux.step_hist.dt_why_count.iter().sum();
+    let _ = sys
+        .try_step_with_extras(1.0e5, &mut FinishStepTerminateExtras)
+        .expect("terminating step");
+    assert_eq!(
+        sys.last_termination_reason.as_deref(),
+        Some("extras_binary_finish_step")
+    );
+    let after: usize = sys.donor.aux.step_hist.dt_why_count.iter().sum();
+    // Once in `step_loop` (`run_binary_support.f90:556`), once in
+    // `terminate_normal_evolve_loop` (`run_binary_support.f90:739-743`,
+    // `star/job/run_star_support.f90:781`).
+    assert_eq!(after - before, 2);
+
+    // A non-Normal `result_reason` must be skipped by
+    // `finalize_terminated_star_steps` (`run_binary_support.f90:739`).
+    sys.donor.aux.step_hist.result_reason =
+        spyres_star::state::aux_hooks::ResultReason::TimestepLimits;
+    let dummy_conv = spyres_star::StarStepConverged {
+        solver_report: spyres_star::HenyeySolverReport {
+            converged: true,
+            iterations: 1,
+            residual_norm: 0.0,
+            max_residual: 0.0,
+            correction_norm: 0.0,
+            max_correction: 0.0,
+        },
+        dt: sys.donor.dt,
+        rsp2_e_old: 0.0,
+        num_splits: 0,
+        num_merges: 0,
+    };
+    sys.finalize_terminated_star_steps(Some(&dummy_conv), None, 0);
+    let after_non_normal: usize =
+        sys.donor.aux.step_hist.dt_why_count.iter().sum();
+    assert_eq!(after_non_normal, after);
+}
+
+#[test]
+fn test_1731_terminate_early_finalizes_normal_star_and_skips_non_normal() {
+    use spyres_star::state::aux_hooks::ResultReason;
+
+    struct DonorAccretingExtras {
+        reason_override: Option<ResultReason>,
+    }
+
+    impl BinaryExtras for DonorAccretingExtras {
+        fn other_adjust_mdots(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> Result<(), StarError> {
+            bin.donor.mstar_dot = 1.0e-10;
+            if let Some(rr) = self.reason_override {
+                bin.donor.aux.step_hist.result_reason = rr;
+            }
+            Ok(())
+        }
+    }
+
+    let mut sys_norm =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    sys_norm.controls.use_other_adjust_mdots = true;
+    let before_norm: usize =
+        sys_norm.donor.aux.step_hist.dt_why_count.iter().sum();
+    let _ = sys_norm
+        .try_step_with_extras(
+            1.0e5,
+            &mut DonorAccretingExtras {
+                reason_override: None,
+            },
+        )
+        .expect("TerminateEarly donor_accreting");
+    assert_eq!(
+        sys_norm.last_termination_reason.as_deref(),
+        Some("donor_accreting")
+    );
+    let after_norm: usize =
+        sys_norm.donor.aux.step_hist.dt_why_count.iter().sum();
+    assert_eq!(after_norm - before_norm, 1);
+
+    let mut sys_non_norm =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    sys_non_norm.controls.use_other_adjust_mdots = true;
+    let before_non_norm: usize =
+        sys_non_norm.donor.aux.step_hist.dt_why_count.iter().sum();
+    let _ = sys_non_norm
+        .try_step_with_extras(
+            1.0e5,
+            &mut DonorAccretingExtras {
+                reason_override: Some(ResultReason::TimestepLimits),
+            },
+        )
+        .expect("TerminateEarly donor_accreting non-Normal");
+    assert_eq!(
+        sys_non_norm.last_termination_reason.as_deref(),
+        Some("donor_accreting")
+    );
+    let after_non_norm: usize =
+        sys_non_norm.donor.aux.step_hist.dt_why_count.iter().sum();
+    assert_eq!(after_non_norm, before_non_norm);
+}
+
+#[test]
+fn test_1731_two_star_part2_does_not_short_circuit_pass2_on_pass1_retry() {
+    use crate::BinaryCompanion;
+
+    let mut s1 = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1.0 Msun s1");
+    let mut s2 = load_zams_model(
+        StarControls {
+            initial_mass: 1.4,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1.4 Msun s2");
+    spyres_star::io::report::set_phot_info(&mut s1);
+    spyres_star::io::report::set_phot_info(&mut s2);
+    // Force pass 1 (donor = star 1) to reject immediately in `part2` while
+    // `max_number_retries = 0` halts cleanly after that single trial.
+    s1.controls.hydro_mtx_max_allowed_logt = 1.0;
+    s1.controls.max_number_retries = 0;
+
+    let bctrl = BinaryInlistControls {
+        evolve_both_stars: true,
+        m1_msun: 1.0,
+        m2_msun: 1.4,
+        initial_period_in_days: 5.0,
+        mdot_scheme: String::from("roche_lobe"),
+        max_tries_to_achieve: 0,
+        terminate_if_initial_overflow: false,
+        ..BinaryInlistControls::default()
+    };
+    let mut sys =
+        BinarySystem::from_controls_two_stars(s1, s2, bctrl).expect("two-star");
+    let err = sys
+        .try_step(SECYER)
+        .expect_err("donor pass-1 retry exhausts max_number_retries=0");
+    assert!(matches!(
+        err,
+        StarError::Terminated { ref reason, .. }
+            if reason == "max_number_retries"
+    ));
+    let BinaryCompanion::Star(ref acc) = sys.companion else {
+        panic!("expected stellar companion");
+    };
+    // `binary/private/run_binary_support.f90:480-505`: pass 2 still ran on the
+    // companion even though pass 1 returned `retry`, advancing its run tallies.
+    assert_eq!(acc.total_num_solver_calls, 1);
+    assert_eq!(acc.run_counters.total_num_solver_calls_converged, 1);
+    assert_eq!(acc.aux.step_hist.total_steps_finished, 1);
+}

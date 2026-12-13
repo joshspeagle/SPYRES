@@ -277,6 +277,11 @@ impl BinarySystem {
                     post_mesh_snap.as_ref().unwrap_or(&pre_step_snap)
                 };
                 self.restore_snapshot(snap)?;
+                // `binary/private/run_binary_support.f90:614`,
+                // `binary/private/binary_evolve.f90:585, 638-640`:
+                // `binary_prepare_to_retry` restores `ixtra`/`xtra`/`lxtra`
+                // from `*_old`.
+                extras.set_binary_xtra(&self.xtra_old);
                 if restore_pre_mesh {
                     // Each star's `prepare_to_retry` runs `normalize_dqs` on
                     // the restored `prev_mesh_dq`, and `set_current_to_old`
@@ -459,6 +464,9 @@ impl BinarySystem {
                         self.restore_snapshot(
                             post_mesh_snap.as_ref().unwrap_or(&pre_step_snap),
                         )?;
+                        // `binary/private/run_binary_support.f90:602`,
+                        // `binary/private/binary_evolve.f90:576, 638-640`.
+                        extras.set_binary_xtra(&self.xtra_old);
                         self.apply_retry_holds(&retry_holds);
                         self.apply_latched_report_flags(&latched_reports);
                         self.donor.dt = dt_try;
@@ -643,14 +651,28 @@ impl BinarySystem {
                             }
                             match decision {
                                 TrialDecision::KeepGoing => {
-                                    return self.finish_accepted_step(
+                                    let out = self.finish_accepted_step(
                                         pre_step_snap.mtransfer_rate,
                                         extras,
-                                    );
+                                    )?;
+                                    if self.last_termination_reason.is_some() {
+                                        // `binary/private/run_binary_support.f90:731-748`,
+                                        // `star/job/run_star_support.f90:781`:
+                                        // termination in `extras_binary_finish_step` or
+                                        // `CE_binary_finish_step` runs
+                                        // `terminate_normal_evolve_loop` ->
+                                        // `star_pick_next_timestep`.
+                                        self.finalize_terminated_star_steps(
+                                            Some(&donor_conv),
+                                            acc_conv.as_ref(),
+                                            outer_retry,
+                                        );
+                                    }
+                                    return Ok(out);
                                 }
                                 TrialDecision::Terminate(reason) => {
                                     self.finalize_terminated_star_steps(
-                                        &donor_conv,
+                                        Some(&donor_conv),
                                         acc_conv.as_ref(),
                                         outer_retry,
                                     );
@@ -720,14 +742,25 @@ impl BinarySystem {
                                 }
                             }
                         }
-                        Ok(SingleTrialOutcome::TerminateEarly(reason)) => {
-                            // `run_binary_support.f90:584`.
+                        Ok(SingleTrialOutcome::TerminateEarly {
+                            reason,
+                            donor_conv,
+                            acc_conv,
+                        }) => {
+                            // `run_binary_support.f90:584, 654, 731-748`,
+                            // `star/job/run_star_support.f90:781`.
                             self.generations = self.donor.generations;
                             self.last_termination_reason = Some(reason);
-                            return self.finish_accepted_step(
+                            let out = self.finish_accepted_step(
                                 pre_step_snap.mtransfer_rate,
                                 extras,
+                            )?;
+                            self.finalize_terminated_star_steps(
+                                donor_conv.as_deref(),
+                                acc_conv.as_deref(),
+                                outer_retry,
                             );
+                            return Ok(out);
                         }
                         Ok(SingleTrialOutcome::CutDt(dt_cut)) => {
                             self.counters.num_dt_cuts += 1;
@@ -926,14 +959,25 @@ impl BinarySystem {
                             }
                             (dt_used, ts_ctrl, donor_conv, acc_conv, saved_acc)
                         }
-                        Ok(SingleTrialOutcome::TerminateEarly(reason)) => {
-                            // `run_binary_support.f90:584`.
+                        Ok(SingleTrialOutcome::TerminateEarly {
+                            reason,
+                            donor_conv,
+                            acc_conv,
+                        }) => {
+                            // `run_binary_support.f90:584, 654, 731-748`,
+                            // `star/job/run_star_support.f90:781`.
                             self.generations = self.donor.generations;
                             self.last_termination_reason = Some(reason);
-                            return self.finish_accepted_step(
+                            let out = self.finish_accepted_step(
                                 pre_step_snap.mtransfer_rate,
                                 extras,
+                            )?;
+                            self.finalize_terminated_star_steps(
+                                donor_conv.as_deref(),
+                                acc_conv.as_deref(),
+                                outer_retry,
                             );
+                            return Ok(out);
                         }
                         Ok(SingleTrialOutcome::StarSolverRetry {
                             dt_used,
@@ -1273,17 +1317,31 @@ impl BinarySystem {
                 }
                 match decision {
                     TrialDecision::KeepGoing => {
-                        return self.finish_accepted_step(
+                        let out = self.finish_accepted_step(
                             pre_step_snap.mtransfer_rate,
                             extras,
-                        );
+                        )?;
+                        if self.last_termination_reason.is_some() {
+                            // `binary/private/run_binary_support.f90:731-748`,
+                            // `star/job/run_star_support.f90:781`: termination
+                            // in `extras_binary_finish_step` or
+                            // `CE_binary_finish_step` runs
+                            // `terminate_normal_evolve_loop` ->
+                            // `star_pick_next_timestep`.
+                            self.finalize_terminated_star_steps(
+                                Some(&donor_conv),
+                                acc_conv.as_ref(),
+                                outer_retry,
+                            );
+                        }
+                        return Ok(out);
                     }
                     TrialDecision::Terminate(reason) => {
                         if self.mtransfer_rate > 0.0 {
                             self.mtransfer_rate = 0.0;
                         }
                         self.finalize_terminated_star_steps(
-                            &donor_conv,
+                            Some(&donor_conv),
                             acc_conv.as_ref(),
                             outer_retry,
                         );
@@ -1340,6 +1398,11 @@ impl BinarySystem {
                         } else {
                             self.restore_snapshot(&trial_snap)?;
                         }
+                        // `binary/private/run_binary_support.f90:602`,
+                        // `binary/private/binary_evolve.f90:576, 638-640`:
+                        // `binary_prepare_to_redo` restores `ixtra`/`xtra`/`lxtra`
+                        // from `*_old`.
+                        extras.set_binary_xtra(&self.xtra_old);
                         self.apply_redo_rotation(&redo_end, will_skip_acc)?;
                         for (idx, flag) in wind_flags.into_iter().enumerate() {
                             if let Some(s) = self.star_mut(idx + 1) {

@@ -32,6 +32,7 @@ pub struct PyBinaryExtrasAdapter {
     has_extra_binary_history_columns: bool,
     has_extra_star_history_columns: bool,
     has_binary_xtra: bool,
+    has_set_binary_xtra: bool,
     state: PyAdapterState,
 }
 
@@ -56,6 +57,15 @@ impl PyBinaryExtrasAdapter {
         } else {
             None
         };
+        let has_binary_xtra = b.hasattr("binary_xtra")?;
+        let has_set_binary_xtra = b.hasattr("set_binary_xtra")?;
+        if has_binary_xtra && !has_set_binary_xtra {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "binary extras object defines `binary_xtra` without \
+                 `set_binary_xtra`; redo/retry cannot restore binary \
+                 xtra_old state (binary/private/binary_evolve.f90:638-640)",
+            ));
+        }
         Ok(Self {
             startup_method,
             after_evolve_method,
@@ -66,7 +76,8 @@ impl PyBinaryExtrasAdapter {
                 .hasattr("extra_binary_history_columns")?,
             has_extra_star_history_columns: b
                 .hasattr("extra_star_history_columns")?,
-            has_binary_xtra: b.hasattr("binary_xtra")?,
+            has_binary_xtra,
+            has_set_binary_xtra,
             py_obj: obj,
             state: PyAdapterState::default(),
         })
@@ -367,6 +378,37 @@ impl BinaryExtras for PyBinaryExtrasAdapter {
             }
         });
         out
+    }
+
+    /// Calls Python `set_binary_xtra(ixtra, xtra, lxtra)` with the 30-element
+    /// `*_old` arrays (`binary/private/binary_evolve.f90:638-640`).
+    fn set_binary_xtra(&mut self, xtra: &BinaryXtra) {
+        if !self.has_set_binary_xtra {
+            if self.has_binary_xtra {
+                self.state.record_py_err(
+                    "set_binary_xtra",
+                    String::from(
+                        "binary extras object defines `binary_xtra` without \
+                         `set_binary_xtra` \
+                         (binary/private/binary_evolve.f90:638-640)",
+                    ),
+                );
+            }
+            return;
+        }
+        Python::attach(|py| {
+            if let Err(e) = self.py_obj.bind(py).call_method1(
+                "set_binary_xtra",
+                (
+                    xtra.ixtra.as_slice(),
+                    xtra.xtra.as_slice(),
+                    xtra.lxtra.as_slice(),
+                ),
+            ) {
+                self.state
+                    .record_py_err("set_binary_xtra", format_py_err(py, &e));
+            }
+        });
     }
 
     fn extra_star_history_columns(

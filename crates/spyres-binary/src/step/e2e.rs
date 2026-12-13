@@ -468,7 +468,8 @@ pub fn run_binary_test_suite_case_with_extras(
     // `do_binary_job_controls_after` ends with `binary_finish_step`, which
     // sets the `_old` values a photo writes (`run_binary_support.f90:
     // 995-1005`).
-    let mut finish_old = bin.binary_step_values(extras.binary_xtra())?;
+    bin.xtra_old = extras.binary_xtra();
+    let mut finish_old = bin.binary_step_values(bin.xtra_old.clone())?;
 
     // `get1_hist_value` searches the binary history columns for a trace name
     // that is not a star history column (`star/private/history.f90:
@@ -573,7 +574,7 @@ pub fn run_binary_test_suite_case_with_extras(
         // `extras_binary_finish_step` on a `keep_going` step, before the
         // history write lets the extras change `b% xtra` again.
         if !has_term {
-            finish_old = bin.binary_step_values(extras.binary_xtra())?;
+            finish_old = bin.binary_step_values(bin.xtra_old.clone())?;
         }
         let is_terminating = has_term || bin.model_number >= step_limit;
         if let Some(ref mut lw) = logs_writer {

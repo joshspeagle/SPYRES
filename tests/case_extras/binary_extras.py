@@ -352,6 +352,17 @@ class JdotGrCheckBinaryExtras:
         """`b% xtra(ix_separation_error)`, `ix_separation_error = 1` (:30)."""
         return [], [(1, self._separation_error)], []
 
+    def set_binary_xtra(
+        self,
+        _ixtra: list[int],
+        xtra: list[float],
+        _lxtra: list[bool],
+    ) -> None:
+        """Restore `b% xtra(ix_separation_error)` from `xtra_old`
+        (`binary/private/binary_evolve.f90:639`).
+        """
+        self._separation_error = xtra[0]
+
     def check_model(self, state: dict[str, Any]) -> str | tuple[str, str]:
         """Port of `extras_binary_check_model` (:151-169)."""
         if float(state["s1_mstar_dot"]) != 0:
@@ -430,6 +441,17 @@ class JdotMlCheckBinaryExtras:
         """`b% xtra(ix_separation_error)`, `ix_separation_error = 1` (:30)."""
         return [], [(1, self._separation_error)], []
 
+    def set_binary_xtra(
+        self,
+        _ixtra: list[int],
+        xtra: list[float],
+        _lxtra: list[bool],
+    ) -> None:
+        """Restore `b% xtra(ix_separation_error)` from `xtra_old`
+        (`binary/private/binary_evolve.f90:639`).
+        """
+        self._separation_error = xtra[0]
+
     def check_model(self, _state: dict[str, Any]) -> str | tuple[str, str]:
         """Port of `extras_binary_check_model` (:163-178)."""
         if abs(self._separation_error) > 1.0e-4:
@@ -496,6 +518,18 @@ class WindFedBhHmxbBinaryExtras:
             [],
             [(1, self.lx_tested_super_edd), (2, self.lx_tested_sub_edd)],
         )
+
+    def set_binary_xtra(
+        self,
+        _ixtra: list[int],
+        _xtra: list[float],
+        lxtra: list[bool],
+    ) -> None:
+        """Restore `b% lxtra(1:2)` from `lxtra_old`
+        (`binary/private/binary_evolve.f90:640`).
+        """
+        self.lx_tested_super_edd = lxtra[0]
+        self.lx_tested_sub_edd = lxtra[1]
 
     def extras_binary_startup(
         self, _state: dict[str, Any], restart: bool

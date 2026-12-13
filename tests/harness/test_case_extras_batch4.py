@@ -1472,3 +1472,34 @@ def test_binary_other_wind_msun_yr_receives_cached_photosphere_l(
     )
     assert l_surf == pytest.approx(expected_l, rel=1.0e-13)
     assert r_surf == pytest.approx(expected_r, rel=1.0e-13)
+
+
+def test_binary_xtra_without_setter_errors_loudly(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Defining `binary_xtra` without `set_binary_xtra` must error loudly."""
+    cdir = tmp_path / "bin_xtra_missing_setter"
+    cdir.mkdir()
+    (cdir / "inlist").write_text(
+        "&binary_job\n  evolve_both_stars = .false.\n/\n"
+        "&binary_controls\n"
+        "  m1 = 1.0d0\n"
+        "  m2 = 0.8d0\n"
+        "  initial_period_in_days = 5.0d0\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    (cdir / "inlist1").write_text(
+        "&star_job\n/\n&kap\n  zbase = 0.02d0\n/\n"
+        "&controls\n  initial_mass = 1.0d0\n  max_model_number = 1\n/\n",
+        encoding="utf-8",
+    )
+
+    class _MissingSetterExtras:
+        def binary_xtra(self) -> tuple[list[Any], list[Any], list[Any]]:
+            return ([], [], [])
+
+    with pytest.raises(TypeError, match="set_binary_xtra"):
+        binary.run_binary_test_suite_case(
+            cdir, max_steps_cap=1, extras=_MissingSetterExtras()
+        )
