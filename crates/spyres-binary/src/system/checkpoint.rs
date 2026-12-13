@@ -120,6 +120,10 @@ impl BinarySystem {
         self.star_b_m_g = snap.star_b_m_g;
         self.star_b_r_cm = snap.star_b_r_cm;
         self.star_b_omega_avg_surf = snap.star_b_omega_avg_surf;
+        // `binary_set_current_to_old` (`binary/private/binary_evolve.f90:601-602`):
+        // `env` goes back to `env_old`, so a redo's `binary_pick_next_timestep`
+        // value does not reach the photo of a step that then terminates.
+        self.env_by_star = self.env_old_by_star;
         self.separation = snap.separation;
         self.period = snap.period;
         self.eccentricity = snap.eccentricity;

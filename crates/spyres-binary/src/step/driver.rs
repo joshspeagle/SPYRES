@@ -636,8 +636,11 @@ impl BinarySystem {
                                 }
                             }
 
-                            // `run_binary_support.f90:584`.
-                            self.generations = self.donor.generations;
+                            // `run_binary_support.f90:584`, reached only when the result is
+                            // not `keep_going` (`:559-561` exits the step loop first).
+                            if decision != TrialDecision::KeepGoing {
+                                self.generations = self.donor.generations;
+                            }
                             match decision {
                                 TrialDecision::KeepGoing => {
                                     return self.finish_accepted_step(
@@ -1259,8 +1262,11 @@ impl BinarySystem {
                     }
                 }
 
-                // `run_binary_support.f90:584`.
-                self.generations = self.donor.generations;
+                // `run_binary_support.f90:584`, reached only when the result is
+                // not `keep_going` (`:559-561` exits the step loop first).
+                if decision != TrialDecision::KeepGoing {
+                    self.generations = self.donor.generations;
+                }
                 match decision {
                     TrialDecision::KeepGoing => {
                         return self.finish_accepted_step(

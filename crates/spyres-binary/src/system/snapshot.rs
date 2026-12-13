@@ -274,26 +274,22 @@ impl BinaryStepSnapshot {
     /// Restores the saved in-memory donor and optional companion star models in
     /// place while preserving `controls`, `job`, and cumulative counters.
     ///
-    /// The run-wide step counters (`total_step_attempts`, ...) are kept as
-    /// they are: `binary_set_current_to_old` and the stars'
-    /// `set_current_to_old` never roll them back, so every implicit
-    /// mass-transfer iteration and retry counts
-    /// (`star/private/evolve.f90:72-91, 480-492`).
+    /// The run-wide step counters (`total_step_attempts`, ...) and the
+    /// `dt_why_count` / `dt_why_retry_count` tallies are kept as they are:
+    /// `binary_set_current_to_old` and the stars' `set_current_to_old` never
+    /// roll them back, so every implicit mass-transfer iteration and retry
+    /// counts (`star/private/evolve.f90:72-91, 480-492`,
+    /// `star/private/timestep.f90:378`), as in the star's own retry restore.
     pub fn restore_stars(
         &self,
         donor: &mut StarModel,
         companion_star: Option<&mut StarModel>,
     ) -> Result<(), StarError> {
-        let donor_counters = StepCounters::take(donor);
-        self.donor_state.restore_into(donor)?;
-        donor_counters.put(donor);
-
+        restore_keeping_run_tallies(&self.donor_state, donor)?;
         if let (Some(acc), Some(comp)) =
             (companion_star, self.companion_state.as_ref())
         {
-            let acc_counters = StepCounters::take(acc);
-            comp.restore_into(acc)?;
-            acc_counters.put(acc);
+            restore_keeping_run_tallies(comp, acc)?;
         }
         Ok(())
     }
@@ -321,4 +317,20 @@ impl BinaryStepSnapshot {
             );
         }
     }
+}
+
+/// Restores `buf` into `star`, keeping the run-wide tallies MESA never rolls
+/// back (see [`BinaryStepSnapshot::restore_stars`]).
+fn restore_keeping_run_tallies(
+    buf: &PrimaryStateBuffer,
+    star: &mut StarModel,
+) -> Result<(), StarError> {
+    let counters = StepCounters::take(star);
+    let why = std::mem::take(&mut star.aux.step_hist.dt_why_count);
+    let why_retry = std::mem::take(&mut star.aux.step_hist.dt_why_retry_count);
+    buf.restore_into(star)?;
+    counters.put(star);
+    star.aux.step_hist.dt_why_count = why;
+    star.aux.step_hist.dt_why_retry_count = why_retry;
+    Ok(())
 }
