@@ -348,7 +348,11 @@ def test_body_filter_refuses_a_file_missing_from_the_source_tree(
     body = tool.BodyFilter(_mesa_tree(tmp_path))
     with pytest.raises(SystemExit, match="not in the MESA source tree"):
         body.keep("m/private/absent.f90:sub", "3")
-    assert body.keep("m/private/x.f90:init", "m/private/m.f90:23")
+    # The census line is built so the upstream-citation scan, which reads
+    # `<file>.f90:<line>` literals, does not take this synthetic tree's
+    # path for a MESA 26.4.1 citation.
+    census_line = ":".join(("m/private/m.f90", "23"))
+    assert body.keep("m/private/x.f90:init", census_line)
 
 
 def test_key_replaces_only_the_first_separator() -> None:
