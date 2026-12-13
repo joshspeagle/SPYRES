@@ -721,6 +721,8 @@ impl BinarySystem {
                             }
                         }
                         Ok(SingleTrialOutcome::TerminateEarly(reason)) => {
+                            // `run_binary_support.f90:584`.
+                            self.generations = self.donor.generations;
                             self.last_termination_reason = Some(reason);
                             return self.finish_accepted_step(
                                 pre_step_snap.mtransfer_rate,
@@ -925,6 +927,8 @@ impl BinarySystem {
                             (dt_used, ts_ctrl, donor_conv, acc_conv, saved_acc)
                         }
                         Ok(SingleTrialOutcome::TerminateEarly(reason)) => {
+                            // `run_binary_support.f90:584`.
+                            self.generations = self.donor.generations;
                             self.last_termination_reason = Some(reason);
                             return self.finish_accepted_step(
                                 pre_step_snap.mtransfer_rate,

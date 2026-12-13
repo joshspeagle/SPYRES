@@ -206,6 +206,9 @@ impl BinarySystem {
         pre_step_snap: &BinaryStepSnapshot,
         cause: Option<StarError>,
     ) -> Result<f64, StarError> {
+        // `run_binary_support.f90:584`: every result other than keep_going
+        // reaches this copy before the stars prepare to redo or retry.
+        self.generations = self.donor.generations;
         let next_retries = *outer_retry + 1;
         self.donor.step_retry_cnt = next_retries;
         if let BinaryCompanion::Star(ref mut s2) = self.companion {
