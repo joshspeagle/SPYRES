@@ -69,6 +69,7 @@ __all__ = [
     "load_restart_directives",
     "parse_do1_test_source",
     "resolve_restart_photo",
+    "resolve_restart_photo_with_source",
     "resolve_restart_references",
     "verify_restart_photo_artifact",
 ]
@@ -113,6 +114,10 @@ class RestartCheck:
             ``"no reference yet"``, ``"unsupported"``,
             ``"diagnostic (N controls ignored)"``, ``"pass"``, or ``"fail"``.
         photo: The photo upstream restarts from.
+        photo_source: Provenance of the resolved restart photo name:
+            ``"manifest:upstream_restart_photo"``, ``"directive:explicit"``,
+            ``"fallback:mtime"``, ``"fallback:header_age_model"``,
+            ``"fallback:name"``, or ``""``.
         reason: Why the check did not pass, or did not run.
         elapsed_sec: Optional wall-clock duration of the restart run in seconds.
         photo_model_number: Optional ``model_number`` carried by the photo.
@@ -132,6 +137,7 @@ class RestartCheck:
 
     status: str
     photo: str = ""
+    photo_source: str = ""
     reason: str = ""
     elapsed_sec: float | None = None
     photo_model_number: int | None = None
@@ -150,6 +156,8 @@ class RestartCheck:
     def to_dict(self) -> dict[str, Any]:
         """Return the JSON form written to ``case_result`` rows."""
         out: dict[str, Any] = {"status": self.status, "photo": self.photo}
+        if self.photo_source:
+            out["photo_source"] = self.photo_source
         if self.reason:
             out["reason"] = self.reason
         if self.elapsed_sec is not None:
@@ -398,7 +406,7 @@ def load_manifest_restart_photo(
     return False, None
 
 
-def resolve_restart_photo(
+def resolve_restart_photo_with_source(
     directive: RestartDirective,
     photo_dir: pathlib.Path,
     *,
@@ -407,39 +415,41 @@ def resolve_restart_photo(
     full_model_path: pathlib.Path | None = None,
     manifest_photo: str | None = None,
     has_manifest_photo: bool = False,
-) -> tuple[str | None, int | None]:
-    """Resolve ``(photo_name, model_number)`` for a MESA restart directive.
+) -> tuple[str | None, int | None, str]:
+    """Resolve ``(photo_name, model_number, photo_source)`` for a restart.
 
     When ``has_manifest_photo`` is ``True`` (a ``mesa-artifacts-v2+`` bundle
     carrying ``upstream_restart_photo`` recorded from upstream
     ``each_test_run``), that recorded name is used directly without mtime or
-    age reconstruction. Otherwise (``mesa-artifacts-v1`` bundles that predate
-    ``upstream_restart_photo``), ``directive.photo == "auto"`` preserves
-    upstream ``mtime`` sorting when timestamps in ``photo_dir`` differ and
-    falls back explicitly to header ``(star_age, model_number)`` order bounded
-    by the final stage's history/model when archive extraction flattened mtimes.
+    age reconstruction (``"manifest:upstream_restart_photo"``). Otherwise
+    (``mesa-artifacts-v1`` bundles that predate ``upstream_restart_photo``),
+    explicit directive names return ``"directive:explicit"`` and ``"auto"``
+    uses ``"fallback:mtime"``, ``"fallback:header_age_model"``, or
+    ``"fallback:name"``.
     """
     if has_manifest_photo:
+        src = "manifest:upstream_restart_photo"
         if not manifest_photo or not photo_dir.is_dir():
-            return None, None
+            return None, None, src
         target = photo_dir / (
             f"b_{manifest_photo}" if binary else manifest_photo
         )
         if not target.is_file():
-            return None, None
+            return None, None, src
         hdr = _read_photo_model_and_time(target, binary=binary)
-        return manifest_photo, (hdr[0] if hdr is not None else None)
+        return manifest_photo, (hdr[0] if hdr is not None else None), src
 
     if not directive.restarts or not photo_dir.is_dir():
-        return None, None
+        return None, None, ""
     if directive.photo != "auto":
+        src = "directive:explicit"
         target = photo_dir / (
             f"b_{directive.photo}" if binary else directive.photo
         )
         if not target.is_file():
-            return None, None
+            return None, None, src
         hdr = _read_photo_model_and_time(target, binary=binary)
-        return directive.photo, (hdr[0] if hdr is not None else None)
+        return directive.photo, (hdr[0] if hdr is not None else None), src
 
     files = [
         p
@@ -447,7 +457,7 @@ def resolve_restart_photo(
         if p.is_file() and (not binary or p.name.startswith("b_"))
     ]
     if not files:
-        return None, None
+        return None, None, ""
 
     mtimes = {p.stat().st_mtime_ns for p in files}
     if len(mtimes) > 1:
@@ -455,7 +465,7 @@ def resolve_restart_photo(
         picked = files[min(2, len(files) - 1)]
         hdr = _read_photo_model_and_time(picked, binary=binary)
         name = picked.name.removeprefix("b_") if binary else picked.name
-        return name, (hdr[0] if hdr is not None else None)
+        return name, (hdr[0] if hdr is not None else None), "fallback:mtime"
 
     parsed: list[tuple[pathlib.Path, int, float]] = []
     for p in files:
@@ -466,7 +476,7 @@ def resolve_restart_photo(
         files.sort(key=lambda p: p.name, reverse=True)
         picked = files[min(2, len(files) - 1)]
         name = picked.name.removeprefix("b_") if binary else picked.name
-        return name, None
+        return name, None, "fallback:name"
 
     candidates = parsed
     hist_bounds = _history_age_and_model_bounds(full_history_path)
@@ -502,7 +512,30 @@ def resolve_restart_photo(
     candidates.sort(key=lambda item: (-item[2], -item[1], item[0].name))
     picked_path, picked_mnum, _ = candidates[min(2, len(candidates) - 1)]
     name = picked_path.name.removeprefix("b_") if binary else picked_path.name
-    return name, picked_mnum
+    return name, picked_mnum, "fallback:header_age_model"
+
+
+def resolve_restart_photo(
+    directive: RestartDirective,
+    photo_dir: pathlib.Path,
+    *,
+    binary: bool = False,
+    full_history_path: pathlib.Path | None = None,
+    full_model_path: pathlib.Path | None = None,
+    manifest_photo: str | None = None,
+    has_manifest_photo: bool = False,
+) -> tuple[str | None, int | None]:
+    """Resolve ``(photo_name, model_number)`` for a MESA restart directive."""
+    photo_name, mnum, _ = resolve_restart_photo_with_source(
+        directive,
+        photo_dir,
+        binary=binary,
+        full_history_path=full_history_path,
+        full_model_path=full_model_path,
+        manifest_photo=manifest_photo,
+        has_manifest_photo=has_manifest_photo,
+    )
+    return photo_name, mnum
 
 
 def resolve_restart_references(

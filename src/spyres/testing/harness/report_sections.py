@@ -693,9 +693,9 @@ def _render_photo_restart_section(
         "model to match the uninterrupted run's byte for byte "
         "(`each_test_run`, `check_restart`).",
         "",
-        "| Suite | Case | Upstream photo | Photo model | Remaining rows | "
-        "Status | Time (s) | Reason |",
-        "| :-- | :-- | :-- | --: | --: | :-- | --: | :-- |",
+        "| Suite | Case | Upstream photo | Photo source | Photo model | "
+        "Remaining rows | Status | Time (s) | Reason |",
+        "| :-- | :-- | :-- | :-- | --: | --: | :-- | --: | :-- |",
     ]
     for r in rows:
         chk = r.photo_restart
@@ -707,9 +707,11 @@ def _render_photo_restart_section(
         )
         rem = str(chk.remaining_rows) if chk.remaining_rows is not None else "-"
         dt = f"{chk.elapsed_sec:.2f}" if chk.elapsed_sec is not None else "-"
+        src = chk.photo_source or "-"
         lines.append(
             f"| `{r.suite}` | `{r.case}` | `{chk.photo or '-'}` | "
-            f"{mnum} | {rem} | {chk.status} | {dt} | {chk.reason or '-'} |"
+            f"`{src}` | {mnum} | {rem} | {chk.status} | {dt} | "
+            f"{chk.reason or '-'} |"
         )
     return lines
 

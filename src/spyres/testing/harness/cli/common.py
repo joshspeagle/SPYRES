@@ -746,6 +746,39 @@ def _untested_note(run_info: Mapping[str, Any]) -> str:
     )
 
 
+def _committed_case_table_targets() -> tuple[pathlib.Path, ...]:
+    root = case_manifest.repo_root()
+    return (
+        report_json.default_baseline_json_path().resolve(),
+        (root / "notes" / "audit" / "case_table.json").resolve(),
+        (root / "notes" / "audit" / "case_table.md").resolve(),
+        (root / "benchmarks" / "history_harness" / "case_table.json").resolve(),
+    )
+
+
+def _photo_restart_only_refusal(ns: argparse.Namespace) -> str | None:
+    if not getattr(ns, "photo_restart_only", False):
+        return None
+    if getattr(ns, "update_baseline", None) or getattr(
+        ns, "save_baseline", None
+    ):
+        return (
+            "--photo-restart-only runs only the restart instrument and "
+            "cannot be combined with --update-baseline or --save-baseline"
+        )
+    committed = _committed_case_table_targets()
+    for flag, raw in (
+        ("--json-out", getattr(ns, "json_out", None)),
+        ("--markdown-out", getattr(ns, "markdown_out", None)),
+    ):
+        if raw and pathlib.Path(str(raw)).resolve() in committed:
+            return (
+                f"--photo-restart-only cannot overwrite committed {flag} "
+                f"target {raw}"
+            )
+    return None
+
+
 def _report_and_gate(
     ns: argparse.Namespace,
     manifest: case_manifest.HarnessManifest,
@@ -774,12 +807,10 @@ def _report_and_gate(
     Returns:
         Exit status (``1`` when ``--gate`` fails, else ``0``).
     """
+    pr_refusal = _photo_restart_only_refusal(ns)
+    if pr_refusal:
+        raise ValueError(pr_refusal)
     photo_restart_only = bool(getattr(ns, "photo_restart_only", False))
-    if photo_restart_only and (ns.update_baseline or ns.save_baseline):
-        raise ValueError(
-            "--photo-restart-only runs only the restart instrument and "
-            "cannot update or overwrite baseline files"
-        )
     payload = report_json.build_report_payload(
         manifest,
         records,

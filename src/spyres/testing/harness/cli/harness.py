@@ -921,7 +921,7 @@ def _photo_restart_only_record(
     main verdicts, stale-gap flags, or baseline metrics.
     """
     base_rec = _case_verdict.evaluate_case_record(
-        entry, gaps, None, root_dir=base_dir
+        entry, gaps, None, root_dir=base_dir, respect_intervals=True
     )
     return dataclasses.replace(
         base_rec,
@@ -1057,14 +1057,9 @@ def harness_main(argv: list[str] | None = None) -> int:
         return _cli_merge._handle_merge_subcommand(ns)
     eff_mode = runner_paths.resolve_effective_numerics_mode(ns.numerics_mode)
     ns.numerics_mode = eff_mode
-    if getattr(ns, "photo_restart_only", False) and (
-        ns.update_baseline or ns.save_baseline
-    ):
-        print(
-            "--photo-restart-only runs only the restart instrument and "
-            "cannot be combined with --update-baseline or --save-baseline",
-            file=sys.stderr,
-        )
+    pr_refusal = _cli_common._photo_restart_only_refusal(ns)
+    if pr_refusal:
+        print(pr_refusal, file=sys.stderr)
         return 1
     if ns.gate and eff_mode != "strict":
         print(

@@ -1464,14 +1464,16 @@ def run_photo_restart_case(
     has_mf_photo, mf_photo = photo_restart.load_manifest_restart_photo(
         suite, case_dir.name, ref_roots
     )
-    photo_name, hdr_mnum = photo_restart.resolve_restart_photo(
-        directive,
-        photo_dir,
-        binary=(suite == "binary"),
-        full_history_path=full_history_path,
-        full_model_path=full_model,
-        manifest_photo=mf_photo,
-        has_manifest_photo=has_mf_photo,
+    photo_name, hdr_mnum, photo_source = (
+        photo_restart.resolve_restart_photo_with_source(
+            directive,
+            photo_dir,
+            binary=(suite == "binary"),
+            full_history_path=full_history_path,
+            full_model_path=full_model,
+            manifest_photo=mf_photo,
+            has_manifest_photo=has_mf_photo,
+        )
     )
     if photo_name is None:
         if has_mf_photo and mf_photo is None:
@@ -1491,6 +1493,7 @@ def run_photo_restart_case(
         return photo_restart.RestartCheck(
             "fail",
             photo=mf_photo or directive.photo,
+            photo_source=photo_source,
             reason=reason,
         )
 
@@ -1577,6 +1580,7 @@ def run_photo_restart_case(
         return photo_restart.RestartCheck(
             _fail_status(),
             photo=photo_name,
+            photo_source=photo_source,
             reason=f"restart worker {kill_status} after {total_wall:.1f}s",
             elapsed_sec=total_wall,
             photo_model_number=hdr_mnum,
@@ -1591,6 +1595,7 @@ def run_photo_restart_case(
         return photo_restart.RestartCheck(
             _fail_status(),
             photo=photo_name,
+            photo_source=photo_source,
             reason=err_detail,
             elapsed_sec=total_wall,
             photo_model_number=hdr_mnum,
@@ -1628,6 +1633,7 @@ def run_photo_restart_case(
         return photo_restart.RestartCheck(
             _fail_status(),
             photo=photo_name,
+            photo_source=photo_source,
             reason=(
                 f"restarted run did not terminate cleanly "
                 f"({obs_term or 'failed'})"
@@ -1651,6 +1657,7 @@ def run_photo_restart_case(
         return photo_restart.RestartCheck(
             _fail_status(),
             photo=photo_name,
+            photo_source=photo_source,
             reason="restarted run missing saved_model_path or history_path",
             elapsed_sec=total_wall,
             photo_model_number=photo_mnum,
@@ -1670,6 +1677,7 @@ def run_photo_restart_case(
         return photo_restart.RestartCheck(
             _fail_status(),
             photo=photo_name,
+            photo_source=photo_source,
             reason=f"restarted history {restart_hist} was not written",
             elapsed_sec=total_wall,
             photo_model_number=photo_mnum,
@@ -1687,10 +1695,25 @@ def run_photo_restart_case(
     component_histories: list[
         tuple[str, pathlib.Path, pathlib.Path | None, int | None]
     ] = []
+    missing_comp_notes: list[str] = []
     if is_binary:
         comp_refs = _reference_paths.resolve_binary_component_reference_paths(
             case_dir.name, root_dir=base_dir
         )
+        if not comp_refs:
+            missing_comp_notes.append(
+                "no binary component LOGS1/LOGS2 reference histories found "
+                f"for binary/{case_dir.name}"
+            )
+        else:
+            for cname, key_prefix in (("LOGS1", "star1"), ("LOGS2", "star2")):
+                raw_ch = payload.get(f"{key_prefix}_history_path")
+                if raw_ch and pathlib.Path(str(raw_ch)).is_file():
+                    if cname not in comp_refs:
+                        missing_comp_notes.append(
+                            f"missing binary component {cname} reference "
+                            f"history for binary/{case_dir.name}"
+                        )
         for cname, ref_cpath in sorted(comp_refs.items()):
             key_prefix = "star1" if cname == "LOGS1" else "star2"
             raw_ch = payload.get(f"{key_prefix}_history_path")
@@ -1723,6 +1746,7 @@ def run_photo_restart_case(
         notes.append(cmp.reason)
     if art_err:
         notes.append(art_err)
+    notes.extend(missing_comp_notes)
 
     if controls_ignored:
         final_status = diag_status
@@ -1741,6 +1765,7 @@ def run_photo_restart_case(
     return photo_restart.RestartCheck(
         status=final_status,
         photo=photo_name,
+        photo_source=photo_source,
         reason=reason,
         elapsed_sec=total_wall,
         photo_model_number=photo_mnum,

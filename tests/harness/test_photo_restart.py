@@ -303,6 +303,7 @@ def test_restart_check_serialization_and_markdown_table() -> None:
     chk = pr.RestartCheck(
         "pass",
         photo="x050",
+        photo_source="manifest:upstream_restart_photo",
         elapsed_sec=1.23456,
         photo_model_number=50,
         remaining_rows=17,
@@ -310,6 +311,7 @@ def test_restart_check_serialization_and_markdown_table() -> None:
     assert chk.to_dict() == {
         "status": "pass",
         "photo": "x050",
+        "photo_source": "manifest:upstream_restart_photo",
         "elapsed_sec": 1.2346,
         "photo_model_number": 50,
         "remaining_rows": 17,
@@ -317,8 +319,8 @@ def test_restart_check_serialization_and_markdown_table() -> None:
     rec = dataclasses.replace(_executed("1.3M_ms_high_Z"), photo_restart=chk)
     md = "\n".join(report_sections._render_photo_restart_section([rec]))
     assert (
-        "| `star` | `1.3M_ms_high_Z` | `x050` | 50 | 17 | pass | 1.23 | - |"
-        in md
+        "| `star` | `1.3M_ms_high_Z` | `x050` | "
+        "`manifest:upstream_restart_photo` | 50 | 17 | pass | 1.23 | - |" in md
     )
 
 
@@ -937,3 +939,233 @@ def test_run_photo_restart_case_no_ref_diagnostic_step_term_and_binary_logs(
     )
     assert chk_l2.status == "fail"
     assert "LOGS2" in chk_l2.reason
+    assert chk_pass.photo_source == "manifest:upstream_restart_photo"
+
+
+def test_resolve_restart_photo_with_source_variants(
+    tmp_path: pathlib.Path,
+) -> None:
+    # 1. Manifest upstream_restart_photo
+    ref_v2 = tmp_path / "v2"
+    _make_artifacts_bundle_case(
+        ref_v2,
+        "star",
+        "c_mf",
+        photos=[("x010", 10, 1.0, 100), ("x020", 20, 2.0, 101)],
+        manifest_extra={"upstream_restart_photo": "x020"},
+    )
+    has_v2, mf_name = pr.load_manifest_restart_photo("star", "c_mf", [ref_v2])
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("c_mf", "final.mod", "auto"),
+        ref_v2 / "runs" / "star" / "c_mf" / "photos",
+        manifest_photo=mf_name,
+        has_manifest_photo=has_v2,
+    ) == ("x020", 20, "manifest:upstream_restart_photo")
+
+    # 2. Explicit do1_test_source photo
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("c_mf", "final.mod", "x010"),
+        ref_v2 / "runs" / "star" / "c_mf" / "photos",
+    ) == ("x010", 10, "directive:explicit")
+
+    # 3. Fallback by mtime when mtimes differ
+    ref_mtime = tmp_path / "mtime"
+    _make_artifacts_bundle_case(
+        ref_mtime,
+        "star",
+        "c_mtime",
+        photos=[
+            ("x010", 10, 1.0, 100),
+            ("x020", 20, 2.0, 101),
+            ("x030", 30, 3.0, 102),
+        ],
+    )
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("c_mtime", "final.mod", "auto"),
+        ref_mtime / "runs" / "star" / "c_mtime" / "photos",
+    ) == ("x010", 10, "fallback:mtime")
+
+    # 4. Fallback by header (star_age, model_number) when mtimes tie
+    ref_hdr = tmp_path / "hdr" / "photos"
+    ref_hdr.mkdir(parents=True)
+    _write_star_photo(ref_hdr / "x010", 10, 1.0e6)
+    _write_star_photo(ref_hdr / "x020", 20, 2.0e6)
+    _write_star_photo(ref_hdr / "x030", 30, 3.0e6)
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("c_hdr", "final.mod", "auto"),
+        ref_hdr,
+    ) == ("x010", 10, "fallback:header_age_model")
+
+    # 5. Fallback by filename order when mtimes tie and headers unreadable
+    ref_name = tmp_path / "name" / "photos"
+    ref_name.mkdir(parents=True)
+    for nm in ("x010", "x020", "x030"):
+        p = ref_name / nm
+        p.write_bytes(b"opaque")
+        os.utime(p, ns=(1_776_902_400_000_000_000, 1_776_902_400_000_000_000))
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("c_name", "final.mod", "auto"),
+        ref_name,
+    ) == ("x010", None, "fallback:name")
+
+
+def test_photo_restart_only_refuses_committed_table_paths(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = cm.repo_root()
+    committed_targets = (
+        (
+            "--json-out",
+            root
+            / "benchmarks"
+            / "history_harness"
+            / "baseline_run_26_4_1.json",
+        ),
+        ("--json-out", root / "notes" / "audit" / "case_table.json"),
+        (
+            "--json-out",
+            root / "benchmarks" / "history_harness" / "case_table.json",
+        ),
+        ("--markdown-out", root / "notes" / "audit" / "case_table.md"),
+    )
+    for flag, target in committed_targets:
+        rc = cli_harness.harness_main(
+            ["run", "--photo-restart-only", flag, str(target)]
+        )
+        assert rc == 1
+        assert "committed" in capsys.readouterr().err
+
+
+def test_binary_restart_missing_component_logs_fails_loudly(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from spyres.data import fetch
+    from spyres.testing.compare import declared_artifacts as da
+    from spyres.testing.harness import harness_runner as hr
+
+    ref_root = tmp_path / "artifacts"
+    _, full_mod, full_bhist = _make_artifacts_bundle_case(
+        ref_root,
+        "binary",
+        "synthetic_binary_missing_logs",
+        photos=[("x020", 20, 2.0, 100)],
+        binary=True,
+        manifest_extra={"upstream_restart_photo": "x020"},
+    )
+    empty_hist_cache = tmp_path / "empty_mesa_histories"
+    empty_hist_cache.mkdir()
+    monkeypatch.setattr(
+        fetch,
+        "resolve_mesa_histories_dir",
+        lambda: empty_hist_cache,
+    )
+
+    case_dir = tmp_path / "synthetic_binary_missing_logs"
+    case_dir.mkdir()
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    re_mod = out_dir / "final.mod"
+    re_mod.write_bytes(full_mod.read_bytes())
+    re_bhist = out_dir / "binary_history.data"
+    re_l1 = out_dir / "LOGS1" / "history.data"
+    re_l2 = out_dir / "LOGS2" / "history.data"
+    re_l1.parent.mkdir(parents=True, exist_ok=True)
+    re_l2.parent.mkdir(parents=True, exist_ok=True)
+    _history(re_bhist, [30, 40])
+    _history(re_l1, [30, 40])
+    _history(re_l2, [30, 40])
+
+    ok_art = da.CaseArtifactsComparison(
+        suite="binary",
+        case="synthetic_binary_missing_logs",
+        status="ok",
+        byte_identical=True,
+        total_ref_files=2,
+        total_run_files=2,
+        identical_files=2,
+        differing_files=0,
+        missing_run_files=0,
+        extra_run_files=0,
+        covered_kinds=("mod", "photo"),
+        files=(
+            da.FileArtifactComparison(
+                "photos/b_x020", "photo", "identical", "identical", True
+            ),
+            da.FileArtifactComparison(
+                "photos/1_x020", "photo", "identical", "identical", True
+            ),
+        ),
+        counts_by_kind={
+            "photo": {
+                "ref_files": 2,
+                "identical": 2,
+                "differs": 0,
+                "missing_run_file": 0,
+            }
+        },
+    )
+
+    def _fake_worker(
+        *_args: object, **_kwargs: object
+    ) -> tuple[dict[str, object], float, str, str]:
+        return (
+            {
+                "passed": True,
+                "termination_code": "max_age",
+                "total_steps": 20,
+                "photo_model_number": 20,
+                "star1_photo_model_number": 20,
+                "star2_photo_model_number": 20,
+                "saved_model_path": str(re_mod),
+                "history_path": str(re_bhist),
+                "star1_history_path": str(re_l1),
+                "star2_history_path": str(re_l2),
+            },
+            0.1,
+            "",
+            "",
+        )
+
+    monkeypatch.setattr(hr, "_invoke_photo_restart_worker", _fake_worker)
+    chk_none = hr.run_photo_restart_case(
+        "binary",
+        case_dir,
+        out_dir,
+        directive=pr.RestartDirective(
+            "synthetic_binary_missing_logs", "final.mod", "auto"
+        ),
+        ref_roots=[ref_root],
+        full_history_path=full_bhist,
+        reference_status="mesa_26_4_1",
+        required_termination="max_age",
+        expected_stage_final_model=40,
+        artifacts_comparison=ok_art,
+        base_dir=ref_root,
+    )
+    assert chk_none.status == "fail"
+    assert "LOGS1/LOGS2" in chk_none.reason
+
+    # Missing LOGS2 reference when star2_history_path exists -> fail loudly.
+    l1_ref = (
+        ref_root / "runs" / "binary" / "synthetic_binary_missing_logs" / "LOGS1"
+    )
+    l1_ref.mkdir(parents=True, exist_ok=True)
+    _history(l1_ref / "history.data", [10, 20, 30, 40])
+    chk_no_l2 = hr.run_photo_restart_case(
+        "binary",
+        case_dir,
+        out_dir,
+        directive=pr.RestartDirective(
+            "synthetic_binary_missing_logs", "final.mod", "auto"
+        ),
+        ref_roots=[ref_root],
+        full_history_path=full_bhist,
+        reference_status="mesa_26_4_1",
+        required_termination="max_age",
+        expected_stage_final_model=40,
+        artifacts_comparison=ok_art,
+        base_dir=ref_root,
+    )
+    assert chk_no_l2.status == "fail"
+    assert "missing binary component LOGS2" in chk_no_l2.reason
