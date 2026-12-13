@@ -17,12 +17,12 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | Cases rejected by strict validation and rerun as diagnostic (unsupported controls ignored; never a pass) | 0 (0 took at least one step) |
 | Strict runs reaching upstream termination | 106 |
 | Diagnostic runs reaching upstream termination | 0 |
-| Acceptance passes against MESA `26.4.1` (`pass`, bit-identical) | 85 |
+| Acceptance passes against MESA `26.4.1` (`pass`, bit-identical) | 101 |
 | Tolerance passes against MESA `26.4.1` (`tolerance pass (#NNN)`, not bit-identical) | 0 |
 | Unmeasured legacy rows awaiting full-history check (`unmeasured (pre-strict)`) | 0 |
 | Bit-identical full-history cases measured | 106 |
 | Interim `0b2e6bb` comparisons within manifest tolerance | 0 |
-| Declared known gaps (`known_gaps.toml`) | 21 |
+| Declared known gaps (`known_gaps.toml`) | 5 |
 | Undeclared failures | 0 |
 
 ## Per-Case Status and Reference Availability
@@ -96,15 +96,15 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | `star` | `ppisn` | `mesa_26_4_1` | `Successful test: evolved 100 days past first relax` | strict | `Successful test: evolved 100 days past first relax` | 3023 (3023) | 214 (214) | 5.5 [16469] (5.5 [16469]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1742 | declared gap (#1742) |
 | `star` | `radiative_levitation` | `mesa_26_4_1` | `max_age` | strict | `max_age` | 89 (89) | 16 (16) | 10.0 [100] (10.0 [100/10r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `relax_composition_j_entropy` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 259 (259) | 3 (3) | 6.2 [328] (6.2 [328/53r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
-| `star` | `rsp_BEP` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 7255 (7255) | 0 (0) | 3.0 [2174] (3.0 [2174/727r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1727 | declared gap (#1727) |
-| `star` | `rsp_BLAP` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 7318 (7318) | 0 (0) | 3.0 [2199] (3.0 [2199/733r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1727 | declared gap (#1727) |
-| `star` | `rsp_Cepheid` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 7266 (7266) | 0 (0) | 3.0 [2178] (3.0 [2178/728r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1727 | declared gap (#1727) |
-| `star` | `rsp_Delta_Scuti` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 7973 (7973) | 0 (0) | 3.3 [2618] (3.3 [2618/799r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1727 | declared gap (#1727) |
-| `star` | `rsp_RR_Lyrae` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 7220 (7220) | 0 (0) | 2.9 [2104] (2.9 [2104/723r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1727 | declared gap (#1727) |
-| `star` | `rsp_Type_II_Cepheid` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 14683 (14683) | 0 (0) | 3.6 [5366] (3.6 [5366/1470r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1727 | declared gap (#1727) |
+| `star` | `rsp_BEP` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 7255 (7255) | 0 (0) | 3.0 [2174] (3.0 [2174/727r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
+| `star` | `rsp_BLAP` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 7318 (7318) | 0 (0) | 3.0 [2199] (3.0 [2199/733r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
+| `star` | `rsp_Cepheid` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 7266 (7266) | 0 (0) | 3.0 [2178] (3.0 [2178/728r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
+| `star` | `rsp_Delta_Scuti` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 7973 (7973) | 0 (0) | 3.3 [2618] (3.3 [2618/799r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
+| `star` | `rsp_RR_Lyrae` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 7220 (7220) | 0 (0) | 2.9 [2104] (2.9 [2104/723r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
+| `star` | `rsp_Type_II_Cepheid` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 14683 (14683) | 0 (0) | 3.6 [5366] (3.6 [5366/1470r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `rsp_check_2nd_crossing` | `mesa_26_4_1_artifact` | `other_rsp_build_model` | strict | `other_rsp_build_model` | 0 (-) | 0 (-) | - | - | - | - | - | - | yes | - | - | - | pass |
-| `star` | `rsp_gyre` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 6215 (6215) | 0 (0) | 2.0 [1247] (2.0 [1247/623r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1727 | declared gap (#1727) |
-| `star` | `rsp_save_and_load_file` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | [50, 7216] ([50, 7216]) | 0 (0) | 3.0 [2167] (3.0 [2167/723r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1727 | declared gap (#1727) |
+| `star` | `rsp_gyre` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 6215 (6215) | 0 (0) | 2.0 [1247] (2.0 [1247/623r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
+| `star` | `rsp_save_and_load_file` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | [50, 7216] ([50, 7216]) | 0 (0) | 3.0 [2167] (3.0 [2167/723r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `semiconvection` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 293 (293) | 0 (0) | 7.1 [221] (7.1 [221/31r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `simplex_solar_calibration` | `mesa_26_4_1` | `extras_check_model` | strict | `extras_check_model` | 953 (953) | 0 (0) | 5.2 [501] (5.2 [501/97r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `split_burn_big_net` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 9 (9) | 1 (1) | 9.5 [19] (9.5 [19/2r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
@@ -121,21 +121,21 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | `star` | `wd_nova_burst` | `mesa_26_4_1` | `extras_check_model` | strict | `extras_check_model` | [11, 480] ([11, 480]) | 20 (20) | 6.0 [578] (6.0 [578/97r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `wd_stable_h_burn` | `mesa_26_4_1` | `star_mass_max_limit` | strict | `star_mass_max_limit` | 829 (829) | 28 (28) | 8.5 [708] (8.5 [708/83r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `zams_to_cc_80` | `mesa_26_4_1` | `fe_core_infall_limit` | strict | `fe_core_infall_limit` | 182 (182) | 0 (0) | 7.3 [1326] (7.3 [1326]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
-| `binary` | `double_bh` | `mesa_26_4_1` | `extras_binary_finish_step` | strict | `extras_binary_finish_step` | 1022 (1022) | 6 (6) | - | - | - | +0.00% | `star_1_mass`: 0.000e+00 | - | yes | - | 0 | #1731 | declared gap (#1731) |
+| `binary` | `double_bh` | `mesa_26_4_1` | `extras_binary_finish_step` | strict | `extras_binary_finish_step` | 1022 (1022) | 6 (6) | - | - | - | +0.00% | `star_1_mass`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `binary` | `evolve_both_stars` | `mesa_26_4_1` | `accretor_overflow_terminate` | strict | `accretor_overflow_terminate` | 1295 (1295) | 0 (0) | - | - | - | +0.00% | `star_1_mass`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `binary` | `jdot_gr_check` | `mesa_26_4_1` | `extras_binary_check_model` | strict | `extras_binary_check_model` | 231 (231) | 0 (0) | 3.9 [904] (3.9 [904]) | - | - | +0.00% | `star_1_mass`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `binary` | `jdot_ls_check` | `mesa_26_4_1` | `max_age|max_model_number` | strict | `max_age` | 259 (259) | 0 (0) | - | - | - | +0.00% | `star_1_mass`: 0.000e+00 | - | yes | - | 0 | - | pass |
-| `binary` | `jdot_ml_check` | `mesa_26_4_1` | `max_age` | strict | `max_age` | 889 (889) | 0 (0) | - | - | - | +0.00% | `star_1_mass`: 0.000e+00 | - | yes | - | 0 | #1732 | declared gap (#1732) |
-| `binary` | `star_plus_point_mass` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 309 (309) | 6 (6) | - | - | - | +0.00% | `star_1_mass`: 0.000e+00 | - | yes | - | 0 | #1733 | declared gap (#1733) |
+| `binary` | `jdot_ml_check` | `mesa_26_4_1` | `max_age` | strict | `max_age` | 889 (889) | 0 (0) | - | - | - | +0.00% | `star_1_mass`: 0.000e+00 | - | yes | - | 0 | - | pass |
+| `binary` | `star_plus_point_mass` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 309 (309) | 6 (6) | - | - | - | +0.00% | `star_1_mass`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `binary` | `star_plus_point_mass_explicit_mdot` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 548 (548) | 1 (1) | - | - | - | +0.00% | `star_1_mass`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `binary` | `wind_fed_bhhmxb` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 393 (393) | 4 (4) | - | - | - | +0.00% | `star_1_mass`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `astero` | `astero_adipls` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 465 (465) | 0 (0) | - | - | 0.00% (0) | +0.00% | `log_L`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `astero` | `astero_gyre` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 465 (465) | 0 (0) | - | - | 0.00% (0) | +0.00% | `log_L`: 0.000e+00 | - | yes | - | 0 | - | pass |
-| `astero` | `example_astero` | `mesa_26_4_1` | `good chi^2` | strict | `astero_use_first_values_samples=1_best_chi2=2.800488e0_term=good chi^2` | 737 (737) | 0 (0) | - | - | 0.00% (0) | +0.00% | `log_L`: 0.000e+00 | - | yes | - | 0 | #1726 | declared gap (#1726) |
-| `astero` | `fast_from_file` | `mesa_26_4_1` | `limit_num_chi2_too_big` | strict | `astero_from_file_samples=2_best_chi2=1.026587e0_term=limit_num_chi2_too_big` | [508, 508] ([508, 508]) | 0 (0) | - | - | 0.00% (0) | +0.00% | `log_L`: 0.000e+00 | - | yes | - | 0 | #1726 | declared gap (#1726) |
-| `astero` | `fast_newuoa` | `mesa_26_4_1` | `age_target` | strict | `astero_newuoa_samples=8_best_chi2=3.333388e5_term=age_target` | [480, 479, 479, 479, 480, 479, 480, 479] ([480, 479, 479, 479, 480, 479, 480, 479]) | 0 (0) | - | - | 0.00% (0) | +0.00% | `log_L`: 0.000e+00 | - | yes | - | 0 | #1726 | declared gap (#1726) |
-| `astero` | `fast_scan_grid` | `mesa_26_4_1` | `limit_num_chi2_too_big` | strict | `astero_scan_grid_samples=4_best_chi2=5.724267e-1_term=limit_num_chi2_too_big` | [481, 235, 579, 470] ([481, 235, 579, 470]) | 0 (0) | - | - | 0.00% (0) | +0.00% | `log_L`: 0.000e+00 | - | yes | - | 0 | #1726 | declared gap (#1726) |
-| `astero` | `fast_simplex` | `mesa_26_4_1` | `chi2_search_limit2` | strict | `astero_simplex_samples=6_best_chi2=4.606467e-2_term=chi2_search_limit2` | [311, 298, 391, 499, 364, 453, 408] ([311, 298, 391, 499, 364, 453, 408]) | 0 (0) | - | - | 0.00% (0) | +0.00% | `log_L`: 0.000e+00 | - | yes | - | 0 | #1726 | declared gap (#1726) |
+| `astero` | `example_astero` | `mesa_26_4_1` | `good chi^2` | strict | `astero_use_first_values_samples=1_best_chi2=2.800488e0_term=good chi^2` | 737 (737) | 0 (0) | - | - | 0.00% (0) | +0.00% | `log_L`: 0.000e+00 | - | yes | - | 0 | - | pass |
+| `astero` | `fast_from_file` | `mesa_26_4_1` | `limit_num_chi2_too_big` | strict | `astero_from_file_samples=2_best_chi2=1.026587e0_term=limit_num_chi2_too_big` | [508, 508] ([508, 508]) | 0 (0) | - | - | 0.00% (0) | +0.00% | `log_L`: 0.000e+00 | - | yes | - | 0 | - | pass |
+| `astero` | `fast_newuoa` | `mesa_26_4_1` | `age_target` | strict | `astero_newuoa_samples=8_best_chi2=3.333388e5_term=age_target` | [480, 479, 479, 479, 480, 479, 480, 479] ([480, 479, 479, 479, 480, 479, 480, 479]) | 0 (0) | - | - | 0.00% (0) | +0.00% | `log_L`: 0.000e+00 | - | yes | - | 0 | - | pass |
+| `astero` | `fast_scan_grid` | `mesa_26_4_1` | `limit_num_chi2_too_big` | strict | `astero_scan_grid_samples=4_best_chi2=5.724267e-1_term=limit_num_chi2_too_big` | [481, 235, 579, 470] ([481, 235, 579, 470]) | 0 (0) | - | - | 0.00% (0) | +0.00% | `log_L`: 0.000e+00 | - | yes | - | 0 | - | pass |
+| `astero` | `fast_simplex` | `mesa_26_4_1` | `chi2_search_limit2` | strict | `astero_simplex_samples=6_best_chi2=4.606467e-2_term=chi2_search_limit2` | [311, 298, 391, 499, 364, 453, 408] ([311, 298, 391, 499, 364, 453, 408]) | 0 (0) | - | - | 0.00% (0) | +0.00% | `log_L`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `astero` | `surface_effects` | `mesa_26_4_1` | `max_model_number` | strict | `max_model_number` | 1 (1) | 0 (0) | 5.0 [5] (5.0 [5]) | - | 0.00% (0) | +0.00% | - | - | yes | - | 0 | - | pass |
 
 ## Convective-Core Track Comparisons (`mass_conv_core`, `#155`)
@@ -161,7 +161,7 @@ Generated mechanically from `baseline_run_26_4_1.json` / harness comparisons aga
 | `star` | `high_mass` | strict | `xa_central_lower_limit` | 98 (98) | `star_mass` | +0.000e+00 | 0.000e+00 | `log_abs_mdot` | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `hot_cool_wind` | strict | `log_L_upper_limit` | 570 (570) | `star_mass` | +0.000e+00 | 0.000e+00 | `log_abs_mdot` | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `wd_nova_burst` | strict | `extras_check_model` | [11, 480] ([11, 480]) | `star_mass` | +0.000e+00 | 0.000e+00 | `log_abs_mdot` | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
-| `binary` | `double_bh` | strict | `extras_binary_finish_step` | 1022 (1022) | `star_1_mass` | +0.000e+00 | 0.000e+00 | `lg_mstar_dot_1` | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1731 |
+| `binary` | `double_bh` | strict | `extras_binary_finish_step` | 1022 (1022) | `star_1_mass` | +0.000e+00 | 0.000e+00 | `lg_mstar_dot_1` | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 
 ## Astero Search Track Comparisons (`#430`)
 
@@ -220,24 +220,24 @@ Generated mechanically from `baseline_run_26_4_1.json` / harness comparisons aga
 | `star` | `make_sdb` | strict | `xa_central_upper_limit` | 61 (61) | `log_rel_run_E_err` | -10.770 | -10.770 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `ns_c` | strict | `power_nuc_burn_upper_limit` | 261 (261) | `log_rel_run_E_err` | -2.818 | -2.818 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `pisn` | strict | `Star is unbound` | 332 (332) | `log_rel_run_E_err` | -3.078 | -3.078 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
-| `star` | `rsp_BEP` | strict | `extras_finish_step` | 7255 (7255) | `log_rel_run_E_err` | -6.666 | -6.666 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1727 |
-| `star` | `rsp_BLAP` | strict | `extras_finish_step` | 7318 (7318) | `log_rel_run_E_err` | -5.719 | -5.719 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1727 |
-| `star` | `rsp_Cepheid` | strict | `extras_finish_step` | 7266 (7266) | `log_rel_run_E_err` | -7.528 | -7.528 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1727 |
-| `star` | `rsp_Delta_Scuti` | strict | `extras_finish_step` | 7973 (7973) | `log_rel_run_E_err` | -9.002 | -9.002 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1727 |
-| `star` | `rsp_RR_Lyrae` | strict | `extras_finish_step` | 7220 (7220) | `log_rel_run_E_err` | -8.184 | -8.184 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1727 |
-| `star` | `rsp_Type_II_Cepheid` | strict | `extras_finish_step` | 14683 (14683) | `log_rel_run_E_err` | -4.852 | -4.852 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1727 |
-| `star` | `rsp_gyre` | strict | `extras_finish_step` | 6215 (6215) | `log_rel_run_E_err` | -10.623 | -10.623 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1727 |
+| `star` | `rsp_BEP` | strict | `extras_finish_step` | 7255 (7255) | `log_rel_run_E_err` | -6.666 | -6.666 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
+| `star` | `rsp_BLAP` | strict | `extras_finish_step` | 7318 (7318) | `log_rel_run_E_err` | -5.719 | -5.719 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
+| `star` | `rsp_Cepheid` | strict | `extras_finish_step` | 7266 (7266) | `log_rel_run_E_err` | -7.528 | -7.528 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
+| `star` | `rsp_Delta_Scuti` | strict | `extras_finish_step` | 7973 (7973) | `log_rel_run_E_err` | -9.002 | -9.002 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
+| `star` | `rsp_RR_Lyrae` | strict | `extras_finish_step` | 7220 (7220) | `log_rel_run_E_err` | -8.184 | -8.184 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
+| `star` | `rsp_Type_II_Cepheid` | strict | `extras_finish_step` | 14683 (14683) | `log_rel_run_E_err` | -4.852 | -4.852 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
+| `star` | `rsp_gyre` | strict | `extras_finish_step` | 6215 (6215) | `log_rel_run_E_err` | -10.623 | -10.623 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `split_burn_big_net` | strict | `xa_central_lower_limit` | 9 (9) | `log_rel_run_E_err` | -5.640 | -5.640 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `twin_studies` | strict | `forced_stop` | [80, 80] ([80, 80]) | `log_rel_run_E_err` | -5.529 | -5.529 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1024 |
 | `star` | `wd_aic` | strict | `PASS: A=20 electron captures have started a thermal runaway in the core` | 524 (524) | `log_rel_run_E_err` | -3.686 | -3.686 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `wd_c_core_ignition` | strict | `power_nuc_burn_upper_limit` | 668 (668) | `log_rel_run_E_err` | -2.112 | -2.112 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `wd_he_shell_ignition` | strict | `power_he_burn_upper_limit` | 1112 (1112) | `log_rel_run_E_err` | -2.228 | -2.228 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `zams_to_cc_80` | strict | `fe_core_infall_limit` | 182 (182) | `log_rel_run_E_err` | -3.376 | -3.376 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
-| `astero` | `example_astero` | strict | `astero_use_first_values_samples=1_best_chi2=2.800488e0_term=good chi^2` | 737 (737) | `log_rel_run_E_err` | -8.399 | -8.399 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1726 |
-| `astero` | `fast_from_file` | strict | `astero_from_file_samples=2_best_chi2=1.026587e0_term=limit_num_chi2_too_big` | [508, 508] ([508, 508]) | `log_rel_run_E_err` | -10.069 | -10.069 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1726 |
-| `astero` | `fast_newuoa` | strict | `astero_newuoa_samples=8_best_chi2=3.333388e5_term=age_target` | [480, 479, 479, 479, 480, 479, 480, 479] ([480, 479, 479, 479, 480, 479, 480, 479]) | `log_rel_run_E_err` | -10.040 | -10.040 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1726 |
-| `astero` | `fast_scan_grid` | strict | `astero_scan_grid_samples=4_best_chi2=5.724267e-1_term=limit_num_chi2_too_big` | [481, 235, 579, 470] ([481, 235, 579, 470]) | `log_rel_run_E_err` | -10.040 | -10.040 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1726 |
-| `astero` | `fast_simplex` | strict | `astero_simplex_samples=6_best_chi2=4.606467e-2_term=chi2_search_limit2` | [311, 298, 391, 499, 364, 453, 408] ([311, 298, 391, 499, 364, 453, 408]) | `log_rel_run_E_err` | -10.185 | -10.185 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1726 |
+| `astero` | `example_astero` | strict | `astero_use_first_values_samples=1_best_chi2=2.800488e0_term=good chi^2` | 737 (737) | `log_rel_run_E_err` | -8.399 | -8.399 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
+| `astero` | `fast_from_file` | strict | `astero_from_file_samples=2_best_chi2=1.026587e0_term=limit_num_chi2_too_big` | [508, 508] ([508, 508]) | `log_rel_run_E_err` | -10.069 | -10.069 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
+| `astero` | `fast_newuoa` | strict | `astero_newuoa_samples=8_best_chi2=3.333388e5_term=age_target` | [480, 479, 479, 479, 480, 479, 480, 479] ([480, 479, 479, 479, 480, 479, 480, 479]) | `log_rel_run_E_err` | -10.040 | -10.040 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
+| `astero` | `fast_scan_grid` | strict | `astero_scan_grid_samples=4_best_chi2=5.724267e-1_term=limit_num_chi2_too_big` | [481, 235, 579, 470] ([481, 235, 579, 470]) | `log_rel_run_E_err` | -10.040 | -10.040 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
+| `astero` | `fast_simplex` | strict | `astero_simplex_samples=6_best_chi2=4.606467e-2_term=chi2_search_limit2` | [311, 298, 391, 499, 364, 453, 408] ([311, 298, 391, 499, 364, 453, 408]) | `log_rel_run_E_err` | -10.185 | -10.185 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 
 ## Per-stage counters beside MESA's `testhub.yml`
 
@@ -391,15 +391,15 @@ One row per stage SPYRES ran, paired with MESA `26.4.1`'s `testhub.yml` block of
 
 ## Declared Artifact Byte Comparisons
 
-Checked 106 cases: 85 byte-identical, 20 differing, 1 without reference artifacts.
+Checked 106 cases: 101 byte-identical, 4 differing, 1 without reference artifacts.
 
 | Kind | Cases w/ Ref | Cases Differing | Ref Files | Identical | Differs | Missing | Extra | Unreferenced |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `astero_output` | 6 | 5 | 65 | 65 | 0 | 0 | 23 | 0 |
-| `extras_output` | 31 | 4 | 160 | 155 | 1 | 4 | 0 | 0 |
-| `mod` | 104 | 5 | 218 | 213 | 0 | 5 | 0 | 0 |
-| `photo` | 104 | 19 | 1324 | 1142 | 115 | 67 | 0 | 1 |
-| `profile` | 101 | 8 | 1505 | 1230 | 36 | 239 | 0 | 2 |
+| `astero_output` | 6 | 0 | 65 | 65 | 0 | 0 | 0 | 0 |
+| `extras_output` | 31 | 3 | 160 | 156 | 0 | 4 | 0 | 0 |
+| `mod` | 104 | 0 | 218 | 218 | 0 | 0 | 0 | 0 |
+| `photo` | 104 | 3 | 1324 | 1285 | 39 | 0 | 0 | 1 |
+| `profile` | 101 | 2 | 1505 | 1418 | 33 | 54 | 0 | 2 |
 | `rsp_map` | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 0 |
 
 Files identical only with declared skips (provenance header values, `artifact_masks.toml`):
@@ -471,14 +471,14 @@ Files identical only with declared skips (provenance header values, `artifact_ma
 | `star` | `ppisn` | 6 | `provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `radiative_levitation` | 18 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `relax_composition_j_entropy` | 7 | `provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `star` | `rsp_BEP` | 3 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `star` | `rsp_BLAP` | 3 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `star` | `rsp_Cepheid` | 6 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `star` | `rsp_Delta_Scuti` | 3 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `star` | `rsp_RR_Lyrae` | 6 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `star` | `rsp_Type_II_Cepheid` | 9 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `star` | `rsp_gyre` | 3 | `provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `star` | `rsp_save_and_load_file` | 6 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `star` | `rsp_BEP` | 10 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `star` | `rsp_BLAP` | 10 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `star` | `rsp_Cepheid` | 10 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `star` | `rsp_Delta_Scuti` | 10 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `star` | `rsp_RR_Lyrae` | 10 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `star` | `rsp_Type_II_Cepheid` | 19 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `star` | `rsp_gyre` | 19 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `star` | `rsp_save_and_load_file` | 11 | `mask:rsp_photo_ghost_cells, mask:rsp_photo_unset_rsta, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `semiconvection` | 12 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `simplex_solar_calibration` | 40 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `split_burn_big_net` | 10 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
@@ -504,11 +504,11 @@ Files identical only with declared skips (provenance header values, `artifact_ma
 | `binary` | `wind_fed_bhhmxb` | 16 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `astero` | `astero_adipls` | 23 | `mask:adipls_fort15_word7, mask:adipls_ssm_word7, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `astero` | `astero_gyre` | 21 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `astero` | `example_astero` | 2 | `mask:adipls_fort15_word7, mask:adipls_ssm_word7` |
-| `astero` | `fast_from_file` | 3 | `provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `astero` | `fast_newuoa` | 2 | `provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `astero` | `fast_scan_grid` | 7 | `mask:adipls_fort15_word7, mask:adipls_ssm_word7, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `astero` | `fast_simplex` | 9 | `mask:adipls_fort15_word7, mask:adipls_ssm_word7, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `astero` | `example_astero` | 32 | `mask:adipls_fort15_word7, mask:adipls_ssm_word7, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `astero` | `fast_from_file` | 40 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `astero` | `fast_newuoa` | 24 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `astero` | `fast_scan_grid` | 50 | `mask:adipls_fort15_word7, mask:adipls_ssm_word7, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `astero` | `fast_simplex` | 124 | `mask:adipls_fort15_word7, mask:adipls_ssm_word7, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `astero` | `surface_effects` | 4 | `mask:adipls_fort15_word7, mask:adipls_ssm_word7, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 
 | Suite | Case | Ref/Id/Diff/Miss/Extra | First Diff |
@@ -517,19 +517,3 @@ Files identical only with declared skips (provenance header values, `artifact_ma
 | `star` | `ccsn_IIp` | `154/95/3/56/0` | `LOGS_part1/profile1.data [profile]: data_differs @ byte 6100` |
 | `star` | `make_co_wd` | `246/230/15/1/0` | `photos/1000 [photo]: data_differs @ byte 188636` |
 | `star` | `ppisn` | `65/11/54/0/0` | `LOGS/gamma1_prof001.data [profile]: data_differs @ byte 5731` |
-| `star` | `rsp_BEP` | `23/16/7/0/0` | `photos/2000 [photo]: data_differs @ byte 23620` |
-| `star` | `rsp_BLAP` | `23/16/7/0/0` | `photos/2000 [photo]: data_differs @ byte 23620` |
-| `star` | `rsp_Cepheid` | `24/20/4/0/0` | `photos/3000 [photo]: data_differs @ byte 23620` |
-| `star` | `rsp_Delta_Scuti` | `24/17/7/0/0` | `photos/2000 [photo]: data_differs @ byte 23620` |
-| `star` | `rsp_RR_Lyrae` | `23/19/4/0/0` | `photos/2000 [photo]: data_differs @ byte 23620` |
-| `star` | `rsp_Type_II_Cepheid` | `32/22/10/0/0` | `photos/10000 [photo]: data_differs @ byte 34004` |
-| `star` | `rsp_gyre` | `29/13/16/0/0` | `photos/1000 [photo]: data_differs @ byte 23620` |
-| `star` | `rsp_save_and_load_file` | `27/22/5/0/0` | `LOGS/profile1.data [profile]: data_differs @ byte 4788` |
-| `binary` | `double_bh` | `104/97/7/0/0` | `photos/1_1000 [photo]: data_differs @ byte 36` |
-| `binary` | `jdot_ml_check` | `58/47/11/0/0` | `photos/b_x350 [photo]: data_differs @ byte 1080` |
-| `binary` | `star_plus_point_mass` | `25/23/2/0/0` | `log1 [extras_output]: data_differs @ byte 12738` |
-| `astero` | `example_astero` | `41/9/0/32/2` | `LOGS/profile1.data [profile]: missing_run_file` |
-| `astero` | `fast_from_file` | `50/11/0/39/2` | `LOGS/profile1.data [profile]: missing_run_file` |
-| `astero` | `fast_newuoa` | `37/13/0/24/8` | `LOGS/profile1.data [profile]: missing_run_file` |
-| `astero` | `fast_scan_grid` | `74/29/0/45/4` | `LOGS/profile1.data [profile]: missing_run_file` |
-| `astero` | `fast_simplex` | `156/39/0/117/7` | `LOGS/profile1.data [profile]: missing_run_file` |
