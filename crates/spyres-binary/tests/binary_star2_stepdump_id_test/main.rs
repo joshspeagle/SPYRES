@@ -39,7 +39,12 @@ fn initial_orbit_sync_relax_of_star_2_writes_records_with_star_id_2() {
         "spyres-star2-stepdump-id-{}.txt",
         std::process::id()
     ));
+    let rates_cache = std::env::temp_dir()
+        .join(format!("spyres-star2-rates-cache-{}", std::process::id()));
     let _ = std::fs::remove_file(&dump);
+    let _ = std::fs::remove_dir_all(&rates_cache);
+    std::fs::create_dir_all(&rates_cache).expect("create test rates cache");
+    std::env::set_var("SPYRES_RATES_CACHE", &rates_cache);
     std::env::set_var("SPYRES_STEPDUMP", &dump);
     std::env::set_var("SPYRES_STEPDUMP_STEPS", "1");
     std::env::set_var("SPYRES_STEPDUMP_NSTARS", "2");
@@ -61,6 +66,7 @@ fn initial_orbit_sync_relax_of_star_2_writes_records_with_star_id_2() {
 
     let text = std::fs::read_to_string(&dump).expect("step dump written");
     let _ = std::fs::remove_file(&dump);
+    let _ = std::fs::remove_dir_all(&rates_cache);
 
     // `NAMES id ...` is written once per star id. Star 1's relax runs
     // first, so a star 2 relax that ran as id 1 would add no second line.

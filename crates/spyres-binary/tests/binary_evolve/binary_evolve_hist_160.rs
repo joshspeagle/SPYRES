@@ -596,17 +596,23 @@ fn test_e2e_startup_order_energy_resets_and_extra_bin() {
         saw_photo_interval_disabled: None,
         after_evolve_called: false,
     };
-    let report = run_binary_test_suite_case_with_extras(
-        &case_dir,
-        Some(1),
-        BinaryLogsOptions {
-            output_root: Some(&out_dir),
-            explicit_binary_history_file: None,
-            history_interval_override: None,
-            write_star_logs: true,
+    let cache_dir = tmp.path().join("rates_cache");
+    let report = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        &cache_dir,
+        || {
+            run_binary_test_suite_case_with_extras(
+                &case_dir,
+                Some(1),
+                BinaryLogsOptions {
+                    output_root: Some(&out_dir),
+                    explicit_binary_history_file: None,
+                    history_interval_override: None,
+                    write_star_logs: true,
+                },
+                InlistLoadOptions::default(),
+                &mut extras,
+            )
         },
-        InlistLoadOptions::default(),
-        &mut extras,
     )
     .expect("1-step coupled lifecycle run");
 
@@ -679,12 +685,18 @@ fn test_e2e_save_model_filename_collision_fails_loudly() {
         saw_photo_interval_disabled: None,
         after_evolve_called: false,
     };
-    let err = run_binary_test_suite_case_with_extras(
-        &collide_dir,
-        Some(1),
-        BinaryLogsOptions::default(),
-        InlistLoadOptions::default(),
-        &mut noop_extras,
+    let cache_dir = tmp.path().join("rates_cache");
+    let err = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        &cache_dir,
+        || {
+            run_binary_test_suite_case_with_extras(
+                &collide_dir,
+                Some(1),
+                BinaryLogsOptions::default(),
+                InlistLoadOptions::default(),
+                &mut noop_extras,
+            )
+        },
     )
     .expect_err("colliding save_model_filename must fail loudly");
     assert!(matches!(err, StarError::InvalidInput(_)));

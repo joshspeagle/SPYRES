@@ -13,7 +13,10 @@ use spyres_star::controls::{StarControls, StarError, StarJobControls};
 use spyres_star::init::job_init::init_or_update_model_from_bundle;
 use spyres_star::init::zams::load_zams_model;
 use spyres_star::inlist::parser::InlistBundle;
-use spyres_star::inlist::runner::StarExtras;
+use spyres_star::inlist::runner::{
+    verify_photo_restart_parity, DefaultStarExtras, StarExtras,
+};
+use spyres_star::io::model_io::{load_photo_bytes, write_photo_bytes};
 use spyres_star::io::photo_mesa_build::{
     mesa_star_photo_bytes, MesaPhotoContext,
 };
@@ -320,4 +323,58 @@ fn test_resolve_net_for_star_empty_net_errors() {
     let err: StarError =
         set_net(&mut bad, "", None).expect_err("empty net_name fails");
     assert!(err.to_string().contains("missing net_name"));
+}
+
+#[test]
+fn test_photo_restart_preserves_and_deserialization_clears_net_search_dir() {
+    let dir = TempDir::new("photo_net_dir");
+    let cache_dir = dir.0.join("cache");
+    let case_dir = dir.0.join("case");
+    std::fs::create_dir_all(&cache_dir).expect("cache dir");
+    std::fs::create_dir_all(&case_dir).expect("case dir");
+    std::fs::write(
+        case_dir.join("al26_photo.net"),
+        "add_isos_and_reactions(\n  h1\n  he4\n  c12\n  o16\n  mg25\n  al26-1\n  al26-2\n)\n",
+    )
+    .expect("write al26_photo.net");
+    let inlist_path = case_dir.join("inlist");
+    std::fs::write(
+        &inlist_path,
+        "&star_job\n\
+           change_net = .true.\n\
+           new_net_name = 'al26_photo.net'\n\
+         /\n\
+         &kap\n\
+           zbase = 0.02\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0\n\
+           initial_z = 0.02\n\
+         /\n",
+    )
+    .expect("write inlist");
+    let bundle = InlistBundle::from_file(&inlist_path).expect("parse inlist");
+
+    let _scope = RatesRunScope::enter(RatesRun::new(RateTableCache::Dir(
+        cache_dir,
+    )));
+    let mut extras = DefaultStarExtras;
+    let model = init_or_update_model_from_bundle(&bundle, None, &mut extras)
+        .expect("init model with local net");
+    assert!(model.aux.net_search_dir.is_some());
+    assert!(resolve_model_net(&model).is_ok());
+
+    // Raw deserialization skips host paths (`#[serde(skip)]`), clearing
+    // `net_search_dir`, so case-local nets cannot resolve without a guard or
+    // explicit `set_net(..., Some(dir))`.
+    let decoded = load_photo_bytes(&write_photo_bytes(&model))
+        .expect("decode portable photo bytes");
+    assert!(decoded.aux.net_search_dir.is_none());
+    assert!(resolve_model_net(&decoded).is_err());
+
+    // `verify_photo_restart_parity` clones `net_search_dir` so bit-identical
+    // evolution with a case-local `.net` succeeds outside `NetSearchDirGuard`.
+    let (c1, c2) = verify_photo_restart_parity(&model, 1, &DefaultStarExtras)
+        .expect("photo restart parity preserves local net search dir");
+    assert_eq!(c1, c2);
 }

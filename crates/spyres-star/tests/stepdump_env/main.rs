@@ -132,17 +132,24 @@ fn test_start_of_run_stepdump_stops_after_stage1_and_skips_after_evolve() {
     let multi_dir = tmp.root.join("multi_case");
     write_multi_stage_case(&multi_dir);
 
+    let cache_dir = tmp.root.join("rates_cache");
     let mut multi_extras = RecordingAfterEvolve::default();
-    let multi_report = run_test_suite_case_with_extras(
-        &multi_dir,
-        true,
-        Some(2),
-        false,
-        StarLogsOptions::default(),
-        InlistLoadOptions::default(),
-        &mut multi_extras,
-    )
-    .expect("run multi-stage compare");
+    let multi_report =
+        spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+            &cache_dir,
+            || {
+                run_test_suite_case_with_extras(
+                    &multi_dir,
+                    true,
+                    Some(2),
+                    false,
+                    StarLogsOptions::default(),
+                    InlistLoadOptions::default(),
+                    &mut multi_extras,
+                )
+            },
+        )
+        .expect("run multi-stage compare");
     assert_eq!(multi_report.stages.len(), 1);
     assert_eq!(multi_report.total_steps, 2);
     assert_eq!(multi_report.termination_code, "max_steps_cap");
@@ -160,16 +167,22 @@ fn test_start_of_run_stepdump_stops_after_stage1_and_skips_after_evolve() {
     write_single_stage_max_model_case(&single_dir);
 
     let mut single_extras = RecordingAfterEvolve::default();
-    let single_report = run_test_suite_case_with_extras(
-        &single_dir,
-        true,
-        Some(1),
-        false,
-        StarLogsOptions::default(),
-        InlistLoadOptions::default(),
-        &mut single_extras,
-    )
-    .expect("run max_model_number case");
+    let single_report =
+        spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+            &cache_dir,
+            || {
+                run_test_suite_case_with_extras(
+                    &single_dir,
+                    true,
+                    Some(1),
+                    false,
+                    StarLogsOptions::default(),
+                    InlistLoadOptions::default(),
+                    &mut single_extras,
+                )
+            },
+        )
+        .expect("run max_model_number case");
     assert_eq!(single_report.termination_code, "max_model_number");
     assert_eq!(single_extras.after_evolve_calls, 1);
 }

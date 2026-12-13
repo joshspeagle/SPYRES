@@ -401,14 +401,19 @@ fn test_inlist_runner_installs_handles_and_evolves_with_other_overshoot() {
         overshoot_calls: Arc::new(AtomicUsize::new(0)),
         gradt_calls: Arc::new(AtomicUsize::new(0)),
     };
-    let report = run_test_suite_case_with_extras(
-        dir.path(),
-        true,
-        Some(2),
-        false,
-        StarLogsOptions::default(),
-        InlistLoadOptions::default(),
-        &mut extras,
+    let report = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        dir.path().join("rates_cache"),
+        || {
+            run_test_suite_case_with_extras(
+                dir.path(),
+                true,
+                Some(2),
+                false,
+                StarLogsOptions::default(),
+                InlistLoadOptions::default(),
+                &mut extras,
+            )
+        },
     )
     .expect("run case with custom other_overshooting_scheme");
 

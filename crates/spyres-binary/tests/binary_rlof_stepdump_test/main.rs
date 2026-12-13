@@ -45,7 +45,12 @@ fn hex(s: &str) -> u64 {
 fn rlof_fixture_model1_stepdump_matches_mesa_26_4_1_state_and_dt_sequence() {
     let dump = std::env::temp_dir()
         .join(format!("spyres-rlof-stepdump-{}.txt", std::process::id()));
+    let rates_cache = std::env::temp_dir()
+        .join(format!("spyres-rlof-rates-cache-{}", std::process::id()));
     let _ = std::fs::remove_file(&dump);
+    let _ = std::fs::remove_dir_all(&rates_cache);
+    std::fs::create_dir_all(&rates_cache).expect("create test rates cache");
+    std::env::set_var("SPYRES_RATES_CACHE", &rates_cache);
     std::env::set_var("SPYRES_STEPDUMP", &dump);
     std::env::set_var("SPYRES_STEPDUMP_STEPS", "1");
 
@@ -54,6 +59,7 @@ fn rlof_fixture_model1_stepdump_matches_mesa_26_4_1_state_and_dt_sequence() {
         .expect("model 1");
     let text = std::fs::read_to_string(&dump).expect("step dump written");
     let _ = std::fs::remove_file(&dump);
+    let _ = std::fs::remove_dir_all(&rates_cache);
 
     // Donor (star 1) records of its first model.
     let recs: Vec<Vec<&str>> = text

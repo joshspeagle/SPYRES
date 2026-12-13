@@ -25,6 +25,7 @@ ReferenceStatus = Literal[
     "mesa_26_4_1",
     "mesa_26_4_1_artifact",
 ]
+ReferenceRatesCache = Literal["warm", "cold"]
 
 VALID_SUITES: tuple[str, ...] = ("star", "binary", "astero")
 VALID_REFERENCE_STATUSES: tuple[str, ...] = (
@@ -33,6 +34,7 @@ VALID_REFERENCE_STATUSES: tuple[str, ...] = (
     "mesa_26_4_1",
     "mesa_26_4_1_artifact",
 )
+VALID_REFERENCE_RATES_CACHES: tuple[str, ...] = ("warm", "cold")
 _ISSUE_RE = re.compile(r"^#[1-9][0-9]*$")
 _DEFAULT_STAR_FINAL_TOLERANCES: dict[str, float] = {
     "rel_star_age": 0.001,
@@ -193,6 +195,9 @@ class CaseManifestEntry:
             is above a run's ``--max-rss-gb``. Under ``--case-rss-ceilings``
             such a case runs with that ceiling and with no other case at the
             same time; otherwise, and when ``None``, it keeps the run's.
+        reference_rates_cache: MESA ``26.4.1`` reference rate-table cache state
+            (``"warm"`` or ``"cold"``, ``#1656``) that the harness reproduces
+            in a scoped ``SPYRES_RATES_CACHE`` directory.
     """
 
     suite: SuiteName
@@ -217,6 +222,7 @@ class CaseManifestEntry:
     regenerated_inputs: tuple[regenerated_inputs.RegeneratedInput, ...] = ()
     data_bundles: tuple[str, ...] = ()
     max_rss_gb: float | None = None
+    reference_rates_cache: ReferenceRatesCache = "warm"
     component_independent_var: str = "star_age"
     component_final_tolerances: dict[str, float] = dataclasses.field(
         default_factory=lambda: dict(_DEFAULT_STAR_FINAL_TOLERANCES)
@@ -411,7 +417,7 @@ def load_case_manifest(
     global_extras_factory = str(defaults_raw.get("extras_factory", "")).strip()
     suite_defaults: dict[
         str,
-        tuple[str, dict[str, float], dict[str, float], bool, str, str],
+        tuple[str, dict[str, float], dict[str, float], bool, str, str, str],
     ] = {}
     for s_name in VALID_SUITES:
         s_block = defaults_raw.get(s_name, {})
@@ -435,6 +441,14 @@ def load_case_manifest(
         def_ext_factory = str(
             s_block.get("extras_factory", global_extras_factory)
         ).strip()
+        def_rates_cache = str(
+            s_block.get("reference_rates_cache", "warm")
+        ).strip()
+        if def_rates_cache not in VALID_REFERENCE_RATES_CACHES:
+            raise ValueError(
+                f"defaults.{s_name}: invalid reference_rates_cache "
+                f"{def_rates_cache!r}"
+            )
         suite_defaults[s_name] = (
             xcol,
             ftol,
@@ -442,6 +456,7 @@ def load_case_manifest(
             def_lib_ext,
             def_lib_iss,
             def_ext_factory,
+            def_rates_cache,
         )
 
     raw_cases = data.get("cases", [])
@@ -487,6 +502,7 @@ def load_case_manifest(
             def_lib_ext,
             def_lib_iss,
             def_ext_factory,
+            def_rates_cache,
         ) = suite_defaults[suite]
         inherit_defaults = bool(raw.get("inherit_default_tolerances", True))
         base_ftol = def_ftol if inherit_defaults else {}
@@ -556,7 +572,7 @@ def load_case_manifest(
         regen = regenerated_inputs.parse_regenerated_inputs(
             raw.get("regenerated_inputs"), ctx
         )
-        star_x, star_ftol, star_ttol, _, _, _ = suite_defaults["star"]
+        star_x, star_ftol, star_ttol, _, _, _, _ = suite_defaults["star"]
         comp_ftol = _parse_tol_map(
             raw.get("component_final_tolerances"),
             star_ftol,
@@ -568,6 +584,13 @@ def load_case_manifest(
             f"{ctx}.component_track_tolerances",
         )
 
+        ref_rates_cache = str(
+            raw.get("reference_rates_cache", def_rates_cache)
+        ).strip()
+        if ref_rates_cache not in VALID_REFERENCE_RATES_CACHES:
+            raise ValueError(
+                f"{ctx}: invalid reference_rates_cache {ref_rates_cache!r}"
+            )
         entries.append(
             CaseManifestEntry(
                 suite=suite,  # type: ignore[arg-type]
@@ -594,6 +617,7 @@ def load_case_manifest(
                     raw.get("data_bundles"), on_demand, ctx
                 ),
                 max_rss_gb=_parse_max_rss_gb(raw.get("max_rss_gb"), ctx),
+                reference_rates_cache=ref_rates_cache,  # type: ignore[arg-type]
                 component_independent_var=star_x,
                 component_final_tolerances=comp_ftol,
                 component_track_tolerances=comp_ttol,

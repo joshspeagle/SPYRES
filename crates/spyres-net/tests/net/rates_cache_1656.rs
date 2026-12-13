@@ -2,8 +2,23 @@
 //! The rate-table cache and the run-scoped rates state against MESA 26.4.1
 //! (#1656): `benchmarks/fortran_mesa/rates_cache_oracles` defines one net
 //! twice in one process, starting from an empty cache (cold) and from the
-//! cache the cold run left (warm), and records each definition's reaction
-//! order and the lazily filled caches after it.
+//! cache the cold run left (warm), and records:
+//! - `order\t<A|B>\t<1..=num_reactions>\t<reaction_name>`: reaction order per
+//!   definition (`g% reaction_id`),
+//! - `a21\t<A|B>\t<1..=94>\t<reaction_name>`: shared `net_approx21` module
+//!   `rate_id(1..=approx21_num_mesa_reactions_co56)` positions after each
+//!   definition, and
+//! - `lazy\t<init|A|B>\t<reaction_name>\t<reverse_name|0>\t<reaction_is_reverse>\t<lo>\t<hi>`:
+//!   non-zero lazily filled `rates_def` caches.
+//!
+//! Those TSV oracles contain `(order, a21, lazy)` rows only and do not emit
+//! `eval_net` bit columns. Bit-identical MESA `eval_net` `eps_nuc` parity on
+//! `star/twin_studies` model 1 zone 630 (`0x40f6_cadf_7ddf_47f4` with EOS
+//! `eta`/`d_eta`) is asserted in
+//! `crates/spyres-star/tests/micro/approx21_516_parity.rs` (`spyres-net` has no
+//! `spyres-eos` dependency); here we test `eval_net` cold overwrite
+//! divergence and warm determinism on those thermodynamic/composition bits
+//! with fixed `eta = 0.0`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -28,9 +43,10 @@ fn oracle_dir() -> PathBuf {
         .join("../../benchmarks/fortran_mesa/rates_cache_oracles")
 }
 
-/// One oracle file: reaction order per tag, lazy rows per stage.
+/// One oracle file (`order`, `a21`, `lazy` records per stage).
 struct Oracle {
     order: BTreeMap<String, Vec<String>>,
+    a21: BTreeMap<String, Vec<(usize, String)>>,
     lazy: BTreeMap<String, Vec<String>>,
 }
 
@@ -38,6 +54,7 @@ fn read_oracle(name: &str) -> Oracle {
     let text = std::fs::read_to_string(oracle_dir().join(name))
         .unwrap_or_else(|e| panic!("read {name}: {e}"));
     let mut order: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut a21: BTreeMap<String, Vec<(usize, String)>> = BTreeMap::new();
     let mut lazy: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for line in text.lines().filter(|l| !l.starts_with('#')) {
         let f: Vec<&str> = line.split('\t').collect();
@@ -46,17 +63,28 @@ fn read_oracle(name: &str) -> Oracle {
                 .entry(f[1].to_string())
                 .or_default()
                 .push(f[3].to_string()),
+            "a21" => {
+                let slot: usize = f[2]
+                    .parse()
+                    .unwrap_or_else(|e| panic!("bad a21 slot {:?}: {e}", f[2]));
+                a21.entry(f[1].to_string())
+                    .or_default()
+                    .push((slot, f[3].to_string()));
+            }
             "lazy" => lazy
                 .entry(f[1].to_string())
                 .or_default()
                 .push(f[2..].join("\t")),
-            _ => {}
+            other => panic!("unexpected oracle record kind {other:?}"),
         }
     }
     for rows in lazy.values_mut() {
         rows.sort();
     }
-    Oracle { order, lazy }
+    for rows in a21.values_mut() {
+        rows.sort_by_key(|(slot, _)| *slot);
+    }
+    Oracle { order, a21, lazy }
 }
 
 fn lazy_rows(run: &RatesRun) -> Vec<String> {
@@ -108,14 +136,119 @@ fn a21_debug(g: &NetGeneralInfo) -> String {
     format!("{:?}", Approx21Indices::try_from_net(g).expect("approx21"))
 }
 
+fn shared_a21_indices(g: &NetGeneralInfo) -> Approx21Indices {
+    g.approx21_positions
+        .read()
+        .expect("lock")
+        .expect("approx21 positions set")
+}
+
 fn shared_a21(g: &NetGeneralInfo) -> String {
-    format!(
-        "{:?}",
-        g.approx21_positions
-            .read()
-            .expect("lock")
-            .expect("approx21 positions set")
-    )
+    format!("{:?}", shared_a21_indices(g))
+}
+
+/// Maps every active `Approx21Indices` reaction slot back to its 1-based slot
+/// and canonical reaction name so every `a21` oracle row is verified directly.
+fn approx21_oracle_slots(idx: &Approx21Indices) -> Vec<(usize, String)> {
+    assert!(idx.plus_co56, "expected approx21_cr60_plus_co56");
+    let mut slots = vec![
+        (idx.ir3a + 1, String::from("r_he4_he4_he4_to_c12")),
+        (idx.irg3a + 1, String::from("r_c12_to_he4_he4_he4")),
+        (idx.ircag + 1, String::from("r_c12_ag_o16")),
+        (idx.ir1212 + 1, String::from("r1212")),
+        (idx.ir1216 + 1, String::from("r1216")),
+        (idx.ir1616 + 1, String::from("r1616")),
+        (idx.iroga + 1, String::from("r_o16_ga_c12")),
+        (idx.iroag + 1, String::from("r_o16_ag_ne20")),
+        (idx.irnega + 1, String::from("r_ne20_ga_o16")),
+        (idx.irneag + 1, String::from("r_ne20_ag_mg24")),
+        (idx.irmgga + 1, String::from("r_mg24_ga_ne20")),
+        (idx.irmgag + 1, String::from("r_mg24_ag_si28")),
+        (idx.irsiga + 1, String::from("r_si28_ga_mg24")),
+        (idx.irmgap + 1, String::from("r_mg24_ap_al27")),
+        (idx.iralpa + 1, String::from("r_al27_pa_mg24")),
+        (idx.iralpg + 1, String::from("r_al27_pg_si28")),
+        (idx.irsigp + 1, String::from("r_si28_gp_al27")),
+        (idx.irsiag + 1, String::from("r_si28_ag_s32")),
+        (idx.irsga + 1, String::from("r_s32_ga_si28")),
+        (idx.irsiap + 1, String::from("r_si28_ap_p31")),
+        (idx.irppa + 1, String::from("r_p31_pa_si28")),
+        (idx.irppg + 1, String::from("r_p31_pg_s32")),
+        (idx.irsgp + 1, String::from("r_s32_gp_p31")),
+        (idx.irsag + 1, String::from("r_s32_ag_ar36")),
+        (idx.irarga + 1, String::from("r_ar36_ga_s32")),
+        (idx.irsap + 1, String::from("r_s32_ap_cl35")),
+        (idx.irclpa + 1, String::from("r_cl35_pa_s32")),
+        (idx.irclpg + 1, String::from("r_cl35_pg_ar36")),
+        (idx.irargp + 1, String::from("r_ar36_gp_cl35")),
+        (idx.irarag + 1, String::from("r_ar36_ag_ca40")),
+        (idx.ircaga + 1, String::from("r_ca40_ga_ar36")),
+        (idx.irarap + 1, String::from("r_ar36_ap_k39")),
+        (idx.irkpa + 1, String::from("r_k39_pa_ar36")),
+        (idx.irkpg + 1, String::from("r_k39_pg_ca40")),
+        (idx.ircagp + 1, String::from("r_ca40_gp_k39")),
+        (idx.ircaag + 1, String::from("r_ca40_ag_ti44")),
+        (idx.irtiga + 1, String::from("r_ti44_ga_ca40")),
+        (idx.ircaap + 1, String::from("r_ca40_ap_sc43")),
+        (idx.irscpa + 1, String::from("r_sc43_pa_ca40")),
+        (idx.irscpg + 1, String::from("r_sc43_pg_ti44")),
+        (idx.irtigp + 1, String::from("r_ti44_gp_sc43")),
+        (idx.irtiag + 1, String::from("r_ti44_ag_cr48")),
+        (idx.ircrga + 1, String::from("r_cr48_ga_ti44")),
+        (idx.irtiap + 1, String::from("r_ti44_ap_v47")),
+        (idx.irvpa + 1, String::from("r_v47_pa_ti44")),
+        (idx.irvpg + 1, String::from("r_v47_pg_cr48")),
+        (idx.ircrgp + 1, String::from("r_cr48_gp_v47")),
+        (idx.ircrag + 1, String::from("r_cr48_ag_fe52")),
+        (idx.irfega + 1, String::from("r_fe52_ga_cr48")),
+        (idx.ircrap + 1, String::from("r_cr48_ap_mn51")),
+        (idx.irmnpa + 1, String::from("r_mn51_pa_cr48")),
+        (idx.irmnpg + 1, String::from("r_mn51_pg_fe52")),
+        (idx.irfegp + 1, String::from("r_fe52_gp_mn51")),
+        (idx.irfeag + 1, String::from("r_fe52_ag_ni56")),
+        (idx.irniga + 1, String::from("r_ni56_ga_fe52")),
+        (idx.irfeap + 1, String::from("r_fe52_ap_co55")),
+        (idx.ircopa + 1, String::from("r_co55_pa_fe52")),
+        (idx.ircopg + 1, String::from("r_co55_pg_ni56")),
+        (idx.irnigp + 1, String::from("r_ni56_gp_co55")),
+        (idx.ir52ng + 1, String::from("r_fe52_ng_fe53")),
+        (idx.ir53gn + 1, String::from("r_fe53_gn_fe52")),
+        (idx.ir53ng + 1, String::from("r_fe53_ng_fe54")),
+        (idx.ir54gn + 1, String::from("r_fe54_gn_fe53")),
+        (idx.irfepg + 1, String::from("r_fe54_pg_co55")),
+        (idx.ircogp + 1, String::from("r_co55_gp_fe54")),
+        (idx.irheng + 1, String::from("r_he3_ng_he4")),
+        (idx.irhegn + 1, String::from("r_he4_gn_he3")),
+        (idx.irhng + 1, String::from("r_h1_ng_h2")),
+        (idx.irdgn + 1, String::from("r_h2_gn_h1")),
+        (idx.irdpg + 1, String::from("r_h2_pg_he3")),
+        (idx.irhegp + 1, String::from("r_he3_gp_h2")),
+        (idx.irpen + 1, String::from("rprot_to_neut")),
+        (idx.irnep + 1, String::from("rneut_to_prot")),
+        (idx.irn56ec + 1, String::from("rni56ec_to_co56")),
+        (idx.irco56ec + 1, String::from("rco56ec_to_fe56")),
+        (idx.irpp + 1, String::from("rpp_to_he3")),
+        (idx.ir33 + 1, String::from("r_he3_he3_to_h1_h1_he4")),
+        (idx.irhe3ag + 1, String::from("r_he3_ag_be7")),
+        (idx.ir_be7_wk_li7 + 1, String::from("r_be7_wk_li7")),
+        (idx.ir_be7_pg_b8 + 1, String::from("r_be7_pg_b8")),
+        (idx.ircpg + 1, String::from("r_c12_pg_n13")),
+        (idx.irnpg + 1, String::from("r_n14_pg_o15")),
+        (idx.iropg + 1, String::from("r_o16_pg_f17")),
+        (idx.irn15pg + 1, String::from("r_n15_pg_o16")),
+        (idx.irn15pa + 1, String::from("r_n15_pa_c12")),
+        (idx.irnag + 1, String::from("r_n14_ag_f18")),
+        (idx.ir54ng + 1, String::from("r_fe54_ng_fe55")),
+        (idx.ir55gn + 1, String::from("r_fe55_gn_fe54")),
+        (idx.ir55ng + 1, String::from("r_fe55_ng_fe56")),
+        (idx.ir56gn + 1, String::from("r_fe56_gn_fe55")),
+        (idx.irfe54ap + 1, String::from("r_fe54_ap_co57")),
+        (idx.irco57pa + 1, String::from("r_co57_pa_fe54")),
+        (idx.irfe56pg + 1, String::from("r_fe56_pg_co57")),
+        (idx.irco57gp + 1, String::from("r_co57_gp_fe56")),
+    ];
+    slots.sort_by_key(|(slot, _)| *slot);
+    slots
 }
 
 #[test]
@@ -129,15 +262,26 @@ fn test_cold_then_warm_cache_reproduces_mesa_orders_lazy_fills_and_approx21_glob
     // whose lazy fills reorder the second.
     let run = RatesRun::new(RateTableCache::Dir(dir.0.clone()));
     assert!(lazy_rows(&run).is_empty(), "lazy caches start empty");
+    assert!(cold.lazy.get("init").is_none_or(Vec::is_empty));
     let a = define(&run);
     let after_a = run.cache_summary().expect("summary");
     assert_eq!(after_a.read_from_cache, 0);
     assert_eq!(after_a.created.len(), a.num_reactions);
     let cacheable = after_a.created_cacheable();
     assert_eq!(order(&a), cold.order["A"], "cold order A");
+    assert_eq!(
+        approx21_oracle_slots(&shared_a21_indices(&a)),
+        cold.a21["A"],
+        "cold a21 A"
+    );
     assert_eq!(lazy_rows(&run), cold.lazy["A"], "cold lazy after A");
     let b = define(&run);
     assert_eq!(order(&b), cold.order["B"], "cold order B");
+    assert_eq!(
+        approx21_oracle_slots(&shared_a21_indices(&b)),
+        cold.a21["B"],
+        "cold a21 B"
+    );
     assert_eq!(lazy_rows(&run), cold.lazy["B"], "cold lazy after B");
     assert_ne!(order(&a), order(&b));
     // The last net defined sets the positions both nets evaluate with.
@@ -150,11 +294,23 @@ fn test_cold_then_warm_cache_reproduces_mesa_orders_lazy_fills_and_approx21_glob
 
     // Warm: a new run reads what the cold run wrote and creates nothing.
     let run = RatesRun::new(RateTableCache::Dir(dir.0.clone()));
+    assert!(warm.lazy.get("init").is_none_or(Vec::is_empty));
+    assert!(lazy_rows(&run).is_empty(), "warm lazy init starts empty");
     let a = define(&run);
     assert_eq!(order(&a), warm.order["A"], "warm order A");
+    assert_eq!(
+        approx21_oracle_slots(&shared_a21_indices(&a)),
+        warm.a21["A"],
+        "warm a21 A"
+    );
     assert_eq!(lazy_rows(&run), warm.lazy["A"], "warm lazy after A");
     let b = define(&run);
     assert_eq!(order(&b), warm.order["B"], "warm order B");
+    assert_eq!(
+        approx21_oracle_slots(&shared_a21_indices(&b)),
+        warm.a21["B"],
+        "warm a21 B"
+    );
     assert_eq!(lazy_rows(&run), warm.lazy["B"], "warm lazy after B");
     assert_eq!(shared_a21(&a), a21_debug(&a));
     let s = run.cache_summary().expect("summary");

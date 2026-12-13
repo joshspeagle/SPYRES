@@ -79,14 +79,20 @@ fn run_case(
     root: &std::path::Path,
     extras: &mut dyn StarExtras,
 ) -> Result<spyres_star::inlist::runner::CaseRunReport, StarError> {
-    run_test_suite_case_with_extras(
-        root,
-        true,
-        None,
-        false,
-        StarLogsOptions::default(),
-        InlistLoadOptions::default(),
-        extras,
+    let cache_dir = root.join(".test_rates_cache");
+    spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        &cache_dir,
+        || {
+            run_test_suite_case_with_extras(
+                root,
+                true,
+                None,
+                false,
+                StarLogsOptions::default(),
+                InlistLoadOptions::default(),
+                extras,
+            )
+        },
     )
 }
 
@@ -273,14 +279,20 @@ fn write_capped_smoke_case(tmp: &TempCaseGuard, save_s1: bool) {
 fn run_capped_smoke(
     tmp: &TempCaseGuard,
 ) -> spyres_star::inlist::runner::CaseRunReport {
-    run_test_suite_case_with_extras(
-        &tmp.root,
-        true,
-        Some(1),
-        false,
-        StarLogsOptions::default(),
-        InlistLoadOptions::default(),
-        &mut DefaultStarExtras,
+    let cache_dir = tmp.root.join("rates_cache");
+    spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        &cache_dir,
+        || {
+            run_test_suite_case_with_extras(
+                &tmp.root,
+                true,
+                Some(1),
+                false,
+                StarLogsOptions::default(),
+                InlistLoadOptions::default(),
+                &mut DefaultStarExtras,
+            )
+        },
     )
     .expect("capped smoke run must stop cleanly without error")
 }

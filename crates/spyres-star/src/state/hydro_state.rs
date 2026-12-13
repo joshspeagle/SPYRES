@@ -946,6 +946,13 @@ pub struct HydroAuxState {
     /// Case/search directory used when the model's current net was resolved so
     /// subsequent `resolve_model_net` calls outside `NetSearchDirGuard`
     /// hit the same `NET_CACHE` entry rather than redefining `model.net_definition`.
+    ///
+    /// Skipped in `.photo` serialization so `FMPHOTO2` bytes remain free of
+    /// host paths (`None` after [`crate::io::model_io::load_photo_bytes`]);
+    /// [`crate::init::restart::load_restart_photo`] restores it via
+    /// `set_net(..., Some(&bundle.case_dir))` and
+    /// [`crate::inlist::runner::verify_photo_restart_parity`] preserves it
+    /// from the continued model.
     #[serde(skip)]
     pub net_search_dir: Option<std::path::PathBuf>,
 }

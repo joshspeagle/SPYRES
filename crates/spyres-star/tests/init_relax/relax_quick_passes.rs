@@ -478,14 +478,20 @@ fn test_extras_empty_termination_code_passes_and_saves_models() {
             hook,
             reason: String::new(),
         };
-        let rep = run_test_suite_case_with_extras(
-            &tmp.root,
-            true,
-            None,
-            false,
-            StarLogsOptions::default(),
-            InlistLoadOptions::default(),
-            &mut extras,
+        let cache_dir = tmp.root.join("rates_cache");
+        let rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+            &cache_dir,
+            || {
+                run_test_suite_case_with_extras(
+                    &tmp.root,
+                    true,
+                    None,
+                    false,
+                    StarLogsOptions::default(),
+                    InlistLoadOptions::default(),
+                    &mut extras,
+                )
+            },
         )
         .expect("empty extras terminate must run cleanly");
         assert!(
@@ -540,20 +546,27 @@ fn test_extras_empty_termination_code_passes_and_saves_models() {
          /\n",
     )
     .expect("write matching inlist");
+    let cache_dir = tmp_named.root.join("rates_cache");
     let mut match_extras = ConfigurableTerminateExtras {
         hook: HookKind::CheckModel,
         reason: String::from("extras_check_model"),
     };
-    let match_rep = run_test_suite_case_with_extras(
-        &tmp_named.root,
-        true,
-        None,
-        false,
-        StarLogsOptions::default(),
-        InlistLoadOptions::default(),
-        &mut match_extras,
-    )
-    .expect("matching extras_check_model run");
+    let match_rep =
+        spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+            &cache_dir,
+            || {
+                run_test_suite_case_with_extras(
+                    &tmp_named.root,
+                    true,
+                    None,
+                    false,
+                    StarLogsOptions::default(),
+                    InlistLoadOptions::default(),
+                    &mut match_extras,
+                )
+            },
+        )
+        .expect("matching extras_check_model run");
     assert!(match_rep.passed);
     assert_eq!(match_rep.termination_code, "extras_check_model");
 
@@ -577,14 +590,19 @@ fn test_extras_empty_termination_code_passes_and_saves_models() {
         hook: HookKind::CheckModel,
         reason: String::from("extras_check_model"),
     };
-    let mis_rep = run_test_suite_case_with_extras(
-        &tmp_named.root,
-        true,
-        None,
-        false,
-        StarLogsOptions::default(),
-        InlistLoadOptions::default(),
-        &mut mis_extras,
+    let mis_rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        &cache_dir,
+        || {
+            run_test_suite_case_with_extras(
+                &tmp_named.root,
+                true,
+                None,
+                false,
+                StarLogsOptions::default(),
+                InlistLoadOptions::default(),
+                &mut mis_extras,
+            )
+        },
     )
     .expect("mismatching extras_check_model run");
     assert!(!mis_rep.passed);
@@ -627,14 +645,19 @@ fn test_extras_blank_runtime_termination_code_is_distinct_from_unset() {
     .expect("write inlist");
     let mut extras_partial = BlankCodeExtras;
     let rep_partial =
-        spyres_star::inlist::runner::run_test_suite_case_with_extras(
-            &dir_partial,
-            false,
-            None,
-            false,
-            spyres_star::inlist::runner::StarLogsOptions::default(),
-            spyres_star::InlistLoadOptions::default(),
-            &mut extras_partial,
+        spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+            dir_partial.join(".test_rates_cache"),
+            || {
+                spyres_star::inlist::runner::run_test_suite_case_with_extras(
+                    &dir_partial,
+                    false,
+                    None,
+                    false,
+                    spyres_star::inlist::runner::StarLogsOptions::default(),
+                    spyres_star::InlistLoadOptions::default(),
+                    &mut extras_partial,
+                )
+            },
         )
         .expect("blank runtime termination code runs stage");
     assert!(
@@ -678,14 +701,19 @@ fn test_extras_blank_runtime_termination_code_is_distinct_from_unset() {
     )
     .expect("write inlist");
     let mut extras = BlankCodeExtras;
-    let rep = spyres_star::inlist::runner::run_test_suite_case_with_extras(
-        &dir,
-        false,
-        None,
-        false,
-        spyres_star::inlist::runner::StarLogsOptions::default(),
-        spyres_star::InlistLoadOptions::default(),
-        &mut extras,
+    let rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        dir.join(".test_rates_cache"),
+        || {
+            spyres_star::inlist::runner::run_test_suite_case_with_extras(
+                &dir,
+                false,
+                None,
+                false,
+                spyres_star::inlist::runner::StarLogsOptions::default(),
+                spyres_star::InlistLoadOptions::default(),
+                &mut extras,
+            )
+        },
     )
     .expect("blank runtime termination code runs stage");
     assert!(

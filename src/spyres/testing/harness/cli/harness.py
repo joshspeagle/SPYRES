@@ -619,6 +619,7 @@ def _execute_one_entry(
         monitor_interval_sec=monitor_interval_sec,
         step_cap=step_cap,
         deadline=deadline,
+        rates_cache=entry.reference_rates_cache,
     )
     arts_comp = (
         declared_artifacts.compare_case_artifacts(

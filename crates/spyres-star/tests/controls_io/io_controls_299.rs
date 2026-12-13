@@ -440,14 +440,20 @@ fn test_required_termination_code_string_multistage_pass() {
         staged_dir: None,
         after_evolve_calls: 0,
     };
-    let pass_rep = run_test_suite_case_with_extras(
-        &tmp_pass.root,
-        true,
-        None,
-        false,
-        StarLogsOptions::default(),
-        InlistLoadOptions::default(),
-        &mut pass_extras,
+    let cache_dir = tmp_pass.root.join("rates_cache");
+    let pass_rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        &cache_dir,
+        || {
+            run_test_suite_case_with_extras(
+                &tmp_pass.root,
+                true,
+                None,
+                false,
+                StarLogsOptions::default(),
+                InlistLoadOptions::default(),
+                &mut pass_extras,
+            )
+        },
     )
     .expect("run passing multi-stage case");
     assert!(
@@ -511,14 +517,20 @@ fn test_required_termination_code_string_multistage_mismatch() {
         staged_dir: None,
         after_evolve_calls: 0,
     };
-    let fail_rep = run_test_suite_case_with_extras(
-        &tmp_fail.root,
-        true,
-        None,
-        false,
-        StarLogsOptions::default(),
-        InlistLoadOptions::default(),
-        &mut fail_extras,
+    let cache_dir = tmp_fail.root.join("rates_cache");
+    let fail_rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        &cache_dir,
+        || {
+            run_test_suite_case_with_extras(
+                &tmp_fail.root,
+                true,
+                None,
+                false,
+                StarLogsOptions::default(),
+                InlistLoadOptions::default(),
+                &mut fail_extras,
+            )
+        },
     )
     .expect("run failing multi-stage case");
     assert!(

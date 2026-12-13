@@ -1,30 +1,38 @@
 name: Restore and Save the Rate-Table Cache
 description: >-
-  Restore the persisted rate-table cache that star, binary and astero runs
-  read and write (`#1656`), and save it when the job ends. The cache
-  directory and its key come from the installed SPYRES: the key combines
-  the rates_data bundle sha256 with the hash of the source that generates
-  the tables, so a change to either starts a new cache. A runner that
-  restores it skips most of the harness pre-warm. Run this after SPYRES is
+  Restore a CI-scoped rate-table cache directory under runner.temp, export it as
+  SPYRES_RATES_CACHE (never touching ~/.cache), pre-populate core standard nets
+  on a cache miss, and save it when the job ends (#1656). The cache key combines
+  the rates_data bundle sha256 with the hash of the source that generates the
+  tables, so a change to either starts a new cache. Run this after SPYRES is
   installed and after any step that sets SPYRES_CACHE_DIR.
 
 runs:
   using: "composite"
   steps:
-    - name: Locate the persisted rate-table cache
+    - name: Compute CI-scoped rate-table cache key and directory
       id: locate
       shell: bash
       run: |
         set -euo pipefail
-        dir=$(python -c "from spyres import _rust; print(_rust.star_rates_cache_dir() or '')")
+        key=$(SPYRES_CACHE_DIR="${{ runner.temp }}/spyres-cache-key-probe" SPYRES_DISABLE_RUNTIME_CACHE= python -c "import os; from spyres import _rust; d = _rust.star_rates_cache_dir(); print(os.path.basename(d) if d else '')")
+        dir="${{ runner.temp }}/spyres-rates-cache/${key:-default}"
+        echo "key=${key:-default}" >> "$GITHUB_OUTPUT"
         echo "dir=$dir" >> "$GITHUB_OUTPUT"
-        if [ -n "$dir" ]; then
-          echo "key=$(basename "$dir")" >> "$GITHUB_OUTPUT"
-        fi
 
     - name: Restore the rate-table cache (saved when the job ends)
-      if: steps.locate.outputs.dir != ''
       uses: actions/cache@v6
       with:
         path: ${{ steps.locate.outputs.dir }}
         key: spyres-rates-cache-${{ steps.locate.outputs.key }}
+
+    - name: Export explicit SPYRES_RATES_CACHE and pre-populate standard nets on miss
+      shell: bash
+      run: |
+        set -euo pipefail
+        dir="${{ steps.locate.outputs.dir }}"
+        mkdir -p "$dir"
+        if [ -z "$(ls -A "$dir")" ]; then
+          SPYRES_RATES_CACHE="$dir" python -c "from spyres import _rust; _rust.star_prewarm_rate_tables(['basic.net', 'approx21_cr60_plus_co56.net', 'pp_extras.net', 'pp_and_cno_extras.net'], None)"
+        fi
+        echo "SPYRES_RATES_CACHE=$dir" >> "$GITHUB_ENV"
