@@ -20,7 +20,7 @@ use crate::step::e2e::apply_binary_controls_to_star;
 use crate::step::timestep::binary_dt_why_str;
 use crate::system::edot::EdotBreakdown;
 use crate::system::jdot::{star_photosphere_radius_cm, JdotBreakdown};
-use crate::system::photo_mesa_build::{BinaryStepValues, BinaryXtra};
+use crate::system::photo_mesa_build::BinaryStepValues;
 use crate::system::photos::LoadedMesaBinaryPhoto;
 use crate::system::rlof::CoupledMdotAccounting;
 use crate::system::system::{
@@ -470,7 +470,6 @@ impl BinarySystem {
             other_tides: BinaryTidesOtherHandle::default(),
             ce: BinaryCeState::default(),
             history_column_specs: None,
-            xtra_old: BinaryXtra::default(),
         };
         if apply_job_controls {
             sys.apply_binary_job_controls_after(false)?;
