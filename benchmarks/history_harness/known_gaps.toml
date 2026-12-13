@@ -10,6 +10,13 @@
 # Every Rust #[ignore] attribute and Python @pytest.mark.{xfail,skip,skipif}
 # decorator must appear bijectively here and cite an open GitHub issue.
 
+[[gaps]]
+suite = "star"
+case = "twin_studies"
+issue = "#1024"
+gap_kind = "artifact"
+reason = "MESA 26.4.1 reference artifacts recapture pending (prior mesa-overlay capture ref_mismatch; history passes bit-identically)."
+
 [[test_gaps]]
 kind = "python_xfail"
 file = "tests/physics/test_bench.py"

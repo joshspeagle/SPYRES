@@ -930,3 +930,267 @@ def test_rsp_photo_differing_in_last_real_cell_is_not_identical(
     (fcomp,) = comp.files
     assert fcomp.status == "differs"
     assert not comp.ok
+
+
+def test_artifact_gap_kind_verdicts_and_missing_reference_fail_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    """``gap_kind = "artifact"`` covers artifact failures, never history."""
+    import dataclasses
+
+    from spyres.testing.compare import history_types
+    from spyres.testing.compare.history import types as fhc_types
+    from spyres.testing.harness import _step_gate
+
+    monkeypatch.setattr(
+        _step_gate,
+        "_mesa_stage_table",
+        lambda: {("star", "1.3M_ms_high_Z"): (10,)},
+    )
+
+    gaps_toml = tmp_path / "known_gaps.toml"
+    gaps_toml.write_text(
+        '[[gaps]]\nsuite = "star"\ncase = "1.3M_ms_high_Z"\n'
+        'issue = "#1024"\ngap_kind = "artifact"\n'
+        'reason = "Pending artifact capture."\n',
+        encoding="utf-8",
+    )
+    loaded = case_manifest.load_known_gaps(gaps_toml)
+    assert loaded[("star", "1.3M_ms_high_Z")].gap_kind == "artifact"
+
+    spec = _spec_for_case()
+    hist = tmp_path / "LOGS" / "history.data"
+    hist.parent.mkdir(parents=True)
+    hist.write_text("placeholder", encoding="utf-8")
+    outcome = dataclasses.replace(_outcome_ok(hist), stage_steps=(10,))
+
+    ok_hist = history_types.HistoryComparison(
+        independent_var="star_age",
+        ref_rows=10,
+        run_rows=10,
+        overlap_min=0.0,
+        overlap_max=1.0,
+        final_diffs={},
+        within_final_tolerances=True,
+        failed_final_columns=(),
+        track_deviations=(),
+        within_track_tolerances=True,
+        failed_track_columns=(),
+        first_diverging_step=None,
+        first_diverging_x=None,
+        ref_span=1.0,
+    )
+    full_pass = fhc_types.FullHistoryComparison(
+        suite="star",
+        case="1.3M_ms_high_Z",
+        status="bit_identical",
+        bit_identical=True,
+        byte_identical=True,
+        judged_part="LOGS/history.data",
+        identical_rows=10,
+        total_ref_rows=10,
+        total_run_rows=10,
+        compared_rows=10,
+        identical_cols=2,
+        total_ref_cols=2,
+        total_run_cols=2,
+        columns_only_in_ref=(),
+        columns_only_in_run=(),
+        first_diff=None,
+        max_abs_diff_per_col={},
+        max_rel_diff_per_col={},
+        max_ulp_diff_per_col={},
+        differing_columns=(),
+        parts=(),
+    )
+    full_diff = fhc_types.FullHistoryComparison(
+        suite="star",
+        case="1.3M_ms_high_Z",
+        status="diverged",
+        bit_identical=False,
+        byte_identical=False,
+        judged_part="LOGS/history.data",
+        identical_rows=9,
+        total_ref_rows=10,
+        total_run_rows=10,
+        compared_rows=10,
+        identical_cols=1,
+        total_ref_cols=2,
+        total_run_cols=2,
+        columns_only_in_ref=(),
+        columns_only_in_run=(),
+        first_diff=None,
+        max_abs_diff_per_col={},
+        max_rel_diff_per_col={},
+        max_ulp_diff_per_col={},
+        differing_columns=("log_L",),
+        parts=(),
+    )
+    ok_arts = declared_artifacts.CaseArtifactsComparison(
+        suite="star",
+        case="1.3M_ms_high_Z",
+        status="ok",
+        byte_identical=True,
+        total_ref_files=1,
+        total_run_files=1,
+        identical_files=1,
+        differing_files=0,
+        missing_run_files=0,
+        extra_run_files=0,
+        covered_kinds=("mod",),
+        files=(),
+    )
+    diff_arts = declared_artifacts.CaseArtifactsComparison(
+        suite="star",
+        case="1.3M_ms_high_Z",
+        status="differs",
+        byte_identical=False,
+        total_ref_files=1,
+        total_run_files=1,
+        identical_files=0,
+        differing_files=1,
+        missing_run_files=0,
+        extra_run_files=0,
+        covered_kinds=("mod",),
+        files=(
+            declared_artifacts.FileArtifactComparison(
+                relpath="final.mod",
+                kind="mod",
+                status="differs",
+                diff_category="data_differs",
+                byte_identical=False,
+                first_diff_byte=4,
+            ),
+        ),
+    )
+    noref_arts = declared_artifacts.CaseArtifactsComparison(
+        suite="star",
+        case="1.3M_ms_high_Z",
+        status="no_reference",
+        byte_identical=False,
+        total_ref_files=0,
+        total_run_files=3,
+        identical_files=0,
+        differing_files=0,
+        missing_run_files=0,
+        extra_run_files=0,
+        covered_kinds=(),
+        files=(),
+    )
+
+    # History-only run: artifact gap is NOT stale and NEVER excuses history.
+    rec_hist_pass = _case_verdict.evaluate_case_record(
+        spec,
+        loaded,
+        outcome,
+        precomputed_comparison=ok_hist,
+        precomputed_full_comparison=full_pass,
+        enforce_artifacts=False,
+    )
+    assert rec_hist_pass.verdict == "pass"
+    assert not rec_hist_pass.is_stale_known_gap
+
+    rec_hist_fail = _case_verdict.evaluate_case_record(
+        spec,
+        loaded,
+        outcome,
+        precomputed_comparison=ok_hist,
+        precomputed_full_comparison=full_diff,
+        enforce_artifacts=False,
+    )
+    assert rec_hist_fail.verdict == "fail (not bit-identical)"
+    assert rec_hist_fail.is_undeclared_failure
+
+    # Enforced artifacts: diff / missing-ref with no gap -> fail (artifact).
+    rec_undec = _case_verdict.evaluate_case_record(
+        spec,
+        {},
+        outcome,
+        precomputed_comparison=ok_hist,
+        precomputed_full_comparison=full_pass,
+        artifacts_comparison=diff_arts,
+        enforce_artifacts=True,
+    )
+    assert rec_undec.verdict == "fail (artifact)"
+    assert rec_undec.is_undeclared_failure
+
+    rec_noref_undec = _case_verdict.evaluate_case_record(
+        spec,
+        {},
+        outcome,
+        precomputed_comparison=ok_hist,
+        precomputed_full_comparison=full_pass,
+        artifacts_comparison=noref_arts,
+        enforce_artifacts=True,
+    )
+    assert rec_noref_undec.verdict == "fail (artifact)"
+    assert rec_noref_undec.is_undeclared_failure
+    assert (
+        "no reference artifacts (3 run files)" in rec_noref_undec.error_message
+    )
+
+    # Enforced artifacts: artifact gap covers diff and missing-ref.
+    rec_decl = _case_verdict.evaluate_case_record(
+        spec,
+        loaded,
+        outcome,
+        precomputed_comparison=ok_hist,
+        precomputed_full_comparison=full_pass,
+        artifacts_comparison=noref_arts,
+        enforce_artifacts=True,
+    )
+    assert rec_decl.verdict == "declared gap (#1024)"
+    assert not rec_decl.is_undeclared_failure
+    assert not rec_decl.is_stale_known_gap
+
+    # Enforced artifacts: passing artifact gap IS flagged stale.
+    rec_stale = _case_verdict.evaluate_case_record(
+        spec,
+        loaded,
+        outcome,
+        precomputed_comparison=ok_hist,
+        precomputed_full_comparison=full_pass,
+        artifacts_comparison=ok_arts,
+        enforce_artifacts=True,
+    )
+    assert rec_stale.verdict == "pass"
+    assert rec_stale.is_stale_known_gap
+
+
+def test_harness_artifact_ref_root_precedence_and_fail_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    """Artifact bundle precedes histories and missing refs fail closed."""
+    from spyres.testing.harness.cli import harness as cli_harness
+
+    data_dir = tmp_path / "cache" / "data"
+    art_dir = tmp_path / "cache" / "mesa_artifacts"
+    hist_dir = tmp_path / "cache" / "mesa_histories"
+    monkeypatch.setenv("SPYRES_DATA_DIR", str(data_dir))
+    monkeypatch.delenv("SPYRES_ARTIFACTS_DIR", raising=False)
+    monkeypatch.delenv("SPYRES_HISTORIES_DIR", raising=False)
+
+    roots = cli_harness._resolve_artifact_ref_roots(None, None)
+    resolved = [r.resolve() for r in roots]
+    assert art_dir.resolve() in resolved
+    assert hist_dir.resolve() in resolved
+    assert resolved.index(art_dir.resolve()) < resolved.index(
+        hist_dir.resolve()
+    )
+
+    # Without mesa_artifacts or explicit dir, validation fails closed.
+    err = cli_harness._validate_artifact_ref_roots(None, None)
+    assert "no artifact reference bundle" in err
+
+    # Missing explicit --artifacts-ref-dir fails closed.
+    err_exp = cli_harness._validate_artifact_ref_roots(
+        None, str(tmp_path / "missing_refs")
+    )
+    assert "does not exist" in err_exp
+
+    # Populating PROVENANCE.json under mesa_artifacts passes validation.
+    art_dir.mkdir(parents=True)
+    (art_dir / "PROVENANCE.json").write_text("{}\n", encoding="utf-8")
+    assert cli_harness._validate_artifact_ref_roots(None, None) == ""

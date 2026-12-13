@@ -22,7 +22,7 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | Unmeasured legacy rows awaiting full-history check (`unmeasured (pre-strict)`) | 0 |
 | Bit-identical full-history cases measured | 106 |
 | Interim `0b2e6bb` comparisons within manifest tolerance | 0 |
-| Declared known gaps (`known_gaps.toml`) | 0 |
+| Declared known gaps (`known_gaps.toml`) | 1 |
 | Undeclared failures | 0 |
 
 ## Per-Case Status and Reference Availability
@@ -110,7 +110,7 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | `star` | `split_burn_big_net` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 9 (9) | 1 (1) | 9.5 [19] (9.5 [19/2r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `starspots` | `mesa_26_4_1` | `max_age` | strict | `max_age` | 1496 (1496) | 0 (0) | 7.1 [10563] (7.1 [10563]) | - | - | +0.00% | `log_R`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `timing` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 50 (50) | 0 (0) | 7.0 [14] (7.0 [14/2r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
-| `star` | `twin_studies` | `mesa_26_4_1` | `forced_stop` | strict | `forced_stop` | [80, 80] ([80, 80]) | 0 (0) | 10.0 [90] (10.0 [90/9r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
+| `star` | `twin_studies` | `mesa_26_4_1` | `forced_stop` | strict | `forced_stop` | [80, 80] ([80, 80]) | 0 (0) | 10.0 [90] (10.0 [90/9r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1024 | pass |
 | `star` | `tzo` | `mesa_26_4_1` | `PASS: Have reached requested NS mass` | strict | `PASS: Have reached requested NS mass` | [1, 1, 467] ([1, 1, 467]) | 10 (10) | 10.4 [4844] (10.4 [4844]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `wd_acc_small_dm` | `mesa_26_4_1` | `max_age` | strict | `max_age` | 89 (89) | 0 (0) | 4.4 [83] (4.4 [83/19r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `wd_aic` | `mesa_26_4_1` | `PASS: A=20 electron captures have started a thermal runaway in the core` | strict | `PASS: A=20 electron captures have started a thermal runaway in the core` | 524 (524) | 28 (28) | 8.4 [453] (8.4 [453/54r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
@@ -228,7 +228,7 @@ Generated mechanically from `baseline_run_26_4_1.json` / harness comparisons aga
 | `star` | `rsp_Type_II_Cepheid` | strict | `extras_finish_step` | 14683 (14683) | `log_rel_run_E_err` | -4.852 | -4.852 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `rsp_gyre` | strict | `extras_finish_step` | 6215 (6215) | `log_rel_run_E_err` | -10.623 | -10.623 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `split_burn_big_net` | strict | `xa_central_lower_limit` | 9 (9) | `log_rel_run_E_err` | -5.640 | -5.640 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
-| `star` | `twin_studies` | strict | `forced_stop` | [80, 80] ([80, 80]) | `log_rel_run_E_err` | -5.529 | -5.529 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
+| `star` | `twin_studies` | strict | `forced_stop` | [80, 80] ([80, 80]) | `log_rel_run_E_err` | -5.529 | -5.529 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1024 |
 | `star` | `wd_aic` | strict | `PASS: A=20 electron captures have started a thermal runaway in the core` | 524 (524) | `log_rel_run_E_err` | -3.686 | -3.686 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `wd_c_core_ignition` | strict | `power_nuc_burn_upper_limit` | 668 (668) | `log_rel_run_E_err` | -2.112 | -2.112 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `wd_he_shell_ignition` | strict | `power_he_burn_upper_limit` | 1112 (1112) | `log_rel_run_E_err` | -2.228 | -2.228 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |

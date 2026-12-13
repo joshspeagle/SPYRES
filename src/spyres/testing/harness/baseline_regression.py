@@ -54,8 +54,8 @@ class BaselineRegression:
         suite: Upstream suite (``star``, ``binary`` or ``astero``).
         case: Upstream case name.
         kind: One of ``"stopped taking steps"``,
-            ``"lost upstream termination"``, ``"left tolerance"`` or
-            ``"lost bit-identity"``.
+            ``"lost upstream termination"``, ``"left tolerance"``,
+            ``"lost bit-identity"`` or ``"lost artifact byte-identity"``.
         detail: Baseline and current values, for the report.
     """
 
@@ -121,6 +121,28 @@ def _bit_identity_loss_detail(rec: _verdict_types.CaseHarnessRecord) -> str:
     if art_msg:
         return f"baseline bit-identical, now differs: {art_msg}"
     return "baseline bit-identical, now non-identical"
+
+
+def _artifacts_ok(rec: _verdict_types.CaseHarnessRecord) -> bool | None:
+    """Return declared-artifact byte-identity status when measured."""
+    arts = rec.artifacts_comparison
+    if arts is None:
+        return None
+    return bool(arts.status == "ok" and arts.byte_identical)
+
+
+def _artifact_identity_loss_detail(
+    rec: _verdict_types.CaseHarnessRecord,
+) -> str:
+    """Format first-difference detail when declared artifacts regress."""
+    arts = rec.artifacts_comparison
+    if arts is not None:
+        msg = arts.first_failure_summary()
+        if not msg and arts.status == "no_reference":
+            msg = f"no reference artifacts ({arts.total_run_files} run files)"
+        if msg:
+            return f"baseline artifacts byte-identical, now differs: {msg}"
+    return "baseline artifacts byte-identical, now non-identical"
 
 
 def budget_limited_keys(
@@ -348,6 +370,9 @@ def find_baseline_regressions(
         ):
             kind = "lost bit-identity"
             detail = _bit_identity_loss_detail(rec)
+        elif _artifacts_ok(base) is True and _artifacts_ok(rec) is False:
+            kind = "lost artifact byte-identity"
+            detail = _artifact_identity_loss_detail(rec)
         if kind:
             found.append(BaselineRegression(rec.suite, rec.case, kind, detail))
     return found

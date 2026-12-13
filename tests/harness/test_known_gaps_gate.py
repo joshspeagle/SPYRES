@@ -838,7 +838,7 @@ def test_gate_accepts_real_case_report_payload_with_ci_flags(
             strict_records.append(rec)
             continue
         gap = gaps.get((rec.suite, rec.case))
-        if gap is not None:
+        if gap is not None and gap.gap_kind != "artifact":
             new_verdict = (
                 rec.verdict
                 if rec.verdict.startswith(
@@ -944,3 +944,180 @@ def test_issue_states_reject_conflicting_states_and_malformed_entries(
         _snapshot_with(repo, known_gaps_issues=bad)
         with pytest.raises(ValueError, match=text):
             gap_markers.load_issue_states(repo)
+
+
+def test_known_gaps_gate_enforces_artifact_gaps_and_comparisons(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Enforce ``gap_kind = "artifact"`` and declared artifact comparisons."""
+    repo = _write_fake_repo(tmp_path)
+    gaps_path = repo / "benchmarks" / "history_harness" / "known_gaps.toml"
+    gaps_path.write_text(
+        gaps_path.read_text(encoding="utf-8")
+        + '\n[[gaps]]\nsuite = "star"\ncase = "art_case"\n'
+        'issue = "#161"\ngap_kind = "artifact"\n'
+        'reason = "Expected artifact gap."\n',
+        encoding="utf-8",
+    )
+
+    def _write_rep(name: str, rows: list[dict[str, object]]) -> pathlib.Path:
+        p = tmp_path / name
+        p.write_text(json.dumps({"cases": rows}), encoding="utf-8")
+        return p
+
+    # 1. History-only pass on an artifact gap is NOT stale.
+    hist_only = _write_rep(
+        "hist_only.json",
+        [
+            {
+                "suite": "star",
+                "case": "art_case",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+            }
+        ],
+    )
+    res_hist = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[hist_only],
+        require_bit_identical_evidence=True,
+    )
+    assert res_hist.ok, known_gaps_gate.render_markdown_summary(res_hist)
+    assert res_hist.stale_history_gaps == ()
+
+    # 2. Artifact gap passing WITH artifacts_comparison IS stale (status 3).
+    art_pass = _write_rep(
+        "art_pass.json",
+        [
+            {
+                "suite": "star",
+                "case": "art_case",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": {
+                    "status": "ok",
+                    "byte_identical": True,
+                    "total_ref_files": 2,
+                    "total_run_files": 2,
+                },
+            }
+        ],
+    )
+    res_stale = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[art_pass],
+        require_bit_identical_evidence=True,
+    )
+    assert not res_stale.ok
+    assert res_stale.only_unexpected_passes
+    assert len(res_stale.stale_history_gaps) == 1
+    assert (
+        known_gaps_gate.main(
+            [
+                "--repo-root",
+                str(repo),
+                "--harness-json",
+                str(art_pass),
+                "--stale-gap-status",
+                "3",
+            ]
+        )
+        == 3
+    )
+
+    # 3. Artifact gap covers declared gap when artifacts fail or lack ref.
+    art_declared = _write_rep(
+        "art_declared.json",
+        [
+            {
+                "suite": "star",
+                "case": "art_case",
+                "executed": True,
+                "verdict": "declared gap (#161)",
+                "bit_identical": True,
+                "artifacts_comparison": {
+                    "status": "no_reference",
+                    "byte_identical": False,
+                    "total_ref_files": 0,
+                    "total_run_files": 4,
+                },
+            }
+        ],
+    )
+    res_decl = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[art_declared],
+        require_bit_identical_evidence=True,
+    )
+    assert res_decl.ok, known_gaps_gate.render_markdown_summary(res_decl)
+    assert res_decl.history_declared_gaps == (
+        "star/art_case (declared gap (#161))",
+    )
+
+    # 4. Artifact gap never excuses a history failure or tolerance pass.
+    art_hist_fail = _write_rep(
+        "art_hist_fail.json",
+        [
+            {
+                "suite": "star",
+                "case": "art_case",
+                "executed": True,
+                "verdict": "tolerance pass (#161)",
+                "bit_identical": False,
+            }
+        ],
+    )
+    res_hist_fail = known_gaps_gate.verify_known_gaps_gate(
+        repo, harness_report_paths=[art_hist_fail]
+    )
+    assert not res_hist_fail.ok
+    assert res_hist_fail.undeclared_non_identical_cases
+
+    # 5. Undeclared fail (artifact) and pass with differing/missing-ref
+    # artifacts fail closed.
+    bad_art = _write_rep(
+        "bad_art.json",
+        [
+            {
+                "suite": "star",
+                "case": "other_case",
+                "executed": True,
+                "verdict": "fail (artifact)",
+                "bit_identical": True,
+                "artifacts_comparison": {
+                    "status": "differs",
+                    "byte_identical": False,
+                    "total_ref_files": 1,
+                    "total_run_files": 1,
+                },
+            },
+            {
+                "suite": "star",
+                "case": "sneaky_pass",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": {
+                    "status": "no_reference",
+                    "byte_identical": False,
+                    "total_ref_files": 0,
+                    "total_run_files": 3,
+                },
+            },
+        ],
+    )
+    res_bad = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[bad_art],
+        require_bit_identical_evidence=True,
+    )
+    assert not res_bad.ok
+    assert len(res_bad.undeclared_non_identical_cases) == 2
+    assert any(
+        "star/other_case" in s for s in res_bad.undeclared_non_identical_cases
+    )
+    assert any(
+        "star/sneaky_pass" in s for s in res_bad.undeclared_non_identical_cases
+    )

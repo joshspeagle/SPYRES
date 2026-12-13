@@ -201,6 +201,10 @@ def main(argv: list[str] | None = None) -> int:
             f"{fetch.resolve_mesa_histories_dir(data_dir=data_root)}"
         )
         print(
+            "Artifacts dir:   "
+            f"{fetch.resolve_mesa_artifacts_dir(data_dir=data_root)}"
+        )
+        print(
             "Module hex dir:  "
             f"{fetch.resolve_mesa_module_hex_dir(data_dir=data_root)}"
         )

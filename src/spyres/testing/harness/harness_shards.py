@@ -51,6 +51,8 @@ RUN_SETTING_KEYS: tuple[str, ...] = (
     "early_stop_on_divergence",
     "stop_on_excess_steps",
     "enforce_step_counts",
+    "compare_artifacts",
+    "strict_headers",
     "step_cap_factor",
     "no_reference_timeout_sec",
     "shard_plan",

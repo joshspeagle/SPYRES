@@ -86,13 +86,15 @@ jobs:
           release: "true"
           rust-cache-key: campaign-harness
 
-      # The OP monochromatic opacity data of the OP mono cases, for example,
-      # are on-demand bundles fetched only by the shard that runs the case.
+      # On-demand bundles of this shard's cases (e.g. OP monochromatic opacity
+      # data) plus the mesa_artifacts reference bundle (#1735), unpacked
+      # outside ~/.cache/spyres.
       - name: Fetch the on-demand data bundles of this shard's cases
         uses: ./.github/actions/fetch-case-bundles
         with:
           github-token: ${{ github.token }}
           harness-args: ${{ env.HARNESS_SELECT }}
+          include-artifacts: "true"
 
       # Everything before this step is setup. A shard without this marker
       # failed before its first case started, so campaign.yml runs it once
@@ -142,6 +144,7 @@ jobs:
           # shellcheck disable=SC2086
           spyres harness run \
             $HARNESS_SELECT \
+            --compare-artifacts \
             --jobs "$JOBS" \
             --deadline-sec "$DEADLINE" \
             --max-rss-gb "$MAX_RSS" \
@@ -149,23 +152,43 @@ jobs:
             --work-dir "$OUT_DIR/logs" \
             --json-out "$OUT_DIR/shard_${{ matrix.shard }}.json"
 
-      - name: Index preserved shard LOGS artifacts
+      - name: Prune non-history artifacts and index preserved shard LOGS
         if: always()
         run: |
           OUT_DIR="${{ runner.temp }}/campaign-harness-shard"
           mkdir -p "$OUT_DIR"
           python3 - "$OUT_DIR" <<'PY'
           import pathlib, sys
+          from spyres.testing.compare import declared_artifacts
           out_dir = pathlib.Path(sys.argv[1])
           logs_dir = out_dir / "logs"
           lines = []
           if logs_dir.is_dir():
-              for p in sorted(logs_dir.rglob("*")):
-                  if p.is_file() and (
-                      p.name.endswith(".data") or p.name.endswith(".stepdump")
-                  ):
-                      rel = p.relative_to(logs_dir)
-                      lines.append(f"{p.stat().st_size}\t{rel.as_posix()}")
+              for suite_dir in sorted(logs_dir.iterdir()):
+                  if not suite_dir.is_dir():
+                      continue
+                  for case_dir in sorted(suite_dir.iterdir()):
+                      if not case_dir.is_dir():
+                          continue
+                      for p in sorted(case_dir.rglob("*")):
+                          if not p.is_file():
+                              continue
+                          case_rel = p.relative_to(case_dir).as_posix()
+                          if (
+                              declared_artifacts.classify_artifact_kind(
+                                  case_rel
+                              )
+                              is not None
+                          ):
+                              p.unlink()
+                              continue
+                          if p.name.endswith(".data") or p.name.endswith(
+                              ".stepdump"
+                          ):
+                              rel = p.relative_to(logs_dir)
+                              lines.append(
+                                  f"{p.stat().st_size}\t{rel.as_posix()}"
+                              )
           (out_dir / "logs_manifest.txt").write_text(
               "\n".join(lines) + ("\n" if lines else ""), encoding="utf-8"
           )

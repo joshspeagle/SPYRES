@@ -104,6 +104,7 @@ def _handle_merge_subcommand(ns: argparse.Namespace) -> int:
         base_dir,
         max_steps=ns.max_steps,
         enforce_step_counts=bool(settings["enforce_step_counts"]),
+        enforce_artifacts=bool(settings.get("compare_artifacts", False)),
         default_numerics_mode=ns.numerics_mode,
     )
     records = [

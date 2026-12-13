@@ -24,15 +24,17 @@ name: Case Run
 #            compared with the first; the job fails on any difference and
 #            uploads the history files of every run.
 #
-# With compare_artifacts (harness mode only), the run keeps every declared
-# output (profiles, photos, .mod files, map.data, astero and extras outputs)
-# and compares it byte for byte with the MESA 26.4.1 outputs of the same case
-# that a `mesa-overlay.yml` run in mode `artifacts` uploaded
-# (artifacts_run_id); any difference, missing or extra file makes the verdict
-# `fail (artifact)` (#1024):
+# With compare_artifacts (default true in harness mode; ignored in other modes),
+# the run keeps every declared output (profiles, photos, .mod files, map.data,
+# astero and extras outputs) and compares it byte for byte with MESA 26.4.1
+# reference artifacts from the `mesa_artifacts` release bundle by default, or
+# from an explicit `mesa-overlay.yml` artifacts run (`artifacts_run_id`); any
+# undeclared difference, missing or extra file makes the verdict
+# `fail (artifact)` (#1024, #1735):
 #
+#   gh workflow run case-run.yml --ref <branch> -f cases="star/timing"
 #   gh workflow run case-run.yml --ref <branch> -f cases="star/timing" \
-#     -f compare_artifacts=true -f artifacts_run_id=<mesa-overlay run id>
+#     -f artifacts_run_id=<mesa-overlay run id>
 
 on:
   workflow_dispatch:
@@ -91,15 +93,16 @@ on:
       compare_artifacts:
         description: >-
           harness only: keep every declared output and compare it byte for
-          byte with the MESA outputs of artifacts_run_id (#1024)
+          byte with MESA reference artifacts (default true; uses the
+          mesa_artifacts bundle unless artifacts_run_id is given; #1024, #1735)
         required: false
         type: boolean
-        default: false
+        default: true
       artifacts_run_id:
         description: >-
-          compare_artifacts only: id of the mesa-overlay.yml run (mode
-          artifacts) whose mesa-overlay-artifacts-<suite>-<case> artifacts
-          hold the MESA outputs
+          compare_artifacts override (optional): id of a mesa-overlay.yml run
+          (mode artifacts) whose mesa-overlay-artifacts-<suite>-<case>
+          artifacts override the mesa_artifacts release bundle
         required: false
         type: string
         default: ""
@@ -247,18 +250,22 @@ jobs:
           echo "MESA_DIR=$HOME/.cache/spyres/mesa_test_inputs" >> "$GITHUB_ENV"
 
       # On-demand bundles the case reads (manifest data_bundles), such as the
-      # OP monochromatic opacity data, outside the cached directory.
+      # OP monochromatic opacity data, plus the mesa_artifacts reference bundle
+      # when compare_artifacts is enabled without an explicit artifacts_run_id,
+      # unpacked outside ~/.cache/spyres.
       - name: Fetch the on-demand data bundles of the case
         uses: ./.github/actions/fetch-case-bundles
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           harness-args: --cases ${{ matrix.suite }}/${{ matrix.case }}
+          include-artifacts: ${{ needs.plan.outputs.compare_artifacts == 'true' && needs.plan.outputs.artifacts_run_id == '' }}
 
-      # The MESA outputs of this case from the mesa-overlay artifacts run.
-      # Only a record whose status is ok and whose step counts matched the
-      # ledgers is a reference; anything else stops the job (fail closed).
-      - name: Download the MESA outputs of the case (compare_artifacts)
-        if: needs.plan.outputs.compare_artifacts == 'true'
+      # Optional override: MESA outputs of this case from a mesa-overlay
+      # artifacts run when artifacts_run_id is given. Only a record whose
+      # status is ok and whose step counts matched the ledgers is a reference;
+      # anything else stops the job (fail closed).
+      - name: Download the MESA outputs of the case (compare_artifacts override)
+        if: needs.plan.outputs.compare_artifacts == 'true' && needs.plan.outputs.artifacts_run_id != ''
         uses: actions/download-artifact@v8
         with:
           name: mesa-overlay-artifacts-${{ matrix.id }}
@@ -266,8 +273,8 @@ jobs:
           run-id: ${{ needs.plan.outputs.artifacts_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Check the MESA outputs are a reference (compare_artifacts)
-        if: needs.plan.outputs.compare_artifacts == 'true'
+      - name: Check the MESA outputs are a reference (compare_artifacts override)
+        if: needs.plan.outputs.compare_artifacts == 'true' && needs.plan.outputs.artifacts_run_id != ''
         env:
           SUITE: ${{ matrix.suite }}
           CASE: ${{ matrix.case }}

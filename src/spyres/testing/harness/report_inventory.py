@@ -8,7 +8,11 @@ import json
 import pathlib
 from typing import Any
 
-from spyres.testing.compare import artifact_compare, history_types
+from spyres.testing.compare import (
+    artifact_compare,
+    declared_artifacts,
+    history_types,
+)
 from spyres.testing.compare.history import types as _hist_types
 from spyres.testing.harness import (
     _case_verdict,
@@ -147,12 +151,17 @@ def build_manifest_inventory_records(
         if manifest_path is not None
         else None
     )
+    has_artifacts_data = any(
+        isinstance(item.get("artifacts_comparison"), dict)
+        for item in stored_by_key.values()
+    )
     records = records_from_stored_rows(
         manifest,
         gaps,
         stored_by_key,
         base_dir,
         enforce_step_counts=True,
+        enforce_artifacts=has_artifacts_data,
         default_numerics_mode=summary_mode,
     )
     return manifest, gaps, records
@@ -166,6 +175,7 @@ def records_from_stored_rows(
     *,
     max_steps: int | None = None,
     enforce_step_counts: bool = False,
+    enforce_artifacts: bool = False,
     default_numerics_mode: str = "unknown",
 ) -> list[_verdict_types.CaseHarnessRecord]:
     """Rebuild ``CaseHarnessRecord`` entries from stored JSON case rows.
@@ -277,6 +287,12 @@ def records_from_stored_rows(
             else None
         )
         raw_art = stored.get("artifact_comparison")
+        raw_arts = stored.get("artifacts_comparison")
+        arts_comp = (
+            declared_artifacts.comparison_from_dict(raw_arts)
+            if isinstance(raw_arts, dict)
+            else None
+        )
         raw_full = stored.get("full_history_comparison")
         full_comp = (
             _hist_types.comparison_from_dict(raw_full)
@@ -325,6 +341,8 @@ def records_from_stored_rows(
                 else None
             ),
             precomputed_full_comparison=full_comp,
+            artifacts_comparison=arts_comp,
+            enforce_artifacts=enforce_artifacts,
             preserve_legacy_verdict=preserve_legacy,
         )
         raw_tot_steps = stored.get("mesa_total_steps")
