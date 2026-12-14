@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import dataclasses
+import importlib.util
 import itertools
 import json
 import pathlib
 import struct
+import sys
 import types
 from typing import cast
 
@@ -1726,3 +1728,1004 @@ def test_slim_comparison_drops_identical_entries_and_preserves_aggregates(
     assert report_sections._render_declared_artifacts_section(
         [rec_slim]
     ) == report_sections._render_declared_artifacts_section([rec_full])
+
+
+def _fixed_profile_table(
+    rows: list[tuple[int, str, str, str, str]],
+    *,
+    date_val: str = '"20261115"',
+) -> bytes:
+    """Build a fixed-width MESA-layout text table for mask tests."""
+    h1 = f"{1:>40d} {2:>40d} {3:>40d} "
+    h2 = f"{'model_number':>40} {'num_zones':>40} {'date':>40} "
+    h3 = f"{300:>40d} {len(rows):>40d} {date_val:>40} "
+    b1 = "".join(f"{i:>40d} " for i in range(1, 6))
+    names = ("zone", "mass", "dudt_RTI", "flux_limit_lambda", "flux_limit_R")
+    b2 = "".join(f"{n:>40} " for n in names)
+    lines = [h1, h2, h3, "", b1, b2]
+    for z, mass, dudt, lam, rad in rows:
+        lines.append(f"{z:>40d} {mass:>40} {dudt:>40} {lam:>40} {rad:>40} ")
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def _write_text_mask_toml(
+    tmp_path: pathlib.Path,
+    *,
+    evidence: str = "ev.json",
+    create_evidence: bool = True,
+) -> pathlib.Path:
+    if create_evidence:
+        (tmp_path / evidence).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / evidence).write_text(
+            json.dumps(
+                {
+                    "findings": [
+                        {
+                            "mask_id": "ccsn_dudt_z1",
+                            "column": "dudt_RTI",
+                        },
+                        {
+                            "mask_id": "ppisn_flux",
+                            "columns": [
+                                "flux_limit_R",
+                                "flux_limit_lambda",
+                            ],
+                        },
+                    ]
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    toml = tmp_path / "artifact_masks.toml"
+    toml.write_text(
+        f"""
+[[masks]]
+id = "ccsn_dudt_z1"
+case = "star/ccsn_IIp"
+file = ["LOGS_part1/profile1.data", "LOGS_part1/profile2.data"]
+layout = "mesa_text_table"
+column = "dudt_RTI"
+zones = {{ lo = 1, hi = 1 }}
+reason = "unset dudt_RTI at zone 1"
+issue = "#1770"
+evidence = "{evidence}"
+
+[[masks]]
+id = "ppisn_flux"
+case = "star/ppisn"
+file = "LOGS/prehydro_prof001.data"
+layout = "mesa_text_table"
+column = ["flux_limit_R", "flux_limit_lambda"]
+zones = {{ lo = 2, hi = "nz" }}
+reason = "unset flux limiter in zones 2..nz"
+issue = "#1771"
+evidence = "{evidence}"
+""",
+        encoding="utf-8",
+    )
+    return toml
+
+
+def test_mesa_text_table_mask_matches_and_composes_with_date_provenance(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Masked MESA text cells compose with ``date`` skips and case scoping."""
+    toml = _write_text_mask_toml(tmp_path)
+    masks = artifact_masks.load_artifact_masks(toml, repo_root=tmp_path)
+    ref_rows = [
+        (
+            1,
+            "1.0000000000000000E+000",
+            "0.0000000000000000E+000",
+            "1.0000000000000000E+000",
+            "0.0000000000000000E+000",
+        ),
+        (
+            2,
+            "9.0000000000000000E-001",
+            "1.2500000000000000E+002",
+            "6.9000000000000000E-310",
+            "7.4000000000000000E-315",
+        ),
+        (
+            3,
+            "8.0000000000000000E-001",
+            "-3.5000000000000000E+001",
+            "0.0000000000000000E+000",
+            "0.0000000000000000E+000",
+        ),
+    ]
+    run_rows = [
+        (
+            1,
+            "1.0000000000000000E+000",
+            "-2.4983353906949635E-127",
+            "1.0000000000000000E+000",
+            "0.0000000000000000E+000",
+        ),
+        ref_rows[1],
+        ref_rows[2],
+    ]
+    ref_bytes = _fixed_profile_table(ref_rows, date_val='"20261115"')
+    run_bytes = _fixed_profile_table(run_rows, date_val='"20261213"')
+
+    ref_root = tmp_path / "ref"
+    ref_case = ref_root / "runs" / "star" / "ccsn_IIp"
+    run_case = tmp_path / "run_ccsn"
+    for base, payload in ((ref_case, ref_bytes), (run_case, run_bytes)):
+        target = base / "LOGS_part1" / "profile1.data"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(payload)
+
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "ccsn_IIp", [ref_root], run_case, masks=masks
+    )
+    (fcomp,) = comp.files
+    assert comp.ok
+    assert fcomp.status == "identical"
+    assert fcomp.diff_category == "identical_with_skips"
+    assert set(fcomp.skipped) == {"mask:ccsn_dudt_z1", "provenance:date"}
+    assert "mask:ccsn_dudt_z1 (1 cells)" in fcomp.detail
+
+    strict = declared_artifacts.compare_case_artifacts(
+        "star",
+        "ccsn_IIp",
+        [ref_root],
+        run_case,
+        ignored_header_keys=(),
+        masks=masks,
+    )
+    (scomp,) = strict.files
+    assert not strict.ok
+    assert scomp.diff_category == "metadata_header_only"
+
+    # Mask scoped to star/ccsn_IIp does not apply to another case.
+    other_ref = tmp_path / "ref_other"
+    other_ref_p = (
+        other_ref
+        / "runs"
+        / "star"
+        / "other_case"
+        / "LOGS_part1"
+        / "profile1.data"
+    )
+    other_ref_p.parent.mkdir(parents=True, exist_ok=True)
+    other_ref_p.write_bytes(ref_bytes)
+    wrong_case = declared_artifacts.compare_case_artifacts(
+        "star", "other_case", [other_ref], run_case, masks=masks
+    )
+    assert not wrong_case.ok
+    assert wrong_case.files[0].status == "differs"
+
+    # Range [2, "nz"] covers zones 2..3 while keeping zone 1 unmasked.
+    ppisn_run_rows = [
+        ref_rows[0],
+        (
+            2,
+            "9.0000000000000000E-001",
+            "1.2500000000000000E+002",
+            "-2.4983353906949635E-127",
+            "1.7805232856479893E+103",
+        ),
+        (
+            3,
+            "8.0000000000000000E-001",
+            "-3.5000000000000000E+001",
+            "1.7805232856479893E+103",
+            "-2.4983353906949635E-127",
+        ),
+    ]
+    hidden = artifact_masks.equal_under_masks(
+        "LOGS/prehydro_prof001.data",
+        ref_bytes,
+        _fixed_profile_table(ppisn_run_rows, date_val='"20261115"'),
+        masks,
+        case="star/ppisn",
+    )
+    assert hidden == {"ppisn_flux": 4}
+
+
+def test_mesa_text_table_unmasked_zone_or_neighbor_column_diff_fails(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Unmasked zones and neighboring cells on masked rows fail comparison."""
+    toml = _write_text_mask_toml(tmp_path)
+    masks = artifact_masks.load_artifact_masks(toml, repo_root=tmp_path)
+    ref_rows = [
+        (
+            1,
+            "1.0000000000000000E+000",
+            "0.0000000000000000E+000",
+            "1.0000000000000000E+000",
+            "0.0000000000000000E+000",
+        ),
+        (
+            2,
+            "9.0000000000000000E-001",
+            "1.2500000000000000E+002",
+            "0.0000000000000000E+000",
+            "0.0000000000000000E+000",
+        ),
+    ]
+    ref_bytes = _fixed_profile_table(ref_rows, date_val='"20261115"')
+
+    # 1. Diff in unmasked zone 2 on the masked column fails.
+    unmasked_zone_run = _fixed_profile_table(
+        [
+            (
+                1,
+                "1.0000000000000000E+000",
+                "-2.4983353906949635E-127",
+                "1.0000000000000000E+000",
+                "0.0000000000000000E+000",
+            ),
+            (
+                2,
+                "9.0000000000000000E-001",
+                "9.9900000000000000E+002",
+                "0.0000000000000000E+000",
+                "0.0000000000000000E+000",
+            ),
+        ],
+        date_val='"20261213"',
+    )
+    # 2. Neighbor column diff on the masked zone 1 row fails.
+    neighbor_diff_run = _fixed_profile_table(
+        [
+            (
+                1,
+                "1.0000000000000001E+000",
+                "-2.4983353906949635E-127",
+                "1.0000000000000000E+000",
+                "0.0000000000000000E+000",
+            ),
+            ref_rows[1],
+        ],
+        date_val='"20261213"',
+    )
+    for idx, bad_bytes in enumerate((unmasked_zone_run, neighbor_diff_run)):
+        sub = tmp_path / f"case_{idx}"
+        ref_root = sub / "ref"
+        ref_case = ref_root / "runs" / "star" / "ccsn_IIp"
+        run_case = sub / "run"
+        for base, payload in ((ref_case, ref_bytes), (run_case, bad_bytes)):
+            p = base / "LOGS_part1" / "profile1.data"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(payload)
+        comp = declared_artifacts.compare_case_artifacts(
+            "star", "ccsn_IIp", [ref_root], run_case, masks=masks
+        )
+        assert not comp.ok
+        (fcomp,) = comp.files
+        assert fcomp.status == "differs"
+        assert fcomp.diff_category == "data_differs"
+        assert not fcomp.skipped
+
+
+@pytest.mark.parametrize(
+    ("extra", "match"),
+    [
+        (
+            'column = "dudt_RTI"\nzones = { lo = 1, hi = 1 }\n'
+            'evidence = "ev.json"\n',
+            "non-empty case",
+        ),
+        (
+            'case = ""\ncolumn = "dudt_RTI"\nzones = { lo = 1, hi = 1 }\n'
+            'evidence = "ev.json"\n',
+            "empty case",
+        ),
+        (
+            'case = []\ncolumn = "dudt_RTI"\nzones = { lo = 1, hi = 1 }\n'
+            'evidence = "ev.json"\n',
+            "case must be",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            "zones = { lo = 1, hi = 1 }\n",
+            "missing key 'evidence'",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            'zones = { lo = 1, hi = 1 }\nevidence = ""\n',
+            "non-empty",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            'zones = { lo = 1, hi = 1 }\nevidence = "missing.json"\n',
+            "evidence",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            'zones = { lo = 1, hi = 1 }\nevidence = "../ev.json"\n',
+            "relative",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            'zones = [1, 1]\nevidence = "ev.json"\n',
+            "zones must be a table",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            'zones = [2, "nz"]\nevidence = "ev.json"\n',
+            "zones must be a table",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            'zones = [1]\nevidence = "ev.json"\n',
+            "zones must be a table",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            'zones = { lo = 1 }\nevidence = "ev.json"\n',
+            "exact keys",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            'zones = { lo = 1, hi = 2, step = 1 }\nevidence = "ev.json"\n',
+            "exact keys",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            'zones = { lo = 0, hi = 1 }\nevidence = "ev.json"\n',
+            "integer >= 1",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            'zones = { lo = true, hi = 1 }\nevidence = "ev.json"\n',
+            "integer >= 1",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            'zones = { lo = 3, hi = 2 }\nevidence = "ev.json"\n',
+            "zones.hi",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            'zones = { lo = 1, hi = "end" }\nevidence = "ev.json"\n',
+            "zones.hi",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "dudt_RTI"\n'
+            'zones = { lo = 1, hi = false }\nevidence = "ev.json"\n',
+            "zones.hi",
+        ),
+        (
+            'case = "star/ccsn_IIp"\ncolumn = "bad col"\n'
+            'zones = { lo = 1, hi = 1 }\nevidence = "ev.json"\n',
+            "non-empty tokens",
+        ),
+    ],
+)
+def test_mesa_text_table_rejects_missing_evidence_or_invalid_fields(
+    tmp_path: pathlib.Path, extra: str, match: str
+) -> None:
+    """Text-table masks require case, valid columns, {lo,hi}, and evidence."""
+    (tmp_path / "ev.json").write_text(
+        json.dumps({"findings": [{"mask_id": "t", "column": "dudt_RTI"}]}),
+        encoding="utf-8",
+    )
+    path = tmp_path / "artifact_masks.toml"
+    path.write_text(
+        '[[masks]]\nid = "t"\nfile = "LOGS/profile1.data"\n'
+        'layout = "mesa_text_table"\nreason = "r"\nissue = "#1770"\n' + extra,
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=match):
+        artifact_masks.load_artifact_masks(path, repo_root=tmp_path)
+
+
+def test_mesa_text_table_valid_lo_hi_zones_forms(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Load valid ``{ lo = ..., hi = ... }`` bounds with int and ``'nz'``."""
+    (tmp_path / "ev.json").write_text(
+        json.dumps(
+            {
+                "findings": [
+                    {"mask_id": "m_int", "column": "dudt_RTI"},
+                    {"mask_id": "m_nz", "column": "flux_limit_R"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    toml = tmp_path / "artifact_masks.toml"
+    toml.write_text(
+        '[[masks]]\nid = "m_int"\ncase = "star/ccsn_IIp"\n'
+        'file = "LOGS_part1/profile1.data"\nlayout = "mesa_text_table"\n'
+        'column = "dudt_RTI"\nzones = { lo = 2, hi = 4 }\n'
+        'reason = "r"\nissue = "#1770"\nevidence = "ev.json"\n'
+        '[[masks]]\nid = "m_nz"\ncase = "star/ppisn"\n'
+        'file = "LOGS/prehydro_prof001.data"\nlayout = "mesa_text_table"\n'
+        'column = "flux_limit_R"\nzones = { lo = 2, hi = "nz" }\n'
+        'reason = "r"\nissue = "#1771"\nevidence = "ev.json"\n',
+        encoding="utf-8",
+    )
+    masks = artifact_masks.load_artifact_masks(toml, repo_root=tmp_path)
+    assert masks[0].zones == (2, 4)
+    assert masks[1].zones == (2, "nz")
+
+
+@pytest.mark.parametrize(
+    ("ev_payload", "match"),
+    [
+        ("not-json{", "failed to parse evidence JSON"),
+        ("[]", "root must be an object"),
+        (
+            json.dumps(
+                {"findings": [{"mask_id": "other", "column": "dudt_RTI"}]}
+            ),
+            "does not record mask_id",
+        ),
+        (
+            json.dumps({"findings": [{"mask_id": "t", "column": "other_col"}]}),
+            "missing column",
+        ),
+        (
+            json.dumps(
+                {
+                    "findings": [
+                        {"mask_id": "t", "column": "flux_limit_R"},
+                        {"mask_id": "other", "column": "dudt_RTI"},
+                    ]
+                }
+            ),
+            "missing column",
+        ),
+    ],
+)
+def test_mesa_text_table_rejects_evidence_missing_mask_id_or_column(
+    tmp_path: pathlib.Path, ev_payload: str, match: str
+) -> None:
+    """Loader validates evidence JSON records mask_id and every column."""
+    (tmp_path / "ev.json").write_text(ev_payload, encoding="utf-8")
+    toml = tmp_path / "artifact_masks.toml"
+    toml.write_text(
+        '[[masks]]\nid = "t"\ncase = "star/ccsn_IIp"\n'
+        'file = "LOGS_part1/profile1.data"\nlayout = "mesa_text_table"\n'
+        'column = ["dudt_RTI", "flux_limit_R"]\n'
+        "zones = { lo = 1, hi = 1 }\n"
+        'reason = "r"\nissue = "#1770"\nevidence = "ev.json"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=match):
+        artifact_masks.load_artifact_masks(toml, repo_root=tmp_path)
+
+
+def test_mesa_text_table_missing_column_and_line_width_mismatch_fail(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Missing target column and masked-row width mismatch fail comparison."""
+    toml = _write_text_mask_toml(tmp_path)
+    masks = artifact_masks.load_artifact_masks(toml, repo_root=tmp_path)
+
+    # 1. Table lacks masked column `dudt_RTI`; difference cannot be skipped.
+    h1 = f"{1:>40d} {2:>40d} "
+    h2 = f"{'model_number':>40} {'num_zones':>40} "
+    h3 = f"{300:>40d} {1:>40d} "
+    b1 = f"{1:>40d} {2:>40d} "
+    b2 = f"{'zone':>40} {'mass':>40} "
+    ref_missing_col = "\n".join(
+        [h1, h2, h3, "", b1, b2, f"{1:>40d} {'1.0':>40} ", ""]
+    ).encode("utf-8")
+    run_missing_col = "\n".join(
+        [h1, h2, h3, "", b1, b2, f"{1:>40d} {'2.0':>40} ", ""]
+    ).encode("utf-8")
+    ref_root1 = tmp_path / "c1" / "ref"
+    ref_p1 = (
+        ref_root1
+        / "runs"
+        / "star"
+        / "ccsn_IIp"
+        / "LOGS_part1"
+        / "profile1.data"
+    )
+    run_case1 = tmp_path / "c1" / "run"
+    run_p1 = run_case1 / "LOGS_part1" / "profile1.data"
+    for p, payload in ((ref_p1, ref_missing_col), (run_p1, run_missing_col)):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(payload)
+    comp_missing = declared_artifacts.compare_case_artifacts(
+        "star", "ccsn_IIp", [ref_root1], run_case1, masks=masks
+    )
+    assert not comp_missing.ok
+    assert comp_missing.files[0].status == "differs"
+    assert comp_missing.files[0].diff_category == "data_differs"
+    assert comp_missing.stale_masks == ()
+
+    # 2. Masked zone 1 row has mismatched line width.
+    rows = [
+        (
+            1,
+            "1.0000000000000000E+000",
+            "0.0000000000000000E+000",
+            "1.0000000000000000E+000",
+            "0.0000000000000000E+000",
+        )
+    ]
+    ref_tbl = _fixed_profile_table(rows, date_val='"20261115"')
+    run_lines = ref_tbl.decode("utf-8").splitlines(keepends=True)
+    run_lines[6] = " " + run_lines[6].replace(
+        "0.0000000000000000E+000", "-2.4983353906949635E-127", 1
+    )
+    bad_width = "".join(run_lines).encode("utf-8")
+    ref_root2 = tmp_path / "c2" / "ref"
+    ref_p2 = (
+        ref_root2
+        / "runs"
+        / "star"
+        / "ccsn_IIp"
+        / "LOGS_part1"
+        / "profile1.data"
+    )
+    run_case2 = tmp_path / "c2" / "run"
+    run_p2 = run_case2 / "LOGS_part1" / "profile1.data"
+    for p, payload in ((ref_p2, ref_tbl), (run_p2, bad_width)):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(payload)
+    comp_width = declared_artifacts.compare_case_artifacts(
+        "star", "ccsn_IIp", [ref_root2], run_case2, masks=masks
+    )
+    assert not comp_width.ok
+    assert comp_width.files[0].status == "differs"
+    assert comp_width.files[0].diff_category == "data_differs"
+
+
+def test_stale_mask_reporting_across_byte_equal_and_provenance_matches(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Stale masks are reported when matched files need no mask skips."""
+    toml = _write_text_mask_toml(tmp_path)
+    masks = artifact_masks.load_artifact_masks(toml, repo_root=tmp_path)
+    ref_rows = [
+        (
+            1,
+            "1.0000000000000000E+000",
+            "0.0000000000000000E+000",
+            "1.0000000000000000E+000",
+            "0.0000000000000000E+000",
+        ),
+        (
+            2,
+            "9.0000000000000000E-001",
+            "1.2500000000000000E+002",
+            "0.0000000000000000E+000",
+            "0.0000000000000000E+000",
+        ),
+    ]
+    ref_bytes = _fixed_profile_table(ref_rows, date_val='"20261115"')
+    date_only = _fixed_profile_table(ref_rows, date_val='"20261213"')
+    masked_diff = _fixed_profile_table(
+        [
+            (
+                1,
+                "1.0000000000000000E+000",
+                "-2.4983353906949635E-127",
+                "1.0000000000000000E+000",
+                "0.0000000000000000E+000",
+            ),
+            ref_rows[1],
+        ],
+        date_val='"20261213"',
+    )
+
+    # 1. File 1 byte-identical, File 2 provenance-only -> stale at file & case.
+    ref_root = tmp_path / "stale_case" / "ref"
+    ref_case = ref_root / "runs" / "star" / "ccsn_IIp"
+    run_case = tmp_path / "stale_case" / "run"
+    for name, ref_p, run_p in (
+        ("LOGS_part1/profile1.data", ref_bytes, ref_bytes),
+        ("LOGS_part1/profile2.data", ref_bytes, date_only),
+    ):
+        for root, payload in ((ref_case, ref_p), (run_case, run_p)):
+            p = root / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(payload)
+
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "ccsn_IIp", [ref_root], run_case, masks=masks
+    )
+    assert comp.ok
+    assert comp.stale_masks == ("ccsn_dudt_z1",)
+    assert [f.stale_masks for f in comp.files] == [
+        ("ccsn_dudt_z1",),
+        ("ccsn_dudt_z1",),
+    ]
+    d = comp.to_dict()
+    assert d["stale_masks"] == ["ccsn_dudt_z1"]
+    assert d["files"][0]["stale_masks"] == ["ccsn_dudt_z1"]
+    assert declared_artifacts.comparison_from_dict(d) == comp
+
+    slim = declared_artifacts.slim_comparison(comp)
+    assert slim.stale_masks == ("ccsn_dudt_z1",)
+    assert declared_artifacts.comparison_from_dict(slim.to_dict()) == slim
+
+    agg = declared_artifacts.aggregate_artifact_counts([comp])
+    assert agg["stale_masks"] == ["ccsn_dudt_z1"]
+    assert agg["stale_masks_by_case"] == {"star/ccsn_IIp": ["ccsn_dudt_z1"]}
+    assert declared_artifacts.aggregate_artifact_counts([slim]) == agg
+
+    rec = cast(
+        "_verdict_types.CaseHarnessRecord",
+        types.SimpleNamespace(artifacts_comparison=comp),
+    )
+    rendered_md = "\n".join(
+        report_sections._render_declared_artifacts_section([rec])
+    )
+    assert "Stale artifact masks" in rendered_md
+    assert "ccsn_dudt_z1" in rendered_md
+
+    # 2. If profile2 actually needs the mask, case-level stale_masks is empty.
+    (run_case / "LOGS_part1" / "profile2.data").write_bytes(masked_diff)
+    comp_needed = declared_artifacts.compare_case_artifacts(
+        "star", "ccsn_IIp", [ref_root], run_case, masks=masks
+    )
+    assert comp_needed.ok
+    assert comp_needed.files[0].stale_masks == ("ccsn_dudt_z1",)
+    assert comp_needed.files[1].stale_masks == ()
+    assert comp_needed.stale_masks == ()
+    assert (
+        declared_artifacts.aggregate_artifact_counts([comp_needed])[
+            "stale_masks"
+        ]
+        == []
+    )
+
+    # 3. Missing target file blocks case-level stale_masks even if profile1 ok.
+    (run_case / "LOGS_part1" / "profile2.data").unlink()
+    comp_miss = declared_artifacts.compare_case_artifacts(
+        "star", "ccsn_IIp", [ref_root], run_case, masks=masks
+    )
+    assert not comp_miss.ok
+    assert comp_miss.files[0].stale_masks == ("ccsn_dudt_z1",)
+    assert comp_miss.stale_masks == ()
+
+    # 4. Non-applicable photo masks (e.g. rsp_photo_unset_rsta on finite
+    # PERIODLIN, or rsp masks on non-RSP photo) are NOT flagged stale.
+    photo_ref = _PHOTO_FIXTURE.read_bytes()
+    p_ref_root, p_run_case = _write_pair(
+        tmp_path / "photo_stale", "photos/x084", photo_ref, photo_ref
+    )
+    p_comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [p_ref_root], p_run_case, masks=_repo_masks()
+    )
+    assert p_comp.ok
+    assert p_comp.stale_masks == ("star_photo_unset_rotation_arrays",)
+
+    # 5. Multi-mask same-file: only the mask hiding nothing is stale.
+    split_toml = tmp_path / "split_masks.toml"
+    (tmp_path / "split_ev.json").write_text(
+        json.dumps(
+            {
+                "findings": [
+                    {"mask_id": "m_r", "column": "flux_limit_R"},
+                    {"mask_id": "m_lam", "column": "flux_limit_lambda"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    split_toml.write_text(
+        '[[masks]]\nid = "m_r"\ncase = "star/ppisn"\n'
+        'file = "LOGS/prehydro_prof001.data"\nlayout = "mesa_text_table"\n'
+        'column = "flux_limit_R"\nzones = { lo = 2, hi = "nz" }\n'
+        'reason = "r"\nissue = "#1771"\nevidence = "split_ev.json"\n'
+        '[[masks]]\nid = "m_lam"\ncase = "star/ppisn"\n'
+        'file = "LOGS/prehydro_prof001.data"\nlayout = "mesa_text_table"\n'
+        'column = "flux_limit_lambda"\nzones = { lo = 2, hi = "nz" }\n'
+        'reason = "r"\nissue = "#1771"\nevidence = "split_ev.json"\n',
+        encoding="utf-8",
+    )
+    split_masks = artifact_masks.load_artifact_masks(
+        split_toml, repo_root=tmp_path
+    )
+    r_only_run = _fixed_profile_table(
+        [
+            ref_rows[0],
+            (
+                2,
+                ref_rows[1][1],
+                ref_rows[1][2],
+                "0.0000000000000000E+000",
+                "-2.4983353906949635E-127",
+            ),
+        ],
+        date_val='"20261115"',
+    )
+    s_ref_root = tmp_path / "split_case" / "ref"
+    s_run_case = tmp_path / "split_case" / "run"
+    for root, payload in (
+        (s_ref_root / "runs" / "star" / "ppisn", ref_bytes),
+        (s_run_case, r_only_run),
+    ):
+        p = root / "LOGS" / "prehydro_prof001.data"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(payload)
+    s_comp = declared_artifacts.compare_case_artifacts(
+        "star", "ppisn", [s_ref_root], s_run_case, masks=split_masks
+    )
+    assert s_comp.ok
+    assert s_comp.files[0].skipped == ("mask:m_r",)
+    assert s_comp.files[0].stale_masks == ("m_lam",)
+    assert s_comp.stale_masks == ("m_lam",)
+
+    # 6. Suite-wide used masks are suppressed from stale_masks_by_case and
+    # the rendered stale-masks table even when unused on another case.
+    agg_mix = declared_artifacts.aggregate_artifact_counts([comp, comp_needed])
+    assert agg_mix["stale_masks"] == []
+    assert agg_mix["stale_masks_by_case"] == {}
+    rec_needed = cast(
+        "_verdict_types.CaseHarnessRecord",
+        types.SimpleNamespace(artifacts_comparison=comp_needed),
+    )
+    rendered_mix = "\n".join(
+        report_sections._render_declared_artifacts_section([rec, rec_needed])
+    )
+    assert "Stale artifact masks" not in rendered_mix
+
+
+def _load_evidence_script() -> types.ModuleType:
+    path = (
+        case_manifest.repo_root()
+        / "scripts"
+        / "audit"
+        / "capture_text_table_uninit_evidence.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "capture_text_table_uninit_evidence", path
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["capture_text_table_uninit_evidence"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_capture_text_table_uninit_evidence_helpers_and_payload(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Pure hash, normalization, dir-diff, and payload builders need no MESA."""
+    ev_mod = _load_evidence_script()
+    base_rows = [
+        (
+            1,
+            "1.0000000000000000E+000",
+            "0.0000000000000000E+000",
+            "1.0000000000000000E+000",
+            "0.0000000000000000E+000",
+        ),
+        (
+            2,
+            "9.0000000000000000E-001",
+            "1.2500000000000000E+002",
+            "0.0000000000000000E+000",
+            "0.0000000000000000E+000",
+        ),
+    ]
+    ccsn_u = _fixed_profile_table(
+        [
+            (1, base_rows[0][1], "9.9999999999999997E+098", "1.0", "0.0"),
+            base_rows[1],
+        ]
+    )
+    ccsn_90 = _fixed_profile_table(
+        [
+            (1, base_rows[0][1], "-2.4983353906949635E-127", "1.0", "0.0"),
+            base_rows[1],
+        ]
+    )
+    ccsn_170 = _fixed_profile_table(
+        [
+            (1, base_rows[0][1], "1.1945305291614955E+103", "1.0", "0.0"),
+            base_rows[1],
+        ]
+    )
+    norm_u = ev_mod.normalize_masked_cells_bytes(ccsn_u, (ev_mod.CCSN_MASK,))
+    norm_90 = ev_mod.normalize_masked_cells_bytes(ccsn_90, (ev_mod.CCSN_MASK,))
+    norm_170 = ev_mod.normalize_masked_cells_bytes(
+        ccsn_170, (ev_mod.CCSN_MASK,)
+    )
+    assert norm_u == norm_90 == norm_170
+    assert len(norm_u) == len(ccsn_u) == len(ccsn_90) == len(ccsn_170)
+
+    rep = ev_mod.analyze_file_runs(
+        "LOGS_part1/profile1.data",
+        {
+            "unperturbed": ccsn_u,
+            "MALLOC_PERTURB_=90": ccsn_90,
+            "MALLOC_PERTURB_=170": ccsn_170,
+        },
+        (ev_mod.CCSN_MASK,),
+    )
+    assert rep["raw_whole_files_differ"] is True
+    assert rep["masked_normalized_whole_files_identical"] is True
+    assert rep["all_other_bytes_identical"] is True
+    assert (
+        rep["masks"]["ccsn_iip_dudt_rti_zone1"]["cells_differing_across_runs"]
+        == 1
+    )
+    assert rep["masks"]["ccsn_iip_dudt_rti_zone1"]["runs"][
+        "MALLOC_PERTURB_=90"
+    ]["masked_cell_raw_values"] == ["-2.4983353906949635E-127"]
+
+    # Unmasked byte diff fails closed.
+    bad_170 = _fixed_profile_table(
+        [
+            (
+                1,
+                "1.0000000000000001E+000",
+                "1.1945305291614955E+103",
+                "1.0",
+                "0.0",
+            ),
+            base_rows[1],
+        ]
+    )
+    with pytest.raises(ValueError, match="unmasked bytes differ"):
+        ev_mod.analyze_file_runs(
+            "LOGS_part1/profile1.data",
+            {"unperturbed": ccsn_u, "MALLOC_PERTURB_=170": bad_170},
+            (ev_mod.CCSN_MASK,),
+        )
+
+    # Identical raw files fail closed (no uninit evidence).
+    with pytest.raises(ValueError, match="raw bytes identical"):
+        ev_mod.analyze_file_runs(
+            "LOGS_part1/profile1.data",
+            {"unperturbed": ccsn_u, "MALLOC_PERTURB_=90": ccsn_u},
+            (ev_mod.CCSN_MASK,),
+        )
+
+    # Adjacent boundary zone diff fails closed.
+    bad_adj = _fixed_profile_table(
+        [
+            (1, base_rows[0][1], "-2.4983353906949635E-127", "1.0", "0.0"),
+            (
+                2,
+                base_rows[1][1],
+                "9.9900000000000000E+002",
+                base_rows[1][3],
+                base_rows[1][4],
+            ),
+        ]
+    )
+    with pytest.raises(ValueError, match="unmasked bytes differ"):
+        ev_mod.analyze_file_runs(
+            "LOGS_part1/profile1.data",
+            {"unperturbed": ccsn_u, "MALLOC_PERTURB_=90": bad_adj},
+            (ev_mod.CCSN_MASK,),
+        )
+
+    # Build synthetic run trees and check payload loads via load_artifact_masks.
+    pp_u = _fixed_profile_table(
+        [
+            base_rows[0],
+            (2, base_rows[1][1], base_rows[1][2], "6.9E-310", "7.4E-315"),
+        ]
+    )
+    pp_90 = _fixed_profile_table(
+        [
+            base_rows[0],
+            (
+                2,
+                base_rows[1][1],
+                base_rows[1][2],
+                "-2.4983353906949635E-127",
+                "-2.4983353906949635E-127",
+            ),
+        ]
+    )
+    pp_170 = _fixed_profile_table(
+        [
+            base_rows[0],
+            (
+                2,
+                base_rows[1][1],
+                base_rows[1][2],
+                "1.1945305291614955E+103",
+                "1.1945305291614955E+103",
+            ),
+        ]
+    )
+    ccsn_dirs: dict[str, pathlib.Path] = {}
+    ppisn_dirs: dict[str, pathlib.Path] = {}
+    for slug, c_bytes, p_bytes in (
+        ("unperturbed", ccsn_u, pp_u),
+        ("MALLOC_PERTURB_=90", ccsn_90, pp_90),
+        ("MALLOC_PERTURB_=170", ccsn_170, pp_170),
+    ):
+        cd = tmp_path / "ccsn" / slug
+        for stage in (
+            "LOGS_part_infall",
+            "LOGS_part_end_infall",
+            "LOGS_part_edep",
+        ):
+            (cd / stage).mkdir(parents=True, exist_ok=True)
+            (cd / stage / "history.data").write_bytes(b"same-stage\n")
+        (cd / "LOGS_part1").mkdir(parents=True, exist_ok=True)
+        (cd / "LOGS_part1" / "profile1.data").write_bytes(c_bytes)
+        (cd / "LOGS_part1" / "profile2.data").write_bytes(c_bytes)
+        ccsn_dirs[slug] = cd
+
+        pd = tmp_path / "ppisn" / slug
+        (pd / "LOGS").mkdir(parents=True, exist_ok=True)
+        (pd / "LOGS" / "prehydro_prof001.data").write_bytes(p_bytes)
+        ppisn_dirs[slug] = pd
+
+    payload = ev_mod.build_evidence_payload(
+        toolchain={
+            "mesa_release": "26.4.1",
+            "mesa_version_file": "r26.4.1",
+            "mesa_sdk_version": "x86_64-linux-26.6.1",
+            "compiler": "GNU Fortran (GCC) 15.2.0",
+            "libc": "ldd (Ubuntu GLIBC 2.39) 2.39",
+        },
+        threads=4,
+        ccsn_dirs=ccsn_dirs,
+        ppisn_dirs=ppisn_dirs,
+        ccsn_walls={
+            "unperturbed": 1.0,
+            "MALLOC_PERTURB_=90": 1.0,
+            "MALLOC_PERTURB_=170": 1.0,
+        },
+        ppisn_walls={
+            "unperturbed": 1.0,
+            "MALLOC_PERTURB_=90": 1.0,
+            "MALLOC_PERTURB_=170": 1.0,
+        },
+    )
+    ev_path = tmp_path / "evidence.json"
+    ev_path.write_text(json.dumps(payload), encoding="utf-8")
+    toml = tmp_path / "masks.toml"
+    toml.write_text(
+        '[[masks]]\nid = "ccsn_iip_dudt_rti_zone1"\ncase = "star/ccsn_IIp"\n'
+        'file = ["LOGS_part1/profile1.data", "LOGS_part1/profile2.data"]\n'
+        'layout = "mesa_text_table"\ncolumn = "dudt_RTI"\n'
+        'zones = { lo = 1, hi = 1 }\nreason = "r"\nissue = "#1770"\n'
+        'evidence = "evidence.json"\n'
+        '[[masks]]\nid = "ppisn_prehydro_flux_limit_r"\ncase = "star/ppisn"\n'
+        'file = "LOGS/prehydro_prof001.data"\nlayout = "mesa_text_table"\n'
+        'column = "flux_limit_R"\nzones = { lo = 2, hi = "nz" }\n'
+        'reason = "r"\nissue = "#1771"\nevidence = "evidence.json"\n'
+        '[[masks]]\nid = "ppisn_prehydro_flux_limit_lambda"\n'
+        'case = "star/ppisn"\nfile = "LOGS/prehydro_prof001.data"\n'
+        'layout = "mesa_text_table"\ncolumn = "flux_limit_lambda"\n'
+        'zones = { lo = 2, hi = "nz" }\nreason = "r"\nissue = "#1771"\n'
+        'evidence = "evidence.json"\n',
+        encoding="utf-8",
+    )
+    loaded = artifact_masks.load_artifact_masks(toml, repo_root=tmp_path)
+    assert len(loaded) == 3
+
+    # Directory diff fails when a prerequisite file differs.
+    (
+        ccsn_dirs["MALLOC_PERTURB_=90"] / "LOGS_part_infall" / "history.data"
+    ).write_bytes(b"changed\n")
+    with pytest.raises(ValueError, match="differs across perturbation runs"):
+        ev_mod.compare_directory_files(
+            {lbl: root / "LOGS_part_infall" for lbl, root in ccsn_dirs.items()}
+        )
+
+
+def test_repo_artifact_masks_loads_with_text_table_entries() -> None:
+    """Repository ``artifact_masks.toml`` loads text-table masks cleanly."""
+    repo = case_manifest.repo_root()
+    masks = _repo_masks()
+    by_id = {m.mask_id: m for m in masks}
+    for mid in (
+        "ccsn_iip_dudt_rti_zone1",
+        "ppisn_prehydro_flux_limit_r",
+        "ppisn_prehydro_flux_limit_lambda",
+    ):
+        assert mid in by_id
+        m = by_id[mid]
+        assert m.layout == "mesa_text_table"
+        assert m.case
+        assert (repo / m.evidence).is_file()
+    ccsn = by_id["ccsn_iip_dudt_rti_zone1"]
+    assert ccsn.file == ("LOGS_part1/profile1.data", "LOGS_part1/profile2.data")
+    assert ccsn.zones == (1, 1)
+    assert by_id["ppisn_prehydro_flux_limit_r"].zones == (2, "nz")
+    assert by_id["ppisn_prehydro_flux_limit_lambda"].zones == (2, "nz")
