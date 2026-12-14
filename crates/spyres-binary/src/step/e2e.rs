@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
-use spyres_star::inlist::runner::termination_code_string_okay_opt;
+use spyres_star::inlist::runner::{
+    stage_cold_run_nets, termination_code_string_okay_opt, ColdNetsOutputGuard,
+};
 use spyres_star::io::terminal::HistoryValueSources;
 use spyres_star::state::aux_hooks::TerminalOutputTarget;
 use spyres_star::state::case_staging::TempCaseStaging;
@@ -406,6 +408,8 @@ pub fn run_binary_test_suite_case_with_extras(
     inlist_opts: InlistLoadOptions,
     extras: &mut dyn BinaryExtras,
 ) -> Result<BinaryCaseRunReport, StarError> {
+    let mut cold_nets_guard =
+        ColdNetsOutputGuard::new(case_dir, logs_opts.output_root)?;
     extras.set_staged_case_dir(case_dir);
     // One `./binary` process: one rates state for both stars (#1656).
     let rates_run =
@@ -474,6 +478,7 @@ pub fn run_binary_test_suite_case_with_extras(
         extras,
         t0,
     )?;
+    cold_nets_guard.flush()?;
     Ok(report)
 }
 
@@ -554,10 +559,15 @@ fn stage_and_load_binary_star_photo(
 /// checkpoint file (`photo_path`), writing fresh logs and verifying the
 /// target `final_model` (default `"final.mod"`) under `logs_opts.output_root`.
 ///
+/// Cold-run generated reaction networks (if any) must be supplied via
+/// `cold_nets_dir` from SPYRES's own cold run, never copied beside MESA's
+/// `photo_path`.
+///
 /// # Errors
 /// Returns [`StarError`] if `photo_path` or companion `{1,2}_<photo>` files
-/// cannot be read, non-zero `BinaryXtra` cannot be restored, evolution fails,
-/// or a terminating run does not write the target `final_model`.
+/// cannot be read, `cold_nets_dir` is `Some` and invalid, non-zero
+/// `BinaryXtra` cannot be restored, evolution fails, or a terminating run does
+/// not write the target `final_model`.
 #[allow(clippy::too_many_arguments)]
 pub fn run_binary_test_suite_photo_restart_with_extras(
     orig_case_dir: &Path,
@@ -566,6 +576,7 @@ pub fn run_binary_test_suite_photo_restart_with_extras(
     logs_opts: BinaryLogsOptions<'_>,
     inlist_opts: InlistLoadOptions,
     final_model: Option<&str>,
+    cold_nets_dir: Option<&Path>,
     extras: &mut dyn BinaryExtras,
 ) -> Result<BinaryPhotoRestartReport, StarError> {
     let fname = photo_path
@@ -603,6 +614,7 @@ pub fn run_binary_test_suite_photo_restart_with_extras(
     let staging = TempCaseStaging::new_temp_copy(orig_case_dir)?;
     let case_dir = staging.staged_dir.as_path();
     let _net_dir_guard = spyres_star::micro::micro::NetSearchDirGuard::new(case_dir);
+    stage_cold_run_nets(cold_nets_dir, case_dir)?;
     extras.set_staged_case_dir(case_dir);
     let rates_run =
         spyres_star::micro::rates_run::RatesRunScope::enter_from_env()?;

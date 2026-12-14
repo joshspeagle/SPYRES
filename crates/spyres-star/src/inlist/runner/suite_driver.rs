@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Multi-stage `./rn` test-suite runner and `.photo` restart parity harness.
 
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -503,63 +505,194 @@ fn export_final_restart_model(
     Ok(dest)
 }
 
-fn stage_photo_run_nets(
-    photo_path: &Path,
-    case_dir: &Path,
-) -> Result<(), StarError> {
-    let dst_nets = case_dir.join("nets");
-    let candidates = [
-        photo_path.parent().and_then(Path::parent),
-        photo_path.parent(),
-    ];
-    for base in candidates.into_iter().flatten() {
-        let src_nets = base.join("nets");
-        if !src_nets.is_dir() {
+fn is_same_dir(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
+    }
+}
+
+fn read_regular_nets_map(
+    nets_dir: &Path,
+    strict_symlinks: bool,
+) -> Result<BTreeMap<OsString, Vec<u8>>, StarError> {
+    let mut out = BTreeMap::new();
+    if !nets_dir.is_dir() {
+        return Ok(out);
+    }
+    let entries = fs::read_dir(nets_dir).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to read nets directory {}: {e}",
+            nets_dir.display()
+        ))
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|e| StarError::IoError(e.to_string()))?;
+        let src = entry.path();
+        let ft = entry
+            .file_type()
+            .map_err(|e| StarError::IoError(e.to_string()))?;
+        let is_regular = if ft.is_file() {
+            true
+        } else if ft.is_symlink() {
+            match fs::metadata(&src) {
+                Ok(m) => m.is_file(),
+                Err(e) if strict_symlinks => {
+                    return Err(StarError::IoError(format!(
+                        "broken or unreadable symlink in nets directory {}: {e}",
+                        src.display()
+                    )));
+                }
+                Err(_) => false,
+            }
+        } else {
+            false
+        };
+        if !is_regular {
             continue;
         }
-        let entries = fs::read_dir(&src_nets).map_err(|e| {
+        let bytes = fs::read(&src).map_err(|e| {
             StarError::IoError(format!(
-                "failed to read photo nets directory {}: {e}",
-                src_nets.display()
+                "failed to read net file {}: {e}",
+                src.display()
             ))
         })?;
-        for entry in entries {
-            let entry = entry.map_err(|e| StarError::IoError(e.to_string()))?;
-            let src = entry.path();
-            let ft = entry
-                .file_type()
+        out.insert(entry.file_name(), bytes);
+    }
+    Ok(out)
+}
+
+fn write_writable_net_file(dst: &Path, bytes: &[u8]) -> Result<(), StarError> {
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent).map_err(|e| {
+            StarError::IoError(format!(
+                "failed to create staged nets directory {}: {e}",
+                parent.display()
+            ))
+        })?;
+    }
+    fs::write(dst, bytes).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to write staged net {}: {e}",
+            dst.display()
+        ))
+    })?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(dst)
+            .map_err(|e| StarError::IoError(e.to_string()))?
+            .permissions();
+        if perms.readonly() {
+            perms.set_mode(perms.mode() | 0o200);
+            fs::set_permissions(dst, perms)
                 .map_err(|e| StarError::IoError(e.to_string()))?;
-            let is_regular = ft.is_file()
-                || (ft.is_symlink()
-                    && fs::metadata(&src).is_ok_and(|m| m.is_file()));
-            if !is_regular {
-                continue;
-            }
-            let dst = dst_nets.join(entry.file_name());
-            if dst.exists() {
-                continue;
-            }
-            fs::create_dir_all(&dst_nets).map_err(|e| {
-                StarError::IoError(format!(
-                    "failed to create staged nets directory {}: {e}",
-                    dst_nets.display()
-                ))
-            })?;
-            let bytes = fs::read(&src).map_err(|e| {
-                StarError::IoError(format!(
-                    "failed to read photo net {}: {e}",
-                    src.display()
-                ))
-            })?;
-            fs::write(&dst, bytes).map_err(|e| {
-                StarError::IoError(format!(
-                    "failed to write staged net {}: {e}",
-                    dst.display()
-                ))
-            })?;
         }
     }
     Ok(())
+}
+
+/// Stages SPYRES's own cold-run `nets/` directory into `case_dir/nets/`.
+///
+/// Never searches or copies beside `photo_path` (which holds MESA's reference
+/// outputs in test-suite artifact bundles). Passing `None` is a no-op; passing
+/// `Some(dir)` when `dir` is not an existing directory returns an error.
+///
+/// # Errors
+/// Returns [`StarError`] if `cold_nets_dir` is `Some` and does not exist as a
+/// directory, or if reading source files or writing staged files fails.
+pub fn stage_cold_run_nets(
+    cold_nets_dir: Option<&Path>,
+    case_dir: &Path,
+) -> Result<(), StarError> {
+    let Some(src_nets) = cold_nets_dir else {
+        return Ok(());
+    };
+    if !src_nets.is_dir() {
+        return Err(StarError::IoError(format!(
+            "cold_nets_dir {} does not exist or is not a directory",
+            src_nets.display()
+        )));
+    }
+    let dst_nets = case_dir.join("nets");
+    let src_files = read_regular_nets_map(src_nets, true)?;
+    for (name, bytes) in src_files {
+        let dst = dst_nets.join(&name);
+        if dst.exists() {
+            continue;
+        }
+        write_writable_net_file(&dst, &bytes)?;
+    }
+    Ok(())
+}
+
+/// RAII guard that preserves newly generated or modified cold-run `nets/*`
+/// files from a temporary staged `case_dir` into `output_root/nets/` before
+/// [`TempCaseStaging`] deletes its scratch directory.
+pub struct ColdNetsOutputGuard {
+    case_dir: PathBuf,
+    out_root: Option<PathBuf>,
+    preexisting: BTreeMap<OsString, Vec<u8>>,
+    flushed: bool,
+}
+
+impl ColdNetsOutputGuard {
+    /// Captures pre-existing `case_dir/nets/*` files before execution starts.
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if pre-existing files in `case_dir/nets/` cannot
+    /// be read.
+    pub fn new(
+        case_dir: &Path,
+        out_root: Option<&Path>,
+    ) -> Result<Self, StarError> {
+        let preexisting = if out_root.is_some() {
+            read_regular_nets_map(&case_dir.join("nets"), false)?
+        } else {
+            BTreeMap::new()
+        };
+        Ok(Self {
+            case_dir: case_dir.to_path_buf(),
+            out_root: out_root.map(Path::to_path_buf),
+            preexisting,
+            flushed: false,
+        })
+    }
+
+    /// Copies newly created or modified `case_dir/nets/*` files to
+    /// `out_root/nets/`.
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if reading or writing generated net files fails.
+    pub fn flush(&mut self) -> Result<(), StarError> {
+        self.flushed = true;
+        let Some(out_root) = self.out_root.as_deref() else {
+            return Ok(());
+        };
+        if is_same_dir(&self.case_dir, out_root) {
+            return Ok(());
+        }
+        let current = read_regular_nets_map(&self.case_dir.join("nets"), false)?;
+        let dst_nets = out_root.join("nets");
+        for (name, bytes) in current {
+            if self.preexisting.get(&name) == Some(&bytes) {
+                continue;
+            }
+            write_writable_net_file(&dst_nets.join(&name), &bytes)?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for ColdNetsOutputGuard {
+    fn drop(&mut self) {
+        if !self.flushed {
+            let _ = self.flush();
+        }
+    }
 }
 
 /// Restarts only the final `do_one` stage of an upstream MESA `test_suite` case
@@ -567,10 +700,15 @@ fn stage_photo_run_nets(
 /// under `logs_opts.output_root` and verifying `final_model` (defaulting to
 /// `output_mod` or `final.mod`) was written without synthesizing from memory.
 ///
+/// Cold-run generated reaction networks (from `adjust_net`) must be supplied
+/// via `cold_nets_dir` (from SPYRES's own cold run), never copied beside MESA's
+/// `photo_path`.
+///
 /// # Errors
-/// Returns [`StarError`] if `photo_path` is missing, `inlist` parsing or
-/// photo restart fails, the target `final_model` file was not created by the
-/// restarted stage, or the final stage is a `multi_stars` stage.
+/// Returns [`StarError`] if `photo_path` is missing, `cold_nets_dir` is `Some`
+/// and invalid, `inlist` parsing or photo restart fails, the target
+/// `final_model` file was not created by the restarted stage, or the final
+/// stage is a `multi_stars` stage.
 #[allow(clippy::too_many_arguments)]
 pub fn run_test_suite_photo_restart_with_extras(
     orig_case_dir: &Path,
@@ -580,6 +718,7 @@ pub fn run_test_suite_photo_restart_with_extras(
     logs_opts: StarLogsOptions<'_>,
     load_opts: InlistLoadOptions,
     final_model: Option<&str>,
+    cold_nets_dir: Option<&Path>,
     extras: &mut dyn StarExtras,
 ) -> Result<StarPhotoRestartReport, StarError> {
     if !photo_path.is_file() {
@@ -647,7 +786,7 @@ pub fn run_test_suite_photo_restart_with_extras(
             staged_photo.display()
         ))
     })?;
-    stage_photo_run_nets(photo_path, case_dir)?;
+    stage_cold_run_nets(cold_nets_dir, case_dir)?;
 
     let stage = execute_do_one_stage(
         case_dir, inlist, output_mod, logs_dir, max_steps, logs_opts,
@@ -726,6 +865,8 @@ pub fn run_test_suite_case_with_extras(
     let t0 = Instant::now();
     let staging = TempCaseStaging::new(orig_case_dir)?;
     let case_dir = staging.staged_dir.as_path();
+    let mut cold_nets_guard =
+        ColdNetsOutputGuard::new(case_dir, logs_opts.output_root)?;
     let _net_dir_guard = crate::micro::micro::NetSearchDirGuard::new(case_dir);
     prepare_extras_for_case(extras, case_dir, logs_opts);
     let case_name = case_dir
@@ -898,6 +1039,8 @@ pub fn run_test_suite_case_with_extras(
         }
     }
 
+    cold_nets_guard.flush()?;
+
     finalize_case_run_report(
         case_name,
         t0,
@@ -970,30 +1113,25 @@ mod tests {
     }
 
     #[test]
-    fn stage_photo_run_nets_copies_writable_and_preserves_existing() {
-        let root = scratch_dir("stage_nets_grandparent");
-        let run_dir = root.join("run_dir");
-        let photos_dir = run_dir.join("photos");
-        let src_nets = run_dir.join("nets");
+    fn stage_cold_run_nets_copies_writable_and_preserves_existing() {
+        let root = scratch_dir("stage_cold_nets");
+        let cold_nets = root.join("cold_run").join("nets");
         let case_dir = root.join("case_dir");
         let dst_nets = case_dir.join("nets");
-        fs::create_dir_all(&photos_dir).unwrap();
-        fs::create_dir_all(src_nets.join("nested_dir")).unwrap();
+        fs::create_dir_all(cold_nets.join("nested_dir")).unwrap();
         fs::create_dir_all(&dst_nets).unwrap();
 
-        let photo_path = photos_dir.join("x010");
-        fs::write(&photo_path, b"photo").unwrap();
-        let ro_net = src_nets.join("00003_59.net");
+        let ro_net = cold_nets.join("00003_59.net");
         fs::write(&ro_net, b"! net 00003_59\n").unwrap();
         let mut perms = fs::metadata(&ro_net).unwrap().permissions();
         perms.set_readonly(true);
         fs::set_permissions(&ro_net, perms).unwrap();
 
-        fs::write(src_nets.join("existing.net"), b"from_run_dir").unwrap();
+        fs::write(cold_nets.join("existing.net"), b"from_cold_run").unwrap();
         fs::write(dst_nets.join("existing.net"), b"keep_existing").unwrap();
 
-        stage_photo_run_nets(&photo_path, &case_dir)
-            .expect("stage_photo_run_nets grandparent");
+        stage_cold_run_nets(Some(&cold_nets), &case_dir)
+            .expect("stage_cold_run_nets copies cold-run nets");
 
         let staged_net = dst_nets.join("00003_59.net");
         assert_eq!(fs::read(&staged_net).unwrap(), b"! net 00003_59\n");
@@ -1012,33 +1150,54 @@ mod tests {
     }
 
     #[test]
-    fn stage_photo_run_nets_parent_fallback_and_missing_noop() {
-        let root = scratch_dir("stage_nets_fallback");
+    fn stage_cold_run_nets_none_noop_and_missing_dir_errors() {
+        let root = scratch_dir("stage_cold_nets_errors");
 
-        let missing_case = root.join("missing_case");
-        fs::create_dir_all(&missing_case).unwrap();
-        let plain_photo = root.join("plain").join("x020");
-        fs::create_dir_all(plain_photo.parent().unwrap()).unwrap();
-        fs::write(&plain_photo, b"photo").unwrap();
-        stage_photo_run_nets(&plain_photo, &missing_case)
-            .expect("missing nets/ must be non-destructive no-op");
-        assert!(!missing_case.join("nets").exists());
-
-        let fallback_dir = root.join("fallback_dir");
-        fs::create_dir_all(fallback_dir.join("nets")).unwrap();
-        let fallback_photo = fallback_dir.join("x020");
-        fs::write(&fallback_photo, b"photo").unwrap();
-        fs::write(fallback_dir.join("nets").join("custom.net"), b"custom")
+        // None must be a no-op even if the photo sits next to a MESA nets/ dir.
+        let mesa_run = root.join("mesa_run");
+        fs::create_dir_all(mesa_run.join("photos")).unwrap();
+        fs::create_dir_all(mesa_run.join("nets")).unwrap();
+        fs::write(mesa_run.join("photos").join("x020"), b"photo").unwrap();
+        fs::write(mesa_run.join("nets").join("mesa_leak.net"), b"mesa_only")
             .unwrap();
-        let fallback_case = root.join("fallback_case");
-        fs::create_dir_all(&fallback_case).unwrap();
-        stage_photo_run_nets(&fallback_photo, &fallback_case)
-            .expect("stage_photo_run_nets parent fallback");
-        assert_eq!(
-            fs::read(fallback_case.join("nets").join("custom.net")).unwrap(),
-            b"custom"
-        );
+        let case_dir = root.join("case_dir");
+        fs::create_dir_all(&case_dir).unwrap();
+        stage_cold_run_nets(None, &case_dir)
+            .expect("None cold_nets_dir must be a non-destructive no-op");
+        assert!(!case_dir.join("nets").exists());
 
+        // Passing Some(missing) must fail loudly rather than falling back.
+        let missing = root.join("does_not_exist_nets");
+        let err = stage_cold_run_nets(Some(&missing), &case_dir)
+            .expect_err("missing explicit cold_nets_dir must fail loudly");
+        assert!(err.to_string().contains("cold_nets_dir"), "{err}");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cold_nets_output_guard_preserves_new_nets_and_skips_unchanged_static() {
+        let root = scratch_dir("cold_nets_guard");
+        let case_dir = root.join("case_dir");
+        let out_root = root.join("out_root");
+        fs::create_dir_all(case_dir.join("nets")).unwrap();
+        fs::create_dir_all(&out_root).unwrap();
+        fs::write(case_dir.join("nets").join("static.net"), b"static_in")
+            .unwrap();
+
+        {
+            let mut guard =
+                ColdNetsOutputGuard::new(&case_dir, Some(&out_root)).unwrap();
+            fs::write(case_dir.join("nets").join("00003_59.net"), b"cold_gen")
+                .unwrap();
+            guard.flush().unwrap();
+        }
+
+        assert!(!out_root.join("nets").join("static.net").exists());
+        assert_eq!(
+            fs::read(out_root.join("nets").join("00003_59.net")).unwrap(),
+            b"cold_gen"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }
