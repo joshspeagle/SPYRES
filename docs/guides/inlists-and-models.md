@@ -140,7 +140,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
 - **`LOGS/` files:** `spyres trace` and Rust stage drivers (`run_test_suite_case_with_logs`, `run_binary_test_suite_case_with_logs`) emit MESA-formatted `history.data`, `profileN.data`, `profiles.index`, and `binary_history.data` files. Call `model.to_profile_str()` to format a profile snapshot directly in Python.
 - **ASCII `.mod` files:** `to_mod_str`, `from_mod_str`, `write_mod_file`, and `from_mod_file` read and write MESA model files. The reader checks local directory networks before built-in networks.
 - **Comparing `.mod` files:** To inspect byte-level and `binary64` differences between two models, run `spyres diff mod <a.mod> <b.mod>`. Exit code `0` means byte-identical, `2` means differences exist, and `1` indicates an error.
-- **Binary `.photo` buffers:** `to_photo_bytes`, `from_photo_bytes`, and `verify_photo_restart` store internal snapshots tagged with `numerics_mode`. Mismatched `"strict"` or `"fast"` tags fail on load, and `SPYRES` `.photo` bytes are not compatible with Fortran MESA `photos/`.
+- **Binary `.photo` buffers and MESA `.photo` compatibility:** `to_photo_bytes`, `from_photo_bytes`, and `verify_photo_restart` store internal `FMPHOTO2` `v31` snapshots tagged with `numerics_mode` (mismatched `"strict"` or `"fast"` tags fail on load). `photo_mesa` (`read_star_photo`, `mesa_star_photo_bytes`, `trace_star_photo_restart`, and `output_star_photo` layout in `photos/`) also provides binary read/write compatibility with Fortran MESA `26.4.1` star `.photo` checkpoints (`STAR_DEF_VERSION = 17`).
 
 ```python
 import pathlib

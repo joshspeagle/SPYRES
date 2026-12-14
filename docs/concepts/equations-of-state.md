@@ -39,7 +39,7 @@ $$\Gamma_i \approx 2.2747 \times 10^5 \, \langle Z^{5/3} \rangle \, \frac{(\rho 
 
 In a $50/50$ $\mathrm{C}^{12}/\mathrm{O}^{16}$ mixture, melting occurs near $\Gamma_i = 170$ and freezing completes near $\Gamma_i = 180$. Both `PC` and `Skye` track the crystallization fraction $\phi_{\mathrm{cryst}}$ so latent heat enters cooling evolution smoothly.
 
-Across $(X, Z, \log_{10} Q, \log_{10} T)$ tables with $Q = \rho / T_6^3$, four-dimensional interpolation pairs $C^2$ quintic smootherstep blends along polygon boundaries between components. Smooth blending keeps first derivatives continuous inside Newton iterations.
+Across $(X, Z, \log_{10} Q, \log_{10} T)$ tables with $Q = \rho / T_6^3$, 4D interpolation pairs $C^2$ quintic smootherstep blends along component polygon boundaries. Smooth blending keeps first derivatives continuous inside Newton iterations.
 
 ![EOS blend weights, Coulomb crystallization boundaries, and white dwarf Gamma_1 profiles across PC and Skye.](../assets/figures/eos_helm_skye_phase_diagram.png)
 

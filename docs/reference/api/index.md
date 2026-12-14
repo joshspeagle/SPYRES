@@ -10,7 +10,7 @@ The user-facing Python and PyO3 API is organized into nine domain pages plus an 
 
 | Reference Page | Python Subpackages | Primary Classes & Functions |
 | :--- | :--- | :--- |
-| **[1D Stellar Structure & Evolution](star.md)** | `spyres.star` | `StarModel`, `HenyeySolverReport`, `EvolveStepReport`, `HistoryRow`, `parse_inlist_bundle`, `run_test_suite_case`, atomic diffusion, shellular rotation, HLLC Riemann hydrodynamics, `RSP2` turbulent pulsation, and `GYRE`/`FGONG`/`OSC` exporters (`#170`/`#171`) |
+| **[1D Stellar Structure & Evolution](star.md)** | `spyres.star` | `StarModel`, `HenyeySolverReport`, `EvolveStepReport`, `HistoryRow`, `parse_inlist_bundle`, `run_test_suite_case`, atomic diffusion, shellular rotation, HLLC Riemann hydrodynamics, `RSP2` turbulent pulsation, and `GYRE`/`FGONG`/`OSC` exporters |
 | **[Interacting Binaries & Accretors](binary.md)** | `spyres.binary` | `BinarySystem`, `eval_rlobe`, `eval_ritter_mdot_thin`, `eval_kolb_mdot_thick`, Eggleton Roche-lobe geometry, Kerr BH ISCO spin & Eddington accretion, orbital $\dot{J}$, and Hut tidal evolution |
 | **[Asteroseismology & Optimization](astero.md)** | `spyres.astero` | Acoustic radius/depth profiles, $\Delta\nu$ and $\nu_{\max}$ scaling relations, $\Delta\Pi_1$ period spacing, He II/BCZ glitch depths, 5 surface corrections (`BG14`, `Kjeldsen2008`, `Sonoi2015`), separation ratios, $\chi^2$, and Nelder-Mead/Powell/grid optimizers |
 | **[Equations of State](eos.md)** | `spyres.eos` | 7-component EOS (`Ideal`, `HELM`, `PC`, `Skye`, `FreeEOS`, `OPAL/SCVH`, `CMS`), $C^2$ quintic polygonal blending (`eos_dt_get`), and $(P_{\mathrm{gas}}, T)$ root-finding inversions (`eos_pt_get`) |
@@ -67,7 +67,7 @@ The user-facing Python and PyO3 API is organized into nine domain pages plus an 
 
 ## CPU Numerics Dispatch (`spyres._dispatch`)
 
-Public wrappers default to CPU execution (`backend="rust"`) in hardware-independent `"strict"` mode (`get_numerics_mode`, `set_numerics_mode`, `numerics_mode_context`). Experimental JAX engine twins (`#166`) remain deferred until `v0.5.0`; see [Performance & Numerics](../../guides/performance-and-numerics.md) for switching between `"strict"` and `"fast"` modes on CPU.
+Public wrappers default to CPU execution (`backend="rust"`) in hardware-independent `"strict"` mode (`get_numerics_mode`, `set_numerics_mode`, `numerics_mode_context`). Experimental JAX engine twins remain deferred until `v0.5.0`; see [Performance & Numerics](../../guides/performance-and-numerics.md) for switching between `"strict"` and `"fast"` modes on CPU.
 
 ```python
 import numpy as np

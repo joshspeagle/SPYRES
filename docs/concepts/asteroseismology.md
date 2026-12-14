@@ -13,11 +13,11 @@ Solar-like oscillations trace three seismic observables linked to interior sound
 - **Frequency of maximum power ($\nu_{\max}$):** Scales with acoustic cutoff frequency ($\nu_{\max} \propto g T_{\mathrm{eff}}^{-1/2}$).
 - **Period spacing ($\Delta\Pi_1$):** Dipole mixed modes measure buoyancy cavity spacing in evolved red giant cores.
 
-## Linear adiabatic pulsation solvers
+## Linear pulsation solvers
 
-Stellar snapshots export to `GYRE`, `FGONG`, and `OSC` grids (`star/private/pulse_gyre.f90:38-45`, `star/private/pulse_fgong.f90:38-45`, `star/private/pulse_osc.f90:36-44`). Safe Rust `ADIPLS` (`mdintg=5` shooting) and radial adiabatic `GYRE 8.1` (Magnus collocation) compute mode frequencies and inertias directly in-process. Both solvers avoid external Fortran binaries during evolutionary parameter scans.
+Stellar snapshots export to `GYRE`, `FGONG`, and `OSC` grids (`star/private/pulse_gyre.f90:38-45`, `star/private/pulse_fgong.f90:38-45`, `star/private/pulse_osc.f90:36-44`). Safe Rust `ADIPLS` (`mdintg=5` shooting) and `GYRE 8.1` (`ad.rs`, `nad.rs`, `rot.rs` Magnus collocation) compute mode frequencies and eigenfunctions directly in-process. `GYRE 8.1` supports full adiabatic, non-adiabatic, and rotation (`NullRot`, `TarRot`) solves and passes all 8 MESA `26.4.1` `gyre_*` suite cases. Both solvers avoid external Fortran binaries during evolutionary parameter scans.
 
-Any unimplemented non-radial or non-adiabatic `GYRE` branch returns an explicit error diagnostic; see [known gaps](../benchmarks/known-gaps.md).
+Unimplemented standalone `GYRE` options outside MESA's `gyre_mesa_m` interface return an explicit `GyreError::Unported` diagnostic; see [known gaps](../benchmarks/known-gaps.md).
 
 ## Surface corrections and separation ratios
 

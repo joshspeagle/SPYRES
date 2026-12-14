@@ -81,11 +81,11 @@ Match `RAYON_NUM_THREADS` to physical core count, typically 4 to 8 threads for o
 
 ## 5. Fetch and Verify Physics Data Bundles
 
-`SPYRES` stores full-resolution `EOS`, opacity, and MESA `26.4.1` reference bundles in content-addressed `.safetensors` and binary archives checked with `SHA-256` checksums.
+`SPYRES` stores full-resolution `EOS`, opacity, and MESA `26.4.1` data in `SHA-256`-verified binary tables (`FMHELM01`, `FMKAP001`, `FMDTRW01`, `FMCMSR01`, raw `rates_data`) and `.safetensors` archives.
 
 ### Required Physics Tables (`data-v1`)
 
-Fetch and checksum-check the required `HELM`, `kap`, and 4D `OPAL`/`SCVH`/`FreeEOS`/`CMS` tables:
+Fetch and verify the required `HELM`, `kap`, `rates_data`, and 4D `OPAL`/`SCVH`/`FreeEOS`/`CMS` tables:
 
 ```bash
 spyres data fetch
@@ -105,12 +105,13 @@ If you run the 106-case harness or upstream checks, fetch the MESA `26.4.1` test
 spyres data fetch --include-test-inputs
 ```
 
-This fetches `mesa-test-inputs-v2`, `mesa-module-hex-v1`, `mesa-histories-v4`, `mesa-stepdumps-v3`, `mesa-astero-tracks-v1`, and `mesa-pulse-export-v1`. Built-in catalogs (nuclides, solar scales, Kurucz SEDs, 316 `REACLIB` rates, and `ZAMS` anchors) ship directly inside the repository.
+This fetches `mesa-test-inputs-v2`, `mesa-module-hex-v1`, `mesa-histories-v4`, `mesa-stepdumps-v3`, `mesa-astero-tracks-v1`, `mesa-adipls-captures-v1`, and `mesa-pulse-export-v1`. Built-in catalogs (nuclides, solar scales, Kurucz SEDs, 316 `REACLIB` rates, and `ZAMS` anchors) ship directly inside the repository.
 
 ### Opt-In Reference and Opacity Bundles
 
 Large replay archives and external `OP` monochromatic grids stay opt-in and never block `spyres data verify`:
 
+- **Declared reference artifacts (`mesa_artifacts`)**: Non-history outputs across 105 cases (1.28 GB compressed, 7.83 GB unpacked). Includes profiles, `.mod` files, binary photos, and extras/astero outputs.
 - **Record/replay oracles (`mesa_replay`)**: First two models of 18 `star` cases (664 MB compressed, 4.7 GB unpacked).
 - **Mid-run solver windows (`mesa_stepdump_windows`)**: 31 solver windows across 15 cases (56 MB compressed, 243 MB unpacked).
 - **Regenerated part-6 provenance (`mesa_13bvn_full_chain`)**: Full 6-part MESA `26.4.1` chain for `star/make_pre_ccsn_13bvn` (4 MB compressed, 31 MB unpacked).

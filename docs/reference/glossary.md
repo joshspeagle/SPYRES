@@ -37,7 +37,7 @@ Every `SPYRES` module shares one indexing and memory-layout contract bridging Fo
 
 ## 3. Three-Level Numerics Contract (`strict` vs. `fast`)
 
-All Rust physics crates route elementary math and multiply-add operations through `spyres-math` (`#165`) under one of two run-level `NumericsMode` settings. For configuration helpers and solver defaults, see [Defaults & Configuration](defaults.md).
+All Rust physics crates route elementary math and multiply-add operations through `spyres-math` under one of two run-level `NumericsMode` settings. For configuration helpers and solver defaults, see [Defaults & Configuration](defaults.md).
 
 - **`"strict"` (default)**: Evaluates elementary functions via vendored `crlibm 1.0beta4` (`CRMATH 1.2`) with no fused multiply-add contraction and upstream operation order.
   - **Level 1**: Outputs are bit-identical across `x86_64` and `aarch64` machines and across `1` and `4` threads.

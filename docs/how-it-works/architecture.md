@@ -68,14 +68,14 @@ On rectangular tables of size $(N_x, N_y)$, `interp_mkbicub_db` solves row and c
 
 ![1D monotonic vs. quartic step interpolation and 2D bicubic spline convergence](../assets/figures/interp_stencil_accuracy.png)
 
-*Figure 1: Generated on CPU by `scripts/docs/figures/build_docs_figures.py` (`plot_interp_stencil_accuracy`, default release `"strict"` build, run date `2026-12-05`). Left: exact step (dark dashed line), Steffen monotonic cubic `interp_pm` (solid ember-orange curve), and unconstrained quartic-slope `interp_m3b` (blue dash-dotted curve) across a helium step at $m/M_\star = 0.45$, with knot markers in teal. Right: 2D bicubic spline error on $f(x, y) = \sin(x)\cos(y)$ across $N_{\mathrm{grid}} \in \{16, 32, 64, 128\}$, showing $\mathcal{O}(h^4)$ value error (solid ember-orange circles) and $\mathcal{O}(h^3)$ gradient error (blue dashed squares).*
+*Figure 1: Generated on CPU by `scripts/docs/figures/build_docs_figures.py` (`plot_interp_stencil_accuracy`, default release `"strict"` build, run date `2026-12-05`). Left shows the exact step (dashed), Steffen monotonic `interp_pm` (ember-orange), and unconstrained `interp_m3b` (dash-dotted blue) at $m/M_\star = 0.45$, with teal knot markers. Right shows 2D bicubic spline error on $f(x, y) = \sin(x)\cos(y)$ across $N_{\mathrm{grid}} \in \{16, 32, 64, 128\}$. Orange circles trace $\mathcal{O}(h^4)$ value error and blue squares trace $\mathcal{O}(h^3)$ gradient error.*
 
 !!! important "Upstream Fortran Precision Note (`bicub_db.f`)"
     In upstream `interp_2d/private/bicub_db.f`, `fvbicub_db` omits `implicit none`, typing local Hermite scalars (`xp`, `yp`, `cx`, `cy`, `hx2`, `hy2`, `z36th`) as 32-bit `REAL` (`f32`). Safe Rust `"strict"` mode reproduces those implicit-`f32` scalars bit-for-bit against MESA `26.4.1`, whereas `"fast"` mode uses pure `f64` (`crates/spyres-interp2d/src/bicub_eval.rs`).
 
 ## 4. Linear Solvers, Integrators, and Physics Tables
 
-- **Block-tridiagonal solvers (`spyres.mtx`)**: Solve coupled systems $L_k x_{k-1} + D_k x_k + U_k x_{k+1} = b_k$ sequentially (`method="thomas"`) or in parallel across `rayon` threads via Hirshman et al. (2010) odd-even cyclic reduction (`method="bcyclic"`).
+- **Block-tridiagonal solvers (`spyres.mtx`)**: Solve $L_k x_{k-1} + D_k x_k + U_k x_{k+1} = b_k$ sequentially (`method="thomas"`). Run `method="bcyclic"` in parallel across `rayon` threads (Hirshman et al. 2010).
 - **Root-finders, optimizers, and ODEs (`spyres.num`)**: Use scalar root-finders (`safe_root_with_brackets`, `brent_safe_zero`, `find0`), Nelder-Mead or Brent optimizers, and adaptive quadrature. Also select explicit Runge-Kutta, L-stable Rosenbrock (`Rodas3`, `Rodas4`, `Rodasp`), or damped Newton solvers.
 - **Constants, `"strict"` math, and `.safetensors` tables**: CGS constants (`spyres.constants`) match `const/public/const_def.f90`. All Rust elementary math routes through `spyres-math` (`crlibm` in `"strict"` mode, `std` `f64` in `"fast"` mode), while `spyres.data` validates `SHA-256` checksums before memory-mapping `.safetensors` tables.
 

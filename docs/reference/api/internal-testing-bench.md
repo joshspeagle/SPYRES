@@ -19,7 +19,7 @@ print(f"parsed float={val:.6e}")
 
 ## Upstream Reference & Trajectory Harness (`spyres.testing`)
 
-`spyres.testing` parses upstream MESA `<pkg>/test/test_output` reference files (including Fortran `1pe24.16` and missing-`E` three-digit exponents like `1.2345-102`), checks the 106-case MESA `26.4.1` trajectory manifest and declared known-gaps registry (`case_manifest.toml`, `known_gaps.toml`), compares `LOGS/history.data` and `binary_history.data` tracks on a shared `float64` coordinate grid, and drives `spyres trace` and `spyres harness` (supporting `--numerics-mode {strict,fast}`, with `--gate` restricted to `strict`, and defaulting to strict rejection of unsupported controls unless `--allow-unsupported-controls` is explicitly given). Runs start from the rate-table cache SPYRES fills itself (`#1656`): before the judged run, the harness builds the rate tables of every net the case names into that cache without evolving a model. A run that still has to create tables is repeated once and the repeat is judged. Every case record states the cache state it ran from. `spyres trace --rates-cache cold` starts from an empty cache instead.
+`spyres.testing` parses upstream MESA `<pkg>/test/test_output` reference files (including Fortran `1pe24.16` and missing-`E` three-digit exponents like `1.2345-102`), checks the 106-case MESA `26.4.1` trajectory manifest and declared known-gaps registry (`case_manifest.toml`, `known_gaps.toml`), compares `LOGS/history.data` and `binary_history.data` tracks on a shared `float64` coordinate grid, and drives `spyres trace` and `spyres harness` (supporting `--numerics-mode {strict,fast}`, with `--gate` restricted to `strict`, and defaulting to strict rejection of unsupported controls unless `--allow-unsupported-controls` is explicitly given). Runs start from the rate-table cache SPYRES fills itself: before the judged run, the harness builds the rate tables of every net the case names into that cache without evolving a model. A run that still has to create tables is repeated once and the repeat is judged. Every case record states the cache state it ran from. `spyres trace --rates-cache cold` starts from an empty cache instead.
 
 ::: spyres.testing.compare
 
@@ -73,7 +73,7 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ::: spyres.testing.harness.baseline_regression
 
-`spyres.testing.harness.harness_shards` splits a harness campaign into disjoint shards (`spyres harness run --shard I/N`) and combines their reports for `spyres harness merge` (`#389`). Without `--case-budgets`, shards are packed by MESA `26.4.1`'s own wall time on each case, read by `spyres.testing.harness.case_timings` from `benchmarks/history_harness/case_timings.toml`, and a case over one hour gets a shard of its own. Cases from a shard that sent no report are marked `untested`, and the gate judges the remaining cases.
+`spyres.testing.harness.harness_shards` splits a harness campaign into disjoint shards (`spyres harness run --shard I/N`) and combines their reports for `spyres harness merge`. Without `--case-budgets`, shards are packed by MESA `26.4.1`'s own wall time on each case, read by `spyres.testing.harness.case_timings` from `benchmarks/history_harness/case_timings.toml`, and a case over one hour gets a shard of its own. Cases from a shard that sent no report are marked `untested`, and the gate judges the remaining cases.
 
 ::: spyres.testing.harness.harness_shards
 
@@ -87,11 +87,11 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ::: spyres.testing.harness.case_status_history
 
-`spyres.testing.harness.harness_budgets` derives per-case wall-time and step budgets for a campaign from recorded wall times and MESA step counts (`spyres harness run --budget-from-baseline`, `--mesa-step-factor`). `spyres.testing.harness.early_stop` stops a running `star` case once its partial history leaves an along-track tolerance (`--early-stop-on-divergence`, `#554`). `spyres.testing.harness.stage_steps` pairs SPYRES's per-stage step counts with the stored MESA runs (`--enforce-step-counts`, `--stop-on-excess-steps`) and computes the `--step-cap-factor` step cap, stopping an overrun as `fail (step overrun)` based on MESA's `testhub.yml` counters.
+`spyres.testing.harness.harness_budgets` derives per-case wall-time and step budgets for a campaign from recorded wall times and MESA step counts (`spyres harness run --budget-from-baseline`, `--mesa-step-factor`). `spyres.testing.harness.early_stop` stops a running `star` case once its partial history leaves an along-track tolerance (`--early-stop-on-divergence`). `spyres.testing.harness.stage_steps` pairs SPYRES's per-stage step counts with the stored MESA runs (`--enforce-step-counts`, `--stop-on-excess-steps`) and computes the `--step-cap-factor` step cap, stopping an overrun as `fail (step overrun)` based on MESA's `testhub.yml` counters.
 
 ::: spyres.testing.harness.harness_budgets
 
-`spyres.testing.harness.case_budgets` reads the committed per-case wall-time budgets, generated from measured campaign and MESA wall times by `scripts/audit/case_budgets.py` (`spyres harness run --case-budgets`, `#640`).
+`spyres.testing.harness.case_budgets` reads the committed per-case wall-time budgets, generated from measured campaign and MESA wall times by `scripts/audit/case_budgets.py` (`spyres harness run --case-budgets`).
 
 ::: spyres.testing.harness.case_budgets
 
@@ -113,7 +113,7 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ::: spyres.testing.harness.cli.merge
 
-`spyres.testing.compare.stepdump_compare` compares a SPYRES step dump with a MESA `26.4.1` step dump record by record for both the Henyey solver (`star_solver`, `#372`) and the nonlinear radial pulsation solver (`RSP` `HYD`, covering `RSPAUX`, `RSP_TRY`, `RSP_RESID`, `RSP_SOLVE`, and `RSP_CORR`, `#963`), and reports the first difference: step, solver record, zone, variable, and ULP distance (`spyres trace <suite> <case> --compare <dump>`).
+`spyres.testing.compare.stepdump_compare` compares a SPYRES step dump with a MESA `26.4.1` step dump record by record for both the Henyey solver (`star_solver`) and the nonlinear radial pulsation solver (`RSP` `HYD`, covering `RSPAUX`, `RSP_TRY`, `RSP_RESID`, `RSP_SOLVE`, and `RSP_CORR`), and reports the first difference: step, solver record, zone, variable, and ULP distance (`spyres trace <suite> <case> --compare <dump>`).
 
 ::: spyres.testing.compare.stepdump_compare
 
@@ -151,7 +151,7 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ::: spyres.testing.inventory.test_taxonomy
 
-`spyres.testing.inventory.routine_inventory` reads the committed list of every subroutine and function in the upstream MESA `26.4.1` Fortran files with its line span (`benchmarks/dashboard/routine_inventory.json`, generated from MESA sources by `scripts/dashboard/build_routine_inventory.py`, `#611`). `spyres.testing.inventory.routine_gate` checks that every `routine_map` key in the port manifest is a routine of that upstream file and that every mapped target is an existing Rust `fn` item. `spyres.testing.inventory.routine_table` derives per-module and per-file routine counts (rendered in memory by `scripts/dashboard/build_routine_table.py`). `spyres.testing.inventory.routine_backlog` attributes unmapped routines to declared-gap cases. `spyres.testing.inventory.merge_registries` splits, validates, and merges per-module and `star__*` registry fragments in memory, sharing output checks via `spyres.testing.inventory.check_generated_outputs`.
+`spyres.testing.inventory.routine_inventory` reads the committed list of every subroutine and function in the upstream MESA `26.4.1` Fortran files with its line span (`benchmarks/dashboard/routine_inventory.json`, generated from MESA sources by `scripts/dashboard/build_routine_inventory.py`). `spyres.testing.inventory.routine_gate` checks that every `routine_map` key in the port manifest is a routine of that upstream file and that every mapped target is an existing Rust `fn` item. `spyres.testing.inventory.routine_table` derives per-module and per-file routine counts (rendered in memory by `scripts/dashboard/build_routine_table.py`). `spyres.testing.inventory.routine_backlog` attributes unmapped routines to declared-gap cases. `spyres.testing.inventory.merge_registries` splits, validates, and merges per-module and `star__*` registry fragments in memory, sharing output checks via `spyres.testing.inventory.check_generated_outputs`.
 
 ::: spyres.testing.inventory.routine_inventory
 
@@ -165,11 +165,11 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ::: spyres.testing.inventory.merge_registries
 
-`spyres.testing.compare.artifact_compare` judges a case that takes zero steps and writes a result file (`star/rsp_check_2nd_crossing`): it parses the file and compares every field with the committed MESA `26.4.1` copy at the precision of the upstream format statement (`#606`).
+`spyres.testing.compare.artifact_compare` judges a case that takes zero steps and writes a result file (`star/rsp_check_2nd_crossing`): it parses the file and compares every field with the committed MESA `26.4.1` copy at the precision of the upstream format statement.
 
 ::: spyres.testing.compare.artifact_compare
 
-`spyres.testing.compare.declared_artifacts` preserves and compares declared non-history case outputs (`.mod`, profiles, photos, RSP `map.data`, `astero` outputs, and extras files) byte-for-byte against MESA `26.4.1` references under opt-in `--compare-artifacts` (`#1024`). Two declared skips apply, and the case table lists every file that matched only with them. The values of the provenance header fields (`date`, `compiler`, `build`, `MESA_SDK_version`, `math_backend`, the set the history comparison ignores) are skipped field by field, with every other header token and the line layout still compared; `--strict-headers` compares them too. Words that MESA itself does not write reproducibly are skipped where `benchmarks/history_harness/artifact_masks.toml` declares them, each with its reason and issue.
+`spyres.testing.compare.declared_artifacts` preserves and compares declared non-history case outputs (`.mod`, profiles, photos, RSP `map.data`, `astero` outputs, and extras files) byte-for-byte against `mesa_artifacts` under `--compare-artifacts` (opt-in on standalone CLI invocations, enabled by default in CI and campaign verification). Two declared skips apply, and the case table lists every file that matched only with them. The values of the provenance header fields (`date`, `compiler`, `build`, `MESA_SDK_version`, `math_backend`, the set the history comparison ignores) are skipped field by field, with every other header token and the line layout still compared; `--strict-headers` compares them too. Words that MESA itself does not write reproducibly are skipped where `benchmarks/history_harness/artifact_masks.toml` declares them, each with its reason and tracking reference.
 
 ::: spyres.testing.compare.declared_artifacts
 
@@ -179,7 +179,7 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ## Performance Benchmark Harness (`spyres.bench`)
 
-`spyres.bench` executes standalone microphysics, solver, and stellar evolution kernel benchmarks (`#146`) and writes reproducible timing captures under `benchmarks/raw/26.4.1/`.
+`spyres.bench` executes standalone microphysics, solver, and stellar evolution kernel benchmarks and writes reproducible timing captures under `benchmarks/raw/26.4.1/`.
 
 ::: spyres.bench.harness
 
@@ -227,9 +227,8 @@ Low-level Safe Rust PyO3 bindings exposed via `spyres._rust` for tracing, log re
 - **`trace_star_case`** (`(case_dir: str, out_target: str, max_steps_per_stage: int | None = None, skip_optional: bool = True, respect_intervals: bool = False, write_profiles: bool = False, is_logs_dir: bool = True, numerics_mode: str | None = None, allow_unsupported_controls: bool = False, extras: Any = None) -> dict[str, Any]`): Runs an upstream `star/test_suite/<case>` directory while streaming incremental MESA-format `LOGS/history.data` (and optional profiles).
 - **`trace_star_photo_restart`** (`(case_dir: str, photo_path: str, out_target: str, max_steps: int | None = None, skip_optional: bool = True, respect_intervals: bool = True, write_profiles: bool = False, numerics_mode: str | None = None, allow_unsupported_controls: bool = False, extras: Any = None, final_model: str | None = None) -> dict[str, Any]`): Restarts the final `do_one` stage of an upstream `star/test_suite/<case>` directory from a MESA or SPYRES restart photo, emitting fresh `LOGS/` history rows and verifying `final_model` (default stage `output_mod` or `"final.mod"`).
 
-### `wave5_bench_py`
+### `bench_batch_py`
 
 - **`w5_eval_astero_seism`** (`(nz: int) -> float`): Evaluates the `w5_astero_seism` benchmark scalar digest for `nz` zones.
 - **`w5_eval_binary_rlof_batch`** (`(nz: int, parallel: bool = False) -> _ArrF64`): Evaluates the `w5_binary_rlof` benchmark profile across `nz` binary configurations (shape `(nz,)`), dispatching across the persistent 4-thread worker team when `parallel` is `True`.
-- **`w5_eval_diff_rot_batch`** (`(nz: int, parallel: bool = False) -> _ArrF64`): Evaluates the `w5_diff_rot` benchmark profile across `nz` zones (shape `(nz,)`), dispatching across the persistent 4-thread worker team when `parallel` is `True`.
 - **`w5_eval_riemann_rsp2_batch`** (`(nz: int, parallel: bool = False) -> _ArrF64`): Evaluates the `w5_riemann_rsp2` benchmark profile across `nz` zones (shape `(nz,)`), dispatching across the persistent 4-thread worker team when `parallel` is `True`.
