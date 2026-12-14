@@ -327,7 +327,8 @@ fn eval_scalar_column(
     let nz = model.nz;
     let star_mass = model.mstar / M_SUN;
     let star_mdot = model.mstar_dot / (M_SUN / SECYER);
-    let time_step_yr = model.dt / SECYER;
+    // Stored `s% time_step` (`report.f90:226`, `history.f90:1414-1425`).
+    let time_step_yr = model.aux.time_step_yr;
     let l_surf_lsun = model.surface_l_lsun();
     let r_surf_cm = model.r.first().copied().unwrap_or(0.0);
     let r_surf_rsun = r_surf_cm / R_SUN;

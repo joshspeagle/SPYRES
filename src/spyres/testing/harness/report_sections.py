@@ -931,6 +931,32 @@ def _render_declared_artifacts_section(
                 f"{comp.identical_with_skips_count} | "
                 f"`{', '.join(applied)}` |"
             )
+    used_masks = {
+        s.removeprefix("mask:")
+        for c in comps
+        for s in c.effective_applied_skips
+        if s.startswith("mask:")
+    }
+    stale_rows = [
+        (c, remaining)
+        for c in comps
+        if (remaining := [m for m in c.stale_masks if m not in used_masks])
+    ]
+    if stale_rows:
+        lines.extend(
+            [
+                "",
+                "Stale artifact masks (applied to matched files without "
+                "hiding any difference):",
+                "",
+                "| Suite | Case | Stale masks |",
+                "| :--- | :--- | :--- |",
+            ]
+        )
+        for comp, stale in stale_rows:
+            lines.append(
+                f"| `{comp.suite}` | `{comp.case}` | `{', '.join(stale)}` |"
+            )
     diff_rows = [c for c in comps if c.status == "differs"]
     if diff_rows:
         lines.extend(

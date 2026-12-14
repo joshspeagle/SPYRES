@@ -352,6 +352,17 @@ pub fn do_relax_to_star_cut(
     // star, so a load leaves them as the last read set them
     // (`star/private/ctrls_io.f90:600-711`).
     new.controls_namelist = model.controls_namelist.take();
+    // Run-wide step counters live on `star_info` and are not cleared by
+    // `load_zams_model` (`remove_shells.f90:1306`, `evolve.rs:3674-3707`).
+    crate::evolve::evolve::StepCounters::take(model).put(&mut new);
+    // User `ixtra`/`xtra`/`lxtra` scratch arrays also live on `star_info`
+    // (`star_data_step_work.inc:956-958`) and survive `load_zams_model`.
+    new.aux.step_hist.ixtra = model.aux.step_hist.ixtra;
+    new.aux.step_hist.ixtra_old = model.aux.step_hist.ixtra_old;
+    new.aux.step_hist.xtra = model.aux.step_hist.xtra;
+    new.aux.step_hist.xtra_old = model.aux.step_hist.xtra_old;
+    new.aux.step_hist.lxtra = model.aux.step_hist.lxtra;
+    new.aux.step_hist.lxtra_old = model.aux.step_hist.lxtra_old;
     new.total_num_solver_iterations = model.total_num_solver_iterations;
     new.total_num_solver_calls = model.total_num_solver_calls;
     // `num_retries` is zeroed only when the star is allocated
@@ -373,7 +384,23 @@ pub fn do_relax_to_star_cut(
     // Counters and atmosphere base initialized in `alloc_star_data` /
     // `set_starting_star_data` (`star/private/init.f90:341, 364, 501-508,
     // 741-747`) also survive `load_zams_model` (#856).
+    let init_model_number = model.init_model_number;
     new.tau_base = model.tau_base;
+    new.init_model_number = init_model_number;
+    new.aux.num_solver_setvars = model.aux.num_solver_setvars;
+    new.solver_call_number = model.solver_call_number;
+    new.aux.diffusion_call_number = model.aux.diffusion_call_number;
+    new.why_tlim = model.why_tlim;
+    new.aux
+        .step_hist
+        .dt_why_count
+        .clone_from(&model.aux.step_hist.dt_why_count);
+    new.aux
+        .step_hist
+        .dt_why_retry_count
+        .clone_from(&model.aux.step_hist.dt_why_retry_count);
+    new.aux.step_hist.recent_log_header = model.aux.step_hist.recent_log_header;
+    new.aux.time_step_yr = model.aux.time_step_yr;
     new.aux.mesh_call_number = model.aux.mesh_call_number;
     new.aux.step_hist.timestep_hold = model.aux.step_hist.timestep_hold;
     new.aux.step_hist.model_number_for_last_retry =
@@ -426,6 +453,11 @@ pub fn do_relax_to_star_cut(
     // `do_composition_fixup`); `SPYRES` sets the variables on the new net
     // here, before `do_relax_composition`.
     prepare_new_model_for_relax(model, extras)?;
+    // `prepare_new_model_for_relax` (`init/load_model.rs:279`) resets
+    // `init_model_number` to the pre-restore placeholder (`0`). MESA's
+    // `star_remove_surface_at_cell_k` preserves the pre-cut value
+    // (`remove_shells.f90:1306`).
+    model.init_model_number = init_model_number;
     model.aux.have_mlt_vc = have_mlt_vc;
     crate::io::phase_tap::relax_sub_kind("star_cut", "cut_zams_net", model);
 

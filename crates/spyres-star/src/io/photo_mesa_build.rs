@@ -691,9 +691,21 @@ impl MesaStarPhoto {
             rand_c_cd_cm,
             extra_iwork: ctx.extra_info.0.clone(),
             extra_work: ctx.extra_info.1.clone(),
-            ixtra: pad_star_xtra(&ctx.ixtra, 0),
-            xtra: pad_star_xtra(&ctx.xtra, 0.0),
-            lxtra: pad_star_xtra(&ctx.lxtra, false),
+            ixtra: if ctx.ixtra.is_empty() {
+                model.aux.step_hist.ixtra.to_vec()
+            } else {
+                pad_star_xtra(&ctx.ixtra, 0)
+            },
+            xtra: if ctx.xtra.is_empty() {
+                model.aux.step_hist.xtra.to_vec()
+            } else {
+                pad_star_xtra(&ctx.xtra, 0.0)
+            },
+            lxtra: if ctx.lxtra.is_empty() {
+                model.aux.step_hist.lxtra.to_vec()
+            } else {
+                pad_star_xtra(&ctx.lxtra, false)
+            },
             history_column_spec: have_hist.then(|| hist.spec.clone()),
             number_of_history_columns: if have_hist {
                 to_i32(hist.names.len(), "number_of_history_columns")?

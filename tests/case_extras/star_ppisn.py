@@ -119,6 +119,24 @@ def eval_roche_fp_ft(
     }
 
 
+_LX_HYDRO_ON = 0
+_LX_HYDRO_HAS_BEEN_ON = 1
+_LX_HAVE_SAVED_GAMMA_PROF = 2
+_LX_HAVE_REACHED_GAMMA_LIMIT = 3
+_LX_HE_ZAMS = 4
+
+_X_TIME_START_PULSE = 0
+_X_DYN_TIME = 1
+_X_GAMMA_INT_BOUND = 2
+_X_TIME_SINCE_FIRST_GAMMA_ZERO = 3
+_X_STAR_AGE_AT_RELAX = 7
+
+_IX_STEPS_MET_RELAX_COND = 0
+_IX_NUM_RELAXATIONS = 1
+_IX_STEPS_SINCE_RELAX = 2
+_IX_STEPS_SINCE_HYDRO_ON = 3
+
+
 class PpisnStarExtras:
     """Brott et al. (2011) wind (`Z_solar = 0.0142`), `mstar_dot` 5%-per-step
     damper, 22-column ejecta/core history, and pulse-relaxation hooks from
@@ -311,7 +329,60 @@ class PpisnStarExtras:
                 return 0.95 * mdot_old
         return mdot
 
-    def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
+    def _sync_from_state(self, state: dict[str, Any]) -> None:
+        ix = state.get("ixtra")
+        if ix is not None and len(ix) >= 4:
+            self.ix_steps_met_relax_cond = int(ix[_IX_STEPS_MET_RELAX_COND])
+            self.ix_num_relaxations = int(ix[_IX_NUM_RELAXATIONS])
+            self.ix_steps_since_relax = int(ix[_IX_STEPS_SINCE_RELAX])
+            self.ix_steps_since_hydro_on = int(ix[_IX_STEPS_SINCE_HYDRO_ON])
+        x = state.get("xtra")
+        if x is not None and len(x) >= 8:
+            self.x_time_start_pulse = float(x[_X_TIME_START_PULSE])
+            self.x_dyn_time = float(x[_X_DYN_TIME])
+            self.x_gamma_int_bound = float(x[_X_GAMMA_INT_BOUND])
+            self.x_time_since_first_gamma_zero = float(
+                x[_X_TIME_SINCE_FIRST_GAMMA_ZERO]
+            )
+            self.x_star_age_at_relax = float(x[_X_STAR_AGE_AT_RELAX])
+        lx = state.get("lxtra")
+        if lx is not None and len(lx) >= 5:
+            self.lx_hydro_on = bool(lx[_LX_HYDRO_ON])
+            self.lx_hydro_has_been_on = bool(lx[_LX_HYDRO_HAS_BEEN_ON])
+            self.lx_have_saved_gamma_prof = bool(lx[_LX_HAVE_SAVED_GAMMA_PROF])
+            self.lx_have_reached_gamma_limit = bool(
+                lx[_LX_HAVE_REACHED_GAMMA_LIMIT]
+            )
+            self.lx_he_zams = bool(lx[_LX_HE_ZAMS])
+
+    def _xtra_payload(self, state: dict[str, Any]) -> dict[str, Any]:
+        ixtra = [int(v) for v in state.get("ixtra", [0] * 30)]
+        xtra = [float(v) for v in state.get("xtra", [0.0] * 30)]
+        lxtra = [bool(v) for v in state.get("lxtra", [False] * 30)]
+        ixtra[_IX_STEPS_MET_RELAX_COND] = self.ix_steps_met_relax_cond
+        ixtra[_IX_NUM_RELAXATIONS] = self.ix_num_relaxations
+        ixtra[_IX_STEPS_SINCE_RELAX] = self.ix_steps_since_relax
+        ixtra[_IX_STEPS_SINCE_HYDRO_ON] = self.ix_steps_since_hydro_on
+        xtra[_X_TIME_START_PULSE] = self.x_time_start_pulse
+        xtra[_X_DYN_TIME] = self.x_dyn_time
+        xtra[_X_GAMMA_INT_BOUND] = self.x_gamma_int_bound
+        xtra[_X_TIME_SINCE_FIRST_GAMMA_ZERO] = (
+            self.x_time_since_first_gamma_zero
+        )
+        xtra[_X_STAR_AGE_AT_RELAX] = self.x_star_age_at_relax
+        lxtra[_LX_HYDRO_ON] = self.lx_hydro_on
+        lxtra[_LX_HYDRO_HAS_BEEN_ON] = self.lx_hydro_has_been_on
+        lxtra[_LX_HAVE_SAVED_GAMMA_PROF] = self.lx_have_saved_gamma_prof
+        lxtra[_LX_HAVE_REACHED_GAMMA_LIMIT] = self.lx_have_reached_gamma_limit
+        lxtra[_LX_HE_ZAMS] = self.lx_he_zams
+        return {"ixtra": ixtra, "xtra": xtra, "lxtra": lxtra}
+
+    def _xtra_upd(self, state: dict[str, Any]) -> dict[str, Any]:
+        return {"op": "updates", "updates": self._xtra_payload(state)}
+
+    def extras_startup(
+        self, state: dict[str, Any], restart: bool
+    ) -> dict[str, Any]:
         """Reset the `lxtra`/`xtra`/`ixtra` trackers (`:494-521`).
 
         The `pg%` interval writes (`:519-520`) only throttle `pgstar`. A
@@ -337,6 +408,7 @@ class PpisnStarExtras:
         self.ix_steps_since_relax = 0
         self.ix_steps_since_hydro_on = 0
         self.x_star_age_at_relax = -1.0
+        return self._xtra_payload(state)
 
     def extras_check_model(self, _state: dict[str, Any]) -> str:
         """Return `keep_going` (`:559-570`)."""
@@ -364,7 +436,25 @@ class PpisnStarExtras:
         u_arr = state["u"] if u_flag else ()
         max_vel = max(float(u_arr[k]) for k in range(nz)) if u_flag else 0.0
         min_vel = min(float(u_arr[k]) for k in range(nz)) if u_flag else 0.0
-        yr_since_coll = self.x_time_since_first_gamma_zero / constants.SECYER
+        ix_arr = state.get("ixtra")
+        x_arr_xtra = state.get("xtra")
+        relax_count = (
+            int(ix_arr[_IX_NUM_RELAXATIONS])
+            if ix_arr is not None and len(ix_arr) > _IX_NUM_RELAXATIONS
+            else self.ix_num_relaxations
+        )
+        gamma_int_bound = (
+            float(x_arr_xtra[_X_GAMMA_INT_BOUND])
+            if x_arr_xtra is not None and len(x_arr_xtra) > _X_GAMMA_INT_BOUND
+            else self.x_gamma_int_bound
+        )
+        time_since_gamma_zero = (
+            float(x_arr_xtra[_X_TIME_SINCE_FIRST_GAMMA_ZERO])
+            if x_arr_xtra is not None
+            and len(x_arr_xtra) > _X_TIME_SINCE_FIRST_GAMMA_ZERO
+            else self.x_time_since_first_gamma_zero
+        )
+        yr_since_coll = time_since_gamma_zero / constants.SECYER
 
         log_r_098 = -100.0
         log_r_095 = -100.0
@@ -451,7 +541,7 @@ class PpisnStarExtras:
                 )
 
         return [
-            ("relax_count", float(self.ix_num_relaxations)),
+            ("relax_count", float(relax_count)),
             ("log_R_098", log_r_098),
             ("log_R_095", log_r_095),
             ("log_R_090", log_r_090),
@@ -467,7 +557,7 @@ class PpisnStarExtras:
             ("U_ejecta", u_ejecta),
             ("T_ejecta", t_ejecta),
             ("Omega_ejecta", omega_ejecta),
-            ("gamma_integral", self.x_gamma_int_bound),
+            ("gamma_integral", gamma_int_bound),
             ("max_velocity", max_vel),
             ("min_velocity", min_vel),
             ("yr_since_coll", yr_since_coll),
@@ -526,10 +616,10 @@ class PpisnStarExtras:
             v_div_vesc[k] = _helpers.fdiv(u_k, vesc[k])
             grav_e[k] = -c_k * m_k / r_k
             kin_e[k] = 0.5 * u_k * u_k
-            t2 = t_k * t_k
+            t4 = t_k * t_k * t_k * t_k  # `pow4` (`math_pown.f90:99`)
             therm_e[k] = (
                 gas_fac * t_k / (2.0 * float(mu_arr[k]) * rho_k)
-                + constants.CRAD * (t2 * t2) / rho_k
+                + constants.CRAD * t4 / rho_k
             )
             tot_e[k] = grav_e[k] + kin_e[k] + therm_e[k]
             vc_col[k] = float(mlt_vc[k])
@@ -557,6 +647,7 @@ class PpisnStarExtras:
         """`:827-858`: turn the hook flag on, `star_set_power_info`, and the
         uniform-omega relax at helium ZAMS.
         """
+        self._sync_from_state(state)
         ops: list[dict[str, Any]] = [
             _upd(use_other_before_struct_burn_mix=True),
             {"op": "set_power_info"},
@@ -598,6 +689,7 @@ class PpisnStarExtras:
                     _upd(use_other_before_struct_burn_mix=True),
                 ]
                 self.lx_he_zams = True
+                ops.append(self._xtra_upd(state))
                 return {"ops": ops, "continue_with": "_start_step_main"}
         return self._start_step_main(state, ops)
 
@@ -758,6 +850,7 @@ class PpisnStarExtras:
                     k_esc = kk
                     break
             if k_esc == 0:
+                ops.append(self._xtra_upd(state))
                 ops.append(
                     {"op": "write_profile", "filename": "LOGS/pisn_prof.data"}
                 )
@@ -770,6 +863,7 @@ class PpisnStarExtras:
             n = self.ix_num_relaxations + 1
             self.ix_num_relaxations = n
             self.x_star_age_at_relax = float(state["star_age"])
+            ops.append(self._xtra_upd(state))
             ops.append(
                 {
                     "op": "write_profile",
@@ -785,6 +879,7 @@ class PpisnStarExtras:
                 dt_next=float(state["dt_next"]),
             )
             ops += [
+                self._xtra_upd(state),
                 _upd(max_center_cell_dq=float(state["dq"][nz - 1])),
                 {"op": "read_controls", "filename": "inlist_hydro_off"},
                 {"op": "set_u_flag", "value": False},
@@ -829,6 +924,7 @@ class PpisnStarExtras:
         ]
         self.ix_steps_met_relax_cond = 0
         ops += [
+            self._xtra_upd(state),
             _upd(max_center_cell_dq=sv["max_center_cell_dq"]),
             {
                 "op": "write_profile",
@@ -868,6 +964,7 @@ class PpisnStarExtras:
             self.x_gamma_int_bound = gamma1_integral
         if gamma1_integral < 0.0 and not self.lx_have_saved_gamma_prof:
             self.lx_have_saved_gamma_prof = True
+            ops.append(self._xtra_upd(state))
             ops.append(
                 {
                     "op": "write_profile",
@@ -878,6 +975,7 @@ class PpisnStarExtras:
                 }
             )
         if just_did_relax:
+            ops.append(self._xtra_upd(state))
             return {"ops": ops}
         self._step = {"gamma1_integral": gamma1_integral}
         if (
@@ -915,6 +1013,7 @@ class PpisnStarExtras:
             self.lx_hydro_has_been_on = True
             self.x_time_start_pulse = -1.0
             self.ix_steps_since_hydro_on = 0
+            ops.append(self._xtra_upd(state))
             return {"ops": ops, "continue_with": "_start_step_end"}
         return self._start_step_end(state, ops)
 
@@ -984,6 +1083,7 @@ class PpisnStarExtras:
             ]
         # `call my_before_struct_burn_mix(s% id, s% dt, extras_start_step)`
         # then `extras_start_step = keep_going` (`:1222-1226`).
+        ops.append(self._xtra_upd(state))
         ops += self._before_struct_burn_mix_ops(state)
         return {"ops": ops}
 
@@ -1153,12 +1253,14 @@ class PpisnStarExtras:
         """Pulse and relax counters, and the test's termination 100 days
         after the first relax (`:1342-1379`).
         """
+        self._sync_from_state(state)
         if self.lx_have_reached_gamma_limit:
             self.x_time_since_first_gamma_zero = (
                 self.x_time_since_first_gamma_zero + float(state["dt"])
             )
         self.ix_steps_since_relax += 1
         self.ix_steps_since_hydro_on += 1
+        upd = self._xtra_payload(state)
         if (
             self.ix_num_relaxations == 1
             and self.stop_100d_after_pulse
@@ -1171,8 +1273,9 @@ class PpisnStarExtras:
                 "termination_code_str": (
                     "Successful test: evolved 100 days past first relax"
                 ),
+                "updates": upd,
             }
-        return "keep_going"
+        return ("keep_going", upd)
 
 
 def _upd(**fields: Any) -> dict[str, Any]:
