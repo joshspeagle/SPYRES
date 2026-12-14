@@ -55,7 +55,7 @@ Low-level Safe Rust PyO3 bindings exposed via `spyres._rust` for asteroseismolog
 - **`AsteroGyre`** (`(case_dir: str, mesa_dir: str)`; method `get_modes(model: StarModelHandle, el: int, store_model: bool) -> list[tuple[int, int, int, float, float, float]]`): Wraps `init_gyre` and `astero_gyre_get_modes` for one `astero` run.
 - **`StarModelHandle`** (property `model_number: int`; method `gyre_pulse_data(add_center_point: bool, keep_surface_point: bool, add_atmosphere: bool) -> tuple[list[float], list[list[float]]]`): Snapshot copy of the star model handed to extras objects that set `wants_star_model = True`.
 - **`GyreMesa`** (`(file: str)`; methods `set_constant`, `set_constant_str`, `set_mesa_constants`, `set_model`, `get_modes`, `get_modes_full`): Wraps `gyre_mesa_m` module state for one run.
-- **`GyreMesaMode`** (properties `n_pg`, `n_p`, `n_g`, `freq`, `x`, `xi_r`, `xi_h`, `dw_dx`): Mode summary and eigenfunctions returned by `GyreMesa.get_modes_full` (`#170`), with frequency in $\mathrm{Hz}$ and radial eigenfunction profiles across the GYRE grid (`1..=md%n`).
+- **`GyreMesaMode`** (properties `n_pg`, `n_p`, `n_g`, `freq`, `x`, `xi_r`, `xi_h`, `dw_dx`): Mode summary and eigenfunctions returned by `GyreMesa.get_modes_full`, with frequency in $\mathrm{Hz}$ and radial eigenfunction profiles across the GYRE grid (`1..=md%n`).
 
 ### `astero_adipls_py`
 

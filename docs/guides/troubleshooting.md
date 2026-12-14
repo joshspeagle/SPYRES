@@ -24,7 +24,7 @@ Work down this ladder from full trajectory to individual routine:
 1. **Check trajectory and stage:** Determine whether the shift stems from unsupported controls, step-count drift, logging intervals, or numerical divergence.
 2. **Bisect deep trajectories:** If divergence starts after model 10, run `spyres trace bisect` to locate the first differing step.
 3. **Compare a solver step dump:** Inspect `STATE`, `DM`, `AUX`, `EQU`, `CALL`, `CORR`, `TRY`, and `RESID` records with `spyres trace --compare`.
-4. **Replay the isolated kernel:** Run `spyres-replay`, `--xtra` Jacobian dumps, linker taps, or standalone Fortran module oracles to isolate the differing term.
+4. **Replay the isolated kernel:** Run `spyres-replay`, `--xtra` Jacobian dumps, linker taps, or standalone module oracles to isolate diverging terms.
 
 ## Match Symptoms to Instruments
 
@@ -242,6 +242,6 @@ SPYRES_DISABLE_RUNTIME_CACHE=1 \
    - `value`: Identical solver steps with differing bits (`1` ULP suggests operation order; `> 10^6` ULP suggests a missing term).
    - `location`: Identical norm bits with a different argmax `(zone, index)` tie-break.
 3. **Hex dumps distinguish `-0.0` from `+0.0`.** Step dumps print 16-digit `binary64` hex (`0000000000000000` vs `8000000000000000`), revealing sign-bit shifts that decimal readouts hide.
-4. **MESA `sizequ` counts chemistry residuals twice.** When `do_burn` or `do_mix` is true, `sizequ` adds chemistry equations twice and divides by `(nvar + nvar_chem) * nz` (`star/private/solver_support.f90:219-275`). Compare `RESID_EQUSUM` against `RESID` to reproduce that weighting.
+4. **MESA `sizequ` counts chemistry residuals twice.** When `do_burn` or `do_mix` is true, it double-counts chemistry equations (`star/private/solver_support.f90:219-275`). It divides by `(nvar + nvar_chem) * nz`; compare `RESID_EQUSUM` against `RESID`.
 5. **Handle model-number resets carefully.** `--first-model F --occurrence K` counts upward crossings and post-relax drops onto or above `F`. For `--stage S`, MESA numbers each `./rn` executable entering `star_solver`, so avoid deduplicating restarted histories on `model_number` alone.
 6. **Keep baseline and reference trees clean.** Never edit `$MESA_DIR` in place or keep unreviewed `run_star_extras.f90` edits inside reference bundles. Delete disposable scratch overlays after recording measurements.

@@ -13,6 +13,6 @@ flowchart LR
 
 - **[Engine Architecture & Splines](architecture.md)**: Crate layout, `PyO3` NumPy bindings, forward-mode dual numbers, 1D/2D spline stencils, and `"strict"` vs. `"fast"` math.
 - **[Solvers, Remeshing & Hydrodynamics](solvers-and-remeshing.md)**: Coupled 3-cell Henyey Jacobians, backtracking, adaptive remeshing, mass adjustment, `H211b` timesteps, `HLLC` Riemann shocks, and `RSP`/`RSP2` pulsation.
-- **[Strict Validation & Harness](validation.md)**: The three numerical parity levels, 106-case bit-identical verdict rules, and diagnostic CLI tools.
+- **[Strict Validation & Harness](validation.md)**: The three numerical correspondence levels, 106-case bit-identical verdict rules, and diagnostic CLI tools.
 
 For physical equations behind each module, see [Physics Concepts](../concepts/index.md). For runtime flags and thread configuration, see [Performance & Numerics](../guides/performance-and-numerics.md).

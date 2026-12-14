@@ -9,7 +9,7 @@
 | **Build a run** | Copy `$MESA_DIR/star/work`, edit `makefile`, run `./mk` | Import `spyres` in Python without per-run compilation |
 | **Configure controls** | Edit `inlist`, `&star_job`, `&controls`, `&binary_controls` | Call `StarModel.from_zams` / `set_evolve_controls` or parse namelists with `spyres.schema` |
 | **Load or save models** | Set `load_saved_model = .true.` or `save_model_filename` | Call `StarModel.from_mod_file` and `model.write_mod_file` |
-| **Binary restarts** | Write compiler-dependent `photos/` files | Save byte buffers with `model.to_photo_bytes()` and `StarModel.from_photo_bytes()` |
+| **Binary restarts** | Write compiler-dependent `photos/` files | Save `FMPHOTO2` byte buffers (`to_photo_bytes` / `from_photo_bytes`) or read/write MESA `26.4.1` `.photo` checkpoints |
 | **Custom physics hooks** | Edit `src/run_star_extras.f90` and recompile | Loop over `model.evolve_step()` in Python or attach Rust `StarExtras` / `BinaryExtras` hooks |
 | **Diagnostic plots** | Launch X11 `PGSTAR` (`&pgstar`) windows | Render `matplotlib` figures from arrays via `spyres.plotting` |
 | **Sensitivities** | Run finite differences or 33-slot `auto_diff` | Read analytical dual and hyperdual partial derivatives directly |
@@ -25,7 +25,7 @@
 
 The `spyres` CLI supports bundle management and verification workflows from a terminal:
 
-- `spyres data`: Download, checksum-verify, inspect, and clean `.safetensors` physics tables and MESA `26.4.1` test bundles.
+- `spyres data`: Download, checksum-verify, inspect, and clean binary physics tables (`FMHELM01`, `FMKAP001`, `FMDTRW01`, `FMCMSR01`, raw `rates_data`), `.safetensors` fixtures, and MESA `26.4.1` test bundles.
 - `spyres trace`: Stream MESA-formatted `LOGS/history.data` logs while running a single star, binary, or astero test case.
 - `spyres harness`: Execute the 106-case reference suite or regenerate `notes/audit/case_table.md`.
 - `spyres diff mod`: Compare ASCII `.mod` files byte-for-byte or in IEEE-754 double precision.

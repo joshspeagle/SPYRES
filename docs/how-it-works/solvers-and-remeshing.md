@@ -4,10 +4,10 @@ This page covers how `SPYRES` discretizes and advances 1D stars on CPU. Read [St
 
 ## 1. Staggered Grid and Coupled Henyey Solver
 
-`StarModel` orders $\mathrm{nz}$ Lagrangian shells from the surface (`k = 0`) to the center (`k = nz - 1`) with mass fractions $\Delta q_k = dm_k / M_\star$. Thermodynamic states ($\ln\rho_k$, $\ln T_k$, $X_{j,k}$) live at shell centers, while radius ($\ln r_k$), luminosity ($L_k$), velocity ($u_k$), and mixing fluxes live at outer faces.
+`StarModel` orders $\mathrm{nz}$ Lagrangian shells from surface (`k = 0`) to center (`k = nz - 1`). Shell masses satisfy $\Delta q_k = dm_k / M_\star$. Thermodynamic states ($\ln\rho_k$, $\ln T_k$, $X_{j,k}$) live at cell centers. Radius ($\ln r_k$), luminosity ($L_k$), velocity ($u_k$), and mixing fluxes live at outer faces.
 
-- **Pre-step density reset**: Before each step (unless `u_flag` or `RSP_flag` is set), `set_rho_to_dm_div_dv_for_new_step` recomputes $\rho_k = dm_k / [\frac{4}{3}\pi(r_k^3 - r_{k+1}^3)]$ outward from the inner core (`star/private/evolve.f90:1854-1857`, `star/private/star_utils.f90:606-632`). It runs once per step on the first try before remeshing so retries restore the reset density.
-- **3-cell Jacobian (`StarAdOrder1`)**: `eval_equations` assembles lower ($\mathbf{L}_k$), diagonal ($\mathbf{D}_k$), and upper ($\mathbf{U}_k$) blocks of $\mathbf{L}_k\,\delta\tilde{\mathbf{x}}_{k-1} + \mathbf{D}_k\,\delta\tilde{\mathbf{x}}_k + \mathbf{U}_k\,\delta\tilde{\mathbf{x}}_{k+1} = -\mathbf{F}_k$ using a 24-slot 3-cell dual stencil (`m1`, `00`, `p1`).
+- **Pre-step density reset**: Before each step (unless `u_flag` or `RSP_flag` is set), `set_rho_to_dm_div_dv_for_new_step` updates $\rho_k = dm_k / [\frac{4}{3}\pi(r_k^3 - r_{k+1}^3)]$. It sweeps outward from the core once on the first try (`star/private/evolve.f90:1854-1857`, `star/private/star_utils.f90:606-632`) so retries restore the reset density.
+- **3-cell Jacobian (`StarAdOrder1`)**: `eval_equations` assembles the lower ($\mathbf{L}_k$), diagonal ($\mathbf{D}_k$), and upper ($\mathbf{U}_k$) blocks of $\mathbf{L}_k\,\delta\tilde{\mathbf{x}}_{k-1} + \mathbf{D}_k\,\delta\tilde{\mathbf{x}}_k + \mathbf{U}_k\,\delta\tilde{\mathbf{x}}_{k+1} = -\mathbf{F}_k$. It propagates derivatives with a 24-slot 3-cell dual stencil (`m1`, `00`, `p1`).
 - **Energy forms (`eps_grav`, `hydro_energy`)**: Non-nuclear neutrino losses time-center when `non_nuc_neu_start` is active (`star/private/hydro_energy.f90:243`). Where `eos_frac_pc > 0`, `eps_grav` blends between base $(P,\rho,T)$ and Potekhin-Chabrier entropy forms using start-of-step $\Gamma$ (`star/private/eps_grav.f90:85-100`).
 - **Backtracking and norms (`do_solver_work`)**: `solve_henyey_step` scales updates, enforces `Bdomain` bounds ($w_k \ge 0$, $\alpha_{\mathrm{RTI},k} \ge 0$), and backtracks (`adjust_correction`). It follows `max_tries` retry schedules and checks `sizequ` and `sizeB` norms (`star/private/star_solver.f90`, `star/private/solver_support.f90`).
 
@@ -15,21 +15,21 @@ This page covers how `SPYRES` discretizes and advances 1D stars on CPU. Read [St
 
 ### Model Initialization Pathways
 
-- **ZAMS catalog (`StarModel.from_zams`)**: Interpolates $Z = 0.02$ Zero-Age Main Sequence models across $M_\star \in [0.51, 15.0]\,M_\odot$ (`0.51, 1.0, 2.0, 3.0, 4.0, 5.0, 10.0, 15.0` anchors).
+- **ZAMS catalog (`StarModel.from_zams`)**: Interpolates $Z = 0.02$ Zero-Age Main Sequence anchors (`0.51`, `1.0`, `2.0`, `3.0`, `4.0`, `5.0`, `10.0`, `15.0` $M_\odot$).
 - **Pre-main-sequence polytropes (`StarModel.from_pre_ms`)**: Integrates hydrostatic balance outward from $T_c$ and solves for $\rho_c$ matching $M_\star$ (`star/private/pre_ms_model.f90`).
-- **Upstream `.mod` and binary `.photo`**: `from_mod_file` and `from_mod_str` read ASCII `.mod` snapshots, while `from_photo_bytes` restores internal `FMPHOTO2` checkpoints.
+- **Upstream `.mod` and binary `.photo`**: `from_mod_file` and `from_mod_str` read ASCII `.mod` snapshots. `from_photo_bytes` restores internal `FMPHOTO2` (`v31`) buffers, while `photo_mesa` (`read_star_photo`, `trace_star_photo_restart`) reads and writes MESA `26.4.1` binary `.photo` files.
 
 ### Adaptive Remeshing and 3-Region Mass Adjustment
 
 1. **Adaptive remesh (`do_adjust_mesh`, `remesh_split_merge`)**: Evaluates up to 50 repaired mesh functions (`P_function`, `T_function1`, `he4`, nuclear gradients, and `OtherMeshFunctionsHook`). It places cell faces and remaps abundances, temperature, kinetic energy, and angular momentum (`star/private/adjust_mesh.f90`). Split-merge AMR runs when `use_split_merge_amr` is active.
 2. **Mass loss and accretion (`do_adjust_mass_step`)**: Applies super-Eddington wind caps (`max_wind`) and partitions three Lagrangian regions (`revise_q_and_dq`). It sets accreted composition (`get_xa_for_accretion`), remaps angular momentum (`set_omega_adjust_mass`), and adds `eps_mdot` (`star/private/adjust_mass.f90`).
-3. **Stop conditions and `max_age` clipping (`do_check_limits`)**: Updates all 13 `phase_of_evolution` states (`star/private/star_utils.f90:2910-2969`), triggers target-hitting redos (`dt -> 0.5 * dt`), and applies graded `max_age` timestep clipping (`star/private/evolve.f90:1829-1929, 2079-2143`).
+3. **Stop conditions and `max_age` clipping (`do_check_limits`)**: Updates all 13 `phase_of_evolution` states (`star/private/star_utils.f90:2910-2969`). It also triggers target-hitting redos (`dt -> 0.5 * dt`) and applies graded `max_age` timestep clipping (`star/private/evolve.f90:1829-1929, 2079-2143`).
 
 ## 3. Energy Balance, Retries, and H211b Timesteps
 
 After each converged step, `update_step_energy_conservation` audits total energy across internal, `Quad`-precision gravitational and kinetic, rotational, and turbulent terms (`star/private/evolve.f90:1101-1373`). Step sources (`adjust_mass`, `conv_premix`, `phase_separation`, `element_diffusion`, `op_split_burn`) combine with solve fluxes so `error_in_energy_conservation` catches leaks loudly.
 
-Accepted steps compute a 5-point boxcar-smoothed relative state change $v_{c,n} = \|\delta\mathbf{x}_{\mathrm{smooth}}\|$ and feed the Söderlind & Wang (2006) `H211b` ($b = 4$) digital filter (`star/private/timestep.f90`):
+Accepted steps smooth relative state changes over 5 points into $v_{c,n} = \|\delta\mathbf{x}_{\mathrm{smooth}}\|$. They then apply the Söderlind & Wang (2006) `H211b` ($b = 4$) digital filter (`star/private/timestep.f90`):
 
 $$\frac{\Delta t_{n+1}}{\Delta t_n} = \left(\frac{v_{\mathrm{target}}}{v_{c,n}}\right)^{1/b} \left(\frac{v_{\mathrm{target}}}{v_{c,n-1}}\right)^{1/b} \left(\frac{\Delta t_n}{\Delta t_{n-1}}\right)^{-1/(2b)}.$$
 

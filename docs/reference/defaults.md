@@ -6,7 +6,7 @@
 
 ## 1. Arithmetic Mode Defaults (`NumericsMode`)
 
-All Rust physics crates call `spyres-math` (`#165`) and support two run-level arithmetic modes built from the same Rust physics source.
+All Rust physics crates call `spyres-math` and support two run-level arithmetic modes built from the same Rust physics source.
 
 | Setting | Default | Behavior & Verification Scope |
 | :--- | :--- | :--- |

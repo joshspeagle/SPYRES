@@ -89,7 +89,7 @@ print(
 
 ![Internal convective structure of a 4 Msun ZAMS star and 8-mass ZAMS Hertzsprung-Russell diagram](assets/figures/wave4_star_structure_evolution.png)
 
-*Figure 1: Generated on CPU by `scripts/docs/figures/build_docs_figures.py` (`wave4.py`, default release `"strict"` build, run date `2026-12-05`). Left: $4\,M_\odot$, $Z = 0.02$ Zero-Age Main Sequence radiative gradient ($\nabla_{\mathrm{rad}}$, blue dashed), adiabatic gradient ($\nabla_{\mathrm{ad}}$, dark dotted), Safe Rust actual gradient ($\nabla_T$, solid ember-orange), and warm shaded convective core ($\nabla_{\mathrm{rad}} > \nabla_{\mathrm{ad}}$). Right: 8-mass $Z = 0.02$ ZAMS locus ($M_\star \in [0.51, 15.0]\,M_\odot$, solid ember-orange with circular markers) in the Hertzsprung-Russell diagram.*
+*Figure 1: Generated on CPU by `scripts/docs/figures/build_docs_figures.py` (`wave4.py`, default release `"strict"` build, run date `2026-12-05`). Left: $4\,M_\odot$, $Z = 0.02$ Zero-Age Main Sequence $\nabla_{\mathrm{rad}}$ (blue dashed), $\nabla_{\mathrm{ad}}$ (dotted), Safe Rust $\nabla_T$ (orange), and convective core (shaded). Right: 8-mass $Z = 0.02$ ZAMS locus ($M_\star \in [0.51, 15.0]\,M_\odot$, ember-orange markers) in the Hertzsprung-Russell diagram.*
 
 ---
 

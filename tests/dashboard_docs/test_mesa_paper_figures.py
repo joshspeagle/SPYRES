@@ -227,11 +227,12 @@ def test_synthetic_mesa_paper_figures_and_ledgers_removed() -> None:
 
 
 def test_mesa_paper_figures_page_is_non_synthetic_roadmap() -> None:
-    """`mesa_paper_figures.md` describes the `#173` roadmap cleanly."""
+    """`mesa_paper_figures.md` describes the non-synthetic roadmap cleanly."""
     page = ROOT / "docs" / "benchmarks" / "mesa_paper_figures.md"
     assert page.is_file()
     text = page.read_text(encoding="utf-8")
-    assert "#173" in text
+    assert "MESA I-VI Comparison-Figure Roadmap" in text
+    assert "unmodified MESA `26.4.1` inlists" in text
     assert "\u2014" not in text
     for forbidden in (
         "Verified Value",
