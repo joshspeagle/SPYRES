@@ -4,8 +4,9 @@
 //!
 //! Requires the `replay-tap` Cargo feature (`--features replay-tap`, off by
 //! default). When `replay-tap` is disabled, `spyres-star` drops the
-//! `spyres-replay` dependency and [`active`] compiles to an `#[inline(always)]`
-//! `false` no-op with zero runtime cost.
+//! `spyres-replay` dependency and [`active`] checks `SPYRES_REPLAY_TAP` once via
+//! `OnceLock`, panicking if it is set and non-empty so an inactive build cannot
+//! silently ignore a capture request (`#147`). Otherwise it returns `false`.
 //!
 //! When compiled with `--features replay-tap`, the tap remains disabled unless
 //! the environment variable `SPYRES_REPLAY_TAP` names an output file. When
@@ -31,8 +32,7 @@ use spyres_turb::{MltOption, TurbOutput};
 use crate::state::star_ad::StarAdOrder1;
 
 /// Environment variable naming the tap's output file (used when built with
-/// `--features replay-tap`).
-#[cfg_attr(not(feature = "replay-tap"), allow(dead_code))]
+/// `--features replay-tap`, and checked fail-loudly when built without it).
 pub const TAP_ENV: &str = "SPYRES_REPLAY_TAP";
 
 /// Arguments and results of one `Get_results` evaluation, as assembled by
@@ -378,19 +378,39 @@ mod imp {
 
 #[cfg(not(feature = "replay-tap"))]
 mod imp {
+    use std::sync::OnceLock;
+
     use spyres_eos::EosEvalOutput;
     use spyres_turb::{
         MltInputs, MltParams, TdcInputs, TdcOutput, TdcParams, TurbOutput,
     };
 
-    use super::GetResultsArgs;
+    use super::{GetResultsArgs, TAP_ENV};
     use crate::state::model::StarModel;
     use crate::state::star_ad::StarAdOrder1;
 
-    /// Always returns `false` when the `replay-tap` feature is disabled.
-    #[inline(always)]
+    static CHECKED: OnceLock<()> = OnceLock::new();
+
+    /// Fail loudly if `SPYRES_REPLAY_TAP` is set in a feature-off build.
+    pub(super) fn check_tap_env_value(val: Option<&str>) {
+        if let Some(path) = val {
+            assert!(
+                path.trim().is_empty(),
+                "{TAP_ENV}={path:?} is set, but spyres-star was built \
+                 without the replay-tap feature; rebuild with \
+                 --features replay-tap"
+            );
+        }
+    }
+
+    /// Always returns `false` when the `replay-tap` feature is disabled, after
+    /// checking once via `OnceLock` that `SPYRES_REPLAY_TAP` is unset or empty.
+    #[inline]
     #[must_use]
     pub(crate) fn active(_model: &StarModel) -> bool {
+        CHECKED.get_or_init(|| {
+            check_tap_env_value(std::env::var(TAP_ENV).ok().as_deref());
+        });
         false
     }
 
@@ -453,6 +473,16 @@ mod tests {
                 StarControls::default(),
             );
             assert!(!super::active(&model));
+            super::imp::check_tap_env_value(None);
+            super::imp::check_tap_env_value(Some(""));
+            super::imp::check_tap_env_value(Some("   "));
         }
+    }
+
+    #[cfg(not(feature = "replay-tap"))]
+    #[test]
+    #[should_panic(expected = "built without the replay-tap feature")]
+    fn test_replay_tap_off_panics_when_env_non_empty() {
+        super::imp::check_tap_env_value(Some("tap.out"));
     }
 }
