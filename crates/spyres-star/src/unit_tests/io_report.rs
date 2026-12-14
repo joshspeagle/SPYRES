@@ -941,11 +941,9 @@ fn test_profile_reads_do_report_center_eta_and_v_div_csound_across_set_vars() {
     }
     model.csound[0] = updated_cs0;
 
-    let specs = parse_star_profile_columns(
-        "zone\ncsound\neta\nv_div_csound\n",
-        None,
-    )
-    .expect("specs");
+    let specs =
+        parse_star_profile_columns("zone\ncsound\neta\nv_div_csound\n", None)
+            .expect("specs");
     let tbl = read_mesa_log_str(&format_star_profile_text(&model, &specs))
         .expect("parse profile");
     let got_center_eta = match tbl
