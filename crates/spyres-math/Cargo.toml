@@ -9,9 +9,9 @@ description = "IEEE-754 float64 elementary and domain-safe mathematical intrinsi
 
 [dependencies]
 spyres-const = { path = "../spyres-const" }
-spyres-crlibm-sys = { path = "../spyres-crlibm-sys" }
 
 [dev-dependencies]
+spyres-crlibm-sys = { path = "../spyres-crlibm-sys" }
 spyres-testing = { path = "../spyres-testing" }
 proptest = "1.5"
 

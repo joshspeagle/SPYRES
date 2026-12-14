@@ -20,6 +20,24 @@ pytestmark = pytest.mark.invariant
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _VERIFIER_PATH = _REPO_ROOT / "scripts" / "data" / "verify_generated.py"
 _SYNTH_HOST_LDD = "ldd (Ubuntu GLIBC 2.39-0ubuntu8.8) 2.39"
+_CRLIBM_TABLE_FILES = (
+    "asincos.rs",
+    "atan.rs",
+    "atan_acc.rs",
+    "csh.rs",
+    "exp.rs",
+    "expm1.rs",
+    "log.rs",
+    "log1p.rs",
+    "mod.rs",
+    "pow.rs",
+    "rem_pio2.rs",
+    "scs.rs",
+    "trig.rs",
+    "trig_acc.rs",
+    "trigpi.rs",
+)
+
 _EXPECTED_RUST_FILES = {
     "crates/spyres-autodiff/src/order2_gen.rs",
     "crates/spyres-autodiff/src/order3_gen.rs",
@@ -31,6 +49,10 @@ _EXPECTED_RUST_FILES = {
     "crates/spyres-math/src/glibc_exp_pow_data.rs",
     "crates/spyres-math/src/glibc_log_data.rs",
     "crates/spyres-math/src/glibc_trig_data.rs",
+    *(
+        f"crates/spyres-math/src/crlibm/tables/{fname}"
+        for fname in _CRLIBM_TABLE_FILES
+    ),
 }
 
 
@@ -489,6 +511,27 @@ def _setup_synthetic_new_targets(
         _write(repo / rel, raw)
 
 
+def _setup_crlibm_tables(repo: pathlib.Path) -> None:
+    """Create synthetic ``gen_crlibm_tables.py`` and generated table modules."""
+    file_map = {
+        fname: (f'// @generated\npub(crate) const TAG: &str = "{fname}";\n')
+        for fname in _CRLIBM_TABLE_FILES
+    }
+    _write(
+        repo / "crates/spyres-math/scripts/gen_crlibm_tables.py",
+        (
+            "import pathlib\n"
+            "CSRC_DIR = pathlib.Path('unused_csrc')\n"
+            "TABLES_DIR = pathlib.Path('unused_tables')\n"
+            f"_FILES = {file_map!r}\n"
+            "def build_all():\n"
+            "    return dict(_FILES), {}\n"
+        ),
+    )
+    for fname, content in file_map.items():
+        _write(repo / f"crates/spyres-math/src/crlibm/tables/{fname}", content)
+
+
 def _create_synthetic_repo(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
     """Assemble a full synthetic repository under ``tmp_path``."""
     repo = tmp_path / "repo"
@@ -504,6 +547,7 @@ def _create_synthetic_repo(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
         ),
     )
     _setup_autodiff_targets(repo)
+    _setup_crlibm_tables(repo)
     paths = _setup_replay_and_write_cases(repo, tmp_path)
     ext = _setup_external_math_rust(repo, tmp_path)
     _setup_synthetic_mesa_tables(repo, mesa_dir)
@@ -614,7 +658,7 @@ def test_clean_match_and_json_out_preserves_files(
     assert exit_code == 0
     report = json.loads(json_out.read_text(encoding="utf-8"))
     assert report["overall_status"] == "PASS"
-    assert len(report["checks"]) == 21
+    assert len(report["checks"]) == 36
     by_id = {r["target_id"]: r for r in report["checks"]}
     assert by_id["glibc_provenance"]["status"] == "provenance"
     assert all(
@@ -901,6 +945,9 @@ def test_live_repo_skip_mesa_tables(tmp_path: pathlib.Path) -> None:
         report["discovered_generated_non_rust"]
     )
     assert by_id["fortran_write_cases"]["status"] == "PASS"
+    for fname in _CRLIBM_TABLE_FILES:
+        tid = f"crlibm_table_{fname.removesuffix('.rs')}"
+        assert by_id[tid]["status"] == "PASS"
     assert by_id["binary128_vectors"]["status"] == "PASS"
     assert by_id["mesa_terminations"]["status"] == "PASS"
     assert by_id["binary_assets"]["status"] == "PASS"
@@ -918,6 +965,7 @@ def test_live_repo_skip_mesa_tables(tmp_path: pathlib.Path) -> None:
             str(_REPO_ROOT),
             "--strict",
             "--targets",
+            "crlibm_tables",
             "fortran_write_cases",
             "binary128_vectors",
             "mesa_terminations",

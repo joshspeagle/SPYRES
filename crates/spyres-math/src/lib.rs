@@ -8,7 +8,7 @@
 //! through this crate from a single Rust source (`#165`):
 //!
 //! - **[`NumericsMode::Strict`] (default)**: *Correctly rounded toward zero as
-//!   `CRMATH` does it.* Specifically, `strict` mode binds the vendored INRIA
+//!   `CRMATH` does it.* Specifically, `strict` mode evaluates the pure-Rust INRIA
 //!   `crlibm 1.0beta4` routines called by MESA `26.4.1`'s `CRMATH 1.2` module
 //!   (`math/public/math_lib_crmath.f90`, `crmath_r_dp.f90`), using `*_rz`
 //!   entry points everywhere except `exp`, `acos`, and `acospi` (which call
@@ -25,9 +25,9 @@
 //!   `cabs`/`hypot` sites call [`libm_log`], [`libm_log10`], [`libm_exp`],
 //!   [`libm_pow`] and [`libm_hypot`], a deterministic transcription of the
 //!   reference build's glibc 2.39 ([`glibc`], `#198`, until `v0.2.0`). This
-//!   contract is specified at the bit level so a future pure-Rust
-//!   correctly rounded backend can replace `spyres-crlibm-sys` and be
-//!   verified bit for bit against it.
+//!   implementation is `#![forbid(unsafe_code)]` in pure Rust and is verified
+//!   bit for bit against the test-only C oracle `spyres-crlibm-sys` and
+//!   independent 120-digit `mpmath` oracles.
 //! - **[`NumericsMode::Fast`]**: Evaluates Rust `std` `f64` intrinsics and
 //!   permits hardware fused multiply-add via [`fma`] (`a.mul_add(b, c)`). `Fast`
 //!   mode is hardware-dependent and is validated against `Strict` mode, never
@@ -35,7 +35,8 @@
 
 #![forbid(unsafe_code)]
 
-mod crlibm;
+#[doc(hidden)]
+pub mod crlibm;
 mod fast_ops;
 pub mod glibc;
 mod glibc_exp_pow_data;

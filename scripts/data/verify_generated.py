@@ -169,6 +169,28 @@ class RustTargetSpec:
     aliases: tuple[str, ...] = ()
 
 
+_CRLIBM_TABLE_FILES: tuple[str, ...] = (
+    "asincos.rs",
+    "atan.rs",
+    "atan_acc.rs",
+    "csh.rs",
+    "exp.rs",
+    "expm1.rs",
+    "log.rs",
+    "log1p.rs",
+    "mod.rs",
+    "pow.rs",
+    "rem_pio2.rs",
+    "scs.rs",
+    "trig.rs",
+    "trig_acc.rs",
+    "trigpi.rs",
+)
+
+_CRLIBM_TARGET_IDS: tuple[str, ...] = tuple(
+    f"crlibm_table_{fname.removesuffix('.rs')}" for fname in _CRLIBM_TABLE_FILES
+)
+
 RUST_TARGETS: tuple[RustTargetSpec, ...] = (
     RustTargetSpec(
         "autodiff_order2",
@@ -239,6 +261,16 @@ RUST_TARGETS: tuple[RustTargetSpec, ...] = (
         "crates/spyres-math/tests/data/glibc_2_39/gen_glibc_trig_tables.py",
         "glibc_trig_data",
         ("glibc_trig_data.rs",),
+    ),
+    *(
+        RustTargetSpec(
+            f"crlibm_table_{fname.removesuffix('.rs')}",
+            f"crates/spyres-math/src/crlibm/tables/{fname}",
+            "crates/spyres-math/scripts/gen_crlibm_tables.py",
+            "crlibm_table",
+            (f"crlibm/{fname}",),
+        )
+        for fname in _CRLIBM_TABLE_FILES
     ),
 )
 
@@ -467,6 +499,7 @@ _STATIC_TARGET_ALIASES: dict[str, tuple[str, ...]] = {
         "autodiff_overloads",
         "turb_tdc",
     ),
+    "crlibm_tables": _CRLIBM_TARGET_IDS,
     "tables": ("nets_bin", "ion_tables", "namelist_keys"),
     "mesa-tables": ("nets_bin", "ion_tables", "namelist_keys"),
     "fixtures": (
@@ -1049,7 +1082,62 @@ def _verify_external_stdout_rust(
     )
 
 
-def _verify_rust_target(spec: RustTargetSpec, cfg: VerifyConfig) -> CheckResult:
+def _verify_crlibm_table(
+    spec: RustTargetSpec,
+    cfg: VerifyConfig,
+    crlibm_cache: dict[pathlib.Path, dict[str, str]],
+) -> CheckResult:
+    """Verify one generated ``crlibm/tables/*.rs`` file."""
+    missing = _check_paths_present(
+        cfg.repo_root,
+        spec.target_id,
+        "generated_rust",
+        spec.rel_path,
+        spec.generator,
+    )
+    if missing is not None:
+        return missing
+    if cfg.repo_root not in crlibm_cache:
+        script = cfg.repo_root / spec.generator
+        mod = _load_module_from_path("_verify_gen_crlibm_tables", script)
+        orig_csrc = mod.CSRC_DIR
+        orig_tables = mod.TABLES_DIR
+        mod.CSRC_DIR = cfg.repo_root / "crates" / "spyres-crlibm-sys" / "csrc"
+        mod.TABLES_DIR = (
+            cfg.repo_root
+            / "crates"
+            / "spyres-math"
+            / "src"
+            / "crlibm"
+            / "tables"
+        )
+        try:
+            files, _ = mod.build_all()
+        finally:
+            mod.CSRC_DIR = orig_csrc
+            mod.TABLES_DIR = orig_tables
+        crlibm_cache[cfg.repo_root] = files
+    fname = pathlib.Path(spec.rel_path).name
+    files = crlibm_cache[cfg.repo_root]
+    if fname not in files:
+        return CheckResult(
+            spec.target_id,
+            "generated_rust",
+            spec.rel_path,
+            spec.generator,
+            STATUS_DRIFT,
+            f"generator did not emit {fname}",
+        )
+    return _compare_generated_bytes(
+        spec, cfg.repo_root / spec.rel_path, files[fname].encode("utf-8")
+    )
+
+
+def _verify_rust_target(
+    spec: RustTargetSpec,
+    cfg: VerifyConfig,
+    crlibm_cache: dict[pathlib.Path, dict[str, str]] | None = None,
+) -> CheckResult:
     """Dispatch verification for one registered generated Rust target."""
     if spec.kind in (
         "autodiff_order2",
@@ -1062,6 +1150,9 @@ def _verify_rust_target(spec: RustTargetSpec, cfg: VerifyConfig) -> CheckResult:
         return _verify_replay_state(spec, cfg)
     if spec.kind == "fortran_write_cases":
         return _verify_fortran_write_cases(spec, cfg)
+    if spec.kind == "crlibm_table":
+        cache = {} if crlibm_cache is None else crlibm_cache
+        return _verify_crlibm_table(spec, cfg, cache)
     if spec.kind == "gyre_quadmath":
         return _verify_external_stdout_rust(
             spec, cfg, cfg.gcc_dir, "--gcc-dir", lambda root: [str(root)]
@@ -2353,6 +2444,7 @@ def _collect_rust_results(
 ) -> list[CheckResult]:
     """Verify registered generated Rust files and flag unregistered ones."""
     results: list[CheckResult] = []
+    crlibm_cache: dict[pathlib.Path, dict[str, str]] = {}
     rust_filter_on = selected is not None and any(
         s.target_id in selected for s in RUST_TARGETS
     )
@@ -2363,7 +2455,7 @@ def _collect_rust_results(
                 "generated_rust",
                 spec.rel_path,
                 spec.generator,
-                functools.partial(_verify_rust_target, spec, cfg),
+                functools.partial(_verify_rust_target, spec, cfg, crlibm_cache),
             )
             if res is not None:
                 results.append(res)
