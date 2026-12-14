@@ -169,6 +169,28 @@ class RustTargetSpec:
     aliases: tuple[str, ...] = ()
 
 
+_CRLIBM_TABLE_FILES: tuple[str, ...] = (
+    "asincos.rs",
+    "atan.rs",
+    "atan_acc.rs",
+    "csh.rs",
+    "exp.rs",
+    "expm1.rs",
+    "log.rs",
+    "log1p.rs",
+    "mod.rs",
+    "pow.rs",
+    "rem_pio2.rs",
+    "scs.rs",
+    "trig.rs",
+    "trig_acc.rs",
+    "trigpi.rs",
+)
+
+_CRLIBM_TARGET_IDS: tuple[str, ...] = tuple(
+    f"crlibm_table_{fname.removesuffix('.rs')}" for fname in _CRLIBM_TABLE_FILES
+)
+
 RUST_TARGETS: tuple[RustTargetSpec, ...] = (
     RustTargetSpec(
         "autodiff_order2",
@@ -239,6 +261,16 @@ RUST_TARGETS: tuple[RustTargetSpec, ...] = (
         "crates/spyres-math/tests/data/glibc_2_39/gen_glibc_trig_tables.py",
         "glibc_trig_data",
         ("glibc_trig_data.rs",),
+    ),
+    *(
+        RustTargetSpec(
+            f"crlibm_table_{fname.removesuffix('.rs')}",
+            f"crates/spyres-math/src/crlibm/tables/{fname}",
+            "crates/spyres-math/scripts/gen_crlibm_tables.py",
+            "crlibm_table",
+            (f"crlibm/{fname}",),
+        )
+        for fname in _CRLIBM_TABLE_FILES
     ),
 )
 
@@ -467,6 +499,7 @@ _STATIC_TARGET_ALIASES: dict[str, tuple[str, ...]] = {
         "autodiff_overloads",
         "turb_tdc",
     ),
+    "crlibm_tables": _CRLIBM_TARGET_IDS,
     "tables": ("nets_bin", "ion_tables", "namelist_keys"),
     "mesa-tables": ("nets_bin", "ion_tables", "namelist_keys"),
     "fixtures": (
@@ -1049,7 +1082,62 @@ def _verify_external_stdout_rust(
     )
 
 
-def _verify_rust_target(spec: RustTargetSpec, cfg: VerifyConfig) -> CheckResult:
+def _verify_crlibm_table(
+    spec: RustTargetSpec,
+    cfg: VerifyConfig,
+    crlibm_cache: dict[pathlib.Path, dict[str, str]],
+) -> CheckResult:
+    """Verify one generated ``crlibm/tables/*.rs`` file."""
+    missing = _check_paths_present(
+        cfg.repo_root,
+        spec.target_id,
+        "generated_rust",
+        spec.rel_path,
+        spec.generator,
+    )
+    if missing is not None:
+        return missing
+    if cfg.repo_root not in crlibm_cache:
+        script = cfg.repo_root / spec.generator
+        mod = _load_module_from_path("_verify_gen_crlibm_tables", script)
+        orig_csrc = mod.CSRC_DIR
+        orig_tables = mod.TABLES_DIR
+        mod.CSRC_DIR = cfg.repo_root / "crates" / "spyres-crlibm-sys" / "csrc"
+        mod.TABLES_DIR = (
+            cfg.repo_root
+            / "crates"
+            / "spyres-math"
+            / "src"
+            / "crlibm"
+            / "tables"
+        )
+        try:
+            files, _ = mod.build_all()
+        finally:
+            mod.CSRC_DIR = orig_csrc
+            mod.TABLES_DIR = orig_tables
+        crlibm_cache[cfg.repo_root] = files
+    fname = pathlib.Path(spec.rel_path).name
+    files = crlibm_cache[cfg.repo_root]
+    if fname not in files:
+        return CheckResult(
+            spec.target_id,
+            "generated_rust",
+            spec.rel_path,
+            spec.generator,
+            STATUS_DRIFT,
+            f"generator did not emit {fname}",
+        )
+    return _compare_generated_bytes(
+        spec, cfg.repo_root / spec.rel_path, files[fname].encode("utf-8")
+    )
+
+
+def _verify_rust_target(
+    spec: RustTargetSpec,
+    cfg: VerifyConfig,
+    crlibm_cache: dict[pathlib.Path, dict[str, str]] | None = None,
+) -> CheckResult:
     """Dispatch verification for one registered generated Rust target."""
     if spec.kind in (
         "autodiff_order2",
@@ -1062,6 +1150,9 @@ def _verify_rust_target(spec: RustTargetSpec, cfg: VerifyConfig) -> CheckResult:
         return _verify_replay_state(spec, cfg)
     if spec.kind == "fortran_write_cases":
         return _verify_fortran_write_cases(spec, cfg)
+    if spec.kind == "crlibm_table":
+        cache = {} if crlibm_cache is None else crlibm_cache
+        return _verify_crlibm_table(spec, cfg, cache)
     if spec.kind == "gyre_quadmath":
         return _verify_external_stdout_rust(
             spec, cfg, cfg.gcc_dir, "--gcc-dir", lambda root: [str(root)]
@@ -2272,8 +2363,10 @@ def _build_target_alias_map() -> dict[str, tuple[str, ...]]:
 
 def _resolve_requested_targets(
     raw_targets: Sequence[str] | None,
+    *,
+    flag_name: str = "target",
 ) -> set[str] | None:
-    """Resolve CLI ``--targets`` group and artifact aliases to canonical IDs."""
+    """Resolve CLI ``--targets``/``--exclude`` names and groups to IDs."""
     if not raw_targets:
         return None
     alias_map = _build_target_alias_map()
@@ -2286,7 +2379,7 @@ def _resolve_requested_targets(
             if tok not in alias_map:
                 valid = ", ".join(sorted(alias_map))
                 raise ValueError(
-                    f"Unknown target {tok!r}; expected one of: {valid}"
+                    f"Unknown {flag_name} {tok!r}; expected one of: {valid}"
                 )
             selected.update(alias_map[tok])
     return selected
@@ -2350,9 +2443,12 @@ def _collect_rust_results(
     cfg: VerifyConfig,
     selected: set[str] | None,
     discovered_paths: list[str],
+    *,
+    force_discovery: bool = False,
 ) -> list[CheckResult]:
     """Verify registered generated Rust files and flag unregistered ones."""
     results: list[CheckResult] = []
+    crlibm_cache: dict[pathlib.Path, dict[str, str]] = {}
     rust_filter_on = selected is not None and any(
         s.target_id in selected for s in RUST_TARGETS
     )
@@ -2363,11 +2459,11 @@ def _collect_rust_results(
                 "generated_rust",
                 spec.rel_path,
                 spec.generator,
-                functools.partial(_verify_rust_target, spec, cfg),
+                functools.partial(_verify_rust_target, spec, cfg, crlibm_cache),
             )
             if res is not None:
                 results.append(res)
-    if selected is None or rust_filter_on:
+    if selected is None or rust_filter_on or force_discovery:
         for rel_path in discovered_paths:
             if rel_path not in _RUST_BY_PATH:
                 results.append(
@@ -2491,6 +2587,8 @@ def _collect_non_rust_results(
     cfg: VerifyConfig,
     selected: set[str] | None,
     discovered_non_rust: list[str],
+    *,
+    force_discovery: bool = False,
 ) -> list[CheckResult]:
     """Verify MESA tables, fixtures, audit ledgers, and glibc provenance."""
     results: list[CheckResult] = []
@@ -2510,7 +2608,7 @@ def _collect_non_rust_results(
         )
         if res is not None:
             results.append(res)
-    if selected is None or non_rust_filter_on:
+    if selected is None or non_rust_filter_on or force_discovery:
         registered = _registered_non_rust_paths(cfg)
         for rel_path in discovered_non_rust:
             if rel_path not in registered:
@@ -2543,11 +2641,23 @@ def _collect_verification_results(
     selected: set[str] | None,
     discovered_paths: list[str],
     discovered_non_rust: list[str],
+    *,
+    force_discovery: bool = False,
 ) -> list[CheckResult]:
     """Execute selected generated-file, table, fixture, and provenance runs."""
     return [
-        *_collect_rust_results(cfg, selected, discovered_paths),
-        *_collect_non_rust_results(cfg, selected, discovered_non_rust),
+        *_collect_rust_results(
+            cfg,
+            selected,
+            discovered_paths,
+            force_discovery=force_discovery,
+        ),
+        *_collect_non_rust_results(
+            cfg,
+            selected,
+            discovered_non_rust,
+            force_discovery=force_discovery,
+        ),
     ]
 
 
@@ -2600,23 +2710,40 @@ def _summarize_results(
 
 
 def run_verification(
-    cfg: VerifyConfig, targets: Sequence[str] | None = None
+    cfg: VerifyConfig,
+    targets: Sequence[str] | None = None,
+    exclude: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Run all selected generated-artifact and provenance verifications.
 
     Args:
         cfg: Verification configuration.
         targets: Optional target names or groups to verify.
+        exclude: Optional target names, paths, or groups to exclude.
 
     Returns:
         Structured report dictionary with ``exit_code``, ``overall_status``,
         ``summary``, discovered artifact lists, and ``checks``.
     """
-    selected = _resolve_requested_targets(targets)
+    requested = _resolve_requested_targets(targets, flag_name="target")
+    excluded = _resolve_requested_targets(exclude, flag_name="exclude")
+    if excluded is not None:
+        base = (
+            set(requested)
+            if requested is not None
+            else set(_STATIC_TARGET_ALIASES["all"])
+        )
+        selected: set[str] | None = base - excluded
+    else:
+        selected = requested
     discovered_paths = discover_generated_rust_files(cfg.repo_root)
     discovered_non_rust = discover_generated_non_rust_files(cfg.repo_root)
     results = _collect_verification_results(
-        cfg, selected, discovered_paths, discovered_non_rust
+        cfg,
+        selected,
+        discovered_paths,
+        discovered_non_rust,
+        force_discovery=requested is None,
     )
     overall, exit_code, counts = _summarize_results(results, cfg, selected)
     return {
@@ -2624,6 +2751,7 @@ def run_verification(
         "exit_code": exit_code,
         "strict": cfg.effective_strict,
         "requested_targets": sorted(selected) if selected is not None else None,
+        "excluded_targets": sorted(excluded) if excluded is not None else [],
         "repo_root": str(cfg.repo_root),
         "mesa_dir": str(cfg.mesa_dir) if cfg.mesa_dir is not None else None,
         "skip_mesa_tables": cfg.skip_mesa_tables,
@@ -2719,6 +2847,16 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional target IDs, paths, or groups (rust, tables, glibc).",
     )
+    parser.add_argument(
+        "--exclude",
+        nargs="+",
+        action="extend",
+        default=None,
+        help=(
+            "Target IDs, paths, or groups to exclude from verification "
+            "(repeatable; defaults to running all other targets)."
+        ),
+    )
     return parser
 
 
@@ -2760,7 +2898,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(list(argv) if argv is not None else None)
     try:
         cfg = _config_from_args(args)
-        report = run_verification(cfg, targets=args.targets)
+        report = run_verification(
+            cfg, targets=args.targets, exclude=args.exclude
+        )
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2

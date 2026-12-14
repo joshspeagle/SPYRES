@@ -7,6 +7,10 @@ authors.workspace = true
 repository.workspace = true
 description = "Core 1D stellar structure, Henyey hydrostatic/hydrodynamic solver, and evolution engine (star_data and star)."
 
+[features]
+default = []
+replay-tap = ["dep:spyres-replay"]
+
 [dependencies]
 spyres-atm = { path = "../spyres-atm" }
 spyres-autodiff = { path = "../spyres-autodiff" }
@@ -24,7 +28,7 @@ spyres-net = { path = "../spyres-net" }
 spyres-neu = { path = "../spyres-neu" }
 spyres-num = { path = "../spyres-num" }
 spyres-rates = { path = "../spyres-rates" }
-spyres-replay = { path = "../spyres-replay" }
+spyres-replay = { path = "../spyres-replay", optional = true }
 spyres-schema = { path = "../spyres-schema" }
 spyres-turb = { path = "../spyres-turb" }
 spyres-utils = { path = "../spyres-utils" }

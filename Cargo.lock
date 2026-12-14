@@ -695,7 +695,6 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "spyres-math",
- "spyres-testing",
  "spyres-utils",
  "tempfile",
 ]
@@ -921,7 +920,7 @@ name = "spyres-schema"
 version = "0.1.0"
 dependencies = [
  "proptest",
- "spyres-testing",
+ "spyres-utils",
 ]
 
 [[package]]
@@ -957,6 +956,7 @@ name = "spyres-testing"
 version = "0.1.0"
 dependencies = [
  "proptest",
+ "spyres-utils",
 ]
 
 [[package]]
@@ -979,7 +979,6 @@ dependencies = [
  "proptest",
  "rayon",
  "serde",
- "spyres-testing",
 ]
 
 [[package]]

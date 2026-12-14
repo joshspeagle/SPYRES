@@ -116,6 +116,12 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
+path = "tests/harness/test_rates_cache_harness.py"
+language = "python"
+module = "star"
+kind = "invariant"
+
+[[tests]]
 path = "tests/physics/test_adjust_mass_385.py"
 language = "python"
 module = "star"

@@ -677,16 +677,22 @@ fn test_multistage_rn_logs_dir_routing() {
          /\n",
     )
     .expect("write inlist_s2");
-    let rep = spyres_star::run_test_suite_case_with_logs(
-        ms_case.path(),
-        true,
-        Some(1),
-        false,
-        spyres_star::StarLogsOptions {
-            output_root: Some(ms_out.path()),
-            explicit_history_file: None,
-            history_interval_override: Some(1),
-            write_profiles_override: Some(false),
+    let cache_dir = TempTestDir::new("rates_cache_ms");
+    let rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        cache_dir.path(),
+        || {
+            spyres_star::run_test_suite_case_with_logs(
+                ms_case.path(),
+                true,
+                Some(1),
+                false,
+                spyres_star::StarLogsOptions {
+                    output_root: Some(ms_out.path()),
+                    explicit_history_file: None,
+                    history_interval_override: Some(1),
+                    write_profiles_override: Some(false),
+                },
+            )
         },
     )
     .expect("run 2-stage case");
@@ -1059,16 +1065,22 @@ fn test_1011_multistage_finish_step_cut_without_trace_replaces_history() {
     // stage-2 history row (`6`) replaces stage 1's `[1, 3, 4]` (`history.f90:313`).
     write_three_stage_append_replace_case(case_dir.path(), 0, 1, 1);
 
+    let cache_dir = TempTestDir::new("rates_cache_1011");
     let hist_path = out_dir.path().join("LOGS").join("history.data");
     let mut extras = StageFinishCutExtras::new(hist_path.clone());
-    let rep = run_test_suite_case_with_extras(
-        case_dir.path(),
-        true,
-        None,
-        false,
-        StarLogsOptions::from_target(out_dir.path(), true, true, false),
-        InlistLoadOptions::default(),
-        &mut extras,
+    let rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        cache_dir.path(),
+        || {
+            run_test_suite_case_with_extras(
+                case_dir.path(),
+                true,
+                None,
+                false,
+                StarLogsOptions::from_target(out_dir.path(), true, true, false),
+                InlistLoadOptions::default(),
+                &mut extras,
+            )
+        },
     )
     .expect("three-stage replace case runs");
     assert!(rep.passed, "expected pass, got {}", rep.termination_code);
@@ -1097,16 +1109,22 @@ fn test_1011_multistage_shared_logs_appends_when_finish_step_relaxes() {
     // `history.f90:499`) so `[6, 9]` appends onto stage 1's `[1, 3, 4]`.
     write_three_stage_append_replace_case(case_dir.path(), 2, 2, 1);
 
+    let cache_dir = TempTestDir::new("rates_cache_1011_ms");
     let hist_path = out_dir.path().join("LOGS").join("history.data");
     let mut extras = StageFinishCutExtras::new(hist_path.clone());
-    let rep = run_test_suite_case_with_extras(
-        case_dir.path(),
-        true,
-        None,
-        false,
-        StarLogsOptions::from_target(out_dir.path(), true, true, false),
-        InlistLoadOptions::default(),
-        &mut extras,
+    let rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        cache_dir.path(),
+        || {
+            run_test_suite_case_with_extras(
+                case_dir.path(),
+                true,
+                None,
+                false,
+                StarLogsOptions::from_target(out_dir.path(), true, true, false),
+                InlistLoadOptions::default(),
+                &mut extras,
+            )
+        },
     )
     .expect("three-stage case runs");
     assert!(rep.passed, "expected pass, got {}", rep.termination_code);
@@ -1151,16 +1169,22 @@ fn test_1011_multistage_relax_ending_on_history_interval_multiple_replaces() {
     // stage 1's `[1, 3, 4]` with `[5, 6, 9]`.
     write_three_stage_append_replace_case(case_dir.path(), 2, 2, 2);
 
+    let cache_dir = TempTestDir::new("rates_cache_1011_mult");
     let hist_path = out_dir.path().join("LOGS").join("history.data");
     let mut extras = StageFinishCutExtras::new(hist_path.clone());
-    let rep = run_test_suite_case_with_extras(
-        case_dir.path(),
-        true,
-        None,
-        false,
-        StarLogsOptions::from_target(out_dir.path(), true, true, false),
-        InlistLoadOptions::default(),
-        &mut extras,
+    let rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        cache_dir.path(),
+        || {
+            run_test_suite_case_with_extras(
+                case_dir.path(),
+                true,
+                None,
+                false,
+                StarLogsOptions::from_target(out_dir.path(), true, true, false),
+                InlistLoadOptions::default(),
+                &mut extras,
+            )
+        },
     )
     .expect("three-stage multiple case runs");
     assert!(rep.passed, "expected pass, got {}", rep.termination_code);
@@ -1191,16 +1215,22 @@ fn test_1011_explicit_history_file_and_incremental_append_semantics() {
          do_one inlist_s2 s2.mod\n",
     )
     .expect("rewrite rn");
+    let cache_dir = TempTestDir::new("rates_cache_1011_exp");
     let out_file = out_dir.path().join("explicit_history.data");
     let mut extras = StageFinishCutExtras::new(out_file.clone());
-    let rep = run_test_suite_case_with_extras(
-        case_dir.path(),
-        true,
-        None,
-        false,
-        StarLogsOptions::from_target(&out_file, false, true, false),
-        InlistLoadOptions::default(),
-        &mut extras,
+    let rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        cache_dir.path(),
+        || {
+            run_test_suite_case_with_extras(
+                case_dir.path(),
+                true,
+                None,
+                false,
+                StarLogsOptions::from_target(&out_file, false, true, false),
+                InlistLoadOptions::default(),
+                &mut extras,
+            )
+        },
     )
     .expect("two-stage explicit file runs");
     assert!(rep.passed, "expected pass, got {}", rep.termination_code);

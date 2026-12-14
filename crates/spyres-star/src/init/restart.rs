@@ -31,6 +31,7 @@ pub(crate) fn load_restart_photo(
     bundle: &InlistBundle,
     controls: StarControls,
     job: StarJobControls,
+    hooks: &crate::state::hydro_state::HydroAuxState,
     restart_filename: &str,
     extras: &mut dyn StarExtras,
 ) -> Result<StarModel, StarError> {
@@ -53,6 +54,10 @@ pub(crate) fn load_restart_photo(
     super::job_init::check_initials(initial_mass, initial_z, &m);
     m.eos_config = bundle.eos_config;
     m.kap_config = bundle.kap_config.clone();
+    // Carry `extras_controls` hooks (e.g. `other_rate_get`) onto `m` before
+    // `set_net` builds the reaction-rate tables
+    // (`star/job/run_star_support.f90:430, 459`, `star/private/net.f90:754-760`).
+    super::job_init::carry_extras_hooks(hooks, &mut m);
     let net_name = m.job.net_name.clone();
     crate::micro::micro::set_net(&mut m, &net_name, Some(&bundle.case_dir))?;
     // `if (s% rotation_flag) s% have_j_rot = .true.` (`init.f90:906`).

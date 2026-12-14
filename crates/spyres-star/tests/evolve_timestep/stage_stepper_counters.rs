@@ -90,14 +90,20 @@ fn two_star_run_reports_counters_for_finished_and_force_stopped_star() {
     fs::write(tmp.root.join("inlist_star2"), star_inlist(1.0, 50))
         .expect("write inlist_star2");
 
-    let rep = run_test_suite_case_with_extras(
-        &tmp.root,
-        true,
-        None,
-        false,
-        StarLogsOptions::default(),
-        InlistLoadOptions::default(),
-        &mut DefaultStarExtras,
+    let cache_dir = tmp.root.join("rates_cache");
+    let rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        &cache_dir,
+        || {
+            run_test_suite_case_with_extras(
+                &tmp.root,
+                true,
+                None,
+                false,
+                StarLogsOptions::default(),
+                InlistLoadOptions::default(),
+                &mut DefaultStarExtras,
+            )
+        },
     )
     .expect("two-star case runs");
     assert!(rep.passed);
@@ -143,14 +149,20 @@ fn write_two_star_case(
 fn run_case(
     root: &std::path::Path,
 ) -> spyres_star::inlist::runner::CaseRunReport {
-    run_test_suite_case_with_extras(
-        root,
-        true,
-        None,
-        false,
-        StarLogsOptions::default(),
-        InlistLoadOptions::default(),
-        &mut DefaultStarExtras,
+    let cache_dir = root.join(".test_rates_cache");
+    spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        &cache_dir,
+        || {
+            run_test_suite_case_with_extras(
+                root,
+                true,
+                None,
+                false,
+                StarLogsOptions::default(),
+                InlistLoadOptions::default(),
+                &mut DefaultStarExtras,
+            )
+        },
     )
     .expect("two-star case runs")
 }

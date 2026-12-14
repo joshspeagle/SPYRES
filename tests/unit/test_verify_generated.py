@@ -20,6 +20,24 @@ pytestmark = pytest.mark.invariant
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _VERIFIER_PATH = _REPO_ROOT / "scripts" / "data" / "verify_generated.py"
 _SYNTH_HOST_LDD = "ldd (Ubuntu GLIBC 2.39-0ubuntu8.8) 2.39"
+_CRLIBM_TABLE_FILES = (
+    "asincos.rs",
+    "atan.rs",
+    "atan_acc.rs",
+    "csh.rs",
+    "exp.rs",
+    "expm1.rs",
+    "log.rs",
+    "log1p.rs",
+    "mod.rs",
+    "pow.rs",
+    "rem_pio2.rs",
+    "scs.rs",
+    "trig.rs",
+    "trig_acc.rs",
+    "trigpi.rs",
+)
+
 _EXPECTED_RUST_FILES = {
     "crates/spyres-autodiff/src/order2_gen.rs",
     "crates/spyres-autodiff/src/order3_gen.rs",
@@ -31,6 +49,10 @@ _EXPECTED_RUST_FILES = {
     "crates/spyres-math/src/glibc_exp_pow_data.rs",
     "crates/spyres-math/src/glibc_log_data.rs",
     "crates/spyres-math/src/glibc_trig_data.rs",
+    *(
+        f"crates/spyres-math/src/crlibm/tables/{fname}"
+        for fname in _CRLIBM_TABLE_FILES
+    ),
 }
 
 
@@ -489,6 +511,27 @@ def _setup_synthetic_new_targets(
         _write(repo / rel, raw)
 
 
+def _setup_crlibm_tables(repo: pathlib.Path) -> None:
+    """Create synthetic ``gen_crlibm_tables.py`` and generated table modules."""
+    file_map = {
+        fname: (f'// @generated\npub(crate) const TAG: &str = "{fname}";\n')
+        for fname in _CRLIBM_TABLE_FILES
+    }
+    _write(
+        repo / "crates/spyres-math/scripts/gen_crlibm_tables.py",
+        (
+            "import pathlib\n"
+            "CSRC_DIR = pathlib.Path('unused_csrc')\n"
+            "TABLES_DIR = pathlib.Path('unused_tables')\n"
+            f"_FILES = {file_map!r}\n"
+            "def build_all():\n"
+            "    return dict(_FILES), {}\n"
+        ),
+    )
+    for fname, content in file_map.items():
+        _write(repo / f"crates/spyres-math/src/crlibm/tables/{fname}", content)
+
+
 def _create_synthetic_repo(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
     """Assemble a full synthetic repository under ``tmp_path``."""
     repo = tmp_path / "repo"
@@ -504,6 +547,7 @@ def _create_synthetic_repo(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
         ),
     )
     _setup_autodiff_targets(repo)
+    _setup_crlibm_tables(repo)
     paths = _setup_replay_and_write_cases(repo, tmp_path)
     ext = _setup_external_math_rust(repo, tmp_path)
     _setup_synthetic_mesa_tables(repo, mesa_dir)
@@ -614,7 +658,7 @@ def test_clean_match_and_json_out_preserves_files(
     assert exit_code == 0
     report = json.loads(json_out.read_text(encoding="utf-8"))
     assert report["overall_status"] == "PASS"
-    assert len(report["checks"]) == 21
+    assert len(report["checks"]) == 36
     by_id = {r["target_id"]: r for r in report["checks"]}
     assert by_id["glibc_provenance"]["status"] == "provenance"
     assert all(
@@ -901,6 +945,9 @@ def test_live_repo_skip_mesa_tables(tmp_path: pathlib.Path) -> None:
         report["discovered_generated_non_rust"]
     )
     assert by_id["fortran_write_cases"]["status"] == "PASS"
+    for fname in _CRLIBM_TABLE_FILES:
+        tid = f"crlibm_table_{fname.removesuffix('.rs')}"
+        assert by_id[tid]["status"] == "PASS"
     assert by_id["binary128_vectors"]["status"] == "PASS"
     assert by_id["mesa_terminations"]["status"] == "PASS"
     assert by_id["binary_assets"]["status"] == "PASS"
@@ -918,6 +965,7 @@ def test_live_repo_skip_mesa_tables(tmp_path: pathlib.Path) -> None:
             str(_REPO_ROOT),
             "--strict",
             "--targets",
+            "crlibm_tables",
             "fortran_write_cases",
             "binary128_vectors",
             "mesa_terminations",
@@ -1184,3 +1232,160 @@ def test_generator_error_records_error_without_aborting(
     assert by_id["binary128_vectors"]["status"] == "ERROR"
     assert "boom" in by_id["binary128_vectors"]["details"]["stderr"]
     assert by_id["fortran_write_cases"]["status"] == "PASS"
+
+
+def test_exclude_flag_and_aliases(tmp_path: pathlib.Path) -> None:
+    """``--exclude`` filters aliases cleanly and populates report metadata."""
+    mod = _load_verifier()
+    env = _create_synthetic_repo(tmp_path)
+    json_out = tmp_path / "exclude_report.json"
+
+    exit_code = mod.main(
+        [
+            "--repo-root",
+            str(env["repo"]),
+            "--mesa-dir",
+            str(env["mesa"]),
+            "--state-spec",
+            str(env["state_spec"]),
+            "--gcc-dir",
+            str(env["gcc"]),
+            "--glibc-dir",
+            str(env["glibc"]),
+            "--sdk-glibc",
+            "2.39",
+            "--strict",
+            "--exclude",
+            "autodiff",
+            "glibc",
+            "--exclude",
+            "tables,hdf5_min_digests",
+            "--json-out",
+            str(json_out),
+        ]
+    )
+    assert exit_code == 0
+    report = json.loads(json_out.read_text(encoding="utf-8"))
+    by_id = {r["target_id"]: r for r in report["checks"]}
+    excluded = set(report["excluded_targets"])
+    assert {
+        "autodiff_order2",
+        "autodiff_order3",
+        "autodiff_overloads",
+        "turb_tdc",
+        "glibc_provenance",
+        "nets_bin",
+        "ion_tables",
+        "namelist_keys",
+        "hdf5_min_digests",
+    }.issubset(excluded)
+    assert not (excluded & set(by_id))
+    assert by_id["fortran_write_cases"]["status"] == "PASS"
+    assert by_id["binary128_vectors"]["status"] == "PASS"
+
+
+def test_unknown_exclude_and_exclude_all_fail_closed(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Unknown ``--exclude`` tokens exit 2 and ``--exclude all`` fails."""
+    mod = _load_verifier()
+    env = _create_synthetic_repo(tmp_path)
+
+    assert (
+        mod.main(
+            [
+                "--repo-root",
+                str(env["repo"]),
+                "--exclude",
+                "nonexistent_target",
+            ]
+        )
+        == 2
+    )
+    assert (
+        mod.main(
+            [
+                "--repo-root",
+                str(env["repo"]),
+                "--strict",
+                "--exclude",
+                "all",
+            ]
+        )
+        == 1
+    )
+
+
+def test_exclude_keeps_unregistered_discovery(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``--exclude`` still flags unregistered generated files as DRIFT."""
+    mod = _load_verifier()
+    env = _create_synthetic_repo(tmp_path)
+    repo = env["repo"]
+    _write(repo / "crates/spyres-math/src/extra_gen.rs", "// @generated\n")
+    _write(
+        repo / "benchmarks/history_harness/untracked_excl.toml",
+        "# @generated\nx = 1\n",
+    )
+
+    report = mod.run_verification(
+        _full_cfg(mod, env, sdk_glibc="2.39"),
+        exclude=["rust", "non_rust"],
+    )
+    by_id = {r["target_id"]: r for r in report["checks"]}
+    assert report["exit_code"] == 1
+    assert (
+        by_id["unregistered:crates/spyres-math/src/extra_gen.rs"]["status"]
+        == "DRIFT"
+    )
+    assert (
+        by_id["unregistered:benchmarks/history_harness/untracked_excl.toml"][
+            "status"
+        ]
+        == "DRIFT"
+    )
+
+
+def test_live_repo_ci_exclude_invocation(tmp_path: pathlib.Path) -> None:
+    """Live CI ``--exclude`` command checks all hermetic targets + crlibm."""
+    mod = _load_verifier()
+    json_out = tmp_path / "live_ci_exclude.json"
+
+    exit_code = mod.main(
+        [
+            "--repo-root",
+            str(_REPO_ROOT),
+            "--strict",
+            "--sdk-glibc",
+            "2.39",
+            "--exclude",
+            "autodiff",
+            "mesa-tables",
+            "hdf5_min_digests",
+            "rates_state_fixture",
+            "extras_routines",
+            "autodiff_minmax_order",
+            "--exclude",
+            "gyre_quadmath",
+            "--exclude",
+            "glibc_exp_pow_data",
+            "glibc_log_data",
+            "glibc_trig_data",
+            "--exclude",
+            "replay_state",
+            "--json-out",
+            str(json_out),
+        ]
+    )
+    assert exit_code == 0
+    report = json.loads(json_out.read_text(encoding="utf-8"))
+    by_id = {r["target_id"]: r for r in report["checks"]}
+    assert report["summary"]["PASS"] == 19
+    assert report["summary"]["provenance"] == 1
+    assert report["summary"]["WARN"] == 0
+    assert report["summary"]["SKIP"] == 0
+    assert report["summary"]["DRIFT"] == 0
+    assert report["summary"]["ERROR"] == 0
+    for tid in mod._CRLIBM_TARGET_IDS:
+        assert by_id[tid]["status"] == "PASS"

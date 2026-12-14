@@ -3,7 +3,8 @@
 //! by `SPYRES` (`#552`).
 //!
 //! The MESA overlay (`benchmarks/fortran_mesa/replay/`) and `SPYRES`'s tap
-//! (`spyres-star`, environment variable `SPYRES_REPLAY_TAP`) write the
+//! (`spyres-star` built with `--features replay-tap`, environment variable
+//! `SPYRES_REPLAY_TAP`) write the
 //! same families in the same format. Records are matched by
 //! `(family, model, solver_iter, k, site, occurrence)`, where the occurrence
 //! counts earlier records with the same other key fields in file order (so

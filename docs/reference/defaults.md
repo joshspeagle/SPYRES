@@ -59,8 +59,8 @@ Single-zone Safe Rust microphysics kernels propagate exact forward-mode dual and
 | `SPYRES_DATA_DIR` | `~/.cache/spyres/data` | Locates downloaded physics tables and optional test bundles. |
 | `SPYRES_CACHE_DIR` | `~/.cache/spyres/derived` | Stores derived EOS slice caches under a `v1/` subdirectory. Must not overlap `SPYRES_DATA_DIR`. |
 | `SPYRES_DISABLE_RUNTIME_CACHE` | Unset (`False`) | Disables writing derived runtime slice caches when enabled, and with them the persisted rate-table cache. |
-| `SPYRES_RATES_CACHE` | Unset | Rate-table cache a `star`, `binary` or `astero` run reads and writes, like upstream's `rates_cache_dir`. Unset: `$SPYRES_CACHE_DIR/v1/rates_cache/<key>`, keyed on the `rates_data` bundle and the source that generates the tables. `off`: no cache, so every table is created. Any other value: that directory. |
-| `SPYRES_RATES_CACHE_REPORT` | Unset | File each run appends its rate-table cache use to (one JSON object per `do_one`), which the harness reads to record the cache state a case ran from. |
+| `SPYRES_RATES_CACHE` | Unset | Rate-table cache a `star`, `binary` or `astero` run reads and writes, matching MESA's `rates_cache_dir` (`#1656`). Unset or empty defaults to `$SPYRES_CACHE_DIR/v1/rates_cache/<key>` (keyed on the `rates_data` bundle and table generator source, or `off` when `SPYRES_DISABLE_RUNTIME_CACHE` is set). Set to `off` to disable disk rate-table caching (`rates_use_cache = .false.`, building every table fresh), or set to a directory path to pin an isolated cache (as CI and the harness do). |
+| `SPYRES_RATES_CACHE_REPORT` | Unset | Optional JSONL file path where each `do_one` run appends one summary object recording the cache path, cache reads, and tables created (`SPYRES_RATES_CACHE_SEED` can supply an optional read-only warm seed directory for the harness). |
 | `SPYRES_REQUIRE_ZERO_SKIPS` | Enabled (`True`) | Fails tests loudly when required local bundles are missing. |
 
 When running concurrent workers or reproducible multi-core benchmarks, cap Safe Rust `rayon` and BLAS/OpenMP threads before starting Python:

@@ -39,7 +39,7 @@ Work down this ladder from full trajectory to individual routine:
 | Divergence occurs at model 1..3 or after restart | Solver step-dump diff | `spyres trace <suite> <case> --out <dir> --compare <dump>.stepdump` | Bit-level `STATE`, `DM`, `AUX`, `EQU`, `CALL`, `CORR`, `NEWTON`, `FOLD`, `TRY`, `RESID` | Skips `XTRA` and `RESTART` records; bypasses `RSP` runs |
 | Many cached step dumps need batch triage | Divergence summary table | `python benchmarks/fortran_mesa/stepdumps/first_divergence_table.py --dumps <dir>` | Markdown and JSON table of first divergence model, record, column, and ULP distance | Skips secondary `binary`/`astero` stages and passes `--allow-unsupported-controls` |
 | `STATE` matches while `EQU`, `CORR`, or `TRY` differs | Manual `XTRA` and Jacobian dump | `run_stepdumps.py --xtra star` plus `SPYRES_STEPDUMP_XTRA_JAC_ZONES` | MESA `START_*`/`RESID*`/`CORR_*`/`JAC_*` and SPYRES `JAC_*`/`MLT_*`/`SCALAR_*` records | `trace --compare` skips `XTRA` lines; compare MESA and SPYRES dumps manually |
-| `AUX` values differ at matching `STATE` | Routine record and replay | `benchmarks/fortran_mesa/replay/run_capture.py`, `SPYRES_REPLAY_TAP`, `spyres-replay` | Bit-identical inputs and outputs for `TDC`, `MLT`, `GETR`, and `EOS` calls | Intercepts `TDC`, `MLT`, `GETR`, and `EOS` calls only |
+| `AUX` values differ at matching `STATE` | Routine record and replay | `benchmarks/fortran_mesa/replay/run_capture.py`, `SPYRES_REPLAY_TAP` (`--features replay-tap`), `spyres-replay` | Bit-identical inputs and outputs for `TDC`, `MLT`, `GETR`, and `EOS` calls | Requires `replay-tap` feature; intercepts `TDC`, `MLT`, `GETR`, and `EOS` calls only |
 | Binary implicit RLOF `mdot` or bracket differs | Binary RLOF `XTRA` or fixture | `run_stepdumps.py --xtra binary-rlo --xtra-binary-models FIRST:LAST` | Explicit vs implicit `mdot`, `f`, brackets, `find0_quadratic`/`find0`, and rate clamps | SPYRES omits `binary-rlo` `XTRA`; inspect MESA `.xtra` beside SPYRES binary logs |
 | Rotation `omega` differs across remeshes | Recycled `omega` diff | `benchmarks/fortran_mesa/recycled_omega/mesa_omega_tap.patch` + `compare_omega_reads.py` | Out-of-range reads past `prev_nz_old` matched in remesh order | Targets `binary_other_irot` remesh reads (`rotmix_oracles/` covers 1D diffusion) |
 | Oscillation frequencies or astero tracks differ | Pulse taps and track wrapper | `gyre_pulse_data/compare_pulse_live_run.py`, `pulse_export_tap/`, `astero_track_tap/` | Live `GYRE`/`ADIPLS` call labels, exported `star_info` arrays, and per-track histories | Export comparison requires a compiled MESA tap run for `pulse_export_tap` |
@@ -178,9 +178,11 @@ python benchmarks/fortran_mesa/replay/run_capture.py \
 cargo run --release -p spyres-replay -- replay_out/star/conserve_angular_momentum.replay
 ```
 
-To compare MESA and `SPYRES` captures directly, set `SPYRES_REPLAY_TAP` (optionally scoped by `SPYRES_REPLAY_TAP_MODELS` and `SPYRES_REPLAY_TAP_FIRST`):
+To compare MESA and `SPYRES` captures directly, first build `spyres-star` (or the `spyres-py` extension) with the `replay-tap` Cargo feature (`--features replay-tap`, off by default), then set `SPYRES_REPLAY_TAP` (optionally scoped by `SPYRES_REPLAY_TAP_MODELS` and `SPYRES_REPLAY_TAP_FIRST`):
 
 ```bash
+maturin develop --release --features replay-tap -m crates/spyres-py/Cargo.toml
+
 SPYRES_REPLAY_TAP=fm.replay SPYRES_REPLAY_TAP_MODELS=1 \
     spyres trace star conserve_angular_momentum --out fm_out --max-steps 1
 
