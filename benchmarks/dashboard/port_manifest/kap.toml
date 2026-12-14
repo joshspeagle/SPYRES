@@ -172,24 +172,24 @@ upstream_path = "kap/private/kap_ctrls_io.f90"
 module = "kap"
 upstream_lines = 527
 upstream_sha256 = "5fdec2f58ad1c46ed2d437a3c4f98f4df46f65a3b19bd1b3e046fe0c3b62fe37"
-spyres_files = ["crates/spyres-kap/src/controls_io.rs", "crates/spyres-kap/src/types.rs", "crates/spyres-star/src/inlist/populate_micro.rs"]
+spyres_files = ["crates/spyres-kap/src/controls_io/namelist.rs", "crates/spyres-kap/src/types.rs", "crates/spyres-star/src/inlist/populate_micro.rs"]
 notes = "8/8 routines full with 0-ULP libkap.a oracle parity in kap_r2_oracles (#1526; held at ported_unchecked pending full #1520 reach census): set_default_controls, read_namelist, read_controls_file, store_controls (sharing validate_kap_type2_bounds with populate_micro::populate_kap_section), write_namelist, set_controls_for_writing, get_kap_controls, and set_kap_controls ported verbatim."
 [files.routine_map]
-"get_kap_controls" = "crates/spyres-kap/src/controls_io.rs::get_kap_controls"
-"read_controls_file" = "crates/spyres-kap/src/controls_io.rs::read_controls_file"
-"read_namelist" = "crates/spyres-kap/src/controls_io.rs::read_namelist"
-"set_controls_for_writing" = "crates/spyres-kap/src/controls_io.rs::set_controls_for_writing"
-"set_default_controls" = "crates/spyres-kap/src/controls_io.rs::set_default_controls"
-"set_kap_controls" = "crates/spyres-kap/src/controls_io.rs::set_kap_controls"
-"store_controls" = "crates/spyres-kap/src/controls_io.rs::store_controls"
-"write_namelist" = "crates/spyres-kap/src/controls_io.rs::write_namelist"
+"get_kap_controls" = "crates/spyres-kap/src/controls_io/namelist.rs::get_kap_controls"
+"read_controls_file" = "crates/spyres-kap/src/controls_io/namelist.rs::read_controls_file"
+"read_namelist" = "crates/spyres-kap/src/controls_io/namelist.rs::read_namelist"
+"set_controls_for_writing" = "crates/spyres-kap/src/controls_io/namelist.rs::set_controls_for_writing"
+"set_default_controls" = "crates/spyres-kap/src/controls_io/namelist.rs::set_default_controls"
+"set_kap_controls" = "crates/spyres-kap/src/controls_io/namelist.rs::set_kap_controls"
+"store_controls" = "crates/spyres-kap/src/controls_io/namelist.rs::store_controls"
+"write_namelist" = "crates/spyres-kap/src/controls_io/namelist.rs::write_namelist"
 
 [[files]]
 upstream_path = "kap/private/kap_eval.f90"
 module = "kap"
 upstream_lines = 874
 upstream_sha256 = "c7ddba42f54f7b6fa32969b1e7b802fd76d013ec920613bc52bdcbddf9340d93"
-spyres_files = ["crates/spyres-kap/src/blend.rs", "crates/spyres-kap/src/compton.rs", "crates/spyres-kap/src/controls_io.rs", "crates/spyres-kap/src/eval.rs"]
+spyres_files = ["crates/spyres-kap/src/blend.rs", "crates/spyres-kap/src/compton.rs", "crates/spyres-kap/src/controls_io/kap_def.rs", "crates/spyres-kap/src/eval.rs"]
 notes = "All 6/6 kap_eval routines full with 0-ULP libkap.a oracle parity across kap_parity_1250, kap_regimes_sample.replay (#1506), and kap_r2_oracles BLEND_HT/get_kap_highT_Results (#1250, #1526; held at ported_unchecked pending full #1520 reach census); KapHooks impl on controls_io::KapHandle dispatches other_{elect_cond,compton,radiative}_opacity (defaulting to null_other_*_opacity), f_max_mesa/f_min_mesa/f_add_mesa match kap_eval.o disassembly (#1148), NaN parity (#1215), is_bad (#700, #924), direct IEEE fC/fN (#1164); zbase < 0 returns KapError::InvalidComposition."
 [files.routine_map]
 "Compton_Opacity" = "crates/spyres-kap/src/compton.rs::compton_opacity"
@@ -466,21 +466,21 @@ upstream_path = "kap/public/kap_def.f90"
 module = "kap"
 upstream_lines = 834
 upstream_sha256 = "c4271ed5c4fd16b01cf1570b190b54a1ad2ebad32c8d2dd0538b993b3b309651"
-spyres_files = ["crates/spyres-kap/src/controls_io.rs", "crates/spyres-kap/src/spline.rs"]
+spyres_files = ["crates/spyres-kap/src/controls_io/kap_def.rs", "crates/spyres-kap/src/spline.rs"]
 notes = "2/2 applicable routines full with 0-ULP libkap.a oracle parity (#1163, #1250, #1526; held at ported_unchecked pending full #1520 reach census): get_output_string (kap_parity_1250) and kap_def_init (kap_r2_oracles); handle allocators and table deallocators are fortran_mem N/A."
 [files.routine_map]
 "get_output_string" = "crates/spyres-kap/src/spline.rs::get_output_string"
-"kap_def_init" = "crates/spyres-kap/src/controls_io.rs::kap_def_init"
+"kap_def_init" = "crates/spyres-kap/src/controls_io/kap_def.rs::kap_def_init"
 
 [[files]]
 upstream_path = "kap/public/kap_lib.f90"
 module = "kap"
 upstream_lines = 868
 upstream_sha256 = "7ced181ca4636da7c161f8ae7ba177c9de1a8ff9d76bea8f87915d25b096b749"
-spyres_files = ["crates/spyres-kap/src/blend.rs", "crates/spyres-kap/src/compton.rs", "crates/spyres-kap/src/conduction.rs", "crates/spyres-kap/src/controls_io.rs", "crates/spyres-kap/src/eval.rs", "crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/op_mono/hu.rs", "crates/spyres-kap/src/op_mono/master_grid.rs", "crates/spyres-kap/src/op_mono/mod.rs", "crates/spyres-kap/src/op_mono/mombarg.rs", "crates/spyres-kap/src/op_mono/mombarg_grad.rs", "crates/spyres-kap/src/op_mono/op4stars.rs", "crates/spyres-kap/src/op_mono/op_osc.rs", "crates/spyres-kap/src/op_mono/radacc.rs"]
+spyres_files = ["crates/spyres-kap/src/blend.rs", "crates/spyres-kap/src/compton.rs", "crates/spyres-kap/src/conduction.rs", "crates/spyres-kap/src/controls_io/kap_def.rs", "crates/spyres-kap/src/controls_io/mod.rs", "crates/spyres-kap/src/controls_io/namelist.rs", "crates/spyres-kap/src/controls_io/parser.rs", "crates/spyres-kap/src/eval.rs", "crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/op_mono/hu.rs", "crates/spyres-kap/src/op_mono/master_grid.rs", "crates/spyres-kap/src/op_mono/mod.rs", "crates/spyres-kap/src/op_mono/mombarg.rs", "crates/spyres-kap/src/op_mono/mombarg_grad.rs", "crates/spyres-kap/src/op_mono/op4stars.rs", "crates/spyres-kap/src/op_mono/op_osc.rs", "crates/spyres-kap/src/op_mono/radacc.rs"]
 notes = "All 22 applicable public kap entry points ported verbatim: 16/22 routines match libkap.a at 0 ULP across kap_parity_1250, kap_regimes_sample.replay (#1506), and kap_r2_oracles (#1526); excluded in CI (6 routines requiring multi-GB external #286 bundles): load_op_mono_data, call_load_op_master, call_compute_grad_mombarg (#169, #1312), call_compute_gamma_grid_mombarg (#169, #1311), call_compute_kappa_mombarg, call_compute_kappa_grid_mombarg; kap_shutdown/alloc_kap_handle/free_kap_handle/kap_ptr are fortran_mem N/A."
 [files.routine_map]
-"alloc_kap_handle_using_inlist" = "crates/spyres-kap/src/controls_io.rs::alloc_kap_handle_using_inlist"
+"alloc_kap_handle_using_inlist" = "crates/spyres-kap/src/controls_io/mod.rs::alloc_kap_handle_using_inlist"
 "call_compute_gamma_grid_mombarg" = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::MombargGradState::call_compute_gamma_grid_mombarg"
 "call_compute_grad_mombarg" = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::MombargGradState::call_compute_grad_mombarg"
 "call_compute_kappa_grid_mombarg" = "crates/spyres-kap/src/op_mono/mombarg.rs::MombargKap::call_compute_kappa_grid_mombarg"
@@ -490,13 +490,13 @@ notes = "All 22 applicable public kap entry points ported verbatim: 16/22 routin
 "get_op_mono_params" = "crates/spyres-kap/src/op_mono/mod.rs::get_op_mono_params"
 "kap_get" = "crates/spyres-kap/src/eval.rs::kap_get+kap_get_with_hooks"
 "kap_get_compton_opacity" = "crates/spyres-kap/src/eval.rs::kap_get_compton_opacity"
-"kap_get_control_namelist" = "crates/spyres-kap/src/controls_io.rs::kap_get_control_namelist"
+"kap_get_control_namelist" = "crates/spyres-kap/src/controls_io/mod.rs::kap_get_control_namelist"
 "kap_get_elect_cond_opacity" = "crates/spyres-kap/src/eval.rs::kap_get_elect_cond_opacity"
 "kap_get_op_mono" = "crates/spyres-kap/src/op_mono/hu.rs::kap_get_op_mono+kap_get_op_mono_with_alt"
 "kap_get_radiative_opacity" = "crates/spyres-kap/src/eval.rs::kap_get_radiative_opacity"
-"kap_init" = "crates/spyres-kap/src/controls_io.rs::kap_init"
-"kap_set_control_namelist" = "crates/spyres-kap/src/controls_io.rs::kap_set_control_namelist"
-"kap_setup_hooks" = "crates/spyres-kap/src/controls_io.rs::kap_setup_hooks"
+"kap_init" = "crates/spyres-kap/src/controls_io/mod.rs::kap_init"
+"kap_set_control_namelist" = "crates/spyres-kap/src/controls_io/mod.rs::kap_set_control_namelist"
+"kap_setup_hooks" = "crates/spyres-kap/src/controls_io/mod.rs::kap_setup_hooks"
 "kap_setup_tables" = "crates/spyres-kap/src/loader.rs::kap_tables"
 "load_op_mono_data" = "crates/spyres-kap/src/op_mono/op4stars.rs::load_op_mono_data+load_op_mono_data_with_cache"
 "op_mono_alt_get_kap" = "crates/spyres-kap/src/op_mono/op_osc.rs::op_mono_alt_get_kap"

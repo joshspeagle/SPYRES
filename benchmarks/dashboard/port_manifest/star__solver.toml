@@ -479,21 +479,21 @@ upstream_path = "star/private/star_bcyclic.f90"
 module = "star"
 upstream_lines = 981
 upstream_sha256 = "34d97fd656c01c95f0a5de29c9cd722670c65d5571b8758ae2abe0698031b4cd"
-spyres_files = ["crates/spyres-mtx/src/bcyclic.rs"]
+spyres_files = ["crates/spyres-mtx/src/bcyclic/kernels.rs", "crates/spyres-mtx/src/bcyclic/mod.rs", "crates/spyres-mtx/src/bcyclic/solver.rs"]
 routine_map_partial = []
 notes = "updated for #620: added bcyclic_factor_with_options, DGESVX factorization/solve with optional equilibration (FACT='E'/'N'/'F') and DgesvxDiagnostics (min_rcond), verified 0 ULP vs MESA 26.4.1. P8 lane: the terminal lines are ported: 'singular matrix for DGESVX' before the fatal error (star/private/star_bcyclic.f90:654-657), 'DGESVX reports bad matrix conditioning' (:658-661), 'dense_factor failed' (:171-175), 'solve_with_DGESVX failed' (:883-885), 'failed in my_getrs1' (:768-773), and the report_min_rcond_from_DGESXV line (:186-189), with the minimum rcond taken in factorization order (:673-679); an unset k_min (no rcond below 1d99) is an explicit error (#169). The factored /= 1 and 'compute new dmat after already factored' checks guard invariants that the Rust cyclic reduction holds by construction (each row is factored once per level), and the odd_storage allocation messages have no counterpart."
 [files.routine_map]
-"bcyclic_factor" = "crates/spyres-mtx/src/bcyclic.rs::bcyclic_factor+bcyclic_factor_with_options+solve_block_tridiag_bcyclic"
-"bcyclic_solve" = "crates/spyres-mtx/src/bcyclic.rs::bcyclic_solve+solve_block_tridiag_bcyclic"
-"cycle_onestep" = "crates/spyres-mtx/src/bcyclic.rs::normalize_odd_matrix+normalize_odd_matrix_dgesvx+update_even_matrix+normalize_odd_row+update_even_row+bcyclic_factor_with_options+bcyclic_solve"
-"cycle_rhs" = "crates/spyres-mtx/src/bcyclic.rs::update_even_rhs+bcyclic_solve+normalize_odd_row+update_even_row"
-"cycle_solve" = "crates/spyres-mtx/src/bcyclic.rs::back_substitute_bcyclic+bcyclic_solve"
-"dense_factor" = "crates/spyres-mtx/src/bcyclic.rs::normalize_odd_matrix+normalize_odd_matrix_dgesvx+factor_with_dgesvx+bcyclic_factor_with_options"
-"dense_factor::factor_with_DGESVX" = "crates/spyres-mtx/src/bcyclic.rs::factor_with_dgesvx+bcyclic_factor_with_options"
-"dense_solve" = "crates/spyres-mtx/src/bcyclic.rs::normalize_odd_matrix+normalize_odd_matrix_dgesvx+solve_with_dgesvx+bcyclic_solve"
-"dense_solve::solve_with_DGESVX" = "crates/spyres-mtx/src/bcyclic.rs::solve_with_dgesvx+bcyclic_solve"
-"dense_solve1" = "crates/spyres-mtx/src/bcyclic.rs::normalize_odd_row+bcyclic_solve+solve1_with_dgesvx"
-"dense_solve1::solve1_with_DGESVX" = "crates/spyres-mtx/src/bcyclic.rs::solve1_with_dgesvx+bcyclic_solve"
+"bcyclic_factor" = "crates/spyres-mtx/src/bcyclic/solver.rs::bcyclic_factor+bcyclic_factor_with_options+solve_block_tridiag_bcyclic"
+"bcyclic_solve" = "crates/spyres-mtx/src/bcyclic/solver.rs::bcyclic_solve+solve_block_tridiag_bcyclic"
+"cycle_onestep" = "crates/spyres-mtx/src/bcyclic/solver.rs::normalize_odd_matrix+normalize_odd_matrix_dgesvx+update_even_matrix+normalize_odd_row+update_even_row+bcyclic_factor_with_options+bcyclic_solve"
+"cycle_rhs" = "crates/spyres-mtx/src/bcyclic/solver.rs::update_even_rhs+bcyclic_solve+normalize_odd_row+update_even_row"
+"cycle_solve" = "crates/spyres-mtx/src/bcyclic/solver.rs::back_substitute_bcyclic+bcyclic_solve"
+"dense_factor" = "crates/spyres-mtx/src/bcyclic/solver.rs::normalize_odd_matrix+normalize_odd_matrix_dgesvx+factor_with_dgesvx+bcyclic_factor_with_options"
+"dense_factor::factor_with_DGESVX" = "crates/spyres-mtx/src/bcyclic/solver.rs::factor_with_dgesvx+bcyclic_factor_with_options"
+"dense_solve" = "crates/spyres-mtx/src/bcyclic/solver.rs::normalize_odd_matrix+normalize_odd_matrix_dgesvx+solve_with_dgesvx+bcyclic_solve"
+"dense_solve::solve_with_DGESVX" = "crates/spyres-mtx/src/bcyclic/solver.rs::solve_with_dgesvx+bcyclic_solve"
+"dense_solve1" = "crates/spyres-mtx/src/bcyclic/solver.rs::normalize_odd_row+bcyclic_solve+solve1_with_dgesvx"
+"dense_solve1::solve1_with_DGESVX" = "crates/spyres-mtx/src/bcyclic/solver.rs::solve1_with_dgesvx+bcyclic_solve"
 
 [[files]]
 upstream_path = "star/private/star_solver.f90"
