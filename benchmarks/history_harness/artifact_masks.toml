@@ -12,7 +12,10 @@
 # case-relative path when it contains "/"; or a list of such patterns), layout
 # (fortran_unformatted: 4-byte little-endian length marker, payload, the
 # same marker), record_words (float64 words per masked record), word
-# (1-based word skipped in each such record), reason, issue.
+# (1-based word skipped in each such record), reason, issue. For layout =
+# "mesa_text_table", keys are case (required), file, column (string or list),
+# zones = { lo = <int >= 1>, hi = <int >= lo | "nz"> }, evidence (repo-relative
+# JSON path recording the mask id and every declared column), reason, issue.
 
 [[masks]]
 id = "adipls_ssm_word7"
@@ -122,10 +125,10 @@ issue = "#1739"
 [[masks]]
 id = "ccsn_iip_dudt_rti_zone1"
 case = "star/ccsn_IIp"
-file = "LOGS_part1/profile*.data"
+file = ["LOGS_part1/profile1.data", "LOGS_part1/profile2.data"]
 layout = "mesa_text_table"
 column = "dudt_RTI"
-zones = [1, 1]
+zones = { lo = 1, hi = 1 }
 reason = """
 inlist_shock_common sets RTI_flag = .true. and inlist_shock_part1:45 sets
 use_fixed_vsurf_outer_BC = .true.. alloc.f90:607-608 allocates s% dudt_RTI
@@ -147,7 +150,7 @@ case = "star/ppisn"
 file = "LOGS/prehydro_prof001.data"
 layout = "mesa_text_table"
 column = "flux_limit_R"
-zones = [2, "nz"]
+zones = { lo = 2, hi = "nz" }
 reason = """
 After remeshing reallocates s% flux_limit_R unzeroed (alloc.f90:764,
 adjust_mesh.f90:319, adjust_mesh_split_merge.f90:1008; fill_arrays_with_nans
@@ -169,7 +172,7 @@ case = "star/ppisn"
 file = "LOGS/prehydro_prof001.data"
 layout = "mesa_text_table"
 column = "flux_limit_lambda"
-zones = [2, "nz"]
+zones = { lo = 2, hi = "nz" }
 reason = """
 Paired with flux_limit_R, alloc.f90:766 reallocates s% flux_limit_lambda
 unzeroed prior to model 2099 remeshing, and ppisn extras_start_step writes

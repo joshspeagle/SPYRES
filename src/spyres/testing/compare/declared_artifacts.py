@@ -444,6 +444,7 @@ class FileArtifactComparison:
     first_diff_line: int | None = None
     detail: str = ""
     skipped: tuple[str, ...] = ()
+    stale_masks: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize this file comparison entry into JSON types."""
@@ -461,6 +462,7 @@ class FileArtifactComparison:
             "first_diff_line": self.first_diff_line,
             "detail": self.detail,
             "skipped": list(self.skipped),
+            "stale_masks": list(self.stale_masks),
         }
 
 
@@ -492,6 +494,7 @@ class CaseArtifactsComparison:
     error: str = ""
     skipped_file_count: int | None = None
     applied_skips: tuple[str, ...] = ()
+    stale_masks: tuple[str, ...] = ()
     slimmed: bool = False
 
     @property
@@ -563,6 +566,7 @@ class CaseArtifactsComparison:
                 f.to_dict() for f in self.unreferenced_run_files
             ],
             "error": self.error,
+            "stale_masks": list(self.stale_masks),
         }
         if self.slimmed:
             out["slimmed"] = True
@@ -689,6 +693,10 @@ def compare_case_artifacts(
 
     files: list[FileArtifactComparison] = []
     unref: list[FileArtifactComparison] = []
+    used_case_masks: set[str] = set()
+    stale_candidate_masks: set[str] = set()
+    blocked_stale_masks: set[str] = set()
+    case_key = f"{suite}/{case}"
     kind_counts: dict[str, dict[str, int]] = collections.defaultdict(
         lambda: {
             "ref_files": 0,
@@ -707,6 +715,10 @@ def compare_case_artifacts(
         kind_counts[kind]["ref_files"] += 1
 
         if rel not in run_map:
+            if masks:
+                blocked_stale_masks.update(
+                    m.mask_id for m in masks if m.applies_to(rel, case=case_key)
+                )
             kind_counts[kind]["missing_run_file"] += 1
             files.append(
                 FileArtifactComparison(
@@ -724,7 +736,18 @@ def compare_case_artifacts(
         _, run_path = run_map[rel]
         run_raw = run_path.read_bytes()
         run_sha = _sha256_hex(run_raw)
+        applicable = (
+            set(
+                _masks.applicable_masks(
+                    rel, ref_raw, run_raw, masks, case=case_key
+                )
+            )
+            if masks
+            else set()
+        )
         if ref_raw == run_raw:
+            file_stale = tuple(sorted(applicable))
+            stale_candidate_masks.update(applicable)
             kind_counts[kind]["identical"] += 1
             files.append(
                 FileArtifactComparison(
@@ -737,12 +760,12 @@ def compare_case_artifacts(
                     run_bytes=len(run_raw),
                     ref_sha256=ref_sha,
                     run_sha256=run_sha,
+                    stale_masks=file_stale,
                 )
             )
             continue
 
         off, line_no = _first_diff_location(ref_raw, run_raw)
-        case_key = f"{suite}/{case}"
         skips, skip_detail = _match_with_skips(
             rel,
             kind,
@@ -753,6 +776,12 @@ def compare_case_artifacts(
             case=case_key,
         )
         if skips:
+            used_file_masks = {
+                s.removeprefix("mask:") for s in skips if s.startswith("mask:")
+            }
+            used_case_masks.update(used_file_masks)
+            file_stale = tuple(sorted(applicable - used_file_masks))
+            stale_candidate_masks.update(file_stale)
             kind_counts[kind]["identical"] += 1
             files.append(
                 FileArtifactComparison(
@@ -769,9 +798,11 @@ def compare_case_artifacts(
                     first_diff_line=line_no,
                     detail=skip_detail,
                     skipped=skips,
+                    stale_masks=file_stale,
                 )
             )
             continue
+        blocked_stale_masks.update(applicable)
         diff_cat, detail = _categorize_file_diff(
             kind,
             ref_raw,
@@ -843,6 +874,9 @@ def compare_case_artifacts(
                     err += f" ({f.detail})"
                 break
 
+    case_stale = tuple(
+        sorted(stale_candidate_masks - used_case_masks - blocked_stale_masks)
+    )
     return CaseArtifactsComparison(
         suite=suite,
         case=case,
@@ -859,6 +893,7 @@ def compare_case_artifacts(
         unreferenced_run_files=tuple(unref),
         counts_by_kind=dict(sorted(kind_counts.items())),
         error=err,
+        stale_masks=case_stale,
     )
 
 
@@ -909,6 +944,9 @@ def comparison_from_dict(raw: Mapping[str, Any]) -> CaseArtifactsComparison:
                     ),
                     detail=str(item.get("detail", "")),
                     skipped=tuple(str(s) for s in item.get("skipped", ())),
+                    stale_masks=tuple(
+                        str(s) for s in item.get("stale_masks", ())
+                    ),
                 )
             )
         return tuple(out)
@@ -939,6 +977,7 @@ def comparison_from_dict(raw: Mapping[str, Any]) -> CaseArtifactsComparison:
             int(raw_skip_cnt) if raw_skip_cnt is not None else None
         ),
         applied_skips=tuple(str(s) for s in raw.get("applied_skips", ())),
+        stale_masks=tuple(str(s) for s in raw.get("stale_masks", ())),
         slimmed=bool(raw.get("slimmed", False)),
     )
 
@@ -1022,6 +1061,20 @@ def aggregate_artifact_counts(
         }
         for k, v in sorted(by_kind.items())
     }
+    used_masks = {
+        s.removeprefix("mask:")
+        for c in comparisons
+        for s in c.effective_applied_skips
+        if s.startswith("mask:")
+    }
+    stale_by_case = {
+        f"{c.suite}/{c.case}": remaining
+        for c in comparisons
+        if (remaining := [m for m in c.stale_masks if m not in used_masks])
+    }
+    stale_masks = sorted(
+        {m for c in comparisons for m in c.stale_masks} - used_masks
+    )
     return {
         "cases_checked": len(comparisons),
         "cases_ok": cases_ok,
@@ -1038,5 +1091,7 @@ def aggregate_artifact_counts(
         "files_unreferenced_run": sum(
             len(c.unreferenced_run_files) for c in comparisons
         ),
+        "stale_masks": stale_masks,
+        "stale_masks_by_case": stale_by_case,
         "by_kind": serial_by_kind,
     }

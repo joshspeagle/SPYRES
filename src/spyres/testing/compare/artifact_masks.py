@@ -27,8 +27,10 @@ the middle scalar block of that RSP record (``rsp_def.f90:384-388``) when
 ``RSP_flag`` is on and ``rsp_when`` holds (``loaded_model``: ``PERIODLIN``
 still holds the ``-finit-real=snan`` signalling NaN ``0x7FF4000000000000``).
 ``mesa_text_table`` skips named fixed-width body cells (``column`` across
-1-based ``zones``) in MESA text tables (6 header/column lines followed by
-zone rows ``7..``), requiring a non-empty repo-relative ``evidence`` path.
+1-based ``zones = { lo = <int>, hi = <int | "nz"> }``) in MESA text tables
+(6 header/column lines followed by zone rows ``7..``), requiring a non-empty
+``case`` filter and repo-relative JSON ``evidence`` file naming the mask id
+and every declared column.
 """
 
 from __future__ import annotations
@@ -36,11 +38,12 @@ from __future__ import annotations
 import collections
 import dataclasses
 import fnmatch
+import json
 import pathlib
 import re
 import struct
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 _UNFORMATTED = "fortran_unformatted"
 _STAR_PHOTO = "mesa_star_photo"
@@ -130,7 +133,8 @@ class ArtifactMask:
             or against the case-relative path when it contains ``/``; the
             mask covers a file any of them matches.
         layout: ``fortran_unformatted``, ``mesa_star_photo``,
-            ``mesa_rsp_photo_ghost_cells`` or ``mesa_rsp_photo_scalars``.
+            ``mesa_rsp_photo_ghost_cells``, ``mesa_rsp_photo_scalars`` or
+            ``mesa_text_table``.
         record_words: Number of ``float64`` words in the records masked
             (``fortran_unformatted``; ``0`` otherwise).
         word: 1-based word skipped in each such record
@@ -143,6 +147,13 @@ class ArtifactMask:
             (``mesa_rsp_photo_scalars``; empty otherwise).
         rsp_when: RSP photos the scalar mask applies to: ``loaded_model``
             (``RSP_flag`` on and ``PERIODLIN`` holds ``-finit-real=snan``).
+        case: Optional ``suite/case`` (or ``case``) ``fnmatch`` patterns;
+            required and non-empty for ``mesa_text_table``.
+        column: Column names skipped (``mesa_text_table``; empty otherwise).
+        zones: Inclusive 1-based ``(lo, hi)`` range where ``hi`` may be
+            ``"nz"`` (``mesa_text_table``; empty otherwise).
+        evidence: Repo-relative JSON evidence path recording ``mask_id`` and
+            every declared column (``mesa_text_table``; ``""`` otherwise).
         reason: Why upstream's value cannot be reproduced.
         issue: Issue recording the mask (``#NNN``).
     """
@@ -252,33 +263,31 @@ def _is_pos_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
-def _parse_zones(value: object, where: str) -> tuple[int | str, ...]:
-    """Validate ``zones`` as ``[lo, hi]`` (``hi`` may be ``"nz"``) or list."""
-    if not isinstance(value, list) or not value:
+def _parse_zones(value: object, where: str) -> tuple[int, int | str]:
+    """Validate ``zones`` as ``{ lo = <int>=1, hi = <int>=lo | "nz" }``."""
+    if not isinstance(value, dict):
         raise ValueError(
-            f"{where}: zones must be a non-empty list, got {value!r}"
+            f"{where}: zones must be a table "
+            "{ lo = <int>=1, hi = <int>=lo | 'nz' }, "
+            f"got {value!r}"
         )
-    if len(value) == 2:
-        lo, hi = value
-        if not _is_pos_int(lo):
-            raise ValueError(
-                f"{where}: zones range lower bound must be integer >= 1, "
-                f"got {lo!r}"
-            )
-        if hi == "nz":
-            return (int(lo), "nz")
-        if not _is_pos_int(hi) or int(hi) < int(lo):
-            raise ValueError(
-                f"{where}: zones range upper bound must be 'nz' or integer "
-                f">= {lo}, got {hi!r}"
-            )
-        return (int(lo), int(hi))
-    for item in value:
-        if not _is_pos_int(item):
-            raise ValueError(
-                f"{where}: explicit zones must be integers >= 1, got {item!r}"
-            )
-    return tuple(int(z) for z in value)
+    keys = set(value)
+    if keys != {"lo", "hi"}:
+        raise ValueError(
+            f"{where}: zones table must have exact keys 'lo' and 'hi', "
+            f"got {sorted(keys)!r}"
+        )
+    lo = value["lo"]
+    hi = value["hi"]
+    if not _is_pos_int(lo):
+        raise ValueError(f"{where}: zones.lo must be integer >= 1, got {lo!r}")
+    if hi == "nz":
+        return (int(lo), "nz")
+    if not _is_pos_int(hi) or int(hi) < int(lo):
+        raise ValueError(
+            f"{where}: zones.hi must be 'nz' or integer >= {lo}, got {hi!r}"
+        )
+    return (int(lo), int(hi))
 
 
 def _repo_root_hint() -> pathlib.Path | None:
@@ -290,13 +299,13 @@ def _repo_root_hint() -> pathlib.Path | None:
     return None
 
 
-def _validate_evidence(
+def _resolve_evidence(
     value: object,
     masks_path: pathlib.Path,
     repo_root: pathlib.Path | None,
     where: str,
-) -> str:
-    """Validate repo-relative ``evidence`` path and confirm the file exists."""
+) -> tuple[str, pathlib.Path]:
+    """Validate repo-relative ``evidence`` path and return ``(rel, path)``."""
     if not isinstance(value, str) or not value.strip():
         raise ValueError(
             f"{where}: evidence must be a non-empty repo-relative path"
@@ -312,22 +321,111 @@ def _validate_evidence(
             f"{where}: evidence {ev!r} must be relative to the repository root"
         )
     if repo_root is not None:
-        if not (repo_root / ev).is_file():
+        cand = repo_root / ev
+        if not cand.is_file():
             raise ValueError(
                 f"{where}: evidence file {ev!r} does not exist "
                 f"under {repo_root}"
             )
-        return ev
+        return ev, cand
     resolved = masks_path.resolve()
     candidates = [resolved.parent, *resolved.parents]
     hint = _repo_root_hint()
     if hint is not None and hint not in candidates:
         candidates.append(hint)
-    if any((base / ev).is_file() for base in candidates):
-        return ev
+    for base in candidates:
+        cand = base / ev
+        if cand.is_file():
+            return ev, cand
     raise ValueError(
         f"{where}: evidence file {ev!r} not found under repository root"
     )
+
+
+def _collect_entry_columns(entry: Mapping[str, object]) -> set[str]:
+    """Extract declared column name strings from an evidence mapping."""
+    cols: set[str] = set()
+    col = entry.get("column")
+    if isinstance(col, str) and col.strip():
+        cols.add(col.strip())
+    raw_cols = entry.get("columns")
+    if isinstance(raw_cols, list):
+        for item in raw_cols:
+            if isinstance(item, str) and item.strip():
+                cols.add(item.strip())
+            elif isinstance(item, Mapping):
+                cname = item.get("name") or item.get("column")
+                if isinstance(cname, str) and cname.strip():
+                    cols.add(cname.strip())
+    return cols
+
+
+def _load_evidence_mask_columns(
+    ev_path: pathlib.Path,
+    ev_label: str,
+    where: str,
+) -> dict[str, set[str]]:
+    """Parse an evidence JSON file into ``mask_id -> {column, ...}``."""
+    try:
+        data = json.loads(ev_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(
+            f"{where}: failed to parse evidence JSON {ev_label!r}: {exc}"
+        ) from exc
+    if not isinstance(data, dict):
+        raise ValueError(
+            f"{where}: evidence JSON {ev_label!r} root must be an object"
+        )
+    by_mask: dict[str, set[str]] = collections.defaultdict(set)
+    findings = data.get("findings")
+    if findings is not None:
+        if not isinstance(findings, list):
+            raise ValueError(
+                f"{where}: evidence JSON {ev_label!r} 'findings' must be a list"
+            )
+        for item in findings:
+            if not isinstance(item, Mapping):
+                continue
+            mid = item.get("mask_id")
+            if isinstance(mid, str) and mid.strip():
+                by_mask[mid.strip()].update(_collect_entry_columns(item))
+            files = item.get("files")
+            if isinstance(files, list):
+                for fitem in files:
+                    if not isinstance(fitem, Mapping):
+                        continue
+                    fcols = fitem.get("columns")
+                    if not isinstance(fcols, list):
+                        continue
+                    for citem in fcols:
+                        if not isinstance(citem, Mapping):
+                            continue
+                        cmid = citem.get("mask_id")
+                        cname = citem.get("name") or citem.get("column")
+                        if (
+                            isinstance(cmid, str)
+                            and cmid.strip()
+                            and isinstance(cname, str)
+                            and cname.strip()
+                        ):
+                            by_mask[cmid.strip()].add(cname.strip())
+    raw_masks = data.get("masks")
+    if isinstance(raw_masks, Mapping):
+        for mid, val in raw_masks.items():
+            if (
+                isinstance(mid, str)
+                and mid.strip()
+                and isinstance(val, Mapping)
+            ):
+                by_mask[mid.strip()].update(_collect_entry_columns(val))
+    elif isinstance(raw_masks, list):
+        for item in raw_masks:
+            if not isinstance(item, Mapping):
+                continue
+            mid = item.get("mask_id") or item.get("id")
+            if isinstance(mid, str) and mid.strip():
+                by_mask[mid.strip()].update(_collect_entry_columns(item))
+    return dict(by_mask)
 
 
 def load_artifact_masks(
@@ -355,6 +453,7 @@ def load_artifact_masks(
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     masks: list[ArtifactMask] = []
     seen: set[str] = set()
+    ev_cache: dict[pathlib.Path, dict[str, set[str]]] = {}
     for idx, entry in enumerate(raw.get("masks", ())):
         where = f"{path.name} masks[{idx}]"
         try:
@@ -385,6 +484,10 @@ def load_artifact_masks(
                     f"{where}: rsp_when must be a string, got {raw_rsp_when!r}"
                 )
             case = _parse_optional_case(entry.get("case"), where)
+            if text_table_layout and not case:
+                raise ValueError(
+                    f"{where}: mesa_text_table masks require a non-empty case"
+                )
             columns = (
                 _parse_columns(entry["column"], where)
                 if text_table_layout
@@ -393,11 +496,13 @@ def load_artifact_masks(
             zones = (
                 _parse_zones(entry["zones"], where) if text_table_layout else ()
             )
-            evidence = (
-                _validate_evidence(entry["evidence"], path, repo_root, where)
-                if text_table_layout
-                else ""
-            )
+            ev_path: pathlib.Path | None = None
+            if text_table_layout:
+                evidence, ev_path = _resolve_evidence(
+                    entry["evidence"], path, repo_root, where
+                )
+            else:
+                evidence = ""
             mask = ArtifactMask(
                 mask_id=str(entry["id"]),
                 file=_patterns(entry["file"]),
@@ -438,8 +543,30 @@ def load_artifact_masks(
                     f"{where}: photo_when must be one of "
                     f"{sorted(_PHOTO_WHEN)}, got {mask.photo_when!r}"
                 )
-        elif mask.layout in (_RSP_GHOST, _MESA_TEXT_TABLE):
+        elif mask.layout == _RSP_GHOST:
             pass
+        elif mask.layout == _MESA_TEXT_TABLE:
+            assert ev_path is not None
+            ev_key = ev_path.resolve()
+            if ev_key not in ev_cache:
+                ev_cache[ev_key] = _load_evidence_mask_columns(
+                    ev_path, mask.evidence, where
+                )
+            ev_cols = ev_cache[ev_key]
+            if mask.mask_id not in ev_cols:
+                raise ValueError(
+                    f"{where}: evidence {mask.evidence!r} does not record "
+                    f"mask_id {mask.mask_id!r}"
+                )
+            missing_cols = [
+                col for col in mask.column if col not in ev_cols[mask.mask_id]
+            ]
+            if missing_cols:
+                raise ValueError(
+                    f"{where}: evidence {mask.evidence!r} for "
+                    f"{mask.mask_id!r} missing column(s): "
+                    f"{', '.join(missing_cols)}"
+                )
         elif mask.layout == _RSP_SCALARS:
             bad = [s for s in mask.rsp_scalars if s not in _RSP_MID_SCALARS]
             if not mask.rsp_scalars or bad:
@@ -672,12 +799,12 @@ def _parse_int_zone(line: str, zone_col: int) -> int | None:
 
 
 def _zone_matches(zone: int, nz: int, zones: tuple[int | str, ...]) -> bool:
-    """Return whether 1-based ``zone`` matches ``zones`` for table ``nz``."""
-    if len(zones) == 2:
-        lo = int(zones[0])
-        hi = nz if zones[1] == "nz" else int(zones[1])
-        return lo <= zone <= hi
-    return zone in zones
+    """Return whether 1-based ``zone`` matches ``{lo, hi}`` for ``nz``."""
+    if len(zones) != 2:
+        return False
+    lo = int(zones[0])
+    hi = nz if zones[1] == "nz" else int(zones[1])
+    return lo <= zone <= hi
 
 
 def _mask_table_row(
@@ -757,28 +884,23 @@ def _parse_text_table_preamble(
     return ncols, zone_col, col_index
 
 
-def apply_text_table_masks(
-    relpath: str,
+@dataclasses.dataclass(frozen=True)
+class _PreparedTextTable:
+    ref_parts: list[tuple[str, str]]
+    run_parts: list[tuple[str, str]]
+    ncols: int
+    zone_col: int
+    row_zones: list[int]
+    nz: int
+    mask_targets: list[tuple[ArtifactMask, tuple[int, ...]]]
+
+
+def _prepare_text_table(
     ref_bytes: bytes,
     run_bytes: bytes,
-    masks: Sequence[ArtifactMask],
-    *,
-    case: str | None = None,
-) -> tuple[bytes, dict[str, int]] | None:
-    """Replace masked ``mesa_text_table`` cells in ``run_bytes`` with reference.
-
-    Preserves line count, line endings, line width, line 3 header values, and
-    every unmasked column/row byte-for-byte so ``provenance_skips`` and
-    remainder checks compose cleanly. Returns ``None`` when no text-table
-    mask applies or either file is not a matching MESA text table.
-    """
-    active = [
-        m
-        for m in masks
-        if m.layout == _MESA_TEXT_TABLE and m.applies_to(relpath, case=case)
-    ]
-    if not active:
-        return None
+    text_masks: Sequence[ArtifactMask],
+) -> _PreparedTextTable | None:
+    """Decode matching MESA text tables and resolve active mask targets."""
     try:
         ref_text = ref_bytes.decode("utf-8", errors="strict")
         run_text = run_bytes.decode("utf-8", errors="strict")
@@ -801,14 +923,6 @@ def apply_text_table_masks(
         return None
     ncols, zone_col, col_index = preamble
 
-    mask_targets = [
-        (m, tuple(col_index[c] for c in m.column if c in col_index))
-        for m in active
-    ]
-    mask_targets = [(m, cols) for m, cols in mask_targets if cols]
-    if not mask_targets:
-        return run_bytes, {}
-
     row_zones: list[int] = []
     for ref_b, _ in ref_parts[6:]:
         z = _parse_int_zone(ref_b, zone_col)
@@ -817,22 +931,129 @@ def apply_text_table_masks(
         row_zones.append(z)
     nz = max(row_zones)
 
-    out_lines = list(run_lines)
+    mask_targets: list[tuple[ArtifactMask, tuple[int, ...]]] = []
+    for m in text_masks:
+        cols = tuple(col_index[c] for c in m.column if c in col_index)
+        if cols and any(_zone_matches(z, nz, m.zones) for z in row_zones):
+            mask_targets.append((m, cols))
+    return _PreparedTextTable(
+        ref_parts=ref_parts,
+        run_parts=run_parts,
+        ncols=ncols,
+        zone_col=zone_col,
+        row_zones=row_zones,
+        nz=nz,
+        mask_targets=mask_targets,
+    )
+
+
+def _resolve_binary_mask_ranges(
+    data: bytes,
+    recs: list[tuple[int, int]],
+    mask: ArtifactMask,
+) -> list[tuple[int, list[tuple[int, int]]]]:
+    """Return ``[(rec_index, [(lo, hi), ...]), ...]`` targeted by ``mask``."""
+    if mask.layout == _STAR_PHOTO:
+        loc = _photo_word_ranges(data, recs, mask.photo_arrays, mask.photo_when)
+        return [loc] if loc is not None and loc[1] else []
+    if mask.layout == _RSP_GHOST:
+        loc = _rsp_ghost_ranges(data, recs)
+        return [loc] if loc is not None and loc[1] else []
+    if mask.layout == _RSP_SCALARS:
+        loc = _rsp_scalar_ranges(data, recs, mask.rsp_scalars, mask.rsp_when)
+        return [loc] if loc is not None and loc[1] else []
+    if mask.layout == _UNFORMATTED:
+        lo = (mask.word - 1) * _WORD_BYTES
+        hi = lo + _WORD_BYTES
+        target_len = mask.record_words * _WORD_BYTES
+        return [
+            (irec, [(lo, hi)])
+            for irec, (_, length) in enumerate(recs)
+            if length == target_len
+        ]
+    return []
+
+
+def applicable_masks(
+    relpath: str,
+    ref_bytes: bytes,
+    run_bytes: bytes,
+    masks: Sequence[ArtifactMask],
+    *,
+    case: str | None = None,
+) -> tuple[str, ...]:
+    """Return sorted ``mask_id`` values that target at least one byte/cell.
+
+    Used by stale-mask reporting so only masks whose layout, ``when`` guards,
+    table columns, and zone bounds genuinely cover ``(relpath, ref_bytes)``
+    are tracked as applicable.
+    """
+    active = [m for m in masks if m.applies_to(relpath, case=case)]
+    if not active:
+        return ()
+    applicable: set[str] = set()
+    text_masks = [m for m in active if m.layout == _MESA_TEXT_TABLE]
+    if text_masks:
+        prep = _prepare_text_table(ref_bytes, run_bytes, text_masks)
+        if prep is not None:
+            applicable.update(m.mask_id for m, _ in prep.mask_targets)
+    bin_masks = [m for m in active if m.layout != _MESA_TEXT_TABLE]
+    if bin_masks:
+        ref_recs = _records(ref_bytes)
+        run_recs = _records(run_bytes)
+        if ref_recs is not None and ref_recs == run_recs:
+            for mask in bin_masks:
+                if _resolve_binary_mask_ranges(ref_bytes, ref_recs, mask):
+                    applicable.add(mask.mask_id)
+    return tuple(sorted(applicable))
+
+
+def apply_text_table_masks(
+    relpath: str,
+    ref_bytes: bytes,
+    run_bytes: bytes,
+    masks: Sequence[ArtifactMask],
+    *,
+    case: str | None = None,
+) -> tuple[bytes, dict[str, int]] | None:
+    """Replace masked ``mesa_text_table`` cells in ``run_bytes`` with reference.
+
+    Preserves line count, line endings, line width, line 3 header values, and
+    every unmasked column/row byte-for-byte so ``provenance_skips`` and
+    remainder checks compose cleanly. Returns ``None`` when no text-table
+    mask applies or either file is not a matching MESA text table.
+    """
+    active = [
+        m
+        for m in masks
+        if m.layout == _MESA_TEXT_TABLE and m.applies_to(relpath, case=case)
+    ]
+    if not active:
+        return None
+    prep = _prepare_text_table(ref_bytes, run_bytes, active)
+    if prep is None:
+        return None
+    if not prep.mask_targets:
+        return run_bytes, {}
+
+    out_lines = [body + eol for body, eol in prep.run_parts]
     hidden: collections.Counter[str] = collections.Counter()
-    for idx in range(6, len(ref_parts)):
-        ref_b, eol = ref_parts[idx]
-        run_b, _ = run_parts[idx]
+    for idx in range(6, len(prep.ref_parts)):
+        ref_b, eol = prep.ref_parts[idx]
+        run_b, _ = prep.run_parts[idx]
         if ref_b == run_b:
             continue
-        z = row_zones[idx - 6]
+        z = prep.row_zones[idx - 6]
         row_masks = [
             (m, cols)
-            for m, cols in mask_targets
-            if _zone_matches(z, nz, m.zones)
+            for m, cols in prep.mask_targets
+            if _zone_matches(z, prep.nz, m.zones)
         ]
         if not row_masks:
             continue
-        patched = _mask_table_row(ref_b, run_b, ncols, zone_col, row_masks)
+        patched = _mask_table_row(
+            ref_b, run_b, prep.ncols, prep.zone_col, row_masks
+        )
         if patched is None:
             continue
         new_body, row_hidden = patched
@@ -884,51 +1105,27 @@ def equal_under_masks(
     if ref_recs is None or ref_recs != run_recs:
         return None
     hidden: collections.Counter[str] = collections.Counter()
-    photo_ranges: dict[str, tuple[int, list[tuple[int, int]]]] = {}
+    by_rec: dict[int, list[tuple[str, list[tuple[int, int]]]]] = (
+        collections.defaultdict(list)
+    )
     for mask in active:
-        # A file the pattern matches that is not a star photo (a binary
-        # photo, say) is compared without this mask.
-        if mask.layout == _STAR_PHOTO:
-            loc = _photo_word_ranges(
-                ref_bytes, ref_recs, mask.photo_arrays, mask.photo_when
-            )
-        elif mask.layout == _RSP_GHOST:
-            loc = _rsp_ghost_ranges(ref_bytes, ref_recs)
-        elif mask.layout == _RSP_SCALARS:
-            loc = _rsp_scalar_ranges(
-                ref_bytes, ref_recs, mask.rsp_scalars, mask.rsp_when
-            )
-        else:
+        if mask.layout == _MESA_TEXT_TABLE:
             continue
-        if loc is not None:
-            photo_ranges[mask.mask_id] = loc
+        for rec_idx, ranges in _resolve_binary_mask_ranges(
+            ref_bytes, ref_recs, mask
+        ):
+            by_rec[rec_idx].append((mask.mask_id, ranges))
     for irec, (start, length) in enumerate(ref_recs):
         ref_rec = bytearray(ref_bytes[start : start + length])
         run_rec = bytearray(run_bytes[start : start + length])
-        for mask in active:
-            if mask.layout in (_STAR_PHOTO, _RSP_GHOST, _RSP_SCALARS):
-                if mask.mask_id not in photo_ranges:
-                    continue
-                rec_idx, ranges = photo_ranges[mask.mask_id]
-                if irec != rec_idx:
-                    continue
-                for lo, hi in ranges:
-                    for w in range(lo, hi, _WORD_BYTES):
-                        if (
-                            ref_rec[w : w + _WORD_BYTES]
-                            != run_rec[w : w + _WORD_BYTES]
-                        ):
-                            hidden[mask.mask_id] += 1
-                    run_rec[lo:hi] = ref_rec[lo:hi]
-                continue
-            if mask.layout != _UNFORMATTED:
-                continue
-            if length != mask.record_words * _WORD_BYTES:
-                continue
-            lo = (mask.word - 1) * _WORD_BYTES
-            hi = lo + _WORD_BYTES
-            if ref_rec[lo:hi] != run_rec[lo:hi]:
-                hidden[mask.mask_id] += 1
+        for mask_id, ranges in by_rec.get(irec, ()):
+            for lo, hi in ranges:
+                for w in range(lo, hi, _WORD_BYTES):
+                    if (
+                        ref_rec[w : w + _WORD_BYTES]
+                        != run_rec[w : w + _WORD_BYTES]
+                    ):
+                        hidden[mask_id] += 1
                 run_rec[lo:hi] = ref_rec[lo:hi]
         if ref_rec != run_rec:
             return None
