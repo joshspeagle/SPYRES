@@ -35,9 +35,11 @@ SDK_BLAS := $(shell mesasdk_blas_link 2>/dev/null)
 SDK_CRMATH := $(shell mesasdk_crmath_link 2>/dev/null)
 endif
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_mtx_r2_oracles
-OUT ?= mesa_26_4_1_mtx_r2_oracles.tsv
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_mtx_r2_oracles.tsv
 OUT_ABS := $(abspath $(OUT))
 OBJS := $(BUILD_DIR)/mtx_solve_inc_mod.o $(BUILD_DIR)/mtx_r2_io.o $(BUILD_DIR)/mtx_r2_cases_a.o $(BUILD_DIR)/mtx_r2_cases_b.o $(BUILD_DIR)/mtx_r2_cases_c.o
 

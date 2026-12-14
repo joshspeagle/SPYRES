@@ -29,7 +29,7 @@ upstream_inputs = [
 ]
 legacy_recipes = ["scripts/mesa_reference/gen_rsp_and_star_test_fixtures.py"]
 commands = [
-  "python3 scripts/mesa_reference/gen_rsp_and_star_test_fixtures.py --mesa-dir \"${MESA_DIR}\" --repo-root .",
+  "python3 scripts/mesa_reference/gen_rsp_and_star_test_fixtures.py --mesa-dir \"${MESA_DIR}\" --repo-root . --out-dir \"${OUT_DIR:-tests/fixtures/golden}\"",
 ]
 outputs = [
   "tests/fixtures/golden/rsp/7B_2nd_crossing_26_4_1.data",

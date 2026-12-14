@@ -39,12 +39,14 @@ endif
 
 MESA_LIBS := -L$(MESA_DIR)/lib -latm -lkap -leos -lcolors -lionization -linterp_2d -lnum -lmtx -linterp_1d -lauto_diff -lchem -lmath -lutils -lconst -lforum $(SDK_LIBS)
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_atm_r2_oracles
-OUT ?= mesa_26_4_1_atm_r2_oracles.tsv
-SCRATCH_MESA := $(CURDIR)/$(BUILD_DIR)/mesa_root
-SCRATCH_CACHES := $(CURDIR)/$(BUILD_DIR)/caches
-SYNTH_DATA := $(CURDIR)/$(BUILD_DIR)/synth_data
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_atm_r2_oracles.tsv
+SCRATCH_MESA := $(abspath $(BUILD_DIR))/mesa_root
+SCRATCH_CACHES := $(abspath $(BUILD_DIR))/caches
+SYNTH_DATA := $(abspath $(BUILD_DIR))/synth_data
 
 .PHONY: all compile generate run clean
 

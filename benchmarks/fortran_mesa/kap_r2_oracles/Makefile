@@ -3,8 +3,9 @@
 
 MESA_DIR ?=
 MESASDK_ROOT ?=
-OUT ?= mesa_26_4_1_kap_r2_oracles.tsv
-
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_kap_r2_oracles.tsv
 FC := $(MESASDK_ROOT)/bin/gfortran
 FFLAGS ?= -march=x86-64 -mtune=generic -mfpmath=sse -O2 -ffp-contract=off \
 	-fprotect-parens -fno-sign-zero -fno-range-check -fopenmp

@@ -54,13 +54,15 @@ SDK_LIBS := $(shell mesasdk_crmath_link) $(shell mesasdk_crlibm_link) $(shell me
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 endif
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_star_core_r2_oracles
-OUT ?= mesa_26_4_1_star_core_r2_oracles.tsv
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_star_core_r2_oracles.tsv
 SRCS := gen_star_core_r2_oracles.f90 star_core_r2_private_utils.inc star_core_r2_other.inc star_core_r2_star_lib.inc
-SCRATCH_MESA := $(CURDIR)/$(BUILD_DIR)/mesa_root
-SCRATCH_CACHES := $(CURDIR)/$(BUILD_DIR)/caches
-SCRATCH_WORK := $(CURDIR)/$(BUILD_DIR)/work
+SCRATCH_MESA := $(abspath $(BUILD_DIR))/mesa_root
+SCRATCH_CACHES := $(abspath $(BUILD_DIR))/caches
+SCRATCH_WORK := $(abspath $(BUILD_DIR))/work
 
 .PHONY: all generate run clean
 

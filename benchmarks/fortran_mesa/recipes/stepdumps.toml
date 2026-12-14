@@ -24,7 +24,7 @@ sources = [
   "scripts/mesa_reference/run_mesa_case_26_4_1.sh",
 ]
 commands = [
-  "python3 benchmarks/fortran_mesa/stepdumps/run_stepdumps.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${OUT_DIR}\" --steps 3 --cases star/1.3M_ms_high_Z",
+  "python3 benchmarks/fortran_mesa/stepdumps/run_stepdumps.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${OUT_DIR:-${SCRATCH_DIR}/out}\" --steps 3 --cases star/1.3M_ms_high_Z",
 ]
 bundle_outputs = [
   "mesa_stepdumps:*",

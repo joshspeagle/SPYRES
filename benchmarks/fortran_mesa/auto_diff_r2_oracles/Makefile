@@ -18,14 +18,16 @@ MESA_LIBS := $(MESA_DIR)/lib/libauto_diff.a $(MESA_DIR)/lib/libmath.a \
 	$(shell mesasdk_crmath_link) $(shell mesasdk_crlibm_link)
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 COMMON_SRC := auto_diff_r2_common.f90
 COMMON_OBJ := $(BUILD_DIR)/auto_diff_r2_common.o
 BIN_AD := $(BUILD_DIR)/gen_auto_diff_r2_oracles
 BIN_TDC := $(BUILD_DIR)/gen_auto_diff_tdc_r2_oracles
-OUT_AD ?= mesa_26_4_1_auto_diff_r2_oracles.tsv
-OUT_TDC ?= mesa_26_4_1_auto_diff_tdc_r2_oracles.tsv
-SCRATCH_CACHES := $(CURDIR)/$(BUILD_DIR)/caches
+OUT_AD ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_auto_diff_r2_oracles.tsv
+OUT_TDC ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_auto_diff_tdc_r2_oracles.tsv
+SCRATCH_CACHES := $(abspath $(BUILD_DIR))/caches
 
 .PHONY: all generate clean
 

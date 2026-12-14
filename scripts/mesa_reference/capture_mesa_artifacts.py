@@ -43,6 +43,11 @@ from collections.abc import Sequence
 from typing import Any
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+_SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+if str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
+import _release_config  # noqa: E402
+
 SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
@@ -690,8 +695,9 @@ def _select_cases(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entrypoint for MESA ``26.4.1`` artifact reference capture."""
+    """CLI entrypoint for MESA artifact reference capture."""
     parser = argparse.ArgumentParser(description=__doc__)
+    _release_config.add_release_args(parser)
     parser.add_argument("--mesa-dir", type=pathlib.Path, required=True)
     parser.add_argument(
         "--mesasdk-root",
@@ -723,6 +729,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
     )
     ns = parser.parse_args(list(argv) if argv is not None else None)
+    cfg = _release_config.config_from_args(ns)
 
     selected = _select_cases(_load_manifest_cases(REPO_ROOT), ns.cases)
     refs = load_case_references(REPO_ROOT)
@@ -749,7 +756,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     ]
     prov = {
         "generated_utc": datetime.datetime.now(datetime.UTC).isoformat(),
-        "mesa_release": "26.4.1",
+        "mesa_release": cfg.mesa_release,
+        "sdk_version": cfg.upstream.sdk_version,
+        "bundle_tag": cfg.release.tag,
         "cases": len(records),
         "ok": sum(1 for r in records if r["status"] == "ok"),
         "records": records,

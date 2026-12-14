@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Record build and runtime provenance for MESA 26.4.1 reference outputs.
+"""Record build and runtime provenance for MESA reference outputs.
 
 Queries OS, kernel, CPU model, MESA version, git tag/commit, archive MD5, MESA
 SDK version and MD5, gfortran version, floating-point compiler flags, math
@@ -9,6 +9,7 @@ library backend, OpenMP thread count, and date, writing ``PROVENANCE.json`` and
 
 from __future__ import annotations
 
+import argparse
 import datetime
 import hashlib
 import json
@@ -16,21 +17,19 @@ import os
 import pathlib
 import platform
 import subprocess
+import sys
+from collections.abc import Sequence
 from typing import Any
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
-ROOT_DIR = pathlib.Path(
-    os.environ.get(
-        "MESA_GROUND_TRUTH_ROOT",
-        str(pathlib.Path.home() / "mesa-ground-truth-26.4.1"),
-    )
-)
-MESA_DIR = pathlib.Path(
-    os.environ.get("MESA_DIR", str(pathlib.Path.home() / "mesa-26.04.1"))
-)
-MESASDK_ROOT = pathlib.Path(
-    os.environ.get("MESASDK_ROOT", str(pathlib.Path.home() / "mesasdk-26.6.1"))
-)
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+import _release_config  # noqa: E402
+
+DEFAULT_CONFIG = _release_config.load_config()
+ROOT_DIR = _release_config.default_ground_truth_root(DEFAULT_CONFIG)
+MESA_DIR = _release_config.default_mesa_dir(DEFAULT_CONFIG)
+MESASDK_ROOT = _release_config.default_mesasdk_root(DEFAULT_CONFIG)
 DOWNLOADS_DIR = pathlib.Path(
     os.environ.get(
         "MESA_DOWNLOADS_DIR", str(pathlib.Path.home() / "mesa-downloads")
@@ -47,10 +46,24 @@ def md5_of(path: pathlib.Path) -> str | None:
         return hashlib.file_digest(fh, "md5").hexdigest()
 
 
-def sanitize_paths(text: str) -> str:
-    """Replace local filesystem prefixes with portable environment variables."""
-    out = text.replace(str(MESA_DIR), "$MESA_DIR")
-    out = out.replace(str(MESASDK_ROOT), "$MESASDK_ROOT")
+def sanitize_paths(
+    text: str,
+    *,
+    mesa_dir: pathlib.Path = MESA_DIR,
+    mesasdk_root: pathlib.Path = MESASDK_ROOT,
+) -> str:
+    """Replace local filesystem prefixes with portable environment variables.
+
+    Args:
+        text: Input text containing filesystem paths.
+        mesa_dir: MESA installation directory to replace with ``$MESA_DIR``.
+        mesasdk_root: MESA SDK directory to replace with ``$MESASDK_ROOT``.
+
+    Returns:
+        Sanitized text with portable environment variable placeholders.
+    """
+    out = text.replace(str(mesa_dir), "$MESA_DIR")
+    out = out.replace(str(mesasdk_root), "$MESASDK_ROOT")
     out = out.replace(str(pathlib.Path.home()), "$HOME")
     return out
 
@@ -85,13 +98,91 @@ def read_os_release() -> str:
     return f"{pretty} ({u.system} {u.release} {u.machine})"
 
 
-def main() -> None:
-    """Write ``PROVENANCE.json`` and ``PROVENANCE.md`` in ``ROOT_DIR``."""
-    ROOT_DIR.mkdir(parents=True, exist_ok=True)
+def main(argv: Sequence[str] | None = None) -> None:
+    """Write ``PROVENANCE.json`` and ``PROVENANCE.md`` in ``ROOT_DIR``.
+
+    Args:
+        argv: Optional CLI argument sequence (defaults to ``sys.argv[1:]``).
+    """
+    parser = argparse.ArgumentParser(description=__doc__)
+    _release_config.add_release_args(parser)
+    parser.add_argument(
+        "--mesa-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Built MESA directory (default: $MESA_DIR or config).",
+    )
+    parser.add_argument(
+        "--mesasdk-root",
+        type=pathlib.Path,
+        default=None,
+        help="MESA SDK directory (default: $MESASDK_ROOT or config).",
+    )
+    parser.add_argument(
+        "--ground-truth-root",
+        type=pathlib.Path,
+        default=None,
+        help="Ground-truth root directory (default: $MESA_GROUND_TRUTH_ROOT).",
+    )
+    parser.add_argument(
+        "--downloads-dir",
+        type=pathlib.Path,
+        default=DOWNLOADS_DIR,
+        help="Directory holding downloaded release archives.",
+    )
+    parser.add_argument(
+        "--bundle-name",
+        default="mesa-histories-v1",
+        help="Bundle identifier recorded in PROVENANCE metadata.",
+    )
+    parser.add_argument(
+        "--git-commit",
+        default=None,
+        help="Override upstream git commit SHA.",
+    )
+    parser.add_argument(
+        "--zenodo-record",
+        default=None,
+        help="Override upstream MESA Zenodo record ID.",
+    )
+    parser.add_argument(
+        "--sdk-zenodo-record",
+        default=None,
+        help="Override MESA SDK Zenodo record ID.",
+    )
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    cfg = _release_config.config_from_args(args)
+    eff_root = (
+        args.ground_truth_root.resolve()
+        if args.ground_truth_root is not None
+        else _release_config.default_ground_truth_root(cfg)
+    )
+    eff_mesa = (
+        args.mesa_dir.resolve()
+        if args.mesa_dir is not None
+        else _release_config.default_mesa_dir(cfg)
+    )
+    eff_sdk = (
+        args.mesasdk_root.resolve()
+        if args.mesasdk_root is not None
+        else _release_config.default_mesasdk_root(cfg)
+    )
+    eff_downloads = args.downloads_dir.resolve()
+    up = cfg.upstream
+    mesa_release = cfg.mesa_release
+    git_commit = args.git_commit or up.git_commit
+    git_commit_short = git_commit[:7]
+    zenodo_record = args.zenodo_record or up.zenodo_record
+    sdk_zenodo_record = args.sdk_zenodo_record or up.sdk_zenodo_record
+
+    eff_root.mkdir(parents=True, exist_ok=True)
     version_str = (
-        (MESA_DIR / "data/version_number").read_text(encoding="utf-8").strip()
+        (eff_mesa / "data/version_number").read_text(encoding="utf-8").strip()
     )
 
+    run_env = os.environ.copy()
+    run_env["MESA_DIR"] = str(eff_mesa)
+    run_env["MESASDK_ROOT"] = str(eff_sdk)
     p_sdk = subprocess.run(
         [
             "bash",
@@ -101,6 +192,7 @@ def main() -> None:
                 "&& echo '---' && gfortran --version | head -n 1"
             ),
         ],
+        env=run_env,
         capture_output=True,
         text=True,
         check=True,
@@ -109,7 +201,7 @@ def main() -> None:
     sdk_ver = sdk_ver.strip()
     gfortran_ver = gfortran_ver.strip()
 
-    build_log = MESA_DIR / "build.log"
+    build_log = eff_mesa / "build.log"
     modules_built = 0
     modules_tested = 0
     if build_log.exists():
@@ -120,41 +212,51 @@ def main() -> None:
     cpu_model, logical_cpus = read_cpu_model()
     os_desc = read_os_release()
     now_iso = (
-        datetime.datetime.now(datetime.timezone.utc)
+        datetime.datetime.now(datetime.UTC)
         .astimezone()
         .isoformat(timespec="seconds")
     )
 
-    mesa_zip = DOWNLOADS_DIR / "mesa-26.04.1.zip"
-    sdk_tgz = DOWNLOADS_DIR / "mesasdk-x86_64-linux-26.6.1.tar.gz"
+    mesa_zip = eff_downloads / up.archive
+    sdk_tgz_name = cfg.sdk_archive_name
+    sdk_tgz = eff_downloads / sdk_tgz_name
+    default_sdk_md5 = (
+        "c5ef95aafe07848988959fd45cfe8baf"
+        if up.sdk_version == DEFAULT_CONFIG.upstream.sdk_version
+        else ""
+    )
+    default_tag_obj_sha = (
+        "857d7b0329ae4651b10a7c7a6e6bee2b46a9c7dd"
+        if mesa_release == DEFAULT_CONFIG.mesa_release
+        else ""
+    )
 
     prov: dict[str, Any] = {
-        "bundle_name": "mesa-histories-v1",
+        "bundle_name": args.bundle_name,
+        "bundle_tag": cfg.release.tag,
         "date": now_iso,
         "mesa": {
-            "release": "26.4.1",
+            "release": mesa_release,
             "version_number_file": version_str,
-            "git_tag": "26.4.1",
-            "git_tag_object_sha": "857d7b0329ae4651b10a7c7a6e6bee2b46a9c7dd",
-            "git_commit": "c8c202662922a22b3efefa824473ad615c623afd",
-            "git_commit_short": "c8c2026",
-            "zenodo_record": "19722306",
-            "archive_name": "mesa-26.04.1.zip",
-            "archive_md5": md5_of(mesa_zip)
-            or "994fd28f38da92efc80e38ca11d8317b",
+            "git_tag": up.git_tag,
+            "git_tag_object_sha": default_tag_obj_sha,
+            "git_commit": git_commit,
+            "git_commit_short": git_commit_short,
+            "zenodo_record": zenodo_record,
+            "archive_name": up.archive,
+            "archive_md5": md5_of(mesa_zip) or up.archive_md5,
             "install_packages_built": modules_built,
             "install_module_self_checks_passed": modules_tested,
         },
         "sdk_and_compiler": {
             "mesasdk_version": sdk_ver,
-            "mesasdk_zenodo_record": "20598423",
-            "mesasdk_archive": "mesasdk-x86_64-linux-26.6.1.tar.gz",
-            "mesasdk_archive_md5": md5_of(sdk_tgz)
-            or "c5ef95aafe07848988959fd45cfe8baf",
+            "mesasdk_zenodo_record": sdk_zenodo_record,
+            "mesasdk_archive": sdk_tgz_name,
+            "mesasdk_archive_md5": md5_of(sdk_tgz) or default_sdk_md5,
             "compiler": gfortran_ver,
             "math_backend": (
-                "CRMATH (MESASDK_MATH_SLOT=crmath: libcrmath + libcrlibm "
-                "+ math-slots/crmath BLAS/LAPACK)"
+                f"{up.math_backend} (MESASDK_MATH_SLOT=crmath: libcrmath + "
+                "libcrlibm + math-slots/crmath BLAS/LAPACK)"
             ),
             "floating_point_flags": [
                 "-march=x86-64",
@@ -190,59 +292,71 @@ def main() -> None:
         "module_tests/compiler_fp_flags.json",
         "module_tests/compiler_fp_flags.md",
     ):
-        fp = ROOT_DIR / rel
+        fp = eff_root / rel
         if fp.exists():
             fp.write_text(
-                sanitize_paths(fp.read_text(encoding="utf-8")),
+                sanitize_paths(
+                    fp.read_text(encoding="utf-8"),
+                    mesa_dir=eff_mesa,
+                    mesasdk_root=eff_sdk,
+                ),
                 encoding="utf-8",
             )
 
-    (ROOT_DIR / "PROVENANCE.json").write_text(
+    (eff_root / "PROVENANCE.json").write_text(
         json.dumps(prov, indent=2) + "\n", encoding="utf-8"
     )
 
     md_lines = [
-        "# Provenance: `mesa-histories-v1` (MESA Release 26.4.1)",
+        f"# Provenance: `{args.bundle_name}` (MESA Release {mesa_release})",
         "",
         f"- **Date**: `{prov['date']}`",
-        f"- **MESA Release**: `26.4.1` (`data/version_number`: `{version_str}`)",
+        f"- **MESA Release**: `{mesa_release}` "
+        f"(`data/version_number`: `{version_str}`)",
         (
-            f"- **Git Tag & Commit**: tag `26.4.1` -> commit "
-            f"`{prov['mesa']['git_commit']}` (`{prov['mesa']['git_commit_short']}`)"
+            f"- **Git Tag & Commit**: tag `{up.git_tag}` -> commit "
+            f"`{prov['mesa']['git_commit']}` "
+            f"(`{prov['mesa']['git_commit_short']}`)"
         ),
         (
-            f"- **Release Archive**: Zenodo record `19722306`, "
-            f"`mesa-26.04.1.zip` (`md5: {prov['mesa']['archive_md5']}`)"
+            f"- **Release Archive**: Zenodo record `{zenodo_record}`, "
+            f"`{up.archive}` (`md5: {prov['mesa']['archive_md5']}`)"
         ),
         (
-            f"- **Install Self-Checks**: `{modules_tested}` / `{modules_built}` "
+            f"- **Install Self-Checks**: `{modules_tested}` / "
+            f"`{modules_built}` "
             "packages built, tested, and exported cleanly via `./install`"
         ),
         (
-            f"- **MESA SDK**: `{sdk_ver}` (Zenodo record `20598423`, "
-            f"`mesasdk-x86_64-linux-26.6.1.tar.gz`, "
+            f"- **MESA SDK**: `{sdk_ver}` (Zenodo record "
+            f"`{sdk_zenodo_record}`, `{sdk_tgz_name}`, "
             f"`md5: {prov['sdk_and_compiler']['mesasdk_archive_md5']}`)"
         ),
         f"- **Compiler**: `{gfortran_ver}`",
         (
-            "- **Math Backend**: `CRMATH` (`MESASDK_MATH_SLOT=crmath`, "
+            f"- **Math Backend**: `{up.math_backend}` "
+            "(`MESASDK_MATH_SLOT=crmath`, "
             "`libcrmath` + `libcrlibm` + `math-slots/crmath` BLAS/LAPACK)"
         ),
         (
-            "- **Floating-Point Compiler Flags**: `-march=x86-64 -mtune=generic "
-            "-mfpmath=sse -O2 -ftree-vectorize -fprotect-parens -fno-sign-zero "
-            "-fno-range-check -finit-real=snan -fopenmp -std=f2008`"
+            "- **Floating-Point Compiler Flags**: `-march=x86-64 "
+            "-mtune=generic -mfpmath=sse -O2 -ftree-vectorize "
+            "-fprotect-parens -fno-sign-zero -fno-range-check "
+            "-finit-real=snan -fopenmp -std=f2008`"
         ),
         f"- **Operating System**: `{os_desc}`",
         f"- **CPU**: `{cpu_model}` (`{logical_cpus}` threads)",
-        f"- **`OMP_NUM_THREADS`**: `{prov['run_configuration']['OMP_NUM_THREADS']}`",
+        (
+            "- **`OMP_NUM_THREADS`**: "
+            f"`{prov['run_configuration']['OMP_NUM_THREADS']}`"
+        ),
         (
             "- **Execution Mode**: `MESA_SKIP_OPTIONAL=t`, unmodified upstream "
             "inlists, uncapped steps"
         ),
         "",
     ]
-    (ROOT_DIR / "PROVENANCE.md").write_text(
+    (eff_root / "PROVENANCE.md").write_text(
         "\n".join(md_lines), encoding="utf-8"
     )
     print("Wrote PROVENANCE.json and PROVENANCE.md")

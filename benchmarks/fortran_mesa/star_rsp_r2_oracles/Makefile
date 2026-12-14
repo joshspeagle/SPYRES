@@ -57,10 +57,12 @@ SDK_LIBS := $(shell mesasdk_crmath_link) $(shell mesasdk_crlibm_link) $(shell me
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 endif
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_star_rsp_r2_oracles
 SRCS := gen_star_rsp_r2_oracles.f90 pulse_utils_cases.inc step_eqns_cases.inc micro_cases.inc rsp2_cases.inc pulse_cases.inc
-OUT ?= mesa_26_4_1_star_rsp_r2_oracles.tsv
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_star_rsp_r2_oracles.tsv
 SCRATCH_MESA := $(abspath $(BUILD_DIR))/mesa_root
 SCRATCH_CACHES := $(abspath $(BUILD_DIR))/caches
 

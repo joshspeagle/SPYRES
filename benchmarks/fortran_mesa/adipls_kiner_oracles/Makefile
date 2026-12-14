@@ -7,7 +7,10 @@
 # Links pristine $(MESA_DIR)/lib/libadipls.a and writes nothing under MESA_DIR.
 
 MESA_DIR ?= $(HOME)/mesa-26.04.1
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD ?= build
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_adipls_kiner.hex
 include $(MESA_DIR)/utils/makefile_header
 
 ADIPLS_FFLAGS = -std=legacy -w
@@ -21,7 +24,8 @@ $(BUILD)/adipls_kiner_oracle: adipls_kiner_oracle.f
 	$(FC) $(ADIPLS_FFLAGS) -o $@ adipls_kiner_oracle.f $(LIBS)
 
 runs: $(BUILD)/adipls_kiner_oracle
-	OMP_NUM_THREADS=1 $(BUILD)/adipls_kiner_oracle mesa_26_4_1_adipls_kiner.hex $(MESA_DIR)/data/version_number
+	mkdir -p "$(dir $(abspath $(OUT)))"
+	OMP_NUM_THREADS=1 $(BUILD)/adipls_kiner_oracle "$(abspath $(OUT))" $(MESA_DIR)/data/version_number
 
 clean:
 	python3 -c "import pathlib, shutil; p = pathlib.Path('$(BUILD)'); shutil.rmtree(p) if p.exists() else None"

@@ -35,10 +35,11 @@ FC := gfortran
 endif
 endif
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_utils_r2_oracles
-OUT ?= mesa_26_4_1_utils_r2_oracles.tsv
-
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_utils_r2_oracles.tsv
 .PHONY: all generate clean
 
 all: $(BIN)

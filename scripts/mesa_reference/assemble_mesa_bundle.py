@@ -37,6 +37,13 @@ import types
 from collections.abc import Sequence
 from typing import Any, BinaryIO
 
+_SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+if str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
+import _release_config  # noqa: E402
+
+from spyres.data import fetch  # noqa: E402
+
 _TRACK_FILE_RE = re.compile(r"^track_(\d{4})\.data$")
 _STAGE_DIR_RE = re.compile(r"^part_(\d+)_(.+)$")
 _INLIST_FILE_PATTERNS = (
@@ -320,11 +327,14 @@ def _build_command_txt(
     case_result: dict[str, Any],
     capture_meta: dict[str, Any] | None,
     has_pulse_tap: bool,
+    *,
+    mesa_release: str | None = None,
 ) -> bytes:
     """Format reproducible MESA invocation and capture command provenance."""
+    rel_label = mesa_release or _release_config.load_config().mesa_release
     threads = int(case_result.get("omp_num_threads") or 4)
     lines = [
-        f"# Reproducible MESA 26.4.1 invocation for {spec.label}",
+        f"# Reproducible MESA {rel_label} invocation for {spec.label}",
         'export MESA_DIR="$MESA_DIR"',
         'export MESASDK_ROOT="$MESASDK_ROOT"',
         f"export OMP_NUM_THREADS={threads}",
@@ -629,6 +639,7 @@ def collect_case_bundle(
     capture_roots: Sequence[pathlib.Path],
     mesa_dir: pathlib.Path | None,
     allow_partial_stages: bool,
+    mesa_release: str | None = None,
 ) -> CaseBundleData:
     """Collect and validate every output and provenance file for one case."""
     base_dir = _find_case_dir(spec, runs_roots)
@@ -800,7 +811,14 @@ def collect_case_bundle(
     )
 
     cmd_bytes = _sanitize_text(
-        bmh, _build_command_txt(spec, case_result, capture_meta, has_pulse_tap)
+        bmh,
+        _build_command_txt(
+            spec,
+            case_result,
+            capture_meta,
+            has_pulse_tap,
+            mesa_release=mesa_release,
+        ),
     )
     files["command.txt"] = (cmd_bytes, False)
 
@@ -912,9 +930,13 @@ def _compute_thinned_map(
 
 
 def _build_summary_docs(
-    cases_data: Sequence[CaseBundleData], bundle_name: str
+    cases_data: Sequence[CaseBundleData],
+    bundle_name: str,
+    *,
+    mesa_release: str | None = None,
 ) -> dict[str, bytes]:
     """Build ``summary_table.{json,tsv}`` and ``SUMMARY_TABLE.md``."""
+    eff_rel = mesa_release or _release_config.load_config().mesa_release
     rows = [c.summary_row for c in cases_data]
     status_counts: dict[str, int] = {}
     for r in rows:
@@ -961,7 +983,7 @@ def _build_summary_docs(
     tsv_bytes = ("\n".join(tsv_lines) + "\n").encode("utf-8")
 
     md_lines = [
-        f"# MESA 26.4.1 Reference Histories Summary (`{bundle_name}`)",
+        f"# MESA {eff_rel} Reference Histories Summary (`{bundle_name}`)",
         "",
         "Generated programmatically by "
         "`scripts/mesa_reference/assemble_mesa_bundle.py`.",
@@ -1004,8 +1026,12 @@ def _build_provenance_docs(
     cases_data: Sequence[CaseBundleData],
     bundle_name: str,
     base_prov: dict[str, Any] | None,
+    *,
+    release_cfg: fetch.UpstreamReleaseConfig | None = None,
 ) -> tuple[bytes, bytes]:
     """Build ``PROVENANCE.json`` and ``PROVENANCE.md`` for ``bundle_name``."""
+    cfg = release_cfg or _release_config.load_config()
+    up = cfg.upstream
     now_iso = (
         datetime.datetime.now(datetime.UTC)
         .astimezone()
@@ -1017,30 +1043,43 @@ def _build_provenance_docs(
     prov.setdefault(
         "mesa",
         {
-            "release": "26.4.1",
-            "version_number_file": "r26.4.1",
-            "git_tag": "26.4.1",
-            "git_tag_object_sha": "857d7b0329ae4651b10a7c7a6e6bee2b46a9c7dd",
-            "git_commit": "c8c202662922a22b3efefa824473ad615c623afd",
-            "git_commit_short": "c8c2026",
-            "zenodo_record": "19722306",
-            "archive_name": "mesa-26.04.1.zip",
-            "archive_md5": "994fd28f38da92efc80e38ca11d8317b",
+            "release": cfg.mesa_release,
+            "version_number_file": up.version_number,
+            "git_tag": up.git_tag,
+            "git_tag_object_sha": (
+                "857d7b0329ae4651b10a7c7a6e6bee2b46a9c7dd"
+                if cfg.mesa_release == "26.4.1"
+                else ""
+            ),
+            "git_commit": up.git_commit,
+            "git_commit_short": up.git_commit[:7],
+            "zenodo_record": up.zenodo_record,
+            "archive_name": up.archive,
+            "archive_md5": up.archive_md5,
             "install_packages_built": 26,
             "install_module_self_checks_passed": 26,
         },
     )
+    compiler_str = (
+        f"GNU Fortran (GCC) {up.compiler.removeprefix('gfortran ')}"
+        if up.compiler.startswith("gfortran ")
+        else up.compiler
+    )
     prov.setdefault(
         "sdk_and_compiler",
         {
-            "mesasdk_version": "x86_64-linux-26.6.1",
-            "mesasdk_zenodo_record": "20598423",
-            "mesasdk_archive": "mesasdk-x86_64-linux-26.6.1.tar.gz",
-            "mesasdk_archive_md5": "c5ef95aafe07848988959fd45cfe8baf",
-            "compiler": "GNU Fortran (GCC) 15.2.0",
+            "mesasdk_version": up.sdk_version,
+            "mesasdk_zenodo_record": up.sdk_zenodo_record,
+            "mesasdk_archive": cfg.sdk_archive_name,
+            "mesasdk_archive_md5": (
+                "c5ef95aafe07848988959fd45cfe8baf"
+                if up.sdk_version == "x86_64-linux-26.6.1"
+                else ""
+            ),
+            "compiler": compiler_str,
             "math_backend": (
-                "CRMATH (MESASDK_MATH_SLOT=crmath: libcrmath + libcrlibm "
-                "+ math-slots/crmath BLAS/LAPACK)"
+                f"{up.math_backend} (MESASDK_MATH_SLOT=crmath: libcrmath + "
+                "libcrlibm + math-slots/crmath BLAS/LAPACK)"
             ),
             "floating_point_flags": [
                 "-march=x86-64",
@@ -1151,8 +1190,13 @@ def _build_provenance_docs(
     return json_bytes, md_bytes
 
 
-def render_bundles_toml_stanza(result: BundleAssemblyResult) -> str:
+def render_bundles_toml_stanza(
+    result: BundleAssemblyResult,
+    *,
+    release_cfg: fetch.UpstreamReleaseConfig | None = None,
+) -> str:
     """Render the ``[[bundles]]`` TOML stanza for ``mesa_histories``."""
+    cfg = release_cfg or _release_config.load_config()
     sentinels = json.dumps(list(result.sentinel_relpaths))
     return (
         "[[bundles]]\n"
@@ -1168,25 +1212,33 @@ def render_bundles_toml_stanza(result: BundleAssemblyResult) -> str:
         'unpacked_sha256 = ""\n'
         f"unpacked_size_bytes = {result.unpacked_size_bytes}\n"
         "test_only = true\n"
-        'description = "Full MESA 26.4.1 reference histories, multi-part '
-        "stage_logs (12 shared-LOGS star cases), full 53-column astero search "
-        "tracks (5 cases, 22 tracks), declared artifacts, testhub.yml, "
-        "sanitized input inlists, command.txt, and SHA-256 provenance for all "
-        '106 test-suite cases (SDK 26.6.1, gfortran 15.2.0)."\n'
+        f'description = "Full MESA {cfg.mesa_release} reference histories, '
+        "multi-part stage_logs (12 shared-LOGS star cases), full 53-column "
+        "astero search tracks (5 cases, 22 tracks), declared artifacts, "
+        "testhub.yml, sanitized input inlists, command.txt, and SHA-256 "
+        f"provenance for all 106 test-suite cases (SDK "
+        f'{cfg.sdk_short_version}, {cfg.upstream.compiler})."\n'
     )
 
 
-def render_draft_bundles_toml(result: BundleAssemblyResult) -> str:
+def render_draft_bundles_toml(
+    result: BundleAssemblyResult,
+    *,
+    release_cfg: fetch.UpstreamReleaseConfig | None = None,
+) -> str:
     """Render a standalone draft ``[[bundles]]`` stanza preview."""
     return (
         "# Standalone mesa_histories stanza generated by "
         "scripts/mesa_reference/assemble_mesa_bundle.py.\n\n"
-        + render_bundles_toml_stanza(result)
+        + render_bundles_toml_stanza(result, release_cfg=release_cfg)
     )
 
 
 def update_bundles_toml(
-    bundles_toml_path: pathlib.Path, result: BundleAssemblyResult
+    bundles_toml_path: pathlib.Path,
+    result: BundleAssemblyResult,
+    *,
+    release_cfg: fetch.UpstreamReleaseConfig | None = None,
 ) -> str:
     """Replace the ``mesa_histories`` stanza in ``bundles.toml`` cleanly."""
     text = bundles_toml_path.read_text(encoding="utf-8")
@@ -1200,7 +1252,7 @@ def update_bundles_toml(
         raise BundleAssemblyError(
             f"mesa_histories stanza not found in {bundles_toml_path}"
         )
-    replacement = render_bundles_toml_stanza(result)
+    replacement = render_bundles_toml_stanza(result, release_cfg=release_cfg)
     updated = pattern.sub(lambda _: replacement, text, count=1)
     bundles_toml_path.write_text(updated, encoding="utf-8")
     return updated
@@ -1222,8 +1274,16 @@ def assemble_bundle(
     allow_partial_stages: bool = False,
     audit_only: bool = False,
     compression_level: int = 10,
+    mesa_release: str | None = None,
+    sdk_version: str | None = None,
+    bundle_tag: str | None = None,
 ) -> BundleAssemblyResult:
     """Collect all 106 cases, verify final-stage match, and pack tarball."""
+    release_cfg = _release_config.load_config(
+        mesa_release=mesa_release,
+        sdk_version=sdk_version,
+        bundle_tag=bundle_tag,
+    )
     bmh = _load_build_mesa_histories(repo_root)
     specs = load_expected_cases(repo_root)
     cases_data = [
@@ -1235,6 +1295,7 @@ def assemble_bundle(
             capture_roots=capture_roots,
             mesa_dir=mesa_dir,
             allow_partial_stages=allow_partial_stages,
+            mesa_release=release_cfg.mesa_release,
         )
         for spec in specs
     ]
@@ -1247,9 +1308,15 @@ def assemble_bundle(
         else None
     )
 
-    top_files = _build_summary_docs(cases_data, bundle_name)
+    top_files = _build_summary_docs(
+        cases_data, bundle_name, mesa_release=release_cfg.mesa_release
+    )
     prov_json_bytes, prov_md_bytes = _build_provenance_docs(
-        bmh, cases_data, bundle_name, base_prov
+        bmh,
+        cases_data,
+        bundle_name,
+        base_prov,
+        release_cfg=release_cfg,
     )
     top_files["PROVENANCE.json"] = prov_json_bytes
     top_files["PROVENANCE.md"] = prov_md_bytes
@@ -1350,16 +1417,18 @@ def assemble_bundle(
     if draft_toml_out is not None:
         draft_toml_out.parent.mkdir(parents=True, exist_ok=True)
         draft_toml_out.write_text(
-            render_draft_bundles_toml(res), encoding="utf-8"
+            render_draft_bundles_toml(res, release_cfg=release_cfg),
+            encoding="utf-8",
         )
     if bundles_toml_out is not None:
-        update_bundles_toml(bundles_toml_out, res)
+        update_bundles_toml(bundles_toml_out, res, release_cfg=release_cfg)
     return res
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point for building or auditing ``mesa-histories-v4``."""
     parser = argparse.ArgumentParser(description=__doc__)
+    _release_config.add_release_args(parser)
     parser.add_argument(
         "--runs-root",
         type=pathlib.Path,
@@ -1423,6 +1492,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         allow_partial_stages=args.allow_partial_stages,
         audit_only=args.audit_only,
         compression_level=args.compression_level,
+        mesa_release=args.mesa_release,
+        sdk_version=args.sdk_version,
+        bundle_tag=args.bundle_tag,
     )
     print(f"archive_name        = {result.archive_name}")
     print(f"member_count        = {result.member_count}")

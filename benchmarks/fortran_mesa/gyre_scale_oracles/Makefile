@@ -9,7 +9,10 @@
 
 MESA_DIR ?= $(HOME)/mesa-26.04.1
 GYRE_BUILD ?= $(MESA_DIR)/gyre/gyre/build
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD ?= build
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_gyre_scale.hex
 include $(MESA_DIR)/utils/makefile_header
 
 GYRE_FFLAGS = -std=f2018 -finit-real=snan -fmax-errors=25 -fPIC \
@@ -25,7 +28,8 @@ $(BUILD)/gyre_scale_oracle: gyre_scale_oracle.f90
 	$(FC) $(GYRE_FFLAGS) $(INCLUDES) -J$(BUILD) -o $@ gyre_scale_oracle.f90 $(LIBS)
 
 runs: $(BUILD)/gyre_scale_oracle
-	OMP_NUM_THREADS=1 $(BUILD)/gyre_scale_oracle mesa_26_4_1_gyre_scale.hex $(MESA_DIR)/data/version_number
+	mkdir -p "$(dir $(abspath $(OUT)))"
+	OMP_NUM_THREADS=1 $(BUILD)/gyre_scale_oracle "$(abspath $(OUT))" $(MESA_DIR)/data/version_number
 
 clean:
 	python3 -c "import pathlib, shutil; p = pathlib.Path('$(BUILD)'); shutil.rmtree(p) if p.exists() else None"
