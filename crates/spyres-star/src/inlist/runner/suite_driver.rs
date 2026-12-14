@@ -503,6 +503,65 @@ fn export_final_restart_model(
     Ok(dest)
 }
 
+fn stage_photo_run_nets(
+    photo_path: &Path,
+    case_dir: &Path,
+) -> Result<(), StarError> {
+    let dst_nets = case_dir.join("nets");
+    let candidates = [
+        photo_path.parent().and_then(Path::parent),
+        photo_path.parent(),
+    ];
+    for base in candidates.into_iter().flatten() {
+        let src_nets = base.join("nets");
+        if !src_nets.is_dir() {
+            continue;
+        }
+        let entries = fs::read_dir(&src_nets).map_err(|e| {
+            StarError::IoError(format!(
+                "failed to read photo nets directory {}: {e}",
+                src_nets.display()
+            ))
+        })?;
+        for entry in entries {
+            let entry = entry.map_err(|e| StarError::IoError(e.to_string()))?;
+            let src = entry.path();
+            let ft = entry
+                .file_type()
+                .map_err(|e| StarError::IoError(e.to_string()))?;
+            let is_regular = ft.is_file()
+                || (ft.is_symlink()
+                    && fs::metadata(&src).is_ok_and(|m| m.is_file()));
+            if !is_regular {
+                continue;
+            }
+            let dst = dst_nets.join(entry.file_name());
+            if dst.exists() {
+                continue;
+            }
+            fs::create_dir_all(&dst_nets).map_err(|e| {
+                StarError::IoError(format!(
+                    "failed to create staged nets directory {}: {e}",
+                    dst_nets.display()
+                ))
+            })?;
+            let bytes = fs::read(&src).map_err(|e| {
+                StarError::IoError(format!(
+                    "failed to read photo net {}: {e}",
+                    src.display()
+                ))
+            })?;
+            fs::write(&dst, bytes).map_err(|e| {
+                StarError::IoError(format!(
+                    "failed to write staged net {}: {e}",
+                    dst.display()
+                ))
+            })?;
+        }
+    }
+    Ok(())
+}
+
 /// Restarts only the final `do_one` stage of an upstream MESA `test_suite` case
 /// from `photo_path` (upstream `./re <photo>` semantics), emitting fresh logs
 /// under `logs_opts.output_root` and verifying `final_model` (defaulting to
@@ -588,6 +647,7 @@ pub fn run_test_suite_photo_restart_with_extras(
             staged_photo.display()
         ))
     })?;
+    stage_photo_run_nets(photo_path, case_dir)?;
 
     let stage = execute_do_one_stage(
         case_dir, inlist, output_mod, logs_dir, max_steps, logs_opts,
@@ -906,6 +966,79 @@ mod tests {
                 .expect("copies actual target final_model");
         assert_eq!(copied, out_root.join("shock_part5.mod"));
         assert_eq!(fs::read(&copied).unwrap(), b"fresh");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stage_photo_run_nets_copies_writable_and_preserves_existing() {
+        let root = scratch_dir("stage_nets_grandparent");
+        let run_dir = root.join("run_dir");
+        let photos_dir = run_dir.join("photos");
+        let src_nets = run_dir.join("nets");
+        let case_dir = root.join("case_dir");
+        let dst_nets = case_dir.join("nets");
+        fs::create_dir_all(&photos_dir).unwrap();
+        fs::create_dir_all(src_nets.join("nested_dir")).unwrap();
+        fs::create_dir_all(&dst_nets).unwrap();
+
+        let photo_path = photos_dir.join("x010");
+        fs::write(&photo_path, b"photo").unwrap();
+        let ro_net = src_nets.join("00003_59.net");
+        fs::write(&ro_net, b"! net 00003_59\n").unwrap();
+        let mut perms = fs::metadata(&ro_net).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&ro_net, perms).unwrap();
+
+        fs::write(src_nets.join("existing.net"), b"from_run_dir").unwrap();
+        fs::write(dst_nets.join("existing.net"), b"keep_existing").unwrap();
+
+        stage_photo_run_nets(&photo_path, &case_dir)
+            .expect("stage_photo_run_nets grandparent");
+
+        let staged_net = dst_nets.join("00003_59.net");
+        assert_eq!(fs::read(&staged_net).unwrap(), b"! net 00003_59\n");
+        assert!(
+            !fs::metadata(&staged_net).unwrap().permissions().readonly(),
+            "staged net file must remain writable"
+        );
+        assert_eq!(
+            fs::read(dst_nets.join("existing.net")).unwrap(),
+            b"keep_existing"
+        );
+        assert!(!dst_nets.join("nested_dir").exists());
+
+        fs::remove_dir_all(&root).unwrap();
+        assert!(!root.exists());
+    }
+
+    #[test]
+    fn stage_photo_run_nets_parent_fallback_and_missing_noop() {
+        let root = scratch_dir("stage_nets_fallback");
+
+        let missing_case = root.join("missing_case");
+        fs::create_dir_all(&missing_case).unwrap();
+        let plain_photo = root.join("plain").join("x020");
+        fs::create_dir_all(plain_photo.parent().unwrap()).unwrap();
+        fs::write(&plain_photo, b"photo").unwrap();
+        stage_photo_run_nets(&plain_photo, &missing_case)
+            .expect("missing nets/ must be non-destructive no-op");
+        assert!(!missing_case.join("nets").exists());
+
+        let fallback_dir = root.join("fallback_dir");
+        fs::create_dir_all(fallback_dir.join("nets")).unwrap();
+        let fallback_photo = fallback_dir.join("x020");
+        fs::write(&fallback_photo, b"photo").unwrap();
+        fs::write(fallback_dir.join("nets").join("custom.net"), b"custom")
+            .unwrap();
+        let fallback_case = root.join("fallback_case");
+        fs::create_dir_all(&fallback_case).unwrap();
+        stage_photo_run_nets(&fallback_photo, &fallback_case)
+            .expect("stage_photo_run_nets parent fallback");
+        assert_eq!(
+            fs::read(fallback_case.join("nets").join("custom.net")).unwrap(),
+            b"custom"
+        );
+
         let _ = fs::remove_dir_all(&root);
     }
 }

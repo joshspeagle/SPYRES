@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import itertools
 import json
 import os
 import pathlib
@@ -12,10 +13,13 @@ import struct
 
 import pytest
 
+from spyres.data import fetch
 from spyres.testing.harness import (
     _case_verdict,
+    _reference_paths,
     _verdict_types,
     baseline_regression,
+    gap_markers,
     report_sections,
 )
 from spyres.testing.harness import case_manifest as cm
@@ -233,8 +237,9 @@ def _write_star_photo(
     age_yr: float,
     *,
     mtime_ns: int = 1_776_902_400_000_000_000,
+    rec3_len: int = 508,
 ) -> None:
-    rec3 = bytearray(148)
+    rec3 = bytearray(rec3_len)
     struct.pack_into("<i", rec3, 80, mnum)
     struct.pack_into("<d", rec3, 140, age_yr * 3.15576e7)
     raw = (
@@ -252,9 +257,11 @@ def _write_binary_photo(
     age_yr: float,
     *,
     mtime_ns: int = 1_776_902_400_000_000_000,
+    rec2_len: int = 1544,
 ) -> None:
-    rec2 = struct.pack("<2d2i", age_yr, age_yr, mnum, mnum)
-    raw = _pack_rec(struct.pack("<i", 17)) + _pack_rec(rec2)
+    rec2 = bytearray(rec2_len)
+    struct.pack_into("<2d2i", rec2, 0, age_yr, age_yr, mnum, mnum)
+    raw = _pack_rec(struct.pack("<i", 17)) + _pack_rec(bytes(rec2))
     path.write_bytes(raw)
     os.utime(path, ns=(mtime_ns, mtime_ns))
 
@@ -1169,3 +1176,279 @@ def test_binary_restart_missing_component_logs_fails_loudly(
     )
     assert chk_no_l2.status == "fail"
     assert "missing binary component LOGS2" in chk_no_l2.reason
+
+
+def _write_age_history(
+    path: pathlib.Path,
+    rows: list[tuple[int, float]],
+    *,
+    age_col: str = "star_age",
+) -> pathlib.Path:
+    """Write a minimal MESA history table with ``(model_number, star_age)``."""
+    lines = ["\n" * 4, f"model_number {age_col}"]
+    lines.extend(f"{mnum} {age:.16e}" for mnum, age in rows)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_read_photo_header_full_star_540b_binary_1564b_and_fixtures(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Verify full-length star (>=540B) and binary (>=1564B) photo headers."""
+    star_dir = tmp_path / "star_photos"
+    star_dir.mkdir()
+    for name, mnum, age in [("x010", 10, 1.0e6), ("x020", 20, 2.0e6)]:
+        _write_star_photo(star_dir / name, mnum, age, rec3_len=508)
+    _write_star_photo(star_dir / "x030", 30, 3.0e6, rec3_len=508)
+    assert (star_dir / "x010").stat().st_size == 540
+    assert pr._read_photo_model_and_time(star_dir / "x010") == (10, 1.0e6)
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("star_full", "final.mod", "auto"),
+        star_dir,
+    ) == ("x010", 10, "fallback:header_age_model")
+
+    bin_dir = tmp_path / "bin_photos"
+    bin_dir.mkdir()
+    for mnum, age in [(50, 1.0e6), (100, 2.0e6), (150, 3.0e6)]:
+        _write_binary_photo(
+            bin_dir / f"b_x{mnum:03d}", mnum, age, rec2_len=1544
+        )
+    assert (bin_dir / "b_x050").stat().st_size == 1564
+    assert pr._read_photo_model_and_time(bin_dir / "b_x050", binary=True) == (
+        50,
+        1.0e6,
+    )
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("bin_full", "final.mod", "auto"),
+        bin_dir,
+        binary=True,
+    ) == ("x050", 50, "fallback:header_age_model")
+
+    root = cm.repo_root()
+    star_fix = (
+        root / "crates/spyres-star/tests/data/mesa_26_4_1_photos/"
+        "irradiated_planet_x084"
+    )
+    rsp_fix = (
+        root / "crates/spyres-star/tests/data/mesa_26_4_1_photos/rsp_BEP_x255"
+    )
+    bin_fix = (
+        root / "crates/spyres-binary/tests/data/mesa_26_4_1_photos/"
+        "jdot_gr_check_b_x050"
+    )
+    got_irr = pr._read_photo_model_and_time(star_fix)
+    assert got_irr is not None and got_irr[0] == 84
+    assert got_irr[1] == pytest.approx(290398.46585318085, rel=1.0e-12)
+    got_rsp = pr._read_photo_model_and_time(rsp_fix)
+    assert got_rsp is not None and got_rsp[0] == 7255
+    got_bin = pr._read_photo_model_and_time(bin_fix, binary=True)
+    assert got_bin is not None and got_bin[0] == 50
+    assert got_bin[1] == pytest.approx(776458703.5817194, rel=1.0e-12)
+
+
+def test_resolve_restart_photo_rejects_make_he_wd_and_magnetic_braking(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Reject earlier-stage photos whose bounds overlap the final stage."""
+    # make_he_wd: Stage 2 x078 (m=78, age=1e8) lies inside Stage 3's global
+    # [1..136, 9.71e6..1e10] box, yet conflicts with rows (70, 2.47e9)..(80,
+    # 3.21e9).
+    he_dir = tmp_path / "make_he_wd" / "photos"
+    he_dir.mkdir(parents=True)
+    _write_star_photo(he_dir / "x078", 78, 1.0e8)
+    _write_star_photo(he_dir / "x100", 100, 5.08e9)
+    _write_star_photo(he_dir / "x136", 136, 1.0e10)
+    he_hist = _write_age_history(
+        tmp_path / "make_he_wd_hist.data",
+        [(1, 9.71e6), (70, 2.47e9), (80, 3.21e9), (100, 5.08e9), (136, 1.0e10)],
+    )
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("make_he_wd", "final.mod", "auto"),
+        he_dir,
+        full_history_path=he_hist,
+    ) == ("x100", 100, "fallback:header_age_model")
+
+    # magnetic_braking: Stage 1 leaves x050 (m=50, age=1.0e4 inside Stage 2's
+    # global range) and x300/x400/x572 (m > 219), while Stage 2 writes x100,
+    # x150, x200, x219.
+    mb_dir = tmp_path / "magnetic_braking" / "photos"
+    mb_dir.mkdir(parents=True)
+    _write_star_photo(mb_dir / "x050", 50, 1.0e4)
+    _write_star_photo(mb_dir / "x100", 100, 2.75e6)
+    _write_star_photo(mb_dir / "x150", 150, 6.20e6)
+    _write_star_photo(mb_dir / "x200", 200, 1.19e7)
+    _write_star_photo(mb_dir / "x219", 219, 1.30e7)
+    _write_star_photo(mb_dir / "x300", 300, 3.00e4)
+    _write_star_photo(mb_dir / "x572", 572, 6.20e4)
+    mb_hist = _write_age_history(
+        tmp_path / "mb_hist.data",
+        [
+            (1, 2.07e3),
+            (50, 1.26e6),
+            (100, 2.75e6),
+            (200, 1.19e7),
+            (219, 1.30e7),
+        ],
+    )
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("magnetic_braking", "final.mod", "auto"),
+        mb_dir,
+        full_history_path=mb_hist,
+    ) == ("x150", 150, "fallback:header_age_model")
+
+
+def test_resolve_restart_photo_rejects_wd_irradiated_and_make_planets(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Reject prior-stage photos for WD, irradiated, and planet cases."""
+    # 1M_pre_ms_to_wd: Stage 6 runs m=12130..12558 with 3-digit photo names.
+    wd_dir = tmp_path / "1M_wd" / "photos"
+    wd_dir.mkdir(parents=True)
+    for name, mnum, age in [
+        ("x850", 9850, 1.229e10),
+        ("x950", 9950, 1.230e10),
+        ("x450", 12450, 1.2391e10),
+        ("x500", 12500, 1.23913e10),
+        ("x550", 12550, 1.24006e10),
+        ("x558", 12558, 1.24093e10),
+    ]:
+        _write_star_photo(wd_dir / name, mnum, age)
+    wd_hist = _write_age_history(
+        tmp_path / "wd_hist.data",
+        [(12130, 1.23907e10), (12550, 1.24006e10), (12558, 1.24093e10)],
+    )
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("1M_pre_ms_to_wd", "final.mod", "auto"),
+        wd_dir,
+        full_history_path=wd_hist,
+    ) == ("x500", 12500, "fallback:header_age_model")
+
+    # irradiated_planet: Stage 1 x084 (m=84, age=290398.47) sits below Stage 2
+    # row 1 (m=1, age=291398.47).
+    irr_dir = tmp_path / "irradiated_planet" / "photos"
+    irr_dir.mkdir(parents=True)
+    _write_star_photo(irr_dir / "x050", 50, 5.0e8)
+    _write_star_photo(irr_dir / "x084", 84, 290398.46585318085)
+    _write_star_photo(irr_dir / "x100", 100, 1.121e9)
+    _write_star_photo(irr_dir / "x127", 127, 1.500e10)
+    irr_hist = _write_age_history(
+        tmp_path / "irr_hist.data",
+        [(1, 291398.46585318085), (100, 1.121e9), (127, 1.500e10)],
+    )
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("irradiated_planet", "final.mod", "auto"),
+        irr_dir,
+        full_history_path=irr_hist,
+    ) == ("x050", 50, "fallback:header_age_model")
+
+    # make_planets: Stage 1 x076 (age=50) and Stage 2 x022 (m=22 < first_mnum)
+    # are rejected against Stage 3 [23..112, 2203.7..1e10].
+    mp_dir = tmp_path / "make_planets" / "photos"
+    mp_dir.mkdir(parents=True)
+    _write_star_photo(mp_dir / "x022", 22, 2000.0)
+    _write_star_photo(mp_dir / "x050", 50, 2.66e5)
+    _write_star_photo(mp_dir / "x076", 76, 50.0)
+    _write_star_photo(mp_dir / "x100", 100, 1.80e9)
+    _write_star_photo(mp_dir / "x112", 112, 1.00e10)
+    mp_hist = _write_age_history(
+        tmp_path / "mp_hist.data",
+        [(23, 2203.73), (50, 2.66e5), (100, 1.80e9), (112, 1.00e10)],
+    )
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective(
+            "make_planets", "planet_evolve_1.0_MJ_10.0_ME_2.0_RJ.mod", "auto"
+        ),
+        mp_dir,
+        full_history_path=mp_hist,
+    ) == ("x050", 50, "fallback:header_age_model")
+
+
+def test_resolve_restart_photo_tiny_age_and_empty_stage_fallbacks(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Verify sub-nanoyear tolerance separation and safe fallback cascade."""
+    # ns_h-scale: Stage 1 (m=1, 3.17e-16 yr) must not match Stage 2 (m=1,
+    # 3.17e-12 yr).
+    tiny_rows = [(1, 3.1688e-12), (20, 5.9158e-10), (40, 2.3271e-8)]
+    assert not pr._photo_matches_history_rows(1, 3.1688e-16, tiny_rows)
+    assert pr._photo_matches_history_rows(1, 3.1688e-12, tiny_rows)
+
+    # Fallback 1: mnum_bounded when stage_bounded is empty due to age shift.
+    fb_dir = tmp_path / "fallback" / "photos"
+    fb_dir.mkdir(parents=True)
+    _write_star_photo(fb_dir / "x015", 15, 10.0)
+    _write_star_photo(fb_dir / "x025", 25, 20.0)
+    _write_star_photo(fb_dir / "x035", 35, 30.0)
+    _write_star_photo(fb_dir / "x099", 99, 99.0)
+    hist_mid = _write_age_history(
+        tmp_path / "fb_mid.data", [(10, 1.0e5), (40, 2.0e5)]
+    )
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("fb1", "final.mod", "auto"),
+        fb_dir,
+        full_history_path=hist_mid,
+    ) == ("x015", 15, "fallback:header_age_model")
+
+    # Fallback 2: upper_bounded when all photos have mnum < first_mnum.
+    hist_hi = _write_age_history(
+        tmp_path / "fb_hi.data", [(50, 1.0e5), (80, 2.0e5)]
+    )
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("fb2", "final.mod", "auto"),
+        fb_dir,
+        full_history_path=hist_hi,
+    ) == ("x015", 15, "fallback:header_age_model")
+
+    # Fallback 3: parsed when all photos exceed max_mnum.
+    hist_lo = _write_age_history(tmp_path / "fb_lo.data", [(1, 1.0), (5, 2.0)])
+    assert pr.resolve_restart_photo_with_source(
+        pr.RestartDirective("fb3", "final.mod", "auto"),
+        fb_dir,
+        full_history_path=hist_lo,
+    ) == ("x025", 25, "fallback:header_age_model")
+
+
+def test_bracketing_accepts_cached_star_histories_and_rejects_prior() -> None:
+    """Confirm no valid row is dropped and no prior-stage row matches cache."""
+    try:
+        hist_root = fetch.resolve_mesa_histories_dir()
+    except FileNotFoundError:
+        hist_root = pathlib.Path("missing_mesa_histories")
+    sentinel = (
+        hist_root / "runs" / "star" / "make_he_wd" / "LOGS" / "history.data"
+    )
+    if not gap_markers.require_upstream_file(
+        sentinel, label="mesa-histories star/make_he_wd"
+    ):
+        return
+    mesa_root = gap_markers.require_mesa_test_inputs_dir()
+    if mesa_root is None:
+        return
+
+    directives = pr.load_restart_directives(mesa_root, "star")
+    checked = 0
+    for case, directive in sorted(directives.items()):
+        if not directive.restarts:
+            continue
+        hist_path = _reference_paths.resolve_full_reference_history_path(
+            "star", case, root_dir=hist_root
+        )
+        assert hist_path is not None
+        rows = pr._history_model_and_age_rows(hist_path)
+        assert rows is not None
+        checked += 1
+        for m_i, a_i in rows:
+            assert pr._photo_matches_history_rows(m_i, a_i, rows)
+        for (m_lo, a_lo), (m_hi, a_hi) in itertools.pairwise(rows):
+            if m_hi - m_lo > 1:
+                assert pr._photo_matches_history_rows(
+                    (m_lo + m_hi) // 2, 0.5 * (a_lo + a_hi), rows
+                )
+        case_dir = hist_root / "runs" / "star" / case
+        stage_dir = case_dir / "stage_logs"
+        if stage_dir.is_dir():
+            for sp in sorted(stage_dir.rglob("history.data"))[:-1]:
+                prior = pr._history_model_and_age_rows(sp) or []
+                for em, ea in prior:
+                    assert not pr._photo_matches_history_rows(em, ea, rows)
+    assert checked == 59

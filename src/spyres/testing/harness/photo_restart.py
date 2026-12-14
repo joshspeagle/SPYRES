@@ -47,6 +47,7 @@ case's artifact comparison and never reports ``pass`` otherwise.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import json
 import pathlib
 import shlex
@@ -57,6 +58,11 @@ from typing import Any
 from spyres.testing.compare import declared_artifacts
 
 _SECYER = 3.15576e7
+# MESA star photo records 1..3 span 12 + 12 + 516 = 540 bytes because record 3
+# includes the 256-char `revised_net_name` (`star/private/photo_in.f90:58-90`).
+# MESA binary photo records 1..2 span 12 + 1552 = 1564 bytes due to trailing
+# `ixtra`/`xtra`/`lxtra` pairs (`binary/private/binary_photos.f90:85-134`).
+_PHOTO_HEADER_READ_BYTES = 2048
 
 __all__ = [
     "UNSUPPORTED_REASON",
@@ -286,7 +292,7 @@ def _read_photo_model_and_time(
     """Read ``(model_number, age_yr)`` from a MESA star or binary photo."""
     try:
         with path.open("rb") as fh:
-            raw = fh.read(512)
+            raw = fh.read(_PHOTO_HEADER_READ_BYTES)
     except OSError:
         return None
     if binary:
@@ -305,10 +311,15 @@ def _read_photo_model_and_time(
     return int(mnum), float(time_sec) / _SECYER
 
 
-def _history_age_and_model_bounds(
+def _age_tolerance(age_yr: float) -> float:
+    """Return relative comparison tolerance in yr for ``star_age``."""
+    return 1.0e-9 * abs(age_yr) if age_yr != 0.0 else 1.0e-30
+
+
+def _history_model_and_age_rows(
     history_path: pathlib.Path | None,
-) -> tuple[float, float, int] | None:
-    """Return ``(first_age_yr, last_age_yr, last_model_number)``."""
+) -> list[tuple[int, float]] | None:
+    """Return ``[(model_number, star_age_yr), ...]`` from ``history_path``."""
     if history_path is None or not history_path.is_file():
         return None
     try:
@@ -331,19 +342,82 @@ def _history_age_and_model_bounds(
     )
     if col_age < 0:
         return None
-    data_rows = [ln.split() for ln in lines[6:] if ln.strip()]
-    if not data_rows:
-        return None
-    first = data_rows[0]
-    last = data_rows[-1]
+    rows: list[tuple[int, float]] = []
     try:
-        return (
-            float(first[col_age]),
-            float(last[col_age]),
-            int(float(last[col_m])),
-        )
+        for ln in lines[6:]:
+            parts = ln.split()
+            if not parts:
+                continue
+            rows.append((int(float(parts[col_m])), float(parts[col_age])))
     except (IndexError, ValueError):
         return None
+    return rows or None
+
+
+def _photo_matches_history_rows(
+    mnum: int,
+    age_yr: float,
+    rows: Sequence[tuple[int, float]],
+) -> bool:
+    """Return whether ``(mnum, age_yr)`` lies on the history trajectory."""
+    first_mnum = min(m for m, _ in rows)
+    max_mnum = max(m for m, _ in rows)
+    if mnum < first_mnum or mnum > max_mnum:
+        return False
+    exact_matches = [a_i for m_i, a_i in rows if m_i == mnum]
+    if exact_matches:
+        return any(
+            abs(age_yr - a_i) <= _age_tolerance(a_i) for a_i in exact_matches
+        )
+    for (m_lo, a_lo), (m_hi, a_hi) in itertools.pairwise(rows):
+        if m_lo < mnum < m_hi:
+            lo_a, hi_a = (a_lo, a_hi) if a_lo <= a_hi else (a_hi, a_lo)
+            tol_lo = _age_tolerance(lo_a)
+            tol_hi = _age_tolerance(hi_a)
+            if (lo_a - tol_lo) <= age_yr <= (hi_a + tol_hi):
+                return True
+    return False
+
+
+def _select_stage_candidates(
+    parsed: list[tuple[pathlib.Path, int, float]],
+    full_history_path: pathlib.Path | None,
+    full_model_path: pathlib.Path | None,
+) -> list[tuple[pathlib.Path, int, float]]:
+    """Filter parsed photos to those matching the final stage's trajectory."""
+    hist_rows = _history_model_and_age_rows(full_history_path)
+    if hist_rows is not None:
+        first_mnum = min(m for m, _ in hist_rows)
+        max_mnum = max(m for m, _ in hist_rows)
+        stage_bounded = [
+            item
+            for item in parsed
+            if _photo_matches_history_rows(item[1], item[2], hist_rows)
+        ]
+        if stage_bounded:
+            return stage_bounded
+        mnum_bounded = [
+            item for item in parsed if first_mnum <= item[1] <= max_mnum
+        ]
+        if mnum_bounded:
+            return mnum_bounded
+        upper_bounded = [item for item in parsed if item[1] <= max_mnum]
+        if upper_bounded:
+            return upper_bounded
+        return parsed
+
+    mod_hdr = _mod_header_model_and_age(full_model_path)
+    if mod_hdr is not None:
+        max_mnum, max_age = mod_hdr
+        tol_hi = _age_tolerance(max_age)
+        bounded = [
+            item
+            for item in parsed
+            if item[1] <= max_mnum and item[2] <= max_age + tol_hi
+        ]
+        if bounded:
+            return bounded
+    return parsed
 
 
 def _mod_header_model_and_age(
@@ -478,36 +552,9 @@ def resolve_restart_photo_with_source(
         name = picked.name.removeprefix("b_") if binary else picked.name
         return name, None, "fallback:name"
 
-    candidates = parsed
-    hist_bounds = _history_age_and_model_bounds(full_history_path)
-    if hist_bounds is not None:
-        min_age, max_age, max_mnum = hist_bounds
-        tol_lo = 1.0e-9 * max(1.0, abs(min_age))
-        tol_hi = 1.0e-9 * max(1.0, abs(max_age))
-        stage_bounded = [
-            item
-            for item in parsed
-            if item[1] <= max_mnum
-            and (min_age - tol_lo) <= item[2] <= (max_age + tol_hi)
-        ]
-        if stage_bounded:
-            candidates = stage_bounded
-        else:
-            mnum_bounded = [item for item in parsed if item[1] <= max_mnum]
-            if mnum_bounded:
-                candidates = mnum_bounded
-    else:
-        mod_hdr = _mod_header_model_and_age(full_model_path)
-        if mod_hdr is not None:
-            max_mnum, max_age = mod_hdr
-            tol_hi = 1.0e-9 * max(1.0, abs(max_age))
-            bounded = [
-                item
-                for item in parsed
-                if item[1] <= max_mnum and item[2] <= max_age + tol_hi
-            ]
-            if bounded:
-                candidates = bounded
+    candidates = _select_stage_candidates(
+        parsed, full_history_path, full_model_path
+    )
 
     candidates.sort(key=lambda item: (-item[2], -item[1], item[0].name))
     picked_path, picked_mnum, _ = candidates[min(2, len(candidates) - 1)]
