@@ -22,7 +22,7 @@ from tests.case_extras._helpers import fortran_sum
 
 _H1_LIMIT: float = 0.1
 # Uninitialized Fortran `real(dp)` scalars start as gfortran `-finit-real=snan`
-# (`utils/makefile_header:132`, bit pattern `0x7FF4000000000000`).
+# (`utils/makefile_header:132`, bit pattern `0x7FF4000000000000`, `#1491`).
 _INIT_REAL_SNAN: float = struct.unpack("<d", bytes.fromhex("000000000000f47f"))[
     0
 ]
@@ -403,7 +403,8 @@ class CcsnIIpStarExtras:
         self.initial_time = 0.0
         # `start_m` is module-level
         # (`star/test_suite/ccsn_IIp/src/run_star_extras.f90:95`) and NOT
-        # zeroed in `extras_startup` (`:420-438`, where `part == -3` exits).
+        # zeroed in `extras_startup` (`:420-438`, where `part == -3` exits;
+        # `#1491`).
         self.start_m = _INIT_REAL_SNAN
         self.stop_m = 0.0
         self.max_mass_h = -1.0
@@ -420,7 +421,7 @@ class CcsnIIpStarExtras:
         """
         # Upstream `./rn` spawns a fresh `./star` process per stage, resetting
         # module-level `-finit-real=snan` variables
-        # (`star/test_suite/ccsn_IIp/src/run_star_extras.f90:95`).
+        # (`star/test_suite/ccsn_IIp/src/run_star_extras.f90:95`, `#1491`).
         self.start_m = _INIT_REAL_SNAN
         self.stop_m = _INIT_REAL_SNAN
         self.max_mass_h = -1.0
