@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyList, PyTuple};
 use spyres_star::inlist::runner::{
     install_star_aux_hooks, ExtrasDirective, RspBuildOutcome, StarExtras,
 };
@@ -702,6 +702,57 @@ impl StarExtras for PyStarExtrasAdapter {
             model,
             |res| res.extract::<Vec<Vec<u8>>>(),
         )
+    }
+
+    fn other_photo_read(
+        &mut self,
+        model: &mut StarModel,
+        records: &[Vec<u8>],
+    ) -> Result<(), StarError> {
+        self.state.take_pending_star_err()?;
+        if !self.has_other_photo_read {
+            if records.is_empty() {
+                return Ok(());
+            }
+            return Err(StarError::InvalidInput(String::from(
+                "photo holds other_photo_write records and extras provides no \
+                 other_photo_read handler (star/private/photo_in.f90:284-288)",
+            )));
+        }
+        let case_dir = self.state.staged_dir_string();
+        Python::attach(|py| {
+            let snap = build_star_snapshot(py, model, &case_dir, false)
+                .map_err(|e| StarError::InvalidInput(format_py_err(py, &e)))?;
+            let py_recs =
+                PyList::new(py, records.iter().map(|r| PyBytes::new(py, r)))
+                    .map_err(|e| {
+                        StarError::InvalidInput(format_py_err(py, &e))
+                    })?;
+            let res = self
+                .py_obj
+                .bind(py)
+                .call_method1("other_photo_read", (snap, py_recs))
+                .map_err(|e| {
+                    StarError::InvalidInput(format!(
+                        "other_photo_read: {}",
+                        format_py_err(py, &e)
+                    ))
+                })?;
+            if let Ok(d) = res.cast::<PyDict>() {
+                apply_star_updates(model, d).map_err(|e| {
+                    StarError::InvalidInput(format_py_err(py, &e))
+                })?;
+            } else if !res.is_none() {
+                return Err(StarError::InvalidInput(String::from(
+                    "other_photo_read: hook must return None or a dict of updates",
+                )));
+            }
+            Ok(())
+        })
+    }
+
+    fn supports_photo_xtra(&self) -> bool {
+        self.supports_photo_xtra
     }
 
     fn extra_history_header_items(

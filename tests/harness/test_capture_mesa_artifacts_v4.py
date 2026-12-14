@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import pathlib
 import subprocess
 import sys
@@ -215,3 +216,79 @@ def test_capture_skips_stage_logs_for_a_single_stage(
     """One executed stage leaves nothing to snapshot."""
     work = _run_helper_stages(tmp_path, [("inlist_a", "a.mod", "")])
     assert not cma.stage_logs_needed(work)
+
+
+def _write_do1(mesa_dir: pathlib.Path, suite: str, text: str) -> None:
+    p = mesa_dir / suite / "test_suite" / "do1_test_source"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+
+
+def _touch_mtime(path: pathlib.Path, sec: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"photo")
+    os.utime(path, ns=(10**9 * sec, 10**9 * sec))
+
+
+def test_resolve_upstream_restart_photo_records_star_binary_and_skip(
+    tmp_path: pathlib.Path,
+) -> None:
+    mesa = tmp_path / "mesa"
+    _write_do1(
+        mesa,
+        "star",
+        'do_one auto_case "ok" "final.mod" auto\n'
+        'do_one explicit_case "ok" "final.mod" x150\n'
+        'do_one skip_case "ok" "final.mod" skip\n',
+    )
+    _write_do1(mesa, "binary", 'do_one bin_auto "ok" "final.mod" auto\n')
+
+    w_auto = tmp_path / "w_auto"
+    for idx, name in enumerate(["x020", "x050", "x090", "x120"]):
+        _touch_mtime(w_auto / "photos" / name, 100 + idx)
+    assert (
+        cma.resolve_upstream_restart_photo(
+            "star", "auto_case", mesa_dir=mesa, work_case=w_auto
+        )
+        == "x050"
+    )
+    assert (
+        cma.resolve_upstream_restart_photo(
+            "star", "explicit_case", mesa_dir=mesa, work_case=w_auto
+        )
+        == "x150"
+    )
+    assert (
+        cma.resolve_upstream_restart_photo(
+            "star", "skip_case", mesa_dir=mesa, work_case=w_auto
+        )
+        is None
+    )
+    assert (
+        cma.resolve_upstream_restart_photo(
+            "star", "unlisted", mesa_dir=mesa, work_case=w_auto
+        )
+        is None
+    )
+
+    w_bin = tmp_path / "w_bin"
+    for idx, name in enumerate(["b_x100", "b_x200", "b_x300", "b_x400"]):
+        _touch_mtime(w_bin / "photos" / name, 200 + idx)
+    _touch_mtime(w_bin / "photos" / "1_x400", 205)
+    assert (
+        cma.resolve_upstream_restart_photo(
+            "binary", "bin_auto", mesa_dir=mesa, work_case=w_bin
+        )
+        == "x200"
+    )
+
+    # Explicit restart_photo in testhub.yml overrides fallback computation.
+    (w_auto / "testhub.yml").write_text(
+        "retries: 0\nrestart_photo: x090\n", encoding="utf-8"
+    )
+    assert (
+        cma.resolve_upstream_restart_photo(
+            "star", "auto_case", mesa_dir=mesa, work_case=w_auto
+        )
+        == "x090"
+    )

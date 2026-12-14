@@ -40,6 +40,17 @@ impl Default for BinaryXtra {
     }
 }
 
+impl BinaryXtra {
+    /// Returns `true` when any `ixtra`, `xtra`, or `lxtra` word differs from
+    /// zero/`false`.
+    #[must_use]
+    pub fn is_non_default(&self) -> bool {
+        self.ixtra.iter().any(|&v| v != 0)
+            || self.xtra.iter().any(|&v| v != 0.0)
+            || self.lxtra.iter().any(|&v| v)
+    }
+}
+
 /// One side of every `x, x_old` pair `binary_photo_write` writes, in the
 /// order `binary_finish_step` copies them (`binary_evolve.f90:522-567`).
 /// Per-star values are indexed by star number minus one.

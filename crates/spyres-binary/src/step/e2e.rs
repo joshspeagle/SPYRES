@@ -3,18 +3,20 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
+use spyres_star::inlist::runner::termination_code_string_okay_opt;
 use spyres_star::io::terminal::HistoryValueSources;
 use spyres_star::state::aux_hooks::TerminalOutputTarget;
-use spyres_star::inlist::runner::termination_code_string_okay_opt;
+use spyres_star::state::case_staging::TempCaseStaging;
 use spyres_star::{
-    init_model_from_zams_seed, init_or_update_model_from_bundle,
-    load_zams_model_from_catalog, DefaultStarExtras, InlistBundle,
-    InlistLoadOptions, StarError, StarModel, ZamsCatalog,
+    init_model_from_restart_photo, init_model_from_zams_seed,
+    init_or_update_model_from_bundle, load_zams_model_from_catalog,
+    DefaultStarExtras, InlistBundle, InlistLoadOptions, StarError, StarModel,
+    ZamsCatalog,
 };
 
 use crate::history::columns::resolve_binary_history_columns;
@@ -24,6 +26,8 @@ use crate::inlist::controls::BinaryInlistControls;
 use crate::step::extras::{
     BinaryExtras, BinaryExtrasAction, DefaultBinaryExtras,
 };
+use crate::system::photo_mesa_build::{BinaryPhotoHistory, BinaryStepValues};
+use crate::system::photos::load_mesa_binary_photo;
 use crate::system::system::{BinaryCompanion, BinarySystem};
 
 static ZAMS_CATALOG_CACHE: OnceLock<Mutex<BTreeMap<String, Arc<ZamsCatalog>>>> =
@@ -198,6 +202,28 @@ pub struct BinaryCaseRunReport {
     pub donor_retries: usize,
     /// Cumulative outer retries accumulated by the accretor star (`0` for point mass).
     pub accretor_retries: usize,
+}
+
+/// Telemetry and output paths returned by restarting a `binary/test_suite` case
+/// from a MESA `b_<photo>` checkpoint set.
+#[derive(Debug, Clone)]
+pub struct BinaryPhotoRestartReport {
+    /// Standard [`BinaryCaseRunReport`] with `total_steps` counting restarted steps.
+    pub report: BinaryCaseRunReport,
+    /// `model_number` decoded from `b_<photo>` before restarted steps run.
+    pub photo_model_number: usize,
+    /// `model_number` decoded from `1_<photo>` before restarted steps run (when present).
+    pub star1_photo_model_number: Option<usize>,
+    /// `model_number` decoded from `2_<photo>` before restarted steps run (when present).
+    pub star2_photo_model_number: Option<usize>,
+    /// Path to target `final_model` written under `output_root` (when any).
+    pub saved_model_path: Option<PathBuf>,
+    /// Path to restarted `binary_history.data` written under `output_root` (when any).
+    pub history_path: Option<PathBuf>,
+    /// Path to restarted star 1 component history file (when written).
+    pub star1_history_path: Option<PathBuf>,
+    /// Path to restarted star 2 component history file (when written).
+    pub star2_history_path: Option<PathBuf>,
 }
 
 /// Configuration for incremental MESA `binary_history.data` and component
@@ -414,10 +440,6 @@ pub fn run_binary_test_suite_case_with_extras(
     )?;
     donor.aux.step_hist.terminal_output = terminal_target(1);
     let mut bin = if bctrl.evolve_both_stars {
-        // Star 2 is the second star `before_evolve_loop` allocates, so its
-        // `s% id` is 2 during its `relax_Z` / `relax_Y` startup phases
-        // (`binary/private/run_binary_support.f90:222-250`); step dumps of
-        // those phases carry that id.
         rates_run.begin_star();
         let mut accretor = spyres_star::io::stepdump::with_star_id(2, || {
             init_binary_star_component(
@@ -428,18 +450,7 @@ pub fn run_binary_test_suite_case_with_extras(
             )
         })?;
         accretor.aux.step_hist.terminal_output = terminal_target(2);
-        // `run_binary_support.f90:285-294`: reject colliding termination `.mod` paths.
-        if donor.job.save_model_when_terminate
-            && accretor.job.save_model_when_terminate
-        {
-            let f1 = donor.job.save_model_filename.trim();
-            let f2 = accretor.job.save_model_filename.trim();
-            if !f1.is_empty() && f1 == f2 {
-                return Err(StarError::InvalidInput(format!(
-                    "[{case_name}] both stars set save_model_when_terminate with colliding save_model_filename '{f1}'"
-                )));
-            }
-        }
+        check_colliding_save_models(&case_name, &donor, Some(&accretor))?;
         BinarySystem::from_controls_two_stars_before_startup(
             donor,
             accretor,
@@ -448,10 +459,333 @@ pub fn run_binary_test_suite_case_with_extras(
     } else {
         BinarySystem::from_controls_point_mass_before_startup(donor, bctrl)?
     };
+    let finish_old = BinaryStepValues::default();
+    let (report, _, _, _, _) = run_binary_evolve_session(
+        case_dir,
+        &case_name,
+        &mut bin,
+        finish_old,
+        None,
+        false,
+        None,
+        0,
+        max_steps_cap,
+        logs_opts,
+        extras,
+        t0,
+    )?;
+    Ok(report)
+}
 
-    // `run_binary_support.f90:345-350`: `extras_binary_startup` followed by
-    // `do_binary_job_controls_after`.
-    match extras.startup(&mut bin, false) {
+fn check_colliding_save_models(
+    case_name: &str,
+    s1: &StarModel,
+    s2: Option<&StarModel>,
+) -> Result<(), StarError> {
+    let Some(s2) = s2 else {
+        return Ok(());
+    };
+    if s1.job.save_model_when_terminate && s2.job.save_model_when_terminate {
+        let f1 = s1.job.save_model_filename.trim();
+        let f2 = s2.job.save_model_filename.trim();
+        if !f1.is_empty() && f1 == f2 {
+            return Err(StarError::InvalidInput(format!(
+                "[{case_name}] both stars set save_model_when_terminate with colliding save_model_filename '{f1}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn stage_and_load_binary_star_photo(
+    case_dir: &Path,
+    photo_dir: &Path,
+    star_idx: usize,
+    photo_stem: &str,
+    inlist_name: &str,
+    mass_msun: f64,
+    photo_digits: usize,
+    inlist_opts: InlistLoadOptions,
+    terminal_target: Option<TerminalOutputTarget>,
+) -> Result<StarModel, StarError> {
+    let photo_leaf = format!("{star_idx}_{photo_stem}");
+    let src = photo_dir.join(&photo_leaf);
+    if !src.is_file() {
+        return Err(StarError::IoError(format!(
+            "missing binary star photo {}",
+            src.display()
+        )));
+    }
+    let mut bundle = InlistBundle::from_file_in_case_dir_with_options(
+        case_dir,
+        inlist_name,
+        inlist_opts,
+    )?;
+    let dst_dir = case_dir.join(bundle.controls.output.photo_directory.trim());
+    fs::create_dir_all(&dst_dir).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to create staged star photo dir {}: {e}",
+            dst_dir.display()
+        ))
+    })?;
+    let dst = dst_dir.join(&photo_leaf);
+    fs::copy(&src, &dst).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to stage star photo {} -> {}: {e}",
+            src.display(),
+            dst.display()
+        ))
+    })?;
+    bundle.controls.initial_mass = mass_msun;
+    let mut star_extras = DefaultStarExtras;
+    let mut star = if star_idx == 2 {
+        spyres_star::io::stepdump::with_star_id(2, || {
+            init_model_from_restart_photo(&bundle, &photo_leaf, &mut star_extras)
+        })?
+    } else {
+        init_model_from_restart_photo(&bundle, &photo_leaf, &mut star_extras)?
+    };
+    star.aux.step_hist.terminal_output = terminal_target;
+    apply_binary_controls_to_star(&mut star, photo_digits);
+    Ok(star)
+}
+
+/// Restarts a coupled `binary/test_suite` case from a MESA `b_<photo>`
+/// checkpoint file (`photo_path`), writing fresh logs and verifying the
+/// target `final_model` (default `"final.mod"`) under `logs_opts.output_root`.
+///
+/// # Errors
+/// Returns [`StarError`] if `photo_path` or companion `{1,2}_<photo>` files
+/// cannot be read, non-zero `BinaryXtra` cannot be restored, evolution fails,
+/// or a terminating run does not write the target `final_model`.
+#[allow(clippy::too_many_arguments)]
+pub fn run_binary_test_suite_photo_restart_with_extras(
+    orig_case_dir: &Path,
+    photo_path: &Path,
+    max_steps_cap: Option<usize>,
+    logs_opts: BinaryLogsOptions<'_>,
+    inlist_opts: InlistLoadOptions,
+    final_model: Option<&str>,
+    extras: &mut dyn BinaryExtras,
+) -> Result<BinaryPhotoRestartReport, StarError> {
+    let fname = photo_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "invalid binary photo path {}",
+                photo_path.display()
+            ))
+        })?;
+    let photo_stem = fname.strip_prefix("b_").ok_or_else(|| {
+        StarError::InvalidInput(format!(
+            "binary restart photo {} must be named b_<photo>",
+            photo_path.display()
+        ))
+    })?;
+    let photo_dir = photo_path.parent().ok_or_else(|| {
+        StarError::InvalidInput(format!(
+            "binary restart photo {} has no parent directory",
+            photo_path.display()
+        ))
+    })?;
+    let loaded = load_mesa_binary_photo(photo_path)?;
+    if (loaded.cur_xtra.is_non_default() || loaded.old_xtra.is_non_default())
+        && !extras.supports_set_binary_xtra()
+    {
+        return Err(StarError::InvalidInput(format!(
+            "binary photo {} has non-default ixtra/xtra/lxtra words and extras \
+             does not implement set_binary_xtra",
+            photo_path.display()
+        )));
+    }
+
+    let staging = TempCaseStaging::new_temp_copy(orig_case_dir)?;
+    let case_dir = staging.staged_dir.as_path();
+    let _net_dir_guard = spyres_star::micro::micro::NetSearchDirGuard::new(case_dir);
+    extras.set_staged_case_dir(case_dir);
+    let rates_run =
+        spyres_star::micro::rates_run::RatesRunScope::enter_from_env()?;
+    let t0 = Instant::now();
+    let case_name = orig_case_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("unknown")
+        .to_string();
+    let bctrl = BinaryInlistControls::from_case_dir_with_options(
+        case_dir,
+        inlist_opts,
+    )?;
+
+    let b_dst_dir = case_dir.join(bctrl.photo_directory.trim());
+    fs::create_dir_all(&b_dst_dir).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to create staged binary photo dir {}: {e}",
+            b_dst_dir.display()
+        ))
+    })?;
+    fs::copy(photo_path, b_dst_dir.join(fname)).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to stage binary photo {}: {e}",
+            photo_path.display()
+        ))
+    })?;
+
+    let terminal_target = |idx: usize| {
+        logs_opts.output_root.map(|root| TerminalOutputTarget {
+            root: root.to_path_buf(),
+            star_id: bctrl.evolve_both_stars.then_some(idx),
+        })
+    };
+    let s1 = if loaded.photo.have_star[0] {
+        Some(Box::new(stage_and_load_binary_star_photo(
+            case_dir,
+            photo_dir,
+            1,
+            photo_stem,
+            &bctrl.inlist_names[0],
+            bctrl.m1_msun,
+            bctrl.photo_digits,
+            inlist_opts,
+            terminal_target(1),
+        )?))
+    } else {
+        None
+    };
+    let s2 = if loaded.photo.have_star[1] {
+        rates_run.begin_star();
+        Some(Box::new(stage_and_load_binary_star_photo(
+            case_dir,
+            photo_dir,
+            2,
+            photo_stem,
+            &bctrl.inlist_names[1],
+            bctrl.m2_msun,
+            bctrl.photo_digits,
+            inlist_opts,
+            terminal_target(2),
+        )?))
+    } else {
+        None
+    };
+    if let (Some(ref st1), Some(ref st2)) = (&s1, &s2) {
+        check_colliding_save_models(&case_name, st1, Some(st2))?;
+    }
+
+    let (mut bin, finish_old) =
+        BinarySystem::from_mesa_binary_photo(&loaded, (s1, s2), bctrl)?;
+    let photo_model_number = bin.model_number;
+    let star1_photo_model_number = bin.star_ref(1).map(|s| s.model_number);
+    let star2_photo_model_number = bin.star_ref(2).map(|s| s.model_number);
+    bin.xtra_old = loaded.old_xtra.clone();
+    extras.set_binary_xtra(&loaded.cur_xtra);
+    let target_final_model = match final_model.map(str::trim) {
+        Some("") | None => Some("final.mod"),
+        Some("skip") => None,
+        Some(name) => Some(name),
+    };
+
+    let (
+        report,
+        saved_model_path,
+        history_path,
+        star1_history_path,
+        star2_history_path,
+    ) = run_binary_evolve_session(
+        case_dir,
+        &case_name,
+        &mut bin,
+        finish_old,
+        Some(&loaded.photo_history),
+        true,
+        target_final_model,
+        photo_model_number,
+        max_steps_cap,
+        logs_opts,
+        extras,
+        t0,
+    )?;
+    Ok(BinaryPhotoRestartReport {
+        report,
+        photo_model_number,
+        star1_photo_model_number,
+        star2_photo_model_number,
+        saved_model_path,
+        history_path,
+        star1_history_path,
+        star2_history_path,
+    })
+}
+
+/// Computes `min(s1% dt_next, s2% dt_next)` capped by `b% max_timestep`
+/// (`binary/private/binary_timestep.f90:40-62`), without inventing a `> 0`
+/// guard that upstream does not have.
+pub(crate) fn cap_binary_dt_next_with_max_timestep(bin: &BinarySystem) -> f64 {
+    let mut dt_min = 1.0e99_f64;
+    for i in 1..=2 {
+        if let Some(s) = bin.star_ref(i) {
+            if s.dt_next < dt_min {
+                dt_min = s.dt_next;
+            }
+        }
+    }
+    if bin.max_timestep_sec <= dt_min {
+        dt_min = bin.max_timestep_sec;
+    }
+    dt_min
+}
+
+type BinarySessionResult = Result<
+    (
+        BinaryCaseRunReport,
+        Option<PathBuf>,
+        Option<PathBuf>,
+        Option<PathBuf>,
+        Option<PathBuf>,
+    ),
+    StarError,
+>;
+
+fn clear_stale_binary_final_model(
+    case_dir: &Path,
+    out_root: Option<&Path>,
+    target_final_model: Option<&str>,
+) -> Result<(), StarError> {
+    let Some(name) = target_final_model else {
+        return Ok(());
+    };
+    for dir in std::iter::once(case_dir).chain(out_root) {
+        let p = dir.join(name);
+        if p.is_file() {
+            fs::remove_file(&p).map_err(|e| {
+                StarError::IoError(format!(
+                    "failed to remove stale target final_model {}: {e}",
+                    p.display()
+                ))
+            })?;
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_binary_evolve_session(
+    case_dir: &Path,
+    case_name: &str,
+    bin: &mut BinarySystem,
+    mut finish_old: BinaryStepValues,
+    photo_history: Option<&BinaryPhotoHistory>,
+    doing_restart: bool,
+    target_final_model: Option<&str>,
+    start_model_number: usize,
+    max_steps_cap: Option<usize>,
+    logs_opts: BinaryLogsOptions<'_>,
+    extras: &mut dyn BinaryExtras,
+    t0: Instant,
+) -> BinarySessionResult {
+    // `run_binary_support.f90:345-355`: `extras_binary_startup`, then
+    // `do_binary_job_controls_after`, then `ce_init` on restart if active.
+    match extras.startup(bin, doing_restart) {
         BinaryExtrasAction::KeepGoing
         | BinaryExtrasAction::Redo
         | BinaryExtrasAction::Retry => {}
@@ -464,12 +798,18 @@ pub fn run_binary_test_suite_case_with_extras(
             )));
         }
     }
-    bin.apply_binary_job_controls_after(false)?;
-    // `do_binary_job_controls_after` ends with `binary_finish_step`, which
-    // sets the `_old` values a photo writes (`run_binary_support.f90:
-    // 995-1005`).
-    bin.xtra_old = extras.binary_xtra();
-    let mut finish_old = bin.binary_step_values(bin.xtra_old.clone())?;
+    bin.apply_binary_job_controls_after(doing_restart)?;
+    if doing_restart {
+        if bin.ce_flag && bin.ce.ce_init {
+            bin.run_ce_init(true, extras)?;
+        }
+    } else {
+        // `do_binary_job_controls_after` ends with `binary_finish_step`, which
+        // sets the `_old` values a photo writes (`run_binary_support.f90:
+        // 995-1005`).
+        bin.xtra_old = extras.binary_xtra();
+        finish_old = bin.binary_step_values(bin.xtra_old.clone())?;
+    }
 
     // `get1_hist_value` searches the binary history columns for a trace name
     // that is not a star history column (`star/private/history.f90:
@@ -481,7 +821,7 @@ pub fn run_binary_test_suite_case_with_extras(
         })
     {
         bin.history_column_specs =
-            Some(resolve_binary_history_columns(&bin, Some(case_dir))?);
+            Some(resolve_binary_history_columns(bin, Some(case_dir))?);
     }
     let mut logs_writer = if logs_opts.output_root.is_some()
         || logs_opts.explicit_binary_history_file.is_some()
@@ -495,17 +835,46 @@ pub fn run_binary_test_suite_case_with_extras(
                     .filter(|p| !p.as_os_str().is_empty())
             })
             .unwrap_or_else(|| Path::new("."));
-        Some(BinaryLogsWriter::for_run(
-            &bin,
-            case_dir,
-            root,
-            logs_opts.explicit_binary_history_file,
-            logs_opts.history_interval_override,
-            logs_opts.write_star_logs,
-        )?)
+        Some(if let Some(ph) = photo_history {
+            BinaryLogsWriter::for_restart(
+                bin,
+                case_dir,
+                root,
+                logs_opts.explicit_binary_history_file,
+                logs_opts.history_interval_override,
+                logs_opts.write_star_logs,
+                ph.clone(),
+            )?
+        } else {
+            BinaryLogsWriter::for_run(
+                bin,
+                case_dir,
+                root,
+                logs_opts.explicit_binary_history_file,
+                logs_opts.history_interval_override,
+                logs_opts.write_star_logs,
+            )?
+        })
     } else {
         None
     };
+    let history_path = logs_writer
+        .as_ref()
+        .map(|lw| lw.binary_history_path().to_path_buf());
+    let star1_history_path = logs_writer
+        .as_ref()
+        .and_then(|lw| lw.star_history_path(1).map(Path::to_path_buf));
+    let star2_history_path = logs_writer
+        .as_ref()
+        .and_then(|lw| lw.star_history_path(2).map(Path::to_path_buf));
+
+    if doing_restart {
+        clear_stale_binary_final_model(
+            case_dir,
+            logs_opts.output_root,
+            target_final_model,
+        )?;
+    }
 
     // `run_binary_support.f90:303-310`: `start_new_run_for_pgbinary`.
     let mut pgbinary = match logs_opts.output_root {
@@ -516,16 +885,10 @@ pub fn run_binary_test_suite_case_with_extras(
     };
 
     let uncapped = max_steps_cap.is_none();
-    let step_limit = max_steps_cap.unwrap_or(100_000).max(1);
+    let step_limit =
+        start_model_number.saturating_add(max_steps_cap.unwrap_or(100_000).max(1));
 
-    let mut dt_next = match &bin.companion {
-        BinaryCompanion::PointMass { .. } => bin.donor.dt_next,
-        // `binary/private/binary_timestep.f90:54-62` (`binary_timestep.o:0xe6e`):
-        // `minsd %xmm1(s1% dt_next), %xmm2(s2% dt_next)`.
-        BinaryCompanion::Star(s2) => {
-            spyres_autodiff::f_min_mesa(s2.dt_next, bin.donor.dt_next)
-        }
-    };
+    let mut dt_next = cap_binary_dt_next_with_max_timestep(bin);
     if !dt_next.is_finite() || dt_next <= 0.0 {
         return Err(StarError::InvalidInput(format!(
             "[{case_name}] non-positive initial binary dt_next ({dt_next})"
@@ -540,20 +903,10 @@ pub fn run_binary_test_suite_case_with_extras(
     {
         let step_num = bin.model_number + 1;
         // `before_step_loop` for each star (`binary/private/run_binary_support.f90:365-382`).
-        if before_step_loop_for_stars(&mut bin, case_dir)? {
+        if before_step_loop_for_stars(bin, case_dir)? {
             // `set_star_timesteps` (`binary/private/binary_timestep.f90:33-62`)
             // takes the stars' `dt_next` after `extend_net` divided it by 5.
-            let star_min = match &bin.companion {
-                BinaryCompanion::PointMass { .. } => bin.donor.dt_next,
-                BinaryCompanion::Star(s2) => {
-                    spyres_autodiff::f_min_mesa(s2.dt_next, bin.donor.dt_next)
-                }
-            };
-            dt_next = if bin.max_timestep_sec <= star_min {
-                bin.max_timestep_sec
-            } else {
-                star_min
-            };
+            dt_next = cap_binary_dt_next_with_max_timestep(bin);
         }
         // Capture each star's pre-step `doing_first_model_of_run` before
         // `try_step_with_extras` clears it (`star/private/evolve.f90:2366`,
@@ -565,10 +918,10 @@ pub fn run_binary_test_suite_case_with_extras(
         ];
         let (suggested_dt, _) =
             bin.try_step_with_extras(dt_next, extras).map_err(|e| {
-                contextualize_binary_step_error(&case_name, step_num, e)
+                contextualize_binary_step_error(case_name, step_num, e)
             })?;
         dt_next = suggested_dt;
-        after_step_loop_for_stars(&mut bin);
+        after_step_loop_for_stars(bin);
         let has_term = bin.last_termination_reason.is_some();
         // `run_binary_support.f90:654-657`: `binary_finish_step` runs after
         // `extras_binary_finish_step` on a `keep_going` step, before the
@@ -579,23 +932,23 @@ pub fn run_binary_test_suite_case_with_extras(
         let is_terminating = has_term || bin.model_number >= step_limit;
         if let Some(ref mut lw) = logs_writer {
             let (bin_due, star_due) =
-                lw.extra_history_due_flags(&bin, star_is_first, is_terminating);
+                lw.extra_history_due_flags(bin, star_is_first, is_terminating);
             let need_extra_bin = bin_due
                 || (bin.controls.append_to_star_history
                     && (star_due[0] || star_due[1]));
             let extra_bin_cols = if need_extra_bin {
-                extras.extra_binary_history_columns(&bin)
+                extras.extra_binary_history_columns(bin)
             } else {
                 Vec::new()
             };
             let extra_star_cols = [
                 if star_due[0] {
-                    extras.extra_star_history_columns(&bin, 1)
+                    extras.extra_star_history_columns(bin, 1)
                 } else {
                     Vec::new()
                 },
                 if star_due[1] {
-                    extras.extra_star_history_columns(&bin, 2)
+                    extras.extra_star_history_columns(bin, 2)
                 } else {
                     Vec::new()
                 },
@@ -604,11 +957,11 @@ pub fn run_binary_test_suite_case_with_extras(
             // are asked for when the header is written.
             if bin_due && lw.binary_history_header_pending() {
                 lw.set_extra_binary_history_header_items(
-                    extras.extra_binary_history_header_items(&bin),
+                    extras.extra_binary_history_header_items(bin),
                 );
             }
             lw.record_step_with_extra(
-                &mut bin,
+                bin,
                 star_is_first,
                 is_terminating,
                 &extra_bin_cols,
@@ -628,9 +981,9 @@ pub fn run_binary_test_suite_case_with_extras(
                 let extra = if need_extra_bin {
                     extra_bin_cols
                 } else {
-                    extras.extra_binary_history_columns(&bin)
+                    extras.extra_binary_history_columns(bin)
                 };
-                let vals = lw.binary_history_values(&bin, &extra)?;
+                let vals = lw.binary_history_values(bin, &extra)?;
                 pg.update(
                     bin.model_number,
                     bin.binary_age_yr,
@@ -645,13 +998,13 @@ pub fn run_binary_test_suite_case_with_extras(
                 if p_int > 0 && bin.model_number.is_multiple_of(p_int) {
                     let ctx = star_photo_contexts(logs_writer.as_ref())?;
                     let b_photo = binary_photo_now(
-                        &bin,
+                        bin,
                         &*extras,
                         logs_writer.as_ref(),
                         &finish_old,
                     )?;
                     let _ = crate::system::photos::do_saves_for_binary(
-                        &bin,
+                        bin,
                         out_root,
                         Path::new(&bin.controls.photo_directory),
                         bin.controls.photo_digits,
@@ -672,8 +1025,15 @@ pub fn run_binary_test_suite_case_with_extras(
     // writes `save_model_filename` when `save_model_when_terminate` and
     // `termination_code_string_okay` hold (`:828-843`). Stars are visited in
     // order, skipping star 1 when it is the point mass (`:754-759`).
+    let mut star1_saved_path: Option<PathBuf> = None;
     if bin.last_termination_reason.is_some() {
         if let Some(out_root) = logs_opts.output_root {
+            fs::create_dir_all(out_root).map_err(|e| {
+                StarError::IoError(format!(
+                    "failed creating output root {}: {e}",
+                    out_root.display()
+                ))
+            })?;
             for i in 1..=2 {
                 let Some(s) = bin.star_ref(i) else {
                     continue;
@@ -685,25 +1045,64 @@ pub fn run_binary_test_suite_case_with_extras(
                         s.aux.step_hist.termination_code.as_deref(),
                     )
                 {
+                    let out_p = out_root.join(fname);
                     spyres_star::state::star_lib::star_write_model(
-                        s,
-                        &out_root.join(fname),
+                        s, &out_p,
                     )?;
+                    if i == 1 {
+                        star1_saved_path = Some(out_p);
+                    }
                 }
             }
         }
     }
+    let saved_model_path = if doing_restart {
+        if bin.last_termination_reason.is_some() && term_code != "MaxStepsCap" {
+            if let (Some(target_name), Some(out_root)) =
+                (target_final_model, logs_opts.output_root)
+            {
+                let final_dest = out_root.join(target_name);
+                if final_dest.is_file() {
+                    Some(final_dest)
+                } else {
+                    let case_src = case_dir.join(target_name);
+                    if case_src.is_file() {
+                        fs::copy(&case_src, &final_dest).map_err(|e| {
+                            StarError::IoError(format!(
+                                "failed copying final binary model {} -> {}: {e}",
+                                case_src.display(),
+                                final_dest.display()
+                            ))
+                        })?;
+                        Some(final_dest)
+                    } else {
+                        return Err(StarError::IoError(format!(
+                            "restarted binary run did not write final_model {} \
+                             (star/test_suite/each_test_run:166, 190)",
+                            final_dest.display()
+                        )));
+                    }
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    } else {
+        star1_saved_path
+    };
     // `run_binary_support.f90:785-787`: save photos at end of run.
     if let Some(out_root) = logs_opts.output_root {
         let ctx = star_photo_contexts(logs_writer.as_ref())?;
         let b_photo = binary_photo_now(
-            &bin,
+            bin,
             &*extras,
             logs_writer.as_ref(),
             &finish_old,
         )?;
         let _ = crate::system::photos::do_saves_for_binary(
-            &bin,
+            bin,
             out_root,
             Path::new(&bin.controls.photo_directory),
             bin.controls.photo_digits,
@@ -711,7 +1110,7 @@ pub fn run_binary_test_suite_case_with_extras(
             [&ctx[0], &ctx[1]],
         )?;
     }
-    extras.after_evolve(&mut bin)?;
+    extras.after_evolve(bin)?;
     // `after_evolve_loop` for each star (`binary/private/
     // run_binary_support.f90:805-819`, `star/job/run_star_support.f90:883-897`).
     for idx in 1..=2_usize {
@@ -743,10 +1142,10 @@ pub fn run_binary_test_suite_case_with_extras(
     let m2_msun = m2_final_g / MSUN;
     let passed = term_code != "MaxStepsCap" && !term_code.is_empty();
     let wall_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let steps_taken = bin.model_number.saturating_sub(start_model_number);
     if std::env::var("SPYRES_BENCH_LOG").is_ok() {
         eprintln!(
-            "[binary_e2e] case={case_name} uncapped={uncapped} passed={passed} steps={} term={term_code} m1={m1_msun:.4} m2={m2_msun:.4} sep={:.4} wall_s={:.2}",
-            bin.model_number,
+            "[binary_e2e] case={case_name} uncapped={uncapped} passed={passed} steps={steps_taken} term={term_code} m1={m1_msun:.4} m2={m2_msun:.4} sep={:.4} wall_s={:.2}",
             bin.separation / RSUN,
             wall_ms / 1000.0
         );
@@ -756,11 +1155,11 @@ pub fn run_binary_test_suite_case_with_extras(
         BinaryCompanion::PointMass { .. } => 0,
         BinaryCompanion::Star(s2) => s2.num_retries,
     };
-    Ok(BinaryCaseRunReport {
-        case_name,
+    let report = BinaryCaseRunReport {
+        case_name: case_name.to_owned(),
         passed,
         termination_code: term_code,
-        total_steps: bin.model_number,
+        total_steps: steps_taken,
         final_m1_msun: m1_msun,
         final_m2_msun: m2_msun,
         final_separation_rsun: bin.separation / RSUN,
@@ -773,7 +1172,14 @@ pub fn run_binary_test_suite_case_with_extras(
         hard_limit_retries: bin.counters.num_hard_limit_retries,
         donor_retries: bin.donor.num_retries,
         accretor_retries,
-    })
+    };
+    Ok((
+        report,
+        saved_model_path,
+        history_path,
+        star1_history_path,
+        star2_history_path,
+    ))
 }
 
 #[cfg(test)]

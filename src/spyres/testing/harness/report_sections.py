@@ -680,11 +680,7 @@ def _render_stage_counter_section(
 def _render_photo_restart_section(
     records: list[_verdict_types.CaseHarnessRecord],
 ) -> list[str]:
-    """Render the photo-restart check of each case, when it was asked for.
-
-    See :mod:`spyres.testing.harness.photo_restart` for upstream's check and why
-    SPYRES reports it ``unsupported``.
-    """
+    """Render the photo-restart check of each case, when it was asked for."""
     rows = [r for r in records if r.photo_restart is not None]
     if not rows:
         return []
@@ -697,15 +693,25 @@ def _render_photo_restart_section(
         "model to match the uninterrupted run's byte for byte "
         "(`each_test_run`, `check_restart`).",
         "",
-        "| Suite | Case | Upstream photo | Status | Reason |",
-        "| :-- | :-- | :-- | :-- | :-- |",
+        "| Suite | Case | Upstream photo | Photo source | Photo model | "
+        "Remaining rows | Status | Time (s) | Reason |",
+        "| :-- | :-- | :-- | :-- | --: | --: | :-- | --: | :-- |",
     ]
     for r in rows:
         chk = r.photo_restart
         assert chk is not None
+        mnum = (
+            str(chk.photo_model_number)
+            if chk.photo_model_number is not None
+            else "-"
+        )
+        rem = str(chk.remaining_rows) if chk.remaining_rows is not None else "-"
+        dt = f"{chk.elapsed_sec:.2f}" if chk.elapsed_sec is not None else "-"
+        src = chk.photo_source or "-"
         lines.append(
             f"| `{r.suite}` | `{r.case}` | `{chk.photo or '-'}` | "
-            f"{chk.status} | {chk.reason or '-'} |"
+            f"`{src}` | {mnum} | {rem} | {chk.status} | {dt} | "
+            f"{chk.reason or '-'} |"
         )
     return lines
 

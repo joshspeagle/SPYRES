@@ -182,75 +182,242 @@ Standalone Fortran 2008 reference generators compiled against upstream MESA
   quadratics), direct-call `BIGDEN` cases, and per-run `gcov` counts
   (`make -C benchmarks/fortran_mesa/newuoa MESA_DIR=/path/to/mesa BUILD=/scratch/dir runs coverage`).
 
-## Role Index of All 42 Subdirectories
+## Role Index of All 138 Subdirectories
 
-All 42 subdirectories under `benchmarks/fortran_mesa/` stay at their current
-paths so CI, `crates/*/tests/`, `tests/`, `scripts/data/`, and
+All 138 tracked subdirectories under `benchmarks/fortran_mesa/` stay at their
+current paths so CI, `crates/*/tests/`, `tests/`, `scripts/data/`, and
 `spyres trace bisect` keep working without broken path references. Note that
 Python **comparator** modules belong under `src/spyres/testing/` while
-`benchmarks/fortran_mesa/` holds MESA-side oracle generators, overlays, and
-experiment drivers (with release-level MESA build and hex/pulse capture
-scripts in `scripts/mesa_reference/`).
+`benchmarks/fortran_mesa/` holds MESA-side oracle generators, overlays,
+declarative recipes, and diagnostic experiments (with release-level MESA build
+and hex/pulse capture scripts in `scripts/mesa_reference/`). Built binaries and
+modules go into `build/` (ignored by `.gitignore`, or a scratch `BUILD_DIR`).
 
-### 1. Evolution Step Dumps, Routine Replay, & Trajectory Experiments (`4` directories)
+### 1. Evolution Step Dumps, Routine Replay, Coverage, Declarative Recipes, & Trajectory Experiments (`7` directories)
 
-- `stepdumps/`: MESA `26.4.1` `star_solver` step-dump overlay
-  (`stepdump_patch.py`), opt-in `XTRA` scalars (`xtra_patch.py`), `#684` W1
-  window snapshots (`snapshot_patch.py`), overlay runner (`run_stepdumps.py`),
-  `windows.toml`, `regenerate_windows.py`, and `first_divergence_table.py`.
-- `replay/`: Live MESA `TDC`, `MLT`, `GETR`, and `EOS` routine capture overlay
-  (`replay_patch.py`, `run_capture.py`) paired with `crates/spyres-replay/`.
+- `stepdumps/` (`#372`, `#608`, `#684`): MESA `26.4.1` `star_solver` and
+  `rsp_step` step-dump overlay (`stepdump_patch.py`), opt-in `XTRA` scalars
+  (`xtra_patch.py`), `#684` W1 window snapshots (`snapshot_patch.py`),
+  multi-stage `SPYRES_PHASE_TAP` (`phase_tap_patch.py`), overlay runner
+  (`run_stepdumps.py`), `windows.toml`, `regenerate_windows.py`, and
+  `first_divergence_table.py`.
+- `replay/` (`#552`): Live MESA `TDC`, `MLT`, `GETR`, and `EOS` routine capture
+  overlay (`replay_patch.py`, `run_capture.py`, `probes.toml`) paired with
+  `crates/spyres-replay/`.
+- `coverage/`: MESA `26.4.1` `gcov` coverage overlay and runner
+  (`build_gcov_overlay.sh`, `run_gcov_cases.py`, `aggregate_gcov.py`,
+  `body_lines.py`, `oracle_reach.py`).
+- `recipes/`: Declarative TOML oracle and capture recipe manifests (`<id>.toml`,
+  validated by `spyres.testing.inventory._oracle_provenance --check-recipes`).
 - `binary_rlof_fixture/`: Synthetic point-mass binary RLOF fixture verifier
   (`run_fixture_check.py`) and `instrumented/run_instrumented.py` state tap.
-- `ledoux_hb_2m_experiment/`: Reproducible `2x2` `use_Ledoux_criterion`
-  experiment on `star/hb_2M` (`run_ledoux_experiment.py`).
+- `ledoux_hb_2m_experiment/` (`#155`): Standalone reproducible `2x2`
+  `use_Ledoux_criterion` experiment on `star/hb_2M`
+  (`run_ledoux_experiment.py`, `results.json`, `results.csv`; no external repo
+  references, kept as standalone diagnostic experiment).
+- `terminal_log/` (`#1616`): Captured MESA `26.4.1`
+  `extra_terminal_output_file` (`mesa_26_4_1_jdot_ls_check_log1.txt`) for
+  `binary/jdot_ls_check`.
 
-### 2. Standalone Module-Level Microphysics, Math, & Solver Hex Oracles (`26` directories)
+### 2. Standalone Microphysics, Math, Interpolation, & Solver Hex Oracles (`73` directories)
 
-Compiled against upstream MESA `r26.4.1` libraries (or extracted table binary
-checksums) to emit deterministic IEEE-754 hex oracles:
+Compiled against upstream MESA `r26.4.1` libraries (or recording upstream table
+checksums, compiler formatting, and static relocation audits) to emit
+deterministic IEEE-754 hex oracles:
 
-- Math & optimizers: `math_hex_vectors/`, `newuoa/`
-- Equations of state & tables: `eos_oracles/`, `eos_pgas_ion_oracles/`, `excor7_oracles/`
-- Monochromatic opacities & radiative levitation: `op_mono_op4stars/`,
-  `op_mono_master_grid/`, `op_mono_hu_kap/`, `op_mono_hu_radacc/`,
-  `op_mono_mombarg_kap/`
-- Neutrinos, nuclear rates, & networks: `neu_oracles/`, `micro_neu_oracles/`,
-  `rates_oracles/`, `net_oracles/`, `net_oracles_516/`
-- Atmospheres, convection, mixing, & winds: `atm_oracles/`, `turb_mix_oracles/`,
-  `turb_tdc_oracles/`, `winds_oracles/`, `overshoot_cb_oracles/`,
-  `eps_mdot_oracles/`, `omega_mix_oracles/`, `diffusion_oracles/`
-- `GYRE` compiler/LAPACK primitive vectors: `gyre_g1_vectors/`,
-  `gyre_g2_vectors/`, `gyre_g4_vectors/`
+- `auto_diff` & operand-order audits (`6`):
+  - `auto_diff_r2_oracles/` (`#1523`): Round-2 `libautodiff.a` grid oracles
+    (`auto_diff_real_2var_order2` and `auto_diff_real_tdc`).
+  - `autodiff_minmax_oracles/`: `auto_diff` `max_self`/`min_self` operand-order
+    reference oracles.
+  - `autodiff_tdc_minmax_oracles/`: `auto_diff_real_tdc` `max_self`/`min_self`
+    operand-order reference oracles.
+  - `autodiff_support_int/` (`#1301`): `scripts/autodiff/minmax_operand_order.py`
+    output (`int_minmax_operand_order.txt`) and `libgfortran_sources.tsv` for
+    `int_int_pow`.
+  - `drag_oracle/`: Drag energy and momentum autodiff oracle
+    (`gen_drag_oracle.f90`).
+  - `minmax_audit/` (`#1301`): Standalone `maxsd`/`minsd` operand-order
+    disassembly audit tables (`minmax_reference_instructions.tsv`,
+    `minmax_audit.tsv`, `minmax_exact_join.tsv`) pairing MESA `26.4.1` objects
+    with Rust `f64::{max,min,clamp}` call sites (complemented on `auto_diff`
+    integer overloads by `autodiff_support_int/` and
+    `scripts/autodiff/minmax_operand_order.py`; no external repo references,
+    kept as reference audit tables).
+- `math`, `num`, `mtx`, `utils`, `hdf5io`, & numeric library inventory (`20`):
+  - `math_hex_vectors/` (`#165`): IEEE-754 bit-exact math reference vectors.
+  - `math_powi_oracles/` (`#165`, `#1377`): Extended `pow_i_` reference oracles.
+  - `math_r2_oracles/` (`#1555`): Wide Round-2 `libmath.a` bit-exact oracle
+    driver.
+  - `libm_inventory/` (`#1301`): Standalone static relocation inventory
+    (`gen_inventory.py`, `objdump -r`) of `libm`, `libquadmath`, `libgcc`,
+    `libgfortran`, CRMATH, and BLAS/LAPACK symbols imported by MESA `26.4.1`
+    reference objects (`imports_raw.tsv`, `curated_status.tsv`,
+    `inventory.tsv`, `gaps.tsv`; no external repo references, kept as reference
+    inventory).
+  - `brent_oracles/`: `num::brent_safe_zero` and `eval_brent_safe_zero`
+    reference oracles.
+  - `find0_oracles/`: `num::find0` reference oracles.
+  - `binary_search_oracles/`: `num::binary_search` reference oracles.
+  - `newuoa/`: Powell's `NEWUOA` `CALFUN` sequence, `BIGDEN`, and `gcov`
+    oracles.
+  - `num_lib_nan_oracles/`: `num_lib` NaN, signed-zero, and `Inf` oracle rows.
+  - `num_r2_oracles/`: Round-2-A `num` grid and unit parity hex oracles.
+  - `simplex_oracles/`: Nelder-Mead `NM_simplex` and `mod_random` oracle
+    driver (`simplex_oracle.f90`).
+  - `simplex_op_code_oracles/`: `num::simplex_op_code` reference oracles.
+  - `band_multiply_xa_oracles/`: `mtx_lib::band_multiply_xa` reference oracles.
+  - `mtx_r2_oracles/`: Round-2-A `libmtx.a` sparse, preconditioner, `DGBSVX`,
+    and `bcyclic` oracles.
+  - `solver_oracles/`: `star_bcyclic` and `solver_support` reference oracles.
+  - `utils_append_oracles/`: `utils_lib` `append_line` and `append_data` byte
+    oracles.
+  - `utils_dict_oracles/` (`#1109`, `#1119`, `#1377`): `utils` dictionary,
+    string, and NaN oracles.
+  - `utils_r2_oracles/`: Round-2 `libutils.a` dict, idict, token, NaN, and file
+    helper oracles.
+  - `hdf5io_oracles/`: `forum` `hdf5io_t` hex oracles on `spyres-hdf5` test
+    fixtures (`cases.tsv`).
+  - `fortran_format_oracle/`: gfortran edit-descriptor oracle for history
+    writers (`dt_intrinsic_error.f90`).
+- `interp_1d` & `interp_2d` (`5`):
+  - `interp_1d_r2_oracles/` (`#1588`): Round-2-A `libinterp_1d.a` oracles
+    across all 111 routines.
+  - `interp_2d_r2_oracles/`: Round-2-A `libinterp_2d.a` oracles across all 81
+    routines.
+  - `interp2d_zonfind_oracles/` (`#1255`): Deterministic `zonfind_db`,
+    `bicub_db`, `bipm_db`, and `akima760_db` exact-knot and cell hex oracles.
+  - `interp2d_hint_probe/` (`#1410`): `interp_2d` unset-hint probe
+    (`bicub_db_hint_probe.patch`).
+  - `fvbicub_fd_probe/` (`#680`): Standalone finite-difference probes
+    (`fd_atm.f90`, `fd_ion.f90`) of MESA `26.4.1`'s `fvbicub_db` output showing
+    single-precision basis step behavior relative to analytic partials (no
+    external repo references; kept as diagnostic probe).
+- `eos`, `chem`, `ionization`, `colors`, `kap`, `atm`, & monochromatic opacities (`23`):
+  - `chem_oracles/`: `libchem.a` composition and isotope oracle generator.
+  - `colors_history_oracle/` (`#1036`): `get_XYZ` and `do_history_colors`
+    oracle.
+  - `colors_loader_oracles/`: `colors` SED, Vega, filter, and lookup-table
+    loader oracles (`fixtures/`).
+  - `colors_oracles/`: `colors` parity hex oracles (`fixtures/mini_atm/`).
+  - `colors_r2_oracles/`: Wide `libcolors.a` Phase B R2-A IEEE-754 oracle
+    driver (`fixtures/`).
+  - `eos_oracles/` (`#161`, `#166`): `DFERMI`, `ALFA`, `HELM`, `ideal`, `PC`,
+    `Skye`, `OPAL/SCVH`, `FreeEOS`, `CMS`, and `(P, T)` / `(rho, T)` inversion
+    oracles.
+  - `eos_parity_1161_oracles/` (`#1161`), `eos_parity_1254_oracles/` (`#1254`),
+    `eos_parity_1505_oracles/` (`#1505`): Targeted `eos` parity hex oracles.
+  - `eos_pgas_ion_oracles/` (`#161`, `#563`): Exact `eos` `pgas` and
+    ionization kernel oracles.
+  - `eos_r2_oracles/`: EOS Round 2-A reference vectors.
+  - `excor7_oracles/` (`#161`): `EXCOR7.data` SHA-256 checksum oracle
+    (`generate_excor7_checksum.py`).
+  - `ionization_oracles/`, `ionization_r2_oracles/`: `libionization.a` and
+    wide-grid/loader/cache Round-2 oracles.
+  - `kap_parity_1250_oracles/` (`#1250`), `kap_r2_oracles/`: `kap` parity and
+    Round-2 wide-grid oracles.
+  - `op_mono_op4stars/`, `op_mono_master_grid/`, `op_mono_hu_kap/`,
+    `op_mono_hu_radacc/`, `op_mono_mombarg_kap/` (`#286`): OP monochromatic
+    opacity and radiative-acceleration loader and kernel references.
+  - `atm_oracles/` (`#161`), `atm_r2_oracles/`: Surface atmosphere and `#161`
+    outer boundary condition hex oracles and Round-2 grid oracles.
+- `neu`, `rates`, `net`, `turb`, `winds`, `overshoot`, `diffusion`, & `omega_mix` (`19`):
+  - `neu_oracles/` (`#161`), `neu_get_oracles/` (`#1153`), `neu_r2_oracles/`
+    (`#1560`), `micro_neu_oracles/` (`#161`): Thermal neutrino loss,
+    cutoff/validation, Round-2 grid, and `do_neu_for_cell` oracles.
+  - `rates_oracles/` (`#161`), `rates_cache_oracles/` (`#1656`),
+    `rates_r2_oracles/`, `weak_info_oracles/`: Reaction rate,
+    `screen5`/`Chugunov`, `weaklib`/`Suzuki2016`, rate-cache, and
+    `eval_weak_reaction_info` oracles.
+  - `net_oracles/` (`#161`, `#328`), `net_oracles_516/` (`#516`),
+    `net_r2_oracles/` (`#1527`): Nuclear network `net_get` and Round-2 grid
+    oracles.
+  - `turb_mix_oracles/` (`#155`, `#563`), `turb_tdc_oracles/` (`#321`,
+    `#328`), `turb_r2_oracles/` (`#1556`): `set_semiconvection`,
+    `set_thermohaline`, `set_TDC`, and wide Round-2 `turb` oracles.
+  - `winds_oracles/` (`#159`), `eps_mdot_oracles/` (`#318`, `#328`),
+    `overshoot_cb_oracles/`, `diffusion_oracles/` (`#156`),
+    `omega_mix_oracles/` (`#158`): Mass-loss, `eps_mdot`, convective overshoot,
+    element diffusion, and rotational mixing oracles.
 
-### 3. Stellar Structure Initial-State, Remesh, & Microphysics State Overlays (`7` directories)
+### 3. Stellar Structure (`star`, `binary`, `astero`) Oracles, Initial-State Overlays, & State Taps (`27` directories)
 
-- `zams_1p0_oracle/`: `1.0 Msun` ZAMS model-0 `get_zams_model` hex oracle.
-- `adjust_mass_oracle/`: Standalone `4 Msun` `do_adjust_mass` `h1` zone oracle.
-- `relax_154_oracles/`: MESA `init.f90` overlay dumping `BUILD`/`LOADED`/`FINAL`
-  profiles during `create_initial_model`, `make_brown_dwarf`, and pre-MS setups.
-- `rotmix_oracles/`: `20M_z2m2_high_rotation` model-2 `update_rotation_mixing_info`
-  live call fixture (`IN` inputs and `RMX` diffusivities).
-- `recycled_omega/`: `mesa_omega_tap.patch` (`adjust_mesh.f90`, `mesh_adjust.f90`)
-  and `compare_omega_reads.py` for recycled `omega` reads in `binary/double_bh`.
-- `eos_ierr_tap/`: `eos_ierr_tap.patch` checking zero `other_eos_results` errors
-  in `star/other_physics_hooks`.
-- `sticky_gradr_tap/`: `mesa_sticky_tap.patch` (`turb_info.f90`) recording the
-  OpenMP-private `make_gradr_sticky_in_solver_iters` that `set_mlt_vars` reads
-  on faces `do1_mlt_2` never set, with tap records for `pisn` and `ccsn_IIp`.
+- `star`, `binary`, & `astero` drivers & format oracles (`18`):
+  - `star_core_r2_oracles/`, `star_init_r2_oracles/` (`#1590`),
+    `star_io_r2_oracles/`, `star_rsp_r2_oracles/` (`#1575`),
+    `star_solver_r2_oracles/`, `star_step_r2_oracles/` (`#1574`),
+    `star_1177_oracles/` (`#1177`), `hydro_eqns_oracles/`,
+    `binary_r2_oracles/` (`#1570`), `astero_r2_oracles/` (`#1571`): Round-2 and
+    targeted drivers against `libstar.a`, `libbinary.a`, and `libastero.a`.
+  - `binary_edd_oracle/` (`#1009`), `center_omega_oracle/` (`#1031`),
+    `conv_time_scale_oracle/` (`#1030`), `astero_surface_ratios_oracle/`,
+    `list_directed_real/` (`#1022`), `star_log_format_oracle/`,
+    `rsp_lina_format_oracle/`, `rsp_map_d18_10_oracle/`: Evaluation-order and
+    gfortran text/format oracles for `star`, `binary`, `astero`, and `RSP`.
+- Initial-state, remesh, & microphysics state overlays/taps (`9`):
+  - `zams_1p0_oracle/` (`#360`): `1.0 Msun` ZAMS model-0 `get_zams_model` hex
+    oracle.
+  - `adjust_mass_oracle/` (`#385`): Standalone `4 Msun` `do_adjust_mass` `h1`
+    zone oracle.
+  - `relax_154_oracles/` (`#154`): MESA `init.f90` overlay dumping
+    `BUILD`/`LOADED`/`FINAL` profiles during `create_initial_model`,
+    `make_brown_dwarf`, and pre-MS setups.
+  - `rotmix_oracles/` (`#158`): `20M_z2m2_high_rotation` model-2
+    `update_rotation_mixing_info` live call fixture (`IN` inputs and `RMX`
+    diffusivities).
+  - `recycled_omega/` (`#796`): `mesa_omega_tap.patch` (`adjust_mesh.f90`,
+    `mesh_adjust.f90`) and `compare_omega_reads.py` for recycled `omega` reads
+    in `binary/double_bh`.
+  - `eos_ierr_tap/`: `eos_ierr_tap.patch` checking zero `other_eos_results`
+    errors in `star/other_physics_hooks`.
+  - `sticky_gradr_tap/`: `mesa_sticky_tap.patch` (`turb_info.f90`) recording
+    the OpenMP-private `make_gradr_sticky_in_solver_iters` that `set_mlt_vars`
+    reads on faces `do1_mlt_2` never set, with tap records for `pisn` and
+    `ccsn_IIp`.
+  - `rsp_relax_icap_tap/`: `ICAP`/`ICAT` read tap (`apply_tap.py`) for
+    `RELAX_ENV`.
+  - `interp2d_zonfind_tap/` (`#1255`, `#1270`): `mesa_interp2d_tap.patch`
+    measuring runtime `(i, j)` stack-reuse frequencies (`already_zone`,
+    `scan_up`, `binsearch`) in `interp_evbicub_db` across module tests and
+    `star/test_suite` evolutions (paired with companion standalone hex oracle
+    `interp2d_zonfind_oracles/`; no external repo references, kept as runtime
+    measurement recipe).
 
-### 4. Asteroseismology, Pulsation, & Linear Stability Captures and Overlays (`6` directories)
+### 4. Asteroseismology, Pulsation (`GYRE` / `ADIPLS`), & Linear Stability (`LINA`) Captures and Oracles (`31` directories)
 
-- `gyre_oracles/`: Standalone `gyre_oracle_driver.f90` and instrumented `GYRE`
-  overlays (`taps` + `gcov`/LAPACK reach) across MESA `GYRE` calls.
-- `adipls_oracles/`: `ADIPLS` `astero_glue_tap.inc`, standalone driver, and
-  `crlibm` vs. `libm` reach/mode captures.
-- `gyre_pulse_data/`: `pulse_state_tap.f90` (`-Wl,--wrap`) checking `get_gyre_data`
-  inputs plus live call comparators (`compare_pulse_live_run.py`,
-  `compare_astero_gyre_run.py`).
-- `pulse_export_tap/`: `-Wl,--wrap=__pulse_MOD_export_pulse_data` dumping
-  `star_info` hex inputs alongside `GYRE`, `FGONG`, and `OSC` outputs.
-- `astero_track_tap/`: `-Wl,--wrap=__run_star_support_MOD_run1_star` preserving
-  per-track `LOGS/history.data` files for `mesa-astero-tracks`.
-- `lina_dgeev_oracle/`: `-Wl,--wrap=dgeev_` (`dgeev_tap_wrap.c`) and standalone
-  `replay_dgeev.f90` capturing initial `RSP` linear non-adiabatic eigenproblems.
+- `GYRE` & `LINA` (`20`):
+  - `gyre_oracles/` (`#170`, Package G0): Standalone `gyre_oracle_driver.f90`
+    and instrumented `GYRE` overlays (`taps` + `gcov`/LAPACK reach) across
+    MESA `GYRE` calls.
+  - `gyre_r2_oracles/` (`#1572`): `GYRE 8.1` Round-2 bit-exact oracle driver.
+  - `gyre_g1_vectors/` (`#170` G1), `gyre_g2_vectors/` (`#170` G2),
+    `gyre_g4_vectors/` (`#170` G4), `gyre_zgesvx_vectors/`: Numerics-substrate,
+    real LAPACK/BLAS, complex LAPACK/BLAS, and `ZGESVX` reference vectors.
+  - `gyre_band_oracles/`, `gyre_ext_oracles/`, `gyre_lapack_dsvd_oracles/`
+    (`#170`), `gyre_lapack_misc_oracles/`, `gyre_lapack_zeig_oracles/`,
+    `gyre_lapack_zsvd_oracles/`, `gyre_minmax_oracle/` (`#1301`),
+    `gyre_signed_zero_oracle/` (`#1301`), `gyre_scale_oracles/`,
+    `gyre_special_oracles/`, `gyre_tar_oracles/`, `gyre_tidal_oracles/`:
+    Targeted `GYRE 8.1` kernel and LAPACK/BLAS reference oracles.
+  - `gyre_pulse_data/` (`#170`, Package G3b): `pulse_state_tap.f90`
+    (`-Wl,--wrap`) checking `get_gyre_data` inputs plus live call comparators
+    (`compare_pulse_live_run.py`, `compare_astero_gyre_run.py`).
+  - `lina_dgeev_oracle/` (`#807`): `-Wl,--wrap=dgeev_` (`dgeev_tap_wrap.c`) and
+    standalone `replay_dgeev.f90` capturing initial `RSP` linear non-adiabatic
+    eigenproblems.
+- `ADIPLS`, pulse exports, & astero tracks (`11`):
+  - `adipls_oracles/` (`#171`, Package A0): `ADIPLS` `astero_glue_tap.inc`,
+    standalone driver, and `crlibm` vs. `libm` reach/mode captures.
+  - `adipls_gensr_oracles/`, `adipls_kiner_oracles/`, `adipls_solver_oracles/`:
+    Standalone `ADIPLS` `gensr`, `kiner`, and solver-path hex oracles.
+  - `adipls_ssm_word7/` (`#171`): Short-summary word-7 unset stack word tap
+    (`ssm_write_tap.c`).
+  - `adipls_program/`, `adipls_setup_stdout/`, `adipls_text_outputs/`,
+    `srdist_redist/` (`#171`): Captured `ADIPLS` standalone program outputs,
+    parameter-call stdout, per-case text/SSM captures, and `srdist` mesh
+    redistribution outputs.
+  - `pulse_export_tap/` (`#491`): `-Wl,--wrap=__pulse_MOD_export_pulse_data`
+    dumping `star_info` hex inputs alongside `GYRE`, `FGONG`, and `OSC`
+    outputs.
+  - `astero_track_tap/` (`#430`): `-Wl,--wrap=__run_star_support_MOD_run1_star`
+    preserving per-track `LOGS/history.data` files for `mesa-astero-tracks`.

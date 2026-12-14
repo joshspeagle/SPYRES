@@ -136,14 +136,19 @@ pub trait BinaryExtras {
     }
 
     /// Restores `b% ixtra`, `b% xtra`, and `b% lxtra` from `*_old` when
-    /// `binary_set_current_to_old` rolls back a redo or retry
-    /// (`binary/private/binary_evolve.f90:638-640`).
+    /// `binary_set_current_to_old` rolls back a redo or retry or on photo
+    /// restart (`binary/private/binary_evolve.f90:619-623, 638-640`).
     fn set_binary_xtra(
         &mut self,
         _xtra: &crate::system::photo_mesa_build::BinaryXtra,
     ) {
     }
 
+    /// Returns whether this [`BinaryExtras`] implementation overrides
+    /// `set_binary_xtra` to restore `ixtra`/`xtra`/`lxtra` state.
+    fn supports_set_binary_xtra(&self) -> bool {
+        false
+    }
     /// Additional `(name, value)` columns appended to component star `LOGS1` /
     /// `LOGS2` `history.data` (`star_idx` in `1..=2`).
     fn extra_star_history_columns(

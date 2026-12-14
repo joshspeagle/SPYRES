@@ -465,6 +465,14 @@ impl StarLogsWriter {
         &self.log_dir
     }
 
+    /// Path to `history.data` when history writing is enabled.
+    #[must_use]
+    pub fn history_path(&self) -> Option<&Path> {
+        self.history_writer
+            .as_ref()
+            .map(IncrementalHistoryWriter::path)
+    }
+
     /// Returns whether this writer is pinned to a single explicit history file
     /// rather than a stage `LOGS/` directory.
     #[must_use]

@@ -14,7 +14,6 @@ files, and all ``pulse_tap/`` / ``outputs/`` / ``astero_results/`` files.
 from __future__ import annotations
 
 import argparse
-from concurrent import futures
 import glob
 import hashlib
 import json
@@ -26,19 +25,18 @@ import signal
 import subprocess
 import sys
 import time
-from typing import Any
-
+from collections.abc import Sequence
+from concurrent import futures
+from typing import Any, cast
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
-ROOT_DIR = pathlib.Path(
-    os.environ.get(
-        "MESA_GROUND_TRUTH_ROOT",
-        str(pathlib.Path.home() / "mesa-ground-truth-26.4.1"),
-    )
-)
-MESA_DIR = pathlib.Path(
-    os.environ.get("MESA_DIR", str(pathlib.Path.home() / "mesa-26.04.1"))
-)
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+import _release_config  # noqa: E402
+
+DEFAULT_CONFIG = _release_config.load_config()
+ROOT_DIR = _release_config.default_ground_truth_root(DEFAULT_CONFIG)
+MESA_DIR = _release_config.default_mesa_dir(DEFAULT_CONFIG)
 SPYRES_DIR = pathlib.Path(
     os.environ.get("SPYRES_DIR", str(SCRIPT_DIR.parents[1]))
 )
@@ -46,7 +44,10 @@ THIN_SCRIPT = SPYRES_DIR / "notes/audit/tools/thin_mesa_history.py"
 RUN_SCRIPT = SCRIPT_DIR / "run_mesa_case_26_4_1.sh"
 
 PROVENANCE_NOTE_PREFIX = (
-    "MESA 26.4.1 (c8c2026), MESA SDK 26.6.1 (gfortran 15.2.0), "
+    f"{DEFAULT_CONFIG.upstream.name} "
+    f"({DEFAULT_CONFIG.upstream.git_commit[:7]}), "
+    f"MESA SDK {DEFAULT_CONFIG.sdk_short_version} "
+    f"({DEFAULT_CONFIG.upstream.compiler}), "
     "OMP_NUM_THREADS=4, MESA_SKIP_OPTIONAL=t"
 )
 
@@ -103,7 +104,7 @@ def parse_do1_test_source(suite: str) -> list[dict[str, Any]]:
 
 
 def estimate_cost_score(entry: dict[str, Any]) -> tuple[int, int, str]:
-    """Assign a rough priority tuple so fast cases run before multi-hour cases."""
+    """Assign priority tuple so fast cases run before slow cases."""
     suite = entry["suite"]
     case = entry["case"]
     case_dir = MESA_DIR / suite / "test_suite" / case
@@ -195,7 +196,7 @@ def tree_rss_kb(root_pid: int) -> int:
 def parse_history_tail(
     hist_path: pathlib.Path,
 ) -> tuple[int | None, int | None]:
-    """Extract (model_number, num_retries) from the last row of a history file."""
+    """Extract (model_number, num_retries) from last row of a history file."""
     try:
         lines = hist_path.read_text(
             encoding="utf-8", errors="replace"
@@ -335,7 +336,7 @@ def parse_case_outputs(
         total_steps = h_steps
         total_retries = h_retries
 
-    # Saved .mod files (newly created or modified relative to upstream directory)
+    # Saved .mod files (newly created or changed relative to upstream dir)
     produced_mods: list[str] = []
     for mp in sorted(dest.glob("*.mod")):
         digest = sha256_file(mp)
@@ -385,7 +386,10 @@ def parse_case_outputs(
     elif intentionally_skipped:
         status = "skipped_upstream"
         if "op_mono_data_path" in out_text:
-            reason = "Intentionally skipped by upstream case: external OP_mono opacity tables (OP4STARS_1.3) not installed"
+            reason = (
+                "Intentionally skipped by upstream case: external OP_mono "
+                "opacity tables (OP4STARS_1.3) not installed"
+            )
         else:
             reason = "Intentionally skipped by upstream run_star_extras"
     elif rn_exit != 0:
@@ -449,7 +453,7 @@ def write_thinned_histories(
         return written
 
     if suite in ("star", "astero") and case != "twin_studies":
-        # Primary history = final stage LOGS directory (e.g. LOGS or LOGS_to_wd / LOGS_part5)
+        # Primary history = final stage LOGS dir (LOGS or LOGS_to_wd)
         primary_ld = (
             dest / "LOGS"
             if (dest / "LOGS/history.data").exists()
@@ -460,7 +464,10 @@ def write_thinned_histories(
             if len(logs_dirs) == 1 and result["num_stages_reported"] <= 1
             else f"final stage ({primary_ld.name})"
         )
-        note = f"{PROVENANCE_NOTE_PREFIX}, {stage_label}; {suite}/test_suite/{case}"
+        note = (
+            f"{PROVENANCE_NOTE_PREFIX}, {stage_label}; "
+            f"{suite}/test_suite/{case}"
+        )
         dst_tsv = out_dir / f"{case}.tsv"
         subprocess.run(
             [
@@ -477,7 +484,10 @@ def write_thinned_histories(
         if len(logs_dirs) > 1:
             for ld in logs_dirs:
                 st_dst = out_dir / f"{case}__{ld.name}.tsv"
-                st_note = f"{PROVENANCE_NOTE_PREFIX}, stage {ld.name}; {suite}/test_suite/{case}"
+                st_note = (
+                    f"{PROVENANCE_NOTE_PREFIX}, stage {ld.name}; "
+                    f"{suite}/test_suite/{case}"
+                )
                 subprocess.run(
                     [
                         sys.executable,
@@ -493,7 +503,10 @@ def write_thinned_histories(
         # binary or twin_studies: LOGS1, LOGS2
         for ld in sorted(logs_dirs, key=lambda p: p.name):
             st_dst = out_dir / f"{case}__{ld.name}.tsv"
-            st_note = f"{PROVENANCE_NOTE_PREFIX}, {ld.name}; {suite}/test_suite/{case}"
+            st_note = (
+                f"{PROVENANCE_NOTE_PREFIX}, {ld.name}; "
+                f"{suite}/test_suite/{case}"
+            )
             subprocess.run(
                 [
                     sys.executable,
@@ -506,7 +519,7 @@ def write_thinned_histories(
             )
             written.append(str(st_dst.relative_to(ROOT_DIR)))
 
-        # For binary_history.data, also write a compact tab-separated table keeping key orbital columns
+        # For binary_history.data, write compact TSV keeping orbital columns.
         bin_hist = dest / "binary_history.data"
         if bin_hist.exists():
             bh_lines = bin_hist.read_text(
@@ -517,7 +530,8 @@ def write_thinned_histories(
                 bh_dst = out_dir / f"{case}__binary_history.tsv"
                 with bh_dst.open("w", encoding="utf-8") as fh:
                     fh.write(
-                        f"# {PROVENANCE_NOTE_PREFIX}, binary_history.data; {suite}/test_suite/{case}\n"
+                        f"# {PROVENANCE_NOTE_PREFIX}, binary_history.data; "
+                        f"{suite}/test_suite/{case}\n"
                     )
                     fh.write("\t".join(names) + "\n")
                     for ln in bh_lines[6:]:
@@ -532,7 +546,7 @@ def write_thinned_histories(
 def prune_transient_build_files(
     dest: pathlib.Path, pre_mods: dict[str, str], expected_mod: str
 ) -> None:
-    """Remove compiled executables, .o/.mod build files, photos, and radial profiles."""
+    """Remove compiled exes, build objects, photos, and radial profiles."""
     for exe in ("star", "binary"):
         p = dest / exe
         if p.is_file():
@@ -550,7 +564,7 @@ def prune_transient_build_files(
         if ld.is_dir():
             for prof in ld.glob("profile*.data"):
                 prof.unlink()
-    # Keep produced .mod files; remove unchanged pre-existing input .mod copies to avoid duplicating upstream inputs
+    # Keep produced .mod files; drop unchanged pre-existing input .mod copies.
     for mp in list(dest.glob("*.mod")):
         if (
             mp.name != expected_mod
@@ -574,7 +588,9 @@ def run_single_case(
     res_json = dest / "case_result.json"
 
     if res_json.exists():
-        return json.loads(res_json.read_text(encoding="utf-8"))
+        return cast(
+            dict[str, Any], json.loads(res_json.read_text(encoding="utf-8"))
+        )
 
     if dest.exists():
         shutil.rmtree(dest)
@@ -649,14 +665,47 @@ def run_single_case(
     return result
 
 
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> None:
+    """Run all queued MESA test_suite cases cleanly in ground-truth root.
+
+    Args:
+        argv: Optional CLI argument sequence (defaults to ``sys.argv[1:]``).
+    """
+    global MESA_DIR, PROVENANCE_NOTE_PREFIX, ROOT_DIR
     parser = argparse.ArgumentParser(description=__doc__)
+    _release_config.add_release_args(parser)
+    parser.add_argument(
+        "--mesa-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Built MESA checkout directory (default: $MESA_DIR or config).",
+    )
+    parser.add_argument(
+        "--ground-truth-root",
+        type=pathlib.Path,
+        default=None,
+        help="Ground-truth root directory (default: $MESA_GROUND_TRUTH_ROOT).",
+    )
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--timeout-s", type=float, default=14400.0)
     parser.add_argument("--max-rss-gb", type=float, default=20.0)
     parser.add_argument("--list-only", action="store_true")
     parser.add_argument("--limit", type=int, default=0)
-    args = parser.parse_args()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    cfg = _release_config.config_from_args(args)
+    if args.mesa_dir is not None:
+        MESA_DIR = args.mesa_dir.resolve()
+    else:
+        MESA_DIR = _release_config.default_mesa_dir(cfg)
+    if args.ground_truth_root is not None:
+        ROOT_DIR = args.ground_truth_root.resolve()
+    else:
+        ROOT_DIR = _release_config.default_ground_truth_root(cfg)
+    PROVENANCE_NOTE_PREFIX = (
+        f"{cfg.upstream.name} ({cfg.upstream.git_commit[:7]}), "
+        f"MESA SDK {cfg.sdk_short_version} ({cfg.upstream.compiler}), "
+        "OMP_NUM_THREADS=4, MESA_SKIP_OPTIONAL=t"
+    )
 
     all_entries: list[dict[str, Any]] = []
     for suite in ("star", "binary", "astero"):
@@ -671,7 +720,8 @@ def main() -> None:
         for idx, e in enumerate(ranked, 1):
             tier, score, _ = estimate_cost_score(e)
             print(
-                f"{idx:3d}. [T{tier} score={score:3d}] {e['suite']:6s} {e['case']}"
+                f"{idx:3d}. [T{tier} score={score:3d}] "
+                f"{e['suite']:6s} {e['case']}"
             )
         return
 
@@ -686,8 +736,9 @@ def main() -> None:
             fh.write(line + "\n")
 
     log(
-        f"Starting MESA 26.4.1 reference campaign: {len(ranked)} cases, "
-        f"workers={args.workers}, OMP_NUM_THREADS=4, timeout_s={args.timeout_s:.0f}"
+        f"Starting MESA {cfg.mesa_release} reference campaign: "
+        f"{len(ranked)} cases, workers={args.workers}, "
+        f"OMP_NUM_THREADS=4, timeout_s={args.timeout_s:.0f}"
     )
 
     done_count = 0
@@ -711,7 +762,8 @@ def main() -> None:
                 )
             except Exception as exc:
                 log(
-                    f"[{done_count:3d}/{total}] {e['suite']}/{e['case']}: EXCEPTION {exc!r}"
+                    f"[{done_count:3d}/{total}] {e['suite']}/{e['case']}: "
+                    f"EXCEPTION {exc!r}"
                 )
 
     log("Campaign finished.")

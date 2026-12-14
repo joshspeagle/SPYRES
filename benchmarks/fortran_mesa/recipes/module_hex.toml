@@ -46,7 +46,7 @@ sources = [
   "scripts/mesa_reference/gfortran_hex_tap.c",
   "scripts/mesa_reference/env_mesa.sh",
 ]
-commands = ["python3 scripts/mesa_reference/run_module_hex_tests.py"]
+commands = ["python3 scripts/mesa_reference/run_module_hex_tests.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" ${OUT_DIR:+--ground-truth-root \"${SCRATCH_DIR}\" --out-root \"${OUT_DIR}\"}"]
 bundle_outputs = ["mesa_module_hex:*"]
 
 [recipe.env]

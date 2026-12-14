@@ -11,13 +11,15 @@
 
 MESA_DIR ?= $(HOME)/mesa-26.04.1
 GYRE_BUILD ?= $(MESA_DIR)/gyre/gyre/build
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD ?= build
 include $(MESA_DIR)/utils/makefile_header
 
 DRIVER_FFLAGS = -std=f2018 -fmax-errors=25 -O2 -fno-backtrace -fopenmp -ffp-contract=off
 INCLUDES = -I$(GYRE_BUILD) -I$(MESA_INCLUDE_DIR)
 LIBS = $(GYRE_BUILD)/libgyre.a -L$(MESA_LIB_DIR) $(LOAD_MESA_NUMERICS) $(LD_FLAGS)
-ORACLE = mesa_26_4_1_gyre_tar.hex
+ORACLE ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_gyre_tar.hex
 
 .PHONY: generate clean
 
@@ -26,7 +28,8 @@ $(BUILD)/gen_gyre_tar_oracle: gen_gyre_tar_oracle.f90
 	$(FC) $(DRIVER_FFLAGS) $(INCLUDES) -J$(BUILD) -o $@ gen_gyre_tar_oracle.f90 $(LIBS)
 
 generate: $(BUILD)/gen_gyre_tar_oracle
-	OMP_NUM_THREADS=1 $(BUILD)/gen_gyre_tar_oracle $(ORACLE) $(MESA_DIR)/data/version_number $(GYRE_BUILD)/../data/tar/tar_fit.m+1.k+0.h5
+	mkdir -p "$(dir $(abspath $(ORACLE)))"
+	OMP_NUM_THREADS=1 $(BUILD)/gen_gyre_tar_oracle "$(abspath $(ORACLE))" $(MESA_DIR)/data/version_number $(GYRE_BUILD)/../data/tar/tar_fit.m+1.k+0.h5
 
 clean:
 	python3 -c "import pathlib, shutil; p = pathlib.Path('$(BUILD)'); shutil.rmtree(p) if p.exists() else None"

@@ -121,6 +121,36 @@ def summarize_records(
         else {}
     )
 
+    pr_rows = [r.photo_restart for r in records if r.photo_restart is not None]
+    pr_block: dict[str, Any] = {}
+    if pr_rows:
+        pr_pass = [c for c in pr_rows if c.status == "pass"]
+        pr_fail = [
+            r
+            for r in records
+            if r.photo_restart is not None and r.photo_restart.status == "fail"
+        ]
+        pr_diag = [c for c in pr_rows if c.status.startswith("diagnostic")]
+        pr_no_ref = [c for c in pr_rows if c.status == "no reference yet"]
+        pr_skip = [c for c in pr_rows if c.status == "not restarted upstream"]
+        pr_unknown = [c for c in pr_rows if c.status == "unknown"]
+        pr_unsup = [c for c in pr_rows if c.status == "unsupported"]
+        pr_checked = len(pr_pass) + len(pr_fail) + len(pr_diag)
+        pr_block = {
+            "photo_restart_summary": {
+                "total": len(pr_rows),
+                "checked": pr_checked,
+                "passed": len(pr_pass),
+                "failed": len(pr_fail),
+                "diagnostic": len(pr_diag),
+                "no_reference_yet": len(pr_no_ref),
+                "not_restarted_upstream": len(pr_skip),
+                "unknown": len(pr_unknown),
+                "unsupported": len(pr_unsup),
+                "failures": [f"{r.suite}/{r.case}" for r in pr_fail],
+            }
+        }
+
     return {
         "mesa_release": manifest.mesa_release,
         "zenodo_record": manifest.zenodo_record,
@@ -161,6 +191,7 @@ def summarize_records(
             else {}
         ),
         **art_block,
+        **pr_block,
     }
 
 

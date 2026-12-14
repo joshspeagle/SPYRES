@@ -21,10 +21,12 @@ MESA_LIBS := $(MESA_DIR)/lib/libnum.a $(MESA_DIR)/lib/libmtx.a \
 	$(shell mesasdk_crlibm_link) $(shell mesasdk_hdf5_link)
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_num_r2_oracles
-OUT ?= mesa_26_4_1_num_r2_oracles.tsv
-SCRATCH_MESA := $(CURDIR)/$(BUILD_DIR)/mesa_root
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_num_r2_oracles.tsv
+SCRATCH_MESA := $(abspath $(BUILD_DIR))/mesa_root
 
 .PHONY: all generate clean
 

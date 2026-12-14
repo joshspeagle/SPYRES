@@ -318,6 +318,69 @@ impl BinaryLogsWriter {
         history_interval_override: Option<usize>,
         write_star_logs: bool,
     ) -> Result<Self, StarError> {
+        let photo_history = BinaryPhotoHistory {
+            column_spec: None,
+            ..BinaryPhotoHistory::default()
+        };
+        Self::for_run_inner(
+            sys,
+            case_dir,
+            output_root,
+            explicit_binary_history_file,
+            history_interval_override,
+            write_star_logs,
+            photo_history,
+            false,
+        )
+    }
+
+    /// Initializes a [`BinaryLogsWriter`] for a binary photo restart,
+    /// preserving the binary photo's history metadata and restoring each star
+    /// writer's [`StarLogsWriter::restore_photo_context`] from
+    /// `model.aux.restart_photo`.
+    pub fn for_restart(
+        sys: &mut BinarySystem,
+        case_dir: &Path,
+        output_root: &Path,
+        explicit_binary_history_file: Option<&Path>,
+        history_interval_override: Option<usize>,
+        write_star_logs: bool,
+        photo_history: BinaryPhotoHistory,
+    ) -> Result<Self, StarError> {
+        let mut out = Self::for_run_inner(
+            sys,
+            case_dir,
+            output_root,
+            explicit_binary_history_file,
+            history_interval_override,
+            write_star_logs,
+            photo_history,
+            true,
+        )?;
+        for idx in 1..=2_usize {
+            let ctx = sys
+                .star_mut(idx)
+                .and_then(|star| star.aux.restart_photo.take());
+            if let (Some(sw), Some(ctx)) =
+                (out.star_writers[idx - 1].as_mut(), ctx.as_ref())
+            {
+                sw.restore_photo_context(ctx);
+            }
+        }
+        Ok(out)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn for_run_inner(
+        sys: &BinarySystem,
+        case_dir: &Path,
+        output_root: &Path,
+        explicit_binary_history_file: Option<&Path>,
+        history_interval_override: Option<usize>,
+        write_star_logs: bool,
+        photo_history_in: BinaryPhotoHistory,
+        is_restart: bool,
+    ) -> Result<Self, StarError> {
         let binary_specs = resolve_binary_history_columns(sys, Some(case_dir))?;
         let bin_path = if let Some(exp) = explicit_binary_history_file {
             exp.to_path_buf()
@@ -354,13 +417,24 @@ impl BinaryLogsWriter {
                 }
             }
         }
-        // `binary_history_specs.f90:229-247`: the spec array always exists
-        // after `set_binary_history_columns`.
-        let photo_history = BinaryPhotoHistory {
-            column_spec: Some(
-                binary_specs.iter().map(|s| s.spec_code()).collect(),
-            ),
-            ..BinaryPhotoHistory::default()
+        let binary_values_evaluated =
+            is_restart && photo_history_in.number_of_columns >= 0;
+        let photo_history = if is_restart {
+            let mut h = photo_history_in;
+            if h.column_spec.is_none() {
+                h.column_spec =
+                    Some(binary_specs.iter().map(|s| s.spec_code()).collect());
+            }
+            h
+        } else {
+            // `binary_history_specs.f90:229-247`: the spec array always exists
+            // after `set_binary_history_columns`.
+            BinaryPhotoHistory {
+                column_spec: Some(
+                    binary_specs.iter().map(|s| s.spec_code()).collect(),
+                ),
+                ..BinaryPhotoHistory::default()
+            }
         };
         Ok(Self {
             photo_history,
@@ -369,7 +443,7 @@ impl BinaryLogsWriter {
             star_writers,
             history_interval_override,
             append_to_star_history: sys.controls.append_to_star_history,
-            binary_values_evaluated: false,
+            binary_values_evaluated,
         })
     }
 
@@ -482,6 +556,15 @@ impl BinaryLogsWriter {
     #[must_use]
     pub fn binary_history_path(&self) -> &Path {
         self.binary_writer.path()
+    }
+
+    /// Path of component star `idx` (`1` or `2`) history file, when written.
+    #[must_use]
+    pub fn star_history_path(&self, idx: usize) -> Option<&Path> {
+        self.star_writers
+            .get(idx.wrapping_sub(1))
+            .and_then(|opt| opt.as_ref())
+            .and_then(StarLogsWriter::history_path)
     }
 
     /// Records a converged coupled binary step (`run_binary_support.f90:662-752`),

@@ -380,6 +380,10 @@ impl BinaryExtras for PyBinaryExtrasAdapter {
         out
     }
 
+    fn supports_set_binary_xtra(&self) -> bool {
+        self.has_set_binary_xtra
+    }
+
     /// Calls Python `set_binary_xtra(ixtra, xtra, lxtra)` with the 30-element
     /// `*_old` arrays (`binary/private/binary_evolve.f90:638-640`).
     fn set_binary_xtra(&mut self, xtra: &BinaryXtra) {

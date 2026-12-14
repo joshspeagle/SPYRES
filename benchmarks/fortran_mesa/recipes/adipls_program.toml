@@ -29,7 +29,7 @@ upstream_inputs = [
 ]
 commands = [
   "bash run_program.sh",
-  "cp \"${SCRATCH_DIR}\"/amdl.mesa \"${SCRATCH_DIR}\"/adipls.c.pruned.in \"${SCRATCH_DIR}\"/stdout.txt \"${SCRATCH_DIR}\"/ttt.adipls.prt \"${SCRATCH_DIR}\"/fort.9 \"${SCRATCH_DIR}\"/agsm.mesa \"${SCRATCH_DIR}\"/ttt.adipls.ssm \"${SCRATCH_DIR}\"/adipls-status.log .",
+  "mkdir -p \"${OUT_DIR:-.}\" && cp \"${SCRATCH_DIR}\"/amdl.mesa \"${SCRATCH_DIR}\"/adipls.c.pruned.in \"${SCRATCH_DIR}\"/stdout.txt \"${SCRATCH_DIR}\"/ttt.adipls.prt \"${SCRATCH_DIR}\"/fort.9 \"${SCRATCH_DIR}\"/agsm.mesa \"${SCRATCH_DIR}\"/ttt.adipls.ssm \"${SCRATCH_DIR}\"/adipls-status.log \"${OUT_DIR:-.}/\"",
 ]
 outputs = [
   "benchmarks/fortran_mesa/adipls_program/amdl.mesa",

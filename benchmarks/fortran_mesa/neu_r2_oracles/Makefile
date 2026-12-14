@@ -34,10 +34,11 @@ endif
 
 MESA_LIBS := -L$(MESA_DIR)/lib -lneu -lmath -lutils -lconst $(SDK_LIBS)
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_neu_r2_oracles
-OUT ?= mesa_26_4_1_neu_r2_oracles.tsv
-
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_neu_r2_oracles.tsv
 .PHONY: all generate run clean
 
 all: $(BIN)
@@ -47,6 +48,7 @@ $(BIN): gen_neu_r2_oracles.f90
 	$(FC) $(ORACLE_FFLAGS) $(MESA_INCS) -J$(BUILD_DIR) gen_neu_r2_oracles.f90 $(MESA_LIBS) -o $@
 
 generate: $(BIN)
+	@mkdir -p "$(dir $(abspath $(OUT)))"
 	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MESA_DIR="$(MESA_DIR)" MESASDK_VERSION_STR="$(SDK_VER)" $(BIN) "$(OUT)"
 
 run: generate

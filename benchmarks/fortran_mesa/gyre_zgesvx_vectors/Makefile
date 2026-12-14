@@ -8,13 +8,21 @@ MESA_DIR ?= $(HOME)/mesa-26.04.1
 include $(MESA_DIR)/utils/makefile_header
 
 OUT_DIR ?= .
-VECTORS = ../../../crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_zgesvx_vectors.tsv
+BUILD_DIR ?= $(OUT_DIR)
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
+ifeq ($(abspath $(OUT_DIR)),$(abspath .))
+VECTORS ?= ../../../crates/spyres-gyre/tests/data/mesa_$(RELEASE_SLUG)_gyre_zgesvx_vectors.tsv
+else
+VECTORS ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_gyre_zgesvx_vectors.tsv
+endif
 
-$(OUT_DIR)/gen_gyre_zgesvx_vectors : gen_gyre_zgesvx_vectors.f90
-	gfortran -O2 -J$(OUT_DIR) -o $@ $< $(LOAD_CRMATH) $(LOAD_LAPACK) $(LOAD_BLAS)
+$(BUILD_DIR)/gen_gyre_zgesvx_vectors : gen_gyre_zgesvx_vectors.f90
+	mkdir -p "$(BUILD_DIR)"
+	gfortran -O2 -J$(BUILD_DIR) -o $@ $< $(LOAD_CRMATH) $(LOAD_LAPACK) $(LOAD_BLAS)
 
-generate : $(OUT_DIR)/gen_gyre_zgesvx_vectors
-	$(OUT_DIR)/gen_gyre_zgesvx_vectors $(OUT_DIR)/zgesvx.tsv
-	cp $(OUT_DIR)/zgesvx.tsv $(VECTORS)
+generate : $(BUILD_DIR)/gen_gyre_zgesvx_vectors
+	mkdir -p "$(BUILD_DIR)" "$(dir $(abspath $(VECTORS)))"
+	$(BUILD_DIR)/gen_gyre_zgesvx_vectors $(BUILD_DIR)/zgesvx.tsv
+	cp $(BUILD_DIR)/zgesvx.tsv "$(abspath $(VECTORS))"
 
 .PHONY: generate

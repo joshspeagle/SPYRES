@@ -238,3 +238,64 @@ def render_case_table_markdown(
     lines.extend(report_sections._render_declared_artifacts_section(records))
     lines.append("")
     return "\n".join(lines)
+
+
+def render_photo_restart_markdown(
+    manifest: case_manifest.HarnessManifest,
+    records: list[_verdict_types.CaseHarnessRecord],
+    *,
+    summary: dict[str, Any] | None = None,
+    title: str = "Upstream MESA Photo-Restart Check",
+) -> str:
+    """Render an isolated Markdown report for ``--photo-restart-only`` runs."""
+    head = (
+        summary
+        if summary is not None
+        else report_json.summarize_records(manifest, records)
+    )
+    pr_sum = head.get("photo_restart_summary") or {
+        "total": 0,
+        "checked": 0,
+        "passed": 0,
+        "failed": 0,
+        "diagnostic": 0,
+        "no_reference_yet": 0,
+        "not_restarted_upstream": 0,
+        "unknown": 0,
+        "unsupported": 0,
+    }
+    lines: list[str] = [
+        report_json.GENERATED_HEADER,
+        f"# {title}",
+        "",
+        "Isolated `--photo-restart-only` run against MESA "
+        f"`{head['mesa_release']}` reference photos. Main trajectory verdicts "
+        "and baseline regressions are not evaluated or modified in this mode.",
+        "",
+        "## Photo-Restart Summary",
+        "",
+        "| Metric | Count |",
+        "| :--- | ---: |",
+        f"| Selected cases | {head['selected_cases']} |",
+        f"| Restarted cases checked | {pr_sum['checked']} |",
+        f"| Passed (`pass`) | {pr_sum['passed']} |",
+        f"| Failed (`fail`) | {pr_sum['failed']} |",
+        (
+            "| Diagnostic (`diagnostic (N controls ignored)`) | "
+            f"{pr_sum['diagnostic']} |"
+        ),
+        (
+            "| Awaiting reference (`no reference yet`) | "
+            f"{pr_sum['no_reference_yet']} |"
+        ),
+        f"| Not restarted upstream | {pr_sum['not_restarted_upstream']} |",
+        (
+            "| Unknown / unsupported | "
+            f"{pr_sum['unknown'] + pr_sum['unsupported']} |"
+        ),
+    ]
+    section = report_sections._render_photo_restart_section(records)
+    if section:
+        lines.extend(section)
+    lines.append("")
+    return "\n".join(lines)

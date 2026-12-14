@@ -188,8 +188,20 @@ def _hdr(work: pathlib.Path) -> list[str]:
     ]
 
 
-def write_tables(work: pathlib.Path) -> None:
-    """Extracts the reference tables from ``work/run.log`` into ``HERE``."""
+def write_tables(
+    work: pathlib.Path,
+    *,
+    out_dir: pathlib.Path = HERE,
+    release_slug: str = "26_4_1",
+) -> None:
+    """Extracts the reference tables from ``work/run.log`` into ``out_dir``.
+
+    Args:
+        work: Executed MESA work directory containing ``run.log``.
+        out_dir: Destination directory for generated TSV tables.
+        release_slug: MESA release filename slug (e.g. ``26_4_1``).
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
     header = _hdr(work)
     recs = [
         line.split()[1:]
@@ -210,24 +222,28 @@ def write_tables(work: pathlib.Path) -> None:
 
     def emit(name: str, cols: list[str], rows: list[list[str]]) -> None:
         body = ["\t".join(cols)] + ["\t".join(r) for r in rows]
-        (HERE / name).write_text(
+        (out_dir / name).write_text(
             "\n".join(header + body) + "\n", encoding="utf-8"
         )
 
-    emit("zams_model0_26_4_1.tsv", ["k", "lnd", "lnT", "lnR", "L"], zams)
     emit(
-        "first_call_state_26_4_1.tsv",
+        f"zams_model0_{release_slug}.tsv",
+        ["k", "lnd", "lnT", "lnR", "L"],
+        zams,
+    )
+    emit(
+        f"first_call_state_{release_slug}.tsv",
         ["k", "lnd", "lnT", "lnR", "L"]
         + [f"xa{j}" for j in range(1, n_species + 1)],
         [[k, *xh[k], *xa[k]] for k in xh],
     )
     emit(
-        "solver_calls_26_4_1.tsv",
+        f"solver_calls_{release_slug}.tsv",
         ["call", "model", "dt", "residual_norm", "max_residual"],
         [[str(i + 1), *c] for i, c in enumerate(calls)],
     )
     emit(
-        "line_search_model1_26_4_1.tsv",
+        f"line_search_model1_{release_slug}.tsv",
         ["record", "fields"],
         [[r[0], " ".join(r[2:])] for r in model1],
     )
@@ -239,10 +255,22 @@ def main() -> None:
     parser.add_argument("--mesa-dir", type=pathlib.Path, required=True)
     parser.add_argument("--mesasdk-root", type=pathlib.Path, required=True)
     parser.add_argument("--scratch", type=pathlib.Path, required=True)
+    parser.add_argument(
+        "--out-dir",
+        type=pathlib.Path,
+        default=HERE,
+        help="Output directory for generated TSV tables.",
+    )
+    parser.add_argument(
+        "--release-slug",
+        default="26_4_1",
+        help="MESA release filename slug (e.g. 26_4_1).",
+    )
     args = parser.parse_args()
     mesa_dir = args.mesa_dir.resolve()
     args.scratch = args.scratch.resolve()
     args.mesasdk_root = args.mesasdk_root.resolve()
+    out_dir = args.out_dir.resolve()
     if args.scratch.exists() and any(args.scratch.iterdir()):
         raise SystemExit("--scratch must be empty or absent")
     overlay = args.scratch / "mesa_overlay"
@@ -276,7 +304,7 @@ def main() -> None:
             check=False,
             timeout=1800,
         )
-    write_tables(work)
+    write_tables(work, out_dir=out_dir, release_slug=args.release_slug)
 
 
 if __name__ == "__main__":

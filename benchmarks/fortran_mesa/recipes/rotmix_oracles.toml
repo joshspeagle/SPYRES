@@ -24,7 +24,7 @@ sources = [
 upstream_inputs = ["star/test_suite/20M_z2m2_high_rotation"]
 legacy_recipes = ["benchmarks/fortran_mesa/rotmix_oracles/make_fixture.py"]
 commands = [
-  "python3 make_fixture.py \"${SCRATCH_DIR}/rotmix-in.txt\" \"${SCRATCH_DIR}/rotmix-out.txt\" 1 mesa_26_4_1_rotmix_20M_model2.txt",
+  "mkdir -p \"${OUT_DIR:-.}\" && python3 make_fixture.py \"${SCRATCH_DIR}/rotmix-in.txt\" \"${SCRATCH_DIR}/rotmix-out.txt\" 1 \"${OUT_DIR:-.}/mesa_${RELEASE_SLUG:-26_4_1}_rotmix_20M_model2.txt\"",
 ]
 outputs = [
   "benchmarks/fortran_mesa/rotmix_oracles/mesa_26_4_1_rotmix_20M_model2.txt",

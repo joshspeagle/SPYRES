@@ -11,16 +11,16 @@
 #   factor = 3 on a projection from MESA's wall time (a case that
 #            was cut off or errored). Over the 88 measured cases with a
 #            MESA wall time of at least 60 s the hosted-to-MESA
-#            wall ratio is 0.46 (min), 0.93 (p10),
-#            1.46 (median), 2.49 (p90), 3.63 (max), so a
-#            projection from the median is low by 1.7 at p90 and
+#            wall ratio is 0.54 (min), 1.05 (p10),
+#            1.58 (median), 3.11 (p90), 4.00 (max), so a
+#            projection from the median is low by 2.0 at p90 and
 #            2.5 at the maximum.
 #   cap    = 17100 s: a 330-minute hosted job less 45 minutes
 #            of build download, data fetch and uploads (the headroom of
 #            case-run.yml).
 # projected_sec, by basis:
 #   measured              campaign wall time of a case that completed
-#   mesa_wall_ratio       1.458 x MESA's wall time (the median ratio);
+#   mesa_wall_ratio       1.579 x MESA's wall time (the median ratio);
 #                         per_step_sec, SPYRES s/step x MESA steps, is the
 #                         cross-check
 #   mesa_wall_lower_bound the same with MESA itself cut off
@@ -39,30 +39,14 @@ disputed = []
 [[cases]]
 suite = "astero"
 case = "astero_adipls"
-budget_sec = 1620
-projected_sec = 790
-per_step_sec = 790
+budget_sec = 2040
+projected_sec = 1013
+per_step_sec = 1013
 basis = "measured"
 
 [[cases]]
 suite = "astero"
 case = "astero_gyre"
-budget_sec = 840
-projected_sec = 406
-per_step_sec = 406
-basis = "measured"
-
-[[cases]]
-suite = "astero"
-case = "example_astero"
-budget_sec = 1200
-projected_sec = 596
-per_step_sec = 596
-basis = "measured"
-
-[[cases]]
-suite = "astero"
-case = "fast_from_file"
 budget_sec = 960
 projected_sec = 460
 per_step_sec = 460
@@ -70,327 +54,231 @@ basis = "measured"
 
 [[cases]]
 suite = "astero"
+case = "example_astero"
+budget_sec = 1200
+projected_sec = 598
+per_step_sec = 598
+basis = "measured"
+
+[[cases]]
+suite = "astero"
+case = "fast_from_file"
+budget_sec = 1440
+projected_sec = 704
+per_step_sec = 704
+basis = "measured"
+
+[[cases]]
+suite = "astero"
 case = "fast_newuoa"
-budget_sec = 1680
-projected_sec = 830
-per_step_sec = 830
+budget_sec = 1200
+projected_sec = 592
+per_step_sec = 592
 basis = "measured"
 
 [[cases]]
 suite = "astero"
 case = "fast_scan_grid"
-budget_sec = 480
-projected_sec = 229
-per_step_sec = 229
+budget_sec = 660
+projected_sec = 324
+per_step_sec = 324
 basis = "measured"
 
 [[cases]]
 suite = "astero"
 case = "fast_simplex"
-budget_sec = 1320
-projected_sec = 639
-per_step_sec = 639
+budget_sec = 1560
+projected_sec = 764
+per_step_sec = 764
 basis = "measured"
 
 [[cases]]
 suite = "astero"
 case = "surface_effects"
 budget_sec = 300
-projected_sec = 14
-per_step_sec = 14
+projected_sec = 21
+per_step_sec = 21
 basis = "measured"
 
 [[cases]]
 suite = "binary"
 case = "double_bh"
-budget_sec = 1800
-projected_sec = 894
-per_step_sec = 777
+budget_sec = 2160
+projected_sec = 1068
+per_step_sec = 928
 basis = "measured"
 
 [[cases]]
 suite = "binary"
 case = "evolve_both_stars"
-budget_sec = 3060
-projected_sec = 1513
-per_step_sec = 1513
+budget_sec = 3900
+projected_sec = 1929
+per_step_sec = 1929
 basis = "measured"
 
 [[cases]]
 suite = "binary"
 case = "jdot_gr_check"
 budget_sec = 300
-projected_sec = 70
-per_step_sec = 70
+projected_sec = 80
+per_step_sec = 80
 basis = "measured"
 
 [[cases]]
 suite = "binary"
 case = "jdot_ls_check"
-budget_sec = 300
-projected_sec = 149
-per_step_sec = 149
+budget_sec = 360
+projected_sec = 162
+per_step_sec = 162
 basis = "measured"
 
 [[cases]]
 suite = "binary"
 case = "jdot_ml_check"
-budget_sec = 1320
-projected_sec = 636
-per_step_sec = 636
+budget_sec = 1620
+projected_sec = 802
+per_step_sec = 802
 basis = "measured"
 
 [[cases]]
 suite = "binary"
 case = "star_plus_point_mass"
-budget_sec = 1200
-projected_sec = 589
-per_step_sec = 589
+budget_sec = 900
+projected_sec = 442
+per_step_sec = 442
 basis = "measured"
 
 [[cases]]
 suite = "binary"
 case = "star_plus_point_mass_explicit_mdot"
-budget_sec = 540
-projected_sec = 258
-per_step_sec = 258
-basis = "measured"
-
-[[cases]]
-suite = "binary"
-case = "wind_fed_bhhmxb"
-budget_sec = 2340
-projected_sec = 1160
-per_step_sec = 1160
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "1.3M_ms_high_Z"
-budget_sec = 360
-projected_sec = 154
-per_step_sec = 154
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "1.4M_ms_op_mono"
-budget_sec = 300
-projected_sec = 77
-per_step_sec = 77
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "1.5M_with_diffusion"
-budget_sec = 2220
-projected_sec = 1092
-per_step_sec = 1092
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "12M_pre_ms_to_core_collapse"
-budget_sec = 8760
-projected_sec = 4353
-per_step_sec = 4353
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "15M_dynamo"
-budget_sec = 6240
-projected_sec = 3093
-per_step_sec = 3093
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "16M_conv_premix"
-budget_sec = 1260
-projected_sec = 616
-per_step_sec = 616
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "16M_predictive_mix"
-budget_sec = 720
-projected_sec = 348
-per_step_sec = 348
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "1M_pre_ms_to_wd"
-budget_sec = 6660
-projected_sec = 3318
-per_step_sec = 3318
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "1M_thermohaline"
-budget_sec = 3600
-projected_sec = 1796
-per_step_sec = 1796
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "20M_pre_ms_to_core_collapse"
-budget_sec = 7740
-projected_sec = 3845
-per_step_sec = 3845
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "20M_z2m2_high_rotation"
-budget_sec = 11040
-projected_sec = 5501
-per_step_sec = 5501
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "5M_cepheid_blue_loop"
-budget_sec = 1080
-projected_sec = 520
-per_step_sec = 520
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "7M_prems_to_AGB"
-budget_sec = 960
-projected_sec = 463
-per_step_sec = 463
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "R_CrB_star"
-budget_sec = 480
-projected_sec = 232
-per_step_sec = 232
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "T_tau_gradr"
-budget_sec = 300
-projected_sec = 29
-per_step_sec = 29
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "accreted_material_j"
-budget_sec = 1020
-projected_sec = 494
-per_step_sec = 494
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "adjust_net"
 budget_sec = 480
 projected_sec = 216
 per_step_sec = 216
 basis = "measured"
 
 [[cases]]
-suite = "star"
-case = "c13_pocket"
-budget_sec = 6120
-projected_sec = 3059
-per_step_sec = 3059
+suite = "binary"
+case = "wind_fed_bhhmxb"
+budget_sec = 3000
+projected_sec = 1474
+per_step_sec = 1474
 basis = "measured"
 
 [[cases]]
 suite = "star"
-case = "carbon_kh"
-budget_sec = 600
-projected_sec = 288
-per_step_sec = 288
+case = "1.3M_ms_high_Z"
+budget_sec = 300
+projected_sec = 138
+per_step_sec = 138
 basis = "measured"
 
 [[cases]]
 suite = "star"
-case = "cburn_inward"
+case = "1.4M_ms_op_mono"
+budget_sec = 300
+projected_sec = 60
+per_step_sec = 60
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "1.5M_with_diffusion"
+budget_sec = 1560
+projected_sec = 756
+per_step_sec = 756
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "12M_pre_ms_to_core_collapse"
+budget_sec = 10200
+projected_sec = 5077
+per_step_sec = 5077
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "15M_dynamo"
+budget_sec = 4680
+projected_sec = 2311
+per_step_sec = 2311
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "16M_conv_premix"
+budget_sec = 1320
+projected_sec = 643
+per_step_sec = 643
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "16M_predictive_mix"
+budget_sec = 840
+projected_sec = 416
+per_step_sec = 416
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "1M_pre_ms_to_wd"
+budget_sec = 7200
+projected_sec = 3586
+per_step_sec = 3586
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "1M_thermohaline"
+budget_sec = 4380
+projected_sec = 2173
+per_step_sec = 2173
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "20M_pre_ms_to_core_collapse"
 budget_sec = 6960
-projected_sec = 3475
-per_step_sec = 3475
+projected_sec = 3470
+per_step_sec = 3470
 basis = "measured"
 
 [[cases]]
 suite = "star"
-case = "ccsn_IIp"
-budget_sec = 5280
-projected_sec = 2613
-per_step_sec = 2613
+case = "20M_z2m2_high_rotation"
+budget_sec = 12900
+projected_sec = 6437
+per_step_sec = 6437
 basis = "measured"
 
 [[cases]]
 suite = "star"
-case = "check_pulse_atm"
-budget_sec = 300
-projected_sec = 45
-per_step_sec = 45
+case = "5M_cepheid_blue_loop"
+budget_sec = 1380
+projected_sec = 688
+per_step_sec = 688
 basis = "measured"
 
 [[cases]]
 suite = "star"
-case = "check_redo"
-budget_sec = 300
-projected_sec = 136
-per_step_sec = 136
+case = "7M_prems_to_AGB"
+budget_sec = 1200
+projected_sec = 588
+per_step_sec = 588
 basis = "measured"
 
 [[cases]]
 suite = "star"
-case = "conductive_flame"
-budget_sec = 780
-projected_sec = 368
-per_step_sec = 368
+case = "R_CrB_star"
+budget_sec = 600
+projected_sec = 299
+per_step_sec = 299
 basis = "measured"
 
 [[cases]]
 suite = "star"
-case = "conserve_angular_momentum"
-budget_sec = 540
-projected_sec = 265
-per_step_sec = 265
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "conv_core_cpm"
-budget_sec = 300
-projected_sec = 134
-per_step_sec = 134
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "custom_colors"
-budget_sec = 2820
-projected_sec = 1394
-per_step_sec = 1394
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "custom_rates"
-budget_sec = 900
-projected_sec = 435
-per_step_sec = 435
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "diffusion_smoothness"
+case = "T_tau_gradr"
 budget_sec = 300
 projected_sec = 32
 per_step_sec = 32
@@ -398,119 +286,167 @@ basis = "measured"
 
 [[cases]]
 suite = "star"
+case = "accreted_material_j"
+budget_sec = 1200
+projected_sec = 598
+per_step_sec = 598
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "adjust_net"
+budget_sec = 540
+projected_sec = 254
+per_step_sec = 254
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "c13_pocket"
+budget_sec = 11820
+projected_sec = 5893
+per_step_sec = 5893
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "carbon_kh"
+budget_sec = 900
+projected_sec = 442
+per_step_sec = 442
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "cburn_inward"
+budget_sec = 8100
+projected_sec = 4044
+per_step_sec = 4044
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "ccsn_IIp"
+budget_sec = 6420
+projected_sec = 3208
+per_step_sec = 3208
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "check_pulse_atm"
+budget_sec = 300
+projected_sec = 67
+per_step_sec = 67
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "check_redo"
+budget_sec = 540
+projected_sec = 247
+per_step_sec = 247
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "conductive_flame"
+budget_sec = 1200
+projected_sec = 595
+per_step_sec = 595
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "conserve_angular_momentum"
+budget_sec = 720
+projected_sec = 332
+per_step_sec = 332
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "conv_core_cpm"
+budget_sec = 360
+projected_sec = 161
+per_step_sec = 161
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "custom_colors"
+budget_sec = 3600
+projected_sec = 1774
+per_step_sec = 1775
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "custom_rates"
+budget_sec = 1680
+projected_sec = 817
+per_step_sec = 817
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "diffusion_smoothness"
+budget_sec = 300
+projected_sec = 52
+per_step_sec = 52
+basis = "measured"
+
+[[cases]]
+suite = "star"
 case = "extended_convective_penetration"
 budget_sec = 300
-projected_sec = 57
-per_step_sec = 57
+projected_sec = 68
+per_step_sec = 68
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "gyre_in_mesa_bcep"
-budget_sec = 420
-projected_sec = 183
-per_step_sec = 183
+budget_sec = 480
+projected_sec = 213
+per_step_sec = 213
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "gyre_in_mesa_envelope"
-budget_sec = 480
-projected_sec = 230
-per_step_sec = 230
+budget_sec = 600
+projected_sec = 272
+per_step_sec = 272
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "gyre_in_mesa_ms"
 budget_sec = 300
-projected_sec = 97
-per_step_sec = 97
+projected_sec = 76
+per_step_sec = 76
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "gyre_in_mesa_rsg"
 budget_sec = 300
-projected_sec = 77
-per_step_sec = 77
+projected_sec = 87
+per_step_sec = 87
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "gyre_in_mesa_spb"
-budget_sec = 780
-projected_sec = 378
-per_step_sec = 378
+budget_sec = 840
+projected_sec = 416
+per_step_sec = 416
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "gyre_in_mesa_wd"
-budget_sec = 300
-projected_sec = 75
-per_step_sec = 75
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "hb_2M"
-budget_sec = 2400
-projected_sec = 1182
-per_step_sec = 1182
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "high_mass"
-budget_sec = 300
-projected_sec = 75
-per_step_sec = 75
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "high_rot_darkening"
-budget_sec = 480
-projected_sec = 217
-per_step_sec = 217
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "high_z"
-budget_sec = 1440
-projected_sec = 703
-per_step_sec = 703
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "hot_cool_wind"
-budget_sec = 1680
-projected_sec = 816
-per_step_sec = 816
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "hse_riemann"
-budget_sec = 1020
-projected_sec = 484
-per_step_sec = 484
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "irradiated_planet"
-budget_sec = 300
-projected_sec = 59
-per_step_sec = 59
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "low_z"
 budget_sec = 300
 projected_sec = 89
 per_step_sec = 89
@@ -518,230 +454,15 @@ basis = "measured"
 
 [[cases]]
 suite = "star"
-case = "magnetic_braking"
-budget_sec = 1080
-projected_sec = 521
-per_step_sec = 521
+case = "hb_2M"
+budget_sec = 2400
+projected_sec = 1193
+per_step_sec = 1193
 basis = "measured"
 
 [[cases]]
 suite = "star"
-case = "make_brown_dwarf"
-budget_sec = 420
-projected_sec = 209
-per_step_sec = 209
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "make_co_wd"
-budget_sec = 9600
-projected_sec = 4794
-per_step_sec = 4794
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "make_env"
-budget_sec = 300
-projected_sec = 76
-per_step_sec = 76
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "make_he_wd"
-budget_sec = 600
-projected_sec = 295
-per_step_sec = 295
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "make_metals"
-budget_sec = 600
-projected_sec = 284
-per_step_sec = 284
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "make_o_ne_wd"
-budget_sec = 1380
-projected_sec = 668
-per_step_sec = 668
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "make_planets"
-budget_sec = 300
-projected_sec = 71
-per_step_sec = 71
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "make_pre_ccsn_13bvn"
-budget_sec = 3060
-projected_sec = 1521
-per_step_sec = 1521
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "make_sdb"
-budget_sec = 300
-projected_sec = 128
-per_step_sec = 128
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "make_zams"
-budget_sec = 300
-projected_sec = 57
-per_step_sec = 57
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "make_zams_low_mass"
-budget_sec = 300
-projected_sec = 103
-per_step_sec = 103
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "make_zams_ultra_high_mass"
-budget_sec = 300
-projected_sec = 51
-per_step_sec = 51
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "ns_c"
-budget_sec = 2760
-projected_sec = 1364
-per_step_sec = 1364
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "ns_h"
-budget_sec = 1020
-projected_sec = 503
-per_step_sec = 503
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "ns_he"
-budget_sec = 1560
-projected_sec = 752
-per_step_sec = 752
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "other_physics_hooks"
-budget_sec = 300
-projected_sec = 78
-per_step_sec = 78
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "pisn"
-budget_sec = 1980
-projected_sec = 967
-per_step_sec = 967
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "ppisn"
-budget_sec = 11820
-projected_sec = 5880
-per_step_sec = 5880
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "radiative_levitation"
-budget_sec = 1980
-projected_sec = 981
-per_step_sec = 981
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "relax_composition_j_entropy"
-budget_sec = 1440
-projected_sec = 713
-per_step_sec = 713
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "rsp_BEP"
-budget_sec = 300
-projected_sec = 94
-per_step_sec = 94
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "rsp_BLAP"
-budget_sec = 360
-projected_sec = 167
-per_step_sec = 167
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "rsp_Cepheid"
-budget_sec = 420
-projected_sec = 207
-per_step_sec = 207
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "rsp_Delta_Scuti"
-budget_sec = 420
-projected_sec = 196
-per_step_sec = 196
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "rsp_RR_Lyrae"
-budget_sec = 300
-projected_sec = 86
-per_step_sec = 86
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "rsp_Type_II_Cepheid"
-budget_sec = 720
-projected_sec = 330
-per_step_sec = 330
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "rsp_check_2nd_crossing"
-budget_sec = 300
-projected_sec = 99
-basis = "measured"
-
-[[cases]]
-suite = "star"
-case = "rsp_gyre"
+case = "high_mass"
 budget_sec = 300
 projected_sec = 91
 per_step_sec = 91
@@ -749,136 +470,415 @@ basis = "measured"
 
 [[cases]]
 suite = "star"
+case = "high_rot_darkening"
+budget_sec = 540
+projected_sec = 258
+per_step_sec = 258
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "high_z"
+budget_sec = 1380
+projected_sec = 667
+per_step_sec = 667
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "hot_cool_wind"
+budget_sec = 1980
+projected_sec = 986
+per_step_sec = 986
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "hse_riemann"
+budget_sec = 1620
+projected_sec = 805
+per_step_sec = 805
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "irradiated_planet"
+budget_sec = 300
+projected_sec = 81
+per_step_sec = 81
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "low_z"
+budget_sec = 300
+projected_sec = 110
+per_step_sec = 110
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "magnetic_braking"
+budget_sec = 960
+projected_sec = 475
+per_step_sec = 475
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "make_brown_dwarf"
+budget_sec = 600
+projected_sec = 272
+per_step_sec = 272
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "make_co_wd"
+budget_sec = 14820
+projected_sec = 7383
+per_step_sec = 7383
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "make_env"
+budget_sec = 300
+projected_sec = 117
+per_step_sec = 117
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "make_he_wd"
+budget_sec = 600
+projected_sec = 297
+per_step_sec = 297
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "make_metals"
+budget_sec = 480
+projected_sec = 216
+per_step_sec = 216
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "make_o_ne_wd"
+budget_sec = 1620
+projected_sec = 794
+per_step_sec = 794
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "make_planets"
+budget_sec = 300
+projected_sec = 97
+per_step_sec = 97
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "make_pre_ccsn_13bvn"
+budget_sec = 4680
+projected_sec = 2322
+per_step_sec = 2322
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "make_sdb"
+budget_sec = 300
+projected_sec = 112
+per_step_sec = 112
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "make_zams"
+budget_sec = 300
+projected_sec = 108
+per_step_sec = 108
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "make_zams_low_mass"
+budget_sec = 360
+projected_sec = 154
+per_step_sec = 154
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "make_zams_ultra_high_mass"
+budget_sec = 300
+projected_sec = 49
+per_step_sec = 49
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "ns_c"
+budget_sec = 2280
+projected_sec = 1112
+per_step_sec = 1112
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "ns_h"
+budget_sec = 1380
+projected_sec = 664
+per_step_sec = 664
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "ns_he"
+budget_sec = 1980
+projected_sec = 965
+per_step_sec = 965
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "other_physics_hooks"
+budget_sec = 300
+projected_sec = 91
+per_step_sec = 91
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "pisn"
+budget_sec = 2280
+projected_sec = 1137
+per_step_sec = 1137
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "ppisn"
+budget_sec = 13080
+projected_sec = 6529
+per_step_sec = 6529
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "radiative_levitation"
+budget_sec = 1980
+projected_sec = 982
+per_step_sec = 982
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "relax_composition_j_entropy"
+budget_sec = 1620
+projected_sec = 786
+per_step_sec = 786
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "rsp_BEP"
+budget_sec = 300
+projected_sec = 102
+per_step_sec = 102
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "rsp_BLAP"
+budget_sec = 420
+projected_sec = 201
+per_step_sec = 201
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "rsp_Cepheid"
+budget_sec = 540
+projected_sec = 257
+per_step_sec = 257
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "rsp_Delta_Scuti"
+budget_sec = 540
+projected_sec = 241
+per_step_sec = 241
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "rsp_RR_Lyrae"
+budget_sec = 300
+projected_sec = 109
+per_step_sec = 109
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "rsp_Type_II_Cepheid"
+budget_sec = 840
+projected_sec = 399
+per_step_sec = 399
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "rsp_check_2nd_crossing"
+budget_sec = 300
+projected_sec = 134
+basis = "measured"
+
+[[cases]]
+suite = "star"
+case = "rsp_gyre"
+budget_sec = 300
+projected_sec = 130
+per_step_sec = 130
+basis = "measured"
+
+[[cases]]
+suite = "star"
 case = "rsp_save_and_load_file"
 budget_sec = 300
-projected_sec = 76
-per_step_sec = 76
+projected_sec = 66
+per_step_sec = 66
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "semiconvection"
-budget_sec = 720
-projected_sec = 346
-per_step_sec = 346
+budget_sec = 900
+projected_sec = 430
+per_step_sec = 430
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "simplex_solar_calibration"
-budget_sec = 3060
-projected_sec = 1500
-per_step_sec = 1500
+budget_sec = 3660
+projected_sec = 1819
+per_step_sec = 1819
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "split_burn_big_net"
-budget_sec = 1560
-projected_sec = 760
-per_step_sec = 760
+budget_sec = 1740
+projected_sec = 849
+per_step_sec = 849
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "starspots"
-budget_sec = 1800
-projected_sec = 896
-per_step_sec = 896
+budget_sec = 1560
+projected_sec = 775
+per_step_sec = 775
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "timing"
 budget_sec = 300
-projected_sec = 16
-per_step_sec = 16
+projected_sec = 19
+per_step_sec = 19
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "twin_studies"
-budget_sec = 540
-projected_sec = 244
-per_step_sec = 366
+budget_sec = 480
+projected_sec = 233
+per_step_sec = 349
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "tzo"
-budget_sec = 1680
-projected_sec = 830
-per_step_sec = 830
+budget_sec = 2100
+projected_sec = 1042
+per_step_sec = 1042
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "wd_acc_small_dm"
 budget_sec = 420
-projected_sec = 184
-per_step_sec = 184
+projected_sec = 207
+per_step_sec = 207
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "wd_aic"
-budget_sec = 1320
-projected_sec = 641
-per_step_sec = 641
+budget_sec = 1560
+projected_sec = 774
+per_step_sec = 774
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "wd_c_core_ignition"
-budget_sec = 1860
-projected_sec = 901
-per_step_sec = 901
+budget_sec = 1380
+projected_sec = 683
+per_step_sec = 683
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "wd_cool_0.6M"
-budget_sec = 1320
-projected_sec = 642
-per_step_sec = 642
+budget_sec = 1080
+projected_sec = 518
+per_step_sec = 518
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "wd_diffusion"
-budget_sec = 420
-projected_sec = 200
-per_step_sec = 200
+budget_sec = 480
+projected_sec = 236
+per_step_sec = 236
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "wd_he_shell_ignition"
-budget_sec = 3540
-projected_sec = 1759
-per_step_sec = 1759
+budget_sec = 1920
+projected_sec = 932
+per_step_sec = 932
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "wd_nova_burst"
-budget_sec = 2220
-projected_sec = 1106
-per_step_sec = 1106
+budget_sec = 2700
+projected_sec = 1336
+per_step_sec = 1336
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "wd_stable_h_burn"
-budget_sec = 4440
-projected_sec = 2214
-per_step_sec = 2214
+budget_sec = 4320
+projected_sec = 2145
+per_step_sec = 2145
 basis = "measured"
 
 [[cases]]
 suite = "star"
 case = "zams_to_cc_80"
-budget_sec = 3540
-projected_sec = 1752
-per_step_sec = 1752
+budget_sec = 2760
+projected_sec = 1353
+per_step_sec = 1353
 basis = "measured"

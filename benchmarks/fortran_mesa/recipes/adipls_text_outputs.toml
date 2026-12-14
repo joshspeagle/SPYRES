@@ -29,8 +29,8 @@ upstream_inputs = [
 ]
 commands = [
   "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/plain2\" bash run_case.sh $c; done",
-  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do for f in ttt.adipls.prt fort.9 adipls.stdout adipls-status.log; do cmp \"${SCRATCH_DIR}/plain1/$c/$f\" \"${SCRATCH_DIR}/plain2/$c/$f\" && mkdir -p ../adipls_text_outputs/$c && cp \"${SCRATCH_DIR}/plain1/$c/$f\" ../adipls_text_outputs/$c/; done; done",
-  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do for f in ttt.adipls.ssm fort.15; do cp \"${SCRATCH_DIR}/plain1/$c/$f\" ../adipls_text_outputs/$c/; done; done",
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do for f in ttt.adipls.prt fort.9 adipls.stdout adipls-status.log; do cmp \"${SCRATCH_DIR}/plain1/$c/$f\" \"${SCRATCH_DIR}/plain2/$c/$f\" && mkdir -p \"${OUT_DIR:-../adipls_text_outputs}/$c\" && cp \"${SCRATCH_DIR}/plain1/$c/$f\" \"${OUT_DIR:-../adipls_text_outputs}/$c/\"; done; done",
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do for f in ttt.adipls.ssm fort.15; do mkdir -p \"${OUT_DIR:-../adipls_text_outputs}/$c\" && cp \"${SCRATCH_DIR}/plain1/$c/$f\" \"${OUT_DIR:-../adipls_text_outputs}/$c/\"; done; done",
 ]
 outputs = [
   "benchmarks/fortran_mesa/adipls_text_outputs/astero_adipls/ttt.adipls.prt",

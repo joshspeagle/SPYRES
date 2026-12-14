@@ -187,7 +187,8 @@ pub use hydro::vars::{
     update_sig_from_d_mix,
 };
 pub use init::job_init::{
-    init_model_from_zams_seed, init_or_update_model_from_bundle,
+    init_model_from_restart_photo, init_model_from_zams_seed,
+    init_or_update_model_from_bundle,
 };
 pub use init::pre_ms::{build_pre_ms_model, build_pre_ms_model_with_configs};
 pub use init::relax::{
@@ -209,9 +210,10 @@ pub use inlist::parser::{InlistBundle, InlistLoadOptions, SectionControls};
 pub use inlist::runner::{
     run_inlist_stage, run_inlist_stage_with_logs, run_test_suite_case,
     run_test_suite_case_with_extras, run_test_suite_case_with_logs,
-    run_test_suite_case_with_options, verify_photo_restart_parity,
-    CaseRunReport, DefaultStarExtras, ExtrasDirective, RspBuildOutcome,
-    StageCounters, StageRunReport, StarExtras, StarLogsOptions,
+    run_test_suite_case_with_options, run_test_suite_photo_restart_with_extras,
+    verify_photo_restart_parity, CaseRunReport, DefaultStarExtras,
+    ExtrasDirective, RspBuildOutcome, StageCounters, StageRunReport,
+    StarExtras, StarLogsOptions, StarPhotoRestartReport,
 };
 pub use io::history::{
     default_star_history_specs, evaluate_star_history_row,

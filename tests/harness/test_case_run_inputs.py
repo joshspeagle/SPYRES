@@ -266,3 +266,12 @@ def test_plan_determinism_budgets_two_runs_per_repeat() -> None:
 def test_plan_rejects_bad_repeat(over: dict[str, str]) -> None:
     with pytest.raises(cri.InputError):
         cri.plan(_env(**over), REPO_ROOT)
+
+
+def test_plan_photo_restart_check_harness_only() -> None:
+    out_on = cri.plan(_env(PHOTO_RESTART_CHECK="true"), REPO_ROOT)
+    assert out_on["photo_restart_check"] == "true"
+    out_off = cri.plan(_env(PHOTO_RESTART_CHECK="false"), REPO_ROOT)
+    assert out_off["photo_restart_check"] == "false"
+    with pytest.raises(cri.InputError, match="harness"):
+        cri.plan(_env(MODE="trace", PHOTO_RESTART_CHECK="true"), REPO_ROOT)

@@ -30,6 +30,11 @@ import time
 from collections.abc import Sequence
 from typing import Any
 
+_SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+if str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
+import _release_config  # noqa: E402
+
 # Ordered shortest/medium cases first (14 cases), heaviest two last.
 GAP_CASES: tuple[tuple[str, str, str], ...] = (
     ("star", "irradiated_planet", "stage_logs"),
@@ -280,6 +285,7 @@ def _select_cases(filter_arg: str) -> list[tuple[str, str, str]]:
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point for capturing and row-verifying the 16 gap cases."""
     parser = argparse.ArgumentParser(description=__doc__)
+    _release_config.add_release_args(parser)
     parser.add_argument(
         "--out-root",
         type=pathlib.Path,
@@ -294,12 +300,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--mesa-dir",
         type=pathlib.Path,
-        default=pathlib.Path.home() / "mesa-26.04.1",
+        default=None,
+        help="Built MESA checkout directory (default: $MESA_DIR or config).",
     )
     parser.add_argument(
         "--ground-truth-root",
         type=pathlib.Path,
-        default=pathlib.Path.home() / "mesa-ground-truth-26.4.1",
+        default=None,
+        help="Ground-truth root directory (default: $MESA_GROUND_TRUTH_ROOT).",
     )
     parser.add_argument(
         "--repo-root",
@@ -314,12 +322,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Keep build objects and profile files instead of pruning.",
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
+    cfg = _release_config.config_from_args(args)
 
     repo_root = args.repo_root.resolve()
     out_root = args.out_root.resolve()
     v3_runs_root = args.v3_runs_root.resolve()
-    mesa_dir = args.mesa_dir.resolve()
-    gt_root = args.ground_truth_root.resolve()
+    mesa_dir = (
+        args.mesa_dir.resolve()
+        if args.mesa_dir is not None
+        else _release_config.default_mesa_dir(cfg).resolve()
+    )
+    gt_root = (
+        args.ground_truth_root.resolve()
+        if args.ground_truth_root is not None
+        else _release_config.default_ground_truth_root(cfg).resolve()
+    )
     runner = (
         repo_root / "scripts" / "mesa_reference" / "run_mesa_case_26_4_1.sh"
     )

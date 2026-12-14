@@ -11,17 +11,25 @@ include $(MESA_DIR)/utils/makefile_header
 
 GYRE_BUILD ?= $(MESA_DIR)/gyre/gyre/build
 OUT_DIR ?= .
+BUILD_DIR ?= $(OUT_DIR)
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 GYRE_FFLAGS = -std=f2018 -finit-real=snan -fmax-errors=25 -fPIC \
    -ffpe-trap=invalid,overflow,zero -O2 -fno-backtrace -fopenmp -ffp-contract=off
-VECTORS = ../../../crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv
+ifeq ($(abspath $(OUT_DIR)),$(abspath .))
+VECTORS ?= ../../../crates/spyres-gyre/tests/data/mesa_$(RELEASE_SLUG)_gyre_g1_vectors.tsv
+else
+VECTORS ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_gyre_g1_vectors.tsv
+endif
 
-$(OUT_DIR)/gen_gyre_g1_vectors : gen_gyre_g1_vectors.f90
-	gfortran $(GYRE_FFLAGS) -I$(GYRE_BUILD) -I$(MESA_DIR)/include -J$(OUT_DIR) \
+$(BUILD_DIR)/gen_gyre_g1_vectors : gen_gyre_g1_vectors.f90
+	mkdir -p "$(BUILD_DIR)"
+	gfortran $(GYRE_FFLAGS) -I$(GYRE_BUILD) -I$(MESA_DIR)/include -J$(BUILD_DIR) \
 	   -o $@ $< $(GYRE_BUILD)/libgyre.a \
 	   -L$(MESA_LIB_DIR) $(LOAD_MESA_NUMERICS) $(LD_FLAGS)
 
-generate : $(OUT_DIR)/gen_gyre_g1_vectors
-	python3 stamp_header.py --flags "$(GYRE_FFLAGS)" --out $(VECTORS) \
-	   -- $(OUT_DIR)/gen_gyre_g1_vectors
+generate : $(BUILD_DIR)/gen_gyre_g1_vectors
+	mkdir -p "$(BUILD_DIR)" "$(dir $(abspath $(VECTORS)))"
+	python3 stamp_header.py --flags "$(GYRE_FFLAGS)" --out "$(abspath $(VECTORS))" \
+	   -- $(BUILD_DIR)/gen_gyre_g1_vectors
 
 .PHONY: generate
