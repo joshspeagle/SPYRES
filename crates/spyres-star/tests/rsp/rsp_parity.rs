@@ -978,10 +978,27 @@ fn verify_map_data_output(map_text: &str) {
     assert!(saw_nonzero_uq, "expected non-zero rsp_Uq in map.data");
 }
 
+fn run_rsp_case_pinned(
+    cache_dir: &Path,
+    case_dir: &Path,
+    max_steps: Option<usize>,
+    logs_opts: spyres_star::StarLogsOptions<'_>,
+) -> spyres_star::CaseRunReport {
+    spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        cache_dir,
+        || {
+            spyres_star::run_test_suite_case_with_logs(
+                case_dir, false, max_steps, false, logs_opts,
+            )
+        },
+    )
+    .expect("run map case")
+}
+
 #[test]
 fn test_rsp_write_map_emits_pm3d_map_and_rotates_history_file() {
     use spyres_star::io::log_reader::read_mesa_log_file;
-    use spyres_star::{run_test_suite_case_with_logs, StarLogsOptions};
+    use spyres_star::StarLogsOptions;
 
     let tmp = RspTempDir::new("map_rotate");
     let case_dir = tmp.root.join("case");
@@ -1046,18 +1063,16 @@ fn test_rsp_write_map_emits_pm3d_map_and_rotates_history_file() {
     .expect("write inlist");
 
     let logs_opts = StarLogsOptions::from_target(&out_dir, true, true, false);
-    let rep = run_test_suite_case_with_logs(
+    // The RSP set-up of the load takes `rsp_dt` from the saved `dt_next`
+    // (18.2 s) before `set_initial_dt` changes `dt_next`
+    // (`star/private/rsp.f90:265-269`, `run_star_support.f90:459-463`):
+    // two periods take 991 steps; the cap is 1.5 times that.
+    let rep = run_rsp_case_pinned(
+        &tmp.root.join("rates_cache"),
         &case_dir,
-        false,
-        // The RSP set-up of the load takes `rsp_dt` from the saved
-        // `dt_next` (18.2 s) before `set_initial_dt` changes `dt_next`
-        // (`star/private/rsp.f90:265-269`, `run_star_support.f90:459-463`):
-        // two periods take 991 steps; the cap is 1.5 times that.
         Some(1500),
-        false,
         logs_opts,
-    )
-    .expect("run map case");
+    );
     assert_eq!(rep.termination_code, "reached max number of periods");
 
     let hist_tbl = read_mesa_log_file(&out_dir.join("LOGS/history.data"))

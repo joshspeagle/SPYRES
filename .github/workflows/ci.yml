@@ -85,6 +85,7 @@ jobs:
       - name: Run Cargo Clippy and rustdoc
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
+          cargo check -p spyres-star --features replay-tap --all-targets
           RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --exclude spyres-py
 
   # The Rust tests run as seven shards. `star`, `astero` and `binary` are
@@ -138,7 +139,10 @@ jobs:
           rust-cache-key: ci-tests-${{ matrix.package || 'rest' }}
 
       - name: Run Safe Rust unit, integration, and doc tests (${{ matrix.shard }})
+        env:
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-rust
         run: |
+          mkdir -p "$SPYRES_RATES_CACHE"
           if [ -n "${{ matrix.package }}" ]; then
             python3 scripts/ci/cargo_test_shard.py --package "${{ matrix.package }}" --index "${{ matrix.index }}" --total 2
           else
@@ -188,7 +192,10 @@ jobs:
           cache-jax: "true"
 
       - name: Run Python, PyO3, and JAX parity tests (shard ${{ matrix.shard }}/6)
+        env:
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-py
         run: |
+          mkdir -p "$SPYRES_RATES_CACHE"
           pytest $(python scripts/ci/pytest_shard.py --index ${{ matrix.shard }} --total 6) -v --durations=15
 
   python-jax:
@@ -256,9 +263,9 @@ jobs:
 
       - name: Run Ruff formatter, linter, and Mypy strict type checker
         run: |
-          ruff format --check --line-length 80 src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
-          ruff check src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
-          mypy --strict src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
+          ruff format --check --line-length 80 src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
+          ruff check src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
+          mypy --strict src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
 
       - name: Verify bijective known-gaps, Level-2 module hex, and T0 window manifest gates
         run: |
@@ -309,7 +316,10 @@ jobs:
           path: ${{ runner.temp }}/audit-renders/
 
       - name: Build diagnostic figures, MkDocs site, and verify snippets
+        env:
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-docs
         run: |
+          mkdir -p "$SPYRES_RATES_CACHE"
           python scripts/docs/figures/build_docs_figures.py
           mkdocs build --strict --site-dir site
           pytest tests/dashboard_docs/test_docs_brand.py tests/dashboard_docs/test_docs_snippets.py tests/dashboard_docs/test_mesa_paper_figures.py tests/dashboard_docs/test_dashboard.py -v
@@ -473,7 +483,10 @@ jobs:
           fi
 
       - name: Compute strict vector and 1-vs-4-thread evolution SHA-256 digests
+        env:
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-det
         run: |
+          mkdir -p "$SPYRES_RATES_CACHE"
           OUT_JSON="${{ runner.temp }}/strict_${{ runner.os }}_${{ runner.arch }}.json"
           python scripts/check_strict_determinism.py --json-out "$OUT_JSON"
 

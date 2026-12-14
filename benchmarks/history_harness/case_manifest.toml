@@ -22,6 +22,13 @@
 # ceiling (GB) of a case that needs more than a run's --max-rss-gb; under
 # --case-rss-ceilings (CI runners) such a case runs with its own ceiling and
 # with no other case at the same time, and otherwise at the run's ceiling.
+#
+# `reference_rates_cache` (`"warm"` or `"cold"`, `#1656`) records the
+# rate-table cache state that MESA 26.4.1 started from when producing the
+# stored reference history (all 106 reference captures ran with MESA's shared
+# warm cache populated, so `"warm"` is the suite default). The harness runs
+# each case in an isolated scoped `SPYRES_RATES_CACHE` directory matching that
+# declared state.
 
 [metadata]
 mesa_release = "26.4.1"
@@ -31,6 +38,7 @@ zenodo_record = "19722306"
 independent_var = "star_age"
 uses_library_extras = false
 extras_factory = "tests.case_extras:resolve_case_extras"
+reference_rates_cache = "warm"
 
 [defaults.star.final_tolerances]
 rel_star_age = 0.001
@@ -52,6 +60,7 @@ rel_num_zones = 0.02
 independent_var = "age"
 uses_library_extras = false
 extras_factory = "tests.case_extras:resolve_case_extras"
+reference_rates_cache = "warm"
 
 [defaults.binary.final_tolerances]
 rel_age = 0.001
@@ -67,6 +76,7 @@ star_2_mass = 0.002
 independent_var = "star_age"
 uses_library_extras = false
 extras_factory = "tests.case_extras:resolve_case_extras"
+reference_rates_cache = "warm"
 
 [defaults.astero.final_tolerances]
 rel_star_age = 0.001

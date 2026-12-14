@@ -168,7 +168,10 @@ def _run_strict_evolution(
     with tempfile.TemporaryDirectory(
         prefix=f"spyres_det_{suite}_{threads}t_"
     ) as tmp:
-        out_dir = pathlib.Path(tmp) / "run"
+        tmp_path = pathlib.Path(tmp)
+        out_dir = tmp_path / "run"
+        cache_dir = tmp_path / "rates_cache"
+        cache_dir.mkdir()
         env = dict(os.environ)
         t_str = str(threads)
         env["RAYON_NUM_THREADS"] = t_str
@@ -177,6 +180,7 @@ def _run_strict_evolution(
         env["MKL_NUM_THREADS"] = t_str
         env["VECLIB_MAXIMUM_THREADS"] = t_str
         env["SPYRES_NUMERICS_MODE"] = "strict"
+        env["SPYRES_RATES_CACHE"] = str(cache_dir)
         cmd = _build_trace_command(suite, case, out_dir, max_steps)
         proc = subprocess.run(
             cmd,

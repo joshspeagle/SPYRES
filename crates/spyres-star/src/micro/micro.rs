@@ -589,24 +589,37 @@ fn get_or_load_net_with_canonical_dir(
     Ok(info)
 }
 
-/// Returns a cached [`Arc<NetGeneralInfo>`] matching `model.job.net_name`,
-/// `model.species`, and `model.controls` / `model.job` rate settings.
+/// Resolves `net_name` in `rates_run` (`net_definition`) using the rate,
+/// screening, and local-table controls in `controls` and `job`.
+///
+/// Matches `starlib_init`'s one-time `rates_cache_suffix` capture
+/// (`star/public/star_lib.f90:154-171`, `star/private/star_private_def.f90:442`)
+/// and `net_tables` (`star/private/net.f90:708-766`), including wiring
+/// `rates_other_rate_get` immediately before `net_setup_tables` (`:754-762`).
 ///
 /// # Errors
-/// Returns [`StarError::MicrophysicsError`] if `model.job.net_name` cannot be
-/// loaded or if `net_info.num_isos != model.species`.
-pub fn resolve_model_net(
-    model: &StarModel,
+/// Returns [`StarError::MicrophysicsError`] if `rates_run` cannot be updated or
+/// the network / tables fail to load.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_net_parts(
+    net_name: &str,
+    search_dir: Option<&Path>,
+    controls: &crate::controls::StarControls,
+    job: &crate::controls::StarJobControls,
+    other_rate_get: Option<Arc<dyn spyres_rates::OtherRateGet>>,
+    rates_run: &spyres_net::RatesRun,
+    net_definition: u64,
 ) -> Result<Arc<NetGeneralInfo>, StarError> {
-    let c = &model.controls;
-    let j = &model.job;
+    rates_run
+        .set_cache_suffix_once(&job.rate_cache_suffix)
+        .map_err(|e| StarError::MicrophysicsError(e.to_string()))?;
     // `star/private/net.f90:735` -> `rates/public/rates_lib.f90:135-150`:
     // every slot with non-empty `(reaction_for_special_factor(i),
     // filename_of_special_rate(i))` overrides that reaction's raw rate table.
-    let special_rate_files: Vec<(String, String)> = j
+    let special_rate_files: Vec<(String, String)> = job
         .reaction_for_special_factor
         .iter()
-        .zip(&j.filename_of_special_rate)
+        .zip(&job.filename_of_special_rate)
         .filter_map(|(rxn, fname)| {
             let r = rxn.trim();
             let f = fname.trim();
@@ -617,35 +630,79 @@ pub fn resolve_model_net(
             }
         })
         .collect();
-    let active_dir = active_net_search_dir();
+    let canonical_dir = search_dir
+        .map(canonical_dir_path)
+        .or_else(active_net_search_dir);
     let local_tables =
-        find_local_rate_tables(&j.rate_tables_dir, active_dir.as_deref());
+        find_local_rate_tables(&job.rate_tables_dir, canonical_dir.as_deref());
     // `net_tables` points `rates_other_rate_get` at this star's hook, or at
     // nothing, just before `net_setup_tables` builds the rate tables
     // (`star/private/net.f90:754-762`); a definition already built keeps its
     // tables.
-    model
-        .rates_run
-        .set_other_rate_get(crate::micro::other_hooks::other_rate_get_for(
-            model,
-        ))
+    rates_run
+        .set_other_rate_get(other_rate_get)
         .map_err(|e| StarError::MicrophysicsError(e.to_string()))?;
-    let net_info = get_or_load_net_with_canonical_dir(
-        &j.net_name,
-        active_dir.as_deref(),
-        c.fe56ec_fake_factor,
-        c.min_t_for_fe56ec_fake_factor,
-        c.net_logtcut_lo,
-        c.net_logtcut_lim,
-        c.reaction_neuqs_factor,
-        j.use_3a_fl87,
-        j.use_suzuki_weak_rates,
-        c.output.max_safe_logt_for_rates,
+    get_or_load_net_with_canonical_dir(
+        net_name,
+        canonical_dir.as_deref(),
+        controls.fe56ec_fake_factor,
+        controls.min_t_for_fe56ec_fake_factor,
+        controls.net_logtcut_lo,
+        controls.net_logtcut_lim,
+        controls.reaction_neuqs_factor,
+        job.use_3a_fl87,
+        job.use_suzuki_weak_rates,
+        controls.output.max_safe_logt_for_rates,
         &special_rate_files,
-        SpecialWeakSpec::from_job(j).as_ref(),
+        SpecialWeakSpec::from_job(job).as_ref(),
         local_tables.as_ref(),
-        Some((&model.rates_run, model.net_definition)),
-    )?;
+        Some((rates_run, net_definition)),
+    )
+}
+
+/// Records the `.net` search directory on `model.aux.net_search_dir` from
+/// `search_dir` or the active [`NetSearchDirGuard`].
+pub(crate) fn record_net_search_dir(
+    model: &mut StarModel,
+    search_dir: Option<&Path>,
+) {
+    model.aux.net_search_dir = search_dir
+        .map(canonical_dir_path)
+        .or_else(active_net_search_dir);
+}
+
+/// Resolves `net_name` for `model` using `model.rates_run` and
+/// `model.net_definition`, preferring `search_dir`, then
+/// `model.aux.net_search_dir`, then the scoped case directory.
+///
+/// # Errors
+/// Propagates [`resolve_net_parts`] errors.
+pub(crate) fn resolve_net_with_dir(
+    model: &StarModel,
+    net_name: &str,
+    search_dir: Option<&Path>,
+) -> Result<Arc<NetGeneralInfo>, StarError> {
+    resolve_net_parts(
+        net_name,
+        search_dir.or(model.aux.net_search_dir.as_deref()),
+        &model.controls,
+        &model.job,
+        crate::micro::other_hooks::other_rate_get_for(model),
+        &model.rates_run,
+        model.net_definition,
+    )
+}
+
+/// Returns a cached [`Arc<NetGeneralInfo>`] matching `model.job.net_name`,
+/// `model.species`, and `model.controls` / `model.job` rate settings.
+///
+/// # Errors
+/// Returns [`StarError::MicrophysicsError`] if `model.job.net_name` cannot be
+/// loaded or if `net_info.num_isos != model.species`.
+pub fn resolve_model_net(
+    model: &StarModel,
+) -> Result<Arc<NetGeneralInfo>, StarError> {
+    let net_info = resolve_net_with_dir(model, &model.job.net_name, None)?;
     if net_info.num_isos != model.species {
         return Err(StarError::MicrophysicsError(format!(
             "network '{}' has {} species, expected model.species={}",
@@ -869,15 +926,18 @@ pub fn set_net(
     }
     // A new definition of the star's net (`star/private/net.f90:589-691`).
     model.net_definition = crate::micro::rates_run::next_net_definition();
+    record_net_search_dir(model, search_dir);
     let report_ierr = model.controls.output.report_ierr;
-    let net_info = get_or_load_net(&trimmed, search_dir).inspect_err(|_| {
-        // `read_net_file` failing inside `net_tables` (`:715-719`), then
-        // `set_net`'s report (`:619-622`).
-        if report_ierr {
-            println!(" failed in read_net_file {trimmed}");
-        }
-        println!(" set_net failed in net_tables");
-    })?;
+    let net_info = resolve_net_with_dir(model, &trimmed, search_dir)
+        .inspect_err(|_| {
+            // `read_net_file` / `net_setup_tables` failing inside
+            // `net_tables` (`star/private/net.f90:715-764`), then
+            // `set_net`'s report (`:619-622`).
+            if report_ierr {
+                println!(" failed in read_net_file {trimmed}");
+            }
+            println!(" set_net failed in net_tables");
+        })?;
     let new_chem_id = net_info.chem_id.clone();
     let new_species = new_chem_id.len();
     let nz = model.nz;

@@ -83,10 +83,10 @@ class TraceRunOutcome:
         numerics_mode: Arithmetic mode used for the run (``"strict"`` or
             ``"fast"``). Only ``"strict"`` runs can qualify as ``pass``.
         rates_cache_state: The rate-table cache state the judged run
-            started from (``#1656``): ``"warm"``, ``"warm after pre-warm,
-            N created"`` (with ``"; M created by the run, judged on 1
-            repeat"`` when the pre-warm missed a net), or ``"cold"``;
-            empty when unknown.
+            started from in its scoped ``SPYRES_RATES_CACHE`` directory
+            (``#1656``): ``"warm"`` or ``"warm after pre-warm, N created"``
+            (with ``"; M created at runtime"`` when evolution added tables), or
+            ``"cold"`` (with ``"; M created at runtime"``); empty when unknown.
     """
 
     suite: str

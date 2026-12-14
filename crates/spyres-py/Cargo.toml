@@ -16,6 +16,7 @@ doctest = false
 [features]
 default = []
 bench = ["dep:spyres-bench"]
+replay-tap = ["spyres-star/replay-tap"]
 
 [dependencies]
 spyres-adipls = { path = "../spyres-adipls" }

@@ -18,6 +18,7 @@
 //! `rates/private/rates_support.f90:182-514` decides which tables a
 //! definition creates; [`RateTableCache`] says where it lives.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,6 +28,21 @@ use spyres_rates::{OtherRateGet, RatesCatalog};
 
 use crate::approx21::Approx21Indices;
 use crate::types::NetError;
+
+thread_local! {
+    static CACHE_OVERRIDE: RefCell<Vec<RateTableCache>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+struct CacheOverrideGuard;
+
+impl Drop for CacheOverrideGuard {
+    fn drop(&mut self) {
+        CACHE_OVERRIDE.with(|stack| {
+            let _ = stack.borrow_mut().pop();
+        });
+    }
+}
 
 /// Shared `approx21` positions: the module globals of
 /// `net/private/net_approx21.f90:38-140`.
@@ -166,17 +182,29 @@ impl RatesRun {
     /// With runtime caches disabled (`SPYRES_DISABLE_RUNTIME_CACHE`) the
     /// default is `off`.
     ///
+    /// When [`Self::with_cache_override`] is active on the current thread,
+    /// its explicit [`RateTableCache`] takes precedence over the environment
+    /// and persisted cache directory.
+    ///
     /// # Errors
     /// The cache directory cannot be created.
     pub fn from_env() -> Result<Self, NetError> {
-        let var = std::env::var("SPYRES_RATES_CACHE").unwrap_or_default();
-        let cache = match var.trim() {
-            "off" => return Ok(Self::uncached()),
-            "" => match Self::persisted_cache_dir() {
-                Some(d) => d,
-                None => return Ok(Self::uncached()),
-            },
-            dir => PathBuf::from(dir),
+        let override_cache =
+            CACHE_OVERRIDE.with(|stack| stack.borrow().last().cloned());
+        let cache = match override_cache {
+            Some(RateTableCache::Off) => return Ok(Self::uncached()),
+            Some(RateTableCache::Dir(d)) => d,
+            None => {
+                let var = std::env::var("SPYRES_RATES_CACHE").unwrap_or_default();
+                match var.trim() {
+                    "off" => return Ok(Self::uncached()),
+                    "" => match Self::persisted_cache_dir() {
+                        Some(d) => d,
+                        None => return Ok(Self::uncached()),
+                    },
+                    dir => PathBuf::from(dir),
+                }
+            }
         };
         std::fs::create_dir_all(&cache).map_err(|e| {
             NetError::IntegrationError(format!(
@@ -185,6 +213,18 @@ impl RatesRun {
             ))
         })?;
         Ok(Self::new(RateTableCache::Dir(cache)))
+    }
+
+    /// Evaluates `f` on the current thread while forcing
+    /// [`Self::from_env`] to use `cache` instead of reading
+    /// `SPYRES_RATES_CACHE` or the user's persisted cache directory (#1656).
+    pub fn with_cache_override<R>(
+        cache: RateTableCache,
+        f: impl FnOnce() -> R,
+    ) -> R {
+        CACHE_OVERRIDE.with(|stack| stack.borrow_mut().push(cache));
+        let _guard = CacheOverrideGuard;
+        f()
     }
 
     /// A new run with `rates_use_cache = .false.`.

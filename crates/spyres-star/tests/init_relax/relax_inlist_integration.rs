@@ -201,8 +201,11 @@ do_one inlist_stage2 final.mod
     )
     .expect("write rn");
 
-    let rep = run_test_suite_case(&tmp_dir, true, Some(10), true)
-        .expect("run 2-stage case");
+    let rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        tmp_dir.join(".test_rates_cache"),
+        || run_test_suite_case(&tmp_dir, true, Some(10), true),
+    )
+    .expect("run 2-stage case");
     assert_eq!(rep.stages.len(), 2);
     assert_eq!(rep.stages[0].termination_code, "max_model_number");
     assert_eq!(rep.stages[1].termination_code, "max_model_number");

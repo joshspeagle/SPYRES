@@ -65,3 +65,9 @@ impl fmt::Display for GoldenError {
 }
 
 impl std::error::Error for GoldenError {}
+
+impl From<spyres_utils::FortranFloatError> for GoldenError {
+    fn from(err: spyres_utils::FortranFloatError) -> Self {
+        Self::InvalidFloatToken { token: err.token }
+    }
+}

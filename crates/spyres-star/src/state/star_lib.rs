@@ -33,10 +33,27 @@ pub fn star_new_model_for_build(
     mut job: StarJobControls,
     search_dir: Option<&Path>,
 ) -> Result<StarModel, StarError> {
-    // `star_set_net` sets `s% net_name` (`star/public/star_lib.f90:309`).
-    let net = crate::micro::micro::get_or_load_net(net_name, search_dir)?;
+    // `star_set_net` sets `s% net_name` (`star/public/star_lib.f90:309`) and
+    // calls `set_net` (`:310`), which loads the net in the active run and sets
+    // `rate_factors` twice (`star/private/net.f90:670, 729`).
     job.net_name = net_name.to_string();
+    let rates_run = crate::micro::rates_run::current_rates_run();
+    let net_definition = crate::micro::rates_run::star_net_definition();
+    let net = crate::micro::micro::resolve_net_parts(
+        net_name,
+        search_dir,
+        &controls,
+        &job,
+        None,
+        &rates_run,
+        net_definition,
+    )?;
     let mut model = StarModel::new(nz, net.chem_id.clone(), job, controls);
+    model.rates_run = rates_run;
+    model.net_definition = net_definition;
+    crate::micro::micro::record_net_search_dir(&mut model, search_dir);
+    crate::micro::net::set_rate_factors(&mut model, &net)?;
+    crate::micro::net::set_rate_factors(&mut model, &net)?;
     // `set_starting_star_data` (`star/private/init.f90:486, 541-542, 554-560,
     // 676, 686, 770-771`).
     model.model_number = 0;
@@ -381,8 +398,10 @@ pub fn star_get_kap(
 {
     // `kap_get` recomputes X, Z, zbar and the CNO and Ne fractions from `xa`
     // (`kap/public/kap_lib.f90:207-226`).
-    let chem =
-        crate::rsp::eos_kap::RspChemCache::from_xa(&model.chem_id, xa.to_vec())?;
+    let chem = crate::rsp::eos_kap::RspChemCache::from_xa(
+        &model.chem_id,
+        xa.to_vec(),
+    )?;
     let out = crate::hydro::brunt_surf::get_kap_point(
         model, k, zbar, xa, &chem, log_rho, log_t, lnfree_e, eta,
     )?;
@@ -442,7 +461,10 @@ pub fn star_mlt_results(
     mlt_option: spyres_turb::MltOption,
     inp: &crate::hydro::vars::GetResultsIn,
     xh1: f64,
-) -> Result<spyres_turb::TurbOutput<crate::state::star_ad::StarAdOrder1>, StarError> {
+) -> Result<
+    spyres_turb::TurbOutput<crate::state::star_ad::StarAdOrder1>,
+    StarError,
+> {
     use crate::state::star_ad::{StarAdExt, StarAdOrder1};
     let mut args = *inp;
     args.face = crate::hydro::vars::GetResultsFace::Given {

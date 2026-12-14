@@ -94,6 +94,13 @@ pub fn photo_numerics_mode(
 /// Restores a complete [`StarModel`] (including serialized `controls` and
 /// `job`) from binary `.photo` checkpoint bytes without mutating stored `dq` bits.
 ///
+/// Runtime-scoped `#[serde(skip)]` fields (`rates_run`, `net_definition`,
+/// `aux.rate_factors`, and `aux.net_search_dir`) are omitted from portable
+/// `FMPHOTO2` bytes and reset to thread/default values on decode. Callers
+/// restarting a case-local `.net` file outside a `NetSearchDirGuard` must
+/// either enter one or call [`crate::micro::micro::set_net`] with the case
+/// directory (as `load_restart_photo` does).
+///
 /// # Errors
 /// Returns [`StarError::IoError`] if header validation fails, `numerics_mode`
 /// does not match the active backend mode, or binary decoding detects truncated
@@ -145,7 +152,8 @@ pub fn read_photo_bytes(
 /// `extras_controls` (`star/job/run_star_support.f90:430`) before
 /// `do_load1_star` reads the photo (`:459`), so the `set_vars` of the
 /// restart (`star/private/init.f90:899-911`) already calls them. The handles
-/// are not part of the photo.
+/// and `aux.net_search_dir` are not part of the photo (`#[serde(skip)]`),
+/// so deserializing resets `aux.net_search_dir` to `None`.
 ///
 /// # Errors
 /// As [`read_photo_bytes`], plus any error of the `RSP` restart setup.

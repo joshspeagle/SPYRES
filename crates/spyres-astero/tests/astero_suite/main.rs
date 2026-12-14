@@ -168,14 +168,23 @@ fn run_case_with_case_hooks(
     let mut hook = CaseSetParam {
         fast_from_file: case_name == "fast_from_file",
     };
-    run_astero_test_suite_case_with_case_hooks(
-        case_dir,
-        true,
-        max_steps,
-        true,
-        logs_opts,
-        InlistLoadOptions::default(),
-        Some(&mut hook),
+    let cache_dir = case_dir
+        .parent()
+        .unwrap_or(case_dir)
+        .join(".test_rates_cache");
+    spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        &cache_dir,
+        || {
+            run_astero_test_suite_case_with_case_hooks(
+                case_dir,
+                true,
+                max_steps,
+                true,
+                logs_opts,
+                InlistLoadOptions::default(),
+                Some(&mut hook),
+            )
+        },
     )
 }
 
@@ -239,8 +248,11 @@ fn test_offline_synthetic_mock_case_runs_two_steps_with_restart_parity() {
     )
     .expect("write inlist_astero_search_controls");
 
-    let rep = run_astero_test_suite_case(&tmp, true, Some(2), true)
-        .expect("synthetic mock case should succeed");
+    let rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        tmp_root.join("rates_cache"),
+        || run_astero_test_suite_case(&tmp, true, Some(2), true),
+    )
+    .expect("synthetic mock case should succeed");
     let _ = fs::remove_dir_all(&tmp_root);
     assert_eq!(rep.case_name, "example_astero");
     assert_eq!(rep.tier, 0);
@@ -562,11 +574,16 @@ fn test_all_eight_astero_cases_bounded_eight_steps_pass() {
     }
     // A search case without its `set_param` hook fails loudly instead of
     // running with parameters nobody applied.
-    let no_hook = run_astero_test_suite_case(
-        &cleaned_suite.join("fast_newuoa"),
-        true,
-        Some(8),
-        true,
+    let no_hook = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        tmp.root.join("rates_cache"),
+        || {
+            run_astero_test_suite_case(
+                &cleaned_suite.join("fast_newuoa"),
+                true,
+                Some(8),
+                true,
+            )
+        },
     )
     .expect_err("search case without set_param must fail");
     assert!(

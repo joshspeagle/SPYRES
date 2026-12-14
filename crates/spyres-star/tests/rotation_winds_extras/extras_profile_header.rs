@@ -327,20 +327,26 @@ fn test_run_test_suite_case_wires_profile_columns_and_headers() {
     let out_dir = TempTestDir::new("out");
     write_minimal_two_step_case(case_dir.path());
 
+    let cache_dir = TempTestDir::new("rates_cache");
     let mut extras = RecordingProfileHeaderExtras::default();
-    let rep = run_test_suite_case_with_extras(
-        case_dir.path(),
-        true,
-        Some(2),
-        false,
-        StarLogsOptions {
-            output_root: Some(out_dir.path()),
-            explicit_history_file: None,
-            history_interval_override: Some(1),
-            write_profiles_override: Some(true),
+    let rep = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        cache_dir.path(),
+        || {
+            run_test_suite_case_with_extras(
+                case_dir.path(),
+                true,
+                Some(2),
+                false,
+                StarLogsOptions {
+                    output_root: Some(out_dir.path()),
+                    explicit_history_file: None,
+                    history_interval_override: Some(1),
+                    write_profiles_override: Some(true),
+                },
+                InlistLoadOptions::default(),
+                &mut extras,
+            )
         },
-        InlistLoadOptions::default(),
-        &mut extras,
     )
     .expect("run two-step case with profile/header extras");
     assert_eq!(rep.total_steps, 2);
@@ -388,19 +394,24 @@ fn test_run_test_suite_case_wires_profile_columns_and_headers() {
         wrong_length: true,
         ..RecordingProfileHeaderExtras::default()
     };
-    let err = run_test_suite_case_with_extras(
-        case_dir.path(),
-        true,
-        Some(2),
-        false,
-        StarLogsOptions {
-            output_root: Some(bad_out.path()),
-            explicit_history_file: None,
-            history_interval_override: Some(1),
-            write_profiles_override: Some(true),
+    let err = spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        cache_dir.path(),
+        || {
+            run_test_suite_case_with_extras(
+                case_dir.path(),
+                true,
+                Some(2),
+                false,
+                StarLogsOptions {
+                    output_root: Some(bad_out.path()),
+                    explicit_history_file: None,
+                    history_interval_override: Some(1),
+                    write_profiles_override: Some(true),
+                },
+                InlistLoadOptions::default(),
+                &mut bad_extras,
+            )
         },
-        InlistLoadOptions::default(),
-        &mut bad_extras,
     )
     .expect_err("wrong extra profile column length must fail stage");
     assert!(matches!(err, StarError::InvalidInput(_)));
