@@ -14,6 +14,7 @@ Covers:
 from __future__ import annotations
 
 import math
+import struct
 import sys
 from collections.abc import Sequence
 from typing import Any, ClassVar
@@ -24,10 +25,51 @@ from tests.case_extras import _helpers
 _DBL_HUGE = sys.float_info.max
 
 
+def _unpack_photo_records(
+    context: str,
+    records: list[bytes],
+    fmt: str | None,
+) -> tuple[Any, ...]:
+    """Validate and unpack little-endian Fortran unformatted photo records.
+
+    Args:
+        context: Case/part label for error messages.
+        records: Raw record bodies from `other_photo_write`.
+        fmt: Little-endian `struct` format string, or `None` when zero records
+            are expected.
+
+    Returns:
+        Unpacked scalar tuple, or `()` when `fmt is None`.
+
+    Raises:
+        ValueError: If record count or record byte length does not match `fmt`.
+    """
+    if fmt is None:
+        if records:
+            raise ValueError(
+                f"{context}: expected 0 photo records, got {len(records)}"
+            )
+        return ()
+    if len(records) != 1:
+        raise ValueError(
+            f"{context}: expected 1 photo record, got {len(records)}"
+        )
+    rec = records[0]
+    expected_size = struct.calcsize(fmt)
+    if len(rec) != expected_size:
+        raise ValueError(
+            f"{context}: expected {expected_size}-byte photo record, "
+            f"got {len(rec)} bytes"
+        )
+    return struct.unpack(fmt, rec)
+
+
 class CepheidBlueLoopStarExtras:
     """Instability-strip 3rd-crossing detector from
     `star/test_suite/5M_cepheid_blue_loop/src/run_star_extras.f90:38-318`.
     """
+
+    supports_photo_xtra: ClassVar[bool] = True
 
     upstream_routines: ClassVar[dict[str, str]] = {
         "alloc_extra_info": "extra_iwork",
@@ -36,7 +78,7 @@ class CepheidBlueLoopStarExtras:
         "extras_startup": "extras_startup",
         "move_extra_info": "extras_finish_step",
         "store_extra_info": "extras_finish_step",
-        "unpack_extra_info": "restart",
+        "unpack_extra_info": "extras_startup",
     }
 
     def __init__(self) -> None:
@@ -63,16 +105,25 @@ class CepheidBlueLoopStarExtras:
             )
         return list(self._stored_iwork)
 
-    def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
-        """Reset crossing flags or fail loudly on photo restart (`:57-73`)."""
-        if restart:
-            raise NotImplementedError(
-                "5M_cepheid_blue_loop: extras_startup(restart=True) unpacks "
-                "s% extra_iwork (:71, 233-318), which requires photo "
-                "extra_iwork persistence in spyres-star (#150)"
+    def extras_startup(self, state: dict[str, Any], restart: bool) -> None:
+        """Reset crossing flags or unpack `s% extra_iwork` on restart
+        (`:57-73, 233-318`).
+        """
+        if not restart:
+            self._have_crossed_red_edge = False
+            self._have_crossed_blue_edge = False
+            self._stored_iwork = None
+            return
+        raw_iwork = state["extra_iwork"]
+        if len(raw_iwork) < 2:
+            raise ValueError(
+                "5M_cepheid_blue_loop: extras_startup(restart=True) requires "
+                f"at least 2 extra_iwork entries, got {len(raw_iwork)}"
             )
-        self._have_crossed_red_edge = False
-        self._have_crossed_blue_edge = False
+        iwork = [int(raw_iwork[0]), int(raw_iwork[1])]
+        self._have_crossed_red_edge = iwork[0] != 0
+        self._have_crossed_blue_edge = iwork[1] != 0
+        self._stored_iwork = list(iwork)
 
     def extras_check_model(self, state: dict[str, Any]) -> str:
         """Terminate on entering the 3rd blue-edge crossing (`:89-152`)."""
@@ -144,14 +195,30 @@ class CburnInwardStarExtras:
     upstream_routines: ClassVar[dict[str, str]] = {
         "data_for_extra_history_columns": "extra_history_columns",
         "extras_after_evolve": "extras_after_evolve",
-        "extras_controls": "restart",
+        "extras_controls": "other_photo_read",
         "extras_finish_step": "extras_finish_step",
-        "extras_photo_read": "restart",
+        "extras_photo_read": "other_photo_read",
         "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "has_ignited": "extras_finish_step",
         "how_many_extra_history_columns": "extra_history_columns",
     }
+
+    def other_photo_read(
+        self, state: dict[str, Any], records: list[bytes]
+    ) -> dict[str, Any] | None:
+        """Restore ignition and flame trackers in part 2 (`:257-271`)."""
+        part = int(state["x_integer_ctrl"][0])
+        if part == 2:
+            (
+                self._ign_mass,
+                self._ign_density,
+                self._ign_co_core_mass,
+                self._flame_mass,
+            ) = _unpack_photo_records("cburn_inward part 2", records, "<4d")
+        else:
+            _unpack_photo_records(f"cburn_inward part {part}", records, None)
+        return None
 
     def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
         """`extras_photo_write`: the ignition and flame values in part 2."""
@@ -175,22 +242,13 @@ class CburnInwardStarExtras:
         self._flame_mass = -1.0
         self.testhub_extras: dict[str, float] = {}
 
-    def extras_startup(self, state: dict[str, Any], restart: bool) -> None:
-        """Reset ignition trackers or require `other_photo_read` (`:62-77`,
-        `:257-271`).
-        """
+    def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
+        """Reset ignition trackers when not restarting (`:62-77`)."""
         if not restart:
             self._ign_mass = -1.0
             self._ign_density = -1.0
             self._ign_co_core_mass = -1.0
             self._flame_mass = -1.0
-            return
-        if int(state["x_integer_ctrl"][0]) == 2:
-            raise NotImplementedError(
-                "cburn_inward: extras_startup(restart=True) with "
-                "x_integer_ctrl(1)==2 requires other_photo_read in "
-                "spyres-star (#150)"
-            )
 
     def extras_finish_step(self, state: dict[str, Any]) -> str | dict[str, str]:
         """Track inward flame mass and stop at half `ign_mass` (`:181-226`)."""
@@ -275,7 +333,7 @@ class ConductiveFlameStarExtras:
         "extras_after_evolve": "extras_after_evolve",
         "extras_controls": "extras_controls",
         "extras_finish_step": "extras_finish_step",
-        "extras_photo_read": "restart",
+        "extras_photo_read": "other_photo_read",
         "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "flame_properties": "extras_finish_step",
@@ -305,13 +363,24 @@ class ConductiveFlameStarExtras:
             )
         ]
 
+    def other_photo_read(
+        self, _state: dict[str, Any], records: list[bytes]
+    ) -> dict[str, Any] | None:
+        """Restore pinned surface state and flame anchors (`:185-191`)."""
+        (
+            self.constant_ln_p,
+            self.constant_ln_t,
+            self._flame_r0,
+            self._flame_t0,
+        ) = _unpack_photo_records("conductive_flame", records, "<4d")
+        return None
+
     def extras_controls(self, _state: dict[str, Any]) -> None:
         """Register the hooks (`:201-238`). Upstream only sets procedure
         pointers here; `use_other_surface_PT` and
         `use_other_build_initial_model` come from the inlist
-        (`inlist_conductive_flame:63, 77`). `other_photo_write` (`:215`) is
-        `other_photo_write` below; `other_photo_read` (`:214`) runs only on a
-        restart, where `extras_startup` raises.
+        (`inlist_conductive_flame:63, 77`). `other_photo_write` (`:215`) and
+        `other_photo_read` (`:214`) handle photo state below.
         """
         return None
 
@@ -417,16 +486,10 @@ class ConductiveFlameStarExtras:
         }
 
     def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
-        """Reset flame anchors or require `other_photo_read` (`:244-257`,
-        `:185-191`).
-        """
-        if restart:
-            raise NotImplementedError(
-                "conductive_flame: extras_startup(restart=True) requires "
-                "other_photo_read in spyres-star (#150)"
-            )
-        self._flame_r0 = -1.0
-        self._flame_t0 = -1.0
+        """Reset flame anchors when not restarting (`:244-257`)."""
+        if not restart:
+            self._flame_r0 = -1.0
+            self._flame_t0 = -1.0
 
     def extra_history_columns(
         self, state: dict[str, Any]
@@ -525,9 +588,9 @@ class CarbonKhStarExtras:
     upstream_routines: ClassVar[dict[str, str]] = {
         "data_for_extra_history_columns": "extra_history_columns",
         "data_for_extra_profile_columns": "extra_profile_columns",
-        "extras_controls": "restart",
+        "extras_controls": "other_photo_read",
         "extras_finish_step": "extras_finish_step",
-        "extras_photo_read": "restart",
+        "extras_photo_read": "other_photo_read",
         "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "how_many_extra_history_columns": "extra_history_columns",
@@ -558,19 +621,29 @@ class CarbonKhStarExtras:
             )
         ]
 
+    def other_photo_read(
+        self, _state: dict[str, Any], records: list[bytes]
+    ) -> dict[str, Any] | None:
+        """Restore the six energy-error sums (`:40-47`)."""
+        (
+            self._e_res_err_step,
+            self._e_res_err_run,
+            self._e_eos_err_step,
+            self._e_eos_err_run,
+            self._e_eos_err_step_blend,
+            self._e_eos_err_run_blend,
+        ) = _unpack_photo_records("carbon_kh", records, "<6d")
+        return None
+
     def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
-        """Zero accumulators or require `other_photo_read` (`:82-102`)."""
-        if restart:
-            raise NotImplementedError(
-                "carbon_kh: extras_startup(restart=True) requires "
-                "other_photo_read in spyres-star (#150)"
-            )
-        self._e_res_err_step = 0.0
-        self._e_res_err_run = 0.0
-        self._e_eos_err_step = 0.0
-        self._e_eos_err_run = 0.0
-        self._e_eos_err_step_blend = 0.0
-        self._e_eos_err_run_blend = 0.0
+        """Zero accumulators when not restarting (`:82-102`)."""
+        if not restart:
+            self._e_res_err_step = 0.0
+            self._e_res_err_run = 0.0
+            self._e_eos_err_step = 0.0
+            self._e_eos_err_run = 0.0
+            self._e_eos_err_step_blend = 0.0
+            self._e_eos_err_run_blend = 0.0
 
     def extras_start_step(self, _state: dict[str, Any]) -> str:
         """Return `keep_going` (`extras_start_step = 0`, `:117-126`)."""
@@ -678,7 +751,7 @@ class PisnStarExtras:
         "extras_after_evolve": "extras_after_evolve",
         "extras_controls": "extras_controls",
         "extras_finish_step": "extras_finish_step",
-        "extras_photo_read": "restart",
+        "extras_photo_read": "other_photo_read",
         "extras_photo_write": "other_photo_write",
         "extras_start_step": "extras_start_step",
         "extras_startup": "extras_startup",
@@ -690,6 +763,19 @@ class PisnStarExtras:
         # no `pisn` inlist sets it.
         "remove_ejecta_one_cell_per_step": "inert",
     }
+
+    def other_photo_read(
+        self, state: dict[str, Any], records: list[bytes]
+    ) -> dict[str, Any] | None:
+        """Restore `gamma1_cntr_pulse_start` in part 7 (`:241-255`)."""
+        part = int(state["x_integer_ctrl"][0])
+        if part == 7:
+            (self._gamma1_cntr_pulse_start,) = _unpack_photo_records(
+                "pisn part 7", records, "<d"
+            )
+        else:
+            _unpack_photo_records(f"pisn part {part}", records, None)
+        return None
 
     def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
         """`extras_photo_write`: `gamma1_cntr_pulse_start` in part 7."""
@@ -720,18 +806,10 @@ class PisnStarExtras:
                 "implement (#153)"
             )
 
-    def extras_startup(self, state: dict[str, Any], restart: bool) -> None:
-        """Initialize `gamma1_cntr_pulse_start` or require `#150` in part 7
-        (`:80-94`, `:241-255`).
-        """
+    def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
+        """Reset `gamma1_cntr_pulse_start` when not restarting (`:80-94`)."""
         if not restart:
             self._gamma1_cntr_pulse_start = _DBL_HUGE
-            return
-        if int(state["x_integer_ctrl"][0]) == 7:
-            raise NotImplementedError(
-                "pisn: extras_startup(restart=True) with x_integer_ctrl(1)==7 "
-                "requires other_photo_read in spyres-star (#150)"
-            )
 
     def extra_history_columns(
         self, state: dict[str, Any]

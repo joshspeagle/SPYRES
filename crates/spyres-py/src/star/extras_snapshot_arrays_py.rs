@@ -14,8 +14,9 @@ use spyres_star::io::report::eval_shock_info;
 use spyres_star::{safe_log10, StarModel};
 
 use super::extras_snapshot_scalars_py::{
-    set_star_control_scalars, set_star_report_scalars, set_user_controls,
-    signed_log, surface_iso_frac, CATEGORY_3ALF, CATEGORY_CNO, CATEGORY_PP,
+    set_star_control_scalars, set_star_report_scalars,
+    set_star_report_scalars_with_options, set_user_controls, signed_log,
+    surface_iso_frac, CATEGORY_3ALF, CATEGORY_CNO, CATEGORY_PP,
 };
 use crate::star::star_py::PyStarModel;
 
@@ -340,6 +341,25 @@ pub(crate) fn build_star_snapshot<'py>(
     case_dir: &str,
     include_history: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
+    build_star_snapshot_impl(py, model, case_dir, include_history, false)
+}
+
+pub(crate) fn build_star_snapshot_for_photo_read<'py>(
+    py: Python<'py>,
+    model: &StarModel,
+    case_dir: &str,
+    include_history: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    build_star_snapshot_impl(py, model, case_dir, include_history, true)
+}
+
+fn build_star_snapshot_impl<'py>(
+    py: Python<'py>,
+    model: &StarModel,
+    case_dir: &str,
+    include_history: bool,
+    allow_empty_phot: bool,
+) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     let surface_l = model.surface_l_lsun();
     d.set_item("model_number", model.model_number)?;
@@ -411,7 +431,11 @@ pub(crate) fn build_star_snapshot<'py>(
         d.set_item("rsp_lc", PyList::new(py, &model.aux.rsp.lc_rsp)?)?;
     }
     if !model.controls.rsp_flag || include_history {
-        set_star_report_scalars(py, &d, model)?;
+        if allow_empty_phot {
+            set_star_report_scalars_with_options(py, &d, model, true)?;
+        } else {
+            set_star_report_scalars(py, &d, model)?;
+        }
         set_star_radial_arrays(py, &d, model)?;
     }
     if model.controls.use_other_wind && model.nz > 0 {

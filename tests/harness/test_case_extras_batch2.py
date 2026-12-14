@@ -598,8 +598,18 @@ def test_c13_pocket_part1_tracking() -> None:
     """`C13PocketStarExtras` tracks MS/CHeB and 1DUP in part 1."""
     h = star_extras.C13PocketStarExtras()
     h.extras_startup({"x_integer_ctrl": [3]}, True)
-    with pytest.raises(NotImplementedError, match="#231"):
-        h.extras_startup({"x_integer_ctrl": [2]}, True)
+    h.extras_startup({"x_integer_ctrl": [2]}, True)
+    h2 = star_extras.C13PocketStarExtras()
+    h2.mcore_at_tp = 0.55
+    h2.tp_count = 3
+    h2.in_lhe_peak = True
+    h2.tp_with_3dup = 2
+    recs = h2.other_photo_write({"x_integer_ctrl": [2]})
+    h3 = star_extras.C13PocketStarExtras()
+    assert h3.other_photo_read({"x_integer_ctrl": [2]}, recs) is None
+    h3.extras_startup({"x_integer_ctrl": [2]}, True)
+    assert h3.mcore_at_tp == pytest.approx(0.55)
+    assert (h3.tp_count, h3.in_lhe_peak, h3.tp_with_3dup) == (3, True, 2)
 
     h.extras_startup({"x_integer_ctrl": [1]}, False)
     s_p1 = {
@@ -701,8 +711,14 @@ def test_hb_2m_and_low_z_hooks() -> None:
     """`Hb2MStarExtras` and `LowZStarExtras` match upstream hooks."""
     hb = star_extras.Hb2MStarExtras()
     hb.extras_startup({"x_integer_ctrl": [1]}, True)
-    with pytest.raises(NotImplementedError, match="#231"):
-        hb.extras_startup({"x_integer_ctrl": [3]}, True)
+    hb.extras_startup({"x_integer_ctrl": [3]}, True)
+    hb2 = star_extras.Hb2MStarExtras()
+    hb2._mass_conv_core_y050 = 0.24
+    recs = hb2.other_photo_write({"x_integer_ctrl": [3]})
+    hb3 = star_extras.Hb2MStarExtras()
+    assert hb3.other_photo_read({"x_integer_ctrl": [3]}, recs) is None
+    hb3.extras_startup({"x_integer_ctrl": [3]}, True)
+    assert hb3._mass_conv_core_y050 == pytest.approx(0.24)
     hb.extras_startup({"x_integer_ctrl": [3]}, False)
     hb.extras_finish_step(
         {"x_integer_ctrl": [3], "center_he4": 0.48, "mass_conv_core": 0.19}

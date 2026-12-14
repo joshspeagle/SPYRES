@@ -109,8 +109,13 @@ def test_batch1_ported_cases_resolve_by_fortran_content_only(
 def test_cepheid_blue_loop_crossings_and_restart_guard() -> None:
     """`CepheidBlueLoopStarExtras` terminates on the 3rd blue-edge crossing."""
     h = star_extras.CepheidBlueLoopStarExtras()
-    with pytest.raises(NotImplementedError, match="#150"):
+    assert h.supports_photo_xtra is True
+    with pytest.raises(KeyError):
         h.extras_startup({}, restart=True)
+    with pytest.raises(ValueError, match="extra_iwork"):
+        h.extras_startup({"extra_iwork": [1]}, restart=True)
+    h.extras_startup({"extra_iwork": [1, 0, 7]}, restart=True)
+    assert h.extra_iwork({}) == [1, 0]
     h.extras_startup({}, restart=False)
     with pytest.raises(KeyError):
         h.extras_check_model({"x_ctrl": [0.0] * 10})
@@ -129,8 +134,18 @@ def test_cburn_inward_ignition_columns_and_halfway_stop() -> None:
     """`CburnInwardStarExtras` records ignition and stops at half `ign_mass`."""
     h = star_extras.CburnInwardStarExtras()
     h.extras_startup({"x_integer_ctrl": [1]}, restart=True)
-    with pytest.raises(NotImplementedError, match="#150"):
-        h.extras_startup({"x_integer_ctrl": [2]}, restart=True)
+    h.extras_startup({"x_integer_ctrl": [2]}, restart=True)
+    h2 = star_extras.CburnInwardStarExtras()
+    h2._ign_mass = 0.42
+    h2._ign_density = 1.2e6
+    h2._ign_co_core_mass = 1.05
+    h2._flame_mass = 0.28
+    recs = h2.other_photo_write({"x_integer_ctrl": [2]})
+    h3 = star_extras.CburnInwardStarExtras()
+    assert h3.other_photo_read({"x_integer_ctrl": [2]}, recs) is None
+    h3.extras_startup({"x_integer_ctrl": [2]}, restart=True)
+    assert (h3._ign_mass, h3._ign_density) == pytest.approx((0.42, 1.2e6))
+    assert (h3._ign_co_core_mass, h3._flame_mass) == pytest.approx((1.05, 0.28))
     h.extras_startup({}, restart=False)
 
     msun = constants.MSUN
@@ -164,12 +179,22 @@ def test_cburn_inward_ignition_columns_and_halfway_stop() -> None:
 
 def test_conductive_flame_missing_hooks_and_surface_pt() -> None:
     """`ConductiveFlameStarExtras` builds isothermal balls, serves
-    `other_surface_PT`, and guards the restart-only photo hooks.
+    `other_surface_PT`, and round-trips restart photo state.
     """
     h = star_extras.ConductiveFlameStarExtras()
     h.extras_controls({})  # registers hooks only; must not raise
-    with pytest.raises(NotImplementedError, match="#150"):
-        h.extras_startup({}, restart=True)
+    h2 = star_extras.ConductiveFlameStarExtras()
+    h2.constant_ln_p = 35.2
+    h2.constant_ln_t = 18.7
+    h2._flame_r0 = 1.0e8
+    h2._flame_t0 = 2.0e6
+    recs = h2.other_photo_write({})
+    h3 = star_extras.ConductiveFlameStarExtras()
+    assert h3.other_photo_read({}, recs) is None
+    h3.extras_startup({}, restart=True)
+    assert (h3.constant_ln_p, h3.constant_ln_t) == pytest.approx((35.2, 18.7))
+    assert (h3._flame_r0, h3._flame_t0) == pytest.approx((1.0e8, 2.0e6))
+    h.extras_startup({}, restart=True)
     assert h.other_surface_pt({}, False)["dlnP_dL"] == 0.0
 
     class _FakeBuildCtx:
@@ -286,8 +311,26 @@ def _sample_carbon_kh_state() -> dict[str, Any]:
 def test_carbon_kh_energy_accumulators_and_columns() -> None:
     """`CarbonKhStarExtras` accumulates blend and non-blend EOS residuals."""
     h = star_extras.CarbonKhStarExtras()
-    with pytest.raises(NotImplementedError, match="#150"):
-        h.extras_startup({}, restart=True)
+    h.extras_startup({}, restart=True)
+    h2 = star_extras.CarbonKhStarExtras()
+    h2._e_res_err_step = 1.1
+    h2._e_res_err_run = 2.2
+    h2._e_eos_err_step = 3.3
+    h2._e_eos_err_run = 4.4
+    h2._e_eos_err_step_blend = 5.5
+    h2._e_eos_err_run_blend = 6.6
+    recs = h2.other_photo_write({})
+    h3 = star_extras.CarbonKhStarExtras()
+    assert h3.other_photo_read({}, recs) is None
+    h3.extras_startup({}, restart=True)
+    assert (
+        h3._e_res_err_step,
+        h3._e_res_err_run,
+        h3._e_eos_err_step,
+        h3._e_eos_err_run,
+        h3._e_eos_err_step_blend,
+        h3._e_eos_err_run_blend,
+    ) == pytest.approx((1.1, 2.2, 3.3, 4.4, 5.5, 6.6))
     h.extras_startup({}, restart=False)
     assert h.extras_start_step({}) == "keep_going"
     snap = _sample_carbon_kh_state()
@@ -344,8 +387,14 @@ def test_pisn_remove_surface_guards_and_gamma1_pulse() -> None:
     with pytest.raises(NotImplementedError, match="#153"):
         pisn.other_remove_surface({"star_ejecta_mass": 0.2 * constants.MSUN})
     pisn.extras_startup({"x_integer_ctrl": [1]}, restart=True)
-    with pytest.raises(NotImplementedError, match="#150"):
-        pisn.extras_startup({"x_integer_ctrl": [7]}, restart=True)
+    pisn.extras_startup({"x_integer_ctrl": [7]}, restart=True)
+    pisn2 = star_extras.PisnStarExtras()
+    pisn2._gamma1_cntr_pulse_start = 1.31
+    recs = pisn2.other_photo_write({"x_integer_ctrl": [7]})
+    pisn3 = star_extras.PisnStarExtras()
+    assert pisn3.other_photo_read({"x_integer_ctrl": [7]}, recs) is None
+    pisn3.extras_startup({"x_integer_ctrl": [7]}, restart=True)
+    assert pisn3._gamma1_cntr_pulse_start == pytest.approx(1.31)
     pisn.extras_startup({}, restart=False)
     assert pisn.extras_start_step({}) == "keep_going"
 

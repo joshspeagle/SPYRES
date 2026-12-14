@@ -12,10 +12,50 @@ Covers:
 from __future__ import annotations
 
 import pathlib
+import struct
 from typing import Any, ClassVar
 
 from spyres import constants
 from tests.case_extras import _helpers
+
+
+def _unpack_photo_records(
+    context: str,
+    records: list[bytes],
+    fmt: str | None,
+) -> tuple[Any, ...]:
+    """Validate and unpack little-endian Fortran unformatted photo records.
+
+    Args:
+        context: Case/part label for error messages.
+        records: Raw record bodies from `other_photo_write`.
+        fmt: Little-endian `struct` format string, or `None` when zero records
+            are expected.
+
+    Returns:
+        Unpacked scalar tuple, or `()` when `fmt is None`.
+
+    Raises:
+        ValueError: If record count or record byte length does not match `fmt`.
+    """
+    if fmt is None:
+        if records:
+            raise ValueError(
+                f"{context}: expected 0 photo records, got {len(records)}"
+            )
+        return ()
+    if len(records) != 1:
+        raise ValueError(
+            f"{context}: expected 1 photo record, got {len(records)}"
+        )
+    rec = records[0]
+    expected_size = struct.calcsize(fmt)
+    if len(rec) != expected_size:
+        raise ValueError(
+            f"{context}: expected {expected_size}-byte photo record, "
+            f"got {len(rec)} bytes"
+        )
+    return struct.unpack(fmt, rec)
 
 
 class C13PocketStarExtras:
@@ -25,12 +65,54 @@ class C13PocketStarExtras:
 
     upstream_routines: ClassVar[dict[str, str]] = {
         "extras_after_evolve": "extras_after_evolve",
-        "extras_controls": "restart",
+        "extras_controls": "other_photo_read",
         "extras_finish_step": "extras_finish_step",
-        "extras_photo_read": "restart",
+        "extras_photo_read": "other_photo_read",
         "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
     }
+
+    def other_photo_read(
+        self, state: dict[str, Any], records: list[bytes]
+    ) -> dict[str, Any] | None:
+        """Restore stage trackers from `extras_photo_read` (`:44-65`)."""
+        part = int(state["x_integer_ctrl"][0])
+        if part == 1:
+            (
+                self.ms_t0,
+                self.cheb_t0,
+                self.ms_t1,
+                self.cheb_t1,
+                self.m_1dup,
+                self.mcore_tacheb,
+            ) = _unpack_photo_records("c13_pocket part 1", records, "<6d")
+        elif part == 2:
+            (
+                self.mcore_at_tp,
+                self.age_at_tp,
+                self.mcore_min_after_tp,
+                self.mcore_1tp,
+                self.age_1tp,
+                tp_count,
+                in_lhe_peak_raw,
+                self.mcore_2tp_with_3dup,
+                self.age_2tp_with_3dup,
+                tp_with_3dup,
+            ) = _unpack_photo_records("c13_pocket part 2", records, "<5d2i2di")
+            self.tp_count = int(tp_count)
+            self.in_lhe_peak = in_lhe_peak_raw != 0
+            self.tp_with_3dup = int(tp_with_3dup)
+        elif part == 4:
+            (
+                tp_count,
+                in_lhe_peak_raw,
+                self.initial_surface_c12,
+            ) = _unpack_photo_records("c13_pocket part 4", records, "<2id")
+            self.tp_count = int(tp_count)
+            self.in_lhe_peak = in_lhe_peak_raw != 0
+        else:
+            _unpack_photo_records(f"c13_pocket part {part}", records, None)
+        return None
 
     def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
         """`extras_photo_write` (`run_star_extras.f90`): one record chosen
@@ -91,17 +173,10 @@ class C13PocketStarExtras:
         self.within_tolerance: bool | None = None
 
     def extras_startup(self, state: dict[str, Any], restart: bool) -> None:
-        """Initialize stage trackers or require `other_photo_read` on restart
-        (`:44-65, 125-163`).
-        """
-        part = int(state["x_integer_ctrl"][0])
+        """Initialize stage trackers when not restarting (`:125-163`)."""
         if restart:
-            if part in (1, 2, 4):
-                raise NotImplementedError(
-                    f"c13_pocket: extras_startup(restart=True) in part {part} "
-                    "requires other_photo_read (:44-65) in spyres-star (#231)"
-                )
             return
+        part = int(state["x_integer_ctrl"][0])
         if part == 1:
             self.ms_t0 = 0.0
             self.ms_t1 = 0.0
@@ -321,14 +396,27 @@ class Hb2MStarExtras:
         "data_for_extra_history_columns": "extra_history_columns",
         "data_for_extra_profile_columns": "extra_profile_columns",
         "extras_after_evolve": "extras_after_evolve",
-        "extras_controls": "restart",
+        "extras_controls": "other_photo_read",
         "extras_finish_step": "extras_finish_step",
-        "extras_photo_read": "restart",
+        "extras_photo_read": "other_photo_read",
         "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "how_many_extra_history_columns": "extra_history_columns",
         "how_many_extra_profile_columns": "extra_profile_columns",
     }
+
+    def other_photo_read(
+        self, state: dict[str, Any], records: list[bytes]
+    ) -> dict[str, Any] | None:
+        """Restore `mass_conv_core_y050` in part 3 (`:39-53`)."""
+        part = int(state["x_integer_ctrl"][0])
+        if part == 3:
+            (self._mass_conv_core_y050,) = _unpack_photo_records(
+                "hb_2M part 3", records, "<d"
+            )
+        else:
+            _unpack_photo_records(f"hb_2M part {part}", records, None)
+        return None
 
     def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
         """`extras_photo_write`: `mass_conv_core_y050` in part 3 only."""
@@ -341,18 +429,10 @@ class Hb2MStarExtras:
         self.testhub_extras: dict[str, float] = {}
         self.within_tolerance: bool | None = None
 
-    def extras_startup(self, state: dict[str, Any], restart: bool) -> None:
-        """Initialize `mass_conv_core_y050` or require `other_photo_read` in
-        part 3 (`:39-53, 94-109`).
-        """
+    def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
+        """Initialize `mass_conv_core_y050` when not restarting (`:94-109`)."""
         if not restart:
             self._mass_conv_core_y050 = -1.0
-            return
-        if int(state["x_integer_ctrl"][0]) == 3:
-            raise NotImplementedError(
-                "hb_2M: extras_startup(restart=True) with x_integer_ctrl(1)==3 "
-                "requires other_photo_read (:39-53) in spyres-star (#231)"
-            )
 
     def extras_check_model(self, _state: dict[str, Any]) -> str:
         """Return `keep_going` (`:154-162`)."""
