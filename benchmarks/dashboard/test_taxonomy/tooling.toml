@@ -481,6 +481,13 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/unit/test_verify_generated.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Hermetic synthetic-repository invariants for scripts/data/verify_generated.py (generated Rust and non-Rust discovery, strict vs opt-out exit rules, glibc/SDK provenance, and MESA table, fixture, and audit verifiers) plus live-repo checks."
+
+[[tests]]
 path = "tests/harness/test_window_inlist.py"
 language = "python"
 module = "tooling"
