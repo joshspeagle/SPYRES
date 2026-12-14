@@ -216,6 +216,10 @@ pub fn restore_from_old(model: &mut StarModel) -> Result<(), StarError> {
     sh.power_nuc_burn = sh.power_nuc_burn_old;
     // `star/private/evolve_support.f90:166`.
     sh.total_angular_momentum = sh.total_angular_momentum_old;
+    // `star/private/evolve_support.f90:232-234`.
+    sh.ixtra = sh.ixtra_old;
+    sh.xtra = sh.xtra_old;
+    sh.lxtra = sh.lxtra_old;
     model.aux.total_energy = model.aux.step_hist.total_energy_old;
     model.aux.cumulative_energy_error =
         model.aux.step_hist.cumulative_energy_error_old;
@@ -553,6 +557,7 @@ fn star_evolve_step_part1_inner(
         max_years_for_timestep: model.controls.max_years_for_timestep,
         max_timestep: model.controls.ts_stop.max_timestep,
         accreted_material_j: model.controls.mix_wind.accreted_material_j,
+        time_step_yr: model.aux.time_step_yr,
     };
 
     if first_try {
@@ -580,6 +585,8 @@ fn star_evolve_step_part1_inner(
         // After `prepare_for_new_step` on the first try
         // (`star/private/evolve.f90:386-396`).
         set_step_switches_for_new_step(model);
+        // `s% time_step = s% dt/secyer` (`star/private/evolve.f90:1931`).
+        model.aux.time_step_yr = dt_try / SECYER;
     }
     model.dt = dt_try;
     model.solver_first_try_of_step = first_try;
@@ -1559,6 +1566,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
         max_years_for_timestep: model.controls.max_years_for_timestep,
         max_timestep: model.controls.ts_stop.max_timestep,
         accreted_material_j: model.controls.mix_wind.accreted_material_j,
+        time_step_yr: model.aux.time_step_yr,
     };
 
     if let Some((reason, rr)) =
@@ -1572,6 +1580,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
         });
     }
     let mut dt_try = dt_next_in;
+    // `s% time_step = s% dt/secyer` (`star/private/evolve.f90:1931`).
+    model.aux.time_step_yr = dt_try / SECYER;
 
     // `prepare_for_new_step` (`star/private/evolve.f90:1942`) followed by
     // `set_step_switches_for_new_step` (`star/private/evolve.f90:386-396`).
@@ -2409,6 +2419,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
         let next_retries = retries + 1;
         let hit_retry_limit = max_retries > 0 && next_retries > max_retries;
         let mut next_dt = model.dt * retry_fac;
+        // `s% time_step = s% dt/secyer` (`star/private/evolve.f90:2224`).
+        model.aux.time_step_yr = next_dt / SECYER;
         // `if (s% dt <= max(s% min_timestep_limit,0d0))`
         // (`star/private/evolve.f90:2238`): a NaN `dt` goes on.
         let hit_min_dt = next_dt <= dt_floor;
@@ -2576,6 +2588,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
             && next_dt > model.controls.ts_stop.max_timestep
         {
             next_dt = model.controls.ts_stop.max_timestep;
+            // `s% time_step = s% dt/secyer` (`star/private/evolve.f90:2254`).
+            model.aux.time_step_yr = next_dt / SECYER;
         }
 
         model.num_retries += 1;
@@ -2716,6 +2730,7 @@ struct PreAttemptScalars {
     max_years_for_timestep: f64,
     max_timestep: f64,
     accreted_material_j: f64,
+    time_step_yr: f64,
 }
 
 /// Resets model state between iterations of `implicit_mdot_loop`
@@ -2931,6 +2946,8 @@ fn do_evolve_one_step_rsp(
         });
     }
     model.dt = dt_try;
+    // `s% time_step = s% dt/secyer` (`star/private/evolve.f90:1931`).
+    model.aux.time_step_yr = dt_try / SECYER;
     model.step_retry_cnt = 0;
     // `star/private/evolve.f90:384-385`.
     model.aux.mixing.have_new_generation = true;
@@ -3321,6 +3338,7 @@ fn prepare_to_retry_rsp(
     }
     // `:2223-2224`.
     model.dt *= model.controls.ts_stop.timestep_factor_for_retries;
+    model.aux.time_step_yr = model.dt / SECYER;
     // `:2238-2247`.
     if model.dt <= dt_floor {
         model.aux.step_hist.result_reason = ResultReason::TimestepLimits;
@@ -3338,6 +3356,7 @@ fn prepare_to_retry_rsp(
         && model.dt > model.controls.ts_stop.max_timestep
     {
         model.dt = model.controls.ts_stop.max_timestep;
+        model.aux.time_step_yr = model.dt / SECYER;
     }
     // `:2257`.
     set_current_to_old_rsp(model);
@@ -3473,6 +3492,7 @@ fn abandon_step(
     model.aux.step_hist.using_revised_max_yr_dt = saved.using_revised_max_yr_dt;
     model.aux.step_hist.revised_max_yr_dt = saved.revised_max_yr_dt;
     model.dt = dt_prev;
+    model.aux.time_step_yr = saved.time_step_yr;
     model.dt_old = saved_dt_old;
     model.dt_limit_ratio = saved.dt_limit_ratio;
     model.dt_limit_ratio_old = saved.pre_step_dt_limit_ratio_old;

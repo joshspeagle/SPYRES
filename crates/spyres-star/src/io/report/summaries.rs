@@ -1352,9 +1352,11 @@ pub(crate) fn do_report_summaries_with_face(
              (star/private/report.f90:177, 260, 276-325)",
         )));
     }
-    // `s% center_degeneracy = center_value(s, s% eta)` (`report.f90:177`)
-    // and `s% surface_h1 = surface_avg_x(s, h1)` (`report.f90:260`).
+    // `s% center_degeneracy = center_value(s, s% eta)` (`report.f90:177`),
+    // `s% time_step = s% dt/secyer` (`report.f90:226`), and
+    // `s% surface_h1 = surface_avg_x(s, h1)` (`report.f90:260`).
     model.aux.center_degeneracy = Some(center_value(model, &model.eta)?);
+    model.aux.time_step_yr = model.dt / spyres_const::SECYER;
     model.aux.report_surface_h1 =
         Some(crate::io::report::surface_avg_x_by_name(model, "h1"));
 

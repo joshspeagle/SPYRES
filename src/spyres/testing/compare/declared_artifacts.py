@@ -119,7 +119,13 @@ def classify_artifact_kind(relpath: str) -> ArtifactKind | None:
 
     top = parts[0] if len(parts) > 1 else ""
     if top == "stage_logs" and (
-        name in ("stages.tsv", "history.data", "map_history.data")
+        name
+        in (
+            "stages.tsv",
+            ".stage_logs_dirs.tsv",
+            "history.data",
+            "map_history.data",
+        )
     ):
         return None
     if (top == "" or top.startswith("LOGS")) and name in (

@@ -409,11 +409,19 @@ pub fn read_star_photo_with_extras(
              and extras does not opt into supports_photo_xtra",
         )));
     }
+    copy_photo_xtra(&mut m.aux.step_hist.ixtra, &p.ixtra);
+    copy_photo_xtra(&mut m.aux.step_hist.xtra, &p.xtra);
+    copy_photo_xtra(&mut m.aux.step_hist.lxtra, &p.lxtra);
     extras.other_photo_read(&mut m, &ctx.other_photo_records)?;
 
     // `s% need_to_setvars = .true.` (`photo_in.f90:291`).
     m.aux.need_to_setvars = true;
     Ok((m, ctx))
+}
+
+fn copy_photo_xtra<T: Copy>(dst: &mut [T], src: &[T]) {
+    let n = src.len().min(dst.len());
+    dst[..n].copy_from_slice(&src[..n]);
 }
 
 /// `rsp_photo_in` (`star/private/rsp_def.f90:395-437`): the `RSP` module
