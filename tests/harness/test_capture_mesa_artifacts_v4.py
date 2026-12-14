@@ -10,6 +10,8 @@ import subprocess
 import sys
 import types
 
+import pytest
+
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
@@ -292,3 +294,100 @@ def test_resolve_upstream_restart_photo_records_star_binary_and_skip(
         )
         == "x090"
     )
+
+
+def test_capture_ccsn_iip_multistage_records_zero_stage_logs(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Multi-stage cases with distinct LOGS dirs emit zero stage_logs."""
+    stages = [
+        ("inlist_infall_header", "finished_infall.mod", "LOGS_infall"),
+        ("inlist_end_infall_header", "ready_for_edep.mod", "LOGS_end_infall"),
+        ("inlist_edep_header", "done_with_edep.mod", "LOGS_edep"),
+        ("inlist_shock_part1_header", "shock_part1.mod", "LOGS_part1"),
+        ("inlist_shock_part2_header", "shock_part2.mod", "LOGS_part2"),
+        ("inlist_shock_part3_header", "shock_part3.mod", "LOGS_part3"),
+        ("inlist_shock_part4_header", "shock_part4.mod", "LOGS_part4"),
+        ("inlist_shock_part5_header", "shock_part5.mod", "LOGS_part5"),
+        ("inlist_stella", "stella.mod", "LOGS_stella"),
+    ]
+    mesa_dir = tmp_path / "mesa"
+    ts_dir = mesa_dir / "star" / "test_suite"
+    case_dir = ts_dir / "ccsn_IIp"
+    case_dir.mkdir(parents=True)
+    (ts_dir / "test_suite_helpers").write_text(
+        "function do_one {\n"
+        '  local logs="${3:-LOGS}"\n'
+        '  mkdir -p "$logs"\n'
+        '  : > "$2"\n'
+        '  echo "$1" > "$logs/history.data"\n'
+        '  echo "$1" > "$logs/profile1.data"\n'
+        "}\n",
+        encoding="utf-8",
+    )
+    (case_dir / "Makefile").write_text("all:\n\t@true\n", encoding="utf-8")
+    rn_body = [
+        'source "${MESA_DIR}/star/test_suite/test_suite_helpers"',
+        *(f"do_one {inlist} {mod} {logs}" for inlist, mod, logs in stages),
+    ]
+    (case_dir / "rn").write_text("\n".join(rn_body) + "\n", encoding="utf-8")
+
+    v4_runs = tmp_path / "v4_runs"
+    v4_case = v4_runs / "star" / "ccsn_IIp"
+    for inlist, mod, logs in stages:
+        _write(v4_case, mod, "")
+        _write(v4_case, f"{logs}/history.data", f"{inlist}\n")
+        _write(v4_case, f"{logs}/profile1.data", f"{inlist}\n")
+
+    monkeypatch.setattr(
+        cma.run_gcov_cases,
+        "parse_mesa_telemetry",
+        lambda _out, suite: {
+            "stage_steps": [1] * len(stages),
+            "stage_codes": ["ok"] * len(stages),
+        },
+    )
+    monkeypatch.setattr(
+        cma.run_gcov_cases,
+        "check_reference_match",
+        lambda *_a, **_k: (True, ""),
+    )
+
+    out_root = tmp_path / "out"
+    work_root = tmp_path / "work"
+    caches_dir = tmp_path / "caches"
+    sdk_root = tmp_path / "sdk"
+    sdk_root.mkdir()
+    ref = cma.CaseReference(
+        terminations={"expected": "ok"}, stage_steps=[1] * len(stages)
+    )
+
+    record = cma.capture_one_case(
+        suite="star",
+        case="ccsn_IIp",
+        mesa_dir=mesa_dir,
+        mesasdk_root=sdk_root,
+        out_root=out_root,
+        work_root=work_root,
+        caches_dir=caches_dir,
+        threads=1,
+        timeout_sec=30,
+        max_rss_gb=1.0,
+        skip_existing=False,
+        cleanup_work=False,
+        reference=ref,
+        v4_runs_dir=v4_runs,
+    )
+
+    work_case = work_root / "star__ccsn_IIp"
+    tsv = (work_case / "stage_logs" / ".stage_logs_dirs.tsv").read_text(
+        encoding="utf-8"
+    )
+    recorded_dirs = [line.split("\t", 1)[1] for line in tsv.splitlines()]
+    assert recorded_dirs == [logs for _, _, logs in stages]
+    assert cma.stage_logs_needed(work_case) is False
+    assert record["status"] == "ok"
+    assert not record["v4_mismatches"]
+    assert not any(k.startswith("stage_logs/") for k in record["files"])
+    assert not (out_root / "runs" / "star" / "ccsn_IIp" / "stage_logs").exists()
+    assert "LOGS_part1/profile1.data" in record["files"]

@@ -369,6 +369,10 @@ def _categorize_file_diff(
     kind: ArtifactKind,
     ref_bytes: bytes,
     run_bytes: bytes,
+    *,
+    relpath: str = "",
+    masks: Sequence[_masks.ArtifactMask] = (),
+    case: str | None = None,
 ) -> tuple[str, str]:
     if kind == "photo":
         if run_bytes.startswith(_PHOTO_MAGIC_PREFIXES) and not (
@@ -395,13 +399,21 @@ def _categorize_file_diff(
             )
         return "data_differs", _mod_diff_detail(ref_bytes, run_bytes)
 
+    cmp_run_bytes = run_bytes
+    if relpath and masks:
+        applied = _masks.apply_text_table_masks(
+            relpath, ref_bytes, run_bytes, masks, case=case
+        )
+        if applied is not None:
+            cmp_run_bytes = applied[0]
+
     # Profiles, and any other declared artifact written in MESA's profile or
     # history layout (column numbers, header names, header values, blank,
     # column numbers, column names, rows), such as an extras
     # final_profile.data: only the provenance header values may differ.
     try:
         ref_text = ref_bytes.decode("utf-8", errors="strict")
-        run_text = run_bytes.decode("utf-8", errors="strict")
+        run_text = cmp_run_bytes.decode("utf-8", errors="strict")
     except UnicodeDecodeError:
         detail = "non-utf8 profile payload" if kind == "profile" else ""
         return "data_differs", detail
@@ -580,27 +592,64 @@ def _match_with_skips(
     run_raw: bytes,
     ignored_header_keys: Collection[str],
     masks: Sequence[_masks.ArtifactMask],
+    *,
+    case: str | None = None,
 ) -> tuple[tuple[str, ...], str]:
     """Return the declared skips under which two differing files match.
+
+    Composes ``mesa_text_table`` cell masks with ``provenance_skips`` so
+    tables differing only in masked body cells and ignored header provenance
+    pass and record both skip classes.
 
     Returns:
         ``(skips, detail)``: each skip is ``provenance:<field>`` or
         ``mask:<id>``, and ``detail`` also gives the number of masked
-        words that differed. Empty skips mean the files differ even with
-        every declared skip.
+        words or cells that differed. Empty skips mean the files differ
+        even with every declared skip.
     """
-    hidden = _masks.equal_under_masks(rel, ref_raw, run_raw, masks)
-    if hidden:
-        return (
-            tuple(f"mask:{mid}" for mid in hidden),
-            "skipped "
-            + ", ".join(f"mask:{mid} ({n} words)" for mid, n in hidden.items()),
+    patched_run = run_raw
+    text_hidden: dict[str, int] = {}
+    applied = _masks.apply_text_table_masks(
+        rel, ref_raw, run_raw, masks, case=case
+    )
+    if applied is not None:
+        patched_run, text_hidden = applied
+        if patched_run == ref_raw and text_hidden:
+            return (
+                tuple(f"mask:{mid}" for mid in text_hidden),
+                "skipped "
+                + ", ".join(
+                    f"mask:{mid} ({n} cells)" for mid, n in text_hidden.items()
+                ),
+            )
+    if not text_hidden:
+        hidden = _masks.equal_under_masks(
+            rel, ref_raw, run_raw, masks, case=case
         )
+        if hidden:
+            return (
+                tuple(f"mask:{mid}" for mid in hidden),
+                "skipped "
+                + ", ".join(
+                    f"mask:{mid} ({n} words)" for mid, n in hidden.items()
+                ),
+            )
     if kind in ("photo", "mod"):
         return (), ""
-    fields = provenance_skips(ref_raw, run_raw, ignored_header_keys)
-    skips = tuple(f"provenance:{name}" for name in fields or ())
-    return skips, ("skipped " + ", ".join(skips)) if skips else ""
+    fields = provenance_skips(ref_raw, patched_run, ignored_header_keys)
+    if not fields:
+        return (), ""
+    skips = tuple(
+        [
+            *(f"mask:{mid}" for mid in text_hidden),
+            *(f"provenance:{name}" for name in fields),
+        ]
+    )
+    parts = [
+        *(f"mask:{mid} ({n} cells)" for mid, n in text_hidden.items()),
+        *(f"provenance:{name}" for name in fields),
+    ]
+    return skips, "skipped " + ", ".join(parts)
 
 
 def compare_case_artifacts(
@@ -693,8 +742,15 @@ def compare_case_artifacts(
             continue
 
         off, line_no = _first_diff_location(ref_raw, run_raw)
+        case_key = f"{suite}/{case}"
         skips, skip_detail = _match_with_skips(
-            rel, kind, ref_raw, run_raw, ignored_header_keys, masks
+            rel,
+            kind,
+            ref_raw,
+            run_raw,
+            ignored_header_keys,
+            masks,
+            case=case_key,
         )
         if skips:
             kind_counts[kind]["identical"] += 1
@@ -716,7 +772,14 @@ def compare_case_artifacts(
                 )
             )
             continue
-        diff_cat, detail = _categorize_file_diff(kind, ref_raw, run_raw)
+        diff_cat, detail = _categorize_file_diff(
+            kind,
+            ref_raw,
+            run_raw,
+            relpath=rel,
+            masks=masks,
+            case=case_key,
+        )
         kind_counts[kind]["differs"] += 1
         files.append(
             FileArtifactComparison(

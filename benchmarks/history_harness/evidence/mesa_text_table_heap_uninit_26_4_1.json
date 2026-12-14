@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "title": "Two-byte MALLOC_PERTURB_ evidence for heap-uninitialized MESA 26.4.1 text table entries",
+  "mesa_release": "26.4.1",
+  "mesa_version_file": "r26.4.1",
+  "mesa_sdk_version": "x86_64-linux-26.6.1",
+  "compiler": "GNU Fortran (GCC) 15.2.0",
+  "libc": "Ubuntu GLIBC 2.39-0ubuntu8.8 (2.39)",
+  "method": {
+    "description": "Pristine MESA 26.4.1 test_suite cases compiled cleanly and run with MESA_SKIP_OPTIONAL=t, OMP_NUM_THREADS=4, OpenBLAS threads=4 under three allocator states: unperturbed glibc heap, MALLOC_PERTURB_=90, and MALLOC_PERTURB_=170.",
+    "perturb_encodings": [
+      {
+        "env_var": "MALLOC_PERTURB_=90",
+        "env_decimal": 90,
+        "env_hex": "0x5A",
+        "heap_fill_byte_hex": "0xA5",
+        "bit_rule": "~90 & 0xFF",
+        "ieee754_float64_hex": "0xA5A5A5A5A5A5A5A5",
+        "formatted_value": "-2.4983353906949635E-127"
+      },
+      {
+        "env_var": "MALLOC_PERTURB_=170",
+        "env_decimal": 170,
+        "env_hex": "0xAA",
+        "heap_fill_byte_hex": "0x55",
+        "bit_rule": "~170 & 0xFF",
+        "ieee754_float64_hex": "0x5555555555555555",
+        "formatted_value": "1.1945305291614955E+103"
+      }
+    ],
+    "note": "In MESA star/private/profile.f90:890, unperturbed heap patterns matching is_bad(val) (NaN/Inf) are clamped to 1d99 (printed as 9.9999999999999997E+098), whereas finite bit patterns (0xA5..., 0x55..., subnormal pointer residue) print verbatim."
+  },
+  "findings": [
+    {
+      "issue": "#1770",
+      "mask_id": "ccsn_iip_dudt_rti_zone1",
+      "case": "star/ccsn_IIp",
+      "stages_executed": [
+        "inlist_infall_header",
+        "inlist_end_infall_header",
+        "inlist_edep_header",
+        "inlist_shock_part1_header"
+      ],
+      "prerequisite_stages_identical_between_perturb_bytes": [
+        "LOGS_part_infall",
+        "LOGS_part_end_infall",
+        "LOGS_part_edep"
+      ],
+      "column": "dudt_RTI",
+      "column_index_1based": 164,
+      "total_columns": 183,
+      "zones": [
+        1
+      ],
+      "files": [
+        {
+          "relpath": "LOGS_part1/profile1.data",
+          "model_number": 300,
+          "num_zones": 1171,
+          "total_cells_differing": 1,
+          "all_other_bytes_identical": true,
+          "observations_zone_1": {
+            "unperturbed": "9.9999999999999997E+098",
+            "MALLOC_PERTURB_=90": "-2.4983353906949635E-127",
+            "MALLOC_PERTURB_=170": "1.1945305291614955E+103"
+          },
+          "adjacent_zone_2_all_runs": "0.0000000000000000E+000"
+        },
+        {
+          "relpath": "LOGS_part1/profile2.data",
+          "model_number": 529,
+          "num_zones": 1164,
+          "total_cells_differing": 1,
+          "all_other_bytes_identical": true,
+          "observations_zone_1": {
+            "unperturbed": "9.9999999999999997E+098",
+            "MALLOC_PERTURB_=90": "-2.4983353906949635E-127",
+            "MALLOC_PERTURB_=170": "1.1945305291614955E+103"
+          },
+          "adjacent_zone_2_all_runs": "0.0000000000000000E+000"
+        }
+      ],
+      "upstream_citations": [
+        "star/defaults/controls.defaults:11584",
+        "star/private/alloc.f90:607-608",
+        "star/private/alloc.f90:1458-1469",
+        "star/private/alloc.f90:1753-1759",
+        "star/test_suite/ccsn_IIp/inlist_shock_common:3-4",
+        "star/test_suite/ccsn_IIp/inlist_shock_part1:45",
+        "star/private/hydro_eqns.f90:176-184",
+        "star/private/hydro_eqns.f90:766-767",
+        "star/private/hydro_eqns.f90:791-796",
+        "star/private/hydro_eqns.f90:1103-1121",
+        "star/private/hydro_riemann.f90:52-58",
+        "star/private/hydro_riemann.f90:283",
+        "star/private/profile_getval.f90:1332-1333",
+        "star/private/profile.f90:885-892"
+      ],
+      "upstream_mechanism": "inlist_shock_common sets RTI_flag = .true. and inlist_shock_part1 sets use_fixed_vsurf_outer_BC = .true.. alloc.f90 allocates s% dudt_RTI unzeroed because zero_when_allocate = .false. and fill_arrays_with_NaNs = .false.. hydro_eqns.f90 calls do1_Riemann_momentum_eqn only for k > 1, and PT_eqns_surf routes use_fixed_vsurf_outer_BC to set_fixed_vsurf_outer_BC instead of set_momentum_BC / do_surf_Riemann_dudt_eqn, leaving s% dudt_RTI(1) unset when profile_getval.f90 writes it.",
+      "downstream_non_read_confirmed": "Recursive search over star/, binary/, and astero/ (.f90/.inc) confirms s% dudt_RTI appears only in alloc.f90:607-608 (allocation), hydro_riemann.f90:283 (write-only for k > 1 or non-fixed-vsurf surface BC), and profile_getval.f90:1333 (profile output only)."
+    },
+    {
+      "issue": "#1771",
+      "mask_ids": [
+        "ppisn_prehydro_flux_limit_r",
+        "ppisn_prehydro_flux_limit_lambda"
+      ],
+      "case": "star/ppisn",
+      "stage_executed": "inlist_pulses_header (models 1590 to 2100 from standard_he_dep.mod)",
+      "files": [
+        {
+          "relpath": "LOGS/prehydro_prof001.data",
+          "model_number": 2099,
+          "num_zones": 1274,
+          "total_columns": 122,
+          "all_other_bytes_identical": true,
+          "columns": [
+            {
+              "name": "flux_limit_R",
+              "mask_id": "ppisn_prehydro_flux_limit_r",
+              "column_index_1based": 96,
+              "masked_zones_range": [
+                2,
+                1274
+              ],
+              "cells_differing": 1273,
+              "zone_1_initialized_all_runs": "0.0000000000000000E+000",
+              "sample_unperturbed_zones": {
+                "zone_2": {
+                  "raw": "6.9080578297742589E-310",
+                  "hex": "0x00007F2A88004260"
+                },
+                "zone_3": {
+                  "raw": "7.4126365269363780E-315",
+                  "hex": "0x00000000596D4900"
+                },
+                "zone_5": {
+                  "raw": "0.0000000000000000E+000",
+                  "hex": "0x0000000000000000"
+                }
+              },
+              "MALLOC_PERTURB_=90_all_masked_zones": "-2.4983353906949635E-127",
+              "MALLOC_PERTURB_=170_all_masked_zones": "1.1945305291614955E+103"
+            },
+            {
+              "name": "flux_limit_lambda",
+              "mask_id": "ppisn_prehydro_flux_limit_lambda",
+              "column_index_1based": 95,
+              "masked_zones_range": [
+                2,
+                1274
+              ],
+              "cells_differing": 1273,
+              "zone_1_initialized_all_runs": "1.0000000000000000E+000",
+              "sample_unperturbed_zones": {
+                "zone_2": {
+                  "raw": "6.9080578297718874E-310",
+                  "hex": "0x00007F2A88004230"
+                },
+                "zone_3": {
+                  "raw": "7.4127121782680692E-315",
+                  "hex": "0x00000000596D84D0"
+                },
+                "zone_5": {
+                  "raw": "0.0000000000000000E+000",
+                  "hex": "0x0000000000000000"
+                }
+              },
+              "MALLOC_PERTURB_=90_all_masked_zones": "-2.4983353906949635E-127",
+              "MALLOC_PERTURB_=170_all_masked_zones": "1.1945305291614955E+103"
+            }
+          ]
+        }
+      ],
+      "upstream_citations": [
+        "star/defaults/controls.defaults:11584",
+        "star/test_suite/ppisn/inlist_ppisn:68",
+        "star/private/alloc.f90:764-767",
+        "star/private/alloc.f90:1458-1469",
+        "star/private/alloc.f90:1753-1795",
+        "star/private/read_model.f90:146-147",
+        "star/private/adjust_mesh.f90:319",
+        "star/private/adjust_mesh_split_merge.f90:1008",
+        "star/test_suite/ppisn/src/run_star_extras.f90:1138-1153",
+        "star/test_suite/ppisn/inlist_hydro_on:11",
+        "star/private/profile_getval.f90:776-784",
+        "star/private/profile.f90:885-892",
+        "star/private/hydro_eqns.f90:258-259",
+        "star/private/hydro_temperature.f90:111-123"
+      ],
+      "upstream_mechanism": "read_model.f90 zeroes s% flux_limit_R and s% flux_limit_lambda on initial load, but pre-hydro remeshing allocates fresh unzeroed arrays via alloc.f90 while use_dPrad_dm_form_of_T_gradient_eqn is off. At model 2099, ppisn extras_start_step reads inlist_hydro_on (enabling use_dPrad_dm_form_of_T_gradient_eqn = .true.) and immediately calls star_write_profile_info for LOGS/prehydro_prof001.data before any solver step runs. profile_getval.f90 emits fixed boundary constants at k = 1 (0d0 and 1d0) and reads the uninitialized heap slots for k = 2..nz.",
+      "downstream_non_read_confirmed": "Recursive search over star/, binary/, and astero/ (.f90/.inc) confirms s% flux_limit_R and s% flux_limit_lambda appear only in alloc.f90:764-767, read_model.f90:146-147, profile_getval.f90:778,781, and hydro_temperature.f90:111-123 where the next solver step unconditionally overwrites s% flux_limit_R(k) = 0._dp and s% flux_limit_lambda(k) = 0._dp before optional flux-limiter evaluation."
+    }
+  ]
+}

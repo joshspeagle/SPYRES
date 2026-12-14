@@ -118,3 +118,66 @@ signalling NaN (0x7FF4000000000000), which distinguishes loaded models from
 create_RSP_model runs where rsp_build.f90:271 sets RSTA deterministically.
 """
 issue = "#1739"
+
+[[masks]]
+id = "ccsn_iip_dudt_rti_zone1"
+case = "star/ccsn_IIp"
+file = "LOGS_part1/profile*.data"
+layout = "mesa_text_table"
+column = "dudt_RTI"
+zones = [1, 1]
+reason = """
+inlist_shock_common sets RTI_flag = .true. and inlist_shock_part1:45 sets
+use_fixed_vsurf_outer_BC = .true.. alloc.f90:607-608 allocates s% dudt_RTI
+unzeroed (zero_when_allocate = .false., controls.defaults:11584). hydro_eqns.f90
+calls do1_Riemann_momentum_eqn only for k > 1 (line 176), and PT_eqns_surf
+(lines 766-767) routes fixed-vsurf BCs to set_fixed_vsurf_outer_BC instead of
+set_momentum_BC / do_surf_Riemann_dudt_eqn, so s% dudt_RTI(1) is never set
+before profile_getval.f90:1332-1333 writes it to LOGS_part1/profile{1,2}.data.
+Under MALLOC_PERTURB_=90 and 170 it emits -2.4983353906949635E-127 and
+1.1945305291614955E+103 (and 1d99 unperturbed via profile.f90:890), while all
+other cells match bit-for-bit and nothing reads s% dudt_RTI afterward.
+"""
+issue = "#1770"
+evidence = "benchmarks/history_harness/evidence/mesa_text_table_heap_uninit_26_4_1.json"
+
+[[masks]]
+id = "ppisn_prehydro_flux_limit_r"
+case = "star/ppisn"
+file = "LOGS/prehydro_prof001.data"
+layout = "mesa_text_table"
+column = "flux_limit_R"
+zones = [2, "nz"]
+reason = """
+After remeshing reallocates s% flux_limit_R unzeroed (alloc.f90:764,
+adjust_mesh.f90:319, adjust_mesh_split_merge.f90:1008; fill_arrays_with_nans
+= .false. at inlist_ppisn:68), ppisn/src/run_star_extras.f90:1138-1153 reads
+inlist_hydro_on (enabling use_dPrad_dm_form_of_T_gradient_eqn at line 11) and
+immediately writes LOGS/prehydro_prof001.data before any step runs
+do1_alt_dlnT_dm_eqn (hydro_temperature.f90:111). profile_getval.f90:776-778
+reads the unset heap entries for k > 1 (emitting stale heap pointers
+unperturbed, -2.4983353906949635E-127 for byte 90, 1.1945305291614955E+103 for
+byte 170), while zone 1 is fixed at 0 and the next solver step unconditionally
+overwrites k > 1 with 0._dp before use.
+"""
+issue = "#1771"
+evidence = "benchmarks/history_harness/evidence/mesa_text_table_heap_uninit_26_4_1.json"
+
+[[masks]]
+id = "ppisn_prehydro_flux_limit_lambda"
+case = "star/ppisn"
+file = "LOGS/prehydro_prof001.data"
+layout = "mesa_text_table"
+column = "flux_limit_lambda"
+zones = [2, "nz"]
+reason = """
+Paired with flux_limit_R, alloc.f90:766 reallocates s% flux_limit_lambda
+unzeroed prior to model 2099 remeshing, and ppisn extras_start_step writes
+LOGS/prehydro_prof001.data right after reading inlist_hydro_on and before any
+step runs hydro_temperature.f90:112. profile_getval.f90:779-784 fixes zone 1 at
+1d0 and reads unset heap slots for zones 2..nz (-2.4983353906949635E-127 for
+byte 90, 1.1945305291614955E+103 for byte 170), with all other columns identical
+and unconditional overwrite on the next step.
+"""
+issue = "#1771"
+evidence = "benchmarks/history_harness/evidence/mesa_text_table_heap_uninit_26_4_1.json"
