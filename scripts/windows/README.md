@@ -90,3 +90,12 @@ python scripts/windows/plan_windows.py --check \
     --snapshot-dir <snapshot-dir> --snapshot-dir <m0-snapshot-dir> \
     --out benchmarks/history_harness/windows_e2e.toml
 ```
+
+## 4. Window Inlist Builder and `run_star_extras` State Inventory (`#684` W2)
+
+`scripts/windows/make_window_inlist.py` constructs per-window `inlist_window`
+and `window_diff.txt` outputs (`build` and `dry-run` subcommands), and its
+`extras-state` subcommand scans `star/test_suite/*/src/run_star_extras.f90` for
+saved-state array references (`s% xtra`, `s% ixtra`, `s% lxtra` under Rule 5).
+`scripts/windows/extras_state_cases.txt` records the verified 3-case inventory
+(`accreted_material_j`, `make_co_wd`, `ppisn`).
