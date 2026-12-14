@@ -12,7 +12,6 @@ rayon.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
-spyres-testing = { path = "../spyres-testing" }
 proptest = "1.4"
 
 [lints]

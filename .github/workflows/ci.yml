@@ -85,6 +85,7 @@ jobs:
       - name: Run Cargo Clippy and rustdoc
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
+          cargo check -p spyres-star --features replay-tap --all-targets
           RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --exclude spyres-py
 
   # The Rust tests run as seven shards. `star`, `astero` and `binary` are

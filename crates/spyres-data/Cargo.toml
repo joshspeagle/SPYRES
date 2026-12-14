@@ -12,7 +12,6 @@ workspace = true
 
 [dependencies]
 spyres-math = { path = "../spyres-math" }
-spyres-testing = { path = "../spyres-testing" }
 spyres-utils = { path = "../spyres-utils" }
 
 [dev-dependencies]

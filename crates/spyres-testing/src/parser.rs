@@ -1,123 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Fortran floating-point token and MESA `test_output` golden file parser.
 
-use std::borrow::Cow;
 use std::fs;
 use std::path::Path;
 
+use spyres_utils::fortran_parse::classify_float_token;
+pub use spyres_utils::{
+    is_fortran_float_token, is_integer_token, parse_fortran_float,
+};
+
 use crate::types::{GoldenError, GoldenRecord};
-
-/// Return whether `token` is an integer token (`^[+-]?\d+$`).
-#[must_use]
-pub fn is_integer_token(token: &str) -> bool {
-    let bytes = token.as_bytes();
-    if bytes.is_empty() {
-        return false;
-    }
-    let start = usize::from(bytes[0] == b'+' || bytes[0] == b'-');
-    start < bytes.len() && bytes[start..].iter().all(u8::is_ascii_digit)
-}
-
-/// Return whether `token` is a Fortran floating-point literal (not an integer).
-///
-/// # Examples
-/// ```
-/// use spyres_testing::is_fortran_float_token;
-///
-/// assert!(is_fortran_float_token("8.2630874248383526D-04"));
-/// assert!(is_fortran_float_token("-1.5000000000000000-100"));
-/// assert!(!is_fortran_float_token("42"));
-/// ```
-#[must_use]
-pub fn is_fortran_float_token(token: &str) -> bool {
-    matches!(classify_float_token(token), Some(Ok(_)))
-}
-
-/// Normalize Fortran `d`/`D` or bare 2- to 3-digit exponents into IEEE syntax.
-fn normalize_fortran_token(trimmed: &str) -> Cow<'_, str> {
-    let base: Cow<'_, str> = if trimmed.contains(['d', 'D']) {
-        Cow::Owned(trimmed.replace(['d', 'D'], "e"))
-    } else {
-        Cow::Borrowed(trimmed)
-    };
-
-    if !base.contains(['e', 'E']) && base.contains('.') {
-        if let Some(idx) = base.rfind(['+', '-']).filter(|&i| i > 0) {
-            let exp = &base.as_bytes()[idx + 1..];
-            if (2..=3).contains(&exp.len())
-                && exp.iter().all(u8::is_ascii_digit)
-            {
-                return Cow::Owned(format!(
-                    "{}e{}",
-                    &base[..idx],
-                    &base[idx..]
-                ));
-            }
-        }
-    }
-    base
-}
-
-/// Return whether `trimmed` is a case-insensitive `NaN`, `Inf`, or `Infinity`.
-fn is_nonfinite_literal(trimmed: &str) -> bool {
-    let core = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
-    core.eq_ignore_ascii_case("nan")
-        || core.eq_ignore_ascii_case("inf")
-        || core.eq_ignore_ascii_case("infinity")
-}
-
-/// Classify `token` as non-float (`None`), valid `f64`, or non-finite error.
-fn classify_float_token(token: &str) -> Option<Result<f64, GoldenError>> {
-    let trimmed = token.trim();
-    if is_nonfinite_literal(trimmed) {
-        return Some(Err(GoldenError::InvalidFloatToken {
-            token: token.to_owned(),
-        }));
-    }
-    let normalized = normalize_fortran_token(trimmed);
-    if !normalized.contains(['.', 'e', 'E']) {
-        return None;
-    }
-    let val = normalized.parse::<f64>().ok()?;
-    if !val.is_finite() {
-        return Some(Err(GoldenError::InvalidFloatToken {
-            token: token.to_owned(),
-        }));
-    }
-    Some(Ok(val))
-}
-
-/// Parse a Fortran or IEEE-754 floating-point string into a finite `f64`.
-///
-/// Supports standard `e`/`E` scientific notation, Fortran `d`/`D` double
-/// exponents, and bare 2- or 3-digit signed Fortran exponents.
-///
-/// # Errors
-/// Returns [`GoldenError::InvalidFloatToken`] if `token` cannot be parsed as a
-/// finite `f64`.
-///
-/// # Examples
-/// ```
-/// use spyres_testing::parse_fortran_float;
-///
-/// let val = parse_fortran_float("2.3025850929940455D+00").unwrap();
-/// assert!((val - std::f64::consts::LN_10).abs() < 1e-15);
-/// ```
-pub fn parse_fortran_float(token: &str) -> Result<f64, GoldenError> {
-    let normalized = normalize_fortran_token(token.trim());
-    let value: f64 =
-        normalized
-            .parse()
-            .map_err(|_| GoldenError::InvalidFloatToken {
-                token: token.to_owned(),
-            })?;
-    if !value.is_finite() {
-        return Err(GoldenError::InvalidFloatToken {
-            token: token.to_owned(),
-        });
-    }
-    Ok(value)
-}
 
 /// Return whether a trimmed line consists solely of separator characters.
 fn is_separator_line(trimmed: &str) -> bool {

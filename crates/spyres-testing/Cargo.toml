@@ -10,5 +10,8 @@ description = "Golden baseline parser and numerical comparison harness for SPYRE
 [lints]
 workspace = true
 
+[dependencies]
+spyres-utils = { path = "../spyres-utils" }
+
 [dev-dependencies]
 proptest = "1.5"
