@@ -470,6 +470,11 @@ pub struct HydroAuxState {
     /// `do_report` (`#1727`).
     #[serde(default)]
     pub center_degeneracy: Option<f64>,
+    /// Stored time step in years (`s% time_step`, `star/private/report.f90:226`,
+    /// `evolve.f90:1931, 2224, 2254`), read by `profile.f90:526` (`time_step`)
+    /// and `history.f90:1414-1425`.
+    #[serde(default)]
+    pub time_step_yr: f64,
     /// Per-zone Mach number `s% v_div_csound(1:nz) = v/s% csound_face(k)`
     /// stored by the last `do_report` (`star/private/report.f90:301-323`),
     /// read by `profile_getval.f90:981-984` and `add_to_map`
@@ -1054,6 +1059,7 @@ impl HydroAuxState {
             eta_rti: vec![0.0; nz],
             report_surface_h1: None,
             center_degeneracy: None,
+            time_step_yr: 0.0,
             v_div_csound: Vec::new(),
             dr_div_csound: Vec::new(),
             peos_face_start: Vec::new(),

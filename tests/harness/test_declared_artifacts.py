@@ -105,6 +105,7 @@ def test_classify_artifact_kind_covers_all_declared_categories() -> None:
         "LOGS/map_history.data",
         "binary_history.data",
         "stage_logs/stages.tsv",
+        "stage_logs/.stage_logs_dirs.tsv",
         "stage_logs/part_01_inlist/history.data",
         "tracks/track_0001.data",
         "pulse_tap/modes.tsv",

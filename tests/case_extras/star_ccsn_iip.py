@@ -12,31 +12,25 @@ Covers:
 from __future__ import annotations
 
 import pathlib
+import struct
 from typing import Any, ClassVar
 
 from spyres import constants
 from spyres.chem import catalog as chem_catalog
-from tests.case_extras import _helpers, star_core_collapse
+from tests.case_extras import _helpers, star_ccsn_stella, star_core_collapse
 from tests.case_extras._helpers import fortran_sum
 
 _H1_LIMIT: float = 0.1
+# Uninitialized Fortran `real(dp)` scalars start as gfortran `-finit-real=snan`
+# (`utils/makefile_header:132`, bit pattern `0x7FF4000000000000`).
+_INIT_REAL_SNAN: float = struct.unpack("<d", bytes.fromhex("000000000000f47f"))[
+    0
+]
 
 
 def _parse_nml_scalar(raw: str) -> Any:
     """Parse a Fortran namelist RHS (`bool`, `int`, `float`, or `str`)."""
-    text = raw.strip().rstrip(",").strip()
-    low = text.lower()
-    if low in (".true.", "t"):
-        return True
-    if low in (".false.", "f"):
-        return False
-    if (text.startswith("'") and text.endswith("'")) or (
-        text.startswith('"') and text.endswith('"')
-    ):
-        return text[1:-1]
-    if any(ch in low for ch in (".", "d", "e")):
-        return float(text.replace("D", "e").replace("d", "e"))
-    return int(text)
+    return star_ccsn_stella.parse_nml_scalar(raw)
 
 
 def set_nico_mass_arrays(
@@ -357,8 +351,7 @@ class CcsnIIpStarExtras:
         "low_density_wind_routine": "other_wind",
         "read_inlist_stella": "extras_controls",
         "set_nico_mass": "extras_startup",
-        # STELLA input files only
-        # (`star/test_suite/ccsn_IIp/src/stella/stella.inc:44-646`, `#172`).
+        # STELLA input files (`ccsn_IIp/src/stella/stella.inc:44-646`).
         "write_stella_data": "output",
         "write_stella_files": "output",
     }
@@ -407,40 +400,25 @@ class CcsnIIpStarExtras:
         self.initial_he_core_mass = 0.0
         self.initial_mass = 0.0
         self.initial_time = 0.0
-        self.start_m = 0.0
+        # `start_m` is module-level (`run_star_extras.f90:95`) and NOT zeroed in
+        # `extras_startup` (`:420-438`, where `part == -3` returns early).
+        self.start_m = _INIT_REAL_SNAN
         self.stop_m = 0.0
         self.max_mass_h = -1.0
 
     def read_inlist_stella(self, case_dir: pathlib.Path | str) -> None:
         """Read `inlist_stella` (`:2-41` of `stella.inc`)."""
-        nml_path = pathlib.Path(case_dir) / "inlist_stella"
-        raw = nml_path.read_text(encoding="utf-8")
-        in_nml = False
-        found = False
-        for raw_line in raw.splitlines():
-            code = raw_line.split("!", 1)[0].strip()
-            if not code:
-                continue
-            low = code.lower()
-            if not in_nml:
-                if low.startswith("&stella"):
-                    in_nml = True
-                    found = True
-                continue
-            if low == "/" or low.startswith("/"):
-                break
-            if "=" not in code:
-                raise ValueError(f"Malformed &stella line: {code!r}")
-            key, val_str = (part.strip() for part in code.split("=", 1))
-            key_low = key.lower()
-            if key_low not in self.stella_params:
-                raise ValueError(f"Unknown &stella control: {key!r}")
-            self.stella_params[key_low] = _parse_nml_scalar(val_str)
-        if not found:
-            raise ValueError(f"Missing &stella namelist in {nml_path}")
+        star_ccsn_stella.read_inlist_stella_into(case_dir, self.stella_params)
 
     def extras_controls(self, state: dict[str, Any]) -> None:
-        """Read `inlist_stella` (`:105-132`)."""
+        """Reset per-stage Fortran module state and read `inlist_stella`
+        (`:95, 105-132`).
+        """
+        # Upstream `./rn` spawns a fresh `./star` process per stage, resetting
+        # module-level `-finit-real=snan` variables (`run_star_extras.f90:95`).
+        self.start_m = _INIT_REAL_SNAN
+        self.stop_m = _INIT_REAL_SNAN
+        self.max_mass_h = -1.0
         self.read_inlist_stella(str(state["case_dir"]))
 
     def other_alpha_mlt(self, state: dict[str, Any]) -> list[float] | None:
@@ -804,6 +782,10 @@ class CcsnIIpStarExtras:
             return ("keep_going", updates)
         return "keep_going"
 
+    def write_stella_data(self, state: dict[str, Any]) -> None:
+        """Write `<fname>.hyd` and `<fname>.abn` (`stella.inc:44-646`)."""
+        star_ccsn_stella.write_stella_data(state, self.stella_params)
+
     def extras_finish_step(self, state: dict[str, Any]) -> str | dict[str, Any]:
         """Stop when `shock_mass >= x_ctrl(2)` and guard `restore_nico_mass` /
         STELLA output (`:952-1000`).
@@ -832,27 +814,26 @@ class CcsnIIpStarExtras:
                 )
                 result["updates"] = {"xa": zone_major_xa(xa)}
         # `write_stella_data` at `save_stella_data_for_model_number` in part 5
-        # (`:978-982`) writes STELLA input files
-        # (`star/test_suite/ccsn_IIp/src/stella/stella.inc:44-646`, `#172`);
-        # it is not run, and with it go its `stop 'write_stella_files'`
-        # checks (see `extras_after_evolve`).
+        # (`:978-982`).
+        if int(state["x_integer_ctrl"][0]) == 5 and int(
+            state.get("model_number", -1)
+        ) == int(self.stella_params["save_stella_data_for_model_number"]):
+            self.write_stella_data(state)
         return result
 
     def extras_after_evolve(self, state: dict[str, Any]) -> None:
-        """Run part-4 `check_rti` (`:738-792`).
+        """Run part-5 `write_stella_data` and part-4 `check_rti` (`:738-792`).
 
-        The part-5 `write_stella_data` (`:748-752`), reached at termination
-        because `save_stella_data_when_terminate` is set, writes STELLA input
-        files (`star/test_suite/ccsn_IIp/src/stella/stella.inc:44-646`,
-        `#172`) and is not run. Skipping it also skips the checks inside it
-        that end the process with `stop 'write_stella_files'`
-        (`star/test_suite/ccsn_IIp/src/stella/stella.inc`): a raw `xsum`
-        outside `[0.9, 1.1]` or bad (`:406-409, 513-516`), a
-        renormalized `xsum` outside `[0.9999, 1.0001]` (`:434-437, 541-544`),
-        a bad running `co56 + ni56` total (`:440-444`), an `o16` fraction
-        outside `[0, 10]` (`:453-456`), and an `interpolate_vector` failure
-        (`:640-642`). A run that would stop there upstream ends normally here.
+        Part-5 `write_stella_data` (`:748-752`, `stella.inc:44-646`) runs when
+        `save_stella_data_when_terminate` is set, writing `<fname>.{hyd,abn}`
+        in `case_dir` and enforcing all upstream `stop 'write_stella_files'`
+        checks (`stella.inc:406-409, 434-437, 440-444, 453-456, 513-516,
+        541-544, 640-642`).
         """
         part = int(state["x_integer_ctrl"][0])
+        if part == 5 and bool(
+            self.stella_params["save_stella_data_when_terminate"]
+        ):
+            self.write_stella_data(state)
         if part == 4 and bool(state["rti_flag"]):
             self.check_rti(state)

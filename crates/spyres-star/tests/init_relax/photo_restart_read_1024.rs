@@ -267,3 +267,51 @@ fn mesa_photo_restart_set_up_keeps_the_photo_state() {
     assert_eq!(back.have_st_start_info, orig.have_st_start_info);
     assert_eq!(back.dt_next.to_bits(), orig.dt_next.to_bits());
 }
+
+#[test]
+fn star_photo_round_trips_model_xtra_and_prefers_non_empty_ctx() {
+    let path = fixture("irradiated_planet_x084");
+    let (mut model, mut ctx) = read(&path);
+    model.aux.step_hist.ixtra[1] = 7;
+    model.aux.step_hist.xtra[7] = 123.5;
+    model.aux.step_hist.lxtra[0] = true;
+
+    // Context read from the fixture has all-zero 30-element vecs; clear them
+    // to exercise the `StarModel` fallback path, then verify `ctx` overrides.
+    ctx.ixtra.clear();
+    ctx.xtra.clear();
+    ctx.lxtra.clear();
+    let encoded = MesaStarPhoto::from_model(&model, &ctx)
+        .unwrap()
+        .encode()
+        .unwrap();
+
+    let dir = std::env::temp_dir().join(format!(
+        "spyres_photo_xtra_round_trip_{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out_path = dir.join("xtra_photo");
+    std::fs::write(&out_path, &encoded).unwrap();
+    let (reloaded, reloaded_ctx) = read(&out_path);
+    std::fs::remove_file(&out_path).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
+
+    assert_eq!(reloaded.aux.step_hist.ixtra[1], 7);
+    assert_eq!(
+        reloaded.aux.step_hist.xtra[7].to_bits(),
+        123.5_f64.to_bits()
+    );
+    assert!(reloaded.aux.step_hist.lxtra[0]);
+    assert_eq!(reloaded_ctx.ixtra[1], 7);
+    assert_eq!(reloaded_ctx.xtra[7].to_bits(), 123.5_f64.to_bits());
+    assert!(reloaded_ctx.lxtra[0]);
+    assert!(reloaded_ctx.has_non_default_xtra());
+
+    // Explicit `ctx` values still override `model` (aligning with `#1751`).
+    ctx.ixtra = vec![42];
+    let from_ctx = MesaStarPhoto::from_model(&model, &ctx).unwrap();
+    assert_eq!(from_ctx.ixtra.len(), 30);
+    assert_eq!(from_ctx.ixtra[0], 42);
+    assert_eq!(from_ctx.ixtra[1], 0);
+}

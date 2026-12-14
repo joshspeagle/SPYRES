@@ -338,6 +338,30 @@ class CaseReference:
     regenerated: tuple[regenerated_inputs.RegeneratedInput, ...] = ()
 
 
+def should_skip_capture_rel(
+    rel_p: pathlib.PurePath,
+    *,
+    keep_stage_logs: bool,
+) -> bool:
+    """Return True if ``rel_p`` is internal staging or excluded output."""
+    if not rel_p.parts:
+        return True
+    rel = rel_p.as_posix()
+    if rel_p.parts[0] in _SKIP_COLLECT_TOP:
+        return True
+    if len(rel_p.parts) == 1 and rel in _BINARY_EXES:
+        return True
+    if rel in (
+        ".rn_stage_capture",
+        ".stage_artifacts_helper.sh",
+        _STAGE_LOGS_DIRS_RECORD,
+    ):
+        return True
+    if rel_p.parts[0] == "stage_logs" and not keep_stage_logs:
+        return True
+    return False
+
+
 def capture_one_case(
     *,
     suite: str,
@@ -489,15 +513,9 @@ def capture_one_case(
         if not path.is_file():
             continue
         rel_p = path.relative_to(work_case)
+        if should_skip_capture_rel(rel_p, keep_stage_logs=keep_stage_logs):
+            continue
         rel = rel_p.as_posix()
-        if rel_p.parts[0] in _SKIP_COLLECT_TOP:
-            continue
-        if len(rel_p.parts) == 1 and rel in _BINARY_EXES:
-            continue
-        if rel in (".rn_stage_capture", ".stage_artifacts_helper.sh"):
-            continue
-        if rel_p.parts[0] == "stage_logs" and not keep_stage_logs:
-            continue
         kind = declared_artifacts.classify_artifact_kind(rel)
         if kind is None:
             continue

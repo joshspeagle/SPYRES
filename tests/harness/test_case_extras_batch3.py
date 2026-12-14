@@ -760,6 +760,127 @@ def test_ppisn_wind_roche_kap_and_columns() -> None:
     assert len(pp.extra_profile_columns({**hstate, "u_flag": False})) == 1
 
 
+def test_ppisn_persists_xtra_arrays_across_hooks() -> None:
+    """`PpisnStarExtras` persists `ixtra`/`xtra`/`lxtra` into `StarModel`
+    state updates and reads them back from `state` (restarts/photos/rollback).
+    """
+    pp = star_ppisn.PpisnStarExtras()
+    startup = pp.extras_startup({}, False)
+    assert isinstance(startup, dict)
+    assert len(startup["ixtra"]) == 30
+    assert len(startup["xtra"]) == 30
+    assert len(startup["lxtra"]) == 30
+    assert startup["lxtra"][0] is False  # `lx_hydro_on` starts False
+
+    # A fresh instance reading only `state` picks up persisted `xtra`/`lxtra`.
+    pp_fresh = star_ppisn.PpisnStarExtras()
+    msun = constants.MSUN
+    xtra_arr = [0.0] * 30
+    xtra_arr[2] = -0.05  # `x_gamma_int_bound` (1-based `xtra(3)`)
+    xtra_arr[3] = 2.0 * constants.SECYER  # `x_time_since_first_gamma_zero`
+    lxtra_arr = [False] * 30
+    lxtra_arr[1] = True  # `lx_hydro_has_been_on`
+    ixtra_arr = [0] * 30
+    ixtra_arr[1] = 3  # `ix_num_relaxations`
+    hist_state = {
+        "nz": 2,
+        "u_flag": False,
+        "rotation_flag": False,
+        "r": [1.0e11, 5.0e10],
+        "q": [1.0, 0.5],
+        "m": [10.0 * msun, 5.0 * msun],
+        "x": [0.0, 0.0],
+        "y": [0.5, 0.5],
+        "cgrav": [constants.STANDARD_CGRAV] * 2,
+        "dm": [1.0e33] * 2,
+        "dm_bar": [1.0e33] * 2,
+        "energy": [1.0e15] * 2,
+        "u": [0.0, 0.0],
+        "j_rot": [0.0, 0.0],
+        "t": [1.0e8, 1.0e8],
+        "mu": [1.5, 1.5],
+        "rho": [1.0e2, 1.0e2],
+        "mlt_vc": [1.0e4, 1.0e4],
+        "ixtra": ixtra_arr,
+        "xtra": xtra_arr,
+        "lxtra": lxtra_arr,
+    }
+    cols = dict(pp_fresh.extra_history_columns(hist_state))
+    assert cols["relax_count"] == 3.0
+    assert cols["gamma_integral"] == -0.05
+    assert math.isclose(cols["yr_since_coll"], 2.0, rel_tol=1e-12)
+
+    res = pp_fresh.extras_finish_step(
+        {
+            **hist_state,
+            "dt": 100.0,
+            "x_ctrl": [0.0] * 100,
+            "x_logical_ctrl": [False] * 100,
+            "x_integer_ctrl": [0] * 100,
+            "star_age": 100.0,
+            "star_mass": 10.0,
+            "power_neutrinos": 0.0,
+            "power_nuc_burn": 0.0,
+            "center_h1": 0.0,
+            "center_he4": 0.0,
+            "center_c12": 0.5,
+            "center_o16": 0.5,
+            "model_number": 10,
+            "T_cntr": 1.0e8,
+            "max_T": 1.0e8,
+        }
+    )
+    assert isinstance(res, tuple) and res[0] == "keep_going"
+    assert res[1]["ixtra"][1] == 3
+    assert res[1]["xtra"][3] == 2.0 * constants.SECYER
+    assert res[1]["lxtra"][1] is True
+
+
+def test_ppisn_specific_thermal_e_matches_left_to_right_pow4() -> None:
+    """`specific_thermal_e` matches `pow4_x = x*x*x*x` (`math_pown.f90:99`)."""
+    pp = star_ppisn.PpisnStarExtras()
+    msun = constants.MSUN
+    # Choose `T` where `(T*T)*(T*T) != ((T*T)*T)*T` by 1 ULP and flips `want`.
+    t_val = 2975000.000000044
+    t4_lr = t_val * t_val * t_val * t_val
+    t4_sq = (t_val * t_val) * (t_val * t_val)
+    assert t4_sq != t4_lr
+    rho_val = 4.4937301252455185e-05
+    mu_val = 1.6435983189014387
+    state = {
+        "nz": 1,
+        "u_flag": True,
+        "rotation_flag": False,
+        "r": [1.0e11],
+        "q": [1.0],
+        "m": [10.0 * msun],
+        "x": [0.0],
+        "y": [0.5],
+        "cgrav": [constants.STANDARD_CGRAV],
+        "dm": [1.0e33],
+        "dm_bar": [1.0e33],
+        "energy": [1.0e15],
+        "u": [1.0e8],
+        "j_rot": [0.0],
+        "t": [t_val],
+        "mu": [mu_val],
+        "rho": [rho_val],
+        "mlt_vc": [1.0e4],
+    }
+    cols = dict(pp.extra_profile_columns(state))
+    gas_fac = constants.TWO_THIRDS * constants.AVO * constants.KERG
+    want = (
+        gas_fac * t_val / (2.0 * mu_val * rho_val)
+        + constants.CRAD * t4_lr / rho_val
+    )
+    wrong = (
+        gas_fac * t_val / (2.0 * mu_val * rho_val)
+        + constants.CRAD * t4_sq / rho_val
+    )
+    assert want != wrong
+    assert cols["specific_thermal_e"][0] == want
+
+
 def test_ccsn_iip_wind_nico_magnetar_and_rti() -> None:
     """Verify `CcsnIIpStarExtras`, `#245` magnetar, and `#246` RTI check."""
     ccsn = star_ccsn_iip.CcsnIIpStarExtras()

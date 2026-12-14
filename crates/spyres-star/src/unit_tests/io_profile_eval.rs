@@ -428,3 +428,72 @@ fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
         0.0_f64.to_bits()
     );
 }
+
+#[test]
+fn test_flux_limit_profile_columns_read_stored_aux_values() {
+    let mut model = StarModel::new(
+        3,
+        vec![1],
+        crate::StarJobControls::default(),
+        crate::StarControls::default(),
+    );
+    model.mstar = M_SUN;
+    model.dt = 1.0e5;
+    model.m = vec![M_SUN, 0.7 * M_SUN, 0.3 * M_SUN];
+    model.m_grav = model.m.clone();
+    model.dm = vec![0.3 * M_SUN, 0.4 * M_SUN, 0.3 * M_SUN];
+    model.dm_bar = model.dm.clone();
+    model.q = vec![1.0, 0.7, 0.3];
+    model.dq = vec![0.3, 0.4, 0.3];
+    model.r = vec![R_SUN, 0.8 * R_SUN, 0.5 * R_SUN];
+    model.ln_r = model.r.iter().map(|v| spyres_math::log(*v)).collect();
+    model.rmid = vec![0.9 * R_SUN, 0.65 * R_SUN, 0.25 * R_SUN];
+    model.rho = vec![1.0, 10.0, 50.0];
+    model.lnd = model.rho.iter().map(|v| spyres_math::log(*v)).collect();
+    model.t = vec![1.0e5, 1.0e6, 1.0e7];
+    model.ln_t = model.t.iter().map(|v| spyres_math::log(*v)).collect();
+    model.lum = vec![L_SUN, 0.8 * L_SUN, 0.4 * L_SUN];
+    model.peos = vec![1.0e6, 1.0e10, 1.0e14];
+    model.opacity = vec![0.3; 3];
+    model.tau = vec![0.67, 10.0, 1.0e3];
+    model.gradr = vec![0.2; 3];
+    model.grada = vec![0.4; 3];
+    model.gradl = vec![0.4; 3];
+    model.gradt = vec![0.2; 3];
+    model.aux.flux_limit_r = vec![0.11, 0.22, 0.33];
+    model.aux.flux_limit_lambda = vec![0.44, 0.55, 0.66];
+
+    let specs =
+        parse_star_profile_columns("flux_limit_R\nflux_limit_lambda\n", None)
+            .expect("parse flux_limit columns");
+    let ctx = StepReportContext::compute_checked(&model).expect("ctx");
+    let pfx =
+        ProfilePrefixCache::build(&model, &ctx, &specs).expect("prefixes");
+
+    assert_eq!(
+        eval_float("flux_limit_R", &model, &ctx, &pfx, 1).to_bits(),
+        0.0_f64.to_bits()
+    );
+    assert_eq!(
+        eval_float("flux_limit_lambda", &model, &ctx, &pfx, 1).to_bits(),
+        1.0_f64.to_bits()
+    );
+
+    model.controls.use_dprad_dm_form_of_t_gradient_eqn = true;
+    assert_eq!(
+        eval_float("flux_limit_R", &model, &ctx, &pfx, 0).to_bits(),
+        0.0_f64.to_bits()
+    );
+    assert_eq!(
+        eval_float("flux_limit_lambda", &model, &ctx, &pfx, 0).to_bits(),
+        1.0_f64.to_bits()
+    );
+    assert_eq!(
+        eval_float("flux_limit_R", &model, &ctx, &pfx, 1).to_bits(),
+        0.22_f64.to_bits()
+    );
+    assert_eq!(
+        eval_float("flux_limit_lambda", &model, &ctx, &pfx, 2).to_bits(),
+        0.66_f64.to_bits()
+    );
+}

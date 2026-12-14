@@ -14,8 +14,9 @@ use spyres_star::io::report::eval_shock_info;
 use spyres_star::{safe_log10, StarModel};
 
 use super::extras_snapshot_scalars_py::{
-    set_star_control_scalars, set_star_report_scalars, set_user_controls,
-    signed_log, surface_iso_frac, CATEGORY_3ALF, CATEGORY_CNO, CATEGORY_PP,
+    set_star_control_scalars, set_star_report_scalars, set_star_xtra_arrays,
+    set_user_controls, signed_log, surface_iso_frac, CATEGORY_3ALF,
+    CATEGORY_CNO, CATEGORY_PP,
 };
 use crate::star::star_py::PyStarModel;
 
@@ -384,6 +385,7 @@ pub(crate) fn build_star_snapshot<'py>(
     d.set_item("case_dir", case_dir)?;
     set_star_control_scalars(&d, model)?;
     set_user_controls(&d, &model.controls)?;
+    set_star_xtra_arrays(&d, model)?;
     set_star_center_and_rti_scalars(&d, model)?;
     d.set_item("need_to_save_profiles_now", false)?;
     if model.controls.rsp_flag {

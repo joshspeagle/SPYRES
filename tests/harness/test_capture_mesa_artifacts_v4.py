@@ -215,3 +215,19 @@ def test_capture_skips_stage_logs_for_a_single_stage(
     """One executed stage leaves nothing to snapshot."""
     work = _run_helper_stages(tmp_path, [("inlist_a", "a.mod", "")])
     assert not cma.stage_logs_needed(work)
+
+
+def test_should_skip_capture_rel_skips_stage_logs_dirs_record() -> None:
+    """`.stage_logs_dirs.tsv` is skipped even when `keep_stage_logs=True`."""
+    assert cma.should_skip_capture_rel(
+        pathlib.PurePosixPath(cma._STAGE_LOGS_DIRS_RECORD),
+        keep_stage_logs=True,
+    )
+    assert not cma.should_skip_capture_rel(
+        pathlib.PurePosixPath("stage_logs/part_01_inlist/profile1.data"),
+        keep_stage_logs=True,
+    )
+    assert cma.should_skip_capture_rel(
+        pathlib.PurePosixPath("stage_logs/part_01_inlist/profile1.data"),
+        keep_stage_logs=False,
+    )

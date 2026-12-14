@@ -203,6 +203,19 @@ impl<'a> StageStepper<'a> {
         Ok(stepper)
     }
 
+    fn prepare_photo_ctx(
+        &mut self,
+        model: &StarModel,
+        extras: &mut dyn StarExtras,
+    ) -> Result<(), StarError> {
+        self.photo_ctx.other_photo_records = extras.other_photo_write(model)?;
+        self.photo_ctx.extra_info = extras.extra_info(model)?;
+        self.photo_ctx.ixtra = model.aux.step_hist.ixtra.to_vec();
+        self.photo_ctx.xtra = model.aux.step_hist.xtra.to_vec();
+        self.photo_ctx.lxtra = model.aux.step_hist.lxtra.to_vec();
+        Ok(())
+    }
+
     /// Whether the loop has stopped (`continue_evolve_loop = .false.`).
     pub(crate) fn is_done(&self) -> bool {
         self.done
@@ -675,9 +688,7 @@ impl<'a> StageStepper<'a> {
             if will_do_photo {
                 // `call s% other_photo_write(s% id, iounit)`
                 // (`star/private/photo_out.f90:168`).
-                self.photo_ctx.other_photo_records =
-                    extras.other_photo_write(model)?;
-                self.photo_ctx.extra_info = extras.extra_info(model)?;
+                self.prepare_photo_ctx(model, extras)?;
                 write_photo_to_case_dir(
                     model,
                     &self.bundle.case_dir,
@@ -807,9 +818,7 @@ impl<'a> StageStepper<'a> {
                 || self.last_default_photo_model != Some(model.model_number)
             {
                 // `star/private/photo_out.f90:168`.
-                self.photo_ctx.other_photo_records =
-                    extras.other_photo_write(model)?;
-                self.photo_ctx.extra_info = extras.extra_info(model)?;
+                self.prepare_photo_ctx(model, extras)?;
                 write_photo_to_case_dir(
                     model,
                     &case_dir,
@@ -972,9 +981,7 @@ impl<'a> StageStepper<'a> {
                 || self.last_default_photo_model != Some(model.model_number)
             {
                 // `star/private/photo_out.f90:168`.
-                self.photo_ctx.other_photo_records =
-                    extras.other_photo_write(model)?;
-                self.photo_ctx.extra_info = extras.extra_info(model)?;
+                self.prepare_photo_ctx(model, extras)?;
                 write_photo_to_case_dir(
                     model,
                     &bundle.case_dir,

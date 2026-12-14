@@ -21,7 +21,7 @@ import pytest
 from spyres import constants
 from spyres.testing.harness import harness_runner, runner_paths
 from tests import case_extras
-from tests.case_extras import star_ccsn_iip
+from tests.case_extras import star_ccsn_iip, star_ccsn_stella
 from tests.case_extras._helpers import fortran_sum
 
 pytestmark = pytest.mark.invariant
@@ -335,3 +335,268 @@ def test_find_stop_m_part3_reads_xa_edited_by_startup() -> None:
     xa = [[0.7, 0.4, 0.1], [0.3, 0.6, 0.9]]
     _, stop_edited = extras.find_stop_m(state, xa)
     assert stop_edited == 0.95 * (8.0 * msun) / msun + 0.05 * (10.0 - 0.1)
+
+
+def test_part_edep_photo_write_preserves_uninitialized_start_m_snan(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`extras_startup` zeroes `stop_m` (`:421`) and exits for `part == -3`
+    (`:428-438`), leaving module-level `start_m` (`:95`) at `-finit-real=snan`.
+    """
+    extras = star_ccsn_iip.CcsnIIpStarExtras()
+    state: dict[str, Any] = {
+        "net_iso_o16": 1,
+        "net_iso_he4": 2,
+        "net_iso_h1": 3,
+        "logrho_min_opal_scvh_limit": -20.0,
+        "m_center": 3.0e33,
+        "star_mass": 11.75,
+        "time": 100.0,
+        "he_core_mass": 3.39,
+        "x_integer_ctrl": [-3] + [0] * 99,
+        "x_ctrl": [0.0] * 100,
+        "total_mass_for_inject_extra_ergs_sec": 0.0,
+        "v_flag": False,
+    }
+    assert extras.extras_startup(state, restart=False) is None
+    records = extras.other_photo_write(state)
+    assert len(records) == 2
+    assert records[1][:16].hex() == "000000000000f47f0000000000000000"
+
+    # Multi-stage reuse: `start_m` from an earlier part must reset in
+    # `extras_controls` before `part == -3` runs.
+    extras.start_m = 1.5156
+    (tmp_path / "inlist_stella").write_text(
+        "&stella\n  save_stella_data_filename = 'mesa'\n/\n",
+        encoding="utf-8",
+    )
+    extras.extras_controls({"case_dir": str(tmp_path)})
+    assert extras.extras_startup(state, restart=False) is None
+    records2 = extras.other_photo_write(state)
+    assert records2[1][:16].hex() == "000000000000f47f0000000000000000"
+
+
+def test_stella_fortran_1pe_and_read_inlist_stella(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`fortran_1pe` matches `-fno-sign-zero` and `read_inlist_stella_into`
+    parses `&stella` (`stella.inc:2-41`).
+    """
+    assert star_ccsn_stella.fortran_1pe(0.0, 12, 6) == "0.000000E+00"
+    assert star_ccsn_stella.fortran_1pe(-0.0, 12, 6) == "0.000000E+00"
+    assert star_ccsn_stella.fortran_1pe(1.0e120, 12, 6) == "1.000000+120"
+    assert star_ccsn_stella.fortran_1pe(1.0, 8, 6) == "********"
+
+    (tmp_path / "inlist_stella").write_text(
+        "&stella\n"
+        "  save_stella_data_filename = 'mesa'\n"
+        "  save_stella_data_when_terminate = .true.\n"
+        "  save_stella_data_for_model_number = 42\n"
+        "  stella_skip_inner_dm = 1d-2 ! cm\n"
+        "  stella_nz_extra = 2\n"
+        "  stella_show_headers = .true.\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    params: dict[str, Any] = {
+        "save_stella_data_filename": "",
+        "save_stella_data_when_terminate": False,
+        "save_stella_data_for_model_number": -1,
+        "stella_skip_inner_dm": 0.0,
+        "stella_nz_extra": 0,
+        "stella_show_headers": False,
+    }
+    star_ccsn_stella.read_inlist_stella_into(tmp_path, params)
+    assert params["save_stella_data_filename"] == "mesa"
+    assert params["save_stella_data_when_terminate"] is True
+    assert params["save_stella_data_for_model_number"] == 42
+    assert params["stella_skip_inner_dm"] == 1.0e-2
+    assert params["stella_nz_extra"] == 2
+    assert params["stella_show_headers"] is True
+
+
+def test_stella_write_files_formats_hyd_abn_wind_and_fe56_quirk(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`write_stella_files` interpolates via `interp_pm`, appends CSM wind,
+    sets `fe56 = 0` (`stella.inc:396-399, 504-505`), and writes `.hyd`/`.abn`.
+    """
+    msun = constants.MSUN
+    nz = 20
+    m = [msun * (2.0 - 0.04 * k) for k in range(nz)]
+    dm = [0.04 * msun] * nz
+    r = [1.0e13 * (nz - k) for k in range(nz)]
+    u = [1.0e7, 5.0e6, 1.0e5] + [4.0e5] * (nz - 3)
+    rho = [1.0e-8 * (k + 1) for k in range(nz)]
+    lnd = [math.log(v) for v in rho]
+    # `fe56` is non-zero in the net; upstream leaves `fe56 = 0`.
+    iso_order = ("h1", "he4", "n14", "o16", "fe54", "fe56", "co56", "ni56")
+    net_iso = {name: i + 1 for i, name in enumerate(iso_order)}
+    xa_row = [0.5, 0.2, 0.05, 0.15, 0.03, 0.02, 0.02, 0.03]
+    state: dict[str, Any] = {
+        "case_dir": str(tmp_path),
+        "nz": nz,
+        "net_iso": net_iso,
+        "m": m,
+        "r": r,
+        "tau": [0.1 * (k + 1) for k in range(nz)],
+        "u": u,
+        "rho": rho,
+        "peos": [1.0e5 * (k + 1) for k in range(nz)],
+        "t": [1.0e4 * (k + 1) for k in range(nz)],
+        "energy": [1.0e12] * nz,
+        "entropy": [1.0e9] * nz,
+        "opacity": [0.34] * nz,
+        "csound": [1.0e6] * nz,
+        "lnd": lnd,
+        "dm": dm,
+        "xa": [list(xa_row) for _ in range(nz)],
+        "m_center": 1.2 * msun,
+        "r_center": 1.0e12,
+    }
+    star_ccsn_stella.write_stella_files(
+        state,
+        fname="mesa",
+        min_surf_log_rho=-12.0,
+        min_velocity=2.0e6,
+        skip_inner_dm=0.0,
+        skip_inner_v_limit=1.0e20,
+        num_points=16,
+        nz_extra=2,
+        mdot_years_for_csm=1.0,
+        mdot_for_csm=1.0e-2,
+        v_csm=100.0,
+        show_headers=True,
+    )
+    hyd = (tmp_path / "mesa.hyd").read_text(encoding="utf-8")
+    abn = (tmp_path / "mesa.abn").read_text(encoding="utf-8")
+    assert hyd.endswith("\n") and abn.endswith("\n")
+    hyd_lines = hyd.splitlines()
+    abn_lines = abn.splitlines()
+    assert len(hyd_lines) == 19
+    assert len(abn_lines) == 17
+    assert "mass IB" in hyd_lines[0]
+    assert "   16" in hyd_lines[1]
+    assert "mass (Msun)" in hyd_lines[2]
+    assert "co+ni" in abn_lines[0]
+    # Interior zones 2..14 respect `min_velocity = 2.0e6` floor.
+    zone5_cols = hyd_lines[7].split()
+    assert float(zone5_cols[5]) >= 2.0e6
+    # Wind zones 15..16 are populated (`u = v_csm * 1e5 = 1e7`).
+    wind_cols = hyd_lines[17].split()
+    assert wind_cols[0] == "15"
+    assert math.isclose(float(wind_cols[5]), 1.0e7, rel_tol=1e-12)
+    # `abn` has Na/Al split from `n14`, and Fe excludes `fe56` (`0.03 / 0.98`).
+    abn_row1 = [float(x) for x in abn_lines[1].split()]
+    expected_fe = 0.03 / 0.98
+    assert math.isclose(abn_row1[17], expected_fe, rel_tol=1e-6)
+
+
+def test_stella_stop_guards_and_hooks_trigger(tmp_path: pathlib.Path) -> None:
+    """Verify STELLA `stop` guards (`stella.inc:178-179, 406-409`) and
+    `CcsnIIpStarExtras` part-5 / terminate triggers.
+    """
+    msun = constants.MSUN
+    nz = 20
+    base_state: dict[str, Any] = {
+        "case_dir": str(tmp_path),
+        "nz": nz,
+        "net_iso": {"h1": 1, "he4": 2, "o16": 3, "co56": 4, "ni56": 5},
+        "m": [msun * (2.0 - 0.04 * k) for k in range(nz)],
+        "r": [1.0e13 * (nz - k) for k in range(nz)],
+        "tau": [0.5] * nz,
+        "u": [3.0e6] * nz,
+        "rho": [1.0e-7] * nz,
+        "peos": [1.0e6] * nz,
+        "t": [1.0e4] * nz,
+        "energy": [1.0e12] * nz,
+        "entropy": [1.0e9] * nz,
+        "opacity": [0.34] * nz,
+        "csound": [1.0e6] * nz,
+        "lnd": [math.log(1.0e-7)] * nz,
+        "dm": [0.04 * msun] * nz,
+        "xa": [[0.7, 0.1, 0.1, 0.05, 0.05] for _ in range(nz)],
+        "m_center": 1.2 * msun,
+        "r_center": 1.0e12,
+    }
+    bad_net = {**base_state, "net_iso": {"h1": 1}}
+    with pytest.raises(RuntimeError, match="ni56 and co56"):
+        star_ccsn_stella.write_stella_files(
+            bad_net,
+            fname="mesa",
+            min_surf_log_rho=-12.0,
+            min_velocity=0.0,
+            skip_inner_dm=0.0,
+            skip_inner_v_limit=1.0e20,
+            num_points=14,
+            nz_extra=0,
+            mdot_years_for_csm=0.0,
+            mdot_for_csm=0.0,
+            v_csm=0.0,
+            show_headers=False,
+        )
+    bad_xsum = {
+        **base_state,
+        "xa": [[0.2, 0.0, 0.0, 0.05, 0.05] for _ in range(nz)],
+    }
+    with pytest.raises(RuntimeError, match="bad raw xsum"):
+        star_ccsn_stella.write_stella_files(
+            bad_xsum,
+            fname="mesa",
+            min_surf_log_rho=-12.0,
+            min_velocity=0.0,
+            skip_inner_dm=0.0,
+            skip_inner_v_limit=1.0e20,
+            num_points=14,
+            nz_extra=0,
+            mdot_years_for_csm=0.0,
+            mdot_for_csm=0.0,
+            v_csm=0.0,
+            show_headers=False,
+        )
+
+    # Hook wiring (`ccsn_IIp/src/run_star_extras.f90:978-982, 1007-1009`).
+    (tmp_path / "inlist_stella").write_text(
+        "&stella\n"
+        "  save_stella_data_filename = 'hook_out'\n"
+        "  save_stella_data_when_terminate = .true.\n"
+        "  save_stella_data_for_model_number = 7\n"
+        "  stella_num_points = 14\n"
+        "  stella_nz_extra = 0\n"
+        "  stella_show_headers = .false.\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    extras = star_ccsn_iip.CcsnIIpStarExtras()
+    hook_state = {
+        **base_state,
+        "model_number": 7,
+        "net_iso_o16": 3,
+        "net_iso_he4": 2,
+        "net_iso_h1": 1,
+        "net_iso_co56": 4,
+        "net_iso_ni56": 5,
+        "logrho_min_opal_scvh_limit": -20.0,
+        "star_mass": 2.0,
+        "time": 100.0,
+        "he_core_mass": 0.0,
+        "shock_mass": 1.5,
+        "x_integer_ctrl": [5] + [0] * 99,
+        "x_ctrl": [0.0, 10.0] + [0.0] * 98,
+        "x_logical_ctrl": [False] * 100,
+        "total_mass_for_inject_extra_ergs_sec": 0.0,
+        "v_flag": False,
+        "restore_nico_mass": False,
+        "fe_core_mass": 0.0,
+        "xa_sub_xa_old": False,
+    }
+    extras.extras_controls(hook_state)
+    extras.extras_startup(hook_state, restart=False)
+    assert extras.extras_finish_step(hook_state) == "keep_going"
+    assert (tmp_path / "hook_out.hyd").is_file()
+    assert (tmp_path / "hook_out.abn").is_file()
+    (tmp_path / "hook_out.hyd").unlink()
+    (tmp_path / "hook_out.abn").unlink()
+    extras.extras_after_evolve(hook_state)
+    assert (tmp_path / "hook_out.hyd").is_file()
+    assert (tmp_path / "hook_out.abn").is_file()

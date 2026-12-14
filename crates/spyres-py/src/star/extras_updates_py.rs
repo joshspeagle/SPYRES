@@ -39,6 +39,18 @@ fn apply_user_ctrl_update(
             let xs: Vec<String> = val.extract()?;
             copy_prefix_slice(&mut model.controls.x_character_ctrl, &xs);
         }
+        "ixtra" => {
+            let xs: Vec<i32> = val.extract()?;
+            copy_prefix_slice(&mut model.aux.step_hist.ixtra, &xs);
+        }
+        "xtra" => {
+            let xs: Vec<f64> = val.extract()?;
+            copy_prefix_slice(&mut model.aux.step_hist.xtra, &xs);
+        }
+        "lxtra" => {
+            let xs: Vec<bool> = val.extract()?;
+            copy_prefix_slice(&mut model.aux.step_hist.lxtra, &xs);
+        }
         _ => return Ok(false),
     }
     Ok(true)

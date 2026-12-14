@@ -339,18 +339,16 @@ pub fn read_star_photo(
     m.aux.rsp.rng.unpack(&packed);
 
     // Sixth part (`photo_in.f90:198-277`).
-    if !p.extra_iwork.is_empty()
-        || !p.extra_work.is_empty()
-        || p.ixtra.iter().any(|&v| v != 0)
-        || p.xtra.iter().any(|&v| v != 0.0)
-        || p.lxtra.iter().any(|&v| v)
-    {
+    if !p.extra_iwork.is_empty() || !p.extra_work.is_empty() {
         return Err(StarError::InvalidInput(String::from(
-            "read_star_photo: the photo holds extra_iwork, extra_work, \
-             ixtra, xtra or lxtra words (star/private/photo_in.f90:198-240), \
-             which SPYRES stars do not carry (#1024)",
+            "read_star_photo: the photo holds extra_iwork or extra_work \
+             words (star/private/photo_in.f90:198-231), which SPYRES stars \
+             do not carry (#1024)",
         )));
     }
+    copy_photo_xtra(&mut m.aux.step_hist.ixtra, &p.ixtra);
+    copy_photo_xtra(&mut m.aux.step_hist.xtra, &p.xtra);
+    copy_photo_xtra(&mut m.aux.step_hist.lxtra, &p.lxtra);
     m.controls.output.need_to_set_history_names_etc =
         p.need_to_set_history_names_etc;
     let history = (p.number_of_history_columns >= 0
@@ -392,8 +390,16 @@ pub fn read_star_photo(
         // A photo with hook records is refused above (#1722).
         other_photo_records: Vec::new(),
         extra_info: (Vec::new(), Vec::new()),
+        ixtra: p.ixtra.clone(),
+        xtra: p.xtra.clone(),
+        lxtra: p.lxtra.clone(),
     };
     Ok((m, ctx))
+}
+
+fn copy_photo_xtra<T: Copy>(dst: &mut [T], src: &[T]) {
+    let n = src.len().min(dst.len());
+    dst[..n].copy_from_slice(&src[..n]);
 }
 
 /// `rsp_photo_in` (`star/private/rsp_def.f90:395-437`): the `RSP` module
