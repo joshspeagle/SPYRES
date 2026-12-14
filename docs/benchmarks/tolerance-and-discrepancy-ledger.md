@@ -26,7 +26,7 @@
 
 ## 2. Documented Upstream Fortran MESA Discrepancies
 
-Line-by-line inspection against Fortran MESA `26.4.1` identified several upstream bugs and implicit precision behaviors. This ledger explains how each behavior arises in MESA and how Safe Rust implements it today. In §2.8 (`RSP2`), `crates/spyres-star/src/rsp/rsp2_ad.rs` implements all four MESA `26.4.1` solver-AD behaviors. Standalone helpers in `crates/spyres-star/src/rsp/rsp2.rs` retain physical forms; see §2.8 for current verification coverage.
+Line-by-line inspection against Fortran MESA `26.4.1` identified several upstream bugs and implicit precision behaviors. This ledger explains how each behavior arises in MESA and how Safe Rust implements it today. In §2.8 (`RSP2`), `crates/spyres-star/src/rsp/rsp2_ad.rs` follows the MESA `26.4.1` source for the four solver-AD behaviors. Standalone helpers in `crates/spyres-star/src/rsp/rsp2.rs` retain physical forms; see §2.8 for current verification coverage.
 
 ### 2.1 Implicit 32-Bit `REAL` (`f32`) Hermite Basis Variables in `interp_2d/private/bicub_db.f`
 
@@ -98,7 +98,7 @@ $$H_P = \min\!\left(\frac{P}{\rho g},\, \sqrt{\frac{P}{G\rho^2}}\right)$$
   3. `compute_Dr` (`hydro_rsp2.f90:912,922`) wraps `w_00` on line 912 yet multiplies by scalar `get_etrb(s, k)` on line 922, dropping $\partial D_r / \partial w_k$.
   4. `do1_turbulent_energy_eqn` (`hydro_rsp2.f90:311`) divides non-turbulent residual `w_00` by unwrapped trial `s% csound(k)`, dropping $(\ln\rho_k, \ln T_k)$ partials when trial $w_k \neq 0$.
 - **Current Crate State**:
-  - Solver-AD routines in `crates/spyres-star/src/rsp/rsp2_ad.rs` match MESA `26.4.1` while standalone helpers in `crates/spyres-star/src/rsp/rsp2.rs` retain physical forms (`crates/spyres-star/tests/rsp/rsp2.rs`).
+  - Solver-AD routines in `crates/spyres-star/src/rsp/rsp2_ad.rs` follow the MESA `26.4.1` source while standalone helpers in `crates/spyres-star/src/rsp/rsp2.rs` retain physical forms (`crates/spyres-star/tests/rsp/rsp2.rs`).
   - `calc_ptrb_ad_tw` (`rsp2_ad.rs:377-414`, wrapped by `eval_rsp2_ptrb_cell_ad` at `:425-435`) applies $w^4$ (`:395-397`), omits `X_ALFAP` from `ptrb_start` (`:403`), and checks `rsp_nz_div_ibotom_cells` (`:385`).
   - `compute_pii_face` (`rsp2_ad.rs:546-586`) sets `t_face = alfa * cp_00 + beta * cp_m1` (`:563`) inside `use_tdc_enthalpy_flux_limiter` (`:573-575`).
   - `compute_dr` (`rsp2_ad.rs:717-736`) uses unwrapped `pow2(w_val(m, k))` (`:732-733`), and `do1_turbulent_energy_eqn` (`rsp2_ad.rs:1031-1080`) divides `w_00` by scalar `model.csound[k]` (`:1044-1046`).
