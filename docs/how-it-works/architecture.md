@@ -71,7 +71,7 @@ On rectangular tables of size $(N_x, N_y)$, `interp_mkbicub_db` solves row and c
 *Figure 1: Generated on CPU by `scripts/docs/figures/build_docs_figures.py` (`plot_interp_stencil_accuracy`, default release `"strict"` build, run date `2026-12-05`). Left shows the exact step (dashed), Steffen monotonic `interp_pm` (ember-orange), and unconstrained `interp_m3b` (dash-dotted blue) at $m/M_\star = 0.45$, with teal knot markers. Right shows 2D bicubic spline error on $f(x, y) = \sin(x)\cos(y)$ across $N_{\mathrm{grid}} \in \{16, 32, 64, 128\}$. Orange circles trace $\mathcal{O}(h^4)$ value error and blue squares trace $\mathcal{O}(h^3)$ gradient error.*
 
 !!! important "Upstream Fortran Precision Note (`bicub_db.f`)"
-    In upstream `interp_2d/private/bicub_db.f`, `fvbicub_db` omits `implicit none`, typing local Hermite scalars (`xp`, `yp`, `cx`, `cy`, `hx2`, `hy2`, `z36th`) as 32-bit `REAL` (`f32`). Safe Rust `"strict"` mode reproduces those implicit-`f32` scalars bit-for-bit against MESA `26.4.1`, whereas `"fast"` mode uses pure `f64` (`crates/spyres-interp2d/src/bicub_eval.rs`).
+    In upstream `interp_2d/private/bicub_db.f`, `fvbicub_db` omits `implicit none`, typing local Hermite scalars (`xp`, `yp`, `cx`, `cy`, `hx2`, `hy2`, `z36th`) as 32-bit `REAL` (`f32`). Safe Rust (`crates/spyres-interp2d/src/exact/bicub_db.rs`) reproduces those implicit-`f32` scalars bit-for-bit against MESA `26.4.1`.
 
 ## 4. Linear Solvers, Integrators, and Physics Tables
 

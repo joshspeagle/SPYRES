@@ -12,7 +12,7 @@
 ## What Remains Outside `v0.1.0` Scope or Under Porting
 
 - **Unsupported upstream controls fail loudly**: By default, `inlist` loading rejects controls whose upstream routines are not yet ported unless you pass `allow_unsupported_controls=True` for diagnostics. See [Defaults Reference](../reference/defaults.md) and [Inlists & Models](../guides/inlists-and-models.md).
-- **Profiles, photos, and final saved models**: The 106-case harness compares declared non-history outputs (`profile*.data`, `.photo`, `.mod`, RSP `map.data`, and extras/astero files) byte-for-byte against `mesa_artifacts`. Across 106 cases, `101` pass and `5` declared artifact gaps are tracked in [Declared Known Gaps](../benchmarks/known-gaps.md).
+- **Profiles, photos, and final saved models**: The 106-case harness compares declared non-history outputs (`profile*.data`, `.photo`, `.mod`, RSP `map.data`, and extras/astero files) byte-for-byte against `mesa_artifacts`. Live pass counts and declared artifact gaps are tracked in [Declared Known Gaps](../benchmarks/known-gaps.md), [Progress Dashboard](../benchmarks/progress-dashboard.md), and `notes/audit/case_table.md`.
 - **Interactive migration tooling and Python or JAX layers**: Automated `run_star_extras.f90` translators target `v0.2.0`. High-level experiment APIs target `v0.4.0`, and JAX engine re-derivation targets `v0.5.0`.
 
 ## Where Current Status Lives
