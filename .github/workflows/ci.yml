@@ -263,9 +263,9 @@ jobs:
 
       - name: Run Ruff formatter, linter, and Mypy strict type checker
         run: |
-          ruff format --check --line-length 80 src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/data/build_physics_bundles.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
-          ruff check src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/data/build_physics_bundles.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
-          mypy --strict src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/data/build_physics_bundles.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
+          ruff format --check --line-length 80 src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
+          ruff check src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
+          mypy --strict src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
 
       - name: Verify bijective known-gaps, Level-2 module hex, and T0 window manifest gates
         run: |
@@ -274,6 +274,9 @@ jobs:
           python -m spyres.testing.probes.module_hex_gate --check-summary
           python scripts/audit/diff_mesa_defaults.py --check --enforce
           python scripts/windows/plan_windows.py --check
+          # Run hermetic generated-artifact checks strictly (exclude MESA/GCC/glibc-source targets and #1765 replay_state).
+          # Pin --sdk-glibc 2.39 so glibc_provenance checks SOURCES.tsv, checksums, and vector headers against the MESA SDK glibc rather than warning on host runner glibc (e.g. Ubuntu 26.04 glibc 2.43).
+          python scripts/data/verify_generated.py --strict --sdk-glibc 2.39 --targets fortran_write_cases binary128_vectors mesa_terminations binary_assets glibc_provenance
 
       - name: Verify generated documentation pages and port manifest dashboard
         run: |
