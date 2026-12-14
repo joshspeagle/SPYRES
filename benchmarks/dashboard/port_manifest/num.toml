@@ -6,45 +6,45 @@ upstream_path = "num/private/decomc.dek"
 module = "num"
 upstream_lines = 429
 upstream_sha256 = "2ba79be3c5b29c651a7300c7fd3079b50b0b7aff0a1aee17b8615e372c61f74e"
-spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
-notes = "decomc and decsolc_done in mod_dc_decsol.rs over the Decsolc and Decsolcs traits (lcd/cpar_decsol work arrays belong to the solver); 2/2 routines verified bit-exact (0-ULP) against MESA 26.4.1 num_r2_oracles."
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol/decomc.rs"]
+notes = "decomc and decsolc_done in mod_dc_decsol/decomc.rs over the Decsolc and Decsolcs traits (lcd/cpar_decsol work arrays belong to the solver); 2/2 routines verified bit-exact (0-ULP) against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
-"decomc" = "crates/spyres-num/src/mod_dc_decsol.rs::decomc"
-"decsolc_done" = "crates/spyres-num/src/mod_dc_decsol.rs::decsolc_done"
+"decomc" = "crates/spyres-num/src/mod_dc_decsol/decomc.rs::decomc"
+"decsolc_done" = "crates/spyres-num/src/mod_dc_decsol/decomc.rs::decsolc_done"
 
 [[files]]
 upstream_path = "num/private/decomr.dek"
 module = "num"
 upstream_lines = 349
 upstream_sha256 = "2af9ad49aa0cbf5b81332565b9f83c1c566609b1727ff45b8fa61c23fb4585d5"
-spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
-notes = "decomr in mod_dc_decsol.rs over the Decsol, Decsols and DecsolBlk traits (if (.false.) debug blocks not ported; calhes and iphes unused upstream); 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol/decomr.rs"]
+notes = "decomr in mod_dc_decsol/decomr.rs over the Decsol, Decsols and DecsolBlk traits (if (.false.) debug blocks not ported; calhes and iphes unused upstream); 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
-"decomr" = "crates/spyres-num/src/mod_dc_decsol.rs::decomr"
+"decomr" = "crates/spyres-num/src/mod_dc_decsol/decomr.rs::decomr"
 
 [[files]]
 upstream_path = "num/private/decsol_done.dek"
 module = "num"
 upstream_lines = 138
 upstream_sha256 = "8febf0be558a4feb67dd976d180ba65140b22d4d4cb8a52ae9b59c750aa6b4ea"
-spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
-notes = "decsol_done in mod_dc_decsol.rs (iop 2 dispatch, labels 13 and 15 free with n as upstream); 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol/decomr.rs"]
+notes = "decsol_done in mod_dc_decsol/decomr.rs (iop 2 dispatch, labels 13 and 15 free with n as upstream); 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
-"decsol_done" = "crates/spyres-num/src/mod_dc_decsol.rs::decsol_done"
+"decsol_done" = "crates/spyres-num/src/mod_dc_decsol/decomr.rs::decsol_done"
 
 [[files]]
 upstream_path = "num/private/estrad.dek"
 module = "num"
 upstream_lines = 332
 upstream_sha256 = "0adb37d95a33401f85705c16a65b9b54bf81fe0699095c640d30dac8744978db"
-spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
-notes = "estrad in mod_dc_decsol.rs (reproduces ijob 9 solve of z1, rejects ijob 8, and uses f_max_mesa for IEEE-754 maxsd NaN operand order); 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol/estrad.rs"]
+notes = "estrad in mod_dc_decsol/estrad.rs (reproduces ijob 9 solve of z1, rejects ijob 8, and uses f_max_mesa for IEEE-754 maxsd NaN operand order); 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
-"estrad" = "crates/spyres-num/src/mod_dc_decsol.rs::estrad"
+"estrad" = "crates/spyres-num/src/mod_dc_decsol/estrad.rs::estrad"
 
 [[files]]
 upstream_path = "num/private/mod_bobyqa.f"
@@ -81,8 +81,8 @@ upstream_path = "num/private/mod_dc_decsol.f"
 module = "num"
 upstream_lines = 14
 upstream_sha256 = "0ca7399c507b0a9c5fc1786a85d26bdc36cdce399a1a221d7723be85d04c4276"
-spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
-notes = "Module wrapper that includes decomc, decomr, estrad, decsol_done, slvrad and slvrod (slvseu.dek is not included, so it is not compiled); the routines are in mod_dc_decsol.rs and the Decsols, Decsolc and Decsolcs traits carry the interfaces of mtx_decsols.dek, mtx_decsolc.dek and mtx_decsolcs.dek."
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol/mod.rs", "crates/spyres-num/src/mod_dc_decsol/decomc.rs", "crates/spyres-num/src/mod_dc_decsol/decomr.rs", "crates/spyres-num/src/mod_dc_decsol/estrad.rs", "crates/spyres-num/src/mod_dc_decsol/slvrad.rs", "crates/spyres-num/src/mod_dc_decsol/slvrod.rs"]
+notes = "Module wrapper that includes decomc, decomr, estrad, decsol_done, slvrad and slvrod (slvseu.dek is not included, so it is not compiled); the routines live in mod_dc_decsol/ submodules re-exported from mod_dc_decsol/mod.rs and the Decsols, Decsolc and Decsolcs traits carry the interfaces of mtx_decsols.dek, mtx_decsolc.dek and mtx_decsolcs.dek."
 
 [[files]]
 upstream_path = "num/private/mod_dop853.f"
@@ -306,22 +306,22 @@ upstream_path = "num/private/slvrad.dek"
 module = "num"
 upstream_lines = 335
 upstream_sha256 = "521895fa818c77ea1b4bcf36c4d21b4b85f580629c4e7b285f6ab53fc85000dd"
-spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
-notes = "slvrad in mod_dc_decsol.rs with second-order back substitution helper slvrad_second_order; 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol/slvrad.rs"]
+notes = "slvrad in mod_dc_decsol/slvrad.rs with second-order back substitution helper slvrad_second_order; 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
-"slvrad" = "crates/spyres-num/src/mod_dc_decsol.rs::slvrad"
+"slvrad" = "crates/spyres-num/src/mod_dc_decsol/slvrad.rs::slvrad"
 
 [[files]]
 upstream_path = "num/private/slvrod.dek"
 module = "num"
 upstream_lines = 395
 upstream_sha256 = "748020257c4b6ccd44a2bc552beb9d804f1cd6a7660da1dc77f431b73462e7cf"
-spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
-notes = "slvrod in mod_dc_decsol.rs (ijob second-order paths and nvar*nz /= n panic as upstream mesa_error); 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol/slvrod.rs"]
+notes = "slvrod in mod_dc_decsol/slvrod.rs (ijob second-order paths and nvar*nz /= n panic as upstream mesa_error); 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
-"slvrod" = "crates/spyres-num/src/mod_dc_decsol.rs::slvrod"
+"slvrod" = "crates/spyres-num/src/mod_dc_decsol/slvrod.rs::slvrod"
 
 [[files]]
 upstream_path = "num/private/slvseu.dek"
