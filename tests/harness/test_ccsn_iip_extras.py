@@ -380,7 +380,7 @@ def test_stella_fortran_1pe_and_read_inlist_stella(
     tmp_path: pathlib.Path,
 ) -> None:
     """`fortran_1pe` matches `-fno-sign-zero` and `read_inlist_stella_into`
-    parses `&stella` (`stella.inc:2-41`).
+    parses `&stella` (`star/test_suite/ccsn_IIp/src/stella/stella.inc:2-41`).
     """
     assert star_ccsn_stella.fortran_1pe(0.0, 12, 6) == "0.000000E+00"
     assert star_ccsn_stella.fortran_1pe(-0.0, 12, 6) == "0.000000E+00"
@@ -419,7 +419,8 @@ def test_stella_write_files_formats_hyd_abn_wind_and_fe56_quirk(
     tmp_path: pathlib.Path,
 ) -> None:
     """`write_stella_files` interpolates via `interp_pm`, appends CSM wind,
-    sets `fe56 = 0` (`stella.inc:396-399, 504-505`), and writes `.hyd`/`.abn`.
+    sets `fe56 = 0` (`star/test_suite/ccsn_IIp/src/stella/stella.inc:396-399,
+    504-505`), and writes `.hyd`/`.abn`.
     """
     msun = constants.MSUN
     nz = 20
@@ -493,7 +494,8 @@ def test_stella_write_files_formats_hyd_abn_wind_and_fe56_quirk(
 
 
 def test_stella_stop_guards_and_hooks_trigger(tmp_path: pathlib.Path) -> None:
-    """Verify STELLA `stop` guards (`stella.inc:178-179, 406-409`) and
+    """Verify STELLA `stop` guards
+    (`star/test_suite/ccsn_IIp/src/stella/stella.inc:178-179, 406-409`) and
     `CcsnIIpStarExtras` part-5 / terminate triggers.
     """
     msun = constants.MSUN
@@ -555,7 +557,8 @@ def test_stella_stop_guards_and_hooks_trigger(tmp_path: pathlib.Path) -> None:
             show_headers=False,
         )
 
-    # Hook wiring (`ccsn_IIp/src/run_star_extras.f90:978-982, 1007-1009`).
+    # Hook wiring
+    # (`star/test_suite/ccsn_IIp/src/run_star_extras.f90:978-982, 1007-1009`).
     (tmp_path / "inlist_stella").write_text(
         "&stella\n"
         "  save_stella_data_filename = 'hook_out'\n"

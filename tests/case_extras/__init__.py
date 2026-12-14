@@ -187,8 +187,9 @@ STOCK_EXTRAS_DIGESTS: frozenset[str] = frozenset(
 #   edits in `extras_startup` (`smooth_xa_by_boxcar_mass`, `set_nico_mass`,
 #   `:453-479`) and `restore_nico_mass` at termination (`:972, 986-997`) are
 #   served as `xa` updates, and part-5 `write_stella_data` writes STELLA input
-#   files (`mesa.abn`/`mesa.hyd`, `stella.inc:2-646`). Part 5 with `add_csm`
-#   (`x_ctrl(19) > 0`, `:616-733`) still raises (`#154`).
+#   files (`mesa.abn`/`mesa.hyd`,
+#   `star/test_suite/ccsn_IIp/src/stella/stella.inc:2-646`). Part 5 with
+#   `add_csm` (`x_ctrl(19) > 0`, `:616-733`) still raises (`#154`).
 #
 # Attaching an unserved handler stops a run that otherwise takes steps, so
 # `resolve_case_extras` leaves it detached and the case stays `unported` (it

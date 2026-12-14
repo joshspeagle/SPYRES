@@ -351,7 +351,8 @@ class CcsnIIpStarExtras:
         "low_density_wind_routine": "other_wind",
         "read_inlist_stella": "extras_controls",
         "set_nico_mass": "extras_startup",
-        # STELLA input files (`ccsn_IIp/src/stella/stella.inc:44-646`).
+        # STELLA input files
+        # (`star/test_suite/ccsn_IIp/src/stella/stella.inc:44-646`).
         "write_stella_data": "output",
         "write_stella_files": "output",
     }
@@ -400,14 +401,17 @@ class CcsnIIpStarExtras:
         self.initial_he_core_mass = 0.0
         self.initial_mass = 0.0
         self.initial_time = 0.0
-        # `start_m` is module-level (`run_star_extras.f90:95`) and NOT zeroed in
-        # `extras_startup` (`:420-438`, where `part == -3` returns early).
+        # `start_m` is module-level
+        # (`star/test_suite/ccsn_IIp/src/run_star_extras.f90:95`) and NOT
+        # zeroed in `extras_startup` (`:420-438`, where `part == -3` exits).
         self.start_m = _INIT_REAL_SNAN
         self.stop_m = 0.0
         self.max_mass_h = -1.0
 
     def read_inlist_stella(self, case_dir: pathlib.Path | str) -> None:
-        """Read `inlist_stella` (`:2-41` of `stella.inc`)."""
+        """Read `inlist_stella`
+        (`star/test_suite/ccsn_IIp/src/stella/stella.inc:2-41`).
+        """
         star_ccsn_stella.read_inlist_stella_into(case_dir, self.stella_params)
 
     def extras_controls(self, state: dict[str, Any]) -> None:
@@ -415,7 +419,8 @@ class CcsnIIpStarExtras:
         (`:95, 105-132`).
         """
         # Upstream `./rn` spawns a fresh `./star` process per stage, resetting
-        # module-level `-finit-real=snan` variables (`run_star_extras.f90:95`).
+        # module-level `-finit-real=snan` variables
+        # (`star/test_suite/ccsn_IIp/src/run_star_extras.f90:95`).
         self.start_m = _INIT_REAL_SNAN
         self.stop_m = _INIT_REAL_SNAN
         self.max_mass_h = -1.0
@@ -783,7 +788,9 @@ class CcsnIIpStarExtras:
         return "keep_going"
 
     def write_stella_data(self, state: dict[str, Any]) -> None:
-        """Write `<fname>.hyd` and `<fname>.abn` (`stella.inc:44-646`)."""
+        """Write `<fname>.hyd` and `<fname>.abn`
+        (`star/test_suite/ccsn_IIp/src/stella/stella.inc:44-646`).
+        """
         star_ccsn_stella.write_stella_data(state, self.stella_params)
 
     def extras_finish_step(self, state: dict[str, Any]) -> str | dict[str, Any]:
@@ -824,11 +831,12 @@ class CcsnIIpStarExtras:
     def extras_after_evolve(self, state: dict[str, Any]) -> None:
         """Run part-5 `write_stella_data` and part-4 `check_rti` (`:738-792`).
 
-        Part-5 `write_stella_data` (`:748-752`, `stella.inc:44-646`) runs when
+        Part-5 `write_stella_data` (`:748-752`,
+        `star/test_suite/ccsn_IIp/src/stella/stella.inc:44-646`) runs when
         `save_stella_data_when_terminate` is set, writing `<fname>.{hyd,abn}`
         in `case_dir` and enforcing all upstream `stop 'write_stella_files'`
-        checks (`stella.inc:406-409, 434-437, 440-444, 453-456, 513-516,
-        541-544, 640-642`).
+        checks (`star/test_suite/ccsn_IIp/src/stella/stella.inc:406-409,
+        434-437, 440-444, 453-456, 513-516, 541-544, 640-642`).
         """
         part = int(state["x_integer_ctrl"][0])
         if part == 5 and bool(

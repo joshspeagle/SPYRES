@@ -19,9 +19,12 @@ from spyres import _rust, constants
 from tests.case_extras import _helpers
 from tests.case_extras._helpers import fortran_sum
 
-_F_NA23 = 0.044538489161177  # Lodders 2009 ratio of na/n (`stella.inc:345`).
-_F_AL27 = 0.0766594958504439  # Lodders 2009 ratio of al/n (`stella.inc:346`).
-_MINX = 1.0e-30  # `stella.inc:372`.
+# Lodders 2009 na/n (`star/test_suite/ccsn_IIp/src/stella/stella.inc:345`).
+_F_NA23 = 0.044538489161177
+# Lodders 2009 al/n (`star/test_suite/ccsn_IIp/src/stella/stella.inc:346`).
+_F_AL27 = 0.0766594958504439
+# `star/test_suite/ccsn_IIp/src/stella/stella.inc:372`.
+_MINX = 1.0e-30
 
 _STELLA_ISOTOPES: tuple[str, ...] = (
     "h1",
@@ -69,7 +72,7 @@ def read_inlist_stella_into(
     params: dict[str, Any],
 ) -> None:
     """Populate ``params`` from ``&stella`` in ``case_dir/inlist_stella``
-    (``stella.inc:2-41``).
+    (``star/test_suite/ccsn_IIp/src/stella/stella.inc:2-41``).
     """
     nml_path = pathlib.Path(case_dir) / "inlist_stella"
     raw = nml_path.read_text(encoding="utf-8")
@@ -134,7 +137,7 @@ def _interp1_pm(
     v_old: list[float],
 ) -> np.ndarray:
     """Port ``interp1`` calling ``interpolate_vector(..., interp_pm, ...)``
-    (``stella.inc:637-643``).
+    (``star/test_suite/ccsn_IIp/src/stella/stella.inc:637-643``).
     """
     arr = np.asarray(v_old, dtype=np.float64)
     try:
@@ -151,7 +154,9 @@ def _interp1_pm(
 
 
 def write_stella_data(state: dict[str, Any], params: dict[str, Any]) -> None:
-    """Port ``write_stella_data`` (``stella.inc:44-55``)."""
+    """Port ``write_stella_data``
+    (``star/test_suite/ccsn_IIp/src/stella/stella.inc:44-55``).
+    """
     write_stella_files(
         state,
         fname=str(params["save_stella_data_filename"]),
@@ -184,7 +189,7 @@ def write_stella_files(
     show_headers: bool,
 ) -> None:
     """Write ``<fname>.hyd`` and ``<fname>.abn`` into ``state["case_dir"]``
-    (``stella.inc:58-646``).
+    (``star/test_suite/ccsn_IIp/src/stella/stella.inc:58-646``).
     """
     case_dir = pathlib.Path(str(state.get("case_dir", ".")))
     net_iso_map = state["net_iso"]
@@ -223,7 +228,7 @@ def write_stella_files(
     else:
         radius_wind = 0.0
 
-    # `stella.inc:157-176`.
+    # `star/test_suite/ccsn_IIp/src/stella/stella.inc:157-176`.
     k_center = nz
     for k in range(nz, 0, -1):
         if float(m_arr[k - 1]) >= m_center_star + skip_inner_dm * msun:
@@ -239,7 +244,7 @@ def write_stella_files(
             k_surf = k
             break
 
-    # `stella.inc:178-179`.
+    # `star/test_suite/ccsn_IIp/src/stella/stella.inc:178-179`.
     i_ni56 = iso_slot["ni56"]
     i_co56 = iso_slot["co56"]
     if i_ni56 <= 0 or i_co56 <= 0:
@@ -264,7 +269,7 @@ def write_stella_files(
         interp_ks_list.append(interp_ks_list[-1] + 1.0)
     interp_ks = np.asarray(interp_ks_list, dtype=np.float64)
 
-    # `stella.inc:218-225`.
+    # `star/test_suite/ccsn_IIp/src/stella/stella.inc:218-225`.
     mmid = [0.0] * nz
     rmid = [0.0] * nz
     taumid = [0.0] * nz
@@ -276,7 +281,8 @@ def write_stella_files(
     rmid[nz - 1] = 0.5 * (float(r_arr[nz - 1]) + r_center_star)
     taumid[nz - 1] = float(tau_arr[nz - 1])
 
-    # Cell centers ordered inner-to-outer (`stella.inc:228-261`).
+    # Cell centers inner-to-outer
+    # (`star/test_suite/ccsn_IIp/src/stella/stella.inc:228-261`).
     rev_idx = [k_center - k for k in range(1, nz_mod + 1)]
     mmid_out = _interp1_pm(model_ks, interp_ks, [mmid[j] for j in rev_idx])
     rmid_out = _interp1_pm(model_ks, interp_ks, [rmid[j] for j in rev_idx])
@@ -377,7 +383,8 @@ def write_stella_files(
             + "".join(lbl.rjust(14) for lbl in abn_labels_14)
         )
 
-    # First pass over `i = 1..n` measuring `co56 + ni56` (`stella.inc:375-445`).
+    # First pass over `i = 1..n` measuring `co56 + ni56`
+    # (`star/test_suite/ccsn_IIp/src/stella/stella.inc:375-445`).
     total_co56 = 0.0
     total_ni56 = 0.0
     mass = m_center
@@ -394,7 +401,8 @@ def write_stella_files(
                 f"bad total_co56+total_ni56 at zone {i + 1}"
             )
 
-    # Preserve `(tot_co56 + tot_ni56)` mass (`stella.inc:448-459`).
+    # Preserve `(tot_co56 + tot_ni56)` mass
+    # (`star/test_suite/ccsn_IIp/src/stella/stella.inc:448-459`).
     f = _helpers.fdiv(tot_co56 + tot_ni56, total_co56 + total_ni56)
     o16_arr = iso_out.get("o16")
     co56_arr = iso_out.get("co56")
@@ -415,7 +423,8 @@ def write_stella_files(
         if ni56_arr is not None:
             ni56_arr[i] = f * n_i
 
-    # Write `io_hyd` and `io_abn` rows (`stella.inc:461-568`).
+    # Write `io_hyd` and `io_abn` rows
+    # (`star/test_suite/ccsn_IIp/src/stella/stella.inc:461-568`).
     r = 0.0
     density = 0.0
     temperature = 0.0
@@ -472,7 +481,8 @@ def write_stella_files(
             )
         )
 
-    # Extra wind zones (`stella.inc:570-606`).
+    # Extra wind zones
+    # (`star/test_suite/ccsn_IIp/src/stella/stella.inc:570-606`).
     if nz_extra > 0 and radius_wind > r:
         velocity = v_csm * 1.0e5
         k_wind = mdot_for_csm * msun / secyer / (4.0 * pi * velocity)
@@ -525,12 +535,14 @@ def _normalize_stella_zone_abundances(
     zone_idx: int,
 ) -> dict[str, float]:
     """Normalize STELLA mass fractions for 0-based ``zone_idx``, preserving
-    upstream ``fe56 = 0.0`` (`stella.inc:388-445, 488-545`).
+    upstream ``fe56 = 0.0``
+    (`star/test_suite/ccsn_IIp/src/stella/stella.inc:388-445, 488-545`).
     """
     vals = {
         name: float(iso_out[name][zone_idx]) if name in iso_out else 0.0
         for name in _STELLA_ISOTOPES
-        if name != "fe56"  # `stella.inc:396-399` leaves `fe56 = 0.0`
+        # `star/test_suite/ccsn_IIp/src/stella/stella.inc:396-399`: `fe56 = 0`.
+        if name != "fe56"
     }
     fe56 = 0.0
     n14_raw = vals["n14"]
