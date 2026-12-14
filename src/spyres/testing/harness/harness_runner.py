@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -700,13 +701,14 @@ def run_traced_case(
             plus one; ``#640``). Polled every
             ``monitor_interval_sec`` and only in a worker process.
         rates_cache: Rate-table cache state to run from (``#1656``).
-            ``"warm"`` runs from the persisted cache SPYRES fills itself,
-            after pre-warming it with the tables of every net the case
-            names (``_case_net_names``), built without evolution. If the
-            judged run still has to create tables, the pre-warm missed a
-            net, and the case is run once more from the cache that run
-            filled; that repeat is judged and the state says so.
-            ``"cold"`` runs from an empty cache.
+            ``"warm"`` isolates each run in a fresh scoped
+            ``SPYRES_RATES_CACHE`` directory (optionally seeded from an
+            explicit directory in ``SPYRES_RATES_CACHE_SEED`` or a non-default
+            ``SPYRES_RATES_CACHE``, never the user's persisted cache under
+            ``SPYRES_CACHE_DIR``) and pre-warms every net the case names
+            (``_case_net_names``) without evolution. ``"cold"`` runs once
+            from an empty scoped directory. Neither mode retries on runtime
+            table creations or touches the user cache.
 
     Returns:
         ``TraceRunOutcome`` summarizing execution status, termination, resource
@@ -724,7 +726,7 @@ def run_traced_case(
     eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
 
     def once(
-        cache_dir: pathlib.Path | None, report: pathlib.Path
+        cache_dir: pathlib.Path, report: pathlib.Path
     ) -> _verdict_types.TraceRunOutcome:
         runner_paths._clear_stale_history_outputs(out_target, is_logs_dir)
         if keep_artifacts and is_logs_dir:
@@ -750,22 +752,24 @@ def run_traced_case(
                 step_cap=step_cap,
             )
 
+    seed_dir = _resolve_warm_seed_dir() if rates_cache == "warm" else None
     with tempfile.TemporaryDirectory(prefix="spyres_rates_cache_") as tmp:
         root = pathlib.Path(tmp)
-        cold_dir = root / "cache" if rates_cache == "cold" else None
-        if cold_dir is not None:
-            cold_dir.mkdir()
-        state = rates_cache
+        scoped_cache = root / "cache"
+        scoped_cache.mkdir()
         if rates_cache == "warm":
-            state = _prewarm_rates_cache(case_dir, root / "prewarm.jsonl")
-        outcome = once(cold_dir, root / "first.jsonl")
-        created = _created_cacheable_tables(root / "first.jsonl")
-        if rates_cache == "warm" and created > 0:
-            outcome = once(None, root / "repeat.jsonl")
-            state += f"; {created} created by the run, judged on 1 repeat"
-            again = _created_cacheable_tables(root / "repeat.jsonl")
-            if again > 0:
-                state += f"; {again} created on the repeat"
+            state = _prewarm_rates_cache(
+                case_dir,
+                root / "prewarm.jsonl",
+                scoped_cache,
+                seed_dir=seed_dir,
+            )
+        else:
+            state = "cold"
+        outcome = once(scoped_cache, root / "trace.jsonl")
+        created = _created_cacheable_tables(root / "trace.jsonl")
+        if created > 0:
+            state += f"; {created} created at runtime"
     outcome = dataclasses.replace(outcome, rates_cache_state=state)
     if suite != "astero":
         return outcome
@@ -810,24 +814,79 @@ def _case_net_names(case_dir: pathlib.Path) -> list[str]:
     return sorted(names)
 
 
-def _prewarm_rates_cache(case_dir: pathlib.Path, report: pathlib.Path) -> str:
-    """Fill the persisted rates cache with the case's nets (``#1656``).
+def _resolve_warm_seed_dir() -> pathlib.Path | None:
+    """Return an explicit pre-warm seed directory, never the user cache.
 
-    Builds the rate tables of each net of ``_case_net_names`` through the
-    same table build a run uses, without evolution, so the judged run
-    starts from the warm cache a MESA test suite runs from. A name that
-    is not a readable net is skipped.
+    Honors ``SPYRES_RATES_CACHE_SEED`` first, else an explicit
+    ``SPYRES_RATES_CACHE`` directory (for example one restored in CI), provided
+    it exists, is not ``"off"``, and does not point at the default user
+    persisted cache directory returned by ``star_rates_cache_dir()``.
+    """
+    persisted = _rust.star_rates_cache_dir()
+    persisted_resolved = (
+        pathlib.Path(persisted).resolve() if persisted else None
+    )
+    for var in ("SPYRES_RATES_CACHE_SEED", "SPYRES_RATES_CACHE"):
+        raw = os.environ.get(var, "").strip()
+        if not raw or raw == "off":
+            continue
+        candidate = pathlib.Path(raw)
+        if not candidate.is_dir():
+            continue
+        if (
+            persisted_resolved is not None
+            and candidate.resolve() == persisted_resolved
+        ):
+            continue
+        return candidate
+    return None
+
+
+def _seed_scoped_cache(
+    seed_dir: pathlib.Path, scoped_dir: pathlib.Path
+) -> None:
+    """Populate ``scoped_dir`` from read-only ``*_1.bin`` cache files."""
+    for entry in seed_dir.iterdir():
+        if not (entry.is_file() and entry.name.endswith("_1.bin")):
+            continue
+        dst = scoped_dir / entry.name
+        if dst.exists():
+            continue
+        try:
+            os.link(entry, dst)
+        except OSError:
+            shutil.copy2(entry, dst)
+
+
+def _prewarm_rates_cache(
+    case_dir: pathlib.Path,
+    report: pathlib.Path,
+    cache_dir: pathlib.Path,
+    *,
+    seed_dir: pathlib.Path | None = None,
+) -> str:
+    """Fill a scoped rates-cache directory with the case's nets (``#1656``).
+
+    Copies any explicit read-only seed tables from ``seed_dir`` into
+    ``cache_dir`` and builds any remaining tables of ``_case_net_names``
+    without evolution, leaving the user's persisted cache untouched. A name
+    that is not a readable net is skipped.
 
     Args:
         case_dir: Test-suite case directory (searched for nets first).
         report: Cache report path for the pre-warm.
+        cache_dir: Scoped directory bound to ``SPYRES_RATES_CACHE``.
+        seed_dir: Optional read-only pre-warmed cache directory.
 
     Returns:
         The rates-cache state: ``"warm"`` when nothing had to be created,
         else ``"warm after pre-warm, N created"``.
     """
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    if seed_dir is not None:
+        _seed_scoped_cache(seed_dir, cache_dir)
     created = 0
-    with _rates_cache_env(None, report):
+    with _rates_cache_env(cache_dir, report):
         for name in _case_net_names(case_dir):
             try:
                 created += _rust.star_prewarm_rate_tables([name], str(case_dir))
@@ -838,18 +897,13 @@ def _prewarm_rates_cache(case_dir: pathlib.Path, report: pathlib.Path) -> str:
 
 @contextlib.contextmanager
 def _rates_cache_env(
-    cache_dir: pathlib.Path | None, report: pathlib.Path
+    cache_dir: pathlib.Path, report: pathlib.Path
 ) -> Iterator[None]:
-    """Point a run at a rate-table cache and a cache report (``#1656``).
-
-    ``SPYRES_RATES_CACHE`` names the cache (unset: the persisted cache
-    under the data directory) and ``SPYRES_RATES_CACHE_REPORT`` the file
-    each ``do_one`` appends its cache use to, one JSON object per line.
-    Workers inherit both through the environment.
+    """Point a run at a scoped rate-table cache and cache report (``#1656``).
 
     Args:
-        cache_dir: Cache directory, or ``None`` for the persisted cache.
-        report: Path of the cache report.
+        cache_dir: Explicit cache directory assigned to ``SPYRES_RATES_CACHE``.
+        report: Path assigned to ``SPYRES_RATES_CACHE_REPORT``.
 
     Yields:
         Nothing; the previous values are restored on exit.
@@ -858,10 +912,7 @@ def _rates_cache_env(
         k: os.environ.get(k)
         for k in ("SPYRES_RATES_CACHE", "SPYRES_RATES_CACHE_REPORT")
     }
-    if cache_dir is None:
-        os.environ.pop("SPYRES_RATES_CACHE", None)
-    else:
-        os.environ["SPYRES_RATES_CACHE"] = str(cache_dir)
+    os.environ["SPYRES_RATES_CACHE"] = str(cache_dir)
     os.environ["SPYRES_RATES_CACHE_REPORT"] = str(report)
     try:
         yield

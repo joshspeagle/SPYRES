@@ -129,12 +129,16 @@ fn child_process_restart_worker() {
 
 fn spawn_restart_child(mode: &str, in_path: &Path, out_path: Option<&Path>) {
     let exe = env::current_exe().expect("current test executable");
+    let cache_dir = in_path.with_extension("rates_cache");
+    let _ = fs::remove_dir_all(&cache_dir);
+    fs::create_dir_all(&cache_dir).expect("create child rates cache dir");
     let mut cmd = Command::new(exe);
     cmd.args([
         "--exact",
         "checkpoint_child_process_restart::child_process_restart_worker",
         "--nocapture",
     ])
+    .env("SPYRES_RATES_CACHE", &cache_dir)
     .env("SPYRES_CHILD_RESTART_MODE", mode)
     .env("SPYRES_CHILD_IN", in_path);
     if mode == "mismatch" {
@@ -144,6 +148,7 @@ fn spawn_restart_child(mode: &str, in_path: &Path, out_path: Option<&Path>) {
         cmd.env("SPYRES_CHILD_OUT", out);
     }
     let output = cmd.output().expect("spawn child restart test process");
+    let _ = fs::remove_dir_all(&cache_dir);
     assert!(
         output.status.success(),
         "child restart mode {mode} failed: {}",

@@ -804,6 +804,39 @@ fn assert_all_raw_cases_pass_strict(suite_dir: &std::path::Path) {
     }
 }
 
+fn run_binary_pinned(
+    cache_dir: &std::path::Path,
+    case_dir: &std::path::Path,
+    max_steps_cap: Option<usize>,
+) -> Result<spyres_binary::BinaryCaseRunReport, StarError> {
+    spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        cache_dir,
+        || run_binary_test_suite_case(case_dir, max_steps_cap),
+    )
+}
+
+fn run_binary_pinned_with_extras(
+    cache_dir: &std::path::Path,
+    case_dir: &std::path::Path,
+    max_steps_cap: Option<usize>,
+    logs_opts: BinaryLogsOptions<'_>,
+    inlist_opts: InlistLoadOptions,
+    extras: &mut dyn BinaryExtras,
+) -> Result<spyres_binary::BinaryCaseRunReport, StarError> {
+    spyres_star::micro::rates_run::with_pinned_rates_cache_dir(
+        cache_dir,
+        || {
+            run_binary_test_suite_case_with_extras(
+                case_dir,
+                max_steps_cap,
+                logs_opts,
+                inlist_opts,
+                extras,
+            )
+        },
+    )
+}
+
 #[test]
 fn test_recursive_binary_inlists_and_all_8_cases_capped_4_steps() {
     let Some(suite_dir) = resolve_suite_dir() else {
@@ -831,7 +864,8 @@ fn test_recursive_binary_inlists_and_all_8_cases_capped_4_steps() {
          &controls\n  initial_mass = 10.0\n/\n",
     )
     .expect("write synthetic unsupported inlist1");
-    let raw_unsup_err = run_binary_test_suite_case(&bad_tmp.root, Some(4))
+    let cache_dir = bad_tmp.root.join("rates_cache");
+    let raw_unsup_err = run_binary_pinned(&cache_dir, &bad_tmp.root, Some(4))
         .expect_err("synthetic case must fail on unsupported star controls");
     assert!(
         matches!(raw_unsup_err, StarError::InvalidInput(_))
@@ -842,9 +876,12 @@ fn test_recursive_binary_inlists_and_all_8_cases_capped_4_steps() {
     let raw_gr_tmp = TempDirGuard::new("raw_gr_strict");
     let raw_gr_dir = raw_gr_tmp.root.join("jdot_gr_check");
     copy_dir_verbatim(&suite_dir.join("jdot_gr_check"), &raw_gr_dir);
-    let raw_gr_rep = run_binary_test_suite_case(&raw_gr_dir, Some(4)).expect(
-        "unmodified jdot_gr_check copy must pass strict validation (#299)",
-    );
+    let raw_gr_rep = run_binary_pinned(
+        &raw_gr_tmp.root.join("rates_cache"),
+        &raw_gr_dir,
+        Some(4),
+    )
+    .expect("unmodified jdot_gr_check copy must pass strict validation (#299)");
     assert_eq!(raw_gr_rep.total_steps, 4);
     assert_eq!(raw_gr_rep.termination_code, "MaxStepsCap");
 
@@ -876,12 +913,14 @@ fn test_recursive_binary_inlists_and_all_8_cases_capped_4_steps() {
     assert!((gr_ctrl.initial_separation_in_rsuns - 2.0).abs() < 1.0e-12);
     assert!(gr_ctrl.do_jdot_gr && !gr_ctrl.do_jdot_mb && gr_ctrl.do_jdot_ml);
 
+    let all8_cache = tmp.root.join("rates_cache");
     for &case_name in &BINARY_CASES {
         let case_dir = cleaned_suite.join(case_name);
         let bctrl =
             BinaryInlistControls::from_case_dir(&case_dir).expect("bctrl");
         let mut extras = build_test_case_extras(case_name, &bctrl);
-        let rep = run_binary_test_suite_case_with_extras(
+        let rep = run_binary_pinned_with_extras(
+            &all8_cache,
             &case_dir,
             Some(4),
             BinaryLogsOptions::default(),
@@ -937,10 +976,11 @@ fn test_coupled_double_bh_35_steps_preserves_star_controls() {
     assert!(b1.controls.use_ledoux_criterion);
     assert!(b1.controls.use_other_wind);
 
+    let dbh_cache = tmp.root.join("rates_cache");
     // Without an installed hook upstream runs its default `null_other_wind`,
     // which returns `w = 0` (`star/other/other_wind.f90:35-48`, installed at
     // `star/private/init.f90:599`), so the run proceeds.
-    run_binary_test_suite_case(&cdir, Some(2))
+    run_binary_pinned(&dbh_cache, &cdir, Some(2))
         .expect("use_other_wind without a hook runs null_other_wind (w = 0)");
 
     let mut b_probe = b1;
@@ -973,7 +1013,8 @@ fn test_coupled_double_bh_35_steps_preserves_star_controls() {
     assert!(bin_probe.donor.controls.use_ledoux_criterion);
     assert!(bin_probe.donor.controls.use_other_wind);
 
-    let rep = run_binary_test_suite_case_with_extras(
+    let rep = run_binary_pinned_with_extras(
+        &dbh_cache,
         &cdir,
         Some(35),
         BinaryLogsOptions::default(),
@@ -1017,7 +1058,9 @@ fn test_uncapped_jdot_ls_check_campaign() {
     let mut extras = JdotLsCheckExtras::default();
     let out_root = tmp.root.join("out");
     fs::create_dir_all(&out_root).expect("create jdot_ls_check output root");
-    let rep = run_binary_test_suite_case_with_extras(
+    let cache_dir = tmp.root.join("rates_cache");
+    let rep = run_binary_pinned_with_extras(
+        &cache_dir,
         &staged_raw,
         None,
         // Star logs on, so the profiles and their save lines are written.

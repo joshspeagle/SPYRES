@@ -155,7 +155,7 @@ fn reject_hook_flags_without_handler(
 /// Covers every hook [`crate::inlist::runner::install_star_aux_hooks`] sets,
 /// so a model built during creation or loading calls the same hooks
 /// upstream does there (`#1688`).
-fn carry_extras_hooks(
+pub(crate) fn carry_extras_hooks(
     src: &crate::state::hydro_state::HydroAuxState,
     model: &mut StarModel,
 ) {
@@ -184,6 +184,9 @@ fn carry_extras_hooks(
     }
     if src.other_screening.is_some() {
         aux.other_screening.clone_from(&src.other_screening);
+    }
+    if src.other_rate_get.is_some() {
+        aux.other_rate_get.clone_from(&src.other_rate_get);
     }
     if src.other_kap_get.is_some() {
         aux.other_kap_get.clone_from(&src.other_kap_get);
@@ -657,6 +660,17 @@ fn init_or_update_model_impl_inner(
     };
     let bundle = &bundle;
     let _hooks_guard = ExtrasHooksGuard::new(&hooks);
+    // `starlib_init(s, ierr)` fixes `rates_cache_suffix_for_star` once per run
+    // before `do_load1_star` (`star/job/run_star_support.f90:371`,
+    // `star/public/star_lib.f90:154-171`, `star/private/star_private_def.f90:442`).
+    crate::micro::rates_run::current_rates_run()
+        .set_cache_suffix_once(&bundle.job.rate_cache_suffix)
+        .map_err(|e| StarError::MicrophysicsError(e.to_string()))?;
+    if let Some(prev) = existing_model.as_ref() {
+        prev.rates_run
+            .set_cache_suffix_once(&bundle.job.rate_cache_suffix)
+            .map_err(|e| StarError::MicrophysicsError(e.to_string()))?;
+    }
     if let Some(mesa_dir) = crate::controls::star_job::resolve_star_mesa_dir(
         &bundle.job.mesa_dir,
         Some(&bundle.case_dir),
@@ -772,6 +786,7 @@ fn init_or_update_model_impl_inner(
             bundle,
             controls.clone(),
             job.clone(),
+            &hooks,
             &photo_name,
             extras,
         )?;
@@ -942,20 +957,6 @@ fn init_or_update_model_impl_inner(
         m
     };
 
-    // Every load and build route of `model_builder` calls `set_net` on the
-    // star's net (`star/private/init.f90:954,993`, `read_model.f90:381`,
-    // `init_model.f90:193`, `rsp.f90:83-85`), and `set_net` calls
-    // `set_rate_factors` twice (`star/private/net.f90:670,729`). The restart
-    // route has already run `set_net` (`init.f90:905`, `load_restart_photo`).
-    if !builder_restart {
-        let net_info = crate::micro::micro::get_or_load_net(
-            model.job.net_name.trim(),
-            Some(&bundle.case_dir),
-        )?;
-        crate::micro::net::set_rate_factors(&mut model, &net_info)?;
-        crate::micro::net::set_rate_factors(&mut model, &net_info)?;
-    }
-
     if did_load_saved_model {
         // `if (s% dt_next < 0) s% dt_next = yrs_for_init_timestep(s)*secyer`
         // after `do_read_saved_model` (`star/private/init.f90:932`): a
@@ -1069,6 +1070,26 @@ fn init_or_update_model_impl_inner(
     if !builder_restart {
         model.tau_base =
             crate::hydro::brunt_surf::get_atm_tau_base(&model.controls)?;
+        // Every load and build route of `model_builder` calls `set_net` on the
+        // star's net (`star/private/init.f90:954,993`, `read_model.f90:381`,
+        // `init_model.f90:193`, `rsp.f90:83-85`), and `set_net` calls
+        // `set_rate_factors` twice (`star/private/net.f90:670,729`). Running
+        // this after `model.job`, `model.controls`, and `carry_extras_hooks`
+        // resolves the star's net in `model.rates_run` with its own controls,
+        // `rate_cache_suffix`, and `other_rate_get` before `model_builder_tail`
+        // or `change_net`. Restart already ran `set_net` (`load_restart_photo`).
+        let net_name = model.job.net_name.trim().to_string();
+        crate::micro::micro::record_net_search_dir(
+            &mut model,
+            Some(&bundle.case_dir),
+        );
+        let net_info = crate::micro::micro::resolve_net_with_dir(
+            &model,
+            &net_name,
+            Some(&bundle.case_dir),
+        )?;
+        crate::micro::net::set_rate_factors(&mut model, &net_info)?;
+        crate::micro::net::set_rate_factors(&mut model, &net_info)?;
     }
     if builder_restart {
         crate::init::restart::finish_restart(&mut model, extras)?;

@@ -90,6 +90,19 @@ pub fn prewarm_rate_tables(
     Ok(summary.created.iter().filter(|c| c.which == 1).count())
 }
 
+/// Runs `f` on the current thread with `RatesRunScope::enter_from_env`
+/// resolving its rate-table cache to `cache_dir` instead of reading
+/// `SPYRES_RATES_CACHE` or the user's persisted cache directory (#1656).
+pub fn with_pinned_rates_cache_dir<R>(
+    cache_dir: impl AsRef<std::path::Path>,
+    f: impl FnOnce() -> R,
+) -> R {
+    RatesRun::with_cache_override(
+        RateTableCache::Dir(cache_dir.as_ref().to_path_buf()),
+        f,
+    )
+}
+
 /// One program run: see the module documentation.
 pub struct RatesRunScope {
     run: RatesRun,
