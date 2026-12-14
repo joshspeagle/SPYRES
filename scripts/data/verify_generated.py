@@ -2363,8 +2363,10 @@ def _build_target_alias_map() -> dict[str, tuple[str, ...]]:
 
 def _resolve_requested_targets(
     raw_targets: Sequence[str] | None,
+    *,
+    flag_name: str = "target",
 ) -> set[str] | None:
-    """Resolve CLI ``--targets`` group and artifact aliases to canonical IDs."""
+    """Resolve CLI ``--targets``/``--exclude`` names and groups to IDs."""
     if not raw_targets:
         return None
     alias_map = _build_target_alias_map()
@@ -2377,7 +2379,7 @@ def _resolve_requested_targets(
             if tok not in alias_map:
                 valid = ", ".join(sorted(alias_map))
                 raise ValueError(
-                    f"Unknown target {tok!r}; expected one of: {valid}"
+                    f"Unknown {flag_name} {tok!r}; expected one of: {valid}"
                 )
             selected.update(alias_map[tok])
     return selected
@@ -2441,6 +2443,8 @@ def _collect_rust_results(
     cfg: VerifyConfig,
     selected: set[str] | None,
     discovered_paths: list[str],
+    *,
+    force_discovery: bool = False,
 ) -> list[CheckResult]:
     """Verify registered generated Rust files and flag unregistered ones."""
     results: list[CheckResult] = []
@@ -2459,7 +2463,7 @@ def _collect_rust_results(
             )
             if res is not None:
                 results.append(res)
-    if selected is None or rust_filter_on:
+    if selected is None or rust_filter_on or force_discovery:
         for rel_path in discovered_paths:
             if rel_path not in _RUST_BY_PATH:
                 results.append(
@@ -2583,6 +2587,8 @@ def _collect_non_rust_results(
     cfg: VerifyConfig,
     selected: set[str] | None,
     discovered_non_rust: list[str],
+    *,
+    force_discovery: bool = False,
 ) -> list[CheckResult]:
     """Verify MESA tables, fixtures, audit ledgers, and glibc provenance."""
     results: list[CheckResult] = []
@@ -2602,7 +2608,7 @@ def _collect_non_rust_results(
         )
         if res is not None:
             results.append(res)
-    if selected is None or non_rust_filter_on:
+    if selected is None or non_rust_filter_on or force_discovery:
         registered = _registered_non_rust_paths(cfg)
         for rel_path in discovered_non_rust:
             if rel_path not in registered:
@@ -2635,11 +2641,23 @@ def _collect_verification_results(
     selected: set[str] | None,
     discovered_paths: list[str],
     discovered_non_rust: list[str],
+    *,
+    force_discovery: bool = False,
 ) -> list[CheckResult]:
     """Execute selected generated-file, table, fixture, and provenance runs."""
     return [
-        *_collect_rust_results(cfg, selected, discovered_paths),
-        *_collect_non_rust_results(cfg, selected, discovered_non_rust),
+        *_collect_rust_results(
+            cfg,
+            selected,
+            discovered_paths,
+            force_discovery=force_discovery,
+        ),
+        *_collect_non_rust_results(
+            cfg,
+            selected,
+            discovered_non_rust,
+            force_discovery=force_discovery,
+        ),
     ]
 
 
@@ -2692,23 +2710,40 @@ def _summarize_results(
 
 
 def run_verification(
-    cfg: VerifyConfig, targets: Sequence[str] | None = None
+    cfg: VerifyConfig,
+    targets: Sequence[str] | None = None,
+    exclude: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Run all selected generated-artifact and provenance verifications.
 
     Args:
         cfg: Verification configuration.
         targets: Optional target names or groups to verify.
+        exclude: Optional target names, paths, or groups to exclude.
 
     Returns:
         Structured report dictionary with ``exit_code``, ``overall_status``,
         ``summary``, discovered artifact lists, and ``checks``.
     """
-    selected = _resolve_requested_targets(targets)
+    requested = _resolve_requested_targets(targets, flag_name="target")
+    excluded = _resolve_requested_targets(exclude, flag_name="exclude")
+    if excluded is not None:
+        base = (
+            set(requested)
+            if requested is not None
+            else set(_STATIC_TARGET_ALIASES["all"])
+        )
+        selected: set[str] | None = base - excluded
+    else:
+        selected = requested
     discovered_paths = discover_generated_rust_files(cfg.repo_root)
     discovered_non_rust = discover_generated_non_rust_files(cfg.repo_root)
     results = _collect_verification_results(
-        cfg, selected, discovered_paths, discovered_non_rust
+        cfg,
+        selected,
+        discovered_paths,
+        discovered_non_rust,
+        force_discovery=requested is None,
     )
     overall, exit_code, counts = _summarize_results(results, cfg, selected)
     return {
@@ -2716,6 +2751,7 @@ def run_verification(
         "exit_code": exit_code,
         "strict": cfg.effective_strict,
         "requested_targets": sorted(selected) if selected is not None else None,
+        "excluded_targets": sorted(excluded) if excluded is not None else [],
         "repo_root": str(cfg.repo_root),
         "mesa_dir": str(cfg.mesa_dir) if cfg.mesa_dir is not None else None,
         "skip_mesa_tables": cfg.skip_mesa_tables,
@@ -2811,6 +2847,16 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional target IDs, paths, or groups (rust, tables, glibc).",
     )
+    parser.add_argument(
+        "--exclude",
+        nargs="+",
+        action="extend",
+        default=None,
+        help=(
+            "Target IDs, paths, or groups to exclude from verification "
+            "(repeatable; defaults to running all other targets)."
+        ),
+    )
     return parser
 
 
@@ -2852,7 +2898,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(list(argv) if argv is not None else None)
     try:
         cfg = _config_from_args(args)
-        report = run_verification(cfg, targets=args.targets)
+        report = run_verification(
+            cfg, targets=args.targets, exclude=args.exclude
+        )
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2

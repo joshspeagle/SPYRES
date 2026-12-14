@@ -1232,3 +1232,160 @@ def test_generator_error_records_error_without_aborting(
     assert by_id["binary128_vectors"]["status"] == "ERROR"
     assert "boom" in by_id["binary128_vectors"]["details"]["stderr"]
     assert by_id["fortran_write_cases"]["status"] == "PASS"
+
+
+def test_exclude_flag_and_aliases(tmp_path: pathlib.Path) -> None:
+    """``--exclude`` filters aliases cleanly and populates report metadata."""
+    mod = _load_verifier()
+    env = _create_synthetic_repo(tmp_path)
+    json_out = tmp_path / "exclude_report.json"
+
+    exit_code = mod.main(
+        [
+            "--repo-root",
+            str(env["repo"]),
+            "--mesa-dir",
+            str(env["mesa"]),
+            "--state-spec",
+            str(env["state_spec"]),
+            "--gcc-dir",
+            str(env["gcc"]),
+            "--glibc-dir",
+            str(env["glibc"]),
+            "--sdk-glibc",
+            "2.39",
+            "--strict",
+            "--exclude",
+            "autodiff",
+            "glibc",
+            "--exclude",
+            "tables,hdf5_min_digests",
+            "--json-out",
+            str(json_out),
+        ]
+    )
+    assert exit_code == 0
+    report = json.loads(json_out.read_text(encoding="utf-8"))
+    by_id = {r["target_id"]: r for r in report["checks"]}
+    excluded = set(report["excluded_targets"])
+    assert {
+        "autodiff_order2",
+        "autodiff_order3",
+        "autodiff_overloads",
+        "turb_tdc",
+        "glibc_provenance",
+        "nets_bin",
+        "ion_tables",
+        "namelist_keys",
+        "hdf5_min_digests",
+    }.issubset(excluded)
+    assert not (excluded & set(by_id))
+    assert by_id["fortran_write_cases"]["status"] == "PASS"
+    assert by_id["binary128_vectors"]["status"] == "PASS"
+
+
+def test_unknown_exclude_and_exclude_all_fail_closed(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Unknown ``--exclude`` tokens exit 2 and ``--exclude all`` fails."""
+    mod = _load_verifier()
+    env = _create_synthetic_repo(tmp_path)
+
+    assert (
+        mod.main(
+            [
+                "--repo-root",
+                str(env["repo"]),
+                "--exclude",
+                "nonexistent_target",
+            ]
+        )
+        == 2
+    )
+    assert (
+        mod.main(
+            [
+                "--repo-root",
+                str(env["repo"]),
+                "--strict",
+                "--exclude",
+                "all",
+            ]
+        )
+        == 1
+    )
+
+
+def test_exclude_keeps_unregistered_discovery(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``--exclude`` still flags unregistered generated files as DRIFT."""
+    mod = _load_verifier()
+    env = _create_synthetic_repo(tmp_path)
+    repo = env["repo"]
+    _write(repo / "crates/spyres-math/src/extra_gen.rs", "// @generated\n")
+    _write(
+        repo / "benchmarks/history_harness/untracked_excl.toml",
+        "# @generated\nx = 1\n",
+    )
+
+    report = mod.run_verification(
+        _full_cfg(mod, env, sdk_glibc="2.39"),
+        exclude=["rust", "non_rust"],
+    )
+    by_id = {r["target_id"]: r for r in report["checks"]}
+    assert report["exit_code"] == 1
+    assert (
+        by_id["unregistered:crates/spyres-math/src/extra_gen.rs"]["status"]
+        == "DRIFT"
+    )
+    assert (
+        by_id["unregistered:benchmarks/history_harness/untracked_excl.toml"][
+            "status"
+        ]
+        == "DRIFT"
+    )
+
+
+def test_live_repo_ci_exclude_invocation(tmp_path: pathlib.Path) -> None:
+    """Live CI ``--exclude`` command checks all hermetic targets + crlibm."""
+    mod = _load_verifier()
+    json_out = tmp_path / "live_ci_exclude.json"
+
+    exit_code = mod.main(
+        [
+            "--repo-root",
+            str(_REPO_ROOT),
+            "--strict",
+            "--sdk-glibc",
+            "2.39",
+            "--exclude",
+            "autodiff",
+            "mesa-tables",
+            "hdf5_min_digests",
+            "rates_state_fixture",
+            "extras_routines",
+            "autodiff_minmax_order",
+            "--exclude",
+            "gyre_quadmath",
+            "--exclude",
+            "glibc_exp_pow_data",
+            "glibc_log_data",
+            "glibc_trig_data",
+            "--exclude",
+            "replay_state",
+            "--json-out",
+            str(json_out),
+        ]
+    )
+    assert exit_code == 0
+    report = json.loads(json_out.read_text(encoding="utf-8"))
+    by_id = {r["target_id"]: r for r in report["checks"]}
+    assert report["summary"]["PASS"] == 19
+    assert report["summary"]["provenance"] == 1
+    assert report["summary"]["WARN"] == 0
+    assert report["summary"]["SKIP"] == 0
+    assert report["summary"]["DRIFT"] == 0
+    assert report["summary"]["ERROR"] == 0
+    for tid in mod._CRLIBM_TARGET_IDS:
+        assert by_id[tid]["status"] == "PASS"
