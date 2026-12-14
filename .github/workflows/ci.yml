@@ -267,9 +267,22 @@ jobs:
           python -m spyres.testing.probes.module_hex_gate --check-summary
           python scripts/audit/diff_mesa_defaults.py --check --enforce
           python scripts/windows/plan_windows.py --check
-          # Run hermetic generated-artifact checks strictly (exclude MESA/GCC/glibc-source targets and #1765 replay_state).
-          # Pin --sdk-glibc 2.39 so glibc_provenance checks SOURCES.tsv, checksums, and vector headers against the MESA SDK glibc rather than warning on host runner glibc (e.g. Ubuntu 26.04 glibc 2.43).
-          python scripts/data/verify_generated.py --strict --sdk-glibc 2.39 --targets fortran_write_cases binary128_vectors mesa_terminations binary_assets glibc_provenance
+          # Run all registered generated-artifact checks strictly except targets
+          # requiring external source trees or tracked open issues (new rules are
+          # strict by default):
+          # - MESA source tree (--mesa-dir): autodiff, mesa-tables, hdf5_min_digests,
+          #   rates_state_fixture, extras_routines, autodiff_minmax_order
+          # - GCC 15.2.0 source tree (--gcc-dir): gyre_quadmath
+          # - glibc 2.39 source tree (--glibc-dir): glibc_exp_pow_data,
+          #   glibc_log_data, glibc_trig_data
+          # - Tracked replay-state drift (#1765, requires --state-spec): replay_state
+          # Pin --sdk-glibc 2.39 so glibc_provenance verifies SOURCES.tsv, checksums,
+          # and vector headers against the MESA SDK glibc rather than host runner glibc.
+          python scripts/data/verify_generated.py --strict --sdk-glibc 2.39 \
+            --exclude autodiff mesa-tables hdf5_min_digests rates_state_fixture extras_routines autodiff_minmax_order \
+            --exclude gyre_quadmath \
+            --exclude glibc_exp_pow_data glibc_log_data glibc_trig_data \
+            --exclude replay_state
 
       - name: Verify generated documentation pages and port manifest dashboard
         run: |
