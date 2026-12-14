@@ -8,7 +8,10 @@
 # Writes nothing under MESA_DIR.
 
 MESA_DIR ?= $(HOME)/mesa-26.04.1
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD ?= build
+OUT_PREFIX ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_simplex
 include $(MESA_DIR)/utils/makefile_header
 
 RUNS = rosen2_plain wood_ars er_ars quad_power_half rosen2_retry rosen2_stop \
@@ -24,8 +27,9 @@ $(BUILD)/simplex_oracle: simplex_oracle.f90
 	$(FC) $(DRIVER_FLAGS) -I$(MESA_DIR)/num/make -J$(BUILD) -o $@ simplex_oracle.f90 $(LIBS)
 
 runs: $(BUILD)/simplex_oracle
+	mkdir -p "$(dir $(abspath $(OUT_PREFIX)_dummy))"
 	for r in $(RUNS); do \
-	   $(BUILD)/simplex_oracle $$r mesa_26_4_1_simplex_$$r.hex $(MESA_DIR)/data/version_number || exit 1; \
+	   $(BUILD)/simplex_oracle $$r "$(abspath $(OUT_PREFIX)_$$r.hex)" $(MESA_DIR)/data/version_number || exit 1; \
 	done
 
 clean:

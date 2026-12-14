@@ -11,15 +11,23 @@ MESA_DIR ?= $(HOME)/mesa-26.04.1
 include $(MESA_DIR)/utils/makefile_header
 
 OUT_DIR ?= .
+BUILD_DIR ?= $(OUT_DIR)
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 TAPS_DIR ?= ../gyre_oracles/data
-VECTORS = ../../../crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g2_vectors.tsv
+ifeq ($(abspath $(OUT_DIR)),$(abspath .))
+VECTORS ?= ../../../crates/spyres-gyre/tests/data/mesa_$(RELEASE_SLUG)_gyre_g2_vectors.tsv
+else
+VECTORS ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_gyre_g2_vectors.tsv
+endif
 
-$(OUT_DIR)/gen_gyre_g2_vectors : gen_gyre_g2_vectors.f90
-	gfortran -O2 -J$(OUT_DIR) -o $@ $< $(LOAD_CRMATH) $(LOAD_LAPACK) $(LOAD_BLAS)
+$(BUILD_DIR)/gen_gyre_g2_vectors : gen_gyre_g2_vectors.f90
+	mkdir -p "$(BUILD_DIR)"
+	gfortran -O2 -J$(BUILD_DIR) -o $@ $< $(LOAD_CRMATH) $(LOAD_LAPACK) $(LOAD_BLAS)
 
-generate : $(OUT_DIR)/gen_gyre_g2_vectors
-	python3 extract_tapped_inputs.py $(TAPS_DIR) $(OUT_DIR)/tapped_inputs.txt
-	python3 stamp_header.py --taps-dir $(TAPS_DIR) --inputs $(OUT_DIR)/tapped_inputs.txt \
-	   --out $(VECTORS) -- $(OUT_DIR)/gen_gyre_g2_vectors
+generate : $(BUILD_DIR)/gen_gyre_g2_vectors
+	mkdir -p "$(BUILD_DIR)" "$(dir $(abspath $(VECTORS)))"
+	python3 extract_tapped_inputs.py $(TAPS_DIR) $(BUILD_DIR)/tapped_inputs.txt
+	python3 stamp_header.py --taps-dir $(TAPS_DIR) --inputs $(BUILD_DIR)/tapped_inputs.txt \
+	   --out "$(abspath $(VECTORS))" -- $(BUILD_DIR)/gen_gyre_g2_vectors
 
 .PHONY: generate

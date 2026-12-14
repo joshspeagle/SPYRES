@@ -8,7 +8,8 @@ to produce:
 
 1. `tests/fixtures/golden/rsp/rsp_<slug>_{init,step1}_26_4_1.mod` (14 files)
 2. `tests/fixtures/golden/rsp/lina_26_4_1.tsv` (7 x 3 `LINA` modes at 17 digits)
-3. `tests/fixtures/golden/rsp/crossing_5m_26_4_1.tsv` & `7B_2nd_crossing_26_4_1.data`
+3. `tests/fixtures/golden/rsp/crossing_5m_26_4_1.tsv` &
+   `7B_2nd_crossing_26_4_1.data`
 4. `tests/fixtures/golden/star_test/history.data` (`star/test` 11-step history)
 """
 
@@ -19,7 +20,13 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
+
+_SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+if str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
+import _release_config  # noqa: E402
 
 RSP_CASES: tuple[tuple[str, str, str], ...] = (
     ("rsp_Cepheid", "rsp_cepheid", "inlist_rsp_Cepheid_header"),
@@ -90,8 +97,16 @@ def generate_rsp_models_and_lina(
     mesa_dir: pathlib.Path,
     rsp_out_dir: pathlib.Path,
     env: dict[str, str],
+    *,
+    mesa_release: str | None = None,
+    mesa_commit: str | None = None,
+    release_slug: str | None = None,
 ) -> None:
     """Build and run the 7 RSP cases at `max_model_number = 0` and `1`."""
+    cfg = _release_config.load_config(mesa_release=mesa_release)
+    eff_tag = mesa_release or cfg.upstream.git_tag
+    eff_commit = mesa_commit or cfg.upstream.git_commit
+    eff_slug = release_slug or cfg.mesa_release_slug
     rsp_out_dir.mkdir(parents=True, exist_ok=True)
     ver = (
         (mesa_dir / "data" / "version_number")
@@ -101,8 +116,8 @@ def generate_rsp_models_and_lina(
     lina_lines = [
         "# SPYRES upstream Fortran MESA RSP LINA eigenmode reference table",
         f"# mesa_version_number={ver}",
-        "# mesa_git_tag=26.4.1",
-        "# mesa_git_commit=c8c202662922a22b3efefa824473ad615c623afd",
+        f"# mesa_git_tag={eff_tag}",
+        f"# mesa_git_commit={eff_commit}",
         "# columns: case_slug\tp0_sec\tg0\tp1_sec\tg1\tp2_sec\tg2",
     ]
 
@@ -111,13 +126,14 @@ def generate_rsp_models_and_lina(
         with tempfile.TemporaryDirectory(prefix=f"mesa_rsp_{slug}_") as tmp:
             work = pathlib.Path(tmp) / suite_name
             shutil.copytree(src_case, work)
-            # Emit `<slug>_init_26_4_1.mod` (model_number = 0) and 17-digit LINA
-            # in `extras_startup` before step 1, then terminate after step 1 to
-            # write `<slug>_step1_26_4_1.mod` (model_number = 1) in a single run.
+            # Emit `<slug>_init_<slug>.mod` (model_number = 0) and LINA
+            # in `extras_startup` before step 1, then stop after step 1 to
+            # write `<slug>_step1_<slug>.mod` (model_number = 1) in one run.
             rse = work / "src" / "run_star_extras.f90"
             rse_txt = rse.read_text(encoding="utf-8")
-            init_name = f"{slug}_init_26_4_1.mod"
-            step1_name = f"{slug}_step1_26_4_1.mod"
+            init_name = f"{slug}_init_{eff_slug}.mod"
+            step1_name = f"{slug}_step1_{eff_slug}.mod"
+            lina_tmp = f"lina_{eff_slug}.dat"
             startup_hook = (
                 "      subroutine extras_startup(id, restart, ierr)\n"
                 "         integer, intent(in) :: id\n"
@@ -132,8 +148,11 @@ def generate_rsp_models_and_lina(
                 "         need_to_write_LINA_data = .false.\n"
                 f"         call star_write_model(id, '{init_name}', ierr)\n"
                 "         if (ierr /= 0) return\n"
-                "         open(newunit=io_l, file='lina_26_4_1.dat', status='replace')\n"
-                "         write(io_l, '(99(1x,es26.17e3))') (s% rsp_LINA_periods(i_l), s% rsp_LINA_growth_rates(i_l), i_l=1, 3)\n"
+                f"         open(newunit=io_l, file='{lina_tmp}', "
+                "status='replace')\n"
+                "         write(io_l, '(99(1x,es26.17e3))') "
+                "(s% rsp_LINA_periods(i_l), s% rsp_LINA_growth_rates(i_l), "
+                "i_l=1, 3)\n"
                 "         close(io_l)\n"
                 "      end subroutine extras_startup\n"
             )
@@ -154,9 +173,7 @@ def generate_rsp_models_and_lina(
             shutil.copyfile(work / step1_name, rsp_out_dir / step1_name)
             vals = [
                 float(x)
-                for x in (work / "lina_26_4_1.dat")
-                .read_text(encoding="utf-8")
-                .split()
+                for x in (work / lina_tmp).read_text(encoding="utf-8").split()
             ]
             assert len(vals) == 6, f"{slug}: expected 6 LINA values, got {vals}"
             lina_lines.append(
@@ -164,7 +181,7 @@ def generate_rsp_models_and_lina(
             )
             print(f"Generated {init_name} (model 0) and {step1_name} (model 1)")
 
-    (rsp_out_dir / "lina_26_4_1.tsv").write_text(
+    (rsp_out_dir / f"lina_{eff_slug}.tsv").write_text(
         "\n".join(lina_lines) + "\n", encoding="utf-8"
     )
 
@@ -173,8 +190,16 @@ def generate_rsp_2nd_crossing(
     mesa_dir: pathlib.Path,
     rsp_out_dir: pathlib.Path,
     env: dict[str, str],
+    *,
+    mesa_release: str | None = None,
+    mesa_commit: str | None = None,
+    release_slug: str | None = None,
 ) -> None:
     """Run `rsp_check_2nd_crossing` on both default `7M` and 13-point `5M`."""
+    cfg = _release_config.load_config(mesa_release=mesa_release)
+    eff_tag = mesa_release or cfg.upstream.git_tag
+    eff_commit = mesa_commit or cfg.upstream.git_commit
+    eff_slug = release_slug or cfg.mesa_release_slug
     src_case = mesa_dir / "star" / "test_suite" / "rsp_check_2nd_crossing"
     ver = (
         (mesa_dir / "data" / "version_number")
@@ -186,11 +211,11 @@ def generate_rsp_2nd_crossing(
         shutil.copytree(src_case, work)
         subprocess.run(["./mk"], cwd=work, env=env, check=True)
 
-        # 1. Unmodified default 7M run -> 7B_2nd_crossing_26_4_1.data
+        # 1. Unmodified default 7M run -> 7B_2nd_crossing_<slug>.data
         subprocess.run(["./rn"], cwd=work, env=env, check=True)
         shutil.copyfile(
             work / "7B_2nd_crossing.data",
-            rsp_out_dir / "7B_2nd_crossing_26_4_1.data",
+            rsp_out_dir / f"7B_2nd_crossing_{eff_slug}.data",
         )
 
         # 2. 13-point 5M run at 17-digit precision -> crossing_5m_26_4_1.tsv
@@ -275,10 +300,10 @@ def generate_rsp_2nd_crossing(
             (work / "out_5M.data").read_text(encoding="utf-8").splitlines()
         )
         tsv_lines = [
-            "# SPYRES upstream Fortran MESA rsp_check_2nd_crossing 5M reference",
+            "# SPYRES upstream Fortran rsp_check_2nd_crossing 5M reference",
             f"# mesa_version_number={ver}",
-            "# mesa_git_tag=26.4.1",
-            "# mesa_git_commit=c8c202662922a22b3efefa824473ad615c623afd",
+            f"# mesa_git_tag={eff_tag}",
+            f"# mesa_git_commit={eff_commit}",
         ]
         for ln in raw_out:
             s = ln.strip()
@@ -286,9 +311,8 @@ def generate_rsp_2nd_crossing(
                 continue
             parts = s.split()
             if parts[0] in ("Teff_red_edge", "Teff_blue_edge"):
-                tsv_lines.append(
-                    f"EDGE\t{parts[0]}\t{float(parts[1].replace('D', 'E')):.17e}"
-                )
+                val_edge = float(parts[1].replace("D", "E"))
+                tsv_lines.append(f"EDGE\t{parts[0]}\t{val_edge:.17e}")
             elif len(parts) == 6 and parts[0].isdigit():
                 mod_n = int(parts[0])
                 p_days = float(parts[1].replace("D", "E"))
@@ -299,11 +323,12 @@ def generate_rsp_2nd_crossing(
                     f"PT\t{mod_n}\t{teff:.17e}\t{lum:.17e}\t"
                     f"{p_days:.17e}\t{growth:.17e}"
                 )
-        (rsp_out_dir / "crossing_5m_26_4_1.tsv").write_text(
+        (rsp_out_dir / f"crossing_5m_{eff_slug}.tsv").write_text(
             "\n".join(tsv_lines) + "\n", encoding="utf-8"
         )
         print(
-            "Generated 7B_2nd_crossing_26_4_1.data and crossing_5m_26_4_1.tsv"
+            f"Generated 7B_2nd_crossing_{eff_slug}.data and "
+            f"crossing_5m_{eff_slug}.tsv"
         )
 
 
@@ -332,11 +357,12 @@ def generate_star_test_history(
 def main() -> int:
     """CLI entry point."""
     parser = argparse.ArgumentParser(description=__doc__)
+    _release_config.add_release_args(parser)
     parser.add_argument(
         "--mesa-dir",
         type=pathlib.Path,
         default=pathlib.Path(os.environ.get("MESA_DIR", "")),
-        help="Path to compiled MESA 26.4.1 tree.",
+        help="Path to compiled MESA checkout tree.",
     )
     parser.add_argument(
         "--repo-root",
@@ -345,11 +371,26 @@ def main() -> int:
         help="Path to SPYRES repository root.",
     )
     parser.add_argument(
+        "--out-dir",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Output root directory "
+            "(default: <repo-root>/tests/fixtures/golden)."
+        ),
+    )
+    parser.add_argument(
         "--skip-rsp-models",
         action="store_true",
-        help="Skip regenerating the 14 rsp_*_{init,step1}_26_4_1.mod files.",
+        help="Skip regenerating the 14 rsp_*_{init,step1}_<release>.mod files.",
+    )
+    parser.add_argument(
+        "--git-commit",
+        default=None,
+        help="Override upstream git commit SHA recorded in fixture headers.",
     )
     args = parser.parse_args()
+    cfg = _release_config.config_from_args(args)
 
     if not args.mesa_dir or not (args.mesa_dir / "star").is_dir():
         raise SystemExit("Provide --mesa-dir or set $MESA_DIR.")
@@ -358,10 +399,29 @@ def main() -> int:
     env["MESA_DIR"] = str(args.mesa_dir)
     env.setdefault("OMP_NUM_THREADS", "4")
 
-    golden = args.repo_root / "tests" / "fixtures" / "golden"
+    golden = (
+        args.out_dir.resolve()
+        if args.out_dir is not None
+        else args.repo_root / "tests" / "fixtures" / "golden"
+    )
+    commit = args.git_commit or cfg.upstream.git_commit
     if not args.skip_rsp_models:
-        generate_rsp_models_and_lina(args.mesa_dir, golden / "rsp", env)
-    generate_rsp_2nd_crossing(args.mesa_dir, golden / "rsp", env)
+        generate_rsp_models_and_lina(
+            args.mesa_dir,
+            golden / "rsp",
+            env,
+            mesa_release=cfg.mesa_release,
+            mesa_commit=commit,
+            release_slug=cfg.mesa_release_slug,
+        )
+    generate_rsp_2nd_crossing(
+        args.mesa_dir,
+        golden / "rsp",
+        env,
+        mesa_release=cfg.mesa_release,
+        mesa_commit=commit,
+        release_slug=cfg.mesa_release_slug,
+    )
     generate_star_test_history(args.mesa_dir, golden / "star_test", env)
     return 0
 

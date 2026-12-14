@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod adipls_module_hex;
 mod captures_parity;
 mod ci_a1;
 mod ci_a2a;

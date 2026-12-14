@@ -892,3 +892,89 @@ def test_fetch_bundles_empty_data_url_falls_back_to_bundles_toml(
             names=["mini_single_xz"],
         )
         assert seen_urls == [expected_url]
+
+
+def test_resolve_upstream_reference_rejects_unlisted_release(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Unlisted releases raise ValueError without inheriting 26.4.1."""
+    del tmp_path
+    with pytest.raises(ValueError, match="missing:"):
+        fetch.resolve_upstream_reference(mesa_release="26.8.1")
+
+    with pytest.raises(ValueError, match="archive_md5"):
+        fetch.resolve_upstream_reference(
+            mesa_release="26.8.1",
+            git_commit="1234567890abcdef",
+            sdk_version="x86_64-linux-26.8.0",
+        )
+
+    with pytest.raises(ValueError, match="missing:"):
+        fetch.resolve_upstream_reference(git_tag="26.8.1")
+
+
+def test_resolve_upstream_reference_explicit_and_manifest_release(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Explicit full provenance or [[upstream_releases]] resolves cleanly."""
+    explicit = fetch.resolve_upstream_reference(
+        mesa_release="26.8.1",
+        git_commit="deadbeefcafebabe",
+        release_date="2026-08-01",
+        zenodo_record="22222222",
+        zenodo_doi="10.5281/zenodo.22222222",
+        archive_md5="0011223344556677",
+        sdk_version="x86_64-linux-26.8.0",
+        sdk_zenodo_record="33333333",
+        compiler="gfortran 16.1.0",
+        math_backend="CRMATH",
+    )
+    assert explicit.git_tag == "26.8.1"
+    assert explicit.version_number == "r26.8.1"
+    assert explicit.git_commit == "deadbeefcafebabe"
+    assert explicit.zenodo_record == "22222222"
+    assert explicit.archive_md5 == "0011223344556677"
+    assert explicit.sdk_zenodo_record == "33333333"
+    assert explicit.compiler == "gfortran 16.1.0"
+
+    custom_manifest = tmp_path / "bundles.toml"
+    custom_manifest.write_text(
+        "[upstream_reference]\n"
+        'name = "MESA 26.4.1"\n'
+        'version_number = "r26.4.1"\n'
+        'git_tag = "26.4.1"\n'
+        'git_commit = "c8c202662922a22b3efefa824473ad615c623afd"\n'
+        'release_date = "2026-04-23"\n'
+        'zenodo_record = "19722306"\n'
+        'zenodo_doi = "10.5281/zenodo.19722306"\n'
+        'archive = "mesa-26.04.1.zip"\n'
+        'archive_md5 = "994fd28f38da92efc80e38ca11d8317b"\n'
+        'sdk_version = "x86_64-linux-26.6.1"\n'
+        'sdk_zenodo_record = "20598423"\n'
+        'compiler = "gfortran 15.2.0"\n'
+        'math_backend = "CRMATH"\n\n'
+        "[release]\n"
+        'repo = "joshspeagle/SPYRES"\n'
+        'tag = "data-v1"\n\n'
+        "[[upstream_releases]]\n"
+        'name = "MESA 27.1.0"\n'
+        'version_number = "r27.1.0"\n'
+        'git_tag = "27.1.0"\n'
+        'git_commit = "cafebabe12345678"\n'
+        'release_date = "2027-01-15"\n'
+        'zenodo_record = "99999999"\n'
+        'zenodo_doi = "10.5281/zenodo.99999999"\n'
+        'archive = "mesa-27.01.0.tar.xz"\n'
+        'archive_md5 = "fedcba9876543210"\n'
+        'sdk_version = "x86_64-linux-27.1.0"\n'
+        'sdk_zenodo_record = "88888888"\n'
+        'compiler = "gfortran 16.0.0"\n'
+        'math_backend = "CRMATH"\n',
+        encoding="utf-8",
+    )
+    cfg = fetch.load_release_config(
+        custom_manifest, mesa_release="27.1.0", bundle_tag="data-v2"
+    )
+    assert cfg.upstream.git_commit == "cafebabe12345678"
+    assert cfg.upstream.sdk_zenodo_record == "88888888"
+    assert cfg.release.tag == "data-v2"

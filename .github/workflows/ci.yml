@@ -423,7 +423,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.engine_runs == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # #682: macOS release suite runs ~44-45m; keep 75m slack to prevent timeout flakes.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:

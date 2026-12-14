@@ -14,11 +14,13 @@
 MESA_DIR ?= ../../../../mesa
 include $(MESA_DIR)/utils/makefile_header
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_mombarg_kap_oracle
 BIN_GET_KAP := $(BUILD_DIR)/gen_get_kap_oracle
-OUT ?= mesa_26_4_1_mombarg_kap_reference.tsv
-OUT_GET_KAP ?= mesa_26_4_1_get_kap_mombarg_reference.tsv
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_mombarg_kap_reference.tsv
+OUT_GET_KAP ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_get_kap_mombarg_reference.tsv
 MODEL ?= $(MESA_DIR)/star/test_suite/1.4M_ms_op_mono/standard_1.4M_XC_0.5.mod
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 

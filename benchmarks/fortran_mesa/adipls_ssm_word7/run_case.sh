@@ -25,7 +25,7 @@ cd "$dest"
 make -C make MESA_DIR="$MESA_DIR" > mk.log 2>&1
 start=$(date +%s)
 if [ "$MODE" = tap ]; then
-    SSM_TAP_FILE="$dest/ssm_tap.txt" LD_PRELOAD="$HERE/ssm_write_tap.so" \
+    SSM_TAP_FILE="$dest/ssm_tap.txt" LD_PRELOAD="${SSM_TAP_SO:-$HERE/ssm_write_tap.so}" \
         ./rn > out.txt 2>&1 || echo "rn exit $?" >> out.txt
 else
     ./rn > out.txt 2>&1 || echo "rn exit $?" >> out.txt

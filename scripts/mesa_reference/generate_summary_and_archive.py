@@ -10,33 +10,35 @@ archives.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import pathlib
 import re
 import subprocess
 import sys
+from collections.abc import Sequence
 from typing import Any
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+import _release_config  # noqa: E402
+
+DEFAULT_CONFIG = _release_config.load_config()
 SPYRES_DIR = pathlib.Path(
     os.environ.get("SPYRES_DIR", str(SCRIPT_DIR.parents[1]))
 )
 THIN_SCRIPT = SPYRES_DIR / "notes/audit/tools/thin_mesa_history.py"
-ROOT_DIR = pathlib.Path(
-    os.environ.get(
-        "MESA_GROUND_TRUTH_ROOT",
-        str(pathlib.Path.home() / "mesa-ground-truth-26.4.1"),
-    )
-)
-MESA_DIR = pathlib.Path(
-    os.environ.get("MESA_DIR", str(pathlib.Path.home() / "mesa-26.04.1"))
-)
+ROOT_DIR = _release_config.default_ground_truth_root(DEFAULT_CONFIG)
+MESA_DIR = _release_config.default_mesa_dir(DEFAULT_CONFIG)
 
 
-def load_suite_order(suite: str) -> list[str]:
+def load_suite_order(
+    suite: str, *, mesa_dir: pathlib.Path = MESA_DIR
+) -> list[str]:
     """Return case names in exact ``do1_test_source`` order."""
-    src = (MESA_DIR / suite / "test_suite/do1_test_source").read_text(
+    src = (mesa_dir / suite / "test_suite/do1_test_source").read_text(
         encoding="utf-8"
     )
     cases: list[str] = []
@@ -51,9 +53,13 @@ def load_suite_order(suite: str) -> list[str]:
 
 
 def refresh_case_result_if_needed(
-    case_dir: pathlib.Path, r: dict[str, Any]
+    case_dir: pathlib.Path,
+    r: dict[str, Any],
+    *,
+    root_dir: pathlib.Path = ROOT_DIR,
+    provenance_prefix: str | None = None,
 ) -> dict[str, Any]:
-    """Backfill termination strings and skip/timeout details from ``out.txt``."""
+    """Backfill termination strings and skip details from ``out.txt``."""
     out_path = case_dir / "out.txt"
     if not out_path.exists():
         return r
@@ -100,13 +106,19 @@ def refresh_case_result_if_needed(
     if r.get("status") == "timeout":
         hist_p = case_dir / "LOGS/history.data"
         thin_dst = (
-            ROOT_DIR / "thinned" / r["suite"] / f"{r['case']}.partial.tsv"
+            root_dir / "thinned" / r["suite"] / f"{r['case']}.partial.tsv"
         )
         if hist_p.exists() and not thin_dst.exists() and THIN_SCRIPT.is_file():
             thin_dst.parent.mkdir(parents=True, exist_ok=True)
+            prefix = provenance_prefix or (
+                f"{DEFAULT_CONFIG.upstream.name} "
+                f"({DEFAULT_CONFIG.upstream.git_commit[:7]}), "
+                f"MESA SDK {DEFAULT_CONFIG.sdk_short_version} "
+                f"({DEFAULT_CONFIG.upstream.compiler}), "
+                "OMP_NUM_THREADS=4, MESA_SKIP_OPTIONAL=t"
+            )
             note = (
-                "MESA 26.4.1 (c8c2026), MESA SDK 26.6.1 (gfortran 15.2.0), "
-                "OMP_NUM_THREADS=4, MESA_SKIP_OPTIONAL=t, partial track up to "
+                f"{prefix}, partial track up to "
                 f"{r.get('wall_minutes', 240.0):.1f} min wall timeout "
                 f"(model_number={r.get('steps')}); "
                 f"{r['suite']}/test_suite/{r['case']}"
@@ -121,7 +133,7 @@ def refresh_case_result_if_needed(
                 ],
                 check=True,
             )
-            r["thinned_files"] = [str(thin_dst.relative_to(ROOT_DIR))]
+            r["thinned_files"] = [str(thin_dst.relative_to(root_dir))]
             changed = True
     if changed:
         (case_dir / "case_result.json").write_text(
@@ -130,16 +142,42 @@ def refresh_case_result_if_needed(
     return r
 
 
-def build_tables() -> dict[str, Any]:
-    """Write ``summary_table.{json,tsv}`` and ``SUMMARY_TABLE.md``."""
+def build_tables(
+    *,
+    root_dir: pathlib.Path = ROOT_DIR,
+    mesa_dir: pathlib.Path = MESA_DIR,
+    mesa_release: str | None = None,
+    bundle_name: str = "mesa-histories-v1",
+    provenance_prefix: str | None = None,
+) -> dict[str, Any]:
+    """Write ``summary_table.{json,tsv}`` and ``SUMMARY_TABLE.md``.
+
+    Args:
+        root_dir: Ground-truth root directory holding ``runs/``.
+        mesa_dir: Unpacked MESA directory holding ``<suite>/test_suite``.
+        mesa_release: MESA release string for summary heading.
+        bundle_name: Target bundle name shown in summary heading.
+        provenance_prefix: Optional provenance string for partial tracks.
+
+    Returns:
+        Summary payload dictionary with totals and per-case rows.
+    """
+    eff_rel = mesa_release or DEFAULT_CONFIG.mesa_release
     rows: list[dict[str, Any]] = []
     for suite in ("star", "binary", "astero"):
-        for idx, case in enumerate(load_suite_order(suite), 1):
-            cdir = ROOT_DIR / "runs" / suite / case
+        for idx, case in enumerate(
+            load_suite_order(suite, mesa_dir=mesa_dir), 1
+        ):
+            cdir = root_dir / "runs" / suite / case
             rpath = cdir / "case_result.json"
             if rpath.exists():
                 r = json.loads(rpath.read_text(encoding="utf-8"))
-                r = refresh_case_result_if_needed(cdir, r)
+                r = refresh_case_result_if_needed(
+                    cdir,
+                    r,
+                    root_dir=root_dir,
+                    provenance_prefix=provenance_prefix,
+                )
             else:
                 r = {
                     "suite": suite,
@@ -200,7 +238,7 @@ def build_tables() -> dict[str, Any]:
         ),
     }
 
-    mod_summary_path = ROOT_DIR / "module_tests/summary.json"
+    mod_summary_path = root_dir / "module_tests/summary.json"
     mod_summary = (
         json.loads(mod_summary_path.read_text(encoding="utf-8"))
         if mod_summary_path.exists()
@@ -211,7 +249,7 @@ def build_tables() -> dict[str, Any]:
         "module_tests_summary": mod_summary,
         "cases": rows,
     }
-    (ROOT_DIR / "summary_table.json").write_text(
+    (root_dir / "summary_table.json").write_text(
         json.dumps(payload, indent=2) + "\n", encoding="utf-8"
     )
 
@@ -221,14 +259,15 @@ def build_tables() -> dict[str, Any]:
         "pulse_models\treason_or_notes"
     ]
     md = [
-        "# MESA 26.4.1 Reference Histories Summary (`mesa-histories-v1`)",
+        f"# MESA {eff_rel} Reference Histories Summary (`{bundle_name}`)",
         "",
         (
             "Generated programmatically by "
             "`scripts/mesa_reference/generate_summary_and_archive.py`."
         ),
         "",
-        "| Suite | Case | Status | Termination Code | Steps | Retries | Wall (min) | Notes |",
+        "| Suite | Case | Status | Termination Code | Steps | Retries | "
+        "Wall (min) | Notes |",
         "| :--- | :--- | :--- | :--- | ---: | ---: | ---: | :--- |",
     ]
     for r in rows:
@@ -237,7 +276,8 @@ def build_tables() -> dict[str, Any]:
             notes_parts.append(str(r["reason"]))
         if (r.get("pulse_modes_count") or 0) > 0:
             notes_parts.append(
-                f"{r['pulse_modes_count']} modes / {r['pulse_models_count']} models"
+                f"{r['pulse_modes_count']} modes / "
+                f"{r['pulse_models_count']} models"
             )
         note_s = "; ".join(notes_parts) if notes_parts else "-"
         wall_s = (
@@ -282,18 +322,64 @@ def build_tables() -> dict[str, Any]:
             f"{note_s.replace('|', '\\|')} |"
         )
 
-    (ROOT_DIR / "summary_table.tsv").write_text(
+    (root_dir / "summary_table.tsv").write_text(
         "\n".join(tsv_lines) + "\n", encoding="utf-8"
     )
-    (ROOT_DIR / "SUMMARY_TABLE.md").write_text(
+    (root_dir / "SUMMARY_TABLE.md").write_text(
         "\n".join(md) + "\n", encoding="utf-8"
     )
     return payload
 
 
-def main() -> None:
-    """Generate summary tables in ``ROOT_DIR``."""
-    payload = build_tables()
+def main(argv: Sequence[str] | None = None) -> None:
+    """Generate summary tables in ``ROOT_DIR``.
+
+    Args:
+        argv: Optional CLI argument sequence (defaults to ``sys.argv[1:]``).
+    """
+    parser = argparse.ArgumentParser(description=__doc__)
+    _release_config.add_release_args(parser)
+    parser.add_argument(
+        "--mesa-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Built MESA checkout directory (default: $MESA_DIR or config).",
+    )
+    parser.add_argument(
+        "--ground-truth-root",
+        type=pathlib.Path,
+        default=None,
+        help="Ground-truth root directory (default: $MESA_GROUND_TRUTH_ROOT).",
+    )
+    parser.add_argument(
+        "--bundle-name",
+        default="mesa-histories-v1",
+        help="Bundle identifier recorded in SUMMARY_TABLE.md.",
+    )
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    cfg = _release_config.config_from_args(args)
+    eff_root = (
+        args.ground_truth_root.resolve()
+        if args.ground_truth_root is not None
+        else _release_config.default_ground_truth_root(cfg)
+    )
+    eff_mesa = (
+        args.mesa_dir.resolve()
+        if args.mesa_dir is not None
+        else _release_config.default_mesa_dir(cfg)
+    )
+    prov_prefix = (
+        f"{cfg.upstream.name} ({cfg.upstream.git_commit[:7]}), "
+        f"MESA SDK {cfg.sdk_short_version} ({cfg.upstream.compiler}), "
+        "OMP_NUM_THREADS=4, MESA_SKIP_OPTIONAL=t"
+    )
+    payload = build_tables(
+        root_dir=eff_root,
+        mesa_dir=eff_mesa,
+        mesa_release=cfg.mesa_release,
+        bundle_name=args.bundle_name,
+        provenance_prefix=prov_prefix,
+    )
     print(
         f"Generated summary tables ({payload['totals']['total_cases']} cases)"
     )

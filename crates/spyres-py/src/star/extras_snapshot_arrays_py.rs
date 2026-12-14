@@ -14,9 +14,8 @@ use spyres_star::io::report::eval_shock_info;
 use spyres_star::{safe_log10, StarModel};
 
 use super::extras_snapshot_scalars_py::{
-    set_star_control_scalars, set_star_report_scalars, set_star_xtra_arrays,
-    set_user_controls, signed_log, surface_iso_frac, CATEGORY_3ALF,
-    CATEGORY_CNO, CATEGORY_PP,
+    set_star_control_scalars, set_star_report_scalars, set_user_controls,
+    signed_log, surface_iso_frac, CATEGORY_3ALF, CATEGORY_CNO, CATEGORY_PP,
 };
 use crate::star::star_py::PyStarModel;
 
@@ -385,7 +384,6 @@ pub(crate) fn build_star_snapshot<'py>(
     d.set_item("case_dir", case_dir)?;
     set_star_control_scalars(&d, model)?;
     set_user_controls(&d, &model.controls)?;
-    set_star_xtra_arrays(&d, model)?;
     set_star_center_and_rti_scalars(&d, model)?;
     d.set_item("need_to_save_profiles_now", false)?;
     if model.controls.rsp_flag {
@@ -424,10 +422,30 @@ pub(crate) fn build_star_snapshot<'py>(
             d.set_item("surface_he4", y)?;
         }
     }
+    set_star_photo_xtra_arrays(py, &d, model)?;
     Ok(d)
 }
 
-/// Centre boundary, shock, `RTI` and EOS-limit scalars that a
+fn set_star_photo_xtra_arrays(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
+    model: &StarModel,
+) -> PyResult<()> {
+    if let Some(rp) = model.aux.restart_photo.as_ref() {
+        d.set_item("extra_iwork", PyList::new(py, &rp.extra_info.0)?)?;
+        d.set_item("extra_work", PyList::new(py, &rp.extra_info.1)?)?;
+    } else {
+        d.set_item("extra_iwork", PyList::empty(py))?;
+        d.set_item("extra_work", PyList::empty(py))?;
+    }
+    let sh = &model.aux.step_hist;
+    d.set_item("ixtra", PyList::new(py, sh.ixtra)?)?;
+    d.set_item("xtra", PyList::new(py, sh.xtra)?)?;
+    d.set_item("lxtra", PyList::new(py, sh.lxtra)?)?;
+    Ok(())
+}
+
+/// Center boundary, shock, `RTI` and EOS-limit scalars that a
 /// `run_star_extras` reads from `star_info`: `s% v_center`, `s% R_center`,
 /// `s% center_R_lower_limit` (upstream default `-1`,
 /// `star/defaults/controls.defaults:1784`, when the inlist leaves it unset),

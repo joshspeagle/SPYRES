@@ -16,7 +16,7 @@ static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
 /// `std::env::temp_dir()` while preserving relative `../` and `../../` sibling
 /// lookups (`../shared`, `../../test_suite`).
 #[derive(Debug)]
-pub(crate) struct TempCaseStaging {
+pub struct TempCaseStaging {
     tmp_root: Option<PathBuf>,
     /// Staged writable case directory whose basename equals `orig_case_dir`.
     pub staged_dir: PathBuf,
@@ -53,7 +53,20 @@ impl TempCaseStaging {
     /// directory when `orig_case_dir` resides inside read-only `$MESA_DIR` /
     /// `mesa_test_inputs`, or executes in place for user-owned directories.
     pub fn new(orig_case_dir: &Path) -> Result<Self, StarError> {
-        if !is_readonly_mesa_case_dir(orig_case_dir) {
+        Self::new_inner(orig_case_dir, false)
+    }
+
+    /// Always copies `orig_case_dir` into a fresh temporary workspace so
+    /// staged restart photos never alter `orig_case_dir`.
+    pub fn new_temp_copy(orig_case_dir: &Path) -> Result<Self, StarError> {
+        Self::new_inner(orig_case_dir, true)
+    }
+
+    fn new_inner(
+        orig_case_dir: &Path,
+        force_temp: bool,
+    ) -> Result<Self, StarError> {
+        if !force_temp && !is_readonly_mesa_case_dir(orig_case_dir) {
             return Ok(Self {
                 tmp_root: None,
                 staged_dir: orig_case_dir.to_path_buf(),

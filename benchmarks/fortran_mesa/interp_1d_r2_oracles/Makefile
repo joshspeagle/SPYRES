@@ -19,10 +19,12 @@ MESA_LIBS := $(MESA_DIR)/lib/libinterp_1d.a $(MESA_DIR)/lib/libauto_diff.a \
 	$(shell mesasdk_crmath_link) $(shell mesasdk_crlibm_link)
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_interp_1d_r2_oracles
-OUT ?= mesa_26_4_1_interp_1d_r2_oracles.tsv
-SCRATCH_CACHES := $(CURDIR)/$(BUILD_DIR)/caches
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_interp_1d_r2_oracles.tsv
+SCRATCH_CACHES := $(abspath $(BUILD_DIR))/caches
 
 .PHONY: all generate clean
 

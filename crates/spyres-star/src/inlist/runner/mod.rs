@@ -17,12 +17,12 @@ pub use self::helpers::{
     rel_run_e_err_exceeds_warn_limit, termination_code_string_okay,
     termination_code_string_okay_opt, virial_thm_rel_err_exceeds_warn_limit,
     write_pulse_data_to_case_dir, CaseRunReport, StageCounters, StageRunReport,
-    StarLogsOptions,
+    StarLogsOptions, StarPhotoRestartReport,
 };
 pub(crate) use self::stage_stepper::StageStepper;
 pub use self::stage_stepper::{run_inlist_stage, run_inlist_stage_with_logs};
 pub use self::suite_driver::{
     run_test_suite_case, run_test_suite_case_with_extras,
     run_test_suite_case_with_logs, run_test_suite_case_with_options,
-    verify_photo_restart_parity,
+    run_test_suite_photo_restart_with_extras, verify_photo_restart_parity,
 };

@@ -48,15 +48,17 @@ SDK_LIBS := $(shell mesasdk_crmath_link) $(shell mesasdk_crlibm_link) $(shell me
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 endif
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_rates_cache_oracle
 NET ?= approx21_cr60_plus_co56.net
 CACHE := $(BUILD_DIR)/rates_cache
-COLD_OUT ?= mesa_26_4_1_rates_cache_cold.tsv
-WARM_OUT ?= mesa_26_4_1_rates_cache_warm.tsv
+COLD_OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_rates_cache_cold.tsv
+WARM_OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_rates_cache_warm.tsv
 # One cache file MESA wrote, kept as the file-format oracle.
 CACHE_FILE ?= r_c12_pg_n13_1.bin
-CACHE_FILE_OUT ?= mesa_26_4_1_rate_cache_$(CACHE_FILE)
+CACHE_FILE_OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_rate_cache_$(CACHE_FILE)
 RUN_ENV := OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MESA_TEMP_CACHES_DISABLE=1 \
 	MESA_DIR="$(MESA_DIR)" MESASDK_VERSION_STR="$(SDK_VER)"
 
@@ -71,7 +73,9 @@ $(BIN): gen_rates_cache_oracle.f90
 generate: $(BIN)
 	@python3 -c 'import pathlib, shutil; p = pathlib.Path("$(CACHE)"); shutil.rmtree(p, ignore_errors=True); p.mkdir(parents=True)'
 	$(RUN_ENV) $(BIN) "$(COLD_OUT)" "$(NET)" "$(abspath $(CACHE))" cold
+	@mkdir -p "$(dir $(abspath $(COLD_OUT)))" "$(dir $(abspath $(WARM_OUT)))" "$(dir $(abspath $(CACHE_FILE_OUT)))"
 	$(RUN_ENV) $(BIN) "$(WARM_OUT)" "$(NET)" "$(abspath $(CACHE))" warm
+	@mkdir -p "$(dir $(abspath $(COLD_OUT)))" "$(dir $(abspath $(WARM_OUT)))" "$(dir $(abspath $(CACHE_FILE_OUT)))"
 	cp "$(CACHE)/$(CACHE_FILE)" "$(CACHE_FILE_OUT)"
 
 run: generate

@@ -3,10 +3,10 @@
   "total_packages_in_install": 26,
   "packages_with_test_dir": 25,
   "total_exact_values_captured": 348321,
-  "modules_with_executable_probes": 17,
-  "modules_passing_0_ulp": 13,
-  "total_values_checked": 306132,
-  "total_values_0_ulp": 306132,
+  "modules_with_executable_probes": 20,
+  "modules_passing_0_ulp": 20,
+  "total_values_checked": 307281,
+  "total_values_0_ulp": 307281,
   "modules": [
     {
       "module": "const",
@@ -43,14 +43,14 @@
     },
     {
       "module": "mtx",
-      "status": "partial_0_ulp",
+      "status": "pass_0_ulp",
       "upstream_exact_values": 22,
       "expected_outputs": 22,
-      "checked_values": 7,
-      "zero_ulp_values": 7,
+      "checked_values": 22,
+      "zero_ulp_values": 22,
       "max_ulp": 0,
-      "issue": "#365",
-      "notes": "All 7 tested test_square1+2 entries at 0 ULP."
+      "issue": null,
+      "notes": "All 22 test_square1/2/inv rows at 0 ULP (16 computed LU/dgemv outputs + 6 echoed RHS vector literals B1, B2)."
     },
     {
       "module": "auto_diff",
@@ -76,36 +76,36 @@
     },
     {
       "module": "num",
-      "status": "unported_hex_harness",
+      "status": "pass_0_ulp",
       "upstream_exact_values": 570,
       "expected_outputs": 570,
-      "checked_values": 0,
-      "zero_ulp_values": 0,
+      "checked_values": 570,
+      "zero_ulp_values": 570,
       "max_ulp": 0,
-      "issue": "#365",
-      "notes": "570 upstream num Brent/Newton/ODE test printouts await direct TSV harness mapping."
+      "issue": null,
+      "notes": "All 570 num test_suite rows at 0 ULP (312 computed solver/root/sort/integrate outputs, 58 binary_search/Brent endpoint echoes/bounds, 200 upstream reference literals)."
     },
     {
       "module": "interp_1d",
-      "status": "partial_0_ulp",
+      "status": "pass_0_ulp",
       "upstream_exact_values": 234,
       "expected_outputs": 234,
-      "checked_values": 22,
-      "zero_ulp_values": 22,
+      "checked_values": 234,
+      "zero_ulp_values": 234,
       "max_ulp": 0,
-      "issue": "#365",
-      "notes": "test3 (interp_pm asc/desc) & test1 (interp_m3q asc/desc) values."
+      "issue": null,
+      "notes": "All 234 interp_1d f64/f32 test-suite outputs at 0 ULP."
     },
     {
       "module": "interp_2d",
-      "status": "partial_0_ulp",
+      "status": "pass_0_ulp",
       "upstream_exact_values": 104,
       "expected_outputs": 104,
-      "checked_values": 4,
-      "zero_ulp_values": 4,
+      "checked_values": 104,
+      "zero_ulp_values": 104,
       "max_ulp": 0,
-      "issue": "#365",
-      "notes": "All 4 midpoint bicubic spline coefficients at 0 ULP."
+      "issue": null,
+      "notes": "All 104 interp_2d f64_arr/f64/f32 test outputs at 0 ULP."
     },
     {
       "module": "chem",
@@ -175,14 +175,14 @@
     },
     {
       "module": "net",
-      "status": "partial_0_ulp",
+      "status": "pass_0_ulp",
       "upstream_exact_values": 140,
-      "expected_outputs": 124,
-      "checked_values": 116,
-      "zero_ulp_values": 116,
+      "expected_outputs": 140,
+      "checked_values": 140,
+      "zero_ulp_values": 140,
       "max_ulp": 0,
-      "issue": "#161",
-      "notes": "116/116 net_get outputs at 0 ULP across 7 networks (max_ulp=0); 8 one-zone burn rows remain unchecked."
+      "issue": null,
+      "notes": "All 140/140 net TSV rows at 0 ULP (124 computed net_get + one-zone burn outputs + 14 upstream logT/logRho inputs + 2 burn threshold literals)."
     },
     {
       "module": "ionization",
@@ -241,25 +241,25 @@
     },
     {
       "module": "gyre",
-      "status": "unported_hex_harness",
+      "status": "pass_0_ulp",
       "upstream_exact_values": 136,
       "expected_outputs": 136,
-      "checked_values": 0,
-      "zero_ulp_values": 0,
+      "checked_values": 136,
+      "zero_ulp_values": 136,
       "max_ulp": 0,
-      "issue": "#170",
-      "notes": "136 upstream bundled GYRE pulsation eigenfrequency outputs tracked under #170."
+      "issue": null,
+      "notes": "All 136 test_gyre.f90 freq('UHZ') and E_norm() outputs at 0 ULP."
     },
     {
       "module": "adipls",
-      "status": "unported_hex_harness",
+      "status": "pass_0_ulp",
       "upstream_exact_values": 92,
       "expected_outputs": 92,
-      "checked_values": 0,
-      "zero_ulp_values": 0,
+      "checked_values": 92,
+      "zero_ulp_values": 92,
       "max_ulp": 0,
-      "issue": "#171",
-      "notes": "92 upstream bundled ADIPLS pulsation eigenfrequency outputs tracked under #171."
+      "issue": null,
+      "notes": "All 92 adipls/test set-obs.d 16 nu and inertia outputs at 0 ULP."
     },
     {
       "module": "star",

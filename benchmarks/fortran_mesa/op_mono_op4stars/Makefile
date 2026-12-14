@@ -19,9 +19,11 @@ endif
 # FCopenmp, which libkap.a needs for op_dload's `!$omp critical`).
 FFLAGS ?= -fprotect-parens -fno-sign-zero -finit-real=snan -fno-range-check -O2 -ftree-vectorize -ffree-form -ffree-line-length-none -fopenmp
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_op4stars_oracle
-OUT ?= mesa_26_4_1_op4stars_reference.tsv
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_op4stars_reference.tsv
 CACHE ?= $(BUILD_DIR)/no-such-dir/op_mono_cache.bin
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 

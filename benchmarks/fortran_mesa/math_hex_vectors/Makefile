@@ -16,10 +16,11 @@ MESA_INCS := -I$(MESA_DIR)/include -I$(MESASDK_ROOT)/include
 MESA_LIBS := -L$(MESA_DIR)/lib -lmath -lutils -lconst $(shell mesasdk_crmath_link) $(shell mesasdk_crlibm_link)
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_math_vectors
-OUT ?= mesa_26_4_1_math_vectors.txt
-
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_math_vectors.txt
 .PHONY: all generate clean
 
 all: $(BIN)
@@ -29,6 +30,7 @@ $(BIN): vec_gen_support.f90 gen_math_vectors.f90
 	$(FC) $(FFLAGS) $(MESA_INCS) -J$(BUILD_DIR) vec_gen_support.f90 gen_math_vectors.f90 $(MESA_LIBS) -o $@
 
 generate: $(BIN)
+	@mkdir -p "$(dir $(abspath $(OUT)))"
 	MESA_DIR="$(MESA_DIR)" MESASDK_VERSION_STR="$(SDK_VER)" $(BIN) "$(OUT)"
 
 clean:

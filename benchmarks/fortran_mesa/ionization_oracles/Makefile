@@ -31,11 +31,12 @@ MESA_LIBS := $(MESA_DIR)/lib/libionization.a $(MESA_DIR)/lib/libinterp_2d.a \
 	$(MESA_DIR)/lib/libmath.a $(MESA_DIR)/lib/libutils.a \
 	$(MESA_DIR)/lib/libconst.a $(SDK_LIBS)
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 SCRATCH_DATA := $(BUILD_DIR)/scratch_mesa
 BIN := $(BUILD_DIR)/gen_ionization_oracles
-OUT ?= mesa_26_4_1_ionization_oracles.tsv
-
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_ionization_oracles.tsv
 .PHONY: all compile generate run clean
 
 all: compile

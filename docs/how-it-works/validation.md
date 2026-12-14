@@ -23,7 +23,9 @@ The 106-case harness assigns one verdict per case in `notes/audit/case_table.md`
 - **`tolerance pass`**: Steps reach MESA's stop condition within numeric tolerances, but at least one bit differs from the full MESA history.
 - **`fail`**: Run terminates early, hits a step-count mismatch, raises an undeclared error, or exceeds history tolerances.
 
-Profiles (`profile*.data`), binary restarts (`.photo`), and final saved `.mod` models are not yet compared inside the 106-case harness and stay tracked separately. Check [Declared Known Gaps](../benchmarks/known-gaps.md), [Per-Case Status History](../benchmarks/case-status-history.md), and the [Tolerance & Discrepancy Ledger](../benchmarks/tolerance-and-discrepancy-ledger.md) for active items.
+Photo restarts are validated by `--photo-restart-check` and `--photo-restart-only` against stored MESA `26.4.1` checkpoints (`mesa_artifacts` and `mesa_histories`). SPYRES restarts the final stage from MESA's stored photo (preferring the recorded `upstream_restart_photo` manifest entry when available) and checks that its target final `.mod`, post-photo `history.data` / `binary_history.data` / component `LOGS1` and `LOGS2`, stage step counts, and termination condition match uninterrupted MESA byte-for-byte. Because upstream's `check_restart` tests self-consistency (own photo to own restart equals own uninterrupted), SPYRES's restart check establishes the same property only when SPYRES's own cold-run photos are gated identical to MESA's in the declared-artifact gate; the restart instrument explicitly verifies that the restart photo passed that artifact check before reporting `pass`.
+
+Profiles (`profile*.data`) and saved `.mod` models are checked by `--compare-artifacts`, and remaining gaps stay tracked in [Declared Known Gaps](../benchmarks/known-gaps.md), [Per-Case Status History](../benchmarks/case-status-history.md), and the [Tolerance & Discrepancy Ledger](../benchmarks/tolerance-and-discrepancy-ledger.md).
 
 ## 4. Diagnostic Commands
 

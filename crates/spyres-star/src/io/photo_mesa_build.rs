@@ -219,15 +219,13 @@ pub struct MesaPhotoContext {
     /// (`star/private/photo_out.f90:166-168`), from the run's extras.
     pub other_photo_records: Vec<Vec<u8>>,
     /// `s% extra_iwork` and `s% extra_work` (`photo_out.f90:127-134`), from
-    /// the run's extras.
-    /// `s% extra_iwork` and `s% extra_work` (`photo_out.f90:127-134`), from
     /// the run's extras or loaded restart photo.
     pub extra_info: (Vec<i32>, Vec<f64>),
-    /// `s% ixtra` (`photo_out.f90:137`).
+    /// `s% ixtra` (`photo_out.f90:136`).
     pub ixtra: Vec<i32>,
-    /// `s% xtra` (`photo_out.f90:138`).
+    /// `s% xtra` (`photo_out.f90:137`).
     pub xtra: Vec<f64>,
-    /// `s% lxtra` (`photo_out.f90:139`).
+    /// `s% lxtra` (`photo_out.f90:138`).
     pub lxtra: Vec<bool>,
 }
 

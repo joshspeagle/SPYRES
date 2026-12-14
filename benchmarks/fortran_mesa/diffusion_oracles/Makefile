@@ -53,11 +53,12 @@ SDK_LIBS := $(shell mesasdk_crmath_link) $(shell mesasdk_lapack95_link) $(shell 
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 endif
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_diffusion_oracles
 KERNELS_INC := $(BUILD_DIR)/mesa_private_kernels.inc
-OUT ?= mesa_26_4_1_diffusion_oracles.tsv
-
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_diffusion_oracles.tsv
 # Private MESA routines (not exported by libstar.a) whose source text is copied
 # verbatim from the MESA tree, each from its opening line to its matching end line.
 DIFFUSION_SUPPORT_SRC := $(MESA_DIR)/star/private/diffusion_support.f90
@@ -92,6 +93,7 @@ $(BIN): gen_diffusion_oracles.f90 $(KERNELS_INC)
 	$(FC) $(FFLAGS) $(MESA_INCS) -I$(BUILD_DIR) -J$(BUILD_DIR) gen_diffusion_oracles.f90 $(MESA_STAR_LIBS) $(SDK_LIBS) -o $@
 
 generate: $(BIN)
+	@mkdir -p "$(dir $(abspath $(OUT)))"
 	OMP_NUM_THREADS=1 MESA_DIR="$(MESA_DIR)" MESASDK_VERSION_STR="$(SDK_VER)" $(BIN) "$(OUT)"
 
 run: generate

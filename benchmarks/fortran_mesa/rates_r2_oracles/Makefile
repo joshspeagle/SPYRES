@@ -25,11 +25,13 @@ MESA_LIBS := $(MESA_DIR)/lib/librates.a $(MESA_DIR)/lib/libeos.a \
 	$(shell mesasdk_crlibm_link) $(shell mesasdk_hdf5_link)
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_rates_r2_oracles
-OUT ?= mesa_26_4_1_rates_r2_oracles.tsv
-SCRATCH_MESA := $(CURDIR)/$(BUILD_DIR)/mesa_root
-SCRATCH_CACHES := $(CURDIR)/$(BUILD_DIR)/caches
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_rates_r2_oracles.tsv
+SCRATCH_MESA := $(abspath $(BUILD_DIR))/mesa_root
+SCRATCH_CACHES := $(abspath $(BUILD_DIR))/caches
 
 .PHONY: all generate clean
 

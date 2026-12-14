@@ -24,7 +24,7 @@ upstream_inputs = [
 ]
 commands = [
   "OUT=\"${SCRATCH_DIR}/runs/binary\" bash scripts/mesa_reference/run_mesa_case_26_4_1.sh binary jdot_ls_check",
-  "cp \"${SCRATCH_DIR}/runs/binary/jdot_ls_check/log1\" benchmarks/fortran_mesa/terminal_log/mesa_26_4_1_jdot_ls_check_log1.txt",
+  "mkdir -p \"${OUT_DIR:-benchmarks/fortran_mesa/terminal_log}\" && cp \"${SCRATCH_DIR}/runs/binary/jdot_ls_check/log1\" \"${OUT_DIR:-benchmarks/fortran_mesa/terminal_log}/mesa_${RELEASE_SLUG:-26_4_1}_jdot_ls_check_log1.txt\"",
 ]
 outputs = [
   "benchmarks/fortran_mesa/terminal_log/mesa_26_4_1_jdot_ls_check_log1.txt",

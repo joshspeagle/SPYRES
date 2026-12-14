@@ -33,18 +33,6 @@ pub(crate) fn set_user_controls(
     Ok(())
 }
 
-pub(crate) fn set_star_xtra_arrays(
-    d: &Bound<'_, PyDict>,
-    model: &StarModel,
-) -> PyResult<()> {
-    let py = d.py();
-    let sh = &model.aux.step_hist;
-    d.set_item("ixtra", PyList::new(py, sh.ixtra)?)?;
-    d.set_item("xtra", PyList::new(py, sh.xtra)?)?;
-    d.set_item("lxtra", PyList::new(py, sh.lxtra)?)?;
-    Ok(())
-}
-
 /// Surface-cell mass fraction `s% xa(net_iso(i<iso>), 1)`, or `None` when the
 /// isotope is not in the net or the model has no cells. Callers leave the
 /// snapshot key out in that case so a hook that reads it raises instead of

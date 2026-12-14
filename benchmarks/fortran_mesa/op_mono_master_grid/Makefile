@@ -15,9 +15,11 @@ endif
 # MESA's compile flags (utils/makefile_header: FCbasic2, FCfree, FCopt).
 FFLAGS ?= -fprotect-parens -fno-sign-zero -finit-real=snan -fno-range-check -O2 -ftree-vectorize -ffree-form -ffree-line-length-none
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_master_grid_oracle
-OUT ?= mesa_26_4_1_master_grid_reference.tsv
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_master_grid_reference.tsv
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 
 # op_load_master is private to kap; its .mod is in kap/make of a built tree.

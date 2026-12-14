@@ -60,12 +60,30 @@ PROBE_MODULES: frozenset[str] = frozenset(
         "interp_2d",
         "colors",
         "turb",
+        "num",
         "neu",
         "rates",
         "atm",
         "net",
+        "gyre",
+        "adipls",
     }
 )
+
+# Non-compared input-only rows present in legacy TSV captures (`summary.json`
+# `exact_values_captured - expected_outputs`). All other modules compare 100%
+# of their TSV rows directly.
+_DECLARED_INPUT_ONLY_TSV_ROWS: dict[str, int] = {
+    "math": 3,
+    "auto_diff": 387,
+    "colors": 59,
+    "kap": 33,
+    "rates": 46,
+    "neu": 40_000,
+    "ionization": 10,
+    "atm": 51,
+    "turb": 65,
+}
 
 
 def _get_module_probes() -> dict[str, _hex_helpers.ProbeFn]:
@@ -73,8 +91,10 @@ def _get_module_probes() -> dict[str, _hex_helpers.ProbeFn]:
     from spyres.testing.probes import (
         _const_math,
         _eos_ionization,
+        _gyre_adipls,
         _interp_mtx,
         _kap_atm_colors,
+        _num,
         _rates_net_neu,
         _turb_autodiff,
     )
@@ -93,10 +113,13 @@ def _get_module_probes() -> dict[str, _hex_helpers.ProbeFn]:
         "interp_2d": _interp_mtx._probe_interp_2d,
         "colors": _kap_atm_colors._probe_colors,
         "turb": _turb_autodiff._probe_turb,
+        "num": _num._probe_num,
         "neu": _rates_net_neu._probe_neu,
         "rates": _rates_net_neu._probe_rates,
         "atm": _kap_atm_colors._probe_atm,
         "net": _rates_net_neu._probe_net,
+        "gyre": _gyre_adipls._probe_gyre,
+        "adipls": _gyre_adipls._probe_adipls,
     }
 
 
@@ -404,8 +427,23 @@ def _evaluate_single_module(
         )
         return (res, undeclared_gaps, [], [], [], inconsistent)
 
-    expected_outputs, checked, zeros, max_u, note = probe_fn(h_root)
-    if max_u == 0 and checked == expected_outputs:
+    probe_expected, checked, zeros, max_u, note = probe_fn(h_root)
+    tsv_path = h_root / mod / "exact_tested_values.tsv"
+    if tsv_path.is_file():
+        tsv_count = len(_hex_helpers.load_tsv_rows(h_root, mod))
+        if tsv_count != up_count:
+            inconsistent.append(
+                f"{mod}: TSV row count {tsv_count} != summary count {up_count}"
+            )
+    else:
+        tsv_count = up_count
+    input_only = _DECLARED_INPUT_ONLY_TSV_ROWS.get(mod, 0)
+    expected_outputs = max(0, tsv_count - input_only)
+    if (
+        max_u == 0
+        and checked == expected_outputs
+        and probe_expected == expected_outputs
+    ):
         stale_gaps = (
             [
                 f"{mod} achieved {zeros}/{checked} 0-ULP agreement "
@@ -426,6 +464,13 @@ def _evaluate_single_module(
             notes=note,
         )
         return (res, [], [], stale_gaps, [], inconsistent)
+
+    if probe_expected != expected_outputs or checked != expected_outputs:
+        inconsistent.append(
+            f"{mod}: expected {expected_outputs} from TSV ({tsv_count} - "
+            f"{input_only} input-only), got probe={probe_expected} "
+            f"checked={checked}"
+        )
 
     st_str, um, stale_gaps, zero_reg = _evaluate_partial_or_nonzero_probe(
         mod, expected_outputs, checked, zeros, max_u, gap_opt

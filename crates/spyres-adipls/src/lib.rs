@@ -45,6 +45,7 @@ pub mod adipls_ofiles;
 pub mod adipls_rdfrqr;
 pub mod adipls_readml;
 pub mod adipls_rotation;
+pub mod adipls_setobs;
 pub mod adipls_signew;
 pub mod adipls_srdist;
 pub mod adipls_srdist_main;
@@ -119,8 +120,8 @@ pub use gensr_ode::{
     strcompr, LirtState,
 };
 pub use model::{
-    fgong_amdl, store_amdl, AmdlAa, FgongAmdlOutput, FgongModel,
-    StoreAmdlOutput, IAA_ARG, IVARMD,
+    fgong_amdl, fgong_amdl_standalone, store_amdl, AmdlAa, FgongAmdlOutput,
+    FgongModel, StoreAmdlOutput, IAA_ARG, IVARMD,
 };
 pub use output::{
     spcout_adi, spcout_adi_store, AdiModeStore, Csummm, ModeRecord, ObsSt,
@@ -128,10 +129,11 @@ pub use output::{
 pub use parser::{
     parse_adipls_pruned_file, parse_adipls_pruned_in,
     parse_adipls_pruned_in_first, parse_redistrb_pruned_file,
-    parse_redistrb_pruned_in, AdiFileUnit, AdiplsCstControls,
-    AdiplsDgnControls, AdiplsDsnControls, AdiplsInput, AdiplsIntControls,
-    AdiplsModControls, AdiplsOscControls, AdiplsOutControls, AdiplsRotControls,
-    CntrdSections, RedistrbInput, ADIPLS_DEFAULT_EPSPRC, ADIPLS_DEFAULT_EPSUFL,
+    parse_redistrb_pruned_in, prune_adipls_c_in, AdiFileUnit,
+    AdiplsCstControls, AdiplsDgnControls, AdiplsDsnControls, AdiplsInput,
+    AdiplsIntControls, AdiplsModControls, AdiplsOscControls, AdiplsOutControls,
+    AdiplsRotControls, CntrdSections, RedistrbInput, ADIPLS_DEFAULT_EPSPRC,
+    ADIPLS_DEFAULT_EPSUFL,
 };
 pub use postproc::{
     kiner, kiner_with_observer, kiner_with_state, setobs_st, setssm, sigout,

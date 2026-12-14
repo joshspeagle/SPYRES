@@ -49,10 +49,11 @@ SDK_LIBS := $(shell mesasdk_crmath_link) $(shell mesasdk_crlibm_link) $(shell me
 SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
 endif
 
+OUT_DIR ?= .
+RELEASE_SLUG ?= $(subst .,_,$(or $(MESA_RELEASE),26.4.1))
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_binary_r2_oracles
-OUT ?= mesa_26_4_1_binary_r2_oracles.tsv
-
+OUT ?= $(OUT_DIR)/mesa_$(RELEASE_SLUG)_binary_r2_oracles.tsv
 .PHONY: all generate run clean
 
 all: $(BIN)
@@ -63,7 +64,7 @@ $(BIN): gen_binary_r2_oracles.f90
 
 generate: $(BIN)
 	@python3 -c "import pathlib; [pathlib.Path('$(BUILD_DIR)/' + d).mkdir(parents=True, exist_ok=True) for d in ('scratch', 'scratch/LOGS', 'scratch/photos', 'caches')]"
-	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MESA_DIR="$(MESA_DIR)" MESA_CACHES_DIR="$${MESA_CACHES_DIR:-$(CURDIR)/$(BUILD_DIR)/caches}" MESASDK_VERSION_STR="$(SDK_VER)" ORACLE_FFLAGS="$(FFLAGS)" $(BIN) "$(OUT)" "$(BUILD_DIR)/scratch"
+	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MESA_DIR="$(MESA_DIR)" MESA_CACHES_DIR="$${MESA_CACHES_DIR:-$(abspath $(BUILD_DIR))/caches}" MESASDK_VERSION_STR="$(SDK_VER)" ORACLE_FFLAGS="$(FFLAGS)" $(BIN) "$(OUT)" "$(BUILD_DIR)/scratch"
 
 run: generate
 
