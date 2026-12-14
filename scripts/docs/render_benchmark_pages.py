@@ -101,7 +101,9 @@ def _provenance_bullets(
         cast(list[object], comp["standalone_reference_fortran_non_mesa"])
     )
     m_sup = m_hyb + m_non
-    base_sha = str(prov["flexmesa_base_commit"])[:7]
+    base_sha = str(
+        prov.get("spyres_base_commit", prov.get("flexmesa_base_commit", ""))
+    )[:7]
     rerun_utc = str(prov["fortran_wave3b_wave4_clean_rerun_utc"])
     ci_flag = str(prov["ci_continuous_verification"]).lower()
     return [
