@@ -8,13 +8,16 @@
 //!   dictionaries with duplicate-key reporting.
 //! - The stateful stream tokenizer ([`Token`], [`Tokenizer`], [`tokenize`])
 //!   used to parse nuclear reaction network (`.net`) definition files.
+//! - Fortran floating-point and integer token parsing ([`parse_fortran_float`],
+//!   [`is_fortran_float_token`], [`is_integer_token`]).
 
 pub mod bin_codec;
 pub mod cache_envelope;
 pub mod dict_avl;
 pub mod fortran_format;
-pub mod fortran_write;
+pub mod fortran_parse;
 pub mod fortran_unformatted;
+pub mod fortran_write;
 pub mod idict_avl;
 pub mod nan;
 pub mod sha256;
@@ -34,6 +37,10 @@ pub use dict::{IntegerDict, IntegerIdict, MAXLEN_KEY_STRING};
 pub use env_flags::{
     is_runtime_cache_disabled, is_zero_skips_opt_out,
     require_zero_skips_enabled,
+};
+pub use fortran_parse::{
+    is_fortran_float_token, is_integer_token, parse_fortran_float,
+    FortranFloatError,
 };
 pub use paths::{
     require_mesa_test_input_path, resolve_mesa_test_inputs_dir,

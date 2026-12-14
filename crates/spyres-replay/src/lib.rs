@@ -27,7 +27,8 @@
 //! Records of a caller's arguments (`GETR`, `Get_results`) depend on star
 //! state and cannot be replayed stand-alone; [`argdiff`] instead compares a
 //! MESA capture with the same records written by `SPYRES`'s own tap
-//! (`spyres-star`, `SPYRES_REPLAY_TAP`), call by call.
+//! (`spyres-star` built with `--features replay-tap`, `SPYRES_REPLAY_TAP`), call
+//! by call.
 //!
 //! The full captures (first two models of 18 star cases) are the opt-in data
 //! bundle `mesa_replay`: `spyres data fetch --bundle mesa_replay` unpacks

@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use spyres_testing::parse_fortran_float;
+use spyres_utils::parse_fortran_float;
 
 use crate::safetensors::{save_safetensors_file, SafeTensorBundle, TensorData};
 use crate::DataError;
