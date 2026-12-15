@@ -10,8 +10,8 @@
 //! matrix entry $A_{i,j}$ resides at `row = (ldab - 1 - ml) + i - j` and
 //! column `j`.
 //! - [`band_to_row_sparse`] and [`band_to_col_sparse`] emit 1-based CSR/CSC
-//!   index arrays matching upstream MESA (`mtx/private/mtx_support.f90:525-680`).
-//! - [`find_loc_in_sparse`] matches `mtx/public/mtx_formats.dek:237-345` across
+//!   index arrays matching upstream MESA (`mtx/private/mtx_support.f90:74-326`).
+//! - [`find_loc_in_sparse`] matches `mtx/public/mtx_formats.dek:237-350` across
 //!   both 0-based and 1-based sparse layouts, returning explicit errors where
 //!   `find_loc_in_column_0_based` reads out of bounds (deferred bug `#674`,
 //!   `#169`).
@@ -28,7 +28,7 @@ use crate::{MtxError, SparseFormat};
 /// within `[max(0, outer - bw_low)..=min(n - 1, outer + bw_high)]`, writing
 /// 1-based pointers and indices into `ptr` and `ind`.
 /// Returns the total number of stored non-zero (and retained diagonal) entries.
-fn band_to_compressed_impl(
+fn band_to_compressed_scan(
     n: usize,
     ml: usize,
     mu: usize,
@@ -40,10 +40,7 @@ fn band_to_compressed_impl(
     values: &mut [f64],
     is_row_major: bool,
     include_diag: bool,
-) -> Result<usize, MtxError> {
-    if n == 0 || ml + mu + 1 > n || ldab < ml + mu + 1 {
-        return Err(MtxError::InvalidParameter("invalid band dimensions"));
-    }
+) -> Result<(usize, i32), MtxError> {
     if ab.len() < ldab * n
         || ptr.len() < n + 1
         || ind.len() < nzmax
@@ -70,24 +67,62 @@ fn band_to_compressed_impl(
             if val == 0.0 && (i != j || !include_diag) {
                 continue;
             }
-            if nz >= nzmax {
-                return Err(MtxError::CapacityExceeded(outer + 1));
-            }
-            values[nz] = val;
-            ind[nz] = inner + 1;
             nz += 1;
+            if nz > nzmax {
+                return Ok((nz, i32::try_from(outer + 1).unwrap_or(i32::MAX)));
+            }
+            values[nz - 1] = val;
+            ind[nz - 1] = inner + 1;
         }
     }
     ptr[n] = nz + 1;
+    Ok((nz, 0))
+}
+
+fn band_to_compressed_impl(
+    n: usize,
+    ml: usize,
+    mu: usize,
+    ab: &[f64],
+    ldab: usize,
+    nzmax: usize,
+    ptr: &mut [usize],
+    ind: &mut [usize],
+    values: &mut [f64],
+    is_row_major: bool,
+    include_diag: bool,
+) -> Result<usize, MtxError> {
+    if n == 0 || ml + mu + 1 > n || ldab < ml + mu + 1 {
+        return Err(MtxError::InvalidParameter("invalid band dimensions"));
+    }
+    let (nz, ierr) = band_to_compressed_scan(
+        n,
+        ml,
+        mu,
+        ab,
+        ldab,
+        nzmax,
+        ptr,
+        ind,
+        values,
+        is_row_major,
+        include_diag,
+    )?;
+    if ierr > 0 {
+        return Err(MtxError::CapacityExceeded(ierr.cast_unsigned() as usize));
+    }
     Ok(nz)
 }
 
 /// Core 1-based compressed-to-band conversion parameterized by orientation
 /// (`is_row_major`).
 ///
-/// Zero-fills `ab[..(ldab * n)]`, validates 1-based pointer and index bounds
-/// plus band limits $i \le j + m_l$ and $j \le i + m_u$, and scatters each
-/// sparse entry into `ab[((diag_row + i) - j) * n + j]`.
+/// Zero-fills `ab[..(ldab * n)]`, then reproduces upstream
+/// `do_column_sparse_to_band` / `do_row_sparse_to_band`
+/// (`mtx/private/mtx_support.f90:113-137, 303-326`), returning `Ok(0)` on
+/// success or `Ok(j)` (the 1-based column index) when an entry lies outside the
+/// band `[j - mu, j + ml]`. Errors lazily only when an iteration reaches an
+/// out-of-bounds read/write (`#169`).
 fn compressed_to_band_impl(
     n: usize,
     ml: usize,
@@ -99,7 +134,7 @@ fn compressed_to_band_impl(
     ind: &[usize],
     values: &[f64],
     is_row_major: bool,
-) -> Result<(), MtxError> {
+) -> Result<i32, MtxError> {
     if n > 0 && ldab < ml + mu + 1 {
         return Err(MtxError::InvalidParameter("invalid band dimensions"));
     }
@@ -112,37 +147,48 @@ fn compressed_to_band_impl(
     }
     ab[..(ldab * n)].fill(0.0);
     if n == 0 {
-        return Ok(());
+        return Ok(0);
     }
     let diag_row = ldab - 1 - ml;
     for outer in 0..n {
-        let start = ptr[outer]
-            .checked_sub(1)
-            .ok_or(MtxError::InvalidParameter("ptr < 1"))?;
-        let end = ptr[outer + 1]
-            .checked_sub(1)
-            .ok_or(MtxError::InvalidParameter("ptr < 1"))?;
-        if end > nz || start > end {
-            return Err(MtxError::InvalidParameter("ptr out of bounds"));
+        let raw_start = ptr[outer];
+        let raw_end = ptr[outer + 1];
+        if raw_start >= raw_end {
+            // Upstream `do k = ptr(outer), ptr(outer+1)-1` runs 0 iterations.
+            continue;
         }
-        for k in start..end {
-            let inner = ind[k]
+        for k_raw in raw_start..raw_end {
+            let k_0 = k_raw
                 .checked_sub(1)
-                .ok_or(MtxError::InvalidParameter("ind < 1"))?;
-            let (i, j) = if is_row_major {
-                (outer, inner)
-            } else {
-                (inner, outer)
-            };
-            if i >= n || j >= n || i > j + ml || j > i + mu {
+                .ok_or(MtxError::InvalidParameter(
+                "sparse_to_band reads ind(0)/values(0) out of bounds (#169)",
+            ))?;
+            if k_0 >= nz {
                 return Err(MtxError::InvalidParameter(
-                    "entry outside band in sparse_to_band",
+                    "sparse_to_band reads past nz out of bounds (#169)",
                 ));
             }
-            ab[((diag_row + i) - j) * n + j] = values[k];
+            let inner_raw = ind[k_0];
+            let (i_1, j_1) = if is_row_major {
+                (outer + 1, inner_raw)
+            } else {
+                (inner_raw, outer + 1)
+            };
+            let in_band = (i_1 as u128) <= (j_1 as u128) + (ml as u128)
+                && (j_1 as u128) <= (i_1 as u128) + (mu as u128);
+            if !in_band {
+                return Ok(i32::try_from(j_1).unwrap_or(i32::MAX));
+            }
+            if is_row_major && (j_1 == 0 || j_1 > n) {
+                return Err(MtxError::InvalidParameter(
+                    "row_sparse_to_band writes column outside ab (#169)",
+                ));
+            }
+            let row = (diag_row + i_1) - j_1;
+            ab[row * n + (j_1 - 1)] = values[k_0];
         }
     }
-    Ok(())
+    Ok(0)
 }
 
 /// Converts a banded matrix `ab` into 1-based CSC format.
@@ -187,11 +233,49 @@ pub fn band_to_col_sparse_with_diag(
     )
 }
 
-/// Converts a 1-based CSC matrix into band storage `ab` of shape `(ldab, n)`.
+/// `do_band_to_column_sparse(n, ml, mu, ab, ldab, nzmax, nz, colptr, rowind,
+/// values, diags, ierr)` (`mtx/private/mtx_support.f90:74-110`): returns
+/// `(Some(nz), 0)` normally, `(None, -1)` when `ml + mu + 1 > n` (leaving `nz`
+/// and output arrays untouched), or `(Some(nzmax + 1), j)` on capacity overflow.
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::InvalidParameter`] if an entry lies outside the band.
+/// Returns [`MtxError::InvalidParameter`] if `ldab < ml + mu + 1` or returns
+/// any error from `band_to_compressed_scan` on buffer/index mismatch.
+#[allow(clippy::too_many_arguments)]
+pub fn band_to_column_sparse_fortran(
+    n: usize,
+    ml: usize,
+    mu: usize,
+    ab: &[f64],
+    ldab: usize,
+    nzmax: usize,
+    colptr: &mut [usize],
+    rowind: &mut [usize],
+    values: &mut [f64],
+    diags: bool,
+) -> Result<(Option<usize>, i32), MtxError> {
+    if n == 0 || ml + mu + 1 > n {
+        return Ok((None, -1));
+    }
+    if ldab < ml + mu + 1 {
+        return Err(MtxError::InvalidParameter("invalid band dimensions"));
+    }
+    let (nz, ierr) = band_to_compressed_scan(
+        n, ml, mu, ab, ldab, nzmax, colptr, rowind, values, false, diags,
+    )?;
+    Ok((Some(nz), ierr))
+}
+
+/// Converts a 1-based CSC matrix into band storage `ab` of shape `(ldab, n)`.
+///
+/// Returns `Ok(0)` on success or `Ok(j)` (1-based column index) when an entry
+/// lies outside the band (`mtx/private/mtx_support.f90:113-137`).
+///
+/// # Errors
+///
+/// Returns [`MtxError::DimensionMismatch`] or [`MtxError::InvalidParameter`] if
+/// buffers are undersized or an executed loop step reads out of bounds.
 pub fn column_sparse_to_band(
     n: usize,
     ml: usize,
@@ -202,7 +286,7 @@ pub fn column_sparse_to_band(
     colptr: &[usize],
     rowind: &[usize],
     values: &[f64],
-) -> Result<(), MtxError> {
+) -> Result<i32, MtxError> {
     compressed_to_band_impl(
         n, ml, mu, ab, ldab, nz, colptr, rowind, values, false,
     )
@@ -252,9 +336,13 @@ pub fn band_to_row_sparse_with_diag(
 
 /// Converts a 1-based CSR matrix into band storage `ab` of shape `(ldab, n)`.
 ///
+/// Returns `Ok(0)` on success or `Ok(j)` (1-based column index) when an entry
+/// lies outside the band (`mtx/private/mtx_support.f90:303-326`).
+///
 /// # Errors
 ///
-/// Returns [`MtxError::InvalidParameter`] if an entry lies outside the band.
+/// Returns [`MtxError::DimensionMismatch`] or [`MtxError::InvalidParameter`] if
+/// buffers are undersized or an executed loop step reads/writes out of bounds.
 pub fn row_sparse_to_band(
     n: usize,
     ml: usize,
@@ -265,7 +353,7 @@ pub fn row_sparse_to_band(
     rowptr: &[usize],
     colind: &[usize],
     values: &[f64],
-) -> Result<(), MtxError> {
+) -> Result<i32, MtxError> {
     compressed_to_band_impl(
         n, ml, mu, ab, ldab, nz, rowptr, colind, values, true,
     )
@@ -300,13 +388,14 @@ fn find_loc_in_column_0_based(
         if h > 0 {
             // `k = hint + 1`; `rowind(k)` is read only when
             // `colptr(j) <= k < colptr(j+1)` (`mtx_formats.dek:263-266`).
-            let next_0 = h.saturating_add(1);
-            if next_0 >= start && next_0 < end {
-                if next_0 >= nz {
-                    return Err(rowind_oob_error());
-                }
-                if rowind[next_0] == row_idx {
-                    return Ok(Some(next_0));
+            if let Some(next_0) = h.checked_add(1) {
+                if next_0 >= start && next_0 < end {
+                    if next_0 >= nz {
+                        return Err(rowind_oob_error());
+                    }
+                    if rowind[next_0] == row_idx {
+                        return Ok(Some(next_0));
+                    }
                 }
             }
         }
@@ -392,35 +481,46 @@ pub fn find_loc_in_sparse(
     if outer_0 >= n {
         return Err(MtxError::InvalidParameter("row/col index out of bounds"));
     }
-    let start = ia[outer_0]
-        .checked_sub(base)
-        .ok_or(MtxError::InvalidParameter("ia pointer < base"))?;
-    let end = ia[outer_0 + 1]
-        .checked_sub(base)
-        .ok_or(MtxError::InvalidParameter("ia pointer < base"))?;
-    if start > end {
-        // Upstream `do k = ia(outer), ia(outer+1)-1` (`mtx_formats.dek:251,297,321`)
-        // runs 0 iterations when start > end without touching `ja`.
-        return Ok(None);
-    }
-    if end > nz {
-        return Err(MtxError::InvalidParameter("ia pointer out of bounds"));
-    }
+    let raw_start = ia[outer_0];
+    let raw_end = ia[outer_0 + 1];
     if let Some(h) = hint {
         // Upstream checks `if (hint > 0)` (`mtx_formats.dek:243,289,313`).
         if h > 0 {
-            if let Some(next_0) =
-                h.checked_add(1).map(|v| v.saturating_sub(base))
-            {
-                if next_0 >= start && next_0 < end && ja[next_0] == inner {
-                    return Ok(Some(next_0 + base));
+            if let Some(next_raw) = h.checked_add(1) {
+                if next_raw >= raw_start && next_raw < raw_end {
+                    let next_0 = next_raw - base;
+                    if next_0 >= nz {
+                        return Err(MtxError::InvalidParameter(
+                            "find_loc_in_sparse reads ja(k >= nz) out of \
+                             bounds upstream (mtx/public/mtx_formats.dek:246,\
+                             292,316; #169)",
+                        ));
+                    }
+                    if ja[next_0] == inner {
+                        return Ok(Some(next_raw));
+                    }
                 }
             }
         }
     }
-    for (offset, &val) in ja[start..end].iter().enumerate() {
-        if val == inner {
-            return Ok(Some(start + offset + base));
+    if raw_start >= raw_end {
+        // Upstream `do k = ia(outer), ia(outer+1)-1` (`mtx_formats.dek:251,297,321`)
+        // runs 0 iterations when start >= end without touching `ja`.
+        return Ok(None);
+    }
+    for k_raw in raw_start..raw_end {
+        let k_0 = k_raw.checked_sub(base).ok_or(MtxError::InvalidParameter(
+            "find_loc_in_sparse reads ja(k < base) out of bounds upstream \
+             (mtx/public/mtx_formats.dek:252,298,322; #169)",
+        ))?;
+        if k_0 >= nz {
+            return Err(MtxError::InvalidParameter(
+                "find_loc_in_sparse reads ja(k >= nz) out of bounds upstream \
+                 (mtx/public/mtx_formats.dek:252,298,322; #169)",
+            ));
+        }
+        if ja[k_0] == inner {
+            return Ok(Some(k_raw));
         }
     }
     Ok(None)

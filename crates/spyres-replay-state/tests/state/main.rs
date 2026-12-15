@@ -876,6 +876,41 @@ fn both_sides_failing_is_its_own_verdict() {
 }
 
 #[test]
+fn use_other_eps_grav_delegates_to_null_hook_with_identical_results() {
+    // `#1792`: `use_other_eps_grav = T` calls `null_other_eps_grav` after the
+    // standard `eps_grav` calculation and before `eps_grav_factor`, matching
+    // `use_other_eps_grav = F`.
+    let base = run_wd(&Controls::default());
+    let f_base = &base.families["EVAL_EPS_GRAV_AND_PARTIALS"];
+    let s = set_column(
+        WD_SAMPLE,
+        "SIN_EVAL_EPS_GRAV_AND_PARTIALS",
+        "use_other_eps_grav",
+        "T",
+    );
+    let with_hook = run_on(&s, &Controls::default());
+    assert_compared_fields_identical(
+        &with_hook,
+        &["EVAL_EPS_GRAV_AND_PARTIALS"],
+    );
+    let f_hook = &with_hook.families["EVAL_EPS_GRAV_AND_PARTIALS"];
+    assert_eq!(
+        (
+            f_hook.calls,
+            f_hook.identical,
+            f_hook.partial,
+            f_hook.differing()
+        ),
+        (
+            f_base.calls,
+            f_base.identical,
+            f_base.partial,
+            f_base.differing()
+        )
+    );
+}
+
+#[test]
 fn unwritten_integer_and_logical_outputs_missing_from_the_entry_differ() {
     // do_neu writes neither MESA's 1-based `i_lnT` nor `doing_relax`; with
     // the entry lacking them, the replay starts both away from MESA's

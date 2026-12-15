@@ -223,37 +223,6 @@ manifest_routines = [
 notes = "A12: multi_stars stage photo restart not supported."
 
 [[entries]]
-id = "binary::system::star_attempt_sbm_redo"
-crate = "spyres-binary"
-symbol = "finish_single_star_attempt_core"
-literal_fragment = "other_before/after_struct_burn_mix"
-file_hint = "crates/spyres-binary/src/system/star_attempt.rs"
-classification = "unported_branch"
-issue = "#1788"
-upstream_ref = "binary/private/run_binary_support.f90"
-manifest_files = ["binary/private/run_binary_support.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = ["binary/private/run_binary_support.f90::do_run1_binary"]
-notes = "A13: struct_burn_mix redo propagation in binary step."
-
-[[entries]]
-id = "binary::system::photos_other_binary_write"
-crate = "spyres-binary"
-symbol = "load_mesa_binary_photo"
-literal_fragment = "other_binary_photo_write"
-file_hint = "crates/spyres-binary/src/system/photos.rs"
-classification = "unported_branch"
-issue = "#1789"
-upstream_ref = "binary/private/binary_photos.f90"
-manifest_files = ["binary/private/binary_photos.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = [
-  "binary/private/binary_photos.f90::binary_load_photo",
-  "binary/private/binary_photos.f90::binary_photo_read",
-]
-notes = "A14: binary photo records written by other_binary_photo_write."
-
-[[entries]]
 id = "rates::weak::eval_weak_reaction_info_ecapture"
 crate = "spyres-rates"
 symbol = "eval_weak_reaction_info"
@@ -268,124 +237,26 @@ manifest_routines = ["rates/public/rates_lib.f90::eval_weak_reaction_info"]
 notes = "A15: single-pair eval_weak_reaction_info rejects do_ecapture=true."
 
 [[entries]]
-id = "adipls::driver::readml_model_irotkr"
-crate = "spyres-adipls"
-symbol = "AdiplsSolver::readml_model"
-literal_fragment = "irotkr ="
-file_hint = "crates/spyres-adipls/src/driver/run.rs"
-classification = "declared_unsupported"
-issue = "#1791"
-upstream_ref = "adipls/adipack.c/adipls/adipls.c.d.f"
-manifest_files = ["adipls/adipack.c/adipls/adipls.c.d.f"]
-manifest_policy = "must_mark_partial"
-manifest_routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
-notes = "A16: standalone stdin obsrot_file read for irotkr = 11/21."
-
-[[entries]]
-id = "adipls::driver::run_adipls_program_itrsig"
-crate = "spyres-adipls"
-symbol = "run_adipls_program"
-literal_fragment = "reads trial frequencies from unit itrds"
-file_hint = "crates/spyres-adipls/src/driver/run.rs"
-classification = "declared_unsupported"
-issue = "#1791"
-upstream_ref = "adipls/adipack.c/adipls/adipls.c.d.f"
-manifest_files = ["adipls/adipack.c/adipls/adipls.c.d.f"]
-manifest_policy = "must_mark_partial"
-manifest_routines = [
-  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
-  "adipls/adipack.c/adipls/main.c.d.f::runadi",
-]
-notes = "A17: standalone program rejects |itrsig| >= 2 (library with_trial_stream works)."
-
-[[entries]]
-id = "adipls::driver_echo::label_6_again_second_paramset"
-crate = "spyres-adipls"
-symbol = "label_6_again"
-literal_fragment = "a second parameter set"
-file_hint = "crates/spyres-adipls/src/driver_echo.rs"
-classification = "declared_unsupported"
-issue = "#1791"
-upstream_ref = "adipls/adipack.c/adipls/adipls.c.d.f"
-manifest_files = ["adipls/adipack.c/adipls/adipls.c.d.f"]
-manifest_policy = "must_mark_partial"
-manifest_routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
-notes = "A18: one parameter set per standalone ADIPLS run."
-
-[[entries]]
-id = "adipls::rdfrqr::list_read_subset"
-crate = "spyres-adipls"
-symbol = "list_read"
-literal_fragment = "list-directed null values"
-file_hint = "crates/spyres-adipls/src/adipls_rdfrqr.rs"
-classification = "declared_unsupported"
-issue = "#1791"
-upstream_ref = "adipls/adipack.c/adipls/rdfrqr.d.f"
-manifest_files = ["adipls/adipack.c/adipls/rdfrqr.d.f"]
-manifest_policy = "must_mark_partial"
-manifest_routines = ["adipls/adipack.c/adipls/rdfrqr.d.f::rdfrqr"]
-notes = "A19: list-directed slashes, repeat counts, and null values rejected."
-
-[[entries]]
-id = "gyre::lapack::zgetrf_blocked_unported"
-crate = "spyres-gyre"
-symbol = "zgetrf"
-pattern_tag = "ident:UnportedPath"
-file_hint = "crates/spyres-gyre/src/lapack/zlu.rs"
-classification = "unported_branch"
-issue = "#1794"
-upstream_ref = "gyre/gyre/src/diff/colloc_diff_m.fypp"
-manifest_files = ["gyre/gyre/src/diff/colloc_diff_m.fypp"]
-manifest_policy = "must_mark_partial"
-manifest_routines = [
-  "gyre/gyre/src/diff/colloc_diff_m.fypp::build_${S}$_",
-  "gyre/gyre/src/diff/colloc_diff_m.fypp::build_GL4_${S}$_",
-  "gyre/gyre/src/diff/colloc_diff_m.fypp::build_GL6_${S}$_",
-  "gyre/gyre/src/diff/colloc_diff_m.fypp::build_irk_${S}$_",
-]
-notes = "A20: blocked ZGETRF path for min(m, n) > 64 (#1794)."
-
-[[entries]]
 id = "gyre::matmul::library_path_check_inline"
 crate = "spyres-gyre"
 symbol = "check_inline"
 pattern_tag = "variant:GyreNumError"
 literal_fragment = "MatmulLibraryPath"
 file_hint = "crates/spyres-gyre/src/matmul.rs"
-classification = "unported_branch"
-issue = "#1794"
-upstream_ref = "gyre/gyre/src/diff/colloc_diff_m.fypp"
-manifest_files = ["gyre/gyre/src/diff/colloc_diff_m.fypp"]
-manifest_policy = "must_mark_partial"
-manifest_routines = ["gyre/gyre/src/diff/colloc_diff_m.fypp::build_${S}$_"]
-notes = "A21: MATMUL blocked library summation path beyond inline threshold (#1794)."
-
-[[entries]]
-id = "gyre::lib::matmul_library_path_fmt"
-crate = "spyres-gyre"
-symbol = "GyreNumError::fmt"
-literal_fragment = "the library summation order is not ported"
-file_hint = "crates/spyres-gyre/src/lib.rs"
-classification = "unported_branch"
-issue = "#1794"
-upstream_ref = "gyre/gyre/src/diff/colloc_diff_m.fypp"
-manifest_files = ["gyre/gyre/src/diff/colloc_diff_m.fypp"]
-manifest_policy = "must_mark_partial"
-manifest_routines = ["gyre/gyre/src/diff/colloc_diff_m.fypp::build_${S}$_"]
-notes = "A21: Display formatting for GyreNumError::MatmulLibraryPath (#1794)."
-
-[[entries]]
-id = "replay_state::bindings::use_other_eps_grav"
-crate = "spyres-replay-state"
-symbol = "eps_grav_cell"
-literal_fragment = "use_other_eps_grav hook is not ported"
-file_hint = "crates/spyres-replay-state/src/bindings.rs"
-classification = "unported_branch"
-issue = "#1792"
-upstream_ref = "star/private/eps_grav.f90"
-manifest_files = []
-manifest_policy = "not_applicable"
-notes = "A22: replay-state binding rejects use_other_eps_grav (#1792)."
+classification = "api_subset"
+upstream_ref = "gyre/gyre/src/rad/rad_trans_m.fypp, ad/ad_trans_m.fypp, nad/nad_trans_m.fypp, sad/sad_trans_m.fypp, diff/trapz_diff_m.fypp, diff/mirk_diff_m.fypp, matrix/linalg_m.fypp, matrix/block_sysmtx_m.fypp, tnad/tnad_eqns_m.fypp"
+manifest_files = [
+  "gyre/gyre/src/rad/rad_trans_m.fypp",
+  "gyre/gyre/src/ad/ad_trans_m.fypp",
+  "gyre/gyre/src/nad/nad_trans_m.fypp",
+  "gyre/gyre/src/diff/trapz_diff_m.fypp",
+  "gyre/gyre/src/diff/mirk_diff_m.fypp",
+  "gyre/gyre/src/matrix/linalg_m.fypp",
+  "gyre/gyre/src/tnad/tnad_eqns_m.fypp",
+]
+manifest_policy = "allow_full"
+evidence = "Every MESA 26.4.1 GYRE MATMUL call site operates on small blocks bounded by n_e <= 6 (product <= 216; even 2*n_e blocks <= 12 give 12^3 = 1728 << gfortran's -finline-matmul-limit=30 product threshold 27000). Upstream sites: gyre/gyre/src/rad/rad_trans_m.fypp:206,255,266,309,320 (2x2), sad/sad_trans_m.fypp:151,198,207,248,257 (2x2), ad/ad_trans_m.fypp:222,269,278,319,328 (4x4), nad/nad_trans_m.fypp:218,265,274,315,324 (6x6), tnad/tnad_eqns_m.fypp:257 (6x1*1x6), diff/trapz_diff_m.fypp:130-131 (n_e <= 6), diff/mirk_diff_m.fypp:151,153 (n_e <= 6), matrix/linalg_m.fypp:510,846 (n <= 6 in magnus_diff/matrix_exp), matrix/block_sysmtx_m.fypp:646,654,658 (matvec n_e <= 6); corresponding Rust sites: crates/spyres-gyre/src/rad.rs:177,180,216, ad/trans.rs:384,389,432, nad/trans.rs:383,388,448, diff.rs:518,519,544,545, linalg.rs:65,66,171 (matmul_rr/matmul_cc via scalar.rs:393,609). Above 27000, libgfortran's _gfortran_matmul_{r8,c8} dispatches dynamically by CPU ISA (avx512f/avx2/avx/fma3/fma4/vanilla) so no single IEEE summation order exists; check_inline refuses oversized direct library callers loudly."
+notes = "A21: MATMUL inline-limit check (m*k*n <= 27000 covers all GYRE sites <= 1728)."
 
 [[entries]]
 id = "star::micro::calc_g_rad_not_ported_decl"
@@ -479,6 +350,19 @@ upstream_ref = "adipls/adipack.c/adipls/adipls.c.d.f"
 manifest_files = ["adipls/adipack.c/adipls/adipls.c.d.f"]
 manifest_policy = "allow_full"
 evidence = "MESA 26.4.1 adipls/adipack.c/adipls/adipls.c.d.f:1835-1842 reads trial frequencies from unit itrds; SPYRES separates stream registration onto AdiplsSolver::with_trial_stream and returns UnsupportedControl when invoked without a registered stream."
+notes = "c2: directs caller to configure trial stream via with_trial_stream."
+
+[[entries]]
+id = "adipls::driver::prepare_trial_stream"
+crate = "spyres-adipls"
+symbol = "AdiplsSolver::prepare_trial_stream"
+literal_fragment = "AdiplsSolver::with_trial_stream"
+file_hint = "crates/spyres-adipls/src/driver/io.rs"
+classification = "api_subset"
+upstream_ref = "adipls/adipack.c/adipls/adipls.c.d.f"
+manifest_files = ["adipls/adipack.c/adipls/adipls.c.d.f"]
+manifest_policy = "allow_full"
+evidence = "MESA 26.4.1 adipls/adipack.c/adipls/adipls.c.d.f:1501-1504 preloads trial-frequency unit itrds when not already registered via AdiplsSolver::with_trial_stream; returns UnsupportedControl when neither a stream nor a cofile entry is provided."
 notes = "c2: directs caller to configure trial stream via with_trial_stream."
 
 [[entries]]
@@ -693,7 +577,7 @@ file_hint = "crates/spyres-gyre/src/lib.rs"
 classification = "stale_scaffolding"
 manifest_files = []
 manifest_policy = "allow_full"
-evidence = "0 constructors of GyreError::Unported anywhere in crates/: enum variant at crates/spyres-gyre/src/lib.rs:194 is never instantiated anywhere in spyres-gyre (blocked LU and large matmul use LapackError::UnportedPath in zlu.rs:163 and GyreNumError::MatmulLibraryPath in matmul.rs:37)."
+evidence = "0 constructors of GyreError::Unported anywhere in crates/: enum variant at crates/spyres-gyre/src/lib.rs:195 is never instantiated anywhere in spyres-gyre (large matmul returns api_subset GyreNumError::MatmulLibraryPath in matmul.rs:37)."
 notes = "a3: residual Display arm for 0-constructor GyreError::Unported."
 
 [[entries]]
@@ -705,7 +589,7 @@ file_hint = "crates/spyres-mtx/src/band_lapack/dgbsvx.rs"
 classification = "stale_scaffolding"
 manifest_files = []
 manifest_policy = "allow_full"
-evidence = "0 constructors of spyres_mtx::lapack::LapackError::UnportedPath anywhere in crates/: spyres-mtx LAPACK routines only instantiate LapackError::IllegalArgument (GYRE uses its separate spyres_gyre::lapack::LapackError::UnportedPath)."
+evidence = "0 constructors of spyres_mtx::lapack::LapackError::UnportedPath anywhere in crates/: neither spyres-mtx nor spyres-gyre LAPACK routines construct LapackError::UnportedPath."
 notes = "a3: residual match arm in spyres-mtx after LAPACK port."
 
 [[entries]]

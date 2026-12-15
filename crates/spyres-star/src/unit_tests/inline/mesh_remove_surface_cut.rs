@@ -465,3 +465,564 @@ fn remove_surface_dispatch_follows_upstream_guards() {
     assert!(e.contains("true center"), "{e}");
     assert_eq!(model.nz, nz);
 }
+
+fn non_default_surf_pt() -> SurfPt {
+    SurfPt {
+        ln_t: 8.75,
+        dlnt_dl: 0.11,
+        dlnt_dlnr: -0.22,
+        dlnt_dlnm: 0.33,
+        dlnt_dlnkap: -0.44,
+        ln_p: 11.25,
+        dlnp_dl: 0.55,
+        dlnp_dlnr: -0.66,
+        dlnp_dlnm: 0.77,
+        dlnp_dlnkap: -0.88,
+    }
+}
+
+struct RecordPrePhotTeff(std::sync::Mutex<Option<f64>>);
+
+impl crate::state::aux_hooks::StarModelHook for RecordPrePhotTeff {
+    fn apply(&self, model: &mut StarModel) -> Result<(), StarError> {
+        let mut seen = self.0.lock().expect("teff lock");
+        seen.get_or_insert(model.teff);
+        Err(StarError::InvalidInput(String::from("recorded teff")))
+    }
+}
+
+/// `#856` & `#867`: `PreCutCarriedState` preserves counters, `tau_base`,
+/// `teff`, surface BC state, `force_*_factor`, `timestep_hold`,
+/// `model_number_for_last_retry`, `dt_why_count`, `xtra`, `terminal_output`,
+/// `timing`, `have_initial_energy_integrals`, and all 6 `total_*_initial`
+/// integrals across a ZAMS reload, and `do_relax_to_star_cut` keeps them
+/// (with `timestep_hold` / `model_number_for_last_retry` reset to `-100` only
+/// on `do_relax_composition` exit, `star/private/relax.f90:4159-4160`).
+#[test]
+fn pre_cut_carried_state_and_cut_preserve_run_surface_energy_and_hook_state() {
+    let mut model = graded_zams_model();
+    prepare_new_model_for_relax(&mut model, &mut DefaultStarExtras)
+        .expect("prepare");
+    let surf_pt = non_default_surf_pt();
+    let mut ln_t_ad = StarAdOrder1::constant(surf_pt.ln_t);
+    ln_t_ad.d1[crate::state::star_ad::I_LND_00] = 0.125;
+    let mut ln_p_ad = StarAdOrder1::constant(surf_pt.ln_p);
+    ln_p_ad.d1[crate::state::star_ad::I_LND_00] = -0.25;
+
+    model.job.remove_surface_by_relax_to_star_cut = true;
+    model.teff = 6123.5;
+    model.surf_pt = surf_pt;
+    model.ln_t_surf_ad = ln_t_ad;
+    model.ln_peos_surf_ad = ln_p_ad;
+    model.tau_base = 0.625;
+    model.num_retries = 7;
+    model.num_redos = 4;
+    model.solver_call_number = 13;
+    model.total_num_solver_iterations = 88;
+    model.total_num_solver_calls = 29;
+    model.run_counters.num_setvars = 55;
+    model.run_counters.num_skipped_setvars = 6;
+    model.aux.num_solver_setvars = 17;
+    model.aux.diffusion_call_number = 21;
+    model.aux.mesh_call_number = 15;
+    model.aux.num_hydro_merges = 5;
+    model.aux.num_hydro_splits = 6;
+    model.aux.timing.doing_timing = true;
+    model.aux.timing.time_eos = 1.25;
+    model.aux.timing.timing_num_get_eos_calls = 41;
+    model.aux.net_search_dir = Some(std::path::PathBuf::from("custom_nets"));
+    model.aux.mesh_adjust_ie_conservation = 1.0e-11;
+    let sh = &mut model.aux.step_hist;
+    sh.force_tau_factor = 1.125;
+    sh.force_tsurf_factor = 0.875;
+    sh.force_opacity_factor = 1.375;
+    sh.timestep_hold = 42;
+    sh.model_number_for_last_retry = 19;
+    sh.dt_why_count[12] = 9;
+    sh.dt_why_retry_count[4] = 3;
+    sh.xtra[5] = -7.25;
+    sh.xtra_old[5] = -6.5;
+    sh.last_solver_iterations = 14;
+    sh.burn_max_num_substeps = 8;
+    sh.num_diffusion_solver_steps = 11;
+    sh.num_diffusion_solver_iters = 27;
+    sh.num_rotation_solver_steps = 3;
+    sh.total_step_attempts = 110;
+    sh.total_step_retries = 12;
+    sh.total_step_redos = 4;
+    sh.total_steps_finished = 94;
+    sh.total_relax_step_attempts = 205;
+    sh.total_relax_step_retries = 25;
+    sh.total_relax_step_redos = 5;
+    sh.total_relax_steps_finished = 180;
+    sh.terminal_output = Some(TerminalOutputTarget {
+        root: std::path::PathBuf::from("test_terminal_root"),
+        star_id: Some(2),
+    });
+    sh.dt_why_str_binary = Some(String::from("rlof"));
+    sh.last_direct_saved_profile_number = Some(18);
+    sh.have_initial_energy_integrals = true;
+    sh.total_internal_energy_initial = 1.1e49;
+    sh.total_gravitational_energy_initial = -4.2e49;
+    sh.total_radial_kinetic_energy_initial = 2.3e42;
+    sh.total_rotational_kinetic_energy_initial = 3.4e44;
+    sh.total_turbulent_energy_initial = 4.5e43;
+    sh.total_energy_initial = -3.099_999_64e49;
+
+    // 1. Direct `PreCutCarriedState` roundtrip into a fresh catalog model.
+    let carried = PreCutCarriedState::capture(&model);
+    let mut old_tmp = model.clone();
+    let mut fresh = crate::init::zams::load_zams_model(
+        StarControls::default(),
+        StarJobControls::default(),
+    )
+    .expect("fresh zams");
+    carried.apply_before_tail(&mut old_tmp, &mut fresh);
+    assert_eq!(fresh.teff.to_bits(), 6123.5_f64.to_bits());
+    assert_eq!(fresh.surf_pt, surf_pt);
+    assert_eq!(fresh.ln_t_surf_ad, ln_t_ad);
+    assert_eq!(fresh.ln_peos_surf_ad, ln_p_ad);
+    assert_eq!(fresh.tau_base.to_bits(), 0.625_f64.to_bits());
+    assert_eq!(fresh.num_retries, 7);
+    assert_eq!(fresh.num_redos, 4);
+    assert_eq!(fresh.solver_call_number, 13);
+    assert_eq!(fresh.total_num_solver_iterations, 88);
+    assert_eq!(fresh.total_num_solver_calls, 29);
+    assert_eq!(fresh.run_counters.num_setvars, 55);
+    assert_eq!(fresh.run_counters.num_skipped_setvars, 6);
+    assert_eq!(fresh.aux.num_solver_setvars, 17);
+    assert_eq!(fresh.aux.diffusion_call_number, 21);
+    assert_eq!(fresh.aux.mesh_call_number, 15);
+    assert_eq!(fresh.aux.num_hydro_merges, 5);
+    assert_eq!(fresh.aux.num_hydro_splits, 6);
+    assert!(fresh.aux.timing.doing_timing);
+    assert_eq!(fresh.aux.timing.time_eos.to_bits(), 1.25_f64.to_bits());
+    assert_eq!(fresh.aux.timing.timing_num_get_eos_calls, 41);
+    assert_eq!(
+        fresh.aux.net_search_dir,
+        Some(std::path::PathBuf::from("custom_nets"))
+    );
+    assert_eq!(
+        fresh.aux.mesh_adjust_ie_conservation.to_bits(),
+        1.0e-11_f64.to_bits()
+    );
+    let fsh = &fresh.aux.step_hist;
+    assert_eq!(fsh.force_tau_factor.to_bits(), 1.125_f64.to_bits());
+    assert_eq!(fsh.force_tsurf_factor.to_bits(), 0.875_f64.to_bits());
+    assert_eq!(fsh.force_opacity_factor.to_bits(), 1.375_f64.to_bits());
+    assert_eq!(fsh.timestep_hold, 42);
+    assert_eq!(fsh.model_number_for_last_retry, 19);
+    assert_eq!(fsh.dt_why_count[12], 9);
+    assert_eq!(fsh.dt_why_retry_count[4], 3);
+    assert_eq!(fsh.xtra[5].to_bits(), (-7.25_f64).to_bits());
+    assert_eq!(fsh.terminal_output, model.aux.step_hist.terminal_output);
+    assert_eq!(fsh.dt_why_str_binary.as_deref(), Some("rlof"));
+    assert_eq!(fsh.last_direct_saved_profile_number, Some(18));
+    assert!(fsh.have_initial_energy_integrals);
+    assert_eq!(
+        fsh.total_internal_energy_initial.to_bits(),
+        1.1e49_f64.to_bits()
+    );
+    assert_eq!(
+        fsh.total_gravitational_energy_initial.to_bits(),
+        (-4.2e49_f64).to_bits()
+    );
+    assert_eq!(
+        fsh.total_radial_kinetic_energy_initial.to_bits(),
+        2.3e42_f64.to_bits()
+    );
+    assert_eq!(
+        fsh.total_rotational_kinetic_energy_initial.to_bits(),
+        3.4e44_f64.to_bits()
+    );
+    assert_eq!(
+        fsh.total_turbulent_energy_initial.to_bits(),
+        4.5e43_f64.to_bits()
+    );
+    assert_eq!(
+        fsh.total_energy_initial.to_bits(),
+        (-3.099_999_64e49_f64).to_bits()
+    );
+
+    // 2. Directly-installed `other_alpha_mlt` sees carried `teff` in
+    // `finish_load_model -> set_vars` prior to `do_report -> set_phot_info`.
+    let mut pre_phot = model.clone();
+    let rec =
+        std::sync::Arc::new(RecordPrePhotTeff(std::sync::Mutex::new(None)));
+    pre_phot.controls.use_other_alpha_mlt = true;
+    pre_phot.aux.other_alpha_mlt =
+        Some(crate::state::aux_hooks::StarModelHookHandle(rec.clone()));
+    let err = do_relax_to_star_cut(
+        &mut pre_phot,
+        300,
+        false,
+        false,
+        false,
+        None,
+        &mut DefaultStarExtras,
+    )
+    .expect_err("teff hook aborts before overwrite");
+    assert!(err.to_string().contains("recorded teff"), "{err}");
+    assert_eq!(
+        rec.0.lock().expect("teff lock").expect("seen").to_bits(),
+        6123.5_f64.to_bits()
+    );
+
+    // 3. Full `do_relax_to_star_cut` keeps surface BC, energy integrals,
+    // `force_*_factor`, counters, and `xtra`, while recomputing `teff`.
+    do_relax_to_star_cut(
+        &mut model,
+        300,
+        false,
+        false,
+        false,
+        None,
+        &mut DefaultStarExtras,
+    )
+    .expect("relax to star cut");
+    assert_ne!(model.teff.to_bits(), (-1.0_f64).to_bits());
+    assert_ne!(model.teff.to_bits(), 6123.5_f64.to_bits());
+    assert_ne!(model.surf_pt, surf_pt);
+    assert_ne!(model.ln_t_surf_ad, ln_t_ad);
+    assert_ne!(model.ln_peos_surf_ad, ln_p_ad);
+    assert_eq!(model.tau_base.to_bits(), 0.625_f64.to_bits());
+    assert_eq!(model.num_retries, 7);
+    assert!(model.num_redos >= 4);
+    assert!(model.total_num_solver_iterations > 88);
+    assert!(model.total_num_solver_calls > 29);
+    assert!(model.run_counters.num_setvars > 55);
+    assert_eq!(model.aux.num_hydro_merges, 5);
+    assert_eq!(model.aux.num_hydro_splits, 6);
+    assert!(model.aux.timing.doing_timing);
+    assert_eq!(
+        model.aux.net_search_dir,
+        Some(std::path::PathBuf::from("custom_nets"))
+    );
+    let msh = &model.aux.step_hist;
+    assert_eq!(msh.force_tau_factor.to_bits(), 1.125_f64.to_bits());
+    assert_eq!(msh.force_tsurf_factor.to_bits(), 0.875_f64.to_bits());
+    assert_eq!(msh.force_opacity_factor.to_bits(), 1.375_f64.to_bits());
+    assert_eq!(msh.timestep_hold, -100);
+    assert_eq!(msh.model_number_for_last_retry, -100);
+    assert_eq!(msh.dt_why_count[12], 9);
+    assert_eq!(msh.dt_why_retry_count[4], 3);
+    assert_eq!(msh.xtra[5].to_bits(), (-7.25_f64).to_bits());
+    assert_eq!(
+        msh.terminal_output,
+        Some(TerminalOutputTarget {
+            root: std::path::PathBuf::from("test_terminal_root"),
+            star_id: Some(2),
+        })
+    );
+    assert_eq!(msh.dt_why_str_binary.as_deref(), Some("rlof"));
+    assert_eq!(msh.last_direct_saved_profile_number, Some(18));
+    assert!(msh.have_initial_energy_integrals);
+    assert_eq!(
+        msh.total_internal_energy_initial.to_bits(),
+        1.1e49_f64.to_bits()
+    );
+    assert_eq!(
+        msh.total_gravitational_energy_initial.to_bits(),
+        (-4.2e49_f64).to_bits()
+    );
+    assert_eq!(
+        msh.total_radial_kinetic_energy_initial.to_bits(),
+        2.3e42_f64.to_bits()
+    );
+    assert_eq!(
+        msh.total_rotational_kinetic_energy_initial.to_bits(),
+        3.4e44_f64.to_bits()
+    );
+    assert_eq!(
+        msh.total_turbulent_energy_initial.to_bits(),
+        4.5e43_f64.to_bits()
+    );
+    assert_eq!(
+        msh.total_energy_initial.to_bits(),
+        (-3.099_999_64e49_f64).to_bits()
+    );
+}
+
+/// `#867`: `record_initial_energy_integrals` captures all 6 initial-model
+/// energy integrals on the first step and leaves them untouched thereafter
+/// (`star/private/evolve.f90:441-452`).
+#[test]
+fn record_initial_energy_integrals_captures_six_terms_once_and_keeps_first() {
+    let mut sh = crate::state::aux_hooks::StepHistoryScalars::default();
+    assert!(!sh.have_initial_energy_integrals);
+
+    sh.record_initial_energy_integrals(
+        1.25e49,
+        -4.5e49,
+        3.5e42,
+        6.25e44,
+        7.5e41,
+        -3.249371e49,
+    );
+    assert!(sh.have_initial_energy_integrals);
+    assert_eq!(
+        sh.total_internal_energy_initial.to_bits(),
+        1.25e49_f64.to_bits()
+    );
+    assert_eq!(
+        sh.total_gravitational_energy_initial.to_bits(),
+        (-4.5e49_f64).to_bits()
+    );
+    assert_eq!(
+        sh.total_radial_kinetic_energy_initial.to_bits(),
+        3.5e42_f64.to_bits()
+    );
+    assert_eq!(
+        sh.total_rotational_kinetic_energy_initial.to_bits(),
+        6.25e44_f64.to_bits()
+    );
+    assert_eq!(
+        sh.total_turbulent_energy_initial.to_bits(),
+        7.5e41_f64.to_bits()
+    );
+    assert_eq!(
+        sh.total_energy_initial.to_bits(),
+        (-3.249371e49_f64).to_bits()
+    );
+
+    sh.record_initial_energy_integrals(
+        9.0e49, -1.0e49, 8.0e43, 2.0e45, 5.0e43, 8.0e49,
+    );
+    assert!(sh.have_initial_energy_integrals);
+    assert_eq!(
+        sh.total_internal_energy_initial.to_bits(),
+        1.25e49_f64.to_bits()
+    );
+    assert_eq!(
+        sh.total_gravitational_energy_initial.to_bits(),
+        (-4.5e49_f64).to_bits()
+    );
+    assert_eq!(
+        sh.total_radial_kinetic_energy_initial.to_bits(),
+        3.5e42_f64.to_bits()
+    );
+    assert_eq!(
+        sh.total_rotational_kinetic_energy_initial.to_bits(),
+        6.25e44_f64.to_bits()
+    );
+    assert_eq!(
+        sh.total_turbulent_energy_initial.to_bits(),
+        7.5e41_f64.to_bits()
+    );
+    assert_eq!(
+        sh.total_energy_initial.to_bits(),
+        (-3.249371e49_f64).to_bits()
+    );
+}
+
+/// `#856`: exhaustive field-disposition guard for [`StarModel`] across
+/// `do_relax_to_star_cut` (compile error if a new field is added without
+/// deciding carry vs overwrite/reset).
+#[test]
+fn star_model_fields_have_explicit_cut_disposition() {
+    let model = graded_zams_model();
+    // Carried pre-tail or cut-restored vs overwritten by ZAMS load /
+    // `prepare_new_model_for_relax` / step 1; destructuring without `..` forces
+    // every newly added `StarModel` field to be reviewed here.
+    let StarModel {
+        nz: _,
+        species: _,
+        chem_id: _,
+        iso_names: _,
+        net_iso: _,
+        layout: _,
+        job: _,
+        controls: _,
+        eos_config: _,
+        kap_config: _,
+        model_number: _,
+        model_number_old: _,
+        generations: _,
+        init_model_number: _,
+        doing_first_model_of_run: _,
+        star_age: _,
+        star_age_old: _,
+        time_sec: _,
+        time_old_sec: _,
+        dt: _,
+        dt_next: _,
+        dt_old: _,
+        dt_limit_ratio: _,
+        dt_limit_ratio_old: _,
+        mstar: _,
+        mstar_start: _,
+        mstar_old: _,
+        xmstar: _,
+        mstar_dot: _,
+        m_center: _,
+        m_center_old: _,
+        xmstar_old: _,
+        r_center: _,
+        r_center_old: _,
+        l_center: _,
+        l_center_old: _,
+        v_center: _,
+        v_center_old: _,
+        k_below_just_added: _,
+        surf_lns: _,
+        num_surf_revisions: _,
+        used_extra_iter_in_solver_for_accretion: _,
+        using_gold_tolerances: _,
+        why_tlim_neg_x: _,
+        why_tlim: _,
+        solver_skip_global_corr_coeff_limit: _,
+        solver_first_try_of_step: _,
+        step_retry_cnt: _,
+        solver_adjust_iter: _,
+        residual_norm: _,
+        max_residual: _,
+        retry_message: _,
+        solver_call_number: _,
+        adjust_j_q: _,
+        total_num_solver_iterations: _,
+        total_num_solver_calls: _,
+        num_retries: _,
+        run_counters: _,
+        history_names: _,
+        zone_rates: _,
+        num_redos: _,
+        micro_cache_hits: _,
+        micro_cache_misses: _,
+        lnd: _,
+        ln_t: _,
+        ln_r: _,
+        lum: _,
+        v: _,
+        u: _,
+        omega: _,
+        j_rot: _,
+        xa: _,
+        xh: _,
+        lnd_start: _,
+        ln_t_start: _,
+        ln_r_start: _,
+        lum_start: _,
+        v_start: _,
+        u_start: _,
+        ln_pgas_start: _,
+        ln_peos_start: _,
+        ln_e_start: _,
+        ln_s_start: _,
+        gam_start: _,
+        energy_start: _,
+        peos_start: _,
+        non_nuc_neu_start: _,
+        ye_start: _,
+        eps_nuc_start: _,
+        mu_start: _,
+        lum_by_category_start: _,
+        xa_start: _,
+        xa_sub_xa_start: _,
+        xh_start: _,
+        lnd_old: _,
+        ln_t_old: _,
+        ln_r_old: _,
+        lum_old: _,
+        v_old: _,
+        u_old: _,
+        xa_old: _,
+        dq_old: _,
+        dq: _,
+        q: _,
+        xq: _,
+        dm: _,
+        dm_bar: _,
+        m: _,
+        m_grav: _,
+        cgrav: _,
+        grav: _,
+        r: _,
+        rmid: _,
+        abar: _,
+        zbar: _,
+        z2bar: _,
+        z53bar: _,
+        ye: _,
+        xh_mass: _,
+        yhe_mass: _,
+        z_mass: _,
+        rho: _,
+        t: _,
+        pgas: _,
+        ln_pgas: _,
+        prad: _,
+        peos: _,
+        ln_peos: _,
+        energy: _,
+        ln_e: _,
+        entropy: _,
+        ln_s: _,
+        grada: _,
+        cv: _,
+        cp: _,
+        chi_rho: _,
+        chi_t: _,
+        gamma1: _,
+        gamma3: _,
+        eta: _,
+        gam: _,
+        mu: _,
+        lnfree_e: _,
+        csound: _,
+        eos_res: _,
+        eos_d_dlnd: _,
+        eos_d_dlnt: _,
+        ln_peos_ad: _,
+        ln_e_ad: _,
+        ln_s_ad: _,
+        opacity: _,
+        d_opacity_dlnd: _,
+        d_opacity_dlnt: _,
+        tau: _,
+        tau_base: _,
+        non_nuc_neu: _,
+        d_non_nuc_neu_dlnd: _,
+        d_non_nuc_neu_dlnt: _,
+        eps_nuc: _,
+        d_epsnuc_dlnd: _,
+        d_epsnuc_dlnt: _,
+        d_epsnuc_dx: _,
+        eps_nuc_neu_total: _,
+        dxdt_nuc: _,
+        d_dxdt_nuc_dlnd: _,
+        d_dxdt_nuc_dlnt: _,
+        d_dxdt_nuc_dx: _,
+        eps_grav_ad: _,
+        eps_mdot: _,
+        gradt: _,
+        gradr: _,
+        gradl: _,
+        scale_height: _,
+        mlt_vc: _,
+        mlt_d: _,
+        mlt_cdc: _,
+        mlt_gamma: _,
+        d_mix: _,
+        conv_vel: _,
+        sig: _,
+        mixing_type: _,
+        brunt_b: _,
+        brunt_n2: _,
+        gradt_ad: _,
+        gradr_ad: _,
+        gradl_ad: _,
+        scale_height_ad: _,
+        mlt_vc_ad: _,
+        mlt_d_ad: _,
+        mlt_cdc_ad: _,
+        teff: _,
+        photosphere: _,
+        surf_pt: _,
+        ln_peos_surf_ad: _,
+        ln_t_surf_ad: _,
+        aux: _,
+        controls_namelist: _,
+        rates_run: _,
+        net_definition: _,
+    } = &model;
+}

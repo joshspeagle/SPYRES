@@ -383,17 +383,15 @@ fn henyey_outputs(
 
 /// `eval_eps_grav_and_partials(s, k, ierr)`: the per-cell body of the
 /// `hydro/eps_grav.rs::eval_eps_grav` sweep for cell `k` (its checks,
-/// `eval_eps_grav_cell`, the `eps_grav_factor` scaling and
-/// `fill_d_eps_grav_dx_cell`), in the sweep's order.
+/// `eval_eps_grav_cell`, `fill_d_eps_grav_dx_cell`, `other_eps_grav` when
+/// `use_other_eps_grav` is set, and the `eps_grav_factor` scaling), in the
+/// sweep's order (`star/private/eps_grav.f90:58-67`, `#1792`).
 fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
     use spyres_star::hydro::eps_grav::{
         eval_eps_grav_cell_terms, fill_d_eps_grav_dx_cell,
     };
     if m.dt <= 0.0 {
         return Err(format!("non-positive dt ({})", m.dt));
-    }
-    if m.controls.use_other_eps_grav {
-        return Err("use_other_eps_grav hook is not ported".into());
     }
     let species = m.species;
     let inc_comp = m.controls.include_composition_in_eps_grav && species > 0;
@@ -415,6 +413,13 @@ fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
     }
     let dt = m.dt;
     fill_d_eps_grav_dx_cell(m, k, used_std, inc_comp, dt);
+    // `other_eps_grav` runs after the standard calculation and before
+    // `eps_grav_factor` (`star/private/eps_grav.f90:60-67`; matches
+    // `spyres-star/src/hydro/eps_grav.rs:455-457`).
+    if m.controls.use_other_eps_grav {
+        spyres_star::state::star_other_a::null_other_eps_grav(m, k, dt)
+            .map_err(|e| e.to_string())?;
+    }
     m.eps_grav_ad[k] = m.controls.eps_grav_factor * m.eps_grav_ad[k];
     Ok(())
 }

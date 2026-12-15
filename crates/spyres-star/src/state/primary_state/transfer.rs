@@ -47,7 +47,6 @@ macro_rules! make_empty_buf {
             model_number_old: 0,
             generations: 0,
             init_model_number: 0,
-            why_tlim: 0,
             k_below_just_added: 1,
             num_surf_revisions: 0,
             solver_first_try_of_step: true,
@@ -106,7 +105,7 @@ impl PrimaryStateBuffer {
             falses: [
                 doing_first_model_of_run,
                 used_extra_iter_in_solver_for_accretion,
-                using_gold_tolerances, why_tlim_neg_x,
+                using_gold_tolerances,
                 solver_skip_global_corr_coeff_limit, doing_relax,
                 doing_finish_load_model, doing_struct_burn_mix, have_mlt_vc,
                 have_j_rot, okay_to_set_mlt_vc, v_flag, u_flag

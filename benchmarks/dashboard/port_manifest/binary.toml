@@ -413,9 +413,9 @@ module = "binary"
 upstream_lines = 324
 upstream_sha256 = "a18552cef46c78e3a0c5c41f5628970bd7b84c3825b68dd2fb5ad2d6abe17e5d"
 spyres_files = ["crates/spyres-binary/src/system/photos.rs"]
-notes = "Mass-port Wave 1 M6 (PR-a, unwired): 4 full (unwired), 1 N/A, 0 unmapped."
+notes = "Mass-port Wave 1 M6 (PR-a, wired): 4 full, 1 N/A, 0 unmapped (#1789)."
 [files.routine_map]
-"binary_load_photo" = "crates/spyres-binary/src/system/photos.rs::binary_load_photo"
+"binary_load_photo" = "crates/spyres-binary/src/system/photos.rs::binary_load_photo+binary_load_photo_with_other"
 "binary_photo_read" = "crates/spyres-binary/src/system/photos.rs::binary_photo_read"
 "binary_photo_write" = "crates/spyres-binary/src/system/photos.rs::binary_photo_write"
 "do_saves_for_binary" = "crates/spyres-binary/src/system/photos.rs::do_saves_for_binary"
@@ -512,8 +512,8 @@ upstream_path = "binary/private/run_binary_support.f90"
 module = "binary"
 upstream_lines = 1016
 upstream_sha256 = "f2d71a745ed0e4bf52b0da32a1a3e853cd2bcf7ff964d913178563845241f0d8"
-spyres_files = ["crates/spyres-binary/src/step/e2e.rs", "crates/spyres-binary/src/system/mutators.rs", "crates/spyres-binary/src/system/init.rs", "crates/spyres-binary/src/step/trial.rs"]
-notes = "Mass-port Wave 1 M6 PR-b1: 4 full (0 partial), 0 N/A, 0 unmapped; fixes #850, #1048 (Refs #619)."
+spyres_files = ["crates/spyres-binary/src/step/e2e.rs", "crates/spyres-binary/src/system/mutators.rs", "crates/spyres-binary/src/system/init.rs", "crates/spyres-binary/src/step/trial.rs", "crates/spyres-binary/src/system/star_attempt.rs"]
+notes = "Mass-port Wave 1 M6 PR-b1: 4 full (0 partial), 0 N/A, 0 unmapped; fixes #850, #1048, #1788 (Refs #619; star_attempt.rs carries struct_burn_mix_redo into the binary redo loop)."
 [files.routine_map]
 "binary_controls" = "crates/spyres-binary/src/step/e2e.rs::init_binary_star_component+apply_binary_controls_to_star"
 "do_binary_job_controls_after" = "crates/spyres-binary/src/system/mutators.rs::apply_binary_job_controls_after"

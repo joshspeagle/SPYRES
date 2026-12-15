@@ -37,10 +37,9 @@
 //! GYRE passes, and the only one exposed) for every shape and workspace
 //! size, including the blocked reductions, `DLASCL` rescaling and both
 //! `DBDSQR` paths. The complex eigensolver (`zeig`) ports blocked `ZGEHRD`
-//! and `ZHSEQR` through `ZLAQR0`. Paths still missing return
-//! [`LapackError::UnportedPath`] instead of computing something different:
-//! the blocked `ZGETRF` here (`zlu`), and the paths of the real subset hosted
-//! in [`spyres_mtx::lapack`] that GYRE's calls do not reach.
+//! and `ZHSEQR` through `ZLAQR0`. Paths still missing in
+//! [`spyres_mtx::lapack`] return [`LapackError::UnportedPath`] instead of
+//! computing something different (`zlu` blocked `ZGETRF` is ported).
 //!
 //! # Conventions
 //!

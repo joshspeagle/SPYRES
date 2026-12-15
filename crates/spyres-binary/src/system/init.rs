@@ -17,6 +17,7 @@ use crate::physics::orbit::{
 };
 use crate::physics::roche_deformation::BinaryTidalDeformationHook;
 use crate::step::e2e::apply_binary_controls_to_star;
+use crate::step::extras::{BinaryExtras, DefaultBinaryExtras};
 use crate::step::timestep::binary_dt_why_str;
 use crate::system::edot::EdotBreakdown;
 use crate::system::jdot::{star_photosphere_radius_cm, JdotBreakdown};
@@ -642,11 +643,34 @@ impl BinarySystem {
     ///
     /// # Errors
     /// Returns [`StarError::InvalidInput`] if star indices, CE profiles, or
-    /// required component stars disagree with the photo.
+    /// required component stars disagree with the photo or if the photo holds
+    /// `other_binary_photo_write` records without a handler.
     pub fn from_mesa_binary_photo(
         loaded: &LoadedMesaBinaryPhoto,
         stars: (Option<Box<StarModel>>, Option<Box<StarModel>>),
         controls: BinaryInlistControls,
+    ) -> Result<(Self, BinaryStepValues), StarError> {
+        let mut default_extras = DefaultBinaryExtras;
+        Self::from_mesa_binary_photo_with_extras(
+            loaded,
+            stars,
+            controls,
+            &mut default_extras,
+        )
+    }
+
+    /// Reconstructs a [`BinarySystem`] from a decoded MESA 26.4.1 `b_<photo>`
+    /// file and invokes [`BinaryExtras::other_binary_photo_read`] on any
+    /// trailing hook records (`binary/private/binary_photos.f90:305`).
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if photo indices or required stars disagree with
+    /// the photo or if `extras.other_binary_photo_read` returns an error.
+    pub fn from_mesa_binary_photo_with_extras(
+        loaded: &LoadedMesaBinaryPhoto,
+        stars: (Option<Box<StarModel>>, Option<Box<StarModel>>),
+        controls: BinaryInlistControls,
+        extras: &mut dyn BinaryExtras,
     ) -> Result<(Self, BinaryStepValues), StarError> {
         spyres_math::math_init();
         let p = &loaded.photo;
@@ -875,6 +899,13 @@ impl BinarySystem {
             xtra: loaded.old_xtra.clone(),
         };
         let _ = a_i;
+        if extras.supports_set_binary_xtra() {
+            extras.set_binary_xtra(&loaded.cur_xtra);
+        }
+        extras.other_binary_photo_read(
+            &mut sys,
+            &loaded.photo.other_photo_records,
+        )?;
         Ok((sys, finish_old))
     }
 }
