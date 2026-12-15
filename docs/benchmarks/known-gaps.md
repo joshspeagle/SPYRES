@@ -9,17 +9,17 @@ Instead of capping steps or loosening checks to force passing runs, unfinished o
 
 | Suite | Target Cases | Stored `26.4.1` Refs | `no_reference_yet` | Strict-Validated | Diagnostic Runs | Reach Upstream Term | Tolerance Pass | Declared Gaps | Acceptance Pass (`pass`) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `star` | 90 | 90 | 0 | 90 | 0 | 90 | 0 | 5 | 85 |
+| `star` | 90 | 90 | 0 | 90 | 0 | 90 | 0 | 0 | 90 |
 | `binary` | 8 | 8 | 0 | 8 | 0 | 8 | 0 | 0 | 8 |
 | `astero` | 8 | 8 | 0 | 8 | 0 | 8 | 0 | 0 | 8 |
-| **Total** | **106** | **106** | **0** | **106** | **0** | **106** | **0** | **5** | **101** |
+| **Total** | **106** | **106** | **0** | **106** | **0** | **106** | **0** | **0** | **106** |
 
 `Strict-Validated` counts cases whose unmodified inlists pass strict control validation (`#147`). `Diagnostic Runs` counts cases that strict validation rejects and that were rerun with the unsupported controls ignored; their numbers show where the engine stands and can never count as a pass. `Reach Upstream Term` counts runs of either kind.
 
 - **Undeclared Failures**: `0`
 - **Unmeasured Pre-Strict Baseline Rows**: `0` legacy rows await full-history bit-identity measurement and are excluded from acceptance pass counts.
 - **Full-History Reference Bundle Scope**: `mesa-histories-v4` captures per-stage `stage_logs/` for all 12 multi-part `star` cases sharing `LOGS`, separate `LOGS_*` for `star/1M_pre_ms_to_wd` and `star/ccsn_IIp`, and 22 full 53-column `tracks/` across the 5 `astero` search cases. Cases with `MESA_SKIP_OPTIONAL=t` (43 cases) record only executed non-optional stages, `star/twin_studies` uses one interleaved `LOGS/history.data`, and `star/rsp_check_2nd_crossing` is a zero-step artifact case; multi-part `star` harness runs snapshot matching per-stage `stage_logs/` while keeping final `LOGS/history.data`.
-- **Within Numeric Tolerance While Governed as Gaps**: `5` cases (`star/15M_dynamo` ([#1742](https://github.com/joshspeagle/SPYRES/issues/1742)), `star/ccsn_IIp` ([#1742](https://github.com/joshspeagle/SPYRES/issues/1742)), `star/make_co_wd` ([#1742](https://github.com/joshspeagle/SPYRES/issues/1742)), `star/ppisn` ([#1742](https://github.com/joshspeagle/SPYRES/issues/1742)), `star/twin_studies` ([#1024](https://github.com/joshspeagle/SPYRES/issues/1024))) meet numeric tolerances while remaining declared gaps under active tracking issues.
+- **Within Numeric Tolerance While Governed as Gaps**: `0` cases.
 
 ## Cases Without a Stored `26.4.1` Reference (`no_reference_yet`)
 
@@ -32,18 +32,11 @@ Cases lacking a committed MESA `26.4.1` baseline report `no reference yet` and c
 
 | Tracking Issue | Declared Case Count | Primary Focus |
 | :--- | ---: | :--- |
-| [#1742](https://github.com/joshspeagle/SPYRES/issues/1742) | 4 | Open #140 gap issue |
-| [#1024](https://github.com/joshspeagle/SPYRES/issues/1024) | 1 | Open #140 gap issue |
 
-## Known-Gaps Registry (5 Cases)
+## Known-Gaps Registry (0 Cases)
 
 | Suite | Case | Issue | Expected Term | Baseline Outcome | Mechanism |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `star` | `15M_dynamo` | [#1742](https://github.com/joshspeagle/SPYRES/issues/1742) | `xa_central_lower_limit` | `xa_central_lower_limit` (4690 steps; strict) | History and all 51 physics/output artifacts match byte-for-byte; only MESA capture scratch bookkeeper stage_logs/.stage_logs_dirs.tsv is missing. |
-| `star` | `ccsn_IIp` | [#1742](https://github.com/joshspeagle/SPYRES/issues/1742) | `extras_finish_step` | `extras_finish_step` (4182 steps; strict) | History passes bit-identically, but multi-part stage_logs profiles and mesa.{abn,hyd} are missing and LOGS_part1/profile{1,2}.data and photos/x284 differ. |
-| `star` | `make_co_wd` | [#1742](https://github.com/joshspeagle/SPYRES/issues/1742) | `log_L_lower_limit` | `log_L_lower_limit` (3716 steps; strict) | History and 230/246 artifacts pass bit-identically, while 15 photos (1000, 2000, x050..x607) differ in trailing words and stage_logs/.stage_logs_dirs.tsv is missing. |
-| `star` | `ppisn` | [#1742](https://github.com/joshspeagle/SPYRES/issues/1742) | `Successful test: evolved 100 days past first relax` | `Successful test: evolved 100 days past first relax` (3023 steps; strict) | History passes bit-identically, while 31 LOGS profiles (incl. prehydro/gamma1/prerelax/postrelax) and 23 photos differ from MESA 26.4.1. |
-| `star` | `twin_studies` | [#1024](https://github.com/joshspeagle/SPYRES/issues/1024) | `forced_stop` | `forced_stop` (160 steps; strict) | MESA 26.4.1 reference artifacts recapture pending (prior mesa-overlay capture ref_mismatch; history passes bit-identically). |
 
 ## Declared Test-Suite Gaps (`[[test_gaps]]`, 36 Markers)
 
@@ -129,7 +122,7 @@ from spyres.testing.harness import case_manifest
 manifest = case_manifest.load_case_manifest()
 gaps = case_manifest.load_known_gaps()
 assert len(manifest.cases) == 106
-assert len(gaps) == 5
+assert len(gaps) == 0
 no_ref = [
     c.case for c in manifest.cases
     if c.reference_status == "no_reference_yet"
