@@ -473,13 +473,37 @@ def test_coverage_parsers_aggregate_crate_and_subpackage_totals() -> None:
                         "filename": "/work/crates/spyres-math/src/lib.rs",
                         "summary": {"lines": {"count": 100, "covered": 85}},
                     },
+                    {
+                        "filename": (
+                            "/work/crates/spyres-star/src/solver/test_partials.rs"
+                        ),
+                        "summary": {"lines": {"count": 50, "covered": 45}},
+                    },
+                    {
+                        "filename": (
+                            "/work/crates/spyres-star/src/unit_tests/foo.rs"
+                        ),
+                        "summary": {"lines": {"count": 200, "covered": 200}},
+                    },
+                    {
+                        "filename": (
+                            "/work/crates/spyres-astero/src/search/driver/tests.rs"
+                        ),
+                        "summary": {"lines": {"count": 40, "covered": 40}},
+                    },
+                    {
+                        "filename": (
+                            "/work/crates/spyres-star/src/star/extras_tests.rs"
+                        ),
+                        "summary": {"lines": {"count": 30, "covered": 30}},
+                    },
                 ]
             }
         ]
     }
     rs_out = _coverage.parse_llvm_cov_summary(llvm_sample)
-    assert rs_out["overall"] == {"lines": 200, "covered": 180, "percent": 90.0}
-    assert len(rs_out["by_crate"]) == 2
+    assert rs_out["overall"] == {"lines": 250, "covered": 225, "percent": 90.0}
+    assert len(rs_out["by_crate"]) == 3
 
     py_sample = {
         "files": {

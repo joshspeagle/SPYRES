@@ -69,7 +69,9 @@ case "$MODE" in
       python3 scripts/ci/cargo_test_shard.py --package "$PACKAGE" \
         --index "$INDEX" --total "$TOTAL" --profile ci "${SHARD_SKIPS[@]}"
     fi
-    cargo llvm-cov report --profile ci --lcov --output-path "$OUT_LCOV"
+    cargo llvm-cov report --profile ci \
+      --ignore-filename-regex '(^|/)(unit_tests/|tests/|tests\.rs$|[^/]*_tests\.rs$)' \
+      --lcov --output-path "$OUT_LCOV"
     ;;
   python)
     OUT_JSON="${2:?Usage: run_coverage.sh python <output-json>}"

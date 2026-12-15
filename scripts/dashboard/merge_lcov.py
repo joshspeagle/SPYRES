@@ -5,9 +5,12 @@
 The dashboard's Rust coverage runs as one job per test shard. Each shard writes
 an LCOV report with ``cargo llvm-cov report --lcov``. This script takes the
 union of those reports, line by line: a line is instrumented if any shard
-reports it, and covered if any shard hit it. It writes the result in the shape
-of ``cargo llvm-cov --json --summary-only`` (``data[0].files[].filename`` and
-``.summary.lines.{count,covered}``), which is what
+reports it, and covered if any shard hit it. Test-only Rust sources under
+``unit_tests/`` or ``tests/`` and ``tests.rs`` / ``*_tests.rs`` modules are
+excluded by default (`#345`) so the headline gate measures non-test engine
+code (pass ``--include-tests`` to retain them). It writes the result in the
+shape of ``cargo llvm-cov --json --summary-only`` (``data[0].files[].filename``
+and ``.summary.lines.{count,covered}``), which is what
 ``spyres.testing.dashboard._coverage.parse_llvm_cov_summary`` reads.
 
 Usage::
@@ -22,18 +25,41 @@ import json
 import pathlib
 
 
-def read_lcov(path: pathlib.Path, lines: dict[str, dict[int, int]]) -> None:
+def is_test_only_rust_source(filename: str) -> bool:
+    """Return ``True`` for test-only Rust sources excluded from coverage."""
+    parts = [p for p in filename.replace("\\", "/").split("/") if p]
+    name = parts[-1] if parts else ""
+    return (
+        "unit_tests" in parts
+        or "tests" in parts
+        or name == "tests.rs"
+        or name.endswith("_tests.rs")
+    )
+
+
+def read_lcov(
+    path: pathlib.Path,
+    lines: dict[str, dict[int, int]],
+    *,
+    exclude_tests: bool = True,
+) -> None:
     """Add the ``DA`` records of one LCOV file to ``lines``.
 
     Args:
         path: LCOV file.
         lines: Mapping of source file to line number to hit count, updated in
             place with the maximum hit count seen for each line.
+        exclude_tests: When ``True`` (default), skip test-only Rust source
+            records matched by :func:`is_test_only_rust_source`.
     """
     current: dict[int, int] | None = None
     for raw in path.read_text(encoding="utf-8").splitlines():
         if raw.startswith("SF:"):
-            current = lines.setdefault(raw[3:], {})
+            sf = raw[3:]
+            if exclude_tests and is_test_only_rust_source(sf):
+                current = None
+            else:
+                current = lines.setdefault(sf, {})
         elif raw.startswith("DA:") and current is not None:
             fields = raw[3:].split(",")
             line_no, hits = int(fields[0]), int(fields[1])
@@ -87,11 +113,19 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional merged LCOV output path.",
     )
+    parser.add_argument(
+        "--include-tests",
+        action="store_true",
+        help=(
+            "Include test-only Rust sources "
+            "(unit_tests/, tests.rs, *_tests.rs)."
+        ),
+    )
     parser.add_argument("lcov", type=pathlib.Path, nargs="+")
     ns = parser.parse_args(argv)
     lines: dict[str, dict[int, int]] = {}
     for path in ns.lcov:
-        read_lcov(path, lines)
+        read_lcov(path, lines, exclude_tests=not ns.include_tests)
     if not lines:
         parser.error("no DA records found in the LCOV inputs")
     ns.out.parent.mkdir(parents=True, exist_ok=True)
