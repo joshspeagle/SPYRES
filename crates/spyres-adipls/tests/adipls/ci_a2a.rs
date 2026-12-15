@@ -2025,12 +2025,18 @@ fn library_calls_write_grand_summaries_then_fort_units() {
 
 #[test]
 fn test_653_modmod_hook_and_nn0_reset_and_rdfrqr_list_read_extensions() {
+    use spyres_adipls::{
+        rdfrqr, rdfrqr_with_prev, FrqRecord, FrqStream, RdfrqrState,
+    };
     // 1. #653: `imdmod != 0` invokes `modmod` hook and resets `nn0 = nn` before
     // normal-model setup and `trnmod` truncation (`adipls.c.d.f:1615-1618`).
     let (data, x, aa) = build_polytrope_n3_amdl(401);
     let mut input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
     input.mod_ctrl.imdmod = 3;
     input.mod_ctrl.in_step = 1;
+    // Truncating `nn` to 391 drops `x[390] = 0.975 < 0.99`, which would push
+    // `nfit = 391 > nd = 390` in `shtint`; place `xfit` inside the truncated core.
+    input.int_ctrl.xfit = 0.9;
     let controls = AdiplsControlState::from_input(&input);
     let seen_imdmod = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
     let seen_ref = std::sync::Arc::clone(&seen_imdmod);
@@ -2068,9 +2074,6 @@ fn test_653_modmod_hook_and_nn0_reset_and_rdfrqr_list_read_extensions() {
 
     // 2. A19: `rdfrqr` `list_read` supports `/`, `k*val`, `k*`, and `,,`
     // while flagging `#169` when null/`/` leaves an uninitialized item unset.
-    use spyres_adipls::{
-        rdfrqr, rdfrqr_with_prev, FrqRecord, FrqStream, RdfrqrState,
-    };
     let mut st = RdfrqrState::default();
     let mut cs = [0.0_f64; 50];
     let mut stream = FrqStream {
@@ -2150,4 +2153,13 @@ fn test_653_modmod_hook_and_nn0_reset_and_rdfrqr_list_read_extensions() {
     let err_row = rdfrqr(3, 63, &mut cs, &mut st_bad, &mut stream_bad_row)
         .expect_err("null without previous mode must fail loudly");
     assert!(err_row.to_string().contains("#169"), "{err_row}");
+
+    // Quoted numeric tokens must return Fortran list-directed read error (`ierr = 2`).
+    let mut stream_quoted = FrqStream {
+        records: vec![FrqRecord::Text("'1' 2 3000.0".to_string())],
+        pos: 0,
+    };
+    let res_quoted =
+        rdfrqr(3, 63, &mut cs, &mut st_bad, &mut stream_quoted).unwrap();
+    assert_eq!(res_quoted.ierr, 2);
 }

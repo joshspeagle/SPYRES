@@ -355,55 +355,57 @@ impl AdiplsSolver {
                     value: f64::from(u32::try_from(nn).unwrap_or(u32::MAX)),
                 }
             })?;
-            let (nw1, nibc, fulmod, xtrnc1, nn_after, ntrnct) =
-                if self.input.mod_ctrl.xtrnct > 0.0_f64
-                    || self.input.mod_ctrl.ntrnsf >= 1
-                {
-                    if nn0 == 0 || nn == 0 {
-                        return Err(AdiplsError::InvalidModel {
-                            message: String::from(
-                                "adipls with nn=0 cannot truncate empty model \
+            let (nw1, nibc, fulmod, xtrnc1, nn_after, ntrnct) = if self
+                .input
+                .mod_ctrl
+                .xtrnct
+                > 0.0_f64
+                || self.input.mod_ctrl.ntrnsf >= 1
+            {
+                if nn0 == 0 || nn == 0 {
+                    return Err(AdiplsError::InvalidModel {
+                        message: String::from(
+                            "adipls with nn=0 cannot truncate empty model \
                                  (adipls.c.d.f:1622-1659, #1483)",
-                            ),
-                        });
-                    }
-                    let t = trnmod(
-                        &x,
-                        nn0_i32,
-                        self.input.mod_ctrl.xtrnct,
-                        self.input.mod_ctrl.ntrnsf,
-                        rhs.data[6],
-                        ctl.cincnt.iriche,
-                        nn_i32,
-                    );
-                    let idx = |field: &'static str, v: i32| {
-                        usize::try_from(v).map_err(|_| {
-                            AdiplsError::ConversionOverflow {
-                                field,
-                                value: f64::from(v),
-                            }
-                        })
-                    };
-                    (
-                        idx("nw1", t.nw1)?,
-                        idx("nibc", t.nibc)?,
-                        t.fulmod,
-                        t.xtrnc1,
-                        idx("nn", t.nn)?,
-                        t.ntrnct,
-                    )
-                } else if nn0 > 0 && x[0] == 0.0_f64 {
-                    (1_usize, 2_usize, true, 0.0_f64, nn0, 0)
-                } else {
-                    (
-                        1_usize,
-                        1_usize,
-                        false,
-                        x.first().copied().unwrap_or(0.0_f64),
-                        nn0,
-                        0,
-                    )
+                        ),
+                    });
+                }
+                let t = trnmod(
+                    &x,
+                    nn0_i32,
+                    self.input.mod_ctrl.xtrnct,
+                    self.input.mod_ctrl.ntrnsf,
+                    rhs.data[6],
+                    ctl.cincnt.iriche,
+                    nn_i32,
+                );
+                let idx = |field: &'static str, v: i32| {
+                    usize::try_from(v).map_err(|_| {
+                        AdiplsError::ConversionOverflow {
+                            field,
+                            value: f64::from(v),
+                        }
+                    })
                 };
+                (
+                    idx("nw1", t.nw1)?,
+                    idx("nibc", t.nibc)?,
+                    t.fulmod,
+                    t.xtrnc1,
+                    idx("nn", t.nn)?,
+                    t.ntrnct,
+                )
+            } else if nn0 > 0 && x[0] == 0.0_f64 {
+                (1_usize, 2_usize, true, 0.0_f64, nn0, 0)
+            } else {
+                let Some(&x0) = x.first() else {
+                    return Err(AdiplsError::InvalidModel {
+                            message: "adipls with nn0=0 reads x(1) outside the model (adipls.c.d.f:1645, #1483)"
+                                .to_string(),
+                        });
+                };
+                (1_usize, 1_usize, false, x0, nn0, 0)
+            };
             nn = nn_after;
             saved.nnp = nn;
             saved.ntrncp = ntrnct;
@@ -423,21 +425,23 @@ impl AdiplsSolver {
                 message: "missing cached model truncation state".to_string(),
             });
         };
-        saved.cached_model = Some(CachedModel {
-            x: x.clone(),
-            aa: aa.clone(),
-            data: rhs.data,
-            nn0,
-            nn,
-            iturpr: ctl.cincnt.iturpr,
-            nw1,
-            nibc,
-            fulmod,
-            xtrnc1,
-            ntrnct,
-            perfac: rhs.perfac,
-            xmod1,
-        });
+        if matches!(src, ModelSource::File { .. }) {
+            saved.cached_model = Some(CachedModel {
+                x: x.clone(),
+                aa: aa.clone(),
+                data: rhs.data,
+                nn0,
+                nn,
+                iturpr: ctl.cincnt.iturpr,
+                nw1,
+                nibc,
+                fulmod,
+                xtrnc1,
+                ntrnct,
+                perfac: rhs.perfac,
+                xmod1,
+            });
+        }
         if nn == 0 {
             // `aa(2, nn)` and `aa(5, nn)` are read at nn = 0
             // (`adipls.c.d.f:1658-1659`), before any degree is chosen
@@ -519,7 +523,6 @@ impl AdiplsSolver {
             cnrkbc,
             setbcs: setbcs_saved,
             yyyyyy,
-            ctl: _,
             ..
         } = saved;
         // `y` is `common/yyyyyy/` (`adipls.c.d.f:61`): zero at load, and every

@@ -425,6 +425,7 @@ impl AdiplsSolver {
 /// [`AdiplsError::Parse`] for malformed input, [`AdiplsError::Solver`] /
 /// [`AdiplsError::InvalidModel`] for `#169` undefined upstream paths, and the
 /// errors of the call.
+#[allow(clippy::too_many_lines)]
 pub fn run_adipls_program(
     input: &str,
     dir: PathBuf,
@@ -505,7 +506,7 @@ pub fn run_adipls_program(
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner);
                         if let Some(ctl) = tr.call.ctl.as_mut() {
-                            ctl.apply_sections(&s, &updated_inp);
+                            ctl.apply_sections(s, &updated_inp);
                         }
                     }
                     active_controls =

@@ -45,11 +45,9 @@ pub struct ObsStState {
 }
 
 impl ObsStState {
-    /// Clear accumulated observations and flag (`nobs_st = 0`).
+    /// Clear accumulated observation records (`nobs_st = 0`, preserving
+    /// `icobs_st`/`icobs_st0`/`icobs_st1` per `adipls.c.d.f:1602`).
     pub fn clear(&mut self) {
-        self.icobs_st = 0;
-        self.icobs_st0 = 0;
-        self.icobs_st1 = 0;
         self.records.clear();
     }
 }

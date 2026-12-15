@@ -109,7 +109,7 @@ fn band_to_compressed_impl(
         include_diag,
     )?;
     if ierr > 0 {
-        return Err(MtxError::CapacityExceeded(ierr as usize));
+        return Err(MtxError::CapacityExceeded(ierr.cast_unsigned() as usize));
     }
     Ok(nz)
 }
@@ -237,6 +237,11 @@ pub fn band_to_col_sparse_with_diag(
 /// values, diags, ierr)` (`mtx/private/mtx_support.f90:74-110`): returns
 /// `(Some(nz), 0)` normally, `(None, -1)` when `ml + mu + 1 > n` (leaving `nz`
 /// and output arrays untouched), or `(Some(nzmax + 1), j)` on capacity overflow.
+///
+/// # Errors
+///
+/// Returns [`MtxError::InvalidParameter`] if `ldab < ml + mu + 1` or returns
+/// any error from `band_to_compressed_scan` on buffer/index mismatch.
 #[allow(clippy::too_many_arguments)]
 pub fn band_to_column_sparse_fortran(
     n: usize,

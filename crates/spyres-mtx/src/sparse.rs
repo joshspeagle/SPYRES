@@ -95,7 +95,7 @@ fn dense_to_compressed_impl(
         base,
     )?;
     if ierr > 0 {
-        return Err(MtxError::CapacityExceeded(ierr as usize));
+        return Err(MtxError::CapacityExceeded(ierr.cast_unsigned() as usize));
     }
     Ok(nz)
 }

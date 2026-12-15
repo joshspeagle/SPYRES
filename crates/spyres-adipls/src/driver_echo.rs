@@ -8,7 +8,11 @@ use spyres_utils::fortran_format::FortranValue;
 use super::CtlSaved;
 use crate::controls::AdiplsControlState;
 use crate::error::AdiplsError;
-use crate::parser::AdiplsInput;
+use crate::parser::{
+    AdiplsCstControls, AdiplsDgnControls, AdiplsDsnControls, AdiplsInput,
+    AdiplsIntControls, AdiplsModControls, AdiplsOscControls, AdiplsOutControls,
+    AdiplsRotControls,
+};
 use crate::print::{fi, fr, fs, fu, istdou, istdpr, wfmt, wlist};
 use crate::tap::AdiStatusLogEntry;
 
@@ -88,9 +92,10 @@ pub(super) fn ou_then_pr(
 ///
 /// # Errors
 /// The errors of `ofiles` (#169) and of the print engine.
+#[allow(clippy::too_many_lines)]
 fn echo_sections(
     ou: i32,
-    s: &crate::parser::CntrdSections,
+    s: crate::parser::CntrdSections,
     before: &AdiplsInput,
     curr_istdpr: i32,
     new_istdpr: i32,
@@ -355,16 +360,16 @@ pub(super) fn parameter_call(
         files: Vec::new(),
         cntrd_raw: String::from("mod.osc.int.out.dgn"),
         cntrd: input.cntrd,
-        dsn: Default::default(),
-        mod_ctrl: Default::default(),
-        osc: Default::default(),
-        rot: Default::default(),
-        cst: Default::default(),
-        int_ctrl: Default::default(),
-        out: Default::default(),
-        dgn: Default::default(),
+        dsn: AdiplsDsnControls::default(),
+        mod_ctrl: AdiplsModControls::default(),
+        osc: AdiplsOscControls::default(),
+        rot: AdiplsRotControls::default(),
+        cst: AdiplsCstControls::default(),
+        int_ctrl: AdiplsIntControls::default(),
+        out: AdiplsOutControls::default(),
+        dgn: AdiplsDgnControls::default(),
     };
-    echo_sections(ou, &input.cntrd, &defaults, istdpr(), input.out.istdpr)?;
+    echo_sections(ou, input.cntrd, &defaults, istdpr(), input.out.istdpr)?;
     // `if(i_paramset.eq.1.and.init_paramset.eq.0)` (`:1215`).
     if i_paramset != 1 {
         return Ok(());
@@ -407,7 +412,7 @@ pub(super) fn label_6_next_set(
         )?;
         return Ok(Label6Outcome::EmptyCntrd);
     }
-    echo_sections(ou, &input.cntrd, &before, curr_istdpr, input.out.istdpr)?;
+    echo_sections(ou, input.cntrd, &before, curr_istdpr, input.out.istdpr)?;
     Ok(Label6Outcome::Next)
 }
 

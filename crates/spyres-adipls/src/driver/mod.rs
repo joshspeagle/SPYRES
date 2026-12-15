@@ -212,7 +212,7 @@ impl CtlSaved {
     /// (`adipls.c.d.f:1099-1206`), keeping previous values of other fields.
     pub(super) fn apply_sections(
         &mut self,
-        s: &crate::parser::CntrdSections,
+        s: crate::parser::CntrdSections,
         input: &AdiplsInput,
     ) {
         if s.int {

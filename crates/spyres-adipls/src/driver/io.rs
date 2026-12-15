@@ -345,8 +345,8 @@ impl AdiplsSolver {
         let itrsga = itrsig.abs();
         let itr = itrsga / 2;
         if itr > 3 {
-            return Err(AdiplsError::UnsupportedControl {
-                control: "itrsig",
+            return Err(AdiplsError::Solver {
+                routine: "adipls",
                 message: format!(
                     "|itrsig| = {itrsga} yields itr = {itr} > 3, reading \
                      ctrdsf({itr}) past ctrdsf(3) (adipls.c.d.f:28, 1502-1503, #169)"
@@ -535,7 +535,7 @@ impl AdiplsSolver {
                         .to_string(),
                 });
             };
-            f.obsrot_file = raw_obs.to_owned();
+            raw_obs.clone_into(&mut f.obsrot_file);
             f.init_obsrot = true;
         }
         Ok(())
@@ -570,7 +570,7 @@ impl AdiplsSolver {
             )
         };
         if init_obsrot {
-            self.dump_obs_output(&obsrot_file, &dir, sigout.obs_state())?;
+            Self::dump_obs_output(&obsrot_file, &dir, sigout.obs_state())?;
         }
         let (ou, pr) = (print::istdou(), print::istdpr());
         if pr > 0 && ou != pr {
@@ -595,7 +595,6 @@ impl AdiplsSolver {
     /// `dump_obs(strcompr(obsrot_file))` (`adipls.c.d.f:2031`,
     /// `dump_obs.c.d.f:1-93`).
     fn dump_obs_output(
-        &self,
         obsrot_file: &str,
         dir: &Path,
         obs_state: Option<&crate::postproc::ObsStState>,
@@ -753,7 +752,7 @@ fn parse_unformatted_frq_records(
         if single_precision {
             records.push(FrqRecord::Doubles(Vec::new()));
         } else {
-            if len % 8 != 0 {
+            if !len.is_multiple_of(8) {
                 return Err(AdiplsError::Io {
                     path: Some(path.display().to_string()),
                     message: format!(
@@ -763,8 +762,10 @@ fn parse_unformatted_frq_records(
                 });
             }
             let vals = payload
-                .chunks_exact(8)
-                .map(|c| f64::from_le_bytes(c.try_into().expect("8 bytes")))
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|c| f64::from_le_bytes(*c))
                 .collect();
             records.push(FrqRecord::Doubles(vals));
         }
@@ -807,7 +808,7 @@ fn parse_omega_table(
             tokens.push((idx + 1, val));
         }
     }
-    if tokens.len() % 2 != 0 {
+    if !tokens.len().is_multiple_of(2) {
         let last_ln = tokens.last().map_or(0, |&(l, _)| l);
         return Err(AdiplsError::Parse {
             kind: "omega_file",
@@ -818,7 +819,7 @@ fn parse_omega_table(
             ),
         });
     }
-    for pair in tokens.chunks_exact(2) {
+    for pair in tokens.as_chunks::<2>().0 {
         if xr.len() >= nnmax {
             return Err(AdiplsError::InvalidModel {
                 message: format!(
