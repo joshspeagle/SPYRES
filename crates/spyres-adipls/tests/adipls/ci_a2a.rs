@@ -6,14 +6,15 @@ use spyres_adipls::adipls_ofiles::{Cofile, UnitWrite};
 use spyres_adipls::{
     adirhs, aramax, danorm, deriv2, derive, derivk, geninh, leq, leqdet, leqsd,
     lininh4, lir, lir1, mchcf1, mchcff, mchsol, notwin, notwni, order,
-    parse_adipls_pruned_in, res_adimod, rsnfit, sclasl, set_adipls_controls,
-    setbcs, setlog, setups_adi, shtint, signew, sigscn, stevft, store, takata,
-    vinta, vintk, xlmult, zero, AdiStatusLogEntry, AdiplsControlState,
-    AdiplsError, AdiplsSolver, AdiplsTapEvent, AmdlAa, BcsDat, Cincnt, Cnrkbc,
-    Cprcns, Csexpc, Csummm, DerivkCache, FrqRecord, FrqStream, LirState,
-    NoopTapObserver, RhsDat, RotDat, SetbcsSaved, SignwPgState, SigoutArgs,
-    SigoutHandler, SolverContext, TapRecorder, VintkCache, XlmultCache,
-    ADIPLS_DEFAULT_EPSPRC, ADIPLS_DEFAULT_EPSUFL, IVARMD,
+    parse_adipls_pruned_in, rdfrqr, rdfrqr_with_prev, res_adimod, rsnfit,
+    sclasl, set_adipls_controls, setbcs, setlog, setups_adi, shtint, signew,
+    sigscn, stevft, store, takata, vinta, vintk, xlmult, zero,
+    AdiStatusLogEntry, AdiplsControlState, AdiplsError, AdiplsSolver,
+    AdiplsTapEvent, AmdlAa, BcsDat, Cincnt, Cnrkbc, Cprcns, Csexpc, Csummm,
+    DerivkCache, FrqRecord, FrqStream, LirState, NoopTapObserver, RdfrqrState,
+    RhsDat, RotDat, SetbcsSaved, SignwPgState, SigoutArgs, SigoutHandler,
+    SolverContext, TapRecorder, VintkCache, XlmultCache, ADIPLS_DEFAULT_EPSPRC,
+    ADIPLS_DEFAULT_EPSUFL, IVARMD,
 };
 use spyres_adipls::{
     cont_rcore, delta2, reset_nfit_after_truncation, rhsnrm, stcvzb,
@@ -2024,10 +2025,7 @@ fn library_calls_write_grand_summaries_then_fort_units() {
 }
 
 #[test]
-fn test_653_modmod_hook_and_nn0_reset_and_rdfrqr_list_read_extensions() {
-    use spyres_adipls::{
-        rdfrqr, rdfrqr_with_prev, FrqRecord, FrqStream, RdfrqrState,
-    };
+fn test_653_modmod_hook_and_nn0_reset() {
     // 1. #653: `imdmod != 0` invokes `modmod` hook and resets `nn0 = nn` before
     // normal-model setup and `trnmod` truncation (`adipls.c.d.f:1615-1618`).
     let (data, x, aa) = build_polytrope_n3_amdl(401);
@@ -2037,7 +2035,7 @@ fn test_653_modmod_hook_and_nn0_reset_and_rdfrqr_list_read_extensions() {
     // Truncating `nn` to 391 drops `x[390] = 0.975 < 0.99`, which would push
     // `nfit = 391 > nd = 390` in `shtint`; place `xfit` inside the truncated core.
     input.int_ctrl.xfit = 0.9;
-    let controls = AdiplsControlState::from_input(&input);
+    let mut ctl = AdiplsControlState::from_input(&input);
     let seen_imdmod = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
     let seen_ref = std::sync::Arc::clone(&seen_imdmod);
     let dir = crate::io_dir();
@@ -2052,7 +2050,6 @@ fn test_653_modmod_hook_and_nn0_reset_and_rdfrqr_list_read_extensions() {
             seen_ref.store(args.imdmod, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         });
-    let mut ctl = controls;
     set_adipls_controls(
         &mut ctl, 0, 0, 0.0, 1.0, 1, 5, 4.0, 20.0, 0.0, 2, 0, 0, 0, 0,
     );
@@ -2071,7 +2068,10 @@ fn test_653_modmod_hook_and_nn0_reset_and_rdfrqr_list_read_extensions() {
         .run_call(&ctl, &x, &aa, data)
         .expect_err("nn=0 after modmod must fail explicitly");
     assert!(err_zero.to_string().contains("nn=0"), "{err_zero}");
+}
 
+#[test]
+fn test_a19_rdfrqr_list_read_extensions() {
     // 2. A19: `rdfrqr` `list_read` supports `/`, `k*val`, `k*`, and `,,`
     // while flagging `#169` when null/`/` leaves an uninitialized item unset.
     let mut st = RdfrqrState::default();
@@ -2091,7 +2091,10 @@ fn test_653_modmod_hook_and_nn0_reset_and_rdfrqr_list_read_extensions() {
         pos: 0,
     };
     let r1 = rdfrqr(3, 61, &mut cs, &mut st, &mut stream).unwrap();
-    assert_eq!((r1.el, r1.nord, r1.frq, r1.ierr), (1.0, 1, 350.0, 0));
+    assert_eq!(
+        (r1.el.to_bits(), r1.nord, r1.frq.to_bits(), r1.ierr),
+        (1.0_f64.to_bits(), 1, 350.0_f64.to_bits(), 0)
+    );
     let r2 = rdfrqr_with_prev(
         3,
         61,
@@ -2101,7 +2104,10 @@ fn test_653_modmod_hook_and_nn0_reset_and_rdfrqr_list_read_extensions() {
         Some((r1.el, r1.nord, r1.frq)),
     )
     .unwrap();
-    assert_eq!((r2.el, r2.nord, r2.frq, r2.ierr), (1.0, 2, 425.0, 0));
+    assert_eq!(
+        (r2.el.to_bits(), r2.nord, r2.frq.to_bits(), r2.ierr),
+        (1.0_f64.to_bits(), 2, 425.0_f64.to_bits(), 0)
+    );
     let r3 = rdfrqr_with_prev(
         3,
         61,
@@ -2111,7 +2117,10 @@ fn test_653_modmod_hook_and_nn0_reset_and_rdfrqr_list_read_extensions() {
         Some((r2.el, r2.nord, r2.frq)),
     )
     .unwrap();
-    assert_eq!((r3.el, r3.nord, r3.frq, r3.ierr), (1.0, 2, 500.0, 0));
+    assert_eq!(
+        (r3.el.to_bits(), r3.nord, r3.frq.to_bits(), r3.ierr),
+        (1.0_f64.to_bits(), 2, 500.0_f64.to_bits(), 0)
+    );
     // Record boundary without trailing comma followed by leading comma acts as
     // a single separator in gfortran list-directed input (`1.0\n, 3, 550.0`).
     let r4 = rdfrqr_with_prev(
@@ -2123,7 +2132,10 @@ fn test_653_modmod_hook_and_nn0_reset_and_rdfrqr_list_read_extensions() {
         Some((r3.el, r3.nord, r3.frq)),
     )
     .unwrap();
-    assert_eq!((r4.el, r4.nord, r4.frq, r4.ierr), (1.0, 3, 550.0, 0));
+    assert_eq!(
+        (r4.el.to_bits(), r4.nord, r4.frq.to_bits(), r4.ierr),
+        (1.0_f64.to_bits(), 3, 550.0_f64.to_bits(), 0)
+    );
     // Double leading comma after un-comma'd line yields one null (`1.0\n,, 600.0`).
     let r5 = rdfrqr_with_prev(
         3,
@@ -2134,7 +2146,10 @@ fn test_653_modmod_hook_and_nn0_reset_and_rdfrqr_list_read_extensions() {
         Some((r4.el, r4.nord, r4.frq)),
     )
     .unwrap();
-    assert_eq!((r5.el, r5.nord, r5.frq, r5.ierr), (1.0, 3, 600.0, 0));
+    assert_eq!(
+        (r5.el.to_bits(), r5.nord, r5.frq.to_bits(), r5.ierr),
+        (1.0_f64.to_bits(), 3, 600.0_f64.to_bits(), 0)
+    );
 
     // Null on uninitialized `xlobsn` / `(el, nord, frq)` returns `#169` error.
     let mut st_bad = RdfrqrState::default();

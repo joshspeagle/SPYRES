@@ -1109,7 +1109,7 @@ fn test_sparse_dense_band_edge_parity_and_ierr() {
             .unwrap(),
         0
     );
-    assert_eq!(a[2 * 3 + 0], 5.0);
+    assert_eq!(a[6], 5.0);
     assert_eq!(a[0], 0.0);
 
     // 2. end > nz writes valid prefix, returns failing ierr=j before hitting nz,
@@ -1128,7 +1128,7 @@ fn test_sparse_dense_band_edge_parity_and_ierr() {
         .unwrap(),
         1
     );
-    assert_eq!(a_csc[1 * 3 + 0], 7.0);
+    assert_eq!(a_csc[3], 7.0);
     assert!(matches!(
         column_sparse_to_dense(
             3,
@@ -1141,7 +1141,7 @@ fn test_sparse_dense_band_edge_parity_and_ierr() {
         ),
         Err(MtxError::InvalidParameter(_))
     ));
-    assert_eq!(a_csc[2 * 3 + 0], 8.0);
+    assert_eq!(a_csc[6], 8.0);
 
     // CSR returns ierr = i and 0-based CSC returns ierr = j.
     let mut a_csr = vec![9.0; 4];
@@ -1193,7 +1193,7 @@ fn test_sparse_dense_band_edge_parity_and_ierr() {
         .unwrap(),
         2
     );
-    assert_eq!(ab[1 * 3 + 0], 1.25);
+    assert_eq!(ab[3], 1.25);
     assert!(matches!(
         column_sparse_to_band(
             3,
@@ -1225,7 +1225,7 @@ fn test_sparse_dense_band_edge_parity_and_ierr() {
         .unwrap(),
         4
     );
-    assert_eq!(ab_r[1 * 3 + 0], 1.25);
+    assert_eq!(ab_r[3], 1.25);
     assert_eq!(
         row_sparse_to_band(
             3,

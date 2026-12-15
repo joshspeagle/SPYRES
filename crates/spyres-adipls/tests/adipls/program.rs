@@ -156,9 +156,9 @@ fn adipls_program_irotkr_11_reads_omega_and_dumps_obsrot() {
 #[test]
 fn adipls_program_itrsig_reads_formatted_and_unformatted_itrds() {
     // 1. Formatted observed frequencies (`itrsig = 6`) with `/` and `*` in `obs.frq`.
-    let dir_f = run_dir("itr6");
+    let fmt_dir = run_dir("itr6");
     std::fs::write(
-        dir_f.join("obs.frq"),
+        fmt_dir.join("obs.frq"),
         "# comment\n0 1 1800.0 / slash comment\n2*1 2500.0\n",
     )
     .expect("write obs.frq");
@@ -166,49 +166,56 @@ fn adipls_program_itrsig_reads_formatted_and_unformatted_itrds() {
     lines.insert(5, "10 'obs.frq'".to_string());
     lines[11] = "6, 220, 1, 1, 10".to_string();
     lines[12] = "0, 1, 1, 0".to_string();
-    let deck_f = format!("{}\n", lines.join("\n"));
-    let ierr_f =
-        spyres_adipls::run_adipls_program(&deck_f, dir_f.clone(), Some("o"))
-            .expect("itrsig=6 run");
-    assert_eq!(ierr_f, 0);
+    let fmt_deck = format!("{}\n", lines.join("\n"));
+    let fmt_ierr = spyres_adipls::run_adipls_program(
+        &fmt_deck,
+        fmt_dir.clone(),
+        Some("o"),
+    )
+    .expect("itrsig=6 run");
+    assert_eq!(fmt_ierr, 0);
     let prt =
-        std::fs::read_to_string(dir_f.join("ttt.adipls.prt")).expect("prt");
+        std::fs::read_to_string(fmt_dir.join("ttt.adipls.prt")).expect("prt");
     assert!(prt.contains("l   =   0.0000000"), "{prt}");
-    std::fs::remove_dir_all(&dir_f).expect("clean up");
+    std::fs::remove_dir_all(&fmt_dir).expect("clean up");
 
     // 2. Unformatted short summary (`itrsig = 4`) reading `ttt.adipls.ssm` on unit 10.
-    let dir_u = run_dir("itr4");
-    std::fs::copy(reference("ttt.adipls.ssm"), dir_u.join("trial.ssm"))
+    let unfmt_dir = run_dir("itr4");
+    std::fs::copy(reference("ttt.adipls.ssm"), unfmt_dir.join("trial.ssm"))
         .expect("copy trial.ssm");
-    let mut lines_u: Vec<String> = input().lines().map(str::to_owned).collect();
-    lines_u.insert(5, "10 'trial.ssm'".to_string());
-    lines_u[11] = "4, 220, 1, 1, 10".to_string();
-    lines_u[12] = "0, 1, 1, 0".to_string();
-    let deck_u = format!("{}\n", lines_u.join("\n"));
-    let ierr_u =
-        spyres_adipls::run_adipls_program(&deck_u, dir_u.clone(), Some("o"))
-            .expect("itrsig=4 run");
-    assert_eq!(ierr_u, 0);
-    let agsm_u = std::fs::read(dir_u.join("agsm.mesa")).expect("agsm");
-    assert!(!agsm_u.is_empty());
-    std::fs::remove_dir_all(&dir_u).expect("clean up");
+    let mut unfmt_lines: Vec<String> =
+        input().lines().map(str::to_owned).collect();
+    unfmt_lines.insert(5, "10 'trial.ssm'".to_string());
+    unfmt_lines[11] = "4, 220, 1, 1, 10".to_string();
+    unfmt_lines[12] = "0, 1, 1, 0".to_string();
+    let unfmt_deck = format!("{}\n", unfmt_lines.join("\n"));
+    let unfmt_ierr = spyres_adipls::run_adipls_program(
+        &unfmt_deck,
+        unfmt_dir.clone(),
+        Some("o"),
+    )
+    .expect("itrsig=4 run");
+    assert_eq!(unfmt_ierr, 0);
+    let unfmt_agsm = std::fs::read(unfmt_dir.join("agsm.mesa")).expect("agsm");
+    assert!(!unfmt_agsm.is_empty());
+    std::fs::remove_dir_all(&unfmt_dir).expect("clean up");
 
     // 3. `|itrsig| >= 8` reaches past `ctrdsf(3)` (`#169`) and errors explicitly.
-    let dir_oob = run_dir("itr8");
-    let mut lines_oob: Vec<String> =
+    let oob_dir = run_dir("itr8");
+    let mut oob_lines: Vec<String> =
         input().lines().map(str::to_owned).collect();
-    lines_oob.insert(5, "10 'obs.frq'".to_string());
-    lines_oob[11] = "8, 220, 1, 1, 10".to_string();
-    lines_oob[12] = "0, 1, 1, 0".to_string();
-    let deck_oob = format!("{}\n", lines_oob.join("\n"));
-    let err_oob = spyres_adipls::run_adipls_program(
-        &deck_oob,
-        dir_oob.clone(),
+    oob_lines.insert(5, "10 'obs.frq'".to_string());
+    oob_lines[11] = "8, 220, 1, 1, 10".to_string();
+    oob_lines[12] = "0, 1, 1, 0".to_string();
+    let oob_deck = format!("{}\n", oob_lines.join("\n"));
+    let oob_err = spyres_adipls::run_adipls_program(
+        &oob_deck,
+        oob_dir.clone(),
         Some("o"),
     )
     .expect_err("itrsig=8 past ctrdsf(3)");
-    assert!(err_oob.to_string().contains("ctrdsf"), "{err_oob}");
-    std::fs::remove_dir_all(&dir_oob).expect("clean up");
+    assert!(oob_err.to_string().contains("ctrdsf"), "{oob_err}");
+    std::fs::remove_dir_all(&oob_dir).expect("clean up");
 }
 
 /// A blank line where label 6 reads the next `cntrd` selects no input:
