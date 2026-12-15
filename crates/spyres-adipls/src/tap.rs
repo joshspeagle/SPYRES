@@ -293,7 +293,7 @@ pub struct SigoutArgs<'a> {
     pub observer: &'a mut dyn AdiplsTapObserver,
 }
 
-/// Arguments passed to [`SigoutHandler::modmod`] / [`AdiplsSolver::with_modmod`]
+/// Arguments passed to [`SigoutHandler::modmod`] / [`crate::AdiplsSolver::with_modmod`]
 /// when `imdmod != 0` (`adipls/adipack.c/adipls/adipls.c.d.f:1615-1618`).
 pub struct ModmodArgs<'a> {
     /// Dimensionless radius mesh `x(1:nn)`.
