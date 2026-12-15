@@ -24,7 +24,7 @@ release asset in `src/spyres/data/bundles.toml` (with its SHA-256 manifest in
 | :--- | :--- | :--- |
 | `build_ion_tables.py` | `crates/spyres-ionization/data/ion_tables_full.{bin,toml}` | Embedded `FMION001` ionization table (`Makefile` `data-ionization`) |
 | `build_mesa_adipls_captures.py` | `mesa-adipls-captures-v1.tar.zst` (`mesa_adipls_captures`) | Writes `bundle_hashes/mesa_adipls_captures.sha256.tsv` |
-| `build_mesa_artifacts.py` | `mesa-artifacts-v1.tar.zst` (`mesa_artifacts`) | Writes `bundle_hashes/mesa_artifacts.sha256.tsv` (`#1024`, `#1735`) |
+| `build_mesa_artifacts.py` | `mesa-artifacts-v2.tar.zst` (`mesa_artifacts`) | Writes `bundle_hashes/mesa_artifacts.sha256.tsv` (`#1024`, `#1735`, `#1742`, `#1756`) |
 | `build_mesa_full_chain.py` | `mesa-13bvn-full-chain-v1.tar.zst` (`mesa_13bvn_full_chain`) | `on_demand = true` provenance bundle (`#866`) for regenerated `after_si_burn.mod` |
 | `build_mesa_histories.py` | `mesa-module-hex-v1.tar.zst` (`mesa_module_hex`) + shared tar/sanitization helpers | `Makefile` `data-histories`; history archive assembly moved to `scripts/mesa_reference/assemble_mesa_bundle.py`, while `build_mesa_histories.py` provides canonical `sanitize_text_bytes`, `thin_history_preserving_mesa_header`, tar helpers, and `mesa_module_hex` packaging |
 | `build_mesa_replay.py` | `mesa-replay-v1.tar.zst` (`mesa_replay`) | `on_demand = true` routine record/replay bundle (`#552`) |

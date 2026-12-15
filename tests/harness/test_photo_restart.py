@@ -451,10 +451,18 @@ def test_photo_restart_only_isolates_verdicts_stale_gaps_and_markdown(
     tmp_path: pathlib.Path,
 ) -> None:
     manifest = cm.load_case_manifest()
-    gaps = cm.load_known_gaps()
+    gaps = {
+        ("star", "twin_studies"): cm.KnownGapSpec(
+            suite="star",
+            case="twin_studies",
+            issue="#1024",
+            reason="synthetic gap for photo-restart-only isolation check",
+            gap_kind="artifact",
+        )
+    }
     entries = {e.key: e for e in manifest.cases}
-    # Use a case that has a declared known gap (twin_studies) plus passing/
-    # failing restart records to verify stale-gap & main-verdict isolation.
+    # Use a synthetic declared known gap (twin_studies) plus passing/failing
+    # restart records to verify stale-gap & main-verdict isolation.
     rec_pass = cli_harness._photo_restart_only_record(
         entries[("star", "1.3M_ms_high_Z")],
         gaps,

@@ -10,41 +10,6 @@
 # Every Rust #[ignore] attribute and Python @pytest.mark.{xfail,skip,skipif}
 # decorator must appear bijectively here and cite an open GitHub issue.
 
-[[gaps]]
-suite = "star"
-case = "15M_dynamo"
-issue = "#1742"
-gap_kind = "artifact"
-reason = "History and all 51 physics/output artifacts match byte-for-byte; only MESA capture scratch bookkeeper stage_logs/.stage_logs_dirs.tsv is missing."
-
-[[gaps]]
-suite = "star"
-case = "ccsn_IIp"
-issue = "#1742"
-gap_kind = "artifact"
-reason = "History passes bit-identically, but multi-part stage_logs profiles and mesa.{abn,hyd} are missing and LOGS_part1/profile{1,2}.data and photos/x284 differ."
-
-[[gaps]]
-suite = "star"
-case = "make_co_wd"
-issue = "#1742"
-gap_kind = "artifact"
-reason = "History and 230/246 artifacts pass bit-identically, while 15 photos (1000, 2000, x050..x607) differ in trailing words and stage_logs/.stage_logs_dirs.tsv is missing."
-
-[[gaps]]
-suite = "star"
-case = "ppisn"
-issue = "#1742"
-gap_kind = "artifact"
-reason = "History passes bit-identically, while 31 LOGS profiles (incl. prehydro/gamma1/prerelax/postrelax) and 23 photos differ from MESA 26.4.1."
-
-[[gaps]]
-suite = "star"
-case = "twin_studies"
-issue = "#1024"
-gap_kind = "artifact"
-reason = "MESA 26.4.1 reference artifacts recapture pending (prior mesa-overlay capture ref_mismatch; history passes bit-identically)."
-
 [[test_gaps]]
 kind = "python_xfail"
 file = "tests/physics/test_bench.py"

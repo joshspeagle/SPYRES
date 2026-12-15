@@ -17,12 +17,12 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | Cases rejected by strict validation and rerun as diagnostic (unsupported controls ignored; never a pass) | 0 (0 took at least one step) |
 | Strict runs reaching upstream termination | 106 |
 | Diagnostic runs reaching upstream termination | 0 |
-| Acceptance passes against MESA `26.4.1` (`pass`, bit-identical) | 101 |
+| Acceptance passes against MESA `26.4.1` (`pass`, bit-identical) | 106 |
 | Tolerance passes against MESA `26.4.1` (`tolerance pass (#NNN)`, not bit-identical) | 0 |
 | Unmeasured legacy rows awaiting full-history check (`unmeasured (pre-strict)`) | 0 |
 | Bit-identical full-history cases measured | 106 |
 | Interim `0b2e6bb` comparisons within manifest tolerance | 0 |
-| Declared known gaps (`known_gaps.toml`) | 5 |
+| Declared known gaps (`known_gaps.toml`) | 0 |
 | Undeclared failures | 0 |
 
 ## Per-Case Status and Reference Availability
@@ -35,7 +35,7 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | `star` | `1.4M_ms_op_mono` | `mesa_26_4_1` | `max_model_number` | strict | `max_model_number` | 10 (10) | 0 (0) | 10.0 [30] (10.0 [30/3r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `1.5M_with_diffusion` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 430 (430) | 0 (0) | 8.6 [378] (8.6 [378/44r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `12M_pre_ms_to_core_collapse` | `mesa_26_4_1` | `fe_core_infall_limit` | strict | `fe_core_infall_limit` | 325 (325) | 26 (26) | 7.0 [2292] (7.0 [2292]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
-| `star` | `15M_dynamo` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | [856, 3180, 3834] ([856, 3180, 3834]) | 2 (2) | 4.5 [305] (4.5 [305/67r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1742 | declared gap (#1742) |
+| `star` | `15M_dynamo` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | [856, 3180, 3834] ([856, 3180, 3834]) | 2 (2) | 4.5 [305] (4.5 [305/67r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `16M_conv_premix` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 378 (378) | 3 (3) | 6.3 [247] (6.3 [247/39r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `16M_predictive_mix` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 377 (377) | 3 (3) | 5.8 [226] (5.8 [226/39r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `1M_pre_ms_to_wd` | `mesa_26_4_1` | `log_L_lower_limit` | strict | `log_L_lower_limit` | [1, 295, 11578, 12129, 12558] ([1, 295, 11578, 12129, 12558]) | 62 (62) | 5.3 [234] (5.3 [234/44r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
@@ -51,7 +51,7 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | `star` | `c13_pocket` | `mesa_26_4_1` | `one thermal pulse cycle complete` | strict | `one thermal pulse cycle complete` | 1949 (1949) | 2 (2) | 6.9 [1358] (6.9 [1358/196r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `carbon_kh` | `mesa_26_4_1` | `log_center_density_upper_limit` | strict | `log_center_density_upper_limit` | 2362 (2362) | 0 (0) | 2.0 [487] (2.0 [487/238r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `cburn_inward` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 459 (459) | 12 (12) | 7.4 [3406] (7.4 [3406]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
-| `star` | `ccsn_IIp` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | [34, 42, 284, 529, 8335, 8621] ([34, 42, 284, 529, 8335, 8621]) | 3 (3) | 5.3 [164] (5.3 [164/31r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1742 | declared gap (#1742) |
+| `star` | `ccsn_IIp` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | [34, 42, 284, 529, 8335, 8621] ([34, 42, 284, 529, 8335, 8621]) | 3 (3) | 5.3 [164] (5.3 [164/31r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `check_pulse_atm` | `mesa_26_4_1` | `max_model_number` | strict | `max_model_number` | 75 (75) | 0 (0) | 8.1 [130] (8.1 [130/16r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `check_redo` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 108 (108) | 0 (0) | 8.3 [192] (8.3 [192/23r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `conductive_flame` | `mesa_26_4_1` | `flame reached halfway point` | strict | `flame reached halfway point` | 459 (459) | 0 (0) | 9.9 [466] (9.9 [466/47r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
@@ -77,7 +77,7 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | `star` | `low_z` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 181 (181) | 0 (0) | 9.0 [54] (9.0 [54/6r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `magnetic_braking` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | [572, 219] ([572, 219]) | 0 (0) | 8.3 [191] (8.3 [191/23r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `make_brown_dwarf` | `mesa_26_4_1` | `max_age` | strict | `max_age` | 238 (238) | 0 (0) | 3.7 [93] (3.7 [93/25r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
-| `star` | `make_co_wd` | `mesa_26_4_1` | `log_L_lower_limit` | strict | `log_L_lower_limit` | [179, 539, 828, 2607, 2998] ([179, 539, 828, 2607, 2998]) | 308 (308) | 5.3 [217] (5.3 [217/41r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1742 | declared gap (#1742) |
+| `star` | `make_co_wd` | `mesa_26_4_1` | `log_L_lower_limit` | strict | `log_L_lower_limit` | [179, 539, 828, 2607, 2998] ([179, 539, 828, 2607, 2998]) | 308 (308) | 5.3 [217] (5.3 [217/41r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `make_env` | `mesa_26_4_1` | `max_age` | strict | `max_age` | 172 (172) | 0 (0) | 5.2 [52] (5.2 [52/10r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `make_he_wd` | `mesa_26_4_1` | `max_age` | strict | `max_age` | [78, 136] ([78, 136]) | 0 (0) | 3.1 [47] (3.1 [47/15r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `make_metals` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 511 (511) | 4 (4) | 5.7 [40] (5.7 [40/7r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
@@ -93,7 +93,7 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | `star` | `ns_he` | `mesa_26_4_1` | `power_nuc_burn_upper_limit` | strict | `power_nuc_burn_upper_limit` | 546 (546) | 26 (26) | 5.6 [162] (5.6 [162/29r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `other_physics_hooks` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 156 (156) | 2 (2) | 7.7 [1204] (7.7 [1204]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `pisn` | `mesa_26_4_1` | `fe_core_infall_limit|log_Rsurf_upper_limit|remnant_mass_min_limit|Star is unbound` | strict | `Star is unbound` | 332 (332) | 13 (13) | 6.5 [227] (6.5 [227/35r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
-| `star` | `ppisn` | `mesa_26_4_1` | `Successful test: evolved 100 days past first relax` | strict | `Successful test: evolved 100 days past first relax` | 3023 (3023) | 214 (214) | 5.5 [16469] (5.5 [16469]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1742 | declared gap (#1742) |
+| `star` | `ppisn` | `mesa_26_4_1` | `Successful test: evolved 100 days past first relax` | strict | `Successful test: evolved 100 days past first relax` | 3023 (3023) | 214 (214) | 5.5 [16469] (5.5 [16469]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `radiative_levitation` | `mesa_26_4_1` | `max_age` | strict | `max_age` | 89 (89) | 16 (16) | 10.0 [100] (10.0 [100/10r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `relax_composition_j_entropy` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 259 (259) | 3 (3) | 6.2 [328] (6.2 [328/53r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `rsp_BEP` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 7255 (7255) | 0 (0) | 3.0 [2174] (3.0 [2174/727r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
@@ -110,7 +110,7 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | `star` | `split_burn_big_net` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 9 (9) | 1 (1) | 9.5 [19] (9.5 [19/2r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `starspots` | `mesa_26_4_1` | `max_age` | strict | `max_age` | 1496 (1496) | 0 (0) | 7.1 [10563] (7.1 [10563]) | - | - | +0.00% | `log_R`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `timing` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 50 (50) | 0 (0) | 7.0 [14] (7.0 [14/2r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
-| `star` | `twin_studies` | `mesa_26_4_1` | `forced_stop` | strict | `forced_stop` | [80, 80] ([80, 80]) | 0 (0) | 10.0 [90] (10.0 [90/9r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1024 | declared gap (#1024) |
+| `star` | `twin_studies` | `mesa_26_4_1` | `forced_stop` | strict | `forced_stop` | [80, 80] ([80, 80]) | 0 (0) | 10.0 [90] (10.0 [90/9r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `tzo` | `mesa_26_4_1` | `PASS: Have reached requested NS mass` | strict | `PASS: Have reached requested NS mass` | [1, 1, 467] ([1, 1, 467]) | 10 (10) | 10.4 [4844] (10.4 [4844]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `wd_acc_small_dm` | `mesa_26_4_1` | `max_age` | strict | `max_age` | 89 (89) | 0 (0) | 4.4 [83] (4.4 [83/19r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `wd_aic` | `mesa_26_4_1` | `PASS: A=20 electron captures have started a thermal runaway in the core` | strict | `PASS: A=20 electron captures have started a thermal runaway in the core` | 524 (524) | 28 (28) | 8.4 [453] (8.4 [453/54r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
@@ -207,12 +207,12 @@ Generated mechanically from `baseline_run_26_4_1.json` / harness comparisons aga
 | `star` | `20M_pre_ms_to_core_collapse` | strict | `fe_core_infall_limit` | 285 (285) | `log_rel_run_E_err` | -4.508 | -4.508 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `7M_prems_to_AGB` | strict | `log_L_upper_limit` | 721 (721) | `log_rel_run_E_err` | -7.901 | -7.901 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `carbon_kh` | strict | `log_center_density_upper_limit` | 2362 (2362) | `log_rel_run_E_err` | -5.842 | -5.842 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
-| `star` | `ccsn_IIp` | strict | `extras_finish_step` | [34, 42, 284, 529, 8335, 8621] ([34, 42, 284, 529, 8335, 8621]) | `log_rel_run_E_err` | -8.599 | -8.599 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1742 |
+| `star` | `ccsn_IIp` | strict | `extras_finish_step` | [34, 42, 284, 529, 8335, 8621] ([34, 42, 284, 529, 8335, 8621]) | `log_rel_run_E_err` | -8.599 | -8.599 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `custom_rates` | strict | `log_center_temp_upper_limit` | 487 (487) | `log_rel_run_E_err` | -9.439 | -9.439 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `gyre_in_mesa_rsg` | strict | `max_model_number` | 20 (20) | `log_rel_run_E_err` | -10.967 | -10.967 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `gyre_in_mesa_wd` | strict | `log_Teff_lower_limit` | 209 (209) | `log_rel_run_E_err` | -7.551 | -7.551 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `hb_2M` | strict | `xa_central_lower_limit` | 190 (190) | `log_rel_run_E_err` | -6.851 | -6.851 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
-| `star` | `make_co_wd` | strict | `log_L_lower_limit` | [179, 539, 828, 2607, 2998] ([179, 539, 828, 2607, 2998]) | `log_rel_run_E_err` | -10.019 | -10.019 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1742 |
+| `star` | `make_co_wd` | strict | `log_L_lower_limit` | [179, 539, 828, 2607, 2998] ([179, 539, 828, 2607, 2998]) | `log_rel_run_E_err` | -10.019 | -10.019 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `make_metals` | strict | `xa_central_lower_limit` | 511 (511) | `log_rel_run_E_err` | -7.127 | -7.127 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `make_o_ne_wd` | strict | `log_L_lower_limit` | [1099, 1267] ([1099, 1267]) | `log_rel_run_E_err` | -2.421 | -2.421 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `make_planets` | strict | `max_age` | [76, 22, 112] ([76, 22, 112]) | `log_rel_run_E_err` | -10.627 | -10.627 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
@@ -228,7 +228,7 @@ Generated mechanically from `baseline_run_26_4_1.json` / harness comparisons aga
 | `star` | `rsp_Type_II_Cepheid` | strict | `extras_finish_step` | 14683 (14683) | `log_rel_run_E_err` | -4.852 | -4.852 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `rsp_gyre` | strict | `extras_finish_step` | 6215 (6215) | `log_rel_run_E_err` | -10.623 | -10.623 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `split_burn_big_net` | strict | `xa_central_lower_limit` | 9 (9) | `log_rel_run_E_err` | -5.640 | -5.640 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
-| `star` | `twin_studies` | strict | `forced_stop` | [80, 80] ([80, 80]) | `log_rel_run_E_err` | -5.529 | -5.529 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1024 |
+| `star` | `twin_studies` | strict | `forced_stop` | [80, 80] ([80, 80]) | `log_rel_run_E_err` | -5.529 | -5.529 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `wd_aic` | strict | `PASS: A=20 electron captures have started a thermal runaway in the core` | 524 (524) | `log_rel_run_E_err` | -3.686 | -3.686 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `wd_c_core_ignition` | strict | `power_nuc_burn_upper_limit` | 668 (668) | `log_rel_run_E_err` | -2.112 | -2.112 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `wd_he_shell_ignition` | strict | `power_he_burn_upper_limit` | 1112 (1112) | `log_rel_run_E_err` | -2.228 | -2.228 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
@@ -391,15 +391,15 @@ One row per stage SPYRES ran, paired with MESA `26.4.1`'s `testhub.yml` block of
 
 ## Declared Artifact Byte Comparisons
 
-Checked 106 cases: 101 byte-identical, 4 differing, 1 without reference artifacts.
+Checked 106 cases: 106 byte-identical, 0 differing, 0 without reference artifacts.
 
 | Kind | Cases w/ Ref | Cases Differing | Ref Files | Identical | Differs | Missing | Extra | Unreferenced |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `astero_output` | 6 | 0 | 65 | 65 | 0 | 0 | 0 | 0 |
-| `extras_output` | 31 | 3 | 160 | 156 | 0 | 4 | 0 | 0 |
+| `extras_output` | 29 | 0 | 158 | 158 | 0 | 0 | 0 | 0 |
 | `mod` | 104 | 0 | 218 | 218 | 0 | 0 | 0 | 0 |
-| `photo` | 104 | 3 | 1324 | 1285 | 39 | 0 | 0 | 1 |
-| `profile` | 101 | 2 | 1505 | 1418 | 33 | 54 | 0 | 2 |
+| `photo` | 105 | 0 | 1325 | 1325 | 0 | 0 | 0 | 0 |
+| `profile` | 102 | 0 | 1453 | 1453 | 0 | 0 | 0 | 0 |
 | `rsp_map` | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 0 |
 
 Files identical only with declared skips (provenance header values, `artifact_masks.toml`):
@@ -426,7 +426,7 @@ Files identical only with declared skips (provenance header values, `artifact_ma
 | `star` | `c13_pocket` | 61 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `carbon_kh` | 14 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `cburn_inward` | 25 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `star` | `ccsn_IIp` | 64 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `star` | `ccsn_IIp` | 67 | `mask:ccsn_iip_dudt_rti_zone1, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `check_pulse_atm` | 2 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `check_redo` | 3 | `provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `conductive_flame` | 15 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
@@ -452,7 +452,7 @@ Files identical only with declared skips (provenance header values, `artifact_ma
 | `star` | `low_z` | 8 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `magnetic_braking` | 22 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `make_brown_dwarf` | 8 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `star` | `make_co_wd` | 219 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `star` | `make_co_wd` | 234 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `make_env` | 8 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `make_he_wd` | 11 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `make_metals` | 17 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
@@ -468,7 +468,7 @@ Files identical only with declared skips (provenance header values, `artifact_ma
 | `star` | `ns_he` | 22 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `other_physics_hooks` | 9 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `pisn` | 41 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-| `star` | `ppisn` | 6 | `provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
+| `star` | `ppisn` | 37 | `mask:ppisn_prehydro_flux_limit_lambda, mask:ppisn_prehydro_flux_limit_r, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `radiative_levitation` | 18 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `relax_composition_j_entropy` | 7 | `provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `rsp_BEP` | 10 | `mask:rsp_photo_ghost_cells, mask:star_photo_rsp_unset_mlt_vc, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
@@ -484,6 +484,7 @@ Files identical only with declared skips (provenance header values, `artifact_ma
 | `star` | `split_burn_big_net` | 10 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `starspots` | 15 | `mask:star_photo_unset_rotation_arrays` |
 | `star` | `timing` | 1 | `mask:star_photo_unset_rotation_arrays` |
+| `star` | `twin_studies` | 2 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `tzo` | 21 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `wd_acc_small_dm` | 18 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `star` | `wd_aic` | 22 | `mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
@@ -510,10 +511,3 @@ Files identical only with declared skips (provenance header values, `artifact_ma
 | `astero` | `fast_scan_grid` | 50 | `mask:adipls_fort15_word7, mask:adipls_ssm_word7, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `astero` | `fast_simplex` | 124 | `mask:adipls_fort15_word7, mask:adipls_ssm_word7, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
 | `astero` | `surface_effects` | 4 | `mask:adipls_fort15_word7, mask:adipls_ssm_word7, mask:star_photo_unset_rotation_arrays, provenance:MESA_SDK_version, provenance:build, provenance:compiler, provenance:date, provenance:math_backend` |
-
-| Suite | Case | Ref/Id/Diff/Miss/Extra | First Diff |
-| :--- | :--- | :--- | :--- |
-| `star` | `15M_dynamo` | `52/51/0/1/0` | `stage_logs/.stage_logs_dirs.tsv [extras_output]: missing_run_file` |
-| `star` | `ccsn_IIp` | `154/95/3/56/0` | `LOGS_part1/profile1.data [profile]: data_differs @ byte 6100` |
-| `star` | `make_co_wd` | `246/230/15/1/0` | `photos/1000 [photo]: data_differs @ byte 188636` |
-| `star` | `ppisn` | `65/11/54/0/0` | `LOGS/gamma1_prof001.data [profile]: data_differs @ byte 5731` |
