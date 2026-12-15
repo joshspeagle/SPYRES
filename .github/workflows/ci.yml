@@ -228,6 +228,42 @@ jobs:
           python -m pip install --upgrade pip "maturin==1.16.0" "pytest>=8.0"
           maturin build --release --interpreter "$(command -v python)" --out dist
 
+      - name: Verify sdist builds and resolves cargo metadata
+        run: |
+          maturin sdist --out dist-sdist
+          python - <<'PY'
+          import glob
+          import pathlib
+          import subprocess
+          import tarfile
+          import tempfile
+
+          sdists = sorted(glob.glob("dist-sdist/*.tar.gz"))
+          assert len(sdists) == 1, f"Expected single sdist, got {sdists}"
+          with tempfile.TemporaryDirectory() as tmpdir:
+              with tarfile.open(sdists[0], "r:gz") as tf:
+                  tf.extractall(tmpdir, filter="data")
+              roots = [p for p in pathlib.Path(tmpdir).iterdir() if p.is_dir()]
+              assert len(roots) == 1, f"Expected single root dir in sdist, got {roots}"
+              manifest = roots[0] / "Cargo.toml"
+              assert manifest.is_file(), f"Missing Cargo.toml in {roots[0]}"
+              subprocess.run(
+                  [
+                      "cargo",
+                      "metadata",
+                      "--format-version",
+                      "1",
+                      "--no-deps",
+                      "--manifest-path",
+                      str(manifest),
+                  ],
+                  cwd=str(roots[0]),
+                  check=True,
+                  stdout=subprocess.DEVNULL,
+              )
+              print(f"Verified sdist cargo metadata: {sdists[0]}")
+          PY
+
       - name: Install wheel into fresh venv with no extras
         run: |
           WHEEL_PATH="$(python -c 'import glob; w = glob.glob("dist/*.whl"); assert len(w) == 1, w; print(w[0])')"

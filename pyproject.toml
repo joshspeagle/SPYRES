@@ -50,6 +50,12 @@ docs = [
 python-source = "src"
 module-name = "spyres._rust"
 manifest-path = "crates/spyres-py/Cargo.toml"
+include = [
+  { path = "crates/spyres-replay/Cargo.toml", format = "sdist" },
+  { path = "crates/spyres-replay/src/**/*", format = "sdist" },
+  { path = "crates/spyres-bench/Cargo.toml", format = "sdist" },
+  { path = "crates/spyres-bench/src/**/*", format = "sdist" },
+]
 exclude = [
   { path = "src/spyres/bench/**", format = "wheel" },
   { path = "src/spyres/testing/dashboard/**", format = "wheel" },
