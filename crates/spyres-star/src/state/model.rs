@@ -526,11 +526,6 @@ pub struct StarModel {
     /// Diagnostic $\ln T_{\mathrm{surf}}$ with stencil partials, derived from
     /// [`StarModel::surf_pt`] and the cell-1 opacity partials.
     pub ln_t_surf_ad: StarAdOrder1,
-    /// Whether `T_surf`/`P_surf` (`surf_pt`, `ln_t_surf_ad`, `ln_peos_surf_ad`)
-    /// have been evaluated yet; `set_starting_star_data` initializes `T_surf = 0`
-    /// and `P_surf = 0` (`star/private/init.f90:698-699`).
-    #[serde(default)]
-    pub have_surf_pt: bool,
     /// Auxiliary start-of-step thermodynamic arrays, heating channels,
     /// rotational factors, RTI profiles, and EOS composition partials (`aux`).
     pub aux: HydroAuxState,
@@ -796,7 +791,6 @@ impl StarModel {
             surf_pt: SurfPt::default(),
             ln_peos_surf_ad: StarAdOrder1::ZERO,
             ln_t_surf_ad: StarAdOrder1::ZERO,
-            have_surf_pt: false,
             aux: HydroAuxState::new(nz, species),
             controls_namelist: None,
             rates_run: crate::micro::rates_run::current_rates_run(),
@@ -849,21 +843,6 @@ impl StarModel {
     #[inline]
     pub fn surface_r_rsun(&self) -> f64 {
         spyres_math::exp(self.ln_r.first().copied().unwrap_or(0.0)) / R_SUN
-    }
-
-    /// Diagnostic surface temperature $T_{\mathrm{surf}}$ in K (`s% T_surf`):
-    /// `0.0` before the first atmosphere evaluation (`star/private/init.f90:698`),
-    /// else $\exp(\ln T_{\mathrm{surf}})$ (`hydro_eqns.f90:854-855`).
-    #[must_use]
-    #[inline]
-    pub fn surface_t_for_report(&self) -> f64 {
-        if self.ln_t_surf_ad != StarAdOrder1::ZERO {
-            spyres_math::exp(self.ln_t_surf_ad.val)
-        } else if self.have_surf_pt || self.surf_pt != SurfPt::default() {
-            spyres_math::exp(self.surf_pt.ln_t)
-        } else {
-            0.0
-        }
     }
 
     /// Returns the approximate live heap byte size of this [`StarModel`].

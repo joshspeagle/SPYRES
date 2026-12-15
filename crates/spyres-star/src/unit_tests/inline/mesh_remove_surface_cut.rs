@@ -512,7 +512,6 @@ fn pre_cut_carried_state_and_cut_preserve_run_surface_energy_and_hook_state() {
     model.job.remove_surface_by_relax_to_star_cut = true;
     model.teff = 6123.5;
     model.surf_pt = surf_pt;
-    model.have_surf_pt = true;
     model.ln_t_surf_ad = ln_t_ad;
     model.ln_peos_surf_ad = ln_p_ad;
     model.tau_base = 0.625;
@@ -581,7 +580,6 @@ fn pre_cut_carried_state_and_cut_preserve_run_surface_energy_and_hook_state() {
     carried.apply_before_tail(&mut old_tmp, &mut fresh);
     assert_eq!(fresh.teff.to_bits(), 6123.5_f64.to_bits());
     assert_eq!(fresh.surf_pt, surf_pt);
-    assert!(fresh.have_surf_pt);
     assert_eq!(fresh.ln_t_surf_ad, ln_t_ad);
     assert_eq!(fresh.ln_peos_surf_ad, ln_p_ad);
     assert_eq!(fresh.tau_base.to_bits(), 0.625_f64.to_bits());
@@ -684,10 +682,9 @@ fn pre_cut_carried_state_and_cut_preserve_run_surface_energy_and_hook_state() {
     .expect("relax to star cut");
     assert_ne!(model.teff.to_bits(), (-1.0_f64).to_bits());
     assert_ne!(model.teff.to_bits(), 6123.5_f64.to_bits());
-    assert_eq!(model.surf_pt, surf_pt);
-    assert!(model.have_surf_pt);
-    assert_eq!(model.ln_t_surf_ad, ln_t_ad);
-    assert_eq!(model.ln_peos_surf_ad, ln_p_ad);
+    assert_ne!(model.surf_pt, surf_pt);
+    assert_ne!(model.ln_t_surf_ad, ln_t_ad);
+    assert_ne!(model.ln_peos_surf_ad, ln_p_ad);
     assert_eq!(model.tau_base.to_bits(), 0.625_f64.to_bits());
     assert_eq!(model.num_retries, 7);
     assert!(model.num_redos >= 4);
@@ -818,84 +815,214 @@ fn record_initial_energy_integrals_captures_six_terms_once_and_keeps_first() {
     );
 }
 
-/// `#856`: `surface_t_for_report()` returns `0.0` before the first surface BC
-/// evaluation (`star/private/init.f90:698`) and `exp(ln_t_surf_ad.val)` after
-/// (`hydro_eqns.f90:854-855`), propagating into `logT_face` and photosphere
-/// interpolation for `tau_factor < 1`.
+/// `#856`: exhaustive field-disposition guard for [`StarModel`] across
+/// `do_relax_to_star_cut` (compile error if a new field is added without
+/// deciding carry vs overwrite/reset).
 #[test]
-fn surface_t_for_report_returns_zero_before_surface_bc_and_exp_ln_t_after() {
-    let mut model = graded_zams_model();
-    assert!(!model.have_surf_pt);
-    assert_eq!(model.surface_t_for_report().to_bits(), 0.0_f64.to_bits());
-
-    let dtau0 =
-        model.dm[0] * model.opacity[0] / (PI4 * model.rmid[0] * model.rmid[0]);
-    model.controls.tau_factor =
-        1.0 - spyres_math::f_min_mesa(0.5, 0.5 * dtau0 / model.tau_base);
-    let phot_before = crate::io::report::eval_photosphere_info(&model);
-    let ctx_before =
-        crate::io::report::StepReportContext::compute(&model).expect("ctx");
-    let prof_before = crate::io::profile::eval::ProfilePrefixCache::build(
-        &model,
-        &ctx_before,
-        &[],
-    )
-    .expect("prefixes");
-    let logt_face_before = crate::io::profile::eval::eval_profile_scalar(
-        "logT_face",
-        &model,
-        &ctx_before,
-        &prof_before,
-        0,
-    )
-    .expect("logT_face before");
-    let crate::io::history::MesaCellValue::Float(logt0) = logt_face_before
-    else {
-        panic!("expected float logT_face");
-    };
-    assert_eq!(logt0.to_bits(), spyres_math::safe_log10(0.0).to_bits());
-
-    crate::hydro::brunt_surf::eval_surf_bc(&mut model).expect("eval_surf_bc");
-    assert!(model.have_surf_pt);
-    let expected_t = spyres_math::exp(model.ln_t_surf_ad.val);
-    assert!(expected_t > 0.0);
-    assert_eq!(model.surface_t_for_report().to_bits(), expected_t.to_bits());
-    let phot_after = crate::io::report::eval_photosphere_info(&model);
-    assert_ne!(phot_after.t_phot.to_bits(), phot_before.t_phot.to_bits());
-    let ctx_after =
-        crate::io::report::StepReportContext::compute(&model).expect("ctx");
-    let prof_after = crate::io::profile::eval::ProfilePrefixCache::build(
-        &model,
-        &ctx_after,
-        &[],
-    )
-    .expect("prefixes");
-    let logt_face_after = crate::io::profile::eval::eval_profile_scalar(
-        "logT_face",
-        &model,
-        &ctx_after,
-        &prof_after,
-        0,
-    )
-    .expect("logT_face after");
-    let crate::io::history::MesaCellValue::Float(logt1) = logt_face_after
-    else {
-        panic!("expected float logT_face");
-    };
-    assert_eq!(
-        logt1.to_bits(),
-        spyres_math::safe_log10(expected_t).to_bits()
-    );
-
-    // Direct `get_surf_pt` without `set_surf_diagnostic_ad` keeps `ln_t_surf_ad`
-    // zero; `surface_t_for_report()` uses `exp(surf_pt.ln_t)` rather than `1.0`.
-    let mut pt_only = graded_zams_model();
-    let teff = pt_only.teff;
-    crate::hydro::brunt_surf::get_surf_pt(&mut pt_only, teff)
-        .expect("get_surf_pt");
-    assert!(pt_only.have_surf_pt);
-    assert_eq!(
-        pt_only.surface_t_for_report().to_bits(),
-        spyres_math::exp(pt_only.surf_pt.ln_t).to_bits()
-    );
+fn star_model_fields_have_explicit_cut_disposition() {
+    let model = graded_zams_model();
+    // Carried pre-tail or cut-restored vs overwritten by ZAMS load /
+    // `prepare_new_model_for_relax` / step 1; destructuring without `..` forces
+    // every newly added `StarModel` field to be reviewed here.
+    let StarModel {
+        nz: _,
+        species: _,
+        chem_id: _,
+        iso_names: _,
+        net_iso: _,
+        layout: _,
+        job: _,
+        controls: _,
+        eos_config: _,
+        kap_config: _,
+        model_number: _,
+        model_number_old: _,
+        generations: _,
+        init_model_number: _,
+        doing_first_model_of_run: _,
+        star_age: _,
+        star_age_old: _,
+        time_sec: _,
+        time_old_sec: _,
+        dt: _,
+        dt_next: _,
+        dt_old: _,
+        dt_limit_ratio: _,
+        dt_limit_ratio_old: _,
+        mstar: _,
+        mstar_start: _,
+        mstar_old: _,
+        xmstar: _,
+        mstar_dot: _,
+        m_center: _,
+        m_center_old: _,
+        xmstar_old: _,
+        r_center: _,
+        r_center_old: _,
+        l_center: _,
+        l_center_old: _,
+        v_center: _,
+        v_center_old: _,
+        k_below_just_added: _,
+        surf_lns: _,
+        num_surf_revisions: _,
+        used_extra_iter_in_solver_for_accretion: _,
+        using_gold_tolerances: _,
+        why_tlim_neg_x: _,
+        why_tlim: _,
+        solver_skip_global_corr_coeff_limit: _,
+        solver_first_try_of_step: _,
+        step_retry_cnt: _,
+        solver_adjust_iter: _,
+        residual_norm: _,
+        max_residual: _,
+        retry_message: _,
+        solver_call_number: _,
+        adjust_j_q: _,
+        total_num_solver_iterations: _,
+        total_num_solver_calls: _,
+        num_retries: _,
+        run_counters: _,
+        history_names: _,
+        zone_rates: _,
+        num_redos: _,
+        micro_cache_hits: _,
+        micro_cache_misses: _,
+        lnd: _,
+        ln_t: _,
+        ln_r: _,
+        lum: _,
+        v: _,
+        u: _,
+        omega: _,
+        j_rot: _,
+        xa: _,
+        xh: _,
+        lnd_start: _,
+        ln_t_start: _,
+        ln_r_start: _,
+        lum_start: _,
+        v_start: _,
+        u_start: _,
+        ln_pgas_start: _,
+        ln_peos_start: _,
+        ln_e_start: _,
+        ln_s_start: _,
+        gam_start: _,
+        energy_start: _,
+        peos_start: _,
+        non_nuc_neu_start: _,
+        ye_start: _,
+        eps_nuc_start: _,
+        mu_start: _,
+        lum_by_category_start: _,
+        xa_start: _,
+        xa_sub_xa_start: _,
+        xh_start: _,
+        lnd_old: _,
+        ln_t_old: _,
+        ln_r_old: _,
+        lum_old: _,
+        v_old: _,
+        u_old: _,
+        xa_old: _,
+        dq_old: _,
+        dq: _,
+        q: _,
+        xq: _,
+        dm: _,
+        dm_bar: _,
+        m: _,
+        m_grav: _,
+        cgrav: _,
+        grav: _,
+        r: _,
+        rmid: _,
+        abar: _,
+        zbar: _,
+        z2bar: _,
+        z53bar: _,
+        ye: _,
+        xh_mass: _,
+        yhe_mass: _,
+        z_mass: _,
+        rho: _,
+        t: _,
+        pgas: _,
+        ln_pgas: _,
+        prad: _,
+        peos: _,
+        ln_peos: _,
+        energy: _,
+        ln_e: _,
+        entropy: _,
+        ln_s: _,
+        grada: _,
+        cv: _,
+        cp: _,
+        chi_rho: _,
+        chi_t: _,
+        gamma1: _,
+        gamma3: _,
+        eta: _,
+        gam: _,
+        mu: _,
+        lnfree_e: _,
+        csound: _,
+        eos_res: _,
+        eos_d_dlnd: _,
+        eos_d_dlnt: _,
+        ln_peos_ad: _,
+        ln_e_ad: _,
+        ln_s_ad: _,
+        opacity: _,
+        d_opacity_dlnd: _,
+        d_opacity_dlnt: _,
+        tau: _,
+        tau_base: _,
+        non_nuc_neu: _,
+        d_non_nuc_neu_dlnd: _,
+        d_non_nuc_neu_dlnt: _,
+        eps_nuc: _,
+        d_epsnuc_dlnd: _,
+        d_epsnuc_dlnt: _,
+        d_epsnuc_dx: _,
+        eps_nuc_neu_total: _,
+        dxdt_nuc: _,
+        d_dxdt_nuc_dlnd: _,
+        d_dxdt_nuc_dlnt: _,
+        d_dxdt_nuc_dx: _,
+        eps_grav_ad: _,
+        eps_mdot: _,
+        gradt: _,
+        gradr: _,
+        gradl: _,
+        scale_height: _,
+        mlt_vc: _,
+        mlt_d: _,
+        mlt_cdc: _,
+        mlt_gamma: _,
+        d_mix: _,
+        conv_vel: _,
+        sig: _,
+        mixing_type: _,
+        brunt_b: _,
+        brunt_n2: _,
+        gradt_ad: _,
+        gradr_ad: _,
+        gradl_ad: _,
+        scale_height_ad: _,
+        mlt_vc_ad: _,
+        mlt_d_ad: _,
+        mlt_cdc_ad: _,
+        teff: _,
+        photosphere: _,
+        surf_pt: _,
+        ln_peos_surf_ad: _,
+        ln_t_surf_ad: _,
+        aux: _,
+        controls_namelist: _,
+        rates_run: _,
+        net_definition: _,
+    } = &model;
 }

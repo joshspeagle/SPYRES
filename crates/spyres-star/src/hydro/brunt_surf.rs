@@ -372,7 +372,6 @@ pub fn eval_surf_bc(model: &mut StarModel) -> Result<(), StarError> {
         };
         model.ln_peos_surf_ad = StarAdOrder1::constant(model.ln_peos[0]);
         model.ln_t_surf_ad = StarAdOrder1::constant(model.ln_t[0]);
-        model.have_surf_pt = true;
         return Ok(());
     }
     if model.controls.use_other_surface_pt {
@@ -456,7 +455,6 @@ fn set_surf_diagnostic_ad(model: &mut StarModel) {
     lnt.d1[I_L_00] = sp.dlnt_dl;
     model.ln_peos_surf_ad = lnp;
     model.ln_t_surf_ad = lnt;
-    model.have_surf_pt = true;
 }
 
 /// `get_surf_PT` (`star/private/hydro_vars.f90:779-1030`) with `Teff = s% Teff`
@@ -483,7 +481,6 @@ pub fn get_surf_pt(model: &mut StarModel, teff: f64) -> Result<(), StarError> {
     };
     let sp = get_surf_pt_args(model, teff, false, need_p_surf, need_t_surf)?;
     model.surf_pt = sp;
-    model.have_surf_pt = true;
     check_surf_pt_outputs(model, &sp)
 }
 
@@ -1163,12 +1160,10 @@ pub fn atm_kap_proc(
             eos_res.dres_dln_t[I_ETA],
         ],
     )
-    .map_err(|e| {
-            AtmError::CallbackError {
-                context,
-                detail: format!("Call to get_kap failed in kap_proc: {e}"),
-            }
-        })?;
+    .map_err(|e| AtmError::CallbackError {
+        context,
+        detail: format!("Call to get_kap failed in kap_proc: {e}"),
+    })?;
     if kap <= 0.0 || spyres_utils::is_bad(kap) {
         return Err(AtmError::CallbackError {
             context,
@@ -1309,61 +1304,62 @@ pub(crate) fn get_kap_point(
         return Ok((None, kap, dlnkap_dlnd, dlnkap_dlnt));
     }
     // `star/private/kap_support.f90:473-494`: `other_kap_get` or `kap_get`.
-    let (kap_fracs, kap, dlnkap_dlnd, dlnkap_dlnt) = if model.controls.use_other_kap {
-        let hook = model.aux.other_kap_get.clone().ok_or_else(|| {
-            StarError::InvalidInput(String::from(
-                crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR,
-            ))
-        })?;
-        let args = crate::micro::other_hooks::OtherKapGetArgs {
-            model,
-            k,
-            kap_config: &model.kap_config,
-            chem_id: &model.chem_id,
-            xa,
-            log10_rho: log_rho,
-            log10_t: log_t,
-            lnfree_e: lnfree_e[0],
-            d_lnfree_e_dlnrho: lnfree_e[1],
-            d_lnfree_e_dlnt: lnfree_e[2],
-            eta: eta[0],
-            d_eta_dlnrho: eta[1],
-            d_eta_dlnt: eta[2],
+    let (kap_fracs, kap, dlnkap_dlnd, dlnkap_dlnt) =
+        if model.controls.use_other_kap {
+            let hook = model.aux.other_kap_get.clone().ok_or_else(|| {
+                StarError::InvalidInput(String::from(
+                    crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR,
+                ))
+            })?;
+            let args = crate::micro::other_hooks::OtherKapGetArgs {
+                model,
+                k,
+                kap_config: &model.kap_config,
+                chem_id: &model.chem_id,
+                xa,
+                log10_rho: log_rho,
+                log10_t: log_t,
+                lnfree_e: lnfree_e[0],
+                d_lnfree_e_dlnrho: lnfree_e[1],
+                d_lnfree_e_dlnt: lnfree_e[2],
+                eta: eta[0],
+                d_eta_dlnrho: eta[1],
+                d_eta_dlnt: eta[2],
+            };
+            let out = hook.0.other_kap_get(&args).map_err(|e| {
+                StarError::MicrophysicsError(format!(
+                    "other_kap_get failed at k = {k}: {e}"
+                ))
+            })?;
+            (out.kap_fracs, out.kap, out.dlnkap_dlnrho, out.dlnkap_dlnt)
+        } else {
+            // `kap_get` recomputes `X`, `Z`, `zbar` and `xc`, `xn`, `xo`, `xne`
+            // from `xa` (`kap/public/kap_lib.f90:207-226`).
+            let out = get_kap_results(
+                &model.kap_config,
+                chem.zbar,
+                chem.x,
+                chem.z,
+                chem.xc,
+                chem.xn,
+                chem.xo,
+                chem.xne,
+                log_rho,
+                log_t,
+                lnfree_e[0],
+                lnfree_e[1],
+                lnfree_e[2],
+                eta[0],
+                eta[1],
+                eta[2],
+            )
+            .map_err(|e| {
+                StarError::MicrophysicsError(format!(
+                    "get_kap_results failed at k = {k}: {e}"
+                ))
+            })?;
+            (out.kap_fracs, out.kap, out.dlnkap_dln_rho, out.dlnkap_dln_t)
         };
-        let out = hook.0.other_kap_get(&args).map_err(|e| {
-            StarError::MicrophysicsError(format!(
-                "other_kap_get failed at k = {k}: {e}"
-            ))
-        })?;
-        (out.kap_fracs, out.kap, out.dlnkap_dlnrho, out.dlnkap_dlnt)
-    } else {
-        // `kap_get` recomputes `X`, `Z`, `zbar` and `xc`, `xn`, `xo`, `xne`
-        // from `xa` (`kap/public/kap_lib.f90:207-226`).
-        let out = get_kap_results(
-            &model.kap_config,
-            chem.zbar,
-            chem.x,
-            chem.z,
-            chem.xc,
-            chem.xn,
-            chem.xo,
-            chem.xne,
-            log_rho,
-            log_t,
-            lnfree_e[0],
-            lnfree_e[1],
-            lnfree_e[2],
-            eta[0],
-            eta[1],
-            eta[2],
-        )
-        .map_err(|e| {
-            StarError::MicrophysicsError(format!(
-                "get_kap_results failed at k = {k}: {e}"
-            ))
-        })?;
-        (out.kap_fracs, out.kap, out.dlnkap_dln_rho, out.dlnkap_dln_t)
-    };
     // `star/private/kap_support.f90:499-523`: blend with OP mono.
     let (kap, dlnkap_dlnd, dlnkap_dlnt) =
         if let OpMonoKap::Blend { beta, lnkap_op } = op_mono_kap {
