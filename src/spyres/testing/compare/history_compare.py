@@ -5,11 +5,48 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from spyres.testing.compare import history_types as _hist_types
-from spyres.testing.harness import case_manifest
+
+if TYPE_CHECKING:
+    from spyres.testing.harness import case_manifest
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class TrackToleranceSpec:
+    """Coordinate and tolerance contract for comparing two history tables.
+
+    Satisfied structurally by :class:`~spyres.testing.harness.case_manifest
+    .CaseManifestEntry` while allowing standalone user-run comparisons without a
+    checkout manifest.
+
+    Attributes:
+        independent_var: Independent coordinate column used to align runs.
+        final_tolerances: Mapping of column name to allowed final-row absolute
+            difference.
+        track_tolerances: Mapping of column name to allowed interpolated
+            along-track maximum deviation.
+        suite: Optional suite label for reporting and panel selection.
+        case: Optional case label for reporting and provenance headers.
+        reference_status: Optional provenance label for the reference history.
+        reference_path: Optional path string for the reference history.
+    """
+
+    independent_var: str = "star_age"
+    final_tolerances: Mapping[str, float] = dataclasses.field(
+        default_factory=dict
+    )
+    track_tolerances: Mapping[str, float] = dataclasses.field(
+        default_factory=dict
+    )
+    suite: str = ""
+    case: str = ""
+    reference_status: str = ""
+    reference_path: str = ""
 
 
 def _collapse_nondecreasing(
@@ -58,7 +95,7 @@ def _is_bad_value(val: float) -> bool:
 
 def _resolve_track_tolerance(
     col: str,
-    track_tolerances: dict[str, float],
+    track_tolerances: Mapping[str, float],
 ) -> tuple[float | None, bool, str]:
     """Resolve absolute ``<col>`` or relative ``rel_<col>`` track tolerance."""
     if col in track_tolerances:
@@ -118,7 +155,7 @@ def _reference_skips_models(ref: _hist_types.HistoryTable) -> bool:
 def compare_histories(
     ref: _hist_types.HistoryTable,
     run: _hist_types.HistoryTable,
-    spec: case_manifest.CaseManifestEntry,
+    spec: TrackToleranceSpec | case_manifest.CaseManifestEntry,
     num_grid: int = 400,
 ) -> _hist_types.HistoryComparison:
     """Compare a ``SPYRES`` history table against an upstream MESA reference.
@@ -126,8 +163,8 @@ def compare_histories(
     Args:
         ref: Reference ``HistoryTable`` with arrays of shape ``(n_ref,)``.
         run: Candidate ``HistoryTable`` with arrays of shape ``(n_run,)``.
-        spec: ``CaseManifestEntry`` providing ``independent_var`` and
-            tolerance dictionaries.
+        spec: ``TrackToleranceSpec`` or ``CaseManifestEntry`` providing
+            ``independent_var`` and tolerance dictionaries.
         num_grid: Number of uniform interior grid samples combined with interior
             sample coordinates (default ``400``). Unused when the reference
             skips models (``history_interval > 1``): every along-track column
@@ -421,7 +458,7 @@ def compare_histories(
 
 def re_evaluate_comparison(
     comp: _hist_types.HistoryComparison,
-    spec: case_manifest.CaseManifestEntry,
+    spec: TrackToleranceSpec | case_manifest.CaseManifestEntry,
     *,
     component: str | None = None,
 ) -> _hist_types.HistoryComparison:
@@ -429,7 +466,7 @@ def re_evaluate_comparison(
 
     Args:
         comp: Precomputed ``HistoryComparison`` (possibly slimmed).
-        spec: Current manifest entry (or component tolerance spec).
+        spec: Current tolerance spec or manifest entry.
         component: Optional component key (for binary or astero tracks) used to
             qualify missing-column errors when ``comp.slimmed`` is ``True``.
 

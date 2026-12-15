@@ -17,7 +17,7 @@ inputs:
   pip-spec:
     description: Editable pip install target argument.
     required: false
-    default: '-e ".[test]"'
+    default: '-e ".[test,dev]"'
   extra-pip-packages:
     description: Space-separated additional packages to install with pip.
     required: false

@@ -25,6 +25,7 @@ def test_ci_python_shards_partition_every_collected_test_file() -> None:
     files = shard.discover_test_files(REPO_ROOT)
     assert "tests/unit/test_ci_shards.py" in files
     assert "tests/harness/test_history_harness.py" not in files
+    assert "tests/wheel/test_user_mesa_wheel.py" not in files
     assert "tests/harness/test_e2e_0_runner.py" in files
     on_disk = {
         p.relative_to(REPO_ROOT).as_posix()
@@ -40,6 +41,7 @@ def test_ci_python_shards_partition_every_collected_test_file() -> None:
             "tests/dashboard_docs/test_mesa_paper_figures.py",
             "tests/harness/test_history_harness.py",
         }
+        or f.startswith("tests/wheel/")
     }
     assert set(files) == on_disk - ignored
 
@@ -115,6 +117,13 @@ def test_ci_job_selection_runs_everything_unless_change_is_narrow() -> None:
         == nothing
     )
     assert sel.select(["tests/physics/test_bench.py"], "pull_request") == {
+        "rust": False,
+        "python": True,
+        "engine_runs": False,
+    }
+    assert sel.select(
+        ["tests/wheel/test_user_mesa_wheel.py"], "pull_request"
+    ) == {
         "rust": False,
         "python": True,
         "engine_runs": False,

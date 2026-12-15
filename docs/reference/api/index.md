@@ -86,6 +86,6 @@ with spyres.numerics_mode_context("fast") as mode:
 
 ## Command-Line Interface (`spyres.cli`)
 
-The installed `spyres` console script dispatches subcommands such as `spyres data fetch`, `spyres data verify`, `spyres data status`, `spyres data clean-cache`, `spyres trace`, `spyres harness` (`--numerics-mode {strict,fast}`, `--allow-unsupported-controls`), `spyres diff mod`, `spyres plot`, and `spyres --version`.
+The installed `spyres` console script dispatches subcommands such as `spyres data fetch`, `spyres data verify`, `spyres data status`, `spyres data clean-cache`, `spyres trace` (`--photo`, `--final-model`, `--keep-artifacts`), `spyres diff` (`mod`, `history`, `artifacts`, `restart`), `spyres plot`, and `spyres --version`. Maintainer commands (`spyres harness` with `--numerics-mode {strict,fast}` and `--allow-unsupported-controls`, `spyres dashboard`, `spyres trace bisect`, and `spyres diff history --batch-dir`) require the `[dev]` extra, which only works from a source checkout (`pip install -e '.[dev]'`) because built wheels exclude the maintainer-only subpackages and repository manifests.
 
 ::: spyres.cli

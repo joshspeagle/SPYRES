@@ -12,7 +12,12 @@ import numpy as np
 
 from spyres.data import fetch
 from spyres.testing.compare import history_compare, history_types
-from spyres.testing.harness import _step_gate, _verdict_types, case_manifest
+from spyres.testing.harness import (
+    _step_gate,
+    _trace_types,
+    _verdict_types,
+    case_manifest,
+)
 from spyres.testing.harness import stage_steps as stage_steps_mod
 
 
@@ -206,33 +211,7 @@ def track_key(index: int, *, prefix: bool = False) -> str:
     return f"track_{index:04d}" + (TRACK_PREFIX_SUFFIX if prefix else "")
 
 
-def numbered_track_files(
-    directory: pathlib.Path,
-    pattern: re.Pattern[str],
-) -> tuple[pathlib.Path, ...]:
-    """List the files of ``directory`` whose names number tracks ``1..N``.
-
-    Args:
-        directory: Directory to scan.
-        pattern: Regular expression whose first group is the track number.
-
-    Returns:
-        Matching files ordered by track number.
-
-    Raises:
-        ValueError: If the track numbers are not exactly ``1..N``.
-    """
-    found: dict[int, pathlib.Path] = {}
-    for path in directory.iterdir():
-        match = pattern.match(path.name)
-        if match is not None and path.is_file():
-            found[int(match.group(1))] = path
-    numbers = sorted(found)
-    if numbers != list(range(1, len(numbers) + 1)):
-        raise ValueError(
-            f"{directory.name}: track files are not numbered 1..N: {numbers}"
-        )
-    return tuple(found[n] for n in numbers)
+numbered_track_files = _trace_types.numbered_track_files
 
 
 def resolve_track_reference_paths(

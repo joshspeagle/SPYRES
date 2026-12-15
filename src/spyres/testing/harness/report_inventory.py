@@ -16,6 +16,7 @@ from spyres.testing.compare import (
 from spyres.testing.compare.history import types as _hist_types
 from spyres.testing.harness import (
     _case_verdict,
+    _trace_types,
     _verdict_types,
     case_manifest,
     photo_restart,
@@ -23,45 +24,7 @@ from spyres.testing.harness import (
     testhub_counters,
 )
 
-
-def format_trace_summary_line(
-    *,
-    suite: str,
-    case: str,
-    status: str,
-    termination_code: str,
-    steps: int,
-    retries: int,
-    wall_time_sec: float,
-    peak_rss_gb: float,
-    history_path: pathlib.Path | None,
-    mesa_total_steps: int | None = None,
-    mesa_total_retries: int | None = None,
-) -> str:
-    """Format the single-line summary printed by ``spyres trace``.
-
-    When MESA's total across all executed stages is known, prints
-    ``steps=<run>/<mesa_total_steps>`` and
-    ``retries=<run>/<mesa_total_retries>`` rather than comparing total
-    SPYRES steps against MESA's final stage.
-    """
-    hist_str = str(history_path) if history_path else "none"
-    steps_txt = (
-        f"{steps}/{mesa_total_steps}"
-        if mesa_total_steps is not None
-        else str(steps)
-    )
-    retries_txt = (
-        f"{retries}/{mesa_total_retries}"
-        if mesa_total_retries is not None
-        else str(retries)
-    )
-    return (
-        f"suite={suite} case={case} status={status} "
-        f"term={termination_code or 'none'} steps={steps_txt} "
-        f"retries={retries_txt} wall_s={wall_time_sec:.2f} "
-        f"peak_rss_gb={peak_rss_gb:.2f} history={hist_str}"
-    )
+format_trace_summary_line = _trace_types.format_trace_summary_line
 
 
 def format_harness_progress_line(

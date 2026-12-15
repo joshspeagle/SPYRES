@@ -4,13 +4,16 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
 
 import matplotlib.axes as mpl_axes
 import numpy as np
 
 from spyres.plotting import style
-from spyres.testing.compare import history_types
-from spyres.testing.harness import case_manifest
+from spyres.testing.compare import history_compare, history_types
+
+if TYPE_CHECKING:
+    from spyres.testing.harness import case_manifest
 
 _RESID_COLORS: tuple[str, ...] = (
     style.OKABE_ITO["blue"],
@@ -154,7 +157,7 @@ def _plot_residual_panel(
     ax: mpl_axes.Axes,
     ref_tbl: history_types.HistoryTable,
     run_tbl: history_types.HistoryTable,
-    spec: case_manifest.CaseManifestEntry,
+    spec: history_compare.TrackToleranceSpec | case_manifest.CaseManifestEntry,
     comp: history_types.HistoryComparison | None,
 ) -> None:
     """Plot tolerance-normalized track residuals and final tolerance status."""
@@ -336,7 +339,7 @@ def _plot_star_comparison_panels(
     axes: np.ndarray,
     ref_tbl: history_types.HistoryTable,
     run_tbl: history_types.HistoryTable,
-    spec: case_manifest.CaseManifestEntry,
+    spec: history_compare.TrackToleranceSpec | case_manifest.CaseManifestEntry,
     comp: history_types.HistoryComparison | None,
 ) -> None:
     """Populate the 3x2 grid for ``star`` and ``astero`` comparisons."""
@@ -493,7 +496,7 @@ def _plot_binary_comparison_panels(
     axes: np.ndarray,
     ref_tbl: history_types.HistoryTable,
     run_tbl: history_types.HistoryTable,
-    spec: case_manifest.CaseManifestEntry,
+    spec: history_compare.TrackToleranceSpec | case_manifest.CaseManifestEntry,
     comp: history_types.HistoryComparison | None,
 ) -> None:
     """Populate the 3x2 grid for ``binary`` evolution comparisons."""

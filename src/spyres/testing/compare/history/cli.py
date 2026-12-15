@@ -14,7 +14,8 @@ from spyres.testing.compare.history import case_diff as _hist_case_diff
 from spyres.testing.compare.history import diff as _hist_diff
 from spyres.testing.compare.history import report as _hist_report
 from spyres.testing.compare.history import types as _hist_types
-from spyres.testing.harness import case_manifest
+
+_VALID_SUITES: tuple[str, ...] = ("star", "binary", "astero")
 
 
 class _CliParser(argparse.ArgumentParser):
@@ -25,17 +26,19 @@ class _CliParser(argparse.ArgumentParser):
         self.exit(1, f"{self.prog}: error: {message}\n")
 
 
-def _build_cli_parser() -> argparse.ArgumentParser:
+def _build_cli_parser(
+    prog: str = "python -m spyres.testing.compare.history",
+) -> argparse.ArgumentParser:
     parser = _CliParser(
-        prog="python -m spyres.testing.compare.history",
+        prog=prog,
         description=(
             "Compare SPYRES history logs bit-for-bit against MESA 26.4.1 "
-            "full reference histories."
+            "or user reference histories."
         ),
     )
     parser.add_argument(
         "--suite",
-        choices=case_manifest.VALID_SUITES,
+        choices=_VALID_SUITES,
         default="",
         help="Suite name ('star', 'binary', or 'astero').",
     )
@@ -142,11 +145,16 @@ def _exit_code_for_status(status: _hist_types.StatusType) -> int:
     return 1
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    prog: str = "python -m spyres.testing.compare.history",
+) -> int:
     """CLI entry point for ``spyres.testing.compare.history``.
 
     Args:
         argv: Optional CLI argument list.
+        prog: Program name printed in usage and error messages.
 
     Returns:
         Exit code: ``0`` only when full ``bit_identical``; ``3``
@@ -154,13 +162,23 @@ def main(argv: list[str] | None = None) -> int:
         ``subset_identical``; ``2`` on divergence or ``no_history``; ``1`` on
         error or invalid CLI usage.
     """
-    ns = _build_cli_parser().parse_args(argv)
+    ns = _build_cli_parser(prog=prog).parse_args(argv)
     ignored_keys: Collection[str] = (
         () if ns.strict_headers else _hist_types.DEFAULT_IGNORED_HEADER_KEYS
     )
     if ns.batch_dir is not None:
+        try:
+            from spyres.testing.harness import case_manifest
+
+            manifest = case_manifest.load_case_manifest()
+        except (ImportError, FileNotFoundError) as exc:
+            print(
+                f"error: --batch-dir requires the [dev] checkout manifest: "
+                f"{exc}",
+                file=sys.stderr,
+            )
+            return 1
         batch_root = pathlib.Path(ns.batch_dir)
-        manifest = case_manifest.load_case_manifest()
         wanted = set(ns.cases or ())
         results: list[_hist_types.FullHistoryComparison] = []
         for entry in manifest.cases:

@@ -15,10 +15,10 @@ from typing import cast
 
 import pytest
 
-from spyres import _stage_logs_runner
 from spyres.testing.compare import artifact_masks, declared_artifacts
 from spyres.testing.harness import (
     _case_verdict,
+    _stage_logs_runner,
     _verdict_types,
     case_manifest,
     known_gaps_gate,
