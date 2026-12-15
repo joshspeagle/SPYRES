@@ -447,6 +447,7 @@ fn run_double_bh_x700_restart(
                 },
                 InlistLoadOptions::default(),
                 Some("final.mod"),
+                None,
                 extras,
             )
         },
