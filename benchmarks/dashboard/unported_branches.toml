@@ -704,7 +704,7 @@ snippet = "MESA_FPE_CHECKS_ON=1 sets fill_arrays_with_NaNs, which is not ported 
 id = "star::inlist::suite_driver_multi_stars_restart"
 crate = "spyres-star"
 path = "crates/spyres-star/src/inlist/runner/suite_driver.rs"
-line = 580
+line = 778
 symbol = "run_test_suite_photo_restart_with_extras"
 pattern_tag = "str:not_supported"
 classification = "unported_branch"
