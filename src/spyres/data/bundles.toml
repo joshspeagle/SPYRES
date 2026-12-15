@@ -42,17 +42,17 @@ description = "Full 2701 x 1001 x 21 float64 Timmes & Swesty (2000) Helmholtz EO
 
 [[bundles]]
 name = "kap_full"
-archive = "kap_tables_full_v2.bin.zst"
+archive = "kap_tables_full_v3.bin.zst"
 kind = "single_zst"
 bundle_root = "data"
 target_relpath = "kap_full/kap_tables_full.bin"
 manifest_file = "bundle_hashes/kap_full.sha256.tsv"
-archive_sha256 = "aa519af44bb405ba2e3424a7879d4ae25f50bcd0e3ad47b0e04f95250898259d"
-archive_size_bytes = 63657396
-unpacked_sha256 = "b7671a08959d94e836b1e78f4b4e8462337fb9931394dcdde234ec716dd59917"
-unpacked_size_bytes = 120223383
+archive_sha256 = "1aa7fbabba2daca25a3a5c46a2106242093a78815a0514eeac40374d39a41b22"
+archive_size_bytes = 63674296
+unpacked_sha256 = "e2ad4865d5239a19511cfa2cb6c7e1b5ebeb2aedb10c4c5073e958d6f6d78e90"
+unpacked_size_bytes = 120284853
 test_only = false
-description = "Full MESA 26.4.1 radiative and conductive opacity tables: fixed-metal (Freedman Z grid [0.01..1.00]), Type-2 CO, AESOPUS_AGSS09 (natively IEEE-754 float32 in upstream HDF5), and kapCN (FMKAP001)."
+description = "Full MESA 26.4.1 radiative and conductive opacity tables: fixed-metal (Freedman Z grid [0.01..1.00]), Type-2 CO, AESOPUS_AGSS09 (natively IEEE-754 float32 in upstream HDF5), and kapCN (FMKAP002)."
 
 [[bundles]]
 name = "rates_data"
