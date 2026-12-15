@@ -1,0 +1,710 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Curated declarations for non-test Rust unported/unsupported branches (#1736).
+# Keyed symbolically by (crate, symbol, literal_fragment / pattern_tag) so
+# module splits and line edits remain stable while generated artifacts refresh.
+
+schema_version = 1
+
+# ---------------------------------------------------------------------------
+# Active unported branches: Category (a1) & (a2)
+# ---------------------------------------------------------------------------
+
+[[entries]]
+id = "star::micro::op_mono_not_ported_const"
+crate = "spyres-star"
+symbol = "OP_MONO_NOT_PORTED"
+literal_fragment = "OP mono opacity not ported yet"
+file_hint = "crates/spyres-star/src/micro/op_mono.rs"
+classification = "unported_branch"
+issue = "#286"
+upstream_ref = "star/private/kap_support.f90"
+manifest_files = ["star/private/kap_support.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A01: shared OP mono error prefix constant (#286)."
+
+[[entries]]
+id = "star::micro::check_get_kap_op_mono"
+crate = "spyres-star"
+symbol = "check_get_kap_op_mono"
+literal_fragment = "op_mono_method"
+file_hint = "crates/spyres-star/src/micro/op_mono.rs"
+classification = "unported_branch"
+issue = "#286"
+upstream_ref = "star/private/pulse_fgong.f90"
+manifest_files = ["star/private/kap_support.f90", "star/private/pulse_fgong.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A01: fgong surface kap k=0 path still rejects beta > 0 (#286)."
+
+[[entries]]
+id = "star::io::profile_eval_psi_roche"
+crate = "spyres-star"
+symbol = "eval_profile_scalar"
+literal_fragment = "binary_get_roche_potential => roche_psi"
+file_hint = "crates/spyres-star/src/io/profile/eval.rs"
+classification = "unported_branch"
+issue = "#1781"
+upstream_ref = "star/private/profile_getval.f90"
+manifest_files = ["star/private/profile_getval.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A02: profile column psi_roche when tidal_deformation is active."
+
+[[entries]]
+id = "star::io::profile_eval_max_abs_xa_corr"
+crate = "spyres-star"
+symbol = "eval_profile_scalar"
+literal_fragment = "s% max_abs_xa_corr(k)"
+file_hint = "crates/spyres-star/src/io/profile/eval.rs"
+classification = "unported_branch"
+issue = "#1782"
+upstream_ref = "star/private/profile_getval.f90"
+manifest_files = ["star/private/profile_getval.f90", "star/private/solver_support.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A03: profile column max_abs_xa_corr pending wiring to aux storage."
+
+[[entries]]
+id = "star::io::profile_extra_diffusion_factor"
+crate = "spyres-star"
+symbol = "eval_nuclide_prop"
+literal_fragment = "extra_diffusion_factor"
+file_hint = "crates/spyres-star/src/io/profile_getval_extra.rs"
+classification = "unported_branch"
+issue = "#1783"
+upstream_ref = "star/private/profile_getval.f90"
+manifest_files = ["star/private/profile_getval.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A04: profile column extra_diffusion_factor for active species."
+
+[[entries]]
+id = "star::init::job_init_rsp_photo_load"
+crate = "spyres-star"
+symbol = "init_or_update_model_impl_inner"
+literal_fragment = "non-restart photo load is not ported"
+file_hint = "crates/spyres-star/src/init/job_init.rs"
+classification = "unported_branch"
+issue = "#1784"
+upstream_ref = "star/job/run_star_support.f90"
+manifest_files = ["star/job/run_star_support.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A05: RSP load_saved_photo non-restart path."
+
+[[entries]]
+id = "star::evolve::do_internal_evolve_rsp_relax"
+crate = "spyres-star"
+symbol = "star_evolve_step_outcome_checked"
+literal_fragment = "do_internal_evolve with RSP_flag"
+file_hint = "crates/spyres-star/src/evolve/evolve.rs"
+classification = "unported_branch"
+issue = "#1785"
+upstream_ref = "star/private/relax.f90"
+manifest_files = ["star/private/relax.f90", "star/private/evolve.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A06: relax driver rejects RSP_flag."
+
+[[entries]]
+id = "star::evolve::step_part1_rsp_flag"
+crate = "spyres-star"
+symbol = "star_evolve_step_part1_inner"
+literal_fragment = "star_evolve_step_part1 does not support rsp_flag"
+file_hint = "crates/spyres-star/src/evolve/evolve.rs"
+classification = "unported_branch"
+issue = "#1786"
+upstream_ref = "star/private/evolve.f90"
+manifest_files = ["star/private/evolve.f90", "star/public/star_lib.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A07: binary-coupled star_evolve_step_part1 refuses rsp_flag."
+
+[[entries]]
+id = "star::init::add_fpe_checks_nan_fill"
+crate = "spyres-star"
+symbol = "add_fpe_checks"
+literal_fragment = "fill_arrays_with_NaNs"
+file_hint = "crates/spyres-star/src/init/job_init.rs"
+classification = "unported_branch"
+issue = "#1704"
+upstream_ref = "star/job/run_star_support.f90"
+manifest_files = ["star/job/run_star_support.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A08: MESA_FPE_CHECKS_ON=1 fill_arrays_with_NaNs (#1704)."
+
+[[entries]]
+id = "star::micro::local_rate_list_missing_opcode1"
+crate = "spyres-star"
+symbol = "get_or_load_net_with_canonical_dir"
+literal_fragment = "rate_list.txt"
+file_hint = "crates/spyres-star/src/micro/micro.rs"
+classification = "unported_branch"
+issue = "#896"
+upstream_ref = "star/private/net.f90"
+manifest_files = ["star/private/net.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A09: local rate_list.txt omitting op_code == 1 built-in tables (#896)."
+
+[[entries]]
+id = "star::micro::local_weak_rate_list_missing_be7"
+crate = "spyres-star"
+symbol = "get_or_load_net_with_canonical_dir"
+literal_fragment = "weak_rate_list.txt"
+file_hint = "crates/spyres-star/src/micro/micro.rs"
+classification = "unported_branch"
+issue = "#897"
+upstream_ref = "star/private/net.f90"
+manifest_files = ["star/private/net.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A10: local weak_rate_list.txt omitting r_be7_wk_li7 (#897)."
+
+[[entries]]
+id = "star::io::terminal_get1_hist_value_pgstar"
+crate = "spyres-star"
+symbol = "get1_hist_value"
+literal_fragment = "pgstar is not ported"
+file_hint = "crates/spyres-star/src/io/terminal.rs"
+classification = "unported_branch"
+issue = "#1796"
+upstream_ref = "star/private/history.f90"
+manifest_files = ["star/private/history.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A11: pgstar stored history row lookup in get1_hist_value (#1796)."
+
+[[entries]]
+id = "star::inlist::suite_driver_multi_stars_restart"
+crate = "spyres-star"
+symbol = "run_test_suite_photo_restart_with_extras"
+literal_fragment = "multi_stars stages"
+file_hint = "crates/spyres-star/src/inlist/runner/suite_driver.rs"
+classification = "unported_branch"
+issue = "#1787"
+upstream_ref = "star/job/run_star_support.f90"
+manifest_files = ["star/job/run_star.f90", "star/job/run_star_support.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A12: multi_stars stage photo restart not supported."
+
+[[entries]]
+id = "binary::system::star_attempt_sbm_redo"
+crate = "spyres-binary"
+symbol = "finish_single_star_attempt_core"
+literal_fragment = "other_before/after_struct_burn_mix"
+file_hint = "crates/spyres-binary/src/system/star_attempt.rs"
+classification = "unported_branch"
+issue = "#1788"
+upstream_ref = "binary/private/run_binary_support.f90"
+manifest_files = ["binary/private/run_binary_support.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A13: struct_burn_mix redo propagation in binary step."
+
+[[entries]]
+id = "binary::system::photos_other_binary_write"
+crate = "spyres-binary"
+symbol = "load_mesa_binary_photo"
+literal_fragment = "other_binary_photo_write"
+file_hint = "crates/spyres-binary/src/system/photos.rs"
+classification = "unported_branch"
+issue = "#1789"
+upstream_ref = "binary/private/binary_photos.f90"
+manifest_files = ["binary/private/binary_photos.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A14: binary photo records written by other_binary_photo_write."
+
+[[entries]]
+id = "rates::weak::eval_weak_reaction_info_ecapture"
+crate = "spyres-rates"
+symbol = "eval_weak_reaction_info"
+literal_fragment = "eval_weak_reaction_info does not support do_ecapture=true"
+file_hint = "crates/spyres-rates/src/weak.rs"
+classification = "unported_branch"
+issue = "#1790"
+upstream_ref = "rates/public/rates_lib.f90"
+manifest_files = ["rates/public/rates_lib.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A15: single-pair eval_weak_reaction_info rejects do_ecapture=true."
+
+[[entries]]
+id = "adipls::driver::readml_model_irotkr"
+crate = "spyres-adipls"
+symbol = "AdiplsSolver::readml_model"
+literal_fragment = "irotkr ="
+file_hint = "crates/spyres-adipls/src/driver.rs"
+classification = "declared_unsupported"
+issue = "#1791"
+upstream_ref = "adipls/adipack.c/adipls/adipls.c.d.f"
+manifest_files = ["adipls/adipack.c/adipls/adipls.c.d.f"]
+manifest_policy = "allow_full_with_issue"
+notes = "A16: standalone stdin obsrot_file read for irotkr = 11/21."
+
+[[entries]]
+id = "adipls::driver::run_adipls_program_itrsig"
+crate = "spyres-adipls"
+symbol = "run_adipls_program"
+literal_fragment = "reads trial frequencies from unit itrds"
+file_hint = "crates/spyres-adipls/src/driver.rs"
+classification = "declared_unsupported"
+issue = "#1791"
+upstream_ref = "adipls/adipack.c/adipls/adipls.c.d.f"
+manifest_files = ["adipls/adipack.c/adipls/adipls.c.d.f"]
+manifest_policy = "allow_full_with_issue"
+notes = "A17: standalone program rejects |itrsig| >= 2 (library with_trial_stream works)."
+
+[[entries]]
+id = "adipls::driver_echo::label_6_again_second_paramset"
+crate = "spyres-adipls"
+symbol = "label_6_again"
+literal_fragment = "a second parameter set"
+file_hint = "crates/spyres-adipls/src/driver_echo.rs"
+classification = "declared_unsupported"
+issue = "#1791"
+upstream_ref = "adipls/adipack.c/adipls/adipls.c.d.f"
+manifest_files = ["adipls/adipack.c/adipls/adipls.c.d.f"]
+manifest_policy = "allow_full_with_issue"
+notes = "A18: one parameter set per standalone ADIPLS run."
+
+[[entries]]
+id = "adipls::rdfrqr::list_read_subset"
+crate = "spyres-adipls"
+symbol = "list_read"
+literal_fragment = "list-directed null values"
+file_hint = "crates/spyres-adipls/src/adipls_rdfrqr.rs"
+classification = "declared_unsupported"
+issue = "#1791"
+upstream_ref = "adipls/adipack.c/adipls/rdfrqr.d.f"
+manifest_files = ["adipls/adipack.c/adipls/rdfrqr.d.f"]
+manifest_policy = "allow_full_with_issue"
+notes = "A19: list-directed slashes, repeat counts, and null values rejected."
+
+[[entries]]
+id = "gyre::lapack::zgetrf_blocked_unported"
+crate = "spyres-gyre"
+symbol = "zgetrf"
+pattern_tag = "ident:UnportedPath"
+file_hint = "crates/spyres-gyre/src/lapack/zlu.rs"
+classification = "unported_branch"
+issue = "#1794"
+upstream_ref = "gyre/gyre/src/diff/colloc_diff_m.fypp"
+manifest_files = ["gyre/gyre/src/diff/colloc_diff_m.fypp"]
+manifest_policy = "allow_full_with_issue"
+notes = "A20: blocked ZGETRF path for min(m, n) > 64 (#1794)."
+
+[[entries]]
+id = "gyre::matmul::library_path_check_inline"
+crate = "spyres-gyre"
+symbol = "check_inline"
+pattern_tag = "variant:GyreNumError"
+literal_fragment = "MatmulLibraryPath"
+file_hint = "crates/spyres-gyre/src/matmul.rs"
+classification = "unported_branch"
+issue = "#1794"
+upstream_ref = "gyre/gyre/src/diff/colloc_diff_m.fypp"
+manifest_files = ["gyre/gyre/src/diff/colloc_diff_m.fypp"]
+manifest_policy = "allow_full_with_issue"
+notes = "A21: MATMUL blocked library summation path beyond inline threshold (#1794)."
+
+[[entries]]
+id = "gyre::lib::matmul_library_path_fmt"
+crate = "spyres-gyre"
+symbol = "GyreNumError::fmt"
+literal_fragment = "the library summation order is not ported"
+file_hint = "crates/spyres-gyre/src/lib.rs"
+classification = "unported_branch"
+issue = "#1794"
+upstream_ref = "gyre/gyre/src/diff/colloc_diff_m.fypp"
+manifest_files = ["gyre/gyre/src/diff/colloc_diff_m.fypp"]
+manifest_policy = "allow_full_with_issue"
+notes = "A21: Display formatting for GyreNumError::MatmulLibraryPath (#1794)."
+
+[[entries]]
+id = "replay_state::bindings::use_other_eps_grav"
+crate = "spyres-replay-state"
+symbol = "eps_grav_cell"
+literal_fragment = "use_other_eps_grav hook is not ported"
+file_hint = "crates/spyres-replay-state/src/bindings.rs"
+classification = "unported_branch"
+issue = "#1792"
+upstream_ref = "star/private/eps_grav.f90"
+manifest_files = []
+manifest_policy = "not_applicable"
+notes = "A22: replay-state binding rejects use_other_eps_grav (#1792)."
+
+[[entries]]
+id = "star::micro::calc_g_rad_not_ported_decl"
+crate = "spyres-star"
+symbol = "calc_g_rad_not_ported"
+pattern_tag = "ident:op_mono_not_ported"
+file_hint = "crates/spyres-star/src/micro/op_mono.rs"
+classification = "stale_scaffolding"
+issue = "#286"
+upstream_ref = "star/private/diffusion_procs.f90"
+manifest_files = ["star/private/kap_support.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A23: dead helper signature replaced by diffusion/procs (#286)."
+
+[[entries]]
+id = "star::micro::calc_g_rad_not_ported_body"
+crate = "spyres-star"
+symbol = "calc_g_rad_not_ported"
+literal_fragment = "radiative accelerations for diffusion"
+file_hint = "crates/spyres-star/src/micro/op_mono.rs"
+classification = "stale_scaffolding"
+issue = "#286"
+upstream_ref = "star/private/diffusion_procs.f90"
+manifest_files = ["star/private/kap_support.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A23: dead helper body returning OP_MONO_NOT_PORTED (#286)."
+
+[[entries]]
+id = "star::hydro::solver_support_unwired_other_kap"
+crate = "spyres-star"
+symbol = "get_atm_pt_legacy_grey_and_kap"
+literal_fragment = "other_kap_get is not ported"
+file_hint = "crates/spyres-star/src/hydro/solver_support_unwired.rs"
+classification = "unported_branch"
+issue = "#286"
+upstream_ref = "star/private/atm_support.f90"
+manifest_files = ["star/private/atm_support.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A24: legacy unwired atmosphere routine still rejects other_kap_get (#286)."
+
+[[entries]]
+id = "star::hydro::tdc_hydro_unwired_eval_cell0_kap"
+crate = "spyres-star"
+symbol = "eval_cell0_kap"
+literal_fragment = "other_kap_get is not ported"
+file_hint = "crates/spyres-star/src/hydro/tdc_hydro_unwired.rs"
+classification = "unported_branch"
+issue = "#286"
+upstream_ref = "star/private/tdc_hydro_support.f90"
+manifest_files = ["star/private/tdc_hydro_support.f90"]
+manifest_policy = "allow_full_with_issue"
+notes = "A25: unwired TDC hydro cell0 opacity check (#286)."
+
+# ---------------------------------------------------------------------------
+# Deferred undefined-upstream scope: Category (c1)
+# ---------------------------------------------------------------------------
+
+[[entries]]
+id = "adipls::srdist::i_inout_files_error"
+crate = "spyres-adipls"
+symbol = "i_inout_files_error"
+literal_fragment = "i_inout = 1"
+file_hint = "crates/spyres-adipls/src/adipls_srdist_main.rs"
+classification = "deferred_scope"
+issue = "#1693"
+upstream_ref = "adipls/adipack.c/adiajobs/sr/srdist.c.d.f"
+manifest_files = ["adipls/adipack.c/adiajobs/sr/srdist.c.d.f"]
+manifest_policy = "allow_full_with_issue"
+notes = "c1: MESA 26.4.1 links redistrb without blstio, making i_inout=1 unreachable (#1693)."
+
+# ---------------------------------------------------------------------------
+# Defensive / API subset wrappers: Category (c2)
+# ---------------------------------------------------------------------------
+
+[[entries]]
+id = "adipls::driver::run_call_body_trial_stream"
+crate = "spyres-adipls"
+symbol = "AdiplsSolver::run_call_body"
+literal_fragment = "AdiplsSolver::with_trial_stream"
+file_hint = "crates/spyres-adipls/src/driver.rs"
+classification = "api_subset"
+upstream_ref = "adipls/adipack.c/adipls/adipls.c.d.f"
+manifest_files = ["adipls/adipack.c/adipls/adipls.c.d.f"]
+manifest_policy = "allow_full"
+notes = "c2: directs caller to configure trial stream via with_trial_stream."
+
+[[entries]]
+id = "adipls::srdist::parameter_call_records_istdpr"
+crate = "spyres-adipls"
+symbol = "srdist_parameter_call_records"
+literal_fragment = "srdist_parameter_call_with_units"
+file_hint = "crates/spyres-adipls/src/adipls_srdist_main.rs"
+classification = "api_subset"
+upstream_ref = "adipls/adipack.c/adiajobs/sr/srdist.c.d.f"
+manifest_files = ["adipls/adipack.c/adiajobs/sr/srdist.c.d.f"]
+manifest_policy = "allow_full"
+notes = "c2: convenience wrapper redirects unit reassignment to _with_units API."
+
+[[entries]]
+id = "gyre::powi::unverified_powi_chain"
+crate = "spyres-gyre"
+symbol = "powi_const"
+pattern_tag = "variant:GyreNumError"
+literal_fragment = "UnverifiedPowiChain"
+file_hint = "crates/spyres-gyre/src/powi.rs"
+classification = "api_subset"
+upstream_ref = "gyre"
+manifest_files = []
+manifest_policy = "not_applicable"
+notes = "c2: constant powi multiplication chain verified for all reached exponents -3..=8."
+
+[[entries]]
+id = "star::pulse::export_pulse_data_text_subset"
+crate = "spyres-star"
+symbol = "export_pulse_data_text"
+pattern_tag = "variant:PulseWriteError::Unsupported"
+file_hint = "crates/spyres-star/src/pulse/pulse.rs"
+classification = "api_subset"
+upstream_ref = "star/private/pulse.f90"
+manifest_files = ["star/private/pulse.f90"]
+manifest_policy = "allow_full"
+notes = "c2: text wrapper redirects binary GSM format to export_pulse_data."
+
+[[entries]]
+id = "star::pulse::pulse_write_error_unsupported_variant"
+crate = "spyres-star"
+symbol = "PulseWriteError"
+pattern_tag = "ident:Unsupported"
+file_hint = "crates/spyres-star/src/pulse/write.rs"
+classification = "api_subset"
+upstream_ref = "star/private/pulse_gyre.f90"
+manifest_files = ["star/private/pulse_gyre.f90"]
+manifest_policy = "allow_full"
+notes = "c2: error enum variant for unsupported pulse text format wrappers."
+
+[[entries]]
+id = "star::pulse::pulse_write_error_fmt"
+crate = "spyres-star"
+symbol = "PulseWriteError::fmt"
+literal_fragment = "pulse data not supported"
+file_hint = "crates/spyres-star/src/pulse/write.rs"
+classification = "api_subset"
+upstream_ref = "star/private/pulse_gyre.f90"
+manifest_files = ["star/private/pulse_gyre.f90"]
+manifest_policy = "allow_full"
+notes = "c2: Display formatting for PulseWriteError::Unsupported."
+
+# ---------------------------------------------------------------------------
+# Upstream-faithful MESA error returns: Category (c3)
+# ---------------------------------------------------------------------------
+
+[[entries]]
+id = "chem::solar_scales::custom_zfracs"
+crate = "spyres-chem"
+symbol = "chem_m_div_h_by_id"
+literal_fragment = "Custom_zfracs"
+file_hint = "crates/spyres-chem/src/solar_scales.rs"
+classification = "upstream_faithful"
+upstream_ref = "chem/public/chem_lib.f90"
+manifest_files = ["chem/public/chem_lib.f90"]
+manifest_policy = "allow_full"
+notes = "c3: upstream MESA returns error for Custom_zfracs (0)."
+
+[[entries]]
+id = "num::mod_dc_decsol::slvrod_second_order"
+crate = "spyres-num"
+symbol = "slvrod"
+literal_fragment = "SLVROD: second order not supported"
+file_hint = "crates/spyres-num/src/mod_dc_decsol.rs"
+classification = "upstream_faithful"
+upstream_ref = "num/private/slvrod.dek"
+manifest_files = ["num/private/slvrod.dek"]
+manifest_policy = "allow_full"
+notes = "c3: matches upstream SLVROD stop for ijob in 11..=15."
+
+[[entries]]
+id = "num::mod_newton::block_triangular_jacobian"
+crate = "spyres-num"
+symbol = "Ctx::setmatrix"
+literal_fragment = "newton numerical jacobian does not support"
+file_hint = "crates/spyres-num/src/mod_newton.rs"
+classification = "upstream_faithful"
+upstream_ref = "num/private/mod_newton.f90"
+manifest_files = ["num/private/mod_newton.f90"]
+manifest_policy = "allow_full"
+notes = "c3: matches upstream mod_newton diagnostic and -1 return."
+
+[[entries]]
+id = "star::hydro::eqns_u_flag_mass_corrections"
+crate = "spyres-star"
+symbol = "check_unported_eval_equ_switches"
+literal_fragment = "use_mass_corrections dP not supported"
+file_hint = "crates/spyres-star/src/hydro/eqns.rs"
+classification = "upstream_faithful"
+upstream_ref = "star/private/hydro_eqns.f90"
+manifest_files = ["star/private/hydro_eqns.f90"]
+manifest_policy = "allow_full"
+notes = "c3: reproduces upstream hydro_eqns mesa_error check."
+
+[[entries]]
+id = "star::hydro::riemann_dudt_switches"
+crate = "spyres-star"
+symbol = "try_do1_riemann_momentum_eqn"
+literal_fragment = "Riemann dudt does not support"
+file_hint = "crates/spyres-star/src/hydro/riemann_eqns.rs"
+classification = "upstream_faithful"
+upstream_ref = "star/private/hydro_riemann.f90"
+manifest_files = ["star/private/hydro_riemann.f90"]
+manifest_policy = "allow_full"
+notes = "c3: reproduces upstream hydro_riemann stop checks."
+
+[[entries]]
+id = "star::mesh::preview_split_merge_amr_rsp2"
+crate = "spyres-star"
+symbol = "preview_split_merge_amr"
+literal_fragment = "remesh_split_merge does not support RSP2_flag"
+file_hint = "crates/spyres-star/src/mesh/split_merge.rs"
+classification = "upstream_faithful"
+upstream_ref = "star/private/adjust_mesh_split_merge.f90"
+manifest_files = ["star/private/adjust_mesh_split_merge.f90"]
+manifest_policy = "allow_full"
+notes = "c3: reproduces upstream split_merge error for RSP2_flag."
+
+[[entries]]
+id = "star::mesh::remesh_split_merge_with_rsp2"
+crate = "spyres-star"
+symbol = "remesh_split_merge_with"
+literal_fragment = "remesh_split_merge does not support RSP2_flag"
+file_hint = "crates/spyres-star/src/mesh/split_merge.rs"
+classification = "upstream_faithful"
+upstream_ref = "star/private/adjust_mesh_split_merge.f90"
+manifest_files = ["star/private/adjust_mesh_split_merge.f90"]
+manifest_policy = "allow_full"
+notes = "c3: reproduces upstream split_merge error for RSP2_flag."
+
+[[entries]]
+id = "star::state::null_other_overshooting_scheme"
+crate = "spyres-star"
+symbol = "null_other_overshooting_scheme"
+literal_fragment = "null_other_overshooting_scheme: unimplemented"
+file_hint = "crates/spyres-star/src/state/star_other_b.rs"
+classification = "upstream_faithful"
+upstream_ref = "star/other/other_overshooting_scheme.f90"
+manifest_files = ["star/other/other_overshooting_scheme.f90"]
+manifest_policy = "allow_full"
+notes = "c3: matches MESA default other_overshooting_scheme null hook."
+
+[[entries]]
+id = "star::state::null_other_surface_pt"
+crate = "spyres-star"
+symbol = "null_other_surface_pt"
+literal_fragment = "null_other_surface_PT: unimplemented"
+file_hint = "crates/spyres-star/src/state/star_other_b.rs"
+classification = "upstream_faithful"
+upstream_ref = "star/other/other_surface_pt.f90"
+manifest_files = ["star/other/other_surface_pt.f90"]
+manifest_policy = "allow_full"
+notes = "c3: matches MESA default other_surface_pt null hook."
+
+# ---------------------------------------------------------------------------
+# Stale zero-constructor error scaffolding: Category (a3)
+# ---------------------------------------------------------------------------
+
+[[entries]]
+id = "astero::pulse::adipls_support_map_pulse_err"
+crate = "spyres-astero"
+symbol = "map_pulse_err"
+pattern_tag = "variant:Unported"
+file_hint = "crates/spyres-astero/src/pulse/adipls_support.rs"
+classification = "stale_scaffolding"
+manifest_files = []
+manifest_policy = "allow_full"
+notes = "a3: residual match arm for 0-constructor GyreDataError::Unported."
+
+[[entries]]
+id = "gyre::lib::gyre_error_fmt"
+crate = "spyres-gyre"
+symbol = "GyreError::fmt"
+literal_fragment = "GYRE path not ported"
+file_hint = "crates/spyres-gyre/src/lib.rs"
+classification = "stale_scaffolding"
+manifest_files = []
+manifest_policy = "allow_full"
+notes = "a3: residual Display arm for 0-constructor GyreError::Unported."
+
+[[entries]]
+id = "mtx::band_lapack::dgbsvx_from"
+crate = "spyres-mtx"
+symbol = "MtxError::from"
+literal_fragment = "LAPACK branch not ported in spyres_mtx::band_lapack"
+file_hint = "crates/spyres-mtx/src/band_lapack/dgbsvx.rs"
+classification = "stale_scaffolding"
+manifest_files = []
+manifest_policy = "allow_full"
+notes = "a3: residual match arm in spyres-mtx after LAPACK port."
+
+[[entries]]
+id = "mtx::bcyclic::map_lapack_err"
+crate = "spyres-mtx"
+symbol = "map_lapack_err"
+pattern_tag = "ident:UnportedPath"
+file_hint = "crates/spyres-mtx/src/bcyclic.rs"
+classification = "stale_scaffolding"
+manifest_files = []
+manifest_policy = "allow_full"
+notes = "a3: residual match arm in spyres-mtx after LAPACK port."
+
+[[entries]]
+id = "mtx::lapack::lapack_error_enum"
+crate = "spyres-mtx"
+symbol = "LapackError"
+pattern_tag = "ident:UnportedPath"
+file_hint = "crates/spyres-mtx/src/lapack/mod.rs"
+classification = "stale_scaffolding"
+manifest_files = []
+manifest_policy = "allow_full"
+notes = "a3: shared LapackError::UnportedPath enum variant definition."
+
+[[entries]]
+id = "mtx::lapack::lapack_error_fmt"
+crate = "spyres-mtx"
+symbol = "LapackError::fmt"
+literal_fragment = "Reference LAPACK 3.12.0 source is not ported"
+file_hint = "crates/spyres-mtx/src/lapack/mod.rs"
+classification = "stale_scaffolding"
+manifest_files = []
+manifest_policy = "allow_full"
+notes = "a3: Display arm for shared LapackError::UnportedPath variant."
+
+[[entries]]
+id = "mtx::decsol_unwired::lapack_decsol"
+crate = "spyres-mtx"
+symbol = "lapack_decsol"
+literal_fragment = "lapack_decsol dgetrf reported an unported LAPACK path"
+file_hint = "crates/spyres-mtx/src/mtx_decsol_unwired.rs"
+classification = "stale_scaffolding"
+manifest_files = []
+manifest_policy = "allow_full"
+notes = "a3: residual match arm in unwired decsol shim."
+
+[[entries]]
+id = "star::io::profile_eval_not_ported_helper"
+crate = "spyres-star"
+symbol = "not_ported"
+literal_fragment = "profile column"
+file_hint = "crates/spyres-star/src/io/profile/eval.rs"
+classification = "stale_scaffolding"
+upstream_ref = "star/private/profile_getval.f90"
+manifest_files = ["star/private/profile_getval.f90"]
+manifest_policy = "allow_full"
+notes = "a3: shared formatter helper called only by A02-A04 profile columns."
+
+[[entries]]
+id = "star::io::rsp_map_builtin_fallback"
+crate = "spyres-star"
+symbol = "resolve_single_map_token"
+literal_fragment = "profile evaluator does not support"
+file_hint = "crates/spyres-star/src/io/rsp_map.rs"
+classification = "stale_scaffolding"
+upstream_ref = "star/private/profile_getval.f90"
+manifest_files = ["star/private/profile_getval.f90"]
+manifest_policy = "allow_full"
+notes = "a3: unreachable fallback once all built-in profile columns are matched."
+
+[[entries]]
+id = "star::pulse::gyre_data_error_fmt"
+crate = "spyres-star"
+symbol = "GyreDataError::fmt"
+literal_fragment = "get_gyre_data path not ported"
+file_hint = "crates/spyres-star/src/pulse/gyre_data.rs"
+classification = "stale_scaffolding"
+upstream_ref = "star/private/pulse_gyre.f90"
+manifest_files = ["star/private/pulse_gyre.f90"]
+manifest_policy = "allow_full"
+notes = "a3: residual Display arm for 0-constructor GyreDataError::Unported."
+
+[[entries]]
+id = "star::pulse::saio_map_gyre_err"
+crate = "spyres-star"
+symbol = "gyre_to_pulse_write_err"
+literal_fragment = "GyreDataError::Unported"
+file_hint = "crates/spyres-star/src/pulse/saio.rs"
+classification = "stale_scaffolding"
+upstream_ref = "star/private/pulse_saio.f90"
+manifest_files = ["star/private/pulse_saio.f90"]
+manifest_policy = "allow_full"
+notes = "a3: residual match arm mapping 0-constructor GyreDataError::Unported."
