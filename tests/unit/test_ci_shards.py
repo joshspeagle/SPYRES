@@ -287,10 +287,11 @@ def test_dashboard_workflow_shards_and_main_branch_guards() -> None:
     wf = (REPO_ROOT / ".github" / "workflows" / "dashboard.yml").read_text(
         encoding="utf-8"
     )
+    assert "timeout-minutes: 150" in wf
     assert "timeout-minutes: 120" in wf
     assert "star 6/6" in wf
     assert "binary 4/4" in wf
-    assert "gyre 4/4" in wf
+    assert "gyre 6/6" in wf
     assert "coverage-python-shard:" in wf
     assert "shard: [1, 2, 3, 4]" in wf
     assert "--lcov-out" in wf
