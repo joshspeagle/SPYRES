@@ -69,9 +69,10 @@ use spyres_mtx::sparse::{
 };
 use spyres_mtx::zlapack_unwired::Cplx;
 use spyres_mtx::{
-    band_to_col_sparse_with_diag, band_to_column_sparse, band_to_row_sparse,
-    band_to_row_sparse_with_diag, column_sparse_to_band, find_loc_in_sparse,
-    row_sparse_to_band,
+    band_to_col_sparse_with_diag, band_to_column_sparse,
+    band_to_column_sparse_fortran, band_to_row_sparse,
+    band_to_row_sparse_with_diag, column_sparse_to_band,
+    dense_to_sparse_fortran, find_loc_in_sparse, row_sparse_to_band,
 };
 use spyres_mtx::{
     decsol_option, decsol_option_str, is_block_tridiagonal_decsol, MtxError,
@@ -377,6 +378,25 @@ fn check_band_dense_ops(r: &Row) -> Result<(), String> {
                 )
             };
             if r.status < 0 {
+                let (nz_f, ierr_f) = band_to_column_sparse_fortran(
+                    n,
+                    ml,
+                    mu,
+                    &ab_rm,
+                    ldab,
+                    nzmax,
+                    &mut colptr,
+                    &mut rowind,
+                    &mut vals,
+                    diags,
+                )
+                .map_err(|e| format!("{ctx}: {e:?}"))?;
+                if nz_f.is_some() || ierr_f != r.status {
+                    return Err(format!(
+                        "{ctx}: fortran ({nz_f:?}, {ierr_f}), expected (None, {})",
+                        r.status
+                    ));
+                }
                 return if res.is_err() {
                     Ok(())
                 } else {
@@ -384,6 +404,33 @@ fn check_band_dense_ops(r: &Row) -> Result<(), String> {
                 };
             }
             if r.status > 0 {
+                let (nz_f, ierr_f) = band_to_column_sparse_fortran(
+                    n,
+                    ml,
+                    mu,
+                    &ab_rm,
+                    ldab,
+                    nzmax,
+                    &mut colptr,
+                    &mut rowind,
+                    &mut vals,
+                    diags,
+                )
+                .map_err(|e| format!("{ctx}: {e:?}"))?;
+                if nz_f != Some(r.out_ints[0] as usize) || ierr_f != r.status {
+                    return Err(format!(
+                        "{ctx}: fortran ({nz_f:?}, {ierr_f}) vs ({}, {})",
+                        r.out_ints[0], r.status
+                    ));
+                }
+                let stop_col = r.status as usize;
+                check_usize_slice(
+                    &ctx,
+                    &colptr[..stop_col],
+                    &r.out_ints[1..=stop_col],
+                )?;
+                check_usize_slice(&ctx, &rowind, &r.out_ints[n + 2..])?;
+                check_u64_slice(&ctx, &vals, &want_bits)?;
                 return match res {
                     Err(MtxError::CapacityExceeded(col))
                         if col as i32 == r.status =>
@@ -844,6 +891,38 @@ fn check_sparse_find(r: &Row) -> Result<(), String> {
                 _ => unreachable!(),
             };
             if r.status > 0 {
+                let stop_outer = r.status as usize;
+                check_usize_slice(
+                    &ctx,
+                    &ptr[..stop_outer],
+                    &r.out_ints[1..=stop_outer],
+                )?;
+                check_usize_slice(&ctx, &ind, &r.out_ints[1 + stop_outer..])?;
+                check_u64_slice(&ctx, &vals, &want_bits)?;
+                let isparse = match r.routine.as_str() {
+                    "do_dense_to_column_sparse"
+                    | "dense_to_col_sparse_with_diag" => 0,
+                    "do_dense_to_row_sparse"
+                    | "dense_to_row_sparse"
+                    | "dense_to_row_sparse_with_diag" => 1,
+                    "do_dense_to_col_sparse_0_based"
+                    | "dense_to_col_0_based"
+                    | "dense_to_col_with_diag_0_based" => 2,
+                    _ => 3,
+                };
+                let diags_f = r.routine.contains("with_diag")
+                    || (p.len() > 3 && p[3] != 0);
+                let (nz_f, ierr_f) = dense_to_sparse_fortran(
+                    isparse, n, ndim, &a_rm, nzmax, &mut ptr, &mut ind,
+                    &mut vals, diags_f,
+                )
+                .map_err(|e| format!("{ctx}: {e:?}"))?;
+                if nz_f != Some(r.out_ints[0] as usize) || ierr_f != r.status {
+                    return Err(format!(
+                        "{ctx}: fortran ({nz_f:?}, {ierr_f}) vs ({}, {})",
+                        r.out_ints[0], r.status
+                    ));
+                }
                 return match res {
                     Err(MtxError::CapacityExceeded(col))
                         if col as i32 == r.status =>
@@ -911,7 +990,13 @@ fn check_sparse_find(r: &Row) -> Result<(), String> {
                 ),
                 _ => unreachable!(),
             };
-            res.map_err(|e| format!("{ctx}: {e:?}"))?;
+            let ierr = res.map_err(|e| format!("{ctx}: {e:?}"))?;
+            if ierr != r.status {
+                return Err(format!(
+                    "{ctx}: ierr {ierr}, expected {}",
+                    r.status
+                ));
+            }
             let a_cm = rm_to_cm_dense(n, ndim, &a_rm);
             check_u64_slice(&ctx, &a_cm, &want_bits)
         }
@@ -934,17 +1019,13 @@ fn check_sparse_find(r: &Row) -> Result<(), String> {
                     n, ml, mu, &mut ab_rm, ldab, nz, &ptr, &ind, &in_v,
                 )
             };
-            if r.status > 0 {
-                return if res.is_err() {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "{ctx}: expected out-of-band Err({})",
-                        r.status
-                    ))
-                };
+            let ierr = res.map_err(|e| format!("{ctx}: {e:?}"))?;
+            if ierr != r.status {
+                return Err(format!(
+                    "{ctx}: ierr {ierr}, expected {}",
+                    r.status
+                ));
             }
-            res.map_err(|e| format!("{ctx}: {e:?}"))?;
             let ab_cm = rm_to_cm_band(ldab, n, &ab_rm);
             check_u64_slice(&ctx, &ab_cm, &want_bits)
         }

@@ -168,7 +168,8 @@ impl std::fmt::Display for GyreNumError {
             Self::MatmulLibraryPath { m, k, n } => write!(
                 f,
                 "MATMUL of {m}x{k} by {k}x{n} exceeds gfortran's inline limit; \
-                 the library summation order is not ported"
+                 libgfortran's _gfortran_matmul_* dispatches by CPU ISA, so no \
+                 single IEEE summation order exists"
             ),
             Self::UnverifiedPowiChain { n } => {
                 write!(

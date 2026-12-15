@@ -542,3 +542,9 @@ path = "tests/wheel/test_user_mesa_wheel.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
+
+[[tests]]
+path = "tests/unit/test_release_workflow.py"
+language = "python"
+module = "tooling"
+kind = "invariant"

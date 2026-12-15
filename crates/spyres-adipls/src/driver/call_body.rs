@@ -10,18 +10,19 @@ use crate::adipls_misc::trnmod;
 use crate::adipls_signew::{signew_full, SignewCommon};
 use crate::controls::AdiplsControlState;
 use crate::error::AdiplsError;
-use crate::model::IVARMD;
+use crate::model::{IAA_ARG, IVARMD};
 use crate::output::{AdiModeStore, Csummm};
 use crate::print::{self, fi, fr, fs};
 use crate::rhs::{res_adimod, sp_radial_eps, Cprcns, RhsDat};
 use crate::solve::{sigscn, sigsol};
 use crate::tap::{
-    AdiplsTapEvent, AdiplsTapObserver, SigoutArgs, SigoutHandler, SolverContext,
+    AdiplsTapEvent, AdiplsTapObserver, ModmodArgs, SigoutArgs, SigoutHandler,
+    SolverContext,
 };
 
 use super::{
     echo, reset_nfit_after_truncation, AdiplsCallResult, AdiplsSolver,
-    CallSaved, CtlSaved, ModelSource,
+    CachedModel, CallSaved, CtlSaved, ModelSource,
 };
 
 impl AdiplsSolver {
@@ -130,10 +131,11 @@ impl AdiplsSolver {
             // units and returns with `ierr_param` unchanged and no mode
             // computed (`:2022-2042`). The standalone program's
             // `i_paramset = 0` goes to label 6 for the next parameter set.
-            let ierr_param = src.label_6_again(&self.input.cntrd_raw)?;
-            self.label_90(sigout)?;
+            if !src.is_program() {
+                self.label_90(sigout)?;
+            }
             return Ok(AdiplsCallResult {
-                ierr_param,
+                ierr_param: 0,
                 nn: 0,
                 nw1: 0,
                 nibc: 0,
@@ -199,6 +201,12 @@ impl AdiplsSolver {
         let itrsga = itrsig.abs();
         ctl.cincnt.fsig0 = ctl.cincnt.fsig;
 
+        // Open trial frequency unit `itrds` when `|itrsig| >= 2`
+        // (`adipls.c.d.f:1501-1504`).
+        if itrsga >= 2 {
+            self.prepare_trial_stream(src, itrsig)?;
+        }
+
         // Status log and output units (`adipls.c.d.f:1506-1522`), with the
         // `irotkr` `res_adipar(2, ...)` restored (#750).
         let cofile = self.open_outputs(
@@ -216,71 +224,152 @@ impl AdiplsSolver {
         // `xmod1`, `csummm(1)`: zero (`call zero(csummm,50)`, `:493`) unless
         // `readml` sets it.
         let mut xmod1 = 0.0_f64;
-        let mod_out = match src {
+        let mut nwmod = 0_i32;
+        let (mut x, mut aa, mut nn0, mut nn);
+        match src {
             // `i_inout == 0`: reset input model via `res_adimod` (`adipls.c.d.f:1538-1546`).
             ModelSource::Args {
                 x: x_arg,
                 aa: aa_arg,
                 data: data_arg,
-            } => res_adimod(
-                x_arg,
-                aa_arg,
-                *data_arg,
-                x_arg.len(),
-                IVARMD,
-                self.input.mod_ctrl.in_step,
-                ctl.cincnt.iriche,
-                &mut ctl.cincnt.iturpr,
-                ctl.rot.isprtp,
-                &mut ctl.rot.omgrtp,
-            )?,
-            // `i_inout > 0` on the first run: `readml` (`:1550-1575`).
-            ModelSource::File { .. } => {
-                let Some((m, xm)) =
-                    self.readml_model(ctl, controls.cadi_param.irotkr)?
-                else {
-                    // `icryml = -1`: `go to 6` (`:1559-1560`).
-                    let ierr_param =
-                        src.label_6_again(&self.input.cntrd_raw)?;
-                    self.label_90(sigout)?;
-                    return Ok(AdiplsCallResult {
-                        ierr_param,
-                        nn: 0,
-                        nw1: 0,
-                        nibc: 0,
-                        nfit: 0,
-                        status_log: Vec::new(),
-                        csummm: Csummm::zeroed(),
-                        icobs_st: 0,
-                        obs_st: Vec::new(),
-                        ssm_records: Vec::new(),
-                        modes: AdiModeStore::new(),
+            } => {
+                let m = res_adimod(
+                    x_arg,
+                    aa_arg,
+                    *data_arg,
+                    x_arg.len(),
+                    IVARMD,
+                    self.input.mod_ctrl.in_step,
+                    ctl.cincnt.iriche,
+                    &mut ctl.cincnt.iturpr,
+                    ctl.rot.isprtp,
+                    &mut ctl.rot.omgrtp,
+                )?;
+                nwmod = 1;
+                ctl.cincnt.iturpr = m.iturpr;
+                x = m.x;
+                aa = m.aa;
+                rhs.data = m.data;
+                nn0 = m.nn;
+                nn = nn0;
+            }
+            // `i_inout > 0` (`adipls.c.d.f:1550-1573`): read model on first run
+            // or when `ifind >= 0`; otherwise keep cached model.
+            ModelSource::File { cursor } => {
+                if saved.frsrun || self.input.mod_ctrl.ifind >= 0 {
+                    let Some((m, xm)) = self.readml_model(
+                        ctl,
+                        controls.cadi_param.irotkr,
+                        cursor,
+                    )?
+                    else {
+                        // `icryml = -1`: `go to 6` (`:1559-1560`).
+                        if !src.is_program() {
+                            self.label_90(sigout)?;
+                        }
+                        return Ok(AdiplsCallResult {
+                            ierr_param: 0,
+                            nn: 0,
+                            nw1: 0,
+                            nibc: 0,
+                            nfit: 0,
+                            status_log: Vec::new(),
+                            csummm: Csummm::zeroed(),
+                            icobs_st: 0,
+                            obs_st: Vec::new(),
+                            ssm_records: Vec::new(),
+                            modes: AdiModeStore::new(),
+                        });
+                    };
+                    xmod1 = xm;
+                    nwmod = 1;
+                    ctl.cincnt.iturpr = m.iturpr;
+                    x = m.x;
+                    aa = m.aa;
+                    rhs.data = m.data;
+                    nn0 = m.nn;
+                    nn = nn0;
+                } else if let Some(cached) = saved.cached_model.clone() {
+                    xmod1 = cached.xmod1;
+                    ctl.cincnt.iturpr = cached.iturpr;
+                    x = cached.x;
+                    aa = cached.aa;
+                    rhs.data = cached.data;
+                    nn0 = cached.nn0;
+                    nn = cached.nn;
+                    rhs.perfac = cached.perfac;
+                } else {
+                    return Err(AdiplsError::Solver {
+                        routine: "adipls",
+                        message: "readml set no model before ifind < 0 reuse \
+                                  (adipls.c.d.f:1550-1577)"
+                            .to_string(),
                     });
+                }
+            }
+        }
+        if nwmod != 0 {
+            saved.frsrun = false;
+            nwmod = 1;
+            rhs.perfac = (PI / 30.0_f64)
+                * f_sqrt_mesa(powi_f90(rhs.data[1], 3) / (rhs.data[0] * cgrav));
+            sigout.reset_obs_state();
+        }
+
+        // Model modification and truncation (`adipls.c.d.f:1613-1655`).
+        let (nw1, nibc, fulmod, xtrnc1, ntrnct) = if nwmod == 1
+            || self.input.mod_ctrl.ifind == -2
+        {
+            if self.input.mod_ctrl.imdmod != 0 {
+                let mut args = ModmodArgs {
+                    x: &mut x,
+                    aa: &mut aa,
+                    data: &mut rhs.data,
+                    nn: &mut nn,
+                    ivarmd: IVARMD,
+                    iaa: IAA_ARG,
+                    imdmod: self.input.mod_ctrl.imdmod,
                 };
-                xmod1 = xm;
-                m
+                self.run_modmod(sigout, &mut args)?;
+                if nn > x.len() || nn > aa.nn() {
+                    return Err(AdiplsError::InvalidModel {
+                        message: format!(
+                            "modmod set nn={nn} exceeding allocated model \
+                             storage (x len={}, aa nn={})",
+                            x.len(),
+                            aa.nn()
+                        ),
+                    });
+                }
+                nn0 = nn;
             }
-        };
-        ctl.cincnt.iturpr = mod_out.iturpr;
-        let x = mod_out.x;
-        let aa = mod_out.aa;
-        rhs.data = mod_out.data;
-        let nn0 = mod_out.nn;
-
-        rhs.perfac = (PI / 30.0_f64)
-            * f_sqrt_mesa(powi_f90(rhs.data[1], 3) / (rhs.data[0] * cgrav));
-
-        // Model truncation (`adipls.c.d.f:1622-1651`).
-        let nn0_i32 = i32::try_from(nn0).map_err(|_| {
-            AdiplsError::ConversionOverflow {
-                field: "nn0",
-                value: f64::from(u32::try_from(nn0).unwrap_or(u32::MAX)),
-            }
-        })?;
-        let (nw1, nibc, fulmod, xtrnc1, nn, ntrnct) =
-            if self.input.mod_ctrl.xtrnct > 0.0_f64
+            let nn0_i32 = i32::try_from(nn0).map_err(|_| {
+                AdiplsError::ConversionOverflow {
+                    field: "nn0",
+                    value: f64::from(u32::try_from(nn0).unwrap_or(u32::MAX)),
+                }
+            })?;
+            let nn_i32 = i32::try_from(nn).map_err(|_| {
+                AdiplsError::ConversionOverflow {
+                    field: "nn",
+                    value: f64::from(u32::try_from(nn).unwrap_or(u32::MAX)),
+                }
+            })?;
+            let (nw1, nibc, fulmod, xtrnc1, nn_after, ntrnct) = if self
+                .input
+                .mod_ctrl
+                .xtrnct
+                > 0.0_f64
                 || self.input.mod_ctrl.ntrnsf >= 1
             {
+                if nn0 == 0 || nn == 0 {
+                    return Err(AdiplsError::InvalidModel {
+                        message: String::from(
+                            "adipls with nn=0 cannot truncate empty model \
+                                 (adipls.c.d.f:1622-1659, #1483)",
+                        ),
+                    });
+                }
                 let t = trnmod(
                     &x,
                     nn0_i32,
@@ -288,7 +377,7 @@ impl AdiplsSolver {
                     self.input.mod_ctrl.ntrnsf,
                     rhs.data[6],
                     ctl.cincnt.iriche,
-                    nn0_i32,
+                    nn_i32,
                 );
                 let idx = |field: &'static str, v: i32| {
                     usize::try_from(v).map_err(|_| {
@@ -306,11 +395,53 @@ impl AdiplsSolver {
                     idx("nn", t.nn)?,
                     t.ntrnct,
                 )
-            } else if x[0] == 0.0_f64 {
+            } else if nn0 > 0 && x[0] == 0.0_f64 {
                 (1_usize, 2_usize, true, 0.0_f64, nn0, 0)
             } else {
-                (1_usize, 1_usize, false, x[0], nn0, 0)
+                let Some(&x0) = x.first() else {
+                    return Err(AdiplsError::InvalidModel {
+                            message: "adipls with nn0=0 reads x(1) outside the model (adipls.c.d.f:1645, #1483)"
+                                .to_string(),
+                        });
+                };
+                (1_usize, 1_usize, false, x0, nn0, 0)
             };
+            nn = nn_after;
+            saved.nnp = nn;
+            saved.ntrncp = ntrnct;
+            saved.xtrnc1 = xtrnc1;
+            (nw1, nibc, fulmod, xtrnc1, ntrnct)
+        } else if let Some(cached) = saved.cached_model.as_ref() {
+            (
+                cached.nw1,
+                cached.nibc,
+                cached.fulmod,
+                cached.xtrnc1,
+                cached.ntrnct,
+            )
+        } else {
+            return Err(AdiplsError::Solver {
+                routine: "adipls",
+                message: "missing cached model truncation state".to_string(),
+            });
+        };
+        if matches!(src, ModelSource::File { .. }) {
+            saved.cached_model = Some(CachedModel {
+                x: x.clone(),
+                aa: aa.clone(),
+                data: rhs.data,
+                nn0,
+                nn,
+                iturpr: ctl.cincnt.iturpr,
+                nw1,
+                nibc,
+                fulmod,
+                xtrnc1,
+                ntrnct,
+                perfac: rhs.perfac,
+                xmod1,
+            });
+        }
         if nn == 0 {
             // `aa(2, nn)` and `aa(5, nn)` are read at nn = 0
             // (`adipls.c.d.f:1658-1659`), before any degree is chosen
@@ -392,7 +523,7 @@ impl AdiplsSolver {
             cnrkbc,
             setbcs: setbcs_saved,
             yyyyyy,
-            ctl: _,
+            ..
         } = saved;
         // `y` is `common/yyyyyy/` (`adipls.c.d.f:61`): zero at load, and every
         // value a mode leaves stays for later modes and calls (for example
@@ -856,11 +987,13 @@ impl AdiplsSolver {
 
         self.write_setlog(&status_log, ctl.cincnt.eps, ctl.cincnt.epssol)?;
         // `if(i_paramset.le.0) go to 6`, then label 85 at end of file
-        // (`:2013-2017`).
-        let ierr_param = src.label_6_again(&self.input.cntrd_raw)?;
-        self.label_90(sigout)?;
+        // (`:2013-2017`). Standalone looping handles `go to 6` and calls
+        // `label_90` once after exiting the parameter-set loop.
+        if !src.is_program() {
+            self.label_90(sigout)?;
+        }
         Ok(AdiplsCallResult {
-            ierr_param,
+            ierr_param: 0,
             nn,
             nw1,
             nibc,

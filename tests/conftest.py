@@ -43,13 +43,66 @@ _SKIPPED_NODEIDS: list[str] = []
 _ISSUE_LINK_RE = re.compile(r"#[1-9][0-9]*\b")
 _LINUX_MAPS_PATH: str = "/proc/self/maps"
 _JAX_CACHE_VMA_LIMIT: int = 24_000
+_WHEEL_TESTS_DIR: pathlib.Path = (
+    pathlib.Path(__file__).resolve().parent / "wheel"
+)
+_WHEEL_PATH_ENV: str = "SPYRES_WHEEL_PATH"
 
 
-def pytest_report_header(config: pytest.Config) -> str:
-    """Print the pinned upstream MESA reference in every pytest header."""
-    del config
+def _wheel_tests_explicitly_requested(config: pytest.Config) -> bool:
+    """Return whether the caller explicitly targeted ``tests/wheel``."""
+    raw_args: object = getattr(config.option, "file_or_dir", None)
+    if not isinstance(raw_args, (list, tuple)) or not raw_args:
+        return False
+    root = pathlib.Path(str(config.invocation_params.dir))
+    for raw in raw_args:
+        target = str(raw).split("::", 1)[0]
+        if not target:
+            continue
+        resolved = (root / target).resolve()
+        if resolved == _WHEEL_TESTS_DIR or resolved.is_relative_to(
+            _WHEEL_TESTS_DIR
+        ):
+            return True
+    return False
+
+
+def pytest_ignore_collect(
+    collection_path: pathlib.Path, config: pytest.Config
+) -> bool | None:
+    """Skip wheel smoke collection unless wheel path or target is explicit.
+
+    Plain ``pytest`` invocations without ``SPYRES_WHEEL_PATH`` would error
+    during collection inside ``tests/wheel/`` when ``_resolve_wheel_path()``
+    requires a built wheel artifact, while CI's ``wheel-smoke`` job sets
+    ``SPYRES_WHEEL_PATH`` and explicit ``pytest tests/wheel/...`` targets still
+    collect normally without emitting test-level skips.
+    """
+    resolved = collection_path.resolve()
+    is_wheel_path = resolved == _WHEEL_TESTS_DIR or resolved.is_relative_to(
+        _WHEEL_TESTS_DIR
+    )
+    if not is_wheel_path:
+        return None
+    if os.environ.get(_WHEEL_PATH_ENV, "").strip():
+        return None
+    if _wheel_tests_explicitly_requested(config):
+        return None
+    return True
+
+
+def pytest_report_header(config: pytest.Config) -> list[str]:
+    """Print pinned upstream reference and wheel collection notice in header."""
     ref = fetch.load_upstream_reference()
-    return f"spyres upstream reference: {ref.summary_line()}"
+    lines = [f"spyres upstream reference: {ref.summary_line()}"]
+    if not os.environ.get(
+        _WHEEL_PATH_ENV, ""
+    ).strip() and not _wheel_tests_explicitly_requested(config):
+        lines.append(
+            "spyres tests/wheel ignored during default collection "
+            "(set SPYRES_WHEEL_PATH or target tests/wheel explicitly)"
+        )
+    return lines
 
 
 def _vma_count_exceeds(limit: int) -> bool:

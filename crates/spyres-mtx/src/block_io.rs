@@ -256,7 +256,15 @@ where
     if values.len() != nnz {
         return Err(MtxError::ParseError("HB values count mismatch"));
     }
-    column_sparse_to_dense(nvar, nvar, blk, nnz, &colptr, &rowind, &values)
+    let ierr = column_sparse_to_dense(
+        nvar, nvar, blk, nnz, &colptr, &rowind, &values,
+    )?;
+    if ierr != 0 {
+        return Err(MtxError::InvalidParameter(
+            "HB column sparse row index exceeds block dimension",
+        ));
+    }
+    Ok(())
 }
 
 /// Serializes a block-tridiagonal system in upstream Harwell-Boeing text format

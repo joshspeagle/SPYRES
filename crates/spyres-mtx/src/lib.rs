@@ -89,11 +89,12 @@ pub use sparse::{
     dense_to_col_sparse, dense_to_col_sparse_with_diag,
     dense_to_col_with_diag_0_based, dense_to_row_0_based, dense_to_row_sparse,
     dense_to_row_sparse_with_diag, dense_to_row_with_diag_0_based,
-    dense_to_sparse_with_diag, row_sparse_0_based_to_dense,
-    row_sparse_to_dense,
+    dense_to_sparse_fortran, dense_to_sparse_with_diag,
+    row_sparse_0_based_to_dense, row_sparse_to_dense,
 };
 pub use sparse_band::{
-    band_to_col_sparse_with_diag, band_to_column_sparse, band_to_row_sparse,
+    band_to_col_sparse_with_diag, band_to_column_sparse,
+    band_to_column_sparse_fortran, band_to_row_sparse,
     band_to_row_sparse_with_diag, column_sparse_to_band,
     find_loc_in_column_0_based_fortran, find_loc_in_sparse,
     find_loc_in_sparse_fortran, row_sparse_to_band,

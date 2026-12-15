@@ -4,6 +4,19 @@ All notable changes to `SPYRES` (formerly `FlexMESA`) are documented in this fil
 
 ## [Unreleased]
 
+## [0.1.0]
+
+Initial public release targeting MESA release `26.4.1` (`c8c2026`, Zenodo `19722306`) parity in Safe Rust with a Python front end and CLI.
+
+### Added
+- **Safe Rust Physics & Evolution Workspace (`crates/spyres-*`)**: Implemented microphysics crates (`const`, `utils`, `crlibm-sys`, `math`, `autodiff`, `interp1d`, `interp2d`, `mtx`, `num`, `neu`, `turb`, `chem`, `ionization`, `colors`, `eos`, `kap`, `rates`, `atm`, `net`), evolution engines (`star`, `binary`, `astero`), and pulsation solvers (`spyres-gyre`, `spyres-adipls`).
+- **Hardware-Independent Strict Numerics**: Canonical `NumericsMode::Strict` backed by `crlibm 1.0beta4` (`CRMATH`) with deterministic floating-point evaluation alongside `fast` mode (`spyres.set_numerics_mode`).
+- **Python Front End & `spyres` CLI**: Built `spyres._rust` via `PyO3` and `maturin` with `spyres data {fetch,verify,status,clean-cache}`, `spyres trace`, `spyres diff {mod,history,artifacts,restart}`, and `spyres plot`.
+- **Checksummed Physics Bundles (`data-v1`)**: `SHA-256`-verified distribution of EOS, opacity, nuclear network, and color tables stored under `$SPYRES_DATA_DIR`, plus runtime derived spline caches under `$SPYRES_CACHE_DIR`.
+- **Multi-Platform Release Pipeline (`.github/workflows/release.yml`, `RELEASING.md`)**: Automated builds of `linux-x86_64` (`manylinux_2_28`), `linux-aarch64` (`manylinux_2_28`), and `macos-arm64` wheels (Python `3.12` and `3.13`), source distribution (`sdist`, with `crates/spyres-crlibm-sys` C sources and target config headers verified), cross-platform strict determinism comparison, TestPyPI smoke testing, PyPI Trusted Publishing, and checksummed GitHub Releases.
+
+## [Pre-Release History]
+
 ### Project Rename (`S0`)
 - Renamed the repository, all `30` Cargo crates (`crates/spyres-*`), the Python package (`src/spyres`, `spyres._rust`), CLI (`spyres`), `SPYRES_*` environment variables, and CI workflows from `FlexMESA` to `SPYRES` (*Stellar Physics in pYthon and Rust for Evolution Simulations*, `spyres`), while preserving MESA `26.4.1` reference artifacts, `data-v1` archives, `FM*` binary magic headers, and historical provenance records.
 

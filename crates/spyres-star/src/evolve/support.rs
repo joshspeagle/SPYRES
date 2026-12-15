@@ -202,7 +202,8 @@ pub(crate) fn next_cumulative_energy_error(
 /// while zeroing per-attempt energy accumulators
 /// (`do_step_part1` in `star/private/evolve.f90:430-453`).
 pub fn record_start_of_step_energy_integrals(model: &mut StarModel) {
-    let (e_int, _, _, _, _, e_tot) = eval_total_energy_integrals(model);
+    let (e_int, e_grav, e_kin, e_rot, e_turb, e_tot) =
+        eval_total_energy_integrals(model);
     // `total_internal_energy_old` for the new mesh (`evolve.f90:420-431`),
     // read by `set_energy_eqn_scal` (`star_utils.f90:3693`).
     model.aux.total_internal_energy_start = Some(e_int);
@@ -216,10 +217,9 @@ pub fn record_start_of_step_energy_integrals(model: &mut StarModel) {
     let sh = &mut model.aux.step_hist;
     sh.total_energy_old = e_tot;
     sh.surface_cell_specific_total_energy_old = surf_e;
-    if !sh.have_initial_energy_integrals {
-        sh.total_energy_initial = e_tot;
-        sh.have_initial_energy_integrals = true;
-    }
+    sh.record_initial_energy_integrals(
+        e_int, e_grav, e_kin, e_rot, e_turb, e_tot,
+    );
     sh.clear_adjust_mass_energy_fields();
     sh.work_outward_at_surface = 0.0;
     sh.work_inward_at_center = 0.0;

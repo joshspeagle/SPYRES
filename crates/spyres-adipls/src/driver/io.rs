@@ -2,18 +2,19 @@
 //! ADIPLS solver state construction, `ofiles` unit setup, and AMDL input
 //! loading (`adipls.c.d.f`, `readml`).
 
-use std::path::PathBuf;
-use std::sync::PoisonError;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
-use crate::adipls_ofiles::{UnitForm, UnitStatus};
-use crate::adipls_rdfrqr::FrqStream;
+use crate::adipls_ofiles::{pad280, UnitForm, UnitStatus};
+use crate::adipls_rdfrqr::{FrqRecord, FrqStream};
 use crate::error::AdiplsError;
-use crate::parser::AdiplsInput;
-use crate::print::{self, fi, fs};
+use crate::gensr_ode::{intgpt, strcompr};
+use crate::parser::{AdiplsInput, PrunedInputCursor};
+use crate::print::{self, fi, fr, fs};
 use crate::solve::signew;
-use crate::tap::{AdiStatusLogEntry, SigoutHandler};
+use crate::tap::{AdiStatusLogEntry, ModmodArgs, SigoutHandler};
 
-use super::{echo, AdiplsFiles, AdiplsSolver, ISTDPR_DEF};
+use super::{echo, AdiplsFiles, AdiplsSolver, ModelSource, ISTDPR_DEF};
 
 impl AdiplsSolver {
     /// [`signew`] for `itrsig = 1` and the scan steps, then record the
@@ -315,27 +316,261 @@ impl AdiplsSolver {
             .write_all(&writes)
     }
 
-    /// Label 90 (`adipls.c.d.f:2020-2042`): close the output units and
-    /// `istdpr`. `istdou` is not a unit of this instance (astero connects it
-    /// to its own `adipls.stdout`, `astero/private/adipls_support.f90:376-382`),
-    /// so `istdou /= istdpr` holds for every `istdpr` of the input.
+    /// Invoke caller `modmod` hook if registered on this solver or `sigout`
+    /// (`adipls.c.d.f:1615-1618`).
+    pub(super) fn run_modmod(
+        &self,
+        sigout: &mut impl SigoutHandler,
+        args: &mut ModmodArgs<'_>,
+    ) -> Result<(), AdiplsError> {
+        let mut guard = self
+            .modmod_hook
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(hook) = guard.as_mut() {
+            hook(args)
+        } else {
+            drop(guard);
+            sigout.modmod(args)
+        }
+    }
+
+    /// Open and preload trial-frequency dataset `itrds` when `|itrsig| >= 2`
+    /// (`adipls.c.d.f:28, 115, 1501-1504`).
+    pub(super) fn prepare_trial_stream(
+        &self,
+        src: &ModelSource<'_>,
+        itrsig: i32,
+    ) -> Result<(), AdiplsError> {
+        let itrsga = itrsig.abs();
+        let itr = itrsga / 2;
+        if itr > 3 {
+            return Err(AdiplsError::Solver {
+                routine: "adipls",
+                message: format!(
+                    "|itrsig| = {itrsga} yields itr = {itr} > 3, reading \
+                     ctrdsf({itr}) past ctrdsf(3) (adipls.c.d.f:28, 1502-1503, #169)"
+                ),
+            });
+        }
+        let ids_i32 = self.input.osc.itrds;
+        let ids = i64::from(ids_i32);
+        if !src.is_program() {
+            if self
+                .trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .streams
+                .contains_key(&ids)
+            {
+                return Ok(());
+            }
+            let in_cofile = self
+                .files
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .io
+                .cofile
+                .stfile(ids_i32)
+                .is_some();
+            if !in_cofile {
+                return Err(AdiplsError::UnsupportedControl {
+                    control: "itrsig",
+                    message: format!(
+                        "itrsig={itrsig} reads trial frequencies from unit {ids}, \
+                         which was not provided (AdiplsSolver::with_trial_stream)"
+                    ),
+                });
+            }
+        }
+        let form = if itr == 3 { "f" } else { "u" };
+        let (path, prev_ids) = {
+            let mut f =
+                self.files.lock().unwrap_or_else(PoisonError::into_inner);
+            let prev = f.itrdsp;
+            let mut cur = prev;
+            f.io.openfc(ids_i32, &mut cur, "o", form)?;
+            f.itrdsp = cur;
+            let p = f
+                .io
+                .units
+                .connected_path(ids_i32)
+                .map(Path::to_path_buf)
+                .ok_or_else(|| AdiplsError::Io {
+                path: None,
+                message: format!("trial unit {ids_i32} is not connected"),
+            })?;
+            (p, prev)
+        };
+        let need_load = prev_ids != ids_i32
+            || !self
+                .trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .streams
+                .contains_key(&ids);
+        if !need_load {
+            return Ok(());
+        }
+        let records = if itr == 3 {
+            let text = std::fs::read_to_string(&path).map_err(|e| {
+                AdiplsError::Io {
+                    path: Some(path.display().to_string()),
+                    message: e.to_string(),
+                }
+            })?;
+            text.lines()
+                .map(|l| FrqRecord::Text(l.to_owned()))
+                .collect()
+        } else {
+            let bytes = std::fs::read(&path).map_err(|e| AdiplsError::Io {
+                path: Some(path.display().to_string()),
+                message: e.to_string(),
+            })?;
+            parse_unformatted_frq_records(&bytes, itrsig < 0, &path)?
+        };
+        self.trial
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .streams
+            .insert(ids, FrqStream { records, pos: 0 });
+        Ok(())
+    }
+
+    /// `set_rotation` + `obsrot_file` input when `irotkr = 11` or `21`
+    /// (`adipls.c.d.f:1568-1572`, `set_rotation.c.d.f:1-72`).
+    pub(super) fn set_rotation_and_obsrot(
+        &self,
+        x: &[f64],
+        nn0: usize,
+        omgrtp: &mut Vec<f64>,
+        cursor: &Mutex<PrunedInputCursor<'_>>,
+    ) -> Result<(), AdiplsError> {
+        let enter_msg = "(/' Entering set_rotation')";
+        print::wfmt(print::istdou(), enter_msg, &[])?;
+        let pr = print::istdpr();
+        if pr > 0 && pr != print::istdou() {
+            print::wfmt(pr, enter_msg, &[])?;
+        }
+        let (xr, omegar) = {
+            let mut f =
+                self.files.lock().unwrap_or_else(PoisonError::into_inner);
+            if !f.init_rot {
+                let Some((_, raw_omega)) = cursor
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .next_line_raw()
+                else {
+                    return Err(AdiplsError::Parse {
+                        kind: "set_rotation",
+                        line: 0,
+                        message: "unexpected EOF reading omega_file name from \
+                                  standard input (set_rotation.c.d.f:41, #169)"
+                            .to_string(),
+                    });
+                };
+                if pr > 0 {
+                    print::wfmt(
+                        pr,
+                        "(/' Read rotation from ',a)",
+                        &[fs(&pad280(raw_omega))],
+                    )?;
+                }
+                let trimmed = raw_omega.trim();
+                let dir = f.io.units.dir().to_path_buf();
+                let omega_path = if Path::new(trimmed).is_absolute() {
+                    PathBuf::from(trimmed)
+                } else {
+                    dir.join(trimmed)
+                };
+                let text =
+                    std::fs::read_to_string(&omega_path).map_err(|e| {
+                        AdiplsError::Io {
+                            path: Some(omega_path.display().to_string()),
+                            message: e.to_string(),
+                        }
+                    })?;
+                let (pts_x, pts_o) =
+                    parse_omega_table(&text, self.setup.nnmax, &omega_path)?;
+                let nnr_i = i32::try_from(pts_x.len()).unwrap_or(i32::MAX);
+                if pr > 0 {
+                    print::wfmt(
+                        pr,
+                        "(/' Rotation rate read at ',i5,' points in s/r set_rotation'/)",
+                        &[fi(nnr_i)],
+                    )?;
+                }
+                f.rot_xr = pts_x;
+                f.rot_omegar = pts_o;
+                f.init_rot = true;
+            }
+            (f.rot_xr.clone(), f.rot_omegar.clone())
+        };
+        omgrtp.resize(nn0, 0.0_f64);
+        crate::adipls_misc::set_rotation(
+            x,
+            nn0,
+            &xr,
+            &omegar,
+            xr.len(),
+            omgrtp,
+        );
+        let exit_msg = "(/' Exiting set_rotation')";
+        print::wfmt(print::istdou(), exit_msg, &[])?;
+        if pr > 0 && pr != print::istdou() {
+            print::wfmt(pr, exit_msg, &[])?;
+        }
+        let mut f = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        if !f.init_obsrot {
+            let Some((_, raw_obs)) = cursor
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .next_line_raw()
+            else {
+                return Err(AdiplsError::Parse {
+                    kind: "adipls",
+                    line: 0,
+                    message: "unexpected EOF reading obsrot_file name from \
+                              standard input (adipls.c.d.f:1570, #169)"
+                        .to_string(),
+                });
+            };
+            raw_obs.clone_into(&mut f.obsrot_file);
+            f.init_obsrot = true;
+        }
+        Ok(())
+    }
+
+    /// Label 90 (`adipls.c.d.f:2020-2042`): close the output units, run
+    /// `dump_obs` when `init_obsrot = 1`, and close `istdpr`.
     pub(super) fn label_90(
         &self,
         sigout: &mut impl SigoutHandler,
     ) -> Result<(), AdiplsError> {
         self.write_unit_records(sigout)?;
-        let dsn = &self.input.dsn;
-        let mut f = self.files.lock().unwrap_or_else(PoisonError::into_inner);
-        f.io.units.close(dsn.idsgsm)?;
-        f.io.units.close(dsn.idsssm)?;
-        if f.idsefp > 0 {
-            f.io.units.close(dsn.idsefn)?;
-        }
-        if f.idsrkp > 0 {
-            f.io.units.close(dsn.idsrkr)?;
-        }
-        if f.idsgkp > 0 {
-            f.io.units.close(dsn.idsgkr)?;
+        let (init_obsrot, obsrot_file, dir) = {
+            let dsn = &self.input.dsn;
+            let mut f =
+                self.files.lock().unwrap_or_else(PoisonError::into_inner);
+            f.io.units.close(dsn.idsgsm)?;
+            f.io.units.close(dsn.idsssm)?;
+            if f.idsefp > 0 {
+                f.io.units.close(dsn.idsefn)?;
+            }
+            if f.idsrkp > 0 {
+                f.io.units.close(dsn.idsrkr)?;
+            }
+            if f.idsgkp > 0 {
+                f.io.units.close(dsn.idsgkr)?;
+            }
+            (
+                f.init_obsrot,
+                f.obsrot_file.clone(),
+                f.io.units.dir().to_path_buf(),
+            )
+        };
+        if init_obsrot {
+            Self::dump_obs_output(&obsrot_file, &dir, sigout.obs_state())?;
         }
         let (ou, pr) = (print::istdou(), print::istdpr());
         if pr > 0 && ou != pr {
@@ -350,10 +585,108 @@ impl AdiplsSolver {
             "(//' Exiting adipls'/' --------------------------------------------------')",
             &[],
         )?;
+        let mut f = self.files.lock().unwrap_or_else(PoisonError::into_inner);
         if pr != ISTDPR_DEF {
             f.io.units.close(pr)?;
         }
         f.io.units.sync()
+    }
+
+    /// `dump_obs(strcompr(obsrot_file))` (`adipls.c.d.f:2031`,
+    /// `dump_obs.c.d.f:1-93`).
+    fn dump_obs_output(
+        obsrot_file: &str,
+        dir: &Path,
+        obs_state: Option<&crate::postproc::ObsStState>,
+    ) -> Result<(), AdiplsError> {
+        let empty = obs_state.is_none_or(|s| s.records.is_empty());
+        if empty {
+            let fmt105 = "(//' ***** Error in s/r dump_obs. No data stored'/)";
+            let (ou, pr) = (print::istdou(), print::istdpr());
+            print::wfmt(ou, fmt105, &[])?;
+            if pr > 0 && pr != ou {
+                print::wfmt(pr, fmt105, &[])?;
+            }
+            return Ok(());
+        }
+        let obs = obs_state.expect("checked non-empty");
+        let compressed = strcompr(obsrot_file)?;
+        let out_path = if Path::new(&compressed).is_absolute() {
+            PathBuf::from(&compressed)
+        } else {
+            dir.join(&compressed)
+        };
+        let (res, writes) = print::with_print(
+            6,
+            6,
+            || -> Result<(), AdiplsError> {
+                let u = 99_i32;
+                print::wfmt(
+                    u,
+                    "('#  Dump contents of common/cobs_param/'/'#')",
+                    &[],
+                )?;
+                let icobs_st0 = obs.icobs_st % 10;
+                let icobs_st1 = obs.icobs_st / 10;
+                let label = if icobs_st0 == 1 {
+                    "Variational frequency"
+                } else if icobs_st0 == 4 {
+                    "Raw eigenfrequency"
+                } else if icobs_st0 == 5 {
+                    "Richardson extrapolation frequency"
+                } else {
+                    "Eigenfrequency (possibly corrected)"
+                };
+                print::wfmt(u, "('#  Frequency from: ',a/'#')", &[fs(label)])?;
+                let imax = if icobs_st1 == 0 {
+                    print::wfmt(
+                        u,
+                        "('# degree, order, frequency (microHz), inertia'/'#')",
+                        &[],
+                    )?;
+                    4_usize
+                } else if icobs_st1 > 1 {
+                    print::wfmt(
+                    u,
+                    "('# degree, order, frequency (microHz), inertia, ',' beta, splitting1 (microHz), splitting2 (microHz), ',' splitting3 (microHz) '/'#')",
+                    &[],
+                )?;
+                    8_usize
+                } else {
+                    print::wfmt(
+                    u,
+                    "('# degree, order, frequency (microHz), inertia, ',' beta, splitting (microHz)'/'#')",
+                    &[],
+                )?;
+                    6_usize
+                };
+                for rec in &obs.records {
+                    let arr = rec.as_array();
+                    let ll = intgpt(arr[0] + 0.5_f64);
+                    let nord = intgpt(arr[1] + 0.5_f64);
+                    let mut vals = vec![fi(ll), fi(nord)];
+                    for &v in &arr[2..imax] {
+                        vals.push(fr(v));
+                    }
+                    print::wfmt(
+                        u,
+                        "(2i5,f10.3,1pe13.5,0pf10.6,1pe13.5,1pe13.5,1pe13.5)",
+                        &vals,
+                    )?;
+                }
+                Ok(())
+            },
+        );
+        res?;
+        let mut text = Vec::new();
+        for w in writes {
+            text.extend_from_slice(&w.payload);
+            text.push(b'\n');
+        }
+        std::fs::write(&out_path, text).map_err(|e| AdiplsError::Io {
+            path: Some(out_path.display().to_string()),
+            message: e.to_string(),
+        })
     }
 
     /// Provide the trial-frequency summary file that upstream reads from
@@ -373,4 +706,138 @@ impl AdiplsSolver {
     pub const fn input(&self) -> &AdiplsInput {
         &self.input
     }
+}
+
+fn parse_unformatted_frq_records(
+    bytes: &[u8],
+    single_precision: bool,
+    path: &Path,
+) -> Result<Vec<FrqRecord>, AdiplsError> {
+    let mut records = Vec::new();
+    let mut off = 0_usize;
+    while off < bytes.len() {
+        let Some(head) = bytes.get(off..off + 4) else {
+            return Err(AdiplsError::Io {
+                path: Some(path.display().to_string()),
+                message: "truncated unformatted record header".to_string(),
+            });
+        };
+        let len =
+            u32::from_le_bytes(head.try_into().expect("4 bytes")) as usize;
+        off += 4;
+        let Some(payload) = bytes.get(off..off + len) else {
+            return Err(AdiplsError::Io {
+                path: Some(path.display().to_string()),
+                message: "truncated unformatted record payload".to_string(),
+            });
+        };
+        off += len;
+        let Some(tail) = bytes.get(off..off + 4) else {
+            return Err(AdiplsError::Io {
+                path: Some(path.display().to_string()),
+                message: "truncated unformatted record trailer".to_string(),
+            });
+        };
+        let tail_len =
+            u32::from_le_bytes(tail.try_into().expect("4 bytes")) as usize;
+        if tail_len != len {
+            return Err(AdiplsError::Io {
+                path: Some(path.display().to_string()),
+                message: format!(
+                    "mismatched unformatted record length {len} vs {tail_len}"
+                ),
+            });
+        }
+        off += 4;
+        if single_precision {
+            records.push(FrqRecord::Doubles(Vec::new()));
+        } else {
+            if !len.is_multiple_of(8) {
+                return Err(AdiplsError::Io {
+                    path: Some(path.display().to_string()),
+                    message: format!(
+                        "unformatted trial summary record byte length {len} \
+                         not divisible by 8"
+                    ),
+                });
+            }
+            let vals = payload
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|c| f64::from_le_bytes(*c))
+                .collect();
+            records.push(FrqRecord::Doubles(vals));
+        }
+    }
+    Ok(records)
+}
+
+fn parse_omega_table(
+    text: &str,
+    nnmax: usize,
+    path: &Path,
+) -> Result<(Vec<f64>, Vec<f64>), AdiplsError> {
+    let mut xr = Vec::new();
+    let mut omegar = Vec::new();
+    let mut lines = text.lines().enumerate().peekable();
+    // `skpcom(99)` (`adipls/adipack.c/gensr/skpcom.f:15-16`): skips initial
+    // `#` comment lines.
+    while let Some(&(_, line)) = lines.peek() {
+        if line.starts_with('#') {
+            lines.next();
+        } else {
+            break;
+        }
+    }
+    let mut tokens: Vec<(usize, f64)> = Vec::new();
+    for (idx, line) in lines {
+        for raw in line.split(|c: char| c == ',' || c.is_whitespace()) {
+            if raw.is_empty() {
+                continue;
+            }
+            let norm = raw.replace(['d', 'D'], "e");
+            let val = norm.parse::<f64>().map_err(|_| AdiplsError::Parse {
+                kind: "omega_file",
+                line: idx + 1,
+                message: format!(
+                    "invalid numeric token '{raw}' in '{}'",
+                    path.display()
+                ),
+            })?;
+            tokens.push((idx + 1, val));
+        }
+    }
+    if !tokens.len().is_multiple_of(2) {
+        let last_ln = tokens.last().map_or(0, |&(l, _)| l);
+        return Err(AdiplsError::Parse {
+            kind: "omega_file",
+            line: last_ln,
+            message: format!(
+                "odd number of numeric values in rotation file '{}'",
+                path.display()
+            ),
+        });
+    }
+    for pair in tokens.as_chunks::<2>().0 {
+        if xr.len() >= nnmax {
+            return Err(AdiplsError::InvalidModel {
+                message: format!(
+                    "set_rotation: omega_file exceeds nnmax={nnmax} \
+                     (set_rotation.c.d.f:26, 50, #169)"
+                ),
+            });
+        }
+        xr.push(pair[0].1);
+        omegar.push(pair[1].1);
+    }
+    if xr.is_empty() {
+        return Err(AdiplsError::InvalidModel {
+            message: format!(
+                "set_rotation: omega_file '{}' contains zero points",
+                path.display()
+            ),
+        });
+    }
+    Ok((xr, omegar))
 }

@@ -12,6 +12,7 @@ use crate::crmath;
 use crate::fcomplex::Cplx;
 
 const ONE: Cplx = Cplx::new(1.0, 0.0);
+const ZERO: Cplx = Cplx::new(0.0, 0.0);
 
 /// `ILAENV(1, 'ZGETRF', ...)` (`SRC/ilaenv.f:280-286`).
 const NB_ZGETRF: usize = 64;
@@ -134,13 +135,13 @@ pub fn zgetrf2(
 
 /// `ZGETRF` (`SRC/zgetrf.f`): LU factorisation of the `m x n` complex `A`
 /// (leading dimension `lda`); unblocked (`ZGETRF2`) when
-/// `NB = 64 >= min(m, n)`. Returns `INFO`.
+/// `NB = 64 >= min(m, n)`, and blocked (`zgetrf.f:174-216`) for
+/// `min(m, n) > 64`. Returns `INFO`.
 ///
 /// # Errors
 ///
-/// [`LapackError::IllegalArgument`] for `lda < max(1, m)`;
-/// [`LapackError::UnportedPath`] for the blocked path (`min(m, n) > 64`,
-/// lines 174-216).
+/// [`LapackError::IllegalArgument`] for `lda < max(1, m)`; propagates BLAS
+/// errors (none for valid sizes).
 pub fn zgetrf(
     m: usize,
     n: usize,
@@ -158,11 +159,89 @@ pub fn zgetrf(
         return Ok(0);
     }
     if NB_ZGETRF <= 1 || NB_ZGETRF >= m.min(n) {
-        zgetrf2(m, n, a, lda, ipiv)
-    } else {
-        Err(LapackError::UnportedPath {
-            routine: "ZGETRF",
-            lines: "174-216",
-        })
+        return zgetrf2(m, n, a, lda, ipiv);
     }
+    // Blocked code (SRC/zgetrf.f:174-216).
+    let mut info = 0;
+    let mn = m.min(n);
+    let mut j = 1;
+    while j <= mn {
+        let jb = (mn - j + 1).min(NB_ZGETRF);
+        // zgetrf.f:180: ZGETRF2( M-J+1, JB, A( J, J ), LDA, IPIV( J ), IINFO )
+        let iinfo = zgetrf2(
+            m - j + 1,
+            jb,
+            &mut a[ix(j, j, lda)..],
+            lda,
+            &mut ipiv[j - 1..],
+        )?;
+        // zgetrf.f:184-188
+        if info == 0 && iinfo > 0 {
+            info = iinfo + j - 1;
+        }
+        for i in j..=m.min(j + jb - 1) {
+            ipiv[i - 1] += j - 1;
+        }
+        // zgetrf.f:192: interchanges on columns 1:J-1.
+        zlaswp(j - 1, a, lda, j, j + jb - 1, ipiv, 1);
+        if j + jb <= n {
+            // zgetrf.f:198-199: interchanges on columns J+JB:N.
+            let off = ix(1, j + jb, lda);
+            zlaswp(n - j - jb + 1, &mut a[off..], lda, j, j + jb - 1, ipiv, 1);
+            // zgetrf.f:203-204: block row of U. A(J,J) (unit lower jb x jb) is
+            // read-only and lies in columns J..J+JB-1, apart from columns
+            // J+JB..N; passed as a copy to satisfy borrowing.
+            let l11 = submatrix(a, ix(j, j, lda), lda, jb, jb);
+            ztrsm(
+                b'L',
+                b'L',
+                b'N',
+                b'U',
+                jb,
+                n - j - jb + 1,
+                ONE,
+                &l11,
+                jb,
+                &mut a[ix(j, j + jb, lda)..],
+                lda,
+            )?;
+            if j + jb <= m {
+                // zgetrf.f:210-213: trailing update; read-only A(J+JB,J) and
+                // A(J,J+JB) are passed as copies to satisfy borrowing.
+                let mrow = m - j - jb + 1;
+                let ncol = n - j - jb + 1;
+                let a21 = submatrix(a, ix(j + jb, j, lda), lda, mrow, jb);
+                let a12 = submatrix(a, ix(j, j + jb, lda), lda, jb, ncol);
+                zgemm(
+                    b'N',
+                    b'N',
+                    mrow,
+                    ncol,
+                    jb,
+                    -ONE,
+                    &a21,
+                    mrow,
+                    &a12,
+                    jb,
+                    ONE,
+                    &mut a[ix(j + jb, j + jb, lda)..],
+                    lda,
+                )?;
+            }
+        }
+        j += NB_ZGETRF;
+    }
+    Ok(info)
+}
+
+/// Copies the `m`-by-`n` block starting at `a[base]` (leading dimension `ld`)
+/// into a dense column-major buffer with leading dimension `m`.
+fn submatrix(a: &[Cplx], base: usize, ld: usize, m: usize, n: usize) -> Vec<Cplx> {
+    let mut out = vec![ZERO; m * n];
+    for c in 0..n {
+        for r in 0..m {
+            out[r + c * m] = a[base + r + c * ld];
+        }
+    }
+    out
 }

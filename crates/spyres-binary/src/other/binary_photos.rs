@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Unwired verbatim port of `binary/other/mod_other_binary_photos.f90`.
+//! Default hooks for binary photo I/O (`binary/other/mod_other_binary_photos.f90`).
 
 use std::io::{Read, Write};
 

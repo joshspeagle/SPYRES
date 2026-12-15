@@ -79,7 +79,7 @@ pub use adipls_nrkm::{
     NrkmState,
 };
 pub use adipls_rdfrqr::{
-    rdfrqr, FrqRecord, FrqStream, RdfrqrOutput, RdfrqrState,
+    rdfrqr, rdfrqr_with_prev, FrqRecord, FrqStream, RdfrqrOutput, RdfrqrState,
 };
 pub use adipls_readml::{
     readml, AmdlRecord, AmdlStream, ReadmlArgs, ReadmlOutput, ReadmlState,
@@ -153,7 +153,7 @@ pub use solve::{
     SigsolState,
 };
 pub use tap::{
-    AdiStatusLogEntry, AdiplsTapEvent, AdiplsTapObserver, NoopSigoutHandler,
-    NoopTapObserver, SignwPgState, SigoutArgs, SigoutHandler, SolverContext,
-    TapRecorder,
+    AdiStatusLogEntry, AdiplsTapEvent, AdiplsTapObserver, ModmodArgs,
+    NoopSigoutHandler, NoopTapObserver, SignwPgState, SigoutArgs,
+    SigoutHandler, SolverContext, TapRecorder,
 };

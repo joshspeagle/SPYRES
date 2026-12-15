@@ -23,8 +23,9 @@ pub enum BinaryExtrasAction {
     Error(String),
 }
 
-/// Trait equivalent of upstream MESA's `run_binary_extras.f90` step hooks and
-/// binary-coupled `other_wind` prescription (`star/private/winds.f90`).
+/// Trait equivalent of upstream MESA's `run_binary_extras.f90` step,
+/// photo I/O (`other_binary_photo_read` / `other_binary_photo_write`), and
+/// binary-coupled physics hooks (such as `other_wind` in `star/private/winds.f90`).
 pub trait BinaryExtras {
     /// Invoked once before the coupled evolutionary loop begins
     /// (`extras_binary_startup` in `run_binary_support.f90:345`).
@@ -436,6 +437,60 @@ pub trait BinaryExtras {
     ) -> Result<f64, StarError> {
         crate::other::tidal_deformation_switch_function::null_other_tidal_deformation_switch_function(
             id, k, omega_in,
+        )
+    }
+
+    /// Custom extra binary photo records written by `other_binary_photo_write`
+    /// (`binary/private/binary_photos.f90:157`). The default delegates to
+    /// [`crate::other::binary_photos::default_other_binary_photo_write`]
+    /// (`binary/other/mod_other_binary_photos.f90:33-37`), writing no records.
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if encoding extra photo records fails.
+    fn other_binary_photo_write(
+        &self,
+        _bin: &BinarySystem,
+    ) -> Result<Vec<Vec<u8>>, StarError> {
+        let mut buf = Vec::new();
+        crate::other::binary_photos::default_other_binary_photo_write(
+            1, &mut buf,
+        )?;
+        Ok(if buf.is_empty() {
+            Vec::new()
+        } else {
+            vec![buf]
+        })
+    }
+
+    /// Consumes custom extra binary photo records written by
+    /// `other_binary_photo_write` during restart (`other_binary_photo_read`,
+    /// `binary/private/binary_photos.f90:305`).
+    ///
+    /// When `records` is empty, delegates to
+    /// [`crate::other::binary_photos::default_other_binary_photo_read`]
+    /// (`binary/other/mod_other_binary_photos.f90:40-46`). Fails loudly with
+    /// [`StarError::InvalidInput`] when `records` is non-empty and the hook
+    /// has no handler (upstream's default hook ignores trailing unread records;
+    /// `SPYRES` refuses unhandled records explicitly per `#147`).
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if `records` is non-empty without a custom handler
+    /// or if reading extra photo records fails.
+    fn other_binary_photo_read(
+        &mut self,
+        _bin: &mut BinarySystem,
+        records: &[Vec<u8>],
+    ) -> Result<(), StarError> {
+        if !records.is_empty() {
+            return Err(StarError::InvalidInput(String::from(
+                "binary photo holds other_binary_photo_write records and \
+                 SPYRES has no other_binary_photo_read handler \
+                 (binary/private/binary_photos.f90:305)",
+            )));
+        }
+        let mut empty: &[u8] = &[];
+        crate::other::binary_photos::default_other_binary_photo_read(
+            1, &mut empty,
         )
     }
 }
