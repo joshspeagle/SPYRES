@@ -97,21 +97,25 @@ fn do_mass_function(model: &StarModel, species: &str, weight: f64) -> bool {
 /// Counts active mesh spacing functions (`num_mesh_functions` in
 /// `star/private/mesh_functions.f90:65-91`) using `mw` mesh weights.
 ///
+/// When `use_other_mesh_functions` is enabled without a hook, runs upstream's
+/// default `null_how_many_other_mesh_fcns` (`n = 0`, installed at
+/// `star/private/init.f90:643`, `star/other/other_mesh_functions.f90:36-41`).
+///
 /// # Errors
-/// Returns [`StarError`] if `use_other_mesh_functions` is enabled without a
-/// registered [`OtherMeshFunctionsHook`] or if the hook returns an error.
+/// Returns [`StarError`] if a registered [`OtherMeshFunctionsHook`] returns an
+/// error.
 pub fn num_mesh_functions_with_controls(
     model: &StarModel,
     mw: &MixWindControls,
 ) -> Result<usize, StarError> {
     let mut count = 0_usize;
     if mw.use_other_mesh_functions {
-        let Some(ref hook) = model.aux.other_mesh_functions else {
-            return Err(StarError::InvalidInput(String::from(
-                "use_other_mesh_functions = .true. requires an other_mesh_functions hook",
-            )));
-        };
-        count += hook.0.eval_other_mesh_functions(model)?.len();
+        // Upstream `star/private/init.f90:643` installs
+        // `null_how_many_other_mesh_fcns` (`n = 0`,
+        // `star/other/other_mesh_functions.f90:36-41`, #859).
+        if let Some(ref hook) = model.aux.other_mesh_functions {
+            count += hook.0.eval_other_mesh_functions(model)?.len();
+        }
     }
     if mw.convective_bdy_weight > 0.0 {
         count += 1;
@@ -259,29 +263,31 @@ pub(crate) fn set_mesh_function_data_with_controls_and_xa(
 
     let mut i_other = 0_usize;
     if mw.use_other_mesh_functions {
-        let Some(ref hook) = model.aux.other_mesh_functions else {
-            return Err(StarError::InvalidInput(String::from(
-                "use_other_mesh_functions = .true. requires an other_mesh_functions hook",
-            )));
-        };
-        let other_cols = hook.0.eval_other_mesh_functions(model)?;
-        i_other = other_cols.len();
-        if i_other > nfcns {
-            return Err(StarError::InvalidInput(format!(
-                "other_mesh_functions returned {i_other} columns, exceeding nfcns={nfcns}"
-            )));
-        }
-        for (idx, col) in other_cols.into_iter().enumerate() {
-            if col.vals.len() != nz {
+        // Upstream `star/private/init.f90:644` installs
+        // `null_other_mesh_fcn_data` (no-op, `0` columns,
+        // `star/other/other_mesh_functions.f90:44-53`, #859).
+        if let Some(ref hook) = model.aux.other_mesh_functions {
+            let other_cols = hook.0.eval_other_mesh_functions(model)?;
+            i_other = other_cols.len();
+            if i_other > nfcns {
                 return Err(StarError::InvalidInput(format!(
-                    "other_mesh_functions column '{}' has len {}, expected nz={nz}",
-                    col.name,
-                    col.vals.len()
+                    "other_mesh_functions returned {i_other} columns, \
+                     exceeding nfcns={nfcns}"
                 )));
             }
-            names.push(col.name);
-            is_xa[idx] = col.is_xa_function;
-            vals[idx * nz..(idx + 1) * nz].copy_from_slice(&col.vals);
+            for (idx, col) in other_cols.into_iter().enumerate() {
+                if col.vals.len() != nz {
+                    return Err(StarError::InvalidInput(format!(
+                        "other_mesh_functions column '{}' has len {}, \
+                         expected nz={nz}",
+                        col.name,
+                        col.vals.len()
+                    )));
+                }
+                names.push(col.name);
+                is_xa[idx] = col.is_xa_function;
+                vals[idx * nz..(idx + 1) * nz].copy_from_slice(&col.vals);
+            }
         }
     }
 

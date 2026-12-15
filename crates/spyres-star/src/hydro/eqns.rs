@@ -368,6 +368,10 @@ pub fn do1_density_eqn(
 /// builds them (`star/private/hydro_eqns.f90:817-999`).
 #[derive(Debug, Clone, Copy)]
 pub struct SurfBcAd {
+    /// `P_surf = exp(lnP_surf)`.
+    pub p_surf: f64,
+    /// `T_surf = exp(lnT_surf)`.
+    pub t_surf: f64,
     /// `P_bc_ad`.
     pub p_bc: StarAdOrder1,
     /// `lnP_bc_ad`.
@@ -493,6 +497,8 @@ pub fn get_pt_bc_ad(model: &StarModel) -> SurfBcAd {
         dlnt_bc_dl,
     );
     SurfBcAd {
+        p_surf,
+        t_surf,
         p_bc: p_bc_ad,
         ln_p_bc: ln_p_bc_ad,
         t_bc: t_bc_ad,
@@ -654,6 +660,10 @@ pub fn do_surf_bc_eqns(
         !(model.controls.rsp2_flag || model.controls.use_rsp_l_eqn_outer_bc);
 
     let bc = get_pt_bc_ad(model);
+    // `star/private/hydro_eqns.f90:854-855`: record `s% P_surf` and
+    // `s% T_surf` from the evaluated boundary (`#1848`).
+    model.p_surf = bc.p_surf;
+    model.t_surf = bc.t_surf;
     // `star/private/hydro_eqns.f90:870-887`.
     if is_bad(bc.p_bc.val) {
         return Err(StarError::MicrophysicsError(format!(

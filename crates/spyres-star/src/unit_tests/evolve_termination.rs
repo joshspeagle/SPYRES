@@ -61,6 +61,7 @@ fn make_solar_test_model() -> StarModel {
         model.xh_mass[k] = 0.7;
         model.yhe_mass[k] = 0.3;
     }
+    model.t_surf = model.t[0];
     model.ln_t_surf_ad.val = model.ln_t[0];
     crate::io::report::do_report_summaries(&mut model)
         .expect("do_report_summaries");

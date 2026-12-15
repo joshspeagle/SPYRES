@@ -141,6 +141,7 @@ fn test_e2e_0_inlist_bundle_net_change_termination_and_photo_restart_parity() {
    initial_mass = 1.0
    initial_z = 0.02
    mesh_delta_coeff = 0.0
+   okay_to_remesh = .false.
 / ! end of controls namelist
 ",
     )

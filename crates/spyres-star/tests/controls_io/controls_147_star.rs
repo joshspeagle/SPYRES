@@ -156,22 +156,35 @@ fn test_147_mesh_hooks_parsing_extras_installation_and_failures() {
     let base_model = default_zams();
     let n_base =
         num_mesh_functions(&base_model).expect("base mesh function count");
+    let mut base_check = base_model;
+    base_check
+        .controls
+        .mix_wind
+        .use_other_mesh_delta_coeff_factor = false;
+    let dg_base = set_delta_gval_max_with_controls(
+        &base_check,
+        &base_check.controls.mix_wind,
+        &base_check.xa,
+    )
+    .expect("base delta_gval_max");
 
     let mut no_hook =
         load_zams_model(bundle.controls.clone(), bundle.job.clone())
             .expect("zams");
-    assert!(matches!(
-        num_mesh_functions(&no_hook),
-        Err(StarError::InvalidInput(_))
-    ));
-    assert!(matches!(
-        set_delta_gval_max_with_controls(
-            &no_hook,
-            &no_hook.controls.mix_wind,
-            &no_hook.xa,
-        ),
-        Err(StarError::InvalidInput(_))
-    ));
+    assert_eq!(
+        num_mesh_functions(&no_hook).expect("default mesh function count"),
+        n_base
+    );
+    let dg_no_hook = set_delta_gval_max_with_controls(
+        &no_hook,
+        &no_hook.controls.mix_wind,
+        &no_hook.xa,
+    )
+    .expect("default delta_gval_max");
+    assert_eq!(dg_no_hook.len(), dg_base.len());
+    for (got, want) in dg_no_hook.iter().zip(&dg_base) {
+        assert_eq!(got.to_bits(), want.to_bits());
+    }
 
     let extras = TestMeshExtras(0.5);
     install_star_aux_hooks(&extras, &mut no_hook);
@@ -194,17 +207,6 @@ fn test_147_mesh_hooks_parsing_extras_installation_and_failures() {
         &no_hook.xa,
     )
     .expect("delta_gval_max with factor hook");
-    let mut base_check = base_model;
-    base_check
-        .controls
-        .mix_wind
-        .use_other_mesh_delta_coeff_factor = false;
-    let dg_base = set_delta_gval_max_with_controls(
-        &base_check,
-        &base_check.controls.mix_wind,
-        &base_check.xa,
-    )
-    .expect("base delta_gval_max");
     assert!((dg[0] - 0.5 * dg_base[0]).abs() < 1.0e-12);
 
     let photo = write_photo_bytes(&no_hook);
