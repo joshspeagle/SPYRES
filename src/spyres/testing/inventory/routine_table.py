@@ -8,9 +8,15 @@ modules together. Every routine is at exactly one of four levels:
 
 * ``full``: the file's ``routine_map`` names it, the mapped target passes the
   ``routine_map`` gate (the key is an inventory routine and every symbol is a
-  function item), and it is not listed in ``routine_map_partial``;
-* ``partial``: mapped as above and listed in the file's
-  ``routine_map_partial`` (the Rust counterpart implements only part of it);
+  function item), and it is neither listed in ``routine_map_partial`` nor
+  demoted by the unported-branch ledger
+  (``unported_branches_declarations.toml``,
+  ``manifest_policy = "must_mark_partial"`` via ``manifest_routines``,
+  ``#1736``);
+* ``partial``: mapped as above and either listed in the file's
+  ``routine_map_partial`` (the Rust counterpart implements only part of it) or
+  demoted via ``manifest_routines`` in ``unported_branches_declarations.toml``
+  (``#1736``);
 * ``na``: declared not applicable to a Rust port in ``port_status_na.toml``
   (see ``routine_na``). It is never counted as mapped and stays in every
   denominator; fractions are given both with and without those lines;
@@ -64,6 +70,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import tomllib
 from typing import Any
 
 from spyres.testing.inventory import (
@@ -81,6 +88,10 @@ from spyres.testing.inventory import (
 
 MD_RELPATH = "notes/audit/routine_table.md"
 JSON_RELPATH = "notes/audit/routine_table.json"
+UNPORTED_BRANCHES_RELPATH = "benchmarks/dashboard/unported_branches.toml"
+_UNPORTED_DEMOTE_CLASSIFICATIONS = frozenset(
+    {"unported_branch", "declared_unsupported", "deferred_scope"}
+)
 GENERATOR = "scripts/dashboard/build_routine_table.py"
 BACKLOG_MARKDOWN_ROWS = 40
 ATTRIBUTED_MARKDOWN_ROWS = 40
@@ -243,6 +254,48 @@ def exact_references(
     return out
 
 
+def load_unported_branch_routines(
+    repo_root: pathlib.Path,
+) -> set[tuple[str, str]]:
+    """Load ``(upstream_path, routine_key)`` pairs from unported branches.
+
+    Reads ``benchmarks/dashboard/unported_branches.toml`` directly via
+    ``tomllib`` (avoiding circular imports with ``unported_branches``) and
+    returns every routine attached to an issue-required refusing-branch entry.
+    Returns an empty set when the ledger file does not exist.
+
+    Args:
+        repo_root: Repository root containing ``benchmarks/dashboard/``.
+
+    Returns:
+        Set of ``(upstream_path, routine_key)`` pairs to demote to partial.
+    """
+    path = repo_root / UNPORTED_BRANCHES_RELPATH
+    if not path.is_file():
+        return set()
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    branches = raw.get("branches", [])
+    if not isinstance(branches, list):
+        return set()
+    routines: set[tuple[str, str]] = set()
+    for branch in branches:
+        if not isinstance(branch, dict):
+            continue
+        classification = str(branch.get("classification", "")).strip()
+        if classification not in _UNPORTED_DEMOTE_CLASSIFICATIONS:
+            continue
+        raw_routines = branch.get("manifest_routines", [])
+        if not isinstance(raw_routines, list):
+            continue
+        for item in raw_routines:
+            up, sep, rk = str(item).strip().partition("::")
+            up_clean = up.strip()
+            rk_clean = rk.strip()
+            if sep and up_clean and rk_clean:
+                routines.add((up_clean, rk_clean))
+    return routines
+
+
 def build_table(
     manifest: port_manifest.PortManifest,
     inventory: dict[str, Any],
@@ -253,6 +306,7 @@ def build_table(
     na_entries: list[routine_na.NotApplicable] | None = None,
     reach_demoted: dict[str, str] | None = None,
     case_reached: tuple[str, dict[str, int], int] | None = None,
+    unported_routines: set[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Derive the per-file, per-module, and engine routine table.
 
@@ -297,6 +351,8 @@ def build_table(
         gaps = routine_backlog.load_gap_cases(repo_root)
     if na_entries is None:
         na_entries = routine_na.load_na(repo_root / routine_na.NA_RELPATH)
+    if unported_routines is None:
+        unported_routines = load_unported_branch_routines(repo_root)
     files: list[dict[str, Any]] = []
     backlog: list[dict[str, Any]] = []
     for entry in manifest.entries:
@@ -314,7 +370,12 @@ def build_table(
             na_entries, entry.upstream_path, routines
         )
         mapped_ids = _credited(usable, routines) - na_ids
-        partial_ids = _credited(list(entry.routine_map_partial), routines)
+        unported_keys = [
+            k for k in usable if (entry.upstream_path, k) in unported_routines
+        ]
+        partial_ids = _credited(
+            list(entry.routine_map_partial) + unported_keys, routines
+        )
         partial_ids &= mapped_ids
         full_ids = mapped_ids - partial_ids
         exact_keys = [
@@ -634,11 +695,14 @@ def render_markdown(table: dict[str, Any]) -> str:
         "any routine equal the file's line count.",
         "",
         "* `full`: the `routine_map` names the routine, the target passes "
-        "the `routine_map` gate, and the routine is not listed in "
-        "`routine_map_partial`.",
-        "* `partial`: mapped as above and listed in the file's "
-        "`routine_map_partial`, because the Rust counterpart implements only "
-        "part of the upstream routine.",
+        "the `routine_map` gate, and the routine is neither listed in "
+        "`routine_map_partial` nor demoted by the unported-branch ledger "
+        "(`unported_branches_declarations.toml` `manifest_routines`, `#1736`).",
+        "* `partial`: mapped as above and either listed in the file's "
+        "`routine_map_partial` or demoted via `manifest_routines` in "
+        "`benchmarks/dashboard/unported_branches_declarations.toml` (`#1736`), "
+        "because the Rust counterpart implements only part of the upstream "
+        "routine.",
         "* `deferred_scope`: deferred post-`v0.1.0` target module scope "
         "(`stella`, `#172`); counted separately as in-scope deferred work, "
         "never `N/A` and never `unmapped`.",
@@ -811,7 +875,8 @@ def render_markdown(table: dict[str, Any]) -> str:
         "* `full`: every applicable routine (not declared N/A) is mapped in "
         "full;",
         "* `partial`: some applicable routine is mapped in full or in part, "
-        "and some is not mapped in full;",
+        "and some applicable routine is unmapped or marked `partial` (either "
+        "via `routine_map_partial` or ledger demotion under `#1736`);",
         "* `absent`: no applicable routine is mapped;",
         "* `na`: every routine is declared not applicable;",
         "* `no_routines`: the inventory finds no routine in the file "

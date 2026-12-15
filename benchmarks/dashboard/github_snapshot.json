@@ -101,63 +101,63 @@
     },
     {
       "phase": "Phase C",
-      "open": 16,
-      "closed": 21,
+      "open": 4,
+      "closed": 33,
       "issues": [
         {
           "number": 152,
           "title": "[Audit C1] Newton iteration control and retry semantics (`star_solver.f90`, `evolve.f90`)",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 153,
           "title": "[Audit C2] Mesh planner (`mesh_plan.f90`, `mesh_functions.f90`, `adjust_mesh*.f90`)",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 154,
           "title": "[Audit C3] Relaxation machinery and initial-model construction (`relax.f90`, `create_initial_model.f90`, `init_model.f90`)",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 155,
           "title": "[Audit C4] Convective boundaries and mixing: predictive mixing, premixing, overshoot, composition-gradient smoothing",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 156,
           "title": "[Audit C5] Element diffusion and phase separation",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 157,
           "title": "[Audit C6] Time-dependent convection state handling and turbulence wiring",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 158,
           "title": "[Audit C7] Rotation, angular momentum transport and rotational mixing",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 159,
           "title": "[Audit C8] Winds, mass change and stop conditions",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 160,
           "title": "[Audit C9] Binary step structure, orbital integrator and implicit mass transfer",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 161,
           "title": "[Audit C10] Microphysics control coverage and gaps (EOS, opacity, nets and rates, atmospheres, neutrinos)",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 162,
           "title": "[Audit C11] Pulsation, asteroseismology and optimizers",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 164,
@@ -197,7 +197,7 @@
         {
           "number": 365,
           "title": "[Parity] Level-2 module-hex probe wiring for interp_1d, interp_2d, mtx and num",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 372,
@@ -293,18 +293,18 @@
     },
     {
       "phase": "Phase D",
-      "open": 3,
-      "closed": 0,
+      "open": 1,
+      "closed": 2,
       "issues": [
         {
           "number": 170,
           "title": "[Audit D1] Port GYRE (pulsation code bundled with MESA)",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 171,
           "title": "[Audit D2] Port ADIPLS (adiabatic pulsation code bundled with MESA)",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 172,
@@ -315,13 +315,13 @@
     },
     {
       "phase": "Phase E",
-      "open": 1,
-      "closed": 1,
+      "open": 0,
+      "closed": 2,
       "issues": [
         {
           "number": 173,
           "title": "[Audit E1] Plotting as we go: a pgstar and pgbinary replacement built on history and profile output",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 174,
@@ -332,7 +332,7 @@
     },
     {
       "phase": "Deferred scope",
-      "open": 13,
+      "open": 17,
       "closed": 0,
       "issues": [
         {
@@ -399,25 +399,50 @@
           "number": 721,
           "title": "[Parity] 20 Python mirrors differ from Rust only in floating-point operation order (P1.5 triage tracking)",
           "state": "open"
+        },
+        {
+          "number": 1241,
+          "title": "[Parity] kap: pack_log_kap_i16 i16 quantization rejects non-finite or out-of-range raw log_kap values before Check_Interpolation_Data",
+          "state": "open"
+        },
+        {
+          "number": 1411,
+          "title": "mtx: align strict f64::max operand-order parity with MESA 26.4.1 maxsd",
+          "state": "open"
+        },
+        {
+          "number": 1412,
+          "title": "mtx: remove invented zero-pivot / zero-preconditioner SingularMatrix guards",
+          "state": "open"
+        },
+        {
+          "number": 1415,
+          "title": "rates: emit fixed cross-architecture NaN bit constants on oracle-checked paths",
+          "state": "open"
         }
       ]
     }
   ],
   "open_pull_requests": [
     {
-      "number": 1738,
-      "title": "Harness: register mesa-artifacts-v1 bundle and enforce artifact gate (#1735)",
+      "number": 1793,
+      "title": "refactor(crates): split oversized adipls, gyre, kap, mtx, num, and astero modules",
       "draft": false
     },
     {
-      "number": 1740,
-      "title": "fix(rsp,star): MESA 26.4.1 artifact parity across rsp cases (#1727)",
+      "number": 1795,
+      "title": "fix(star): supply zero on the mesh_adjust.f90:2102 read (first allocation + its never-written tail on the next reused remesh) (#796)",
       "draft": false
     },
     {
-      "number": 1741,
-      "title": "fix(astero,star): MESA 26.4.1 declared artifact parity across astero cases (#1726)",
+      "number": 1797,
+      "title": "feat(audit): add unported-branch inventory and CI gate (#1736)",
       "draft": false
+    },
+    {
+      "number": 1805,
+      "title": "data(harness): rebaseline artifact gate to mesa-artifacts-v2 (#1024, #1742)",
+      "draft": true
     }
   ],
   "deferred_169": [
@@ -1238,14 +1263,6 @@
       "needs_confirmation": false
     },
     {
-      "number": 796,
-      "title": "[Deferred bug] star: adjust1_omega reads the recycled other_star_info omega array (and fresh memory at the first remesh) in the tidal i_rot blend",
-      "state": "open",
-      "kind": "upstream-bug",
-      "parity_pending": false,
-      "needs_confirmation": false
-    },
-    {
       "number": 810,
       "title": "[Deferred bug] make_co_wd extras: extras_finish_step reads an unset bottom_mass when no cell has X above he_core_boundary_h1_fraction",
       "state": "open",
@@ -1854,8 +1871,40 @@
       "needs_confirmation": false
     },
     {
+      "number": 1311,
+      "title": "[Deferred bug] compute_gamma_grid reads gamma_k(1:2,:) uninitialized before log10",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1312,
+      "title": "[Deferred bug] call_compute_grad_mombarg leaves logKappa unset and omits pcg slot j bounds",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1315,
+      "title": "[Deferred bug] op_osc: deriv3 unset slope on equal |x1|/|x2| and unguarded GET/INTERP2 bounds",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
       "number": 1320,
       "title": "[Deferred bug] ADIPLS reads unset variables: nrke err when ka = 0, delta2 f3int when dom(nn) /= 0",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1322,
+      "title": "[Deferred bug] net/private/net_initialize.f90:1672,1716,1766,2147 & net_lib.f90:1181: 0-index and out-of-range iso_id/reaction_id bounds checks",
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
@@ -2254,6 +2303,14 @@
       "needs_confirmation": false
     },
     {
+      "number": 1416,
+      "title": "[Deferred bug] mesh_adjust and adjust_mesh_split_merge unguarded OOB reads on revised/small meshes",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
       "number": 1418,
       "title": "[Deferred bug] ADIPLS order scans past the mesh when y(1,.) is below the underflow limit everywhere",
       "state": "open",
@@ -2326,8 +2383,24 @@
       "needs_confirmation": false
     },
     {
+      "number": 1427,
+      "title": "[Deferred bug] star/private/rsp_lina.f90:957-992: do_LINA leaves IMI = 0 or scans past NZN3 and reads eigenmode arrays out of bounds",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
       "number": 1428,
       "title": "[Deferred bug] star: after_He_burn and after_C_burn index s% xa(:, nz) out of bounds when nz < 1 (star_utils.f90:2690-2721)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1429,
+      "title": "[Deferred bug] math: pow_i_ invokes signed 32-bit ABS(iy) overflow UB when iy == -huge(0)-1 (math/public/math_lib_crmath.f90:209)",
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
@@ -2566,16 +2639,192 @@
       "needs_confirmation": false
     },
     {
-      "number": 1654,
-      "title": "[Deferred bug] ADIPLS short-summary records write an unset 8th-byte word (word 7 of `ssummm` and `ssmmod`)",
+      "number": 1535,
+      "title": "[Deferred bug] utils: get_mesasdk_version blanks fallback on unset MESASDK_VERSION (utils_lib.f90:89-95)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1536,
+      "title": "[Deferred bug] utils: c_mkdir/c_mkdir_p returns 0 on EEXIST for existing regular file (utils_c_system.c:45-52)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1537,
+      "title": "[Deferred bug] utils: c_mkdir_p reads past empty path string on _path + 1 (utils_c_system.c:74)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1538,
+      "title": "[Deferred bug] utils: eval_OMP_GET_MAX_THREADS static cache ignores set_num_threads updates (utils_openmp.f90:38-49)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1541,
+      "title": "[Deferred bug] math: Quad arithmetic collapses NaN operands instead of libgcc _FP_CHOOSENAN payload selection",
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": true,
       "needs_confirmation": false
     },
     {
-      "number": 1656,
-      "title": "[Deferred bug] Trajectory depends on the rates cache: rate-table creation fills global reverse-rate caches that reorder later nets, and approx21 keeps its rate positions in module globals",
+      "number": 1542,
+      "title": "[Deferred bug] num: audit mod_newton::fmax NaN and signed-zero selection against gfortran maxsd (mod_newton.rs:243)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1544,
+      "title": "[Deferred bug] auto_diff: int_int_pow(0, <0) triggers Fortran SIGFPE/UB (support_functions.f90:79-83)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1545,
+      "title": "[Deferred bug] auto_diff: tdc::cospi_self compiled GCC SIMD vs scalar tail produces opposite NaN signs (auto_diff_real_tdc_module.f90:861-876)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1549,
+      "title": "[Deferred bug] rates/private/screen.f90:55 no_screening returns without initializing sc% logT",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1550,
+      "title": "[Deferred bug] net/private/net_initialize.f90:789-931 global reverse_reaction_id(:) cross-handle mutation",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1551,
+      "title": "[Deferred bug] mtx/private/mtx_support.f90:177-182,190,202 do_band_to_row_sparse OOB indexing for n < 4 or nzmax < 4",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1552,
+      "title": "[Deferred bug] eos/private/eosdt_load_tables.f90:97,100 load_single_eosDT_table_by_id omits ierr = 0 on cached table returns",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1553,
+      "title": "[Deferred bug] eos/private/eosdt_eval.f90:1061-1461 get_opal_scvh_alfa_and_partials omits ierr = 0 and leaves d_alfa_dlogRho/d_alfa_dlogT uninitialized at logT >= logT1",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1554,
+      "title": "[Deferred bug] rates/private/ratelib.f90:3852-4105 try1_reaclib_* leaves intent(out) fr, rr uninitialized on ierr /= 0",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1563,
+      "title": "[Deferred bug] math/private/math_io.f90:52-68 str_to_vector reads past empty string and errors on blank input",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1567,
+      "title": "[Deferred bug] atm/private/table_atm.f90:269-288 & interp_2d/private/bicub_db.f:2132 get_table_values segfaults on qNaN logg/Teff",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1579,
+      "title": "[Deferred bug] astero/private/astero_support.f90:918 get_cubic_freq_corr_alt_up passes model_freq_corr instead of model_freq_corr_alt_up",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1583,
+      "title": "[Deferred bug] binary/binary_roche_deformation: roche_psi reads uninitialized this_star/other_star locals",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1586,
+      "title": "[Deferred bug] star/rsp: uninitialized Teff in get_surf_P_T_kap, w^4/x_ALFAP bug in calc_Ptrb_ad_tw, and scalar get_etrb in compute_Dr",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1595,
+      "title": "[Deferred bug] interp_1d do_integrate_values and do_integrate_values_sg read init_x(2) out of bounds when nx == 1",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1596,
+      "title": "[Deferred bug] star/read_model do_read_saved_model_{properties,number,age} skip 2 header lines instead of 4 written by write_model",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1602,
+      "title": "[Deferred bug] star/core: OOB / uninitialized bugs in smooth_abundances, set_zero_alpha_RTI, remove_shells, and do_set_abundance",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1605,
+      "title": "[Deferred bug] star/twin_studies: upstream MESA 26.4.1 cold-rates_cache failure via raw_rates.f90:1120 + net_approx21 globals",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1654,
+      "title": "[Deferred bug] ADIPLS short-summary records write an unset 8th-byte word (word 7 of `ssummm` and `ssmmod`)",
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": true,
@@ -2828,6 +3077,46 @@
       "kind": "upstream-bug",
       "parity_pending": false,
       "needs_confirmation": false
+    },
+    {
+      "number": 1747,
+      "title": "[Deferred bug] astero: MESA 26.4.1 leaves astero_def::initial_max_years_for_timestep unassigned",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1770,
+      "title": "[Deferred bug] star: dudt_RTI(1) uninitialized at surface in ccsn_IIp profiles (alloc.f90:607)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1771,
+      "title": "[Deferred bug] star: flux_limit_R and flux_limit_lambda uninitialized before Hydro pass in ppisn prehydro_prof001 (alloc.f90:764-767)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1780,
+      "title": "[Deferred bug] star: adjust1_omega reads uninitialized s% omega(k) on first/tail remesh with tidal deformation hook (mesh_adjust.f90:2102)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1801,
+      "title": "[Deferred bug] num/public/num_rk2.dek & num_rk4.dek read/write past assumed-shape slice bounds when n > size(y/dydx/yout)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
     }
   ],
   "parity_726": [
@@ -2910,7 +3199,7 @@
     {
       "number": 365,
       "title": "[Parity] Level-2 module-hex probe wiring for interp_1d, interp_2d, mtx and num",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "task"
@@ -2973,7 +3262,7 @@
     {
       "number": 408,
       "title": "[Parity] Match MESA 26.4.1 composition relaxation and change_initial_Z step-dump abundances (relax_composition_j_entropy, twin_studies)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3157,7 +3446,7 @@
     {
       "number": 530,
       "title": "[Parity] Binary Ledoux/semiconvection path sensitive to Brunt face rounding; star_plus_point_mass pins leave 1e-9 (found on Train 8)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: binary",
         "bug"
@@ -3257,7 +3546,7 @@
     {
       "number": 555,
       "title": "[Parity] eval_surf_avg_rotation_info: guards, recomputed r_equatorial and call timing depart from set_surf_avg_rotation_info",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3284,7 +3573,7 @@
     {
       "number": 559,
       "title": "[Parity] Rotational mixing coefficients (D_SSI, D_GSF, D_ES, D_ST, D_SH) depart from MESA 26.4.1 at the start of model 2",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3367,7 +3656,7 @@
     {
       "number": 618,
       "title": "[Parity] Step driver: dt_next clamp order, extras termination override and redo handling differ from evolve.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3376,7 +3665,7 @@
     {
       "number": 619,
       "title": "[Parity] Binary driver: timestep and implicit mass-transfer orchestration differ from run_binary_support.f90 and binary_mdot.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3394,7 +3683,7 @@
     {
       "number": 621,
       "title": "[Parity] Struct/burn/mix: op-split burn scaling and substeps, save_start_values/do_mix_omega order, and post-converge checks differ from struct_burn_mix.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3449,7 +3738,7 @@
     {
       "number": 627,
       "title": "[Parity] Microphysics: do_kap/get_tau before do_neu, missing csound_start latch, and store_eos/kap differences vs micro.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "area: star",
@@ -3459,7 +3748,7 @@
     {
       "number": 628,
       "title": "[Parity] MLT & turbulence: surface k=0 max_conv_vel off-by-one, TDC Eq_div_w/steps_before_use_tdc, set_gradT_excess_alpha, and extra writes vs turb_info.f90 & turb_support.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3504,7 +3793,7 @@
     {
       "number": 633,
       "title": "[Parity] Rotation & mixing: w_div_wc_flag hardcoded false, dropped d/dw_div_wc partials, relax state sync, and legacy rotation.rs drift vs hydro_rotation.f90 & rotation_mix_info.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3523,7 +3812,7 @@
     {
       "number": 637,
       "title": "[Parity] Momentum/Riemann/temp/chem/eps_grav: pc_lns_blend_weight & gam_start, TDC Uq, v_drag, dxh_{v,u}, and do_uface_and_Pface timing",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3540,7 +3829,7 @@
     {
       "number": 642,
       "title": "[Parity] rsp2_ad wrap_hp_cell returns Hp_00 at the innermost cell; upstream gives 0.5*Hp_00",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3558,7 +3847,7 @@
     {
       "number": 644,
       "title": "[Parity] astero: restore upstream arithmetic and remove guards in r_010 interpolation, max sequence, chi2 spectro, and combined surface correction",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: astero",
         "bug"
@@ -3576,7 +3865,7 @@
     {
       "number": 646,
       "title": "[Parity] remesh_for_rsp2: find_xm_anchor has an added 1e-30 denominator clamp and an added xm_anchor >= xmstar check",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3612,7 +3901,7 @@
     {
       "number": 650,
       "title": "[Parity] rsp2_ad build_rsp2_ad_work: compute_Y_face Y2 reordered, 1e-99 dm_bar clamp, extra dlnP==0 guard",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3621,7 +3910,7 @@
     {
       "number": 651,
       "title": "[Parity] set_xh / pack_xh: added max() clamps on w, Hp_face and alpha_RTI, and w stored as sqrt of a squared energy",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3648,7 +3937,7 @@
     {
       "number": 654,
       "title": "[Parity] adipls driver: signew icry = -1 breaks the jstsig frequency-step loop where upstream continues at label 75",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: astero",
         "bug"
@@ -3657,7 +3946,7 @@
     {
       "number": 655,
       "title": "[Parity] takata: unset yy points skipped or read as zero, and nn = 0 returns 0, where upstream reads unset values (DECISIONS #43)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: astero",
         "bug"
@@ -3666,7 +3955,7 @@
     {
       "number": 656,
       "title": "[Parity] signew: icry = -1 returns sigp where upstream leaves the function result unassigned (DECISIONS #43)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: astero",
         "bug"
@@ -3702,7 +3991,7 @@
     {
       "number": 662,
       "title": "[Parity] mtx DGBSVX_block_tridiagonal: row preconditioner summation order, missing refinement and rcond handling",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -3783,7 +4072,7 @@
     {
       "number": 676,
       "title": "[Parity] mtx band LAPACK: transcribe dgbtrf/dgbtrs/dgbcon/dgbrfs from Reference LAPACK 3.12.0 so DGBSVX_block_tridiagonal matches upstream",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -3792,7 +4081,7 @@
     {
       "number": 678,
       "title": "[Parity] set_semiconvection returns no_mixing for NaN D; upstream's D%val <= 0 test is false for NaN and it continues as semiconvective",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -3819,7 +4108,7 @@
     {
       "number": 686,
       "title": "[Parity] mesh_functions: eval_conv_bdy_column recomputes convective boundaries instead of reading s% conv_bdy_loc/top_conv_bdy, and get_net_iso_0based/do1_xa_function trim leading spaces with chem_id fallback",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3837,7 +4126,7 @@
     {
       "number": 690,
       "title": "[Parity] log_j_rot profile column takes abs(j_rot) where profile_getval.f90 uses safe_log10(j_rot)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3846,7 +4135,7 @@
     {
       "number": 691,
       "title": "[Parity] profile priority 3 at termination and ungated profile cadence vs do_one_check_model",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3912,7 +4201,7 @@
       "state": "open",
       "labels": [
         "area: microphysics",
-        "bug",
+        "deferred",
         "deferred-scope"
       ]
     },
@@ -3922,7 +4211,7 @@
       "state": "open",
       "labels": [
         "area: numerics",
-        "bug",
+        "deferred",
         "deferred-scope"
       ]
     },
@@ -3932,7 +4221,7 @@
       "state": "open",
       "labels": [
         "area: microphysics",
-        "bug",
+        "deferred",
         "deferred-scope"
       ]
     },
@@ -3942,7 +4231,7 @@
       "state": "open",
       "labels": [
         "area: tooling",
-        "bug",
+        "deferred",
         "deferred-scope"
       ]
     },
@@ -3952,7 +4241,7 @@
       "state": "open",
       "labels": [
         "area: numerics",
-        "bug",
+        "deferred",
         "deferred-scope"
       ]
     },
@@ -3962,7 +4251,7 @@
       "state": "open",
       "labels": [
         "area: microphysics",
-        "bug",
+        "deferred",
         "deferred-scope"
       ]
     },
@@ -3972,7 +4261,7 @@
       "state": "open",
       "labels": [
         "area: numerics",
-        "bug",
+        "deferred",
         "deferred-scope"
       ]
     },
@@ -3982,7 +4271,7 @@
       "state": "open",
       "labels": [
         "area: microphysics",
-        "bug",
+        "deferred",
         "deferred-scope"
       ]
     },
@@ -3992,7 +4281,7 @@
       "state": "open",
       "labels": [
         "area: numerics",
-        "bug",
+        "deferred",
         "deferred-scope"
       ]
     },
@@ -4002,7 +4291,7 @@
       "state": "open",
       "labels": [
         "area: microphysics",
-        "bug",
+        "deferred",
         "deferred-scope"
       ]
     },
@@ -4012,14 +4301,14 @@
       "state": "open",
       "labels": [
         "area: star",
-        "bug",
+        "deferred",
         "deferred-scope"
       ]
     },
     {
       "number": 718,
       "title": "[Parity] RSP surface kap callback does not port use_simple_es_for_kap (kap_support.f90:302-307)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4028,7 +4317,7 @@
     {
       "number": 719,
       "title": "[Parity] get_dtau1 has no error path for a bad dtau1 (star_utils.f90:856-858)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4049,7 +4338,7 @@
       "state": "open",
       "labels": [
         "area: numerics",
-        "bug",
+        "deferred",
         "deferred-scope"
       ]
     },
@@ -4072,7 +4361,7 @@
     {
       "number": 729,
       "title": "[Parity] net_burn: stptry_in is honoured and dxdt_source_term is added where net_burn.f90 ignores both",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4081,7 +4370,7 @@
     {
       "number": 730,
       "title": "[Parity] net_burn_const_density: stptry_in is honoured and Cv/EOS handling differs from net_burn_const_density.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4126,7 +4415,7 @@
     {
       "number": 735,
       "title": "[Parity] net_approx21: dfdy ineut/iprot rows reassociated, and two error stops and per-reaction outputs missing",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4135,7 +4424,7 @@
     {
       "number": 736,
       "title": "[Parity] net_burn_const_p: Radiation_Pressure rounding order, and Rodas3/Ros2/Rose2 use the Rodas4 tableau",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4189,7 +4478,7 @@
     {
       "number": 742,
       "title": "[Parity] RTI: s% surface_h1 is the previous report's value (mix_info.f90:2010, report.f90:260); set_rti_mixing_info errors for RTI_C_X_factor != 0",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4207,7 +4496,7 @@
     {
       "number": 744,
       "title": "[Parity] rates raw_rates/reaclib_eval/rates_support: error checks absent, reverse-ratio helper rounding, and op_code table uncompared",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4216,7 +4505,7 @@
     {
       "number": 745,
       "title": "[Parity] rates_lib: is_weak_reaction omits the neutrino-Q test, and option-name parsing differs",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4225,7 +4514,7 @@
     {
       "number": 758,
       "title": "[Parity] star set_mdot: other_adjust_mdot declining restores explicit_step_mdot and rotational_mdot_boost_old (winds.f90:35-51 has no restore)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4261,7 +4550,7 @@
     {
       "number": 773,
       "title": "[Parity] net: special-rate overrides find their reverse by a stoichiometric search (net_initialize.f90 pairs reverses by reverse_reaction_id)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4279,7 +4568,7 @@
     {
       "number": 778,
       "title": "[Parity] star: remesh_dt_limit also gates split-merge remeshing (adjust_mesh.f90:99 checks it only in remesh)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4300,7 +4589,7 @@
     {
       "number": 788,
       "title": "[Parity] binary/star: tidally deformed stars recompute r_equatorial/r_polar instead of upstream's r (binary_roche_deformation.f90:286-287); history and surface-average rotation values differ",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: binary",
         "area: star",
@@ -4310,7 +4599,7 @@
     {
       "number": 789,
       "title": "[Parity] star: mass_conv_core rebuilt from the current mixing state instead of the stored cz_*_mass (report.f90:456-475)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4409,7 +4698,7 @@
     {
       "number": 836,
       "title": "[Parity] RSP history: num_iters, center_mu and center_ye are written as 0 in every RSP row",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4544,7 +4833,7 @@
     {
       "number": 877,
       "title": "[Parity] star: RSP new-step preparation skips set_phot_info before keeping Teff_old (evolve.f90 prepare_for_new_step)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4598,7 +4887,7 @@
     {
       "number": 887,
       "title": "[Parity] RSP2 Hp_face: alt_scale_height_flag applied where upstream errors (hydro_rsp2.f90:268-269)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4607,7 +4896,7 @@
     {
       "number": 888,
       "title": "[Parity] Check radius used for grav in Get_results / scale height (turb_support.f90:259-262, hydro_vars.rs:~330)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "task"
@@ -4652,7 +4941,7 @@
     {
       "number": 895,
       "title": "[Parity] User weak_rate_list.txt entries for new weak pairs",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4715,7 +5004,7 @@
     {
       "number": 944,
       "title": "[Parity] Profile columns `flux_limit_R` and `flux_limit_lambda` are not supported",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4876,7 +5165,7 @@
     {
       "number": 999,
       "title": "[Parity] Cluster: history output cadence mismatch (extra initial or missing cadence row)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: astero",
         "area: binary",
@@ -4980,7 +5269,7 @@
     {
       "number": 1010,
       "title": "[Parity] First-model profile output not gated by history/terminal interval and hist_due |= prof_due",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -5038,13 +5327,14 @@
       "title": "[Parity] Compare profiles, photos, and final models in strict verification harness (DECISIONS #103)",
       "state": "open",
       "labels": [
+        "area: tooling",
         "enhancement"
       ]
     },
     {
       "number": 1032,
       "title": "[Parity] star/star_job_init: use_other_build_initial_model skips initial_model_relax_num_steps relax (init.f90:1110-1118)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -5083,7 +5373,7 @@
     {
       "number": 1051,
       "title": "[Parity] eval_upstream_omega_crit contains non-upstream guards and sqrt clamp",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -5092,7 +5382,7 @@
     {
       "number": 1053,
       "title": "[Parity] eval_conv_time_scale_zone keeps non-upstream defensive guards",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -5110,7 +5400,7 @@
     {
       "number": 1106,
       "title": "[Parity] interp_2d cshep2 uses DTOL = 0.01 instead of upstream 1.0e-5 and merges ier = 2/3 errors",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5119,7 +5409,7 @@
     {
       "number": 1107,
       "title": "[Parity] interp_2d cs2grd/cs2hes omit Result / ier = 2 error signal when sw <= 0",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5128,7 +5418,7 @@
     {
       "number": 1108,
       "title": "[Parity] interp_2d V_SPLINE_db omits n == 2 and n == 3 branches and underflows for n < 4",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5146,7 +5436,7 @@
     {
       "number": 1110,
       "title": "[Parity] num brent_global_min & brent_local_min drop machep/ierr=-1 on max_tries exhaustion and override max_tries == 0",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5155,7 +5445,7 @@
     {
       "number": 1111,
       "title": "[Parity] num::find0_quadratic enforces extra bracketing/monotonicity and uses shifted formula vs upstream",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5164,7 +5454,7 @@
     {
       "number": 1112,
       "title": "[Parity] num nm_simplex_with_op ARS drops num_accepted_for_ars, num_fcn_calls_for_ars, and seed output",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5173,7 +5463,7 @@
     {
       "number": 1113,
       "title": "[Parity] num i4_uniform uses f64 floor vs f32 nint and perm_uniform drops base = 0 param",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5191,7 +5481,7 @@
     {
       "number": 1115,
       "title": "[Parity] num::simp38 drops all 4 callback ierr != 0 early-return paths",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5200,7 +5490,7 @@
     {
       "number": 1116,
       "title": "[Parity] num::dfridr uses NTAB=10 and CON=1.4 instead of upstream ntab=20, con=sqrt(2), con2=2.0",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5236,7 +5526,7 @@
     {
       "number": 1120,
       "title": "[Parity] interp_2d bipm_db enforces nx>=4, ny>=4, and ascending grids vs upstream nx>=2 and descending x",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5254,7 +5544,7 @@
     {
       "number": 1122,
       "title": "[Parity] num::solver_option (IsolveSolver::from_name) uses trim_end() stripping tabs/newlines vs Fortran trailing ASCII spaces only",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5263,7 +5553,7 @@
     {
       "number": 1123,
       "title": "[Parity] num::rk2 & num::rk4 drop caller dydx argument and rk4 reassociates weighted sum",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5272,7 +5562,7 @@
     {
       "number": 1125,
       "title": "[Parity] num::linear_interp uses f64::midpoint on x2 == x1 avoiding (y1 + y2) / 2 overflow",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5281,7 +5571,7 @@
     {
       "number": 1126,
       "title": "[Parity] num::simplex_info_str (SimplexOp::info_str) omits invalid op_code ierr = -1 path",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5290,7 +5580,7 @@
     {
       "number": 1127,
       "title": "[Parity] num nm_simplex_with_op aborts on do_simplex::shrink callback error instead of continuing like mod_simplex.f90:191",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5299,7 +5589,7 @@
     {
       "number": 1131,
       "title": "[Parity] interp_1d eval (interp_value*, interp_values*, remesh wrappers): locate_clamped_interval binary search and validate_eval_inputs reject non-monotonic/NaN inputs accepted upstream",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5308,7 +5598,7 @@
     {
       "number": 1132,
       "title": "[Parity] interp_1d integrate_values adds validate_eval_inputs/IntegrationDomainError checks and poly_antideriv reassociates quartic term",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5317,7 +5607,7 @@
     {
       "number": 1133,
       "title": "[Parity] interp_1d Steffen builders (interp_pm*, mk_pm*, interp_4pt_pm) reject nx<2, non-finite values, and sign reversals accepted upstream",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5326,7 +5616,7 @@
     {
       "number": 1134,
       "title": "[Parity] interp_1d mp limiters (minmod1, median1, interp_m3*) swallow NaN via f64::min and reject nx<2/non-finite grids",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5335,7 +5625,7 @@
     {
       "number": 1135,
       "title": "[Parity] mtx block_tridiag MV routines reject nvar==0/nz==0 and lu_factored_block_dble_mv skips zero b[j] vs BLAS dgemv",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5389,7 +5679,7 @@
     {
       "number": 1141,
       "title": "[Parity] mtx pre_conditioners reject zero dims, NaN/Inf, and zero right preconditioner vs infallible upstream",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5543,14 +5833,20 @@
     {
       "number": 1169,
       "title": "[Parity] rates: is_pp/is_cno trailing-space matching, ratelib/tfactors NaN clamps, and coulomb helpers",
-      "state": "open",
-      "labels": []
+      "state": "closed",
+      "labels": [
+        "area: microphysics",
+        "bug"
+      ]
     },
     {
       "number": 1170,
       "title": "[Parity] net: approx21 symbolic forwarding and global qs, burn_stepper/screen NaN/OOB guards, and init lookup",
       "state": "open",
-      "labels": []
+      "labels": [
+        "area: microphysics",
+        "bug"
+      ]
     },
     {
       "number": 1171,
@@ -5585,7 +5881,7 @@
     {
       "number": 1192,
       "title": "[Parity] gyre ext_real/ext_complex: frexp(Inf/NaN) returns (x, 0) instead of (qNaN, i32::MAX) and checked +/- exponent ops",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: pulsation",
         "bug"
@@ -5622,7 +5918,7 @@
     {
       "number": 1203,
       "title": "[Parity] star/micro: apply kap_support OP mono ierr=1 retry semantics uniformly to 'mombarg' (DECISIONS #100)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "area: star",
@@ -5661,7 +5957,7 @@
     {
       "number": 1211,
       "title": "[Parity] interp_1d, interp_2d: revert data-value NonFiniteInput checks to IEEE propagation while retaining #43 grid UB guards (L32 Q1)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5670,7 +5966,7 @@
     {
       "number": 1213,
       "title": "[Parity] mtx: revert data-value NonFiniteInput checks to IEEE propagation while retaining #43 dimension/structure UB guards (L32 Q1)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5697,7 +5993,7 @@
     {
       "number": 1240,
       "title": "[Parity] mtx/lapack: match LAPACK 3.12.0 dgecon NaN/Inf anorm handling, dlatrs scale != 1 branch, and nvar > 64",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5709,7 +6005,8 @@
       "state": "open",
       "labels": [
         "area: microphysics",
-        "bug"
+        "deferred",
+        "deferred-scope"
       ]
     },
     {
@@ -5717,6 +6014,7 @@
       "title": "[Parity] raw_rates::eval_interp_rate_table uses f64::clamp instead of MESA raw_rates.f90:873-876 / interp_1d_misc.f90:144-156 clipping",
       "state": "open",
       "labels": [
+        "area: microphysics",
         "bug"
       ]
     },
@@ -5768,7 +6066,7 @@
     {
       "number": 1295,
       "title": "[Parity] colors/loader: remove non-upstream distance <= 0 and z_over_x_ref <= 0 validation in loader/mod.rs:229-277",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -5817,7 +6115,7 @@
     {
       "number": 1453,
       "title": "[Parity] mtx dgetrf: one LU routine stands in for the my_getf2 variants of star_bcyclic and mtx bcyclic (sfmin fallback, zero-pivot error, no n = 4/5 dispatch)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5826,7 +6124,7 @@
     {
       "number": 1456,
       "title": "[Parity] GYRE: routines still partial after the mass port (Unported arms and omitted statements)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: pulsation",
         "bug"
@@ -5835,7 +6133,7 @@
     {
       "number": 1458,
       "title": "[Parity] rates: bundled RatesCatalog has 316 reactions; reactions.list appends r34 as id 317",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -5862,7 +6160,7 @@
     {
       "number": 1462,
       "title": "[Parity] binary edot_tidal_Hut: re-evaluates the surface-averaged omega instead of reading the stored omega_avg_surf",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: binary",
         "bug"
@@ -5871,7 +6169,7 @@
     {
       "number": 1474,
       "title": "[Parity] NaN propagation in arithmetic: operand order of + - * / sets the NaN sign and payload",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5890,18 +6188,21 @@
       "number": 1577,
       "title": "[Parity] star/rotation: compute_j_fluxes_and_extra_jdot returns opposite signed zero on jf_d_jr00 when am_D_mix_factor == 0.0",
       "state": "open",
-      "labels": []
+      "labels": [
+        "area: star",
+        "bug"
+      ]
     },
     {
       "number": 1597,
       "title": "[Parity] star VarLayout orders (i_w, i_hp) before i_alpha_rti vs MESA alloc.f90 (i_alpha_RTI, i_w, i_Hp)",
-      "state": "open",
+      "state": "closed",
       "labels": []
     },
     {
       "number": 1675,
       "title": "[Parity] star/twin_studies from an empty rates cache: SPYRES cold run stays on the warm trajectory, MESA departs (#1656)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "task"
@@ -5910,7 +6211,7 @@
     {
       "number": 1677,
       "title": "[Parity] colors: remove the built-in filter, atmosphere and Vega fallbacks when a data path does not resolve (#147)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -5919,7 +6220,7 @@
     {
       "number": 1688,
       "title": "[Parity] run_star_extras hooks are installed after model creation; upstream runs extras_controls before it",
-      "state": "open",
+      "state": "closed",
       "labels": []
     },
     {
@@ -5989,7 +6290,7 @@
     {
       "number": 1727,
       "title": "[Parity] Terminal log and RSP profile text outputs differ in three cases",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: binary",
         "area: star",
@@ -5999,7 +6300,7 @@
     {
       "number": 1731,
       "title": "[Parity] double_bh: star 1 run tallies three steps short of MESA in binary photos",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: binary",
         "bug"
@@ -6008,7 +6309,7 @@
     {
       "number": 1732,
       "title": "[Parity] jdot_ml_check: binary photo xtra_old keeps MESA's stale value from model 350",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: binary",
         "bug"
@@ -6017,7 +6318,7 @@
     {
       "number": 1733,
       "title": "[Parity] star_plus_point_mass: terminal log retry label and pgbinary.dat differ",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: binary",
         "bug"
@@ -6067,27 +6368,151 @@
         "area: star",
         "bug"
       ]
+    },
+    {
+      "number": 1781,
+      "title": "[Parity] star/io: profile column psi_roche not ported (profile_getval.f90)",
+      "state": "open",
+      "labels": [
+        "area: binary",
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1782,
+      "title": "[Parity] star/io: profile column max_abs_xa_corr returns not_ported despite norms.rs computation",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1783,
+      "title": "[Parity] star/io: profile column extra_diffusion_factor not ported (profile_getval.f90)",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1784,
+      "title": "[Parity] star/init: non-restart RSP photo load refused in init_or_update_model (run_star_support.f90:1624)",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1785,
+      "title": "[Parity] star/evolve: RSP relax through do_internal_evolve not ported (relax.f90:4068)",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1786,
+      "title": "[Parity] star/evolve: star_evolve_step_part1 refuses rsp_flag (evolve.f90)",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1787,
+      "title": "[Parity] star/runner: multi_stars stage photo restart not supported in suite_driver",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "area: tooling",
+        "bug"
+      ]
+    },
+    {
+      "number": 1788,
+      "title": "[Parity] binary/system: binary step redo from other_before/after_struct_burn_mix not ported (run_binary_support.f90)",
+      "state": "open",
+      "labels": [
+        "area: binary",
+        "bug"
+      ]
+    },
+    {
+      "number": 1789,
+      "title": "[Parity] binary/photos: load_mesa_binary_photo rejects other_binary_photo_write records (binary_photos.f90)",
+      "state": "open",
+      "labels": [
+        "area: binary",
+        "bug"
+      ]
+    },
+    {
+      "number": 1790,
+      "title": "[Parity] rates/weak: single-pair eval_weak_reaction_info refuses do_ecapture=true (rates_lib.f90:760)",
+      "state": "open",
+      "labels": [
+        "area: microphysics",
+        "bug"
+      ]
+    },
+    {
+      "number": 1791,
+      "title": "[Parity] adipls: standalone driver controls (irotkr 11/21, |itrsig|>=2, 2nd param set) and rdfrqr list-directed syntax",
+      "state": "open",
+      "labels": [
+        "area: pulsation",
+        "bug"
+      ]
+    },
+    {
+      "number": 1792,
+      "title": "[Parity] replay-state: eps_grav_cell refuses use_other_eps_grav (eps_grav.f90)",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "area: tooling",
+        "bug"
+      ]
+    },
+    {
+      "number": 1794,
+      "title": "[Parity] gyre: blocked zgetrf (min(m,n) > 64) and library-order MATMUL ((m*n)*k > 27000) not ported",
+      "state": "open",
+      "labels": [
+        "area: numerics",
+        "area: pulsation",
+        "bug"
+      ]
+    },
+    {
+      "number": 1796,
+      "title": "[Parity] star/io: get1_hist_value with pgstar_flag reads pgstar stored history row (star/private/history.f90:3283-3291)",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1804,
+      "title": "[Parity] do_get_profile_id uses trim_end() instead of Fortran trailing-space semantics (star_profile_def.f90:1447)",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
     }
   ],
   "known_gaps_issues": [
     {
       "number": 140,
       "title": "[Tracker] Road to v0.1.0: a verified, complete port of MESA release 26.4.1",
-      "state": "open"
-    },
-    {
-      "number": 161,
-      "title": "[Audit C10] Microphysics control coverage and gaps (EOS, opacity, nets and rates, atmospheres, neutrinos)",
-      "state": "open"
-    },
-    {
-      "number": 170,
-      "title": "[Audit D1] Port GYRE (pulsation code bundled with MESA)",
-      "state": "open"
-    },
-    {
-      "number": 171,
-      "title": "[Audit D2] Port ADIPLS (adiabatic pulsation code bundled with MESA)",
       "state": "open"
     },
     {
@@ -6101,8 +6526,13 @@
       "state": "open"
     },
     {
-      "number": 365,
-      "title": "[Parity] Level-2 module-hex probe wiring for interp_1d, interp_2d, mtx and num",
+      "number": 896,
+      "title": "[Parity] Unlisted default table rates with a local rate_list.txt",
+      "state": "open"
+    },
+    {
+      "number": 897,
+      "title": "[Parity] Local weak_rate_list.txt without r_be7_wk_li7",
       "state": "open"
     },
     {
@@ -6121,33 +6551,93 @@
       "state": "open"
     },
     {
-      "number": 1726,
-      "title": "[Port] Astero search cases write MESA's profiles, photos and final models",
+      "number": 1693,
+      "title": "[Deferred bug] ADIPLS standalone redistrb.c.d.x is linked without blstio, so common/cstdio is never set and the program stops at its first read",
       "state": "open"
     },
     {
-      "number": 1727,
-      "title": "[Parity] Terminal log and RSP profile text outputs differ in three cases",
-      "state": "open"
-    },
-    {
-      "number": 1731,
-      "title": "[Parity] double_bh: star 1 run tallies three steps short of MESA in binary photos",
-      "state": "open"
-    },
-    {
-      "number": 1732,
-      "title": "[Parity] jdot_ml_check: binary photo xtra_old keeps MESA's stale value from model 350",
-      "state": "open"
-    },
-    {
-      "number": 1733,
-      "title": "[Parity] star_plus_point_mass: terminal log retry label and pgbinary.dat differ",
+      "number": 1704,
+      "title": "[Deferred bug] alloc.f90 leaves new and resized star_info arrays uninitialized; SPYRES zero-fills them",
       "state": "open"
     },
     {
       "number": 1742,
       "title": "[Parity] star artifact residuals: 15M_dynamo, ccsn_IIp, make_co_wd, ppisn",
+      "state": "open"
+    },
+    {
+      "number": 1781,
+      "title": "[Parity] star/io: profile column psi_roche not ported (profile_getval.f90)",
+      "state": "open"
+    },
+    {
+      "number": 1782,
+      "title": "[Parity] star/io: profile column max_abs_xa_corr returns not_ported despite norms.rs computation",
+      "state": "open"
+    },
+    {
+      "number": 1783,
+      "title": "[Parity] star/io: profile column extra_diffusion_factor not ported (profile_getval.f90)",
+      "state": "open"
+    },
+    {
+      "number": 1784,
+      "title": "[Parity] star/init: non-restart RSP photo load refused in init_or_update_model (run_star_support.f90:1624)",
+      "state": "open"
+    },
+    {
+      "number": 1785,
+      "title": "[Parity] star/evolve: RSP relax through do_internal_evolve not ported (relax.f90:4068)",
+      "state": "open"
+    },
+    {
+      "number": 1786,
+      "title": "[Parity] star/evolve: star_evolve_step_part1 refuses rsp_flag (evolve.f90)",
+      "state": "open"
+    },
+    {
+      "number": 1787,
+      "title": "[Parity] star/runner: multi_stars stage photo restart not supported in suite_driver",
+      "state": "open"
+    },
+    {
+      "number": 1788,
+      "title": "[Parity] binary/system: binary step redo from other_before/after_struct_burn_mix not ported (run_binary_support.f90)",
+      "state": "open"
+    },
+    {
+      "number": 1789,
+      "title": "[Parity] binary/photos: load_mesa_binary_photo rejects other_binary_photo_write records (binary_photos.f90)",
+      "state": "open"
+    },
+    {
+      "number": 1790,
+      "title": "[Parity] rates/weak: single-pair eval_weak_reaction_info refuses do_ecapture=true (rates_lib.f90:760)",
+      "state": "open"
+    },
+    {
+      "number": 1791,
+      "title": "[Parity] adipls: standalone driver controls (irotkr 11/21, |itrsig|>=2, 2nd param set) and rdfrqr list-directed syntax",
+      "state": "open"
+    },
+    {
+      "number": 1792,
+      "title": "[Parity] replay-state: eps_grav_cell refuses use_other_eps_grav (eps_grav.f90)",
+      "state": "open"
+    },
+    {
+      "number": 1794,
+      "title": "[Parity] gyre: blocked zgetrf (min(m,n) > 64) and library-order MATMUL ((m*n)*k > 27000) not ported",
+      "state": "open"
+    },
+    {
+      "number": 1796,
+      "title": "[Parity] star/io: get1_hist_value with pgstar_flag reads pgstar stored history row (star/private/history.f90:3283-3291)",
+      "state": "open"
+    },
+    {
+      "number": 1804,
+      "title": "[Parity] do_get_profile_id uses trim_end() instead of Fortran trailing-space semantics (star_profile_def.f90:1447)",
       "state": "open"
     }
   ]
