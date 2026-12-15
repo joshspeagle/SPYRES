@@ -223,37 +223,6 @@ manifest_routines = [
 notes = "A12: multi_stars stage photo restart not supported."
 
 [[entries]]
-id = "binary::system::star_attempt_sbm_redo"
-crate = "spyres-binary"
-symbol = "finish_single_star_attempt_core"
-literal_fragment = "other_before/after_struct_burn_mix"
-file_hint = "crates/spyres-binary/src/system/star_attempt.rs"
-classification = "unported_branch"
-issue = "#1788"
-upstream_ref = "binary/private/run_binary_support.f90"
-manifest_files = ["binary/private/run_binary_support.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = ["binary/private/run_binary_support.f90::do_run1_binary"]
-notes = "A13: struct_burn_mix redo propagation in binary step."
-
-[[entries]]
-id = "binary::system::photos_other_binary_write"
-crate = "spyres-binary"
-symbol = "load_mesa_binary_photo"
-literal_fragment = "other_binary_photo_write"
-file_hint = "crates/spyres-binary/src/system/photos.rs"
-classification = "unported_branch"
-issue = "#1789"
-upstream_ref = "binary/private/binary_photos.f90"
-manifest_files = ["binary/private/binary_photos.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = [
-  "binary/private/binary_photos.f90::binary_load_photo",
-  "binary/private/binary_photos.f90::binary_photo_read",
-]
-notes = "A14: binary photo records written by other_binary_photo_write."
-
-[[entries]]
 id = "rates::weak::eval_weak_reaction_info_ecapture"
 crate = "spyres-rates"
 symbol = "eval_weak_reaction_info"
@@ -373,19 +342,6 @@ manifest_files = ["gyre/gyre/src/diff/colloc_diff_m.fypp"]
 manifest_policy = "must_mark_partial"
 manifest_routines = ["gyre/gyre/src/diff/colloc_diff_m.fypp::build_${S}$_"]
 notes = "A21: Display formatting for GyreNumError::MatmulLibraryPath (#1794)."
-
-[[entries]]
-id = "replay_state::bindings::use_other_eps_grav"
-crate = "spyres-replay-state"
-symbol = "eps_grav_cell"
-literal_fragment = "use_other_eps_grav hook is not ported"
-file_hint = "crates/spyres-replay-state/src/bindings.rs"
-classification = "unported_branch"
-issue = "#1792"
-upstream_ref = "star/private/eps_grav.f90"
-manifest_files = []
-manifest_policy = "not_applicable"
-notes = "A22: replay-state binding rejects use_other_eps_grav (#1792)."
 
 [[entries]]
 id = "star::micro::calc_g_rad_not_ported_decl"
