@@ -993,15 +993,93 @@ fn test_num_module_hex_zero_ulp() {
             &mut total_zero,
         );
 
-        // 556..570: test_integrate
-        let (i1, _) = integrate(|x| x, 0.0, 1.0, 1e-3, 10_000).unwrap();
-        let (i2, _) = integrate(sin, 0.0, PI, 1e-8, 10_000).unwrap();
-        let (i3, _) = integrate(sin, 0.0, 2.0 * PI, 1e-8, 10_000).unwrap();
-        let (i4, _) = integrate(exp, 0.0, 2.0, 1e-8, 10_000).unwrap();
-        let (i5, _) = integrate(exp, 0.0, 10.0, 1e-8, 50_000).unwrap();
-        let box_fn = |x: f64| if (1.0..=2.0).contains(&x) { 1.0 } else { 0.0 };
-        let (i6, _) = integrate(box_fn, 0.0, 2.0, 1e-8, 50_000).unwrap();
-        let (i7, _) = integrate(box_fn, 0.99, 1.5, 1e-8, 50_000).unwrap();
+        // 556..570: test_integrate (`test_integrate.f90`)
+        let args = [1.0_f64];
+        let mut ierr = 0_i32;
+        let i1 = integrate(
+            &mut |x, _args, err| {
+                *err = 0;
+                x
+            },
+            0.0,
+            1.0,
+            &args,
+            1e-3,
+            1e-3,
+            10,
+            &mut ierr,
+        );
+        assert_eq!(ierr, 0);
+        let i2 = integrate(
+            &mut |x, _args, err| {
+                *err = 0;
+                sin(x)
+            },
+            0.0,
+            PI,
+            &args,
+            1e-8,
+            1e-8,
+            10,
+            &mut ierr,
+        );
+        assert_eq!(ierr, 0);
+        let i3 = integrate(
+            &mut |x, _args, err| {
+                *err = 0;
+                sin(x)
+            },
+            0.0,
+            2.0 * PI,
+            &args,
+            1e-8,
+            1e-8,
+            10,
+            &mut ierr,
+        );
+        assert_eq!(ierr, 0);
+        let i4 = integrate(
+            &mut |x, _args, err| {
+                *err = 0;
+                exp(x)
+            },
+            0.0,
+            2.0,
+            &args,
+            1e-8,
+            1e-8,
+            50,
+            &mut ierr,
+        );
+        assert_eq!(ierr, 0);
+        let i5 = integrate(
+            &mut |x, _args, err| {
+                *err = 0;
+                exp(x)
+            },
+            0.0,
+            10.0,
+            &args,
+            1e-8,
+            1e-8,
+            50,
+            &mut ierr,
+        );
+        assert_eq!(ierr, 0);
+        let mut box_fn = |x: f64, _args: &[f64], err: &mut i32| {
+            *err = 0;
+            if (1.0..=2.0).contains(&x) {
+                1.0
+            } else {
+                0.0
+            }
+        };
+        let i6 =
+            integrate(&mut box_fn, 0.0, 2.0, &args, 1e-8, 1e-8, 50, &mut ierr);
+        assert_eq!(ierr, 0);
+        let i7 =
+            integrate(&mut box_fn, 0.99, 1.5, &args, 1e-8, 1e-8, 50, &mut ierr);
+        assert_eq!(ierr, 0);
         let int_vals = [
             0.5_f64,
             i1,

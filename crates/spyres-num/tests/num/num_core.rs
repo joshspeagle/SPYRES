@@ -40,14 +40,16 @@
 
 use proptest::prelude::*;
 use spyres_autodiff::DualOrder1;
-use spyres_num::num_lib_port::{find0_quadratic, two_piece_linear_coeffs};
+use spyres_num::num_lib_port::{
+    find0_quadratic, simp38, two_piece_linear_coeffs,
+};
 use spyres_num::{
     binary_search, binary_search_1based, bobyqa_port, brent_global_min,
     brent_local_min, brent_safe_zero, dfridr, find0, find_max_quadratic,
-    glomin, i4_uniform, integrate, linear_interp, local_min, look_for_brackets,
-    neumaier_sum, newuoa, perm_uniform, qsort_index, r8_uniform_01,
-    safe_root_dual, safe_root_with_brackets, safe_root_with_guess,
-    safe_root_without_brackets, two_sum, NumError,
+    i4_uniform, integrate, linear_interp, look_for_brackets, neumaier_sum,
+    newuoa, perm_uniform, qsort_index, r8_uniform_01, safe_root_dual,
+    safe_root_with_brackets, safe_root_with_guess, safe_root_without_brackets,
+    two_sum, NumError,
 };
 use spyres_num::{do_simplex, SimplexSetup};
 
@@ -255,30 +257,293 @@ fn test_find_max_quadratic_matches_upstream_verbatim() {
 fn test_dfridr_and_integrate_match_upstream_simp38_oracles() {
     // Derivative of sin(x) at x = 1.0 is cos(1.0)
     let x0 = 1.0_f64;
-    let (df, err) = dfridr(0.1, |h| spyres_math::sin(x0 + h)).unwrap();
+    let (df, err) = dfridr(0.1, &mut |h| spyres_math::sin(x0 + h));
     assert!((df - spyres_math::cos(x0)).abs() <= 1e-12);
     assert!(err <= 1e-11);
 
     let pi = std::f64::consts::PI;
+    let args = [1.0_f64];
+    let mut ierr = 0_i32;
     // Upstream test 1: int_0^1 x dx = 0.5
-    let (i1, _) = integrate(|x| x, 0.0, 1.0, 1e-10, 10_000).unwrap();
+    let i1 = integrate(
+        &mut |x, _args, err| {
+            *err = 0;
+            x
+        },
+        0.0,
+        1.0,
+        &args,
+        1e-10,
+        1e-10,
+        10,
+        &mut ierr,
+    );
+    assert_eq!(ierr, 0);
     assert!((i1 - 0.5).abs() <= 1e-12);
     // Upstream test 2: int_0^pi sin(x) dx = 2.0
-    let (i2, _) = integrate(spyres_math::sin, 0.0, pi, 1e-8, 10_000).unwrap();
+    let i2 = integrate(
+        &mut |x, _args, err| {
+            *err = 0;
+            spyres_math::sin(x)
+        },
+        0.0,
+        pi,
+        &args,
+        1e-8,
+        1e-8,
+        10,
+        &mut ierr,
+    );
+    assert_eq!(ierr, 0);
     assert!((i2 - 2.0).abs() <= 1e-8);
     // Upstream test 3: int_0^{2*pi} sin(x) dx = 0.0
-    let (i3, _) =
-        integrate(spyres_math::sin, 0.0, 2.0 * pi, 1e-8, 10_000).unwrap();
+    let i3 = integrate(
+        &mut |x, _args, err| {
+            *err = 0;
+            spyres_math::sin(x)
+        },
+        0.0,
+        2.0 * pi,
+        &args,
+        1e-8,
+        1e-8,
+        10,
+        &mut ierr,
+    );
+    assert_eq!(ierr, 0);
     assert!(i3.abs() <= 1e-8);
     // Upstream test 4: int_0^2 exp(x) dx = exp(2) - 1
-    let (i4, _) = integrate(spyres_math::exp, 0.0, 2.0, 1e-8, 10_000).unwrap();
+    let i4 = integrate(
+        &mut |x, _args, err| {
+            *err = 0;
+            spyres_math::exp(x)
+        },
+        0.0,
+        2.0,
+        &args,
+        1e-8,
+        1e-8,
+        50,
+        &mut ierr,
+    );
+    assert_eq!(ierr, 0);
     assert!((i4 - (spyres_math::exp(2.0_f64) - 1.0)).abs() <= 1e-8);
     // Upstream test 5: int_0^{10} exp(x) dx = exp(10) - 1
-    let (i5, _) = integrate(spyres_math::exp, 0.0, 10.0, 1e-6, 50_000).unwrap();
+    let i5 = integrate(
+        &mut |x, _args, err| {
+            *err = 0;
+            spyres_math::exp(x)
+        },
+        0.0,
+        10.0,
+        &args,
+        1e-6,
+        1e-6,
+        50,
+        &mut ierr,
+    );
+    assert_eq!(ierr, 0);
     assert!(
         (i5 - (spyres_math::exp(10.0_f64) - 1.0)).abs()
             <= 1e-6 * (spyres_math::exp(10.0_f64) - 1.0)
     );
+}
+
+#[test]
+fn test_n1_brent_edge_cases() {
+    // #1110: brent_local_min / brent_global_min honor max_tries, machep,
+    // degenerate bounds, NaN evaluations, and return (value, x, ierr).
+    let (fv, xv, ierr) =
+        brent_local_min(0, -1.0, 2.0, 1e-10, 1e-10, &mut |x| x * x);
+    assert_eq!(ierr, -1);
+    assert!((fv - xv * xv).abs() <= 1e-15);
+
+    let (fv_neg, xv_neg, ierr_neg) =
+        brent_local_min(-1, 0.0, 1.0, 1e-10, 1e-10, &mut |x| x + 3.0);
+    assert_eq!(ierr_neg, 0);
+    let c = 0.5 * (3.0 - 5.0_f64.sqrt());
+    assert_eq!(xv_neg.to_bits(), c.to_bits());
+    assert_eq!(fv_neg.to_bits(), (c + 3.0).to_bits());
+
+    let (fg_zero, _xg_zero, ierr_gz) = brent_global_min(
+        0,
+        -1.0,
+        2.0,
+        0.5,
+        2.0,
+        f64::EPSILON,
+        1e-8,
+        1e-8,
+        &mut |x| x * x,
+    );
+    assert_eq!(ierr_gz, -1);
+    assert!(fg_zero.is_finite());
+
+    let (fg_deg, xg_deg, ierr_deg) = brent_global_min(
+        100,
+        3.0,
+        1.0,
+        2.0,
+        10.0,
+        f64::EPSILON,
+        1e-8,
+        1e-8,
+        &mut |x| x * x,
+    );
+    assert_eq!(ierr_deg, 0);
+    assert_eq!(xg_deg, 1.0);
+    assert_eq!(fg_deg, 1.0);
+
+    let (fl_nan, _xl_nan, ierr_ln) =
+        brent_local_min(2, 0.0, 1.0, 1e-8, 1e-8, &mut |_| f64::NAN);
+    assert_eq!(ierr_ln, -1);
+    assert!(fl_nan.is_nan());
+
+    let (fg_nan_deg, xg_nan_deg, ierr_gnd) = brent_global_min(
+        10,
+        0.0,
+        1.0,
+        0.5,
+        0.0,
+        f64::EPSILON,
+        1e-8,
+        1e-8,
+        &mut |x| if x == 0.0 { f64::NAN } else { 4.0 },
+    );
+    assert_eq!(ierr_gnd, 0);
+    assert_eq!(xg_nan_deg, 0.0);
+    assert!(fg_nan_deg.is_nan());
+
+    let (fg_nan_hi, xg_nan_hi, ierr_gnh) = brent_global_min(
+        10,
+        0.0,
+        1.0,
+        0.5,
+        0.0,
+        f64::EPSILON,
+        1e-8,
+        1e-8,
+        &mut |x| if x == 1.0 { f64::NAN } else { 4.0 },
+    );
+    assert_eq!(ierr_gnh, 0);
+    assert_eq!(xg_nan_hi, 0.0);
+    assert_eq!(fg_nan_hi, 4.0);
+}
+
+#[test]
+fn test_n1_integrate_and_simp38_edge_cases() {
+    // #1115 + #1491: simp38 ierr exits & integrator sNaN (0x7FF4...) exits.
+    const SNAN_BITS: u64 = 0x7FF4_0000_0000_0000;
+    for fail_eval in 1..=4 {
+        let mut calls = 0;
+        let mut ierr = 0;
+        let r = simp38(
+            &mut |x, _args, err| {
+                calls += 1;
+                if calls == fail_eval {
+                    *err = -fail_eval;
+                }
+                x + 1.0
+            },
+            0.0,
+            3.0,
+            &[],
+            &mut ierr,
+        );
+        assert_eq!(ierr, -fail_eval);
+        assert_eq!(calls, fail_eval);
+        let expected_partial = match fail_eval {
+            1 => 1.0,
+            2 => 1.0 + 3.0 * 2.0,
+            3 => 1.0 + 3.0 * 2.0 + 3.0 * 3.0,
+            4 => 1.0 + 3.0 * 2.0 + 3.0 * 3.0 + 4.0,
+            _ => unreachable!(),
+        };
+        assert_eq!(r, expected_partial);
+    }
+
+    let mut ierr = 0;
+    let r_bad_steps = integrate(
+        &mut |_, _, _| panic!("must not evaluate"),
+        0.0,
+        1.0,
+        &[],
+        1e-8,
+        1e-8,
+        0,
+        &mut ierr,
+    );
+    assert_eq!(ierr, -1);
+    assert_eq!(r_bad_steps.to_bits(), SNAN_BITS);
+
+    let r_bad_bounds = integrate(
+        &mut |_, _, _| panic!("must not evaluate"),
+        2.0,
+        1.0,
+        &[],
+        1e-8,
+        1e-8,
+        5,
+        &mut ierr,
+    );
+    assert_eq!(ierr, -1);
+    assert_eq!(r_bad_bounds.to_bits(), SNAN_BITS);
+
+    let r_val1_err = integrate(
+        &mut |_, _, err| {
+            *err = -11;
+            5.0
+        },
+        0.0,
+        1.0,
+        &[],
+        1e-8,
+        1e-8,
+        5,
+        &mut ierr,
+    );
+    assert_eq!(ierr, -11);
+    assert_eq!(r_val1_err.to_bits(), SNAN_BITS);
+
+    let mut eval_n = 0;
+    let r_val2_err = integrate(
+        &mut |_, _, err| {
+            eval_n += 1;
+            if eval_n > 4 {
+                *err = -12;
+            }
+            1.0
+        },
+        0.0,
+        1.0,
+        &[],
+        1e-8,
+        1e-8,
+        5,
+        &mut ierr,
+    );
+    assert_eq!(ierr, -12);
+    assert_eq!(r_val2_err.to_bits(), SNAN_BITS);
+}
+
+#[test]
+fn test_n1_dfridr_and_linear_interp_edge_cases() {
+    // #1116: dfridr initializes ans = 0.0 when NaN leaves err = big = 1e50,
+    // and shrinks step by sqrt(2) up to 20 columns.
+    let mut step_calls = 0usize;
+    let (df_nan, err_nan) = dfridr(0.5, &mut |_| {
+        step_calls += 1;
+        f64::NAN
+    });
+    assert_eq!(df_nan, 0.0);
+    assert_eq!(err_nan, 1.0e50);
+    assert_eq!(step_calls, 40);
+
+    // #1125: linear_interp on x1 == x2 computes (y1 + y2) / 2.0 (overflowing
+    // unlike f64::midpoint).
+    let huge = 1.0e308_f64;
+    assert_eq!(linear_interp(2.0, huge, 2.0, huge, 5.0), f64::INFINITY);
+    assert_eq!(linear_interp(2.0, 3.0, 2.0, 5.0, 99.0), 4.0);
 }
 
 /// Verifies [`brent_safe_zero`], [`brent_local_min`], and [`brent_global_min`]
@@ -302,20 +567,30 @@ fn test_brent_safe_zero_and_minimization_match_analytical_oracles() {
     assert!(fz.abs() <= 1e-12);
 
     // Local minimum of (x - 2)^2 - 1 on [-10, 10] at x = 2, f = -1
-    let (xm, fm) = brent_local_min(200, -10.0, 10.0, 1e-10, 1e-10, |x| {
-        Ok((x - 2.0) * (x - 2.0) - 1.0)
-    })
-    .unwrap();
+    let (fm, xm, ierr) =
+        brent_local_min(200, -10.0, 10.0, 1e-10, 1e-10, &mut |x| {
+            (x - 2.0) * (x - 2.0) - 1.0
+        });
+    assert_eq!(ierr, 0);
     assert!((xm - 2.0).abs() <= 1e-8);
     assert!((fm - (-1.0)).abs() <= 1e-14);
 
     // Global minimum on multimodal quartic (x^2 - 4)^2 + 0.2*x on [-3, 3]
-    let (xg, fg) =
-        brent_global_min(400, -3.0, 3.0, 0.5, 50.0, 1e-8, 1e-8, |x| {
+    let (fg, xg, ierr) = brent_global_min(
+        400,
+        -3.0,
+        3.0,
+        0.5,
+        50.0,
+        f64::EPSILON,
+        1e-8,
+        1e-8,
+        &mut |x| {
             let u = x * x - 4.0;
-            Ok(u * u + 0.2 * x)
-        })
-        .unwrap();
+            u * u + 0.2 * x
+        },
+    );
+    assert_eq!(ierr, 0);
     assert!(xg < -1.9 && fg < -0.35);
 }
 
@@ -724,70 +999,130 @@ fn test_nm_simplex_matches_all_six_upstream_benchmarks() {
     assert!(r_tr.f_min < 1e-10);
 }
 
-/// Verifies [`glomin`], [`local_min`], and [`brent_safe_zero`] across all 10
-/// minimization functions (`h_01..h_05`, `g_01..g_05`) and 5 root functions
-/// (`f_01..f_05`) from `num/test/src/test_brent.f90` (`num/test/test_output:150-206`).
-#[test]
-fn test_brent_all_ten_minimization_and_five_root_functions() {
-    let machep = f64::EPSILON;
-    let e = machep.sqrt();
+fn verify_global_min_h01_to_h05(machep: f64, e: f64) {
     for m in [0.0, 100.0] {
-        let (x, fx) =
-            glomin(10_000, 7.0, 9.0, 8.0, m, e, e, |x| Ok(2.0 - x)).unwrap();
+        let (fx, x, ierr) = brent_global_min(
+            10_000,
+            7.0,
+            9.0,
+            8.0,
+            m,
+            machep,
+            e,
+            e,
+            &mut |x| 2.0 - x,
+        );
+        assert_eq!(ierr, 0);
         assert!((x - 9.0).abs() <= 1e-6 && (fx - (-7.0)).abs() <= 1e-6);
     }
     for m in [2.0, 2.1] {
-        let (x, fx) =
-            glomin(10_000, -1.0, 2.0, 0.5, m, e, e, |x| Ok(x * x)).unwrap();
+        let (fx, x, ierr) = brent_global_min(
+            10_000,
+            -1.0,
+            2.0,
+            0.5,
+            m,
+            machep,
+            e,
+            e,
+            &mut |x| x * x,
+        );
+        assert_eq!(ierr, 0);
         assert!(x.abs() <= 1e-6 && fx.abs() <= 1e-12);
     }
     for m in [14.0, 28.0] {
-        let (x, fx) =
-            glomin(10_000, -0.5, 2.0, 0.75, m, e, e, |x| Ok(x * x * (x + 1.0)))
-                .unwrap();
+        let (fx, x, ierr) = brent_global_min(
+            10_000,
+            -0.5,
+            2.0,
+            0.75,
+            m,
+            machep,
+            e,
+            e,
+            &mut |x| x * x * (x + 1.0),
+        );
+        assert_eq!(ierr, 0);
         assert!(x.abs() <= 1e-5 && fx.abs() <= 1e-10);
     }
-    let (x4, fx4) = glomin(10_000, -10.0, 10.0, 0.0, 72.0, e, e, |x| {
-        Ok((x + spyres_math::sin(x)) * spyres_math::exp(-x * x))
-    })
-    .unwrap();
+    let (fx4, x4, ierr4) = brent_global_min(
+        10_000,
+        -10.0,
+        10.0,
+        0.0,
+        72.0,
+        machep,
+        e,
+        e,
+        &mut |x| (x + spyres_math::sin(x)) * spyres_math::exp(-x * x),
+    );
+    assert_eq!(ierr4, 0);
     assert!((x4 - (-0.679_578_66)).abs() <= 1e-5 && fx4 < -0.824);
-    let (x5, fx5) = glomin(10_000, -10.0, 10.0, 0.0, 72.0, e, e, |x| {
-        Ok((x - spyres_math::sin(x)) * spyres_math::exp(-x * x))
-    })
-    .unwrap();
+    let (fx5, x5, ierr5) = brent_global_min(
+        10_000,
+        -10.0,
+        10.0,
+        0.0,
+        72.0,
+        machep,
+        e,
+        e,
+        &mut |x| (x - spyres_math::sin(x)) * spyres_math::exp(-x * x),
+    );
+    assert_eq!(ierr5, 0);
     assert!(
         (x5 - (-0.679_578_66)).abs() <= 2.0 && fx5 < -0.05,
         "x5={x5}, fx5={fx5}"
     );
+}
 
-    let eps = 10.0 * e;
-    let (xg1, fg1) =
-        local_min(10_000, 0.0, std::f64::consts::PI, eps, eps, |x| {
-            Ok(spyres_math::pow2(x - 2.0) + 1.0)
-        })
-        .unwrap();
+fn verify_local_min_g01_to_g05(eps: f64) {
+    let (fg1, xg1, ig1) = brent_local_min(
+        10_000,
+        0.0,
+        std::f64::consts::PI,
+        eps,
+        eps,
+        &mut |x| spyres_math::pow2(x - 2.0) + 1.0,
+    );
+    assert_eq!(ig1, 0);
     assert!((xg1 - 2.0).abs() <= 1e-6 && (fg1 - 1.0).abs() <= 1e-12);
-    let (xg2, _) = local_min(10_000, 0.0, 1.0, eps, eps, |x| {
-        Ok(x * x + spyres_math::exp(-x))
-    })
-    .unwrap();
+    let (_fg2, xg2, ig2) =
+        brent_local_min(10_000, 0.0, 1.0, eps, eps, &mut |x| {
+            x * x + spyres_math::exp(-x)
+        });
+    assert_eq!(ig2, 0);
     assert!((2.0 * xg2 - spyres_math::exp(-xg2)).abs() <= 1e-6);
-    let (xg3, _) = local_min(10_000, -2.0, 2.0, eps, eps, |x| {
-        Ok(((x * x + 2.0) * x + 1.0) * x + 3.0)
-    })
-    .unwrap();
+    let (_fg3, xg3, ig3) =
+        brent_local_min(10_000, -2.0, 2.0, eps, eps, &mut |x| {
+            ((x * x + 2.0) * x + 1.0) * x + 3.0
+        });
+    assert_eq!(ig3, 0);
     assert!((4.0 * spyres_math::pow3(xg3) + 4.0 * xg3 + 1.0).abs() <= 1e-6);
-    let (xg4, _) = local_min(10_000, 1e-4, 1.0, eps, eps, |x| {
-        Ok(spyres_math::exp(x) + 0.01 / x)
-    })
-    .unwrap();
+    let (_fg4, xg4, ig4) =
+        brent_local_min(10_000, 1e-4, 1.0, eps, eps, &mut |x| {
+            spyres_math::exp(x) + 0.01 / x
+        });
+    assert_eq!(ig4, 0);
     assert!((spyres_math::exp(xg4) - 0.01 / (xg4 * xg4)).abs() <= 1e-5);
-    let (xg5, _) = local_min(10_000, 2e-4, 2.0, eps, eps, |x| {
-        Ok(spyres_math::exp(x) - 2.0 * x + 0.01 / x - 1e-6 / (x * x))
-    })
-    .unwrap();
+    let (_fg5, xg5, ig5) =
+        brent_local_min(10_000, 2e-4, 2.0, eps, eps, &mut |x| {
+            spyres_math::exp(x) - 2.0 * x + 0.01 / x - 1e-6 / (x * x)
+        });
+    assert_eq!(ig5, 0);
     assert!(xg5 > 0.05 && xg5 < 1.0);
+}
+
+/// Verifies [`brent_global_min`], [`brent_local_min`], and
+/// [`brent_safe_zero`] across all 10 minimization functions (`h_01..h_05`,
+/// `g_01..g_05`) and 5 root functions (`f_01..f_05`) from
+/// `num/test/src/test_brent.f90` (`num/test/test_output:150-206`).
+#[test]
+fn test_brent_all_ten_minimization_and_five_root_functions() {
+    let machep = f64::EPSILON;
+    let e = machep.sqrt();
+    verify_global_min_h01_to_h05(machep, e);
+    verify_local_min_g01_to_g05(10.0 * e);
 
     let root_cases: [(f64, f64, fn(f64) -> f64); 5] = [
         (1.0, 2.0, |x| spyres_math::sin(x) - 0.5 * x),

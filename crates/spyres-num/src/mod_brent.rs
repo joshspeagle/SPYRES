@@ -3,11 +3,12 @@
 //! public entries `brent_global_min` and `brent_local_min` of
 //! `num_brent.dek`. Upstream returns the minimum value and sets `x` and
 //! `ierr`; here the three come back as `(value, x, ierr)`. `ierr = -1` when
-//! `max_tries` is exhausted. Fortran `max` follows gfortran operand order.
+//! `max_tries` is exhausted. Fortran `max` follows gfortran SSE2 `maxsd`
+//! operand order (`mod_brent.o:0x103f`).
 
 #![allow(clippy::manual_midpoint, clippy::assign_op_pattern)]
 
-use crate::mod_newton::fmax;
+use spyres_math::f_max_mesa;
 
 /// `eval_global_min` (`mod_brent.f90:14-260`): global minimum of `f` on
 /// `[a, b]` given a bound `m` on the second derivative. Returns
@@ -52,7 +53,7 @@ pub fn eval_global_min(
     }
     let mut y3;
     let mut iter = 1_i32;
-    while iter <= max_tries + 1 {
+    while iter <= max_tries.wrapping_add(1) {
         if iter > max_tries {
             ierr = -1;
             break;
@@ -119,7 +120,7 @@ pub fn eval_global_min(
         }
         a3 = if 0.0 < p * q { a2 + p / q } else { r };
         loop {
-            a3 = fmax(a3, r);
+            a3 = f_max_mesa(a3, r);
             if b <= a3 {
                 a3 = b;
                 y3 = yb;
@@ -182,7 +183,7 @@ pub fn eval_local_min(
     let mut fv = fw;
     let mut d = 0.0_f64;
     let mut iter = 1_i32;
-    while iter <= max_tries + 1 {
+    while iter <= max_tries.wrapping_add(1) {
         let m = 0.5 * (sa + sb);
         let tol = eps * x.abs() + t;
         let t2 = 2.0 * tol;
