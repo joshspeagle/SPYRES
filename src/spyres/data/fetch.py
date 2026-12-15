@@ -309,7 +309,7 @@ def resolve_mesa_artifacts_dir(
     explicit: str | pathlib.Path | None = None,
     data_dir: pathlib.Path | None = None,
 ) -> pathlib.Path:
-    """Resolve the extraction root for ``mesa-artifacts-v1.tar.zst``."""
+    """Resolve the extraction root for ``mesa-artifacts-v2.tar.zst``."""
     return _resolve_sibling_bundle_dir(
         explicit, "SPYRES_ARTIFACTS_DIR", "mesa_artifacts", data_dir
     )
