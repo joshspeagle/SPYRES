@@ -372,6 +372,7 @@ pub fn eval_surf_bc(model: &mut StarModel) -> Result<(), StarError> {
         };
         model.ln_peos_surf_ad = StarAdOrder1::constant(model.ln_peos[0]);
         model.ln_t_surf_ad = StarAdOrder1::constant(model.ln_t[0]);
+        model.have_surf_pt = true;
         return Ok(());
     }
     if model.controls.use_other_surface_pt {
@@ -455,6 +456,7 @@ fn set_surf_diagnostic_ad(model: &mut StarModel) {
     lnt.d1[I_L_00] = sp.dlnt_dl;
     model.ln_peos_surf_ad = lnp;
     model.ln_t_surf_ad = lnt;
+    model.have_surf_pt = true;
 }
 
 /// `get_surf_PT` (`star/private/hydro_vars.f90:779-1030`) with `Teff = s% Teff`
@@ -481,6 +483,7 @@ pub fn get_surf_pt(model: &mut StarModel, teff: f64) -> Result<(), StarError> {
     };
     let sp = get_surf_pt_args(model, teff, false, need_p_surf, need_t_surf)?;
     model.surf_pt = sp;
+    model.have_surf_pt = true;
     check_surf_pt_outputs(model, &sp)
 }
 

@@ -587,7 +587,7 @@ pub fn eval_photosphere_info(model: &StarModel) -> PhotosphereInfo {
                 // evaluated left to right as upstream writes it
                 // (`star/private/star_utils.f90:1174-1184`).
                 let tface_0 = if k == 0 {
-                    spyres_math::exp(model.ln_t_surf_ad.val)
+                    model.surface_t_for_report()
                 } else {
                     0.5 * (model.t[k] + model.t[k - 1])
                 };
