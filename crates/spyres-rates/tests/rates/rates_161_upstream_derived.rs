@@ -7400,6 +7400,23 @@ fn test_ecapture_custom_tables_and_bounds() {
             ev.expect_err("exothermic capture must hit the eval_psi stop");
         assert!(err.to_string().contains("eval_psi.f90:68"), "{err}");
         let bad_trans = "al26-1 mg26 1\n9 1 5.0\n";
-        assert!(EcaptureTables::from_str_pair(states_src, bad_trans).is_err());
+        let bad = EcaptureTables::from_str_pair(states_src, bad_trans)
+            .expect("load_ecapture defers Si/Sf bounds checks (#1857)");
+        let bounds_err = eval_ecapture_pair_with_tables(
+            &bad,
+            "al26-1",
+            "mg26",
+            1.2,
+            7.2e9,
+            28.0,
+            -27.5,
+            9.4,
+            CoulombMuiOption::Pcr2009,
+            CoulombVsOption::Itoh2002,
+            12.0,
+            24.0,
+        )
+        .expect_err("out-of-range Si must error at eval_ecapture (#1857)");
+        assert!(bounds_err.to_string().contains("#1857"), "{bounds_err}");
     });
 }

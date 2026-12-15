@@ -770,7 +770,7 @@ pub fn eval_interp_rate_table(
             "empty interpolated rate table".to_string(),
         ));
     }
-    let t8 = (temp * 1.0e-8).clamp(t8s[0], t8s[t8s.len() - 1]);
+    let t8 = temp * 1.0e-8;
     let (val, slope) = interp_value_and_slope(t8s, f1, t8).map_err(|e| {
         RatesError::InvalidTableData(format!(
             "rate table interpolation failed at T={temp:e}: {e}"

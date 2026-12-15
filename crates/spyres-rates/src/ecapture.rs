@@ -277,14 +277,17 @@ fn eval_ecapture_reaction(
 
     // phase space integrals (`eval_ecapture.f90:258-284`)
     for &(si, sf, logft) in trans {
-        let level = |states: &[(f64, f64)], idx: usize, side: &str| {
-            idx.checked_sub(1)
+        let level = |states: &[(f64, f64)], idx: isize, side: &str| {
+            usize::try_from(idx)
+                .ok()
+                .and_then(|v| v.checked_sub(1))
                 .and_then(|k| states.get(k))
                 .map(|&(e, _)| e)
                 .ok_or_else(|| {
                     RatesError::InvalidTableData(format!(
                         "ecapture {side} state index {idx} out of range \
-                         (len={}) for '{lhs_name} -> {rhs_name}'",
+                         (len={}) for '{lhs_name} -> {rhs_name}' \
+                         (eval_ecapture.f90:231,263-264; #1857)",
                         states.len()
                     ))
                 })
@@ -308,7 +311,7 @@ fn eval_ecapture_reaction(
         // convert to rates; protect against 0s
         let ln2ft = LN2 * spyres_math::exp10(-logft);
         if ie_ad > 0.0 && je_ad > 0.0 {
-            let pj = ppi[si - 1];
+            let pj = ppi[(si as usize) - 1];
             lambda_ad = lambda_ad + ie_ad * ln2ft * pj;
             neutrino_ad = neutrino_ad + mec2 * je_ad * ln2ft * pj;
         }

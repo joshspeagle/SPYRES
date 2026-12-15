@@ -350,7 +350,7 @@ impl Approx21Indices {
         } else {
             (rxn("rni56ec_to_fe56")?, 0)
         };
-        let m = g.num_reactions;
+        let m = if plus_co56 { 94 } else { 93 };
         Ok(Self {
             plus_co56,
             ih1: iso("h1")?,

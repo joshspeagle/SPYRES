@@ -281,17 +281,27 @@ fn test_al26_isomer_links_and_validation() {
         ]
     );
 
-    // Split across an include file must pass top-level validation.
+    // Upstream `net_initialize.f90:394-416` runs the al26 consistency checks at
+    // the end of every recursive `do_read_net_file` call, so an incomplete
+    // `al26-1`-only include fails unless the included file closes the pair.
     dir.write("part1.net", "add_isos_and_reactions(al26-1)\n");
     dir.write(
         "split.net",
         "include 'part1.net'\nadd_isos_and_reactions(al26-2)\n",
     );
-    let g_split =
-        NetGeneralInfo::from_name_or_dir("split.net", Some(dir.dir()))
-            .expect("split include al26-1/2");
-    assert_eq!(g_split.num_isos, 2);
-    assert_eq!(g_split.num_reactions, 2);
+    let split_err = NetGeneralInfo::from_name_or_dir("split.net", Some(dir.dir()))
+        .expect_err("split al26-1-only include must fail as upstream");
+    assert!(
+        matches!(split_err, NetError::ParseError(ref s) if s.contains("must specify al26-2 if al26-1 is set")),
+        "unexpected split include error: {split_err:?}"
+    );
+    dir.write("both_inc.net", "add_isos_and_reactions(al26-1 al26-2)\n");
+    dir.write("use_both_inc.net", "include 'both_inc.net'\n");
+    let g_inc_both =
+        NetGeneralInfo::from_name_or_dir("use_both_inc.net", Some(dir.dir()))
+            .expect("include with complete al26-1/2 pair");
+    assert_eq!(g_inc_both.num_isos, 2);
+    assert_eq!(g_inc_both.num_reactions, 2);
 
     // Invalid combinations must fail loudly with ParseError.
     for (fname, body, msg) in [

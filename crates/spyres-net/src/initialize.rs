@@ -11,7 +11,9 @@ use spyres_rates::{RateTable1D, RatesCatalog, ReactionInfo, WeakTable};
 
 use crate::approx21::Approx21Indices;
 use crate::parser::ParsedNetDef;
-use crate::rate_cache::{build_rate_tables_in_run, compute_net_identity_id};
+use crate::rate_cache::{
+    build_rate_tables_in_run_with_policy, compute_net_identity_id,
+};
 use crate::reaction_synth::mesa_reaction_qtotal;
 use crate::reverse_pairs::HARDWIRED_REVERSE_PAIRS;
 use crate::run_state::RatesRun;
@@ -221,9 +223,36 @@ impl NetGeneralInfo {
         rate_overrides: &[(String, Arc<RateTable1D>)],
         run: &RatesRun,
     ) -> Result<Self, NetError> {
+        Self::from_name_or_dir_in_run_with_policy(
+            net_filename,
+            search_dir,
+            rate_overrides,
+            true,
+            run,
+        )
+    }
+
+    /// As [`Self::from_name_or_dir_in_run`], letting callers mirror a local
+    /// `rate_list.txt` that replaces default `op_code == 1` tables
+    /// (`use_default_rate_tables = false`, `#896`).
+    ///
+    /// # Errors
+    /// As [`Self::from_parsed_in_run`].
+    pub fn from_name_or_dir_in_run_with_policy(
+        net_filename: &str,
+        search_dir: Option<&std::path::Path>,
+        rate_overrides: &[(String, Arc<RateTable1D>)],
+        use_default_rate_tables: bool,
+        run: &RatesRun,
+    ) -> Result<Self, NetError> {
         let parsed =
             ParsedNetDef::parse_from_name_or_dir(net_filename, search_dir)?;
-        Self::from_parsed_in_run(parsed, rate_overrides, run)
+        Self::from_parsed_in_run_with_policy(
+            parsed,
+            rate_overrides,
+            use_default_rate_tables,
+            run,
+        )
     }
 
     /// Installs user weak tables (`weak_rate_list.txt`,
@@ -237,6 +266,29 @@ impl NetGeneralInfo {
             .iter()
             .map(|t| ((t.lhs_id, t.rhs_id), Arc::clone(t)))
             .collect();
+    }
+
+    /// Installs tables from a case-local `weak_rate_list.txt` (`#897`):
+    /// activates local pairs in `weaklib_ids` and clears `weaklib_ids` for
+    /// pairs that originate solely in the default `weak_rate_list.txt`
+    /// (`rates/private/load_weak.f90:491-503`) when omitted from the local list.
+    pub fn set_local_weak_tables(&mut self, tables: &[Arc<WeakTable>]) {
+        self.set_user_weak_tables(tables);
+        let cat = RatesCatalog::builtin();
+        let next_custom_id = cat.weak_tables.len().max(1) + 1;
+        for (k, &rxn_num) in self.weak_reaction_num.iter().enumerate() {
+            let rxn = &self.reactions[rxn_num - 1];
+            let pair = (rxn.weak_isos[0], rxn.weak_isos[1]);
+            if self.user_weak_tables.contains_key(&pair) {
+                if self.weaklib_ids[k] == 0 {
+                    self.weaklib_ids[k] = next_custom_id + k;
+                }
+                continue;
+            }
+            if cat.is_default_weak_list_only_pair(pair.0, pair.1) {
+                self.weaklib_ids[k] = 0;
+            }
+        }
     }
 
     /// The user weak table installed for the `(lhs, rhs)` `chem_id` pair
@@ -277,8 +329,27 @@ impl NetGeneralInfo {
     /// As [`Self::from_parsed_with_rate_overrides`], and where a rate table
     /// the run creates fails as upstream does.
     pub fn from_parsed_in_run(
+        parsed: ParsedNetDef,
+        rate_overrides: &[(String, Arc<RateTable1D>)],
+        run: &RatesRun,
+    ) -> Result<Self, NetError> {
+        Self::from_parsed_in_run_with_policy(
+            parsed,
+            rate_overrides,
+            true,
+            run,
+        )
+    }
+
+    /// As [`Self::from_parsed_in_run`], controlling whether built-in default
+    /// `op_code == 1` tables are active when no override is supplied (`#896`).
+    ///
+    /// # Errors
+    /// As [`Self::from_parsed_in_run`].
+    pub fn from_parsed_in_run_with_policy(
         mut parsed: ParsedNetDef,
         rate_overrides: &[(String, Arc<RateTable1D>)],
+        use_default_rate_tables: bool,
         run: &RatesRun,
     ) -> Result<Self, NetError> {
         let mut run_state = run.lock()?;
@@ -402,6 +473,13 @@ impl NetGeneralInfo {
                 continue;
             }
             let r_ir = reverse_id_for_kind_ne_other[idx];
+            if r_ir == 0 {
+                return Err(NetError::InvalidReactionOrIso(format!(
+                    "setup_reaction_info: missing reverse id for '{}' \
+                     (net_initialize.f90:2050-2054)",
+                    reactions[idx].name
+                )));
+            }
             let Some(&r_i_1based) = rtab.get(&r_ir) else {
                 idx += 1;
                 continue;
@@ -542,8 +620,12 @@ impl NetGeneralInfo {
             .map(|(i, r)| (r.id, i + 1))
             .collect();
 
-        let rattab_splines =
-            build_rate_tables_in_run(&ordered_reactions, st, rate_overrides)?;
+        let rattab_splines = build_rate_tables_in_run_with_policy(
+            &ordered_reactions,
+            st,
+            rate_overrides,
+            use_default_rate_tables,
+        )?;
         let identity_id = compute_net_identity_id(
             &parsed.net_filename,
             &chem_id,

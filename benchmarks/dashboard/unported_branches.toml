@@ -7,18 +7,18 @@ scanned_rust_files = 1213
 test_files_excluded = 183
 test_hits_excluded = 13
 suppressed_tier2_hits = 103
-tracked_branch_hits = 57
+tracked_branch_hits = 54
 undeclared_hits = 0
 full_mismatches = 0
 unmapped_or_unwired = 3
-unported_branch = 18
+unported_branch = 15
 declared_unsupported = 0
 deferred_scope = 1
 api_subset = 9
 upstream_faithful = 11
 stale_scaffolding = 18
-comment_hits = 103
-stale_comments = 51
+comment_hits = 101
+stale_comments = 49
 
 [[branches]]
 id = "adipls::srdist::i_inout_files_error"
@@ -361,23 +361,6 @@ status_reason = "ok"
 snippet = "sorry: newton numerical jacobian does not support numerical block triangular jacobians."
 
 [[branches]]
-id = "rates::weak::eval_weak_reaction_info_ecapture"
-crate = "spyres-rates"
-path = "crates/spyres-rates/src/weak.rs"
-symbol = "eval_weak_reaction_info"
-pattern_tag = "str:does_not_support"
-classification = "unported_branch"
-issue = "#1790"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["rates/public/rates_lib.f90 (partial)"]
-manifest_routines = ["rates/public/rates_lib.f90::eval_weak_reaction_info"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "eval_weak_reaction_info does not support do_ecapture=true for '{lhs_name} -> {rhs_name}' because rates/public/rates_lib.f90:760-768 calls eval_ecapture_reaction"
-
-[[branches]]
 id = "star::evolve::do_internal_evolve_rsp_relax"
 crate = "spyres-star"
 path = "crates/spyres-star/src/evolve/evolve.rs"
@@ -716,40 +699,6 @@ is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "remesh_split_merge does not support RSP2_flag"
-
-[[branches]]
-id = "star::micro::local_rate_list_missing_opcode1"
-crate = "spyres-star"
-path = "crates/spyres-star/src/micro/micro.rs"
-symbol = "get_or_load_net_with_canonical_dir"
-pattern_tag = "str:not_supported"
-classification = "unported_branch"
-issue = "#896"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["star/private/net.f90 (partial)"]
-manifest_routines = ["star/private/net.f90::net_tables", "star/private/net.f90::set_net"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "rate_tables_dir '{}' has its own rate_list.txt, so upstream does not load the default rate table for '{}'; that case is not supported"
-
-[[branches]]
-id = "star::micro::local_weak_rate_list_missing_be7"
-crate = "spyres-star"
-path = "crates/spyres-star/src/micro/micro.rs"
-symbol = "get_or_load_net_with_canonical_dir"
-pattern_tag = "str:not_supported"
-classification = "unported_branch"
-issue = "#897"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["star/private/net.f90 (partial)"]
-manifest_routines = ["star/private/net.f90::net_tables", "star/private/net.f90::set_net"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "rate_tables_dir '{}' has its own weak_rate_list.txt without r_be7_wk_li7, so upstream has no be7 -> li7 weak table; that case is not supported"
 
 [[branches]]
 id = "star::micro::op_mono_not_ported_const"
@@ -1284,22 +1233,6 @@ symbol = "remove_surface_cut"
 pattern_tag = "str:not_ported"
 is_unwired = false
 snippet = "// not ported, #505; default `.false.`). The ZAMS model is built without"
-
-[[stale_comments]]
-path = "crates/spyres-star/src/micro/micro.rs"
-crate = "spyres-star"
-symbol = "micro"
-pattern_tag = "str:not_ported"
-is_unwired = false
-snippet = "// A local weak list without r_be7_wk_li7: not ported, an explicit"
-
-[[stale_comments]]
-path = "crates/spyres-star/src/micro/micro.rs"
-crate = "spyres-star"
-symbol = "micro"
-pattern_tag = "str:not_ported"
-is_unwired = false
-snippet = "// table, which is not ported."
 
 [[stale_comments]]
 path = "crates/spyres-star/src/micro/op_mono.rs"

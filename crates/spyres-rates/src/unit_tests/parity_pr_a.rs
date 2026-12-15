@@ -987,10 +987,14 @@ fn test_897_local_weak_rate_list_omitting_be7_uses_weak_lowt_fallback() {
     use std::sync::Arc;
 
     use crate::raw_rates::{eval_reaction_raw_with_table_policy, RateTable1D};
+    use crate::ecapture::SpecialWeakRates;
     use crate::tfactors::TFactors;
+    use crate::types::{CoulombMuiOption, CoulombVsOption, WeakRateEval};
     use crate::user_tables::ActiveWeakTables;
-    use crate::weak::{eval_weak_reaction_info, WeaklibBlendControls};
-    use crate::RatesError;
+    use crate::weak::{
+        eval_weak_reaction_info, eval_weak_reaction_info_n, WeakInfoState,
+        WeaklibBlendControls,
+    };
 
     let cat = RatesCatalog::builtin();
     let ir_be7 = cat
@@ -1036,7 +1040,7 @@ fn test_897_local_weak_rate_list_omitting_be7_uses_weak_lowt_fallback() {
         0.015,
         100.0,
         false,
-        false,
+        None,
         &default_blend,
     )
     .expect("eval_weak_reaction_info fallback");
@@ -1072,7 +1076,7 @@ fn test_897_local_weak_rate_list_omitting_be7_uses_weak_lowt_fallback() {
         0.015,
         100.0,
         false,
-        false,
+        None,
         &default_blend,
     )
     .expect("default blended be7->li7");
@@ -1093,7 +1097,7 @@ fn test_897_local_weak_rate_list_omitting_be7_uses_weak_lowt_fallback() {
         0.015,
         100.0,
         false,
-        false,
+        None,
         &shifted_blend,
     )
     .expect("shifted blend");
@@ -1114,27 +1118,95 @@ fn test_897_local_weak_rate_list_omitting_be7_uses_weak_lowt_fallback() {
         0.015,
         100.0,
         false,
-        false,
+        None,
         &low_hi_z_blend,
     )
     .expect("hi_z threshold lowered to Z=4");
     assert_eq!(ev_hi_z.lambda.to_bits(), rxn_be7.weak_lowt_rate.to_bits());
 
-    // `do_ecapture = true` must error explicitly (`rates/public/rates_lib.f90:760-768`).
-    let err_ecap = eval_weak_reaction_info(
-        &default_tables,
+    // `#1790` (`A15`, `rates/public/rates_lib.f90:760-768`): single-pair
+    // `eval_weak_reaction_info` supports `do_ecapture` bit-identically with `eval_weak_reaction_info_n`.
+    let sw = SpecialWeakRates {
+        tables: EcaptureTables::builtin().clone(),
+        which_mui: CoulombMuiOption::None,
+        which_vs: CoulombVsOption::None,
+    };
+    let cc = coulomb_set_context(1.0e8, 1.0e8, 8.0, 8.0, 12.0, 24.0, 144.0);
+    let id_na24 = default_tables.weak_id_by_pair("na24", "ne24").unwrap() as i32;
+    for (t9, ye_rho, eta, deta_t, deta_r) in [
+        (0.1, 1.0e8, 40.0, 0.2, -0.3),
+        (0.5, 1.0e4, 0.1, 0.0, 0.0),
+    ] {
+        let single = eval_weak_reaction_info(
+            &default_tables,
+            "na24",
+            "ne24",
+            None,
+            t9,
+            ye_rho,
+            false,
+            Some((&sw, &cc, eta, deta_t, deta_r)),
+            &default_blend,
+        )
+        .expect("single-pair ecapture");
+        let mut out_n = [WeakRateEval {
+            lambda: 0.0,
+            dlambda_dln_t: 0.0,
+            dlambda_dln_rho: 0.0,
+            q: 0.0,
+            dq_dln_t: 0.0,
+            dq_dln_rho: 0.0,
+            qneu: 0.0,
+            dqneu_dln_t: 0.0,
+            dqneu_dln_rho: 0.0,
+        }; 1];
+        eval_weak_reaction_info_n(
+            &default_tables,
+            cat,
+            &[id_na24],
+            &[0],
+            Some((&sw, &cc)),
+            &WeakInfoState {
+                t9,
+                ye_rho,
+                eta,
+                d_eta_dln_t: deta_t,
+                d_eta_dln_rho: deta_r,
+            },
+            false,
+            &default_blend,
+            &mut out_n,
+        )
+        .expect("array ecapture");
+        assert_eq!(single.lambda.to_bits(), out_n[0].lambda.to_bits());
+        assert_eq!(single.dlambda_dln_t.to_bits(), out_n[0].dlambda_dln_t.to_bits());
+        assert_eq!(single.dlambda_dln_rho.to_bits(), out_n[0].dlambda_dln_rho.to_bits());
+        assert_eq!(single.q.to_bits(), out_n[0].q.to_bits());
+        assert_eq!(single.qneu.to_bits(), out_n[0].qneu.to_bits());
+    }
+    // `has_weaklib == false` (`ids(i) <= 0`) does not call `eval_ecapture_reaction_info`.
+    let sw_be7 = SpecialWeakRates {
+        tables: EcaptureTables::from_str_pair(
+            "be7 1\n0.0 3.0\nli7 1\n0.0 3.0\n",
+            "be7 li7 1\n1 1 3.0\n",
+        )
+        .unwrap(),
+        which_mui: CoulombMuiOption::None,
+        which_vs: CoulombVsOption::None,
+    };
+    let no_table_ecap = eval_weak_reaction_info(
+        &local_tables,
         "be7",
         "li7",
-        Some(rxn_be7),
-        0.015,
-        100.0,
+        None,
+        0.1,
+        1.0e8,
         false,
-        true,
+        Some((&sw_be7, &cc, 40.0, 0.2, -0.3)),
         &default_blend,
-    )
-    .expect_err("do_ecapture=true must error explicitly");
-    assert!(matches!(err_ecap, RatesError::InvalidOption(_)));
-    assert!(err_ecap.to_string().contains("eval_ecapture_reaction_info"));
+    );
+    assert!(no_table_ecap.is_ok());
+    assert_eq!(no_table_ecap.expect("ok").lambda.to_bits(), 0);
 
     // Unknown nuclide catalog id in `weak_isos[0]` must error (`#169`).
     let mut bad_cid_rxn = rxn_be7.clone();
@@ -1147,7 +1219,7 @@ fn test_897_local_weak_rate_list_omitting_be7_uses_weak_lowt_fallback() {
         0.015,
         100.0,
         false,
-        false,
+        None,
         &default_blend,
     )
     .expect_err("unknown weak_isos[0] id must error");
@@ -1228,7 +1300,7 @@ fn test_895_user_weak_tables_append_new_pairs_with_mass_excess_q() {
         0.1,
         1.0e4,
         false,
-        false,
+        None,
         &WeaklibBlendControls::default(),
     )
     .expect("eval appended c11->b11");
@@ -1250,4 +1322,110 @@ fn test_895_user_weak_tables_append_new_pairs_with_mass_excess_q() {
     let _ = std::fs::remove_file(&list_path);
     let _ = std::fs::remove_file(&local_h5);
     let _ = std::fs::remove_dir(&temp_dir);
+}
+
+#[test]
+fn test_1234_ecapture_list_directed_and_1246_interp_unclamped() {
+    use crate::raw_rates::eval_interp_rate_table;
+    use spyres_interp1d::interp_pm;
+
+    // `#1234`: commas, blank/wrapped lines, `1.0q0`, Fortran `,,` / `/` retaining
+    // previous row's locals (`load_ecapture.f90:53,127-135,200,286-295`),
+    // row-1 unset null error (`#1857`), and load-verbatim negative `Si`/`Sf`
+    // failing at `eval_ecapture` (`eval_ecapture.f90:231,263-264; #1857`).
+    let tables = EcaptureTables::from_str_pair(
+        "na24 3\n0.0, 4.0\n1.0q0\n 2.0/\n, 6.0\nne24, 1\n/\n",
+        "na24, ne24, 3\n1, 1, 4.5d0\n1, /\n2, , 5.5\n",
+    )
+    .expect("list-directed comma, null, and slash ecapture parse");
+    assert_eq!(tables.lookup_states("na24").unwrap().len(), 3);
+    assert_eq!(tables.lookup_states("na24").unwrap()[1], (1.0, 2.0));
+    assert_eq!(tables.lookup_states("na24").unwrap()[2], (1.0, 6.0));
+    // First row of `ne24` starts with `/` retaining `prev_ei=1.0`, `prev_ji=6.0`.
+    assert_eq!(tables.lookup_states("ne24").unwrap(), &[(1.0, 6.0)]);
+    assert_eq!(
+        tables.lookup_transitions("na24", "ne24").unwrap(),
+        &[(1, 1, 4.5), (1, 1, 4.5), (2, 1, 5.5)]
+    );
+
+    let row1_null = EcaptureTables::from_str_pair(
+        "na24 1\n, 4.0\n",
+        "na24 ne24 1\n1 1 4.5\n",
+    )
+    .expect_err("row-1 null must raise explicit error citing #1857");
+    assert!(row1_null.to_string().contains("#1857"), "{row1_null}");
+
+    let row1_slash = EcaptureTables::from_str_pair(
+        "na24 1\n0.0 4.0\nne24 1\n0.0 0.0\n",
+        "na24 ne24 1\n1, /\n",
+    )
+    .expect_err("row-1 early slash on unset Sf must cite #1857");
+    assert!(row1_slash.to_string().contains("#1857"), "{row1_slash}");
+
+    let neg_loaded = EcaptureTables::from_str_pair(
+        "na24 1\n0.0 4.0\nne24 1\n0.0 0.0\n",
+        "na24 ne24 1\n-1, 1, 4.5\n",
+    )
+    .expect("load_ecapture loads negative Si/Sf verbatim like Fortran");
+    assert_eq!(
+        neg_loaded.lookup_transitions("na24", "ne24").unwrap(),
+        &[(-1, 1, 4.5)]
+    );
+    let eval_err = crate::ecapture::eval_ecapture_pair_with_tables(
+        &neg_loaded,
+        "na24",
+        "ne24",
+        0.5,
+        1.0e9,
+        40.0,
+        0.0,
+        0.0,
+        CoulombMuiOption::None,
+        CoulombVsOption::None,
+        12.0,
+        24.0,
+    )
+    .expect_err("negative Si must fail at eval_ecapture citing #1857");
+    assert!(eval_err.to_string().contains("#1857"), "{eval_err}");
+
+    // `#1246`: `eval_interp_rate_table` matches `interp_1d_misc` on decreasing grids, +-Inf, and NaN.
+    let dec_t8 = [3.0_f64, 2.0, 1.0];
+    let vals = [30.0_f64, 20.0, 10.0];
+    let coeffs = interp_pm(&dec_t8, &vals).expect("decreasing interp_pm");
+    assert_eq!(
+        eval_interp_rate_table(&dec_t8, &coeffs, 5.0e8)
+            .unwrap()
+            .0
+            .to_bits(),
+        30.0_f64.to_bits()
+    );
+    assert_eq!(
+        eval_interp_rate_table(&dec_t8, &coeffs, 0.0)
+            .unwrap()
+            .0
+            .to_bits(),
+        10.0_f64.to_bits()
+    );
+    let inc_t8 = [1.0_f64, 2.0, 3.0];
+    let inc_coeffs = interp_pm(&inc_t8, &[10.0, 20.0, 30.0]).unwrap();
+    assert_eq!(
+        eval_interp_rate_table(&inc_t8, &inc_coeffs, f64::INFINITY)
+            .unwrap()
+            .0
+            .to_bits(),
+        30.0_f64.to_bits()
+    );
+    assert_eq!(
+        eval_interp_rate_table(&inc_t8, &inc_coeffs, f64::NEG_INFINITY)
+            .unwrap()
+            .0
+            .to_bits(),
+        10.0_f64.to_bits()
+    );
+    assert!(
+        eval_interp_rate_table(&inc_t8, &inc_coeffs, f64::NAN)
+            .unwrap()
+            .0
+            .is_nan()
+    );
 }

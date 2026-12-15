@@ -1468,7 +1468,7 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                         x[0],
                         x[1],
                         false,
-                        false,
+                        None,
                         &WeaklibBlendControls::default(),
                     )
                     .expect("eval_weak_reaction_info");
