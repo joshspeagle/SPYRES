@@ -5,8 +5,8 @@
 
 | Metric | Count |
 | :--- | ---: |
-| Scanned Rust files | 1213 |
-| Excluded test files | 183 |
+| Scanned Rust files | 1214 |
+| Excluded test files | 184 |
 | Excluded test pattern hits | 13 |
 | Suppressed Tier-2 hits | 103 |
 | Tracked code branch hits | 54 |
@@ -18,7 +18,7 @@
 | `api_subset` hits | 9 |
 | `upstream_faithful` hits | 11 |
 | `stale_scaffolding` hits | 18 |
-| Comment hits (stale comments) | 101 (49) |
+| Comment hits (stale comments) | 102 (50) |
 
 ## Tracked Production Code Branches
 
@@ -104,7 +104,7 @@ None.
   - `crates/spyres-star/src/pulse/gyre_data.rs` (`GyreDataError::fmt`): `Self::Unported { what, at } => {`
   - `crates/spyres-star/src/pulse/saio.rs` (`gyre_to_pulse_write_err`): `PulseWriteError::Unsupported(format!("{what} ({at})"))`
   - `crates/spyres-star/src/pulse/saio.rs` (`gyre_to_pulse_write_err`): `GyreDataError::Unported { what, at } => {`
-- **Advisory stale comment hits:** 49
+- **Advisory stale comment hits:** 50
   - `crates/spyres-adipls/src/adipls_kernels.rs` (`adipls_kernels`): `//! its debug writes never run and are not ported.`
   - `crates/spyres-adipls/src/error.rs` (`error`): `/// Attempted to execute an unported or unsupported ADIPLS control path`
   - `crates/spyres-astero/src/search/simplex.rs` (`simplex`): `/// an unported path), so the search is wound down without further`
@@ -147,6 +147,7 @@ None.
   - `crates/spyres-star/src/micro/op_mono.rs` (`op_mono`): `/// (not ported), and wherever upstream reads values it never set`
   - `crates/spyres-star/src/micro/op_mono.rs` (`op_mono`): `/// Marker carried by every "not ported" error of this module.`
   - `crates/spyres-star/src/micro/op_mono.rs` (`op_mono`): `/// 'calc_g_rad_mombarg', which is not ported ('calc_g_rad_hu' is`
+  - `crates/spyres-star/src/micro/op_mono.rs` (`op_mono`): `/// not ported, and a ''mombarg'' cell 'k >= 2' must go through`
   - `crates/spyres-star/src/micro/other_hooks.rs` (`other_hooks`): `// 'kap_lib.f90:232-233': composition derivatives not implemented.`
   - `crates/spyres-star/src/pulse/cafein.rs` (`cafein`): `/// 'calculate_brunt_n2 = false', or 'build_atm' fails / hits an unported`
   - `crates/spyres-star/src/pulse/fgong.rs` (`fgong`): `/// ['GyreDataError::Unported'] when 'add_atmosphere' requests an atmosphere`

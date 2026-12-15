@@ -354,7 +354,7 @@ impl ColorsContext {
     ) -> Result<ColorsEvalOutput, ColorsError> {
         let m_div_h = if phot_x > 0.0 && phot_z > 0.0 {
             let raw = spyres_math::log10((phot_z / phot_x) / self.z_over_x_ref);
-            raw.clamp(self.lu_meta_min, self.lu_meta_max)
+            clamp_m_div_h(raw, self.lu_meta_min, self.lu_meta_max)
         } else {
             self.lu_meta_min
         };
@@ -512,6 +512,22 @@ impl ColorsContext {
         }
         Ok(output)
     }
+}
+
+/// Clamps `[M/H]` with Fortran `max(min_m_div_h, min(max_m_div_h, m_div_h))`
+/// (`star/private/history.f90:287`, `history.o: +0x1906..+0x1916`), matching
+/// gfortran `minsd`/`maxsd` `NaN` semantics without panicking when
+/// `lu_meta_min > lu_meta_max`.
+#[inline]
+pub(crate) fn clamp_m_div_h(
+    raw: f64,
+    lu_meta_min: f64,
+    lu_meta_max: f64,
+) -> f64 {
+    spyres_math::f_max_mesa(
+        lu_meta_min,
+        spyres_math::f_min_mesa(raw, lu_meta_max),
+    )
 }
 
 #[cfg(test)]

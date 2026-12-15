@@ -369,3 +369,115 @@ fn strict_loaders_trilinear_sub2_and_single_point_interval_return_errors() {
         Err(ColorsError::InvalidData { .. })
     ));
 }
+
+#[test]
+fn clamp_m_div_h_matches_fortran_max_min_and_nan_semantics() {
+    assert_eq!(
+        clamp_m_div_h(-1.2, -0.5, 0.5).to_bits(),
+        (-0.5_f64).to_bits()
+    );
+    assert_eq!(clamp_m_div_h(0.1, -0.5, 0.5).to_bits(), 0.1_f64.to_bits());
+    assert_eq!(clamp_m_div_h(1.2, -0.5, 0.5).to_bits(), 0.5_f64.to_bits());
+    assert_eq!(
+        clamp_m_div_h(f64::NAN, -0.5, 0.5).to_bits(),
+        0.5_f64.to_bits()
+    );
+    assert_eq!(clamp_m_div_h(0.2, 0.5, -0.5).to_bits(), 0.5_f64.to_bits());
+    assert!(clamp_m_div_h(0.0, -0.5, f64::NAN).is_nan());
+    assert_eq!(
+        clamp_m_div_h(0.0, f64::NAN, 0.5).to_bits(),
+        0.0_f64.to_bits()
+    );
+    assert_eq!(
+        clamp_m_div_h(1.0, f64::NAN, 0.5).to_bits(),
+        0.5_f64.to_bits()
+    );
+}
+
+#[test]
+fn eval_and_maybe_write_csv_with_nan_raw_metallicity_uses_lu_meta_max() {
+    let temp = TempDirGuard::new("nan_metallicity");
+    let root = temp.path();
+    let inst_dir = root.join("inst");
+    let atm_dir = root.join("atm");
+    fs::create_dir_all(&inst_dir).unwrap();
+    fs::create_dir_all(&atm_dir).unwrap();
+    fs::write(inst_dir.join("inst"), "V.dat\n").unwrap();
+    fs::write(
+        inst_dir.join("V.dat"),
+        "wav,trans\n3000.0 1.0\n5000.0 1.0\n7000.0 1.0\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("vega.txt"),
+        "# wav flux\n2000.0 1.0\n8000.0 1.0\n",
+    )
+    .unwrap();
+    fs::write(
+        atm_dir.join("lookup_table.csv"),
+        "file_name, teff, logg, meta\n\
+         lo_1.txt, 4000.0, 4.0, -0.5\n\
+         lo_2.txt, 6000.0, 4.0, -0.5\n\
+         hi_1.txt, 4000.0, 4.0, 0.5\n\
+         hi_2.txt, 6000.0, 4.0, 0.5\n",
+    )
+    .unwrap();
+    for fname in ["lo_1.txt", "lo_2.txt"] {
+        fs::write(
+            atm_dir.join(fname),
+            "# wav flux\n2000.0 1.0e5\n5000.0 1.0e5\n8000.0 1.0e5\n",
+        )
+        .unwrap();
+    }
+    for fname in ["hi_1.txt", "hi_2.txt"] {
+        fs::write(
+            atm_dir.join(fname),
+            "# wav flux\n2000.0 2.0e5\n5000.0 2.0e5\n8000.0 2.0e5\n",
+        )
+        .unwrap();
+    }
+
+    let cfg_nan = ColorsLoadConfig {
+        instrument: "./inst",
+        stellar_atm: "./atm",
+        vega_sed: "./vega.txt",
+        mag_system: "Vega",
+        distance: D_10PC_CM,
+        z_over_x_ref: f64::NAN,
+        make_csv: false,
+        sed_per_model: false,
+        colors_results_directory: "./results",
+        mesa_dir: "",
+    };
+    let ctx_nan = ColorsContext::load(&cfg_nan, Some(root)).unwrap();
+    let out_nan = ctx_nan
+        .eval_and_maybe_write_csv(
+            5000.0, 4.0, 0.0229, 0.0229, 6.957e10, 1, false,
+        )
+        .expect(
+            "NaN raw metallicity must follow Fortran max(min()) without panic",
+        );
+
+    let cfg_ref = ColorsLoadConfig {
+        z_over_x_ref: 0.0229,
+        ..cfg_nan
+    };
+    let ctx_ref = ColorsContext::load(&cfg_ref, Some(root)).unwrap();
+    let out_hi = ctx_ref
+        .eval_and_maybe_write_csv(
+            5000.0, 4.0, 0.0229, 0.229, 6.957e10, 1, false,
+        )
+        .unwrap();
+    let out_lo = ctx_ref
+        .eval_and_maybe_write_csv(5000.0, 4.0, 0.0, 0.0, 6.957e10, 1, false)
+        .unwrap();
+
+    assert_ne!(
+        out_nan.filter_mags[0].to_bits(),
+        out_lo.filter_mags[0].to_bits()
+    );
+    assert_eq!(
+        out_nan.filter_mags[0].to_bits(),
+        out_hi.filter_mags[0].to_bits()
+    );
+}
