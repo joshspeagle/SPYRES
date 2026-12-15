@@ -18,6 +18,7 @@ SPYRES tap, and the comparison.
 | `double_bh_omega_reads_mesa_26_4_1.txt` | MESA `26.4.1` tap of `binary/double_bh`, upstream inlists unmodified (SHA-256 of each in the header), run to upstream's termination. The `#` header records the MESA version, compiler, SDK and thread count of the run. |
 | `flexmesa/double_bh_omega_reads_flexmesa_df0a589b.txt` | SPYRES measurement of the same run at commit `df0a589b` (strict numerics). It is a SPYRES output, not a MESA reference. |
 | `compare_omega_reads.py` | Matches the two taps event by event and face by face (see its docstring). |
+| `double_bh_x700_perturb_26_4_1.json` | MESA `26.4.1` `binary/double_bh` `x700` photo-restart `MALLOC_PERTURB_` invariance report, SHA-256 hashes, 0-diff row/col checks, and isolated tap hex trace (`#796`). |
 
 `tests/physics/test_recycled_omega_reads.py` runs the comparison on these files and
 checks the counts below.
@@ -98,3 +99,54 @@ The build used MESA SDK `x86_64-linux-26.6.1` (`gfortran 15.2.0`, `CRMATH`)
 with `OMP_NUM_THREADS=4`. That run's tree also carried other write-only
 diagnostic taps (the step-dump patch with its window closed, and taps writing
 to other files); the committed patch holds only the hunks behind this file.
+
+## Photo-restart MALLOC_PERTURB_ evidence (x700)
+
+In addition to the cold-start recycled-`omega` tap above, MESA `26.4.1`
+(`r26.4.1`, MESA SDK `x86_64-linux-26.6.1`, `gfortran 15.2.0`,
+`OMP_NUM_THREADS=4`, `OPENBLAS_NUM_THREADS=4`, `MESA_SKIP_OPTIONAL=t`) was run
+continuously on `binary/test_suite/double_bh` (`1..1022`) and restarted from
+the saved `x700` photo set (`photos/{b,1,2}_x700`) under three allocator fill
+modes in `double_bh_x700_perturb_26_4_1.json` (`#796`):
+
+- **`unperturbed`** (`MALLOC_PERTURB_` unset): `701..1022` (`322` binary steps,
+  wall `2:18.33`, peak RSS `2287872` kB), `Terminate due to helium depletion`.
+- **`perturb90`** (`MALLOC_PERTURB_=90`, heap bytes `0xA5`, fill
+  `0xA5A5A5A5A5A5A5A5`): `701..1022` (`322` binary steps, wall `2:29.30`,
+  peak RSS `2306272` kB), `Terminate due to helium depletion`.
+- **`perturb170`** (`MALLOC_PERTURB_=170`, heap bytes `0x55`, fill
+  `0x5555555555555555`): `701..1022` (`322` binary steps, wall `2:25.89`,
+  peak RSS `2305500` kB), `Terminate due to helium depletion`.
+
+All three restarts produce **0 stderr bytes**, identical `final.mod` bytes
+(SHA-256 `63058a13b65d8f66b622a0b8454225e6b2b183007ce4cd5f113523ff88dfbd1a`,
+`287396` B, byte-identical to both the `continuous` MESA `26.4.1` run and the
+cached reference), identical history files across restarts (`binary_history.data`
+`65` rows / `31` cols, `LOGS1/history.data` `187` rows / `195` cols,
+`LOGS2/history.data` `322` rows / `195` cols), and **0 differing rows / 0
+differing cells** against `continuous` for all `model_number >= 701`.
+
+An isolated overlay tap (`adjust_mesh.f90:315`, `mesh_adjust.f90:2097`,
+`hydro_rotation.f90:331`) confirms that MESA `26.4.1` *does* read
+uninitialized `s% omega(k)` inside `adjust1_omega` on step `701`
+(`realloc = 2`, `heldnz = -1`, freshly allocated array) and step `702`
+(`realloc = 0`, uninitialized tail faces `k > heldnz` above `585` on Star 2 and
+`579` on Star 1): `00007A082FA04270` / `3F289DB9F78DB1ED` (`unset`),
+`A5A5A5A5A5A5A5A5` (`=90`), and `5555555555555555` (`=170`). MESA's
+`synchronicity` clamps NaN/negative/0/extreme `omega_in` into `f_sync in [0, 1]`,
+`adjust1_omega` overwrites `s% omega(k) = j_rot/i_rot`, and three pre-solver
+`set_rotation_info` / `use_xh_to_update_i_rot` calls execute a Picard fixed-point
+contraction (`~1e-4` per pass) that collapses every initial perturbation bit-for-bit
+(for example Star 2 `k = 586` converges to `omega = 3F28F9FA4F39F431`,
+`i_rot = 439012E886055BCB` before step `701`'s solver and `3F29199CC8EE17B1` /
+`43AFFEDC39DD31AA` after step `702`'s remesh). SPYRES matches this `x700 -> 1022`
+trajectory bit-for-bit (`double_bh` `x700` outcome A; `#796`, `#1780`) by supplying `0.0` (an internal
+fill override in tests confirms bit-identical contraction across `0.0`,
+`0xA5A5A5A5A5A5A5A5`, and `0x5555555555555555`) strictly for `FirstAllocation`
+and `Reused` remesh tail faces while `model.aux.tidal_deformation.is_some()`.
+
+Reproduce from a clean `$MESA_DIR/binary/test_suite/double_bh` copy (`./mk &&
+./rn` for continuous reference, then three copies preserving `photos/{b,1,2}_x700`
+and clearing logs before `./re x700` with `MALLOC_PERTURB_` unset, `90`, and
+`170`). Raw counts, SHA-256 digests, 0-diff tables, and Picard hex traces are
+recorded in `benchmarks/fortran_mesa/recycled_omega/double_bh_x700_perturb_26_4_1.json`.

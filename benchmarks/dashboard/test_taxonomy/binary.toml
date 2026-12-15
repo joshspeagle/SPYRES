@@ -84,6 +84,13 @@ module = "binary"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-binary/tests/binary_evolve/double_bh_x700_restart.rs"
+language = "rust"
+module = "binary"
+kind = "oracle"
+provenance = "crates/spyres-binary/tests/data/mesa_26_4_1_photos/double_bh_{b,1,2}_x700 & MESA 26.4.1 binary/test_suite/double_bh reference final.mod/histories (#796)"
+
+[[tests]]
 path = "crates/spyres-binary/tests/binary_evolve/lifecycle_extras.rs"
 language = "rust"
 module = "binary"

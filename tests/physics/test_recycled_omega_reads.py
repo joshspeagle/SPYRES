@@ -10,9 +10,12 @@ committed MESA ``26.4.1`` tap and SPYRES tap and checks the counts that
 from __future__ import annotations
 
 import importlib.util
+import json
 import pathlib
+import re
 import sys
 from types import ModuleType
+from typing import Any, cast
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 DATA_DIR = REPO / "benchmarks/fortran_mesa/recycled_omega"
@@ -20,6 +23,7 @@ MESA_TAP = DATA_DIR / "double_bh_omega_reads_mesa_26_4_1.txt"
 SPYRES_TAP = (
     DATA_DIR / "flexmesa" / "double_bh_omega_reads_flexmesa_df0a589b.txt"
 )
+PERTURB_JSON = DATA_DIR / "double_bh_x700_perturb_26_4_1.json"
 
 
 def _load() -> ModuleType:
@@ -113,3 +117,135 @@ def test_mesa_tap_patch_adds_only_tap_state_and_writes() -> None:
     for line in lines:
         if line.startswith("+") and not line.startswith("+++"):
             assert line[1:].strip().startswith(allowed), line
+
+
+def test_double_bh_x700_perturb_evidence_schema_and_zero_diffs() -> None:
+    expected_final_sha = (
+        "63058a13b65d8f66b622a0b8454225e6b2b183007ce4cd5f113523ff88dfbd1a"
+    )
+    payload = cast(
+        dict[str, Any], json.loads(PERTURB_JSON.read_text(encoding="utf-8"))
+    )
+    assert payload["schema_version"] == "1.0"
+    assert payload["case"] == "binary/double_bh"
+    assert payload["issue"] == 796
+    assert payload["restart_photo"] == "x700"
+    assert payload["outcome"] == "A"
+
+    toolchain = cast(dict[str, Any], payload["toolchain"])
+    assert toolchain["mesa_version"] == "26.4.1"
+    assert toolchain["mesa_dir"] == "$MESA_DIR"
+    assert toolchain["mesasdk_root"] == "$MESASDK_ROOT"
+    assert toolchain["mesasdk_version"] == "x86_64-linux-26.6.1"
+    assert toolchain["compiler"] == "gfortran 15.2.0"
+    assert toolchain["mesa_skip_optional"] == "t"
+    recipes = cast(dict[str, list[str]], toolchain["recipe_commands"])
+    assert any("$MESA_DIR" in cmd for cmd in recipes["continuous"])
+    assert len(recipes["restart_x700"]) >= 4
+
+    cached_final = cast(
+        dict[str, Any],
+        payload["cached_reference_verification"]["final.mod"],
+    )
+    assert cached_final["byte_identical"] is True
+    assert cached_final["continuous_sha256"] == expected_final_sha
+    assert cached_final["cached_sha256"] == expected_final_sha
+
+    runs = cast(dict[str, Any], payload["runs"])
+    expected_rows = {
+        "continuous": {"binary_history": 205, "LOGS1": 887, "LOGS2": 1022},
+        "unperturbed": {"binary_history": 65, "LOGS1": 187, "LOGS2": 322},
+        "perturb90": {"binary_history": 65, "LOGS1": 187, "LOGS2": 322},
+        "perturb170": {"binary_history": 65, "LOGS1": 187, "LOGS2": 322},
+    }
+    expected_perturb = {
+        "continuous": None,
+        "unperturbed": None,
+        "perturb90": 90,
+        "perturb170": 170,
+    }
+    for run_name, row_spec in expected_rows.items():
+        run = cast(dict[str, Any], runs[run_name])
+        assert run["malloc_perturb"] == expected_perturb[run_name]
+        assert run["terminated_helium_depletion"] is True
+        assert run["timing"]["exit_status"] == 0
+        assert run["stderr_bytes"] == 0
+        assert run["files"]["final.mod"]["sha256"] == expected_final_sha
+        counts = cast(dict[str, Any], run["history_counts"])
+        for hist_key, rows in row_spec.items():
+            assert counts[hist_key]["rows"] == rows
+
+    comparisons = cast(dict[str, Any], payload["comparisons"])
+    assert all(comparisons["three_restarts_whole_file_sha256_equal"].values())
+    assert comparisons["all_four_whole_file_sha256_equal"]["final.mod"] is True
+
+    history_files = (
+        "binary_history.data",
+        "LOGS1/history.data",
+        "LOGS2/history.data",
+    )
+    vs_continuous = cast(
+        dict[str, Any], comparisons["restarts_vs_continuous_models_ge_701"]
+    )
+    for run_name in ("unperturbed", "perturb90", "perturb170"):
+        for hist_file in history_files:
+            entry = cast(dict[str, Any], vs_continuous[run_name][hist_file])
+            assert entry["row_count_equal"] is True
+            assert entry["raw_diff_rows"] == 0
+            assert entry["total_cell_diffs"] == 0
+            assert entry["first_diff"] is None
+
+    vs_unperturbed = cast(
+        dict[str, Any], comparisons["perturbed_vs_unperturbed_models_ge_701"]
+    )
+    for run_name in ("perturb90", "perturb170"):
+        for hist_file in history_files:
+            entry = cast(dict[str, Any], vs_unperturbed[run_name][hist_file])
+            assert entry["row_count_equal"] is True
+            assert entry["raw_diff_rows"] == 0
+            assert entry["total_cell_diffs"] == 0
+            assert entry["first_diff"] is None
+
+    probe = cast(dict[str, Any], payload["diagnostic_overlay_tap_probe"])
+    for key, hex_fill in (
+        ("unset", None),
+        ("90", "A5A5A5A5A5A5A5A5"),
+        ("170", "5555555555555555"),
+    ):
+        trace = cast(dict[str, Any], probe[key])
+        assert len(trace["resize_lines"]) == 4
+        assert len(trace["unset_lines"]) == 8
+        assert len(trace["star2_k1_model700_701_set1_lines"]) == 25
+        k586 = cast(list[str], trace["star2_k586_model700_701_set1_lines"])
+        assert len(k586) == 21
+        if hex_fill is not None:
+            assert all(hex_fill in line for line in trace["unset_lines"])
+            assert hex_fill in k586[0]
+        assert "3F29199CC8F0F7C9" in k586[13]
+        assert "3F29199CC8EE17B1" in k586[-1]
+
+
+def test_double_bh_x700_perturb_evidence_contains_no_forbidden_paths() -> None:
+    forbidden = re.compile(
+        "/"
+        + "tmp/"
+        + "|/"
+        + "mnt/"
+        + "|/"
+        + "home/"
+        + r"|\.coord"
+        + "ination"
+        + "|claude"
+        + "-a"
+        + "|gem"
+        + "ini"
+        + "|mesa"
+        + "1",
+        re.IGNORECASE,
+    )
+    for path in (PERTURB_JSON, DATA_DIR / "README.md"):
+        text = path.read_text(encoding="utf-8")
+        match = forbidden.search(text)
+        assert match is None, (
+            f"Forbidden string {match.group(0)!r} in {path.name}"
+        )

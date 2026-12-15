@@ -248,7 +248,7 @@ fn test_first_remesh_without_tidal_hook_gives_identical_rotation_for_any_held_om
 }
 
 #[test]
-fn test_held_omega_reaches_i_rot_only_through_tidal_hook_and_first_remesh_with_hook_errors(
+fn test_held_omega_reaches_i_rot_only_through_tidal_hook_and_first_remesh_supplies_zero(
 ) {
     // Control: with a hook attached the held value does change `i_rot`,
     // so the sweep above is sensitive to it only through the blend.
@@ -266,21 +266,33 @@ fn test_held_omega_reaches_i_rot_only_through_tidal_hook_and_first_remesh_with_h
     b.aux.remesh_omega_storage.set_spare(filled(6.06e-5));
     remesh_once(&mut b).expect("held 6.06e-5");
     assert_ne!(rotation_bits(&a), rotation_bits(&b));
-    // The first remesh with a hook reads freshly allocated memory
-    // upstream: an explicit error (`#169`, `#796`).
+    // Under `#796`, the first remesh with a tidal hook attached
+    // (`IncomingOmegaStorage::FirstAllocation`) supplies `0.0` (matching the
+    // `f_sync = 0` branch and `uninitialized_fill` default), matching `a`.
     let mut c = base.clone();
-    let err = remesh_once(&mut c).expect_err("first remesh with hook");
-    assert!(err.to_string().contains("freshly allocated"), "{err}");
-    assert!(err.to_string().contains("#169, #796"), "{err}");
+    remesh_once(&mut c).expect("first remesh with hook supplies 0.0");
+    assert_eq!(rotation_bits(&c), rotation_bits(&a));
+    assert_eq!(
+        omega_read_by_i_rot_blend(
+            &base,
+            None,
+            OmegaReadSite::Remesh(
+                crate::rotation::recycled_omega::IncomingOmegaStorage::FirstAllocation,
+            ),
+            0,
+        )
+        .expect("FirstAllocation with hook")
+        .to_bits(),
+        0.0_f64.to_bits()
+    );
 }
 
-/// The other two undefined reads with a hook attached are explicit
-/// errors as well (`#169`, `#796`): a recycled storage too small
-/// for the new mesh is reallocated (`star/private/alloc.f90:1457-1460`),
-/// a face the recycled storage never held is uninitialised, and so is a
-/// split/merge face past the starting mesh.
+/// With a tidal hook attached, `IncomingOmegaStorage::Reused` tail faces
+/// (`held == None`) supply `0.0`, while `IncomingOmegaStorage::Reallocated`
+/// and `OmegaReadSite::SplitMergeTail` remain explicit errors (`#169`, `#796`).
 #[test]
-fn test_reallocation_unwritten_tail_and_split_merge_tail_with_hook_error() {
+fn test_reused_tail_supplies_zero_while_reallocation_and_split_merge_tail_error(
+) {
     let mut base = rotating_model_for_remesh();
     attach_recording_hook(&mut base);
 
@@ -302,9 +314,29 @@ fn test_reallocation_unwritten_tail_and_split_merge_tail_with_hook_error() {
             &[1.0e-5; 3],
         ),
     ));
-    let err = remesh_once(&mut tail).expect_err("unwritten tail");
-    assert!(err.to_string().contains("never held"), "{err}");
-    assert!(err.to_string().contains("s% omega(4)"), "{err}");
+    let hook = attach_recording_hook(&mut tail);
+    remesh_once(&mut tail).expect("unwritten Reused tail supplies 0.0");
+    let seen = hook.seen.lock().expect("lock").clone();
+    for &(k, omega) in &seen {
+        if k < 3 {
+            assert_eq!(omega.to_bits(), 1.0e-5_f64.to_bits(), "held face {k}");
+        } else {
+            assert_eq!(omega.to_bits(), 0.0_f64.to_bits(), "tail face {k}");
+        }
+    }
+    assert_eq!(
+        omega_read_by_i_rot_blend(
+            &base,
+            None,
+            OmegaReadSite::Remesh(
+                crate::rotation::recycled_omega::IncomingOmegaStorage::Reused,
+            ),
+            3,
+        )
+        .expect("Reused tail with hook")
+        .to_bits(),
+        0.0_f64.to_bits()
+    );
 
     let err = omega_read_by_i_rot_blend(
         &base,
@@ -341,7 +373,8 @@ fn test_retry_restores_leave_recycled_storage_and_next_remesh_reads_it() {
     assert_eq!(spare_prefix(&model, n1), want);
 
     // The next remesh blends with that storage: the hook sees, at every
-    // face the load storage held, the omega the first remesh left there.
+    // face the load storage held, the omega the first remesh left there,
+    // and `0.0` at any tail face beyond `n1`.
     let omega_at_second_remesh = model.omega[..model.nz].to_vec();
     let hook = attach_recording_hook(&mut model);
     let n_new = {
@@ -352,27 +385,159 @@ fn test_retry_restores_leave_recycled_storage_and_next_remesh_reads_it() {
             .dq_new
             .len()
     };
-    let res = remesh_once(&mut model);
-    if n_new > n1 {
-        // Faces past the load mesh were never written: uninitialised.
-        let err = res.expect_err("tail past the load mesh");
-        assert!(err.to_string().contains("never held"), "{err}");
-        return;
-    }
-    res.expect("second remesh");
+    remesh_once(&mut model).expect("second remesh");
     let seen = hook.seen.lock().expect("lock").clone();
     assert!(seen.len() >= n_new);
     for (k, &(k_seen, omega)) in seen.iter().take(n_new).enumerate() {
         assert_eq!(k_seen, k);
-        assert_eq!(
-            omega.to_bits(),
-            omega_at_first_remesh[k].to_bits(),
-            "face {k}"
-        );
+        let expected = if k < n1 {
+            omega_at_first_remesh[k]
+        } else {
+            0.0
+        };
+        assert_eq!(omega.to_bits(), expected.to_bits(), "face {k}");
     }
     let want2: Vec<Option<f64>> =
         omega_at_second_remesh.iter().copied().map(Some).collect();
     assert_eq!(spare_prefix(&model, omega_at_second_remesh.len()), want2);
+}
+
+/// Tidal hook reproducing upstream `synchronicity`
+/// (`binary/private/binary_roche_deformation.f90:392-408`) so extreme
+/// uninitialized fills (`0.0`, `0xA5A5...`, `0x5555...`) enter the `f_sync = 0`
+/// branch while synchronous `omega` enters the `f_sync ~ 1` branch, with a
+/// small tidal/single `i_rot` offset matching `binary/double_bh`.
+struct SynchronicityPicardHook {
+    omega_sync: f64,
+}
+
+impl crate::state::aux_hooks::TidalDeformationHook for SynchronicityPicardHook {
+    fn eval_shell(
+        &self,
+        _k: usize,
+        r_cm: f64,
+        omega: f64,
+    ) -> crate::state::aux_hooks::TidalShellDeformation {
+        let w = if omega.is_nan() { 0.0 } else { omega.abs() };
+        let f_sync = (w / self.omega_sync).min(self.omega_sync / w);
+        let mut f_switch =
+            1.0 / (1.0 + spyres_math::exp(-0.1 * (f_sync - 0.8)));
+        if f_switch < 0.01 {
+            f_switch = 0.0;
+        } else if 1.0 - f_switch < 0.01 {
+            f_switch = 1.0;
+        }
+        let ir_single = crate::hydro::rotation::eval_i_rot(r_cm, 0.0, false);
+        crate::state::aux_hooks::TidalShellDeformation {
+            fp: 0.99,
+            d_fp_dlnr: 0.01,
+            ft: 0.995,
+            d_ft_dlnr: 0.02,
+            i_rot: 1.003 * ir_single,
+            d_irot_dlnr: 2.006 * ir_single,
+            f_switch,
+        }
+    }
+}
+
+/// Under `FirstAllocation` and `Reused` unwritten tails with a `synchronicity`
+/// tidal hook, changing `uninitialized_fill` across `0.0`,
+/// `f64::from_bits(0xA5A5_A5A5_A5A5_A5A5)` (`MALLOC_PERTURB_=90`), and
+/// `f64::from_bits(0x5555_5555_5555_5555)` (`MALLOC_PERTURB_=170`) contracts
+/// bit-identically through the pre-solver `set_rotation_info` Picard passes
+/// (`#796`).
+#[test]
+fn test_first_alloc_and_reused_fill_invariance_contracts_bit_identically() {
+    let mut base = rotating_model_for_remesh();
+    let omega_sync = 6.0e-5_f64;
+    base.omega.fill(omega_sync);
+    crate::hydro::rotation::use_xh_to_update_i_rot_and_j_rot(&mut base);
+    crate::hydro::rotation::set_rotation_info(&mut base, false);
+    set_hydro_vars(&mut base, false, false).expect("set_hydro_vars");
+    base.aux.tidal_deformation =
+        Some(crate::state::aux_hooks::TidalDeformationHandle(
+            std::sync::Arc::new(SynchronicityPicardHook { omega_sync }),
+        ));
+
+    let fills = [
+        0.0_f64,
+        f64::from_bits(0xA5A5_A5A5_A5A5_A5A5),
+        f64::from_bits(0x5555_5555_5555_5555),
+    ];
+
+    let run_contract = |mut m: StarModel, fill: f64| {
+        m.aux.remesh_omega_storage.uninitialized_fill = fill;
+        remesh_once(&mut m).expect("remesh");
+        let post_remesh_i_rot: Vec<u64> =
+            m.aux.i_rot.iter().map(|v| v.to_bits()).collect();
+        // `set_vars_if_needed` (`prepare_for_new_step`) + `do_step_part1_rotation`.
+        set_hydro_vars(&mut m, false, false).expect("set_vars_if_needed");
+        crate::evolve::evolve::do_step_part1_rotation(&mut m)
+            .expect("do_step_part1_rotation");
+        crate::hydro::rotation::set_rotation_info(&mut m, true);
+        let fp_ft: Vec<[u64; 6]> = (0..m.nz)
+            .map(|k| {
+                [
+                    m.aux.d_i_rot_dlnr[k].to_bits(),
+                    m.aux.d_i_rot_dw_div_wc[k].to_bits(),
+                    m.aux.fp_rot[k].to_bits(),
+                    m.aux.ft_rot[k].to_bits(),
+                    m.aux.r_polar[k].to_bits(),
+                    m.aux.r_equatorial[k].to_bits(),
+                ]
+            })
+            .collect();
+        (post_remesh_i_rot, rotation_bits(&m), fp_ft)
+    };
+
+    // 1. `FirstAllocation` (`spare == None`).
+    let first_alloc_results: Vec<_> = fills
+        .iter()
+        .map(|&fill| run_contract(base.clone(), fill))
+        .collect();
+    for (idx, res) in first_alloc_results.iter().enumerate().skip(1) {
+        assert_eq!(
+            res.1, first_alloc_results[0].1,
+            "FirstAllocation rotation_bits differed for fill index {idx}"
+        );
+        assert_eq!(
+            res.2, first_alloc_results[0].2,
+            "FirstAllocation fp/ft/partials differed for fill index {idx}"
+        );
+    }
+    // Verify the initial remesh actually read the fill (post-remesh `i_rot`
+    // differs from the synchronous post-Picard fixed point).
+    assert_ne!(
+        first_alloc_results[0].0,
+        first_alloc_results[0]
+            .1
+            .iter()
+            .map(|r| r[2])
+            .collect::<Vec<_>>()
+    );
+
+    // 2. `Reused` with unwritten tail (`written = 3`, `k >= 3` reads `fill`).
+    let mut reused_base = base;
+    reused_base.aux.remesh_omega_storage.set_spare(Some(
+        crate::rotation::recycled_omega::OmegaStorage::with_prefix(
+            reused_base.nz + 300,
+            &[omega_sync; 3],
+        ),
+    ));
+    let reused_results: Vec<_> = fills
+        .iter()
+        .map(|&fill| run_contract(reused_base.clone(), fill))
+        .collect();
+    for (idx, res) in reused_results.iter().enumerate().skip(1) {
+        assert_eq!(
+            res.1, reused_results[0].1,
+            "Reused rotation_bits differed for fill index {idx}"
+        );
+        assert_eq!(
+            res.2, reused_results[0].2,
+            "Reused fp/ft/partials differed for fill index {idx}"
+        );
+    }
 }
 
 #[test]
