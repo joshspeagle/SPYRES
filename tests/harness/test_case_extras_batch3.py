@@ -494,8 +494,15 @@ def test_ns_tov_and_wd_cooling_nova_burst_hooks() -> None:
     assert wdc.kmax_1based == 2
 
     nova = star_ns_wd_simplex.WdNovaBurstStarExtras()
-    with pytest.raises(NotImplementedError, match="#150"):
-        nova.extras_startup({}, True)
+    nova.extras_startup({}, True)
+    nova2 = star_ns_wd_simplex.WdNovaBurstStarExtras()
+    nova2.num_bursts = 2
+    nova2.waiting_for_burst = False
+    recs = nova2.other_photo_write({})
+    nova3 = star_ns_wd_simplex.WdNovaBurstStarExtras()
+    assert nova3.other_photo_read({}, recs) is None
+    nova3.extras_startup({}, True)
+    assert (nova3.num_bursts, nova3.waiting_for_burst) == (2, False)
     nova.extras_startup({}, False)
     assert nova.extras_check_model({"l_phot": 500.0}) == "keep_going"
     assert nova.extras_check_model({"l_phot": 2.0e4}) == "keep_going"

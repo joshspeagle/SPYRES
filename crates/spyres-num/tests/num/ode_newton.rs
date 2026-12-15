@@ -52,22 +52,174 @@ use spyres_num::{
 };
 
 /// Verifies that single-step [`rk2`] and [`rk4`] integrators exhibit their
-/// theoretical 2nd-order and 4th-order error scaling on $y' = -y$, $y(0) = 1$.
+/// theoretical 2nd-order and 4th-order error scaling on $y' = -y$, $y(0) = 1$,
+/// and follow upstream `num_rk2.dek` / `num_rk4.dek` semantics (`#1123`).
 #[test]
 fn test_rk2_and_rk4_exhibit_expected_convergence_orders() {
-    let rhs =
-        |_t: f64, y: &[f64]| -> Result<Vec<f64>, NumError> { Ok(vec![-y[0]]) };
+    let mut derivs =
+        |_n: usize, _t: f64, y: &mut [f64], dydx: &mut [f64]| -> i32 {
+            dydx[0] = -y[0];
+            0
+        };
     let y_exact = spyres_math::exp(-0.1_f64);
-    let y_rk2_h = rk2(0.0, &[1.0], 0.1, rhs).unwrap()[0];
-    let y_rk2_half = {
-        let m = rk2(0.0, &[1.0], 0.05, rhs).unwrap();
-        rk2(0.05, &m, 0.05, rhs).unwrap()[0]
-    };
-    let ratio_rk2 = (y_rk2_h - y_exact).abs() / (y_rk2_half - y_exact).abs();
+    let mut y = [1.0];
+    let mut y_rk2_h = [0.0];
+    assert_eq!(
+        rk2(1, &mut y, &[-1.0], 0.0, 0.1, &mut y_rk2_h, &mut derivs),
+        Ok(0)
+    );
+
+    let mut ym = [0.0];
+    assert_eq!(
+        rk2(1, &mut y, &[-1.0], 0.0, 0.05, &mut ym, &mut derivs),
+        Ok(0)
+    );
+    let dym0 = [-ym[0]];
+    let mut y_rk2_half = [0.0];
+    assert_eq!(
+        rk2(1, &mut ym, &dym0, 0.05, 0.05, &mut y_rk2_half, &mut derivs),
+        Ok(0)
+    );
+    let ratio_rk2 =
+        (y_rk2_h[0] - y_exact).abs() / (y_rk2_half[0] - y_exact).abs();
     assert!(ratio_rk2 > 3.5 && ratio_rk2 < 4.5);
 
-    let y_rk4_h = rk4(0.0, &[1.0], 0.1, rhs).unwrap()[0];
-    assert!((y_rk4_h - y_exact).abs() <= 1e-7);
+    let mut y_rk4_h = [0.0];
+    assert_eq!(
+        rk4(1, &mut y, &[-1.0], 0.0, 0.1, &mut y_rk4_h, &mut derivs),
+        Ok(0)
+    );
+    assert!((y_rk4_h[0] - y_exact).abs() <= 1e-7);
+}
+
+#[test]
+fn test_rk2_and_rk4_honor_dydx_stage_counts_and_ierr_exits() {
+    let mut calls = 0usize;
+    let mut y = [1.0, 2.0];
+    let dydx = [0.5, -1.0];
+    let mut yout = [99.0, -99.0];
+    {
+        let mut stage1_rk2 =
+            |_n: usize, t: f64, yt: &mut [f64], dyt: &mut [f64]| -> i32 {
+                calls += 1;
+                assert!((t - 1.5).abs() <= 1e-15);
+                assert_eq!(yt, &[1.25, 1.5]);
+                dyt[0] = 3.0;
+                dyt[1] = -4.0;
+                0
+            };
+        assert_eq!(
+            rk2(2, &mut y, &dydx, 1.0, 1.0, &mut yout, &mut stage1_rk2),
+            Ok(0)
+        );
+    }
+    assert_eq!(calls, 1);
+    assert_eq!(yout, [4.0, -2.0]);
+
+    // Non-zero ierr leaves yout untouched in both rk2 and rk4.
+    let sentinel = [42.0, -42.0];
+    yout = sentinel;
+    assert_eq!(
+        rk2(2, &mut y, &dydx, 1.0, 1.0, &mut yout, &mut |_, _, _, _| -7),
+        Ok(-7)
+    );
+    assert_eq!(yout, sentinel);
+
+    for fail_stage in 1..=3 {
+        let mut stage = 0;
+        yout = sentinel;
+        let ierr =
+            rk4(2, &mut y, &dydx, 1.0, 0.5, &mut yout, &mut |_, _, _, d| {
+                stage += 1;
+                d[0] = 1.0;
+                d[1] = 2.0;
+                if stage == fail_stage {
+                    -fail_stage
+                } else {
+                    0
+                }
+            });
+        assert_eq!(ierr, Ok(-fail_stage));
+        assert_eq!(stage, fail_stage);
+        assert_eq!(yout, sentinel);
+    }
+
+    // Exact evaluation count (3) and weighted sum `(dydx + dyt + 2*dym)*h/6`.
+    let mut rk4_calls = 0usize;
+    let mut t_hist = Vec::new();
+    let y0 = 1.0e16_f64;
+    let mut ys = [y0];
+    let dydx_s = [1.0];
+    let mut out_s = [0.0];
+    let h = 0.7_f64;
+    let ierr = rk4(
+        1,
+        &mut ys,
+        &dydx_s,
+        0.0,
+        h,
+        &mut out_s,
+        &mut |_, t, _yt, d| {
+            rk4_calls += 1;
+            t_hist.push(t);
+            d[0] = match rk4_calls {
+                1 => 3.0,
+                2 => 5.0,
+                3 => 7.0,
+                _ => unreachable!(),
+            };
+            0
+        },
+    );
+    assert_eq!(ierr, Ok(0));
+    assert_eq!(rk4_calls, 3);
+    assert_eq!(t_hist, vec![0.35, 0.35, 0.7]);
+    let expected = y0 + (1.0 + 7.0 + 2.0 * (3.0 + 5.0)) * h / 6.0;
+    assert_eq!(out_s[0].to_bits(), expected.to_bits());
+}
+
+#[test]
+fn test_rk2_returns_error_on_short_slice() {
+    let mut y = [1.0];
+    let mut out = [0.0];
+    let err = rk2(
+        2,
+        &mut y,
+        &[0.0, 0.0],
+        0.0,
+        0.1,
+        &mut out,
+        &mut |_, _, _, _| 0,
+    )
+    .unwrap_err();
+    match err {
+        NumError::InvalidParameter(msg) => {
+            assert!(msg.contains("#1801"), "{msg}");
+        }
+        other => panic!("expected InvalidParameter, got {other:?}"),
+    }
+}
+
+#[test]
+fn test_rk4_returns_error_on_short_slice() {
+    let mut y = [1.0, 2.0];
+    let mut out = [0.0];
+    let err = rk4(
+        2,
+        &mut y,
+        &[0.0, 0.0],
+        0.0,
+        0.1,
+        &mut out,
+        &mut |_, _, _, _| 0,
+    )
+    .unwrap_err();
+    match err {
+        NumError::InvalidParameter(msg) => {
+            assert!(msg.contains("#1801"), "{msg}");
+        }
+        other => panic!("expected InvalidParameter, got {other:?}"),
+    }
 }
 
 /// Verifies [`dopri5`] and [`DopriResult::dense_eval`] (`contd5`) against the

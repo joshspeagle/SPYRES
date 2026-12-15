@@ -42,7 +42,9 @@ use super::extras_micro_hooks_py::{
     PySetOpMonoFactorsHook,
 };
 use super::extras_rsp_py::PyRspBuildContext;
-use super::extras_snapshot_arrays_py::build_star_snapshot;
+use super::extras_snapshot_arrays_py::{
+    build_star_snapshot, build_star_snapshot_for_photo_read,
+};
 use super::extras_snapshot_scalars_py::{
     build_pre_load_snapshot, eval_need_to_save_profiles_now, PreLoadStarState,
 };
@@ -721,8 +723,11 @@ impl StarExtras for PyStarExtrasAdapter {
         }
         let case_dir = self.state.staged_dir_string();
         Python::attach(|py| {
-            let snap = build_star_snapshot(py, model, &case_dir, false)
-                .map_err(|e| StarError::InvalidInput(format_py_err(py, &e)))?;
+            let snap =
+                build_star_snapshot_for_photo_read(py, model, &case_dir, false)
+                    .map_err(|e| {
+                        StarError::InvalidInput(format_py_err(py, &e))
+                    })?;
             let py_recs =
                 PyList::new(py, records.iter().map(|r| PyBytes::new(py, r)))
                     .map_err(|e| {

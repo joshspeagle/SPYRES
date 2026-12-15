@@ -16,13 +16,25 @@
 
 use crate::NumError;
 use spyres_autodiff::{f_max_mesa, f_min_mesa};
-use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa,
+};
+
+/// gfortran `-finit-real=snan` default local `real(dp)` bit pattern (`#1491`,
+/// e.g. `mod_integrate.o` `.LC2`).
+const SNAN_LOCAL: f64 = f64::from_bits(0x7FF4_0000_0000_0000);
 
 /// `derivs` of `num_rk2.dek`: `(n, x, y, dydx) -> ierr`.
 pub type Derivs<'a> = dyn FnMut(usize, f64, &mut [f64], &mut [f64]) -> i32 + 'a;
 
 /// `rk2` (`num_rk2.dek:4-41`): one midpoint step. `yout` is set only when
 /// `derivs` succeeds. Returns `ierr`.
+///
+/// # Errors
+///
+/// Returns [`NumError::InvalidParameter`] when `y`, `dydx`, or `yout` has
+/// fewer than `n` elements (upstream indexes assumed-shape slices up to `n`
+/// without bounds checks, `#169`, `#1801`).
 pub fn rk2(
     n: usize,
     y: &mut [f64],
@@ -31,25 +43,36 @@ pub fn rk2(
     h: f64,
     yout: &mut [f64],
     derivs: &mut Derivs<'_>,
-) -> i32 {
-    let hh = h * 0.5;
-    let mut yt = vec![0.0_f64; n];
-    let mut dyt = vec![0.0_f64; n];
-    for i in 0..n {
-        yt[i] = y[i] + hh * dydx[i];
+) -> Result<i32, NumError> {
+    if y.len() < n || dydx.len() < n || yout.len() < n {
+        return Err(NumError::InvalidParameter(
+            "rk2: y, dydx, and yout must have length at least n (#169, #1801)",
+        ));
     }
-    let ierr = derivs(n, x + hh, &mut yt, &mut dyt);
+    let hh = f_mul_mesa(h, 0.5);
+    let mut yt = vec![SNAN_LOCAL; n];
+    let mut dyt = vec![SNAN_LOCAL; n];
+    for i in 0..n {
+        yt[i] = f_add_mesa(y[i], f_mul_mesa(hh, dydx[i]));
+    }
+    let ierr = derivs(n, f_add_mesa(x, hh), &mut yt, &mut dyt);
     if ierr != 0 {
-        return ierr;
+        return Ok(ierr);
     }
     for i in 0..n {
-        yout[i] = y[i] + h * dyt[i];
+        yout[i] = f_add_mesa(y[i], f_mul_mesa(h, dyt[i]));
     }
-    ierr
+    Ok(ierr)
 }
 
-/// `rk4` (`num_rk4.dek:4-53`): one classical fourth-order step. Returns
-/// `ierr`.
+/// `rk4` (`num_rk4.dek:4-53`): one classical fourth-order step. `yout` is set
+/// only when all three `derivs` stages succeed. Returns `ierr`.
+///
+/// # Errors
+///
+/// Returns [`NumError::InvalidParameter`] when `y`, `dydx`, or `yout` has
+/// fewer than `n` elements (upstream indexes assumed-shape slices up to `n`
+/// without bounds checks, `#169`, `#1801`).
 pub fn rk4(
     n: usize,
     y: &mut [f64],
@@ -58,38 +81,45 @@ pub fn rk4(
     h: f64,
     yout: &mut [f64],
     derivs: &mut Derivs<'_>,
-) -> i32 {
-    let hh = h * 0.5;
-    let xh = x + hh;
-    let mut yt = vec![0.0_f64; n];
-    let mut dyt = vec![0.0_f64; n];
-    let mut dym = vec![0.0_f64; n];
+) -> Result<i32, NumError> {
+    if y.len() < n || dydx.len() < n || yout.len() < n {
+        return Err(NumError::InvalidParameter(
+            "rk4: y, dydx, and yout must have length at least n (#169, #1801)",
+        ));
+    }
+    let hh = f_mul_mesa(h, 0.5);
+    let xh = f_add_mesa(x, hh);
+    let mut yt = vec![SNAN_LOCAL; n];
+    let mut dyt = vec![SNAN_LOCAL; n];
+    let mut dym = vec![SNAN_LOCAL; n];
     for i in 0..n {
-        yt[i] = y[i] + hh * dydx[i];
+        yt[i] = f_add_mesa(y[i], f_mul_mesa(hh, dydx[i]));
     }
     let ierr = derivs(n, xh, &mut yt, &mut dyt);
     if ierr != 0 {
-        return ierr;
+        return Ok(ierr);
     }
     for i in 0..n {
-        yt[i] = y[i] + hh * dyt[i];
+        yt[i] = f_add_mesa(y[i], f_mul_mesa(hh, dyt[i]));
     }
     let ierr = derivs(n, xh, &mut yt, &mut dym);
     if ierr != 0 {
-        return ierr;
+        return Ok(ierr);
     }
     for i in 0..n {
-        yt[i] = y[i] + h * dym[i];
-        dym[i] = dyt[i] + dym[i];
+        yt[i] = f_add_mesa(y[i], f_mul_mesa(h, dym[i]));
+        dym[i] = f_add_mesa(dyt[i], dym[i]);
     }
-    let ierr = derivs(n, x + h, &mut yt, &mut dyt);
+    let ierr = derivs(n, f_add_mesa(x, h), &mut yt, &mut dyt);
     if ierr != 0 {
-        return ierr;
+        return Ok(ierr);
     }
     for i in 0..n {
-        yout[i] = y[i] + (dydx[i] + dyt[i] + 2.0 * dym[i]) * h / 6.0;
+        let sum =
+            f_add_mesa(f_add_mesa(dydx[i], dyt[i]), f_mul_mesa(2.0, dym[i]));
+        yout[i] = f_add_mesa(y[i], f_div_mesa(f_mul_mesa(sum, h), 6.0));
     }
-    ierr
+    Ok(ierr)
 }
 
 /// `dfridr` (`num_dfridr.dek:1-45`): Ridders' derivative of `func` at 0 with
@@ -97,35 +127,40 @@ pub fn rk4(
 pub fn dfridr(hx: f64, func: &mut dyn FnMut(f64) -> f64) -> (f64, f64) {
     const NTAB: usize = 20;
     let con2 = 2.0_f64;
-    let con = con2.sqrt();
+    let con = f_sqrt_mesa(con2);
     let big = 1.0e50_f64;
     let safe = 2.0_f64;
     let mut a = [[0.0_f64; NTAB]; NTAB];
     let mut dfridr = 0.0_f64;
     let mut hh = hx;
-    a[0][0] = (func(hh) - func(-hh)) / (2.0 * hh);
+    a[0][0] = f_div_mesa(f_sub_mesa(func(hh), func(-hh)), f_mul_mesa(2.0, hh));
     let mut err = big;
     for i in 2..=NTAB {
-        hh /= con;
-        a[0][i - 1] = (func(hh) - func(-hh)) / (2.0 * hh);
+        hh = f_div_mesa(hh, con);
+        a[0][i - 1] =
+            f_div_mesa(f_sub_mesa(func(hh), func(-hh)), f_mul_mesa(2.0, hh));
         let mut fac = con2;
         for j in 2..=i {
-            a[j - 1][i - 1] =
-                (a[j - 2][i - 1] * fac - a[j - 2][i - 2]) / (fac - 1.0);
-            fac *= con2;
+            a[j - 1][i - 1] = f_div_mesa(
+                f_sub_mesa(f_mul_mesa(a[j - 2][i - 1], fac), a[j - 2][i - 2]),
+                f_sub_mesa(fac, 1.0),
+            );
+            fac = f_mul_mesa(fac, con2);
             // `maxpd` of `num_lib.o` (`__num_lib_MOD_dfridr+0x1b8`): the
             // destination is `|a(j,i) - a(j-1,i-1)|`, the second argument of
             // `num_dfridr.dek:41`.
             let errt = f_max_mesa(
-                (a[j - 1][i - 1] - a[j - 2][i - 2]).abs(),
-                (a[j - 1][i - 1] - a[j - 2][i - 1]).abs(),
+                f_sub_mesa(a[j - 1][i - 1], a[j - 2][i - 2]).abs(),
+                f_sub_mesa(a[j - 1][i - 1], a[j - 2][i - 1]).abs(),
             );
             if errt <= err {
                 err = errt;
                 dfridr = a[j - 1][i - 1];
             }
         }
-        if (a[i - 1][i - 1] - a[i - 2][i - 2]).abs() >= safe * err {
+        if f_sub_mesa(a[i - 1][i - 1], a[i - 2][i - 2]).abs()
+            >= f_mul_mesa(safe, err)
+        {
             return (dfridr, err);
         }
     }
@@ -297,28 +332,29 @@ pub fn simp38(
     if *ierr != 0 {
         return r;
     }
-    x = (2.0 * minx + maxx) / 3.0;
-    r += 3.0 * func(x, args, ierr);
+    x = f_div_mesa(f_add_mesa(f_add_mesa(minx, minx), maxx), 3.0);
+    r = f_add_mesa(r, f_mul_mesa(func(x, args, ierr), 3.0));
     if *ierr != 0 {
         return r;
     }
-    x = (minx + 2.0 * maxx) / 3.0;
-    r += 3.0 * func(x, args, ierr);
+    x = f_div_mesa(f_add_mesa(minx, f_add_mesa(maxx, maxx)), 3.0);
+    r = f_add_mesa(r, f_mul_mesa(func(x, args, ierr), 3.0));
     if *ierr != 0 {
         return r;
     }
     x = maxx;
-    r += func(x, args, ierr);
+    r = f_add_mesa(r, func(x, args, ierr));
     if *ierr != 0 {
         return r;
     }
-    (maxx - minx) / 8.0 * r
+    f_mul_mesa(r, f_mul_mesa(0.125, f_sub_mesa(maxx, minx)))
 }
 
 /// `integrator` (`mod_integrate.f90:30-79`): adaptive Simpson 3/8
-/// integration. On the early returns (`max_steps < 1`, `maxx < minx` and the
-/// `ierr` returns) upstream leaves `res` unset; the value is 0 here and is
-/// not read by callers that check `ierr`.
+/// integration. On the early returns (`max_steps < 1`, `maxx < minx`, and the
+/// `simp38` `ierr != 0` exits) upstream gfortran `-finit-real=snan` returns
+/// `0x7FF4_0000_0000_0000` (`#1491`, `mod_integrate.o` `.LC2` at `0x327`).
+#[allow(clippy::too_many_arguments)]
 pub fn integrator(
     func: &mut Integrand<'_>,
     minx: f64,
@@ -331,30 +367,31 @@ pub fn integrator(
 ) -> f64 {
     if max_steps < 1 {
         *ierr = -1;
-        return 0.0;
+        return SNAN_LOCAL;
     }
     *ierr = 0;
     let xlow = minx;
     let xhigh = maxx;
-    let xmid = (xhigh + xlow) / 2.0;
+    let xmid = f_mul_mesa(f_add_mesa(xlow, xhigh), 0.5);
     if xhigh < xlow {
         *ierr = -1;
-        return 0.0;
+        return SNAN_LOCAL;
     }
     let mut val1 = simp38(func, xlow, xhigh, args, ierr);
     if *ierr != 0 {
-        return 0.0;
+        return SNAN_LOCAL;
     }
     let left = simp38(func, xlow, xmid, args, ierr);
     let right = simp38(func, xmid, xhigh, args, ierr);
-    let mut val2 = left + right;
     if *ierr != 0 {
-        return 0.0;
+        return SNAN_LOCAL;
     }
+    let mut val2 = f_add_mesa(right, left);
     if val1 == 0.0 || val2 == 0.0 {
         return val2;
     }
-    if (val1 - val2).abs() < atol || (val1 - val2).abs() / val1 < rtol {
+    let diff = f_sub_mesa(val1, val2).abs();
+    if diff < atol || f_div_mesa(diff, val1) < rtol {
         val2
     } else {
         val1 =
@@ -369,7 +406,7 @@ pub fn integrator(
             max_steps - 1,
             ierr,
         );
-        let res = val1 + val2;
+        let res = f_add_mesa(val2, val1);
         if *ierr != 0 {
             return res;
         }

@@ -265,9 +265,10 @@ def _known_gaps_issue_numbers(
     """Issues cited by the gap ledgers next to a repository snapshot.
 
     The ledgers are ``history_harness/known_gaps.toml`` (``issue`` and
-    ``cluster_issue`` of ``[[gaps]]``, ``issue`` of ``[[test_gaps]]``) and
-    ``module_hex/known_module_gaps.toml`` (``issue`` of ``[[gaps]]``), the
-    two files whose gates read issue states from the snapshot.
+    ``cluster_issue`` of ``[[gaps]]``, ``issue`` of ``[[test_gaps]]``),
+    ``module_hex/known_module_gaps.toml`` (``issue`` of ``[[gaps]]``), and
+    ``dashboard/unported_branches_declarations.toml`` (``issue`` of
+    ``[[entries]]``), the files whose gates read issue states from the snapshot.
 
     Returns:
         The ``#N`` numbers the ledgers cite (empty when the snapshot is not
@@ -288,6 +289,11 @@ def _known_gaps_issue_numbers(
         (
             bench / "module_hex" / "known_module_gaps.toml",
             ("gaps",),
+            ("issue",),
+        ),
+        (
+            bench / "dashboard" / "unported_branches_declarations.toml",
+            ("entries",),
             ("issue",),
         ),
     )

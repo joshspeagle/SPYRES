@@ -26,6 +26,12 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
+path = "tests/harness/test_case_extras_photo_read.py"
+language = "python"
+module = "star"
+kind = "invariant"
+
+[[tests]]
 path = "tests/harness/test_case_extras_relocation.py"
 language = "python"
 module = "star"
