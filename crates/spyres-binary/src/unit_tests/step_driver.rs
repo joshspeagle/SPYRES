@@ -673,6 +673,36 @@ fn test_1788_struct_burn_mix_redo_explicit_and_implicit_step_loop() {
         }
     }
 
+    struct ImplicitLoopProbe {
+        obj_calls: usize,
+        check_models: Vec<usize>,
+    }
+    impl BinaryExtras for ImplicitLoopProbe {
+        fn other_implicit_function_to_solve(
+            &mut self,
+            _bin: &mut BinarySystem,
+            function_to_solve: &mut f64,
+            use_sum: &mut bool,
+            detached: &mut bool,
+        ) -> Result<(), StarError> {
+            self.obj_calls += 1;
+            *use_sum = false;
+            *detached = false;
+            // Call 1 (`num_tries = 1 <= max_tries`): unconverged -> `Redo`.
+            // Call 2 (`num_tries = 2`): converged -> `KeepGoing`.
+            *function_to_solve = if self.obj_calls == 1 { 1.0 } else { 0.0 };
+            Ok(())
+        }
+
+        fn check_model(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.check_models.push(bin.model_number);
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
     // Explicit mode: `other_before_struct_burn_mix` returns `Redo` on try 1.
     let mut sys =
         crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
@@ -712,36 +742,6 @@ fn test_1788_struct_burn_mix_redo_explicit_and_implicit_step_loop() {
 
     // Implicit mode: `other_after_struct_burn_mix` returns `Redo` on pass 1
     // with `max_tries_to_achieve = 1`, which must NOT advance `rlo_num_tries`.
-    struct ImplicitLoopProbe {
-        obj_calls: usize,
-        check_models: Vec<usize>,
-    }
-    impl BinaryExtras for ImplicitLoopProbe {
-        fn other_implicit_function_to_solve(
-            &mut self,
-            _bin: &mut BinarySystem,
-            function_to_solve: &mut f64,
-            use_sum: &mut bool,
-            detached: &mut bool,
-        ) -> Result<(), StarError> {
-            self.obj_calls += 1;
-            *use_sum = false;
-            *detached = false;
-            // Call 1 (`num_tries = 1 <= max_tries`): unconverged -> `Redo`.
-            // Call 2 (`num_tries = 2`): converged -> `KeepGoing`.
-            *function_to_solve = if self.obj_calls == 1 { 1.0 } else { 0.0 };
-            Ok(())
-        }
-
-        fn check_model(
-            &mut self,
-            bin: &mut BinarySystem,
-        ) -> BinaryExtrasAction {
-            self.check_models.push(bin.model_number);
-            BinaryExtrasAction::KeepGoing
-        }
-    }
-
     let mut donor = load_zams_model(
         StarControls {
             initial_mass: 1.0,
@@ -829,6 +829,27 @@ fn test_1788_two_star_part2_struct_burn_mix_redo_and_worst_result_priority() {
         }
     }
 
+    struct ModelProbe(Vec<usize>);
+    impl BinaryExtras for ModelProbe {
+        fn check_model(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.0.push(bin.model_number);
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    struct TerminateInCheckModel;
+    impl BinaryExtras for TerminateInCheckModel {
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            BinaryExtrasAction::Terminate(String::from("stop_after_part2_redo"))
+        }
+    }
+
     // Precedence check on `combine_worst_result` (`Terminate > Retry > Redo >
     // KeepGoing`, `run_binary_support.f90:836-857`).
     let ranked = [
@@ -904,17 +925,6 @@ fn test_1788_two_star_part2_struct_burn_mix_redo_and_worst_result_priority() {
 
     // 2. Two-star `part2`: both `(Redo, Converged)` and `(Converged, Redo)`
     // combine to `Redo` and succeed on the next pass without outer retries.
-    struct ModelProbe(Vec<usize>);
-    impl BinaryExtras for ModelProbe {
-        fn check_model(
-            &mut self,
-            bin: &mut BinarySystem,
-        ) -> BinaryExtrasAction {
-            self.0.push(bin.model_number);
-            BinaryExtrasAction::KeepGoing
-        }
-    }
-
     for redo_on_donor in [true, false] {
         let mut s1 = make_star(1.0);
         let mut s2 = make_star(1.4);
@@ -939,15 +949,6 @@ fn test_1788_two_star_part2_struct_burn_mix_redo_and_worst_result_priority() {
     }
 
     // 3. `part2` `Redo` + `extras.check_model` `Terminate` -> `Terminate`.
-    struct TerminateInCheckModel;
-    impl BinaryExtras for TerminateInCheckModel {
-        fn check_model(
-            &mut self,
-            _bin: &mut BinarySystem,
-        ) -> BinaryExtrasAction {
-            BinaryExtrasAction::Terminate(String::from("stop_after_part2_redo"))
-        }
-    }
     let mut sys_term =
         crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
     let term_calls = Arc::new(AtomicUsize::new(0));

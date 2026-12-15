@@ -481,6 +481,28 @@ mod tests {
     #[test]
     fn mesa_binary_photo_load_restores_xtra_donor_swap_and_rejects_other_records(
     ) {
+        struct CustomPhotoExtras {
+            payload: Vec<Vec<u8>>,
+            read_back: Vec<Vec<u8>>,
+        }
+        impl crate::BinaryExtras for CustomPhotoExtras {
+            fn other_binary_photo_write(
+                &self,
+                _bin: &BinarySystem,
+            ) -> Result<Vec<Vec<u8>>, spyres_star::StarError> {
+                Ok(self.payload.clone())
+            }
+
+            fn other_binary_photo_read(
+                &mut self,
+                _bin: &mut BinarySystem,
+                records: &[Vec<u8>],
+            ) -> Result<(), spyres_star::StarError> {
+                self.read_back = records.to_vec();
+                Ok(())
+            }
+        }
+
         let make = || {
             let mut s = load_zams_model(
                 StarControls {
@@ -557,27 +579,6 @@ mod tests {
             Err(spyres_star::StarError::InvalidInput(_))
         ));
 
-        struct CustomPhotoExtras {
-            payload: Vec<Vec<u8>>,
-            read_back: Vec<Vec<u8>>,
-        }
-        impl crate::BinaryExtras for CustomPhotoExtras {
-            fn other_binary_photo_write(
-                &self,
-                _bin: &BinarySystem,
-            ) -> Result<Vec<Vec<u8>>, spyres_star::StarError> {
-                Ok(self.payload.clone())
-            }
-
-            fn other_binary_photo_read(
-                &mut self,
-                _bin: &mut BinarySystem,
-                records: &[Vec<u8>],
-            ) -> Result<(), spyres_star::StarError> {
-                self.read_back = records.to_vec();
-                Ok(())
-            }
-        }
         let mut custom_extras = CustomPhotoExtras {
             payload: vec![b"hook-alpha".to_vec(), b"hook-beta".to_vec()],
             read_back: Vec::new(),
