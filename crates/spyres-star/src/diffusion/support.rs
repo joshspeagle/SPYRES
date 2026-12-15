@@ -14,7 +14,6 @@ use spyres_const::{
 use spyres_mtx::lapack::lu::{
     dgetrf as lapack_dgetrf, dgetrs as lapack_dgetrs,
 };
-use spyres_mtx::{dgetrf, dgetrs};
 
 use crate::controls::error_layout::StarError;
 use crate::diffusion::paquette_coeffs::paquette_coefficients;
@@ -2002,44 +2001,28 @@ fn solve_burgers_linear_systems(
     gamma: &mut [f64],
 ) -> Result<(), StarError> {
     let mut indx = vec![0_usize; n];
-    if n <= 64 {
-        let mut delta_cm = vec![0.0_f64; n * n];
-        for r in 0..n {
-            for c in 0..n {
-                delta_cm[c * n + r] = delta[r * n + c];
-            }
+    let mut delta_cm = vec![0.0_f64; n * n];
+    for r in 0..n {
+        for c in 0..n {
+            delta_cm[c * n + r] = delta[r * n + c];
         }
-        let info = lapack_dgetrf(n, n, &mut delta_cm, n, &mut indx).map_err(
-            |err| {
-                StarError::ConvergenceFailure(format!("dgetrf failed: {err}"))
-            },
-        )?;
-        if info > 0 {
-            return Err(StarError::ConvergenceFailure(format!(
-                "dgetrf failed: singular pivot at {info}"
-            )));
-        }
-        solve_burgers_rhs(alpha, nu, beta, gamma, n, &mut |rhs, label| {
-            lapack_dgetrs(b'N', n, 1, &delta_cm, n, &indx, rhs, n).map_err(
-                |err| {
-                    StarError::ConvergenceFailure(format!(
-                        "dgetrs {label} failed: {err}"
-                    ))
-                },
-            )
-        })
-    } else {
-        dgetrf(n, delta, &mut indx).map_err(|err| {
+    }
+    let info =
+        lapack_dgetrf(n, n, &mut delta_cm, n, &mut indx).map_err(|err| {
             StarError::ConvergenceFailure(format!("dgetrf failed: {err}"))
         })?;
-        solve_burgers_rhs(alpha, nu, beta, gamma, n, &mut |rhs, label| {
-            dgetrs(n, delta, &indx, rhs).map_err(|err| {
-                StarError::ConvergenceFailure(format!(
-                    "dgetrs {label} failed: {err}"
-                ))
-            })
-        })
+    if info > 0 {
+        return Err(StarError::ConvergenceFailure(format!(
+            "dgetrf failed: singular pivot at {info}"
+        )));
     }
+    solve_burgers_rhs(alpha, nu, beta, gamma, n, &mut |rhs, label| {
+        lapack_dgetrs(b'N', n, 1, &delta_cm, n, &indx, rhs, n).map_err(|err| {
+            StarError::ConvergenceFailure(format!(
+                "dgetrs {label} failed: {err}"
+            ))
+        })
+    })
 }
 
 fn solve_burgers_rhs(

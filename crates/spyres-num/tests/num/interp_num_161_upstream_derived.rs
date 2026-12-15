@@ -271,3 +271,25 @@ fn test_rosenbrock_trial_stage_error_halving_and_singularity_exhaustion() {
     );
     assert!(matches!(singular, Err(NumError::LinearSolveFailed(_))));
 }
+
+#[test]
+fn rosenbrock_dae_diag_with_early_zero_column_retries_and_returns_linear_solve_failed(
+) {
+    // Column 0 of E = (gamma * h)^-1 * diag(0, 1) - J is identically zero while
+    // column 1 is nonzero; LAPACK DGETRF reports info=1 (unlike my_getf2).
+    let singular = rosenbrock_dae_diag(
+        RosenbrockVariant::Rodas4,
+        &[0.0, 1.0],
+        0.0,
+        1.0,
+        &[0.5, 0.5],
+        0.5,
+        1.0,
+        1.0e-8,
+        1.0e-8,
+        100,
+        |_t, _y| Ok(vec![1.0, 1.0]),
+        |_t, _y| Ok(vec![0.0, 1.0, 0.0, 2.0]),
+    );
+    assert!(matches!(singular, Err(NumError::LinearSolveFailed(_))));
+}

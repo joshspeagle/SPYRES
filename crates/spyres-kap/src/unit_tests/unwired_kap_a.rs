@@ -11,7 +11,7 @@ use crate::controls_io::{
     set_controls_for_writing, set_kap_controls, write_namelist, KapDefState,
     KapNamelist,
 };
-use crate::loader::{KapCoSubTable, KapCoXTable, KapXTable};
+use crate::loader::{KapCoSubTable, KapCoXTable, KapXTable, RawKapGrid};
 use crate::op_mono::fortran_unformatted::SeqUnformatted;
 use crate::op_mono::get_op_mono_params;
 use crate::op_mono::master_grid::{read_master_grid, Dims, NEL, NP};
@@ -147,7 +147,7 @@ fn test_kap_def_init_and_controls_namelist_roundtrip() {
 fn test_write_kap_cache_records_match_fortran_sequential_layout() {
     let log_rs = vec![-8.0, -7.0, -6.0, -5.0];
     let log_ts = vec![3.5, 4.0, 4.5, 5.0];
-    let raw_i16 = vec![100_i16; 16];
+    let raw_grid = RawKapGrid::ScaledI16(vec![100_i16; 16]);
     let xt = KapXTable {
         x: 0.7,
         z: 0.02,
@@ -157,7 +157,7 @@ fn test_write_kap_cache_records_match_fortran_sequential_layout() {
         log_t_max: 5.0,
         log_rs: log_rs.clone(),
         log_ts: log_ts.clone(),
-        raw_i16: Some(raw_i16.clone()),
+        raw_grid: Some(raw_grid.clone()),
         spline: OnceLock::new(),
     };
     let mut buf = Vec::new();
@@ -197,7 +197,7 @@ fn test_write_kap_cache_records_match_fortran_sequential_layout() {
             dxo: 0.0,
             dxc_lookup: -1.677,
             dxo_lookup: -1.677,
-            raw_i16: Some(raw_i16),
+            raw_grid: Some(raw_grid),
             spline: OnceLock::new(),
         }],
     };
