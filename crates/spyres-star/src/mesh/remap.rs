@@ -1310,11 +1310,11 @@ pub(crate) enum OmegaReadSite {
 /// allocated storage at the first remesh after load/restart,
 /// `star/private/alloc.f90:492-497`) and `Reused` unwritten tail faces
 /// (`alloc.f90:1453-1456`) supply `remesh_omega_storage.uninitialized_fill`
-/// (`0.0` in strict production runs; `#796`, `#1780`): MESA `26.4.1` `binary/double_bh`
-/// `x700` restarts under `unset`, `MALLOC_PERTURB_=90`, and
-/// `MALLOC_PERTURB_=170` are bit-identical because `synchronicity` clamps the
-/// read onto `f_sync = 0` and the pre-solver `set_rotation_info` Picard
-/// passes erase the perturbation before the solver runs.
+/// (`0.0` in strict production runs; `#796`, `#1780`): MESA `26.4.1` restarts
+/// under `unset`, `MALLOC_PERTURB_=90`, and `MALLOC_PERTURB_=170` are
+/// bit-identical because `synchronicity` clamps the read onto `f_sync = 0` and
+/// the pre-solver `set_rotation_info` Picard passes erase the perturbation
+/// before the solver runs.
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] when a hook is attached and upstream
@@ -1336,13 +1336,18 @@ pub(crate) fn omega_read_by_i_rot_blend(
     }
     match site {
         OmegaReadSite::Remesh(
-            IncomingOmegaStorage::FirstAllocation
-            | IncomingOmegaStorage::Reused,
+            kind @ (IncomingOmegaStorage::FirstAllocation
+            | IncomingOmegaStorage::Reused),
         ) => {
             // Deferred upstream bug #1780 (#796): `adjust1_omega` reads
             // `s% omega(k)` via `set1_i_rot` (`star/private/mesh_adjust.f90:2102`)
             // before setting it; supply `uninitialized_fill` (`0.0` in strict runs).
-            Ok(model.aux.remesh_omega_storage.uninitialized_fill)
+            let fill = model.aux.remesh_omega_storage.uninitialized_fill;
+            model
+                .aux
+                .remesh_omega_storage
+                .record_uninitialized_fill_hit(kind, fill);
+            Ok(fill)
         }
         OmegaReadSite::Remesh(IncomingOmegaStorage::Reallocated) => {
             let what = "remesh past the capacity of the recycled storage with a tidal \

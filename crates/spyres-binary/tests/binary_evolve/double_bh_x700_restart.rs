@@ -192,6 +192,15 @@ struct StepRotSnapshot {
     star2_irot_bits: Vec<u64>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct StepFillAudit {
+    model_number: usize,
+    star1_hits: (usize, usize),
+    star1_last_fill_bits: Option<u64>,
+    star2_hits: (usize, usize),
+    star2_last_fill_bits: Option<u64>,
+}
+
 /// Faithful port of `binary/test_suite/double_bh/src/run_binary_extras.f90`
 /// and `run_star_extras.f90` with an optional test override for
 /// `remesh_omega_storage.uninitialized_fill` and per-step checks (`#796`).
@@ -200,6 +209,7 @@ struct DoubleBhRestartExtras {
     record_rot_snapshots: bool,
     save_star_models_dir: Option<PathBuf>,
     step_rot_snapshots: Vec<StepRotSnapshot>,
+    step_fill_audits: Vec<StepFillAudit>,
 }
 
 impl DoubleBhRestartExtras {
@@ -213,6 +223,7 @@ impl DoubleBhRestartExtras {
             record_rot_snapshots,
             save_star_models_dir,
             step_rot_snapshots: Vec::new(),
+            step_fill_audits: Vec::new(),
         }
     }
 
@@ -232,6 +243,19 @@ impl DoubleBhRestartExtras {
             star2_model: s2.model_number,
             star2_omega_bits: bits(&s2.omega, s2.nz),
             star2_irot_bits: bits(&s2.aux.i_rot, s2.nz),
+        });
+        self.step_fill_audits.push(StepFillAudit {
+            model_number: s1.model_number,
+            star1_hits: s1.aux.remesh_omega_storage.uninitialized_fill_hits(),
+            star1_last_fill_bits: s1
+                .aux
+                .remesh_omega_storage
+                .last_uninitialized_fill_bits(),
+            star2_hits: s2.aux.remesh_omega_storage.uninitialized_fill_hits(),
+            star2_last_fill_bits: s2
+                .aux
+                .remesh_omega_storage
+                .last_uninitialized_fill_bits(),
         });
         if let Some(ref dir) = self.save_star_models_dir {
             if s1.model_number == 706 {
@@ -484,6 +508,41 @@ fn assert_history_rows_match_ref(
     }
 }
 
+fn assert_step_fill_hits_recorded(
+    label: &str,
+    fill: f64,
+    audits: &[StepFillAudit],
+) -> u64 {
+    assert_eq!(audits.len(), 6);
+    let first_audit = &audits[0];
+    let final_audit = &audits[5];
+    let first_step_fa = first_audit.star1_hits.0 + first_audit.star2_hits.0;
+    let final_fa = final_audit.star1_hits.0 + final_audit.star2_hits.0;
+    let final_reused = final_audit.star1_hits.1 + final_audit.star2_hits.1;
+    assert!(
+        first_step_fa > 0,
+        "{label}: expected FirstAllocation uninitialized_fill hits at step 701, got {first_audit:?}"
+    );
+    assert!(
+        final_fa > 0 && final_reused > 0,
+        "{label}: expected both FirstAllocation and Reused uninitialized_fill hits over steps 701..706, got {final_audit:?}"
+    );
+    let expected_bits = fill.to_bits();
+    for (star_idx, hits, bits) in [
+        (1_usize, final_audit.star1_hits, final_audit.star1_last_fill_bits),
+        (2_usize, final_audit.star2_hits, final_audit.star2_last_fill_bits),
+    ] {
+        if hits.0 + hits.1 > 0 {
+            assert_eq!(
+                bits,
+                Some(expected_bits),
+                "{label}: star {star_idx} did not record expected fill bits"
+            );
+        }
+    }
+    expected_bits
+}
+
 #[test]
 fn test_double_bh_x700_restart_fill_invariance_past_step_705() {
     let Some(suite_dir) =
@@ -501,7 +560,8 @@ fn test_double_bh_x700_restart_fill_invariance_past_step_705() {
         ("perturb90", f64::from_bits(0xA5A5_A5A5_A5A5_A5A5)),
         ("perturb170", f64::from_bits(0x5555_5555_5555_5555)),
     ];
-    let mut outputs: Vec<(&str, PathBuf, Vec<StepRotSnapshot>)> = Vec::new();
+    let mut outputs: Vec<(&str, PathBuf, Vec<StepRotSnapshot>, u64)> =
+        Vec::new();
     for (label, fill) in fills {
         let out_dir = tmp.root.join(format!("out_{label}"));
         let mut extras =
@@ -521,11 +581,15 @@ fn test_double_bh_x700_restart_fill_invariance_past_step_705() {
         assert_eq!(extras.step_rot_snapshots[0].star1_model, 701);
         assert_eq!(extras.step_rot_snapshots[5].star1_model, 706);
         assert_eq!(extras.step_rot_snapshots[5].star2_model, 706);
+        let expected_bits =
+            assert_step_fill_hits_recorded(label, fill, &extras.step_fill_audits);
         assert!(out_dir.join("star1_706.mod").is_file());
         assert!(out_dir.join("star2_706.mod").is_file());
-        outputs.push((label, out_dir, extras.step_rot_snapshots));
+        outputs.push((label, out_dir, extras.step_rot_snapshots, expected_bits));
     }
 
+    assert_ne!(outputs[0].3, outputs[1].3);
+    assert_ne!(outputs[1].3, outputs[2].3);
     let base_out = &outputs[0].1;
     let base_snaps = &outputs[0].2;
     let rels = [
@@ -533,7 +597,7 @@ fn test_double_bh_x700_restart_fill_invariance_past_step_705() {
         ("LOGS1/history.data", 6_usize),
         ("LOGS2/history.data", 6_usize),
     ];
-    for (label, out_dir, snaps) in outputs.iter().skip(1) {
+    for (label, out_dir, snaps, _) in outputs.iter().skip(1) {
         assert_eq!(
             snaps, base_snaps,
             "per-step omega/i_rot bits differed between fill=0.0 and {label}"
