@@ -384,13 +384,14 @@ def clear_stale_artifact_outputs(out_target: pathlib.Path) -> None:
     """Remove stale non-history outputs under ``out_target`` before a run."""
     if not out_target.is_dir():
         return
-    for sub in ("photos", "photos1", "photos2", "outputs", "tracks"):
+    for sub in ("photos", "photos1", "photos2", "outputs", "tracks", "nets"):
         sub_dir = out_target / sub
         if sub_dir.is_dir():
             shutil.rmtree(sub_dir)
     for pattern in (
         "*.mod",
         "*.photo",
+        ".temp_net",
         "map.data",
         "freqs.dat",
         "entropy.dat",
