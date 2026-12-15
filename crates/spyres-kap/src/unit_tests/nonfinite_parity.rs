@@ -73,9 +73,12 @@ fn test_kap_ascii_and_aesopus_f32_non_finite_rules() {
         }
     }
 
-    // `try_pack_log_kap_i16` selects `i16` only when exact; `encode_raw_kap_grid`
-    // promotes non-finite, out-of-`i16`-range, and >3-decimal grids to `RawF64` (`#1241`).
+    // `try_pack_log_kap_i16` selects `i16` only when bit-exact (so `+0.0` packs
+    // while `-0.0` keeps its sign bit in `RawF64`); `encode_raw_kap_grid`
+    // promotes non-finite, `-0.0`, out-of-range, and >3-decimal grids (`#1241`).
     assert_eq!(try_pack_log_kap_i16(-1.234), Some(-1234));
+    assert_eq!(try_pack_log_kap_i16(0.0), Some(0));
+    assert_eq!(try_pack_log_kap_i16(-0.0), None);
     assert_eq!(try_pack_log_kap_i16(f64::NAN), None);
     assert_eq!(try_pack_log_kap_i16(f64::INFINITY), None);
     assert_eq!(try_pack_log_kap_i16(f64::NEG_INFINITY), None);
@@ -83,8 +86,12 @@ fn test_kap_ascii_and_aesopus_f32_non_finite_rules() {
     assert_eq!(try_pack_log_kap_i16(-40.0), None);
     assert_eq!(try_pack_log_kap_i16(-1.23456), None);
     assert!(matches!(
-        encode_raw_kap_grid(vec![-1.234, 0.500]),
+        encode_raw_kap_grid(vec![-1.234, 0.500, 0.0]),
         RawKapGrid::ScaledI16(_)
+    ));
+    assert!(matches!(
+        encode_raw_kap_grid(vec![-1.234, -0.0]),
+        RawKapGrid::RawF64(_)
     ));
     assert!(matches!(
         encode_raw_kap_grid(vec![-1.234, f64::NAN]),
@@ -397,14 +404,13 @@ fn test_potekhin_log_zs_loads_unvalidated_and_errors_only_without_bracket() {
     assert_eq!(got_pinf.2.to_bits(), ref_max.2.to_bits());
 }
 
-#[test]
-fn test_fmkap002_lossless_and_fmkap001_compat_round_trip() {
+fn build_synthetic_v1_kap_dir(
+    root: &Path,
+) -> (std::path::PathBuf, std::path::PathBuf, String) {
     use std::fmt::Write as _;
     use std::fs;
 
-    let root = std::env::temp_dir()
-        .join(format!("spyres_kap_fmkap002_{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(root);
     let kap_dir = root.join("kap_data");
     fs::create_dir_all(&kap_dir).expect("mkdir kap_data");
 
@@ -500,6 +506,17 @@ logT  logR =
     }
     let aes_path = kap_dir.join("aesopus_section.bin");
     fs::write(&aes_path, aes).expect("write aes");
+    (kap_dir, aes_path, base_cn_block)
+}
+
+#[test]
+fn test_fmkap002_lossless_and_fmkap001_compat_round_trip() {
+    use std::fmt::Write as _;
+    use std::fs;
+
+    let root = std::env::temp_dir()
+        .join(format!("spyres_kap_fmkap002_{}", std::process::id()));
+    let (kap_dir, aes_path, base_cn_block) = build_synthetic_v1_kap_dir(&root);
 
     // 1. All i16-exact inputs emit compact FMKAP001 preserving existing format.
     let bytes_v1 =
@@ -653,6 +670,121 @@ logT  logR =
             assert_eq!(a.to_bits(), b.to_bits());
         }
         assert!(sp_cn[0][0].is_nan(), "kapCN does not zero NaN post-fit");
+        assert!(cn0.raw_grids[1].as_i16().is_some());
+    }
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn test_negative_zero_roundtrips_bit_identically_across_fixed_co_and_kapcn() {
+    use std::fmt::Write as _;
+    use std::fs;
+
+    let root = std::env::temp_dir()
+        .join(format!("spyres_kap_neg_zero_{}", std::process::id()));
+    let (kap_dir, aes_path, base_cn_block) = build_synthetic_v1_kap_dir(&root);
+
+    let neg0_fixed = "\
+form version X Z num_logRs logR_min logR_max num_logTs logT_min logT_max
+
+1 38 0.70 0.02 4 -8.0 -5.0 4 3.5 5.0
+
+logT logR =
+ -8.0 -7.0 -6.0 -5.0
+3.50 -1.200 -0.000 -0.600 -0.300
+4.00 -1.100 -0.800 -0.500 -0.200
+4.50 -1.000 -0.700 -0.400 -0.100
+5.00 -0.900 -0.600 -0.300  0.000
+";
+    fs::write(kap_dir.join("gs98_z0.02_x0.7.data"), neg0_fixed)
+        .expect("write neg0 fixed");
+
+    let neg0_co = "\
+header1
+header2
+1 38 1 0.70 0.02 0.17 0.05 0.48 0.10 4 -8.0 -5.0 4 3.75 5.25
+num_dXC_gt_dXO
+0
+table_summary
+1 1 0.00 0.00
+
+logT  logR =
+  -8.0 -7.0 -6.0 -5.0
+3.75 -0.500 -0.000 -0.300 -0.200
+4.25 -0.400 -0.300 -0.200 -0.100
+4.75 -0.300 -0.200 -0.100  0.000
+5.25 -0.200 -0.100  0.000  0.100
+";
+    fs::write(kap_dir.join("gn93_co_z0.02_x0.7.data"), neg0_co)
+        .expect("write neg0 CO");
+
+    let mut neg0_cn = String::from(
+        "log T -7.000 -6.000 -5.000 -4.000\n\
+         3.200 -0.000 -1.900 -1.700 -1.500\n",
+    );
+    for j in 1..18_u32 {
+        let lt = 3.20 + 0.05 * f64::from(j);
+        let _ = writeln!(neg0_cn, "{lt:5.3} -2.100 -1.900 -1.700 -1.500");
+    }
+    neg0_cn.push('\n');
+    neg0_cn.push_str(&base_cn_block.repeat(62));
+    fs::write(kap_dir.join("kR_Z1E-5.data"), neg0_cn)
+        .expect("write neg0 kapCN");
+
+    let bytes =
+        build_full_kap_tables_bytes(&kap_dir, &aes_path).expect("build neg0");
+    assert_eq!(&bytes[..8], b"FMKAP002");
+    let tbl_direct = parse_kap_tables(&bytes).expect("parse direct neg0");
+
+    let empty_bundle = root.join("empty_bundle");
+    fs::create_dir_all(&empty_bundle).expect("mkdir empty");
+    let cache_dir = root.join("cache").join("v2");
+    let tbl_pop = load_or_build_kap_tables_in(
+        &empty_bundle,
+        Some(&kap_dir),
+        Some(&cache_dir),
+    )
+    .expect("populate neg0 cache");
+    let tbl_rel = load_or_build_kap_tables_in(
+        &empty_bundle,
+        Some(&kap_dir),
+        Some(&cache_dir),
+    )
+    .expect("reload neg0 cache");
+
+    let neg0_bits = (-0.0_f64).to_bits();
+    let pos0_bits = 0.0_f64.to_bits();
+    for tbl in [&tbl_direct, &tbl_pop, &tbl_rel] {
+        let gs98 = tbl.fixed_sets.iter().find(|s| s.prefix == "gs98").unwrap();
+        let fx = &gs98.z_tables[7].x_tables[5];
+        let fx_f64 = fx
+            .raw_grid
+            .as_ref()
+            .and_then(|g| g.as_f64())
+            .expect("fixed -0.0 promoted to RawF64");
+        assert_eq!(fx_f64[1].to_bits(), neg0_bits);
+        assert_eq!(fx_f64[15].to_bits(), pos0_bits);
+        assert!(gs98.z_tables[7].x_tables[0]
+            .raw_grid
+            .as_ref()
+            .and_then(|g| g.as_i16())
+            .is_some());
+
+        let co = tbl.co_sets.iter().find(|s| s.prefix == "gn93_co").unwrap();
+        let co_f64 = co.z_tables[4].x_tables[4].co_tables[0]
+            .raw_grid
+            .as_ref()
+            .and_then(|g| g.as_f64())
+            .expect("CO -0.0 promoted to RawF64");
+        assert_eq!(co_f64[1].to_bits(), neg0_bits);
+        assert_eq!(co_f64[11].to_bits(), pos0_bits);
+
+        let cn0 = &tbl.kap_cn.z_sets[0];
+        let cn0_f64 = cn0.raw_grids[0]
+            .as_f64()
+            .expect("kapCN -0.0 promoted to RawF64");
+        assert_eq!(cn0_f64[0].to_bits(), neg0_bits);
         assert!(cn0.raw_grids[1].as_i16().is_some());
     }
 

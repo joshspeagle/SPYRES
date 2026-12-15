@@ -60,7 +60,8 @@ pub(crate) fn parse_f64_tok_raw<'a>(
 }
 
 /// Pack `val` as scaled `i16` (`(val * 1000.0).round()`) iff decoding
-/// `f64::from(q) / 1000.0 == val` is lossless (`#1241`).
+/// `(f64::from(q) / 1000.0).to_bits() == val.to_bits()` is bit-exact
+/// (preserving signed `-0.0`, `#1241`).
 pub(crate) fn try_pack_log_kap_i16(val: f64) -> Option<i16> {
     if !val.is_finite() {
         return None;
@@ -70,15 +71,16 @@ pub(crate) fn try_pack_log_kap_i16(val: f64) -> Option<i16> {
         return None;
     }
     let q = scaled as i16;
-    if f64::from(q) / 1000.0 == val {
+    if (f64::from(q) / 1000.0).to_bits() == val.to_bits() {
         Some(q)
     } else {
         None
     }
 }
 
-/// Encode raw `f64` grid values as compact `ScaledI16` when lossless, or `RawF64`
-/// for non-finite, out-of-`i16`-range, or >3-decimal values (`#1241`).
+/// Encode raw `f64` grid values as compact `ScaledI16` when bit-exact, or
+/// `RawF64` for non-finite, signed `-0.0`, out-of-`i16`-range, or >3-decimal
+/// values (`#1241`).
 pub(crate) fn encode_raw_kap_grid(vals: Vec<f64>) -> RawKapGrid {
     let mut packed = Vec::with_capacity(vals.len());
     for &v in &vals {
