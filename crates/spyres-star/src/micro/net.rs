@@ -671,12 +671,16 @@ fn do_net_inner_with_raw_timed_body(
         };
 
         with_thread_local_work(net_info, |w| {
+            // `star/private/net.f90:245-246`: `do1_net` always passes
+            // `just_dxdt = .false.` into `net_get` so `eps_nuc` and
+            // `eps_nuc_categories` accumulate on general nets even when
+            // `skip_jacobian` zeroes Jacobian outputs below (`#1020`).
             let (raw_eps, raw_deps_dt, raw_deps_drho, raw_neu) =
                 eval_net_with_work(
                     net_info,
                     w,
                     dydt,
-                    skip_jacobian,
+                    false,
                     xa_k,
                     t_k,
                     log_t,

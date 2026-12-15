@@ -488,10 +488,13 @@ fn get_or_load_net_with_canonical_dir(
         isolated = spyres_net::RatesRun::uncached();
         &isolated
     };
-    let mut loaded = NetGeneralInfo::from_name_or_dir_in_run(
+    let use_default_rate_tables =
+        !local_tables.is_some_and(|local| local.rate_list.is_some());
+    let mut loaded = NetGeneralInfo::from_name_or_dir_in_run_with_policy(
         key,
         canonical_dir,
         &rate_overrides,
+        use_default_rate_tables,
         rates_run,
     )
     .map_err(|e| {
@@ -519,36 +522,14 @@ fn get_or_load_net_with_canonical_dir(
         loaded.special_weak_rates = Some(Arc::new(sw));
     }
     if let Some(local) = local_tables {
-        if local.rate_list.is_some() {
-            // With a local `rate_list.txt` upstream never reads the default
-            // list (`rates_initialize.f90:536-549`), whose entries SPYRES
-            // builds in as table rates (`op_code == 1`: `r1`-`r9` and the
-            // `al26` isomer transitions). Upstream then evaluates an unlisted
-            // one through `set_raw_rate`'s `do_default` reaclib lookup
-            // (`rates/private/raw_rates.f90:121-123,762-770`), which is not
-            // ported.
-            // Unlisted default table rates with a local rate_list.txt: upstream's
-            // outcome is unmeasured, so an explicit error (#896).
-            let listed: Vec<&str> =
-                rate_overrides.iter().map(|(n, _)| n.trim()).collect();
-            if let Some(r) = loaded
-                .reactions
-                .iter()
-                .find(|r| r.op_code == 1 && !listed.contains(&r.name.as_str()))
-            {
-                return Err(StarError::MicrophysicsError(format!(
-                    "rate_tables_dir '{}' has its own rate_list.txt, so upstream does not load the default rate table for '{}'; that case is not supported",
-                    local.dir.display(),
-                    r.name
-                )));
-            }
-        }
         if let Some(list) = &local.weak_rate_list {
             // Upstream loads the user weak tables once per process, at
             // `rates_init` (`rates/public/rates_lib.f90:70` ->
             // `rates/private/load_weak.f90:41`); SPYRES loads them for each
-            // network it builds (and caches the network). The tables are the
-            // same, so this differs only in run time.
+            // network it builds (and caches the network). When a local
+            // `weak_rate_list.txt` omits `be7 -> li7` (`S13_r_be7_wk_li7.h5`),
+            // `set_local_weak_tables` clears `weaklib_ids` for `be7 -> li7` so
+            // `net_derivs` evaluates the raw/REACLIB fallback (`#897`).
             let tables = spyres_rates::user_tables::load_user_weak_tables(
                 list, &local.dir,
             )
@@ -557,29 +538,9 @@ fn get_or_load_net_with_canonical_dir(
                     "failed to load user weak tables: {e}"
                 ))
             })?;
-            if !tables
-                .iter()
-                .any(|t| t.lhs_name == "be7" && t.rhs_name == "li7")
-                && loaded
-                    .reactions
-                    .iter()
-                    .any(|r| r.weak_isos[0] > 0 && r.name == "r_be7_wk_li7")
-            {
-                // The `be7 -> li7` table comes only from the default
-                // `weak_rate_list.txt` (`S13_r_be7_wk_li7.h5`), which upstream
-                // skips when a local list exists (`load_weak.f90:491-503`);
-                // upstream then evaluates the reaction without a weaklib
-                // table, which is not ported.
-                // A local weak list without r_be7_wk_li7: not ported, an explicit
-                // error (#897).
-                return Err(StarError::MicrophysicsError(format!(
-                    "rate_tables_dir '{}' has its own weak_rate_list.txt without r_be7_wk_li7, so upstream has no be7 -> li7 weak table; that case is not supported",
-                    local.dir.display()
-                )));
-            }
             let tables: Vec<Arc<spyres_rates::WeakTable>> =
                 tables.into_iter().map(Arc::new).collect();
-            loaded.set_user_weak_tables(&tables);
+            loaded.set_local_weak_tables(&tables);
         }
     }
     let info = Arc::new(loaded);

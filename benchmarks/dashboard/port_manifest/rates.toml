@@ -404,14 +404,14 @@ module = "rates"
 upstream_lines = 706
 upstream_sha256 = "95f988449a1af9be3e3cc3c18cb08b29cdd5f518a611d4bbf4b7b6b6031f3a96"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-net/src/rate_cache.rs", "crates/spyres-rates/src/rates_api.rs", "crates/spyres-rates/src/rate_table_cache.rs", "crates/spyres-net/src/run_state.rs"]
-notes = "do_get_raw_rates (with get_rates_from_table) is eval_raw_rates_with_grid in upstream order: density and Ye factors first, the table interpolation, the max_safe_rate_for_any_temp stop, the raw_rate_factor scaling, and the zeroed d/dT above max_safe_logT_for_rates on both table branches; a NaN or -Inf logT follows upstream rather than erroring, and a Ye exponent outside 0-2 (unset dtab upstream) is an explicit error (#169). do_eval_reaclib_21/22 take the reaction id and look up the REACLIB values themselves through get_reaclib_rate_and_dlnt, with rates_support.o operand order for NaN propagation; matched bit for bit by the eval_21/eval_22 rows of mesa_26_4_1_rates_r2_oracles.tsv (#1524). Rate-table building and caching are build_rate_tables_in_run and rate_table_cache.rs (#1656)."
+notes = "do_get_raw_rates (with get_rates_from_table) is eval_raw_rates_with_grid in upstream order: density and Ye factors first, the table interpolation, the max_safe_rate_for_any_temp stop, the raw_rate_factor scaling, and the zeroed d/dT above max_safe_logT_for_rates on both table branches; a NaN or -Inf logT follows upstream rather than erroring, and a Ye exponent outside 0-2 (unset dtab upstream) is an explicit error (#169). do_eval_reaclib_21/22 take the reaction id and look up the REACLIB values themselves through get_reaclib_rate_and_dlnt, with rates_support.o operand order for NaN propagation; matched bit for bit by the eval_21/eval_22 rows of mesa_26_4_1_rates_r2_oracles.tsv (#1524). Rate-table building and caching are build_rate_tables_in_run_with_policy and rate_table_cache.rs (#1656, #896)."
 [files.routine_map]
 "do_eval_reaclib_21" = "crates/spyres-rates/src/rates_api.rs::do_eval_reaclib_21"
 "do_eval_reaclib_22" = "crates/spyres-rates/src/rates_api.rs::do_eval_reaclib_22"
 "do_get_raw_rates" = "crates/spyres-net/src/rate_cache.rs::NetGeneralInfo::eval_raw_rates_from_tables+eval_raw_rates_with_grid"
 "do_get_raw_rates::get_rates_from_table" = "crates/spyres-net/src/rate_cache.rs::eval_raw_rates_with_grid"
-"do_make_rate_tables" = "crates/spyres-net/src/rate_cache.rs::build_rate_tables_in_run"
-"get_net_rates_for_tables" = "crates/spyres-net/src/rate_cache.rs::build_rate_tables_in_run"
+"do_make_rate_tables" = "crates/spyres-net/src/rate_cache.rs::build_rate_tables_in_run_with_policy"
+"get_net_rates_for_tables" = "crates/spyres-net/src/rate_cache.rs::build_rate_tables_in_run_with_policy"
 "reaction_filename" = "crates/spyres-rates/src/rate_table_cache.rs::reaction_filename"
 "read_reaction_from_cache" = "crates/spyres-rates/src/rate_table_cache.rs::read_reaction_from_cache+decode_reaction_cache"
 "write_reaction_to_cache" = "crates/spyres-rates/src/rate_table_cache.rs::write_reaction_to_cache+encode_reaction_cache"
@@ -422,7 +422,7 @@ module = "rates"
 upstream_lines = 1140
 upstream_sha256 = "5bf45a46436eb4d83f721e364ee37a4b61f8c8e5ad5fe7f930e50898ff5d53d2"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/loader/mod.rs"]
-notes = "Audited under PR-B (#1198/#1262, updated #896/#1300): set_raw_rate/set_raw_rates are set_raw_rate_with/set_raw_rates_with with the rates_other_rate_get hook (OtherRateGet), applied after any rate not taken from a rate table with its result replacing the evaluation ierr (raw_rates.f90:754-756); set_raw_rates evaluates every entry, skips ir <= 0 and returns the last error; the run table build (build_rate_tables_in_run) applies the hook installed with RatesRun::set_other_rate_get. get_reaclib_rate_and_dlnT is get_reaclib_rate_and_dlnt (reverse handles evaluated from their entries with forward and reverse swapped, no e-flag exception, explicit errors where do_jina_reaclib leaves the rate unset, #896). eval_reaction_raw_with_table_policy implements the local rate_list.txt fallback error."
+notes = "Audited under PR-B (#1198/#1262, updated #896/#1300): set_raw_rate/set_raw_rates are set_raw_rate_with/set_raw_rates_with with the rates_other_rate_get hook (OtherRateGet), applied after any rate not taken from a rate table with its result replacing the evaluation ierr (raw_rates.f90:754-756); set_raw_rates evaluates every entry, skips ir <= 0 and returns the last error; the run table build (build_rate_tables_in_run_with_policy) applies the hook installed with RatesRun::set_other_rate_get. get_reaclib_rate_and_dlnT is get_reaclib_rate_and_dlnt (reverse handles evaluated from their entries with forward and reverse swapped, no e-flag exception, explicit errors where do_jina_reaclib leaves the rate unset, #896). eval_reaction_raw_with_table_policy implements the local rate_list.txt fallback error."
 [files.routine_map]
 "eval_raw_rate" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "eval_table" = "crates/spyres-rates/src/raw_rates.rs::eval_interp_rate_table+RateTable1D::eval+eval_reaction_raw_with_overrides"
@@ -611,7 +611,7 @@ module = "rates"
 upstream_lines = 974
 upstream_sha256 = "b79b9ef58c4ffdf1055df4015f150659612f54faa0c07fdb07daa2d52fbf0c27"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/screen.rs", "crates/spyres-rates/src/ecapnuc.rs", "crates/spyres-rates/src/pycno.rs", "crates/spyres-rates/src/user_tables.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/weak.rs", "crates/spyres-net/src/initialize.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/rate_cache.rs", "crates/spyres-rates/src/tfactors.rs", "crates/spyres-rates/src/loader/mod.rs", "crates/spyres-rates/src/loader/ecapture.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-net/src/screen.rs", "crates/spyres-rates/src/types.rs", "crates/spyres-rates/src/ecapture.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-rates/src/other_screening.rs", "crates/spyres-rates/src/coulomb.rs", "crates/spyres-rates/src/rates_api.rs", "crates/spyres-rates/src/rates_state/initialize.rs", "crates/spyres-rates/src/rates_state/reaclib.rs", "crates/spyres-rates/src/reaclib_support.rs"]
-notes = "Audited under #1198/#1262 (#745, #897) + #1524 (R2-A): 36 full (15 promoted via rates_r2_oracles: handle builders, mazurek/n14_ec, num_reaction_io, reverse_factor 2to1/2to2, rates_warning_init, screening_option_str), 15 partial (7 spyres-net, rates_eval_reaclib_21/22 caller-supplied REACLIB, raw/weak/table I/O).; eval_using_rate_tables, get_raw_rate(s), rates_eval_reaclib_21/22 and screen_init_AZ_info now call the exact rates_support, raw_rates and screen5 ports (screen_init_az_info is screen5_init_az_info, which spyres-net uses for make_screening_tables); eval_weak_reaction_info is the array interface eval_weak_reaction_info_n, including eval_ecapture_reaction_info when do_ecapture (#1616)."
+notes = "Audited under #1198/#1262 (#745, #897) + #1524 (R2-A): 36 full (15 promoted via rates_r2_oracles: handle builders, mazurek/n14_ec, num_reaction_io, reverse_factor 2to1/2to2, rates_warning_init, screening_option_str), 15 partial (7 spyres-net, rates_eval_reaclib_21/22 caller-supplied REACLIB, raw/weak/table I/O).; eval_using_rate_tables, get_raw_rate(s), rates_eval_reaclib_21/22 and screen_init_AZ_info now call the exact rates_support, raw_rates and screen5 ports (screen_init_az_info is screen5_init_az_info, which spyres-net uses for make_screening_tables); both single-pair eval_weak_reaction_info and array eval_weak_reaction_info_n invoke eval_ecapture_reaction_info when special ecapture context is supplied (#1616, #1790)."
 [files.routine_map]
 "rates_init" = "crates/spyres-rates/src/rates_state/initialize.rs::RatesState::rates_init"
 "add_reaction_for_handle" = "crates/spyres-rates/src/rates_state/initialize.rs::RatesState::do_add_reaction_for_handle"
@@ -639,7 +639,7 @@ notes = "Audited under #1198/#1262 (#745, #897) + #1524 (R2-A): 36 full (15 prom
 "get_weak_info_list_id" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::weak_info_by_ids"
 "get_weak_rate_id" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::weak_by_pair"
 "is_weak_reaction" = "crates/spyres-rates/src/types.rs::ReactionInfo::is_weak_reaction"
-"make_rate_tables" = "crates/spyres-net/src/rate_cache.rs::build_rate_tables_in_run"
+"make_rate_tables" = "crates/spyres-net/src/rate_cache.rs::build_rate_tables_in_run_with_policy"
 "rates_eval_reaclib_21" = "crates/spyres-rates/src/rates_api.rs::rates_eval_reaclib_21"
 "rates_eval_reaclib_22" = "crates/spyres-rates/src/rates_api.rs::rates_eval_reaclib_22"
 "rates_reaction_id" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::reaction_id_by_name"

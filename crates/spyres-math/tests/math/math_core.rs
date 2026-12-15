@@ -335,8 +335,39 @@ fn test_safe_guards_and_io_helpers_handle_edge_cases() {
     assert_eq!(heaviside(0.1), 1.0);
     assert_eq!(heaviside(f64::NAN).to_bits(), 1.0_f64.to_bits());
 
-    // Fortran D/d exponent string parsing.
+    // Fortran D/d/Q/q exponent, NaN(...), and list-directed terminator parsing (#1234).
     assert_eq!(str_to_double("1.25D-2").unwrap(), 0.0125);
+    assert_eq!(
+        str_to_double("1.0q0").unwrap().to_bits(),
+        1.0_f64.to_bits()
+    );
+    assert_eq!(
+        str_to_double("1.0Q-3").unwrap().to_bits(),
+        0x3F50_624D_D2F1_A9FC
+    );
+    assert_eq!(
+        str_to_double("NaN()").unwrap().to_bits(),
+        0x7FF8_0000_0000_0000
+    );
+    assert_eq!(
+        str_to_double("NaN(123)").unwrap().to_bits(),
+        0x7FF8_0000_0000_0000
+    );
+    assert_eq!(
+        str_to_double("nan(abc)").unwrap().to_bits(),
+        0x7FF8_0000_0000_0000
+    );
+    assert_eq!(
+        str_to_double("-NaN(1)").unwrap().to_bits(),
+        0xFFF8_0000_0000_0000
+    );
+    assert_eq!(str_to_double("1,2").unwrap().to_bits(), 1.0_f64.to_bits());
+    assert_eq!(str_to_double("1/").unwrap().to_bits(), 1.0_f64.to_bits());
+    assert!(str_to_double(",2").is_err());
+    assert!(str_to_double("/1").is_err());
+    assert!(str_to_double("NaN(").is_err());
+    assert!(str_to_double("NaN(a b)").is_err());
+    assert!(str_to_double("1.2.3").is_err());
     assert_eq!(
         str_to_vector(" 1.0d0  -2.5D1  3.0e2 ").unwrap(),
         vec![1.0, -25.0, 300.0]

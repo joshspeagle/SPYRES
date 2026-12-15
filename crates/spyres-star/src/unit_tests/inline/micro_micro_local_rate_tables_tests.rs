@@ -202,3 +202,94 @@ fn test_custom_rates_tables_dir_overrides_raw_and_weak_rates() {
         );
     }
 }
+
+#[test]
+fn test_896_and_897_local_lists_handle_unlisted_opcode1_and_missing_be7() {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_star_m1_896_897_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let tables_dir = dir.join("local_tables");
+    std::fs::create_dir_all(&tables_dir).expect("create local tables dir");
+    std::fs::write(tables_dir.join("rate_list.txt"), "! empty local list\n")
+        .expect("write rate_list.txt");
+    std::fs::write(
+        tables_dir.join("weak_rate_list.txt"),
+        "! empty local weak list without be7\n",
+    )
+    .expect("write weak_rate_list.txt");
+
+    let local = find_local_rate_tables("local_tables", Some(&dir))
+        .expect("find local lists");
+    assert!(local.rate_list.is_some() && local.weak_rate_list.is_some());
+
+    // `#896` (A09): local `rate_list.txt` omitting `al26` isomer transitions
+    // falls through `op_code == 1` to `do_jina_reaclib`, failing with `#896`.
+    let al_net = dir.join("al26_test.net");
+    std::fs::write(&al_net, "add_isos_and_reactions(al26-1 al26-2)\n")
+        .expect("write al26_test.net");
+    let err_896 = get_or_load_net_with_canonical_dir(
+        "al26_test.net",
+        Some(&dir),
+        1.0e-7,
+        3.0e9,
+        0.0,
+        0.0,
+        1.0,
+        false,
+        false,
+        spyres_net::MAX_SAFE_LOGT_FOR_RATES,
+        &[],
+        None,
+        Some(&local),
+        None,
+    )
+    .expect_err("unlisted op_code == 1 under local rate_list.txt must fail with #896");
+    assert!(err_896.to_string().contains("#896"), "{err_896}");
+
+    // `#897` (A10): local `weak_rate_list.txt` omitting `r_be7_wk_li7` loads
+    // cleanly, clears `weaklib_ids` for `be7 -> li7`, and falls back to `rate_be7em_fxt`.
+    let g_be7 = get_or_load_net_with_canonical_dir(
+        "basic.net",
+        Some(&dir),
+        1.0e-7,
+        3.0e9,
+        0.0,
+        0.0,
+        1.0,
+        false,
+        false,
+        spyres_net::MAX_SAFE_LOGT_FOR_RATES,
+        &[],
+        None,
+        Some(&local),
+        None,
+    )
+    .expect("basic.net loads cleanly when local weak_rate_list omits be7");
+    let be7_rxn_idx = g_be7
+        .reaction_index_by_name("r_be7_wk_li7")
+        .expect("r_be7_wk_li7 in basic.net")
+        - 1;
+    let be7_wk = g_be7.weak_reaction_index[be7_rxn_idx] - 1;
+    assert_eq!(g_be7.weaklib_ids[be7_wk], 0);
+
+    let g_default = get_or_load_net_with_canonical_dir(
+        "basic.net",
+        Some(&dir),
+        1.0e-7,
+        3.0e9,
+        0.0,
+        0.0,
+        1.0,
+        false,
+        false,
+        spyres_net::MAX_SAFE_LOGT_FOR_RATES,
+        &[],
+        None,
+        None,
+        None,
+    )
+    .expect("default basic.net loads");
+    assert!(g_default.weaklib_ids[be7_wk] > 0);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -4,7 +4,7 @@
 //! `net/private/net_burn.f90` and `net/private/net_burn_support.f90`.
 
 use spyres_autodiff::{f_max_mesa, f_min_mesa};
-use spyres_mtx::{dgetrf, dgetrs};
+use spyres_mtx::mtx_solve_unwired::{my_getf2, my_getrs1};
 
 pub(crate) use crate::rosenbrock_tableau::tableau_for;
 use crate::types::NetError;
@@ -441,21 +441,36 @@ where
     D: FnMut(f64, &mut [f64], &mut [f64], &mut W) -> Result<(), NetError>,
 {
     let h = htot / (nstep as f64);
-    for i in 0..nvar {
-        for j in 0..nvar {
-            dmat[i * nvar + j] = -h * dens_dfdy[i * nvar + j];
+    for j in 0..nvar {
+        for i in 0..nvar {
+            dmat[j * nvar + i] = -h * dens_dfdy[i * nvar + j];
         }
-        dmat[i * nvar + i] += 1.0;
+        dmat[j * nvar + j] = 1.0 + dmat[j * nvar + j];
     }
-    ipiv[..nvar].fill(0);
-    dgetrf(nvar, dmat, ipiv)
+    let mut indx = vec![0_i32; nvar];
+    let mut info = 0_i32;
+    my_getf2(nvar, &mut dmat[..nvar * nvar], nvar, &mut indx, &mut info)
         .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+    for i in 0..nvar {
+        ipiv[i] = usize::try_from(indx[i]).unwrap_or(0);
+    }
+    if info != 0 {
+        return Err(NetError::IntegrationError(format!(
+            "my_getf2 failed in simpr with info={info}"
+        )));
+    }
 
     for i in 0..nvar {
         yout[i] = h * dydx[i];
     }
-    dgetrs(nvar, dmat, ipiv, yout)
-        .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+    let solve_info =
+        my_getrs1(nvar, &dmat[..nvar * nvar], nvar, &indx, yout)
+            .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+    if solve_info != 0 {
+        return Err(NetError::IntegrationError(format!(
+            "my_getrs1 failed in simpr with info={solve_info}"
+        )));
+    }
 
     del[..nvar].copy_from_slice(&yout[..nvar]);
     for i in 0..nvar {
@@ -469,8 +484,14 @@ where
             // Unfused multiply-subtract matching `net/private/net_burn_support.f90:515`.
             yout[i] = h * yout[i] - del[i];
         }
-        dgetrs(nvar, dmat, ipiv, yout)
-            .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+        let solve_info =
+            my_getrs1(nvar, &dmat[..nvar * nvar], nvar, &indx, yout)
+                .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+        if solve_info != 0 {
+            return Err(NetError::IntegrationError(format!(
+                "my_getrs1 failed in simpr with info={solve_info}"
+            )));
+        }
         for i in 0..nvar {
             // Unfused multiply-add matching `net/private/net_burn_support.f90:529`.
             del[i] += 2.0_f64 * yout[i];
@@ -484,8 +505,14 @@ where
         // Unfused multiply-subtract matching `net/private/net_burn_support.f90:549`.
         yout[i] = h * yout[i] - del[i];
     }
-    dgetrs(nvar, dmat, ipiv, yout)
-        .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+    let solve_info =
+        my_getrs1(nvar, &dmat[..nvar * nvar], nvar, &indx, yout)
+            .map_err(|e| NetError::IntegrationError(e.to_string()))?;
+    if solve_info != 0 {
+        return Err(NetError::IntegrationError(format!(
+            "my_getrs1 failed in simpr with info={solve_info}"
+        )));
+    }
     for i in 0..nvar {
         yout[i] += ytemp[i];
     }

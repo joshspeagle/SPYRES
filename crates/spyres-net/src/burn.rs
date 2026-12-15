@@ -147,19 +147,24 @@ pub(crate) fn compute_post_burn_energetics(
     ending_y: &[f64],
     dt: f64,
     eps_neu_total: f64,
-) -> (Vec<f64>, f64) {
+) -> Result<(Vec<f64>, f64), NetError> {
     let species = aion.len();
     let mut ending_x = vec![0.0_f64; species];
     let mut burn_ergs = 0.0_f64;
     for i in 0..species {
         ending_x[i] = ending_y[i] * aion[i];
         let dx = ending_x[i] - starting_x[i];
-        let q_iso = nuclides.get_q(chem_id[i]).unwrap_or(0.0);
+        let q_iso = nuclides.get_q(chem_id[i]).map_err(|e| {
+            NetError::InvalidReactionOrIso(format!(
+                "compute_post_burn_energetics: invalid chem_id {} ({e}, #169)",
+                chem_id[i]
+            ))
+        })?;
         burn_ergs += q_iso * dx / aion[i];
     }
     burn_ergs *= QCONV;
     let avg_eps_nuc = burn_ergs / dt - eps_neu_total;
-    (ending_x, avg_eps_nuc)
+    Ok((ending_x, avg_eps_nuc))
 }
 
 /// Integrates a single zone over $[t_{\mathrm{start}}, t_{\mathrm{end}}]$ along
@@ -435,7 +440,7 @@ pub fn burn_1_zone_with_screening(
         &ending_y,
         stopp - start,
         eps_neu_total,
-    );
+    )?;
 
     Ok(Burn1ZoneOutput {
         ending_x,
