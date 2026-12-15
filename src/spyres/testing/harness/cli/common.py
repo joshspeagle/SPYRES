@@ -7,13 +7,11 @@ import argparse
 import dataclasses
 import functools
 import json
-import os
 import pathlib
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from spyres import _dispatch
 from spyres.testing.harness import (
     _case_verdict,
     _step_gate,
@@ -23,30 +21,19 @@ from spyres.testing.harness import (
     case_timings,
     early_stop,
     harness_budgets,
-    harness_runner,
     harness_shards,
     report_inventory,
     report_json,
     report_markdown,
     runner_paths,
     stage_steps,
-    testhub_counters,
 )
 from spyres.testing.harness.cli import harness as _cli_harness
+from spyres.testing.harness.cli import trace as _cli_trace
 
-
-def _positive_int(raw: str) -> int:
-    val = int(raw)
-    if val < 1:
-        raise argparse.ArgumentTypeError(f"must be >= 1, got {val}")
-    return val
-
-
-def _non_negative_int(raw: str) -> int:
-    val = int(raw)
-    if val < 0:
-        raise argparse.ArgumentTypeError(f"must be >= 0, got {val}")
-    return val
+_positive_int = _cli_trace._positive_int
+_non_negative_int = _cli_trace._non_negative_int
+_run_worker = _cli_trace._run_worker
 
 
 def _positive_float(raw: str) -> float:
@@ -61,65 +48,6 @@ def _shard_arg(raw: str) -> tuple[int, int]:
         return harness_shards.parse_shard(raw)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
-
-
-def _run_worker(argv: list[str]) -> int:
-    """Internal subprocess entry point used by ``run_traced_case`` guards."""
-    parser = argparse.ArgumentParser(prog="spyres-trace-worker")
-    parser.add_argument("suite", choices=case_manifest.VALID_SUITES)
-    parser.add_argument("case_dir")
-    parser.add_argument("out_target")
-    parser.add_argument("meta_json")
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--is-logs-dir", action="store_true")
-    mode.add_argument("--explicit-file", action="store_true")
-    parser.add_argument("--max-steps", type=_non_negative_int, default=None)
-    parser.add_argument("--full-stages", action="store_true")
-    parser.add_argument("--respect-intervals", action="store_true")
-    parser.add_argument("--write-profiles", action="store_true")
-    parser.add_argument("--keep-artifacts", action="store_true")
-    parser.add_argument(
-        "--numerics-mode",
-        choices=_dispatch.VALID_NUMERICS_MODES,
-        default="strict",
-    )
-    parser.add_argument("--allow-unsupported-controls", action="store_true")
-    parser.add_argument("--extras-factory", default=None)
-    ns = parser.parse_args(argv)
-
-    rep = harness_runner.run_trace_inprocess(
-        ns.suite,
-        pathlib.Path(ns.case_dir),
-        pathlib.Path(ns.out_target),
-        max_steps=ns.max_steps,
-        skip_optional=not ns.full_stages,
-        respect_intervals=ns.respect_intervals,
-        write_profiles=ns.write_profiles,
-        keep_artifacts=ns.keep_artifacts,
-        is_logs_dir=bool(ns.is_logs_dir),
-        numerics_mode=ns.numerics_mode,
-        allow_unsupported_controls=bool(ns.allow_unsupported_controls),
-        extras_factory=ns.extras_factory,
-    )
-    payload = {
-        "termination_code": rep.get("termination_code", ""),
-        "total_steps": int(rep.get("total_steps", 0)),
-        "stage_steps": list(runner_paths.stage_model_numbers(rep)),
-        "stage_counters": testhub_counters.counters_to_report(
-            testhub_counters.counters_from_report(rep)
-        ),
-        "total_retries": int(
-            rep.get("total_retries", rep.get("binary_retries", 0))
-        ),
-        "rss_gb": runner_paths.proc_rss_gb(os.getpid()),
-    }
-    for key in ("star1_final_model_number", "star1_retries"):
-        if rep.get(key) is not None:
-            payload[key] = int(rep[key])
-    pathlib.Path(ns.meta_json).write_text(
-        json.dumps(payload, allow_nan=False), encoding="utf-8"
-    )
-    return 0
 
 
 def _select_entries(

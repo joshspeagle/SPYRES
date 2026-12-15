@@ -206,3 +206,61 @@ mod directive_tests {
         });
     }
 }
+
+#[cfg(test)]
+mod photo_read_snapshot_tests {
+    use pyo3::types::{PyAnyMethods, PyDictMethods};
+    use pyo3::Python;
+    use spyres_star::{
+        eval_photosphere_info, load_zams_model, StarControls, StarJobControls,
+    };
+
+    use crate::star::extras_snapshot_arrays_py::{
+        build_star_snapshot, build_star_snapshot_for_photo_read,
+    };
+
+    #[test]
+    fn photo_read_snapshot_allows_empty_photosphere_while_strict_rejects() {
+        let mut model = load_zams_model(
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect("zams");
+        model.aux.doing_finish_load_model = false;
+        model.photosphere = None;
+
+        Python::attach(|py| {
+            let err = build_star_snapshot(py, &model, "", false)
+                .expect_err("strict snapshot must reject empty photosphere");
+            assert!(err.to_string().contains("photosphere cache is empty"));
+
+            let snap_empty =
+                build_star_snapshot_for_photo_read(py, &model, "", false)
+                    .expect("photo_read snapshot tolerates empty photosphere");
+            assert!(!snap_empty.contains("l_phot").unwrap());
+            assert!(!snap_empty.contains("photosphere_r").unwrap());
+        });
+
+        let phot = eval_photosphere_info(&model);
+        model.photosphere = Some(phot);
+        Python::attach(|py| {
+            let snap_pop =
+                build_star_snapshot_for_photo_read(py, &model, "", false)
+                    .expect("photo_read snapshot populates cached photosphere");
+            let l_phot: f64 = snap_pop
+                .get_item("l_phot")
+                .unwrap()
+                .expect("l_phot")
+                .extract()
+                .unwrap();
+            let phot_r: f64 = snap_pop
+                .get_item("photosphere_r")
+                .unwrap()
+                .expect("photosphere_r")
+                .extract()
+                .unwrap();
+            assert_eq!(l_phot.to_bits(), phot.l_lsun.to_bits());
+            assert_eq!(phot_r.to_bits(), phot.r_rsun.to_bits());
+        });
+    }
+}

@@ -662,38 +662,17 @@ def _match_with_skips(
     return skips, "skipped " + ", ".join(parts)
 
 
-def compare_case_artifacts(
+def _compare_artifact_maps(
     suite: str,
     case: str,
-    ref_roots: Sequence[pathlib.Path],
-    run_case_dir: pathlib.Path,
+    ref_map: Mapping[str, tuple[ArtifactKind, pathlib.Path]],
+    run_map: Mapping[str, tuple[ArtifactKind, pathlib.Path]],
     *,
-    ignored_header_keys: Collection[str] = _VOLATILE_PROFILE_HEADER_KEYS,
-    masks: Sequence[_masks.ArtifactMask] = (),
+    ref_manifest: bool,
+    no_ref_if_empty: bool,
+    ignored_header_keys: Collection[str],
+    masks: Sequence[_masks.ArtifactMask],
 ) -> CaseArtifactsComparison:
-    """Compare all non-history artifacts of ``suite/case`` byte for byte.
-
-    Artifacts written by SPYRES whose kind has zero reference files in
-    ``ref_roots`` are recorded in ``unreferenced_run_files`` rather than
-    ``extra_run_files`` so incomplete reference bundles remain clearly
-    separated from true extra-file mismatches.
-
-    Args:
-        suite: Test-suite name.
-        case: Case name.
-        ref_roots: Directories searched for the MESA reference artifacts.
-        run_case_dir: The SPYRES run's case output directory.
-        ignored_header_keys: Header fields whose values are skipped (the
-            history comparison's provenance set); ``()`` compares every
-            header value (``--strict-headers``).
-        masks: Declared word masks (``artifact_masks.toml``).
-
-    Returns:
-        The per-file and per-case comparison.
-    """
-    ref_map = discover_reference_artifacts(suite, case, ref_roots)
-    ref_manifest = has_reference_manifest(suite, case, ref_roots)
-    run_map = discover_run_artifacts(run_case_dir)
     covered_kinds = tuple(sorted({kind for kind, _ in ref_map.values()}))
     covered_set = set(covered_kinds)
 
@@ -861,7 +840,7 @@ def compare_case_artifacts(
     missing_n = sum(1 for f in files if f.status == "missing_run_file")
     extra_n = sum(1 for f in files if f.status == "extra_run_file")
 
-    if not ref_manifest and not ref_map:
+    if no_ref_if_empty and not ref_manifest and not ref_map:
         status: Literal["ok", "differs", "no_reference"] = "no_reference"
         byte_ident = False
     elif differ_n == 0 and missing_n == 0 and extra_n == 0:
@@ -900,6 +879,102 @@ def compare_case_artifacts(
         counts_by_kind=dict(sorted(kind_counts.items())),
         error=err,
         stale_masks=case_stale,
+    )
+
+
+def compare_case_artifacts(
+    suite: str,
+    case: str,
+    ref_roots: Sequence[pathlib.Path],
+    run_case_dir: pathlib.Path,
+    *,
+    ignored_header_keys: Collection[str] = _VOLATILE_PROFILE_HEADER_KEYS,
+    masks: Sequence[_masks.ArtifactMask] = (),
+) -> CaseArtifactsComparison:
+    """Compare all non-history artifacts of ``suite/case`` byte for byte.
+
+    Artifacts written by SPYRES whose kind has zero reference files in
+    ``ref_roots`` are recorded in ``unreferenced_run_files`` rather than
+    ``extra_run_files`` so incomplete reference bundles remain clearly
+    separated from true extra-file mismatches.
+
+    Args:
+        suite: Test-suite name.
+        case: Case name.
+        ref_roots: Directories searched for the MESA reference artifacts.
+        run_case_dir: The SPYRES run's case output directory.
+        ignored_header_keys: Header fields whose values are skipped (the
+            history comparison's provenance set); ``()`` compares every
+            header value (``--strict-headers``).
+        masks: Declared word masks (``artifact_masks.toml``).
+
+    Returns:
+        The per-file and per-case comparison.
+    """
+    ref_map = discover_reference_artifacts(suite, case, ref_roots)
+    ref_manifest = has_reference_manifest(suite, case, ref_roots)
+    run_map = discover_run_artifacts(run_case_dir)
+    return _compare_artifact_maps(
+        suite,
+        case,
+        ref_map,
+        run_map,
+        ref_manifest=ref_manifest,
+        no_ref_if_empty=True,
+        ignored_header_keys=ignored_header_keys,
+        masks=masks,
+    )
+
+
+def compare_run_artifacts(
+    ref_dir: pathlib.Path | str,
+    run_dir: pathlib.Path | str,
+    *,
+    ignored_header_keys: Collection[str] = _VOLATILE_PROFILE_HEADER_KEYS,
+    masks: Sequence[_masks.ArtifactMask] = (),
+    suite: str = "user",
+    case: str = "run",
+) -> CaseArtifactsComparison:
+    """Compare all non-history artifacts between two arbitrary run dirs.
+
+    Unlike :func:`compare_case_artifacts`, this compares ``ref_dir`` and
+    ``run_dir`` directly via ``_scan_case_dir`` without requiring a
+    ``runs/<suite>/<case>`` directory layout or repository manifest.
+
+    Args:
+        ref_dir: Reference run output directory.
+        run_dir: Candidate run output directory.
+        ignored_header_keys: Header provenance keys ignored in text profile
+            tables unless empty (``--strict-headers``).
+        masks: Optional declared masks (default ``()``).
+        suite: Optional suite label stored on the returned record.
+        case: Optional case label stored on the returned record.
+
+    Returns:
+        The per-file and overall :class:`CaseArtifactsComparison`.
+
+    Raises:
+        FileNotFoundError: If ``ref_dir`` or ``run_dir`` is not a directory.
+    """
+    ref_root = pathlib.Path(ref_dir)
+    run_root = pathlib.Path(run_dir)
+    if not ref_root.is_dir():
+        raise FileNotFoundError(
+            f"missing reference artifacts directory: {ref_root}"
+        )
+    if not run_root.is_dir():
+        raise FileNotFoundError(f"missing run artifacts directory: {run_root}")
+    ref_map = _scan_case_dir(ref_root)
+    run_map = _scan_case_dir(run_root)
+    return _compare_artifact_maps(
+        suite,
+        case,
+        ref_map,
+        run_map,
+        ref_manifest=True,
+        no_ref_if_empty=False,
+        ignored_header_keys=ignored_header_keys,
+        masks=masks,
     )
 
 

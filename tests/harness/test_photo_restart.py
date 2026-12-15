@@ -1900,7 +1900,7 @@ def test_stage_logs_runner_preserves_cold_nets_without_keep_artifacts(
     tmp_path: pathlib.Path,
 ) -> None:
     """Ensure copy_generated_nets and stale cleaner cover nets/ & .temp_net."""
-    from spyres import _stage_logs_runner as slr
+    from spyres.testing.harness import _stage_logs_runner as slr
     from spyres.testing.harness import runner_paths
 
     staged_dir = tmp_path / "staged"

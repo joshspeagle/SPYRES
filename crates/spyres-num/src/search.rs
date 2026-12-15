@@ -210,15 +210,6 @@ pub fn qsort_string_index(
     crate::qsort::sortp_string_index(n, index, string_index, strings);
 }
 
-/// Evaluates linear interpolation between `(x1, y1)` and `(x2, y2)` at `x`.
-#[must_use]
-pub fn linear_interp(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
-    if x2 == x1 {
-        return f64::midpoint(y1, y2);
-    }
-    y1 + (y2 - y1) * (x - x1) / (x2 - x1)
-}
-
 /// Finds the abscissa $x$ where the line through $(x_1, y_1)$ and $(x_2, y_2)$
 /// crosses zero (`find0` in `num/public/num_lib.f90:517-534`).
 ///

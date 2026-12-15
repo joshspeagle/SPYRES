@@ -1,4 +1,4 @@
-//! Explicit Runge-Kutta (`rk2`, `rk4`, `dopri5`, `dop853`) ODE integrators.
+//! Adaptive explicit Runge-Kutta (`dopri5`, `dop853`) ODE integrators.
 //!
 //! Ports Hairer & Wanner's Dormand-Prince 5(4) (`num/private/mod_dopri5.f`)
 //! with Shampine 4th-order dense output (`contd5`) and high-order adaptive
@@ -6,8 +6,8 @@
 //!
 //! # Integrator Family
 //!
-//! - [`rk2`]: Explicit midpoint 2nd-order single-step Runge-Kutta integrator.
-//! - [`rk4`]: Classical 4-stage 4th-order single-step Runge-Kutta integrator.
+//! - [`rk2`](crate::num_lib_port::rk2) and [`rk4`](crate::num_lib_port::rk4)
+//!   live in [`num_lib_port`](crate::num_lib_port).
 //! - [`dopri5`]: 7-stage First-Same-As-Last (FSAL) Dormand-Prince 5(4) adaptive
 //!   integrator with proportional-integral (PI) step-size control ($\beta =
 //!   0.04$) and continuous 4th-order dense polynomial output (`contd5`).
@@ -46,62 +46,6 @@ where
         ));
     }
     Ok(k)
-}
-
-/// Performs a single midpoint 2nd-order Runge-Kutta step $y(t + h)$ for
-/// $y' = f(t, y)$.
-///
-/// Evaluates $k_1 = f(t, y)$ and $k_2 = f(t + \tfrac{1}{2} h, y + \tfrac{1}{2}
-/// h k_1)$ and returns $y + h k_2$.
-///
-/// # Errors
-///
-/// Propagates any error returned by `derivs`.
-pub fn rk2<F>(
-    t: f64,
-    y: &[f64],
-    h: f64,
-    mut derivs: F,
-) -> Result<Vec<f64>, NumError>
-where
-    F: FnMut(f64, &[f64]) -> Result<Vec<f64>, NumError>,
-{
-    let n = y.len();
-    let k1 = eval_stage(n, t, y, &mut derivs)?;
-    let y_mid: Vec<f64> = (0..n).map(|i| y[i] + 0.5 * h * k1[i]).collect();
-    let k2 = eval_stage(n, t + 0.5 * h, &y_mid, &mut derivs)?;
-    Ok((0..n).map(|i| y[i] + h * k2[i]).collect())
-}
-
-/// Performs a single classical 4th-order Runge-Kutta step $y(t + h)$ for
-/// $y' = f(t, y)$.
-///
-/// Evaluates stages $k_1, k_2, k_3, k_4$ at $t, t + \tfrac{1}{2} h, t +
-/// \tfrac{1}{2} h, t + h$ and combines them with weights $(1, 2, 2, 1)/6$.
-///
-/// # Errors
-///
-/// Propagates any error returned by `derivs`.
-pub fn rk4<F>(
-    t: f64,
-    y: &[f64],
-    h: f64,
-    mut derivs: F,
-) -> Result<Vec<f64>, NumError>
-where
-    F: FnMut(f64, &[f64]) -> Result<Vec<f64>, NumError>,
-{
-    let n = y.len();
-    let k1 = eval_stage(n, t, y, &mut derivs)?;
-    let y2: Vec<f64> = (0..n).map(|i| y[i] + 0.5 * h * k1[i]).collect();
-    let k2 = eval_stage(n, t + 0.5 * h, &y2, &mut derivs)?;
-    let y3: Vec<f64> = (0..n).map(|i| y[i] + 0.5 * h * k2[i]).collect();
-    let k3 = eval_stage(n, t + 0.5 * h, &y3, &mut derivs)?;
-    let y4: Vec<f64> = (0..n).map(|i| y[i] + h * k3[i]).collect();
-    let k4 = eval_stage(n, t + h, &y4, &mut derivs)?;
-    Ok((0..n)
-        .map(|i| y[i] + (h / 6.0) * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]))
-        .collect())
 }
 
 /// Integrates the ODE system $y'(x) = f(x, y)$ from `x0` to `x_end` using

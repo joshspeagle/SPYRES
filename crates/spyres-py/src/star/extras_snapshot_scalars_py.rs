@@ -376,6 +376,15 @@ pub(super) fn set_star_report_scalars(
     d: &Bound<'_, PyDict>,
     model: &StarModel,
 ) -> PyResult<()> {
+    set_star_report_scalars_with_options(py, d, model, false)
+}
+
+pub(super) fn set_star_report_scalars_with_options(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
+    model: &StarModel,
+    allow_empty_phot: bool,
+) -> PyResult<()> {
     let nz = model.nz;
     let cores = compute_core_masses(model);
     let (fe_core_infall, _, _) =
@@ -386,15 +395,18 @@ pub(super) fn set_star_report_scalars(
     // During `finish_load_model`'s initial `set_vars` (`doing_finish_load_model`),
     // `do_report` -> `set_phot_info` (`read_model.f90:198`) has not run yet, so
     // `set_vars` hooks (`other_cgrav`, `other_alpha_mlt`) omit `l_phot` and
-    // `photosphere_r` (`KeyError` if accessed); everywhere else `PyValueError`
-    // propagates unconditionally if the cache is empty.
+    // `photosphere_r` (`KeyError` if accessed). During `other_photo_read`
+    // (`read_star_photo`, `photo_in.f90:282-290`), `finish_restart` has
+    // likewise not run `set_phot_info` yet (`allow_empty_phot`); everywhere else
+    // `PyValueError` propagates unconditionally if the cache is empty.
     let phot = if model.aux.doing_finish_load_model {
         None
     } else {
-        Some(
-            cached_photosphere_info(model)
-                .map_err(|e| PyValueError::new_err(e.to_string()))?,
-        )
+        match cached_photosphere_info(model) {
+            Ok(info) => Some(info),
+            Err(_) if allow_empty_phot && model.photosphere.is_none() => None,
+            Err(e) => return Err(PyValueError::new_err(e.to_string())),
+        }
     };
     let mix = eval_conv_and_mx_summary(model);
     let surf_rot = model.aux.surf_avg_rot;

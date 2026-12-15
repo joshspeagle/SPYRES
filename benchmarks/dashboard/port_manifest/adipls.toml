@@ -289,7 +289,7 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/srdist.c.d.f"
 module = "adipls"
 upstream_lines = 2102
 upstream_sha256 = "d6e70e29dd1fdeec7679a10d6c61411a20abcb0b19886e0edaa64c93b7d2d758"
-spyres_files = ["crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/adipls_srdist.rs", "crates/spyres-adipls/src/adipls_srdist_main.rs"]
+spyres_files = ["crates/spyres-adipls/src/parser/lexer.rs", "crates/spyres-adipls/src/parser/redistrb.rs", "crates/spyres-adipls/src/adipls_srdist.rs", "crates/spyres-adipls/src/adipls_srdist_main.rs"]
 routine_map_partial = []
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Partial port: parser.rs::{parse_redistrb_pruned_file,parse_redistrb_pruned_in,apply_srdist_presets} parses redistrb.c.pruned.in controls and presets (srdist.c.d.f:217-348); `adipls_srdist_main.rs` `srdist_parameter_call_records` prints the parameter call (`:71-75, 213-232, 335-366`), byte-identical to the standard output of the MESA run of astero_adipls (`benchmarks/fortran_mesa/adipls_setup_stdout/srdist_parameter_call.txt`), and `srdist_parameter_call_with_units` makes it on a unit table for any `istdpr`, reconnecting `istdpr /= 6` to `ttt.redistrb.out` (`:81-87`; byte-identical to `libadipls.a` in `benchmarks/fortran_mesa/srdist_redist/param_istdpr29/`; astero never does this); and the later calls with `i_inout = 0` (the `astero` path) are `adipls_srdist_main.rs:337` (`srdist`, without units) and `:356` (`srdist_with_units`): entry, `Change istdpr` and the reconnection of `istdpr` to `ttt.redistrb.out` (`:63-87`, `adipls_srdist_main.rs:398-418`), label 6 to the final monotonicity test (`:370-1323`, `srdist_body` at `:442`, `redistribute_integrand` at `:1030`, `discontinuities` at `:1651`) with every `write` to `istdou`, `istdpr` and `istder`, `ttt.adimesh` on unit 99 (`:630-641, 815-817, 866`; `:1203, 1443`), `ttt.xsi1`/`ttt.xsi2` on unit 98 (`:979-989`; `write_xsi_file` at `:1631`), and the exit at label 95 with `close(istdpr)` (`:1372-1381`). The `save`d locals are in `SrdistState`; `AdiplsSolver::run_srdist` (`driver.rs:468`) makes the call on the solver's units for astero's `redist_amdl`. Ten later calls on the stored astero_adipls models are bit-identical to MESA's `libadipls.a` in `data`, `xn` and every row of `an`, and byte-identical in all five files (`benchmarks/fortran_mesa/srdist_redist/`, recipe `adipls_srdist_redist.toml`, test `tests/adipls/srdist_oracle.rs`); no MESA 26.4.1 test case makes these calls (astero_adipls passes do_restribute_mesh = .false.). Ten parameter variants (`srdist_redist/variants/`) reach `rseta4`, `stcvzb`, `testcg`, `rescale_mesh`, `cont_ccore`, `cont_rcore`, the old discontinuity criterion and the other switches, bit-identical wherever MESA's behaviour is defined; the undefined calls are explicit errors (#1486, #169): `stcvzb` adding a point to full arrays, the congruent mesh on never-set `kinter`, `xn(ni1)` with `ni1` never set, and `ndisc` read for `icase < 20`. `i_inout = 1` (`:199-210, 404-460, 1325-1352`) is an explicit error citing #1693 in both the parameter call (`srdist_parameter_call_records`/`_with_units`, after the two `Files needed` lines at `:202-209`) and later calls (`SrdistArrays::i_inout`, at label 7, `:405`): its only caller is the standalone `redistrb.c.d.x`, which MESA 26.4.1 links without the `blstio` block data, so `common/cstdio` is never set and the program stops at the first `ofiles` read from unit 0; no working MESA 26.4.1 program reaches it (tests `parameter_call.rs`, `srdist_main.rs`)."
 [files.routine_map]
@@ -316,12 +316,12 @@ upstream_path = "adipls/adipack.c/adipls/adipls.c.d.f"
 module = "adipls"
 upstream_lines = 2369
 upstream_sha256 = "db4b917b8781f031be8893457686a6d1e860ba8365f78bc78a9074aa3d68e032"
-spyres_files = ["crates/spyres-adipls/src/driver.rs", "crates/spyres-adipls/src/driver_echo.rs", "crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/print.rs", "crates/spyres-adipls/src/solve.rs", "crates/spyres-adipls/src/adipls_misc.rs"]
+spyres_files = ["crates/spyres-adipls/src/driver/io.rs", "crates/spyres-adipls/src/driver/mod.rs", "crates/spyres-adipls/src/driver/call_body.rs", "crates/spyres-adipls/src/driver/run.rs", "crates/spyres-adipls/src/driver_echo.rs", "crates/spyres-adipls/src/parser/adipls_in.rs", "crates/spyres-adipls/src/parser/lexer.rs", "crates/spyres-adipls/src/parser/mod.rs", "crates/spyres-adipls/src/print.rs", "crates/spyres-adipls/src/solve/iterate.rs", "crates/spyres-adipls/src/solve/mod.rs", "crates/spyres-adipls/src/adipls_misc.rs"]
 routine_map_partial = []
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 3/5 routines mapped (`dmpfls` and `dump_csumma` are uncalled, in port_status_na). `setlog` (`adipls.c.d.f:2095-2205`) is complete: `solve.rs:1944` (`setlog`) records each `AdiStatusLogEntry`, and `driver.rs:468` (`write_setlog`, called at `driver.rs:1636`) writes them to `idslog` with the `init` header (format 100, `:2133, 2143-2148`) and `driver_echo.rs:750` (`setlog_entry`, formats 105-190); `adipls-status.log` of the five astero cases is byte-identical in `tests/adipls/text_outputs.rs`. The output of the parameter-reading call (`:471-478, 1050-1233`) is `driver_echo.rs:90` (`parameter_call`), run with `istdou = istdpr = 6` by `driver.rs:220` (`AdiplsFiles::new`, from `AdiplsSolver::new` at `driver.rs:340`) and written at the first call (`driver.rs:451`); its unit 6 records are byte-identical to the standard output of the MESA runs of the five astero cases (`benchmarks/fortran_mesa/adipls_setup_stdout/parameter_call.txt`, `tests/adipls/parameter_call.rs`). The standalone program's path (`i_paramset = 0`, `i_inout = 1`, `driver.rs` `run_adipls_program` with `ModelSource::File`): the parameter-call echo with `i_paramset = 0` and without `End parameter input`/`res_adipar(1)` (`:471-478, 1050-1215`), label 10000 with `out_stat = 'u'` and no `res_adipar(2)` (`:1240-1273`), the status log and outputs opened with `'u'` (`:1506-1522`), `readml` with its `openf` opens, prints and `csummm(1) = xmod1` (`:1550-1575`, `driver.rs` `readml_model`), and label 6 reached again (`:1072-1098, 2013`: separator, `cntrd?`, end of file to label 85, an empty `cntrd` to format 103 and label 90 with `ierr_param = -1`; `driver_echo.rs` `label_6_again`). Standard output, `ttt.adipls.prt`, `fort.9`, `agsm.mesa`, `adipls-status.log` and `ttt.adipls.ssm` (word 7 masked, #1654) are byte-identical to MESA 26.4.1's `adipls.c.d.x` on MESA's ADIPLS test (`benchmarks/fortran_mesa/adipls_program/`, recipe `adipls_program.toml`, test `tests/adipls/program.rs`). One parameter set per run: a second set is an explicit `UnsupportedControl`, as are `|itrsig| >= 2` (trial frequencies from unit `itrds`) and `irotkr = 11, 21` (`set_rotation` and the `obsrot_file` read) on this path. `driver.rs::setup` and `run_call_with_hooks`/`run_call`/`run_call_with_observer` port `adipls` setup and label-10000 scan/solve execution (`adipls.c.d.f:493-2094`, where only `mdintg = 5` runs end-to-end while `mdintg = 1, 2, 4` error in `geninh`), `parser.rs::{parse_adipls_pruned_file, parse_adipls_pruned_in, CntrdSections, parse_*_section}` ports `adipls.c.d.f:499-1208` pruned input parsing, and `output.rs::{ObsSt, Csummm}` mirrors the common-block summary layouts. `xtrnct > 0 || ntrnsf >= 1` runs `trnmod` (`adipls.c.d.f:1622-1627`), and the fitting point rescaled after truncation (`:1684-1696`) has MESA rows in `benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/` (`CFIT` records, driver option `cfit`). `itrsig` of magnitude 2 to 7 reads the trial frequency through `signew_full` from a stream given to `AdiplsSolver::with_trial_stream`; `testri` (`iriche == 1`, `:2206-2325`) is `adipls_misc.rs::testri`."
 [files.routine_map]
-"adipls" = "crates/spyres-adipls/src/driver.rs::run_call_with_hooks+run_call+run_call_with_observer+setup+AdiplsSolver::new+run_adipls_program+readml_model"
-"setlog" = "crates/spyres-adipls/src/solve.rs::setlog"
+"adipls" = "crates/spyres-adipls/src/driver/run.rs::run_call_with_hooks+run_call+run_call_with_observer+setup+AdiplsSolver::new+run_adipls_program+readml_model"
+"setlog" = "crates/spyres-adipls/src/solve/iterate.rs::setlog"
 "testri" = "crates/spyres-adipls/src/adipls_misc.rs::testri"
 
 [[files]]
@@ -336,10 +336,10 @@ upstream_path = "adipls/adipack.c/adipls/adirhs.c.d.f"
 module = "adipls"
 upstream_lines = 252
 upstream_sha256 = "94fffc991b194348b45324a291c118e09aa802cedd2aaef7874cc5ebb46c3171"
-spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
+spyres_files = ["crates/spyres-adipls/src/rhs/adirhs.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`adirhs.c.d.f:1-252`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): RA."
 [files.routine_map]
-"adirhs" = "crates/spyres-adipls/src/rhs.rs::adirhs"
+"adirhs" = "crates/spyres-adipls/src/rhs/adirhs.rs::adirhs"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/anldet.d.f"
@@ -363,10 +363,10 @@ upstream_path = "adipls/adipack.c/adipls/danorm.d.f"
 module = "adipls"
 upstream_lines = 34
 upstream_sha256 = "23792f12cf5f71db8be5b89c8bc9bed283b83b6dab58d9e30b95536f55ae35b2"
-spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
+spyres_files = ["crates/spyres-adipls/src/rhs/adirhs.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`danorm.d.f:1-32`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DN_R."
 [files.routine_map]
-"danorm" = "crates/spyres-adipls/src/rhs.rs::danorm"
+"danorm" = "crates/spyres-adipls/src/rhs/adirhs.rs::danorm"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/decicd.d.f"
@@ -380,30 +380,30 @@ upstream_path = "adipls/adipack.c/adipls/delta1.d.f"
 module = "adipls"
 upstream_lines = 118
 upstream_sha256 = "68388fc421e2bd8661757ef8189f33b40660a3f4ddd3c02e26694bbe548a0d94"
-spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
+spyres_files = ["crates/spyres-adipls/src/adipls_rotation/delta12.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `delta1.d.f:5-118` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): D1, D1AS, DL_D1, DL_D1A, DL_D10, DL_D10A, DM_D1, DM_D10."
 [files.routine_map]
-"delta1" = "crates/spyres-adipls/src/adipls_rotation.rs::delta1"
+"delta1" = "crates/spyres-adipls/src/adipls_rotation/delta12.rs::delta1"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/delta2.d.f"
 module = "adipls"
 upstream_lines = 180
 upstream_sha256 = "6c121653c379b44eac92319881e729a760ae371fa1bd4407fdf23ea19c772165"
-spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
+spyres_files = ["crates/spyres-adipls/src/adipls_rotation/delta12.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `delta2.d.f:5-180` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DL_D2F, DL_D2FA, DL_D2, DL_D2A, DL_D2N, DL_D2NA, DL_D2H, DL_D2M, DM_D2."
 [files.routine_map]
-"delta2" = "crates/spyres-adipls/src/adipls_rotation.rs::delta2"
+"delta2" = "crates/spyres-adipls/src/adipls_rotation/delta12.rs::delta2"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/delta3.d.f"
 module = "adipls"
 upstream_lines = 149
 upstream_sha256 = "cbaad66d11cd338c21d4ab5ee444412800b50484304fbab65355ec8004ad0459"
-spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
+spyres_files = ["crates/spyres-adipls/src/adipls_rotation/rotker.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `delta3.d.f:7-149` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DL_D3, DL_D3A, DM_D3, DM_D3A, DN_D3, DN_D3A."
 [files.routine_map]
-"delta3" = "crates/spyres-adipls/src/adipls_rotation.rs::delta3"
+"delta3" = "crates/spyres-adipls/src/adipls_rotation/rotker.rs::delta3"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/dmpgsm.d.f"
@@ -438,10 +438,10 @@ upstream_path = "adipls/adipack.c/adipls/geninh.d.f"
 module = "adipls"
 upstream_lines = 60
 upstream_sha256 = "16a71eab554add63b9d507f9287455c4e964c105aa02d89c3aca0e88d3fa0bf6"
-spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
+spyres_files = ["crates/spyres-adipls/src/rhs/adirhs.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/2 routines mapped (`geninh.d.f:1-51`). `mdintg == 5` dispatches to `gensr::lininh4`; `mdintg != 5` returns `UnsupportedControl`. `eigin4` (`geninh.d.f:52-60`) is an unimplemented dummy error-stop stub and intentionally unmapped. Port completion pass: read line by line; `mdintg = 1`, out-of-range values (computed `go to` falls through to label 10), `2`, `4` (empty `eigin4`) and `5` dispatch as upstream, and `mdintg = 3` is the upstream `stop` (an error)."
 [files.routine_map]
-"geninh" = "crates/spyres-adipls/src/rhs.rs::geninh"
+"geninh" = "crates/spyres-adipls/src/rhs/adirhs.rs::geninh"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/gm1ker.n.d.f"
@@ -468,41 +468,41 @@ upstream_path = "adipls/adipack.c/adipls/kiner.n.d.f"
 module = "adipls"
 upstream_lines = 87
 upstream_sha256 = "89014caa2a1707e746bab817ce6b0ad3738ea1be5e7a591564adfb1dcd2b2061"
-spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
+spyres_files = ["crates/spyres-adipls/src/postproc/kiner.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`kiner.n.d.f:1-85`). `nn = 0`, `vinta` early exit and `lir` `inter < 0` return explicit errors per #169 (#1483, #1191); no oracle row reaches those paths. Every other branch is covered by the oracle rows against MESA 26.4.1 `libadipls.a`. Oracle row keys (`mesa_26_4_1_adipls_kiner.hex`): CASE rows (20)."
 [files.routine_map]
-"kiner" = "crates/spyres-adipls/src/postproc.rs::kiner+kiner_with_observer"
+"kiner" = "crates/spyres-adipls/src/postproc/kiner.rs::kiner+kiner_with_observer"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/main.c.d.f"
 module = "adipls"
 upstream_lines = 41
 upstream_sha256 = "71b61dac5d67f1de56a31d7ae119fb3215b02614a85b9437b7b2c265a02714be"
-spyres_files = ["crates/spyres-adipls/src/driver.rs", "crates/spyres-adipls/src/print.rs"]
+spyres_files = ["crates/spyres-adipls/src/driver/run.rs", "crates/spyres-adipls/src/print.rs"]
 notes = "`program runadi` is `driver.rs` `run_adipls_program`: `setups_adi`, `adipls(0, ierr_param, 1, ...)` (`:26-35`), and the closing `return from s/r adipls with ierr_param =` line (`:37-38`); the program is built without `-fno-sign-zero` (`adipls/make/makefile_adipls:77-80`), so `print.rs` prints `-0.0` with its sign while it runs (`SignZeroGuard`). Its outputs on MESA's ADIPLS test are byte-identical to MESA 26.4.1's `adipls.c.d.x` (test `tests/adipls/program.rs`, recipe `adipls_program.toml`). `examples/adipls_program.rs` runs it on standard input."
 [files.routine_map]
-"runadi" = "crates/spyres-adipls/src/driver.rs::run_adipls_program"
+"runadi" = "crates/spyres-adipls/src/driver/run.rs::run_adipls_program"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/mchcff.d.f"
 module = "adipls"
 upstream_lines = 151
 upstream_sha256 = "239ad90159302e5b6378e14033952b588d5c759d152fa013943d5e7e0a62bbf6"
-spyres_files = ["crates/spyres-adipls/src/solve.rs"]
+spyres_files = ["crates/spyres-adipls/src/solve/match_fit.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines ported (`mchcff.d.f:1-149`) against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_solver.hex`): MIN, MCI, MOUT."
 [files.routine_map]
-"mchcf1" = "crates/spyres-adipls/src/solve.rs::mchcf1"
-"mchcff" = "crates/spyres-adipls/src/solve.rs::mchcff"
+"mchcf1" = "crates/spyres-adipls/src/solve/match_fit.rs::mchcf1"
+"mchcff" = "crates/spyres-adipls/src/solve/match_fit.rs::mchcff"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/mchsol.n.d.f"
 module = "adipls"
 upstream_lines = 166
 upstream_sha256 = "f5163677dcbb7b4d191299d7366a703c92166d2b6caf5275eb290bf3bf6866f2"
-spyres_files = ["crates/spyres-adipls/src/solve.rs"]
+spyres_files = ["crates/spyres-adipls/src/solve/match_fit.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`mchsol.n.d.f:1-166`); `moddet == 1` calls `anldet` (`mchsol.n.d.f:94`). Partial until a libadipls.a oracle covers it. Port completion pass: audited line by line against `mchsol.n.d.f:29-153` (print-only statements omitted)."
 [files.routine_map]
-"mchsol" = "crates/spyres-adipls/src/solve.rs::mchsol"
+"mchsol" = "crates/spyres-adipls/src/solve/match_fit.rs::mchsol"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/nrkint.c.d.f"
@@ -543,10 +543,10 @@ upstream_path = "adipls/adipack.c/adipls/order.d.f"
 module = "adipls"
 upstream_lines = 293
 upstream_sha256 = "8b8e0ea5143de63d9610cceb7360e78fbf857e1db458d1c9f99993ac93615a04"
-spyres_files = ["crates/spyres-adipls/src/solve.rs"]
+spyres_files = ["crates/spyres-adipls/src/solve/order.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`order.d.f:1-293`). Oracle rows exist in `mesa_26_4_1_adipls_solver.hex` (keys OX, OY, OP, OR; 22 calls) but the file stays partial pending the gcov case worklist. Lines no row reaches: the Takata ordering (:79-81), the Lee scheme (:95), the `iord = 0` and `iord < 0` outputs (:247-278) and the `nsr` restart (:109-129)."
 [files.routine_map]
-"order" = "crates/spyres-adipls/src/solve.rs::order"
+"order" = "crates/spyres-adipls/src/solve/order.rs::order"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/rdfrqr.d.f"
@@ -580,17 +580,17 @@ upstream_path = "adipls/adipack.c/adipls/res_adimod.c.d.f"
 module = "adipls"
 upstream_lines = 195
 upstream_sha256 = "95b534e7c190f7b1a1b4292ff84dca0c1f139fb3d061a6f7379a61cb2d290910"
-spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
+spyres_files = ["crates/spyres-adipls/src/rhs/res_adimod.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`res_adimod.c.d.f:1-195`). Port completion pass: audited line by line; the `icry = -1` subsampling exit, after which upstream continues with the previous model's `aa(10, .)`, is an explicit error (#169)."
 [files.routine_map]
-"res_adimod" = "crates/spyres-adipls/src/rhs.rs::res_adimod"
+"res_adimod" = "crates/spyres-adipls/src/rhs/res_adimod.rs::res_adimod"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/res_adipar.c.d.f"
 module = "adipls"
 upstream_lines = 91
 upstream_sha256 = "229cf1b8079553438b64740fdc96eb7ab284c71dc17243d525958c55e6038a58"
-spyres_files = ["crates/spyres-adipls/src/controls.rs", "crates/spyres-adipls/src/driver.rs", "crates/spyres-adipls/src/driver_echo.rs"]
+spyres_files = ["crates/spyres-adipls/src/controls.rs", "crates/spyres-adipls/src/driver/run.rs", "crates/spyres-adipls/src/driver_echo.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Complete: `controls.rs:49-200` (`CadrParam`, `CadiParam`, `CoutptKernelControls`, `AdiplsControlState` `from_input`) stores the i_param = 1 values (`res_adipar.c.d.f:37-62`); the i_param = 2 restore at the start of every later call (`:63-89`) is `driver.rs:886-914` in `run_call_body`, with the `irotkr` restore reaching `sigout` through `driver.rs:686-688`; the `istdpr` line (`:34-35`) is `driver_echo.rs:37` (`res_adipar`), called at `driver.rs:873` and `driver.rs:992`, and is in `fort.9`, byte-identical for the five astero cases in `tests/adipls/text_outputs.rs` (and, for the parameter call, `tests/adipls/parameter_call.rs`)."
 [files.routine_map]
 "res_adipar" = "crates/spyres-adipls/src/controls.rs::CadrParam::from_input+CadiParam::from_input+CoutptKernelControls::from_input+AdiplsControlState::from_input"
@@ -600,30 +600,30 @@ upstream_path = "adipls/adipack.c/adipls/rotker.c.d.f"
 module = "adipls"
 upstream_lines = 230
 upstream_sha256 = "8bde197a85b7b9dd71a249bfd6b60b5a892cb9e0301c30526d8598d66b0f18bc"
-spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
+spyres_files = ["crates/spyres-adipls/src/adipls_rotation/mod.rs", "crates/spyres-adipls/src/adipls_rotation/rotker.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `rotker.c.d.f:1-228` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): RK_OUT, RK_W, RK_CSR, RK_NRD, RK_XR."
 [files.routine_map]
-"rotker" = "crates/spyres-adipls/src/adipls_rotation.rs::rotker"
+"rotker" = "crates/spyres-adipls/src/adipls_rotation/rotker.rs::rotker"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/rsnfit.n.d.f"
 module = "adipls"
 upstream_lines = 68
 upstream_sha256 = "eeabdcc66e89e94369731a81e298996c3f52d030f834116331b94dad0b17cfb4"
-spyres_files = ["crates/spyres-adipls/src/solve.rs"]
+spyres_files = ["crates/spyres-adipls/src/solve/match_fit.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`rsnfit.n.d.f:1-68`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DR_RS."
 [files.routine_map]
-"rsnfit" = "crates/spyres-adipls/src/solve.rs::rsnfit"
+"rsnfit" = "crates/spyres-adipls/src/solve/match_fit.rs::rsnfit"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/sclasl.c.d.f"
 module = "adipls"
 upstream_lines = 45
 upstream_sha256 = "94264d5abfe8c060791cdf35e9933f4a4a30ab9543322ea0733484b52312ae5a"
-spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
+spyres_files = ["crates/spyres-adipls/src/rhs/adirhs.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sclasl.c.d.f:1-45`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): SC_P."
 [files.routine_map]
-"sclasl" = "crates/spyres-adipls/src/rhs.rs::sclasl"
+"sclasl" = "crates/spyres-adipls/src/rhs/adirhs.rs::sclasl"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/set_rotation.c.d.f"
@@ -640,30 +640,30 @@ upstream_path = "adipls/adipack.c/adipls/setbcs.n.d.f"
 module = "adipls"
 upstream_lines = 774
 upstream_sha256 = "fb6f3c08f69d98f5232e90fdeee442dd50b33c35e4545aab972871bafb8dc8bc"
-spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
+spyres_files = ["crates/spyres-adipls/src/rhs/setbcs.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`setbcs.n.d.f:1-774`) against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_solver.hex`): IN, AA, Y, S, CBC, CAVC, CAVS, CSX (76 cases, run in one process so the `save`d locals carry from case to case: `ibotbc` outside 0..3 on a truncated model reads the `c11` and `c21` of the previous call, :163-232, and radial surface calls with `ii = 4` read earlier `c31`, `c33`, `c41`, `c43` and `us`, :472-502, :631-657). Lines no row reaches: the `ig` stop (:116-118) and the oscillatory-region diagnostic (:191)."
 [files.routine_map]
-"setbcs" = "crates/spyres-adipls/src/rhs.rs::setbcs"
+"setbcs" = "crates/spyres-adipls/src/rhs/setbcs.rs::setbcs"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/setobs_st.c.d.f"
 module = "adipls"
 upstream_lines = 150
 upstream_sha256 = "09adeb6de6af1f3a5c02cb6d100986af3c13cad4aa255dd09154edeabac70ef3"
-spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
+spyres_files = ["crates/spyres-adipls/src/postproc/summary.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`setobs_st.c.d.f:1-150`); `output.rs::ObsSt` mirrors the corresponding `obs_st` grand-summary record layout. Port completion pass: when `nobs_st >= nobs_stmx` the mode is not stored and the last stored record is returned, as upstream (`setobs_st.c.d.f:109-121`), instead of an error."
 [files.routine_map]
-"setobs_st" = "crates/spyres-adipls/src/postproc.rs::setobs_st"
+"setobs_st" = "crates/spyres-adipls/src/postproc/summary.rs::setobs_st"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/setssm.n.d.f"
 module = "adipls"
 upstream_lines = 59
 upstream_sha256 = "87d5e9480f67adf0f9f6ac9aa2a9432d631c69c69ce3fdbf0442522616cb8136"
-spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
+spyres_files = ["crates/spyres-adipls/src/postproc/summary.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`adipls/adipack.c/adipls/setssm.n.d.f:1-59`, distinguished from the unlinked duplicate `adiajobs/sr/setssm.d.f`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): SS_S, SS_I, SS_M."
 [files.routine_map]
-"setssm" = "crates/spyres-adipls/src/postproc.rs::setssm"
+"setssm" = "crates/spyres-adipls/src/postproc/summary.rs::setssm"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/setsum.d.f"
@@ -677,58 +677,58 @@ upstream_path = "adipls/adipack.c/adipls/setups_adi.c.d.f"
 module = "adipls"
 upstream_lines = 90
 upstream_sha256 = "95a0927486937b796595b19f4404840695c4c65d56e19666536638edf6b70ba4"
-spyres_files = ["crates/spyres-adipls/src/gensr.rs", "crates/spyres-adipls/src/rhs.rs"]
+spyres_files = ["crates/spyres-adipls/src/gensr.rs", "crates/spyres-adipls/src/rhs/mod.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines mapped (`setups_adi.c.d.f:1-90`); setups_adi maps directly to rhs.rs::setups_adi (sp_radial_eps helper unbundled). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): SU_S (setups_adi), DR_LD, DR_LO, DR_LX (leqdet)."
 [files.routine_map]
 "leqdet" = "crates/spyres-adipls/src/gensr.rs::leqdet"
-"setups_adi" = "crates/spyres-adipls/src/rhs.rs::setups_adi"
+"setups_adi" = "crates/spyres-adipls/src/rhs/mod.rs::setups_adi"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/shtint.c.d.f"
 module = "adipls"
 upstream_lines = 235
 upstream_sha256 = "43e4e4aa832cbb2dbf1b6b7452f812bee82b35ea181928f226285f93b74a7f95"
-spyres_files = ["crates/spyres-adipls/src/solve.rs"]
+spyres_files = ["crates/spyres-adipls/src/solve/shoot.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`shtint.c.d.f:1-235`). Port completion pass: audited line by line against `shtint.c.d.f:58-223`."
 [files.routine_map]
-"shtint" = "crates/spyres-adipls/src/solve.rs::shtint"
+"shtint" = "crates/spyres-adipls/src/solve/shoot.rs::shtint"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/sigint.n.d.f"
 module = "adipls"
 upstream_lines = 93
 upstream_sha256 = "c62244419805395caff144f1d51bc6092a911d68dec4df8b10933ae6c1691c8e"
-spyres_files = ["crates/spyres-adipls/src/solve.rs"]
+spyres_files = ["crates/spyres-adipls/src/solve/shoot.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported for all `mdintg` (`sigint.n.d.f:1-93`); `mdintg == 3` calls `nrkint`. No oracle yet. Port completion pass: audited line by line against `sigint.n.d.f:33-91`."
 [files.routine_map]
-"sigint" = "crates/spyres-adipls/src/solve.rs::sigint"
+"sigint" = "crates/spyres-adipls/src/solve/shoot.rs::sigint"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/sigitc.c.d.f"
 module = "adipls"
 upstream_lines = 114
 upstream_sha256 = "aefa593c6171f9de4700fd675b72d33f87636495bf563f09118701f81e049112"
-spyres_files = ["crates/spyres-adipls/src/solve.rs"]
+spyres_files = ["crates/spyres-adipls/src/solve/iterate.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`sigitc.c.d.f:1-114`). Port completion pass: `ds1(4,5)` is an unsaved local only `shtint` sets; reading it in `mchsol` after `shtint`'s early `icry = -1` exit is an explicit error (#169); `sig` is kept in step with common `/rhsdat/` (callers pass the common `sig`)."
 [files.routine_map]
-"sigitc" = "crates/spyres-adipls/src/solve.rs::sigitc"
+"sigitc" = "crates/spyres-adipls/src/solve/iterate.rs::sigitc"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/sigitr.n.d.f"
 module = "adipls"
 upstream_lines = 243
 upstream_sha256 = "ce3080274932cf9bcb5f4fedfc64af1c8b6e9c22aed08482de029066c8e58fe2"
-spyres_files = ["crates/spyres-adipls/src/solve.rs"]
+spyres_files = ["crates/spyres-adipls/src/solve/iterate.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`sigitr.n.d.f:1-243`). Port completion pass: audited line by line; every write to `sig` updates common `/rhsdat/ sig`, which the dummy aliases (`adipls.c.d.f:1926`, `sigscn.c.d.f:334`)."
 [files.routine_map]
-"sigitr" = "crates/spyres-adipls/src/solve.rs::sigitr"
+"sigitr" = "crates/spyres-adipls/src/solve/iterate.rs::sigitr"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/signew.n.d.f"
 module = "adipls"
 upstream_lines = 371
 upstream_sha256 = "0aaf5971dd7d3b10595781e29e81ac67974232ed202137a57cd4bf93cf79fc9c"
-spyres_files = ["crates/spyres-adipls/src/solve.rs", "crates/spyres-adipls/src/adipls_signew.rs"]
+spyres_files = ["crates/spyres-adipls/src/solve/iterate.rs", "crates/spyres-adipls/src/adipls_signew.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`signew.n.d.f:1-371`). Oracle rows exist in `mesa_26_4_1_adipls_solver.hex` (keys SREC, SCALL, SOUT; 28 calls, of which 24 to 28 read back the saved `sign` after an `itrsig = 1` step, :97,:243-265) but the file stays partial pending the gcov case worklist. Lines no row reaches: `itr = 3` (observed frequencies, :179,:203-204,:302-303), window failures in scan mode (:219-232, :251-257), and end-of-file handling (:273-278, :313-340)."
 [files.routine_map]
 "signew" = "crates/spyres-adipls/src/adipls_signew.rs::signew_full"
@@ -738,53 +738,53 @@ upstream_path = "adipls/adipack.c/adipls/sigout.c.d.f"
 module = "adipls"
 upstream_lines = 418
 upstream_sha256 = "ce3ad61ab7f7e937a6ab609f19023bf4b6b8e21081c33acc17699e2f1d02eb47"
-spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
+spyres_files = ["crates/spyres-adipls/src/postproc/mod.rs", "crates/spyres-adipls/src/postproc/sigout.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigout.c.d.f:1-418`) at `postproc.rs:1674`; `itssol == 1` calls `nrtssl` with `rhsnrm`, `irotkr > 0` calls `rotker` and `igm1kr == 1` calls `gm1ker`; the unformatted records on `idsefn` (`postproc.rs:1569`, `efn_records`, with the list-directed `istdpr` lines of `:335-337, 345-346` and format 195 at `postproc.rs:1605-1655`), `idsgsm`, `idsssm` (`setssm`, `postproc.rs:1151`), `idsrkr` and `idsgkr` are written through `SigoutState::unit_writes` (`adipls_ofiles.rs`), and the formatted `istdou`/`istdpr` diagnostics (formats 110-188, e.g. format 125 at `postproc.rs:1796-1805`) through `print.rs`. Word 7 of the `idsssm` records (`ssummm(7)`, `ssmmod(7)`) is never set upstream; SPYRES writes 0 and the references are masked there (Deferred bug #1654); `ttt.adipls.prt`, `fort.9`, `adipls.stdout` and the masked ssm files are byte-identical in `tests/adipls/text_outputs.rs`. `DefaultSigoutHandler::on_sigout` trait wrapper omitted per boilerplate rule."
 [files.routine_map]
-"sigout" = "crates/spyres-adipls/src/postproc.rs::sigout"
+"sigout" = "crates/spyres-adipls/src/postproc/sigout.rs::sigout"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/sigscn.c.d.f"
 module = "adipls"
 upstream_lines = 480
 upstream_sha256 = "f1dcc729a29784b65d8007d5a03396608c3d0cb50db14b26c9bb0f7ea88ac9d4"
-spyres_files = ["crates/spyres-adipls/src/solve.rs"]
+spyres_files = ["crates/spyres-adipls/src/solve/iterate.rs", "crates/spyres-adipls/src/solve/sigscn.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines ported (`sigscn.c.d.f:1-480`). Port completion pass: `common/sysord/ ii` follows `sigsol` (`sigsol.c.d.f:115-158`) for later `sigint`/`sigout` calls; common `sig` kept in step; unset locals `sigtst` and `iord` (no `save` in `sigscn`) read before being set are explicit errors (#169); `nsig` outside 1..4 is the upstream `stop`."
 [files.routine_map]
-"signw_pg" = "crates/spyres-adipls/src/solve.rs::signw_pg"
-"sigscn" = "crates/spyres-adipls/src/solve.rs::sigscn"
+"signw_pg" = "crates/spyres-adipls/src/solve/iterate.rs::signw_pg"
+"sigscn" = "crates/spyres-adipls/src/solve/sigscn.rs::sigscn"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/sigsol.c.d.f"
 module = "adipls"
 upstream_lines = 470
 upstream_sha256 = "a3710a9f204210e2d5dbe5e7ec6f583db0b3eee413b7e69671c12531e6278d1c"
-spyres_files = ["crates/spyres-adipls/src/solve.rs"]
+spyres_files = ["crates/spyres-adipls/src/solve/sigsol.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigsol.c.d.f:1-470`) including Richardson extrapolation (`iriche == 1`, `testri`) and Cowling `icow` 1 to 3 (`gravpo`). No oracle yet. Port completion pass: `ddsig`/`ddsol` start from `common/csumma/` words 28-29 (`sigsol.c.d.f:46-49`); common `sig` kept in step with every write."
 [files.routine_map]
-"sigsol" = "crates/spyres-adipls/src/solve.rs::sigsol"
+"sigsol" = "crates/spyres-adipls/src/solve/sigsol.rs::sigsol"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/sph.d.f"
 module = "adipls"
 upstream_lines = 294
 upstream_sha256 = "450d22c9baf1e0757b95737b714cec5a09645a021714322bc75972d3c20e6835"
-spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
+spyres_files = ["crates/spyres-adipls/src/adipls_rotation/bvp.rs"]
 notes = "Mass-port first pass (#1301): 3 routine(s) transcribed from `sph.d.f:5-294` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): SPH_XIS, BC_S, BC_SG (sph, rhskdbsph, bckdbsph)."
 [files.routine_map]
-"sph" = "crates/spyres-adipls/src/adipls_rotation.rs::sph"
-"rhskdbsph" = "crates/spyres-adipls/src/adipls_rotation.rs::rhskdbsph"
-"bckdbsph" = "crates/spyres-adipls/src/adipls_rotation.rs::bckdbsph"
+"sph" = "crates/spyres-adipls/src/adipls_rotation/bvp.rs::sph"
+"rhskdbsph" = "crates/spyres-adipls/src/adipls_rotation/bvp.rs::rhskdbsph"
+"bckdbsph" = "crates/spyres-adipls/src/adipls_rotation/bvp.rs::bckdbsph"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/stevft.n.d.f"
 module = "adipls"
 upstream_lines = 152
 upstream_sha256 = "8dd1b295f3681553d0ec09a62f80225460253cd7b2400db53de0d075c9d64b39"
-spyres_files = ["crates/spyres-adipls/src/solve.rs"]
+spyres_files = ["crates/spyres-adipls/src/solve/match_fit.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`stevft.n.d.f:1-152`). Oracle rows exist in `mesa_26_4_1_adipls_solver.hex` (keys TX, TIN, TAA, TOUT; 30 cases) but the file stays partial pending the gcov case worklist. The only lines no row reaches are diagnostic `write` statements guarded by `istdpr` (:98, :122-123, :131)."
 [files.routine_map]
-"stevft" = "crates/spyres-adipls/src/solve.rs::stevft"
+"stevft" = "crates/spyres-adipls/src/solve/match_fit.rs::stevft"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/sumout.d.f"
@@ -798,10 +798,10 @@ upstream_path = "adipls/adipack.c/adipls/takata.d.f"
 module = "adipls"
 upstream_lines = 96
 upstream_sha256 = "0215fc0a5f8a456f21bee8c11f3ea8f3bbcfe31e8b505e23b7c96710b2abc4f2"
-spyres_files = ["crates/spyres-adipls/src/solve.rs"]
+spyres_files = ["crates/spyres-adipls/src/solve/order.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`takata.d.f:1-96`). Port completion pass: the `save`d `yy(2, nnmax)` persists between calls (`OrderState::takata_yy`, zero before the first call as in `.bss`), and indices past `nnmax = 20000` are explicit errors (#1398)."
 [files.routine_map]
-"takata" = "crates/spyres-adipls/src/solve.rs::takata"
+"takata" = "crates/spyres-adipls/src/solve/order.rs::takata"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/trnmod.n.d.f"
@@ -818,12 +818,12 @@ upstream_path = "adipls/adipack.c/adipls/uhx.d.f"
 module = "adipls"
 upstream_lines = 183
 upstream_sha256 = "49b33c370475a0a40e1a6b674df48a95562a52631db42b9a0aacf123246d5c64"
-spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
+spyres_files = ["crates/spyres-adipls/src/adipls_rotation/bvp.rs"]
 notes = "Mass-port first pass (#1301): 3 routine(s) transcribed from `uhx.d.f:1-181` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): UH_U, BC_H (uhx, rhskdbh, bckdbh)."
 [files.routine_map]
-"uhx" = "crates/spyres-adipls/src/adipls_rotation.rs::uhx"
-"rhskdbh" = "crates/spyres-adipls/src/adipls_rotation.rs::rhskdbh"
-"bckdbh" = "crates/spyres-adipls/src/adipls_rotation.rs::bckdbh"
+"uhx" = "crates/spyres-adipls/src/adipls_rotation/bvp.rs::uhx"
+"rhskdbh" = "crates/spyres-adipls/src/adipls_rotation/bvp.rs::rhskdbh"
+"bckdbh" = "crates/spyres-adipls/src/adipls_rotation/bvp.rs::bckdbh"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/user_adi.c.d.f"
@@ -837,20 +837,20 @@ upstream_path = "adipls/adipack.c/adipls/varfrq.n.d.f"
 module = "adipls"
 upstream_lines = 427
 upstream_sha256 = "51a2cc3bb8200607b322230ed470e81031488fbad2cd8be112075dda61e8011a"
-spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
+spyres_files = ["crates/spyres-adipls/src/postproc/varfrq.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`varfrq.n.d.f:1-427`) at `postproc.rs:384` (`varfrq`) and `postproc.rs:424` (`varfrq_with_observer`): the `ivarf` error stop (`:127-134`) at `postproc.rs:674`; the `istdpr` diagnostics, radial formats 110/115/130 and table 122 at `postproc.rs:608-645`, non-radial formats 90/95/100 and table 120 at `postproc.rs:805-831`, and format 125 rows in `postproc.rs:844` (`print_varfrq_table`). The unit 52 and 53 files are written only for `idiag > 0`, and `idiag` is set to 0 (`:61`). `postproc.rs:863` (`vintk_rows_3`) is the 3-row specialization of `vintk` used inside `varfrq`."
 [files.routine_map]
-"varfrq" = "crates/spyres-adipls/src/postproc.rs::varfrq+varfrq_with_observer+vintk_rows_3"
+"varfrq" = "crates/spyres-adipls/src/postproc/varfrq.rs::varfrq+varfrq_with_observer+vintk_rows_3"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/xlmult.d.f"
 module = "adipls"
 upstream_lines = 124
 upstream_sha256 = "d823c9f5e517433f035668f979a9da2dd585ab2b8dd32d0706f62831e8023f89"
-spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
+spyres_files = ["crates/spyres-adipls/src/rhs/adirhs.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`xlmult.d.f:1-122`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): XL0, XL1."
 [files.routine_map]
-"xlmult" = "crates/spyres-adipls/src/rhs.rs::xlmult"
+"xlmult" = "crates/spyres-adipls/src/rhs/adirhs.rs::xlmult"
 
 [[files]]
 upstream_path = "adipls/adipack.c/gensr/aramax.d.f"
@@ -1058,7 +1058,7 @@ upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"
 module = "adipls"
 upstream_lines = 506
 upstream_sha256 = "318e396494d08b299236557a8e57941a32379c21e843f1be31f94999c9fe733b"
-spyres_files = ["crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/postproc.rs", "crates/spyres-adipls/src/adipls_ofiles.rs"]
+spyres_files = ["crates/spyres-adipls/src/parser/adipls_in.rs", "crates/spyres-adipls/src/postproc/sigout.rs", "crates/spyres-adipls/src/adipls_ofiles.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). `common/cofile/` is `adipls_ofiles.rs::Cofile` (zeroed as `block data blopen`), the unit connections `FortranUnits` (gfortran semantics: 4-byte record markers, rewrite from the start, implicit `fort.<unit>`, reopen checks), and `AdiplsIo` holds `cofile`, the saved `nnul` of `openf` and `trailer_par`. `ofiles` reads list-directed (`parser.rs::parse_ofiles_block`) and writes its notes and listing to `istdou` at `adipls_ofiles.rs:179` (`ofiles.c.f:56-86`; byte-identical to the standard output of the MESA astero runs in `tests/adipls/parameter_call.rs`). The other diagnostics are written through `print.rs`: `stfile` not-found list at `adipls_ofiles.rs:230` (`:114-118`), `addfil` at `:261` (`:150-160`), `openf` formats 100/110 and scratch messages at `:667` (`:346-379`). The `openfc` error (`:772`) and the `openf` stop for an unlisted unit are explicit errors; `nscfil` (`:309`), `newfil` (`:319`), `openfs` (`:813`), `close_file` (`:835`, #169 error for `nfs = -1`), `opnfil` (`:302`, hard-coded `idiag = 0`, so its `:195-198` writes are dead) and `dmpfil` (`:853`) are complete. The scratch-file name uses `system_clock`, whose value is not reproducible. `gensr/ofiles.f` is the unlinked duplicate."
 [files.routine_map]
 "ofiles" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::ofiles"

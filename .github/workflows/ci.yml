@@ -186,7 +186,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "false"
           cargo-features: "bench"
           cache-jax: "true"
@@ -198,18 +198,66 @@ jobs:
           mkdir -p "$SPYRES_RATES_CACHE"
           pytest $(python scripts/ci/pytest_shard.py --index ${{ matrix.shard }} --total 6) -v --durations=15
 
+  # Builds the non-editable release wheel once and tests a real `pip install`
+  # with no extras ([dev]/[test] absent) on a synthetic user MESA directory.
+  wheel-smoke:
+    name: Wheel Install & User MESA Smoke
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Rust toolchain and verified data bundles
+        uses: ./.github/actions/setup-spyres
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          install-python-pkg: "false"
+          rust-cache-key: wheel-smoke
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Build release wheel once
+        run: |
+          python -m pip install --upgrade pip "maturin==1.16.0" "pytest>=8.0"
+          maturin build --release --interpreter "$(command -v python)" --out dist
+
+      - name: Install wheel into fresh venv with no extras
+        run: |
+          WHEEL_PATH="$(python -c 'import glob; w = glob.glob("dist/*.whl"); assert len(w) == 1, w; print(w[0])')"
+          WHEEL_VENV="${{ runner.temp }}/wheel-venv"
+          python -m venv "$WHEEL_VENV"
+          "$WHEEL_VENV/bin/python" -m pip install --upgrade pip
+          "$WHEEL_VENV/bin/python" -m pip install "$WHEEL_PATH"
+          echo "SPYRES_WHEEL_PATH=$PWD/$WHEEL_PATH" >> "$GITHUB_ENV"
+          echo "SPYRES_WHEEL_VENV=$WHEEL_VENV" >> "$GITHUB_ENV"
+
+      - name: Run installed wheel smoke checks on synthetic user MESA directory
+        env:
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-wheel
+        run: |
+          mkdir -p "$SPYRES_RATES_CACHE"
+          pytest --noconftest -o pythonpath= tests/wheel/test_user_mesa_wheel.py -v
+
   python-jax:
     name: Python, PyO3 & JAX Parity Suite
     if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
-    needs: [changes, python-jax-tests]
+    needs: [changes, python-jax-tests, wheel-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every Python shard to pass
+      - name: Require every Python shard and wheel smoke check to pass
         run: |
           test "${{ needs.changes.result }}" = "success"
-          r="${{ needs.python-jax-tests.result }}"
-          test "$r" = "success" || test "$r" = "skipped"
+          for r in "${{ needs.python-jax-tests.result }}" "${{ needs.wheel-smoke.result }}"; do
+            test "$r" = "success" || test "$r" = "skipped"
+          done
 
   docs:
     name: Ruff, Figures, MkDocs (Strict) & Snippets
@@ -226,7 +274,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test,docs]"'
+          pip-spec: '-e ".[test,dev,docs]"'
           extra-pip-packages: 'mkdocs-material "mkdocstrings[python]" "ruff==0.16.2" "mypy==2.3.0"'
           release: "false"
           cache-jax: "true"
@@ -352,7 +400,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
 
       - name: Run harness unit suite and verify generated case table
@@ -373,7 +421,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
 
       # Persisted rate-table cache keyed on rates_data and the table source
@@ -468,7 +516,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: "-e ."
+          pip-spec: '-e ".[dev]"'
           release: "true"
 
       - name: Run crlibm FFI and MESA 26.4.1 reference-vector tests
@@ -569,7 +617,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
 
       - name: Verify canary selection is non-empty
@@ -667,7 +715,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
 
       - name: Download canary shard reports
@@ -748,7 +796,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
 
       - name: Fetch on-demand data bundles for this prefix shard

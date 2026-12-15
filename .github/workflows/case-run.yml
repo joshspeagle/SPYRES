@@ -230,12 +230,17 @@ jobs:
           name: case-run-wheel
           path: ${{ runner.temp }}/wheel
 
-      # The wheel is imported, not the checkout's src/. The harness reads the
-      # case manifest and reference histories from the working directory.
+      # The wheel omits [dev]-only harness/dashboard/bench modules, while
+      # fetch-case-bundles and `spyres harness run` read the checkout's
+      # manifest and [dev] harness; copy the compiled extension beside
+      # src/spyres/ so the checkout [dev] modules load cleanly.
       - name: Install SPYRES from the wheel
         run: |
           python -m pip install --upgrade pip
           python -m pip install "${{ runner.temp }}"/wheel/*.whl
+          SO=$(cd "${{ runner.temp }}" && python -c 'import spyres._rust as r; print(r.__file__)')
+          cp "$SO" src/spyres/
+          echo "PYTHONPATH=$PWD/src" >> "$GITHUB_ENV"
 
       - name: Cache SPYRES data and test bundles
         uses: actions/cache@v6

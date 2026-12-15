@@ -18,20 +18,20 @@ import sys
 import tempfile
 import time
 from collections.abc import Iterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from spyres import _rust, _stage_logs_runner
+from spyres import _rust
 from spyres.data import fetch
 from spyres.testing.compare import declared_artifacts
 from spyres.testing.harness import (
-    _reference_paths,
-    _verdict_types,
-    case_manifest,
-    early_stop,
+    _stage_logs_runner,
+    _trace_types,
     photo_restart,
     runner_paths,
-    testhub_counters,
 )
+
+if TYPE_CHECKING:
+    from spyres.testing.harness import early_stop
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -41,6 +41,7 @@ __all__ = [
     "run_photo_restart_inprocess",
     "run_trace_inprocess",
     "run_traced_case",
+    "run_traced_photo_restart",
 ]
 
 
@@ -174,7 +175,8 @@ def run_trace_inprocess(
 _RUST_WORKER_BOOTSTRAP = "\n".join(
     [
         "import argparse, json, os, pathlib",
-        "from spyres import _rust, _stage_logs_runner",
+        "from spyres import _rust",
+        "from spyres.testing.harness import _stage_logs_runner",
         "p = argparse.ArgumentParser(prog='spyres-trace-worker')",
         "p.add_argument('_tag')",
         "p.add_argument('suite')",
@@ -389,7 +391,7 @@ def _run_traced_worker(
     monitor: early_stop.RunMonitor | None = None,
     monitor_interval_sec: float = runner_paths.MONITOR_INTERVAL_SEC,
     step_cap: int | None = None,
-) -> _verdict_types.TraceRunOutcome:
+) -> _trace_types.TraceRunOutcome:
     case_name = case_dir.name
     with tempfile.TemporaryDirectory(prefix="spyres_worker_") as meta_dir:
         meta_root = pathlib.Path(meta_dir)
@@ -556,7 +558,7 @@ def _run_traced_worker(
         )
 
         if kill_status:
-            return _verdict_types.TraceRunOutcome(
+            return _trace_types.TraceRunOutcome(
                 suite=suite,
                 case=case_name,
                 status=kill_status,
@@ -586,7 +588,7 @@ def _run_traced_worker(
                 and hist_retries is not None
             ):
                 rep_retries = hist_retries
-            return _verdict_types.TraceRunOutcome(
+            return _trace_types.TraceRunOutcome(
                 suite=suite,
                 case=case_name,
                 status=str(payload.get("status") or "ok"),
@@ -615,13 +617,13 @@ def _run_traced_worker(
                 star1_retries=runner_paths._opt_int(
                     payload.get("star1_retries")
                 ),
-                stage_counters=testhub_counters.counters_from_report(
+                stage_counters=_trace_types.counters_from_report(
                     {"stages": payload.get("stage_counters", ())}
                 ),
                 numerics_mode=numerics_mode,
             )
 
-        return _verdict_types.TraceRunOutcome(
+        return _trace_types.TraceRunOutcome(
             suite=suite,
             case=case_name,
             status="error",
@@ -640,8 +642,8 @@ def _run_traced_worker(
                 else f"exit={retcode}"
             ),
             n_controls_ignored=(
-                _verdict_types.count_unsupported_controls(err_text)
-                if _verdict_types.is_unsupported_controls_rejection(err_text)
+                _trace_types.count_unsupported_controls(err_text)
+                if _trace_types.is_unsupported_controls_rejection(err_text)
                 else 0
             ),
             iters=hist_iters,
@@ -670,7 +672,7 @@ def run_traced_case(
     monitor_interval_sec: float = runner_paths.MONITOR_INTERVAL_SEC,
     step_cap: int | None = None,
     rates_cache: str = "warm",
-) -> _verdict_types.TraceRunOutcome:
+) -> _trace_types.TraceRunOutcome:
     """Execute one upstream case with optional wall-time and RSS guards.
 
     Args:
@@ -730,7 +732,7 @@ def run_traced_case(
 
     def once(
         cache_dir: pathlib.Path, report: pathlib.Path
-    ) -> _verdict_types.TraceRunOutcome:
+    ) -> _trace_types.TraceRunOutcome:
         runner_paths._clear_stale_history_outputs(out_target, is_logs_dir)
         if keep_artifacts and is_logs_dir:
             runner_paths.clear_stale_artifact_outputs(out_target)
@@ -970,7 +972,7 @@ def _run_traced_case_once(
     monitor: early_stop.RunMonitor | None = None,
     monitor_interval_sec: float = runner_paths.MONITOR_INTERVAL_SEC,
     step_cap: int | None = None,
-) -> _verdict_types.TraceRunOutcome:
+) -> _trace_types.TraceRunOutcome:
     """Run one case once, without the stale-output clearing of the caller."""
     eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
     case_name = case_dir.name
@@ -1041,7 +1043,7 @@ def _run_traced_case_once(
         )
         if suite == "binary" and rep_retries == 0 and hist_retries is not None:
             rep_retries = hist_retries
-        return _verdict_types.TraceRunOutcome(
+        return _trace_types.TraceRunOutcome(
             suite=suite,
             case=case_name,
             status=str(rep.get("status") or "ok"),
@@ -1055,7 +1057,7 @@ def _run_traced_case_once(
             ),
             star1_retries=runner_paths._opt_int(rep.get("star1_retries")),
             stage_counters=(
-                testhub_counters.counters_from_report(rep)
+                _trace_types.counters_from_report(rep)
                 if suite == "star"
                 else ()
             ),
@@ -1083,7 +1085,7 @@ def _run_traced_case_once(
         n_stages, reached = runner_paths.stage_progress(
             suite, case_dir, skip_optional, started_ns, None
         )
-        return _verdict_types.TraceRunOutcome(
+        return _trace_types.TraceRunOutcome(
             suite=suite,
             case=case_name,
             status="error",
@@ -1097,8 +1099,8 @@ def _run_traced_case_once(
             history_path=hist,
             error_message=str(err),
             n_controls_ignored=(
-                _verdict_types.count_unsupported_controls(str(err))
-                if _verdict_types.is_unsupported_controls_rejection(str(err))
+                _trace_types.count_unsupported_controls(str(err))
+                if _trace_types.is_unsupported_controls_rejection(str(err))
                 else 0
             ),
             iters=hist_iters,
@@ -1149,7 +1151,7 @@ def run_case_with_diagnostic(
     step_cap: int | None = None,
     deadline: float | None = None,
     rates_cache: str = "warm",
-) -> _verdict_types.TraceRunOutcome:
+) -> _trace_types.TraceRunOutcome:
     """Run one case strictly, then diagnostically if strict rejects it.
 
     The case is first run under strict ``#147`` control validation. If that
@@ -1212,7 +1214,7 @@ def run_case_with_diagnostic(
         )
         rejected = strict.status == "error" and (
             strict.n_controls_ignored > 0
-            or _verdict_types.is_unsupported_controls_rejection(
+            or _trace_types.is_unsupported_controls_rejection(
                 strict.error_message
             )
         )
@@ -1221,7 +1223,7 @@ def run_case_with_diagnostic(
         strict_message = strict.error_message
         n_ignored = (
             strict.n_controls_ignored
-            or _verdict_types.count_unsupported_controls(strict.error_message)
+            or _trace_types.count_unsupported_controls(strict.error_message)
         )
         if deadline is not None:
             left = deadline - time.monotonic()
@@ -1341,7 +1343,7 @@ def _dir_has_artifacts(root: pathlib.Path) -> bool:
         return False
     if (root / "PROVENANCE.json").is_file() or (root / "runs").is_dir():
         return True
-    return any((root / s).is_dir() for s in case_manifest.VALID_SUITES)
+    return any((root / s).is_dir() for s in _trace_types.VALID_SUITES)
 
 
 def _invoke_photo_restart_worker(
@@ -1359,6 +1361,8 @@ def _invoke_photo_restart_worker(
     max_rss_gb: float | None,
     final_model: str | None,
     cold_nets_dir: pathlib.Path | None = None,
+    skip_optional: bool = True,
+    write_profiles: bool = False,
 ) -> tuple[dict[str, Any], float, str, str]:
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="spyres_pre_worker_") as meta_dir:
@@ -1384,8 +1388,12 @@ def _invoke_photo_restart_worker(
         ]
         if max_steps is not None:
             cmd.extend(["--max-steps", str(max_steps)])
+        if not skip_optional:
+            cmd.append("--full-stages")
         if respect_intervals:
             cmd.append("--respect-intervals")
+        if write_profiles:
+            cmd.append("--write-profiles")
         if allow_unsupported_controls:
             cmd.append("--allow-unsupported-controls")
         if extras_factory:
@@ -1658,12 +1666,10 @@ def run_photo_restart_case(
         not controls_ignored
         and not kill_status
         and strict_err
-        and _verdict_types.is_unsupported_controls_rejection(strict_err)
+        and _trace_types.is_unsupported_controls_rejection(strict_err)
     ):
         strict_rejection = strict_err
-        n_controls_ignored = _verdict_types.count_unsupported_controls(
-            strict_err
-        )
+        n_controls_ignored = _trace_types.count_unsupported_controls(strict_err)
         controls_ignored = True
         payload, diag_wall, kill_status, worker_err = (
             _invoke_photo_restart_worker(
@@ -1741,6 +1747,8 @@ def run_photo_restart_case(
         if expected_stage_final_model is not None and max_steps is None
         else None
     )
+    from spyres.testing.harness import case_manifest
+
     term_ok = (
         case_manifest.termination_matches(required_termination, obs_term)
         if required_termination and max_steps is None
@@ -1829,6 +1837,8 @@ def run_photo_restart_case(
     ] = []
     missing_comp_notes: list[str] = []
     if is_binary:
+        from spyres.testing.harness import _reference_paths
+
         comp_refs = _reference_paths.resolve_binary_component_reference_paths(
             case_dir.name, root_dir=base_dir
         )
@@ -1918,6 +1928,271 @@ def run_photo_restart_case(
     )
 
 
+def run_traced_photo_restart(
+    suite: str,
+    case_dir: pathlib.Path,
+    photo_path: pathlib.Path,
+    out_dir: pathlib.Path,
+    *,
+    max_steps: int | None = None,
+    skip_optional: bool = True,
+    respect_intervals: bool = True,
+    write_profiles: bool = False,
+    numerics_mode: str | None = None,
+    allow_unsupported_controls: bool = False,
+    extras_factory: str | None = None,
+    timeout_sec: float | None = None,
+    max_rss_gb: float | None = None,
+    final_model: str | None = None,
+    rates_cache: str = "warm",
+    cold_nets_dir: pathlib.Path | None = None,
+) -> _trace_types.TraceRunOutcome:
+    """Execute one traced photo restart with optional runtime guards.
+
+    Args:
+        suite: Suite name (``"star"`` or ``"binary"``).
+        case_dir: Path to the user or test-suite case directory.
+        photo_path: Path to the MESA/SPYRES photo file to restart from.
+        out_dir: Output root directory for restarted logs and saved model.
+        max_steps: Optional non-negative step cap.
+        skip_optional: Skip optional earlier ``./rn`` setup stages when True.
+        respect_intervals: Honor ``history_interval`` instead of every step.
+        write_profiles: Enable radial ``profileN.data`` output (``star``).
+        numerics_mode: Arithmetic mode (``"strict"`` or ``"fast"``).
+        allow_unsupported_controls: Opt out of strict unsupported controls.
+        extras_factory: Optional ``'module:callable'`` case extras hook spec.
+        timeout_sec: Optional wall-clock timeout in seconds (``s``).
+        max_rss_gb: Optional resident-memory ceiling in gigabytes (``GB``).
+        final_model: Optional saved model filename overriding ``output_mod``.
+        rates_cache: Rate-table cache state (``"warm"`` or ``"cold"``).
+        cold_nets_dir: Optional cold-generated ``nets/`` directory.
+
+    Returns:
+        :class:`~spyres.testing.harness._trace_types.TraceRunOutcome` with
+        the restarted execution and emitted logs.
+
+    Raises:
+        ValueError: If ``suite`` is invalid, ``max_steps < 0``, or
+            ``rates_cache`` is neither ``"warm"`` nor ``"cold"``.
+    """
+    if suite not in ("star", "binary"):
+        raise ValueError(f"photo restart is not supported for suite {suite!r}")
+    if max_steps is not None and max_steps < 0:
+        raise ValueError(f"max_steps must be non-negative, got {max_steps}")
+    if rates_cache not in ("warm", "cold"):
+        raise ValueError(f"rates_cache must be warm or cold, got {rates_cache}")
+    eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
+
+    def once(
+        cache_dir: pathlib.Path, report: pathlib.Path
+    ) -> _trace_types.TraceRunOutcome:
+        case_name = case_dir.name
+        t0 = time.monotonic()
+        with _rates_cache_env(cache_dir, report):
+            if timeout_sec is not None or max_rss_gb is not None:
+                payload, wall, kill_status, worker_err = (
+                    _invoke_photo_restart_worker(
+                        suite,
+                        case_dir,
+                        photo_path,
+                        out_dir,
+                        max_steps=max_steps,
+                        respect_intervals=respect_intervals,
+                        eff_mode=eff_mode,
+                        allow_unsupported_controls=allow_unsupported_controls,
+                        extras_factory=extras_factory,
+                        timeout_sec=timeout_sec,
+                        max_rss_gb=max_rss_gb,
+                        final_model=final_model,
+                        cold_nets_dir=cold_nets_dir,
+                        skip_optional=skip_optional,
+                        write_profiles=write_profiles,
+                    )
+                )
+                hist = (
+                    pathlib.Path(str(payload["history_path"]))
+                    if payload.get("history_path")
+                    else runner_paths.locate_written_history(
+                        suite, out_dir, True
+                    )
+                )
+                hist_rows, hist_retries, hist_iters, hist_mean_iters = (
+                    runner_paths._extract_run_history_telemetry(hist, suite)
+                )
+                if kill_status:
+                    return _trace_types.TraceRunOutcome(
+                        suite=suite,
+                        case=case_name,
+                        status=kill_status,
+                        termination_code=kill_status,
+                        steps=hist_rows,
+                        retries=hist_retries or 0,
+                        wall_time_sec=wall,
+                        peak_rss_gb=runner_paths.proc_rss_gb(os.getpid()),
+                        history_path=hist,
+                        error_message=kill_status,
+                        iters=hist_iters,
+                        mean_iters=hist_mean_iters,
+                        numerics_mode=eff_mode,
+                    )
+                err_msg = str(payload.get("error") or worker_err or "")
+                passed = bool(payload.get("passed", False))
+                status = (
+                    str(payload.get("status") or ("ok" if passed else "error"))
+                    if not err_msg
+                    else "error"
+                )
+                if not passed and status == "ok":
+                    status = "error"
+                rep_retries = int(payload.get("total_retries", 0))
+                if (
+                    suite == "binary"
+                    and rep_retries == 0
+                    and hist_retries is not None
+                ):
+                    rep_retries = hist_retries
+                return _trace_types.TraceRunOutcome(
+                    suite=suite,
+                    case=case_name,
+                    status=status,
+                    termination_code=str(payload.get("termination_code", "")),
+                    steps=int(payload.get("total_steps", hist_rows)),
+                    retries=rep_retries,
+                    wall_time_sec=wall,
+                    peak_rss_gb=max(
+                        runner_paths.proc_rss_gb(os.getpid()),
+                        float(payload.get("rss_gb", 0.0)),
+                    ),
+                    history_path=hist,
+                    error_message=err_msg,
+                    n_controls_ignored=(
+                        _trace_types.count_unsupported_controls(err_msg)
+                        if _trace_types.is_unsupported_controls_rejection(
+                            err_msg
+                        )
+                        else 0
+                    ),
+                    iters=hist_iters,
+                    mean_iters=hist_mean_iters,
+                    numerics_mode=eff_mode,
+                )
+
+            try:
+                rep = run_photo_restart_inprocess(
+                    suite,
+                    case_dir,
+                    photo_path,
+                    out_dir,
+                    max_steps=max_steps,
+                    skip_optional=skip_optional,
+                    respect_intervals=respect_intervals,
+                    write_profiles=write_profiles,
+                    numerics_mode=eff_mode,
+                    allow_unsupported_controls=allow_unsupported_controls,
+                    extras_factory=extras_factory,
+                    final_model=final_model,
+                    cold_nets_dir=cold_nets_dir,
+                )
+                wall = time.monotonic() - t0
+                hist = (
+                    pathlib.Path(str(rep["history_path"]))
+                    if rep.get("history_path")
+                    else runner_paths.locate_written_history(
+                        suite, out_dir, True
+                    )
+                )
+                _, hist_retries, hist_iters, hist_mean_iters = (
+                    runner_paths._extract_run_history_telemetry(hist, suite)
+                )
+                passed = bool(rep.get("passed", False))
+                rep_retries = int(
+                    rep.get("total_retries", rep.get("binary_retries", 0))
+                )
+                if (
+                    suite == "binary"
+                    and rep_retries == 0
+                    and hist_retries is not None
+                ):
+                    rep_retries = hist_retries
+                err_msg = str(
+                    rep.get("error_message") or rep.get("error") or ""
+                )
+                status = (
+                    str(rep.get("status") or ("ok" if passed else "error"))
+                    if not err_msg
+                    else "error"
+                )
+                if not passed and status == "ok":
+                    status = "error"
+                return _trace_types.TraceRunOutcome(
+                    suite=suite,
+                    case=case_name,
+                    status=status,
+                    termination_code=str(rep.get("termination_code", "")),
+                    steps=int(rep.get("total_steps", 0)),
+                    retries=rep_retries,
+                    wall_time_sec=wall,
+                    peak_rss_gb=runner_paths.proc_rss_gb(os.getpid()),
+                    history_path=hist,
+                    error_message=err_msg,
+                    iters=hist_iters,
+                    mean_iters=hist_mean_iters,
+                    numerics_mode=eff_mode,
+                )
+            except BaseException as err:
+                if isinstance(
+                    err, (KeyboardInterrupt, SystemExit, GeneratorExit)
+                ):
+                    raise
+                wall = time.monotonic() - t0
+                hist = runner_paths.locate_written_history(suite, out_dir, True)
+                hist_rows, hist_retries, hist_iters, hist_mean_iters = (
+                    runner_paths._extract_run_history_telemetry(hist, suite)
+                )
+                return _trace_types.TraceRunOutcome(
+                    suite=suite,
+                    case=case_name,
+                    status="error",
+                    termination_code="",
+                    steps=hist_rows,
+                    retries=hist_retries or 0,
+                    wall_time_sec=wall,
+                    peak_rss_gb=runner_paths.proc_rss_gb(os.getpid()),
+                    history_path=hist,
+                    error_message=str(err),
+                    n_controls_ignored=(
+                        _trace_types.count_unsupported_controls(str(err))
+                        if _trace_types.is_unsupported_controls_rejection(
+                            str(err)
+                        )
+                        else 0
+                    ),
+                    iters=hist_iters,
+                    mean_iters=hist_mean_iters,
+                    numerics_mode=eff_mode,
+                )
+
+    seed_dir = _resolve_warm_seed_dir() if rates_cache == "warm" else None
+    with tempfile.TemporaryDirectory(prefix="spyres_rates_cache_") as tmp:
+        root = pathlib.Path(tmp)
+        scoped_cache = root / "cache"
+        scoped_cache.mkdir()
+        if rates_cache == "warm":
+            state = _prewarm_rates_cache(
+                case_dir,
+                root / "prewarm.jsonl",
+                scoped_cache,
+                seed_dir=seed_dir,
+            )
+        else:
+            state = "cold"
+        outcome = once(scoped_cache, root / "trace.jsonl")
+        created = _created_cacheable_tables(root / "trace.jsonl")
+        if created > 0:
+            state += f"; {created} created at runtime"
+    return dataclasses.replace(outcome, rates_cache_state=state)
+
+
 def _photo_restart_worker_main(argv: list[str]) -> int:
     import argparse
 
@@ -1929,7 +2204,9 @@ def _photo_restart_worker_main(argv: list[str]) -> int:
     p.add_argument("out_dir")
     p.add_argument("meta_json")
     p.add_argument("--max-steps", type=int, default=None)
+    p.add_argument("--full-stages", action="store_true")
     p.add_argument("--respect-intervals", action="store_true")
+    p.add_argument("--write-profiles", action="store_true")
     p.add_argument("--numerics-mode", default="strict")
     p.add_argument("--allow-unsupported-controls", action="store_true")
     p.add_argument("--extras-factory", default=None)
@@ -1943,7 +2220,9 @@ def _photo_restart_worker_main(argv: list[str]) -> int:
             pathlib.Path(ns.photo_path),
             pathlib.Path(ns.out_dir),
             max_steps=ns.max_steps,
+            skip_optional=not ns.full_stages,
             respect_intervals=ns.respect_intervals,
+            write_profiles=ns.write_profiles,
             numerics_mode=ns.numerics_mode,
             allow_unsupported_controls=bool(ns.allow_unsupported_controls),
             extras_factory=ns.extras_factory,
@@ -1954,8 +2233,13 @@ def _photo_restart_worker_main(argv: list[str]) -> int:
         )
         payload: dict[str, Any] = {
             "passed": bool(rep.get("passed", False)),
+            "status": str(rep.get("status") or "ok"),
             "termination_code": str(rep.get("termination_code", "")),
             "total_steps": int(rep.get("total_steps", 0)),
+            "total_retries": int(
+                rep.get("total_retries", rep.get("binary_retries", 0))
+            ),
+            "rss_gb": runner_paths.proc_rss_gb(os.getpid()),
             "photo_model_number": rep.get("photo_model_number"),
             "saved_model_path": rep.get("saved_model_path"),
             "history_path": rep.get("history_path"),

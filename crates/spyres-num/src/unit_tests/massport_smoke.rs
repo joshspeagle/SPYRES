@@ -1159,9 +1159,9 @@ fn num_lib_port_small_routines_behave() {
         0
     };
     let (mut y, dydx, mut yo) = ([1.0], [1.0], [0.0]);
-    assert_eq!(rk4(1, &mut y, &dydx, 0.0, 0.1, &mut yo, &mut derivs), 0);
+    assert_eq!(rk4(1, &mut y, &dydx, 0.0, 0.1, &mut yo, &mut derivs), Ok(0));
     assert!((yo[0] - spyres_math::exp(0.1)).abs() < 1e-6);
-    assert_eq!(rk2(1, &mut y, &dydx, 0.0, 0.1, &mut yo, &mut derivs), 0);
+    assert_eq!(rk2(1, &mut y, &dydx, 0.0, 0.1, &mut yo, &mut derivs), Ok(0));
     assert!((yo[0] - spyres_math::exp(0.1)).abs() < 1e-3);
     // dfridr: d/dx exp(x) at 0.
     let (d, err) = dfridr(0.5, &mut |dx| spyres_math::exp(dx));

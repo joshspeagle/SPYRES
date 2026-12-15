@@ -15,12 +15,7 @@ from typing import Any
 from spyres import _dispatch, _rust
 from spyres.data import fetch
 from spyres.testing.compare import history_types
-from spyres.testing.harness import (
-    _reference_paths,
-    baseline_regression,
-    case_manifest,
-    regenerated_inputs,
-)
+from spyres.testing.harness import _trace_types
 
 
 def resolve_effective_numerics_mode(
@@ -119,6 +114,13 @@ def resolve_case_dir(
     if not target.is_dir():
         raise FileNotFoundError(f"missing {suite} case directory: {target}")
     target = target.resolve()
+    try:
+        from spyres.testing.harness import case_manifest, regenerated_inputs
+    except ImportError as exc:
+        raise FileNotFoundError(
+            f"case manifest unavailable in runtime install for "
+            f"{suite}/{case_or_path}; pass the case directory path directly"
+        ) from exc
     manifest_path = case_manifest.default_manifest_path()
     if not manifest_path.is_file():
         # Without the manifest nothing says whether the case replaces a
@@ -287,7 +289,10 @@ _TAIL_BYTES = 65536
 
 
 #: Run status of a case stopped by the step cap (``#640``).
-STEP_OVERRUN_STATUS = baseline_regression.STEP_OVERRUN_STATUS
+STEP_OVERRUN_STATUS = "step_overrun"
+
+
+numbered_track_files = _trace_types.numbered_track_files
 
 
 def history_model_span(path: pathlib.Path) -> tuple[int, int] | None:
@@ -441,7 +446,7 @@ def locate_track_histories(
         raise ValueError(
             f"track histories in {len(dirs)} directories under {out_target}"
         )
-    return _reference_paths.numbered_track_files(dirs.pop(), RUN_TRACK_RE)
+    return numbered_track_files(dirs.pop(), RUN_TRACK_RE)
 
 
 def locate_written_history(

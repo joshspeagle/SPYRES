@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import math
 import pathlib
+import struct
 from collections.abc import Sequence
 from typing import Any, ClassVar
 
@@ -127,12 +128,31 @@ class WdNovaBurstStarExtras:
     upstream_routines: ClassVar[dict[str, str]] = {
         "data_for_extra_profile_columns": "extra_profile_columns",
         "extras_check_model": "extras_check_model",
-        "extras_controls": "restart",
-        "extras_photo_read": "restart",
+        "extras_controls": "other_photo_read",
+        "extras_photo_read": "other_photo_read",
         "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "how_many_extra_profile_columns": "extra_profile_columns",
     }
+
+    def other_photo_read(
+        self, _state: dict[str, Any], records: list[bytes]
+    ) -> dict[str, Any] | None:
+        """Restore `num_bursts` and `waiting_for_burst` (`:40-45`)."""
+        if len(records) != 1:
+            raise ValueError(
+                f"wd_nova_burst: expected 1 photo record, got {len(records)}"
+            )
+        rec = records[0]
+        if len(rec) != 8:
+            raise ValueError(
+                f"wd_nova_burst: expected 8-byte photo record, got {len(rec)} "
+                "bytes"
+            )
+        num_bursts, waiting_raw = struct.unpack("<2i", rec)
+        self.num_bursts = int(num_bursts)
+        self.waiting_for_burst = waiting_raw != 0
+        return None
 
     def other_photo_write(self, _state: dict[str, Any]) -> list[bytes]:
         """`extras_photo_write`: `num_bursts, waiting_for_burst`."""
@@ -149,16 +169,10 @@ class WdNovaBurstStarExtras:
         self.l_between = 1.0e3
 
     def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
-        """Reset burst state or require `other_photo_read` on restart
-        (`:40-45, 76-89`).
-        """
-        if restart:
-            raise NotImplementedError(
-                "wd_nova_burst: extras_startup(restart=True) requires "
-                "other_photo_read (:40-45, 62) in spyres-star (#150)"
-            )
-        self.num_bursts = 0
-        self.waiting_for_burst = True
+        """Reset burst state when not restarting (`:76-89`)."""
+        if not restart:
+            self.num_bursts = 0
+            self.waiting_for_burst = True
 
     def extras_check_model(self, state: dict[str, Any]) -> str | dict[str, str]:
         r"""Count $L_{\mathrm{phot}} > 10^4\,L_\odot$ bursts and stop below

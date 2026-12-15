@@ -22,6 +22,18 @@ def _diff_main(argv: list[str]) -> int:
         from spyres.testing.compare.mod import cli as mod_cli
 
         return mod_cli.main(argv[1:], prog="spyres diff mod")
+    if argv and argv[0] == "history":
+        from spyres.testing.compare.history import cli as history_cli
+
+        return history_cli.main(argv[1:], prog="spyres diff history")
+    if argv and argv[0] == "artifacts":
+        from spyres.testing.compare import _artifacts_cli
+
+        return _artifacts_cli.main(argv[1:], prog="spyres diff artifacts")
+    if argv and argv[0] == "restart":
+        from spyres.testing.harness import _restart_cli
+
+        return _restart_cli.main(argv[1:], prog="spyres diff restart")
 
     parser = _DiffArgParser(
         prog="spyres diff",
@@ -32,8 +44,33 @@ def _diff_main(argv: list[str]) -> int:
         "mod",
         help="Compare two ASCII .mod files at byte and binary64 precision.",
     )
+    sub.add_parser(
+        "history",
+        help="Compare history logs bit-for-bit between reference and run.",
+    )
+    sub.add_parser(
+        "artifacts",
+        help="Compare non-history outputs (.mod, profiles, photos) in dirs.",
+    )
+    sub.add_parser(
+        "restart",
+        help=(
+            "Compare a photo-restarted final .mod and history against full run."
+        ),
+    )
     parser.parse_args(argv)
     parser.print_help(sys.stderr)
+    return 1
+
+
+def _dev_extra_unavailable(command: str, exc: ImportError) -> int:
+    print(
+        f"error: 'spyres {command}' requires the [dev] extra and a SPYRES "
+        f"checkout (pip install -e '.[dev]'): {exc}\n"
+        "For user MESA directories, use 'spyres trace' and "
+        "'spyres diff {mod,history,artifacts,restart}'.",
+        file=sys.stderr,
+    )
     return 1
 
 
@@ -56,15 +93,38 @@ def main(argv: list[str] | None = None) -> int:
 
         return cli_trace.trace_main(args_list[1:])
     if args_list and args_list[0] == "harness":
-        from spyres.testing.harness.cli import harness as cli_harness
+        try:
+            from spyres.testing.harness.cli import harness as cli_harness
+        except ImportError as exc:
+            return _dev_extra_unavailable("harness", exc)
 
-        return cli_harness.harness_main(args_list[1:])
+        try:
+            return cli_harness.harness_main(args_list[1:])
+        except FileNotFoundError as exc:
+            print(
+                f"error: 'spyres harness' requires a SPYRES checkout manifest: "
+                f"{exc}\n"
+                "For user MESA directories, use 'spyres trace' and "
+                "'spyres diff {mod,history,artifacts,restart}'.",
+                file=sys.stderr,
+            )
+            return 1
     if args_list and args_list[0] == "diff":
         return _diff_main(args_list[1:])
     if args_list and args_list[0] == "dashboard":
-        from spyres.testing.dashboard import dashboard
+        try:
+            from spyres.testing.dashboard import dashboard
+        except ImportError as exc:
+            return _dev_extra_unavailable("dashboard", exc)
 
-        return dashboard.dashboard_main(args_list[1:])
+        try:
+            return dashboard.dashboard_main(args_list[1:])
+        except FileNotFoundError as exc:
+            print(
+                f"error: 'spyres dashboard' requires a SPYRES checkout: {exc}",
+                file=sys.stderr,
+            )
+            return 1
     if args_list and args_list[0] == "plot":
         from spyres.plotting import cli as plot_cli
 

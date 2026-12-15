@@ -23,11 +23,13 @@ import pathlib
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 DURATIONS_PATH = pathlib.Path(__file__).with_name("pytest_durations.json")
 DEFAULT_SECONDS = 10.0
-# Files run by other CI jobs (`ci.yml`: docs and history-harness jobs).
+# Files run by other CI jobs (`ci.yml`: docs, history-harness, and wheel-smoke
+# jobs).
 IGNORED_GLOBS = (
     "tests/dashboard_docs/test_docs_snippets.py",
     "tests/dashboard_docs/test_mesa_paper_figures.py",
     "tests/harness/test_history_harness.py",
+    "tests/wheel/*",
 )
 
 
