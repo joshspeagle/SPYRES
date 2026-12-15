@@ -3,8 +3,8 @@
 
 [summary]
 schema_version = 1
-scanned_rust_files = 1213
-test_files_excluded = 183
+scanned_rust_files = 1214
+test_files_excluded = 184
 test_hits_excluded = 13
 suppressed_tier2_hits = 103
 tracked_branch_hits = 57
@@ -17,8 +17,8 @@ deferred_scope = 1
 api_subset = 9
 upstream_faithful = 11
 stale_scaffolding = 18
-comment_hits = 103
-stale_comments = 51
+comment_hits = 104
+stale_comments = 52
 
 [[branches]]
 id = "adipls::srdist::i_inout_files_error"
@@ -1340,6 +1340,14 @@ symbol = "op_mono"
 pattern_tag = "str:not_ported"
 is_unwired = false
 snippet = "/// `calc_g_rad_mombarg`, which is not ported (`calc_g_rad_hu` is"
+
+[[stale_comments]]
+path = "crates/spyres-star/src/micro/op_mono.rs"
+crate = "spyres-star"
+symbol = "op_mono"
+pattern_tag = "str:not_ported"
+is_unwired = false
+snippet = "/// not ported, and a `'mombarg'` cell `k >= 2` must go through"
 
 [[stale_comments]]
 path = "crates/spyres-star/src/micro/other_hooks.rs"

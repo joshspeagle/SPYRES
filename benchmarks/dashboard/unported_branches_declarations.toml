@@ -269,7 +269,7 @@ issue = "#286"
 upstream_ref = "star/private/diffusion_procs.f90"
 manifest_files = ["star/private/kap_support.f90"]
 manifest_policy = "allow_full"
-evidence = "0 production callers in crates/: only caller of crates/spyres-star/src/micro/op_mono.rs:1019 calc_g_rad_not_ported is inline unit test crates/spyres-star/src/unit_tests/inline/micro_op_mono.rs:319; production diffusion dispatch calls calc_g_rad_hu (crates/spyres-star/src/diffusion/procs.rs:1460,1525) and calc_g_rad_mombarg (crates/spyres-star/src/diffusion/unwired.rs:792)."
+evidence = "0 production callers in crates/: only caller of crates/spyres-star/src/micro/op_mono.rs:1039 calc_g_rad_not_ported is inline unit test crates/spyres-star/src/unit_tests/inline/micro_op_mono.rs:319; production diffusion dispatch calls calc_g_rad_hu (crates/spyres-star/src/diffusion/procs.rs:1460,1525) and calc_g_rad_mombarg (crates/spyres-star/src/diffusion/unwired.rs:792)."
 notes = "A23: dead helper signature replaced by diffusion/procs (#286)."
 
 [[entries]]
@@ -283,7 +283,7 @@ issue = "#286"
 upstream_ref = "star/private/diffusion_procs.f90"
 manifest_files = ["star/private/kap_support.f90"]
 manifest_policy = "allow_full"
-evidence = "0 production callers in crates/: body of crates/spyres-star/src/micro/op_mono.rs:1019 calc_g_rad_not_ported is invoked only by inline unit test crates/spyres-star/src/unit_tests/inline/micro_op_mono.rs:319; production diffusion dispatch uses calc_g_rad_hu and calc_g_rad_mombarg."
+evidence = "0 production callers in crates/: body of crates/spyres-star/src/micro/op_mono.rs:1039 calc_g_rad_not_ported is invoked only by inline unit test crates/spyres-star/src/unit_tests/inline/micro_op_mono.rs:319; production diffusion dispatch uses calc_g_rad_hu and calc_g_rad_mombarg."
 notes = "A23: dead helper body returning OP_MONO_NOT_PORTED (#286)."
 
 [[entries]]
