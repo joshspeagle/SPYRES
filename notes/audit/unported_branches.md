@@ -9,13 +9,13 @@
 | Excluded test files | 183 |
 | Excluded test pattern hits | 13 |
 | Suppressed Tier-2 hits | 103 |
-| Tracked code branch hits | 62 |
+| Tracked code branch hits | 57 |
 | Undeclared Tier-1/Tier-2 hits | 0 |
 | Full-manifest contradictions | 0 |
-| `unported_branch` hits | 21 |
-| `declared_unsupported` hits | 4 |
+| `unported_branch` hits | 18 |
+| `declared_unsupported` hits | 0 |
 | `deferred_scope` hits | 1 |
-| `api_subset` hits | 7 |
+| `api_subset` hits | 9 |
 | `upstream_faithful` hits | 11 |
 | `stale_scaffolding` hits | 18 |
 | Comment hits (stale comments) | 103 (51) |
@@ -24,20 +24,15 @@
 
 | ID | Location | Symbol | Class | Issue | Policy | Manifest |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `adipls::rdfrqr::list_read_subset` | `crates/spyres-adipls/src/adipls_rdfrqr.rs` | `list_read` | `declared_unsupported` | #1791 (open) | `must_mark_partial` | adipls/adipack.c/adipls/rdfrqr.d.f:partial |
 | `adipls::srdist::i_inout_files_error` | `crates/spyres-adipls/src/adipls_srdist_main.rs` | `i_inout_files_error` | `deferred_scope` | #1693 (open) | `must_mark_partial` | adipls/adipack.c/adiajobs/sr/srdist.c.d.f:partial |
 | `adipls::srdist::parameter_call_records_istdpr` | `crates/spyres-adipls/src/adipls_srdist_main.rs` | `srdist_parameter_call_records` | `api_subset` | none | `allow_full` | adipls/adipack.c/adiajobs/sr/srdist.c.d.f:partial |
-| `adipls::driver::run_call_body_trial_stream` | `crates/spyres-adipls/src/driver/call_body.rs` | `AdiplsSolver::run_call_body` | `api_subset` | none | `allow_full` | adipls/adipack.c/adipls/adipls.c.d.f:partial |
-| `adipls::driver::readml_model_irotkr` | `crates/spyres-adipls/src/driver/run.rs` | `AdiplsSolver::readml_model` | `declared_unsupported` | #1791 (open) | `must_mark_partial` | adipls/adipack.c/adipls/adipls.c.d.f:partial |
-| `adipls::driver::run_adipls_program_itrsig` | `crates/spyres-adipls/src/driver/run.rs` | `run_adipls_program` | `declared_unsupported` | #1791 (open) | `must_mark_partial` | adipls/adipack.c/adipls/adipls.c.d.f:partial, adipls/adipack.c/adipls/main.c.d.f:partial |
-| `adipls::driver_echo::label_6_again_second_paramset` | `crates/spyres-adipls/src/driver_echo.rs` | `label_6_again` | `declared_unsupported` | #1791 (open) | `must_mark_partial` | adipls/adipack.c/adipls/adipls.c.d.f:partial |
+| `adipls::driver::run_call_body_trial_stream` | `crates/spyres-adipls/src/driver/call_body.rs` | `AdiplsSolver::run_call_body` | `api_subset` | none | `allow_full` | adipls/adipack.c/adipls/adipls.c.d.f:full |
+| `adipls::driver::prepare_trial_stream` | `crates/spyres-adipls/src/driver/io.rs` | `AdiplsSolver::prepare_trial_stream` | `api_subset` | none | `allow_full` | adipls/adipack.c/adipls/adipls.c.d.f:full |
 | `astero::pulse::adipls_support_map_pulse_err` | `crates/spyres-astero/src/pulse/adipls_support.rs` | `map_pulse_err` | `stale_scaffolding` | none | `allow_full` | astero/private/adipls_support.f90:full, astero/private/adipls_support_procs.f90:full, astero/public/astero_lib.f90:full |
 | `chem::solar_scales::custom_zfracs` | `crates/spyres-chem/src/solar_scales.rs` | `chem_m_div_h_by_id` | `upstream_faithful` | none | `allow_full` | chem/public/chem_lib.f90:full |
-| `gyre::lapack::zgetrf_blocked_unported` | `crates/spyres-gyre/src/lapack/zlu.rs` | `zgetrf` | `unported_branch` | #1794 (open) | `must_mark_partial` | gyre/gyre/src/diff/colloc_diff_m.fypp:partial |
 | `gyre::lib::gyre_error_fmt` | `crates/spyres-gyre/src/lib.rs` | `GyreError::fmt` | `stale_scaffolding` | none | `allow_full` | unmapped |
 | `gyre::lib::gyre_error_fmt` | `crates/spyres-gyre/src/lib.rs` | `GyreError::fmt` | `stale_scaffolding` | none | `allow_full` | unmapped |
-| `gyre::lib::matmul_library_path_fmt` | `crates/spyres-gyre/src/lib.rs` | `GyreNumError::fmt` | `unported_branch` | #1794 (open) | `must_mark_partial` | gyre/gyre/src/diff/colloc_diff_m.fypp:partial |
-| `gyre::matmul::library_path_check_inline` | `crates/spyres-gyre/src/matmul.rs` | `check_inline` | `unported_branch` | #1794 (open) | `must_mark_partial` | gyre/gyre/src/diff/colloc_diff_m.fypp:partial |
+| `gyre::matmul::library_path_check_inline` | `crates/spyres-gyre/src/matmul.rs` | `check_inline` | `api_subset` | none | `allow_full` | gyre/gyre/src/ad/ad_trans_m.fypp:full, gyre/gyre/src/diff/mirk_diff_m.fypp:full, gyre/gyre/src/diff/trapz_diff_m.fypp:full, gyre/gyre/src/matrix/linalg_m.fypp:full, gyre/gyre/src/nad/nad_trans_m.fypp:full, gyre/gyre/src/rad/rad_trans_m.fypp:full, gyre/gyre/src/tnad/tnad_eqns_m.fypp:na |
 | `gyre::powi::unverified_powi_chain` | `crates/spyres-gyre/src/powi.rs` | `powi_const` | `api_subset` | none | `not_applicable` | unmapped |
 | `mtx::band_lapack::dgbsvx_from` | `crates/spyres-mtx/src/band_lapack/dgbsvx.rs` | `MtxError::from` | `stale_scaffolding` | none | `allow_full` | unmapped |
 | `mtx::band_lapack::dgbsvx_from` | `crates/spyres-mtx/src/band_lapack/dgbsvx.rs` | `MtxError::from` | `stale_scaffolding` | none | `allow_full` | unmapped |

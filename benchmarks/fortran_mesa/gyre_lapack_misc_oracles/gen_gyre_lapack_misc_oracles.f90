@@ -11,7 +11,8 @@
 !   ZGEMM   id "ta tb m n k"            alpha beta A B C_in      | C_out
 !   ZTRSM   id "side uplo ta diag m n"  alpha A B_in             | B_out
 !   ZGESVXF id "trans n nrhs equed"     A B AF R C (ipiv in ints) | A B X rcond rpvgrw ferr berr | equed info ipiv
-! Matrices are column-major with leading dimension equal to their row count.
+!   ZGETRF  id "m n lda"                A_in                       | A_out                    | info ipiv
+! Matrices are column-major with leading dimension equal to their row count (except ZGETRF, where lda >= m).
 
 program gen_gyre_lapack_misc_oracles
 
@@ -34,6 +35,7 @@ program gen_gyre_lapack_misc_oracles
    call gemm_all()
    call trsm_all()
    call gesvx_fact_f()
+   call getrf_blocked()
 
    close(u)
 
@@ -90,7 +92,7 @@ contains
    end subroutine tab
 
    subroutine write_header()
-      write(u, '(A)') '# SPYRES GYRE ZGEMM / ZTRSM / ZGESVX(FACT=F) reference vectors (#170)'
+      write(u, '(A)') '# SPYRES GYRE ZGEMM / ZTRSM / ZGESVX(FACT=F) / ZGETRF(blocked) reference vectors (#170)'
       write(u, '(A)') '# mesa_version: r26.4.1'
       write(u, '(A)') '# mesa_git_commit: c8c202662922a22b3efefa824473ad615c623afd'
       write(u, '(A)') '# mesa_zenodo_record: 19722306'
@@ -330,6 +332,61 @@ contains
          end do
       end do
    end subroutine gesvx_fact_f
+
+   subroutine getrf_one(m, n, lda, kind)
+      integer, intent(in) :: m, n, lda, kind
+      complex(RD), allocatable :: a(:), a_in(:)
+      integer, allocatable     :: ipiv(:)
+      integer                  :: mn, i, j, info
+      mn = MIN(m, n)
+      allocate(a(lda*n), ipiv(mn))
+      call fill(a, 0)
+      if (kind == 1) then
+         ! Singular in panel 1 (exact zero col 5 -> info = 5) and panel 2
+         ! (exact zero col 67 -> panel 2 iinfo = 3, must keep info = 5).
+         a((5-1)*lda + 1 : 5*lda) = (0._RD, 0._RD)
+         a((67-1)*lda + 1 : 67*lda) = (0._RD, 0._RD)
+      else if (kind == 2) then
+         ! Force pivoting across panels by amplifying row 68, while making
+         ! col 67 identically zero so panel 1 stays nonsingular and panel 2
+         ! hits exact singularity at column 67 (info = 67).
+         do j = 1, n
+            a((j-1)*lda + MIN(m, 68)) = a((j-1)*lda + MIN(m, 68)) + (8._RD, -3._RD)
+         end do
+         a((67-1)*lda + 1 : 67*lda) = (0._RD, 0._RD)
+      else if (kind == 3) then
+         ! Subnormal diagonal scale below SFMIN (~2.2e-308) to hit ZGETRF2's
+         ! CRMATH abs_c >= SFMIN else branch inside blocked ZGETRF.
+         do j = 1, n
+            do i = 1, m
+               a((j-1)*lda + i) = a((j-1)*lda + i) * 1.0D-310
+            end do
+         end do
+      end if
+      a_in = a
+      ipiv = 0
+      info = 0
+      call zgetrf(m, n, a, lda, ipiv, info)
+      id = id + 1
+      write(u, '(A,A,I0,A,I0,A,I0,A,I0,A)', ADVANCE='NO') 'ZGETRF', CHAR(9), id, CHAR(9), &
+         m, ' ', n, ' ', lda, CHAR(9)
+      call emit_c(a_in)
+      call tab()
+      call emit_c(a)
+      call tab()
+      write(u, '(*(I0,:,1X))') info, ipiv
+   end subroutine getrf_one
+
+   subroutine getrf_blocked()
+      call getrf_one(70, 70, 70, 0)
+      call getrf_one(70, 70, 74, 0)
+      call getrf_one(130, 68, 130, 0)
+      call getrf_one(68, 130, 68, 0)
+      call getrf_one(130, 130, 130, 0)
+      call getrf_one(70, 70, 70, 1)
+      call getrf_one(70, 70, 70, 2)
+      call getrf_one(70, 70, 70, 3)
+   end subroutine getrf_blocked
 
    subroutine fill_m(z)
       complex(RD), intent(out) :: z(:, :)

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Bit-for-bit replay of the Reference BLAS/LAPACK 3.12.0 oracle for `ZGEMM`
 //! (every `TRANSA`/`TRANSB` pair), `ZTRSM` (every `SIDE`/`UPLO`/`TRANSA`/
-//! `DIAG`) and `ZGESVX` with `FACT = 'F'`, generated from the MESA SDK
-//! `x86_64-linux-26.6.1` crmath-slot liblapack/libblas
+//! `DIAG`), `ZGESVX` with `FACT = 'F'`, and blocked `ZGETRF`
+//! (`min(m, n) > 64`), generated from the MESA SDK `x86_64-linux-26.6.1`
+//! crmath-slot liblapack/libblas
 //! (`benchmarks/fortran_mesa/gyre_lapack_misc_oracles/`). Every output
 //! element is compared on all 64 bits of both parts; every record is read.
 
@@ -11,6 +12,7 @@
 use spyres_gyre::fcomplex::Cplx;
 use spyres_gyre::lapack::zblas::{zgemm, ztrsm};
 use spyres_gyre::lapack::zgesvx::zgesvx;
+use spyres_gyre::lapack::zlu::zgetrf;
 
 const ORACLE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -172,9 +174,32 @@ fn check_zgesvx_f(id: &str, dims: &[&str], cols: &[&str]) {
     }
 }
 
+fn check_zgetrf(id: &str, dims: &[&str], cols: &[&str]) {
+    let [m, n, lda]: [usize; 3] =
+        std::array::from_fn(|i| dims[i].parse().expect("dim"));
+    let mut a = cplxs(&reals(cols[0]));
+    assert_eq!(a.len(), lda * n, "ZGETRF {id} A_in len");
+    let want_a = cplxs(&reals(cols[1]));
+    let ints: Vec<usize> = cols[2]
+        .split(' ')
+        .filter(|w| !w.is_empty())
+        .map(|w| w.parse().expect("int"))
+        .collect();
+    let mn = m.min(n);
+    assert_eq!(ints.len(), 1 + mn, "ZGETRF {id} ints len");
+    let want_info = ints[0];
+    let want_ipiv = &ints[1..];
+    let mut ipiv = vec![0usize; mn];
+    let got_info = zgetrf(m, n, &mut a, lda, &mut ipiv)
+        .unwrap_or_else(|e| panic!("ZGETRF {id}: {e:?}"));
+    assert_eq!(got_info, want_info, "ZGETRF {id} info");
+    assert_eq!(ipiv, want_ipiv, "ZGETRF {id} ipiv");
+    same_c(&format!("ZGETRF {id} A"), &a, &want_a);
+}
+
 #[test]
 fn zgemm_ztrsm_and_zgesvx_fact_f_match_reference_lapack_bit_for_bit() {
-    let (mut n_gemm, mut n_trsm, mut n_gesvx) = (0, 0, 0);
+    let (mut n_gemm, mut n_trsm, mut n_gesvx, mut n_getrf) = (0, 0, 0, 0);
     for line in ORACLE.lines().filter(|l| !l.starts_with('#')) {
         let cols: Vec<&str> = line.split('\t').collect();
         let dims: Vec<&str> = cols[2].split(' ').collect();
@@ -191,8 +216,12 @@ fn zgemm_ztrsm_and_zgesvx_fact_f_match_reference_lapack_bit_for_bit() {
                 check_zgesvx_f(cols[1], &dims, &cols[3..]);
                 n_gesvx += 1;
             }
+            "ZGETRF" => {
+                check_zgetrf(cols[1], &dims, &cols[3..]);
+                n_getrf += 1;
+            }
             other => panic!("unknown record {other}"),
         }
     }
-    assert_eq!((n_gemm, n_trsm, n_gesvx), (126, 120, 24));
+    assert_eq!((n_gemm, n_trsm, n_gesvx, n_getrf), (126, 120, 24, 8));
 }

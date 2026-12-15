@@ -10,7 +10,8 @@ mod redistrb;
 
 pub use adipls_in::{
     parse_adipls_pruned_file, parse_adipls_pruned_in,
-    parse_adipls_pruned_in_first,
+    parse_adipls_pruned_in_first, parse_adipls_pruned_stream,
+    PrunedInputCursor,
 };
 pub use lexer::prune_adipls_c_in;
 pub use redistrb::{

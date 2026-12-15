@@ -247,9 +247,48 @@ impl DefaultSigoutHandler {
             ),
         }
     }
+    /// Clear `obs_state` on new model load (`adipls.c.d.f:1602`).
+    pub fn reset_obs_state(&mut self) {
+        self.state.obs_state.clear();
+    }
+
+    /// Update per-call output/dataset controls for another parameter set while
+    /// preserving accumulated `obs_state`, `delta2_state`, and handler caches
+    /// (`adipls.c.d.f:1072-1208`).
+    pub fn reconfigure(
+        &mut self,
+        input: &AdiplsInput,
+        irotkr: i32,
+        nprtkr: i32,
+        igm1kr: i32,
+        npgmkr: i32,
+        nfmscn: i32,
+    ) {
+        let mut out = input.out;
+        out.nfmode %= 10;
+        out.irotkr = irotkr;
+        out.nprtkr = nprtkr;
+        out.igm1kr = igm1kr;
+        out.npgmkr = npgmkr;
+        self.state.out = out;
+        self.state.dsn = input.dsn;
+        self.state.files.clone_from(&input.files);
+        self.state.nfmscn = nfmscn;
+        self.state.itssol = input.dgn.itssol;
+        self.state.varcon.kvarfc = out.kvarf;
+        self.state.varcon.npvarf = out.npvarf;
+    }
 }
 
 impl SigoutHandler for DefaultSigoutHandler {
+    fn obs_state(&self) -> Option<&ObsStState> {
+        Some(&self.state.obs_state)
+    }
+
+    fn reset_obs_state(&mut self) {
+        self.state.obs_state.clear();
+    }
+
     fn on_sigout(
         &mut self,
         args: &mut SigoutArgs<'_>,

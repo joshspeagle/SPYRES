@@ -7,35 +7,18 @@ scanned_rust_files = 1213
 test_files_excluded = 183
 test_hits_excluded = 13
 suppressed_tier2_hits = 103
-tracked_branch_hits = 62
+tracked_branch_hits = 57
 undeclared_hits = 0
 full_mismatches = 0
 unmapped_or_unwired = 3
-unported_branch = 21
-declared_unsupported = 4
+unported_branch = 18
+declared_unsupported = 0
 deferred_scope = 1
-api_subset = 7
+api_subset = 9
 upstream_faithful = 11
 stale_scaffolding = 18
 comment_hits = 103
 stale_comments = 51
-
-[[branches]]
-id = "adipls::rdfrqr::list_read_subset"
-crate = "spyres-adipls"
-path = "crates/spyres-adipls/src/adipls_rdfrqr.rs"
-symbol = "list_read"
-pattern_tag = "str:not_supported"
-classification = "declared_unsupported"
-issue = "#1791"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["adipls/adipack.c/adipls/rdfrqr.d.f (partial)"]
-manifest_routines = ["adipls/adipack.c/adipls/rdfrqr.d.f::rdfrqr"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "list-directed null values, slashes and repeat counts are not supported"
 
 [[branches]]
 id = "adipls::srdist::i_inout_files_error"
@@ -81,7 +64,7 @@ classification = "api_subset"
 issue = ""
 issue_state = "none"
 manifest_policy = "allow_full"
-manifest_refs = ["adipls/adipack.c/adipls/adipls.c.d.f (partial)"]
+manifest_refs = ["adipls/adipack.c/adipls/adipls.c.d.f (full)"]
 manifest_routines = []
 is_unwired = false
 is_full_mismatch = false
@@ -89,55 +72,21 @@ status_reason = "ok"
 snippet = "return Err(AdiplsError::UnsupportedControl {"
 
 [[branches]]
-id = "adipls::driver::readml_model_irotkr"
+id = "adipls::driver::prepare_trial_stream"
 crate = "spyres-adipls"
-path = "crates/spyres-adipls/src/driver/run.rs"
-symbol = "AdiplsSolver::readml_model"
+path = "crates/spyres-adipls/src/driver/io.rs"
+symbol = "AdiplsSolver::prepare_trial_stream"
 pattern_tag = "variant:AdiplsError::UnsupportedControl"
-classification = "declared_unsupported"
-issue = "#1791"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["adipls/adipack.c/adipls/adipls.c.d.f (partial)"]
-manifest_routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
+classification = "api_subset"
+issue = ""
+issue_state = "none"
+manifest_policy = "allow_full"
+manifest_refs = ["adipls/adipack.c/adipls/adipls.c.d.f (full)"]
+manifest_routines = []
 is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "return Err(AdiplsError::UnsupportedControl {"
-
-[[branches]]
-id = "adipls::driver::run_adipls_program_itrsig"
-crate = "spyres-adipls"
-path = "crates/spyres-adipls/src/driver/run.rs"
-symbol = "run_adipls_program"
-pattern_tag = "variant:AdiplsError::UnsupportedControl"
-classification = "declared_unsupported"
-issue = "#1791"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["adipls/adipack.c/adipls/adipls.c.d.f (partial)", "adipls/adipack.c/adipls/main.c.d.f (partial)"]
-manifest_routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls", "adipls/adipack.c/adipls/main.c.d.f::runadi"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "return Err(AdiplsError::UnsupportedControl {"
-
-[[branches]]
-id = "adipls::driver_echo::label_6_again_second_paramset"
-crate = "spyres-adipls"
-path = "crates/spyres-adipls/src/driver_echo.rs"
-symbol = "label_6_again"
-pattern_tag = "variant:AdiplsError::UnsupportedControl"
-classification = "declared_unsupported"
-issue = "#1791"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["adipls/adipack.c/adipls/adipls.c.d.f (partial)"]
-manifest_routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "Err(AdiplsError::UnsupportedControl {"
 
 [[branches]]
 id = "astero::pulse::adipls_support_map_pulse_err"
@@ -174,23 +123,6 @@ status_reason = "ok"
 snippet = "[M/H] not supported with custom zfracs (Custom_zfracs = 0)"
 
 [[branches]]
-id = "gyre::lapack::zgetrf_blocked_unported"
-crate = "spyres-gyre"
-path = "crates/spyres-gyre/src/lapack/zlu.rs"
-symbol = "zgetrf"
-pattern_tag = "ident:UnportedPath"
-classification = "unported_branch"
-issue = "#1794"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["gyre/gyre/src/diff/colloc_diff_m.fypp (partial)"]
-manifest_routines = ["gyre/gyre/src/diff/colloc_diff_m.fypp::build_${S}$_", "gyre/gyre/src/diff/colloc_diff_m.fypp::build_GL4_${S}$_", "gyre/gyre/src/diff/colloc_diff_m.fypp::build_GL6_${S}$_", "gyre/gyre/src/diff/colloc_diff_m.fypp::build_irk_${S}$_"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "Err(LapackError::UnportedPath {"
-
-[[branches]]
 id = "gyre::lib::gyre_error_fmt"
 crate = "spyres-gyre"
 path = "crates/spyres-gyre/src/lib.rs"
@@ -225,34 +157,17 @@ status_reason = "ok"
 snippet = "Self::Unported { what, at } => {"
 
 [[branches]]
-id = "gyre::lib::matmul_library_path_fmt"
-crate = "spyres-gyre"
-path = "crates/spyres-gyre/src/lib.rs"
-symbol = "GyreNumError::fmt"
-pattern_tag = "str:not_ported"
-classification = "unported_branch"
-issue = "#1794"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["gyre/gyre/src/diff/colloc_diff_m.fypp (partial)"]
-manifest_routines = ["gyre/gyre/src/diff/colloc_diff_m.fypp::build_${S}$_"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "MATMUL of {m}x{k} by {k}x{n} exceeds gfortran's inline limit; the library summation order is not ported"
-
-[[branches]]
 id = "gyre::matmul::library_path_check_inline"
 crate = "spyres-gyre"
 path = "crates/spyres-gyre/src/matmul.rs"
 symbol = "check_inline"
 pattern_tag = "variant:GyreNumError"
-classification = "unported_branch"
-issue = "#1794"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["gyre/gyre/src/diff/colloc_diff_m.fypp (partial)"]
-manifest_routines = ["gyre/gyre/src/diff/colloc_diff_m.fypp::build_${S}$_"]
+classification = "api_subset"
+issue = ""
+issue_state = "none"
+manifest_policy = "allow_full"
+manifest_refs = ["gyre/gyre/src/ad/ad_trans_m.fypp (full)", "gyre/gyre/src/diff/mirk_diff_m.fypp (full)", "gyre/gyre/src/diff/trapz_diff_m.fypp (full)", "gyre/gyre/src/matrix/linalg_m.fypp (full)", "gyre/gyre/src/nad/nad_trans_m.fypp (full)", "gyre/gyre/src/rad/rad_trans_m.fypp (full)", "gyre/gyre/src/tnad/tnad_eqns_m.fypp (na)"]
+manifest_routines = []
 is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"

@@ -6,14 +6,15 @@ use spyres_adipls::adipls_ofiles::{Cofile, UnitWrite};
 use spyres_adipls::{
     adirhs, aramax, danorm, deriv2, derive, derivk, geninh, leq, leqdet, leqsd,
     lininh4, lir, lir1, mchcf1, mchcff, mchsol, notwin, notwni, order,
-    parse_adipls_pruned_in, res_adimod, rsnfit, sclasl, set_adipls_controls,
-    setbcs, setlog, setups_adi, shtint, signew, sigscn, stevft, store, takata,
-    vinta, vintk, xlmult, zero, AdiStatusLogEntry, AdiplsControlState,
-    AdiplsError, AdiplsSolver, AdiplsTapEvent, AmdlAa, BcsDat, Cincnt, Cnrkbc,
-    Cprcns, Csexpc, Csummm, DerivkCache, FrqRecord, FrqStream, LirState,
-    NoopTapObserver, RhsDat, RotDat, SetbcsSaved, SignwPgState, SigoutArgs,
-    SigoutHandler, SolverContext, TapRecorder, VintkCache, XlmultCache,
-    ADIPLS_DEFAULT_EPSPRC, ADIPLS_DEFAULT_EPSUFL, IVARMD,
+    parse_adipls_pruned_in, rdfrqr, rdfrqr_with_prev, res_adimod, rsnfit,
+    sclasl, set_adipls_controls, setbcs, setlog, setups_adi, shtint, signew,
+    sigscn, stevft, store, takata, vinta, vintk, xlmult, zero,
+    AdiStatusLogEntry, AdiplsControlState, AdiplsError, AdiplsSolver,
+    AdiplsTapEvent, AmdlAa, BcsDat, Cincnt, Cnrkbc, Cprcns, Csexpc, Csummm,
+    DerivkCache, FrqRecord, FrqStream, LirState, NoopTapObserver, RdfrqrState,
+    RhsDat, RotDat, SetbcsSaved, SignwPgState, SigoutArgs, SigoutHandler,
+    SolverContext, TapRecorder, VintkCache, XlmultCache, ADIPLS_DEFAULT_EPSPRC,
+    ADIPLS_DEFAULT_EPSUFL, IVARMD,
 };
 use spyres_adipls::{
     cont_rcore, delta2, reset_nfit_after_truncation, rhsnrm, stcvzb,
@@ -2021,4 +2022,159 @@ fn library_calls_write_grand_summaries_then_fort_units() {
         " Exiting adipls\n --------------------------------------------------\n\n"
     ));
     assert!(fort9.matches(" Exiting adipls").count() == 1, "{fort9:?}");
+}
+
+#[test]
+fn test_653_modmod_hook_and_nn0_reset() {
+    // 1. #653: `imdmod != 0` invokes `modmod` hook and resets `nn0 = nn` before
+    // normal-model setup and `trnmod` truncation (`adipls.c.d.f:1615-1618`).
+    let (data, x, aa) = build_polytrope_n3_amdl(401);
+    let mut input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    input.mod_ctrl.imdmod = 3;
+    input.mod_ctrl.in_step = 1;
+    // Truncating `nn` to 391 drops `x[390] = 0.975 < 0.99`, which would push
+    // `nfit = 391 > nd = 390` in `shtint`; place `xfit` inside the truncated core.
+    input.int_ctrl.xfit = 0.9;
+    let mut ctl = AdiplsControlState::from_input(&input);
+    let seen_imdmod = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
+    let seen_ref = std::sync::Arc::clone(&seen_imdmod);
+    let dir = crate::io_dir();
+    let solver = AdiplsSolver::new(input.clone())
+        .with_io_dir(dir.clone())
+        .with_modmod(move |args| {
+            assert_eq!(args.imdmod, 3);
+            assert_eq!(*args.nn, 401);
+            // Drop the last 10 points cleanly to verify `nn0 = nn`.
+            *args.nn = 391;
+            args.x.truncate(391);
+            seen_ref.store(args.imdmod, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        });
+    set_adipls_controls(
+        &mut ctl, 0, 0, 0.0, 1.0, 1, 5, 4.0, 20.0, 0.0, 2, 0, 0, 0, 0,
+    );
+    let res = solver.run_call(&ctl, &x, &aa, data).unwrap();
+    drop(solver);
+    assert_eq!(seen_imdmod.load(std::sync::atomic::Ordering::SeqCst), 3);
+    assert_eq!(res.nn, 391);
+
+    // Also verify `modmod` setting `nn = 0` hits `#1483` error cleanly without panicking.
+    let err_zero = AdiplsSolver::new(input)
+        .with_io_dir(dir)
+        .with_modmod(|args| {
+            *args.nn = 0;
+            Ok(())
+        })
+        .run_call(&ctl, &x, &aa, data)
+        .expect_err("nn=0 after modmod must fail explicitly");
+    assert!(err_zero.to_string().contains("nn=0"), "{err_zero}");
+}
+
+#[test]
+fn test_a19_rdfrqr_list_read_extensions() {
+    // 2. A19: `rdfrqr` `list_read` supports `/`, `k*val`, `k*`, and `,,`
+    // while flagging `#169` when null/`/` leaves an uninitialized item unset.
+    let mut st = RdfrqrState::default();
+    let mut cs = [0.0_f64; 50];
+    let mut stream = FrqStream {
+        records: vec![
+            FrqRecord::Text("-1 / header".to_string()),
+            FrqRecord::Text("10 / nobs".to_string()),
+            FrqRecord::Text("2*1 350.0 / first".to_string()),
+            FrqRecord::Text(", 2, 425.0".to_string()),
+            FrqRecord::Text("2* 500.0".to_string()),
+            FrqRecord::Text("1.0".to_string()),
+            FrqRecord::Text(", 3, 550.0".to_string()),
+            FrqRecord::Text("1.0".to_string()),
+            FrqRecord::Text(",, 600.0".to_string()),
+        ],
+        pos: 0,
+    };
+    let r1 = rdfrqr(3, 61, &mut cs, &mut st, &mut stream).unwrap();
+    assert_eq!(
+        (r1.el.to_bits(), r1.nord, r1.frq.to_bits(), r1.ierr),
+        (1.0_f64.to_bits(), 1, 350.0_f64.to_bits(), 0)
+    );
+    let r2 = rdfrqr_with_prev(
+        3,
+        61,
+        &mut cs,
+        &mut st,
+        &mut stream,
+        Some((r1.el, r1.nord, r1.frq)),
+    )
+    .unwrap();
+    assert_eq!(
+        (r2.el.to_bits(), r2.nord, r2.frq.to_bits(), r2.ierr),
+        (1.0_f64.to_bits(), 2, 425.0_f64.to_bits(), 0)
+    );
+    let r3 = rdfrqr_with_prev(
+        3,
+        61,
+        &mut cs,
+        &mut st,
+        &mut stream,
+        Some((r2.el, r2.nord, r2.frq)),
+    )
+    .unwrap();
+    assert_eq!(
+        (r3.el.to_bits(), r3.nord, r3.frq.to_bits(), r3.ierr),
+        (1.0_f64.to_bits(), 2, 500.0_f64.to_bits(), 0)
+    );
+    // Record boundary without trailing comma followed by leading comma acts as
+    // a single separator in gfortran list-directed input (`1.0\n, 3, 550.0`).
+    let r4 = rdfrqr_with_prev(
+        3,
+        61,
+        &mut cs,
+        &mut st,
+        &mut stream,
+        Some((r3.el, r3.nord, r3.frq)),
+    )
+    .unwrap();
+    assert_eq!(
+        (r4.el.to_bits(), r4.nord, r4.frq.to_bits(), r4.ierr),
+        (1.0_f64.to_bits(), 3, 550.0_f64.to_bits(), 0)
+    );
+    // Double leading comma after un-comma'd line yields one null (`1.0\n,, 600.0`).
+    let r5 = rdfrqr_with_prev(
+        3,
+        61,
+        &mut cs,
+        &mut st,
+        &mut stream,
+        Some((r4.el, r4.nord, r4.frq)),
+    )
+    .unwrap();
+    assert_eq!(
+        (r5.el.to_bits(), r5.nord, r5.frq.to_bits(), r5.ierr),
+        (1.0_f64.to_bits(), 3, 600.0_f64.to_bits(), 0)
+    );
+
+    // Null on uninitialized `xlobsn` / `(el, nord, frq)` returns `#169` error.
+    let mut st_bad = RdfrqrState::default();
+    let mut stream_bad_hdr = FrqStream {
+        records: vec![FrqRecord::Text("/".to_string())],
+        pos: 0,
+    };
+    let err_hdr = rdfrqr(3, 62, &mut cs, &mut st_bad, &mut stream_bad_hdr)
+        .expect_err("null xlobsn must fail loudly");
+    assert!(err_hdr.to_string().contains("#169"), "{err_hdr}");
+
+    let mut stream_bad_row = FrqStream {
+        records: vec![FrqRecord::Text("1.0, , 300.0".to_string())],
+        pos: 0,
+    };
+    let err_row = rdfrqr(3, 63, &mut cs, &mut st_bad, &mut stream_bad_row)
+        .expect_err("null without previous mode must fail loudly");
+    assert!(err_row.to_string().contains("#169"), "{err_row}");
+
+    // Quoted numeric tokens must return Fortran list-directed read error (`ierr = 2`).
+    let mut stream_quoted = FrqStream {
+        records: vec![FrqRecord::Text("'1' 2 3000.0".to_string())],
+        pos: 0,
+    };
+    let res_quoted =
+        rdfrqr(3, 63, &mut cs, &mut st_bad, &mut stream_quoted).unwrap();
+    assert_eq!(res_quoted.ierr, 2);
 }
