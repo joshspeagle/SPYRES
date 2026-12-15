@@ -211,9 +211,10 @@ pub use inlist::runner::{
     run_inlist_stage, run_inlist_stage_with_logs, run_test_suite_case,
     run_test_suite_case_with_extras, run_test_suite_case_with_logs,
     run_test_suite_case_with_options, run_test_suite_photo_restart_with_extras,
-    verify_photo_restart_parity, CaseRunReport, DefaultStarExtras,
-    ExtrasDirective, RspBuildOutcome, StageCounters, StageRunReport,
-    StarExtras, StarLogsOptions, StarPhotoRestartReport,
+    stage_cold_run_nets, verify_photo_restart_parity, CaseRunReport,
+    ColdNetsOutputGuard, DefaultStarExtras, ExtrasDirective, RspBuildOutcome,
+    StageCounters, StageRunReport, StarExtras, StarLogsOptions,
+    StarPhotoRestartReport,
 };
 pub use io::history::{
     default_star_history_specs, evaluate_star_history_row,

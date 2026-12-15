@@ -17,6 +17,7 @@ from spyres.testing.harness import (
     _step_gate,
     _verdict_types,
     case_manifest,
+    photo_restart,
     report_sections,
 )
 
@@ -136,6 +137,21 @@ def summarize_records(
         pr_unknown = [c for c in pr_rows if c.status == "unknown"]
         pr_unsup = [c for c in pr_rows if c.status == "unsupported"]
         pr_checked = len(pr_pass) + len(pr_fail) + len(pr_diag)
+        rule_counts: dict[str, int] = {}
+        n_interim_v1 = 0
+        n_fallback_fail = 0
+        for chk in pr_rows:
+            rule_key = chk.photo_source or "<unspecified>"
+            rule_counts[rule_key] = rule_counts.get(rule_key, 0) + 1
+            meta = chk.photo_selection_meta or {}
+            if meta.get("interim_v1_heuristic") or rule_key.startswith(
+                ("v1_interim:", "fallback:")
+            ):
+                n_interim_v1 += 1
+            if chk.status == "fail" and (
+                meta.get("is_fallback") or rule_key.startswith("fallback:")
+            ):
+                n_fallback_fail += 1
         pr_block = {
             "photo_restart_summary": {
                 "total": len(pr_rows),
@@ -147,6 +163,12 @@ def summarize_records(
                 "not_restarted_upstream": len(pr_skip),
                 "unknown": len(pr_unknown),
                 "unsupported": len(pr_unsup),
+                "interim_v1_heuristic": n_interim_v1,
+                "fallback_failures": n_fallback_fail,
+                "by_selection_rule": {
+                    k: rule_counts[k] for k in sorted(rule_counts)
+                },
+                "selection_policy_note": photo_restart.INTERIM_V1_NOTE,
                 "failures": [f"{r.suite}/{r.case}" for r in pr_fail],
             }
         }

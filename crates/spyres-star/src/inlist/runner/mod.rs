@@ -24,5 +24,6 @@ pub use self::stage_stepper::{run_inlist_stage, run_inlist_stage_with_logs};
 pub use self::suite_driver::{
     run_test_suite_case, run_test_suite_case_with_extras,
     run_test_suite_case_with_logs, run_test_suite_case_with_options,
-    run_test_suite_photo_restart_with_extras, verify_photo_restart_parity,
+    run_test_suite_photo_restart_with_extras, stage_cold_run_nets,
+    verify_photo_restart_parity, ColdNetsOutputGuard,
 };

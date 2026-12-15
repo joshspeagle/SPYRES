@@ -293,7 +293,21 @@ def render_photo_restart_markdown(
             "| Unknown / unsupported | "
             f"{pr_sum['unknown'] + pr_sum['unsupported']} |"
         ),
+        (
+            "| Interim v1 heuristic (`#1756`) | "
+            f"{pr_sum.get('interim_v1_heuristic', 0)} |"
+        ),
+        (
+            "| Disallowed fallback failures | "
+            f"{pr_sum.get('fallback_failures', 0)} |"
+        ),
     ]
+    by_rule = pr_sum.get("by_selection_rule") or {}
+    if by_rule:
+        rules_desc = ", ".join(
+            f"`{k}` ({v})" for k, v in sorted(by_rule.items())
+        )
+        lines.extend(["", f"Selection rules: {rules_desc}."])
     section = report_sections._render_photo_restart_section(records)
     if section:
         lines.extend(section)
