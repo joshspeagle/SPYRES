@@ -6,6 +6,7 @@ use crate::band::{dgbtrf, dgbtrs, rcond_banded};
 use crate::dense::{dgetrf, dgetrs, rcond_dense};
 use crate::dgbsvx::PreconditionedSolve;
 use crate::MtxError;
+use spyres_math::{f_div_mesa, f_max_mesa, f_min_mesa, f_mul_mesa};
 
 /// Safe lower positive bound matching LAPACK `DLAMCH('S')`.
 const SMLNUM: f64 = f64::MIN_POSITIVE;
@@ -73,22 +74,37 @@ fn classify_equilibration(
     }
 }
 
-/// Finalizes LAPACK row scale factors from raw row maxima in `r`, returning
-/// `(rcmax, rowcnd, has_zero)`.
-fn finalize_scale_factors(scale: &mut [f64]) -> (f64, f64, bool) {
+/// Finalizes LAPACK row or column scale factors from raw maxima in `scale`,
+/// returning `(rcmax, cnd, has_zero)` with exact MESA SDK `liblapack.a`
+/// `maxsd`/`minsd` operand order (`#1411`).
+fn finalize_scale_factors(
+    scale: &mut [f64],
+    sml_first_in_cond: bool,
+    big_first_in_cond: bool,
+) -> (f64, f64, bool) {
     let mut rcmin = BIGNUM;
     let mut rcmax = 0.0_f64;
     for &v in scale.iter() {
-        rcmax = rcmax.max(v);
-        rcmin = rcmin.min(v);
+        rcmax = f_max_mesa(rcmax, v);
+        rcmin = f_min_mesa(rcmin, v);
     }
     if rcmin == 0.0 {
         return (rcmax, 0.0, true);
     }
     for v in scale.iter_mut() {
-        *v = 1.0 / v.clamp(SMLNUM, BIGNUM);
+        *v = f_div_mesa(1.0, f_min_mesa(f_max_mesa(*v, SMLNUM), BIGNUM));
     }
-    let cond = rcmin.max(SMLNUM) / rcmax.min(BIGNUM);
+    let num = if sml_first_in_cond {
+        f_max_mesa(SMLNUM, rcmin)
+    } else {
+        f_max_mesa(rcmin, SMLNUM)
+    };
+    let den = if big_first_in_cond {
+        f_min_mesa(BIGNUM, rcmax)
+    } else {
+        f_min_mesa(rcmax, BIGNUM)
+    };
+    let cond = f_div_mesa(num, den);
     (rcmax, cond, false)
 }
 
@@ -99,7 +115,8 @@ fn finalize_scale_factors(scale: &mut [f64]) -> (f64, f64, bool) {
 /// # Errors
 ///
 /// Returns [`MtxError::DimensionMismatch`] if `n == 0` or `a.len() != n * n`
-/// (`#1213` IEEE propagation for non-finite entries matching LAPACK `DGEEQU`).
+/// (`#1213`, `#1411` MESA SDK `liblapack.a` `maxsd`/`minsd` parity for
+/// non-finite entries matching LAPACK `DGEEQU`).
 pub fn dgeequ(n: usize, a: &[f64]) -> Result<EquilibrationFactors, MtxError> {
     if n == 0 || a.len() != n * n {
         return Err(MtxError::DimensionMismatch(
@@ -111,11 +128,13 @@ pub fn dgeequ(n: usize, a: &[f64]) -> Result<EquilibrationFactors, MtxError> {
     for (i, ri) in row_scale.iter_mut().enumerate() {
         let mut rmax = 0.0_f64;
         for j in 0..n {
-            rmax = rmax.max(a[i * n + j].abs());
+            // `dgeequ_+0x1ce`: `maxsd (%r8,%rax,8), %xmm0` (`#1411`).
+            rmax = f_max_mesa(a[i * n + j].abs(), rmax);
         }
         *ri = rmax;
     }
-    let (amax, rowcnd, row_zero) = finalize_scale_factors(&mut row_scale);
+    let (amax, rowcnd, row_zero) =
+        finalize_scale_factors(&mut row_scale, false, false);
     if row_zero {
         return Ok(EquilibrationFactors {
             row_scale,
@@ -131,11 +150,14 @@ pub fn dgeequ(n: usize, a: &[f64]) -> Result<EquilibrationFactors, MtxError> {
     for j in 0..n {
         let mut cmax = 0.0_f64;
         for (i, &ri) in row_scale.iter().enumerate() {
-            cmax = cmax.max((a[i * n + j] * ri).abs());
+            // `dgeequ_+0x3cd,+0x3d8`: `maxsd %xmm0, %xmm1` (`#1411`).
+            cmax = f_max_mesa(cmax, f_mul_mesa(a[i * n + j].abs(), ri));
         }
         col_scale[j] = cmax;
     }
-    let (_, colcnd, col_zero) = finalize_scale_factors(&mut col_scale);
+    // `dgeequ_+0x4d4,+0x4d8`: `maxsd %xmm4 (rcmin), %xmm2 (SMLNUM)`.
+    let (_, colcnd, col_zero) =
+        finalize_scale_factors(&mut col_scale, true, false);
     let equed = if col_zero {
         Equilibration::None
     } else {
@@ -238,10 +260,12 @@ pub fn dgbequ(
         let i_max = (j + kl).min(n - 1);
         for i in i_min..=i_max {
             let row = (diag + i) - j;
-            row_scale[i] = row_scale[i].max(ab[row * n + j].abs());
+            // `dgbequ_+0x24d`: `maxsd -0x8(%rbx,%rdx,8), %xmm0` (`#1411`).
+            row_scale[i] = f_max_mesa(ab[row * n + j].abs(), row_scale[i]);
         }
     }
-    let (amax, rowcnd, row_zero) = finalize_scale_factors(&mut row_scale);
+    let (amax, rowcnd, row_zero) =
+        finalize_scale_factors(&mut row_scale, false, false);
     if row_zero {
         return Ok(EquilibrationFactors {
             row_scale,
@@ -260,11 +284,17 @@ pub fn dgbequ(
         let mut cmax = 0.0_f64;
         for i in i_min..=i_max {
             let row = (diag + i) - j;
-            cmax = cmax.max((ab[row * n + j] * row_scale[i]).abs());
+            // `dgbequ_+0x48d,+0x497`: `maxsd %xmm0, %xmm1` (`#1411`).
+            cmax = f_max_mesa(
+                cmax,
+                f_mul_mesa(ab[row * n + j].abs(), row_scale[i]),
+            );
         }
         col_scale[j] = cmax;
     }
-    let (_, colcnd, col_zero) = finalize_scale_factors(&mut col_scale);
+    // `dgbequ_+0x5d3,+0x5d7`: `minsd %xmm8 (rcmax), %xmm2 (BIGNUM)`.
+    let (_, colcnd, col_zero) =
+        finalize_scale_factors(&mut col_scale, false, true);
     let equed = if col_zero {
         Equilibration::None
     } else {

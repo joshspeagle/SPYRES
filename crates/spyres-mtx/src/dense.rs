@@ -17,6 +17,7 @@
 
 use crate::MtxError;
 use spyres_autodiff::DualOrder1;
+use spyres_math::f_div_mesa;
 
 /// Computes the in-place LU factorization $P A = L U$ of a row-major
 /// $N \times N$ matrix `a` with partial pivoting.
@@ -97,9 +98,10 @@ pub fn dgetrf(
 /// # Errors
 ///
 /// Returns [`MtxError::DimensionMismatch`] if slice lengths do not match `n`,
-/// [`MtxError::InvalidParameter`] if `n == 0` or any pivot index is out of
-/// bounds, or [`MtxError::SingularMatrix`] if a diagonal entry of $U$ is zero.
-/// Non-finite values propagate according to IEEE-754 rules.
+/// or [`MtxError::InvalidParameter`] if `n == 0` or any pivot index is out of
+/// bounds. Zero diagonals on $U$ and non-finite values propagate according to
+/// IEEE-754 rules (`DTRSM`/`DGETRS` skips only exact `b[k] == 0.0` when
+/// `!trans`, and divides unconditionally when `trans`, `#1412`).
 pub fn dgetrs_trans(
     trans: bool,
     n: usize,
@@ -124,14 +126,9 @@ pub fn dgetrs_trans(
     }
 
     if !trans {
-        for i in 0..n {
-            if lu[i * n + i] == 0.0 {
-                return Err(MtxError::SingularMatrix(i));
-            }
-        }
         // Match `my_getrs` / `my_getrs1` (`mtx/public/mtx_solve_routines.inc:145-168,
         // 218-240`): row swaps, column-oriented forward substitution skipping
-        // exact zeros, and downward column-oriented back-substitution.
+        // exact zeros, and downward column-oriented back-substitution (`#1412`).
         for (k, &piv) in ipiv.iter().enumerate() {
             if piv != k {
                 rhs.swap(k, piv);
@@ -147,7 +144,7 @@ pub fn dgetrs_trans(
         }
         for k in (0..n).rev() {
             if rhs[k] != 0.0 {
-                rhs[k] /= lu[k * n + k];
+                rhs[k] = f_div_mesa(rhs[k], lu[k * n + k]);
                 let b_k = rhs[k];
                 for i in 0..k {
                     rhs[i] -= b_k * lu[i * n + k];
@@ -157,14 +154,11 @@ pub fn dgetrs_trans(
     } else {
         for i in 0..n {
             let diag = lu[i * n + i];
-            if diag == 0.0 {
-                return Err(MtxError::SingularMatrix(i));
-            }
             let mut sum = rhs[i];
             for j in 0..i {
                 sum -= lu[j * n + i] * rhs[j];
             }
-            rhs[i] = sum / diag;
+            rhs[i] = f_div_mesa(sum, diag);
         }
         for i in (0..n).rev() {
             let mut sum = rhs[i];
@@ -225,11 +219,6 @@ pub fn dgetrs_multi(
             ));
         }
     }
-    for i in 0..n {
-        if lu[i * n + i] == 0.0 {
-            return Err(MtxError::SingularMatrix(i));
-        }
-    }
 
     for (k, &piv) in ipiv.iter().enumerate() {
         if piv != k {
@@ -250,7 +239,7 @@ pub fn dgetrs_multi(
         for k in (0..n).rev() {
             let idx = k * nrhs + rhs_idx;
             if rhs_mat[idx] != 0.0 {
-                rhs_mat[idx] /= lu[k * n + k];
+                rhs_mat[idx] = f_div_mesa(rhs_mat[idx], lu[k * n + k]);
                 let b_k = rhs_mat[idx];
                 for i in 0..k {
                     rhs_mat[i * nrhs + rhs_idx] -= b_k * lu[i * n + k];
@@ -414,7 +403,15 @@ pub fn rcond_dense(
             anorm = col_sum;
         }
     }
-    hager_rcond_1norm(n, anorm, |trans, v| dgetrs_trans(trans, n, lu, ipiv, v))
+    hager_rcond_1norm(n, anorm, |trans, v| {
+        // Propagate zero-diagonal singularity for singular LU (`mtx_rcond.dek:26`; #1326).
+        for i in 0..n {
+            if lu[i * n + i] == 0.0 {
+                return Err(MtxError::SingularMatrix(i));
+            }
+        }
+        dgetrs_trans(trans, n, lu, ipiv, v)
+    })
 }
 
 /// Solves $A(p) x(p) = b(p)$ with first-order forward-mode dual numbers

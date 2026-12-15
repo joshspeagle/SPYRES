@@ -49,14 +49,14 @@ use spyres_mtx::{
     compute_block_left_preconditioner, compute_block_preconditioner,
     decsol_option, decsol_option_str, dense_to_band, dense_to_col_0_based,
     dense_to_col_sparse, dense_to_row_0_based, dense_to_row_sparse,
-    dense_to_sparse_fortran, dense_to_sparse_with_diag,
-    dgbsvx_banded_from_bands, dgbtrf, dgbtrs, dgeequ, dgetrf, dgetrs_trans,
-    find_loc_in_sparse, is_block_tridiagonal_decsol, lu_factored_square_mm,
-    lu_factored_square_mv, multiply_xa, multiply_xa_plus_c, rcond_banded,
-    rcond_dense, row_sparse_0_based_to_dense, row_sparse_to_band,
-    row_sparse_to_dense, solve_banded, solve_block_tridiag_bcyclic,
-    solve_dense, solve_dense_multi, DecsolOption, Equilibration, MtxError,
-    SparseFormat,
+    dense_to_sparse_fortran, dense_to_sparse_with_diag, dgbequ, dgbsvx_banded,
+    dgbsvx_banded_from_bands, dgbtrf, dgbtrs, dgbtrs_trans, dgeequ, dgetrf,
+    dgetrs_multi, dgetrs_trans, find_loc_in_sparse,
+    is_block_tridiagonal_decsol, lu_factored_square_mm, lu_factored_square_mv,
+    multiply_xa, multiply_xa_plus_c, rcond_banded, rcond_dense,
+    row_sparse_0_based_to_dense, row_sparse_to_band, row_sparse_to_dense,
+    solve_banded, solve_block_tridiag_bcyclic, solve_dense, solve_dense_multi,
+    DecsolOption, Equilibration, MtxError, SparseFormat,
 };
 
 /// Verifies solver option enums and string helpers against `mtx_def.f90`.
@@ -1287,4 +1287,209 @@ fn test_sparse_dense_band_edge_parity_and_ierr() {
         .unwrap(),
         (None, -1)
     );
+}
+
+/// Verifies `#1411` (`maxsd`/`minsd` operand-order parity in `dgeequ`/`dgbequ`
+/// and `dgbsvx_banded`) and `#1412` (zero-pivot / zero-preconditioner IEEE
+/// propagation in `dgetrs_trans`, `dgetrs_multi`, `dgbtrs_trans`, and
+/// `dgbsvx_banded`) against compiled MESA SDK `liblapack.a` bit patterns.
+#[test]
+fn test_n2b_1411_1412_maxsd_and_singular_ieee_parity() {
+    let nan_p = f64::from_bits(0x7FF8_1234_5678_9ABC);
+
+    // 1. `#1411`: `dgeequ` & `lapack::aux::dgeequ` match `liblapack.a` bits.
+    let g_r0c0 = [nan_p, 2.0, 1.0, 4.0];
+    let eq1 = dgeequ(2, &g_r0c0).unwrap();
+    assert_eq!(eq1.amax.to_bits(), 0x4010_0000_0000_0000);
+    assert_eq!(eq1.rowcnd.to_bits(), 0x3FE0_0000_0000_0000);
+    assert_eq!(eq1.colcnd.to_bits(), 0x3FD0_0000_0000_0000);
+    assert_eq!(
+        eq1.row_scale
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        [0x3FE0_0000_0000_0000, 0x3FD0_0000_0000_0000]
+    );
+    assert_eq!(
+        eq1.col_scale
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        [0x4010_0000_0000_0000, 0x3FF0_0000_0000_0000]
+    );
+
+    let g_r1c0 = [1.0, 4.0, nan_p, 2.0];
+    let eq2 = dgeequ(2, &g_r1c0).unwrap();
+    assert_eq!(eq2.amax.to_bits(), 0x4010_0000_0000_0000);
+    assert_eq!(eq2.rowcnd.to_bits(), 0x3FE0_0000_0000_0000);
+    assert_eq!(eq2.colcnd.to_bits(), 0x3FF0_0000_0000_0000);
+    assert_eq!(
+        eq2.row_scale
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        [0x3FD0_0000_0000_0000, 0x3FE0_0000_0000_0000]
+    );
+    assert_eq!(
+        eq2.col_scale
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        [0x7FD0_0000_0000_0000, 0x3FF0_0000_0000_0000]
+    );
+    let aux_eq2 =
+        spyres_mtx::lapack::aux::dgeequ(2, 2, &[1.0, nan_p, 4.0, 2.0], 2);
+    assert_eq!(aux_eq2.info, 0);
+    assert_eq!(aux_eq2.amax.to_bits(), eq2.amax.to_bits());
+    assert_eq!(aux_eq2.rowcnd.to_bits(), eq2.rowcnd.to_bits());
+    assert_eq!(aux_eq2.colcnd.to_bits(), eq2.colcnd.to_bits());
+    assert_eq!(aux_eq2.r[0].to_bits(), eq2.row_scale[0].to_bits());
+    assert_eq!(aux_eq2.r[1].to_bits(), eq2.row_scale[1].to_bits());
+    assert_eq!(aux_eq2.c[0].to_bits(), eq2.col_scale[0].to_bits());
+    assert_eq!(aux_eq2.c[1].to_bits(), eq2.col_scale[1].to_bits());
+
+    let eq3 = dgeequ(2, &[nan_p, nan_p, 1.0, 2.0]).unwrap();
+    assert_eq!(eq3.equed, Equilibration::None);
+    assert_eq!(eq3.row_scale[0].to_bits(), 0);
+    assert_eq!(eq3.amax.to_bits(), 0x4000_0000_0000_0000);
+
+    // 2. `#1411`: `dgbequ` matches `liblapack.a` bits.
+    let mut ab = vec![0.0_f64; 4 * 3];
+    let b_dense1 = [nan_p, 2.0, 0.0, 1.0, 3.0, 1.0, 0.0, 1.5, 4.0];
+    dense_to_band(3, 3, &b_dense1, 1, 1, &mut ab, 4).unwrap();
+    let beq1 = dgbequ(3, 1, 1, &ab, 4).unwrap();
+    assert_eq!(beq1.amax.to_bits(), 0x4010_0000_0000_0000);
+    assert_eq!(beq1.rowcnd.to_bits(), 0x3FE0_0000_0000_0000);
+    assert_eq!(beq1.colcnd.to_bits(), 0x3FD5_5555_5555_5555);
+    assert_eq!(
+        beq1.row_scale
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        [
+            0x3FE0_0000_0000_0000,
+            0x3FD5_5555_5555_5555,
+            0x3FD0_0000_0000_0000
+        ]
+    );
+    assert_eq!(
+        beq1.col_scale
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        [
+            0x4008_0000_0000_0000,
+            0x3FF0_0000_0000_0000,
+            0x3FF0_0000_0000_0000
+        ]
+    );
+
+    let b_dense2 = [1.0, 2.0, 0.0, nan_p, 3.0, 1.0, 0.0, 1.5, 4.0];
+    dense_to_band(3, 3, &b_dense2, 1, 1, &mut ab, 4).unwrap();
+    let beq2 = dgbequ(3, 1, 1, &ab, 4).unwrap();
+    assert_eq!(beq2.colcnd.to_bits(), 0x3FF0_0000_0000_0000);
+    assert_eq!(
+        beq2.col_scale
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        [
+            0x7FD0_0000_0000_0000,
+            0x3FF0_0000_0000_0000,
+            0x3FF0_0000_0000_0000
+        ]
+    );
+
+    // 3. `#1412`: `dgetrs_trans` & `dgetrs_multi` propagate Inf/NaN matching `liblapack.a`.
+    let lu_u1 = [2.0, 1.0, 0.5, 0.0];
+    let ip2 = [0_usize, 1];
+    let mut b_nz = [1.0, 2.0];
+    dgetrs_trans(false, 2, &lu_u1, &ip2, &mut b_nz).unwrap();
+    assert_eq!(
+        b_nz.map(f64::to_bits),
+        [0xFFF0_0000_0000_0000, 0x7FF0_0000_0000_0000]
+    );
+    let mut b_z = [2.0, 1.0];
+    dgetrs_trans(false, 2, &lu_u1, &ip2, &mut b_z).unwrap();
+    assert_eq!(b_z.map(f64::to_bits), [0x3FF0_0000_0000_0000, 0]);
+    let mut b_multi = [1.0, 2.0, 2.0, 1.0];
+    dgetrs_multi(2, 2, &lu_u1, &ip2, &mut b_multi).unwrap();
+    assert_eq!(
+        b_multi.map(f64::to_bits),
+        [
+            0xFFF0_0000_0000_0000,
+            0x3FF0_0000_0000_0000,
+            0x7FF0_0000_0000_0000,
+            0
+        ]
+    );
+    let mut bt_nz = [1.0, 2.0];
+    dgetrs_trans(true, 2, &lu_u1, &ip2, &mut bt_nz).unwrap();
+    assert_eq!(
+        bt_nz.map(f64::to_bits),
+        [0xFFF0_0000_0000_0000, 0x7FF0_0000_0000_0000]
+    );
+    let lu_u0 = [0.0, 1.0, 0.5, 2.0];
+    let mut bt_0 = [0.0, 4.0];
+    dgetrs_trans(true, 2, &lu_u0, &ip2, &mut bt_0).unwrap();
+    assert_eq!(
+        bt_0.map(f64::to_bits),
+        [0xFFF8_0000_0000_0000, 0xFFF8_0000_0000_0000]
+    );
+
+    // 4. `#1412`: `dgbtrs_trans` matches `liblapack.a`.
+    let blu = [2.0, 1.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.25, 4.0];
+    let ip3 = [0_usize, 1, 2];
+    dense_to_band(3, 3, &blu, 1, 1, &mut ab, 4).unwrap();
+    let mut br_nz = [1.0, 2.0, 3.0];
+    dgbtrs_trans(false, 3, 1, 1, &ab, 4, &ip3, &mut br_nz).unwrap();
+    assert_eq!(
+        br_nz.map(f64::to_bits),
+        [
+            0xFFF0_0000_0000_0000,
+            0x7FF0_0000_0000_0000,
+            0x3FE5_0000_0000_0000
+        ]
+    );
+    let mut br_z = [2.0, 1.0, 4.0];
+    dgbtrs_trans(false, 3, 1, 1, &ab, 4, &ip3, &mut br_z).unwrap();
+    assert_eq!(
+        br_z.map(f64::to_bits),
+        [
+            0x7FF0_0000_0000_0000,
+            0xFFF0_0000_0000_0000,
+            0x3FF0_0000_0000_0000
+        ]
+    );
+    let mut btr_nz = [1.0, 2.0, 3.0];
+    dgbtrs_trans(true, 3, 1, 1, &ab, 4, &ip3, &mut btr_nz).unwrap();
+    assert_eq!(
+        btr_nz.map(f64::to_bits),
+        [
+            0xFFF0_0000_0000_0000,
+            0x7FF0_0000_0000_0000,
+            0xFFF0_0000_0000_0000
+        ]
+    );
+    let blu0 = [0.0, 1.0, 0.0, 0.5, 2.0, 1.0, 0.0, 0.25, 4.0];
+    dense_to_band(3, 3, &blu0, 1, 1, &mut ab, 4).unwrap();
+    let mut btr_0 = [0.0, 2.0, 4.0];
+    dgbtrs_trans(true, 3, 1, 1, &ab, 4, &ip3, &mut btr_0).unwrap();
+    assert_eq!(btr_0.map(f64::to_bits), [0xFFF8_0000_0000_0000; 3]);
+
+    // 5. `#1411` + `#1412`: `dgbsvx_banded` computes `pc` with `f_max_mesa`
+    // and divides by zero `pc` without an invented preconditioner error, so
+    // `NaN` entries propagate into `dgbtrf` / `rcond_banded` (`NonFiniteInput`).
+    dense_to_band(3, 3, &b_dense1, 1, 1, &mut ab, 4).unwrap();
+    assert!(matches!(
+        dgbsvx_banded(3, 1, 1, &ab, 4, &[1.0, 2.0, 3.0]),
+        Err(MtxError::NonFiniteInput(_))
+    ));
+
+    let b_all_nan_r0 = [nan_p, nan_p, 0.0, 1.0, 3.0, 1.0, 0.0, 1.5, 4.0];
+    dense_to_band(3, 3, &b_all_nan_r0, 1, 1, &mut ab, 4).unwrap();
+    assert!(matches!(
+        dgbsvx_banded(3, 1, 1, &ab, 4, &[1.0, 2.0, 3.0]),
+        Err(MtxError::NonFiniteInput(_))
+    ));
 }

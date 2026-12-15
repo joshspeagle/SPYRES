@@ -343,9 +343,10 @@ fn dgbtrf_blocked_row_major(
 /// # Errors
 ///
 /// Returns [`MtxError::InvalidParameter`] if dimensions or pivot indices are
-/// invalid, [`MtxError::DimensionMismatch`] on buffer size mismatch, or
-/// [`MtxError::SingularMatrix`] if a diagonal pivot entry is zero. Non-finite
-/// values propagate according to IEEE-754 rules (`dgbtrs`).
+/// invalid, or [`MtxError::DimensionMismatch`] on buffer size mismatch. Zero
+/// diagonal pivots on $U$ and non-finite values propagate via IEEE-754
+/// arithmetic matching LAPACK `DGBTRS` (`dtbsv` skips `b[j] == 0.0` only when
+/// `!trans`, `#1412`).
 #[allow(clippy::too_many_arguments)]
 pub fn dgbtrs_trans(
     trans: bool,
@@ -404,9 +405,6 @@ pub fn dgbtrs_trans(
         // `subsd %xmm2,%xmm0`) (#1491).
         for j in (0..n).rev() {
             let u_jj = ab[diag * n + j];
-            if u_jj == 0.0 {
-                return Err(MtxError::SingularMatrix(j));
-            }
             if b[j] == 0.0 {
                 continue;
             }
@@ -421,8 +419,7 @@ pub fn dgbtrs_trans(
         }
     } else {
         // dgbtrs.f:241-247: DTBSV('Upper', 'Transpose', 'Non-unit', N,
-        // KL+KU, AB, LDAB, B, 1), i.e. dtbsv.f:340-348 with K = KL+KU (the
-        // zero-diagonal error is this crate's, DTBSV divides by it).
+        // KL+KU, AB, LDAB, B, 1) divides by `u_jj` per IEEE-754 (`#1412`).
         let k = kl + ku;
         for j in 0..n {
             let mut temp = b[j];
@@ -431,10 +428,7 @@ pub fn dgbtrs_trans(
                 temp -= ab[(diag + i - j) * n + j] * b[i];
             }
             let u_jj = ab[diag * n + j];
-            if u_jj == 0.0 {
-                return Err(MtxError::SingularMatrix(j));
-            }
-            temp /= u_jj;
+            temp = f_div_mesa(temp, u_jj);
             b[j] = temp;
         }
 
@@ -466,8 +460,7 @@ pub fn dgbtrs_trans(
 /// # Errors
 ///
 /// Returns [`MtxError::InvalidParameter`] or [`MtxError::DimensionMismatch`] on
-/// invalid shapes, or [`MtxError::SingularMatrix`] if a diagonal entry is
-/// zero. Non-finite values propagate according to IEEE-754 rules.
+/// invalid shapes (`#1412`; zero diagonals in `lu` follow IEEE-754 in `dgbtrs`).
 pub fn dgbtrs(
     n: usize,
     kl: usize,
@@ -559,6 +552,12 @@ pub fn rcond_banded(
         }
     }
     crate::dense::hager_rcond_1norm(n, anorm, |trans, v| {
+        // Propagate zero-diagonal singularity for singular LU (`mtx_rcond.dek:60`; #1326).
+        for j in 0..n {
+            if lu_ab[diag * n + j] == 0.0 {
+                return Err(MtxError::SingularMatrix(j));
+            }
+        }
         dgbtrs_trans(trans, n, kl, ku, lu_ab, ldab, ipiv, v)
     })
 }
