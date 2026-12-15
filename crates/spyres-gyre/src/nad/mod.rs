@@ -28,6 +28,7 @@ use crate::fcomplex::Cplx;
 
 pub(super) const N_E: usize = 6;
 
+/// `(r, +0)`: a real operand widened to complex.
 pub(super) fn c(r: f64) -> Cplx {
     Cplx::from_real(r)
 }
