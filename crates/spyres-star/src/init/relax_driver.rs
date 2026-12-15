@@ -409,8 +409,9 @@ pub(crate) fn do_internal_evolve(
     // `s% need_to_setvars = .true.` (`star/private/relax.f90:4060`).
     model.aux.need_to_setvars = true;
 
-    let do_remesh =
-        model.controls.okay_to_remesh && model.controls.mesh_delta_coeff > 0.0;
+    // Upstream `prepare_for_new_step` / `do_mesh` gates remeshing on
+    // `okay_to_remesh` alone (`star/private/evolve.f90:1882, 1970`, #942).
+    let do_remesh = model.controls.okay_to_remesh;
     let op_split_burn = model.controls.op_split_burn;
     let mut termination: Option<String> = None;
     let mut step_error: Option<StarError> = None;

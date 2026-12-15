@@ -519,17 +519,68 @@ fn test_all_mesh_functions_multipliers_hooks_and_deferred_bugs_241_243_250() {
     assert!((eff_coeff - 1.2).abs() < 1.0e-12);
 
     // 5. Custom hooks (`use_other_mesh_functions` & `use_other_mesh_delta_coeff_factor`):
-    //    fail loudly when enabled without a hook, succeed when attached.
+    //    run upstream defaults bit-identically when unhooked (#859) and take
+    //    custom hook values when attached.
+    let base_ginfo = get_gval_info(&model, n_sub).expect("base get_gval_info");
+    let mut m_default = model.clone();
+    m_default.controls.mix_wind.use_other_mesh_functions = true;
+    m_default.controls.mix_wind.use_other_mesh_delta_coeff_factor = true;
+    let n_default =
+        num_mesh_functions(&m_default).expect("default other_mesh_functions");
+    assert_eq!(n_default, n_sub);
+    let default_ginfo = get_gval_info(&m_default, n_default)
+        .expect("default other_mesh_* get_gval_info");
+    assert_eq!(default_ginfo.fcns.names, base_ginfo.fcns.names);
+    assert_eq!(
+        default_ginfo
+            .fcns
+            .vals
+            .iter()
+            .map(|x| x.to_bits())
+            .collect::<Vec<_>>(),
+        base_ginfo
+            .fcns
+            .vals
+            .iter()
+            .map(|x| x.to_bits())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        default_ginfo
+            .delta_gval_max
+            .iter()
+            .map(|x| x.to_bits())
+            .collect::<Vec<_>>(),
+        base_ginfo
+            .delta_gval_max
+            .iter()
+            .map(|x| x.to_bits())
+            .collect::<Vec<_>>()
+    );
+
     let mut m_hook = model.clone();
     m_hook.controls.mix_wind.use_other_mesh_functions = true;
-    assert!(num_mesh_functions(&m_hook).is_err());
+    assert_eq!(num_mesh_functions(&m_hook).expect("default count"), n_sub);
     m_hook.aux.other_mesh_functions =
         Some(OtherMeshFunctionsHandle(Arc::new(MockOtherMeshFcns)));
     let n_with_hook = num_mesh_functions(&m_hook).expect("hook count");
     assert_eq!(n_with_hook, n_sub + 1);
 
     m_hook.controls.mix_wind.use_other_mesh_delta_coeff_factor = true;
-    assert!(get_gval_info(&m_hook, n_with_hook).is_err());
+    let ginfo_no_df_hook = get_gval_info(&m_hook, n_with_hook)
+        .expect("default delta_coeff factor");
+    assert_eq!(
+        ginfo_no_df_hook
+            .delta_gval_max
+            .iter()
+            .map(|x| x.to_bits())
+            .collect::<Vec<_>>(),
+        base_ginfo
+            .delta_gval_max
+            .iter()
+            .map(|x| x.to_bits())
+            .collect::<Vec<_>>()
+    );
     m_hook.aux.other_mesh_delta_coeff_factor = Some(
         OtherMeshDeltaCoeffFactorHandle(Arc::new(MockOtherDeltaFactor)),
     );

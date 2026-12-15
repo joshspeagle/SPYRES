@@ -202,6 +202,8 @@ struct PreCutCarriedState {
     surf_pt: SurfPt,
     ln_peos_surf_ad: StarAdOrder1,
     ln_t_surf_ad: StarAdOrder1,
+    t_surf: f64,
+    p_surf: f64,
     force_tau_factor: f64,
     force_tsurf_factor: f64,
     force_opacity_factor: f64,
@@ -335,6 +337,8 @@ impl PreCutCarriedState {
             surf_pt: model.surf_pt,
             ln_peos_surf_ad: model.ln_peos_surf_ad,
             ln_t_surf_ad: model.ln_t_surf_ad,
+            t_surf: model.t_surf,
+            p_surf: model.p_surf,
             force_tau_factor: sh.force_tau_factor,
             force_tsurf_factor: sh.force_tsurf_factor,
             force_opacity_factor: sh.force_opacity_factor,
@@ -524,6 +528,8 @@ impl PreCutCarriedState {
         new.surf_pt = self.surf_pt;
         new.ln_peos_surf_ad = self.ln_peos_surf_ad;
         new.ln_t_surf_ad = self.ln_t_surf_ad;
+        new.t_surf = self.t_surf;
+        new.p_surf = self.p_surf;
         new.tau_base = self.tau_base;
         new.init_model_number = self.init_model_number;
         new.total_num_solver_iterations = self.total_num_solver_iterations;

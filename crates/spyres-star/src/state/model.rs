@@ -526,6 +526,21 @@ pub struct StarModel {
     /// Diagnostic $\ln T_{\mathrm{surf}}$ with stencil partials, derived from
     /// [`StarModel::surf_pt`] and the cell-1 opacity partials.
     pub ln_t_surf_ad: StarAdOrder1,
+    /// Surface boundary temperature $T_{\mathrm{surf}}$ (`s% T_surf`, K),
+    /// initialized to `0.0` (`star/private/init.f90:698`) and updated at
+    /// `set_Teff_info_for_eqns` (`star/private/hydro_vars.f90:416, 464`) and
+    /// `get_PT_bc_ad` / `PT_eqns_surf` (`star/private/hydro_eqns.f90:855`,
+    /// #1848).
+    #[serde(default)]
+    pub t_surf: f64,
+    /// Surface boundary pressure $P_{\mathrm{surf}}$ (`s% P_surf`,
+    /// $\mathrm{erg\,cm^{-3}}$), initialized to `0.0`
+    /// (`star/private/init.f90:699`) and updated at
+    /// `set_Teff_info_for_eqns` (`star/private/hydro_vars.f90:415, 465`) and
+    /// `get_PT_bc_ad` / `PT_eqns_surf` (`star/private/hydro_eqns.f90:854`,
+    /// #1848).
+    #[serde(default)]
+    pub p_surf: f64,
     /// Auxiliary start-of-step thermodynamic arrays, heating channels,
     /// rotational factors, RTI profiles, and EOS composition partials (`aux`).
     pub aux: HydroAuxState,
@@ -791,6 +806,10 @@ impl StarModel {
             surf_pt: SurfPt::default(),
             ln_peos_surf_ad: StarAdOrder1::ZERO,
             ln_t_surf_ad: StarAdOrder1::ZERO,
+            // `s% T_surf = 0`, `s% P_surf = 0`
+            // (`star/private/init.f90:698-699`).
+            t_surf: 0.0,
+            p_surf: 0.0,
             aux: HydroAuxState::new(nz, species),
             controls_namelist: None,
             rates_run: crate::micro::rates_run::current_rates_run(),

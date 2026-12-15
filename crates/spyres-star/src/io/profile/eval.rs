@@ -508,7 +508,7 @@ pub(crate) fn eval_profile_scalar(
         "temperature" => MesaCellValue::Float(model.t[k]),
         "logT" => MesaCellValue::Float(model.ln_t[k] / LN10),
         "logT_face" => MesaCellValue::Float(if k == 0 {
-            safe_log10(spyres_math::exp(model.ln_t_surf_ad.val))
+            safe_log10(model.t_surf)
         } else {
             (model.dq[k - 1] * model.ln_t[k] + model.dq[k] * model.ln_t[k - 1])
                 / (model.dq[k - 1] + model.dq[k])

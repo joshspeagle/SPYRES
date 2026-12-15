@@ -215,8 +215,9 @@ def test_e2e_5_hook_cannot_choose_termination_code(
 def test_e2e_5_tier5_star_and_binary_suites_execution(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Verify raw `star` and `binary` cases reject unsupported controls under
-    `#147` and cleaned copies execute with test-side extras (`#148`).
+    """Verify strict `star` and `binary` cases execute with test-side extras
+    and cleaned copies without extras still reject missing required hooks
+    (`#148`).
     """
     base = gap_markers.require_mesa_test_inputs_dir()
     if base is None:
@@ -224,42 +225,29 @@ def test_e2e_5_tier5_star_and_binary_suites_execution(
     clean_root = tmp_path / "mesa"
     assert (base / "star" / "test_suite").is_dir()
     star_cases = ("check_redo", "other_physics_hooks", "timing")
-    strict_star_cases = frozenset({"check_redo", "timing"})
     for case_name in star_cases:
         raw_case = base / "star" / "test_suite" / case_name
-        if case_name in strict_star_cases:
-            raw_copy = tmp_path / "strict_star" / case_name
-            shutil.copytree(raw_case, raw_copy)
-            rep = star.run_test_suite_case(
-                raw_copy,
-                skip_optional=True,
-                max_steps_per_stage=2,
-                verify_restart=True,
-                extras=resolve_case_extras("star", raw_case),
-            )
-            assert rep["tier"] == 0
-            assert rep["assertions_passed"] is True
-            assert rep["photo_restart_verified"] is True
-            continue
-        with pytest.raises(
-            ValueError,
-            match=(
-                r"(unsupported|unknown|unrecognized).*control"
-                r"|requires an? (custom )?\w+ hook"
-            ),
-        ):
-            star.run_test_suite_case(
-                raw_case,
-                skip_optional=True,
-                max_steps_per_stage=2,
-                verify_restart=True,
-                extras=resolve_case_extras("star", raw_case),
-            )
-        star.copy_cleaned_case(
-            raw_case,
-            clean_root / "star" / "test_suite" / case_name,
-            suite="star",
+        raw_copy = tmp_path / "strict_star" / case_name
+        shutil.copytree(raw_case, raw_copy)
+        # `other_physics_hooks` enables `use_other_mesh_functions = .true.`
+        # without defining a custom mesh function; under `#859` that executes
+        # MESA `null_other_mesh_fcns`.
+        rep = star.run_test_suite_case(
+            raw_copy,
+            skip_optional=True,
+            max_steps_per_stage=2,
+            verify_restart=True,
+            extras=resolve_case_extras("star", raw_case),
         )
+        assert rep["tier"] == 0
+        assert rep["assertions_passed"] is True
+        assert rep["photo_restart_verified"] is True
+    oph_raw = base / "star" / "test_suite" / "other_physics_hooks"
+    star.copy_cleaned_case(
+        oph_raw,
+        clean_root / "star" / "test_suite" / "other_physics_hooks",
+        suite="star",
+    )
     star_root = clean_root / "star" / "test_suite"
     with pytest.raises(ValueError, match="overshoot_scheme"):
         star.run_test_suite_case(
