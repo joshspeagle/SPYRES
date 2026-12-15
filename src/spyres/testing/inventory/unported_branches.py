@@ -16,10 +16,12 @@ import pathlib
 import re
 import tomllib
 from collections.abc import Sequence
+from typing import Any
 
 from spyres.testing.harness import gap_markers
 from spyres.testing.inventory import (
     port_manifest,
+    routine_gate,
     routine_inventory,
     routine_table,
 )
@@ -58,7 +60,6 @@ CLOSED_ALLOWED_CLASSIFICATIONS = frozenset(
 )
 VALID_MANIFEST_POLICIES = frozenset(
     {
-        "allow_full_with_issue",
         "allow_full",
         "must_mark_partial",
         "not_applicable",
@@ -71,6 +72,7 @@ FULL_SAFE_CLASSIFICATIONS = frozenset(
         "stale_scaffolding",
     }
 )
+EVIDENCE_REQUIRED_CLASSIFICATIONS = FULL_SAFE_CLASSIFICATIONS
 
 _TIER1_CODE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("macro:unimplemented!", re.compile(r"\bunimplemented!\s*\(")),
@@ -322,6 +324,8 @@ class DeclarationEntry:
     manifest_files: tuple[str, ...]
     manifest_policy: str
     notes: str
+    manifest_routines: tuple[str, ...] = ()
+    evidence: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -343,6 +347,7 @@ class MatchedBranch:
     manifest_refs: tuple[ManifestRef, ...]
     is_full_mismatch: bool
     status_reason: str
+    manifest_routines: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1372,10 +1377,10 @@ def _scan_workspace(
     )
 
 
-def _load_manifest_status_index(
+def _load_port_manifest_and_inventory(
     repo_root: pathlib.Path,
-) -> tuple[dict[str, list[ManifestRef]], dict[str, ManifestRef]]:
-    """Build Rust-file and upstream-path ManifestRef lookup indices."""
+) -> tuple[port_manifest.PortManifest | None, dict[str, Any] | None]:
+    """Load optional ``port_manifest`` and ``routine_inventory.json``."""
     manifest_path = (
         repo_root / "benchmarks" / "dashboard" / "port_manifest.toml"
     )
@@ -1387,12 +1392,74 @@ def _load_manifest_status_index(
         / "_metadata.toml"
     )
     if not manifest_path.is_file() and not frag_meta.is_file():
-        return {}, {}
+        return None, None
     manifest = port_manifest.load_port_manifest(manifest_path)
     inv_path = repo_root / routine_inventory.INVENTORY_RELPATH
+    inventory = (
+        routine_inventory.load_inventory(inv_path)
+        if inv_path.is_file()
+        else None
+    )
+    return manifest, inventory
+
+
+def _index_routine_map(
+    manifest: port_manifest.PortManifest,
+) -> tuple[
+    set[tuple[str, str]],
+    dict[str, list[tuple[str, str, tuple[str, ...]]]],
+]:
+    """Index valid ``(upstream_path, routine_key)`` pairs and Rust symbols."""
+    valid_keys: set[tuple[str, str]] = set()
+    by_rust_rm: dict[str, list[tuple[str, str, tuple[str, ...]]]] = {}
+    for mf in manifest.entries:
+        for rk, target in mf.routine_map:
+            valid_keys.add((mf.upstream_path, rk))
+            rfile, sep, rsyms = target.partition("::")
+            if sep and rfile and rsyms:
+                syms = tuple(s for s in rsyms.split("+") if s)
+                by_rust_rm.setdefault(rfile, []).append(
+                    (mf.upstream_path, rk, syms)
+                )
+    return valid_keys, by_rust_rm
+
+
+def _direct_routine_matches(
+    hit_path: str,
+    hit_symbol: str,
+    by_rust_rm: dict[str, list[tuple[str, str, tuple[str, ...]]]],
+) -> tuple[str, ...]:
+    """Return direct ``<upstream_path>::<routine_key>`` matches for a hit."""
+    matched: set[str] = set()
+    for up, rk, syms in by_rust_rm.get(hit_path, ()):
+        if hit_symbol in syms or any(
+            hit_symbol.endswith(f"::{s}") for s in syms
+        ):
+            matched.add(f"{up}::{rk}")
+    return tuple(sorted(matched))
+
+
+def _load_manifest_status_index(
+    repo_root: pathlib.Path,
+    *,
+    unported_routines: set[tuple[str, str]] | None = None,
+    manifest: port_manifest.PortManifest | None = None,
+    inventory: dict[str, Any] | None = None,
+) -> tuple[dict[str, list[ManifestRef]], dict[str, ManifestRef]]:
+    """Build Rust-file and upstream-path ManifestRef lookup indices."""
+    if manifest is None:
+        manifest, loaded_inv = _load_port_manifest_and_inventory(repo_root)
+        if manifest is None:
+            return {}, {}
+        if inventory is None:
+            inventory = loaded_inv
+    elif inventory is None:
+        inv_path = repo_root / routine_inventory.INVENTORY_RELPATH
+        if inv_path.is_file():
+            inventory = routine_inventory.load_inventory(inv_path)
+
     status_by_upstream: dict[str, str] = {}
-    if inv_path.is_file():
-        inventory = routine_inventory.load_inventory(inv_path)
+    if inventory is not None:
         table = routine_table.build_table(
             manifest,
             inventory,
@@ -1401,16 +1468,29 @@ def _load_manifest_status_index(
             gaps=[],
             reach_demoted={},
             case_reached=("missing", {}, 0),
+            unported_routines=unported_routines,
         )
         for row in table["files"]:
             status_by_upstream[str(row["upstream_path"])] = str(row["status"])
     else:
+        fallback_unported = (
+            unported_routines
+            if unported_routines is not None
+            else routine_table.load_unported_branch_routines(repo_root)
+        )
         # Lightweight fallback when routine_inventory.json is absent in test
-        # fixtures: respect optional explicit status or derive from routine_map.
+        # fixtures: respect optional explicit status, live unported routine
+        # demotions, or derive from routine_map.
         for mf in manifest.entries:
             notes_l = mf.notes.lower()
-            if mf.routine_map_partial or (
-                "partial" in notes_l and "0 partial" not in notes_l
+            has_unported = any(
+                (mf.upstream_path, k) in fallback_unported
+                for k, _ in mf.routine_map
+            )
+            if (
+                mf.routine_map_partial
+                or has_unported
+                or ("partial" in notes_l and "0 partial" not in notes_l)
             ):
                 status_by_upstream[mf.upstream_path] = "partial"
             elif mf.routine_map:
@@ -1507,11 +1587,92 @@ def load_declarations(
             )
 
         mfiles_raw = item.get("manifest_files", [])
-        if not isinstance(mfiles_raw, list):
+        if not isinstance(mfiles_raw, list) or not all(
+            isinstance(x, str) for x in mfiles_raw
+        ):
             errors.append(f"{eid}: 'manifest_files' must be a list of strings")
             mfiles: tuple[str, ...] = ()
         else:
             mfiles = tuple(str(x).strip() for x in mfiles_raw if str(x).strip())
+
+        mroutines_raw = item.get("manifest_routines", [])
+        mroutines_list: list[str] = []
+        if not isinstance(mroutines_raw, list) or not all(
+            isinstance(x, str) for x in mroutines_raw
+        ):
+            errors.append(
+                f"{eid}: 'manifest_routines' must be a list of strings"
+            )
+        else:
+            seen_mr: set[str] = set()
+            for raw_mr in mroutines_raw:
+                mr = raw_mr.strip()
+                if not mr:
+                    continue
+                up, sep, rk = mr.partition("::")
+                up_clean = up.strip()
+                rk_clean = rk.strip()
+                if not sep or not up_clean or not rk_clean:
+                    errors.append(
+                        f"{eid}: manifest_routines entry '{mr}' must match "
+                        "'<upstream_path>::<routine_key>'"
+                    )
+                    continue
+                norm = f"{up_clean}::{rk_clean}"
+                if norm not in seen_mr:
+                    seen_mr.add(norm)
+                    mroutines_list.append(norm)
+        mroutines = tuple(mroutines_list)
+
+        evidence = str(item.get("evidence", "")).strip()
+        if classification in EVIDENCE_REQUIRED_CLASSIFICATIONS and not evidence:
+            errors.append(
+                f"{eid}: classification '{classification}' requires non-empty "
+                "'evidence'"
+            )
+
+        if classification in ISSUE_REQUIRED_CLASSIFICATIONS:
+            if mfiles:
+                if (
+                    manifest_policy in VALID_MANIFEST_POLICIES
+                    and manifest_policy != "must_mark_partial"
+                ):
+                    errors.append(
+                        f"{eid}: classification '{classification}' with "
+                        "non-empty manifest_files requires "
+                        "manifest_policy='must_mark_partial'"
+                    )
+                if not mroutines:
+                    errors.append(
+                        f"{eid}: classification '{classification}' with "
+                        "non-empty manifest_files requires non-empty "
+                        "'manifest_routines'"
+                    )
+            elif (
+                manifest_policy in VALID_MANIFEST_POLICIES
+                and manifest_policy != "not_applicable"
+            ):
+                errors.append(
+                    f"{eid}: classification '{classification}' with empty "
+                    "manifest_files requires manifest_policy='not_applicable'"
+                )
+        elif manifest_policy == "allow_full":
+            if classification not in FULL_SAFE_CLASSIFICATIONS:
+                allowed = sorted(FULL_SAFE_CLASSIFICATIONS)
+                errors.append(
+                    f"{eid}: manifest_policy='allow_full' is only valid for "
+                    f"{allowed}"
+                )
+        elif manifest_policy == "not_applicable" and mfiles:
+            errors.append(
+                f"{eid}: manifest_policy='not_applicable' requires empty "
+                "manifest_files"
+            )
+        elif manifest_policy == "must_mark_partial" and not mfiles:
+            errors.append(
+                f"{eid}: manifest_policy='must_mark_partial' requires "
+                "non-empty manifest_files"
+            )
 
         entries.append(
             DeclarationEntry(
@@ -1527,6 +1688,8 @@ def load_declarations(
                 manifest_files=mfiles,
                 manifest_policy=manifest_policy,
                 notes=str(item.get("notes", "")).strip(),
+                manifest_routines=mroutines,
+                evidence=evidence,
             )
         )
     return tuple(entries), tuple(errors)
@@ -1570,16 +1733,22 @@ def _match_declaration(
 def _resolve_manifest_refs(
     hit_path: str,
     decl: DeclarationEntry | None,
+    combined_routines: tuple[str, ...],
     by_rust: dict[str, list[ManifestRef]],
     by_upstream: dict[str, ManifestRef],
 ) -> tuple[ManifestRef, ...]:
     refs: dict[str, ManifestRef] = {}
-    for ref in by_rust.get(hit_path, ()):
-        refs[ref.upstream_path] = ref
+    if decl is None or not decl.manifest_files:
+        for ref in by_rust.get(hit_path, ()):
+            refs[ref.upstream_path] = ref
     if decl is not None:
         for up in decl.manifest_files:
             if up in by_upstream:
                 refs[up] = by_upstream[up]
+    for mr in combined_routines:
+        up, sep, _ = mr.partition("::")
+        if sep and up in by_upstream:
+            refs[up] = by_upstream[up]
     return tuple(refs[k] for k in sorted(refs))
 
 
@@ -1593,7 +1762,45 @@ def analyze_repo(repo_root: pathlib.Path) -> InventoryReport:
         test_hits_excluded,
     ) = _scan_workspace(repo_root)
     declarations, decl_errors_list = load_declarations(repo_root)
-    by_rust, by_upstream = _load_manifest_status_index(repo_root)
+    manifest, inventory = _load_port_manifest_and_inventory(repo_root)
+    if manifest is not None:
+        valid_routine_map_keys, by_rust_rm = _index_routine_map(manifest)
+    else:
+        valid_routine_map_keys = set()
+        by_rust_rm = {}
+
+    active_hits: list[
+        tuple[CodeHit, DeclarationEntry | None, tuple[str, ...]]
+    ] = []
+    live_unported_routines: set[tuple[str, str]] = set()
+    suppressed_tier2_count = 0
+    for hit in code_hits:
+        if hit.tier == "tier2_suppressed":
+            suppressed_tier2_count += 1
+            continue
+        decl = _match_declaration(hit, declarations)
+        direct_matches = _direct_routine_matches(
+            hit.path, hit.symbol, by_rust_rm
+        )
+        if decl is not None:
+            combined = tuple(
+                sorted(set(decl.manifest_routines) | set(direct_matches))
+            )
+            if decl.classification in ISSUE_REQUIRED_CLASSIFICATIONS:
+                for mr in combined:
+                    up, sep, rk = mr.partition("::")
+                    if sep and up and rk:
+                        live_unported_routines.add((up, rk))
+        else:
+            combined = direct_matches
+        active_hits.append((hit, decl, combined))
+
+    by_rust, by_upstream = _load_manifest_status_index(
+        repo_root,
+        unported_routines=live_unported_routines,
+        manifest=manifest,
+        inventory=inventory,
+    )
 
     cited_issues = sorted(
         {d.issue for d in declarations if d.issue is not None}
@@ -1613,6 +1820,9 @@ def analyze_repo(repo_root: pathlib.Path) -> InventoryReport:
         )
 
     decl_errors = list(decl_errors_list)
+    inv_files = (
+        inventory.get("files", {}) if isinstance(inventory, dict) else {}
+    )
     for entry in declarations:
         if entry.issue is not None and snapshot_path.is_file():
             state = issue_states.get(entry.issue)
@@ -1635,19 +1845,40 @@ def analyze_repo(repo_root: pathlib.Path) -> InventoryReport:
                     f"{entry.id}: manifest_files entry '{up}' not found in "
                     "port_manifest"
                 )
+        for mr in entry.manifest_routines:
+            up, sep, rk = mr.partition("::")
+            if not sep or not up or not rk:
+                continue
+            if (
+                valid_routine_map_keys
+                and (up, rk) not in valid_routine_map_keys
+            ):
+                decl_errors.append(
+                    f"{entry.id}: manifest_routines entry '{mr}' not found in "
+                    "port_manifest routine_map"
+                )
+            if inventory is not None:
+                rec = inv_files.get(up)
+                routines = (
+                    rec.get("routines", []) if isinstance(rec, dict) else []
+                )
+                if not routines or not routine_gate.match_routines(
+                    rk, routines
+                ):
+                    decl_errors.append(
+                        f"{entry.id}: manifest_routines entry '{mr}' not found "
+                        "in routine_inventory.json"
+                    )
 
     matched_branches: list[MatchedBranch] = []
     undeclared: list[CodeHit] = []
     full_mismatches: list[MatchedBranch] = []
     used_decl_ids: set[str] = set()
-    suppressed_tier2_count = 0
 
-    for hit in code_hits:
-        if hit.tier == "tier2_suppressed":
-            suppressed_tier2_count += 1
-            continue
-        decl = _match_declaration(hit, declarations)
-        refs = _resolve_manifest_refs(hit.path, decl, by_rust, by_upstream)
+    for hit, decl, combined in active_hits:
+        refs = _resolve_manifest_refs(
+            hit.path, decl, combined, by_rust, by_upstream
+        )
         full_refs = [r for r in refs if r.status == "full"]
 
         if decl is None:
@@ -1668,6 +1899,7 @@ def analyze_repo(repo_root: pathlib.Path) -> InventoryReport:
                 manifest_refs=refs,
                 is_full_mismatch=bool(full_refs),
                 status_reason="undeclared branch",
+                manifest_routines=combined,
             )
             matched_branches.append(mb)
             if full_refs:
@@ -1703,13 +1935,6 @@ def analyze_repo(repo_root: pathlib.Path) -> InventoryReport:
                         f"manifest_policy=allow_full requires safe "
                         f"classification, got '{decl.classification}'"
                     )
-            elif decl.manifest_policy == "allow_full_with_issue":
-                if decl.issue is None or issue_state != "open":
-                    is_full_mismatch = True
-                    reason = (
-                        f"allow_full_with_issue requires open issue "
-                        f"(state={issue_state})"
-                    )
 
         mb = MatchedBranch(
             path=hit.path,
@@ -1727,17 +1952,39 @@ def analyze_repo(repo_root: pathlib.Path) -> InventoryReport:
             manifest_refs=refs,
             is_full_mismatch=is_full_mismatch,
             status_reason=reason,
+            manifest_routines=combined,
         )
         matched_branches.append(mb)
         if is_full_mismatch:
             full_mismatches.append(mb)
 
+    matched_branches.sort(
+        key=lambda mb: (
+            mb.path,
+            mb.symbol,
+            mb.declaration_id,
+            mb.pattern_tag,
+            mb.snippet,
+        )
+    )
+    full_mismatches.sort(
+        key=lambda mb: (
+            mb.path,
+            mb.symbol,
+            mb.declaration_id,
+            mb.pattern_tag,
+            mb.snippet,
+        )
+    )
     stale_declarations = [
         d.id
         for d in declarations
         if d.classification != "resolved" and d.id not in used_decl_ids
     ]
-    stale_comment_hits = [c for c in comment_hits if c.is_stale_comment]
+    stale_comment_hits = sorted(
+        (c for c in comment_hits if c.is_stale_comment),
+        key=lambda ch: (ch.path, ch.symbol, ch.pattern_tag, ch.snippet),
+    )
 
     return InventoryReport(
         scanned_files=scanned_files,
@@ -1835,7 +2082,7 @@ def render_toml(report: InventoryReport) -> str:
     ]
 
     for mb in report.branches:
-        fallback_id = f"undeclared::{mb.path}:{mb.line}"
+        fallback_id = f"undeclared::{mb.path}::{mb.symbol}"
         branch_id = mb.declaration_id or fallback_id
         mismatch_s = "true" if mb.is_full_mismatch else "false"
         issue_str = f"#{mb.issue}" if mb.issue is not None else ""
@@ -1843,13 +2090,13 @@ def render_toml(report: InventoryReport) -> str:
             _toml_quote(f"{r.upstream_path} ({r.status})")
             for r in mb.manifest_refs
         )
+        routine_list = ", ".join(_toml_quote(mr) for mr in mb.manifest_routines)
         lines.extend(
             [
                 "[[branches]]",
                 f"id = {_toml_quote(branch_id)}",
                 f"crate = {_toml_quote(mb.crate)}",
                 f"path = {_toml_quote(mb.path)}",
-                f"line = {mb.line}",
                 f"symbol = {_toml_quote(mb.symbol)}",
                 f"pattern_tag = {_toml_quote(mb.pattern_tag)}",
                 f"classification = {_toml_quote(mb.classification)}",
@@ -1857,6 +2104,7 @@ def render_toml(report: InventoryReport) -> str:
                 f"issue_state = {_toml_quote(mb.issue_state)}",
                 f"manifest_policy = {_toml_quote(mb.manifest_policy)}",
                 f"manifest_refs = [{manifest_list}]",
+                f"manifest_routines = [{routine_list}]",
                 f"is_unwired = {'true' if mb.is_unwired else 'false'}",
                 f"is_full_mismatch = {mismatch_s}",
                 f"status_reason = {_toml_quote(mb.status_reason)}",
@@ -1870,7 +2118,6 @@ def render_toml(report: InventoryReport) -> str:
             [
                 "[[stale_comments]]",
                 f"path = {_toml_quote(ch.path)}",
-                f"line = {ch.line}",
                 f"crate = {_toml_quote(ch.crate)}",
                 f"symbol = {_toml_quote(ch.symbol)}",
                 f"pattern_tag = {_toml_quote(ch.pattern_tag)}",
@@ -1932,7 +2179,7 @@ def render_markdown(report: InventoryReport) -> str:
         "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
     ]
     for mb in report.branches:
-        loc = f"`{mb.path}:{mb.line}`"
+        loc = f"`{mb.path}`"
         issue_txt = (
             f"#{mb.issue} ({mb.issue_state})"
             if mb.issue is not None
@@ -1963,7 +2210,7 @@ def render_markdown(report: InventoryReport) -> str:
                 r.upstream_path for r in mb.manifest_refs if r.status == "full"
             )
             lines.append(
-                f"| `{mb.path}:{mb.line}` | `{_md_escape(mb.symbol)}` | "
+                f"| `{mb.path}` | `{_md_escape(mb.symbol)}` | "
                 f"{_md_escape(mb.status_reason)} | `{_md_escape(refs)}` |"
             )
     else:
@@ -1976,16 +2223,14 @@ def render_markdown(report: InventoryReport) -> str:
     lines.append(f"- **Stale scaffolding code hits:** {len(stale_code)}")
     for mb in stale_code:
         lines.append(
-            f"  - `{mb.path}:{mb.line}` (`{mb.symbol}`): "
-            f"`{_md_escape(mb.snippet)}`"
+            f"  - `{mb.path}` (`{mb.symbol}`): `{_md_escape(mb.snippet)}`"
         )
     lines.append(
         f"- **Advisory stale comment hits:** {len(report.stale_comment_hits)}"
     )
     for ch in report.stale_comment_hits:
         lines.append(
-            f"  - `{ch.path}:{ch.line}` (`{ch.symbol}`): "
-            f"`{_md_escape(ch.snippet)}`"
+            f"  - `{ch.path}` (`{ch.symbol}`): `{_md_escape(ch.snippet)}`"
         )
     lines.append("")
     return "\n".join(lines)

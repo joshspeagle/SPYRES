@@ -9,6 +9,11 @@ import sys
 
 import pytest
 
+from spyres.testing.inventory import (
+    port_manifest,
+    routine_inventory,
+    routine_table,
+)
 from spyres.testing.inventory import unported_branches as ub
 
 pytestmark = pytest.mark.invariant
@@ -64,6 +69,28 @@ def _write_manifest(root: pathlib.Path, files_toml: str) -> None:
         root,
         "benchmarks/dashboard/port_manifest.toml",
         files_toml,
+    )
+
+
+def _write_inventory(
+    root: pathlib.Path,
+    files_map: dict[str, list[list[object]]],
+) -> None:
+    payload = {
+        "files": {
+            up: {
+                "sha256": "0000",
+                "lines": max((int(str(r[4])) for r in rows), default=0),
+                "outside": 0,
+                "routines": rows,
+            }
+            for up, rows in sorted(files_map.items())
+        }
+    }
+    _write_file(
+        root,
+        str(routine_inventory.INVENTORY_RELPATH),
+        json.dumps(payload),
     )
 
 
@@ -240,14 +267,22 @@ def test_tier2_allowlist_accepts_147_and_rejects_physics_abuse(
 def test_tier3_full_manifest_contradiction_and_cli_gate(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Tier 3 --fail-on-full-mismatch blocks contradicting full manifests."""
+    """Tier 3 --fail-on-full-mismatch enforces must_mark_partial demotion."""
     _write_snapshot(tmp_path, {501: "open"})
     _write_file(
         tmp_path,
         "crates/spyres-star/src/hydro/eqns.rs",
         "pub fn step_eqns() -> Result<(), String> {\n"
+        "    helper_gap()\n"
+        "}\n"
+        "fn helper_gap() -> Result<(), String> {\n"
         '    Err(String::from("synthetic branch not ported"))\n'
         "}\n",
+    )
+    _write_file(
+        tmp_path,
+        "crates/spyres-star/src/hydro/riemann_eqns.rs",
+        "pub fn step_riemann() {}\n",
     )
     _write_manifest(
         tmp_path,
@@ -259,14 +294,59 @@ def test_tier3_full_manifest_contradiction_and_cli_gate(
         'spyres_files = ["crates/spyres-star/src/hydro/eqns.rs"]\n'
         'notes = "full"\n'
         "[files.routine_map]\n"
-        '"eval_eqns" = "crates/spyres-star/src/hydro/eqns.rs::step_eqns"\n',
+        '"eval_eqns" = "crates/spyres-star/src/hydro/eqns.rs::step_eqns"\n\n'
+        "[[files]]\n"
+        'upstream_path = "star/private/hydro_riemann.f90"\n'
+        'module = "star"\n'
+        "upstream_lines = 80\n"
+        'upstream_sha256 = "1111"\n'
+        'spyres_files = ["crates/spyres-star/src/hydro/riemann_eqns.rs"]\n'
+        'notes = "full"\n'
+        "[files.routine_map]\n"
+        '"riemann_step" = '
+        '"crates/spyres-star/src/hydro/riemann_eqns.rs::step_riemann"\n',
     )
+    _write_inventory(
+        tmp_path,
+        {
+            "star/private/hydro_eqns.f90": [
+                ["eval_eqns", "subroutine", "", 1, 100],
+            ],
+            "star/private/hydro_riemann.f90": [
+                ["riemann_step", "subroutine", "", 1, 80],
+            ],
+        },
+    )
+
+    # allow_full_with_issue is removed and must be rejected.
     _write_declarations(
         tmp_path,
         "[[entries]]\n"
         'id = "star::hydro::step_eqns_gap"\n'
         'crate = "spyres-star"\n'
-        'symbol = "step_eqns"\n'
+        'symbol = "helper_gap"\n'
+        'literal_fragment = "synthetic branch not ported"\n'
+        'file_hint = "crates/spyres-star/src/hydro/eqns.rs"\n'
+        'classification = "unported_branch"\n'
+        'issue = "#501"\n'
+        'manifest_files = ["star/private/hydro_eqns.f90"]\n'
+        'manifest_policy = "allow_full_with_issue"\n'
+        'manifest_routines = ["star/private/hydro_eqns.f90::eval_eqns"]\n',
+    )
+    legacy_errs = ub.gate_errors(ub.analyze_repo(tmp_path))
+    assert any("allow_full_with_issue" in e for e in legacy_errs)
+    assert (
+        render_unported_branches.main(["--repo-root", str(tmp_path), "--check"])
+        == 1
+    )
+
+    # Non-empty manifest_files requires non-empty manifest_routines.
+    _write_declarations(
+        tmp_path,
+        "[[entries]]\n"
+        'id = "star::hydro::step_eqns_gap"\n'
+        'crate = "spyres-star"\n'
+        'symbol = "helper_gap"\n'
         'literal_fragment = "synthetic branch not ported"\n'
         'file_hint = "crates/spyres-star/src/hydro/eqns.rs"\n'
         'classification = "unported_branch"\n'
@@ -274,16 +354,36 @@ def test_tier3_full_manifest_contradiction_and_cli_gate(
         'manifest_files = ["star/private/hydro_eqns.f90"]\n'
         'manifest_policy = "must_mark_partial"\n',
     )
+    empty_mr_errs = ub.gate_errors(ub.analyze_repo(tmp_path))
+    assert any("manifest_routines" in e for e in empty_mr_errs)
+
+    # If manifest_routines omits a full file in manifest_files,
+    # --fail-on-full-mismatch catches the remaining full manifest entry.
+    _write_declarations(
+        tmp_path,
+        "[[entries]]\n"
+        'id = "star::hydro::step_eqns_gap"\n'
+        'crate = "spyres-star"\n'
+        'symbol = "helper_gap"\n'
+        'literal_fragment = "synthetic branch not ported"\n'
+        'file_hint = "crates/spyres-star/src/hydro/eqns.rs"\n'
+        'classification = "unported_branch"\n'
+        'issue = "#501"\n'
+        "manifest_files = ["
+        '"star/private/hydro_eqns.f90", '
+        '"star/private/hydro_riemann.f90"]\n'
+        'manifest_policy = "must_mark_partial"\n'
+        "manifest_routines = ["
+        '"star/private/hydro_riemann.f90::riemann_step"]\n',
+    )
     assert (
         render_unported_branches.main(["--repo-root", str(tmp_path), "--write"])
         == 0
     )
-    # Without --fail-on-full-mismatch, check passes cleanly.
     assert (
         render_unported_branches.main(["--repo-root", str(tmp_path), "--check"])
         == 0
     )
-    # With --fail-on-full-mismatch, full manifest contradiction fails CI.
     assert (
         render_unported_branches.main(
             [
@@ -296,19 +396,20 @@ def test_tier3_full_manifest_contradiction_and_cli_gate(
         == 1
     )
 
-    # Switching to allow_full_with_issue with open #501 passes full check.
+    # Demoting hydro_eqns.f90::eval_eqns turns it partial and passes full check.
     _write_declarations(
         tmp_path,
         "[[entries]]\n"
         'id = "star::hydro::step_eqns_gap"\n'
         'crate = "spyres-star"\n'
-        'symbol = "step_eqns"\n'
+        'symbol = "helper_gap"\n'
         'literal_fragment = "synthetic branch not ported"\n'
         'file_hint = "crates/spyres-star/src/hydro/eqns.rs"\n'
         'classification = "unported_branch"\n'
         'issue = "#501"\n'
         'manifest_files = ["star/private/hydro_eqns.f90"]\n'
-        'manifest_policy = "allow_full_with_issue"\n',
+        'manifest_policy = "must_mark_partial"\n'
+        'manifest_routines = ["star/private/hydro_eqns.f90::eval_eqns"]\n',
     )
     assert (
         render_unported_branches.main(["--repo-root", str(tmp_path), "--write"])
@@ -324,6 +425,32 @@ def test_tier3_full_manifest_contradiction_and_cli_gate(
             ]
         )
         == 0
+    )
+
+    # not_applicable fails when the hit file maps to a full manifest entry.
+    _write_declarations(
+        tmp_path,
+        "[[entries]]\n"
+        'id = "star::hydro::step_eqns_gap"\n'
+        'crate = "spyres-star"\n'
+        'symbol = "helper_gap"\n'
+        'literal_fragment = "synthetic branch not ported"\n'
+        'file_hint = "crates/spyres-star/src/hydro/eqns.rs"\n'
+        'classification = "unported_branch"\n'
+        'issue = "#501"\n'
+        "manifest_files = []\n"
+        'manifest_policy = "not_applicable"\n',
+    )
+    assert (
+        render_unported_branches.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--check",
+                "--fail-on-full-mismatch",
+            ]
+        )
+        == 1
     )
 
 
@@ -352,7 +479,7 @@ def test_closed_and_missing_issue_rejection(tmp_path: pathlib.Path) -> None:
     assert len(closed_report.snapshot_errors) == 1
     assert "closed" in closed_report.snapshot_errors[0]
 
-    # upstream_faithful permits closed issue reference.
+    # upstream_faithful permits closed issue reference (with evidence).
     _write_declarations(
         tmp_path,
         "[[entries]]\n"
@@ -362,7 +489,8 @@ def test_closed_and_missing_issue_rejection(tmp_path: pathlib.Path) -> None:
         'literal_fragment = "branch a not ported"\n'
         'classification = "upstream_faithful"\n'
         'issue = "#502"\n'
-        'manifest_policy = "allow_full"\n',
+        'manifest_policy = "allow_full"\n'
+        'evidence = "MESA 26.4.1 star/private/hydro_eqns.f90:82-83."\n',
     )
     faithful_report = ub.analyze_repo(tmp_path)
     assert faithful_report.snapshot_errors == ()
@@ -422,6 +550,241 @@ def test_stale_declaration_and_resolved_still_hitting_rejected(
     assert report.stale_declarations == ("star::hydro::gone_branch",)
     assert any("resolved" in e for e in report.declaration_errors)
     assert len(ub.gate_errors(report)) >= 2
+
+
+def test_empty_evidence_and_invalid_manifest_routines_rejected(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Missing evidence and invalid manifest_routines fail checks."""
+    _write_snapshot(tmp_path, {504: "open"})
+    _write_file(
+        tmp_path,
+        "crates/spyres-star/src/hydro/eqns.rs",
+        "pub fn branch_c() -> Result<(), String> {\n"
+        '    Err(String::from("branch c not ported"))\n'
+        "}\n",
+    )
+    _write_manifest(
+        tmp_path,
+        "[[files]]\n"
+        'upstream_path = "star/private/hydro_eqns.f90"\n'
+        'module = "star"\n'
+        "upstream_lines = 40\n"
+        'upstream_sha256 = "0000"\n'
+        'spyres_files = ["crates/spyres-star/src/hydro/eqns.rs"]\n'
+        'notes = "full"\n'
+        "[files.routine_map]\n"
+        '"eval_eqns" = "crates/spyres-star/src/hydro/eqns.rs::branch_c"\n',
+    )
+    _write_inventory(
+        tmp_path,
+        {
+            "star/private/hydro_eqns.f90": [
+                ["eval_eqns", "subroutine", "", 1, 40],
+            ],
+        },
+    )
+
+    for cls in ("api_subset", "stale_scaffolding", "upstream_faithful"):
+        _write_declarations(
+            tmp_path,
+            "[[entries]]\n"
+            'id = "star::hydro::branch_c"\n'
+            'crate = "spyres-star"\n'
+            'symbol = "branch_c"\n'
+            'literal_fragment = "branch c not ported"\n'
+            f'classification = "{cls}"\n'
+            'manifest_policy = "allow_full"\n'
+            'evidence = "   "\n',
+        )
+        _, decl_errs = ub.load_declarations(tmp_path)
+        assert any("'evidence'" in e for e in decl_errs), cls
+
+    _write_declarations(
+        tmp_path,
+        "[[entries]]\n"
+        'id = "star::hydro::branch_c"\n'
+        'crate = "spyres-star"\n'
+        'symbol = "branch_c"\n'
+        'literal_fragment = "branch c not ported"\n'
+        'classification = "unported_branch"\n'
+        'issue = "#504"\n'
+        'manifest_files = ["star/private/hydro_eqns.f90"]\n'
+        'manifest_policy = "must_mark_partial"\n'
+        "manifest_routines = ["
+        '"star/private/hydro_eqns.f90::nonexistent_routine"]\n',
+    )
+    report = ub.analyze_repo(tmp_path)
+    assert any(
+        "not found in port_manifest routine_map" in e
+        for e in report.declaration_errors
+    )
+    assert any(
+        "not found in routine_inventory.json" in e
+        for e in report.declaration_errors
+    )
+
+
+def test_routine_table_demotes_unported_branch_routines(
+    tmp_path: pathlib.Path,
+) -> None:
+    """routine_table.build_table demotes refusing routines via tomllib."""
+    assert routine_table.load_unported_branch_routines(tmp_path) == set()
+
+    _write_file(
+        tmp_path,
+        "crates/spyres-star/src/hydro/eqns.rs",
+        "pub fn outer() {}\npub fn inner() {}\n",
+    )
+    _write_file(
+        tmp_path,
+        "crates/spyres-star/src/hydro/riemann_eqns.rs",
+        "pub fn ok_fn() {}\n",
+    )
+    _write_manifest(
+        tmp_path,
+        "[[files]]\n"
+        'upstream_path = "star/private/hydro_eqns.f90"\n'
+        'module = "star"\n'
+        "upstream_lines = 100\n"
+        'upstream_sha256 = "0000"\n'
+        'spyres_files = ["crates/spyres-star/src/hydro/eqns.rs"]\n'
+        "[files.routine_map]\n"
+        '"outer" = "crates/spyres-star/src/hydro/eqns.rs::outer"\n'
+        '"outer::inner" = "crates/spyres-star/src/hydro/eqns.rs::inner"\n\n'
+        "[[files]]\n"
+        'upstream_path = "star/private/hydro_riemann.f90"\n'
+        'module = "star"\n'
+        "upstream_lines = 50\n"
+        'upstream_sha256 = "1111"\n'
+        'spyres_files = ["crates/spyres-star/src/hydro/riemann_eqns.rs"]\n'
+        "[files.routine_map]\n"
+        '"riemann_ok" = '
+        '"crates/spyres-star/src/hydro/riemann_eqns.rs::ok_fn"\n',
+    )
+    _write_inventory(
+        tmp_path,
+        {
+            "star/private/hydro_eqns.f90": [
+                ["outer", "subroutine", "", 1, 100],
+                ["inner", "subroutine", "outer", 20, 60],
+            ],
+            "star/private/hydro_riemann.f90": [
+                ["riemann_ok", "subroutine", "", 1, 50],
+            ],
+        },
+    )
+    manifest = port_manifest.load_port_manifest(
+        tmp_path / "benchmarks/dashboard/port_manifest.toml"
+    )
+    inv = routine_inventory.load_inventory(
+        tmp_path / routine_inventory.INVENTORY_RELPATH
+    )
+    before_tbl = routine_table.build_table(
+        manifest,
+        inv,
+        tmp_path,
+        oracle_ids=(set(), set()),
+        gaps=[],
+        reach_demoted={},
+        case_reached=("missing", {}, 0),
+    )
+    before_statuses = {
+        str(row["upstream_path"]): str(row["status"])
+        for row in before_tbl["files"]
+    }
+    assert before_statuses["star/private/hydro_eqns.f90"] == "full"
+    assert before_statuses["star/private/hydro_riemann.f90"] == "full"
+
+    _write_file(
+        tmp_path,
+        "benchmarks/dashboard/unported_branches.toml",
+        "[[branches]]\n"
+        'id = "star::hydro::inner_gap"\n'
+        'classification = "unported_branch"\n'
+        'manifest_routines = ["star/private/hydro_eqns.f90::outer::inner"]\n\n'
+        "[[branches]]\n"
+        'id = "star::hydro::riemann_ok"\n'
+        'classification = "upstream_faithful"\n'
+        'manifest_routines = ["star/private/hydro_riemann.f90::riemann_ok"]\n',
+    )
+
+    loaded = routine_table.load_unported_branch_routines(tmp_path)
+    assert loaded == {("star/private/hydro_eqns.f90", "outer::inner")}
+
+    table = routine_table.build_table(
+        manifest,
+        inv,
+        tmp_path,
+        oracle_ids=(set(), set()),
+        gaps=[],
+        reach_demoted={},
+        case_reached=("missing", {}, 0),
+    )
+    statuses = {
+        str(row["upstream_path"]): str(row["status"]) for row in table["files"]
+    }
+    assert statuses["star/private/hydro_eqns.f90"] == "partial"
+    assert statuses["star/private/hydro_riemann.f90"] == "full"
+
+
+def test_line_shift_invariance_preserves_rendered_outputs(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Line shifts keep TOML/Markdown byte-identical while gate keeps lines."""
+    _write_snapshot(tmp_path, {505: "open"})
+    _write_manifest(
+        tmp_path,
+        "[[files]]\n"
+        'upstream_path = "star/private/hydro_eqns.f90"\n'
+        'module = "star"\n'
+        "upstream_lines = 40\n"
+        'upstream_sha256 = "0000"\n'
+        'spyres_files = ["crates/spyres-star/src/hydro/eqns.rs"]\n'
+        "[files.routine_map]\n"
+        '"eval_eqns" = "crates/spyres-star/src/hydro/eqns.rs::step_eqns"\n',
+    )
+    _write_declarations(
+        tmp_path,
+        "[[entries]]\n"
+        'id = "star::hydro::branch_alpha"\n'
+        'crate = "spyres-star"\n'
+        'symbol = "helper_alpha"\n'
+        'literal_fragment = "alpha not ported"\n'
+        'classification = "unported_branch"\n'
+        'issue = "#505"\n'
+        'manifest_files = ["star/private/hydro_eqns.f90"]\n'
+        'manifest_policy = "must_mark_partial"\n'
+        'manifest_routines = ["star/private/hydro_eqns.f90::eval_eqns"]\n',
+    )
+    body = (
+        "/// Advisory stale not ported comment.\n"
+        "pub fn helper_alpha() -> Result<(), String> {\n"
+        '    Err(String::from("alpha not ported"))\n'
+        "}\n"
+        "pub fn helper_undeclared() -> Result<(), String> {\n"
+        '    Err(String::from("undeclared branch not ported"))\n'
+        "}\n"
+    )
+    _write_file(tmp_path, "crates/spyres-star/src/hydro/eqns.rs", body)
+    before = ub.analyze_repo(tmp_path)
+    toml_before = ub.render_toml(before)
+    md_before = ub.render_markdown(before)
+    errs_before = ub.gate_errors(before, fail_on_full_mismatch=True)
+    assert "eqns.rs:6" in "\n".join(errs_before)
+
+    _write_file(
+        tmp_path,
+        "crates/spyres-star/src/hydro/eqns.rs",
+        "\n" * 15 + body,
+    )
+    after = ub.analyze_repo(tmp_path)
+    assert ub.render_toml(after) == toml_before
+    assert ub.render_markdown(after) == md_before
+    assert "line =" not in toml_before
+    assert "eqns.rs:" not in md_before
+    errs_after = ub.gate_errors(after, fail_on_full_mismatch=True)
+    assert "eqns.rs:21" in "\n".join(errs_after)
 
 
 def test_real_repo_unported_branches_gate() -> None:

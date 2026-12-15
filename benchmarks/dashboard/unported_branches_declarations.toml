@@ -19,7 +19,8 @@ classification = "unported_branch"
 issue = "#286"
 upstream_ref = "star/private/kap_support.f90"
 manifest_files = ["star/private/kap_support.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = ["star/private/kap_support.f90::get_kap"]
 notes = "A01: shared OP mono error prefix constant (#286)."
 
 [[entries]]
@@ -32,7 +33,11 @@ classification = "unported_branch"
 issue = "#286"
 upstream_ref = "star/private/pulse_fgong.f90"
 manifest_files = ["star/private/kap_support.f90", "star/private/pulse_fgong.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "star/private/kap_support.f90::get_kap",
+  "star/private/pulse_fgong.f90::get_fgong_data",
+]
 notes = "A01: fgong surface kap k=0 path still rejects beta > 0 (#286)."
 
 [[entries]]
@@ -45,7 +50,8 @@ classification = "unported_branch"
 issue = "#1781"
 upstream_ref = "star/private/profile_getval.f90"
 manifest_files = ["star/private/profile_getval.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = ["star/private/profile_getval.f90::getval_for_profile"]
 notes = "A02: profile column psi_roche when tidal_deformation is active."
 
 [[entries]]
@@ -58,7 +64,11 @@ classification = "unported_branch"
 issue = "#1782"
 upstream_ref = "star/private/profile_getval.f90"
 manifest_files = ["star/private/profile_getval.f90", "star/private/solver_support.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "star/private/profile_getval.f90::getval_for_profile",
+  "star/private/solver_support.f90::sizequ",
+]
 notes = "A03: profile column max_abs_xa_corr pending wiring to aux storage."
 
 [[entries]]
@@ -71,7 +81,11 @@ classification = "unported_branch"
 issue = "#1783"
 upstream_ref = "star/private/profile_getval.f90"
 manifest_files = ["star/private/profile_getval.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "star/private/profile_getval.f90::get_profile_val",
+  "star/private/profile_getval.f90::getval_for_profile",
+]
 notes = "A04: profile column extra_diffusion_factor for active species."
 
 [[entries]]
@@ -84,7 +98,11 @@ classification = "unported_branch"
 issue = "#1784"
 upstream_ref = "star/job/run_star_support.f90"
 manifest_files = ["star/job/run_star_support.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "star/job/run_star_support.f90::before_evolve_loop",
+  "star/job/run_star_support.f90::do_before_evolve_loop",
+]
 notes = "A05: RSP load_saved_photo non-restart path."
 
 [[entries]]
@@ -97,7 +115,12 @@ classification = "unported_branch"
 issue = "#1785"
 upstream_ref = "star/private/relax.f90"
 manifest_files = ["star/private/relax.f90", "star/private/evolve.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "star/private/relax.f90::do_internal_evolve",
+  "star/private/evolve.f90::do_evolve_step_part1",
+  "star/private/evolve.f90::do_evolve_step_part2",
+]
 notes = "A06: relax driver rejects RSP_flag."
 
 [[entries]]
@@ -110,7 +133,14 @@ classification = "unported_branch"
 issue = "#1786"
 upstream_ref = "star/private/evolve.f90"
 manifest_files = ["star/private/evolve.f90", "star/public/star_lib.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "star/private/evolve.f90::do_evolve_step_part1",
+  "star/private/evolve.f90::do_step_part1",
+  "star/private/evolve.f90::prepare_for_new_step",
+  "star/private/evolve.f90::prepare_for_new_try",
+  "star/public/star_lib.f90::star_evolve_step_part1",
+]
 notes = "A07: binary-coupled star_evolve_step_part1 refuses rsp_flag."
 
 [[entries]]
@@ -123,7 +153,8 @@ classification = "unported_branch"
 issue = "#1704"
 upstream_ref = "star/job/run_star_support.f90"
 manifest_files = ["star/job/run_star_support.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = ["star/job/run_star_support.f90::do_before_evolve_loop"]
 notes = "A08: MESA_FPE_CHECKS_ON=1 fill_arrays_with_NaNs (#1704)."
 
 [[entries]]
@@ -136,7 +167,11 @@ classification = "unported_branch"
 issue = "#896"
 upstream_ref = "star/private/net.f90"
 manifest_files = ["star/private/net.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "star/private/net.f90::net_tables",
+  "star/private/net.f90::set_net",
+]
 notes = "A09: local rate_list.txt omitting op_code == 1 built-in tables (#896)."
 
 [[entries]]
@@ -149,7 +184,11 @@ classification = "unported_branch"
 issue = "#897"
 upstream_ref = "star/private/net.f90"
 manifest_files = ["star/private/net.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "star/private/net.f90::net_tables",
+  "star/private/net.f90::set_net",
+]
 notes = "A10: local weak_rate_list.txt omitting r_be7_wk_li7 (#897)."
 
 [[entries]]
@@ -162,7 +201,8 @@ classification = "unported_branch"
 issue = "#1796"
 upstream_ref = "star/private/history.f90"
 manifest_files = ["star/private/history.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = ["star/private/history.f90::get1_hist_value"]
 notes = "A11: pgstar stored history row lookup in get1_hist_value (#1796)."
 
 [[entries]]
@@ -175,7 +215,11 @@ classification = "unported_branch"
 issue = "#1787"
 upstream_ref = "star/job/run_star_support.f90"
 manifest_files = ["star/job/run_star.f90", "star/job/run_star_support.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "star/job/run_star.f90::do_run_star",
+  "star/job/run_star_support.f90::run1_star",
+]
 notes = "A12: multi_stars stage photo restart not supported."
 
 [[entries]]
@@ -188,7 +232,8 @@ classification = "unported_branch"
 issue = "#1788"
 upstream_ref = "binary/private/run_binary_support.f90"
 manifest_files = ["binary/private/run_binary_support.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = ["binary/private/run_binary_support.f90::do_run1_binary"]
 notes = "A13: struct_burn_mix redo propagation in binary step."
 
 [[entries]]
@@ -201,7 +246,11 @@ classification = "unported_branch"
 issue = "#1789"
 upstream_ref = "binary/private/binary_photos.f90"
 manifest_files = ["binary/private/binary_photos.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "binary/private/binary_photos.f90::binary_load_photo",
+  "binary/private/binary_photos.f90::binary_photo_read",
+]
 notes = "A14: binary photo records written by other_binary_photo_write."
 
 [[entries]]
@@ -214,7 +263,8 @@ classification = "unported_branch"
 issue = "#1790"
 upstream_ref = "rates/public/rates_lib.f90"
 manifest_files = ["rates/public/rates_lib.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = ["rates/public/rates_lib.f90::eval_weak_reaction_info"]
 notes = "A15: single-pair eval_weak_reaction_info rejects do_ecapture=true."
 
 [[entries]]
@@ -227,7 +277,8 @@ classification = "declared_unsupported"
 issue = "#1791"
 upstream_ref = "adipls/adipack.c/adipls/adipls.c.d.f"
 manifest_files = ["adipls/adipack.c/adipls/adipls.c.d.f"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
 notes = "A16: standalone stdin obsrot_file read for irotkr = 11/21."
 
 [[entries]]
@@ -240,7 +291,11 @@ classification = "declared_unsupported"
 issue = "#1791"
 upstream_ref = "adipls/adipack.c/adipls/adipls.c.d.f"
 manifest_files = ["adipls/adipack.c/adipls/adipls.c.d.f"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+  "adipls/adipack.c/adipls/main.c.d.f::runadi",
+]
 notes = "A17: standalone program rejects |itrsig| >= 2 (library with_trial_stream works)."
 
 [[entries]]
@@ -253,7 +308,8 @@ classification = "declared_unsupported"
 issue = "#1791"
 upstream_ref = "adipls/adipack.c/adipls/adipls.c.d.f"
 manifest_files = ["adipls/adipack.c/adipls/adipls.c.d.f"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
 notes = "A18: one parameter set per standalone ADIPLS run."
 
 [[entries]]
@@ -266,7 +322,8 @@ classification = "declared_unsupported"
 issue = "#1791"
 upstream_ref = "adipls/adipack.c/adipls/rdfrqr.d.f"
 manifest_files = ["adipls/adipack.c/adipls/rdfrqr.d.f"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = ["adipls/adipack.c/adipls/rdfrqr.d.f::rdfrqr"]
 notes = "A19: list-directed slashes, repeat counts, and null values rejected."
 
 [[entries]]
@@ -279,7 +336,13 @@ classification = "unported_branch"
 issue = "#1794"
 upstream_ref = "gyre/gyre/src/diff/colloc_diff_m.fypp"
 manifest_files = ["gyre/gyre/src/diff/colloc_diff_m.fypp"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "gyre/gyre/src/diff/colloc_diff_m.fypp::build_${S}$_",
+  "gyre/gyre/src/diff/colloc_diff_m.fypp::build_GL4_${S}$_",
+  "gyre/gyre/src/diff/colloc_diff_m.fypp::build_GL6_${S}$_",
+  "gyre/gyre/src/diff/colloc_diff_m.fypp::build_irk_${S}$_",
+]
 notes = "A20: blocked ZGETRF path for min(m, n) > 64 (#1794)."
 
 [[entries]]
@@ -293,7 +356,8 @@ classification = "unported_branch"
 issue = "#1794"
 upstream_ref = "gyre/gyre/src/diff/colloc_diff_m.fypp"
 manifest_files = ["gyre/gyre/src/diff/colloc_diff_m.fypp"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = ["gyre/gyre/src/diff/colloc_diff_m.fypp::build_${S}$_"]
 notes = "A21: MATMUL blocked library summation path beyond inline threshold (#1794)."
 
 [[entries]]
@@ -306,7 +370,8 @@ classification = "unported_branch"
 issue = "#1794"
 upstream_ref = "gyre/gyre/src/diff/colloc_diff_m.fypp"
 manifest_files = ["gyre/gyre/src/diff/colloc_diff_m.fypp"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = ["gyre/gyre/src/diff/colloc_diff_m.fypp::build_${S}$_"]
 notes = "A21: Display formatting for GyreNumError::MatmulLibraryPath (#1794)."
 
 [[entries]]
@@ -332,7 +397,8 @@ classification = "stale_scaffolding"
 issue = "#286"
 upstream_ref = "star/private/diffusion_procs.f90"
 manifest_files = ["star/private/kap_support.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "allow_full"
+evidence = "0 production callers in crates/: only caller of crates/spyres-star/src/micro/op_mono.rs:1019 calc_g_rad_not_ported is inline unit test crates/spyres-star/src/unit_tests/inline/micro_op_mono.rs:319; production diffusion dispatch calls calc_g_rad_hu (crates/spyres-star/src/diffusion/procs.rs:1460,1525) and calc_g_rad_mombarg (crates/spyres-star/src/diffusion/unwired.rs:792)."
 notes = "A23: dead helper signature replaced by diffusion/procs (#286)."
 
 [[entries]]
@@ -345,7 +411,8 @@ classification = "stale_scaffolding"
 issue = "#286"
 upstream_ref = "star/private/diffusion_procs.f90"
 manifest_files = ["star/private/kap_support.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "allow_full"
+evidence = "0 production callers in crates/: body of crates/spyres-star/src/micro/op_mono.rs:1019 calc_g_rad_not_ported is invoked only by inline unit test crates/spyres-star/src/unit_tests/inline/micro_op_mono.rs:319; production diffusion dispatch uses calc_g_rad_hu and calc_g_rad_mombarg."
 notes = "A23: dead helper body returning OP_MONO_NOT_PORTED (#286)."
 
 [[entries]]
@@ -358,7 +425,8 @@ classification = "unported_branch"
 issue = "#286"
 upstream_ref = "star/private/atm_support.f90"
 manifest_files = ["star/private/atm_support.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = ["star/private/atm_support.f90::get_atm_PT_legacy_grey_and_kap"]
 notes = "A24: legacy unwired atmosphere routine still rejects other_kap_get (#286)."
 
 [[entries]]
@@ -371,7 +439,11 @@ classification = "unported_branch"
 issue = "#286"
 upstream_ref = "star/private/tdc_hydro_support.f90"
 manifest_files = ["star/private/tdc_hydro_support.f90"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations",
+  "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::get_PT_surf2",
+]
 notes = "A25: unwired TDC hydro cell0 opacity check (#286)."
 
 # ---------------------------------------------------------------------------
@@ -388,7 +460,8 @@ classification = "deferred_scope"
 issue = "#1693"
 upstream_ref = "adipls/adipack.c/adiajobs/sr/srdist.c.d.f"
 manifest_files = ["adipls/adipack.c/adiajobs/sr/srdist.c.d.f"]
-manifest_policy = "allow_full_with_issue"
+manifest_policy = "must_mark_partial"
+manifest_routines = ["adipls/adipack.c/adiajobs/sr/srdist.c.d.f::srdist"]
 notes = "c1: MESA 26.4.1 links redistrb without blstio, making i_inout=1 unreachable (#1693)."
 
 # ---------------------------------------------------------------------------
@@ -405,6 +478,7 @@ classification = "api_subset"
 upstream_ref = "adipls/adipack.c/adipls/adipls.c.d.f"
 manifest_files = ["adipls/adipack.c/adipls/adipls.c.d.f"]
 manifest_policy = "allow_full"
+evidence = "MESA 26.4.1 adipls/adipack.c/adipls/adipls.c.d.f:1835-1842 reads trial frequencies from unit itrds; SPYRES separates stream registration onto AdiplsSolver::with_trial_stream and returns UnsupportedControl when invoked without a registered stream."
 notes = "c2: directs caller to configure trial stream via with_trial_stream."
 
 [[entries]]
@@ -417,6 +491,7 @@ classification = "api_subset"
 upstream_ref = "adipls/adipack.c/adiajobs/sr/srdist.c.d.f"
 manifest_files = ["adipls/adipack.c/adiajobs/sr/srdist.c.d.f"]
 manifest_policy = "allow_full"
+evidence = "MESA 26.4.1 adipls/adipack.c/adiajobs/sr/srdist.c.d.f:82-87 reconnects unit istdpr to ttt.redistrb.out when i_paramset == 1 and istdpr /= istdpr_def (6) > 0; srdist_parameter_call_records is a convenience subset while srdist_parameter_call_with_units handles unit reconnection."
 notes = "c2: convenience wrapper redirects unit reassignment to _with_units API."
 
 [[entries]]
@@ -430,6 +505,7 @@ classification = "api_subset"
 upstream_ref = "gyre"
 manifest_files = []
 manifest_policy = "not_applicable"
+evidence = "MESA 26.4.1 bundled GYRE 8.1 (.fypp sources under gyre/gyre/src/) only uses constant integer powers x**n in -3..=8 (documented in benchmarks/fortran_mesa/gyre_g1_vectors/README.md); powi_const enforces gfortran powi_as_mults equivalence for -3..=8 while powi_var covers general runtime exponents."
 notes = "c2: constant powi multiplication chain verified for all reached exponents -3..=8."
 
 [[entries]]
@@ -442,6 +518,7 @@ classification = "api_subset"
 upstream_ref = "star/private/pulse.f90"
 manifest_files = ["star/private/pulse.f90"]
 manifest_policy = "allow_full"
+evidence = "MESA 26.4.1 star/private/pulse.f90:150-183 dispatches text formats and binary 'gsm' (write_gsm_data at lines 170-171); export_pulse_data handles all formats while export_pulse_data_text is a String-returning subset redirecting binary formats to export_pulse_data."
 notes = "c2: text wrapper redirects binary GSM format to export_pulse_data."
 
 [[entries]]
@@ -454,6 +531,7 @@ classification = "api_subset"
 upstream_ref = "star/private/pulse_gyre.f90"
 manifest_files = ["star/private/pulse_gyre.f90"]
 manifest_policy = "allow_full"
+evidence = "PulseWriteError::Unsupported serves API-subset text wrapper export_pulse_data_text (crates/spyres-star/src/pulse/pulse.rs:490,504; cf. MESA 26.4.1 star/private/pulse.f90:161-179 and star/private/pulse_gyre.f90:419-474) when callers pass binary or unknown formats."
 notes = "c2: error enum variant for unsupported pulse text format wrappers."
 
 [[entries]]
@@ -466,6 +544,7 @@ classification = "api_subset"
 upstream_ref = "star/private/pulse_gyre.f90"
 manifest_files = ["star/private/pulse_gyre.f90"]
 manifest_policy = "allow_full"
+evidence = "Display arm formatting PulseWriteError::Unsupported returned by the API-subset text wrapper export_pulse_data_text (crates/spyres-star/src/pulse/pulse.rs:490,504; cf. MESA 26.4.1 star/private/pulse.f90:161-179 and star/private/pulse_gyre.f90:419-474)."
 notes = "c2: Display formatting for PulseWriteError::Unsupported."
 
 # ---------------------------------------------------------------------------
@@ -482,6 +561,7 @@ classification = "upstream_faithful"
 upstream_ref = "chem/public/chem_lib.f90"
 manifest_files = ["chem/public/chem_lib.f90"]
 manifest_policy = "allow_full"
+evidence = "MESA 26.4.1 chem/public/chem_lib.f90:707-708: case(Custom_zfracs) calls mesa_error(__FILE__,__LINE__,'[M/H] not supported with custom zfracs.')."
 notes = "c3: upstream MESA returns error for Custom_zfracs (0)."
 
 [[entries]]
@@ -494,6 +574,7 @@ classification = "upstream_faithful"
 upstream_ref = "num/private/slvrod.dek"
 manifest_files = ["num/private/slvrod.dek"]
 manifest_policy = "allow_full"
+evidence = "MESA 26.4.1 num/private/slvrod.dek:199-202,254-257,300-303,354-357 (ijob in 11..=15): writes 'SLVROD: second order not supported' and calls mesa_error."
 notes = "c3: matches upstream SLVROD stop for ijob in 11..=15."
 
 [[entries]]
@@ -506,6 +587,7 @@ classification = "upstream_faithful"
 upstream_ref = "num/private/mod_newton.f90"
 manifest_files = ["num/private/mod_newton.f90"]
 manifest_policy = "allow_full"
+evidence = "MESA 26.4.1 num/private/mod_newton.f90:1130-1134: block_tridiag_dble_matrix_type prints 'sorry: newton numerical jacobian does not support numerical block triangular jacobians.' and sets ierr = -1."
 notes = "c3: matches upstream mod_newton diagnostic and -1 return."
 
 [[entries]]
@@ -518,6 +600,7 @@ classification = "upstream_faithful"
 upstream_ref = "star/private/hydro_eqns.f90"
 manifest_files = ["star/private/hydro_eqns.f90"]
 manifest_policy = "allow_full"
+evidence = "MESA 26.4.1 star/private/hydro_eqns.f90:82-83: if (s% u_flag .and. s% use_mass_corrections) calls mesa_error with 'use_mass_corrections dP not supported with u_flag true'."
 notes = "c3: reproduces upstream hydro_eqns mesa_error check."
 
 [[entries]]
@@ -530,6 +613,7 @@ classification = "upstream_faithful"
 upstream_ref = "star/private/hydro_riemann.f90"
 manifest_files = ["star/private/hydro_riemann.f90"]
 manifest_policy = "allow_full"
+evidence = "MESA 26.4.1 star/private/hydro_riemann.f90:100-105: do1_dudt_eqn calls mesa_error for use_other_momentum, use_other_momentum_implicit, and use_mass_corrections."
 notes = "c3: reproduces upstream hydro_riemann stop checks."
 
 [[entries]]
@@ -542,6 +626,7 @@ classification = "upstream_faithful"
 upstream_ref = "star/private/adjust_mesh_split_merge.f90"
 manifest_files = ["star/private/adjust_mesh_split_merge.f90"]
 manifest_policy = "allow_full"
+evidence = "MESA 26.4.1 star/private/adjust_mesh_split_merge.f90:45-47: remesh_split_merge raises mesa_error('need to add mlt_vc and Hp_face to remesh_split_merge') when RSP2_flag is true."
 notes = "c3: reproduces upstream split_merge error for RSP2_flag."
 
 [[entries]]
@@ -554,6 +639,7 @@ classification = "upstream_faithful"
 upstream_ref = "star/private/adjust_mesh_split_merge.f90"
 manifest_files = ["star/private/adjust_mesh_split_merge.f90"]
 manifest_policy = "allow_full"
+evidence = "MESA 26.4.1 star/private/adjust_mesh_split_merge.f90:45-47: remesh_split_merge raises mesa_error('need to add mlt_vc and Hp_face to remesh_split_merge') when RSP2_flag is true."
 notes = "c3: reproduces upstream split_merge error for RSP2_flag."
 
 [[entries]]
@@ -566,6 +652,7 @@ classification = "upstream_faithful"
 upstream_ref = "star/other/other_overshooting_scheme.f90"
 manifest_files = ["star/other/other_overshooting_scheme.f90"]
 manifest_policy = "allow_full"
+evidence = "MESA 26.4.1 star/other/other_overshooting_scheme.f90:37-42: default null_other_overshooting_scheme sets k_a=-1, k_b=-1, D=0, vc=0, and ierr = -1."
 notes = "c3: matches MESA default other_overshooting_scheme null hook."
 
 [[entries]]
@@ -578,6 +665,7 @@ classification = "upstream_faithful"
 upstream_ref = "star/other/other_surface_pt.f90"
 manifest_files = ["star/other/other_surface_pt.f90"]
 manifest_policy = "allow_full"
+evidence = "MESA 26.4.1 star/other/other_surface_pt.f90:46-56: default null_other_surface_PT zeros all surface PT outputs and returns ierr = -1."
 notes = "c3: matches MESA default other_surface_pt null hook."
 
 # ---------------------------------------------------------------------------
@@ -593,6 +681,7 @@ file_hint = "crates/spyres-astero/src/pulse/adipls_support.rs"
 classification = "stale_scaffolding"
 manifest_files = []
 manifest_policy = "allow_full"
+evidence = "0 constructors of GyreDataError::Unported anywhere in crates/: enum variant defined at crates/spyres-star/src/pulse/gyre_data.rs:60 is never constructed across pulse/{fgong,osc,gyre_data,atm_unwired}.rs (all active paths return GyreDataError::Upstream)."
 notes = "a3: residual match arm for 0-constructor GyreDataError::Unported."
 
 [[entries]]
@@ -604,6 +693,7 @@ file_hint = "crates/spyres-gyre/src/lib.rs"
 classification = "stale_scaffolding"
 manifest_files = []
 manifest_policy = "allow_full"
+evidence = "0 constructors of GyreError::Unported anywhere in crates/: enum variant at crates/spyres-gyre/src/lib.rs:194 is never instantiated anywhere in spyres-gyre (blocked LU and large matmul use LapackError::UnportedPath in zlu.rs:163 and GyreNumError::MatmulLibraryPath in matmul.rs:37)."
 notes = "a3: residual Display arm for 0-constructor GyreError::Unported."
 
 [[entries]]
@@ -615,6 +705,7 @@ file_hint = "crates/spyres-mtx/src/band_lapack/dgbsvx.rs"
 classification = "stale_scaffolding"
 manifest_files = []
 manifest_policy = "allow_full"
+evidence = "0 constructors of spyres_mtx::lapack::LapackError::UnportedPath anywhere in crates/: spyres-mtx LAPACK routines only instantiate LapackError::IllegalArgument (GYRE uses its separate spyres_gyre::lapack::LapackError::UnportedPath)."
 notes = "a3: residual match arm in spyres-mtx after LAPACK port."
 
 [[entries]]
@@ -626,6 +717,7 @@ file_hint = "crates/spyres-mtx/src/bcyclic.rs"
 classification = "stale_scaffolding"
 manifest_files = []
 manifest_policy = "allow_full"
+evidence = "0 constructors of spyres_mtx::lapack::LapackError::UnportedPath anywhere in crates/: map_lapack_err at crates/spyres-mtx/src/bcyclic.rs:389 matches a zero-constructor variant."
 notes = "a3: residual match arm in spyres-mtx after LAPACK port."
 
 [[entries]]
@@ -637,6 +729,7 @@ file_hint = "crates/spyres-mtx/src/lapack/mod.rs"
 classification = "stale_scaffolding"
 manifest_files = []
 manifest_policy = "allow_full"
+evidence = "0 constructors of spyres_mtx::lapack::LapackError::UnportedPath anywhere in crates/: variant definition at crates/spyres-mtx/src/lapack/mod.rs:81 is never constructed in spyres-mtx or downstream crates."
 notes = "a3: shared LapackError::UnportedPath enum variant definition."
 
 [[entries]]
@@ -648,6 +741,7 @@ file_hint = "crates/spyres-mtx/src/lapack/mod.rs"
 classification = "stale_scaffolding"
 manifest_files = []
 manifest_policy = "allow_full"
+evidence = "0 constructors of spyres_mtx::lapack::LapackError::UnportedPath anywhere in crates/: Display arm at crates/spyres-mtx/src/lapack/mod.rs:95-99 formats an uninstantiated variant."
 notes = "a3: Display arm for shared LapackError::UnportedPath variant."
 
 [[entries]]
@@ -659,6 +753,7 @@ file_hint = "crates/spyres-mtx/src/mtx_decsol_unwired.rs"
 classification = "stale_scaffolding"
 manifest_files = []
 manifest_policy = "allow_full"
+evidence = "0 constructors of spyres_mtx::lapack::LapackError::UnportedPath anywhere in crates/: arm at crates/spyres-mtx/src/mtx_decsol_unwired.rs:279-280 matches a variant never returned by spyres_mtx::lapack::lu::dgetrf."
 notes = "a3: residual match arm in unwired decsol shim."
 
 [[entries]]
@@ -671,6 +766,7 @@ classification = "stale_scaffolding"
 upstream_ref = "star/private/profile_getval.f90"
 manifest_files = ["star/private/profile_getval.f90"]
 manifest_policy = "allow_full"
+evidence = "crates/spyres-star/src/io/profile/eval.rs:80 pub(crate) fn not_ported has only 3 call sites in crates/: profile/eval.rs:1374 (psi_roche, #1781), profile/eval.rs:3240 (max_abs_xa_corr, #1782), and profile_getval_extra.rs:663 (extra_diffusion_factor, #1783), all declared individually."
 notes = "a3: shared formatter helper called only by A02-A04 profile columns."
 
 [[entries]]
@@ -683,6 +779,7 @@ classification = "stale_scaffolding"
 upstream_ref = "star/private/profile_getval.f90"
 manifest_files = ["star/private/profile_getval.f90"]
 manifest_policy = "allow_full"
+evidence = "Unreachable for every built-in profile column with do_get_profile_id > 0: PROFILE_COLUMNS (crates/spyres-star/src/io/star_profile_def.rs:17-601, 583 entries covering IDs 1..=582 = P_COL_ID_MAX) is a strict subset of SUPPORTED_PROFILE_SCALARS (crates/spyres-star/src/io/profile/columns.rs:188-776, 587 entries matched via eq_ignore_ascii_case in match_profile_scalar), and all callers of resolve_single_map_token (parse_rsp_map_columns at rsp_map.rs:147 using whitespace-delimited Tokenizer Token::Name and resolve_rsp_map_column_names at rsp_map.rs:181 from rsp/driver.rs:1099) pass trimmed column tokens."
 notes = "a3: unreachable fallback once all built-in profile columns are matched."
 
 [[entries]]
@@ -695,6 +792,7 @@ classification = "stale_scaffolding"
 upstream_ref = "star/private/pulse_gyre.f90"
 manifest_files = ["star/private/pulse_gyre.f90"]
 manifest_policy = "allow_full"
+evidence = "0 constructors of GyreDataError::Unported anywhere in crates/: Display arm at crates/spyres-star/src/pulse/gyre_data.rs:72 formats an uninstantiated variant."
 notes = "a3: residual Display arm for 0-constructor GyreDataError::Unported."
 
 [[entries]]
@@ -707,4 +805,5 @@ classification = "stale_scaffolding"
 upstream_ref = "star/private/pulse_saio.f90"
 manifest_files = ["star/private/pulse_saio.f90"]
 manifest_policy = "allow_full"
+evidence = "0 constructors of GyreDataError::Unported anywhere in crates/: match arm at crates/spyres-star/src/pulse/saio.rs:54 maps an uninstantiated variant."
 notes = "a3: residual match arm mapping 0-constructor GyreDataError::Unported."
