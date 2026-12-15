@@ -362,7 +362,7 @@ pub fn rdfrqr_with_prev(
                                 return Ok(err2(out));
                             }
                             ListReadOutcome::Values(skip_tokens, p2) => {
-                                let raw_xn = match &skip_tokens[0] {
+                                let skip_raw = match &skip_tokens[0] {
                                     ListToken::Bare(s) => s.as_str(),
                                     ListToken::Quoted => return Ok(err2(out)),
                                     ListToken::Null => {
@@ -376,7 +376,7 @@ pub fn rdfrqr_with_prev(
                                         });
                                     }
                                 };
-                                if fortran_f64(raw_xn).is_none() {
+                                if fortran_f64(skip_raw).is_none() {
                                     return Ok(err2(out));
                                 }
                                 stream.pos = p2;
