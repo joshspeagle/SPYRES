@@ -1,0 +1,946 @@
+name: Release Wheels, sdist, and PyPI Publish
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Verify Versions, Ancestry, Changelog, and Campaign Gate
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      version: ${{ steps.check.outputs.version }}
+      cargo_version: ${{ steps.check.outputs.cargo_version }}
+      base_version: ${{ steps.check.outputs.base_version }}
+      is_prerelease: ${{ steps.check.outputs.is_prerelease }}
+    steps:
+      - name: Checkout triggering commit with full history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag commit is on main
+        if: github.event_name == 'push'
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag commit $GITHUB_SHA is not an ancestor of origin/main." >&2
+            exit 1
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Verify version metadata and changelog entry
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+          import tomllib
+
+          pyproject = tomllib.loads(pathlib.Path("pyproject.toml").read_text("utf-8"))
+          cargo = tomllib.loads(pathlib.Path("Cargo.toml").read_text("utf-8"))
+          py_ver = str(pyproject["project"]["version"])
+          cargo_ver = str(cargo["workspace"]["package"]["version"])
+
+          base_re = re.compile(r"^\d+\.\d+\.\d+$")
+          assert base_re.match(py_ver), (
+              f"pyproject.toml must keep base X.Y.Z version on main, got {py_ver!r}"
+          )
+          assert base_re.match(cargo_ver), (
+              f"Cargo.toml must keep base X.Y.Z version on main, got {cargo_ver!r}"
+          )
+          assert py_ver == cargo_ver, (
+              f"Base version mismatch: pyproject={py_ver!r}, Cargo={cargo_ver!r}"
+          )
+          base_ver = py_ver
+
+          event_name = os.environ["EVENT_NAME"]
+          ref_name = os.environ["REF_NAME"]
+          if event_name == "push":
+              m_tag = re.match(r"^v(\d+\.\d+\.\d+)(?:rc(\d+))?$", ref_name)
+              assert m_tag is not None, (
+                  f"Expected vX.Y.Z or vX.Y.ZrcN tag, got {ref_name!r}"
+              )
+              tag_base, rc_num = m_tag.group(1), m_tag.group(2)
+              assert tag_base == base_ver, (
+                  f"Tag base version {tag_base!r} != manifest base {base_ver!r}"
+              )
+              tag = ref_name
+              if rc_num is not None:
+                  version = f"{base_ver}rc{rc_num}"
+                  cargo_out = f"{base_ver}-rc.{rc_num}"
+                  is_pre = True
+              else:
+                  version = base_ver
+                  cargo_out = base_ver
+                  is_pre = False
+          else:
+              tag = f"v{base_ver}"
+              version = base_ver
+              cargo_out = base_ver
+              is_pre = True
+
+          changelog = pathlib.Path("CHANGELOG.md").read_text("utf-8")
+          header_re = re.compile(
+              rf"^## \[{re.escape(base_ver)}\](?:\s|$)", flags=re.MULTILINE
+          )
+          assert header_re.search(changelog), (
+              f"CHANGELOG.md missing section header for ## [{base_ver}]"
+          )
+
+          out = os.environ["GITHUB_OUTPUT"]
+          with open(out, "a", encoding="utf-8") as fh:
+              fh.write(f"tag={tag}\n")
+              fh.write(f"version={version}\n")
+              fh.write(f"cargo_version={cargo_out}\n")
+              fh.write(f"base_version={base_ver}\n")
+              fh.write(f"is_prerelease={'true' if is_pre else 'false'}\n")
+          print(
+              f"Verified tag={tag}, version={version}, "
+              f"cargo_version={cargo_out}, base_version={base_ver}, is_prerelease={is_pre}"
+          )
+          PY
+
+      - name: Require passing campaign gap gate on final release tag
+        if: github.event_name == 'push' && steps.check.outputs.is_prerelease == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+
+          def gh_json(endpoint: str) -> dict:
+              out = subprocess.check_output(["gh", "api", endpoint], text=True)
+              return json.loads(out)
+
+          runs = gh_json(
+              f"repos/{repo}/actions/workflows/campaign.yml/runs?head_sha={sha}&per_page=20"
+          ).get("workflow_runs", [])
+          green_runs = [
+              r for r in runs
+              if r.get("status") == "completed" and r.get("conclusion") == "success"
+          ]
+          if not green_runs:
+              print(
+                  f"::error::No completed green campaign.yml run found for commit {sha}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          gate_name = "Bijective Known-Gaps & Level-2 Module Hex Gates"
+          for run in green_runs:
+              jobs = gh_json(
+                  f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100"
+              ).get("jobs", [])
+              matches = [j for j in jobs if j.get("name") == gate_name]
+              if any(
+                  j.get("status") == "completed" and j.get("conclusion") == "success"
+                  for j in matches
+              ):
+                  print(
+                      f"Verified green campaign run {run['id']} ({run['html_url']}) "
+                      f"with passing {gate_name!r}."
+                  )
+                  sys.exit(0)
+
+          print(
+              f"::error::Green campaign run at {sha} lacked a passing {gate_name!r} job",
+              file=sys.stderr,
+          )
+          sys.exit(1)
+          PY
+
+  build-wheels:
+    name: Build Wheel (${{ matrix.name }}, py${{ matrix.python }})
+    needs: gate
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            manylinux: "2_28"
+            python: "3.12"
+          - name: linux-x86_64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            manylinux: "2_28"
+            python: "3.13"
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            manylinux: "2_28"
+            python: "3.12"
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            manylinux: "2_28"
+            python: "3.13"
+          - name: macos-arm64
+            os: macos-14
+            target: aarch64-apple-darwin
+            manylinux: ""
+            python: "3.12"
+          - name: macos-arm64
+            os: macos-14
+            target: aarch64-apple-darwin
+            manylinux: ""
+            python: "3.13"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add "${{ matrix.target }}" || true
+          rustc --version --verbose
+
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: "${{ matrix.python }}"
+
+      - name: Rewrite CI manifest versions for prerelease tag
+        if: needs.gate.outputs.version != needs.gate.outputs.base_version
+        env:
+          BASE_VERSION: ${{ needs.gate.outputs.base_version }}
+          PY_VERSION: ${{ needs.gate.outputs.version }}
+          CARGO_VERSION: ${{ needs.gate.outputs.cargo_version }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+          import tomllib
+
+          base_ver = os.environ["BASE_VERSION"]
+          py_ver = os.environ["PY_VERSION"]
+          cargo_ver = os.environ["CARGO_VERSION"]
+
+          py_path = pathlib.Path("pyproject.toml")
+          py_text = py_path.read_text(encoding="utf-8")
+          py_new, py_count = re.subn(
+              rf'^(\[project\]\n(?:(?!\[)[^\n]*\n)*?version\s*=\s*")' + re.escape(base_ver) + r'(")',
+              rf'\g<1>{py_ver}\2',
+              py_text,
+              count=2,
+              flags=re.MULTILINE,
+          )
+          assert py_count == 1, f"Expected single [project].version rewrite, got {py_count}"
+          py_path.write_text(py_new, encoding="utf-8")
+          assert tomllib.loads(py_new)["project"]["version"] == py_ver
+
+          cargo_path = pathlib.Path("Cargo.toml")
+          cargo_text = cargo_path.read_text(encoding="utf-8")
+          cargo_new, cargo_count = re.subn(
+              rf'^(\[workspace\.package\]\n(?:(?!\[)[^\n]*\n)*?version\s*=\s*")' + re.escape(base_ver) + r'(")',
+              rf'\g<1>{cargo_ver}\2',
+              cargo_text,
+              count=2,
+              flags=re.MULTILINE,
+          )
+          assert cargo_count == 1, f"Expected single [workspace.package].version rewrite, got {cargo_count}"
+          cargo_path.write_text(cargo_new, encoding="utf-8")
+          assert tomllib.loads(cargo_new)["workspace"]["package"]["version"] == cargo_ver
+          print(f"Rewrote ephemeral CI manifests: pyproject={py_ver}, Cargo={cargo_ver}")
+          PY
+
+      - name: Cache Rust cargo target and registry
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.name }}-py${{ matrix.python }}
+
+      - name: Build release wheel with maturin
+        uses: PyO3/maturin-action@v1
+        with:
+          command: build
+          maturin-version: "1.16.0"
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --out dist -i ${{ matrix.python }}
+
+      - name: Upload built wheel
+        uses: actions/upload-artifact@v7
+        with:
+          name: wheels-${{ matrix.name }}-py${{ matrix.python }}
+          if-no-files-found: error
+          path: dist/*.whl
+
+  build-sdist:
+    name: Build and Inspect sdist
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Rewrite CI manifest versions for prerelease tag
+        if: needs.gate.outputs.version != needs.gate.outputs.base_version
+        env:
+          BASE_VERSION: ${{ needs.gate.outputs.base_version }}
+          PY_VERSION: ${{ needs.gate.outputs.version }}
+          CARGO_VERSION: ${{ needs.gate.outputs.cargo_version }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+          import tomllib
+
+          base_ver = os.environ["BASE_VERSION"]
+          py_ver = os.environ["PY_VERSION"]
+          cargo_ver = os.environ["CARGO_VERSION"]
+
+          py_path = pathlib.Path("pyproject.toml")
+          py_text = py_path.read_text(encoding="utf-8")
+          py_new, py_count = re.subn(
+              rf'^(\[project\]\n(?:(?!\[)[^\n]*\n)*?version\s*=\s*")' + re.escape(base_ver) + r'(")',
+              rf'\g<1>{py_ver}\2',
+              py_text,
+              count=2,
+              flags=re.MULTILINE,
+          )
+          assert py_count == 1, f"Expected single [project].version rewrite, got {py_count}"
+          py_path.write_text(py_new, encoding="utf-8")
+          assert tomllib.loads(py_new)["project"]["version"] == py_ver
+
+          cargo_path = pathlib.Path("Cargo.toml")
+          cargo_text = cargo_path.read_text(encoding="utf-8")
+          cargo_new, cargo_count = re.subn(
+              rf'^(\[workspace\.package\]\n(?:(?!\[)[^\n]*\n)*?version\s*=\s*")' + re.escape(base_ver) + r'(")',
+              rf'\g<1>{cargo_ver}\2',
+              cargo_text,
+              count=2,
+              flags=re.MULTILINE,
+          )
+          assert cargo_count == 1, f"Expected single [workspace.package].version rewrite, got {cargo_count}"
+          cargo_path.write_text(cargo_new, encoding="utf-8")
+          assert tomllib.loads(cargo_new)["workspace"]["package"]["version"] == cargo_ver
+          print(f"Rewrote ephemeral CI manifests: pyproject={py_ver}, Cargo={cargo_ver}")
+          PY
+
+      - name: Build source distribution with maturin
+        run: |
+          python3 -m pip install --upgrade pip "maturin==1.16.0"
+          maturin sdist --out dist
+
+      - name: Verify crlibm C sources and configs are included in sdist
+        run: |
+          python3 - <<'PY'
+          import glob
+          import tarfile
+
+          sdists = sorted(glob.glob("dist/*.tar.gz"))
+          assert len(sdists) == 1, f"Expected single sdist, got {sdists}"
+          with tarfile.open(sdists[0], "r:gz") as tf:
+              names = tf.getnames()
+
+          required_suffixes = (
+              "pyproject.toml",
+              "Cargo.toml",
+              "Cargo.lock",
+              "LICENSE",
+              "crates/spyres-crlibm-sys/build.rs",
+              "crates/spyres-crlibm-sys/csrc/crlibm.h",
+              "crates/spyres-crlibm-sys/csrc/pow.c",
+              "crates/spyres-crlibm-sys/csrc/scs_lib/scs.h",
+              "crates/spyres-crlibm-sys/config/x86_64/crlibm_config.h",
+              "crates/spyres-crlibm-sys/config/aarch64/crlibm_config.h",
+              "crates/spyres-crlibm-sys/config/generic_le64/crlibm_config.h",
+              "crates/spyres-crlibm-sys/config/generic_be64/crlibm_config.h",
+          )
+          missing = [
+              suf for suf in required_suffixes
+              if not any(n.endswith("/" + suf) or n == suf for n in names)
+          ]
+          assert not missing, f"sdist {sdists[0]} missing required entries: {missing}"
+          print(f"Verified sdist {sdists[0]} ({len(names)} entries)")
+          PY
+
+      - name: Upload source distribution
+        uses: actions/upload-artifact@v7
+        with:
+          name: sdist
+          if-no-files-found: error
+          path: dist/*.tar.gz
+
+  test-wheel:
+    name: Smoke Test Wheels (${{ matrix.name }})
+    needs: build-wheels
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-24.04
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+          - name: macos-arm64
+            os: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download built wheels for ${{ matrix.name }}
+        uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-${{ matrix.name }}-py*
+          merge-multiple: true
+          path: dist
+
+      - name: Set up Python 3.13 for import check
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Verify clean Python 3.13 wheel install and import
+        run: |
+          VENV313="${{ runner.temp }}/venv-313"
+          python3 -m venv "$VENV313"
+          "$VENV313/bin/python" -m pip install --upgrade pip
+          WHL313="$(python3 -c 'import glob; w = sorted(glob.glob("dist/*cp313*.whl")); assert len(w) == 1, w; print(w[0])')"
+          "$VENV313/bin/python" -m pip install "$WHL313"
+          "$VENV313/bin/python" -c "import spyres, spyres._rust; assert spyres.get_numerics_mode() == 'strict'"
+
+      - name: Set up Python 3.12 for full smoke and wheel tests
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Python 3.12 wheel, run user MESA tests, and hash strict outputs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPYRES_DATA_DIR: ${{ runner.temp }}/spyres-data
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+          OMP_NUM_THREADS: "4"
+          OPENBLAS_NUM_THREADS: "4"
+          MKL_NUM_THREADS: "4"
+          RAYON_NUM_THREADS: "4"
+          VECLIB_MAXIMUM_THREADS: "4"
+          JAX_PLATFORMS: "cpu"
+        run: |
+          VENV312="${{ runner.temp }}/venv-312"
+          python3 -m venv "$VENV312"
+          "$VENV312/bin/python" -m pip install --upgrade pip
+          WHL312="$(python3 -c 'import glob; w = sorted(glob.glob("dist/*cp312*.whl")); assert len(w) == 1, w; print(w[0])')"
+          "$VENV312/bin/python" -m pip install "$WHL312"
+          "$VENV312/bin/spyres" --version
+          "$VENV312/bin/spyres" data fetch
+          "$VENV312/bin/spyres" data verify
+          mkdir -p "$SPYRES_RATES_CACHE"
+
+          PYTEST_VENV="${{ runner.temp }}/pytest-venv"
+          python3 -m venv "$PYTEST_VENV"
+          "$PYTEST_VENV/bin/python" -m pip install --upgrade pip "pytest>=8.0"
+          SPYRES_WHEEL_PATH="$PWD/$WHL312" SPYRES_WHEEL_VENV="$VENV312" \
+            "$PYTEST_VENV/bin/pytest" --noconftest -o pythonpath= tests/wheel/test_user_mesa_wheel.py -v
+
+          "$VENV312/bin/python" - "${{ matrix.name }}" "${{ runner.temp }}/strict_digest_${{ matrix.name }}.json" <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import re
+          import subprocess
+          import sys
+          import tempfile
+
+          plat, digest_out = sys.argv[1], pathlib.Path(sys.argv[2])
+          spyres_bin = pathlib.Path(sys.executable).with_name("spyres")
+          token_re = re.compile(r'"[^"]*"|\'[^\']*\'|\S+')
+
+          inlist = """&star_job
+              show_log_description_at_start = .false.
+              create_pre_main_sequence_model = .true.
+              save_model_when_terminate = .true.
+              save_model_filename = 'final.mod'
+          / ! end of star_job namelist
+
+          &eos
+          / ! end of eos namelist
+
+          &kap
+              Zbase = 0.02d0
+          / ! end of kap namelist
+
+          &controls
+              initial_mass = 1.0d0
+              initial_z = 0.02d0
+              max_model_number = 5
+              photo_interval = 2
+              photo_directory = 'photos'
+              profile_interval = 2
+              history_interval = 1
+          / ! end of controls namelist
+          """
+          rn = "#!/bin/bash\ndo_one inlist final.mod\n"
+
+          def normalize_history(text: str) -> bytes:
+              lines = text.splitlines()
+              assert len(lines) >= 6, lines[:4]
+              hdr_keys = lines[1].split()
+              hdr_vals = token_re.findall(lines[2])
+              assert len(hdr_keys) == len(hdr_vals), (hdr_keys, hdr_vals)
+              hdr_map = dict(zip(hdr_keys, hdr_vals, strict=True))
+              assert hdr_map.get("math_backend") == '"strict"', hdr_map
+              masked_keys = {"date", "compiler", "build", "MESA_SDK_version"}
+              lines[2] = " ".join(
+                  "<MASKED>" if k in masked_keys else v
+                  for k, v in zip(hdr_keys, hdr_vals, strict=True)
+              )
+              return ("\n".join(lines) + "\n").encode("utf-8")
+
+          def normalize_mod(text: str) -> bytes:
+              kept = [
+                  line for line in text.splitlines()
+                  if not line.lstrip().startswith(("!", "year_month_day_when_created"))
+              ]
+              return ("\n".join(kept) + "\n").encode("utf-8")
+
+          with tempfile.TemporaryDirectory() as tmp:
+              root = pathlib.Path(tmp)
+              case_dir = root / "user_case"
+              case_dir.mkdir()
+              (case_dir / "inlist").write_text(inlist, encoding="utf-8")
+              (case_dir / "rn").write_text(rn, encoding="utf-8")
+              out_dir = root / "out"
+              subprocess.run(
+                  [
+                      str(spyres_bin),
+                      "trace",
+                      "star",
+                      str(case_dir),
+                      "--out",
+                      str(out_dir),
+                      "--max-steps",
+                      "5",
+                      "--respect-intervals",
+                      "--write-profiles",
+                  ],
+                  check=True,
+              )
+              hist = out_dir / "LOGS" / "history.data"
+              mod = out_dir / "final.mod"
+              assert hist.is_file() and mod.is_file()
+              hist_bytes = normalize_history(hist.read_text(encoding="utf-8"))
+              mod_bytes = normalize_mod(mod.read_text(encoding="utf-8"))
+              record = {
+                  "platform": plat,
+                  "history_sha256": hashlib.sha256(hist_bytes).hexdigest(),
+                  "final_mod_sha256": hashlib.sha256(mod_bytes).hexdigest(),
+              }
+              digest_out.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+              print(json.dumps(record))
+          PY
+
+      - name: Upload strict smoke digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: strict-digest-${{ matrix.name }}
+          if-no-files-found: error
+          path: ${{ runner.temp }}/strict_digest_${{ matrix.name }}.json
+
+  test-sdist:
+    name: Smoke Test sdist Source Build
+    needs: build-sdist
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --no-self-update
+          rustc --version --verbose
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Cache Rust cargo target and registry
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-sdist-smoke
+
+      - name: Download source distribution
+        uses: actions/download-artifact@v8
+        with:
+          name: sdist
+          path: dist
+
+      - name: Install sdist into clean venv and verify data + strict trace
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPYRES_DATA_DIR: ${{ runner.temp }}/spyres-data
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+          OMP_NUM_THREADS: "4"
+          OPENBLAS_NUM_THREADS: "4"
+          MKL_NUM_THREADS: "4"
+          RAYON_NUM_THREADS: "4"
+          VECLIB_MAXIMUM_THREADS: "4"
+          JAX_PLATFORMS: "cpu"
+        run: |
+          VENV="${{ runner.temp }}/venv-sdist"
+          python3 -m venv "$VENV"
+          "$VENV/bin/python" -m pip install --upgrade pip
+          SDIST="$(python3 -c 'import glob; s = sorted(glob.glob("dist/*.tar.gz")); assert len(s) == 1, s; print(s[0])')"
+          "$VENV/bin/python" -m pip install "$SDIST"
+          "$VENV/bin/spyres" --version
+          "$VENV/bin/spyres" data fetch
+          "$VENV/bin/spyres" data verify
+          "$VENV/bin/python" - <<'PY'
+          import pathlib
+          import subprocess
+          import sys
+          import tempfile
+
+          spyres_bin = pathlib.Path(sys.executable).with_name("spyres")
+          inlist = """&star_job
+              show_log_description_at_start = .false.
+              create_pre_main_sequence_model = .true.
+              save_model_when_terminate = .true.
+              save_model_filename = 'final.mod'
+          /
+          &eos
+          /
+          &kap
+              Zbase = 0.02d0
+          /
+          &controls
+              initial_mass = 1.0d0
+              initial_z = 0.02d0
+              max_model_number = 5
+              history_interval = 1
+          /
+          """
+          rn = "#!/bin/bash\ndo_one inlist final.mod\n"
+          with tempfile.TemporaryDirectory() as tmp:
+              root = pathlib.Path(tmp)
+              cdir = root / "user_case"
+              cdir.mkdir()
+              (cdir / "inlist").write_text(inlist, encoding="utf-8")
+              (cdir / "rn").write_text(rn, encoding="utf-8")
+              odir = root / "out"
+              subprocess.run(
+                  [str(spyres_bin), "trace", "star", str(cdir), "--out", str(odir), "--max-steps", "5"],
+                  check=True,
+              )
+              assert (odir / "LOGS" / "history.data").is_file()
+              assert (odir / "final.mod").is_file()
+          PY
+
+  cross-platform-check:
+    name: Verify Strict Bit-Identity Across Built Wheels
+    needs: test-wheel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download strict smoke digests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: strict-digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+
+      - name: Compare strict history and final.mod SHA-256 across all 3 platforms
+        run: |
+          python3 - "${{ runner.temp }}/digests" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          digest_dir = pathlib.Path(sys.argv[1])
+          expected = ("linux-x86_64", "linux-aarch64", "macos-arm64")
+          records = {}
+          for name in expected:
+              p = digest_dir / f"strict_digest_{name}.json"
+              assert p.is_file(), f"Missing digest artifact for {name}: {p}"
+              records[name] = json.loads(p.read_text(encoding="utf-8"))
+
+          hist_hashes = {r["history_sha256"] for r in records.values()}
+          mod_hashes = {r["final_mod_sha256"] for r in records.values()}
+          print(json.dumps(records, indent=2))
+          assert len(hist_hashes) == 1, f"history.data diverged across platforms: {records}"
+          assert len(mod_hashes) == 1, f"final.mod diverged across platforms: {records}"
+          print("Cross-platform strict wheel bit-identity verified across 3 platforms.")
+          PY
+
+  publish-testpypi:
+    name: Publish to TestPyPI (Trusted Publisher)
+    needs:
+      - gate
+      - build-wheels
+      - build-sdist
+      - test-wheel
+      - test-sdist
+      - cross-platform-check
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/spyres
+    permissions:
+      id-token: write
+    steps:
+      - name: Download all built wheels
+        uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+
+      - name: Download source distribution
+        uses: actions/download-artifact@v8
+        with:
+          name: sdist
+          path: dist
+
+      - name: Publish distributions to TestPyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          packages-dir: dist
+
+  testpypi-smoke:
+    name: TestPyPI Clean Install Smoke (${{ matrix.name }})
+    needs:
+      - gate
+      - publish-testpypi
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-24.04
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+          - name: macos-arm64
+            os: macos-14
+    steps:
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install from TestPyPI and verify data + strict trace
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PKG_VERSION: ${{ needs.gate.outputs.version }}
+          SPYRES_DATA_DIR: ${{ runner.temp }}/spyres-data
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+          OMP_NUM_THREADS: "4"
+          OPENBLAS_NUM_THREADS: "4"
+          MKL_NUM_THREADS: "4"
+          RAYON_NUM_THREADS: "4"
+          VECLIB_MAXIMUM_THREADS: "4"
+          JAX_PLATFORMS: "cpu"
+        run: |
+          VENV="${{ runner.temp }}/venv-testpypi"
+          python3 -m venv "$VENV"
+          "$VENV/bin/python" -m pip install --upgrade pip
+          INSTALLED=false
+          for attempt in 1 2 3 4 5; do
+            if "$VENV/bin/python" -m pip install \
+              --index-url https://test.pypi.org/simple/ \
+              --extra-index-url https://pypi.org/simple/ \
+              "spyres==${PKG_VERSION}"; then
+              INSTALLED=true
+              break
+            fi
+            sleep $((attempt * 15))
+          done
+          if [ "$INSTALLED" != "true" ]; then
+            echo "::error::Failed to install spyres==${PKG_VERSION} from TestPyPI after 5 attempts" >&2
+            exit 1
+          fi
+          "$VENV/bin/spyres" --version
+          "$VENV/bin/spyres" data fetch
+          "$VENV/bin/spyres" data verify
+          "$VENV/bin/python" - <<'PY'
+          import pathlib
+          import subprocess
+          import sys
+          import tempfile
+
+          spyres_bin = pathlib.Path(sys.executable).with_name("spyres")
+          inlist = """&star_job
+              show_log_description_at_start = .false.
+              create_pre_main_sequence_model = .true.
+              save_model_when_terminate = .true.
+              save_model_filename = 'final.mod'
+          /
+          &eos
+          /
+          &kap
+              Zbase = 0.02d0
+          /
+          &controls
+              initial_mass = 1.0d0
+              initial_z = 0.02d0
+              max_model_number = 5
+              history_interval = 1
+          /
+          """
+          rn = "#!/bin/bash\ndo_one inlist final.mod\n"
+          with tempfile.TemporaryDirectory() as tmp:
+              root = pathlib.Path(tmp)
+              cdir = root / "user_case"
+              cdir.mkdir()
+              (cdir / "inlist").write_text(inlist, encoding="utf-8")
+              (cdir / "rn").write_text(rn, encoding="utf-8")
+              odir = root / "out"
+              subprocess.run(
+                  [str(spyres_bin), "trace", "star", str(cdir), "--out", str(odir), "--max-steps", "5"],
+                  check=True,
+              )
+              assert (odir / "LOGS" / "history.data").is_file()
+              assert (odir / "final.mod").is_file()
+          PY
+
+  publish-pypi:
+    name: Publish to PyPI (Trusted Publisher)
+    needs:
+      - gate
+      - build-wheels
+      - build-sdist
+      - testpypi-smoke
+    if: >-
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      needs.gate.outputs.is_prerelease == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/p/spyres
+    permissions:
+      id-token: write
+    steps:
+      - name: Download all built wheels
+        uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+
+      - name: Download source distribution
+        uses: actions/download-artifact@v8
+        with:
+          name: sdist
+          path: dist
+
+      - name: Publish distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+
+  github-release:
+    name: Create GitHub Release and Checksums
+    needs:
+      - gate
+      - build-wheels
+      - build-sdist
+      - testpypi-smoke
+      - publish-pypi
+    if: >-
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      needs.gate.outputs.is_prerelease == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download all built wheels
+        uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+
+      - name: Download source distribution
+        uses: actions/download-artifact@v8
+        with:
+          name: sdist
+          path: dist
+
+      - name: Generate SHA256SUMS.txt and extract changelog notes
+        env:
+          BASE_VERSION: ${{ needs.gate.outputs.base_version }}
+        run: |
+          (cd dist && sha256sum ./*.whl ./*.tar.gz > ../SHA256SUMS.txt)
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+
+          ver = os.environ["BASE_VERSION"]
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pat = re.compile(
+              rf"^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              flags=re.MULTILINE | re.DOTALL,
+          )
+          m = pat.search(text)
+          assert m is not None, f"Missing CHANGELOG section for [{ver}]"
+          body = m.group(1).strip()
+          assert body, f"Empty CHANGELOG section for [{ver}]"
+          assert "Pre-Release History" not in body
+          pathlib.Path("RELEASE_NOTES.md").write_text(body + "\n", encoding="utf-8")
+          PY
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.gate.outputs.tag }}
+        run: |
+          gh release create "$TAG" dist/* SHA256SUMS.txt \
+            --title "SPYRES $TAG" \
+            --notes-file RELEASE_NOTES.md \
+            --verify-tag

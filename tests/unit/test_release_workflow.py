@@ -1,0 +1,228 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Unit checks for the v0.1.0 PyPI release pipeline and release docs."""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import tomllib
+from typing import Any
+
+import yaml
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+RELEASE_YML = REPO_ROOT / ".github" / "workflows" / "release.yml"
+CAMPAIGN_YML = REPO_ROOT / ".github" / "workflows" / "campaign.yml"
+PYPROJECT_TOML = REPO_ROOT / "pyproject.toml"
+CARGO_TOML = REPO_ROOT / "Cargo.toml"
+CHANGELOG_MD = REPO_ROOT / "CHANGELOG.md"
+RELEASING_MD = REPO_ROOT / "RELEASING.md"
+INSTALL_MD = REPO_ROOT / "docs" / "start" / "install.md"
+
+
+def _load_yaml(path: pathlib.Path) -> dict[Any, Any]:
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert isinstance(raw, dict), f"Expected YAML mapping in {path}"
+    return raw
+
+
+def _workflow_triggers(doc: dict[Any, Any]) -> dict[str, Any]:
+    # PyYAML 1.1 parses unquoted `on:` as boolean True.
+    triggers = doc["on"] if "on" in doc else doc[True]
+    assert isinstance(triggers, dict)
+    return triggers
+
+
+def _step_runs(job: dict[str, Any]) -> list[str]:
+    return [
+        str(step["run"])
+        for step in job.get("steps", [])
+        if isinstance(step, dict) and "run" in step
+    ]
+
+
+def test_release_workflow_jobs_platforms_and_trusted_publishing() -> None:
+    """Verify release.yml covers ancestry, RC rewrites, 3 platforms, & OIDC."""
+    rel = _load_yaml(RELEASE_YML)
+    campaign = _load_yaml(CAMPAIGN_YML)
+    triggers = _workflow_triggers(rel)
+    assert triggers["push"]["tags"] == ["v*"]
+    assert "workflow_dispatch" in triggers
+
+    jobs: dict[str, dict[str, Any]] = rel["jobs"]
+    assert set(jobs) == {
+        "gate",
+        "build-wheels",
+        "build-sdist",
+        "test-wheel",
+        "test-sdist",
+        "cross-platform-check",
+        "publish-testpypi",
+        "testpypi-smoke",
+        "publish-pypi",
+        "github-release",
+    }
+
+    # Gate: permissions, full history ancestry on main, base X.Y.Z, campaign.
+    gate = jobs["gate"]
+    assert gate["permissions"] == {"contents": "read", "actions": "read"}
+    assert gate["steps"][0]["with"]["fetch-depth"] == 0
+    gate_runs = "\n".join(_step_runs(gate))
+    assert "git merge-base --is-ancestor" in gate_runs
+    assert "origin/main" in gate_runs
+
+    campaign_gate_name = "Bijective Known-Gaps & Level-2 Module Hex Gates"
+    campaign_jobs = campaign["jobs"]
+    assert any(
+        isinstance(j, dict) and j.get("name") == campaign_gate_name
+        for j in campaign_jobs.values()
+    )
+    assert campaign_gate_name in gate_runs
+    assert "campaign.yml/runs" in gate_runs
+    assert set(gate["outputs"]) == {
+        "tag",
+        "version",
+        "cargo_version",
+        "base_version",
+        "is_prerelease",
+    }
+
+    # Three wheel platforms across Python 3.12 and 3.13 + ephemeral RC rewrite.
+    bw = jobs["build-wheels"]
+    assert bw["needs"] == "gate"
+    mat_entries = bw["strategy"]["matrix"]["include"]
+    assert {e["os"] for e in mat_entries} == {
+        "ubuntu-24.04",
+        "ubuntu-24.04-arm",
+        "macos-14",
+    }
+    assert {e["python"] for e in mat_entries} == {"3.12", "3.13"}
+    assert len(mat_entries) == 6
+    bw_rewrite = next(
+        s for s in bw["steps"] if "Rewrite CI manifest" in s.get("name", "")
+    )
+    assert (
+        bw_rewrite["if"]
+        == "needs.gate.outputs.version != needs.gate.outputs.base_version"
+    )
+    assert any(
+        str(s.get("uses", "")).startswith("PyO3/maturin-action@")
+        for s in bw["steps"]
+    )
+
+    # sdist builds with ephemeral RC rewrite and crlibm header checks.
+    bs = jobs["build-sdist"]
+    assert bs["needs"] == "gate"
+    bs_rewrite = next(
+        s for s in bs["steps"] if "Rewrite CI manifest" in s.get("name", "")
+    )
+    assert bs_rewrite["if"] == bw_rewrite["if"]
+    bs_runs = "\n".join(_step_runs(bs))
+    assert "maturin sdist" in bs_runs
+    assert "crates/spyres-crlibm-sys/csrc/" in bs_runs
+    assert "crates/spyres-crlibm-sys/config/" in bs_runs
+
+    # test-wheel runs tests/wheel/test_user_mesa_wheel.py & masks provenance.
+    tw = jobs["test-wheel"]
+    assert tw["needs"] == "build-wheels"
+    assert any(
+        str(s.get("uses", "")).startswith("actions/checkout@")
+        for s in tw["steps"]
+    )
+    tw_runs = "\n".join(_step_runs(tw))
+    assert re.search(r'spyres"?\s+data\s+fetch', tw_runs)
+    assert re.search(r'spyres"?\s+data\s+verify', tw_runs)
+    assert "tests/wheel/test_user_mesa_wheel.py" in tw_runs
+    assert "spyres diff history" not in tw_runs
+    assert "MESA_SDK_version" in tw_runs
+    assert "<MASKED>" in tw_runs
+    assert "year_month_day_when_created" in tw_runs
+
+    xplat = jobs["cross-platform-check"]
+    assert xplat["needs"] == "test-wheel"
+    xplat_runs = "\n".join(_step_runs(xplat))
+    for plat in ("linux-x86_64", "linux-aarch64", "macos-arm64"):
+        assert plat in xplat_runs
+
+    # TestPyPI (RCs + final) -> TestPyPI smoke -> PyPI + GitHub Release (final).
+    pub_test = jobs["publish-testpypi"]
+    assert pub_test["environment"]["name"] == "testpypi"
+    assert pub_test["permissions"] == {"id-token": "write"}
+    assert "github.event_name == 'push'" in pub_test["if"]
+    assert "is_prerelease" not in pub_test["if"]
+
+    smoke = jobs["testpypi-smoke"]
+    assert set(smoke["needs"]) == {"gate", "publish-testpypi"}
+    assert "github.event_name == 'push'" in smoke["if"]
+    assert {e["os"] for e in smoke["strategy"]["matrix"]["include"]} == {
+        "ubuntu-24.04",
+        "ubuntu-24.04-arm",
+        "macos-14",
+    }
+
+    pub_pypi = jobs["publish-pypi"]
+    assert pub_pypi["environment"]["name"] == "pypi"
+    assert pub_pypi["permissions"] == {"id-token": "write"}
+    assert set(pub_pypi["needs"]) == {
+        "gate",
+        "build-wheels",
+        "build-sdist",
+        "testpypi-smoke",
+    }
+    assert "needs.gate.outputs.is_prerelease == 'false'" in pub_pypi["if"]
+
+    gh_rel = jobs["github-release"]
+    assert gh_rel["permissions"] == {"contents": "write"}
+    assert set(gh_rel["needs"]) == {
+        "gate",
+        "build-wheels",
+        "build-sdist",
+        "testpypi-smoke",
+        "publish-pypi",
+    }
+    assert "needs.gate.outputs.is_prerelease == 'false'" in gh_rel["if"]
+    gh_rel_runs = "\n".join(_step_runs(gh_rel))
+    assert "SHA256SUMS.txt" in gh_rel_runs
+    assert "gh release create" in gh_rel_runs
+
+
+def test_release_version_metadata_and_docs_consistency() -> None:
+    """Verify base versions, changelog extraction boundary, & release docs."""
+    pyproject = tomllib.loads(PYPROJECT_TOML.read_text(encoding="utf-8"))
+    cargo = tomllib.loads(CARGO_TOML.read_text(encoding="utf-8"))
+    py_ver = str(pyproject["project"]["version"])
+    cargo_ver = str(cargo["workspace"]["package"]["version"])
+
+    assert re.fullmatch(r"\d+\.\d+\.\d+", py_ver) is not None
+    assert py_ver == cargo_ver
+
+    changelog = CHANGELOG_MD.read_text(encoding="utf-8")
+    assert f"## [{py_ver}]" in changelog
+    assert "## [Pre-Release History]" in changelog
+    pat = re.compile(
+        rf"^## \[{re.escape(py_ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    extracted = pat.search(changelog)
+    assert extracted is not None
+    notes = extracted.group(1).strip()
+    assert notes
+    assert "Pre-Release History" not in notes
+    for bad_phrase in (
+        "zero FMA contraction",
+        "validated fast mode",
+        "full evolution engines",
+        "complete sdist",
+    ):
+        assert bad_phrase not in notes
+
+    releasing = RELEASING_MD.read_text(encoding="utf-8")
+    assert "Do not commit `-rc`" in releasing
+    assert "requiring manual deployment reviewer" in releasing
+    assert "--force" not in releasing
+    assert "Bijective Known-Gaps & Level-2 Module Hex Gates" in releasing
+
+    install = INSTALL_MD.read_text(encoding="utf-8")
+    assert "macosx_11_0_arm64" in install
+    assert "macos_11_0_arm64" not in install
+    assert "pip install spyres" in install
