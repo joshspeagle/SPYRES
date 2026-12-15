@@ -428,6 +428,28 @@ fn test_n1_brent_edge_cases() {
     assert_eq!(ierr_gnh, 0);
     assert_eq!(xg_nan_hi, 0.0);
     assert_eq!(fg_nan_hi, 4.0);
+
+    // #1110: max_tries = i32::MAX must not overflow wrapping_add(1) and skip.
+    let (fl_max, xl_max, ierr_max) =
+        brent_local_min(i32::MAX, -1.0, 2.0, 1e-10, 1e-10, &mut |x| x * x);
+    assert_eq!(ierr_max, 0);
+    assert!(xl_max.abs() <= 1e-9);
+    assert!(fl_max <= 1e-18);
+
+    let (fg_max, xg_max, ierr_gmax) = brent_global_min(
+        i32::MAX,
+        -1.0,
+        2.0,
+        0.5,
+        2.0,
+        f64::EPSILON,
+        1e-8,
+        1e-8,
+        &mut |x| x * x,
+    );
+    assert_eq!(ierr_gmax, 0);
+    assert!(xg_max.abs() <= 1e-7);
+    assert!(fg_max <= 1e-14);
 }
 
 #[test]

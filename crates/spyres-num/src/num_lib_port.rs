@@ -30,9 +30,11 @@ pub type Derivs<'a> = dyn FnMut(usize, f64, &mut [f64], &mut [f64]) -> i32 + 'a;
 /// `rk2` (`num_rk2.dek:4-41`): one midpoint step. `yout` is set only when
 /// `derivs` succeeds. Returns `ierr`.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics when `y`, `dydx`, or `yout` has fewer than `n` elements (`#169`).
+/// Returns [`NumError::InvalidParameter`] when `y`, `dydx`, or `yout` has
+/// fewer than `n` elements (upstream indexes assumed-shape slices up to `n`
+/// without bounds checks, `#169`, `#1801`).
 pub fn rk2(
     n: usize,
     y: &mut [f64],
@@ -41,11 +43,12 @@ pub fn rk2(
     h: f64,
     yout: &mut [f64],
     derivs: &mut Derivs<'_>,
-) -> i32 {
-    assert!(
-        y.len() >= n && dydx.len() >= n && yout.len() >= n,
-        "rk2: y, dydx, and yout must have length at least n ({n}) (#169)",
-    );
+) -> Result<i32, NumError> {
+    if y.len() < n || dydx.len() < n || yout.len() < n {
+        return Err(NumError::InvalidParameter(
+            "rk2: y, dydx, and yout must have length at least n (#169, #1801)",
+        ));
+    }
     let hh = f_mul_mesa(h, 0.5);
     let mut yt = vec![SNAN_LOCAL; n];
     let mut dyt = vec![SNAN_LOCAL; n];
@@ -54,20 +57,22 @@ pub fn rk2(
     }
     let ierr = derivs(n, f_add_mesa(x, hh), &mut yt, &mut dyt);
     if ierr != 0 {
-        return ierr;
+        return Ok(ierr);
     }
     for i in 0..n {
         yout[i] = f_add_mesa(y[i], f_mul_mesa(h, dyt[i]));
     }
-    ierr
+    Ok(ierr)
 }
 
 /// `rk4` (`num_rk4.dek:4-53`): one classical fourth-order step. `yout` is set
 /// only when all three `derivs` stages succeed. Returns `ierr`.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics when `y`, `dydx`, or `yout` has fewer than `n` elements (`#169`).
+/// Returns [`NumError::InvalidParameter`] when `y`, `dydx`, or `yout` has
+/// fewer than `n` elements (upstream indexes assumed-shape slices up to `n`
+/// without bounds checks, `#169`, `#1801`).
 pub fn rk4(
     n: usize,
     y: &mut [f64],
@@ -76,11 +81,12 @@ pub fn rk4(
     h: f64,
     yout: &mut [f64],
     derivs: &mut Derivs<'_>,
-) -> i32 {
-    assert!(
-        y.len() >= n && dydx.len() >= n && yout.len() >= n,
-        "rk4: y, dydx, and yout must have length at least n ({n}) (#169)",
-    );
+) -> Result<i32, NumError> {
+    if y.len() < n || dydx.len() < n || yout.len() < n {
+        return Err(NumError::InvalidParameter(
+            "rk4: y, dydx, and yout must have length at least n (#169, #1801)",
+        ));
+    }
     let hh = f_mul_mesa(h, 0.5);
     let xh = f_add_mesa(x, hh);
     let mut yt = vec![SNAN_LOCAL; n];
@@ -91,14 +97,14 @@ pub fn rk4(
     }
     let ierr = derivs(n, xh, &mut yt, &mut dyt);
     if ierr != 0 {
-        return ierr;
+        return Ok(ierr);
     }
     for i in 0..n {
         yt[i] = f_add_mesa(y[i], f_mul_mesa(hh, dyt[i]));
     }
     let ierr = derivs(n, xh, &mut yt, &mut dym);
     if ierr != 0 {
-        return ierr;
+        return Ok(ierr);
     }
     for i in 0..n {
         yt[i] = f_add_mesa(y[i], f_mul_mesa(h, dym[i]));
@@ -106,14 +112,14 @@ pub fn rk4(
     }
     let ierr = derivs(n, f_add_mesa(x, h), &mut yt, &mut dyt);
     if ierr != 0 {
-        return ierr;
+        return Ok(ierr);
     }
     for i in 0..n {
         let sum =
             f_add_mesa(f_add_mesa(dydx[i], dyt[i]), f_mul_mesa(2.0, dym[i]));
         yout[i] = f_add_mesa(y[i], f_div_mesa(f_mul_mesa(sum, h), 6.0));
     }
-    ierr
+    Ok(ierr)
 }
 
 /// `dfridr` (`num_dfridr.dek:1-45`): Ridders' derivative of `func` at 0 with

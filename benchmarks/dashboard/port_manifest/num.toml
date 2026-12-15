@@ -630,7 +630,7 @@ module = "num"
 upstream_lines = 41
 upstream_sha256 = "9d083c9aaaed49003dbb9e89389de71b246a27001e25fdfcf7f0a9ad98ea7258"
 spyres_files = ["crates/spyres-num/src/num_lib_port.rs"]
-notes = "rk2 ported verbatim in num_lib_port.rs: the caller supplies dydx and derivs is called once. The stand-in rk.rs is untouched. No oracle yet."
+notes = "rk2 ported verbatim in num_lib_port.rs and re-exported at crate root (legacy stand-in removed from rk.rs): caller supplies dydx and derivs is called once, returning Result<i32, NumError> on short slices. No compiled upstream oracle yet."
 
 [files.routine_map]
 "rk2" = "crates/spyres-num/src/num_lib_port.rs::rk2"
@@ -641,7 +641,7 @@ module = "num"
 upstream_lines = 53
 upstream_sha256 = "dc1f4835ce0dc9120139c3c6e962777609adcee67898c23c9b048e45d08693b8"
 spyres_files = ["crates/spyres-num/src/num_lib_port.rs"]
-notes = "rk4 ported verbatim in num_lib_port.rs: the caller supplies dydx and derivs is called three times, with upstream's weighted sum. The stand-in rk.rs is untouched. No oracle yet."
+notes = "rk4 ported verbatim in num_lib_port.rs and re-exported at crate root (legacy stand-in removed from rk.rs): caller supplies dydx and derivs is called three times with upstream's weighted sum, returning Result<i32, NumError> on short slices. No compiled upstream oracle yet."
 
 [files.routine_map]
 "rk4" = "crates/spyres-num/src/num_lib_port.rs::rk4"

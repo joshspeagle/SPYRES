@@ -66,16 +66,19 @@ fn test_rk2_and_rk4_exhibit_expected_convergence_orders() {
     let mut y_rk2_h = [0.0];
     assert_eq!(
         rk2(1, &mut y, &[-1.0], 0.0, 0.1, &mut y_rk2_h, &mut derivs),
-        0
+        Ok(0)
     );
 
     let mut ym = [0.0];
-    assert_eq!(rk2(1, &mut y, &[-1.0], 0.0, 0.05, &mut ym, &mut derivs), 0);
+    assert_eq!(
+        rk2(1, &mut y, &[-1.0], 0.0, 0.05, &mut ym, &mut derivs),
+        Ok(0)
+    );
     let dym0 = [-ym[0]];
     let mut y_rk2_half = [0.0];
     assert_eq!(
         rk2(1, &mut ym, &dym0, 0.05, 0.05, &mut y_rk2_half, &mut derivs),
-        0
+        Ok(0)
     );
     let ratio_rk2 =
         (y_rk2_h[0] - y_exact).abs() / (y_rk2_half[0] - y_exact).abs();
@@ -84,7 +87,7 @@ fn test_rk2_and_rk4_exhibit_expected_convergence_orders() {
     let mut y_rk4_h = [0.0];
     assert_eq!(
         rk4(1, &mut y, &[-1.0], 0.0, 0.1, &mut y_rk4_h, &mut derivs),
-        0
+        Ok(0)
     );
     assert!((y_rk4_h[0] - y_exact).abs() <= 1e-7);
 }
@@ -107,7 +110,7 @@ fn test_rk2_and_rk4_honor_dydx_stage_counts_and_ierr_exits() {
             };
         assert_eq!(
             rk2(2, &mut y, &dydx, 1.0, 1.0, &mut yout, &mut stage1_rk2),
-            0
+            Ok(0)
         );
     }
     assert_eq!(calls, 1);
@@ -118,7 +121,7 @@ fn test_rk2_and_rk4_honor_dydx_stage_counts_and_ierr_exits() {
     yout = sentinel;
     assert_eq!(
         rk2(2, &mut y, &dydx, 1.0, 1.0, &mut yout, &mut |_, _, _, _| -7),
-        -7
+        Ok(-7)
     );
     assert_eq!(yout, sentinel);
 
@@ -136,7 +139,7 @@ fn test_rk2_and_rk4_honor_dydx_stage_counts_and_ierr_exits() {
                     0
                 }
             });
-        assert_eq!(ierr, -fail_stage);
+        assert_eq!(ierr, Ok(-fail_stage));
         assert_eq!(stage, fail_stage);
         assert_eq!(yout, sentinel);
     }
@@ -168,7 +171,7 @@ fn test_rk2_and_rk4_honor_dydx_stage_counts_and_ierr_exits() {
             0
         },
     );
-    assert_eq!(ierr, 0);
+    assert_eq!(ierr, Ok(0));
     assert_eq!(rk4_calls, 3);
     assert_eq!(t_hist, vec![0.35, 0.35, 0.7]);
     let expected = y0 + (1.0 + 7.0 + 2.0 * (3.0 + 5.0)) * h / 6.0;
@@ -176,11 +179,10 @@ fn test_rk2_and_rk4_honor_dydx_stage_counts_and_ierr_exits() {
 }
 
 #[test]
-#[should_panic(expected = "#169")]
-fn test_rk2_panics_explicitly_on_short_slice() {
+fn test_rk2_returns_error_on_short_slice() {
     let mut y = [1.0];
     let mut out = [0.0];
-    let _ = rk2(
+    let err = rk2(
         2,
         &mut y,
         &[0.0, 0.0],
@@ -188,15 +190,21 @@ fn test_rk2_panics_explicitly_on_short_slice() {
         0.1,
         &mut out,
         &mut |_, _, _, _| 0,
-    );
+    )
+    .unwrap_err();
+    match err {
+        NumError::InvalidParameter(msg) => {
+            assert!(msg.contains("#1801"), "{msg}");
+        }
+        other => panic!("expected InvalidParameter, got {other:?}"),
+    }
 }
 
 #[test]
-#[should_panic(expected = "#169")]
-fn test_rk4_panics_explicitly_on_short_slice() {
+fn test_rk4_returns_error_on_short_slice() {
     let mut y = [1.0, 2.0];
     let mut out = [0.0];
-    let _ = rk4(
+    let err = rk4(
         2,
         &mut y,
         &[0.0, 0.0],
@@ -204,7 +212,14 @@ fn test_rk4_panics_explicitly_on_short_slice() {
         0.1,
         &mut out,
         &mut |_, _, _, _| 0,
-    );
+    )
+    .unwrap_err();
+    match err {
+        NumError::InvalidParameter(msg) => {
+            assert!(msg.contains("#1801"), "{msg}");
+        }
+        other => panic!("expected InvalidParameter, got {other:?}"),
+    }
 }
 
 /// Verifies [`dopri5`] and [`DopriResult::dense_eval`] (`contd5`) against the

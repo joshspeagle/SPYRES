@@ -53,7 +53,7 @@ pub fn eval_global_min(
     }
     let mut y3;
     let mut iter = 1_i32;
-    while iter <= max_tries.wrapping_add(1) {
+    while i64::from(iter) <= i64::from(max_tries) + 1 {
         if iter > max_tries {
             ierr = -1;
             break;
@@ -183,7 +183,7 @@ pub fn eval_local_min(
     let mut fv = fw;
     let mut d = 0.0_f64;
     let mut iter = 1_i32;
-    while iter <= max_tries.wrapping_add(1) {
+    while i64::from(iter) <= i64::from(max_tries) + 1 {
         let m = 0.5 * (sa + sb);
         let tol = eps * x.abs() + t;
         let t2 = 2.0 * tol;
