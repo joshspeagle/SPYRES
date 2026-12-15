@@ -3,8 +3,8 @@
 
 [summary]
 schema_version = 1
-scanned_rust_files = 1164
-test_files_excluded = 182
+scanned_rust_files = 1213
+test_files_excluded = 183
 test_hits_excluded = 14
 suppressed_tier2_hits = 103
 tracked_branch_hits = 65
@@ -72,26 +72,9 @@ status_reason = "ok"
 snippet = "return Err(AdiplsError::UnsupportedControl {"
 
 [[branches]]
-id = "adipls::driver::readml_model_irotkr"
-crate = "spyres-adipls"
-path = "crates/spyres-adipls/src/driver.rs"
-symbol = "AdiplsSolver::readml_model"
-pattern_tag = "variant:AdiplsError::UnsupportedControl"
-classification = "declared_unsupported"
-issue = "#1791"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["adipls/adipack.c/adipls/adipls.c.d.f (partial)"]
-manifest_routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "return Err(AdiplsError::UnsupportedControl {"
-
-[[branches]]
 id = "adipls::driver::run_call_body_trial_stream"
 crate = "spyres-adipls"
-path = "crates/spyres-adipls/src/driver.rs"
+path = "crates/spyres-adipls/src/driver/call_body.rs"
 symbol = "AdiplsSolver::run_call_body"
 pattern_tag = "variant:AdiplsError::UnsupportedControl"
 classification = "api_subset"
@@ -106,9 +89,26 @@ status_reason = "ok"
 snippet = "return Err(AdiplsError::UnsupportedControl {"
 
 [[branches]]
+id = "adipls::driver::readml_model_irotkr"
+crate = "spyres-adipls"
+path = "crates/spyres-adipls/src/driver/run.rs"
+symbol = "AdiplsSolver::readml_model"
+pattern_tag = "variant:AdiplsError::UnsupportedControl"
+classification = "declared_unsupported"
+issue = "#1791"
+issue_state = "open"
+manifest_policy = "must_mark_partial"
+manifest_refs = ["adipls/adipack.c/adipls/adipls.c.d.f (partial)"]
+manifest_routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "return Err(AdiplsError::UnsupportedControl {"
+
+[[branches]]
 id = "adipls::driver::run_adipls_program_itrsig"
 crate = "spyres-adipls"
-path = "crates/spyres-adipls/src/driver.rs"
+path = "crates/spyres-adipls/src/driver/run.rs"
 symbol = "run_adipls_program"
 pattern_tag = "variant:AdiplsError::UnsupportedControl"
 classification = "declared_unsupported"
@@ -346,14 +346,14 @@ snippet = "LAPACK branch not ported in spyres_mtx::band_lapack"
 [[branches]]
 id = "mtx::bcyclic::map_lapack_err"
 crate = "spyres-mtx"
-path = "crates/spyres-mtx/src/bcyclic.rs"
+path = "crates/spyres-mtx/src/bcyclic/solver.rs"
 symbol = "map_lapack_err"
 pattern_tag = "ident:UnportedPath"
 classification = "stale_scaffolding"
 issue = ""
 issue_state = "none"
 manifest_policy = "allow_full"
-manifest_refs = ["mtx/private/bcyclic.f90 (full)", "mtx/private/my_lapack95.f90 (full)", "mtx/public/mtx_solve_routines.inc (full)", "star/private/star_bcyclic.f90 (full)"]
+manifest_refs = ["mtx/private/bcyclic.f90 (full)", "star/private/star_bcyclic.f90 (full)"]
 manifest_routines = []
 is_unwired = false
 is_full_mismatch = false
@@ -448,7 +448,7 @@ snippet = "lapack_decsol dgetrf reported an unported LAPACK path"
 [[branches]]
 id = "num::mod_dc_decsol::slvrod_second_order"
 crate = "spyres-num"
-path = "crates/spyres-num/src/mod_dc_decsol.rs"
+path = "crates/spyres-num/src/mod_dc_decsol/slvrod.rs"
 symbol = "slvrod"
 pattern_tag = "str:not_supported"
 classification = "upstream_faithful"
@@ -1150,9 +1150,9 @@ is_unwired = false
 snippet = "/// an unported path), so the search is wound down without further"
 
 [[stale_comments]]
-path = "crates/spyres-gyre/src/ad.rs"
+path = "crates/spyres-gyre/src/ad/eqns.rs"
 crate = "spyres-gyre"
-symbol = "ad"
+symbol = "eqns"
 pattern_tag = "str:unported"
 is_unwired = false
 snippet = "/// [`GyreError::Unported`] or invalid options."
@@ -1214,17 +1214,17 @@ is_unwired = false
 snippet = "/// [`GyreError::Unported`] (`ZGESVX` is not ported)."
 
 [[stale_comments]]
-path = "crates/spyres-gyre/src/mode.rs"
+path = "crates/spyres-gyre/src/mode/wave.rs"
 crate = "spyres-gyre"
-symbol = "mode"
+symbol = "wave"
 pattern_tag = "str:unported"
 is_unwired = false
 snippet = "/// Model and unported-path errors from the eigenfunction functions."
 
 [[stale_comments]]
-path = "crates/spyres-gyre/src/mode.rs"
+path = "crates/spyres-gyre/src/mode/wave.rs"
 crate = "spyres-gyre"
-symbol = "mode"
+symbol = "wave"
 pattern_tag = "str:unported"
 is_unwired = false
 snippet = "/// Model and unported-path errors from the eigenfunction functions."
@@ -1254,9 +1254,9 @@ is_unwired = false
 snippet = "//! `restore_ieee_state_`) have no numerical effect and are not ported."
 
 [[stale_comments]]
-path = "crates/spyres-mtx/src/bcyclic.rs"
+path = "crates/spyres-mtx/src/bcyclic/solver.rs"
 crate = "spyres-mtx"
-symbol = "bcyclic"
+symbol = "solver"
 pattern_tag = "str:unported"
 is_unwired = false
 snippet = "// Explicit errors for unported LAPACK paths (`nvar > 64`, `dgecon`"
@@ -1278,20 +1278,20 @@ is_unwired = false
 snippet = "/// A branch upstream would take that is not ported."
 
 [[stale_comments]]
-path = "crates/spyres-num/src/mod_dc_decsol.rs"
+path = "crates/spyres-num/src/mod_dc_decsol/decomr.rs"
 crate = "spyres-num"
-symbol = "mod_dc_decsol"
-pattern_tag = "str:not_ported"
-is_unwired = false
-snippet = "/// (`slvrod.dek:93-143`) is unreachable upstream and is not ported."
-
-[[stale_comments]]
-path = "crates/spyres-num/src/mod_dc_decsol.rs"
-crate = "spyres-num"
-symbol = "mod_dc_decsol"
+symbol = "decomr"
 pattern_tag = "str:not_ported"
 is_unwired = false
 snippet = "/// and are not ported."
+
+[[stale_comments]]
+path = "crates/spyres-num/src/mod_dc_decsol/slvrod.rs"
+crate = "spyres-num"
+symbol = "slvrod"
+pattern_tag = "str:not_ported"
+is_unwired = false
+snippet = "/// (`slvrod.dek:93-143`) is unreachable upstream and is not ported."
 
 [[stale_comments]]
 path = "crates/spyres-py/src/star/extras_directives_py.rs"

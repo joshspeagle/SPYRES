@@ -425,11 +425,6 @@
   ],
   "open_pull_requests": [
     {
-      "number": 1779,
-      "title": "feat(restart): implement other_photo_read handlers and photo_read snapshot support",
-      "draft": false
-    },
-    {
       "number": 1793,
       "title": "refactor(crates): split oversized adipls, gyre, kap, mtx, num, and astero modules",
       "draft": false
@@ -445,9 +440,9 @@
       "draft": false
     },
     {
-      "number": 1799,
-      "title": "fix(num): port MESA 26.4.1 edge cases for brent, integrate, dfridr, rk2/rk4, and linear_interp",
-      "draft": false
+      "number": 1805,
+      "title": "data(harness): rebaseline artifact gate to mesa-artifacts-v2 (#1024, #1742)",
+      "draft": true
     }
   ],
   "deferred_169": [
@@ -5441,7 +5436,7 @@
     {
       "number": 1110,
       "title": "[Parity] num brent_global_min & brent_local_min drop machep/ierr=-1 on max_tries exhaustion and override max_tries == 0",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5486,7 +5481,7 @@
     {
       "number": 1115,
       "title": "[Parity] num::simp38 drops all 4 callback ierr != 0 early-return paths",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5495,7 +5490,7 @@
     {
       "number": 1116,
       "title": "[Parity] num::dfridr uses NTAB=10 and CON=1.4 instead of upstream ntab=20, con=sqrt(2), con2=2.0",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5558,7 +5553,7 @@
     {
       "number": 1123,
       "title": "[Parity] num::rk2 & num::rk4 drop caller dydx argument and rk4 reassociates weighted sum",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5567,7 +5562,7 @@
     {
       "number": 1125,
       "title": "[Parity] num::linear_interp uses f64::midpoint on x2 == x1 avoiding (y1 + y2) / 2 overflow",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"

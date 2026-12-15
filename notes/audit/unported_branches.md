@@ -5,8 +5,8 @@
 
 | Metric | Count |
 | :--- | ---: |
-| Scanned Rust files | 1164 |
-| Excluded test files | 182 |
+| Scanned Rust files | 1213 |
+| Excluded test files | 183 |
 | Excluded test pattern hits | 14 |
 | Suppressed Tier-2 hits | 103 |
 | Tracked code branch hits | 65 |
@@ -27,9 +27,9 @@
 | `adipls::rdfrqr::list_read_subset` | `crates/spyres-adipls/src/adipls_rdfrqr.rs` | `list_read` | `declared_unsupported` | #1791 (open) | `must_mark_partial` | adipls/adipack.c/adipls/rdfrqr.d.f:partial |
 | `adipls::srdist::i_inout_files_error` | `crates/spyres-adipls/src/adipls_srdist_main.rs` | `i_inout_files_error` | `deferred_scope` | #1693 (open) | `must_mark_partial` | adipls/adipack.c/adiajobs/sr/srdist.c.d.f:partial |
 | `adipls::srdist::parameter_call_records_istdpr` | `crates/spyres-adipls/src/adipls_srdist_main.rs` | `srdist_parameter_call_records` | `api_subset` | none | `allow_full` | adipls/adipack.c/adiajobs/sr/srdist.c.d.f:partial |
-| `adipls::driver::readml_model_irotkr` | `crates/spyres-adipls/src/driver.rs` | `AdiplsSolver::readml_model` | `declared_unsupported` | #1791 (open) | `must_mark_partial` | adipls/adipack.c/adipls/adipls.c.d.f:partial |
-| `adipls::driver::run_call_body_trial_stream` | `crates/spyres-adipls/src/driver.rs` | `AdiplsSolver::run_call_body` | `api_subset` | none | `allow_full` | adipls/adipack.c/adipls/adipls.c.d.f:partial |
-| `adipls::driver::run_adipls_program_itrsig` | `crates/spyres-adipls/src/driver.rs` | `run_adipls_program` | `declared_unsupported` | #1791 (open) | `must_mark_partial` | adipls/adipack.c/adipls/adipls.c.d.f:partial, adipls/adipack.c/adipls/main.c.d.f:partial |
+| `adipls::driver::run_call_body_trial_stream` | `crates/spyres-adipls/src/driver/call_body.rs` | `AdiplsSolver::run_call_body` | `api_subset` | none | `allow_full` | adipls/adipack.c/adipls/adipls.c.d.f:partial |
+| `adipls::driver::readml_model_irotkr` | `crates/spyres-adipls/src/driver/run.rs` | `AdiplsSolver::readml_model` | `declared_unsupported` | #1791 (open) | `must_mark_partial` | adipls/adipack.c/adipls/adipls.c.d.f:partial |
+| `adipls::driver::run_adipls_program_itrsig` | `crates/spyres-adipls/src/driver/run.rs` | `run_adipls_program` | `declared_unsupported` | #1791 (open) | `must_mark_partial` | adipls/adipack.c/adipls/adipls.c.d.f:partial, adipls/adipack.c/adipls/main.c.d.f:partial |
 | `adipls::driver_echo::label_6_again_second_paramset` | `crates/spyres-adipls/src/driver_echo.rs` | `label_6_again` | `declared_unsupported` | #1791 (open) | `must_mark_partial` | adipls/adipack.c/adipls/adipls.c.d.f:partial |
 | `astero::pulse::adipls_support_map_pulse_err` | `crates/spyres-astero/src/pulse/adipls_support.rs` | `map_pulse_err` | `stale_scaffolding` | none | `allow_full` | astero/private/adipls_support.f90:full, astero/private/adipls_support_procs.f90:full, astero/public/astero_lib.f90:full |
 | `binary::system::photos_other_binary_write` | `crates/spyres-binary/src/system/photos.rs` | `load_mesa_binary_photo` | `unported_branch` | #1789 (open) | `must_mark_partial` | binary/private/binary_photos.f90:partial |
@@ -43,13 +43,13 @@
 | `gyre::powi::unverified_powi_chain` | `crates/spyres-gyre/src/powi.rs` | `powi_const` | `api_subset` | none | `not_applicable` | unmapped |
 | `mtx::band_lapack::dgbsvx_from` | `crates/spyres-mtx/src/band_lapack/dgbsvx.rs` | `MtxError::from` | `stale_scaffolding` | none | `allow_full` | unmapped |
 | `mtx::band_lapack::dgbsvx_from` | `crates/spyres-mtx/src/band_lapack/dgbsvx.rs` | `MtxError::from` | `stale_scaffolding` | none | `allow_full` | unmapped |
-| `mtx::bcyclic::map_lapack_err` | `crates/spyres-mtx/src/bcyclic.rs` | `map_lapack_err` | `stale_scaffolding` | none | `allow_full` | mtx/private/bcyclic.f90:full, mtx/private/my_lapack95.f90:full, mtx/public/mtx_solve_routines.inc:full, star/private/star_bcyclic.f90:full |
+| `mtx::bcyclic::map_lapack_err` | `crates/spyres-mtx/src/bcyclic/solver.rs` | `map_lapack_err` | `stale_scaffolding` | none | `allow_full` | mtx/private/bcyclic.f90:full, star/private/star_bcyclic.f90:full |
 | `mtx::lapack::lapack_error_enum` | `crates/spyres-mtx/src/lapack/mod.rs` | `LapackError` | `stale_scaffolding` | none | `allow_full` | unmapped |
 | `mtx::lapack::lapack_error_fmt` | `crates/spyres-mtx/src/lapack/mod.rs` | `LapackError::fmt` | `stale_scaffolding` | none | `allow_full` | unmapped |
 | `mtx::lapack::lapack_error_fmt` | `crates/spyres-mtx/src/lapack/mod.rs` | `LapackError::fmt` | `stale_scaffolding` | none | `allow_full` | unmapped |
 | `mtx::decsol_unwired::lapack_decsol` | `crates/spyres-mtx/src/mtx_decsol_unwired.rs` | `lapack_decsol` | `stale_scaffolding` | none | `allow_full` | mtx/public/mtx_bcyclic_dble_decsol.dek:full, mtx/public/mtx_dble_decsol.dek:full, mtx/public/mtx_jac.dek:full, mtx/public/mtx_tridiag_decsol.dek:full |
 | `mtx::decsol_unwired::lapack_decsol` | `crates/spyres-mtx/src/mtx_decsol_unwired.rs` | `lapack_decsol` | `stale_scaffolding` | none | `allow_full` | mtx/public/mtx_bcyclic_dble_decsol.dek:full, mtx/public/mtx_dble_decsol.dek:full, mtx/public/mtx_jac.dek:full, mtx/public/mtx_tridiag_decsol.dek:full |
-| `num::mod_dc_decsol::slvrod_second_order` | `crates/spyres-num/src/mod_dc_decsol.rs` | `slvrod` | `upstream_faithful` | none | `allow_full` | num/private/slvrod.dek:full |
+| `num::mod_dc_decsol::slvrod_second_order` | `crates/spyres-num/src/mod_dc_decsol/slvrod.rs` | `slvrod` | `upstream_faithful` | none | `allow_full` | num/private/slvrod.dek:full |
 | `num::mod_newton::block_triangular_jacobian` | `crates/spyres-num/src/mod_newton.rs` | `Ctx::setmatrix` | `upstream_faithful` | none | `allow_full` | num/private/mod_newton.f90:full |
 | `rates::weak::eval_weak_reaction_info_ecapture` | `crates/spyres-rates/src/weak.rs` | `eval_weak_reaction_info` | `unported_branch` | #1790 (open) | `must_mark_partial` | rates/public/rates_lib.f90:partial |
 | `replay_state::bindings::use_other_eps_grav` | `crates/spyres-replay-state/src/bindings.rs` | `eps_grav_cell` | `unported_branch` | #1792 (open) | `not_applicable` | unmapped |
@@ -102,7 +102,7 @@ None.
   - `crates/spyres-gyre/src/lib.rs` (`GyreError::fmt`): `Self::Unported { what, at } => {`
   - `crates/spyres-mtx/src/band_lapack/dgbsvx.rs` (`MtxError::from`): `LapackError::UnportedPath { .. } => MtxError::InvalidParameter(`
   - `crates/spyres-mtx/src/band_lapack/dgbsvx.rs` (`MtxError::from`): `LAPACK branch not ported in spyres_mtx::band_lapack`
-  - `crates/spyres-mtx/src/bcyclic.rs` (`map_lapack_err`): `\| LapackError::UnportedPath { .. } => MtxError::InvalidParameter(`
+  - `crates/spyres-mtx/src/bcyclic/solver.rs` (`map_lapack_err`): `\| LapackError::UnportedPath { .. } => MtxError::InvalidParameter(`
   - `crates/spyres-mtx/src/lapack/mod.rs` (`LapackError`): `UnportedPath {`
   - `crates/spyres-mtx/src/lapack/mod.rs` (`LapackError::fmt`): `Self::UnportedPath { routine, lines } => write!(`
   - `crates/spyres-mtx/src/lapack/mod.rs` (`LapackError::fmt`): `{routine}: branch at lines {lines} of the Reference LAPACK 3.12.0 source is not ported (never reached by GYRE's calls)`
@@ -119,7 +119,7 @@ None.
   - `crates/spyres-adipls/src/adipls_kernels.rs` (`adipls_kernels`): `//! its debug writes never run and are not ported.`
   - `crates/spyres-adipls/src/error.rs` (`error`): `/// Attempted to execute an unported or unsupported ADIPLS control path`
   - `crates/spyres-astero/src/search/simplex.rs` (`simplex`): `/// an unported path), so the search is wound down without further`
-  - `crates/spyres-gyre/src/ad.rs` (`ad`): `/// ['GyreError::Unported'] or invalid options.`
+  - `crates/spyres-gyre/src/ad/eqns.rs` (`eqns`): `/// ['GyreError::Unported'] or invalid options.`
   - `crates/spyres-gyre/src/lapack/svd.rs` (`svd`): `/// options (paths 1-8 and 1t-8t) are not ported.`
   - `crates/spyres-gyre/src/lapack/zgesvx.rs` (`zgesvx`): `/// are not ported because 'ZGESVX' calls 'ZLANTR' with ''M'' alone, so the`
   - `crates/spyres-gyre/src/lib.rs` (`lib`): `/// A branch upstream takes that is not ported yet.`
@@ -127,16 +127,16 @@ None.
   - `crates/spyres-gyre/src/lib.rs` (`lib`): `//! Branches the reached cases do not take return ['GyreError::Unported']`
   - `crates/spyres-gyre/src/lib.rs` (`lib`): `/// Errors of the GYRE port: upstream 'ASSERT'/'ABORT' stops, unported`
   - `crates/spyres-gyre/src/linalg.rs` (`linalg`): `/// ['GyreError::Unported'] ('ZGESVX' is not ported).`
-  - `crates/spyres-gyre/src/mode.rs` (`mode`): `/// Model and unported-path errors from the eigenfunction functions.`
-  - `crates/spyres-gyre/src/mode.rs` (`mode`): `/// Model and unported-path errors from the eigenfunction functions.`
+  - `crates/spyres-gyre/src/mode/wave.rs` (`wave`): `/// Model and unported-path errors from the eigenfunction functions.`
+  - `crates/spyres-gyre/src/mode/wave.rs` (`wave`): `/// Model and unported-path errors from the eigenfunction functions.`
   - `crates/spyres-gyre/src/orbit_par_m.rs` (`orbit_par_m`): `//! only; the namelist reader 'read_orbit_par' is not ported.`
   - `crates/spyres-gyre/src/search.rs` (`search`): `/// ['GyreError::Unported'] for file grids; frequency-unit errors.`
   - `crates/spyres-gyre/src/tar_eigen_m.rs` (`tar_eigen_m`): `//! 'restore_ieee_state_') have no numerical effect and are not ported.`
-  - `crates/spyres-mtx/src/bcyclic.rs` (`bcyclic`): `// Explicit errors for unported LAPACK paths ('nvar > 64', 'dgecon'`
+  - `crates/spyres-mtx/src/bcyclic/solver.rs` (`solver`): `// Explicit errors for unported LAPACK paths ('nvar > 64', 'dgecon'`
   - `crates/spyres-mtx/src/lapack/eig.rs` (`eig`): `// the blocked reduction (DLAHR2/DLARFB), which is not ported.`
   - `crates/spyres-mtx/src/lapack/mod.rs` (`mod`): `/// A branch upstream would take that is not ported.`
-  - `crates/spyres-num/src/mod_dc_decsol.rs` (`mod_dc_decsol`): `/// ('slvrod.dek:93-143') is unreachable upstream and is not ported.`
-  - `crates/spyres-num/src/mod_dc_decsol.rs` (`mod_dc_decsol`): `/// and are not ported.`
+  - `crates/spyres-num/src/mod_dc_decsol/decomr.rs` (`decomr`): `/// and are not ported.`
+  - `crates/spyres-num/src/mod_dc_decsol/slvrod.rs` (`slvrod`): `/// ('slvrod.dek:93-143') is unreachable upstream and is not ported.`
   - `crates/spyres-py/src/star/extras_directives_py.rs` (`extras_directives_py`): `/// ('star/job/run_star_support.f90:733-744'). A path that is not ported or has no`
   - `crates/spyres-py/src/star/extras_micro_hooks_py.rs` (`extras_micro_hooks_py`): `// 'kap_lib.f90:232-233': composition derivatives not implemented.`
   - `crates/spyres-schema/src/validation.rs` (`validation`): `/// Known upstream sections not yet implemented (e.g., 'stella', 'multi_stars_job').`
