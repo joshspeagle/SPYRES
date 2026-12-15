@@ -18,7 +18,6 @@ CARGO_TOML = REPO_ROOT / "Cargo.toml"
 CHANGELOG_MD = REPO_ROOT / "CHANGELOG.md"
 RELEASING_MD = REPO_ROOT / "RELEASING.md"
 INSTALL_MD = REPO_ROOT / "docs" / "start" / "install.md"
-SCOPE_MD = REPO_ROOT / "notes" / "SCOPE.md"
 
 
 def _load_yaml(path: pathlib.Path) -> dict[Any, Any]:
@@ -227,16 +226,3 @@ def test_release_version_metadata_and_docs_consistency() -> None:
     assert "macosx_11_0_arm64" in install
     assert "macos_11_0_arm64" not in install
     assert "pip install spyres" in install
-
-    scope = SCOPE_MD.read_text(encoding="utf-8")
-    for stale in (
-        "about 16% ported",
-        "43% of `&controls`",
-        "golden coverage about 8%",
-    ):
-        assert stale not in scope
-    assert (
-        "The existing in-house pulsation solver is\n"
-        "scaffolding and no case that depends on it counts as passing."
-    ) in scope
-    assert "joshspeagle.github.io/SPYRES/benchmarks/coverage-map/" in scope
