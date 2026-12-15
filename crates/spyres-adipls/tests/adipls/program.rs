@@ -197,7 +197,7 @@ fn adipls_program_itrsig_reads_formatted_and_unformatted_itrds() {
     .expect("itrsig=4 run");
     assert_eq!(unfmt_ierr, 0);
     let unfmt_agsm = std::fs::read(unfmt_dir.join("agsm.mesa")).expect("agsm");
-    assert!(!unfmt_agsm.is_empty());
+    assert_ne!(unfmt_agsm, [] as [u8; 0]);
     std::fs::remove_dir_all(&unfmt_dir).expect("clean up");
 
     // 3. `|itrsig| >= 8` reaches past `ctrdsf(3)` (`#169`) and errors explicitly.
