@@ -355,7 +355,7 @@ mod tests {
             log_t_max: 8.7,
             log_rs: vec![-8.0, 1.0],
             log_ts: vec![3.75, 8.7],
-            raw_i16: None,
+            raw_grid: None,
             spline: OnceLock::new(),
         }
     }

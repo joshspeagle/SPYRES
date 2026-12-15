@@ -831,6 +831,109 @@ def test_jax_kap_loader_rejects_nan_opacities_and_corrupt_fmkap001(
         tables_co_lowt_jax._AESOPUS_SPLINE_CACHE.clear()
 
 
+def _build_minimal_fmkap002_all_sections(
+    *,
+    fixed_tag: int = 2,
+    co_tag: int = 2,
+    kapcn_tag: int = 2,
+    magic: bytes = b"FMKAP002",
+) -> bytes:
+    """Build a minimal `FMKAP002` payload with tag-2 `f64` fixed/CO/kapCN."""
+    lrs = np.array([-8.0, -7.0, -6.0, -5.0], dtype="<f8")
+    lts = np.array([3.5, 4.0, 4.5, 5.0], dtype="<f8")
+    buf = bytearray(magic)
+    # 1 fixed set ("gs98", Z=0.02, X=0.7)
+    buf.extend(struct.pack("<II", 1, 4))
+    buf.extend(b"gs98")
+    buf.extend(struct.pack("<IdI", 1, 0.02, 1))
+    buf.extend(bytes([fixed_tag]))
+    buf.extend(struct.pack("<6d2I", 0.7, 0.02, -8.0, -5.0, 3.5, 5.0, 4, 4))
+    buf.extend(lrs.tobytes())
+    buf.extend(lts.tobytes())
+    if fixed_tag == 2:
+        buf.extend(np.full(16, -45.125, dtype="<f8").tobytes())
+    else:
+        buf.extend(np.full(16, -1500, dtype="<i2").tobytes())
+    # 1 CO set ("gs98_co", Z=0.02, X=0.7, 1 subtable dXC=0,dXO=0)
+    buf.extend(struct.pack("<II", 1, 7))
+    buf.extend(b"gs98_co")
+    buf.extend(struct.pack("<I5dI", 1, 0.02, 0.17, 0.05, 0.48, 0.10, 1))
+    buf.append(1)
+    buf.extend(
+        struct.pack("<2d2I4d2I", 0.7, 0.02, 1, 0, -8.0, -5.0, 3.5, 5.0, 4, 4)
+    )
+    buf.extend(lrs.tobytes())
+    buf.extend(lts.tobytes())
+    buf.extend(struct.pack("<2d", 0.0, 0.0))
+    buf.append(co_tag)
+    if co_tag == 2:
+        buf.extend(np.full(16, 42.5, dtype="<f8").tobytes())
+    else:
+        buf.extend(np.full(16, 500, dtype="<i2").tobytes())
+    # Empty AESOPUS section
+    buf.extend(struct.pack("<4d3I", 0.0134, -0.35, -0.5, -1.1, 0, 0, 0))
+    # 1 kapCN Z set (63 subgrids: subgrid 0 uses kapcn_tag, 1..63 use tag 1)
+    buf.extend(struct.pack("<3I", 1, 4, 4))
+    buf.extend(lrs.tobytes())
+    buf.extend(lts.tobytes())
+    buf.extend(struct.pack("<d7d3d", 0.02, *([1.0] * 7), *([1.0] * 3)))
+    for s in range(63):
+        tag = kapcn_tag if s == 0 else 1
+        buf.append(tag)
+        if tag == 2:
+            buf.extend(np.full(16, 50.0, dtype="<f8").tobytes())
+        else:
+            buf.extend(np.full(16, -2000, dtype="<i2").tobytes())
+    return bytes(buf)
+
+
+def test_jax_kap_loader_supports_fmkap002_and_rejects_bad_tags(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    """JAX kap loader decodes tag-2 `f64` grids and rejects invalid tags."""
+    from spyres.kap import tables_co_lowt_jax, tables_jax
+
+    data_dir = tmp_path / "kap_jax_v2"
+    kap_path = data_dir / "kap_full" / "kap_tables_full.bin"
+    kap_path.parent.mkdir(parents=True)
+    monkeypatch.setenv("SPYRES_DATA_DIR", str(data_dir))
+    tables_jax.reset_index_cache()
+    tables_co_lowt_jax._CO_META_CACHE.clear()
+    tables_co_lowt_jax._CO_SPLINE_CACHE.clear()
+    tables_co_lowt_jax._AESOPUS_SPLINE_CACHE.clear()
+    tables_co_lowt_jax._KAPCN_CACHE = None
+
+    try:
+        kap_path.write_bytes(_build_minimal_fmkap002_all_sections())
+        fx = tables_jax.get_fixed_set_jax("gs98")
+        assert np.allclose(np.asarray(fx["coeffs"])[0, 0, ..., 0], -45.125)
+        co = tables_co_lowt_jax.get_co_z_coeffs_jax("gs98_co", 0)
+        assert np.allclose(np.asarray(co)[0, 0, ..., 0], 42.5)
+        cn = tables_co_lowt_jax.get_kapcn_jax()
+        assert np.allclose(np.asarray(cn["coeffs"])[0, 0, ..., 0], 50.0)
+        assert np.allclose(np.asarray(cn["coeffs"])[0, 1, ..., 0], -2.0)
+
+        for bad_kwargs, pat in (
+            ({"fixed_tag": 3}, "Unsupported fixed grid kind 3"),
+            ({"co_tag": 3}, "Unsupported CO subtable kind 3"),
+            ({"kapcn_tag": 0}, "Unsupported kapCN subgrid kind 0"),
+            ({"magic": b"FMKAP001"}, "Unsupported fixed grid kind 2"),
+        ):
+            tables_jax.reset_index_cache()
+            kap_path.write_bytes(
+                _build_minimal_fmkap002_all_sections(**bad_kwargs)
+            )
+            with pytest.raises(ValueError, match=pat):
+                tables_jax.ensure_indexed()
+    finally:
+        tables_jax.reset_index_cache()
+        tables_co_lowt_jax._CO_META_CACHE.clear()
+        tables_co_lowt_jax._CO_SPLINE_CACHE.clear()
+        tables_co_lowt_jax._AESOPUS_SPLINE_CACHE.clear()
+        tables_co_lowt_jax._KAPCN_CACHE = None
+
+
 def _make_synthetic_ion_ascii(
     x: float,
     z: float,

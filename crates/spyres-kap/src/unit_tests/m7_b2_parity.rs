@@ -375,7 +375,7 @@ fn filenames_and_co_lookup_helpers_match_mesa_704() {
         dxo,
         dxc_lookup: get_dx_lookup(dxc, 0.02),
         dxo_lookup: get_dx_lookup(dxo, 0.02),
-        raw_i16: None,
+        raw_grid: None,
         spline: OnceLock::new(),
     };
     let subs = vec![

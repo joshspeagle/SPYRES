@@ -63,4 +63,28 @@ fn test_parse_kap_tables_rejects_truncation_trailing_and_accepts_ieee_nan() {
         parse_kap_tables(&huge_len),
         Err(KapError::TableIo(_))
     ));
+
+    // Corrupt grid tags fail closed across FMKAP001 and FMKAP002
+    let mut bad_v1_fixed = b"FMKAP001".to_vec();
+    bad_v1_fixed.extend_from_slice(&1_u32.to_le_bytes()); // num_fixed
+    bad_v1_fixed.extend_from_slice(&4_u32.to_le_bytes()); // "gs98" len
+    bad_v1_fixed.extend_from_slice(b"gs98");
+    bad_v1_fixed.extend_from_slice(&1_u32.to_le_bytes()); // num_zs
+    bad_v1_fixed.extend_from_slice(&0.02_f64.to_le_bytes());
+    bad_v1_fixed.extend_from_slice(&1_u32.to_le_bytes()); // num_xs
+    bad_v1_fixed.push(2_u8); // RawF64 tag forbidden in FMKAP001
+    bad_v1_fixed.extend_from_slice(&0.7_f64.to_le_bytes());
+    bad_v1_fixed.extend_from_slice(&0.02_f64.to_le_bytes());
+    let err_v1 = parse_kap_tables(&bad_v1_fixed)
+        .err()
+        .expect("tag 2 in FMKAP001 must fail");
+    assert!(err_v1.to_string().contains("tag 2"), "got: {err_v1}");
+
+    let mut bad_v2_fixed = bad_v1_fixed;
+    bad_v2_fixed[..8].copy_from_slice(b"FMKAP002");
+    bad_v2_fixed[36] = 3_u8; // invalid tag 3 in FMKAP002
+    let err_v2 = parse_kap_tables(&bad_v2_fixed)
+        .err()
+        .expect("tag 3 in FMKAP002 must fail");
+    assert!(err_v2.to_string().contains("tag 3"), "got: {err_v2}");
 }
