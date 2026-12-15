@@ -1,0 +1,59 @@
+# Releasing SPYRES
+
+This runbook documents how `SPYRES` publishes binary wheels, source distributions (`sdist`), PyPI Trusted Publisher releases, and Zenodo-archived GitHub Releases (`#1737`).
+
+## 1. One-Time Trusted Publisher & GitHub Environment Setup
+
+Trusted Publishing uses GitHub OpenID Connect (`id-token: write`) with zero long-lived PyPI API tokens stored in repository secrets:
+
+1. Create two protected GitHub Environments in `joshspeagle/SPYRES` Settings -> Environments:
+   - `testpypi`: restricted to tags matching `v*` (optional deployment reviewer rule).
+   - `pypi`: restricted to tags matching `v*`, optionally requiring manual approval before publishing to production PyPI.
+2. On **TestPyPI** (`https://test.pypi.org/manage/account/publishing/`), register a pending Trusted Publisher:
+   - PyPI project name: `spyres`
+   - Owner: `joshspeagle`
+   - Repository name: `SPYRES`
+   - Workflow name: `release.yml`
+   - Environment name: `testpypi`
+3. On **PyPI** (`https://pypi.org/manage/account/publishing/`), register the identical pending Trusted Publisher with:
+   - PyPI project name: `spyres`
+   - Owner: `joshspeagle`
+   - Repository name: `SPYRES`
+   - Workflow name: `release.yml`
+   - Environment name: `pypi`
+4. Verify the Zenodo GitHub webhook is active on `joshspeagle/SPYRES` so publishing a final GitHub Release triggers Zenodo archival automatically.
+
+## 2. Pre-Tag Release Checklist
+
+Before tagging `vX.Y.Z`:
+
+1. Confirm `pyproject.toml` (`[project].version`), `Cargo.toml` (`[workspace.package].version`), and `CHANGELOG.md` (`## [X.Y.Z]`) match the release version.
+2. Confirm the nightly verification campaign (`.github/workflows/campaign.yml`) completed green (`conclusion == "success"`) on the exact target commit SHA (`Bijective Known-Gaps & Level-2 Module Hex Gates` green, zero undeclared gaps, zero undeclared skipped tests). The `gate` job in `.github/workflows/release.yml` enforces this check automatically on final `v*` tags.
+3. Confirm `git status` is clean on `main` and no unmerged release-blocking pull requests remain open.
+
+## 3. Release Workflow (`release.yml`) Stages
+
+- **Dry-run (`workflow_dispatch`)**: Runs `gate`, `build-wheels` (`linux-x86_64`, `linux-aarch64`, `macos-arm64` for Python `3.12` and `3.13`), `build-sdist` (including `crates/spyres-crlibm-sys/{csrc,config}` completeness checks), `test-wheel` (no-extras wheel install, `spyres data fetch`, `spyres data verify`, and deterministic 5-step strict ZAMS trace), `test-sdist`, and `cross-platform-check` (`LOGS/history.data` and `final.mod` `SHA-256` equality across all 3 platforms). Never publishes or creates a GitHub Release.
+- **Release candidate (`vX.Y.ZrcN`)**: Runs all build, smoke, and cross-platform checks, then publishes to `testpypi` and runs `testpypi-smoke` across all 3 platforms. Skips `publish-pypi` and `github-release`.
+- **Final release (`vX.Y.Z`)**: Enforces the green `campaign.yml` gate at the tagged commit SHA, runs all build/smoke/cross-platform checks, publishes and smoke-tests on `testpypi`, publishes to `pypi`, and creates the GitHub Release attaching wheels, `sdist`, `SHA256SUMS.txt`, and extracted `CHANGELOG.md` notes.
+
+## 4. Tagging Procedure
+
+1. Rehearse with a release candidate tag first:
+   - Set `[project].version = "0.1.0rc1"` in `pyproject.toml` (keeping `[workspace.package].version = "0.1.0"` in `Cargo.toml`), open/merge PR, then push signed tag `git tag -s v0.1.0rc1 -m "SPYRES v0.1.0rc1"` and `git push origin v0.1.0rc1`.
+   - Inspect `release.yml` execution through `testpypi-smoke` on all 3 platforms.
+2. Promote to final `0.1.0`:
+   - Set `[project].version = "0.1.0"` in `pyproject.toml`, confirm matching `Cargo.toml` and `CHANGELOG.md`, and wait for the nightly `campaign.yml` run on that commit to finish green.
+   - Create and push the signed tag on that green commit:
+     ```bash
+     git tag -s v0.1.0 -m "SPYRES v0.1.0"
+     git push origin v0.1.0
+     ```
+   - Monitor `.github/workflows/release.yml` through `github-release` and confirm the Zenodo archive mints a release DOI and badge.
+
+## 5. Immutability & Recovery Policy
+
+PyPI and TestPyPI never allow overwriting or re-uploading an existing filename or version. If a regression or packaging defect is discovered after `publish-pypi` runs:
+
+1. Yank the affected release on PyPI (`0.1.0` stays visible only to pinned installs; `pip install spyres` will not select a yanked release unless another non-yanked version exists or `--force` is used).
+2. Fix the defect on `main`, bump to the next patch version (`0.1.1`), update `CHANGELOG.md`, run the green `campaign.yml` verification, and tag `v0.1.1`.

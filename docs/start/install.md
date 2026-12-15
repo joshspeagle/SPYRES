@@ -1,8 +1,43 @@
 # Installation & Data Setup
 
-`SPYRES` pairs Safe Rust workspace crates (`crates/spyres-*`) with a Python front end (`src/spyres/`) built through [`PyO3`](https://pyo3.rs) and [`maturin`](https://www.maturin.rs). You do not need a Fortran compiler or MESA SDK to build or run `SPYRES`.
+`SPYRES` pairs Safe Rust workspace crates (`crates/spyres-*`) with a Python front end (`src/spyres/`) built through [`PyO3`](https://pyo3.rs) and [`maturin`](https://www.maturin.rs). Prebuilt wheels require Python `>= 3.12` and do not need a Rust toolchain, Fortran compiler, or MESA SDK.
 
-## 1. Prerequisites
+## 1. Install Prebuilt Wheels (PyPI)
+
+Prebuilt wheels are published for Python `3.12` and `3.13` on:
+
+- **Linux (`x86_64`)**: `manylinux_2_28_x86_64`
+- **Linux (`aarch64`)**: `manylinux_2_28_aarch64`
+- **macOS (`arm64`)**: Apple Silicon (`macos_11_0_arm64` / `macosx_arm64`)
+
+Install `spyres` into a clean virtual environment:
+
+=== "Using `uv` (recommended)"
+
+    ```bash
+    uv venv --python 3.12
+    source .venv/bin/activate
+    uv pip install spyres
+    ```
+
+=== "Using `pip`"
+
+    ```bash
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install spyres
+    ```
+
+Source distributions (`sdist`) compile `crates/` with Cargo and require Rust `1.100.0` (`rust-toolchain.toml`) and a C99 compiler (`gcc` or `clang`) for `crates/spyres-crlibm-sys`.
+
+After installing, fetch the required `SHA-256`-verified physics bundles before running evolutions (see [Fetch and Verify Physics Data Bundles](#6-fetch-and-verify-physics-data-bundles)):
+
+```bash
+spyres data fetch
+spyres data verify
+```
+
+## 2. Prerequisites (Source Builds)
 
 Check that your machine provides:
 
@@ -24,7 +59,7 @@ If Rust is missing, install the stable toolchain via [rustup](https://rustup.rs)
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 ```
 
-## 2. Build and Install from Source
+## 3. Build and Install from Source
 
 Clone the repository and install `SPYRES` in editable release mode. Because `pyproject.toml` configures `maturin` as the PEP 517 backend, installing compiles `spyres._rust` automatically.
 
@@ -52,7 +87,7 @@ Clone the repository and install `SPYRES` in editable release mode. Because `pyp
     maturin develop --release
     ```
 
-## 3. Verify Your Build
+## 4. Verify Your Build
 
 Check that `spyres._rust` imports and defaults to `"strict"` numerics mode:
 
@@ -67,7 +102,7 @@ pytest -q
 cargo test --workspace --release
 ```
 
-## 4. Configure CPU Thread Pools
+## 5. Configure CPU Thread Pools
 
 Multi-zone microphysics evaluators (`neu`, `turb`, `chem`, `ionization`, `colors`, `eos`, `kap`, `rates`, `net`, `atm`) and the `bcyclic` solver parallelize across shells using [`rayon`](https://docs.rs/rayon). Set thread limits before running scripts:
 
@@ -79,7 +114,7 @@ export OPENBLAS_NUM_THREADS=4
 
 Match `RAYON_NUM_THREADS` to physical core count, typically 4 to 8 threads for one star. If you run many models concurrently, set `RAYON_NUM_THREADS=1` per process to avoid contention.
 
-## 5. Fetch and Verify Physics Data Bundles
+## 6. Fetch and Verify Physics Data Bundles
 
 `SPYRES` stores full-resolution `EOS`, opacity, and MESA `26.4.1` data in `SHA-256`-verified binary tables (`FMHELM01`, `FMKAP001`, `FMDTRW01`, `FMCMSR01`, raw `rates_data`) and `.safetensors` archives.
 
