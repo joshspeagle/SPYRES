@@ -42,13 +42,14 @@
 use proptest::prelude::*;
 use spyres_mtx::{
     band_multiply_xa, band_to_col_sparse_with_diag, band_to_column_sparse,
-    band_to_dense, band_to_row_sparse, band_to_row_sparse_with_diag,
-    bcyclic_factor, bcyclic_solve, clip_block, clip_blocks,
-    col_sparse_0_based_to_dense, column_sparse_to_band, column_sparse_to_dense,
-    compute_band_preconditioner, compute_block_left_preconditioner,
-    compute_block_preconditioner, decsol_option, decsol_option_str,
-    dense_to_band, dense_to_col_0_based, dense_to_col_sparse,
-    dense_to_row_0_based, dense_to_row_sparse, dense_to_sparse_with_diag,
+    band_to_column_sparse_fortran, band_to_dense, band_to_row_sparse,
+    band_to_row_sparse_with_diag, bcyclic_factor, bcyclic_solve, clip_block,
+    clip_blocks, col_sparse_0_based_to_dense, column_sparse_to_band,
+    column_sparse_to_dense, compute_band_preconditioner,
+    compute_block_left_preconditioner, compute_block_preconditioner,
+    decsol_option, decsol_option_str, dense_to_band, dense_to_col_0_based,
+    dense_to_col_sparse, dense_to_row_0_based, dense_to_row_sparse,
+    dense_to_sparse_fortran, dense_to_sparse_with_diag,
     dgbsvx_banded_from_bands, dgbtrf, dgbtrs, dgeequ, dgetrf, dgetrs_trans,
     find_loc_in_sparse, is_block_tridiagonal_decsol, lu_factored_square_mm,
     lu_factored_square_mv, multiply_xa, multiply_xa_plus_c, rcond_banded,
@@ -992,4 +993,298 @@ fn test_star_and_mtx_bcyclic_kernels_agree_bitwise_on_regular_system() {
     bcyclic_solve(&new, &mut x_new, false).expect("solve");
     let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
     assert_eq!(bits(&x_old), bits(&x_new));
+}
+
+#[test]
+fn test_find_loc_in_sparse_lazy_oob_and_empty_ranges() {
+    // 1-based CSC, 1-based CSR, and 0-based CSR share lazy `end > nz` and
+    // empty `start >= end` behavior matching `mtx/public/mtx_formats.dek`.
+    for (fmt, base) in [
+        (SparseFormat::CompressedColumnSparse, 1usize),
+        (SparseFormat::CompressedRowSparse, 1usize),
+        (SparseFormat::CompressedRowSparse0Based, 0usize),
+    ] {
+        // Empty descending range `ptr = [5, 0]` (even with 0 when base=1 and
+        // start > nz) executes zero iterations and returns Ok(None).
+        let empty_ptr = [5, 0, 0];
+        let ja = [base + 8, base, base + 1];
+        let (row, col) = (base + 1, base);
+        let (miss_r, miss_c) = (base + 9, base + 9);
+        assert_eq!(
+            find_loc_in_sparse(fmt, 2, 3, &empty_ptr, &ja, row, col, None)
+                .unwrap(),
+            None
+        );
+
+        // Column/row 1 has `end = 10 > nz = 3`: hint hit < nz succeeds.
+        let oob_ptr = [base, 10 + base, 10 + base];
+        let (q_r, q_c) = match fmt {
+            SparseFormat::CompressedColumnSparse => (base + 1, base),
+            _ => (base, base + 1),
+        };
+        assert_eq!(
+            find_loc_in_sparse(
+                fmt,
+                2,
+                3,
+                &oob_ptr,
+                &ja,
+                q_r,
+                q_c,
+                Some(base + 1),
+            )
+            .unwrap(),
+            Some(base + 2)
+        );
+        // Loop hit < nz succeeds before reaching k >= nz.
+        assert_eq!(
+            find_loc_in_sparse(fmt, 2, 3, &oob_ptr, &ja, q_r, q_c, None)
+                .unwrap(),
+            Some(base + 2)
+        );
+        // Hint pointing past nz errors (`#674` / `#169`) before loop search.
+        let (m_r, m_c) = match fmt {
+            SparseFormat::CompressedColumnSparse => (miss_r, base),
+            _ => (base, miss_c),
+        };
+        assert!(matches!(
+            find_loc_in_sparse(
+                fmt,
+                2,
+                3,
+                &oob_ptr,
+                &ja,
+                q_r,
+                q_c,
+                Some(3 + base),
+            ),
+            Err(MtxError::InvalidParameter(_))
+        ));
+        // Miss runs to k_0 == nz and errors (`#674` / `#169`).
+        assert!(matches!(
+            find_loc_in_sparse(fmt, 2, 3, &oob_ptr, &ja, m_r, m_c, None),
+            Err(MtxError::InvalidParameter(_))
+        ));
+    }
+
+    // 1-based start = 0 < end = 3: in-bounds hint matches before touching k=0,
+    // while miss hits k = 0 < 1 and returns explicit OOB error.
+    let zero_ptr = [0, 3, 3];
+    let ja = [2, 1, 2];
+    assert_eq!(
+        find_loc_in_sparse(
+            SparseFormat::CompressedColumnSparse,
+            2,
+            3,
+            &zero_ptr,
+            &ja,
+            1,
+            1,
+            Some(1),
+        )
+        .unwrap(),
+        Some(2)
+    );
+    assert!(matches!(
+        find_loc_in_sparse(
+            SparseFormat::CompressedColumnSparse,
+            2,
+            3,
+            &zero_ptr,
+            &ja,
+            9,
+            1,
+            None,
+        ),
+        Err(MtxError::InvalidParameter(_))
+    ));
+}
+
+#[test]
+fn test_sparse_dense_band_edge_parity_and_ierr() {
+    // 1. start >= end (including end == 0 for 1-based) runs 0 iterations.
+    let mut a = vec![9.0; 9];
+    assert_eq!(
+        column_sparse_to_dense(3, 3, &mut a, 1, &[1, 2, 0, 0], &[3], &[5.0],)
+            .unwrap(),
+        0
+    );
+    assert_eq!(a[2 * 3 + 0], 5.0);
+    assert_eq!(a[0], 0.0);
+
+    // 2. end > nz writes valid prefix, returns failing ierr=j before hitting nz,
+    // and errors lazily only if k >= nz is actually executed.
+    let mut a_csc = vec![9.0; 9];
+    assert_eq!(
+        column_sparse_to_dense(
+            3,
+            3,
+            &mut a_csc,
+            2,
+            &[1, 5, 5, 5],
+            &[2, 4],
+            &[7.0, 8.0],
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(a_csc[1 * 3 + 0], 7.0);
+    assert!(matches!(
+        column_sparse_to_dense(
+            3,
+            3,
+            &mut a_csc,
+            2,
+            &[1, 5, 5, 5],
+            &[2, 3],
+            &[7.0, 8.0],
+        ),
+        Err(MtxError::InvalidParameter(_))
+    ));
+    assert_eq!(a_csc[2 * 3 + 0], 8.0);
+
+    // CSR returns ierr = i and 0-based CSC returns ierr = j.
+    let mut a_csr = vec![9.0; 4];
+    assert_eq!(
+        row_sparse_to_dense(
+            2,
+            2,
+            &mut a_csr,
+            2,
+            &[1, 2, 10],
+            &[1, 3],
+            &[2.5, 3.5],
+        )
+        .unwrap(),
+        2
+    );
+    assert_eq!(a_csr, [2.5, 0.0, 0.0, 0.0]);
+    let mut a_c0 = vec![9.0; 4];
+    assert_eq!(
+        col_sparse_0_based_to_dense(
+            2,
+            2,
+            &mut a_c0,
+            2,
+            &[0, 1, 10],
+            &[1, 2],
+            &[2.5, 3.5],
+        )
+        .unwrap(),
+        2
+    );
+    assert_eq!(a_c0, [0.0, 0.0, 2.5, 0.0]);
+
+    // 3. column_sparse_to_band & row_sparse_to_band return ierr = j and
+    // preserve partial writes; lazy on end > nz and start > end.
+    let mut ab = vec![9.0; 3 * 3];
+    assert_eq!(
+        column_sparse_to_band(
+            3,
+            1,
+            1,
+            &mut ab,
+            3,
+            2,
+            &[1, 2, 5, 5],
+            &[1, 4],
+            &[1.25, 2.5],
+        )
+        .unwrap(),
+        2
+    );
+    assert_eq!(ab[1 * 3 + 0], 1.25);
+    assert!(matches!(
+        column_sparse_to_band(
+            3,
+            1,
+            1,
+            &mut ab,
+            3,
+            2,
+            &[1, 2, 5, 5],
+            &[1, 3],
+            &[1.25, 2.5],
+        ),
+        Err(MtxError::InvalidParameter(_))
+    ));
+
+    let mut ab_r = vec![9.0; 3 * 3];
+    assert_eq!(
+        row_sparse_to_band(
+            3,
+            1,
+            1,
+            &mut ab_r,
+            3,
+            2,
+            &[1, 2, 5, 5],
+            &[1, 4],
+            &[1.25, 2.5],
+        )
+        .unwrap(),
+        4
+    );
+    assert_eq!(ab_r[1 * 3 + 0], 1.25);
+    assert_eq!(
+        row_sparse_to_band(
+            3,
+            0,
+            1,
+            &mut ab_r,
+            3,
+            1,
+            &[1, 2, 2, 2],
+            &[0],
+            &[1.0],
+        )
+        .unwrap(),
+        0
+    );
+    assert!(matches!(
+        row_sparse_to_band(
+            3,
+            1,
+            1,
+            &mut ab_r,
+            3,
+            1,
+            &[1, 2, 2, 2],
+            &[0],
+            &[1.0],
+        ),
+        Err(MtxError::InvalidParameter(_))
+    ));
+
+    // 4. dense_to_sparse_fortran & band_to_column_sparse_fortran edge parity.
+    let dense = [1.0, 2.0, 3.0, 4.0];
+    let mut ptr = [99usize; 3];
+    let mut ind = [99usize; 2];
+    let mut vals = [9.0f64; 2];
+    assert_eq!(
+        dense_to_sparse_fortran(
+            99, 2, 2, &dense, 2, &mut ptr, &mut ind, &mut vals, true,
+        )
+        .unwrap(),
+        (None, -1)
+    );
+    assert_eq!(ptr, [99; 3]);
+    assert_eq!(
+        dense_to_sparse_fortran(
+            1, 2, 2, &dense, 2, &mut ptr, &mut ind, &mut vals, false,
+        )
+        .unwrap(),
+        (Some(3), 2)
+    );
+    assert_eq!(ptr, [1, 3, 99]);
+    assert_eq!(ind, [1, 2]);
+    assert_eq!(vals, [1.0, 2.0]);
+
+    assert_eq!(
+        band_to_column_sparse_fortran(
+            2, 1, 1, &ab, 3, 2, &mut ptr, &mut ind, &mut vals, false,
+        )
+        .unwrap(),
+        (None, -1)
+    );
 }

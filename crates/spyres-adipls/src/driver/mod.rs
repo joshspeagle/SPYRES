@@ -14,7 +14,7 @@ pub use run::run_adipls_program;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::adipls_nrkint::NrkintState;
 use crate::adipls_ofiles::AdiplsIo;
@@ -85,7 +85,7 @@ pub(super) struct TrialData {
 /// The `save`d (or common-block) state of the solver routines that outlives
 /// an `adipls` call, each with its upstream declaration. A value one call
 /// leaves is what the next call starts from.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(super) struct CallSaved {
     /// `irsor1` of `order` (`order.d.f:64`).
     pub(super) order: OrderState,
@@ -109,6 +109,56 @@ pub(super) struct CallSaved {
     /// Control values `adipls` changes during a call (see [`CtlSaved`]);
     /// `None` until the first call, which starts from the parsed input.
     pub(super) ctl: Option<CtlSaved>,
+    /// Standalone first-run flag (`frsrun`, `adipls.c.d.f:1040, 1550, 1581`).
+    pub(super) frsrun: bool,
+    /// Last model retained for `i_inout > 0 && !frsrun && ifind < 0`.
+    pub(super) cached_model: Option<CachedModel>,
+    /// Previous surface truncation flag (`ntrncp`, `adipls.c.d.f:1031, 1629`).
+    pub(super) ntrncp: i32,
+    /// Previous post-truncation mesh size (`nnp`, `adipls.c.d.f:1032, 1629`).
+    pub(super) nnp: usize,
+    /// Saved `xtrnc1` (`adipls.c.d.f:1072, 1643, 1647`).
+    pub(super) xtrnc1: f64,
+}
+
+impl Default for CallSaved {
+    fn default() -> Self {
+        Self {
+            order: OrderState::default(),
+            sigsol: SigsolState::default(),
+            nrkint: NrkintState::default(),
+            signw_pg: SignwPgState::default(),
+            xlmult: XlmultCache::default(),
+            csexpc: Csexpc::default(),
+            cnrkbc: Cnrkbc::default(),
+            setbcs: SetbcsSaved::default(),
+            yyyyyy: Vec::new(),
+            ctl: None,
+            frsrun: true,
+            cached_model: None,
+            ntrncp: -1,
+            nnp: 0,
+            xtrnc1: 0.0_f64,
+        }
+    }
+}
+
+/// Retained model state across standalone parameter sets (`adipls.c.d.f:1550-1655`).
+#[derive(Debug, Clone)]
+pub(super) struct CachedModel {
+    pub(super) x: Vec<f64>,
+    pub(super) aa: AmdlAa,
+    pub(super) data: [f64; 8],
+    pub(super) nn0: usize,
+    pub(super) nn: usize,
+    pub(super) iturpr: i32,
+    pub(super) nw1: usize,
+    pub(super) nibc: usize,
+    pub(super) fulmod: bool,
+    pub(super) xtrnc1: f64,
+    pub(super) ntrnct: i32,
+    pub(super) perfac: f64,
+    pub(super) xmod1: f64,
 }
 
 /// Control values of `adipls` that the call itself changes. `adipls` has a
@@ -157,6 +207,45 @@ impl CtlSaved {
             nfmode: input.out.nfmode,
         }
     }
+
+    /// Update only the sections modified by a new standalone parameter set
+    /// (`adipls.c.d.f:1099-1206`), keeping previous values of other fields.
+    pub(super) fn apply_sections(
+        &mut self,
+        s: &crate::parser::CntrdSections,
+        input: &AdiplsInput,
+    ) {
+        if s.int {
+            self.cincnt.iplneq = input.int_ctrl.iplneq;
+            self.cincnt.iturpr = input.int_ctrl.iturpr;
+            self.cincnt.icow = input.int_ctrl.icow;
+            self.cincnt.iriche = input.int_ctrl.iriche;
+            self.cincnt.xfit = input.int_ctrl.xfit;
+            self.cincnt.fcnorm = input.int_ctrl.fcnorm;
+            self.cincnt.eps = input.int_ctrl.eps;
+            self.cincnt.epssol = input.int_ctrl.epssol;
+            self.cincnt.itmax = input.int_ctrl.itmax;
+            self.cincnt.dsigre = input.int_ctrl.dsigre;
+            self.cincnt.fsig = input.int_ctrl.fsig;
+            self.cincnt.dsigmx = input.int_ctrl.dsigmx;
+            self.cincnt.irsevn = input.int_ctrl.irsevn;
+            self.cincnt.xmnevn = input.int_ctrl.xmnevn;
+            self.cincnt.nftmax = input.int_ctrl.nftmax;
+            self.cincnt.itsord = input.int_ctrl.itsord;
+            self.bcs.fctsbc = input.int_ctrl.fctsbc;
+            self.bcs.fcttbc = input.int_ctrl.fcttbc;
+            self.bcs.istsbc = input.int_ctrl.istsbc;
+            self.bcs.ibotbc = input.int_ctrl.ibotbc;
+            self.mdintg = input.int_ctrl.mdintg;
+        }
+        if s.rot {
+            self.rot.em = input.rot.em;
+            self.rot.irotsl = input.rot.irotsl;
+        }
+        if s.out {
+            self.nfmode = input.out.nfmode;
+        }
+    }
 }
 
 /// Fitting point reset after truncation (`adipls.c.d.f:1684-1690`):
@@ -176,14 +265,39 @@ pub fn reset_nfit_after_truncation(
         as isize
 }
 
+pub(super) type ModmodCallback = Box<
+    dyn FnMut(&mut crate::tap::ModmodArgs<'_>) -> Result<(), AdiplsError>
+        + Send
+        + Sync,
+>;
+
 /// Pure-Rust reentrant ADIPLS solver driver initialized from parsed
 /// `adipls.c.pruned.in` configuration.
-#[derive(Debug)]
 pub struct AdiplsSolver {
     pub(super) input: AdiplsInput,
     pub(super) setup: AdiplsSetupState,
     pub(super) trial: Mutex<TrialData>,
     pub(super) files: Mutex<AdiplsFiles>,
+    pub(super) modmod_hook: Arc<Mutex<Option<ModmodCallback>>>,
+}
+
+impl std::fmt::Debug for AdiplsSolver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AdiplsSolver")
+            .field("input", &self.input)
+            .field("setup", &self.setup)
+            .field("trial", &self.trial)
+            .field("files", &self.files)
+            .field(
+                "modmod_hook",
+                &self
+                    .modmod_hook
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .is_some(),
+            )
+            .finish()
+    }
 }
 
 /// The file state of `adipls`: `common/cofile/` and the unit connections
@@ -214,6 +328,16 @@ pub(super) struct AdiplsFiles {
     /// `imldsp`, the model unit `readml` last opened (`data imldsp/-1/`,
     /// `adipls.c.d.f:109-112`).
     pub(super) imldsp: i32,
+    /// `itrdsp`, the trial dataset unit last opened (`data itrdsp/-1/`,
+    /// `adipls.c.d.f:109`).
+    pub(super) itrdsp: i32,
+    /// `set_rotation` initial read state (`init_rot`, `set_rotation.c.d.f:35`).
+    pub(super) init_rot: bool,
+    pub(super) rot_xr: Vec<f64>,
+    pub(super) rot_omegar: Vec<f64>,
+    /// `obsrot_file` initialization state (`adipls.c.d.f:123, 1570-1571`).
+    pub(super) init_obsrot: bool,
+    pub(super) obsrot_file: String,
 }
 
 impl AdiplsFiles {
@@ -254,6 +378,12 @@ impl AdiplsFiles {
             istdou: ISTDPR_DEF,
             istdpr,
             imldsp: -1,
+            itrdsp: -1,
+            init_rot: false,
+            rot_xr: Vec::new(),
+            rot_omegar: Vec::new(),
+            init_obsrot: false,
+            obsrot_file: String::new(),
         }
     }
 
@@ -275,29 +405,17 @@ pub(super) enum ModelSource<'a> {
         aa: &'a AmdlAa,
         data: [f64; 8],
     },
-    /// `i_inout = 1` with `i_paramset = 0`, the standalone program
-    /// `adipls.c.d.x`: `readml` on unit `imlds`. `next` is the line of
-    /// standard input after the parameter set, `None` at end of file.
-    File { next: Option<&'a str> },
+    /// `i_inout = 1`, the standalone program `adipls.c.d.x`: `readml` on unit
+    /// `imlds` with standard-input cursor for rotation files and looping.
+    File {
+        cursor: &'a Mutex<crate::parser::PrunedInputCursor<'a>>,
+    },
 }
 
 impl ModelSource<'_> {
     /// Whether this is the standalone program (`i_paramset = 0`).
-    const fn is_program(&self) -> bool {
+    pub(super) const fn is_program(&self) -> bool {
         matches!(self, Self::File { .. })
-    }
-
-    /// `go to 6` of the standalone program and the end of file at label
-    /// 85 (`adipls.c.d.f:1072-1098, 2013-2017`), returning `ierr_param`; a
-    /// library call goes to label 90 with `ierr_param = 0` as before.
-    pub(super) fn label_6_again(
-        &self,
-        cntrd_raw: &str,
-    ) -> Result<i32, AdiplsError> {
-        match self {
-            Self::Args { .. } => Ok(0),
-            Self::File { next } => echo::label_6_again(cntrd_raw, *next),
-        }
     }
 }
 
@@ -328,6 +446,7 @@ impl Clone for AdiplsSolver {
                     .dir()
                     .to_path_buf(),
             )),
+            modmod_hook: Arc::clone(&self.modmod_hook),
         }
     }
 }

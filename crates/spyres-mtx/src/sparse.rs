@@ -1,7 +1,7 @@
 //! Dense-to-sparse (CSR/CSC, 1-based and 0-based) conversions (`mtx`).
 //!
-//! Matches upstream `mtx/public/mtx_formats.dek:34-429` and
-//! `mtx/private/mtx_support.f90:36-606`; `row_sparse_0_based_to_dense` returns
+//! Matches upstream `mtx/public/mtx_formats.dek:2-429` and
+//! `mtx/private/mtx_support.f90:331-606`; `row_sparse_0_based_to_dense` returns
 //! an explicit error where upstream reads out of bounds
 //! (`mtx/private/mtx_support.f90:428-447`, deferred bug `#674`, `#169`).
 //!
@@ -19,7 +19,8 @@ use crate::{MtxError, SparseFormat};
 /// Core dense-to-compressed conversion parameterized by orientation
 /// (`is_row_major`), diagonal retention (`include_diag`), and index `base`
 /// (`0` or `1`).
-fn dense_to_compressed_impl(
+#[allow(clippy::too_many_arguments)]
+fn dense_to_compressed_scan(
     n: usize,
     ndim: usize,
     a: &[f64],
@@ -30,7 +31,7 @@ fn dense_to_compressed_impl(
     is_row_major: bool,
     include_diag: bool,
     base: usize,
-) -> Result<usize, MtxError> {
+) -> Result<(usize, i32), MtxError> {
     if ndim < n {
         return Err(MtxError::InvalidParameter("ndim must be >= n"));
     }
@@ -56,20 +57,56 @@ fn dense_to_compressed_impl(
             if val == 0.0 && (i != j || !include_diag) {
                 continue;
             }
-            if nz >= nzmax {
-                return Err(MtxError::CapacityExceeded(outer + 1));
-            }
-            values[nz] = val;
-            ind[nz] = inner + base;
             nz += 1;
+            if nz > nzmax {
+                return Ok((nz, i32::try_from(outer + 1).unwrap_or(i32::MAX)));
+            }
+            values[nz - 1] = val;
+            ind[nz - 1] = inner + base;
         }
     }
     ptr[n] = nz + base;
+    Ok((nz, 0))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dense_to_compressed_impl(
+    n: usize,
+    ndim: usize,
+    a: &[f64],
+    nzmax: usize,
+    ptr: &mut [usize],
+    ind: &mut [usize],
+    values: &mut [f64],
+    is_row_major: bool,
+    include_diag: bool,
+    base: usize,
+) -> Result<usize, MtxError> {
+    let (nz, ierr) = dense_to_compressed_scan(
+        n,
+        ndim,
+        a,
+        nzmax,
+        ptr,
+        ind,
+        values,
+        is_row_major,
+        include_diag,
+        base,
+    )?;
+    if ierr > 0 {
+        return Err(MtxError::CapacityExceeded(ierr as usize));
+    }
     Ok(nz)
 }
 
 /// Core compressed-to-dense conversion parameterized by orientation
 /// (`is_row_major`) and index `base` (`0` or `1`).
+///
+/// Zero-fills `a[..(n * ndim)]` and returns `Ok(0)` on success or
+/// `Ok(outer + 1)` (the 1-based outer index) when an entry index exceeds `n`.
+/// Errors lazily only when an iteration reaches an out-of-bounds read or write
+/// (`#169`).
 fn compressed_to_dense_impl(
     n: usize,
     ndim: usize,
@@ -80,7 +117,7 @@ fn compressed_to_dense_impl(
     values: &[f64],
     is_row_major: bool,
     base: usize,
-) -> Result<(), MtxError> {
+) -> Result<i32, MtxError> {
     if ndim < n {
         return Err(MtxError::InvalidParameter("ndim must be >= n"));
     }
@@ -95,31 +132,54 @@ fn compressed_to_dense_impl(
     }
     a[..(n * ndim)].fill(0.0);
     for outer in 0..n {
-        let start = ptr[outer]
-            .checked_sub(base)
-            .ok_or(MtxError::InvalidParameter("ptr index < base"))?;
-        let end = ptr[outer + 1]
-            .checked_sub(base)
-            .ok_or(MtxError::InvalidParameter("ptr index < base"))?;
-        if end > nz || start > end {
-            return Err(MtxError::InvalidParameter("ptr range out of bounds"));
+        let raw_start = ptr[outer];
+        let raw_end = ptr[outer + 1];
+        if raw_start >= raw_end {
+            // Upstream `do k = ptr(outer), ptr(outer+1)-1` runs 0 iterations.
+            continue;
         }
-        for k in start..end {
-            let inner = ind[k]
+        for k_raw in raw_start..raw_end {
+            let k_0 = k_raw
                 .checked_sub(base)
-                .ok_or(MtxError::InvalidParameter("index < base"))?;
-            if inner >= n {
-                return Err(MtxError::InvalidParameter("index >= n"));
+                .ok_or(MtxError::InvalidParameter(
+                "sparse_to_dense reads ind/values < base out of bounds (#169)",
+            ))?;
+            if k_0 >= nz {
+                return Err(MtxError::InvalidParameter(
+                    "sparse_to_dense reads past nz out of bounds (#169)",
+                ));
             }
-            let (i, j) = if is_row_major {
-                (outer, inner)
+            let inner_raw = ind[k_0];
+            if base == 0 {
+                if inner_raw >= n {
+                    return Ok(i32::try_from(outer + 1).unwrap_or(i32::MAX));
+                }
+                let (i, j) = if is_row_major {
+                    (outer, inner_raw)
+                } else {
+                    (inner_raw, outer)
+                };
+                a[i * ndim + j] = values[k_0];
             } else {
-                (inner, outer)
-            };
-            a[i * ndim + j] = values[k];
+                if inner_raw > n {
+                    return Ok(i32::try_from(outer + 1).unwrap_or(i32::MAX));
+                }
+                let inner_0 =
+                    inner_raw
+                        .checked_sub(1)
+                        .ok_or(MtxError::InvalidParameter(
+                        "sparse_to_dense writes 0-index outside matrix (#169)",
+                    ))?;
+                let (i, j) = if is_row_major {
+                    (outer, inner_0)
+                } else {
+                    (inner_0, outer)
+                };
+                a[i * ndim + j] = values[k_0];
+            }
         }
     }
-    Ok(())
+    Ok(0)
 }
 
 /// Converts a row-major dense matrix `a` into 1-based CSR format.
@@ -200,6 +260,9 @@ pub fn dense_to_row_with_diag_0_based(
 
 /// Converts a 1-based CSR matrix into a row-major dense matrix `a`.
 ///
+/// Returns `Ok(0)` on success or `Ok(i)` (1-based row index) when a column
+/// index exceeds `n` (`mtx/private/mtx_support.f90:402-425`).
+///
 /// # Errors
 ///
 /// Returns [`MtxError::InvalidParameter`] or [`MtxError::DimensionMismatch`].
@@ -211,7 +274,7 @@ pub fn row_sparse_to_dense(
     rowptr: &[usize],
     colind: &[usize],
     values: &[f64],
-) -> Result<(), MtxError> {
+) -> Result<i32, MtxError> {
     compressed_to_dense_impl(n, ndim, a, nz, rowptr, colind, values, true, 1)
 }
 
@@ -385,7 +448,55 @@ pub fn dense_to_sparse_with_diag(
     }
 }
 
+/// `do_dense_to_sparse` Fortran contract (`mtx/public/mtx_formats.dek:2-21`
+/// and `mtx/private/mtx_support.f90:331-518`): encodes dense matrix `a` into the
+/// sparse format selected by integer `isparse` (`0..=3`) and returns
+/// `(Some(nz), ierr)`, with `nz = nzmax + 1` and `ierr = outer_idx` on overflow
+/// or `(None, -1)` for unrecognized `isparse` (leaving output buffers
+/// untouched).
+///
+/// # Errors
+///
+/// Returns [`MtxError::InvalidParameter`] if `ndim < n`, or
+/// [`MtxError::DimensionMismatch`] if slices are smaller than declared.
+#[allow(clippy::too_many_arguments)]
+pub fn dense_to_sparse_fortran(
+    isparse: i32,
+    n: usize,
+    ndim: usize,
+    a: &[f64],
+    nzmax: usize,
+    ptr: &mut [usize],
+    ind: &mut [usize],
+    values: &mut [f64],
+    include_diag: bool,
+) -> Result<(Option<usize>, i32), MtxError> {
+    let (is_row_major, base) = match isparse {
+        0 => (false, 1usize),
+        1 => (true, 1usize),
+        2 => (false, 0usize),
+        3 => (true, 0usize),
+        _ => return Ok((None, -1)),
+    };
+    let (nz, ierr) = dense_to_compressed_scan(
+        n,
+        ndim,
+        a,
+        nzmax,
+        ptr,
+        ind,
+        values,
+        is_row_major,
+        include_diag,
+        base,
+    )?;
+    Ok((Some(nz), ierr))
+}
+
 /// Converts a 1-based CSC matrix into a row-major dense matrix `a`.
+///
+/// Returns `Ok(0)` on success or `Ok(j)` (1-based column index) when a row
+/// index exceeds `n` (`mtx/private/mtx_support.f90:557-580`).
 ///
 /// # Errors
 ///
@@ -398,11 +509,14 @@ pub fn column_sparse_to_dense(
     colptr: &[usize],
     rowind: &[usize],
     values: &[f64],
-) -> Result<(), MtxError> {
+) -> Result<i32, MtxError> {
     compressed_to_dense_impl(n, ndim, a, nz, colptr, rowind, values, false, 1)
 }
 
 /// Converts a 0-based CSC matrix into a row-major dense matrix `a`.
+///
+/// Returns `Ok(0)` on success or `Ok(j)` (1-based column index) when a row
+/// index exceeds `n - 1` (`mtx/private/mtx_support.f90:583-606`).
 ///
 /// # Errors
 ///
@@ -415,6 +529,6 @@ pub fn col_sparse_0_based_to_dense(
     colptr: &[usize],
     rowind: &[usize],
     values: &[f64],
-) -> Result<(), MtxError> {
+) -> Result<i32, MtxError> {
     compressed_to_dense_impl(n, ndim, a, nz, colptr, rowind, values, false, 0)
 }

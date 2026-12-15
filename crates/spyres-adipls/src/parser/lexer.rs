@@ -58,6 +58,9 @@ pub(super) fn parse_fortran_record(
     let mut slots = Vec::new();
 
     while i < len {
+        if bytes[i] == b'/' {
+            break;
+        }
         if bytes[i] == b',' {
             slots.push(None);
             i = skip_hws(bytes, i + 1);
@@ -96,7 +99,11 @@ pub(super) fn parse_fortran_record(
             slots.push(Some(val));
         } else {
             let start = i;
-            while i < len && !is_hws(bytes[i]) && bytes[i] != b',' {
+            while i < len
+                && !is_hws(bytes[i])
+                && bytes[i] != b','
+                && bytes[i] != b'/'
+            {
                 i += 1;
             }
             let raw = &line[start..i];

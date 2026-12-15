@@ -57,6 +57,55 @@ pub fn parse_adipls_pruned_in(text: &str) -> Result<AdiplsInput, AdiplsError> {
     Ok(input)
 }
 
+/// Line cursor over pruned `adipls` standard input (`adipls.c.d.f:1065-1208`).
+#[derive(Debug, Clone)]
+pub struct PrunedInputCursor<'a> {
+    lines: Vec<(usize, &'a str)>,
+    cursor: usize,
+}
+
+impl<'a> PrunedInputCursor<'a> {
+    /// Consume and return the next raw line from standard input (`read(istdin,'(a)')`),
+    /// returning `None` at EOF.
+    pub fn next_line_raw(&mut self) -> Option<(usize, &'a str)> {
+        let item = *self.lines.get(self.cursor)?;
+        self.cursor += 1;
+        Some(item)
+    }
+
+    /// Parse the next parameter set (`label 6`, `adipls.c.d.f:1079-1206`)
+    /// updating only the sections enabled by the new `cntrd` and preserving
+    /// previously loaded field values when a field has a comma null/`/` or
+    /// its section is omitted.
+    ///
+    /// Returns `Ok(None)` at EOF (`end=85`, `ierr_param = 0`), `Ok(Some((raw_cntrd, false)))`
+    /// when `cntrd` selects zero executable sections (`ircmod+ircosc+irccst+ircint+ircout+ircdgn == 0`),
+    /// or `Ok(Some((raw_cntrd, true)))` after applying the new sections.
+    ///
+    /// # Errors
+    /// Returns [`AdiplsError::Parse`] if a selected section record is missing or
+    /// contains malformed numeric tokens.
+    pub fn read_next_paramset(
+        &mut self,
+        input: &mut AdiplsInput,
+    ) -> Result<Option<(String, bool)>, AdiplsError> {
+        const KIND: &str = "adipls.c.pruned.in";
+        let Some((_ln, raw_cntrd)) = self.next_line_raw() else {
+            return Ok(None);
+        };
+        let cntrd_50: String = raw_cntrd.chars().take(50).collect();
+        let cntrd_trimmed = cntrd_50.trim_end().to_owned();
+        let cntrd = CntrdSections::from_cntrd(&cntrd_trimmed);
+        if !cntrd.has_executable_section() {
+            return Ok(Some((cntrd_50, false)));
+        }
+        input.cntrd_raw = cntrd_trimmed;
+        input.cntrd = cntrd;
+        read_sections_into(&self.lines, &mut self.cursor, KIND, cntrd, input)?;
+        Ok(Some((cntrd_50, true)))
+    }
+}
+
 /// The standard input of the standalone program as `adipls` reads it
 /// (`adipls.c.d.f:1065-1204`): `ofiles`, then the first parameter set,
 /// and the next line, which label 6 reads as the next `cntrd`
@@ -72,6 +121,56 @@ pub fn parse_adipls_pruned_in_first(
     let mut cursor = 0_usize;
     let input = parse_first_set(&lines, &mut cursor)?;
     Ok((input, lines.get(cursor).map(|&(_, l)| l)))
+}
+
+/// Parse `ofiles` and the first parameter set, returning the remaining
+/// standard-input cursor for parameter-set looping (`go to 6`) and any auxiliary
+/// line reads (`set_rotation` / `obsrot_file`).
+///
+/// # Errors
+/// Propagates any error of [`parse_adipls_pruned_in_first`].
+pub fn parse_adipls_pruned_stream(
+    text: &str,
+) -> Result<(AdiplsInput, PrunedInputCursor<'_>), AdiplsError> {
+    let lines: Vec<(usize, &str)> =
+        text.lines().enumerate().map(|(i, s)| (i + 1, s)).collect();
+    let mut cursor = 0_usize;
+    let input = parse_first_set(&lines, &mut cursor)?;
+    Ok((input, PrunedInputCursor { lines, cursor }))
+}
+
+fn read_sections_into(
+    lines: &[(usize, &str)],
+    cursor: &mut usize,
+    kind: &'static str,
+    cntrd: CntrdSections,
+    input: &mut AdiplsInput,
+) -> Result<(), AdiplsError> {
+    if cntrd.dsn {
+        parse_dsn_section_into(lines, cursor, kind, &mut input.dsn)?;
+    }
+    if cntrd.model {
+        parse_mod_section_into(lines, cursor, kind, &mut input.mod_ctrl)?;
+    }
+    if cntrd.osc {
+        parse_osc_section_into(lines, cursor, kind, &mut input.osc)?;
+    }
+    if cntrd.rot {
+        parse_rot_section_into(lines, cursor, kind, &mut input.rot)?;
+    }
+    if cntrd.cst {
+        parse_cst_section_into(lines, cursor, kind, &mut input.cst)?;
+    }
+    if cntrd.int {
+        parse_int_section_into(lines, cursor, kind, &mut input.int_ctrl)?;
+    }
+    if cntrd.out {
+        parse_out_section_into(lines, cursor, kind, &mut input.out)?;
+    }
+    if cntrd.dgn {
+        parse_dgn_section_into(lines, cursor, kind, &mut input.dgn)?;
+    }
+    Ok(())
 }
 
 fn parse_first_set(
@@ -98,60 +197,21 @@ fn parse_first_set(
         });
     }
 
-    let dsn = if cntrd.dsn {
-        parse_dsn_section(lines, cursor, KIND)?
-    } else {
-        AdiplsDsnControls::default()
-    };
-    let mod_ctrl = if cntrd.model {
-        parse_mod_section(lines, cursor, KIND)?
-    } else {
-        AdiplsModControls::default()
-    };
-    let osc = if cntrd.osc {
-        parse_osc_section(lines, cursor, KIND)?
-    } else {
-        AdiplsOscControls::default()
-    };
-    let rot = if cntrd.rot {
-        parse_rot_section(lines, cursor, KIND)?
-    } else {
-        AdiplsRotControls::default()
-    };
-    let cst = if cntrd.cst {
-        parse_cst_section(lines, cursor, KIND)?
-    } else {
-        AdiplsCstControls::default()
-    };
-    let int_ctrl = if cntrd.int {
-        parse_int_section(lines, cursor, KIND)?
-    } else {
-        AdiplsIntControls::default()
-    };
-    let out = if cntrd.out {
-        parse_out_section(lines, cursor, KIND)?
-    } else {
-        AdiplsOutControls::default()
-    };
-    let dgn = if cntrd.dgn {
-        parse_dgn_section(lines, cursor, KIND)?
-    } else {
-        AdiplsDgnControls::default()
-    };
-
-    Ok(AdiplsInput {
+    let mut input = AdiplsInput {
         files,
         cntrd_raw,
         cntrd,
-        dsn,
-        mod_ctrl,
-        osc,
-        rot,
-        cst,
-        int_ctrl,
-        out,
-        dgn,
-    })
+        dsn: AdiplsDsnControls::default(),
+        mod_ctrl: AdiplsModControls::default(),
+        osc: AdiplsOscControls::default(),
+        rot: AdiplsRotControls::default(),
+        cst: AdiplsCstControls::default(),
+        int_ctrl: AdiplsIntControls::default(),
+        out: AdiplsOutControls::default(),
+        dgn: AdiplsDgnControls::default(),
+    };
+    read_sections_into(lines, cursor, KIND, cntrd, &mut input)?;
+    Ok(input)
 }
 
 fn parse_ofiles_block(
@@ -219,12 +279,12 @@ fn parse_ofiles_block(
     }
 }
 
-fn parse_dsn_section(
+fn parse_dsn_section_into(
     lines: &[(usize, &str)],
     cursor: &mut usize,
     kind: &'static str,
-) -> Result<AdiplsDsnControls, AdiplsError> {
-    let mut dsn = AdiplsDsnControls::default();
+    dsn: &mut AdiplsDsnControls,
+) -> Result<(), AdiplsError> {
     let (ln, raw) = next_line(lines, cursor, kind, "dsn unit numbers")?;
     let slots = parse_fortran_record(raw, kind, ln)?;
     check_no_extra_values(&slots, 6, kind, ln)?;
@@ -234,15 +294,15 @@ fn parse_dsn_section(
     apply_i32(&slots, 3, &mut dsn.idsrkr, kind, ln)?;
     apply_i32(&slots, 4, &mut dsn.idsgkr, kind, ln)?;
     apply_i32(&slots, 5, &mut dsn.idslog, kind, ln)?;
-    Ok(dsn)
+    Ok(())
 }
 
-fn parse_mod_section(
+fn parse_mod_section_into(
     lines: &[(usize, &str)],
     cursor: &mut usize,
     kind: &'static str,
-) -> Result<AdiplsModControls, AdiplsError> {
-    let mut mod_ctrl = AdiplsModControls::default();
+    mod_ctrl: &mut AdiplsModControls,
+) -> Result<(), AdiplsError> {
     let (ln1, raw1) = next_line(lines, cursor, kind, "mod record 1")?;
     let s1 = parse_fortran_record(raw1, kind, ln1)?;
     check_no_extra_values(&s1, 5, kind, ln1)?;
@@ -258,15 +318,15 @@ fn parse_mod_section(
     apply_f64(&s2, 0, &mut mod_ctrl.xtrnct, kind, ln2)?;
     apply_i32(&s2, 1, &mut mod_ctrl.ntrnsf, kind, ln2)?;
     apply_i32(&s2, 2, &mut mod_ctrl.imdmod, kind, ln2)?;
-    Ok(mod_ctrl)
+    Ok(())
 }
 
-fn parse_osc_section(
+fn parse_osc_section_into(
     lines: &[(usize, &str)],
     cursor: &mut usize,
     kind: &'static str,
-) -> Result<AdiplsOscControls, AdiplsError> {
-    let mut osc = AdiplsOscControls::default();
+    osc: &mut AdiplsOscControls,
+) -> Result<(), AdiplsError> {
     let (ln1, raw1) = next_line(lines, cursor, kind, "osc record 1")?;
     let s1 = parse_fortran_record(raw1, kind, ln1)?;
     check_no_extra_values(&s1, 8, kind, ln1)?;
@@ -303,15 +363,15 @@ fn parse_osc_section(
     apply_f64(&s4, 1, &mut osc.eltrw2, kind, ln4)?;
     apply_f64(&s4, 2, &mut osc.sgtrw1, kind, ln4)?;
     apply_f64(&s4, 3, &mut osc.sgtrw2, kind, ln4)?;
-    Ok(osc)
+    Ok(())
 }
 
-fn parse_rot_section(
+fn parse_rot_section_into(
     lines: &[(usize, &str)],
     cursor: &mut usize,
     kind: &'static str,
-) -> Result<AdiplsRotControls, AdiplsError> {
-    let mut rot = AdiplsRotControls::default();
+    rot: &mut AdiplsRotControls,
+) -> Result<(), AdiplsError> {
     let (ln, raw) = next_line(lines, cursor, kind, "rot record")?;
     let s = parse_fortran_record(raw, kind, ln)?;
     check_no_extra_values(&s, 5, kind, ln)?;
@@ -320,28 +380,28 @@ fn parse_rot_section(
     apply_i32(&s, 2, &mut rot.nsem, kind, ln)?;
     apply_f64(&s, 3, &mut rot.ems1, kind, ln)?;
     apply_f64(&s, 4, &mut rot.dems, kind, ln)?;
-    Ok(rot)
+    Ok(())
 }
 
-fn parse_cst_section(
+fn parse_cst_section_into(
     lines: &[(usize, &str)],
     cursor: &mut usize,
     kind: &'static str,
-) -> Result<AdiplsCstControls, AdiplsError> {
-    let mut cst = AdiplsCstControls::default();
+    cst: &mut AdiplsCstControls,
+) -> Result<(), AdiplsError> {
     let (ln, raw) = next_line(lines, cursor, kind, "cst record")?;
     let s = parse_fortran_record(raw, kind, ln)?;
     check_no_extra_values(&s, 1, kind, ln)?;
     apply_f64(&s, 0, &mut cst.cgrav, kind, ln)?;
-    Ok(cst)
+    Ok(())
 }
 
-fn parse_int_section(
+fn parse_int_section_into(
     lines: &[(usize, &str)],
     cursor: &mut usize,
     kind: &'static str,
-) -> Result<AdiplsIntControls, AdiplsError> {
-    let mut int_ctrl = AdiplsIntControls::default();
+    int_ctrl: &mut AdiplsIntControls,
+) -> Result<(), AdiplsError> {
     let (ln1, raw1) = next_line(lines, cursor, kind, "int record 1")?;
     let s1 = parse_fortran_record(raw1, kind, ln1)?;
     check_no_extra_values(&s1, 4, kind, ln1)?;
@@ -379,15 +439,15 @@ fn parse_int_section(
     apply_f64(&s4, 3, &mut int_ctrl.xmnevn, kind, ln4)?;
     apply_i32(&s4, 4, &mut int_ctrl.nftmax, kind, ln4)?;
     apply_i32(&s4, 5, &mut int_ctrl.itsord, kind, ln4)?;
-    Ok(int_ctrl)
+    Ok(())
 }
 
-fn parse_out_section(
+fn parse_out_section_into(
     lines: &[(usize, &str)],
     cursor: &mut usize,
     kind: &'static str,
-) -> Result<AdiplsOutControls, AdiplsError> {
-    let mut out = AdiplsOutControls::default();
+    out: &mut AdiplsOutControls,
+) -> Result<(), AdiplsError> {
     let (ln1, raw1) = next_line(lines, cursor, kind, "out record 1")?;
     let s1 = parse_fortran_record(raw1, kind, ln1)?;
     check_no_extra_values(&s1, 5, kind, ln1)?;
@@ -427,15 +487,15 @@ fn parse_out_section(
     apply_i32(&s4, 6, &mut out.iorwn2, kind, ln4)?;
     apply_f64(&s4, 7, &mut out.frlwn1, kind, ln4)?;
     apply_f64(&s4, 8, &mut out.frlwn2, kind, ln4)?;
-    Ok(out)
+    Ok(())
 }
 
-fn parse_dgn_section(
+fn parse_dgn_section_into(
     lines: &[(usize, &str)],
     cursor: &mut usize,
     kind: &'static str,
-) -> Result<AdiplsDgnControls, AdiplsError> {
-    let mut dgn = AdiplsDgnControls::default();
+    dgn: &mut AdiplsDgnControls,
+) -> Result<(), AdiplsError> {
     let (ln1, raw1) = next_line(lines, cursor, kind, "dgn record 1")?;
     let s1 = parse_fortran_record(raw1, kind, ln1)?;
     check_no_extra_values(&s1, 5, kind, ln1)?;
@@ -452,5 +512,5 @@ fn parse_dgn_section(
     apply_i32(&s2, 1, &mut dgn.imissl, kind, ln2)?;
     apply_i32(&s2, 2, &mut dgn.imjssl, kind, ln2)?;
     apply_i32(&s2, 3, &mut dgn.idgnrk, kind, ln2)?;
-    Ok(dgn)
+    Ok(())
 }

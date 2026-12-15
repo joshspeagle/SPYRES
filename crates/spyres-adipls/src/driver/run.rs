@@ -35,7 +35,25 @@ impl AdiplsSolver {
             setup: setups_adi(),
             trial: Mutex::new(TrialData::default()),
             files,
+            modmod_hook: std::sync::Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// Install a `modmod` callback invoked whenever `imdmod != 0` during
+    /// model preparation (`adipls.c.d.f:1615-1618`).
+    #[must_use]
+    pub fn with_modmod<F>(self, hook: F) -> Self
+    where
+        F: FnMut(&mut crate::tap::ModmodArgs<'_>) -> Result<(), AdiplsError>
+            + Send
+            + Sync
+            + 'static,
+    {
+        *self
+            .modmod_hook
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Box::new(hook));
+        self
     }
 
     /// Return the workspace setup constants initialized by `setups_adi`.
@@ -44,24 +62,18 @@ impl AdiplsSolver {
         self.setup
     }
 
-    /// The model input of the standalone program (`i_inout = 1`, first run,
-    /// `adipls.c.d.f:1550-1575`): `readml` on unit `imlds`, opening the
-    /// file as `readml` does (`readml.n.d.f:72-80`), then format 910 for a
-    /// non-integral `xmod`. Returns the model and `xmod1`, which is
-    /// `csummm(1)` (`adipls.c.d.f:40, 101, 1552-1554`) and which `readml`
-    /// sets to the model number read when below one; `None` for
-    /// `icryml = -1`, where upstream goes to label 6.
-    ///
-    /// # Errors
-    /// [`AdiplsError::UnsupportedControl`] for `irotkr = 11` or `21`
-    /// (`set_rotation` and the `obsrot_file` read, `:1567-1572`, are not
-    /// ported to this path), and the errors of the file operations and of
-    /// [`crate::adipls_readml::readml`].
+    /// The model input of the standalone program (`i_inout = 1`,
+    /// `adipls.c.d.f:1550-1575`): `readml` on unit `imlds`, opening the file as
+    /// `readml` does (`readml.n.d.f:72-80`), format 910 for a non-integral
+    /// `xmod`, and `set_rotation` + `obsrot_file` read when `irotkr = 11` or
+    /// `21` (`:1568-1572`). Returns the model and `xmod1`, or `None` for
+    /// `icryml = -1`.
     #[allow(clippy::too_many_lines)]
     pub(super) fn readml_model(
         &self,
         ctl: &mut CtlSaved,
         irotkr: i32,
+        stdin_cursor: &Mutex<crate::parser::PrunedInputCursor<'_>>,
     ) -> Result<Option<(crate::rhs::ResAdimodOutput, f64)>, AdiplsError> {
         use crate::adipls_readml::{
             readml, AmdlStream, ReadmlArgs, ReadmlState,
@@ -136,14 +148,12 @@ impl AdiplsSolver {
             )?;
         }
         if irotkr == 11 || irotkr == 21 {
-            return Err(AdiplsError::UnsupportedControl {
-                control: "irotkr",
-                message: format!(
-                    "irotkr = {irotkr} with a model read from file calls \
-                     set_rotation and reads obsrot_file from standard input \
-                     (adipls.c.d.f:1567-1572), which the port does not do"
-                ),
-            });
+            self.set_rotation_and_obsrot(
+                &x[..nn],
+                nn,
+                &mut ctl.rot.omgrtp,
+                stdin_cursor,
+            )?;
         }
         if out.nwmod == 0 {
             // `nwmod = 0` on the first run leaves no model (`:1577`).
@@ -406,39 +416,22 @@ impl AdiplsSolver {
 /// The standalone ADIPLS program `adipls.c.d.x`: `program runadi`
 /// (`adipls/adipack.c/adipls/main.c.d.f`), which runs `setups_adi`, then
 /// `adipls(0, ierr_param, 1, ...)`, which reads its parameters from
-/// standard input, the model from unit `imlds` with `readml` and runs to
-/// the end of standard input, and finally writes `return from s/r adipls
-/// with ierr_param =`. `input` is standard input (the pruned form that
-/// `get-input` makes of `adipls.c.in`) and `dir` the working directory.
-/// Unit 6 goes to standard output, or to `stdout_file` in `dir` when given.
-/// The program is built without `-fno-sign-zero`
-/// (`adipls/make/makefile_adipls:77-80`), so `-0.0` prints with its sign.
-///
-/// One parameter set is run per call: a second set in `input` is an
-/// [`AdiplsError::UnsupportedControl`]. Returns `ierr_param`.
+/// standard input, the model from unit `imlds` with `readml` and runs across
+/// all parameter sets to EOF (`ierr_param = 0`) or an empty `cntrd`
+/// (`ierr_param = -1`), and finally writes `return from s/r adipls with
+/// ierr_param =`.
 ///
 /// # Errors
-/// [`AdiplsError::Parse`] for malformed input,
-/// [`AdiplsError::UnsupportedControl`] for a second parameter set and for
-/// trial frequencies read from a file (`|itrsig| >= 2`, `:1500-1504`), and
-/// the errors of the call.
+/// [`AdiplsError::Parse`] for malformed input, [`AdiplsError::Solver`] /
+/// [`AdiplsError::InvalidModel`] for `#169` undefined upstream paths, and the
+/// errors of the call.
 pub fn run_adipls_program(
     input: &str,
     dir: PathBuf,
     stdout_file: Option<&str>,
 ) -> Result<i32, AdiplsError> {
     let _sign_zero = print::SignZeroGuard::standalone();
-    let (parsed, next) = crate::parser::parse_adipls_pruned_in_first(input)?;
-    if parsed.osc.itrsig.abs() >= 2 {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "itrsig",
-            message: format!(
-                "itrsig = {} reads trial frequencies from unit itrds \
-                 (adipls.c.d.f:1500-1504); the standalone port takes none",
-                parsed.osc.itrsig
-            ),
-        });
-    }
+    let (parsed, cursor) = crate::parser::parse_adipls_pruned_stream(input)?;
     let controls = AdiplsControlState::from_input(&parsed);
     let mut files = AdiplsFiles::with_paramset(&parsed, dir, 0);
     if let Some(name) = stdout_file {
@@ -449,29 +442,113 @@ pub fn run_adipls_program(
             UnitForm::Formatted,
         )?;
     }
-    let solver = AdiplsSolver {
+    let mut solver = AdiplsSolver {
         input: parsed,
         setup: setups_adi(),
         trial: Mutex::new(TrialData::default()),
         files: Mutex::new(files),
+        modmod_hook: std::sync::Arc::new(Mutex::new(None)),
     };
-    let src = ModelSource::File { next };
+    let cursor = Mutex::new(cursor);
     let mut obs = NoopTapObserver;
     let mut sigout = solver.sigout_handler(&controls);
-    let res = solver.run_with_source(&controls, &src, &mut obs, &mut sigout)?;
-    // `write(istdou,'(//'' return from s/r adipls with ierr_param ='',
-    // i3)') ierr_param`, then `stop` (`main.c.d.f:37-41`).
+    let ierr_param = {
+        let mut active_controls = controls;
+        loop {
+            let src = ModelSource::File { cursor: &cursor };
+            let _res = solver.run_with_source(
+                &active_controls,
+                &src,
+                &mut obs,
+                &mut sigout,
+            )?;
+            // Standalone consistency resets (`adipls.c.d.f:1278-1295`) persist
+            // to subsequent parameter sets when `osc` is not re-read.
+            if solver.input.osc.iscan > 1 && solver.input.osc.itrsig > 1 {
+                solver.input.osc.itrsig = 1;
+            }
+            if solver.input.osc.istsig > 1
+                && solver.input.osc.itrsig % 2 == 0
+                && solver.input.osc.nsel > 1
+                && solver.input.osc.iscan <= 0
+            {
+                solver.input.osc.nsel = 0;
+            }
+            // `go to 6` (`adipls.c.d.f:2013, 1072-1208`): prompt, read next
+            // `cntrd`, and apply selected sections before looping back to
+            // label 10000 or breaking to label 85/90.
+            let (ou, pr) = solver.cstdio();
+            let ((outcome, pr_after), recs) = print::with_print(ou, pr, || {
+                let mut cur =
+                    cursor.lock().unwrap_or_else(PoisonError::into_inner);
+                let out =
+                    super::echo::label_6_next_set(&mut cur, &mut solver.input);
+                (out, print::istdpr())
+            });
+            {
+                let mut f =
+                    solver.files.lock().unwrap_or_else(PoisonError::into_inner);
+                f.istdpr = pr_after;
+                let written = f.io.write_all(&recs);
+                drop(f);
+                written?;
+            }
+            match outcome? {
+                super::echo::Label6Outcome::Eof => break 0_i32,
+                super::echo::Label6Outcome::EmptyCntrd => break -1_i32,
+                super::echo::Label6Outcome::Next => {
+                    let s = solver.input.cntrd;
+                    let updated_inp = solver.input.clone();
+                    {
+                        let mut tr = solver
+                            .trial
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner);
+                        if let Some(ctl) = tr.call.ctl.as_mut() {
+                            ctl.apply_sections(&s, &updated_inp);
+                        }
+                    }
+                    active_controls =
+                        AdiplsControlState::from_input(&updated_inp);
+                    let mut itrsig = active_controls.cadi_param.itrsig;
+                    let iscan = active_controls.cadi_param.iscan;
+                    if iscan > 1 && itrsig > 1 {
+                        itrsig = 1;
+                    }
+                    let nfmode_now = solver.current_nfmode();
+                    let nfmod1 = nfmode_now / 10;
+                    let nfmode_lo = nfmode_now % 10;
+                    let nfmscn = i32::from(
+                        (iscan > 1 && itrsig != 1 && nfmode_lo > 0)
+                            || (updated_inp.int_ctrl.itmax == 0 && nfmod1 == 1),
+                    );
+                    sigout.reconfigure(
+                        &updated_inp,
+                        active_controls.cadi_param.irotkr,
+                        active_controls.coutpt.nprtkr,
+                        active_controls.coutpt.igm1kr,
+                        active_controls.coutpt.npgmkr,
+                        nfmscn,
+                    );
+                }
+            }
+        }
+    };
     let (ou, pr) = solver.cstdio();
-    let (written, rest) = print::with_print(ou, pr, || {
-        print::wfmt(
-            print::istdou(),
-            "(//' return from s/r adipls with ierr_param =',i3)",
-            &[fi(res.ierr_param)],
-        )
-    });
-    written?;
+    let (label90_res, rest) =
+        print::with_print(ou, pr, || -> Result<(), AdiplsError> {
+            solver.label_90(&mut sigout)?;
+            // `write(istdou,'(//'' return from s/r adipls with ierr_param ='',
+            // i3)') ierr_param`, then `stop` (`main.c.d.f:37-41`).
+            print::wfmt(
+                print::istdou(),
+                "(//' return from s/r adipls with ierr_param =',i3)",
+                &[fi(ierr_param)],
+            )
+        });
+    label90_res?;
     let mut f = solver.files.lock().unwrap_or_else(PoisonError::into_inner);
     f.io.write_all(&rest)?;
     f.io.units.sync()?;
-    Ok(res.ierr_param)
+    Ok(ierr_param)
 }

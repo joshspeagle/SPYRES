@@ -293,9 +293,50 @@ pub struct SigoutArgs<'a> {
     pub observer: &'a mut dyn AdiplsTapObserver,
 }
 
+/// Arguments passed to [`SigoutHandler::modmod`] / [`AdiplsSolver::with_modmod`]
+/// when `imdmod != 0` (`adipls/adipack.c/adipls/adipls.c.d.f:1615-1618`).
+pub struct ModmodArgs<'a> {
+    /// Dimensionless radius mesh `x(1:nn)`.
+    pub x: &'a mut Vec<f64>,
+    /// Equilibrium structure matrix `aa(1:ivarmd, 1:nn)`.
+    pub aa: &'a mut AmdlAa,
+    /// Global model array `data(1:8)`.
+    pub data: &'a mut [f64; 8],
+    /// Number of mesh points `nn` (used to reset `nn0 = nn` afterwards).
+    pub nn: &'a mut usize,
+    /// Number of equilibrium variables `ivarmd`.
+    pub ivarmd: usize,
+    /// First dimension `iaa` of `aa` in ADIPLS.
+    pub iaa: usize,
+    /// Control selector `imdmod`.
+    pub imdmod: i32,
+}
+
 /// Callback boundary invoked whenever [`sigscn`](crate::solve::sigscn) or
 /// `adipls` finishes a mode and upstream calls `sigout` (Package A2b).
 pub trait SigoutHandler {
+    /// Modify the equilibrium model when `imdmod != 0` (`modmod`,
+    /// `adipls/adipack.c/adipls/adipls.c.d.f:1615-1618`).
+    ///
+    /// # Errors
+    /// Propagates any caller-reported model modification error.
+    fn modmod(
+        &mut self,
+        _args: &mut ModmodArgs<'_>,
+    ) -> Result<(), AdiplsError> {
+        Ok(())
+    }
+
+    /// Borrow accumulated `common/cobs_param/` observations if kept by this
+    /// handler (for `dump_obs` when `irotkr = 11` or `21`).
+    fn obs_state(&self) -> Option<&crate::postproc::ObsStState> {
+        None
+    }
+
+    /// Clear accumulated observations when a new model is loaded (`nobs_st = 0`,
+    /// `adipls.c.d.f:1602`).
+    fn reset_obs_state(&mut self) {}
+
     /// Process one solved (or scanned) mode.
     ///
     /// # Errors

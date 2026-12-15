@@ -88,19 +88,121 @@ fn fortran_f64(tok: &str) -> Option<f64> {
     t.parse::<f64>().ok()
 }
 
+enum ListReadOutcome {
+    Values(Vec<Option<String>>, usize),
+    FormatError,
+    Eof,
+}
+
+/// Parse one formatted record for list-directed tokens (`/`, `k*val`, `k*`,
+/// comma nulls). Returns `(tokens, slash_terminated)`.
+fn parse_list_record(
+    line: &str,
+    sep_comma: &mut bool,
+) -> Result<(Vec<Option<String>>, bool), ()> {
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut i = 0_usize;
+    let skip_ws = |idx: &mut usize| {
+        while *idx < len && (bytes[*idx] == b' ' || bytes[*idx] == b'\t') {
+            *idx += 1;
+        }
+    };
+    skip_ws(&mut i);
+    let mut toks = Vec::new();
+    let mut slashed = false;
+    while i < len {
+        if bytes[i] == b'/' {
+            slashed = true;
+            break;
+        }
+        if bytes[i] == b',' {
+            if *sep_comma {
+                toks.push(None);
+            }
+            *sep_comma = true;
+            i += 1;
+            skip_ws(&mut i);
+            continue;
+        }
+        if bytes[i] == b'\'' || bytes[i] == b'"' {
+            let quote = bytes[i];
+            i += 1;
+            let mut val = String::new();
+            let mut closed = false;
+            while i < len {
+                if bytes[i] == quote {
+                    if i + 1 < len && bytes[i + 1] == quote {
+                        val.push(char::from(quote));
+                        i += 2;
+                    } else {
+                        i += 1;
+                        closed = true;
+                        break;
+                    }
+                } else {
+                    val.push(char::from(bytes[i]));
+                    i += 1;
+                }
+            }
+            if !closed {
+                return Err(());
+            }
+            *sep_comma = false;
+            toks.push(Some(val));
+        } else {
+            let start = i;
+            while i < len
+                && bytes[i] != b' '
+                && bytes[i] != b'\t'
+                && bytes[i] != b','
+                && bytes[i] != b'/'
+            {
+                i += 1;
+            }
+            let raw = &line[start..i];
+            *sep_comma = false;
+            if let Some((cnt_str, rest)) = raw.split_once('*') {
+                let count = cnt_str.parse::<usize>().map_err(|_| ())?;
+                if count == 0 {
+                    return Err(());
+                }
+                let item = if rest.is_empty() {
+                    None
+                } else {
+                    Some(rest.to_string())
+                };
+                for _ in 0..count {
+                    toks.push(item.clone());
+                }
+            } else {
+                toks.push(Some(raw.to_string()));
+            }
+        }
+        skip_ws(&mut i);
+        if i < len && bytes[i] == b',' {
+            *sep_comma = true;
+            i += 1;
+            skip_ws(&mut i);
+        }
+    }
+    Ok((toks, slashed))
+}
+
 /// Items of a list-directed read of `n` values from the lines starting at
-/// `pos` (blank lines are skipped, a short line continues on the next).
-/// Returns the tokens and the new position, or `None` at end of file.
+/// `pos` (blank lines are skipped, a short line continues on the next, and `/`
+/// terminates early leaving remaining slots `None`).
 fn list_read(
     lines: &[FrqRecord],
     pos: usize,
     n: usize,
-) -> Result<Option<(Vec<String>, usize)>, AdiplsError> {
-    let mut toks: Vec<String> = Vec::new();
+) -> Result<ListReadOutcome, AdiplsError> {
+    let mut toks: Vec<Option<String>> = Vec::with_capacity(n);
     let mut p = pos;
+    let mut sep_comma = true;
     while toks.len() < n {
         let Some(rec) = lines.get(p) else {
-            return Ok(None);
+            return Ok(ListReadOutcome::Eof);
         };
         let FrqRecord::Text(s) = rec else {
             return Err(AdiplsError::Solver {
@@ -109,20 +211,27 @@ fn list_read(
             });
         };
         p += 1;
-        if s.contains('/') || s.contains('*') || s.contains(",,") {
-            return Err(AdiplsError::Solver {
-                routine: "rdfrqr",
-                message: "list-directed null values, slashes and repeat counts are not supported"
-                    .to_string(),
-            });
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            continue;
         }
-        for t in s.split(|c: char| c == ',' || c.is_whitespace()) {
-            if !t.is_empty() && toks.len() < n {
-                toks.push(t.to_string());
+        let Ok((rec_toks, slashed)) = parse_list_record(s, &mut sep_comma)
+        else {
+            return Ok(ListReadOutcome::FormatError);
+        };
+        for t in rec_toks {
+            if toks.len() < n {
+                toks.push(t);
             }
         }
+        if slashed {
+            while toks.len() < n {
+                toks.push(None);
+            }
+            return Ok(ListReadOutcome::Values(toks, p));
+        }
     }
-    Ok(Some((toks, p)))
+    Ok(ListReadOutcome::Values(toks, p))
 }
 
 /// Read one frequency (`rdfrqr`,
@@ -134,14 +243,33 @@ fn list_read(
 ///
 /// # Errors
 ///
-/// [`AdiplsError::Solver`] for `icase < 0` (unset array elements upstream)
-/// and for an `icase` upstream stops on (`rdfrqr.d.f:199-202`).
+/// [`AdiplsError::Solver`] for `icase < 0` (unset array elements upstream),
+/// when list-directed null/`/` values leave variables unset (`#169`), and for
+/// an `icase` upstream stops on (`rdfrqr.d.f:199-202`).
 pub fn rdfrqr(
     icase: i32,
     ids: i64,
     cs: &mut [f64],
     st: &mut RdfrqrState,
     stream: &mut FrqStream,
+) -> Result<RdfrqrOutput, AdiplsError> {
+    rdfrqr_with_prev(icase, ids, cs, st, stream, None)
+}
+
+/// Same as [`rdfrqr`], supplying any previously initialized `(el, nord, frq)`
+/// values from caller state (e.g. `signew`'s `save`d variables) so null items
+/// or early `/` preserve them for `icase = 3` (`rdfrqr.d.f:109`).
+///
+/// # Errors
+///
+/// Same as [`rdfrqr`].
+pub fn rdfrqr_with_prev(
+    icase: i32,
+    ids: i64,
+    cs: &mut [f64],
+    st: &mut RdfrqrState,
+    stream: &mut FrqStream,
+    prev: Option<(f64, i64, f64)>,
 ) -> Result<RdfrqrOutput, AdiplsError> {
     let icasea = icase.abs();
     let mut out = RdfrqrOutput {
@@ -202,16 +330,37 @@ pub fn rdfrqr(
                 }
             }
             match list_read(&stream.records, stream.pos, 1)? {
-                None => return Ok(err1(out)),
-                Some((toks, p)) => {
-                    let Some(xlobsn) = fortran_f64(&toks[0]) else {
+                ListReadOutcome::Eof => return Ok(err1(out)),
+                ListReadOutcome::FormatError => return Ok(err2(out)),
+                ListReadOutcome::Values(toks, p) => {
+                    let Some(tok0) = toks[0].as_deref() else {
+                        return Err(AdiplsError::Solver {
+                            routine: "rdfrqr",
+                            message: "list-directed null or '/' leaves local \
+                                      xlobsn unset (rdfrqr.d.f:98, #169)"
+                                .to_string(),
+                        });
+                    };
+                    let Some(xlobsn) = fortran_f64(tok0) else {
                         return Ok(err2(out));
                     };
                     if xlobsn < 0.0 {
                         match list_read(&stream.records, p, 1)? {
-                            None => return Ok(err1(out)),
-                            Some((t2, p2)) => {
-                                if fortran_f64(&t2[0]).is_none() {
+                            ListReadOutcome::Eof => return Ok(err1(out)),
+                            ListReadOutcome::FormatError => {
+                                return Ok(err2(out));
+                            }
+                            ListReadOutcome::Values(t2, p2) => {
+                                let Some(tok1) = t2[0].as_deref() else {
+                                    return Err(AdiplsError::Solver {
+                                        routine: "rdfrqr",
+                                        message: "list-directed null or '/' \
+                                                  leaves local xnnobs unset \
+                                                  (rdfrqr.d.f:100, #169)"
+                                            .to_string(),
+                                    });
+                                };
+                                if fortran_f64(tok1).is_none() {
                                     return Ok(err2(out));
                                 }
                                 stream.pos = p2;
@@ -225,14 +374,65 @@ pub fn rdfrqr(
             st.initrd = 1;
         }
         match list_read(&stream.records, stream.pos, 3)? {
-            None => return Ok(err1(out)),
-            Some((toks, p)) => {
-                let (Some(el), Ok(nord), Some(frq)) = (
-                    fortran_f64(&toks[0]),
-                    toks[1].parse::<i64>(),
-                    fortran_f64(&toks[2]),
-                ) else {
-                    return Ok(err2(out));
+            ListReadOutcome::Eof => return Ok(err1(out)),
+            ListReadOutcome::FormatError => return Ok(err2(out)),
+            ListReadOutcome::Values(toks, p) => {
+                let el = match toks[0].as_deref() {
+                    Some(tok) => {
+                        let Some(v) = fortran_f64(tok) else {
+                            return Ok(err2(out));
+                        };
+                        v
+                    }
+                    None => {
+                        let Some((p_el, _, _)) = prev else {
+                            return Err(AdiplsError::Solver {
+                                routine: "rdfrqr",
+                                message: "list-directed null or '/' leaves el \
+                                          unset (rdfrqr.d.f:109, #169)"
+                                    .to_string(),
+                            });
+                        };
+                        p_el
+                    }
+                };
+                let nord = match toks[1].as_deref() {
+                    Some(tok) => {
+                        let Ok(v) = tok.parse::<i64>() else {
+                            return Ok(err2(out));
+                        };
+                        v
+                    }
+                    None => {
+                        let Some((_, p_nord, _)) = prev else {
+                            return Err(AdiplsError::Solver {
+                                routine: "rdfrqr",
+                                message: "list-directed null or '/' leaves \
+                                          nord unset (rdfrqr.d.f:109, #169)"
+                                    .to_string(),
+                            });
+                        };
+                        p_nord
+                    }
+                };
+                let frq = match toks[2].as_deref() {
+                    Some(tok) => {
+                        let Some(v) = fortran_f64(tok) else {
+                            return Ok(err2(out));
+                        };
+                        v
+                    }
+                    None => {
+                        let Some((_, _, p_frq)) = prev else {
+                            return Err(AdiplsError::Solver {
+                                routine: "rdfrqr",
+                                message: "list-directed null or '/' leaves \
+                                          frq unset (rdfrqr.d.f:109, #169)"
+                                    .to_string(),
+                            });
+                        };
+                        p_frq
+                    }
                 };
                 stream.pos = p;
                 out.el = el;

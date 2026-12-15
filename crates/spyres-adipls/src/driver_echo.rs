@@ -88,61 +88,15 @@ pub(super) fn ou_then_pr(
 ///
 /// # Errors
 /// The errors of `ofiles` (#169) and of the print engine.
-#[allow(clippy::too_many_lines)]
-pub(super) fn parameter_call(
-    input: &AdiplsInput,
-    cofile: &mut crate::adipls_ofiles::Cofile,
-    i_paramset: i32,
+fn echo_sections(
+    ou: i32,
+    s: &crate::parser::CntrdSections,
+    before: &AdiplsInput,
+    curr_istdpr: i32,
+    new_istdpr: i32,
 ) -> Result<(), AdiplsError> {
-    use crate::parser::{
-        AdiplsCstControls, AdiplsDgnControls, AdiplsDsnControls,
-        AdiplsIntControls, AdiplsModControls, AdiplsOscControls,
-        AdiplsOutControls, AdiplsRotControls,
-    };
-    // `setups_adi`, which the caller runs first (`setups_adi.c.d.f:56,
-    // 73-76`).
-    wfmt(
-        istdou(),
-        "(//61('*')//' In this version, the maximum number of mesh points is',i7/' Maximum number of modes for internal storage is',i7//61('*'))",
-        &[
-            fu(crate::rhs::ADIPLS_NNMAX),
-            fu(crate::rhs::ADIPLS_NOBS_STMAX),
-        ],
-    )?;
-    entering(i_paramset)?;
-    let ou = istdou();
-    for line in [" Files needed:", " Model input on unit imlds (default 2)"] {
-        wlist(ou, &[fs(line)])?;
-    }
-    wlist(
-        ou,
-        &[
-            fs(" Trial frequency input on unit itrds (default 10)."),
-            fs(" Optional."),
-        ],
-    )?;
-    for line in [
-        " Grand summary on unit idsgsm (default 11).",
-        " Short summary on unit idsssm (default 15).",
-        " Eigenfunction on unit idsefn (default 4) (optional).",
-        " Rotational kernel on unit idsrkr (default 12) (optional).",
-        " Gamma1 kernel on unit idsgkr (default 13) (optional).",
-        " Printed output on unit istdpr, if not default",
-    ] {
-        wlist(ou, &[fs(line)])?;
-    }
-    cofile.ofiles(&input.files)?;
-    // Label 6 (`:1072-1078`): `cntrd` holds its default when it is printed.
-    wfmt(
-        ou,
-        "(//' ----------------------------------------------'//)",
-        &[],
-    )?;
-    wlist(ou, &[fs(" cntrd?")])?;
-    wlist(ou, &[fs(&format!("{:<50}", "mod.osc.int.out.dgn"))])?;
-    let s = &input.cntrd;
     if s.dsn {
-        let d = AdiplsDsnControls::default();
+        let d = &before.dsn;
         wlist(ou, &[fs("idsgsm, idsssm, idsefn, idsrkr, idsgkr, idslog?")])?;
         wlist(
             ou,
@@ -157,7 +111,7 @@ pub(super) fn parameter_call(
         )?;
     }
     if s.model {
-        let m = AdiplsModControls::default();
+        let m = &before.mod_ctrl;
         wlist(ou, &[fs(" ifind,xmod,imlds,in,nprmod?")])?;
         wlist(
             ou,
@@ -173,7 +127,7 @@ pub(super) fn parameter_call(
         wlist(ou, &[fr(m.xtrnct), fi(m.ntrnsf), fi(m.imdmod)])?;
     }
     if s.osc {
-        let o = AdiplsOscControls::default();
+        let o = &before.osc;
         wlist(ou, &[fs(" el,nsel,els1,dels,dfsig1,dfsig2,nsig1,nsig2?")])?;
         wlist(
             ou,
@@ -208,7 +162,7 @@ pub(super) fn parameter_call(
         )?;
     }
     if s.rot {
-        let r = AdiplsRotControls::default();
+        let r = &before.rot;
         wlist(ou, &[fs(" irotsl, em, nsem, ems1, dems?")])?;
         wlist(
             ou,
@@ -217,10 +171,10 @@ pub(super) fn parameter_call(
     }
     if s.cst {
         wlist(ou, &[fs(" cgrav?")])?;
-        wlist(ou, &[fr(AdiplsCstControls::default().cgrav)])?;
+        wlist(ou, &[fr(before.cst.cgrav)])?;
     }
     if s.int {
-        let i = AdiplsIntControls::default();
+        let i = &before.int_ctrl;
         wlist(ou, &[fs(" iplneq,iturpr,icow,alb?")])?;
         wlist(ou, &[fi(i.iplneq), fi(i.iturpr), fi(i.icow), fr(i.alb)])?;
         wlist(ou, &[fs(" istsbc,fctsbc,ibotbc,fcttbc?")])?;
@@ -259,19 +213,19 @@ pub(super) fn parameter_call(
         )?;
     }
     if s.out {
-        let o = AdiplsOutControls::default();
+        let o = &before.out;
         wlist(ou, &[fs(" istdpr,nout,nprcen,irsord,iekinr?")])?;
         wlist(
             ou,
             &[
-                fi(istdpr()),
+                fi(curr_istdpr),
                 fi(o.nout),
                 fi(o.nprcen),
                 fi(o.irsord),
                 fi(o.iekinr),
             ],
         )?;
-        crate::print::set_istdpr(input.out.istdpr);
+        crate::print::set_istdpr(new_istdpr);
         wlist(ou, &[fs(" iper,ivarf,kvarf,npvarf,nfmode?")])?;
         wlist(
             ou,
@@ -317,7 +271,7 @@ pub(super) fn parameter_call(
         )?;
     }
     if s.dgn {
-        let g = AdiplsDgnControls::default();
+        let g = &before.dgn;
         wlist(ou, &[fs(" itssol,idgtss,moddet,iprdet,npout?")])?;
         wlist(
             ou,
@@ -335,6 +289,82 @@ pub(super) fn parameter_call(
             &[fi(g.imstsl), fi(g.imissl), fi(g.imjssl), fi(g.idgnrk)],
         )?;
     }
+    Ok(())
+}
+
+/// Outcome of reaching label 6 (`adipls.c.d.f:1072-1208`) for another
+/// parameter set in the standalone program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Label6Outcome {
+    /// End of standard input (`end=85` -> `ierr_param = 0`).
+    Eof,
+    /// `cntrd` selected zero executable sections (format `103` -> `ierr_param = -1`).
+    EmptyCntrd,
+    /// Updated parameter sections read and echoed; proceed to label `10000`.
+    Next,
+}
+
+#[allow(clippy::too_many_lines)]
+pub(super) fn parameter_call(
+    input: &AdiplsInput,
+    cofile: &mut crate::adipls_ofiles::Cofile,
+    i_paramset: i32,
+) -> Result<(), AdiplsError> {
+    // `setups_adi`, which the caller runs first (`setups_adi.c.d.f:56,
+    // 73-76`).
+    wfmt(
+        istdou(),
+        "(//61('*')//' In this version, the maximum number of mesh points is',i7/' Maximum number of modes for internal storage is',i7//61('*'))",
+        &[
+            fu(crate::rhs::ADIPLS_NNMAX),
+            fu(crate::rhs::ADIPLS_NOBS_STMAX),
+        ],
+    )?;
+    entering(i_paramset)?;
+    let ou = istdou();
+    for line in [" Files needed:", " Model input on unit imlds (default 2)"] {
+        wlist(ou, &[fs(line)])?;
+    }
+    wlist(
+        ou,
+        &[
+            fs(" Trial frequency input on unit itrds (default 10)."),
+            fs(" Optional."),
+        ],
+    )?;
+    for line in [
+        " Grand summary on unit idsgsm (default 11).",
+        " Short summary on unit idsssm (default 15).",
+        " Eigenfunction on unit idsefn (default 4) (optional).",
+        " Rotational kernel on unit idsrkr (default 12) (optional).",
+        " Gamma1 kernel on unit idsgkr (default 13) (optional).",
+        " Printed output on unit istdpr, if not default",
+    ] {
+        wlist(ou, &[fs(line)])?;
+    }
+    cofile.ofiles(&input.files)?;
+    // Label 6 (`:1072-1078`): `cntrd` holds its default when it is printed.
+    wfmt(
+        ou,
+        "(//' ----------------------------------------------'//)",
+        &[],
+    )?;
+    wlist(ou, &[fs(" cntrd?")])?;
+    wlist(ou, &[fs(&format!("{:<50}", "mod.osc.int.out.dgn"))])?;
+    let defaults = AdiplsInput {
+        files: Vec::new(),
+        cntrd_raw: String::from("mod.osc.int.out.dgn"),
+        cntrd: input.cntrd,
+        dsn: Default::default(),
+        mod_ctrl: Default::default(),
+        osc: Default::default(),
+        rot: Default::default(),
+        cst: Default::default(),
+        int_ctrl: Default::default(),
+        out: Default::default(),
+        dgn: Default::default(),
+    };
+    echo_sections(ou, &input.cntrd, &defaults, istdpr(), input.out.istdpr)?;
     // `if(i_paramset.eq.1.and.init_paramset.eq.0)` (`:1215`).
     if i_paramset != 1 {
         return Ok(());
@@ -348,20 +378,14 @@ pub(super) fn parameter_call(
 }
 
 /// Label 6 reached again in the standalone program (`i_paramset = 0`,
-/// `adipls.c.d.f:1072-1086`): the separator, `cntrd?` and the `cntrd` of
-/// the parameter set just run, then the `read(istdin,'(a)',end=85)` of the
-/// next one. `next` is the next line of standard input, `None` at end of
-/// file. Returns `ierr_param`: `0` at end of file (label 85, `:2017`), and
-/// `-1` for a `cntrd` that selects no input (format 103, then label 90 with
-/// `ierr_param = -1` from `:483`).
-///
-/// # Errors
-/// [`AdiplsError::UnsupportedControl`] for a second parameter set: the port
-/// runs one set per program run.
-pub(super) fn label_6_again(
-    cntrd_raw: &str,
-    next: Option<&str>,
-) -> Result<i32, AdiplsError> {
+/// `adipls.c.d.f:1072-1208`): writes separator, `cntrd?`, and previous
+/// `cntrd`, reads the next `cntrd`, applies any selected sections onto `input`,
+/// echoes prompts for the previous values, and indicates EOF (`0`), empty
+/// `cntrd` (`-1`), or continuation (`Next`).
+pub(super) fn label_6_next_set(
+    stdin: &mut crate::parser::PrunedInputCursor<'_>,
+    input: &mut AdiplsInput,
+) -> Result<Label6Outcome, AdiplsError> {
     let ou = istdou();
     wfmt(
         ou,
@@ -369,35 +393,22 @@ pub(super) fn label_6_again(
         &[],
     )?;
     wlist(ou, &[fs(" cntrd?")])?;
-    wlist(ou, &[fs(&format!("{cntrd_raw:<50}"))])?;
-    let Some(line) = next else {
-        return Ok(0);
+    wlist(ou, &[fs(&format!("{:<50}", input.cntrd_raw))])?;
+    let before = input.clone();
+    let curr_istdpr = istdpr();
+    let Some((cntrd_50, has_exec)) = stdin.read_next_paramset(input)? else {
+        return Ok(Label6Outcome::Eof);
     };
-    let cntrd: String = line.chars().take(50).collect();
-    let has = |k: &str| cntrd.contains(k);
-    // `ircmod+ircosc+irccst+ircint+ircout+ircdgn.eq.0` (`:1095-1098`).
-    if !(has("mod")
-        || has("osc")
-        || has("cst")
-        || has("int")
-        || has("out")
-        || has("dgn"))
-    {
+    if !has_exec {
         wfmt(
             ou,
             "(//' ***** Warning. Empty cntrd: ',a35/'       Execution terminated.')",
-            &[fs(&format!("{cntrd:<50}"))],
+            &[fs(&format!("{cntrd_50:<50}"))],
         )?;
-        return Ok(-1);
+        return Ok(Label6Outcome::EmptyCntrd);
     }
-    Err(AdiplsError::UnsupportedControl {
-        control: "cntrd",
-        message: format!(
-            "a second parameter set ('{}') in the standalone adipls input: \
-             the port runs one set per run (adipls.c.d.f:2013, 1072)",
-            cntrd.trim_end()
-        ),
-    })
+    echo_sections(ou, &input.cntrd, &before, curr_istdpr, input.out.istdpr)?;
+    Ok(Label6Outcome::Next)
 }
 
 /// The per-call values of the parameters that the echo prints, as they

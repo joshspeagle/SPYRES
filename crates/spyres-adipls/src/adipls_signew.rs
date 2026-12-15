@@ -23,7 +23,7 @@
 
 use spyres_math::{f_sqrt_mesa, powi_f90};
 
-use crate::adipls_rdfrqr::{rdfrqr, FrqStream, RdfrqrState};
+use crate::adipls_rdfrqr::{rdfrqr_with_prev, FrqStream, RdfrqrState};
 use crate::error::AdiplsError;
 use crate::gensr::notwin;
 
@@ -54,6 +54,9 @@ pub struct SignewState {
     pub sign: f64,
     /// Last frequency returned by `rdfrqr` (`frqn`).
     pub frqn: f64,
+    /// Whether `elrn`, `nord`, and `frqn` have been initialized by a prior
+    /// successful `rdfrqr` read (upstream `save`d locals in `signew`).
+    pub has_frq_prev: bool,
     /// Last `ierr` returned by `rdfrqr`.
     pub ierr: i32,
     /// Last summary record (`gs`).
@@ -74,6 +77,7 @@ impl Default for SignewState {
             nord: 0,
             sign: 0.0,
             frqn: 0.0,
+            has_frq_prev: false,
             ierr: 0,
             gs: [0.0; 50],
             rd: RdfrqrState::default(),
@@ -199,7 +203,8 @@ pub fn signew_full(
                 stream: &mut FrqStream|
      -> Result<(), AdiplsError> {
         let mut gs = st.gs;
-        let o = rdfrqr(itrs, ids, &mut gs, &mut st.rd, stream)?;
+        let prev = st.has_frq_prev.then_some((st.elrn, st.nord, st.frqn));
+        let o = rdfrqr_with_prev(itrs, ids, &mut gs, &mut st.rd, stream, prev)?;
         st.ierr = o.ierr;
         if o.ierr == 0 {
             st.gs = gs;
@@ -207,6 +212,7 @@ pub fn signew_full(
             st.nord = o.nord;
             st.sign = o.sig;
             st.frqn = o.frq;
+            st.has_frq_prev = true;
         }
         Ok(())
     };
