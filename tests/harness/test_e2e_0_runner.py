@@ -104,6 +104,7 @@ def test_run_test_suite_case_executes_two_stage_pipeline() -> None:
             "  initial_mass = 1.0\n"
             "  initial_z = 0.02\n"
             "  mesh_delta_coeff = 0.0\n"
+            "  okay_to_remesh = .false.\n"
             "  max_model_number = 3\n"
             "/\n",
             encoding="utf-8",
@@ -124,6 +125,7 @@ def test_run_test_suite_case_executes_two_stage_pipeline() -> None:
             "  initial_mass = 1.0\n"
             "  initial_z = 0.02\n"
             "  mesh_delta_coeff = 0.0\n"
+            "  okay_to_remesh = .false.\n"
             "  max_model_number = 5\n"
             "/\n",
             encoding="utf-8",
