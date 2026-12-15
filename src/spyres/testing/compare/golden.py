@@ -152,8 +152,14 @@ def parse_golden_text(text: str) -> list[GoldenRecord]:
     """
     from spyres import _rust
 
+    parse_fn = getattr(_rust, "parse_golden_text", None)
+    if parse_fn is None:
+        raise RuntimeError(
+            "spyres._rust was built without the 'dev-probes' feature; "
+            "rebuild with `--features dev-probes` to use parse_golden_text"
+        )
     try:
-        raw = _rust.parse_golden_text(text)
+        raw = parse_fn(text)
     except ValueError as exc:
         raise ValueError(f"Non-finite or invalid golden text: {exc}") from exc
     return [

@@ -115,7 +115,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
 
       - name: Run bijective known-gaps gate (live issue check)
@@ -279,7 +279,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
           rust-cache-key: campaign-harness
 
@@ -397,7 +397,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: "-e ."
+          pip-spec: '-e ".[dev]"'
           release: "true"
 
       - name: Build Rust test binaries cleanly before running --ignored
@@ -545,7 +545,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: "-e ."
+          pip-spec: '-e ".[dev]"'
           release: "true"
 
       - name: Compute uncapped strict vector and multi-case digests

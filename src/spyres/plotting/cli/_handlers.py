@@ -7,6 +7,7 @@ import argparse
 import pathlib
 import sys
 import tempfile
+from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
 
@@ -24,7 +25,10 @@ from spyres.plotting.pgstar import summary as pgstar_summary
 from spyres.plotting.pgstar import text as pgstar_text
 from spyres.plotting.pgstar import tracks as pgstar_tracks
 from spyres.plotting.pgstar import trho_power as pgstar_trho
-from spyres.testing.harness import case_manifest, harness_runner, runner_paths
+from spyres.testing.compare import history_compare
+
+if TYPE_CHECKING:
+    from spyres.testing.harness import case_manifest
 
 
 def _render_profile(
@@ -109,7 +113,9 @@ def _render_profile(
 
 
 def _render_comparison(
-    entry: case_manifest.CaseManifestEntry,
+    entry: (
+        history_compare.TrackToleranceSpec | case_manifest.CaseManifestEntry
+    ),
     ns: argparse.Namespace,
     out_path: pathlib.Path,
     *,
@@ -140,9 +146,23 @@ def _render_comparison(
 
 
 def _handle_compare(ns: argparse.Namespace) -> int:
-    entry = compare.resolve_case_entry(
-        ns.case, suite=ns.suite, manifest_path=ns.manifest
-    )
+    entry: history_compare.TrackToleranceSpec | case_manifest.CaseManifestEntry
+    if (
+        ns.mesa_history is not None
+        and (ns.spyres_history is not None or ns.spyres_dir is not None)
+        and ns.manifest is None
+    ):
+        try:
+            entry = compare.resolve_case_entry(ns.case, suite=ns.suite)
+        except (FileNotFoundError, ValueError):
+            entry = history_compare.TrackToleranceSpec(
+                suite=ns.suite or "star",
+                case=ns.case,
+            )
+    else:
+        entry = compare.resolve_case_entry(
+            ns.case, suite=ns.suite, manifest_path=ns.manifest
+        )
     if ns.mesa_history is None and not entry.reference_path:
         print(
             f"error: {entry.suite}/{entry.case} has reference_status="
@@ -154,6 +174,8 @@ def _handle_compare(ns: argparse.Namespace) -> int:
 
     out_path = pathlib.Path(ns.out or f"{entry.case}_compare.png")
     if ns.spyres_history is None and ns.spyres_dir is None:
+        from spyres.testing.harness import harness_runner, runner_paths
+
         eff_mode = runner_paths.resolve_effective_numerics_mode(
             ns.numerics_mode
         )

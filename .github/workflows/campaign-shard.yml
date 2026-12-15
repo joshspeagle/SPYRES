@@ -82,7 +82,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ github.token }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
           rust-cache-key: campaign-harness
 

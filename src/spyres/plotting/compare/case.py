@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import matplotlib.axes as mpl_axes
 import matplotlib.figure as mpl_figure
@@ -23,11 +23,12 @@ from spyres.plotting import style
 from spyres.plotting.compare import _panels as _compare_panels
 from spyres.plotting.compare import _profiles as _profile_panels
 from spyres.testing.compare import history_compare, history_types
-from spyres.testing.harness import (
-    _reference_paths,
-    case_manifest,
-    runner_paths,
-)
+from spyres.testing.harness import runner_paths
+
+if TYPE_CHECKING:
+    from spyres.testing.harness import case_manifest
+
+_VALID_SUITES: tuple[str, ...] = ("star", "binary", "astero")
 
 _PROFILE_ALIASES: dict[str, str] = {
     "x": "x_mass_fraction_H",
@@ -116,15 +117,24 @@ def resolve_case_entry(
         Matching ``CaseManifestEntry``.
 
     Raises:
+        FileNotFoundError: If the checkout manifest is unavailable.
         ValueError: If ``case`` does not exist in the manifest or matches more
             than one suite without disambiguation.
     """
+    try:
+        from spyres.testing.harness import case_manifest
+    except ImportError as exc:
+        raise FileNotFoundError(
+            "case_manifest is unavailable in runtime installs without [dev]; "
+            "pass explicit spyres_history and mesa_history paths"
+        ) from exc
+
     manifest = case_manifest.load_case_manifest(manifest_path)
     eff_suite = suite
     eff_case = case.strip()
     if "/" in eff_case and eff_suite is None:
         head, tail = eff_case.split("/", 1)
-        if head in case_manifest.VALID_SUITES:
+        if head in _VALID_SUITES:
             eff_suite, eff_case = head, tail
 
     matches = [
@@ -159,7 +169,11 @@ def plot_case_comparison(
     controls_ignored: bool = False,
     max_steps: int | None = None,
     n_controls_ignored: int = 0,
-    case_entry: case_manifest.CaseManifestEntry | None = None,
+    case_entry: (
+        history_compare.TrackToleranceSpec
+        | case_manifest.CaseManifestEntry
+        | None
+    ) = None,
     comparison: history_types.HistoryComparison | None = None,
 ) -> tuple[mpl_figure.Figure, np.ndarray]:
     """Overplot a SPYRES run against a stored MESA 26.4.1 reference history.
@@ -199,11 +213,27 @@ def plot_case_comparison(
         ValueError: If the manifest entry is unknown, lacks a stored reference,
             or cannot be parsed cleanly.
     """
-    spec = (
-        case_entry
-        if case_entry is not None
-        else resolve_case_entry(case, suite=suite, manifest_path=manifest_path)
-    )
+    spec: history_compare.TrackToleranceSpec | case_manifest.CaseManifestEntry
+    if case_entry is not None:
+        spec = case_entry
+    elif mesa_history is not None and manifest_path is None:
+        try:
+            spec = resolve_case_entry(case, suite=suite)
+        except (FileNotFoundError, ValueError):
+            eff_suite = suite or "star"
+            eff_case = case.strip()
+            if "/" in eff_case and suite is None:
+                head, tail = eff_case.split("/", 1)
+                if head in _VALID_SUITES:
+                    eff_suite, eff_case = head, tail
+            spec = history_compare.TrackToleranceSpec(
+                suite=eff_suite,
+                case=eff_case,
+            )
+    else:
+        spec = resolve_case_entry(
+            case, suite=suite, manifest_path=manifest_path
+        )
 
     if spyres_history is not None:
         run_path = pathlib.Path(spyres_history)
@@ -236,6 +266,13 @@ def plot_case_comparison(
             if manifest_path is not None
             else None
         )
+        try:
+            from spyres.testing.harness import _reference_paths
+        except ImportError as exc:
+            raise FileNotFoundError(
+                "stored MESA reference paths require the [dev] checkout; "
+                "pass mesa_history explicitly"
+            ) from exc
         ref_path = _reference_paths.resolve_reference_history_path(
             spec.reference_path, root_dir=base_dir
         )

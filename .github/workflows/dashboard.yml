@@ -221,7 +221,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
           cargo-features: "bench"
           cache-jax: "true"
@@ -274,7 +274,7 @@ jobs:
       - name: Install SPYRES
         run: |
           python -m pip install --upgrade pip "maturin==1.16.0"
-          python -m pip install --no-build-isolation -e .
+          python -m pip install --no-build-isolation -e ".[dev]"
 
       - name: Cache SPYRES data-v1 and MESA test bundles
         uses: actions/cache@v6
@@ -371,7 +371,7 @@ jobs:
       - name: Install SPYRES
         run: |
           python -m pip install --upgrade pip "maturin==1.16.0"
-          python -m pip install --no-build-isolation -e .
+          python -m pip install --no-build-isolation -e ".[dev]"
 
       - name: Cache SPYRES data-v1 and MESA test bundles
         uses: actions/cache@v6

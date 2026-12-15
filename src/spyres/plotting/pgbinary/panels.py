@@ -22,7 +22,7 @@ from spyres.plotting import _plot_support, compare, style
 from spyres.plotting.compare import _panels as _compare_panels
 from spyres.plotting.pgbinary import _roche_orbit, orbit_summary
 from spyres.testing.compare import history_compare, history_types
-from spyres.testing.harness import _reference_paths, runner_paths
+from spyres.testing.harness import runner_paths
 
 
 def _plot_donor_accretor_hr(
@@ -255,6 +255,8 @@ def plot_pgbinary_panels(
     if mesa_binary_history is not None:
         ref_path = pathlib.Path(mesa_binary_history)
     elif spec is not None and spec.reference_path:
+        from spyres.testing.harness import _reference_paths
+
         m_root = (
             pathlib.Path(manifest_path).parent
             if manifest_path is not None

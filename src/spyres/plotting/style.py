@@ -21,6 +21,7 @@ import numpy as np
 from spyres.testing.compare import history_types
 
 if TYPE_CHECKING:
+    from spyres.testing.compare import history_compare
     from spyres.testing.harness import case_manifest
 
 AASTEX_COLUMN_WIDTH_IN: float = 242.26653 / 72.27
@@ -154,7 +155,7 @@ def max_finite_abs(arr: np.ndarray) -> float:
 def scaled_coord_pair(
     ref_tbl: history_types.HistoryTable,
     run_tbl: history_types.HistoryTable,
-    spec: case_manifest.CaseManifestEntry,
+    spec: history_compare.TrackToleranceSpec | case_manifest.CaseManifestEntry,
 ) -> tuple[np.ndarray, np.ndarray, str]:
     """Return scaled independent coordinate arrays and shared axis label."""
     x_col = (
@@ -209,7 +210,7 @@ def save_figure(
 
 
 def format_provenance_title(
-    spec: case_manifest.CaseManifestEntry,
+    spec: history_compare.TrackToleranceSpec | case_manifest.CaseManifestEntry,
     ref_tbl: history_types.HistoryTable,
     run_tbl: history_types.HistoryTable,
     comp: history_types.HistoryComparison | None,

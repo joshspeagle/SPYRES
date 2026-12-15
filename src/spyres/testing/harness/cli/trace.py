@@ -4,30 +4,100 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
 import sys
+from typing import TYPE_CHECKING
 
 from spyres import _dispatch
 from spyres.schema import namelist as _namelist
 from spyres.testing.compare import stepdump_compare
-from spyres.testing.harness import (
-    _reference_paths,
-    _step_gate,
-    case_manifest,
-    harness_runner,
-    report_inventory,
-    runner_paths,
-)
-from spyres.testing.harness.cli import common as _cli_common
+from spyres.testing.harness import _trace_types, harness_runner, runner_paths
+
+if TYPE_CHECKING:
+    from spyres.testing.harness import case_manifest
+
+
+def _positive_int(raw: str) -> int:
+    val = int(raw)
+    if val < 1:
+        raise argparse.ArgumentTypeError(f"must be >= 1, got {val}")
+    return val
+
+
+def _non_negative_int(raw: str) -> int:
+    val = int(raw)
+    if val < 0:
+        raise argparse.ArgumentTypeError(f"must be >= 0, got {val}")
+    return val
+
+
+def _run_worker(argv: list[str]) -> int:
+    """Internal subprocess entry point used by ``run_traced_case`` guards."""
+    parser = argparse.ArgumentParser(prog="spyres-trace-worker")
+    parser.add_argument("suite", choices=_trace_types.VALID_SUITES)
+    parser.add_argument("case_dir")
+    parser.add_argument("out_target")
+    parser.add_argument("meta_json")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--is-logs-dir", action="store_true")
+    mode.add_argument("--explicit-file", action="store_true")
+    parser.add_argument("--max-steps", type=_non_negative_int, default=None)
+    parser.add_argument("--full-stages", action="store_true")
+    parser.add_argument("--respect-intervals", action="store_true")
+    parser.add_argument("--write-profiles", action="store_true")
+    parser.add_argument("--keep-artifacts", action="store_true")
+    parser.add_argument(
+        "--numerics-mode",
+        choices=_dispatch.VALID_NUMERICS_MODES,
+        default="strict",
+    )
+    parser.add_argument("--allow-unsupported-controls", action="store_true")
+    parser.add_argument("--extras-factory", default=None)
+    ns = parser.parse_args(argv)
+
+    rep = harness_runner.run_trace_inprocess(
+        ns.suite,
+        pathlib.Path(ns.case_dir),
+        pathlib.Path(ns.out_target),
+        max_steps=ns.max_steps,
+        skip_optional=not ns.full_stages,
+        respect_intervals=ns.respect_intervals,
+        write_profiles=ns.write_profiles,
+        keep_artifacts=ns.keep_artifacts,
+        is_logs_dir=bool(ns.is_logs_dir),
+        numerics_mode=ns.numerics_mode,
+        allow_unsupported_controls=bool(ns.allow_unsupported_controls),
+        extras_factory=ns.extras_factory,
+    )
+    payload = {
+        "termination_code": rep.get("termination_code", ""),
+        "total_steps": int(rep.get("total_steps", 0)),
+        "stage_steps": list(runner_paths.stage_model_numbers(rep)),
+        "stage_counters": _trace_types.counters_to_report(
+            _trace_types.counters_from_report(rep)
+        ),
+        "total_retries": int(
+            rep.get("total_retries", rep.get("binary_retries", 0))
+        ),
+        "rss_gb": runner_paths.proc_rss_gb(os.getpid()),
+    }
+    for key in ("star1_final_model_number", "star1_retries"):
+        if rep.get(key) is not None:
+            payload[key] = int(rep[key])
+    pathlib.Path(ns.meta_json).write_text(
+        json.dumps(payload, allow_nan=False), encoding="utf-8"
+    )
+    return 0
 
 
 def _build_trace_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="spyres trace",
         description=(
-            "Run one upstream star, binary, or astero test-suite case and "
-            "stream incremental MESA history logs."
+            "Run one star, binary, or astero case and stream incremental "
+            "MESA history logs."
         ),
         epilog=(
             "spyres trace bisect <suite>/<case> --work-dir DIR finds the "
@@ -38,12 +108,12 @@ def _build_trace_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "suite",
-        choices=case_manifest.VALID_SUITES,
-        help="Upstream test suite ('star', 'binary', or 'astero').",
+        choices=_trace_types.VALID_SUITES,
+        help="Suite ('star', 'binary', or 'astero').",
     )
     parser.add_argument(
         "case",
-        help="Case name under $MESA_DIR/<suite>/test_suite or directory path.",
+        help="Case directory path or name under $MESA_DIR/<suite>/test_suite.",
     )
     parser.add_argument(
         "--out",
@@ -66,9 +136,36 @@ def _build_trace_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--max-steps",
-        type=_cli_common._non_negative_int,
+        type=_non_negative_int,
         default=None,
         help="Optional per-stage step cap (smoke mode only).",
+    )
+    parser.add_argument(
+        "--photo",
+        default=None,
+        metavar="PHOTO_PATH",
+        help=(
+            "Restart the final stage from PHOTO_PATH (star or binary only) "
+            "instead of starting from zero."
+        ),
+    )
+    parser.add_argument(
+        "--final-model",
+        default=None,
+        metavar="NAME",
+        help=(
+            "With --photo: final saved model filename to require and copy to "
+            "--out (defaults to output_mod or 'final.mod')."
+        ),
+    )
+    parser.add_argument(
+        "--keep-artifacts",
+        action="store_true",
+        help=(
+            "Preserve generated non-history artifacts (photos/, saved .mod "
+            "files, nets/) under --out (enabled automatically for user "
+            "directory targets)."
+        ),
     )
     parser.add_argument(
         "--full-stages",
@@ -151,7 +248,7 @@ def _build_trace_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--stage",
-        type=_cli_common._positive_int,
+        type=_positive_int,
         default=None,
         metavar="S",
         help=(
@@ -166,7 +263,7 @@ def _build_trace_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--occurrence",
-        type=_cli_common._positive_int,
+        type=_positive_int,
         default=None,
         metavar="K",
         help=(
@@ -471,16 +568,36 @@ def trace_main(argv: list[str] | None = None) -> int:
     """
     cli_args = list(sys.argv[1:] if argv is None else argv)
     if cli_args and cli_args[0] == "_worker":
-        return _cli_common._run_worker(cli_args[1:])
+        return _run_worker(cli_args[1:])
     if cli_args and cli_args[0] == "bisect":
-        from spyres.testing.harness import trace_bisect
-
-        return trace_bisect.main(cli_args[1:])
+        try:
+            from spyres.testing.harness import trace_bisect
+        except ImportError:
+            print(
+                "error: 'spyres trace bisect' requires the [dev] extra "
+                "and a SPYRES checkout (pip install -e '.[dev]').",
+                file=sys.stderr,
+            )
+            return 1
+        try:
+            return trace_bisect.main(cli_args[1:])
+        except FileNotFoundError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
 
     parser = _build_trace_parser()
     ns = parser.parse_args(cli_args)
     if ns.compare is None and (ns.stage or ns.occurrence):
         parser.error("--stage and --occurrence need --compare")
+    if ns.photo is not None:
+        if ns.suite not in ("star", "binary"):
+            parser.error("--photo supports only 'star' and 'binary' suites")
+        if ns.compare is not None:
+            parser.error("--photo cannot be combined with --compare")
+        if ns.explicit_file:
+            parser.error("--photo cannot be combined with --explicit-file")
+    if ns.final_model is not None and ns.photo is None:
+        parser.error("--final-model requires --photo")
     eff_mode = runner_paths.resolve_effective_numerics_mode(ns.numerics_mode)
     case_dir = runner_paths.resolve_case_dir(
         ns.suite, ns.case, mesa_dir=ns.mesa_dir
@@ -522,51 +639,92 @@ def trace_main(argv: list[str] | None = None) -> int:
             os.environ.pop("SPYRES_STEPDUMP_STAGE", None)
         else:
             os.environ["SPYRES_STEPDUMP_STAGE"] = str(stage)
-    # Without --extras-factory, run the case with its manifest extras, as the
-    # harness does, so a traced run matches the campaign run of the case.
-    # Under --case-rss-ceilings its memory ceiling is raised to the
-    # manifest's max_rss_gb the same way.
-    entry = case_manifest.load_case_manifest().by_key().get((ns.suite, ns.case))
+    # Without --extras-factory, run manifest cases with their manifest extras,
+    # while skipping manifest lookups when the target is a local directory.
+    is_dir_target = pathlib.Path(ns.case).is_dir()
+    entry: case_manifest.CaseManifestEntry | None = None
+    if not is_dir_target:
+        try:
+            from spyres.testing.harness import case_manifest
+        except ImportError:
+            case_manifest = None  # type: ignore[assignment]
+        if (
+            case_manifest is not None
+            and case_manifest.default_manifest_path().is_file()
+        ):
+            entry = (
+                case_manifest.load_case_manifest()
+                .by_key()
+                .get((ns.suite, ns.case))
+            )
     extras_factory = ns.extras_factory
     if extras_factory is None and entry is not None and entry.extras_factory:
         extras_factory = entry.extras_factory
-    max_rss_gb = (
-        ns.max_rss_gb
-        if entry is None
-        else _cli_common._report_raised_ceiling(ns, entry)
-    )
-    outcome = harness_runner.run_traced_case(
-        ns.suite,
-        case_dir,
-        pathlib.Path(ns.out),
-        max_steps=ns.max_steps,
-        skip_optional=not ns.full_stages,
-        respect_intervals=ns.respect_intervals,
-        write_profiles=ns.write_profiles,
-        is_logs_dir=not ns.explicit_file,
-        numerics_mode=eff_mode,
-        allow_unsupported_controls=bool(ns.allow_unsupported_controls),
-        extras_factory=extras_factory,
-        timeout_sec=ns.timeout_sec,
-        max_rss_gb=max_rss_gb,
-        rates_cache=ns.rates_cache,
-    )
+    if entry is None:
+        max_rss_gb = ns.max_rss_gb
+    else:
+        from spyres.testing.harness.cli import common as _cli_common
+
+        max_rss_gb = _cli_common._report_raised_ceiling(ns, entry)
+
+    if ns.photo is not None:
+        outcome = harness_runner.run_traced_photo_restart(
+            ns.suite,
+            case_dir,
+            pathlib.Path(ns.photo),
+            pathlib.Path(ns.out),
+            max_steps=ns.max_steps,
+            skip_optional=not ns.full_stages,
+            respect_intervals=ns.respect_intervals,
+            write_profiles=ns.write_profiles,
+            numerics_mode=eff_mode,
+            allow_unsupported_controls=bool(ns.allow_unsupported_controls),
+            extras_factory=extras_factory,
+            timeout_sec=ns.timeout_sec,
+            max_rss_gb=max_rss_gb,
+            final_model=ns.final_model,
+            rates_cache=ns.rates_cache,
+        )
+    else:
+        keep_artifacts = bool(
+            ns.keep_artifacts
+            or (is_dir_target and not ns.explicit_file and ns.compare is None)
+        )
+        outcome = harness_runner.run_traced_case(
+            ns.suite,
+            case_dir,
+            pathlib.Path(ns.out),
+            max_steps=ns.max_steps,
+            skip_optional=not ns.full_stages,
+            respect_intervals=ns.respect_intervals,
+            write_profiles=ns.write_profiles,
+            keep_artifacts=keep_artifacts,
+            is_logs_dir=not ns.explicit_file,
+            numerics_mode=eff_mode,
+            allow_unsupported_controls=bool(ns.allow_unsupported_controls),
+            extras_factory=extras_factory,
+            timeout_sec=ns.timeout_sec,
+            max_rss_gb=max_rss_gb,
+            rates_cache=ns.rates_cache,
+        )
     print(f"rates cache: {outcome.rates_cache_state}", file=sys.stderr)
     mesa_total_steps: int | None = None
     mesa_total_retries: int | None = None
-    if (
-        entry is not None
-        and ns.max_steps is None
-        and _step_gate.has_history_reference(entry)
-    ):
+    if entry is not None and ns.max_steps is None and ns.photo is None:
         try:
-            mesa_total_steps, mesa_total_retries = (
-                _reference_paths.extract_reference_total_counts(entry)
-            )
-        except (FileNotFoundError, OSError, ValueError):
+            from spyres.testing.harness import _reference_paths, _step_gate
+        except ImportError:
             pass
+        else:
+            if _step_gate.has_history_reference(entry):
+                try:
+                    mesa_total_steps, mesa_total_retries = (
+                        _reference_paths.extract_reference_total_counts(entry)
+                    )
+                except (FileNotFoundError, OSError, ValueError):
+                    pass
     print(
-        report_inventory.format_trace_summary_line(
+        _trace_types.format_trace_summary_line(
             suite=outcome.suite,
             case=outcome.case,
             status=outcome.status,

@@ -186,7 +186,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "false"
           cargo-features: "bench"
           cache-jax: "true"
@@ -226,7 +226,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test,docs]"'
+          pip-spec: '-e ".[test,dev,docs]"'
           extra-pip-packages: 'mkdocs-material "mkdocstrings[python]" "ruff==0.16.2" "mypy==2.3.0"'
           release: "false"
           cache-jax: "true"
@@ -351,7 +351,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
 
       - name: Run harness unit suite and verify generated case table
@@ -372,7 +372,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
 
       # Persisted rate-table cache keyed on rates_data and the table source
@@ -467,7 +467,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: "-e ."
+          pip-spec: '-e ".[dev]"'
           release: "true"
 
       - name: Run crlibm FFI and MESA 26.4.1 reference-vector tests
@@ -568,7 +568,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
 
       - name: Verify canary selection is non-empty
@@ -666,7 +666,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
 
       - name: Download canary shard reports
@@ -747,7 +747,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pip-spec: '-e ".[test]"'
+          pip-spec: '-e ".[test,dev]"'
           release: "true"
 
       - name: Fetch on-demand data bundles for this prefix shard

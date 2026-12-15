@@ -523,3 +523,15 @@ path = "tests/unit/test_run_all_oracles.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
+
+[[tests]]
+path = "tests/unit/test_wheel_decoupling.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/wheel/test_user_mesa_wheel.py"
+language = "python"
+module = "tooling"
+kind = "invariant"

@@ -2567,7 +2567,7 @@ def test_stage_logs_runner_snapshots_shared_logs_and_skips_distinct(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     """Runner snapshots stage_logs/ on shared LOGS and skips distinct dirs."""
-    from spyres import _stage_logs_runner
+    from spyres.testing.harness import _stage_logs_runner
 
     shared_case = tmp_path / "suite" / "multi_shared"
     shared_case.mkdir(parents=True)
@@ -2692,7 +2692,7 @@ def test_stage_logs_runner_snapshots_shared_logs_and_skips_distinct(
 
 
 def test_stage_logs_runner_keeps_rust_worker_free_of_jax() -> None:
-    """Importing ``spyres._stage_logs_runner`` under rust-only skips JAX."""
+    """Importing ``spyres.testing.harness._stage_logs_runner`` skips JAX."""
     import os
     import sys
 
@@ -2700,11 +2700,15 @@ def test_stage_logs_runner_keeps_rust_worker_free_of_jax() -> None:
     env = dict(os.environ, PYTHONPATH=src_root, SPYRES_WORKER_RUST_ONLY="1")
     probe = (
         "import json, sys; "
-        "from spyres import _stage_logs_runner; "
+        "from spyres.testing.harness import _stage_logs_runner; "
         "print(json.dumps({"
         "'jax': 'jax' in sys.modules, "
         "'mpl': 'matplotlib' in sys.modules, "
-        "'testing': 'spyres.testing' in sys.modules, "
+        "'plotting': 'spyres.plotting' in sys.modules, "
+        "'compare': 'spyres.testing.compare' in sys.modules, "
+        "'harness_runner': "
+        "'spyres.testing.harness.harness_runner' in sys.modules, "
+        "'harness_cli': 'spyres.testing.harness.cli' in sys.modules, "
         "'rust': 'spyres._rust' in sys.modules"
         "}))"
     )
@@ -2718,7 +2722,10 @@ def test_stage_logs_runner_keeps_rust_worker_free_of_jax() -> None:
     mods = json.loads(proc.stdout)
     assert mods["jax"] is False
     assert mods["mpl"] is False
-    assert mods["testing"] is False
+    assert mods["plotting"] is False
+    assert mods["compare"] is False
+    assert mods["harness_runner"] is False
+    assert mods["harness_cli"] is False
     assert mods["rust"] is True
 
 
@@ -2954,7 +2961,7 @@ def test_stage_logs_runner_stops_on_first_non_ok_stage_and_keeps_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Multi-stage failures stop early and preserve failed stage status."""
-    from spyres import _stage_logs_runner
+    from spyres.testing.harness import _stage_logs_runner
 
     merged = _stage_logs_runner._merge_stage_reports(
         [
@@ -3484,7 +3491,7 @@ def test_stage_logs_runner_errors_without_rglob_fallback(
     tmp_path: pathlib.Path,
 ) -> None:
     """Shared-LOGS runner errors if expected history.data is absent."""
-    from spyres import _stage_logs_runner
+    from spyres.testing.harness import _stage_logs_runner
 
     case_dir = tmp_path / "suite" / "multi_missing"
     case_dir.mkdir(parents=True)
@@ -3731,7 +3738,7 @@ def test_stage_logs_runner_preserves_history_across_stages_for_append(
     tmp_path: pathlib.Path,
 ) -> None:
     """Shared-LOGS runner clears stale logs once and keeps append state."""
-    from spyres import _stage_logs_runner
+    from spyres.testing.harness import _stage_logs_runner
 
     case_dir = tmp_path / "suite" / "multi_append"
     case_dir.mkdir(parents=True)

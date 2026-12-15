@@ -25,6 +25,10 @@ dependencies = [
 spyres = "spyres.cli:main"
 
 [project.optional-dependencies]
+dev = [
+  # Maintainer harness, dashboard, inventory, hex-probe & benchmark tooling;
+  # compile spyres._rust with `--features dev-probes,bench` once F3 lands.
+]
 test = [
   "pytest>=8.0",
   "pytest-cov>=5.0",
@@ -45,6 +49,38 @@ docs = [
 python-source = "src"
 module-name = "spyres._rust"
 manifest-path = "crates/spyres-py/Cargo.toml"
+exclude = [
+  { path = "src/spyres/bench/**", format = "wheel" },
+  { path = "src/spyres/testing/dashboard/**", format = "wheel" },
+  { path = "src/spyres/testing/inventory/**", format = "wheel" },
+  { path = "src/spyres/testing/probes/**", format = "wheel" },
+  { path = "src/spyres/testing/harness/_bisect_windows.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/_case_verdict.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/_reference_paths.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/_step_gate.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/_verdict_types.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/baseline_regression.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/case_budgets.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/case_manifest.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/case_status_history.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/case_timings.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/early_stop.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/gap_markers.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/harness_budgets.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/harness_shards.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/known_gaps_gate.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/regenerated_inputs.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/report_inventory.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/report_json.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/report_markdown.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/report_sections.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/stage_steps.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/testhub_counters.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/trace_bisect.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/cli/common.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/cli/harness.py", format = "wheel" },
+  { path = "src/spyres/testing/harness/cli/merge.py", format = "wheel" },
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

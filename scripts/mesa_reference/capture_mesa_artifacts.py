@@ -124,7 +124,8 @@ def stage_logs_needed(work_case: pathlib.Path) -> bool:
 
     The harness snapshots each stage only when at least two stages share a
     LOGS directory, since a stage that writes its own directory leaves its
-    outputs in place (``_stage_logs_runner.run_star_case_with_stage_logs``).
+    outputs in place
+    (``spyres.testing.harness._stage_logs_runner.run_star_case_with_stage_logs``).
     The capture follows the same rule, judged from the LOGS directory the
     helper recorded for each executed stage.
 

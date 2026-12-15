@@ -86,6 +86,6 @@ with spyres.numerics_mode_context("fast") as mode:
 
 ## Command-Line Interface (`spyres.cli`)
 
-The installed `spyres` console script dispatches subcommands such as `spyres data fetch`, `spyres data verify`, `spyres data status`, `spyres data clean-cache`, `spyres trace`, `spyres harness` (`--numerics-mode {strict,fast}`, `--allow-unsupported-controls`), `spyres diff mod`, `spyres plot`, and `spyres --version`.
+The installed `spyres` console script dispatches subcommands such as `spyres data fetch`, `spyres data verify`, `spyres data status`, `spyres data clean-cache`, `spyres trace` (`--photo`, `--final-model`, `--keep-artifacts`), `spyres harness` (`--numerics-mode {strict,fast}`, `--allow-unsupported-controls`; requires `[dev]` checkout), `spyres diff` (`mod`, `history`, `artifacts`, `restart`), `spyres plot`, `spyres dashboard` (`[dev]` checkout), and `spyres --version`.
 
 ::: spyres.cli

@@ -88,7 +88,7 @@ import pathlib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from spyres.testing.harness import case_manifest
+from spyres.testing.harness import _trace_types, case_manifest
 
 __all__ = [
     "MESA_ONLY_COUNTERS",
@@ -105,12 +105,10 @@ __all__ = [
 ]
 
 #: Counters SPYRES reports with MESA's definition, in table order.
-SHARED_COUNTERS: tuple[str, ...] = (
-    "model_number",
-    "num_retries",
-    "solver_calls_made",
-    "solver_iterations",
-)
+SHARED_COUNTERS: tuple[str, ...] = _trace_types.SHARED_COUNTERS
+StageCounters = _trace_types.StageCounters
+counters_from_report = _trace_types.counters_from_report
+counters_to_report = _trace_types.counters_to_report
 #: Per-part counters MESA writes that SPYRES does not report.
 MESA_ONLY_COUNTERS: tuple[str, ...] = (
     "steps",
@@ -127,30 +125,6 @@ MesaTesthubTable = dict[
 _DATA = (
     pathlib.Path("benchmarks") / "history_harness" / "mesa_testhub_26_4_1.json"
 )
-
-
-@dataclasses.dataclass(frozen=True)
-class StageCounters:
-    """SPYRES's counters at the end of one stage.
-
-    Attributes:
-        inlist: Inlist file the stage ran (the ``do_one`` argument).
-        model_number: Model number at the end of the stage.
-        num_retries: ``num_retries`` at the end of the stage.
-        solver_iterations: Newton iterations of the stage.
-        solver_calls_made: Structure-solver calls of the stage, or ``None``
-            for an ``RSP`` stage.
-    """
-
-    inlist: str
-    model_number: int
-    num_retries: int
-    solver_iterations: int
-    solver_calls_made: int | None
-
-    def as_dict(self) -> dict[str, int | None]:
-        """Return the counters keyed by their ``testhub.yml`` names."""
-        return {name: getattr(self, name) for name in SHARED_COUNTERS}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -200,53 +174,6 @@ class StageCounterPair:
         if self.note:
             out["note"] = self.note
         return out
-
-
-def counters_from_report(rep: Mapping[str, Any]) -> tuple[StageCounters, ...]:
-    """Read the per-stage counters of a ``star`` trace report.
-
-    Args:
-        rep: Report of ``trace_star_case`` (``stages[*]``).
-
-    Returns:
-        One entry per stage that ran its evolve loop (a stage stopped in
-        its setup reports no counters and is skipped).
-    """
-    out = []
-    for st in rep.get("stages", ()):
-        if "num_retries" not in st or "model_number" not in st:
-            continue
-        calls = st.get("total_num_solver_calls")
-        out.append(
-            StageCounters(
-                inlist=str(st.get("inlist_name", "")),
-                model_number=int(st["model_number"]),
-                num_retries=int(st["num_retries"]),
-                solver_iterations=int(st["total_num_solver_iterations"]),
-                solver_calls_made=None if calls is None else int(calls),
-            )
-        )
-    return tuple(out)
-
-
-def counters_to_report(
-    counters: Sequence[StageCounters],
-) -> list[dict[str, Any]]:
-    """Return ``counters`` as the ``stages`` entries of a trace report.
-
-    The trace worker writes them to its result file, which the harness
-    reads back with ``counters_from_report({"stages": ...})``.
-    """
-    return [
-        {
-            "inlist_name": c.inlist,
-            "model_number": c.model_number,
-            "num_retries": c.num_retries,
-            "total_num_solver_iterations": c.solver_iterations,
-            "total_num_solver_calls": c.solver_calls_made,
-        }
-        for c in counters
-    ]
 
 
 def counters_to_dicts(
