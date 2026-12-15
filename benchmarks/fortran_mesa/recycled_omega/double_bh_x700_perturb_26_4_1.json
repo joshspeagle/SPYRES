@@ -1,0 +1,958 @@
+{
+  "schema_version": "1.0",
+  "case": "binary/double_bh",
+  "issue": 796,
+  "restart_photo": "x700",
+  "outcome": "A",
+  "outcome_definition": "Outcome (A): all 3 restart runs (unperturbed, MALLOC_PERTURB_=90, MALLOC_PERTURB_=170) are bit-identical to each other and to the continuous MESA 26.4.1 run (final.mod SHA-256 and all models >= 701 across binary_history.data, LOGS1/history.data, LOGS2/history.data).",
+  "toolchain": {
+    "mesa_version": "26.4.1",
+    "mesa_dir": "$MESA_DIR",
+    "mesasdk_root": "$MESASDK_ROOT",
+    "mesasdk_version": "x86_64-linux-26.6.1",
+    "compiler": "gfortran 15.2.0",
+    "omp_num_threads": 4,
+    "openblas_num_threads": 4,
+    "mesa_skip_optional": "t",
+    "recipe_commands": {
+      "continuous": [
+        "cp -r \"$MESA_DIR/binary/test_suite/double_bh\" double_bh_continuous",
+        "cd double_bh_continuous && OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MESA_SKIP_OPTIONAL=t ./mk",
+        "OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MESA_SKIP_OPTIONAL=t /usr/bin/time -v ./rn"
+      ],
+      "restart_x700": [
+        "cp -r double_bh_continuous double_bh_restart_<run> && (cd double_bh_restart_<run> && rm -f binary_history.data final.mod .restart LOGS1/* LOGS2/*)",
+        "OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MESA_SKIP_OPTIONAL=t /usr/bin/time -v ./re x700",
+        "OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MESA_SKIP_OPTIONAL=t MALLOC_PERTURB_=90 /usr/bin/time -v ./re x700",
+        "OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MESA_SKIP_OPTIONAL=t MALLOC_PERTURB_=170 /usr/bin/time -v ./re x700"
+      ]
+    }
+  },
+  "cached_reference_verification": {
+    "binary_history.data": {
+      "line_count_continuous": 211,
+      "line_count_cached": 211,
+      "differing_line_numbers": [
+        3
+      ],
+      "data_rows_identical": true,
+      "continuous_sha256": "f470fefc3b2eb165d245dbd859552a67e1e42bafb94e75e5f70d71904b968a77",
+      "cached_sha256": "06379e5819b5ec1c139901316093afb600dc2f2e630bb12621f65f7c01f63c09"
+    },
+    "LOGS1/history.data": {
+      "line_count_continuous": 893,
+      "line_count_cached": 893,
+      "differing_line_numbers": [
+        3
+      ],
+      "data_rows_identical": true,
+      "continuous_sha256": "26b038f2488726a048f8552d3264e6665283985ccc932cacfdaf6fbda93ce3c1",
+      "cached_sha256": "04db1573489e01f29e546d7be99459463d07896f7c61c495d9be79ac180ca6c6"
+    },
+    "LOGS2/history.data": {
+      "line_count_continuous": 1028,
+      "line_count_cached": 1028,
+      "differing_line_numbers": [
+        3
+      ],
+      "data_rows_identical": true,
+      "continuous_sha256": "2968a1ea94be5a3d3c01ccfcfea4336ee97a52066b3fb311e77df2c0b64252d2",
+      "cached_sha256": "5aadf29e66f20896653bab4829b8894f844117cdcd967ac281e3e6be900d89de"
+    },
+    "final.mod": {
+      "byte_identical": true,
+      "continuous_sha256": "63058a13b65d8f66b622a0b8454225e6b2b183007ce4cd5f113523ff88dfbd1a",
+      "cached_sha256": "63058a13b65d8f66b622a0b8454225e6b2b183007ce4cd5f113523ff88dfbd1a"
+    }
+  },
+  "runs": {
+    "continuous": {
+      "name": "continuous",
+      "malloc_perturb": null,
+      "mode": "continuous ./rn",
+      "start_utc": "2026-12-14T05:55:35Z",
+      "end_utc": "2026-12-14T06:07:53Z",
+      "timing": {
+        "elapsed": "12:02.30",
+        "user_seconds": 2584.39,
+        "system_seconds": 74.43,
+        "peak_rss_kb": 4660124,
+        "peak_rss_gb": 4.772,
+        "exit_status": 0
+      },
+      "stderr_bytes": 0,
+      "terminated_helium_depletion": true,
+      "mesa_summary_runtime_min": 10.81,
+      "mesa_summary_star1_retries": 6,
+      "mesa_summary_star1_model_number": 888,
+      "star2_solver_retries_reported": 3,
+      "rlo_binary_steps_logged": 1074,
+      "history_counts": {
+        "binary_history": {
+          "rows": 205,
+          "columns": 31,
+          "model_range": [
+            5,
+            1022
+          ]
+        },
+        "LOGS1": {
+          "rows": 887,
+          "columns": 195,
+          "model_range": [
+            1,
+            887
+          ]
+        },
+        "LOGS2": {
+          "rows": 1022,
+          "columns": 195,
+          "model_range": [
+            1,
+            1022
+          ]
+        }
+      },
+      "files": {
+        "binary_history.data": {
+          "size_bytes": 212764,
+          "sha256": "f470fefc3b2eb165d245dbd859552a67e1e42bafb94e75e5f70d71904b968a77"
+        },
+        "LOGS1/history.data": {
+          "size_bytes": 7109801,
+          "sha256": "26b038f2488726a048f8552d3264e6665283985ccc932cacfdaf6fbda93ce3c1"
+        },
+        "LOGS2/history.data": {
+          "size_bytes": 8189261,
+          "sha256": "2968a1ea94be5a3d3c01ccfcfea4336ee97a52066b3fb311e77df2c0b64252d2"
+        },
+        "final.mod": {
+          "size_bytes": 287396,
+          "sha256": "63058a13b65d8f66b622a0b8454225e6b2b183007ce4cd5f113523ff88dfbd1a"
+        },
+        "photos/b_x700": {
+          "size_bytes": 4588,
+          "sha256": "3bc321c7dc45f544cd75b7288945518ce771781b304f7171f2bbf4f9463dfd60"
+        },
+        "photos/1_x700": {
+          "size_bytes": 111272,
+          "sha256": "03c61b69b09e2c623cc4d2f1522bbd71a08aba4405d02ca1ade663686e300ffc"
+        },
+        "photos/2_x700": {
+          "size_bytes": 112184,
+          "sha256": "0419cd943ade57b9105c5225eec4a9723f8cdeb34e0709b5138fd7d3eec5a7ae"
+        },
+        "photos/b_x022": {
+          "size_bytes": 4588,
+          "sha256": "a36e2876fdc0ab89e22be56936443d3de95e98a696dd180fd0bd279c9889810b"
+        },
+        "photos/1_x022": {
+          "size_bytes": 112704,
+          "sha256": "b4c91cbf73930054c3500f94ecf5682654e844100f5c873fa2443dc4c1ee2c38"
+        },
+        "photos/2_x022": {
+          "size_bytes": 121184,
+          "sha256": "36bfc97af1684d980007ee170a1d231ce7cbd6cce839c4bbd82682892703c85e"
+        }
+      }
+    },
+    "unperturbed": {
+      "name": "unperturbed",
+      "malloc_perturb": null,
+      "mode": "restart ./re x700",
+      "start_utc": "2026-12-14T16:01:47Z",
+      "end_utc": "2026-12-14T16:04:06Z",
+      "timing": {
+        "elapsed": "2:18.33",
+        "user_seconds": 537.29,
+        "system_seconds": 2.81,
+        "peak_rss_kb": 2287872,
+        "peak_rss_gb": 2.3428,
+        "exit_status": 0
+      },
+      "stderr_bytes": 0,
+      "terminated_helium_depletion": true,
+      "mesa_summary_runtime_min": null,
+      "mesa_summary_star1_retries": null,
+      "mesa_summary_star1_model_number": null,
+      "star2_solver_retries_reported": 3,
+      "rlo_binary_steps_logged": 188,
+      "history_counts": {
+        "binary_history": {
+          "rows": 65,
+          "columns": 31,
+          "model_range": [
+            705,
+            1022
+          ]
+        },
+        "LOGS1": {
+          "rows": 187,
+          "columns": 195,
+          "model_range": [
+            701,
+            887
+          ]
+        },
+        "LOGS2": {
+          "rows": 322,
+          "columns": 195,
+          "model_range": [
+            701,
+            1022
+          ]
+        }
+      },
+      "files": {
+        "binary_history.data": {
+          "size_bytes": 69404,
+          "sha256": "2a8b45d5424f794e7b599c00a99e056249d04529a936243347f3f0cf2b8a28aa"
+        },
+        "LOGS1/history.data": {
+          "size_bytes": 1512601,
+          "sha256": "eb192616e4811873dd6988f329989d2155a691989e667d24ba0ebf5c66de6047"
+        },
+        "LOGS2/history.data": {
+          "size_bytes": 2592061,
+          "sha256": "9f99f089abe578e157b3001c6e2853db502fa6603c169096a3f7043ff60bac1f"
+        },
+        "final.mod": {
+          "size_bytes": 287396,
+          "sha256": "63058a13b65d8f66b622a0b8454225e6b2b183007ce4cd5f113523ff88dfbd1a"
+        },
+        "photos/b_x700": {
+          "size_bytes": 4588,
+          "sha256": "3bc321c7dc45f544cd75b7288945518ce771781b304f7171f2bbf4f9463dfd60"
+        },
+        "photos/1_x700": {
+          "size_bytes": 111272,
+          "sha256": "03c61b69b09e2c623cc4d2f1522bbd71a08aba4405d02ca1ade663686e300ffc"
+        },
+        "photos/2_x700": {
+          "size_bytes": 112184,
+          "sha256": "0419cd943ade57b9105c5225eec4a9723f8cdeb34e0709b5138fd7d3eec5a7ae"
+        },
+        "photos/b_x022": {
+          "size_bytes": 4588,
+          "sha256": "a36e2876fdc0ab89e22be56936443d3de95e98a696dd180fd0bd279c9889810b"
+        },
+        "photos/1_x022": {
+          "size_bytes": 112704,
+          "sha256": "4ae84d0398f3aa4f857dbcf80eb5bf70f6393ea24553ed4abba7049752bea9a9"
+        },
+        "photos/2_x022": {
+          "size_bytes": 121184,
+          "sha256": "268d3e2b95ba012b0cd6bfd2b327d1c66c776aa0a3f2385d044e8e5e3c379a85"
+        }
+      }
+    },
+    "perturb90": {
+      "name": "perturb90",
+      "malloc_perturb": 90,
+      "mode": "restart ./re x700",
+      "start_utc": "2026-12-14T16:04:06Z",
+      "end_utc": "2026-12-14T16:06:35Z",
+      "timing": {
+        "elapsed": "2:29.30",
+        "user_seconds": 586.07,
+        "system_seconds": 1.59,
+        "peak_rss_kb": 2306272,
+        "peak_rss_gb": 2.3616,
+        "exit_status": 0
+      },
+      "stderr_bytes": 0,
+      "terminated_helium_depletion": true,
+      "mesa_summary_runtime_min": null,
+      "mesa_summary_star1_retries": null,
+      "mesa_summary_star1_model_number": null,
+      "star2_solver_retries_reported": 3,
+      "rlo_binary_steps_logged": 188,
+      "history_counts": {
+        "binary_history": {
+          "rows": 65,
+          "columns": 31,
+          "model_range": [
+            705,
+            1022
+          ]
+        },
+        "LOGS1": {
+          "rows": 187,
+          "columns": 195,
+          "model_range": [
+            701,
+            887
+          ]
+        },
+        "LOGS2": {
+          "rows": 322,
+          "columns": 195,
+          "model_range": [
+            701,
+            1022
+          ]
+        }
+      },
+      "files": {
+        "binary_history.data": {
+          "size_bytes": 69404,
+          "sha256": "2a8b45d5424f794e7b599c00a99e056249d04529a936243347f3f0cf2b8a28aa"
+        },
+        "LOGS1/history.data": {
+          "size_bytes": 1512601,
+          "sha256": "eb192616e4811873dd6988f329989d2155a691989e667d24ba0ebf5c66de6047"
+        },
+        "LOGS2/history.data": {
+          "size_bytes": 2592061,
+          "sha256": "9f99f089abe578e157b3001c6e2853db502fa6603c169096a3f7043ff60bac1f"
+        },
+        "final.mod": {
+          "size_bytes": 287396,
+          "sha256": "63058a13b65d8f66b622a0b8454225e6b2b183007ce4cd5f113523ff88dfbd1a"
+        },
+        "photos/b_x700": {
+          "size_bytes": 4588,
+          "sha256": "3bc321c7dc45f544cd75b7288945518ce771781b304f7171f2bbf4f9463dfd60"
+        },
+        "photos/1_x700": {
+          "size_bytes": 111272,
+          "sha256": "03c61b69b09e2c623cc4d2f1522bbd71a08aba4405d02ca1ade663686e300ffc"
+        },
+        "photos/2_x700": {
+          "size_bytes": 112184,
+          "sha256": "0419cd943ade57b9105c5225eec4a9723f8cdeb34e0709b5138fd7d3eec5a7ae"
+        },
+        "photos/b_x022": {
+          "size_bytes": 4588,
+          "sha256": "a36e2876fdc0ab89e22be56936443d3de95e98a696dd180fd0bd279c9889810b"
+        },
+        "photos/1_x022": {
+          "size_bytes": 112704,
+          "sha256": "4ae84d0398f3aa4f857dbcf80eb5bf70f6393ea24553ed4abba7049752bea9a9"
+        },
+        "photos/2_x022": {
+          "size_bytes": 121184,
+          "sha256": "268d3e2b95ba012b0cd6bfd2b327d1c66c776aa0a3f2385d044e8e5e3c379a85"
+        }
+      }
+    },
+    "perturb170": {
+      "name": "perturb170",
+      "malloc_perturb": 170,
+      "mode": "restart ./re x700",
+      "start_utc": "2026-12-14T16:06:35Z",
+      "end_utc": "2026-12-14T16:09:01Z",
+      "timing": {
+        "elapsed": "2:25.89",
+        "user_seconds": 562.08,
+        "system_seconds": 1.56,
+        "peak_rss_kb": 2305500,
+        "peak_rss_gb": 2.3608,
+        "exit_status": 0
+      },
+      "stderr_bytes": 0,
+      "terminated_helium_depletion": true,
+      "mesa_summary_runtime_min": null,
+      "mesa_summary_star1_retries": null,
+      "mesa_summary_star1_model_number": null,
+      "star2_solver_retries_reported": 3,
+      "rlo_binary_steps_logged": 188,
+      "history_counts": {
+        "binary_history": {
+          "rows": 65,
+          "columns": 31,
+          "model_range": [
+            705,
+            1022
+          ]
+        },
+        "LOGS1": {
+          "rows": 187,
+          "columns": 195,
+          "model_range": [
+            701,
+            887
+          ]
+        },
+        "LOGS2": {
+          "rows": 322,
+          "columns": 195,
+          "model_range": [
+            701,
+            1022
+          ]
+        }
+      },
+      "files": {
+        "binary_history.data": {
+          "size_bytes": 69404,
+          "sha256": "2a8b45d5424f794e7b599c00a99e056249d04529a936243347f3f0cf2b8a28aa"
+        },
+        "LOGS1/history.data": {
+          "size_bytes": 1512601,
+          "sha256": "eb192616e4811873dd6988f329989d2155a691989e667d24ba0ebf5c66de6047"
+        },
+        "LOGS2/history.data": {
+          "size_bytes": 2592061,
+          "sha256": "9f99f089abe578e157b3001c6e2853db502fa6603c169096a3f7043ff60bac1f"
+        },
+        "final.mod": {
+          "size_bytes": 287396,
+          "sha256": "63058a13b65d8f66b622a0b8454225e6b2b183007ce4cd5f113523ff88dfbd1a"
+        },
+        "photos/b_x700": {
+          "size_bytes": 4588,
+          "sha256": "3bc321c7dc45f544cd75b7288945518ce771781b304f7171f2bbf4f9463dfd60"
+        },
+        "photos/1_x700": {
+          "size_bytes": 111272,
+          "sha256": "03c61b69b09e2c623cc4d2f1522bbd71a08aba4405d02ca1ade663686e300ffc"
+        },
+        "photos/2_x700": {
+          "size_bytes": 112184,
+          "sha256": "0419cd943ade57b9105c5225eec4a9723f8cdeb34e0709b5138fd7d3eec5a7ae"
+        },
+        "photos/b_x022": {
+          "size_bytes": 4588,
+          "sha256": "a36e2876fdc0ab89e22be56936443d3de95e98a696dd180fd0bd279c9889810b"
+        },
+        "photos/1_x022": {
+          "size_bytes": 112704,
+          "sha256": "4ae84d0398f3aa4f857dbcf80eb5bf70f6393ea24553ed4abba7049752bea9a9"
+        },
+        "photos/2_x022": {
+          "size_bytes": 121184,
+          "sha256": "268d3e2b95ba012b0cd6bfd2b327d1c66c776aa0a3f2385d044e8e5e3c379a85"
+        }
+      }
+    }
+  },
+  "comparisons": {
+    "three_restarts_whole_file_sha256_equal": {
+      "binary_history.data": true,
+      "LOGS1/history.data": true,
+      "LOGS2/history.data": true,
+      "final.mod": true
+    },
+    "all_four_whole_file_sha256_equal": {
+      "binary_history.data": false,
+      "LOGS1/history.data": false,
+      "LOGS2/history.data": false,
+      "final.mod": true
+    },
+    "restarts_vs_continuous_models_ge_701": {
+      "unperturbed": {
+        "binary_history.data": {
+          "file": "binary_history.data",
+          "min_model": 701,
+          "base_rows": 65,
+          "other_rows": 65,
+          "base_model_range": [
+            705,
+            1022
+          ],
+          "other_model_range": [
+            705,
+            1022
+          ],
+          "columns": 31,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        },
+        "LOGS1/history.data": {
+          "file": "LOGS1/history.data",
+          "min_model": 701,
+          "base_rows": 187,
+          "other_rows": 187,
+          "base_model_range": [
+            701,
+            887
+          ],
+          "other_model_range": [
+            701,
+            887
+          ],
+          "columns": 195,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        },
+        "LOGS2/history.data": {
+          "file": "LOGS2/history.data",
+          "min_model": 701,
+          "base_rows": 322,
+          "other_rows": 322,
+          "base_model_range": [
+            701,
+            1022
+          ],
+          "other_model_range": [
+            701,
+            1022
+          ],
+          "columns": 195,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        }
+      },
+      "perturb90": {
+        "binary_history.data": {
+          "file": "binary_history.data",
+          "min_model": 701,
+          "base_rows": 65,
+          "other_rows": 65,
+          "base_model_range": [
+            705,
+            1022
+          ],
+          "other_model_range": [
+            705,
+            1022
+          ],
+          "columns": 31,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        },
+        "LOGS1/history.data": {
+          "file": "LOGS1/history.data",
+          "min_model": 701,
+          "base_rows": 187,
+          "other_rows": 187,
+          "base_model_range": [
+            701,
+            887
+          ],
+          "other_model_range": [
+            701,
+            887
+          ],
+          "columns": 195,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        },
+        "LOGS2/history.data": {
+          "file": "LOGS2/history.data",
+          "min_model": 701,
+          "base_rows": 322,
+          "other_rows": 322,
+          "base_model_range": [
+            701,
+            1022
+          ],
+          "other_model_range": [
+            701,
+            1022
+          ],
+          "columns": 195,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        }
+      },
+      "perturb170": {
+        "binary_history.data": {
+          "file": "binary_history.data",
+          "min_model": 701,
+          "base_rows": 65,
+          "other_rows": 65,
+          "base_model_range": [
+            705,
+            1022
+          ],
+          "other_model_range": [
+            705,
+            1022
+          ],
+          "columns": 31,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        },
+        "LOGS1/history.data": {
+          "file": "LOGS1/history.data",
+          "min_model": 701,
+          "base_rows": 187,
+          "other_rows": 187,
+          "base_model_range": [
+            701,
+            887
+          ],
+          "other_model_range": [
+            701,
+            887
+          ],
+          "columns": 195,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        },
+        "LOGS2/history.data": {
+          "file": "LOGS2/history.data",
+          "min_model": 701,
+          "base_rows": 322,
+          "other_rows": 322,
+          "base_model_range": [
+            701,
+            1022
+          ],
+          "other_model_range": [
+            701,
+            1022
+          ],
+          "columns": 195,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        }
+      }
+    },
+    "perturbed_vs_unperturbed_models_ge_701": {
+      "perturb90": {
+        "binary_history.data": {
+          "file": "binary_history.data",
+          "min_model": 701,
+          "base_rows": 65,
+          "other_rows": 65,
+          "base_model_range": [
+            705,
+            1022
+          ],
+          "other_model_range": [
+            705,
+            1022
+          ],
+          "columns": 31,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        },
+        "LOGS1/history.data": {
+          "file": "LOGS1/history.data",
+          "min_model": 701,
+          "base_rows": 187,
+          "other_rows": 187,
+          "base_model_range": [
+            701,
+            887
+          ],
+          "other_model_range": [
+            701,
+            887
+          ],
+          "columns": 195,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        },
+        "LOGS2/history.data": {
+          "file": "LOGS2/history.data",
+          "min_model": 701,
+          "base_rows": 322,
+          "other_rows": 322,
+          "base_model_range": [
+            701,
+            1022
+          ],
+          "other_model_range": [
+            701,
+            1022
+          ],
+          "columns": 195,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        }
+      },
+      "perturb170": {
+        "binary_history.data": {
+          "file": "binary_history.data",
+          "min_model": 701,
+          "base_rows": 65,
+          "other_rows": 65,
+          "base_model_range": [
+            705,
+            1022
+          ],
+          "other_model_range": [
+            705,
+            1022
+          ],
+          "columns": 31,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        },
+        "LOGS1/history.data": {
+          "file": "LOGS1/history.data",
+          "min_model": 701,
+          "base_rows": 187,
+          "other_rows": 187,
+          "base_model_range": [
+            701,
+            887
+          ],
+          "other_model_range": [
+            701,
+            887
+          ],
+          "columns": 195,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        },
+        "LOGS2/history.data": {
+          "file": "LOGS2/history.data",
+          "min_model": 701,
+          "base_rows": 322,
+          "other_rows": 322,
+          "base_model_range": [
+            701,
+            1022
+          ],
+          "other_model_range": [
+            701,
+            1022
+          ],
+          "columns": 195,
+          "row_count_equal": true,
+          "raw_diff_rows": 0,
+          "total_cell_diffs": 0,
+          "first_diff": null
+        }
+      }
+    }
+  },
+  "diagnostic_overlay_tap_probe": {
+    "unset": {
+      "resize_lines": [
+        "RESIZE 2 700 589 -1 2 -1 T T",
+        "RESIZE 1 700 582 -1 2 -1 T T",
+        "RESIZE 2 701 592 785 0 585 T T",
+        "RESIZE 1 701 580 779 0 579 T T"
+      ],
+      "unset_lines": [
+        "UNSET 2 700 1 589 -1 1999 00007A082FA04270",
+        "UNSET 2 700 586 589 -1 1999 3F289DB9F78DB1ED",
+        "UNSET 2 700 589 589 -1 1999 3F289DD40F3163A8",
+        "UNSET 1 700 1 582 -1 1999 00007A082FA041B0",
+        "UNSET 1 700 582 582 -1 1999 00007A082FA04110",
+        "UNSET 2 701 586 592 785 585 000000005C877390",
+        "UNSET 2 701 592 592 785 585 0000000000000021",
+        "UNSET 1 701 580 580 779 579 0000000000000070"
+      ],
+      "star2_k1_model700_701_set1_lines": [
+        "SET1 2 700 1 585 3F28508EE5B89C51 449D763ACA8EE22C 449CBED766A251A8 449D1D0E04770CB2",
+        "SET1 2 700 1 585 3F28508EE5B89C51 449D763ACA8EE22C 449CBED766A251A8 449D1D0E04770CB2",
+        "SET1 2 700 1 585 3F289B08C66E3DD6 449D763ACA8EE22C 449CBED766A251A8 449D1D117D418C90",
+        "SET1 2 700 1 585 3F289B05D74297E6 449D763ACA8EE22C 449CBED766A251A8 449D1D117D1EF22C",
+        "SET1 2 700 1 589 00007A082FA04270 449D763ACA8EE22C 449CBED766A251A8 449D1E338B1E7036",
+        "SET1 2 700 1 589 3F289A10BC871E77 449D763ACA8EE22C 449CBED766A251A8 449D1D1171D4098E",
+        "SET1 2 700 1 589 3F289B05E0EB1D32 449D763ACA8EE22C 449CBED766A251A8 449D1D117D1F6412",
+        "SET1 2 701 1 589 3F289B05D75F7661 449D763ACA8EE22C 449CBED766A251A8 449D1D117D1EF381",
+        "SET1 2 701 1 589 3F289B05D75FD584 449D763ACA8EE22C 449CBED766A251A8 449D1D117D1EF385",
+        "SET1 2 701 1 589 3F2479F260C79281 449BB597023009BC 449B075180183805 449B60A4CDED7E0E",
+        "SET1 2 701 1 589 3F25DAF33092201A 449BB597023009BC 449B075180183805 449B60B9B66859EA",
+        "SET1 2 701 1 589 3F25DAE27FC63AD2 449B7FD28D5F7202 449B075180183805 449B45241628EB4C",
+        "SET1 2 701 1 589 3F28A6AAA555CC5C 449BA401DB054ADA 449B075180183805 449B57D4210B1070",
+        "SET1 2 701 1 589 3F2895D19CB0F07F 449D3D8541E6D1B9 449C9E9325A46E4D 449CF03DF7A55A5E",
+        "SET1 2 701 1 589 3F273AD7D3DBDE56 449D3D8541E6D1B9 449C9E9325A46E4D 449CF02F47FD4BD8",
+        "SET1 2 701 1 589 3F28C3C3B8D500D5 449D3D8541E6D1B9 449C9E9325A46E4D 449CF03FCAA02A20",
+        "SET1 2 701 1 589 3F28C3B597CCACA8 449D3D8541E6D1B9 449C9E9325A46E4D 449CF03FCA1199D0",
+        "SET1 2 701 1 589 3F28C3B59846ACDF 449D3D8541E6D1B9 449C9E9325A46E4D 449CF03FCA119E9E",
+        "SET1 2 701 1 589 3F28C3B59846A8C2 449D55E8BA7E5C10 449C9E931241CB25 449CFCC7F79CD8CB",
+        "SET1 2 701 1 589 3F28C3B59846A8C2 449D55E8BA7E5C10 449C9E931241CB25 449CFCC7F79CD8CB",
+        "SET1 2 701 1 589 3F28B900CA2521AD 449D55E8BA7E5C10 449C9E931241CB25 449CFCC77ACC6236",
+        "SET1 2 701 1 589 3F28B90134989D4E 449D55E8BA7E5C10 449C9E931241CB25 449CFCC77AD13D52",
+        "SET1 2 701 1 592 3F289B05D75FD6A4 449D55E8BA7E5C10 449C9E931241CB25 449CFCC61B0743FE",
+        "SET1 2 701 1 592 3F28B902609CD0D3 449D55E8BA7E5C10 449C9E931241CB25 449CFCC77ADEECD8",
+        "SET1 2 701 1 592 3F28B9013488CD04 449D55E8BA7E5C10 449C9E931241CB25 449CFCC77AD13C9A"
+      ],
+      "star2_k586_model700_701_set1_lines": [
+        "SET1 2 700 586 589 3F289DB9F78DB1ED 439013EFAE2467CF 439011D2505105BB 439012E879AAE985",
+        "SET1 2 700 586 589 3F28F9FA626BF14B 439013EFAE2467CF 439011D2505105BB 439012E886055E54",
+        "SET1 2 700 586 589 3F28F9FA4F39F040 439013EFAE2467CF 439011D2505105BB 439012E886055BCB",
+        "SET1 2 701 586 589 3F28F9FA4F39F431 439013EFAE2467CF 439011D2505105BB 439012E886055BCB",
+        "SET1 2 701 586 589 3F28F9FA4F39F431 439013EFAE2467CF 439011D2505105BB 439012E886055BCB",
+        "SET1 2 701 586 589 3F28F9FA4F39F431 439013EFAE222F2F 439011D2504ECD66 439012E886032350",
+        "SET1 2 701 586 589 3F28F9FA4F3D6787 439013EFAE222F2F 439011D2504ECD66 439012E886032350",
+        "SET1 2 701 586 589 3F28F9FA4F3D6787 439013EFAE222F2F 439011D2504ECD66 439012E886032350",
+        "SET1 2 701 586 589 3F28F9DFD03DAABD 439013EFA59D3F26 439011D2504ECD66 439012E8819ED9E8",
+        "SET1 2 701 586 589 3F28F9DFD7109E82 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE49DF5DA2",
+        "SET1 2 701 586 589 3F2919BFA6086D1C 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE52392B59",
+        "SET1 2 701 586 589 3F29199CC8E9D612 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE52301498",
+        "SET1 2 701 586 589 3F29199CC8F0F7CB 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE5230149A",
+        "SET1 2 701 586 589 3F29199CC8F0F7C9 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE5230149A",
+        "SET1 2 701 586 589 3F29199CC8F0F7C9 438FFF0B369B5B89 438FFAD3446AEA56 438FFCFE497AAFC2",
+        "SET1 2 701 586 589 3F29199CC8F0F7C9 438FFF0B369B5B89 438FFAD3446AEA56 438FFCFE497AAFC2",
+        "SET1 2 701 586 589 3F29199CCFC64B51 438FFF0B369B5B89 438FFAD3446AEA56 438FFCFE497AB18A",
+        "SET1 2 701 586 589 3F29199CCFC649EC 438FFF0B369B5B89 438FFAD3446AEA56 438FFCFE497AB18A",
+        "SET1 2 701 586 592 000000005C877390 43B00074B8E6535D 43AFFCB0E5B4BDCB 43AFFEE2C534B34C",
+        "SET1 2 701 586 592 3F291997A6A5FE06 43B00074B8E6535D 43AFFCB0E5B4BDCB 43AFFEDC39DBDADC",
+        "SET1 2 701 586 592 3F29199CC8EE17B1 43B00074B8E6535D 43AFFCB0E5B4BDCB 43AFFEDC39DD31AA"
+      ]
+    },
+    "90": {
+      "resize_lines": [
+        "RESIZE 2 700 589 -1 2 -1 T T",
+        "RESIZE 1 700 582 -1 2 -1 T T",
+        "RESIZE 2 701 592 785 0 585 T T",
+        "RESIZE 1 701 580 779 0 579 T T"
+      ],
+      "unset_lines": [
+        "UNSET 2 700 1 589 -1 1999 A5A5A5A5A5A5A5A5",
+        "UNSET 2 700 589 589 -1 1999 A5A5A5A5A5A5A5A5",
+        "UNSET 2 700 586 589 -1 1999 A5A5A5A5A5A5A5A5",
+        "UNSET 1 700 1 582 -1 1999 A5A5A5A5A5A5A5A5",
+        "UNSET 1 700 582 582 -1 1999 A5A5A5A5A5A5A5A5",
+        "UNSET 2 701 586 592 785 585 A5A5A5A5A5A5A5A5",
+        "UNSET 2 701 592 592 785 585 A5A5A5A5A5A5A5A5",
+        "UNSET 1 701 580 580 779 579 A5A5A5A5A5A5A5A5"
+      ],
+      "star2_k1_model700_701_set1_lines": [
+        "SET1 2 700 1 585 3F28508EE5B89C51 449D763ACA8EE22C 449CBED766A251A8 449D1D0E04770CB2",
+        "SET1 2 700 1 585 3F28508EE5B89C51 449D763ACA8EE22C 449CBED766A251A8 449D1D0E04770CB2",
+        "SET1 2 700 1 585 3F289B08C66E3DD6 449D763ACA8EE22C 449CBED766A251A8 449D1D117D418C90",
+        "SET1 2 700 1 585 3F289B05D74297E6 449D763ACA8EE22C 449CBED766A251A8 449D1D117D1EF22C",
+        "SET1 2 700 1 589 A5A5A5A5A5A5A5A5 449D763ACA8EE22C 449CBED766A251A8 449D1E338B1E7036",
+        "SET1 2 700 1 589 3F289A10BC871E77 449D763ACA8EE22C 449CBED766A251A8 449D1D1171D4098E",
+        "SET1 2 700 1 589 3F289B05E0EB1D32 449D763ACA8EE22C 449CBED766A251A8 449D1D117D1F6412",
+        "SET1 2 701 1 589 3F289B05D75F7661 449D763ACA8EE22C 449CBED766A251A8 449D1D117D1EF381",
+        "SET1 2 701 1 589 3F289B05D75FD584 449D763ACA8EE22C 449CBED766A251A8 449D1D117D1EF385",
+        "SET1 2 701 1 589 3F2479F260C79281 449BB597023009BC 449B075180183805 449B60A4CDED7E0E",
+        "SET1 2 701 1 589 3F25DAF33092201A 449BB597023009BC 449B075180183805 449B60B9B66859EA",
+        "SET1 2 701 1 589 3F25DAE27FC63AD2 449B7FD28D5F7202 449B075180183805 449B45241628EB4C",
+        "SET1 2 701 1 589 3F28A6AAA555CC5C 449BA401DB054ADA 449B075180183805 449B57D4210B1070",
+        "SET1 2 701 1 589 3F2895D19CB0F07F 449D3D8541E6D1B9 449C9E9325A46E4D 449CF03DF7A55A5E",
+        "SET1 2 701 1 589 3F273AD7D3DBDE56 449D3D8541E6D1B9 449C9E9325A46E4D 449CF02F47FD4BD8",
+        "SET1 2 701 1 589 3F28C3C3B8D500D5 449D3D8541E6D1B9 449C9E9325A46E4D 449CF03FCAA02A20",
+        "SET1 2 701 1 589 3F28C3B597CCACA8 449D3D8541E6D1B9 449C9E9325A46E4D 449CF03FCA1199D0",
+        "SET1 2 701 1 589 3F28C3B59846ACDF 449D3D8541E6D1B9 449C9E9325A46E4D 449CF03FCA119E9E",
+        "SET1 2 701 1 589 3F28C3B59846A8C2 449D55E8BA7E5C10 449C9E931241CB25 449CFCC7F79CD8CB",
+        "SET1 2 701 1 589 3F28C3B59846A8C2 449D55E8BA7E5C10 449C9E931241CB25 449CFCC7F79CD8CB",
+        "SET1 2 701 1 589 3F28B900CA2521AD 449D55E8BA7E5C10 449C9E931241CB25 449CFCC77ACC6236",
+        "SET1 2 701 1 589 3F28B90134989D4E 449D55E8BA7E5C10 449C9E931241CB25 449CFCC77AD13D52",
+        "SET1 2 701 1 592 3F289B05D75FD6A4 449D55E8BA7E5C10 449C9E931241CB25 449CFCC61B0743FE",
+        "SET1 2 701 1 592 3F28B902609CD0D3 449D55E8BA7E5C10 449C9E931241CB25 449CFCC77ADEECD8",
+        "SET1 2 701 1 592 3F28B9013488CD04 449D55E8BA7E5C10 449C9E931241CB25 449CFCC77AD13C9A"
+      ],
+      "star2_k586_model700_701_set1_lines": [
+        "SET1 2 700 586 589 A5A5A5A5A5A5A5A5 439013EFAE2467CF 439011D2505105BB 439012EBD18C6BC9",
+        "SET1 2 700 586 589 3F28F9F530826E88 439013EFAE2467CF 439011D2505105BB 439012E88604AECF",
+        "SET1 2 700 586 589 3F28F9FA4F3B00FC 439013EFAE2467CF 439011D2505105BB 439012E886055BCB",
+        "SET1 2 701 586 589 3F28F9FA4F39F431 439013EFAE2467CF 439011D2505105BB 439012E886055BCB",
+        "SET1 2 701 586 589 3F28F9FA4F39F431 439013EFAE2467CF 439011D2505105BB 439012E886055BCB",
+        "SET1 2 701 586 589 3F28F9FA4F39F431 439013EFAE222F2F 439011D2504ECD66 439012E886032350",
+        "SET1 2 701 586 589 3F28F9FA4F3D6787 439013EFAE222F2F 439011D2504ECD66 439012E886032350",
+        "SET1 2 701 586 589 3F28F9FA4F3D6787 439013EFAE222F2F 439011D2504ECD66 439012E886032350",
+        "SET1 2 701 586 589 3F28F9DFD03DAABD 439013EFA59D3F26 439011D2504ECD66 439012E8819ED9E8",
+        "SET1 2 701 586 589 3F28F9DFD7109E82 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE49DF5DA2",
+        "SET1 2 701 586 589 3F2919BFA6086D1C 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE52392B59",
+        "SET1 2 701 586 589 3F29199CC8E9D612 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE52301498",
+        "SET1 2 701 586 589 3F29199CC8F0F7CB 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE5230149A",
+        "SET1 2 701 586 589 3F29199CC8F0F7C9 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE5230149A",
+        "SET1 2 701 586 589 3F29199CC8F0F7C9 438FFF0B369B5B89 438FFAD3446AEA56 438FFCFE497AAFC2",
+        "SET1 2 701 586 589 3F29199CC8F0F7C9 438FFF0B369B5B89 438FFAD3446AEA56 438FFCFE497AAFC2",
+        "SET1 2 701 586 589 3F29199CCFC64B51 438FFF0B369B5B89 438FFAD3446AEA56 438FFCFE497AB18A",
+        "SET1 2 701 586 589 3F29199CCFC649EC 438FFF0B369B5B89 438FFAD3446AEA56 438FFCFE497AB18A",
+        "SET1 2 701 586 592 A5A5A5A5A5A5A5A5 43B00074B8E6535D 43AFFCB0E5B4BDCB 43AFFEE2C534B34C",
+        "SET1 2 701 586 592 3F291997A6A5FE06 43B00074B8E6535D 43AFFCB0E5B4BDCB 43AFFEDC39DBDADC",
+        "SET1 2 701 586 592 3F29199CC8EE17B1 43B00074B8E6535D 43AFFCB0E5B4BDCB 43AFFEDC39DD31AA"
+      ]
+    },
+    "170": {
+      "resize_lines": [
+        "RESIZE 2 700 589 -1 2 -1 T T",
+        "RESIZE 1 700 582 -1 2 -1 T T",
+        "RESIZE 2 701 592 785 0 585 T T",
+        "RESIZE 1 701 580 779 0 579 T T"
+      ],
+      "unset_lines": [
+        "UNSET 2 700 1 589 -1 1999 5555555555555555",
+        "UNSET 2 700 589 589 -1 1999 5555555555555555",
+        "UNSET 2 700 586 589 -1 1999 5555555555555555",
+        "UNSET 1 700 1 582 -1 1999 5555555555555555",
+        "UNSET 1 700 582 582 -1 1999 5555555555555555",
+        "UNSET 2 701 586 592 785 585 5555555555555555",
+        "UNSET 2 701 592 592 785 585 5555555555555555",
+        "UNSET 1 701 580 580 779 579 5555555555555555"
+      ],
+      "star2_k1_model700_701_set1_lines": [
+        "SET1 2 700 1 585 3F28508EE5B89C51 449D763ACA8EE22C 449CBED766A251A8 449D1D0E04770CB2",
+        "SET1 2 700 1 585 3F28508EE5B89C51 449D763ACA8EE22C 449CBED766A251A8 449D1D0E04770CB2",
+        "SET1 2 700 1 585 3F289B08C66E3DD6 449D763ACA8EE22C 449CBED766A251A8 449D1D117D418C90",
+        "SET1 2 700 1 585 3F289B05D74297E6 449D763ACA8EE22C 449CBED766A251A8 449D1D117D1EF22C",
+        "SET1 2 700 1 589 5555555555555555 449D763ACA8EE22C 449CBED766A251A8 449D1E338B1E7036",
+        "SET1 2 700 1 589 3F289A10BC871E77 449D763ACA8EE22C 449CBED766A251A8 449D1D1171D4098E",
+        "SET1 2 700 1 589 3F289B05E0EB1D32 449D763ACA8EE22C 449CBED766A251A8 449D1D117D1F6412",
+        "SET1 2 701 1 589 3F289B05D75F7661 449D763ACA8EE22C 449CBED766A251A8 449D1D117D1EF381",
+        "SET1 2 701 1 589 3F289B05D75FD584 449D763ACA8EE22C 449CBED766A251A8 449D1D117D1EF385",
+        "SET1 2 701 1 589 3F2479F260C79281 449BB597023009BC 449B075180183805 449B60A4CDED7E0E",
+        "SET1 2 701 1 589 3F25DAF33092201A 449BB597023009BC 449B075180183805 449B60B9B66859EA",
+        "SET1 2 701 1 589 3F25DAE27FC63AD2 449B7FD28D5F7202 449B075180183805 449B45241628EB4C",
+        "SET1 2 701 1 589 3F28A6AAA555CC5C 449BA401DB054ADA 449B075180183805 449B57D4210B1070",
+        "SET1 2 701 1 589 3F2895D19CB0F07F 449D3D8541E6D1B9 449C9E9325A46E4D 449CF03DF7A55A5E",
+        "SET1 2 701 1 589 3F273AD7D3DBDE56 449D3D8541E6D1B9 449C9E9325A46E4D 449CF02F47FD4BD8",
+        "SET1 2 701 1 589 3F28C3C3B8D500D5 449D3D8541E6D1B9 449C9E9325A46E4D 449CF03FCAA02A20",
+        "SET1 2 701 1 589 3F28C3B597CCACA8 449D3D8541E6D1B9 449C9E9325A46E4D 449CF03FCA1199D0",
+        "SET1 2 701 1 589 3F28C3B59846ACDF 449D3D8541E6D1B9 449C9E9325A46E4D 449CF03FCA119E9E",
+        "SET1 2 701 1 589 3F28C3B59846A8C2 449D55E8BA7E5C10 449C9E931241CB25 449CFCC7F79CD8CB",
+        "SET1 2 701 1 589 3F28C3B59846A8C2 449D55E8BA7E5C10 449C9E931241CB25 449CFCC7F79CD8CB",
+        "SET1 2 701 1 589 3F28B900CA2521AD 449D55E8BA7E5C10 449C9E931241CB25 449CFCC77ACC6236",
+        "SET1 2 701 1 589 3F28B90134989D4E 449D55E8BA7E5C10 449C9E931241CB25 449CFCC77AD13D52",
+        "SET1 2 701 1 592 3F289B05D75FD6A4 449D55E8BA7E5C10 449C9E931241CB25 449CFCC61B0743FE",
+        "SET1 2 701 1 592 3F28B902609CD0D3 449D55E8BA7E5C10 449C9E931241CB25 449CFCC77ADEECD8",
+        "SET1 2 701 1 592 3F28B9013488CD04 449D55E8BA7E5C10 449C9E931241CB25 449CFCC77AD13C9A"
+      ],
+      "star2_k586_model700_701_set1_lines": [
+        "SET1 2 700 586 589 5555555555555555 439013EFAE2467CF 439011D2505105BB 439012EBD18C6BC9",
+        "SET1 2 700 586 589 3F28F9F530826E88 439013EFAE2467CF 439011D2505105BB 439012E88604AECF",
+        "SET1 2 700 586 589 3F28F9FA4F3B00FC 439013EFAE2467CF 439011D2505105BB 439012E886055BCB",
+        "SET1 2 701 586 589 3F28F9FA4F39F431 439013EFAE2467CF 439011D2505105BB 439012E886055BCB",
+        "SET1 2 701 586 589 3F28F9FA4F39F431 439013EFAE2467CF 439011D2505105BB 439012E886055BCB",
+        "SET1 2 701 586 589 3F28F9FA4F39F431 439013EFAE222F2F 439011D2504ECD66 439012E886032350",
+        "SET1 2 701 586 589 3F28F9FA4F3D6787 439013EFAE222F2F 439011D2504ECD66 439012E886032350",
+        "SET1 2 701 586 589 3F28F9FA4F3D6787 439013EFAE222F2F 439011D2504ECD66 439012E886032350",
+        "SET1 2 701 586 589 3F28F9DFD03DAABD 439013EFA59D3F26 439011D2504ECD66 439012E8819ED9E8",
+        "SET1 2 701 586 589 3F28F9DFD7109E82 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE49DF5DA2",
+        "SET1 2 701 586 589 3F2919BFA6086D1C 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE52392B59",
+        "SET1 2 701 586 589 3F29199CC8E9D612 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE52301498",
+        "SET1 2 701 586 589 3F29199CC8F0F7CB 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE5230149A",
+        "SET1 2 701 586 589 3F29199CC8F0F7C9 438FFF0B4794EF72 438FFAD3446AEDAF 438FFCFE5230149A",
+        "SET1 2 701 586 589 3F29199CC8F0F7C9 438FFF0B369B5B89 438FFAD3446AEA56 438FFCFE497AAFC2",
+        "SET1 2 701 586 589 3F29199CC8F0F7C9 438FFF0B369B5B89 438FFAD3446AEA56 438FFCFE497AAFC2",
+        "SET1 2 701 586 589 3F29199CCFC64B51 438FFF0B369B5B89 438FFAD3446AEA56 438FFCFE497AB18A",
+        "SET1 2 701 586 589 3F29199CCFC649EC 438FFF0B369B5B89 438FFAD3446AEA56 438FFCFE497AB18A",
+        "SET1 2 701 586 592 5555555555555555 43B00074B8E6535D 43AFFCB0E5B4BDCB 43AFFEE2C534B34C",
+        "SET1 2 701 586 592 3F291997A6A5FE06 43B00074B8E6535D 43AFFCB0E5B4BDCB 43AFFEDC39DBDADC",
+        "SET1 2 701 586 592 3F29199CC8EE17B1 43B00074B8E6535D 43AFFCB0E5B4BDCB 43AFFEDC39DD31AA"
+      ]
+    }
+  },
+  "mechanism_summary": {
+    "uninitialized_omega_read_occurs": true,
+    "uninitialized_sites": [
+      "adjust1_omega (star/private/mesh_adjust.f90:2102) -> update1_i_rot_from_xh -> set1_i_rot -> blend_tidal_values -> synchronicity",
+      "Step 701 (model_number=700 at remesh entry): s% other_star_info unassociated (realloc=2, heldnz=-1) -> freshly allocated s% omega(1:sz_new)",
+      "Step 702 (model_number=701 at remesh entry): swapped photo-load storage (heldnz=585/579) -> uninitialized tail k > heldnz"
+    ],
+    "why_outcome_a_holds": "synchronicity (binary/private/binary_roche_deformation.f90:392-408) clamps NaN/negative/0/extreme omega_in into f_sync in [0, 1] and f_switch in [0.48001, 0.50500]; i_rot_single vs i_rot_tidal differ by <= 0.3% in double_bh, so adjust1_omega sets s% omega(k) = s% j_rot(k)/s% i_rot(k)%val within ~1e-4 of the fixed point; subsequent pre-solver calls in prepare_for_new_step (set_vars_if_needed -> set_rotation_info) and do_step_part1 (use_xh_to_update_i_rot + set_rotation_info) execute 3 Picard iterations (contraction factor ~1e-4/iter) that collapse all initial perturbations (0x00007A082FA04270, 0xA5A5A5A5A5A5A5A5, 0x5555555555555555, continuous) to 0 ULP before step 701's Newton solver runs."
+  }
+}

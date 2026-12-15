@@ -145,6 +145,12 @@ pub struct RecycledOmegaStorage {
     /// `s% zero_when_allocate` (`star/private/alloc.f90:1460, 1468,
     /// 1786-1789`), set by the caller from the star's controls.
     pub zero_when_allocate: bool,
+    /// Internal fill value supplied for uninitialised `FirstAllocation` and
+    /// `Reused` tail reads when a tidal deformation hook is attached
+    /// (`#796`). Defaults to `0.0` in strict production runs; tests override
+    /// it to verify fill-value invariance on the Picard contraction path.
+    #[doc(hidden)]
+    pub uninitialized_fill: f64,
 }
 
 impl RecycledOmegaStorage {
@@ -174,15 +180,12 @@ impl RecycledOmegaStorage {
         nz_new: usize,
     ) -> IncomingOmegaStorage {
         let nz_old = omega_old.len();
-        let mut active = self
-            .active
-            .take()
-            .unwrap_or_else(|| {
-                OmegaStorage::allocate(
-                    nz_old + NZ_ALLOC_EXTRA,
-                    self.zero_when_allocate,
-                )
-            });
+        let mut active = self.active.take().unwrap_or_else(|| {
+            OmegaStorage::allocate(
+                nz_old + NZ_ALLOC_EXTRA,
+                self.zero_when_allocate,
+            )
+        });
         active.write_prefix(omega_old, self.zero_when_allocate);
         // `nz = max(s% prev_mesh_nz, s% nz)` (`alloc.f90:488`).
         let need = nz_old.max(nz_new);
