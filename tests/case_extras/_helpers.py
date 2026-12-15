@@ -102,6 +102,45 @@ def unformatted_record(values: Any) -> bytes:
     return bytes(out)
 
 
+def unpack_photo_records(
+    context: str,
+    records: list[bytes],
+    fmt: str | None,
+) -> tuple[Any, ...]:
+    """Validate and unpack little-endian Fortran unformatted photo records.
+
+    Args:
+        context: Case/part label for error messages.
+        records: Raw record bodies from `other_photo_write`.
+        fmt: Little-endian `struct` format string, or `None` when zero records
+            are expected.
+
+    Returns:
+        Unpacked scalar tuple, or `()` when `fmt is None`.
+
+    Raises:
+        ValueError: If record count or record byte length does not match `fmt`.
+    """
+    if fmt is None:
+        if records:
+            raise ValueError(
+                f"{context}: expected 0 photo records, got {len(records)}"
+            )
+        return ()
+    if len(records) != 1:
+        raise ValueError(
+            f"{context}: expected 1 photo record, got {len(records)}"
+        )
+    rec = records[0]
+    expected_size = struct.calcsize(fmt)
+    if len(rec) != expected_size:
+        raise ValueError(
+            f"{context}: expected {expected_size}-byte photo record, "
+            f"got {len(rec)} bytes"
+        )
+    return struct.unpack(fmt, rec)
+
+
 def fortran_e(val: float, width: int, digits: int) -> str:
     """Format as GNU Fortran `Ew.d` output (`0.ddddE+dd`), `w = width`.
 

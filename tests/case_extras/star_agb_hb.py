@@ -12,50 +12,10 @@ Covers:
 from __future__ import annotations
 
 import pathlib
-import struct
 from typing import Any, ClassVar
 
 from spyres import constants
 from tests.case_extras import _helpers
-
-
-def _unpack_photo_records(
-    context: str,
-    records: list[bytes],
-    fmt: str | None,
-) -> tuple[Any, ...]:
-    """Validate and unpack little-endian Fortran unformatted photo records.
-
-    Args:
-        context: Case/part label for error messages.
-        records: Raw record bodies from `other_photo_write`.
-        fmt: Little-endian `struct` format string, or `None` when zero records
-            are expected.
-
-    Returns:
-        Unpacked scalar tuple, or `()` when `fmt is None`.
-
-    Raises:
-        ValueError: If record count or record byte length does not match `fmt`.
-    """
-    if fmt is None:
-        if records:
-            raise ValueError(
-                f"{context}: expected 0 photo records, got {len(records)}"
-            )
-        return ()
-    if len(records) != 1:
-        raise ValueError(
-            f"{context}: expected 1 photo record, got {len(records)}"
-        )
-    rec = records[0]
-    expected_size = struct.calcsize(fmt)
-    if len(rec) != expected_size:
-        raise ValueError(
-            f"{context}: expected {expected_size}-byte photo record, "
-            f"got {len(rec)} bytes"
-        )
-    return struct.unpack(fmt, rec)
 
 
 class C13PocketStarExtras:
@@ -85,7 +45,9 @@ class C13PocketStarExtras:
                 self.cheb_t1,
                 self.m_1dup,
                 self.mcore_tacheb,
-            ) = _unpack_photo_records("c13_pocket part 1", records, "<6d")
+            ) = _helpers.unpack_photo_records(
+                "c13_pocket part 1", records, "<6d"
+            )
         elif part == 2:
             (
                 self.mcore_at_tp,
@@ -98,7 +60,9 @@ class C13PocketStarExtras:
                 self.mcore_2tp_with_3dup,
                 self.age_2tp_with_3dup,
                 tp_with_3dup,
-            ) = _unpack_photo_records("c13_pocket part 2", records, "<5d2i2di")
+            ) = _helpers.unpack_photo_records(
+                "c13_pocket part 2", records, "<5d2i2di"
+            )
             self.tp_count = int(tp_count)
             self.in_lhe_peak = in_lhe_peak_raw != 0
             self.tp_with_3dup = int(tp_with_3dup)
@@ -107,11 +71,15 @@ class C13PocketStarExtras:
                 tp_count,
                 in_lhe_peak_raw,
                 self.initial_surface_c12,
-            ) = _unpack_photo_records("c13_pocket part 4", records, "<2id")
+            ) = _helpers.unpack_photo_records(
+                "c13_pocket part 4", records, "<2id"
+            )
             self.tp_count = int(tp_count)
             self.in_lhe_peak = in_lhe_peak_raw != 0
         else:
-            _unpack_photo_records(f"c13_pocket part {part}", records, None)
+            _helpers.unpack_photo_records(
+                f"c13_pocket part {part}", records, None
+            )
         return None
 
     def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
@@ -411,11 +379,11 @@ class Hb2MStarExtras:
         """Restore `mass_conv_core_y050` in part 3 (`:39-53`)."""
         part = int(state["x_integer_ctrl"][0])
         if part == 3:
-            (self._mass_conv_core_y050,) = _unpack_photo_records(
+            (self._mass_conv_core_y050,) = _helpers.unpack_photo_records(
                 "hb_2M part 3", records, "<d"
             )
         else:
-            _unpack_photo_records(f"hb_2M part {part}", records, None)
+            _helpers.unpack_photo_records(f"hb_2M part {part}", records, None)
         return None
 
     def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:

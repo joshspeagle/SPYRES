@@ -14,7 +14,6 @@ Covers:
 from __future__ import annotations
 
 import math
-import struct
 import sys
 from collections.abc import Sequence
 from typing import Any, ClassVar
@@ -23,45 +22,6 @@ from spyres import _rust, constants
 from tests.case_extras import _helpers
 
 _DBL_HUGE = sys.float_info.max
-
-
-def _unpack_photo_records(
-    context: str,
-    records: list[bytes],
-    fmt: str | None,
-) -> tuple[Any, ...]:
-    """Validate and unpack little-endian Fortran unformatted photo records.
-
-    Args:
-        context: Case/part label for error messages.
-        records: Raw record bodies from `other_photo_write`.
-        fmt: Little-endian `struct` format string, or `None` when zero records
-            are expected.
-
-    Returns:
-        Unpacked scalar tuple, or `()` when `fmt is None`.
-
-    Raises:
-        ValueError: If record count or record byte length does not match `fmt`.
-    """
-    if fmt is None:
-        if records:
-            raise ValueError(
-                f"{context}: expected 0 photo records, got {len(records)}"
-            )
-        return ()
-    if len(records) != 1:
-        raise ValueError(
-            f"{context}: expected 1 photo record, got {len(records)}"
-        )
-    rec = records[0]
-    expected_size = struct.calcsize(fmt)
-    if len(rec) != expected_size:
-        raise ValueError(
-            f"{context}: expected {expected_size}-byte photo record, "
-            f"got {len(rec)} bytes"
-        )
-    return struct.unpack(fmt, rec)
 
 
 class CepheidBlueLoopStarExtras:
@@ -215,9 +175,13 @@ class CburnInwardStarExtras:
                 self._ign_density,
                 self._ign_co_core_mass,
                 self._flame_mass,
-            ) = _unpack_photo_records("cburn_inward part 2", records, "<4d")
+            ) = _helpers.unpack_photo_records(
+                "cburn_inward part 2", records, "<4d"
+            )
         else:
-            _unpack_photo_records(f"cburn_inward part {part}", records, None)
+            _helpers.unpack_photo_records(
+                f"cburn_inward part {part}", records, None
+            )
         return None
 
     def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
@@ -372,7 +336,7 @@ class ConductiveFlameStarExtras:
             self.constant_ln_t,
             self._flame_r0,
             self._flame_t0,
-        ) = _unpack_photo_records("conductive_flame", records, "<4d")
+        ) = _helpers.unpack_photo_records("conductive_flame", records, "<4d")
         return None
 
     def extras_controls(self, _state: dict[str, Any]) -> None:
@@ -632,7 +596,7 @@ class CarbonKhStarExtras:
             self._e_eos_err_run,
             self._e_eos_err_step_blend,
             self._e_eos_err_run_blend,
-        ) = _unpack_photo_records("carbon_kh", records, "<6d")
+        ) = _helpers.unpack_photo_records("carbon_kh", records, "<6d")
         return None
 
     def extras_startup(self, _state: dict[str, Any], restart: bool) -> None:
@@ -770,11 +734,11 @@ class PisnStarExtras:
         """Restore `gamma1_cntr_pulse_start` in part 7 (`:241-255`)."""
         part = int(state["x_integer_ctrl"][0])
         if part == 7:
-            (self._gamma1_cntr_pulse_start,) = _unpack_photo_records(
+            (self._gamma1_cntr_pulse_start,) = _helpers.unpack_photo_records(
                 "pisn part 7", records, "<d"
             )
         else:
-            _unpack_photo_records(f"pisn part {part}", records, None)
+            _helpers.unpack_photo_records(f"pisn part {part}", records, None)
         return None
 
     def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
