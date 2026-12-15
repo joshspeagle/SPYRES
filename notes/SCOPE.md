@@ -73,39 +73,39 @@ remains archived in [`audit/coverage-map.md`](audit/coverage-map.md).
 
 ### Core, required for v0.1.0
 
-| Upstream module | Lines | Scope for v0.1.0 | Packages |
+| Upstream module | Lines | Required for v0.1.0 | Packages |
 | :-- | --: | :-- | :-- |
-| `star` (evolution engine, excluding plotting) | about 120,500 | Full time-step, mesh, hydro/structural solve, wind, mix, diffusion, RSP, and restart parity (`crates/spyres-star`) | #147 to #159, #161, #163 |
-| `star_data` | 7,300 | `StarModel` / control structs and namelist schemas matching MESA defaults and column layouts | #147, #149 |
-| `binary` (excluding plotting) | about 11,600 | Coupled binary evolution, RLOF mass transfer, angular-momentum, tidal, and photo/restart parity (`crates/spyres-binary`) | #160 |
-| `astero` | 8,300 | Seismic likelihood, surface corrections, ADIPLS/GYRE mode bridges, and optimization searches (`crates/spyres-astero`) | #162 |
-| `eos` | 28,700 | Complete blend, OPAL, SCVH, HELM, FreeEOS, CMS, PC, Skye, and ideal-gas EOS parity (`crates/spyres-eos`) | #161 |
-| `kap` | 22,400 | Type 1/2 blends, conductive, Compton, AESOPUS, and OP monochromatic opacity parity (`crates/spyres-kap`) | #161 |
-| `net` | 13,500 | General/hardwired nuclear networks, screening, weaklib, and approx21 parity (`crates/spyres-net`) | #161 |
-| `rates` | 17,200 | Tabulated, NACRE, REACLIB, weak/coulomb rates and screening (`crates/spyres-rates`) | #161 |
-| `neu` | 2,200 | Thermal neutrino emissivity and derivatives (`crates/spyres-neu`) | #161 |
-| `atm` | 6,900 | `T(tau)` relations and surface boundary-condition tables (`crates/spyres-atm`) | #161 |
-| `turb` | 2,000 | MLT, semiconvection, thermohaline, and time-dependent convection (`crates/spyres-turb`) | #157 |
-| `chem`, `ionization`, `colors` | 11,900 | Nuclide catalogs, ionization fractions, and bolometric/filter colors (`crates/spyres-{chem,ionization,colors}`) | #161 |
-| `num` | 20,000 | Linear/nonlinear solvers, Brent/NEWUOA/simplex, and ODE integrators (`crates/spyres-num`) | #162, #161 |
-| `mtx` | 5,800 | Dense, banded, and block-tridiagonal (`bcyclic`) linear solvers (`crates/spyres-mtx`) | #165 |
-| `interp_1d`, `interp_2d` | 18,500 | Steffen/Huynh 1D and bicubic/Akima 2D interpolation (`crates/spyres-{interp1d,interp2d}`) | #161 |
-| `auto_diff` | 14,300 | Dual/hyper-dual scalar types generated matching upstream configs (`crates/spyres-autodiff`) | none open |
-| `math` | 900 | IEEE-754 `crlibm` strict/fast math wrappers (`crates/spyres-math`) | #165 |
-| `const`, `utils` | 3,700 | CODATA/IAU CGS constants and parser/token/guard utilities (`crates/spyres-{const,utils}`) | none open |
+| `star` (evolution engine, excluding plotting) | about 120,500 | Required: time-step, mesh, hydro/structural solve, wind, mix, diffusion, RSP, and restart scope (`crates/spyres-star`) | #147 to #159, #161, #163 |
+| `star_data` | 7,300 | Required: `StarModel` / control structs and namelist schemas matching MESA defaults and column layouts | #147, #149 |
+| `binary` (excluding plotting) | about 11,600 | Required: coupled binary evolution, RLOF mass transfer, angular-momentum, tidal, and photo/restart scope (`crates/spyres-binary`) | #160 |
+| `astero` | 8,300 | Required: seismic likelihood, surface corrections, ADIPLS/GYRE mode bridges, and optimization searches (`crates/spyres-astero`) | #162 |
+| `eos` | 28,700 | Required: blend, OPAL, SCVH, HELM, FreeEOS, CMS, PC, Skye, and ideal-gas EOS tables and routines (`crates/spyres-eos`) | #161 |
+| `kap` | 22,400 | Required: Type 1/2 blends, conductive, Compton, AESOPUS, and OP monochromatic opacities (`crates/spyres-kap`) | #161 |
+| `net` | 13,500 | Required: general/hardwired nuclear networks, screening, weaklib, and `approx21` (`crates/spyres-net`) | #161 |
+| `rates` | 17,200 | Required: tabulated, NACRE, REACLIB, weak/coulomb rates, and screening (`crates/spyres-rates`) | #161 |
+| `neu` | 2,200 | Required: thermal neutrino emissivity and derivatives (`crates/spyres-neu`) | #161 |
+| `atm` | 6,900 | Required: `T(tau)` relations and surface boundary-condition tables (`crates/spyres-atm`) | #161 |
+| `turb` | 2,000 | Required: MLT, semiconvection, thermohaline, and time-dependent convection (`crates/spyres-turb`) | #157 |
+| `chem`, `ionization`, `colors` | 11,900 | Required: nuclide catalogs, ionization fractions, and bolometric/filter colors (`crates/spyres-{chem,ionization,colors}`) | #161 |
+| `num` | 20,000 | Required: linear/nonlinear solvers, Brent/NEWUOA/simplex, and ODE integrators (`crates/spyres-num`) | #162, #161 |
+| `mtx` | 5,800 | Required: dense, banded, and block-tridiagonal (`bcyclic`) linear solvers (`crates/spyres-mtx`) | #165 |
+| `interp_1d`, `interp_2d` | 18,500 | Required: Steffen/Huynh 1D and bicubic/Akima 2D interpolation (`crates/spyres-{interp1d,interp2d}`) | #161 |
+| `auto_diff` | 14,300 | Required: dual/hyper-dual scalar types matching upstream configs (`crates/spyres-autodiff`) | none open |
+| `math` | 900 | Required: IEEE-754 `crlibm` strict/fast math wrappers (`crates/spyres-math`) | #165 |
+| `const`, `utils` | 3,700 | Required: CODATA/IAU CGS constants and parser/token/guard utilities (`crates/spyres-{const,utils}`) | none open |
 
 ### Bundled third-party codes
 
 | Code | Lines | Needed by | When | Package |
 | :-- | --: | :-- | :-- | :-- |
-| GYRE 8.1 | about 55,700 | `gyre_in_mesa_*` (6 cases), `rsp_gyre`, astero cases using `gyre` | Ported in Safe Rust (`crates/spyres-gyre`); required for v0.1.0 | #170 |
-| ADIPLS | about 30,900 | astero cases using `adipls` | Ported in Safe Rust (`crates/spyres-adipls`); required for v0.1.0 | #171 |
+| GYRE 8.1 | about 55,700 | `gyre_in_mesa_*` (6 cases), `rsp_gyre`, astero cases using `gyre` | after the core engine; required for v0.1.0 | #170 |
+| ADIPLS | about 30,900 | astero cases using `adipls` | after the core engine; required for v0.1.0 | #171 |
 | STELLA | about 62,000 | no test case runs it; `ccsn_IIp` writes its input files | after every test-suite case passes; not required for v0.1.0 | #172 |
 
-GYRE 8.1 and ADIPLS are ported directly in Safe Rust (`crates/spyres-gyre` and
-`crates/spyres-adipls`) with no Fortran runtime dependency; MESA 26.4.1 reference
-outputs in `mesa-adipls-captures-v1` and `mesa-pulse-export-v1` serve solely as external
-oracles in the verification harness.
+Until GYRE and ADIPLS are ported, real GYRE and ADIPLS (which run inside the
+reference MESA build) supply reference frequencies to the test harness. They
+never ship in the package. The existing in-house pulsation solver is
+scaffolding and no case that depends on it counts as passing.
 
 ### Plotting
 

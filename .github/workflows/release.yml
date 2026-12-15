@@ -11,16 +11,32 @@ permissions:
 
 jobs:
   gate:
-    name: Verify Versions, Changelog, and Campaign Gate
+    name: Verify Versions, Ancestry, Changelog, and Campaign Gate
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
       tag: ${{ steps.check.outputs.tag }}
       version: ${{ steps.check.outputs.version }}
+      cargo_version: ${{ steps.check.outputs.cargo_version }}
+      base_version: ${{ steps.check.outputs.base_version }}
       is_prerelease: ${{ steps.check.outputs.is_prerelease }}
     steps:
-      - name: Checkout triggering commit
+      - name: Checkout triggering commit with full history
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag commit is on main
+        if: github.event_name == 'push'
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag commit $GITHUB_SHA is not an ancestor of origin/main." >&2
+            exit 1
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -44,31 +60,42 @@ jobs:
           py_ver = str(pyproject["project"]["version"])
           cargo_ver = str(cargo["workspace"]["package"]["version"])
 
-          m_py = re.match(r"^(\d+\.\d+\.\d+)(.*)$", py_ver)
-          m_cargo = re.match(r"^(\d+\.\d+\.\d+)(.*)$", cargo_ver)
-          assert m_py is not None, f"Unexpected pyproject version: {py_ver!r}"
-          assert m_cargo is not None, f"Unexpected Cargo version: {cargo_ver!r}"
-          base_ver = m_py.group(1)
-          assert m_cargo.group(1) == base_ver, (
+          base_re = re.compile(r"^\d+\.\d+\.\d+$")
+          assert base_re.match(py_ver), (
+              f"pyproject.toml must keep base X.Y.Z version on main, got {py_ver!r}"
+          )
+          assert base_re.match(cargo_ver), (
+              f"Cargo.toml must keep base X.Y.Z version on main, got {cargo_ver!r}"
+          )
+          assert py_ver == cargo_ver, (
               f"Base version mismatch: pyproject={py_ver!r}, Cargo={cargo_ver!r}"
           )
+          base_ver = py_ver
 
           event_name = os.environ["EVENT_NAME"]
           ref_name = os.environ["REF_NAME"]
           if event_name == "push":
-              assert ref_name.startswith("v"), f"Expected v* tag, got {ref_name!r}"
-              tag = ref_name
-              tag_ver = ref_name[1:]
-              is_pre = bool(re.search(r"(a|b|rc|dev)", tag_ver))
-              assert py_ver == tag_ver, (
-                  f"pyproject.toml version {py_ver!r} != tag version {tag_ver!r}"
+              m_tag = re.match(r"^v(\d+\.\d+\.\d+)(?:rc(\d+))?$", ref_name)
+              assert m_tag is not None, (
+                  f"Expected vX.Y.Z or vX.Y.ZrcN tag, got {ref_name!r}"
               )
-              if not is_pre:
-                  assert cargo_ver == tag_ver, (
-                      f"Cargo.toml version {cargo_ver!r} != final tag version {tag_ver!r}"
-                  )
+              tag_base, rc_num = m_tag.group(1), m_tag.group(2)
+              assert tag_base == base_ver, (
+                  f"Tag base version {tag_base!r} != manifest base {base_ver!r}"
+              )
+              tag = ref_name
+              if rc_num is not None:
+                  version = f"{base_ver}rc{rc_num}"
+                  cargo_out = f"{base_ver}-rc.{rc_num}"
+                  is_pre = True
+              else:
+                  version = base_ver
+                  cargo_out = base_ver
+                  is_pre = False
           else:
-              tag = f"v{py_ver}"
+              tag = f"v{base_ver}"
+              version = base_ver
+              cargo_out = base_ver
               is_pre = True
 
           changelog = pathlib.Path("CHANGELOG.md").read_text("utf-8")
@@ -82,9 +109,14 @@ jobs:
           out = os.environ["GITHUB_OUTPUT"]
           with open(out, "a", encoding="utf-8") as fh:
               fh.write(f"tag={tag}\n")
-              fh.write(f"version={py_ver}\n")
+              fh.write(f"version={version}\n")
+              fh.write(f"cargo_version={cargo_out}\n")
+              fh.write(f"base_version={base_ver}\n")
               fh.write(f"is_prerelease={'true' if is_pre else 'false'}\n")
-          print(f"Verified tag={tag}, version={py_ver}, is_prerelease={is_pre}")
+          print(
+              f"Verified tag={tag}, version={version}, "
+              f"cargo_version={cargo_out}, base_version={base_ver}, is_prerelease={is_pre}"
+          )
           PY
 
       - name: Require passing campaign gap gate on final release tag
@@ -196,6 +228,51 @@ jobs:
         with:
           python-version: "${{ matrix.python }}"
 
+      - name: Rewrite CI manifest versions for prerelease tag
+        if: needs.gate.outputs.version != needs.gate.outputs.base_version
+        env:
+          BASE_VERSION: ${{ needs.gate.outputs.base_version }}
+          PY_VERSION: ${{ needs.gate.outputs.version }}
+          CARGO_VERSION: ${{ needs.gate.outputs.cargo_version }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+          import tomllib
+
+          base_ver = os.environ["BASE_VERSION"]
+          py_ver = os.environ["PY_VERSION"]
+          cargo_ver = os.environ["CARGO_VERSION"]
+
+          py_path = pathlib.Path("pyproject.toml")
+          py_text = py_path.read_text(encoding="utf-8")
+          py_new, py_count = re.subn(
+              rf'^(\[project\]\n(?:(?!\[)[^\n]*\n)*?version\s*=\s*")' + re.escape(base_ver) + r'(")',
+              rf'\g<1>{py_ver}\2',
+              py_text,
+              count=2,
+              flags=re.MULTILINE,
+          )
+          assert py_count == 1, f"Expected single [project].version rewrite, got {py_count}"
+          py_path.write_text(py_new, encoding="utf-8")
+          assert tomllib.loads(py_new)["project"]["version"] == py_ver
+
+          cargo_path = pathlib.Path("Cargo.toml")
+          cargo_text = cargo_path.read_text(encoding="utf-8")
+          cargo_new, cargo_count = re.subn(
+              rf'^(\[workspace\.package\]\n(?:(?!\[)[^\n]*\n)*?version\s*=\s*")' + re.escape(base_ver) + r'(")',
+              rf'\g<1>{cargo_ver}\2',
+              cargo_text,
+              count=2,
+              flags=re.MULTILINE,
+          )
+          assert cargo_count == 1, f"Expected single [workspace.package].version rewrite, got {cargo_count}"
+          cargo_path.write_text(cargo_new, encoding="utf-8")
+          assert tomllib.loads(cargo_new)["workspace"]["package"]["version"] == cargo_ver
+          print(f"Rewrote ephemeral CI manifests: pyproject={py_ver}, Cargo={cargo_ver}")
+          PY
+
       - name: Cache Rust cargo target and registry
         uses: Swatinem/rust-cache@v2
         with:
@@ -230,6 +307,51 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+
+      - name: Rewrite CI manifest versions for prerelease tag
+        if: needs.gate.outputs.version != needs.gate.outputs.base_version
+        env:
+          BASE_VERSION: ${{ needs.gate.outputs.base_version }}
+          PY_VERSION: ${{ needs.gate.outputs.version }}
+          CARGO_VERSION: ${{ needs.gate.outputs.cargo_version }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+          import tomllib
+
+          base_ver = os.environ["BASE_VERSION"]
+          py_ver = os.environ["PY_VERSION"]
+          cargo_ver = os.environ["CARGO_VERSION"]
+
+          py_path = pathlib.Path("pyproject.toml")
+          py_text = py_path.read_text(encoding="utf-8")
+          py_new, py_count = re.subn(
+              rf'^(\[project\]\n(?:(?!\[)[^\n]*\n)*?version\s*=\s*")' + re.escape(base_ver) + r'(")',
+              rf'\g<1>{py_ver}\2',
+              py_text,
+              count=2,
+              flags=re.MULTILINE,
+          )
+          assert py_count == 1, f"Expected single [project].version rewrite, got {py_count}"
+          py_path.write_text(py_new, encoding="utf-8")
+          assert tomllib.loads(py_new)["project"]["version"] == py_ver
+
+          cargo_path = pathlib.Path("Cargo.toml")
+          cargo_text = cargo_path.read_text(encoding="utf-8")
+          cargo_new, cargo_count = re.subn(
+              rf'^(\[workspace\.package\]\n(?:(?!\[)[^\n]*\n)*?version\s*=\s*")' + re.escape(base_ver) + r'(")',
+              rf'\g<1>{cargo_ver}\2',
+              cargo_text,
+              count=2,
+              flags=re.MULTILINE,
+          )
+          assert cargo_count == 1, f"Expected single [workspace.package].version rewrite, got {cargo_count}"
+          cargo_path.write_text(cargo_new, encoding="utf-8")
+          assert tomllib.loads(cargo_new)["workspace"]["package"]["version"] == cargo_ver
+          print(f"Rewrote ephemeral CI manifests: pyproject={py_ver}, Cargo={cargo_ver}")
+          PY
 
       - name: Build source distribution with maturin
         run: |
@@ -292,6 +414,9 @@ jobs:
           - name: macos-arm64
             os: macos-14
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
       - name: Download built wheels for ${{ matrix.name }}
         uses: actions/download-artifact@v8
         with:
@@ -313,12 +438,12 @@ jobs:
           "$VENV313/bin/python" -m pip install "$WHL313"
           "$VENV313/bin/python" -c "import spyres, spyres._rust; assert spyres.get_numerics_mode() == 'strict'"
 
-      - name: Set up Python 3.12 for full smoke check
+      - name: Set up Python 3.12 for full smoke and wheel tests
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
-      - name: Install Python 3.12 wheel and run data + strict trace smoke
+      - name: Install Python 3.12 wheel, run user MESA tests, and hash strict outputs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SPYRES_DATA_DIR: ${{ runner.temp }}/spyres-data
@@ -339,17 +464,26 @@ jobs:
           "$VENV312/bin/spyres" --version
           "$VENV312/bin/spyres" data fetch
           "$VENV312/bin/spyres" data verify
+          mkdir -p "$SPYRES_RATES_CACHE"
+
+          PYTEST_VENV="${{ runner.temp }}/pytest-venv"
+          python3 -m venv "$PYTEST_VENV"
+          "$PYTEST_VENV/bin/python" -m pip install --upgrade pip "pytest>=8.0"
+          SPYRES_WHEEL_PATH="$PWD/$WHL312" SPYRES_WHEEL_VENV="$VENV312" \
+            "$PYTEST_VENV/bin/pytest" --noconftest -o pythonpath= tests/wheel/test_user_mesa_wheel.py -v
+
           "$VENV312/bin/python" - "${{ matrix.name }}" "${{ runner.temp }}/strict_digest_${{ matrix.name }}.json" <<'PY'
           import hashlib
           import json
           import pathlib
-          import shutil
+          import re
           import subprocess
           import sys
           import tempfile
 
           plat, digest_out = sys.argv[1], pathlib.Path(sys.argv[2])
           spyres_bin = pathlib.Path(sys.executable).with_name("spyres")
+          token_re = re.compile(r'"[^"]*"|\'[^\']*\'|\S+')
 
           inlist = """&star_job
               show_log_description_at_start = .false.
@@ -377,6 +511,28 @@ jobs:
           """
           rn = "#!/bin/bash\ndo_one inlist final.mod\n"
 
+          def normalize_history(text: str) -> bytes:
+              lines = text.splitlines()
+              assert len(lines) >= 6, lines[:4]
+              hdr_keys = lines[1].split()
+              hdr_vals = token_re.findall(lines[2])
+              assert len(hdr_keys) == len(hdr_vals), (hdr_keys, hdr_vals)
+              hdr_map = dict(zip(hdr_keys, hdr_vals, strict=True))
+              assert hdr_map.get("math_backend") == '"strict"', hdr_map
+              masked_keys = {"date", "compiler", "build", "MESA_SDK_version"}
+              lines[2] = " ".join(
+                  "<MASKED>" if k in masked_keys else v
+                  for k, v in zip(hdr_keys, hdr_vals, strict=True)
+              )
+              return ("\n".join(lines) + "\n").encode("utf-8")
+
+          def normalize_mod(text: str) -> bytes:
+              kept = [
+                  line for line in text.splitlines()
+                  if not line.lstrip().startswith(("!", "year_month_day_when_created"))
+              ]
+              return ("\n".join(kept) + "\n").encode("utf-8")
+
           with tempfile.TemporaryDirectory() as tmp:
               root = pathlib.Path(tmp)
               case_dir = root / "user_case"
@@ -401,25 +557,13 @@ jobs:
               )
               hist = out_dir / "LOGS" / "history.data"
               mod = out_dir / "final.mod"
-              hist_text = hist.read_text(encoding="utf-8")
-              assert '"strict"' in hist_text.splitlines()[2], hist_text.splitlines()[:4]
-              assert mod.is_file()
-              subprocess.run(
-                  [
-                      str(spyres_bin),
-                      "diff",
-                      "history",
-                      "--ref",
-                      str(out_dir),
-                      "--run",
-                      str(out_dir),
-                  ],
-                  check=True,
-              )
+              assert hist.is_file() and mod.is_file()
+              hist_bytes = normalize_history(hist.read_text(encoding="utf-8"))
+              mod_bytes = normalize_mod(mod.read_text(encoding="utf-8"))
               record = {
                   "platform": plat,
-                  "history_sha256": hashlib.sha256(hist.read_bytes()).hexdigest(),
-                  "final_mod_sha256": hashlib.sha256(mod.read_bytes()).hexdigest(),
+                  "history_sha256": hashlib.sha256(hist_bytes).hexdigest(),
+                  "final_mod_sha256": hashlib.sha256(mod_bytes).hexdigest(),
               }
               digest_out.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
               print(json.dumps(record))
@@ -769,7 +913,7 @@ jobs:
 
       - name: Generate SHA256SUMS.txt and extract changelog notes
         env:
-          VERSION: ${{ needs.gate.outputs.version }}
+          BASE_VERSION: ${{ needs.gate.outputs.base_version }}
         run: |
           (cd dist && sha256sum ./*.whl ./*.tar.gz > ../SHA256SUMS.txt)
           python3 - <<'PY'
@@ -777,7 +921,7 @@ jobs:
           import pathlib
           import re
 
-          ver = os.environ["VERSION"]
+          ver = os.environ["BASE_VERSION"]
           text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
           pat = re.compile(
               rf"^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
@@ -786,6 +930,8 @@ jobs:
           m = pat.search(text)
           assert m is not None, f"Missing CHANGELOG section for [{ver}]"
           body = m.group(1).strip()
+          assert body, f"Empty CHANGELOG section for [{ver}]"
+          assert "Pre-Release History" not in body
           pathlib.Path("RELEASE_NOTES.md").write_text(body + "\n", encoding="utf-8")
           PY
 
