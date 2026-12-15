@@ -9,13 +9,11 @@ import struct
 import subprocess
 import sys
 import tomllib
-import types
 from typing import Any
 
 import matplotlib
 import pytest
 
-import spyres
 from spyres import cli
 from spyres.testing.compare import (
     declared_artifacts,
@@ -258,15 +256,13 @@ for cmd, expected_frag in (
     assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
 
 
-def test_parse_golden_text_requires_dev_probes_cleanly(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Missing _rust.parse_golden_text raises an actionable RuntimeError."""
-    stub = types.SimpleNamespace()
-    monkeypatch.setitem(sys.modules, "spyres._rust", stub)
-    monkeypatch.setattr(spyres, "_rust", stub, raising=False)
-    with pytest.raises(RuntimeError, match="dev-probes"):
-        golden.parse_golden_text("test1 T\n  f(1) 1.0D+00\n")
+def test_parse_golden_text_calls_rust_directly() -> None:
+    """parse_golden_text calls spyres._rust.parse_golden_text directly."""
+    records = golden.parse_golden_text("test1 T\n  f(1) 1.0D+00\n")
+    assert len(records) == 1
+    assert records[0].section == "test1 T"
+    assert records[0].label == "f(1)"
+    assert float(records[0].values[0]) == 1.0
 
 
 def test_compare_run_artifacts_and_diff_artifacts_cli(
@@ -381,6 +377,29 @@ def test_diff_restart_cli_with_synthetic_photo_and_logs(
 
     # Mutated model fails with exit code 2
     _write_sample_mod(run_mod, teff_or_val=2.0)
+    assert (
+        cli.main(
+            [
+                "diff",
+                "restart",
+                "--ref-model",
+                str(ref_mod),
+                "--run-model",
+                str(run_mod),
+                "--ref-history",
+                str(ref_hist),
+                "--run-history",
+                str(run_hist),
+                "--photo",
+                "3",
+            ]
+        )
+        == 2
+    )
+    # Mutated post-photo history fails with exit code 2
+    _write_sample_mod(run_mod, teff_or_val=1.0)
+    mut_rows = [ref_rows[3], (5, 5.5e5, 0.5, 3.84, 7.1, 1.5)]
+    _write_sample_history(run_hist, mut_rows)
     assert (
         cli.main(
             [

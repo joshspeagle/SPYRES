@@ -3,20 +3,15 @@
 
 from __future__ import annotations
 
-import importlib.metadata
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import sys
 import tomllib
-import venv
 import zipfile
 
 import pytest
-
-from spyres.data import fetch
 
 pytestmark = pytest.mark.invariant
 
@@ -50,172 +45,153 @@ _USER_INLIST = """&star_job
 _USER_RN = "#!/bin/bash\ndo_one inlist final.mod\n"
 
 
-def _resolve_or_build_wheel(dist_dir: pathlib.Path) -> pathlib.Path:
-    """Return prebuilt ``SPYRES_WHEEL_PATH`` or build one into ``dist_dir``."""
-    override = os.environ.get("SPYRES_WHEEL_PATH", "").strip()
-    if override:
-        whl = pathlib.Path(override)
-        assert whl.is_file(), f"SPYRES_WHEEL_PATH does not exist: {whl}"
-        return whl
-
-    dist_dir.mkdir(parents=True, exist_ok=True)
-    target_dir = REPO_ROOT / "target"
-    profile = "dev"
-    if (target_dir / "ci" / "lib_rust.so").is_file():
-        profile = "ci"
-    elif (target_dir / "release" / "lib_rust.so").is_file():
-        profile = "release"
-
-    env = os.environ.copy()
-    env.setdefault("CARGO_BUILD_JOBS", "4")
-    env["CARGO_TARGET_DIR"] = str(target_dir)
-
-    maturin_bin = shutil.which("maturin") or str(
-        pathlib.Path(sys.executable).with_name("maturin")
+def _resolve_data_dir() -> pathlib.Path:
+    """Resolve the SPYRES data bundle directory without importing ``spyres``."""
+    env_dir = os.environ.get("SPYRES_DATA_DIR", "").strip()
+    if env_dir:
+        return pathlib.Path(env_dir).expanduser().resolve()
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
+    cache_root = (
+        pathlib.Path(xdg).expanduser()
+        if xdg
+        else pathlib.Path.home() / ".cache"
     )
-    if pathlib.Path(maturin_bin).is_file():
-        cmd = [
-            maturin_bin,
-            "build",
-            "--profile",
-            profile,
-            "--interpreter",
-            sys.executable,
-            "--out",
-            str(dist_dir),
-        ]
-    else:
-        env["MATURIN_PEP517_ARGS"] = f"--profile={profile}"
-        cmd = [
-            sys.executable,
-            "-m",
-            "pip",
-            "wheel",
-            "--no-build-isolation",
-            "--no-deps",
-            "-w",
-            str(dist_dir),
-            str(REPO_ROOT),
-        ]
-    res = subprocess.run(
-        cmd,
-        cwd=REPO_ROOT,
-        env=env,
+    return (cache_root / "spyres" / "data").resolve()
+
+
+def _resolve_wheel_path() -> pathlib.Path:
+    """Return the prebuilt wheel at ``SPYRES_WHEEL_PATH`` or fail loudly."""
+    raw = os.environ.get("SPYRES_WHEEL_PATH", "").strip()
+    if not raw:
+        raise RuntimeError(
+            "SPYRES_WHEEL_PATH is required; build once with "
+            "'maturin build --release --out dist' and set SPYRES_WHEEL_PATH "
+            "(plus optional SPYRES_WHEEL_VENV to a pip-installed venv)."
+        )
+    whl = pathlib.Path(raw).expanduser().resolve()
+    assert whl.is_file() and whl.suffix == ".whl", (
+        f"SPYRES_WHEEL_PATH is not an existing .whl file: {whl}"
+    )
+    return whl
+
+
+def _resolve_installed_venv(
+    whl_path: pathlib.Path,
+    tmp_path: pathlib.Path,
+) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+    """Return ``(venv_dir, python_bin, spyres_bin)`` from a real pip install."""
+    raw_venv = os.environ.get("SPYRES_WHEEL_VENV", "").strip()
+    if raw_venv:
+        venv_dir = pathlib.Path(raw_venv).expanduser().resolve()
+        assert venv_dir.is_dir(), (
+            f"SPYRES_WHEEL_VENV does not exist: {venv_dir}"
+        )
+        v_py = venv_dir / "bin" / "python"
+        spyres_bin = venv_dir / "bin" / "spyres"
+        assert v_py.is_file(), f"Missing venv python: {v_py}"
+        assert spyres_bin.is_file(), f"Missing console script: {spyres_bin}"
+        return venv_dir, v_py, spyres_bin
+
+    venv_dir = (tmp_path / "wheel-venv").resolve()
+    mk_venv = subprocess.run(
+        [sys.executable, "-m", "venv", str(venv_dir)],
         capture_output=True,
         text=True,
         check=False,
     )
-    assert res.returncode == 0, res.stdout + "\n" + res.stderr
-    wheels = list(dist_dir.glob("*.whl"))
-    assert len(wheels) == 1, wheels
-    return wheels[0]
-
-
-def _install_wheel_isolated(
-    whl_path: pathlib.Path,
-    venv_dir: pathlib.Path,
-) -> tuple[pathlib.Path, pathlib.Path]:
-    """Install ``whl_path`` cleanly with only runtime deps and no checkout."""
-    venv.create(venv_dir, with_pip=False, symlinks=True)
+    assert mk_venv.returncode == 0, mk_venv.stdout + "\n" + mk_venv.stderr
     v_py = venv_dir / "bin" / "python"
-    v_sp = next((venv_dir / "lib").glob("python*/site-packages"))
-    host_sp = pathlib.Path(next(p for p in sys.path if "site-packages" in p))
+    pip_res = subprocess.run(
+        [str(v_py), "-m", "pip", "install", str(whl_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert pip_res.returncode == 0, pip_res.stdout + "\n" + pip_res.stderr
+    spyres_bin = venv_dir / "bin" / "spyres"
+    assert spyres_bin.is_file(), (
+        "pip install did not create [project.scripts] entry point: "
+        f"{spyres_bin}"
+    )
+    return venv_dir, v_py, spyres_bin
+
+
+def _verify_wheel_contents(whl_path: pathlib.Path) -> None:
+    """Assert wheel excludes all ``[dev]`` entries and keeps runtime tools."""
+    with zipfile.ZipFile(whl_path) as zf:
+        packaged = set(zf.namelist())
 
     pyproject = tomllib.loads(
         (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     )
-    visited: set[str] = set()
-    queue: list[str] = []
-    for raw_req in pyproject["project"]["dependencies"]:
-        name_part = raw_req.split(";")[0].strip()
-        if (
-            ";" in raw_req
-            and "python_version <" in raw_req
-            and sys.version_info >= (3, 14)
-        ):
-            continue
-        pkg = re.split(r"[<>=!~ \[]", name_part, maxsplit=1)[0].strip().lower()
-        queue.append(pkg.replace("_", "-"))
+    excludes = pyproject["tool"]["maturin"]["exclude"]
+    for entry in excludes:
+        raw_pat = entry["path"] if isinstance(entry, dict) else str(entry)
+        rel_pat = raw_pat.removeprefix("src/")
+        if rel_pat.endswith("/**"):
+            prefix = rel_pat[:-2]
+            assert not any(n.startswith(prefix) for n in packaged), (
+                f"excluded [dev] tree leaked into wheel: {raw_pat}"
+            )
+        else:
+            assert rel_pat not in packaged, (
+                f"excluded [dev] file leaked into wheel: {raw_pat}"
+            )
 
-    runtime_entries: set[str] = set()
-    while queue:
-        pkg = queue.pop(0)
-        if pkg in visited or pkg == "spyres":
-            continue
-        visited.add(pkg)
-        try:
-            dist = importlib.metadata.distribution(pkg)
-        except importlib.metadata.PackageNotFoundError:
-            continue
-        for rel in dist.files or ():
-            top = rel.parts[0]
-            if top not in ("..", "__pycache__") and not top.endswith(
-                ".dist-info"
-            ):
-                runtime_entries.add(top)
-        dist_path = getattr(dist, "_path", None)
-        if dist_path is not None:
-            runtime_entries.add(pathlib.Path(dist_path).name)
-        for req in dist.requires or ():
-            if ";" in req and "extra ==" in req:
-                continue
-            dep = re.split(r"[<>=!~ ;\[@]", req, maxsplit=1)[0].strip().lower()
-            dep = dep.replace("_", "-")
-            if dep and dep not in visited:
-                queue.append(dep)
+    for required_member in (
+        "spyres/testing/compare/_artifacts_cli.py",
+        "spyres/testing/compare/golden.py",
+        "spyres/testing/harness/_restart_cli.py",
+        "spyres/testing/harness/_stage_logs_runner.py",
+        "spyres/testing/harness/_trace_types.py",
+        "spyres/testing/harness/cli/trace.py",
+    ):
+        assert required_member in packaged, (
+            f"required runtime member missing from wheel: {required_member}"
+        )
 
-    for entry_name in sorted(runtime_entries):
-        src_item = host_sp / entry_name
-        dst_item = v_sp / entry_name
-        if src_item.exists() and not dst_item.exists():
-            dst_item.symlink_to(src_item)
 
-    with zipfile.ZipFile(whl_path) as zf:
-        zf.extractall(v_sp)
+def _mutate_first_history_row(hist_path: pathlib.Path) -> None:
+    """Perturb ``star_age`` (or column 2) in the first data row."""
+    lines = hist_path.read_text(encoding="utf-8").splitlines()
+    cols = lines[5].split()
+    col_idx = cols.index("star_age") if "star_age" in cols else 1
+    row0 = lines[6].split()
+    val = float(row0[col_idx])
+    new_val = val * 1.05 if val != 0.0 else 1.0
+    row0[col_idx] = f"{new_val:.16e}"
+    lines[6] = " ".join(f"{tok:>24s}" for tok in row0)
+    hist_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    spyres_bin = venv_dir / "bin" / "spyres"
-    spyres_bin.write_text(
-        f"#!{v_py}\nimport sys\nfrom spyres.cli import main\n"
-        "sys.exit(main())\n",
-        encoding="utf-8",
-    )
-    spyres_bin.chmod(0o755)
-    return v_py, spyres_bin
+
+def _mutate_mod_scalar(mod_path: pathlib.Path) -> None:
+    """Perturb ``Teff`` or ``star_age`` in a MESA ``.mod`` file."""
+    lines = mod_path.read_text(encoding="utf-8").splitlines()
+    mutated = False
+    for idx, line in enumerate(lines):
+        if line.strip().startswith(("Teff", "teff", "star_age")):
+            key, val = line.split(None, 1)
+            old_val = float(val.replace("D", "E"))
+            new_val = old_val * 1.05 if old_val != 0.0 else 1.0
+            lines[idx] = f"{key} {new_val:.16E}".replace("E", "D")
+            mutated = True
+            break
+    assert mutated, f"no mutable scalar found in {mod_path}"
+    mod_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def test_built_wheel_runs_user_mesa_directory_without_dev_extra(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Exercise trace, diff, restart, and plot in an isolated wheel venv."""
-    whl = _resolve_or_build_wheel(tmp_path / "dist")
+    """Exercise trace, diff, restart, and plot in a pip-installed wheel."""
+    whl_path = _resolve_wheel_path()
+    _verify_wheel_contents(whl_path)
 
-    with zipfile.ZipFile(whl) as zf:
-        packaged = set(zf.namelist())
-    for forbidden_prefix in (
-        "spyres/bench/",
-        "spyres/testing/dashboard/",
-        "spyres/testing/inventory/",
-        "spyres/testing/probes/",
-        "spyres/testing/harness/case_manifest.py",
-        "spyres/testing/harness/_verdict_types.py",
-        "spyres/testing/harness/cli/harness.py",
-        "spyres/testing/harness/cli/common.py",
-        "spyres/testing/harness/cli/merge.py",
-    ):
-        assert not any(
-            name.startswith(forbidden_prefix) for name in packaged
-        ), f"dev artifact leaked into built wheel: {forbidden_prefix}"
-    for required_member in (
-        "spyres/testing/harness/_stage_logs_runner.py",
-        "spyres/testing/harness/_trace_types.py",
-        "spyres/testing/harness/_restart_cli.py",
-        "spyres/testing/harness/cli/trace.py",
-        "spyres/testing/compare/_artifacts_cli.py",
-    ):
-        assert required_member in packaged
-
-    venv_dir = tmp_path / "venv"
-    v_py, spyres_bin = _install_wheel_isolated(whl, venv_dir)
+    venv_dir, v_py, spyres_bin = _resolve_installed_venv(whl_path, tmp_path)
+    data_dir = _resolve_data_dir()
+    assert data_dir.is_dir(), (
+        f"Missing SPYRES_DATA_DIR ({data_dir}); run 'spyres data fetch' first."
+    )
 
     work = tmp_path / "work"
     work.mkdir()
@@ -224,7 +200,7 @@ def test_built_wheel_runs_user_mesa_directory_without_dev_extra(
     clean_env = {
         "PATH": f"{venv_dir / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}",
         "HOME": str(work / "home"),
-        "SPYRES_DATA_DIR": str(fetch.resolve_data_dir()),
+        "SPYRES_DATA_DIR": str(data_dir),
         "SPYRES_RATES_CACHE": str(work / "rates_cache"),
         "JAX_PLATFORMS": "cpu",
         "OMP_NUM_THREADS": "4",
@@ -248,24 +224,46 @@ def test_built_wheel_runs_user_mesa_directory_without_dev_extra(
         [
             str(v_py),
             "-c",
-            "import spyres, spyres.star, spyres.binary, spyres.astero; "
-            "print(spyres.__file__)",
+            "import spyres, spyres._rust, spyres.star, spyres.binary, "
+            "spyres.astero; "
+            "from spyres.testing.compare import golden; "
+            "assert len(golden.parse_golden_text('t T\\n  f(1) 1.0D+00\\n'))"
+            " == 1; "
+            "print(spyres.__file__); print(spyres._rust.__file__)",
         ]
     )
     assert imp.returncode == 0, imp.stderr
-    assert str(venv_dir) in imp.stdout
+    for line in imp.stdout.strip().splitlines():
+        assert str(venv_dir) in str(pathlib.Path(line.strip()).resolve()), line
 
-    dev_imp = run_cmd([str(v_py), "-c", "import spyres.testing.dashboard"])
-    assert dev_imp.returncode != 0
+    # Confirm [test] and [dev] extras are absent from the installed wheel venv.
+    for absent_mod in (
+        "pytest",
+        "spyres.bench",
+        "spyres.testing.dashboard",
+        "spyres.testing.inventory",
+        "spyres.testing.probes",
+        "spyres.testing.harness.case_manifest",
+        "spyres.testing.harness.cli.harness",
+    ):
+        abs_res = run_cmd([str(v_py), "-c", f"import {absent_mod}"])
+        assert abs_res.returncode != 0, (
+            f"unexpected module present in clean wheel venv: {absent_mod}"
+        )
+
+    ver_res = run_cmd([str(spyres_bin), "--version"])
+    assert ver_res.returncode == 0, ver_res.stderr
 
     for bad_cmd in (
         [str(spyres_bin), "dashboard", "check"],
         [str(spyres_bin), "harness", "run"],
+        [str(spyres_bin), "trace", "bisect", "star/ns_h", "--work-dir", "."],
+        [str(spyres_bin), "diff", "history", "--batch-dir", "."],
     ):
         bad_res = run_cmd(bad_cmd)
-        assert bad_res.returncode != 0
-        assert "Traceback" not in bad_res.stderr
-        assert "[dev]" in bad_res.stderr
+        assert bad_res.returncode != 0, bad_cmd
+        assert "Traceback" not in bad_res.stderr, bad_res.stderr
+        assert "[dev]" in bad_res.stderr, bad_res.stderr
 
     for dname in ("user_ref_case", "user_run_case"):
         cdir = work / dname
@@ -376,6 +374,55 @@ def test_built_wheel_runs_user_mesa_directory_without_dev_extra(
         == 0
     )
 
+    # Negative restart tests: mutated .mod or post-photo history -> exit 2.
+    restart_mut_mod = work / "restart_mut_mod"
+    shutil.copytree(restart_out, restart_mut_mod)
+    _mutate_mod_scalar(restart_mut_mod / "final.mod")
+    assert (
+        run_cmd(
+            [
+                str(spyres_bin),
+                "diff",
+                "restart",
+                "--ref-model",
+                str(ref_out / "final.mod"),
+                "--run-model",
+                str(restart_mut_mod / "final.mod"),
+                "--ref-history",
+                str(ref_out / "LOGS" / "history.data"),
+                "--run-history",
+                str(restart_out / "LOGS" / "history.data"),
+                "--photo",
+                str(photo_pick),
+            ]
+        ).returncode
+        == 2
+    )
+
+    restart_mut_hist = work / "restart_mut_hist"
+    shutil.copytree(restart_out, restart_mut_hist)
+    _mutate_first_history_row(restart_mut_hist / "LOGS" / "history.data")
+    assert (
+        run_cmd(
+            [
+                str(spyres_bin),
+                "diff",
+                "restart",
+                "--ref-model",
+                str(ref_out / "final.mod"),
+                "--run-model",
+                str(restart_out / "final.mod"),
+                "--ref-history",
+                str(ref_out / "LOGS" / "history.data"),
+                "--run-history",
+                str(restart_mut_hist / "LOGS" / "history.data"),
+                "--photo",
+                str(photo_pick),
+            ]
+        ).returncode
+        == 2
+    )
+
     plot_png = work / "user_track.png"
     rp = run_cmd(
         [
@@ -455,13 +502,7 @@ def test_built_wheel_runs_user_mesa_directory_without_dev_extra(
 
     mut_dir = work / "mut_out"
     shutil.copytree(run_out, mut_dir)
-    hist_lines = (mut_dir / "LOGS" / "history.data").read_text().splitlines()
-    row0 = hist_lines[6].split()
-    row0[1] = f"{float(row0[1]) * 1.05:.16e}"
-    hist_lines[6] = " ".join(f"{tok:>24s}" for tok in row0)
-    (mut_dir / "LOGS" / "history.data").write_text(
-        "\n".join(hist_lines) + "\n", encoding="utf-8"
-    )
+    _mutate_first_history_row(mut_dir / "LOGS" / "history.data")
     assert (
         run_cmd(
             [
@@ -477,16 +518,7 @@ def test_built_wheel_runs_user_mesa_directory_without_dev_extra(
         == 2
     )
 
-    mod_lines = (mut_dir / "final.mod").read_text().splitlines()
-    for idx, ln in enumerate(mod_lines):
-        if ln.strip().startswith(("Teff", "star_age")):
-            k, v = ln.split(None, 1)
-            new_v = float(v.replace("D", "E")) * 1.05
-            mod_lines[idx] = f"{k} {new_v:.16E}".replace("E", "D")
-            break
-    (mut_dir / "final.mod").write_text(
-        "\n".join(mod_lines) + "\n", encoding="utf-8"
-    )
+    _mutate_mod_scalar(mut_dir / "final.mod")
     assert (
         run_cmd(
             [

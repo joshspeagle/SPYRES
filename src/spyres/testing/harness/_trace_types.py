@@ -67,10 +67,11 @@ def counters_from_report(rep: Mapping[str, Any]) -> tuple[StageCounters, ...]:
     """Read the per-stage counters of a ``star`` trace report.
 
     Args:
-        rep: Report dictionary containing a ``stages`` sequence.
+        rep: Report of ``trace_star_case`` (``stages[*]``).
 
     Returns:
-        One :class:`StageCounters` entry per stage that ran its evolve loop.
+        One entry per stage that ran its evolve loop (a stage stopped in
+        its setup reports no counters and is skipped).
     """
     out = []
     for st in rep.get("stages", ()):
@@ -92,7 +93,11 @@ def counters_from_report(rep: Mapping[str, Any]) -> tuple[StageCounters, ...]:
 def counters_to_report(
     counters: Sequence[StageCounters],
 ) -> list[dict[str, Any]]:
-    """Return ``counters`` serialized as trace report ``stages`` entries."""
+    """Return ``counters`` as the ``stages`` entries of a trace report.
+
+    The trace worker writes them to its result file, which the harness
+    reads back with ``counters_from_report({"stages": ...})``.
+    """
     return [
         {
             "inlist_name": c.inlist,
@@ -113,7 +118,10 @@ class TraceRunOutcome:
         suite: Suite name (``"star"``, ``"binary"``, or ``"astero"``).
         case: Case directory name.
         status: Execution status (``"ok"``, ``"error"``, ``"timeout"``,
-            ``"oom_killed"``, ``"diverged"``, or ``"step_overrun"``).
+            ``"oom_killed"``, ``"diverged"`` for a case stopped by
+            ``--early-stop-on-divergence``, ``#554``, or
+            ``"step_overrun"`` for a case stopped by the step cap,
+            ``#640``).
         termination_code: Observed termination code (or empty string on crash).
         steps: Total evolutionary steps completed before exit.
         retries: Total step retries recorded.
@@ -122,23 +130,44 @@ class TraceRunOutcome:
         history_path: Path to the emitted ``history.data`` or
             ``binary_history.data`` file if present on disk, else ``None``.
         error_message: Diagnostic error string when ``status != "ok"``.
-        controls_ignored: True when diagnostic bypass continued past
-            unsupported controls.
-        n_controls_ignored: Number of unsupported controls/sections ignored.
-        strict_rejection: Strict error message before a diagnostic rerun.
-        iters: Cumulative Newton solver iterations across logged rows.
-        mean_iters: Mean Newton solver iterations per logged row.
-        track_history_paths: Per-track ``astero`` search histories ordered by
-            track number.
-        stage_steps: Model number at the end of each completed ``star`` stage.
-        stages_total: Total number of ``do_one`` stages in ``rn``.
-        stage_reached: 1-based stage index reached, or ``None``.
-        star1_final_model_number: Final model number of star 1 in binary runs.
-        star1_retries: Retry count of star 1 in binary runs.
-        stage_counters: Per-stage counters for ``star`` runs.
-        stdout_text: Captured worker standard output, or ``None``.
-        numerics_mode: Arithmetic mode (``"strict"`` or ``"fast"``).
-        rates_cache_state: Rate-table cache state summary string.
+        controls_ignored: True when the run used the ``#147`` opt-out and
+            continued past unsupported controls. Such a run is diagnostic
+            only and can never produce a ``pass`` verdict.
+        n_controls_ignored: Number of unsupported controls and sections the
+            strict run named before stopping (``0`` when unknown).
+        strict_rejection: Message of the strict run that stopped on
+            unsupported controls, when this outcome is its diagnostic rerun.
+        iters: Cumulative Newton solver iterations across logged final-stage
+            steps, or ``None`` when ``num_iters`` is unavailable.
+        mean_iters: Mean Newton solver iterations per logged final-stage step,
+            or ``None`` when ``num_iters`` is unavailable.
+        track_history_paths: Per-track ``astero`` search histories
+            (``sample_NNNN_history.data``) ordered by track number, the last
+            one possibly cut short when the run did not finish (``#430``).
+        stage_steps: Model number at the end of each ``star`` stage the run
+            completed (empty when not reported), compared with MESA's stage
+            by stage (``#554``).
+        stages_total: Number of ``do_one`` stages the ``rn`` script runs under
+            the harness (``0`` when not a multi-stage ``star`` run).
+        stage_reached: 1-based stage the run ended in, or ``None`` when the
+            run does not establish it (``stages_total > 1`` only).
+        star1_final_model_number: Final model number of star 1 of a binary
+            run, when the run report provides it.
+        star1_retries: Retry count of star 1 of a binary run, when the run
+            report provides it.
+        stage_counters: Run counters at the end of each ``star`` stage the
+            run completed, for comparison with MESA's ``testhub.yml``
+            counters (:mod:`spyres.testing.harness.testhub_counters`).
+        stdout_text: The worker's standard output, compared with a declared
+            artifact ``stdout_reference`` (``#925``); ``None`` when the run
+            did not capture it.
+        numerics_mode: Arithmetic mode used for the run (``"strict"`` or
+            ``"fast"``). Only ``"strict"`` runs can qualify as ``pass``.
+        rates_cache_state: The rate-table cache state the judged run
+            started from in its scoped ``SPYRES_RATES_CACHE`` directory
+            (``#1656``): ``"warm"`` or ``"warm after pre-warm, N created"``
+            (with ``"; M created at runtime"`` when evolution added tables), or
+            ``"cold"`` (with ``"; M created at runtime"``); empty when unknown.
     """
 
     suite: str
@@ -169,12 +198,20 @@ class TraceRunOutcome:
 
     @property
     def final_stage_reached(self) -> bool:
-        """Return whether the history reflects the final stage."""
+        """Return whether the history is that of the final stage.
+
+        A multi-stage run that ended earlier, or that does not establish the
+        stage it ended in, holds the partial history of another stage, which
+        must not be scored against the reference of the final stage.
+        """
         return self.stages_total <= 1 or self.stage_reached == self.stages_total
 
 
 def is_unsupported_controls_rejection(message: str) -> bool:
     """Return whether ``message`` is a strict ``#147`` control rejection.
+
+    Only rejections that the opt-out can continue past qualify. Unknown or
+    misspelled controls and sections fail with or without the opt-out.
 
     Args:
         message: Error text of a failed run.
@@ -198,7 +235,8 @@ def count_unsupported_controls(message: str) -> int:
         message: Error text of a strict ``#147`` control rejection.
 
     Returns:
-        Number of unsupported controls plus unsupported namelist sections.
+        Number of unsupported controls plus unsupported namelist sections in
+        the stage inlist that stopped the run (later stages are not scanned).
     """
     total = 0
     m_ctrl = _UNSUPPORTED_COUNT_RE.search(message)
