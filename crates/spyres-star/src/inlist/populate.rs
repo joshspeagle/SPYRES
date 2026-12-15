@@ -1378,8 +1378,8 @@ impl InlistBundle {
         }
         if let Some(s) = ctrl.try_get_str("controls", "atm_option")? {
             // `select case` is case-sensitive and ignores only trailing
-            // blanks (`star/private/atm_support.f90:72-104`).
-            c.atm_option = match s.trim_end() {
+            // ASCII spaces (`star/private/atm_support.f90:72-104`).
+            c.atm_option = match s.trim_end_matches(' ') {
                 "T_tau" => AtmOption::TTau,
                 "table" => AtmOption::Table,
                 "irradiated_grey" => AtmOption::IrradiatedGrey,
@@ -1401,7 +1401,7 @@ impl InlistBundle {
             // Stored as given; `get_table_id` matches it only when
             // `atm_option == 'table'` (`star/private/atm_support.f90:185-191,
             // 692-733`).
-            c.atm_table = String::from(s.trim_end());
+            c.atm_table = String::from(s.trim_end_matches(' '));
         }
         // Upstream (`star/private/atm_support.f90:604-634`) checks
         // `atm_off_table_option` only during evaluation when `atm_option ==
@@ -1410,7 +1410,7 @@ impl InlistBundle {
         // time (while `get_table` also keeps the evaluation check for
         // programmatic callers).
         if let Some(s) = ctrl.try_get_str("controls", "atm_off_table_option")? {
-            c.atm_off_table_option = match s.trim_end() {
+            c.atm_off_table_option = match s.trim_end_matches(' ') {
                 "T_tau" => String::from("T_tau"),
                 "" => String::new(),
                 other => {
@@ -1422,7 +1422,7 @@ impl InlistBundle {
         }
         if let Some(s) = ctrl.try_get_str("controls", "atm_t_tau_relation")? {
             // `star/private/atm_support.f90:411-422`.
-            c.atm_t_tau_relation = match s.trim_end() {
+            c.atm_t_tau_relation = match s.trim_end_matches(' ') {
                 "Eddington" => AtmTTauRelation::Eddington,
                 "solar_Hopf" => AtmTTauRelation::SolarHopf,
                 "Krishna_Swamy" => AtmTTauRelation::KrishnaSwamy,
@@ -1436,7 +1436,7 @@ impl InlistBundle {
         }
         if let Some(s) = ctrl.try_get_str("controls", "atm_t_tau_opacity")? {
             // `star/private/atm_support.f90:278-338`.
-            c.atm_t_tau_opacity = match s.trim_end() {
+            c.atm_t_tau_opacity = match s.trim_end_matches(' ') {
                 "fixed" => AtmTTauOpacity::Fixed,
                 "iterated" => AtmTTauOpacity::Iterated,
                 "varying" => AtmTTauOpacity::Varying,
@@ -1878,3 +1878,7 @@ pub(crate) fn atm_table_id(name: &str) -> Option<i32> {
     // `get_table_id` (`star/private/atm_support.f90:692-733`): exact match.
     spyres_atm::get_table_id(name).ok()
 }
+
+#[cfg(test)]
+#[path = "../unit_tests/inline/inlist_populate.rs"]
+mod tests;

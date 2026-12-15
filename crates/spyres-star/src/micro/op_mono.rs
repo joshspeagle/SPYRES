@@ -345,15 +345,24 @@ pub fn fraction_of_op_mono(
 /// applies alone; this is always so for `'mombarg'` at `k < 2`.
 ///
 /// # Errors
-/// [`StarError::InvalidInput`] when the fraction is positive: `'hu'` is not
-/// ported, and a `'mombarg'` cell `k >= 2` must go through
-/// [`get_kap_op_mono`].
+/// [`StarError::InvalidInput`] when the fraction is `NaN` (`#169`, `#924`,
+/// where upstream reads unset `lnkap_op` in the blend) or positive (`'hu'` is
+/// not ported, and a `'mombarg'` cell `k >= 2` must go through
+/// [`get_kap_op_mono`]).
 pub fn check_get_kap_op_mono(
     c: &OpMonoControls,
     k: usize,
     log_t: f64,
 ) -> Result<(), StarError> {
     let beta = op_mono_beta_for_cell(c, k, log_t)?.val;
+    if beta.is_nan() {
+        return Err(StarError::InvalidInput(format!(
+            "get_kap at cell {k}, logT = {log_t}: OP mono blend fraction \
+             is NaN; upstream skips beta > 0, fails beta == 0, and reads \
+             unset lnkap_op in the blend (star/private/kap_support.f90:317, \
+             506-518, #169, #924)"
+        )));
+    }
     if beta > 0.0 {
         let method = c.method()?;
         let call = match method {
@@ -430,7 +439,10 @@ pub enum OpMonoKap {
 /// `use_simple_es_for_kap` return (`star/private/kap_support.f90:309-466`).
 ///
 /// # Errors
-/// - [`StarError::InvalidInput`] for out-of-order controls, for `'hu'`
+/// - [`StarError::InvalidInput`] for out-of-order controls, when blend
+///   fraction $\beta$ is `NaN` (`#169`, `#924`, where upstream skips
+///   $\beta > 0$ and $\beta = 0$ and reads unset `lnkap_op` in the blend,
+///   `star/private/kap_support.f90:317, 506-518`), for `'hu'`
 ///   (not ported), and wherever upstream reads values it never set
 ///   (`#169`): `kap_op` when $\log T \le 3.5$ or $\ge 8$ with
 ///   $\beta > 0$ (`:414`, `#904`), and `kap_op` after
@@ -448,7 +460,15 @@ pub fn get_kap_op_mono(
     let k = cell.k;
     let log_t = cell.log_t;
     let beta = op_mono_beta_for_cell(c, k, log_t)?;
-    if beta.val.is_nan() || beta.val <= 0.0 {
+    if beta.val.is_nan() {
+        return Err(StarError::InvalidInput(format!(
+            "get_kap at cell {k}, logT = {log_t}: OP mono blend fraction \
+             is NaN; upstream skips beta > 0, fails beta == 0, and reads \
+             unset lnkap_op in the blend (star/private/kap_support.f90:317, \
+             506-518, #169, #924)"
+        )));
+    }
+    if beta.val <= 0.0 {
         return Ok(OpMonoKap::Standard);
     }
     match c.method()? {
