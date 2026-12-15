@@ -15,19 +15,22 @@
 //!   `binary_search`, index permutation `qsort_index`, and quadratic
 //!   interpolation/extrema solvers (`find0`, `find0_quadratic`,
 //!   `find_max_quadratic`).
-//! - [`quadrature`]: Ridders Neville-tableau numerical differentiation
-//!   (`dfridr`) and adaptive Simpson 3/8 quadrature (`integrate`).
-//! - [`brent`]: Brent (1973) derivative-free root-finding (`brent_safe_zero`)
-//!   and univariate local/global minimization (`brent_local_min`,
-//!   `brent_global_min`).
+//! - [`quadrature`]: Re-exports Ridders Neville-tableau numerical
+//!   differentiation (`dfridr`) and adaptive Simpson 3/8 quadrature
+//!   (`integrate`, `integrator`, `simp38`) from [`num_lib_port`].
+//! - [`brent`]: Brent (1973) derivative-free root-finding (`brent_safe_zero`,
+//!   `eval_brent_safe_zero`).
+//! - [`mod_brent`]: Univariate local/global minimization (`brent_local_min`,
+//!   `brent_global_min`, `eval_local_min`, `eval_global_min`).
 //! - [`root`]: Safeguarded Newton-Raphson + secant/bisection root-finding
 //!   (`safe_root_with_brackets`, `safe_root_with_guess`) and implicit dual
 //!   differentiation (`safe_root_dual`).
 //! - [`mod_simplex`]: Nelder-Mead (`1965`) downhill simplex optimization
 //!   (`do_simplex`) and [`mod_random`], the `r8_uniform_01` uniform PRNG.
-//! - [`rk`], [`dop853`](mod@dop853), and `rk_tableau`: Explicit Runge-Kutta
-//!   integrators (`rk2`, `rk4`, `dopri5`, `dop853`) with Shampine 4th-order
-//!   dense output (`dense_eval`).
+//! - [`rk`], [`dop853`](mod@dop853), and `rk_tableau`: Adaptive explicit
+//!   Runge-Kutta integrators (`dopri5`, `dop853`) with Shampine 4th-order
+//!   dense output (`dense_eval`); single-step `rk2` and `rk4` are in
+//!   [`num_lib_port`].
 //! - [`rosenbrock`] and `rosenbrock_coeffs`: L-stable Rosenbrock-Wanner stiff
 //!   ODE integrators across all 7 MESA stage families (`Ros2`, `Rose2`,
 //!   `Ros3p`, `Ros3pl`, `Rodas3`, `Rodas4`, `Rodasp`).
@@ -84,12 +87,12 @@ pub mod solout_root;
 mod unit_tests;
 
 pub use accurate_sum::{neumaier_sum_qp, AccurateReal};
-pub use brent::{
-    brent_global_min, brent_local_min, brent_safe_zero, eval_brent_safe_zero,
-    glomin, local_min,
-};
+pub use brent::{brent_safe_zero, eval_brent_safe_zero};
 pub use dop853::dop853;
 pub use mod_bobyqa::{bobyqa_port, do_bobyqa, DoBobyqaResult};
+pub use mod_brent::{
+    brent_global_min, brent_local_min, eval_global_min, eval_local_min,
+};
 pub use mod_random::{get_seed, get_seed_for_random, r8_uniform_01};
 pub use mod_simplex::{
     do_simplex, nm_simplex_entry, simplex_info_str, SimplexOp, SimplexResult,
@@ -102,9 +105,11 @@ pub use newton::{
 pub use newuoa::{
     newuoa, newuoa_with_workspace, newuoa_workspace_len, NewuoaResult,
 };
-pub use num_lib_port::{i4_uniform, perm_uniform};
-pub use quadrature::{dfridr, integrate};
-pub use rk::{dopri5, rk2, rk4, DopriResult};
+pub use num_lib_port::{
+    dfridr, i4_uniform, integrate, integrator, linear_interp, perm_uniform,
+    rk2, rk4, simp38,
+};
+pub use rk::{dopri5, DopriResult};
 pub use root::{
     look_for_brackets, safe_root_dual, safe_root_with_brackets,
     safe_root_with_guess, safe_root_without_brackets,
@@ -116,7 +121,7 @@ pub use rosenbrock::{
 pub use rosenbrock_coeffs::RosenbrockVariant;
 pub use search::{
     binary_search, binary_search_1based, find0, find_max_quadratic,
-    linear_interp, neumaier_sum, qsort_index, two_sum,
+    neumaier_sum, qsort_index, two_sum,
 };
 
 use std::fmt;
