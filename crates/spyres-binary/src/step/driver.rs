@@ -453,29 +453,13 @@ impl BinarySystem {
                 };
                 loop {
                     if redo_idx > 0 {
-                        // `binary/private/binary_evolve.f90:596, 616-617`:
-                        // `binary_set_current_to_old` restores
-                        // `mtransfer_rate_old` and `change_factor_old` when
-                        // `num_tries == 0`. Only `check_implicit_rlo`
-                        // increments `num_tries` (`binary_mdot.f90:76`) and
-                        // it is not called in explicit mode
-                        // (`binary_evolve.f90:407-415`), so an explicit redo
-                        // starts again from the old values.
-                        self.restore_snapshot(
-                            post_mesh_snap.as_ref().unwrap_or(&pre_step_snap),
-                        )?;
-                        // `binary/private/run_binary_support.f90:602`,
-                        // `binary/private/binary_evolve.f90:576, 638-640`.
-                        extras.set_binary_xtra(&self.xtra_old);
-                        self.apply_retry_holds(&retry_holds);
-                        self.apply_latched_report_flags(&latched_reports);
+                        // `run_binary_support.f90:409-410`.
                         self.donor.dt = dt_try;
                         if let BinaryCompanion::Star(ref mut s2) =
                             self.companion
                         {
                             s2.dt = dt_try;
                         }
-                        // `run_binary_support.f90:409-410`.
                         let _ = self.set_donor_star(None)?;
                         self.set_star_timesteps();
                         dt_try = self.donor.dt;
@@ -496,7 +480,14 @@ impl BinarySystem {
                     } else {
                         None
                     };
-                    match self.run_single_trial(
+                    let (
+                        mut decision,
+                        dt_used,
+                        ts_ctrl,
+                        donor_conv,
+                        acc_conv,
+                        star_redo_req,
+                    ) = match self.run_single_trial(
                         explicit_trial_mdot,
                         dt_try,
                         attempt_first_try,
@@ -552,7 +543,7 @@ impl BinarySystem {
                                 }
                                 d
                             };
-                            let mut decision = if check_model
+                            let decision = if check_model
                                 == TrialDecision::KeepGoing
                             {
                                 let (star_dec, star_dt, star_lim) = match self
@@ -576,171 +567,35 @@ impl BinarySystem {
                             } else {
                                 check_model
                             };
-
-                            let extras_decision = match extras.check_model(self)
-                            {
-                                BinaryExtrasAction::KeepGoing => {
-                                    TrialDecision::KeepGoing
-                                }
-                                BinaryExtrasAction::Redo => TrialDecision::Redo,
-                                BinaryExtrasAction::Retry => {
-                                    TrialDecision::Retry
-                                }
-                                BinaryExtrasAction::Terminate(r) => {
-                                    TrialDecision::Terminate(r)
-                                }
-                                BinaryExtrasAction::Error(msg) => {
-                                    self.restore_snapshot(&pre_step_snap)?;
-                                    return Err(StarError::ConvergenceFailure(
-                                        msg,
-                                    ));
-                                }
-                            };
-                            decision =
-                                combine_worst_result(decision, extras_decision);
-
-                            // `run_binary_support.f90:540-544`: the binary
-                            // timestep runs first, on `keep_going` or `redo`,
-                            // because `star_pick_next_timestep` needs it.
-                            if matches!(
+                            (
                                 decision,
-                                TrialDecision::KeepGoing | TrialDecision::Redo
-                            ) {
-                                match self.pick_binary_timestep(&ts_ctrl) {
-                                    Ok(d) => {
-                                        decision =
-                                            combine_worst_result(decision, d);
-                                    }
-                                    Err(e) => {
-                                        self.restore_snapshot(&pre_step_snap)?;
-                                        return Err(e);
-                                    }
-                                }
-                            }
-                            let mut dmdot_hard = false;
-                            if decision == TrialDecision::KeepGoing {
-                                // `run_binary_support.f90:546-558`.
-                                stale_s_star = self.star_loop_last_star();
-                                match self.pick_star_next_timesteps(
-                                    &donor_conv,
-                                    acc_conv.as_ref(),
-                                    outer_retry,
-                                ) {
-                                    Ok(StarTimestepsResult::KeepGoing) => {}
-                                    Ok(StarTimestepsResult::Retry {
-                                        is_dmdot_hard,
-                                    }) => {
-                                        if is_dmdot_hard {
-                                            dmdot_hard = true;
-                                            self.counters
-                                                .num_hard_limit_retries += 1;
-                                        }
-                                        decision = TrialDecision::Retry;
-                                    }
-                                    Err(e) => {
-                                        self.restore_snapshot(&pre_step_snap)?;
-                                        return Err(e);
-                                    }
-                                }
-                            }
-
-                            // `run_binary_support.f90:584`, reached only when the result is
-                            // not `keep_going` (`:559-561` exits the step loop first).
-                            if decision != TrialDecision::KeepGoing {
-                                self.generations = self.donor.generations;
-                            }
-                            match decision {
-                                TrialDecision::KeepGoing => {
-                                    let out = self.finish_accepted_step(
-                                        pre_step_snap.mtransfer_rate,
-                                        extras,
-                                    )?;
-                                    if self.last_termination_reason.is_some() {
-                                        // `binary/private/run_binary_support.f90:731-748`,
-                                        // `star/job/run_star_support.f90:781`:
-                                        // termination in `extras_binary_finish_step` or
-                                        // `CE_binary_finish_step` runs
-                                        // `terminate_normal_evolve_loop` ->
-                                        // `star_pick_next_timestep`.
-                                        self.finalize_terminated_star_steps(
-                                            Some(&donor_conv),
-                                            acc_conv.as_ref(),
-                                            outer_retry,
-                                        );
-                                    }
-                                    return Ok(out);
-                                }
-                                TrialDecision::Terminate(reason) => {
-                                    self.finalize_terminated_star_steps(
-                                        Some(&donor_conv),
-                                        acc_conv.as_ref(),
-                                        outer_retry,
-                                    );
-                                    self.last_termination_reason = Some(reason);
-                                    return self.finish_accepted_step(
-                                        pre_step_snap.mtransfer_rate,
-                                        extras,
-                                    );
-                                }
-                                TrialDecision::Redo => {
-                                    if let Err(e) = self
-                                        .advance_redo_counters_and_check_limit(
-                                            &mut redo_cnts,
-                                            false,
-                                            target_model,
-                                        )
-                                    {
-                                        self.restore_snapshot(&pre_step_snap)?;
-                                        return Err(e);
-                                    }
-                                    if let Some((dt_new, _)) = star_redo_req {
-                                        if !(dt_new.is_finite() && dt_new > 0.0)
-                                        {
-                                            self.restore_snapshot(
-                                                &pre_step_snap,
-                                            )?;
-                                            return Err(
-                                                StarError::Terminated {
-                                                    model_number: target_model,
-                                                    reason: String::from(
-                                                        "dt_is_zero",
-                                                    ),
-                                                },
-                                            );
-                                        }
-                                        dt_try = dt_new;
-                                    }
-                                    first_try = false;
-                                    redo_idx += 1;
-                                }
-                                TrialDecision::Retry => {
-                                    let prev_outer = outer_retry;
-                                    let next_dt = self.prepare_outer_retry(
-                                        dt_used,
-                                        None,
-                                        retry_factor_base,
-                                        dt_floor,
-                                        &mut outer_retry,
-                                        &mut first_try,
-                                        &mut retry_holds,
-                                        star_target_mods,
-                                        target_model,
-                                        &pre_step_snap,
-                                        None,
-                                    )?;
-                                    if tracing {
-                                        emit_hard_limit_retry_trace(
-                                            target_model,
-                                            prev_outer,
-                                            dt_used,
-                                            next_dt,
-                                            dmdot_hard,
-                                        );
-                                    }
-                                    dt_try = next_dt;
-                                    break;
-                                }
-                            }
+                                dt_used,
+                                ts_ctrl,
+                                Some(donor_conv),
+                                acc_conv,
+                                star_redo_req,
+                            )
+                        }
+                        Ok(SingleTrialOutcome::StarPart2Redo {
+                            dt_used,
+                            ts_ctrl,
+                            donor_conv,
+                            acc_conv,
+                            ..
+                        }) => {
+                            // `run_binary_support.f90:510-544`: on `redo` from
+                            // `part2`, skip `binary_evolve_step`,
+                            // `binary_check_model`, and `star_check_model`,
+                            // while still running `extras_binary_check_model`
+                            // and `binary_pick_next_timestep`.
+                            (
+                                TrialDecision::Redo,
+                                dt_used,
+                                ts_ctrl,
+                                donor_conv.map(|b| *b),
+                                acc_conv.map(|b| *b),
+                                None,
+                            )
                         }
                         Ok(SingleTrialOutcome::TerminateEarly {
                             reason,
@@ -843,6 +698,174 @@ impl BinarySystem {
                             self.restore_snapshot(&pre_step_snap)?;
                             return Err(e);
                         }
+                    };
+
+                    let extras_decision = match extras.check_model(self) {
+                        BinaryExtrasAction::KeepGoing => {
+                            TrialDecision::KeepGoing
+                        }
+                        BinaryExtrasAction::Redo => TrialDecision::Redo,
+                        BinaryExtrasAction::Retry => TrialDecision::Retry,
+                        BinaryExtrasAction::Terminate(r) => {
+                            TrialDecision::Terminate(r)
+                        }
+                        BinaryExtrasAction::Error(msg) => {
+                            self.restore_snapshot(&pre_step_snap)?;
+                            return Err(StarError::ConvergenceFailure(msg));
+                        }
+                    };
+                    decision = combine_worst_result(decision, extras_decision);
+
+                    // `run_binary_support.f90:540-544`: the binary timestep
+                    // runs first, on `keep_going` or `redo`, because
+                    // `star_pick_next_timestep` needs it.
+                    if matches!(
+                        decision,
+                        TrialDecision::KeepGoing | TrialDecision::Redo
+                    ) {
+                        match self.pick_binary_timestep(&ts_ctrl) {
+                            Ok(d) => {
+                                decision = combine_worst_result(decision, d);
+                            }
+                            Err(e) => {
+                                self.restore_snapshot(&pre_step_snap)?;
+                                return Err(e);
+                            }
+                        }
+                    }
+                    let mut dmdot_hard = false;
+                    if decision == TrialDecision::KeepGoing {
+                        if let Some(ref d_conv) = donor_conv {
+                            // `run_binary_support.f90:546-558`.
+                            stale_s_star = self.star_loop_last_star();
+                            match self.pick_star_next_timesteps(
+                                d_conv,
+                                acc_conv.as_ref(),
+                                outer_retry,
+                            ) {
+                                Ok(StarTimestepsResult::KeepGoing) => {}
+                                Ok(StarTimestepsResult::Retry {
+                                    is_dmdot_hard,
+                                }) => {
+                                    if is_dmdot_hard {
+                                        dmdot_hard = true;
+                                        self.counters.num_hard_limit_retries +=
+                                            1;
+                                    }
+                                    decision = TrialDecision::Retry;
+                                }
+                                Err(e) => {
+                                    self.restore_snapshot(&pre_step_snap)?;
+                                    return Err(e);
+                                }
+                            }
+                        }
+                    }
+
+                    // `run_binary_support.f90:584`, reached only when the
+                    // result is not `keep_going` (`:559-561` exits first).
+                    if decision != TrialDecision::KeepGoing {
+                        self.generations = self.donor.generations;
+                    }
+                    match decision {
+                        TrialDecision::KeepGoing => {
+                            let out = self.finish_accepted_step(
+                                pre_step_snap.mtransfer_rate,
+                                extras,
+                            )?;
+                            if self.last_termination_reason.is_some() {
+                                // `binary/private/run_binary_support.f90:731-748`,
+                                // `star/job/run_star_support.f90:781`:
+                                // termination in `extras_binary_finish_step`
+                                // or `CE_binary_finish_step` runs
+                                // `terminate_normal_evolve_loop` ->
+                                // `star_pick_next_timestep`.
+                                self.finalize_terminated_star_steps(
+                                    donor_conv.as_ref(),
+                                    acc_conv.as_ref(),
+                                    outer_retry,
+                                );
+                            }
+                            return Ok(out);
+                        }
+                        TrialDecision::Terminate(reason) => {
+                            self.finalize_terminated_star_steps(
+                                donor_conv.as_ref(),
+                                acc_conv.as_ref(),
+                                outer_retry,
+                            );
+                            self.last_termination_reason = Some(reason);
+                            return self.finish_accepted_step(
+                                pre_step_snap.mtransfer_rate,
+                                extras,
+                            );
+                        }
+                        TrialDecision::Redo => {
+                            if let Err(e) = self
+                                .advance_redo_counters_and_check_limit(
+                                    &mut redo_cnts,
+                                    false,
+                                    target_model,
+                                )
+                            {
+                                self.restore_snapshot(&pre_step_snap)?;
+                                return Err(e);
+                            }
+                            if let Some((dt_new, _)) = star_redo_req {
+                                if !(dt_new.is_finite() && dt_new > 0.0) {
+                                    self.restore_snapshot(&pre_step_snap)?;
+                                    return Err(StarError::Terminated {
+                                        model_number: target_model,
+                                        reason: String::from("dt_is_zero"),
+                                    });
+                                }
+                                dt_try = dt_new;
+                            }
+                            first_try = false;
+                            // `run_binary_support.f90:585-603`,
+                            // `binary_evolve.f90:572-625`: `num_tries == 0`,
+                            // so `binary_set_current_to_old` restores
+                            // `mtransfer_rate` and `change_factor` from the
+                            // step snapshot.
+                            let redo_end = self.capture_redo_rotation_end();
+                            self.restore_snapshot(
+                                post_mesh_snap
+                                    .as_ref()
+                                    .unwrap_or(&pre_step_snap),
+                            )?;
+                            extras.set_binary_xtra(&self.xtra_old);
+                            self.apply_redo_rotation(&redo_end, false)?;
+                            self.apply_retry_holds(&retry_holds);
+                            self.apply_latched_report_flags(&latched_reports);
+                            redo_idx += 1;
+                        }
+                        TrialDecision::Retry => {
+                            let prev_outer = outer_retry;
+                            let next_dt = self.prepare_outer_retry(
+                                dt_used,
+                                None,
+                                retry_factor_base,
+                                dt_floor,
+                                &mut outer_retry,
+                                &mut first_try,
+                                &mut retry_holds,
+                                star_target_mods,
+                                target_model,
+                                &pre_step_snap,
+                                None,
+                            )?;
+                            if tracing {
+                                emit_hard_limit_retry_trace(
+                                    target_model,
+                                    prev_outer,
+                                    dt_used,
+                                    next_dt,
+                                    dmdot_hard,
+                                );
+                            }
+                            dt_try = next_dt;
+                            break;
+                        }
                     }
                 }
                 continue;
@@ -864,10 +887,13 @@ impl BinarySystem {
             // `binary_mdot.f90:76, 205`: `num_tries` increments on each call to
             // `check_implicit_rlo` and triggers `retry` only when
             // `num_tries > max_tries_to_achieve`, so convergence is evaluated
-            // through try `max_tries + 1`.
-            let mut try_idx = 1_usize;
+            // through try `max_tries + 1`. `part2` `struct_burn_mix_redo` skips
+            // `check_implicit_rlo` and therefore re-enters `step_loop` without
+            // advancing `rlo_num_tries`.
+            let mut rlo_num_tries = 0_usize;
+            let mut loop_pass = 0_usize;
             loop {
-                if try_idx > 1 {
+                if loop_pass > 0 {
                     // `run_binary_support.f90:409`: `set_donor_star` runs at
                     // the top of every try (handling `keep_donor_fixed`,
                     // `"roche_lobe"`, `mtransfer_rate > 0`, and `"contact"` in
@@ -899,11 +925,11 @@ impl BinarySystem {
                 // `run_binary_support.f90:444`: read skip flag after `:421-424`
                 // without exempting star-check redos (`#850` items 2 & 3).
                 let skip_acc_part1 = self.point_mass_i == 0
-                    && try_idx > 1
+                    && rlo_num_tries > 0
                     && last_star_trials[2 - self.donor_i].is_some()
                     && self.star_was_in_implicit_wind_limit(stale_s_star);
                 self.counters.num_implicit_trials += 1;
-                let attempt_first_try = first_try && try_idx == 1;
+                let attempt_first_try = first_try && loop_pass == 0;
                 let gen_snaps = if attempt_first_try {
                     Some(StepGenSnaps {
                         pre_mesh: pre_mesh_snap.as_mut(),
@@ -913,146 +939,41 @@ impl BinarySystem {
                 } else {
                     None
                 };
-                let (dt_used, ts_ctrl, donor_conv, acc_conv, new_saved_acc) =
-                    match self.run_single_trial(
-                        trial_mdot,
-                        dt_try,
-                        attempt_first_try,
-                        try_idx > 1,
-                        stale_s_star,
-                        skip_acc_part1,
-                        extras,
-                        &last_star_trials,
-                        gen_snaps,
-                    ) {
-                        Ok(SingleTrialOutcome::Completed {
-                            dt_used,
-                            ts_ctrl,
-                            donor_conv,
-                            acc_conv,
-                            saved_acc,
-                        }) => {
-                            if try_idx > 1 && dt_used < 0.999_999 * dt_try {
-                                self.counters.num_dt_cuts += 1;
-                                let cut_dt = match check_cut_dt(dt_used, dt_try)
-                                {
-                                    Ok(d) => d,
-                                    Err(e) => {
-                                        self.restore_snapshot(&pre_step_snap)?;
-                                        return Err(e);
-                                    }
-                                };
-                                dt_try = self.prepare_outer_retry(
-                                    dt_try,
-                                    Some(cut_dt),
-                                    retry_factor_base,
-                                    dt_floor,
-                                    &mut outer_retry,
-                                    &mut first_try,
-                                    &mut retry_holds,
-                                    star_target_mods,
-                                    target_model,
-                                    &pre_step_snap,
-                                    None,
-                                )?;
-                                break;
-                            }
-                            (dt_used, ts_ctrl, donor_conv, acc_conv, saved_acc)
-                        }
-                        Ok(SingleTrialOutcome::TerminateEarly {
-                            reason,
-                            donor_conv,
-                            acc_conv,
-                        }) => {
-                            // `run_binary_support.f90:584, 654, 731-748`,
-                            // `star/job/run_star_support.f90:781`.
-                            self.generations = self.donor.generations;
-                            self.last_termination_reason = Some(reason);
-                            let out = self.finish_accepted_step(
-                                pre_step_snap.mtransfer_rate,
-                                extras,
-                            )?;
-                            self.finalize_terminated_star_steps(
-                                donor_conv.as_deref(),
-                                acc_conv.as_deref(),
-                                outer_retry,
-                            );
-                            return Ok(out);
-                        }
-                        Ok(SingleTrialOutcome::StarSolverRetry {
-                            dt_used,
-                            cause,
-                        }) => {
-                            if tracing {
-                                emit_implicit_trial_trace(
-                                    target_model,
-                                    outer_retry,
-                                    try_idx,
-                                    trial_mdot,
-                                    Some(dt_used),
-                                    None,
-                                    "star_retry",
-                                    cause
-                                        .as_deref()
-                                        .map(ToString::to_string)
-                                        .as_deref(),
-                                );
-                            }
-                            dt_try = self.prepare_outer_retry(
-                                dt_used,
-                                None,
-                                retry_factor_base,
-                                dt_floor,
-                                &mut outer_retry,
-                                &mut first_try,
-                                &mut retry_holds,
-                                star_target_mods,
-                                target_model,
-                                &pre_step_snap,
-                                cause.map(|b| *b),
-                            )?;
-                            break;
-                        }
-                        Ok(SingleTrialOutcome::RetryStep(dt_used)) => {
+                let (
+                    mut decision,
+                    dt_used,
+                    ts_ctrl,
+                    donor_conv,
+                    acc_conv,
+                    star_redo_req,
+                ) = match self.run_single_trial(
+                    trial_mdot,
+                    dt_try,
+                    attempt_first_try,
+                    rlo_num_tries > 0,
+                    stale_s_star,
+                    skip_acc_part1,
+                    extras,
+                    &last_star_trials,
+                    gen_snaps,
+                ) {
+                    Ok(SingleTrialOutcome::Completed {
+                        dt_used,
+                        ts_ctrl,
+                        donor_conv,
+                        acc_conv,
+                        saved_acc,
+                    }) => {
+                        if loop_pass > 0 && dt_used < 0.999_999 * dt_try {
                             self.counters.num_dt_cuts += 1;
-                            let prev_outer = outer_retry;
-                            let next_dt = self.prepare_outer_retry(
-                                dt_used,
-                                None,
-                                retry_factor_base,
-                                dt_floor,
-                                &mut outer_retry,
-                                &mut first_try,
-                                &mut retry_holds,
-                                star_target_mods,
-                                target_model,
-                                &pre_step_snap,
-                                None,
-                            )?;
-                            if tracing {
-                                emit_dt_cut_trace(
-                                    target_model,
-                                    prev_outer,
-                                    try_idx,
-                                    dt_try,
-                                    next_dt,
-                                );
-                            }
-                            dt_try = next_dt;
-                            break;
-                        }
-                        Ok(SingleTrialOutcome::CutDt(dt_cut)) => {
-                            self.counters.num_dt_cuts += 1;
-                            self.have_to_reduce_timestep_due_to_j = false;
-                            let prev_outer = outer_retry;
-                            let cut_dt = match check_cut_dt(dt_cut, dt_try) {
+                            let cut_dt = match check_cut_dt(dt_used, dt_try) {
                                 Ok(d) => d,
                                 Err(e) => {
                                     self.restore_snapshot(&pre_step_snap)?;
                                     return Err(e);
                                 }
                             };
-                            let next_dt = self.prepare_outer_retry(
+                            dt_try = self.prepare_outer_retry(
                                 dt_try,
                                 Some(cut_dt),
                                 retry_factor_base,
@@ -1065,195 +986,365 @@ impl BinarySystem {
                                 &pre_step_snap,
                                 None,
                             )?;
-                            if tracing {
-                                emit_dt_cut_trace(
-                                    target_model,
-                                    prev_outer,
-                                    try_idx,
-                                    dt_try,
-                                    next_dt,
-                                );
-                            }
-                            dt_try = next_dt;
                             break;
                         }
-                        Err(e) => {
-                            if tracing {
-                                emit_implicit_trial_trace(
-                                    target_model,
-                                    outer_retry,
-                                    try_idx,
-                                    trial_mdot,
-                                    None,
-                                    None,
-                                    "error",
-                                    Some(&e.to_string()),
-                                );
+                        if let Some(saved) = saved_acc {
+                            last_star_trials[2 - self.donor_i] = Some(saved);
+                        }
+                        if loop_pass == 0 && dt_used != dt_try {
+                            dt_try = dt_used;
+                        }
+                        rlo_num_tries += 1;
+
+                        let (m_d, m_a) =
+                            (self.donor.mstar, self.accretor_mass_g());
+                        let mut m_exp = 0.0;
+                        let mut hook_decision: Option<TrialDecision> = None;
+                        let act = if self.controls.use_other_check_implicit_rlo
+                        {
+                            // `binary/private/binary_evolve.f90:413-417, 448`: the
+                            // hook's `new_mdot` becomes `b% mtransfer_rate` whatever
+                            // the result.
+                            let (res, new_mdot) =
+                                extras.other_check_implicit_rlo(self)?;
+                            match res {
+                                BinaryExtrasAction::KeepGoing => {
+                                    ImplicitStepAction::Converged(new_mdot)
+                                }
+                                BinaryExtrasAction::Redo => {
+                                    ImplicitStepAction::TryNextMdot(new_mdot)
+                                }
+                                BinaryExtrasAction::Retry => {
+                                    self.mtransfer_rate = new_mdot;
+                                    ImplicitStepAction::ExceededMaxTries
+                                }
+                                BinaryExtrasAction::Terminate(r) => {
+                                    self.mtransfer_rate = new_mdot;
+                                    hook_decision =
+                                        Some(TrialDecision::Terminate(r));
+                                    ImplicitStepAction::ExceededMaxTries
+                                }
+                                BinaryExtrasAction::Error(msg) => {
+                                    self.restore_snapshot(&pre_step_snap)?;
+                                    return Err(StarError::ConvergenceFailure(
+                                        msg,
+                                    ));
+                                }
                             }
-                            if !is_binary_trial_retriable(&e) {
+                        } else if let Some(objective) =
+                            self.implicit_objective(extras)?
+                        {
+                            if let ImplicitObjective::Explicit(v) = objective {
+                                m_exp = v;
+                            }
+                            solver.change_factor = self.change_factor;
+                            solver.set_implicit_functions(
+                                self.implicit_function_lo_hi,
+                            );
+                            let act = solver.evaluate_trial_with_context(
+                                &self.controls.mdot_scheme,
+                                objective,
+                                rlo_num_tries,
+                                max_tries,
+                                trial_mdot,
+                                self.rl_relative_gap[0],
+                                self.rl_relative_gap[1],
+                                m_a / m_d,
+                                RloIterReportContext {
+                                    model_number: self.model_number,
+                                    donor_i: self.donor_i,
+                                    rl_gaps_by_star: self
+                                        .rl_relative_gap_by_star(),
+                                    point_mass_i: self.point_mass_i,
+                                },
+                            )?;
+                            self.change_factor = solver.change_factor;
+                            self.implicit_function_lo_hi =
+                                solver.implicit_functions();
+                            act
+                        } else {
+                            // A failed hook returns `retry`
+                            // (`binary/private/binary_mdot.f90:91-95, 150-168`).
+                            ImplicitStepAction::ExceededMaxTries
+                        };
+                        let outcome_name = match &act {
+                            ImplicitStepAction::Converged(_) => "converged",
+                            ImplicitStepAction::Detached => "detached",
+                            ImplicitStepAction::TryNextMdot(_) => {
+                                "try_next_mdot"
+                            }
+                            ImplicitStepAction::ExceededMaxTries => {
+                                "exceeded_max_tries"
+                            }
+                        };
+                        if tracing {
+                            emit_implicit_trial_trace(
+                                target_model,
+                                outer_retry,
+                                rlo_num_tries,
+                                trial_mdot,
+                                Some(dt_used),
+                                Some(m_exp),
+                                outcome_name,
+                                None,
+                            );
+                        }
+
+                        let mut decision = match act {
+                            _ if hook_decision.is_some() => hook_decision
+                                .take()
+                                .unwrap_or(TrialDecision::Retry),
+                            ImplicitStepAction::Converged(m_conv) => {
+                                self.mtransfer_rate = m_conv;
+                                self.donor_started_implicit_wind = false;
+                                TrialDecision::KeepGoing
+                            }
+                            ImplicitStepAction::Detached => {
+                                self.mtransfer_rate = 0.0;
+                                self.donor_started_implicit_wind = false;
+                                TrialDecision::KeepGoing
+                            }
+                            ImplicitStepAction::TryNextMdot(next_m) => {
+                                self.mtransfer_rate = next_m;
+                                TrialDecision::Redo
+                            }
+                            ImplicitStepAction::ExceededMaxTries => {
+                                TrialDecision::Retry
+                            }
+                        };
+                        self.donor_started_implicit_wind |=
+                            self.donor.aux.step_hist.was_in_implicit_wind_limit;
+                        self.adjust_irradiation()?;
+
+                        if let Some(reason) =
+                            self.eval_binary_overflow_termination()
+                        {
+                            decision = combine_worst_result(
+                                decision,
+                                TrialDecision::Terminate(reason),
+                            );
+                        }
+                        if self.begin_ce_at_max_implicit_abs_mdot() {
+                            decision = TrialDecision::KeepGoing;
+                        }
+                        let mut star_redo_req: Option<(f64, usize)> = None;
+                        if decision == TrialDecision::KeepGoing {
+                            let (star_dec, star_dt, star_lim) = match self
+                                .eval_star_stopping_limits(
+                                    star_was_first_model,
+                                    &mut stale_s_star,
+                                    &mut latched_reports,
+                                ) {
+                                Ok(v) => v,
+                                Err(e) => {
+                                    self.restore_snapshot(&pre_step_snap)?;
+                                    return Err(e);
+                                }
+                            };
+                            if let (Some(dt_new), Some(lim)) =
+                                (star_dt, star_lim)
+                            {
+                                star_redo_req = Some((dt_new, lim));
+                            }
+                            decision = combine_worst_result(decision, star_dec);
+                        }
+                        (
+                            decision,
+                            dt_used,
+                            ts_ctrl,
+                            Some(donor_conv),
+                            acc_conv,
+                            star_redo_req,
+                        )
+                    }
+                    Ok(SingleTrialOutcome::StarPart2Redo {
+                        dt_used,
+                        ts_ctrl,
+                        donor_conv,
+                        acc_conv,
+                        saved_acc,
+                    }) => {
+                        if let Some(saved) = saved_acc {
+                            last_star_trials[2 - self.donor_i] = Some(saved);
+                        }
+                        if tracing {
+                            emit_implicit_trial_trace(
+                                target_model,
+                                outer_retry,
+                                loop_pass + 1,
+                                trial_mdot,
+                                Some(dt_used),
+                                None,
+                                "part2_redo",
+                                None,
+                            );
+                        }
+                        // `run_binary_support.f90:510-544`: on `redo` from
+                        // `part2`, skip `binary_evolve_step`,
+                        // `binary_check_model` (leaving `rlo_num_tries`
+                        // unchanged), and `star_check_model`, while still
+                        // running `extras_binary_check_model` and
+                        // `binary_pick_next_timestep`.
+                        (
+                            TrialDecision::Redo,
+                            dt_used,
+                            ts_ctrl,
+                            donor_conv.map(|b| *b),
+                            acc_conv.map(|b| *b),
+                            None,
+                        )
+                    }
+                    Ok(SingleTrialOutcome::TerminateEarly {
+                        reason,
+                        donor_conv,
+                        acc_conv,
+                    }) => {
+                        // `run_binary_support.f90:584, 654, 731-748`,
+                        // `star/job/run_star_support.f90:781`.
+                        self.generations = self.donor.generations;
+                        self.last_termination_reason = Some(reason);
+                        let out = self.finish_accepted_step(
+                            pre_step_snap.mtransfer_rate,
+                            extras,
+                        )?;
+                        self.finalize_terminated_star_steps(
+                            donor_conv.as_deref(),
+                            acc_conv.as_deref(),
+                            outer_retry,
+                        );
+                        return Ok(out);
+                    }
+                    Ok(SingleTrialOutcome::StarSolverRetry {
+                        dt_used,
+                        cause,
+                    }) => {
+                        if tracing {
+                            emit_implicit_trial_trace(
+                                target_model,
+                                outer_retry,
+                                loop_pass + 1,
+                                trial_mdot,
+                                Some(dt_used),
+                                None,
+                                "star_retry",
+                                cause
+                                    .as_deref()
+                                    .map(ToString::to_string)
+                                    .as_deref(),
+                            );
+                        }
+                        dt_try = self.prepare_outer_retry(
+                            dt_used,
+                            None,
+                            retry_factor_base,
+                            dt_floor,
+                            &mut outer_retry,
+                            &mut first_try,
+                            &mut retry_holds,
+                            star_target_mods,
+                            target_model,
+                            &pre_step_snap,
+                            cause.map(|b| *b),
+                        )?;
+                        break;
+                    }
+                    Ok(SingleTrialOutcome::RetryStep(dt_used)) => {
+                        self.counters.num_dt_cuts += 1;
+                        let prev_outer = outer_retry;
+                        let next_dt = self.prepare_outer_retry(
+                            dt_used,
+                            None,
+                            retry_factor_base,
+                            dt_floor,
+                            &mut outer_retry,
+                            &mut first_try,
+                            &mut retry_holds,
+                            star_target_mods,
+                            target_model,
+                            &pre_step_snap,
+                            None,
+                        )?;
+                        if tracing {
+                            emit_dt_cut_trace(
+                                target_model,
+                                prev_outer,
+                                loop_pass + 1,
+                                dt_try,
+                                next_dt,
+                            );
+                        }
+                        dt_try = next_dt;
+                        break;
+                    }
+                    Ok(SingleTrialOutcome::CutDt(dt_cut)) => {
+                        self.counters.num_dt_cuts += 1;
+                        self.have_to_reduce_timestep_due_to_j = false;
+                        let prev_outer = outer_retry;
+                        let cut_dt = match check_cut_dt(dt_cut, dt_try) {
+                            Ok(d) => d,
+                            Err(e) => {
                                 self.restore_snapshot(&pre_step_snap)?;
                                 return Err(e);
                             }
-                            dt_try = self.prepare_outer_retry(
-                                dt_try,
-                                None,
-                                retry_factor_base,
-                                dt_floor,
-                                &mut outer_retry,
-                                &mut first_try,
-                                &mut retry_holds,
-                                star_target_mods,
+                        };
+                        let next_dt = self.prepare_outer_retry(
+                            dt_try,
+                            Some(cut_dt),
+                            retry_factor_base,
+                            dt_floor,
+                            &mut outer_retry,
+                            &mut first_try,
+                            &mut retry_holds,
+                            star_target_mods,
+                            target_model,
+                            &pre_step_snap,
+                            None,
+                        )?;
+                        if tracing {
+                            emit_dt_cut_trace(
                                 target_model,
-                                &pre_step_snap,
-                                Some(e),
-                            )?;
-                            break;
+                                prev_outer,
+                                loop_pass + 1,
+                                dt_try,
+                                next_dt,
+                            );
                         }
-                    };
-                if let Some(saved) = new_saved_acc {
-                    last_star_trials[2 - self.donor_i] = Some(saved);
-                }
-                if try_idx == 1 && dt_used != dt_try {
-                    dt_try = dt_used;
-                }
-
-                let (m_d, m_a) = (self.donor.mstar, self.accretor_mass_g());
-                let mut m_exp = 0.0;
-                let mut hook_decision: Option<TrialDecision> = None;
-                let act = if self.controls.use_other_check_implicit_rlo {
-                    // `binary/private/binary_evolve.f90:413-417, 448`: the
-                    // hook's `new_mdot` becomes `b% mtransfer_rate` whatever
-                    // the result.
-                    let (res, new_mdot) =
-                        extras.other_check_implicit_rlo(self)?;
-                    match res {
-                        BinaryExtrasAction::KeepGoing => {
-                            ImplicitStepAction::Converged(new_mdot)
+                        dt_try = next_dt;
+                        break;
+                    }
+                    Err(e) => {
+                        if tracing {
+                            emit_implicit_trial_trace(
+                                target_model,
+                                outer_retry,
+                                loop_pass + 1,
+                                trial_mdot,
+                                None,
+                                None,
+                                "error",
+                                Some(&e.to_string()),
+                            );
                         }
-                        BinaryExtrasAction::Redo => {
-                            ImplicitStepAction::TryNextMdot(new_mdot)
-                        }
-                        BinaryExtrasAction::Retry => {
-                            self.mtransfer_rate = new_mdot;
-                            ImplicitStepAction::ExceededMaxTries
-                        }
-                        BinaryExtrasAction::Terminate(r) => {
-                            self.mtransfer_rate = new_mdot;
-                            hook_decision = Some(TrialDecision::Terminate(r));
-                            ImplicitStepAction::ExceededMaxTries
-                        }
-                        BinaryExtrasAction::Error(msg) => {
-                            self.restore_snapshot(&pre_step_snap)?;
-                            return Err(StarError::ConvergenceFailure(msg));
-                        }
-                    }
-                } else if let Some(objective) =
-                    self.implicit_objective(extras)?
-                {
-                    if let ImplicitObjective::Explicit(v) = objective {
-                        m_exp = v;
-                    }
-                    solver.change_factor = self.change_factor;
-                    solver.set_implicit_functions(self.implicit_function_lo_hi);
-                    let act = solver.evaluate_trial_with_context(
-                        &self.controls.mdot_scheme,
-                        objective,
-                        try_idx,
-                        max_tries,
-                        trial_mdot,
-                        self.rl_relative_gap[0],
-                        self.rl_relative_gap[1],
-                        m_a / m_d,
-                        RloIterReportContext {
-                            model_number: self.model_number,
-                            donor_i: self.donor_i,
-                            rl_gaps_by_star: self.rl_relative_gap_by_star(),
-                            point_mass_i: self.point_mass_i,
-                        },
-                    )?;
-                    self.change_factor = solver.change_factor;
-                    self.implicit_function_lo_hi = solver.implicit_functions();
-                    act
-                } else {
-                    // A failed hook returns `retry`
-                    // (`binary/private/binary_mdot.f90:91-95, 150-168`).
-                    ImplicitStepAction::ExceededMaxTries
-                };
-                let outcome_name = match &act {
-                    ImplicitStepAction::Converged(_) => "converged",
-                    ImplicitStepAction::Detached => "detached",
-                    ImplicitStepAction::TryNextMdot(_) => "try_next_mdot",
-                    ImplicitStepAction::ExceededMaxTries => {
-                        "exceeded_max_tries"
-                    }
-                };
-                if tracing {
-                    emit_implicit_trial_trace(
-                        target_model,
-                        outer_retry,
-                        try_idx,
-                        trial_mdot,
-                        Some(dt_used),
-                        Some(m_exp),
-                        outcome_name,
-                        None,
-                    );
-                }
-
-                let mut decision = match act {
-                    _ if hook_decision.is_some() => {
-                        hook_decision.take().unwrap_or(TrialDecision::Retry)
-                    }
-                    ImplicitStepAction::Converged(m_conv) => {
-                        self.mtransfer_rate = m_conv;
-                        self.donor_started_implicit_wind = false;
-                        TrialDecision::KeepGoing
-                    }
-                    ImplicitStepAction::Detached => {
-                        self.mtransfer_rate = 0.0;
-                        self.donor_started_implicit_wind = false;
-                        TrialDecision::KeepGoing
-                    }
-                    ImplicitStepAction::TryNextMdot(next_m) => {
-                        self.mtransfer_rate = next_m;
-                        TrialDecision::Redo
-                    }
-                    ImplicitStepAction::ExceededMaxTries => {
-                        TrialDecision::Retry
-                    }
-                };
-                self.donor_started_implicit_wind |=
-                    self.donor.aux.step_hist.was_in_implicit_wind_limit;
-                self.adjust_irradiation()?;
-
-                if let Some(reason) = self.eval_binary_overflow_termination() {
-                    decision = combine_worst_result(
-                        decision,
-                        TrialDecision::Terminate(reason),
-                    );
-                }
-                if self.begin_ce_at_max_implicit_abs_mdot() {
-                    decision = TrialDecision::KeepGoing;
-                }
-                let mut star_redo_req: Option<(f64, usize)> = None;
-                if decision == TrialDecision::KeepGoing {
-                    let (star_dec, star_dt, star_lim) = match self
-                        .eval_star_stopping_limits(
-                            star_was_first_model,
-                            &mut stale_s_star,
-                            &mut latched_reports,
-                        ) {
-                        Ok(v) => v,
-                        Err(e) => {
+                        if !is_binary_trial_retriable(&e) {
                             self.restore_snapshot(&pre_step_snap)?;
                             return Err(e);
                         }
-                    };
-                    if let (Some(dt_new), Some(lim)) = (star_dt, star_lim) {
-                        star_redo_req = Some((dt_new, lim));
+                        dt_try = self.prepare_outer_retry(
+                            dt_try,
+                            None,
+                            retry_factor_base,
+                            dt_floor,
+                            &mut outer_retry,
+                            &mut first_try,
+                            &mut retry_holds,
+                            star_target_mods,
+                            target_model,
+                            &pre_step_snap,
+                            Some(e),
+                        )?;
+                        break;
                     }
-                    decision = combine_worst_result(decision, star_dec);
-                }
+                };
 
                 // `run_binary_support.f90:537-538`: `extras_binary_check_model`
                 // runs on every trial inside `step_loop`.
@@ -1288,24 +1379,28 @@ impl BinarySystem {
                 }
                 let mut dmdot_hard = false;
                 if decision == TrialDecision::KeepGoing {
-                    // `run_binary_support.f90:546-558`.
-                    stale_s_star = self.star_loop_last_star();
-                    match self.pick_star_next_timesteps(
-                        &donor_conv,
-                        acc_conv.as_ref(),
-                        outer_retry,
-                    ) {
-                        Ok(StarTimestepsResult::KeepGoing) => {}
-                        Ok(StarTimestepsResult::Retry { is_dmdot_hard }) => {
-                            if is_dmdot_hard {
-                                dmdot_hard = true;
-                                self.counters.num_hard_limit_retries += 1;
+                    if let Some(ref d_conv) = donor_conv {
+                        // `run_binary_support.f90:546-558`.
+                        stale_s_star = self.star_loop_last_star();
+                        match self.pick_star_next_timesteps(
+                            d_conv,
+                            acc_conv.as_ref(),
+                            outer_retry,
+                        ) {
+                            Ok(StarTimestepsResult::KeepGoing) => {}
+                            Ok(StarTimestepsResult::Retry {
+                                is_dmdot_hard,
+                            }) => {
+                                if is_dmdot_hard {
+                                    dmdot_hard = true;
+                                    self.counters.num_hard_limit_retries += 1;
+                                }
+                                decision = TrialDecision::Retry;
                             }
-                            decision = TrialDecision::Retry;
-                        }
-                        Err(e) => {
-                            self.restore_snapshot(&pre_step_snap)?;
-                            return Err(e);
+                            Err(e) => {
+                                self.restore_snapshot(&pre_step_snap)?;
+                                return Err(e);
+                            }
                         }
                     }
                 }
@@ -1329,7 +1424,7 @@ impl BinarySystem {
                             // `terminate_normal_evolve_loop` ->
                             // `star_pick_next_timestep`.
                             self.finalize_terminated_star_steps(
-                                Some(&donor_conv),
+                                donor_conv.as_ref(),
                                 acc_conv.as_ref(),
                                 outer_retry,
                             );
@@ -1341,7 +1436,7 @@ impl BinarySystem {
                             self.mtransfer_rate = 0.0;
                         }
                         self.finalize_terminated_star_steps(
-                            Some(&donor_conv),
+                            donor_conv.as_ref(),
                             acc_conv.as_ref(),
                             outer_retry,
                         );
@@ -1356,6 +1451,7 @@ impl BinarySystem {
                         // through stale `s` without exempting star-check redos
                         // (`#842`, `#850` item 3).
                         let will_skip_acc = self.point_mass_i == 0
+                            && rlo_num_tries > 0
                             && last_star_trials[2 - self.donor_i].is_some()
                             && self
                                 .star_was_in_implicit_wind_limit(stale_s_star);
@@ -1382,9 +1478,9 @@ impl BinarySystem {
                         first_try = false;
                         // `run_binary_support.f90:585-603`,
                         // `binary_evolve.f90:572-625`: restore step-start
-                        // state except `change_factor`, `mtransfer_rate`
-                        // (`num_tries > 0`), `was_in_implicit_wind_limit`, and
-                        // latched report flags (`#1048`); `set_donor_star`
+                        // state except `change_factor` and `mtransfer_rate`
+                        // when `num_tries > 0`, `was_in_implicit_wind_limit`,
+                        // and latched report flags (`#1048`); `set_donor_star`
                         // runs at the top of the next try (`#839`).
                         let live_cf = self.change_factor;
                         let live_mtransfer = self.mtransfer_rate;
@@ -1411,11 +1507,13 @@ impl BinarySystem {
                             }
                         }
                         self.apply_latched_report_flags(&latched_reports);
-                        self.change_factor = live_cf;
-                        self.mtransfer_rate = live_mtransfer;
-                        trial_mdot = live_mtransfer;
+                        if rlo_num_tries > 0 {
+                            self.change_factor = live_cf;
+                            self.mtransfer_rate = live_mtransfer;
+                        }
+                        trial_mdot = self.mtransfer_rate;
                         prev_redo_skipped_acc = will_skip_acc;
-                        try_idx += 1;
+                        loop_pass += 1;
                     }
                     TrialDecision::Retry => {
                         let prev_outer = outer_retry;

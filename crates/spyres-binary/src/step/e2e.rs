@@ -685,12 +685,16 @@ pub fn run_binary_test_suite_photo_restart_with_extras(
     }
 
     let (mut bin, finish_old) =
-        BinarySystem::from_mesa_binary_photo(&loaded, (s1, s2), bctrl)?;
+        BinarySystem::from_mesa_binary_photo_with_extras(
+            &loaded,
+            (s1, s2),
+            bctrl,
+            extras,
+        )?;
     let photo_model_number = bin.model_number;
     let star1_photo_model_number = bin.star_ref(1).map(|s| s.model_number);
     let star2_photo_model_number = bin.star_ref(2).map(|s| s.model_number);
     bin.xtra_old = loaded.old_xtra.clone();
-    extras.set_binary_xtra(&loaded.cur_xtra);
     let target_final_model = match final_model.map(str::trim) {
         Some("") | None => Some("final.mod"),
         Some("skip") => None,
@@ -1222,5 +1226,5 @@ fn binary_photo_now(
 ) -> Result<crate::system::photo_mesa::MesaBinaryPhoto, StarError> {
     let hist = lw.map_or_default(|w| w.photo_history().clone());
     let cur = bin.binary_step_values(extras.binary_xtra())?;
-    bin.mesa_binary_photo(&cur, finish_old, &hist)
+    bin.mesa_binary_photo_with_extras(&cur, finish_old, &hist, extras)
 }

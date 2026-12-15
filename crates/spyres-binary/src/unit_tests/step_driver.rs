@@ -603,3 +603,367 @@ fn test_1731_two_star_part2_does_not_short_circuit_pass2_on_pass1_retry() {
     assert_eq!(acc.run_counters.total_num_solver_calls_converged, 1);
     assert_eq!(acc.aux.step_hist.total_steps_finished, 1);
 }
+
+#[test]
+fn test_1788_struct_burn_mix_redo_explicit_and_implicit_step_loop() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    use spyres_star::inlist::runner::ExtrasDirective;
+    use spyres_star::state::aux_hooks::{
+        OtherAfterStructBurnMix, OtherAfterStructBurnMixHandle,
+        OtherBeforeStructBurnMix, OtherBeforeStructBurnMixHandle,
+    };
+
+    struct RedoOnceBefore(Arc<AtomicUsize>);
+    impl OtherBeforeStructBurnMix for RedoOnceBefore {
+        fn call(
+            &self,
+            _model: &mut spyres_star::StarModel,
+            _dt: f64,
+        ) -> Result<ExtrasDirective, StarError> {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok(ExtrasDirective::Redo)
+            } else {
+                Ok(ExtrasDirective::KeepGoing)
+            }
+        }
+    }
+
+    struct RedoOnceAfter(Arc<AtomicUsize>);
+    impl OtherAfterStructBurnMix for RedoOnceAfter {
+        fn call(
+            &self,
+            _model: &mut spyres_star::StarModel,
+            _dt: f64,
+        ) -> Result<ExtrasDirective, StarError> {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok(ExtrasDirective::Redo)
+            } else {
+                Ok(ExtrasDirective::KeepGoing)
+            }
+        }
+    }
+
+    struct ExplicitLoopProbe {
+        other_rlo_calls: usize,
+        seen: Vec<(usize, f64, bool, f64, bool)>,
+    }
+    impl BinaryExtras for ExplicitLoopProbe {
+        fn other_rlo_mdot(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> Result<f64, StarError> {
+            self.other_rlo_calls += 1;
+            Ok(0.0)
+        }
+
+        fn check_model(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.seen.push((
+                bin.model_number,
+                bin.donor.controls.varcontrol_target,
+                bin.ignore_hard_limits_this_step,
+                bin.max_timestep_sec,
+                bin.donor.aux.struct_burn_mix_redo,
+            ));
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    // Explicit mode: `other_before_struct_burn_mix` returns `Redo` on try 1.
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let vc0 = sys.donor.controls.varcontrol_target;
+    let dt_why_before: usize =
+        sys.donor.aux.step_hist.dt_why_count.iter().sum();
+    let before_calls = Arc::new(AtomicUsize::new(0));
+    sys.controls.use_other_rlo_mdot = true;
+    sys.donor.controls.use_other_before_struct_burn_mix = true;
+    sys.donor.aux.other_before_struct_burn_mix =
+        Some(OtherBeforeStructBurnMixHandle::new(RedoOnceBefore(
+            Arc::clone(&before_calls),
+        )));
+    let mut exp_probe = ExplicitLoopProbe {
+        other_rlo_calls: 0,
+        seen: Vec::new(),
+    };
+    let _ = sys
+        .try_step_with_extras(SECYER, &mut exp_probe)
+        .expect("explicit step succeeds after struct_burn_mix_redo");
+    assert_eq!(before_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(exp_probe.other_rlo_calls, 1);
+    assert_eq!(exp_probe.seen.len(), 2);
+    // Try 1 (`Redo`): `binary_evolve_step` skipped (`model_number == 0`),
+    // `binary_check_model` skipped (`other_rlo_calls == 0`), `check_model`
+    // and `binary_pick_next_timestep` still ran.
+    assert_eq!(exp_probe.seen[0], (0, vc0, true, 1.0e99, false));
+    // Try 2: `binary_pick_next_timestep` reset `ignore_hard_limits_this_step`
+    // and updated `varcontrol_target`, while `binary_prepare_to_redo` restored
+    // `max_timestep_sec = 1.0e99`.
+    assert_eq!(exp_probe.seen[1], (1, 3.0e-3, false, 1.0e99, false));
+    assert_eq!(sys.model_number, 1);
+    assert_eq!(sys.counters.num_retries, 0);
+    let dt_why_after: usize = sys.donor.aux.step_hist.dt_why_count.iter().sum();
+    // `star_pick_next_timestep` was skipped on the `Redo` try.
+    assert_eq!(dt_why_after - dt_why_before, 1);
+
+    // Implicit mode: `other_after_struct_burn_mix` returns `Redo` on pass 1
+    // with `max_tries_to_achieve = 1`, which must NOT advance `rlo_num_tries`.
+    struct ImplicitLoopProbe {
+        obj_calls: usize,
+        check_models: Vec<usize>,
+    }
+    impl BinaryExtras for ImplicitLoopProbe {
+        fn other_implicit_function_to_solve(
+            &mut self,
+            _bin: &mut BinarySystem,
+            function_to_solve: &mut f64,
+            use_sum: &mut bool,
+            detached: &mut bool,
+        ) -> Result<(), StarError> {
+            self.obj_calls += 1;
+            *use_sum = false;
+            *detached = false;
+            // Call 1 (`num_tries = 1 <= max_tries`): unconverged -> `Redo`.
+            // Call 2 (`num_tries = 2`): converged -> `KeepGoing`.
+            *function_to_solve = if self.obj_calls == 1 { 1.0 } else { 0.0 };
+            Ok(())
+        }
+
+        fn check_model(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.check_models.push(bin.model_number);
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    let mut donor = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1.0 Msun ZAMS");
+    spyres_star::io::report::set_phot_info(&mut donor);
+    let after_calls = Arc::new(AtomicUsize::new(0));
+    donor.controls.use_other_after_struct_burn_mix = true;
+    donor.aux.other_after_struct_burn_mix =
+        Some(OtherAfterStructBurnMixHandle::new(RedoOnceAfter(
+            Arc::clone(&after_calls),
+        )));
+    let bctrl = BinaryInlistControls {
+        m1_msun: 1.0,
+        m2_msun: 0.8,
+        initial_period_in_days: 5.0,
+        mdot_scheme: String::from("roche_lobe"),
+        max_tries_to_achieve: 1,
+        use_other_implicit_function_to_solve: true,
+        terminate_if_initial_overflow: false,
+        ..BinaryInlistControls::default()
+    };
+    let mut sys_imp = BinarySystem::from_controls_point_mass(donor, bctrl)
+        .expect("implicit point-mass binary");
+    sys_imp.mtransfer_rate = -1.0e-12 * MSUN / SECYER;
+    let mut imp_probe = ImplicitLoopProbe {
+        obj_calls: 0,
+        check_models: Vec::new(),
+    };
+    let _ = sys_imp
+        .try_step_with_extras(SECYER, &mut imp_probe)
+        .expect("implicit step succeeds without burning rlo_num_tries");
+    assert_eq!(after_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(imp_probe.obj_calls, 2);
+    // Pass 1 (`part2` Redo -> model 0), Pass 2 (`rlo_num_tries = 1` -> model 1),
+    // Pass 3 (`rlo_num_tries = 2` -> model 1).
+    assert_eq!(imp_probe.check_models, vec![0, 1, 1]);
+    assert_eq!(sys_imp.model_number, 1);
+    assert_eq!(sys_imp.counters.num_retries, 0);
+}
+
+#[test]
+fn test_1788_two_star_part2_struct_burn_mix_redo_and_worst_result_priority() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    use spyres_star::inlist::runner::ExtrasDirective;
+    use spyres_star::state::aux_hooks::{
+        OtherBeforeStructBurnMix, OtherBeforeStructBurnMixHandle,
+    };
+
+    use crate::step::trial::{combine_worst_result, TrialDecision};
+
+    struct FixedDirectiveHook {
+        calls: Arc<AtomicUsize>,
+        directive: ExtrasDirective,
+    }
+    impl OtherBeforeStructBurnMix for FixedDirectiveHook {
+        fn call(
+            &self,
+            _model: &mut spyres_star::StarModel,
+            _dt: f64,
+        ) -> Result<ExtrasDirective, StarError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(self.directive.clone())
+        }
+    }
+
+    struct RedoOnceBefore(Arc<AtomicUsize>);
+    impl OtherBeforeStructBurnMix for RedoOnceBefore {
+        fn call(
+            &self,
+            _model: &mut spyres_star::StarModel,
+            _dt: f64,
+        ) -> Result<ExtrasDirective, StarError> {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok(ExtrasDirective::Redo)
+            } else {
+                Ok(ExtrasDirective::KeepGoing)
+            }
+        }
+    }
+
+    // Precedence check on `combine_worst_result` (`Terminate > Retry > Redo >
+    // KeepGoing`, `run_binary_support.f90:836-857`).
+    let ranked = [
+        TrialDecision::KeepGoing,
+        TrialDecision::Redo,
+        TrialDecision::Retry,
+        TrialDecision::Terminate(String::from("t")),
+    ];
+    for (i, a) in ranked.iter().enumerate() {
+        for (j, b) in ranked.iter().enumerate() {
+            let expected = if i >= j { a } else { b };
+            assert_eq!(&combine_worst_result(a.clone(), b.clone()), expected);
+        }
+    }
+
+    let make_star = |mass: f64| {
+        let mut s = load_zams_model(
+            StarControls {
+                initial_mass: mass,
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("ZAMS");
+        spyres_star::io::report::set_phot_info(&mut s);
+        s
+    };
+    let two_star_bctrl = |max_tries: i64| BinaryInlistControls {
+        evolve_both_stars: true,
+        m1_msun: 1.0,
+        m2_msun: 1.4,
+        initial_period_in_days: 5.0,
+        mdot_scheme: String::from("roche_lobe"),
+        max_tries_to_achieve: max_tries,
+        terminate_if_initial_overflow: false,
+        ..BinaryInlistControls::default()
+    };
+
+    // 1. Two-star `part2`: pass 1 (`Redo`) + pass 2 (`Retry`) -> `Retry`
+    // (`worst_result` priority) and pass 2 still runs.
+    let mut s1 = make_star(1.0);
+    let mut s2 = make_star(1.4);
+    let d_calls = Arc::new(AtomicUsize::new(0));
+    let a_calls = Arc::new(AtomicUsize::new(0));
+    s1.controls.use_other_before_struct_burn_mix = true;
+    s1.controls.max_number_retries = 0;
+    s1.aux.other_before_struct_burn_mix =
+        Some(OtherBeforeStructBurnMixHandle::new(FixedDirectiveHook {
+            calls: Arc::clone(&d_calls),
+            directive: ExtrasDirective::Redo,
+        }));
+    s2.controls.use_other_before_struct_burn_mix = true;
+    s2.controls.max_number_retries = 0;
+    s2.aux.other_before_struct_burn_mix =
+        Some(OtherBeforeStructBurnMixHandle::new(FixedDirectiveHook {
+            calls: Arc::clone(&a_calls),
+            directive: ExtrasDirective::Retry,
+        }));
+    let mut sys_rr =
+        BinarySystem::from_controls_two_stars(s1, s2, two_star_bctrl(0))
+            .expect("two-star");
+    let err = sys_rr
+        .try_step(SECYER)
+        .expect_err("worst_result(Redo, Retry) must be Retry");
+    assert!(matches!(
+        err,
+        StarError::Terminated { ref reason, .. }
+            if reason == "max_number_retries"
+    ));
+    assert_eq!(d_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(a_calls.load(Ordering::SeqCst), 1);
+
+    // 2. Two-star `part2`: both `(Redo, Converged)` and `(Converged, Redo)`
+    // combine to `Redo` and succeed on the next pass without outer retries.
+    struct ModelProbe(Vec<usize>);
+    impl BinaryExtras for ModelProbe {
+        fn check_model(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.0.push(bin.model_number);
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    for redo_on_donor in [true, false] {
+        let mut s1 = make_star(1.0);
+        let mut s2 = make_star(1.4);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let target = if redo_on_donor { &mut s1 } else { &mut s2 };
+        target.controls.use_other_before_struct_burn_mix = true;
+        target.aux.other_before_struct_burn_mix =
+            Some(OtherBeforeStructBurnMixHandle::new(RedoOnceBefore(
+                Arc::clone(&calls),
+            )));
+        let mut sys_ok =
+            BinarySystem::from_controls_two_stars(s1, s2, two_star_bctrl(2))
+                .expect("two-star");
+        let mut probe = ModelProbe(Vec::new());
+        let _ = sys_ok
+            .try_step_with_extras(SECYER, &mut probe)
+            .expect("two-star step succeeds after part2 redo");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(probe.0, vec![0, 1]);
+        assert_eq!(sys_ok.model_number, 1);
+        assert_eq!(sys_ok.counters.num_retries, 0);
+    }
+
+    // 3. `part2` `Redo` + `extras.check_model` `Terminate` -> `Terminate`.
+    struct TerminateInCheckModel;
+    impl BinaryExtras for TerminateInCheckModel {
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            BinaryExtrasAction::Terminate(String::from("stop_after_part2_redo"))
+        }
+    }
+    let mut sys_term =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let term_calls = Arc::new(AtomicUsize::new(0));
+    sys_term.donor.controls.use_other_before_struct_burn_mix = true;
+    sys_term.donor.aux.other_before_struct_burn_mix =
+        Some(OtherBeforeStructBurnMixHandle::new(FixedDirectiveHook {
+            calls: Arc::clone(&term_calls),
+            directive: ExtrasDirective::Redo,
+        }));
+    let _ = sys_term
+        .try_step_with_extras(SECYER, &mut TerminateInCheckModel)
+        .expect("Terminate overrides Redo cleanly");
+    assert_eq!(term_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        sys_term.last_termination_reason.as_deref(),
+        Some("stop_after_part2_redo")
+    );
+    assert_eq!(sys_term.counters.num_retries, 0);
+}

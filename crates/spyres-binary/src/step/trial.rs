@@ -4,8 +4,7 @@
 
 use spyres_const::{MSUN, SECYER};
 use spyres_star::{
-    compute_core_masses_msun, StarError, StarModel, StarStepAttemptOutcome,
-    StarStepConverged,
+    compute_core_masses_msun, StarError, StarModel, StarStepConverged,
 };
 
 use crate::physics::mdot_implicit::update_change_factor_after_step;
@@ -23,7 +22,7 @@ use crate::system::rlof::set_accretion_composition;
 use crate::system::snapshot::BinaryStepSnapshot;
 use crate::system::star_attempt::{
     begin_single_star_attempt_with_extras,
-    finish_single_star_attempt_with_extras,
+    finish_single_star_attempt_with_extras, StarAttemptFinishOutcome,
 };
 use crate::system::system::{
     compute_rl_and_gaps, BinaryCompanion, BinarySystem,
@@ -52,6 +51,18 @@ pub(crate) enum SingleTrialOutcome {
     StarSolverRetry {
         dt_used: f64,
         cause: Option<Box<StarError>>,
+    },
+    /// `star_evolve_step_part2` returned `redo` via `struct_burn_mix_redo`
+    /// (`run_binary_support.f90:502-503`, `star/private/evolve.f90:678-680`):
+    /// `binary_evolve_step`, `binary_check_model`, and `star_check_model`
+    /// are skipped while `extras_binary_check_model` and
+    /// `binary_pick_next_timestep` still run (`run_binary_support.f90:537-544`).
+    StarPart2Redo {
+        dt_used: f64,
+        ts_ctrl: BinaryTimestepControls,
+        donor_conv: Option<Box<StarStepConverged>>,
+        acc_conv: Option<Box<StarStepConverged>>,
+        saved_acc: Option<SavedAccretorTrial>,
     },
     /// Upstream `retry` raised inside `binary_evolve_step`: the next `dt` is
     /// the carried value times `timestep_factor_for_retries`, and also times
@@ -188,7 +199,7 @@ impl BinarySystem {
         trial_mdot: f64,
         dt_try: f64,
         first_try: bool,
-        try_gt_1: bool,
+        rlo_tries_gt_0: bool,
         stale_s_star: usize,
         skip_acc_part1: bool,
         extras: &mut dyn BinaryExtras,
@@ -375,7 +386,7 @@ impl BinarySystem {
         // `run_binary_support.f90:494`: evaluate `skip_accretor` for part 2
         // separately from `:444` (`#850` item 2).
         let skip_acc_part2 = self.point_mass_i == 0
-            && try_gt_1
+            && rlo_tries_gt_0
             && last_star_trials[acc_slot].is_some()
             && self.star_was_in_implicit_wind_limit(stale_s_star);
         let skip_acc = if skip_acc_part2 {
@@ -443,12 +454,20 @@ impl BinarySystem {
         refresh_star_irradiation_heat(&mut self.donor);
         // Step dumps label each star with MESA's `s% id`: the donor is star
         // `donor_i` and the accretor `3 - donor_i` (#372).
-        let (donor_conv, acc_conv): (
-            StarStepConverged,
-            Option<StarStepConverged>,
-        ) = if evolve_accretor_first {
-            let acc_res = if let Some(saved) = skip_acc {
-                Ok(saved.conv)
+        // `binary/private/run_binary_support.f90:480-505, 836-857`: the `part2`
+        // loop runs both stars and combines results via `worst_result`
+        // (`Retry > Redo > KeepGoing`), never short-circuiting pass 2 when
+        // pass 1 returns `retry` or `redo`.
+        enum Part2Result {
+            Converged(StarStepConverged, Option<StarStepConverged>),
+            Redo {
+                donor_conv: Option<StarStepConverged>,
+                acc_conv: Option<StarStepConverged>,
+            },
+        }
+        let part2_res = if evolve_accretor_first {
+            let acc_out = if let Some(saved) = skip_acc {
+                StarAttemptFinishOutcome::Converged(saved.conv)
             } else if let (Some(p1_a), BinaryCompanion::Star(ref mut s2)) =
                 (acc_part1.take(), &mut self.companion)
             {
@@ -466,10 +485,7 @@ impl BinarySystem {
                     },
                 );
                 match res_a {
-                    Ok(StarStepAttemptOutcome::Converged(conv)) => Ok(conv),
-                    Ok(StarStepAttemptOutcome::Retry { cause, .. }) => {
-                        Err(cause)
-                    }
+                    Ok(out) => out,
                     Err(e) => {
                         donor_part1.restore_guards(&mut self.donor);
                         return Err(e);
@@ -492,11 +508,8 @@ impl BinarySystem {
                     return Err(e);
                 }
             }
-            // `binary/private/run_binary_support.f90:480-505`: the `part2`
-            // loop runs both stars and combines results via `worst_result`,
-            // never short-circuiting when pass 1 returns `retry`.
-            let donor_res =
-                match spyres_star::io::stepdump::with_star_id(donor_id, || {
+            let donor_out =
+                spyres_star::io::stepdump::with_star_id(donor_id, || {
                     finish_single_star_attempt_with_extras(
                         &mut self.donor,
                         donor_part1,
@@ -505,37 +518,57 @@ impl BinarySystem {
                         ignore_rlof,
                         extras,
                     )
-                })? {
-                    StarStepAttemptOutcome::Converged(conv) => Ok(conv),
-                    StarStepAttemptOutcome::Retry { cause, .. } => Err(cause),
-                };
-            let conv_a = match acc_res {
-                Ok(conv) => conv,
-                Err(cause) => {
+                })?;
+            match (acc_out, donor_out) {
+                (StarAttemptFinishOutcome::Retry { cause }, _) => {
                     return Ok(SingleTrialOutcome::StarSolverRetry {
                         dt_used: dt_star_try,
                         cause,
                     });
                 }
-            };
-            let conv_d = match donor_res {
-                Ok(conv) => conv,
-                Err(cause) => {
+                (
+                    StarAttemptFinishOutcome::Converged(conv_a),
+                    StarAttemptFinishOutcome::Retry { cause },
+                ) => {
                     return Ok(SingleTrialOutcome::StarSolverRetry {
                         dt_used: conv_a.dt,
                         cause,
                     });
                 }
-            };
-            if conv_a.dt < 0.999_999 * dt_star_try {
-                return Ok(SingleTrialOutcome::CutDt(conv_a.dt));
+                (
+                    StarAttemptFinishOutcome::Redo,
+                    StarAttemptFinishOutcome::Retry { cause },
+                ) => {
+                    return Ok(SingleTrialOutcome::StarSolverRetry {
+                        dt_used: dt_star_try,
+                        cause,
+                    });
+                }
+                (
+                    StarAttemptFinishOutcome::Converged(conv_a),
+                    StarAttemptFinishOutcome::Converged(conv_d),
+                ) => {
+                    if conv_a.dt < 0.999_999 * dt_star_try {
+                        return Ok(SingleTrialOutcome::CutDt(conv_a.dt));
+                    }
+                    if conv_d.dt < 0.999_999 * conv_a.dt {
+                        return Ok(SingleTrialOutcome::CutDt(conv_d.dt));
+                    }
+                    Part2Result::Converged(conv_d, Some(conv_a))
+                }
+                (acc_o, donor_o) => Part2Result::Redo {
+                    donor_conv: match donor_o {
+                        StarAttemptFinishOutcome::Converged(c) => Some(c),
+                        _ => None,
+                    },
+                    acc_conv: match acc_o {
+                        StarAttemptFinishOutcome::Converged(c) => Some(c),
+                        _ => None,
+                    },
+                },
             }
-            if conv_d.dt < 0.999_999 * conv_a.dt {
-                return Ok(SingleTrialOutcome::CutDt(conv_d.dt));
-            }
-            (conv_d, Some(conv_a))
         } else {
-            let donor_res =
+            let donor_out =
                 match spyres_star::io::stepdump::with_star_id(donor_id, || {
                     finish_single_star_attempt_with_extras(
                         &mut self.donor,
@@ -546,10 +579,7 @@ impl BinarySystem {
                         extras,
                     )
                 }) {
-                    Ok(StarStepAttemptOutcome::Converged(conv)) => Ok(conv),
-                    Ok(StarStepAttemptOutcome::Retry { cause, .. }) => {
-                        Err(cause)
-                    }
+                    Ok(out) => out,
                     Err(e) => {
                         if let (Some(p1_a), BinaryCompanion::Star(s2)) =
                             (acc_part1.take(), &mut self.companion)
@@ -559,10 +589,8 @@ impl BinarySystem {
                         return Err(e);
                     }
                 };
-            // `binary/private/run_binary_support.f90:480-505`: run pass 2 even
-            // when pass 1 returned `retry`, combining via `worst_result`.
-            let acc_res = if let Some(saved) = skip_acc {
-                Ok(Some(saved.conv))
+            let acc_out = if let Some(saved) = skip_acc {
+                Some(StarAttemptFinishOutcome::Converged(saved.conv))
             } else if let (Some(p1_a), BinaryCompanion::Star(ref mut s2)) =
                 (acc_part1.take(), &mut self.companion)
             {
@@ -576,7 +604,7 @@ impl BinarySystem {
                     p1_a.restore_guards(s2);
                     return Err(e);
                 }
-                match spyres_star::io::stepdump::with_star_id(
+                Some(spyres_star::io::stepdump::with_star_id(
                     3 - donor_id,
                     || {
                         finish_single_star_attempt_with_extras(
@@ -588,38 +616,138 @@ impl BinarySystem {
                             extras,
                         )
                     },
-                )? {
-                    StarStepAttemptOutcome::Converged(conv) => Ok(Some(conv)),
-                    StarStepAttemptOutcome::Retry { cause, .. } => Err(cause),
-                }
+                )?)
             } else {
-                Ok(None)
+                None
             };
-            let conv_d = match donor_res {
-                Ok(conv) => conv,
-                Err(cause) => {
+            match (donor_out, acc_out) {
+                (StarAttemptFinishOutcome::Retry { cause }, _) => {
                     return Ok(SingleTrialOutcome::StarSolverRetry {
                         dt_used: dt_star_try,
                         cause,
                     });
                 }
-            };
-            let opt_acc = match acc_res {
-                Ok(Some(conv)) => {
-                    if conv.dt < 0.999_999 * conv_d.dt {
-                        return Ok(SingleTrialOutcome::CutDt(conv.dt));
-                    }
-                    Some(conv)
-                }
-                Ok(None) => None,
-                Err(cause) => {
+                (
+                    StarAttemptFinishOutcome::Converged(conv_d),
+                    Some(StarAttemptFinishOutcome::Retry { cause }),
+                ) => {
                     return Ok(SingleTrialOutcome::StarSolverRetry {
                         dt_used: conv_d.dt,
                         cause,
                     });
                 }
-            };
-            (conv_d, opt_acc)
+                (
+                    StarAttemptFinishOutcome::Redo,
+                    Some(StarAttemptFinishOutcome::Retry { cause }),
+                ) => {
+                    return Ok(SingleTrialOutcome::StarSolverRetry {
+                        dt_used: dt_star_try,
+                        cause,
+                    });
+                }
+                (
+                    StarAttemptFinishOutcome::Converged(conv_d),
+                    Some(StarAttemptFinishOutcome::Converged(conv_a)),
+                ) => {
+                    if conv_a.dt < 0.999_999 * conv_d.dt {
+                        return Ok(SingleTrialOutcome::CutDt(conv_a.dt));
+                    }
+                    Part2Result::Converged(conv_d, Some(conv_a))
+                }
+                (StarAttemptFinishOutcome::Converged(conv_d), None) => {
+                    Part2Result::Converged(conv_d, None)
+                }
+                (donor_o, acc_o) => Part2Result::Redo {
+                    donor_conv: match donor_o {
+                        StarAttemptFinishOutcome::Converged(c) => Some(c),
+                        _ => None,
+                    },
+                    acc_conv: match acc_o {
+                        Some(StarAttemptFinishOutcome::Converged(c)) => Some(c),
+                        _ => None,
+                    },
+                },
+            }
+        };
+        let (donor_conv, acc_conv): (
+            StarStepConverged,
+            Option<StarStepConverged>,
+        ) = match part2_res {
+            Part2Result::Converged(conv_d, opt_acc) => (conv_d, opt_acc),
+            Part2Result::Redo {
+                donor_conv,
+                acc_conv,
+            } => {
+                // `binary/private/run_binary_support.f90:508-516`: skip
+                // `binary_evolve_step` / `CE_binary_evolve_step` when
+                // `part2` returned `redo`.
+                let dt_used = donor_conv.as_ref().map_or(dt_star_try, |c| c.dt);
+                let ts_ctrl = self.build_ts_ctrl(
+                    dt_used,
+                    [m_d_old, m_a_old],
+                    [m_d_old, m_a_old],
+                    j_old,
+                    a_old,
+                    e_old,
+                    gap_old,
+                    env_d_old,
+                    doing_first_model_of_run,
+                );
+                let saved_acc = if skip_acc_part2 {
+                    None
+                } else {
+                    acc_conv.as_ref().map(|conv_a| {
+                        let (am_rem_a, wind_int_a, comp_mdot_a) = match &self
+                            .companion
+                        {
+                            BinaryCompanion::Star(s2) => {
+                                let am = eval_star_am_removed_post_step(s2);
+                                if !self.ce_flag
+                                    && s2.mstar_dot.to_bits()
+                                        != acct.component_mdot[1].to_bits()
+                                {
+                                    let delta_a =
+                                        s2.mstar_dot - acct.component_mdot[1];
+                                    (
+                                        am,
+                                        acct.mdot_wind_intrinsic[1] + delta_a,
+                                        s2.mstar_dot,
+                                    )
+                                } else {
+                                    (
+                                        am,
+                                        acct.mdot_wind_intrinsic[1],
+                                        acct.component_mdot[1],
+                                    )
+                                }
+                            }
+                            BinaryCompanion::PointMass { .. } => (
+                                0.0,
+                                acct.mdot_wind_intrinsic[1],
+                                acct.component_mdot[1],
+                            ),
+                        };
+                        SavedAccretorTrial {
+                            conv: *conv_a,
+                            m_a_old,
+                            s_pre_a,
+                            am_rem_a,
+                            mdot_wind_intrinsic_a: wind_int_a,
+                            accreted_material_j: acct.accreted_material_j,
+                            accretion_mode: acct.accretion_mode,
+                            acc_am_div_kep_am: acct.acc_am_div_kep_am,
+                            component_mdot_a: comp_mdot_a,
+                        }
+                    })
+                };
+                return Ok(SingleTrialOutcome::StarPart2Redo {
+                    dt_used,
+                    ts_ctrl,
+                    donor_conv: donor_conv.map(Box::new),
+                    acc_conv: acc_conv.map(Box::new),
+                    saved_acc,
+                });
+            }
         };
         let dt_used = donor_conv.dt;
         // `run_binary_support.f90:507-512`: `CE_binary_evolve_step` replaces
@@ -851,45 +979,17 @@ impl BinarySystem {
             (m_d_new, m_a_new, am_rem_a)
         };
 
-        // `binary/private/binary_timestep.f90:123`, with no clamp. `b% env`
-        // itself is stored only when `binary_pick_next_timestep` runs
-        // (`pick_binary_timestep`), which a terminating trial skips
-        // (`run_binary_support.f90:542-544`).
-        let env_d_new =
-            m_d_new / MSUN - compute_core_masses_msun(&self.donor).0;
-        let c = &self.controls;
-        let ts_ctrl = BinaryTimestepControls {
-            donor_time_step_yr: dt_used / SECYER,
-            donor_dt_sec: dt_used,
-            max_timestep_sec: self.max_timestep_sec,
-            time_delta_coeff: c.time_delta_coeff,
-            dt_softening_factor: c.dt_softening_factor,
-            rl_relative_gap: self.rl_relative_gap,
-            rl_relative_gap_old: gap_old,
-            angular_momentum_j: self.angular_momentum_j,
-            angular_momentum_j_old: j_old,
-            separation: self.separation,
-            separation_old: a_old,
-            eccentricity: self.eccentricity,
-            eccentricity_old: e_old,
-            env_donor: env_d_new,
-            env_donor_old: env_d_old,
-            m: [m_d_new, m_a_new],
-            m_old: [m_d_old, m_a_old],
-            is_point_mass_companion: self.point_mass_i != 0,
+        let ts_ctrl = self.build_ts_ctrl(
+            dt_used,
+            [m_d_new, m_a_new],
+            [m_d_old, m_a_old],
+            j_old,
+            a_old,
+            e_old,
+            gap_old,
+            env_d_old,
             doing_first_model_of_run,
-            ignore_hard_limits_this_step: self.ignore_hard_limits_this_step,
-            fm: c.fm,
-            fm_limit: c.fm_limit,
-            fr: c.fr,
-            fr_limit: c.fr_limit,
-            fr_dt_limit: c.fr_dt_limit,
-            fj: c.fj,
-            fa: c.fa,
-            fe: c.fe,
-            fe_limit: c.fe_limit,
-            fdm: c.fdm,
-        };
+        );
         let saved_acc = if skip_acc_part2 {
             None
         } else {
@@ -912,6 +1012,60 @@ impl BinarySystem {
             acc_conv,
             saved_acc,
         })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_ts_ctrl(
+        &self,
+        dt_used: f64,
+        m: [f64; 2],
+        m_old: [f64; 2],
+        j_old: f64,
+        a_old: f64,
+        e_old: f64,
+        gap_old: [f64; 2],
+        env_d_old: f64,
+        doing_first_model_of_run: bool,
+    ) -> BinaryTimestepControls {
+        // `binary/private/binary_timestep.f90:123`, with no clamp. `b% env`
+        // itself is stored only when `binary_pick_next_timestep` runs
+        // (`pick_binary_timestep`), which a terminating trial skips
+        // (`run_binary_support.f90:542-544`).
+        let env_d_new =
+            self.donor.mstar / MSUN - compute_core_masses_msun(&self.donor).0;
+        let c = &self.controls;
+        BinaryTimestepControls {
+            donor_time_step_yr: dt_used / SECYER,
+            donor_dt_sec: dt_used,
+            max_timestep_sec: self.max_timestep_sec,
+            time_delta_coeff: c.time_delta_coeff,
+            dt_softening_factor: c.dt_softening_factor,
+            rl_relative_gap: self.rl_relative_gap,
+            rl_relative_gap_old: gap_old,
+            angular_momentum_j: self.angular_momentum_j,
+            angular_momentum_j_old: j_old,
+            separation: self.separation,
+            separation_old: a_old,
+            eccentricity: self.eccentricity,
+            eccentricity_old: e_old,
+            env_donor: env_d_new,
+            env_donor_old: env_d_old,
+            m,
+            m_old,
+            is_point_mass_companion: self.point_mass_i != 0,
+            doing_first_model_of_run,
+            ignore_hard_limits_this_step: self.ignore_hard_limits_this_step,
+            fm: c.fm,
+            fm_limit: c.fm_limit,
+            fr: c.fr,
+            fr_limit: c.fr_limit,
+            fr_dt_limit: c.fr_dt_limit,
+            fj: c.fj,
+            fa: c.fa,
+            fe: c.fe,
+            fe_limit: c.fe_limit,
+            fdm: c.fdm,
+        }
     }
 
     #[doc(hidden)]

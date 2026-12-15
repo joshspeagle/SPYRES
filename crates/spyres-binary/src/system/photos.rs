@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Unwired verbatim port of `binary/private/binary_photos.f90`
-//! (`do_saves_for_binary`, `binary_photo_write`, `binary_load_photo`,
-//! `binary_photo_read`).
+//! Binary photo serialization and MESA `b_<photo>` restart loading
+//! (`binary/private/binary_photos.f90`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -233,17 +232,54 @@ pub fn do_saves_for_binary(
 }
 
 /// Loads a binary photo checkpoint file from `photo_path`, validating its
-/// `STAR_DEF_VERSION` header before delegating to [`binary_photo_read`]
+/// `STAR_DEF_VERSION` header before delegating to [`binary_load_photo_with_other`]
 /// (`binary/private/binary_photos.f90:163-196`).
 ///
+/// Fails loudly if the photo carries non-empty `other_binary_photo_write`
+/// bytes; otherwise invokes [`crate::other::binary_photos::default_other_binary_photo_read`].
+///
 /// # Errors
-/// Returns [`StarError::IoError`] if the file cannot be opened, if its version
-/// mismatches `STAR_DEF_VERSION`, or if [`binary_photo_read`] fails.
+/// Returns [`StarError::IoError`] if the file cannot be opened or its version
+/// mismatches `STAR_DEF_VERSION`, or [`StarError::InvalidInput`] if extra hook
+/// bytes are present without a reader.
 pub fn binary_load_photo(
     photo_path: &Path,
     sys: &mut BinarySystem,
     ce: Option<&mut BinaryCeState>,
 ) -> Result<(), StarError> {
+    binary_load_photo_with_other(photo_path, sys, ce, |extra| {
+        if !extra.is_empty() {
+            return Err(StarError::InvalidInput(String::from(
+                "binary photo holds other_binary_photo_write records and \
+                 SPYRES has no other_binary_photo_read handler \
+                 (binary/private/binary_photos.f90:305)",
+            )));
+        }
+        let mut cursor = extra;
+        crate::other::binary_photos::default_other_binary_photo_read(
+            1,
+            &mut cursor,
+        )
+    })
+}
+
+/// Loads a binary photo checkpoint file from `photo_path`, validating its
+/// `STAR_DEF_VERSION` header before delegating to [`binary_photo_read`] with
+/// `other_read` (`binary/private/binary_photos.f90:163-196, 305`).
+///
+/// # Errors
+/// Returns [`StarError::IoError`] if the file cannot be opened or its version
+/// mismatches `STAR_DEF_VERSION`, or propagates errors from [`binary_photo_read`]
+/// and `other_read`.
+pub fn binary_load_photo_with_other<F>(
+    photo_path: &Path,
+    sys: &mut BinarySystem,
+    ce: Option<&mut BinaryCeState>,
+    other_read: F,
+) -> Result<(), StarError>
+where
+    F: FnMut(&[u8]) -> Result<(), StarError>,
+{
     let bytes = fs::read(photo_path).map_err(|e| {
         StarError::IoError(format!(
             "failed to open {}: {e}",
@@ -270,7 +306,7 @@ pub fn binary_load_photo(
              and is no longer usable.",
         )));
     }
-    binary_photo_read(&bytes, sys, ce, |_| Ok(()))
+    binary_photo_read(&bytes, sys, ce, other_read)
 }
 
 /// Decoded MESA 26.4.1 `b_<photo>` binary photo plus split `cur`/`old` xtra and
@@ -288,12 +324,12 @@ pub struct LoadedMesaBinaryPhoto {
 }
 
 /// Reads and decodes a MESA 26.4.1 `b_<photo>` checkpoint file (`photo_path`),
-/// rejecting unsupported `other_binary_photo_write` records.
+/// preserving any trailing `other_binary_photo_write` records for
+/// [`BinarySystem::from_mesa_binary_photo_with_extras`].
 ///
 /// # Errors
 /// Returns [`StarError::IoError`] if the file cannot be read, or
-/// [`StarError::InvalidInput`] on version mismatch, malformed records, or
-/// non-empty `other_binary_photo_write` records.
+/// [`StarError::InvalidInput`] on version mismatch or malformed records.
 pub fn load_mesa_binary_photo(
     photo_path: &Path,
 ) -> Result<LoadedMesaBinaryPhoto, StarError> {
@@ -304,13 +340,6 @@ pub fn load_mesa_binary_photo(
         ))
     })?;
     let photo = MesaBinaryPhoto::decode(&bytes)?;
-    if !photo.other_photo_records.is_empty() {
-        return Err(StarError::InvalidInput(format!(
-            "binary photo {} contains other_binary_photo_write records, \
-             which SPYRES does not support",
-            photo_path.display()
-        )));
-    }
     let cur_xtra = BinaryXtra {
         ixtra: photo.ixtra[..BINARY_NUM_XTRA_VALS].to_vec(),
         xtra: photo.xtra[..BINARY_NUM_XTRA_VALS].to_vec(),
@@ -509,15 +538,105 @@ mod tests {
         assert_eq!(rebuilt.xtra_old, old_xtra);
         assert_eq!(finish_old.xtra, old_xtra);
 
-        let mut bad_photo = photo;
-        bad_photo.other_photo_records = vec![b"unsupported".to_vec()];
-        let bad_path = dir.join("b_bad");
-        std::fs::write(&bad_path, bad_photo.encode().unwrap()).unwrap();
-        let err = super::load_mesa_binary_photo(&bad_path);
-        assert!(err.is_err());
+        let mut custom_photo = photo;
+        custom_photo.other_photo_records = vec![b"custom-rec-1".to_vec()];
+        let custom_path = dir.join("b_custom");
+        std::fs::write(&custom_path, custom_photo.encode().unwrap()).unwrap();
+        let custom_loaded =
+            super::load_mesa_binary_photo(&custom_path).unwrap();
+        assert_eq!(
+            custom_loaded.photo.other_photo_records,
+            vec![b"custom-rec-1".to_vec()]
+        );
+        let default_err = BinarySystem::from_mesa_binary_photo(
+            &custom_loaded,
+            (Some(Box::new(make())), Some(Box::new(make()))),
+            sys.controls.clone(),
+        );
+        assert!(matches!(
+            default_err,
+            Err(spyres_star::StarError::InvalidInput(_))
+        ));
+
+        struct CustomPhotoExtras {
+            payload: Vec<Vec<u8>>,
+            read_back: Vec<Vec<u8>>,
+        }
+        impl crate::BinaryExtras for CustomPhotoExtras {
+            fn other_binary_photo_write(
+                &self,
+                _bin: &BinarySystem,
+            ) -> Result<Vec<Vec<u8>>, spyres_star::StarError> {
+                Ok(self.payload.clone())
+            }
+
+            fn other_binary_photo_read(
+                &mut self,
+                _bin: &mut BinarySystem,
+                records: &[Vec<u8>],
+            ) -> Result<(), spyres_star::StarError> {
+                self.read_back = records.to_vec();
+                Ok(())
+            }
+        }
+        let mut custom_extras = CustomPhotoExtras {
+            payload: vec![b"hook-alpha".to_vec(), b"hook-beta".to_vec()],
+            read_back: Vec::new(),
+        };
+        let written_photo = sys
+            .mesa_binary_photo_with_extras(
+                &cur,
+                &old,
+                &BinaryPhotoHistory::default(),
+                &custom_extras,
+            )
+            .unwrap();
+        assert_eq!(written_photo.other_photo_records, custom_extras.payload);
+        let hooked_path = dir.join("b_hooked");
+        std::fs::write(&hooked_path, written_photo.encode().unwrap()).unwrap();
+        let hooked_loaded =
+            super::load_mesa_binary_photo(&hooked_path).unwrap();
+        let (_rebuilt_hooked, _) =
+            BinarySystem::from_mesa_binary_photo_with_extras(
+                &hooked_loaded,
+                (Some(Box::new(make())), Some(Box::new(make()))),
+                sys.controls.clone(),
+                &mut custom_extras,
+            )
+            .unwrap();
+        assert_eq!(custom_extras.read_back, custom_extras.payload);
+
+        let framed_path = dir.join("framed.photo");
+        let framed_bytes = binary_photo_write(&sys, None, |buf| {
+            buf.extend_from_slice(b"framed-hook");
+            Ok(())
+        })
+        .unwrap();
+        std::fs::write(&framed_path, framed_bytes).unwrap();
+        let mut framed_dst = sys.clone();
+        let default_load_err =
+            super::binary_load_photo(&framed_path, &mut framed_dst, None);
+        assert!(matches!(
+            default_load_err,
+            Err(spyres_star::StarError::InvalidInput(_))
+        ));
+        let mut seen_framed = Vec::new();
+        super::binary_load_photo_with_other(
+            &framed_path,
+            &mut framed_dst,
+            None,
+            |extra| {
+                seen_framed = extra.to_vec();
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(seen_framed, b"framed-hook");
 
         std::fs::remove_file(&b_path).unwrap();
-        std::fs::remove_file(&bad_path).unwrap();
+        std::fs::remove_file(&custom_path).unwrap();
+        std::fs::remove_file(&hooked_path).unwrap();
+        std::fs::remove_file(&framed_path).unwrap();
         std::fs::remove_dir(&dir).unwrap();
     }
 

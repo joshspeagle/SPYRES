@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use spyres_star::inlist::runner::StarExtras;
 use spyres_star::{
     star_evolve_step_part1, star_evolve_step_part2, StarError, StarModel,
-    StarStepAttemptOutcome, StarStepPart1State,
+    StarStepAttemptOutcome, StarStepConverged, StarStepPart1State,
 };
 
 use crate::step::extras::BinaryExtras;
@@ -171,12 +171,22 @@ pub(crate) fn begin_single_star_attempt_with_extras(
     )
 }
 
+/// Outcome of [`finish_single_star_attempt_with_extras`]
+/// (`binary/private/run_binary_support.f90:502-503`,
+/// `star/private/evolve.f90:678-680`).
+#[derive(Debug)]
+pub(crate) enum StarAttemptFinishOutcome {
+    Converged(StarStepConverged),
+    Redo,
+    Retry { cause: Option<Box<StarError>> },
+}
+
 fn finish_single_star_attempt_core(
     star: &mut StarModel,
     state: StarAttemptPart1,
     first_try: bool,
     extras: &mut dyn StarExtras,
-) -> Result<StarStepAttemptOutcome, StarError> {
+) -> Result<StarAttemptFinishOutcome, StarError> {
     let masked_wind = state
         .saved_other_wind
         .map(|_| std::mem::replace(&mut star.controls.use_other_wind, false));
@@ -191,21 +201,29 @@ fn finish_single_star_attempt_core(
     if let Some(prev) = masked_wind {
         star.controls.use_other_wind = prev;
     }
-    if std::mem::take(&mut star.aux.struct_burn_mix_redo) {
-        // A `redo` from `other_before_struct_burn_mix` or
-        // `other_after_struct_burn_mix` (`star/private/evolve.f90:678-680`)
-        // is not carried through the binary step's redo path.
-        return Err(StarError::InvalidInput(String::from(
-            "redo from other_before/after_struct_burn_mix in a binary step \
-             is not ported (binary/private/run_binary_support.f90)",
-        )));
-    }
     (
         star.controls.max_age,
         star.controls.max_age_in_seconds,
         star.controls.ts_stop.max_age_in_days,
     ) = state.saved_age_limits;
-    res
+    // `star/private/evolve.f90:678-680`: `other_before_struct_burn_mix` or
+    // `other_after_struct_burn_mix` returning `redo` sets
+    // `star.aux.struct_burn_mix_redo` inside `do_struct_burn_mix` /
+    // `finish_mdot_attempt`; carry it as `Redo` into the binary `step_loop`
+    // (`binary/private/run_binary_support.f90:502-603`).
+    let is_redo = std::mem::take(&mut star.aux.struct_burn_mix_redo);
+    let out = res?;
+    if is_redo {
+        return Ok(StarAttemptFinishOutcome::Redo);
+    }
+    Ok(match out {
+        StarStepAttemptOutcome::Converged(conv) => {
+            StarAttemptFinishOutcome::Converged(conv)
+        }
+        StarStepAttemptOutcome::Retry { cause, .. } => {
+            StarAttemptFinishOutcome::Retry { cause }
+        }
+    })
 }
 
 /// Runs `star_evolve_step_part2` with binary-coupled [`StarWindExtrasAdapter`]
@@ -217,7 +235,7 @@ pub(crate) fn finish_single_star_attempt_with_extras(
     star_idx: usize,
     ignore_rlof: bool,
     extras: &mut dyn BinaryExtras,
-) -> Result<StarStepAttemptOutcome, StarError> {
+) -> Result<StarAttemptFinishOutcome, StarError> {
     let mut adapter = StarWindExtrasAdapter {
         extras: RefCell::new(extras),
         star_idx,

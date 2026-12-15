@@ -4,8 +4,13 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import pathlib
+import subprocess
+import sys
 import types
+
+import pytest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -222,3 +227,74 @@ def test_ci_cargo_shards_partition_every_test_target() -> None:
     assert shard.assign(weights, 2) == shard.assign(
         dict(reversed(list(weights.items()))), 2
     )
+
+
+def test_wheel_tests_ignored_unless_env_or_target_is_explicit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Plain ``pytest`` skips collecting ``tests/wheel`` without test skips."""
+    wheel_nodeid = (
+        "tests/wheel/test_user_mesa_wheel.py::"
+        "test_built_wheel_runs_user_mesa_directory_without_dev_extra"
+    )
+    shard_nodeid = (
+        "tests/unit/test_ci_shards.py::"
+        "test_ci_python_shards_partition_every_collected_test_file"
+    )
+
+    def _collect(
+        *args: str, wheel_path: str | None
+    ) -> subprocess.CompletedProcess[str]:
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(REPO_ROOT / "src")
+        if wheel_path is None:
+            env.pop("SPYRES_WHEEL_PATH", None)
+        else:
+            env["SPYRES_WHEEL_PATH"] = wheel_path
+        return subprocess.run(
+            [sys.executable, "-m", "pytest", "--collect-only", "-q", *args],
+            cwd=REPO_ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    # Plain `pytest` discovery via testpaths ignores `tests/wheel` when
+    # `SPYRES_WHEEL_PATH` is unset, emitting zero skipped tests.
+    plain = _collect(
+        "-o",
+        "testpaths=tests/unit/test_ci_shards.py tests/wheel",
+        wheel_path=None,
+    )
+    assert plain.returncode == 0, plain.stderr
+    assert shard_nodeid in plain.stdout
+    assert "tests/wheel/" not in plain.stdout
+    assert "skipped" not in plain.stdout + plain.stderr
+
+    # Setting `SPYRES_WHEEL_PATH` enables collection under `testpaths`.
+    with_env = _collect(
+        "-o",
+        "testpaths=tests/unit/test_ci_shards.py tests/wheel",
+        wheel_path=str(REPO_ROOT / "dist" / "spyres-0.0.0-py3-none-any.whl"),
+    )
+    assert with_env.returncode == 0, with_env.stderr
+    assert shard_nodeid in with_env.stdout
+    assert wheel_nodeid in with_env.stdout
+
+    # Targeting `tests/wheel/...` explicitly collects it even without the env
+    # var so `_resolve_wheel_path()` still fails loudly when run directly.
+    explicit = _collect("tests/wheel/test_user_mesa_wheel.py", wheel_path=None)
+    assert explicit.returncode == 0, explicit.stderr
+    assert wheel_nodeid in explicit.stdout
+
+    wheel_path = REPO_ROOT / "tests" / "wheel" / "test_user_mesa_wheel.py"
+    spec = importlib.util.spec_from_file_location(
+        "test_user_mesa_wheel", wheel_path
+    )
+    assert spec is not None and spec.loader is not None
+    wheel_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(wheel_mod)
+    monkeypatch.delenv("SPYRES_WHEEL_PATH", raising=False)
+    with pytest.raises(RuntimeError, match="SPYRES_WHEEL_PATH is required"):
+        wheel_mod._resolve_wheel_path()

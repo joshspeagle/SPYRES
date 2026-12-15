@@ -188,8 +188,9 @@ impl BinarySystem {
 
     /// The binary photo `binary_photo_write` writes for this run
     /// (`binary_photos.f90:72-161`), pairing `cur` with `old`, the values of
-    /// the last `binary_finish_step`. No `other_binary_photo_write` record is
-    /// written: no test case sets that hook.
+    /// the last `binary_finish_step`. Writes no `other_binary_photo_write`
+    /// records; use [`BinarySystem::mesa_binary_photo_with_extras`] or
+    /// [`BinarySystem::mesa_binary_photo_with_other`] to include hook records.
     ///
     /// `b% dt` is never assigned upstream (only `binary_evolve.f90:600`
     /// restores it from `dt_old`, which `:529` copies from it), so it keeps
@@ -204,6 +205,40 @@ impl BinarySystem {
         cur: &BinaryStepValues,
         old: &BinaryStepValues,
         hist: &BinaryPhotoHistory,
+    ) -> Result<MesaBinaryPhoto, StarError> {
+        self.mesa_binary_photo_with_other(cur, old, hist, Vec::new())
+    }
+
+    /// Builds a [`MesaBinaryPhoto`] including records produced by
+    /// [`crate::step::extras::BinaryExtras::other_binary_photo_write`]
+    /// (`binary/private/binary_photos.f90:157`).
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if the hook fails or a count does not fit a
+    /// default integer.
+    pub fn mesa_binary_photo_with_extras(
+        &self,
+        cur: &BinaryStepValues,
+        old: &BinaryStepValues,
+        hist: &BinaryPhotoHistory,
+        extras: &dyn crate::step::extras::BinaryExtras,
+    ) -> Result<MesaBinaryPhoto, StarError> {
+        let other_records = extras.other_binary_photo_write(self)?;
+        self.mesa_binary_photo_with_other(cur, old, hist, other_records)
+    }
+
+    /// Builds a [`MesaBinaryPhoto`] with explicit trailing
+    /// `other_binary_photo_write` records (`binary/private/binary_photos.f90:157`).
+    ///
+    /// # Errors
+    /// Returns [`StarError::InvalidInput`] if a count does not fit a
+    /// default integer.
+    pub fn mesa_binary_photo_with_other(
+        &self,
+        cur: &BinaryStepValues,
+        old: &BinaryStepValues,
+        hist: &BinaryPhotoHistory,
+        other_photo_records: Vec<Vec<u8>>,
     ) -> Result<MesaBinaryPhoto, StarError> {
         let pair = |a: [f64; 2], b: [f64; 2], i: usize| [a[i], b[i]];
         let mut orbit = Vec::with_capacity(38);
@@ -319,7 +354,7 @@ impl BinarySystem {
             history_value_is_integer: hist.value_is_integer.clone(),
             history_names: hist.names.clone(),
             ce_profiles,
-            other_photo_records: Vec::new(),
+            other_photo_records,
         })
     }
 }
