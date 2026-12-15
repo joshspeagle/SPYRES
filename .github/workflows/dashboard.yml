@@ -10,6 +10,18 @@ on:
   schedule:
     - cron: "23 9 * * *"
   workflow_dispatch:
+    inputs:
+      case_coverage_mode:
+        description: >-
+          Strict case-run coverage tier: short (16 diverse cases, 4 shards),
+          canary (61 cases, 8 shards), or all (106 cases, 16 shards)
+        required: false
+        type: choice
+        default: short
+        options:
+          - short
+          - canary
+          - all
 
 permissions:
   contents: write
@@ -237,6 +249,8 @@ jobs:
       - name: Merge shard reports into the llvm-cov summary and LCOV
         run: |
           python3 scripts/dashboard/merge_lcov.py \
+            --repo-root "$PWD" \
+            --exclude-crate spyres-py \
             --out "${{ runner.temp }}/rust_cov.json" \
             --lcov-out "${{ runner.temp }}/rust_merged.lcov" \
             "${{ runner.temp }}"/lcov/*.lcov
@@ -254,6 +268,230 @@ jobs:
           name: rust-merged-lcov
           if-no-files-found: error
           path: ${{ runner.temp }}/rust_merged.lcov
+
+  coverage-case-plan:
+    name: Plan Instrumented Case-Run Coverage Shards
+    needs: coverage-gate
+    if: needs.coverage-gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      shards: ${{ steps.plan.outputs.shards }}
+      n_shards: ${{ steps.plan.outputs.n_shards }}
+      job_minutes: ${{ steps.plan.outputs.job_minutes }}
+      cases_count: ${{ steps.plan.outputs.cases_count }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Plan strict case-run shards
+        id: plan
+        run: |
+          python3 scripts/dashboard/case_coverage_plan.py plan \
+            --mode "${{ inputs.case_coverage_mode || 'short' }}" \
+            --github-output "$GITHUB_OUTPUT"
+
+  coverage-case-build:
+    name: Build Instrumented Wheel for Case-Run Coverage
+    needs: coverage-gate
+    if: needs.coverage-gate.outputs.run == 'true'
+    concurrency:
+      group: dashboard-coverage-case-build-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Rust toolchain and verified data bundles
+        uses: ./.github/actions/setup-spyres
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          install-python-pkg: "false"
+          fetch-args: "status"
+          rust-cache-key: llvm-cov-cases
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Add llvm-tools-preview and cargo-llvm-cov
+        run: rustup component add llvm-tools-preview
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Build instrumented wheel
+        run: |
+          python -m pip install --upgrade pip "maturin==1.16.0"
+          bash scripts/dashboard/run_coverage.sh rust-case-build "${{ runner.temp }}/wheel"
+
+      - name: Upload instrumented wheel
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-cov-instrumented-wheel
+          retention-days: 3
+          if-no-files-found: error
+          path: ${{ runner.temp }}/wheel/*.whl
+
+  coverage-case-shard:
+    name: Instrumented Strict Cases (${{ needs.coverage-case-plan.outputs.mode }} ${{ matrix.shard }}/${{ needs.coverage-case-plan.outputs.n_shards }})
+    needs: [coverage-case-plan, coverage-case-build]
+    concurrency:
+      group: dashboard-coverage-case-${{ matrix.shard }}-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.coverage-case-plan.outputs.job_minutes) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.coverage-case-plan.outputs.shards) }}
+    env:
+      LLVM_PROFILE_FILE: ${{ runner.temp }}/spyres-setup-profraw/setup-%p-%m.profraw
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Prepare isolated setup profraw directory
+        run: mkdir -p "${{ runner.temp }}/spyres-setup-profraw"
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --no-self-update
+          rustup component add llvm-tools-preview
+
+      - name: Download instrumented wheel
+        uses: actions/download-artifact@v8
+        with:
+          name: rust-cov-instrumented-wheel
+          path: ${{ runner.temp }}/wheel
+
+      - name: Install SPYRES from the instrumented wheel
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "${{ runner.temp }}"/wheel/*.whl
+          SO=$(cd "${{ runner.temp }}" && python -c 'import spyres._rust as r; print(r.__file__)')
+          cp "$SO" src/spyres/
+          echo "PYTHONPATH=$PWD/src" >> "$GITHUB_ENV"
+
+      - name: Cache SPYRES data and test bundles
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/spyres
+          key: spyres-data-v1-${{ hashFiles('src/spyres/data/bundles.toml') }}
+
+      - name: Fetch verified physics and test bundles
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+        run: |
+          command -v zstd >/dev/null || (sudo apt-get update && sudo apt-get install -y zstd)
+          python3 src/spyres/data/fetch.py fetch --include-test-inputs
+          echo "SPYRES_DATA_DIR=$HOME/.cache/spyres/data" >> "$GITHUB_ENV"
+          echo "MESA_DIR=$HOME/.cache/spyres/mesa_test_inputs" >> "$GITHUB_ENV"
+
+      - name: Resolve shard harness arguments
+        id: args
+        run: |
+          HARNESS_ARGS=$(python3 scripts/dashboard/case_coverage_plan.py harness-args \
+            --mode "${{ needs.coverage-case-plan.outputs.mode }}" \
+            --shard "${{ matrix.shard }}" \
+            --total "${{ needs.coverage-case-plan.outputs.n_shards }}")
+          echo "harness_args=${HARNESS_ARGS}" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch on-demand data bundles of the shard's cases
+        uses: ./.github/actions/fetch-case-bundles
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          harness-args: ${{ steps.args.outputs.harness_args }}
+          include-artifacts: "false"
+
+      - name: Restore the rate-table cache
+        uses: ./.github/actions/rates-cache
+
+      - name: Run instrumented strict cases (${{ matrix.shard }}/${{ needs.coverage-case-plan.outputs.n_shards }})
+        run: |
+          bash scripts/dashboard/run_coverage.sh rust-case-shard \
+            "${{ needs.coverage-case-plan.outputs.mode }}" \
+            "${{ matrix.shard }}" \
+            "${{ needs.coverage-case-plan.outputs.n_shards }}" \
+            "${{ runner.temp }}/rust-case-${{ matrix.shard }}.lcov"
+
+      - name: Upload case-run shard LCOV report
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-case-cov-lcov-${{ matrix.shard }}
+          if-no-files-found: error
+          path: ${{ runner.temp }}/rust-case-${{ matrix.shard }}.lcov
+
+  coverage-rust-with-cases:
+    name: Rust Line Coverage (unit + strict cases)
+    needs: [coverage-rust, coverage-case-plan, coverage-case-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download unit LCOV and case LCOV reports
+        uses: actions/download-artifact@v8
+        with:
+          name: rust-merged-lcov
+          path: ${{ runner.temp }}/unit-lcov
+
+      - name: Download case-run shard LCOV reports
+        uses: actions/download-artifact@v8
+        with:
+          pattern: rust-case-cov-lcov-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/case-lcov
+
+      - name: Merge unit and strict case-run LCOV reports
+        run: |
+          python3 scripts/dashboard/merge_lcov.py \
+            --repo-root "$PWD" \
+            --exclude-crate spyres-py \
+            --out "${{ runner.temp }}/rust_with_cases_cov.json" \
+            --lcov-out "${{ runner.temp }}/rust_with_cases_merged.lcov" \
+            "${{ runner.temp }}/unit-lcov/rust_merged.lcov" \
+            "${{ runner.temp }}"/case-lcov/*.lcov
+          python3 - "${{ runner.temp }}/rust_cases_meta.json" \
+            "${{ needs.coverage-case-plan.outputs.mode }}" \
+            "${{ needs.coverage-case-plan.outputs.cases_count }}" <<'PY'
+          import json, pathlib, sys
+          pathlib.Path(sys.argv[1]).write_text(
+              json.dumps({"case_mode": sys.argv[2], "cases_measured": int(sys.argv[3])}) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Upload combined Rust coverage JSON summary
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-with-cases-llvm-cov-summary
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/rust_with_cases_cov.json
+            ${{ runner.temp }}/rust_cases_meta.json
+
+      - name: Upload combined Rust LCOV report
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-with-cases-merged-lcov
+          if-no-files-found: error
+          path: ${{ runner.temp }}/rust_with_cases_merged.lcov
 
   coverage-python-shard:
     name: Python Line Coverage (shard ${{ matrix.shard }}/4)
@@ -436,6 +674,7 @@ jobs:
     name: Refresh Coverage Numbers in the Dashboard on main
     needs:
       - coverage-rust
+      - coverage-rust-with-cases
       - coverage-python
     if: >-
       github.ref == 'refs/heads/main' &&
@@ -502,16 +741,32 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           RUST_JSON="${{ runner.temp }}/cov/rust_cov.json"
+          RUST_CASES_JSON="${{ runner.temp }}/cov/rust_with_cases_cov.json"
+          CASES_META_JSON="${{ runner.temp }}/cov/rust_cases_meta.json"
           PY_JSON="${{ runner.temp }}/cov/python_cov.json"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          EXTRA_CASE_ARGS=()
+          if [ -f "$RUST_CASES_JSON" ]; then
+            EXTRA_CASE_ARGS+=(--rust-with-cases-json "$RUST_CASES_JSON")
+            if [ -f "$CASES_META_JSON" ]; then
+              CASE_MODE=$(python3 -c "import json; print(json.load(open('$CASES_META_JSON'))['case_mode'])")
+              CASES_MEASURED=$(python3 -c "import json; print(json.load(open('$CASES_META_JSON'))['cases_measured'])")
+              EXTRA_CASE_ARGS+=(--case-mode "$CASE_MODE" --cases-measured "$CASES_MEASURED")
+            fi
+          fi
 
           PUSHED="false"
           PUSHED_SHA=""
           for attempt in 1 2 3; do
             git fetch origin main
             git checkout -f -B main origin/main
-            PYTHONPATH=src python3 -m spyres.cli dashboard collect-coverage --rust-json "$RUST_JSON" --python-json "$PY_JSON" --measured-commit "${{ github.sha }}"
+            PYTHONPATH=src python3 -m spyres.cli dashboard collect-coverage \
+              --rust-json "$RUST_JSON" \
+              --python-json "$PY_JSON" \
+              --measured-commit "${{ github.sha }}" \
+              "${EXTRA_CASE_ARGS[@]}"
             # The commit these numbers measured; the daily gate compares main
             # with it (#345).
             echo "${{ github.sha }}" > benchmarks/dashboard/coverage_commit.txt

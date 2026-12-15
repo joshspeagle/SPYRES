@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Shared Rust (`cargo llvm-cov`) and Python (`pytest --cov`) line-coverage
-# runner invoked by `.github/workflows/dashboard.yml` (#174).
+# runner invoked by `.github/workflows/dashboard.yml` (#174, #345).
 #
-# Rust coverage runs as shards (`rust-shard`) sized from measured runs so no
-# shard hits the 75-minute job limit; `merge_lcov.py` combines their LCOV files
-# (#345, S6-1).
+# Rust unit coverage runs as shards (`rust-shard`) sized from measured runs so
+# no shard hits the job limit; instrumented strict case-run coverage builds one
+# wheel (`rust-case-build`) and executes strict harness shards (`rust-case-shard`);
+# `merge_lcov.py` combines shard LCOV files (#345, S6-1).
 
 set -euo pipefail
 
-MODE="${1:?Usage: run_coverage.sh rust-shard <package|rest> <index> <total> <out.lcov> | python <output-json> | python-shard <index> <total> <out-cov>}"
+MODE="${1:?Usage: run_coverage.sh rust-shard <package|rest> <index> <total> <out.lcov> | rust-case-build <wheel-dir> | rust-case-shard <short|canary|all> <index> <total> <out.lcov> | python <output-json> | python-shard <index> <total> <out-cov>}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # Multi-hundred-step evolutions are left out under instrumentation; they run
@@ -73,6 +74,102 @@ case "$MODE" in
       --ignore-filename-regex '(^|/)(unit_tests/|tests/|tests\.rs$|[^/]*_tests\.rs$)' \
       --lcov --output-path "$OUT_LCOV"
     ;;
+  rust-case-build)
+    WHEEL_DIR="${2:?Usage: run_coverage.sh rust-case-build <wheel-dir>}"
+    mkdir -p "$WHEEL_DIR"
+    cd "$REPO_ROOT"
+    eval "$(cargo llvm-cov show-env --sh --no-cfg-coverage)"
+    BUILD_PROF_DIR="${RUNNER_TEMP:-/tmp}/spyres-cov-build-profraw"
+    mkdir -p "$BUILD_PROF_DIR"
+    export LLVM_PROFILE_FILE="${BUILD_PROF_DIR}/build-%p-%m.profraw"
+    export MATURIN_PEP517_ARGS="--profile=ci"
+    python3 -m pip wheel --no-build-isolation --no-deps -w "$WHEEL_DIR" .
+    python3 - "$WHEEL_DIR" <<'PY'
+import pathlib, subprocess, sys, tempfile, zipfile
+wheels = list(pathlib.Path(sys.argv[1]).glob("*.whl"))
+assert len(wheels) == 1, f"Expected 1 wheel in {sys.argv[1]}, got {wheels}"
+with zipfile.ZipFile(wheels[0]) as zf:
+    sos = [n for n in zf.namelist() if "spyres/_rust" in n and n.endswith(".so")]
+    assert sos, f"Wheel {wheels[0]} missing spyres._rust shared object"
+    with tempfile.TemporaryDirectory() as td:
+        so_path = pathlib.Path(zf.extract(sos[0], td))
+        out = subprocess.check_output(["readelf", "-SW", str(so_path)], text=True)
+        assert "__llvm_covmap" in out or "__llvm_cov" in out, (
+            f"Instrumented section missing in {sos[0]}:\n{out}"
+        )
+        print(f"Verified LLVM coverage instrumentation in {wheels[0].name} ({sos[0]})")
+PY
+    ;;
+  rust-case-shard)
+    CASE_MODE="${2:?mode (short|canary|all)}"
+    INDEX="${3:?shard index}"
+    TOTAL="${4:?shard total}"
+    OUT_LCOV="${5:?output LCOV path}"
+    mkdir -p "$(dirname "$OUT_LCOV")"
+    cd "$REPO_ROOT"
+    SYSROOT="$(rustc --print sysroot)"
+    HOST="$(rustc -vV | awk '/host:/ {print $2}')"
+    LLVM_BIN="${SYSROOT}/lib/rustlib/${HOST}/bin"
+    LLVM_PROFDATA="${LLVM_BIN}/llvm-profdata"
+    LLVM_COV="${LLVM_BIN}/llvm-cov"
+    if [ ! -x "$LLVM_PROFDATA" ] || [ ! -x "$LLVM_COV" ]; then
+      echo "Missing llvm-profdata/llvm-cov at ${LLVM_BIN}; install llvm-tools-preview" >&2
+      exit 1
+    fi
+    SO_PATH="$(python3 -c 'import spyres._rust as r; print(r.__file__)')"
+    PROFRAW_DIR="${RUNNER_TEMP:-/tmp}/spyres-case-profraw-${CASE_MODE}-${INDEX}"
+    WORK_DIR="${RUNNER_TEMP:-/tmp}/spyres-case-work-${CASE_MODE}-${INDEX}"
+    PROFDATA="${RUNNER_TEMP:-/tmp}/spyres-case-${CASE_MODE}-${INDEX}.profdata"
+    mkdir -p "$PROFRAW_DIR" "$WORK_DIR"
+    export LLVM_PROFILE_FILE="${PROFRAW_DIR}/case-%p-%m.profraw"
+    # Keep 1 Rayon/BLAS thread per worker while running up to 2 worker
+    # processes concurrently so instrumented coverage counters avoid atomic
+    # cache-line contention (#345).
+    export RAYON_NUM_THREADS=1
+    export OMP_NUM_THREADS=1
+    export OPENBLAS_NUM_THREADS=1
+    export MKL_NUM_THREADS=1
+    mapfile -t HARNESS_ARGS < <(
+      python3 scripts/dashboard/case_coverage_plan.py harness-args \
+        --mode "$CASE_MODE" --shard "$INDEX" --total "$TOTAL" \
+        | tr ' ' '\n'
+    )
+    python3 -m spyres.cli harness run \
+      "${HARNESS_ARGS[@]}" \
+      --jobs 2 \
+      --max-rss-gb 5.5 \
+      --case-rss-ceilings \
+      --work-dir "$WORK_DIR/logs" \
+      --json-out "$WORK_DIR/shard_${INDEX}.json"
+    python3 - "$WORK_DIR/shard_${INDEX}.json" <<'PY'
+import json, pathlib, sys
+payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+cases = payload.get("cases", [])
+assert cases, f"No cases recorded in {sys.argv[1]}"
+non_pass = [
+    f"{c.get('suite')}/{c.get('case')}: {c.get('verdict')}"
+    for c in cases
+    if c.get("verdict") != "pass"
+]
+assert not non_pass, f"Non-pass verdicts in instrumented coverage shard: {non_pass}"
+print(f"All {len(cases)} instrumented cases passed bit-identically.")
+PY
+    shopt -s nullglob
+    PROFRAWS=("${PROFRAW_DIR}"/*.profraw)
+    if [ "${#PROFRAWS[@]}" -eq 0 ]; then
+      echo "No .profraw files produced in ${PROFRAW_DIR}" >&2
+      exit 1
+    fi
+    "$LLVM_PROFDATA" merge -sparse "${PROFRAWS[@]}" -o "$PROFDATA"
+    "$LLVM_COV" export --format=lcov \
+      --instr-profile="$PROFDATA" \
+      --ignore-filename-regex='(/\.cargo/|/rustc/|(^|/)crates/spyres-py/|(^|/)(unit_tests/|tests/|tests\.rs$|[^/]*_tests\.rs$))' \
+      "$SO_PATH" > "$OUT_LCOV"
+    if ! grep -q '^DA:' "$OUT_LCOV"; then
+      echo "Exported LCOV ${OUT_LCOV} contains no DA records" >&2
+      exit 1
+    fi
+    ;;
   python)
     OUT_JSON="${2:?Usage: run_coverage.sh python <output-json>}"
     mkdir -p "$(dirname "$OUT_JSON")"
@@ -112,7 +209,7 @@ case "$MODE" in
       -q
     ;;
   *)
-    echo "Unknown coverage mode: $MODE (expected 'rust-shard', 'python', or 'python-shard')" >&2
+    echo "Unknown coverage mode: $MODE (expected 'rust-shard', 'rust-case-build', 'rust-case-shard', 'python', or 'python-shard')" >&2
     exit 2
     ;;
 esac

@@ -51,9 +51,11 @@ def parse_llvm_cov_summary(
         parts = rest.split("/")
         if len(parts) < 2 or parts[1] != "src":
             continue
+        crate_name = parts[0]
+        if crate_name == "spyres-py":
+            continue
         if len(parts) > 2 and _is_rust_test_file(parts[2:]):
             continue
-        crate_name = parts[0]
         lines_summary = fitem.get("summary", {}).get("lines", {})
         count = int(lines_summary.get("count", 0))
         covered = int(lines_summary.get("covered", 0))
@@ -159,6 +161,9 @@ def write_coverage_summary(
     *,
     measured_at_utc: str | None = None,
     measured_commit: str | None = None,
+    rust_with_cases_json_path: pathlib.Path | None = None,
+    case_mode: str | None = None,
+    cases_measured: int | None = None,
 ) -> dict[str, Any]:
     """Combine Rust and Python JSON reports into ``coverage_summary.json``."""
     rust_raw = json.loads(rust_json_path.read_text(encoding="utf-8"))
@@ -173,6 +178,16 @@ def write_coverage_summary(
         "rust": parse_llvm_cov_summary(rust_raw),
         "python": parse_pytest_cov_json(py_raw),
     }
+    if rust_with_cases_json_path is not None:
+        rust_cases_raw = json.loads(
+            rust_with_cases_json_path.read_text(encoding="utf-8")
+        )
+        rust_cases = parse_llvm_cov_summary(rust_cases_raw)
+        if case_mode:
+            rust_cases["case_mode"] = case_mode
+        if cases_measured is not None:
+            rust_cases["cases_measured"] = int(cases_measured)
+        summary["rust_with_cases"] = rust_cases
     if measured_commit:
         summary["measured_commit"] = measured_commit
     out_path.parent.mkdir(parents=True, exist_ok=True)
