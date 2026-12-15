@@ -71,8 +71,20 @@ def get_co_meta_jax(prefix: str) -> dict[str, Any]:
             num_gt[iz, ix] = ngt
             for n in range(nco):
                 dc, do = struct.unpack_from("<2d", mv, p)
-                sub_present = mv[p + 16] != 0
-                p += 17 + (nlr * nlt * 2 if sub_present else 0)
+                sub_kind = mv[p + 16]
+                if sub_kind == 0:
+                    payload_bytes = 0
+                elif sub_kind == 1:
+                    payload_bytes = nlr * nlt * 2
+                elif sub_kind == 2:
+                    payload_bytes = nlr * nlt * 8
+                else:
+                    msg = (
+                        f"Unsupported CO subtable kind {sub_kind} in "
+                        "kap_tables_full.bin"
+                    )
+                    raise ValueError(msg)
+                p += 17 + payload_bytes
                 dxc_arr[iz, ix, n] = dc
                 dxo_arr[iz, ix, n] = do
                 dxc_l_arr[iz, ix, n] = np.log10(z_v + 1.0e-3 + dc)
@@ -150,9 +162,9 @@ def get_co_z_coeffs_jax(prefix: str, iz: int) -> jax.Array:
         nco, _ = struct.unpack_from("<2I", mv, p)
         p += 48 + (nlr + nlt) * 8
         for n in range(nco):
-            sub_present = mv[p + 16] != 0
+            sub_kind = mv[p + 16]
             p += 17
-            if sub_present:
+            if sub_kind == 1:
                 raw[ix, n] = (
                     np.frombuffer(mv, dtype="<i2", count=nlr * nlt, offset=p)
                     .astype(np.float64)
@@ -160,6 +172,19 @@ def get_co_z_coeffs_jax(prefix: str, iz: int) -> jax.Array:
                     / 1000.0
                 )
                 p += nlr * nlt * 2
+            elif sub_kind == 2:
+                raw[ix, n] = (
+                    np.frombuffer(mv, dtype="<f8", count=nlr * nlt, offset=p)
+                    .copy()
+                    .reshape(nlt, nlr)
+                )
+                p += nlr * nlt * 8
+            elif sub_kind != 0:
+                msg = (
+                    f"Unsupported CO subtable kind {sub_kind} in "
+                    "kap_tables_full.bin"
+                )
+                raise ValueError(msg)
     coeffs, _, _ = tables_jax.fit_bicubic_batch(
         lrs, lts, raw.reshape(nx * 60, nlt, nlr)
     )
@@ -242,6 +267,7 @@ def get_kapcn_jax() -> dict[str, Any]:
     lrs, lts = meta["log_rs_np"], meta["log_ts_np"]
     nlr, nlt, nz = int(lrs.shape[0]), int(lts.shape[0]), meta["num_zs"]
     p = int(meta["offset"])
+    is_v2 = bool(meta.get("is_v2", False))
     zs = np.zeros(nz, dtype=np.float64)
     fcs = np.zeros((nz, 7), dtype=np.float64)
     fns = np.zeros((nz, 3), dtype=np.float64)
@@ -254,13 +280,32 @@ def get_kapcn_jax() -> dict[str, Any]:
         fns[iz] = np.frombuffer(mv, dtype="<f8", count=3, offset=p)
         p += 24
         for s in range(63):
-            raw[iz, s] = (
-                np.frombuffer(mv, dtype="<i2", count=nlr * nlt, offset=p)
-                .astype(np.float64)
-                .reshape(nlt, nlr)
-                / 1000.0
-            )
-            p += nlr * nlt * 2
+            if is_v2:
+                kind = mv[p]
+                p += 1
+            else:
+                kind = 1
+            if kind == 1:
+                raw[iz, s] = (
+                    np.frombuffer(mv, dtype="<i2", count=nlr * nlt, offset=p)
+                    .astype(np.float64)
+                    .reshape(nlt, nlr)
+                    / 1000.0
+                )
+                p += nlr * nlt * 2
+            elif kind == 2:
+                raw[iz, s] = (
+                    np.frombuffer(mv, dtype="<f8", count=nlr * nlt, offset=p)
+                    .copy()
+                    .reshape(nlt, nlr)
+                )
+                p += nlr * nlt * 8
+            else:
+                msg = (
+                    f"Unsupported kapCN subgrid kind {kind} in "
+                    "kap_tables_full.bin"
+                )
+                raise ValueError(msg)
     coeffs, ili_r, ili_t = tables_jax.fit_bicubic_batch(
         lrs, lts, raw.reshape(nz * 63, nlt, nlr)
     )

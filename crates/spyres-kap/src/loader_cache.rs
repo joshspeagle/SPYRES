@@ -20,11 +20,14 @@ use crate::loader_ascii::{
 use crate::loader_parse::parse_kap_tables;
 use crate::types::KapError;
 
-/// Magic header for `FMKAP001` opacity binary payload.
+/// Magic header for `FMKAP001` compact opacity binary payload.
 pub const KAP_FULL_BIN_MAGIC: &[u8; 8] = b"FMKAP001";
 
+/// Magic header for `FMKAP002` lossless opacity binary payload (supports per-slice `f64`, `#1241`).
+pub const KAP_FULL_BIN_MAGIC_V2: &[u8; 8] = b"FMKAP002";
+
 /// Builder version stamped into `FMCENV01` runtime caches for `kap`.
-const KAP_CACHE_BUILDER_VERSION: u32 = 1;
+const KAP_CACHE_BUILDER_VERSION: u32 = 2;
 
 pub(crate) const FIXED_PREFIXES: &[&str] = &[
     "gs98",

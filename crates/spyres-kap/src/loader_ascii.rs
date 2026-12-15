@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Full opacity table builder and verified runtime cache manager (`FMKAP001`).
+//! Full opacity table builder and verified runtime cache manager (`FMKAP001` / `FMKAP002`).
 //!
 //! Loads the verified immutable `$SPYRES_DATA_DIR/kap_full/kap_tables_full.bin`
-//! installed by `spyres data fetch`, or builds the `FMKAP001` payload from
-//! upstream `MESA_DIR/data/kap_data` ASCII files plus a pre-converted
+//! installed by `spyres data fetch`, or builds the `FMKAP001`/`FMKAP002` payload
+//! from upstream `MESA_DIR/data/kap_data` ASCII files plus a pre-converted
 //! `aesopus_section.bin` (caching the `FMCENV01` output strictly under
 //! [`spyres_utils::resolve_spyres_cache_dir`]). Never invokes Python at runtime.
 
+use crate::loader::RawKapGrid;
 pub(crate) use crate::loader_cache::load_or_build_kap_tables;
 pub use crate::loader_cache::{
     build_full_kap_tables_file, find_kap_bundle_dir, find_kap_data_dir,
     kap_source_relpaths, load_or_build_kap_tables_in, KAP_FULL_BIN_MAGIC,
+    KAP_FULL_BIN_MAGIC_V2,
 };
 use crate::loader_cache::{
     kapcn_filename, CO_PREFIXES, CO_XS, CO_ZS, FIXED_NUM_XS, FIXED_PREFIXES,
@@ -21,7 +23,6 @@ use crate::spline::get_output_string;
 use crate::types::KapError;
 use rayon::prelude::*;
 use spyres_math::str_to_double;
-use spyres_utils::is_bad;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -58,30 +59,57 @@ pub(crate) fn parse_f64_tok_raw<'a>(
     })
 }
 
-pub(crate) fn pack_log_kap_i16(
-    val: f64,
-    path: &Path,
-    label: &str,
-) -> Result<i16, KapError> {
-    // SPYRES `FMKAP001` storage-container `i16` limit (`val * 1000`, `#1241`):
-    // upstream `load_kap.f90:650-671` / `load_co_kap.f90:782-803` fit and
-    // zero post-fit in `Check_Interpolation_Data` (and `kapcn.f90` fits raw
-    // `f64`), whereas `FMKAP001` packs pre-fit `log_kap` as `i16` and cannot
-    // represent `NaN`/`Inf` or values outside `[-32.768, 32.767]`.
-    if is_bad(val) {
-        return Err(KapError::TableIo(format!(
-            "cannot pack non-finite {label} ({val}) into FMKAP001 i16 container (#1241) in {}",
-            path.display()
-        )));
+/// Pack `val` as scaled `i16` (`(val * 1000.0).round()`) iff decoding
+/// `f64::from(q) / 1000.0 == val` is lossless (`#1241`).
+pub(crate) fn try_pack_log_kap_i16(val: f64) -> Option<i16> {
+    if !val.is_finite() {
+        return None;
     }
     let scaled = (val * 1000.0).round();
     if !(f64::from(i16::MIN)..=f64::from(i16::MAX)).contains(&scaled) {
-        return Err(KapError::TableIo(format!(
-            "cannot pack out-of-range {label} ({val}) into FMKAP001 i16 container (#1241) in {}",
-            path.display()
-        )));
+        return None;
     }
-    Ok(scaled as i16)
+    let q = scaled as i16;
+    if f64::from(q) / 1000.0 == val {
+        Some(q)
+    } else {
+        None
+    }
+}
+
+/// Encode raw `f64` grid values as compact `ScaledI16` when lossless, or `RawF64`
+/// for non-finite, out-of-`i16`-range, or >3-decimal values (`#1241`).
+pub(crate) fn encode_raw_kap_grid(vals: Vec<f64>) -> RawKapGrid {
+    let mut packed = Vec::with_capacity(vals.len());
+    for &v in &vals {
+        let Some(q) = try_pack_log_kap_i16(v) else {
+            return RawKapGrid::RawF64(vals);
+        };
+        packed.push(q);
+    }
+    RawKapGrid::ScaledI16(packed)
+}
+
+fn push_raw_kap_grid(buf: &mut Vec<u8>, grid: &RawKapGrid) {
+    match grid {
+        RawKapGrid::ScaledI16(v) => {
+            for &q in v {
+                buf.extend_from_slice(&q.to_le_bytes());
+            }
+        }
+        RawKapGrid::RawF64(v) => {
+            for &f in v {
+                buf.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+    }
+}
+
+fn grid_kind_tag(grid: &RawKapGrid) -> u8 {
+    match grid {
+        RawKapGrid::ScaledI16(_) => 1,
+        RawKapGrid::RawF64(_) => 2,
+    }
 }
 
 fn parse_usize_str(
@@ -114,7 +142,7 @@ fn parse_fixed_file_bytes(
     path: &Path,
     x: f64,
     z: f64,
-) -> Result<Vec<u8>, KapError> {
+) -> Result<(bool, Vec<u8>), KapError> {
     let text = fs::read_to_string(path).map_err(|e| {
         KapError::TableIo(format!("failed to read {}: {e}", path.display()))
     })?;
@@ -147,18 +175,24 @@ fn parse_fixed_file_bytes(
         log_rs.push(parse_f64_tok_raw(&mut toks, path, "logR")?);
     }
     let mut log_ts = Vec::with_capacity(num_lt);
-    let mut raw_i16 = Vec::with_capacity(num_lr * num_lt);
+    let mut raw_vals = Vec::with_capacity(num_lr * num_lt);
     for _ in 0..num_lt {
         log_ts.push(parse_f64_tok_raw(&mut toks, path, "logT")?);
         for _ in 0..num_lr {
-            let v = parse_f64_tok_raw(&mut toks, path, "log_kap")?;
-            raw_i16.push(pack_log_kap_i16(v, path, "log_kap")?);
+            raw_vals.push(parse_f64_tok_raw(&mut toks, path, "log_kap")?);
         }
     }
 
+    let grid = encode_raw_kap_grid(raw_vals);
+    let kind = grid_kind_tag(&grid);
+    let needs_v2 = kind == 2;
+    let payload_bytes = match &grid {
+        RawKapGrid::ScaledI16(v) => v.len() * 2,
+        RawKapGrid::RawF64(v) => v.len() * 8,
+    };
     let mut out =
-        Vec::with_capacity(64 + (num_lr + num_lt) * 8 + raw_i16.len() * 2);
-    push_u8(&mut out, 1);
+        Vec::with_capacity(64 + (num_lr + num_lt) * 8 + payload_bytes);
+    push_u8(&mut out, kind);
     push_f64(&mut out, x);
     push_f64(&mut out, z);
     push_f64(&mut out, log_r_min);
@@ -173,17 +207,15 @@ fn parse_fixed_file_bytes(
     for v in log_ts {
         push_f64(&mut out, v);
     }
-    for v in raw_i16 {
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-    Ok(out)
+    push_raw_kap_grid(&mut out, &grid);
+    Ok((needs_v2, out))
 }
 
 fn parse_co_file_bytes(
     path: &Path,
     x: f64,
     z: f64,
-) -> Result<([f64; 4], Vec<u8>), KapError> {
+) -> Result<(bool, [f64; 4], Vec<u8>), KapError> {
     let text = fs::read_to_string(path).map_err(|e| {
         KapError::TableIo(format!("failed to read {}: {e}", path.display()))
     })?;
@@ -238,7 +270,8 @@ fn parse_co_file_bytes(
 
     let mut log_rs = Vec::new();
     let mut log_ts = Vec::new();
-    let mut sub_grids: Vec<Vec<i16>> = Vec::with_capacity(num_co_tables);
+    let mut sub_grids: Vec<RawKapGrid> = Vec::with_capacity(num_co_tables);
+    let mut needs_v2 = false;
     while line_idx < lines.len() && sub_grids.len() < num_co_tables {
         if lines[line_idx].trim_start().starts_with("logT") {
             let mut toks = lines[line_idx + 1..]
@@ -249,17 +282,24 @@ fn parse_co_file_bytes(
                 lrs.push(parse_f64_tok_raw(&mut toks, path, "CO logR")?);
             }
             let mut lts = Vec::with_capacity(num_lt);
-            let mut grid = Vec::with_capacity(num_lr * num_lt);
+            let mut raw_vals = Vec::with_capacity(num_lr * num_lt);
             for _ in 0..num_lt {
                 lts.push(parse_f64_tok_raw(&mut toks, path, "CO logT")?);
                 for _ in 0..num_lr {
-                    let v = parse_f64_tok_raw(&mut toks, path, "CO log_kap")?;
-                    grid.push(pack_log_kap_i16(v, path, "CO log_kap")?);
+                    raw_vals.push(parse_f64_tok_raw(
+                        &mut toks,
+                        path,
+                        "CO log_kap",
+                    )?);
                 }
             }
             if log_rs.is_empty() {
                 log_rs = lrs;
                 log_ts = lts;
+            }
+            let grid = encode_raw_kap_grid(raw_vals);
+            if matches!(grid, RawKapGrid::RawF64(_)) {
+                needs_v2 = true;
             }
             sub_grids.push(grid);
             line_idx += 2 + num_lt;
@@ -296,12 +336,10 @@ fn parse_co_file_bytes(
     for ((dxc, dxo), grid) in dxc_dxo.into_iter().zip(sub_grids) {
         push_f64(&mut out, dxc);
         push_f64(&mut out, dxo);
-        push_u8(&mut out, 1);
-        for v in grid {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
+        push_u8(&mut out, grid_kind_tag(&grid));
+        push_raw_kap_grid(&mut out, &grid);
     }
-    Ok((zfracs, out))
+    Ok((needs_v2, zfracs, out))
 }
 
 fn read_aesopus_section_bytes(
@@ -390,9 +428,16 @@ pub(crate) fn parse_kapcn_fixed_f(
     parse_f64_str(&normalized, path, label)
 }
 
-/// Build packed `kapCN` section bytes (`read_kapCN_tables` /
-/// `read_one_kapCN_table` in `kap/private/kapcn.f90`).
-pub fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
+struct KapCnSectionData {
+    log_rs: Vec<f64>,
+    log_ts: Vec<f64>,
+    z_payloads: Vec<(f64, [f64; 7], [f64; 3], Vec<RawKapGrid>)>,
+    needs_v2: bool,
+}
+
+fn parse_kapcn_section_data(
+    kap_dir: &Path,
+) -> Result<KapCnSectionData, KapError> {
     let fcn_path = kap_dir.join("kR_Z_fCN.data");
     let fcn_text = fs::read_to_string(&fcn_path).map_err(|e| {
         KapError::TableIo(format!("failed to read {}: {e}", fcn_path.display()))
@@ -434,6 +479,7 @@ pub fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
     let mut log_rs = Vec::new();
     let mut log_ts = Vec::new();
     let mut z_payloads = Vec::with_capacity(rows.len());
+    let mut needs_v2 = false;
     for &(z, fcs, fns) in &rows {
         let fname = kapcn_filename(z);
         if fname.is_empty() {
@@ -481,7 +527,7 @@ pub fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
                         cn_path.display()
                     )));
                 }
-                let mut grid = Vec::with_capacity(num_lr * 18);
+                let mut raw_vals = Vec::with_capacity(num_lr * 18);
                 let mut lts = Vec::with_capacity(18);
                 for j in 0..18 {
                     // `kap/private/kapcn.f90:201`: `read(io,'(f5.3,17f7.3)') logT(j), table(:,j)`
@@ -493,7 +539,7 @@ pub fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
                         "kapCN logT",
                     )?);
                     for c in 0..num_lr {
-                        let v = parse_kapcn_fixed_f(
+                        raw_vals.push(parse_kapcn_fixed_f(
                             fixed_field(
                                 row_line,
                                 5 + c * 7,
@@ -504,16 +550,15 @@ pub fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
                             3,
                             &cn_path,
                             "kapCN log_kap",
-                        )?;
-                        grid.push(pack_log_kap_i16(
-                            v,
-                            &cn_path,
-                            "kapCN log_kap",
                         )?);
                     }
                 }
                 if log_ts.is_empty() {
                     log_ts = lts;
+                }
+                let grid = encode_raw_kap_grid(raw_vals);
+                if matches!(grid, RawKapGrid::RawF64(_)) {
+                    needs_v2 = true;
                 }
                 sub_grids.push(grid);
                 idx += 19;
@@ -531,35 +576,60 @@ pub fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
         z_payloads.push((z, fcs, fns, sub_grids));
     }
 
+    Ok(KapCnSectionData {
+        log_rs,
+        log_ts,
+        z_payloads,
+        needs_v2,
+    })
+}
+
+fn encode_kapcn_section_bytes(
+    data: &KapCnSectionData,
+    tagged_v2: bool,
+) -> Vec<u8> {
     let mut out = Vec::new();
-    push_u32(&mut out, z_payloads.len());
-    push_u32(&mut out, log_rs.len());
-    push_u32(&mut out, log_ts.len());
-    for v in log_rs {
+    push_u32(&mut out, data.z_payloads.len());
+    push_u32(&mut out, data.log_rs.len());
+    push_u32(&mut out, data.log_ts.len());
+    for &v in &data.log_rs {
         push_f64(&mut out, v);
     }
-    for v in log_ts {
+    for &v in &data.log_ts {
         push_f64(&mut out, v);
     }
-    for (z, fcs, fns, grids) in z_payloads {
-        push_f64(&mut out, z);
-        for v in fcs {
+    for (z, fcs, fns, grids) in &data.z_payloads {
+        push_f64(&mut out, *z);
+        for &v in fcs {
             push_f64(&mut out, v);
         }
-        for v in fns {
+        for &v in fns {
             push_f64(&mut out, v);
         }
         for g in grids {
-            for v in g {
-                out.extend_from_slice(&v.to_le_bytes());
+            if tagged_v2 {
+                push_u8(&mut out, grid_kind_tag(g));
             }
+            push_raw_kap_grid(&mut out, g);
         }
     }
-    Ok(out)
+    out
 }
 
-/// Assemble an `FMKAP001` payload buffer from upstream `kap_data` ASCII files
-/// and a pre-converted `aesopus_section.bin`.
+/// Build packed `kapCN` section bytes (`read_kapCN_tables` /
+/// `read_one_kapCN_table` in `kap/private/kapcn.f90`).
+///
+/// Emits compact untagged `i16` (`FMKAP001`) bytes when every entry packs
+/// losslessly as `i16`, or tagged per-subgrid (`1`=`i16`, `2`=`f64`) bytes
+/// when any entry requires lossless `f64` storage (`#1241`).
+pub fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
+    let data = parse_kapcn_section_data(kap_dir)?;
+    Ok(encode_kapcn_section_bytes(&data, data.needs_v2))
+}
+
+/// Assemble an `FMKAP001` (or `FMKAP002` when any slice requires lossless `f64`)
+/// payload buffer from upstream `kap_data` ASCII files and a pre-converted
+/// `aesopus_section.bin` (`#1241`).
 ///
 /// # Errors
 /// Returns [`KapError::TableIo`] if any upstream table or `aesopus_section.bin`
@@ -570,6 +640,7 @@ pub fn build_full_kap_tables_bytes(
 ) -> Result<Vec<u8>, KapError> {
     let mut out = Vec::with_capacity(120_000_000);
     out.extend_from_slice(KAP_FULL_BIN_MAGIC);
+    let mut needs_v2 = false;
 
     // 1. Fixed-metal & low-T sets (8 standard + Freedman11 = 9 sets)
     push_u32(&mut out, FIXED_PREFIXES.len() + 1);
@@ -584,9 +655,12 @@ pub fn build_full_kap_tables_bytes(
                 tasks.push((iz, x, z, kap_dir.join(fname)));
             }
         }
-        let parsed: Vec<(usize, Vec<u8>)> = tasks
+        let parsed: Vec<(usize, bool, Vec<u8>)> = tasks
             .into_par_iter()
-            .map(|(iz, x, z, p)| Ok((iz, parse_fixed_file_bytes(&p, x, z)?)))
+            .map(|(iz, x, z, p)| {
+                let (v2, b) = parse_fixed_file_bytes(&p, x, z)?;
+                Ok((iz, v2, b))
+            })
             .collect::<Result<Vec<_>, KapError>>()?;
         let mut pos = 0;
         for (iz, &z) in FIXED_ZS.iter().enumerate() {
@@ -594,7 +668,8 @@ pub fn build_full_kap_tables_bytes(
             push_f64(&mut out, z);
             push_u32(&mut out, n_x);
             for _ in 0..n_x {
-                out.extend_from_slice(&parsed[pos].1);
+                needs_v2 |= parsed[pos].1;
+                out.extend_from_slice(&parsed[pos].2);
                 pos += 1;
             }
         }
@@ -604,7 +679,9 @@ pub fn build_full_kap_tables_bytes(
     push_u32(&mut out, FREEDMAN_ZS.len());
     for &z in &FREEDMAN_ZS {
         let (fname, _) = create_fname("lowT_Freedman11", true, 0.0, z)?;
-        let x_bytes = parse_fixed_file_bytes(&kap_dir.join(fname), 0.0, z)?;
+        let (v2, x_bytes) =
+            parse_fixed_file_bytes(&kap_dir.join(fname), 0.0, z)?;
+        needs_v2 |= v2;
         push_f64(&mut out, z);
         push_u32(&mut out, 1);
         out.extend_from_slice(&x_bytes);
@@ -622,23 +699,24 @@ pub fn build_full_kap_tables_bytes(
                 tasks.push((iz, x, z, kap_dir.join(fname)));
             }
         }
-        let parsed: Vec<(usize, [f64; 4], Vec<u8>)> = tasks
+        let parsed: Vec<(usize, bool, [f64; 4], Vec<u8>)> = tasks
             .into_par_iter()
             .map(|(iz, x, z, p)| {
-                let (zf, b) = parse_co_file_bytes(&p, x, z)?;
-                Ok((iz, zf, b))
+                let (v2, zf, b) = parse_co_file_bytes(&p, x, z)?;
+                Ok((iz, v2, zf, b))
             })
             .collect::<Result<Vec<_>, KapError>>()?;
         let mut pos = 0;
         for &z in &CO_ZS {
-            let zf = parsed[pos].1;
+            let zf = parsed[pos].2;
             push_f64(&mut out, z);
             for v in zf {
                 push_f64(&mut out, v);
             }
             push_u32(&mut out, CO_XS.len());
             for _ in 0..CO_XS.len() {
-                out.extend_from_slice(&parsed[pos].2);
+                needs_v2 |= parsed[pos].1;
+                out.extend_from_slice(&parsed[pos].3);
                 pos += 1;
             }
         }
@@ -649,7 +727,12 @@ pub fn build_full_kap_tables_bytes(
     out.extend_from_slice(&aes_bytes);
 
     // 4. kapCN
-    let cn_bytes = build_kapcn_section_bytes(kap_dir)?;
+    let cn_data = parse_kapcn_section_data(kap_dir)?;
+    needs_v2 |= cn_data.needs_v2;
+    if needs_v2 {
+        out[..8].copy_from_slice(KAP_FULL_BIN_MAGIC_V2);
+    }
+    let cn_bytes = encode_kapcn_section_bytes(&cn_data, needs_v2);
     out.extend_from_slice(&cn_bytes);
 
     let _validated = parse_kap_tables(&out)?;

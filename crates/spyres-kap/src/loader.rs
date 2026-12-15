@@ -108,6 +108,62 @@ pub fn fit_kap_spline(
     Ok(fitted)
 }
 
+/// Backing storage for raw $\log_{10} \kappa$ table grid entries.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RawKapGrid {
+    /// Lossless $\times 1000$ quantized `i16` values (`FMKAP001`, and compact slices in `FMKAP002`).
+    ScaledI16(Vec<i16>),
+    /// Full IEEE-754 `f64` values preserving non-finite (`NaN`/`Inf`), signed zero,
+    /// out-of-`i16`-range, and full-precision decimal values (`FMKAP002`, `#1241`).
+    RawF64(Vec<f64>),
+}
+
+impl RawKapGrid {
+    /// Decode grid values into IEEE-754 `f64` values for bicubic spline fitting.
+    #[must_use]
+    pub fn to_f64_vec(&self) -> Vec<f64> {
+        match self {
+            Self::ScaledI16(v) => {
+                v.iter().map(|&q| f64::from(q) / 1000.0).collect()
+            }
+            Self::RawF64(v) => v.clone(),
+        }
+    }
+
+    /// Return the number of grid entries.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        match self {
+            Self::ScaledI16(v) => v.len(),
+            Self::RawF64(v) => v.len(),
+        }
+    }
+
+    /// Return `true` if the grid contains zero entries.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Borrow the underlying `i16` buffer when stored in scaled `i16` representation.
+    #[must_use]
+    pub fn as_i16(&self) -> Option<&[i16]> {
+        match self {
+            Self::ScaledI16(v) => Some(v.as_slice()),
+            Self::RawF64(_) => None,
+        }
+    }
+
+    /// Borrow the underlying `f64` buffer when stored in raw IEEE-754 `f64` representation.
+    #[must_use]
+    pub fn as_f64(&self) -> Option<&[f64]> {
+        match self {
+            Self::ScaledI16(_) => None,
+            Self::RawF64(v) => Some(v.as_slice()),
+        }
+    }
+}
+
 /// Single 2D $(\log_{10} R, \log_{10} T)$ fixed-metal or low-$T$ opacity table.
 pub struct KapXTable {
     /// Hydrogen mass fraction $X$.
@@ -126,8 +182,8 @@ pub struct KapXTable {
     pub log_rs: Vec<f64>,
     /// Tabulated $\log_{10}(T/\mathrm{K})$ grid.
     pub log_ts: Vec<f64>,
-    /// Raw $1000 \times \log_{10} \kappa$ integer values (`None` if not embedded).
-    pub raw_i16: Option<Vec<i16>>,
+    /// Raw $\log_{10} \kappa$ grid storage (`ScaledI16` or lossless `RawF64`, `None` if not embedded).
+    pub raw_grid: Option<RawKapGrid>,
     /// Lazily fitted `(coeffs, ili_log_rs, ili_log_ts)` spline coefficients.
     pub(crate) spline: SplineCell,
 }
@@ -144,13 +200,12 @@ impl KapXTable {
         if let Some(cached) = self.spline.get() {
             return cached.as_ref().map_err(Clone::clone);
         }
-        let raw = self.raw_i16.as_ref().ok_or(KapError::MissingTable(
+        let raw = self.raw_grid.as_ref().ok_or(KapError::MissingTable(
             "fixed X table slice not embedded",
         ))?;
         self.spline
             .get_or_init(|| {
-                let vals: Vec<f64> =
-                    raw.iter().map(|&v| f64::from(v) / 1000.0).collect();
+                let vals = raw.to_f64_vec();
                 fit_kap_spline(
                     &self.log_rs,
                     &self.log_ts,
@@ -190,8 +245,8 @@ pub struct KapCoSubTable {
     pub dxc_lookup: f64,
     /// Precomputed $\log_{10}(Z + 10^{-3} + \delta X_{\mathrm{O}})$.
     pub dxo_lookup: f64,
-    /// Raw $1000 \times \log_{10} \kappa$ values (`None` if not embedded).
-    pub raw_i16: Option<Vec<i16>>,
+    /// Raw $\log_{10} \kappa$ grid storage (`ScaledI16` or lossless `RawF64`, `None` if not embedded).
+    pub raw_grid: Option<RawKapGrid>,
     /// Lazily fitted bicubic spline `(coeffs, ili_log_rs, ili_log_ts)`.
     pub(crate) spline: SplineCell,
 }
@@ -211,13 +266,12 @@ impl KapCoSubTable {
             return cached.as_ref().map_err(Clone::clone);
         }
         let raw = self
-            .raw_i16
+            .raw_grid
             .as_ref()
             .ok_or(KapError::MissingTable("CO subtable not embedded"))?;
         self.spline
             .get_or_init(|| {
-                let vals: Vec<f64> =
-                    raw.iter().map(|&v| f64::from(v) / 1000.0).collect();
+                let vals = raw.to_f64_vec();
                 fit_kap_spline(
                     log_rs,
                     log_ts,
@@ -373,8 +427,8 @@ pub struct KapCnZSet {
     pub fcs: [f64; 7],
     /// Nitrogen enhancement factors $f_{\mathrm{N}}$ (`3` points).
     pub fns: [f64; 3],
-    /// Raw $1000 \times \log_{10} \kappa$ grids for each of the `63` sub-tables.
-    pub raw_i16: Vec<Vec<i16>>,
+    /// Raw $\log_{10} \kappa$ grids (`ScaledI16` or lossless `RawF64`) for each of the `63` sub-tables.
+    pub raw_grids: Vec<RawKapGrid>,
     /// Lazily fitted bicubic splines for each of the `63` sub-tables.
     pub(crate) splines: Vec<SplineCell>,
 }
@@ -395,12 +449,11 @@ impl KapCnZSet {
             "kapCN subtable index out of range",
         ))?;
         let raw = self
-            .raw_i16
+            .raw_grids
             .get(tbl_idx)
             .ok_or(KapError::MissingTable("kapCN subtable data missing"))?;
         cell.get_or_init(|| {
-            let vals: Vec<f64> =
-                raw.iter().map(|&v| f64::from(v) / 1000.0).collect();
+            let vals = raw.to_f64_vec();
             fit_kap_spline(
                 log_rs,
                 log_ts,

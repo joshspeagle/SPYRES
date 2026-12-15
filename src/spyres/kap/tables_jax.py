@@ -35,6 +35,7 @@ KAP_CO_DXS: tuple[float, ...] = (
 _RAW_FILE: Any = None
 _RAW_MMAP: mmap.mmap | None = None
 _RAW_BYTES: memoryview | None = None
+_IS_V2: bool = False
 FIXED_INDEX: dict[str, list[tuple[float, list[tuple[int, int]]]]] = {}
 CO_INDEX: dict[
     str, list[tuple[float, tuple[float, float, float, float], list[int]]]
@@ -172,8 +173,8 @@ def _find_kap_bin_path() -> pathlib.Path:
 
 
 def reset_index_cache() -> None:
-    """Release `FMKAP001` mmap handles and clear parsed index caches."""
-    global _RAW_FILE, _RAW_MMAP, _RAW_BYTES
+    """Release `FMKAP001`/`FMKAP002` mmap handles and clear parsed caches."""
+    global _RAW_FILE, _RAW_MMAP, _RAW_BYTES, _IS_V2
     if _RAW_BYTES is not None:
         _RAW_BYTES.release()
         _RAW_BYTES = None
@@ -183,6 +184,7 @@ def reset_index_cache() -> None:
     if _RAW_FILE is not None:
         _RAW_FILE.close()
         _RAW_FILE = None
+    _IS_V2 = False
     FIXED_INDEX.clear()
     CO_INDEX.clear()
     AESOPUS_META.clear()
@@ -191,8 +193,8 @@ def reset_index_cache() -> None:
 
 
 def ensure_indexed() -> memoryview:
-    """Index and validate byte offsets across `FMKAP001` once."""
-    global _RAW_FILE, _RAW_MMAP, _RAW_BYTES
+    """Index and validate byte offsets across `FMKAP001` / `FMKAP002` once."""
+    global _RAW_FILE, _RAW_MMAP, _RAW_BYTES, _IS_V2
     if _RAW_BYTES is not None:
         return _RAW_BYTES
     kap_path = _find_kap_bin_path()
@@ -207,9 +209,11 @@ def ensure_indexed() -> memoryview:
             msg = f"Truncated kap_tables_full.bin ({total_len} bytes)"
             raise ValueError(msg)
         mm = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
-        if mm[:8] != b"FMKAP001":
+        magic = bytes(mm[:8])
+        if magic not in (b"FMKAP001", b"FMKAP002"):
             msg = "Invalid header in kap_tables binary"
             raise ValueError(msg)
+        is_v2 = magic == b"FMKAP002"
         mv = memoryview(mm)
         pos = 8
 
@@ -285,15 +289,25 @@ def ensure_indexed() -> memoryview:
                 x_list = []
                 for _ in range(u32()):
                     start = pos
-                    present = u8() != 0
+                    kind = u8()
                     _ = f64(f"{prefix}.x")
                     _ = f64(f"{prefix}.z_val")
-                    if present:
+                    if kind != 0:
+                        if kind == 1:
+                            elem_bytes = 2
+                        elif is_v2 and kind == 2:
+                            elem_bytes = 8
+                        else:
+                            msg = (
+                                f"Unsupported fixed grid kind {kind} in "
+                                "kap_tables_full.bin"
+                            )
+                            raise ValueError(msg)
                         _ = f64_arr(4, f"{prefix}.bounds")
                         nlr, nlt = u32(), u32()
                         _ = f64_arr(nlr, f"{prefix}.log_rs")
                         _ = f64_arr(nlt, f"{prefix}.log_ts")
-                        skip_checked(nlr * nlt * 2)
+                        skip_checked(nlr * nlt * elem_bytes)
                     x_list.append((start, pos))
                 z_list.append((z_val, x_list))
             local_fixed[prefix] = z_list
@@ -328,8 +342,19 @@ def ensure_indexed() -> memoryview:
                         for _ in range(nco):
                             _ = f64(f"{prefix}.dxc")
                             _ = f64(f"{prefix}.dxo")
-                            if u8() != 0:
+                            sub_kind = u8()
+                            if sub_kind == 0:
+                                pass
+                            elif sub_kind == 1:
                                 skip_checked(nlr * nlt * 2)
+                            elif is_v2 and sub_kind == 2:
+                                skip_checked(nlr * nlt * 8)
+                            else:
+                                msg = (
+                                    f"Unsupported CO subtable kind {sub_kind} "
+                                    "in kap_tables_full.bin"
+                                )
+                                raise ValueError(msg)
                     x_offsets.append(start)
                 z_list_co.append((zbase, zfracs, x_offsets))
             local_co[prefix] = z_list_co
@@ -420,7 +445,21 @@ def ensure_indexed() -> memoryview:
             _ = f64(f"kapcn.z[{iz}]")
             _ = f64_arr(7, f"kapcn.z[{iz}].fcs")
             _ = f64_arr(3, f"kapcn.z[{iz}].fns")
-            skip_checked(63 * ncn_lr * ncn_lt * 2)
+            if is_v2:
+                for _ in range(63):
+                    cn_kind = u8()
+                    if cn_kind == 1:
+                        skip_checked(ncn_lr * ncn_lt * 2)
+                    elif cn_kind == 2:
+                        skip_checked(ncn_lr * ncn_lt * 8)
+                    else:
+                        msg = (
+                            f"Unsupported kapCN subgrid kind {cn_kind} in "
+                            "kap_tables_full.bin"
+                        )
+                        raise ValueError(msg)
+            else:
+                skip_checked(63 * ncn_lr * ncn_lt * 2)
         if pos != total_len:
             msg = (
                 f"Unexpected trailing {total_len - pos} bytes in "
@@ -432,6 +471,7 @@ def ensure_indexed() -> memoryview:
             "log_rs_np": cn_lrs,
             "log_ts_np": cn_lts,
             "offset": kapcn_offset,
+            "is_v2": is_v2,
         }
     except Exception as exc:
         if mv is not None:
@@ -455,6 +495,7 @@ def ensure_indexed() -> memoryview:
     _RAW_FILE = fh
     _RAW_MMAP = mm
     _RAW_BYTES = mv
+    _IS_V2 = is_v2
     return mv
 
 
@@ -549,10 +590,11 @@ def get_fixed_set_jax(prefix: str) -> dict[str, Any]:
 
     for iz, (_, x_list) in enumerate(z_list):
         for ix, (start, _) in enumerate(x_list):
+            kind = mv[start]
             p = start + 1
             x_v, _z_v = struct.unpack_from("<2d", mv, p)
             xs_grid[iz, ix] = x_v
-            if mv[start] == 0:
+            if kind == 0:
                 continue
             lr_min, lr_max, lt_min, lt_max = struct.unpack_from(
                 "<4d", mv, p + 16
@@ -564,12 +606,24 @@ def get_fixed_set_jax(prefix: str) -> dict[str, Any]:
             p += nlr * 8
             lts = np.frombuffer(mv, dtype="<f8", count=nlt, offset=p).copy()
             p += nlt * 8
-            vals = (
-                np.frombuffer(mv, dtype="<i2", count=nlr * nlt, offset=p)
-                .astype(np.float64)
-                .reshape(nlt, nlr)
-                / 1000.0
-            )
+            if kind == 1:
+                vals = (
+                    np.frombuffer(mv, dtype="<i2", count=nlr * nlt, offset=p)
+                    .astype(np.float64)
+                    .reshape(nlt, nlr)
+                    / 1000.0
+                )
+            elif kind == 2:
+                vals = (
+                    np.frombuffer(mv, dtype="<f8", count=nlr * nlt, offset=p)
+                    .copy()
+                    .reshape(nlt, nlr)
+                )
+            else:
+                msg = (
+                    f"Unsupported fixed grid kind {kind} in kap_tables_full.bin"
+                )
+                raise ValueError(msg)
             if log_rs_ref is None:
                 log_rs_ref, log_ts_ref = lrs, lts
             bounds[iz, ix] = [lr_min, lr_max, lt_min, lt_max]
