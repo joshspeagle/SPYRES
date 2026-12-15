@@ -26,6 +26,8 @@
 //! storage is a prefix `omega(1:nz)`, so the faces ever written are the
 //! prefix up to the largest `nz` it has held.
 
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+
 /// `nz_alloc_extra` (`star_data/public/star_data_def.inc:6`).
 pub const NZ_ALLOC_EXTRA: usize = 200;
 
@@ -133,6 +135,31 @@ pub enum IncomingOmegaStorage {
     Reused,
 }
 
+#[derive(Debug, Default)]
+struct UninitializedFillHits {
+    first_allocation: AtomicUsize,
+    reused_tail: AtomicUsize,
+    has_fill: AtomicBool,
+    last_fill_bits: AtomicU64,
+}
+
+impl Clone for UninitializedFillHits {
+    fn clone(&self) -> Self {
+        Self {
+            first_allocation: AtomicUsize::new(
+                self.first_allocation.load(Ordering::Relaxed),
+            ),
+            reused_tail: AtomicUsize::new(
+                self.reused_tail.load(Ordering::Relaxed),
+            ),
+            has_fill: AtomicBool::new(self.has_fill.load(Ordering::Relaxed)),
+            last_fill_bits: AtomicU64::new(
+                self.last_fill_bits.load(Ordering::Relaxed),
+            ),
+        }
+    }
+}
+
 /// Both `omega` storages of a star.
 #[derive(Debug, Clone, Default)]
 pub struct RecycledOmegaStorage {
@@ -145,6 +172,13 @@ pub struct RecycledOmegaStorage {
     /// `s% zero_when_allocate` (`star/private/alloc.f90:1460, 1468,
     /// 1786-1789`), set by the caller from the star's controls.
     pub zero_when_allocate: bool,
+    /// Internal fill value supplied for uninitialised `FirstAllocation` and
+    /// `Reused` tail reads when a tidal deformation hook is attached
+    /// (`#796`); test-only; never set outside tests. Defaults to `0.0` in
+    /// strict production runs.
+    #[doc(hidden)]
+    pub uninitialized_fill: f64,
+    fill_hits: UninitializedFillHits,
 }
 
 impl RecycledOmegaStorage {
@@ -163,6 +197,49 @@ impl RecycledOmegaStorage {
     /// Sets the storage `other_star_info` holds.
     pub fn set_spare(&mut self, spare: Option<OmegaStorage>) {
         self.spare = spare;
+    }
+
+    pub(crate) fn record_uninitialized_fill_hit(
+        &self,
+        kind: IncomingOmegaStorage,
+        fill: f64,
+    ) {
+        match kind {
+            IncomingOmegaStorage::FirstAllocation => {
+                self.fill_hits.first_allocation.fetch_add(1, Ordering::Relaxed);
+            }
+            IncomingOmegaStorage::Reused => {
+                self.fill_hits.reused_tail.fetch_add(1, Ordering::Relaxed);
+            }
+            IncomingOmegaStorage::Reallocated => {}
+        }
+        self.fill_hits
+            .last_fill_bits
+            .store(fill.to_bits(), Ordering::Relaxed);
+        self.fill_hits.has_fill.store(true, Ordering::Relaxed);
+    }
+
+    /// Counts `(first_allocation, reused_tail)` uninitialised tail reads on
+    /// the tidal `i_rot` blend path; test-only; never read outside tests.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn uninitialized_fill_hits(&self) -> (usize, usize) {
+        (
+            self.fill_hits.first_allocation.load(Ordering::Relaxed),
+            self.fill_hits.reused_tail.load(Ordering::Relaxed),
+        )
+    }
+
+    /// Last IEEE-754 bit pattern returned on an uninitialised
+    /// `FirstAllocation`/`Reused` read, if any occurred; test-only; never read
+    /// outside tests.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn last_uninitialized_fill_bits(&self) -> Option<u64> {
+        self.fill_hits
+            .has_fill
+            .load(Ordering::Relaxed)
+            .then(|| self.fill_hits.last_fill_bits.load(Ordering::Relaxed))
     }
 
     /// The swap of `remesh` (`star/private/adjust_mesh.f90:302-319`) for a

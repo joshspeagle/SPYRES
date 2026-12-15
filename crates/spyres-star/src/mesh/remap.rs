@@ -1306,12 +1306,21 @@ pub(crate) enum OmegaReadSite {
 /// used. The binary attaches the hook only after the stars are set up
 /// (`binary/private/run_binary_support.f90:269-275`).
 ///
+/// With a tidal deformation hook attached, `FirstAllocation` (freshly
+/// allocated storage at the first remesh after load/restart,
+/// `star/private/alloc.f90:492-497`) and `Reused` unwritten tail faces
+/// (`alloc.f90:1453-1456`) supply `remesh_omega_storage.uninitialized_fill`
+/// (`0.0` in strict production runs; `#796`, `#1780`): MESA `26.4.1` restarts
+/// under `unset`, `MALLOC_PERTURB_=90`, and `MALLOC_PERTURB_=170` are
+/// bit-identical because `synchronicity` clamps the read onto `f_sync = 0` and
+/// the pre-solver `set_rotation_info` Picard passes erase the perturbation
+/// before the solver runs.
+///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] when a hook is attached and upstream
-/// reads memory with no defined value (`#169`, `#796`): a freshly
-/// allocated storage at the first remesh (`star/private/alloc.f90:492-497`)
-/// or after a reallocation (`alloc.f90:1457-1460`), or a face its storage
-/// never held, in a remesh or a split/merge remesh (deferred issue #796).
+/// reads memory with no defined value after a reallocation
+/// (`alloc.f90:1457-1460`) or in a split/merge remesh
+/// (`star/private/adjust_mesh_split_merge.f90:165-173`, `#169`, `#796`).
 pub(crate) fn omega_read_by_i_rot_blend(
     model: &StarModel,
     held: Option<f64>,
@@ -1325,35 +1334,47 @@ pub(crate) fn omega_read_by_i_rot_blend(
     if model.aux.tidal_deformation.is_none() {
         return Ok(UNRECORDED_OMEGA_STAND_IN);
     }
-    let what = match site {
-        OmegaReadSite::Remesh(IncomingOmegaStorage::FirstAllocation) => {
-            "first remesh with a tidal deformation hook attached: the storage \
-             is freshly allocated (star/private/alloc.f90:492-497)"
+    match site {
+        OmegaReadSite::Remesh(
+            kind @ (IncomingOmegaStorage::FirstAllocation
+            | IncomingOmegaStorage::Reused),
+        ) => {
+            // Deferred upstream bug #1780 (#796): `adjust1_omega` reads
+            // `s% omega(k)` via `set1_i_rot` (`star/private/mesh_adjust.f90:2102`)
+            // before setting it; supply `uninitialized_fill` (`0.0` in strict runs).
+            let fill = model.aux.remesh_omega_storage.uninitialized_fill;
+            model
+                .aux
+                .remesh_omega_storage
+                .record_uninitialized_fill_hit(kind, fill);
+            Ok(fill)
         }
         OmegaReadSite::Remesh(IncomingOmegaStorage::Reallocated) => {
-            "remesh past the capacity of the recycled storage with a tidal \
+            let what = "remesh past the capacity of the recycled storage with a tidal \
              deformation hook attached: the storage is reallocated \
-             (star/private/alloc.f90:1457-1460)"
-        }
-        OmegaReadSite::Remesh(IncomingOmegaStorage::Reused) => {
-            "remesh with a tidal deformation hook attached reads a face the \
-             recycled storage never held: uninitialised memory \
-             (star/private/alloc.f90:1453-1456)"
+             (star/private/alloc.f90:1457-1460)";
+            // Deferred issue #796.
+            Err(StarError::InvalidInput(format!(
+                "{what}; the i_rot blend reads s% omega({}) before setting it \
+                 (star/private/mesh_adjust.f90:2101-2103; #169, #796; \
+                 deferred issue #796)",
+                k + 1
+            )))
         }
         OmegaReadSite::SplitMergeTail => {
-            "split/merge remesh with a tidal deformation hook attached reads \
+            let what = "split/merge remesh with a tidal deformation hook attached reads \
              a face its storage never held: uninitialised memory \
              (star/private/adjust_mesh_split_merge.f90:165-173, \
-             alloc.f90:1771-1785)"
+             alloc.f90:1771-1785)";
+            // Deferred issue #796.
+            Err(StarError::InvalidInput(format!(
+                "{what}; the i_rot blend reads s% omega({}) before setting it \
+                 (star/private/mesh_adjust.f90:2101-2103; #169, #796; \
+                 deferred issue #796)",
+                k + 1
+            )))
         }
-    };
-    // Each of these reads is listed in deferred issue #796.
-    Err(StarError::InvalidInput(format!(
-        "{what}; the i_rot blend reads s% omega({}) before setting it \
-         (star/private/mesh_adjust.f90:2101-2103; #169, #796; \
-         deferred issue #796)",
-        k + 1
-    )))
+    }
 }
 
 pub(crate) fn execute_adjust_mesh_from_plan(
