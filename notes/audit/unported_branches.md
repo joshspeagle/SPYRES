@@ -5,20 +5,20 @@
 
 | Metric | Count |
 | :--- | ---: |
-| Scanned Rust files | 1213 |
-| Excluded test files | 183 |
+| Scanned Rust files | 1214 |
+| Excluded test files | 184 |
 | Excluded test pattern hits | 13 |
 | Suppressed Tier-2 hits | 103 |
-| Tracked code branch hits | 57 |
+| Tracked code branch hits | 54 |
 | Undeclared Tier-1/Tier-2 hits | 0 |
 | Full-manifest contradictions | 0 |
-| `unported_branch` hits | 18 |
+| `unported_branch` hits | 15 |
 | `declared_unsupported` hits | 0 |
 | `deferred_scope` hits | 1 |
 | `api_subset` hits | 9 |
 | `upstream_faithful` hits | 11 |
 | `stale_scaffolding` hits | 18 |
-| Comment hits (stale comments) | 103 (51) |
+| Comment hits (stale comments) | 102 (50) |
 
 ## Tracked Production Code Branches
 
@@ -44,7 +44,6 @@
 | `mtx::decsol_unwired::lapack_decsol` | `crates/spyres-mtx/src/mtx_decsol_unwired.rs` | `lapack_decsol` | `stale_scaffolding` | none | `allow_full` | mtx/public/mtx_bcyclic_dble_decsol.dek:full, mtx/public/mtx_dble_decsol.dek:full, mtx/public/mtx_jac.dek:full, mtx/public/mtx_tridiag_decsol.dek:full |
 | `num::mod_dc_decsol::slvrod_second_order` | `crates/spyres-num/src/mod_dc_decsol/slvrod.rs` | `slvrod` | `upstream_faithful` | none | `allow_full` | num/private/slvrod.dek:full |
 | `num::mod_newton::block_triangular_jacobian` | `crates/spyres-num/src/mod_newton.rs` | `Ctx::setmatrix` | `upstream_faithful` | none | `allow_full` | num/private/mod_newton.f90:full |
-| `rates::weak::eval_weak_reaction_info_ecapture` | `crates/spyres-rates/src/weak.rs` | `eval_weak_reaction_info` | `unported_branch` | #1790 (open) | `must_mark_partial` | rates/public/rates_lib.f90:partial |
 | `star::evolve::do_internal_evolve_rsp_relax` | `crates/spyres-star/src/evolve/evolve.rs` | `star_evolve_step_outcome_checked` | `unported_branch` | #1785 (open) | `must_mark_partial` | star/private/do_one_utils.f90:partial, star/private/evolve.f90:partial, star/private/relax.f90:partial, star/public/star_lib.f90:partial |
 | `star::evolve::step_part1_rsp_flag` | `crates/spyres-star/src/evolve/evolve.rs` | `star_evolve_step_part1_inner` | `unported_branch` | #1786 (open) | `must_mark_partial` | star/private/evolve.f90:partial, star/public/star_lib.f90:partial |
 | `star::hydro::eqns_u_flag_mass_corrections` | `crates/spyres-star/src/hydro/eqns.rs` | `check_unported_eval_equ_switches` | `upstream_faithful` | none | `allow_full` | star/private/hydro_eqns.f90:full |
@@ -65,8 +64,6 @@
 | `star::io::terminal_get1_hist_value_pgstar` | `crates/spyres-star/src/io/terminal.rs` | `get1_hist_value` | `unported_branch` | #1796 (open) | `must_mark_partial` | star/private/history.f90:partial |
 | `star::mesh::preview_split_merge_amr_rsp2` | `crates/spyres-star/src/mesh/split_merge.rs` | `preview_split_merge_amr` | `upstream_faithful` | none | `allow_full` | star/private/adjust_mesh_split_merge.f90:full |
 | `star::mesh::remesh_split_merge_with_rsp2` | `crates/spyres-star/src/mesh/split_merge.rs` | `remesh_split_merge_with` | `upstream_faithful` | none | `allow_full` | star/private/adjust_mesh_split_merge.f90:full |
-| `star::micro::local_rate_list_missing_opcode1` | `crates/spyres-star/src/micro/micro.rs` | `get_or_load_net_with_canonical_dir` | `unported_branch` | #896 (open) | `must_mark_partial` | star/private/net.f90:partial |
-| `star::micro::local_weak_rate_list_missing_be7` | `crates/spyres-star/src/micro/micro.rs` | `get_or_load_net_with_canonical_dir` | `unported_branch` | #897 (open) | `must_mark_partial` | star/private/net.f90:partial |
 | `star::micro::op_mono_not_ported_const` | `crates/spyres-star/src/micro/op_mono.rs` | `OP_MONO_NOT_PORTED` | `unported_branch` | #286 (open) | `must_mark_partial` | star/private/kap_support.f90:partial |
 | `star::micro::calc_g_rad_not_ported_body` | `crates/spyres-star/src/micro/op_mono.rs` | `calc_g_rad_not_ported` | `stale_scaffolding` | #286 (open) | `allow_full` | star/private/kap_support.f90:partial |
 | `star::micro::calc_g_rad_not_ported_decl` | `crates/spyres-star/src/micro/op_mono.rs` | `calc_g_rad_not_ported` | `stale_scaffolding` | #286 (open) | `allow_full` | star/private/kap_support.f90:partial |
@@ -107,7 +104,7 @@ None.
   - `crates/spyres-star/src/pulse/gyre_data.rs` (`GyreDataError::fmt`): `Self::Unported { what, at } => {`
   - `crates/spyres-star/src/pulse/saio.rs` (`gyre_to_pulse_write_err`): `PulseWriteError::Unsupported(format!("{what} ({at})"))`
   - `crates/spyres-star/src/pulse/saio.rs` (`gyre_to_pulse_write_err`): `GyreDataError::Unported { what, at } => {`
-- **Advisory stale comment hits:** 51
+- **Advisory stale comment hits:** 50
   - `crates/spyres-adipls/src/adipls_kernels.rs` (`adipls_kernels`): `//! its debug writes never run and are not ported.`
   - `crates/spyres-adipls/src/error.rs` (`error`): `/// Attempted to execute an unported or unsupported ADIPLS control path`
   - `crates/spyres-astero/src/search/simplex.rs` (`simplex`): `/// an unported path), so the search is wound down without further`
@@ -145,13 +142,12 @@ None.
   - `crates/spyres-star/src/inlist/runner/stage_stepper.rs` (`stage_stepper`): `// 'star_finish_step' wrote. The plots themselves are not ported`
   - `crates/spyres-star/src/io/terminal.rs` (`terminal`): `/// is not ported ('#173').`
   - `crates/spyres-star/src/mesh/remove_surface_cut.rs` (`remove_surface_cut`): `// not ported, #505; default '.false.'). The ZAMS model is built without`
-  - `crates/spyres-star/src/micro/micro.rs` (`micro`): `// A local weak list without r_be7_wk_li7: not ported, an explicit`
-  - `crates/spyres-star/src/micro/micro.rs` (`micro`): `// table, which is not ported.`
   - `crates/spyres-star/src/micro/op_mono.rs` (`op_mono`): `//! Not ported: the ''mombarg'' radiative accelerations`
   - `crates/spyres-star/src/micro/op_mono.rs` (`op_mono`): `//! the cell reads, and that store is not ported: '#906'. Failures of`
   - `crates/spyres-star/src/micro/op_mono.rs` (`op_mono`): `/// (not ported), and wherever upstream reads values it never set`
   - `crates/spyres-star/src/micro/op_mono.rs` (`op_mono`): `/// Marker carried by every "not ported" error of this module.`
   - `crates/spyres-star/src/micro/op_mono.rs` (`op_mono`): `/// 'calc_g_rad_mombarg', which is not ported ('calc_g_rad_hu' is`
+  - `crates/spyres-star/src/micro/op_mono.rs` (`op_mono`): `/// not ported, and a ''mombarg'' cell 'k >= 2' must go through`
   - `crates/spyres-star/src/micro/other_hooks.rs` (`other_hooks`): `// 'kap_lib.f90:232-233': composition derivatives not implemented.`
   - `crates/spyres-star/src/pulse/cafein.rs` (`cafein`): `/// 'calculate_brunt_n2 = false', or 'build_atm' fails / hits an unported`
   - `crates/spyres-star/src/pulse/fgong.rs` (`fgong`): `/// ['GyreDataError::Unported'] when 'add_atmosphere' requests an atmosphere`

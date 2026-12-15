@@ -824,3 +824,114 @@ fn test_parser_remove_isos_range_and_unknown_remove_reaction_match_mesa() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(res.is_err());
 }
+
+#[test]
+fn test_m1_net_764_740_734_896_897_unit_parity() {
+    // `#764`: invalid chem_id in `compute_post_burn_energetics` returns Err, not Q = 0.0.
+    let nuclides = NuclideCatalog::builtin_ref();
+    let err_764 = crate::burn::compute_post_burn_energetics(
+        nuclides,
+        &[usize::MAX],
+        &[1.0],
+        &[0.5],
+        &[0.4],
+        1.0,
+        0.0,
+    )
+    .expect_err("invalid chem_id must fail loudly");
+    assert!(err_764.to_string().contains("compute_post_burn_energetics"));
+
+    // `#740`: `simpr` uses `my_getf2`/`my_getrs1`: singular Jacobian returns Err,
+    // while `NaN` in `dens_dfdy` propagates through LU solve (`mtx_solve_routines.inc`).
+    let mut dydx_s = [1.0_f64, 1.0];
+    let mut yout_s = [0.0_f64; 2];
+    let mut dmat_s = [0.0_f64; 4];
+    let mut ipiv_s = [0_usize; 2];
+    let mut del_s = [0.0_f64; 2];
+    let mut yt_s = [0.0_f64; 2];
+    let mut noop_derivs = |_x: f64,
+                           _y: &mut [f64],
+                           dy: &mut [f64],
+                           _w: &mut ()|
+     -> Result<(), crate::types::NetError> {
+        dy.fill(0.0);
+        Ok(())
+    };
+    let singular_err = crate::burn_stepper::simpr(
+        &[0.5, 0.5],
+        &dydx_s,
+        2,
+        0.0,
+        2.0,
+        // h = 1.0 => I - h*J = diag(1, 0) puts zero pivot in final col j=2
+        // so `my_getf2` (which resets `*info = 0` per col, #1227/#1342) fails
+        // with info=2.
+        2,
+        &mut yout_s,
+        &[0.0, 0.0, 0.0, 1.0],
+        &mut dmat_s,
+        &mut ipiv_s,
+        &mut del_s,
+        &mut yt_s,
+        &mut (),
+        &mut noop_derivs,
+    )
+    .expect_err("singular Jacobian must fail my_getf2");
+    let singular_msg = singular_err.to_string();
+    assert!(singular_msg.contains("my_getf2"), "{singular_msg}");
+    assert!(singular_msg.contains("info=2"), "{singular_msg}");
+
+    let mut yout_nan = [0.0_f64; 2];
+    crate::burn_stepper::simpr(
+        &[0.5, 0.5],
+        &dydx_s,
+        2,
+        0.0,
+        2.0,
+        2,
+        &mut yout_nan,
+        &[f64::NAN, 0.0, 0.0, 0.0],
+        &mut dmat_s,
+        &mut ipiv_s,
+        &mut del_s,
+        &mut yt_s,
+        &mut (),
+        &mut noop_derivs,
+    )
+    .expect("my_getf2/my_getrs1 propagates NaN instead of NonFiniteInput");
+    assert!(yout_nan[0].is_nan());
+    let _ = &mut dydx_s;
+
+    // `#896`: `use_default_rate_tables = false` routes unlisted `op_code == 1`
+    // (`r_al26-1_to_al26-2`) to `default_reaclib_entries`, hitting `#896` when absent.
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_net_m1_896_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create tempdir");
+    let al_net = dir.join("al26_local.net");
+    std::fs::write(&al_net, "add_isos_and_reactions(al26-1 al26-2)\n")
+        .expect("write al26_local.net");
+    let err_896 = NetGeneralInfo::from_name_or_dir_in_run_with_policy(
+        "al26_local.net",
+        Some(&dir),
+        &[],
+        false,
+        &crate::RatesRun::uncached(),
+    )
+    .expect_err("unlisted op_code == 1 with local rate_list policy must error");
+    assert!(err_896.to_string().contains("#896"));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // `#897`: `set_local_weak_tables(&[])` clears `be7 -> li7` `weaklib_ids`.
+    let mut g_be7 = NetGeneralInfo::from_name("pp_extras.net")
+        .or_else(|_| NetGeneralInfo::from_name("basic.net"))
+        .expect("load net with r_be7_wk_li7");
+    let be7_rxn_idx = g_be7
+        .reaction_index_by_name("r_be7_wk_li7")
+        .expect("r_be7_wk_li7 in pp_extras.net")
+        - 1;
+    let be7_wk = g_be7.weak_reaction_index[be7_rxn_idx] - 1;
+    assert!(g_be7.weaklib_ids[be7_wk] > 0);
+    g_be7.set_local_weak_tables(&[]);
+    assert_eq!(g_be7.weaklib_ids[be7_wk], 0);
+}

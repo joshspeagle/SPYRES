@@ -468,10 +468,11 @@ enum TableSource {
 /// cache when it is there (`read_reaction_from_cache`, `:350-458`), else
 /// created, which fills the run's lazy caches (#1656), and then written to
 /// the cache (`write_reaction_to_cache`, `:462-514`).
-pub(crate) fn build_rate_tables_in_run(
+pub(crate) fn build_rate_tables_in_run_with_policy(
     reactions: &[ReactionInfo],
     st: &mut RatesRunState,
     rate_overrides: &[(String, Arc<RateTable1D>)],
+    use_default_rate_tables: bool,
 ) -> Result<Vec<Arc<Vec<CubicCoeffs>>>, NetError> {
     let cat = RatesCatalog::builtin();
     let mut override_map: HashMap<String, Arc<RateTable1D>> =
@@ -492,10 +493,11 @@ pub(crate) fn build_rate_tables_in_run(
     // `raw_rates_records(ir)% use_rate_table`.
     let use_rate_table = |name: &str| {
         override_map.contains_key(name)
-            || cat
-                .reaction_id_by_name(name)
-                .and_then(|id| cat.reaction_by_id(id).ok())
-                .is_some_and(|r| r.op_code == 1)
+            || (use_default_rate_tables
+                && cat
+                    .reaction_id_by_name(name)
+                    .and_then(|id| cat.reaction_by_id(id).ok())
+                    .is_some_and(|r| r.op_code == 1))
     };
     // `which` of `rates_support.f90:369-380, 476-485`.
     let which_of = |st: &RatesRunState, name: &str| -> i32 {
@@ -547,7 +549,7 @@ pub(crate) fn build_rate_tables_in_run(
         }
         let src = match source_of(st, rxn) {
             Some(custom) => custom,
-            None if rxn.op_code == 0 => {
+            None if rxn.op_code == 0 || (!use_default_rate_tables && rxn.op_code == 1) => {
                 let (rev, lo, hi) = st.default_reaclib_entries(&rxn.name)?;
                 TableSource::Reaclib(rev, lo, hi)
             }

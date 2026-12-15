@@ -38,25 +38,57 @@ pub fn heaviside(x: f64) -> f64 {
 }
 
 /// Parse a single Fortran or IEEE-754 floating-point token into `f64`
-/// (`math/private/math_io.f90:84-92`), including `D`/`d` exponents and
-/// 3-digit bare Fortran exponents such as `9.9999999999999997-106`.
+/// (`math/private/math_io.f90:84-92`), including `D`/`d`/`Q`/`q` exponents,
+/// 3-digit bare Fortran exponents such as `9.9999999999999997-106`,
+/// `NaN(...)` payloads, and trailing list-directed `,` / `/` terminators.
 ///
 /// # Errors
 /// Returns [`ParseFloatError`] if the string cannot be parsed as a number.
 pub fn str_to_double(token: &str) -> Result<f64, ParseFloatError> {
-    let trimmed = token.trim();
-    let bytes = trimmed.as_bytes();
-    if bytes.is_empty() || !trimmed.is_ascii() {
+    let mut trimmed = token.trim();
+    if trimmed.is_empty() || !trimmed.is_ascii() {
         return trimmed.parse::<f64>();
     }
+    if let Some(term) = trimmed.find([',', '/']) {
+        trimmed = trimmed[..term].trim_end();
+        if trimmed.is_empty() {
+            return "".parse::<f64>();
+        }
+    }
+    let (neg_nan, nan_rest) = if let Some(rest) = trimmed.strip_prefix('-') {
+        (true, rest)
+    } else if let Some(rest) = trimmed.strip_prefix('+') {
+        (false, rest)
+    } else {
+        (false, trimmed)
+    };
+    if nan_rest.len() >= 3 && nan_rest[..3].eq_ignore_ascii_case("nan") {
+        let suffix = &nan_rest[3..];
+        let valid_nan = suffix.is_empty()
+            || suffix
+                .strip_prefix('(')
+                .and_then(|s| s.strip_suffix(')'))
+                .is_some_and(|inner| {
+                    inner.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                });
+        if valid_nan {
+            let bits = if neg_nan {
+                0xFFF8_0000_0000_0000_u64
+            } else {
+                0x7FF8_0000_0000_0000_u64
+            };
+            return Ok(f64::from_bits(bits));
+        }
+    }
 
+    let bytes = trimmed.as_bytes();
     let mut has_exp_letter = false;
     let mut has_d_exp = false;
     let mut bare_sign_idx = None;
     for (idx, &b) in bytes.iter().enumerate() {
         match b {
             b'e' | b'E' => has_exp_letter = true,
-            b'd' | b'D' => {
+            b'd' | b'D' | b'q' | b'Q' => {
                 has_exp_letter = true;
                 has_d_exp = true;
             }
@@ -83,7 +115,11 @@ pub fn str_to_double(token: &str) -> Result<f64, ParseFloatError> {
                 buf[out_len] = b'e';
                 out_len += 1;
             }
-            buf[out_len] = if b == b'd' || b == b'D' { b'e' } else { b };
+            buf[out_len] = if matches!(b, b'd' | b'D' | b'q' | b'Q') {
+                b'e'
+            } else {
+                b
+            };
             out_len += 1;
         }
         let s = core::str::from_utf8(&buf[..out_len]).unwrap_or(trimmed);
@@ -95,7 +131,11 @@ pub fn str_to_double(token: &str) -> Result<f64, ParseFloatError> {
             if insert_e_at == Some(idx) {
                 norm.push('e');
             }
-            norm.push(if ch == 'd' || ch == 'D' { 'e' } else { ch });
+            norm.push(if matches!(ch, 'd' | 'D' | 'q' | 'Q') {
+                'e'
+            } else {
+                ch
+            });
         }
         norm.parse::<f64>()
     }

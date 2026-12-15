@@ -23,7 +23,7 @@ use crate::types::RatesError;
 /// Built-in weak tables from `weakreactions.tables` (`462` entries); entry
 /// `463` (`be7 -> li7`) in [`RatesCatalog`] comes only from the default
 /// `weak_rate_list.txt` (`load_weak.f90:491-503`, `#897`).
-const DEFAULT_WEAKLIB_BASE_COUNT: usize = 462;
+pub(crate) const DEFAULT_WEAKLIB_BASE_COUNT: usize = 462;
 
 #[derive(Clone)]
 struct WeakTableMeta {

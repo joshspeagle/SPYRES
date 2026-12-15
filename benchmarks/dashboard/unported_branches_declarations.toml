@@ -158,40 +158,6 @@ manifest_routines = ["star/job/run_star_support.f90::do_before_evolve_loop"]
 notes = "A08: MESA_FPE_CHECKS_ON=1 fill_arrays_with_NaNs (#1704)."
 
 [[entries]]
-id = "star::micro::local_rate_list_missing_opcode1"
-crate = "spyres-star"
-symbol = "get_or_load_net_with_canonical_dir"
-literal_fragment = "rate_list.txt"
-file_hint = "crates/spyres-star/src/micro/micro.rs"
-classification = "unported_branch"
-issue = "#896"
-upstream_ref = "star/private/net.f90"
-manifest_files = ["star/private/net.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = [
-  "star/private/net.f90::net_tables",
-  "star/private/net.f90::set_net",
-]
-notes = "A09: local rate_list.txt omitting op_code == 1 built-in tables (#896)."
-
-[[entries]]
-id = "star::micro::local_weak_rate_list_missing_be7"
-crate = "spyres-star"
-symbol = "get_or_load_net_with_canonical_dir"
-literal_fragment = "weak_rate_list.txt"
-file_hint = "crates/spyres-star/src/micro/micro.rs"
-classification = "unported_branch"
-issue = "#897"
-upstream_ref = "star/private/net.f90"
-manifest_files = ["star/private/net.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = [
-  "star/private/net.f90::net_tables",
-  "star/private/net.f90::set_net",
-]
-notes = "A10: local weak_rate_list.txt omitting r_be7_wk_li7 (#897)."
-
-[[entries]]
 id = "star::io::terminal_get1_hist_value_pgstar"
 crate = "spyres-star"
 symbol = "get1_hist_value"
@@ -221,20 +187,6 @@ manifest_routines = [
   "star/job/run_star_support.f90::run1_star",
 ]
 notes = "A12: multi_stars stage photo restart not supported."
-
-[[entries]]
-id = "rates::weak::eval_weak_reaction_info_ecapture"
-crate = "spyres-rates"
-symbol = "eval_weak_reaction_info"
-literal_fragment = "eval_weak_reaction_info does not support do_ecapture=true"
-file_hint = "crates/spyres-rates/src/weak.rs"
-classification = "unported_branch"
-issue = "#1790"
-upstream_ref = "rates/public/rates_lib.f90"
-manifest_files = ["rates/public/rates_lib.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = ["rates/public/rates_lib.f90::eval_weak_reaction_info"]
-notes = "A15: single-pair eval_weak_reaction_info rejects do_ecapture=true."
 
 [[entries]]
 id = "gyre::matmul::library_path_check_inline"
@@ -269,7 +221,7 @@ issue = "#286"
 upstream_ref = "star/private/diffusion_procs.f90"
 manifest_files = ["star/private/kap_support.f90"]
 manifest_policy = "allow_full"
-evidence = "0 production callers in crates/: only caller of crates/spyres-star/src/micro/op_mono.rs:1019 calc_g_rad_not_ported is inline unit test crates/spyres-star/src/unit_tests/inline/micro_op_mono.rs:319; production diffusion dispatch calls calc_g_rad_hu (crates/spyres-star/src/diffusion/procs.rs:1460,1525) and calc_g_rad_mombarg (crates/spyres-star/src/diffusion/unwired.rs:792)."
+evidence = "0 production callers in crates/: only caller of crates/spyres-star/src/micro/op_mono.rs:1039 calc_g_rad_not_ported is inline unit test crates/spyres-star/src/unit_tests/inline/micro_op_mono.rs:319; production diffusion dispatch calls calc_g_rad_hu (crates/spyres-star/src/diffusion/procs.rs:1460,1525) and calc_g_rad_mombarg (crates/spyres-star/src/diffusion/unwired.rs:792)."
 notes = "A23: dead helper signature replaced by diffusion/procs (#286)."
 
 [[entries]]
@@ -283,7 +235,7 @@ issue = "#286"
 upstream_ref = "star/private/diffusion_procs.f90"
 manifest_files = ["star/private/kap_support.f90"]
 manifest_policy = "allow_full"
-evidence = "0 production callers in crates/: body of crates/spyres-star/src/micro/op_mono.rs:1019 calc_g_rad_not_ported is invoked only by inline unit test crates/spyres-star/src/unit_tests/inline/micro_op_mono.rs:319; production diffusion dispatch uses calc_g_rad_hu and calc_g_rad_mombarg."
+evidence = "0 production callers in crates/: body of crates/spyres-star/src/micro/op_mono.rs:1039 calc_g_rad_not_ported is invoked only by inline unit test crates/spyres-star/src/unit_tests/inline/micro_op_mono.rs:319; production diffusion dispatch uses calc_g_rad_hu and calc_g_rad_mombarg."
 notes = "A23: dead helper body returning OP_MONO_NOT_PORTED (#286)."
 
 [[entries]]

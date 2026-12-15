@@ -455,3 +455,88 @@ fn mombarg_compute_failure_errors_and_other_ierr_retries() {
         );
     }
 }
+
+#[test]
+fn nan_beta_with_active_controls_returns_invalid_input_per_924() {
+    let active_mombarg = OpMonoControls {
+        op_mono_method: String::from("mombarg"),
+        low_logt_op_mono_full_off: 5.0,
+        low_logt_op_mono_full_on: 5.2,
+        high_logt_op_mono_full_on: 6.0,
+        high_logt_op_mono_full_off: 6.2,
+        ..OpMonoControls::default()
+    };
+    let active_hu = OpMonoControls {
+        op_mono_method: String::from("hu"),
+        ..active_mombarg.clone()
+    };
+    let xa = [0.7, 0.3];
+    let species = [("h1", 1.007825), ("he4", 4.002603)];
+    let z_and_a = [(1, 1), (2, 4)];
+    let factors = [1.0, 1.0];
+    let cell = OpMonoCell {
+        k: 2,
+        log_rho: -5.0,
+        log_t: f64::NAN,
+        zbar: 1.0,
+        xa: &xa,
+        species: &species,
+        z_and_a: &z_and_a,
+        factors: &factors,
+        use_other_kap: false,
+    };
+
+    for c in [&active_mombarg, &active_hu] {
+        let err = get_kap_op_mono(c, &KapConfig::default(), &cell).unwrap_err();
+        match err {
+            StarError::InvalidInput(msg) => {
+                assert!(msg.contains("#1858"), "{msg}");
+            }
+            other => panic!("expected InvalidInput citing #1858, got {other:?}"),
+        }
+        let check_err = check_get_kap_op_mono(c, 2, f64::NAN).unwrap_err();
+        match check_err {
+            StarError::InvalidInput(msg) => {
+                assert!(msg.contains("#1858"), "{msg}");
+            }
+            other => {
+                panic!("expected check_get_kap_op_mono InvalidInput, got {other:?}")
+            }
+        }
+    }
+
+    let check_hu_atm =
+        check_get_kap_op_mono(&active_hu, 0, f64::NAN).unwrap_err();
+    match check_hu_atm {
+        StarError::InvalidInput(msg) => assert!(msg.contains("#1858"), "{msg}"),
+        other => {
+            panic!("expected 'hu' atmosphere InvalidInput, got {other:?}")
+        }
+    }
+}
+
+#[test]
+fn nan_log_t_with_inactive_controls_stays_standard() {
+    let inactive = OpMonoControls::default();
+    let xa = [0.7, 0.3];
+    let species = [("h1", 1.007825), ("he4", 4.002603)];
+    let z_and_a = [(1, 1), (2, 4)];
+    let factors = [1.0, 1.0];
+    let cell = OpMonoCell {
+        k: 2,
+        log_rho: -5.0,
+        log_t: f64::NAN,
+        zbar: 1.0,
+        xa: &xa,
+        species: &species,
+        z_and_a: &z_and_a,
+        factors: &factors,
+        use_other_kap: false,
+    };
+
+    assert_eq!(
+        get_kap_op_mono(&inactive, &KapConfig::default(), &cell).unwrap(),
+        OpMonoKap::Standard
+    );
+    check_get_kap_op_mono(&inactive, 2, f64::NAN).unwrap();
+}

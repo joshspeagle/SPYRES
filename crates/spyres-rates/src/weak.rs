@@ -659,17 +659,17 @@ pub fn try_eval_weak_reaction_with_table(
 /// `rxn.weak_lowt_rate` with zero derivatives, `Q`, and `Qneu`
 /// (`eval_weak.f90:106-109,188-199`).
 ///
-/// Matches `rates/public/rates_lib.f90:760-768` when `do_ecapture` is `false`.
-/// Passing `do_ecapture = true` returns an error because
-/// `eval_ecapture_reaction_info` requires `eta`, `d_eta_dlnT`, and
-/// `d_eta_dlnRho` not supplied here.
+/// When `ecapture` is `Some((sw, cc, eta, d_eta_dln_t, d_eta_dln_rho))` and
+/// `(lhs_name, rhs_name)` is present in `active_tables`, invokes
+/// `eval_ecapture_reaction_info` after `do_eval_weak_reaction_info`
+/// (`rates/public/rates_lib.f90:760-768`, `#1790`).
 ///
 /// # Errors
-/// Returns [`RatesError::InvalidOption`] if `do_ecapture` is `true`, or
-/// [`RatesError::InvalidTableData`] if `log10(ye_rho)` is non-finite, table
-/// axes/cells are invalid, `Qneu` is non-finite, (`use_suzuki = false`)
-/// weaklib's final channel (`lneutrino`) is non-finite, or `rxn.weak_isos[0]`
-/// is missing from [`NuclideCatalog`].
+/// Returns [`RatesError::InvalidTableData`] if `log10(ye_rho)` is non-finite,
+/// table axes/cells are invalid, `Qneu` is non-finite, (`use_suzuki = false`)
+/// weaklib's final channel (`lneutrino`) is non-finite, `rxn.weak_isos[0]` is
+/// missing from [`NuclideCatalog`], or special ecapture evaluation fails.
+#[allow(clippy::too_many_arguments)]
 pub fn eval_weak_reaction_info(
     active_tables: &ActiveWeakTables,
     lhs_name: &str,
@@ -678,17 +678,15 @@ pub fn eval_weak_reaction_info(
     t9_in: f64,
     ye_rho: f64,
     use_suzuki: bool,
-    do_ecapture: bool,
+    ecapture: Option<(
+        &crate::ecapture::SpecialWeakRates,
+        &crate::coulomb::CoulombInfo,
+        f64,
+        f64,
+        f64,
+    )>,
     blend: &WeaklibBlendControls,
 ) -> Result<WeakRateEval, RatesError> {
-    if do_ecapture {
-        return Err(RatesError::InvalidOption(format!(
-            "eval_weak_reaction_info does not support do_ecapture=true for \
-             '{lhs_name} -> {rhs_name}' because rates/public/rates_lib.f90:760-768 \
-             calls eval_ecapture_reaction_info requiring eta, d_eta_dlnT, and \
-             d_eta_dlnRho"
-        )));
-    }
     let l_ye_rho_raw = spyres_math::log10(ye_rho);
     if is_bad(l_ye_rho_raw) {
         return Err(RatesError::InvalidTableData(format!(
@@ -762,6 +760,22 @@ pub fn eval_weak_reaction_info(
                 ev.lambda = low_t;
                 ev.dlambda_dln_t = 0.0;
                 ev.dlambda_dln_rho = 0.0;
+            }
+        }
+    }
+
+    if has_weaklib {
+        if let Some((sw, cc, eta, d_eta_dln_t, d_eta_dln_rho)) = ecapture {
+            if let Some(ec) = sw.eval_reaction(
+                cc,
+                lhs_name,
+                rhs_name,
+                t9_in,
+                eta,
+                d_eta_dln_t,
+                d_eta_dln_rho,
+            )? {
+                ev = ec;
             }
         }
     }

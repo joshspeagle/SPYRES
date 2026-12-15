@@ -376,7 +376,7 @@ pub fn burn_1_zone_const_density_with_screening(
         &ending_y,
         stopp - start,
         eps_neu_total,
-    );
+    )?;
     let ending_log10_t = ending_y[species] / LN10;
 
     Ok(BurnConstDensityOutput {

@@ -82,8 +82,7 @@ impl ParsedNetDef {
         filename: &str,
         search_dir: Option<&Path>,
     ) -> Result<(), NetError> {
-        self.read_net_file_with_depth(filename, search_dir, 0)?;
-        self.validate_al26_isomers()
+        self.read_net_file_with_depth(filename, search_dir, 0)
     }
 
     fn validate_al26_isomers(&self) -> Result<(), NetError> {
@@ -120,6 +119,8 @@ impl ParsedNetDef {
         search_dir: Option<&Path>,
         depth: usize,
     ) -> Result<(), NetError> {
+        // `#1856` cyclic-include stack-overflow guard (unreachable on valid MESA
+        // nets, which are finite acyclic includes).
         const MAX_NET_INCLUDE_DEPTH: usize = 32;
         let trimmed = filename.trim();
         if trimmed.is_empty() {
@@ -127,7 +128,7 @@ impl ParsedNetDef {
         }
         if depth > MAX_NET_INCLUDE_DEPTH {
             return Err(NetError::ParseError(format!(
-                "net include depth exceeded {MAX_NET_INCLUDE_DEPTH} while reading '{trimmed}'"
+                "net include depth exceeded {MAX_NET_INCLUDE_DEPTH} while reading '{trimmed}' (#1856)"
             )));
         }
         // Upstream MESA `net/private/net_initialize.f90:286-302`
@@ -211,7 +212,9 @@ impl ParsedNetDef {
                 }
             }
         }
-        Ok(())
+        // Upstream `net_initialize.f90:394-416` runs the al26 consistency checks
+        // at the end of every recursive `do_read_net_file` call (incl. includes).
+        self.validate_al26_isomers()
     }
 
     fn do_isos(
