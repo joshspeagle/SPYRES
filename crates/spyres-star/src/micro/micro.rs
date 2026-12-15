@@ -489,7 +489,7 @@ fn get_or_load_net_with_canonical_dir(
         &isolated
     };
     let use_default_rate_tables =
-        !local_tables.is_some_and(|local| local.rate_list.is_some());
+        local_tables.is_none_or(|local| local.rate_list.is_none());
     let mut loaded = NetGeneralInfo::from_name_or_dir_in_run_with_policy(
         key,
         canonical_dir,

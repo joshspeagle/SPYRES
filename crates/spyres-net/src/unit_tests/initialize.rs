@@ -863,9 +863,12 @@ fn test_m1_net_764_740_734_896_897_unit_parity() {
         2,
         0.0,
         2.0,
-        2, // h = 1.0 => I - h*J has zero col 0 when J = [[1,0],[0,0]]
+        // h = 1.0 => I - h*J = diag(1, 0) puts zero pivot in final col j=2
+        // so `my_getf2` (which resets `*info = 0` per col, #1227/#1342) fails
+        // with info=2.
+        2,
         &mut yout_s,
-        &[1.0, 0.0, 0.0, 0.0],
+        &[0.0, 0.0, 0.0, 1.0],
         &mut dmat_s,
         &mut ipiv_s,
         &mut del_s,
@@ -874,7 +877,9 @@ fn test_m1_net_764_740_734_896_897_unit_parity() {
         &mut noop_derivs,
     )
     .expect_err("singular Jacobian must fail my_getf2");
-    assert!(singular_err.to_string().contains("my_getf2"));
+    let singular_msg = singular_err.to_string();
+    assert!(singular_msg.contains("my_getf2"), "{singular_msg}");
+    assert!(singular_msg.contains("info=2"), "{singular_msg}");
 
     let mut yout_nan = [0.0_f64; 2];
     crate::burn_stepper::simpr(
@@ -936,7 +941,7 @@ fn test_m1_net_764_740_734_896_897_unit_parity() {
         .expect("load net with r_be7_wk_li7");
     let be7_rxn_idx = g_be7
         .reaction_index_by_name("r_be7_wk_li7")
-        .expect("r_be7_wk_li7 in basic.net")
+        .expect("r_be7_wk_li7 in pp_extras.net")
         - 1;
     let be7_wk = g_be7.weak_reaction_index[be7_rxn_idx] - 1;
     assert!(g_be7.weaklib_ids[be7_wk] > 0);

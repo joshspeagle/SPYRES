@@ -445,7 +445,7 @@ where
         for i in 0..nvar {
             dmat[j * nvar + i] = -h * dens_dfdy[i * nvar + j];
         }
-        dmat[j * nvar + j] = 1.0 + dmat[j * nvar + j];
+        dmat[j * nvar + j] += 1.0;
     }
     let mut indx = vec![0_i32; nvar];
     let mut info = 0_i32;

@@ -249,7 +249,7 @@ fn test_896_and_897_local_lists_handle_unlisted_opcode1_and_missing_be7() {
     // `#897` (A10): local `weak_rate_list.txt` omitting `r_be7_wk_li7` loads
     // cleanly, clears `weaklib_ids` for `be7 -> li7`, and falls back to `rate_be7em_fxt`.
     let g_be7 = get_or_load_net_with_canonical_dir(
-        "basic.net",
+        "pp_extras.net",
         Some(&dir),
         1.0e-7,
         3.0e9,
@@ -264,16 +264,16 @@ fn test_896_and_897_local_lists_handle_unlisted_opcode1_and_missing_be7() {
         Some(&local),
         None,
     )
-    .expect("basic.net loads cleanly when local weak_rate_list omits be7");
+    .expect("pp_extras.net loads cleanly when local weak_rate_list omits be7");
     let be7_rxn_idx = g_be7
         .reaction_index_by_name("r_be7_wk_li7")
-        .expect("r_be7_wk_li7 in basic.net")
+        .expect("r_be7_wk_li7 in pp_extras.net")
         - 1;
     let be7_wk = g_be7.weak_reaction_index[be7_rxn_idx] - 1;
     assert_eq!(g_be7.weaklib_ids[be7_wk], 0);
 
     let g_default = get_or_load_net_with_canonical_dir(
-        "basic.net",
+        "pp_extras.net",
         Some(&dir),
         1.0e-7,
         3.0e9,
@@ -288,7 +288,7 @@ fn test_896_and_897_local_lists_handle_unlisted_opcode1_and_missing_be7() {
         None,
         None,
     )
-    .expect("default basic.net loads");
+    .expect("default pp_extras.net loads");
     assert!(g_default.weaklib_ids[be7_wk] > 0);
 
     let _ = std::fs::remove_dir_all(&dir);
