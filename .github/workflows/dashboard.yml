@@ -45,8 +45,8 @@ jobs:
     # the next day. Pushes to `main` refresh GitHub counts without running
     # coverage.
     if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      github.event_name == 'workflow_dispatch' ||
+      (github.ref == 'refs/heads/main' && github.event_name == 'schedule')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
