@@ -345,7 +345,7 @@ pub fn fraction_of_op_mono(
 /// applies alone; this is always so for `'mombarg'` at `k < 2`.
 ///
 /// # Errors
-/// [`StarError::InvalidInput`] when the fraction is `NaN` (`#169`, `#924`,
+/// [`StarError::InvalidInput`] when the fraction is `NaN` (`#1858`,
 /// where upstream reads unset `lnkap_op` in the blend) or positive (`'hu'` is
 /// not ported, and a `'mombarg'` cell `k >= 2` must go through
 /// [`get_kap_op_mono`]).
@@ -360,7 +360,7 @@ pub fn check_get_kap_op_mono(
             "get_kap at cell {k}, logT = {log_t}: OP mono blend fraction \
              is NaN; upstream skips beta > 0, fails beta == 0, and reads \
              unset lnkap_op in the blend (star/private/kap_support.f90:317, \
-             506-518, #169, #924)"
+             506-523, #1858)"
         )));
     }
     if beta > 0.0 {
@@ -440,9 +440,9 @@ pub enum OpMonoKap {
 ///
 /// # Errors
 /// - [`StarError::InvalidInput`] for out-of-order controls, when blend
-///   fraction $\beta$ is `NaN` (`#169`, `#924`, where upstream skips
+///   fraction $\beta$ is `NaN` (`#1858`, where upstream skips
 ///   $\beta > 0$ and $\beta = 0$ and reads unset `lnkap_op` in the blend,
-///   `star/private/kap_support.f90:317, 506-518`), for `'hu'`
+///   `star/private/kap_support.f90:317, 506-523`), for `'hu'`
 ///   (not ported), and wherever upstream reads values it never set
 ///   (`#169`): `kap_op` when $\log T \le 3.5$ or $\ge 8$ with
 ///   $\beta > 0$ (`:414`, `#904`), and `kap_op` after
@@ -465,7 +465,7 @@ pub fn get_kap_op_mono(
             "get_kap at cell {k}, logT = {log_t}: OP mono blend fraction \
              is NaN; upstream skips beta > 0, fails beta == 0, and reads \
              unset lnkap_op in the blend (star/private/kap_support.f90:317, \
-             506-518, #169, #924)"
+             506-523, #1858)"
         )));
     }
     if beta.val <= 0.0 {

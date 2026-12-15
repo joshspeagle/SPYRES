@@ -490,14 +490,14 @@ fn nan_beta_with_active_controls_returns_invalid_input_per_924() {
         let err = get_kap_op_mono(c, &KapConfig::default(), &cell).unwrap_err();
         match err {
             StarError::InvalidInput(msg) => {
-                assert!(msg.contains("#924"), "{msg}");
+                assert!(msg.contains("#1858"), "{msg}");
             }
-            other => panic!("expected InvalidInput citing #924, got {other:?}"),
+            other => panic!("expected InvalidInput citing #1858, got {other:?}"),
         }
         let check_err = check_get_kap_op_mono(c, 2, f64::NAN).unwrap_err();
         match check_err {
             StarError::InvalidInput(msg) => {
-                assert!(msg.contains("#924"), "{msg}");
+                assert!(msg.contains("#1858"), "{msg}");
             }
             other => {
                 panic!("expected check_get_kap_op_mono InvalidInput, got {other:?}")
@@ -508,7 +508,7 @@ fn nan_beta_with_active_controls_returns_invalid_input_per_924() {
     let check_hu_atm =
         check_get_kap_op_mono(&active_hu, 0, f64::NAN).unwrap_err();
     match check_hu_atm {
-        StarError::InvalidInput(msg) => assert!(msg.contains("#924"), "{msg}"),
+        StarError::InvalidInput(msg) => assert!(msg.contains("#1858"), "{msg}"),
         other => {
             panic!("expected 'hu' atmosphere InvalidInput, got {other:?}")
         }
