@@ -9,10 +9,24 @@ import pathlib
 from typing import Any
 
 
+def _is_rust_test_file(src_rel_parts: list[str]) -> bool:
+    """Return ``True`` for test-only Rust modules under ``crates/*/src/``."""
+    name = src_rel_parts[-1] if src_rel_parts else ""
+    return (
+        "unit_tests" in src_rel_parts
+        or "tests" in src_rel_parts
+        or name == "tests.rs"
+        or name.endswith("_tests.rs")
+    )
+
+
 def parse_llvm_cov_summary(
     llvm_cov_json: dict[str, Any],
 ) -> dict[str, Any]:
     """Extract workspace and per-crate line coverage from ``cargo llvm-cov``.
+
+    Excludes test-only Rust modules (``unit_tests/``, ``tests/``, ``tests.rs``,
+    ``*_tests.rs``) so the headline measures non-test engine source (`#345`).
 
     Args:
         llvm_cov_json: Parsed JSON payload from
@@ -36,6 +50,8 @@ def parse_llvm_cov_summary(
         rest = fname[idx + len(marker) :]
         parts = rest.split("/")
         if len(parts) < 2 or parts[1] != "src":
+            continue
+        if len(parts) > 2 and _is_rust_test_file(parts[2:]):
             continue
         crate_name = parts[0]
         lines_summary = fitem.get("summary", {}).get("lines", {})

@@ -229,6 +229,136 @@ def test_ci_cargo_shards_partition_every_test_target() -> None:
     )
 
 
+def test_ci_python_coverage_shards_include_history_harness() -> None:
+    """Coverage mode partitions ``test_history_harness.py`` with no dupes."""
+    shard = _load_shard_module()
+    cov_files = shard.discover_test_files(
+        REPO_ROOT, include_history_harness=True
+    )
+    assert "tests/harness/test_history_harness.py" in cov_files
+    assert "tests/wheel/test_user_mesa_wheel.py" not in cov_files
+
+    seen: list[str] = []
+    for index in range(1, 5):
+        targets = shard.shard_targets(index, 4, include_history_harness=True)
+        assert ("src" in targets) == (index == 1)
+        seen.extend(t for t in targets if t != "src")
+    assert sorted(seen) == cov_files
+    assert len(seen) == len(set(seen))
+
+
+def test_merge_lcov_writes_json_summary_and_merged_lcov(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`merge_lcov` unions DA counts and optionally emits a merged LCOV file."""
+    path = REPO_ROOT / "scripts" / "dashboard" / "merge_lcov.py"
+    spec = importlib.util.spec_from_file_location("merge_lcov", path)
+    assert spec is not None and spec.loader is not None
+    merge_lcov = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(merge_lcov)
+
+    lcov_a = tmp_path / "a.lcov"
+    lcov_b = tmp_path / "b.lcov"
+    lcov_a.write_text(
+        "TN:\nSF:/repo/crates/spyres-math/src/lib.rs\n"
+        "DA:10,0\nDA:11,3\nend_of_record\n",
+        encoding="utf-8",
+    )
+    lcov_b.write_text(
+        "TN:\nSF:/repo/crates/spyres-math/src/lib.rs\n"
+        "DA:10,2\nDA:12,0\nend_of_record\n",
+        encoding="utf-8",
+    )
+    out_json = tmp_path / "out" / "rust_cov.json"
+    out_lcov = tmp_path / "out" / "rust_merged.lcov"
+    rc = merge_lcov.main(
+        [
+            "--out",
+            str(out_json),
+            "--lcov-out",
+            str(out_lcov),
+            str(lcov_a),
+            str(lcov_b),
+        ]
+    )
+    assert rc == 0
+    lcov_text = out_lcov.read_text(encoding="utf-8")
+    assert "SF:/repo/crates/spyres-math/src/lib.rs" in lcov_text
+    assert "DA:10,2\nDA:11,3\nDA:12,0\nLF:3\nLH:2\nend_of_record" in lcov_text
+
+
+def test_merge_lcov_excludes_rust_test_only_files_by_default(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`merge_lcov` drops test-only Rust modules by default (#345)."""
+    import json
+
+    path = REPO_ROOT / "scripts" / "dashboard" / "merge_lcov.py"
+    spec = importlib.util.spec_from_file_location("merge_lcov", path)
+    assert spec is not None and spec.loader is not None
+    merge_lcov = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(merge_lcov)
+
+    lcov = tmp_path / "mixed.lcov"
+    lcov.write_text(
+        "".join(
+            [
+                "TN:\nSF:/repo/crates/spyres-star/src/solver/test_partials.rs\nDA:1,1\nend_of_record\n",
+                "TN:\nSF:/repo/crates/spyres-binary/src/work/binary_test_suite_extras.rs\nDA:1,1\nend_of_record\n",
+                "TN:\nSF:/repo/crates/spyres-star/src/unit_tests/micro_net.rs\nDA:1,1\nend_of_record\n",
+                "TN:\nSF:/repo/crates/spyres-star/src/unit_tests/inline/evolve.rs\nDA:1,1\nend_of_record\n",
+                "TN:\nSF:/repo/crates/spyres-astero/src/search/driver/tests.rs\nDA:1,1\nend_of_record\n",
+                "TN:\nSF:/repo/crates/spyres-py/src/star/extras_tests.rs\nDA:1,1\nend_of_record\n",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    out_json = tmp_path / "rust_cov.json"
+    out_lcov = tmp_path / "rust_merged.lcov"
+    rc = merge_lcov.main(
+        ["--out", str(out_json), "--lcov-out", str(out_lcov), str(lcov)]
+    )
+    assert rc == 0
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    kept = [f["filename"] for f in payload["data"][0]["files"]]
+    assert kept == [
+        "/repo/crates/spyres-binary/src/work/binary_test_suite_extras.rs",
+        "/repo/crates/spyres-star/src/solver/test_partials.rs",
+    ]
+    merged_text = out_lcov.read_text(encoding="utf-8")
+    assert "unit_tests" not in merged_text
+    assert "driver/tests.rs" not in merged_text
+    assert "extras_tests.rs" not in merged_text
+    assert "solver/test_partials.rs" in merged_text
+    assert "binary_test_suite_extras.rs" in merged_text
+
+    out_all_json = tmp_path / "rust_all.json"
+    rc_all = merge_lcov.main(
+        ["--include-tests", "--out", str(out_all_json), str(lcov)]
+    )
+    assert rc_all == 0
+    all_files = json.loads(out_all_json.read_text(encoding="utf-8"))["data"][0][
+        "files"
+    ]
+    assert len(all_files) == 6
+
+
+def test_dashboard_workflow_shards_and_main_branch_guards() -> None:
+    """Coverage workflow keeps >= 120m shard timeouts and guards main pushes."""
+    wf = (REPO_ROOT / ".github" / "workflows" / "dashboard.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "timeout-minutes: 150" in wf
+    assert "timeout-minutes: 120" in wf
+    assert "star 6/6" in wf
+    assert "binary 4/4" in wf
+    assert "gyre 6/6" in wf
+    assert "coverage-python-shard:" in wf
+    assert "shard: [1, 2, 3, 4]" in wf
+    assert "--lcov-out" in wf
+    assert wf.count("refs/heads/main") >= 4
+
+
 def test_wheel_tests_ignored_unless_env_or_target_is_explicit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

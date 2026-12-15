@@ -17,18 +17,25 @@
   "tier5_coupled_suite": 151.7
  },
  "spyres-gyre": {
-  "g3_astero_gyre_test": 16.1,
-  "g3_fast_from_file_test": 169.8,
-  "g4_gyre_in_mesa_ms_test": 15.4,
+  "g3_astero_gyre_test": 56.0,
+  "g3_fast_from_file_test": 1312.0,
+  "g4_gyre_in_mesa_ms_test": 304.0,
   "gyre": 16.0,
-  "gyre::g5_gyre_in_mesa::gyre_in_mesa_bcep_matches_g0_and_pulse_taps": 30.0,
+  "gyre::g5_gyre_in_mesa::gyre_in_mesa_bcep_matches_g0_and_pulse_taps": 3600.0,
   "gyre::g5_gyre_in_mesa::gyre_in_mesa_envelope_matches_g0_and_pulse_taps": 30.0,
   "gyre::g5_gyre_in_mesa::gyre_in_mesa_rsg_matches_g0_and_pulse_taps": 30.0,
-  "gyre::g5_gyre_in_mesa::gyre_in_mesa_spb_matches_g0_and_pulse_taps": 30.0,
+  "gyre::g5_gyre_in_mesa::gyre_in_mesa_spb_matches_g0_and_pulse_taps": 3600.0,
   "gyre::g5_gyre_in_mesa::gyre_in_mesa_wd_matches_g0_and_pulse_taps": 30.0,
   "gyre::g5_gyre_in_mesa::rsp_gyre_matches_g0_and_pulse_taps": 30.0,
   "gyre::g5_gyre_in_mesa::standalone_offline_nonradial_magnus_turn_and_match_invariants": 18.0,
-  "lib": 2.0
+  "gyre::gyre_core_170::ad_bvp_and_gyre_mesa_jcd_invariance": 380.0,
+  "gyre::gyre_module_hex::gyre_module_hex_exact_bit_parity": 250.0,
+  "gyre::lapack_zeig_records::zgehrd_and_zhseqr_records_match_sdk_lapack_bit_for_bit": 350.0,
+  "gyre::lapack_zsvd_oracles::zgesvd_blocked_path_10_and_10t_match_mesa_sdk_bit_for_bit": 1080.0,
+  "gyre::lapack_zsvd_oracles::zgesvd_blocked_tall_300x130_matches_mesa_sdk_bit_for_bit": 4100.0,
+  "gyre::lapack_zsvd_oracles::zgesvd_blocked_wide_130x300_matches_mesa_sdk_bit_for_bit": 3675.0,
+  "lib": 2.0,
+  "r2_gyre": 233.0
  },
  "spyres-star": {
   "controls_io": 26.5,
