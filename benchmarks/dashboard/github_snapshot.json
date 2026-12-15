@@ -436,7 +436,17 @@
     },
     {
       "number": 1795,
-      "title": "fix(star): supply zero on FirstAllocation/Reused uninitialized omega blend (#796)",
+      "title": "fix(star): supply zero on the mesh_adjust.f90:2102 read (first allocation + its never-written tail on the next reused remesh) (#796)",
+      "draft": false
+    },
+    {
+      "number": 1797,
+      "title": "feat(audit): add unported-branch inventory and CI gate (#1736)",
+      "draft": false
+    },
+    {
+      "number": 1799,
+      "title": "fix(num): port MESA 26.4.1 edge cases for brent, integrate, dfridr, rk2/rk4, and linear_interp",
       "draft": false
     }
   ],
@@ -1252,14 +1262,6 @@
     {
       "number": 755,
       "title": "[Deferred bug] num: NEWUOA returns X from an unset XOPT when MAXFUN < NPT",
-      "state": "open",
-      "kind": "upstream-bug",
-      "parity_pending": false,
-      "needs_confirmation": false
-    },
-    {
-      "number": 796,
-      "title": "[Deferred bug] star: adjust1_omega reads the recycled other_star_info omega array (and fresh memory at the first remesh) in the tidal i_rot blend",
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
@@ -3112,6 +3114,14 @@
       "kind": "upstream-bug",
       "parity_pending": false,
       "needs_confirmation": false
+    },
+    {
+      "number": 1801,
+      "title": "[Deferred bug] num/public/num_rk2.dek & num_rk4.dek read/write past assumed-shape slice bounds when n > size(y/dydx/yout)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
     }
   ],
   "parity_726": [
@@ -4130,7 +4140,7 @@
     {
       "number": 691,
       "title": "[Parity] profile priority 3 at termination and ungated profile cadence vs do_one_check_model",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4693,7 +4703,7 @@
     {
       "number": 836,
       "title": "[Parity] RSP history: num_iters, center_mu and center_ye are written as 0 in every RSP row",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4828,7 +4838,7 @@
     {
       "number": 877,
       "title": "[Parity] star: RSP new-step preparation skips set_phot_info before keeping Teff_old (evolve.f90 prepare_for_new_step)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4882,7 +4892,7 @@
     {
       "number": 887,
       "title": "[Parity] RSP2 Hp_face: alt_scale_height_flag applied where upstream errors (hydro_rsp2.f90:268-269)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -4891,7 +4901,7 @@
     {
       "number": 888,
       "title": "[Parity] Check radius used for grav in Get_results / scale height (turb_support.f90:259-262, hydro_vars.rs:~330)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "task"
@@ -4999,7 +5009,7 @@
     {
       "number": 944,
       "title": "[Parity] Profile columns `flux_limit_R` and `flux_limit_lambda` are not supported",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -5264,7 +5274,7 @@
     {
       "number": 1010,
       "title": "[Parity] First-model profile output not gated by history/terminal interval and hist_due |= prof_due",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -5395,7 +5405,7 @@
     {
       "number": 1106,
       "title": "[Parity] interp_2d cshep2 uses DTOL = 0.01 instead of upstream 1.0e-5 and merges ier = 2/3 errors",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5404,7 +5414,7 @@
     {
       "number": 1107,
       "title": "[Parity] interp_2d cs2grd/cs2hes omit Result / ier = 2 error signal when sw <= 0",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5413,7 +5423,7 @@
     {
       "number": 1108,
       "title": "[Parity] interp_2d V_SPLINE_db omits n == 2 and n == 3 branches and underflows for n < 4",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5440,7 +5450,7 @@
     {
       "number": 1111,
       "title": "[Parity] num::find0_quadratic enforces extra bracketing/monotonicity and uses shifted formula vs upstream",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5449,7 +5459,7 @@
     {
       "number": 1112,
       "title": "[Parity] num nm_simplex_with_op ARS drops num_accepted_for_ars, num_fcn_calls_for_ars, and seed output",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5458,7 +5468,7 @@
     {
       "number": 1113,
       "title": "[Parity] num i4_uniform uses f64 floor vs f32 nint and perm_uniform drops base = 0 param",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5521,7 +5531,7 @@
     {
       "number": 1120,
       "title": "[Parity] interp_2d bipm_db enforces nx>=4, ny>=4, and ascending grids vs upstream nx>=2 and descending x",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5539,7 +5549,7 @@
     {
       "number": 1122,
       "title": "[Parity] num::solver_option (IsolveSolver::from_name) uses trim_end() stripping tabs/newlines vs Fortran trailing ASCII spaces only",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5566,7 +5576,7 @@
     {
       "number": 1126,
       "title": "[Parity] num::simplex_info_str (SimplexOp::info_str) omits invalid op_code ierr = -1 path",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5575,7 +5585,7 @@
     {
       "number": 1127,
       "title": "[Parity] num nm_simplex_with_op aborts on do_simplex::shrink callback error instead of continuing like mod_simplex.f90:191",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5584,7 +5594,7 @@
     {
       "number": 1131,
       "title": "[Parity] interp_1d eval (interp_value*, interp_values*, remesh wrappers): locate_clamped_interval binary search and validate_eval_inputs reject non-monotonic/NaN inputs accepted upstream",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5593,7 +5603,7 @@
     {
       "number": 1132,
       "title": "[Parity] interp_1d integrate_values adds validate_eval_inputs/IntegrationDomainError checks and poly_antideriv reassociates quartic term",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5602,7 +5612,7 @@
     {
       "number": 1133,
       "title": "[Parity] interp_1d Steffen builders (interp_pm*, mk_pm*, interp_4pt_pm) reject nx<2, non-finite values, and sign reversals accepted upstream",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5611,7 +5621,7 @@
     {
       "number": 1134,
       "title": "[Parity] interp_1d mp limiters (minmod1, median1, interp_m3*) swallow NaN via f64::min and reject nx<2/non-finite grids",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5620,7 +5630,7 @@
     {
       "number": 1135,
       "title": "[Parity] mtx block_tridiag MV routines reject nvar==0/nz==0 and lu_factored_block_dble_mv skips zero b[j] vs BLAS dgemv",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5674,7 +5684,7 @@
     {
       "number": 1141,
       "title": "[Parity] mtx pre_conditioners reject zero dims, NaN/Inf, and zero right preconditioner vs infallible upstream",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5828,7 +5838,7 @@
     {
       "number": 1169,
       "title": "[Parity] rates: is_pp/is_cno trailing-space matching, ratelib/tfactors NaN clamps, and coulomb helpers",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -5913,7 +5923,7 @@
     {
       "number": 1203,
       "title": "[Parity] star/micro: apply kap_support OP mono ierr=1 retry semantics uniformly to 'mombarg' (DECISIONS #100)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "area: star",
@@ -5952,7 +5962,7 @@
     {
       "number": 1211,
       "title": "[Parity] interp_1d, interp_2d: revert data-value NonFiniteInput checks to IEEE propagation while retaining #43 grid UB guards (L32 Q1)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5961,7 +5971,7 @@
     {
       "number": 1213,
       "title": "[Parity] mtx: revert data-value NonFiniteInput checks to IEEE propagation while retaining #43 dimension/structure UB guards (L32 Q1)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5988,7 +5998,7 @@
     {
       "number": 1240,
       "title": "[Parity] mtx/lapack: match LAPACK 3.12.0 dgecon NaN/Inf anorm handling, dlatrs scale != 1 branch, and nvar > 64",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -6155,7 +6165,7 @@
     {
       "number": 1462,
       "title": "[Parity] binary edot_tidal_Hut: re-evaluates the surface-averaged omega instead of reading the stored omega_avg_surf",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: binary",
         "bug"
@@ -6164,7 +6174,7 @@
     {
       "number": 1474,
       "title": "[Parity] NaN propagation in arithmetic: operand order of + - * / sets the NaN sign and payload",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -6206,7 +6216,7 @@
     {
       "number": 1677,
       "title": "[Parity] colors: remove the built-in filter, atmosphere and Vega fallbacks when a data path does not resolve (#147)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -6493,6 +6503,15 @@
         "area: star",
         "bug"
       ]
+    },
+    {
+      "number": 1804,
+      "title": "[Parity] do_get_profile_id uses trim_end() instead of Fortran trailing-space semantics (star_profile_def.f90:1447)",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
     }
   ],
   "known_gaps_issues": [
@@ -6619,6 +6638,11 @@
     {
       "number": 1796,
       "title": "[Parity] star/io: get1_hist_value with pgstar_flag reads pgstar stored history row (star/private/history.f90:3283-3291)",
+      "state": "open"
+    },
+    {
+      "number": 1804,
+      "title": "[Parity] do_get_profile_id uses trim_end() instead of Fortran trailing-space semantics (star_profile_def.f90:1447)",
       "state": "open"
     }
   ]

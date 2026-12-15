@@ -775,12 +775,16 @@ crate = "spyres-star"
 symbol = "resolve_single_map_token"
 literal_fragment = "profile evaluator does not support"
 file_hint = "crates/spyres-star/src/io/rsp_map.rs"
-classification = "stale_scaffolding"
-upstream_ref = "star/private/profile_getval.f90"
-manifest_files = ["star/private/profile_getval.f90"]
-manifest_policy = "allow_full"
-evidence = "Unreachable for every built-in profile column with do_get_profile_id > 0: PROFILE_COLUMNS (crates/spyres-star/src/io/star_profile_def.rs:17-601, 583 entries covering IDs 1..=582 = P_COL_ID_MAX) is a strict subset of SUPPORTED_PROFILE_SCALARS (crates/spyres-star/src/io/profile/columns.rs:188-776, 587 entries matched via eq_ignore_ascii_case in match_profile_scalar), and all callers of resolve_single_map_token (parse_rsp_map_columns at rsp_map.rs:147 using whitespace-delimited Tokenizer Token::Name and resolve_rsp_map_column_names at rsp_map.rs:181 from rsp/driver.rs:1099) pass trimmed column tokens."
-notes = "a3: unreachable fallback once all built-in profile columns are matched."
+classification = "unported_branch"
+issue = "#1804"
+upstream_ref = "star/private/rsp.f90"
+manifest_files = ["star/private/rsp.f90", "star/private/star_profile_def.f90"]
+manifest_policy = "must_mark_partial"
+manifest_routines = [
+  "star/private/rsp.f90::read_map_specs",
+  "star/private/star_profile_def.f90::do_get_profile_id",
+]
+notes = "a3: reachable when Token::Name carries a trailing tab (tokenize.rs:212-215): do_get_profile_id trims it with trim_end() (star_profile_def.rs:651, #1804) while match_profile_scalar rejects it, hitting rsp_map.rs:88 instead of failing at do_get_profile_id == 0."
 
 [[entries]]
 id = "star::pulse::gyre_data_error_fmt"

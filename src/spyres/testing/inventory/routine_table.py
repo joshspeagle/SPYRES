@@ -8,9 +8,15 @@ modules together. Every routine is at exactly one of four levels:
 
 * ``full``: the file's ``routine_map`` names it, the mapped target passes the
   ``routine_map`` gate (the key is an inventory routine and every symbol is a
-  function item), and it is not listed in ``routine_map_partial``;
-* ``partial``: mapped as above and listed in the file's
-  ``routine_map_partial`` (the Rust counterpart implements only part of it);
+  function item), and it is neither listed in ``routine_map_partial`` nor
+  demoted by the unported-branch ledger
+  (``unported_branches_declarations.toml``,
+  ``manifest_policy = "must_mark_partial"`` via ``manifest_routines``,
+  ``#1736``);
+* ``partial``: mapped as above and either listed in the file's
+  ``routine_map_partial`` (the Rust counterpart implements only part of it) or
+  demoted via ``manifest_routines`` in ``unported_branches_declarations.toml``
+  (``#1736``);
 * ``na``: declared not applicable to a Rust port in ``port_status_na.toml``
   (see ``routine_na``). It is never counted as mapped and stays in every
   denominator; fractions are given both with and without those lines;
@@ -689,11 +695,14 @@ def render_markdown(table: dict[str, Any]) -> str:
         "any routine equal the file's line count.",
         "",
         "* `full`: the `routine_map` names the routine, the target passes "
-        "the `routine_map` gate, and the routine is not listed in "
-        "`routine_map_partial`.",
-        "* `partial`: mapped as above and listed in the file's "
-        "`routine_map_partial`, because the Rust counterpart implements only "
-        "part of the upstream routine.",
+        "the `routine_map` gate, and the routine is neither listed in "
+        "`routine_map_partial` nor demoted by the unported-branch ledger "
+        "(`unported_branches_declarations.toml` `manifest_routines`, `#1736`).",
+        "* `partial`: mapped as above and either listed in the file's "
+        "`routine_map_partial` or demoted via `manifest_routines` in "
+        "`benchmarks/dashboard/unported_branches_declarations.toml` (`#1736`), "
+        "because the Rust counterpart implements only part of the upstream "
+        "routine.",
         "* `deferred_scope`: deferred post-`v0.1.0` target module scope "
         "(`stella`, `#172`); counted separately as in-scope deferred work, "
         "never `N/A` and never `unmapped`.",
@@ -866,7 +875,8 @@ def render_markdown(table: dict[str, Any]) -> str:
         "* `full`: every applicable routine (not declared N/A) is mapped in "
         "full;",
         "* `partial`: some applicable routine is mapped in full or in part, "
-        "and some is not mapped in full;",
+        "and some applicable routine is unmapped or marked `partial` (either "
+        "via `routine_map_partial` or ledger demotion under `#1736`);",
         "* `absent`: no applicable routine is mapped;",
         "* `na`: every routine is declared not applicable;",
         "* `no_routines`: the inventory finds no routine in the file "
