@@ -352,14 +352,14 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.coverage-case-plan.outputs.shards) }}
-    env:
-      LLVM_PROFILE_FILE: ${{ runner.temp }}/spyres-setup-profraw/setup-%p-%m.profraw
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
       - name: Prepare isolated setup profraw directory
-        run: mkdir -p "${{ runner.temp }}/spyres-setup-profraw"
+        run: |
+          mkdir -p "$RUNNER_TEMP/spyres-setup-profraw"
+          echo "LLVM_PROFILE_FILE=$RUNNER_TEMP/spyres-setup-profraw/setup-%p-%m.profraw" >> "$GITHUB_ENV"
 
       - name: Set up Python
         uses: actions/setup-python@v7
