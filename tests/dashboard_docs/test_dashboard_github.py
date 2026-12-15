@@ -346,6 +346,34 @@ def _ledger_repo(root: pathlib.Path) -> pathlib.Path:
     return root
 
 
+def test_sync_extracts_unported_branches_declaration_issues(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issues in ``unported_branches_declarations.toml`` enter snapshot."""
+    decl = (
+        tmp_path
+        / "benchmarks"
+        / "dashboard"
+        / "unported_branches_declarations.toml"
+    )
+    decl.parent.mkdir(parents=True)
+    decl.write_text(
+        'schema_version = 1\n[[entries]]\nid = "demo"\nissue = "#804"\n'
+        '[[entries]]\nid = "demo2"\nissue = "#1794"\n',
+        encoding="utf-8",
+    )
+    snap = tmp_path / "benchmarks" / "dashboard" / "github_snapshot.json"
+    fake = _FakeGitHub(
+        children=[],
+        issues=[_issue(804, state="OPEN"), _issue(1794, state="OPEN")],
+    )
+    monkeypatch.setattr(gh, "_gh_api_json_with_next", fake)
+    payload = gh.sync_github_snapshot(snap)
+    assert [
+        (x["number"], x["state"]) for x in payload["known_gaps_issues"]
+    ] == [(804, "open"), (1794, "open")]
+
+
 @pytest.mark.parametrize("state", ["open", "closed"])
 def test_producer_output_through_the_known_gaps_gate(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, state: str

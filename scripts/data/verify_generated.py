@@ -430,6 +430,12 @@ _REGISTERED_EXTERNAL_GENERATED_PATHS: dict[str, str] = {
     "notes/audit/pgstar_inventory_26_4_1.md": (
         "scripts/audit/pgstar_inventory.py"
     ),
+    "benchmarks/dashboard/unported_branches.toml": (
+        "scripts/audit/render_unported_branches.py"
+    ),
+    "notes/audit/unported_branches.md": (
+        "scripts/audit/render_unported_branches.py"
+    ),
     "notes/audit/unsupported_controls_26_4_1.md": (
         "scripts/audit/report_unsupported_controls.py"
     ),
