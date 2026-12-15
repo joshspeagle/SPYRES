@@ -13,6 +13,7 @@ from spyres.testing.harness import (
     _reference_paths,
     _verdict_types,
     case_manifest,
+    photo_restart,
     stage_steps,
     testhub_counters,
 )
@@ -693,9 +694,12 @@ def _render_photo_restart_section(
         "model to match the uninterrupted run's byte for byte "
         "(`each_test_run`, `check_restart`).",
         "",
-        "| Suite | Case | Upstream photo | Photo source | Photo model | "
-        "Remaining rows | Status | Time (s) | Reason |",
-        "| :-- | :-- | :-- | :-- | --: | --: | :-- | --: | :-- |",
+        f"Selection policy: {photo_restart.INTERIM_V1_NOTE}",
+        "",
+        "| Suite | Case | Upstream photo | Selection rule | "
+        "Interim v1 | Photo model | Remaining rows | Status | Time (s) | "
+        "Reason |",
+        "| :-- | :-- | :-- | :-- | :-- | --: | --: | :-- | --: | :-- |",
     ]
     for r in rows:
         chk = r.photo_restart
@@ -708,10 +712,16 @@ def _render_photo_restart_section(
         rem = str(chk.remaining_rows) if chk.remaining_rows is not None else "-"
         dt = f"{chk.elapsed_sec:.2f}" if chk.elapsed_sec is not None else "-"
         src = chk.photo_source or "-"
+        meta = chk.photo_selection_meta or {}
+        is_interim = bool(
+            meta.get("interim_v1_heuristic")
+            or src.startswith(("v1_interim:", "fallback:"))
+        )
+        interim_flag = "yes (`#1756`)" if is_interim else "no"
         lines.append(
             f"| `{r.suite}` | `{r.case}` | `{chk.photo or '-'}` | "
-            f"`{src}` | {mnum} | {rem} | {chk.status} | {dt} | "
-            f"{chk.reason or '-'} |"
+            f"`{src}` | {interim_flag} | {mnum} | {rem} | {chk.status} | "
+            f"{dt} | {chk.reason or '-'} |"
         )
     return lines
 
@@ -930,6 +940,32 @@ def _render_declared_artifacts_section(
                 f"| `{comp.suite}` | `{comp.case}` | "
                 f"{comp.identical_with_skips_count} | "
                 f"`{', '.join(applied)}` |"
+            )
+    used_masks = {
+        s.removeprefix("mask:")
+        for c in comps
+        for s in c.effective_applied_skips
+        if s.startswith("mask:")
+    }
+    stale_rows = [
+        (c, remaining)
+        for c in comps
+        if (remaining := [m for m in c.stale_masks if m not in used_masks])
+    ]
+    if stale_rows:
+        lines.extend(
+            [
+                "",
+                "Stale artifact masks (applied to matched files without "
+                "hiding any difference):",
+                "",
+                "| Suite | Case | Stale masks |",
+                "| :--- | :--- | :--- |",
+            ]
+        )
+        for comp, stale in stale_rows:
+            lines.append(
+                f"| `{comp.suite}` | `{comp.case}` | `{', '.join(stale)}` |"
             )
     diff_rows = [c for c in comps if c.status == "differs"]
     if diff_rows:

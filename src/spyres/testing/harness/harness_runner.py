@@ -7,6 +7,7 @@ import contextlib
 import dataclasses
 import itertools
 import json
+import logging
 import os
 import pathlib
 import re
@@ -31,6 +32,8 @@ from spyres.testing.harness import (
     runner_paths,
     testhub_counters,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 __all__ = [
     "run_case_with_diagnostic",
@@ -731,6 +734,11 @@ def run_traced_case(
         runner_paths._clear_stale_history_outputs(out_target, is_logs_dir)
         if keep_artifacts and is_logs_dir:
             runner_paths.clear_stale_artifact_outputs(out_target)
+        elif is_logs_dir:
+            stale_nets = out_target / "nets"
+            if stale_nets.is_dir():
+                shutil.rmtree(stale_nets)
+            (out_target / ".temp_net").unlink(missing_ok=True)
         with _rates_cache_env(cache_dir, report):
             return _run_traced_case_once(
                 suite,
@@ -1270,6 +1278,7 @@ def run_photo_restart_inprocess(
     extras_factory: str | None = None,
     extras: Any = None,
     final_model: str | None = None,
+    cold_nets_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Invoke ``trace_{star,binary}_photo_restart`` directly in-process."""
     if max_steps is not None and max_steps < 0:
@@ -1290,6 +1299,7 @@ def run_photo_restart_inprocess(
         factory = runner_paths.load_extras_factory(extras_factory)
         if factory is not None:
             resolved_extras = factory(suite, case_dir)
+    cold_nets_arg = str(cold_nets_dir) if cold_nets_dir is not None else None
 
     if suite == "star":
         return dict(
@@ -1305,6 +1315,7 @@ def run_photo_restart_inprocess(
                 allow_unsupported_controls=allow_unsupported_controls,
                 extras=resolved_extras,
                 final_model=final_model,
+                cold_nets_dir=cold_nets_arg,
             )
         )
     if suite == "binary":
@@ -1319,6 +1330,7 @@ def run_photo_restart_inprocess(
                 allow_unsupported_controls=allow_unsupported_controls,
                 extras=resolved_extras,
                 final_model=final_model,
+                cold_nets_dir=cold_nets_arg,
             )
         )
     raise ValueError(f"photo restart is not supported for suite {suite!r}")
@@ -1346,6 +1358,7 @@ def _invoke_photo_restart_worker(
     timeout_sec: float | None,
     max_rss_gb: float | None,
     final_model: str | None,
+    cold_nets_dir: pathlib.Path | None = None,
 ) -> tuple[dict[str, Any], float, str, str]:
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="spyres_pre_worker_") as meta_dir:
@@ -1379,6 +1392,8 @@ def _invoke_photo_restart_worker(
             cmd.extend(["--extras-factory", extras_factory])
         if final_model:
             cmd.extend(["--final-model", final_model])
+        if cold_nets_dir is not None:
+            cmd.extend(["--cold-nets-dir", str(cold_nets_dir)])
 
         cap_kb = int(max_rss_gb * 1.0e6) if max_rss_gb is not None else None
         kill_status = ""
@@ -1453,25 +1468,43 @@ def run_photo_restart_case(
         None
     ),
     base_dir: pathlib.Path | None = None,
+    cold_nets_dir: pathlib.Path | None = None,
 ) -> photo_restart.RestartCheck:
     """Resolve the MESA photo, run a guarded restart, and compare outputs."""
+
+    def _finish(chk: photo_restart.RestartCheck) -> photo_restart.RestartCheck:
+        level = logging.INFO if chk.status == "pass" else logging.WARNING
+        _LOGGER.log(
+            level,
+            "%s",
+            photo_restart.format_photo_restart_log_line(
+                suite, case_dir.name, chk
+            ),
+        )
+        return chk
+
     if reference_status == "no_reference_yet":
-        return photo_restart.RestartCheck(
-            "no reference yet",
-            photo=directive.photo if directive else "",
-            reason="case has no MESA 26.4.1 reference yet",
+        return _finish(
+            photo_restart.RestartCheck(
+                "no reference yet",
+                photo=directive.photo if directive else "",
+                reason="case has no MESA 26.4.1 reference yet",
+            )
         )
     if directive is None:
-        return photo_restart.RestartCheck(
-            "unknown", reason="case not in do1_test_source"
+        return _finish(
+            photo_restart.RestartCheck(
+                "unknown", reason="case not in do1_test_source"
+            )
         )
 
     ref_map = declared_artifacts.discover_reference_artifacts(
         suite, case_dir.name, ref_roots
     )
-    has_ref_entry = bool(ref_map) or declared_artifacts.has_reference_manifest(
+    has_mf_dir = declared_artifacts.has_reference_manifest(
         suite, case_dir.name, ref_roots
     )
+    has_ref_entry = bool(ref_map) or has_mf_dir
     bundle_active = any(_dir_has_artifacts(r) for r in ref_roots)
     no_art_ref = (
         artifacts_comparison is not None
@@ -1479,20 +1512,28 @@ def run_photo_restart_case(
     )
 
     if not has_ref_entry and (bundle_active or no_art_ref):
-        return photo_restart.RestartCheck(
-            "no reference yet",
-            photo=directive.photo,
-            reason=f"no reference artifacts found for {suite}/{case_dir.name}",
+        return _finish(
+            photo_restart.RestartCheck(
+                "no reference yet",
+                photo=directive.photo,
+                reason=(
+                    f"no reference artifacts found for {suite}/{case_dir.name}"
+                ),
+            )
         )
     if not directive.restarts:
-        return photo_restart.RestartCheck(
-            "not restarted upstream", photo=directive.photo
+        return _finish(
+            photo_restart.RestartCheck(
+                "not restarted upstream", photo=directive.photo
+            )
         )
     if suite not in ("star", "binary"):
-        return photo_restart.RestartCheck(
-            "unsupported",
-            photo=directive.photo,
-            reason=f"photo restart runner does not support suite {suite!r}",
+        return _finish(
+            photo_restart.RestartCheck(
+                "unsupported",
+                photo=directive.photo,
+                reason=f"photo restart runner does not support suite {suite!r}",
+            )
         )
 
     photo_dir, full_model, ref_err = photo_restart.resolve_restart_references(
@@ -1500,52 +1541,70 @@ def run_photo_restart_case(
     )
     if ref_err or photo_dir is None or full_model is None:
         if not has_ref_entry:
-            return photo_restart.RestartCheck(
-                "no reference yet",
-                photo=directive.photo,
-                reason=ref_err or "no reference artifacts found",
+            return _finish(
+                photo_restart.RestartCheck(
+                    "no reference yet",
+                    photo=directive.photo,
+                    reason=ref_err or "no reference artifacts found",
+                )
             )
-        return photo_restart.RestartCheck(
-            "fail",
-            photo=directive.photo,
-            reason=ref_err or "missing MESA reference artifacts",
+        return _finish(
+            photo_restart.RestartCheck(
+                "fail",
+                photo=directive.photo,
+                reason=ref_err or "missing MESA reference artifacts",
+            )
         )
     assert full_history_path is not None
 
     has_mf_photo, mf_photo = photo_restart.load_manifest_restart_photo(
         suite, case_dir.name, ref_roots
     )
-    photo_name, hdr_mnum, photo_source = (
-        photo_restart.resolve_restart_photo_with_source(
-            directive,
-            photo_dir,
-            binary=(suite == "binary"),
-            full_history_path=full_history_path,
-            full_model_path=full_model,
-            manifest_photo=mf_photo,
-            has_manifest_photo=has_mf_photo,
-        )
+    selection = photo_restart.select_restart_photo(
+        directive,
+        photo_dir,
+        binary=(suite == "binary"),
+        full_history_path=full_history_path,
+        full_model_path=full_model,
+        manifest_photo=mf_photo,
+        has_manifest_photo=has_mf_photo,
+        case_label=f"{suite}/{case_dir.name}",
     )
-    if photo_name is None:
-        if has_mf_photo and mf_photo is None:
-            reason = (
-                "artifacts_manifest.json recorded upstream_restart_photo=null "
-                f"for {suite}/{case_dir.name}"
+    sel_meta = selection.to_metadata_dict()
+    if selection.is_fallback or selection.photo is None:
+        return _finish(
+            photo_restart.RestartCheck(
+                "fail",
+                photo="",
+                photo_source=selection.selection_rule,
+                photo_selection_meta=sel_meta,
+                reason=selection.failure_reason,
+                required_termination=required_termination,
             )
-        elif has_mf_photo:
-            reason = (
-                f"manifest upstream_restart_photo {mf_photo!r} not found in "
-                f"{photo_dir}"
+        )
+
+    photo_name = selection.photo
+    hdr_mnum = selection.model_number
+    photo_source = selection.selection_rule
+
+    cold_net_err = photo_restart.verify_cold_run_nets(
+        ref_map,
+        cold_nets_dir,
+        has_ref_manifest=has_mf_dir,
+        artifacts_comparison=artifacts_comparison,
+    )
+    if cold_net_err:
+        return _finish(
+            photo_restart.RestartCheck(
+                "fail",
+                photo=photo_name,
+                photo_source=photo_source,
+                photo_selection_meta=sel_meta,
+                reason=cold_net_err,
+                photo_model_number=hdr_mnum,
+                required_termination=required_termination,
+                artifact_verified=False,
             )
-        else:
-            reason = (
-                f"restart photo {directive.photo!r} not found in {photo_dir}"
-            )
-        return photo_restart.RestartCheck(
-            "fail",
-            photo=mf_photo or directive.photo,
-            photo_source=photo_source,
-            reason=reason,
         )
 
     is_binary = suite == "binary"
@@ -1561,7 +1620,12 @@ def run_photo_restart_case(
     else:
         photo_relpaths = [f"{photo_dir_rel}/{photo_name}"]
     art_err = photo_restart.verify_restart_photo_artifact(
-        photo_relpaths, artifacts_comparison, ref_map=ref_map
+        photo_relpaths,
+        artifacts_comparison,
+        ref_map=ref_map,
+        cold_nets_dir=cold_nets_dir,
+        check_cold_nets=True,
+        has_ref_manifest=has_mf_dir,
     )
 
     eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
@@ -1587,6 +1651,7 @@ def run_photo_restart_case(
         timeout_sec=timeout_sec,
         max_rss_gb=max_rss_gb,
         final_model=target_final_model,
+        cold_nets_dir=cold_nets_dir,
     )
     strict_err = str(payload.get("error") or worker_err or "")
     if (
@@ -1614,6 +1679,7 @@ def run_photo_restart_case(
                 timeout_sec=timeout_sec,
                 max_rss_gb=max_rss_gb,
                 final_model=target_final_model,
+                cold_nets_dir=cold_nets_dir,
             )
         )
         total_wall += diag_wall
@@ -1628,33 +1694,39 @@ def run_photo_restart_case(
         return diag_status if controls_ignored else "fail"
 
     if kill_status:
-        return photo_restart.RestartCheck(
-            _fail_status(),
-            photo=photo_name,
-            photo_source=photo_source,
-            reason=f"restart worker {kill_status} after {total_wall:.1f}s",
-            elapsed_sec=total_wall,
-            photo_model_number=hdr_mnum,
-            controls_ignored=controls_ignored,
-            n_controls_ignored=n_controls_ignored,
-            strict_rejection=strict_rejection,
-            required_termination=required_termination,
-            artifact_verified=(art_err == ""),
+        return _finish(
+            photo_restart.RestartCheck(
+                _fail_status(),
+                photo=photo_name,
+                photo_source=photo_source,
+                photo_selection_meta=sel_meta,
+                reason=f"restart worker {kill_status} after {total_wall:.1f}s",
+                elapsed_sec=total_wall,
+                photo_model_number=hdr_mnum,
+                controls_ignored=controls_ignored,
+                n_controls_ignored=n_controls_ignored,
+                strict_rejection=strict_rejection,
+                required_termination=required_termination,
+                artifact_verified=(art_err == ""),
+            )
         )
     if worker_err or payload.get("error"):
         err_detail = str(payload.get("error") or worker_err)
-        return photo_restart.RestartCheck(
-            _fail_status(),
-            photo=photo_name,
-            photo_source=photo_source,
-            reason=err_detail,
-            elapsed_sec=total_wall,
-            photo_model_number=hdr_mnum,
-            controls_ignored=controls_ignored,
-            n_controls_ignored=n_controls_ignored,
-            strict_rejection=strict_rejection,
-            required_termination=required_termination,
-            artifact_verified=(art_err == ""),
+        return _finish(
+            photo_restart.RestartCheck(
+                _fail_status(),
+                photo=photo_name,
+                photo_source=photo_source,
+                photo_selection_meta=sel_meta,
+                reason=err_detail,
+                elapsed_sec=total_wall,
+                photo_model_number=hdr_mnum,
+                controls_ignored=controls_ignored,
+                n_controls_ignored=n_controls_ignored,
+                strict_rejection=strict_rejection,
+                required_termination=required_termination,
+                artifact_verified=(art_err == ""),
+            )
         )
 
     obs_term = str(payload.get("termination_code") or "")
@@ -1681,66 +1753,75 @@ def run_photo_restart_case(
     )
 
     if not payload.get("passed", False):
-        return photo_restart.RestartCheck(
-            _fail_status(),
-            photo=photo_name,
-            photo_source=photo_source,
-            reason=(
-                f"restarted run did not terminate cleanly "
-                f"({obs_term or 'failed'})"
-            ),
-            elapsed_sec=total_wall,
-            photo_model_number=photo_mnum,
-            controls_ignored=controls_ignored,
-            n_controls_ignored=n_controls_ignored,
-            strict_rejection=strict_rejection,
-            observed_termination=obs_term,
-            required_termination=required_termination,
-            termination_matches=False if required_termination else None,
-            steps_taken=steps_taken,
-            expected_steps=expected_steps,
-            artifact_verified=(art_err == ""),
+        return _finish(
+            photo_restart.RestartCheck(
+                _fail_status(),
+                photo=photo_name,
+                photo_source=photo_source,
+                photo_selection_meta=sel_meta,
+                reason=(
+                    f"restarted run did not terminate cleanly "
+                    f"({obs_term or 'failed'})"
+                ),
+                elapsed_sec=total_wall,
+                photo_model_number=photo_mnum,
+                controls_ignored=controls_ignored,
+                n_controls_ignored=n_controls_ignored,
+                strict_rejection=strict_rejection,
+                observed_termination=obs_term,
+                required_termination=required_termination,
+                termination_matches=False if required_termination else None,
+                steps_taken=steps_taken,
+                expected_steps=expected_steps,
+                artifact_verified=(art_err == ""),
+            )
         )
 
     raw_mod = payload.get("saved_model_path")
     raw_hist = payload.get("history_path")
     if not raw_mod or not raw_hist:
-        return photo_restart.RestartCheck(
-            _fail_status(),
-            photo=photo_name,
-            photo_source=photo_source,
-            reason="restarted run missing saved_model_path or history_path",
-            elapsed_sec=total_wall,
-            photo_model_number=photo_mnum,
-            controls_ignored=controls_ignored,
-            n_controls_ignored=n_controls_ignored,
-            strict_rejection=strict_rejection,
-            observed_termination=obs_term,
-            required_termination=required_termination,
-            termination_matches=(term_ok if required_termination else None),
-            steps_taken=steps_taken,
-            expected_steps=expected_steps,
-            artifact_verified=(art_err == ""),
+        return _finish(
+            photo_restart.RestartCheck(
+                _fail_status(),
+                photo=photo_name,
+                photo_source=photo_source,
+                photo_selection_meta=sel_meta,
+                reason="restarted run missing saved_model_path or history_path",
+                elapsed_sec=total_wall,
+                photo_model_number=photo_mnum,
+                controls_ignored=controls_ignored,
+                n_controls_ignored=n_controls_ignored,
+                strict_rejection=strict_rejection,
+                observed_termination=obs_term,
+                required_termination=required_termination,
+                termination_matches=(term_ok if required_termination else None),
+                steps_taken=steps_taken,
+                expected_steps=expected_steps,
+                artifact_verified=(art_err == ""),
+            )
         )
     restart_mod = pathlib.Path(str(raw_mod))
     restart_hist = pathlib.Path(str(raw_hist))
     if not restart_hist.is_file():
-        return photo_restart.RestartCheck(
-            _fail_status(),
-            photo=photo_name,
-            photo_source=photo_source,
-            reason=f"restarted history {restart_hist} was not written",
-            elapsed_sec=total_wall,
-            photo_model_number=photo_mnum,
-            controls_ignored=controls_ignored,
-            n_controls_ignored=n_controls_ignored,
-            strict_rejection=strict_rejection,
-            observed_termination=obs_term,
-            required_termination=required_termination,
-            termination_matches=(term_ok if required_termination else None),
-            steps_taken=steps_taken,
-            expected_steps=expected_steps,
-            artifact_verified=(art_err == ""),
+        return _finish(
+            photo_restart.RestartCheck(
+                _fail_status(),
+                photo=photo_name,
+                photo_source=photo_source,
+                photo_selection_meta=sel_meta,
+                reason=f"restarted history {restart_hist} was not written",
+                elapsed_sec=total_wall,
+                photo_model_number=photo_mnum,
+                controls_ignored=controls_ignored,
+                n_controls_ignored=n_controls_ignored,
+                strict_rejection=strict_rejection,
+                observed_termination=obs_term,
+                required_termination=required_termination,
+                termination_matches=(term_ok if required_termination else None),
+                steps_taken=steps_taken,
+                expected_steps=expected_steps,
+                artifact_verified=(art_err == ""),
+            )
         )
 
     component_histories: list[
@@ -1813,24 +1894,27 @@ def run_photo_restart_case(
         final_status = "pass"
         reason = ""
 
-    return photo_restart.RestartCheck(
-        status=final_status,
-        photo=photo_name,
-        photo_source=photo_source,
-        reason=reason,
-        elapsed_sec=total_wall,
-        photo_model_number=photo_mnum,
-        remaining_rows=cmp.remaining_rows,
-        controls_ignored=controls_ignored,
-        n_controls_ignored=n_controls_ignored,
-        strict_rejection=strict_rejection,
-        observed_termination=obs_term,
-        required_termination=required_termination,
-        termination_matches=(term_ok if required_termination else None),
-        steps_taken=steps_taken,
-        expected_steps=expected_steps,
-        artifact_verified=(art_err == ""),
-        component_rows=cmp.component_rows,
+    return _finish(
+        photo_restart.RestartCheck(
+            status=final_status,
+            photo=photo_name,
+            photo_source=photo_source,
+            photo_selection_meta=sel_meta,
+            reason=reason,
+            elapsed_sec=total_wall,
+            photo_model_number=photo_mnum,
+            remaining_rows=cmp.remaining_rows,
+            controls_ignored=controls_ignored,
+            n_controls_ignored=n_controls_ignored,
+            strict_rejection=strict_rejection,
+            observed_termination=obs_term,
+            required_termination=required_termination,
+            termination_matches=(term_ok if required_termination else None),
+            steps_taken=steps_taken,
+            expected_steps=expected_steps,
+            artifact_verified=(art_err == ""),
+            component_rows=cmp.component_rows,
+        )
     )
 
 
@@ -1850,6 +1934,7 @@ def _photo_restart_worker_main(argv: list[str]) -> int:
     p.add_argument("--allow-unsupported-controls", action="store_true")
     p.add_argument("--extras-factory", default=None)
     p.add_argument("--final-model", default=None)
+    p.add_argument("--cold-nets-dir", default=None)
     ns = p.parse_args(argv)
     try:
         rep = run_photo_restart_inprocess(
@@ -1863,6 +1948,9 @@ def _photo_restart_worker_main(argv: list[str]) -> int:
             allow_unsupported_controls=bool(ns.allow_unsupported_controls),
             extras_factory=ns.extras_factory,
             final_model=ns.final_model,
+            cold_nets_dir=(
+                pathlib.Path(ns.cold_nets_dir) if ns.cold_nets_dir else None
+            ),
         )
         payload: dict[str, Any] = {
             "passed": bool(rep.get("passed", False)),

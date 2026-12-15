@@ -322,6 +322,41 @@ def inlist_disables_profiles(
     return last_val == ".false."
 
 
+def snapshot_nets_hashes(case_root: pathlib.Path) -> dict[str, str]:
+    """Return filename to SHA-256 hex digest for files under ``nets/``."""
+    nets_dir = case_root / "nets"
+    if not nets_dir.is_dir():
+        return {}
+    out: dict[str, str] = {}
+    for path in sorted(nets_dir.iterdir()):
+        if path.is_file():
+            out[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return out
+
+
+def copy_generated_nets(
+    staged_dir: pathlib.Path,
+    pre_nets: Mapping[str, str],
+    out_target: pathlib.Path,
+) -> list[str]:
+    """Preserve cold-run ``nets/*`` outputs even without ``keep_artifacts``."""
+    nets_dir = staged_dir / "nets"
+    if not nets_dir.is_dir():
+        return []
+    copied: list[str] = []
+    for path in sorted(nets_dir.iterdir()):
+        if not path.is_file():
+            continue
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if pre_nets.get(path.name) == digest:
+            continue
+        dst = out_target / "nets" / path.name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dst)
+        copied.append(f"nets/{path.name}")
+    return copied
+
+
 def snapshot_dir_hashes(root: pathlib.Path) -> dict[str, str]:
     """Return relative POSIX path to SHA-256 hex digest under ``root``."""
     out: dict[str, str] = {}
@@ -714,6 +749,7 @@ def run_star_case_with_stage_logs(
     with tempfile.TemporaryDirectory(prefix="spyres_stage_") as tmp_dir:
         staged_dir = _stage_case_tree(case_dir, pathlib.Path(tmp_dir))
         pre_snap = snapshot_dir_hashes(staged_dir) if keep_artifacts else {}
+        pre_nets = {} if keep_artifacts else snapshot_nets_hashes(staged_dir)
         for stage_idx, (
             cps,
             inlist_name,
@@ -782,6 +818,8 @@ def run_star_case_with_stage_logs(
                 break
         if keep_artifacts:
             copy_generated_artifacts(staged_dir, pre_snap, out_target)
+        else:
+            copy_generated_nets(staged_dir, pre_nets, out_target)
 
     return _merge_stage_reports(stage_reps)
 

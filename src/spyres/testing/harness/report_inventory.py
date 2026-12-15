@@ -377,11 +377,24 @@ def records_from_stored_rows(
             raw_elapsed = raw_photo.get("elapsed_sec")
             raw_mnum = raw_photo.get("photo_model_number")
             raw_rows = raw_photo.get("remaining_rows")
+            raw_n_ign = raw_photo.get("n_controls_ignored")
+            raw_steps = raw_photo.get("steps_taken")
+            raw_exp_steps = raw_photo.get("expected_steps")
+            raw_sel_meta = raw_photo.get("photo_selection")
+            raw_comp_rows = raw_photo.get("component_rows")
+            raw_term_ok = raw_photo.get("termination_matches")
+            raw_art_ok = raw_photo.get("artifact_verified")
             rec = dataclasses.replace(
                 rec,
                 photo_restart=photo_restart.RestartCheck(
                     status=str(raw_photo["status"]),
                     photo=str(raw_photo.get("photo", "")),
+                    photo_source=str(raw_photo.get("photo_source", "")),
+                    photo_selection_meta=(
+                        dict(raw_sel_meta)
+                        if isinstance(raw_sel_meta, dict)
+                        else None
+                    ),
                     reason=str(raw_photo.get("reason", "")),
                     elapsed_sec=(
                         float(raw_elapsed) if raw_elapsed is not None else None
@@ -391,6 +404,38 @@ def records_from_stored_rows(
                     ),
                     remaining_rows=(
                         int(raw_rows) if raw_rows is not None else None
+                    ),
+                    controls_ignored=bool(
+                        raw_photo.get("controls_ignored", False)
+                    ),
+                    n_controls_ignored=(
+                        int(raw_n_ign) if raw_n_ign is not None else 0
+                    ),
+                    strict_rejection=str(raw_photo.get("strict_rejection", "")),
+                    observed_termination=str(
+                        raw_photo.get("observed_termination", "")
+                    ),
+                    required_termination=str(
+                        raw_photo.get("required_termination", "")
+                    ),
+                    termination_matches=(
+                        bool(raw_term_ok) if raw_term_ok is not None else None
+                    ),
+                    steps_taken=(
+                        int(raw_steps) if raw_steps is not None else None
+                    ),
+                    expected_steps=(
+                        int(raw_exp_steps)
+                        if raw_exp_steps is not None
+                        else None
+                    ),
+                    artifact_verified=(
+                        bool(raw_art_ok) if raw_art_ok is not None else None
+                    ),
+                    component_rows=(
+                        {str(k): int(v) for k, v in raw_comp_rows.items()}
+                        if isinstance(raw_comp_rows, dict)
+                        else None
                     ),
                 ),
             )

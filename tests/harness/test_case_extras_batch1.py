@@ -592,10 +592,10 @@ def test_make_co_wd_ignition_check_and_part3_diffusion_toggle() -> None:
     co = star_extras.MakeCoWdStarExtras()
     assert co.extras_startup(
         {"x_integer_ctrl": [3], "power_he_burn": 10.0}, restart=False
-    ) == {"do_element_diffusion": True}
+    ) == {"lxtra": [False] * 30, "do_element_diffusion": True}
     assert co.extras_startup(
         {"x_integer_ctrl": [3], "power_he_burn": 2.0e3}, restart=False
-    ) == {"do_element_diffusion": False}
+    ) == {"lxtra": [False] * 30, "do_element_diffusion": False}
     assert co.extras_check_model(
         {
             "l_by_category_icc": 1.0e2,
@@ -678,13 +678,22 @@ def test_make_co_wd_finish_step_requests_cut_once_and_not_after_restart() -> (
         [0.7, 0.7, 0.7, 0.0, 0.0, 0.0], [1.0, 0.9, 0.8, 0.7, 0.6, 0.5]
     )
     co = star_extras.MakeCoWdStarExtras()
-    co.extras_startup({"x_integer_ctrl": [2]}, restart=False)
+    assert co.extras_startup({"x_integer_ctrl": [2]}, restart=False) == {
+        "lxtra": [False] * 30
+    }
     assert co.extras_finish_step(state) == {
         "action": "keep_going",
         "remove_surface_at_cell_k": 2,
+        "updates": {"lxtra": [True] + [False] * 29},
     }
     assert co.extras_finish_step(state) == "keep_going"
-    co.extras_startup({"x_integer_ctrl": [2]}, restart=True)
+    assert (
+        co.extras_finish_step({**state, "lxtra": [True] + [False] * 29})
+        == "keep_going"
+    )
+    assert co.extras_startup({"x_integer_ctrl": [2]}, restart=True) == {
+        "lxtra": [False, True] + [False] * 28
+    }
     assert co.extras_finish_step(state) == "keep_going"
     co.extras_startup({"x_integer_ctrl": [1]}, restart=False)
     assert co.extras_finish_step({**state, "x_integer_ctrl": [1]}) == (

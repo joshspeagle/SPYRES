@@ -124,6 +124,24 @@ pub struct StepHistoryScalars {
     pub num_diffusion_solver_steps: usize,
     /// Element diffusion solver iterations taken on the current step (`num_diffusion_solver_iters`).
     pub num_diffusion_solver_iters: usize,
+    /// User integer scratch array (`s% ixtra`, `star_data_step_work.inc:956`).
+    #[serde(default)]
+    pub ixtra: [i32; 30],
+    /// Previous-step user integer scratch array (`s% ixtra_old`, `:956`).
+    #[serde(default)]
+    pub ixtra_old: [i32; 30],
+    /// User floating-point scratch array (`s% xtra`, `:957`).
+    #[serde(default)]
+    pub xtra: [f64; 30],
+    /// Previous-step user floating-point scratch array (`s% xtra_old`, `:957`).
+    #[serde(default)]
+    pub xtra_old: [f64; 30],
+    /// User logical scratch array (`s% lxtra`, `:958`).
+    #[serde(default)]
+    pub lxtra: [bool; 30],
+    /// Previous-step user logical scratch array (`s% lxtra_old`, `:958`).
+    #[serde(default)]
+    pub lxtra_old: [bool; 30],
     /// Maximum substeps taken by `do_solve_omega_mix` on the current step (`num_rotation_solver_steps`).
     pub num_rotation_solver_steps: usize,
     /// Model-number ceiling below which $\Delta t$ is held non-increasing
@@ -487,6 +505,12 @@ impl Default for StepHistoryScalars {
             burn_max_num_substeps: 0,
             num_diffusion_solver_steps: 0,
             num_diffusion_solver_iters: 0,
+            ixtra: [0; 30],
+            ixtra_old: [0; 30],
+            xtra: [0.0; 30],
+            xtra_old: [0.0; 30],
+            lxtra: [false; 30],
+            lxtra_old: [false; 30],
             num_rotation_solver_steps: 0,
             timestep_hold: 0,
             model_number_for_last_retry: 0,

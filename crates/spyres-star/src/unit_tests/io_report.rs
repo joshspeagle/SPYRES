@@ -941,11 +941,9 @@ fn test_profile_reads_do_report_center_eta_and_v_div_csound_across_set_vars() {
     }
     model.csound[0] = updated_cs0;
 
-    let specs = parse_star_profile_columns(
-        "zone\ncsound\neta\nv_div_csound\n",
-        None,
-    )
-    .expect("specs");
+    let specs =
+        parse_star_profile_columns("zone\ncsound\neta\nv_div_csound\n", None)
+            .expect("specs");
     let tbl = read_mesa_log_str(&format_star_profile_text(&model, &specs))
         .expect("parse profile");
     let got_center_eta = match tbl
@@ -1176,6 +1174,79 @@ fn test_termination_and_history_read_stored_center_degeneracy() {
         LimitCheckOutcome::Terminate { ref code, .. }
             if code == "eta_center_limit"
     ));
+}
+
+#[test]
+fn test_profile_and_history_read_stored_time_step_yr() {
+    use crate::io::history::{
+        evaluate_star_history_row, parse_star_history_columns, MesaCellValue,
+    };
+    use crate::io::profile::{
+        format_star_profile_text_checked, parse_star_profile_columns,
+    };
+
+    let mut model = crate::init::zams::load_zams_model(
+        StarControls {
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams");
+    model.dt = 100.0 * spyres_const::SECYER;
+    do_report_summaries(&mut model).expect("do_report_summaries");
+    assert_eq!(model.aux.time_step_yr.to_bits(), 100.0_f64.to_bits());
+
+    // Mutate `dt` as `ppisn`'s `extras_start_step` does before writing a
+    // prehydro/postrelax profile without calling `do_report`: `profile.data`
+    // (`time_step`) and `history.data` (`time_step`, `log_dt`, `log_dt_sec`,
+    // `time_step_days`, `log_dt_days`) still read stored `time_step_yr`,
+    // while `time_step_sec` reads live `model.dt`.
+    model.dt = 100.0;
+    let pspecs = parse_star_profile_columns("zone\n", None).expect("zone");
+    let ptext =
+        format_star_profile_text_checked(&model, &pspecs).expect("profile");
+    let header_vals: Vec<&str> = ptext
+        .lines()
+        .nth(2)
+        .expect("hdr")
+        .split_whitespace()
+        .collect();
+    let header_names: Vec<&str> = ptext
+        .lines()
+        .nth(1)
+        .expect("hdr")
+        .split_whitespace()
+        .collect();
+    let idx = header_names
+        .iter()
+        .position(|&n| n == "time_step")
+        .expect("time_step header");
+    let prof_ts: f64 = header_vals[idx].parse().expect("parse float");
+    assert!((prof_ts - 100.0).abs() <= 1.0e-13);
+
+    let hspecs = parse_star_history_columns(
+        "time_step\nlog_dt\ntime_step_sec\nlog_dt_sec\ntime_step_days\nlog_dt_days\n",
+        None,
+        &model,
+    )
+    .expect("history spec");
+    let row = evaluate_star_history_row(&model, &hspecs).expect("row");
+    let f = |i: usize| match row[i].1 {
+        MesaCellValue::Float(v) => v,
+        MesaCellValue::Int(k) => panic!("unexpected int: {k}"),
+    };
+    assert_eq!(f(0).to_bits(), 100.0_f64.to_bits());
+    assert_eq!(f(1).to_bits(), 2.0_f64.to_bits());
+    assert_eq!(f(2).to_bits(), 100.0_f64.to_bits());
+    assert!(
+        (f(3) - spyres_math::log10(100.0 * spyres_const::SECYER)).abs()
+            <= 1.0e-14
+    );
+    assert!(
+        (f(4) - (100.0 * spyres_const::SECYER / 60.0 / 60.0 / 24.0)).abs()
+            <= 1.0e-12
+    );
 }
 
 #[test]
