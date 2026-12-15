@@ -165,6 +165,8 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ::: spyres.testing.inventory.merge_registries
 
+::: spyres.testing.inventory.unported_branches
+
 `spyres.testing.compare.artifact_compare` judges a case that takes zero steps and writes a result file (`star/rsp_check_2nd_crossing`): it parses the file and compares every field with the committed MESA `26.4.1` copy at the precision of the upstream format statement.
 
 ::: spyres.testing.compare.artifact_compare
