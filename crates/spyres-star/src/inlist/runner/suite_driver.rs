@@ -64,8 +64,7 @@ pub fn verify_photo_restart_parity<E: StarExtras + ?Sized>(
             continued.dt_next = fallback_dt;
         }
     }
-    let do_remesh = continued.controls.okay_to_remesh
-        && continued.controls.mesh_delta_coeff > 0.0;
+    let do_remesh = continued.controls.okay_to_remesh;
     let op_split = continued.controls.op_split_burn;
     if continued.lnd_old.is_empty() || continued.doing_first_model_of_run {
         star_evolve_step(&mut continued, do_remesh, op_split, true)?;

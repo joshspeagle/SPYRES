@@ -166,8 +166,12 @@ pub fn compute_j_fluxes_and_extra_jdot(
         let omega00 = wrap_omega_00_jflux(model, k, i_rot00);
         let omegap1 = wrap_omega_p1_jflux(model, k, i_rotp1);
 
-        let part1 = JFluxOrder1::constant(-pi2_div4)
-            * (r00 + rp1).pow4()
+        // Upstream `real * auto_diff` (`(-pi2_div4) * pow4(r00+rp1)`,
+        // `star/private/hydro_rotation.f90:859`) scales derivatives by
+        // `-pi2_div4` directly rather than running `DualOrder1 * DualOrder1`,
+        // preserving signed `-0.0` on `jf_d_jr00` when `am_nu_omega == 0`
+        // (#1577).
+        let part1 = (-pi2_div4 * (r00 + rp1).pow4())
             * rho00.pow2()
             * (i_rot00 + i_rotp1)
             * (model.aux.am_nu_omega[k] + model.aux.am_nu_omega[k + 1]);
@@ -236,5 +240,43 @@ mod tests {
             compute_j_fluxes_and_extra_jdot(&mut model, &mut extras).unwrap();
         assert_eq!(jf_zero[0].val, 0.0);
         assert!(model.aux.am_nu_omega.iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn test_1577_j_fluxes_zero_viscosity_preserves_signed_zero_jf_d_jr00() {
+        let mut model = StarModel::new(
+            2,
+            vec![1],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        model.controls.mix_wind.am_d_mix_factor = 0.0;
+        model.r = vec![3.0e10, 2.0e10];
+        model.rho = vec![1.0e-3, 1.0e-2];
+        model.dm = vec![1.0e30, 1.0e30];
+        model.aux.i_rot = vec![1.0e20, 1.0e20];
+        model.aux.d_i_rot_dlnr = vec![2.0e20, 2.0e20];
+        model.aux.am_nu_omega = vec![1.0e12, 1.0e12];
+
+        let mut extras = DefaultStarExtras;
+        // omega00 > omegap1 -> val = -0.0 and d1[I_JROT_00] = -0.0
+        model.j_rot = vec![2.0e15, 1.0e15];
+        let jf_pos_diff =
+            compute_j_fluxes_and_extra_jdot(&mut model, &mut extras).unwrap();
+        assert_eq!(jf_pos_diff[0].val.to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(
+            jf_pos_diff[0].d1[I_JROT_00].to_bits(),
+            (-0.0_f64).to_bits()
+        );
+
+        // omega00 < omegap1 -> val = +0.0 and d1[I_JROT_00] = +0.0
+        model.j_rot = vec![1.0e15, 2.0e15];
+        let jf_neg_diff =
+            compute_j_fluxes_and_extra_jdot(&mut model, &mut extras).unwrap();
+        assert_eq!(jf_neg_diff[0].val.to_bits(), 0.0_f64.to_bits());
+        assert_eq!(
+            jf_neg_diff[0].d1[I_JROT_00].to_bits(),
+            0.0_f64.to_bits()
+        );
     }
 }

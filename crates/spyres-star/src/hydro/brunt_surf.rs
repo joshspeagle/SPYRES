@@ -356,11 +356,12 @@ pub fn eval_surf_bc(model: &mut StarModel) -> Result<(), StarError> {
     if model.nz == 0 {
         return Ok(());
     }
-    // `set_Teff_info_for_eqns` (`star/private/hydro_vars.f90:388-469`):
-    // `set_phot_info` sets `s% Teff` from the photosphere's `L` and `r`
-    // (`hydro_vars.f90:418-419`, `star/private/star_utils.f90:1094-1106`),
-    // and `get_surf_PT` passes that `Teff` to the atmosphere
-    // (`hydro_vars.f90:821, 962-966`).
+    // `set_Teff_info_for_eqns` (`star/private/hydro_vars.f90:415-419`):
+    // set `P_surf = Peos(1)` and `T_surf = T(1)` BEFORE `set_phot_info` reads
+    // `T_surf`, then refresh `set_phot_info` after updating `T_surf`/`P_surf`
+    // (`hydro_vars.f90:464-467`, #1848).
+    model.p_surf = model.peos[0];
+    model.t_surf = model.t[0];
     let teff = crate::io::report::set_phot_info(model);
     if model.controls.rsp_flag {
         // `hydro_vars.f90:421-433`: `RSP_flag` sets `T_surf = T(1)` and
@@ -402,7 +403,9 @@ pub fn eval_surf_bc(model: &mut StarModel) -> Result<(), StarError> {
     }
     // `hydro_vars.f90:464-467`: update `T_surf`/`P_surf` diagnostics and call
     // `set_phot_info` again because `T_surf` may have changed (affects
-    // `tau_factor < 1` photosphere interpolation in `get_phot_info`).
+    // `tau_factor < 1` photosphere interpolation in `get_phot_info`, #1848).
+    model.t_surf = spyres_math::exp(model.surf_pt.ln_t);
+    model.p_surf = spyres_math::exp(model.surf_pt.ln_p);
     set_surf_diagnostic_ad(model);
     crate::io::report::set_phot_info(model);
     Ok(())

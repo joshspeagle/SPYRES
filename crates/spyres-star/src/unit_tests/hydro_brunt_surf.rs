@@ -70,6 +70,8 @@ fn eval_surf_bc_with_other_surface_pt_hook_uses_the_hook_values_exactly() {
     assert_ne!(model.surf_pt, atm, "the atmosphere result is replaced");
     assert_eq!(model.ln_t_surf_ad.val.to_bits(), 9.5_f64.to_bits());
     assert_eq!(model.ln_peos_surf_ad.val.to_bits(), 40.25_f64.to_bits());
+    assert_eq!(model.t_surf.to_bits(), spyres_math::exp(9.5).to_bits());
+    assert_eq!(model.p_surf.to_bits(), spyres_math::exp(40.25).to_bits());
 }
 
 #[test]
@@ -371,6 +373,7 @@ fn test_eval_surf_bc_refreshes_photosphere_after_surface_pt_for_tau_below_one()
         / (spyres_const::FOUR_PI * model.rmid[0] * model.rmid[0]);
     let tau_factor = 1.0 - (0.5 * dtau0 / model.tau_base.max(1.0e-30)).min(0.5);
     model.controls.tau_factor = tau_factor;
+    model.t_surf = 2.0;
     model.ln_t_surf_ad = crate::StarAdOrder1::constant(spyres_math::log(2.0));
     crate::io::report::set_phot_info(&mut model);
     let stale_atm = crate::io::report::cached_photosphere_info(&model)
@@ -384,6 +387,14 @@ fn test_eval_surf_bc_refreshes_photosphere_after_surface_pt_for_tau_below_one()
     assert_eq!(after_atm.cell_k_1based, 1);
     assert_ne!(after_atm.t_phot.to_bits(), stale_atm.t_phot.to_bits());
     assert_eq!(after_atm.t_phot.to_bits(), live_atm.t_phot.to_bits());
+    assert_eq!(
+        model.t_surf.to_bits(),
+        spyres_math::exp(model.surf_pt.ln_t).to_bits()
+    );
+    assert_eq!(
+        model.p_surf.to_bits(),
+        spyres_math::exp(model.surf_pt.ln_p).to_bits()
+    );
 
     let mut other_model = load_1m_zams_with_hydro();
     other_model.controls.tau_factor = tau_factor;
@@ -394,6 +405,7 @@ fn test_eval_surf_bc_refreshes_photosphere_after_surface_pt_for_tau_below_one()
             ln_p: 40.25,
         }),
     );
+    other_model.t_surf = 2.0;
     other_model.ln_t_surf_ad =
         crate::StarAdOrder1::constant(spyres_math::log(2.0));
     crate::io::report::set_phot_info(&mut other_model);
@@ -408,6 +420,116 @@ fn test_eval_surf_bc_refreshes_photosphere_after_surface_pt_for_tau_below_one()
     assert_eq!(after_other.cell_k_1based, 1);
     assert_ne!(after_other.t_phot.to_bits(), stale_other.t_phot.to_bits());
     assert_eq!(after_other.t_phot.to_bits(), live_other.t_phot.to_bits());
+    assert_eq!(
+        other_model.t_surf.to_bits(),
+        spyres_math::exp(9.5).to_bits()
+    );
+    assert_eq!(
+        other_model.p_surf.to_bits(),
+        spyres_math::exp(40.25).to_bits()
+    );
+}
+
+#[test]
+fn test_1848_t_surf_and_p_surf_init_zero_rsp_eval_surf_bc_and_eqns() {
+    use crate::hydro::eqns::{compute_x_scale, do_surf_bc_eqns, HenyeySystem};
+    use crate::io::history::MesaCellValue;
+    use crate::io::profile::columns::parse_star_profile_columns;
+    use crate::io::profile::eval::{eval_profile_scalar, ProfilePrefixCache};
+    use crate::io::report::{
+        eval_photosphere_info, safe_log10, StepReportContext,
+    };
+
+    // 1. Fresh `StarModel::new` initializes `t_surf = 0.0` and `p_surf = 0.0`
+    //    (`star/private/init.f90:698-699`), so `logT_face` at `k == 0`
+    //    evaluates `safe_log10(0.0)` and `tface_0` uses `0.0` before any
+    //    surface evaluation.
+    let mut model = StarModel::new(
+        3,
+        vec![1, 2],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    assert_eq!(model.t_surf.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(model.p_surf.to_bits(), 0.0_f64.to_bits());
+
+    model.mstar = spyres_const::M_SUN;
+    model.xmstar = spyres_const::M_SUN;
+    model.cgrav.fill(spyres_const::STANDARD_CGRAV);
+    model.dq = vec![0.1, 0.4, 0.5];
+    model.dm = model.dq.iter().map(|&dq| dq * model.xmstar).collect();
+    model.q = vec![1.0, 0.9, 0.5];
+    model.m = model.q.iter().map(|&q| q * model.xmstar).collect();
+    model.r = vec![
+        spyres_const::R_SUN,
+        0.8 * spyres_const::R_SUN,
+        0.4 * spyres_const::R_SUN,
+    ];
+    model.rmid = vec![
+        0.9 * spyres_const::R_SUN,
+        0.6 * spyres_const::R_SUN,
+        0.2 * spyres_const::R_SUN,
+    ];
+    model.t = vec![5.0e3, 1.0e4, 2.0e4];
+    model.ln_t = model.t.iter().map(|&t| spyres_math::log(t)).collect();
+    model.peos = vec![1.0e4, 2.0e4, 4.0e4];
+    model.ln_peos = model.peos.iter().map(|&p| spyres_math::log(p)).collect();
+    model.rho.fill(1.0e-7);
+    model.opacity.fill(1.0);
+    model.lum.fill(spyres_const::L_SUN);
+    model.csound.fill(1.0e6);
+    model.xh_mass.fill(0.7);
+    model.yhe_mass.fill(0.28);
+    let dtau0 = model.dm[0] * model.opacity[0]
+        / (spyres_const::FOUR_PI * model.rmid[0] * model.rmid[0]);
+    model.tau_base = 0.5 * dtau0;
+    model.controls.tau_factor = 0.5;
+
+    let specs = parse_star_profile_columns("logT_face\n", None)
+        .expect("parse logT_face");
+    let ctx = StepReportContext::compute_checked(&model).expect("ctx");
+    let pfx =
+        ProfilePrefixCache::build(&model, &ctx, &specs).expect("prefixes");
+    let logt_face = eval_profile_scalar("logT_face", &model, &ctx, &pfx, 0)
+        .expect("logT_face k=0");
+    match logt_face {
+        MesaCellValue::Float(v) => {
+            assert_eq!(v.to_bits(), safe_log10(0.0).to_bits());
+        }
+        other @ MesaCellValue::Int(_) => panic!("unexpected int: {other:?}"),
+    }
+
+    let phot = eval_photosphere_info(&model);
+    let tau00 = model.controls.tau_factor * model.tau_base;
+    let tface_1 = 0.5 * (model.t[0] + model.t[1]);
+    let want_tphot =
+        0.0 + (tface_1 - 0.0) * (model.tau_base - tau00) / dtau0;
+    assert_eq!(phot.t_phot.to_bits(), want_tphot.to_bits());
+
+    // 2. With `RSP_flag = true`, `eval_surf_bc` sets `t_surf = T(1)` and
+    //    `p_surf = Peos(1)` (`hydro_vars.f90:415-416, 421-433`).
+    model.controls.rsp_flag = true;
+    eval_surf_bc(&mut model).expect("rsp eval_surf_bc");
+    assert_eq!(model.t_surf.to_bits(), model.t[0].to_bits());
+    assert_eq!(model.p_surf.to_bits(), model.peos[0].to_bits());
+
+    // 3. `do_surf_bc_eqns` (`PT_eqns_surf`, `hydro_eqns.f90:854-855`) updates
+    //    `t_surf` and `p_surf` from `surf_pt`.
+    let mut zams = load_1m_zams_with_hydro();
+    set_hydro_vars(&mut zams, false, false).expect("zams hydro");
+    eval_surf_bc(&mut zams).expect("zams eval_surf_bc");
+    let expected_t = spyres_math::exp(zams.surf_pt.ln_t);
+    let expected_p = spyres_math::exp(zams.surf_pt.ln_p);
+    assert_eq!(zams.t_surf.to_bits(), expected_t.to_bits());
+    assert_eq!(zams.p_surf.to_bits(), expected_p.to_bits());
+
+    zams.t_surf = 0.0;
+    zams.p_surf = 0.0;
+    let x_scale = compute_x_scale(&zams, false);
+    let mut sys = HenyeySystem::new(zams.nz, zams.layout.nvar_hydro, x_scale);
+    do_surf_bc_eqns(&mut zams, &mut sys).expect("do_surf_bc_eqns");
+    assert_eq!(zams.t_surf.to_bits(), expected_t.to_bits());
+    assert_eq!(zams.p_surf.to_bits(), expected_p.to_bits());
 }
 
 #[test]

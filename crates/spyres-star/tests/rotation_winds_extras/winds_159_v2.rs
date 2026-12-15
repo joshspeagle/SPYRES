@@ -448,15 +448,27 @@ fn winds_159_v2_other_wind_precedence_and_error_guards() {
         .expect("scheme='other' invokes other_wind");
     assert_eq!(got_sch.to_bits(), (-4.0e-8 * M_SUN / SECYER).to_bits());
 
-    // 3. Missing hook with `use_other_wind = true` or `scheme = 'Other'` fails
+    // 3. Missing hook with `use_other_wind = true` or `scheme = 'other'`
     //    runs upstream's default `null_other_wind` (`w = 0`,
-    //    `star/private/init.f90:599`, `star/other/other_wind.f90:35-48`).
+    //    `star/private/init.f90:599`, `star/other/other_wind.f90:35-48`)
+    //    bit-identically to running with `use_other_wind = false` (#859).
+    let mut m_off = m.clone();
+    m_off.controls.use_other_wind = false;
+    m_off.controls.mix_wind.hot_wind_scheme = String::new();
+    m_off.controls.cool_wind_rgb_scheme = String::new();
+    m_off.controls.cool_wind_agb_scheme = String::new();
+    m_off.teff = 20_000.0;
+    let w_off = do_set_mdot(&mut m_off).expect("empty schemes off gives -0.0");
+    assert_eq!(w_off.to_bits(), (-0.0_f64).to_bits());
+
     m.teff = 20_000.0;
     let w_missing = do_set_mdot(&mut m).expect("null other_wind gives w = 0");
-    assert!(w_missing <= 0.0);
+    assert_eq!(w_missing.to_bits(), w_off.to_bits());
     let mut m_sch_null = m_sch.clone();
     m_sch_null.teff = 20_000.0;
-    do_set_mdot(&mut m_sch_null).expect("null other_wind gives w = 0");
+    let w_sch_null =
+        do_set_mdot(&mut m_sch_null).expect("null other_wind gives w = 0");
+    assert_eq!(w_sch_null.to_bits(), w_off.to_bits());
     // `scheme == 'other'` is case-sensitive: `'Other'` is an unknown name
     // (`star/private/winds.f90:319,399-403`).
     let mut m_cap = m_sch.clone();

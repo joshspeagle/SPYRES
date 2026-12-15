@@ -366,8 +366,10 @@ pub(crate) struct MixingPrimarySnapshot {
     pub(crate) burn_h_conv_region: Vec<bool>,
     pub(crate) burn_he_conv_region: Vec<bool>,
     pub(crate) burn_z_conv_region: Vec<bool>,
-    pub(crate) cz_top_mass: Vec<f64>,
-    pub(crate) cz_bot_mass: Vec<f64>,
+    // `cz_top_mass` / `cz_bot_mass` are intentionally not snapshotted:
+    // upstream's only writers are `set_cz_bdy_mass` (`mix_info.f90:484-517`)
+    // and init (`init.f90:719-721`), so retries that skip `set_cz_bdy_mass`
+    // retain them (#862).
     pub(crate) mix_bdy_loc: Vec<usize>,
     pub(crate) mix_bdy_q: Vec<f64>,
     pub(crate) top_mix_bdy: Vec<bool>,
@@ -400,8 +402,6 @@ impl Default for MixingPrimarySnapshot {
             burn_h_conv_region: Vec::new(),
             burn_he_conv_region: Vec::new(),
             burn_z_conv_region: Vec::new(),
-            cz_top_mass: Vec::new(),
-            cz_bot_mass: Vec::new(),
             mix_bdy_loc: Vec::new(),
             mix_bdy_q: Vec::new(),
             top_mix_bdy: Vec::new(),
@@ -435,8 +435,6 @@ impl MixingPrimarySnapshot {
         self.burn_h_conv_region.clone_from(&m.burn_h_conv_region);
         self.burn_he_conv_region.clone_from(&m.burn_he_conv_region);
         self.burn_z_conv_region.clone_from(&m.burn_z_conv_region);
-        self.cz_top_mass.clone_from(&m.cz_top_mass);
-        self.cz_bot_mass.clone_from(&m.cz_bot_mass);
         self.mix_bdy_loc.clone_from(&m.mix_bdy_loc);
         self.mix_bdy_q.clone_from(&m.mix_bdy_q);
         self.top_mix_bdy.clone_from(&m.top_mix_bdy);
@@ -478,8 +476,6 @@ impl MixingPrimarySnapshot {
         m.burn_h_conv_region.clone_from(&self.burn_h_conv_region);
         m.burn_he_conv_region.clone_from(&self.burn_he_conv_region);
         m.burn_z_conv_region.clone_from(&self.burn_z_conv_region);
-        m.cz_top_mass.clone_from(&self.cz_top_mass);
-        m.cz_bot_mass.clone_from(&self.cz_bot_mass);
         m.mix_bdy_loc.clone_from(&self.mix_bdy_loc);
         m.mix_bdy_q.clone_from(&self.mix_bdy_q);
         m.top_mix_bdy.clone_from(&self.top_mix_bdy);
@@ -507,8 +503,6 @@ impl MixingPrimarySnapshot {
             + size_of_val(self.burn_h_conv_region.as_slice())
             + size_of_val(self.burn_he_conv_region.as_slice())
             + size_of_val(self.burn_z_conv_region.as_slice())
-            + size_of_val(self.cz_top_mass.as_slice())
-            + size_of_val(self.cz_bot_mass.as_slice())
             + size_of_val(self.mix_bdy_loc.as_slice())
             + size_of_val(self.mix_bdy_q.as_slice())
             + size_of_val(self.top_mix_bdy.as_slice())
