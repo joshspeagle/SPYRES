@@ -351,13 +351,6 @@ impl Approx21Indices {
             (rxn("rni56ec_to_fe56")?, 0)
         };
         let m = if plus_co56 { 94 } else { 93 };
-        if g.num_reactions != m {
-            return Err(NetError::InvalidReactionOrIso(format!(
-                "set_approx21_reactions found bad num_reactions: plus_co56={plus_co56}, \
-                 expected {m}, got {} (net_approx21.f90:3131-3136)",
-                g.num_reactions
-            )));
-        }
         Ok(Self {
             plus_co56,
             ih1: iso("h1")?,

@@ -271,11 +271,9 @@ impl NetGeneralInfo {
     /// Installs tables from a case-local `weak_rate_list.txt` (`#897`):
     /// activates local pairs in `weaklib_ids` and clears `weaklib_ids` for
     /// pairs that originate solely in the default `weak_rate_list.txt`
-    /// (`be7 -> li7`) when omitted from the local list
-    /// (`rates/private/load_weak.f90:491-503`).
+    /// (`rates/private/load_weak.f90:491-503`) when omitted from the local list.
     pub fn set_local_weak_tables(&mut self, tables: &[Arc<WeakTable>]) {
         self.set_user_weak_tables(tables);
-        let nuclides = NuclideCatalog::builtin_ref();
         let cat = RatesCatalog::builtin();
         let next_custom_id = cat.weak_tables.len().max(1) + 1;
         for (k, &rxn_num) in self.weak_reaction_num.iter().enumerate() {
@@ -287,13 +285,7 @@ impl NetGeneralInfo {
                 }
                 continue;
             }
-            let lhs = nuclides
-                .get_by_id(usize::from(pair.0))
-                .map_or("", |e| e.name.as_str());
-            let rhs = nuclides
-                .get_by_id(usize::from(pair.1))
-                .map_or("", |e| e.name.as_str());
-            if lhs == "be7" && rhs == "li7" {
+            if cat.is_default_weak_list_only_pair(pair.0, pair.1) {
                 self.weaklib_ids[k] = 0;
             }
         }

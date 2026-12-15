@@ -262,3 +262,91 @@ fn do_net_skip_jacobian_preserves_general_net_eps_nuc_and_categories() {
         assert!(model_skip.d_dxdt_nuc_dx.iter().all(|v| v.to_bits() == 0));
     }
 }
+
+#[test]
+fn nonlocal_nico_kap_gamma_attenuates_eps_nuc_and_categories_as_upstream() {
+    let net_name = "basic.net";
+    let g = NetGeneralInfo::from_name(net_name).expect("load basic.net");
+    let cat = NuclideCatalog::builtin_ref();
+    let job = StarJobControls {
+        net_name: String::from(net_name),
+        ..Default::default()
+    };
+    let ctrls = StarControls {
+        initial_z: 0.02,
+        zbase: 0.02,
+        ..Default::default()
+    };
+    let mut base = StarModel::new(2, g.chem_id.clone(), job, ctrls);
+    base.eos_config = EosConfig::default();
+    for k in 0..2 {
+        base.lnd[k] = 6.5 * LN10;
+        base.ln_t[k] = 9.05 * LN10;
+        base.ln_r[k] = 20.0;
+        base.dq[k] = 0.5;
+    }
+    base.mstar = 2.0e33;
+    base.xmstar = base.mstar;
+    base.dm[0] = 0.6e33;
+    base.dm[1] = 1.4e33;
+    let species = base.species;
+    base.xa.fill(1.0e-20);
+    for (iso, val) in
+        [("h1", 0.02), ("he4", 0.18), ("c12", 0.40), ("o16", 0.40)]
+    {
+        if let Some(p) = g
+            .chem_id
+            .iter()
+            .position(|&c| cat.get_by_id(c).is_some_and(|n| n.name == iso))
+        {
+            for k in 0..2 {
+                base.xa[k * species + p] = val;
+            }
+        }
+    }
+    for k in 0..2 {
+        let row = &mut base.xa[k * species..(k + 1) * species];
+        let s: f64 = row.iter().sum();
+        for v in row {
+            *v /= s;
+        }
+    }
+    set_basic_vars(&mut base).expect("set_basic_vars");
+    do_eos(&mut base).expect("do_eos");
+    base.rmid[0] = 1.0e10;
+    base.rmid[1] = 5.0e9;
+
+    let net_info = resolve_model_net(&base).expect("resolve_model_net");
+    let mut unattenuated = base.clone();
+    do_net(&mut unattenuated, &net_info, true).expect("unattenuated");
+
+    let kap_gamma = 0.025_f64;
+    let mut attenuated = base.clone();
+    attenuated.controls.nonlocal_nico_kap_gamma = kap_gamma;
+    do_net(&mut attenuated, &net_info, true).expect("attenuated");
+
+    let pi4 = spyres_const::PI4;
+    let mut tau = 0.0_f64;
+    for k in 0..2 {
+        tau += base.dm[k] / (pi4 * base.rmid[k] * base.rmid[k]);
+        let factor = 1.0 - spyres_math::exp(-(tau * kap_gamma));
+        let expected_eps = unattenuated.eps_nuc[k] * factor;
+        assert_eq!(attenuated.eps_nuc[k].to_bits(), expected_eps.to_bits());
+        let cat_sum: f64 = attenuated.aux.eps_nuc_categories[k].iter().sum();
+        let rel = (cat_sum - expected_eps).abs() / expected_eps.abs();
+        assert!(rel < 1.0e-14, "zone {k} category sum mismatch: {rel}");
+    }
+
+    // `nonlocal_NiCo_decay_heat = true` disables `nonlocal_NiCo_kap_gamma`
+    // attenuation (`star/private/net.f90:301-302`).
+    let mut bypassed = base;
+    bypassed.controls.nonlocal_nico_kap_gamma = kap_gamma;
+    bypassed.controls.nonlocal_nico_decay_heat = true;
+    do_net(&mut bypassed, &net_info, true).expect("bypassed");
+    for k in 0..2 {
+        assert_eq!(
+            bypassed.eps_nuc[k].to_bits(),
+            unattenuated.eps_nuc[k].to_bits()
+        );
+    }
+}

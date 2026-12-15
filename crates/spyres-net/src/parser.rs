@@ -119,7 +119,7 @@ impl ParsedNetDef {
         search_dir: Option<&Path>,
         depth: usize,
     ) -> Result<(), NetError> {
-        // `#169` cyclic-include stack-overflow guard (unreachable on valid MESA
+        // `#1856` cyclic-include stack-overflow guard (unreachable on valid MESA
         // nets, which are finite acyclic includes).
         const MAX_NET_INCLUDE_DEPTH: usize = 32;
         let trimmed = filename.trim();
@@ -128,7 +128,7 @@ impl ParsedNetDef {
         }
         if depth > MAX_NET_INCLUDE_DEPTH {
             return Err(NetError::ParseError(format!(
-                "net include depth exceeded {MAX_NET_INCLUDE_DEPTH} while reading '{trimmed}'"
+                "net include depth exceeded {MAX_NET_INCLUDE_DEPTH} while reading '{trimmed}' (#1856)"
             )));
         }
         // Upstream MESA `net/private/net_initialize.f90:286-302`

@@ -1329,25 +1329,64 @@ fn test_1234_ecapture_list_directed_and_1246_interp_unclamped() {
     use crate::raw_rates::eval_interp_rate_table;
     use spyres_interp1d::interp_pm;
 
-    // `#1234`: commas, blank/wrapped lines, `1.0q0`, and negative `Si`/`Sf` (`load_ecapture.f90:128,287`).
+    // `#1234`: commas, blank/wrapped lines, `1.0q0`, Fortran `,,` / `/` retaining
+    // previous row's locals (`load_ecapture.f90:53,127-135,200,286-295`),
+    // row-1 unset null error (`#1857`), and load-verbatim negative `Si`/`Sf`
+    // failing at `eval_ecapture` (`eval_ecapture.f90:231,263-264; #1857`).
     let tables = EcaptureTables::from_str_pair(
-        "na24 2\n0.0, 4.0\n\n1.0q0\n 2.0/\nne24, 1\n0.0, 0.0\n",
-        "na24, ne24, 1\n1, 1\n\n4.5d0\n",
+        "na24 3\n0.0, 4.0\n1.0q0\n 2.0/\n, 6.0\nne24, 1\n/\n",
+        "na24, ne24, 3\n1, 1, 4.5d0\n1, /\n2, , 5.5\n",
     )
-    .expect("comma/wrapped/1.0q0 ecapture list-directed parse");
-    assert_eq!(tables.lookup_states("na24").unwrap().len(), 2);
+    .expect("list-directed comma, null, and slash ecapture parse");
+    assert_eq!(tables.lookup_states("na24").unwrap().len(), 3);
     assert_eq!(tables.lookup_states("na24").unwrap()[1], (1.0, 2.0));
+    assert_eq!(tables.lookup_states("na24").unwrap()[2], (1.0, 6.0));
+    // First row of `ne24` starts with `/` retaining `prev_ei=1.0`, `prev_ji=6.0`.
+    assert_eq!(tables.lookup_states("ne24").unwrap(), &[(1.0, 6.0)]);
     assert_eq!(
         tables.lookup_transitions("na24", "ne24").unwrap(),
-        &[(1, 1, 4.5)]
+        &[(1, 1, 4.5), (1, 1, 4.5), (2, 1, 5.5)]
     );
 
-    let neg_err = EcaptureTables::from_str_pair(
+    let row1_null = EcaptureTables::from_str_pair(
+        "na24 1\n, 4.0\n",
+        "na24 ne24 1\n1 1 4.5\n",
+    )
+    .expect_err("row-1 null must raise explicit error citing #1857");
+    assert!(row1_null.to_string().contains("#1857"), "{row1_null}");
+
+    let row1_slash = EcaptureTables::from_str_pair(
+        "na24 1\n0.0 4.0\nne24 1\n0.0 0.0\n",
+        "na24 ne24 1\n1, /\n",
+    )
+    .expect_err("row-1 early slash on unset Sf must cite #1857");
+    assert!(row1_slash.to_string().contains("#1857"), "{row1_slash}");
+
+    let neg_loaded = EcaptureTables::from_str_pair(
         "na24 1\n0.0 4.0\nne24 1\n0.0 0.0\n",
         "na24 ne24 1\n-1, 1, 4.5\n",
     )
-    .expect_err("negative transition index must raise out-of-range error");
-    assert!(neg_err.to_string().contains("out-of-range state index"));
+    .expect("load_ecapture loads negative Si/Sf verbatim like Fortran");
+    assert_eq!(
+        neg_loaded.lookup_transitions("na24", "ne24").unwrap(),
+        &[(-1, 1, 4.5)]
+    );
+    let eval_err = crate::ecapture::eval_ecapture_pair_with_tables(
+        &neg_loaded,
+        "na24",
+        "ne24",
+        0.5,
+        1.0e9,
+        40.0,
+        0.0,
+        0.0,
+        CoulombMuiOption::None,
+        CoulombVsOption::None,
+        12.0,
+        24.0,
+    )
+    .expect_err("negative Si must fail at eval_ecapture citing #1857");
+    assert!(eval_err.to_string().contains("#1857"), "{eval_err}");
 
     // `#1246`: `eval_interp_rate_table` matches `interp_1d_misc` on decreasing grids, +-Inf, and NaN.
     let dec_t8 = [3.0_f64, 2.0, 1.0];

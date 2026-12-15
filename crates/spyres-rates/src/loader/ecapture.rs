@@ -24,27 +24,50 @@ fn next_header_line<'a>(lines: &mut std::str::Lines<'a>) -> Option<&'a str> {
     lines.find(|line| !line.contains('!') && !line.trim().is_empty())
 }
 
-fn push_list_tokens<'a>(line: &'a str, out: &mut Vec<&'a str>) {
+fn push_expanded_list_item<'a>(tok: &'a str, out: &mut Vec<Option<&'a str>>) {
+    if tok.is_empty() {
+        out.push(None);
+        return;
+    }
+    if let Some((rep_s, val_s)) = tok.split_once('*') {
+        if !rep_s.is_empty() && rep_s.bytes().all(|b| b.is_ascii_digit()) {
+            if let Ok(rep) = rep_s.parse::<usize>() {
+                if rep > 0 {
+                    let item = (!val_s.is_empty()).then_some(val_s);
+                    out.resize(out.len() + rep, item);
+                    return;
+                }
+            }
+        }
+    }
+    out.push(Some(tok));
+}
+
+fn push_list_tokens<'a>(line: &'a str, out: &mut Vec<Option<&'a str>>) -> bool {
     let b = line.as_bytes();
     let mut i = 0_usize;
     while i < b.len() {
         while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\r') {
             i += 1;
         }
-        if i >= b.len() || b[i] == b'/' {
+        if i >= b.len() {
             break;
+        }
+        if b[i] == b'/' {
+            return true;
         }
         if b[i] == b',' {
             // Leading or consecutive comma denotes a Fortran null value.
-            out.push("");
+            out.push(None);
             i += 1;
             continue;
         }
         let start = i;
-        while i < b.len() && !matches!(b[i], b' ' | b'\t' | b'\r' | b',' | b'/') {
+        while i < b.len() && !matches!(b[i], b' ' | b'\t' | b'\r' | b',' | b'/')
+        {
             i += 1;
         }
-        out.push(&line[start..i]);
+        push_expanded_list_item(&line[start..i], out);
         while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\r') {
             i += 1;
         }
@@ -52,28 +75,30 @@ fn push_list_tokens<'a>(line: &'a str, out: &mut Vec<&'a str>) {
             i += 1;
         }
     }
+    false
 }
 
-fn read_header_tokens<'a>(lines: &mut std::str::Lines<'a>) -> Option<Vec<&'a str>> {
+fn read_header_tokens<'a>(
+    lines: &mut std::str::Lines<'a>,
+) -> Option<Vec<&'a str>> {
     let hdr_line = next_header_line(lines)?;
     let mut toks = Vec::with_capacity(4);
-    push_list_tokens(hdr_line, &mut toks);
-    Some(toks)
+    let _ = push_list_tokens(hdr_line, &mut toks);
+    Some(toks.into_iter().flatten().collect())
 }
 
-fn read_list_data_tokens<'a>(
+fn read_list_row<'a>(
     lines: &mut std::str::Lines<'a>,
     count: usize,
-) -> Option<Vec<&'a str>> {
+) -> Option<Vec<Option<&'a str>>> {
     let mut toks = Vec::with_capacity(count);
     while toks.len() < count {
         let line = lines.next()?;
-        let slash = line.contains('/');
-        push_list_tokens(line, &mut toks);
-        if slash && toks.len() < count {
-            return None;
+        if push_list_tokens(line, &mut toks) {
+            break;
         }
     }
+    toks.resize(count, None);
     Some(toks)
 }
 
@@ -97,7 +122,7 @@ fn parse_ecapture_f64(tok: &str) -> Result<f64, RatesError> {
 #[derive(Debug, Clone)]
 pub struct EcaptureTables {
     states: HashMap<String, Vec<(f64, f64)>>,
-    trans: HashMap<(String, String), Vec<(usize, usize, f64)>>,
+    trans: HashMap<(String, String), Vec<(isize, isize, f64)>>,
 }
 
 static BUILTIN_ECAPTURE: OnceLock<EcaptureTables> = OnceLock::new();
@@ -127,6 +152,8 @@ impl EcaptureTables {
         let mut st_lines = states_src.lines();
         let mut states: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
         let mut num_nuclei = 0_usize;
+        let mut prev_ei: Option<f64> = None;
+        let mut prev_ji: Option<f64> = None;
         while let Some(hdr) = read_header_tokens(&mut st_lines) {
             let [iso_s, n_tok, ..] = hdr.as_slice() else {
                 break;
@@ -153,19 +180,37 @@ impl EcaptureTables {
             }
             num_nuclei += 1;
             let mut levels = Vec::with_capacity(nstates);
-            // `load_ecapture.f90:127-131`: list-directed reads on data rows
-            // join blank/wrapped records without skipping `!`; a failed read
-            // truncates the block (`ierr = 0; exit`).
+            // `load_ecapture.f90:53,127-135`: list-directed reads retain prior
+            // subroutine locals `Ei, Ji` on `,,` / `/`, join blank/wrapped
+            // records without skipping `!`, and exit the block on parse error.
             for _ in 0..nstates {
-                let Some(dtoks) = read_list_data_tokens(&mut st_lines, 2) else {
+                let Some(dtoks) = read_list_row(&mut st_lines, 2) else {
                     break;
                 };
-                let Ok(e) = parse_ecapture_f64(dtoks[0]) else {
-                    break;
+                let e = match dtoks[0] {
+                    Some(tok) => match parse_ecapture_f64(tok) {
+                        Ok(v) => v,
+                        Err(_) => break,
+                    },
+                    None => prev_ei.ok_or_else(|| {
+                        RatesError::InvalidTableData(format!(
+                            "ecapture states null item reads unset local Ei for '{iso}' (#1857)"
+                        ))
+                    })?,
                 };
-                let Ok(j) = parse_ecapture_f64(dtoks[1]) else {
-                    break;
+                prev_ei = Some(e);
+                let j = match dtoks[1] {
+                    Some(tok) => match parse_ecapture_f64(tok) {
+                        Ok(v) => v,
+                        Err(_) => break,
+                    },
+                    None => prev_ji.ok_or_else(|| {
+                        RatesError::InvalidTableData(format!(
+                            "ecapture states null item reads unset local Ji for '{iso}' (#1857)"
+                        ))
+                    })?,
                 };
+                prev_ji = Some(j);
                 levels.push((e, j));
             }
             states.insert(iso, levels);
@@ -177,10 +222,13 @@ impl EcaptureTables {
         }
 
         let mut tr_lines = trans_src.lines();
-        let mut trans: HashMap<(String, String), Vec<(usize, usize, f64)>> =
+        let mut trans: HashMap<(String, String), Vec<(isize, isize, f64)>> =
             HashMap::new();
         let mut num_reactions = 0_usize;
         let mut total_transitions = 0_usize;
+        let mut prev_si: Option<isize> = None;
+        let mut prev_sf: Option<isize> = None;
+        let mut prev_logft: Option<f64> = None;
         while let Some(hdr) = read_header_tokens(&mut tr_lines) {
             let [lhs_s, rhs_s, n_tok, ..] = hdr.as_slice() else {
                 break;
@@ -215,35 +263,53 @@ impl EcaptureTables {
             }
             num_reactions += 1;
             total_transitions += ntrans;
-            let lhs_n = states.get(&lhs).map_or(0, Vec::len);
-            let rhs_n = states.get(&rhs).map_or(0, Vec::len);
             let mut items = Vec::with_capacity(ntrans);
-            // `load_ecapture.f90:286-290`: list-directed reads accept negative
-            // integers (`#1234`), commas, and wrapped records; a failed read
-            // truncates the block (`ierr = 0; exit`).
+            // `load_ecapture.f90:200,286-295`: list-directed reads retain
+            // prior subroutine locals `Si, Sf, logft` on `,,` / `/`, load
+            // signed integers verbatim without load-time bounds checks
+            // (`eval_ecapture` checks them on use, #1857), and exit the block
+            // on parse error (`ierr = 0; exit`).
             for _ in 0..ntrans {
-                let Some(dtoks) = read_list_data_tokens(&mut tr_lines, 3) else {
+                let Some(dtoks) = read_list_row(&mut tr_lines, 3) else {
                     break;
                 };
-                let Ok(si) = dtoks[0].parse::<isize>() else {
-                    break;
+                let si = match dtoks[0] {
+                    Some(tok) => match tok.parse::<isize>() {
+                        Ok(v) => v,
+                        Err(_) => break,
+                    },
+                    None => prev_si.ok_or_else(|| {
+                        RatesError::InvalidTableData(format!(
+                            "ecapture transitions null item reads unset local Si for '{lhs}->{rhs}' (#1857)"
+                        ))
+                    })?,
                 };
-                let Ok(sf) = dtoks[1].parse::<isize>() else {
-                    break;
+                prev_si = Some(si);
+                let sf = match dtoks[1] {
+                    Some(tok) => match tok.parse::<isize>() {
+                        Ok(v) => v,
+                        Err(_) => break,
+                    },
+                    None => prev_sf.ok_or_else(|| {
+                        RatesError::InvalidTableData(format!(
+                            "ecapture transitions null item reads unset local Sf for '{lhs}->{rhs}' (#1857)"
+                        ))
+                    })?,
                 };
-                let Ok(logft) = parse_ecapture_f64(dtoks[2]) else {
-                    break;
+                prev_sf = Some(sf);
+                let logft = match dtoks[2] {
+                    Some(tok) => match parse_ecapture_f64(tok) {
+                        Ok(v) => v,
+                        Err(_) => break,
+                    },
+                    None => prev_logft.ok_or_else(|| {
+                        RatesError::InvalidTableData(format!(
+                            "ecapture transitions null item reads unset local logft for '{lhs}->{rhs}' (#1857)"
+                        ))
+                    })?,
                 };
-                if si <= 0
-                    || sf <= 0
-                    || (lhs_n > 0 && si as usize > lhs_n)
-                    || (rhs_n > 0 && sf as usize > rhs_n)
-                {
-                    return Err(RatesError::InvalidTableData(format!(
-                        "out-of-range state index ({si}, {sf}) for '{lhs}->{rhs}' ({lhs_n}, {rhs_n})"
-                    )));
-                }
-                items.push((si as usize, sf as usize, logft));
+                prev_logft = Some(logft);
+                items.push((si, sf, logft));
             }
             trans.insert((lhs, rhs), items);
         }
@@ -311,7 +377,7 @@ impl EcaptureTables {
         &self,
         lhs: &str,
         rhs: &str,
-    ) -> Option<&[(usize, usize, f64)]> {
+    ) -> Option<&[(isize, isize, f64)]> {
         let key = (lhs.trim().to_string(), rhs.trim().to_string());
         self.trans.get(&key).map(Vec::as_slice)
     }
@@ -334,7 +400,7 @@ impl EcaptureTables {
     #[must_use]
     pub const fn transitions(
         &self,
-    ) -> &HashMap<(String, String), Vec<(usize, usize, f64)>> {
+    ) -> &HashMap<(String, String), Vec<(isize, isize, f64)>> {
         &self.trans
     }
 
@@ -353,7 +419,7 @@ impl EcaptureTables {
         (
             &[(f64, f64)],
             &[(f64, f64)],
-            &[(usize, usize, f64)],
+            &[(isize, isize, f64)],
             f64,
             f64,
             f64,

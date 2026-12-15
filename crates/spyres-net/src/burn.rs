@@ -156,7 +156,7 @@ pub(crate) fn compute_post_burn_energetics(
         let dx = ending_x[i] - starting_x[i];
         let q_iso = nuclides.get_q(chem_id[i]).map_err(|e| {
             NetError::InvalidReactionOrIso(format!(
-                "compute_post_burn_energetics: invalid chem_id {} ({e}, #169)",
+                "compute_post_burn_energetics: invalid chem_id {} ({e}, #1855)",
                 chem_id[i]
             ))
         })?;

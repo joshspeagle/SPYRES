@@ -5,7 +5,7 @@
 
 use rayon::prelude::*;
 use spyres_chem::{NuclideCatalog, NUM_CATEGORIES};
-use spyres_const::{LN10, QCONV};
+use spyres_const::{LN10, PI4, QCONV};
 use spyres_eos::I_ETA;
 use spyres_math::exp10;
 use spyres_math::Quad;
@@ -512,6 +512,8 @@ fn do_net_inner_with_raw_timed_body(
     let use_suzuki = model.job.use_suzuki_weak_rates;
     let weak_rate_factor = model.controls.weak_rate_factor;
     let max_abs_eps_nuc = model.controls.max_abs_eps_nuc;
+    let nonlocal_nico_kap_gamma = model.controls.nonlocal_nico_kap_gamma;
+    let nonlocal_nico_decay_heat = model.controls.nonlocal_nico_decay_heat;
     let other_screening = crate::micro::other_hooks::other_screening_for(model);
     let screening = crate::micro::other_hooks::screening(
         model.controls.screening_mode,
@@ -569,6 +571,8 @@ fn do_net_inner_with_raw_timed_body(
     let rho_slice = &model.rho;
     let lnd_slice = &model.lnd;
     let lnt_start_slice = &model.ln_t_start;
+    let dm_slice = &model.dm;
+    let rmid_slice = &model.rmid;
     let xa_slice = &model.xa;
     let abar_slice = &model.abar;
     let zbar_slice = &model.zbar;
@@ -788,12 +792,22 @@ fn do_net_inner_with_raw_timed_body(
                 &w.eps_neu_rate,
             );
 
-            // `star/private/net.f90:296-331`: clip T derivatives,
-            // clamp `|eps_nuc| <= max_abs_eps_nuc` (zeroing partials),
-            // and renormalize `eps_nuc_categories` before `eps_nuc_factor`.
+            // `star/private/net.f90:296-331`: clip T derivatives, apply
+            // non-local Ni/Co gamma attenuation (`:301-308`), clamp
+            // `|eps_nuc| <= max_abs_eps_nuc` (zeroing partials), and
+            // renormalize `eps_nuc_categories` before `eps_nuc_factor`.
             let mut eps_val = raw_eps;
             let mut deps_drho = raw_deps_drho;
             let mut deps_dt = if clipped_t { 0.0 } else { raw_deps_dt };
+            if nonlocal_nico_kap_gamma > 0.0 && !nonlocal_nico_decay_heat {
+                let mut tau_gamma = 0.0_f64;
+                for kk in 0..=k {
+                    let r = rmid_slice[kk];
+                    tau_gamma += dm_slice[kk] / (PI4 * r * r);
+                }
+                tau_gamma *= nonlocal_nico_kap_gamma;
+                eps_val *= 1.0 - spyres_math::exp(-tau_gamma);
+            }
             let clamped_eps = eps_val.abs() > max_abs_eps_nuc;
             if clamped_eps {
                 eps_val = max_abs_eps_nuc.copysign(eps_val);

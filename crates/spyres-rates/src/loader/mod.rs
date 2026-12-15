@@ -256,6 +256,34 @@ impl RatesCatalog {
             .get(&(lhs.trim().to_string(), rhs.trim().to_string()))
     }
 
+    /// Returns `true` when `(lhs_id, rhs_id)` is populated solely by the
+    /// default `weak_rate_list.txt` overlay (entries past the base
+    /// `weakreactions.tables` catalog, `rates/private/load_weak.f90:491-503`,
+    /// `#897`), rather than the base `weakreactions.tables` catalog itself.
+    #[must_use]
+    pub fn is_default_weak_list_only_pair(
+        &self,
+        lhs_id: u16,
+        rhs_id: u16,
+    ) -> bool {
+        let base_slice = self
+            .weak_tables
+            .get(..crate::user_tables::DEFAULT_WEAKLIB_BASE_COUNT)
+            .unwrap_or(&self.weak_tables);
+        let in_base = base_slice
+            .iter()
+            .any(|t| t.lhs_id == lhs_id && t.rhs_id == rhs_id);
+        let in_overlay = self
+            .weak_tables
+            .get(crate::user_tables::DEFAULT_WEAKLIB_BASE_COUNT..)
+            .is_some_and(|extra| {
+                extra
+                    .iter()
+                    .any(|t| t.lhs_id == lhs_id && t.rhs_id == rhs_id)
+            });
+        in_overlay && !in_base
+    }
+
     /// Returns `(states_lhs, states_rhs, transitions, z_lhs, z_rhs, q_tot)` for
     /// special `ecapture` transitions (`aic.states` / `aic.transitions`, which
     /// embeds both `wd_aic` and `test_special` level schemes).
@@ -272,7 +300,7 @@ impl RatesCatalog {
         (
             &[(f64, f64)],
             &[(f64, f64)],
-            &[(usize, usize, f64)],
+            &[(isize, isize, f64)],
             f64,
             f64,
             f64,

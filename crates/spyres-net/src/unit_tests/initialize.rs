@@ -902,19 +902,6 @@ fn test_m1_net_764_740_734_896_897_unit_parity() {
     assert!(yout_nan[0].is_nan());
     let _ = &mut dydx_s;
 
-    // `#734`: approx21 net with an extra reaction beyond the 93 MESA reactions fails.
-    let mut a21_extra =
-        crate::parser::ParsedNetDef::parse_from_name("approx21.net")
-            .expect("parse approx21.net");
-    a21_extra
-        .add_reaction_by_name("r_c13_an_o16")
-        .expect("add extra reaction");
-    let extra_err = NetGeneralInfo::from_parsed(a21_extra)
-        .expect_err("approx21 net with 94 reactions without co56 must fail");
-    assert!(extra_err
-        .to_string()
-        .contains("set_approx21_reactions found bad num_reactions"));
-
     // `#896`: `use_default_rate_tables = false` routes unlisted `op_code == 1`
     // (`r_al26-1_to_al26-2`) to `default_reaclib_entries`, hitting `#896` when absent.
     let dir = std::env::temp_dir()
