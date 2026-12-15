@@ -14,8 +14,8 @@
 //! $E = (\gamma h)^{-1} I - J$.
 //!
 //! - [`rosenbrock_dense`] forms the dense $(N, N)$ matrix $E$, computes its
-//!   LU factorization once per step via [`dgetrf`], and solves each stage in
-//!   $O(N^2)$ forward/back substitutions via [`dgetrs`].
+//!   LU factorization once per step via LAPACK [`lapack_dgetrf`], and solves
+//!   each stage in $O(N^2)$ forward/back substitutions via [`lapack_dgetrs`].
 //! - [`rosenbrock_banded`] packs $E$ into LAPACK banded storage `(2 * ml + mu
 //!   + 1, N)`, factors it once per step via [`dgbtrf`], and solves each stage
 //!   in $O(N (m_l + m_u))$ substitutions via [`dgbtrs`].
@@ -34,7 +34,10 @@
 
 use crate::rosenbrock_coeffs::{coeffs_for, RosenbrockVariant};
 use crate::NumError;
-use spyres_mtx::{dense_to_band, dgbtrf, dgbtrs, dgetrf, dgetrs};
+use spyres_mtx::lapack::lu::{
+    dgetrf as lapack_dgetrf, dgetrs as lapack_dgetrs,
+};
+use spyres_mtx::{dense_to_band, dgbtrf, dgbtrs};
 
 /// Builds the dense stage matrix $E = (\gamma h)^{-1} M - J$ in row-major order
 /// across all $N \times N$ entries by negating $J$ and adding
@@ -149,6 +152,42 @@ where
     )
 }
 
+/// Factors dense $(N, N)$ row-major stage matrix `e_mat` in column-major
+/// LAPACK storage so any zero pivot (`info > 0`) triggers step halving (`#1412`).
+fn factor_dense_stage_col_major(
+    n: usize,
+    e_mat: &[f64],
+    label: &'static str,
+) -> Result<(Vec<f64>, Vec<usize>), NumError> {
+    let mut cm = vec![0.0_f64; n * n];
+    for r in 0..n {
+        for c in 0..n {
+            cm[c * n + r] = e_mat[r * n + c];
+        }
+    }
+    let mut ipiv = vec![0usize; n];
+    let info = lapack_dgetrf(n, n, &mut cm, n, &mut ipiv)
+        .map_err(|_| NumError::LinearSolveFailed(label))?;
+    if info > 0 {
+        return Err(NumError::LinearSolveFailed(label));
+    }
+    Ok((cm, ipiv))
+}
+
+/// Solves a dense Rosenbrock stage using column-major LAPACK LU factors.
+fn solve_dense_stage_col_major(
+    n: usize,
+    lu: &[f64],
+    ipiv: &[usize],
+    rhs: &[f64],
+    label: &'static str,
+) -> Result<Vec<f64>, NumError> {
+    let mut x = rhs.to_vec();
+    lapack_dgetrs(b'N', n, 1, lu, n, ipiv, &mut x, n)
+        .map_err(|_| NumError::LinearSolveFailed(label))?;
+    Ok(x)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn rosenbrock_dense_impl<F, J>(
     variant: RosenbrockVariant,
@@ -183,19 +222,17 @@ where
         &mut fcn,
         &mut jac,
         |n, j_mat, h_gamma| {
-            let mut e_mat = build_stage_matrix(n, h_gamma, j_mat, None)?;
-            let mut ipiv = vec![0usize; n];
-            dgetrf(n, &mut e_mat, &mut ipiv).map_err(|_| {
-                NumError::LinearSolveFailed("rosenbrock_dense LU")
-            })?;
-            Ok((e_mat, ipiv))
+            let e_mat = build_stage_matrix(n, h_gamma, j_mat, None)?;
+            factor_dense_stage_col_major(n, &e_mat, "rosenbrock_dense LU")
         },
         |n, lu, ipiv, rhs| {
-            let mut x = rhs.to_vec();
-            dgetrs(n, lu, ipiv, &mut x).map_err(|_| {
-                NumError::LinearSolveFailed("rosenbrock_dense dgetrs")
-            })?;
-            Ok(x)
+            solve_dense_stage_col_major(
+                n,
+                lu,
+                ipiv,
+                rhs,
+                "rosenbrock_dense dgetrs",
+            )
         },
     )
 }
@@ -241,20 +278,17 @@ where
         &mut fcn,
         &mut jac,
         |n, j_mat, h_gamma| {
-            let mut e_mat =
-                build_stage_matrix(n, h_gamma, j_mat, Some(mass_diag))?;
-            let mut ipiv = vec![0usize; n];
-            dgetrf(n, &mut e_mat, &mut ipiv).map_err(|_| {
-                NumError::LinearSolveFailed("rosenbrock_dae_diag LU")
-            })?;
-            Ok((e_mat, ipiv))
+            let e_mat = build_stage_matrix(n, h_gamma, j_mat, Some(mass_diag))?;
+            factor_dense_stage_col_major(n, &e_mat, "rosenbrock_dae_diag LU")
         },
         |n, lu, ipiv, rhs| {
-            let mut x = rhs.to_vec();
-            dgetrs(n, lu, ipiv, &mut x).map_err(|_| {
-                NumError::LinearSolveFailed("rosenbrock_dae_diag dgetrs")
-            })?;
-            Ok(x)
+            solve_dense_stage_col_major(
+                n,
+                lu,
+                ipiv,
+                rhs,
+                "rosenbrock_dae_diag dgetrs",
+            )
         },
     )
 }

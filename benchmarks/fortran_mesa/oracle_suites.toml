@@ -1622,6 +1622,25 @@ commands = ["python3 scripts/mesa_reference/run_module_hex_tests.py --mesa-dir \
 OMP_NUM_THREADS = "1"
 
 [[suites]]
+id = "mtx_lapack_edge_oracles"
+kind = "driver"
+description = "Oracles from MESA 26.4.1 mtx_solve_routines.inc and MESA SDK liblapack.a/libblas.a for maxsd operand order, maxloc NaN/tie behavior, and zero-pivot continuation/IEEE propagation."
+workdir = "benchmarks/fortran_mesa/mtx_lapack_edge_oracles"
+covered_subdirs = ["mtx_lapack_edge_oracles"]
+modules = ["mtx"]
+recipe = "benchmarks/fortran_mesa/recipes/mtx_lapack_edge_oracles.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
 id = "mtx_r2_oracles"
 kind = "driver"
 description = "Oracles from compiled libmtx.a and mtx/public/{mtx_solve_routines.inc,mtx_tridiag_decsol.dek} covering remaining applicable mtx routines across edge dimensions, signs, NaN/Inf, subnormal pivots, sparse formats, precon..."
