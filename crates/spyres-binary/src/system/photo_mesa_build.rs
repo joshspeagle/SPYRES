@@ -328,7 +328,12 @@ impl BinarySystem {
                     "CE_b_initial_model_number",
                 )?),
             ],
-            ce_num: [cur.ce_num[0], old.ce_num[0], cur.ce_num[1], old.ce_num[1]],
+            ce_num: [
+                cur.ce_num[0],
+                old.ce_num[0],
+                cur.ce_num[1],
+                old.ce_num[1],
+            ],
             ce_pairs: [
                 cur.ce_lambda[0],
                 old.ce_lambda[0],
@@ -343,8 +348,7 @@ impl BinarySystem {
             ],
             generations: i32::from(self.generations),
             ixtra: cat(&cur.xtra.ixtra, &old.xtra.ixtra),
-            xtra: [cur.xtra.xtra.as_slice(), old.xtra.xtra.as_slice()]
-                .concat(),
+            xtra: [cur.xtra.xtra.as_slice(), old.xtra.xtra.as_slice()].concat(),
             lxtra: [cur.xtra.lxtra.as_slice(), old.xtra.lxtra.as_slice()]
                 .concat(),
             history_column_spec: hist.column_spec.clone(),

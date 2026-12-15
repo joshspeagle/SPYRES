@@ -545,7 +545,11 @@ fn stage_and_load_binary_star_photo(
     let mut star_extras = DefaultStarExtras;
     let mut star = if star_idx == 2 {
         spyres_star::io::stepdump::with_star_id(2, || {
-            init_model_from_restart_photo(&bundle, &photo_leaf, &mut star_extras)
+            init_model_from_restart_photo(
+                &bundle,
+                &photo_leaf,
+                &mut star_extras,
+            )
         })?
     } else {
         init_model_from_restart_photo(&bundle, &photo_leaf, &mut star_extras)?
@@ -579,15 +583,16 @@ pub fn run_binary_test_suite_photo_restart_with_extras(
     cold_nets_dir: Option<&Path>,
     extras: &mut dyn BinaryExtras,
 ) -> Result<BinaryPhotoRestartReport, StarError> {
-    let fname = photo_path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or_else(|| {
-            StarError::InvalidInput(format!(
-                "invalid binary photo path {}",
-                photo_path.display()
-            ))
-        })?;
+    let fname =
+        photo_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| {
+                StarError::InvalidInput(format!(
+                    "invalid binary photo path {}",
+                    photo_path.display()
+                ))
+            })?;
     let photo_stem = fname.strip_prefix("b_").ok_or_else(|| {
         StarError::InvalidInput(format!(
             "binary restart photo {} must be named b_<photo>",
@@ -613,7 +618,8 @@ pub fn run_binary_test_suite_photo_restart_with_extras(
 
     let staging = TempCaseStaging::new_temp_copy(orig_case_dir)?;
     let case_dir = staging.staged_dir.as_path();
-    let _net_dir_guard = spyres_star::micro::micro::NetSearchDirGuard::new(case_dir);
+    let _net_dir_guard =
+        spyres_star::micro::micro::NetSearchDirGuard::new(case_dir);
     stage_cold_run_nets(cold_nets_dir, case_dir)?;
     extras.set_staged_case_dir(case_dir);
     let rates_run =
@@ -832,8 +838,9 @@ fn run_binary_evolve_session(
     // 3315-3333`); the summary is written only with a run directory.
     if logs_opts.output_root.is_some()
         && (1..=2).any(|i| {
-            bin.star_ref(i)
-                .is_some_and(spyres_star::io::terminal::trace_history_needs_get1)
+            bin.star_ref(i).is_some_and(
+                spyres_star::io::terminal::trace_history_needs_get1,
+            )
         })
     {
         bin.history_column_specs =
@@ -901,8 +908,8 @@ fn run_binary_evolve_session(
     };
 
     let uncapped = max_steps_cap.is_none();
-    let step_limit =
-        start_model_number.saturating_add(max_steps_cap.unwrap_or(100_000).max(1));
+    let step_limit = start_model_number
+        .saturating_add(max_steps_cap.unwrap_or(100_000).max(1));
 
     let mut dt_next = cap_binary_dt_next_with_max_timestep(bin);
     if !dt_next.is_finite() || dt_next <= 0.0 {
@@ -1062,9 +1069,7 @@ fn run_binary_evolve_session(
                     )
                 {
                     let out_p = out_root.join(fname);
-                    spyres_star::state::star_lib::star_write_model(
-                        s, &out_p,
-                    )?;
+                    spyres_star::state::star_lib::star_write_model(s, &out_p)?;
                     if i == 1 {
                         star1_saved_path = Some(out_p);
                     }
@@ -1111,12 +1116,8 @@ fn run_binary_evolve_session(
     // `run_binary_support.f90:785-787`: save photos at end of run.
     if let Some(out_root) = logs_opts.output_root {
         let ctx = star_photo_contexts(logs_writer.as_ref())?;
-        let b_photo = binary_photo_now(
-            bin,
-            &*extras,
-            logs_writer.as_ref(),
-            &finish_old,
-        )?;
+        let b_photo =
+            binary_photo_now(bin, &*extras, logs_writer.as_ref(), &finish_old)?;
         let _ = crate::system::photos::do_saves_for_binary(
             bin,
             out_root,

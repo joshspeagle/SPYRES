@@ -188,8 +188,7 @@ pub fn do_saves_for_binary(
             "{}/1_{str_photo}",
             s1.controls.output.photo_directory.trim()
         );
-        let bytes =
-            mesa_star_photo_bytes(s1, star_ctx[0], &name)?;
+        let bytes = mesa_star_photo_bytes(s1, star_ctx[0], &name)?;
         fs::write(&p, bytes).map_err(|e| {
             StarError::IoError(format!("failed writing star1 photo: {e}"))
         })?;
@@ -216,8 +215,7 @@ pub fn do_saves_for_binary(
             "{}/2_{str_photo}",
             s2.controls.output.photo_directory.trim()
         );
-        let bytes =
-            mesa_star_photo_bytes(s2, star_ctx[1], &name)?;
+        let bytes = mesa_star_photo_bytes(s2, star_ctx[1], &name)?;
         fs::write(&p, bytes).map_err(|e| {
             StarError::IoError(format!("failed writing star2 photo: {e}"))
         })?;
@@ -375,10 +373,7 @@ mod tests {
     use spyres_star::io::report::set_phot_info;
     use spyres_star::{load_zams_model, StarControls, StarJobControls};
 
-    use super::{
-        binary_photo_read, binary_photo_write,
-        do_saves_for_binary,
-    };
+    use super::{binary_photo_read, binary_photo_write, do_saves_for_binary};
     use crate::system::photo_mesa_build::{BinaryPhotoHistory, BinaryXtra};
     use crate::system::system::BinarySystem;
 
@@ -418,7 +413,10 @@ mod tests {
             std::path::Path::new("photos"),
             5,
             &photo_of(&sys),
-            [&super::MesaPhotoContext::default(), &super::MesaPhotoContext::default()],
+            [
+                &super::MesaPhotoContext::default(),
+                &super::MesaPhotoContext::default(),
+            ],
         )
         .unwrap();
         assert!(paths.binary_photo.is_file());
@@ -462,7 +460,10 @@ mod tests {
             std::path::Path::new("photos"),
             3,
             &photo_of(&sys),
-            [&super::MesaPhotoContext::default(), &super::MesaPhotoContext::default()],
+            [
+                &super::MesaPhotoContext::default(),
+                &super::MesaPhotoContext::default(),
+            ],
         )
         .unwrap();
         let p1 = paths.star1_photo.expect("1_x900 written");
@@ -478,8 +479,8 @@ mod tests {
     }
 
     #[test]
-    fn mesa_binary_photo_load_restores_xtra_donor_swap_and_rejects_other_records()
-    {
+    fn mesa_binary_photo_load_restores_xtra_donor_swap_and_rejects_other_records(
+    ) {
         let make = || {
             let mut s = load_zams_model(
                 StarControls {
@@ -513,10 +514,8 @@ mod tests {
             .mesa_binary_photo(&cur, &old, &BinaryPhotoHistory::default())
             .unwrap();
 
-        let dir = std::env::temp_dir().join(format!(
-            "spyres_binary_photo_load_{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_binary_photo_load_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let b_path = dir.join("b_x042");
         std::fs::write(&b_path, photo.encode().unwrap()).unwrap();

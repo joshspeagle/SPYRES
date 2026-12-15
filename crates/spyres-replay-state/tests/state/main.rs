@@ -889,11 +889,24 @@ fn use_other_eps_grav_delegates_to_null_hook_with_identical_results() {
         "T",
     );
     let with_hook = run_on(&s, &Controls::default());
-    assert_compared_fields_identical(&with_hook, &["EVAL_EPS_GRAV_AND_PARTIALS"]);
+    assert_compared_fields_identical(
+        &with_hook,
+        &["EVAL_EPS_GRAV_AND_PARTIALS"],
+    );
     let f_hook = &with_hook.families["EVAL_EPS_GRAV_AND_PARTIALS"];
     assert_eq!(
-        (f_hook.calls, f_hook.identical, f_hook.partial, f_hook.differing()),
-        (f_base.calls, f_base.identical, f_base.partial, f_base.differing())
+        (
+            f_hook.calls,
+            f_hook.identical,
+            f_hook.partial,
+            f_hook.differing()
+        ),
+        (
+            f_base.calls,
+            f_base.identical,
+            f_base.partial,
+            f_base.differing()
+        )
     );
 }
 

@@ -91,11 +91,18 @@ def pytest_ignore_collect(
     return True
 
 
-def pytest_report_header(config: pytest.Config) -> str:
-    """Print the pinned upstream MESA reference in every pytest header."""
-    del config
+def pytest_report_header(config: pytest.Config) -> list[str]:
+    """Print pinned upstream reference and wheel collection notice in header."""
     ref = fetch.load_upstream_reference()
-    return f"spyres upstream reference: {ref.summary_line()}"
+    lines = [f"spyres upstream reference: {ref.summary_line()}"]
+    if not os.environ.get(
+        _WHEEL_PATH_ENV, ""
+    ).strip() and not _wheel_tests_explicitly_requested(config):
+        lines.append(
+            "spyres tests/wheel ignored during default collection "
+            "(set SPYRES_WHEEL_PATH or target tests/wheel explicitly)"
+        )
+    return lines
 
 
 def _vma_count_exceeds(limit: int) -> bool:

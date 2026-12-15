@@ -176,7 +176,7 @@ pub(crate) fn begin_single_star_attempt_with_extras(
 /// `star/private/evolve.f90:678-680`).
 #[derive(Debug)]
 pub(crate) enum StarAttemptFinishOutcome {
-    Converged(StarStepConverged),
+    Converged(Box<StarStepConverged>),
     Redo,
     Retry { cause: Option<Box<StarError>> },
 }
@@ -218,7 +218,7 @@ fn finish_single_star_attempt_core(
     }
     Ok(match out {
         StarStepAttemptOutcome::Converged(conv) => {
-            StarAttemptFinishOutcome::Converged(conv)
+            StarAttemptFinishOutcome::Converged(Box::new(conv))
         }
         StarStepAttemptOutcome::Retry { cause, .. } => {
             StarAttemptFinishOutcome::Retry { cause }

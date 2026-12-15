@@ -822,11 +822,13 @@ impl BinarySystem {
                                 dt_try = dt_new;
                             }
                             first_try = false;
-                            // `run_binary_support.f90:585-603`,
-                            // `binary_evolve.f90:572-625`: `num_tries == 0`,
-                            // so `binary_set_current_to_old` restores
-                            // `mtransfer_rate` and `change_factor` from the
-                            // step snapshot.
+                            // `binary/private/run_binary_support.f90:585-603`,
+                            // `binary/private/binary_evolve.f90:572-625`:
+                            // explicit and implicit redo modes share
+                            // `star_prepare_to_redo` (`:600` ->
+                            // `star/private/evolve.f90:2171`,
+                            // `evolve_support.f90:205-219`) followed by
+                            // `binary_prepare_to_redo` (`:602`).
                             let redo_end = self.capture_redo_rotation_end();
                             self.restore_snapshot(
                                 post_mesh_snap

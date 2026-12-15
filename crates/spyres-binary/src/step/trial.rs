@@ -115,6 +115,14 @@ pub fn combine_worst_result(
     }
 }
 
+pub(crate) enum Part2Result {
+    Converged(Box<StarStepConverged>, Option<Box<StarStepConverged>>),
+    Redo {
+        donor_conv: Option<Box<StarStepConverged>>,
+        acc_conv: Option<Box<StarStepConverged>>,
+    },
+}
+
 pub(crate) struct StepGenSnaps<'a> {
     pub(crate) pre_mesh: Option<&'a mut BinaryStepSnapshot>,
     pub(crate) post_mesh: Option<&'a mut BinaryStepSnapshot>,
@@ -458,16 +466,9 @@ impl BinarySystem {
         // loop runs both stars and combines results via `worst_result`
         // (`Retry > Redo > KeepGoing`), never short-circuiting pass 2 when
         // pass 1 returns `retry` or `redo`.
-        enum Part2Result {
-            Converged(StarStepConverged, Option<StarStepConverged>),
-            Redo {
-                donor_conv: Option<StarStepConverged>,
-                acc_conv: Option<StarStepConverged>,
-            },
-        }
         let part2_res = if evolve_accretor_first {
             let acc_out = if let Some(saved) = skip_acc {
-                StarAttemptFinishOutcome::Converged(saved.conv)
+                StarAttemptFinishOutcome::Converged(Box::new(saved.conv))
             } else if let (Some(p1_a), BinaryCompanion::Star(ref mut s2)) =
                 (acc_part1.take(), &mut self.companion)
             {
@@ -520,7 +521,11 @@ impl BinarySystem {
                     )
                 })?;
             match (acc_out, donor_out) {
-                (StarAttemptFinishOutcome::Retry { cause }, _) => {
+                (StarAttemptFinishOutcome::Retry { cause }, _)
+                | (
+                    StarAttemptFinishOutcome::Redo,
+                    StarAttemptFinishOutcome::Retry { cause },
+                ) => {
                     return Ok(SingleTrialOutcome::StarSolverRetry {
                         dt_used: dt_star_try,
                         cause,
@@ -532,15 +537,6 @@ impl BinarySystem {
                 ) => {
                     return Ok(SingleTrialOutcome::StarSolverRetry {
                         dt_used: conv_a.dt,
-                        cause,
-                    });
-                }
-                (
-                    StarAttemptFinishOutcome::Redo,
-                    StarAttemptFinishOutcome::Retry { cause },
-                ) => {
-                    return Ok(SingleTrialOutcome::StarSolverRetry {
-                        dt_used: dt_star_try,
                         cause,
                     });
                 }
@@ -590,7 +586,7 @@ impl BinarySystem {
                     }
                 };
             let acc_out = if let Some(saved) = skip_acc {
-                Some(StarAttemptFinishOutcome::Converged(saved.conv))
+                Some(StarAttemptFinishOutcome::Converged(Box::new(saved.conv)))
             } else if let (Some(p1_a), BinaryCompanion::Star(ref mut s2)) =
                 (acc_part1.take(), &mut self.companion)
             {
@@ -621,7 +617,11 @@ impl BinarySystem {
                 None
             };
             match (donor_out, acc_out) {
-                (StarAttemptFinishOutcome::Retry { cause }, _) => {
+                (StarAttemptFinishOutcome::Retry { cause }, _)
+                | (
+                    StarAttemptFinishOutcome::Redo,
+                    Some(StarAttemptFinishOutcome::Retry { cause }),
+                ) => {
                     return Ok(SingleTrialOutcome::StarSolverRetry {
                         dt_used: dt_star_try,
                         cause,
@@ -633,15 +633,6 @@ impl BinarySystem {
                 ) => {
                     return Ok(SingleTrialOutcome::StarSolverRetry {
                         dt_used: conv_d.dt,
-                        cause,
-                    });
-                }
-                (
-                    StarAttemptFinishOutcome::Redo,
-                    Some(StarAttemptFinishOutcome::Retry { cause }),
-                ) => {
-                    return Ok(SingleTrialOutcome::StarSolverRetry {
-                        dt_used: dt_star_try,
                         cause,
                     });
                 }
@@ -673,7 +664,9 @@ impl BinarySystem {
             StarStepConverged,
             Option<StarStepConverged>,
         ) = match part2_res {
-            Part2Result::Converged(conv_d, opt_acc) => (conv_d, opt_acc),
+            Part2Result::Converged(conv_d, opt_acc) => {
+                (*conv_d, opt_acc.map(|b| *b))
+            }
             Part2Result::Redo {
                 donor_conv,
                 acc_conv,
@@ -728,7 +721,7 @@ impl BinarySystem {
                             ),
                         };
                         SavedAccretorTrial {
-                            conv: *conv_a,
+                            conv: **conv_a,
                             m_a_old,
                             s_pre_a,
                             am_rem_a,
@@ -743,8 +736,8 @@ impl BinarySystem {
                 return Ok(SingleTrialOutcome::StarPart2Redo {
                     dt_used,
                     ts_ctrl,
-                    donor_conv: donor_conv.map(Box::new),
-                    acc_conv: acc_conv.map(Box::new),
+                    donor_conv,
+                    acc_conv,
                     saved_acc,
                 });
             }

@@ -5,19 +5,19 @@
 schema_version = 1
 scanned_rust_files = 1213
 test_files_excluded = 183
-test_hits_excluded = 14
+test_hits_excluded = 13
 suppressed_tier2_hits = 103
-tracked_branch_hits = 65
+tracked_branch_hits = 62
 undeclared_hits = 0
 full_mismatches = 0
-unmapped_or_unwired = 4
-unported_branch = 24
+unmapped_or_unwired = 3
+unported_branch = 21
 declared_unsupported = 4
 deferred_scope = 1
 api_subset = 7
 upstream_faithful = 11
 stale_scaffolding = 18
-comment_hits = 104
+comment_hits = 103
 stale_comments = 51
 
 [[branches]]
@@ -155,40 +155,6 @@ is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "GyreDataError::Unported { .. } => {"
-
-[[branches]]
-id = "binary::system::photos_other_binary_write"
-crate = "spyres-binary"
-path = "crates/spyres-binary/src/system/photos.rs"
-symbol = "load_mesa_binary_photo"
-pattern_tag = "str:does_not_support"
-classification = "unported_branch"
-issue = "#1789"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["binary/private/binary_photos.f90 (partial)"]
-manifest_routines = ["binary/private/binary_photos.f90::binary_load_photo", "binary/private/binary_photos.f90::binary_photo_read"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "binary photo {} contains other_binary_photo_write records, which SPYRES does not support"
-
-[[branches]]
-id = "binary::system::star_attempt_sbm_redo"
-crate = "spyres-binary"
-path = "crates/spyres-binary/src/system/star_attempt.rs"
-symbol = "finish_single_star_attempt_core"
-pattern_tag = "str:not_ported"
-classification = "unported_branch"
-issue = "#1788"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["binary/private/run_binary_support.f90 (partial)"]
-manifest_routines = ["binary/private/run_binary_support.f90::do_run1_binary"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "redo from other_before/after_struct_burn_mix in a binary step is not ported (binary/private/run_binary_support.f90)"
 
 [[branches]]
 id = "chem::solar_scales::custom_zfracs"
@@ -495,23 +461,6 @@ is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "eval_weak_reaction_info does not support do_ecapture=true for '{lhs_name} -> {rhs_name}' because rates/public/rates_lib.f90:760-768 calls eval_ecapture_reaction"
-
-[[branches]]
-id = "replay_state::bindings::use_other_eps_grav"
-crate = "spyres-replay-state"
-path = "crates/spyres-replay-state/src/bindings.rs"
-symbol = "eps_grav_cell"
-pattern_tag = "str:not_ported"
-classification = "unported_branch"
-issue = "#1792"
-issue_state = "open"
-manifest_policy = "not_applicable"
-manifest_refs = []
-manifest_routines = []
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "use_other_eps_grav hook is not ported"
 
 [[branches]]
 id = "star::evolve::do_internal_evolve_rsp_relax"

@@ -470,7 +470,8 @@ pub trait BinaryExtras {
     /// [`crate::other::binary_photos::default_other_binary_photo_read`]
     /// (`binary/other/mod_other_binary_photos.f90:40-46`). Fails loudly with
     /// [`StarError::InvalidInput`] when `records` is non-empty and the hook
-    /// has no handler, matching MESA's unread-record failure semantics.
+    /// has no handler (upstream's default hook ignores trailing unread records;
+    /// `SPYRES` refuses unhandled records explicitly per `#147`).
     ///
     /// # Errors
     /// Returns [`StarError`] if `records` is non-empty without a custom handler
