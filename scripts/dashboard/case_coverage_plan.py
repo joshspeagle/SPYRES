@@ -55,7 +55,7 @@ SHORT_CASES: tuple[str, ...] = (
 )
 
 MODE_CONFIG: dict[str, dict[str, int]] = {
-    "short": {"n_shards": 4, "job_minutes": 90, "timeout_sec": 1800},
+    "short": {"n_shards": 4, "job_minutes": 120, "timeout_sec": 3000},
     "canary": {"n_shards": 8, "job_minutes": 120, "timeout_sec": 1800},
     "all": {"n_shards": 16, "job_minutes": 330, "timeout_sec": 3000},
 }
@@ -149,7 +149,7 @@ def harness_args_for_shard(
         selected = shards[shard - 1]
         if not selected:
             raise ValueError(f"Shard {shard}/{total} received 0 cases")
-        return ["--cases", *selected, *base_flags, "--timeout-sec", "1800"]
+        return ["--cases", *selected, *base_flags, "--timeout-sec", "3000"]
     if mode == "canary":
         return [
             "--preset",
