@@ -1348,12 +1348,40 @@ fn test_1234_ecapture_list_directed_and_1246_interp_unclamped() {
         &[(1, 1, 4.5), (1, 1, 4.5), (2, 1, 5.5)]
     );
 
-    let row1_null = EcaptureTables::from_str_pair(
-        "na24 1\n, 4.0\n",
-        "na24 ne24 1\n1 1 4.5\n",
+    // Row-1 null/slash on `real(dp)` locals `Ei, Ji, logft` reproduces MESA
+    // `-finit-real=snan` (`0x7FF4_0000_0000_0000` in `load_ecapture.o` `.LC5`),
+    // while integer `Si`/`Sf` keep explicit unset-local `#1857` errors.
+    let row1_ei_logft_snan = EcaptureTables::from_str_pair(
+        "na24 1\n, 4.0\nne24 1\n0.0 0.0\n",
+        "na24 ne24 1\n1, 1, /\n",
     )
-    .expect_err("row-1 null must raise explicit error citing #1857");
-    assert!(row1_null.to_string().contains("#1857"), "{row1_null}");
+    .expect("row-1 real(dp) Ei/logft null/slash must initialize from sNaN");
+    let na24 = row1_ei_logft_snan.lookup_states("na24").unwrap();
+    assert_eq!(na24[0].0.to_bits(), 0x7FF4_0000_0000_0000);
+    assert_eq!(na24[0].1, 4.0);
+    let tr0 = row1_ei_logft_snan
+        .lookup_transitions("na24", "ne24")
+        .unwrap()[0];
+    assert_eq!((tr0.0, tr0.1), (1, 1));
+    assert_eq!(tr0.2.to_bits(), 0x7FF4_0000_0000_0000);
+
+    let row1_ji_snan = EcaptureTables::from_str_pair(
+        "na24 1\n1.0 /\nne24 1\n0.0 0.0\n",
+        "na24 ne24 1\n1, 1, 4.5\n",
+    )
+    .expect("row-1 real(dp) Ji slash must initialize from sNaN");
+    let na24_ji = row1_ji_snan.lookup_states("na24").unwrap();
+    assert_eq!(na24_ji[0].0, 1.0);
+    assert_eq!(na24_ji[0].1.to_bits(), 0x7FF4_0000_0000_0000);
+
+    let row1_si_err = EcaptureTables::from_str_pair(
+        "na24 1\n0.0 4.0\nne24 1\n0.0 0.0\n",
+        "na24 ne24 1\n, 1, 4.5\n",
+    )
+    .expect_err(
+        "row-1 null on unset Si must raise explicit error citing #1857",
+    );
+    assert!(row1_si_err.to_string().contains("#1857"), "{row1_si_err}");
 
     let row1_slash = EcaptureTables::from_str_pair(
         "na24 1\n0.0 4.0\nne24 1\n0.0 0.0\n",

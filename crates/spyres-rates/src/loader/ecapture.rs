@@ -17,6 +17,9 @@ const MAX_NUM_ECAPTURE_NUCLEI: usize = 25;
 const MAX_NUM_ECAPTURE_STATES: usize = 25;
 const MAX_NUM_ECAPTURE_REACTIONS: usize = 25;
 const MAX_NUM_ECAPTURE_TRANSITIONS: usize = 25;
+// MESA `utils/makefile_header:132` `-finit-real=snan` (`load_ecapture.o` `.LC5`):
+// unset `real(dp)` locals `Ei`, `Ji`, `logft` start with bit pattern `0x7FF4_0000_0000_0000`.
+const FORTRAN_INIT_REAL_SNAN_BITS: u64 = 0x7FF4_0000_0000_0000;
 
 fn next_header_line<'a>(lines: &mut std::str::Lines<'a>) -> Option<&'a str> {
     // `rates/private/load_ecapture.f90:92,241`: skip lines containing `!` or
@@ -152,8 +155,8 @@ impl EcaptureTables {
         let mut st_lines = states_src.lines();
         let mut states: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
         let mut num_nuclei = 0_usize;
-        let mut prev_ei: Option<f64> = None;
-        let mut prev_ji: Option<f64> = None;
+        let mut prev_ei = f64::from_bits(FORTRAN_INIT_REAL_SNAN_BITS);
+        let mut prev_ji = f64::from_bits(FORTRAN_INIT_REAL_SNAN_BITS);
         while let Some(hdr) = read_header_tokens(&mut st_lines) {
             let [iso_s, n_tok, ..] = hdr.as_slice() else {
                 break;
@@ -181,8 +184,9 @@ impl EcaptureTables {
             num_nuclei += 1;
             let mut levels = Vec::with_capacity(nstates);
             // `load_ecapture.f90:53,127-135`: list-directed reads retain prior
-            // subroutine locals `Ei, Ji` on `,,` / `/`, join blank/wrapped
-            // records without skipping `!`, and exit the block on parse error.
+            // subroutine locals `Ei, Ji` on `,,` / `/` (starting from `-finit-real=snan`
+            // `0x7FF4_0000_0000_0000`), join blank/wrapped records without skipping `!`,
+            // and exit the block on parse error.
             for _ in 0..nstates {
                 let Some(dtoks) = read_list_row(&mut st_lines, 2) else {
                     break;
@@ -192,25 +196,17 @@ impl EcaptureTables {
                         Ok(v) => v,
                         Err(_) => break,
                     },
-                    None => prev_ei.ok_or_else(|| {
-                        RatesError::InvalidTableData(format!(
-                            "ecapture states null item reads unset local Ei for '{iso}' (#1857)"
-                        ))
-                    })?,
+                    None => prev_ei,
                 };
-                prev_ei = Some(e);
+                prev_ei = e;
                 let j = match dtoks[1] {
                     Some(tok) => match parse_ecapture_f64(tok) {
                         Ok(v) => v,
                         Err(_) => break,
                     },
-                    None => prev_ji.ok_or_else(|| {
-                        RatesError::InvalidTableData(format!(
-                            "ecapture states null item reads unset local Ji for '{iso}' (#1857)"
-                        ))
-                    })?,
+                    None => prev_ji,
                 };
-                prev_ji = Some(j);
+                prev_ji = j;
                 levels.push((e, j));
             }
             states.insert(iso, levels);
@@ -228,7 +224,7 @@ impl EcaptureTables {
         let mut total_transitions = 0_usize;
         let mut prev_si: Option<isize> = None;
         let mut prev_sf: Option<isize> = None;
-        let mut prev_logft: Option<f64> = None;
+        let mut prev_logft = f64::from_bits(FORTRAN_INIT_REAL_SNAN_BITS);
         while let Some(hdr) = read_header_tokens(&mut tr_lines) {
             let [lhs_s, rhs_s, n_tok, ..] = hdr.as_slice() else {
                 break;
@@ -265,7 +261,8 @@ impl EcaptureTables {
             total_transitions += ntrans;
             let mut items = Vec::with_capacity(ntrans);
             // `load_ecapture.f90:200,286-295`: list-directed reads retain
-            // prior subroutine locals `Si, Sf, logft` on `,,` / `/`, load
+            // prior subroutine locals `Si, Sf, logft` on `,,` / `/` (`logft`
+            // starts from `-finit-real=snan` `0x7FF4_0000_0000_0000`), load
             // signed integers verbatim without load-time bounds checks
             // (`eval_ecapture` checks them on use, #1857), and exit the block
             // on parse error (`ierr = 0; exit`).
@@ -302,13 +299,9 @@ impl EcaptureTables {
                         Ok(v) => v,
                         Err(_) => break,
                     },
-                    None => prev_logft.ok_or_else(|| {
-                        RatesError::InvalidTableData(format!(
-                            "ecapture transitions null item reads unset local logft for '{lhs}->{rhs}' (#1857)"
-                        ))
-                    })?,
+                    None => prev_logft,
                 };
-                prev_logft = Some(logft);
+                prev_logft = logft;
                 items.push((si, sf, logft));
             }
             trans.insert((lhs, rhs), items);
