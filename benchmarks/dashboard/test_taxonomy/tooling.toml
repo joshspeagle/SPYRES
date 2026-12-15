@@ -481,6 +481,13 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/dashboard_docs/test_unported_branches_gate.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Unit and gate tests for P6 (#1736) unported-branch Rust scanner, Tier 1/2/3 fail-closed checks, GitHub snapshot validation, and rendered audit ledgers."
+
+[[tests]]
 path = "tests/unit/test_verify_generated.py"
 language = "python"
 module = "tooling"

@@ -83,6 +83,7 @@ test -f "$REPO_ROOT/rust-toolchain.toml"
   "$REPO_ROOT/scripts/check_strict_determinism.py" \
   "$REPO_ROOT/scripts/mesa_reference/measure_mesa_spread.py" \
   "$REPO_ROOT/scripts/audit/case_timings.py" \
+  "$REPO_ROOT/scripts/audit/render_unported_branches.py" \
   "$REPO_ROOT/scripts/mesa_reference/extract_testhub.py"
 "$RUFF_BIN" check "$REPO_ROOT/src" "$REPO_ROOT/tests" \
   "$REPO_ROOT/scripts/docs" \
@@ -94,6 +95,7 @@ test -f "$REPO_ROOT/rust-toolchain.toml"
   "$REPO_ROOT/scripts/check_strict_determinism.py" \
   "$REPO_ROOT/scripts/mesa_reference/measure_mesa_spread.py" \
   "$REPO_ROOT/scripts/audit/case_timings.py" \
+  "$REPO_ROOT/scripts/audit/render_unported_branches.py" \
   "$REPO_ROOT/scripts/mesa_reference/extract_testhub.py"
 "$MYPY_BIN" --python-executable "$PYTHON_BIN" --config-file "$REPO_ROOT/pyproject.toml" --strict \
   "$REPO_ROOT/src" "$REPO_ROOT/tests" \
@@ -106,6 +108,7 @@ test -f "$REPO_ROOT/rust-toolchain.toml"
   "$REPO_ROOT/scripts/check_strict_determinism.py" \
   "$REPO_ROOT/scripts/mesa_reference/measure_mesa_spread.py" \
   "$REPO_ROOT/scripts/audit/case_timings.py" \
+  "$REPO_ROOT/scripts/audit/render_unported_branches.py" \
   "$REPO_ROOT/scripts/mesa_reference/extract_testhub.py"
 PYTHONPATH="$REPO_ROOT/src" "$PYTHON_BIN" -m spyres.testing.inventory.merge_registries \
   --repo-root "$REPO_ROOT" --check
@@ -113,6 +116,9 @@ PYTHONPATH="$REPO_ROOT/src" "$PYTHON_BIN" -m spyres.testing.harness.known_gaps_g
   --repo-root "$REPO_ROOT" --fail-on-imperative-skips
 PYTHONPATH="$REPO_ROOT/src" "$PYTHON_BIN" -m spyres.testing.probes.module_hex_gate \
   --repo-root "$REPO_ROOT" --check-summary
+PYTHONPATH="$REPO_ROOT/src" "$PYTHON_BIN" \
+  "$REPO_ROOT/scripts/audit/render_unported_branches.py" \
+  --repo-root "$REPO_ROOT" --check --fail-on-full-mismatch
 "$PYTHON_BIN" "$REPO_ROOT/scripts/audit/diff_mesa_defaults.py" --check --enforce
 "$PYTHON_BIN" "$REPO_ROOT/scripts/docs/render_known_gaps_page.py" --repo-root "$REPO_ROOT" --check
 "$PYTHON_BIN" "$REPO_ROOT/scripts/docs/render_coverage_map_page.py" --repo-root "$REPO_ROOT" --check
