@@ -385,7 +385,12 @@ def sync_github_snapshot(
     """
     issue_140 = _gh_api_json(f"repos/{repo}/issues/140")
     deferred_trackers = _sub_issues(repo, DEFERRED_SUPER_TRACKER)
-    all_items = _gh_api_paged(f"repos/{repo}/issues?state=all")
+    # Sort ascending by creation so concurrent issue/PR creations never shift
+    # page boundaries across `per_page=100` calls, and ensure `#140` itself is
+    # always seeded from the direct fetch above.
+    all_items = _gh_api_paged(
+        f"repos/{repo}/issues?state=all&sort=created&direction=asc"
+    )
 
     issues_by_num: dict[int, dict[str, Any]] = {}
     open_prs: list[dict[str, Any]] = []
@@ -402,6 +407,7 @@ def sync_github_snapshot(
                 )
         else:
             issues_by_num[num] = item
+    issues_by_num.setdefault(140, issue_140)
 
     known_gaps_issues = _known_gaps_issues(snapshot_path, issues_by_num)
 

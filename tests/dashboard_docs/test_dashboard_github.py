@@ -412,3 +412,23 @@ def test_sync_rejects_an_issue_without_a_state(
         gh.sync_github_snapshot(
             repo / "benchmarks" / "dashboard" / "github_snapshot.json"
         )
+
+
+def test_sync_retains_issue_140_from_direct_fetch_when_missing_from_pages(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Direct `#140` fetch seeds the map even if paged `/issues` omits it."""
+    toml_path = tmp_path / "benchmarks" / "history_harness" / "known_gaps.toml"
+    toml_path.parent.mkdir(parents=True)
+    toml_path.write_text(
+        '[[gaps]]\nsuite = "star"\ncase = "x"\nissue = "#140"\n',
+        encoding="utf-8",
+    )
+    snap = tmp_path / "benchmarks" / "dashboard" / "github_snapshot.json"
+    fake = _FakeGitHub(children=[], issues=[])
+    monkeypatch.setattr(gh, "_gh_api_json_with_next", fake)
+    payload = gh.sync_github_snapshot(snap)
+    assert [
+        (x["number"], x["state"]) for x in payload["known_gaps_issues"]
+    ] == [(140, "open")]
+    assert any("sort=created&direction=asc" in call for call in fake.calls)

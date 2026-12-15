@@ -33,11 +33,18 @@ IGNORED_GLOBS = (
 )
 
 
-def discover_test_files(repo_root: pathlib.Path) -> list[str]:
+def discover_test_files(
+    repo_root: pathlib.Path,
+    *,
+    include_history_harness: bool = False,
+) -> list[str]:
     """Return repo-relative test files pytest collects, minus other jobs' files.
 
     Args:
         repo_root: Repository root directory.
+        include_history_harness: When true, retain
+            ``tests/harness/test_history_harness.py`` (used by Python coverage
+            shards so every unit/integration suite contributes).
 
     Returns:
         Sorted POSIX paths matching pytest's default ``test_*.py`` and
@@ -48,10 +55,18 @@ def discover_test_files(repo_root: pathlib.Path) -> list[str]:
     for pattern in ("test_*.py", "*_test.py"):
         for path in tests_dir.rglob(pattern):
             found.add(path.relative_to(repo_root).as_posix())
+    ignored = tuple(
+        g
+        for g in IGNORED_GLOBS
+        if not (
+            include_history_harness
+            and g == "tests/harness/test_history_harness.py"
+        )
+    )
     return sorted(
         f
         for f in found
-        if not any(fnmatch.fnmatch(f, glob) for glob in IGNORED_GLOBS)
+        if not any(fnmatch.fnmatch(f, glob) for glob in ignored)
     )
 
 
@@ -88,12 +103,19 @@ def assign_shards(
     return [sorted(s) for s in shards]
 
 
-def shard_targets(index: int, total: int) -> list[str]:
+def shard_targets(
+    index: int,
+    total: int,
+    *,
+    include_history_harness: bool = False,
+) -> list[str]:
     """Return pytest path arguments for shard ``index`` of ``total``.
 
     Args:
         index: One-based shard index.
         total: Number of shards.
+        include_history_harness: Include ``test_history_harness.py`` in the
+            partition (used by coverage shards).
 
     Returns:
         Path arguments; shard 1 also carries ``src`` for doctest modules.
@@ -109,7 +131,10 @@ def shard_targets(index: int, total: int) -> list[str]:
             DURATIONS_PATH.read_text(encoding="utf-8")
         ).items()
     }
-    shards = assign_shards(discover_test_files(REPO_ROOT), durations, total)
+    files = discover_test_files(
+        REPO_ROOT, include_history_harness=include_history_harness
+    )
+    shards = assign_shards(files, durations, total)
     targets = shards[index - 1]
     return ["src", *targets] if index == 1 else targets
 
@@ -119,8 +144,21 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--index", type=int, required=True)
     parser.add_argument("--total", type=int, required=True)
+    parser.add_argument(
+        "--include-history-harness",
+        action="store_true",
+        help="Include tests/harness/test_history_harness.py in shards.",
+    )
     args = parser.parse_args()
-    print(" ".join(shard_targets(args.index, args.total)))
+    print(
+        " ".join(
+            shard_targets(
+                args.index,
+                args.total,
+                include_history_harness=bool(args.include_history_harness),
+            )
+        )
+    )
     return 0
 
 

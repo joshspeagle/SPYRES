@@ -9,7 +9,7 @@
 
 set -euo pipefail
 
-MODE="${1:?Usage: run_coverage.sh rust-shard <package|rest> <index> <total> <out.lcov> | python <output-json>}"
+MODE="${1:?Usage: run_coverage.sh rust-shard <package|rest> <index> <total> <out.lcov> | python <output-json> | python-shard <index> <total> <out-cov>}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # Multi-hundred-step evolutions are left out under instrumentation; they run
@@ -87,8 +87,30 @@ case "$MODE" in
       --cov-report="json:$OUT_JSON" \
       -q
     ;;
+  python-shard)
+    INDEX="${2:?Usage: run_coverage.sh python-shard <index> <total> <out-cov>}"
+    TOTAL="${3:?shard total}"
+    OUT_COV="${4:?output .coverage file}"
+    mkdir -p "$(dirname "$OUT_COV")"
+    OUT_COV="$(cd "$(dirname "$OUT_COV")" && pwd)/$(basename "$OUT_COV")"
+    PYTEST_BIN="${PYTEST_BIN:-pytest}"
+    cd "$REPO_ROOT"
+    mapfile -t SHARD_TARGETS < <(
+      python3 "$REPO_ROOT/scripts/ci/pytest_shard.py" \
+        --index "$INDEX" --total "$TOTAL" --include-history-harness \
+        | tr ' ' '\n'
+    )
+    PYTHONPATH="$REPO_ROOT/src${PYTHONPATH:+:$PYTHONPATH}" \
+      COVERAGE_FILE="$OUT_COV" \
+      "$PYTEST_BIN" -c "$REPO_ROOT/pyproject.toml" \
+      "${SHARD_TARGETS[@]}" \
+      -k "not test_dashboard_freshness_gate_matches_committed_outputs" \
+      --cov="$REPO_ROOT/src/spyres" \
+      --cov-report= \
+      -q
+    ;;
   *)
-    echo "Unknown coverage mode: $MODE (expected 'rust-shard' or 'python')" >&2
+    echo "Unknown coverage mode: $MODE (expected 'rust-shard', 'python', or 'python-shard')" >&2
     exit 2
     ;;
 esac

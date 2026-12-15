@@ -61,9 +61,32 @@ def summary_json(lines: dict[str, dict[int, int]]) -> dict[str, object]:
     return {"type": "llvm.coverage.json.export", "data": [{"files": files}]}
 
 
+def write_lcov(
+    lines: dict[str, dict[int, int]], out_path: pathlib.Path
+) -> None:
+    """Write merged LCOV ``SF``/``DA`` records sorted by file and line."""
+    with out_path.open("w", encoding="utf-8") as fh:
+        for filename in sorted(lines):
+            hits = lines[filename]
+            fh.write(f"TN:\nSF:{filename}\n")
+            covered = 0
+            for line_no in sorted(hits):
+                count = hits[line_no]
+                if count > 0:
+                    covered += 1
+                fh.write(f"DA:{line_no},{count}\n")
+            fh.write(f"LF:{len(hits)}\nLH:{covered}\nend_of_record\n")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--out", type=pathlib.Path, required=True)
+    parser.add_argument(
+        "--lcov-out",
+        type=pathlib.Path,
+        default=None,
+        help="Optional merged LCOV output path.",
+    )
     parser.add_argument("lcov", type=pathlib.Path, nargs="+")
     ns = parser.parse_args(argv)
     lines: dict[str, dict[int, int]] = {}
@@ -71,7 +94,11 @@ def main(argv: list[str] | None = None) -> int:
         read_lcov(path, lines)
     if not lines:
         parser.error("no DA records found in the LCOV inputs")
+    ns.out.parent.mkdir(parents=True, exist_ok=True)
     ns.out.write_text(json.dumps(summary_json(lines)) + "\n", encoding="utf-8")
+    if ns.lcov_out is not None:
+        ns.lcov_out.parent.mkdir(parents=True, exist_ok=True)
+        write_lcov(lines, ns.lcov_out)
     total = sum(len(v) for v in lines.values())
     covered = sum(1 for v in lines.values() for h in v.values() if h > 0)
     print(f"merged {len(ns.lcov)} reports: {covered}/{total} lines covered")

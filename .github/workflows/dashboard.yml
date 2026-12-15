@@ -44,7 +44,9 @@ jobs:
     # refresh. A failed run does not advance that commit, so it is retried
     # the next day. Pushes to `main` refresh GitHub counts without running
     # coverage.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -80,60 +82,90 @@ jobs:
 
   coverage-rust-shard:
     name: Rust Line Coverage (${{ matrix.shard }})
-    # Rebalanced by measured instrumented durations across star (3), binary (3),
-    # gyre (2), astero (1), and rest (1) so every shard clears the 75-min job
-    # timeout (#345, S6-1). Uses `--profile ci` and `cargo_test_shard.py`.
+    # Rebalanced by measured instrumented durations across star (6), binary (4),
+    # gyre (4), astero (1), and rest (1) so every shard clears its job limit
+    # with >= 75 min headroom (#345, S6-1).
     needs: coverage-gate
     if: needs.coverage-gate.outputs.run == 'true'
     concurrency:
       group: dashboard-coverage-rust-${{ matrix.id }}-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
-          - shard: star 1/3
+          - shard: star 1/6
             id: star-1
             package: spyres-star
             index: 1
-            total: 3
-          - shard: star 2/3
+            total: 6
+          - shard: star 2/6
             id: star-2
             package: spyres-star
             index: 2
-            total: 3
-          - shard: star 3/3
+            total: 6
+          - shard: star 3/6
             id: star-3
             package: spyres-star
             index: 3
-            total: 3
-          - shard: binary 1/3
+            total: 6
+          - shard: star 4/6
+            id: star-4
+            package: spyres-star
+            index: 4
+            total: 6
+          - shard: star 5/6
+            id: star-5
+            package: spyres-star
+            index: 5
+            total: 6
+          - shard: star 6/6
+            id: star-6
+            package: spyres-star
+            index: 6
+            total: 6
+          - shard: binary 1/4
             id: binary-1
             package: spyres-binary
             index: 1
-            total: 3
-          - shard: binary 2/3
+            total: 4
+          - shard: binary 2/4
             id: binary-2
             package: spyres-binary
             index: 2
-            total: 3
-          - shard: binary 3/3
+            total: 4
+          - shard: binary 3/4
             id: binary-3
             package: spyres-binary
             index: 3
-            total: 3
-          - shard: gyre 1/2
+            total: 4
+          - shard: binary 4/4
+            id: binary-4
+            package: spyres-binary
+            index: 4
+            total: 4
+          - shard: gyre 1/4
             id: gyre-1
             package: spyres-gyre
             index: 1
-            total: 2
-          - shard: gyre 2/2
+            total: 4
+          - shard: gyre 2/4
             id: gyre-2
             package: spyres-gyre
             index: 2
-            total: 2
+            total: 4
+          - shard: gyre 3/4
+            id: gyre-3
+            package: spyres-gyre
+            index: 3
+            total: 4
+          - shard: gyre 4/4
+            id: gyre-4
+            package: spyres-gyre
+            index: 4
+            total: 4
           - shard: astero
             id: astero
             package: spyres-astero
@@ -192,10 +224,12 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/lcov
 
-      - name: Merge shard reports into the llvm-cov summary
+      - name: Merge shard reports into the llvm-cov summary and LCOV
         run: |
           python3 scripts/dashboard/merge_lcov.py \
-            --out "${{ runner.temp }}/rust_cov.json" "${{ runner.temp }}"/lcov/*.lcov
+            --out "${{ runner.temp }}/rust_cov.json" \
+            --lcov-out "${{ runner.temp }}/rust_merged.lcov" \
+            "${{ runner.temp }}"/lcov/*.lcov
 
       - name: Upload Rust coverage JSON summary
         uses: actions/upload-artifact@v7
@@ -204,15 +238,26 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/rust_cov.json
 
-  coverage-python:
-    name: Python Line Coverage (pytest --cov)
+      - name: Upload merged Rust LCOV report
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-merged-lcov
+          if-no-files-found: error
+          path: ${{ runner.temp }}/rust_merged.lcov
+
+  coverage-python-shard:
+    name: Python Line Coverage (shard ${{ matrix.shard }}/4)
     needs: coverage-gate
     if: needs.coverage-gate.outputs.run == 'true'
     concurrency:
-      group: dashboard-coverage-python-${{ github.event_name }}-${{ github.ref }}
+      group: dashboard-coverage-python-${{ matrix.shard }}-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout triggering commit
         uses: actions/checkout@v7
@@ -226,9 +271,51 @@ jobs:
           cargo-features: "bench"
           cache-jax: "true"
 
-      - name: Run Python and JAX suite under pytest --cov
+      - name: Run Python and JAX coverage shard (${{ matrix.shard }}/4)
+        env:
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-py
         run: |
-          bash scripts/dashboard/run_coverage.sh python "${{ runner.temp }}/python_cov.json"
+          mkdir -p "$SPYRES_RATES_CACHE"
+          bash scripts/dashboard/run_coverage.sh python-shard \
+            "${{ matrix.shard }}" 4 "${{ runner.temp }}/python-${{ matrix.shard }}.cov"
+
+      - name: Upload Python shard coverage data
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-cov-shard-${{ matrix.shard }}
+          if-no-files-found: error
+          path: ${{ runner.temp }}/python-${{ matrix.shard }}.cov
+
+  coverage-python:
+    name: Python Line Coverage (pytest --cov)
+    needs: coverage-python-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout triggering commit
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install coverage
+        run: |
+          python -m pip install --upgrade pip "coverage[toml]>=7.0"
+
+      - name: Download Python coverage shards
+        uses: actions/download-artifact@v8
+        with:
+          pattern: python-cov-shard-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/py-cov
+
+      - name: Combine shard coverage and write JSON report
+        run: |
+          python -m coverage combine --data-file "${{ runner.temp }}/.coverage" "${{ runner.temp }}"/py-cov/python-*.cov
+          python -m coverage json --data-file "${{ runner.temp }}/.coverage" -o "${{ runner.temp }}/python_cov.json"
 
       - name: Upload Python coverage JSON summary
         uses: actions/upload-artifact@v7
@@ -244,6 +331,7 @@ jobs:
     # to `history.tsv` on the `dashboard-data` branch, which pull requests
     # never touch, and `deploy-pages` then rebuilds the site.
     if: >-
+      github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       github.actor != 'github-actions[bot]'
     # No concurrency group: GitHub keeps only one pending run per group and
@@ -339,7 +427,9 @@ jobs:
     needs:
       - coverage-rust
       - coverage-python
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     concurrency:
       group: dashboard-push-coverage-to-main
       cancel-in-progress: false
@@ -441,13 +531,13 @@ jobs:
     # recording the row fails, so a merge is never left unpublished; the
     # failed job stays red on the run.
     needs: record-history
-    if: ${{ !cancelled() && github.event_name != 'schedule' && github.actor != 'github-actions[bot]' }}
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && github.event_name != 'schedule' && github.actor != 'github-actions[bot]' }}
     uses: ./.github/workflows/docs.yml
     with:
       artifact_name: github-pages-dashboard
 
   redeploy-pages-after-coverage:
-    if: needs.refresh-coverage.outputs.pushed == 'true'
+    if: github.ref == 'refs/heads/main' && needs.refresh-coverage.outputs.pushed == 'true'
     needs: refresh-coverage
     uses: ./.github/workflows/docs.yml
     with:
