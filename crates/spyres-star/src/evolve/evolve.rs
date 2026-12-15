@@ -769,8 +769,9 @@ pub fn star_evolve_step_once(
     first_try: bool,
     extras: &mut dyn StarExtras,
 ) -> Result<StarEvolveStepResult, StarError> {
-    let do_remesh =
-        model.controls.okay_to_remesh && model.controls.mesh_delta_coeff > 0.0;
+    // Upstream `prepare_for_new_step` / `do_mesh` gates remeshing on
+    // `okay_to_remesh` alone (`star/private/evolve.f90:1882, 1970`, #942).
+    let do_remesh = model.controls.okay_to_remesh;
     let part1 = match star_evolve_step_part1(model, first_try, true, do_remesh, extras) {
         Ok(state) => state,
         Err(e) if e.is_retriable() => {

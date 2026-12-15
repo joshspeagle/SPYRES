@@ -283,8 +283,7 @@ fn test_ccsn_iip_infall_init_excises_to_850_zones_and_evolves_strictly() {
     assert_eq!(model_always.v_center.to_bits(), model.v_center.to_bits());
 
     // Evolve >= 3 steps strictly without overriding unsupported controls.
-    let do_remesh =
-        model.controls.okay_to_remesh && model.controls.mesh_delta_coeff > 0.0;
+    let do_remesh = model.controls.okay_to_remesh;
     let op_split = model.controls.op_split_burn;
     for step in 1..=3 {
         let rep = star_evolve_step(&mut model, do_remesh, op_split, true)

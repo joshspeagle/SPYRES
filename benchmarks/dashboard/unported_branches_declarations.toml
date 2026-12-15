@@ -611,16 +611,12 @@ crate = "spyres-star"
 symbol = "resolve_single_map_token"
 literal_fragment = "profile evaluator does not support"
 file_hint = "crates/spyres-star/src/io/rsp_map.rs"
-classification = "unported_branch"
-issue = "#1804"
+classification = "stale_scaffolding"
 upstream_ref = "star/private/rsp.f90"
 manifest_files = ["star/private/rsp.f90", "star/private/star_profile_def.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = [
-  "star/private/rsp.f90::read_map_specs",
-  "star/private/star_profile_def.f90::do_get_profile_id",
-]
-notes = "a3: reachable when Token::Name carries a trailing tab (tokenize.rs:212-215): do_get_profile_id trims it with trim_end() (star_profile_def.rs:651, #1804) while match_profile_scalar rejects it, hitting rsp_map.rs:88 instead of failing at do_get_profile_id == 0."
+manifest_policy = "allow_full"
+evidence = "All 582 names in STAR_PROFILE_COLUMNS exist in SUPPORTED_PROFILE_SCALARS and both do_get_profile_id (star_profile_def.rs:651) and resolve_single_map_token (rsp_map.rs:83) trim trailing ASCII spaces only with case-insensitive lookup, so the None arm at rsp_map.rs:87 is unreachable (#1804)."
+notes = "a3: defensive None arm after #1804 fixed do_get_profile_id trailing-tab trimming."
 
 [[entries]]
 id = "star::pulse::gyre_data_error_fmt"

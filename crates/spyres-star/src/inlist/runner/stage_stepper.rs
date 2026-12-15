@@ -439,12 +439,10 @@ impl<'a> StageStepper<'a> {
 
         // Read every step, as upstream does: `okay_to_remesh` in
         // `prepare_for_new_step` and `do_mesh` (`star/private/evolve.f90:1882,
-        // 1970`), `mesh_delta_coeff` in `adjust_mesh`
-        // (`star/private/adjust_mesh.f90:145`) and `op_split_burn` in
-        // `do_struct_burn_mix` (`struct_burn_mix.f90:82,100`). Extras and
-        // `star_read_controls` may change them between steps.
-        let do_remesh = model.controls.okay_to_remesh
-            && model.controls.mesh_delta_coeff > 0.0;
+        // 1970`, #942) and `op_split_burn` in `do_struct_burn_mix`
+        // (`struct_burn_mix.f90:82,100`). Extras and `star_read_controls` may
+        // change them between steps.
+        let do_remesh = model.controls.okay_to_remesh;
         let op_split_burn = model.controls.op_split_burn;
         // Capture `doing_first_model_of_run` before `finalize_accepted_step`
         // clears it so `do_check_limits` (`phase_of_evolution`) and history/

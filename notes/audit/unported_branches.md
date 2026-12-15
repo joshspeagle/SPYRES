@@ -12,12 +12,12 @@
 | Tracked code branch hits | 54 |
 | Undeclared Tier-1/Tier-2 hits | 0 |
 | Full-manifest contradictions | 0 |
-| `unported_branch` hits | 15 |
+| `unported_branch` hits | 14 |
 | `declared_unsupported` hits | 0 |
 | `deferred_scope` hits | 1 |
 | `api_subset` hits | 9 |
 | `upstream_faithful` hits | 11 |
-| `stale_scaffolding` hits | 18 |
+| `stale_scaffolding` hits | 19 |
 | Comment hits (stale comments) | 102 (50) |
 
 ## Tracked Production Code Branches
@@ -60,7 +60,7 @@
 | `star::io::profile_eval_psi_roche` | `crates/spyres-star/src/io/profile/eval.rs` | `eval_profile_scalar` | `unported_branch` | #1781 (open) | `must_mark_partial` | star/private/profile_getval.f90:partial |
 | `star::io::profile_eval_not_ported_helper` | `crates/spyres-star/src/io/profile/eval.rs` | `not_ported` | `stale_scaffolding` | none | `allow_full` | star/private/profile_getval.f90:partial |
 | `star::io::profile_extra_diffusion_factor` | `crates/spyres-star/src/io/profile_getval_extra.rs` | `eval_nuclide_prop` | `unported_branch` | #1783 (open) | `must_mark_partial` | star/private/profile_getval.f90:partial |
-| `star::io::rsp_map_builtin_fallback` | `crates/spyres-star/src/io/rsp_map.rs` | `resolve_single_map_token` | `unported_branch` | #1804 (open) | `must_mark_partial` | star/private/rsp.f90:partial, star/private/star_profile_def.f90:partial |
+| `star::io::rsp_map_builtin_fallback` | `crates/spyres-star/src/io/rsp_map.rs` | `resolve_single_map_token` | `stale_scaffolding` | none | `allow_full` | star/private/rsp.f90:full, star/private/star_profile_def.f90:full |
 | `star::io::terminal_get1_hist_value_pgstar` | `crates/spyres-star/src/io/terminal.rs` | `get1_hist_value` | `unported_branch` | #1796 (open) | `must_mark_partial` | star/private/history.f90:partial |
 | `star::mesh::preview_split_merge_amr_rsp2` | `crates/spyres-star/src/mesh/split_merge.rs` | `preview_split_merge_amr` | `upstream_faithful` | none | `allow_full` | star/private/adjust_mesh_split_merge.f90:full |
 | `star::mesh::remesh_split_merge_with_rsp2` | `crates/spyres-star/src/mesh/split_merge.rs` | `remesh_split_merge_with` | `upstream_faithful` | none | `allow_full` | star/private/adjust_mesh_split_merge.f90:full |
@@ -85,7 +85,7 @@ None.
 
 ## Advisory Stale Scaffolding & Comments
 
-- **Stale scaffolding code hits:** 18
+- **Stale scaffolding code hits:** 19
   - `crates/spyres-astero/src/pulse/adipls_support.rs` (`map_pulse_err`): `GyreDataError::Unported { .. } => {`
   - `crates/spyres-gyre/src/lib.rs` (`GyreError::fmt`): `GYRE path not ported: {what} ({at})`
   - `crates/spyres-gyre/src/lib.rs` (`GyreError::fmt`): `Self::Unported { what, at } => {`
@@ -98,6 +98,7 @@ None.
   - `crates/spyres-mtx/src/mtx_decsol_unwired.rs` (`lapack_decsol`): `crate::lapack::LapackError::UnportedPath { .. } => {`
   - `crates/spyres-mtx/src/mtx_decsol_unwired.rs` (`lapack_decsol`): `lapack_decsol dgetrf reported an unported LAPACK path`
   - `crates/spyres-star/src/io/profile/eval.rs` (`not_ported`): `profile column '{column}' is not ported: SPYRES does not compute {upstream} yet (owned by package {package}, #1616)`
+  - `crates/spyres-star/src/io/rsp_map.rs` (`resolve_single_map_token`): `map column <{tok}> is an upstream profile column that the profile evaluator does not support (star/private/profile_getval.f90:219-246)`
   - `crates/spyres-star/src/micro/op_mono.rs` (`calc_g_rad_not_ported`): `not_ported(&format!(`
   - `crates/spyres-star/src/micro/op_mono.rs` (`calc_g_rad_not_ported`): `pub fn calc_g_rad_not_ported(`
   - `crates/spyres-star/src/pulse/gyre_data.rs` (`GyreDataError::fmt`): `get_gyre_data path not ported: {what} ({at})`

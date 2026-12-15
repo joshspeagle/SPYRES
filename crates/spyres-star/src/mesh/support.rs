@@ -251,12 +251,18 @@ fn do1_dlog_eps_dlogp_coef(
     Ok(())
 }
 
-/// Evaluates `delta_gval_max` (`set_delta_gval_max` in
+/// Computes `delta_gval_max(1:nz)` (`set_delta_gval_max` in
 /// `star/private/adjust_mesh_support.f90:86-174`).
 ///
+/// When `use_other_mesh_delta_coeff_factor` is enabled without a hook, runs
+/// upstream's default `default_other_mesh_delta_coeff_factor`
+/// (`star/private/init.f90:616`,
+/// `star/other/other_mesh_delta_coeff_factor.f90:30-39`, leaving
+/// `delta_gval_max` scaled by `1.0`).
+///
 /// # Errors
-/// Returns [`StarError`] if `use_other_mesh_delta_coeff_factor` is enabled
-/// without a hook or if nuclear category ratios produce non-finite values.
+/// Returns [`StarError`] if a registered `other_mesh_delta_coeff_factor` hook
+/// fails or if nuclear category ratios produce non-finite values.
 pub fn set_delta_gval_max_with_controls(
     model: &StarModel,
     mw: &MixWindControls,
@@ -277,16 +283,14 @@ pub fn set_delta_gval_max_with_controls(
     }
 
     if mw.use_other_mesh_delta_coeff_factor {
-        // Explicit error contract when no hook is bound (vs upstream
-        // `default_other_mesh_delta_coeff_factor` setting 1.0 in
-        // `star/other/other_mesh_delta_coeff_factor.f90:30-39`, #624).
-        let Some(ref hook) = model.aux.other_mesh_delta_coeff_factor else {
-            return Err(StarError::InvalidInput(String::from(
-                "use_other_mesh_delta_coeff_factor = .true. requires an other_mesh_delta_coeff_factor hook",
-            )));
-        };
-        hook.0
-            .eval_mesh_delta_coeff_factor(model, &mut delta_gval_max)?;
+        // Upstream `star/private/init.f90:616` installs
+        // `default_other_mesh_delta_coeff_factor` before `extras_controls`,
+        // which sets `mesh_delta_coeff_factor(:) = 1`
+        // (`star/other/other_mesh_delta_coeff_factor.f90:30-39`, #859).
+        if let Some(ref hook) = model.aux.other_mesh_delta_coeff_factor {
+            hook.0
+                .eval_mesh_delta_coeff_factor(model, &mut delta_gval_max)?;
+        }
     }
 
     for j in 0..NUM_MESH_LOGX {
