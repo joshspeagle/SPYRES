@@ -698,7 +698,8 @@ fn primary_state_buffer_restores_generation_st_start_and_rollback_flags() {
     model.num_surf_revisions = 3;
     model.used_extra_iter_in_solver_for_accretion = true;
     model.using_gold_tolerances = true;
-    model.why_tlim_neg_x = true;
+    model.why_tlim = 3;
+    model.why_tlim_neg_x = false;
     model.solver_skip_global_corr_coeff_limit = true;
     model.solver_first_try_of_step = false;
     model.adjust_j_q = 0.875;
@@ -730,7 +731,11 @@ fn primary_state_buffer_restores_generation_st_start_and_rollback_flags() {
     model.num_surf_revisions = 0;
     model.used_extra_iter_in_solver_for_accretion = false;
     model.using_gold_tolerances = false;
-    model.why_tlim_neg_x = false;
+    // `set_current_to_old` (`evolve_support.f90:147-240`) never restores
+    // `why_Tlim`, so retry rollback leaves `why_tlim` / `why_tlim_neg_x` intact
+    // for `prepare_to_retry` (`evolve.f90:2269-2275`).
+    model.why_tlim = 58;
+    model.why_tlim_neg_x = true;
     model.solver_skip_global_corr_coeff_limit = false;
     model.solver_first_try_of_step = true;
     model.adjust_j_q = 1.0;
@@ -754,6 +759,7 @@ fn primary_state_buffer_restores_generation_st_start_and_rollback_flags() {
     assert_eq!(model.num_surf_revisions, 3);
     assert!(model.used_extra_iter_in_solver_for_accretion);
     assert!(model.using_gold_tolerances);
+    assert_eq!(model.why_tlim, 58);
     assert!(model.why_tlim_neg_x);
     assert!(model.solver_skip_global_corr_coeff_limit);
     assert!(!model.solver_first_try_of_step);

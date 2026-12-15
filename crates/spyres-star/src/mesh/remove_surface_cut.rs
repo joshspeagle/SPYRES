@@ -16,16 +16,29 @@ use std::path::Path;
 
 use spyres_const::{AVO, BOLTZ_SIGMA, CLIGHT, KERG, M_SUN, PI, PI4, SECYER};
 
+use spyres_eos::EosConfig;
+use spyres_kap::KapConfig;
+
 use crate::controls::StarError;
+use crate::evolve::evolve::StepCounters;
+use crate::init::job_init::carry_extras_hooks;
 use crate::init::load_model::{finish_load_model, prepare_new_model_for_relax};
 use crate::init::relax_comp::CompositionProfile;
 use crate::init::relax_entropy::{do_relax_entropy, RelaxEntropyTarget};
 use crate::init::relax_mass_comp::do_relax_composition;
 use crate::init::zams::{load_zams_model_from_catalog_in_range, ZamsCatalog};
 use crate::inlist::runner::StarExtras;
+use crate::io::history::names::HistoryNames;
+use crate::io::report::PhotosphereInfo;
 use crate::mesh::remap::do_prune_mesh_surface;
 use crate::micro::micro::change_model_network_with_adjust;
-use crate::state::model::StarModel;
+use crate::state::aux_hooks::{
+    ResultReason, TerminalOutputTarget, TlimDiagnostics,
+};
+use crate::state::model::{StarModel, SurfPt};
+use crate::state::run_counters::RunCounters;
+use crate::state::star_ad::StarAdOrder1;
+use crate::state::timing::StarTiming;
 
 /// Net that the ZAMS model is loaded on (`remove_shells.f90:1303`).
 const ZAMS_NET: &str = "basic.net";
@@ -177,6 +190,513 @@ fn saved_entropy_profile(model: &StarModel, kr: usize) -> Vec<f64> {
         .collect()
 }
 
+/// Scalar and bookkeeping state that lives on `star_info` across
+/// `load_zams_model` inside `do_relax_to_star_cut`
+/// (`star/private/init.f90:336-387, 485-771`,
+/// `star/private/remove_shells.f90:1191-1404`, `star/private/photo_out.f90:70-72`).
+struct PreCutCarriedState {
+    eos_config: EosConfig,
+    kap_config: KapConfig,
+    teff: f64,
+    photosphere: Option<PhotosphereInfo>,
+    surf_pt: SurfPt,
+    ln_peos_surf_ad: StarAdOrder1,
+    ln_t_surf_ad: StarAdOrder1,
+    force_tau_factor: f64,
+    force_tsurf_factor: f64,
+    force_opacity_factor: f64,
+    have_initial_energy_integrals: bool,
+    total_internal_energy_initial: f64,
+    total_gravitational_energy_initial: f64,
+    total_radial_kinetic_energy_initial: f64,
+    total_rotational_kinetic_energy_initial: f64,
+    total_turbulent_energy_initial: f64,
+    total_energy_initial: f64,
+    step_counters: StepCounters,
+    run_counters: RunCounters,
+    timing: StarTiming,
+    rates_run: spyres_net::RatesRun,
+    net_search_dir: Option<std::path::PathBuf>,
+    rsp_case_dir: Option<std::path::PathBuf>,
+    rsp_log_dir: Option<std::path::PathBuf>,
+    history_names: HistoryNames,
+    history_data_model_number: i64,
+    history_interval_override: Option<usize>,
+    terminal_output: Option<TerminalOutputTarget>,
+    dt_why_str_binary: Option<String>,
+    last_direct_saved_profile_number: Option<usize>,
+    need_to_set_history_names_etc: bool,
+    need_to_update_history_now: bool,
+    need_to_save_profiles_now: bool,
+    save_profiles_model_priority: i32,
+    recent_log_header: i64,
+    just_wrote_terminal_header: bool,
+    tau_base: f64,
+    init_model_number: isize,
+    have_mlt_vc: bool,
+    num_solver_setvars: usize,
+    solver_call_number: usize,
+    diffusion_call_number: usize,
+    mesh_call_number: usize,
+    mesh_adjust_ie_conservation: f64,
+    mesh_adjust_pe_conservation: f64,
+    mesh_adjust_ke_conservation: f64,
+    mesh_adjust_eturb_conservation: f64,
+    total_num_solver_iterations: usize,
+    total_num_solver_calls: usize,
+    num_retries: usize,
+    num_redos: usize,
+    num_hydro_merges: usize,
+    num_hydro_splits: usize,
+    last_solver_iterations: usize,
+    burn_max_num_substeps: usize,
+    num_diffusion_solver_steps: usize,
+    num_diffusion_solver_iters: usize,
+    num_rotation_solver_steps: usize,
+    why_tlim: usize,
+    why_tlim_neg_x: bool,
+    tlim_diag: TlimDiagnostics,
+    result_reason: ResultReason,
+    dt_why_count: Vec<usize>,
+    dt_why_retry_count: Vec<usize>,
+    time_step_yr: f64,
+    timestep_hold: i64,
+    model_number_for_last_retry: i64,
+    dt_next: f64,
+    dt_next_unclipped: f64,
+    dt_old: f64,
+    dt_limit_ratio: f64,
+    dt_limit_ratio_old: f64,
+    model_number_old: usize,
+    time_old_sec: f64,
+    star_age_old: f64,
+    mstar_old: f64,
+    m_center_old: f64,
+    xmstar_old: f64,
+    r_center_old: f64,
+    l_center_old: f64,
+    v_center_old: f64,
+    using_revised_max_yr_dt: bool,
+    revised_max_yr_dt: f64,
+    astero_using_revised_max_yr_dt: bool,
+    astero_revised_max_yr_dt: f64,
+    using_revised_net_name: bool,
+    revised_net_name: String,
+    k_below_const_q: usize,
+    k_const_mass: usize,
+    k_below_just_added: usize,
+    adjust_j_q: f64,
+    gradt_excess_alpha: f64,
+    gradt_excess_alpha_old: f64,
+    crystal_core_boundary_mass: f64,
+    crystal_core_boundary_mass_old: f64,
+    phase_sep_mixing_mass: f64,
+    was_in_implicit_wind_limit: bool,
+    doing_rlo_wind: bool,
+    explicit_mstar_dot: f64,
+    super_eddington_wind_mdot: f64,
+    surf_lns: f64,
+    num_surf_revisions: usize,
+    power_h_burn: f64,
+    power_he_burn: f64,
+    power_z_burn: f64,
+    power_photo: f64,
+    power_nuc_burn: f64,
+    power_h_burn_old: f64,
+    power_he_burn_old: f64,
+    power_z_burn_old: f64,
+    power_photo_old: f64,
+    power_nuc_burn_old: f64,
+    teff_old: f64,
+    l_surf_old: f64,
+    l_phot_old: f64,
+    mstar_dot_old: f64,
+    rotational_mdot_boost_old: f64,
+    total_angular_momentum_old: Option<f64>,
+    total_energy_old: f64,
+    cumulative_energy_error_old: f64,
+    surface_cell_specific_total_energy_old: f64,
+    ixtra: [i32; 30],
+    ixtra_old: [i32; 30],
+    xtra: [f64; 30],
+    xtra_old: [f64; 30],
+    lxtra: [bool; 30],
+    lxtra_old: [bool; 30],
+}
+
+impl PreCutCarriedState {
+    fn capture(model: &StarModel) -> Self {
+        let sh = &model.aux.step_hist;
+        Self {
+            eos_config: model.eos_config,
+            kap_config: model.kap_config.clone(),
+            teff: model.teff,
+            photosphere: model.photosphere,
+            surf_pt: model.surf_pt,
+            ln_peos_surf_ad: model.ln_peos_surf_ad,
+            ln_t_surf_ad: model.ln_t_surf_ad,
+            force_tau_factor: sh.force_tau_factor,
+            force_tsurf_factor: sh.force_tsurf_factor,
+            force_opacity_factor: sh.force_opacity_factor,
+            have_initial_energy_integrals: sh.have_initial_energy_integrals,
+            total_internal_energy_initial: sh.total_internal_energy_initial,
+            total_gravitational_energy_initial: sh
+                .total_gravitational_energy_initial,
+            total_radial_kinetic_energy_initial: sh
+                .total_radial_kinetic_energy_initial,
+            total_rotational_kinetic_energy_initial: sh
+                .total_rotational_kinetic_energy_initial,
+            total_turbulent_energy_initial: sh.total_turbulent_energy_initial,
+            total_energy_initial: sh.total_energy_initial,
+            step_counters: StepCounters::take(model),
+            run_counters: model.run_counters.clone(),
+            timing: model.aux.timing.clone(),
+            rates_run: model.rates_run.clone(),
+            net_search_dir: model.aux.net_search_dir.clone(),
+            rsp_case_dir: model.aux.rsp.case_dir.clone(),
+            rsp_log_dir: model.aux.rsp.log_dir.clone(),
+            history_names: model.history_names.clone(),
+            history_data_model_number: sh.history_data_model_number,
+            history_interval_override: sh.history_interval_override,
+            terminal_output: sh.terminal_output.clone(),
+            dt_why_str_binary: sh.dt_why_str_binary.clone(),
+            last_direct_saved_profile_number: sh
+                .last_direct_saved_profile_number,
+            need_to_set_history_names_etc: model
+                .controls
+                .output
+                .need_to_set_history_names_etc,
+            need_to_update_history_now: sh.need_to_update_history_now,
+            need_to_save_profiles_now: sh.need_to_save_profiles_now,
+            save_profiles_model_priority: sh.save_profiles_model_priority,
+            recent_log_header: sh.recent_log_header,
+            just_wrote_terminal_header: sh.just_wrote_terminal_header,
+            tau_base: model.tau_base,
+            init_model_number: model.init_model_number,
+            have_mlt_vc: model.aux.have_mlt_vc,
+            num_solver_setvars: model.aux.num_solver_setvars,
+            solver_call_number: model.solver_call_number,
+            diffusion_call_number: model.aux.diffusion_call_number,
+            mesh_call_number: model.aux.mesh_call_number,
+            mesh_adjust_ie_conservation: model.aux.mesh_adjust_ie_conservation,
+            mesh_adjust_pe_conservation: model.aux.mesh_adjust_pe_conservation,
+            mesh_adjust_ke_conservation: model.aux.mesh_adjust_ke_conservation,
+            mesh_adjust_eturb_conservation: model
+                .aux
+                .mesh_adjust_eturb_conservation,
+            total_num_solver_iterations: model.total_num_solver_iterations,
+            total_num_solver_calls: model.total_num_solver_calls,
+            num_retries: model.num_retries,
+            num_redos: model.num_redos,
+            num_hydro_merges: model.aux.num_hydro_merges,
+            num_hydro_splits: model.aux.num_hydro_splits,
+            last_solver_iterations: sh.last_solver_iterations,
+            burn_max_num_substeps: sh.burn_max_num_substeps,
+            num_diffusion_solver_steps: sh.num_diffusion_solver_steps,
+            num_diffusion_solver_iters: sh.num_diffusion_solver_iters,
+            num_rotation_solver_steps: sh.num_rotation_solver_steps,
+            why_tlim: model.why_tlim,
+            why_tlim_neg_x: model.why_tlim_neg_x,
+            tlim_diag: sh.tlim_diag,
+            result_reason: sh.result_reason,
+            dt_why_count: sh.dt_why_count.clone(),
+            dt_why_retry_count: sh.dt_why_retry_count.clone(),
+            time_step_yr: model.aux.time_step_yr,
+            timestep_hold: sh.timestep_hold,
+            model_number_for_last_retry: sh.model_number_for_last_retry,
+            dt_next: model.dt_next,
+            dt_next_unclipped: sh.dt_next_unclipped,
+            dt_old: model.dt_old,
+            dt_limit_ratio: model.dt_limit_ratio,
+            dt_limit_ratio_old: model.dt_limit_ratio_old,
+            model_number_old: model.model_number_old,
+            time_old_sec: model.time_old_sec,
+            star_age_old: model.star_age_old,
+            mstar_old: model.mstar_old,
+            m_center_old: model.m_center_old,
+            xmstar_old: model.xmstar_old,
+            r_center_old: model.r_center_old,
+            l_center_old: model.l_center_old,
+            v_center_old: model.v_center_old,
+            using_revised_max_yr_dt: sh.using_revised_max_yr_dt,
+            revised_max_yr_dt: sh.revised_max_yr_dt,
+            astero_using_revised_max_yr_dt: sh.astero_using_revised_max_yr_dt,
+            astero_revised_max_yr_dt: sh.astero_revised_max_yr_dt,
+            using_revised_net_name: sh.using_revised_net_name,
+            revised_net_name: sh.revised_net_name.clone(),
+            k_below_const_q: model.aux.k_below_const_q,
+            k_const_mass: model.aux.k_const_mass,
+            k_below_just_added: model.k_below_just_added,
+            adjust_j_q: model.adjust_j_q,
+            gradt_excess_alpha: model.aux.mixing.gradt_excess_alpha,
+            gradt_excess_alpha_old: model.aux.mixing.gradt_excess_alpha_old,
+            crystal_core_boundary_mass: model.aux.crystal_core_boundary_mass,
+            crystal_core_boundary_mass_old: model
+                .aux
+                .mixing
+                .crystal_core_boundary_mass_old,
+            phase_sep_mixing_mass: model.aux.phase_sep_mixing_mass,
+            was_in_implicit_wind_limit: sh.was_in_implicit_wind_limit,
+            doing_rlo_wind: sh.doing_rlo_wind,
+            explicit_mstar_dot: sh.explicit_mstar_dot,
+            super_eddington_wind_mdot: sh.super_eddington_wind_mdot,
+            surf_lns: model.surf_lns,
+            num_surf_revisions: model.num_surf_revisions,
+            power_h_burn: sh.power_h_burn,
+            power_he_burn: sh.power_he_burn,
+            power_z_burn: sh.power_z_burn,
+            power_photo: sh.power_photo,
+            power_nuc_burn: sh.power_nuc_burn,
+            power_h_burn_old: sh.power_h_burn_old,
+            power_he_burn_old: sh.power_he_burn_old,
+            power_z_burn_old: sh.power_z_burn_old,
+            power_photo_old: sh.power_photo_old,
+            power_nuc_burn_old: sh.power_nuc_burn_old,
+            teff_old: sh.teff_old,
+            l_surf_old: sh.l_surf_old,
+            l_phot_old: sh.l_phot_old,
+            mstar_dot_old: sh.mstar_dot_old,
+            rotational_mdot_boost_old: sh.rotational_mdot_boost_old,
+            total_angular_momentum_old: sh.total_angular_momentum_old,
+            total_energy_old: sh.total_energy_old,
+            cumulative_energy_error_old: sh.cumulative_energy_error_old,
+            surface_cell_specific_total_energy_old: sh
+                .surface_cell_specific_total_energy_old,
+            ixtra: sh.ixtra,
+            ixtra_old: sh.ixtra_old,
+            xtra: sh.xtra,
+            xtra_old: sh.xtra_old,
+            lxtra: sh.lxtra,
+            lxtra_old: sh.lxtra_old,
+        }
+    }
+
+    fn apply_before_tail(&self, old: &mut StarModel, new: &mut StarModel) {
+        // `other_star_info` is nullified only when the star is created
+        // (`star/private/init.f90:265`), and `s% prev_mesh_nz = 0` before
+        // `load_zams_model` (`star/private/remove_shells.f90:1301`, `#796`).
+        new.aux.remesh_omega_storage =
+            std::mem::take(&mut old.aux.remesh_omega_storage);
+        new.aux.remesh_omega_storage.zero_when_allocate =
+            new.controls.mix_wind.zero_when_allocate;
+        new.aux.remesh_omega_storage.mark_fresh_load(0, new.nz);
+        // Directly-installed `other_*` and binary hooks live on `star_info`
+        // across `load_zams_model` (`star/private/init.f90:599-652`).
+        carry_extras_hooks(&old.aux, new);
+        new.aux
+            .tidal_deformation
+            .clone_from(&old.aux.tidal_deformation);
+        new.aux
+            .binary_other_torque
+            .clone_from(&old.aux.binary_other_torque);
+        new.aux
+            .binary_other_torque_implicit
+            .clone_from(&old.aux.binary_other_torque_implicit);
+        new.aux
+            .other_eval_i_rot
+            .clone_from(&old.aux.other_eval_i_rot);
+        new.aux
+            .other_eval_fp_ft
+            .clone_from(&old.aux.other_eval_fp_ft);
+        new.aux.other_am_mixing.clone_from(&old.aux.other_am_mixing);
+        new.aux
+            .other_energy_implicit
+            .clone_from(&old.aux.other_energy_implicit);
+        new.aux
+            .other_momentum_implicit
+            .clone_from(&old.aux.other_momentum_implicit);
+        // The `&controls` namelist variables live in `ctrls_io`, not on `star_info`
+        // (`star/private/ctrls_io.f90:600-711`).
+        new.controls_namelist = old.controls_namelist.take();
+
+        new.eos_config = self.eos_config;
+        new.kap_config = self.kap_config.clone();
+        // `s% Teff` (`init.f90:708`) and cached `photosphere_*` scalars keep
+        // their pre-cut values across `load_zams_model` until `finish_load_model
+        // -> do_report -> set_phot_info` (`read_model.f90:198`,
+        // `report.f90:327`) recomputes them (or step-1 `do_relax_mass` on the
+        // out-of-range ZAMS path).
+        new.teff = self.teff;
+        new.photosphere = self.photosphere;
+        // `T_surf` / `P_surf` (`star/private/init.f90:698-699`) survive
+        // `load_zams_model`; copy before `finish_load_model -> do_report ->
+        // set_phot_info` reads `T_surf` when `tau_factor < 1`.
+        new.surf_pt = self.surf_pt;
+        new.ln_peos_surf_ad = self.ln_peos_surf_ad;
+        new.ln_t_surf_ad = self.ln_t_surf_ad;
+        new.tau_base = self.tau_base;
+        new.init_model_number = self.init_model_number;
+        new.total_num_solver_iterations = self.total_num_solver_iterations;
+        new.total_num_solver_calls = self.total_num_solver_calls;
+        new.num_retries = self.num_retries;
+        new.num_redos = self.num_redos;
+        new.rates_run = self.rates_run.clone();
+        new.run_counters = self.run_counters.clone();
+        new.aux.timing = self.timing.clone();
+        new.aux.net_search_dir.clone_from(&self.net_search_dir);
+        new.aux.rsp.case_dir.clone_from(&self.rsp_case_dir);
+        new.aux.rsp.log_dir.clone_from(&self.rsp_log_dir);
+        new.history_names = self.history_names.clone();
+        new.controls.output.need_to_set_history_names_etc =
+            self.need_to_set_history_names_etc;
+        new.aux.num_solver_setvars = self.num_solver_setvars;
+        new.solver_call_number = self.solver_call_number;
+        new.aux.diffusion_call_number = self.diffusion_call_number;
+        new.aux.mesh_call_number = self.mesh_call_number;
+        new.aux.mesh_adjust_ie_conservation = self.mesh_adjust_ie_conservation;
+        new.aux.mesh_adjust_pe_conservation = self.mesh_adjust_pe_conservation;
+        new.aux.mesh_adjust_ke_conservation = self.mesh_adjust_ke_conservation;
+        new.aux.mesh_adjust_eturb_conservation =
+            self.mesh_adjust_eturb_conservation;
+        new.aux.num_hydro_merges = self.num_hydro_merges;
+        new.aux.num_hydro_splits = self.num_hydro_splits;
+        new.why_tlim = self.why_tlim;
+        new.why_tlim_neg_x = self.why_tlim_neg_x;
+        new.aux.time_step_yr = self.time_step_yr;
+        new.dt_old = self.dt_old;
+        new.dt_limit_ratio = self.dt_limit_ratio;
+        new.dt_limit_ratio_old = self.dt_limit_ratio_old;
+        new.model_number_old = self.model_number_old;
+        new.time_old_sec = self.time_old_sec;
+        new.star_age_old = self.star_age_old;
+        new.mstar_old = self.mstar_old;
+        new.m_center_old = self.m_center_old;
+        new.xmstar_old = self.xmstar_old;
+        new.r_center_old = self.r_center_old;
+        new.l_center_old = self.l_center_old;
+        new.v_center_old = self.v_center_old;
+        new.aux.k_below_const_q = self.k_below_const_q;
+        new.aux.k_const_mass = self.k_const_mass;
+        new.k_below_just_added = self.k_below_just_added;
+        new.adjust_j_q = self.adjust_j_q;
+        new.aux.mixing.gradt_excess_alpha = self.gradt_excess_alpha;
+        new.aux.mixing.gradt_excess_alpha_old = self.gradt_excess_alpha_old;
+        new.aux.crystal_core_boundary_mass = self.crystal_core_boundary_mass;
+        new.aux.mixing.crystal_core_boundary_mass_old =
+            self.crystal_core_boundary_mass_old;
+        new.aux.phase_sep_mixing_mass = self.phase_sep_mixing_mass;
+        new.surf_lns = self.surf_lns;
+        new.num_surf_revisions = self.num_surf_revisions;
+
+        self.step_counters.put(new);
+        let sh = &mut new.aux.step_hist;
+        sh.force_tau_factor = self.force_tau_factor;
+        sh.force_tsurf_factor = self.force_tsurf_factor;
+        sh.force_opacity_factor = self.force_opacity_factor;
+        sh.have_initial_energy_integrals = self.have_initial_energy_integrals;
+        sh.total_internal_energy_initial = self.total_internal_energy_initial;
+        sh.total_gravitational_energy_initial =
+            self.total_gravitational_energy_initial;
+        sh.total_radial_kinetic_energy_initial =
+            self.total_radial_kinetic_energy_initial;
+        sh.total_rotational_kinetic_energy_initial =
+            self.total_rotational_kinetic_energy_initial;
+        sh.total_turbulent_energy_initial = self.total_turbulent_energy_initial;
+        sh.total_energy_initial = self.total_energy_initial;
+        sh.history_data_model_number = self.history_data_model_number;
+        sh.history_interval_override = self.history_interval_override;
+        sh.terminal_output.clone_from(&self.terminal_output);
+        sh.dt_why_str_binary.clone_from(&self.dt_why_str_binary);
+        sh.last_direct_saved_profile_number =
+            self.last_direct_saved_profile_number;
+        sh.need_to_update_history_now = self.need_to_update_history_now;
+        sh.need_to_save_profiles_now = self.need_to_save_profiles_now;
+        sh.save_profiles_model_priority = self.save_profiles_model_priority;
+        sh.recent_log_header = self.recent_log_header;
+        sh.just_wrote_terminal_header = self.just_wrote_terminal_header;
+        sh.last_solver_iterations = self.last_solver_iterations;
+        sh.burn_max_num_substeps = self.burn_max_num_substeps;
+        sh.num_diffusion_solver_steps = self.num_diffusion_solver_steps;
+        sh.num_diffusion_solver_iters = self.num_diffusion_solver_iters;
+        sh.num_rotation_solver_steps = self.num_rotation_solver_steps;
+        sh.tlim_diag = self.tlim_diag;
+        sh.result_reason = self.result_reason;
+        sh.dt_why_count.clone_from(&self.dt_why_count);
+        sh.dt_why_retry_count.clone_from(&self.dt_why_retry_count);
+        sh.timestep_hold = self.timestep_hold;
+        sh.model_number_for_last_retry = self.model_number_for_last_retry;
+        sh.dt_next_unclipped = self.dt_next_unclipped;
+        sh.using_revised_max_yr_dt = self.using_revised_max_yr_dt;
+        sh.revised_max_yr_dt = self.revised_max_yr_dt;
+        sh.astero_using_revised_max_yr_dt = self.astero_using_revised_max_yr_dt;
+        sh.astero_revised_max_yr_dt = self.astero_revised_max_yr_dt;
+        sh.using_revised_net_name = self.using_revised_net_name;
+        sh.revised_net_name.clone_from(&self.revised_net_name);
+        sh.was_in_implicit_wind_limit = self.was_in_implicit_wind_limit;
+        sh.doing_rlo_wind = self.doing_rlo_wind;
+        sh.explicit_mstar_dot = self.explicit_mstar_dot;
+        sh.super_eddington_wind_mdot = self.super_eddington_wind_mdot;
+        sh.power_h_burn = self.power_h_burn;
+        sh.power_he_burn = self.power_he_burn;
+        sh.power_z_burn = self.power_z_burn;
+        sh.power_photo = self.power_photo;
+        sh.power_nuc_burn = self.power_nuc_burn;
+        sh.power_h_burn_old = self.power_h_burn_old;
+        sh.power_he_burn_old = self.power_he_burn_old;
+        sh.power_z_burn_old = self.power_z_burn_old;
+        sh.power_photo_old = self.power_photo_old;
+        sh.power_nuc_burn_old = self.power_nuc_burn_old;
+        sh.teff_old = self.teff_old;
+        sh.l_surf_old = self.l_surf_old;
+        sh.l_phot_old = self.l_phot_old;
+        sh.mstar_dot_old = self.mstar_dot_old;
+        sh.rotational_mdot_boost_old = self.rotational_mdot_boost_old;
+        sh.total_angular_momentum_old = self.total_angular_momentum_old;
+        sh.total_energy_old = self.total_energy_old;
+        sh.cumulative_energy_error_old = self.cumulative_energy_error_old;
+        sh.surface_cell_specific_total_energy_old =
+            self.surface_cell_specific_total_energy_old;
+        sh.ixtra = self.ixtra;
+        sh.ixtra_old = self.ixtra_old;
+        sh.xtra = self.xtra;
+        sh.xtra_old = self.xtra_old;
+        sh.lxtra = self.lxtra;
+        sh.lxtra_old = self.lxtra_old;
+    }
+
+    /// Re-applies pre-cut `*_old` and init fields that
+    /// [`prepare_new_model_for_relax`] (`init/load_model.rs:279,301`) overwrote
+    /// before `do_relax_composition`'s `save_stuff`/`restore_stuff`
+    /// (`star/private/relax.f90:4224-4225, 4281-4282`).
+    fn restore_after_prepare(&self, model: &mut StarModel) {
+        model.init_model_number = self.init_model_number;
+        model.aux.have_mlt_vc = self.have_mlt_vc;
+        model.dt_old = self.dt_old;
+        model.model_number_old = self.model_number_old;
+        model.time_old_sec = self.time_old_sec;
+        model.star_age_old = self.star_age_old;
+        model.mstar_old = self.mstar_old;
+        model.m_center_old = self.m_center_old;
+        model.xmstar_old = self.xmstar_old;
+        model.r_center_old = self.r_center_old;
+        model.l_center_old = self.l_center_old;
+        model.v_center_old = self.v_center_old;
+        model.dt_limit_ratio_old = self.dt_limit_ratio_old;
+        model.aux.mixing.gradt_excess_alpha_old = self.gradt_excess_alpha_old;
+        model.aux.mixing.crystal_core_boundary_mass_old =
+            self.crystal_core_boundary_mass_old;
+        let sh = &mut model.aux.step_hist;
+        sh.teff_old = self.teff_old;
+        sh.l_surf_old = self.l_surf_old;
+        sh.l_phot_old = self.l_phot_old;
+        sh.mstar_dot_old = self.mstar_dot_old;
+        sh.rotational_mdot_boost_old = self.rotational_mdot_boost_old;
+        sh.power_h_burn_old = self.power_h_burn_old;
+        sh.power_he_burn_old = self.power_he_burn_old;
+        sh.power_z_burn_old = self.power_z_burn_old;
+        sh.power_photo_old = self.power_photo_old;
+        sh.power_nuc_burn_old = self.power_nuc_burn_old;
+        sh.total_energy_old = self.total_energy_old;
+        sh.cumulative_energy_error_old = self.cumulative_energy_error_old;
+        sh.surface_cell_specific_total_energy_old =
+            self.surface_cell_specific_total_energy_old;
+        sh.total_angular_momentum_old = self.total_angular_momentum_old;
+        sh.ixtra_old = self.ixtra_old;
+        sh.xtra_old = self.xtra_old;
+        sh.lxtra_old = self.lxtra_old;
+    }
+}
+
 /// `do_relax_to_star_cut` (`star/private/remove_shells.f90:1156-1404`):
 /// relaxes `model` to a model whose outermost cell is the current cell
 /// `k_remove` (1-based), keeping the composition and, with `do_entropy`, the
@@ -238,14 +758,11 @@ pub fn do_relax_to_star_cut(
     let net_name = model.job.net_name.clone();
     let num_trace_history_values =
         model.controls.output.num_trace_history_values;
-    let need_to_set_history_names_etc =
-        model.controls.output.need_to_set_history_names_etc;
-    let need_to_update_history_now =
-        model.aux.step_hist.need_to_update_history_now;
     let time = model.time_sec;
     let model_number = model.model_number;
     let cumulative_energy_error = model.aux.cumulative_energy_error;
     let cumulative_extra_heating = model.aux.step_hist.cumulative_extra_heating;
+    let carried = PreCutCarriedState::capture(model);
 
     // Cell-centered exterior mass fraction of the remaining mass
     // (`remove_shells.f90:1218-1222`).
@@ -281,7 +798,6 @@ pub fn do_relax_to_star_cut(
     // and `u_flag` come back below.
     let v_flag = model.controls.v_flag;
     let u_flag = model.controls.u_flag;
-    let have_mlt_vc = model.aux.have_mlt_vc;
     let photo_interval = model.controls.output.photo_interval;
     let initial = (
         model.controls.initial_z,
@@ -323,105 +839,17 @@ pub fn do_relax_to_star_cut(
     )?;
 
     // State that upstream keeps in `s` across `load_zams_model`.
-    // `other_star_info` is nullified only when the star is created
-    // (`star/private/init.f90:265`); `load_zams_model` allocates new,
-    // uninitialised arrays for `s` and leaves it alone, so the next remesh
-    // still receives the storage the last remesh before the cut kept
-    // (`adjust_mesh.f90:302-319`, `#796`). `s% prev_mesh_nz = 0`
-    // just before the load (`star/private/remove_shells.f90:1301`), so the
-    // new storage has ZAMS `nz + nz_alloc_extra` faces
-    // (`init_model.f90:102-103`, `alloc.f90:486-489`).
-    new.aux.remesh_omega_storage =
-        std::mem::take(&mut model.aux.remesh_omega_storage);
-    new.aux.remesh_omega_storage.zero_when_allocate =
-        new.controls.mix_wind.zero_when_allocate;
-    new.aux.remesh_omega_storage.mark_fresh_load(0, new.nz);
-    // `s% gradT_excess_alpha` and `s% gradT_excess_alpha_old` are set to 0
-    // only when the star is allocated (`star/private/init.f90:701-702`, in
-    // `set_starting_star_data` from `alloc_star_data`), so they keep the
-    // values of the last step before the cut; the first relax step's
-    // `set_vars_if_needed` reads the old alpha before `set_gradT_excess_alpha`
-    // sets a new one (`star/private/evolve.f90:1769, 1791`).
-    new.aux.mixing.gradt_excess_alpha = model.aux.mixing.gradt_excess_alpha;
-    new.aux.mixing.gradt_excess_alpha_old =
-        model.aux.mixing.gradt_excess_alpha_old;
-    new.eos_config = model.eos_config;
-    new.kap_config = model.kap_config.clone();
-    new.star_age_old = model.star_age_old;
-    // The `&controls` namelist variables live in `ctrls_io`, not in the
-    // star, so a load leaves them as the last read set them
-    // (`star/private/ctrls_io.f90:600-711`).
-    new.controls_namelist = model.controls_namelist.take();
-    // Run-wide step counters live on `star_info` and are not cleared by
-    // `load_zams_model` (`remove_shells.f90:1306`, `evolve.rs:3674-3707`).
-    crate::evolve::evolve::StepCounters::take(model).put(&mut new);
-    // User `ixtra`/`xtra`/`lxtra` scratch arrays also live on `star_info`
-    // (`star_data_step_work.inc:956-958`) and survive `load_zams_model`.
-    new.aux.step_hist.ixtra = model.aux.step_hist.ixtra;
-    new.aux.step_hist.ixtra_old = model.aux.step_hist.ixtra_old;
-    new.aux.step_hist.xtra = model.aux.step_hist.xtra;
-    new.aux.step_hist.xtra_old = model.aux.step_hist.xtra_old;
-    new.aux.step_hist.lxtra = model.aux.step_hist.lxtra;
-    new.aux.step_hist.lxtra_old = model.aux.step_hist.lxtra_old;
-    new.total_num_solver_iterations = model.total_num_solver_iterations;
-    new.total_num_solver_calls = model.total_num_solver_calls;
-    // `num_retries` is zeroed only when the star is allocated
-    // (`set_starting_star_data`, `star/private/init.f90:500, 739`), not by
-    // `load_zams_model`, so the run's count carries across the cut.
-    new.num_retries = model.num_retries;
-    // The run counters are zeroed with `num_retries`
-    // (`star/private/init.f90:489-499`).
-    new.run_counters = model.run_counters.clone();
-    // `s% have_initial_energy_integrals` and `total_*_initial` are initialized
-    // only in `alloc_star_data` (`star/private/init.f90:361`), not by
-    // `load_zams_model`, so upstream preserves the captured initial total energy
-    // across `do_relax_to_star_cut` (`star/private/evolve.f90:441-452`, #867;
-    // component `total_*_initial` breakdowns are not yet stored separately).
-    new.aux.step_hist.have_initial_energy_integrals =
-        model.aux.step_hist.have_initial_energy_integrals;
-    new.aux.step_hist.total_energy_initial =
-        model.aux.step_hist.total_energy_initial;
-    // Counters and atmosphere base initialized in `alloc_star_data` /
-    // `set_starting_star_data` (`star/private/init.f90:341, 364, 501-508,
-    // 741-747`) also survive `load_zams_model` (#856).
-    let init_model_number = model.init_model_number;
-    new.tau_base = model.tau_base;
-    new.init_model_number = init_model_number;
-    new.aux.num_solver_setvars = model.aux.num_solver_setvars;
-    new.solver_call_number = model.solver_call_number;
-    new.aux.diffusion_call_number = model.aux.diffusion_call_number;
-    new.why_tlim = model.why_tlim;
-    new.aux
-        .step_hist
-        .dt_why_count
-        .clone_from(&model.aux.step_hist.dt_why_count);
-    new.aux
-        .step_hist
-        .dt_why_retry_count
-        .clone_from(&model.aux.step_hist.dt_why_retry_count);
-    new.aux.step_hist.recent_log_header = model.aux.step_hist.recent_log_header;
-    new.aux.time_step_yr = model.aux.time_step_yr;
-    new.aux.mesh_call_number = model.aux.mesh_call_number;
-    new.aux.step_hist.timestep_hold = model.aux.step_hist.timestep_hold;
-    new.aux.step_hist.model_number_for_last_retry =
-        model.aux.step_hist.model_number_for_last_retry;
-    new.aux.num_hydro_merges = model.aux.num_hydro_merges;
-    new.aux.num_hydro_splits = model.aux.num_hydro_splits;
+    carried.apply_before_tail(model, &mut new);
     // `s% model_number = 0` and `s% time = 0` for the relaxes
-    // (`remove_shells.f90:1203-1205`); `load_zams_model` leaves the
-    // existing `need_to_set_history_names_etc` / `need_to_update_history_now`
-    // flags in place (`remove_shells.f90:1306`).
-    new.controls.output.need_to_set_history_names_etc =
-        need_to_set_history_names_etc;
-    new.aux.step_hist.need_to_update_history_now = need_to_update_history_now;
+    // (`remove_shells.f90:1203-1205`).
     new.model_number = 0;
     new.time_sec = 0.0;
     new.dt = 0.0;
     if in_range {
         // `dt_next` stays unless it is not positive
         // (`init.f90:1014-1016`).
-        if model.dt_next > 0.0 {
-            new.dt_next = model.dt_next;
+        if carried.dt_next > 0.0 {
+            new.dt_next = carried.dt_next;
         }
     } else {
         // `get_zams_model` relaxes the edge-mass model to the cut mass
@@ -453,12 +881,9 @@ pub fn do_relax_to_star_cut(
     // `do_composition_fixup`); `SPYRES` sets the variables on the new net
     // here, before `do_relax_composition`.
     prepare_new_model_for_relax(model, extras)?;
-    // `prepare_new_model_for_relax` (`init/load_model.rs:279`) resets
-    // `init_model_number` to the pre-restore placeholder (`0`). MESA's
-    // `star_remove_surface_at_cell_k` preserves the pre-cut value
-    // (`remove_shells.f90:1306`).
-    model.init_model_number = init_model_number;
-    model.aux.have_mlt_vc = have_mlt_vc;
+    // Restore pre-cut `init_model_number`, `have_mlt_vc`, and `*_old` fields
+    // that `prepare_new_model_for_relax` overwrote (`init/load_model.rs:279,301`).
+    carried.restore_after_prepare(model);
     crate::io::phase_tap::relax_sub_kind("star_cut", "cut_zams_net", model);
 
     if turn_off_energy_sources_and_sinks {

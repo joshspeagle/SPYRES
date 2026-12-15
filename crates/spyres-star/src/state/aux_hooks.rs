@@ -223,6 +223,26 @@ pub struct StepHistoryScalars {
     pub surface_cell_specific_total_energy_old: f64,
     /// Whether initial-model total energy integrals have been captured (`have_initial_energy_integrals`, `photo_out.f90:70`).
     pub have_initial_energy_integrals: bool,
+    /// Initial-model total internal energy in $\mathrm{erg}$
+    /// (`total_internal_energy_initial`, `star_data_step_work.inc:1138`).
+    #[serde(default)]
+    pub total_internal_energy_initial: f64,
+    /// Initial-model total gravitational energy in $\mathrm{erg}$
+    /// (`total_gravitational_energy_initial`, `star_data_step_work.inc:1139`).
+    #[serde(default)]
+    pub total_gravitational_energy_initial: f64,
+    /// Initial-model total radial kinetic energy in $\mathrm{erg}$
+    /// (`total_radial_kinetic_energy_initial`, `star_data_step_work.inc:1140`).
+    #[serde(default)]
+    pub total_radial_kinetic_energy_initial: f64,
+    /// Initial-model total rotational kinetic energy in $\mathrm{erg}$
+    /// (`total_rotational_kinetic_energy_initial`, `star_data_step_work.inc:1142`).
+    #[serde(default)]
+    pub total_rotational_kinetic_energy_initial: f64,
+    /// Initial-model total turbulent energy in $\mathrm{erg}$
+    /// (`total_turbulent_energy_initial`, `star_data_step_work.inc:1141`).
+    #[serde(default)]
+    pub total_turbulent_energy_initial: f64,
     /// Initial-model total energy in $\mathrm{erg}$ (`total_energy_initial`, `photo_out.f90:70`).
     pub total_energy_initial: f64,
     /// Total energy before `do_adjust_mass` in $\mathrm{erg}$ (`total_energy_before_adjust_mass`, `adjust_mass.f90:89`).
@@ -536,6 +556,11 @@ impl Default for StepHistoryScalars {
             total_energy_old: 0.0,
             surface_cell_specific_total_energy_old: 0.0,
             have_initial_energy_integrals: false,
+            total_internal_energy_initial: 0.0,
+            total_gravitational_energy_initial: 0.0,
+            total_radial_kinetic_energy_initial: 0.0,
+            total_rotational_kinetic_energy_initial: 0.0,
+            total_turbulent_energy_initial: 0.0,
             total_energy_initial: 0.0,
             total_energy_before_adjust_mass: 0.0,
             total_internal_energy_after_adjust_mass: 0.0,
@@ -603,6 +628,29 @@ impl Default for StepHistoryScalars {
 }
 
 impl StepHistoryScalars {
+    /// Captures the run's initial energy integrals on the first step before
+    /// `have_initial_energy_integrals` is set
+    /// (`star/private/evolve.f90:441-453`, `#867`).
+    pub(crate) const fn record_initial_energy_integrals(
+        &mut self,
+        e_int: f64,
+        e_grav: f64,
+        e_kin: f64,
+        e_rot: f64,
+        e_turb: f64,
+        e_tot: f64,
+    ) {
+        if !self.have_initial_energy_integrals {
+            self.total_internal_energy_initial = e_int;
+            self.total_gravitational_energy_initial = e_grav;
+            self.total_radial_kinetic_energy_initial = e_kin;
+            self.total_rotational_kinetic_energy_initial = e_rot;
+            self.total_turbulent_energy_initial = e_turb;
+            self.total_energy_initial = e_tot;
+            self.have_initial_energy_integrals = true;
+        }
+    }
+
     /// Records one `do_timestep_limits` limit selection in `dt_why_count` for
     /// 1-based `tlim_idx` (`star/private/timestep.f90:366`).
     ///

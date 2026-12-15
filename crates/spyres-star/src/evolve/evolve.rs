@@ -2970,10 +2970,17 @@ fn do_evolve_one_step_rsp(
     crate::mix::mix_info::set_cz_bdy_mass(model);
     model.mstar_dot = 0.0;
     let (e_old, _) = crate::rsp::driver::rsp_total_energy_integrals(model);
+    let (e_int, e_grav, e_kin, e_turb) = (
+        model.aux.rsp.ethe,
+        model.aux.rsp.egrv,
+        model.aux.rsp.ekin,
+        model.aux.rsp.econ,
+    );
     model.aux.rsp.total_energy_old = e_old;
     model.aux.step_hist.total_energy_old = e_old;
     // After the RSP branch, every step sets the surface cell's energy and,
-    // once per run, the initial energy integrals (`evolve.f90:439-452`).
+    // once per run, the initial energy integrals (`evolve.f90:419-425, 439-452`;
+    // `rsp_total_energy_integrals` leaves rotational energy at `0`, `rsp.f90:957`).
     let surf_e = if model.nz > 0 {
         crate::hydro::cell_energy::cell_specific_total_energy(model, 0)
     } else {
@@ -2981,10 +2988,9 @@ fn do_evolve_one_step_rsp(
     };
     let sh = &mut model.aux.step_hist;
     sh.surface_cell_specific_total_energy_old = surf_e;
-    if !sh.have_initial_energy_integrals {
-        sh.total_energy_initial = e_old;
-        sh.have_initial_energy_integrals = true;
-    }
+    sh.record_initial_energy_integrals(
+        e_int, e_grav, e_kin, 0.0, e_turb, e_old,
+    );
     model.aux.rsp.time_old_sec = model.aux.rsp.time_sec;
     // `star/private/evolve.f90:72-74`.
     count_step_part1(model, false);
@@ -3424,8 +3430,17 @@ fn rsp_step_part1_new_try(model: &mut StarModel) -> Result<(), StarError> {
     }
     model.mstar_dot = 0.0;
     let (e_old, _) = crate::rsp::driver::rsp_total_energy_integrals(model);
+    let (e_int, e_grav, e_kin, e_turb) = (
+        model.aux.rsp.ethe,
+        model.aux.rsp.egrv,
+        model.aux.rsp.ekin,
+        model.aux.rsp.econ,
+    );
     model.aux.rsp.total_energy_old = e_old;
     model.aux.step_hist.total_energy_old = e_old;
+    model.aux.step_hist.record_initial_energy_integrals(
+        e_int, e_grav, e_kin, 0.0, e_turb, e_old,
+    );
     count_step_part1(model, true);
     Ok(())
 }

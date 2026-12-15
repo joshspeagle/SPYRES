@@ -83,8 +83,10 @@ pub struct PrimaryStateBuffer {
     pub(crate) num_surf_revisions: usize,
     pub(crate) used_extra_iter_in_solver_for_accretion: bool,
     pub(crate) using_gold_tolerances: bool,
-    pub(crate) why_tlim_neg_x: bool,
-    pub(crate) why_tlim: usize,
+    // `set_current_to_old` (`star/private/evolve_support.f90:147-240`) never
+    // restores `why_Tlim` (`why_tlim` / `why_tlim_neg_x`), so `prepare_to_retry`
+    // (`star/private/evolve.f90:2269-2275`) can read `why_Tlim == Tlim_neg_X`
+    // and overwrite `why_Tlim = Tlim_retry`.
     pub(crate) solver_skip_global_corr_coeff_limit: bool,
     pub(crate) solver_first_try_of_step: bool,
     pub(crate) residual_norm: f64,
