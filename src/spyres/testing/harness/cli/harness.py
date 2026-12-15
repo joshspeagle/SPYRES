@@ -716,6 +716,8 @@ def _run_entry_photo_restart(
         entry.suite, entry.case, mesa_dir=mesa_dir
     )
     out_dir = work_root / entry.suite / entry.case / "photo_restart"
+    case_cold_nets = work_root / entry.suite / entry.case / "nets"
+    cold_nets_dir = case_cold_nets if case_cold_nets.is_dir() else None
     eff_extras_factory = extras_factory or entry.extras_factory or None
     full_history = (
         _reference_paths.resolve_reference_history_path(
@@ -743,6 +745,7 @@ def _run_entry_photo_restart(
         expected_stage_final_model=expected_stage_final_model,
         artifacts_comparison=artifacts_comparison,
         base_dir=base_dir,
+        cold_nets_dir=cold_nets_dir,
     )
 
 
@@ -1420,6 +1423,12 @@ def harness_main(argv: list[str] | None = None) -> int:
             f"({len(pr_diag)} diagnostic, {len(pr_fail)} failed)",
             flush=True,
         )
+        for r in pr_checked:
+            assert r.photo_restart is not None
+            line = photo_restart.format_photo_restart_log_line(
+                r.suite, r.case, r.photo_restart
+            )
+            print(f"[harness] photo-restart {line}", flush=True)
         for r in pr_fail:
             assert r.photo_restart is not None
             print(

@@ -658,3 +658,23 @@ fn test_star_evolve_step_once_equals_part1_then_part2_bit_for_bit() {
     assert_eq!(bits(&a), bits(&b));
     assert_eq!(a.dt.to_bits(), b.dt.to_bits());
 }
+
+#[test]
+fn test_xtra_arrays_copy_on_new_generation_and_rollback_on_restore_from_old() {
+    let mut m = zams_1m();
+    m.aux.step_hist.ixtra[1] = 4;
+    m.aux.step_hist.xtra[7] = 12.5;
+    m.aux.step_hist.lxtra[0] = true;
+    m.save_old_values();
+    assert_eq!(m.aux.step_hist.ixtra_old[1], 4);
+    assert_eq!(m.aux.step_hist.xtra_old[7].to_bits(), 12.5_f64.to_bits());
+    assert!(m.aux.step_hist.lxtra_old[0]);
+
+    m.aux.step_hist.ixtra[1] = 99;
+    m.aux.step_hist.xtra[7] = -3.0;
+    m.aux.step_hist.lxtra[0] = false;
+    restore_from_old(&mut m).expect("restore_from_old");
+    assert_eq!(m.aux.step_hist.ixtra[1], 4);
+    assert_eq!(m.aux.step_hist.xtra[7].to_bits(), 12.5_f64.to_bits());
+    assert!(m.aux.step_hist.lxtra[0]);
+}

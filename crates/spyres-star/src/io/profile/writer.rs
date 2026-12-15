@@ -210,7 +210,8 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
     )?;
     push_hdr_val(&mut hdr, "initial_z", model.controls.initial_z, stop_bad)?;
     push_hdr_val(&mut hdr, "star_age", model.star_age, stop_bad)?;
-    push_hdr_val(&mut hdr, "time_step", model.dt / SECYER, stop_bad)?;
+    // `call do_val(i, 'time_step', s% time_step)` (`profile.f90:526`).
+    push_hdr_val(&mut hdr, "time_step", model.aux.time_step_yr, stop_bad)?;
     if model.m_center != 0.0 {
         push_hdr_val(&mut hdr, "M_center", model.m_center, stop_bad)?;
     }

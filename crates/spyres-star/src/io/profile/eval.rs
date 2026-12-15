@@ -17,7 +17,6 @@ use spyres_net::types::NetGeneralInfo;
 use super::columns::ProfileColumnSpec;
 use crate::controls::StarError;
 use crate::hydro::cell_energy::{cell_specific_ke, cell_specific_pe};
-use crate::hydro::temperature::eval_alt_dlnt_dm_flux_limiter;
 use crate::io::history::MesaCellValue;
 use crate::io::profile_getval_extra::{
     am_nu_factor_at, cooling_time_scale, eps_nuc_time_scale,
@@ -3264,16 +3263,31 @@ pub(crate) fn eval_profile_scalar(
         "tau_qhse" => MesaCellValue::Float(qhse_time_scale(model, k)),
         "tau_epsnuc" => MesaCellValue::Float(eps_nuc_time_scale(model, k)),
         "tau_cool" => MesaCellValue::Float(cooling_time_scale(model, k)),
+        // Stored flux-limiter vectors (`star/private/profile_getval.f90:776-784`).
         "flux_limit_R" => {
             if model.controls.use_dprad_dm_form_of_t_gradient_eqn && k > 0 {
-                MesaCellValue::Float(eval_alt_dlnt_dm_flux_limiter(model, k).0)
+                MesaCellValue::Float(
+                    model
+                        .aux
+                        .flux_limit_r
+                        .get(k)
+                        .copied()
+                        .ok_or_else(|| unset_at("flux_limit_R", k))?,
+                )
             } else {
                 MesaCellValue::Float(0.0)
             }
         }
         "flux_limit_lambda" => {
             if model.controls.use_dprad_dm_form_of_t_gradient_eqn && k > 0 {
-                MesaCellValue::Float(eval_alt_dlnt_dm_flux_limiter(model, k).1)
+                MesaCellValue::Float(
+                    model
+                        .aux
+                        .flux_limit_lambda
+                        .get(k)
+                        .copied()
+                        .ok_or_else(|| unset_at("flux_limit_lambda", k))?,
+                )
             } else {
                 MesaCellValue::Float(1.0)
             }

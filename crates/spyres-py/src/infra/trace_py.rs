@@ -67,7 +67,8 @@ where
     numerics_mode=None,
     allow_unsupported_controls=false,
     extras=None,
-    final_model=None
+    final_model=None,
+    cold_nets_dir=None
 ))]
 #[allow(clippy::too_many_arguments)]
 pub fn trace_star_photo_restart<'py>(
@@ -83,6 +84,7 @@ pub fn trace_star_photo_restart<'py>(
     allow_unsupported_controls: bool,
     extras: Option<Py<PyAny>>,
     final_model: Option<&str>,
+    cold_nets_dir: Option<&str>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let mode = parse_opt_mode(numerics_mode)?;
     let load_opts = InlistLoadOptions {
@@ -104,6 +106,7 @@ pub fn trace_star_photo_restart<'py>(
                 opts,
                 load_opts,
                 final_model,
+                cold_nets_dir.map(Path::new),
                 ex,
             )
         })
@@ -134,7 +137,8 @@ pub fn trace_star_photo_restart<'py>(
     numerics_mode=None,
     allow_unsupported_controls=false,
     extras=None,
-    final_model=None
+    final_model=None,
+    cold_nets_dir=None
 ))]
 #[allow(clippy::too_many_arguments)]
 pub fn trace_binary_photo_restart<'py>(
@@ -148,6 +152,7 @@ pub fn trace_binary_photo_restart<'py>(
     allow_unsupported_controls: bool,
     extras: Option<Py<PyAny>>,
     final_model: Option<&str>,
+    cold_nets_dir: Option<&str>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let mode = parse_opt_mode(numerics_mode)?;
     let load_opts = InlistLoadOptions {
@@ -168,6 +173,7 @@ pub fn trace_binary_photo_restart<'py>(
                 opts,
                 load_opts,
                 final_model,
+                cold_nets_dir.map(Path::new),
                 ex,
             )
         })

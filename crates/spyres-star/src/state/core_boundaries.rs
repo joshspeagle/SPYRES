@@ -756,6 +756,10 @@ pub fn snapshot_step_history_old(model: &mut StarModel) {
     sh.power_nuc_burn_old = sh.power_nuc_burn;
     sh.total_energy_old = model.aux.total_energy;
     sh.cumulative_energy_error_old = model.aux.cumulative_energy_error;
+    // `new_generation` (`star/private/evolve_support.f90:115-117`).
+    sh.ixtra_old = sh.ixtra;
+    sh.xtra_old = sh.xtra;
+    sh.lxtra_old = sh.lxtra;
 }
 
 #[cfg(test)]

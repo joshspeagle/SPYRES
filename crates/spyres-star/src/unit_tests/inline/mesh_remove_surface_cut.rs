@@ -56,11 +56,33 @@ fn cut_keeps_mass_composition_and_restores_run_state() {
     model.aux.step_hist.have_initial_energy_integrals = true;
     model.aux.step_hist.total_energy_initial = -3.620_760_429_654_997e49;
     model.tau_base = 0.55;
+    model.init_model_number = 828;
+    model.aux.num_solver_setvars = 5;
+    model.solver_call_number = 1;
+    model.aux.diffusion_call_number = 19;
     model.aux.mesh_call_number = 12;
     model.aux.step_hist.timestep_hold = 42;
     model.aux.step_hist.model_number_for_last_retry = 5;
+    model.aux.step_hist.dt_why_count[1] = 1;
+    model.aux.step_hist.dt_why_count[20] = 7;
+    model.aux.step_hist.dt_why_retry_count[3] = 2;
     model.aux.num_hydro_merges = 3;
     model.aux.num_hydro_splits = 4;
+    let sh = &mut model.aux.step_hist;
+    sh.total_step_attempts = 101;
+    sh.total_step_retries = 11;
+    sh.total_step_redos = 2;
+    sh.total_steps_finished = 90;
+    sh.total_relax_step_attempts = 202;
+    sh.total_relax_step_retries = 22;
+    sh.total_relax_step_redos = 3;
+    sh.total_relax_steps_finished = 180;
+    sh.ixtra[1] = 7;
+    sh.ixtra_old[1] = 6;
+    sh.xtra[2] = -3.25;
+    sh.xtra_old[2] = -2.5;
+    sh.lxtra[0] = true;
+    sh.lxtra_old[0] = false;
     model.controls_namelist =
         Some(crate::controls::read_controls::ControlsNamelist {
             section: crate::inlist::parser::SectionControls::default(),
@@ -132,6 +154,13 @@ fn cut_keeps_mass_composition_and_restores_run_state() {
         (-3.620_760_429_654_997e49_f64).to_bits()
     );
     assert_eq!(model.tau_base.to_bits(), 0.55_f64.to_bits());
+    assert_eq!(model.init_model_number, 828);
+    assert_eq!(model.aux.diffusion_call_number, 19);
+    assert!(model.aux.num_solver_setvars > 5);
+    assert!(model.solver_call_number > 1);
+    assert!(model.aux.step_hist.dt_why_count[1] >= 1);
+    assert_eq!(model.aux.step_hist.dt_why_count[20], 7);
+    assert_eq!(model.aux.step_hist.dt_why_retry_count[3], 2);
     // `12` carried across `load_zams_model`, then incremented across relax steps.
     assert!(
         model.aux.mesh_call_number > 12,
@@ -143,6 +172,27 @@ fn cut_keeps_mass_composition_and_restores_run_state() {
     assert_eq!(model.aux.step_hist.model_number_for_last_retry, -100);
     assert_eq!(model.aux.num_hydro_merges, 3);
     assert_eq!(model.aux.num_hydro_splits, 4);
+    // Run-wide step counters survive `load_zams_model` (`remove_shells.f90:1306`);
+    // every relax step inside `do_relax_to_star_cut` increments both the
+    // overall counters and `total_relax_*` in lockstep (`evolve.f90:72-75`).
+    let sh = &model.aux.step_hist;
+    let relax_attempts = sh.total_relax_step_attempts - 202;
+    let relax_retries = sh.total_relax_step_retries - 22;
+    let relax_redos = sh.total_relax_step_redos - 3;
+    let relax_finished = sh.total_relax_steps_finished - 180;
+    assert!(relax_attempts > 0);
+    assert!(relax_finished > 0);
+    assert_eq!(sh.total_step_attempts, 101 + relax_attempts);
+    assert_eq!(sh.total_step_retries, 11 + relax_retries);
+    assert_eq!(sh.total_step_redos, 2 + relax_redos);
+    assert_eq!(sh.total_steps_finished, 90 + relax_finished);
+    assert_eq!(sh.ixtra[1], 7);
+    // `do_relax_entropy` advances steps via `new_generation` (`evolve_support.f90:115-117`).
+    assert_eq!(sh.ixtra_old[1], 7);
+    assert_eq!(sh.xtra[2].to_bits(), (-3.25_f64).to_bits());
+    assert_eq!(sh.xtra_old[2].to_bits(), (-3.25_f64).to_bits());
+    assert!(sh.lxtra[0]);
+    assert!(sh.lxtra_old[0]);
 }
 
 /// Records `(gradT_excess_alpha, gradT_excess_alpha_old)` at the first

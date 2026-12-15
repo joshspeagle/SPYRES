@@ -295,17 +295,19 @@ class MakeCoWdStarExtras:
 
     def extras_startup(
         self, state: dict[str, Any], restart: bool
-    ) -> dict[str, bool] | None:
+    ) -> dict[str, Any]:
         """Set `lxtra(1:2)` and toggle part-3 diffusion (`:56-78`)."""
         self._lxtra1 = False
         self._lxtra2 = bool(restart)
+        lxtra = [bool(v) for v in state.get("lxtra", [False] * 30)]
+        lxtra[0] = False
+        lxtra[1] = bool(restart)
+        updates: dict[str, Any] = {"lxtra": lxtra}
         if int(state["x_integer_ctrl"][0]) == 3:
-            return {
-                "do_element_diffusion": not (
-                    float(state["power_he_burn"]) > 1.0e3
-                )
-            }
-        return None
+            updates["do_element_diffusion"] = not (
+                float(state["power_he_burn"]) > 1.0e3
+            )
+        return updates
 
     def extras_check_model(
         self, state: dict[str, Any]
@@ -358,7 +360,16 @@ class MakeCoWdStarExtras:
         """
         if int(state["x_integer_ctrl"][0]) == 2:
             h_env_limit = float(state["x_ctrl"][0])
-            if not (self._lxtra1 or self._lxtra2):
+            lx_raw = state.get("lxtra")
+            if lx_raw is not None:
+                lxtra = [bool(v) for v in lx_raw]
+                lx1, lx2 = lxtra[0], lxtra[1]
+            else:
+                lxtra = [False] * 30
+                lxtra[0] = self._lxtra1
+                lxtra[1] = self._lxtra2
+                lx1, lx2 = self._lxtra1, self._lxtra2
+            if not (lx1 or lx2):
                 k_cut = make_co_wd_envelope_cut_cell(
                     state["x"],
                     state["m"],
@@ -372,9 +383,11 @@ class MakeCoWdStarExtras:
                     m_k = float(state["m"][k_cut - 1]) / constants.MSUN
                     print(f"call star_remove_surface_at_cell_k {k_cut} {m_k}")
                     self._lxtra1 = True
+                    lxtra[0] = True
                     return {
                         "action": "keep_going",
                         "remove_surface_at_cell_k": k_cut,
+                        "updates": {"lxtra": lxtra},
                     }
         return "keep_going"
 

@@ -458,17 +458,14 @@ fn set_star_photo_xtra_arrays(
     if let Some(rp) = model.aux.restart_photo.as_ref() {
         d.set_item("extra_iwork", PyList::new(py, &rp.extra_info.0)?)?;
         d.set_item("extra_work", PyList::new(py, &rp.extra_info.1)?)?;
-        d.set_item("ixtra", PyList::new(py, &rp.ixtra)?)?;
-        d.set_item("xtra", PyList::new(py, &rp.xtra)?)?;
-        d.set_item("lxtra", PyList::new(py, &rp.lxtra)?)?;
     } else {
-        let n = spyres_star::io::photo_mesa::STAR_NUM_XTRA_VALS;
         d.set_item("extra_iwork", PyList::empty(py))?;
         d.set_item("extra_work", PyList::empty(py))?;
-        d.set_item("ixtra", PyList::new(py, vec![0_i32; n])?)?;
-        d.set_item("xtra", PyList::new(py, vec![0.0_f64; n])?)?;
-        d.set_item("lxtra", PyList::new(py, vec![false; n])?)?;
     }
+    let sh = &model.aux.step_hist;
+    d.set_item("ixtra", PyList::new(py, sh.ixtra)?)?;
+    d.set_item("xtra", PyList::new(py, sh.xtra)?)?;
+    d.set_item("lxtra", PyList::new(py, sh.lxtra)?)?;
     Ok(())
 }
 
