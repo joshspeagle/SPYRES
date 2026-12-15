@@ -749,11 +749,14 @@ fn test_dense_transpose_clip_blocks_and_solver_error_paths() {
 fn test_mtx_nonfinite_ieee_propagation_regression() {
     crate::enter_dump_dir();
     // 1. Dense LU partial pivoting and solve (`dgetrf`, `dgetrs_trans`).
+    // Matches MESA `my_getf2`: `maxloc` skips `NaN` and selects row 1 (`1.0`).
     let mut lu = [f64::NAN, 1.0, 1.0, 2.0];
     let mut ipiv = [0usize; 2];
-    dgetrf(2, &mut lu, &mut ipiv).expect("dgetrf propagates NaN pivot");
-    assert_eq!(ipiv, [0, 1]);
-    assert_eq!(lu[0].to_bits(), 0x7FF8_0000_0000_0000);
+    dgetrf(2, &mut lu, &mut ipiv).expect("dgetrf propagates NaN entries");
+    assert_eq!(ipiv, [1, 1]);
+    assert_eq!(lu[0].to_bits(), 1.0_f64.to_bits());
+    assert_eq!(lu[1].to_bits(), 2.0_f64.to_bits());
+    assert_eq!(lu[2].to_bits(), 0x7FF8_0000_0000_0000);
     assert_eq!(lu[3].to_bits(), 0x7FF8_0000_0000_0000);
     let mut b = [1.0, 2.0];
     dgetrs_trans(false, 2, &lu, &ipiv, &mut b)
@@ -761,12 +764,14 @@ fn test_mtx_nonfinite_ieee_propagation_regression() {
     assert_eq!(b[0].to_bits(), 0x7FF8_0000_0000_0000);
     assert_eq!(b[1].to_bits(), 0x7FF8_0000_0000_0000);
 
-    // Zero at (0,0) with NaN below stays SingularMatrix(0), while +Inf swaps row 1.
+    // Zero at (0,0) with NaN below skips NaN in `maxloc`, sets info=1, updates
+    // (1,1) to NaN, and resets info=0 on column 1 as upstream `my_getf2` does.
     let mut lu_sing = [0.0, 1.0, f64::NAN, 2.0];
-    assert_eq!(
-        dgetrf(2, &mut lu_sing, &mut ipiv),
-        Err(MtxError::SingularMatrix(0))
+    dgetrf(2, &mut lu_sing, &mut ipiv).expect(
+        "my_getf2 resets info=0 on nonzero col 1 after col-0 zero pivot",
     );
+    assert_eq!(ipiv, [0, 1]);
+    assert_eq!(lu_sing[3].to_bits(), 0x7FF8_0000_0000_0000);
     let mut lu_inf = [0.0, 1.0, f64::INFINITY, 2.0];
     dgetrf(2, &mut lu_inf, &mut ipiv).expect("dgetrf swaps +Inf pivot");
     assert_eq!(ipiv, [1, 1]);
@@ -1289,53 +1294,89 @@ fn test_sparse_dense_band_edge_parity_and_ierr() {
     );
 }
 
-/// Verifies `#1411` (`maxsd`/`minsd` operand-order parity in `dgeequ`/`dgbequ`
-/// and `dgbsvx_banded`) and `#1412` (zero-pivot / zero-preconditioner IEEE
-/// propagation in `dgetrs_trans`, `dgetrs_multi`, `dgbtrs_trans`, and
-/// `dgbsvx_banded`) against compiled MESA SDK `liblapack.a` bit patterns.
+const MTX_LAPACK_EDGE_ORACLES_TSV: &str = include_str!(
+    "../../../../benchmarks/fortran_mesa/mtx_lapack_edge_oracles/mesa_26_4_1_mtx_lapack_edge_oracles.tsv"
+);
+
+struct EdgeOracleRow {
+    info: usize,
+    ipiv: Vec<usize>,
+    out_bits: Vec<u64>,
+}
+
+fn load_edge_oracle(routine: &str, case_id: &str) -> EdgeOracleRow {
+    for raw_line in MTX_LAPACK_EDGE_ORACLES_TSV.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() == 5 && cols[0] == routine && cols[1] == case_id {
+            let info = cols[2].parse::<usize>().expect("oracle info");
+            let ipiv = if cols[3] == "-" {
+                Vec::new()
+            } else {
+                cols[3]
+                    .split(',')
+                    .map(|tok| tok.parse::<usize>().expect("oracle ipiv") - 1)
+                    .collect()
+            };
+            let out_bits = if cols[4] == "-" {
+                Vec::new()
+            } else {
+                cols[4]
+                    .split(',')
+                    .map(|tok| {
+                        u64::from_str_radix(tok, 16).expect("oracle hex")
+                    })
+                    .collect()
+            };
+            return EdgeOracleRow {
+                info,
+                ipiv,
+                out_bits,
+            };
+        }
+    }
+    panic!("missing edge oracle row ({routine}, {case_id})");
+}
+
 #[test]
-fn test_n2b_1411_1412_maxsd_and_singular_ieee_parity() {
+fn dgeequ_with_nan_entries_matches_liblapack_hex_bits() {
     let nan_p = f64::from_bits(0x7FF8_1234_5678_9ABC);
 
-    // 1. `#1411`: `dgeequ` & `lapack::aux::dgeequ` match `liblapack.a` bits.
     let g_r0c0 = [nan_p, 2.0, 1.0, 4.0];
     let eq1 = dgeequ(2, &g_r0c0).unwrap();
-    assert_eq!(eq1.amax.to_bits(), 0x4010_0000_0000_0000);
-    assert_eq!(eq1.rowcnd.to_bits(), 0x3FE0_0000_0000_0000);
-    assert_eq!(eq1.colcnd.to_bits(), 0x3FD0_0000_0000_0000);
+    let r1 = load_edge_oracle("dgeequ", "nan_r0c0");
+    assert_eq!(r1.info, 0);
     assert_eq!(
-        eq1.row_scale
-            .iter()
-            .map(|v| v.to_bits())
-            .collect::<Vec<_>>(),
-        [0x3FE0_0000_0000_0000, 0x3FD0_0000_0000_0000]
-    );
-    assert_eq!(
-        eq1.col_scale
-            .iter()
-            .map(|v| v.to_bits())
-            .collect::<Vec<_>>(),
-        [0x4010_0000_0000_0000, 0x3FF0_0000_0000_0000]
+        [
+            eq1.amax.to_bits(),
+            eq1.rowcnd.to_bits(),
+            eq1.colcnd.to_bits(),
+            eq1.row_scale[0].to_bits(),
+            eq1.row_scale[1].to_bits(),
+            eq1.col_scale[0].to_bits(),
+            eq1.col_scale[1].to_bits(),
+        ],
+        r1.out_bits.as_slice()
     );
 
     let g_r1c0 = [1.0, 4.0, nan_p, 2.0];
     let eq2 = dgeequ(2, &g_r1c0).unwrap();
-    assert_eq!(eq2.amax.to_bits(), 0x4010_0000_0000_0000);
-    assert_eq!(eq2.rowcnd.to_bits(), 0x3FE0_0000_0000_0000);
-    assert_eq!(eq2.colcnd.to_bits(), 0x3FF0_0000_0000_0000);
+    let r2 = load_edge_oracle("dgeequ", "nan_r1c0");
+    assert_eq!(r2.info, 0);
     assert_eq!(
-        eq2.row_scale
-            .iter()
-            .map(|v| v.to_bits())
-            .collect::<Vec<_>>(),
-        [0x3FD0_0000_0000_0000, 0x3FE0_0000_0000_0000]
-    );
-    assert_eq!(
-        eq2.col_scale
-            .iter()
-            .map(|v| v.to_bits())
-            .collect::<Vec<_>>(),
-        [0x7FD0_0000_0000_0000, 0x3FF0_0000_0000_0000]
+        [
+            eq2.amax.to_bits(),
+            eq2.rowcnd.to_bits(),
+            eq2.colcnd.to_bits(),
+            eq2.row_scale[0].to_bits(),
+            eq2.row_scale[1].to_bits(),
+            eq2.col_scale[0].to_bits(),
+            eq2.col_scale[1].to_bits(),
+        ],
+        r2.out_bits.as_slice()
     );
     let aux_eq2 =
         spyres_mtx::lapack::aux::dgeequ(2, 2, &[1.0, nan_p, 4.0, 2.0], 2);
@@ -1349,137 +1390,257 @@ fn test_n2b_1411_1412_maxsd_and_singular_ieee_parity() {
     assert_eq!(aux_eq2.c[1].to_bits(), eq2.col_scale[1].to_bits());
 
     let eq3 = dgeequ(2, &[nan_p, nan_p, 1.0, 2.0]).unwrap();
+    let r3 = load_edge_oracle("dgeequ", "nan_row0");
+    assert_eq!(r3.info, 1);
     assert_eq!(eq3.equed, Equilibration::None);
-    assert_eq!(eq3.row_scale[0].to_bits(), 0);
-    assert_eq!(eq3.amax.to_bits(), 0x4000_0000_0000_0000);
+    assert_eq!(eq3.amax.to_bits(), r3.out_bits[0]);
+    assert_eq!(eq3.row_scale[0].to_bits(), r3.out_bits[3]);
+    assert_eq!(eq3.row_scale[1].to_bits(), r3.out_bits[4]);
+}
 
-    // 2. `#1411`: `dgbequ` matches `liblapack.a` bits.
+#[test]
+fn dgbequ_with_nan_entries_matches_liblapack_hex_bits() {
+    let nan_p = f64::from_bits(0x7FF8_1234_5678_9ABC);
     let mut ab = vec![0.0_f64; 4 * 3];
+
     let b_dense1 = [nan_p, 2.0, 0.0, 1.0, 3.0, 1.0, 0.0, 1.5, 4.0];
     dense_to_band(3, 3, &b_dense1, 1, 1, &mut ab, 4).unwrap();
     let beq1 = dgbequ(3, 1, 1, &ab, 4).unwrap();
-    assert_eq!(beq1.amax.to_bits(), 0x4010_0000_0000_0000);
-    assert_eq!(beq1.rowcnd.to_bits(), 0x3FE0_0000_0000_0000);
-    assert_eq!(beq1.colcnd.to_bits(), 0x3FD5_5555_5555_5555);
+    let r1 = load_edge_oracle("dgbequ", "nan_r0c0");
+    assert_eq!(r1.info, 0);
     assert_eq!(
-        beq1.row_scale
-            .iter()
-            .map(|v| v.to_bits())
-            .collect::<Vec<_>>(),
         [
-            0x3FE0_0000_0000_0000,
-            0x3FD5_5555_5555_5555,
-            0x3FD0_0000_0000_0000
-        ]
-    );
-    assert_eq!(
-        beq1.col_scale
-            .iter()
-            .map(|v| v.to_bits())
-            .collect::<Vec<_>>(),
-        [
-            0x4008_0000_0000_0000,
-            0x3FF0_0000_0000_0000,
-            0x3FF0_0000_0000_0000
-        ]
+            beq1.amax.to_bits(),
+            beq1.rowcnd.to_bits(),
+            beq1.colcnd.to_bits(),
+            beq1.row_scale[0].to_bits(),
+            beq1.row_scale[1].to_bits(),
+            beq1.row_scale[2].to_bits(),
+            beq1.col_scale[0].to_bits(),
+            beq1.col_scale[1].to_bits(),
+            beq1.col_scale[2].to_bits(),
+        ],
+        r1.out_bits.as_slice()
     );
 
     let b_dense2 = [1.0, 2.0, 0.0, nan_p, 3.0, 1.0, 0.0, 1.5, 4.0];
     dense_to_band(3, 3, &b_dense2, 1, 1, &mut ab, 4).unwrap();
     let beq2 = dgbequ(3, 1, 1, &ab, 4).unwrap();
-    assert_eq!(beq2.colcnd.to_bits(), 0x3FF0_0000_0000_0000);
+    let r2 = load_edge_oracle("dgbequ", "nan_r1c0");
+    assert_eq!(r2.info, 0);
     assert_eq!(
-        beq2.col_scale
-            .iter()
-            .map(|v| v.to_bits())
-            .collect::<Vec<_>>(),
         [
-            0x7FD0_0000_0000_0000,
-            0x3FF0_0000_0000_0000,
-            0x3FF0_0000_0000_0000
-        ]
+            beq2.amax.to_bits(),
+            beq2.rowcnd.to_bits(),
+            beq2.colcnd.to_bits(),
+            beq2.row_scale[0].to_bits(),
+            beq2.row_scale[1].to_bits(),
+            beq2.row_scale[2].to_bits(),
+            beq2.col_scale[0].to_bits(),
+            beq2.col_scale[1].to_bits(),
+            beq2.col_scale[2].to_bits(),
+        ],
+        r2.out_bits.as_slice()
     );
+}
 
-    // 3. `#1412`: `dgetrs_trans` & `dgetrs_multi` propagate Inf/NaN matching `liblapack.a`.
+#[test]
+fn dgetrf_zero_pivot_nan_and_ties_match_mesa_my_getf2_hex_bits() {
+    let nan_p = f64::from_bits(0x7FF8_1234_5678_9ABC);
+    let cases2: [(&str, [f64; 4]); 7] = [
+        ("zero_col0_continues", [0.0, 1.0, 0.0, 2.0]),
+        ("zero_col1_last", [1.0, 2.0, 2.0, 4.0]),
+        ("nan_r0c0_skips_nan", [nan_p, 1.0, 1.0, 2.0]),
+        ("zero_r0c0_nan_r1c0", [0.0, 1.0, nan_p, 2.0]),
+        ("zero_r0c0_inf_r1c0", [0.0, 1.0, f64::INFINITY, 2.0]),
+        ("all_nan_col0", [nan_p, 1.0, nan_p, 2.0]),
+        ("tie_abs_col0", [-2.0, 1.0, 2.0, 3.0]),
+    ];
+    for (case_id, mat) in cases2 {
+        let mut a = mat;
+        let mut ipiv = [0usize; 2];
+        let res = dgetrf(2, &mut a, &mut ipiv);
+        let want = load_edge_oracle("my_getf2", case_id);
+        if want.info == 0 {
+            res.unwrap_or_else(|e| panic!("{case_id}: unexpected {e:?}"));
+        } else {
+            assert_eq!(
+                res,
+                Err(MtxError::SingularMatrix(want.info - 1)),
+                "{case_id}"
+            );
+        }
+        assert_eq!(ipiv.as_slice(), want.ipiv.as_slice(), "{case_id} ipiv");
+        let got_bits: Vec<u64> = a.iter().map(|v| v.to_bits()).collect();
+        assert_eq!(got_bits, want.out_bits, "{case_id} matrix bits");
+    }
+
+    let mut a3 = [0.0, 1.0, 2.0, 0.0, 3.0, 4.0, 0.0, 1.0, 5.0];
+    let mut ipiv3 = [0usize; 3];
+    dgetrf(3, &mut a3, &mut ipiv3).unwrap();
+    let want3 = load_edge_oracle("my_getf2", "early_zero_col0_3x3");
+    assert_eq!(want3.info, 0);
+    assert_eq!(ipiv3.as_slice(), want3.ipiv.as_slice());
+    assert_eq!(
+        a3.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        want3.out_bits
+    );
+}
+
+#[test]
+fn dgetrs_with_zero_upper_diagonal_matches_mesa_my_getrs_and_liblapack_hex_bits(
+) {
+    // `dgetrs_trans(false)` and `dgetrs_multi` port MESA `my_getrs1`/`my_getrs`
+    // (`mtx/public/mtx_solve_routines.inc`), while `dgetrs_trans(true)` matches
+    // `liblapack.a` `DGETRS('T')`.
     let lu_u1 = [2.0, 1.0, 0.5, 0.0];
     let ip2 = [0_usize, 1];
+
     let mut b_nz = [1.0, 2.0];
     dgetrs_trans(false, 2, &lu_u1, &ip2, &mut b_nz).unwrap();
     assert_eq!(
-        b_nz.map(f64::to_bits),
-        [0xFFF0_0000_0000_0000, 0x7FF0_0000_0000_0000]
+        b_nz.map(f64::to_bits).as_slice(),
+        load_edge_oracle("my_getrs1", "zero_u11_nz_rhs")
+            .out_bits
+            .as_slice()
     );
+
     let mut b_z = [2.0, 1.0];
     dgetrs_trans(false, 2, &lu_u1, &ip2, &mut b_z).unwrap();
-    assert_eq!(b_z.map(f64::to_bits), [0x3FF0_0000_0000_0000, 0]);
+    assert_eq!(
+        b_z.map(f64::to_bits).as_slice(),
+        load_edge_oracle("my_getrs1", "zero_u11_zero_b1")
+            .out_bits
+            .as_slice()
+    );
+
     let mut b_multi = [1.0, 2.0, 2.0, 1.0];
     dgetrs_multi(2, 2, &lu_u1, &ip2, &mut b_multi).unwrap();
     assert_eq!(
-        b_multi.map(f64::to_bits),
-        [
-            0xFFF0_0000_0000_0000,
-            0x3FF0_0000_0000_0000,
-            0x7FF0_0000_0000_0000,
-            0
-        ]
+        b_multi.map(f64::to_bits).as_slice(),
+        load_edge_oracle("my_getrs", "zero_u11_multi_rhs")
+            .out_bits
+            .as_slice()
     );
+
     let mut bt_nz = [1.0, 2.0];
     dgetrs_trans(true, 2, &lu_u1, &ip2, &mut bt_nz).unwrap();
     assert_eq!(
-        bt_nz.map(f64::to_bits),
-        [0xFFF0_0000_0000_0000, 0x7FF0_0000_0000_0000]
+        bt_nz.map(f64::to_bits).as_slice(),
+        load_edge_oracle("dgetrs_t", "zero_u11_nz_rhs")
+            .out_bits
+            .as_slice()
     );
+
     let lu_u0 = [0.0, 1.0, 0.5, 2.0];
     let mut bt_0 = [0.0, 4.0];
     dgetrs_trans(true, 2, &lu_u0, &ip2, &mut bt_0).unwrap();
     assert_eq!(
-        bt_0.map(f64::to_bits),
-        [0xFFF8_0000_0000_0000, 0xFFF8_0000_0000_0000]
+        bt_0.map(f64::to_bits).as_slice(),
+        load_edge_oracle("dgetrs_t", "zero_u00_zero_b0")
+            .out_bits
+            .as_slice()
     );
+}
 
-    // 4. `#1412`: `dgbtrs_trans` matches `liblapack.a`.
-    let blu = [2.0, 1.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.25, 4.0];
+#[test]
+fn dgbtrf_zero_pivot_nan_and_ties_match_liblapack_dgbtf2_hex_bits() {
+    let nan_p = f64::from_bits(0x7FF8_1234_5678_9ABC);
+    let cases: [(&str, [f64; 9]); 5] = [
+        (
+            "zero_col0_continues",
+            [0.0, 2.0, 0.0, 0.0, 3.0, 1.0, 0.0, 1.5, 4.0],
+        ),
+        (
+            "zero_col1_continues",
+            [2.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0],
+        ),
+        (
+            "zero_col2_last",
+            [1.0, 2.0, 0.0, 2.0, 4.0, 0.0, 0.0, 1.0, 0.0],
+        ),
+        (
+            "nan_r0c0_keeps_row0",
+            [nan_p, 2.0, 0.0, 1.0, 3.0, 1.0, 0.0, 1.5, 4.0],
+        ),
+        (
+            "tie_abs_col0",
+            [-2.0, 1.0, 0.0, 2.0, 3.0, 1.0, 0.0, 1.5, 4.0],
+        ),
+    ];
+    for (case_id, dense) in cases {
+        let mut ab = vec![0.0_f64; 4 * 3];
+        dense_to_band(3, 3, &dense, 1, 1, &mut ab, 4).unwrap();
+        let mut ipiv = [0usize; 3];
+        let res = dgbtrf(3, 1, 1, &mut ab, 4, &mut ipiv);
+        let want = load_edge_oracle("dgbtf2", case_id);
+        if want.info == 0 {
+            res.unwrap_or_else(|e| panic!("{case_id}: unexpected {e:?}"));
+        } else {
+            assert_eq!(
+                res,
+                Err(MtxError::SingularMatrix(want.info - 1)),
+                "{case_id}"
+            );
+        }
+        assert_eq!(ipiv.as_slice(), want.ipiv.as_slice(), "{case_id} ipiv");
+        let got_bits: Vec<u64> = ab.iter().map(|v| v.to_bits()).collect();
+        assert_eq!(got_bits, want.out_bits, "{case_id} ab bits");
+    }
+}
+
+#[test]
+fn dgbtrs_with_zero_upper_diagonal_matches_liblapack_hex_bits() {
+    let mut ab = vec![0.0_f64; 4 * 3];
     let ip3 = [0_usize, 1, 2];
+
+    let blu = [2.0, 1.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.25, 4.0];
     dense_to_band(3, 3, &blu, 1, 1, &mut ab, 4).unwrap();
     let mut br_nz = [1.0, 2.0, 3.0];
     dgbtrs_trans(false, 3, 1, 1, &ab, 4, &ip3, &mut br_nz).unwrap();
     assert_eq!(
-        br_nz.map(f64::to_bits),
-        [
-            0xFFF0_0000_0000_0000,
-            0x7FF0_0000_0000_0000,
-            0x3FE5_0000_0000_0000
-        ]
+        br_nz.map(f64::to_bits).as_slice(),
+        load_edge_oracle("dgbtrs_n", "zero_u11_nz_rhs")
+            .out_bits
+            .as_slice()
     );
+
     let mut br_z = [2.0, 1.0, 4.0];
     dgbtrs_trans(false, 3, 1, 1, &ab, 4, &ip3, &mut br_z).unwrap();
     assert_eq!(
-        br_z.map(f64::to_bits),
-        [
-            0x7FF0_0000_0000_0000,
-            0xFFF0_0000_0000_0000,
-            0x3FF0_0000_0000_0000
-        ]
+        br_z.map(f64::to_bits).as_slice(),
+        load_edge_oracle("dgbtrs_n", "zero_u11_zero_b1")
+            .out_bits
+            .as_slice()
     );
+
     let mut btr_nz = [1.0, 2.0, 3.0];
     dgbtrs_trans(true, 3, 1, 1, &ab, 4, &ip3, &mut btr_nz).unwrap();
     assert_eq!(
-        btr_nz.map(f64::to_bits),
-        [
-            0xFFF0_0000_0000_0000,
-            0x7FF0_0000_0000_0000,
-            0xFFF0_0000_0000_0000
-        ]
+        btr_nz.map(f64::to_bits).as_slice(),
+        load_edge_oracle("dgbtrs_t", "zero_u11_nz_rhs")
+            .out_bits
+            .as_slice()
     );
+
     let blu0 = [0.0, 1.0, 0.0, 0.5, 2.0, 1.0, 0.0, 0.25, 4.0];
     dense_to_band(3, 3, &blu0, 1, 1, &mut ab, 4).unwrap();
     let mut btr_0 = [0.0, 2.0, 4.0];
     dgbtrs_trans(true, 3, 1, 1, &ab, 4, &ip3, &mut btr_0).unwrap();
-    assert_eq!(btr_0.map(f64::to_bits), [0xFFF8_0000_0000_0000; 3]);
+    assert_eq!(
+        btr_0.map(f64::to_bits).as_slice(),
+        load_edge_oracle("dgbtrs_t", "zero_u00_zero_b0")
+            .out_bits
+            .as_slice()
+    );
+}
 
-    // 5. `#1411` + `#1412`: `dgbsvx_banded` computes `pc` with `f_max_mesa`
-    // and divides by zero `pc` without an invented preconditioner error, so
-    // `NaN` entries propagate into `dgbtrf` / `rcond_banded` (`NonFiniteInput`).
+#[test]
+fn dgbsvx_banded_with_nan_rows_propagates_nonfinite_without_precond_error() {
+    let nan_p = f64::from_bits(0x7FF8_1234_5678_9ABC);
+    let mut ab = vec![0.0_f64; 4 * 3];
+
+    let b_dense1 = [nan_p, 2.0, 0.0, 1.0, 3.0, 1.0, 0.0, 1.5, 4.0];
     dense_to_band(3, 3, &b_dense1, 1, 1, &mut ab, 4).unwrap();
     assert!(matches!(
         dgbsvx_banded(3, 1, 1, &ab, 4, &[1.0, 2.0, 3.0]),

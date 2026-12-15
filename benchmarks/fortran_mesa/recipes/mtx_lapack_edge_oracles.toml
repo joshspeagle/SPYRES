@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 / MESA SDK recipe for LAPACK & mtx edge-case oracles (#1411, #1412).
+
+schema_version = 1
+
+[recipe]
+id = "mtx_lapack_edge_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles from MESA 26.4.1 mtx/public/mtx_solve_routines.inc and MESA SDK liblapack.a/libblas.a covering dgeequ/dgbequ maxsd order, my_getf2 maxloc and zero-pivot continuation, dgbtf2 zero-pivot continuation, and my_getrs/dgetrs/dgbtrs zero-U IEEE propagation."
+modules = ["mtx"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -finit-real=snan -ffree-form -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/mtx_lapack_edge_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/mtx_lapack_edge_oracles/Makefile",
+  "benchmarks/fortran_mesa/mtx_lapack_edge_oracles/mtx_solve_inc_mod.f90",
+  "benchmarks/fortran_mesa/mtx_lapack_edge_oracles/gen_mtx_lapack_edge_oracles.f90",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = ["benchmarks/fortran_mesa/mtx_lapack_edge_oracles/mesa_26_4_1_mtx_lapack_edge_oracles.tsv"]
+
+[recipe.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"

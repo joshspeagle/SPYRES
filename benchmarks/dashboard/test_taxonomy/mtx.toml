@@ -76,7 +76,7 @@ path = "crates/spyres-mtx/tests/mtx/mtx_core.rs"
 language = "rust"
 module = "mtx"
 kind = "oracle"
-provenance = "Upstream MESA 26.4.1 mtx/test/test_output (test_square1, test_square2, banded)"
+provenance = "Upstream MESA 26.4.1 mtx/test/test_output (test_square1, test_square2, banded) and benchmarks/fortran_mesa/mtx_lapack_edge_oracles/"
 
 [[tests]]
 path = "crates/spyres-mtx/tests/mtx/mtx_module_hex.rs"

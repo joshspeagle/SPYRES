@@ -31,8 +31,14 @@ use spyres_math::f_div_mesa;
 ///
 /// Returns [`MtxError::DimensionMismatch`] if `a.len() != n * n` or
 /// `ipiv.len() != n`, [`MtxError::InvalidParameter`] if `n == 0`, or
-/// [`MtxError::SingularMatrix`] if a pivot is exactly zero. Non-finite
-/// values propagate according to IEEE-754 rules (`dgetrf`/`my_getf2`).
+/// [`MtxError::SingularMatrix`] if the last-column pivot is zero (matching
+/// `my_getf2` in `mtx/public/mtx_solve_routines.inc:12-46` and
+/// `mtx/private/my_lapack95.f90:268-316`, which reset `info = 0` at each column,
+/// skip swapping/scaling while still executing the rank-1 trailing update, and
+/// only preserve a final-column zero pivot). Non-finite values propagate
+/// according to IEEE-754 rules, and pivot search matches gfortran
+/// `maxloc(abs(a(k:, k)), dim=1)` (`my_lapack95.o`: skips `NaN`s, keeps first
+/// maximum on ties, falls back to row `k` if all candidates are `NaN`).
 pub fn dgetrf(
     n: usize,
     a: &mut [f64],
@@ -47,40 +53,51 @@ pub fn dgetrf(
         ));
     }
 
+    let mut info = 0usize;
     for k in 0..n {
+        info = 0;
+        // Match gfortran `maxloc(abs(a(k:, k)), dim=1)` (`my_lapack95.o:6870-6928`):
+        // skip NaNs until the first non-NaN candidate, keep the first tie, and
+        // fall back to row `k` if every candidate is NaN.
         let mut pivot_row = k;
-        let mut max_val = a[k * n + k].abs();
-        for i in (k + 1)..n {
+        let mut best: Option<f64> = None;
+        for i in k..n {
             let val = a[i * n + k].abs();
-            if val > max_val {
-                max_val = val;
+            if val.is_nan() {
+                continue;
+            }
+            if best.is_none_or(|max_val| val > max_val) {
+                best = Some(val);
                 pivot_row = i;
             }
         }
         ipiv[k] = pivot_row;
-        if max_val == 0.0 {
-            return Err(MtxError::SingularMatrix(k));
-        }
-        if pivot_row != k {
-            for j in 0..n {
-                a.swap(k * n + j, pivot_row * n + j);
+        if a[pivot_row * n + k] != 0.0 {
+            if pivot_row != k {
+                for j in 0..n {
+                    a.swap(k * n + j, pivot_row * n + j);
+                }
             }
+            // Match `my_getf2` (`mtx/private/my_lapack95.f90:280-315` and
+            // `mtx/public/mtx_solve_routines.inc:25-45`): scale by `da = 1 / a[k,k]`
+            // when `|a[k,k]| >= sfmin`, falling back to direct division near underflow.
+            if k + 1 < n {
+                let diag = a[k * n + k];
+                if diag.abs() >= f64::MIN_POSITIVE {
+                    let da = 1.0 / diag;
+                    for i in (k + 1)..n {
+                        a[i * n + k] *= da;
+                    }
+                } else {
+                    for i in (k + 1)..n {
+                        a[i * n + k] /= diag;
+                    }
+                }
+            }
+        } else if info == 0 {
+            info = k + 1;
         }
-        // Match `my_getf2` (`mtx/private/my_lapack95.f90:280-315` and
-        // `mtx/public/mtx_solve_routines.inc:25-45`): scale by `da = 1 / a[k,k]`
-        // when `|a[k,k]| >= sfmin`, falling back to direct division near underflow.
         if k + 1 < n {
-            let diag = a[k * n + k];
-            if diag.abs() >= f64::MIN_POSITIVE {
-                let da = 1.0 / diag;
-                for i in (k + 1)..n {
-                    a[i * n + k] *= da;
-                }
-            } else {
-                for i in (k + 1)..n {
-                    a[i * n + k] /= diag;
-                }
-            }
             for i in (k + 1)..n {
                 let mult = a[i * n + k];
                 for j in (k + 1)..n {
@@ -88,6 +105,9 @@ pub fn dgetrf(
                 }
             }
         }
+    }
+    if info > 0 {
+        return Err(MtxError::SingularMatrix(info - 1));
     }
     Ok(())
 }
