@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod cov4a1_termination_and_dt_limits;
 mod energy_accounting_151;
 mod evolve_driver_618;
 mod evolve_fidelity2;
