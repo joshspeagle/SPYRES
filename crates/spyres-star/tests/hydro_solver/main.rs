@@ -3,6 +3,8 @@
 
 #![forbid(unsafe_code)]
 
+mod cov4a2_hydro_vars_atm;
+mod cov4a2_solver_norms_partials;
 mod hydro_parity_oracles;
 mod hydro_riem_152;
 mod hydro_solver;

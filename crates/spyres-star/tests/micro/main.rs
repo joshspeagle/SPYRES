@@ -9,6 +9,7 @@ mod atm_irradiated_w1;
 mod change_net_parity;
 mod colors_namelist;
 mod colors_solar_oracle;
+mod cov4a2_micro_eos_kap_opmono;
 mod eos_neu_161_parity;
 mod eos_wd_aux_parity;
 mod eps_mdot_hex_oracle;

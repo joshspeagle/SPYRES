@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod cov4a2_diffusion_procs;
 mod diffusion_156_parity;
 mod diffusion_phase_sep_156;
 mod diffusion_xa_parity;
