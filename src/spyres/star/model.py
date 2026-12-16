@@ -285,14 +285,12 @@ class StarModel(_arrays.StarModelArrays):
         dt: float,
         omega: _ArrF64,
         nu_omega: _ArrF64,
-        n_substeps: int = 4,
     ) -> None:
-        """Solve substepped rotational angular momentum diffusion."""
+        """Solve rotational angular momentum diffusion."""
         self._rust_model.run_omega_mix(
             float(dt),
             np.ascontiguousarray(omega, dtype=np.float64),
             np.ascontiguousarray(nu_omega, dtype=np.float64),
-            int(n_substeps),
         )
 
     def step_struct_burn_mix(

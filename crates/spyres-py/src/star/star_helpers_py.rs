@@ -274,8 +274,13 @@ impl PyStarModel {
         dt: f64,
         omega: PyReadonlyArray1<'_, f64>,
         nu_omega: PyReadonlyArray1<'_, f64>,
-        _n_substeps: usize,
     ) -> PyResult<()> {
+        if !self.inner.controls.rotation_flag {
+            return Err(PyValueError::new_err(
+                "run_omega_mix requires rotation_flag = true (upstream calls \
+                 do_solve_omega_mix only with rotation enabled)",
+            ));
+        }
         let (w_s, nu_s) = (omega.as_slice()?, nu_omega.as_slice()?);
         let nz = self.inner.nz;
         if w_s.len() != nz || nu_s.len() != nz {
@@ -283,8 +288,6 @@ impl PyStarModel {
                 "omega and nu_omega must have length nz",
             ));
         }
-        let saved_rot = self.inner.controls.rotation_flag;
-        self.inner.controls.rotation_flag = true;
         self.inner.omega.copy_from_slice(w_s);
         // `j_rot` and Roche `i_rot` (`set1_i_rot`) are initialized via the
         // upstream rotation sequence before invoking `do_solve_omega_mix`
@@ -295,9 +298,7 @@ impl PyStarModel {
         self.inner.aux.am_nu_omega[..nz].copy_from_slice(nu_s);
         self.inner.aux.am_nu_j.resize(nz, 0.0);
         self.inner.aux.am_nu_j[..nz].fill(0.0);
-        let res = do_solve_omega_mix(&mut self.inner, dt);
-        self.inner.controls.rotation_flag = saved_rot;
-        match res.map_err(to_py_err)? {
+        match do_solve_omega_mix(&mut self.inner, dt).map_err(to_py_err)? {
             OmegaMixOutcome::KeepGoing => Ok(()),
             OmegaMixOutcome::Retry(msg) | OmegaMixOutcome::Terminate(msg) => {
                 Err(PyValueError::new_err(msg))
