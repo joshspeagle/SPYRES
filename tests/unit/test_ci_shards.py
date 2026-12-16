@@ -477,6 +477,112 @@ def test_merge_lcov_strips_cfg_test_ranges_and_normalizes_repo_root(
     assert files[0]["summary"]["lines"] == {"count": 5, "covered": 5}
 
 
+def test_merge_lcov_cfg_test_edge_cases_and_external_test_modules(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Handle complex cfg attrs, lexer traps, and external test modules."""
+    import json
+
+    path = REPO_ROOT / "scripts" / "dashboard" / "merge_lcov.py"
+    spec = importlib.util.spec_from_file_location("merge_lcov", path)
+    assert spec is not None and spec.loader is not None
+    merge_lcov = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(merge_lcov)
+
+    repo = tmp_path / "repo"
+    src_dir = repo / "crates" / "spyres-demo" / "src"
+    src_dir.mkdir(parents=True)
+    lib_rs = src_dir / "lib.rs"
+    helper_rs = src_dir / "test_helpers.rs"
+    prod_rs = src_dir / "prod.rs"
+
+    lib_src = "\n".join(
+        [
+            "pub fn keep_me<'a, 'b>(x: &'a str, _y: &'b str) -> usize {",  # 1
+            "    let q = '\"';",  # 2
+            "    let esc = '\\'';",  # 3
+            '    let r0 = r#"#[cfg(test)] fn fake_raw() {}"#;',  # 4
+            '    let r2 = r##"still "# #[cfg(test)] { }"##;',  # 5
+            '    let br = br#"#[cfg(test)] mod raw_bytes;"#;',  # 6
+            '    let cr = cr#"#[cfg(test)] mod raw_c;"#;',  # 7
+            "    /* outer /* #[cfg(test)] fn nested() {} */ comment */",  # 8
+            "    x.len() + usize::from(q == esc) + r0.len() + r2.len()"
+            " + br.len() + cr.len()",  # 9
+            "}",  # 10
+            "#[cfg_attr(test, derive(Debug))]",  # 11
+            "pub struct ProdAttrKept { pub v: i32 }",  # 12
+            '#[cfg(any(test, feature = "extra"))]',  # 13
+            "pub fn kept_feature_or_test() -> i32 { 1 }",  # 14
+            "#[cfg(all(not(test), unix))]",  # 15
+            "pub fn kept_not_test() -> i32 { 2 }",  # 16
+            "#[cfg(all(test, unix))]",  # 17
+            "impl ProdAttrKept {",  # 18
+            "    fn check_impl(&self) -> bool { self.v == 0 }",  # 19
+            "}",  # 20
+            "#[cfg(",  # 21
+            "    all(",  # 22
+            "        unix,",  # 23
+            "        test",  # 24
+            "    )",  # 25
+            ")]",  # 26
+            "fn helper_only_in_test() -> i32 { 3 }",  # 27
+            "#[cfg(any(test))]",  # 28
+            "pub(crate) mod test_helpers;",  # 29
+            "#[cfg(test)]",  # 30
+            "pub fn trailing_test_fn() -> i32 { 4 }",  # 31
+        ]
+    )
+    lib_rs.write_text(lib_src + "\n", encoding="utf-8")
+    helper_rs.write_text("pub fn helper() -> i32 { 7 }\n", encoding="utf-8")
+    prod_rs.write_text("pub fn prod() -> i32 { 8 }\n", encoding="utf-8")
+
+    excluded = merge_lcov.cfg_test_line_ranges(lib_src)
+    assert excluded == frozenset(range(17, 32))
+
+    ext_files, _ext_dirs = merge_lcov.cfg_test_external_modules(lib_src, lib_rs)
+    assert helper_rs.resolve() in ext_files
+    assert prod_rs.resolve() not in ext_files
+
+    lcov = tmp_path / "cov.lcov"
+    lcov.write_text(
+        "\n".join(
+            [
+                f"TN:\nSF:{lib_rs}\nDA:1,1\nDA:12,1\nDA:14,1\nDA:16,1\nDA:19,1\nDA:27,0\nDA:31,0\nend_of_record",
+                f"TN:\nSF:{helper_rs}\nDA:1,0\nend_of_record",
+                f"TN:\nSF:{prod_rs}\nDA:1,1\nend_of_record",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    out_json = tmp_path / "out.json"
+    rc = merge_lcov.main(
+        ["--repo-root", str(repo), "--out", str(out_json), str(lcov)]
+    )
+    assert rc == 0
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    by_name = {
+        pathlib.Path(row["filename"]).name: row["summary"]["lines"]
+        for row in payload["data"][0]["files"]
+    }
+    assert set(by_name) == {"lib.rs", "prod.rs"}
+    assert by_name["lib.rs"] == {"count": 4, "covered": 4}
+    assert by_name["prod.rs"] == {"count": 1, "covered": 1}
+
+    out_inc = tmp_path / "out_inc.json"
+    assert (
+        merge_lcov.main(["--include-tests", "--out", str(out_inc), str(lcov)])
+        == 0
+    )
+    inc_names = {
+        pathlib.Path(row["filename"]).name
+        for row in json.loads(out_inc.read_text(encoding="utf-8"))["data"][0][
+            "files"
+        ]
+    }
+    assert inc_names == {"lib.rs", "prod.rs", "test_helpers.rs"}
+
+
 def test_case_coverage_plan_validates_short_cases_and_partitions() -> None:
     """`case_coverage_plan` validates short cases and balances shards."""
     import tomllib

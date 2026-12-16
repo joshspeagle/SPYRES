@@ -27,7 +27,104 @@ import json
 import pathlib
 import re
 
-_CFG_TEST_RE = re.compile(r"\Acfg\s*\(\s*test\s*\)\Z")
+_EXT_MOD_RE = re.compile(
+    r"\A(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;\Z"
+)
+_CALL_HEAD_RE = re.compile(r"\A([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+
+
+def _unwrap_call(text: str) -> tuple[str, str] | None:
+    """Return ``(name, inner)`` for a balanced ``name(...)`` call."""
+    stripped = text.strip()
+    match = _CALL_HEAD_RE.match(stripped)
+    if match is None:
+        return None
+    open_idx = stripped.find("(", match.start(1))
+    n = len(stripped)
+    depth = 0
+    in_str = False
+    escaped = False
+    for idx in range(open_idx, n):
+        ch = stripped[idx]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                if idx != n - 1:
+                    return None
+                return match.group(1), stripped[open_idx + 1 : -1]
+    return None
+
+
+def _split_top_level_args(text: str) -> list[str]:
+    """Split comma-separated ``cfg(...)`` arguments at paren depth 0."""
+    args: list[str] = []
+    start = 0
+    depth = 0
+    in_str = False
+    escaped = False
+    for idx, ch in enumerate(text):
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")" and depth > 0:
+            depth -= 1
+        elif ch == "," and depth == 0:
+            arg = text[start:idx].strip()
+            if arg:
+                args.append(arg)
+            start = idx + 1
+    tail = text[start:].strip()
+    if tail:
+        args.append(tail)
+    return args
+
+
+def _cfg_expr_is_test_only(expr: str) -> bool:
+    """Return ``True`` when a ``cfg`` predicate requires ``test`` to compile."""
+    stripped = expr.strip()
+    if stripped == "test":
+        return True
+    call = _unwrap_call(stripped)
+    if call is None:
+        return False
+    op, inner = call
+    if op == "all":
+        return any(
+            _cfg_expr_is_test_only(arg) for arg in _split_top_level_args(inner)
+        )
+    if op == "any":
+        args = _split_top_level_args(inner)
+        return bool(args) and all(_cfg_expr_is_test_only(arg) for arg in args)
+    return False
+
+
+def _is_cfg_test_only_attr(attr_text: str) -> bool:
+    """Return ``True`` only for ``#[cfg(...)]`` attrs requiring ``test``."""
+    call = _unwrap_call(attr_text)
+    if call is None or call[0] != "cfg":
+        return False
+    return _cfg_expr_is_test_only(call[1])
 
 
 def is_test_only_rust_source(filename: str) -> bool:
@@ -247,22 +344,17 @@ def _consume_outer_attr(
     return n, line_no, source[start_content:n]
 
 
-def cfg_test_line_ranges(source: str) -> frozenset[int]:
-    """Return 1-based line numbers belonging to inline ``#[cfg(test)]`` items.
-
-    Identifies outer ``#[cfg(test)]`` attributes (ignoring occurrences inside
-    strings, raw strings, char literals, line comments, and nested block
-    comments, as well as inner ``#![...]`` attributes or ``cfg(not(test))``)
-    and captures every line spanned by the attribute, any trailing outer
-    attributes on the same item, and the attached item (terminated at
-    top-level ``;`` or balanced ``{ ... }``).
-    """
+def _scan_cfg_test_items(
+    source: str,
+) -> tuple[frozenset[int], tuple[str, ...]]:
+    """Scan ``source`` for test-only ``#[cfg(...)]`` lines and external mods."""
     if "cfg" not in source or "test" not in source:
-        return frozenset()
+        return frozenset(), ()
     n = len(source)
     i = 0
     line_no = 1
     excluded: set[int] = set()
+    external_mods: list[str] = []
 
     while i < n:
         skipped = _skip_non_code(source, i, line_no)
@@ -275,17 +367,20 @@ def cfg_test_line_ranges(source: str) -> frozenset[int]:
                 source, i, line_no
             )
             i, line_no = next_i, next_line
-            if _CFG_TEST_RE.match(attr_text.strip()) is None:
+            if not _is_cfg_test_only_attr(attr_text):
                 continue
             # Scan past trailing outer attrs/comments, then the attached item.
             paren_depth = 0
             bracket_depth = 0
             brace_depth = 0
             saw_brace = False
+            decl_chars: list[str] = []
             while i < n:
                 skipped = _skip_non_code(source, i, line_no)
                 if skipped is not None:
                     i, line_no = skipped
+                    if brace_depth == 0:
+                        decl_chars.append(" ")
                     continue
                 if (
                     brace_depth == 0
@@ -296,6 +391,8 @@ def cfg_test_line_ranges(source: str) -> frozenset[int]:
                     i, line_no, _ = _consume_outer_attr(source, i, line_no)
                     continue
                 ch = source[i]
+                if not saw_brace:
+                    decl_chars.append(ch)
                 if ch == "\n":
                     line_no += 1
                     i += 1
@@ -325,6 +422,11 @@ def cfg_test_line_ranges(source: str) -> frozenset[int]:
                     and bracket_depth == 0
                 ):
                     excluded.update(range(attr_start_line, line_no + 1))
+                    if not saw_brace:
+                        decl = " ".join("".join(decl_chars).split())
+                        mod_match = _EXT_MOD_RE.match(decl)
+                        if mod_match is not None:
+                            external_mods.append(mod_match.group(1))
                     i += 1
                     break
                 i += 1
@@ -334,7 +436,72 @@ def cfg_test_line_ranges(source: str) -> frozenset[int]:
         if source[i] == "\n":
             line_no += 1
         i += 1
-    return frozenset(excluded)
+    return frozenset(excluded), tuple(external_mods)
+
+
+def cfg_test_line_ranges(source: str) -> frozenset[int]:
+    """Return 1-based line numbers belonging to inline ``#[cfg(test)]`` items.
+
+    Identifies outer test-only ``#[cfg(...)]`` attributes — including
+    ``cfg(test)``, ``cfg(all(test, ...))``, and ``cfg(any(test))`` — while
+    ignoring occurrences inside strings, raw strings, char literals, line
+    comments, nested block comments, ``#[cfg_attr(test, ...)]``, inner
+    ``#![...]`` attributes, and ``cfg(not(test))`` / ``cfg(any(test, foo))``.
+    Captures every line spanned by the attribute, any trailing outer
+    attributes on the same item, and the attached item (terminated at
+    top-level ``;`` or balanced ``{ ... }``).
+    """
+    return _scan_cfg_test_items(source)[0]
+
+
+def cfg_test_external_modules(
+    source: str, src_path: pathlib.Path
+) -> tuple[frozenset[pathlib.Path], frozenset[pathlib.Path]]:
+    """Resolve paths declared via external ``#[cfg(test)] mod <name>;``."""
+    _, ext_names = _scan_cfg_test_items(source)
+    if not ext_names:
+        return frozenset(), frozenset()
+    ext_files: set[pathlib.Path] = set()
+    ext_dirs: set[pathlib.Path] = set()
+    roots = [src_path.parent]
+    if src_path.name not in ("lib.rs", "main.rs", "mod.rs"):
+        roots.append(src_path.parent / src_path.stem)
+    for mod_name in ext_names:
+        for base in roots:
+            ext_files.add((base / f"{mod_name}.rs").resolve())
+            sub_dir = (base / mod_name).resolve()
+            ext_files.add((sub_dir / "mod.rs").resolve())
+            ext_dirs.add(sub_dir)
+    return frozenset(ext_files), frozenset(ext_dirs)
+
+
+def _collect_external_test_targets(
+    repo_root: pathlib.Path,
+) -> tuple[frozenset[pathlib.Path], frozenset[pathlib.Path]]:
+    """Collect resolved paths declared via ``#[cfg(test)] mod <name>;``."""
+    crates_dir = repo_root / "crates"
+    if not crates_dir.is_dir():
+        return frozenset(), frozenset()
+    ext_files: set[pathlib.Path] = set()
+    ext_dirs: set[pathlib.Path] = set()
+    for rs_path in crates_dir.glob("*/src/**/*.rs"):
+        if is_test_only_rust_source(rs_path.relative_to(crates_dir).as_posix()):
+            continue
+        text = rs_path.read_text(encoding="utf-8")
+        files, dirs = cfg_test_external_modules(text, rs_path)
+        ext_files.update(files)
+        ext_dirs.update(dirs)
+    return frozenset(ext_files), frozenset(ext_dirs)
+
+
+def _infer_repo_root(filename: str) -> pathlib.Path | None:
+    """Infer an on-disk repository root above ``/crates/`` if available."""
+    norm = filename.replace("\\", "/")
+    idx = norm.find("/crates/")
+    if idx <= 0:
+        return None
+    candidate = pathlib.Path(norm[:idx])
+    return candidate if (candidate / "crates").is_dir() else None
 
 
 def read_lcov(
@@ -345,6 +512,10 @@ def read_lcov(
     repo_root: pathlib.Path | None = None,
     exclude_crates: frozenset[str] = frozenset(),
     _cfg_test_cache: dict[pathlib.Path, frozenset[int]] | None = None,
+    _external_test_cache: dict[
+        pathlib.Path, tuple[frozenset[pathlib.Path], frozenset[pathlib.Path]]
+    ]
+    | None = None,
 ) -> None:
     """Add the ``DA`` records of one LCOV file to ``lines``.
 
@@ -353,7 +524,8 @@ def read_lcov(
         lines: Mapping of source file to line number to hit count, updated in
             place with the maximum hit count seen for each line.
         exclude_tests: When ``True`` (default), skip test-only Rust source
-            records matched by :func:`is_test_only_rust_source` and inline
+            records matched by :func:`is_test_only_rust_source`, external
+            ``#[cfg(test)] mod <name>;`` modules resolved on disk, and inline
             ``#[cfg(test)]`` items matched by :func:`cfg_test_line_ranges`.
         repo_root: Optional repository root used both to normalize checkout
             paths before ``/crates/`` and to locate ``.rs`` files on disk for
@@ -362,8 +534,11 @@ def read_lcov(
             (e.g. ``{"spyres-py"}``).
         _cfg_test_cache: Optional internal cache of stripped line sets keyed by
             resolved source path.
+        _external_test_cache: Optional internal cache of resolved external
+            ``#[cfg(test)] mod <name>;`` file/directory targets keyed by root.
     """
     cache = {} if _cfg_test_cache is None else _cfg_test_cache
+    ext_cache = {} if _external_test_cache is None else _external_test_cache
     current: dict[int, int] | None = None
     current_excluded: frozenset[int] = frozenset()
     for raw in path.read_text(encoding="utf-8").splitlines():
@@ -382,18 +557,43 @@ def read_lcov(
                 current = None
                 current_excluded = frozenset()
                 continue
+            src_path = _resolve_source_path(raw_sf, repo_root)
+            if (
+                exclude_tests
+                and src_path is not None
+                and raw_sf.endswith(".rs")
+            ):
+                scan_root = (
+                    repo_root
+                    if repo_root is not None
+                    else _infer_repo_root(src_path.as_posix())
+                )
+                if scan_root is not None:
+                    root_key = scan_root.resolve()
+                    if root_key not in ext_cache:
+                        ext_cache[root_key] = _collect_external_test_targets(
+                            scan_root
+                        )
+                    ext_files, ext_dirs = ext_cache[root_key]
+                    resolved_src = src_path.resolve()
+                    if resolved_src in ext_files or any(
+                        resolved_src.is_relative_to(d) for d in ext_dirs
+                    ):
+                        current = None
+                        current_excluded = frozenset()
+                        continue
             sf = _normalize_filename(raw_sf, repo_root)
             current = lines.setdefault(sf, {})
-            if exclude_tests and raw_sf.endswith(".rs"):
-                src_path = _resolve_source_path(raw_sf, repo_root)
-                if src_path is not None:
-                    if src_path not in cache:
-                        cache[src_path] = cfg_test_line_ranges(
-                            src_path.read_text(encoding="utf-8")
-                        )
-                    current_excluded = cache[src_path]
-                else:
-                    current_excluded = frozenset()
+            if (
+                exclude_tests
+                and src_path is not None
+                and raw_sf.endswith(".rs")
+            ):
+                if src_path not in cache:
+                    cache[src_path] = cfg_test_line_ranges(
+                        src_path.read_text(encoding="utf-8")
+                    )
+                current_excluded = cache[src_path]
             else:
                 current_excluded = frozenset()
         elif raw.startswith("DA:") and current is not None:
@@ -484,6 +684,9 @@ def main(argv: list[str] | None = None) -> int:
     ns = parser.parse_args(argv)
     lines: dict[str, dict[int, int]] = {}
     cache: dict[pathlib.Path, frozenset[int]] = {}
+    ext_cache: dict[
+        pathlib.Path, tuple[frozenset[pathlib.Path], frozenset[pathlib.Path]]
+    ] = {}
     exclude_crates = frozenset(ns.exclude_crate)
     for path in ns.lcov:
         read_lcov(
@@ -493,6 +696,7 @@ def main(argv: list[str] | None = None) -> int:
             repo_root=ns.repo_root,
             exclude_crates=exclude_crates,
             _cfg_test_cache=cache,
+            _external_test_cache=ext_cache,
         )
     lines = {k: v for k, v in lines.items() if v}
     if not lines:
