@@ -367,3 +367,30 @@ routines = [
   "star/public/star_lib.f90::write_star_job",
   "star/public/star_lib.f90::write_star_job_id",
 ]
+
+[[tests]]
+path = "crates/spyres-star/tests/core/star_module_hex.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 star/test 386 terminal summary and 240 history.data IEEE-754 hex outputs, #1887; Refs #140)"
+
+[[tests.oracles]]
+reference = "mesa_module_hex:star/exact_tested_values.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/module_hex.toml"
+precision = "exact"
+routines = [
+  "star/private/report.f90::do_report",
+  "star/private/history_specs.f90::do1_history_spec",
+  "star/private/history.f90::do_get_data_for_history_columns",
+]
+
+[[tests.oracles]]
+reference = "mesa_module_hex:star/history_exact_hex.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/module_hex.toml"
+precision = "exact"
+routines = [
+  "star/private/report.f90::do_report",
+  "star/private/history_specs.f90::do1_history_spec",
+  "star/private/history.f90::do_get_data_for_history_columns",
+]
