@@ -652,22 +652,10 @@ pub(crate) fn eval_nuclide_prop(
             at(&model.aux.typical_charge, "typical_charge")?
         }
         NuclideProfileProp::Edv => at(&model.aux.edv, "edv")?,
-        NuclideProfileProp::ExtraDiffusionFactor => {
-            // `s% extra_diffusion_factor(ii, k)` (`profile_getval.f90:344-
-            // 347`) is filled by the `other_diffusion_factor` hook inside
-            // the element-diffusion solve (`diffusion_support.f90:119`);
-            // SPYRES does not keep it on the model.
-            if slot.is_none() {
-                0.0
-            } else {
-                return Err(crate::io::profile::eval::not_ported(
-                    "extra_diffusion_factor",
-                    "s% extra_diffusion_factor(ii,k) \
-                     (star/private/diffusion_support.f90:119)",
-                    "P8_star_physics_mesh",
-                ));
-            }
-        }
+        NuclideProfileProp::ExtraDiffusionFactor => at(
+            &model.aux.extra_diffusion_factor,
+            "extra_diffusion_factor",
+        )?,
         NuclideProfileProp::VRad => at(&model.aux.v_rad, "v_rad")?,
         NuclideProfileProp::LogGRad => {
             if slot.is_some() {

@@ -224,10 +224,9 @@ fn test_147_positional_xa_limits_and_accretion() {
     assert!((xa_acc[ihe4] - 1.0).abs() < 1.0e-15);
 }
 
-/// Verifies `NUM_XA_LIMITS = 9` bounds (`> 9` and `0`) and explicit slice
-/// subscript rejection across `xa_*` abundance-limit arrays.
+/// Verifies `NUM_XA_LIMITS = 9` bounds (`> 9` and `0`) on `xa_*` arrays.
 #[test]
-fn test_147_xa_bounds_and_slice_rejection() {
+fn test_147_xa_out_of_bounds_subscripts_fail() {
     let tmp = TempCaseGuard::new("xa_bounds");
     for (idx, body) in [
         "&controls\n  xa_central_lower_limit(10) = 0.1d0\n/\n",
@@ -235,9 +234,6 @@ fn test_147_xa_bounds_and_slice_rejection() {
         "&controls\n  xa_surface_lower_limit(10) = 0.1d0\n/\n",
         "&controls\n  xa_average_upper_limit(10) = 0.8d0\n/\n",
         "&controls\n  xa_central_lower_limit(0) = 0.1d0\n/\n",
-        "&controls\n  xa_surface_lower_limit(1:2) = 0.15d0\n/\n",
-        "&controls\n  xa_average_upper_limit(:2) = 0.8d0\n/\n",
-        "&controls\n  xa_central_lower_limit(:) = 0.1d0\n/\n",
     ]
     .into_iter()
     .enumerate()
@@ -245,9 +241,41 @@ fn test_147_xa_bounds_and_slice_rejection() {
         let bad_p = tmp.root.join(format!("inlist_xa_bad_{idx}"));
         fs::write(&bad_p, body).expect("write bad xa");
         let err = InlistBundle::from_file(&bad_p)
-            .expect_err("invalid xa subscript or slice must fail loudly");
+            .expect_err("out-of-bounds xa subscript must fail loudly");
         assert!(matches!(err, StarError::InvalidInput(_)));
     }
+}
+
+/// Verifies `xa_*` array slices follow gfortran semantics (setting only the
+/// leading element when given a single RHS item and leaving trailing slots at
+/// defaults).
+#[test]
+fn test_147_xa_slice_sets_leading_element_only() {
+    let tmp = TempCaseGuard::new("xa_slice_ok");
+    let p = tmp.root.join("inlist_xa_slice");
+    fs::write(
+        &p,
+        "&controls\n\
+           xa_central_lower_limit(:) = 0.1d0\n\
+           xa_surface_lower_limit(2:4) = 0.15d0\n\
+           xa_average_upper_limit(:2) = 0.8d0\n\
+         /\n",
+    )
+    .expect("write slice xa");
+    let b = InlistBundle::from_file(&p).expect("valid xa slice");
+    assert_eq!(b.controls.xa_central_lower_limit.len(), 1);
+    assert!((b.controls.xa_central_lower_limit[0] - 0.1).abs() < 1.0e-12);
+    assert_eq!(b.controls.ts_stop.xa_surface_lower_limit.len(), 2);
+    assert!(
+        (b.controls.ts_stop.xa_surface_lower_limit[0] - 0.0).abs() < 1.0e-12
+    );
+    assert!(
+        (b.controls.ts_stop.xa_surface_lower_limit[1] - 0.15).abs() < 1.0e-12
+    );
+    assert_eq!(b.controls.ts_stop.xa_average_upper_limit.len(), 1);
+    assert!(
+        (b.controls.ts_stop.xa_average_upper_limit[0] - 0.8).abs() < 1.0e-12
+    );
 }
 
 /// Verifies `predictive_*` and `diffusion_isolve_solver` `trim_end` semantics
@@ -323,30 +351,112 @@ fn test_147_trim_end_and_num_accretion_species_bound() {
 }
 
 /// Verifies that slice subscripts on `x_*_ctrl`, `&eos`/`&kap` arrays, and
-/// `diffusion_class_*` remain explicitly rejected (no slice broadcasting).
+/// `diffusion_class_*` assign leading elements only (`#562`) without filling.
 #[test]
-fn test_147_slice_subscripts_rejected_on_user_micro_and_diffusion_arrays() {
-    let tmp = TempCaseGuard::new("reject_slices");
+fn test_147_slices_on_user_micro_and_diffusion_arrays_set_leading_only() {
+    let tmp = TempCaseGuard::new("slice_leading");
+    let p = tmp.root.join("inlist_slice_leading");
+    fs::write(
+        &p,
+        "&controls\n\
+           x_ctrl(2:3) = 7.5d0\n\
+           x_integer_ctrl(:2) = 9\n\
+           x_logical_ctrl(1:2) = .true.\n\
+           x_character_ctrl(1:) = 'a'\n\
+           diffusion_class_A_max(2:4) = 2.5d0\n\
+         /\n\
+         &eos\n\
+           eos_ctrl(2:4) = 3.25d0\n\
+         /\n\
+         &kap\n\
+           kap_ctrl(1:3) = 0.5d0\n\
+         /\n",
+    )
+    .expect("write slice inlist");
+    let b = InlistBundle::from_file(&p).expect("slice leading must load");
+    assert!((b.controls.x_ctrl[1] - 7.5).abs() < 1.0e-12);
+    assert!((b.controls.x_ctrl[2] - 0.0).abs() < 1.0e-12);
+    assert_eq!(b.controls.x_integer_ctrl[0], 9);
+    assert_eq!(b.controls.x_integer_ctrl[1], 0);
+    assert!(b.controls.x_logical_ctrl[0]);
+    assert!(!b.controls.x_logical_ctrl[1]);
+    assert_eq!(b.controls.x_character_ctrl[0], "a");
+    assert_eq!(b.controls.x_character_ctrl[1], "");
+    assert_eq!(b.controls.diffusion.diffusion_class_a_max.len(), 5);
+    assert!((b.controls.diffusion.diffusion_class_a_max[0] - 2.0).abs() < 1.0e-12);
+    assert!((b.controls.diffusion.diffusion_class_a_max[1] - 2.5).abs() < 1.0e-12);
+    assert!((b.controls.diffusion.diffusion_class_a_max[2] - 4.0).abs() < 1.0e-12);
+    assert!((b.eos_config.eos_ctrl[1] - 3.25).abs() < 1.0e-12);
+    assert!((b.eos_config.eos_ctrl[2] - 0.0).abs() < 1.0e-12);
+    assert!((b.kap_config.kap_ctrl[0] - 0.5).abs() < 1.0e-12);
+    assert!((b.kap_config.kap_ctrl[1] - 0.0).abs() < 1.0e-12);
+}
 
-    for (idx, body) in [
-        "&controls\n  x_ctrl(2:3) = 7.5d0\n/\n",
-        "&controls\n  x_ctrl(:) = 1.0d0\n/\n",
-        "&controls\n  x_integer_ctrl(:2) = 9\n/\n",
-        "&controls\n  x_logical_ctrl(1:2) = .true.\n/\n",
-        "&controls\n  x_character_ctrl(1:) = 'a'\n/\n",
-        "&controls\n  diffusion_class_A_max(1:2) = 2.5d0\n/\n",
-        "&eos\n  eos_ctrl(2:4) = 3.25d0\n/\n",
-        "&kap\n  kap_ctrl(1:3) = 0.5d0\n/\n",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let p = tmp.root.join(format!("inlist_slice_{idx}"));
-        fs::write(&p, body).expect("write slice inlist");
-        let err = InlistBundle::from_file(&p)
-            .expect_err("slice subscript must error explicitly");
-        assert!(matches!(err, StarError::InvalidInput(_)));
-    }
+#[test]
+fn test_147_inverted_slice_returns_invalid_input() {
+    let tmp = TempCaseGuard::new("slice_err_inv");
+    let p = tmp.root.join("inlist_slice_err_inv");
+    fs::write(&p, "&controls\n  x_ctrl(4:2) = 1.0d0\n/\n")
+        .expect("write inverted slice");
+    let err = InlistBundle::from_file(&p)
+        .expect_err("inverted slice must fail loudly");
+    assert!(matches!(err, StarError::InvalidInput(_)));
+}
+
+#[test]
+fn test_147_zero_stride_slice_returns_invalid_input() {
+    let tmp = TempCaseGuard::new("slice_err_stride");
+    let p = tmp.root.join("inlist_slice_err_stride");
+    fs::write(&p, "&controls\n  x_ctrl(1:3:0) = 1.0d0\n/\n")
+        .expect("write zero stride slice");
+    let err = InlistBundle::from_file(&p)
+        .expect_err("zero stride slice must fail loudly");
+    assert!(matches!(err, StarError::InvalidInput(_)));
+}
+
+#[test]
+fn test_147_overflow_slice_values_returns_invalid_input() {
+    let tmp = TempCaseGuard::new("slice_err_overflow");
+    let p = tmp.root.join("inlist_slice_err_overflow");
+    fs::write(&p, "&controls\n  x_ctrl(2:3) = 1.0d0, 2.0d0, 3.0d0\n/\n")
+        .expect("write overflow slice");
+    let err = InlistBundle::from_file(&p)
+        .expect_err("overflow slice values must fail loudly");
+    assert!(matches!(err, StarError::InvalidInput(_)));
+}
+
+#[test]
+fn test_147_overshoot_whole_slice_sets_slot_one_only_leaving_slot_two_default() {
+    let tmp = TempCaseGuard::new("starspots_ov");
+    let p = tmp.root.join("inlist_ov_whole");
+    fs::write(
+        &p,
+        "&controls\n\
+           overshoot_scheme(:) = 'exponential'\n\
+           overshoot_zone_type(:) = 'any'\n\
+           overshoot_f(:) = 0.014d0\n\
+         /\n",
+    )
+    .expect("write starspots overshoot");
+    let b = InlistBundle::from_file(&p).expect("whole slice overshoot");
+    assert_eq!(b.controls.mix_wind.overshoot_sets[0].scheme, "exponential");
+    assert_eq!(b.controls.mix_wind.overshoot_sets[1].scheme, "");
+    assert_eq!(b.controls.mix_wind.overshoot_sets[0].zone_type, "any");
+    assert_eq!(b.controls.mix_wind.overshoot_sets[1].zone_type, "");
+    assert!((b.controls.mix_wind.overshoot_sets[0].f - 0.014).abs() < 1.0e-12);
+    assert!((b.controls.mix_wind.overshoot_sets[1].f - 0.0).abs() < 1.0e-12);
+}
+
+#[test]
+fn test_147_overshoot_partial_range_assigns_explicit_elements_only() {
+    let tmp = TempCaseGuard::new("ov_partial");
+    let p = tmp.root.join("inlist_ov_partial");
+    fs::write(&p, "&controls\n  overshoot_f(2:4) = 0.01d0, 0.02d0\n/\n")
+        .expect("write ok overshoot");
+    let b = InlistBundle::from_file(&p).expect("partial range ok");
+    assert!((b.controls.mix_wind.overshoot_sets[1].f - 0.01).abs() < 1.0e-12);
+    assert!((b.controls.mix_wind.overshoot_sets[2].f - 0.02).abs() < 1.0e-12);
+    assert!((b.controls.mix_wind.overshoot_sets[3].f - 0.0).abs() < 1.0e-12);
 }
 
 /// `change_net` and `change_initial_net` are separate `&star_job` flags

@@ -1,0 +1,27 @@
+CASE whole_slice 0 a=5,-99,-99,-99,-99
+CASE unsubscripted_scalar 0 a=99,-99,-99,-99,-99
+CASE real_slice_single 0 x=-99,5,-99,-99,-99
+CASE range_partial 0 b=-99,1,2,-99,-99
+CASE row2_open_col_single 0 c=-99,7,-99,-99,-99,-99
+CASE row2_open_col_pair 0 c=-99,7,-99,8,-99,-99
+CASE col_major_2d_slice 0 c=11,12,13,-99,-99,-99
+CASE point_multi 5010 a=-99,-99,1,-99,-99
+CASE range_open_upper 0 a=-99,-99,1,2,-99
+CASE repeat_and_null 0 d=4,4,4,-99,8,-99
+CASE empty_rhs 0
+CASE leading_null 0 a=-99,2,-99,-99,-99
+CASE repeated_null 0 a=-99,-99,9,-99,-99
+CASE strided_pos 0 a=-99,10,-99,20,-99
+CASE strided_neg 0 a=-99,-99,-99,20,10
+CASE slice_overflow_err 5010 a=-99,1,2,-99,-99
+CASE zero_based_slice 0 z0=9,-99,-99,-99
+CASE end_terminator_zero_based 0 z0=9,8,-99,-99
+CASE bare_amp_err 5010 a=1,2,3,-99,-99
+CASE space_sep_slash 0 a=1,2,3,-99,-99
+CASE inverted_slice_err 5010
+CASE inverted_slice_empty_err 5010
+CASE implicit_start_pair 0 a=7,8,-99,-99,-99
+CASE quoted_amp_literal 0 s='foo &'
+CASE logical_slice_single 0 l=T,F,F,F
+CASE logical_repeat_slice 0 l=F,T,T,F
+CASE multiline_comments 0 a=10,20,-99,-99,-99 s='a!b'

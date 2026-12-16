@@ -386,6 +386,12 @@ pub struct StepHistoryScalars {
     /// as a history row does.
     #[serde(skip, default = "default_history_data_model_number")]
     pub history_data_model_number: i64,
+    /// Latest history row stored for `pgstar` (`s% pg% pgstar_hist% vals`,
+    /// `star/private/pgstar_full.f90:1586-1610`,
+    /// `star/private/history.f90:3283-3291`). Empty until `update_pgstar_data`
+    /// captures a row (not stored in `.photo`).
+    #[serde(skip)]
+    pub pgstar_hist_vals: Vec<f64>,
     /// Where `extra_terminal_output_file` is resolved, set by the run driver
     /// that writes `LOGS` (upstream opens it relative to the working
     /// directory of the run, `star/private/do_one_utils.f90:120-122`). `None`
@@ -615,6 +621,7 @@ impl Default for StepHistoryScalars {
             recent_log_header: default_recent_log_header(),
             just_wrote_terminal_header: false,
             history_data_model_number: default_history_data_model_number(),
+            pgstar_hist_vals: Vec::new(),
             terminal_output: None,
             dt_why_str_binary: None,
             history_interval_override: None,

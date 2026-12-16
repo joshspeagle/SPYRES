@@ -235,45 +235,46 @@ fn parse_f64_val(val: &ControlValue, ctx: &str) -> Result<f64, StarError> {
     }
 }
 
+fn apply_indexed_slots<T: Clone>(
+    ctrl: &SectionControls,
+    key: &str,
+    dst: &mut Vec<T>,
+    default_fill: T,
+    extract: impl Fn(&ControlValue, &str) -> Result<T, StarError>,
+) -> Result<(), StarError> {
+    let low = key.to_ascii_lowercase();
+    for (sub_opt, val) in ctrl.ordered_assignments(&low) {
+        let (idx, ctx) = match sub_opt {
+            None => (1_usize, format!("'&controls::{low}'")),
+            Some(sub) => {
+                let parsed = sub.trim().parse::<usize>().map_err(|_| {
+                    StarError::InvalidInput(format!(
+                        "invalid subscript '({sub})' for '&controls::{low}'"
+                    ))
+                })?;
+                (parsed, format!("'&controls::{low}({parsed})'"))
+            }
+        };
+        if idx == 0 || idx > MAX_NUM_DIFFUSION_CLASSES {
+            return Err(StarError::InvalidInput(format!(
+                "subscript '({idx})' out of range 1..={MAX_NUM_DIFFUSION_CLASSES} for '&controls::{low}'"
+            )));
+        }
+        if idx > dst.len() {
+            dst.resize(idx, default_fill.clone());
+        }
+        dst[idx - 1] = extract(val, &ctx)?;
+    }
+    Ok(())
+}
+
 fn apply_indexed_f64_slots(
     ctrl: &SectionControls,
     key: &str,
     dst: &mut Vec<f64>,
     default_fill: f64,
 ) -> Result<(), StarError> {
-    let low = key.to_ascii_lowercase();
-    if let Some(val) = ctrl.scalars.get(&low) {
-        let f = parse_f64_val(val, &format!("'&controls::{low}'"))?;
-        dst.resize(MAX_NUM_DIFFUSION_CLASSES, default_fill);
-        dst.fill(f);
-    }
-    if let Some(list) = ctrl.indexed.get(&low) {
-        for (sub, val) in list {
-            let trimmed = sub.trim();
-            if trimmed == ":" {
-                let f = parse_f64_val(val, &format!("'&controls::{low}(:)'"))?;
-                dst.resize(MAX_NUM_DIFFUSION_CLASSES, default_fill);
-                dst.fill(f);
-                continue;
-            }
-            let idx = trimmed.parse::<usize>().map_err(|_| {
-                StarError::InvalidInput(format!(
-                    "invalid subscript '({sub})' for '&controls::{low}'"
-                ))
-            })?;
-            if idx == 0 || idx > MAX_NUM_DIFFUSION_CLASSES {
-                return Err(StarError::InvalidInput(format!(
-                    "subscript '({idx})' out of range 1..={MAX_NUM_DIFFUSION_CLASSES} for '&controls::{low}'"
-                )));
-            }
-            if idx > dst.len() {
-                dst.resize(idx, default_fill);
-            }
-            dst[idx - 1] =
-                parse_f64_val(val, &format!("'&controls::{low}({idx})'"))?;
-        }
-    }
-    Ok(())
+    apply_indexed_slots(ctrl, key, dst, default_fill, parse_f64_val)
 }
 
 fn apply_indexed_str_slots(
@@ -281,53 +282,12 @@ fn apply_indexed_str_slots(
     key: &str,
     dst: &mut Vec<String>,
 ) -> Result<(), StarError> {
-    let low = key.to_ascii_lowercase();
-    if let Some(val) = ctrl.scalars.get(&low) {
-        match val {
-            ControlValue::String(s) => {
-                dst.resize(MAX_NUM_DIFFUSION_CLASSES, String::new());
-                dst.fill(s.clone());
-            }
-            other => {
-                return Err(StarError::InvalidInput(format!(
-                    "expected string for '&controls::{low}', found {other:?}"
-                )));
-            }
-        }
-    }
-    if let Some(list) = ctrl.indexed.get(&low) {
-        for (sub, val) in list {
-            let trimmed = sub.trim();
-            let s = match val {
-                ControlValue::String(s) => s.clone(),
-                other => {
-                    return Err(StarError::InvalidInput(format!(
-                        "expected string for '&controls::{low}({sub})', found {other:?}"
-                    )));
-                }
-            };
-            if trimmed == ":" {
-                dst.resize(MAX_NUM_DIFFUSION_CLASSES, String::new());
-                dst.fill(s);
-                continue;
-            }
-            let idx = trimmed.parse::<usize>().map_err(|_| {
-                StarError::InvalidInput(format!(
-                    "invalid subscript '({sub})' for '&controls::{low}'"
-                ))
-            })?;
-            if idx == 0 || idx > MAX_NUM_DIFFUSION_CLASSES {
-                return Err(StarError::InvalidInput(format!(
-                    "subscript '({idx})' out of range 1..={MAX_NUM_DIFFUSION_CLASSES} for '&controls::{low}'"
-                )));
-            }
-            if idx > dst.len() {
-                dst.resize(idx, String::new());
-            }
-            dst[idx - 1] = s;
-        }
-    }
-    Ok(())
+    apply_indexed_slots(ctrl, key, dst, String::new(), |val, ctx| match val {
+        ControlValue::String(s) => Ok(s.clone()),
+        other => Err(StarError::InvalidInput(format!(
+            "expected string for {ctx}, found {other:?}"
+        ))),
+    })
 }
 
 /// Populates [`DiffusionControls`] from a parsed `&controls` namelist section.

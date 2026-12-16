@@ -107,32 +107,6 @@ impl FlailingTracker {
     }
 }
 
-/// Computes `(mean_abs_norm, max_abs_norm, arg_max_idx)` across slice `v`,
-/// propagating `NaN`/`Inf` immediately so non-finite entries are never masked.
-#[must_use]
-pub fn compute_vector_norms_with_argmax(
-    v: &[f64],
-) -> (f64, f64, Option<usize>) {
-    if v.is_empty() {
-        return (0.0, 0.0, None);
-    }
-    let mut sum_abs = 0.0_f64;
-    let mut max_abs = 0.0_f64;
-    let mut max_idx = Some(0_usize);
-    for (idx, &x) in v.iter().enumerate() {
-        if !x.is_finite() {
-            return (f64::NAN, f64::NAN, Some(idx));
-        }
-        let a = x.abs();
-        sum_abs += a;
-        if a > max_abs {
-            max_abs = a;
-            max_idx = Some(idx);
-        }
-    }
-    (sum_abs / (v.len() as f64), max_abs, max_idx)
-}
-
 /// Outputs of `sizequ` (`star/private/solver_support.f90:185-313`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SizequOut {

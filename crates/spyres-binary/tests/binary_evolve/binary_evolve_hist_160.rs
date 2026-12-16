@@ -96,6 +96,22 @@ fn test_sparse_and_out_of_bounds_inlist_names_and_separation_validation() {
 }
 
 #[test]
+fn test_binary_x_ctrl_whole_slice_sets_leading_element_only() {
+    let tmp = TempTestDir::new("x_ctrl_slice");
+    fs::write(
+        tmp.path().join("inlist"),
+        "&binary_controls\n  x_ctrl(:) = 4.5d0\n  x_integer_ctrl = 7\n/\n",
+    )
+    .expect("write inlist");
+    let ctrl = BinaryInlistControls::from_case_dir(tmp.path())
+        .expect("whole slice and unsubscripted x_ctrl must load");
+    assert_eq!(ctrl.x_ctrl[0].to_bits(), 4.5_f64.to_bits());
+    assert_eq!(ctrl.x_ctrl[1].to_bits(), 0.0_f64.to_bits());
+    assert_eq!(ctrl.x_integer_ctrl[0], 7);
+    assert_eq!(ctrl.x_integer_ctrl[1], 0);
+}
+
+#[test]
 fn test_binary_history_model0_tsync_zero_and_nonrotating_p_rot_div_p_orb() {
     let c1 = StarControls {
         initial_mass: 1.5,

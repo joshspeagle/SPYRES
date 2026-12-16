@@ -908,3 +908,66 @@ fn test_search_driver_formats_artifacts_and_scan_grid_and_simplex_restarts() {
     .expect_err("newuoa 1st-try failure must abort cleanly");
     assert!(err.to_string().contains("failed to find chi^2 on 1st try"));
 }
+
+#[test]
+fn test_astero_nl_whole_slice_sets_zero_based_slot_only() {
+    let tmp = TempDirGuard::new("astero_nl_slice_562");
+    tmp.write(
+        "inlist_astero_search_controls",
+        "&astero_search_controls\n\
+           nl(:) = 2\n\
+           nl(1) = 1\n\
+         /\n",
+    );
+    let ctrl = parse_astero_search_controls(&tmp.path)
+        .expect("0-based nl(:) must parse");
+    assert_eq!(ctrl.nl, [2, 1, 0, 0]);
+}
+
+#[test]
+fn test_astero_freq_target_column_slice_sets_leading_entry() {
+    let tmp = TempDirGuard::new("astero_freq_col_562");
+    tmp.write(
+        "inlist_astero_search_controls",
+        "&astero_search_controls\n\
+           nl(1) = 1\n\
+           freq_target(1,:) = 1500.0d0\n\
+           freq_sigma(1,:) = 1.0d0\n\
+         /\n",
+    );
+    let ctrl = parse_astero_search_controls(&tmp.path)
+        .expect("2D freq_target(1,:) must parse");
+    assert_eq!(ctrl.freq_target[1].len(), 1);
+    assert_eq!(ctrl.freq_target[1][0].to_bits(), 1500.0_f64.to_bits());
+}
+
+#[test]
+fn test_astero_l0_n_obs_whole_slice_sets_single_entry() {
+    let tmp = TempDirGuard::new("astero_l0_slice_562");
+    tmp.write(
+        "inlist_astero_search_controls",
+        "&astero_search_controls\n\
+           l0_n_obs(:) = -1\n\
+         /\n",
+    );
+    let ctrl = parse_astero_search_controls(&tmp.path)
+        .expect("l0_n_obs(:) must parse");
+    assert_eq!(ctrl.l0_n_obs, vec![-1.0]);
+}
+
+#[test]
+fn test_astero_2d_freq_target_multi_value_fills_sequential_columns() {
+    let tmp = TempDirGuard::new("astero_2d_multi");
+    tmp.write(
+        "inlist_astero_search_controls",
+        "&astero_search_controls\n\
+           nl(0) = 2\n\
+           freq_target(0,:) = 2100.0d0, 2235.0d0\n\
+           freq_sigma(0,:) = 0.5d0, 0.5d0\n\
+         /\n",
+    );
+    let ctrl = parse_astero_search_controls(&tmp.path)
+        .expect("2D open column section must load consecutive entries");
+    assert_eq!(ctrl.freq_target[0], vec![2100.0, 2235.0]);
+    assert_eq!(ctrl.freq_sigma[0], vec![0.5, 0.5]);
+}

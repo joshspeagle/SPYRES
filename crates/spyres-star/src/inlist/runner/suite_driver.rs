@@ -773,8 +773,12 @@ pub fn run_test_suite_photo_restart_with_extras(
     if multi_stars.as_ref().is_some_and(|j| {
         j.first_stage <= last_idx && last_idx < j.first_stage + j.num_stars
     }) {
-        return Err(StarError::InvalidInput(String::from(
-            "photo restart check is not supported for multi_stars stages",
+        return Err(StarError::InvalidInput(format!(
+            "single-photo restart (`run_test_suite_photo_restart_with_extras`) \
+             applies to single-star stages; multi_stars stage '{inlist}' \
+             restarts per star via `inlist_multi_stars_job::restart_names(i)` \
+             in `run_multi_stars_stage` (star/job/multi_stars_extras.inc:35-61; \
+             star/test_suite/do1_test_source:91)"
         )));
     }
 
@@ -1205,6 +1209,54 @@ mod tests {
         assert_eq!(
             fs::read(out_root.join("nets").join("00003_59.net")).unwrap(),
             b"cold_gen"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn photo_restart_rejects_multi_stars_stage_directing_to_restart_names() {
+        let root = scratch_dir("multi_stars_restart");
+        fs::write(
+            root.join("rn"),
+            "#!/usr/bin/env bash\ndo_one inlist final.mod\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("inlist_multi_stars_job"),
+            "&multi_stars_job\n\
+               num_stars = 2\n\
+               inlist_names(1) = 'inlist_1'\n\
+               inlist_names(2) = 'inlist_2'\n\
+             /\n",
+        )
+        .unwrap();
+        let photo = root.join("x010");
+        let stub_model = crate::load_zams_model(
+            crate::controls::StarControls {
+                zbase: 0.02,
+                ..crate::controls::StarControls::default()
+            },
+            crate::controls::StarJobControls::default(),
+        )
+        .expect("zams for stub photo");
+        fs::write(&photo, write_photo_bytes(&stub_model)).unwrap();
+        let mut extras = crate::inlist::runner::DefaultStarExtras;
+        let err = run_test_suite_photo_restart_with_extras(
+            &root,
+            &photo,
+            false,
+            None,
+            StarLogsOptions::default(),
+            InlistLoadOptions::default(),
+            None,
+            None,
+            &mut extras,
+        )
+        .expect_err("multi_stars single-photo restart must error");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("restart_names") && msg.contains("run_multi_stars_stage"),
+            "{msg}"
         );
         let _ = fs::remove_dir_all(&root);
     }

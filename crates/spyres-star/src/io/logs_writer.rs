@@ -490,6 +490,44 @@ impl StarLogsWriter {
         self.history_writer.is_some()
     }
 
+    /// Captures the current model's history row into
+    /// `model.aux.step_hist.pgstar_hist_vals` when `pgstar_flag` is enabled
+    /// (`update_pgstar_data`, `star/private/pgstar_full.f90:1572-1614`, `#1796`).
+    /// Reuses the row already evaluated by `history_writer` on this step if
+    /// present; otherwise evaluates the columns in memory without writing disk
+    /// logs (`do_get_data_for_history_columns`).
+    pub(crate) fn update_pgstar_history_row(
+        &self,
+        model: &mut StarModel,
+        extras: &dyn crate::inlist::runner::StarExtras,
+    ) -> Result<(), StarError> {
+        if let Some(hw) = &self.history_writer {
+            if !model.controls.output.need_to_set_history_names_etc {
+                if let Some(vals) = hw.last_row_for_model(model.model_number) {
+                    model.aux.step_hist.pgstar_hist_vals = vals.to_vec();
+                    model.aux.step_hist.history_data_model_number =
+                        model.model_number as i64;
+                    return Ok(());
+                }
+            }
+        }
+        let extra_cols = extras.extra_history_columns(model);
+        if self.hist_specs.is_empty() && extra_cols.is_empty() {
+            return Ok(());
+        }
+        let ctx = StepReportContext::compute_checked(model)?;
+        let vals = crate::io::history::writer::evaluate_history_row_for_pgstar(
+            model,
+            &self.hist_specs,
+            &ctx,
+            &extra_cols,
+        )?;
+        model.aux.step_hist.pgstar_hist_vals = vals;
+        model.aux.step_hist.history_data_model_number =
+            model.model_number as i64;
+        Ok(())
+    }
+
     /// Number of history rows written by this stage's writer (`0` when no
     /// rows were emitted, such as an `extras_start_step` early stop).
     #[must_use]

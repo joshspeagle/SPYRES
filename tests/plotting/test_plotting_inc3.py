@@ -1131,10 +1131,10 @@ def test_live_plotter_after_evolve_rerenders_after_late_row_flush(
     assert not plt.get_fignums()
 
 
-def test_parse_inlist_cmd_spec_honors_slice_reversals_and_false_default(
+def test_parse_inlist_cmd_spec_omitted_reversals_default_false(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Color_magnitude inlist parser matches MESA .false. default & slices."""
+    """Color_magnitude parser defaults omitted panel reversals to False."""
     inl_default = tmp_path / "cmd_default"
     inl_default.write_text(
         "&pgstar\n"
@@ -1150,7 +1150,13 @@ def test_parse_inlist_cmd_spec_honors_slice_reversals_and_false_default(
     assert spec_def.panels[0][4] is False
     assert spec_def.panels[0][5] is False
     assert spec_def.panels[1][4] is False
+    assert spec_def.panels[1][5] is False
 
+
+def test_parse_inlist_cmd_spec_open_slice_sets_leading_element_only(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Open slice ``(:)`` sets leading slot only under Fortran -std=f2008."""
     inl_slice = tmp_path / "cmd_slice"
     inl_slice.write_text(
         "&pgstar\n"
@@ -1166,6 +1172,29 @@ def test_parse_inlist_cmd_spec_honors_slice_reversals_and_false_default(
     )
     spec_sl = plotting.parse_inlist_cmd_spec(inl_slice, panel_index=1)
     assert spec_sl.panels[0][4] is False
-    assert spec_sl.panels[1][4] is True
+    assert spec_sl.panels[1][4] is False
     assert spec_sl.panels[0][5] is True
-    assert spec_sl.panels[1][5] is True
+    assert spec_sl.panels[1][5] is False
+
+
+def test_parse_inlist_cmd_spec_indexed_reversals_apply_per_panel(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Explicit panel subscript overrides apply only to the named panel."""
+    inl_indexed = tmp_path / "cmd_indexed"
+    inl_indexed.write_text(
+        "&pgstar\n"
+        "  Color_magnitude1_xaxis1_name = 'abs_mag_B'\n"
+        "  Color_magnitude1_num_panels = 2\n"
+        "  Color_magnitude1_yaxis1_name(1) = 'abs_mag_V'\n"
+        "  Color_magnitude1_yaxis1_name(2) = 'abs_mag_I'\n"
+        "  Color_magnitude1_yaxis_reversed(2) = .true.\n"
+        "  Color_magnitude1_other_yaxis_reversed(2) = .true.\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    spec_idx = plotting.parse_inlist_cmd_spec(inl_indexed, panel_index=1)
+    assert spec_idx.panels[0][4] is False
+    assert spec_idx.panels[1][4] is True
+    assert spec_idx.panels[0][5] is False
+    assert spec_idx.panels[1][5] is True

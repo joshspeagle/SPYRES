@@ -182,9 +182,9 @@ Standalone Fortran 2008 reference generators compiled against upstream MESA
   quadratics), direct-call `BIGDEN` cases, and per-run `gcov` counts
   (`make -C benchmarks/fortran_mesa/newuoa MESA_DIR=/path/to/mesa BUILD=/scratch/dir runs coverage`).
 
-## Role Index of All 138 Subdirectories
+## Role Index of All 139 Subdirectories
 
-All 138 tracked subdirectories under `benchmarks/fortran_mesa/` stay at their
+All 139 tracked subdirectories under `benchmarks/fortran_mesa/` stay at their
 current paths so CI, `crates/*/tests/`, `tests/`, `scripts/data/`, and
 `spyres trace bisect` keep working without broken path references. Note that
 Python **comparator** modules belong under `src/spyres/testing/` while
@@ -219,7 +219,7 @@ modules go into `build/` (ignored by `.gitignore`, or a scratch `BUILD_DIR`).
   `extra_terminal_output_file` (`mesa_26_4_1_jdot_ls_check_log1.txt`) for
   `binary/jdot_ls_check`.
 
-### 2. Standalone Microphysics, Math, Interpolation, & Solver Hex Oracles (`73` directories)
+### 2. Standalone Microphysics, Math, Interpolation, & Solver Hex Oracles (`74` directories)
 
 Compiled against upstream MESA `r26.4.1` libraries (or recording upstream table
 checksums, compiler formatting, and static relocation audits) to emit
@@ -244,7 +244,7 @@ deterministic IEEE-754 hex oracles:
     integer overloads by `autodiff_support_int/` and
     `scripts/autodiff/minmax_operand_order.py`; no external repo references,
     kept as reference audit tables).
-- `math`, `num`, `mtx`, `utils`, `hdf5io`, & numeric library inventory (`20`):
+- `math`, `num`, `mtx`, `utils`, `hdf5io`, & numeric library inventory (`21`):
   - `math_hex_vectors/` (`#165`): IEEE-754 bit-exact math reference vectors.
   - `math_powi_oracles/` (`#165`, `#1377`): Extended `pow_i_` reference oracles.
   - `math_r2_oracles/` (`#1555`): Wide Round-2 `libmath.a` bit-exact oracle
@@ -280,6 +280,9 @@ deterministic IEEE-754 hex oracles:
     fixtures (`cases.tsv`).
   - `fortran_format_oracle/`: gfortran edit-descriptor oracle for history
     writers (`dt_intrinsic_error.f90`).
+  - `namelist_sections_probe/`: gfortran list-directed namelist reader probe
+    for array sections, strides, repeats, null items, `&end`, and syntax
+    diagnostics (`#562`).
 - `interp_1d` & `interp_2d` (`5`):
   - `interp_1d_r2_oracles/` (`#1588`): Round-2-A `libinterp_1d.a` oracles
     across all 111 routines.

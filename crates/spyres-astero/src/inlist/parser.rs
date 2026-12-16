@@ -65,11 +65,17 @@ fn expect_str(sec: &str, a: &NamelistAssignment) -> Result<String, StarError> {
 
 const MAX_INCLUDE_LEVEL: usize = 10;
 
+#[derive(Default)]
+struct AsteroParsedSections {
+    assigns: HashMap<String, Vec<NamelistAssignment>>,
+    null_keys: HashMap<String, BTreeSet<String>>,
+}
+
 fn resolve_extra_astero_includes(
     case_dir: &Path,
     blocks: &[NamelistBlock],
     level: usize,
-    out_assigns: &mut HashMap<String, Vec<NamelistAssignment>>,
+    out: &mut AsteroParsedSections,
     pgstar_active: bool,
 ) -> Result<(), StarError> {
     #[derive(Default)]
@@ -87,7 +93,11 @@ fn resolve_extra_astero_includes(
     let mut per_sec: HashMap<String, HashMap<usize, Inc>> = HashMap::new();
     for block in blocks {
         let sec = block.name.to_ascii_lowercase();
-        let entry = out_assigns.entry(sec.clone()).or_default();
+        let entry = out.assigns.entry(sec.clone()).or_default();
+        let nulls = out.null_keys.entry(sec.clone()).or_default();
+        for (null_name, _, _) in &block.null_assignments {
+            nulls.insert(null_name.to_ascii_lowercase());
+        }
         let prefix = section_include_prefix(&sec);
         let read_key = format!("read_extra_{prefix}_inlist");
         let name_key = format!("extra_{prefix}_inlist_name");
@@ -95,36 +105,38 @@ fn resolve_extra_astero_includes(
             entry.push(a.clone());
             let low = a.name.to_ascii_lowercase();
             if low == read_key || low == name_key {
-                if let Some(sub) = a.subscript.as_deref() {
-                    for slot in parse_subscript_tokens(sub)? {
-                        let range: Vec<usize> = match slot {
-                            None => (1..=5).collect(),
-                            Some(idx @ 1..=5) => vec![idx],
-                            Some(idx) => {
-                                return Err(StarError::InvalidInput(format!(
-                                    "'&{sec}::{low}({idx})' index must be in 1..=5"
-                                )));
-                            }
+                let idx = match a.subscript.as_deref() {
+                    None => 1_usize,
+                    Some(sub) => {
+                        let dims = parse_subscript_tokens(sub)?;
+                        let [idx] = dims.as_slice() else {
+                            return Err(StarError::InvalidInput(format!(
+                                "'&{sec}::{low}({sub})' expects a 1D index in 1..=5"
+                            )));
                         };
-                        for idx in range {
-                            let inc = per_sec
-                                .entry(sec.clone())
-                                .or_default()
-                                .entry(idx)
-                                .or_default();
-                            if low == read_key {
-                                inc.read = Some(expect_bool(
-                                    &sec,
-                                    &NamelistAssignment {
-                                        subscript: None,
-                                        ..a.clone()
-                                    },
-                                )?);
-                            } else {
-                                inc.name = Some(expect_str(&sec, a)?);
-                            }
+                        if !(1..=5).contains(idx) {
+                            return Err(StarError::InvalidInput(format!(
+                                "'&{sec}::{low}({idx})' index must be in 1..=5"
+                            )));
                         }
+                        *idx
                     }
+                };
+                let inc = per_sec
+                    .entry(sec.clone())
+                    .or_default()
+                    .entry(idx)
+                    .or_default();
+                if low == read_key {
+                    inc.read = Some(expect_bool(
+                        &sec,
+                        &NamelistAssignment {
+                            subscript: None,
+                            ..a.clone()
+                        },
+                    )?);
+                } else {
+                    inc.name = Some(expect_str(&sec, a)?);
                 }
             }
         }
@@ -172,7 +184,7 @@ fn resolve_extra_astero_includes(
                     case_dir,
                     &filtered,
                     level + 1,
-                    out_assigns,
+                    out,
                     pgstar_active,
                 )?;
             }
@@ -225,16 +237,15 @@ pub fn parse_astero_search_controls_from_file(
             target_path.display()
         ))
     })?;
-    let mut section_assigns: HashMap<String, Vec<NamelistAssignment>> =
-        HashMap::new();
+    let mut parsed = AsteroParsedSections::default();
     resolve_extra_astero_includes(
         case_dir,
         &blocks,
         1,
-        &mut section_assigns,
+        &mut parsed,
         false,
     )?;
-    build_controls_from_assignments(&section_assigns, options, false)
+    build_controls_from_assignments(&parsed, options, false)
 }
 
 /// Parses `&astero_search_controls` (and validates `&astero_pgstar_controls`)
@@ -245,8 +256,7 @@ pub fn parse_astero_search_controls_with_options(
 ) -> Result<AsteroSearchControls, StarError> {
     let ast_path = case_dir.join("inlist_astero_search_controls");
     let main_inlist = case_dir.join("inlist");
-    let mut section_assigns: HashMap<String, Vec<NamelistAssignment>> =
-        HashMap::new();
+    let mut parsed = AsteroParsedSections::default();
 
     let pgstar_active = if main_inlist.is_file() {
         let main_sections =
@@ -272,7 +282,7 @@ pub fn parse_astero_search_controls_with_options(
             case_dir,
             &blocks,
             1,
-            &mut section_assigns,
+            &mut parsed,
             pgstar_active,
         )?;
     }
@@ -296,13 +306,13 @@ pub fn parse_astero_search_controls_with_options(
             case_dir,
             &ast_blocks,
             1,
-            &mut section_assigns,
+            &mut parsed,
             pgstar_active,
         )?;
     }
 
     if !ast_path.is_file()
-        && !section_assigns.contains_key("astero_search_controls")
+        && !parsed.assigns.contains_key("astero_search_controls")
     {
         return Err(StarError::IoError(format!(
             "missing '{}' (and no &astero_search_controls in '{}')",
@@ -311,23 +321,30 @@ pub fn parse_astero_search_controls_with_options(
         )));
     }
 
-    build_controls_from_assignments(&section_assigns, options, pgstar_active)
+    build_controls_from_assignments(&parsed, options, pgstar_active)
 }
 
 fn build_controls_from_assignments(
-    section_assigns: &HashMap<String, Vec<NamelistAssignment>>,
+    parsed: &AsteroParsedSections,
     options: InlistLoadOptions,
     pgstar_active: bool,
 ) -> Result<AsteroSearchControls, StarError> {
-    let key_sets: HashMap<String, Vec<String>> = section_assigns
-        .iter()
-        .map(|(sec, assigns)| {
-            let uniq: BTreeSet<String> = assigns
-                .iter()
-                .map(|a| a.name.to_ascii_lowercase())
-                .collect();
-            (sec.clone(), uniq.into_iter().collect())
-        })
+    let mut key_sets_map: HashMap<String, BTreeSet<String>> = HashMap::new();
+    for (sec, assigns) in &parsed.assigns {
+        let set = key_sets_map.entry(sec.clone()).or_default();
+        for a in assigns {
+            set.insert(a.name.to_ascii_lowercase());
+        }
+    }
+    for (sec, nulls) in &parsed.null_keys {
+        key_sets_map
+            .entry(sec.clone())
+            .or_default()
+            .extend(nulls.iter().cloned());
+    }
+    let key_sets: HashMap<String, Vec<String>> = key_sets_map
+        .into_iter()
+        .map(|(sec, uniq)| (sec, uniq.into_iter().collect()))
         .collect();
     let report = validate_astero_sections_with_pgstar(&key_sets, pgstar_active);
     report
@@ -335,7 +352,7 @@ fn build_controls_from_assignments(
         .map_err(|e| StarError::InvalidInput(e.to_string()))?;
 
     let mut ctrl = AsteroSearchControls::default();
-    if let Some(assigns) = section_assigns.get("astero_search_controls") {
+    if let Some(assigns) = parsed.assigns.get("astero_search_controls") {
         for a in assigns {
             apply_assignment(a, &mut ctrl)?;
         }
@@ -349,20 +366,16 @@ fn build_controls_from_assignments(
     Ok(ctrl)
 }
 
-fn parse_subscript_tokens(sub: &str) -> Result<Vec<Option<usize>>, StarError> {
+fn parse_subscript_tokens(sub: &str) -> Result<Vec<usize>, StarError> {
     let mut parts = Vec::new();
     for raw in sub.split(',') {
         let t = raw.trim();
-        if t == ":" {
-            parts.push(None);
-        } else {
-            let idx = t.parse::<usize>().map_err(|e| {
-                StarError::InvalidInput(format!(
-                    "invalid astero namelist subscript '{sub}': {e}"
-                ))
-            })?;
-            parts.push(Some(idx));
-        }
+        let idx = t.parse::<usize>().map_err(|e| {
+            StarError::InvalidInput(format!(
+                "invalid astero namelist subscript '{sub}': {e}"
+            ))
+        })?;
+        parts.push(idx);
     }
     Ok(parts)
 }
@@ -373,6 +386,23 @@ fn apply_include_assignment(
     c: &mut AsteroSearchControls,
 ) -> Result<(), StarError> {
     let sec = "astero_search_controls";
+    let idx = match a.subscript.as_deref() {
+        None => 1_usize,
+        Some(sub) => {
+            let dims = parse_subscript_tokens(sub)?;
+            let [idx] = dims.as_slice() else {
+                return Err(StarError::InvalidInput(format!(
+                    "'&{sec}::{key}({sub})' expects a 1D index in 1..=5"
+                )));
+            };
+            if !(1..=5).contains(idx) {
+                return Err(StarError::InvalidInput(format!(
+                    "'&{sec}::{key}({idx})' index must be in 1..=5"
+                )));
+            }
+            *idx
+        }
+    };
     if key == "read_extra_astero_search_inlist" {
         let b = match a.value {
             ControlValue::Logical(v) => v,
@@ -383,51 +413,12 @@ fn apply_include_assignment(
                 )));
             }
         };
-        match a.subscript.as_deref() {
-            None => c.read_extra_astero_search_inlist = [b; 5],
-            Some(sub) => {
-                for slot in parse_subscript_tokens(sub)? {
-                    match slot {
-                        None => c.read_extra_astero_search_inlist = [b; 5],
-                        Some(1..=5) => {
-                            let idx = slot.unwrap_or(1) - 1;
-                            c.read_extra_astero_search_inlist[idx] = b;
-                        }
-                        Some(idx) => {
-                            return Err(StarError::InvalidInput(format!(
-                                "'&{sec}::{key}({idx})' index must be in 1..=5"
-                            )));
-                        }
-                    }
-                }
-            }
-        }
+        c.read_extra_astero_search_inlist[idx - 1] = b;
         return Ok(());
     }
     if key == "extra_astero_search_inlist_name" {
         let s = expect_str(sec, a)?;
-        match a.subscript.as_deref() {
-            None => c.extra_astero_search_inlist_name.fill(s),
-            Some(sub) => {
-                for slot in parse_subscript_tokens(sub)? {
-                    match slot {
-                        None => {
-                            c.extra_astero_search_inlist_name.fill(s.clone());
-                        }
-                        Some(1..=5) => {
-                            let idx = slot.unwrap_or(1) - 1;
-                            c.extra_astero_search_inlist_name[idx]
-                                .clone_from(&s);
-                        }
-                        Some(idx) => {
-                            return Err(StarError::InvalidInput(format!(
-                                "'&{sec}::{key}({idx})' index must be in 1..=5"
-                            )));
-                        }
-                    }
-                }
-            }
-        }
+        c.extra_astero_search_inlist_name[idx - 1] = s;
         return Ok(());
     }
     Ok(())
@@ -448,6 +439,26 @@ fn apply_assignment(
     if let Some(sub) = a.subscript.as_deref() {
         let dims = parse_subscript_tokens(sub)?;
         return apply_indexed_assignment(&key, &dims, a, c);
+    }
+    if let Some(default_dims) = match key.as_str() {
+        "nl" | "iscan_factor" => Some(&[0_usize][..]),
+        "freq_target" | "freq_sigma" => Some(&[0_usize, 1_usize][..]),
+        "l0_n_obs"
+        | "constraint_name"
+        | "constraint_target"
+        | "constraint_sigma"
+        | "include_constraint_in_chi2_spectro"
+        | "sigmas_coeff_for_constraint_limit"
+        | "param_name"
+        | "vary_param"
+        | "first_param"
+        | "min_param"
+        | "max_param"
+        | "delta_param"
+        | "file_column_for_param" => Some(&[1_usize][..]),
+        _ => None,
+    } {
+        return apply_indexed_assignment(&key, default_dims, a, c);
     }
 
     match key.as_str() {
@@ -836,22 +847,13 @@ fn apply_assignment(
 
 fn apply_indexed_assignment(
     key: &str,
-    dims: &[Option<usize>],
+    dims: &[usize],
     a: &NamelistAssignment,
     c: &mut AsteroSearchControls,
 ) -> Result<(), StarError> {
     let sec = "astero_search_controls";
     if key == "nl" && dims.len() == 1 {
-        let Some(el) = dims[0] else {
-            let v = expect_i64(sec, a)?;
-            if v < 0 {
-                return Err(StarError::InvalidInput(format!(
-                    "negative '&{sec}::nl(:)' = {v}"
-                )));
-            }
-            c.nl = [v as usize; 4];
-            return Ok(());
-        };
+        let el = dims[0];
         if el >= 4 {
             return Err(StarError::InvalidInput(format!(
                 "'&{sec}::nl({el})' degree must be in 0..=3"
@@ -867,147 +869,123 @@ fn apply_indexed_assignment(
         return Ok(());
     }
     if key == "iscan_factor" && dims.len() == 1 {
-        let v = expect_f64(sec, a)?;
-        let Some(el) = dims[0] else {
-            c.iscan_factor = [v; 4];
-            return Ok(());
-        };
+        let el = dims[0];
         if el >= 4 {
             return Err(StarError::InvalidInput(format!(
                 "'&{sec}::iscan_factor({el})' degree must be in 0..=3"
             )));
         }
-        c.iscan_factor[el] = v;
+        c.iscan_factor[el] = expect_f64(sec, a)?;
         return Ok(());
     }
     if (key == "freq_target" || key == "freq_sigma") && dims.len() == 2 {
-        let v = expect_f64(sec, a)?;
-        let Some(el) = dims[0] else {
-            return Err(StarError::InvalidInput(format!(
-                "unsupported degree wildcard on '&{sec}::{key}' at line {}",
-                a.line_number
-            )));
-        };
+        let el = dims[0];
+        let pos = dims[1];
         if el >= 4 {
             return Err(StarError::InvalidInput(format!(
                 "'&{sec}::{key}({el},...)' degree must be in 0..=3"
             )));
         }
+        if pos == 0 {
+            return Err(StarError::InvalidInput(format!(
+                "'&{sec}::{key}({el},0)' mode index must be >= 1"
+            )));
+        }
+        let v = expect_f64(sec, a)?;
         let vec = if key == "freq_target" {
             &mut c.freq_target[el]
         } else {
             &mut c.freq_sigma[el]
         };
-        match dims[1] {
-            None => {
-                vec.fill(v);
-            }
-            Some(0) => {
-                return Err(StarError::InvalidInput(format!(
-                    "'&{sec}::{key}({el},0)' mode index must be >= 1"
-                )));
-            }
-            Some(pos) => {
-                if vec.len() < pos {
-                    vec.resize(pos, 0.0);
-                }
-                vec[pos - 1] = v;
-            }
+        if vec.len() < pos {
+            vec.resize(pos, 0.0);
         }
+        vec[pos - 1] = v;
         return Ok(());
     }
     if key == "l0_n_obs" && dims.len() == 1 {
-        let v = expect_f64(sec, a)?;
-        match dims[0] {
-            None => c.l0_n_obs.fill(v),
-            Some(0) => {
-                return Err(StarError::InvalidInput(format!(
-                    "'&{sec}::l0_n_obs(0)' index must be >= 1"
-                )));
-            }
-            Some(pos) => {
-                if c.l0_n_obs.len() < pos {
-                    c.l0_n_obs.resize(pos, -1.0);
-                }
-                c.l0_n_obs[pos - 1] = v;
-            }
+        let pos = dims[0];
+        if pos == 0 {
+            return Err(StarError::InvalidInput(format!(
+                "'&{sec}::l0_n_obs(0)' index must be >= 1"
+            )));
         }
+        let v = expect_f64(sec, a)?;
+        if c.l0_n_obs.len() < pos {
+            c.l0_n_obs.resize(pos, -1.0);
+        }
+        c.l0_n_obs[pos - 1] = v;
         return Ok(());
     }
     if dims.len() == 1 {
-        let slot_range: Vec<usize> = match dims[0] {
-            None => (0..10).collect(),
-            Some(0) => {
-                return Err(StarError::InvalidInput(format!(
-                    "'&{sec}::{key}(0)' index must be >= 1"
-                )));
+        let idx = dims[0];
+        if idx == 0 {
+            return Err(StarError::InvalidInput(format!(
+                "'&{sec}::{key}(0)' index must be >= 1"
+            )));
+        }
+        if idx > 10 {
+            return Err(StarError::InvalidInput(format!(
+                "'&{sec}::{key}({idx})' exceeds supported slot count (1..=10)"
+            )));
+        }
+        let i = idx - 1;
+        match key {
+            "constraint_name" => {
+                c.constraint_names[i] = expect_str(sec, a)?;
             }
-            Some(idx) if idx <= 10 => vec![idx - 1],
-            Some(idx) => {
-                return Err(StarError::InvalidInput(format!(
-                    "'&{sec}::{key}({idx})' exceeds supported slot count (1..=10)"
-                )));
+            "constraint_target" => {
+                c.indexed_constraints[i].target = expect_f64(sec, a)?;
             }
-        };
-        for i in slot_range {
-            match key {
-                "constraint_name" => {
-                    c.constraint_names[i] = expect_str(sec, a)?;
-                }
-                "constraint_target" => {
-                    c.indexed_constraints[i].target = expect_f64(sec, a)?;
-                }
-                "constraint_sigma" => {
-                    c.indexed_constraints[i].sigma = expect_f64(sec, a)?;
-                }
-                "include_constraint_in_chi2_spectro" => {
-                    c.indexed_constraints[i].include = match a.value {
-                        ControlValue::Logical(b) => b,
-                        ref other => {
-                            return Err(StarError::InvalidInput(format!(
-                                "expected boolean for '&{sec}::{key}' at line {}, found {other:?}",
-                                a.line_number
-                            )));
-                        }
-                    };
-                }
-                "sigmas_coeff_for_constraint_limit" => {
-                    c.indexed_constraints[i].sigmas_coeff = expect_f64(sec, a)?;
-                }
-                "param_name" => c.param_names[i] = expect_str(sec, a)?,
-                "vary_param" => {
-                    c.indexed_params[i].vary = match a.value {
-                        ControlValue::Logical(b) => b,
-                        ref other => {
-                            return Err(StarError::InvalidInput(format!(
-                                "expected boolean for '&{sec}::{key}' at line {}, found {other:?}",
-                                a.line_number
-                            )));
-                        }
-                    };
-                }
-                "first_param" => {
-                    c.indexed_params[i].first = expect_f64(sec, a)?;
-                }
-                "min_param" => c.indexed_params[i].min = expect_f64(sec, a)?,
-                "max_param" => c.indexed_params[i].max = expect_f64(sec, a)?,
-                "delta_param" => {
-                    c.indexed_params[i].delta = expect_f64(sec, a)?;
-                }
-                "file_column_for_param" => {
-                    c.indexed_file_cols[i] = expect_i64(sec, a)? as isize;
-                }
-                other => {
-                    if upstream_section_keys(sec)
-                        .is_some_and(|s| s.contains(other))
-                    {
-                        return Ok(());
+            "constraint_sigma" => {
+                c.indexed_constraints[i].sigma = expect_f64(sec, a)?;
+            }
+            "include_constraint_in_chi2_spectro" => {
+                c.indexed_constraints[i].include = match a.value {
+                    ControlValue::Logical(b) => b,
+                    ref other => {
+                        return Err(StarError::InvalidInput(format!(
+                            "expected boolean for '&{sec}::{key}' at line {}, found {other:?}",
+                            a.line_number
+                        )));
                     }
-                    return Err(StarError::InvalidInput(format!(
-                        "unknown indexed control '&{sec}::{other}' at line {}",
-                        a.line_number
-                    )));
+                };
+            }
+            "sigmas_coeff_for_constraint_limit" => {
+                c.indexed_constraints[i].sigmas_coeff = expect_f64(sec, a)?;
+            }
+            "param_name" => c.param_names[i] = expect_str(sec, a)?,
+            "vary_param" => {
+                c.indexed_params[i].vary = match a.value {
+                    ControlValue::Logical(b) => b,
+                    ref other => {
+                        return Err(StarError::InvalidInput(format!(
+                            "expected boolean for '&{sec}::{key}' at line {}, found {other:?}",
+                            a.line_number
+                        )));
+                    }
+                };
+            }
+            "first_param" => {
+                c.indexed_params[i].first = expect_f64(sec, a)?;
+            }
+            "min_param" => c.indexed_params[i].min = expect_f64(sec, a)?,
+            "max_param" => c.indexed_params[i].max = expect_f64(sec, a)?,
+            "delta_param" => {
+                c.indexed_params[i].delta = expect_f64(sec, a)?;
+            }
+            "file_column_for_param" => {
+                c.indexed_file_cols[i] = expect_i64(sec, a)? as isize;
+            }
+            other => {
+                if upstream_section_keys(sec).is_some_and(|s| s.contains(other))
+                {
+                    return Ok(());
                 }
+                return Err(StarError::InvalidInput(format!(
+                    "unknown indexed control '&{sec}::{other}' at line {}",
+                    a.line_number
+                )));
             }
         }
         return Ok(());

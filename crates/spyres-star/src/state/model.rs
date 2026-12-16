@@ -932,6 +932,7 @@ impl StarModel {
             &self.aux.d_extra_omegadot_domega_00,
             &self.aux.d_extra_omegadot_domega_p1,
             &self.aux.edv,
+            &self.aux.extra_diffusion_factor,
             &self.aux.e_field,
             &self.aux.g_field_element_diffusion,
             &self.aux.diffusion_d_self,
@@ -939,6 +940,7 @@ impl StarModel {
             &self.aux.v_rad,
             &self.aux.g_rad,
             &self.aux.diffusion_dx,
+            &self.aux.max_abs_xa_corr,
         ]
         .into_iter()
         .map(|v| size_of_val(v.as_slice()))

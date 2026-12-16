@@ -18,7 +18,8 @@ pub use defaults::{
     parse_defaults_file, parse_defaults_text, strip_fortran_comment,
 };
 pub use namelist::{
-    parse_namelist_file, parse_namelist_text, validate_namelist_block,
+    default_mesa_lower_bound, parse_namelist_file, parse_namelist_text,
+    parse_namelist_text_with_lower_bounds, validate_namelist_block,
     NamelistAssignment, NamelistBlock,
 };
 pub use types::{
