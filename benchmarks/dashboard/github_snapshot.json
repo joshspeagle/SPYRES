@@ -418,6 +418,16 @@
       "number": 1899,
       "title": "ci(harness): wire --photo-restart-check into campaign shards and gates (R5 Stage 1)",
       "draft": true
+    },
+    {
+      "number": 1900,
+      "title": "docs(dashboard,benchmarks,start): sync H1 public docs, generators, and snapshot (Refs #140)",
+      "draft": false
+    },
+    {
+      "number": 1901,
+      "title": "docs(claude-md, rules): describe artifact and restart checks as they now run",
+      "draft": false
     }
   ],
   "deferred_169": [

@@ -1,11 +1,11 @@
 {
-  "measured_at_utc": "2026-12-16T20:45:57Z",
+  "measured_at_utc": "2026-12-16T22:01:15Z",
   "rust": {
     "tool": "cargo llvm-cov",
     "overall": {
       "lines": 362516,
-      "covered": 322252,
-      "percent": 88.9
+      "covered": 325870,
+      "percent": 89.9
     },
     "by_crate": [
       {
@@ -77,7 +77,7 @@
       {
         "crate": "spyres-eos",
         "lines": 15881,
-        "covered": 14334,
+        "covered": 14335,
         "percent": 90.3
       },
       {
@@ -113,8 +113,8 @@
       {
         "crate": "spyres-kap",
         "lines": 12481,
-        "covered": 11239,
-        "percent": 90.0
+        "covered": 11242,
+        "percent": 90.1
       },
       {
         "crate": "spyres-math",
@@ -149,7 +149,7 @@
       {
         "crate": "spyres-rates",
         "lines": 10719,
-        "covered": 9463,
+        "covered": 9467,
         "percent": 88.3
       },
       {
@@ -173,8 +173,8 @@
       {
         "crate": "spyres-star",
         "lines": 131510,
-        "covered": 114568,
-        "percent": 87.1
+        "covered": 118178,
+        "percent": 89.9
       },
       {
         "crate": "spyres-testing",
@@ -372,8 +372,8 @@
     "tool": "cargo llvm-cov",
     "overall": {
       "lines": 362516,
-      "covered": 323155,
-      "percent": 89.1
+      "covered": 326522,
+      "percent": 90.1
     },
     "by_crate": [
       {
@@ -445,7 +445,7 @@
       {
         "crate": "spyres-eos",
         "lines": 15881,
-        "covered": 14334,
+        "covered": 14335,
         "percent": 90.3
       },
       {
@@ -481,7 +481,7 @@
       {
         "crate": "spyres-kap",
         "lines": 12481,
-        "covered": 11368,
+        "covered": 11371,
         "percent": 91.1
       },
       {
@@ -517,7 +517,7 @@
       {
         "crate": "spyres-rates",
         "lines": 10719,
-        "covered": 9463,
+        "covered": 9467,
         "percent": 88.3
       },
       {
@@ -541,8 +541,8 @@
       {
         "crate": "spyres-star",
         "lines": 131510,
-        "covered": 115212,
-        "percent": 87.6
+        "covered": 118571,
+        "percent": 90.2
       },
       {
         "crate": "spyres-testing",
@@ -566,5 +566,5 @@
     "case_mode": "short",
     "cases_measured": 16
   },
-  "measured_commit": "9060f9b135c73bb470bc75fcc1b0c24feb7f9911"
+  "measured_commit": "ba61ca41439e3b75cf3df40cb97e88fc4ab43eb8"
 }
