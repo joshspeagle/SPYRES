@@ -477,18 +477,87 @@ def test_merge_lcov_strips_cfg_test_ranges_and_normalizes_repo_root(
     assert files[0]["summary"]["lines"] == {"count": 5, "covered": 5}
 
 
-def test_merge_lcov_cfg_test_edge_cases_and_external_test_modules(
-    tmp_path: pathlib.Path,
-) -> None:
-    """Handle complex cfg attrs, lexer traps, and external test modules."""
-    import json
-
+def _load_merge_lcov_module() -> object:
+    """Load ``scripts/dashboard/merge_lcov.py`` directly for unit tests."""
     path = REPO_ROOT / "scripts" / "dashboard" / "merge_lcov.py"
     spec = importlib.util.spec_from_file_location("merge_lcov", path)
     assert spec is not None and spec.loader is not None
     merge_lcov = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(merge_lcov)
+    return merge_lcov
 
+
+def test_cfg_test_line_ranges_ignores_raw_strings_and_nested_comments() -> None:
+    """Lexer ignores ``#[cfg(test)]`` inside raw strings and nested comments."""
+    merge_lcov = _load_merge_lcov_module()
+    src = "\n".join(
+        [
+            "pub fn keep_me<'a, 'b>(x: &'a str, _y: &'b str) -> usize {",
+            "    let q = '\"';",
+            "    let esc = '\\'';",
+            '    let r0 = r#"#[cfg(test)] fn fake_raw() {}"#;',
+            '    let r2 = r##"still "# #[cfg(test)] { }"##;',
+            '    let br = br#"#[cfg(test)] mod raw_bytes;"#;',
+            '    let cr = cr#"#[cfg(test)] mod raw_c;"#;',
+            "    /* outer /* #[cfg(test)] fn nested() {} */ comment */",
+            "    x.len() + usize::from(q == esc) + r0.len() + r2.len()"
+            " + br.len() + cr.len()",
+            "}",
+        ]
+    )
+    assert merge_lcov.cfg_test_line_ranges(src) == frozenset()  # type: ignore[attr-defined]
+
+
+def test_cfg_test_line_ranges_keeps_non_test_only_cfg_attributes() -> None:
+    """``cfg_attr``, ``any(test, feat)``, and ``not(test)`` stay in prod."""
+    merge_lcov = _load_merge_lcov_module()
+    src = "\n".join(
+        [
+            "#[cfg_attr(test, derive(Debug))]",
+            "pub struct ProdAttrKept { pub v: i32 }",
+            '#[cfg(any(test, feature = "extra"))]',
+            "pub fn kept_feature_or_test() -> i32 { 1 }",
+            "#[cfg(all(not(test), unix))]",
+            "pub fn kept_not_test() -> i32 { 2 }",
+        ]
+    )
+    assert merge_lcov.cfg_test_line_ranges(src) == frozenset()  # type: ignore[attr-defined]
+
+
+def test_cfg_test_line_ranges_strips_multiline_all_any_and_impl_blocks() -> (
+    None
+):
+    """Balanced attribute parser strips ``all(test,..)`` and ``any(test)``."""
+    merge_lcov = _load_merge_lcov_module()
+    src = "\n".join(
+        [
+            "#[cfg(all(test, unix))]",  # 1
+            "impl ProdStruct {",  # 2
+            "    fn check_impl(&self) -> bool { true }",  # 3
+            "}",  # 4
+            "#[cfg(",  # 5
+            "    all(",  # 6
+            "        unix,",  # 7
+            "        test",  # 8
+            "    )",  # 9
+            ")]",  # 10
+            "fn helper_only_in_test() -> i32 { 3 }",  # 11
+            "#[cfg(any(test))]",  # 12
+            "pub(crate) mod test_helpers;",  # 13
+            "#[cfg(test)]",  # 14
+            "pub fn trailing_test_fn() -> i32 { 4 }",  # 15
+        ]
+    )
+    assert merge_lcov.cfg_test_line_ranges(src) == frozenset(range(1, 16))  # type: ignore[attr-defined]
+
+
+def _setup_external_test_mod_fixture(
+    tmp_path: pathlib.Path,
+) -> tuple[
+    object, pathlib.Path, pathlib.Path, pathlib.Path, pathlib.Path, pathlib.Path
+]:
+    """Create minimal fake crate + LCOV with one external #[cfg(test)] mod."""
+    merge_lcov = _load_merge_lcov_module()
     repo = tmp_path / "repo"
     src_dir = repo / "crates" / "spyres-demo" / "src"
     src_dir.mkdir(parents=True)
@@ -498,56 +567,20 @@ def test_merge_lcov_cfg_test_edge_cases_and_external_test_modules(
 
     lib_src = "\n".join(
         [
-            "pub fn keep_me<'a, 'b>(x: &'a str, _y: &'b str) -> usize {",  # 1
-            "    let q = '\"';",  # 2
-            "    let esc = '\\'';",  # 3
-            '    let r0 = r#"#[cfg(test)] fn fake_raw() {}"#;',  # 4
-            '    let r2 = r##"still "# #[cfg(test)] { }"##;',  # 5
-            '    let br = br#"#[cfg(test)] mod raw_bytes;"#;',  # 6
-            '    let cr = cr#"#[cfg(test)] mod raw_c;"#;',  # 7
-            "    /* outer /* #[cfg(test)] fn nested() {} */ comment */",  # 8
-            "    x.len() + usize::from(q == esc) + r0.len() + r2.len()"
-            " + br.len() + cr.len()",  # 9
-            "}",  # 10
-            "#[cfg_attr(test, derive(Debug))]",  # 11
-            "pub struct ProdAttrKept { pub v: i32 }",  # 12
-            '#[cfg(any(test, feature = "extra"))]',  # 13
-            "pub fn kept_feature_or_test() -> i32 { 1 }",  # 14
-            "#[cfg(all(not(test), unix))]",  # 15
-            "pub fn kept_not_test() -> i32 { 2 }",  # 16
-            "#[cfg(all(test, unix))]",  # 17
-            "impl ProdAttrKept {",  # 18
-            "    fn check_impl(&self) -> bool { self.v == 0 }",  # 19
-            "}",  # 20
-            "#[cfg(",  # 21
-            "    all(",  # 22
-            "        unix,",  # 23
-            "        test",  # 24
-            "    )",  # 25
-            ")]",  # 26
-            "fn helper_only_in_test() -> i32 { 3 }",  # 27
-            "#[cfg(any(test))]",  # 28
-            "pub(crate) mod test_helpers;",  # 29
-            "#[cfg(test)]",  # 30
-            "pub fn trailing_test_fn() -> i32 { 4 }",  # 31
+            "pub fn prod_fn() -> i32 { 1 }",
+            "#[cfg(any(test))]",
+            "pub(crate) mod test_helpers;",
         ]
     )
     lib_rs.write_text(lib_src + "\n", encoding="utf-8")
     helper_rs.write_text("pub fn helper() -> i32 { 7 }\n", encoding="utf-8")
     prod_rs.write_text("pub fn prod() -> i32 { 8 }\n", encoding="utf-8")
 
-    excluded = merge_lcov.cfg_test_line_ranges(lib_src)
-    assert excluded == frozenset(range(17, 32))
-
-    ext_files, _ext_dirs = merge_lcov.cfg_test_external_modules(lib_src, lib_rs)
-    assert helper_rs.resolve() in ext_files
-    assert prod_rs.resolve() not in ext_files
-
     lcov = tmp_path / "cov.lcov"
     lcov.write_text(
         "\n".join(
             [
-                f"TN:\nSF:{lib_rs}\nDA:1,1\nDA:12,1\nDA:14,1\nDA:16,1\nDA:19,1\nDA:27,0\nDA:31,0\nend_of_record",
+                f"TN:\nSF:{lib_rs}\nDA:1,1\nDA:3,0\nend_of_record",
                 f"TN:\nSF:{helper_rs}\nDA:1,0\nend_of_record",
                 f"TN:\nSF:{prod_rs}\nDA:1,1\nend_of_record",
                 "",
@@ -555,23 +588,57 @@ def test_merge_lcov_cfg_test_edge_cases_and_external_test_modules(
         ),
         encoding="utf-8",
     )
+    return merge_lcov, repo, lib_rs, helper_rs, prod_rs, lcov
+
+
+def test_cfg_test_external_modules_detects_test_helper_and_skips_prod(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``cfg_test_external_modules`` resolves test helper mod but not prod."""
+    merge_lcov, _, lib_rs, helper_rs, prod_rs, _ = (
+        _setup_external_test_mod_fixture(tmp_path)
+    )
+    ext_files, _ = merge_lcov.cfg_test_external_modules(  # type: ignore[attr-defined]
+        lib_rs.read_text(encoding="utf-8"), lib_rs
+    )
+    assert helper_rs.resolve() in ext_files
+    assert prod_rs.resolve() not in ext_files
+
+
+def test_merge_lcov_default_mode_drops_external_test_module(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Default ``merge_lcov`` omits external ``#[cfg(test)] mod`` files."""
+    import json
+
+    merge_lcov, repo, _, _, _, lcov = _setup_external_test_mod_fixture(tmp_path)
     out_json = tmp_path / "out.json"
-    rc = merge_lcov.main(
+    rc = merge_lcov.main(  # type: ignore[attr-defined]
         ["--repo-root", str(repo), "--out", str(out_json), str(lcov)]
     )
     assert rc == 0
-    payload = json.loads(out_json.read_text(encoding="utf-8"))
     by_name = {
         pathlib.Path(row["filename"]).name: row["summary"]["lines"]
-        for row in payload["data"][0]["files"]
+        for row in json.loads(out_json.read_text(encoding="utf-8"))["data"][0][
+            "files"
+        ]
     }
-    assert set(by_name) == {"lib.rs", "prod.rs"}
-    assert by_name["lib.rs"] == {"count": 4, "covered": 4}
-    assert by_name["prod.rs"] == {"count": 1, "covered": 1}
+    assert by_name == {
+        "lib.rs": {"count": 1, "covered": 1},
+        "prod.rs": {"count": 1, "covered": 1},
+    }
 
+
+def test_merge_lcov_with_include_tests_retains_external_test_module(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``--include-tests`` keeps external test module files in LCOV output."""
+    import json
+
+    merge_lcov, _, _, _, _, lcov = _setup_external_test_mod_fixture(tmp_path)
     out_inc = tmp_path / "out_inc.json"
     assert (
-        merge_lcov.main(["--include-tests", "--out", str(out_inc), str(lcov)])
+        merge_lcov.main(["--include-tests", "--out", str(out_inc), str(lcov)])  # type: ignore[attr-defined]
         == 0
     )
     inc_names = {
