@@ -471,7 +471,7 @@ fn revise_q_and_dq_upstream(
     }
     model.q[nz - 1] = 1.0 - sumdq;
     model.dq[nz - 1] = model.q[nz - 1];
-    model.set_xqs();
+    model.set_xqs()?;
 
     let dm_target: Vec<f64> =
         model.dq.iter().map(|&d| d * new_xmstar).collect();

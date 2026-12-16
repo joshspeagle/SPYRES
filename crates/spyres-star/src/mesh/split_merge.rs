@@ -1427,7 +1427,7 @@ pub(crate) fn remesh_split_merge_with(
     model.q[nz - 1] = model.dq[nz - 1];
     model.m[nz - 1] = model.dm[nz - 1] + model.m_center;
     if num_split + num_merge > 0 {
-        model.set_xqs();
+        model.set_xqs()?;
     }
     model.set_dm_bar();
 

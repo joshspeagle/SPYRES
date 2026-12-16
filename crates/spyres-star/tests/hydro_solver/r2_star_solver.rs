@@ -433,7 +433,7 @@ fn build_star_model_from_inputs(
         m.xh[k * nvh + m.layout.i_lnr] = m.ln_r[k];
         m.xh[k * nvh + m.layout.i_lum] = m.lum[k];
     }
-    m.set_xqs();
+    m.set_xqs().expect("set_xqs");
     m.xh_start.copy_from_slice(&m.xh);
     m
 }
@@ -625,7 +625,7 @@ fn r2_ad_wrappers_and_tdc_ad() {
             m.dm_bar[k] = m.dm[k];
             m.m_grav[k] = m.m[k];
         }
-        m.set_xqs();
+        m.set_xqs().expect("set_xqs");
 
         let d1_wrap = [
             1.1, 1.2, 1.3, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3, 4.1, 4.2, 4.3, 5.1,

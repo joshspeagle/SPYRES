@@ -1325,7 +1325,7 @@ pub fn read_mod_str_with_dir(
             model.dq_old = saved_dq;
         }
         model.set_qs()?;
-        model.set_xqs();
+        model.set_xqs()?;
         model.set_m_and_dm();
         model.pack_xh();
         model.set_m_grav_and_grav()?;
@@ -1340,7 +1340,7 @@ pub fn read_mod_str_with_dir(
             model.dq.clone_from(&saved_dq);
             model.dq_old = saved_dq;
             model.set_qs()?;
-            model.set_xqs();
+            model.set_xqs()?;
             model.set_m_and_dm();
             model.set_m_grav_and_grav()?;
         }

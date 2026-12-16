@@ -456,7 +456,7 @@ pub fn cleanup_for_lina(
         model.normalize_dqs()?;
     }
     model.set_qs()?;
-    model.set_xqs();
+    model.set_xqs()?;
     model.set_m_and_dm();
     // `star/private/rsp_def.f90:754-760`.
     let nz = model.nz;
@@ -647,7 +647,7 @@ pub fn finish_build_rsp_model(
         model.normalize_dqs()?;
     }
     model.set_qs()?;
-    model.set_xqs();
+    model.set_xqs()?;
     model.set_m_and_dm();
     model.pack_xh();
     model.set_m_grav_and_grav()?;
@@ -735,7 +735,7 @@ pub fn set_star_vars_rsp(
         model.normalize_dqs()?;
     }
     model.set_qs()?;
-    model.set_xqs();
+    model.set_xqs()?;
     model.m[0] = model.mstar;
     for k in 1..nzn {
         model.dm[k - 1] = model.dq[k - 1] * model.xmstar;

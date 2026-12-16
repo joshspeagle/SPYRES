@@ -618,7 +618,7 @@ fn test_revised_cell_oob_and_adjust_mesh_small_grid_parity() {
     small.resize_zones(3);
     small.dq = vec![0.4, 0.3, 0.3];
     small.set_qs().expect("set_qs");
-    small.set_xqs();
+    small.set_xqs().expect("set_xqs");
     small.set_m_and_dm();
     small.r = vec![3.0e10, 2.0e10, 1.0e10];
     small.ln_r = small.r.iter().map(|&r| spyres_math::log(r)).collect();

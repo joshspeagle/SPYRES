@@ -430,7 +430,7 @@ fn build_crystallizing_co_wd_with_diffusion() -> StarModel {
     model.xa.fill(0.0);
     model.dq.fill(1.0 / (nz as f64));
     model.set_qs().expect("set_qs");
-    model.set_xqs();
+    model.set_xqs().expect("set_xqs");
     model.set_m_and_dm();
 
     // Outer He-rich envelope (`k < 4`) supplies a stabilizing `brunt_B` composition
@@ -707,7 +707,7 @@ fn test_wd_diffusion_m1408_1409_states_match_mesa_26_4_1_and_cgs_sensitivity() {
         diff_base.r_center = 7.5e8;
         diff_base.dq.fill(1.0 / (nz as f64));
         diff_base.set_qs().expect("set_qs");
-        diff_base.set_xqs();
+        diff_base.set_xqs().expect("set_xqs");
         diff_base.set_m_and_dm();
 
         let cat = NuclideCatalog::builtin_ref();
