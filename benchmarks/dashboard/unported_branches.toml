@@ -7,11 +7,11 @@ scanned_rust_files = 1212
 test_files_excluded = 184
 test_hits_excluded = 13
 suppressed_tier2_hits = 102
-tracked_branch_hits = 48
+tracked_branch_hits = 47
 undeclared_hits = 0
 full_mismatches = 0
 unmapped_or_unwired = 3
-unported_branch = 9
+unported_branch = 8
 declared_unsupported = 0
 deferred_scope = 1
 api_subset = 9
@@ -529,23 +529,6 @@ is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "MESA_FPE_CHECKS_ON=1 sets fill_arrays_with_NaNs, which is not ported (star/job/run_star_support.f90:3627-3630, #1704)"
-
-[[branches]]
-id = "star::init::job_init_rsp_photo_load"
-crate = "spyres-star"
-path = "crates/spyres-star/src/init/job_init.rs"
-symbol = "init_or_update_model_impl_inner"
-pattern_tag = "str:not_ported"
-classification = "unported_branch"
-issue = "#1784"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["star/job/run_star_support.f90 (partial)", "star/public/star_lib.f90 (partial)"]
-manifest_routines = ["star/job/run_star_support.f90::before_evolve_loop", "star/job/run_star_support.f90::do_before_evolve_loop", "star/public/star_lib.f90::star_create_initial_model", "star/public/star_lib.f90::star_create_pre_ms_model", "star/public/star_lib.f90::star_load_zams", "star/public/star_lib.f90::star_read_model"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "load_saved_photo of an RSP photo: the RSP route after a non-restart photo load is not ported (star/job/run_star_support.f90:1624-1628)"
 
 [[branches]]
 id = "star::io::rsp_map_builtin_fallback"

@@ -130,6 +130,44 @@ fn persistent_star_state_resets_revised_max_yr_dt_and_carries_energy_err() {
 }
 
 #[test]
+fn persistent_star_state_carries_energy_conservation_across_unstepped_track() {
+    let job = StarJobControls::default();
+    let mut state = PersistentStarState::from_job(&job);
+
+    let mut m1 =
+        StarModel::new(4, vec![1], job.clone(), StarControls::default());
+    m1.aux.step_hist.total_energy_end = -1.5e48;
+    m1.aux.step_hist.error_in_energy_conservation = 2.5e34;
+    m1.aux.step_hist.result_reason = ResultReason::Normal;
+    state.update_after_track(&m1, &dummy_stage("max_age", true));
+
+    let mut m2 = StarModel::new(4, vec![1], job, StarControls::default());
+    state.apply_after_init(&mut m2);
+    assert_eq!(m2.aux.step_hist.total_energy_end, -1.5e48);
+    assert_eq!(m2.aux.step_hist.error_in_energy_conservation, 2.5e34);
+}
+
+#[test]
+fn persistent_star_state_preserves_init_relax_energy_conservation() {
+    let job = StarJobControls::default();
+    let mut state = PersistentStarState::from_job(&job);
+
+    let mut m1 =
+        StarModel::new(4, vec![1], job.clone(), StarControls::default());
+    m1.aux.step_hist.total_energy_end = -1.5e48;
+    m1.aux.step_hist.error_in_energy_conservation = 2.5e34;
+    m1.aux.step_hist.result_reason = ResultReason::Normal;
+    state.update_after_track(&m1, &dummy_stage("max_age", true));
+
+    let mut m2 = StarModel::new(4, vec![1], job, StarControls::default());
+    m2.aux.step_hist.total_energy_end = -2.0e48;
+    m2.aux.step_hist.error_in_energy_conservation = 1.0e33;
+    state.apply_after_init(&mut m2);
+    assert_eq!(m2.aux.step_hist.total_energy_end, -2.0e48);
+    assert_eq!(m2.aux.step_hist.error_in_energy_conservation, 1.0e33);
+}
+
+#[test]
 fn zero_step_tracks_match_mesa_history_and_avoid_tracks_gaps() {
     use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};

@@ -434,6 +434,12 @@ pub struct HydroAuxState {
     /// writer to take over. Not part of a saved model.
     #[serde(skip)]
     pub restart_photo: Option<crate::io::photo_mesa_build::MesaPhotoContext>,
+    /// Whether `load_restart_photo` was invoked for non-restart
+    /// `load_saved_photo` rather than an outer `restart_photo` restart
+    /// (`star/job/run_star_support.f90:482, 1621-1628`). Skipped in
+    /// `FMPHOTO2` checkpoints.
+    #[serde(skip)]
+    pub loaded_from_saved_photo: bool,
     /// Run timing (`s% doing_timing`, `s% time_*`, `s% timing_num_*` and
     /// the `s% job%` step-loop clocks); terminal output only, not saved.
     #[serde(skip)]
@@ -1067,6 +1073,7 @@ impl HydroAuxState {
             have_mlt_vc: false,
             have_j_rot: false,
             restart_photo: None,
+            loaded_from_saved_photo: false,
             timing: crate::state::timing::StarTiming::default(),
             xa_net_before: None,
             // `okay_to_set_mlt_vc = .false.  ! not until have set mlt_cv_old`

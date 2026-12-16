@@ -55,6 +55,7 @@ pub struct PrimaryStateBuffer {
     pub(crate) generations: u8,
     pub(crate) init_model_number: isize,
     pub(crate) doing_first_model_of_run: bool,
+    pub(crate) doing_first_model_after_restart: bool,
     pub(crate) star_age: f64,
     pub(crate) star_age_old: f64,
     pub(crate) time_sec: f64,

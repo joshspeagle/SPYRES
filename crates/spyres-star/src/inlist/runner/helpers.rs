@@ -551,8 +551,11 @@ impl<'a> StarLogsOptions<'a> {
             });
         let writer =
             self.build_writer_inner(model, case_dir, stage_logs_dir, extras)?;
-        // `star/job/run_star_support.f90:490-497`: `star_set_vars(id, 0d0)`,
-        // then the model is written to `initial.mod` in the run directory.
+        // `star/job/run_star_support.f90:490-497`: `star_set_vars(id, 0d0)`
+        // runs unconditionally (including with `RSP_flag`, where `update_vars`
+        // skips `unpack_xh` and `set_mlt_vars` per `hydro_vars.f90:225, 232,
+        // 565`), then the model is written to `initial.mod` in the run
+        // directory.
         if i64::try_from(model.model_number)
             .is_ok_and(|n| n == model.job.save_model_number as i64)
         {
