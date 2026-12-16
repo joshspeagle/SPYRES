@@ -1126,8 +1126,6 @@ fn init_or_update_model_impl_inner(
         )?;
     }
 
-    let rsp_before_after = model.controls.rsp_flag;
-    let time_before = model.time_sec;
     do_star_job_controls_after(
         &mut model,
         &job,
@@ -1139,12 +1137,11 @@ fn init_or_update_model_impl_inner(
 
     if model.controls.rsp_flag {
         crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
-        if !rsp_before_after
-            || model.time_sec.to_bits() != time_before.to_bits()
-        {
-            model.aux.rsp.time_sec = model.time_sec;
-            model.aux.rsp.time_old_sec = model.aux.rsp.time_sec;
-        }
+        // Upstream MESA keeps a single `s% time` (`star/private/rsp.f90:699`,
+        // `star/private/evolve.f90:567`); sync the SPYRES `aux.rsp` clock
+        // mirror unconditionally after `do_star_job_controls_after`.
+        model.aux.rsp.time_sec = model.time_sec;
+        model.aux.rsp.time_old_sec = model.aux.rsp.time_sec;
     } else {
         model.sync_mesh_and_pack()?;
         // `other_cgrav` runs inside the `set_vars` below (`set_cgrav`,
