@@ -514,3 +514,578 @@ fn star_photo_xtra_only_and_records_only_reject_default_extras_in_read() {
     std::fs::remove_file(&xtra_only_path).unwrap();
     std::fs::remove_dir(&dir).unwrap();
 }
+
+static PHOTO_LOAD_SEQ: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+struct PhotoLoadCaseDir {
+    path: PathBuf,
+}
+
+impl PhotoLoadCaseDir {
+    fn from_fixture(
+        tag: &str,
+        photo_fixture: &str,
+        staged_photo_name: &str,
+        star_job_extra: &str,
+        controls_extra: &str,
+    ) -> (Self, spyres_star::InlistBundle) {
+        let src = fixture(photo_fixture);
+        let bytes = std::fs::read(&src).expect("read fixture bytes");
+        let z = MesaStarPhoto::decode(&bytes)
+            .expect("decode photo fixture")
+            .initial_z;
+        Self::from_fixture_with_zbase(
+            tag,
+            photo_fixture,
+            staged_photo_name,
+            z,
+            star_job_extra,
+            controls_extra,
+        )
+    }
+
+    fn from_fixture_with_zbase(
+        tag: &str,
+        photo_fixture: &str,
+        staged_photo_name: &str,
+        zbase: f64,
+        star_job_extra: &str,
+        controls_extra: &str,
+    ) -> (Self, spyres_star::InlistBundle) {
+        let seq =
+            PHOTO_LOAD_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_1784_{tag}_{}_{seq}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create temp photo load dir");
+
+        let src = fixture(photo_fixture);
+        let bytes = std::fs::read(&src).expect("read fixture bytes");
+        std::fs::write(dir.join(staged_photo_name), &bytes)
+            .expect("stage photo file");
+
+        let inlist = format!(
+            "&star_job\n{star_job_extra}\n/\n\n&kap\n   Zbase = {zbase}\n/\n\n&controls\n{controls_extra}\n/\n"
+        );
+        std::fs::write(dir.join("inlist"), inlist).expect("write test inlist");
+        let bundle =
+            spyres_star::InlistBundle::from_file_in_case_dir(&dir, "inlist")
+                .expect("parse test inlist");
+        (Self { path: dir }, bundle)
+    }
+
+    fn zams_default(tag: &str) -> (Self, spyres_star::InlistBundle) {
+        let seq =
+            PHOTO_LOAD_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_1784_{tag}_{}_{seq}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create temp zams dir");
+        let inlist = "&star_job\n/\n\n&kap\n   Zbase = 0.02\n/\n\n&controls\n/\n";
+        std::fs::write(dir.join("inlist"), inlist).expect("write zams inlist");
+        let bundle =
+            spyres_star::InlistBundle::from_file_in_case_dir(&dir, "inlist")
+                .expect("parse zams inlist");
+        (Self { path: dir }, bundle)
+    }
+}
+
+impl Drop for PhotoLoadCaseDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+#[derive(Default)]
+struct StartupRestartRecorder {
+    seen_restart: Option<bool>,
+}
+
+impl spyres_star::StarExtras for StartupRestartRecorder {
+    fn extras_startup(
+        &mut self,
+        _m: &mut spyres_star::StarModel,
+        r: bool,
+    ) -> Result<(), spyres_star::StarError> {
+        self.seen_restart = Some(r);
+        Ok(())
+    }
+}
+
+fn load_rsp_bep_saved_photo(
+    tag: &str,
+    star_job_extra: &str,
+    controls_extra: &str,
+) -> (PhotoLoadCaseDir, spyres_star::StarModel) {
+    let sj = format!(
+        "   load_saved_photo = .true.\n   saved_photo_name = 'saved_photo'\n{star_job_extra}"
+    );
+    let (dir, bundle) = PhotoLoadCaseDir::from_fixture(
+        tag,
+        "rsp_BEP_x255",
+        "saved_photo",
+        &sj,
+        controls_extra,
+    );
+    let model = spyres_star::init_or_update_model_from_bundle(
+        &bundle,
+        None,
+        &mut spyres_star::DefaultStarExtras,
+    )
+    .expect("load_saved_photo on rsp_BEP_x255");
+    (dir, model)
+}
+
+#[test]
+fn extras_startup_rsp_load_saved_photo_receives_restart_false() {
+    let (_dir, bundle) = PhotoLoadCaseDir::from_fixture(
+        "startup_photo",
+        "rsp_BEP_x255",
+        "saved_photo",
+        "   load_saved_photo = .true.\n   saved_photo_name = 'saved_photo'",
+        "",
+    );
+    let mut extras = StartupRestartRecorder::default();
+    let _model =
+        spyres_star::init_or_update_model_from_bundle(&bundle, None, &mut extras)
+            .expect("load_saved_photo on RSP photo");
+    assert_eq!(extras.seen_restart, Some(false));
+}
+
+#[test]
+fn extras_startup_rsp_restart_photo_receives_restart_true() {
+    let (_dir, bundle) = PhotoLoadCaseDir::from_fixture(
+        "startup_restart",
+        "rsp_BEP_x255",
+        "restart_photo",
+        "",
+        "",
+    );
+    let mut extras = StartupRestartRecorder::default();
+    let _model =
+        spyres_star::init_or_update_model_from_bundle(&bundle, None, &mut extras)
+            .expect("restart_photo on RSP photo");
+    assert_eq!(extras.seen_restart, Some(true));
+}
+
+#[test]
+fn rsp_photo_load_saved_photo_keeps_doing_first_model_of_run_false() {
+    let (_dir, model) = load_rsp_bep_saved_photo("first_model_run", "", "");
+    assert!(!model.doing_first_model_of_run);
+}
+
+#[test]
+fn rsp_photo_load_saved_photo_sets_doing_first_model_after_restart_true() {
+    let (_dir, model) = load_rsp_bep_saved_photo("first_after_restart", "", "");
+    assert!(model.doing_first_model_after_restart);
+}
+
+#[test]
+fn rsp_photo_load_saved_photo_preserves_rsp_flag_true() {
+    let (_dir, model) = load_rsp_bep_saved_photo("preserves_rsp", "", "");
+    assert!(model.controls.rsp_flag);
+}
+
+#[test]
+fn rsp_photo_load_saved_photo_preserves_rsp_time_sec() {
+    let (_dir, model) = load_rsp_bep_saved_photo("rsp_time_keep", "", "");
+    assert_eq!(model.aux.rsp.time_sec.to_bits(), model.time_sec.to_bits());
+}
+
+#[test]
+fn rsp_photo_load_saved_photo_set_initial_age_updates_rsp_time_sec() {
+    let (_dir, model) = load_rsp_bep_saved_photo(
+        "rsp_time_age",
+        "   set_initial_age = .true.\n   initial_age = 1.25d0",
+        "",
+    );
+    assert_eq!(
+        model.aux.rsp.time_sec.to_bits(),
+        (1.25_f64 * spyres_const::SECYER).to_bits()
+    );
+}
+
+#[test]
+fn rsp_photo_load_saved_photo_new_rsp_flag_false_clears_rsp_flag() {
+    let (_dir, model) = load_rsp_bep_saved_photo(
+        "rsp_to_non_rsp",
+        "   change_initial_rsp_flag = .true.\n   new_rsp_flag = .false.",
+        "",
+    );
+    assert!(!model.controls.rsp_flag);
+}
+
+#[test]
+fn rsp_photo_load_saved_photo_new_rsp_flag_false_installs_lum_layout() {
+    let (_dir, model) = load_rsp_bep_saved_photo(
+        "rsp_lum_layout",
+        "   change_initial_rsp_flag = .true.\n   new_rsp_flag = .false.",
+        "",
+    );
+    assert_eq!(model.xh[model.layout.i_lum].to_bits(), model.lum[0].to_bits());
+}
+
+#[test]
+fn rsp_photo_load_saved_photo_new_rsp2_flag_true_sets_rsp2_flag() {
+    let (_dir, model) = load_rsp_bep_saved_photo(
+        "rsp_to_rsp2",
+        "   change_initial_rsp2_flag = .true.\n   new_rsp2_flag = .true.",
+        "   alt_scale_height_flag = .false.\n   RSP2_remesh_when_load = .false.",
+    );
+    assert!(model.controls.rsp2_flag);
+}
+
+#[test]
+fn rsp_photo_load_saved_photo_new_rsp2_flag_true_clears_rsp_flag() {
+    let (_dir, model) = load_rsp_bep_saved_photo(
+        "rsp_to_rsp2_off",
+        "   change_initial_rsp2_flag = .true.\n   new_rsp2_flag = .true.",
+        "   alt_scale_height_flag = .false.\n   RSP2_remesh_when_load = .false.",
+    );
+    assert!(!model.controls.rsp_flag);
+}
+
+#[test]
+fn non_rsp_photo_load_saved_photo_new_rsp_flag_true_sets_rsp_flag() {
+    let (_dir, bundle) = PhotoLoadCaseDir::from_fixture(
+        "non_rsp_to_rsp",
+        "irradiated_planet_x084",
+        "saved_photo",
+        "   load_saved_photo = .true.\n   saved_photo_name = 'saved_photo'\n   change_initial_rsp_flag = .true.\n   new_rsp_flag = .true.",
+        "",
+    );
+    let model = spyres_star::init_or_update_model_from_bundle(
+        &bundle,
+        None,
+        &mut spyres_star::DefaultStarExtras,
+    )
+    .expect("load_saved_photo non-RSP turning rsp_flag on");
+    assert!(model.controls.rsp_flag);
+}
+
+#[test]
+fn rsp_photo_load_saved_photo_profile_starting_model_writes_profile() {
+    let (dir, mut model) = load_rsp_bep_saved_photo(
+        "prof_start_photo",
+        "   profile_starting_model = .true.",
+        "   write_profiles_flag = .true.",
+    );
+    let _writer =
+        spyres_star::StarLogsOptions::from_target(&dir.path, true, true, true)
+            .build_writer_with_extras(
+                &mut model,
+                &dir.path,
+                None,
+                &spyres_star::DefaultStarExtras,
+            )
+            .expect("build_writer_with_extras on load_saved_photo");
+    assert!(dir.path.join("LOGS/profile1.data").is_file());
+}
+
+#[test]
+fn rsp_photo_restart_profile_starting_model_skips_profile() {
+    let (dir, bundle) = PhotoLoadCaseDir::from_fixture(
+        "prof_start_restart",
+        "rsp_BEP_x255",
+        "restart_photo",
+        "   profile_starting_model = .true.",
+        "   write_profiles_flag = .true.",
+    );
+    let mut model = spyres_star::init_or_update_model_from_bundle(
+        &bundle,
+        None,
+        &mut spyres_star::DefaultStarExtras,
+    )
+    .expect("restart_photo init");
+    let _writer =
+        spyres_star::StarLogsOptions::from_target(&dir.path, true, true, true)
+            .build_writer_with_extras(
+                &mut model,
+                &dir.path,
+                None,
+                &spyres_star::DefaultStarExtras,
+            )
+            .expect("build_writer_with_extras on restart");
+    assert!(!dir.path.join("LOGS/profile1.data").exists());
+}
+
+#[test]
+fn rsp_photo_load_saved_photo_save_model_number_writes_initial_mod() {
+    let (dir, mut model) = load_rsp_bep_saved_photo(
+        "save_init_mod",
+        "   save_model_number = 7255",
+        "",
+    );
+    let _writer =
+        spyres_star::StarLogsOptions::from_target(&dir.path, true, true, false)
+            .build_writer_with_extras(
+                &mut model,
+                &dir.path,
+                None,
+                &spyres_star::DefaultStarExtras,
+            )
+            .expect("build_writer_with_extras with save_model_number");
+    assert!(dir.path.join("initial.mod").is_file());
+}
+
+#[test]
+fn zams_model_init_keeps_doing_first_model_of_run_true() {
+    let (_dir, bundle) = PhotoLoadCaseDir::zams_default("zams_first");
+    let model = spyres_star::init_or_update_model_from_bundle(
+        &bundle,
+        None,
+        &mut spyres_star::DefaultStarExtras,
+    )
+    .expect("ZAMS init");
+    assert!(model.doing_first_model_of_run);
+}
+
+#[test]
+fn zams_model_init_sets_doing_first_model_after_restart_false() {
+    let (_dir, bundle) = PhotoLoadCaseDir::zams_default("zams_after");
+    let model = spyres_star::init_or_update_model_from_bundle(
+        &bundle,
+        None,
+        &mut spyres_star::DefaultStarExtras,
+    )
+    .expect("ZAMS init");
+    assert!(!model.doing_first_model_after_restart);
+}
+
+const RSP_PHOTO_LOAD_ORACLE_TSV: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmarks/fortran_mesa/rsp_photo_load/mesa_26_4_1_rsp_photo_load.tsv"
+));
+
+type OracleVectors = (Vec<(String, i64)>, Vec<(String, String)>);
+
+fn expected_rsp_photo_load_oracle(case_id: &str) -> OracleVectors {
+    let mut ints = Vec::new();
+    let mut vals = Vec::new();
+    for raw in RSP_PHOTO_LOAD_ORACLE_TSV.lines() {
+        if raw.is_empty()
+            || raw.starts_with('#')
+            || raw.starts_with("case_id")
+        {
+            continue;
+        }
+        let cols: Vec<&str> = raw.split('\t').collect();
+        assert!(cols.len() >= 6, "malformed oracle row: {raw}");
+        if cols[0] != case_id {
+            continue;
+        }
+        let field = cols[2].to_string();
+        match cols[3] {
+            "int" => {
+                let v = cols[5]
+                    .trim()
+                    .parse::<i64>()
+                    .unwrap_or_else(|e| panic!("bad int in {raw}: {e}"));
+                ints.push((field, v));
+            }
+            "val" => {
+                vals.push((field, cols[4].trim().to_string()));
+            }
+            other => panic!("unknown oracle part '{other}' in {raw}"),
+        }
+    }
+    assert!(!ints.is_empty(), "missing oracle ints for {case_id}");
+    assert!(!vals.is_empty(), "missing oracle vals for {case_id}");
+    (ints, vals)
+}
+
+fn hex_f64(val: f64) -> String {
+    format!("{:016X}", val.to_bits())
+}
+
+fn push_rsp_photo_snapshot(
+    prefix: &str,
+    model: &spyres_star::StarModel,
+    vals: &mut Vec<(String, String)>,
+) {
+    vals.push((format!("{prefix}time"), hex_f64(model.time_sec)));
+    vals.push((format!("{prefix}star_age"), hex_f64(model.star_age)));
+    vals.push((format!("{prefix}r(1)"), hex_f64(model.r[0])));
+    vals.push((format!("{prefix}v(1)"), hex_f64(model.v[0])));
+    vals.push((format!("{prefix}L(1)"), hex_f64(model.lum[0])));
+    if model.controls.rsp_flag && model.nz >= 75 {
+        vals.push((
+            format!("{prefix}RSP_Et(75)"),
+            hex_f64(model.aux.rsp.et_rsp[74]),
+        ));
+        let max_et = model.aux.rsp.et_rsp[..model.nz]
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max);
+        vals.push((format!("{prefix}max_RSP_Et"), hex_f64(max_et)));
+    }
+}
+
+fn run_rsp_photo_load_oracle_case(
+    tag: &str,
+    star_job_extra: &str,
+    take_step: bool,
+) -> OracleVectors {
+    spyres_math::with_numerics_mode(spyres_math::NumericsMode::Strict, || {
+        let sj = format!(
+            "   show_log_description_at_start = .false.\n\
+                warn_run_star_extras = .false.\n\
+                load_saved_photo = .true.\n\
+                saved_photo_name = 'saved_photo'\n{star_job_extra}"
+        );
+        let ctrls = "   photo_interval = 100000\n   profile_interval = 100000\n   history_interval = 100000\n   terminal_interval = 100000";
+        let (_dir, bundle) = PhotoLoadCaseDir::from_fixture_with_zbase(
+            tag,
+            "rsp_BEP_x255",
+            "saved_photo",
+            0.01,
+            &sj,
+            ctrls,
+        );
+        let mut recorder = StartupRestartRecorder::default();
+        let mut model = spyres_star::init_or_update_model_from_bundle(
+            &bundle,
+            None,
+            &mut recorder,
+        )
+        .expect("init_or_update_model_from_bundle");
+        let seen_restart = recorder
+            .seen_restart
+            .expect("extras_startup must be invoked");
+
+        let mut ints = vec![
+            (String::from("extras_startup_restart"), i64::from(seen_restart)),
+            (
+                String::from("doing_first_model_of_run"),
+                i64::from(model.doing_first_model_of_run),
+            ),
+            (
+                String::from("doing_first_model_after_restart"),
+                i64::from(model.doing_first_model_after_restart),
+            ),
+            (String::from("rsp_flag"), i64::from(model.controls.rsp_flag)),
+            (
+                String::from("model_number"),
+                i64::try_from(model.model_number).expect("model_number"),
+            ),
+        ];
+        let mut vals = Vec::new();
+        push_rsp_photo_snapshot("", &model, &mut vals);
+
+        if take_step {
+            spyres_star::run_inlist_stage(
+                &mut model,
+                &bundle,
+                &mut spyres_star::DefaultStarExtras,
+                Some(1),
+            )
+            .expect("run_inlist_stage step 1");
+            ints.push((
+                String::from("post_doing_first_model_after_restart"),
+                i64::from(model.doing_first_model_after_restart),
+            ));
+            ints.push((
+                String::from("post_model_number"),
+                i64::try_from(model.model_number).expect("post_model_number"),
+            ));
+            push_rsp_photo_snapshot("post_", &model, &mut vals);
+        }
+
+        (ints, vals)
+    })
+}
+
+fn cached_rsp_photo_load_default() -> &'static OracleVectors {
+    static CACHE: std::sync::OnceLock<OracleVectors> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| run_rsp_photo_load_oracle_case("ora_step", "", true))
+}
+
+fn cached_rsp_photo_load_flag_off() -> &'static OracleVectors {
+    static CACHE: std::sync::OnceLock<OracleVectors> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        run_rsp_photo_load_oracle_case(
+            "ora_off",
+            "   change_initial_rsp_flag = .true.\n   new_rsp_flag = .false.",
+            false,
+        )
+    })
+}
+
+fn cached_rsp_photo_load_set_age() -> &'static OracleVectors {
+    static CACHE: std::sync::OnceLock<OracleVectors> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        run_rsp_photo_load_oracle_case(
+            "ora_age",
+            "   set_initial_age = .true.\n   initial_age = 1.25",
+            true,
+        )
+    })
+}
+
+#[test]
+fn rsp_photo_load_default_flags_match_mesa_oracle() {
+    let (exp_ints, _) = expected_rsp_photo_load_oracle("rsp_load_step");
+    let (act_ints, _) = cached_rsp_photo_load_default();
+    assert_eq!(act_ints, &exp_ints);
+}
+
+#[test]
+fn rsp_photo_load_default_state_matches_mesa_0ulp() {
+    let (_, exp_vals) = expected_rsp_photo_load_oracle("rsp_load_step");
+    let (_, act_vals) = cached_rsp_photo_load_default();
+    assert_eq!(act_vals, &exp_vals);
+}
+
+#[test]
+fn rsp_photo_load_flag_off_flags_match_mesa_oracle() {
+    let (exp_ints, _) = expected_rsp_photo_load_oracle("rsp_load_flag_off");
+    let (act_ints, _) = cached_rsp_photo_load_flag_off();
+    assert_eq!(act_ints, &exp_ints);
+}
+
+#[test]
+fn rsp_photo_load_flag_off_state_matches_mesa_0ulp() {
+    let (_, exp_vals) = expected_rsp_photo_load_oracle("rsp_load_flag_off");
+    let (_, act_vals) = cached_rsp_photo_load_flag_off();
+    assert_eq!(act_vals, &exp_vals);
+}
+
+#[test]
+fn rsp_photo_load_set_age_flags_match_mesa_oracle() {
+    let (exp_ints, _) = expected_rsp_photo_load_oracle("rsp_load_set_age");
+    let (act_ints, _) = cached_rsp_photo_load_set_age();
+    assert_eq!(act_ints, &exp_ints);
+}
+
+#[test]
+fn rsp_photo_load_set_age_state_matches_mesa_0ulp() {
+    let (_, exp_vals) = expected_rsp_photo_load_oracle("rsp_load_set_age");
+    let (_, act_vals) = cached_rsp_photo_load_set_age();
+    assert_eq!(act_vals, &exp_vals);
+}
+
+#[test]
+fn rsp_photo_load_oracle_tsv_consumes_every_row() {
+    let total_rows = RSP_PHOTO_LOAD_ORACLE_TSV
+        .lines()
+        .filter(|raw| {
+            !raw.is_empty()
+                && !raw.starts_with('#')
+                && !raw.starts_with("case_id")
+        })
+        .count();
+    let consumed_rows: usize =
+        ["rsp_load_step", "rsp_load_flag_off", "rsp_load_set_age"]
+            .into_iter()
+            .map(|case_id| {
+                let (ints, vals) = expected_rsp_photo_load_oracle(case_id);
+                ints.len() + vals.len()
+            })
+            .sum();
+    assert_eq!(
+        consumed_rows, total_rows,
+        "every oracle row must be consumed"
+    );
+}

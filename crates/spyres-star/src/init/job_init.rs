@@ -389,10 +389,9 @@ pub(crate) fn run_model_builder_tail(
 /// Runs `body` with the settings `model_builder` holds from before the model
 /// is read or built to its end (`star/private/init.f90:915-922,
 /// 1120-1122`): `num_trace_history_values = 0` and
-/// `warning_limit_for_max_residual = 1`, both restored afterwards, and
-/// `doing_first_model_of_run = .true.` before and after.
-/// `doing_first_model_after_restart = .false.` (`init.f90:922`) is read
-/// nowhere else in `star`, so `SPYRES` does not store it.
+/// `warning_limit_for_max_residual = 1`, both restored afterwards,
+/// `doing_first_model_of_run = .true.` before and after, and
+/// `doing_first_model_after_restart = .false.`.
 fn hold_model_builder_settings(
     model: &mut StarModel,
     extras: &mut dyn StarExtras,
@@ -404,8 +403,10 @@ fn hold_model_builder_settings(
     let saved_warning_limit = model.controls.warning_limit_for_max_residual;
     model.controls.warning_limit_for_max_residual = 1.0;
     model.doing_first_model_of_run = true;
+    model.doing_first_model_after_restart = false;
     let res = body(model, extras);
     model.doing_first_model_of_run = true;
+    model.doing_first_model_after_restart = false;
     model.controls.output.num_trace_history_values = saved_trace_vals;
     // `star/private/init.f90:1122`.
     model.controls.warning_limit_for_max_residual = saved_warning_limit;
@@ -790,29 +791,7 @@ fn init_or_update_model_impl_inner(
             &photo_name,
             extras,
         )?;
-        if m.controls.rsp_flag && photo_load {
-            return Err(StarError::InvalidInput(String::from(
-                "load_saved_photo of an RSP photo: the RSP route after a \
-                 non-restart photo load is not ported \
-                 (star/job/run_star_support.f90:1624-1628)",
-            )));
-        }
-        if m.controls.rsp_flag {
-            // An `RSP` star takes the `RSP` set-up of `finish_load_model`
-            // (`star/private/read_model.f90:150-181`), then the `&star_job`
-            // changes with `restart = .true.` (`run_star_support.f90:463`).
-            carry_extras_hooks(&hooks, &mut m);
-            crate::init::restart::finish_restart(&mut m, extras)?;
-            crate::rsp::driver::rsp_star_job_controls_after(
-                &mut m, bundle, restart, extras,
-            )?;
-            m.save_old_values();
-            set_job_cumulative_energy_error(&mut m, &bundle.job, restart);
-            println!();
-            println!();
-            extras.extras_startup(&mut m, true)?;
-            return Ok(InitModelOutcome::Model(Box::new(m)));
-        }
+        m.aux.loaded_from_saved_photo = photo_load;
         m
     } else if let Some(mut prev) = existing_model {
         // `model_builder` starts with `s% dt = 0` and `s% termination_code =
@@ -820,6 +799,8 @@ fn init_or_update_model_impl_inner(
         // read a new star, which starts that way.
         prev.dt = 0.0;
         prev.aux.step_hist.termination_code = None;
+        prev.doing_first_model_after_restart = false;
+        prev.aux.loaded_from_saved_photo = false;
         prev
     } else if job.load_saved_model {
         did_load_saved_model = true;
@@ -1145,6 +1126,8 @@ fn init_or_update_model_impl_inner(
         )?;
     }
 
+    let rsp_before_after = model.controls.rsp_flag;
+    let time_before = model.time_sec;
     do_star_job_controls_after(
         &mut model,
         &job,
@@ -1154,27 +1137,37 @@ fn init_or_update_model_impl_inner(
         extras,
     )?;
 
-    model.sync_mesh_and_pack()?;
-    // `other_cgrav` runs inside the `set_vars` below (`set_cgrav`,
-    // `star/private/hydro_vars.f90:525,763-776`) from the installed handle.
-    crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
+    if model.controls.rsp_flag {
+        crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
+        if !rsp_before_after
+            || model.time_sec.to_bits() != time_before.to_bits()
+        {
+            model.aux.rsp.time_sec = model.time_sec;
+            model.aux.rsp.time_old_sec = model.aux.rsp.time_sec;
+        }
+    } else {
+        model.sync_mesh_and_pack()?;
+        // `other_cgrav` runs inside the `set_vars` below (`set_cgrav`,
+        // `star/private/hydro_vars.f90:525,763-776`) from the installed handle.
+        crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
 
-    set_hydro_vars(&mut model, false, false)?;
-    // Re-applying `report.f90:177, 260, 276-325` here offsets the non-upstream
-    // `set_hydro_vars` reset above so `extras_startup` (`run_star_support.f90:
-    // 479`) and subsequent history/profile/limit checks see populated report
-    // fields (`entropy` in `k_B/baryon`, `center_degeneracy`, `dr_div_csound`,
-    // `v_div_csound`).
-    crate::io::report::do_report_summaries(&mut model)?;
-    if model.controls.rsp2_flag {
-        let (e0, _) =
-            crate::rsp::driver::rsp_total_energy_integrals(&mut model);
-        model.aux.total_energy = e0;
-        model.aux.rsp.total_energy_old = e0;
-        model.aux.rsp.time_sec = model.time_sec;
-        model.aux.rsp.time_old_sec = model.aux.rsp.time_sec;
+        set_hydro_vars(&mut model, false, false)?;
+        // Re-applying `report.f90:177, 260, 276-325` here offsets the non-upstream
+        // `set_hydro_vars` reset above so `extras_startup` (`run_star_support.f90:
+        // 479`) and subsequent history/profile/limit checks see populated report
+        // fields (`entropy` in `k_B/baryon`, `center_degeneracy`, `dr_div_csound`,
+        // `v_div_csound`).
+        crate::io::report::do_report_summaries(&mut model)?;
+        if model.controls.rsp2_flag {
+            let (e0, _) =
+                crate::rsp::driver::rsp_total_energy_integrals(&mut model);
+            model.aux.total_energy = e0;
+            model.aux.rsp.total_energy_old = e0;
+            model.aux.rsp.time_sec = model.time_sec;
+            model.aux.rsp.time_old_sec = model.aux.rsp.time_sec;
+        }
+        model.save_start_values()?;
     }
-    model.save_start_values()?;
     model.save_old_values();
     model.m_center_old = model.m_center;
     model.xmstar_old = model.xmstar;
@@ -1304,15 +1297,16 @@ pub(crate) fn do_star_job_controls_after(
         }
     }
 
-    // `model_builder` ends with `doing_first_model_of_run = .true.`
-    // (`star/private/init.f90:1120`), and every fresh (non-restart) run
-    // starts with `need_to_set_history_names_etc = .true.` (`init.f90:583`)
-    // before `do_star_job_controls_after`; a relax there clears
-    // `doing_first_model_of_run` in `finish_step` (`evolve.f90:2366`) and only
-    // a subsequent `do_history_info` call clears `need_to_set_history_names_etc`
-    // (`history.f90:499`).
+    // `model_builder` ends non-restart build/model loads with
+    // `doing_first_model_of_run = .true.` (`star/private/init.f90:1120`),
+    // while `load_restart_photo` (`restart` and `load_saved_photo`) sets
+    // `doing_first_model_of_run = .false.` and
+    // `doing_first_model_after_restart = .true.` (`init.f90:900-901`). Every
+    // non-restart run starts with fresh history headers (`init.f90:583`).
     if !restart {
-        model.doing_first_model_of_run = true;
+        if !model.doing_first_model_after_restart {
+            model.doing_first_model_of_run = true;
+        }
         model.controls.output.need_to_set_history_names_etc = true;
         model.aux.step_hist.need_to_update_history_now = false;
     }

@@ -46,16 +46,13 @@ crate = "spyres-star"
 symbol = "init_or_update_model_impl_inner"
 literal_fragment = "non-restart photo load is not ported"
 file_hint = "crates/spyres-star/src/init/job_init.rs"
-classification = "unported_branch"
+classification = "resolved"
 issue = "#1784"
 upstream_ref = "star/job/run_star_support.f90"
-manifest_files = ["star/job/run_star_support.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = [
-  "star/job/run_star_support.f90::before_evolve_loop",
-  "star/job/run_star_support.f90::do_before_evolve_loop",
-]
-notes = "A05: RSP load_saved_photo non-restart path."
+manifest_files = []
+manifest_policy = "not_applicable"
+manifest_routines = []
+notes = "A05: RSP load_saved_photo non-restart path ported in S4a-3 PR1 (#1784)."
 
 [[entries]]
 id = "star::evolve::do_internal_evolve_rsp_relax"

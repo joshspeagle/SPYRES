@@ -1,0 +1,60 @@
+# SPYRES MESA 26.4.1 non-restart load_saved_photo oracle vectors (#1784)
+# mesa_version: r26.4.1
+# mesa_git_commit: c8c202662922a22b3efefa824473ad615c623afd
+# mesasdk_version: x86_64-linux-26.6.1
+# math_backend: CRMATH
+# compiler: GCC version 15.2.0
+# fflags: -march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-line-length-none
+case_id	role	field	part	raw_bits_hex	decimal
+rsp_load_step	out	extras_startup_restart	int	-	0
+rsp_load_step	out	doing_first_model_of_run	int	-	0
+rsp_load_step	out	doing_first_model_after_restart	int	-	1
+rsp_load_step	out	rsp_flag	int	-	1
+rsp_load_step	out	model_number	int	-	7255
+rsp_load_step	out	time	val	4122B9D94C649975	 6.1361264920501283E+005
+rsp_load_step	out	star_age	val	3F93E92EF228AC37	 1.9444211511807388E-002
+rsp_load_step	out	r(1)	val	42500ABB2B57C31A	 2.7559806089504846E+011
+rsp_load_step	out	v(1)	val	C052A4D7C07995B2	-7.4575668448195557E+001
+rsp_load_step	out	L(1)	val	0000000000000000	 0.0000000000000000E+000
+rsp_load_step	out	RSP_Et(75)	val	424ECF7CAE5D24C3	 2.6466014738628720E+011
+rsp_load_step	out	max_RSP_Et	val	4280D3774A097E87	 2.3125531855838159E+012
+rsp_load_step	out	post_doing_first_model_after_restart	int	-	1
+rsp_load_step	out	post_model_number	int	-	7256
+rsp_load_step	out	post_time	val	4122BA8D2E9F5679	 6.1370259105940082E+005
+rsp_load_step	out	post_star_age	val	3F93E9EE3640BC0E	 1.9447061597187391E-002
+rsp_load_step	out	post_r(1)	val	42500ABB21D4D035	 2.7559805115525323E+011
+rsp_load_step	out	post_v(1)	val	C061C021E3DAF985	-1.4200413697021955E+002
+rsp_load_step	out	post_L(1)	val	47386CE0C7383C27	 1.2682343360593430E+035
+rsp_load_step	out	post_RSP_Et(75)	val	424ECF24898EE9C8	 2.6464859420582642E+011
+rsp_load_step	out	post_max_RSP_Et	val	4280D5221F7A13A4	 2.3134483208344551E+012
+rsp_load_flag_off	out	extras_startup_restart	int	-	0
+rsp_load_flag_off	out	doing_first_model_of_run	int	-	0
+rsp_load_flag_off	out	doing_first_model_after_restart	int	-	1
+rsp_load_flag_off	out	rsp_flag	int	-	0
+rsp_load_flag_off	out	model_number	int	-	7255
+rsp_load_flag_off	out	time	val	4122B9D94C649975	 6.1361264920501283E+005
+rsp_load_flag_off	out	star_age	val	3F93E92EF228AC37	 1.9444211511807388E-002
+rsp_load_flag_off	out	r(1)	val	42500ABB2B57C31A	 2.7559806089504846E+011
+rsp_load_flag_off	out	v(1)	val	C052A4D7C07995B2	-7.4575668448195557E+001
+rsp_load_flag_off	out	L(1)	val	0000000000000000	 0.0000000000000000E+000
+rsp_load_set_age	out	extras_startup_restart	int	-	0
+rsp_load_set_age	out	doing_first_model_of_run	int	-	0
+rsp_load_set_age	out	doing_first_model_after_restart	int	-	1
+rsp_load_set_age	out	rsp_flag	int	-	1
+rsp_load_set_age	out	model_number	int	-	7255
+rsp_load_set_age	out	time	val	4182CF4EC0000000	 3.9447000000000000E+007
+rsp_load_set_age	out	star_age	val	3FF4000000000000	 1.2500000000000000E+000
+rsp_load_set_age	out	r(1)	val	42500ABB2B57C31A	 2.7559806089504846E+011
+rsp_load_set_age	out	v(1)	val	C052A4D7C07995B2	-7.4575668448195557E+001
+rsp_load_set_age	out	L(1)	val	0000000000000000	 0.0000000000000000E+000
+rsp_load_set_age	out	RSP_Et(75)	val	424ECF7CAE5D24C3	 2.6466014738628720E+011
+rsp_load_set_age	out	max_RSP_Et	val	4280D3774A097E87	 2.3125531855838159E+012
+rsp_load_set_age	out	post_doing_first_model_after_restart	int	-	1
+rsp_load_set_age	out	post_model_number	int	-	7256
+rsp_load_set_age	out	post_time	val	4182CF518F88EAF4	 3.9447089941854388E+007
+rsp_load_set_age	out	post_star_age	val	3FF40002FD10603F	 1.2500028500853799E+000
+rsp_load_set_age	out	post_r(1)	val	42500ABB21D4D035	 2.7559805115525323E+011
+rsp_load_set_age	out	post_v(1)	val	C061C021E3DAF985	-1.4200413697021955E+002
+rsp_load_set_age	out	post_L(1)	val	47386CE0C7383C27	 1.2682343360593430E+035
+rsp_load_set_age	out	post_RSP_Et(75)	val	424ECF24898EE9C8	 2.6464859420582642E+011
+rsp_load_set_age	out	post_max_RSP_Et	val	4280D5221F7A13A4	 2.3134483208344551E+012

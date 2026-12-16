@@ -61,6 +61,7 @@ pub(crate) fn rsp_star_job_controls_after(
     )?;
     if model.time_sec.to_bits() != time_before.to_bits() {
         model.aux.rsp.time_sec = model.time_sec;
+        model.aux.rsp.time_old_sec = model.time_sec;
     }
     Ok(())
 }
@@ -170,6 +171,8 @@ pub(crate) fn init_rsp_model_from_bundle(
             prev.controls = controls.clone();
             prev.controls.rsp_flag = true;
             prev.controls.v_flag = true;
+            prev.doing_first_model_after_restart = false;
+            prev.aux.loaded_from_saved_photo = false;
             if !job.set_tau_factor && !job.set_initial_tau_factor {
                 prev.controls.tau_factor = prev_tau;
             }
@@ -373,7 +376,13 @@ pub(crate) fn rsp_finish_load_model(
         // `RSP_setup_part2` with `restart`: `finish_rsp_photo_in`
         // (`star/private/rsp.f90:306-309`).
         photo.restore(model)?;
-        return finish_load_model_rsp_tail(model, Some(&csound_face));
+        finish_load_model_rsp_tail(model, Some(&csound_face))?;
+        // Upstream `rsp` steps read `s% time` (`model.time_sec`); sync
+        // `RspState`'s copies after photo restore (`rsp_finish_load_model`
+        // `.mod` branch :412-413).
+        model.aux.rsp.time_sec = model.time_sec;
+        model.aux.rsp.time_old_sec = model.time_old_sec;
+        return Ok(());
     }
 
     if !build_flag {
