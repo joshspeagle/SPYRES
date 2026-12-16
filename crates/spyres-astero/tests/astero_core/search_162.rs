@@ -496,3 +496,23 @@ fn test_checking_age_rejects_nonpositive_dt_for_smaller_steps() {
     .expect_err("dt_for_smaller_steps_before_age_target <= 0 must abort");
     assert!(matches!(err, StarError::InvalidInput(_)));
 }
+
+#[test]
+fn test_scan_bounds_from_targets_valid_targets_scales_first_and_last() {
+    let (lo, hi) = spyres_astero::scan_bounds_from_targets(
+        &[2100.0, 2300.0, 2500.0, -1.0],
+        0.9,
+        1.1,
+        135.0,
+    );
+    assert_eq!(lo, 0.9 * 2100.0);
+    assert_eq!(hi, 1.1 * 2500.0);
+}
+
+#[test]
+fn test_scan_bounds_from_targets_empty_targets_falls_back_to_dnu() {
+    let (lo, hi) =
+        spyres_astero::scan_bounds_from_targets(&[-1.0, 0.0], 0.9, 1.1, 135.0);
+    assert_eq!(lo, 0.5 * 135.0);
+    assert_eq!(hi, 35.0 * 135.0);
+}

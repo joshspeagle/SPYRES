@@ -258,69 +258,6 @@ def eval_sobolev_feii_5169_tau_jax(
     )
 
 
-def solve_gyre_mesa_modes(
-    mesa_str: str,
-    l_deg: int,
-    omega_min: float,
-    omega_max: float,
-    n_scan: int = 200,
-    nonadiabatic: bool = True,
-) -> list[tuple[int, int, int, int, float, float, float, float, float]]:
-    r"""Solve the 4th/6th-order `GYRE` BVP on a `GYRE` MESA model string.
-
-    Args:
-        mesa_str: `GYRE` v101/v120 structure table text.
-        l_deg: Spherical harmonic degree $\ell$.
-        omega_min, omega_max: Dimensionless frequency scan bounds.
-        n_scan: Number of scan intervals.
-        nonadiabatic: Whether to include radiative cooling perturbations.
-
-    Returns:
-        List of eigenmode tuples `(l, n_p, n_g, n_pg, omega_re, omega_im,
-        freq_uhz, inertia, eta_growth)`.
-    """
-    return list(
-        _rust.star_solve_gyre_mesa_modes(
-            str(mesa_str),
-            int(l_deg),
-            float(omega_min),
-            float(omega_max),
-            int(n_scan),
-            bool(nonadiabatic),
-        )
-    )
-
-
-def solve_adipls_fgong_modes(
-    fgong_str: str,
-    l_deg: int,
-    freq_min_uhz: float,
-    freq_max_uhz: float,
-    n_scan: int = 500,
-) -> list[tuple[int, int, int, int, float, float, float, float]]:
-    r"""Solve the 4th/6th-order `ADIPLS` BVP on an `FGONG` model string.
-
-    Args:
-        fgong_str: `FGONG` structure file text.
-        l_deg: Spherical harmonic degree $\ell$.
-        freq_min_uhz, freq_max_uhz: Frequency scan bounds (`uHz`).
-        n_scan: Number of scan intervals.
-
-    Returns:
-        List of eigenmode tuples `(l, n_p, n_g, n_pg, sigma2, freq_uhz,
-        inertia, delta_nu_share)`.
-    """
-    return list(
-        _rust.star_solve_adipls_fgong_modes(
-            str(fgong_str),
-            int(l_deg),
-            float(freq_min_uhz),
-            float(freq_max_uhz),
-            int(n_scan),
-        )
-    )
-
-
 def run_stella_from_hyd_abn(
     hyd_str: str,
     abn_str: str,

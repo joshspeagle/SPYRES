@@ -507,8 +507,6 @@ def star_export_saio(model: RustStarModel, keep_surface_point: bool = False, add
 def star_export_cafein(model: RustStarModel, add_center_point: bool = True) -> str: ...  # noqa: E501
 def star_export_gr1d(model: RustStarModel) -> str: ...
 def star_export_pulse_by_format(model: RustStarModel, format: str, add_center_point: bool = True, keep_surface_point: bool = False, add_atmosphere: bool = False) -> str: ...  # noqa: E501
-def star_solve_gyre_mesa_modes(mesa_str: str, l: int, omega_min: float, omega_max: float, n_scan: int = 200, _nonadiabatic: bool = True) -> list[tuple[int, int, int, int, float, float, float, float, float]]: ...  # noqa: E501
-def star_solve_adipls_fgong_modes(fgong_str: str, l: int, freq_min_uhz: float, freq_max_uhz: float, n_scan: int = 500) -> list[tuple[int, int, int, int, float, float, float, float]]: ...  # noqa: E501
 def star_export_stella_pair(model: RustStarModel) -> tuple[str, str]: ...
 def star_run_stella_from_hyd_abn(hyd_str: str, abn_str: str, eta_str: str, times_days: list[float]) -> tuple[list[tuple[float, float]], list[tuple[float, float, float, float]]]: ...  # noqa: E501
 
@@ -689,7 +687,6 @@ class PyRspBuildContext:
     x_character_ctrl: list[str]
     def eval_lina(self, teff_k: float, l_lsun: float, n_modes: int = 3) -> tuple[list[float], list[float]]: ...  # noqa: E501
 
-def star_solve_gyre_mesa_modes_full(gyre_content: str, l: int = 0, omega_min: float = 0.5, omega_max: float = 12.0, n_freq: int = 400) -> list[tuple[int, int, int, int, float, list[float], list[float]]]: ...  # noqa: E501
 def star_extras_snapshot(model: RustStarModel, case_dir: str = "", include_history: bool = True) -> dict[str, Any]: ...  # noqa: E501
 def star_apply_extras_updates(model: RustStarModel, updates: dict[str, Any]) -> None: ...  # noqa: E501
 def binary_extras_snapshot(bin: RustBinarySystem, case_dir: str = "") -> dict[str, Any]: ...  # noqa: E501
@@ -700,9 +697,6 @@ def star_parse_rn_stages(case_dir: str, skip_optional: bool = True) -> list[tupl
 def star_prewarm_rate_tables(net_names: list[str], search_dir: str | None = None) -> int: ...  # noqa: E501
 def star_rates_cache_dir() -> str | None: ...
 def star_run_test_suite_case(case_dir: str, skip_optional: bool = True, max_steps_per_stage: int | None = None, verify_restart: bool = False, allow_unsupported_controls: bool = False, extras: Any = None) -> dict[str, Any]: ...  # noqa: E501
-def star_eval_linear_oscillation_modes(model: Any, l: int = 1, n_orders: list[int] = ...) -> list[dict[str, Any]]: ...  # noqa: E501
-def star_eval_target_mode_frequency_and_growth(model: Any) -> tuple[dict[str, Any], bool]: ...  # noqa: E501
-def star_eval_astero_scaling_dnu_numax_uhz(model: Any) -> tuple[float, float]: ...  # noqa: E501
 def star_eval_rsp_lina_modes(m_msun: float, l_lsun: float, teff_k: float, x_h: float = 0.73, z_metal: float = 0.007, n_modes: int = 3) -> list[dict[str, Any]]: ...  # noqa: E501
 def star_build_rsp_envelope_model(m_msun: float, l_lsun: float, teff_k: float, x_h: float = 0.73, z_metal: float = 0.007) -> Any: ...  # noqa: E501
 def star_run_astero_test_suite_case(case_dir: str, skip_optional: bool = True, max_steps_per_stage: int | None = None, verify_restart: bool = True, allow_unsupported_controls: bool = False, extras: Any = None) -> dict[str, Any]: ...  # noqa: E501

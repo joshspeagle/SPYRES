@@ -13,8 +13,30 @@ use spyres_const::{
     AVO, BOLTZM, BOLTZ_SIGMA, CLIGHT, ME, M_SUN, PI, QE, SECDAY,
 };
 
-use crate::pulse::bvp_recon::parse_fortran_float;
 use crate::state::model::StarModel;
+
+/// Parses a Fortran floating-point token (including bare signed exponents such as `1.25-102`).
+#[must_use]
+pub fn parse_fortran_float(tok: &str) -> f64 {
+    let s = tok.trim().replace(['D', 'd'], "E");
+    if let Ok(v) = s.parse::<f64>() {
+        return v;
+    }
+    let bytes = s.as_bytes();
+    for i in (1..bytes.len()).rev() {
+        if (bytes[i] == b'+' || bytes[i] == b'-')
+            && bytes[i - 1] != b'E'
+            && bytes[i - 1] != b'e'
+        {
+            let mut fixed = String::with_capacity(s.len() + 1);
+            fixed.push_str(&s[..i]);
+            fixed.push('E');
+            fixed.push_str(&s[i..]);
+            return fixed.parse::<f64>().unwrap_or(0.0);
+        }
+    }
+    0.0
+}
 
 /// Configuration options for MESA-to-STELLA `.hyd` and `.abn` model export.
 #[derive(Debug, Clone, Copy, PartialEq)]

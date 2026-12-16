@@ -507,28 +507,8 @@ def test_star_model_riemann_profile_and_pulse_exporters() -> None:
     assert model.to_pulse_str("osc", add_center_point=True) == osc_txt
 
 
-def test_pulse_bvp_and_stella_smoke_counts_and_sobolev_autodiff() -> None:
-    """Verify GYRE (34 modes) and ADIPLS (46 modes) counts, STELLA
-    hydrodynamics/abundance smoke run, and JAX Sobolev optical-depth autodiff.
-    """
-    gyre_dir = _GOLDEN_DIR / "gyre"
-    mesa_str = (gyre_dir / "model.dat").read_text(encoding="utf-8")
-    modes_gyre = []
-    for deg in (0, 1):
-        modes_gyre.extend(
-            star.solve_gyre_mesa_modes(mesa_str, deg, 1.0, 20.0, 200, False)
-        )
-    assert len(modes_gyre) == 34
-
-    adipls_dir = _GOLDEN_DIR / "adipls"
-    fgong_str = (adipls_dir / "Gemma.fgong").read_text(encoding="utf-8")
-    modes_adipls = []
-    for deg in (0, 1, 2):
-        modes_adipls.extend(
-            star.solve_adipls_fgong_modes(fgong_str, deg, 220.0, 1000.0, 500)
-        )
-    assert len(modes_adipls) == 46
-
+def test_stella_smoke_produces_lightcurve_and_profiles() -> None:
+    """STELLA runner produces 30-day light curve and 400-zone hyd/abn files."""
     stella_dir = _GOLDEN_DIR / "stella"
     hyd_str = (stella_dir / "mesa.hyd").read_text(encoding="utf-8")
     abn_str = (stella_dir / "mesa.abn").read_text(encoding="utf-8")
@@ -544,7 +524,9 @@ def test_pulse_bvp_and_stella_smoke_counts_and_sobolev_autodiff() -> None:
     assert len(hyd_out.splitlines()) == 401
     assert len(abn_out.splitlines()) == 400
 
-    # Verify JAX Sobolev optical depth autodiff
+
+def test_sobolev_feii_5169_tau_jax_matches_finite_diff_grad() -> None:
+    """JAX Sobolev Fe II 5169 optical depth matches first-order gradients."""
     log_rho_j = jnp.array([-13.0, -12.3], dtype=jnp.float64)
     xfe_j = jnp.array([1.2e-3, 1.2e-3], dtype=jnp.float64)
     eta_j = jnp.array([1.0e-2, 2.0e-2], dtype=jnp.float64)
