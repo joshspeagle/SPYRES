@@ -13,6 +13,7 @@ pub use adipls_in::{
     parse_adipls_pruned_in_first, parse_adipls_pruned_stream,
     PrunedInputCursor,
 };
+pub(crate) use adipls_in::ParamRecord;
 pub use lexer::prune_adipls_c_in;
 pub use redistrb::{
     parse_redistrb_pruned_file, parse_redistrb_pruned_in, RedistrbInput,

@@ -1,0 +1,600 @@
+ open(  9,file=ttt.adipls.prt                ,status=unknown   ,form=formatted )
+ Enter res_adipar with i_param =           1
+ cntrd
+ mod.osc.cst.int.out                                   @
+ ifind,xmod,imlds,in,nprmod
+          -1   0.0000000000000000                2           1           0     @
+ xtrnct,ntrnsf,imdmod
+   0.0000000000000000                0           0     @
+ el,nsel,els1,dels,dfsig1,dfsig2,nsig1,nsig2
+   0.0000000000000000                3   0.0000000000000000        1.0000000000000000        0.0000000000000000        0.0000000000000000                1           1     @
+ itrsig,sig1,istsig,inomd1,itrds
+           6   220.00000000000000                1           1          10     @
+ dfsig,nsig,iscan,sig2
+   0.0000000000000000                1           1   0.0000000000000000          @
+ eltrw1, eltrw2, sgtrw1, sgtrw2
+   0.0000000000000000       -1.0000000000000000        0.0000000000000000       -1.0000000000000000          @
+  cgrav
+   6.6723200000000006E-008     @
+ iplneq,iturpr,icow,alb
+           0           0           0   1.0000000000000000          @
+ istsbc,fctsbc,ibotbc,fcttbc
+           1   0.0000000000000000                0   0.0000000000000000          @
+ mdintg,iriche,xfit,fcnorm,eps,epssol,itmax,dsigre
+           5           0  0.98999999999999999       0.50000000000000000        2.0000000000000001E-013   1.0000000000000001E-005           8   0.0000000000000000          @
+ fsig,dsigmx,irsevn,xmnevn,nftmax,itsord
+   1.0000000000000000E-003  0.10000000000000001                2   0.0000000000000000                3          -1     @
+ nout,nprcen,irsord,iekinr
+          10           0          20           0     @
+ iper,ivarf,kvarf,npvarf,nfmode
+           1           1           2           0           0     @
+ irotkr,nprtkr,igm1kr,npgmkr,ispcpr
+           0           0           0          50           0     @
+ icaswn, sigwn1, sigwn2, frqwn1, frqwn2, iorwn1, iorwn2, frlwn1, frlwn2
+       10010   0.0000000000000000       -1.0000000000000000        0.0000000000000000       -1.0000000000000000            -5000         100   0.0000000000000000       -1.0000000000000000          @
+ itssol,idgtss,moddet,iprdet,npout
+           0           0           0           0           0     @
+ imstsl,imissl,imjssl,idgnrk
+           1           2           2           0     @
+
+
+
+          ************************************************************
+ open( 10,file=obs.frq                       ,status=old       ,form=formatted )
+ open( 11,file=agsm.mesa                     ,status=unknown   ,form=unformatte)
+ open( 15,file=ttt.adipls.ssm                ,status=unknown   ,form=unformatte)
+ set nwmod no. 1 to           0
+ open(  2,file=amdl.mesa                     ,status=old       ,form=unformatte)
+ open(  2,file=amdl.mesa                     ,status=old       ,form=unformatte)
+
+ Finish reading model with M =   1.16944 Msun, R =  1.43462E+11 cm
+
+ Rewinding on entry
+
+
+
+          ************************************************************
+
+
+     l   =   0.0000000
+
+ surface mechanical boundary condition assumes isothermal atmosphere
+
+
+
+
+ integration of ordinary equations on whole interval
+
+
+
+
+
+ ********** for sig =  2.43345E+03  gamma = -8.76218E+06 is negative
+            standard condition used, istsbc reset to 0
+ isig,sig,det,det/detnrm:   0  2433.4535124180  8.883E-01  4.426E-02
+ isig,sig,det,det/detnrm:   1  2435.8869659304  8.822E-01  3.595E-02
+ isig,sig,det,det/detnrm:   2  2679.4756625234  5.012E-01  5.921E-02
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -1.895E-01  2.654E-04
+ isig,sig,det,det/detnrm:   4  2873.9109662308 -8.309E-01  3.722E-03
+ isig,sig,det,det/detnrm:   5  2969.1386113349  1.625E-01  2.479E-04
+ isig,sig,det,det/detnrm:   6  2953.5635480535 -9.032E-02  1.276E-04
+ isig,sig,det,det/detnrm:   7  2959.1283531379  4.811E-04  6.921E-07
+ isig,sig,det,det/detnrm:   8  2959.0988671268 -3.245E-07  4.667E-10
+
+
+ **********  iteration unconverged. dsig =  6.71579E-09 .gt.  eps =  2.00000E-13
+ nftcnt, orig. nfit:           1        1168
+
+
+ Retry iteration, changing nfit to  1096
+ Changing xfit from   0.98998 to   0.98258
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0  2433.4535124180  2.135E-01  1.112E-02
+ isig,sig,det,det/detnrm:   1  2435.8869659304  2.120E-01  1.514E-02
+ isig,sig,det,det/detnrm:   2  2679.4756625234  1.205E-01  2.579E-03
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -4.554E-02  1.357E-03
+ isig,sig,det,det/detnrm:   4  2873.9109582171 -1.997E-01  8.341E-03
+ isig,sig,det,det/detnrm:   5  2969.1386154334  3.905E-02  2.037E-03
+ isig,sig,det,det/detnrm:   6  2953.5635439661 -2.171E-02  7.152E-04
+ isig,sig,det,det/detnrm:   7  2959.1283531387  1.156E-04  4.307E-06
+ isig,sig,det,det/detnrm:   8  2959.0988671266 -7.799E-08  2.902E-09
+
+
+ **********  iteration unconverged. dsig =  6.71585E-09 .gt.  eps =  2.00000E-13
+ nftcnt, orig. nfit:           2        1096
+
+
+ Retry iteration, changing nfit to  1244
+ Changing xfit from   0.98998 to   0.99490
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0  2433.4535124180  5.375E+00  8.089E-03
+ isig,sig,det,det/detnrm:   1  2435.8869659304  5.337E+00  1.424E-02
+ isig,sig,det,det/detnrm:   2  2679.4756625234  3.032E+00  6.000E-04
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -1.146E+00  9.655E-04
+ isig,sig,det,det/detnrm:   4  2873.9109703283 -5.027E+00  1.522E-03
+ isig,sig,det,det/detnrm:   5  2969.1386092383  9.831E-01  4.425E-04
+ isig,sig,det,det/detnrm:   6  2953.5635501445 -5.465E-01  3.599E-04
+ isig,sig,det,det/detnrm:   7  2959.1283531375  2.911E-03  1.623E-06
+ isig,sig,det,det/detnrm:   8  2959.0988671268 -1.963E-06  1.095E-09
+
+
+ **********  iteration unconverged. dsig =  6.71577E-09 .gt.  eps =  2.00000E-13
+ nftcnt, orig. nfit:           3        1244
+
+
+ Retry iteration, changing nfit to  1024
+ Changing xfit from   0.98998 to   0.97096
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0  2433.4535124180  7.322E-02  4.593E-03
+ isig,sig,det,det/detnrm:   1  2435.8869659304  7.271E-02  4.325E-03
+ isig,sig,det,det/detnrm:   2  2679.4756625234  4.131E-02  1.581E-03
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -1.562E-02  1.569E-02
+ isig,sig,det,det/detnrm:   4  2873.9109514075 -6.849E-02  1.067E-02
+ isig,sig,det,det/detnrm:   5  2969.1386189153  1.339E-02  4.243E-01
+ isig,sig,det,det/detnrm:   6  2953.5635404937 -7.444E-03  8.267E-03
+ isig,sig,det,det/detnrm:   7  2959.1283531395  3.966E-05  5.820E-05
+ isig,sig,det,det/detnrm:   8  2959.0988671265 -2.675E-08  3.916E-08
+
+
+ **********  iteration unconverged. dsig =  6.71589E-09 .gt.  eps =  2.00000E-13
+ nftcnt, orig. nfit:           4        1024
+
+
+ Retry iteration, changing nfit to  1318
+ Changing xfit from   0.98998 to   0.99773
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0  2433.4535124180  2.840E+01  1.187E-02
+ isig,sig,det,det/detnrm:   1  2435.8869659304  2.820E+01  6.361E-03
+ isig,sig,det,det/detnrm:   2  2679.4756625234  1.602E+01  4.385E-04
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -6.057E+00  2.140E-04
+ isig,sig,det,det/detnrm:   4  2873.9109717370 -2.656E+01  1.411E-03
+ isig,sig,det,det/detnrm:   5  2969.1386085171  5.194E+00  1.486E-04
+ isig,sig,det,det/detnrm:   6  2953.5635508639 -2.887E+00  9.391E-05
+ isig,sig,det,det/detnrm:   7  2959.1283531374  1.538E-02  4.719E-07
+ isig,sig,det,det/detnrm:   8  2959.0988671269 -1.037E-05  3.184E-10
+
+
+ **********  iteration unconverged. dsig =  6.71576E-09 .gt.  eps =  2.00000E-13
+
+
+ ***** Convergence failed after   3 attempts to change nfit
+       Give up.
+
+ Reset nfit to  1168 from temporary value  1318
+
+
+ squared frequency =  2959.0988869995
+
+ period =  8.39669E+00  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.48615E-03 and occurs at x =   0.9998833
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-2),energy normalized vertical displacement:
+
+    1  0.0000000 -0.00000E+00 -2.57017E-06      -0.00000E+00
+  147  0.0220838  2.94789E-05 -1.78434E-06       6.33914E-03
+  293  0.0412639  7.12041E-05 -3.11564E-06       1.57910E-02
+  439  0.1721880 -7.57953E-05 -2.12222E-06      -3.32730E-02
+  585  0.4508387  1.29502E-04  4.12792E-06       4.56604E-02
+  731  0.7868038  8.32455E-04  2.80581E-06       1.84338E-01
+  877  0.9151300 -2.41107E-03 -3.62898E-07      -2.86646E-01
+ 1023  0.9707806  2.00897E-03  1.94712E-05       9.41270E-02
+ 1169  0.9900678  4.18282E-02  2.24191E-05       5.57479E-01
+ 1315  0.9976371 -2.58473E-01  7.43526E-05      -6.39055E-01
+ 1461  0.9999875  9.99629E-01  3.25507E-04       9.44967E-01
+ 1468  1.0000000  1.00000E+00  3.37941E-04       9.33028E-01
+
+
+
+ this is a p37(l =   0) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  4.02662E-09
+
+
+ storage needed in common/cderst/ in derivk:  7340
+
+
+ storage needed in common/cintst/ in vintk:   5868
+
+
+ radial variational integral.
+
+  sigv =  2.9629238E+03
+ (der.of gamma1 part)/total =  9.59843E-06
+ (surface term)/total =  2.20844E-05
+
+ period from eigenvalue    =    8.396688 minutes
+
+ period from var. integral =    8.391267 minutes
+
+ freqv. from var. integral =    1.986192 mhz
+
+
+
+          ************************************************************
+
+
+     l   =   0.0000000
+
+ surface mechanical boundary condition assumes isothermal atmosphere
+
+
+
+
+ integration of ordinary equations on whole interval
+
+
+
+
+
+ ********** for sig =  2.43345E+03  gamma = -8.76218E+06 is negative
+            standard condition used, istsbc reset to 0
+ isig,sig,det,det/detnrm:   0  2433.4535124180  8.883E-01  4.426E-02
+ isig,sig,det,det/detnrm:   1  2435.8869659304  8.822E-01  3.595E-02
+ isig,sig,det,det/detnrm:   2  2679.4756625234  5.012E-01  5.921E-02
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -1.895E-01  2.654E-04
+ isig,sig,det,det/detnrm:   4  2873.9109662308 -8.309E-01  3.722E-03
+ isig,sig,det,det/detnrm:   5  2969.1386113349  1.625E-01  2.479E-04
+ isig,sig,det,det/detnrm:   6  2953.5635480535 -9.032E-02  1.276E-04
+ isig,sig,det,det/detnrm:   7  2959.1283531379  4.811E-04  6.921E-07
+ isig,sig,det,det/detnrm:   8  2959.0988671268 -3.245E-07  4.667E-10
+
+
+ **********  iteration unconverged. dsig =  6.71579E-09 .gt.  eps =  2.00000E-13
+ nftcnt, orig. nfit:           1        1168
+
+
+ Retry iteration, changing nfit to  1096
+ Changing xfit from   0.98998 to   0.98258
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0  2433.4535124180  2.135E-01  1.112E-02
+ isig,sig,det,det/detnrm:   1  2435.8869659304  2.120E-01  1.514E-02
+ isig,sig,det,det/detnrm:   2  2679.4756625234  1.205E-01  2.579E-03
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -4.554E-02  1.357E-03
+ isig,sig,det,det/detnrm:   4  2873.9109582171 -1.997E-01  8.341E-03
+ isig,sig,det,det/detnrm:   5  2969.1386154334  3.905E-02  2.037E-03
+ isig,sig,det,det/detnrm:   6  2953.5635439661 -2.171E-02  7.152E-04
+ isig,sig,det,det/detnrm:   7  2959.1283531387  1.156E-04  4.307E-06
+ isig,sig,det,det/detnrm:   8  2959.0988671266 -7.799E-08  2.902E-09
+
+
+ **********  iteration unconverged. dsig =  6.71585E-09 .gt.  eps =  2.00000E-13
+ nftcnt, orig. nfit:           2        1096
+
+
+ Retry iteration, changing nfit to  1244
+ Changing xfit from   0.98998 to   0.99490
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0  2433.4535124180  5.375E+00  8.089E-03
+ isig,sig,det,det/detnrm:   1  2435.8869659304  5.337E+00  1.424E-02
+ isig,sig,det,det/detnrm:   2  2679.4756625234  3.032E+00  6.000E-04
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -1.146E+00  9.655E-04
+ isig,sig,det,det/detnrm:   4  2873.9109703283 -5.027E+00  1.522E-03
+ isig,sig,det,det/detnrm:   5  2969.1386092383  9.831E-01  4.425E-04
+ isig,sig,det,det/detnrm:   6  2953.5635501445 -5.465E-01  3.599E-04
+ isig,sig,det,det/detnrm:   7  2959.1283531375  2.911E-03  1.623E-06
+ isig,sig,det,det/detnrm:   8  2959.0988671268 -1.963E-06  1.095E-09
+
+
+ **********  iteration unconverged. dsig =  6.71577E-09 .gt.  eps =  2.00000E-13
+ nftcnt, orig. nfit:           3        1244
+
+
+ Retry iteration, changing nfit to  1024
+ Changing xfit from   0.98998 to   0.97096
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0  2433.4535124180  7.322E-02  4.593E-03
+ isig,sig,det,det/detnrm:   1  2435.8869659304  7.271E-02  4.325E-03
+ isig,sig,det,det/detnrm:   2  2679.4756625234  4.131E-02  1.581E-03
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -1.562E-02  1.569E-02
+ isig,sig,det,det/detnrm:   4  2873.9109514075 -6.849E-02  1.067E-02
+ isig,sig,det,det/detnrm:   5  2969.1386189153  1.339E-02  4.243E-01
+ isig,sig,det,det/detnrm:   6  2953.5635404937 -7.444E-03  8.267E-03
+ isig,sig,det,det/detnrm:   7  2959.1283531395  3.966E-05  5.820E-05
+ isig,sig,det,det/detnrm:   8  2959.0988671265 -2.675E-08  3.916E-08
+
+
+ **********  iteration unconverged. dsig =  6.71589E-09 .gt.  eps =  2.00000E-13
+ nftcnt, orig. nfit:           4        1024
+
+
+ Retry iteration, changing nfit to  1318
+ Changing xfit from   0.98998 to   0.99773
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0  2433.4535124180  2.840E+01  1.187E-02
+ isig,sig,det,det/detnrm:   1  2435.8869659304  2.820E+01  6.361E-03
+ isig,sig,det,det/detnrm:   2  2679.4756625234  1.602E+01  4.385E-04
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -6.057E+00  2.140E-04
+ isig,sig,det,det/detnrm:   4  2873.9109717370 -2.656E+01  1.411E-03
+ isig,sig,det,det/detnrm:   5  2969.1386085171  5.194E+00  1.486E-04
+ isig,sig,det,det/detnrm:   6  2953.5635508639 -2.887E+00  9.391E-05
+ isig,sig,det,det/detnrm:   7  2959.1283531374  1.538E-02  4.719E-07
+ isig,sig,det,det/detnrm:   8  2959.0988671269 -1.037E-05  3.184E-10
+
+
+ **********  iteration unconverged. dsig =  6.71576E-09 .gt.  eps =  2.00000E-13
+
+
+ ***** Convergence failed after   3 attempts to change nfit
+       Give up.
+
+ Reset nfit to  1168 from temporary value  1318
+
+
+ squared frequency =  2959.0988869995
+
+ period =  8.39669E+00  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.48615E-03 and occurs at x =   0.9998833
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-2),energy normalized vertical displacement:
+
+    1  0.0000000 -0.00000E+00 -2.57017E-06      -0.00000E+00
+  147  0.0220838  2.94789E-05 -1.78434E-06       6.33914E-03
+  293  0.0412639  7.12041E-05 -3.11564E-06       1.57910E-02
+  439  0.1721880 -7.57953E-05 -2.12222E-06      -3.32730E-02
+  585  0.4508387  1.29502E-04  4.12792E-06       4.56604E-02
+  731  0.7868038  8.32455E-04  2.80581E-06       1.84338E-01
+  877  0.9151300 -2.41107E-03 -3.62898E-07      -2.86646E-01
+ 1023  0.9707806  2.00897E-03  1.94712E-05       9.41270E-02
+ 1169  0.9900678  4.18282E-02  2.24191E-05       5.57479E-01
+ 1315  0.9976371 -2.58473E-01  7.43526E-05      -6.39055E-01
+ 1461  0.9999875  9.99629E-01  3.25507E-04       9.44967E-01
+ 1468  1.0000000  1.00000E+00  3.37941E-04       9.33028E-01
+
+
+
+ this is a p37(l =   0) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  4.02662E-09
+
+
+ radial variational integral.
+
+  sigv =  2.9629238E+03
+ (der.of gamma1 part)/total =  9.59843E-06
+ (surface term)/total =  2.20844E-05
+
+ period from eigenvalue    =    8.396688 minutes
+
+ period from var. integral =    8.391267 minutes
+
+ freqv. from var. integral =    1.986192 mhz
+
+
+
+          ************************************************************
+
+
+     l   =   0.0000000
+
+ surface mechanical boundary condition assumes isothermal atmosphere
+
+
+
+
+ integration of ordinary equations on whole interval
+
+
+
+
+
+ ********** for sig =  2.43345E+03  gamma = -8.76218E+06 is negative
+            standard condition used, istsbc reset to 0
+ isig,sig,det,det/detnrm:   0  2433.4535124180  8.883E-01  4.426E-02
+ isig,sig,det,det/detnrm:   1  2435.8869659304  8.822E-01  3.595E-02
+ isig,sig,det,det/detnrm:   2  2679.4756625234  5.012E-01  5.921E-02
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -1.895E-01  2.654E-04
+ isig,sig,det,det/detnrm:   4  2873.9109662308 -8.309E-01  3.722E-03
+ isig,sig,det,det/detnrm:   5  2969.1386113349  1.625E-01  2.479E-04
+ isig,sig,det,det/detnrm:   6  2953.5635480535 -9.032E-02  1.276E-04
+ isig,sig,det,det/detnrm:   7  2959.1283531379  4.811E-04  6.921E-07
+ isig,sig,det,det/detnrm:   8  2959.0988671268 -3.245E-07  4.667E-10
+
+
+ **********  iteration unconverged. dsig =  6.71579E-09 .gt.  eps =  2.00000E-13
+ nftcnt, orig. nfit:           1        1168
+
+
+ Retry iteration, changing nfit to  1096
+ Changing xfit from   0.98998 to   0.98258
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0  2433.4535124180  2.135E-01  1.112E-02
+ isig,sig,det,det/detnrm:   1  2435.8869659304  2.120E-01  1.514E-02
+ isig,sig,det,det/detnrm:   2  2679.4756625234  1.205E-01  2.579E-03
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -4.554E-02  1.357E-03
+ isig,sig,det,det/detnrm:   4  2873.9109582171 -1.997E-01  8.341E-03
+ isig,sig,det,det/detnrm:   5  2969.1386154334  3.905E-02  2.037E-03
+ isig,sig,det,det/detnrm:   6  2953.5635439661 -2.171E-02  7.152E-04
+ isig,sig,det,det/detnrm:   7  2959.1283531387  1.156E-04  4.307E-06
+ isig,sig,det,det/detnrm:   8  2959.0988671266 -7.799E-08  2.902E-09
+
+
+ **********  iteration unconverged. dsig =  6.71585E-09 .gt.  eps =  2.00000E-13
+ nftcnt, orig. nfit:           2        1096
+
+
+ Retry iteration, changing nfit to  1244
+ Changing xfit from   0.98998 to   0.99490
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0  2433.4535124180  5.375E+00  8.089E-03
+ isig,sig,det,det/detnrm:   1  2435.8869659304  5.337E+00  1.424E-02
+ isig,sig,det,det/detnrm:   2  2679.4756625234  3.032E+00  6.000E-04
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -1.146E+00  9.655E-04
+ isig,sig,det,det/detnrm:   4  2873.9109703283 -5.027E+00  1.522E-03
+ isig,sig,det,det/detnrm:   5  2969.1386092383  9.831E-01  4.425E-04
+ isig,sig,det,det/detnrm:   6  2953.5635501445 -5.465E-01  3.599E-04
+ isig,sig,det,det/detnrm:   7  2959.1283531375  2.911E-03  1.623E-06
+ isig,sig,det,det/detnrm:   8  2959.0988671268 -1.963E-06  1.095E-09
+
+
+ **********  iteration unconverged. dsig =  6.71577E-09 .gt.  eps =  2.00000E-13
+ nftcnt, orig. nfit:           3        1244
+
+
+ Retry iteration, changing nfit to  1024
+ Changing xfit from   0.98998 to   0.97096
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0  2433.4535124180  7.322E-02  4.593E-03
+ isig,sig,det,det/detnrm:   1  2435.8869659304  7.271E-02  4.325E-03
+ isig,sig,det,det/detnrm:   2  2679.4756625234  4.131E-02  1.581E-03
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -1.562E-02  1.569E-02
+ isig,sig,det,det/detnrm:   4  2873.9109514075 -6.849E-02  1.067E-02
+ isig,sig,det,det/detnrm:   5  2969.1386189153  1.339E-02  4.243E-01
+ isig,sig,det,det/detnrm:   6  2953.5635404937 -7.444E-03  8.267E-03
+ isig,sig,det,det/detnrm:   7  2959.1283531395  3.966E-05  5.820E-05
+ isig,sig,det,det/detnrm:   8  2959.0988671265 -2.675E-08  3.916E-08
+
+
+ **********  iteration unconverged. dsig =  6.71589E-09 .gt.  eps =  2.00000E-13
+ nftcnt, orig. nfit:           4        1024
+
+
+ Retry iteration, changing nfit to  1318
+ Changing xfit from   0.98998 to   0.99773
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0  2433.4535124180  2.840E+01  1.187E-02
+ isig,sig,det,det/detnrm:   1  2435.8869659304  2.820E+01  6.361E-03
+ isig,sig,det,det/detnrm:   2  2679.4756625234  1.602E+01  4.385E-04
+ isig,sig,det,det/detnrm:   3  2947.4232287758 -6.057E+00  2.140E-04
+ isig,sig,det,det/detnrm:   4  2873.9109717370 -2.656E+01  1.411E-03
+ isig,sig,det,det/detnrm:   5  2969.1386085171  5.194E+00  1.486E-04
+ isig,sig,det,det/detnrm:   6  2953.5635508639 -2.887E+00  9.391E-05
+ isig,sig,det,det/detnrm:   7  2959.1283531374  1.538E-02  4.719E-07
+ isig,sig,det,det/detnrm:   8  2959.0988671269 -1.037E-05  3.184E-10
+
+
+ **********  iteration unconverged. dsig =  6.71576E-09 .gt.  eps =  2.00000E-13
+
+
+ ***** Convergence failed after   3 attempts to change nfit
+       Give up.
+
+ Reset nfit to  1168 from temporary value  1318
+
+
+ squared frequency =  2959.0988869995
+
+ period =  8.39669E+00  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.48615E-03 and occurs at x =   0.9998833
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-2),energy normalized vertical displacement:
+
+    1  0.0000000 -0.00000E+00 -2.57017E-06      -0.00000E+00
+  147  0.0220838  2.94789E-05 -1.78434E-06       6.33914E-03
+  293  0.0412639  7.12041E-05 -3.11564E-06       1.57910E-02
+  439  0.1721880 -7.57953E-05 -2.12222E-06      -3.32730E-02
+  585  0.4508387  1.29502E-04  4.12792E-06       4.56604E-02
+  731  0.7868038  8.32455E-04  2.80581E-06       1.84338E-01
+  877  0.9151300 -2.41107E-03 -3.62898E-07      -2.86646E-01
+ 1023  0.9707806  2.00897E-03  1.94712E-05       9.41270E-02
+ 1169  0.9900678  4.18282E-02  2.24191E-05       5.57479E-01
+ 1315  0.9976371 -2.58473E-01  7.43526E-05      -6.39055E-01
+ 1461  0.9999875  9.99629E-01  3.25507E-04       9.44967E-01
+ 1468  1.0000000  1.00000E+00  3.37941E-04       9.33028E-01
+
+
+
+ this is a p37(l =   0) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  4.02662E-09
+
+
+ radial variational integral.
+
+  sigv =  2.9629238E+03
+ (der.of gamma1 part)/total =  9.59843E-06
+ (surface term)/total =  2.20844E-05
+
+ period from eigenvalue    =    8.396688 minutes
+
+ period from var. integral =    8.391267 minutes
+
+ freqv. from var. integral =    1.986192 mhz
+
+
+ Exiting adipls
+ --------------------------------------------------
+

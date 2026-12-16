@@ -1,0 +1,267 @@
+ open(  9,file=ttt.adipls.prt                ,status=unknown   ,form=formatted )
+ Enter res_adipar with i_param =           1
+ cntrd
+ mod.osc.cst.int.out                                   @
+ ifind,xmod,imlds,in,nprmod
+          -1   0.0000000000000000                2           1           0     @
+ xtrnct,ntrnsf,imdmod
+   0.0000000000000000                0           0     @
+ el,nsel,els1,dels,dfsig1,dfsig2,nsig1,nsig2
+   0.0000000000000000                3   0.0000000000000000        1.0000000000000000        0.0000000000000000        0.0000000000000000                1           1     @
+ itrsig,sig1,istsig,inomd1,itrds
+           4   220.00000000000000                1           1          10     @
+ dfsig,nsig,iscan,sig2
+   0.0000000000000000                1           1   0.0000000000000000          @
+ eltrw1, eltrw2, sgtrw1, sgtrw2
+   0.0000000000000000       -1.0000000000000000        0.0000000000000000       -1.0000000000000000          @
+  cgrav
+   6.6723200000000006E-008     @
+ iplneq,iturpr,icow,alb
+           0           0           0   1.0000000000000000          @
+ istsbc,fctsbc,ibotbc,fcttbc
+           1   0.0000000000000000                0   0.0000000000000000          @
+ mdintg,iriche,xfit,fcnorm,eps,epssol,itmax,dsigre
+           5           0  0.98999999999999999       0.50000000000000000        2.0000000000000001E-013   1.0000000000000001E-005           8   0.0000000000000000          @
+ fsig,dsigmx,irsevn,xmnevn,nftmax,itsord
+   1.0000000000000000E-003  0.10000000000000001                2   0.0000000000000000                3          -1     @
+ nout,nprcen,irsord,iekinr
+          10           0          20           0     @
+ iper,ivarf,kvarf,npvarf,nfmode
+           1           1           2           0           0     @
+ irotkr,nprtkr,igm1kr,npgmkr,ispcpr
+           0           0           0          50           0     @
+ icaswn, sigwn1, sigwn2, frqwn1, frqwn2, iorwn1, iorwn2, frlwn1, frlwn2
+       10010   0.0000000000000000       -1.0000000000000000        0.0000000000000000       -1.0000000000000000            -5000         100   0.0000000000000000       -1.0000000000000000          @
+ itssol,idgtss,moddet,iprdet,npout
+           0           0           0           0           0     @
+ imstsl,imissl,imjssl,idgnrk
+           1           2           2           0     @
+
+
+
+          ************************************************************
+ open( 10,file=trial.ssm                     ,status=old       ,form=unformatte)
+ open( 11,file=agsm.mesa                     ,status=unknown   ,form=unformatte)
+ open( 15,file=ttt.adipls.ssm                ,status=unknown   ,form=unformatte)
+ set nwmod no. 1 to           0
+ open(  2,file=amdl.mesa                     ,status=old       ,form=unformatte)
+ open(  2,file=amdl.mesa                     ,status=old       ,form=unformatte)
+
+ Finish reading model with M =   1.16944 Msun, R =  1.43462E+11 cm
+
+ Rewinding on entry
+
+
+
+          ************************************************************
+
+
+     l   =   0.0000000
+
+ surface mechanical boundary condition assumes isothermal atmosphere
+
+
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0   244.3092023582  2.665E-15  2.729E-17
+ isig,sig,det,det/detnrm:   1   244.5535115606 -5.005E-02  4.965E-04
+ isig,sig,det,det/detnrm:   2   244.3092023582 -3.442E-15  3.525E-17
+
+
+ squared frequency =   244.3092023582
+
+ period =  2.92225E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  2.25374E-03 and occurs at x =   0.9962087
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-2),energy normalized vertical displacement:
+
+    1  0.0000000  0.00000E+00  9.10160E-06       0.00000E+00
+  147  0.0220838 -9.25936E-06  7.39010E-06      -1.31298E-03
+  293  0.0412639 -2.71424E-05  1.79195E-05      -3.96928E-03
+  439  0.1721880 -2.38561E-04  7.08222E-06      -6.90567E-02
+  585  0.4508387  2.82762E-04  2.51645E-05       6.57416E-02
+  731  0.7868038 -1.54201E-03 -1.94629E-05      -2.25164E-01
+  877  0.9151300 -4.28648E-03 -2.53719E-05      -3.36042E-01
+ 1023  0.9707806 -6.32335E-03  1.05358E-04      -1.95365E-01
+ 1169  0.9900678  3.18910E-02 -2.16306E-04       2.80275E-01
+ 1315  0.9976371  5.75485E-01  1.53267E-03       9.38243E-01
+ 1461  0.9999875  9.98034E-01  3.70730E-03       6.22129E-01
+ 1468  1.0000000  1.00000E+00  3.71782E-03       6.15251E-01
+
+
+
+ this is a p10(l =   0) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 1.0000000
+
+ normalized dimensionless kinetic energy =  1.47296E-08
+
+
+ storage needed in common/cderst/ in derivk:  7340
+
+
+ storage needed in common/cintst/ in vintk:   5868
+
+
+ radial variational integral.
+
+  sigv =  2.4456712E+02
+ (der.of gamma1 part)/total =  1.81351E-04
+ (surface term)/total = -3.82173E-03
+
+ period from eigenvalue    =   29.222532 minutes
+
+ period from var. integral =   29.207119 minutes
+
+ freqv. from var. integral =    0.570637 mhz
+
+
+
+          ************************************************************
+
+
+     l   =   0.0000000
+
+ surface mechanical boundary condition assumes isothermal atmosphere
+
+
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0   244.3092023582  2.665E-15  2.729E-17
+ isig,sig,det,det/detnrm:   1   244.5535115606 -5.005E-02  4.965E-04
+ isig,sig,det,det/detnrm:   2   244.3092023582 -3.442E-15  3.525E-17
+
+
+ squared frequency =   244.3092023582
+
+ period =  2.92225E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  2.25374E-03 and occurs at x =   0.9962087
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-2),energy normalized vertical displacement:
+
+    1  0.0000000  0.00000E+00  9.10160E-06       0.00000E+00
+  147  0.0220838 -9.25936E-06  7.39010E-06      -1.31298E-03
+  293  0.0412639 -2.71424E-05  1.79195E-05      -3.96928E-03
+  439  0.1721880 -2.38561E-04  7.08222E-06      -6.90567E-02
+  585  0.4508387  2.82762E-04  2.51645E-05       6.57416E-02
+  731  0.7868038 -1.54201E-03 -1.94629E-05      -2.25164E-01
+  877  0.9151300 -4.28648E-03 -2.53719E-05      -3.36042E-01
+ 1023  0.9707806 -6.32335E-03  1.05358E-04      -1.95365E-01
+ 1169  0.9900678  3.18910E-02 -2.16306E-04       2.80275E-01
+ 1315  0.9976371  5.75485E-01  1.53267E-03       9.38243E-01
+ 1461  0.9999875  9.98034E-01  3.70730E-03       6.22129E-01
+ 1468  1.0000000  1.00000E+00  3.71782E-03       6.15251E-01
+
+
+
+ this is a p10(l =   0) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 1.0000000
+
+ normalized dimensionless kinetic energy =  1.47296E-08
+
+
+ radial variational integral.
+
+  sigv =  2.4456712E+02
+ (der.of gamma1 part)/total =  1.81351E-04
+ (surface term)/total = -3.82173E-03
+
+ period from eigenvalue    =   29.222532 minutes
+
+ period from var. integral =   29.207119 minutes
+
+ freqv. from var. integral =    0.570637 mhz
+
+
+
+          ************************************************************
+
+
+     l   =   0.0000000
+
+ surface mechanical boundary condition assumes isothermal atmosphere
+
+
+
+
+ integration of ordinary equations on whole interval
+
+
+
+ isig,sig,det,det/detnrm:   0   244.3092023582  2.665E-15  2.729E-17
+ isig,sig,det,det/detnrm:   1   244.5535115606 -5.005E-02  4.965E-04
+ isig,sig,det,det/detnrm:   2   244.3092023582 -3.442E-15  3.525E-17
+
+
+ squared frequency =   244.3092023582
+
+ period =  2.92225E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  2.25374E-03 and occurs at x =   0.9962087
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-2),energy normalized vertical displacement:
+
+    1  0.0000000  0.00000E+00  9.10160E-06       0.00000E+00
+  147  0.0220838 -9.25936E-06  7.39010E-06      -1.31298E-03
+  293  0.0412639 -2.71424E-05  1.79195E-05      -3.96928E-03
+  439  0.1721880 -2.38561E-04  7.08222E-06      -6.90567E-02
+  585  0.4508387  2.82762E-04  2.51645E-05       6.57416E-02
+  731  0.7868038 -1.54201E-03 -1.94629E-05      -2.25164E-01
+  877  0.9151300 -4.28648E-03 -2.53719E-05      -3.36042E-01
+ 1023  0.9707806 -6.32335E-03  1.05358E-04      -1.95365E-01
+ 1169  0.9900678  3.18910E-02 -2.16306E-04       2.80275E-01
+ 1315  0.9976371  5.75485E-01  1.53267E-03       9.38243E-01
+ 1461  0.9999875  9.98034E-01  3.70730E-03       6.22129E-01
+ 1468  1.0000000  1.00000E+00  3.71782E-03       6.15251E-01
+
+
+
+ this is a p10(l =   0) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 1.0000000
+
+ normalized dimensionless kinetic energy =  1.47296E-08
+
+
+ radial variational integral.
+
+  sigv =  2.4456712E+02
+ (der.of gamma1 part)/total =  1.81351E-04
+ (surface term)/total = -3.82173E-03
+
+ period from eigenvalue    =   29.222532 minutes
+
+ period from var. integral =   29.207119 minutes
+
+ freqv. from var. integral =    0.570637 mhz
+
+
+ Exiting adipls
+ --------------------------------------------------
+

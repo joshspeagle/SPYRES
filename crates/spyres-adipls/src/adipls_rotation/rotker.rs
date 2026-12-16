@@ -253,6 +253,8 @@ pub struct RotkerOutput {
     pub kernel: Vec<f64>,
     /// Record `(cs, nn, x, kernel)` that upstream writes to `idsrkr`.
     pub record_written: bool,
+    /// Integral `w(3, 1..nn)` from `vinta` when `irotkr > 10` (`rotker.c.d.f:125`).
+    pub integral: Vec<f64>,
     /// Updated `cs` (`cs(36) = beta`).
     pub cs: [f64; 50],
 }
@@ -293,6 +295,7 @@ pub fn rotker(
         split: [0.0; 3],
         kernel: Vec::new(),
         record_written: false,
+        integral: Vec::new(),
         cs,
     };
     let (mut del2_nn, mut del3_nn) = (0.0_f64, 0.0_f64);
@@ -354,6 +357,7 @@ pub fn rotker(
             let a_copy = w.clone();
             vinta(x, &a_copy[1..], &mut w[2..], nn, iw, iw);
             out.split[0] = 1.0e6_f64 * beta * w[wi(3, nn)] / (2.0_f64 * pi);
+            out.integral = (1..=nn).map(|n| w[wi(3, n)]).collect();
         }
         if irotkr <= 20 {
             return Ok(out);

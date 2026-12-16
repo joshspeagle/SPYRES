@@ -463,8 +463,17 @@ pub fn run_adipls_program(
                 &mut obs,
                 &mut sigout,
             )?;
-            // Standalone consistency resets (`adipls.c.d.f:1278-1295`) persist
-            // to subsequent parameter sets when `osc` is not re-read.
+            // Standalone `el` and consistency resets (`adipls.c.d.f:1278-1295,
+            // 1717, 1992, 2013`) persist to subsequent parameter sets at label 6.
+            if let Some(el) = solver
+                .trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .call
+                .last_el
+            {
+                solver.input.osc.el = el;
+            }
             if solver.input.osc.iscan > 1 && solver.input.osc.itrsig > 1 {
                 solver.input.osc.itrsig = 1;
             }
