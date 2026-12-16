@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod controls_147_star;
+mod ctrls_io_sweep_cov3;
 mod hist_prof_152;
 mod history_columns_w1;
 mod inlist_include_slots_705;
