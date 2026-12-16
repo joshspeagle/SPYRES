@@ -188,6 +188,18 @@ module = "utils"
 kind = "invariant"
 
 [[tests]]
+path = "tests/unit/test_data_cov3.py"
+language = "python"
+module = "utils"
+kind = "invariant"
+
+[[tests]]
+path = "tests/unit/test_schema_defaults_cov3.py"
+language = "python"
+module = "utils"
+kind = "invariant"
+
+[[tests]]
 path = "crates/spyres-utils/tests/utils/utils_append.rs"
 language = "rust"
 module = "utils"

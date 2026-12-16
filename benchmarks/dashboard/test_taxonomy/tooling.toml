@@ -157,6 +157,12 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/unit/test_cli_cov3.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/unit/test_make_eos_regimes_sample.py"
 language = "python"
 module = "tooling"

@@ -1162,3 +1162,9 @@ routines = [
   "auto_diff/private/auto_diff_real_tdc_module.f90::dim_int_self",
   "auto_diff/private/auto_diff_real_tdc_module.f90::differentiate_auto_diff_real_tdc_1",
 ]
+
+[[tests]]
+path = "tests/physics/test_auto_diff_cov3.py"
+language = "python"
+module = "auto_diff"
+kind = "invariant"

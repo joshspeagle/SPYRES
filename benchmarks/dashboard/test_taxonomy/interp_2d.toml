@@ -182,3 +182,9 @@ routines = [
   "interp_2d/public/interp_2d_lib_sg.f90::interp_rgsf3p_sg",
 ]
 
+[[tests]]
+path = "tests/physics/test_interp_2d_cov3.py"
+language = "python"
+module = "interp_2d"
+kind = "invariant"
+
