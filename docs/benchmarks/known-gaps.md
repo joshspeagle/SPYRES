@@ -83,7 +83,7 @@ Every Rust `#[ignore]` and Python `xfail`/`skip` marker in the repository is tra
 
 ## Level-2 Module Hex Reference Gaps (`benchmarks/module_hex/`)
 
-- **Checked vs MESA `26.4.1` `raw_bits_hex`**: `307,281` / `307,281` outputs at `0 ULP` across `20` probed modules (`20` modules with every probed value at `0 ULP`; `348,321` total captured upstream values).
+- **Checked vs MESA `26.4.1` `raw_bits_hex`**: `307,667` / `307,667` outputs at `0 ULP` across `21` probed modules (`21` modules with every probed value at `0 ULP`; `348,321` total captured upstream values).
 
 | Module | Status | Checked / Expected | 0 ULP | Max ULP | Issue | Notes |
 | :--- | :--- | ---: | ---: | ---: | :--- | :--- |
@@ -110,7 +110,7 @@ Every Rust `#[ignore]` and Python `xfail`/`skip` marker in the repository is tra
 | `star_data` | `zero_values_in_mesa_reference` | 0 / 0 | 0 | 0 | none | Upstream star_data/test emits zero floating-point values in exact_tested_values.tsv. |
 | `gyre` | `pass_0_ulp` | 136 / 136 | 136 | 0 | none | All 136 test_gyre.f90 freq('UHZ') and E_norm() outputs at 0 ULP. |
 | `adipls` | `pass_0_ulp` | 92 / 92 | 92 | 0 | none | All 92 adipls/test set-obs.d 16 nu and inertia outputs at 0 ULP. |
-| `star` | `unported_hex_harness` | 0 / 386 | 0 | 0 | [#140](https://github.com/joshspeagle/SPYRES/issues/140) | 386 upstream star/test console values (plus 240 history_exact_hex cells) tracked under stellar parity issues. |
+| `star` | `pass_0_ulp` | 386 / 386 | 386 | 0 | none | All 386 star/test console outputs at 0 ULP. |
 | `binary` | `pass_0_ulp` | 5 / 5 | 5 | 0 | none | All 5 RL timestep & L2 mass-loss checks. |
 | `astero` | `zero_values_in_mesa_reference` | 0 / 0 | 0 | 0 | none | Upstream astero/test emits zero floating-point values in exact_tested_values.tsv. |
 

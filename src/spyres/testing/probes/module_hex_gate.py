@@ -67,6 +67,7 @@ PROBE_MODULES: frozenset[str] = frozenset(
         "net",
         "gyre",
         "adipls",
+        "star",
     }
 )
 
@@ -96,6 +97,7 @@ def _get_module_probes() -> dict[str, _hex_helpers.ProbeFn]:
         _kap_atm_colors,
         _num,
         _rates_net_neu,
+        _star,
         _turb_autodiff,
     )
 
@@ -120,6 +122,7 @@ def _get_module_probes() -> dict[str, _hex_helpers.ProbeFn]:
         "net": _rates_net_neu._probe_net,
         "gyre": _gyre_adipls._probe_gyre,
         "adipls": _gyre_adipls._probe_adipls,
+        "star": _star._probe_star,
     }
 
 

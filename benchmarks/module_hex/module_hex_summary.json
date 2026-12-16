@@ -3,10 +3,10 @@
   "total_packages_in_install": 26,
   "packages_with_test_dir": 25,
   "total_exact_values_captured": 348321,
-  "modules_with_executable_probes": 20,
-  "modules_passing_0_ulp": 20,
-  "total_values_checked": 307281,
-  "total_values_0_ulp": 307281,
+  "modules_with_executable_probes": 21,
+  "modules_passing_0_ulp": 21,
+  "total_values_checked": 307667,
+  "total_values_0_ulp": 307667,
   "modules": [
     {
       "module": "const",
@@ -263,14 +263,14 @@
     },
     {
       "module": "star",
-      "status": "unported_hex_harness",
+      "status": "pass_0_ulp",
       "upstream_exact_values": 386,
       "expected_outputs": 386,
-      "checked_values": 0,
-      "zero_ulp_values": 0,
+      "checked_values": 386,
+      "zero_ulp_values": 386,
       "max_ulp": 0,
-      "issue": "#140",
-      "notes": "386 upstream star/test console values (plus 240 history_exact_hex cells) tracked under stellar parity issues."
+      "issue": null,
+      "notes": "All 386 star/test console outputs at 0 ULP."
     },
     {
       "module": "binary",

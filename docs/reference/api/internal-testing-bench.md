@@ -220,6 +220,10 @@ Low-level Safe Rust PyO3 bindings exposed via `spyres._rust` for tracing, log re
 
 - **`num_test_suite_values`** (`() -> list[float]`): Evaluates all 570 MESA `26.4.1` `num/test` outputs (`test_newton`, `test_brent`, `test_support`, `test_integrate`) in `NumericsMode::Strict`.
 
+### `star_hex_probe_py`
+
+- **`star_test_suite_values`** (`(mesa_test_inputs_dir: str) -> list[float]`): Evaluates the MESA `star/test` driver in `NumericsMode::Strict` and returns the 386 console outputs.
+
 ### `trace_py`
 
 - **`mesa_read_log_file`** (`(path: str) -> dict[str, Any]`): Reads a 6-line-header MESA ASCII table (`history.data`, `profileN.data`, or `binary_history.data`) into a dictionary of headers and 1D `float64` arrays.
