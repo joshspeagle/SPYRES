@@ -7,7 +7,7 @@ an extracted MESA `26.4.1` tree (`$MESA_DIR`, Zenodo record `19722306`):
 
 1. `crates/spyres-net/data/nets.bin` (`FNET0001` map of `.net` and `add_*`)
 2. `helm_table_full.bin.zst` (`FMHLM001` 9-jet `HELM` grid)
-3. `kap_tables_full_v2.bin.zst` (`FMKAP001` full opacity table bundle)
+3. `kap_tables_full_v3.bin.zst` (`FMKAP002` full opacity table bundle)
 4. `eos_opal_scvh_raw_v1.tar.zst` (`FMDTRW01` `OPAL/SCVH` 4D EOS slices)
 5. `eos_free_eos_raw_v1.tar.zst` (`FMDTRW01` `FreeEOS` 4D EOS slices)
 6. `eos_cms_raw_v1.tar.zst` (`FMCMSR01` `CMS` H/He 4D EOS slices)
@@ -396,7 +396,7 @@ def convert_aesopus_hdf5_to_section(
 
     Asserts that upstream `kap` datasets are natively `float32` and
     finite so zero implicit quantization occurs between MESA's HDF5 table and
-    SPYRES's `FMKAP001` archive.
+    SPYRES's `FMKAP002` archive.
     """
     import h5py
 
@@ -461,7 +461,7 @@ def build_kap_full_bundle(
     out_dir: pathlib.Path,
     level: int = 19,
 ) -> tuple[str, str, int]:
-    """Build `kap_tables_full_v2.bin.zst` offline into `out_dir`."""
+    """Build `kap_tables_full_v3.bin.zst` offline into `out_dir`."""
     from spyres import _rust
 
     kap_dir = mesa_dir / "data" / "kap_data"
@@ -478,7 +478,7 @@ def build_kap_full_bundle(
             raise RuntimeError("Failed to build kap_tables_full.bin")
         unpacked_sha = sha256_file(raw_bin)
         size_bytes = raw_bin.stat().st_size
-        out_zst = out_dir / "kap_tables_full_v2.bin.zst"
+        out_zst = out_dir / "kap_tables_full_v3.bin.zst"
         archive_sha = compress_zst(raw_bin, out_zst, level=level)
         manifest = out_dir / "kap_full.sha256.tsv"
         manifest.write_text(
@@ -585,7 +585,7 @@ def verify_unpacked_physics_bundles(
             and (helm_sha, helm_sz) == helm_tsv,
         }
 
-        # 3. kap_full (FMKAP001)
+        # 3. kap_full (FMKAP002)
         kap_dir = mesa_dir / "data" / "kap_data"
         aes_out = work_dir / "aesopus_section.bin"
         kap_out = work_dir / "kap_tables_full.bin"
@@ -716,7 +716,7 @@ def main() -> int:
     parser.add_argument(
         "--kap-only",
         action="store_true",
-        help="Rebuild nets.bin and kap_tables_full_v2.bin.zst.",
+        help="Rebuild nets.bin and kap_tables_full_v3.bin.zst.",
     )
     parser.add_argument(
         "--install-local-kap",
@@ -779,12 +779,12 @@ def main() -> int:
         args.mesa_dir, args.out_dir
     )
     print(
-        f"kap_tables_full_v2.bin.zst: archive_sha256={kap_arch_sha} "
+        f"kap_tables_full_v3.bin.zst: archive_sha256={kap_arch_sha} "
         f"unpacked_sha256={kap_unp_sha} unpacked_bytes={kap_size}"
     )
     if args.install_local_kap is not None:
         dst_kap = args.install_local_kap / "kap_full" / "kap_tables_full.bin"
-        decompress_zst(args.out_dir / "kap_tables_full_v2.bin.zst", dst_kap)
+        decompress_zst(args.out_dir / "kap_tables_full_v3.bin.zst", dst_kap)
         print(f"Installed local {dst_kap} ({dst_kap.stat().st_size} bytes)")
 
     if args.kap_only:
