@@ -175,7 +175,7 @@ jobs:
           PY
 
   build-wheels:
-    name: Build Wheel (${{ matrix.name }}, py${{ matrix.python }})
+    name: Build Wheel (${{ matrix.name }}, cp312-abi3)
     needs: gate
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -188,31 +188,16 @@ jobs:
             target: x86_64-unknown-linux-gnu
             manylinux: "2_28"
             python: "3.12"
-          - name: linux-x86_64
-            os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            manylinux: "2_28"
-            python: "3.13"
           - name: linux-aarch64
             os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             manylinux: "2_28"
             python: "3.12"
-          - name: linux-aarch64
-            os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            manylinux: "2_28"
-            python: "3.13"
           - name: macos-arm64
             os: macos-latest
             target: aarch64-apple-darwin
             manylinux: ""
             python: "3.12"
-          - name: macos-arm64
-            os: macos-latest
-            target: aarch64-apple-darwin
-            manylinux: ""
-            python: "3.13"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -276,13 +261,13 @@ jobs:
       - name: Cache Rust cargo target and registry
         uses: Swatinem/rust-cache@v2
         with:
-          key: release-${{ matrix.name }}-py${{ matrix.python }}
+          key: release-${{ matrix.name }}-abi3
 
       - name: Set macOS deployment target
         if: matrix.name == 'macos-arm64'
         run: echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
 
-      - name: Build release wheel with maturin
+      - name: Build release cp312-abi3 wheel with maturin
         uses: PyO3/maturin-action@v1
         with:
           command: build
@@ -291,10 +276,14 @@ jobs:
           manylinux: ${{ matrix.manylinux }}
           args: --release --out dist -i ${{ matrix.python }}
 
+      - name: Verify single cp312-abi3 wheel tag
+        run: |
+          python3 -c 'import glob; w = sorted(glob.glob("dist/*-cp312-abi3-*.whl")); all_w = sorted(glob.glob("dist/*.whl")); assert len(w) == 1 and w == all_w, (w, all_w); print(w[0])'
+
       - name: Upload built wheel
         uses: actions/upload-artifact@v7
         with:
-          name: wheels-${{ matrix.name }}-py${{ matrix.python }}
+          name: wheels-${{ matrix.name }}
           if-no-files-found: error
           path: dist/*.whl
 
@@ -459,33 +448,46 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Download built wheels for ${{ matrix.name }}
+      - name: Download built wheel for ${{ matrix.name }}
         uses: actions/download-artifact@v8
         with:
-          pattern: wheels-${{ matrix.name }}-py*
-          merge-multiple: true
+          name: wheels-${{ matrix.name }}
           path: dist
 
-      - name: Set up Python 3.13 for import check
+      - name: Set up Python 3.14 for abi3 smoke check
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Verify cp312-abi3 wheel install and NumPy/Rust FFI on Python 3.14
+        run: |
+          VENV314="${{ runner.temp }}/venv-314"
+          python3 -m venv "$VENV314"
+          "$VENV314/bin/python" -m pip install --upgrade pip
+          WHL="$(python3 -c 'import glob; w = sorted(glob.glob("dist/*-cp312-abi3-*.whl")); assert len(w) == 1, w; print(w[0])')"
+          "$VENV314/bin/python" -m pip install "$WHL"
+          "$VENV314/bin/python" -c "import numpy as np, spyres, spyres._rust; from spyres import interp_1d; assert spyres.get_numerics_mode() == 'strict'; c = interp_1d.interp_pm(np.linspace(0.0, 1.0, 5), np.linspace(0.0, 1.0, 5), backend='rust'); assert c.shape == (5, 4)"
+
+      - name: Set up Python 3.13 for abi3 smoke check
         uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
-      - name: Verify clean Python 3.13 wheel install and import
+      - name: Verify cp312-abi3 wheel install and NumPy/Rust FFI on Python 3.13
         run: |
           VENV313="${{ runner.temp }}/venv-313"
           python3 -m venv "$VENV313"
           "$VENV313/bin/python" -m pip install --upgrade pip
-          WHL313="$(python3 -c 'import glob; w = sorted(glob.glob("dist/*cp313*.whl")); assert len(w) == 1, w; print(w[0])')"
-          "$VENV313/bin/python" -m pip install "$WHL313"
-          "$VENV313/bin/python" -c "import spyres, spyres._rust; assert spyres.get_numerics_mode() == 'strict'"
+          WHL="$(python3 -c 'import glob; w = sorted(glob.glob("dist/*-cp312-abi3-*.whl")); assert len(w) == 1, w; print(w[0])')"
+          "$VENV313/bin/python" -m pip install "$WHL"
+          "$VENV313/bin/python" -c "import numpy as np, spyres, spyres._rust; from spyres import interp_1d; assert spyres.get_numerics_mode() == 'strict'; c = interp_1d.interp_pm(np.linspace(0.0, 1.0, 5), np.linspace(0.0, 1.0, 5), backend='rust'); assert c.shape == (5, 4)"
 
       - name: Set up Python 3.12 for full smoke and wheel tests
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
-      - name: Install Python 3.12 wheel, run user MESA tests, and hash strict outputs
+      - name: Install Python 3.12 cp312-abi3 wheel, run user MESA tests, and hash strict outputs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SPYRES_DATA_DIR: ${{ runner.temp }}/spyres-data
@@ -501,7 +503,7 @@ jobs:
           VENV312="${{ runner.temp }}/venv-312"
           python3 -m venv "$VENV312"
           "$VENV312/bin/python" -m pip install --upgrade pip
-          WHL312="$(python3 -c 'import glob; w = sorted(glob.glob("dist/*cp312*.whl")); assert len(w) == 1, w; print(w[0])')"
+          WHL312="$(python3 -c 'import glob; w = sorted(glob.glob("dist/*-cp312-abi3-*.whl")); assert len(w) == 1, w; print(w[0])')"
           "$VENV312/bin/python" -m pip install "$WHL312"
           "$VENV312/bin/spyres" --version
           "$VENV312/bin/spyres" data fetch

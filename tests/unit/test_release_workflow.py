@@ -88,7 +88,7 @@ def test_release_workflow_jobs_platforms_and_trusted_publishing() -> None:
         "is_prerelease",
     }
 
-    # Three wheel platforms across Python 3.12 and 3.13 + ephemeral RC rewrite.
+    # Three cp312-abi3 wheels (one per platform) + ephemeral RC rewrite.
     bw = jobs["build-wheels"]
     assert bw["needs"] == "gate"
     mat_entries = bw["strategy"]["matrix"]["include"]
@@ -97,10 +97,11 @@ def test_release_workflow_jobs_platforms_and_trusted_publishing() -> None:
         "ubuntu-24.04-arm",
         "macos-latest",
     }
-    assert {e["python"] for e in mat_entries} == {"3.12", "3.13"}
-    assert len(mat_entries) == 6
+    assert {e["python"] for e in mat_entries} == {"3.12"}
+    assert len(mat_entries) == 3
     bw_runs = "\n".join(_step_runs(bw))
     assert "MACOSX_DEPLOYMENT_TARGET=11.0" in bw_runs
+    assert "-cp312-abi3-" in bw_runs
     bw_rewrite = next(
         s for s in bw["steps"] if "Rewrite CI manifest" in s.get("name", "")
     )
@@ -131,8 +132,9 @@ def test_release_workflow_jobs_platforms_and_trusted_publishing() -> None:
     ci_ws_runs = "\n".join(_step_runs(ci_wheel_smoke))
     assert "maturin sdist" in ci_ws_runs
     assert "cargo" in ci_ws_runs and "metadata" in ci_ws_runs
+    assert "-cp312-abi3-" in ci_ws_runs
 
-    # test-wheel runs tests/wheel/test_user_mesa_wheel.py & masks provenance.
+    # test-wheel checks cp312-abi3 on Python 3.14, 3.13, and 3.12.
     tw = jobs["test-wheel"]
     assert tw["needs"] == "build-wheels"
     assert {e["os"] for e in tw["strategy"]["matrix"]["include"]} == {
@@ -144,7 +146,15 @@ def test_release_workflow_jobs_platforms_and_trusted_publishing() -> None:
         str(s.get("uses", "")).startswith("actions/checkout@")
         for s in tw["steps"]
     )
+    py_vers = {
+        str(s.get("with", {}).get("python-version"))
+        for s in tw["steps"]
+        if str(s.get("uses", "")).startswith("actions/setup-python@")
+    }
+    assert py_vers == {"3.12", "3.13", "3.14"}
     tw_runs = "\n".join(_step_runs(tw))
+    assert "-cp312-abi3-" in tw_runs
+    assert "interp_pm" in tw_runs
     assert re.search(r'spyres"?\s+data\s+fetch', tw_runs)
     assert re.search(r'spyres"?\s+data\s+verify', tw_runs)
     assert "tests/wheel/test_user_mesa_wheel.py" in tw_runs
@@ -207,6 +217,18 @@ def test_release_version_metadata_and_docs_consistency() -> None:
     cargo = tomllib.loads(CARGO_TOML.read_text(encoding="utf-8"))
     py_ver = str(pyproject["project"]["version"])
     cargo_ver = str(cargo["workspace"]["package"]["version"])
+
+    assert pyproject["project"]["requires-python"] == ">=3.12"
+    classifiers = set(pyproject["project"].get("classifiers", []))
+    for expected_cls in (
+        "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
+        "Programming Language :: Python :: 3.14",
+    ):
+        assert expected_cls in classifiers
+    assert not any(c.startswith("License ::") for c in classifiers)
+    pyo3_spec = cargo["workspace"]["dependencies"]["pyo3"]
+    assert "abi3-py312" in pyo3_spec.get("features", [])
 
     assert re.fullmatch(r"\d+\.\d+\.\d+", py_ver) is not None
     assert py_ver == cargo_ver

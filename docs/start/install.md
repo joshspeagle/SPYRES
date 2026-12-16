@@ -4,7 +4,7 @@
 
 ## 1. Install Prebuilt Wheels (PyPI)
 
-Prebuilt wheels are published for Python `3.12` and `3.13` on:
+Prebuilt `cp312-abi3` limited-API wheels target Python `>= 3.12` (smoke-tested on `3.12`, `3.13`, and `3.14`) on:
 
 - **Linux (`x86_64`)**: `manylinux_2_28_x86_64`
 - **Linux (`aarch64`)**: `manylinux_2_28_aarch64`
