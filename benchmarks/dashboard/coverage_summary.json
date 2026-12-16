@@ -1,11 +1,11 @@
 {
-  "measured_at_utc": "2026-12-15T23:23:13Z",
+  "measured_at_utc": "2026-12-16T05:39:37Z",
   "rust": {
     "tool": "cargo llvm-cov",
     "overall": {
       "lines": 363733,
-      "covered": 302932,
-      "percent": 83.3
+      "covered": 312636,
+      "percent": 86.0
     },
     "by_crate": [
       {
@@ -167,14 +167,14 @@
       {
         "crate": "spyres-schema",
         "lines": 787,
-        "covered": 668,
-        "percent": 84.9
+        "covered": 680,
+        "percent": 86.4
       },
       {
         "crate": "spyres-star",
         "lines": 133387,
-        "covered": 103079,
-        "percent": 77.3
+        "covered": 112771,
+        "percent": 84.5
       },
       {
         "crate": "spyres-testing",
@@ -200,15 +200,15 @@
     "tool": "pytest --cov",
     "overall": {
       "statements": 41520,
-      "covered": 37342,
-      "percent": 89.9
+      "covered": 37808,
+      "percent": 91.1
     },
     "by_subpackage": [
       {
         "subpackage": "spyres",
         "statements": 212,
-        "covered": 180,
-        "percent": 84.9
+        "covered": 202,
+        "percent": 95.3
       },
       {
         "subpackage": "spyres.astero",
@@ -225,8 +225,8 @@
       {
         "subpackage": "spyres.auto_diff",
         "statements": 563,
-        "covered": 482,
-        "percent": 85.6
+        "covered": 550,
+        "percent": 97.7
       },
       {
         "subpackage": "spyres.bench",
@@ -249,8 +249,8 @@
       {
         "subpackage": "spyres.colors",
         "statements": 450,
-        "covered": 372,
-        "percent": 82.7
+        "covered": 426,
+        "percent": 94.7
       },
       {
         "subpackage": "spyres.constants",
@@ -261,8 +261,8 @@
       {
         "subpackage": "spyres.data",
         "statements": 926,
-        "covered": 779,
-        "percent": 84.1
+        "covered": 824,
+        "percent": 89.0
       },
       {
         "subpackage": "spyres.eos",
@@ -273,14 +273,14 @@
       {
         "subpackage": "spyres.interp_1d",
         "statements": 429,
-        "covered": 385,
-        "percent": 89.7
+        "covered": 386,
+        "percent": 90.0
       },
       {
         "subpackage": "spyres.interp_2d",
         "statements": 1059,
-        "covered": 868,
-        "percent": 82.0
+        "covered": 1026,
+        "percent": 96.9
       },
       {
         "subpackage": "spyres.ionization",
@@ -291,8 +291,8 @@
       {
         "subpackage": "spyres.kap",
         "statements": 1527,
-        "covered": 1456,
-        "percent": 95.4
+        "covered": 1454,
+        "percent": 95.2
       },
       {
         "subpackage": "spyres.math",
@@ -303,8 +303,8 @@
       {
         "subpackage": "spyres.mtx",
         "statements": 644,
-        "covered": 536,
-        "percent": 83.2
+        "covered": 633,
+        "percent": 98.3
       },
       {
         "subpackage": "spyres.net",
@@ -339,8 +339,8 @@
       {
         "subpackage": "spyres.schema",
         "statements": 137,
-        "covered": 112,
-        "percent": 81.8
+        "covered": 136,
+        "percent": 99.3
       },
       {
         "subpackage": "spyres.star",
@@ -351,7 +351,7 @@
       {
         "subpackage": "spyres.testing",
         "statements": 19313,
-        "covered": 17075,
+        "covered": 17074,
         "percent": 88.4
       },
       {
@@ -372,8 +372,8 @@
     "tool": "cargo llvm-cov",
     "overall": {
       "lines": 363733,
-      "covered": 304369,
-      "percent": 83.7
+      "covered": 314073,
+      "percent": 86.3
     },
     "by_crate": [
       {
@@ -535,14 +535,14 @@
       {
         "crate": "spyres-schema",
         "lines": 787,
-        "covered": 668,
-        "percent": 84.9
+        "covered": 680,
+        "percent": 86.4
       },
       {
         "crate": "spyres-star",
         "lines": 133387,
-        "covered": 104147,
-        "percent": 78.1
+        "covered": 113839,
+        "percent": 85.3
       },
       {
         "crate": "spyres-testing",
@@ -566,5 +566,5 @@
     "case_mode": "short",
     "cases_measured": 16
   },
-  "measured_commit": "afc5a078dd31e4effd31eed47714d8eb6cdb9bcc"
+  "measured_commit": "d2881b7b65b3cbad54fb16aee4111923b90f85a3"
 }
