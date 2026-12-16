@@ -399,13 +399,17 @@ impl BinarySystem {
                 }
                 // Store mesh info for the ST time smoothing
                 // (`star/private/evolve.f90:1859-1879`).
-                spyres_star::rotation::mix_info::store_prev_mesh_st_info(
-                    &mut self.donor,
-                );
-                if let BinaryCompanion::Star(ref mut s2) = self.companion {
+                if !self.donor.controls.rsp_flag {
                     spyres_star::rotation::mix_info::store_prev_mesh_st_info(
-                        s2,
+                        &mut self.donor,
                     );
+                }
+                if let BinaryCompanion::Star(ref mut s2) = self.companion {
+                    if !s2.controls.rsp_flag {
+                        spyres_star::rotation::mix_info::store_prev_mesh_st_info(
+                            s2,
+                        );
+                    }
                 }
                 if restore_pre_mesh {
                     pre_mesh_snap = Some(self.capture_snapshot());

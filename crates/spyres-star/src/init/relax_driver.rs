@@ -273,6 +273,11 @@ impl SavedStuff {
         model.star_age_old = self.star_age_old;
         model.time_old_sec = self.time_old_sec;
         model.model_number_old = self.model_number_old;
+        // Upstream `RSP` tracks the step clock through `s% time` / `s% time_old`;
+        // keep `aux.rsp` in lockstep when relax restores them
+        // (`star/private/relax.f90:4234-4283`).
+        model.aux.rsp.time_sec = model.time_sec;
+        model.aux.rsp.time_old_sec = model.time_old_sec;
     }
 }
 
@@ -388,8 +393,10 @@ pub(crate) fn do_internal_evolve(
     if model.doing_first_model_of_run {
         model.num_retries = 0;
         // `s% time = 0; s% star_age = 0` (`star/private/relax.f90:4029-4037`);
-        // `time_old` is left alone.
+        // `time_old` is left alone. Keep `aux.rsp.time_sec` aligned when
+        // `RSP_flag` is set.
         model.time_sec = 0.0;
+        model.aux.rsp.time_sec = 0.0;
         model.star_age = 0.0;
         model.aux.step_hist.model_number_for_last_retry = 0;
         model.controls.output.photo_interval = 0;
@@ -580,7 +587,7 @@ impl RelaxHooks for RelaxNumSteps {
 ///
 /// # Errors
 /// Returns [`StarError`] when the relax fails.
-pub(crate) fn do_relax_num_steps(
+pub fn do_relax_num_steps(
     model: &mut StarModel,
     num_steps: isize,
     max_timestep: f64,

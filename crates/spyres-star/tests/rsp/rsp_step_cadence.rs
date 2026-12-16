@@ -414,7 +414,7 @@ fn test_1253_1012_rsp_preserves_pre_newgen_dt_old_and_checks_limits_once() {
     )
     .expect("rsp build");
     rsp_setup_model(&mut model_err, true, false).expect("rsp setup");
-    // `#1253`: if `do_evolve_one_step_rsp` fails before `new_generation` (e.g.
+    // `#1253`: if the RSP step fails before `new_generation` (e.g.
     // `min_timestep_limit`), `dt_old` must not have been overwritten with `dt`.
     model_err.dt = 456.0;
     model_err.dt_old = 123.0;
@@ -425,7 +425,7 @@ fn test_1253_1012_rsp_preserves_pre_newgen_dt_old_and_checks_limits_once() {
     assert_eq!(model_err.dt_old.to_bits(), 123.0_f64.to_bits());
 
     // `#1012`: converged RSP step invokes `do_check_limits` / `extras_check_model`
-    // exactly once inside `do_evolve_one_step_rsp`, sets `why_tlim = MAX_TIMESTEP`,
+    // exactly once inside `star_evolve_step`, sets `why_tlim = MAX_TIMESTEP`,
     // and clears `doing_first_model_of_run`.
     let (mut model_ok, _) = do_rsp_build_model(
         ctrl.clone(),
