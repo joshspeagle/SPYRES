@@ -401,6 +401,17 @@ macro_rules! impl_py_star_model {
                 self.do_apply_wind(scheme, eta, dt)
             }
 
+            /// Applies an explicit mass change `delta_m` (`g`) via `do_adjust_mass`.
+            #[pyo3(signature = (delta_m, q_k_a=0.99, q_k_b=0.95))]
+            pub fn adjust_mass(
+                &mut self,
+                delta_m: f64,
+                q_k_a: f64,
+                q_k_b: f64,
+            ) -> PyResult<()> {
+                self.do_adjust_mass_py(delta_m, q_k_a, q_k_b)
+            }
+
             /// Executes adaptive remeshing (`do_adjust_mesh`).
             pub fn adjust_mesh(&mut self) -> PyResult<(usize, usize)> {
                 let cfg = MeshFunctionConfig::from_controls(&self.inner.controls);

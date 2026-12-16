@@ -1316,8 +1316,7 @@ fn test_double_bh_che_diffusivity_stiffness_and_bh_collapse_invariants() {
         "set_ST gives nu_ST = 0 on every face"
     );
     let dt_star = star.dt;
-    spyres_star::sync_post_henyey_rotation(&mut star, dt_star)
-        .expect("sync_post_henyey_rotation");
+    run_post_henyey_omega_mix_check(&mut star, dt_star);
     assert!(star.omega.iter().all(|w| w.is_finite() && *w > 0.0));
     assert!(star.j_rot.iter().all(|j| j.is_finite() && *j > 0.0));
     let j_after: f64 = star
@@ -1346,4 +1345,25 @@ fn test_double_bh_che_diffusivity_stiffness_and_bh_collapse_invariants() {
     let [m1_g, m2_g] = bin.star_masses_g();
     assert!((m1_g / MSUN - 35.0).abs() < 1.0e-12);
     assert!((m2_g / MSUN - 32.0).abs() < 1.0e-12);
+}
+
+fn run_post_henyey_omega_mix_check(star: &mut StarModel, dt_star: f64) {
+    let dt_omega = if star.controls.mix_wind.premix_omega {
+        0.5 * dt_star
+    } else {
+        dt_star
+    };
+    star.aux.mixing.d_mix_non_rotation.resize(star.nz, 0.0);
+    star.aux
+        .mixing
+        .d_mix_non_rotation
+        .copy_from_slice(&star.d_mix[..star.nz]);
+    spyres_star::update_rotation_mixing_info(star)
+        .expect("update_rotation_mixing_info");
+    assert_eq!(
+        spyres_star::do_solve_omega_mix(star, dt_omega)
+            .expect("do_solve_omega_mix"),
+        spyres_star::OmegaMixOutcome::KeepGoing,
+    );
+    spyres_star::set_rotation_info(star, false);
 }

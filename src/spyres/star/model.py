@@ -490,7 +490,8 @@ class StarModel(_arrays.StarModelArrays):
         """Evaluate differentiable wind mass-loss rates via JAX."""
         x_s = float(self.xh_mass[0])
         y_s = float(self.yhe_mass[0])
-        z_s = float(max(0.0, 1.0 - x_s - y_s))
+        zbase = float(self._rust_model.zbase)
+        z_s = zbase if zbase >= 0.0 else float(max(0.0, 1.0 - x_s - y_s))
         return dict(
             jax_winds_mix.eval_winds_jax(
                 float(self.lum[0]),

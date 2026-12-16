@@ -470,6 +470,7 @@ class RustStarModel:
     def run_omega_mix(self, dt: float, omega: _ArrF64, nu_omega: _ArrF64, n_substeps: int = 4) -> None: ...  # noqa: E501
     def step_struct_burn_mix(self, dt: float, op_split_burn: bool = False, use_bcyclic: bool = True, overshoot_f: float = 0.0, overshoot_f0: float = 0.004) -> tuple[bool, int, float, float, float, float]: ...  # noqa: E501
     def apply_wind_and_adjust_mass(self, scheme: str = "Dutch", eta: float = 1.0, dt: float = 0.0) -> float: ...  # noqa: E501
+    def adjust_mass(self, delta_m: float, q_k_a: float = 0.99, q_k_b: float = 0.95) -> None: ...  # noqa: E501
     def adjust_mesh(self) -> tuple[int, int]: ...
     def pick_next_timestep(self, max_timestep_factor: float = 1.2, min_timestep_factor: float = 0.5) -> tuple[float, float, float]: ...  # noqa: E501
     def evolve_step(self, do_remesh: bool = False, op_split_burn: bool = False, use_bcyclic: bool = True) -> tuple[int, float, float, float, int, int, int, int, float, bool]: ...  # noqa: E501

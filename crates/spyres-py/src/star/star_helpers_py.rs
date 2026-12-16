@@ -13,14 +13,16 @@ use numpy::{
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use spyres_star::inlist::runner::DefaultStarExtras;
 use spyres_star::{
     apply_overshoot_configs, build_pre_ms_model, clean_mixing_glitches,
-    compute_convection_sigmas, do_adjust_mass, do_struct_burn_mix,
-    eval_henyey_equations, extract_history_row, load_zams_model,
-    locate_convection_boundaries, set_mdot, solve_omega_mix, star_evolve,
-    star_evolve_step, DutchLowTScheme, EvolveStepReport, HenyeySolverReport,
-    OvershootConfig, OvershootScheme, StarControls, StarError, StarJobControls,
-    WindScheme,
+    compute_convection_sigmas, do_adjust_mass, do_solve_omega_mix,
+    do_struct_burn_mix, eval_henyey_equations, extract_history_row,
+    load_zams_model, locate_convection_boundaries, set_mdot, set_rotation_info,
+    set_start_of_step_info, star_evolve, star_evolve_step,
+    use_xh_to_update_i_rot_and_j_rot, EvolveStepReport, HenyeySolverReport,
+    OmegaMixOutcome, OvershootConfig, OvershootScheme, StarControls, StarError,
+    StarJobControls, StartOfStepCall, WindScheme,
 };
 
 use crate::star::star_py::PyStarModel;
@@ -272,23 +274,35 @@ impl PyStarModel {
         dt: f64,
         omega: PyReadonlyArray1<'_, f64>,
         nu_omega: PyReadonlyArray1<'_, f64>,
-        n_substeps: usize,
+        _n_substeps: usize,
     ) -> PyResult<()> {
         let (w_s, nu_s) = (omega.as_slice()?, nu_omega.as_slice()?);
-        if w_s.len() != self.inner.nz || nu_s.len() != self.inner.nz {
+        let nz = self.inner.nz;
+        if w_s.len() != nz || nu_s.len() != nz {
             return Err(PyValueError::new_err(
                 "omega and nu_omega must have length nz",
             ));
         }
+        let saved_rot = self.inner.controls.rotation_flag;
+        self.inner.controls.rotation_flag = true;
         self.inner.omega.copy_from_slice(w_s);
-        if self.inner.controls.rotation_flag {
-            // `j_rot` is set wherever `omega` is set
-            // (`star/private/hydro_rotation.f90:382-397`, called from
-            // `set_uniform_omega` at :508 and `read_model.f90:118-120`).
-            spyres_star::use_xh_to_update_i_rot_and_j_rot(&mut self.inner);
+        // `j_rot` and Roche `i_rot` (`set1_i_rot`) are initialized via the
+        // upstream rotation sequence before invoking `do_solve_omega_mix`
+        // (`star/private/hydro_rotation.f90:382-397`, `:537-586`).
+        use_xh_to_update_i_rot_and_j_rot(&mut self.inner);
+        set_rotation_info(&mut self.inner, false);
+        self.inner.aux.am_nu_omega.resize(nz, 0.0);
+        self.inner.aux.am_nu_omega[..nz].copy_from_slice(nu_s);
+        self.inner.aux.am_nu_j.resize(nz, 0.0);
+        self.inner.aux.am_nu_j[..nz].fill(0.0);
+        let res = do_solve_omega_mix(&mut self.inner, dt);
+        self.inner.controls.rotation_flag = saved_rot;
+        match res.map_err(to_py_err)? {
+            OmegaMixOutcome::KeepGoing => Ok(()),
+            OmegaMixOutcome::Retry(msg) | OmegaMixOutcome::Terminate(msg) => {
+                Err(PyValueError::new_err(msg))
+            }
         }
-        solve_omega_mix(&mut self.inner, dt, nu_s, n_substeps);
-        Ok(())
     }
 
     /// Helper for `PyStarModel::step_struct_burn_mix`.
@@ -320,13 +334,42 @@ impl PyStarModel {
         dt: f64,
     ) -> PyResult<f64> {
         let ws = parse_wind_scheme(scheme)?;
-        let mdot = set_mdot(&mut self.inner, ws, DutchLowTScheme::DeJager, eta)
+        if matches!(ws, WindScheme::None) {
+            self.inner.mstar_dot = 0.0;
+            return Ok(0.0);
+        }
+        if self.inner.photosphere.is_none()
+            || self.inner.aux.step_hist.prev_ledd.is_none()
+            || self.inner.aux.step_hist.starting_t_center.is_none()
+        {
+            set_start_of_step_info(
+                &mut self.inner,
+                StartOfStepCall::BeforeDoMesh,
+            )
             .map_err(to_py_err)?;
+        }
+        let saved_controls = self.inner.controls.clone();
+        configure_isolated_wind_controls(&mut self.inner.controls, ws, eta);
+        let mut extras = DefaultStarExtras;
+        let res = set_mdot(&mut self.inner, &mut extras);
+        self.inner.controls = saved_controls;
+        let mdot = res.map_err(to_py_err)?;
         if dt > 0.0 && mdot != 0.0 {
             do_adjust_mass(&mut self.inner, mdot * dt, None, 0.99, 0.95)
                 .map_err(to_py_err)?;
         }
         Ok(mdot)
+    }
+
+    /// Helper for `PyStarModel::adjust_mass`.
+    pub(crate) fn do_adjust_mass_py(
+        &mut self,
+        delta_m: f64,
+        q_k_a: f64,
+        q_k_b: f64,
+    ) -> PyResult<()> {
+        do_adjust_mass(&mut self.inner, delta_m, None, q_k_a, q_k_b)
+            .map_err(to_py_err)
     }
 
     /// Helper for `PyStarModel::evolve_step`.
@@ -401,4 +444,58 @@ impl PyStarModel {
             ],
         ))
     }
+}
+
+fn configure_isolated_wind_controls(
+    c: &mut StarControls,
+    ws: WindScheme,
+    eta: f64,
+) {
+    let scheme_name = match ws {
+        WindScheme::None => "",
+        WindScheme::Other => "other",
+        WindScheme::Reimers => "Reimers",
+        WindScheme::Blocker => "Blocker",
+        WindScheme::Vink => "Vink",
+        WindScheme::Nieuwenhuijzen => "Nieuwenhuijzen",
+        WindScheme::DeJager => "de Jager",
+        WindScheme::VanLoon => "van Loon",
+        WindScheme::Bjorklund => "Bjorklund",
+        WindScheme::Dutch => "Dutch",
+    };
+    c.cool_wind_rgb_scheme = String::from(scheme_name);
+    c.cool_wind_agb_scheme = String::from(scheme_name);
+    c.mix_wind.hot_wind_scheme = String::from(scheme_name);
+    c.mix_wind.dutch_wind_lowt_scheme = String::from("de Jager");
+    c.reimers_scaling_factor =
+        if ws == WindScheme::Reimers { eta } else { 0.0 };
+    c.blocker_scaling_factor =
+        if ws == WindScheme::Blocker { eta } else { 0.0 };
+    c.vink_scaling_factor = if ws == WindScheme::Vink { eta } else { 0.0 };
+    c.dutch_scaling_factor = if ws == WindScheme::Dutch { eta } else { 0.0 };
+    c.mix_wind.nieuwenhuijzen_scaling_factor =
+        if ws == WindScheme::Nieuwenhuijzen { eta } else { 0.0 };
+    c.mix_wind.de_jager_scaling_factor =
+        if ws == WindScheme::DeJager { eta } else { 0.0 };
+    c.mix_wind.van_loon_scaling_factor =
+        if ws == WindScheme::VanLoon { eta } else { 0.0 };
+    c.mix_wind.bjorklund_scaling_factor =
+        if ws == WindScheme::Bjorklund { eta } else { 0.0 };
+    c.mass_change = 0.0;
+    c.super_eddington_scaling_factor = 0.0;
+    c.mix_wind.rlo_scaling_factor = 0.0;
+    c.mix_wind.rlo_wind_base_mdot = 0.0;
+    c.mix_wind.mass_change_full_on_dt = 0.0;
+    c.mix_wind.mass_change_full_off_dt = 0.0;
+    c.mix_wind.no_wind_if_no_rotation = false;
+    c.mix_wind.min_wind = 0.0;
+    c.mix_wind.max_wind = 0.0;
+    c.mix_wind.wind_h_envelope_limit = 0.0;
+    c.mix_wind.wind_h_he_envelope_limit = 0.0;
+    c.mix_wind.wind_he_layer_limit = 0.0;
+    c.mix_wind.max_t_center_for_any_mass_loss = 1.0e99;
+    c.mix_wind.max_t_center_for_full_mass_loss = 1.0e99;
+    c.mix_wind.mdot_omega_power = 0.0;
+    c.use_other_wind = false;
+    c.use_other_adjust_mdot = false;
 }

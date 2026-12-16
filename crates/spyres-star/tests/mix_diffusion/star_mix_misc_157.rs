@@ -16,7 +16,7 @@
 )]
 
 use spyres_chem::{get_composition_info, NuclideCatalog};
-use spyres_const::{L_SUN, M_SUN, R_SUN, SECYER, STANDARD_CGRAV, TWO_THIRDS};
+use spyres_const::{L_SUN, M_SUN, R_SUN, SECYER, STANDARD_CGRAV};
 use spyres_math::{log, Quad};
 use spyres_star::mesh::mass_utils;
 use spyres_star::mix::{conv_premix, mixing_state, premix};
@@ -24,9 +24,9 @@ use spyres_star::{
     build_accreted_xa, cell_specific_ke, cell_specific_pe,
     cell_specific_rotational_energy, cell_specific_total_energy,
     do_solve_omega_mix, get_dke_dt_dpe_dt, get_xa_for_accretion,
-    load_zams_model, set_hydro_vars, solve_omega_mix, total_angular_momentum,
-    DkeDpeDt, OmegaMixOutcome, StarControls, StarError, StarJobControls,
-    StarModel,
+    load_zams_model, set_hydro_vars, set_rotation_info,
+    total_angular_momentum, use_xh_to_update_i_rot_and_j_rot, DkeDpeDt,
+    OmegaMixOutcome, StarControls, StarError, StarJobControls, StarModel,
 };
 use spyres_turb::DrivingSpecies;
 
@@ -530,15 +530,33 @@ fn test_omega_mix_standalone_irot_fallback_and_conservation() {
             / f64::from(u32::try_from(nz - 1).expect("nz-1"));
         *om = 1.0e-5 * (1.0 + 2.0 * u);
     }
-    zams.aux.i_rot.fill(0.0);
-    let expected_j0: f64 = (0..nz)
-        .map(|k| {
-            let i_rot = TWO_THIRDS * zams.r[k] * zams.r[k];
-            zams.dm_bar[k] * i_rot * zams.omega[k]
-        })
-        .sum();
-    let nu = vec![1.0e13; nz];
-    solve_omega_mix(&mut zams, 1.0e6, &nu, 4);
+    let mut zams = load_zams_model(
+        StarControls {
+            initial_mass: 4.0,
+            rotation_flag: true,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load 4 Msun ZAMS");
+    let nz = zams.nz;
+    for (k, om) in zams.omega.iter_mut().enumerate().take(nz) {
+        let u = f64::from(u32::try_from(k).expect("k"))
+            / f64::from(u32::try_from(nz - 1).expect("nz-1"));
+        *om = 1.0e-5 * (1.0 + 2.0 * u);
+    }
+    use_xh_to_update_i_rot_and_j_rot(&mut zams);
+    set_rotation_info(&mut zams, false);
+    let expected_j0: f64 = total_angular_momentum(&zams);
+    zams.aux.am_nu_omega.resize(nz, 0.0);
+    zams.aux.am_nu_omega[..nz].fill(1.0e13);
+    zams.aux.am_nu_j.resize(nz, 0.0);
+    zams.aux.am_nu_j[..nz].fill(0.0);
+    assert_eq!(
+        do_solve_omega_mix(&mut zams, 1.0e6).expect("do_solve_omega_mix"),
+        OmegaMixOutcome::KeepGoing,
+    );
 
     for k in 0..nz {
         assert!(zams.aux.i_rot[k] > 0.0);
@@ -549,10 +567,11 @@ fn test_omega_mix_standalone_irot_fallback_and_conservation() {
     let j1: f64 = (0..nz).map(|k| zams.dm_bar[k] * zams.j_rot[k]).sum();
     assert!(
         rel_err(j1, expected_j0) < 1.0e-12,
-        "standalone solve_omega_mix must conserve J_tot"
+        "do_solve_omega_mix must conserve J_tot"
     );
 
-    // 2. Uniform omega with zero torque stays stationary.
+    // 2. Uniform omega with zero torque stays stationary (`simple_i_rot_flag`
+    //    avoids `O(1e-10)` `w_div_w_roche_omega` <-> `jrot` bisection roundtrip).
     let mut flat = load_zams_model(
         StarControls {
             initial_mass: 4.0,
@@ -563,9 +582,19 @@ fn test_omega_mix_standalone_irot_fallback_and_conservation() {
         StarJobControls::default(),
     )
     .expect("4 Msun rot ZAMS");
+    flat.controls.mix_wind.simple_i_rot_flag = true;
     flat.omega.fill(3.0e-5);
-    let nu_flat = vec![1.0e14; flat.nz];
-    solve_omega_mix(&mut flat, 1.0e7, &nu_flat, 4);
+    use_xh_to_update_i_rot_and_j_rot(&mut flat);
+    set_rotation_info(&mut flat, false);
+    let nz_flat = flat.nz;
+    flat.aux.am_nu_omega.resize(nz_flat, 0.0);
+    flat.aux.am_nu_omega[..nz_flat].fill(1.0e14);
+    flat.aux.am_nu_j.resize(nz_flat, 0.0);
+    flat.aux.am_nu_j[..nz_flat].fill(0.0);
+    assert_eq!(
+        do_solve_omega_mix(&mut flat, 1.0e7).expect("do_solve_omega_mix flat"),
+        OmegaMixOutcome::KeepGoing,
+    );
     for (k, &om) in flat.omega.iter().enumerate() {
         assert!(
             rel_err(om, 3.0e-5) < 1.0e-13,

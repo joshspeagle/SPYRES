@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Thin wrappers over the `hydro_rotation` and `rotation_mix` ports: shell
-//! `j_rot`-preserving distortion refresh, rotational mixing
-//! augmentation of `d_mix`, and the post-Henyey `omega` transport sync.
+//! `j_rot`-preserving distortion refresh and rotational mixing
+//! augmentation of `d_mix`.
 
 use crate::controls::StarError;
 use crate::state::model::StarModel;
@@ -23,16 +23,4 @@ pub fn augment_d_mix_with_rotation(
     model: &mut StarModel,
 ) -> Result<(), StarError> {
     crate::rotation::mix::augment_d_mix_with_rotation(model)
-}
-
-/// Updates post-Henyey $\Omega_k = j_{\mathrm{rot},k} / i_{\mathrm{rot},k}$ and $\Omega$ transport.
-///
-/// # Errors
-/// Propagates `update_rotation_mixing_info` and `solve_omega_mix` failures,
-/// including a requested retry or termination.
-pub fn sync_post_henyey_rotation(
-    model: &mut StarModel,
-    dt: f64,
-) -> Result<(), StarError> {
-    crate::rotation::mix::sync_post_henyey_rotation(model, dt)
 }

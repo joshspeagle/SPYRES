@@ -8,7 +8,7 @@
 //!   `turb/public/turb.f90:74`, `star/private/turb_info.f90:263`).
 //! - Rotational distortion $(f_P, f_T, i_{\mathrm{rot}})$ coupling into
 //!   `set_mlt_vars`, `do_brunt_n2`, `set_rotation_mixing_info`, and
-//!   `solve_omega_mix` (`hydro_rotation.f90`, `solve_omega_mix.f90`).
+//!   `do_solve_omega_mix` (`hydro_rotation.f90`, `solve_omega_mix.f90`).
 //! - Multi-isotope C/N/O/Ne summation in `do_kap` (`micro.f90:694-702`),
 //!   `eval_nugis_lamers_wind` (`winds.f90:459-462`), and spectator-normalized
 //!   `do_phase_separation` (`phase_separation.f90:253`).
@@ -17,7 +17,6 @@ use spyres_const::{MixingType, L_SUN, M_SUN};
 use spyres_turb::{MltOption, SemiconvectionOption, ThermohalineOption};
 
 use crate::controls::{AtmOption, StarControls, StarJobControls};
-use crate::evolve::struct_burn_mix::solve_omega_mix;
 use crate::hydro::rotation::{
     set_rotation_info, use_xh_to_update_i_rot_and_j_rot,
 };
@@ -28,6 +27,7 @@ use crate::init::zams::load_zams_model;
 use crate::micro::micro::{change_model_network, do_kap, set_basic_vars};
 use crate::mix::premix::do_phase_separation;
 use crate::rotation::mix_info::set_rotation_mixing_info;
+use crate::rotation::omega_mix::{do_solve_omega_mix, OmegaMixOutcome};
 use crate::state::star_ad::{I_LND_00, I_LNR_00, I_LNT_00, I_L_00};
 use crate::winds::winds::{
     eval_dutch_wind, eval_nugis_lamers_wind, DutchLowTScheme,
@@ -386,7 +386,7 @@ fn test_do_kap_multi_isotope_cno_and_nugis_lamers_and_omega_mix() {
     );
     assert!((w_nl - w_dutch).abs() <= 1.0e-12 * w_nl);
 
-    // `solve_omega_mix` total angular momentum conservation with Roche-distorted `i_rot`
+    // `do_solve_omega_mix` total angular momentum conservation with Roche-distorted `i_rot`
     model.controls.rotation_flag = true;
     for k in 0..model.nz {
         model.omega[k] = 1.0e-4 * (1.0 + 0.5 * (k as f64) / (model.nz as f64));
@@ -396,14 +396,21 @@ fn test_do_kap_multi_isotope_cno_and_nugis_lamers_and_omega_mix() {
     let j_before: f64 = (0..model.nz)
         .map(|k| model.dm_bar[k] * model.j_rot[k])
         .sum();
-    let nu_omega = vec![1.0e12; model.nz];
-    solve_omega_mix(&mut model, 1.0e5, &nu_omega, 4);
+    let nz = model.nz;
+    model.aux.am_nu_omega.resize(nz, 0.0);
+    model.aux.am_nu_omega[..nz].fill(1.0e12);
+    model.aux.am_nu_j.resize(nz, 0.0);
+    model.aux.am_nu_j[..nz].fill(0.0);
+    assert_eq!(
+        do_solve_omega_mix(&mut model, 1.0e5).expect("do_solve_omega_mix"),
+        OmegaMixOutcome::KeepGoing,
+    );
     let j_after: f64 = (0..model.nz)
         .map(|k| model.dm_bar[k] * model.j_rot[k])
         .sum();
     assert!(
         (j_before - j_after).abs() <= 1.0e-11 * j_before.abs(),
-        "solve_omega_mix must conserve total angular momentum with model.aux.i_rot"
+        "do_solve_omega_mix must conserve total angular momentum with model.aux.i_rot"
     );
 
     // Phase separation with spectator species
