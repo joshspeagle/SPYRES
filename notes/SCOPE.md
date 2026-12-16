@@ -47,7 +47,9 @@ many steps in each stage as MESA's own run (`#546`, `#693`),
 reproduces MESA's full history bit-for-bit across every column, row, part, and
 non-provenance header scalar (`#143`), matches every declared
 artifact file (`.mod`, profiles, photos, `astero`, and extras) byte-for-byte in
-strict mode (`--compare-artifacts`, `#1024`, `#1735`), and passes upstream's
+strict mode apart from the declared masks in
+`benchmarks/history_harness/artifact_masks.toml` and the five provenance header
+fields (`--compare-artifacts`, `#1024`, `#1735`), and passes upstream's
 restart check wherever its test script runs one (`--photo-restart-check`, wired
 into nightly campaign shards; `#873`, `#1868`): restarting from the photo that
 the case's `do_one` restart argument names, the final saved model is
