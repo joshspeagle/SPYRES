@@ -383,4 +383,4 @@ date_utc	commit	event	engine_ported_pct	all_mesa_checked_pct	cases_passing	rust_
 2026-12-15	5f902097	main merge	97.8	43.7	106	83.6	90.0	51	71	338
 2026-12-15	723d1853	main merge	97.8	43.7	106	83.6	90.0	51	71	338
 2026-12-15	4eca18a8	main merge	97.9	43.7	106	83.6	90.0	51	71	338
-2026-12-16	3825bee1	main merge	97.9	43.7	106	83.3	89.9	51	71	338
+2026-12-16	3825bee1	manual refresh	97.9	43.7	106	83.3	89.9	51	71	338
