@@ -246,3 +246,15 @@ path = "tests/physics/test_mtx_cov3.py"
 language = "python"
 module = "mtx"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-mtx/tests/mtx/lapack_zlapack_coverage.rs"
+language = "rust"
+module = "mtx"
+kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-mtx/tests/mtx/mtx_nonlapack_coverage.rs"
+language = "rust"
+module = "mtx"
+kind = "invariant"

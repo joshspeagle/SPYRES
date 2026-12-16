@@ -7,10 +7,12 @@ mod band_lapack;
 mod band_multiply_xa_oracle;
 mod block;
 mod fortran_io;
+mod lapack_zlapack_coverage;
 mod lina_dgeev_oracle;
 mod mtx_161_parity;
 mod mtx_core;
 mod mtx_module_hex;
+mod mtx_nonlapack_coverage;
 mod mtx_r2_oracle;
 
 /// `DGBSVX_wrapper.f90` writes `bands.data`, `lower.data`, `upper.data` and
