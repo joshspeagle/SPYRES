@@ -2203,6 +2203,25 @@ OMP_NUM_THREADS = "1"
 OPENBLAS_NUM_THREADS = "1"
 
 [[suites]]
+id = "rsp_step_relax"
+kind = "driver"
+description = "IEEE-754 hex and state-flag oracles for RSP split stepping and internal relax loops on rsp_BEP_x255."
+workdir = "benchmarks/fortran_mesa/rsp_step_relax"
+covered_subdirs = ["rsp_step_relax"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/rsp_step_relax.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
 id = "rsp_relax_icap_tap"
 kind = "tap"
 description = "ICAP/ICAT Read Tap for `RELAX_ENV`"

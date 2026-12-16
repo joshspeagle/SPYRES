@@ -30,6 +30,8 @@ use crate::inlist::runner::StarExtras;
 use crate::mesh::accretion_xa::get_xa_for_accretion;
 use crate::state::model::StarModel;
 
+pub use super::relax_driver::do_relax_num_steps;
+
 fn turn_off_winds_and_clear_max_model(model: &mut StarModel) {
     turn_off_winds(model);
     model.controls.max_model_number = None;
@@ -861,14 +863,7 @@ fn apply_relax_l_center_local(
     model: &mut StarModel,
     new_lcenter: f64,
 ) -> Result<(), StarError> {
-    // Matches `do1_relax_L_center` (`star/private/relax.f90:2871-2889`).
-    let dl = new_lcenter - model.l_center;
-    model.l_center = new_lcenter;
-    for k in 0..model.nz {
-        model.lum[k] += dl;
-        model.store_cell_lum_in_xh(k)?;
-    }
-    Ok(())
+    super::relax_mass_comp::do1_relax_l_center(model, new_lcenter)
 }
 
 /// Hook state for `do_relax_L_center` (`star/private/relax.f90:2804-2868`).

@@ -350,6 +350,7 @@ deterministic IEEE-754 hex oracles:
     `star_io_r2_oracles/`, `star_rsp_r2_oracles/` (`#1575`),
     `star_solver_r2_oracles/`, `star_step_r2_oracles/` (`#1574`),
     `star_1177_oracles/` (`#1177`), `rsp_photo_load/` (`#1784`),
+    `rsp_step_relax/` (`#1785`, `#1786`),
     `hydro_eqns_oracles/`, `binary_r2_oracles/` (`#1570`),
     `astero_r2_oracles/` (`#1571`): Round-2 and targeted drivers against
     `libstar.a`, `libbinary.a`, and `libastero.a`.
