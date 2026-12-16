@@ -3,8 +3,16 @@
 
 from __future__ import annotations
 
+import http.server
+import json
+import os
 import pathlib
 import re
+import stat
+import subprocess
+import sys
+import textwrap
+import threading
 import tomllib
 from typing import Any
 
@@ -332,3 +340,231 @@ def test_pyproject_sdist_includes_all_optional_path_dependencies() -> None:
         assert f"{rel_crate}/src/**/*" in sdist_paths or (
             f"{rel_crate}/**/*" in sdist_paths
         ), f"{rel_crate} missing src/**/* sdist include in pyproject.toml"
+
+
+def _retry_smoke_step() -> dict[str, Any]:
+    rel = _load_yaml(RELEASE_YML)
+    steps = rel["jobs"]["testpypi-smoke"]["steps"]
+    for step in steps:
+        if (
+            isinstance(step, dict)
+            and step.get("name")
+            == "Wait for TestPyPI simple index and install wheel"
+        ):
+            return step
+    raise AssertionError("Missing TestPyPI wait/install step in release.yml")
+
+
+def _extract_inline_python(run_script: str) -> str:
+    match = re.search(
+        r"python3\s+-\s+<<'PY'\n(.*?)\n\s*PY(?:\n|$)",
+        run_script,
+        flags=re.DOTALL,
+    )
+    assert match is not None, "Missing inline python3 <<'PY' block"
+    return textwrap.dedent(match.group(1))
+
+
+class _SimpleIndexMock:
+    """Thread-safe local PEP 691/503 HTTP simple index server for tests."""
+
+    def __init__(self, responses: list[tuple[int, str, str]]) -> None:
+        self.responses = list(responses)
+        self.requests: list[str] = []
+        self._lock = threading.Lock()
+        parent = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                with parent._lock:
+                    parent.requests.append(self.path)
+                    idx = min(
+                        len(parent.requests) - 1, len(parent.responses) - 1
+                    )
+                    status, ctype, payload = parent.responses[idx]
+                encoded = payload.encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(encoded)))
+                self.end_headers()
+                self.wfile.write(encoded)
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_port
+        self.thread = threading.Thread(
+            target=self.server.serve_forever, daemon=True
+        )
+
+    def __enter__(self) -> _SimpleIndexMock:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+
+
+def _write_fake_python(tmp_path: pathlib.Path, argv_log: pathlib.Path) -> str:
+    fake_py = tmp_path / "fake_python.py"
+    fake_py.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, pathlib, sys\n"
+        f"log = pathlib.Path({str(argv_log)!r})\n"
+        "if log.exists():\n"
+        "    existing = json.loads(log.read_text('utf-8'))\n"
+        "else:\n"
+        "    existing = []\n"
+        "existing.append(sys.argv[1:])\n"
+        "log.write_text(json.dumps(existing), encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    fake_py.chmod(fake_py.stat().st_mode | stat.S_IXUSR)
+    return str(fake_py)
+
+
+def _run_retry_script(
+    index_url: str,
+    *,
+    matrix_name: str,
+    pkg_version: str,
+    fake_py: str,
+    wait_timeout: str = "5",
+    backoff_step: str = "0.02",
+    max_backoff: str = "0.02",
+) -> subprocess.CompletedProcess[str]:
+    script = _extract_inline_python(str(_retry_smoke_step()["run"]))
+    env = {
+        **os.environ,
+        "PKG_VERSION": pkg_version,
+        "MATRIX_NAME": matrix_name,
+        "VENV_DIR": "/unused-in-test",
+        "VENV_PYTHON": fake_py,
+        "INDEX_URL": index_url,
+        "EXTRA_INDEX_URL": "https://pypi.org/simple/",
+        "WAIT_TIMEOUT_SECONDS": wait_timeout,
+        "BACKOFF_STEP_SECONDS": backoff_step,
+        "MAX_BACKOFF_SECONDS": max_backoff,
+    }
+    return subprocess.run(
+        [sys.executable, "-c", script],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_testpypi_smoke_retry_configures_ten_minute_wait_budget() -> None:
+    """Verify TestPyPI smoke wait budget allows >= 10 minutes propagation."""
+    step = _retry_smoke_step()
+    assert int(step["env"]["WAIT_TIMEOUT_SECONDS"]) >= 600
+
+
+def test_testpypi_smoke_retry_polls_simple_index_for_platform_wheel() -> None:
+    """Verify TestPyPI retry targets /simple/spyres/ for all 3 platforms."""
+    step = _retry_smoke_step()
+    assert step["env"]["INDEX_URL"] == "https://test.pypi.org/simple/"
+    script = _extract_inline_python(str(step["run"]))
+    assert "/spyres/" in script
+    for platform in ("linux-x86_64", "linux-aarch64", "macos-arm64"):
+        assert platform in script
+
+
+def test_testpypi_smoke_retry_disables_pip_cache() -> None:
+    """Verify pip install disables local caching while waiting on CDN."""
+    script = _extract_inline_python(str(_retry_smoke_step()["run"]))
+    assert "--no-cache-dir" in script
+
+
+def test_testpypi_smoke_retry_requires_binary_wheel_for_spyres() -> None:
+    """Verify pip install pins binary wheels for spyres rather than sdist."""
+    script = _extract_inline_python(str(_retry_smoke_step()["run"]))
+    assert "--only-binary=spyres" in script
+
+
+def test_testpypi_smoke_retry_script_installs_once_json_index_lists_wheel(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Poll PEP 691 JSON until platform wheel appears, then invoke pip once."""
+    empty_json = json.dumps({"files": []})
+    ready_json = json.dumps(
+        {
+            "files": [
+                {"filename": "spyres-0.1.0rc4-cp312-abi3-macosx_11_0_arm64.whl"}
+            ]
+        }
+    )
+    argv_log = tmp_path / "argv.json"
+    fake_py = _write_fake_python(tmp_path, argv_log)
+    with _SimpleIndexMock(
+        [
+            (200, "application/vnd.pypi.simple.v1+json", empty_json),
+            (200, "application/vnd.pypi.simple.v1+json", ready_json),
+        ]
+    ) as srv:
+        proc = _run_retry_script(
+            f"http://127.0.0.1:{srv.port}/simple/",
+            matrix_name="macos-arm64",
+            pkg_version="0.1.0rc4",
+            fake_py=fake_py,
+        )
+    assert proc.returncode == 0, proc.stderr
+    assert srv.requests == ["/simple/spyres/", "/simple/spyres/"]
+    invocations = json.loads(argv_log.read_text(encoding="utf-8"))
+    assert len(invocations) == 1
+    assert "--no-cache-dir" in invocations[0]
+    assert "--only-binary=spyres" in invocations[0]
+    assert "spyres==0.1.0rc4" in invocations[0]
+
+
+def test_testpypi_smoke_retry_script_falls_back_to_html_simple_index(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Fall back to PEP 503 HTML links when index omits JSON response."""
+    html = (
+        "<html><body>"
+        '<a href="../../packages/spyres-0.1.0-cp312-abi3-manylinux_2_17_x86_64'
+        '.manylinux2014_x86_64.whl#sha256=abc">wheel</a>'
+        "</body></html>"
+    )
+    argv_log = tmp_path / "argv.json"
+    fake_py = _write_fake_python(tmp_path, argv_log)
+    with _SimpleIndexMock([(200, "text/html", html)]) as srv:
+        proc = _run_retry_script(
+            f"http://127.0.0.1:{srv.port}/simple/",
+            matrix_name="linux-x86_64",
+            pkg_version="0.1.0",
+            fake_py=fake_py,
+        )
+    assert proc.returncode == 0, proc.stderr
+    assert len(srv.requests) == 1
+    invocations = json.loads(argv_log.read_text(encoding="utf-8"))
+    assert len(invocations) == 1
+
+
+def test_testpypi_smoke_retry_script_fails_with_error_after_timeout(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Exit nonzero with CI annotation when index lacks wheel past deadline."""
+    empty_json = json.dumps({"files": []})
+    argv_log = tmp_path / "argv.json"
+    fake_py = _write_fake_python(tmp_path, argv_log)
+    with _SimpleIndexMock(
+        [(200, "application/vnd.pypi.simple.v1+json", empty_json)]
+    ) as srv:
+        proc = _run_retry_script(
+            f"http://127.0.0.1:{srv.port}/simple/",
+            matrix_name="linux-aarch64",
+            pkg_version="0.1.0",
+            fake_py=fake_py,
+            wait_timeout="0.12",
+            backoff_step="0.02",
+            max_backoff="0.02",
+        )
+    assert proc.returncode != 0
+    assert "::error::" in proc.stderr
+    assert not argv_log.exists()
