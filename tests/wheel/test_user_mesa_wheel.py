@@ -117,9 +117,15 @@ def _resolve_installed_venv(
 
 
 def _verify_wheel_contents(whl_path: pathlib.Path) -> None:
-    """Assert wheel excludes all ``[dev]`` entries and keeps runtime tools."""
+    """Assert wheel uses cp312-abi3, drops [dev] entries, and keeps runtime."""
+    assert "-cp312-abi3-" in whl_path.name, (
+        f"Expected a cp312-abi3 limited-API wheel, got {whl_path.name}"
+    )
     with zipfile.ZipFile(whl_path) as zf:
         packaged = set(zf.namelist())
+    assert any(n.endswith("spyres/_rust.abi3.so") for n in packaged), (
+        "Expected limited-API spyres/_rust.abi3.so extension inside wheel"
+    )
 
     pyproject = tomllib.loads(
         (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")

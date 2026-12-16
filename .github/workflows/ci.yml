@@ -266,7 +266,7 @@ jobs:
 
       - name: Install wheel into fresh venv with no extras
         run: |
-          WHEEL_PATH="$(python -c 'import glob; w = glob.glob("dist/*.whl"); assert len(w) == 1, w; print(w[0])')"
+          WHEEL_PATH="$(python -c 'import glob; w = glob.glob("dist/*-cp312-abi3-*.whl"); all_w = glob.glob("dist/*.whl"); assert len(w) == 1 and w == all_w, (w, all_w); print(w[0])')"
           WHEEL_VENV="${{ runner.temp }}/wheel-venv"
           python -m venv "$WHEEL_VENV"
           "$WHEEL_VENV/bin/python" -m pip install --upgrade pip
