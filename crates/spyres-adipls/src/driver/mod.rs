@@ -119,6 +119,8 @@ pub(super) struct CallSaved {
     pub(super) nnp: usize,
     /// Saved `xtrnc1` (`adipls.c.d.f:1072, 1643, 1647`).
     pub(super) xtrnc1: f64,
+    /// Degree `el` after the last finished run (`adipls.c.d.f:1717, 1992, 2013`).
+    pub(super) last_el: Option<f64>,
 }
 
 impl Default for CallSaved {
@@ -139,6 +141,7 @@ impl Default for CallSaved {
             ntrncp: -1,
             nnp: 0,
             xtrnc1: 0.0_f64,
+            last_el: None,
         }
     }
 }

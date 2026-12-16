@@ -1,0 +1,44 @@
+   
+   
+ Model file:   amdl.mesa                                                   
+ Grand summary:agsm.mesa                                                   
+
+ ----------------------------------------------------
+ Mode l =   2.0 order =   -5 nu =   4.445E+02 microHz, sigma**2 =  1.48371E+02
+ Warning: xfit changed to    0.98258 from standard value    0.98998
+          to ensure convergence
+
+ ----------------------------------------------------
+ Mode l =   2.0 order =   -2 nu =   5.144E+02 microHz, sigma**2 =  1.98773E+02
+ Error. Frequency iteration unconverged.
+ Last correction =  1.51736E-07 exceeds limit =  2.00000E-13
+
+ ----------------------------------------------------
+ Mode l =   2.0 order =   -2 nu =   5.144E+02 microHz, sigma**2 =  1.98773E+02
+ Error. Frequency iteration unconverged.
+ Last correction =  3.82688E-08 exceeds limit =  2.00000E-13
+
+ ----------------------------------------------------
+ Mode l =   2.0 order =   -2 nu =   5.144E+02 microHz, sigma**2 =  1.98773E+02
+ Error. Frequency iteration unconverged.
+ Last correction =  2.96447E-08 exceeds limit =  2.00000E-13
+
+ ----------------------------------------------------
+ Mode l =   2.0 order =   -2 nu =   5.144E+02 microHz, sigma**2 =  1.98773E+02
+ Error. Frequency iteration unconverged.
+ Last correction =  2.29920E-08 exceeds limit =  2.00000E-13
+
+ ----------------------------------------------------
+ Mode l =   2.0 order =   -2 nu =   5.144E+02 microHz, sigma**2 =  1.98773E+02
+ Error. Frequency iteration unconverged.
+ Last correction =  1.78558E-08 exceeds limit =  2.00000E-13
+
+ ----------------------------------------------------
+ Mode l =   2.0 order =   -1 nu =   5.198E+02 microHz, sigma**2 =  2.02961E+02
+ Error. Frequency iteration unconverged.
+ Last correction =  7.27563E-13 exceeds limit =  2.00000E-13
+
+ ----------------------------------------------------
+ Mode l =   2.0 order =   -1 nu =   5.198E+02 microHz, sigma**2 =  2.02961E+02
+ Warning: xfit changed to    0.98258 from standard value    0.98998
+          to ensure convergence

@@ -183,6 +183,15 @@ pub fn signew_full(
     let itrs = if itrsig < 0 { -itr } else { itr };
     let imd = itrsga % 2;
     if ids != st.idsp || (imd == 0 && inomde < st.ninit) {
+        // `if(istdpr.gt.0) write(istdpr,*) 'Rewinding on entry'`
+        // (`signew.n.d.f:167`).
+        let pr = crate::print::istdpr();
+        if pr > 0 {
+            let _ = crate::print::wlist(
+                pr,
+                &[crate::print::fs("Rewinding on entry")],
+            );
+        }
         stream.pos = 0;
         icnrew = 1;
         st.ninit = 0;

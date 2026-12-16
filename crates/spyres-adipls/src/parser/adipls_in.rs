@@ -73,6 +73,17 @@ impl<'a> PrunedInputCursor<'a> {
         Some(item)
     }
 
+    /// Parse only the `cntrd` selector header for the next `label 6` parameter set.
+    pub(crate) fn begin_next_paramset_cntrd(
+        &mut self,
+    ) -> Option<(String, CntrdSections, bool)> {
+        let (_ln, raw_cntrd) = self.next_line_raw()?;
+        let cntrd_50: String = raw_cntrd.chars().take(50).collect();
+        let cntrd_trimmed = cntrd_50.trim_end().to_owned();
+        let cntrd = CntrdSections::from_cntrd(&cntrd_trimmed);
+        Some((cntrd_50, cntrd, cntrd.has_executable_section()))
+    }
+
     /// Parse the next parameter set (`label 6`, `adipls.c.d.f:1079-1206`)
     /// updating only the sections enabled by the new `cntrd` and preserving
     /// previously loaded field values when a field has a comma null/`/` or
@@ -139,6 +150,341 @@ pub fn parse_adipls_pruned_stream(
     Ok((input, PrunedInputCursor { lines, cursor }))
 }
 
+/// Single parameter-section input record in label 6 Fortran read order
+/// (`adipls.c.d.f:1100-1208`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ParamRecord {
+    Dsn,
+    Mod1,
+    Mod2,
+    Osc1,
+    Osc2,
+    Osc3,
+    Osc4,
+    Rot,
+    Cst,
+    Int1,
+    Int2,
+    Int3,
+    Int4,
+    Out1,
+    Out2,
+    Out3,
+    Out4,
+    Dgn1,
+    Dgn2,
+}
+
+impl ParamRecord {
+    pub(crate) fn for_sections(s: CntrdSections) -> Vec<Self> {
+        let mut recs = Vec::new();
+        if s.dsn {
+            recs.push(Self::Dsn);
+        }
+        if s.model {
+            recs.extend([Self::Mod1, Self::Mod2]);
+        }
+        if s.osc {
+            recs.extend([Self::Osc1, Self::Osc2, Self::Osc3, Self::Osc4]);
+        }
+        if s.rot {
+            recs.push(Self::Rot);
+        }
+        if s.cst {
+            recs.push(Self::Cst);
+        }
+        if s.int {
+            recs.extend([Self::Int1, Self::Int2, Self::Int3, Self::Int4]);
+        }
+        if s.out {
+            recs.extend([Self::Out1, Self::Out2, Self::Out3, Self::Out4]);
+        }
+        if s.dgn {
+            recs.extend([Self::Dgn1, Self::Dgn2]);
+        }
+        recs
+    }
+
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Dsn => "dsn unit numbers",
+            Self::Mod1 => "mod record 1",
+            Self::Mod2 => "mod record 2",
+            Self::Osc1 => "osc record 1",
+            Self::Osc2 => "osc record 2",
+            Self::Osc3 => "osc record 3",
+            Self::Osc4 => "osc record 4",
+            Self::Rot => "rot record",
+            Self::Cst => "cst record",
+            Self::Int1 => "int record 1",
+            Self::Int2 => "int record 2",
+            Self::Int3 => "int record 3",
+            Self::Int4 => "int record 4",
+            Self::Out1 => "out record 1",
+            Self::Out2 => "out record 2",
+            Self::Out3 => "out record 3",
+            Self::Out4 => "out record 4",
+            Self::Dgn1 => "dgn record 1",
+            Self::Dgn2 => "dgn record 2",
+        }
+    }
+
+    pub(crate) fn apply_line(
+        self,
+        ln: usize,
+        raw: &str,
+        kind: &'static str,
+        input: &mut AdiplsInput,
+    ) -> Result<(), AdiplsError> {
+        let s = parse_fortran_record(raw, kind, ln)?;
+        match self {
+            Self::Dsn => apply_dsn_record(&s, kind, ln, input),
+            Self::Mod1 | Self::Mod2 => self.apply_mod_record(&s, kind, ln, input),
+            Self::Osc1 | Self::Osc2 | Self::Osc3 | Self::Osc4 => {
+                self.apply_osc_record(&s, kind, ln, input)
+            }
+            Self::Rot => apply_rot_record(&s, kind, ln, input),
+            Self::Cst => {
+                check_no_extra_values(&s, 1, kind, ln)?;
+                apply_f64(&s, 0, &mut input.cst.cgrav, kind, ln)
+            }
+            Self::Int1 | Self::Int2 | Self::Int3 | Self::Int4 => {
+                self.apply_int_record(&s, kind, ln, input)
+            }
+            Self::Out1 | Self::Out2 | Self::Out3 | Self::Out4 => {
+                self.apply_out_record(&s, kind, ln, input)
+            }
+            Self::Dgn1 | Self::Dgn2 => self.apply_dgn_record(&s, kind, ln, input),
+        }
+    }
+
+    fn apply_mod_record(
+        self,
+        s: &[Option<String>],
+        kind: &'static str,
+        ln: usize,
+        input: &mut AdiplsInput,
+    ) -> Result<(), AdiplsError> {
+        match self {
+            Self::Mod1 => {
+                check_no_extra_values(s, 5, kind, ln)?;
+                apply_i32(s, 0, &mut input.mod_ctrl.ifind, kind, ln)?;
+                apply_f64(s, 1, &mut input.mod_ctrl.xmod, kind, ln)?;
+                apply_i32(s, 2, &mut input.mod_ctrl.imlds, kind, ln)?;
+                apply_i32(s, 3, &mut input.mod_ctrl.in_step, kind, ln)?;
+                apply_i32(s, 4, &mut input.mod_ctrl.nprmod, kind, ln)?;
+            }
+            Self::Mod2 => {
+                check_no_extra_values(s, 3, kind, ln)?;
+                apply_f64(s, 0, &mut input.mod_ctrl.xtrnct, kind, ln)?;
+                apply_i32(s, 1, &mut input.mod_ctrl.ntrnsf, kind, ln)?;
+                apply_i32(s, 2, &mut input.mod_ctrl.imdmod, kind, ln)?;
+            }
+            _ => unreachable!("non-mod record"),
+        }
+        Ok(())
+    }
+
+    fn apply_osc_record(
+        self,
+        s: &[Option<String>],
+        kind: &'static str,
+        ln: usize,
+        input: &mut AdiplsInput,
+    ) -> Result<(), AdiplsError> {
+        match self {
+            Self::Osc1 => {
+                check_no_extra_values(s, 8, kind, ln)?;
+                apply_f64(s, 0, &mut input.osc.el, kind, ln)?;
+                apply_i32(s, 1, &mut input.osc.nsel, kind, ln)?;
+                apply_f64(s, 2, &mut input.osc.els1, kind, ln)?;
+                apply_f64(s, 3, &mut input.osc.dels, kind, ln)?;
+                apply_f64(s, 4, &mut input.osc.dfsig1, kind, ln)?;
+                apply_f64(s, 5, &mut input.osc.dfsig2, kind, ln)?;
+                apply_i32(s, 6, &mut input.osc.nsig1, kind, ln)?;
+                apply_i32(s, 7, &mut input.osc.nsig2, kind, ln)?;
+            }
+            Self::Osc2 => {
+                check_no_extra_values(s, 5, kind, ln)?;
+                apply_i32(s, 0, &mut input.osc.itrsig, kind, ln)?;
+                apply_f64(s, 1, &mut input.osc.sig1, kind, ln)?;
+                apply_i32(s, 2, &mut input.osc.istsig, kind, ln)?;
+                apply_i32(s, 3, &mut input.osc.inomd1, kind, ln)?;
+                apply_i32(s, 4, &mut input.osc.itrds, kind, ln)?;
+            }
+            Self::Osc3 => {
+                check_no_extra_values(s, 4, kind, ln)?;
+                apply_f64(s, 0, &mut input.osc.dfsig, kind, ln)?;
+                apply_i32(s, 1, &mut input.osc.nsig, kind, ln)?;
+                apply_i32(s, 2, &mut input.osc.iscan, kind, ln)?;
+                apply_f64(s, 3, &mut input.osc.sig2, kind, ln)?;
+            }
+            Self::Osc4 => {
+                check_no_extra_values(s, 4, kind, ln)?;
+                apply_f64(s, 0, &mut input.osc.eltrw1, kind, ln)?;
+                apply_f64(s, 1, &mut input.osc.eltrw2, kind, ln)?;
+                apply_f64(s, 2, &mut input.osc.sgtrw1, kind, ln)?;
+                apply_f64(s, 3, &mut input.osc.sgtrw2, kind, ln)?;
+            }
+            _ => unreachable!("non-osc record"),
+        }
+        Ok(())
+    }
+
+    fn apply_int_record(
+        self,
+        s: &[Option<String>],
+        kind: &'static str,
+        ln: usize,
+        input: &mut AdiplsInput,
+    ) -> Result<(), AdiplsError> {
+        match self {
+            Self::Int1 => {
+                check_no_extra_values(s, 4, kind, ln)?;
+                apply_i32(s, 0, &mut input.int_ctrl.iplneq, kind, ln)?;
+                apply_i32(s, 1, &mut input.int_ctrl.iturpr, kind, ln)?;
+                apply_i32(s, 2, &mut input.int_ctrl.icow, kind, ln)?;
+                apply_f64(s, 3, &mut input.int_ctrl.alb, kind, ln)?;
+            }
+            Self::Int2 => {
+                check_no_extra_values(s, 4, kind, ln)?;
+                apply_i32(s, 0, &mut input.int_ctrl.istsbc, kind, ln)?;
+                apply_f64(s, 1, &mut input.int_ctrl.fctsbc, kind, ln)?;
+                apply_i32(s, 2, &mut input.int_ctrl.ibotbc, kind, ln)?;
+                apply_f64(s, 3, &mut input.int_ctrl.fcttbc, kind, ln)?;
+            }
+            Self::Int3 => {
+                check_no_extra_values(s, 8, kind, ln)?;
+                apply_i32(s, 0, &mut input.int_ctrl.mdintg, kind, ln)?;
+                apply_i32(s, 1, &mut input.int_ctrl.iriche, kind, ln)?;
+                apply_f64(s, 2, &mut input.int_ctrl.xfit, kind, ln)?;
+                apply_f64(s, 3, &mut input.int_ctrl.fcnorm, kind, ln)?;
+                apply_f64(s, 4, &mut input.int_ctrl.eps, kind, ln)?;
+                apply_f64(s, 5, &mut input.int_ctrl.epssol, kind, ln)?;
+                apply_i32(s, 6, &mut input.int_ctrl.itmax, kind, ln)?;
+                apply_f64(s, 7, &mut input.int_ctrl.dsigre, kind, ln)?;
+            }
+            Self::Int4 => {
+                check_no_extra_values(s, 6, kind, ln)?;
+                apply_f64(s, 0, &mut input.int_ctrl.fsig, kind, ln)?;
+                apply_f64(s, 1, &mut input.int_ctrl.dsigmx, kind, ln)?;
+                apply_i32(s, 2, &mut input.int_ctrl.irsevn, kind, ln)?;
+                apply_f64(s, 3, &mut input.int_ctrl.xmnevn, kind, ln)?;
+                apply_i32(s, 4, &mut input.int_ctrl.nftmax, kind, ln)?;
+                apply_i32(s, 5, &mut input.int_ctrl.itsord, kind, ln)?;
+            }
+            _ => unreachable!("non-int record"),
+        }
+        Ok(())
+    }
+
+    fn apply_out_record(
+        self,
+        s: &[Option<String>],
+        kind: &'static str,
+        ln: usize,
+        input: &mut AdiplsInput,
+    ) -> Result<(), AdiplsError> {
+        match self {
+            Self::Out1 => {
+                check_no_extra_values(s, 5, kind, ln)?;
+                apply_i32(s, 0, &mut input.out.istdpr, kind, ln)?;
+                apply_i32(s, 1, &mut input.out.nout, kind, ln)?;
+                apply_i32(s, 2, &mut input.out.nprcen, kind, ln)?;
+                apply_i32(s, 3, &mut input.out.irsord, kind, ln)?;
+                apply_i32(s, 4, &mut input.out.iekinr, kind, ln)?;
+            }
+            Self::Out2 => {
+                check_no_extra_values(s, 5, kind, ln)?;
+                apply_i32(s, 0, &mut input.out.iper, kind, ln)?;
+                apply_i32(s, 1, &mut input.out.ivarf, kind, ln)?;
+                apply_i32(s, 2, &mut input.out.kvarf, kind, ln)?;
+                apply_i32(s, 3, &mut input.out.npvarf, kind, ln)?;
+                apply_i32(s, 4, &mut input.out.nfmode, kind, ln)?;
+            }
+            Self::Out3 => {
+                check_no_extra_values(s, 5, kind, ln)?;
+                apply_i32(s, 0, &mut input.out.irotkr, kind, ln)?;
+                apply_i32(s, 1, &mut input.out.nprtkr, kind, ln)?;
+                apply_i32(s, 2, &mut input.out.igm1kr, kind, ln)?;
+                apply_i32(s, 3, &mut input.out.npgmkr, kind, ln)?;
+                apply_i32(s, 4, &mut input.out.ispcpr, kind, ln)?;
+            }
+            Self::Out4 => {
+                check_no_extra_values(s, 9, kind, ln)?;
+                apply_i32(s, 0, &mut input.out.icaswn, kind, ln)?;
+                apply_f64(s, 1, &mut input.out.sigwn1, kind, ln)?;
+                apply_f64(s, 2, &mut input.out.sigwn2, kind, ln)?;
+                apply_f64(s, 3, &mut input.out.frqwn1, kind, ln)?;
+                apply_f64(s, 4, &mut input.out.frqwn2, kind, ln)?;
+                apply_i32(s, 5, &mut input.out.iorwn1, kind, ln)?;
+                apply_i32(s, 6, &mut input.out.iorwn2, kind, ln)?;
+                apply_f64(s, 7, &mut input.out.frlwn1, kind, ln)?;
+                apply_f64(s, 8, &mut input.out.frlwn2, kind, ln)?;
+            }
+            _ => unreachable!("non-out record"),
+        }
+        Ok(())
+    }
+
+    fn apply_dgn_record(
+        self,
+        s: &[Option<String>],
+        kind: &'static str,
+        ln: usize,
+        input: &mut AdiplsInput,
+    ) -> Result<(), AdiplsError> {
+        match self {
+            Self::Dgn1 => {
+                check_no_extra_values(s, 5, kind, ln)?;
+                apply_i32(s, 0, &mut input.dgn.itssol, kind, ln)?;
+                apply_i32(s, 1, &mut input.dgn.idgtss, kind, ln)?;
+                apply_i32(s, 2, &mut input.dgn.moddet, kind, ln)?;
+                apply_i32(s, 3, &mut input.dgn.iprdet, kind, ln)?;
+                apply_i32(s, 4, &mut input.dgn.npout, kind, ln)?;
+            }
+            Self::Dgn2 => {
+                check_no_extra_values(s, 4, kind, ln)?;
+                apply_i32(s, 0, &mut input.dgn.imstsl, kind, ln)?;
+                apply_i32(s, 1, &mut input.dgn.imissl, kind, ln)?;
+                apply_i32(s, 2, &mut input.dgn.imjssl, kind, ln)?;
+                apply_i32(s, 3, &mut input.dgn.idgnrk, kind, ln)?;
+            }
+            _ => unreachable!("non-dgn record"),
+        }
+        Ok(())
+    }
+}
+
+fn apply_dsn_record(
+    s: &[Option<String>],
+    kind: &'static str,
+    ln: usize,
+    input: &mut AdiplsInput,
+) -> Result<(), AdiplsError> {
+    check_no_extra_values(s, 6, kind, ln)?;
+    apply_i32(s, 0, &mut input.dsn.idsgsm, kind, ln)?;
+    apply_i32(s, 1, &mut input.dsn.idsssm, kind, ln)?;
+    apply_i32(s, 2, &mut input.dsn.idsefn, kind, ln)?;
+    apply_i32(s, 3, &mut input.dsn.idsrkr, kind, ln)?;
+    apply_i32(s, 4, &mut input.dsn.idsgkr, kind, ln)?;
+    apply_i32(s, 5, &mut input.dsn.idslog, kind, ln)
+}
+
+fn apply_rot_record(
+    s: &[Option<String>],
+    kind: &'static str,
+    ln: usize,
+    input: &mut AdiplsInput,
+) -> Result<(), AdiplsError> {
+    check_no_extra_values(s, 5, kind, ln)?;
+    apply_i32(s, 0, &mut input.rot.irotsl, kind, ln)?;
+    apply_f64(s, 1, &mut input.rot.em, kind, ln)?;
+    apply_i32(s, 2, &mut input.rot.nsem, kind, ln)?;
+    apply_f64(s, 3, &mut input.rot.ems1, kind, ln)?;
+    apply_f64(s, 4, &mut input.rot.dems, kind, ln)
+}
+
 fn read_sections_into(
     lines: &[(usize, &str)],
     cursor: &mut usize,
@@ -146,29 +492,9 @@ fn read_sections_into(
     cntrd: CntrdSections,
     input: &mut AdiplsInput,
 ) -> Result<(), AdiplsError> {
-    if cntrd.dsn {
-        parse_dsn_section_into(lines, cursor, kind, &mut input.dsn)?;
-    }
-    if cntrd.model {
-        parse_mod_section_into(lines, cursor, kind, &mut input.mod_ctrl)?;
-    }
-    if cntrd.osc {
-        parse_osc_section_into(lines, cursor, kind, &mut input.osc)?;
-    }
-    if cntrd.rot {
-        parse_rot_section_into(lines, cursor, kind, &mut input.rot)?;
-    }
-    if cntrd.cst {
-        parse_cst_section_into(lines, cursor, kind, &mut input.cst)?;
-    }
-    if cntrd.int {
-        parse_int_section_into(lines, cursor, kind, &mut input.int_ctrl)?;
-    }
-    if cntrd.out {
-        parse_out_section_into(lines, cursor, kind, &mut input.out)?;
-    }
-    if cntrd.dgn {
-        parse_dgn_section_into(lines, cursor, kind, &mut input.dgn)?;
+    for rec in ParamRecord::for_sections(cntrd) {
+        let (ln, raw) = next_line(lines, cursor, kind, rec.label())?;
+        rec.apply_line(ln, raw, kind, input)?;
     }
     Ok(())
 }
@@ -277,240 +603,4 @@ fn parse_ofiles_block(
         };
         files.push(AdiFileUnit { unit, path });
     }
-}
-
-fn parse_dsn_section_into(
-    lines: &[(usize, &str)],
-    cursor: &mut usize,
-    kind: &'static str,
-    dsn: &mut AdiplsDsnControls,
-) -> Result<(), AdiplsError> {
-    let (ln, raw) = next_line(lines, cursor, kind, "dsn unit numbers")?;
-    let slots = parse_fortran_record(raw, kind, ln)?;
-    check_no_extra_values(&slots, 6, kind, ln)?;
-    apply_i32(&slots, 0, &mut dsn.idsgsm, kind, ln)?;
-    apply_i32(&slots, 1, &mut dsn.idsssm, kind, ln)?;
-    apply_i32(&slots, 2, &mut dsn.idsefn, kind, ln)?;
-    apply_i32(&slots, 3, &mut dsn.idsrkr, kind, ln)?;
-    apply_i32(&slots, 4, &mut dsn.idsgkr, kind, ln)?;
-    apply_i32(&slots, 5, &mut dsn.idslog, kind, ln)?;
-    Ok(())
-}
-
-fn parse_mod_section_into(
-    lines: &[(usize, &str)],
-    cursor: &mut usize,
-    kind: &'static str,
-    mod_ctrl: &mut AdiplsModControls,
-) -> Result<(), AdiplsError> {
-    let (ln1, raw1) = next_line(lines, cursor, kind, "mod record 1")?;
-    let s1 = parse_fortran_record(raw1, kind, ln1)?;
-    check_no_extra_values(&s1, 5, kind, ln1)?;
-    apply_i32(&s1, 0, &mut mod_ctrl.ifind, kind, ln1)?;
-    apply_f64(&s1, 1, &mut mod_ctrl.xmod, kind, ln1)?;
-    apply_i32(&s1, 2, &mut mod_ctrl.imlds, kind, ln1)?;
-    apply_i32(&s1, 3, &mut mod_ctrl.in_step, kind, ln1)?;
-    apply_i32(&s1, 4, &mut mod_ctrl.nprmod, kind, ln1)?;
-
-    let (ln2, raw2) = next_line(lines, cursor, kind, "mod record 2")?;
-    let s2 = parse_fortran_record(raw2, kind, ln2)?;
-    check_no_extra_values(&s2, 3, kind, ln2)?;
-    apply_f64(&s2, 0, &mut mod_ctrl.xtrnct, kind, ln2)?;
-    apply_i32(&s2, 1, &mut mod_ctrl.ntrnsf, kind, ln2)?;
-    apply_i32(&s2, 2, &mut mod_ctrl.imdmod, kind, ln2)?;
-    Ok(())
-}
-
-fn parse_osc_section_into(
-    lines: &[(usize, &str)],
-    cursor: &mut usize,
-    kind: &'static str,
-    osc: &mut AdiplsOscControls,
-) -> Result<(), AdiplsError> {
-    let (ln1, raw1) = next_line(lines, cursor, kind, "osc record 1")?;
-    let s1 = parse_fortran_record(raw1, kind, ln1)?;
-    check_no_extra_values(&s1, 8, kind, ln1)?;
-    apply_f64(&s1, 0, &mut osc.el, kind, ln1)?;
-    apply_i32(&s1, 1, &mut osc.nsel, kind, ln1)?;
-    apply_f64(&s1, 2, &mut osc.els1, kind, ln1)?;
-    apply_f64(&s1, 3, &mut osc.dels, kind, ln1)?;
-    apply_f64(&s1, 4, &mut osc.dfsig1, kind, ln1)?;
-    apply_f64(&s1, 5, &mut osc.dfsig2, kind, ln1)?;
-    apply_i32(&s1, 6, &mut osc.nsig1, kind, ln1)?;
-    apply_i32(&s1, 7, &mut osc.nsig2, kind, ln1)?;
-
-    let (ln2, raw2) = next_line(lines, cursor, kind, "osc record 2")?;
-    let s2 = parse_fortran_record(raw2, kind, ln2)?;
-    check_no_extra_values(&s2, 5, kind, ln2)?;
-    apply_i32(&s2, 0, &mut osc.itrsig, kind, ln2)?;
-    apply_f64(&s2, 1, &mut osc.sig1, kind, ln2)?;
-    apply_i32(&s2, 2, &mut osc.istsig, kind, ln2)?;
-    apply_i32(&s2, 3, &mut osc.inomd1, kind, ln2)?;
-    apply_i32(&s2, 4, &mut osc.itrds, kind, ln2)?;
-
-    let (ln3, raw3) = next_line(lines, cursor, kind, "osc record 3")?;
-    let s3 = parse_fortran_record(raw3, kind, ln3)?;
-    check_no_extra_values(&s3, 4, kind, ln3)?;
-    apply_f64(&s3, 0, &mut osc.dfsig, kind, ln3)?;
-    apply_i32(&s3, 1, &mut osc.nsig, kind, ln3)?;
-    apply_i32(&s3, 2, &mut osc.iscan, kind, ln3)?;
-    apply_f64(&s3, 3, &mut osc.sig2, kind, ln3)?;
-
-    let (ln4, raw4) = next_line(lines, cursor, kind, "osc record 4")?;
-    let s4 = parse_fortran_record(raw4, kind, ln4)?;
-    check_no_extra_values(&s4, 4, kind, ln4)?;
-    apply_f64(&s4, 0, &mut osc.eltrw1, kind, ln4)?;
-    apply_f64(&s4, 1, &mut osc.eltrw2, kind, ln4)?;
-    apply_f64(&s4, 2, &mut osc.sgtrw1, kind, ln4)?;
-    apply_f64(&s4, 3, &mut osc.sgtrw2, kind, ln4)?;
-    Ok(())
-}
-
-fn parse_rot_section_into(
-    lines: &[(usize, &str)],
-    cursor: &mut usize,
-    kind: &'static str,
-    rot: &mut AdiplsRotControls,
-) -> Result<(), AdiplsError> {
-    let (ln, raw) = next_line(lines, cursor, kind, "rot record")?;
-    let s = parse_fortran_record(raw, kind, ln)?;
-    check_no_extra_values(&s, 5, kind, ln)?;
-    apply_i32(&s, 0, &mut rot.irotsl, kind, ln)?;
-    apply_f64(&s, 1, &mut rot.em, kind, ln)?;
-    apply_i32(&s, 2, &mut rot.nsem, kind, ln)?;
-    apply_f64(&s, 3, &mut rot.ems1, kind, ln)?;
-    apply_f64(&s, 4, &mut rot.dems, kind, ln)?;
-    Ok(())
-}
-
-fn parse_cst_section_into(
-    lines: &[(usize, &str)],
-    cursor: &mut usize,
-    kind: &'static str,
-    cst: &mut AdiplsCstControls,
-) -> Result<(), AdiplsError> {
-    let (ln, raw) = next_line(lines, cursor, kind, "cst record")?;
-    let s = parse_fortran_record(raw, kind, ln)?;
-    check_no_extra_values(&s, 1, kind, ln)?;
-    apply_f64(&s, 0, &mut cst.cgrav, kind, ln)?;
-    Ok(())
-}
-
-fn parse_int_section_into(
-    lines: &[(usize, &str)],
-    cursor: &mut usize,
-    kind: &'static str,
-    int_ctrl: &mut AdiplsIntControls,
-) -> Result<(), AdiplsError> {
-    let (ln1, raw1) = next_line(lines, cursor, kind, "int record 1")?;
-    let s1 = parse_fortran_record(raw1, kind, ln1)?;
-    check_no_extra_values(&s1, 4, kind, ln1)?;
-    apply_i32(&s1, 0, &mut int_ctrl.iplneq, kind, ln1)?;
-    apply_i32(&s1, 1, &mut int_ctrl.iturpr, kind, ln1)?;
-    apply_i32(&s1, 2, &mut int_ctrl.icow, kind, ln1)?;
-    apply_f64(&s1, 3, &mut int_ctrl.alb, kind, ln1)?;
-
-    let (ln2, raw2) = next_line(lines, cursor, kind, "int record 2")?;
-    let s2 = parse_fortran_record(raw2, kind, ln2)?;
-    check_no_extra_values(&s2, 4, kind, ln2)?;
-    apply_i32(&s2, 0, &mut int_ctrl.istsbc, kind, ln2)?;
-    apply_f64(&s2, 1, &mut int_ctrl.fctsbc, kind, ln2)?;
-    apply_i32(&s2, 2, &mut int_ctrl.ibotbc, kind, ln2)?;
-    apply_f64(&s2, 3, &mut int_ctrl.fcttbc, kind, ln2)?;
-
-    let (ln3, raw3) = next_line(lines, cursor, kind, "int record 3")?;
-    let s3 = parse_fortran_record(raw3, kind, ln3)?;
-    check_no_extra_values(&s3, 8, kind, ln3)?;
-    apply_i32(&s3, 0, &mut int_ctrl.mdintg, kind, ln3)?;
-    apply_i32(&s3, 1, &mut int_ctrl.iriche, kind, ln3)?;
-    apply_f64(&s3, 2, &mut int_ctrl.xfit, kind, ln3)?;
-    apply_f64(&s3, 3, &mut int_ctrl.fcnorm, kind, ln3)?;
-    apply_f64(&s3, 4, &mut int_ctrl.eps, kind, ln3)?;
-    apply_f64(&s3, 5, &mut int_ctrl.epssol, kind, ln3)?;
-    apply_i32(&s3, 6, &mut int_ctrl.itmax, kind, ln3)?;
-    apply_f64(&s3, 7, &mut int_ctrl.dsigre, kind, ln3)?;
-
-    let (ln4, raw4) = next_line(lines, cursor, kind, "int record 4")?;
-    let s4 = parse_fortran_record(raw4, kind, ln4)?;
-    check_no_extra_values(&s4, 6, kind, ln4)?;
-    apply_f64(&s4, 0, &mut int_ctrl.fsig, kind, ln4)?;
-    apply_f64(&s4, 1, &mut int_ctrl.dsigmx, kind, ln4)?;
-    apply_i32(&s4, 2, &mut int_ctrl.irsevn, kind, ln4)?;
-    apply_f64(&s4, 3, &mut int_ctrl.xmnevn, kind, ln4)?;
-    apply_i32(&s4, 4, &mut int_ctrl.nftmax, kind, ln4)?;
-    apply_i32(&s4, 5, &mut int_ctrl.itsord, kind, ln4)?;
-    Ok(())
-}
-
-fn parse_out_section_into(
-    lines: &[(usize, &str)],
-    cursor: &mut usize,
-    kind: &'static str,
-    out: &mut AdiplsOutControls,
-) -> Result<(), AdiplsError> {
-    let (ln1, raw1) = next_line(lines, cursor, kind, "out record 1")?;
-    let s1 = parse_fortran_record(raw1, kind, ln1)?;
-    check_no_extra_values(&s1, 5, kind, ln1)?;
-    apply_i32(&s1, 0, &mut out.istdpr, kind, ln1)?;
-    apply_i32(&s1, 1, &mut out.nout, kind, ln1)?;
-    apply_i32(&s1, 2, &mut out.nprcen, kind, ln1)?;
-    apply_i32(&s1, 3, &mut out.irsord, kind, ln1)?;
-    apply_i32(&s1, 4, &mut out.iekinr, kind, ln1)?;
-
-    let (ln2, raw2) = next_line(lines, cursor, kind, "out record 2")?;
-    let s2 = parse_fortran_record(raw2, kind, ln2)?;
-    check_no_extra_values(&s2, 5, kind, ln2)?;
-    apply_i32(&s2, 0, &mut out.iper, kind, ln2)?;
-    apply_i32(&s2, 1, &mut out.ivarf, kind, ln2)?;
-    apply_i32(&s2, 2, &mut out.kvarf, kind, ln2)?;
-    apply_i32(&s2, 3, &mut out.npvarf, kind, ln2)?;
-    apply_i32(&s2, 4, &mut out.nfmode, kind, ln2)?;
-
-    let (ln3, raw3) = next_line(lines, cursor, kind, "out record 3")?;
-    let s3 = parse_fortran_record(raw3, kind, ln3)?;
-    check_no_extra_values(&s3, 5, kind, ln3)?;
-    apply_i32(&s3, 0, &mut out.irotkr, kind, ln3)?;
-    apply_i32(&s3, 1, &mut out.nprtkr, kind, ln3)?;
-    apply_i32(&s3, 2, &mut out.igm1kr, kind, ln3)?;
-    apply_i32(&s3, 3, &mut out.npgmkr, kind, ln3)?;
-    apply_i32(&s3, 4, &mut out.ispcpr, kind, ln3)?;
-
-    let (ln4, raw4) = next_line(lines, cursor, kind, "out record 4")?;
-    let s4 = parse_fortran_record(raw4, kind, ln4)?;
-    check_no_extra_values(&s4, 9, kind, ln4)?;
-    apply_i32(&s4, 0, &mut out.icaswn, kind, ln4)?;
-    apply_f64(&s4, 1, &mut out.sigwn1, kind, ln4)?;
-    apply_f64(&s4, 2, &mut out.sigwn2, kind, ln4)?;
-    apply_f64(&s4, 3, &mut out.frqwn1, kind, ln4)?;
-    apply_f64(&s4, 4, &mut out.frqwn2, kind, ln4)?;
-    apply_i32(&s4, 5, &mut out.iorwn1, kind, ln4)?;
-    apply_i32(&s4, 6, &mut out.iorwn2, kind, ln4)?;
-    apply_f64(&s4, 7, &mut out.frlwn1, kind, ln4)?;
-    apply_f64(&s4, 8, &mut out.frlwn2, kind, ln4)?;
-    Ok(())
-}
-
-fn parse_dgn_section_into(
-    lines: &[(usize, &str)],
-    cursor: &mut usize,
-    kind: &'static str,
-    dgn: &mut AdiplsDgnControls,
-) -> Result<(), AdiplsError> {
-    let (ln1, raw1) = next_line(lines, cursor, kind, "dgn record 1")?;
-    let s1 = parse_fortran_record(raw1, kind, ln1)?;
-    check_no_extra_values(&s1, 5, kind, ln1)?;
-    apply_i32(&s1, 0, &mut dgn.itssol, kind, ln1)?;
-    apply_i32(&s1, 1, &mut dgn.idgtss, kind, ln1)?;
-    apply_i32(&s1, 2, &mut dgn.moddet, kind, ln1)?;
-    apply_i32(&s1, 3, &mut dgn.iprdet, kind, ln1)?;
-    apply_i32(&s1, 4, &mut dgn.npout, kind, ln1)?;
-
-    let (ln2, raw2) = next_line(lines, cursor, kind, "dgn record 2")?;
-    let s2 = parse_fortran_record(raw2, kind, ln2)?;
-    check_no_extra_values(&s2, 4, kind, ln2)?;
-    apply_i32(&s2, 0, &mut dgn.imstsl, kind, ln2)?;
-    apply_i32(&s2, 1, &mut dgn.imissl, kind, ln2)?;
-    apply_i32(&s2, 2, &mut dgn.imjssl, kind, ln2)?;
-    apply_i32(&s2, 3, &mut dgn.idgnrk, kind, ln2)?;
-    Ok(())
 }

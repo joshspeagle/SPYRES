@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 measurement recipe (#1791).
+
+schema_version = 1
+
+[recipe]
+id = "adipls_program_controls"
+kind = "suite"
+description = "MESA 26.4.1 standalone ADIPLS program adipls.c.d.x across six control decks derived from adipls/test (second_ok, second_eof, irotkr11, itr6, itr4, empty): multi-parameter-set reuse, EOF during second-set read (label 85), rotation kernel dumps (unit 12 + omega.dat + obsrot.out), formatted and unformatted trial frequencies (itrsig = 6 and 4), and empty cntrd termination (ierr_param = -1)."
+modules = ["adipls"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "ADIPLS and main program: -std=legacy -w (no optimization flag, no -fno-sign-zero; adipls/make/makefile_adipls:77-80)"
+workdir = "benchmarks/fortran_mesa/adipls_program_controls"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/adipls_program_controls/run_controls.sh",
+]
+upstream_inputs = [
+  "adipls/adipack.c/adipls/adipls.c.d.x",
+  "adipls/adipack.c/bin/fgong-amdl.d",
+  "adipls/adipack.c/bin/get-input",
+  "adipls/test/Gemma.fgong",
+  "adipls/test/adipls.c.in",
+]
+commands = [
+  "bash run_controls.sh",
+]
+outputs = [
+  "benchmarks/fortran_mesa/adipls_program_controls/empty/adipls-status.log",
+  "benchmarks/fortran_mesa/adipls_program_controls/empty/agsm.mesa",
+  "benchmarks/fortran_mesa/adipls_program_controls/empty/deck.in",
+  "benchmarks/fortran_mesa/adipls_program_controls/empty/fort.9",
+  "benchmarks/fortran_mesa/adipls_program_controls/empty/stdout.txt",
+  "benchmarks/fortran_mesa/adipls_program_controls/empty/ttt.adipls.prt",
+  "benchmarks/fortran_mesa/adipls_program_controls/empty/ttt.adipls.ssm",
+  "benchmarks/fortran_mesa/adipls_program_controls/irotkr11/adipls-status.log",
+  "benchmarks/fortran_mesa/adipls_program_controls/irotkr11/agsm.mesa",
+  "benchmarks/fortran_mesa/adipls_program_controls/irotkr11/deck.in",
+  "benchmarks/fortran_mesa/adipls_program_controls/irotkr11/fort.9",
+  "benchmarks/fortran_mesa/adipls_program_controls/irotkr11/obsrot.out",
+  "benchmarks/fortran_mesa/adipls_program_controls/irotkr11/omega.dat",
+  "benchmarks/fortran_mesa/adipls_program_controls/irotkr11/rotker.mesa",
+  "benchmarks/fortran_mesa/adipls_program_controls/irotkr11/stdout.txt",
+  "benchmarks/fortran_mesa/adipls_program_controls/irotkr11/ttt.adipls.prt",
+  "benchmarks/fortran_mesa/adipls_program_controls/irotkr11/ttt.adipls.ssm",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr4/adipls-status.log",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr4/agsm.mesa",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr4/deck.in",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr4/fort.9",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr4/stdout.txt",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr4/ttt.adipls.prt",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr4/ttt.adipls.ssm",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr6/adipls-status.log",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr6/agsm.mesa",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr6/deck.in",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr6/fort.9",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr6/obs.frq",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr6/stdout.txt",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr6/ttt.adipls.prt",
+  "benchmarks/fortran_mesa/adipls_program_controls/itr6/ttt.adipls.ssm",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_eof/adipls-status.log",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_eof/agsm.mesa",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_eof/deck.in",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_eof/fort.9",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_eof/stdout.txt",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_eof/ttt.adipls.prt",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_eof/ttt.adipls.ssm",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_ok/adipls-status.log",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_ok/agsm.mesa",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_ok/deck.in",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_ok/fort.9",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_ok/stdout.txt",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_ok/ttt.adipls.prt",
+  "benchmarks/fortran_mesa/adipls_program_controls/second_ok/ttt.adipls.ssm",
+]

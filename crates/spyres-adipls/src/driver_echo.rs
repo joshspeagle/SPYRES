@@ -93,6 +93,250 @@ pub(super) fn ou_then_pr(
 /// # Errors
 /// The errors of `ofiles` (#169) and of the print engine.
 #[allow(clippy::too_many_lines)]
+fn echo_record(
+    ou: i32,
+    rec: crate::parser::ParamRecord,
+    before: &AdiplsInput,
+    curr_istdpr: i32,
+) -> Result<(), AdiplsError> {
+    use crate::parser::ParamRecord;
+    match rec {
+        ParamRecord::Dsn => {
+            let d = &before.dsn;
+            wlist(
+                ou,
+                &[fs("idsgsm, idsssm, idsefn, idsrkr, idsgkr, idslog?")],
+            )?;
+            wlist(
+                ou,
+                &[
+                    fi(d.idsgsm),
+                    fi(d.idsssm),
+                    fi(d.idsefn),
+                    fi(d.idsrkr),
+                    fi(d.idsgkr),
+                    fi(d.idslog),
+                ],
+            )?;
+        }
+        ParamRecord::Mod1 => {
+            let m = &before.mod_ctrl;
+            wlist(ou, &[fs(" ifind,xmod,imlds,in,nprmod?")])?;
+            wlist(
+                ou,
+                &[
+                    fi(m.ifind),
+                    fr(m.xmod),
+                    fi(m.imlds),
+                    fi(m.in_step),
+                    fi(m.nprmod),
+                ],
+            )?;
+        }
+        ParamRecord::Mod2 => {
+            let m = &before.mod_ctrl;
+            wlist(ou, &[fs(" xtrnct,ntrnsf,imdmod?")])?;
+            wlist(ou, &[fr(m.xtrnct), fi(m.ntrnsf), fi(m.imdmod)])?;
+        }
+        ParamRecord::Osc1 => {
+            let o = &before.osc;
+            wlist(
+                ou,
+                &[fs(" el,nsel,els1,dels,dfsig1,dfsig2,nsig1,nsig2?")],
+            )?;
+            wlist(
+                ou,
+                &[
+                    fr(o.el),
+                    fi(o.nsel),
+                    fr(o.els1),
+                    fr(o.dels),
+                    fr(o.dfsig1),
+                    fr(o.dfsig2),
+                    fi(o.nsig1),
+                    fi(o.nsig2),
+                ],
+            )?;
+        }
+        ParamRecord::Osc2 => {
+            let o = &before.osc;
+            wlist(ou, &[fs(" itrsig,sig1,istsig,inomd1,itrds?")])?;
+            wlist(
+                ou,
+                &[
+                    fi(o.itrsig),
+                    fr(o.sig1),
+                    fi(o.istsig),
+                    fi(o.inomd1),
+                    fi(o.itrds),
+                ],
+            )?;
+        }
+        ParamRecord::Osc3 => {
+            let o = &before.osc;
+            wlist(ou, &[fs(" dfsig,nsig,iscan,sig2?")])?;
+            wlist(ou, &[fr(o.dfsig), fi(o.nsig), fi(o.iscan), fr(o.sig2)])?;
+        }
+        ParamRecord::Osc4 => {
+            let o = &before.osc;
+            wlist(ou, &[fs(" eltrw1, eltrw2, sgtrw1, sgtrw2?")])?;
+            wlist(
+                ou,
+                &[fr(o.eltrw1), fr(o.eltrw2), fr(o.sgtrw1), fr(o.sgtrw2)],
+            )?;
+        }
+        ParamRecord::Rot => {
+            let r = &before.rot;
+            wlist(ou, &[fs(" irotsl, em, nsem, ems1, dems?")])?;
+            wlist(
+                ou,
+                &[fi(r.irotsl), fr(r.em), fi(r.nsem), fr(r.ems1), fr(r.dems)],
+            )?;
+        }
+        ParamRecord::Cst => {
+            wlist(ou, &[fs(" cgrav?")])?;
+            wlist(ou, &[fr(before.cst.cgrav)])?;
+        }
+        ParamRecord::Int1 => {
+            let i = &before.int_ctrl;
+            wlist(ou, &[fs(" iplneq,iturpr,icow,alb?")])?;
+            wlist(ou, &[fi(i.iplneq), fi(i.iturpr), fi(i.icow), fr(i.alb)])?;
+        }
+        ParamRecord::Int2 => {
+            let i = &before.int_ctrl;
+            wlist(ou, &[fs(" istsbc,fctsbc,ibotbc,fcttbc?")])?;
+            wlist(
+                ou,
+                &[fi(i.istsbc), fr(i.fctsbc), fi(i.ibotbc), fr(i.fcttbc)],
+            )?;
+        }
+        ParamRecord::Int3 => {
+            let i = &before.int_ctrl;
+            wlist(
+                ou,
+                &[fs(" mdintg,iriche,xfit,fcnorm,eps,epssol,itmax,dsigre?")],
+            )?;
+            wlist(
+                ou,
+                &[
+                    fi(i.mdintg),
+                    fi(i.iriche),
+                    fr(i.xfit),
+                    fr(i.fcnorm),
+                    fr(i.eps),
+                    fr(i.epssol),
+                    fi(i.itmax),
+                    fr(i.dsigre),
+                ],
+            )?;
+        }
+        ParamRecord::Int4 => {
+            let i = &before.int_ctrl;
+            wlist(ou, &[fs(" fsig,dsigmx,irsevn,xmnevn,nftmax,itsord?")])?;
+            wlist(
+                ou,
+                &[
+                    fr(i.fsig),
+                    fr(i.dsigmx),
+                    fi(i.irsevn),
+                    fr(i.xmnevn),
+                    fi(i.nftmax),
+                    fi(i.itsord),
+                ],
+            )?;
+        }
+        ParamRecord::Out1 => {
+            let o = &before.out;
+            wlist(ou, &[fs(" istdpr,nout,nprcen,irsord,iekinr?")])?;
+            wlist(
+                ou,
+                &[
+                    fi(curr_istdpr),
+                    fi(o.nout),
+                    fi(o.nprcen),
+                    fi(o.irsord),
+                    fi(o.iekinr),
+                ],
+            )?;
+        }
+        ParamRecord::Out2 => {
+            let o = &before.out;
+            wlist(ou, &[fs(" iper,ivarf,kvarf,npvarf,nfmode?")])?;
+            wlist(
+                ou,
+                &[
+                    fi(o.iper),
+                    fi(o.ivarf),
+                    fi(o.kvarf),
+                    fi(o.npvarf),
+                    fi(o.nfmode),
+                ],
+            )?;
+        }
+        ParamRecord::Out3 => {
+            let o = &before.out;
+            wlist(ou, &[fs(" irotkr,nprtkr,igm1kr,npgmkr,ispcpr?")])?;
+            wlist(
+                ou,
+                &[
+                    fi(o.irotkr),
+                    fi(o.nprtkr),
+                    fi(o.igm1kr),
+                    fi(o.npgmkr),
+                    fi(o.ispcpr),
+                ],
+            )?;
+        }
+        ParamRecord::Out4 => {
+            let o = &before.out;
+            wlist(
+                ou,
+                &[
+                    fs("icaswn, sigwn1, sigwn2, frqwn1, frqwn2, "),
+                    fs("iorwn1, iorwn2, frlwn1, frlwn2?"),
+                ],
+            )?;
+            wlist(
+                ou,
+                &[
+                    fi(o.icaswn),
+                    fr(o.sigwn1),
+                    fr(o.sigwn2),
+                    fr(o.frqwn1),
+                    fr(o.frqwn2),
+                    fi(o.iorwn1),
+                    fi(o.iorwn2),
+                    fr(o.frlwn1),
+                    fr(o.frlwn2),
+                ],
+            )?;
+        }
+        ParamRecord::Dgn1 => {
+            let g = &before.dgn;
+            wlist(ou, &[fs(" itssol,idgtss,moddet,iprdet,npout?")])?;
+            wlist(
+                ou,
+                &[
+                    fi(g.itssol),
+                    fi(g.idgtss),
+                    fi(g.moddet),
+                    fi(g.iprdet),
+                    fi(g.npout),
+                ],
+            )?;
+        }
+        ParamRecord::Dgn2 => {
+            let g = &before.dgn;
+            wlist(ou, &[fs(" imstsl,imissl,imjssl,idgnrk?")])?;
+            wlist(
+                ou,
+                &[fi(g.imstsl), fi(g.imissl), fi(g.imjssl), fi(g.idgnrk)],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn echo_sections(
     ou: i32,
     s: crate::parser::CntrdSections,
@@ -100,199 +344,11 @@ fn echo_sections(
     curr_istdpr: i32,
     new_istdpr: i32,
 ) -> Result<(), AdiplsError> {
-    if s.dsn {
-        let d = &before.dsn;
-        wlist(ou, &[fs("idsgsm, idsssm, idsefn, idsrkr, idsgkr, idslog?")])?;
-        wlist(
-            ou,
-            &[
-                fi(d.idsgsm),
-                fi(d.idsssm),
-                fi(d.idsefn),
-                fi(d.idsrkr),
-                fi(d.idsgkr),
-                fi(d.idslog),
-            ],
-        )?;
-    }
-    if s.model {
-        let m = &before.mod_ctrl;
-        wlist(ou, &[fs(" ifind,xmod,imlds,in,nprmod?")])?;
-        wlist(
-            ou,
-            &[
-                fi(m.ifind),
-                fr(m.xmod),
-                fi(m.imlds),
-                fi(m.in_step),
-                fi(m.nprmod),
-            ],
-        )?;
-        wlist(ou, &[fs(" xtrnct,ntrnsf,imdmod?")])?;
-        wlist(ou, &[fr(m.xtrnct), fi(m.ntrnsf), fi(m.imdmod)])?;
-    }
-    if s.osc {
-        let o = &before.osc;
-        wlist(ou, &[fs(" el,nsel,els1,dels,dfsig1,dfsig2,nsig1,nsig2?")])?;
-        wlist(
-            ou,
-            &[
-                fr(o.el),
-                fi(o.nsel),
-                fr(o.els1),
-                fr(o.dels),
-                fr(o.dfsig1),
-                fr(o.dfsig2),
-                fi(o.nsig1),
-                fi(o.nsig2),
-            ],
-        )?;
-        wlist(ou, &[fs(" itrsig,sig1,istsig,inomd1,itrds?")])?;
-        wlist(
-            ou,
-            &[
-                fi(o.itrsig),
-                fr(o.sig1),
-                fi(o.istsig),
-                fi(o.inomd1),
-                fi(o.itrds),
-            ],
-        )?;
-        wlist(ou, &[fs(" dfsig,nsig,iscan,sig2?")])?;
-        wlist(ou, &[fr(o.dfsig), fi(o.nsig), fi(o.iscan), fr(o.sig2)])?;
-        wlist(ou, &[fs(" eltrw1, eltrw2, sgtrw1, sgtrw2?")])?;
-        wlist(
-            ou,
-            &[fr(o.eltrw1), fr(o.eltrw2), fr(o.sgtrw1), fr(o.sgtrw2)],
-        )?;
-    }
-    if s.rot {
-        let r = &before.rot;
-        wlist(ou, &[fs(" irotsl, em, nsem, ems1, dems?")])?;
-        wlist(
-            ou,
-            &[fi(r.irotsl), fr(r.em), fi(r.nsem), fr(r.ems1), fr(r.dems)],
-        )?;
-    }
-    if s.cst {
-        wlist(ou, &[fs(" cgrav?")])?;
-        wlist(ou, &[fr(before.cst.cgrav)])?;
-    }
-    if s.int {
-        let i = &before.int_ctrl;
-        wlist(ou, &[fs(" iplneq,iturpr,icow,alb?")])?;
-        wlist(ou, &[fi(i.iplneq), fi(i.iturpr), fi(i.icow), fr(i.alb)])?;
-        wlist(ou, &[fs(" istsbc,fctsbc,ibotbc,fcttbc?")])?;
-        wlist(
-            ou,
-            &[fi(i.istsbc), fr(i.fctsbc), fi(i.ibotbc), fr(i.fcttbc)],
-        )?;
-        wlist(
-            ou,
-            &[fs(" mdintg,iriche,xfit,fcnorm,eps,epssol,itmax,dsigre?")],
-        )?;
-        wlist(
-            ou,
-            &[
-                fi(i.mdintg),
-                fi(i.iriche),
-                fr(i.xfit),
-                fr(i.fcnorm),
-                fr(i.eps),
-                fr(i.epssol),
-                fi(i.itmax),
-                fr(i.dsigre),
-            ],
-        )?;
-        wlist(ou, &[fs(" fsig,dsigmx,irsevn,xmnevn,nftmax,itsord?")])?;
-        wlist(
-            ou,
-            &[
-                fr(i.fsig),
-                fr(i.dsigmx),
-                fi(i.irsevn),
-                fr(i.xmnevn),
-                fi(i.nftmax),
-                fi(i.itsord),
-            ],
-        )?;
-    }
-    if s.out {
-        let o = &before.out;
-        wlist(ou, &[fs(" istdpr,nout,nprcen,irsord,iekinr?")])?;
-        wlist(
-            ou,
-            &[
-                fi(curr_istdpr),
-                fi(o.nout),
-                fi(o.nprcen),
-                fi(o.irsord),
-                fi(o.iekinr),
-            ],
-        )?;
-        crate::print::set_istdpr(new_istdpr);
-        wlist(ou, &[fs(" iper,ivarf,kvarf,npvarf,nfmode?")])?;
-        wlist(
-            ou,
-            &[
-                fi(o.iper),
-                fi(o.ivarf),
-                fi(o.kvarf),
-                fi(o.npvarf),
-                fi(o.nfmode),
-            ],
-        )?;
-        wlist(ou, &[fs(" irotkr,nprtkr,igm1kr,npgmkr,ispcpr?")])?;
-        wlist(
-            ou,
-            &[
-                fi(o.irotkr),
-                fi(o.nprtkr),
-                fi(o.igm1kr),
-                fi(o.npgmkr),
-                fi(o.ispcpr),
-            ],
-        )?;
-        wlist(
-            ou,
-            &[
-                fs("icaswn, sigwn1, sigwn2, frqwn1, frqwn2, "),
-                fs("iorwn1, iorwn2, frlwn1, frlwn2?"),
-            ],
-        )?;
-        wlist(
-            ou,
-            &[
-                fi(o.icaswn),
-                fr(o.sigwn1),
-                fr(o.sigwn2),
-                fr(o.frqwn1),
-                fr(o.frqwn2),
-                fi(o.iorwn1),
-                fi(o.iorwn2),
-                fr(o.frlwn1),
-                fr(o.frlwn2),
-            ],
-        )?;
-    }
-    if s.dgn {
-        let g = &before.dgn;
-        wlist(ou, &[fs(" itssol,idgtss,moddet,iprdet,npout?")])?;
-        wlist(
-            ou,
-            &[
-                fi(g.itssol),
-                fi(g.idgtss),
-                fi(g.moddet),
-                fi(g.iprdet),
-                fi(g.npout),
-            ],
-        )?;
-        wlist(ou, &[fs(" imstsl,imissl,imjssl,idgnrk?")])?;
-        wlist(
-            ou,
-            &[fi(g.imstsl), fi(g.imissl), fi(g.imjssl), fi(g.idgnrk)],
-        )?;
+    for rec in crate::parser::ParamRecord::for_sections(s) {
+        echo_record(ou, rec, before, curr_istdpr)?;
+        if rec == crate::parser::ParamRecord::Out1 {
+            crate::print::set_istdpr(new_istdpr);
+        }
     }
     Ok(())
 }
@@ -391,6 +447,7 @@ pub(super) fn label_6_next_set(
     stdin: &mut crate::parser::PrunedInputCursor<'_>,
     input: &mut AdiplsInput,
 ) -> Result<Label6Outcome, AdiplsError> {
+    const KIND: &str = "adipls.c.pruned.in";
     let ou = istdou();
     wfmt(
         ou,
@@ -399,9 +456,8 @@ pub(super) fn label_6_next_set(
     )?;
     wlist(ou, &[fs(" cntrd?")])?;
     wlist(ou, &[fs(&format!("{:<50}", input.cntrd_raw))])?;
-    let before = input.clone();
-    let curr_istdpr = istdpr();
-    let Some((cntrd_50, has_exec)) = stdin.read_next_paramset(input)? else {
+    let Some((cntrd_50, cntrd, has_exec)) = stdin.begin_next_paramset_cntrd()
+    else {
         return Ok(Label6Outcome::Eof);
     };
     if !has_exec {
@@ -412,7 +468,20 @@ pub(super) fn label_6_next_set(
         )?;
         return Ok(Label6Outcome::EmptyCntrd);
     }
-    echo_sections(ou, input.cntrd, &before, curr_istdpr, input.out.istdpr)?;
+    cntrd_50.trim_end().clone_into(&mut input.cntrd_raw);
+    input.cntrd = cntrd;
+    let before = input.clone();
+    let curr_istdpr = istdpr();
+    for rec in crate::parser::ParamRecord::for_sections(cntrd) {
+        echo_record(ou, rec, &before, curr_istdpr)?;
+        let Some((ln, raw)) = stdin.next_line_raw() else {
+            return Ok(Label6Outcome::Eof);
+        };
+        rec.apply_line(ln, raw, KIND, input)?;
+        if rec == crate::parser::ParamRecord::Out1 {
+            crate::print::set_istdpr(input.out.istdpr);
+        }
+    }
     Ok(Label6Outcome::Next)
 }
 
