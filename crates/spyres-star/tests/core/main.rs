@@ -4,3 +4,4 @@
 #![forbid(unsafe_code)]
 
 mod r2_star_core;
+mod star_module_hex;

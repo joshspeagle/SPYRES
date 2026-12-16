@@ -21,8 +21,8 @@ def test_live_module_hex_gate_and_summary_match() -> None:
 
     summary = res.to_summary_dict()
     assert summary["total_packages_in_install"] == 26
-    assert summary["modules_with_executable_probes"] >= 15
-    assert summary["total_values_0_ulp"] >= 5000
+    assert summary["modules_with_executable_probes"] >= 21
+    assert summary["total_values_0_ulp"] >= 307667
 
     by_mod = {r.module: r for r in res.module_results}
     assert by_mod["const"].status == "pass_0_ulp"
@@ -59,6 +59,7 @@ def test_live_module_hex_gate_and_summary_match() -> None:
         ("interp_2d", 104),
         ("interp_1d", 234),
         ("num", 570),
+        ("star", 386),
     ):
         assert by_mod[mod].status == "pass_0_ulp"
         assert by_mod[mod].checked_values == count
