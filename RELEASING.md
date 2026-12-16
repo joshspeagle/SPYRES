@@ -29,7 +29,8 @@ Before tagging `vX.Y.Z` (or `vX.Y.ZrcN`):
 
 1. Confirm `pyproject.toml` (`[project].version`), `Cargo.toml` (`[workspace.package].version`), and `CHANGELOG.md` (`## [X.Y.Z]`) match the base release version `X.Y.Z` on `main`. Do not commit `-rc` / `rcN` version strings to `pyproject.toml` or `Cargo.toml`.
 2. Confirm the target commit is reachable on `origin/main` (`git merge-base --is-ancestor <sha> origin/main`) and that the nightly verification campaign (`.github/workflows/campaign.yml`) completed green (`conclusion == "success"`) on that exact commit SHA (`Bijective Known-Gaps & Level-2 Module Hex Gates` green, zero undeclared gaps, zero undeclared skipped tests). The `gate` job in `.github/workflows/release.yml` enforces ancestry unconditionally on `push` tags and enforces the green campaign gate on final `v*` tags.
-3. Confirm `git status` is clean on `main` and no unmerged release-blocking pull requests remain open.
+3. Confirm the dashboard coverage workflow (`.github/workflows/dashboard.yml`) completed green on that exact commit SHA with both Rust unit-only line coverage `>= 90%` and Python (`src/spyres`) line coverage `>= 90%` (`#345`).
+4. Confirm `git status` is clean on `main` and no unmerged release-blocking pull requests remain open.
 
 ## 3. Release Workflow (`release.yml`) Stages
 

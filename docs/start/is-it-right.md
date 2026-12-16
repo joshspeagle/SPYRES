@@ -1,6 +1,6 @@
 # Is SPYRES Right for Your Work?
 
-`SPYRES` is under active development toward release `v0.1.0`, targeting exact MESA release `26.4.1` agreement across the 106 core test-suite cases. Check what the current codebase supports before choosing it for a science run or pipeline.
+`SPYRES` `v0.1.0` targets exact MESA release `26.4.1` agreement across the 106 core test-suite cases. Check the live status pages below to confirm what the release supports before choosing it for a science run or pipeline.
 
 ## When SPYRES Fits Right Now
 
@@ -13,7 +13,7 @@
 
 - **Unsupported upstream controls fail loudly**: By default, `inlist` loading rejects controls whose upstream routines are not yet ported unless you pass `allow_unsupported_controls=True` for diagnostics. See [Defaults Reference](../reference/defaults.md) and [Inlists & Models](../guides/inlists-and-models.md).
 - **Profiles, photos, and final saved models**: The 106-case harness compares declared non-history outputs (`profile*.data`, `.photo`, `.mod`, RSP `map.data`, and extras/astero files) byte-for-byte against `mesa_artifacts`. Live pass counts and declared artifact gaps are tracked in [Declared Known Gaps](../benchmarks/known-gaps.md), [Progress Dashboard](../benchmarks/progress-dashboard.md), and `notes/audit/case_table.md`.
-- **Interactive migration tooling and Python or JAX layers**: Automated `run_star_extras.f90` translators target `v0.2.0`. High-level experiment APIs target `v0.4.0`, and JAX engine re-derivation targets `v0.5.0`.
+- **Interactive migration tooling and Python or JAX layers**: A migration map and setup converter (`v0.2.0`) flag custom `run_star_extras.f90`/`run_binary_extras.f90` logic and generate Rust and Python skeletons rather than translating Fortran hooks automatically. High-level experiment APIs target `v0.4.0`, and JAX engine re-derivation targets `v0.5.0`.
 
 ## Where Current Status Lives
 
