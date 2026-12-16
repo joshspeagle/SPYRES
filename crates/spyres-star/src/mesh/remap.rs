@@ -1503,7 +1503,7 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
     model.dq.copy_from_slice(&plan.dq_new);
     fix_tail_dq(&mut model.dq)?;
     model.set_qs()?;
-    model.set_xqs();
+    model.set_xqs()?;
     // Upstream returns `remesh = keep_going` here with `nz`, `dq` and `q`
     // already resized and the variables not yet remapped
     // (`star/private/adjust_mesh.f90:387-397`), leaving arrays whose new

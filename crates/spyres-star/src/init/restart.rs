@@ -94,7 +94,7 @@ pub fn finish_restart(
         // `star/private/rsp.f90:247-250, 306-309`), which also applies the
         // `max_years_for_timestep` cap (`init.f90:909-910`).
         model.set_qs()?;
-        model.set_xqs();
+        model.set_xqs()?;
         model.set_m_and_dm();
         model.pack_xh();
         model.set_m_grav_and_grav()?;

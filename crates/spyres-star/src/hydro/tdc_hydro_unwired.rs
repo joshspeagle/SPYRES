@@ -996,7 +996,7 @@ mod tests {
             model.xh[k * nvar + i_lnr] = model.ln_r[k];
             model.xh[k * nvar + i_lum] = model.lum[k];
         }
-        model.set_xqs();
+        model.set_xqs().expect("set_xqs");
         model.set_dm_bar();
         model
     }

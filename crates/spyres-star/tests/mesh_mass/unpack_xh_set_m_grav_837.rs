@@ -31,7 +31,7 @@ fn build_basic_geometry_model() -> StarModel {
     model.r_center = 0.5 * R_SUN;
     model.dq = vec![0.25; nz];
     model.set_qs().expect("set_qs");
-    model.set_xqs();
+    model.set_xqs().expect("set_xqs");
     model.set_m_and_dm();
     for k in 0..nz {
         model.ln_r[k] = log((2.0 - 0.3 * (k as f64)) * R_SUN);
