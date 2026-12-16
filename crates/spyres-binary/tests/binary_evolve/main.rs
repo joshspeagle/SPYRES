@@ -18,6 +18,7 @@ mod binary_logs_roundtrip;
 mod binary_retry_mesh_restore;
 mod binary_rlof_mesa_state;
 mod checkpoint_child_process_restart;
+mod cov3c_binary_coverage;
 mod double_bh_x700_restart;
 mod lifecycle_extras;
 mod loud_controls;
