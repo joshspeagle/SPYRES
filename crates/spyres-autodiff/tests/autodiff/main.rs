@@ -9,3 +9,4 @@ mod minmax_oracle;
 mod order3;
 mod overloads;
 mod r2_oracle;
+mod kernels_and_ops;
