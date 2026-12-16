@@ -240,3 +240,9 @@ language = "python"
 module = "mtx"
 kind = "oracle"
 provenance = "Upstream MESA 26.4.1 mtx/test/test_output pinned dense/block-tridiagonal outputs"
+
+[[tests]]
+path = "tests/physics/test_mtx_cov3.py"
+language = "python"
+module = "mtx"
+kind = "invariant"

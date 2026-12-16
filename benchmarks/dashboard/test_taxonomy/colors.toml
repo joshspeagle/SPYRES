@@ -185,3 +185,9 @@ path = "crates/spyres-colors/tests/colors/mesa_data_pins.rs"
 language = "rust"
 module = "colors"
 kind = "invariant"
+
+[[tests]]
+path = "tests/physics/test_colors_cov3.py"
+language = "python"
+module = "colors"
+kind = "invariant"
