@@ -367,3 +367,9 @@ routines = [
   "star/private/winds.f90::eval_rlo_wind",
   "star/private/winds.f90::eval_super_eddington_wind",
 ]
+
+[[tests]]
+path = "crates/spyres-star/tests/evolve_timestep/cov4a1_termination_and_dt_limits.rs"
+language = "rust"
+module = "star"
+kind = "invariant"
