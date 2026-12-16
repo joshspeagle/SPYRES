@@ -20,7 +20,7 @@ use spyres_star::{
     eval_rlo_wind, eval_super_eddington_wind, eval_upstream_omega_crit,
     eval_van_loon_wind, eval_vink_wind, load_zams_model, set_hydro_vars,
     set_mdot, DutchLowTScheme, StarControls, StarError, StarExtras,
-    StarJobControls, StarModel, WindScheme,
+    StarJobControls, StarModel,
 };
 
 /// `s% prev_Ledd` and `s% starting_T_center` are set by
@@ -365,15 +365,21 @@ fn winds_159_v2_dutch_guards_and_set_mdot_cross_check() {
         ) < 0.0
     );
 
-    // Cross-check `set_mdot` direct helper vs `eval_reimers_wind`.
+    // Cross-check `set_mdot` (`star/private/winds.f90:35-51`) vs `eval_reimers_wind`.
     let mut m = zams_model(1.0);
-    let got_mdot =
-        set_mdot(&mut m, WindScheme::Reimers, DutchLowTScheme::DeJager, 0.5)
-            .expect("set_mdot requires finite positive teff");
-    let l0 = m.lum[0].max(1.0);
-    let m0 = m.m_grav[0].max(1.0);
-    let r0 = m.r[0].max(1.0);
-    let expected_cgs = -eval_reimers_wind(l0, m0, r0, 0.5) * M_SUN / SECYER;
+    m.controls.mix_wind.hot_wind_scheme = String::from("Reimers");
+    m.controls.cool_wind_rgb_scheme = String::from("Reimers");
+    m.controls.cool_wind_agb_scheme = String::from("Reimers");
+    m.controls.reimers_scaling_factor = 0.5;
+    let got_mdot = with_start_of_step_info(&mut m, |s| {
+        set_mdot(s, &mut spyres_star::DefaultStarExtras)
+    })
+    .expect("set_mdot requires valid start-of-step info and wind controls");
+    let l1 = m.photosphere.as_ref().expect("photosphere").l_lsun * L_SUN;
+    let m1 = m.mstar;
+    let r1 = (l1 / (PI * CRAD * CLIGHT * (m.teff * m.teff * m.teff * m.teff)))
+        .sqrt();
+    let expected_cgs = -eval_reimers_wind(l1, m1, r1, 0.5) * M_SUN / SECYER;
     assert_eq!(got_mdot.to_bits(), expected_cgs.to_bits());
     assert_eq!(m.mstar_dot.to_bits(), expected_cgs.to_bits());
 }

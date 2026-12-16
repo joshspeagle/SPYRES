@@ -5,7 +5,7 @@
 
 use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{
-    CLIGHT, CRAD, LN10, L_SUN, M_SUN, PI, R_SUN, SECYER, STANDARD_CGRAV,
+    CLIGHT, CRAD, LN10, L_SUN, M_SUN, PI, R_SUN, SECYER,
 };
 
 use crate::controls::StarError;
@@ -14,61 +14,27 @@ use crate::io::report::{cached_photosphere_info, eval_photosphere_info};
 use crate::state::model::StarModel;
 use crate::winds::winds::{eval_scheme_rate, DutchLowTScheme, WindScheme};
 
-/// Evaluates a single wind scheme as a standalone helper (distinct from
-/// [`do_set_mdot`], which implements full `star/private/winds.f90:54-476`
-/// dispatch) and writes `model.mstar_dot` (`g s^-1`).
-///
-/// Requires finite positive `model.teff` (`K`), matching `star/private/winds.f90:81-84`
-/// (`T1 = T_phot` without a blackbody fallback).
+/// Evaluates `model.mstar_dot` ($\mathrm{g\,s^{-1}}$) matching upstream
+/// `set_mdot` (`star/private/winds.f90:35-51`): runs `do_set_mdot_with_extras`
+/// and then, when `use_other_adjust_mdot` is enabled, passes `model.mstar_dot`
+/// through `extras.other_adjust_mdot`.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if an active wind scheme runs with
-/// non-finite or non-positive `model.teff`.
+/// Propagates [`do_set_mdot_with_extras`] and `extras.other_adjust_mdot`
+/// errors.
 pub fn set_mdot(
     model: &mut StarModel,
-    scheme: WindScheme,
-    dutch_low_t: DutchLowTScheme,
-    eta: f64,
+    extras: &mut dyn StarExtras,
 ) -> Result<f64, StarError> {
-    if model.nz == 0
-        || matches!(scheme, WindScheme::None | WindScheme::Other)
-        || eta <= 0.0
-    {
-        model.mstar_dot = 0.0;
-        return Ok(0.0);
+    do_set_mdot_with_extras(model, extras)?;
+    if model.controls.use_other_adjust_mdot {
+        let pre_hook_mdot = model.mstar_dot;
+        if let Some(adj_mdot) = extras.other_adjust_mdot(model, pre_hook_mdot)?
+        {
+            model.mstar_dot = adj_mdot;
+        }
     }
-    if !model.teff.is_finite() || model.teff <= 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "set_mdot requires finite positive model.teff (got {}); \
-             call set_phot_info first (star/private/winds.f90:81-84)",
-            model.teff
-        )));
-    }
-    let l_surf = f_max_mesa(model.lum[0], 1.0);
-    let m_surf = f_max_mesa(model.m_grav[0], 1.0);
-    let r_surf = f_max_mesa(model.r[0], 1.0);
-    let t_surf = model.teff;
-    let cgrav = model.cgrav.first().copied().unwrap_or(STANDARD_CGRAV);
-    let x_surf = model.xh_mass.first().copied().unwrap_or(0.70);
-    let y_surf = model.yhe_mass.first().copied().unwrap_or(0.28);
-    let z_surf = f_max_mesa(1.0 - x_surf - y_surf, 0.0);
-
-    let w_msun_yr = eval_scheme_rate(
-        scheme,
-        dutch_low_t,
-        l_surf,
-        m_surf,
-        r_surf,
-        t_surf,
-        x_surf,
-        y_surf,
-        z_surf,
-        cgrav,
-        eta,
-    );
-    let mdot_cgs = -w_msun_yr * M_SUN / SECYER;
-    model.mstar_dot = mdot_cgs;
-    Ok(mdot_cgs)
+    Ok(model.mstar_dot)
 }
 
 fn scheme_eta(model: &StarModel, scheme: WindScheme) -> f64 {

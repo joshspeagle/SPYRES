@@ -22,7 +22,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use spyres_const::{MixingType, M_SUN, SECYER, STANDARD_CGRAV, TWO_THIRDS};
+use spyres_const::{MixingType, M_SUN, SECYER, STANDARD_CGRAV};
 use spyres_math::{cospi, exp, pow, pow3};
 use spyres_num::find0;
 use spyres_num::num_lib_port::two_piece_linear_coeffs;
@@ -48,8 +48,7 @@ use spyres_star::rotation::mix_info::{
     set_rotation_mixing_info, store_prev_mesh_st_info, store_st_start_info,
 };
 use spyres_star::rotation::omega_mix::{
-    do_solve_omega_mix, do_solve_omega_mix_with_extras, solve_omega_mix,
-    OmegaMixOutcome,
+    do_solve_omega_mix, do_solve_omega_mix_with_extras, OmegaMixOutcome,
 };
 use spyres_star::state::aux_hooks::{
     BinaryOtherTorqueHandle, BinaryOtherTorqueHook,
@@ -992,34 +991,35 @@ fn test_omega_mix_guards_torques_quad_conservation_and_standalone() {
         (j_tot1 - j_tot0).abs() / j_tot0.abs()
     );
 
-    // 6. Standalone `solve_omega_mix` initializes `i_rot = (2/3) * r^2` when
-    //    non-positive, diffuses omega while conserving total J, and ignores
-    //    mismatched `nu_omega` length.
+    // 6. Upstream `do_solve_omega_mix` uses initialized Roche `i_rot` and
+    //    diffuses omega while conserving total J (rejects non-finite omega).
     let mut m_sa = zams_4m();
+    m_sa.controls.rotation_flag = true;
     for k in 0..m_sa.nz {
         m_sa.omega[k] = 1.0e-5 * (1.0 + 0.4 * (1.0 - m_sa.q[k]));
-        m_sa.aux.i_rot[k] = 0.0;
     }
-    let omega_sa_before = m_sa.omega.clone();
-    let bad_nu = vec![1.0e12; 2];
-    solve_omega_mix(&mut m_sa, 1.0e7, &bad_nu, 4);
-    assert_eq!(m_sa.aux.i_rot[5], 0.0);
-    assert_eq!(m_sa.omega, omega_sa_before);
+    use_xh_to_update_i_rot_and_j_rot(&mut m_sa);
+    set_rotation_info(&mut m_sa, false);
+    let nz_sa = m_sa.nz;
+    m_sa.aux.am_nu_omega.resize(nz_sa, 0.0);
+    m_sa.aux.am_nu_omega[..nz_sa].fill(1.0e14);
+    m_sa.aux.am_nu_j.resize(nz_sa, 0.0);
+    m_sa.aux.am_nu_j[..nz_sa].fill(0.0);
 
-    let j_sa_before: f64 = (0..m_sa.nz)
-        .map(|k| {
-            m_sa.dm_bar[k]
-                * (TWO_THIRDS * m_sa.r[k] * m_sa.r[k])
-                * m_sa.omega[k]
-        })
-        .sum();
-    let nu = vec![1.0e14; m_sa.nz];
-    solve_omega_mix(&mut m_sa, 1.0e8, &nu, 4);
-    for k in 0..m_sa.nz {
-        let want_i = TWO_THIRDS * m_sa.r[k] * m_sa.r[k];
-        assert_eq!(m_sa.aux.i_rot[k].to_bits(), want_i.to_bits());
-    }
+    let mut bad_omega = m_sa.clone();
+    bad_omega.omega[0] = f64::NAN;
+    bad_omega.j_rot[0] = f64::NAN;
+    let err = do_solve_omega_mix(&mut bad_omega, 1.0e7)
+        .expect_err("non-finite omega/j_rot must fail in do_solve_omega_mix");
+    assert!(matches!(err, StarError::InvalidInput(_)), "{err:?}");
+
+    let j_sa_before: f64 =
+        (0..nz_sa).map(|k| m_sa.dm_bar[k] * m_sa.j_rot[k]).sum();
+    assert_eq!(
+        do_solve_omega_mix(&mut m_sa, 1.0e8).expect("do_solve_omega_mix"),
+        OmegaMixOutcome::KeepGoing,
+    );
     let j_sa_after: f64 =
-        (0..m_sa.nz).map(|k| m_sa.dm_bar[k] * m_sa.j_rot[k]).sum();
+        (0..nz_sa).map(|k| m_sa.dm_bar[k] * m_sa.j_rot[k]).sum();
     assert!((j_sa_after - j_sa_before).abs() <= 1.0e-11 * j_sa_before.abs());
 }

@@ -184,6 +184,15 @@ class StarModelArrays:
         self._rust_model.okay_to_set_mlt_vc = bool(value)
 
     @property
+    def rotation_flag(self) -> bool:
+        """Whether stellar rotation (`rotation_flag`) is enabled."""
+        return self._rust_model.rotation_flag
+
+    @rotation_flag.setter
+    def rotation_flag(self, value: bool) -> None:
+        self._rust_model.rotation_flag = bool(value)
+
+    @property
     def dt_old(self) -> float:
         """Previous step timestep in seconds (`s`)."""
         return self._rust_model.dt_old

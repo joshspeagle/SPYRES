@@ -124,13 +124,13 @@ pub use evolve::evolve::{
 };
 pub use evolve::struct_burn_mix::{
     do_struct_burn_mix, op_split_burn_zones, solve_composition_diffusion,
-    solve_omega_mix,
 };
 pub use evolve::support::{
     apply_step_pre_physics, apply_step_pre_physics_with_extras,
     eval_delta_m_total_energy_integrals, eval_total_energy_integrals,
     record_start_of_step_energy_integrals, relax_uniform_omega,
-    remesh_star_before_step, update_step_energy_conservation,
+    remesh_star_before_step, set_start_of_step_info,
+    update_step_energy_conservation, StartOfStepCall,
 };
 pub use evolve::termination::{
     check_termination_limits, check_termination_limits_with_history,
@@ -336,7 +336,6 @@ pub use rotation::mix_info::set_rotation_mixing_info;
 pub use rotation::omega_mix::{
     do_solve_omega_mix, do_solve_omega_mix_with_extras, OmegaMixOutcome,
 };
-pub use rotation::rotation::sync_post_henyey_rotation;
 pub use rsp::build::{
     build_rsp_envelope_model, do_rsp_build_model, do_rsp_build_model_with_rng,
     eval_rsp_lina_modes, RspLinaMode,
