@@ -12,11 +12,11 @@ use spyres_binary::{
 };
 use spyres_const::SECYER;
 use spyres_star::{
-    apply_step_pre_physics, compute_convection_sigmas, do_struct_burn_mix,
-    load_zams_model, set_hydro_vars, set_rotation_info, solve_henyey_step,
-    star_evolve_step, sync_post_henyey_rotation,
-    use_xh_to_update_i_rot_and_j_rot, StarControls, StarError, StarJobControls,
-    StarModel,
+    apply_step_pre_physics, compute_convection_sigmas, do_solve_omega_mix,
+    do_struct_burn_mix, load_zams_model, set_hydro_vars, set_rotation_info,
+    solve_henyey_step, star_evolve_step, update_rotation_mixing_info,
+    use_xh_to_update_i_rot_and_j_rot, OmegaMixOutcome, StarControls, StarError,
+    StarJobControls, StarModel,
 };
 
 #[test]
@@ -64,8 +64,18 @@ fn test_default_am_d_mix_zero_omega_transport_and_gold2_chem_increment_convergen
     star.mixing_type
         .fill(spyres_const::MixingType::ConvectiveMixing);
     let shear_before = (star.omega[0] - star.omega[nz - 1]).abs();
-    sync_post_henyey_rotation(&mut star, 1.0e4 * SECYER)
-        .expect("sync_post_henyey_rotation");
+    star.aux.mixing.d_mix_non_rotation.resize(nz, 0.0);
+    star.aux
+        .mixing
+        .d_mix_non_rotation
+        .copy_from_slice(&star.d_mix[..nz]);
+    update_rotation_mixing_info(&mut star).expect("update_rotation_mixing_info");
+    assert_eq!(
+        do_solve_omega_mix(&mut star, 1.0e4 * SECYER)
+            .expect("do_solve_omega_mix"),
+        OmegaMixOutcome::KeepGoing,
+    );
+    set_rotation_info(&mut star, false);
     let shear_after = (star.omega[0] - star.omega[nz - 1]).abs();
     assert!(
         shear_after < 0.1 * shear_before,

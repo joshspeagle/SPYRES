@@ -15,8 +15,8 @@ use std::path::PathBuf;
 use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
 use spyres_star::{
     evaluate_star_history_row, load_zams_model, parse_star_history_columns,
-    set_hydro_vars, set_mdot, DutchLowTScheme, StarControls, StarError,
-    StarJobControls, StarModel, WindScheme,
+    set_hydro_vars, set_mdot, DefaultStarExtras, DutchLowTScheme, StarControls,
+    StarError, StarJobControls, StarModel,
 };
 use spyres_utils::require_mesa_test_input_path;
 
@@ -202,7 +202,7 @@ fn test_winds_driver_lazy_dutch_lowt_validation_tracks_active_branch() {
     model.teff = 6_000.0;
     assert!(do_set_mdot(&mut model).is_ok());
 
-    // 4. Valid `DutchLowTScheme` names succeed and preserve helper signatures.
+    // 4. Valid `DutchLowTScheme` names succeed and `set_mdot` matches `do_set_mdot`.
     for (name, expected_variant) in [
         ("de Jager", DutchLowTScheme::DeJager),
         ("van Loon", DutchLowTScheme::VanLoon),
@@ -213,10 +213,11 @@ fn test_winds_driver_lazy_dutch_lowt_validation_tracks_active_branch() {
         let mdot = do_set_mdot(&mut model)
             .expect("valid Dutch_wind_lowT_scheme must evaluate");
         assert!(mdot.is_finite() && mdot <= 0.0);
-        let direct =
-            set_mdot(&mut model, WindScheme::Dutch, expected_variant, 1.0)
-                .expect("set_mdot requires finite positive teff");
-        assert!(direct.is_finite() && direct <= 0.0);
+        let direct = with_start_of_step_info(&mut model, |s| {
+            set_mdot(s, &mut DefaultStarExtras)
+        })
+        .expect("set_mdot requires valid start-of-step info and wind controls");
+        assert_eq!(direct.to_bits(), mdot.to_bits());
     }
 }
 

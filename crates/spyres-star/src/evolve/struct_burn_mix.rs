@@ -39,7 +39,6 @@ use crate::mix::mix_info::{
     locate_convection_boundaries,
 };
 use crate::mix::overshoot::{apply_overshoot_configs, OvershootConfig};
-pub use crate::rotation::omega_mix::solve_omega_mix;
 use crate::solver::henyey::{solve_henyey_step, HenyeySolverReport};
 use crate::state::aux_hooks::ResultReason;
 use crate::state::hydro_state::SolverIerr;

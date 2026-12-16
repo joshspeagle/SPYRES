@@ -194,8 +194,14 @@ fn test_primary_state_buffer_preserves_omega_when_solver_iter_nonzero() {
     spyres_star::set_rotation_info(&mut model, false);
     set_hydro_vars(&mut model, false, false).expect("initial set_hydro_vars");
     // Apply shellular angular-momentum / distortion update so `fp_rot` scales `grav`.
-    spyres_star::sync_post_henyey_rotation(&mut model, 1.0)
-        .expect("sync_post_henyey_rotation");
+    spyres_star::update_rotation_mixing_info(&mut model)
+        .expect("update_rotation_mixing_info");
+    assert_eq!(
+        spyres_star::do_solve_omega_mix(&mut model, 1.0)
+            .expect("do_solve_omega_mix"),
+        spyres_star::OmegaMixOutcome::KeepGoing,
+    );
+    spyres_star::set_rotation_info(&mut model, false);
 
     let snap = PrimaryStateBuffer::from_model(&model);
     eprintln!(

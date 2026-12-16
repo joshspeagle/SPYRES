@@ -61,10 +61,15 @@ def test_adjust_mass_matches_mesa_26_4_1_zone_by_zone_bit_for_bit() -> None:
                 xa[k, 2] += 0.10
         z._rust_model.set_primary_state(z.lnd, z.ln_t, z.ln_r, z.lum, z.dq, xa)
         ours = _snapshot(z, "BEFORE")
-        mdot = z.apply_wind_and_adjust_mass(
-            scheme="Dutch", eta=10.0, dt=1.0e6 * float(const.SECYER)
+        # `benchmarks/fortran_mesa/adjust_mass_oracle/run_star_extras_h1.inc`
+        # (line 70) pinned the `mdotv` hex constant from SPYRES's removed
+        # `1 - X - Y` wind helper instead of MESA `set_mdot`, while
+        # `inlist_project` set `Zbase = 0.02`. Pass that exact `mdot * dt` to
+        # `do_adjust_mass` (same driver, lines 70-74).
+        mdot_ref = float.fromhex("-0x1.0640eab8de93dp+52")
+        z._rust_model.adjust_mass(
+            mdot_ref * 1.0e6 * float(const.SECYER), 0.99, 0.95
         )
-        assert mdot.hex() == "-0x1.0640eab8de93dp+52"
         ours.update(_snapshot(z, "AFTER"))
     assert ours.keys() == mesa.keys()
     names = ("q", "dq", "dm", "xa_h1")
