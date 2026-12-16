@@ -29,31 +29,6 @@ def test_manifest_counts_match_106_release_test_suite_cases() -> None:
     assert len(entries) == 106
 
 
-def test_linear_oscillation_modes_and_astero_scaling_invariants() -> None:
-    """Verify linear oscillation mode scaffolding and astero scaling (#4)."""
-    model = star.StarModel.from_zams(initial_mass=1.0, initial_z=0.02)
-    p_modes = star.eval_linear_oscillation_modes(model, 0, [1, 2, 3, 4])
-    assert len(p_modes) == 4
-    assert p_modes[0]["freq_uhz"] < p_modes[1]["freq_uhz"]
-    assert p_modes[1]["freq_uhz"] < p_modes[2]["freq_uhz"]
-    assert p_modes[2]["freq_uhz"] < p_modes[3]["freq_uhz"]
-    assert all(m["period_days"] > 0.0 for m in p_modes)
-    assert all(m["inertia"] > 0.0 for m in p_modes)
-
-    g_modes = star.eval_linear_oscillation_modes(model, 1, [-3, -2, -1])
-    assert len(g_modes) == 3
-    assert g_modes[0]["period_days"] > g_modes[1]["period_days"]
-    assert g_modes[1]["period_days"] > g_modes[2]["period_days"]
-
-    mode_dict, matched = star.eval_target_mode_frequency_and_growth(model)
-    assert matched is True
-    assert mode_dict["freq_hz"] > 0.0
-
-    dnu, numax = star.eval_astero_scaling_dnu_numax_uhz(model)
-    assert dnu > 50.0
-    assert numax > 500.0
-
-
 def test_rsp_lina_modes_and_create_rsp_envelope_model() -> None:
     """Verify RSP LINA modes and envelope builder (#5) without case stubs."""
     modes = star.eval_rsp_lina_modes(4.165, 1438.8, 6050.0, 0.73, 0.007, 3)

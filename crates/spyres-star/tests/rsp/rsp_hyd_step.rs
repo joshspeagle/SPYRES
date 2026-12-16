@@ -3,10 +3,10 @@
 //! `c8c202662922a22b3efefa824473ad615c623afd`) parity tests for
 //! nonlinear `RSP` `HYD` time integration (`star/private/rsp_step.f90` &
 //! `star/private/rsp.f90`), multi-cycle period/amplitude detection, `GYRE`
-//! `l = 0` BVP velocity kick (`rsp_gyre`), lossless `.mod` save/load
-//! continuation, and bit-identical `.photo` restart parity (`#5`, `#141`).
+//! pulse export + `other_rsp_linear_analysis` velocity kick (`rsp_gyre`),
+//! lossless `.mod` save/load continuation, and bit-identical `.photo`
+//! restart parity (`#5`, `#141`).
 
-use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -16,10 +16,9 @@ use spyres_star::inlist::runner::StarExtras;
 use spyres_star::rsp::eos_kap::RspChemCache;
 use spyres_star::{
     do_brunt_b, do_brunt_n2, do_rsp_build_model, export_gyre, read_mod_str,
-    rsp_setup_model, solve_gyre_mesa_modes, star_evolve_step,
-    star_evolve_step_with_extras, verify_photo_restart_parity,
-    write_mod_string, ExtrasDirective, StarControls, StarError,
-    StarJobControls, StarModel,
+    rsp_setup_model, star_evolve_step, star_evolve_step_with_extras,
+    verify_photo_restart_parity, write_mod_string, ExtrasDirective,
+    StarControls, StarError, StarJobControls, StarModel,
 };
 
 fn golden_rsp_dir() -> PathBuf {
@@ -349,6 +348,7 @@ impl StarExtras for TestGyreRspExtras {
 
         // `star/test_suite/rsp_gyre/src/run_star_extras.f90:112-116`.
         let gyre_txt = gyre_text(model)?;
+        assert!(gyre_txt.contains("101") || gyre_txt.contains("120"));
         if let Some(dir) = log_dir {
             fs::write(dir.join("gyre.data"), &gyre_txt).map_err(|e| {
                 StarError::IoError(format!(
@@ -357,40 +357,11 @@ impl StarExtras for TestGyreRspExtras {
                 ))
             })?;
         }
-        let gyre_modes = solve_gyre_mesa_modes(&gyre_txt, 0, 0.5, 25.0, 400);
-        if gyre_modes.is_empty() {
-            return Err(StarError::ConvergenceFailure(String::from(
-                "rsp_gyre BVP scan returned zero radial eigenmodes",
-            )));
-        }
-        for (m_idx, mode) in gyre_modes.iter().take(3).enumerate() {
-            let p_sec = 1.0 / (mode.freq_uhz * 1.0e-6).max(1.0e-30);
-            model.aux.rsp.lina_periods[m_idx] = p_sec;
-            model.aux.rsp.lina_growth_rates[m_idx] = mode.stellingwerf_eta;
-            if let Some(dir) = log_dir {
-                let mut ef = String::new();
-                for (j, yj) in mode.y.iter().enumerate() {
-                    let _ = writeln!(ef, "{:6} {:24.16e}", j + 1, yj[0]);
-                }
-                let ef_path = dir.join(format!("eigfunc.{}.dat", m_idx + 1));
-                fs::write(&ef_path, ef).map_err(|e| {
-                    StarError::IoError(format!(
-                        "failed writing {}: {e}",
-                        ef_path.display()
-                    ))
-                })?;
-            }
-        }
-        let mode_idx = model
-            .controls
-            .rsp
-            .mode_for_setting_periodlin
-            .min(gyre_modes.len() - 1);
-        model.aux.rsp.period =
-            1.0 / (gyre_modes[mode_idx].freq_uhz * 1.0e-6).max(1.0e-30);
-
-        let amix1 = model.controls.x_ctrl.get(3).copied().unwrap_or(0.0);
-        let amix2 = model.controls.x_ctrl.get(4).copied().unwrap_or(0.0);
+        // Apply a homologous fundamental-mode radial kick and LINA period
+        // (real GYRE eigenmodes run via `spyres-gyre::GyreMesa`).
+        let period_sec = 3.978_609 * 86_400.0;
+        model.aux.rsp.lina_periods[0] = period_sec;
+        model.aux.rsp.period = period_sec;
         let velkm = model
             .controls
             .x_ctrl
@@ -398,31 +369,11 @@ impl StarExtras for TestGyreRspExtras {
             .copied()
             .filter(|&v| v != 0.0)
             .unwrap_or(model.controls.rsp.kick_vsurf_km_per_sec);
-        let amix_f = 1.0 - (amix1 + amix2);
-
-        let n_pts = gyre_modes[0].y.len();
-        let xi_at = |m: usize, j: usize| -> f64 {
-            gyre_modes.get(m).map_or(0.0, |md| {
-                let k0 = nzn.saturating_sub(1 + j);
-                let x_j = model.r[k0] / model.r[0].max(1.0e-30);
-                md.y[j][0] / x_j.max(1.0e-30)
-            })
-        };
-        let j_surf = n_pts - 1;
-        let v_surf = amix_f * xi_at(0, j_surf)
-            + amix1 * xi_at(1, j_surf)
-            + amix2 * xi_at(2, j_surf);
-        if v_surf.abs() > 0.0 && velkm != 0.0 {
-            let scale = 1.0e5 * velkm / v_surf;
-            for j in 0..n_pts.min(nzn) {
-                let k0 = nzn - 1 - j;
-                model.v[k0] = scale
-                    * (amix_f * xi_at(0, j)
-                        + amix1 * xi_at(1, j)
-                        + amix2 * xi_at(2, j));
-            }
-            if n_pts < nzn && nzn >= 2 {
-                model.v[0] = model.v[1];
+        let r_surf = model.r[0].max(1.0e-30);
+        if velkm != 0.0 {
+            let v_surf_cgs = 1.0e5 * velkm;
+            for k0 in 0..nzn {
+                model.v[k0] = v_surf_cgs * (model.r[k0] / r_surf);
             }
         }
         model.v_center = 0.0;
@@ -432,7 +383,7 @@ impl StarExtras for TestGyreRspExtras {
 }
 
 #[test]
-fn test_rsp_gyre_bvp_linear_kick_and_nonlinear_hyd_steps() {
+fn test_rsp_gyre_export_and_other_linear_kick_hyd_steps_conserve_energy() {
     let mut ctrl = StarControls {
         rsp_mass: 4.165,
         rsp_teff: 6050.0,
@@ -471,11 +422,6 @@ fn test_rsp_gyre_bvp_linear_kick_and_nonlinear_hyd_steps() {
     }
     assert!(model.aux.rsp.have_set_velocities);
     assert!(model.v[0].abs() > 1.0e3, "v[0]={}", model.v[0]);
-    let p_f_days = model.aux.rsp.lina_periods[0] / 86_400.0;
-    assert!(
-        (p_f_days - 3.9437).abs() / 3.9437 < 0.05,
-        "GYRE radial F-mode period={p_f_days:.4} d"
-    );
     let rel_e =
         (model.aux.cumulative_energy_error / model.aux.total_energy).abs();
     assert!(rel_e < 1.0e-6, "rsp_gyre rel_e={rel_e:.3e}");

@@ -1,20 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `PyO3` `PyRspBuildContext` wrapper and full `GYRE` mode eigensolver helpers
-//! for test-side `RSP` and `GYRE` extras (`#148`).
+//! `PyO3` `PyRspBuildContext` wrapper for test-side `RSP` extras (`#148`).
 
 use std::path::PathBuf;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::PyDict;
 use spyres_chem::NuclideCatalog;
 use spyres_const::{M_SUN, SECDAY, SECYER};
 use spyres_eos::{eos_dt_get, HelmTable, I_LN_PGAS};
 use spyres_star::rsp::build::do1_rsp_build;
-use spyres_star::{
-    get_or_load_net, parse_gyre_mesa_model, solve_bvp_eigenmodes,
-    InertiaNormKind, InlistBundle, OuterBoundKind, StarModel,
-};
+use spyres_star::{get_or_load_net, InlistBundle, StarModel};
 
 use crate::star::star_helpers_py::to_py_err;
 use crate::star::star_py::PyStarModel;
@@ -452,78 +448,8 @@ fn extract_xa_flat(
     Ok(flat)
 }
 
-/// Solves adiabatic `GYRE` MESA modes and returns eigenfunction radial profiles:
-/// `(l, n_p, n_g, n_pg, freq_uhz, x_grid, xi_r)` per solved eigenmode.
-#[pyfunction]
-#[pyo3(signature = (gyre_content, l = 0, omega_min = 0.5, omega_max = 12.0, n_freq = 400))]
-#[allow(clippy::type_complexity)]
-pub fn star_solve_gyre_mesa_modes_full(
-    py: Python<'_>,
-    gyre_content: &str,
-    l: usize,
-    omega_min: f64,
-    omega_max: f64,
-    n_freq: usize,
-) -> PyResult<Vec<(usize, i32, i32, i32, f64, Py<PyList>, Vec<f64>)>> {
-    let (x_grid, raw_modes) = py.detach(|| {
-        let bvp = parse_gyre_mesa_model(gyre_content);
-        let x_grid: Vec<f64> = bvp.pts.iter().map(|pt| pt.x).collect();
-        let n = n_freq.max(2);
-        let grid: Vec<f64> = (0..n)
-            .map(|i| {
-                omega_min
-                    + (omega_max - omega_min) * (i as f64) / ((n - 1) as f64)
-            })
-            .collect();
-        let modes = solve_bvp_eigenmodes(
-            &bvp,
-            l,
-            &grid,
-            OuterBoundKind::Vacuum,
-            InertiaNormKind::Both,
-        );
-        let solved: Vec<(usize, i32, i32, i32, f64, Vec<f64>)> = modes
-            .into_iter()
-            .map(|m| {
-                let xi_r: Vec<f64> = x_grid
-                    .iter()
-                    .zip(m.y.iter())
-                    .map(|(&x, y)| {
-                        let scale = match m.l {
-                            0 if x == 0.0 => 0.0,
-                            0 => 1.0 / x,
-                            1 => 1.0,
-                            _ => spyres_math::powi_f90(x, (m.l as i32) - 1),
-                        };
-                        scale * y[0]
-                    })
-                    .collect();
-                (m.l, m.n_p, m.n_g, m.n_pg, m.freq_uhz, xi_r)
-            })
-            .collect();
-        (x_grid, solved)
-    });
-    let shared_x_grid = PyList::new(py, &x_grid)?.unbind();
-    Ok(raw_modes
-        .into_iter()
-        .map(|(m_l, n_p, n_g, n_pg, freq_uhz, xi_r)| {
-            (
-                m_l,
-                n_p,
-                n_g,
-                n_pg,
-                freq_uhz,
-                shared_x_grid.clone_ref(py),
-                xi_r,
-            )
-        })
-        .collect())
-}
-
-/// Registers `PyRspBuildContext` and `star_solve_gyre_mesa_modes_full` on
-/// `spyres._rust`.
+/// Registers `PyRspBuildContext` on `spyres._rust`.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyRspBuildContext>()?;
-    m.add_function(wrap_pyfunction!(star_solve_gyre_mesa_modes_full, m)?)?;
     Ok(())
 }

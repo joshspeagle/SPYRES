@@ -97,63 +97,6 @@ def run_test_suite_case(
     )
 
 
-def eval_linear_oscillation_modes(
-    model: star_model.StarModel,
-    l_deg: int,
-    n_orders: list[int],
-) -> list[dict[str, Any]]:
-    """Evaluate linearized adiabatic and non-adiabatic oscillation eigenmodes.
-
-    Args:
-        model: Active `StarModel` instance.
-        l_deg: Spherical harmonic degree `l >= 0`.
-        n_orders: Radial order indices `n_pg` (`> 0` for acoustic p-modes,
-            `< 0` for gravity g-modes).
-
-    Returns:
-        List of dictionaries with keys `("l", "n_pg", "freq_hz", "freq_uhz",
-        "period_days", "growth_rate_s", "growth_timescale_days", "inertia")`.
-    """
-    raw = _rust.star_eval_linear_oscillation_modes(
-        model._rust_model, int(l_deg), [int(n) for n in n_orders]
-    )
-    return [dict(item) for item in raw]
-
-
-def eval_target_mode_frequency_and_growth(
-    model: star_model.StarModel,
-) -> tuple[dict[str, Any], bool]:
-    """Evaluate the target oscillation mode specified by `x_integer_ctrl(3..4)`
-    and `x_ctrl(1..2)` on `model`.
-
-    Args:
-        model: Active `StarModel` instance.
-
-    Returns:
-        Tuple `(mode_dict, matched_target)`.
-    """
-    d, matched = _rust.star_eval_target_mode_frequency_and_growth(
-        model._rust_model
-    )
-    return dict(d), bool(matched)
-
-
-def eval_astero_scaling_dnu_numax_uhz(
-    model: star_model.StarModel,
-) -> tuple[float, float]:
-    """Evaluate global asteroseismic scaling parameters
-    $(\\Delta\\nu, \\nu_{\\max})$ in $\\mu\\mathrm{Hz}$ on `model`.
-
-    Args:
-        model: Active `StarModel` instance.
-
-    Returns:
-        Tuple `(delta_nu_uhz, nu_max_uhz)` in `uHz`.
-    """
-    dnu, numax = _rust.star_eval_astero_scaling_dnu_numax_uhz(model._rust_model)
-    return float(dnu), float(numax)
-
-
 def eval_rsp_lina_modes(
     m_msun: float,
     l_lsun: float,

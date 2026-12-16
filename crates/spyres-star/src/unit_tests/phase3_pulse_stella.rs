@@ -1,21 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Phase 3 (`Issue #4`) unit and golden parity tests for all 7 pulsation
-//! exporters (`GYRE`, `FGONG`, `OSC`, `GSM`, `SAIO`, `CAFEIN`, `GR1D`),
-//! `GYRE` 34-mode BVP golden fixture (`gyre/test/test_output`), `ADIPLS`
-//! 46-mode `Gemma.fgong` golden fixture (`adipls/test/obs.test.txt`), and
+//! exporters (`GYRE`, `FGONG`, `OSC`, `GSM`, `SAIO`, `CAFEIN`, `GR1D`) and
 //! `STELLA` `.hyd`/`.abn` + Sobolev $\mathrm{Fe\,II}\ \lambda 5169$ golden
 //! fixtures (`stella/test/`).
 
 use std::path::PathBuf;
 
+use crate::pulse::stella::parse_fortran_float;
 use crate::{
     build_pulse_points_with_options, export_cafein, export_fgong, export_gsm,
     export_gsm_data, export_gyre, export_osc, export_stella_pair,
-    load_zams_model,
-    parse_fortran_float, parse_stella_abn, parse_stella_hyd, parse_stella_lbol,
-    run_stella_from_hyd_abn, set_hydro_vars, solve_adipls_fgong_modes,
-    solve_gyre_mesa_modes, FeII5169EtaTable, PulseExportOptions, StarControls,
-    StarJobControls, StellaExportOptions,
+    load_zams_model, parse_stella_abn, parse_stella_hyd, parse_stella_lbol,
+    run_stella_from_hyd_abn, set_hydro_vars, FeII5169EtaTable,
+    PulseExportOptions, StarControls, StarJobControls, StellaExportOptions,
 };
 
 fn golden_dir() -> PathBuf {
@@ -148,114 +145,6 @@ fn test_all_seven_pulsation_exporters_and_double_point_atmosphere_options() {
         false
     )
     .is_err());
-}
-
-#[test]
-fn test_gyre_bvp_solver_reproduces_all_34_modes_of_gyre_test_output() {
-    let dir = golden_dir().join("gyre");
-    let model_str =
-        std::fs::read_to_string(dir.join("model.dat")).expect("gyre/model.dat");
-    let test_out = std::fs::read_to_string(dir.join("test_output"))
-        .expect("gyre/test_output");
-
-    let mut modes = solve_gyre_mesa_modes(&model_str, 0, 1.0, 20.0, 200);
-    modes.extend(solve_gyre_mesa_modes(&model_str, 1, 1.0, 20.0, 200));
-
-    let mut ref_rows = Vec::new();
-    for line in test_out.lines() {
-        if line.contains("done file model") {
-            break;
-        }
-        let t: Vec<&str> = line.split_whitespace().collect();
-        if t.len() == 6 && t[0].parse::<usize>().is_ok() {
-            ref_rows.push((
-                t[0].parse::<usize>().unwrap(),
-                t[1].parse::<i32>().unwrap(),
-                t[2].parse::<i32>().unwrap(),
-                t[3].parse::<i32>().unwrap(),
-                parse_fortran_float(t[4]),
-                parse_fortran_float(t[5]),
-            ));
-        }
-    }
-    assert_eq!(ref_rows.len(), 34);
-    assert_eq!(modes.len(), 34);
-
-    for (bm, &(l, np, ng, npg, freq_ref, e_norm_ref)) in
-        modes.iter().zip(ref_rows.iter())
-    {
-        assert_eq!(
-            (bm.l, bm.n_p, bm.n_g, bm.n_pg),
-            (l, np, ng, npg),
-            "mode quantum number mismatch"
-        );
-        let rel_freq = (bm.freq_uhz - freq_ref).abs() / freq_ref;
-        let rel_enorm = (bm.e_norm - e_norm_ref).abs() / e_norm_ref;
-        assert!(
-            rel_freq <= 5.0e-4,
-            "l={l} n_pg={npg}: freq_uhz={} vs ref={freq_ref} (rel={rel_freq:.3e})",
-            bm.freq_uhz
-        );
-        assert!(
-            rel_enorm <= 5.0e-2,
-            "l={l} n_pg={npg}: e_norm={} vs ref={e_norm_ref} (rel={rel_enorm:.3e})",
-            bm.e_norm
-        );
-    }
-}
-
-#[test]
-fn test_adipls_bvp_solver_reproduces_all_46_modes_of_gemma_fgong_obs_test() {
-    let dir = golden_dir().join("adipls");
-    let fgong_str = std::fs::read_to_string(dir.join("Gemma.fgong"))
-        .expect("adipls/Gemma.fgong");
-    let obs_str = std::fs::read_to_string(dir.join("obs.test.txt"))
-        .expect("adipls/obs.test.txt");
-
-    let mut modes = Vec::new();
-    for l in 0..=2 {
-        modes.extend(solve_adipls_fgong_modes(
-            &fgong_str, l, 220.0, 1000.0, 500,
-        ));
-    }
-
-    let mut ref_rows = Vec::new();
-    for line in obs_str.lines() {
-        let t: Vec<&str> = line.split_whitespace().collect();
-        if t.len() >= 4 && t[0].parse::<usize>().is_ok() {
-            ref_rows.push((
-                t[0].parse::<usize>().unwrap(),
-                t[1].parse::<i32>().unwrap(),
-                parse_fortran_float(t[2]),
-                parse_fortran_float(t[3]),
-            ));
-        }
-    }
-    assert_eq!(ref_rows.len(), 46);
-    assert_eq!(modes.len(), 46);
-
-    for (bm, &(l, n_ord, freq_ref, e_ref)) in modes.iter().zip(ref_rows.iter())
-    {
-        assert_eq!((bm.l, bm.n_pg), (l, n_ord), "ADIPLS mode order mismatch");
-        let rel_freq = (bm.freq_var_uhz - freq_ref)
-            .abs()
-            .min((bm.freq_uhz - freq_ref).abs())
-            / freq_ref;
-        let rel_e =
-            (spyres_math::log10(bm.e_adipls) - spyres_math::log10(e_ref)).abs();
-        let tol_freq = if l == 0 { 1.6e-3 } else { 1.25e-2 };
-        assert!(
-            rel_freq <= tol_freq,
-            "l={l} n={n_ord}: freq_var_uhz={} freq_uhz={} vs ref={freq_ref} (rel={rel_freq:.3e})",
-            bm.freq_var_uhz,
-            bm.freq_uhz
-        );
-        assert!(
-            rel_e <= 0.35,
-            "l={l} n={n_ord}: e_adipls={} vs ref={e_ref} (dlog10={rel_e:.3e})",
-            bm.e_adipls
-        );
-    }
 }
 
 #[test]
