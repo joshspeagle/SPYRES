@@ -1168,3 +1168,10 @@ path = "tests/physics/test_auto_diff_cov3.py"
 language = "python"
 module = "auto_diff"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-autodiff/tests/autodiff/kernels_and_ops.rs"
+language = "rust"
+module = "auto_diff"
+kind = "invariant"
+

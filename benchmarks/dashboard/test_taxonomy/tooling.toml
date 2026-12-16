@@ -554,3 +554,22 @@ path = "tests/unit/test_release_workflow.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-hdf5/tests/coverage/builder.rs"
+language = "rust"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-hdf5/tests/coverage/container_filters_elink.rs"
+language = "rust"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-hdf5/tests/coverage/convert_nbit_scale.rs"
+language = "rust"
+module = "tooling"
+kind = "invariant"
+
