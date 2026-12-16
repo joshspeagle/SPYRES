@@ -809,10 +809,168 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install from TestPyPI and verify data + strict trace
+      - name: Wait for TestPyPI simple index and install wheel
+        env:
+          PKG_VERSION: ${{ needs.gate.outputs.version }}
+          MATRIX_NAME: ${{ matrix.name }}
+          VENV_DIR: ${{ runner.temp }}/venv-testpypi
+          INDEX_URL: https://test.pypi.org/simple/
+          EXTRA_INDEX_URL: https://pypi.org/simple/
+          WAIT_TIMEOUT_SECONDS: "600"
+          BACKOFF_STEP_SECONDS: "5"
+          MAX_BACKOFF_SECONDS: "30"
+        run: |
+          python3 -m venv "$VENV_DIR"
+          "$VENV_DIR/bin/python" -m pip install --upgrade pip
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+
+          PLATFORM_TOKENS = {
+              "linux-x86_64": ("linux", "x86_64"),
+              "linux-aarch64": ("linux", "aarch64"),
+              "macos-arm64": ("macosx", "arm64"),
+          }
+
+          def index_has_wheel(
+              url: str, version: str, req_tokens: tuple[str, str]
+          ) -> tuple[bool, str]:
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "Accept": (
+                          "application/vnd.pypi.simple.v1+json, "
+                          "text/html;q=0.9"
+                      ),
+                      "Cache-Control": "no-cache",
+                      "Pragma": "no-cache",
+                      "User-Agent": "spyres-release-smoke/1.0",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      body = resp.read().decode("utf-8", errors="replace")
+              except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                  return False, f"HTTP/network error querying {url}: {exc}"
+
+              prefix = f"spyres-{version}-"
+              filenames: list[str] = []
+              try:
+                  payload = json.loads(body)
+              except json.JSONDecodeError:
+                  filenames = re.findall(r"spyres-[^\"'<>\s/#?]+\.whl", body)
+              else:
+                  if isinstance(payload, dict):
+                      files = payload.get("files", [])
+                      if isinstance(files, list):
+                          filenames = [
+                              str(item.get("filename", ""))
+                              for item in files
+                              if isinstance(item, dict)
+                              and not item.get("yanked")
+                          ]
+
+              matches = [
+                  name
+                  for name in filenames
+                  if name.startswith(prefix)
+                  and name.endswith(".whl")
+                  and all(tok in name for tok in req_tokens)
+              ]
+              if matches:
+                  return True, f"listed {matches[0]}"
+              return (
+                  False,
+                  f"wheel for spyres=={version} ({req_tokens}) not yet in "
+                  f"{url} ({len(filenames)} candidates)",
+              )
+
+          pkg_version = os.environ["PKG_VERSION"]
+          matrix_name = os.environ["MATRIX_NAME"]
+          index_url = os.environ["INDEX_URL"]
+          extra_index_url = os.environ["EXTRA_INDEX_URL"]
+          wait_timeout = float(os.environ["WAIT_TIMEOUT_SECONDS"])
+          backoff_step = float(os.environ["BACKOFF_STEP_SECONDS"])
+          max_backoff = float(os.environ["MAX_BACKOFF_SECONDS"])
+          venv_py = os.environ.get("VENV_PYTHON") or str(
+              pathlib.Path(os.environ["VENV_DIR"]) / "bin" / "python"
+          )
+
+          tokens = PLATFORM_TOKENS.get(matrix_name)
+          if tokens is None:
+              sys.exit(f"Unsupported matrix platform: {matrix_name}")
+
+          simple_url = f"{index_url.rstrip('/')}/spyres/"
+          start = time.monotonic()
+          deadline = start + wait_timeout
+          attempt = 0
+
+          while True:
+              attempt += 1
+              found, reason = index_has_wheel(simple_url, pkg_version, tokens)
+              elapsed = time.monotonic() - start
+              if found:
+                  print(
+                      f"[attempt {attempt}, +{elapsed:.1f}s] "
+                      f"Simple index ready: {reason}",
+                      flush=True,
+                  )
+                  proc = subprocess.run(
+                      [
+                          venv_py,
+                          "-m",
+                          "pip",
+                          "install",
+                          "--no-cache-dir",
+                          "--only-binary=spyres",
+                          "--index-url",
+                          index_url,
+                          "--extra-index-url",
+                          extra_index_url,
+                          f"spyres=={pkg_version}",
+                      ],
+                      check=False,
+                  )
+                  if proc.returncode == 0:
+                      print(
+                          f"Installed spyres=={pkg_version} on attempt "
+                          f"{attempt} (+{elapsed:.1f}s).",
+                          flush=True,
+                      )
+                      sys.exit(0)
+                  reason = f"pip install exited with code {proc.returncode}"
+
+              remaining = deadline - time.monotonic()
+              if remaining <= 0:
+                  print(
+                      f"::error::Failed to install spyres=={pkg_version} "
+                      f"({matrix_name}) from {index_url} after {attempt} "
+                      f"attempts ({elapsed:.1f}s): {reason}",
+                      file=sys.stderr,
+                      flush=True,
+                  )
+                  sys.exit(1)
+
+              delay = min(max_backoff, backoff_step * attempt, remaining)
+              print(
+                  f"[attempt {attempt}, +{elapsed:.1f}s] {reason}; "
+                  f"retrying in {delay:.1f}s",
+                  flush=True,
+              )
+              time.sleep(delay)
+          PY
+
+      - name: Verify installed CLI, data fetch, and strict trace
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PKG_VERSION: ${{ needs.gate.outputs.version }}
+          VENV_DIR: ${{ runner.temp }}/venv-testpypi
           SPYRES_DATA_DIR: ${{ runner.temp }}/spyres-data
           SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache
           SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
@@ -823,28 +981,10 @@ jobs:
           VECLIB_MAXIMUM_THREADS: "4"
           JAX_PLATFORMS: "cpu"
         run: |
-          VENV="${{ runner.temp }}/venv-testpypi"
-          python3 -m venv "$VENV"
-          "$VENV/bin/python" -m pip install --upgrade pip
-          INSTALLED=false
-          for attempt in 1 2 3 4 5; do
-            if "$VENV/bin/python" -m pip install \
-              --index-url https://test.pypi.org/simple/ \
-              --extra-index-url https://pypi.org/simple/ \
-              "spyres==${PKG_VERSION}"; then
-              INSTALLED=true
-              break
-            fi
-            sleep $((attempt * 15))
-          done
-          if [ "$INSTALLED" != "true" ]; then
-            echo "::error::Failed to install spyres==${PKG_VERSION} from TestPyPI after 5 attempts" >&2
-            exit 1
-          fi
-          "$VENV/bin/spyres" --version
-          "$VENV/bin/spyres" data fetch
-          "$VENV/bin/spyres" data verify
-          "$VENV/bin/python" - <<'PY'
+          "$VENV_DIR/bin/spyres" --version
+          "$VENV_DIR/bin/spyres" data fetch
+          "$VENV_DIR/bin/spyres" data verify
+          "$VENV_DIR/bin/python" - <<'PY'
           import pathlib
           import subprocess
           import sys
