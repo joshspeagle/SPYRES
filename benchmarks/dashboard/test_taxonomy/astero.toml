@@ -21,6 +21,12 @@ module = "astero"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-astero/tests/astero_core/cov4b_astero_coverage.rs"
+language = "rust"
+module = "astero"
+kind = "invariant"
+
+[[tests]]
 path = "crates/spyres-astero/tests/astero_core/interpolate_ratio_r02.rs"
 language = "rust"
 module = "astero"
