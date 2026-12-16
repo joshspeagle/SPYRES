@@ -174,6 +174,146 @@ pub struct IncrementalHistoryWriter {
     /// `s% model_number_of_history_values` as the last row left them
     /// (`star/private/history.f90:160-190, 493`), for the photo.
     photo_columns: Option<(Vec<String>, Vec<bool>, usize)>,
+    /// Last evaluated full history row `(model_number, vals)` cached for
+    /// `pgstar_hist` reuse (`#1796`).
+    last_row_vals: Option<(usize, Vec<f64>)>,
+}
+
+struct EvaluatedHistoryRow {
+    row: Vec<(String, MesaCellValue)>,
+    colors_tail: Vec<(String, f64)>,
+    vals: Vec<f64>,
+    col_err: Option<StarError>,
+}
+
+fn evaluate_history_row_common(
+    model: &StarModel,
+    regular_specs: &[HistoryColumnSpec],
+    colors_specs: &[HistoryColumnSpec],
+    ctx: &StepReportContext,
+    extra_cols: &[(String, f64)],
+    write_colors_csv: bool,
+) -> Result<EvaluatedHistoryRow, StarError> {
+    // `do_col_pass3` (`star/private/history.f90:1148-1156`): a column whose
+    // `history_getval` fails is written as the integer `-99999999` and
+    // the row is completed. `history_getval` resets `ierr = 0` on entry
+    // (`:1265`), so the `ierr` `do_history_info` returns is that of the
+    // last column that called it (region columns do not).
+    let cells =
+        evaluate_star_history_cells_with_ctx(model, regular_specs, ctx)?;
+    let mut col_err: Option<StarError> = None;
+    let row: Vec<(String, MesaCellValue)> = cells
+        .into_iter()
+        .zip(regular_specs)
+        .map(|(cell, sp)| {
+            let calls_getval = !sp.is_region();
+            match cell {
+                Ok(c) => {
+                    if calls_getval {
+                        col_err = None;
+                    }
+                    c
+                }
+                Err(e) => {
+                    let name = sp.column_name();
+                    println!(" missing log info for {}", name.trim());
+                    col_err = Some(e);
+                    (name, MesaCellValue::Int(-99_999_999))
+                }
+            }
+        })
+        .collect();
+
+    let mut colors_tail = Vec::with_capacity(colors_specs.len());
+    if let Some(c_ctx) = colors_specs
+        .first()
+        .and_then(HistoryColumnSpec::colors_context)
+    {
+        let out = eval_colors_for_model(model, ctx, c_ctx, write_colors_csv)?;
+        for sp in colors_specs {
+            let val = match sp {
+                HistoryColumnSpec::ColorBolMag(_) => out.mag_bol,
+                HistoryColumnSpec::ColorBolFlux(_) => out.flux_bol,
+                HistoryColumnSpec::ColorInterpRad(_) => out.interp_rad,
+                HistoryColumnSpec::ColorBand(_, idx) => {
+                    *out.filter_mags.get(*idx).ok_or_else(|| {
+                        StarError::InvalidInput(format!(
+                            "colors history column {idx} out of range (len={})",
+                            out.filter_mags.len()
+                        ))
+                    })?
+                }
+                other => {
+                    return Err(StarError::InvalidInput(format!(
+                        "non-colors spec {} in colors columns",
+                        other.column_name()
+                    )));
+                }
+            };
+            colors_tail.push((sp.column_name(), val));
+        }
+    }
+
+    let mut vals =
+        Vec::with_capacity(row.len() + extra_cols.len() + colors_tail.len());
+    for (_, cell) in &row {
+        vals.push(match *cell {
+            MesaCellValue::Int(i) => i as f64,
+            MesaCellValue::Float(x) => x,
+        });
+    }
+    for (_, x) in extra_cols {
+        vals.push(*x);
+    }
+    for (_, x) in &colors_tail {
+        vals.push(*x);
+    }
+
+    Ok(EvaluatedHistoryRow {
+        row,
+        colors_tail,
+        vals,
+        col_err,
+    })
+}
+
+/// Evaluates `all_specs` + `extra_cols` in `history_names_dict` order without
+/// opening or writing `history.data`, replicating `do_get_data_for_history_columns`
+/// for `update_pgstar_data` (`star/private/pgstar_full.f90:1572-1614`,
+/// `star/private/history.f90:40-53, 493-499, 584-595`).
+pub(crate) fn evaluate_history_row_for_pgstar(
+    model: &mut StarModel,
+    all_specs: &[HistoryColumnSpec],
+    ctx: &StepReportContext,
+    extra_cols: &[(String, f64)],
+) -> Result<Vec<f64>, StarError> {
+    let (colors_specs, regular_specs): (Vec<_>, Vec<_>) = all_specs
+        .iter()
+        .cloned()
+        .partition(HistoryColumnSpec::is_colors);
+    let ncols = regular_specs.len() + extra_cols.len() + colors_specs.len();
+    if ncols == 0 {
+        return Ok(Vec::new());
+    }
+    super::names::check_number_of_history_columns(model, ncols);
+    let eval = evaluate_history_row_common(
+        model,
+        &regular_specs,
+        &colors_specs,
+        ctx,
+        extra_cols,
+        false,
+    )?;
+    super::names::define_history_names(
+        model,
+        eval.row
+            .iter()
+            .map(|(n, _)| n.as_str())
+            .chain(extra_cols.iter().map(|(n, _)| n.as_str()))
+            .chain(eval.colors_tail.iter().map(|(n, _)| n.as_str())),
+    );
+    model.controls.output.need_to_set_history_names_etc = false;
+    eval.col_err.map_or(Ok(eval.vals), Err)
 }
 
 impl IncrementalHistoryWriter {
@@ -203,7 +343,17 @@ impl IncrementalHistoryWriter {
             writer: None,
             rows_written: 0,
             photo_columns: None,
+            last_row_vals: None,
         }
+    }
+
+    /// Returns the last written history row values when they match `model_number`.
+    #[must_use]
+    pub(crate) fn last_row_for_model(&self, model_number: usize) -> Option<&[f64]> {
+        self.last_row_vals
+            .as_ref()
+            .filter(|(mnum, _)| *mnum == model_number)
+            .map(|(_, vals)| vals.as_slice())
     }
 
     /// The history part of a MESA photo (`star/private/photo_out.f90:
@@ -500,35 +650,20 @@ impl IncrementalHistoryWriter {
             false
         };
 
-        // `do_col_pass3` (`star/private/history.f90:1148-1156`): a column whose
-        // `history_getval` fails is written as the integer `-99999999` and
-        // the row is completed. `history_getval` resets `ierr = 0` on entry
-        // (`:1265`), so the `ierr` `do_history_info` returns is that of the
-        // last column that called it (region columns do not).
-        let cells =
-            evaluate_star_history_cells_with_ctx(model, &self.specs, ctx)?;
-        let mut col_err: Option<StarError> = None;
-        let row: Vec<(String, MesaCellValue)> = cells
-            .into_iter()
-            .zip(&self.specs)
-            .map(|(cell, sp)| {
-                let calls_getval = !sp.is_region();
-                match cell {
-                    Ok(c) => {
-                        if calls_getval {
-                            col_err = None;
-                        }
-                        c
-                    }
-                    Err(e) => {
-                        let name = sp.column_name();
-                        println!(" missing log info for {}", name.trim());
-                        col_err = Some(e);
-                        (name, MesaCellValue::Int(-99_999_999))
-                    }
-                }
-            })
-            .collect();
+        let eval = evaluate_history_row_common(
+            model,
+            &self.specs,
+            &self.colors_specs,
+            ctx,
+            extra_cols,
+            true,
+        )?;
+        let EvaluatedHistoryRow {
+            row,
+            colors_tail,
+            vals,
+            col_err,
+        } = eval;
         // `history.f90:170-190`: names and integer flags are set while
         // `need_to_set_history_names_etc` holds; the model number on every
         // evaluation (`:493`).
@@ -543,50 +678,19 @@ impl IncrementalHistoryWriter {
                     .map(|(_, v)| matches!(v, MesaCellValue::Int(_)))
                     .collect();
                 names.extend(extra_cols.iter().map(|(n, _)| n.clone()));
-                names.extend(
-                    self.colors_specs
-                        .iter()
-                        .map(HistoryColumnSpec::column_name),
-                );
+                names.extend(colors_tail.iter().map(|(n, _)| n.clone()));
                 is_int.resize(names.len(), false);
                 self.photo_columns = Some((names, is_int, mnum));
             }
         }
-        let line = if let Some(c_ctx) = self
-            .colors_specs
-            .first()
-            .and_then(HistoryColumnSpec::colors_context)
-        {
-            let out = eval_colors_for_model(model, ctx, c_ctx, true)?;
-            let mut tail: Vec<(String, f64)> =
-                Vec::with_capacity(extra_cols.len() + self.colors_specs.len());
-            tail.extend(extra_cols.iter().cloned());
-            for sp in &self.colors_specs {
-                let val = match sp {
-                    HistoryColumnSpec::ColorBolMag(_) => out.mag_bol,
-                    HistoryColumnSpec::ColorBolFlux(_) => out.flux_bol,
-                    HistoryColumnSpec::ColorInterpRad(_) => out.interp_rad,
-                    HistoryColumnSpec::ColorBand(_, idx) => {
-                        *out.filter_mags.get(*idx).ok_or_else(|| {
-                            StarError::InvalidInput(format!(
-                                "colors history column {idx} out of range \
-                                 (len={})",
-                                out.filter_mags.len()
-                            ))
-                        })?
-                    }
-                    other => {
-                        return Err(StarError::InvalidInput(format!(
-                            "non-colors spec {} in colors columns",
-                            other.column_name()
-                        )));
-                    }
-                };
-                tail.push((sp.column_name(), val));
-            }
-            format_star_history_data_line_fmt(&fmts, &row, &tail)
-        } else {
+        let line = if colors_tail.is_empty() {
             format_star_history_data_line_fmt(&fmts, &row, extra_cols)
+        } else {
+            let mut tail: Vec<(String, f64)> =
+                Vec::with_capacity(extra_cols.len() + colors_tail.len());
+            tail.extend(extra_cols.iter().cloned());
+            tail.extend(colors_tail.iter().cloned());
+            format_star_history_data_line_fmt(&fmts, &row, &tail)
         };
         if let Some(ref mut bw) = self.writer {
             bw.write_all(line.as_bytes()).map_err(|e| {
@@ -620,20 +724,16 @@ impl IncrementalHistoryWriter {
         }
         // `do_name` in pass 2 (`star/private/history.f90:584-595`), in
         // column order: specs, extra and binary columns, colors.
-        let color_names: Vec<String> = self
-            .colors_specs
-            .iter()
-            .map(HistoryColumnSpec::column_name)
-            .collect();
         super::names::define_history_names(
             model,
             row.iter()
                 .map(|(n, _)| n.as_str())
                 .chain(extra_cols.iter().map(|(n, _)| n.as_str()))
-                .chain(color_names.iter().map(String::as_str)),
+                .chain(colors_tail.iter().map(|(n, _)| n.as_str())),
         );
         model.controls.output.need_to_set_history_names_etc = false;
         self.rows_written += 1;
+        self.last_row_vals = Some((model.model_number, vals));
         col_err.map_or(Ok(()), Err)
     }
 }

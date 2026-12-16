@@ -608,7 +608,6 @@ fn test_x_logical_ctrl_parsing_validation_and_extras_runtime_access() {
     for (tag, body) in [
         ("zero", "&controls\n  x_logical_ctrl(0) = .true.\n/\n"),
         ("high", "&controls\n  x_logical_ctrl(101) = .true.\n/\n"),
-        ("scalar", "&controls\n  x_logical_ctrl = .true.\n/\n"),
         ("bad_type", "&controls\n  x_logical_ctrl(1) = 42\n/\n"),
     ] {
         let p = tmp.root.join(format!("inlist_xlog_{tag}"));
@@ -620,6 +619,19 @@ fn test_x_logical_ctrl_parsing_validation_and_extras_runtime_access() {
             "expected InvalidInput for {tag}, got {err}"
         );
     }
+}
+
+/// Verifies unsubscripted `x_logical_ctrl = .true.` sets slot 1 only (`#562`).
+#[test]
+fn test_299_x_logical_ctrl_unsubscripted_sets_leading_element() {
+    let tmp = TempCaseGuard::new("x_logical_unsub");
+    let p = tmp.root.join("inlist_xlog_unsub");
+    fs::write(&p, "&controls\n  x_logical_ctrl = .true.\n/\n")
+        .expect("write unsubscripted x_logical_ctrl");
+    let bundle =
+        InlistBundle::from_file(&p).expect("unsubscripted x_logical_ctrl loads");
+    assert!(bundle.controls.x_logical_ctrl[0]);
+    assert!(!bundle.controls.x_logical_ctrl[1]);
 }
 
 /// Verifies `#299` `#147` terminal/timing keys pass strict validation

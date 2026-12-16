@@ -809,6 +809,9 @@ fn parse_single_assignment(
             for assign in &block.assignments {
                 sec.insert(assign);
             }
+            for (null_name, _, _) in &block.null_assignments {
+                sec.insert_null(null_name);
+            }
         }
     }
     if sec.all_keys().is_empty() {
@@ -863,17 +866,12 @@ pub fn set_control(
             section: SectionControls::default(),
             allow_unsupported_controls: false,
         });
-    for (k, v) in &sec.scalars {
-        nml.section.scalars.insert(k.clone(), v.clone());
+    for assign in sec.namelist_assignments() {
+        nml.section.insert(&assign);
     }
-    for (k, list) in &sec.indexed {
-        let entry = nml.section.indexed.entry(k.clone()).or_default();
-        for (sub, v) in list {
-            if let Some(ex) = entry.iter_mut().find(|(s, _)| s == sub) {
-                ex.1 = v.clone();
-            } else {
-                entry.push((sub.clone(), v.clone()));
-            }
+    for key in sec.all_keys() {
+        if !sec.scalars.contains_key(&key) && !sec.indexed.contains_key(&key) {
+            nml.section.insert_null(&key);
         }
     }
 

@@ -41,54 +41,6 @@ manifest_routines = [
 notes = "A01: fgong surface kap k=0 path still rejects beta > 0 (#286)."
 
 [[entries]]
-id = "star::io::profile_eval_psi_roche"
-crate = "spyres-star"
-symbol = "eval_profile_scalar"
-literal_fragment = "binary_get_roche_potential => roche_psi"
-file_hint = "crates/spyres-star/src/io/profile/eval.rs"
-classification = "unported_branch"
-issue = "#1781"
-upstream_ref = "star/private/profile_getval.f90"
-manifest_files = ["star/private/profile_getval.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = ["star/private/profile_getval.f90::getval_for_profile"]
-notes = "A02: profile column psi_roche when tidal_deformation is active."
-
-[[entries]]
-id = "star::io::profile_eval_max_abs_xa_corr"
-crate = "spyres-star"
-symbol = "eval_profile_scalar"
-literal_fragment = "s% max_abs_xa_corr(k)"
-file_hint = "crates/spyres-star/src/io/profile/eval.rs"
-classification = "unported_branch"
-issue = "#1782"
-upstream_ref = "star/private/profile_getval.f90"
-manifest_files = ["star/private/profile_getval.f90", "star/private/solver_support.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = [
-  "star/private/profile_getval.f90::getval_for_profile",
-  "star/private/solver_support.f90::sizequ",
-]
-notes = "A03: profile column max_abs_xa_corr pending wiring to aux storage."
-
-[[entries]]
-id = "star::io::profile_extra_diffusion_factor"
-crate = "spyres-star"
-symbol = "eval_nuclide_prop"
-literal_fragment = "extra_diffusion_factor"
-file_hint = "crates/spyres-star/src/io/profile_getval_extra.rs"
-classification = "unported_branch"
-issue = "#1783"
-upstream_ref = "star/private/profile_getval.f90"
-manifest_files = ["star/private/profile_getval.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = [
-  "star/private/profile_getval.f90::get_profile_val",
-  "star/private/profile_getval.f90::getval_for_profile",
-]
-notes = "A04: profile column extra_diffusion_factor for active species."
-
-[[entries]]
 id = "star::init::job_init_rsp_photo_load"
 crate = "spyres-star"
 symbol = "init_or_update_model_impl_inner"
@@ -156,37 +108,6 @@ manifest_files = ["star/job/run_star_support.f90"]
 manifest_policy = "must_mark_partial"
 manifest_routines = ["star/job/run_star_support.f90::do_before_evolve_loop"]
 notes = "A08: MESA_FPE_CHECKS_ON=1 fill_arrays_with_NaNs (#1704)."
-
-[[entries]]
-id = "star::io::terminal_get1_hist_value_pgstar"
-crate = "spyres-star"
-symbol = "get1_hist_value"
-literal_fragment = "pgstar is not ported"
-file_hint = "crates/spyres-star/src/io/terminal.rs"
-classification = "unported_branch"
-issue = "#1796"
-upstream_ref = "star/private/history.f90"
-manifest_files = ["star/private/history.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = ["star/private/history.f90::get1_hist_value"]
-notes = "A11: pgstar stored history row lookup in get1_hist_value (#1796)."
-
-[[entries]]
-id = "star::inlist::suite_driver_multi_stars_restart"
-crate = "spyres-star"
-symbol = "run_test_suite_photo_restart_with_extras"
-literal_fragment = "multi_stars stages"
-file_hint = "crates/spyres-star/src/inlist/runner/suite_driver.rs"
-classification = "unported_branch"
-issue = "#1787"
-upstream_ref = "star/job/run_star_support.f90"
-manifest_files = ["star/job/run_star.f90", "star/job/run_star_support.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = [
-  "star/job/run_star.f90::do_run_star",
-  "star/job/run_star_support.f90::run1_star",
-]
-notes = "A12: multi_stars stage photo restart not supported."
 
 [[entries]]
 id = "gyre::matmul::library_path_check_inline"
@@ -591,19 +512,6 @@ manifest_files = []
 manifest_policy = "allow_full"
 evidence = "0 constructors of spyres_mtx::lapack::LapackError::UnportedPath anywhere in crates/: arm at crates/spyres-mtx/src/mtx_decsol_unwired.rs:279-280 matches a variant never returned by spyres_mtx::lapack::lu::dgetrf."
 notes = "a3: residual match arm in unwired decsol shim."
-
-[[entries]]
-id = "star::io::profile_eval_not_ported_helper"
-crate = "spyres-star"
-symbol = "not_ported"
-literal_fragment = "profile column"
-file_hint = "crates/spyres-star/src/io/profile/eval.rs"
-classification = "stale_scaffolding"
-upstream_ref = "star/private/profile_getval.f90"
-manifest_files = ["star/private/profile_getval.f90"]
-manifest_policy = "allow_full"
-evidence = "crates/spyres-star/src/io/profile/eval.rs:80 pub(crate) fn not_ported has only 3 call sites in crates/: profile/eval.rs:1374 (psi_roche, #1781), profile/eval.rs:3240 (max_abs_xa_corr, #1782), and profile_getval_extra.rs:663 (extra_diffusion_factor, #1783), all declared individually."
-notes = "a3: shared formatter helper called only by A02-A04 profile columns."
 
 [[entries]]
 id = "star::io::rsp_map_builtin_fallback"

@@ -89,15 +89,14 @@ pub fn define_history_names<'a>(
 }
 
 /// `get1_hist_value` (`star/private/history.f90:3266-3337`): `Some(val)` when
-/// `name` is a defined history column and one of the extra or binary columns
-/// carries it.
+/// `name` is a defined history column and either `pgstar_hist_vals` holds the
+/// stored row (`history.f90:3283-3291`) or one of `extra_cols` / `binary_cols`
+/// carries it (`history.f90:3293-3335`).
 ///
-/// `pgstar_hist` is filled only by `pgstar` (`star/private/pgstar_full.f90:
-/// 1561, 1593`), which SPYRES does not run (plots are Python, `#173`), so the
-/// `pgstar_hist% vals` branch (`:3283-3291`) is never taken. `extra_cols` are
-/// the current `data_for_extra_history_columns` and `binary_cols` the
-/// current `data_for_binary_history_columns` (empty for a single star,
-/// `null_how_many_binary_history_columns`, `star/private/init.f90:1184-1187`).
+/// `extra_cols` are the current `data_for_extra_history_columns` and
+/// `binary_cols` the current `data_for_binary_history_columns` (empty for a
+/// single star, `null_how_many_binary_history_columns`,
+/// `star/private/init.f90:1184-1187`).
 #[must_use]
 pub fn get1_hist_value(
     model: &StarModel,
@@ -109,6 +108,10 @@ pub fn get1_hist_value(
     let i = model.history_names.lookup(name)?;
     if i == 0 {
         return None;
+    }
+    // `:3283-3291`: read stored `pgstar_hist% vals(i)` row when present.
+    if let Some(&val) = model.aux.step_hist.pgstar_hist_vals.get(i - 1) {
+        return Some(val);
     }
     let key = name.trim_end();
     // `:3293-3313`, then `:3315-3335`.
@@ -154,5 +157,9 @@ mod tests {
         assert_eq!(get1_hist_value(&m, "x1", &extra, &binary), Some(1.5));
         assert_eq!(get1_hist_value(&m, "b1", &extra, &binary), Some(2.5));
         assert_eq!(get1_hist_value(&m, "star_age", &extra, &binary), None);
+        m.aux.step_hist.pgstar_hist_vals = vec![42.0, 9.5, 10.5];
+        assert_eq!(get1_hist_value(&m, "star_age", &extra, &binary), Some(42.0));
+        assert_eq!(get1_hist_value(&m, "x1", &extra, &binary), Some(9.5));
+        assert_eq!(get1_hist_value(&m, "b1", &extra, &binary), Some(10.5));
     }
 }

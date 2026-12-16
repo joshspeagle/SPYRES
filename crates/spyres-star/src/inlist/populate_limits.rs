@@ -529,74 +529,12 @@ impl InlistBundle {
         key: &str,
         dst: &mut [f64],
     ) -> Result<(), StarError> {
-        let extract = |val: &ControlValue| match val {
+        Self::apply_indexed_slice(ctrl, key, dst, |val| match val {
             ControlValue::Float(f) if f.is_finite() => Ok(*f),
             ControlValue::Float(f) => Err(format!("non-finite float {f}")),
             ControlValue::Integer(i) => Ok(*i as f64),
             other => Err(format!("expected real number, found {other:?}")),
-        };
-        if let Some(raw_val) = ctrl.scalars.get(key) {
-            let v = extract(raw_val).map_err(|msg| {
-                StarError::InvalidInput(format!(
-                    "invalid value for '&controls::{key}': {msg}"
-                ))
-            })?;
-            dst[0] = v;
-        }
-        if let Some(list) = ctrl.indexed.get(key) {
-            let len = dst.len();
-            for (sub, raw_val) in list {
-                let v = extract(raw_val).map_err(|msg| {
-                    StarError::InvalidInput(format!(
-                        "invalid value for '&controls::{key}({sub})': {msg}"
-                    ))
-                })?;
-                let s = sub.trim();
-                if s == ":" {
-                    dst.fill(v);
-                } else if let Some(start_s) = s.strip_suffix(':') {
-                    let idx1 = start_s.trim().parse::<usize>().map_err(|_| {
-                        StarError::InvalidInput(format!("invalid slice subscript '({sub})' for '&controls::{key}'"))
-                    })?;
-                    if idx1 == 0 || idx1 > len {
-                        return Err(StarError::InvalidInput(format!(
-                            "subscript '({sub})' out of 1-based bounds (1..={len}) for '&controls::{key}'"
-                        )));
-                    }
-                    dst[(idx1 - 1)..len].fill(v);
-                } else if let Some((lo_s, hi_s)) = s.split_once(':') {
-                    let lo1 = if lo_s.trim().is_empty() {
-                        1
-                    } else {
-                        lo_s.trim().parse::<usize>().map_err(|_| {
-                            StarError::InvalidInput(format!("invalid slice subscript '({sub})' for '&controls::{key}'"))
-                        })?
-                    };
-                    let hi1 = hi_s.trim().parse::<usize>().map_err(|_| {
-                        StarError::InvalidInput(format!("invalid slice subscript '({sub})' for '&controls::{key}'"))
-                    })?;
-                    if lo1 == 0 || hi1 == 0 || lo1 > hi1 || hi1 > len {
-                        return Err(StarError::InvalidInput(format!(
-                            "subscript '({sub})' out of 1-based bounds (1..={len}) for '&controls::{key}'"
-                        )));
-                    }
-                    dst[(lo1 - 1)..hi1].fill(v);
-                } else {
-                    let idx1 = s.parse::<usize>().map_err(|_| {
-                        StarError::InvalidInput(format!(
-                            "invalid subscript '({sub})' for '&controls::{key}'"
-                        ))
-                    })?;
-                    if idx1 == 0 || idx1 > len {
-                        return Err(StarError::InvalidInput(format!(
-                            "subscript '({idx1})' out of 1-based bounds (1..={len}) for '&controls::{key}'"
-                        )));
-                    }
-                    dst[idx1 - 1] = v;
-                }
-            }
-        }
-        Ok(())
+        })
     }
 
     pub(crate) fn populate_user_x_controls(&mut self) -> Result<(), StarError> {
@@ -650,32 +588,29 @@ impl InlistBundle {
         dst: &mut [T],
         extract: impl Fn(&ControlValue) -> Result<T, String>,
     ) -> Result<(), StarError> {
-        if ctrl.scalars.contains_key(key) {
-            return Err(StarError::InvalidInput(format!(
-                "missing 1-based subscript '(1..={})' for array control '&controls::{key}'",
-                dst.len()
-            )));
-        }
-        if let Some(list) = ctrl.indexed.get(key) {
-            for (sub, val) in list {
-                let idx = sub.trim().parse::<usize>().map_err(|_| {
-                    StarError::InvalidInput(format!(
-                        "invalid subscript '({sub})' for '&controls::{key}'"
-                    ))
-                })?;
-                if idx == 0 || idx > dst.len() {
-                    return Err(StarError::InvalidInput(format!(
-                        "subscript '({idx})' out of 1-based bounds (1..={}) for '&controls::{key}'",
-                        dst.len()
-                    )));
+        let low = key.to_ascii_lowercase();
+        for (sub_opt, val) in ctrl.ordered_assignments(&low) {
+            let (idx, ctx) = match sub_opt {
+                None => (1_usize, format!("'&controls::{key}'")),
+                Some(sub) => {
+                    let parsed = sub.trim().parse::<usize>().map_err(|_| {
+                        StarError::InvalidInput(format!(
+                            "invalid subscript '({sub})' for '&controls::{key}'"
+                        ))
+                    })?;
+                    (parsed, format!("'&controls::{key}({parsed})'"))
                 }
-                let v = extract(val).map_err(|msg| {
-                    StarError::InvalidInput(format!(
-                        "invalid value for '&controls::{key}({idx})': {msg}"
-                    ))
-                })?;
-                dst[idx - 1] = v;
+            };
+            if idx == 0 || idx > dst.len() {
+                return Err(StarError::InvalidInput(format!(
+                    "subscript '({idx})' out of 1-based bounds (1..={}) for '&controls::{key}'",
+                    dst.len()
+                )));
             }
+            let v = extract(val).map_err(|msg| {
+                StarError::InvalidInput(format!("invalid value for {ctx}: {msg}"))
+            })?;
+            dst[idx - 1] = v;
         }
         Ok(())
     }

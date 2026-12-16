@@ -98,6 +98,8 @@ pub struct SectionControls {
     pub indexed: HashMap<String, Vec<(String, ControlValue)>>,
     /// Chronological assignments per lowercased key (`None` = unsubscripted scalar).
     timeline: HashMap<String, Vec<(Option<String>, ControlValue)>>,
+    /// Control names touched only by null assignments (`foo = /`).
+    null_keys: HashSet<String>,
 }
 
 impl SectionControls {
@@ -146,7 +148,16 @@ impl SectionControls {
             .collect()
     }
 
-    fn ordered_assignments(
+    /// Records a null namelist assignment (`name = /`) so key validation
+    /// still rejects unknown controls.
+    pub fn insert_null(&mut self, name: &str) {
+        self.null_keys.insert(name.to_ascii_lowercase());
+    }
+
+    /// Chronological assignments recorded for `key` (`None` = unsubscripted
+    /// leading-element or scalar value).
+    #[must_use]
+    pub fn ordered_assignments(
         &self,
         key: &str,
     ) -> Vec<(Option<&str>, &ControlValue)> {
@@ -174,6 +185,7 @@ impl SectionControls {
     pub fn all_keys(&self) -> Vec<String> {
         let mut set: HashSet<String> = self.scalars.keys().cloned().collect();
         set.extend(self.indexed.keys().cloned());
+        set.extend(self.null_keys.iter().cloned());
         let mut out: Vec<String> = set.into_iter().collect();
         out.sort();
         out
@@ -1038,6 +1050,10 @@ impl InlistBundle {
             for assign in &block.assignments {
                 local_sec.insert(assign);
                 dest.insert(assign);
+            }
+            for (null_name, _, _) in &block.null_assignments {
+                local_sec.insert_null(null_name);
+                dest.insert_null(null_name);
             }
 
             if is_headless_plotting_section(&bname) {

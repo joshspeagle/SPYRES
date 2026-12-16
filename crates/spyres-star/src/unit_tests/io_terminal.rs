@@ -3,6 +3,7 @@
 //! `extra_terminal_output_file` (`star/private/do_one_utils.f90:58-65,
 //! 116-501`).
 
+use crate::inlist::runner::StarExtras;
 use crate::io::terminal::*;
 use crate::state::aux_hooks::TerminalOutputTarget;
 
@@ -173,20 +174,39 @@ fn test_get1_hist_value_while_the_dictionary_is_defined_misses_binary_columns_no
 }
 
 #[test]
-fn test_get1_hist_value_with_pgstar_errors_after_the_first_model() {
+fn test_get1_hist_value_with_pgstar_reads_stored_history_row() {
     let mut model = zams_model();
-    model.history_names.define_on_next_row = true;
     model.job.pgstar_flag = true;
     let extras = ExtraColumnExtras;
     let sources = HistoryValueSources::single(&extras);
-    // No `pgstar` history row before the first step ends.
+    // Before `update_pgstar_data` populates `pgstar_hist_vals`, `get1_hist_value`
+    // falls through to live extras (`history.f90:3283-3335`).
+    model.history_names.define_on_next_row = true;
     model.doing_first_model_of_run = true;
     assert_eq!(
-        get1_hist_value(&model, "extra_core_mass", &sources).expect("first model"),
+        get1_hist_value(&model, "extra_core_mass", &sources)
+            .expect("before pgstar row"),
         Some(1.25)
     );
+    // Once `history_names_dict` and `pgstar_hist_vals` are stored, reads come
+    // from the stored row (`history.f90:3283-3291`).
     model.doing_first_model_of_run = false;
-    assert!(get1_hist_value(&model, "extra_core_mass", &sources).is_err());
+    model.controls.output.need_to_set_history_names_etc = true;
+    crate::io::history::names::define_history_names(
+        &mut model,
+        ["star_age", "extra_core_mass"],
+    );
+    model.controls.output.need_to_set_history_names_etc = false;
+    model.aux.step_hist.pgstar_hist_vals = vec![1.0e6, 9.5];
+    assert_eq!(
+        get1_hist_value(&model, "star_age", &sources).expect("stored star_age"),
+        Some(1.0e6)
+    );
+    assert_eq!(
+        get1_hist_value(&model, "extra_core_mass  ", &sources)
+            .expect("stored extra"),
+        Some(9.5)
+    );
 }
 
 #[test]
@@ -216,5 +236,104 @@ fn test_get1_hist_value_with_a_defined_dictionary_finds_only_its_names() {
     assert_eq!(
         get1_hist_value(&model, "period_days", &sources).expect("lookup"),
         None
+    );
+}
+
+fn setup_pgstar_history_writer(
+    suffix: &str,
+) -> (
+    std::path::PathBuf,
+    crate::StarModel,
+    crate::io::logs_writer::StarLogsWriter,
+) {
+    let dir = std::env::temp_dir().join(format!(
+        "spyres_pgstar_hist_test_{}_{}",
+        std::process::id(),
+        suffix
+    ));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(dir.join("history_columns.list"), "model_number\nstar_age\n")
+        .expect("write history_columns.list");
+
+    let mut model = zams_model();
+    model.model_number = 1;
+    model.star_age = 100.0;
+    model.controls.output.do_history_file = true;
+    model.controls.output.history_interval = 1;
+    model.controls.output.need_to_set_history_names_etc = true;
+    model.aux.step_hist.need_to_update_history_now = true;
+
+    let lw = crate::io::logs_writer::StarLogsWriter::for_stage(
+        &model,
+        &dir,
+        &dir,
+        None,
+        Some(false),
+    )
+    .expect("StarLogsWriter::for_stage");
+    (dir, model, lw)
+}
+
+#[test]
+fn test_update_pgstar_history_row_reuses_written_step_row() {
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let (dir, mut model, mut lw) = setup_pgstar_history_writer("reuses_written");
+    let _cleanup = Cleanup(dir);
+    let extras = ExtraColumnExtras;
+
+    let extra_cols = extras.extra_history_columns(&model);
+    lw.record_step_with_extra(&mut model, true, false, &extra_cols)
+        .expect("record step 1");
+    lw.update_pgstar_history_row(&mut model, &extras)
+        .expect("pgstar step 1");
+
+    assert_eq!(lw.history_rows_written(), 1);
+    assert_eq!(model.aux.step_hist.history_data_model_number, 1);
+    assert_eq!(
+        model.aux.step_hist.pgstar_hist_vals,
+        vec![1.0, 100.0, 1.25]
+    );
+}
+
+#[test]
+fn test_update_pgstar_history_row_evaluates_unwritten_step_without_disk_io() {
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let (dir, mut model, mut lw) = setup_pgstar_history_writer("unwritten_mem");
+    let _cleanup = Cleanup(dir);
+    let extras = ExtraColumnExtras;
+
+    let extra_cols = extras.extra_history_columns(&model);
+    lw.record_step_with_extra(&mut model, true, false, &extra_cols)
+        .expect("record step 1");
+    model.model_number = 2;
+    model.star_age = 250.0;
+    lw.update_pgstar_history_row(&mut model, &extras)
+        .expect("pgstar step 2");
+
+    assert_eq!(lw.history_rows_written(), 1);
+    assert_eq!(model.aux.step_hist.history_data_model_number, 2);
+    assert_eq!(
+        model.aux.step_hist.pgstar_hist_vals,
+        vec![2.0, 250.0, 1.25]
+    );
+    let sources = HistoryValueSources::single(&extras);
+    assert_eq!(
+        get1_hist_value(&model, "star_age", &sources).expect("stored age"),
+        Some(250.0)
+    );
+    assert_eq!(
+        get1_hist_value(&model, "extra_core_mass", &sources)
+            .expect("stored extra"),
+        Some(1.25)
     );
 }

@@ -890,6 +890,12 @@ pub struct HydroAuxState {
     /// Element diffusion velocities per species and face (`edv`, cm/s,
     /// `len = nz * species`).
     pub edv: Vec<f64>,
+    /// Per-species extra element-diffusion multipliers (`extra_diffusion_factor`,
+    /// `len = nz * species`), populated when `use_other_diffusion_factor` is
+    /// enabled (`star_data/public/star_data_step_work.inc:463`,
+    /// `star/private/diffusion_support.f90:119`).
+    #[serde(default)]
+    pub extra_diffusion_factor: Vec<f64>,
     /// Face ambipolar electric field from element diffusion (`E_field`,
     /// statV/cm, `len = nz`).
     pub e_field: Vec<f64>,
@@ -1155,7 +1161,7 @@ impl HydroAuxState {
             other_after_struct_burn_mix: None,
             other_split_burn: None,
             struct_burn_mix_redo: false,
-            max_abs_xa_corr: Vec::new(),
+            max_abs_xa_corr: vec![0.0; nz],
             other_momentum: None,
             other_after_solver_setmatrix: None,
             other_solver_monitor: None,
@@ -1188,6 +1194,7 @@ impl HydroAuxState {
             phase_sep_mixing_mass: -1.0,
             diffusion_call_number: 0,
             edv: vec![0.0; nz * species],
+            extra_diffusion_factor: vec![0.0; nz * species],
             e_field: vec![0.0; nz],
             g_field_element_diffusion: vec![0.0; nz],
             diffusion_d_self: vec![0.0; nz * species],
@@ -1299,6 +1306,7 @@ impl HydroAuxState {
             &mut self.e_field,
             &mut self.g_field_element_diffusion,
             &mut self.extra_opacity_factor,
+            &mut self.max_abs_xa_corr,
         ] {
             v.resize(nz, 0.0);
         }
@@ -1338,6 +1346,7 @@ impl HydroAuxState {
         self.dln_e_dxa_for_partials.resize(n_sp, 0.0);
         self.dln_peos_dxa_for_partials.resize(n_sp, 0.0);
         self.edv.resize(n_sp, 0.0);
+        self.extra_diffusion_factor.resize(n_sp, 0.0);
         self.diffusion_d_self.resize(n_sp, 0.0);
         self.typical_charge.resize(n_sp, 0.0);
         self.v_rad.resize(n_sp, 0.0);

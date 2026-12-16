@@ -17,58 +17,30 @@ fn apply_fortran_1based<T, F>(
     extract: impl Fn(&ControlValue) -> Result<T, String>,
 ) -> Result<(), StarError>
 where
-    T: Clone,
     F: FnMut(usize, T),
 {
     let k_low = key.to_ascii_lowercase();
-    if let Some(raw_val) = ctrl.scalars.get(&k_low) {
-        let v = extract(raw_val).map_err(|msg| {
-            StarError::InvalidInput(format!(
-                "invalid value for '&controls::{k_low}': {msg}"
-            ))
-        })?;
-        set_at(0, v);
-    }
-    if let Some(list) = ctrl.indexed.get(&k_low) {
-        for (sub, raw_val) in list {
-            let v = extract(raw_val).map_err(|msg| {
-                StarError::InvalidInput(format!(
-                    "invalid value for '&controls::{k_low}({sub})': {msg}"
-                ))
-            })?;
-            let s = sub.trim();
-            if s == ":" {
-                for idx0 in 0..len {
-                    set_at(idx0, v.clone());
-                }
-            } else if let Some(start_s) = s.strip_suffix(':') {
-                let idx1 = start_s.trim().parse::<usize>().map_err(|_| {
-                    StarError::InvalidInput(format!(
-                        "invalid slice subscript '({sub})' for '&controls::{k_low}'"
-                    ))
-                })?;
-                if idx1 == 0 || idx1 > len {
-                    return Err(StarError::InvalidInput(format!(
-                        "1-based slice subscript '({sub})' out of range 1..={len} for '&controls::{k_low}'"
-                    )));
-                }
-                for idx0 in (idx1 - 1)..len {
-                    set_at(idx0, v.clone());
-                }
-            } else {
-                let idx1 = s.parse::<usize>().map_err(|_| {
+    for (sub_opt, raw_val) in ctrl.ordered_assignments(&k_low) {
+        let (idx1, ctx) = match sub_opt {
+            None => (1_usize, format!("'&controls::{k_low}'")),
+            Some(sub) => {
+                let parsed = sub.trim().parse::<usize>().map_err(|_| {
                     StarError::InvalidInput(format!(
                         "invalid subscript '({sub})' for '&controls::{k_low}'"
                     ))
                 })?;
-                if idx1 == 0 || idx1 > len {
-                    return Err(StarError::InvalidInput(format!(
-                        "1-based subscript '({idx1})' out of range 1..={len} for '&controls::{k_low}'"
-                    )));
-                }
-                set_at(idx1 - 1, v);
+                (parsed, format!("'&controls::{k_low}({sub})'"))
             }
+        };
+        if idx1 == 0 || idx1 > len {
+            return Err(StarError::InvalidInput(format!(
+                "1-based subscript '({idx1})' out of range 1..={len} for '&controls::{k_low}'"
+            )));
         }
+        let v = extract(raw_val).map_err(|msg| {
+            StarError::InvalidInput(format!("invalid value for {ctx}: {msg}"))
+        })?;
+        set_at(idx1 - 1, v);
     }
     Ok(())
 }

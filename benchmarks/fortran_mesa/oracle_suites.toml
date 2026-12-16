@@ -1657,6 +1657,27 @@ commands = [
 ]
 
 [[suites]]
+id = "namelist_sections_probe"
+kind = "driver"
+description = "gfortran list-directed namelist reader probe for array sections, triplets, negative strides, 0-based arrays, repeat counts, null items, whitespace separators, &end terminators, and syntax/bounds errors."
+workdir = "benchmarks/fortran_mesa/namelist_sections_probe"
+covered_subdirs = ["namelist_sections_probe"]
+modules = [
+  "astero",
+  "binary",
+  "schema",
+  "star",
+]
+recipe = "benchmarks/fortran_mesa/recipes/namelist_sections_probe.toml"
+requires_mesa = false
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESASDK_ROOT=\"${MESASDK_ROOT}\" run clean",
+]
+
+[[suites]]
 id = "net_oracles"
 kind = "driver"
 description = "Nuclear reaction network net::net_get IEEE-754 hex reference table across canonical networks."

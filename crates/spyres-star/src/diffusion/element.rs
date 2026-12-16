@@ -190,6 +190,20 @@ fn do_element_diffusion_step_timed_body(
             model,
             &mut extra_diffusion_factor,
         )?;
+        let num_classes = if dctrl.diffusion_use_full_net {
+            species
+        } else {
+            dctrl.diffusion_num_classes
+        };
+        model.aux.extra_diffusion_factor.resize(nz * species, 0.0);
+        model.aux.extra_diffusion_factor.fill(0.0);
+        let copy_j = num_classes.min(species);
+        for k in 0..nz {
+            for j in 0..copy_j {
+                model.aux.extra_diffusion_factor[k * species + j] =
+                    extra_diffusion_factor[k * num_classes + j];
+            }
+        }
     }
     // `star/private/element_diffusion.f90:103-108`: `other_diffusion`, upstream's
     // `null_other_diffusion` (`star/other/other_diffusion.f90:30-43`), then

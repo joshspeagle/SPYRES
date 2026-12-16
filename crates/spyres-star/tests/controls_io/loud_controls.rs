@@ -305,7 +305,10 @@ fn test_star_inventory_subset_of_mesa_26_4_1_and_x_ctrl_indexing() {
 
     let x_scalar = tmp.root.join("inlist_x_scalar");
     fs::write(&x_scalar, "&controls\n  x_ctrl = 1.0d0\n/\n").expect("write");
-    assert!(InlistBundle::from_file(&x_scalar).is_err());
+    let x_scalar_b = InlistBundle::from_file(&x_scalar)
+        .expect("unsubscripted x_ctrl sets element 1 only");
+    assert!((x_scalar_b.controls.x_ctrl[0] - 1.0).abs() < 1.0e-12);
+    assert!((x_scalar_b.controls.x_ctrl[1] - 0.0).abs() < 1.0e-12);
 
     let x_one = tmp.root.join("inlist_x_one");
     fs::write(

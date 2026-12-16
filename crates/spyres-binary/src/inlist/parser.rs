@@ -95,46 +95,35 @@ impl BinaryInlistControls {
     ) -> Result<(), StarError> {
         // `binary/defaults/binary_job.defaults:55-56`, `binary_job_controls.inc:8`:
         // `inlist_names` is `dimension(2)` with 1-based Fortran subscripts;
-        // preserve sparse assignments such as `inlist_names(2) = '...'`.
-        if let Some(val) = bjob.scalars.get("inlist_names") {
+        // unsubscripted assignment sets element 1 (`gfortran` leading element).
+        for (sub_opt, val) in bjob.ordered_assignments("inlist_names") {
+            let (idx, ctx) = match sub_opt {
+                None => (1_usize, String::from("'&binary_job::inlist_names'")),
+                Some(sub) => {
+                    let parsed = sub.trim().parse::<usize>().map_err(|_| {
+                        StarError::InvalidInput(format!(
+                            "invalid subscript '({sub})' for '&binary_job::inlist_names'"
+                        ))
+                    })?;
+                    (parsed, format!("'&binary_job::inlist_names({parsed})'"))
+                }
+            };
+            if idx == 0 || idx > self.inlist_names.len() {
+                return Err(StarError::InvalidInput(format!(
+                    "out-of-bounds subscript '({idx})' for '&binary_job::inlist_names' (expected 1 or 2)"
+                )));
+            }
             match val {
                 ControlValue::String(s) => {
                     let trimmed = s.trim();
                     if !trimmed.is_empty() {
-                        self.inlist_names[0] = trimmed.to_string();
+                        self.inlist_names[idx - 1] = trimmed.to_string();
                     }
                 }
                 other => {
                     return Err(StarError::InvalidInput(format!(
-                        "expected string for '&binary_job::inlist_names', found {other:?}"
+                        "expected string for {ctx}, found {other:?}"
                     )));
-                }
-            }
-        }
-        if let Some(list) = bjob.indexed.get("inlist_names") {
-            for (sub, val) in list {
-                let idx = sub.trim().parse::<usize>().map_err(|_| {
-                    StarError::InvalidInput(format!(
-                        "invalid subscript '({sub})' for '&binary_job::inlist_names'"
-                    ))
-                })?;
-                if idx == 0 || idx > self.inlist_names.len() {
-                    return Err(StarError::InvalidInput(format!(
-                        "out-of-bounds subscript '({idx})' for '&binary_job::inlist_names' (expected 1 or 2)"
-                    )));
-                }
-                match val {
-                    ControlValue::String(s) => {
-                        let trimmed = s.trim();
-                        if !trimmed.is_empty() {
-                            self.inlist_names[idx - 1] = trimmed.to_string();
-                        }
-                    }
-                    other => {
-                        return Err(StarError::InvalidInput(format!(
-                            "expected string for '&binary_job::inlist_names({idx})', found {other:?}"
-                        )));
-                    }
                 }
             }
         }
@@ -623,36 +612,32 @@ impl BinaryInlistControls {
     }
 }
 
-/// Stores the subscripted `&binary_controls` assignments `key(i) = value`
-/// into `dst[i - 1]` (`x_ctrl`, `x_integer_ctrl`, `x_logical_ctrl`,
-/// `x_character_ctrl` of size `binary_num_x_ctrls`,
+/// Stores the `&binary_controls` assignments `key[(i)] = value` into
+/// `dst[i - 1]` (or `dst[0]` when unsubscripted; `x_ctrl`, `x_integer_ctrl`,
+/// `x_logical_ctrl`, `x_character_ctrl` of size `binary_num_x_ctrls`,
 /// `binary/public/binary_controls.inc:185-188`), in inlist order.
 ///
 /// # Errors
-/// [`StarError::InvalidInput`] for an unsubscripted assignment, a subscript
-/// outside `1..=dst.len()`, or a value of the wrong type.
+/// [`StarError::InvalidInput`] for a subscript outside `1..=dst.len()` or a
+/// value of the wrong type.
 fn apply_x_ctrl_array<T>(
     s: &spyres_star::SectionControls,
     key: &str,
     dst: &mut [T],
     extract: impl Fn(&ControlValue) -> Option<T>,
 ) -> Result<(), StarError> {
-    if s.scalars.contains_key(key) {
-        return Err(StarError::InvalidInput(format!(
-            "missing 1-based subscript '(1..={})' for array control \
-             '&binary_controls::{key}'",
-            dst.len()
-        )));
-    }
-    let Some(list) = s.indexed.get(key) else {
-        return Ok(());
-    };
-    for (sub, val) in list {
-        let idx = sub.trim().parse::<usize>().map_err(|_| {
-            StarError::InvalidInput(format!(
-                "invalid subscript '({sub})' for '&binary_controls::{key}'"
-            ))
-        })?;
+    for (sub_opt, val) in s.ordered_assignments(key) {
+        let (idx, ctx) = match sub_opt {
+            None => (1_usize, format!("'&binary_controls::{key}'")),
+            Some(sub) => {
+                let parsed = sub.trim().parse::<usize>().map_err(|_| {
+                    StarError::InvalidInput(format!(
+                        "invalid subscript '({sub})' for '&binary_controls::{key}'"
+                    ))
+                })?;
+                (parsed, format!("'&binary_controls::{key}({parsed})'"))
+            }
+        };
         if idx == 0 || idx > dst.len() {
             return Err(StarError::InvalidInput(format!(
                 "subscript '({idx})' out of 1-based bounds (1..={}) for \
@@ -661,9 +646,7 @@ fn apply_x_ctrl_array<T>(
             )));
         }
         dst[idx - 1] = extract(val).ok_or_else(|| {
-            StarError::InvalidInput(format!(
-                "wrong value type {val:?} for '&binary_controls::{key}({idx})'"
-            ))
+            StarError::InvalidInput(format!("wrong value type {val:?} for {ctx}"))
         })?;
     }
     Ok(())
