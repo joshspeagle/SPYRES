@@ -305,3 +305,15 @@ path = "tests/physics/test_kap_wave3b2_jax.py"
 language = "python"
 module = "kap"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-kap/tests/kap/op_mono_coverage.rs"
+language = "rust"
+module = "kap"
+kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-kap/tests/kap/kap_coverage.rs"
+language = "rust"
+module = "kap"
+kind = "invariant"
