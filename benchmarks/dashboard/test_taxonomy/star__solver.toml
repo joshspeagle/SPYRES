@@ -590,3 +590,21 @@ path = "crates/spyres-star/tests/micro/rates_cache_1656_star.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-star/tests/hydro_solver/cov4a2_hydro_vars_atm.rs"
+language = "rust"
+module = "star"
+kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-star/tests/hydro_solver/cov4a2_solver_norms_partials.rs"
+language = "rust"
+module = "star"
+kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-star/tests/micro/cov4a2_micro_eos_kap_opmono.rs"
+language = "rust"
+module = "star"
+kind = "invariant"
