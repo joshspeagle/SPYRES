@@ -48,7 +48,7 @@ fn synthetic_split_merge_model(nz: usize, xmstar: f64) -> StarModel {
     model.r_center = 1.0e8;
     model.dq = vec![1.0 / (nz as f64); nz];
     model.set_qs().expect("set_qs");
-    model.set_xqs();
+    model.set_xqs().expect("set_xqs");
     model.set_m_and_dm();
     model.cgrav.fill(STANDARD_CGRAV);
     model.lnd.fill(0.0);
@@ -183,7 +183,7 @@ fn test_remesh_split_merge_detects_nonzero_j_from_zero_old_j() {
     base.dq[0] = 0.0625;
     base.dq[7] = 0.1875;
     base.set_qs().expect("set_qs");
-    base.set_xqs();
+    base.set_xqs().expect("set_xqs");
     base.set_m_and_dm();
 
     // Case 1: `old_j == 0.0 && new_j == 0.0` succeeds: `0/0` is NaN and

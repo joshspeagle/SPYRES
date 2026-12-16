@@ -5,14 +5,14 @@
 
 | Metric | Count |
 | :--- | ---: |
-| Scanned Rust files | 1212 |
-| Excluded test files | 184 |
+| Scanned Rust files | 1214 |
+| Excluded test files | 186 |
 | Excluded test pattern hits | 13 |
 | Suppressed Tier-2 hits | 102 |
-| Tracked code branch hits | 48 |
+| Tracked code branch hits | 47 |
 | Undeclared Tier-1/Tier-2 hits | 0 |
 | Full-manifest contradictions | 0 |
-| `unported_branch` hits | 9 |
+| `unported_branch` hits | 8 |
 | `declared_unsupported` hits | 0 |
 | `deferred_scope` hits | 1 |
 | `api_subset` hits | 9 |
@@ -54,7 +54,6 @@
 | `star::hydro::solver_support_unwired_other_kap` | `crates/spyres-star/src/hydro/solver_support_unwired.rs` | `get_atm_pt_legacy_grey_and_kap` | `unported_branch` | #286 (open) | `must_mark_partial` | star/private/atm_support.f90:partial |
 | `star::hydro::tdc_hydro_unwired_eval_cell0_kap` | `crates/spyres-star/src/hydro/tdc_hydro_unwired.rs` | `eval_cell0_kap` | `unported_branch` | #286 (open) | `must_mark_partial` | star/private/tdc_hydro_support.f90:partial |
 | `star::init::add_fpe_checks_nan_fill` | `crates/spyres-star/src/init/job_init.rs` | `add_fpe_checks` | `unported_branch` | #1704 (open) | `must_mark_partial` | star/job/run_star_support.f90:partial |
-| `star::init::job_init_rsp_photo_load` | `crates/spyres-star/src/init/job_init.rs` | `init_or_update_model_impl_inner` | `unported_branch` | #1784 (open) | `must_mark_partial` | star/job/run_star_support.f90:partial, star/public/star_lib.f90:partial |
 | `star::io::rsp_map_builtin_fallback` | `crates/spyres-star/src/io/rsp_map.rs` | `resolve_single_map_token` | `stale_scaffolding` | none | `allow_full` | star/private/rsp.f90:full, star/private/star_profile_def.f90:full |
 | `star::mesh::preview_split_merge_amr_rsp2` | `crates/spyres-star/src/mesh/split_merge.rs` | `preview_split_merge_amr` | `upstream_faithful` | none | `allow_full` | star/private/adjust_mesh_split_merge.f90:full |
 | `star::mesh::remesh_split_merge_with_rsp2` | `crates/spyres-star/src/mesh/split_merge.rs` | `remesh_split_merge_with` | `upstream_faithful` | none | `allow_full` | star/private/adjust_mesh_split_merge.f90:full |

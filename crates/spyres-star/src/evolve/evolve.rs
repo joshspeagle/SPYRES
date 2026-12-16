@@ -224,7 +224,7 @@ pub fn restore_from_old(model: &mut StarModel) -> Result<(), StarError> {
     model.aux.cumulative_energy_error =
         model.aux.step_hist.cumulative_energy_error_old;
     model.set_qs()?;
-    model.set_xqs();
+    model.set_xqs()?;
     model.set_m_and_dm();
     model.pack_xh();
     model.try_unpack_xh()?;

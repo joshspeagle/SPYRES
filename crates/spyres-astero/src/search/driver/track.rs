@@ -102,6 +102,8 @@ pub(super) struct PersistentStarState {
     pulse_data: i64,
     have_initial_energy_integrals: bool,
     total_energy_initial: f64,
+    total_energy_end: f64,
+    error_in_energy_conservation: f64,
     cumulative_energy_error: Option<f64>,
     using_revised_net_name: bool,
     revised_net_name: String,
@@ -128,6 +130,8 @@ impl PersistentStarState {
             pulse_data: job.save_pulse_data_for_model_number,
             have_initial_energy_integrals: false,
             total_energy_initial: 0.0,
+            total_energy_end: 0.0,
+            error_in_energy_conservation: 0.0,
             cumulative_energy_error: None,
             using_revised_net_name: false,
             revised_net_name: String::new(),
@@ -167,14 +171,15 @@ impl PersistentStarState {
             let explicitly_set = job.set_cumulative_energy_error
                 || (job.set_initial_cumulative_energy_error
                     && model.aux.restart_photo.is_none())
+                || model.aux.restart_photo.is_some()
                 || at_init_step
                 || job.load_saved_model
                 || job.misc.create_merger_model
                 || (job.set_cumulative_energy_error_each_relax && did_relax);
             // `star/private/init.f90:358`: `cumulative_energy_error = 0` lives
             // only in `alloc_star_data`, so Track 2+ (`do_alloc_star = .false.`)
-            // carries Track 1's value unless `&star_job` or a model load
-            // explicitly resets it.
+            // carries Track 1's value unless `&star_job` or a model/photo load
+            // explicitly sets it.
             if !explicitly_set {
                 model.aux.cumulative_energy_error = prev_energy_err;
                 model.aux.step_hist.cumulative_energy_error_old =
@@ -185,6 +190,19 @@ impl PersistentStarState {
         if self.have_initial_energy_integrals {
             sh.have_initial_energy_integrals = true;
             sh.total_energy_initial = self.total_energy_initial;
+        }
+        // `star/private/init.f90:478-775` and `star/private/photo_in.f90:70-90`
+        // leave `total_energy_end` and `error_in_energy_conservation` untouched,
+        // so Track 2+ (`do_alloc_star = .false.`, `astero_run_support.f90:202,
+        // 225`) keeps the prior track's end-of-step values unless init ran a
+        // relax step. A 0-step `load_saved_photo` track
+        // (`doing_first_model_of_run = .false.`, `init.f90:900`) reaches
+        // `check_rel_error_in_energy` in `terminate_normal_evolve_loop`
+        // (`run_star_support.f90:781`, `timestep.f90:132, 2032`) before any
+        // evolution step updates them.
+        if sh.total_energy_end == 0.0 && self.total_energy_end != 0.0 {
+            sh.total_energy_end = self.total_energy_end;
+            sh.error_in_energy_conservation = self.error_in_energy_conservation;
         }
         // After each `run1_star`, `astero_run_support.f90:231-233` resets
         // `max_years_for_timestep = initial_max_years_for_timestep`,
@@ -243,6 +261,8 @@ impl PersistentStarState {
         let sh = &model.aux.step_hist;
         self.have_initial_energy_integrals = sh.have_initial_energy_integrals;
         self.total_energy_initial = sh.total_energy_initial;
+        self.total_energy_end = sh.total_energy_end;
+        self.error_in_energy_conservation = sh.error_in_energy_conservation;
         self.cumulative_energy_error = Some(model.aux.cumulative_energy_error);
         self.using_revised_net_name = sh.using_revised_net_name;
         self.revised_net_name.clone_from(&sh.revised_net_name);

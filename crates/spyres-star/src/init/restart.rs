@@ -47,9 +47,10 @@ pub(crate) fn load_restart_photo(
         Some(&bundle.case_dir),
         extras,
     )?;
-    // `s% doing_first_model_of_run = .false.` (`init.f90:900`);
-    // `doing_first_model_after_restart` (`:901`) is read nowhere in `star`.
+    // `s% doing_first_model_of_run = .false.` and
+    // `s% doing_first_model_after_restart = .true.` (`init.f90:900-901`).
     m.doing_first_model_of_run = false;
+    m.doing_first_model_after_restart = true;
     m.aux.restart_photo = Some(ctx);
     super::job_init::check_initials(initial_mass, initial_z, &m);
     m.eos_config = bundle.eos_config;
@@ -93,7 +94,7 @@ pub fn finish_restart(
         // `star/private/rsp.f90:247-250, 306-309`), which also applies the
         // `max_years_for_timestep` cap (`init.f90:909-910`).
         model.set_qs()?;
-        model.set_xqs();
+        model.set_xqs()?;
         model.set_m_and_dm();
         model.pack_xh();
         model.set_m_grav_and_grav()?;

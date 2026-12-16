@@ -87,6 +87,16 @@ impl StarLogsWriter {
         self.history_interval_override
     }
 
+    /// Whether this stage starts fresh rather than continuing from an outer
+    /// `restart_photo` restart (`.not. restart`,
+    /// `star/job/run_star_support.f90:482`). A non-restart `load_saved_photo`
+    /// keeps `aux.restart_photo` for log bookkeeping with
+    /// `loaded_from_saved_photo = true`.
+    #[must_use]
+    const fn is_starting_model(model: &StarModel) -> bool {
+        model.aux.restart_photo.is_none() || model.aux.loaded_from_saved_photo
+    }
+
     /// Initializes a [`StarLogsWriter`] for `model` rooted at `output_root`
     /// (writing to `<output_root>/<log_directory>/`), resolving column list
     /// files from `case_dir`.
@@ -155,8 +165,8 @@ impl StarLogsWriter {
         // 205-268`).
         let write_profs = write_profiles_override
             .unwrap_or(model.controls.output.write_profiles_flag);
-        // Not on a restart (`.not. restart`, `run_star_support.f90:482`).
-        let starting = model.aux.restart_photo.is_none();
+        // Not on an outer restart (`.not. restart`, `run_star_support.f90:482`).
+        let starting = Self::is_starting_model(model);
         if model.job.profile_starting_model && write_profs && starting {
             crate::hydro::vars::set_vars(model)?;
         }
@@ -249,8 +259,8 @@ impl StarLogsWriter {
             write_profiles_override,
             photo_filenames: Default::default(),
         };
-        if model.job.profile_starting_model && model.aux.restart_photo.is_none()
-        {
+        let starting = Self::is_starting_model(model);
+        if model.job.profile_starting_model && starting {
             // `write(*, '(a, i12)') 'save profile for model number ',
             // s% model_number` (`star/job/run_star_support.f90:484`), before
             // `save_profile`, which writes nothing without
@@ -260,10 +270,7 @@ impl StarLogsWriter {
                 model.model_number
             );
         }
-        if model.job.profile_starting_model
-            && write_profs
-            && model.aux.restart_photo.is_none()
-        {
+        if model.job.profile_starting_model && write_profs && starting {
             // `save_profile` at the start of the run goes through
             // `do_save_profiles`, which zeroes `v`, `u` and `omega` when
             // their flags are off (`star/job/run_star_support.f90:482-487`,

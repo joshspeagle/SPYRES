@@ -2184,6 +2184,25 @@ runnable_in_batch = true
 commands = ["make MESASDK_ROOT=\"${MESASDK_ROOT}\" run clean"]
 
 [[suites]]
+id = "rsp_photo_load"
+kind = "driver"
+description = "IEEE-754 hex and state-flag oracles for star/job/run_star_support.f90 load_saved_photo on rsp_BEP_x255."
+workdir = "benchmarks/fortran_mesa/rsp_photo_load"
+covered_subdirs = ["rsp_photo_load"]
+modules = ["star"]
+recipe = "benchmarks/fortran_mesa/recipes/rsp_photo_load.toml"
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+[suites.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+
+[[suites]]
 id = "rsp_relax_icap_tap"
 kind = "tap"
 description = "ICAP/ICAT Read Tap for `RELAX_ENV`"

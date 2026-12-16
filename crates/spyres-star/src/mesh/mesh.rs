@@ -155,15 +155,21 @@ impl StarModel {
     }
 
     /// Computes exterior mass fractions `xq` (`1 - q`) from `dq` (`set_xqs` in
-    /// `star/private/star_utils.f90:1557`).
-    pub fn set_xqs(&mut self) {
-        if self.nz == 0 {
-            return;
-        }
-        self.xq[0] = 0.0;
-        for k in 1..self.nz {
-            self.xq[k] = self.xq[k - 1] + self.dq[k - 1];
-        }
+    /// `star/private/star_utils.f90:755-776`).
+    ///
+    /// Delegates to [`crate::state::star_utils_mesh::set_xqs`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StarError::InvalidInput`] for `nz < 2`, `xq`/`dq` shorter
+    /// than `nz`, or a non-positive corrected `dq[nz - 1]` (`ierr = -1`,
+    /// `#169`).
+    pub fn set_xqs(&mut self) -> Result<(), StarError> {
+        crate::state::star_utils_mesh::set_xqs(
+            self.nz,
+            &mut self.xq,
+            &mut self.dq,
+        )
     }
 
     /// Updates `dm`, `m`, `dm_bar`, and `m_grav` from `dq`, `q`, `M_center`
@@ -332,7 +338,7 @@ impl StarModel {
     /// malformed.
     pub fn sync_mesh_and_pack(&mut self) -> Result<(), StarError> {
         self.set_qs()?;
-        self.set_xqs();
+        self.set_xqs()?;
         self.set_m_and_dm();
         self.pack_xh();
         self.try_unpack_xh()?;

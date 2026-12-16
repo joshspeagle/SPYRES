@@ -424,7 +424,7 @@ fn load_full_snapshot(
                 case.reals[&format!("in:xa_start_{k}_{j}")];
         }
     }
-    m.set_xqs();
+    m.set_xqs().expect("set_xqs");
 
     let mut x_scale = vec![1.0; nz * nvar];
     for k in 0..nz {

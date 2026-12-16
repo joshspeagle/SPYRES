@@ -1032,5 +1032,6 @@ fn star_model_fields_have_explicit_cut_disposition() {
         controls_namelist: _,
         rates_run: _,
         net_definition: _,
+        doing_first_model_after_restart: _,
     } = &model;
 }

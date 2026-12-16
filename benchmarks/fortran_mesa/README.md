@@ -343,15 +343,16 @@ deterministic IEEE-754 hex oracles:
     `omega_mix_oracles/` (`#158`): Mass-loss, `eps_mdot`, convective overshoot,
     element diffusion, and rotational mixing oracles.
 
-### 3. Stellar Structure (`star`, `binary`, `astero`) Oracles, Initial-State Overlays, & State Taps (`27` directories)
+### 3. Stellar Structure (`star`, `binary`, `astero`) Oracles, Initial-State Overlays, & State Taps (`28` directories)
 
-- `star`, `binary`, & `astero` drivers & format oracles (`18`):
+- `star`, `binary`, & `astero` drivers & format oracles (`19`):
   - `star_core_r2_oracles/`, `star_init_r2_oracles/` (`#1590`),
     `star_io_r2_oracles/`, `star_rsp_r2_oracles/` (`#1575`),
     `star_solver_r2_oracles/`, `star_step_r2_oracles/` (`#1574`),
-    `star_1177_oracles/` (`#1177`), `hydro_eqns_oracles/`,
-    `binary_r2_oracles/` (`#1570`), `astero_r2_oracles/` (`#1571`): Round-2 and
-    targeted drivers against `libstar.a`, `libbinary.a`, and `libastero.a`.
+    `star_1177_oracles/` (`#1177`), `rsp_photo_load/` (`#1784`),
+    `hydro_eqns_oracles/`, `binary_r2_oracles/` (`#1570`),
+    `astero_r2_oracles/` (`#1571`): Round-2 and targeted drivers against
+    `libstar.a`, `libbinary.a`, and `libastero.a`.
   - `binary_edd_oracle/` (`#1009`), `center_omega_oracle/` (`#1031`),
     `conv_time_scale_oracle/` (`#1030`), `astero_surface_ratios_oracle/`,
     `list_directed_real/` (`#1022`), `star_log_format_oracle/`,

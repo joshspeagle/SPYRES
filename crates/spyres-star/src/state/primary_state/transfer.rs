@@ -104,6 +104,7 @@ impl PrimaryStateBuffer {
             ],
             falses: [
                 doing_first_model_of_run,
+                doing_first_model_after_restart,
                 used_extra_iter_in_solver_for_accretion,
                 using_gold_tolerances,
                 solver_skip_global_corr_coeff_limit, doing_relax,

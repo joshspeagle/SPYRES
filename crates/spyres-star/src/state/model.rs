@@ -104,6 +104,13 @@ pub struct StarModel {
     pub init_model_number: isize,
     /// Whether the upcoming step is the first evolutionary step of a run (`doing_first_model_of_run`).
     pub doing_first_model_of_run: bool,
+    /// Whether the upcoming step is the first model after loading a restart
+    /// or saved photo (`doing_first_model_after_restart`,
+    /// `star_data/public/star_data_step_work.inc:922`,
+    /// `star/private/init.f90:901, 922`). Skipped in `FMPHOTO2` checkpoints
+    /// because `star/private/photo_out.f90` omits it.
+    #[serde(skip)]
+    pub doing_first_model_after_restart: bool,
     /// Stellar age in years (`star_age = time / secyer`).
     pub star_age: f64,
     /// Previous step stellar age in years (`star_age_old`).
@@ -610,6 +617,7 @@ impl StarModel {
             generations: 0,
             init_model_number: 0,
             doing_first_model_of_run: true,
+            doing_first_model_after_restart: false,
             star_age: 0.0,
             star_age_old: 0.0,
             time_sec: 0.0,

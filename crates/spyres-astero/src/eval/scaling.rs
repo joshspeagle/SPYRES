@@ -3,7 +3,7 @@
 //! gravity-mode period spacings $\Delta\Pi_1$, and acoustic glitch depths.
 //!
 //! Corresponds to `star/private/report.f90:286-363`,
-//! `star/private/star_utils.f90:920-1022`,
+//! `star/private/star_utils.f90:919-1021`,
 //! `star/private/profile_getval.f90:671-683`, and
 //! `astero/private/astero_support.f90:186-207, 624-643`.
 
@@ -162,28 +162,34 @@ pub fn eval_nu_ac(
 /// $$\Delta\Pi_1 = \frac{\sqrt{2}\,\pi^2}{\displaystyle\sum_{k=2,\,N_k^2 > 0}^{N_z}
 ///   \sqrt{N_k^2}\,\frac{r_{\mathrm{mid},k-1} - r_{\mathrm{mid},k}}{r_k}}$$
 ///
-/// Corresponds to `get_delta_Pg_traditional` in `star_utils.f90:920-958`.
+/// Corresponds to `get_delta_Pg_traditional` in `star/private/star_utils.f90:919-957`.
 #[must_use]
 pub fn eval_delta_pg_traditional(
     r: &[f64],
     r_mid: &[f64],
     brunt_n2: &[f64],
 ) -> f64 {
-    let nz = r.len();
+    let nz = r.len().min(r_mid.len()).min(brunt_n2.len());
     if nz < 2 {
         return 0.0;
     }
     let mut integral = 0.0_f64;
     for k in 1..nz {
-        if brunt_n2[k] > 0.0 {
-            let dr = (r_mid[k - 1] - r_mid[k]).max(0.0);
-            integral += brunt_n2[k].sqrt() * dr / r[k].max(1.0);
+        let n2 = brunt_n2[k];
+        let rk = r[k];
+        let dr = r_mid[k - 1] - r_mid[k];
+        if n2 > 0.0 {
+            integral += n2.sqrt() * dr / rk;
         }
     }
-    if integral <= 0.0 {
-        0.0
+    if integral == 0.0 {
+        return 0.0;
+    }
+    let dp = 2.0_f64.sqrt() * PI * PI / integral;
+    if dp.is_finite() {
+        dp
     } else {
-        2.0_f64.sqrt() * PI * PI / integral
+        0.0
     }
 }
 
@@ -191,7 +197,7 @@ pub fn eval_delta_pg_traditional(
 /// gravity-mode period spacing $\Delta\Pi_1$ (s) with inner WKB tunneling
 /// truncation ($I_{\mathrm{decay}} > 0.5$).
 ///
-/// Corresponds to `get_delta_Pg_bildsten2012` in `star_utils.f90:960-1022`.
+/// Corresponds to `get_delta_Pg_bildsten2012` in `star/private/star_utils.f90:959-1021`.
 #[must_use]
 pub fn eval_delta_pg_bildsten2012(
     r: &[f64],
@@ -200,42 +206,51 @@ pub fn eval_delta_pg_bildsten2012(
     csound_face: &[f64],
     mode_freq_uhz: f64,
 ) -> f64 {
-    let nz = r.len();
-    if nz < 2 || mode_freq_uhz <= 0.0 {
+    let nz = r
+        .len()
+        .min(r_mid.len())
+        .min(brunt_n2.len())
+        .min(csound_face.len());
+    if nz < 2 {
         return 0.0;
     }
-    let omega2 = spyres_math::pow2(2.0 * PI * mode_freq_uhz * 1.0e-6);
-    let mut entered_g_cavity = false;
-    let mut integral_g = 0.0_f64;
-    let mut integral_decay = 0.0_f64;
+    let omega2 = spyres_math::pow2(2.0 * PI * mode_freq_uhz / 1.0e6);
+    let l2 = 2.0_f64;
+    let mut integral = 0.0_f64;
+    let mut i_integral = 0.0_f64;
 
     for k in 1..nz {
-        let rk = r[k].max(1.0);
+        let n2 = brunt_n2[k];
+        let rk = r[k];
+        let r2 = rk * rk;
         let cs2 = csound_face[k] * csound_face[k];
-        let sl2 = 2.0 * cs2 / (rk * rk);
-        if !entered_g_cavity && omega2 >= sl2 {
+        let sl2 = l2 * cs2 / r2;
+        let dr = r_mid[k - 1] - r_mid[k];
+        if omega2 >= sl2 {
             continue;
         }
-        let dr = (r_mid[k - 1] - r_mid[k]).max(0.0);
-        let n2 = brunt_n2[k];
-        if n2 > omega2 && omega2 < sl2 {
-            entered_g_cavity = true;
-            integral_g += n2.sqrt() * dr / rk;
-        } else if entered_g_cavity {
-            let kr2 = (1.0 - n2 / omega2) * (1.0 - sl2 / omega2) * omega2
-                / cs2.max(1.0);
-            if kr2 < 0.0 {
-                integral_decay += (-kr2).sqrt() * dr;
-                if integral_decay > 0.5 {
-                    break;
-                }
+        if n2 > omega2 {
+            integral += n2.sqrt() * dr / rk;
+        } else {
+            if integral == 0.0 {
+                continue;
+            }
+            let kr2 =
+                (1.0 - n2 / omega2) * (1.0 - sl2 / omega2) * omega2 / cs2;
+            i_integral += (-kr2).sqrt() * dr;
+            if i_integral > 0.5 {
+                break;
             }
         }
     }
-    if integral_g <= 0.0 {
-        0.0
+    if integral == 0.0 {
+        return 0.0;
+    }
+    let dp = 2.0_f64.sqrt() * PI * PI / integral;
+    if dp.is_finite() {
+        dp
     } else {
-        2.0_f64.sqrt() * PI * PI / integral_g
+        0.0
     }
 }
 
