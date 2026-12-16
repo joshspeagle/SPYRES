@@ -934,6 +934,47 @@ fn test_set_vars_if_needed_set_final_vars_unpack_xh_and_set_grads_parity() {
 }
 
 #[test]
+fn face_dv_and_energy_reads_cached_for_partials_after_eos_d_dlnd_updates() {
+    let mut m = crate::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load ZAMS");
+    super::set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
+    let kf = (m.nz / 2).max(1);
+    let alfa = 0.6;
+    let beta_w = 0.4;
+    let rho_f = crate::state::star_ad::StarAdOrder1::constant(m.rho[kf]);
+    let want_00_dd = m.aux.de_drho_for_partials[kf] * m.rho[kf] * alfa;
+    let want_m1_dd = m.aux.de_drho_for_partials[kf - 1] * m.rho[kf - 1] * beta_w;
+    let want_00_dt = m.aux.cv_for_partials[kf] * m.t[kf] * alfa;
+    let want_m1_dt = m.aux.cv_for_partials[kf - 1] * m.t[kf - 1] * beta_w;
+
+    // Simulate trial `eval_eos` updating `eos_d_dlnd`/`eos_d_dlnt` in-place
+    // during `predictive_mix` while `for_partials` stays cached (#558).
+    m.eos_d_dlnd[kf][spyres_eos::I_LN_E] *= 1.37;
+    m.eos_d_dlnd[kf - 1][spyres_eos::I_LN_E] *= 0.73;
+    m.eos_d_dlnt[kf][spyres_eos::I_LN_E] *= 1.19;
+    m.eos_d_dlnt[kf - 1][spyres_eos::I_LN_E] *= 0.81;
+
+    let (_, e_f) = super::face_dv_and_energy(&m, kf, alfa, beta_w, rho_f);
+    assert_eq!(e_f.d1[I_LND_00].to_bits(), want_00_dd.to_bits());
+    assert_eq!(e_f.d1[I_LND_M1].to_bits(), want_m1_dd.to_bits());
+    assert_eq!(
+        e_f.d1[crate::state::star_ad::I_LNT_00].to_bits(),
+        want_00_dt.to_bits()
+    );
+    assert_eq!(
+        e_f.d1[crate::state::star_ad::I_LNT_M1].to_bits(),
+        want_m1_dt.to_bits()
+    );
+}
+
+#[test]
 fn test_m4_b3_vars_tdc_eq_scale_and_scale_height_nan_parity() {
     // 1. `wrap_peos_m1(model, 0)` returns zero instead of underflowing
     //    (`star/private/auto_diff_support.f90:550-560`).
