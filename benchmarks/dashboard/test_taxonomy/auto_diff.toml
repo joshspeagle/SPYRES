@@ -1175,3 +1175,9 @@ language = "rust"
 module = "auto_diff"
 kind = "invariant"
 
+[[tests]]
+path = "crates/spyres-autodiff/tests/autodiff/cov4b_order2_order3_kernels.rs"
+language = "rust"
+module = "auto_diff"
+kind = "invariant"
+
