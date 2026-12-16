@@ -415,23 +415,8 @@
   ],
   "open_pull_requests": [
     {
-      "number": 1874,
-      "title": "feat(star,schema,binary,astero): Fortran -std=f2008 array sections, star IO & namelist parity (S3)",
-      "draft": false
-    },
-    {
-      "number": 1876,
-      "title": "train(s3): Fortran -std=f2008 namelist sections, star IO & parity (#1874)",
-      "draft": false
-    },
-    {
-      "number": 1877,
-      "title": "refactor(star,astero,py): remove unused in-house pulse/modes BVP solver",
-      "draft": false
-    },
-    {
-      "number": 1878,
-      "title": "docs(design): add v0.2.0 settings and conflict contract specification (V2-S0)",
+      "number": 1894,
+      "title": "feat(star): unify RSP split stepping and relax through evolve pipeline (S4a-3 PR2)",
       "draft": false
     }
   ],
@@ -2661,14 +2646,6 @@
       "needs_confirmation": false
     },
     {
-      "number": 1541,
-      "title": "[Deferred bug] math: Quad arithmetic collapses NaN operands instead of libgcc _FP_CHOOSENAN payload selection",
-      "state": "open",
-      "kind": "upstream-bug",
-      "parity_pending": true,
-      "needs_confirmation": false
-    },
-    {
       "number": 1542,
       "title": "[Deferred bug] num: audit mod_newton::fmax NaN and signed-zero selection against gfortran maxsd (mod_newton.rs:243)",
       "state": "open",
@@ -2817,7 +2794,7 @@
       "title": "[Deferred bug] ADIPLS short-summary records write an unset 8th-byte word (word 7 of `ssummm` and `ssmmod`)",
       "state": "open",
       "kind": "upstream-bug",
-      "parity_pending": true,
+      "parity_pending": false,
       "needs_confirmation": false
     },
     {
@@ -3206,7 +3183,7 @@
     {
       "number": 361,
       "title": "[Parity] Rotation wiring around solve_omega_mix departs from upstream (set_rotation_info, binary torque, error paths, remap shortcuts)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3586,7 +3563,7 @@
     {
       "number": 558,
       "title": "[Parity] face energy lnd_{k-1} partial differs from MESA between solver iterations (5M_cepheid_blue_loop)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3613,7 +3590,7 @@
     {
       "number": 562,
       "title": "[Parity] Namelist array sections with fewer values than elements: gfortran assigns leading elements only",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "area: tooling",
@@ -3788,7 +3765,7 @@
     {
       "number": 630,
       "title": "[Parity] Star utils: save_eqn_residual slots, tau_center, set_scale_height, mesh side-effects, and _port_parsers char-literal bug vs star_utils.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -6172,7 +6149,7 @@
     {
       "number": 1460,
       "title": "[Parity] star: winds::set_mdot is a stand-in with invented bounds, default abundances and Z = 1 - X - Y",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -6393,7 +6370,7 @@
     {
       "number": 1781,
       "title": "[Parity] star/io: profile column psi_roche not ported (profile_getval.f90)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: binary",
         "area: star",
@@ -6403,7 +6380,7 @@
     {
       "number": 1782,
       "title": "[Parity] star/io: profile column max_abs_xa_corr returns not_ported despite norms.rs computation",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -6412,7 +6389,7 @@
     {
       "number": 1783,
       "title": "[Parity] star/io: profile column extra_diffusion_factor not ported (profile_getval.f90)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -6421,7 +6398,7 @@
     {
       "number": 1784,
       "title": "[Parity] star/init: non-restart RSP photo load refused in init_or_update_model (run_star_support.f90:1624)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -6448,7 +6425,7 @@
     {
       "number": 1787,
       "title": "[Parity] star/runner: multi_stars stage photo restart not supported in suite_driver",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "area: tooling",
@@ -6485,7 +6462,7 @@
     {
       "number": 1791,
       "title": "[Parity] adipls: standalone driver controls (irotkr 11/21, |itrsig|>=2, 2nd param set) and rdfrqr list-directed syntax",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: pulsation",
         "bug"
@@ -6514,7 +6491,7 @@
     {
       "number": 1796,
       "title": "[Parity] star/io: get1_hist_value with pgstar_flag reads pgstar stored history row (star/private/history.f90:3283-3291)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -6540,11 +6517,6 @@
     }
   ],
   "known_gaps_issues": [
-    {
-      "number": 140,
-      "title": "[Tracker] Road to v0.1.0: a verified, complete port of MESA release 26.4.1",
-      "state": "open"
-    },
     {
       "number": 286,
       "title": "[Audit C5/C10] Port OP monochromatic opacities (op_mono) and radiative levitation",
@@ -6576,24 +6548,9 @@
       "state": "open"
     },
     {
-      "number": 1781,
-      "title": "[Parity] star/io: profile column psi_roche not ported (profile_getval.f90)",
-      "state": "open"
-    },
-    {
-      "number": 1782,
-      "title": "[Parity] star/io: profile column max_abs_xa_corr returns not_ported despite norms.rs computation",
-      "state": "open"
-    },
-    {
-      "number": 1783,
-      "title": "[Parity] star/io: profile column extra_diffusion_factor not ported (profile_getval.f90)",
-      "state": "open"
-    },
-    {
       "number": 1784,
       "title": "[Parity] star/init: non-restart RSP photo load refused in init_or_update_model (run_star_support.f90:1624)",
-      "state": "open"
+      "state": "closed"
     },
     {
       "number": 1785,
@@ -6603,16 +6560,6 @@
     {
       "number": 1786,
       "title": "[Parity] star/evolve: star_evolve_step_part1 refuses rsp_flag (evolve.f90)",
-      "state": "open"
-    },
-    {
-      "number": 1787,
-      "title": "[Parity] star/runner: multi_stars stage photo restart not supported in suite_driver",
-      "state": "open"
-    },
-    {
-      "number": 1796,
-      "title": "[Parity] star/io: get1_hist_value with pgstar_flag reads pgstar stored history row (star/private/history.f90:3283-3291)",
       "state": "open"
     }
   ]
