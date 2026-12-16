@@ -23,6 +23,8 @@ pub mod math_vec_audit_py;
 pub mod num_hex_probe_py;
 /// Tier A (`spyres-schema`) bindings for `.defaults`, columns, and namelists.
 pub mod schema_parse_py;
+/// Level-2 exact-hex test-suite probe for `star`.
+pub mod star_hex_probe_py;
 /// Tier A (`spyres-testing`) bindings for Fortran float and golden parsers.
 pub mod testing_parse_py;
 /// PyO3 bindings for `spyres trace` (`star`, `binary`, `astero`) and MESA log
@@ -43,6 +45,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     math_hex_probe_py::register(m)?;
     math_vec_audit_py::register(m)?;
     num_hex_probe_py::register(m)?;
+    star_hex_probe_py::register(m)?;
     trace_py::register(m)?;
     #[cfg(feature = "bench")]
     bench_batch_py::register(m)?;
