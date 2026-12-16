@@ -11,6 +11,7 @@ import jax
 import jax.numpy as jnp
 import jax.test_util as jtu
 import numpy as np
+import pytest
 
 import spyres
 from spyres import constants as const
@@ -134,18 +135,32 @@ def test_implicit_diffusion_and_omega_mix_conservation() -> None:
     )
     np.testing.assert_allclose(np.sum(zams.xa, axis=1), 1.0, atol=1.0e-14)
 
-    # Rotational angular momentum diffusion (`run_omega_mix`)
+    # Rotational AM diffusion (`do_solve_omega_mix` via `run_omega_mix`)
     omega_init = np.linspace(1.0e-5, 5.0e-5, zams.nz)
     nu_omega = np.full(zams.nz, 1.0e12)
-    i_rot = (2.0 / 3.0) * (zams.r**2)
-    j_tot_before = float(np.sum(zams.dm_bar * i_rot * omega_init))
 
-    zams.run_omega_mix(
-        dt=1.0e7, omega=omega_init, nu_omega=nu_omega, n_substeps=4
+    zams.rotation_flag = True
+    zams.run_omega_mix(dt=1.0e7, omega=omega_init, nu_omega=nu_omega)
+    # `do_solve_omega_mix` uses upstream Roche `i_rot` (`set1_i_rot`, constant
+    # over this fixed-structure solve so `i_rot = j_rot / omega`).
+    i_rot_upstream = zams.j_rot / zams.omega
+    np.testing.assert_allclose(
+        i_rot_upstream, (2.0 / 3.0) * (zams.r**2), rtol=1.0e-2
     )
+    j_tot_before = float(np.sum(zams.dm_bar * i_rot_upstream * omega_init))
     j_tot_after = float(np.sum(zams.dm_bar * zams.j_rot))
     np.testing.assert_allclose(j_tot_after, j_tot_before, rtol=1.0e-12)
     assert float(np.ptp(zams.omega)) < float(np.ptp(omega_init))
+
+
+def test_run_omega_mix_without_rotation_flag_raises_value_error() -> None:
+    """Reject `run_omega_mix` when `rotation_flag` is disabled."""
+    zams = star.StarModel.from_zams(initial_mass=4.0, initial_z=0.02)
+    assert zams.rotation_flag is False
+    omega_init = np.linspace(1.0e-5, 5.0e-5, zams.nz)
+    nu_omega = np.full(zams.nz, 1.0e12)
+    with pytest.raises(ValueError, match="rotation_flag"):
+        zams.run_omega_mix(dt=1.0e7, omega=omega_init, nu_omega=nu_omega)
 
 
 def test_stellar_winds_rust_jax_consistency_and_mass_adjustment() -> None:

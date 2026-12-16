@@ -1058,7 +1058,7 @@ pub enum StartOfStepCall {
 /// upstream order.
 ///
 /// Without RSP: `set_vars_if_needed` (`:1768-1769`), here
-/// [`set_vars_for_new_step`] or [`set_vars_for_new_try`] for the
+/// `set_vars_for_new_step` or `set_vars_for_new_try` for the
 /// `have_new_generation` of each call; `edv = 0` (`:1771`);
 /// `set_luminosity_by_category` (`:1772`); `total_angular_momentum`
 /// (`:1773`), stored for `new_generation` to copy into
@@ -1068,9 +1068,9 @@ pub enum StartOfStepCall {
 /// parts of `do_report` run here are the ones that change model state: with
 /// rotation on, `set_surf_avg_rotation_info` (`report.f90:211`) runs
 /// `set_rotation_info(s, .true.)` (`hydro_rotation.f90:617`), refreshing
-/// `i_rot`, `omega`, `fp_rot` and `ft_rot` ([`do_report_rotation_info`],
+/// `i_rot`, `omega`, `fp_rot` and `ft_rot` (`do_report_rotation_info`,
 /// issue #782); then `star_age` is derived from `time`
-/// (`report.f90:215-223`, [`do_report_age`]); and `set_phot_info` sets
+/// (`report.f90:215-223`, `do_report_age`); and `set_phot_info` sets
 /// `s% Teff` (`report.f90:327`, [`crate::io::report::set_phot_info`]).
 /// `do_report` does not set the `power_*` values
 /// that `new_generation` copies (`evolve_support.f90:94-98`): those come

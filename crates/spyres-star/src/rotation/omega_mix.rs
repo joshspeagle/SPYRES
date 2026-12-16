@@ -4,7 +4,6 @@
 //! ([`spyres_math::Quad`]).
 
 use spyres_autodiff::f_max_mesa;
-use spyres_const::TWO_THIRDS;
 use spyres_math::Quad;
 
 use crate::controls::StarError;
@@ -154,65 +153,7 @@ fn do_solve_omega_mix_with_extras_timed_body(
     }
 
     let recalc = model.controls.mix_wind.recalc_mixing_info_each_substep;
-    run_solve_omega_mix_quad(
-        model,
-        dt_total,
-        extras,
-        DEFAULT_MIN_STEPS,
-        recalc,
-        false,
-    )
-}
-
-/// Standalone rotational angular momentum diffusion driver with caller-supplied
-/// viscosity profile `nu_omega` ($\mathrm{cm^2\,s^{-1}}$) and minimum substep
-/// count `n_substeps`.
-///
-/// Delegates directly to the same [`Quad`] tridiagonal Newton solver core as
-/// [`do_solve_omega_mix_with_extras`]. When `model.aux.i_rot` is uninitialized
-/// (`<= 0.0`), fills spherical shells $i_{\mathrm{rot},k} = \tfrac{2}{3} r_k^2$
-/// and initializes $j_{\mathrm{rot},k} = i_{\mathrm{rot},k} \Omega_k$ before
-/// integrating.
-pub fn solve_omega_mix(
-    model: &mut StarModel,
-    dt: f64,
-    nu_omega: &[f64],
-    n_substeps: usize,
-) {
-    let nz = model.nz;
-    if nz < 2 || dt <= 0.0 || nu_omega.len() != nz {
-        return;
-    }
-
-    if model.aux.i_rot.len() != nz {
-        model.aux.i_rot.resize(nz, 0.0);
-    }
-    if model.j_rot.len() != nz {
-        model.j_rot.resize(nz, 0.0);
-    }
-    for k in 0..nz {
-        if model.aux.i_rot[k] <= 0.0 {
-            model.aux.i_rot[k] = TWO_THIRDS * model.r[k] * model.r[k];
-        }
-        model.j_rot[k] = model.aux.i_rot[k] * model.omega[k];
-    }
-
-    model.aux.am_nu_omega.resize(nz, 0.0);
-    model.aux.am_nu_omega[..nz].copy_from_slice(nu_omega);
-    model.aux.am_nu_j.resize(nz, 0.0);
-    model.aux.am_nu_j[..nz].fill(0.0);
-    prepare_torque_arrays(model, nz);
-
-    let min_steps = n_substeps.clamp(1, MAX_STEPS);
-    let mut extras = DefaultStarExtras;
-    let _ = run_solve_omega_mix_quad(
-        model,
-        dt,
-        &mut extras,
-        min_steps,
-        false,
-        true,
-    );
+    run_solve_omega_mix_quad(model, dt_total, extras, DEFAULT_MIN_STEPS, recalc)
 }
 
 fn prepare_torque_arrays(model: &mut StarModel, nz: usize) {
@@ -232,16 +173,6 @@ fn prepare_torque_arrays(model: &mut StarModel, nz: usize) {
     model.aux.d_extra_omegadot_domega_m1[..nz].fill(0.0);
     model.aux.d_extra_omegadot_domega_00[..nz].fill(0.0);
     model.aux.d_extra_omegadot_domega_p1[..nz].fill(0.0);
-}
-
-fn eval_j_tot(model: &StarModel, standalone_mode: bool) -> f64 {
-    if standalone_mode {
-        (0..model.nz)
-            .map(|k| model.dm_bar[k] * model.j_rot[k])
-            .sum()
-    } else {
-        crate::hydro::rotation::total_angular_momentum(model)
-    }
 }
 
 /// The `omega` checks before and after the solve
@@ -271,10 +202,10 @@ fn run_solve_omega_mix_quad(
     extras: &mut dyn StarExtras,
     min_steps: usize,
     recalc_mixing_info_each_substep: bool,
-    standalone_mode: bool,
 ) -> Result<OmegaMixOutcome, StarError> {
     let nz = model.nz;
-    let j_tot0 = Quad::from_f64(eval_j_tot(model, standalone_mode));
+    let j_tot0 =
+        Quad::from_f64(crate::hydro::rotation::total_angular_momentum(model));
     validate_omega_profile(model, "start solve omega")?;
 
     let mut am_sig_omega_prev = vec![0.0_f64; nz];
@@ -366,31 +297,26 @@ fn run_solve_omega_mix_quad(
             }
             total_num_iters += 1;
 
-            if !standalone_mode {
-                if model.controls.use_other_torque_implicit {
-                    if let Err(e) = extras.other_torque_implicit(model) {
-                        outcome = OmegaMixOutcome::Retry(format!(
-                            "other_torque_implicit returned error: {e}"
-                        ));
-                        break 'step_loop;
-                    }
+            if model.controls.use_other_torque_implicit {
+                if let Err(e) = extras.other_torque_implicit(model) {
+                    outcome = OmegaMixOutcome::Retry(format!(
+                        "other_torque_implicit returned error: {e}"
+                    ));
+                    break 'step_loop;
                 }
-                if let Some(hook) =
-                    model.aux.binary_other_torque_implicit.clone()
-                {
-                    if let Err(e) = hook.apply(model) {
-                        outcome = OmegaMixOutcome::Retry(format!(
-                            "binary_other_torque_implicit returned error: {e}"
-                        ));
-                        break 'step_loop;
-                    }
+            }
+            if let Some(hook) = model.aux.binary_other_torque_implicit.clone() {
+                if let Err(e) = hook.apply(model) {
+                    outcome = OmegaMixOutcome::Retry(format!(
+                        "binary_other_torque_implicit returned error: {e}"
+                    ));
+                    break 'step_loop;
                 }
             }
 
             // `if (s% use_other_torque_implicit)` only
             // (`star/private/solve_omega_mix.f90:645`).
-            let use_implicit_derivs =
-                !standalone_mode && model.controls.use_other_torque_implicit;
+            let use_implicit_derivs = model.controls.use_other_torque_implicit;
 
             create_matrix_and_rhs(
                 model,
@@ -469,12 +395,13 @@ fn run_solve_omega_mix_quad(
         // `star/private/solve_omega_mix.f90:294-295`: the conservation check
         // is skipped for `other_torque`, `other_torque_implicit` and
         // `binary_other_torque`, not for `binary_other_torque_implicit`.
-        let has_external_torque = !standalone_mode
-            && (model.controls.use_other_torque
-                || model.controls.use_other_torque_implicit
-                || model.aux.binary_other_torque.is_some());
+        let has_external_torque = model.controls.use_other_torque
+            || model.controls.use_other_torque_implicit
+            || model.aux.binary_other_torque.is_some();
         if !has_external_torque {
-            let j_tot1 = Quad::from_f64(eval_j_tot(model, standalone_mode));
+            let j_tot1 = Quad::from_f64(
+                crate::hydro::rotation::total_angular_momentum(model),
+            );
             let err_j = (j_tot0 - j_tot1).abs();
             let abs_j0 = j_tot0.abs();
             let retry_tol = Quad::from_f64(

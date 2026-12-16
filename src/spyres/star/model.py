@@ -285,14 +285,12 @@ class StarModel(_arrays.StarModelArrays):
         dt: float,
         omega: _ArrF64,
         nu_omega: _ArrF64,
-        n_substeps: int = 4,
     ) -> None:
-        """Solve substepped rotational angular momentum diffusion."""
+        """Solve rotational angular momentum diffusion."""
         self._rust_model.run_omega_mix(
             float(dt),
             np.ascontiguousarray(omega, dtype=np.float64),
             np.ascontiguousarray(nu_omega, dtype=np.float64),
-            int(n_substeps),
         )
 
     def step_struct_burn_mix(
@@ -490,7 +488,8 @@ class StarModel(_arrays.StarModelArrays):
         """Evaluate differentiable wind mass-loss rates via JAX."""
         x_s = float(self.xh_mass[0])
         y_s = float(self.yhe_mass[0])
-        z_s = float(max(0.0, 1.0 - x_s - y_s))
+        zbase = float(self._rust_model.zbase)
+        z_s = zbase if zbase >= 0.0 else float(max(0.0, 1.0 - x_s - y_s))
         return dict(
             jax_winds_mix.eval_winds_jax(
                 float(self.lum[0]),

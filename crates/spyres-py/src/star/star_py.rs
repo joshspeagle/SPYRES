@@ -191,6 +191,18 @@ macro_rules! impl_py_star_model {
                 self.inner.aux.okay_to_set_mlt_vc = okay;
             }
 
+            /// Whether stellar rotation (`s% rotation_flag`) is enabled.
+            #[getter]
+            pub const fn rotation_flag(&self) -> bool {
+                self.inner.controls.rotation_flag
+            }
+
+            /// Sets `s% rotation_flag` on the model's star controls.
+            #[setter]
+            pub fn set_rotation_flag(&mut self, enabled: bool) {
+                self.inner.controls.rotation_flag = enabled;
+            }
+
             /// Sets `mesh_delta_coeff` and `varcontrol_target` on `controls`.
             #[pyo3(signature = (
                 mesh_delta_coeff=1.0, varcontrol_target=1.0e-3
@@ -354,16 +366,14 @@ macro_rules! impl_py_star_model {
                 solve_composition_diffusion(&mut self.inner, dt);
             }
 
-            /// Substepped tridiagonal rotational angular momentum diffusion.
-            #[pyo3(signature = (dt, omega, nu_omega, n_substeps=4))]
+            /// Tridiagonal rotational angular momentum diffusion (`do_solve_omega_mix`).
             pub fn run_omega_mix(
                 &mut self,
                 dt: f64,
                 omega: PyReadonlyArray1<'_, f64>,
                 nu_omega: PyReadonlyArray1<'_, f64>,
-                n_substeps: usize,
             ) -> PyResult<()> {
-                self.do_run_omega_mix(dt, omega, nu_omega, n_substeps)
+                self.do_run_omega_mix(dt, omega, nu_omega)
             }
 
             /// Executes `do_struct_burn_mix` (coupled or operator-split).
@@ -399,6 +409,17 @@ macro_rules! impl_py_star_model {
                 dt: f64,
             ) -> PyResult<f64> {
                 self.do_apply_wind(scheme, eta, dt)
+            }
+
+            /// Applies an explicit mass change `delta_m` (`g`) via `do_adjust_mass`.
+            #[pyo3(signature = (delta_m, q_k_a=0.99, q_k_b=0.95))]
+            pub fn adjust_mass(
+                &mut self,
+                delta_m: f64,
+                q_k_a: f64,
+                q_k_b: f64,
+            ) -> PyResult<()> {
+                self.do_adjust_mass_py(delta_m, q_k_a, q_k_b)
             }
 
             /// Executes adaptive remeshing (`do_adjust_mesh`).

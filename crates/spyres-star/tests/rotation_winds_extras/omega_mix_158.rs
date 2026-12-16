@@ -19,7 +19,7 @@ use spyres_star::{
     do_adjust_mesh, do_solve_omega_mix, do_solve_omega_mix_with_extras,
     eval_i_rot, eval_photosphere_info, get_rotation_sigmas,
     init_or_update_model_from_bundle, load_zams_model, remesh_split_merge,
-    set_hydro_vars, set_rotation_info, solve_omega_mix, star_evolve_step,
+    set_hydro_vars, set_rotation_info, star_evolve_step,
     star_evolve_step_with_extras, total_angular_momentum,
     use_xh_to_update_i_rot_and_j_rot, w_div_w_roche_jrot,
     BinaryOtherTorqueHandle, BinaryOtherTorqueHook, DefaultStarExtras,
@@ -151,40 +151,39 @@ fn test_quad_solve_omega_mix_conserves_j_at_1e13_stiffness_without_rescaling() {
         "Quad solve_omega_mix at 1e13 stiffness (num_iters=1) must conserve J_tot to <1e-14: rel={rel_s:.3e}"
     );
 
-    // Standalone `solve_omega_mix` wrapper on a non-rotating ZAMS model
-    // (`rotation_flag = false`, `i_rot` initially 0, matching `run_omega_mix`).
-    let mut non_rot = load_zams_model(
+    // Upstream `do_solve_omega_mix` path after `use_xh_to_update_i_rot_and_j_rot`
+    // and `set_rotation_info`.
+    let mut rot_m = load_zams_model(
         StarControls {
             initial_mass: 4.0,
+            rotation_flag: true,
             zbase: 0.02,
             ..StarControls::default()
         },
         StarJobControls::default(),
     )
-    .expect("4 Msun non-rot ZAMS");
-    let nz_nr = non_rot.nz;
-    for (k, om) in non_rot.omega.iter_mut().enumerate().take(nz_nr) {
+    .expect("4 Msun rot ZAMS");
+    let nz_nr = rot_m.nz;
+    for (k, om) in rot_m.omega.iter_mut().enumerate().take(nz_nr) {
         let frac = frac_u(k, nz_nr);
         *om = 1.0e-5 + 4.0e-5 * frac;
     }
-    let j_nr0: f64 = (0..nz_nr)
-        .map(|k| {
-            non_rot.dm_bar[k]
-                * TWO_THIRDS
-                * non_rot.r[k]
-                * non_rot.r[k]
-                * non_rot.omega[k]
-        })
-        .sum();
-    let nu = vec![1.0e12; nz_nr];
-    solve_omega_mix(&mut non_rot, 1.0e7, &nu, 4);
-    let j_nr1: f64 = (0..nz_nr)
-        .map(|k| non_rot.dm_bar[k] * non_rot.j_rot[k])
-        .sum();
+    use_xh_to_update_i_rot_and_j_rot(&mut rot_m);
+    set_rotation_info(&mut rot_m, false);
+    let j_nr0 = total_angular_momentum(&rot_m);
+    rot_m.aux.am_nu_omega.resize(nz_nr, 0.0);
+    rot_m.aux.am_nu_omega[..nz_nr].fill(1.0e12);
+    rot_m.aux.am_nu_j.resize(nz_nr, 0.0);
+    rot_m.aux.am_nu_j[..nz_nr].fill(0.0);
+    assert_eq!(
+        do_solve_omega_mix(&mut rot_m, 1.0e7).expect("do_solve_omega_mix"),
+        OmegaMixOutcome::KeepGoing,
+    );
+    let j_nr1: f64 = total_angular_momentum(&rot_m);
     let rel_nr = (j_nr1 - j_nr0).abs() / j_nr0.abs();
     assert!(
         rel_nr < 1.0e-12,
-        "standalone solve_omega_mix must conserve J_tot within 1e-12: rel={rel_nr:.3e}"
+        "do_solve_omega_mix must conserve J_tot within 1e-12: rel={rel_nr:.3e}"
     );
 }
 

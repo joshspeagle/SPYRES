@@ -8,8 +8,8 @@
 //! - `rotation_mix`: `mix_info.f90:1561-1956` branches (`d_omega_flag = false`,
 //!   `am_nu_rot_flag = true`, `set_uniform_am_nu_non_rot`,
 //!   `set_min_am_nu_non_rot`, `augment_d_mix_with_rotation`,
-//!   `sync_post_henyey_rotation`, and error validation).
-//! - `omega_mix`: `solve_omega_mix`, `do_solve_omega_mix_with_extras`
+//!   `update_rotation_mixing_info`, and error validation).
+//! - `omega_mix`: `do_solve_omega_mix`, `do_solve_omega_mix_with_extras`
 //!   zero-gradient surface BC, conservation across stiffness clamps, and
 //!   `BinaryOtherTorqueHook` implicit Newton convergence.
 
@@ -35,12 +35,12 @@ use spyres_star::inlist::runner::{DefaultStarExtras, StarExtras};
 use spyres_star::io::report::eval_surf_avg_rotation_info;
 use spyres_star::mix::mix_info::set_mixing_info;
 use spyres_star::rotation::omega_mix::{
-    do_solve_omega_mix_with_extras, solve_omega_mix, OmegaMixOutcome,
+    do_solve_omega_mix, do_solve_omega_mix_with_extras, OmegaMixOutcome,
 };
 use spyres_star::rotation::rotation::{
     augment_d_mix_with_rotation, conserve_shell_j_rot_and_distortion,
-    sync_post_henyey_rotation,
 };
+use spyres_star::update_rotation_mixing_info;
 use spyres_star::rotation::unwired::{
     compute_j_fluxes_and_extra_jdot, I_JROT_00, I_JROT_P1,
 };
@@ -521,8 +521,8 @@ fn test_rotation_mix_am_nu_rot_convective_zeroing_and_sync_post_henyey() {
     }
     assert!(found_zeroed_conv);
 
-    // `sync_post_henyey_rotation` populates viscosities if empty, respects
-    // `premix_omega`, diffuses differential shear while conserving J, and
+    // `update_rotation_mixing_info` + `do_solve_omega_mix` populates viscosities,
+    // diffuses differential shear while conserving J, and `set_rotation_info`
     // updates distortion factors.
     for (k, w) in m.omega.iter_mut().enumerate().take(nz) {
         *w = if k < nz / 2 { 1.0e-5 } else { 4.0e-5 };
@@ -533,8 +533,18 @@ fn test_rotation_mix_am_nu_rot_convective_zeroing_and_sync_post_henyey() {
     m.aux.am_nu_omega.fill(0.0);
     m.aux.am_nu_j.fill(0.0);
     m.controls.mix_wind.premix_omega = true;
-    sync_post_henyey_rotation(&mut m, 1.0e4 * SECYER)
-        .expect("sync_post_henyey_rotation");
+    m.aux.mixing.d_mix_non_rotation.resize(nz, 0.0);
+    m.aux
+        .mixing
+        .d_mix_non_rotation
+        .copy_from_slice(&m.d_mix[..nz]);
+    update_rotation_mixing_info(&mut m).expect("update_rotation_mixing_info");
+    assert_eq!(
+        do_solve_omega_mix(&mut m, 0.5 * 1.0e4 * SECYER)
+            .expect("do_solve_omega_mix"),
+        OmegaMixOutcome::KeepGoing,
+    );
+    set_rotation_info(&mut m, false);
     let j_after = total_angular_momentum(&m);
     assert!((j_after - j_before).abs() <= 1.0e-12 * j_before);
     assert!(m.aux.am_nu_omega.iter().any(|&v| v > 0.0));
@@ -546,7 +556,7 @@ fn test_omega_mix_standalone_conservation_and_binary_implicit_spin_orbit() {
     let mut m = load_1m_zams_rotating(2.0e-5);
     let nz = m.nz;
 
-    // Differential rotation in standalone `solve_omega_mix`: zero-gradient
+    // Differential rotation in `do_solve_omega_mix`: zero-gradient
     // surface BC and exact J conservation.
     for k in 0..nz {
         m.omega[k] = 1.0e-5 + 3.0e-5 * (1.0 - m.q[k]);
@@ -554,8 +564,14 @@ fn test_omega_mix_standalone_conservation_and_binary_implicit_spin_orbit() {
     use_xh_to_update_i_rot_and_j_rot(&mut m);
     set_rotation_info(&mut m, false);
     let j0 = total_angular_momentum(&m);
-    let nu = vec![1.0e14_f64; nz];
-    solve_omega_mix(&mut m, 1.0e11, &nu, 4);
+    m.aux.am_nu_omega.resize(nz, 0.0);
+    m.aux.am_nu_omega[..nz].fill(1.0e14_f64);
+    m.aux.am_nu_j.resize(nz, 0.0);
+    m.aux.am_nu_j[..nz].fill(0.0);
+    assert_eq!(
+        do_solve_omega_mix(&mut m, 1.0e11).expect("do_solve_omega_mix"),
+        OmegaMixOutcome::KeepGoing,
+    );
     let j1 = total_angular_momentum(&m);
     assert!((j1 - j0).abs() <= 1.0e-12 * j0);
     assert_eq!(m.omega[0], m.omega[1]);

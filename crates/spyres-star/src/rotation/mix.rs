@@ -8,7 +8,6 @@ use spyres_autodiff::f_max_mesa;
 use spyres_const::MixingType;
 
 use crate::controls::StarError;
-use crate::rotation::rotation::conserve_shell_j_rot_and_distortion;
 use crate::state::model::StarModel;
 
 /// `update_rotation_mixing_info` (`star/private/mix_info.f90:1561-1757`):
@@ -364,62 +363,5 @@ pub(crate) fn augment_d_mix_with_rotation(
             model.mixing_type[k] = MixingType::RotationMixing;
         }
     }
-    Ok(())
-}
-
-/// Restores shell `j_rot` and the distortion factors and, for `dt > 0`,
-/// runs `solve_omega_mix` over `dt` (half of it with `premix_omega`).
-///
-/// # Errors
-/// Propagates [`update_rotation_mixing_info`] and `do_solve_omega_mix`
-/// errors, and returns [`StarError::ConvergenceFailure`] when
-/// `do_solve_omega_mix` asks for a retry or termination
-/// (`star/private/solve_omega_mix.f90:136, 153`), since no caller of this
-/// helper can redo the step.
-pub(crate) fn sync_post_henyey_rotation(
-    model: &mut StarModel,
-    dt: f64,
-) -> Result<(), StarError> {
-    let nz = model.nz;
-    if !model.controls.rotation_flag || nz == 0 || model.j_rot.len() != nz {
-        return Ok(());
-    }
-    conserve_shell_j_rot_and_distortion(model);
-    if dt <= 0.0 || nz < 2 {
-        return Ok(());
-    }
-    let mw = &model.controls.mix_wind;
-    let d_mix_changed = model.aux.mixing.d_mix_non_rotation.len() != nz
-        || (mw.am_d_mix_factor <= 0.0
-            && mw.d_visc_factor <= 0.0
-            && model.d_mix[..nz] != model.aux.mixing.d_mix_non_rotation[..nz]);
-    let nu_unpopulated = model.aux.am_nu_omega.len() != nz
-        || (model.aux.am_nu_omega.iter().all(|&v| v == 0.0)
-            && model.aux.am_nu_j.iter().all(|&v| v == 0.0)
-            && model.d_mix.iter().any(|&v| v > 0.0));
-    if d_mix_changed || nu_unpopulated {
-        model.aux.mixing.d_mix_non_rotation.resize(nz, 0.0);
-        model
-            .aux
-            .mixing
-            .d_mix_non_rotation
-            .copy_from_slice(&model.d_mix[..nz]);
-        update_rotation_mixing_info(model)?;
-    }
-    let dt_tr = if model.controls.mix_wind.premix_omega {
-        0.5 * dt
-    } else {
-        dt
-    };
-    match crate::rotation::omega_mix::do_solve_omega_mix(model, dt_tr)? {
-        crate::rotation::omega_mix::OmegaMixOutcome::KeepGoing => {}
-        crate::rotation::omega_mix::OmegaMixOutcome::Retry(msg)
-        | crate::rotation::omega_mix::OmegaMixOutcome::Terminate(msg) => {
-            return Err(StarError::ConvergenceFailure(format!(
-                "sync_post_henyey_rotation: solve_omega_mix failed: {msg}"
-            )));
-        }
-    }
-    crate::hydro::rotation::set_rotation_info(model, false);
     Ok(())
 }

@@ -510,8 +510,14 @@ fn test_select_mdot_action_solver_failure_retries_without_force_accept_139() {
     spyres_star::set_rotation_info(&mut m, false);
     set_hydro_vars(&mut m, false, false).expect("hydro");
     spyres_star::io::report::set_phot_info(&mut m);
-    spyres_star::sync_post_henyey_rotation(&mut m, 1.0)
-        .expect("sync_post_henyey_rotation");
+    spyres_star::update_rotation_mixing_info(&mut m)
+        .expect("update_rotation_mixing_info");
+    assert_eq!(
+        spyres_star::do_solve_omega_mix(&mut m, 1.0)
+            .expect("do_solve_omega_mix"),
+        spyres_star::OmegaMixOutcome::KeepGoing,
+    );
+    spyres_star::set_rotation_info(&mut m, false);
     m.save_start_values().expect("start");
     m.save_old_values();
 
