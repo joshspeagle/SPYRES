@@ -231,10 +231,11 @@ def badge_specs(data: dict[str, Any], head: dict[str, Any]) -> list[BadgeSpec]:
     hh = head["hh_tot"]
     cov = data["coverage"]
     rs_pct = float(cov["rust"]["overall"]["percent"])
+    rs_cases = cov.get("rust_with_cases")
     py_pct = float(cov["python"]["overall"]["percent"])
     case_color = "1a7f37" if hh["passing"] == hh["total"] else "d4a72c"
     undeclared_color = "1a7f37" if hh["undeclared_failures"] == 0 else "cf222e"
-    return [
+    specs = [
         BadgeSpec(
             "routines-ported",
             "routines ported",
@@ -270,21 +271,37 @@ def badge_specs(data: dict[str, Any], head: dict[str, Any]) -> list[BadgeSpec]:
             "0969da",
             _DOCS_PAGE,
         ),
-        BadgeSpec(
-            "python-coverage",
-            "Python coverage",
-            f"{py_pct:.1f}%",
-            "0969da",
-            _DOCS_PAGE,
-        ),
-        BadgeSpec(
-            "packages-closed",
-            "packages closed",
-            f"{head['closed_140']} / {head['total_140']}",
-            "8250df",
-            f"{REPO_URL}/issues/140",
-        ),
     ]
+    if isinstance(rs_cases, dict):
+        rs_cases_pct = float(rs_cases["overall"]["percent"])
+        specs.append(
+            BadgeSpec(
+                "rust-coverage-cases",
+                "Rust coverage (+ cases)",
+                f"{rs_cases_pct:.1f}%",
+                "0969da",
+                _DOCS_PAGE,
+            )
+        )
+    specs.extend(
+        [
+            BadgeSpec(
+                "python-coverage",
+                "Python coverage",
+                f"{py_pct:.1f}%",
+                "0969da",
+                _DOCS_PAGE,
+            ),
+            BadgeSpec(
+                "packages-closed",
+                "packages closed",
+                f"{head['closed_140']} / {head['total_140']}",
+                "8250df",
+                f"{REPO_URL}/issues/140",
+            ),
+        ]
+    )
+    return specs
 
 
 def badge_endpoints(
@@ -339,6 +356,12 @@ def render_overview(data: dict[str, Any], head: dict[str, Any]) -> list[str]:
     hh = head["hh_tot"]
     cov = data["coverage"]
     rs_pct = float(cov["rust"]["overall"]["percent"])
+    rs_cases = cov.get("rust_with_cases")
+    rs_cases_note = (
+        f", Rust (+ cases) {float(rs_cases['overall']['percent']):.1f}%"
+        if isinstance(rs_cases, dict)
+        else ""
+    )
     py_pct = float(cov["python"]["overall"]["percent"])
     n_applicable = int(scope["routines_total"]) - int(scope["routines_na"])
     n_prs = len(data["github"]["open_pull_requests"])
@@ -441,7 +464,8 @@ def render_overview(data: dict[str, Any], head: dict[str, Any]) -> list[str]:
             f"- Open pull requests: {n_prs}.",
             f"- Deferred upstream issues ([#169]({REPO_URL}/issues/169)): "
             f"{head['deferred_169_count']} open.",
-            f"- Test line coverage: Rust {rs_pct:.1f}%, Python {py_pct:.1f}%.",
+            f"- Test line coverage: Rust {rs_pct:.1f}%{rs_cases_note}, "
+            f"Python {py_pct:.1f}%.",
         ]
     )
     return lines

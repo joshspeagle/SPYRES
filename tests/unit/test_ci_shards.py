@@ -356,7 +356,174 @@ def test_dashboard_workflow_shards_and_main_branch_guards() -> None:
     assert "coverage-python-shard:" in wf
     assert "shard: [1, 2, 3, 4]" in wf
     assert "--lcov-out" in wf
+    assert "--repo-root" in wf
+    assert "--exclude-crate spyres-py" in wf
+    assert "case_coverage_mode:" in wf
+    assert "coverage-case-plan:" in wf
+    assert "coverage-case-build:" in wf
+    assert "coverage-case-shard:" in wf
+    assert "coverage-rust-with-cases:" in wf
     assert wf.count("refs/heads/main") >= 4
+
+
+def test_merge_lcov_strips_cfg_test_ranges_and_normalizes_repo_root(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Strip inline ``#[cfg(test)]`` items while retaining production lines."""
+    import json
+
+    path = REPO_ROOT / "scripts" / "dashboard" / "merge_lcov.py"
+    spec = importlib.util.spec_from_file_location("merge_lcov", path)
+    assert spec is not None and spec.loader is not None
+    merge_lcov = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(merge_lcov)
+
+    repo = tmp_path / "repo"
+    rs_rel = pathlib.Path("crates/spyres-demo/src/engine.rs")
+    rs_file = repo / rs_rel
+    rs_file.parent.mkdir(parents=True)
+    # Mix production code with raw identifiers, lifetimes, comments with
+    # braces, #[cfg(test)] statements, inline #[cfg(test)] helper + mod tests,
+    # and #[cfg(not(test))].
+    rs_src = "\n".join(
+        [
+            "pub fn live<'a>(r#type: &'a str) -> usize {",  # 1
+            "    // Comment with } and #[cfg(test)] mod fake {",  # 2
+            "    /* nested /* } */ #[cfg(test)] block */",  # 3
+            '    let s = r#"#[cfg(test)] { } "#;',  # 4
+            "    let c = '}';",  # 5
+            "    #[cfg(test)]",  # 6
+            "    mark_hit();",  # 7
+            "    r#type.len() + s.len() + c.len_utf8()",  # 8
+            "}",  # 9
+            "#[cfg(not(test))]",  # 10
+            "pub fn prod_only() -> i32 { 7 }",  # 11
+            "#[cfg(test)]",  # 12
+            "#[allow(clippy::all)]",  # 13
+            "mod tests {",  # 14
+            "    #[test]",  # 15
+            "    fn checks_braces() {",  # 16
+            '        let x = "}";',  # 17
+            "        assert!(!x.is_empty());",  # 18
+            "    }",  # 19
+            "}",  # 20
+            "pub fn trailing_prod() -> i32 { 9 }",  # 21
+        ]
+    )
+    rs_file.write_text(rs_src + "\n", encoding="utf-8")
+
+    excluded = merge_lcov.cfg_test_line_ranges(rs_src)
+    assert excluded == frozenset({6, 7, 12, 13, 14, 15, 16, 17, 18, 19, 20})
+
+    lcov_unit = tmp_path / "unit.lcov"
+    lcov_unit.write_text(
+        "\n".join(
+            [
+                "TN:",
+                "SF:/runner/a/crates/spyres-demo/src/engine.rs",
+                "DA:1,1",
+                "DA:4,1",
+                "DA:7,5",
+                "DA:8,0",
+                "DA:11,1",
+                "DA:18,9",
+                "DA:21,0",
+                "end_of_record",
+                "TN:",
+                "SF:/runner/a/crates/spyres-py/src/lib.rs",
+                "DA:10,0",
+                "end_of_record",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    lcov_cases = tmp_path / "cases.lcov"
+    lcov_cases.write_text(
+        "\n".join(
+            [
+                "TN:",
+                "SF:/runner/b/crates/spyres-demo/src/engine.rs",
+                "DA:8,3",
+                "DA:21,2",
+                "end_of_record",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    out_json = tmp_path / "merged.json"
+    out_lcov = tmp_path / "merged.lcov"
+    rc = merge_lcov.main(
+        [
+            "--repo-root",
+            str(repo),
+            "--exclude-crate",
+            "spyres-py",
+            "--out",
+            str(out_json),
+            "--lcov-out",
+            str(out_lcov),
+            str(lcov_unit),
+            str(lcov_cases),
+        ]
+    )
+    assert rc == 0
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    files = payload["data"][0]["files"]
+    assert len(files) == 1
+    assert files[0]["filename"] == f"{repo.resolve().as_posix()}/{rs_rel}"
+    # Production lines kept: 1, 4, 8, 11, 21 (line 8 + 21 covered by case LCOV).
+    assert files[0]["summary"]["lines"] == {"count": 5, "covered": 5}
+
+
+def test_case_coverage_plan_validates_short_cases_and_partitions() -> None:
+    """`case_coverage_plan` validates short cases and balances shards."""
+    import tomllib
+
+    path = REPO_ROOT / "scripts" / "dashboard" / "case_coverage_plan.py"
+    spec = importlib.util.spec_from_file_location("case_coverage_plan", path)
+    assert spec is not None and spec.loader is not None
+    plan = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plan)
+
+    manifest = tomllib.loads(
+        (
+            REPO_ROOT / "benchmarks" / "history_harness" / "case_manifest.toml"
+        ).read_text(encoding="utf-8")
+    )
+    valid = {f"{c['suite']}/{c['case']}" for c in manifest["cases"]}
+    assert set(plan.SHORT_CASES) <= valid
+    assert len(plan.SHORT_CASES) == 16
+
+    shards = [
+        plan.harness_args_for_shard("short", i, 4, REPO_ROOT)
+        for i in range(1, 5)
+    ]
+    assigned: list[str] = []
+    for args in shards:
+        assert "--numerics-mode" in args and "strict" in args
+        assert "--step-cap-factor" in args
+        cases_idx = args.index("--cases")
+        flags_idx = args.index("--numerics-mode")
+        shard_cases = args[cases_idx + 1 : flags_idx]
+        assert shard_cases
+        assigned.extend(shard_cases)
+    assert sorted(assigned) == sorted(plan.SHORT_CASES)
+
+    canary_args = plan.harness_args_for_shard("canary", 2, 8, REPO_ROOT)
+    assert canary_args[:6] == [
+        "--preset",
+        "canary",
+        "--canary-max-sec",
+        "600",
+        "--shard",
+        "2/8",
+    ]
+    all_args = plan.harness_args_for_shard("all", 3, 16, REPO_ROOT)
+    assert all_args[:4] == ["--preset", "all", "--shard", "3/16"]
+    assert plan.cases_count_for_mode("all", REPO_ROOT) == len(valid)
+    assert plan.cases_count_for_mode("short", REPO_ROOT) == 16
 
 
 def test_wheel_tests_ignored_unless_env_or_target_is_explicit(
