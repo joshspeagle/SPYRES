@@ -8,6 +8,12 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-star/tests/controls_io/ctrls_io_sweep_cov3.rs"
+language = "rust"
+module = "star"
+kind = "invariant"
+
+[[tests]]
 path = "crates/spyres-star/tests/controls_io/hist_prof_152.rs"
 language = "rust"
 module = "star"
