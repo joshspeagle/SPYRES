@@ -122,3 +122,42 @@ fn test_operators_follow_the_upstream_procedures() {
     assert!(b.gt(q(3.0)) && !b.lt(q(3.0)));
     assert!(AccurateReal::from(q(2.0)).lt(q(2.5)));
 }
+
+#[test]
+fn accurate_sum_add_preserves_quad_choose_nan_tie_break() {
+    // Larger payload wins, and exact payload ties under `Add` break to `a`
+    // (delegated directly to `spyres_math::Quad::add`).
+    let qnan_a = Quad::from_bits(0x7FFF_8000_0000_0000_0000_0000_0000_0011);
+    let qnan_b_tie = Quad::from_bits(0xFFFF_8000_0000_0000_0000_0000_0000_0011);
+    let qnan_b_big = Quad::from_bits(0x7FFF_8000_0000_0000_0000_0000_0000_0099);
+
+    let (mut s, mut c) = (qnan_a, Quad::ZERO);
+    neumaier_sum_qp(&mut s, &mut c, qnan_b_tie);
+    assert_eq!(s.to_bits(), qnan_a.to_bits());
+    assert_eq!(c.to_bits(), qnan_a.to_bits());
+
+    let (mut s2, mut c2) = (qnan_a, Quad::ZERO);
+    neumaier_sum_qp(&mut s2, &mut c2, qnan_b_big);
+    assert_eq!(s2.to_bits(), qnan_b_big.to_bits());
+    assert_eq!(c2.to_bits(), qnan_b_big.to_bits());
+}
+
+#[test]
+fn accurate_sum_sub_preserves_quad_choose_nan_tie_break() {
+    // Exact payload ties under `Sub` break to `b`, matching `libgcc`
+    // `_FP_CHOOSENAN` and `sub_qa_5` via `spyres_math::Quad::sub`.
+    let qnan_a = Quad::from_bits(0x7FFF_8000_0000_0000_0000_0000_0000_0011);
+    let qnan_b_tie = Quad::from_bits(0xFFFF_8000_0000_0000_0000_0000_0000_0011);
+    let snan = Quad::from_bits(0x7FFF_0000_0000_0000_0000_0000_0000_0005);
+
+    let diff = AccurateReal::from_quad(qnan_a).rsub(qnan_b_tie);
+    // `provisional = op1 - self.sum` selects `qnan_a` (second operand on `-`).
+    assert_eq!(diff.sum.to_bits(), qnan_a.to_bits());
+
+    // Single sNaN quiets via `Quad::sub`.
+    let quieted = AccurateReal::from_quad(snan) - Quad::from(1.0);
+    assert_eq!(
+        quieted.sum.to_bits(),
+        Quad::from_bits(0x7FFF_8000_0000_0000_0000_0000_0000_0005).to_bits()
+    );
+}

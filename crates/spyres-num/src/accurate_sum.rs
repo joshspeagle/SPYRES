@@ -27,58 +27,6 @@ pub struct AccurateReal {
     pub compensator: Quad,
 }
 
-const QUAD_QUIET_BIT: u128 = 1_u128 << 111;
-
-#[inline]
-const fn quad_quiet_nan(x: Quad) -> Quad {
-    Quad::from_bits(x.to_bits() | QUAD_QUIET_BIT)
-}
-
-#[inline]
-const fn quad_choose_nan(a: Quad, b: Quad) -> Quad {
-    const PAYLOAD_MASK: u128 = (1_u128 << 111) - 1;
-    let a_q = a.to_bits() | QUAD_QUIET_BIT;
-    let b_q = b.to_bits() | QUAD_QUIET_BIT;
-    // Matches `libgcc` soft-fp `_FP_CHOOSENAN` (`x86_64`): larger payload wins,
-    // breaking equal-payload ties in favor of `b` (verified against
-    // `sub_qa_5` in `mesa_26_4_1_num_r2_oracles.tsv` and `libgcc_s.so.1`).
-    if (b_q & PAYLOAD_MASK) < (a_q & PAYLOAD_MASK) {
-        Quad::from_bits(a_q)
-    } else {
-        Quad::from_bits(b_q)
-    }
-}
-
-#[inline]
-fn quad_nan_pair(a: Quad, b: Quad) -> Option<Quad> {
-    match (a.is_nan(), b.is_nan()) {
-        (true, true) => Some(quad_choose_nan(a, b)),
-        (true, false) => Some(quad_quiet_nan(a)),
-        (false, true) => Some(quad_quiet_nan(b)),
-        (false, false) => None,
-    }
-}
-
-#[inline]
-fn quad_add(a: Quad, b: Quad) -> Quad {
-    quad_nan_pair(a, b).unwrap_or_else(|| a + b)
-}
-
-#[inline]
-fn quad_sub(a: Quad, b: Quad) -> Quad {
-    quad_nan_pair(a, b).unwrap_or_else(|| a - b)
-}
-
-#[inline]
-fn quad_mul(a: Quad, b: Quad) -> Quad {
-    quad_nan_pair(a, b).unwrap_or_else(|| a * b)
-}
-
-#[inline]
-fn quad_div(a: Quad, b: Quad) -> Quad {
-    quad_nan_pair(a, b).unwrap_or_else(|| a / b)
-}
-
 /// One step of Neumaier's algorithm (`neumaier_sum`,
 /// `num/public/accurate_sum.f90:80-95`).
 #[inline]
@@ -87,17 +35,11 @@ pub fn neumaier_sum_qp(sum: &mut Quad, compensator: &mut Quad, summand: Quad) {
     // term, which loses it when large terms cancel. Reproduced as written;
     // see deferred issue #314. GCC `accurate_sum.o` (`__accurate_sum_MOD_neumaier_sum`)
     // computes `(sum - provisional) + compensator + summand`.
-    let provisional = quad_add(*sum, summand);
+    let provisional = *sum + summand;
     if sum.abs() >= summand.abs() {
-        *compensator = quad_add(
-            quad_add(quad_sub(*sum, provisional), *compensator),
-            summand,
-        );
+        *compensator = ((*sum - provisional) + *compensator) + summand;
     } else {
-        *compensator = quad_add(
-            quad_add(quad_sub(summand, provisional), *compensator),
-            *sum,
-        );
+        *compensator = ((summand - provisional) + *compensator) + *sum;
     }
     *sum = provisional;
 }
@@ -106,17 +48,11 @@ pub fn neumaier_sum_qp(sum: &mut Quad, compensator: &mut Quad, summand: Quad) {
 fn neumaier_sub_qp(sum: &mut Quad, compensator: &mut Quad, neg_operand: Quad) {
     // Matches `gfortran -O2` lowering in `accurate_sum.o` (`sub_accurate_real*`):
     // `provisional = sum - x` directly without flipping `x`'s NaN sign bit first.
-    let provisional = quad_sub(*sum, neg_operand);
+    let provisional = *sum - neg_operand;
     if sum.abs() >= neg_operand.abs() {
-        *compensator = quad_sub(
-            quad_add(quad_sub(*sum, provisional), *compensator),
-            neg_operand,
-        );
+        *compensator = ((*sum - provisional) + *compensator) - neg_operand;
     } else {
-        *compensator = quad_add(
-            quad_add(quad_sub(-neg_operand, provisional), *compensator),
-            *sum,
-        );
+        *compensator = ((-neg_operand - provisional) + *compensator) + *sum;
     }
     *sum = provisional;
 }
@@ -132,7 +68,7 @@ impl AccurateReal {
     #[inline]
     #[must_use]
     pub fn value(self) -> Quad {
-        quad_add(self.sum, self.compensator)
+        self.sum + self.compensator
     }
 
     /// `set_accurate_real_num` (`accurate_sum.f90`): assignment from a
@@ -154,17 +90,11 @@ impl AccurateReal {
         // `accurate_sum.o` (`__accurate_sum_MOD_sub_accurate_real_num_rev`):
         // `>=` branch computes `(op1 - provisional) - self.compensator - self.sum`;
         // `<` branch computes `(-self.sum - provisional) - self.compensator + op1`.
-        let provisional = quad_sub(op1, self.sum);
+        let provisional = op1 - self.sum;
         let compensator = if op1.abs() >= self.sum.abs() {
-            quad_sub(
-                quad_sub(quad_sub(op1, provisional), self.compensator),
-                self.sum,
-            )
+            ((op1 - provisional) - self.compensator) - self.sum
         } else {
-            quad_add(
-                quad_sub(quad_sub(-self.sum, provisional), self.compensator),
-                op1,
-            )
+            ((-self.sum - provisional) - self.compensator) + op1
         };
         Self {
             sum: provisional,
@@ -177,7 +107,7 @@ impl AccurateReal {
     #[inline]
     #[must_use]
     pub fn rdiv(self, op1: Quad) -> Self {
-        Self::from_quad(quad_div(op1, self.value()))
+        Self::from_quad(op1 / self.value())
     }
 
     /// `acc_less_than_num` (`accurate_sum.f90`): `self%value() < num`.
@@ -255,18 +185,18 @@ impl Mul for AccurateReal {
     #[inline]
     fn mul(self, op2: Self) -> Self {
         let mut ret = Self {
-            sum: quad_mul(self.sum, op2.sum),
-            compensator: quad_mul(self.compensator, op2.sum),
+            sum: self.sum * op2.sum,
+            compensator: self.compensator * op2.sum,
         };
         neumaier_sum_qp(
             &mut ret.sum,
             &mut ret.compensator,
-            quad_mul(self.sum, op2.compensator),
+            self.sum * op2.compensator,
         );
         neumaier_sum_qp(
             &mut ret.sum,
             &mut ret.compensator,
-            quad_mul(self.compensator, op2.compensator),
+            self.compensator * op2.compensator,
         );
         ret
     }
@@ -279,8 +209,8 @@ impl Mul<Quad> for AccurateReal {
     #[inline]
     fn mul(self, op2: Quad) -> Self {
         Self {
-            sum: quad_mul(self.sum, op2),
-            compensator: quad_mul(self.compensator, op2),
+            sum: self.sum * op2,
+            compensator: self.compensator * op2,
         }
     }
 }
@@ -290,7 +220,7 @@ impl Div for AccurateReal {
     type Output = Self;
     #[inline]
     fn div(self, op2: Self) -> Self {
-        Self::from_quad(quad_div(self.value(), op2.value()))
+        Self::from_quad(self.value() / op2.value())
     }
 }
 
@@ -300,8 +230,8 @@ impl Div<Quad> for AccurateReal {
     #[inline]
     fn div(self, op2: Quad) -> Self {
         Self {
-            sum: quad_div(self.sum, op2),
-            compensator: quad_div(self.compensator, op2),
+            sum: self.sum / op2,
+            compensator: self.compensator / op2,
         }
     }
 }
@@ -312,8 +242,8 @@ impl Div<Quad> for AccurateReal {
 #[must_use]
 pub fn mult_real_acc(op1: Quad, op2: AccurateReal) -> AccurateReal {
     AccurateReal {
-        sum: quad_mul(op2.sum, op1),
-        compensator: quad_mul(op2.compensator, op1),
+        sum: op2.sum * op1,
+        compensator: op2.compensator * op1,
     }
 }
 
