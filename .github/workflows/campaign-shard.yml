@@ -145,6 +145,7 @@ jobs:
           spyres harness run \
             $HARNESS_SELECT \
             --compare-artifacts \
+            --photo-restart-check \
             --jobs "$JOBS" \
             --deadline-sec "$DEADLINE" \
             --max-rss-gb "$MAX_RSS" \
@@ -164,17 +165,23 @@ jobs:
           shard = sys.argv[2]
           logs_dir = out_dir / "logs"
           keep_by_case: dict[tuple[str, str], set[str]] = {}
+          failed_photo_restart: set[tuple[str, str]] = set()
           report_path = out_dir / f"shard_{shard}.json"
           if report_path.is_file():
               payload = json.loads(report_path.read_text(encoding="utf-8"))
               for row in payload.get("cases", ()):
+                  key = (str(row.get("suite", "")), str(row.get("case", "")))
+                  pr = row.get("photo_restart")
+                  if isinstance(pr, dict) and pr.get("status") not in (
+                      "pass",
+                      "not restarted upstream",
+                      "no reference yet",
+                  ):
+                      failed_photo_restart.add(key)
                   ac = row.get("artifacts_comparison")
                   if not isinstance(ac, dict) or ac.get("status") == "ok":
                       continue
-                  kept = keep_by_case.setdefault(
-                      (str(row.get("suite", "")), str(row.get("case", ""))),
-                      set(),
-                  )
+                  kept = keep_by_case.setdefault(key, set())
                   for entry in ac.get("files", ()):
                       if entry.get("status") in ("differs", "extra_run_file"):
                           rel = entry.get("relpath")
@@ -192,13 +199,27 @@ jobs:
                   for case_dir in sorted(suite_dir.iterdir()):
                       if not case_dir.is_dir():
                           continue
-                      kept = keep_by_case.get(
-                          (suite_dir.name, case_dir.name), set()
-                      )
+                      key = (suite_dir.name, case_dir.name)
+                      kept = keep_by_case.get(key, set())
                       for p in sorted(case_dir.rglob("*")):
                           if not p.is_file():
                               continue
                           case_rel = p.relative_to(case_dir).as_posix()
+                          if case_rel.startswith("photo_restart/"):
+                              keep_pr = (
+                                  key in failed_photo_restart
+                                  and p.name.endswith(
+                                      (".data", ".mod", ".stepdump")
+                                  )
+                              )
+                              if not keep_pr:
+                                  p.unlink()
+                                  continue
+                              rel = p.relative_to(logs_dir)
+                              lines.append(
+                                  f"{p.stat().st_size}\t{rel.as_posix()}"
+                              )
+                              continue
                           if (
                               declared_artifacts.classify_artifact_kind(
                                   case_rel

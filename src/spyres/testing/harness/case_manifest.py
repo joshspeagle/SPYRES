@@ -98,7 +98,7 @@ class DepartureSpec:
 
 
 _VALID_GAP_KINDS: frozenset[str] = frozenset(
-    {"", "tolerance_pass", "diverged", "artifact"}
+    {"", "tolerance_pass", "diverged", "artifact", "photo_restart"}
 )
 
 
@@ -115,7 +115,8 @@ class KnownGapSpec:
         cluster_issue: Optional parent cluster issue tag formatted as
             ``#<number>``.
         gap_kind: Optional classification (``"tolerance_pass"``,
-            ``"diverged"``, ``"artifact"``, or empty string).
+            ``"diverged"``, ``"artifact"``, ``"photo_restart"``, or empty
+            string).
     """
 
     suite: SuiteName
@@ -678,7 +679,7 @@ def load_known_gaps(
         if gap_kind not in _VALID_GAP_KINDS:
             raise ValueError(
                 f"{ctx}: invalid gap_kind {gap_kind!r}; expected one of "
-                "('tolerance_pass', 'diverged', 'artifact')"
+                "('tolerance_pass', 'diverged', 'artifact', 'photo_restart')"
             )
         out[(suite, case)] = KnownGapSpec(
             suite=suite,  # type: ignore[arg-type]

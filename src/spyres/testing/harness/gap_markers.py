@@ -171,6 +171,7 @@ class KnownGapsAuditResult:
     stale_history_gaps: tuple[str, ...] = ()
     require_bit_identical_evidence: bool = False
     require_non_empty_harness: bool = False
+    require_photo_restart: bool = False
 
     @property
     def only_unexpected_passes(self) -> bool:
@@ -247,6 +248,7 @@ class KnownGapsAuditResult:
                 self.require_bit_identical_evidence
             ),
             "require_non_empty_harness": self.require_non_empty_harness,
+            "require_photo_restart": self.require_photo_restart,
         }
 
 

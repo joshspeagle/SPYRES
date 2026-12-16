@@ -1339,3 +1339,303 @@ def test_gate_and_merge_fail_closed_on_missing_artifact_fields(
             [json.loads(bad_shard.read_text(encoding="utf-8"))]
         )
     assert cli_harness.harness_main(["merge", str(bad_shard)]) == 1
+
+
+def test_known_gaps_gate_enforces_photo_restart_and_declared_gaps(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Enforce photo_restart checks, declared gaps, stale detection, and CLI."""
+    repo = _write_fake_repo(tmp_path)
+    gaps_path = repo / "benchmarks" / "history_harness" / "known_gaps.toml"
+    gaps_path.write_text(
+        gaps_path.read_text(encoding="utf-8")
+        + '\n[[gaps]]\nsuite = "star"\ncase = "pr_gap"\n'
+        'issue = "#161"\ngap_kind = "photo_restart"\n'
+        'reason = "Expected photo restart difference."\n',
+        encoding="utf-8",
+    )
+
+    def _ok_arts() -> dict[str, object]:
+        return {
+            "status": "ok",
+            "byte_identical": True,
+            "total_ref_files": 1,
+            "total_run_files": 1,
+            "differing_files": 0,
+            "missing_run_files": 0,
+            "extra_run_files": 0,
+        }
+
+    def _write_pr_rep(
+        name: str,
+        rows: list[dict[str, object]],
+        *,
+        include_summary: bool = True,
+        photo_restart_check: bool = True,
+    ) -> pathlib.Path:
+        summary: dict[str, object] = {}
+        if include_summary:
+            passed_count = 0
+            for r in rows:
+                pr_val = r.get("photo_restart")
+                if isinstance(pr_val, dict) and pr_val.get("status") == "pass":
+                    passed_count += 1
+            summary["photo_restart_summary"] = {
+                "total": len(rows),
+                "checked": len(rows),
+                "passed": passed_count,
+            }
+        p = tmp_path / name
+        p.write_text(
+            json.dumps(
+                {
+                    "summary": summary,
+                    "run": {
+                        "compare_artifacts": True,
+                        "photo_restart_check": photo_restart_check,
+                    },
+                    "cases": rows,
+                }
+            ),
+            encoding="utf-8",
+        )
+        return p
+
+    # 1. Clean pass + not restarted upstream passes --require-photo-restart.
+    ok_rep = _write_pr_rep(
+        "pr_ok.json",
+        [
+            {
+                "suite": "star",
+                "case": "bit_ok",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": _ok_arts(),
+                "photo_restart": {
+                    "status": "pass",
+                    "controls_ignored": False,
+                    "artifact_verified": True,
+                    "termination_matches": True,
+                },
+            },
+            {
+                "suite": "astero",
+                "case": "no_rst",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": _ok_arts(),
+                "photo_restart": {"status": "not restarted upstream"},
+            },
+        ],
+    )
+    res_ok = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[ok_rep],
+        require_bit_identical_evidence=True,
+        require_photo_restart=True,
+    )
+    assert res_ok.ok
+    assert res_ok.require_photo_restart is True
+    assert res_ok.to_dict()["require_photo_restart"] is True
+    assert "Require photo-restart evidence" in (
+        known_gaps_gate.render_markdown_summary(res_ok)
+    )
+
+    # 2. Missing summary.photo_restart_summary fails --require-photo-restart.
+    no_sum = _write_pr_rep(
+        "no_sum.json",
+        [
+            {
+                "suite": "star",
+                "case": "bit_ok",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": _ok_arts(),
+                "photo_restart": {"status": "pass"},
+            }
+        ],
+        include_summary=False,
+    )
+    res_no_sum = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[no_sum],
+        require_photo_restart=True,
+    )
+    assert not res_no_sum.ok
+    assert any(
+        "missing_photo_restart_summary" in item
+        for item in res_no_sum.undeclared_non_identical_cases
+    )
+
+    # 3. Missing row photo_restart or skipped/error fails fail-closed.
+    bad_states = _write_pr_rep(
+        "bad_states.json",
+        [
+            {
+                "suite": "star",
+                "case": "missing_pr",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": _ok_arts(),
+            },
+            {
+                "suite": "star",
+                "case": "skip_pr",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": _ok_arts(),
+                "photo_restart": {"status": "skipped"},
+            },
+            {
+                "suite": "star",
+                "case": "err_pr",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": _ok_arts(),
+                "photo_restart": {"status": "error"},
+            },
+            {
+                "suite": "star",
+                "case": "diag_pr",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": _ok_arts(),
+                "photo_restart": {
+                    "status": "diagnostic (2 controls ignored)",
+                    "controls_ignored": True,
+                },
+            },
+            {
+                "suite": "star",
+                "case": "unk_pr",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": _ok_arts(),
+                "photo_restart": {"status": "unknown"},
+            },
+            {
+                "suite": "star",
+                "case": "unsup_pr",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": _ok_arts(),
+                "photo_restart": {"status": "unsupported"},
+            },
+        ],
+    )
+    res_bad = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[bad_states],
+        require_photo_restart=True,
+    )
+    assert not res_bad.ok
+    assert len(res_bad.inconclusive_harness_cases) == 2
+    assert len(res_bad.undeclared_non_identical_cases) == 4
+
+    # 4. gap_kind="photo_restart" excuses fail, rejects cold fail, flags stale.
+    excused_rep = _write_pr_rep(
+        "excused_pr.json",
+        [
+            {
+                "suite": "star",
+                "case": "pr_gap",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": _ok_arts(),
+                "photo_restart": {"status": "fail", "reason": "step mismatch"},
+            }
+        ],
+    )
+    res_excused = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[excused_rep],
+        require_bit_identical_evidence=True,
+        require_photo_restart=True,
+    )
+    assert res_excused.ok
+    assert len(res_excused.history_declared_gaps) == 1
+    assert res_excused.history_passes == ()
+    assert res_excused.stale_history_gaps == ()
+
+    cold_fail_pr_gap = _write_pr_rep(
+        "cold_fail_pr_gap.json",
+        [
+            {
+                "suite": "star",
+                "case": "pr_gap",
+                "executed": True,
+                "verdict": "declared gap (#161)",
+                "bit_identical": False,
+                "artifacts_comparison": _ok_arts(),
+                "photo_restart": {"status": "fail"},
+            }
+        ],
+    )
+    res_cold_fail = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[cold_fail_pr_gap],
+        require_photo_restart=True,
+    )
+    assert not res_cold_fail.ok
+    assert len(res_cold_fail.undeclared_non_identical_cases) == 1
+
+    stale_pr = _write_pr_rep(
+        "stale_pr.json",
+        [
+            {
+                "suite": "star",
+                "case": "pr_gap",
+                "executed": True,
+                "verdict": "pass",
+                "bit_identical": True,
+                "artifacts_comparison": _ok_arts(),
+                "photo_restart": {"status": "pass"},
+            }
+        ],
+    )
+    res_stale = known_gaps_gate.verify_known_gaps_gate(
+        repo,
+        harness_report_paths=[stale_pr],
+        require_bit_identical_evidence=True,
+        require_photo_restart=True,
+    )
+    assert not res_stale.ok
+    assert res_stale.only_unexpected_passes
+    assert len(res_stale.stale_history_gaps) == 1
+
+    # 5. Committed pre-rebaseline baseline passes default, fails --require.
+    real_root = case_manifest.repo_root()
+    baseline = (
+        real_root
+        / "benchmarks"
+        / "history_harness"
+        / "baseline_run_26_4_1.json"
+    )
+    rc_default = known_gaps_gate.main(
+        [
+            "--fail-on-imperative-skips",
+            "--require-bit-identical-evidence",
+            "--harness-json",
+            str(baseline),
+        ]
+    )
+    assert rc_default == 0
+    rc_req = known_gaps_gate.main(
+        [
+            "--fail-on-imperative-skips",
+            "--require-photo-restart",
+            "--harness-json",
+            str(baseline),
+        ]
+    )
+    assert rc_req == 1
