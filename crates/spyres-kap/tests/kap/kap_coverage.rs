@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Targeted coverage tests for `spyres_kap` cache I/O, `&kap` namelist/controls I/O,
-//! `AESOPUS` HDF5 & DEFLATE decoding, ASCII/CO table helpers, and `KapError`/`KapOption`.
+//! Single-condition coverage tests for `spyres_kap` cache I/O, `&kap`
+//! namelist/controls I/O, `AESOPUS` HDF5 & DEFLATE decoding, ASCII/CO table
+//! helpers, and `KapError`/`KapOption`.
 
 #![forbid(unsafe_code)]
 #![allow(
@@ -9,13 +10,12 @@
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     clippy::float_cmp,
-    clippy::similar_names,
-    clippy::too_many_lines
+    clippy::similar_names
 )]
 
 use std::error::Error;
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use spyres_chem::NuclideCatalog;
@@ -57,7 +57,9 @@ use spyres_kap::loader_ascii::{
 };
 use spyres_kap::low_t::{aesopus_interp, kapcn_interp_fixed_z};
 use spyres_kap::spline::locate_log;
-use spyres_kap::{KapCoOption, KapConfig, KapError, KapHooks, KapLowTOption, KapOption};
+use spyres_kap::{
+    KapCoOption, KapConfig, KapError, KapHooks, KapLowTOption, KapOption,
+};
 
 const ZLIB_STORED: &[u8] = &[
     120, 1, 1, 64, 0, 191, 255, 0, 0, 128, 191, 51, 51, 115, 191, 102, 102,
@@ -89,6 +91,23 @@ const ZLIB_DYN: &[u8] = &[
     223, 105, 223, 233, 159, 157, 54, 121, 151, 192, 124,
 ];
 
+const KAPCN_Z_FILES: [(&str, &str); 14] = [
+    ("0.04000", "kR_Z4E-2.data"),
+    ("0.02000", "kR_Z2E-2.data"),
+    ("0.01000", "kR_Z1E-2.data"),
+    ("0.00800", "kR_Z8E-3.data"),
+    ("0.00600", "kR_Z6E-3.data"),
+    ("0.00500", "kR_Z5E-3.data"),
+    ("0.00400", "kR_Z4E-3.data"),
+    ("0.00300", "kR_Z3E-3.data"),
+    ("0.00200", "kR_Z2E-3.data"),
+    ("0.00100", "kR_Z1E-3.data"),
+    ("0.00030", "kR_Z3E-4.data"),
+    ("0.00010", "kR_Z1E-4.data"),
+    ("0.00003", "kR_Z3E-5.data"),
+    ("0.00001", "kR_Z1E-5.data"),
+];
+
 struct TempDirGuard {
     dir: PathBuf,
 }
@@ -111,6 +130,13 @@ impl Drop for TempDirGuard {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
+
+struct NoopKapHooks;
+impl KapHooks for NoopKapHooks {}
+
+// ---------------------------------------------------------------------------
+// Shared synthetic table, namelist, and HDF5 fixture builders
+// ---------------------------------------------------------------------------
 
 fn synthetic_fixed_ascii(form: i32, version: i32, x: f64, z: f64) -> String {
     let mut s = format!(
@@ -191,28 +217,904 @@ fn synthetic_co_ascii(form: i32, version: i32, x: f64, z: f64) -> String {
     )
 }
 
-#[test]
-fn cache_write_ascii_and_binary_roundtrips_and_errors_work() {
-    // 1. Fixed ASCII & binary cache round-trip + debug plaintext + error paths
-    let fixed_ascii = synthetic_fixed_ascii(KAP_TABLE_FIXED_METAL_FORM, KAP_MIN_VERSION, 0.7, 0.02);
-    let (mut tbl, ver) = read_kap_x_table_ascii(&fixed_ascii, 0.7, 0.02).unwrap();
-    assert_eq!(ver, KAP_MIN_VERSION);
+fn build_full_co_diamond_table() -> spyres_kap::loader::KapCoXTable {
+    let zz = 0.02;
+    let dxco_max = 0.20;
+    let mut pairs = Vec::new();
+    for &dxc in &KAP_CO_DXS {
+        for &dxo in &KAP_CO_DXS {
+            if dxc > dxo && dxc + dxo <= dxco_max + 1e-6 {
+                pairs.push((dxc, dxo));
+            }
+        }
+    }
+    let num_dxc_gt_dxo = pairs.len();
+    for &dxo in &KAP_CO_DXS {
+        for &dxc in &KAP_CO_DXS {
+            if dxc <= dxo && dxc + dxo <= dxco_max + 1e-6 {
+                pairs.push((dxc, dxo));
+            }
+        }
+    }
+    let txt = synthetic_co_ascii_grid(
+        KAP_TABLE_CO_ENHANCED_FORM,
+        KAP_MIN_VERSION,
+        0.78,
+        zz,
+        &pairs,
+        num_dxc_gt_dxo,
+    );
+    read_kap_co_x_table_ascii(&txt, 0.78, zz).unwrap().0
+}
 
+fn write_synthetic_kapcn_files(dir: &Path) -> String {
+    let mut fcn = String::from(
+        "Z            fC1      fC2      fC3      fC4      fC5      fC6      fC7      fN1      fN2      fN3\n",
+    );
+    for &(z_txt, _) in &KAPCN_Z_FILES {
+        fcn.push_str(z_txt);
+        for _ in 0..10 {
+            fcn.push_str("      1.0");
+        }
+        fcn.push('\n');
+    }
+    std::fs::write(dir.join("kR_Z_fCN.data"), fcn).unwrap();
+    let mut cn_body = String::new();
+    for _ in 0..63 {
+        cn_body.push_str("log T -6.000 -5.000\n");
+        for jt in 0..18 {
+            let lt = 3.2 + 0.05 * f64::from(jt);
+            let _ = writeln!(cn_body, "{lt:5.3}  1.000  1.500");
+        }
+    }
+    for &(_, fname) in &KAPCN_Z_FILES {
+        std::fs::write(dir.join(fname), &cn_body).unwrap();
+    }
+    cn_body
+}
+
+fn minimal_aesopus_section_bytes(with_slice: bool) -> Vec<u8> {
+    let mut aes = Vec::new();
+    for v in [0.0134_f64, 0.0, 0.0, 0.0] {
+        aes.extend_from_slice(&v.to_le_bytes());
+    }
+    aes.extend_from_slice(&1_u32.to_le_bytes());
+    aes.extend_from_slice(&1_u32.to_le_bytes());
+    aes.extend_from_slice(&1_u32.to_le_bytes());
+    aes.extend_from_slice(&(-6.0_f64).to_le_bytes());
+    aes.extend_from_slice(&3.5_f64.to_le_bytes());
+    aes.extend_from_slice(&0.02_f64.to_le_bytes());
+    for _ in 0..4 {
+        aes.extend_from_slice(&1_u32.to_le_bytes());
+    }
+    for v in [0.7_f64, 0.0, 0.0, 0.0] {
+        aes.extend_from_slice(&v.to_le_bytes());
+    }
+    if with_slice {
+        aes.push(1_u8);
+        aes.push(1_u8);
+        aes.extend_from_slice(&(-1.5_f32).to_le_bytes());
+    } else {
+        aes.push(0_u8);
+    }
+    aes
+}
+
+fn populate_synthetic_kap_source_dir(kap_dir: &Path, trigger_raw_f64: bool) {
+    std::fs::create_dir_all(kap_dir).unwrap();
+    let cn_body = write_synthetic_kapcn_files(kap_dir);
+    let fixed_payload = synthetic_fixed_ascii(1, 37, 0.7, 0.02);
+    let co_payload = if trigger_raw_f64 {
+        "\
+        co synthetic\n\
+        co cols\n\
+        2 37 1 0.70 0.02 0.2 0.1 0.5 0.2 2 -8.0 -5.0 2 5.5 6.0\n\
+        \n\
+        0 num_dXC_gt_dXO\n\
+        ---\n\
+        1 0.28 0.0 0.0\n\
+        logT\n\
+        -8.0 -5.0\n\
+        5.5 1.1234567 1.200\n\
+        6.0 1.300 1.400\n"
+    } else {
+        "co\ncols\n1 37 1 0.70 0.02 0.2 0.1 0.5 0.2 2 -8.0 -5.0 2 5.5 6.0\n\n0 n\n---\n\n1 0.28 0.0 0.0\nlogT\n-8.0 -5.0\n5.5 1.1 1.2\n6.0 1.3 1.4\n"
+    };
+    let fixed_first = if trigger_raw_f64 {
+        "fixed v2\n\
+         cols\n\
+         1 37 0.0 0.0 2 -8.0 -5.0 2 4.0 4.2\n\
+         \n\
+         logR\n\
+         -8.0 -5.0\n\
+         4.0 1.1234567 1.2\n\
+         4.2 1.3 1.4\n"
+    } else {
+        "fixed\ncols\n1 37 0.0 0.0 2 -8.0 -5.0 2 4.0 4.2\n\nlogR\n-8.0 -5.0\n4.0 1.0 1.2\n4.2 1.3 1.4\n"
+    };
+
+    let rels = kap_source_relpaths(kap_dir).unwrap();
+    assert_eq!(rels.len(), 1150);
+    for (idx, rel) in rels.iter().enumerate() {
+        if rel == "kR_Z_fCN.data" {
+            continue;
+        }
+        let body = if rel.starts_with("kR_Z") {
+            cn_body.as_str()
+        } else if rel.contains("_co_") {
+            co_payload
+        } else if idx == 0 || !trigger_raw_f64 {
+            fixed_first
+        } else {
+            fixed_payload.as_str()
+        };
+        std::fs::write(kap_dir.join(rel), body).unwrap();
+    }
+    std::fs::write(
+        kap_dir.join("aesopus_section.bin"),
+        minimal_aesopus_section_bytes(true),
+    )
+    .unwrap();
+}
+
+fn synth_binary_bundle_bytes(magic: [u8; 8], cn_tag: u8) -> Vec<u8> {
+    let mut b = magic.to_vec();
+    b.extend_from_slice(&1_u32.to_le_bytes());
+    b.extend_from_slice(&4_u32.to_le_bytes());
+    b.extend_from_slice(b"gs98");
+    b.extend_from_slice(&1_u32.to_le_bytes());
+    b.extend_from_slice(&0.0_f64.to_le_bytes());
+    b.extend_from_slice(&1_u32.to_le_bytes());
+    b.push(0_u8);
+    b.extend_from_slice(&0.0_f64.to_le_bytes());
+    b.extend_from_slice(&0.0_f64.to_le_bytes());
+
+    b.extend_from_slice(&1_u32.to_le_bytes());
+    b.extend_from_slice(&7_u32.to_le_bytes());
+    b.extend_from_slice(b"gs98_co");
+    b.extend_from_slice(&1_u32.to_le_bytes());
+    for _ in 0..5 {
+        b.extend_from_slice(&0.0_f64.to_le_bytes());
+    }
+    b.extend_from_slice(&1_u32.to_le_bytes());
+    b.push(0_u8);
+    b.extend_from_slice(&0.0_f64.to_le_bytes());
+    b.extend_from_slice(&0.0_f64.to_le_bytes());
+
+    for v in [0.0134_f64, 0.0, 0.0, 0.0] {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b.extend_from_slice(&1_u32.to_le_bytes());
+    b.extend_from_slice(&1_u32.to_le_bytes());
+    b.extend_from_slice(&1_u32.to_le_bytes());
+    b.extend_from_slice(&(-6.0_f64).to_le_bytes());
+    b.extend_from_slice(&3.5_f64.to_le_bytes());
+    b.extend_from_slice(&0.02_f64.to_le_bytes());
+    for _ in 0..4 {
+        b.extend_from_slice(&1_u32.to_le_bytes());
+    }
+    for _ in 0..4 {
+        b.extend_from_slice(&0.0_f64.to_le_bytes());
+    }
+    b.push(0_u8);
+
+    b.extend_from_slice(&1_u32.to_le_bytes());
+    b.extend_from_slice(&1_u32.to_le_bytes());
+    b.extend_from_slice(&1_u32.to_le_bytes());
+    b.extend_from_slice(&(-6.0_f64).to_le_bytes());
+    b.extend_from_slice(&3.5_f64.to_le_bytes());
+    b.extend_from_slice(&0.02_f64.to_le_bytes());
+    for _ in 0..10 {
+        b.extend_from_slice(&0.0_f64.to_le_bytes());
+    }
+    for _ in 0..63 {
+        if &magic == b"FMKAP002" {
+            b.push(cn_tag);
+        }
+        if cn_tag == 1 || &magic == b"FMKAP001" {
+            b.extend_from_slice(&1000_i16.to_le_bytes());
+        }
+    }
+    b
+}
+
+fn init_kap_state_with_handle(prefix: &str) -> (TempDirGuard, KapDefState, usize) {
+    let dir = TempDirGuard::new(prefix);
+    let mut state = KapDefState::default();
+    assert_eq!(kap_init(&mut state, true, &dir.dir.to_string_lossy()), 0);
+    let h = alloc_kap_handle_using_inlist(&mut state, "").unwrap();
+    (dir, state, h)
+}
+
+fn push_msg_v2(buf: &mut Vec<u8>, mtype: u8, body: &[u8]) {
+    buf.push(mtype);
+    buf.extend_from_slice(&u16::try_from(body.len()).unwrap().to_le_bytes());
+    buf.push(0);
+    buf.extend_from_slice(body);
+}
+
+fn push_oh_v2_msgs(buf: &mut Vec<u8>, msgs: &[(u8, Vec<u8>)]) -> u64 {
+    let mut payload = Vec::new();
+    for (t, b) in msgs {
+        push_msg_v2(&mut payload, *t, b);
+    }
+    let off = buf.len() as u64;
+    buf.extend_from_slice(b"OHDR");
+    buf.push(2);
+    buf.push(0x01);
+    let chunk0_sz = u16::try_from(payload.len() + 4).unwrap();
+    buf.extend_from_slice(&chunk0_sz.to_le_bytes());
+    buf.extend_from_slice(&payload);
+    buf.extend_from_slice(&[0_u8; 4]);
+    off
+}
+
+fn ds_space_v2(dims: &[u32]) -> Vec<u8> {
+    let mut b = vec![2_u8, u8::try_from(dims.len()).unwrap(), 0, 0];
+    for &d in dims {
+        b.extend_from_slice(&d.to_le_bytes());
+    }
+    b
+}
+
+fn ds_dtype_float(elem_size: u32, big_endian: bool) -> Vec<u8> {
+    let mut b = vec![0x11_u8, if big_endian { 0x21 } else { 0x20 }, 0, 0];
+    b.extend_from_slice(&elem_size.to_le_bytes());
+    b
+}
+
+fn link_v2_msg(name: &str, target: u64) -> (u8, Vec<u8>) {
+    let mut b = vec![1_u8, 0x00, u8::try_from(name.len()).unwrap()];
+    b.extend_from_slice(name.as_bytes());
+    b.extend_from_slice(&u32::try_from(target).unwrap().to_le_bytes());
+    (0x06, b)
+}
+
+fn layout_compact(raw: &[u8]) -> Vec<u8> {
+    let mut b = vec![3_u8, 0_u8];
+    b.extend_from_slice(&u16::try_from(raw.len()).unwrap().to_le_bytes());
+    b.extend_from_slice(raw);
+    b
+}
+
+fn layout_contiguous(addr: u32, size: u32) -> Vec<u8> {
+    let mut b = vec![3_u8, 1_u8];
+    b.extend_from_slice(&addr.to_le_bytes());
+    b.extend_from_slice(&size.to_le_bytes());
+    b
+}
+
+fn push_contig_f64_v2(
+    buf: &mut Vec<u8>,
+    dims: &[u32],
+    vals: &[f64],
+    big_endian: bool,
+) -> u64 {
+    let addr = buf.len() as u32;
+    for &v in vals {
+        let bytes = if big_endian {
+            v.to_be_bytes()
+        } else {
+            v.to_le_bytes()
+        };
+        buf.extend_from_slice(&bytes);
+    }
+    let sz = u32::try_from(vals.len() * 8).unwrap();
+    push_oh_v2_msgs(
+        buf,
+        &[
+            (0x01, ds_space_v2(dims)),
+            (0x03, ds_dtype_float(8, big_endian)),
+            (0x08, layout_contiguous(addr, sz)),
+        ],
+    )
+}
+
+fn push_compact_f64_v2(buf: &mut Vec<u8>, dims: &[u32], vals: &[f64]) -> u64 {
+    let mut raw = Vec::new();
+    for &v in vals {
+        raw.extend_from_slice(&v.to_le_bytes());
+    }
+    push_oh_v2_msgs(
+        buf,
+        &[
+            (0x01, ds_space_v2(dims)),
+            (0x03, ds_dtype_float(8, false)),
+            (0x08, layout_compact(&raw)),
+        ],
+    )
+}
+
+fn push_chunked_v4_zlib_f32(
+    buf: &mut Vec<u8>,
+    dims: &[u32],
+    zlib_bytes: &[u8],
+    use_v1_filter: bool,
+) -> u64 {
+    let chunk_addr = buf.len() as u32;
+    buf.extend_from_slice(zlib_bytes);
+    let mut layout =
+        vec![4_u8, 2_u8, 0x02_u8, u8::try_from(dims.len()).unwrap(), 4_u8];
+    for &d in dims {
+        layout.extend_from_slice(&d.to_le_bytes());
+    }
+    layout.push(1);
+    layout.extend_from_slice(
+        &u32::try_from(zlib_bytes.len()).unwrap().to_le_bytes(),
+    );
+    layout.extend_from_slice(&0_u32.to_le_bytes());
+    layout.extend_from_slice(&chunk_addr.to_le_bytes());
+    let filter = if use_v1_filter {
+        vec![1_u8, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+    } else {
+        vec![2_u8, 1, 1, 0, 0, 0, 0, 0]
+    };
+    push_oh_v2_msgs(
+        buf,
+        &[
+            (0x01, ds_space_v2(dims)),
+            (0x03, ds_dtype_float(4, false)),
+            (0x08, layout),
+            (0x0b, filter),
+        ],
+    )
+}
+
+fn push_msg_v1_oh(msgs_buf: &mut Vec<u8>, mtype: u16, body: &[u8]) {
+    msgs_buf.extend_from_slice(&mtype.to_le_bytes());
+    msgs_buf.extend_from_slice(&u16::try_from(body.len()).unwrap().to_le_bytes());
+    msgs_buf.extend_from_slice(&[0_u8; 4]);
+    msgs_buf.extend_from_slice(body);
+    let pad = ((body.len() + 7) & !7) - body.len();
+    msgs_buf.resize(msgs_buf.len() + pad, 0);
+}
+
+fn push_v1_oh(buf: &mut Vec<u8>, msgs: &[(u16, Vec<u8>)]) -> u64 {
+    let mut body = Vec::new();
+    for (t, m) in msgs {
+        push_msg_v1_oh(&mut body, *t, m);
+    }
+    let off = buf.len() as u64;
+    buf.push(1);
+    buf.push(0);
+    buf.extend_from_slice(&u16::try_from(msgs.len()).unwrap().to_le_bytes());
+    buf.extend_from_slice(&1_u32.to_le_bytes());
+    buf.extend_from_slice(&u32::try_from(body.len()).unwrap().to_le_bytes());
+    buf.extend_from_slice(&[0_u8; 4]);
+    buf.extend_from_slice(&body);
+    off
+}
+
+fn set_v2_root(buf: &mut [u8], root_oh: u64) {
+    let eof = u32::try_from(buf.len()).unwrap();
+    buf[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
+    buf[20..24].copy_from_slice(&eof.to_le_bytes());
+    buf[24..28].copy_from_slice(&u32::try_from(root_oh).unwrap().to_le_bytes());
+}
+
+fn push_v3_btree_node(buf: &mut Vec<u8>, level: u8, child_addr: u32, chunk_len: u32) -> u32 {
+    let addr = buf.len() as u32;
+    buf.extend_from_slice(b"TREE");
+    buf.push(1);
+    buf.push(level);
+    buf.extend_from_slice(&1_u16.to_le_bytes());
+    buf.extend_from_slice(&u32::MAX.to_le_bytes());
+    buf.extend_from_slice(&u32::MAX.to_le_bytes());
+    buf.extend_from_slice(&chunk_len.to_le_bytes());
+    buf.extend_from_slice(&0_u32.to_le_bytes());
+    for _ in 0..7 {
+        buf.extend_from_slice(&0_u64.to_le_bytes());
+    }
+    buf.extend_from_slice(&child_addr.to_le_bytes());
+    addr
+}
+
+fn push_v2_ochk_group(
+    buf: &mut Vec<u8>,
+    xs: u64,
+    fcos: u64,
+    fcs: u64,
+    fns: u64,
+    kap: u64,
+) -> u64 {
+    let ochk_addr = buf.len() as u32;
+    let mut ochk_payload = Vec::new();
+    for (name, oh) in [("fNs", fns), ("kap", kap)] {
+        let (_, m) = link_v2_msg(name, oh);
+        push_msg_v2(&mut ochk_payload, 0x06, &m);
+    }
+    let ochk_len = 4 + ochk_payload.len() + 4;
+    buf.extend_from_slice(b"OCHK");
+    buf.extend_from_slice(&ochk_payload);
+    buf.extend_from_slice(&[0_u8; 4]);
+    let mut cont_body = Vec::new();
+    cont_body.extend_from_slice(&ochk_addr.to_le_bytes());
+    cont_body
+        .extend_from_slice(&u32::try_from(ochk_len).unwrap().to_le_bytes());
+    push_oh_v2_msgs(
+        buf,
+        &[
+            link_v2_msg("Xs", xs),
+            link_v2_msg("fCOs", fcos),
+            link_v2_msg("fCs", fcs),
+            (0x10, cont_body),
+        ],
+    )
+}
+
+fn build_v2_multi_group_zlib_bytes() -> Vec<u8> {
+    let mut buf = vec![0_u8; 32];
+    buf[..8].copy_from_slice(b"\x89HDF\r\n\x1a\n");
+    buf[8] = 2;
+    buf[9] = 4;
+    buf[10] = 4;
+
+    let oh_zsun = push_compact_f64_v2(&mut buf, &[1], &[0.0134]);
+    let oh_fco = push_contig_f64_v2(&mut buf, &[1], &[0.0], true);
+    let oh_fc = push_contig_f64_v2(&mut buf, &[1], &[0.0], false);
+    let oh_fn = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
+    let oh_zs = push_compact_f64_v2(&mut buf, &[2], &[0.02, 0.04]);
+    let oh_logrs = push_compact_f64_v2(&mut buf, &[2], &[-6.0, -5.0]);
+    let oh_logts = push_compact_f64_v2(&mut buf, &[2], &[3.4, 3.6]);
+
+    let oh_xs1 = push_compact_f64_v2(&mut buf, &[2], &[0.5, 0.7]);
+    let oh_fcos1 = push_compact_f64_v2(&mut buf, &[2], &[0.0, 0.2]);
+    let oh_fcs1 = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
+    let oh_fns1 = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
+    let oh_kap1 =
+        push_chunked_v4_zlib_f32(&mut buf, &[2, 2, 2, 2, 1, 1], ZLIB_FIXED, true);
+    let oh_z1 = push_oh_v2_msgs(
+        &mut buf,
+        &[
+            link_v2_msg("Xs", oh_xs1),
+            link_v2_msg("fCOs", oh_fcos1),
+            link_v2_msg("fCs", oh_fcs1),
+            link_v2_msg("fNs", oh_fns1),
+            link_v2_msg("kap", oh_kap1),
+        ],
+    );
+
+    let oh_xs2 = push_compact_f64_v2(&mut buf, &[4], &[0.2, 0.4, 0.6, 0.8]);
+    let oh_fcos2 = push_compact_f64_v2(&mut buf, &[4], &[0.0, 0.1, 0.2, 0.3]);
+    let oh_fcs2 = push_compact_f64_v2(&mut buf, &[2], &[0.0, 0.1]);
+    let oh_fns2 = push_compact_f64_v2(&mut buf, &[2], &[0.0, 0.1]);
+
+    let chunk_dyn_addr = buf.len() as u32;
+    buf.extend_from_slice(ZLIB_DYN);
+    let bt_leaf = push_v3_btree_node(
+        &mut buf,
+        0,
+        chunk_dyn_addr,
+        u32::try_from(ZLIB_DYN.len()).unwrap(),
+    );
+    let bt_root = push_v3_btree_node(&mut buf, 1, bt_leaf, 0);
+    let mut lay_v3 = vec![3_u8, 2_u8, 7_u8];
+    lay_v3.extend_from_slice(&bt_root.to_le_bytes());
+    for d in [2_u32, 2, 4, 4, 2, 2, 4] {
+        lay_v3.extend_from_slice(&d.to_le_bytes());
+    }
+    let oh_kap2 = push_oh_v2_msgs(
+        &mut buf,
+        &[
+            (0x01, ds_space_v2(&[2, 2, 4, 4, 2, 2])),
+            (0x03, ds_dtype_float(4, false)),
+            (0x08, lay_v3),
+            (0x0b, vec![2_u8, 1, 1, 0, 0, 0, 0, 0]),
+        ],
+    );
+    let oh_z2 =
+        push_v2_ochk_group(&mut buf, oh_xs2, oh_fcos2, oh_fcs2, oh_fns2, oh_kap2);
+
+    let root_oh = push_oh_v2_msgs(
+        &mut buf,
+        &[
+            link_v2_msg("Zsun", oh_zsun),
+            link_v2_msg("fCO_ref", oh_fco),
+            link_v2_msg("fC_ref", oh_fc),
+            link_v2_msg("fN_ref", oh_fn),
+            link_v2_msg("Zs", oh_zs),
+            link_v2_msg("logRs", oh_logrs),
+            link_v2_msg("logTs", oh_logts),
+            link_v2_msg("0.020000", oh_z1),
+            link_v2_msg("0.040000", oh_z2),
+        ],
+    );
+    set_v2_root(&mut buf, root_oh);
+    buf
+}
+
+fn build_v2_minimal_stored_bytes() -> Vec<u8> {
+    let mut buf = vec![0_u8; 32];
+    buf[..8].copy_from_slice(b"\x89HDF\r\n\x1a\n");
+    buf[8] = 2;
+    buf[9] = 4;
+    buf[10] = 4;
+    let oh_zsun = push_compact_f64_v2(&mut buf, &[1], &[0.0134]);
+    let oh_fco = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
+    let oh_fc = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
+    let oh_fn = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
+    let oh_zs = push_compact_f64_v2(&mut buf, &[1], &[0.02]);
+    let oh_lr = push_compact_f64_v2(&mut buf, &[2], &[-6.0, -5.0]);
+    let oh_lt = push_compact_f64_v2(&mut buf, &[2], &[3.4, 3.6]);
+    let oh_xs = push_compact_f64_v2(&mut buf, &[2], &[0.5, 0.7]);
+    let oh_fcos = push_compact_f64_v2(&mut buf, &[2], &[0.0, 0.2]);
+    let oh_fcs = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
+    let oh_fns = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
+    let oh_kap = push_chunked_v4_zlib_f32(
+        &mut buf,
+        &[2, 2, 2, 2, 1, 1],
+        ZLIB_STORED,
+        false,
+    );
+    let oh_z1 = push_oh_v2_msgs(
+        &mut buf,
+        &[
+            link_v2_msg("Xs", oh_xs),
+            link_v2_msg("fCOs", oh_fcos),
+            link_v2_msg("fCs", oh_fcs),
+            link_v2_msg("fNs", oh_fns),
+            link_v2_msg("kap", oh_kap),
+        ],
+    );
+    let root_oh = push_oh_v2_msgs(
+        &mut buf,
+        &[
+            link_v2_msg("Zsun", oh_zsun),
+            link_v2_msg("fCO_ref", oh_fco),
+            link_v2_msg("fC_ref", oh_fc),
+            link_v2_msg("fN_ref", oh_fn),
+            link_v2_msg("Zs", oh_zs),
+            link_v2_msg("logRs", oh_lr),
+            link_v2_msg("logTs", oh_lt),
+            link_v2_msg("0.020000", oh_z1),
+        ],
+    );
+    set_v2_root(&mut buf, root_oh);
+    buf
+}
+
+fn push_v1_compact_f64(buf: &mut Vec<u8>, dims: &[u32], vals: &[f64]) -> u64 {
+    let raw: Vec<u8> = vals.iter().flat_map(|x| x.to_le_bytes()).collect();
+    push_v1_oh(
+        buf,
+        &[
+            (0x0001, ds_space_v2(dims)),
+            (0x0003, ds_dtype_float(8, false)),
+            (0x0008, layout_compact(&raw)),
+        ],
+    )
+}
+
+fn push_v0_snod_gtree(buf: &mut Vec<u8>, entries: &[(u32, u64)]) -> u32 {
+    let snod = buf.len() as u32;
+    buf.extend_from_slice(b"SNOD");
+    buf.push(1);
+    buf.push(0);
+    buf.extend_from_slice(&u16::try_from(entries.len()).unwrap().to_le_bytes());
+    for &(name_off, oh) in entries {
+        buf.extend_from_slice(&name_off.to_le_bytes());
+        buf.extend_from_slice(&u32::try_from(oh).unwrap().to_le_bytes());
+        buf.extend_from_slice(&[0_u8; 24]);
+    }
+    let tree = buf.len() as u32;
+    buf.extend_from_slice(b"TREE");
+    buf.push(0);
+    buf.push(0);
+    buf.extend_from_slice(&1_u16.to_le_bytes());
+    buf.extend_from_slice(&u32::MAX.to_le_bytes());
+    buf.extend_from_slice(&u32::MAX.to_le_bytes());
+    buf.extend_from_slice(&0_u32.to_le_bytes());
+    buf.extend_from_slice(&snod.to_le_bytes());
+    tree
+}
+
+fn build_v0_symtab_bytes() -> Vec<u8> {
+    let mut v0 = vec![0_u8; 72];
+    v0[..8].copy_from_slice(b"\x89HDF\r\n\x1a\n");
+    v0[8] = 0;
+    v0[13] = 4;
+    v0[14] = 4;
+    let v1_zsun = push_v1_compact_f64(&mut v0, &[1], &[0.0134]);
+    let v1_zero = push_v1_compact_f64(&mut v0, &[1], &[0.0]);
+    let v1_zs = push_v1_compact_f64(&mut v0, &[1], &[0.02]);
+    let v1_ax = push_v1_compact_f64(&mut v0, &[2], &[-6.0, -5.0]);
+    let kap_undef = push_v1_oh(
+        &mut v0,
+        &[
+            (0x0001, ds_space_v2(&[2, 2, 1, 1, 1, 1])),
+            (0x0003, ds_dtype_float(4, false)),
+            (0x0008, layout_contiguous(u32::MAX, 16)),
+        ],
+    );
+    let v1_xs = push_v1_compact_f64(&mut v0, &[1], &[0.7]);
+    let v1_one = push_v1_compact_f64(&mut v0, &[1], &[0.0]);
+    let oh_zg = push_v1_oh(&mut v0, &[]);
+
+    let heap_seg_addr = v0.len() as u32;
+    let mut offsets = Vec::new();
+    for name in [
+        "Zsun", "fCO_ref", "fC_ref", "fN_ref", "Zs", "logRs", "logTs",
+        "0.020000", "Xs", "fCOs", "fCs", "fNs", "kap",
+    ] {
+        offsets.push((v0.len() as u32) - heap_seg_addr);
+        v0.extend_from_slice(name.as_bytes());
+        v0.push(0);
+    }
+    let sub_heap_addr = v0.len() as u32;
+    v0.extend_from_slice(b"HEAP\0\0\0\0");
+    v0.extend_from_slice(&256_u32.to_le_bytes());
+    v0.extend_from_slice(&0_u32.to_le_bytes());
+    v0.extend_from_slice(&heap_seg_addr.to_le_bytes());
+
+    let z_bt = push_v0_snod_gtree(
+        &mut v0,
+        &[
+            (offsets[8], v1_xs),
+            (offsets[9], v1_one),
+            (offsets[10], v1_one),
+            (offsets[11], v1_one),
+            (offsets[12], kap_undef),
+        ],
+    );
+    let mut z_sym_msg = Vec::new();
+    z_sym_msg.extend_from_slice(&z_bt.to_le_bytes());
+    z_sym_msg.extend_from_slice(&sub_heap_addr.to_le_bytes());
+    let z_oh_sym = push_v1_oh(&mut v0, &[(0x0011, z_sym_msg)]);
+
+    let r_bt = push_v0_snod_gtree(
+        &mut v0,
+        &[
+            (offsets[0], v1_zsun),
+            (offsets[1], v1_zero),
+            (offsets[2], v1_zero),
+            (offsets[3], v1_zero),
+            (offsets[4], v1_zs),
+            (offsets[5], v1_ax),
+            (offsets[6], v1_ax),
+            (offsets[7], z_oh_sym),
+        ],
+    );
+    let eof_v0 = v0.len() as u32;
+    v0[24..28].copy_from_slice(&0_u32.to_le_bytes());
+    v0[28..32].copy_from_slice(&u32::MAX.to_le_bytes());
+    v0[32..36].copy_from_slice(&eof_v0.to_le_bytes());
+    v0[36..40].copy_from_slice(&u32::MAX.to_le_bytes());
+    v0[44..48].copy_from_slice(&u32::try_from(oh_zg).unwrap().to_le_bytes());
+    v0[48..52].copy_from_slice(&1_u32.to_le_bytes());
+    v0[56..60].copy_from_slice(&r_bt.to_le_bytes());
+    v0[60..64].copy_from_slice(&sub_heap_addr.to_le_bytes());
+    v0
+}
+
+fn make_chunked_filter_h5(
+    dims: &[u32],
+    elem_sz: u32,
+    payload: &[u8],
+    filt_msg: &[u8],
+    fmask: u32,
+    contig_bad: bool,
+) -> Vec<u8> {
+    let mut buf = build_v2_minimal_stored_bytes();
+    let ch_addr = u32::try_from(buf.len()).unwrap();
+    buf.extend_from_slice(payload);
+    let mut lay =
+        vec![4_u8, 2_u8, 0x02_u8, u8::try_from(dims.len()).unwrap(), 4_u8];
+    for &d in dims {
+        lay.extend_from_slice(&d.to_le_bytes());
+    }
+    lay.push(1);
+    lay.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_le_bytes());
+    lay.extend_from_slice(&fmask.to_le_bytes());
+    lay.extend_from_slice(&ch_addr.to_le_bytes());
+    let mut msgs = vec![
+        (0x01_u8, ds_space_v2(dims)),
+        (0x03_u8, ds_dtype_float(elem_sz, false)),
+        (0x08_u8, lay),
+    ];
+    if !filt_msg.is_empty() {
+        msgs.push((0x0b_u8, filt_msg.to_vec()));
+    }
+    let oh_target = if contig_bad {
+        push_oh_v2_msgs(
+            &mut buf,
+            &[
+                (0x01, ds_space_v2(&[1])),
+                (0x03, ds_dtype_float(8, false)),
+                (0x08, layout_contiguous(0x00ff_fff0, 8)),
+            ],
+        )
+    } else {
+        push_oh_v2_msgs(&mut buf, &msgs)
+    };
+    let r = push_oh_v2_msgs(&mut buf, &[link_v2_msg("Zsun", oh_target)]);
+    set_v2_root(&mut buf, r);
+    buf
+}
+
+fn patched_co_cache_record5_bytes(offset: usize, val: f64) -> Vec<u8> {
+    let ok_txt = synthetic_co_ascii(
+        KAP_TABLE_CO_ENHANCED_FORM,
+        KAP_MIN_VERSION,
+        0.70,
+        0.02,
+    );
+    let (co_xt, _, co_ver) =
+        read_kap_co_x_table_ascii(&ok_txt, 0.70, 0.02).unwrap();
+    let mut co_cache = Vec::new();
+    write_kap_co_x_table_cache(
+        std::slice::from_ref(&co_xt),
+        0,
+        &mut co_cache,
+        4,
+        4,
+        co_ver,
+    )
+    .unwrap();
+    let mut pos = 0_usize;
+    for _ in 0..4 {
+        let rlen = usize::try_from(i32::from_le_bytes(
+            co_cache[pos..pos + 4].try_into().unwrap(),
+        ))
+        .unwrap();
+        pos += 8 + rlen;
+    }
+    co_cache[pos + offset..pos + offset + 8]
+        .copy_from_slice(&val.to_le_bytes());
+    co_cache
+}
+
+// ---------------------------------------------------------------------------
+// cache_write: fixed & CO ASCII / binary roundtrips, dbg_cache, prepare, errors
+// ---------------------------------------------------------------------------
+
+#[test]
+fn read_kap_x_table_ascii_with_valid_table_parses_version_and_grid() {
+    let asc = synthetic_fixed_ascii(
+        KAP_TABLE_FIXED_METAL_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (tbl, ver) = read_kap_x_table_ascii(&asc, 0.7, 0.02).unwrap();
+    assert_eq!(ver, KAP_MIN_VERSION);
+    assert_eq!(tbl.log_rs.len(), 4);
+}
+
+#[test]
+fn read_kap_x_table_ascii_with_wrong_form_returns_error() {
+    assert!(read_kap_x_table_ascii(
+        &synthetic_fixed_ascii(2, 37, 0.7, 0.02),
+        0.7,
+        0.02
+    )
+    .is_err());
+}
+
+#[test]
+fn read_kap_x_table_ascii_with_old_version_returns_error() {
+    assert!(read_kap_x_table_ascii(
+        &synthetic_fixed_ascii(1, 10, 0.7, 0.02),
+        0.7,
+        0.02
+    )
+    .is_err());
+}
+
+#[test]
+fn read_kap_x_table_ascii_with_mismatched_x_returns_error() {
+    let asc = synthetic_fixed_ascii(
+        KAP_TABLE_FIXED_METAL_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    assert!(read_kap_x_table_ascii(&asc, 0.5, 0.02).is_err());
+}
+
+#[test]
+fn write_kap_x_table_cache_and_read_roundtrip_preserves_grid() {
+    let asc = synthetic_fixed_ascii(
+        KAP_TABLE_FIXED_METAL_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (tbl, ver) = read_kap_x_table_ascii(&asc, 0.7, 0.02).unwrap();
     let mut bin_buf = Vec::new();
-    let x_tables = std::slice::from_ref(&tbl);
-    write_kap_x_table_cache(x_tables, 0, &mut bin_buf, ver, false).unwrap();
+    write_kap_x_table_cache(std::slice::from_ref(&tbl), 0, &mut bin_buf, ver, false)
+        .unwrap();
+    let rt =
+        read_kap_x_table_cache(&bin_buf, 0.7, 0.02, Some(ver), Some((4, 4)))
+            .unwrap();
+    assert_eq!(rt.log_rs, tbl.log_rs);
+}
+
+#[test]
+fn write_kap_x_table_cache_with_oob_index_returns_missing_table() {
+    let asc = synthetic_fixed_ascii(
+        KAP_TABLE_FIXED_METAL_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (tbl, ver) = read_kap_x_table_ascii(&asc, 0.7, 0.02).unwrap();
     assert!(matches!(
-        write_kap_x_table_cache(x_tables, 9, &mut Vec::new(), ver, false),
+        write_kap_x_table_cache(&[tbl], 9, &mut Vec::new(), ver, false),
         Err(KapError::MissingTable(_))
     ));
-    let rt = read_kap_x_table_cache(&bin_buf, 0.7, 0.02, Some(ver), Some((4, 4))).unwrap();
-    assert_eq!(rt.log_rs, tbl.log_rs);
-    assert!(read_kap_x_table_cache(&bin_buf, 0.7, 0.02, Some(ver + 1), Some((4, 4))).is_err());
-    assert!(read_kap_x_table_cache(&bin_buf, 0.7, 0.02, Some(ver), Some((5, 4))).is_err());
-    assert!(read_kap_x_table_cache(&bin_buf, 0.5, 0.02, None, None).is_err());
-    assert!(read_kap_x_table_cache(&bin_buf[..8], 0.7, 0.02, None, None).is_err());
+}
 
-    // dbg_cache plaintext mode with finite, huge-exp, 0.0, NaN, Inf
+#[test]
+fn read_kap_x_table_cache_with_version_mismatch_returns_error() {
+    let asc = synthetic_fixed_ascii(
+        KAP_TABLE_FIXED_METAL_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (tbl, ver) = read_kap_x_table_ascii(&asc, 0.7, 0.02).unwrap();
+    let mut bin_buf = Vec::new();
+    write_kap_x_table_cache(&[tbl], 0, &mut bin_buf, ver, false).unwrap();
+    assert!(
+        read_kap_x_table_cache(&bin_buf, 0.7, 0.02, Some(ver + 1), Some((4, 4)))
+            .is_err()
+    );
+}
+
+#[test]
+fn read_kap_x_table_cache_with_grid_size_mismatch_returns_error() {
+    let asc = synthetic_fixed_ascii(
+        KAP_TABLE_FIXED_METAL_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (tbl, ver) = read_kap_x_table_ascii(&asc, 0.7, 0.02).unwrap();
+    let mut bin_buf = Vec::new();
+    write_kap_x_table_cache(&[tbl], 0, &mut bin_buf, ver, false).unwrap();
+    assert!(
+        read_kap_x_table_cache(&bin_buf, 0.7, 0.02, Some(ver), Some((5, 4)))
+            .is_err()
+    );
+}
+
+#[test]
+fn read_kap_x_table_cache_with_x_mismatch_returns_error() {
+    let asc = synthetic_fixed_ascii(
+        KAP_TABLE_FIXED_METAL_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (tbl, ver) = read_kap_x_table_ascii(&asc, 0.7, 0.02).unwrap();
+    let mut bin_buf = Vec::new();
+    write_kap_x_table_cache(&[tbl], 0, &mut bin_buf, ver, false).unwrap();
+    assert!(read_kap_x_table_cache(&bin_buf, 0.5, 0.02, None, None).is_err());
+}
+
+#[test]
+fn read_kap_x_table_cache_with_truncated_bytes_returns_error() {
+    let asc = synthetic_fixed_ascii(
+        KAP_TABLE_FIXED_METAL_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (tbl, ver) = read_kap_x_table_ascii(&asc, 0.7, 0.02).unwrap();
+    let mut bin_buf = Vec::new();
+    write_kap_x_table_cache(&[tbl], 0, &mut bin_buf, ver, false).unwrap();
+    assert!(read_kap_x_table_cache(&bin_buf[..8], 0.7, 0.02, None, None).is_err());
+}
+
+#[test]
+fn write_kap_x_table_cache_dbg_mode_formats_nonfinite_and_extreme_floats() {
+    let asc = synthetic_fixed_ascii(
+        KAP_TABLE_FIXED_METAL_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (mut tbl, ver) = read_kap_x_table_ascii(&asc, 0.7, 0.02).unwrap();
     tbl.x = 0.0;
     tbl.z = f64::NAN;
     tbl.log_r_min = f64::INFINITY;
@@ -222,76 +1124,462 @@ fn cache_write_ascii_and_binary_roundtrips_and_errors_work() {
     let dbg_str = String::from_utf8(dbg_txt).unwrap();
     assert!(dbg_str.contains("NaN"));
     assert!(dbg_str.contains("inf"));
-
-    // prepare_kap_x_table lifecycle
-    let dir = TempDirGuard::new("spyres_cache_fixed");
-    let asc = dir.dir.join("fixed.data");
-    let cache = dir.dir.join("fixed.bin");
-    let tmp = dir.dir.join("fixed.bin.tmp");
-    std::fs::write(&asc, &fixed_ascii).unwrap();
-    let later = prepare_kap_x_table(0.7, 0.02, true, &asc, Some(&cache), Some(&tmp)).unwrap();
-    assert_eq!(later.log_rs, [] as [f64; 0]);
-    assert!(later.spline_data().is_err());
-    let loaded1 = prepare_kap_x_table(0.7, 0.02, false, &asc, Some(&cache), Some(&tmp)).unwrap();
-    assert_eq!(loaded1.log_rs.len(), 4);
-    assert!(cache.exists());
-    let loaded_hit = prepare_kap_x_table(0.7, 0.02, false, &asc, Some(&cache), None).unwrap();
-    assert_eq!(loaded_hit.log_ts.len(), 4);
-    std::fs::write(&cache, b"corrupt_cache").unwrap();
-    let fallback = prepare_kap_x_table(0.7, 0.02, false, &asc, Some(&cache), None).unwrap();
-    assert_eq!(fallback.log_rs.len(), 4);
-    assert!(prepare_kap_x_table(0.7, 0.02, false, &dir.dir.join("missing.data"), None, None).is_err());
-    assert!(read_kap_x_table_ascii(&synthetic_fixed_ascii(2, 37, 0.7, 0.02), 0.7, 0.02).is_err());
-    assert!(read_kap_x_table_ascii(&synthetic_fixed_ascii(1, 10, 0.7, 0.02), 0.7, 0.02).is_err());
-    assert!(read_kap_x_table_ascii(&fixed_ascii, 0.5, 0.02).is_err());
-
-    // 2. CO ASCII & binary cache round-trip + error paths
-    let co_ascii = synthetic_co_ascii(KAP_TABLE_CO_ENHANCED_FORM, KAP_MIN_VERSION, 0.7, 0.02);
-    let (co_tbl, zf, co_ver) = read_kap_co_x_table_ascii(&co_ascii, 0.7, 0.02).unwrap();
-    assert_eq!(co_tbl.num_co_tables, 4);
-    assert!((zf[0] - 0.2).abs() < 1e-12);
-    let mut co_bin = Vec::new();
-    let co_slice = std::slice::from_ref(&co_tbl);
-    write_kap_co_x_table_cache(co_slice, 0, &mut co_bin, 4, 4, co_ver).unwrap();
-    assert!(write_kap_co_x_table_cache(co_slice, 5, &mut Vec::new(), 4, 4, co_ver).is_err());
-    assert!(write_kap_co_x_table_cache(co_slice, 0, &mut Vec::new(), 10, 4, co_ver).is_err());
-    let co_rt = read_kap_co_x_table_cache(&co_bin, 0.7, 0.02, Some(co_ver), Some((4, 4)), Some(4)).unwrap();
-    assert_eq!(co_rt.num_co_tables, 4);
-    assert!(read_kap_co_x_table_cache(&co_bin, 0.7, 0.02, Some(co_ver + 1), Some((4, 4)), Some(4)).is_err());
-    assert!(read_kap_co_x_table_cache(&co_bin, 0.7, 0.02, Some(co_ver), Some((5, 4)), Some(4)).is_err());
-    assert!(read_kap_co_x_table_cache(&co_bin, 0.7, 0.02, Some(co_ver), Some((4, 4)), Some(8)).is_err());
-    assert!(read_kap_co_x_table_cache(&co_bin, 0.5, 0.02, None, None, None).is_err());
-
-    let co_asc = dir.dir.join("co.data");
-    let co_cache = dir.dir.join("co.bin");
-    let co_tmp = dir.dir.join("co.bin.tmp");
-    std::fs::write(&co_asc, &co_ascii).unwrap();
-    let (co_later, _) = prepare_kap_co_x_table(0.7, 0.02, true, &co_asc, Some(&co_cache), None).unwrap();
-    assert_eq!(co_later.log_rs, [] as [f64; 0]);
-    let (co_hit1, _) = prepare_kap_co_x_table(0.7, 0.02, false, &co_asc, Some(&co_cache), Some(&co_tmp)).unwrap();
-    assert_eq!(co_hit1.co_tables.len(), 4);
-    let (co_hit2, _) = prepare_kap_co_x_table(0.7, 0.02, false, &co_asc, Some(&co_cache), None).unwrap();
-    assert_eq!(co_hit2.co_tables.len(), 4);
-    std::fs::write(&co_cache, b"bad").unwrap();
-    let _ = prepare_kap_co_x_table(0.7, 0.02, false, &co_asc, Some(&co_cache), None).unwrap();
-    assert!(prepare_kap_co_x_table(0.7, 0.02, false, &dir.dir.join("no_co.data"), None, None).is_err());
-    assert!(read_kap_co_x_table_ascii(&synthetic_co_ascii(1, 37, 0.7, 0.02), 0.7, 0.02).is_err());
-    assert!(read_kap_co_x_table_ascii(&synthetic_co_ascii(2, 12, 0.7, 0.02), 0.7, 0.02).is_err());
 }
 
 #[test]
-fn controls_io_init_namelist_parser_store_and_handle_lifecycle_work() {
-    let dir = TempDirGuard::new("spyres_kap_ctrls");
+fn prepare_kap_x_table_with_read_later_defers_spline_data() {
+    let dir = TempDirGuard::new("spyres_cache_later");
+    let asc = dir.dir.join("fixed.data");
+    let cache = dir.dir.join("fixed.bin");
+    let tmp = dir.dir.join("fixed.bin.tmp");
+    std::fs::write(
+        &asc,
+        synthetic_fixed_ascii(
+            KAP_TABLE_FIXED_METAL_FORM,
+            KAP_MIN_VERSION,
+            0.7,
+            0.02,
+        ),
+    )
+    .unwrap();
+    let later =
+        prepare_kap_x_table(0.7, 0.02, true, &asc, Some(&cache), Some(&tmp))
+            .unwrap();
+    assert_eq!(later.log_rs, [] as [f64; 0]);
+    assert!(later.spline_data().is_err());
+}
+
+#[test]
+fn prepare_kap_x_table_writes_cache_then_reloads_on_hit() {
+    let dir = TempDirGuard::new("spyres_cache_hit");
+    let asc = dir.dir.join("fixed.data");
+    let cache = dir.dir.join("fixed.bin");
+    let tmp = dir.dir.join("fixed.bin.tmp");
+    std::fs::write(
+        &asc,
+        synthetic_fixed_ascii(
+            KAP_TABLE_FIXED_METAL_FORM,
+            KAP_MIN_VERSION,
+            0.7,
+            0.02,
+        ),
+    )
+    .unwrap();
+    let loaded1 =
+        prepare_kap_x_table(0.7, 0.02, false, &asc, Some(&cache), Some(&tmp))
+            .unwrap();
+    assert_eq!(loaded1.log_rs.len(), 4);
+    assert!(cache.exists());
+    let loaded_hit =
+        prepare_kap_x_table(0.7, 0.02, false, &asc, Some(&cache), None).unwrap();
+    assert_eq!(loaded_hit.log_ts.len(), 4);
+}
+
+#[test]
+fn prepare_kap_x_table_with_corrupt_cache_rebuilds_from_ascii() {
+    let dir = TempDirGuard::new("spyres_cache_corrupt");
+    let asc = dir.dir.join("fixed.data");
+    let cache = dir.dir.join("fixed.bin");
+    std::fs::write(
+        &asc,
+        synthetic_fixed_ascii(
+            KAP_TABLE_FIXED_METAL_FORM,
+            KAP_MIN_VERSION,
+            0.7,
+            0.02,
+        ),
+    )
+    .unwrap();
+    std::fs::write(&cache, b"corrupt_cache").unwrap();
+    let fallback =
+        prepare_kap_x_table(0.7, 0.02, false, &asc, Some(&cache), None).unwrap();
+    assert_eq!(fallback.log_rs.len(), 4);
+}
+
+#[test]
+fn prepare_kap_x_table_with_missing_ascii_returns_error() {
+    let dir = TempDirGuard::new("spyres_cache_miss");
+    assert!(prepare_kap_x_table(
+        0.7,
+        0.02,
+        false,
+        &dir.dir.join("missing.data"),
+        None,
+        None
+    )
+    .is_err());
+}
+
+#[test]
+fn read_kap_co_x_table_ascii_with_valid_table_parses_four_subtables() {
+    let co_ascii = synthetic_co_ascii(
+        KAP_TABLE_CO_ENHANCED_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (co_tbl, zf, _) =
+        read_kap_co_x_table_ascii(&co_ascii, 0.7, 0.02).unwrap();
+    assert_eq!(co_tbl.num_co_tables, 4);
+    assert!((zf[0] - 0.2).abs() < 1e-12);
+}
+
+#[test]
+fn write_kap_co_x_table_cache_and_read_roundtrip_preserves_count() {
+    let co_ascii = synthetic_co_ascii(
+        KAP_TABLE_CO_ENHANCED_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (co_tbl, _, co_ver) =
+        read_kap_co_x_table_ascii(&co_ascii, 0.7, 0.02).unwrap();
+    let mut co_bin = Vec::new();
+    write_kap_co_x_table_cache(
+        std::slice::from_ref(&co_tbl),
+        0,
+        &mut co_bin,
+        4,
+        4,
+        co_ver,
+    )
+    .unwrap();
+    let co_rt = read_kap_co_x_table_cache(
+        &co_bin,
+        0.7,
+        0.02,
+        Some(co_ver),
+        Some((4, 4)),
+        Some(4),
+    )
+    .unwrap();
+    assert_eq!(co_rt.num_co_tables, 4);
+}
+
+#[test]
+fn write_kap_co_x_table_cache_with_oob_index_returns_error() {
+    let co_ascii = synthetic_co_ascii(
+        KAP_TABLE_CO_ENHANCED_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (co_tbl, _, co_ver) =
+        read_kap_co_x_table_ascii(&co_ascii, 0.7, 0.02).unwrap();
+    assert!(write_kap_co_x_table_cache(
+        &[co_tbl],
+        5,
+        &mut Vec::new(),
+        4,
+        4,
+        co_ver
+    )
+    .is_err());
+}
+
+#[test]
+fn write_kap_co_x_table_cache_with_mismatched_num_log_rs_returns_error() {
+    let co_ascii = synthetic_co_ascii(
+        KAP_TABLE_CO_ENHANCED_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (co_tbl, _, co_ver) =
+        read_kap_co_x_table_ascii(&co_ascii, 0.7, 0.02).unwrap();
+    assert!(write_kap_co_x_table_cache(
+        &[co_tbl],
+        0,
+        &mut Vec::new(),
+        10,
+        4,
+        co_ver
+    )
+    .is_err());
+}
+
+#[test]
+fn read_kap_co_x_table_cache_with_version_mismatch_returns_error() {
+    let co_ascii = synthetic_co_ascii(
+        KAP_TABLE_CO_ENHANCED_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (co_tbl, _, co_ver) =
+        read_kap_co_x_table_ascii(&co_ascii, 0.7, 0.02).unwrap();
+    let mut co_bin = Vec::new();
+    write_kap_co_x_table_cache(&[co_tbl], 0, &mut co_bin, 4, 4, co_ver)
+        .unwrap();
+    assert!(read_kap_co_x_table_cache(
+        &co_bin,
+        0.7,
+        0.02,
+        Some(co_ver + 1),
+        Some((4, 4)),
+        Some(4)
+    )
+    .is_err());
+}
+
+#[test]
+fn read_kap_co_x_table_cache_with_grid_size_mismatch_returns_error() {
+    let co_ascii = synthetic_co_ascii(
+        KAP_TABLE_CO_ENHANCED_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (co_tbl, _, co_ver) =
+        read_kap_co_x_table_ascii(&co_ascii, 0.7, 0.02).unwrap();
+    let mut co_bin = Vec::new();
+    write_kap_co_x_table_cache(&[co_tbl], 0, &mut co_bin, 4, 4, co_ver)
+        .unwrap();
+    assert!(read_kap_co_x_table_cache(
+        &co_bin,
+        0.7,
+        0.02,
+        Some(co_ver),
+        Some((5, 4)),
+        Some(4)
+    )
+    .is_err());
+}
+
+#[test]
+fn read_kap_co_x_table_cache_with_table_count_mismatch_returns_error() {
+    let co_ascii = synthetic_co_ascii(
+        KAP_TABLE_CO_ENHANCED_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (co_tbl, _, co_ver) =
+        read_kap_co_x_table_ascii(&co_ascii, 0.7, 0.02).unwrap();
+    let mut co_bin = Vec::new();
+    write_kap_co_x_table_cache(&[co_tbl], 0, &mut co_bin, 4, 4, co_ver)
+        .unwrap();
+    assert!(read_kap_co_x_table_cache(
+        &co_bin,
+        0.7,
+        0.02,
+        Some(co_ver),
+        Some((4, 4)),
+        Some(8)
+    )
+    .is_err());
+}
+
+#[test]
+fn read_kap_co_x_table_cache_with_x_mismatch_returns_error() {
+    let co_ascii = synthetic_co_ascii(
+        KAP_TABLE_CO_ENHANCED_FORM,
+        KAP_MIN_VERSION,
+        0.7,
+        0.02,
+    );
+    let (co_tbl, _, co_ver) =
+        read_kap_co_x_table_ascii(&co_ascii, 0.7, 0.02).unwrap();
+    let mut co_bin = Vec::new();
+    write_kap_co_x_table_cache(&[co_tbl], 0, &mut co_bin, 4, 4, co_ver)
+        .unwrap();
+    assert!(
+        read_kap_co_x_table_cache(&co_bin, 0.5, 0.02, None, None, None).is_err()
+    );
+}
+
+#[test]
+fn prepare_kap_co_x_table_with_read_later_defers_grid() {
+    let dir = TempDirGuard::new("spyres_co_later");
+    let co_asc = dir.dir.join("co.data");
+    let co_cache = dir.dir.join("co.bin");
+    std::fs::write(
+        &co_asc,
+        synthetic_co_ascii(
+            KAP_TABLE_CO_ENHANCED_FORM,
+            KAP_MIN_VERSION,
+            0.7,
+            0.02,
+        ),
+    )
+    .unwrap();
+    let (co_later, _) =
+        prepare_kap_co_x_table(0.7, 0.02, true, &co_asc, Some(&co_cache), None)
+            .unwrap();
+    assert_eq!(co_later.log_rs, [] as [f64; 0]);
+}
+
+#[test]
+fn prepare_kap_co_x_table_writes_cache_then_reloads_on_hit() {
+    let dir = TempDirGuard::new("spyres_co_hit");
+    let co_asc = dir.dir.join("co.data");
+    let co_cache = dir.dir.join("co.bin");
+    let co_tmp = dir.dir.join("co.bin.tmp");
+    std::fs::write(
+        &co_asc,
+        synthetic_co_ascii(
+            KAP_TABLE_CO_ENHANCED_FORM,
+            KAP_MIN_VERSION,
+            0.7,
+            0.02,
+        ),
+    )
+    .unwrap();
+    let (co_hit1, _) = prepare_kap_co_x_table(
+        0.7,
+        0.02,
+        false,
+        &co_asc,
+        Some(&co_cache),
+        Some(&co_tmp),
+    )
+    .unwrap();
+    assert_eq!(co_hit1.co_tables.len(), 4);
+    let (co_hit2, _) =
+        prepare_kap_co_x_table(0.7, 0.02, false, &co_asc, Some(&co_cache), None)
+            .unwrap();
+    assert_eq!(co_hit2.co_tables.len(), 4);
+}
+
+#[test]
+fn prepare_kap_co_x_table_with_corrupt_cache_rebuilds_from_ascii() {
+    let dir = TempDirGuard::new("spyres_co_corrupt");
+    let co_asc = dir.dir.join("co.data");
+    let co_cache = dir.dir.join("co.bin");
+    std::fs::write(
+        &co_asc,
+        synthetic_co_ascii(
+            KAP_TABLE_CO_ENHANCED_FORM,
+            KAP_MIN_VERSION,
+            0.7,
+            0.02,
+        ),
+    )
+    .unwrap();
+    std::fs::write(&co_cache, b"bad").unwrap();
+    let (tbl, _) =
+        prepare_kap_co_x_table(0.7, 0.02, false, &co_asc, Some(&co_cache), None)
+            .unwrap();
+    assert_eq!(tbl.co_tables.len(), 4);
+}
+
+#[test]
+fn prepare_kap_co_x_table_with_missing_ascii_returns_error() {
+    let dir = TempDirGuard::new("spyres_co_miss");
+    assert!(prepare_kap_co_x_table(
+        0.7,
+        0.02,
+        false,
+        &dir.dir.join("no_co.data"),
+        None,
+        None
+    )
+    .is_err());
+}
+
+#[test]
+fn read_kap_co_x_table_ascii_with_wrong_form_returns_error() {
+    assert!(
+        read_kap_co_x_table_ascii(&synthetic_co_ascii(1, 37, 0.7, 0.02), 0.7, 0.02)
+            .is_err()
+    );
+}
+
+#[test]
+fn read_kap_co_x_table_ascii_with_old_version_returns_error() {
+    assert!(
+        read_kap_co_x_table_ascii(&synthetic_co_ascii(2, 12, 0.7, 0.02), 0.7, 0.02)
+            .is_err()
+    );
+}
+
+#[test]
+fn read_kap_co_x_table_ascii_with_bad_header_float_returns_error() {
+    let s = "h\nc\n1 37 1 bad 0.02 0.2 0.1 0.5 0.2 4 -8.0 -5.0 4 5.5 6.1\n\n0 n\n---\n\n";
+    assert!(read_kap_co_x_table_ascii(s, 0.70, 0.02).is_err());
+}
+
+#[test]
+fn read_kap_co_x_table_ascii_with_truncated_header_returns_error() {
+    let s = "h\nc\n1 37 1\n\n0 n\n---\n\n";
+    assert!(read_kap_co_x_table_ascii(s, 0.70, 0.02).is_err());
+}
+
+#[test]
+fn read_kap_co_x_table_ascii_with_bad_num_dxc_gt_dxo_returns_error() {
+    let s = "h\nc\n1 37 1 0.70 0.02 0.2 0.1 0.5 0.2 4 -8.0 -5.0 4 5.5 6.1\n\nxyz num_dXC_gt_dXO\n---\n\n";
+    assert!(read_kap_co_x_table_ascii(s, 0.70, 0.02).is_err());
+}
+
+#[test]
+fn read_kap_co_x_table_ascii_with_wrong_subtable_index_returns_error() {
+    let s = "h\nc\n1 37 1 0.70 0.02 0.2 0.1 0.5 0.2 2 -8.0 -5.0 2 5.5 6.0\n\n0 n\n---\n\nc\n99 0.7 0.28 0.02 0.0 0.0\n";
+    assert!(read_kap_co_x_table_ascii(s, 0.70, 0.02).is_err());
+}
+
+#[test]
+fn read_kap_co_x_table_ascii_with_subtable_x_mismatch_returns_error() {
+    let s = "h\nc\n1 37 1 0.70 0.02 0.2 0.1 0.5 0.2 2 -8.0 -5.0 2 5.5 6.0\n\n0 n\n---\n\nc\n1 0.50 0.48 0.02 0.0 0.0\n";
+    assert!(read_kap_co_x_table_ascii(s, 0.70, 0.02).is_err());
+}
+
+#[test]
+fn read_kap_co_x_table_ascii_with_non_unit_abundance_sum_returns_error() {
+    let s = "h\nc\n1 37 1 0.70 0.02 0.2 0.1 0.5 0.2 2 -8.0 -5.0 2 5.5 6.0\n\n0 n\n---\n\nc\n1 0.70 0.10 0.02 0.0 0.0\n";
+    assert!(read_kap_co_x_table_ascii(s, 0.70, 0.02).is_err());
+}
+
+#[test]
+fn read_kap_co_x_table_cache_with_subtable_x_mismatch_returns_error() {
+    let bad = patched_co_cache_record5_bytes(8, 0.5);
+    assert!(
+        read_kap_co_x_table_cache(&bad, 0.70, 0.02, None, None, None).is_err()
+    );
+}
+
+#[test]
+fn read_kap_co_x_table_cache_with_non_unit_abundance_sum_returns_error() {
+    let bad = patched_co_cache_record5_bytes(16, 0.1);
+    assert!(
+        read_kap_co_x_table_cache(&bad, 0.70, 0.02, None, None, None).is_err()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// controls_io: init, namelist parser/writer, store, validation, handles
+// ---------------------------------------------------------------------------
+
+#[test]
+fn alloc_kap_handle_before_kap_init_returns_error() {
     let mut state = KapDefState::default();
-
-    // Uninitialized calls must fail cleanly
     assert!(alloc_kap_handle_using_inlist(&mut state, "").is_err());
-    assert!(read_namelist(&mut state, 1, "").is_err());
-    assert!(write_namelist(&state, 1, "").is_err());
+}
 
+#[test]
+fn read_namelist_before_kap_init_returns_error() {
+    let mut state = KapDefState::default();
+    assert!(read_namelist(&mut state, 1, "").is_err());
+}
+
+#[test]
+fn write_namelist_before_kap_init_returns_error() {
+    let state = KapDefState::default();
+    assert!(write_namelist(&state, 1, "").is_err());
+}
+
+#[test]
+fn kap_init_is_idempotent_on_second_call() {
+    let dir = TempDirGuard::new("spyres_kap_init");
+    let mut state = KapDefState::default();
     assert_eq!(kap_init(&mut state, true, &dir.dir.to_string_lossy()), 0);
-    // Idempotent second init
     assert_eq!(kap_init(&mut state, false, ""), 0);
+}
+
+#[test]
+fn alloc_kap_handle_with_extra_inlist_and_write_namelist_roundtrips_zbase() {
+    let dir = TempDirGuard::new("spyres_kap_nml");
+    let mut state = KapDefState::default();
+    assert_eq!(kap_init(&mut state, true, &dir.dir.to_string_lossy()), 0);
 
     let extra_path = dir.dir.join("inlist_extra");
     std::fs::write(
@@ -341,18 +1629,42 @@ fn controls_io_init_namelist_parser_store_and_handle_lifecycle_work() {
     )
     .unwrap();
 
-    let h = alloc_kap_handle_using_inlist(&mut state, &main_inlist.to_string_lossy()).unwrap();
+    let h = alloc_kap_handle_using_inlist(
+        &mut state,
+        &main_inlist.to_string_lossy(),
+    )
+    .unwrap();
     let nml_out = dir.dir.join("written_namelist.txt");
     write_namelist(&state, h, &nml_out.to_string_lossy()).unwrap();
     let written = std::fs::read_to_string(&nml_out).unwrap();
     assert!(written.contains("ZBASE=0.014"));
+    assert_eq!(
+        kap_get_control_namelist(&state, h, "zbase").unwrap().trim(),
+        "0.014"
+    );
+}
 
-    assert_eq!(kap_get_control_namelist(&state, h, "zbase").unwrap().trim(), "0.014");
+#[test]
+fn kap_set_and_get_control_namelist_updates_zbase() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_ctrls_set");
     kap_set_control_namelist(&mut state, h, "zbase", "0.02d0").unwrap();
-    assert_eq!(kap_get_control_namelist(&state, h, "zbase").unwrap().trim(), "0.02");
-    assert!(kap_get_control_namelist(&state, h, "nonexistent_ctrl").is_err());
+    assert_eq!(
+        kap_get_control_namelist(&state, h, "zbase").unwrap().trim(),
+        "0.02"
+    );
+}
 
-    // Custom user prefixes + grid variables
+#[test]
+fn kap_get_control_namelist_with_unknown_key_returns_error() {
+    let (_dir, state, h) = init_kap_state_with_handle("spyres_ctrls_get_unk");
+    assert!(kap_get_control_namelist(&state, h, "nonexistent_ctrl").is_err());
+}
+
+#[test]
+fn alloc_kap_handle_with_user_prefix_grids_populates_controls_for_writing() {
+    let dir = TempDirGuard::new("spyres_ctrls_user");
+    let mut state = KapDefState::default();
+    assert_eq!(kap_init(&mut state, true, &dir.dir.to_string_lossy()), 0);
     let user_inlist = dir.dir.join("inlist_user");
     std::fs::write(
         &user_inlist,
@@ -379,549 +1691,710 @@ fn controls_io_init_namelist_parser_store_and_handle_lifecycle_work() {
          /\n",
     )
     .unwrap();
-    let h_user = alloc_kap_handle_using_inlist(&mut state, &user_inlist.to_string_lossy()).unwrap();
-    let _wr = set_controls_for_writing(&state.handles[h_user - 1]);
+    let h_user = alloc_kap_handle_using_inlist(
+        &mut state,
+        &user_inlist.to_string_lossy(),
+    )
+    .unwrap();
+    let wr = set_controls_for_writing(&state.handles[h_user - 1]);
+    assert_eq!(wr.kap_file_prefix, "my_user_fixed");
+}
 
-    // Parser and bounds error paths
+#[test]
+fn validate_kap_type2_bounds_with_full_off_x_above_0_71_returns_error() {
     assert!(validate_kap_type2_bounds(0.8, 0.1, 0.001, 0.01).is_err());
-    assert!(validate_kap_type2_bounds(0.5, 0.8, 0.001, 0.01).is_err());
-    assert!(validate_kap_type2_bounds(0.2, 0.5, 0.001, 0.01).is_err());
-    assert!(validate_kap_type2_bounds(0.5, 0.2, 0.02, 0.01).is_err());
-    assert!(kap_set_control_namelist(&mut state, h, "unknown_var", "1").is_err());
-    assert!(kap_set_control_namelist(&mut state, h, "zbase", "bad_float").is_err());
-    assert!(kap_set_control_namelist(&mut state, h, "user_num_kap_xs", "-5").is_err());
-    assert!(kap_set_control_namelist(&mut state, h, "show_info", "maybe").is_err());
-    assert!(kap_set_control_namelist(&mut state, h, "kap_integer_ctrl(1)", "notint").is_err());
-    assert!(kap_set_control_namelist(&mut state, h, "kap_ctrl(0)", "1.0").is_err());
-    assert!(kap_set_control_namelist(&mut state, h, "kap_ctrl(99)", "1.0").is_err());
+}
 
+#[test]
+fn validate_kap_type2_bounds_with_full_on_x_above_0_71_returns_error() {
+    assert!(validate_kap_type2_bounds(0.5, 0.8, 0.001, 0.01).is_err());
+}
+
+#[test]
+fn validate_kap_type2_bounds_with_full_off_x_below_full_on_x_returns_error() {
+    assert!(validate_kap_type2_bounds(0.2, 0.5, 0.001, 0.01).is_err());
+}
+
+#[test]
+fn validate_kap_type2_bounds_with_full_off_dz_above_full_on_dz_returns_error() {
+    assert!(validate_kap_type2_bounds(0.5, 0.2, 0.02, 0.01).is_err());
+}
+
+#[test]
+fn kap_set_control_namelist_with_unknown_key_returns_error() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_set_unk");
+    assert!(kap_set_control_namelist(&mut state, h, "unknown_var", "1").is_err());
+}
+
+#[test]
+fn kap_set_control_namelist_with_invalid_float_returns_error() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_set_flt");
+    assert!(
+        kap_set_control_namelist(&mut state, h, "zbase", "bad_float").is_err()
+    );
+}
+
+#[test]
+fn kap_set_control_namelist_with_negative_user_num_xs_returns_error() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_set_neg");
+    assert!(
+        kap_set_control_namelist(&mut state, h, "user_num_kap_xs", "-5").is_err()
+    );
+}
+
+#[test]
+fn kap_set_control_namelist_with_invalid_logical_returns_error() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_set_bool");
+    assert!(
+        kap_set_control_namelist(&mut state, h, "show_info", "maybe").is_err()
+    );
+}
+
+#[test]
+fn kap_set_control_namelist_with_invalid_array_integer_returns_error() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_set_int");
+    assert!(kap_set_control_namelist(
+        &mut state,
+        h,
+        "kap_integer_ctrl(1)",
+        "notint"
+    )
+    .is_err());
+}
+
+#[test]
+fn kap_set_control_namelist_with_zero_subscript_returns_error() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_set_sub0");
+    assert!(
+        kap_set_control_namelist(&mut state, h, "kap_ctrl(0)", "1.0").is_err()
+    );
+}
+
+#[test]
+fn kap_set_control_namelist_with_oob_subscript_returns_error() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_set_sub99");
+    assert!(
+        kap_set_control_namelist(&mut state, h, "kap_ctrl(99)", "1.0").is_err()
+    );
+}
+
+#[test]
+fn store_controls_with_unknown_prefix_and_empty_grid_returns_error() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_store_unk");
     let mut bad_user = set_default_controls();
     bad_user.kap_file_prefix = "unknown_tbl".into();
     assert!(store_controls(&mut state, h, &bad_user).is_err());
+}
+
+#[test]
+fn store_controls_with_oversized_user_num_xs_returns_error() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_store_big");
+    let mut bad_user = set_default_controls();
     bad_user.kap_file_prefix = "unknown_tbl_2".into();
     bad_user.user_num_kap_xs = 100;
     bad_user.user_num_kap_zs = 1;
     assert!(store_controls(&mut state, h, &bad_user).is_err());
-
-    // Missing extra inlist at level=2 errors; missing level=1 falls back to defaults
-    let mut extra_nml = set_default_controls();
-    assert!(read_controls_file(&mut state, h, &mut extra_nml, "missing_lv2", 2).is_err());
-    assert!(read_controls_file(&mut state, h, &mut extra_nml, "missing_lv1", 1).is_ok());
-
-    // Exhaust all 10 handles
-    while alloc_kap_handle_using_inlist(&mut state, "").is_ok() {}
-    assert!(alloc_kap_handle_using_inlist(&mut state, "").is_err());
-    assert!(kap_get_control_namelist(&state, 0, "zbase").is_err());
-    assert!(kap_get_control_namelist(&state, 99, "zbase").is_err());
-}
-
-fn push_msg_v2(buf: &mut Vec<u8>, mtype: u8, body: &[u8]) {
-    buf.push(mtype);
-    buf.extend_from_slice(&u16::try_from(body.len()).unwrap().to_le_bytes());
-    buf.push(0);
-    buf.extend_from_slice(body);
-}
-
-fn push_oh_v2_msgs(buf: &mut Vec<u8>, msgs: &[(u8, Vec<u8>)]) -> u64 {
-    let mut payload = Vec::new();
-    for (t, b) in msgs {
-        push_msg_v2(&mut payload, *t, b);
-    }
-    let off = buf.len() as u64;
-    buf.extend_from_slice(b"OHDR");
-    buf.push(2); // version 2
-    buf.push(0x01); // 2-byte chunk0 size
-    let chunk0_sz = u16::try_from(payload.len() + 4).unwrap();
-    buf.extend_from_slice(&chunk0_sz.to_le_bytes());
-    buf.extend_from_slice(&payload);
-    buf.extend_from_slice(&[0_u8; 4]);
-    off
-}
-
-fn ds_space_v2(dims: &[u32]) -> Vec<u8> {
-    let mut b = vec![2_u8, u8::try_from(dims.len()).unwrap(), 0, 0];
-    for &d in dims {
-        b.extend_from_slice(&d.to_le_bytes());
-    }
-    b
-}
-
-fn ds_dtype_float(elem_size: u32, big_endian: bool) -> Vec<u8> {
-    let mut b = vec![0x11_u8, if big_endian { 0x21 } else { 0x20 }, 0, 0];
-    b.extend_from_slice(&elem_size.to_le_bytes());
-    b
-}
-
-fn link_v2_msg(name: &str, target: u64) -> (u8, Vec<u8>) {
-    let mut b = vec![1_u8, 0x00, u8::try_from(name.len()).unwrap()];
-    b.extend_from_slice(name.as_bytes());
-    b.extend_from_slice(&u32::try_from(target).unwrap().to_le_bytes());
-    (0x06, b)
-}
-
-fn layout_compact(raw: &[u8]) -> Vec<u8> {
-    let mut b = vec![3_u8, 0_u8];
-    b.extend_from_slice(&u16::try_from(raw.len()).unwrap().to_le_bytes());
-    b.extend_from_slice(raw);
-    b
-}
-
-fn layout_contiguous(addr: u32, size: u32) -> Vec<u8> {
-    let mut b = vec![3_u8, 1_u8];
-    b.extend_from_slice(&addr.to_le_bytes());
-    b.extend_from_slice(&size.to_le_bytes());
-    b
-}
-
-fn push_contig_f64_v2(buf: &mut Vec<u8>, dims: &[u32], vals: &[f64], big_endian: bool) -> u64 {
-    let addr = buf.len() as u32;
-    for &v in vals {
-        let bytes = if big_endian { v.to_be_bytes() } else { v.to_le_bytes() };
-        buf.extend_from_slice(&bytes);
-    }
-    let sz = u32::try_from(vals.len() * 8).unwrap();
-    push_oh_v2_msgs(
-        buf,
-        &[
-            (0x01, ds_space_v2(dims)),
-            (0x03, ds_dtype_float(8, big_endian)),
-            (0x08, layout_contiguous(addr, sz)),
-        ],
-    )
-}
-
-fn push_compact_f64_v2(buf: &mut Vec<u8>, dims: &[u32], vals: &[f64]) -> u64 {
-    let mut raw = Vec::new();
-    for &v in vals {
-        raw.extend_from_slice(&v.to_le_bytes());
-    }
-    push_oh_v2_msgs(
-        buf,
-        &[
-            (0x01, ds_space_v2(dims)),
-            (0x03, ds_dtype_float(8, false)),
-            (0x08, layout_compact(&raw)),
-        ],
-    )
-}
-
-fn push_chunked_v4_zlib_f32(
-    buf: &mut Vec<u8>,
-    dims: &[u32],
-    zlib_bytes: &[u8],
-    use_v1_filter: bool,
-) -> u64 {
-    let chunk_addr = buf.len() as u32;
-    buf.extend_from_slice(zlib_bytes);
-    let mut layout = vec![4_u8, 2_u8, 0x02_u8, u8::try_from(dims.len()).unwrap(), 4_u8];
-    for &d in dims {
-        layout.extend_from_slice(&d.to_le_bytes());
-    }
-    layout.push(1); // single chunk index type
-    layout.extend_from_slice(&u32::try_from(zlib_bytes.len()).unwrap().to_le_bytes());
-    layout.extend_from_slice(&0_u32.to_le_bytes());
-    layout.extend_from_slice(&chunk_addr.to_le_bytes());
-    let filter = if use_v1_filter {
-        vec![1_u8, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
-    } else {
-        vec![2_u8, 1, 1, 0, 0, 0, 0, 0]
-    };
-    push_oh_v2_msgs(
-        buf,
-        &[
-            (0x01, ds_space_v2(dims)),
-            (0x03, ds_dtype_float(4, false)),
-            (0x08, layout),
-            (0x0b, filter),
-        ],
-    )
-}
-
-fn push_v1_oh(buf: &mut Vec<u8>, msgs: &[(u16, Vec<u8>)]) -> u64 {
-    let mut body = Vec::new();
-    for (t, m) in msgs {
-        body.extend_from_slice(&t.to_le_bytes());
-        body.extend_from_slice(&u16::try_from(m.len()).unwrap().to_le_bytes());
-        body.extend_from_slice(&[0_u8; 4]);
-        body.extend_from_slice(m);
-        let pad = ((m.len() + 7) & !7) - m.len();
-        body.resize(body.len() + pad, 0);
-    }
-    let off = buf.len() as u64;
-    buf.push(1);
-    buf.push(0);
-    buf.extend_from_slice(&u16::try_from(msgs.len()).unwrap().to_le_bytes());
-    buf.extend_from_slice(&1_u32.to_le_bytes());
-    buf.extend_from_slice(&u32::try_from(body.len()).unwrap().to_le_bytes());
-    buf.extend_from_slice(&[0_u8; 4]);
-    buf.extend_from_slice(&body);
-    off
 }
 
 #[test]
-fn aesopus_hdf5_v0_v2_chunked_zlib_deflate_and_errors_work() {
-    // 1. v2 superblock exercising compact, contiguous (LE + BE), OCHK continuation,
-    //    v4 single-chunk stored/fixed/dynamic zlib streams, and v3 B-tree 2-level chunks.
-    let mut buf = vec![0_u8; 32];
-    buf[..8].copy_from_slice(b"\x89HDF\r\n\x1a\n");
-    buf[8] = 2; // superblock v2
-    buf[9] = 4;
-    buf[10] = 4;
+fn read_controls_file_missing_at_level_2_returns_error() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_read_lv2");
+    let mut extra_nml = set_default_controls();
+    assert!(read_controls_file(&mut state, h, &mut extra_nml, "missing_lv2", 2)
+        .is_err());
+}
 
-    let oh_zsun = push_compact_f64_v2(&mut buf, &[1], &[0.0134]);
-    let oh_fco = push_contig_f64_v2(&mut buf, &[1], &[0.0], true);
-    let oh_fc = push_contig_f64_v2(&mut buf, &[1], &[0.0], false);
-    let oh_fn = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
-    let oh_zs = push_compact_f64_v2(&mut buf, &[2], &[0.02, 0.04]);
-    let oh_logrs = push_compact_f64_v2(&mut buf, &[2], &[-6.0, -5.0]);
-    let oh_logts = push_compact_f64_v2(&mut buf, &[2], &[3.4, 3.6]);
+#[test]
+fn read_controls_file_missing_at_level_1_succeeds_with_defaults() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_read_lv1");
+    let mut extra_nml = set_default_controls();
+    assert!(read_controls_file(&mut state, h, &mut extra_nml, "missing_lv1", 1)
+        .is_ok());
+}
 
-    // Group 0.020000: Xs(2), fCOs(2), fCs(1), fNs(1) => 4*4 = 16 floats via ZLIB_FIXED (64B)
-    let oh_xs1 = push_compact_f64_v2(&mut buf, &[2], &[0.5, 0.7]);
-    let oh_fcos1 = push_compact_f64_v2(&mut buf, &[2], &[0.0, 0.2]);
-    let oh_fcs1 = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
-    let oh_fns1 = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
-    let oh_kap1 = push_chunked_v4_zlib_f32(&mut buf, &[2, 2, 2, 2, 1, 1], ZLIB_FIXED, true);
-    let oh_z1 = push_oh_v2_msgs(
-        &mut buf,
-        &[
-            link_v2_msg("Xs", oh_xs1),
-            link_v2_msg("fCOs", oh_fcos1),
-            link_v2_msg("fCs", oh_fcs1),
-            link_v2_msg("fNs", oh_fns1),
-            link_v2_msg("kap", oh_kap1),
-        ],
-    );
+#[test]
+fn alloc_kap_handle_past_max_handles_returns_error() {
+    let dir = TempDirGuard::new("spyres_max_handles");
+    let mut state = KapDefState::default();
+    assert_eq!(kap_init(&mut state, true, &dir.dir.to_string_lossy()), 0);
+    while alloc_kap_handle_using_inlist(&mut state, "").is_ok() {}
+    assert!(alloc_kap_handle_using_inlist(&mut state, "").is_err());
+}
 
-    // Group 0.040000: 2*2*4*4*2*2 = 256 floats via v3 chunked B-tree (depth-1 -> leaf) using ZLIB_DYN (1024B)
-    let oh_xs2 = push_compact_f64_v2(&mut buf, &[4], &[0.2, 0.4, 0.6, 0.8]);
-    let oh_fcos2 = push_compact_f64_v2(&mut buf, &[4], &[0.0, 0.1, 0.2, 0.3]);
-    let oh_fcs2 = push_compact_f64_v2(&mut buf, &[2], &[0.0, 0.1]);
-    let oh_fns2 = push_compact_f64_v2(&mut buf, &[2], &[0.0, 0.1]);
+#[test]
+fn kap_get_control_namelist_with_zero_handle_returns_error() {
+    let (_dir, state, _) = init_kap_state_with_handle("spyres_h0");
+    assert!(kap_get_control_namelist(&state, 0, "zbase").is_err());
+}
 
-    // Write ZLIB_DYN chunk and build 2-level v3 B-tree (level=1 -> level=0 leaf)
-    let chunk_dyn_addr = buf.len() as u32;
-    buf.extend_from_slice(ZLIB_DYN);
-    let bt_leaf_addr = buf.len() as u32;
-    buf.extend_from_slice(b"TREE");
-    buf.push(1); // chunk B-tree
-    buf.push(0); // level 0
-    buf.extend_from_slice(&1_u16.to_le_bytes()); // used = 1
-    buf.extend_from_slice(&u32::MAX.to_le_bytes());
-    buf.extend_from_slice(&u32::MAX.to_le_bytes());
-    buf.extend_from_slice(&u32::try_from(ZLIB_DYN.len()).unwrap().to_le_bytes());
-    buf.extend_from_slice(&0_u32.to_le_bytes());
-    for _ in 0..7 {
-        buf.extend_from_slice(&0_u64.to_le_bytes());
-    }
-    buf.extend_from_slice(&chunk_dyn_addr.to_le_bytes());
+#[test]
+fn kap_get_control_namelist_with_oob_handle_returns_error() {
+    let (_dir, state, _) = init_kap_state_with_handle("spyres_h99");
+    assert!(kap_get_control_namelist(&state, 99, "zbase").is_err());
+}
 
-    let bt_root_addr = buf.len() as u32;
-    buf.extend_from_slice(b"TREE");
-    buf.push(1);
-    buf.push(1); // level 1 internal node
-    buf.extend_from_slice(&1_u16.to_le_bytes());
-    buf.extend_from_slice(&u32::MAX.to_le_bytes());
-    buf.extend_from_slice(&u32::MAX.to_le_bytes());
-    buf.extend_from_slice(&0_u32.to_le_bytes());
-    buf.extend_from_slice(&0_u32.to_le_bytes());
-    for _ in 0..7 {
-        buf.extend_from_slice(&0_u64.to_le_bytes());
-    }
-    buf.extend_from_slice(&bt_leaf_addr.to_le_bytes());
+// ---------------------------------------------------------------------------
+// aesopus_h5, h5, deflate
+// ---------------------------------------------------------------------------
 
-    let mut lay_v3 = vec![3_u8, 2_u8, 7_u8];
-    lay_v3.extend_from_slice(&bt_root_addr.to_le_bytes());
-    for d in [2_u32, 2, 4, 4, 2, 2, 4] {
-        lay_v3.extend_from_slice(&d.to_le_bytes());
-    }
-    let oh_kap2 = push_oh_v2_msgs(
-        &mut buf,
-        &[
-            (0x01, ds_space_v2(&[2, 2, 4, 4, 2, 2])),
-            (0x03, ds_dtype_float(4, false)),
-            (0x08, lay_v3),
-            (0x0b, vec![2_u8, 1, 1, 0, 0, 0, 0, 0]),
-        ],
-    );
-    // Use an OCHK v2 continuation chunk on group 0.040000
-    let ochk_addr = buf.len() as u32;
-    let mut ochk_payload = Vec::new();
-    for (name, oh) in [("fNs", oh_fns2), ("kap", oh_kap2)] {
-        let (_, m) = link_v2_msg(name, oh);
-        push_msg_v2(&mut ochk_payload, 0x06, &m);
-    }
-    let ochk_len = 4 + ochk_payload.len() + 4;
-    buf.extend_from_slice(b"OCHK");
-    buf.extend_from_slice(&ochk_payload);
-    buf.extend_from_slice(&[0_u8; 4]);
-    let mut cont_body = Vec::new();
-    cont_body.extend_from_slice(&ochk_addr.to_le_bytes());
-    cont_body.extend_from_slice(&u32::try_from(ochk_len).unwrap().to_le_bytes());
-    let oh_z2 = push_oh_v2_msgs(
-        &mut buf,
-        &[
-            link_v2_msg("Xs", oh_xs2),
-            link_v2_msg("fCOs", oh_fcos2),
-            link_v2_msg("fCs", oh_fcs2),
-            (0x10, cont_body),
-        ],
-    );
-
-    let root_oh = push_oh_v2_msgs(
-        &mut buf,
-        &[
-            link_v2_msg("Zsun", oh_zsun),
-            link_v2_msg("fCO_ref", oh_fco),
-            link_v2_msg("fC_ref", oh_fc),
-            link_v2_msg("fN_ref", oh_fn),
-            link_v2_msg("Zs", oh_zs),
-            link_v2_msg("logRs", oh_logrs),
-            link_v2_msg("logTs", oh_logts),
-            link_v2_msg("0.020000", oh_z1),
-            link_v2_msg("0.040000", oh_z2),
-        ],
-    );
-    let eof = buf.len() as u32;
-    buf[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
-    buf[20..24].copy_from_slice(&eof.to_le_bytes());
-    buf[24..28].copy_from_slice(&u32::try_from(root_oh).unwrap().to_le_bytes());
-
+#[test]
+fn load_aesopus_hdf5_bytes_v2_fixed_and_dynamic_zlib_succeeds() {
+    let buf = build_v2_multi_group_zlib_bytes();
     let data = load_aesopus_hdf5_bytes(&buf).unwrap();
     assert_eq!(data.zs, vec![0.02, 0.04]);
     assert_eq!(data.ts.len(), 2);
+}
 
-    // Verify ZLIB_STORED (btype=0) + file loader + resolve_aesopus_data custom cache hit
-    let kap1_stored = push_chunked_v4_zlib_f32(&mut buf, &[2, 2, 2, 2, 1, 1], ZLIB_STORED, false);
-    let oh_z1_s = push_oh_v2_msgs(
-        &mut buf,
-        &[
-            link_v2_msg("Xs", oh_xs1),
-            link_v2_msg("fCOs", oh_fcos1),
-            link_v2_msg("fCs", oh_fcs1),
-            link_v2_msg("fNs", oh_fns1),
-            link_v2_msg("kap", kap1_stored),
-        ],
-    );
-    let oh_zs_single = push_compact_f64_v2(&mut buf, &[1], &[0.02]);
-    let root_stored = push_oh_v2_msgs(
-        &mut buf,
-        &[
-            link_v2_msg("Zsun", oh_zsun),
-            link_v2_msg("fCO_ref", oh_fco),
-            link_v2_msg("fC_ref", oh_fc),
-            link_v2_msg("fN_ref", oh_fn),
-            link_v2_msg("Zs", oh_zs_single),
-            link_v2_msg("logRs", oh_logrs),
-            link_v2_msg("logTs", oh_logts),
-            link_v2_msg("0.020000", oh_z1_s),
-        ],
-    );
-    let mut stored_buf = buf;
-    let eof_s = u32::try_from(stored_buf.len()).unwrap();
-    stored_buf[20..24].copy_from_slice(&eof_s.to_le_bytes());
-    stored_buf[24..28].copy_from_slice(&u32::try_from(root_stored).unwrap().to_le_bytes());
-    let dir = TempDirGuard::new("spyres_aesopus_h5");
+#[test]
+fn load_aesopus_hdf5_file_v2_stored_zlib_succeeds() {
+    let dir = TempDirGuard::new("spyres_aesopus_file");
     let h5_path = dir.dir.join("test_aesopus.h5");
-    std::fs::write(&h5_path, &stored_buf).unwrap();
+    std::fs::write(&h5_path, build_v2_minimal_stored_bytes()).unwrap();
     let d_file = load_aesopus_hdf5_file(&h5_path).unwrap();
     assert_eq!(d_file.zs, vec![0.02]);
+}
 
+#[test]
+fn aesopus_source_exists_with_empty_name_returns_false() {
     assert!(!aesopus_source_exists(""));
+}
+
+#[test]
+fn aesopus_source_exists_with_bundled_name_returns_true() {
     assert!(aesopus_source_exists("AESOPUS_AGSS09.h5"));
+}
+
+#[test]
+fn aesopus_source_exists_with_custom_file_returns_true() {
+    let dir = TempDirGuard::new("spyres_aesopus_exists");
+    let h5_path = dir.dir.join("test_aesopus.h5");
+    std::fs::write(&h5_path, build_v2_minimal_stored_bytes()).unwrap();
     assert!(aesopus_source_exists(&h5_path.to_string_lossy()));
+}
+
+#[test]
+fn resolve_aesopus_data_caches_custom_file_on_repeated_calls() {
+    let dir = TempDirGuard::new("spyres_aesopus_cache");
+    let h5_path = dir.dir.join("test_aesopus.h5");
+    std::fs::write(&h5_path, build_v2_minimal_stored_bytes()).unwrap();
     assert!(matches!(
         resolve_aesopus_data(&h5_path.to_string_lossy()).unwrap(),
         AesopusRef::Custom(_)
     ));
-    // Cache hit on second resolve call
     assert!(matches!(
         resolve_aesopus_data(&h5_path.to_string_lossy()).unwrap(),
         AesopusRef::Custom(_)
     ));
+}
+
+#[test]
+fn resolve_aesopus_data_with_missing_path_returns_error() {
     assert!(resolve_aesopus_data("no_such_aesopus_table.h5").is_err());
+}
 
-    // 2. Superblock v0 + v1 object headers + v1 symtab (HEAP + TREE type=0 + SNOD)
-    let mut v0 = vec![0_u8; 72];
-    v0[..8].copy_from_slice(b"\x89HDF\r\n\x1a\n");
-    v0[8] = 0; // sb_ver = 0
-    v0[13] = 4; // off_size
-    v0[14] = 4; // len_size
-    // v1 continuation message pointing to remaining dataset/group messages
-    let v1_zsun = push_v1_oh(&mut v0, &[(0x0001, ds_space_v2(&[1])), (0x0003, ds_dtype_float(8, false)), (0x0008, layout_compact(&0.0134_f64.to_le_bytes()))]);
-    let v1_zero = push_v1_oh(&mut v0, &[(0x0001, ds_space_v2(&[1])), (0x0003, ds_dtype_float(8, false)), (0x0008, layout_compact(&0.0_f64.to_le_bytes()))]);
-    // Check v1 OH continuation: create a tiny continuation block with the datatype/layout msgs
-    let v1_zs = push_v1_oh(&mut v0, &[(0x0001, ds_space_v2(&[1])), (0x0003, ds_dtype_float(8, false)), (0x0008, layout_compact(&0.02_f64.to_le_bytes()))]);
-    let v1_ax = push_v1_oh(&mut v0, &[(0x0001, ds_space_v2(&[2])), (0x0003, ds_dtype_float(8, false)), (0x0008, layout_compact(&[-6.0_f64, -5.0].iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>()))]);
-    let kap_undef = push_v1_oh(&mut v0, &[(0x0001, ds_space_v2(&[2, 2, 1, 1, 1, 1])), (0x0003, ds_dtype_float(4, false)), (0x0008, layout_contiguous(u32::MAX, 16))]);
-    let v1_xs = push_v1_oh(&mut v0, &[(0x0001, ds_space_v2(&[1])), (0x0003, ds_dtype_float(8, false)), (0x0008, layout_compact(&0.7_f64.to_le_bytes()))]);
-    let v1_one = push_v1_oh(&mut v0, &[(0x0001, ds_space_v2(&[1])), (0x0003, ds_dtype_float(8, false)), (0x0008, layout_compact(&0.0_f64.to_le_bytes()))]);
-    let oh_zg = push_v1_oh(&mut v0, &[]);
-
-    // Local heap string data segment
-    let heap_seg_addr = v0.len() as u32;
-    let mut offsets = Vec::new();
-    for name in ["Zsun", "fCO_ref", "fC_ref", "fN_ref", "Zs", "logRs", "logTs", "0.020000", "Xs", "fCOs", "fCs", "fNs", "kap"] {
-        offsets.push((v0.len() as u32) - heap_seg_addr);
-        v0.extend_from_slice(name.as_bytes());
-        v0.push(0);
-    }
-    let sub_heap_addr = v0.len() as u32;
-    v0.extend_from_slice(b"HEAP\0\0\0\0");
-    v0.extend_from_slice(&256_u32.to_le_bytes());
-    v0.extend_from_slice(&0_u32.to_le_bytes());
-    v0.extend_from_slice(&heap_seg_addr.to_le_bytes());
-
-    let push_snod = |b: &mut Vec<u8>, entries: &[(u32, u64)]| -> u32 {
-        let a = b.len() as u32;
-        b.extend_from_slice(b"SNOD");
-        b.push(1);
-        b.push(0);
-        b.extend_from_slice(&u16::try_from(entries.len()).unwrap().to_le_bytes());
-        for &(name_off, oh) in entries {
-            b.extend_from_slice(&name_off.to_le_bytes());
-            b.extend_from_slice(&u32::try_from(oh).unwrap().to_le_bytes());
-            b.extend_from_slice(&[0_u8; 24]);
-        }
-        a
-    };
-    let push_gtree = |b: &mut Vec<u8>, snod: u32| -> u32 {
-        let a = b.len() as u32;
-        b.extend_from_slice(b"TREE");
-        b.push(0);
-        b.push(0);
-        b.extend_from_slice(&1_u16.to_le_bytes());
-        b.extend_from_slice(&u32::MAX.to_le_bytes());
-        b.extend_from_slice(&u32::MAX.to_le_bytes());
-        b.extend_from_slice(&0_u32.to_le_bytes());
-        b.extend_from_slice(&snod.to_le_bytes());
-        a
-    };
-    let z_snod = push_snod(&mut v0, &[(offsets[8], v1_xs), (offsets[9], v1_one), (offsets[10], v1_one), (offsets[11], v1_one), (offsets[12], kap_undef)]);
-    let z_bt = push_gtree(&mut v0, z_snod);
-    let mut z_sym_msg = Vec::new();
-    z_sym_msg.extend_from_slice(&z_bt.to_le_bytes());
-    z_sym_msg.extend_from_slice(&sub_heap_addr.to_le_bytes());
-    let z_oh_sym = push_v1_oh(&mut v0, &[(0x0011, z_sym_msg)]);
-
-    let r_snod = push_snod(
-        &mut v0,
-        &[
-            (offsets[0], v1_zsun),
-            (offsets[1], v1_zero),
-            (offsets[2], v1_zero),
-            (offsets[3], v1_zero),
-            (offsets[4], v1_zs),
-            (offsets[5], v1_ax),
-            (offsets[6], v1_ax),
-            (offsets[7], z_oh_sym),
-        ],
-    );
-    let r_bt = push_gtree(&mut v0, r_snod);
-    let eof_v0 = v0.len() as u32;
-    v0[24..28].copy_from_slice(&0_u32.to_le_bytes());
-    v0[28..32].copy_from_slice(&u32::MAX.to_le_bytes());
-    v0[32..36].copy_from_slice(&eof_v0.to_le_bytes());
-    v0[36..40].copy_from_slice(&u32::MAX.to_le_bytes());
-    v0[44..48].copy_from_slice(&u32::try_from(oh_zg).unwrap().to_le_bytes());
-    v0[48..52].copy_from_slice(&1_u32.to_le_bytes()); // cache_type = 1
-    v0[56..60].copy_from_slice(&r_bt.to_le_bytes());
-    v0[60..64].copy_from_slice(&sub_heap_addr.to_le_bytes());
-    let parsed_v0 = load_aesopus_hdf5_bytes(&v0).unwrap();
+#[test]
+fn load_aesopus_hdf5_bytes_v0_superblock_and_symtab_succeeds() {
+    let parsed_v0 = load_aesopus_hdf5_bytes(&build_v0_symtab_bytes()).unwrap();
     assert_eq!(parsed_v0.zs, vec![0.02]);
+}
 
-    // Malformed & corrupt deflate/HDF5 rejection paths
+#[test]
+fn load_aesopus_hdf5_bytes_with_truncated_header_returns_error() {
     assert!(load_aesopus_hdf5_bytes(b"short").is_err());
-    let mut bad_sb = v0.clone();
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_unsupported_superblock_version_returns_error() {
+    let mut bad_sb = build_v0_symtab_bytes();
     bad_sb[8] = 9;
     assert!(load_aesopus_hdf5_bytes(&bad_sb).is_err());
-    let mut bad_zlib = stored_buf;
-    // Corrupt the last zlib stored chunk checksum / byte
-    if let Some(pos) = bad_zlib.windows(ZLIB_STORED.len()).position(|w| w == ZLIB_STORED) {
-        bad_zlib[pos] = 0x79; // invalid FCHECK / deflate header
-        assert!(load_aesopus_hdf5_bytes(&bad_zlib).is_err());
-    }
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_corrupt_zlib_header_returns_error() {
+    let mut bad_zlib = build_v2_minimal_stored_bytes();
+    let pos = bad_zlib
+        .windows(ZLIB_STORED.len())
+        .position(|w| w == ZLIB_STORED)
+        .expect("zlib chunk");
+    bad_zlib[pos] = 0x79;
+    assert!(load_aesopus_hdf5_bytes(&bad_zlib).is_err());
+}
+
+#[test]
+fn load_aesopus_hdf5_file_with_missing_file_returns_error() {
+    let dir = TempDirGuard::new("spyres_h5_missing");
     assert!(load_aesopus_hdf5_file(&dir.dir.join("missing.h5")).is_err());
 }
 
 #[test]
-fn loader_ascii_co_find_options_and_errors_work() {
-    // 1. Filenames, KapOption / KapCoOption / KapLowTOption, and KapError Display
-    assert_eq!(create_fname("gs98", false, 0.7, 0.02).unwrap().0, "gs98_z0.02_x0.7.data");
-    assert_eq!(create_fname("lowT_Freedman11", true, 0.0, 0.02).unwrap().1, "lowT_Freedman11_z0.02.bin");
-    assert_eq!(create_co_fname("a09_co", 0.02, 0.7).unwrap(), "a09_co_z0.02_x0.7");
+fn load_aesopus_hdf5_file_with_non_hdf5_contents_returns_error() {
+    let dir = TempDirGuard::new("spyres_h5_corrupt");
+    let corrupt_h5 = dir.dir.join("corrupt.h5");
+    std::fs::write(&corrupt_h5, b"not_hdf5_payload").unwrap();
+    assert!(load_aesopus_hdf5_file(&corrupt_h5).is_err());
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_empty_dataset_header_returns_error() {
+    let mut h5_bad = vec![0_u8; 32];
+    h5_bad[..8].copy_from_slice(b"\x89HDF\r\n\x1a\n");
+    h5_bad[8] = 2;
+    h5_bad[9] = 4;
+    h5_bad[10] = 4;
+    let empty_ds_oh = push_oh_v2_msgs(&mut h5_bad, &[]);
+    let root_bad =
+        push_oh_v2_msgs(&mut h5_bad, &[link_v2_msg("Zsun", empty_ds_oh)]);
+    set_v2_root(&mut h5_bad, root_bad);
+    assert!(load_aesopus_hdf5_bytes(&h5_bad).is_err());
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_missing_root_fco_ref_returns_error() {
+    let mut buf = build_v2_minimal_stored_bytes();
+    let oh_dummy = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
+    let root_m = push_oh_v2_msgs(&mut buf, &[link_v2_msg("Zsun", oh_dummy)]);
+    set_v2_root(&mut buf, root_m);
+    assert!(load_aesopus_hdf5_bytes(&buf).is_err());
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_non_scalar_zsun_returns_error() {
+    let mut buf = build_v2_minimal_stored_bytes();
+    let oh_bad_zsun = push_compact_f64_v2(&mut buf, &[2], &[0.01, 0.02]);
+    let r = push_oh_v2_msgs(&mut buf, &[link_v2_msg("Zsun", oh_bad_zsun)]);
+    set_v2_root(&mut buf, r);
+    assert!(load_aesopus_hdf5_bytes(&buf).is_err());
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_shuffled_fletcher32_2elem_zsun_reports_scalar_error(
+) {
+    let val_bytes = 0.0134_f64.to_le_bytes();
+    let mut f2_f3 = vec![2_u8, 2];
+    f2_f3.extend_from_slice(&2_u16.to_le_bytes());
+    f2_f3.extend_from_slice(&0_u16.to_le_bytes());
+    f2_f3.extend_from_slice(&1_u16.to_le_bytes());
+    f2_f3.extend_from_slice(&8_u32.to_le_bytes());
+    f2_f3.extend_from_slice(&3_u16.to_le_bytes());
+    f2_f3.extend_from_slice(&0_u16.to_le_bytes());
+    f2_f3.extend_from_slice(&0_u16.to_le_bytes());
+
+    let mut z2_le = [0_u8; 16];
+    for i in 0..8 {
+        z2_le[i * 2] = val_bytes[i];
+        z2_le[i * 2 + 1] = val_bytes[i];
+    }
+    let mut z2_fletch = z2_le.to_vec();
+    z2_fletch.extend_from_slice(&[1, 2, 3, 4]);
+    let err = load_aesopus_hdf5_bytes(&make_chunked_filter_h5(
+        &[2],
+        8,
+        &z2_fletch,
+        &f2_f3,
+        0,
+        false,
+    ))
+    .err()
+    .unwrap()
+    .to_string();
+    assert!(err.contains("scalar dataset"));
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_unmasked_mandatory_filter_returns_error() {
+    let val_bytes = 0.0134_f64.to_le_bytes();
+    let mut f_opt = vec![2_u8, 2];
+    f_opt.extend_from_slice(&99_u16.to_le_bytes());
+    f_opt.extend_from_slice(&0_u16.to_le_bytes());
+    f_opt.extend_from_slice(&0_u16.to_le_bytes());
+    f_opt.extend_from_slice(&98_u16.to_le_bytes());
+    f_opt.extend_from_slice(&1_u16.to_le_bytes());
+    f_opt.extend_from_slice(&0_u16.to_le_bytes());
+    let em = load_aesopus_hdf5_bytes(&make_chunked_filter_h5(
+        &[1],
+        8,
+        &val_bytes,
+        &f_opt,
+        0,
+        false,
+    ))
+    .err()
+    .unwrap()
+    .to_string();
+    assert!(em.contains("unsupported mandatory HDF5 filter"));
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_masked_mandatory_and_optional_filters_proceeds()
+{
+    let val_bytes = 0.0134_f64.to_le_bytes();
+    let mut f_opt = vec![2_u8, 2];
+    f_opt.extend_from_slice(&99_u16.to_le_bytes());
+    f_opt.extend_from_slice(&0_u16.to_le_bytes());
+    f_opt.extend_from_slice(&0_u16.to_le_bytes());
+    f_opt.extend_from_slice(&98_u16.to_le_bytes());
+    f_opt.extend_from_slice(&1_u16.to_le_bytes());
+    f_opt.extend_from_slice(&0_u16.to_le_bytes());
+    let eo = load_aesopus_hdf5_bytes(&make_chunked_filter_h5(
+        &[1],
+        8,
+        &val_bytes,
+        &f_opt,
+        1,
+        false,
+    ))
+    .err()
+    .unwrap()
+    .to_string();
+    assert!(eo.contains("missing root dataset"));
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_truncated_fletcher32_chunk_returns_error() {
+    let f3_only = vec![2_u8, 1, 3, 0, 0, 0, 0, 0];
+    assert!(load_aesopus_hdf5_bytes(&make_chunked_filter_h5(
+        &[1],
+        8,
+        &[1, 2],
+        &f3_only,
+        0,
+        false
+    ))
+    .is_err());
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_short_1d_chunk_returns_error() {
+    let val_bytes = 0.0134_f64.to_le_bytes();
+    assert!(load_aesopus_hdf5_bytes(&make_chunked_filter_h5(
+        &[2],
+        8,
+        &val_bytes,
+        &[],
+        0,
+        false
+    ))
+    .is_err());
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_rank0_scalar_zsun_decodes_dataset() {
+    let val_bytes = 0.0134_f64.to_le_bytes();
+    let err = load_aesopus_hdf5_bytes(&make_chunked_filter_h5(
+        &[],
+        8,
+        &val_bytes,
+        &[],
+        0,
+        false,
+    ))
+    .err()
+    .unwrap()
+    .to_string();
+    assert!(err.contains("missing root dataset"));
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_truncated_rank0_chunk_returns_error() {
+    assert!(load_aesopus_hdf5_bytes(&make_chunked_filter_h5(
+        &[],
+        8,
+        &[1, 2],
+        &[],
+        0,
+        false
+    ))
+    .is_err());
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_past_eof_contiguous_address_returns_error() {
+    let val_bytes = 0.0134_f64.to_le_bytes();
+    assert!(load_aesopus_hdf5_bytes(&make_chunked_filter_h5(
+        &[1],
+        8,
+        &val_bytes,
+        &[],
+        0,
+        true
+    ))
+    .is_err());
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_v1_oh_continuation_decodes_dataset() {
+    let val_bytes = 0.0134_f64.to_le_bytes();
+    let mut buf = build_v2_minimal_stored_bytes();
+    let mut cont_msgs = Vec::new();
+    push_msg_v1_oh(&mut cont_msgs, 0x0001, &ds_space_v2(&[1]));
+    push_msg_v1_oh(&mut cont_msgs, 0x0003, &ds_dtype_float(8, false));
+    push_msg_v1_oh(&mut cont_msgs, 0x0008, &layout_compact(&val_bytes));
+    let cont_addr = u32::try_from(buf.len()).unwrap();
+    let cont_len = u32::try_from(cont_msgs.len()).unwrap();
+    buf.extend_from_slice(&cont_msgs);
+    let mut cbody = Vec::new();
+    cbody.extend_from_slice(&cont_addr.to_le_bytes());
+    cbody.extend_from_slice(&cont_len.to_le_bytes());
+    let oh_zsun_v1c = push_v1_oh(&mut buf, &[(0x0010, cbody)]);
+    let r = push_oh_v2_msgs(&mut buf, &[link_v2_msg("Zsun", oh_zsun_v1c)]);
+    set_v2_root(&mut buf, r);
+    let e_v1 = load_aesopus_hdf5_bytes(&buf).err().unwrap().to_string();
+    assert!(e_v1.contains("missing root dataset 'fCO_ref'"));
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_past_eof_v1_oh_continuation_returns_error() {
+    let mut buf = build_v2_minimal_stored_bytes();
+    let cont_addr = u32::try_from(buf.len()).unwrap();
+    let mut bad_c = Vec::new();
+    bad_c.extend_from_slice(&cont_addr.to_le_bytes());
+    bad_c.extend_from_slice(&0x00ff_ffff_u32.to_le_bytes());
+    let oh_v1_bad = push_v1_oh(&mut buf, &[(0x0010, bad_c)]);
+    let r2 = push_oh_v2_msgs(&mut buf, &[link_v2_msg("Zsun", oh_v1_bad)]);
+    set_v2_root(&mut buf, r2);
+    assert!(load_aesopus_hdf5_bytes(&buf).is_err());
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_empty_root_group_returns_error() {
+    let mut buf = build_v2_minimal_stored_bytes();
+    let r_empty_grp = push_oh_v2_msgs(&mut buf, &[(0x01, ds_space_v2(&[1]))]);
+    set_v2_root(&mut buf, r_empty_grp);
+    assert!(load_aesopus_hdf5_bytes(&buf).is_err());
+}
+
+#[test]
+fn load_aesopus_hdf5_bytes_with_unsupported_v2_link_version_returns_error() {
+    let mut buf = build_v2_minimal_stored_bytes();
+    let r_bad_link = push_oh_v2_msgs(&mut buf, &[(0x06, vec![2_u8, 0, 0, 0])]);
+    set_v2_root(&mut buf, r_bad_link);
+    assert!(load_aesopus_hdf5_bytes(&buf).is_err());
+}
+
+// ---------------------------------------------------------------------------
+// loader_ascii, loader_cache, loader_parse, co_find, KapOption*, KapError
+// ---------------------------------------------------------------------------
+
+#[test]
+fn create_fname_with_fixed_prefix_formats_data_filename() {
+    assert_eq!(
+        create_fname("gs98", false, 0.7, 0.02).unwrap().0,
+        "gs98_z0.02_x0.7.data"
+    );
+}
+
+#[test]
+fn create_fname_with_low_t_prefix_formats_bin_filename() {
+    assert_eq!(
+        create_fname("lowT_Freedman11", true, 0.0, 0.02)
+            .unwrap()
+            .1,
+        "lowT_Freedman11_z0.02.bin"
+    );
+}
+
+#[test]
+fn create_co_fname_formats_co_table_stem() {
+    assert_eq!(
+        create_co_fname("a09_co", 0.02, 0.7).unwrap(),
+        "a09_co_z0.02_x0.7"
+    );
+}
+
+#[test]
+fn get_filenames_returns_fixed_table_filename() {
     let d = TempDirGuard::new("spyres_fn_names");
-    assert_eq!(get_filenames("gs98", false, 0.7, 0.02, &d.dir, &d.dir, &d.dir).unwrap().0, "gs98_z0.02_x0.7.data");
-    assert_eq!(get_co_filenames("gn93_co", 0.02, 0.7, &d.dir, &d.dir, &d.dir).unwrap().0, "gn93_co_z0.02_x0.7");
+    assert_eq!(
+        get_filenames("gs98", false, 0.7, 0.02, &d.dir, &d.dir, &d.dir)
+            .unwrap()
+            .0,
+        "gs98_z0.02_x0.7.data"
+    );
+}
 
-    for p in ["gn93", "gs98", "a09", "OP_gs98", "OP_a09", "OP_a09_nans_removed_by_hand"] {
-        assert!(KapOption::from_prefix(p).is_ok());
-    }
+#[test]
+fn get_co_filenames_returns_co_table_stem() {
+    let d = TempDirGuard::new("spyres_cofn_names");
+    assert_eq!(
+        get_co_filenames("gn93_co", 0.02, 0.7, &d.dir, &d.dir, &d.dir)
+            .unwrap()
+            .0,
+        "gn93_co_z0.02_x0.7"
+    );
+}
+
+#[test]
+fn kap_option_from_prefix_gn93_returns_ok() {
+    assert!(KapOption::from_prefix("gn93").is_ok());
+}
+
+#[test]
+fn kap_option_from_prefix_gs98_returns_ok() {
+    assert!(KapOption::from_prefix("gs98").is_ok());
+}
+
+#[test]
+fn kap_option_from_prefix_a09_returns_ok() {
+    assert!(KapOption::from_prefix("a09").is_ok());
+}
+
+#[test]
+fn kap_option_from_prefix_op_gs98_returns_ok() {
+    assert!(KapOption::from_prefix("OP_gs98").is_ok());
+}
+
+#[test]
+fn kap_option_from_prefix_op_a09_returns_ok() {
+    assert!(KapOption::from_prefix("OP_a09").is_ok());
+}
+
+#[test]
+fn kap_option_from_prefix_op_a09_nans_removed_returns_ok() {
+    assert!(KapOption::from_prefix("OP_a09_nans_removed_by_hand").is_ok());
+}
+
+#[test]
+fn kap_option_from_prefix_rejects_unknown_prefix() {
     assert!(KapOption::from_prefix("nope").is_err());
-    for p in ["gn93_co", "gs98_co", "a09_co"] {
-        assert!(KapCoOption::from_prefix(p).is_ok());
-    }
+}
+
+#[test]
+fn kap_co_option_from_prefix_gn93_co_returns_ok() {
+    assert!(KapCoOption::from_prefix("gn93_co").is_ok());
+}
+
+#[test]
+fn kap_co_option_from_prefix_gs98_co_returns_ok() {
+    assert!(KapCoOption::from_prefix("gs98_co").is_ok());
+}
+
+#[test]
+fn kap_co_option_from_prefix_a09_co_returns_ok() {
+    assert!(KapCoOption::from_prefix("a09_co").is_ok());
+}
+
+#[test]
+fn kap_co_option_from_prefix_rejects_unknown_prefix() {
     assert!(KapCoOption::from_prefix("nope").is_err());
-    for p in ["lowT_fa05_gs98", "lowT_fa05_gn93", "lowT_fa05_a09p", "lowT_fa05_a09", "lowT_Freedman11", "kapCN", "kapcn", "AESOPUS", "aesopus"] {
-        assert!(KapLowTOption::from_prefix(p).is_ok());
-    }
+}
+
+#[test]
+fn kap_low_t_option_from_prefix_fa05_gs98_returns_ok() {
+    assert!(KapLowTOption::from_prefix("lowT_fa05_gs98").is_ok());
+}
+
+#[test]
+fn kap_low_t_option_from_prefix_fa05_gn93_returns_ok() {
+    assert!(KapLowTOption::from_prefix("lowT_fa05_gn93").is_ok());
+}
+
+#[test]
+fn kap_low_t_option_from_prefix_fa05_a09p_returns_ok() {
+    assert!(KapLowTOption::from_prefix("lowT_fa05_a09p").is_ok());
+}
+
+#[test]
+fn kap_low_t_option_from_prefix_fa05_a09_returns_ok() {
+    assert!(KapLowTOption::from_prefix("lowT_fa05_a09").is_ok());
+}
+
+#[test]
+fn kap_low_t_option_from_prefix_freedman11_returns_ok() {
+    assert!(KapLowTOption::from_prefix("lowT_Freedman11").is_ok());
+}
+
+#[test]
+fn kap_low_t_option_from_prefix_kapcn_uppercase_returns_ok() {
+    assert!(KapLowTOption::from_prefix("kapCN").is_ok());
+}
+
+#[test]
+fn kap_low_t_option_from_prefix_kapcn_lowercase_returns_ok() {
+    assert!(KapLowTOption::from_prefix("kapcn").is_ok());
+}
+
+#[test]
+fn kap_low_t_option_from_prefix_aesopus_uppercase_returns_ok() {
+    assert!(KapLowTOption::from_prefix("AESOPUS").is_ok());
+}
+
+#[test]
+fn kap_low_t_option_from_prefix_aesopus_lowercase_returns_ok() {
+    assert!(KapLowTOption::from_prefix("aesopus").is_ok());
+}
+
+#[test]
+fn kap_low_t_option_from_prefix_rejects_unknown_prefix() {
     assert!(KapLowTOption::from_prefix("nope").is_err());
+}
 
-    for e in [
-        KapError::OutOfBounds("o"),
-        KapError::InvalidComposition("c"),
-        KapError::MissingTable("m"),
-        KapError::NumericalFailure("n"),
-        KapError::InvalidOption("i".into()),
-        KapError::TableIo("t".into()),
-    ] {
-        assert_ne!(e.to_string(), "");
-        assert!(e.source().is_none());
-    }
+#[test]
+fn kap_error_out_of_bounds_display_and_source_return_nonempty_and_none() {
+    let e = KapError::OutOfBounds("o");
+    assert_ne!(e.to_string(), "");
+    assert!(e.source().is_none());
+}
 
-    // 2. build_kapcn_section_bytes end-to-end on synthetic kapCN directory + missing error
+#[test]
+fn kap_error_invalid_composition_display_and_source_return_nonempty_and_none() {
+    let e = KapError::InvalidComposition("c");
+    assert_ne!(e.to_string(), "");
+    assert!(e.source().is_none());
+}
+
+#[test]
+fn kap_error_missing_table_display_and_source_return_nonempty_and_none() {
+    let e = KapError::MissingTable("m");
+    assert_ne!(e.to_string(), "");
+    assert!(e.source().is_none());
+}
+
+#[test]
+fn kap_error_numerical_failure_display_and_source_return_nonempty_and_none() {
+    let e = KapError::NumericalFailure("n");
+    assert_ne!(e.to_string(), "");
+    assert!(e.source().is_none());
+}
+
+#[test]
+fn kap_error_invalid_option_display_and_source_return_nonempty_and_none() {
+    let e = KapError::InvalidOption("i".into());
+    assert_ne!(e.to_string(), "");
+    assert!(e.source().is_none());
+}
+
+#[test]
+fn kap_error_table_io_display_and_source_return_nonempty_and_none() {
+    let e = KapError::TableIo("t".into());
+    assert_ne!(e.to_string(), "");
+    assert!(e.source().is_none());
+}
+
+#[test]
+fn build_kapcn_section_bytes_with_missing_files_returns_error() {
+    let d = TempDirGuard::new("spyres_kapcn_miss");
     assert!(build_kapcn_section_bytes(&d.dir).is_err());
-    assert!(build_full_kap_tables_bytes(&d.dir, &d.dir.join("missing.bin")).is_err());
-    let zs_str = [
-        ("0.04000", "kR_Z4E-2.data"),
-        ("0.02000", "kR_Z2E-2.data"),
-        ("0.01000", "kR_Z1E-2.data"),
-        ("0.00800", "kR_Z8E-3.data"),
-        ("0.00600", "kR_Z6E-3.data"),
-        ("0.00500", "kR_Z5E-3.data"),
-        ("0.00400", "kR_Z4E-3.data"),
-        ("0.00300", "kR_Z3E-3.data"),
-        ("0.00200", "kR_Z2E-3.data"),
-        ("0.00100", "kR_Z1E-3.data"),
-        ("0.00030", "kR_Z3E-4.data"),
-        ("0.00010", "kR_Z1E-4.data"),
-        ("0.00003", "kR_Z3E-5.data"),
-        ("0.00001", "kR_Z1E-5.data"),
-    ];
-    let mut fcn = String::from("Z            fC1      fC2      fC3      fC4      fC5      fC6      fC7      fN1      fN2      fN3\n");
-    for &(z_txt, _) in &zs_str {
-        fcn.push_str(z_txt);
-        for _ in 0..10 {
-            fcn.push_str("      1.0");
-        }
-        fcn.push('\n');
-    }
-    std::fs::write(d.dir.join("kR_Z_fCN.data"), fcn).unwrap();
-    let mut cn_body = String::new();
-    for _ in 0..63 {
-        cn_body.push_str("log T -6.000 -5.000\n");
-        for jt in 0..18 {
-            let lt = 3.2 + 0.05 * f64::from(jt);
-            let _ = writeln!(cn_body, "{lt:5.3}  1.000  1.500");
-        }
-    }
-    for &(_, fname) in &zs_str {
-        std::fs::write(d.dir.join(fname), &cn_body).unwrap();
-    }
+}
+
+#[test]
+fn build_full_kap_tables_bytes_with_missing_files_returns_error() {
+    let d = TempDirGuard::new("spyres_full_miss");
+    assert!(
+        build_full_kap_tables_bytes(&d.dir, &d.dir.join("missing.bin")).is_err()
+    );
+}
+
+#[test]
+fn build_kapcn_section_bytes_with_synthetic_grid_produces_nonempty_payload() {
+    let d = TempDirGuard::new("spyres_kapcn_ok");
+    let _ = write_synthetic_kapcn_files(&d.dir);
     let kapcn_bytes = build_kapcn_section_bytes(&d.dir).unwrap();
     assert_ne!(kapcn_bytes, [] as [u8; 0]);
+}
 
-    // 3. co_find & loader spline/index helpers across regimes
+#[test]
+fn check_interpolation_data_replaces_nan_coefficients_with_zero() {
     let log_rs = vec![-8.0, -7.0, -6.0, -5.0];
     let log_ts = vec![5.5, 5.7, 5.9, 6.1];
     let vals: Vec<f64> = (0..16).map(|k| -1.0 + 0.05 * f64::from(k)).collect();
@@ -930,315 +2403,107 @@ fn loader_ascii_co_find_options_and_errors_work() {
     c_mut[0][0] = f64::NAN;
     check_interpolation_data(&mut c_mut);
     assert_eq!(c_mut[0][0], 0.0);
+}
 
-    let zz = 0.02;
-    let dxco_max = 0.20; // exact diagonal on KAP_CO_DXS: (0.20,0.0), (0.10,0.10), (0.0,0.20)
-    let mut pairs = Vec::new();
-    for &dxc in &KAP_CO_DXS {
-        for &dxo in &KAP_CO_DXS {
-            if dxc > dxo && dxc + dxo <= dxco_max + 1e-6 {
-                pairs.push((dxc, dxo));
-            }
-        }
-    }
-    let num_dxc_gt_dxo = pairs.len();
-    for &dxo in &KAP_CO_DXS {
-        for &dxc in &KAP_CO_DXS {
-            if dxc <= dxo && dxc + dxo <= dxco_max + 1e-6 {
-                pairs.push((dxc, dxo));
-            }
-        }
-    }
-    let co_full_ascii = synthetic_co_ascii_grid(
-        KAP_TABLE_CO_ENHANCED_FORM,
-        KAP_MIN_VERSION,
-        0.78,
-        zz,
-        &pairs,
-        num_dxc_gt_dxo,
-    );
-    let (xt, _, _) = read_kap_co_x_table_ascii(&co_full_ascii, 0.78, zz).unwrap();
+#[test]
+fn find_in_dxs_with_exact_grid_value_returns_index() {
     assert_eq!(find_in_dxs(0.10), 4);
+}
+
+#[test]
+fn find_in_dxs_with_off_grid_value_returns_negative_one() {
     assert_eq!(find_in_dxs(0.123), -1);
-    let _ = find_next_dxc_table(&xt.co_tables, 0);
-    let _ = find_next_dxo_table(&xt.co_tables, 0);
-
-    // Exercise exact match, midline, interior, dxc > dxo, dxo > dxc, diagonal boundary, and OOB
-    for (dxc, dxo) in [
-        (0.0, 0.0),
-        (0.02, 0.02),
-        (0.05, 0.01),
-        (0.01, 0.05),
-        (0.12, 0.05),
-        (0.05, 0.12),
-    ] {
-        let (i1, i2, i3, i4) = find_co_tables(&xt, dxco_max, dxc, dxo, get_dx_lookup(dxc, zz), get_dx_lookup(dxo, zz)).unwrap();
-        assert!(i1 >= 1);
-        let _ = (i2, i3, i4);
-    }
-    assert!(find_co_tables(&xt, dxco_max, 5.0, 0.0, 0.0, 0.0).is_err());
-    assert!(find_co_tables(&xt, dxco_max, 0.0, 5.0, 0.0, 0.0).is_err());
-
-    let (lk, dlk_r, dlk_t) = get_co_kap_for_log_rho_log_t(&xt, 1, -6.5 - 18.0 + 3.0 * 5.8, 5.8).unwrap();
-    assert!(lk.is_finite());
-    // Clipped high logR path & OOB low logT/logR
-    assert!(get_co_kap_for_log_rho_log_t(&xt, 1, 10.0, 5.8).is_ok());
-    assert!(get_co_kap_for_log_rho_log_t(&xt, 1, -10.0, 4.0).is_err());
-
-    let (kx, dkx_r, dkx_t, dxc_ab) = get_kap_at_dxo(get_dx_lookup(0.02, zz), xt.co_tables[0].dxc_lookup, xt.co_tables[0].dxo_lookup, lk, dlk_r, dlk_t, xt.co_tables[1].dxc_lookup, xt.co_tables[1].dxo_lookup, lk + 0.1, dlk_r, dlk_t);
-    assert!(dxc_ab.is_finite());
-    let _ = get_kap_at_dxc(get_dx_lookup(0.02, zz), xt.co_tables[0].dxc_lookup, xt.co_tables[0].dxo_lookup, kx, dkx_r, dkx_t, xt.co_tables[0].dxc_lookup, xt.co_tables[0].dxo_lookup, kx, dkx_r, dkx_t);
 }
 
 #[test]
-fn build_full_kap_tables_pipeline_v2_and_cache_loader_work() {
-    let dir = TempDirGuard::new("spyres_full_builder");
-    let kap_dir = dir.dir.join("kap_data");
-    std::fs::create_dir_all(&kap_dir).unwrap();
-
-    // Write kR_Z_fCN.data so kap_source_relpaths enumerates all 1,150 expected files
-    let zs_str = [
-        "0.04000", "0.02000", "0.01000", "0.00800", "0.00600", "0.00500",
-        "0.00400", "0.00300", "0.00200", "0.00100", "0.00030", "0.00010",
-        "0.00003", "0.00001",
-    ];
-    let mut fcn = String::from("Z            fC1      fC2      fC3      fC4      fC5      fC6      fC7      fN1      fN2      fN3\n");
-    for z_txt in zs_str {
-        fcn.push_str(z_txt);
-        for _ in 0..10 {
-            fcn.push_str("      1.0");
-        }
-        fcn.push('\n');
-    }
-    std::fs::write(kap_dir.join("kR_Z_fCN.data"), fcn).unwrap();
-
-    let fixed_payload = synthetic_fixed_ascii(1, 37, 0.7, 0.02);
-    // Include one 7-decimal float (1.1234567) in CO payload to trigger RawF64 (FMKAP002)
-    let co_payload = "\
-        co synthetic\n\
-        co cols\n\
-        2 37 1 0.70 0.02 0.2 0.1 0.5 0.2 2 -8.0 -5.0 2 5.5 6.0\n\
-        \n\
-        0 num_dXC_gt_dXO\n\
-        ---\n\
-        1 0.28 0.0 0.0\n\
-        logT\n\
-        -8.0 -5.0\n\
-        5.5 1.1234567 1.200\n\
-        6.0 1.300 1.400\n";
-    let mut cn_body = String::new();
-    for _ in 0..63 {
-        cn_body.push_str("log T -6.000 -5.000\n");
-        for jt in 0..18 {
-            let lt = 3.2 + 0.05 * f64::from(jt);
-            let _ = writeln!(cn_body, "{lt:5.3}  1.000  1.500");
-        }
-    }
-
-    let rels = kap_source_relpaths(&kap_dir).unwrap();
-    assert_eq!(rels.len(), 1150);
-    for (idx, rel) in rels.iter().enumerate() {
-        if rel == "kR_Z_fCN.data" {
-            continue;
-        }
-        let body = if rel.starts_with("kR_Z") {
-            cn_body.as_str()
-        } else if rel.contains("_co_") {
-            co_payload
-        } else if idx == 0 {
-            // Fixed payload containing 1.1234567 forces both fixed RawF64 and CO RawF64
-            "fixed v2\n\
-             cols\n\
-             1 37 0.0 0.0 2 -8.0 -5.0 2 4.0 4.2\n\
-             \n\
-             logR\n\
-             -8.0 -5.0\n\
-             4.0 1.1234567 1.2\n\
-             4.2 1.3 1.4\n"
-        } else {
-            fixed_payload.as_str()
-        };
-        std::fs::write(kap_dir.join(rel), body).unwrap();
-    }
-
-    // Minimal valid aesopus_section.bin (116 bytes) matching loader_parse layout
-    let mut aes = Vec::new();
-    for v in [0.0134_f64, 0.0, 0.0, 0.0] {
-        aes.extend_from_slice(&v.to_le_bytes());
-    }
-    aes.extend_from_slice(&1_u32.to_le_bytes()); // num_lr
-    aes.extend_from_slice(&1_u32.to_le_bytes()); // num_lt
-    aes.extend_from_slice(&1_u32.to_le_bytes()); // num_zs
-    aes.extend_from_slice(&(-6.0_f64).to_le_bytes()); // log_rs
-    aes.extend_from_slice(&3.5_f64.to_le_bytes()); // log_ts
-    aes.extend_from_slice(&0.02_f64.to_le_bytes()); // zs
-    for _ in 0..4 {
-        aes.extend_from_slice(&1_u32.to_le_bytes()); // n_x, n_fco, n_fc, n_fn
-    }
-    for v in [0.7_f64, 0.0, 0.0, 0.0] {
-        aes.extend_from_slice(&v.to_le_bytes());
-    }
-    aes.push(1_u8); // z_present
-    aes.push(1_u8); // sp
-    aes.extend_from_slice(&(-1.5_f32).to_le_bytes()); // 1x1 f32 slice
-    let aes_path = kap_dir.join("aesopus_section.bin");
-    std::fs::write(&aes_path, &aes).unwrap();
-
-    let full_bytes = build_full_kap_tables_bytes(&kap_dir, &aes_path).unwrap();
-    assert_eq!(&full_bytes[..8], b"FMKAP002");
-
-    let out_bin_dir = dir.dir.join("bundle");
-    let out_bin = out_bin_dir.join("kap_tables_full.bin");
-    build_full_kap_tables_file(&kap_dir, &aes_path, &out_bin).unwrap();
-    assert!(out_bin.is_file());
-
-    // Malformed parse_kap_tables check via bundle loader
-    let bad_bin_dir = dir.dir.join("bad_bundle");
-    std::fs::create_dir_all(&bad_bin_dir).unwrap();
-    let mut bad_tag = full_bytes;
-    bad_tag.push(0);
-    std::fs::write(bad_bin_dir.join("kap_tables_full.bin"), &bad_tag).unwrap();
-    assert!(load_or_build_kap_tables_in(&bad_bin_dir, None, None).is_err());
-
-    // Exercise load_or_build_kap_tables_in across all branches:
-    // 1) Neither bundle nor kap_dir -> error
-    let empty_dir = dir.dir.join("empty");
-    std::fs::create_dir_all(&empty_dir).unwrap();
-    assert!(load_or_build_kap_tables_in(&empty_dir, None, None).is_err());
-    // 2) kap_dir missing aesopus_section.bin -> error
-    assert!(load_or_build_kap_tables_in(&empty_dir, Some(&empty_dir), None).is_err());
-    // 3) Cache miss -> builds from kap_dir, parses, and writes verified cache
-    let cache_root = dir.dir.join("cache");
-    let t_miss = load_or_build_kap_tables_in(&empty_dir, Some(&kap_dir), Some(&cache_root)).unwrap();
-    assert_eq!(t_miss.fixed_sets.len(), 9);
-    // 4) Verified cache hit
-    let t_hit = load_or_build_kap_tables_in(&empty_dir, Some(&kap_dir), Some(&cache_root)).unwrap();
-    assert_eq!(t_hit.co_sets.len(), 3);
-    // 5) Direct no-cache build & direct bundle file load
-    let t_nocache = load_or_build_kap_tables_in(&empty_dir, Some(&kap_dir), None).unwrap();
-    assert_eq!(t_nocache.aesopus.zs.len(), 1);
-    let t_bundle = load_or_build_kap_tables_in(&out_bin_dir, None, None).unwrap();
-    assert_eq!(t_bundle.kap_cn.zs.len(), 14);
-}
-
-struct NoopKapHooks;
-impl KapHooks for NoopKapHooks {}
-
-#[test]
-fn kap_def_state_hooks_fixed_co_blend_and_low_t_edge_paths_work() {
-    let dir = TempDirGuard::new("spyres_kap_eval_edges");
-    let mut state = KapDefState::default();
-    assert!(state.kap_get_elect_cond_opacity(1, 1.0, -5.0, 5.0).is_err());
-
-    assert_eq!(kap_init(&mut state, true, &dir.dir.to_string_lossy()), 0);
-    let h = alloc_kap_handle_using_inlist(&mut state, "").unwrap();
-    kap_set_control_namelist(&mut state, h, "zbase", "0.02").unwrap();
-    let catalog = NuclideCatalog::builtin_ref();
-    let ih1 = catalog.get_nuclide_index("h1").unwrap();
-    let ihe4 = catalog.get_nuclide_index("he4").unwrap();
-    let ic12 = catalog.get_nuclide_index("c12").unwrap();
-    let in14 = catalog.get_nuclide_index("n14").unwrap();
-    let io16 = catalog.get_nuclide_index("o16").unwrap();
-    let ine20 = catalog.get_nuclide_index("ne20").unwrap();
-    let cids = [ih1, ihe4, ic12, in14, io16, ine20];
-    let xa = [0.7, 0.28, 0.005, 0.002, 0.010, 0.003];
-
-    let k1 = state.kap_get(h, &cids, &xa, -6.0, 6.0, -0.17, 0.0, 0.0, -10.0, 0.0, 0.0).unwrap();
-    assert!(k1.kap.is_finite());
-    assert!(state.kap_get(h, &[ih1], &[0.7, 0.3], -6.0, 6.0, -0.17, 0.0, 0.0, -10.0, 0.0, 0.0).is_err());
-    let kr = state.kap_get_radiative_opacity(h, 0.7, 0.02, 0.005, 0.002, 0.01, 0.003, -6.0, 6.0).unwrap();
-    assert!(kr.3 > 0.0);
-    let ke = state.kap_get_elect_cond_opacity(h, 1.1, 2.0, 6.0).unwrap();
-    assert!(ke.0 > 0.0);
-    let kc = state.kap_get_compton_opacity(h, 1.0e-6, 1.0e6, -0.17, 0.0, 0.0, -10.0, 0.0, 0.0).unwrap();
-    assert!(kc.0 > 0.0);
-
-    // KapHooks default method coverage via *_with_hooks
-    let noop = NoopKapHooks;
-    let cfg = KapConfig {
-        zbase: 0.02,
-        cubic_interpolation_in_z: true,
-        cubic_interpolation_in_x: true,
-        ..KapConfig::default()
-    };
-    let h1 = get_kap_results_with_hooks(&cfg, 1.1, 0.7, 0.02, 0.005, 0.002, 0.01, 0.003, -6.0, 6.0, -0.17, 0.0, 0.0, -10.0, 0.0, 0.0, Some(&noop)).unwrap();
-    assert!(h1.kap.is_finite());
-    let h2 = kap_get_with_hooks(&cfg, &cids, &xa, -6.0, 6.0, -0.17, 0.0, 0.0, -10.0, 0.0, 0.0, Some(&noop)).unwrap();
-    assert!(h2.kap.is_finite());
-    let h3 = combine_rad_with_conduction_with_hooks(&cfg, -6.0, 6.0, 1.1, kr.3, kr.4, kr.5, Some(&noop)).unwrap();
-    assert!(h3.0.is_finite());
-
-    // Exercise fixed / CO cubic-in-Z & boundary regimes + blend + low_t + locate_log errors
-    let mut cfg_lin = KapConfig {
-        zbase: 0.02,
-        cubic_interpolation_in_z: false,
-        cubic_interpolation_in_x: false,
-        ..KapConfig::default()
-    };
-    for &z_t in &[0.0, 0.00005, 0.015, 0.09, 0.25] {
-        let _ = get1_kap_fixed_metal_results(&cfg, "gs98", z_t, 0.7, -6.0, 6.0).unwrap();
-        let _ = get1_kap_fixed_metal_results(&cfg_lin, "gs98", z_t, 0.7, -6.0, 6.0).unwrap();
-    }
-    for &zb in &[0.0, 0.0005, 0.015, 0.08, 0.2] {
-        let _ = get1_kap_co_results(&cfg, zb, 0.1, 0.01, 0.01, -6.0, 6.0).unwrap();
-        let _ = get1_kap_co_results(&cfg_lin, zb, 0.1, 0.01, 0.01, -6.0, 6.0).unwrap();
-    }
-    assert!(get1_kap_fixed_metal_results(&cfg, "bad_prefix", 0.02, 0.7, -6.0, 6.0).is_err());
-    assert!(get_kap_high_t_results(&KapConfig::default(), 0.7, 0.02, 0.005, 0.002, 0.01, 0.003, -6.0, 6.0).is_err());
-    cfg_lin.kap_low_t_option = KapLowTOption::Aesopus;
-    assert!(get_kap_low_t_results(&cfg_lin, 0.7, 0.02, 0.005, 0.002, 0.01, -6.0, 3.5).is_err());
-    let _ = get_kap_low_t_results(&cfg_lin, 0.7, 0.02, 0.005, 0.002, 0.01, -9.03, 3.51).unwrap();
-    cfg_lin.kap_low_t_option = KapLowTOption::KapCn;
-    let _ = get_kap_low_t_results(&cfg_lin, 0.7, 0.02, 0.005, 0.002, 0.01, -9.03, 3.51).unwrap();
-    let tbls = kap_tables().unwrap();
-    let _ = aesopus_interp(&tbls.aesopus, 0.02, 0.7, 0.005, 0.002, 0.01, -3.03, 3.51).unwrap();
-    let _ = kapcn_interp_fixed_z(&tbls.kap_cn, 0, 0.7, 1.0, 1.0, -3.03, 3.51).unwrap();
-    assert!(locate_log(0.0, 1.0, true, &[], 0.5, true).is_err());
-    assert!(locate_log(-8.0, 1.0, false, &[-8.0, -4.0, 1.0], -10.0, false).is_err());
-    assert!(locate_log(-8.0, 1.0, false, &[-8.0, -4.0, 1.0], 5.0, true).is_ok());
-
-    // Malformed HDF5 v2 dataset error branches (missing dataspace, datatype, layout, dims mismatch)
-    let bad_ds = push_oh_v2_msgs(&mut Vec::new(), &[]);
-    let mut h5_bad = vec![0_u8; 32];
-    h5_bad[..8].copy_from_slice(b"\x89HDF\r\n\x1a\n");
-    h5_bad[8] = 2;
-    h5_bad[9] = 4;
-    h5_bad[10] = 4;
-    let _ = bad_ds;
-    let empty_ds_oh = push_oh_v2_msgs(&mut h5_bad, &[]);
-    let root_bad = push_oh_v2_msgs(&mut h5_bad, &[link_v2_msg("Zsun", empty_ds_oh)]);
-    let eof_b = h5_bad.len() as u32;
-    h5_bad[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
-    h5_bad[20..24].copy_from_slice(&eof_b.to_le_bytes());
-    h5_bad[24..28].copy_from_slice(&u32::try_from(root_bad).unwrap().to_le_bytes());
-    assert!(load_aesopus_hdf5_bytes(&h5_bad).is_err());
-}
-
-fn push_msg_v1_oh(msgs_buf: &mut Vec<u8>, mtype: u16, body: &[u8]) {
-    msgs_buf.extend_from_slice(&mtype.to_le_bytes());
-    msgs_buf.extend_from_slice(&u16::try_from(body.len()).unwrap().to_le_bytes());
-    msgs_buf.extend_from_slice(&[0_u8; 4]);
-    msgs_buf.extend_from_slice(body);
-    let pad = ((body.len() + 7) & !7) - body.len();
-    msgs_buf.resize(msgs_buf.len() + pad, 0);
+fn find_next_dxc_table_from_origin_returns_nonzero_index() {
+    let xt = build_full_co_diamond_table();
+    assert!(find_next_dxc_table(&xt.co_tables, 0) != 0);
 }
 
 #[test]
-fn kap_co_find_filters_parse_cache_and_hooks_fill() {
-    // 1. co_find diagonal/diamond search across real 58-table gs98_co + index guards + co.rs + Compton hook
+fn find_next_dxo_table_from_origin_returns_nonzero_index() {
+    let xt = build_full_co_diamond_table();
+    assert!(find_next_dxo_table(&xt.co_tables, 0) != 0);
+}
+
+fn verify_find_co_tables_synthetic_regime(dxc: f64, dxo: f64) {
+    let xt = build_full_co_diamond_table();
+    let (zz, dxco_max) = (0.02, 0.20);
+    let (i1, _, _, _) = find_co_tables(
+        &xt,
+        dxco_max,
+        dxc,
+        dxo,
+        get_dx_lookup(dxc, zz),
+        get_dx_lookup(dxo, zz),
+    )
+    .unwrap();
+    assert!(i1 >= 1);
+}
+
+#[test]
+fn find_co_tables_at_origin_returns_positive_base_index() {
+    verify_find_co_tables_synthetic_regime(0.0, 0.0);
+}
+
+#[test]
+fn find_co_tables_on_equal_c_o_enrichment_returns_positive_base_index() {
+    verify_find_co_tables_synthetic_regime(0.02, 0.02);
+}
+
+#[test]
+fn find_co_tables_in_c_dominated_regime_returns_positive_base_index() {
+    verify_find_co_tables_synthetic_regime(0.05, 0.01);
+}
+
+#[test]
+fn find_co_tables_in_o_dominated_regime_returns_positive_base_index() {
+    verify_find_co_tables_synthetic_regime(0.01, 0.05);
+}
+
+#[test]
+fn find_co_tables_near_high_c_boundary_returns_positive_base_index() {
+    verify_find_co_tables_synthetic_regime(0.12, 0.05);
+}
+
+#[test]
+fn find_co_tables_near_high_o_boundary_returns_positive_base_index() {
+    verify_find_co_tables_synthetic_regime(0.05, 0.12);
+}
+
+#[test]
+fn find_co_tables_with_oob_dxc_returns_error() {
+    let xt = build_full_co_diamond_table();
+    assert!(find_co_tables(&xt, 0.20, 5.0, 0.0, 0.0, 0.0).is_err());
+}
+
+#[test]
+fn find_co_tables_with_oob_dxo_returns_error() {
+    let xt = build_full_co_diamond_table();
+    assert!(find_co_tables(&xt, 0.20, 0.0, 5.0, 0.0, 0.0).is_err());
+}
+
+#[test]
+fn find_co_tables_across_full_gs98_co_diamond_grid_succeeds() {
     let tbls = kap_tables().unwrap();
     let gs98_co = tbls.co_sets.iter().find(|s| s.prefix == "gs98_co").unwrap();
-    let zt = gs98_co.z_tables.iter().find(|z| (z.zbase - 0.02).abs() < 1e-6).unwrap();
+    let zt = gs98_co
+        .z_tables
+        .iter()
+        .find(|z| (z.zbase - 0.02).abs() < 1e-6)
+        .unwrap();
     let xt = zt.x_tables.iter().find(|x| x.present).unwrap();
-    let grid_vals = [0.0, 0.005, 0.015, 0.025, 0.05, 0.08, 0.14, 0.25, 0.45, 0.70, 0.90];
-    let mut hits_diag = 0_usize;
+    let grid_vals =
+        [0.0, 0.005, 0.015, 0.025, 0.05, 0.08, 0.14, 0.25, 0.45, 0.70, 0.90];
+    let mut hits = 0_usize;
     let dxco_max = 1.0 - xt.x - xt.z;
     for &dxc in &grid_vals {
         for &dxo in &grid_vals {
             if dxc + dxo > 0.98 {
                 continue;
             }
-            let (i1, _i2, _i3, _i4) = find_co_tables(
+            let (i1, _, _, _) = find_co_tables(
                 xt,
                 dxco_max,
                 dxc,
@@ -1248,34 +2513,420 @@ fn kap_co_find_filters_parse_cache_and_hooks_fill() {
             )
             .unwrap();
             if i1 > 0 {
-                hits_diag += 1;
+                hits += 1;
             }
         }
     }
-    assert!(hits_diag > 10);
-    // Exercise out-of-range table guards on owned synthetic KapCoXTable
-    let co_txt_guard = synthetic_co_ascii(KAP_TABLE_CO_ENHANCED_FORM, KAP_MIN_VERSION, 0.70, 0.02);
-    let (mut bad_xt, _, _) = read_kap_co_x_table_ascii(&co_txt_guard, 0.70, 0.02).unwrap();
-    bad_xt.next_dxo_table.fill(999);
-    let _ = find_co_tables(
-        &bad_xt,
-        0.28,
-        0.005,
-        0.005,
-        get_dx_lookup(0.005, 0.02),
-        get_dx_lookup(0.005, 0.02),
-    );
-    let (mut bad_xt2, _, _) = read_kap_co_x_table_ascii(&co_txt_guard, 0.70, 0.02).unwrap();
-    bad_xt2.next_dxc_table.fill(999);
-    let _ = find_co_tables(
-        &bad_xt2,
-        0.28,
-        0.005,
-        0.005,
-        get_dx_lookup(0.005, 0.02),
-        get_dx_lookup(0.005, 0.02),
-    );
+    assert!(hits > 10);
+}
 
+#[test]
+fn find_co_tables_with_corrupt_next_dxo_table_guard_returns_error() {
+    let mut bad_xt = build_full_co_diamond_table();
+    bad_xt.next_dxo_table.fill(999);
+    assert!(matches!(
+        find_co_tables(
+            &bad_xt,
+            0.20,
+            0.05,
+            0.12,
+            get_dx_lookup(0.05, 0.02),
+            get_dx_lookup(0.12, 0.02),
+        ),
+        Err(KapError::NumericalFailure(_))
+    ));
+}
+
+#[test]
+fn find_co_tables_with_corrupt_next_dxc_table_guard_returns_error() {
+    let mut bad_xt = build_full_co_diamond_table();
+    bad_xt.next_dxc_table.fill(999);
+    assert!(matches!(
+        find_co_tables(
+            &bad_xt,
+            0.20,
+            0.12,
+            0.05,
+            get_dx_lookup(0.12, 0.02),
+            get_dx_lookup(0.05, 0.02),
+        ),
+        Err(KapError::NumericalFailure(_))
+    ));
+}
+
+#[test]
+fn get_co_kap_for_log_rho_log_t_inside_grid_returns_finite() {
+    let xt = build_full_co_diamond_table();
+    let (lk, _, _) =
+        get_co_kap_for_log_rho_log_t(&xt, 1, -6.5 - 18.0 + 3.0 * 5.8, 5.8)
+            .unwrap();
+    assert!(lk.is_finite());
+}
+
+#[test]
+fn get_co_kap_for_log_rho_log_t_with_high_log_r_clips_cleanly() {
+    let xt = build_full_co_diamond_table();
+    assert!(get_co_kap_for_log_rho_log_t(&xt, 1, 10.0, 5.8).is_ok());
+}
+
+#[test]
+fn get_co_kap_for_log_rho_log_t_with_oob_low_log_t_returns_error() {
+    let xt = build_full_co_diamond_table();
+    assert!(get_co_kap_for_log_rho_log_t(&xt, 1, -10.0, 4.0).is_err());
+}
+
+#[test]
+fn get_kap_at_dxo_interpolates_linearly_between_tables() {
+    let xt = build_full_co_diamond_table();
+    let (lk, dlk_r, dlk_t) =
+        get_co_kap_for_log_rho_log_t(&xt, 1, -6.5 - 18.0 + 3.0 * 5.8, 5.8)
+            .unwrap();
+    let (_, _, _, dxc_ab) = get_kap_at_dxo(
+        get_dx_lookup(0.02, 0.02),
+        xt.co_tables[0].dxc_lookup,
+        xt.co_tables[0].dxo_lookup,
+        lk,
+        dlk_r,
+        dlk_t,
+        xt.co_tables[1].dxc_lookup,
+        xt.co_tables[1].dxo_lookup,
+        lk + 0.1,
+        dlk_r,
+        dlk_t,
+    );
+    assert!(dxc_ab.is_finite());
+}
+
+#[test]
+fn get_kap_at_dxc_interpolates_linearly_between_tables() {
+    let xt = build_full_co_diamond_table();
+    let (lk, dlk_r, dlk_t) =
+        get_co_kap_for_log_rho_log_t(&xt, 1, -6.5 - 18.0 + 3.0 * 5.8, 5.8)
+            .unwrap();
+    let (kx, dkx_r, dkx_t, _) = get_kap_at_dxo(
+        get_dx_lookup(0.02, 0.02),
+        xt.co_tables[0].dxc_lookup,
+        xt.co_tables[0].dxo_lookup,
+        lk,
+        dlk_r,
+        dlk_t,
+        xt.co_tables[1].dxc_lookup,
+        xt.co_tables[1].dxo_lookup,
+        lk + 0.1,
+        dlk_r,
+        dlk_t,
+    );
+    let (out, _, _, _) = get_kap_at_dxc(
+        get_dx_lookup(0.02, 0.02),
+        xt.co_tables[0].dxc_lookup,
+        xt.co_tables[0].dxo_lookup,
+        kx,
+        dkx_r,
+        dkx_t,
+        xt.co_tables[0].dxc_lookup,
+        xt.co_tables[0].dxo_lookup,
+        kx,
+        dkx_r,
+        dkx_t,
+    );
+    assert!(out.is_finite());
+}
+
+#[test]
+fn build_full_kap_tables_bytes_with_7_decimal_floats_emits_fmkap002_header() {
+    let dir = TempDirGuard::new("spyres_full_bytes");
+    let kap_dir = dir.dir.join("kap_data");
+    populate_synthetic_kap_source_dir(&kap_dir, true);
+    let full_bytes = build_full_kap_tables_bytes(
+        &kap_dir,
+        &kap_dir.join("aesopus_section.bin"),
+    )
+    .unwrap();
+    assert_eq!(&full_bytes[..8], b"FMKAP002");
+}
+
+#[test]
+fn build_full_kap_tables_file_writes_bundle_and_loads_from_bundle() {
+    let dir = TempDirGuard::new("spyres_full_file");
+    let kap_dir = dir.dir.join("kap_data");
+    populate_synthetic_kap_source_dir(&kap_dir, true);
+    let out_bin_dir = dir.dir.join("bundle");
+    let out_bin = out_bin_dir.join("kap_tables_full.bin");
+    build_full_kap_tables_file(
+        &kap_dir,
+        &kap_dir.join("aesopus_section.bin"),
+        &out_bin,
+    )
+    .unwrap();
+    assert!(out_bin.is_file());
+    let t_bundle = load_or_build_kap_tables_in(&out_bin_dir, None, None).unwrap();
+    assert_eq!(t_bundle.kap_cn.zs.len(), 14);
+}
+
+#[test]
+fn load_or_build_kap_tables_in_with_corrupt_bundle_returns_error() {
+    let dir = TempDirGuard::new("spyres_bad_bundle");
+    let kap_dir = dir.dir.join("kap_data");
+    populate_synthetic_kap_source_dir(&kap_dir, true);
+    let mut bad_tag = build_full_kap_tables_bytes(
+        &kap_dir,
+        &kap_dir.join("aesopus_section.bin"),
+    )
+    .unwrap();
+    bad_tag.push(0);
+    let bad_bin_dir = dir.dir.join("bad_bundle");
+    std::fs::create_dir_all(&bad_bin_dir).unwrap();
+    std::fs::write(bad_bin_dir.join("kap_tables_full.bin"), &bad_tag).unwrap();
+    assert!(load_or_build_kap_tables_in(&bad_bin_dir, None, None).is_err());
+}
+
+#[test]
+fn load_or_build_kap_tables_in_with_empty_dirs_returns_error() {
+    let dir = TempDirGuard::new("spyres_empty_bundle");
+    assert!(load_or_build_kap_tables_in(&dir.dir, None, None).is_err());
+}
+
+#[test]
+fn load_or_build_kap_tables_in_with_missing_aesopus_returns_error() {
+    let dir = TempDirGuard::new("spyres_no_aes_bundle");
+    assert!(load_or_build_kap_tables_in(&dir.dir, Some(&dir.dir), None).is_err());
+}
+
+#[test]
+fn load_or_build_kap_tables_in_writes_cache_on_miss_and_reloads_on_hit() {
+    let dir = TempDirGuard::new("spyres_cache_bundle");
+    let kap_dir = dir.dir.join("kap_data");
+    populate_synthetic_kap_source_dir(&kap_dir, true);
+    let empty_dir = dir.dir.join("empty");
+    std::fs::create_dir_all(&empty_dir).unwrap();
+    let cache_root = dir.dir.join("cache");
+    let t_miss =
+        load_or_build_kap_tables_in(&empty_dir, Some(&kap_dir), Some(&cache_root))
+            .unwrap();
+    assert_eq!(t_miss.fixed_sets.len(), 9);
+    let t_hit =
+        load_or_build_kap_tables_in(&empty_dir, Some(&kap_dir), Some(&cache_root))
+            .unwrap();
+    assert_eq!(t_hit.co_sets.len(), 3);
+}
+
+#[test]
+fn load_or_build_kap_tables_in_without_cache_builds_directly() {
+    let dir = TempDirGuard::new("spyres_nocache_bundle");
+    let kap_dir = dir.dir.join("kap_data");
+    populate_synthetic_kap_source_dir(&kap_dir, true);
+    let empty_dir = dir.dir.join("empty");
+    std::fs::create_dir_all(&empty_dir).unwrap();
+    let t_nocache =
+        load_or_build_kap_tables_in(&empty_dir, Some(&kap_dir), None).unwrap();
+    assert_eq!(t_nocache.aesopus.zs.len(), 1);
+}
+
+#[test]
+fn load_or_build_kap_tables_in_fmkap002_with_absent_fixed_and_co_succeeds() {
+    let dir = TempDirGuard::new("spyres_bin_v2");
+    std::fs::write(
+        dir.dir.join("kap_tables_full.bin"),
+        synth_binary_bundle_bytes(*b"FMKAP002", 1),
+    )
+    .unwrap();
+    let parsed = load_or_build_kap_tables_in(&dir.dir, None, None).unwrap();
+    assert!(!parsed.co_sets[0].z_tables[0].x_tables[0].present);
+}
+
+#[test]
+fn load_or_build_kap_tables_in_fmkap001_legacy_format_succeeds() {
+    let dir = TempDirGuard::new("spyres_bin_v1");
+    std::fs::write(
+        dir.dir.join("kap_tables_full.bin"),
+        synth_binary_bundle_bytes(*b"FMKAP001", 1),
+    )
+    .unwrap();
+    assert!(load_or_build_kap_tables_in(&dir.dir, None, None).is_ok());
+}
+
+#[test]
+fn load_or_build_kap_tables_in_fmkap002_with_kapcn_tag_zero_returns_error() {
+    let dir = TempDirGuard::new("spyres_bin_tag0");
+    std::fs::write(
+        dir.dir.join("kap_tables_full.bin"),
+        synth_binary_bundle_bytes(*b"FMKAP002", 0),
+    )
+    .unwrap();
+    assert!(load_or_build_kap_tables_in(&dir.dir, None, None).is_err());
+}
+
+#[test]
+fn load_or_build_kap_tables_in_fmkap002_with_invalid_kapcn_tag_returns_error() {
+    let dir = TempDirGuard::new("spyres_bin_tag9");
+    std::fs::write(
+        dir.dir.join("kap_tables_full.bin"),
+        synth_binary_bundle_bytes(*b"FMKAP002", 9),
+    )
+    .unwrap();
+    assert!(load_or_build_kap_tables_in(&dir.dir, None, None).is_err());
+}
+
+#[test]
+fn build_full_kap_tables_file_with_missing_aesopus_returns_error() {
+    let dir = TempDirGuard::new("spyres_aes_miss");
+    assert!(build_full_kap_tables_file(
+        &dir.dir,
+        &dir.dir.join("no_aes.bin"),
+        &dir.dir.join("o.bin")
+    )
+    .is_err());
+}
+
+#[test]
+fn build_full_kap_tables_file_with_truncated_aesopus_returns_error() {
+    let dir = TempDirGuard::new("spyres_aes_trunc");
+    let trunc_aes = dir.dir.join("aes_trunc.bin");
+    std::fs::write(&trunc_aes, b"short").unwrap();
+    assert!(
+        build_full_kap_tables_file(&dir.dir, &trunc_aes, &dir.dir.join("o.bin"))
+            .is_err()
+    );
+}
+
+#[test]
+fn build_kapcn_section_bytes_with_invalid_float_returns_error() {
+    let dir = TempDirGuard::new("spyres_kapcn_flt");
+    std::fs::write(
+        dir.dir.join("kR_Z_fCN.data"),
+        "header\n0.04000 badfloat\n",
+    )
+    .unwrap();
+    assert!(build_kapcn_section_bytes(&dir.dir).is_err());
+}
+
+#[test]
+fn build_kapcn_section_bytes_with_truncated_row_returns_error() {
+    let dir = TempDirGuard::new("spyres_kapcn_trunc");
+    std::fs::write(dir.dir.join("kR_Z_fCN.data"), "header\n0.04000 1.0\n")
+        .unwrap();
+    assert!(build_kapcn_section_bytes(&dir.dir).is_err());
+}
+
+#[test]
+fn build_full_kap_tables_file_when_parent_is_regular_file_returns_error() {
+    let dir = TempDirGuard::new("spyres_parent_file");
+    let min_kap = dir.dir.join("kap_min_ok");
+    populate_synthetic_kap_source_dir(&min_kap, false);
+    let ok_aes = dir.dir.join("ok_aes.bin");
+    std::fs::write(&ok_aes, minimal_aesopus_section_bytes(false)).unwrap();
+    let reg_parent = dir.dir.join("regular_parent");
+    std::fs::write(&reg_parent, b"file").unwrap();
+    assert!(build_full_kap_tables_file(
+        &min_kap,
+        &ok_aes,
+        &reg_parent.join("child.bin")
+    )
+    .is_err());
+}
+
+#[test]
+fn build_full_kap_tables_file_when_target_is_directory_returns_error() {
+    let dir = TempDirGuard::new("spyres_target_dir");
+    let min_kap = dir.dir.join("kap_min_ok");
+    populate_synthetic_kap_source_dir(&min_kap, false);
+    let ok_aes = dir.dir.join("ok_aes.bin");
+    std::fs::write(&ok_aes, minimal_aesopus_section_bytes(false)).unwrap();
+    let existing_out_dir = dir.dir.join("out_is_dir.bin");
+    std::fs::create_dir_all(&existing_out_dir).unwrap();
+    assert!(build_full_kap_tables_file(&min_kap, &ok_aes, &existing_out_dir)
+        .is_err());
+}
+
+// ---------------------------------------------------------------------------
+// KapDefState, eval hooks, fixed/CO/blend/low_t regimes, spline::locate_log
+// ---------------------------------------------------------------------------
+
+fn standard_solar_cids_xa() -> ([usize; 6], [f64; 6]) {
+    let catalog = NuclideCatalog::builtin_ref();
+    let cids = [
+        catalog.get_nuclide_index("h1").unwrap(),
+        catalog.get_nuclide_index("he4").unwrap(),
+        catalog.get_nuclide_index("c12").unwrap(),
+        catalog.get_nuclide_index("n14").unwrap(),
+        catalog.get_nuclide_index("o16").unwrap(),
+        catalog.get_nuclide_index("ne20").unwrap(),
+    ];
+    let xa = [0.7, 0.28, 0.005, 0.002, 0.010, 0.003];
+    (cids, xa)
+}
+
+#[test]
+fn kap_def_state_before_init_returns_error() {
+    let state = KapDefState::default();
+    assert!(state.kap_get_elect_cond_opacity(1, 1.0, -5.0, 5.0).is_err());
+}
+
+#[test]
+fn kap_def_state_kap_get_with_valid_mixture_returns_finite_opacity() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_state_get");
+    kap_set_control_namelist(&mut state, h, "zbase", "0.02").unwrap();
+    let (cids, xa) = standard_solar_cids_xa();
+    let k = state
+        .kap_get(h, &cids, &xa, -6.0, 6.0, -0.17, 0.0, 0.0, -10.0, 0.0, 0.0)
+        .unwrap();
+    assert!(k.kap.is_finite());
+}
+
+#[test]
+fn kap_def_state_kap_get_with_mismatched_cids_length_returns_error() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_state_len");
+    kap_set_control_namelist(&mut state, h, "zbase", "0.02").unwrap();
+    let (cids, _) = standard_solar_cids_xa();
+    assert!(state
+        .kap_get(
+            h,
+            &cids[..1],
+            &[0.7, 0.3],
+            -6.0,
+            6.0,
+            -0.17,
+            0.0,
+            0.0,
+            -10.0,
+            0.0,
+            0.0
+        )
+        .is_err());
+}
+
+#[test]
+fn kap_def_state_kap_get_radiative_opacity_returns_positive_kap() {
+    let (_dir, mut state, h) = init_kap_state_with_handle("spyres_state_rad");
+    kap_set_control_namelist(&mut state, h, "zbase", "0.02").unwrap();
+    let kr = state
+        .kap_get_radiative_opacity(
+            h, 0.7, 0.02, 0.005, 0.002, 0.01, 0.003, -6.0, 6.0,
+        )
+        .unwrap();
+    assert!(kr.3 > 0.0);
+}
+
+#[test]
+fn kap_def_state_kap_get_elect_cond_opacity_returns_positive_kap() {
+    let (_dir, state, h) = init_kap_state_with_handle("spyres_state_ec");
+    let ke = state.kap_get_elect_cond_opacity(h, 1.1, 2.0, 6.0).unwrap();
+    assert!(ke.0 > 0.0);
+}
+
+#[test]
+fn kap_def_state_kap_get_compton_opacity_returns_positive_kap() {
+    let (_dir, state, h) = init_kap_state_with_handle("spyres_state_comp");
+    let kc = state
+        .kap_get_compton_opacity(
+            h, 1.0e-6, 1.0e6, -0.17, 0.0, 0.0, -10.0, 0.0, 0.0,
+        )
+        .unwrap();
+    assert!(kc.0 > 0.0);
+}
+
+#[test]
+fn get_kap_results_with_hooks_noop_returns_finite_opacity() {
     let cfg = KapConfig {
         zbase: 0.02,
         cubic_interpolation_in_z: true,
@@ -1283,433 +2934,352 @@ fn kap_co_find_filters_parse_cache_and_hooks_fill() {
         ..KapConfig::default()
     };
     let noop = NoopKapHooks;
-    // logT = 9.2 pushes evaluation into high-T / Compton blend so other_compton_opacity runs
+    let out = get_kap_results_with_hooks(
+        &cfg,
+        1.1,
+        0.7,
+        0.02,
+        0.005,
+        0.002,
+        0.01,
+        0.003,
+        -6.0,
+        6.0,
+        -0.17,
+        0.0,
+        0.0,
+        -10.0,
+        0.0,
+        0.0,
+        Some(&noop),
+    )
+    .unwrap();
+    assert!(out.kap.is_finite());
+}
+
+#[test]
+fn kap_get_with_hooks_noop_returns_finite_opacity() {
+    let cfg = KapConfig {
+        zbase: 0.02,
+        cubic_interpolation_in_z: true,
+        cubic_interpolation_in_x: true,
+        ..KapConfig::default()
+    };
+    let (cids, xa) = standard_solar_cids_xa();
+    let noop = NoopKapHooks;
+    let out = kap_get_with_hooks(
+        &cfg,
+        &cids,
+        &xa,
+        -6.0,
+        6.0,
+        -0.17,
+        0.0,
+        0.0,
+        -10.0,
+        0.0,
+        0.0,
+        Some(&noop),
+    )
+    .unwrap();
+    assert!(out.kap.is_finite());
+}
+
+#[test]
+fn combine_rad_with_conduction_with_hooks_noop_returns_finite_opacity() {
+    let cfg = KapConfig {
+        zbase: 0.02,
+        ..KapConfig::default()
+    };
+    let noop = NoopKapHooks;
+    let out = combine_rad_with_conduction_with_hooks(
+        &cfg,
+        -6.0,
+        6.0,
+        1.1,
+        1.5,
+        0.1,
+        -0.2,
+        Some(&noop),
+    )
+    .unwrap();
+    assert!(out.0.is_finite());
+}
+
+#[test]
+fn get_kap_results_with_hooks_high_log_t_exercises_compton_blend() {
+    let cfg = KapConfig {
+        zbase: 0.02,
+        cubic_interpolation_in_z: true,
+        cubic_interpolation_in_x: true,
+        ..KapConfig::default()
+    };
+    let noop = NoopKapHooks;
     let hi_c = get_kap_results_with_hooks(
-        &cfg, 1.1, 0.7, 0.02, 0.005, 0.002, 0.01, 0.003, -6.0, 9.2,
-        -0.17, 0.0, 0.0, -10.0, 0.0, 0.0, Some(&noop),
-    ).unwrap();
+        &cfg,
+        1.1,
+        0.7,
+        0.02,
+        0.005,
+        0.002,
+        0.01,
+        0.003,
+        -6.0,
+        9.2,
+        -0.17,
+        0.0,
+        0.0,
+        -10.0,
+        0.0,
+        0.0,
+        Some(&noop),
+    )
+    .unwrap();
     assert!(hi_c.kap.is_finite());
-    // Exact upper zbase boundary zbase == z1 (0.10) + near-upper zb=0.095 hits co.rs:98-107
-    let co_up = get1_kap_co_results(&cfg, 0.10, 0.1, 0.01, 0.01, -6.0, 6.0).unwrap();
+}
+
+fn verify_fixed_metal_z_regime(cubic: bool, z: f64) {
+    let cfg = KapConfig {
+        zbase: 0.02,
+        cubic_interpolation_in_z: cubic,
+        cubic_interpolation_in_x: cubic,
+        ..KapConfig::default()
+    };
+    let out =
+        get1_kap_fixed_metal_results(&cfg, "gs98", z, 0.7, -6.0, 6.0).unwrap();
+    assert!(out.0.is_finite());
+}
+
+#[test]
+fn get1_kap_fixed_metal_results_cubic_z_at_zero_succeeds() {
+    verify_fixed_metal_z_regime(true, 0.0);
+}
+
+#[test]
+fn get1_kap_fixed_metal_results_cubic_z_below_grid_min_succeeds() {
+    verify_fixed_metal_z_regime(true, 0.00005);
+}
+
+#[test]
+fn get1_kap_fixed_metal_results_cubic_z_in_interior_succeeds() {
+    verify_fixed_metal_z_regime(true, 0.015);
+}
+
+#[test]
+fn get1_kap_fixed_metal_results_cubic_z_near_upper_grid_succeeds() {
+    verify_fixed_metal_z_regime(true, 0.09);
+}
+
+#[test]
+fn get1_kap_fixed_metal_results_cubic_z_above_grid_max_succeeds() {
+    verify_fixed_metal_z_regime(true, 0.25);
+}
+
+#[test]
+fn get1_kap_fixed_metal_results_linear_z_at_zero_succeeds() {
+    verify_fixed_metal_z_regime(false, 0.0);
+}
+
+#[test]
+fn get1_kap_fixed_metal_results_linear_z_below_grid_min_succeeds() {
+    verify_fixed_metal_z_regime(false, 0.00005);
+}
+
+#[test]
+fn get1_kap_fixed_metal_results_linear_z_in_interior_succeeds() {
+    verify_fixed_metal_z_regime(false, 0.015);
+}
+
+#[test]
+fn get1_kap_fixed_metal_results_linear_z_near_upper_grid_succeeds() {
+    verify_fixed_metal_z_regime(false, 0.09);
+}
+
+#[test]
+fn get1_kap_fixed_metal_results_linear_z_above_grid_max_succeeds() {
+    verify_fixed_metal_z_regime(false, 0.25);
+}
+
+#[test]
+fn get1_kap_fixed_metal_results_with_unknown_prefix_returns_error() {
+    let cfg = KapConfig::default();
+    assert!(
+        get1_kap_fixed_metal_results(&cfg, "bad_prefix", 0.02, 0.7, -6.0, 6.0)
+            .is_err()
+    );
+}
+
+fn verify_co_zbase_regime(cubic: bool, zbase: f64) {
+    let cfg = KapConfig {
+        zbase: 0.02,
+        cubic_interpolation_in_z: cubic,
+        cubic_interpolation_in_x: cubic,
+        ..KapConfig::default()
+    };
+    let out =
+        get1_kap_co_results(&cfg, zbase, 0.1, 0.01, 0.01, -6.0, 6.0).unwrap();
+    assert!(out.0.is_finite());
+}
+
+#[test]
+fn get1_kap_co_results_cubic_z_at_zero_zbase_succeeds() {
+    verify_co_zbase_regime(true, 0.0);
+}
+
+#[test]
+fn get1_kap_co_results_cubic_z_below_min_zbase_succeeds() {
+    verify_co_zbase_regime(true, 0.0005);
+}
+
+#[test]
+fn get1_kap_co_results_cubic_z_in_interior_zbase_succeeds() {
+    verify_co_zbase_regime(true, 0.015);
+}
+
+#[test]
+fn get1_kap_co_results_cubic_z_near_upper_zbase_succeeds() {
+    verify_co_zbase_regime(true, 0.08);
+}
+
+#[test]
+fn get1_kap_co_results_cubic_z_above_max_zbase_succeeds() {
+    verify_co_zbase_regime(true, 0.2);
+}
+
+#[test]
+fn get1_kap_co_results_linear_z_at_zero_zbase_succeeds() {
+    verify_co_zbase_regime(false, 0.0);
+}
+
+#[test]
+fn get1_kap_co_results_linear_z_below_min_zbase_succeeds() {
+    verify_co_zbase_regime(false, 0.0005);
+}
+
+#[test]
+fn get1_kap_co_results_linear_z_in_interior_zbase_succeeds() {
+    verify_co_zbase_regime(false, 0.015);
+}
+
+#[test]
+fn get1_kap_co_results_linear_z_near_upper_zbase_succeeds() {
+    verify_co_zbase_regime(false, 0.08);
+}
+
+#[test]
+fn get1_kap_co_results_linear_z_above_max_zbase_succeeds() {
+    verify_co_zbase_regime(false, 0.2);
+}
+
+#[test]
+fn get1_kap_co_results_at_upper_zbase_boundary_returns_finite() {
+    let cfg = KapConfig {
+        zbase: 0.02,
+        cubic_interpolation_in_z: true,
+        cubic_interpolation_in_x: true,
+        ..KapConfig::default()
+    };
+    let co_up =
+        get1_kap_co_results(&cfg, 0.10, 0.1, 0.01, 0.01, -6.0, 6.0).unwrap();
     assert!(co_up.0.is_finite());
+}
 
-    // 2. AESOPUS HDF5 file/filter/OH-continuation/missing-dataset error paths
-    let dir = TempDirGuard::new("spyres_kap_fill");
-    assert!(load_aesopus_hdf5_file(&dir.dir.join("missing.h5")).is_err());
-    let corrupt_h5 = dir.dir.join("corrupt.h5");
-    std::fs::write(&corrupt_h5, b"not_hdf5_payload").unwrap();
-    assert!(load_aesopus_hdf5_file(&corrupt_h5).is_err());
+#[test]
+fn get_kap_high_t_results_with_zero_zbase_returns_error() {
+    assert!(get_kap_high_t_results(
+        &KapConfig::default(),
+        0.7,
+        0.02,
+        0.005,
+        0.002,
+        0.01,
+        0.003,
+        -6.0,
+        6.0
+    )
+    .is_err());
+}
 
-    // Helper building minimal valid v2 HDF5 buffer allowing overrides on Zsun/links/kap chunk
-    let build_base_v2 = |override_root: Option<&[(&str, u64)]>, override_z1: Option<&[(&str, u64)]>| -> Vec<u8> {
-        let mut buf = vec![0_u8; 32];
-        buf[..8].copy_from_slice(b"\x89HDF\r\n\x1a\n");
-        buf[8] = 2;
-        buf[9] = 4;
-        buf[10] = 4;
-        let oh_zsun = push_compact_f64_v2(&mut buf, &[1], &[0.0134]);
-        let oh_fco = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
-        let oh_fc = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
-        let oh_fn = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
-        let oh_zs = push_compact_f64_v2(&mut buf, &[1], &[0.02]);
-        let oh_lr = push_compact_f64_v2(&mut buf, &[2], &[-6.0, -5.0]);
-        let oh_lt = push_compact_f64_v2(&mut buf, &[2], &[3.4, 3.6]);
-        let oh_xs = push_compact_f64_v2(&mut buf, &[2], &[0.5, 0.7]);
-        let oh_fcos = push_compact_f64_v2(&mut buf, &[2], &[0.0, 0.2]);
-        let oh_fcs = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
-        let oh_fns = push_compact_f64_v2(&mut buf, &[1], &[0.0]);
-        let oh_kap = push_chunked_v4_zlib_f32(&mut buf, &[2, 2, 2, 2, 1, 1], ZLIB_STORED, false);
-
-        let z1_links: Vec<(u8, Vec<u8>)> = if let Some(ov) = override_z1 {
-            ov.iter().map(|&(n, a)| link_v2_msg(n, a)).collect()
-        } else {
-            vec![
-                link_v2_msg("Xs", oh_xs),
-                link_v2_msg("fCOs", oh_fcos),
-                link_v2_msg("fCs", oh_fcs),
-                link_v2_msg("fNs", oh_fns),
-                link_v2_msg("kap", oh_kap),
-            ]
-        };
-        let oh_z1 = push_oh_v2_msgs(&mut buf, &z1_links);
-        let root_links: Vec<(u8, Vec<u8>)> = if let Some(ov) = override_root {
-            ov.iter().map(|&(n, a)| link_v2_msg(n, a)).collect()
-        } else {
-            vec![
-                link_v2_msg("Zsun", oh_zsun),
-                link_v2_msg("fCO_ref", oh_fco),
-                link_v2_msg("fC_ref", oh_fc),
-                link_v2_msg("fN_ref", oh_fn),
-                link_v2_msg("Zs", oh_zs),
-                link_v2_msg("logRs", oh_lr),
-                link_v2_msg("logTs", oh_lt),
-                link_v2_msg("0.020000", oh_z1),
-            ]
-        };
-        let root_oh = push_oh_v2_msgs(&mut buf, &root_links);
-        let eof = u32::try_from(buf.len()).unwrap();
-        buf[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
-        buf[20..24].copy_from_slice(&eof.to_le_bytes());
-        buf[24..28].copy_from_slice(&u32::try_from(root_oh).unwrap().to_le_bytes());
-        buf
+#[test]
+fn get_kap_low_t_results_aesopus_with_oob_log_r_returns_error() {
+    let cfg = KapConfig {
+        zbase: 0.02,
+        kap_low_t_option: KapLowTOption::Aesopus,
+        ..KapConfig::default()
     };
+    assert!(
+        get_kap_low_t_results(&cfg, 0.7, 0.02, 0.005, 0.002, 0.01, -6.0, 3.5)
+            .is_err()
+    );
+}
 
-    // Baseline check for our minimal builder -> succeeds
-    let valid_v2 = build_base_v2(None, None);
-    assert!(load_aesopus_hdf5_bytes(&valid_v2).is_ok());
-
-    // Structural errors: missing fCO_ref, non-scalar Zsun, missing fNs in group, 2D Xs, empty group, EOF addr
-    let mut b_miss_root = valid_v2.clone();
-    let oh_dummy = push_compact_f64_v2(&mut b_miss_root, &[1], &[0.0]);
-    let root_m = push_oh_v2_msgs(&mut b_miss_root, &[link_v2_msg("Zsun", oh_dummy)]);
-    let eof_m = u32::try_from(b_miss_root.len()).unwrap();
-    b_miss_root[20..24].copy_from_slice(&eof_m.to_le_bytes());
-    b_miss_root[24..28].copy_from_slice(&u32::try_from(root_m).unwrap().to_le_bytes());
-    assert!(load_aesopus_hdf5_bytes(&b_miss_root).is_err());
-
-    // Zsun len != 1, Xs 2D, and empty group
-    {
-        let mut buf = valid_v2.clone();
-        let oh_bad_zsun = push_compact_f64_v2(&mut buf, &[2], &[0.01, 0.02]);
-        let r = push_oh_v2_msgs(&mut buf, &[link_v2_msg("Zsun", oh_bad_zsun)]);
-        let eof = u32::try_from(buf.len()).unwrap();
-        buf[20..24].copy_from_slice(&eof.to_le_bytes());
-        buf[24..28].copy_from_slice(&u32::try_from(r).unwrap().to_le_bytes());
-        assert!(load_aesopus_hdf5_bytes(&buf).is_err());
-    }
-
-    // Exercise filter id 2 (shuffle), id 3 (fletcher32 valid & truncated), id 99 (optional & mandatory),
-    // filter_mask skipping filter 0, scalar rank=0 chunk, and short chunk size mismatch
-    let make_chunked_filter_h5 = |dims: &[u32], elem_sz: u32, payload: &[u8], filt_msg: &[u8], fmask: u32, contig_bad: bool| -> Vec<u8> {
-        let mut buf = valid_v2.clone();
-        let ch_addr = u32::try_from(buf.len()).unwrap();
-        buf.extend_from_slice(payload);
-        let mut lay = vec![4_u8, 2_u8, 0x02_u8, u8::try_from(dims.len()).unwrap(), 4_u8];
-        for &d in dims {
-            lay.extend_from_slice(&d.to_le_bytes());
-        }
-        lay.push(1);
-        lay.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_le_bytes());
-        lay.extend_from_slice(&fmask.to_le_bytes());
-        lay.extend_from_slice(&ch_addr.to_le_bytes());
-        let mut msgs = vec![
-            (0x01_u8, ds_space_v2(dims)),
-            (0x03_u8, ds_dtype_float(elem_sz, false)),
-            (0x08_u8, lay),
-        ];
-        if !filt_msg.is_empty() {
-            msgs.push((0x0b_u8, filt_msg.to_vec()));
-        }
-        let oh_target = if contig_bad {
-            // Contiguous dataset pointing beyond EOF
-            push_oh_v2_msgs(&mut buf, &[
-                (0x01, ds_space_v2(&[1])),
-                (0x03, ds_dtype_float(8, false)),
-                (0x08, layout_contiguous(0x00ff_fff0, 8)),
-            ])
-        } else {
-            push_oh_v2_msgs(&mut buf, &msgs)
-        };
-        let r = push_oh_v2_msgs(&mut buf, &[link_v2_msg("Zsun", oh_target)]);
-        let eof = u32::try_from(buf.len()).unwrap();
-        buf[20..24].copy_from_slice(&eof.to_le_bytes());
-        buf[24..28].copy_from_slice(&u32::try_from(r).unwrap().to_le_bytes());
-        buf
+#[test]
+fn get_kap_low_t_results_aesopus_in_bounds_returns_finite() {
+    let cfg = KapConfig {
+        zbase: 0.02,
+        kap_low_t_option: KapLowTOption::Aesopus,
+        ..KapConfig::default()
     };
+    let out =
+        get_kap_low_t_results(&cfg, 0.7, 0.02, 0.005, 0.002, 0.01, -9.03, 3.51)
+            .unwrap();
+    assert!(out.0.is_finite());
+}
 
-    // Valid shuffle (id=2, elem_sz=8) + fletcher32 (id=3) -> succeeds past read_root_scalar("Zsun") to missing fCO_ref!
-    let val_bytes = 0.0134_f64.to_le_bytes();
-    let mut shuf_fletch = val_bytes.to_vec(); // n=1 so byte-shuffle with n=1 is identity; try n=2 with shuffle + truncate
-    shuf_fletch.extend_from_slice(&[0x11, 0x22, 0x33, 0x44]);
-    let mut f2_f3 = vec![2_u8, 2]; // v2, 2 filters
-    // filter 0: id=2, flags=0, n_cd=1, cd=[8]
-    f2_f3.extend_from_slice(&2_u16.to_le_bytes());
-    f2_f3.extend_from_slice(&0_u16.to_le_bytes());
-    f2_f3.extend_from_slice(&1_u16.to_le_bytes());
-    f2_f3.extend_from_slice(&8_u32.to_le_bytes());
-    // filter 1: id=3 (fletcher32), flags=0, n_cd=0
-    f2_f3.extend_from_slice(&3_u16.to_le_bytes());
-    f2_f3.extend_from_slice(&0_u16.to_le_bytes());
-    f2_f3.extend_from_slice(&0_u16.to_le_bytes());
-    // Note: errs later on missing fCO_ref after decoding Zsun via shuffle+fletcher32 (also n=2 shuffle via Zsun=[0.01,0.02])
-    let mut z2_le = [0_u8; 16];
-    for i in 0..8 {
-        z2_le[i * 2] = val_bytes[i];
-        z2_le[i * 2 + 1] = val_bytes[i];
-    }
-    let mut z2_fletch = z2_le.to_vec();
-    z2_fletch.extend_from_slice(&[1, 2, 3, 4]);
-    let err_z2 = load_aesopus_hdf5_bytes(&make_chunked_filter_h5(&[2], 8, &z2_fletch, &f2_f3, 0, false)).err().unwrap().to_string();
-    assert!(err_z2.contains("scalar dataset"));
-
-    // filter_mask = 1 skips filter 0 (id=99 mandatory), filter 1 (id=98 optional flag=1) skipped cleanly
-    let mut f_opt = vec![2_u8, 2];
-    f_opt.extend_from_slice(&99_u16.to_le_bytes());
-    f_opt.extend_from_slice(&0_u16.to_le_bytes());
-    f_opt.extend_from_slice(&0_u16.to_le_bytes());
-    f_opt.extend_from_slice(&98_u16.to_le_bytes());
-    f_opt.extend_from_slice(&1_u16.to_le_bytes());
-    f_opt.extend_from_slice(&0_u16.to_le_bytes());
-    // Without mask -> mandatory filter 99 error; with mask=1 -> skips id 99, optional id 98 passes -> missing fCO_ref
-    let em = load_aesopus_hdf5_bytes(&make_chunked_filter_h5(&[1], 8, &val_bytes, &f_opt, 0, false)).err().unwrap().to_string();
-    assert!(em.contains("unsupported mandatory HDF5 filter"));
-    let eo = load_aesopus_hdf5_bytes(&make_chunked_filter_h5(&[1], 8, &val_bytes, &f_opt, 1, false)).err().unwrap().to_string();
-    assert!(eo.contains("missing root dataset"));
-
-    // Truncated fletcher32 (<4 bytes), short 1D chunk, scalar rank=0 valid + truncated, and EOF contiguous addr
-    let f3_only = vec![2_u8, 1, 3, 0, 0, 0, 0, 0];
-    assert!(load_aesopus_hdf5_bytes(&make_chunked_filter_h5(&[1], 8, &[1, 2], &f3_only, 0, false)).is_err());
-    assert!(load_aesopus_hdf5_bytes(&make_chunked_filter_h5(&[2], 8, &val_bytes, &[], 0, false)).is_err());
-    let scalar_err = load_aesopus_hdf5_bytes(&make_chunked_filter_h5(&[], 8, &val_bytes, &[], 0, false)).err().unwrap().to_string();
-    assert!(scalar_err.contains("missing root dataset"));
-    assert!(load_aesopus_hdf5_bytes(&make_chunked_filter_h5(&[], 8, &[1, 2], &[], 0, false)).is_err());
-    assert!(load_aesopus_hdf5_bytes(&make_chunked_filter_h5(&[1], 8, &val_bytes, &[], 0, true)).is_err());
-
-    // v1 OH continuation 0x0010 (valid continuation + past-EOF continuation) + empty/bad link messages
-    {
-        let mut buf = valid_v2.clone();
-        let mut cont_msgs = Vec::new();
-        push_msg_v1_oh(&mut cont_msgs, 0x0001, &ds_space_v2(&[1]));
-        push_msg_v1_oh(&mut cont_msgs, 0x0003, &ds_dtype_float(8, false));
-        push_msg_v1_oh(&mut cont_msgs, 0x0008, &layout_compact(&val_bytes));
-        let cont_addr = u32::try_from(buf.len()).unwrap();
-        let cont_len = u32::try_from(cont_msgs.len()).unwrap();
-        buf.extend_from_slice(&cont_msgs);
-        let mut cbody = Vec::new();
-        cbody.extend_from_slice(&cont_addr.to_le_bytes());
-        cbody.extend_from_slice(&cont_len.to_le_bytes());
-        let oh_zsun_v1c = push_v1_oh(&mut buf, &[(0x0010, cbody)]);
-        let r = push_oh_v2_msgs(&mut buf, &[link_v2_msg("Zsun", oh_zsun_v1c)]);
-        let eof = u32::try_from(buf.len()).unwrap();
-        buf[20..24].copy_from_slice(&eof.to_le_bytes());
-        buf[24..28].copy_from_slice(&u32::try_from(r).unwrap().to_le_bytes());
-        let e_v1 = load_aesopus_hdf5_bytes(&buf).err().unwrap().to_string();
-        assert!(e_v1.contains("missing root dataset 'fCO_ref'"));
-
-        // Past-EOF v1 continuation + bad v2 link version + empty group OH
-        let mut bad_c = Vec::new();
-        bad_c.extend_from_slice(&cont_addr.to_le_bytes());
-        bad_c.extend_from_slice(&0x00ff_ffff_u32.to_le_bytes());
-        let oh_v1_bad = push_v1_oh(&mut buf, &[(0x0010, bad_c)]);
-        let r2 = push_oh_v2_msgs(&mut buf, &[link_v2_msg("Zsun", oh_v1_bad)]);
-        let eof2 = u32::try_from(buf.len()).unwrap();
-        buf[20..24].copy_from_slice(&eof2.to_le_bytes());
-        buf[24..28].copy_from_slice(&u32::try_from(r2).unwrap().to_le_bytes());
-        assert!(load_aesopus_hdf5_bytes(&buf).is_err());
-
-        let r_empty_grp = push_oh_v2_msgs(&mut buf, &[(0x01, ds_space_v2(&[1]))]);
-        let eof3 = u32::try_from(buf.len()).unwrap();
-        buf[20..24].copy_from_slice(&eof3.to_le_bytes());
-        buf[24..28].copy_from_slice(&u32::try_from(r_empty_grp).unwrap().to_le_bytes());
-        assert!(load_aesopus_hdf5_bytes(&buf).is_err());
-
-        let r_bad_link = push_oh_v2_msgs(&mut buf, &[(0x06, vec![2_u8, 0, 0, 0])]);
-        let eof4 = u32::try_from(buf.len()).unwrap();
-        buf[20..24].copy_from_slice(&eof4.to_le_bytes());
-        buf[24..28].copy_from_slice(&u32::try_from(r_bad_link).unwrap().to_le_bytes());
-        assert!(load_aesopus_hdf5_bytes(&buf).is_err());
-    }
-
-    // 3. loader_parse (present=false for fixed & CO, FMKAP001 v1, kapCN tag=0 error),
-    //    loader_cache/loader_ascii file/float/truncated-aesopus errors
-    let synth_bin = |magic: &[u8; 8], cn_tag: u8| -> Vec<u8> {
-        let mut b = magic.to_vec();
-        // num_fixed = 1 with kind = 0 (present = false -> hits loader_parse:180-191)
-        b.extend_from_slice(&1_u32.to_le_bytes());
-        b.extend_from_slice(&4_u32.to_le_bytes());
-        b.extend_from_slice(b"gs98");
-        b.extend_from_slice(&1_u32.to_le_bytes());
-        b.extend_from_slice(&0.0_f64.to_le_bytes());
-        b.extend_from_slice(&1_u32.to_le_bytes());
-        b.push(0_u8);
-        b.extend_from_slice(&0.0_f64.to_le_bytes());
-        b.extend_from_slice(&0.0_f64.to_le_bytes());
-        // num_co = 1 with present = 0 (hits loader_parse:286-302)
-        b.extend_from_slice(&1_u32.to_le_bytes());
-        b.extend_from_slice(&7_u32.to_le_bytes());
-        b.extend_from_slice(b"gs98_co");
-        b.extend_from_slice(&1_u32.to_le_bytes());
-        for _ in 0..5 {
-            b.extend_from_slice(&0.0_f64.to_le_bytes());
-        }
-        b.extend_from_slice(&1_u32.to_le_bytes());
-        b.push(0_u8);
-        b.extend_from_slice(&0.0_f64.to_le_bytes());
-        b.extend_from_slice(&0.0_f64.to_le_bytes());
-        // aesopus: z_present = 0
-        for v in [0.0134_f64, 0.0, 0.0, 0.0] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&1_u32.to_le_bytes());
-        b.extend_from_slice(&1_u32.to_le_bytes());
-        b.extend_from_slice(&1_u32.to_le_bytes());
-        b.extend_from_slice(&(-6.0_f64).to_le_bytes());
-        b.extend_from_slice(&3.5_f64.to_le_bytes());
-        b.extend_from_slice(&0.02_f64.to_le_bytes());
-        for _ in 0..4 {
-            b.extend_from_slice(&1_u32.to_le_bytes());
-        }
-        for _ in 0..4 {
-            b.extend_from_slice(&0.0_f64.to_le_bytes());
-        }
-        b.push(0_u8);
-        // kap_cn
-        b.extend_from_slice(&1_u32.to_le_bytes());
-        b.extend_from_slice(&1_u32.to_le_bytes());
-        b.extend_from_slice(&1_u32.to_le_bytes());
-        b.extend_from_slice(&(-6.0_f64).to_le_bytes());
-        b.extend_from_slice(&3.5_f64.to_le_bytes());
-        b.extend_from_slice(&0.02_f64.to_le_bytes());
-        for _ in 0..10 {
-            b.extend_from_slice(&0.0_f64.to_le_bytes());
-        }
-        for _ in 0..63 {
-            if magic == b"FMKAP002" {
-                b.push(cn_tag);
-            }
-            if cn_tag == 1 || magic == b"FMKAP001" {
-                b.extend_from_slice(&1000_i16.to_le_bytes());
-            }
-        }
-        b
+#[test]
+fn get_kap_low_t_results_kapcn_in_bounds_returns_finite() {
+    let cfg = KapConfig {
+        zbase: 0.02,
+        kap_low_t_option: KapLowTOption::KapCn,
+        ..KapConfig::default()
     };
+    let out =
+        get_kap_low_t_results(&cfg, 0.7, 0.02, 0.005, 0.002, 0.01, -9.03, 3.51)
+            .unwrap();
+    assert!(out.0.is_finite());
+}
 
-    let bdir_v2 = dir.dir.join("bin_v2");
-    std::fs::create_dir_all(&bdir_v2).unwrap();
-    std::fs::write(bdir_v2.join("kap_tables_full.bin"), synth_bin(b"FMKAP002", 1)).unwrap();
-    let parsed_v2 = load_or_build_kap_tables_in(&bdir_v2, None, None).unwrap();
-    assert!(!parsed_v2.co_sets[0].z_tables[0].x_tables[0].present);
+#[test]
+fn aesopus_interp_with_valid_inputs_returns_finite() {
+    let tbls = kap_tables().unwrap();
+    let out = aesopus_interp(
+        &tbls.aesopus,
+        0.02,
+        0.7,
+        0.005,
+        0.002,
+        0.01,
+        -3.03,
+        3.51,
+    )
+    .unwrap();
+    assert!(out[0].is_finite());
+}
 
-    let bdir_v1 = dir.dir.join("bin_v1");
-    std::fs::create_dir_all(&bdir_v1).unwrap();
-    std::fs::write(bdir_v1.join("kap_tables_full.bin"), synth_bin(b"FMKAP001", 1)).unwrap();
-    assert!(load_or_build_kap_tables_in(&bdir_v1, None, None).is_ok());
+#[test]
+fn kapcn_interp_fixed_z_with_valid_inputs_returns_finite() {
+    let tbls = kap_tables().unwrap();
+    let out =
+        kapcn_interp_fixed_z(&tbls.kap_cn, 0, 0.7, 1.0, 1.0, -3.03, 3.51)
+            .unwrap();
+    assert!(out[0].is_finite());
+}
 
-    let bdir_tag0 = dir.dir.join("bin_tag0");
-    std::fs::create_dir_all(&bdir_tag0).unwrap();
-    std::fs::write(bdir_tag0.join("kap_tables_full.bin"), synth_bin(b"FMKAP002", 0)).unwrap();
-    assert!(load_or_build_kap_tables_in(&bdir_tag0, None, None).is_err());
+#[test]
+fn locate_log_with_empty_table_returns_error() {
+    assert!(locate_log(0.0, 1.0, true, &[], 0.5, true).is_err());
+}
 
-    let bdir_tag9 = dir.dir.join("bin_tag9");
-    std::fs::create_dir_all(&bdir_tag9).unwrap();
-    std::fs::write(bdir_tag9.join("kap_tables_full.bin"), synth_bin(b"FMKAP002", 9)).unwrap();
-    assert!(load_or_build_kap_tables_in(&bdir_tag9, None, None).is_err());
+#[test]
+fn locate_log_with_oob_and_clip_false_returns_error() {
+    assert!(
+        locate_log(-8.0, 1.0, false, &[-8.0, -4.0, 1.0], -10.0, false).is_err()
+    );
+}
 
-    // loader_ascii / loader_cache error branches (missing/truncated aesopus_section, invalid ASCII float, file-as-parent / dir-as-target)
-    let kerr_dir = dir.dir.join("kap_err");
-    std::fs::create_dir_all(&kerr_dir).unwrap();
-    let trunc_aes = kerr_dir.join("aes_trunc.bin");
-    std::fs::write(&trunc_aes, b"short").unwrap();
-    assert!(build_full_kap_tables_file(&kerr_dir, &kerr_dir.join("no_aes.bin"), &dir.dir.join("o.bin")).is_err());
-    assert!(build_full_kap_tables_file(&kerr_dir, &trunc_aes, &dir.dir.join("o.bin")).is_err());
-    // kapCN bad float / truncated EOF via build_kapcn_section_bytes
-    std::fs::write(kerr_dir.join("kR_Z_fCN.data"), "header\n0.04000 badfloat\n").unwrap();
-    assert!(build_kapcn_section_bytes(&kerr_dir).is_err());
-    std::fs::write(kerr_dir.join("kR_Z_fCN.data"), "header\n0.04000 1.0\n").unwrap();
-    assert!(build_kapcn_section_bytes(&kerr_dir).is_err());
-    // build_full_kap_tables_file create_dir_all error (parent is regular file) & rename error (out_path is existing dir)
-    let min_kap = dir.dir.join("kap_min_ok");
-    std::fs::create_dir_all(&min_kap).unwrap();
-    let zs_str = [
-        "0.04000", "0.02000", "0.01000", "0.00800", "0.00600", "0.00500",
-        "0.00400", "0.00300", "0.00200", "0.00100", "0.00030", "0.00010",
-        "0.00003", "0.00001",
-    ];
-    let mut fcn = String::from("Z fC1 fC2 fC3 fC4 fC5 fC6 fC7 fN1 fN2 fN3\n");
-    for z_txt in zs_str {
-        fcn.push_str(z_txt);
-        for _ in 0..10 {
-            fcn.push_str(" 1.0");
-        }
-        fcn.push('\n');
-    }
-    std::fs::write(min_kap.join("kR_Z_fCN.data"), fcn).unwrap();
-    let rels = kap_source_relpaths(&min_kap).unwrap();
-    let fixed_p = "fixed\ncols\n1 37 0.0 0.0 2 -8.0 -5.0 2 4.0 4.2\n\nlogR\n-8.0 -5.0\n4.0 1.0 1.2\n4.2 1.3 1.4\n";
-    let co_p = "co\ncols\n1 37 1 0.70 0.02 0.2 0.1 0.5 0.2 2 -8.0 -5.0 2 5.5 6.0\n\n0 n\n---\n\n1 0.28 0.0 0.0\nlogT\n-8.0 -5.0\n5.5 1.1 1.2\n6.0 1.3 1.4\n";
-    let mut cn_p = String::new();
-    for _ in 0..63 {
-        cn_p.push_str("log T -6.0 -5.0\n");
-        for jt in 0..18 {
-            let lt = 3.2 + 0.05 * f64::from(jt);
-            let _ = writeln!(cn_p, "{lt:5.3} 1.0 1.5");
-        }
-    }
-    for rel in &rels {
-        if rel == "kR_Z_fCN.data" {
-            continue;
-        }
-        let body = if rel.starts_with("kR_Z") {
-            cn_p.as_str()
-        } else if rel.contains("_co_") {
-            co_p
-        } else {
-            fixed_p
-        };
-        std::fs::write(min_kap.join(rel), body).unwrap();
-    }
-    let ok_aes = dir.dir.join("ok_aes.bin");
-    let mut ab = vec![0_u8; 4 * 8];
-    ab.extend_from_slice(&1_u32.to_le_bytes());
-    ab.extend_from_slice(&1_u32.to_le_bytes());
-    ab.extend_from_slice(&1_u32.to_le_bytes());
-    ab.extend_from_slice(&(-6.0_f64).to_le_bytes());
-    ab.extend_from_slice(&3.5_f64.to_le_bytes());
-    ab.extend_from_slice(&0.02_f64.to_le_bytes());
-    for _ in 0..4 {
-        ab.extend_from_slice(&1_u32.to_le_bytes());
-    }
-    ab.resize(ab.len() + 32, 0);
-    ab.push(0_u8);
-    std::fs::write(&ok_aes, &ab).unwrap();
-    let reg_parent = dir.dir.join("regular_parent");
-    std::fs::write(&reg_parent, b"file").unwrap();
-    assert!(build_full_kap_tables_file(&min_kap, &ok_aes, &reg_parent.join("child.bin")).is_err());
-    let existing_out_dir = dir.dir.join("out_is_dir.bin");
-    std::fs::create_dir_all(&existing_out_dir).unwrap();
-    assert!(build_full_kap_tables_file(&min_kap, &ok_aes, &existing_out_dir).is_err());
-
-    // 4. cache_write CO ASCII & binary cache composition/header error guards
-    let bad_co_strs = [
-        // bad float in header
-        "h\nc\n1 37 1 bad 0.02 0.2 0.1 0.5 0.2 4 -8.0 -5.0 4 5.5 6.1\n\n0 n\n---\n\n",
-        // too few values
-        "h\nc\n1 37 1\n\n0 n\n---\n\n",
-        // bad num_dXC_gt_dXO
-        "h\nc\n1 37 1 0.70 0.02 0.2 0.1 0.5 0.2 4 -8.0 -5.0 4 5.5 6.1\n\nxyz num_dXC_gt_dXO\n---\n\n",
-        // wrong table_num (99 != 1)
-        "h\nc\n1 37 1 0.70 0.02 0.2 0.1 0.5 0.2 2 -8.0 -5.0 2 5.5 6.0\n\n0 n\n---\n\nc\n99 0.7 0.28 0.02 0.0 0.0\n",
-        // X mismatch
-        "h\nc\n1 37 1 0.70 0.02 0.2 0.1 0.5 0.2 2 -8.0 -5.0 2 5.5 6.0\n\n0 n\n---\n\nc\n1 0.50 0.48 0.02 0.0 0.0\n",
-        // abundance sum != 1.0
-        "h\nc\n1 37 1 0.70 0.02 0.2 0.1 0.5 0.2 2 -8.0 -5.0 2 5.5 6.0\n\n0 n\n---\n\nc\n1 0.70 0.10 0.02 0.0 0.0\n",
-    ];
-    for s in bad_co_strs {
-        assert!(read_kap_co_x_table_ascii(s, 0.70, 0.02).is_err());
-    }
-    // Patch valid CO binary cache record 5 (len == 44) for subtable X mismatch & abundance error
-    let ok_co_txt = synthetic_co_ascii(KAP_TABLE_CO_ENHANCED_FORM, KAP_MIN_VERSION, 0.70, 0.02);
-    let (co_xt, _zf, co_ver) = read_kap_co_x_table_ascii(&ok_co_txt, 0.70, 0.02).unwrap();
-    let mut co_cache = Vec::new();
-    write_kap_co_x_table_cache(
-        std::slice::from_ref(&co_xt),
-        0,
-        &mut co_cache,
-        4,
-        4,
-        co_ver,
-    ).unwrap();
-    // Skip first 4 Fortran sequential records to reach record 5 (subtable 0 header: 44 bytes)
-    let mut pos = 0_usize;
-    for _ in 0..4 {
-        let rlen = usize::try_from(i32::from_le_bytes(co_cache[pos..pos + 4].try_into().unwrap())).unwrap();
-        pos += 8 + rlen;
-    }
-    // Record 5 layout: [len(4), table_num(4), xin(f64 @ pos+8), y(f64 @ pos+16), zz(f64 @ pos+24), ...]
-    let mut bad_xin_cache = co_cache.clone();
-    bad_xin_cache[pos + 8..pos + 16].copy_from_slice(&0.5_f64.to_le_bytes());
-    assert!(read_kap_co_x_table_cache(&bad_xin_cache, 0.70, 0.02, None, None, None).is_err());
-    let mut bad_sum_cache = co_cache;
-    bad_sum_cache[pos + 16..pos + 24].copy_from_slice(&0.1_f64.to_le_bytes());
-    assert!(read_kap_co_x_table_cache(&bad_sum_cache, 0.70, 0.02, None, None, None).is_err());
+#[test]
+fn locate_log_with_oob_and_clip_true_clamps_to_boundary() {
+    assert!(
+        locate_log(-8.0, 1.0, false, &[-8.0, -4.0, 1.0], 5.0, true).is_ok()
+    );
 }
