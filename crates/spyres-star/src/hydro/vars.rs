@@ -11,7 +11,7 @@ use spyres_const::{
     MixingType, BOLTZ_SIGMA, CGAS, CLIGHT, CRAD, FOUR_PI, LN10,
 };
 use spyres_eos::{
-    I_CHI_RHO, I_CHI_T, I_CP, I_GAMMA1, I_GRAD_AD, I_LN_E, I_PHASE,
+    I_CHI_RHO, I_CHI_T, I_CP, I_GAMMA1, I_GRAD_AD, I_PHASE,
 };
 use spyres_turb::{
     set_mlt, set_semiconvection, set_tdc, set_thermohaline, MltInputs,
@@ -188,29 +188,6 @@ pub fn switch_to_radiative(model: &mut StarModel, k: usize) {
     // Upstream `switch_to_radiative` leaves `s% gradT_sub_grada(k)` as it was
     // (`star/private/turb_info.f90:389-399`); only `adjust_gradT_fraction`
     // writes it (`turb_info.f90:354`).
-}
-
-/// Wraps cell `k`'s specific internal energy `model.energy[k]` as a
-/// cell-centered [`StarAdOrder1`] (`wrap_e_00` in
-/// `star/private/auto_diff_support.f90:528-536`).
-#[inline]
-fn wrap_e_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
-    let e_k = model.energy[k];
-    if e_k != 0.0 && model.rho[k] > 0.0 && model.t[k] > 0.0 {
-        let de_drho = model.eos_d_dlnd[k][I_LN_E] * e_k / model.rho[k];
-        let cv = model.eos_d_dlnt[k][I_LN_E] * e_k / model.t[k];
-        return StarAdOrder1::from_dlnd_dlnt_00(
-            e_k,
-            de_drho * model.rho[k],
-            cv * model.t[k],
-        );
-    }
-    StarAdOrder1::from_dlnd_dlnt_00(
-        model.ln_e[k],
-        model.eos_d_dlnd[k][I_LN_E],
-        model.eos_d_dlnt[k][I_LN_E],
-    )
-    .exp()
 }
 
 /// `starspot_tweak_gradr` (`star/private/starspots.f90:41-66`): divides
@@ -1699,11 +1676,17 @@ fn face_dv_and_energy(
     beta_w: f64,
     rho_f: StarAdOrder1,
 ) -> (StarAdOrder1, StarAdOrder1) {
-    let e_00 = wrap_e_cell(model, k);
+    // `get_e_face` -> `wrap_e_00`/`wrap_e_m1` (`turb_support.f90:172`,
+    // `star_utils.f90:3872-3883`, `auto_diff_support.f90:516-536`) reads the
+    // cached `dE_dRho_for_partials`/`Cv_for_partials` (#558), rather than
+    // recomputing from trial-updated `eos_d_dlnd`/`eos_d_dlnt`.
+    let e_00 = crate::hydro::energy::wrap_e_cell_00(model, k);
     let e_f = if k == 0 {
         e_00
     } else {
-        e_00 * alfa + wrap_e_cell(model, k - 1).shift_m1() * beta_w
+        e_00 * alfa
+            + crate::hydro::energy::wrap_e_cell_00(model, k - 1).shift_m1()
+                * beta_w
     };
     // `dV = 1d0/rho - 1d0/rho_start` with `rho_start = get_rho_start_face`
     // (`star/private/turb_support.f90:166-168`, `star_utils.f90:3811-3822`):
