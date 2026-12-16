@@ -9,6 +9,7 @@ mod ci_a1;
 mod ci_a2a;
 mod ci_a2b;
 mod core_171;
+mod cov3c_adipls_coverage;
 mod fitting_point_oracle;
 mod gensr_ode;
 mod gensr_oracle;

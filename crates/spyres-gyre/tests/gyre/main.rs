@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod band_oracle;
+mod cov3c_gyre_coverage;
 mod ext_oracle;
 mod g1_vectors;
 mod g2_vectors;

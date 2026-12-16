@@ -303,3 +303,9 @@ path = "tests/harness/test_e2e_5_tier5.py"
 language = "python"
 module = "binary"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-binary/tests/binary_evolve/cov3c_binary_coverage.rs"
+language = "rust"
+module = "binary"
+kind = "invariant"
