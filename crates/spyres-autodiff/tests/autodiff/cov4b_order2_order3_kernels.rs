@@ -41,6 +41,51 @@ fn assert_rel(actual: f64, expected: f64, tol: f64, label: &str) {
     );
 }
 
+fn assert_unary_order2(
+    label: &str,
+    kernel: fn(f64) -> (f64, f64, f64),
+    x: f64,
+    want: (f64, f64, f64),
+    tol: f64,
+) {
+    let (val, d1, d2) = kernel(x);
+    assert_rel(val, want.0, tol, &format!("{label}.v"));
+    assert_rel(d1, want.1, tol, &format!("{label}.d1"));
+    assert_rel(d2, want.2, tol, &format!("{label}.d2"));
+}
+
+fn assert_unary_order3(
+    label: &str,
+    kernel: fn(f64) -> (f64, f64, f64, f64),
+    x: f64,
+    want: (f64, f64, f64, f64),
+    tol: f64,
+) {
+    let (val, d1, d2, d3) = kernel(x);
+    assert_rel(val, want.0, tol, &format!("{label}.v"));
+    assert_rel(d1, want.1, tol, &format!("{label}.d1"));
+    assert_rel(d2, want.2, tol, &format!("{label}.d2"));
+    assert_rel(d3, want.3, tol, &format!("{label}.d3"));
+}
+
+fn assert_unary_order2_pown(exponent: u32) {
+    let nf = f64::from(exponent);
+    let (val, d1, d2) = unary_pown(1.3, exponent);
+    assert_rel(val, pow(1.3, nf), 1e-14, &format!("pown({exponent}).v"));
+    assert_rel(
+        d1,
+        nf * pow(1.3, nf - 1.0),
+        1e-14,
+        &format!("pown({exponent}).d1"),
+    );
+    assert_rel(
+        d2,
+        nf * (nf - 1.0) * pow(1.3, nf - 2.0),
+        1e-14,
+        &format!("pown({exponent}).d2"),
+    );
+}
+
 fn assert_jet2_close(
     got: AutoDiffReal2VarOrder2,
     want: AutoDiffReal2VarOrder2,
@@ -153,355 +198,721 @@ fn nontrivial_seed3(val: f64) -> AutoDiffReal2VarOrder3 {
     )
 }
 
+fn order2_distinct_pair() -> (AutoDiffReal2VarOrder2, AutoDiffReal2VarOrder2) {
+    (
+        nontrivial_seed2(1.3),
+        AutoDiffReal2VarOrder2::new(-0.9, 0.41, 0.17, -0.09, 0.23, -0.31),
+    )
+}
+
+fn order2_ordered_pair() -> (AutoDiffReal2VarOrder2, AutoDiffReal2VarOrder2) {
+    (nontrivial_seed2(2.5), nontrivial_seed2(4.0))
+}
+
+fn order3_ordered_pair() -> (AutoDiffReal2VarOrder3, AutoDiffReal2VarOrder3) {
+    (nontrivial_seed3(2.5), nontrivial_seed3(4.0))
+}
+
+// --- Support int/real helpers ---
+
 #[test]
-fn support_int_real_helpers_match_exact_semantics() {
+fn support_int_real_pow_positive_base_matches_pow() {
     assert_rel(
         int_real_pow(3, 2.5),
         pow(3.0, 2.5),
         1e-15,
         "int_real_pow_pos",
     );
+}
+
+#[test]
+fn support_int_real_pow_negative_base_integer_exponent_matches_exact_power() {
     assert_rel(int_real_pow(-2, 3.0), -8.0, 1e-15, "int_real_pow_neg");
+}
+
+#[test]
+fn support_log_int_positive_matches_natural_log() {
     assert_rel(log_int(8), log(8.0), 1e-15, "log_int");
+}
 
+#[test]
+fn support_max_real_int_real_greater_returns_real() {
     assert_eq!(max_real_int(4.25, 3).to_bits(), 4.25_f64.to_bits());
+}
+
+#[test]
+fn support_max_real_int_int_greater_returns_int() {
     assert_eq!(max_real_int(2.25, 5).to_bits(), 5.0_f64.to_bits());
+}
+
+#[test]
+fn support_max_real_int_nan_lhs_returns_int() {
     assert_eq!(max_real_int(f64::NAN, 3).to_bits(), 3.0_f64.to_bits());
+}
 
+#[test]
+fn support_max_int_real_int_greater_returns_int() {
     assert_eq!(max_int_real(5, 2.5).to_bits(), 5.0_f64.to_bits());
+}
+
+#[test]
+fn support_max_int_real_real_greater_returns_real() {
     assert_eq!(max_int_real(2, 4.5).to_bits(), 4.5_f64.to_bits());
+}
+
+#[test]
+fn support_max_int_real_nan_rhs_propagates_nan() {
     assert_eq!(max_int_real(3, f64::NAN).to_bits(), f64::NAN.to_bits());
+}
 
+#[test]
+fn support_min_int_real_int_smaller_returns_int() {
     assert_eq!(min_int_real(2, 4.5).to_bits(), 2.0_f64.to_bits());
-    assert_eq!(min_int_real(6, 4.5).to_bits(), 4.5_f64.to_bits());
-    assert_eq!(min_int_real(3, f64::NAN).to_bits(), f64::NAN.to_bits());
+}
 
+#[test]
+fn support_min_int_real_real_smaller_returns_real() {
+    assert_eq!(min_int_real(6, 4.5).to_bits(), 4.5_f64.to_bits());
+}
+
+#[test]
+fn support_min_int_real_nan_rhs_propagates_nan() {
+    assert_eq!(min_int_real(3, f64::NAN).to_bits(), f64::NAN.to_bits());
+}
+
+#[test]
+fn support_min_real_int_real_smaller_returns_real() {
     assert_eq!(min_real_int(1.25, 3).to_bits(), 1.25_f64.to_bits());
+}
+
+#[test]
+fn support_min_real_int_int_smaller_returns_int() {
     assert_eq!(min_real_int(4.25, 3).to_bits(), 3.0_f64.to_bits());
+}
+
+#[test]
+fn support_min_real_int_nan_lhs_returns_int() {
     assert_eq!(min_real_int(f64::NAN, 3).to_bits(), 3.0_f64.to_bits());
 }
 
+// --- Second-order scalar unary kernels ---
+
 #[test]
-fn scalar_unary_order2_exp_log_trig_kernels_match_closed_form() {
+fn scalar_unary_order2_abs_negative_returns_negated_value_and_minus_one_slope()
+{
     assert_eq!(unary_abs(-3.5), (3.5, -1.0, 0.0));
-    assert_eq!(unary_abs(0.0), (0.0, 0.0, 0.0));
-    assert_eq!(unary_abs(4.25), (4.25, 1.0, 0.0));
-
-    let x = 2.25_f64;
-    let s = x.sqrt();
-    let (sv, sd1, sd2) = unary_sqrt(x);
-    assert_rel(sv, 1.5, 1e-15, "sqrt.v");
-    assert_rel(sd1, 0.5 / s, 1e-15, "sqrt.d1");
-    assert_rel(sd2, -0.25 / (x * s), 1e-15, "sqrt.d2");
-
-    let e_v = exp(0.7);
-    let (ev, ed1, ed2) = unary_expm1(0.7);
-    assert_rel(ev, expm1(0.7), 1e-15, "expm1.v");
-    assert_rel(ed1, e_v, 1e-15, "expm1.d1");
-    assert_rel(ed2, e_v, 1e-15, "expm1.d2");
-
-    let e10 = pow(10.0, 0.4);
-    let (e10v, e10d1, e10d2) = unary_exp10(0.4);
-    assert_rel(e10v, e10, 1e-15, "exp10.v");
-    assert_rel(e10d1, e10 * LN10, 1e-15, "exp10.d1");
-    assert_rel(e10d2, e10 * LN10 * LN10, 1e-15, "exp10.d2");
-
-    let x_inv = 1.6_f64;
-    let (pv, pd1, pd2) = unary_powm1(x_inv);
-    assert_rel(pv, 1.0 / x_inv, 1e-15, "powm1.v");
-    assert_rel(pd1, -1.0 / (x_inv * x_inv), 1e-15, "powm1.d1");
-    assert_rel(pd2, 2.0 / (x_inv * x_inv * x_inv), 1e-15, "powm1.d2");
-
-    let (l1v, l1d1, l1d2) = unary_log1p(0.6);
-    assert_rel(l1v, log1p(0.6), 1e-15, "log1p.v");
-    assert_rel(l1d1, 1.0 / 1.6, 1e-15, "log1p.d1");
-    assert_rel(l1d2, -1.0 / (1.6 * 1.6), 1e-15, "log1p.d2");
-
-    let (l10v, l10d1, l10d2) = unary_log10(2.5);
-    assert_rel(l10v, log10(2.5), 1e-15, "log10.v");
-    assert_rel(l10d1, 1.0 / (2.5 * LN10), 1e-15, "log10.d1");
-    assert_rel(l10d2, -1.0 / (6.25 * LN10), 1e-15, "log10.d2");
-
-    let (l2v, l2d1, l2d2) = unary_log2(3.2);
-    assert_rel(l2v, log2(3.2), 1e-15, "log2.v");
-    assert_rel(l2d1, 1.0 / (3.2 * LN2), 1e-15, "log2.d1");
-    assert_rel(l2d2, -1.0 / (3.2 * 3.2 * LN2), 1e-15, "log2.d2");
-
-    let th = 0.8_f64;
-    let (s_v, s_d1, s_d2) = unary_sin(th);
-    assert_rel(s_v, sin(th), 1e-15, "sin.v");
-    assert_rel(s_d1, cos(th), 1e-15, "sin.d1");
-    assert_rel(s_d2, -sin(th), 1e-15, "sin.d2");
-
-    let (c_v, c_d1, c_d2) = unary_cos(th);
-    assert_rel(c_v, cos(th), 1e-15, "cos.v");
-    assert_rel(c_d1, -sin(th), 1e-15, "cos.d1");
-    assert_rel(c_d2, -cos(th), 1e-15, "cos.d2");
-
-    let u = 0.25_f64;
-    let (sp_v, sp_d1, sp_d2) = unary_sinpi(u);
-    assert_rel(sp_v, sin(PI * u), 1e-15, "sinpi.v");
-    assert_rel(sp_d1, PI * cos(PI * u), 1e-15, "sinpi.d1");
-    assert_rel(sp_d2, -PI * PI * sin(PI * u), 1e-15, "sinpi.d2");
-
-    let (sh_v, sh_d1, sh_d2) = unary_sinh(0.9);
-    assert_rel(sh_v, sinh(0.9), 1e-15, "sinh.v");
-    assert_rel(sh_d1, cosh(0.9), 1e-15, "sinh.d1");
-    assert_rel(sh_d2, sinh(0.9), 1e-15, "sinh.d2");
 }
 
 #[test]
-fn scalar_unary_order2_inverse_and_pow_kernels_match_closed_form() {
+fn scalar_unary_order2_abs_zero_returns_zero_value_and_zero_slope() {
+    assert_eq!(unary_abs(0.0), (0.0, 0.0, 0.0));
+}
+
+#[test]
+fn scalar_unary_order2_abs_positive_returns_value_and_plus_one_slope() {
+    assert_eq!(unary_abs(4.25), (4.25, 1.0, 0.0));
+}
+
+#[test]
+fn scalar_unary_order2_sqrt_positive_matches_closed_form() {
+    let x = 2.25_f64;
+    let s = x.sqrt();
+    assert_unary_order2(
+        "sqrt",
+        unary_sqrt,
+        x,
+        (1.5, 0.5 / s, -0.25 / (x * s)),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order2_expm1_matches_closed_form() {
+    let e_v = exp(0.7);
+    assert_unary_order2(
+        "expm1",
+        unary_expm1,
+        0.7,
+        (expm1(0.7), e_v, e_v),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order2_exp10_matches_closed_form() {
+    let e10 = pow(10.0, 0.4);
+    assert_unary_order2(
+        "exp10",
+        unary_exp10,
+        0.4,
+        (e10, e10 * LN10, e10 * LN10 * LN10),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order2_powm1_nonzero_matches_closed_form() {
+    let x_inv = 1.6_f64;
+    assert_unary_order2(
+        "powm1",
+        unary_powm1,
+        x_inv,
+        (
+            1.0 / x_inv,
+            -1.0 / (x_inv * x_inv),
+            2.0 / (x_inv * x_inv * x_inv),
+        ),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order2_log1p_matches_closed_form() {
+    assert_unary_order2(
+        "log1p",
+        unary_log1p,
+        0.6,
+        (log1p(0.6), 1.0 / 1.6, -1.0 / (1.6 * 1.6)),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order2_log10_matches_closed_form() {
+    assert_unary_order2(
+        "log10",
+        unary_log10,
+        2.5,
+        (log10(2.5), 1.0 / (2.5 * LN10), -1.0 / (6.25 * LN10)),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order2_log2_matches_closed_form() {
+    assert_unary_order2(
+        "log2",
+        unary_log2,
+        3.2,
+        (log2(3.2), 1.0 / (3.2 * LN2), -1.0 / (3.2 * 3.2 * LN2)),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order2_sin_matches_closed_form() {
+    let th = 0.8_f64;
+    assert_unary_order2(
+        "sin",
+        unary_sin,
+        th,
+        (sin(th), cos(th), -sin(th)),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order2_cos_matches_closed_form() {
+    let th = 0.8_f64;
+    assert_unary_order2(
+        "cos",
+        unary_cos,
+        th,
+        (cos(th), -sin(th), -cos(th)),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order2_sinpi_matches_closed_form() {
+    let u = 0.25_f64;
+    assert_unary_order2(
+        "sinpi",
+        unary_sinpi,
+        u,
+        (sin(PI * u), PI * cos(PI * u), -PI * PI * sin(PI * u)),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order2_sinh_matches_closed_form() {
+    assert_unary_order2(
+        "sinh",
+        unary_sinh,
+        0.9,
+        (sinh(0.9), cosh(0.9), sinh(0.9)),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order2_asin_interior_matches_closed_form() {
     let a = 0.45_f64;
     let sq = (1.0 - a * a).sqrt();
-    let (as_v, as_d1, as_d2) = unary_asin(a);
-    assert_rel(as_v, asin(a), 1e-15, "asin.v");
-    assert_rel(as_d1, 1.0 / sq, 1e-15, "asin.d1");
-    assert_rel(as_d2, a / ((1.0 - a * a) * sq), 1e-15, "asin.d2");
-
-    let (asp_v, asp_d1, asp_d2) = unary_asinpi(a);
-    assert_rel(asp_v, asin(a) / PI, 1e-15, "asinpi.v");
-    assert_rel(asp_d1, as_d1 / PI, 1e-15, "asinpi.d1");
-    assert_rel(asp_d2, as_d2 / PI, 1e-15, "asinpi.d2");
-
-    let (at_v, at_d1, at_d2) = unary_atan(0.75);
-    assert_rel(at_v, atan(0.75), 1e-15, "atan.v");
-    assert_rel(at_d1, 1.0 / (1.0 + 0.75 * 0.75), 1e-15, "atan.d1");
-    assert_rel(
-        at_d2,
-        -1.5 / ((1.0 + 0.75 * 0.75) * (1.0 + 0.75 * 0.75)),
+    assert_unary_order2(
+        "asin",
+        unary_asin,
+        a,
+        (asin(a), 1.0 / sq, a / ((1.0 - a * a) * sq)),
         1e-15,
-        "atan.d2",
     );
+}
 
-    let (atp_v, atp_d1, atp_d2) = unary_atanpi(0.75);
-    assert_rel(atp_v, at_v / PI, 1e-15, "atanpi.v");
-    assert_rel(atp_d1, at_d1 / PI, 1e-15, "atanpi.d1");
-    assert_rel(atp_d2, at_d2 / PI, 1e-15, "atanpi.d2");
+#[test]
+fn scalar_unary_order2_asinpi_interior_matches_closed_form() {
+    let a = 0.45_f64;
+    let sq = (1.0 - a * a).sqrt();
+    assert_unary_order2(
+        "asinpi",
+        unary_asinpi,
+        a,
+        (asin(a) / PI, 1.0 / (PI * sq), a / (PI * (1.0 - a * a) * sq)),
+        1e-15,
+    );
+}
 
+#[test]
+fn scalar_unary_order2_atan_matches_closed_form() {
+    let op = 1.0 + 0.75 * 0.75;
+    assert_unary_order2(
+        "atan",
+        unary_atan,
+        0.75,
+        (atan(0.75), 1.0 / op, -1.5 / (op * op)),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order2_atanpi_matches_closed_form() {
+    let op = 1.0 + 0.75 * 0.75;
+    assert_unary_order2(
+        "atanpi",
+        unary_atanpi,
+        0.75,
+        (atan(0.75) / PI, 1.0 / (PI * op), -1.5 / (PI * op * op)),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order2_asinh_matches_closed_form() {
     let sq_ash = (1.0_f64 + 0.8 * 0.8).sqrt();
-    let (ash_v, ash_d1, ash_d2) = unary_asinh(0.8);
-    assert_rel(ash_v, asinh(0.8), 1e-15, "asinh.v");
-    assert_rel(ash_d1, 1.0 / sq_ash, 1e-15, "asinh.d1");
-    assert_rel(
-        ash_d2,
-        -0.8 / ((1.0 + 0.8 * 0.8) * sq_ash),
+    assert_unary_order2(
+        "asinh",
+        unary_asinh,
+        0.8,
+        (
+            asinh(0.8),
+            1.0 / sq_ash,
+            -0.8 / ((1.0 + 0.8 * 0.8) * sq_ash),
+        ),
         1e-15,
-        "asinh.d2",
     );
+}
 
+#[test]
+fn scalar_unary_order2_acosh_domain_matches_closed_form() {
     let y_ac = 1.75_f64;
     let sq_ach = (y_ac * y_ac - 1.0).sqrt();
-    let (ach_v, ach_d1, ach_d2) = unary_acosh(y_ac);
-    assert_rel(ach_v, acosh(y_ac), 1e-15, "acosh.v");
-    assert_rel(ach_d1, 1.0 / sq_ach, 1e-15, "acosh.d1");
-    assert_rel(
-        ach_d2,
-        -y_ac / ((y_ac * y_ac - 1.0) * sq_ach),
+    assert_unary_order2(
+        "acosh",
+        unary_acosh,
+        y_ac,
+        (
+            acosh(y_ac),
+            1.0 / sq_ach,
+            -y_ac / ((y_ac * y_ac - 1.0) * sq_ach),
+        ),
         1e-15,
-        "acosh.d2",
     );
+}
 
+#[test]
+fn scalar_unary_order2_atanh_interior_matches_closed_form() {
     let z_ath = 0.55_f64;
     let omz2 = 1.0 - z_ath * z_ath;
-    let (ath_v, ath_d1, ath_d2) = unary_atanh(z_ath);
-    assert_rel(ath_v, atanh(z_ath), 1e-15, "atanh.v");
-    assert_rel(ath_d1, 1.0 / omz2, 1e-15, "atanh.d1");
-    assert_rel(ath_d2, 2.0 * z_ath / (omz2 * omz2), 1e-15, "atanh.d2");
+    assert_unary_order2(
+        "atanh",
+        unary_atanh,
+        z_ath,
+        (atanh(z_ath), 1.0 / omz2, 2.0 * z_ath / (omz2 * omz2)),
+        1e-15,
+    );
+}
 
-    for n in [2_u32, 3, 4, 5, 6, 7, 8, 10] {
-        let nf = f64::from(n);
-        let (pn_v, pn_d1, pn_d2) = unary_pown(1.3, n);
-        assert_rel(pn_v, pow(1.3, nf), 1e-14, "pown.v");
-        assert_rel(pn_d1, nf * pow(1.3, nf - 1.0), 1e-14, "pown.d1");
-        assert_rel(
-            pn_d2,
-            nf * (nf - 1.0) * pow(1.3, nf - 2.0),
-            1e-14,
-            "pown.d2",
-        );
-    }
+#[test]
+fn scalar_unary_order2_pown_order2_matches_power_rule() {
+    assert_unary_order2_pown(2);
+}
 
+#[test]
+fn scalar_unary_order2_pown_order3_matches_power_rule() {
+    assert_unary_order2_pown(3);
+}
+
+#[test]
+fn scalar_unary_order2_pown_order4_matches_power_rule() {
+    assert_unary_order2_pown(4);
+}
+
+#[test]
+fn scalar_unary_order2_pown_order5_matches_power_rule() {
+    assert_unary_order2_pown(5);
+}
+
+#[test]
+fn scalar_unary_order2_pown_order6_matches_power_rule() {
+    assert_unary_order2_pown(6);
+}
+
+#[test]
+fn scalar_unary_order2_pown_order7_matches_power_rule() {
+    assert_unary_order2_pown(7);
+}
+
+#[test]
+fn scalar_unary_order2_pown_order8_matches_power_rule() {
+    assert_unary_order2_pown(8);
+}
+
+#[test]
+fn scalar_unary_order2_pown_order10_fallback_matches_power_rule() {
+    assert_unary_order2_pown(10);
+}
+
+#[test]
+fn scalar_unary_order2_pow_scalar_matches_closed_form() {
     let (ps_v, ps_d1, ps_d2) = unary_pow_scalar(1.7, 2.75);
     assert_rel(ps_v, pow(1.7, 2.75), 1e-15, "pow_scalar.v");
     assert_rel(ps_d1, 2.75 * pow(1.7, 1.75), 1e-15, "pow_scalar.d1");
     assert_rel(ps_d2, 2.75 * 1.75 * pow(1.7, 0.75), 1e-15, "pow_scalar.d2");
 }
 
+// --- Third-order scalar unary kernels ---
+
 #[test]
-fn scalar_unary_order3_exp_log_trig_kernels_match_closed_form() {
+fn scalar_unary_order3_abs_negative_returns_negated_value_and_minus_one_slope()
+{
     assert_eq!(unary3_abs(-2.5), (2.5, -1.0, 0.0, 0.0));
-    assert_eq!(unary3_abs(2.5), (2.5, 1.0, 0.0, 0.0));
-
-    assert_eq!(unary3_safe_sqrt(-1.0), (0.0, 0.0, 0.0, 0.0));
-    assert!(unary3_safe_sqrt(f64::NAN).0.is_nan());
-    let (ssv, ssd1, ssd2, ssd3) = unary3_safe_sqrt(4.0);
-    assert_rel(ssv, 2.0, 1e-15, "safe_sqrt3.v");
-    assert_rel(ssd1, 0.25, 1e-15, "safe_sqrt3.d1");
-    assert_rel(ssd2, -1.0 / 32.0, 1e-15, "safe_sqrt3.d2");
-    assert_rel(ssd3, 3.0 / 256.0, 1e-15, "safe_sqrt3.d3");
-
-    let e0 = exp(0.6);
-    let (ev, ed1, ed2, ed3) = unary3_exp(0.6);
-    assert_rel(ev, e0, 1e-15, "exp3.v");
-    assert_rel(ed1, e0, 1e-15, "exp3.d1");
-    assert_rel(ed2, e0, 1e-15, "exp3.d2");
-    assert_rel(ed3, e0, 1e-15, "exp3.d3");
-
-    let (emv, emd1, emd2, emd3) = unary3_expm1(0.6);
-    assert_rel(emv, expm1(0.6), 1e-15, "expm1_3.v");
-    assert_rel(emd1, e0, 1e-15, "expm1_3.d1");
-    assert_rel(emd2, e0, 1e-15, "expm1_3.d2");
-    assert_rel(emd3, e0, 1e-15, "expm1_3.d3");
-
-    let (pmv, pmd1, pmd2, pmd3) = unary3_powm1(2.0);
-    assert_rel(pmv, 0.5, 1e-15, "powm1_3.v");
-    assert_rel(pmd1, -0.25, 1e-15, "powm1_3.d1");
-    assert_rel(pmd2, 0.25, 1e-15, "powm1_3.d2");
-    assert_rel(pmd3, -0.375, 1e-15, "powm1_3.d3");
-
-    let (lv, ld1, ld2, ld3) = unary3_log(2.5);
-    assert_rel(lv, log(2.5), 1e-15, "log3.v");
-    assert_rel(ld1, 0.4, 1e-15, "log3.d1");
-    assert_rel(ld2, -0.16, 1e-15, "log3.d2");
-    assert_rel(ld3, 0.128, 1e-15, "log3.d3");
-
-    let (slc, sld1, sld2, sld3) = unary3_safe_log(0.5 * SAFE_LOG_FLOOR);
-    assert_rel(slc, log(SAFE_LOG_FLOOR), 1e-15, "safe_log3_clamped.v");
-    assert_eq!((sld1, sld2, sld3), (0.0, 0.0, 0.0));
-    let (slv, sd1, sd2, sd3) = unary3_safe_log(2.5);
-    assert_rel(slv, log(2.5), 1e-15, "safe_log3_active.v");
-    assert_rel(sd1, 0.4, 1e-15, "safe_log3_active.d1");
-    assert_rel(sd2, -0.16, 1e-15, "safe_log3_active.d2");
-    assert_rel(sd3, 0.128, 1e-15, "safe_log3_active.d3");
-
-    let (l2v, l2d1, l2d2, l2d3) = unary3_log2(4.0);
-    assert_rel(l2v, 2.0, 1e-15, "log2_3.v");
-    assert_rel(l2d1, 1.0 / (4.0 * LN2), 1e-15, "log2_3.d1");
-    assert_rel(l2d2, -1.0 / (16.0 * LN2), 1e-15, "log2_3.d2");
-    assert_rel(l2d3, 2.0 / (64.0 * LN2), 1e-15, "log2_3.d3");
-
-    let th = 0.7_f64;
-    let (sv, sd1, sd2, sd3) = unary3_sin(th);
-    assert_rel(sv, sin(th), 1e-15, "sin3.v");
-    assert_rel(sd1, cos(th), 1e-15, "sin3.d1");
-    assert_rel(sd2, -sin(th), 1e-15, "sin3.d2");
-    assert_rel(sd3, -cos(th), 1e-15, "sin3.d3");
-
-    let (cv, cd1, cd2, cd3) = unary3_cos(th);
-    assert_rel(cv, cos(th), 1e-15, "cos3.v");
-    assert_rel(cd1, -sin(th), 1e-15, "cos3.d1");
-    assert_rel(cd2, -cos(th), 1e-15, "cos3.d2");
-    assert_rel(cd3, sin(th), 1e-15, "cos3.d3");
-
-    let t = tan(th);
-    let sec2 = 1.0 + t * t;
-    let (tv, td1, td2, td3) = unary3_tan(th);
-    assert_rel(tv, t, 1e-15, "tan3.v");
-    assert_rel(td1, sec2, 1e-15, "tan3.d1");
-    assert_rel(td2, 2.0 * t * sec2, 1e-15, "tan3.d2");
-    assert_rel(td3, 2.0 * sec2 * (3.0 * t * t + 1.0), 1e-15, "tan3.d3");
 }
 
 #[test]
-fn scalar_unary_order3_inverse_hyperbolic_and_pow_kernels_match_closed_form() {
+fn scalar_unary_order3_abs_positive_returns_value_and_plus_one_slope() {
+    assert_eq!(unary3_abs(2.5), (2.5, 1.0, 0.0, 0.0));
+}
+
+#[test]
+fn scalar_unary_order3_safe_sqrt_negative_returns_zeros() {
+    assert_eq!(unary3_safe_sqrt(-1.0), (0.0, 0.0, 0.0, 0.0));
+}
+
+#[test]
+fn scalar_unary_order3_safe_sqrt_nan_propagates_nan() {
+    assert!(unary3_safe_sqrt(f64::NAN).0.is_nan());
+}
+
+#[test]
+fn scalar_unary_order3_safe_sqrt_positive_matches_closed_form() {
+    assert_unary_order3(
+        "safe_sqrt3",
+        unary3_safe_sqrt,
+        4.0,
+        (2.0, 0.25, -1.0 / 32.0, 3.0 / 256.0),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order3_exp_matches_closed_form() {
+    let e0 = exp(0.6);
+    assert_unary_order3("exp3", unary3_exp, 0.6, (e0, e0, e0, e0), 1e-15);
+}
+
+#[test]
+fn scalar_unary_order3_expm1_matches_closed_form() {
+    let e0 = exp(0.6);
+    assert_unary_order3(
+        "expm1_3",
+        unary3_expm1,
+        0.6,
+        (expm1(0.6), e0, e0, e0),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order3_powm1_nonzero_matches_closed_form() {
+    assert_unary_order3(
+        "powm1_3",
+        unary3_powm1,
+        2.0,
+        (0.5, -0.25, 0.25, -0.375),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order3_log_positive_matches_closed_form() {
+    assert_unary_order3(
+        "log3",
+        unary3_log,
+        2.5,
+        (log(2.5), 0.4, -0.16, 0.128),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order3_safe_log_below_floor_clamps_with_zero_derivatives() {
+    let (slc, sld1, sld2, sld3) = unary3_safe_log(0.5 * SAFE_LOG_FLOOR);
+    assert_rel(slc, log(SAFE_LOG_FLOOR), 1e-15, "safe_log3_clamped.v");
+    assert_eq!((sld1, sld2, sld3), (0.0, 0.0, 0.0));
+}
+
+#[test]
+fn scalar_unary_order3_safe_log_active_matches_closed_form() {
+    assert_unary_order3(
+        "safe_log3_active",
+        unary3_safe_log,
+        2.5,
+        (log(2.5), 0.4, -0.16, 0.128),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order3_log2_positive_matches_closed_form() {
+    assert_unary_order3(
+        "log2_3",
+        unary3_log2,
+        4.0,
+        (
+            2.0,
+            1.0 / (4.0 * LN2),
+            -1.0 / (16.0 * LN2),
+            2.0 / (64.0 * LN2),
+        ),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order3_sin_matches_closed_form() {
+    let th = 0.7_f64;
+    assert_unary_order3(
+        "sin3",
+        unary3_sin,
+        th,
+        (sin(th), cos(th), -sin(th), -cos(th)),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order3_cos_matches_closed_form() {
+    let th = 0.7_f64;
+    assert_unary_order3(
+        "cos3",
+        unary3_cos,
+        th,
+        (cos(th), -sin(th), -cos(th), sin(th)),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order3_tan_matches_closed_form() {
+    let th = 0.7_f64;
+    let t = tan(th);
+    let sec2 = 1.0 + t * t;
+    assert_unary_order3(
+        "tan3",
+        unary3_tan,
+        th,
+        (t, sec2, 2.0 * t * sec2, 2.0 * sec2 * (3.0 * t * t + 1.0)),
+        1e-15,
+    );
+}
+
+#[test]
+fn scalar_unary_order3_sinpi_matches_closed_form() {
     let u = 0.2_f64;
-    let (spv, spd1, spd2, spd3) = unary3_sinpi(u);
-    assert_rel(spv, sin(PI * u), 1e-15, "sinpi3.v");
-    assert_rel(spd1, PI * cos(PI * u), 1e-15, "sinpi3.d1");
-    assert_rel(spd2, -PI * PI * sin(PI * u), 1e-15, "sinpi3.d2");
-    assert_rel(spd3, -PI * PI * PI * cos(PI * u), 1e-15, "sinpi3.d3");
+    assert_unary_order3(
+        "sinpi3",
+        unary3_sinpi,
+        u,
+        (
+            sin(PI * u),
+            PI * cos(PI * u),
+            -PI * PI * sin(PI * u),
+            -PI * PI * PI * cos(PI * u),
+        ),
+        1e-15,
+    );
+}
 
-    let (cpv, cpd1, cpd2, cpd3) = unary3_cospi(u);
-    assert_rel(cpv, cos(PI * u), 1e-15, "cospi3.v");
-    assert_rel(cpd1, -PI * sin(PI * u), 1e-15, "cospi3.d1");
-    assert_rel(cpd2, -PI * PI * cos(PI * u), 1e-15, "cospi3.d2");
-    assert_rel(cpd3, PI * PI * PI * sin(PI * u), 1e-15, "cospi3.d3");
+#[test]
+fn scalar_unary_order3_cospi_matches_closed_form() {
+    let u = 0.2_f64;
+    assert_unary_order3(
+        "cospi3",
+        unary3_cospi,
+        u,
+        (
+            cos(PI * u),
+            -PI * sin(PI * u),
+            -PI * PI * cos(PI * u),
+            PI * PI * PI * sin(PI * u),
+        ),
+        1e-15,
+    );
+}
 
+#[test]
+fn scalar_unary_order3_tanpi_matches_closed_form() {
+    let u = 0.2_f64;
     let tp = tan(PI * u);
     let sp2 = 1.0 + tp * tp;
-    let (tpv, tpd1, tpd2, tpd3) = unary3_tanpi(u);
-    assert_rel(tpv, tp, 1e-15, "tanpi3.v");
-    assert_rel(tpd1, PI * sp2, 1e-15, "tanpi3.d1");
-    assert_rel(tpd2, 2.0 * PI * PI * tp * sp2, 1e-15, "tanpi3.d2");
-    assert_rel(
-        tpd3,
-        2.0 * PI * PI * PI * sp2 * (3.0 * tp * tp + 1.0),
+    assert_unary_order3(
+        "tanpi3",
+        unary3_tanpi,
+        u,
+        (
+            tp,
+            PI * sp2,
+            2.0 * PI * PI * tp * sp2,
+            2.0 * PI * PI * PI * sp2 * (3.0 * tp * tp + 1.0),
+        ),
         1e-15,
-        "tanpi3.d3",
     );
+}
 
-    let (shv, shd1, shd2, shd3) = unary3_sinh(0.8);
-    assert_rel(shv, sinh(0.8), 1e-15, "sinh3.v");
-    assert_rel(shd1, cosh(0.8), 1e-15, "sinh3.d1");
-    assert_rel(shd2, sinh(0.8), 1e-15, "sinh3.d2");
-    assert_rel(shd3, cosh(0.8), 1e-15, "sinh3.d3");
+#[test]
+fn scalar_unary_order3_sinh_matches_closed_form() {
+    assert_unary_order3(
+        "sinh3",
+        unary3_sinh,
+        0.8,
+        (sinh(0.8), cosh(0.8), sinh(0.8), cosh(0.8)),
+        1e-15,
+    );
+}
 
+#[test]
+fn scalar_unary_order3_tanh_matches_closed_form() {
     let thp = tanh(0.6);
     let sech2 = 1.0 - thp * thp;
-    let (thv, thd1, thd2, thd3) = unary3_tanh(0.6);
-    assert_rel(thv, thp, 1e-15, "tanh3.v");
-    assert_rel(thd1, sech2, 1e-15, "tanh3.d1");
-    assert_rel(thd2, -2.0 * thp * sech2, 1e-15, "tanh3.d2");
-    assert_rel(
-        thd3,
-        -2.0 * sech2 * (1.0 - 3.0 * thp * thp),
+    assert_unary_order3(
+        "tanh3",
+        unary3_tanh,
+        0.6,
+        (
+            thp,
+            sech2,
+            -2.0 * thp * sech2,
+            -2.0 * sech2 * (1.0 - 3.0 * thp * thp),
+        ),
         1e-15,
-        "tanh3.d3",
     );
+}
 
+#[test]
+fn scalar_unary_order3_asin_interior_matches_closed_form() {
     let a = 0.4_f64;
     let om = 1.0 - a * a;
     let sq = om.sqrt();
-    let (asv, asd1, asd2, asd3) = unary3_asin(a);
-    assert_rel(asv, asin(a), 1e-15, "asin3.v");
-    assert_rel(asd1, 1.0 / sq, 1e-15, "asin3.d1");
-    assert_rel(asd2, a / (om * sq), 1e-15, "asin3.d2");
-    assert_rel(
-        asd3,
-        (1.0 + 2.0 * a * a) / (om * om * sq),
+    assert_unary_order3(
+        "asin3",
+        unary3_asin,
+        a,
+        (
+            asin(a),
+            1.0 / sq,
+            a / (om * sq),
+            (1.0 + 2.0 * a * a) / (om * om * sq),
+        ),
         1e-15,
-        "asin3.d3",
     );
+}
 
-    let (acv, acd1, acd2, acd3) = unary3_acos(a);
-    assert_rel(acv, acos(a), 1e-15, "acos3.v");
-    assert_rel(acd1, -asd1, 1e-15, "acos3.d1");
-    assert_rel(acd2, -asd2, 1e-15, "acos3.d2");
-    assert_rel(acd3, -asd3, 1e-15, "acos3.d3");
+#[test]
+fn scalar_unary_order3_acos_interior_matches_closed_form() {
+    let a = 0.4_f64;
+    let om = 1.0 - a * a;
+    let sq = om.sqrt();
+    assert_unary_order3(
+        "acos3",
+        unary3_acos,
+        a,
+        (
+            acos(a),
+            -1.0 / sq,
+            -a / (om * sq),
+            -(1.0 + 2.0 * a * a) / (om * om * sq),
+        ),
+        1e-15,
+    );
+}
 
-    let (acpv, acpd1, acpd2, acpd3) = unary3_acospi(a);
-    assert_rel(acpv, acos(a) / PI, 1e-15, "acospi3.v");
-    assert_rel(acpd1, acd1 / PI, 1e-15, "acospi3.d1");
-    assert_rel(acpd2, acd2 / PI, 1e-15, "acospi3.d2");
-    assert_rel(acpd3, acd3 / PI, 1e-15, "acospi3.d3");
+#[test]
+fn scalar_unary_order3_acospi_interior_matches_closed_form() {
+    let a = 0.4_f64;
+    let om = 1.0 - a * a;
+    let sq = om.sqrt();
+    assert_unary_order3(
+        "acospi3",
+        unary3_acospi,
+        a,
+        (
+            acos(a) / PI,
+            -1.0 / (PI * sq),
+            -a / (PI * om * sq),
+            -(1.0 + 2.0 * a * a) / (PI * om * om * sq),
+        ),
+        1e-15,
+    );
+}
 
+#[test]
+fn scalar_unary_order3_atanpi_matches_closed_form() {
     let x_at = 0.7_f64;
     let op = 1.0 + x_at * x_at;
-    let (atpv, atpd1, atpd2, atpd3) = unary3_atanpi(x_at);
-    assert_rel(atpv, atan(x_at) / PI, 1e-15, "atanpi3.v");
-    assert_rel(atpd1, 1.0 / (op * PI), 1e-15, "atanpi3.d1");
-    assert_rel(atpd2, -2.0 * x_at / (op * op * PI), 1e-15, "atanpi3.d2");
-    assert_rel(
-        atpd3,
-        (6.0 * x_at * x_at - 2.0) / (op * op * op * PI),
+    assert_unary_order3(
+        "atanpi3",
+        unary3_atanpi,
+        x_at,
+        (
+            atan(x_at) / PI,
+            1.0 / (op * PI),
+            -2.0 * x_at / (op * op * PI),
+            (6.0 * x_at * x_at - 2.0) / (op * op * op * PI),
+        ),
         1e-15,
-        "atanpi3.d3",
     );
+}
 
+#[test]
+fn scalar_unary_order3_atanh_interior_matches_closed_form() {
     let x_th = 0.45_f64;
     let omt = 1.0 - x_th * x_th;
-    let (athv, athd1, athd2, athd3) = unary3_atanh(x_th);
-    assert_rel(athv, atanh(x_th), 1e-15, "atanh3.v");
-    assert_rel(athd1, 1.0 / omt, 1e-15, "atanh3.d1");
-    assert_rel(athd2, 2.0 * x_th / (omt * omt), 1e-15, "atanh3.d2");
-    assert_rel(
-        athd3,
-        (6.0 * x_th * x_th + 2.0) / (omt * omt * omt),
+    assert_unary_order3(
+        "atanh3",
+        unary3_atanh,
+        x_th,
+        (
+            atanh(x_th),
+            1.0 / omt,
+            2.0 * x_th / (omt * omt),
+            (6.0 * x_th * x_th + 2.0) / (omt * omt * omt),
+        ),
         1e-15,
-        "atanh3.d3",
     );
+}
 
+#[test]
+fn scalar_unary_order3_pow_scalar_matches_closed_form() {
     let (psv, psd1, psd2, psd3) = unary3_pow_scalar(1.6, 2.5);
     assert_rel(psv, pow(1.6, 2.5), 1e-15, "pow_scalar3.v");
     assert_rel(psd1, 2.5 * pow(1.6, 1.5), 1e-15, "pow_scalar3.d1");
@@ -514,8 +925,10 @@ fn scalar_unary_order3_inverse_hyperbolic_and_pow_kernels_match_closed_form() {
     );
 }
 
+// --- Second-order unary methods and operator builders ---
+
 #[test]
-fn order2_exp_log_hyperbolic_methods_match_chain_rule() {
+fn order2_safe_sqrt_positive_matches_chain_rule() {
     let u_pos = nontrivial_seed2(1.4);
     let sq = u_pos.val.sqrt();
     assert_jet2_close(
@@ -524,6 +937,11 @@ fn order2_exp_log_hyperbolic_methods_match_chain_rule() {
         1e-13,
         "order2.safe_sqrt",
     );
+}
+
+#[test]
+fn order2_exp_matches_chain_rule() {
+    let u_pos = nontrivial_seed2(1.4);
     let ev = exp(u_pos.val);
     assert_jet2_close(
         u_pos.exp(),
@@ -531,6 +949,11 @@ fn order2_exp_log_hyperbolic_methods_match_chain_rule() {
         1e-13,
         "order2.exp",
     );
+}
+
+#[test]
+fn order2_exp10_matches_chain_rule() {
+    let u_pos = nontrivial_seed2(1.4);
     let e10 = pow(10.0, u_pos.val);
     assert_jet2_close(
         u_pos.exp10(),
@@ -538,6 +961,11 @@ fn order2_exp_log_hyperbolic_methods_match_chain_rule() {
         1e-13,
         "order2.exp10",
     );
+}
+
+#[test]
+fn order2_powm1_nonzero_matches_chain_rule() {
+    let u_pos = nontrivial_seed2(1.4);
     let inv = 1.0 / u_pos.val;
     assert_jet2_close(
         u_pos.powm1(),
@@ -545,18 +973,36 @@ fn order2_exp_log_hyperbolic_methods_match_chain_rule() {
         1e-13,
         "order2.powm1",
     );
+}
+
+#[test]
+fn order2_log_positive_matches_chain_rule() {
+    let u_pos = nontrivial_seed2(1.4);
+    let inv = 1.0 / u_pos.val;
     assert_jet2_close(
         u_pos.log(),
         chain_rule_order2(u_pos, log(u_pos.val), inv, -inv * inv),
         1e-13,
         "order2.log",
     );
+}
+
+#[test]
+fn order2_safe_log_active_matches_chain_rule() {
+    let u_pos = nontrivial_seed2(1.4);
+    let inv = 1.0 / u_pos.val;
     assert_jet2_close(
         u_pos.safe_log(),
         chain_rule_order2(u_pos, log(u_pos.val), inv, -inv * inv),
         1e-13,
         "order2.safe_log",
     );
+}
+
+#[test]
+fn order2_safe_log10_active_matches_chain_rule() {
+    let u_pos = nontrivial_seed2(1.4);
+    let inv = 1.0 / u_pos.val;
     let iln10 = 1.0 / LN10;
     assert_jet2_close(
         u_pos.safe_log10(),
@@ -569,6 +1015,11 @@ fn order2_exp_log_hyperbolic_methods_match_chain_rule() {
         1e-13,
         "order2.safe_log10",
     );
+}
+
+#[test]
+fn order2_sinh_matches_chain_rule() {
+    let u_pos = nontrivial_seed2(1.4);
     assert_jet2_close(
         u_pos.sinh(),
         chain_rule_order2(
@@ -580,6 +1031,11 @@ fn order2_exp_log_hyperbolic_methods_match_chain_rule() {
         1e-13,
         "order2.sinh",
     );
+}
+
+#[test]
+fn order2_cosh_matches_chain_rule() {
+    let u_pos = nontrivial_seed2(1.4);
     assert_jet2_close(
         u_pos.cosh(),
         chain_rule_order2(
@@ -594,31 +1050,47 @@ fn order2_exp_log_hyperbolic_methods_match_chain_rule() {
 }
 
 #[test]
-fn order2_pi_trig_inverse_and_operator_builders_match_chain_rule() {
+fn order2_sinpi_matches_chain_rule() {
     let u_unit = nontrivial_seed2(0.35);
     let sp = sin(PI * u_unit.val);
     let cp = cos(PI * u_unit.val);
-    let tp = tan(PI * u_unit.val);
-    let sp2 = 1.0 + tp * tp;
     assert_jet2_close(
         u_unit.sinpi(),
         chain_rule_order2(u_unit, sp, PI * cp, -PI * PI * sp),
         1e-13,
         "order2.sinpi",
     );
+}
+
+#[test]
+fn order2_cospi_matches_chain_rule() {
+    let u_unit = nontrivial_seed2(0.35);
+    let sp = sin(PI * u_unit.val);
+    let cp = cos(PI * u_unit.val);
     assert_jet2_close(
         u_unit.cospi(),
         chain_rule_order2(u_unit, cp, -PI * sp, -PI * PI * cp),
         1e-13,
         "order2.cospi",
     );
+}
+
+#[test]
+fn order2_tanpi_matches_chain_rule() {
+    let u_unit = nontrivial_seed2(0.35);
+    let tp = tan(PI * u_unit.val);
+    let sp2 = 1.0 + tp * tp;
     assert_jet2_close(
         u_unit.tanpi(),
         chain_rule_order2(u_unit, tp, PI * sp2, 2.0 * PI * PI * tp * sp2),
         1e-13,
         "order2.tanpi",
     );
+}
 
+#[test]
+fn order2_asin_interior_matches_chain_rule() {
+    let u_unit = nontrivial_seed2(0.35);
     let (as0, as1, as2) = unary_asin(u_unit.val);
     assert_jet2_close(
         u_unit.asin(),
@@ -626,6 +1098,11 @@ fn order2_pi_trig_inverse_and_operator_builders_match_chain_rule() {
         1e-13,
         "order2.asin",
     );
+}
+
+#[test]
+fn order2_atan_matches_chain_rule() {
+    let u_unit = nontrivial_seed2(0.35);
     let (at0, at1, at2) = unary_atan(u_unit.val);
     assert_jet2_close(
         u_unit.atan(),
@@ -633,6 +1110,11 @@ fn order2_pi_trig_inverse_and_operator_builders_match_chain_rule() {
         1e-13,
         "order2.atan",
     );
+}
+
+#[test]
+fn order2_atanpi_matches_chain_rule() {
+    let u_unit = nontrivial_seed2(0.35);
     let (atp0, atp1, atp2) = unary_atanpi(u_unit.val);
     assert_jet2_close(
         u_unit.atanpi(),
@@ -640,6 +1122,11 @@ fn order2_pi_trig_inverse_and_operator_builders_match_chain_rule() {
         1e-13,
         "order2.atanpi",
     );
+}
+
+#[test]
+fn order2_atanh_interior_matches_chain_rule() {
+    let u_unit = nontrivial_seed2(0.35);
     let (ath0, ath1, ath2) = unary_atanh(u_unit.val);
     assert_jet2_close(
         u_unit.atanh(),
@@ -647,13 +1134,22 @@ fn order2_pi_trig_inverse_and_operator_builders_match_chain_rule() {
         1e-13,
         "order2.atanh",
     );
+}
+
+#[test]
+fn order2_acospi_interior_matches_chain_rule() {
+    let u_unit = nontrivial_seed2(0.35);
+    let (_, as1, as2) = unary_asin(u_unit.val);
     assert_jet2_close(
         u_unit.acospi(),
         chain_rule_order2(u_unit, acos(u_unit.val) / PI, -as1 / PI, -as2 / PI),
         1e-13,
         "order2.acospi",
     );
+}
 
+#[test]
+fn order2_apply_unary_expm1_matches_expm1_method() {
     let x1 = AutoDiffReal2VarOrder2::var1(1.2);
     let x2 = AutoDiffReal2VarOrder2::var2(0.8);
     let via_apply = (x1 + x2).apply_unary(unary_expm1);
@@ -663,7 +1159,10 @@ fn order2_pi_trig_inverse_and_operator_builders_match_chain_rule() {
         1e-14,
         "order2.apply_unary",
     );
+}
 
+#[test]
+fn order2_make_binary_operator_matches_quadratic_expression() {
     let a = AutoDiffReal2VarOrder2::var1(1.5) * 0.7
         + AutoDiffReal2VarOrder2::var2(0.6);
     let b =
@@ -680,16 +1179,20 @@ fn order2_pi_trig_inverse_and_operator_builders_match_chain_rule() {
     assert_jet2_close(via_bin, a * b + a.pow2(), 1e-14, "order2.make_binop");
 }
 
-#[test]
-fn order2_arithmetic_powers_and_minmax_match_exact_identities() {
-    let x = nontrivial_seed2(1.3);
-    let y = AutoDiffReal2VarOrder2::new(-0.9, 0.41, 0.17, -0.09, 0.23, -0.31);
+// --- Second-order arithmetic, powers, and minmax ---
 
+#[test]
+fn order2_neg_negates_value_and_partials() {
+    let (x, _) = order2_distinct_pair();
     let neg_x = -x;
     assert_eq!(neg_x.val, -x.val);
     assert_eq!(neg_x.d1val1, -x.d1val1);
     assert_eq!(neg_x.d2val2, -x.d2val2);
+}
 
+#[test]
+fn order2_add_sums_value_and_mixed_partial() {
+    let (x, y) = order2_distinct_pair();
     let sum = x + y;
     assert_rel(sum.val, x.val + y.val, 1e-15, "add.val");
     assert_rel(
@@ -698,33 +1201,106 @@ fn order2_arithmetic_powers_and_minmax_match_exact_identities() {
         1e-15,
         "add.d12",
     );
-
-    let diff = x - y;
-    assert_rel(diff.val, x.val - y.val, 1e-15, "sub.val");
-    assert_rel(diff.d2val1, x.d2val1 - y.d2val1, 1e-15, "sub.d21");
-
-    let prod = x * y;
-    let quot = prod / y;
-    assert_jet2_close(quot, x, 1e-13, "mul_div_roundtrip");
-
-    assert_jet2_close(x.pow2(), x * x, 1e-14, "pow2");
-    assert_jet2_close(x.pow3(), x.pow2() * x, 1e-14, "pow3");
-    assert_jet2_close(x.pow4(), x.pow3() * x, 1e-13, "pow4");
-    assert_jet2_close(x.pow5(), x.pow4() * x, 1e-13, "pow5");
-    assert_jet2_close(x.pow6(), x.pow5() * x, 1e-13, "pow6");
-    assert_jet2_close(x.pow7(), x.pow6() * x, 1e-13, "pow7");
-    assert_jet2_close(x.pow8(), x.pow7() * x, 1e-13, "pow8");
-    assert_jet2_close(x.powi(3), x.pow3(), 1e-13, "powi(3)");
-    assert_jet2_close(x.powi(-2), 1.0 / x.pow2(), 1e-13, "powi(-2)");
-
-    assert_jet2_close(x.max(y), x, 1e-15, "max(x>y)");
-    assert_jet2_close(y.max(x), x, 1e-15, "max(y<x)");
-    assert_jet2_close(x.min(y), y, 1e-15, "min(x>y)");
-    assert_jet2_close(y.min(x), y, 1e-15, "min(y<x)");
 }
 
 #[test]
-fn order3_exp_log_pow_methods_match_chain_rule() {
+fn order2_sub_subtracts_value_and_second_partial() {
+    let (x, y) = order2_distinct_pair();
+    let diff = x - y;
+    assert_rel(diff.val, x.val - y.val, 1e-15, "sub.val");
+    assert_rel(diff.d2val1, x.d2val1 - y.d2val1, 1e-15, "sub.d21");
+}
+
+#[test]
+fn order2_mul_div_roundtrip_recovers_original_jet() {
+    let (x, y) = order2_distinct_pair();
+    let prod = x * y;
+    let quot = prod / y;
+    assert_jet2_close(quot, x, 1e-13, "mul_div_roundtrip");
+}
+
+#[test]
+fn order2_pow2_matches_self_product() {
+    let (x, _) = order2_distinct_pair();
+    assert_jet2_close(x.pow2(), x * x, 1e-14, "pow2");
+}
+
+#[test]
+fn order2_pow3_matches_pow2_times_self() {
+    let (x, _) = order2_distinct_pair();
+    assert_jet2_close(x.pow3(), x.pow2() * x, 1e-14, "pow3");
+}
+
+#[test]
+fn order2_pow4_matches_pow3_times_self() {
+    let (x, _) = order2_distinct_pair();
+    assert_jet2_close(x.pow4(), x.pow3() * x, 1e-13, "pow4");
+}
+
+#[test]
+fn order2_pow5_matches_pow4_times_self() {
+    let (x, _) = order2_distinct_pair();
+    assert_jet2_close(x.pow5(), x.pow4() * x, 1e-13, "pow5");
+}
+
+#[test]
+fn order2_pow6_matches_pow5_times_self() {
+    let (x, _) = order2_distinct_pair();
+    assert_jet2_close(x.pow6(), x.pow5() * x, 1e-13, "pow6");
+}
+
+#[test]
+fn order2_pow7_matches_pow6_times_self() {
+    let (x, _) = order2_distinct_pair();
+    assert_jet2_close(x.pow7(), x.pow6() * x, 1e-13, "pow7");
+}
+
+#[test]
+fn order2_pow8_matches_pow7_times_self() {
+    let (x, _) = order2_distinct_pair();
+    assert_jet2_close(x.pow8(), x.pow7() * x, 1e-13, "pow8");
+}
+
+#[test]
+fn order2_powi_positive_matches_pow3() {
+    let (x, _) = order2_distinct_pair();
+    assert_jet2_close(x.powi(3), x.pow3(), 1e-13, "powi(3)");
+}
+
+#[test]
+fn order2_powi_negative_matches_reciprocal_pow2() {
+    let (x, _) = order2_distinct_pair();
+    assert_jet2_close(x.powi(-2), 1.0 / x.pow2(), 1e-13, "powi(-2)");
+}
+
+#[test]
+fn order2_max_lhs_greater_returns_lhs() {
+    let (x, y) = order2_distinct_pair();
+    assert_jet2_close(x.max(y), x, 1e-15, "max(x>y)");
+}
+
+#[test]
+fn order2_max_rhs_greater_returns_rhs() {
+    let (x, y) = order2_distinct_pair();
+    assert_jet2_close(y.max(x), x, 1e-15, "max(y<x)");
+}
+
+#[test]
+fn order2_min_rhs_smaller_returns_rhs() {
+    let (x, y) = order2_distinct_pair();
+    assert_jet2_close(x.min(y), y, 1e-15, "min(x>y)");
+}
+
+#[test]
+fn order2_min_lhs_smaller_returns_lhs() {
+    let (x, y) = order2_distinct_pair();
+    assert_jet2_close(y.min(x), y, 1e-15, "min(y<x)");
+}
+
+// --- Third-order methods, powers, abs, and dim ---
+
+#[test]
+fn order3_safe_sqrt_positive_matches_chain_rule() {
     let u_pos = nontrivial_seed3(1.65);
     let sq = u_pos.val.sqrt();
     assert_jet3_close(
@@ -739,7 +1315,11 @@ fn order3_exp_log_pow_methods_match_chain_rule() {
         1e-12,
         "order3.safe_sqrt",
     );
+}
 
+#[test]
+fn order3_powm1_nonzero_matches_chain_rule() {
+    let u_pos = nontrivial_seed3(1.65);
     let (pm0, pm1, pm2, pm3) = unary3_powm1(u_pos.val);
     assert_jet3_close(
         u_pos.powm1(),
@@ -747,7 +1327,11 @@ fn order3_exp_log_pow_methods_match_chain_rule() {
         1e-12,
         "order3.powm1",
     );
+}
 
+#[test]
+fn order3_safe_log_active_matches_chain_rule() {
+    let u_pos = nontrivial_seed3(1.65);
     let inv = 1.0 / u_pos.val;
     let inv2 = inv * inv;
     let inv3 = inv2 * inv;
@@ -757,6 +1341,14 @@ fn order3_exp_log_pow_methods_match_chain_rule() {
         1e-12,
         "order3.safe_log",
     );
+}
+
+#[test]
+fn order3_safe_log10_active_matches_chain_rule() {
+    let u_pos = nontrivial_seed3(1.65);
+    let inv = 1.0 / u_pos.val;
+    let inv2 = inv * inv;
+    let inv3 = inv2 * inv;
     let iln10 = 1.0 / LN10;
     assert_jet3_close(
         u_pos.safe_log10(),
@@ -770,7 +1362,10 @@ fn order3_exp_log_pow_methods_match_chain_rule() {
         1e-12,
         "order3.safe_log10",
     );
+}
 
+#[test]
+fn order3_acosh_domain_matches_chain_rule() {
     let ach_y = nontrivial_seed3(1.85);
     let ach_x2 = ach_y.val * ach_y.val;
     let ach_q = ach_x2 - 1.0;
@@ -787,13 +1382,22 @@ fn order3_exp_log_pow_methods_match_chain_rule() {
         1e-12,
         "order3.acosh",
     );
+}
 
+#[test]
+fn order3_pow5_matches_pow4_times_self() {
+    let u_pos = nontrivial_seed3(1.65);
     assert_jet3_close(u_pos.pow5(), u_pos.pow4() * u_pos, 1e-12, "o3.pow5");
+}
+
+#[test]
+fn order3_pow6_matches_pow5_times_self() {
+    let u_pos = nontrivial_seed3(1.65);
     assert_jet3_close(u_pos.pow6(), u_pos.pow5() * u_pos, 1e-12, "o3.pow6");
 }
 
 #[test]
-fn order3_trig_inverse_abs_dim_methods_match_chain_rule() {
+fn order3_cospi_matches_chain_rule() {
     let u_unit = nontrivial_seed3(0.32);
     let (cp0, cp1, cp2, cp3) = unary3_cospi(u_unit.val);
     assert_jet3_close(
@@ -802,6 +1406,11 @@ fn order3_trig_inverse_abs_dim_methods_match_chain_rule() {
         1e-12,
         "order3.cospi",
     );
+}
+
+#[test]
+fn order3_asin_interior_matches_chain_rule() {
+    let u_unit = nontrivial_seed3(0.32);
     let (as0, as1, as2, as3) = unary3_asin(u_unit.val);
     assert_jet3_close(
         u_unit.asin(),
@@ -809,6 +1418,11 @@ fn order3_trig_inverse_abs_dim_methods_match_chain_rule() {
         1e-12,
         "order3.asin",
     );
+}
+
+#[test]
+fn order3_acospi_interior_matches_chain_rule() {
+    let u_unit = nontrivial_seed3(0.32);
     let (acp0, acp1, acp2, acp3) = unary3_acospi(u_unit.val);
     assert_jet3_close(
         u_unit.acospi(),
@@ -816,6 +1430,11 @@ fn order3_trig_inverse_abs_dim_methods_match_chain_rule() {
         1e-12,
         "order3.acospi",
     );
+}
+
+#[test]
+fn order3_atanpi_matches_chain_rule() {
+    let u_unit = nontrivial_seed3(0.32);
     let (atp0, atp1, atp2, atp3) = unary3_atanpi(u_unit.val);
     assert_jet3_close(
         u_unit.atanpi(),
@@ -823,6 +1442,11 @@ fn order3_trig_inverse_abs_dim_methods_match_chain_rule() {
         1e-12,
         "order3.atanpi",
     );
+}
+
+#[test]
+fn order3_atanh_interior_matches_chain_rule() {
+    let u_unit = nontrivial_seed3(0.32);
     let (ath0, ath1, ath2, ath3) = unary3_atanh(u_unit.val);
     assert_jet3_close(
         u_unit.atanh(),
@@ -830,7 +1454,10 @@ fn order3_trig_inverse_abs_dim_methods_match_chain_rule() {
         1e-12,
         "order3.atanh",
     );
+}
 
+#[test]
+fn order3_abs_negative_negates_value_and_partials() {
     let neg_u = nontrivial_seed3(-1.2);
     let expected_abs_neg = AutoDiffReal2VarOrder3::new(
         -neg_u.val,
@@ -845,15 +1472,33 @@ fn order3_trig_inverse_abs_dim_methods_match_chain_rule() {
         -neg_u.d3val2,
     );
     assert_jet3_close(neg_u.abs(), expected_abs_neg, 1e-15, "o3.abs_neg");
+}
+
+#[test]
+fn order3_abs_positive_preserves_value_and_partials() {
     let u_pos = nontrivial_seed3(1.65);
     assert_jet3_close(u_pos.abs(), u_pos, 1e-15, "o3.abs_pos");
+}
+
+#[test]
+fn order3_abs_nan_propagates_nan() {
     assert!(AutoDiffReal2VarOrder3::constant(f64::NAN)
         .abs()
         .val
         .is_nan());
+}
 
+#[test]
+fn order3_dim_lhs_greater_returns_difference() {
+    let u_pos = nontrivial_seed3(1.65);
     let y_small = nontrivial_seed3(0.45);
     assert_jet3_close(u_pos.dim(y_small), u_pos - y_small, 1e-14, "o3.dim_gt");
+}
+
+#[test]
+fn order3_dim_lhs_smaller_returns_zero() {
+    let u_pos = nontrivial_seed3(1.65);
+    let y_small = nontrivial_seed3(0.45);
     assert_jet3_close(
         y_small.dim(u_pos),
         AutoDiffReal2VarOrder3::constant(0.0),
@@ -862,121 +1507,243 @@ fn order3_trig_inverse_abs_dim_methods_match_chain_rule() {
     );
 }
 
+// --- Second-order overload comparisons, integer minmax, and assignments ---
+
 #[test]
-fn order2_overload_assign_cmp_and_int_minmax_helpers() {
-    let mut a2 = nontrivial_seed2(2.5);
-    let b2 = nontrivial_seed2(4.0);
+fn order2_equal_overloads_detect_matching_primals() {
+    let (a2, b2) = order2_ordered_pair();
     assert!(a2.equal_self(&a2));
     assert!(a2.equal_self_real_dp(2.5));
     assert!(AutoDiffReal2VarOrder2::equal_real_dp_self(2.5, &a2));
     assert!(AutoDiffReal2VarOrder2::equal_int_self(4, &b2));
     assert!(b2.equal_self_int(4));
+}
+
+#[test]
+fn order2_neq_overloads_detect_unequal_primals() {
+    let (a2, b2) = order2_ordered_pair();
     assert!(a2.neq_self(&b2));
     assert!(a2.neq_self_real_dp(1.0));
     assert!(AutoDiffReal2VarOrder2::neq_real_dp_self(1.0, &a2));
     assert!(a2.neq_self_int(3));
     assert!(AutoDiffReal2VarOrder2::neq_int_self(3, &a2));
+}
+
+#[test]
+fn order2_greater_overloads_compare_primals() {
+    let (a2, b2) = order2_ordered_pair();
     assert!(b2.greater_self(&a2));
     assert!(b2.greater_self_real_dp(2.5));
     assert!(AutoDiffReal2VarOrder2::greater_real_dp_self(5.0, &b2));
     assert!(b2.greater_self_int(3));
     assert!(AutoDiffReal2VarOrder2::greater_int_self(5, &b2));
+}
+
+#[test]
+fn order2_less_overloads_compare_primals() {
+    let (a2, b2) = order2_ordered_pair();
     assert!(a2.less_self(&b2));
     assert!(a2.less_self_real_dp(3.0));
     assert!(AutoDiffReal2VarOrder2::less_real_dp_self(1.0, &a2));
     assert!(a2.less_self_int(3));
     assert!(AutoDiffReal2VarOrder2::less_int_self(1, &a2));
+}
+
+#[test]
+fn order2_leq_overloads_compare_primals() {
+    let (a2, _) = order2_ordered_pair();
     assert!(a2.leq_self(&a2));
     assert!(a2.leq_self_real_dp(2.5));
     assert!(AutoDiffReal2VarOrder2::leq_real_dp_self(2.5, &a2));
     assert!(a2.leq_self_int(3));
     assert!(AutoDiffReal2VarOrder2::leq_int_self(2, &a2));
+}
+
+#[test]
+fn order2_geq_overloads_compare_primals() {
+    let (a2, b2) = order2_ordered_pair();
     assert!(b2.geq_self(&a2));
     assert!(b2.geq_self_real_dp(4.0));
     assert!(AutoDiffReal2VarOrder2::geq_real_dp_self(4.0, &b2));
     assert!(b2.geq_self_int(4));
     assert!(AutoDiffReal2VarOrder2::geq_int_self(5, &b2));
+}
 
+#[test]
+fn order2_max_self_int_lhs_greater_preserves_full_jet() {
+    let (a2, _) = order2_ordered_pair();
     assert_jet2_close(a2.max_self_int(2), a2, 1e-15, "o2.max_self_int");
+}
+
+#[test]
+fn order2_max_int_self_int_greater_returns_constant_jet() {
+    let (a2, _) = order2_ordered_pair();
     assert_jet2_close(
         AutoDiffReal2VarOrder2::max_int_self(5, a2),
         AutoDiffReal2VarOrder2::constant(5.0),
         1e-15,
         "o2.max_int_self",
     );
+}
+
+#[test]
+fn order2_min_self_int_lhs_smaller_preserves_full_jet() {
+    let (a2, _) = order2_ordered_pair();
     assert_jet2_close(a2.min_self_int(5), a2, 1e-15, "o2.min_self_int");
+}
+
+#[test]
+fn order2_min_int_self_int_smaller_returns_constant_jet() {
+    let (a2, _) = order2_ordered_pair();
     assert_jet2_close(
         AutoDiffReal2VarOrder2::min_int_self(1, a2),
         AutoDiffReal2VarOrder2::constant(1.0),
         1e-15,
         "o2.min_int_self",
     );
+}
 
+#[test]
+fn order2_assign_from_real_dp_sets_scalar_value_and_zeros_derivatives() {
+    let (mut a2, _) = order2_ordered_pair();
     a2.assign_from_real_dp(7.5);
     assert_eq!(a2.val, 7.5);
     assert_eq!(a2.d1val1, 0.0);
+}
+
+#[test]
+fn order2_assign_from_int_sets_scalar_value_and_zeros_derivatives() {
+    let (mut a2, _) = order2_ordered_pair();
     a2.assign_from_int(-6);
     assert_eq!(a2.val, -6.0);
+    assert_eq!(a2.d1val1, 0.0);
+}
+
+#[test]
+fn order2_assign_from_self_copies_all_components() {
+    let mut a2 = AutoDiffReal2VarOrder2::constant(2.5);
+    let (_, b2) = order2_ordered_pair();
     a2.assign_from_self(b2);
     assert_eq!(a2.val, b2.val);
     assert_eq!(a2.d2val2, b2.d2val2);
 }
 
+// --- Third-order overload comparisons, integer minmax, and assignments ---
+
 #[test]
-fn order3_overload_assign_cmp_and_int_minmax_helpers() {
-    let mut a3 = nontrivial_seed3(2.5);
-    let b3 = nontrivial_seed3(4.0);
+fn order3_equal_overloads_detect_matching_primals() {
+    let (a3, b3) = order3_ordered_pair();
     assert!(a3.equal_self(&a3));
     assert!(a3.equal_self_real_dp(2.5));
     assert!(AutoDiffReal2VarOrder3::equal_real_dp_self(2.5, &a3));
     assert!(b3.equal_self_int(4));
     assert!(AutoDiffReal2VarOrder3::equal_int_self(4, &b3));
+}
+
+#[test]
+fn order3_neq_overloads_detect_unequal_primals() {
+    let (a3, b3) = order3_ordered_pair();
     assert!(a3.neq_self(&b3));
     assert!(a3.neq_self_real_dp(1.0));
     assert!(AutoDiffReal2VarOrder3::neq_real_dp_self(1.0, &a3));
     assert!(a3.neq_self_int(3));
     assert!(AutoDiffReal2VarOrder3::neq_int_self(3, &a3));
+}
+
+#[test]
+fn order3_greater_overloads_compare_primals() {
+    let (a3, b3) = order3_ordered_pair();
     assert!(b3.greater_self(&a3));
     assert!(b3.greater_self_real_dp(2.5));
     assert!(AutoDiffReal2VarOrder3::greater_real_dp_self(5.0, &b3));
     assert!(b3.greater_self_int(3));
     assert!(AutoDiffReal2VarOrder3::greater_int_self(5, &b3));
+}
+
+#[test]
+fn order3_less_overloads_compare_primals() {
+    let (a3, b3) = order3_ordered_pair();
     assert!(a3.less_self(&b3));
     assert!(a3.less_self_real_dp(3.0));
     assert!(AutoDiffReal2VarOrder3::less_real_dp_self(1.0, &a3));
     assert!(a3.less_self_int(3));
     assert!(AutoDiffReal2VarOrder3::less_int_self(1, &a3));
+}
+
+#[test]
+fn order3_leq_overloads_compare_primals() {
+    let (a3, _) = order3_ordered_pair();
     assert!(a3.leq_self(&a3));
     assert!(a3.leq_self_real_dp(2.5));
     assert!(AutoDiffReal2VarOrder3::leq_real_dp_self(2.5, &a3));
     assert!(a3.leq_self_int(3));
     assert!(AutoDiffReal2VarOrder3::leq_int_self(2, &a3));
+}
+
+#[test]
+fn order3_geq_overloads_compare_primals() {
+    let (a3, b3) = order3_ordered_pair();
     assert!(b3.geq_self(&a3));
     assert!(b3.geq_self_real_dp(4.0));
     assert!(AutoDiffReal2VarOrder3::geq_real_dp_self(4.0, &b3));
     assert!(b3.geq_self_int(4));
     assert!(AutoDiffReal2VarOrder3::geq_int_self(5, &b3));
+}
 
+#[test]
+fn order3_max_self_int_lhs_greater_preserves_full_jet() {
+    let (a3, _) = order3_ordered_pair();
     assert_jet3_close(a3.max_self_int(2), a3, 1e-15, "o3.max_self_int");
+}
+
+#[test]
+fn order3_max_int_self_int_greater_returns_constant_jet() {
+    let (a3, _) = order3_ordered_pair();
     assert_jet3_close(
         AutoDiffReal2VarOrder3::max_int_self(5, a3),
         AutoDiffReal2VarOrder3::constant(5.0),
         1e-15,
         "o3.max_int_self",
     );
+}
+
+#[test]
+fn order3_min_self_int_lhs_smaller_preserves_full_jet() {
+    let (a3, _) = order3_ordered_pair();
     assert_jet3_close(a3.min_self_int(5), a3, 1e-15, "o3.min_self_int");
+}
+
+#[test]
+fn order3_min_int_self_int_smaller_returns_constant_jet() {
+    let (a3, _) = order3_ordered_pair();
     assert_jet3_close(
         AutoDiffReal2VarOrder3::min_int_self(1, a3),
         AutoDiffReal2VarOrder3::constant(1.0),
         1e-15,
         "o3.min_int_self",
     );
+}
 
+#[test]
+fn order3_assign_from_real_dp_sets_scalar_value_and_zeros_derivatives() {
+    let (mut a3, _) = order3_ordered_pair();
     a3.assign_from_real_dp(6.25);
     assert_eq!(a3.val, 6.25);
     assert_eq!(a3.d3val1, 0.0);
+}
+
+#[test]
+fn order3_assign_from_int_sets_scalar_value_and_zeros_derivatives() {
+    let (mut a3, _) = order3_ordered_pair();
     a3.assign_from_int(-9);
     assert_eq!(a3.val, -9.0);
+    assert_eq!(a3.d3val1, 0.0);
+}
+
+#[test]
+fn order3_assign_from_self_copies_all_components() {
+    let mut a3 = AutoDiffReal2VarOrder3::constant(2.5);
+    let (_, b3) = order3_ordered_pair();
     a3.assign_from_self(b3);
     assert_eq!(a3.val, b3.val);
     assert_eq!(a3.d3val2, b3.d3val2);

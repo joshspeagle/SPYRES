@@ -9,12 +9,13 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 
 use spyres_adipls::{AmdlAa, StoreAmdlOutput, IAA_ARG};
 use spyres_astero::eval::check_controls::check_search_controls;
 use spyres_astero::eval::mode_scan::{
     apply_surface_corr, eval_alt_surface_corr, match_osc_results_with_alt,
-    scan_bounds_from_targets,
+    scan_bounds_from_targets, SurfaceCorrOutput,
 };
 use spyres_astero::eval::ratios_chi2::{
     eval_astero_chi2, eval_frequency_ratios_r02_with_dnu,
@@ -49,6 +50,7 @@ use spyres_astero::pulse::adipls_support_unwired::{
 };
 use spyres_astero::pulse::gyre_support::{
     num_string, save_gyre_mode_info, store_new_oscillation_results, AsteroGyre,
+    OscResult,
 };
 use spyres_astero::search::best_report::{
     format_show_best_report, format_show_best_report_with_ratios,
@@ -127,19 +129,25 @@ fn assert_rel(got: f64, expected: f64, rtol: f64, label: &str) {
 }
 
 fn hydrated_solar_zams() -> StarModel {
-    let controls = StarControls {
-        zbase: 0.02,
-        calculate_brunt_n2: true,
-        atm_option: AtmOption::TTau,
-        atm_t_tau_relation: AtmTTauRelation::Eddington,
-        atm_t_tau_opacity: AtmTTauOpacity::Fixed,
-        ..StarControls::default()
-    };
-    let mut model =
-        load_zams_model(controls, StarJobControls::default()).expect("zams");
-    set_hydro_vars(&mut model, false, true).expect("set_hydro_vars");
-    set_phot_info(&mut model);
-    model
+    static SOLAR_ZAMS: OnceLock<StarModel> = OnceLock::new();
+    SOLAR_ZAMS
+        .get_or_init(|| {
+            let controls = StarControls {
+                zbase: 0.02,
+                calculate_brunt_n2: true,
+                atm_option: AtmOption::TTau,
+                atm_t_tau_relation: AtmTTauRelation::Eddington,
+                atm_t_tau_opacity: AtmTTauOpacity::Fixed,
+                ..StarControls::default()
+            };
+            let mut model =
+                load_zams_model(controls, StarJobControls::default())
+                    .expect("zams");
+            set_hydro_vars(&mut model, false, true).expect("set_hydro_vars");
+            set_phot_info(&mut model);
+            model
+        })
+        .clone()
 }
 
 fn default_param_set() -> AsteroParamSet {
@@ -207,13 +215,11 @@ fn empty_sample(sample_number: usize, chi2: f64) -> AsteroSampleResult {
     }
 }
 
-fn synthetic_ratio_sample(
+fn populate_synthetic_modes(
+    s: &mut AsteroSampleResult,
     ctrl: &AsteroSearchControls,
-    sample_number: usize,
-    chi2: f64,
     offset_uhz: f64,
-) -> AsteroSampleResult {
-    let mut s = empty_sample(sample_number, chi2);
+) {
     for l in 0..3 {
         let n = ctrl.nl[l];
         for (i, &f_obs) in ctrl.freq_target[l].iter().enumerate().take(n) {
@@ -225,6 +231,12 @@ fn synthetic_ratio_sample(
             s.model_orders[l].push(15 + i.cast_signed());
         }
     }
+}
+
+fn populate_synthetic_r010(
+    s: &mut AsteroSampleResult,
+    ctrl: &AsteroSearchControls,
+) {
     let r010_obs = eval_frequency_ratios_with_trimming(
         &ctrl.freq_target[0],
         &ctrl.freq_sigma[0],
@@ -258,7 +270,12 @@ fn synthetic_ratio_sample(
     s.obs_r10 = r010_obs.ratios_r10;
     s.obs_r10_sigmas = r010_obs.sigmas_r10;
     s.model_r10 = r010_mod.ratios_r10;
+}
 
+fn populate_synthetic_r02(
+    s: &mut AsteroSampleResult,
+    ctrl: &AsteroSearchControls,
+) {
     let r02_obs = eval_r02_obs_with_indices(
         &ctrl.freq_target[0],
         &ctrl.freq_sigma[0],
@@ -295,6 +312,18 @@ fn synthetic_ratio_sample(
             s.model_r02[k] = rm;
         }
     }
+}
+
+fn synthetic_ratio_sample(
+    ctrl: &AsteroSearchControls,
+    sample_number: usize,
+    chi2: f64,
+    offset_uhz: f64,
+) -> AsteroSampleResult {
+    let mut s = empty_sample(sample_number, chi2);
+    populate_synthetic_modes(&mut s, ctrl, offset_uhz);
+    populate_synthetic_r010(&mut s, ctrl);
+    populate_synthetic_r02(&mut s, ctrl);
     s.constraint_values[0] = 5772.0;
     s
 }
@@ -336,362 +365,13 @@ fn parsed_search_controls_for_io_tests(
     parse_astero_search_controls(&dir.path).expect("parse sample io controls")
 }
 
-#[test]
-fn work_run_star_extras_trait_methods_and_run_error() {
-    let dir = TempDirGuard::new("work_traits");
-    let mut model = hydrated_solar_zams();
-    let ctrl = AsteroSearchControls::default();
-    let mut extras = WorkRunStarExtras::default();
-
-    extras.extras_startup(&mut model, false).expect("startup");
-    assert_eq!(
-        StarExtras::extras_check_model(&mut extras, &mut model),
-        ExtrasDirective::KeepGoing
-    );
-    assert_eq!(
-        StarExtras::extras_finish_step(&mut extras, &mut model),
-        ExtrasDirective::KeepGoing
-    );
-    assert_eq!(extras.extra_history_columns(&model).len(), 0);
-    assert_eq!(
-        StarExtras::extra_profile_columns(&extras, &model)
-            .expect("prof cols")
-            .len(),
-        0
-    );
-    assert_eq!(
-        extras
-            .extra_history_header_items(&model)
-            .expect("hist hdr")
-            .len(),
-        0
-    );
-    assert_eq!(
-        StarExtras::extra_profile_header_items(&extras, &model)
-            .expect("prof hdr")
-            .len(),
-        0
-    );
-    assert_eq!(
-        AsteroCaseHooks::extra_profile_columns(&extras, &model)
-            .expect("hook prof cols")
-            .len(),
-        0
-    );
-    assert_eq!(
-        AsteroCaseHooks::extra_profile_header_items(&extras, &model)
-            .expect("hook prof hdr")
-            .len(),
-        0
-    );
-    assert!(extras
-        .extras_after_evolve_for_sample(&model, 1.0, &ctrl, &dir.path, 1)
-        .expect("after evolve sample")
-        .is_none());
-    StarExtras::extras_after_evolve(&mut extras, &mut model)
-        .expect("after evolve");
-    assert!(work_run::run(&dir.path.join("missing_case")).is_err());
-}
-
-#[test]
-fn work_run_star_extras_set_param_covers_all_parameters() {
-    let dir = TempDirGuard::new("work_params");
+fn empty_work_bundle(dir: &TempDirGuard) -> InlistBundle {
     dir.write("inlist", "&star_job\n/\n&controls\n/\n&eos\n/\n&kap\n/\n");
-    let mut bundle = InlistBundle::from_file_in_case_dir(&dir.path, "inlist")
-        .expect("bundle");
-    let mut ctrl = AsteroSearchControls::default();
-    let mut extras = WorkRunStarExtras::default();
-
-    AsteroCaseHooks::set_param(
-        &mut extras,
-        &mut bundle,
-        &ctrl,
-        "initial_mass",
-        1.15,
-    )
-    .expect("initial_mass");
-    assert_rel(bundle.job.new_mass, 1.15, 1e-15, "new_mass");
-    assert!(bundle.job.relax_initial_mass);
-
-    AsteroCaseHooks::set_param(
-        &mut extras,
-        &mut bundle,
-        &ctrl,
-        "initial_Y",
-        0.28,
-    )
-    .expect("initial_Y");
-    assert_rel(
-        bundle.job.initial_he3 + bundle.job.initial_he4,
-        0.28,
-        1e-15,
-        "he sum",
-    );
-
-    ctrl.y_depends_on_z = false;
-    AsteroCaseHooks::set_param(
-        &mut extras,
-        &mut bundle,
-        &ctrl,
-        "initial_FeH",
-        0.1,
-    )
-    .expect("FeH fixed Y");
-    let z_fixed = 1.0 - bundle.job.initial_h1 - 0.28;
-    assert_rel(
-        z_fixed / bundle.job.initial_h1,
-        ctrl.z_div_x_solar * pow(10.0, 0.1),
-        1e-14,
-        "Z/X fixed Y",
-    );
-
-    ctrl.y_depends_on_z = true;
-    AsteroCaseHooks::set_param(
-        &mut extras,
-        &mut bundle,
-        &ctrl,
-        "initial_FeH",
-        -0.1,
-    )
-    .expect("FeH y_depends_on_z");
-    let x_dep = bundle.job.initial_h1;
-    let y_dep = bundle.job.initial_he3 + bundle.job.initial_he4;
-    let z_dep = 1.0 - x_dep - y_dep;
-    assert_rel(
-        z_dep / x_dep,
-        ctrl.z_div_x_solar * pow(10.0, -0.1),
-        1e-14,
-        "Z/X y_depends_on_z",
-    );
-    assert_rel(
-        y_dep,
-        ctrl.y0 + ctrl.dydz * z_dep,
-        1e-14,
-        "Y = y0 + dydz * Z",
-    );
-
-    AsteroCaseHooks::set_param(&mut extras, &mut bundle, &ctrl, "alpha", 2.05)
-        .expect("alpha");
-    assert_rel(bundle.controls.mixing_length_alpha, 2.05, 1e-15, "alpha");
-
-    ctrl.f0_ov_div_f_ov = 0.5;
-    AsteroCaseHooks::set_param(&mut extras, &mut bundle, &ctrl, "f_ov", 0.016)
-        .expect("f_ov > 0");
-    assert_eq!(
-        bundle.controls.mix_wind.overshoot_sets[0].scheme,
-        "exponential"
-    );
-    assert_rel(
-        bundle.controls.mix_wind.overshoot_sets[0].f0,
-        0.008,
-        1e-15,
-        "f0",
-    );
-
-    AsteroCaseHooks::set_param(&mut extras, &mut bundle, &ctrl, "f_ov", 0.0)
-        .expect("f_ov == 0");
-    assert_eq!(bundle.controls.mix_wind.overshoot_sets[0].scheme.len(), 0);
-
-    assert!(AsteroCaseHooks::set_param(
-        &mut extras,
-        &mut bundle,
-        &ctrl,
-        "no_such_param",
-        1.0
-    )
-    .is_err());
+    InlistBundle::from_file_in_case_dir(&dir.path, "inlist").expect("bundle")
 }
 
-#[test]
-fn work_run_star_extras_set_constraint_value_covers_all_targets() {
-    let model = hydrated_solar_zams();
-    let ctrl = AsteroSearchControls::default();
-    let mut extras = WorkRunStarExtras::default();
-
-    let mh = AsteroCaseHooks::set_constraint_value(
-        &mut extras,
-        &model,
-        &ctrl,
-        "M_H",
-    )
-    .expect("M_H");
-    let zx = AsteroCaseHooks::set_constraint_value(
-        &mut extras,
-        &model,
-        &ctrl,
-        "surface_Z_div_X",
-    )
-    .expect("Z/X");
-    let he = AsteroCaseHooks::set_constraint_value(
-        &mut extras,
-        &model,
-        &ctrl,
-        "surface_He",
-    )
-    .expect("surface_He");
-    assert_rel(
-        mh,
-        log10(zx / ctrl.z_div_x_solar),
-        1e-14,
-        "M_H == log10(Z/X)",
-    );
-    assert!(he > 0.0 && he < 1.0);
-    let teff = AsteroCaseHooks::set_constraint_value(
-        &mut extras,
-        &model,
-        &ctrl,
-        "log_Teff",
-    )
-    .expect("fallback log_Teff");
-    assert!(teff > 3.0);
-
-    let mut rcz_model = model;
-    rcz_model.mixing_type.fill(MixingType::NoMixing);
-    assert!(
-        run_star_extras::set_constraint_value(&rcz_model, &ctrl, "Rcz")
-            .is_err()
-    );
-    if let Some(idx) = (0..(rcz_model.nz - 1)).find(|&i| {
-        rcz_model.r[i + 1] > 0.25 * RSUN && rcz_model.r[i] < 0.9 * RSUN
-    }) {
-        rcz_model.mixing_type[idx] = MixingType::ConvectiveMixing;
-        let rcz =
-            run_star_extras::set_constraint_value(&rcz_model, &ctrl, "Rcz")
-                .expect("Rcz hit");
-        assert_rel(rcz, rcz_model.r[idx] / RSUN, 1e-15, "Rcz");
-    }
-}
-
-#[test]
-fn eval_scaling_relations_and_acoustic_integrals_match_analytic_formulas() {
-    assert_eq!(eval_acoustic_profile(&[], &[], 0.0, RSUN).2, 0.0);
-
-    // Uniform grid r = [4.0, 2.0, 0.0] with constant sound speed cs = 2.0 -> tau_0 = 2.0 s
-    let r = [4.0_f64, 2.0, 1.0];
-    let cs = [2.0_f64, 2.0, 2.0];
-    let (tau_r, tau_d, tau_phot) = eval_acoustic_profile(&r, &cs, 0.0, 2.5);
-    assert_rel(tau_r[0], 2.0, 1e-15, "tau_r[0]");
-    assert_rel(tau_d[0], 0.0, 1e-15, "tau_d[0]");
-    assert_rel(tau_d[2], 1.5, 1e-15, "tau_d[2]");
-    assert_rel(tau_phot, 1.25, 1e-15, "tau_phot inside grid");
-
-    let (_, _, tau_below) = eval_acoustic_profile(&r, &cs, 0.0, 0.5);
-    assert_rel(tau_below, 0.25, 1e-15, "tau_phot below r[last]");
-
-    let dnu_r = eval_delta_nu_radius_scaling(MSUN, 2.0 * RSUN);
-    assert_rel(dnu_r, DELTA_NU_SUN * pow(2.0, -1.5), 1e-15, "dnu radius");
-
-    // Period spacing edge & asymptotic checks
-    assert_eq!(eval_delta_pg_traditional(&[1.0], &[1.0], &[1.0]), 0.0);
-    assert_eq!(
-        eval_delta_pg_traditional(&[2.0, 1.0], &[2.0, 1.0], &[-1.0, -2.0]),
-        0.0
-    );
-    assert_eq!(
-        eval_delta_pg_bildsten2012(&[1.0], &[1.0], &[1.0], &[1.0], 100.0),
-        0.0
-    );
-    assert_eq!(
-        eval_delta_pg_bildsten2012(
-            &[1.0e10, 0.5e10],
-            &[1.0e10, 0.5e10],
-            &[-1.0, -1.0],
-            &[1.0e6, 1.0e6],
-            100.0,
-        ),
-        0.0
-    );
-    // Construct WKB tunneling cutoff (i_integral > 0.5 break branch)
-    let r_w = [1.0e10, 0.8e10, 0.5e10, 0.2e10];
-    let r_mid_w = [1.0e10, 0.8e10, 0.5e10, 0.2e10];
-    let n2_w = [0.0, 1.0e-5, 1.0e-12, 1.0e-12];
-    let cs_w = [1.0e6; 4];
-    let dp_b = eval_delta_pg_bildsten2012(&r_w, &r_mid_w, &n2_w, &cs_w, 1.0);
-    assert!(dp_b > 0.0);
-
-    // Analytic BCZ + He II ionization glitch depths
-    assert_eq!(
-        eval_glitch_acoustic_depths(
-            &[1.0],
-            &[1.0],
-            &[1.0],
-            &[0.5],
-            &[1.6],
-            &[1.0e4],
-            0.0
-        ),
-        (0.0, 0.0, 0.0)
-    );
-    let r_g = [RSUN, 0.9 * RSUN, 0.7 * RSUN, 0.5 * RSUN];
-    let cs_g = [1.0e7; 4];
-    let rad_grad = [2.0, 2.0, 0.5, 0.5];
-    let ad_grad = [1.0; 4];
-    let gamma1 = [1.66, 1.41, 1.66, 1.66];
-    let t_g = [1.0e4, 4.5e4, 2.0e5, 1.0e6];
-    let (r_bcz, tau_bcz, tau_heii) = eval_glitch_acoustic_depths(
-        &r_g, &cs_g, &rad_grad, &ad_grad, &gamma1, &t_g, 0.0,
-    );
-    assert_rel(r_bcz, 0.9, 1e-15, "r_bcz");
-    assert_rel(tau_bcz, 0.1 * RSUN / 1.0e7, 1e-15, "tau_bcz");
-    assert_rel(tau_heii, 0.1 * RSUN / 1.0e7, 1e-15, "tau_heii");
-
-    // OLS delta_nu exact recovery + degenerate guards
-    assert_eq!(eval_radial_delta_nu_ols(&[1.0], &[100.0]), 0.0);
-    assert_eq!(eval_radial_delta_nu_ols(&[5.0, 5.0], &[100.0, 200.0]), 0.0);
-    let orders = [10.0, 11.0, 12.0, 13.0, 14.0];
-    let freqs: Vec<f64> = orders.iter().map(|&n| 300.0 + 134.5 * n).collect();
-    assert_rel(
-        eval_radial_delta_nu_ols(&orders, &freqs),
-        134.5,
-        1e-14,
-        "ols dnu",
-    );
-}
-
-#[test]
-fn eval_ratios_chi2_mode_matching_and_weighting_cover_edge_branches() {
-    // Unsorted candidate frequencies matched monotonically
-    let obs = [1000.0, 1135.0, 1270.0];
-    let cand_f = [1271.2, 998.9, 1134.8, 1405.0];
-    let cand_i = [0.4, 0.1, 0.2, 0.5];
-    let cand_n = [12, 9, 10, 13];
-    let (mf, mi, mn) = match_modes_by_degree(&obs, &cand_f, &cand_i, &cand_n);
-    assert_eq!(mn, vec![9, 10, 12]);
-    assert_rel(mf[0], 998.9, 1e-15, "mf[0]");
-    assert_rel(mi[2], 0.4, 1e-15, "mi[2]");
-    let (ef, _, _) =
-        match_modes_by_degree(&[1000.0, 1100.0], &[999.0], &[0.1], &[9]);
-    assert_eq!(ef.len(), 1);
-
-    // Ratio trimming + r02 helper + unpaired sigma fallback
-    let l0_f = [1500.0, 1635.0, 1770.0, 1905.0, 2040.0, 2175.0];
-    let l0_s = [0.5; 6];
-    let l1_f = [1562.0, 1697.0, 1832.0, 1967.0, 2102.0];
-    let l1_s = [0.5; 5];
-    let l2_f = [1626.0, 1761.0, 1896.0, 2031.0];
-    let l2_s = [0.5, -1.0, 0.5, 0.5];
-    let r010 = eval_frequency_ratios_with_trimming(
-        &l0_f, &l0_s, &l1_f, &l1_s, 135.0, true, 0, 0, 0,
-    )
-    .expect("obs ratios");
-    assert_eq!(r010.n, 3);
-    let (r02_vals, r02_sig, r02_freq) = eval_frequency_ratios_r02_with_dnu(
-        &l0_f,
-        &l0_s,
-        &l1_f,
-        &l1_s,
-        &l2_f,
-        &l2_s,
-        r010.l0_first,
-        r010.l1_first,
-        135.0,
-    );
-    assert_eq!(r02_vals.len(), r02_sig.len());
-    assert_eq!(r02_vals.len(), r02_freq.len());
-    assert_ne!(r02_vals.len(), 0);
-
-    // Chi2 evaluation with unnormalized vs normalized components and odd/paired r010 sigmas
-    let w = AsteroChi2Weights {
+fn unnormalized_chi2_weights() -> AsteroChi2Weights {
+    AsteroChi2Weights {
         chi2_seismo_fraction: 0.8,
         chi2_seismo_freq_fraction: None,
         chi2_seismo_delta_nu_fraction: 0.1,
@@ -702,78 +382,11 @@ fn eval_ratios_chi2_mode_matching_and_weighting_cover_edge_branches() {
         normalize_chi2_seismo_r_010: false,
         normalize_chi2_seismo_r_02: false,
         normalize_chi2_spectro: false,
-    };
-    let (tot, seis, spec, freq, r010_c, r02_c) = eval_astero_chi2(
-        &w,
-        &[100.0, 200.0],
-        &[1.0, 1.0],
-        &[102.0, 203.0],
-        &[0.1, 0.2, 0.3],
-        &[0.1, -1.0, 0.1],
-        &[0.3, 0.2, 0.5],
-        &[0.1],
-        &[0.1],
-        &[0.2],
-        135.0,
-        1.0,
-        136.0,
-        3090.0,
-        10.0,
-        3100.0,
-        &[5772.0],
-        &[50.0],
-        &[5872.0],
-    );
-    assert_rel(freq, 4.0 + 9.0, 1e-14, "freq chi2");
-    assert_rel(r010_c, 4.0 + 4.0, 1e-14, "r010 odd+masked chi2");
-    assert_rel(r02_c, 1.0, 1e-14, "r02 chi2");
-    assert_rel(spec, 4.0, 1e-14, "spec chi2");
-    assert!(tot > 0.0 && seis > 0.0);
-
-    // Zero-sigma / empty ratios produce zero chi2
-    let (_, _, spec0, freq0, r010_0, r02_0) = eval_astero_chi2(
-        &AsteroChi2Weights::default(),
-        &[100.0],
-        &[-1.0],
-        &[105.0],
-        &[],
-        &[],
-        &[],
-        &[],
-        &[],
-        &[],
-        135.0,
-        -1.0,
-        140.0,
-        3090.0,
-        -1.0,
-        3200.0,
-        &[],
-        &[],
-        &[],
-    );
-    assert_eq!((spec0, freq0, r010_0, r02_0), (0.0, 0.0, 0.0, 0.0));
+    }
 }
 
-#[test]
-fn eval_surface_corr_and_init_obs_data_cover_schemes_and_error_guards() {
+fn controls_with_synthetic_modes_for_surface_corr() -> AsteroSearchControls {
     let mut ctrl = AsteroSearchControls::default();
-    let empty_init = init_obs_data(&ctrl).expect("nl0=0 ok");
-    assert_eq!(empty_init.avg_nu_obs, 0.0);
-
-    ctrl.nl[0] = 3;
-    assert!(init_obs_data(&ctrl).is_err());
-
-    ctrl.freq_target[0] = vec![1500.0, 1635.0, 1770.0];
-    ctrl.freq_sigma[0] = vec![0.5, 0.5, 0.5];
-    assert!(init_obs_data(&ctrl).is_err()); // delta_nu <= 0 with no l0_n_obs
-
-    ctrl.l0_n_obs = vec![10.0, 11.0, 12.0];
-    let wls = init_obs_data(&ctrl).expect("WLS delta_nu inferred");
-    assert_rel(wls.delta_nu, 135.0, 1e-12, "WLS delta_nu");
-    assert!(wls.delta_nu_sigma > 0.0);
-    assert_rel(wls.avg_nu_obs, 1635.0, 1e-12, "avg_nu_obs");
-
     ctrl.nl = [6, 5, 4, 0];
     ctrl.freq_target[0] = vec![1500.0, 1635.0, 1770.0, 1905.0, 2040.0, 2175.0];
     ctrl.freq_sigma[0] = vec![0.5; 6];
@@ -781,267 +394,17 @@ fn eval_surface_corr_and_init_obs_data_cover_schemes_and_error_guards() {
     ctrl.freq_sigma[1] = vec![0.5; 5];
     ctrl.freq_target[2] = vec![1626.0, 1761.0, 1896.0, 2031.0];
     ctrl.freq_sigma[2] = vec![0.5; 4];
-    ctrl.l0_n_obs.clear();
     ctrl.delta_nu = 135.0;
     ctrl.nu_max = 2500.0;
     ctrl.weights.chi2_seismo_r_010_fraction = 0.2;
     ctrl.weights.chi2_seismo_r_02_fraction = 0.2;
     ctrl.correction_scheme = String::from("cubic");
-    let non_kjeldsen = init_obs_data(&ctrl).expect("non-kjeldsen with ratios");
-    assert!(non_kjeldsen.ratios_r010.is_some());
-    assert!(non_kjeldsen.ratios_r02.is_some());
-    assert_eq!(non_kjeldsen.avg_nu_obs, 0.0);
-
-    // Kjeldsen non-radial correction with check_obs mask and eval_surf_coefs variants
-    let mut corr_out = vec![0.0_f64; 2];
-    get_kjeldsen_nonradial_freq_corr(
-        -0.5,
-        4.9,
-        3090.0,
-        1.0,
-        true,
-        &[-1.0, 1700.0],
-        &[1560.0, 1700.0],
-        &mut corr_out,
-        &[2.0e-6, 2.0e-6],
-        &[1500.0, 1770.0],
-        &[1.0e-6, 1.0e-6],
-    );
-    assert_eq!(corr_out[0], 0.0);
-    assert!(corr_out[1] < 1700.0);
-
-    let mut rad_out = vec![0.0_f64; 2];
-    get_kjeldsen_radial_freq_corr(
-        -0.5,
-        4.9,
-        3090.0,
-        1.0,
-        true,
-        &[-1.0, 1635.0],
-        &[1500.0, 1635.0],
-        &mut rad_out,
-    );
-    assert_eq!(rad_out[0], 0.0);
-    assert!(rad_out[1] < 1635.0);
-
-    assert_eq!(eval_surf_coefs("cubic", 1.0, 2.0, 0.0, 0.0).1, 0.0);
-    assert_rel(
-        eval_surf_coefs("combined", 1.0, 5000.0, 0.0, 0.0).1,
-        1.0,
-        1e-14,
-        "combined fallback ratio=5000",
-    );
-    assert_eq!(
-        eval_surf_coefs("other", 1.0, 2.0, 3000.0, 3090.0),
-        (0.0, 0.0)
-    );
+    ctrl
 }
 
-#[test]
-fn search_powell_grid_and_simplex_helpers_locate_exact_extrema() {
-    let (bx, bf, pts, vals) = scan_cartesian_grid(&[], &[], &[], |_| 1.0);
-    assert!(bx.is_empty() && pts.is_empty() && vals.is_empty() && bf == 0.0);
-
-    // 2D grid with one varied axis and one fixed (delta <= 0) axis
-    let (best_x, best_f, all_pts, all_vals) =
-        scan_cartesian_grid(&[-2.0, 3.0], &[2.0, 3.0], &[1.0, 0.0], |x| {
-            pow2(x[0] - 1.0) + pow2(x[1] - 3.0)
-        });
-    assert_eq!(all_pts.len(), 5);
-    assert_eq!(all_vals.len(), 5);
-    assert_rel(best_x[0], 1.0, 1e-14, "grid x0");
-    assert_rel(best_x[1], 3.0, 1e-14, "grid x1");
-    assert_rel(best_f, 0.0, 1e-14, "grid f_min");
-
-    // Infeasible lower > upper falls back to single lower point
-    let (fx, _, fpts, _) =
-        scan_cartesian_grid(&[5.0], &[1.0], &[1.0], |x| x[0]);
-    assert_eq!(fpts.len(), 1);
-    assert_eq!(fx, vec![5.0]);
-
-    // NEWUOA and BOBYQA boundary error branches and 2D quadratic convergence
-    assert!(
-        try_newuoa_minimize(&[1.0], &[0.0], &[2.0], 0, 0.5, 1e-4, |x| Ok(
-            x[0] * x[0]
-        ),)
-        .is_err()
-    );
-    let _ = try_newuoa_minimize(
-        &[1.0, 1.0],
-        &[0.0, 0.0],
-        &[2.0, 2.0],
-        20,
-        0.4,
-        1e-4,
-        |x| Ok(pow2(x[0] - 0.5) + pow2(x[1] - 1.5)),
-    );
-    let (bobyqa_x, bobyqa_f, _) = try_bobyqa_minimize(
-        &[0.5, 0.5],
-        &[0.0, 0.0],
-        &[1.0, 1.0],
-        80,
-        0.4,
-        1.0e-5,
-        |x| Ok(pow2(x[0] - 0.25) + pow2(x[1] - 0.75)),
-    )
-    .expect("bobyqa quadratic");
-    assert_rel(bobyqa_f, 0.0, 1e-8, "bobyqa min");
-    assert_rel(bobyqa_x[0], 0.25, 1e-4, "bobyqa x0");
-    assert!(try_bobyqa_minimize(
-        &[0.5, 0.5],
-        &[0.0, 0.0],
-        &[1.0, 1.0],
-        10,
-        0.4,
-        1.0e-5,
-        |_| Err(StarError::InvalidInput(String::from("abort"))),
-    )
-    .is_err());
-
-    // Simplex unscaled / scaled helpers across negative and positive branches
-    assert_eq!(simplex_param(2.5, 1.0, 0.5, 4.0), 2.5);
-    assert_eq!(simplex_inverse(2.5, 1.0, 0.5, 4.0), 2.5);
-    let phys_neg = simplex_param_scaled(-0.5, 1.0, 0.4, 2.0, true);
-    assert_rel(phys_neg, 0.7, 1e-15, "simplex_param_scaled negative");
-    assert_rel(
-        simplex_inverse_scaled(phys_neg, 1.0, 0.4, 2.0, true),
-        -0.5,
-        1e-14,
-        "simplex_inverse_scaled negative",
-    );
-}
-
-#[test]
-fn search_sample_io_best_report_and_extras_support_round_trip() {
-    let dir = TempDirGuard::new("sample_io");
-    let mut ctrl = parsed_search_controls_for_io_tests(&dir);
-    let s1 = synthetic_ratio_sample(&ctrl, 1, 2.5, 0.2);
-    let s2 = synthetic_ratio_sample(&ctrl, 2, 1.1, 0.1);
-    let table_path = dir.path.join("out/simplex_samples.data");
-    save_sample_results_to_file(
-        &table_path,
-        &ctrl,
-        &[s1.clone(), s2.clone()],
-        4,
-    )
-    .expect("save sample table");
-
-    let read_back =
-        read_samples_from_file(&table_path, &ctrl).expect("read sample table");
-    assert_eq!(read_back.len(), 2);
-    // Samples are sorted ascending by chi2 -> sample 2 first
-    assert_eq!(read_back[0].sample_number, 2);
-    assert_rel(read_back[0].chi2, 1.1, 1e-12, "sorted best chi2");
-    assert_eq!(read_back[0].model_orders[0], s2.model_orders[0]);
-
-    // Fixed ('(f26.12)') and general ('(g26.12)') formats exercise show_all_sample_results
-    ctrl.astero_results_dbl_format = String::from("(f26.12)");
-    let fixed_txt =
-        show_all_sample_results(&ctrl, std::slice::from_ref(&s2), None, true)
-            .expect("stdout_only f-format");
-    assert!(fixed_txt.contains("search_type"));
-    ctrl.astero_results_dbl_format = String::from("(g26.12)");
-    let gen_txt =
-        show_all_sample_results(&ctrl, std::slice::from_ref(&s2), None, false)
-            .expect("g-format");
-    assert!(gen_txt.contains("r02_obs_1"));
-
-    // Error paths in read_samples_from_file
-    assert!(read_samples_from_file(&dir.path.join("nope.data"), &ctrl).is_err());
-    dir.write("short.data", "only\ntwo\nlines\n");
-    assert!(
-        read_samples_from_file(&dir.path.join("short.data"), &ctrl).is_err()
-    );
-    dir.write("bad_count.data", "1\nc\nabc\n\n5\nhdr\n");
-    assert!(
-        read_samples_from_file(&dir.path.join("bad_count.data"), &ctrl)
-            .is_err()
-    );
-
-    // Best report formatting & sample file writer (weights == 1.0 and 0.0 and mixed)
-    let mut rep_buf = String::new();
-    show_best_el_info(&mut rep_buf, &ctrl, &s2);
-    show_best_r010_ratios_info(&mut rep_buf, &ctrl, &s2, &s1);
-    show_best_r02_ratios_info(&mut rep_buf, &ctrl, &s2, &s1)
-        .expect("show_best_r02");
-    assert!(rep_buf.contains("chi2term"));
-
-    let mut short_r02 = empty_sample(3, 5.0);
-    short_r02.obs_r02_sigmas = vec![0.1; 1];
-    assert!(show_best_r02_ratios_info(
-        &mut rep_buf,
-        &ctrl,
-        &short_r02,
-        &short_r02
-    )
-    .is_err());
-
-    let full_rep =
-        format_show_best_report(&ctrl, &s2).expect("format_show_best_report");
-    assert!(full_rep.contains("chi^2 combined"));
-    ctrl.weights.chi2_seismo_fraction = 1.0;
-    assert!(format_show_best_report_with_ratios(&ctrl, &s2, &s1)
-        .expect("seismo=1")
-        .contains("chi^2 seismo"));
-    ctrl.weights.chi2_seismo_fraction = 0.0;
-    assert!(format_show_best_report(&ctrl, &s2)
-        .expect("seismo=0")
-        .contains("chi^2 spectro"));
-
-    write_best_sample_file(&dir.path.join("results"), &ctrl, &s2, Some(&s1))
-        .expect("write best sample file");
-    assert!(dir.path.join("results/sample_0002.data").is_file());
-
-    // set_current_from_best + unwired extras_support + zero_best_info
-    let mut cur = empty_sample(9, 99.0);
-    set_current_from_best(&mut cur, &s2, &ctrl.nl, s2.ratios_n)
-        .expect("set_current_from_best");
-    assert_rel(cur.chi2, s2.chi2, 1e-15, "restored chi2");
-    assert_eq!(cur.model_freqs[0], s2.model_freqs[0]);
-    let broken = empty_sample(4, 1.0);
-    assert!(set_current_from_best(&mut cur, &broken, &ctrl.nl, 1).is_err());
-
-    zero_best_info(&mut cur);
-    assert_eq!(cur.chi2, 0.0);
-    assert_eq!(cur.model_freqs[0].len(), 0);
-    assert_eq!(cur.model_r02.len(), 0);
-
-    let mut work_extras = WorkRunStarExtras::default();
+fn run_spectro_only_sample(dir: &TempDirGuard) -> AsteroSampleResult {
+    let mut ctrl = parsed_search_controls_for_io_tests(dir);
     let mut model = hydrated_solar_zams();
-    astero_extras_startup(&mut work_extras, &mut model, false)
-        .expect("astero_extras_startup");
-    assert_eq!(
-        astero_how_many_extra_profile_columns(&work_extras, &model)
-            .expect("extra prof count"),
-        0
-    );
-    assert_eq!(
-        astero_data_for_extra_profile_columns(&work_extras, &model)
-            .expect("extra prof data")
-            .len(),
-        0
-    );
-}
-
-#[test]
-fn eval_model_sample_covers_spectro_and_ratio_paths_without_pulsation() {
-    let dir = TempDirGuard::new("eval_sample");
-    let mut ctrl = parsed_search_controls_for_io_tests(&dir);
-    let mut model = hydrated_solar_zams();
-    // Test invalid fraction guard first
-    ctrl.weights.chi2_seismo_fraction = 1.5;
-    assert!(eval_model_astero_sample_with_output_root(
-        &model,
-        &ctrl,
-        &[5800.0; MAX_CONSTRAINTS],
-        default_param_set(),
-        1,
-        &dir.path,
-        &dir.path,
-    )
-    .is_err());
-
-    // Trace-enabled spectro + delta_nu scaling sample (no pulsation run when seismo_fraction == 0)
     ctrl.weights.chi2_seismo_fraction = 0.0;
     ctrl.trace_chi2_spectro_info = true;
     ctrl.trace_chi2_seismo_delta_nu_info = true;
@@ -1049,7 +412,7 @@ fn eval_model_sample_covers_spectro_and_ratio_paths_without_pulsation() {
     ctrl.nu_max = 3090.0;
     ctrl.nu_max_sigma = 50.0;
     model.star_age = 4.57e9;
-    let res = eval_model_astero_sample_with_output_root(
+    eval_model_astero_sample_with_output_root(
         &model,
         &ctrl,
         &[5822.0; MAX_CONSTRAINTS],
@@ -1058,19 +421,10 @@ fn eval_model_sample_covers_spectro_and_ratio_paths_without_pulsation() {
         &dir.path,
         &dir.path,
     )
-    .expect("eval_model_astero_sample spectro");
-    assert_rel(
-        res.chi2,
-        res.chi2_spectro,
-        1e-15,
-        "seismo=0 => chi2=spectro",
-    );
-    assert!(res.delta_nu_uhz > 0.0 && res.nu_max_uhz > 0.0);
+    .expect("eval_model_astero_sample spectro")
 }
 
-#[test]
-fn inlist_round_trip_includes_inventory_and_check_controls_work() {
-    let dir = TempDirGuard::new("inlist_rt");
+fn round_trip_search_controls(dir: &TempDirGuard) -> AsteroSearchControls {
     let mut ctrl = AsteroSearchControls::default();
     ctrl.search_type = String::from("scan_grid");
     ctrl.correction_scheme = String::from("sonoi");
@@ -1086,11 +440,11 @@ fn inlist_round_trip_includes_inventory_and_check_controls_work() {
     ctrl.freq_sigma[1] = vec![0.5];
     ctrl.read_extra_astero_search_inlist[0] = true;
     ctrl.extra_astero_search_inlist_name[0] = String::from("inlist_extra");
-
-    // Round-trip format_namelist -> write -> parse
     dir.write(
         "inlist_extra",
-        "&astero_search_controls\n  constraint_name(1) = 'Teff'\n  param_name(1) = 'initial_mass'\n  vary_param(1) = .true.\n  first_param(1) = 1.05d0\n/\n",
+        "&astero_search_controls\n  constraint_name(1) = 'Teff'\n  \
+         param_name(1) = 'initial_mass'\n  vary_param(1) = .true.\n  \
+         first_param(1) = 1.05d0\n/\n",
     );
     dir.write(
         "inlist",
@@ -1101,84 +455,18 @@ fn inlist_round_trip_includes_inventory_and_check_controls_work() {
     let dumped = fs::read_to_string(dir.path.join("dump/controls.out"))
         .expect("read dumped controls");
     dir.write("inlist_astero_search_controls", &dumped);
-
-    let reparsed =
-        parse_astero_search_controls(&dir.path).expect("round-trip reparse");
-    assert_eq!(reparsed.search_type, "scan_grid");
-    assert_eq!(reparsed.correction_scheme, "sonoi");
-    assert!(reparsed.trace_limits);
-    assert_eq!(reparsed.nl, [2, 1, 0, 0]);
-    assert_rel(reparsed.l0_n_obs[0], 15.0, 1e-14, "l0_n_obs(1)");
-
-    // parse_astero_search_controls_from_file with explicit relative path & missing file error
-    let direct = parse_astero_search_controls_from_file(
-        &dir.path,
-        "inlist_extra",
-        InlistLoadOptions::default(),
-    )
-    .expect("from explicit file");
-    assert_rel(direct.mass.first, 1.05, 1e-15, "param first_param(1)");
-    assert!(parse_astero_search_controls_from_file(
-        &dir.path,
-        "missing_astero_inlist",
-        InlistLoadOptions::default()
-    )
-    .is_err());
-
-    // Error branches on invalid search_type, degree > 3, index == 0, index > 10
-    dir.write(
-        "bad_search.in",
-        "&astero_search_controls\n  search_type = 'invalid_driver'\n/\n",
-    );
-    assert!(parse_astero_search_controls_from_file(
-        &dir.path,
-        "bad_search.in",
-        InlistLoadOptions::default()
-    )
-    .is_err());
-    dir.write("bad_deg.in", "&astero_search_controls\n  nl(4) = 1\n/\n");
-    assert!(parse_astero_search_controls_from_file(
-        &dir.path,
-        "bad_deg.in",
-        InlistLoadOptions::default()
-    )
-    .is_err());
-    dir.write(
-        "bad_slot.in",
-        "&astero_search_controls\n  constraint_target(11) = 1.0\n/\n",
-    );
-    assert!(parse_astero_search_controls_from_file(
-        &dir.path,
-        "bad_slot.in",
-        InlistLoadOptions::default()
-    )
-    .is_err());
-
-    // Missing include file returns IoError
-    dir.write(
-        "missing_inc.in",
-        "&astero_search_controls\n  read_extra_astero_search_inlist(1) = .true.\n  extra_astero_search_inlist_name(1) = 'no_such_include'\n/\n",
-    );
-    assert!(parse_astero_search_controls_from_file(
-        &dir.path,
-        "missing_inc.in",
-        InlistLoadOptions::default()
-    )
-    .is_err());
-
-    // check_search_controls ascending pass, len mismatch error, unsorted error
-    check_search_controls(&reparsed).expect("ascending controls ok");
-    let mut bad_nl = reparsed.clone();
-    bad_nl.nl[0] = 9;
-    assert!(check_search_controls(&bad_nl).is_err());
-    let mut bad_order = reparsed;
-    bad_order.freq_target[0].swap(0, 1);
-    assert!(check_search_controls(&bad_order).is_err());
+    parse_astero_search_controls(&dir.path).expect("round-trip reparse")
 }
 
-#[test]
-fn inlist_parameter_table_inventory_clean_and_validation() {
-    let dir = TempDirGuard::new("inlist_inv");
+fn parameter_table_controls() -> AsteroSearchControls {
+    let mut pctrl = AsteroSearchControls::default();
+    pctrl.mass.vary = true;
+    pctrl.file_column_for_mass = 1;
+    pctrl.y.vary = false;
+    pctrl
+}
+
+fn write_cleaned_case_source_inlists(dir: &TempDirGuard) {
     dir.write(
         "inlist",
         "&star_job\n  pgstar_flag = .false.\n/\n&controls\n/\n&eos\n/\n&kap\n/\n",
@@ -1187,128 +475,17 @@ fn inlist_parameter_table_inventory_clean_and_validation() {
         "inlist_astero_search_controls",
         "&astero_search_controls\n  search_type = 'use_first_values'\n/\n",
     );
-    let mut pctrl = AsteroSearchControls::default();
-    pctrl.mass.vary = true;
-    pctrl.file_column_for_mass = 1;
-    pctrl.y.vary = false;
-    assert!(pctrl.read_parameters_from_file(&dir.path).is_err());
-    pctrl.filename_for_parameters = String::from("params.dat");
-    dir.write(
-        "params.dat",
-        "! comment line\nmass y\n1 2 3\n1.02 0.27\n1.05d0 0.28\n",
-    );
-    let plist = pctrl
-        .read_parameters_from_file(&dir.path)
-        .expect("read_parameters_from_file");
-    assert_eq!(plist.len(), 2);
-    assert_rel(plist[0].initial_mass, 1.02, 1e-15, "row 0 mass");
-    assert_rel(plist[1].initial_mass, 1.05, 1e-15, "row 1 mass");
-
-    dir.write("params_bad.dat", "bad_float 0.2\n");
-    pctrl.filename_for_parameters = String::from("params_bad.dat");
-    assert!(pctrl.read_parameters_from_file(&dir.path).is_err());
-
-    let mut secs = HashMap::new();
-    secs.insert(
-        String::from("astero_search_controls"),
-        vec![String::from("search_type")],
-    );
-    secs.insert(
-        String::from("astero_pgstar_controls"),
-        vec![String::from("plot_win_flag")],
-    );
-    secs.insert(String::from("pgstar"), vec![String::from("hr_win_flag")]);
-    secs.insert(String::from("unknown_section"), vec![String::from("foo")]);
-    let report = validate_astero_sections_with_pgstar(&secs, false);
-    assert_eq!(report.unknown_sections.len(), 1);
-
-    let cleaned_dir = TempDirGuard::new("cleaned_dst");
-    let cleaned = &cleaned_dir.path;
-    copy_cleaned_astero_case(&dir.path, cleaned)
-        .expect("copy_cleaned_astero_case");
-    assert!(cleaned.join("inlist").is_file());
-    assert!(cleaned.join("inlist_astero_search_controls").is_file());
-    assert!(parse_astero_search_controls_with_options(
-        cleaned,
-        InlistLoadOptions::default()
-    )
-    .is_ok());
 }
 
-#[test]
-fn pulse_adipls_unwired_check_arg_data_and_redist_errors() {
-    assert!(!is_bad(1.0, 1.0 + 1e-12));
-    assert!(is_bad(1.0, 1.01));
-
+fn adipls_arg_fixture() -> (AmdlAa, [f64; 8], [f64; 2]) {
     let mut aa = AmdlAa::new_unset(2);
     for row in [1, 2, 3, 4, 5, 10] {
         aa.set_row(row, vec![0.5, 1.0]).expect("set row");
     }
-    let data = [1.0; 8];
-    let x = [0.2, 1.0];
-    assert!(
-        check_arg_data(2, &data, IAA_ARG + 1, &aa, &x, 2, &data, &aa, &x)
-            .is_err()
-    );
-    assert!(
-        check_arg_data(2, &data, IAA_ARG, &aa, &x, 3, &data, &aa, &x).is_err()
-    );
-    let mut bad_data = data;
-    bad_data[3] = 2.0;
-    assert!(
-        check_arg_data(2, &data, IAA_ARG, &aa, &x, 2, &bad_data, &aa, &x)
-            .is_err()
-    );
-    assert!(check_arg_data(
-        2,
-        &data,
-        IAA_ARG,
-        &aa,
-        &[0.2, 0.9],
-        2,
-        &data,
-        &aa,
-        &x
-    )
-    .is_err());
-    let mut aa_unset_row = aa.clone();
-    aa_unset_row.set_row(6, vec![0.0, 0.0]).expect("row 6");
-    assert!(check_arg_data(
-        2,
-        &data,
-        IAA_ARG,
-        &aa,
-        &x,
-        2,
-        &data,
-        &aa_unset_row,
-        &x
-    )
-    .is_err());
-
-    let mut store = StoreAmdlOutput {
-        nn: 2,
-        iturpr: 0,
-        data: [0.0; 8],
-        x: vec![0.0, 1.0],
-        aa: AmdlAa::new_unset(2),
-    };
-    assert!(redist_amdl(
-        &mut store,
-        true,
-        2,
-        1,
-        0,
-        |_, _, _, _, _, _, nn, _, _| {
-            (-2, vec![0.0; nn], AmdlAa::new_unset(nn))
-        }
-    )
-    .is_err());
+    (aa, [1.0; 8], [0.2, 1.0])
 }
 
-#[test]
-fn pulse_adipls_unwired_fgong_round_trip_and_dump() {
-    let dir = TempDirGuard::new("pulse_fgong_rt");
+fn write_three_zone_fgong(dir: &TempDirGuard) -> (PathBuf, [f64; 15]) {
     let fgong_path = dir.path.join("test.fgong");
     let mut content = String::from(
         "h1\nh2\nh3\nh4\n         3        15        36      1300\n",
@@ -1341,24 +518,10 @@ fn pulse_adipls_unwired_fgong_round_trip_and_dump() {
         }
     }
     fs::write(&fgong_path, &content).expect("write fgong");
-    let fg = read_fgong_file(&fgong_path).expect("read_fgong_file");
-    let mut iturpr = 0;
-    let stored =
-        read_and_store(Some(&fgong_path), 0, &mut iturpr, STANDARD_CGRAV)
-            .expect("read_and_store");
-    assert_eq!(stored.nn, 3);
-
-    assert!(format_fgong_dump(0, &glob, &fg.model.var, 36).is_err());
-    dump(Path::new("   "), 3, &glob, &fg.model.var, 36).expect("empty noop");
-    let dump_file = dir.path.join("fgong.dump");
-    dump(&dump_file, fg.nn, &fg.model.glob, &fg.model.var, fg.ivar)
-        .expect("dump fgong");
-    assert!(dump_file.is_file());
+    (fgong_path, glob)
 }
 
-#[test]
-fn pulse_gyre_and_mode_scan_surface_correction_schemes() {
-    let dir = TempDirGuard::new("pulse_gyre_sc");
+fn sample_gyre_modes() -> Vec<OscResult> {
     let mut modes = Vec::new();
     store_new_oscillation_results(
         &mut modes, 0, 10, 0, 1.0e-5, 2000.0, -1.0e-9,
@@ -1369,38 +532,12 @@ fn pulse_gyre_and_mode_scan_surface_correction_schemes() {
     store_new_oscillation_results(
         &mut modes, 1, 11, 0, 1.5e-5, 2195.0, -1.0e-9,
     );
-    let shown = show_adipls_results(&modes);
-    assert!(shown.contains("ADIPLS"));
-    assert_eq!(num_string(7, 4), "0007");
-    save_gyre_mode_info(modes[0], 5, 10, 0, 10, &dir.path, "")
-        .expect("model mismatch noop");
-    save_gyre_mode_info(modes[0], 10, 10, 0, 10, &dir.path, "")
-        .expect("default save_mode.data");
-    assert!(dir.path.join("save_mode.data").is_file());
-
-    let mut gctrl = AsteroSearchControls::default();
-    assert!(AsteroGyre::init(&dir.path, &gctrl, ".").is_err()); // code != gyre
-    gctrl.oscillation_code = String::from("gyre");
-    assert!(AsteroGyre::init(&dir.path, &gctrl, ".").is_err()); // missing gyre.in
-
-    // mode_scan helpers + apply_surface_corr / eval_alt_surface_corr across all schemes
-    assert_eq!(
-        scan_bounds_from_targets(&[-1.0], 0.8, 1.2, 135.0),
-        (67.5, 4725.0)
-    );
-    let matched = match_osc_results_with_alt(&[2061.0], &modes[1..], 1)
-        .expect("alt match");
-    assert_eq!(matched.orders[0], 10);
-    assert_eq!(matched.orders_alt_up[0], 11);
+    modes
 }
 
-#[test]
-fn mode_scan_apply_surface_corr_and_alt_schemes() {
-    let dir = TempDirGuard::new("mode_scan_sc");
-
-    let mut sc_ctrl = parsed_search_controls_for_io_tests(&dir);
-    let mod_l0 = vec![1501.0, 1636.0, 1771.0, 1906.0, 2041.0, 2176.0];
-    let in_l0 = vec![1.0e-5; 6];
+fn surface_corr_all_mode_inputs(
+    sc_ctrl: &AsteroSearchControls,
+) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
     let mut all_obs = Vec::new();
     let mut all_sig = Vec::new();
     let mut all_mod = Vec::new();
@@ -1413,35 +550,21 @@ fn mode_scan_apply_surface_corr_and_alt_schemes() {
             all_in.push(1.0e-5);
         }
     }
+    (all_obs, all_sig, all_mod, all_in)
+}
+
+fn apply_surface_corr_for_scheme(
+    dir: &TempDirGuard,
+    scheme: &str,
+) -> Result<(SurfaceCorrOutput, usize), StarError> {
+    let mut sc_ctrl = parsed_search_controls_for_io_tests(dir);
+    let mod_l0 = vec![1501.0, 1636.0, 1771.0, 1906.0, 2041.0, 2176.0];
+    let in_l0 = vec![1.0e-5; 6];
+    let (all_obs, all_sig, all_mod, all_in) =
+        surface_corr_all_mode_inputs(&sc_ctrl);
     let mut dnu_out = 135.0;
-    for scheme in [
-        "none",
-        "kjeldsen",
-        "cubic",
-        "combined",
-        "power_law",
-        "sonoi",
-    ] {
-        sc_ctrl.correction_scheme = String::from(scheme);
-        let sc = apply_surface_corr(
-            &sc_ctrl,
-            &mod_l0,
-            &in_l0,
-            &all_obs,
-            &all_sig,
-            &all_mod,
-            &all_in,
-            135.0,
-            2000.0,
-            2000.0,
-            3090.0,
-            &mut dnu_out,
-        )
-        .expect(scheme);
-        assert_eq!(sc.corrected.len(), all_mod.len());
-    }
-    sc_ctrl.correction_scheme = String::from("bad_scheme");
-    assert!(apply_surface_corr(
+    sc_ctrl.correction_scheme = String::from(scheme);
+    let sc = apply_surface_corr(
         &sc_ctrl,
         &mod_l0,
         &in_l0,
@@ -1454,9 +577,13 @@ fn mode_scan_apply_surface_corr_and_alt_schemes() {
         2000.0,
         3090.0,
         &mut dnu_out,
-    )
-    .is_err());
+    )?;
+    Ok((sc, all_mod.len()))
+}
 
+fn eval_alt_surface_corr_cubic_fixture(dir: &TempDirGuard) -> [Vec<f64>; 4] {
+    let mut sc_ctrl = parsed_search_controls_for_io_tests(dir);
+    let (all_obs, all_sig, _, _) = surface_corr_all_mode_inputs(&sc_ctrl);
     sc_ctrl.correction_scheme = String::from("cubic");
     let m_arr = [
         sc_ctrl.freq_target[0].clone(),
@@ -1467,7 +594,7 @@ fn mode_scan_apply_surface_corr_and_alt_schemes() {
     let i_arr = [vec![1.0e-5; 6], vec![1.0e-5; 5], Vec::new(), Vec::new()];
     let alt_m = [Vec::new(), vec![1563.0; 5], Vec::new(), Vec::new()];
     let alt_i = [Vec::new(), vec![1.0e-5; 5], Vec::new(), Vec::new()];
-    let alt_out = eval_alt_surface_corr(
+    eval_alt_surface_corr(
         &sc_ctrl,
         &m_arr,
         &i_arr,
@@ -1480,7 +607,1962 @@ fn mode_scan_apply_surface_corr_and_alt_schemes() {
         2000.0,
         3090.0,
     )
-    .expect("eval_alt_surface_corr");
+    .expect("eval_alt_surface_corr")
+}
+
+// ---------------------------------------------------------------------------
+// work::run and work::run_star_extras
+// ---------------------------------------------------------------------------
+
+#[test]
+fn work_extras_startup_default_template_succeeds() {
+    let mut model = hydrated_solar_zams();
+    let mut extras = WorkRunStarExtras::default();
+    extras.extras_startup(&mut model, false).expect("startup");
+}
+
+#[test]
+fn work_extras_check_model_default_template_returns_keep_going() {
+    let mut model = hydrated_solar_zams();
+    let mut extras = WorkRunStarExtras::default();
+    assert_eq!(
+        StarExtras::extras_check_model(&mut extras, &mut model),
+        ExtrasDirective::KeepGoing
+    );
+}
+
+#[test]
+fn work_extras_finish_step_default_template_returns_keep_going() {
+    let mut model = hydrated_solar_zams();
+    let mut extras = WorkRunStarExtras::default();
+    assert_eq!(
+        StarExtras::extras_finish_step(&mut extras, &mut model),
+        ExtrasDirective::KeepGoing
+    );
+}
+
+#[test]
+fn work_extras_history_columns_default_template_returns_empty() {
+    let model = hydrated_solar_zams();
+    let extras = WorkRunStarExtras::default();
+    assert_eq!(extras.extra_history_columns(&model).len(), 0);
+}
+
+#[test]
+fn work_extras_profile_columns_default_template_returns_empty() {
+    let model = hydrated_solar_zams();
+    let extras = WorkRunStarExtras::default();
+    assert_eq!(
+        StarExtras::extra_profile_columns(&extras, &model)
+            .expect("prof cols")
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn work_extras_history_header_items_default_template_returns_empty() {
+    let model = hydrated_solar_zams();
+    let extras = WorkRunStarExtras::default();
+    assert_eq!(
+        extras
+            .extra_history_header_items(&model)
+            .expect("hist hdr")
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn work_extras_profile_header_items_default_template_returns_empty() {
+    let model = hydrated_solar_zams();
+    let extras = WorkRunStarExtras::default();
+    assert_eq!(
+        StarExtras::extra_profile_header_items(&extras, &model)
+            .expect("prof hdr")
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn work_hooks_profile_columns_default_template_returns_empty() {
+    let model = hydrated_solar_zams();
+    let extras = WorkRunStarExtras::default();
+    assert_eq!(
+        AsteroCaseHooks::extra_profile_columns(&extras, &model)
+            .expect("hook prof cols")
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn work_hooks_profile_header_items_default_template_returns_empty() {
+    let model = hydrated_solar_zams();
+    let extras = WorkRunStarExtras::default();
+    assert_eq!(
+        AsteroCaseHooks::extra_profile_header_items(&extras, &model)
+            .expect("hook prof hdr")
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn work_hooks_after_evolve_for_sample_default_template_returns_none() {
+    let dir = TempDirGuard::new("work_after_evolve_sample");
+    let model = hydrated_solar_zams();
+    let ctrl = AsteroSearchControls::default();
+    let mut extras = WorkRunStarExtras::default();
+    assert!(extras
+        .extras_after_evolve_for_sample(&model, 1.0, &ctrl, &dir.path, 1)
+        .expect("after evolve sample")
+        .is_none());
+}
+
+#[test]
+fn work_extras_after_evolve_default_template_succeeds() {
+    let mut model = hydrated_solar_zams();
+    let mut extras = WorkRunStarExtras::default();
+    StarExtras::extras_after_evolve(&mut extras, &mut model)
+        .expect("after evolve");
+}
+
+#[test]
+fn work_run_missing_case_directory_returns_error() {
+    let dir = TempDirGuard::new("work_missing_case");
+    assert!(work_run::run(&dir.path.join("missing_case")).is_err());
+}
+
+#[test]
+fn work_set_param_initial_mass_sets_relaxed_new_mass() {
+    let dir = TempDirGuard::new("work_param_mass");
+    let mut bundle = empty_work_bundle(&dir);
+    let ctrl = AsteroSearchControls::default();
+    let mut extras = WorkRunStarExtras::default();
+    AsteroCaseHooks::set_param(
+        &mut extras,
+        &mut bundle,
+        &ctrl,
+        "initial_mass",
+        1.15,
+    )
+    .expect("initial_mass");
+    assert_rel(bundle.job.new_mass, 1.15, 1e-15, "new_mass");
+    assert!(bundle.job.relax_initial_mass);
+}
+
+#[test]
+fn work_set_param_initial_y_updates_helium_isotopes_sum() {
+    let dir = TempDirGuard::new("work_param_y");
+    let mut bundle = empty_work_bundle(&dir);
+    let ctrl = AsteroSearchControls::default();
+    let mut extras = WorkRunStarExtras::default();
+    AsteroCaseHooks::set_param(
+        &mut extras,
+        &mut bundle,
+        &ctrl,
+        "initial_Y",
+        0.28,
+    )
+    .expect("initial_Y");
+    assert_rel(
+        bundle.job.initial_he3 + bundle.job.initial_he4,
+        0.28,
+        1e-15,
+        "he sum",
+    );
+}
+
+#[test]
+fn work_set_param_initial_feh_fixed_y_matches_solar_scaled_z_div_x() {
+    let dir = TempDirGuard::new("work_param_feh_fixed_y");
+    let mut bundle = empty_work_bundle(&dir);
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.y_depends_on_z = false;
+    let mut extras = WorkRunStarExtras::default();
+    AsteroCaseHooks::set_param(
+        &mut extras,
+        &mut bundle,
+        &ctrl,
+        "initial_Y",
+        0.28,
+    )
+    .expect("initial_Y");
+    AsteroCaseHooks::set_param(
+        &mut extras,
+        &mut bundle,
+        &ctrl,
+        "initial_FeH",
+        0.1,
+    )
+    .expect("FeH fixed Y");
+    let z_fixed = 1.0 - bundle.job.initial_h1 - 0.28;
+    assert_rel(
+        z_fixed / bundle.job.initial_h1,
+        ctrl.z_div_x_solar * pow(10.0, 0.1),
+        1e-14,
+        "Z/X fixed Y",
+    );
+}
+
+#[test]
+fn work_set_param_initial_feh_y_depends_on_z_matches_z_div_x() {
+    let dir = TempDirGuard::new("work_param_feh_dep_zx");
+    let mut bundle = empty_work_bundle(&dir);
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.y_depends_on_z = true;
+    let mut extras = WorkRunStarExtras::default();
+    AsteroCaseHooks::set_param(
+        &mut extras,
+        &mut bundle,
+        &ctrl,
+        "initial_FeH",
+        -0.1,
+    )
+    .expect("FeH y_depends_on_z");
+    let x_dep = bundle.job.initial_h1;
+    let y_dep = bundle.job.initial_he3 + bundle.job.initial_he4;
+    let z_dep = 1.0 - x_dep - y_dep;
+    assert_rel(
+        z_dep / x_dep,
+        ctrl.z_div_x_solar * pow(10.0, -0.1),
+        1e-14,
+        "Z/X y_depends_on_z",
+    );
+}
+
+#[test]
+fn work_set_param_initial_feh_y_depends_on_z_matches_enrichment_y() {
+    let dir = TempDirGuard::new("work_param_feh_dep_y");
+    let mut bundle = empty_work_bundle(&dir);
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.y_depends_on_z = true;
+    let mut extras = WorkRunStarExtras::default();
+    AsteroCaseHooks::set_param(
+        &mut extras,
+        &mut bundle,
+        &ctrl,
+        "initial_FeH",
+        -0.1,
+    )
+    .expect("FeH y_depends_on_z");
+    let x_dep = bundle.job.initial_h1;
+    let y_dep = bundle.job.initial_he3 + bundle.job.initial_he4;
+    let z_dep = 1.0 - x_dep - y_dep;
+    assert_rel(
+        y_dep,
+        ctrl.y0 + ctrl.dydz * z_dep,
+        1e-14,
+        "Y = y0 + dydz * Z",
+    );
+}
+
+#[test]
+fn work_set_param_alpha_updates_mixing_length_alpha() {
+    let dir = TempDirGuard::new("work_param_alpha");
+    let mut bundle = empty_work_bundle(&dir);
+    let ctrl = AsteroSearchControls::default();
+    let mut extras = WorkRunStarExtras::default();
+    AsteroCaseHooks::set_param(&mut extras, &mut bundle, &ctrl, "alpha", 2.05)
+        .expect("alpha");
+    assert_rel(bundle.controls.mixing_length_alpha, 2.05, 1e-15, "alpha");
+}
+
+#[test]
+fn work_set_param_positive_f_ov_sets_exponential_overshoot() {
+    let dir = TempDirGuard::new("work_param_fov_pos");
+    let mut bundle = empty_work_bundle(&dir);
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.f0_ov_div_f_ov = 0.5;
+    let mut extras = WorkRunStarExtras::default();
+    AsteroCaseHooks::set_param(&mut extras, &mut bundle, &ctrl, "f_ov", 0.016)
+        .expect("f_ov > 0");
+    assert_eq!(
+        bundle.controls.mix_wind.overshoot_sets[0].scheme,
+        "exponential"
+    );
+    assert_rel(
+        bundle.controls.mix_wind.overshoot_sets[0].f0,
+        0.008,
+        1e-15,
+        "f0",
+    );
+}
+
+#[test]
+fn work_set_param_zero_f_ov_clears_overshoot_scheme() {
+    let dir = TempDirGuard::new("work_param_fov_zero");
+    let mut bundle = empty_work_bundle(&dir);
+    let ctrl = AsteroSearchControls::default();
+    let mut extras = WorkRunStarExtras::default();
+    AsteroCaseHooks::set_param(&mut extras, &mut bundle, &ctrl, "f_ov", 0.016)
+        .expect("f_ov > 0");
+    AsteroCaseHooks::set_param(&mut extras, &mut bundle, &ctrl, "f_ov", 0.0)
+        .expect("f_ov == 0");
+    assert_eq!(bundle.controls.mix_wind.overshoot_sets[0].scheme.len(), 0);
+}
+
+#[test]
+fn work_set_param_unknown_name_returns_error() {
+    let dir = TempDirGuard::new("work_param_unknown");
+    let mut bundle = empty_work_bundle(&dir);
+    let ctrl = AsteroSearchControls::default();
+    let mut extras = WorkRunStarExtras::default();
+    assert!(AsteroCaseHooks::set_param(
+        &mut extras,
+        &mut bundle,
+        &ctrl,
+        "no_such_param",
+        1.0,
+    )
+    .is_err());
+}
+
+#[test]
+fn work_set_constraint_value_m_h_matches_solar_scaled_z_div_x() {
+    let model = hydrated_solar_zams();
+    let ctrl = AsteroSearchControls::default();
+    let mut extras = WorkRunStarExtras::default();
+    let mh = AsteroCaseHooks::set_constraint_value(
+        &mut extras,
+        &model,
+        &ctrl,
+        "M_H",
+    )
+    .expect("M_H");
+    let zx = AsteroCaseHooks::set_constraint_value(
+        &mut extras,
+        &model,
+        &ctrl,
+        "surface_Z_div_X",
+    )
+    .expect("Z/X");
+    assert_rel(
+        mh,
+        log10(zx / ctrl.z_div_x_solar),
+        1e-14,
+        "M_H == log10(Z/X)",
+    );
+}
+
+#[test]
+fn work_set_constraint_value_surface_z_div_x_returns_positive_ratio() {
+    let model = hydrated_solar_zams();
+    let ctrl = AsteroSearchControls::default();
+    let mut extras = WorkRunStarExtras::default();
+    let zx = AsteroCaseHooks::set_constraint_value(
+        &mut extras,
+        &model,
+        &ctrl,
+        "surface_Z_div_X",
+    )
+    .expect("Z/X");
+    assert!(zx.is_finite() && zx > 0.0);
+}
+
+#[test]
+fn work_set_constraint_value_surface_he_returns_unit_interval_fraction() {
+    let model = hydrated_solar_zams();
+    let ctrl = AsteroSearchControls::default();
+    let mut extras = WorkRunStarExtras::default();
+    let he = AsteroCaseHooks::set_constraint_value(
+        &mut extras,
+        &model,
+        &ctrl,
+        "surface_He",
+    )
+    .expect("surface_He");
+    assert!(he > 0.0 && he < 1.0);
+}
+
+#[test]
+fn work_set_constraint_value_log_teff_falls_back_to_history_output() {
+    let model = hydrated_solar_zams();
+    let ctrl = AsteroSearchControls::default();
+    let mut extras = WorkRunStarExtras::default();
+    let teff = AsteroCaseHooks::set_constraint_value(
+        &mut extras,
+        &model,
+        &ctrl,
+        "log_Teff",
+    )
+    .expect("fallback log_Teff");
+    assert!(teff > 3.0);
+}
+
+#[test]
+fn work_set_constraint_value_rcz_without_convective_zone_returns_error() {
+    let mut rcz_model = hydrated_solar_zams();
+    let ctrl = AsteroSearchControls::default();
+    rcz_model.mixing_type.fill(MixingType::NoMixing);
+    assert!(
+        run_star_extras::set_constraint_value(&rcz_model, &ctrl, "Rcz")
+            .is_err()
+    );
+}
+
+#[test]
+fn work_set_constraint_value_rcz_with_convective_boundary_matches_zone_radius()
+{
+    let mut rcz_model = hydrated_solar_zams();
+    let ctrl = AsteroSearchControls::default();
+    rcz_model.mixing_type.fill(MixingType::NoMixing);
+    let idx = (0..(rcz_model.nz - 1))
+        .find(|&i| {
+            rcz_model.r[i + 1] > 0.25 * RSUN && rcz_model.r[i] < 0.9 * RSUN
+        })
+        .expect("zams zone in Rcz window");
+    rcz_model.mixing_type[idx] = MixingType::ConvectiveMixing;
+    let rcz = run_star_extras::set_constraint_value(&rcz_model, &ctrl, "Rcz")
+        .expect("Rcz hit");
+    assert_rel(rcz, rcz_model.r[idx] / RSUN, 1e-15, "Rcz");
+}
+
+// ---------------------------------------------------------------------------
+// eval::scaling
+// ---------------------------------------------------------------------------
+
+#[test]
+fn eval_acoustic_profile_empty_grid_returns_zero_tau_phot() {
+    assert_eq!(eval_acoustic_profile(&[], &[], 0.0, RSUN).2, 0.0);
+}
+
+#[test]
+fn eval_acoustic_profile_uniform_cs_matches_analytic_tau() {
+    let r = [4.0_f64, 2.0, 1.0];
+    let cs = [2.0_f64, 2.0, 2.0];
+    let (tau_r, tau_d, tau_phot) = eval_acoustic_profile(&r, &cs, 0.0, 2.5);
+    assert_rel(tau_r[0], 2.0, 1e-15, "tau_r[0]");
+    assert_rel(tau_d[0], 0.0, 1e-15, "tau_d[0]");
+    assert_rel(tau_d[2], 1.5, 1e-15, "tau_d[2]");
+    assert_rel(tau_phot, 1.25, 1e-15, "tau_phot inside grid");
+}
+
+#[test]
+fn eval_acoustic_profile_photosphere_below_grid_extrapolates_tau() {
+    let r = [4.0_f64, 2.0, 1.0];
+    let cs = [2.0_f64, 2.0, 2.0];
+    let (_, _, tau_below) = eval_acoustic_profile(&r, &cs, 0.0, 0.5);
+    assert_rel(tau_below, 0.25, 1e-15, "tau_phot below r[last]");
+}
+
+#[test]
+fn eval_delta_nu_radius_scaling_twice_solar_radius_matches_r_minus_three_halves(
+) {
+    let dnu_r = eval_delta_nu_radius_scaling(MSUN, 2.0 * RSUN);
+    assert_rel(dnu_r, DELTA_NU_SUN * pow(2.0, -1.5), 1e-15, "dnu radius");
+}
+
+#[test]
+fn eval_delta_pg_traditional_single_zone_returns_zero() {
+    assert_eq!(eval_delta_pg_traditional(&[1.0], &[1.0], &[1.0]), 0.0);
+}
+
+#[test]
+fn eval_delta_pg_traditional_nonpositive_n2_returns_zero() {
+    assert_eq!(
+        eval_delta_pg_traditional(&[2.0, 1.0], &[2.0, 1.0], &[-1.0, -2.0]),
+        0.0
+    );
+}
+
+#[test]
+fn eval_delta_pg_bildsten2012_single_zone_returns_zero() {
+    assert_eq!(
+        eval_delta_pg_bildsten2012(&[1.0], &[1.0], &[1.0], &[1.0], 100.0),
+        0.0
+    );
+}
+
+#[test]
+fn eval_delta_pg_bildsten2012_nonpositive_n2_returns_zero() {
+    assert_eq!(
+        eval_delta_pg_bildsten2012(
+            &[1.0e10, 0.5e10],
+            &[1.0e10, 0.5e10],
+            &[-1.0, -1.0],
+            &[1.0e6, 1.0e6],
+            100.0,
+        ),
+        0.0
+    );
+}
+
+#[test]
+fn eval_delta_pg_bildsten2012_wkb_tunneling_cutoff_returns_positive_spacing() {
+    let r_w = [1.0e10, 0.8e10, 0.5e10, 0.2e10];
+    let r_mid_w = [1.0e10, 0.8e10, 0.5e10, 0.2e10];
+    let n2_w = [0.0, 1.0e-5, 1.0e-12, 1.0e-12];
+    let cs_w = [1.0e6; 4];
+    let dp_b = eval_delta_pg_bildsten2012(&r_w, &r_mid_w, &n2_w, &cs_w, 1.0);
+    assert!(dp_b > 0.0);
+}
+
+#[test]
+fn eval_glitch_acoustic_depths_single_zone_returns_zeros() {
+    assert_eq!(
+        eval_glitch_acoustic_depths(
+            &[1.0],
+            &[1.0],
+            &[1.0],
+            &[0.5],
+            &[1.6],
+            &[1.0e4],
+            0.0,
+        ),
+        (0.0, 0.0, 0.0)
+    );
+}
+
+#[test]
+fn eval_glitch_acoustic_depths_analytic_profile_matches_exact_depths() {
+    let r_g = [RSUN, 0.9 * RSUN, 0.7 * RSUN, 0.5 * RSUN];
+    let cs_g = [1.0e7; 4];
+    let rad_grad = [2.0, 2.0, 0.5, 0.5];
+    let ad_grad = [1.0; 4];
+    let gamma1 = [1.66, 1.41, 1.66, 1.66];
+    let t_g = [1.0e4, 4.5e4, 2.0e5, 1.0e6];
+    let (r_bcz, tau_bcz, tau_heii) = eval_glitch_acoustic_depths(
+        &r_g, &cs_g, &rad_grad, &ad_grad, &gamma1, &t_g, 0.0,
+    );
+    assert_rel(r_bcz, 0.9, 1e-15, "r_bcz");
+    assert_rel(tau_bcz, 0.1 * RSUN / 1.0e7, 1e-15, "tau_bcz");
+    assert_rel(tau_heii, 0.1 * RSUN / 1.0e7, 1e-15, "tau_heii");
+}
+
+#[test]
+fn eval_radial_delta_nu_ols_single_mode_returns_zero() {
+    assert_eq!(eval_radial_delta_nu_ols(&[1.0], &[100.0]), 0.0);
+}
+
+#[test]
+fn eval_radial_delta_nu_ols_duplicate_orders_returns_zero() {
+    assert_eq!(eval_radial_delta_nu_ols(&[5.0, 5.0], &[100.0, 200.0]), 0.0);
+}
+
+#[test]
+fn eval_radial_delta_nu_ols_linear_modes_recovers_exact_slope() {
+    let orders = [10.0, 11.0, 12.0, 13.0, 14.0];
+    let freqs: Vec<f64> = orders.iter().map(|&n| 300.0 + 134.5 * n).collect();
+    assert_rel(
+        eval_radial_delta_nu_ols(&orders, &freqs),
+        134.5,
+        1e-14,
+        "ols dnu",
+    );
+}
+
+// ---------------------------------------------------------------------------
+// eval::ratios_chi2
+// ---------------------------------------------------------------------------
+
+#[test]
+fn match_modes_by_degree_unsorted_candidates_matches_monotonically() {
+    let obs = [1000.0, 1135.0, 1270.0];
+    let cand_f = [1271.2, 998.9, 1134.8, 1405.0];
+    let cand_i = [0.4, 0.1, 0.2, 0.5];
+    let cand_n = [12, 9, 10, 13];
+    let (mf, mi, mn) = match_modes_by_degree(&obs, &cand_f, &cand_i, &cand_n);
+    assert_eq!(mn, vec![9, 10, 12]);
+    assert_rel(mf[0], 998.9, 1e-15, "mf[0]");
+    assert_rel(mi[2], 0.4, 1e-15, "mi[2]");
+}
+
+#[test]
+fn match_modes_by_degree_fewer_candidates_truncates_matches() {
+    let (ef, _, _) =
+        match_modes_by_degree(&[1000.0, 1100.0], &[999.0], &[0.1], &[9]);
+    assert_eq!(ef.len(), 1);
+}
+
+#[test]
+fn eval_frequency_ratios_with_trimming_obs_sequence_sets_trimmed_length() {
+    let l0_f = [1500.0, 1635.0, 1770.0, 1905.0, 2040.0, 2175.0];
+    let l0_s = [0.5; 6];
+    let l1_f = [1562.0, 1697.0, 1832.0, 1967.0, 2102.0];
+    let l1_s = [0.5; 5];
+    let r010 = eval_frequency_ratios_with_trimming(
+        &l0_f, &l0_s, &l1_f, &l1_s, 135.0, true, 0, 0, 0,
+    )
+    .expect("obs ratios");
+    assert_eq!(r010.n, 3);
+}
+
+#[test]
+fn eval_frequency_ratios_r02_with_dnu_masked_l2_sigma_returns_aligned_vectors()
+{
+    let l0_f = [1500.0, 1635.0, 1770.0, 1905.0, 2040.0, 2175.0];
+    let l0_s = [0.5; 6];
+    let l1_f = [1562.0, 1697.0, 1832.0, 1967.0, 2102.0];
+    let l1_s = [0.5; 5];
+    let l2_f = [1626.0, 1761.0, 1896.0, 2031.0];
+    let l2_s = [0.5, -1.0, 0.5, 0.5];
+    let r010 = eval_frequency_ratios_with_trimming(
+        &l0_f, &l0_s, &l1_f, &l1_s, 135.0, true, 0, 0, 0,
+    )
+    .expect("obs ratios");
+    let (r02_vals, r02_sig, r02_freq) = eval_frequency_ratios_r02_with_dnu(
+        &l0_f,
+        &l0_s,
+        &l1_f,
+        &l1_s,
+        &l2_f,
+        &l2_s,
+        r010.l0_first,
+        r010.l1_first,
+        135.0,
+    );
+    assert_eq!(r02_vals.len(), r02_sig.len());
+    assert_eq!(r02_vals.len(), r02_freq.len());
+    assert_ne!(r02_vals.len(), 0);
+}
+
+#[test]
+fn eval_astero_chi2_unnormalized_freqs_sums_squared_residuals() {
+    let w = unnormalized_chi2_weights();
+    let (_, _, _, freq, _, _) = eval_astero_chi2(
+        &w,
+        &[100.0, 200.0],
+        &[1.0, 1.0],
+        &[102.0, 203.0],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        135.0,
+        -1.0,
+        135.0,
+        3090.0,
+        -1.0,
+        3090.0,
+        &[],
+        &[],
+        &[],
+    );
+    assert_rel(freq, 4.0 + 9.0, 1e-14, "freq chi2");
+}
+
+#[test]
+fn eval_astero_chi2_unnormalized_r010_masked_odd_series_sums_valid_terms() {
+    let w = unnormalized_chi2_weights();
+    let (_, _, _, _, r010_c, _) = eval_astero_chi2(
+        &w,
+        &[],
+        &[],
+        &[],
+        &[0.1, 0.2, 0.3],
+        &[0.1, -1.0, 0.1],
+        &[0.3, 0.2, 0.5],
+        &[],
+        &[],
+        &[],
+        135.0,
+        -1.0,
+        135.0,
+        3090.0,
+        -1.0,
+        3090.0,
+        &[],
+        &[],
+        &[],
+    );
+    assert_rel(r010_c, 4.0 + 4.0, 1e-14, "r010 odd+masked chi2");
+}
+
+#[test]
+fn eval_astero_chi2_unnormalized_r02_computes_squared_residual() {
+    let w = unnormalized_chi2_weights();
+    let (_, _, _, _, _, r02_c) = eval_astero_chi2(
+        &w,
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[0.1],
+        &[0.1],
+        &[0.2],
+        135.0,
+        -1.0,
+        135.0,
+        3090.0,
+        -1.0,
+        3090.0,
+        &[],
+        &[],
+        &[],
+    );
+    assert_rel(r02_c, 1.0, 1e-14, "r02 chi2");
+}
+
+#[test]
+fn eval_astero_chi2_unnormalized_spectro_computes_squared_residual() {
+    let w = unnormalized_chi2_weights();
+    let (_, _, spec, _, _, _) = eval_astero_chi2(
+        &w,
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        135.0,
+        -1.0,
+        135.0,
+        3090.0,
+        -1.0,
+        3090.0,
+        &[5772.0],
+        &[50.0],
+        &[5872.0],
+    );
+    assert_rel(spec, 4.0, 1e-14, "spec chi2");
+}
+
+#[test]
+fn eval_astero_chi2_weighted_seismo_inputs_return_positive_totals() {
+    let w = unnormalized_chi2_weights();
+    let (tot, seis, _, _, _, _) = eval_astero_chi2(
+        &w,
+        &[100.0, 200.0],
+        &[1.0, 1.0],
+        &[102.0, 203.0],
+        &[0.1, 0.2, 0.3],
+        &[0.1, -1.0, 0.1],
+        &[0.3, 0.2, 0.5],
+        &[0.1],
+        &[0.1],
+        &[0.2],
+        135.0,
+        1.0,
+        136.0,
+        3090.0,
+        10.0,
+        3100.0,
+        &[5772.0],
+        &[50.0],
+        &[5872.0],
+    );
+    assert!(tot > 0.0 && seis > 0.0);
+}
+
+#[test]
+fn eval_astero_chi2_negative_freq_sigma_yields_zero_freq_chi2() {
+    let (_, _, _, freq0, _, _) = eval_astero_chi2(
+        &AsteroChi2Weights::default(),
+        &[100.0],
+        &[-1.0],
+        &[105.0],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        135.0,
+        -1.0,
+        140.0,
+        3090.0,
+        -1.0,
+        3200.0,
+        &[],
+        &[],
+        &[],
+    );
+    assert_eq!(freq0, 0.0);
+}
+
+#[test]
+fn eval_astero_chi2_empty_r010_yields_zero_r010_chi2() {
+    let (_, _, _, _, r010_0, _) = eval_astero_chi2(
+        &AsteroChi2Weights::default(),
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        135.0,
+        -1.0,
+        140.0,
+        3090.0,
+        -1.0,
+        3200.0,
+        &[],
+        &[],
+        &[],
+    );
+    assert_eq!(r010_0, 0.0);
+}
+
+#[test]
+fn eval_astero_chi2_empty_r02_yields_zero_r02_chi2() {
+    let (_, _, _, _, _, r02_0) = eval_astero_chi2(
+        &AsteroChi2Weights::default(),
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        135.0,
+        -1.0,
+        140.0,
+        3090.0,
+        -1.0,
+        3200.0,
+        &[],
+        &[],
+        &[],
+    );
+    assert_eq!(r02_0, 0.0);
+}
+
+#[test]
+fn eval_astero_chi2_empty_spectro_yields_zero_spectro_chi2() {
+    let (_, _, spec0, _, _, _) = eval_astero_chi2(
+        &AsteroChi2Weights::default(),
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        135.0,
+        -1.0,
+        140.0,
+        3090.0,
+        -1.0,
+        3200.0,
+        &[],
+        &[],
+        &[],
+    );
+    assert_eq!(spec0, 0.0);
+}
+
+#[test]
+fn eval_astero_chi2_negative_dnu_numax_sigmas_yields_zero_total_chi2() {
+    let (tot0, seis0, _, _, _, _) = eval_astero_chi2(
+        &AsteroChi2Weights::default(),
+        &[100.0],
+        &[-1.0],
+        &[105.0],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        135.0,
+        -1.0,
+        140.0,
+        3090.0,
+        -1.0,
+        3200.0,
+        &[],
+        &[],
+        &[],
+    );
+    assert_eq!((tot0, seis0), (0.0, 0.0));
+}
+
+// ---------------------------------------------------------------------------
+// eval::surface_corr
+// ---------------------------------------------------------------------------
+
+#[test]
+fn init_obs_data_zero_radial_modes_returns_zero_avg_nu_obs() {
+    let ctrl = AsteroSearchControls::default();
+    let empty_init = init_obs_data(&ctrl).expect("nl0=0 ok");
+    assert_eq!(empty_init.avg_nu_obs, 0.0);
+}
+
+#[test]
+fn init_obs_data_short_freq_target_returns_error() {
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.nl[0] = 3;
+    assert!(init_obs_data(&ctrl).is_err());
+}
+
+#[test]
+fn init_obs_data_nonpositive_delta_nu_without_orders_returns_error() {
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.nl[0] = 3;
+    ctrl.freq_target[0] = vec![1500.0, 1635.0, 1770.0];
+    ctrl.freq_sigma[0] = vec![0.5, 0.5, 0.5];
+    assert!(init_obs_data(&ctrl).is_err());
+}
+
+#[test]
+fn init_obs_data_kjeldsen_given_orders_infers_wls_delta_nu() {
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.nl[0] = 3;
+    ctrl.freq_target[0] = vec![1500.0, 1635.0, 1770.0];
+    ctrl.freq_sigma[0] = vec![0.5, 0.5, 0.5];
+    ctrl.l0_n_obs = vec![10.0, 11.0, 12.0];
+    let wls = init_obs_data(&ctrl).expect("WLS delta_nu inferred");
+    assert_rel(wls.delta_nu, 135.0, 1e-12, "WLS delta_nu");
+    assert!(wls.delta_nu_sigma > 0.0);
+}
+
+#[test]
+fn init_obs_data_kjeldsen_given_orders_computes_avg_nu_obs() {
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.nl[0] = 3;
+    ctrl.freq_target[0] = vec![1500.0, 1635.0, 1770.0];
+    ctrl.freq_sigma[0] = vec![0.5, 0.5, 0.5];
+    ctrl.l0_n_obs = vec![10.0, 11.0, 12.0];
+    let wls = init_obs_data(&ctrl).expect("WLS delta_nu inferred");
+    assert_rel(wls.avg_nu_obs, 1635.0, 1e-12, "avg_nu_obs");
+}
+
+#[test]
+fn init_obs_data_positive_r010_fraction_populates_ratios_r010() {
+    let ctrl = controls_with_synthetic_modes_for_surface_corr();
+    let non_kjeldsen = init_obs_data(&ctrl).expect("non-kjeldsen with ratios");
+    assert!(non_kjeldsen.ratios_r010.is_some());
+}
+
+#[test]
+fn init_obs_data_positive_r02_fraction_populates_ratios_r02() {
+    let ctrl = controls_with_synthetic_modes_for_surface_corr();
+    let non_kjeldsen = init_obs_data(&ctrl).expect("non-kjeldsen with ratios");
+    assert!(non_kjeldsen.ratios_r02.is_some());
+}
+
+#[test]
+fn init_obs_data_non_kjeldsen_scheme_leaves_avg_nu_obs_zero() {
+    let ctrl = controls_with_synthetic_modes_for_surface_corr();
+    let non_kjeldsen = init_obs_data(&ctrl).expect("non-kjeldsen with ratios");
+    assert_eq!(non_kjeldsen.avg_nu_obs, 0.0);
+}
+
+#[test]
+fn get_kjeldsen_nonradial_freq_corr_negative_obs_skips_mode() {
+    let mut corr_out = vec![0.0_f64; 2];
+    get_kjeldsen_nonradial_freq_corr(
+        -0.5,
+        4.9,
+        3090.0,
+        1.0,
+        true,
+        &[-1.0, 1700.0],
+        &[1560.0, 1700.0],
+        &mut corr_out,
+        &[2.0e-6, 2.0e-6],
+        &[1500.0, 1770.0],
+        &[1.0e-6, 1.0e-6],
+    );
+    assert_eq!(corr_out[0], 0.0);
+}
+
+#[test]
+fn get_kjeldsen_nonradial_freq_corr_positive_obs_shifts_frequency() {
+    let mut corr_out = vec![0.0_f64; 2];
+    get_kjeldsen_nonradial_freq_corr(
+        -0.5,
+        4.9,
+        3090.0,
+        1.0,
+        true,
+        &[-1.0, 1700.0],
+        &[1560.0, 1700.0],
+        &mut corr_out,
+        &[2.0e-6, 2.0e-6],
+        &[1500.0, 1770.0],
+        &[1.0e-6, 1.0e-6],
+    );
+    assert!(corr_out[1] < 1700.0);
+}
+
+#[test]
+fn get_kjeldsen_radial_freq_corr_negative_obs_skips_mode() {
+    let mut rad_out = vec![0.0_f64; 2];
+    get_kjeldsen_radial_freq_corr(
+        -0.5,
+        4.9,
+        3090.0,
+        1.0,
+        true,
+        &[-1.0, 1635.0],
+        &[1500.0, 1635.0],
+        &mut rad_out,
+    );
+    assert_eq!(rad_out[0], 0.0);
+}
+
+#[test]
+fn get_kjeldsen_radial_freq_corr_positive_obs_shifts_frequency() {
+    let mut rad_out = vec![0.0_f64; 2];
+    get_kjeldsen_radial_freq_corr(
+        -0.5,
+        4.9,
+        3090.0,
+        1.0,
+        true,
+        &[-1.0, 1635.0],
+        &[1500.0, 1635.0],
+        &mut rad_out,
+    );
+    assert!(rad_out[1] < 1635.0);
+}
+
+#[test]
+fn eval_surf_coefs_cubic_scheme_returns_zero_second_coef() {
+    assert_eq!(eval_surf_coefs("cubic", 1.0, 2.0, 0.0, 0.0).1, 0.0);
+}
+
+#[test]
+fn eval_surf_coefs_combined_zero_numax_uses_fallback_ratio() {
+    assert_rel(
+        eval_surf_coefs("combined", 1.0, 5000.0, 0.0, 0.0).1,
+        1.0,
+        1e-14,
+        "combined fallback ratio=5000",
+    );
+}
+
+#[test]
+fn eval_surf_coefs_unknown_scheme_returns_zero_pair() {
+    assert_eq!(
+        eval_surf_coefs("other", 1.0, 2.0, 3000.0, 3090.0),
+        (0.0, 0.0)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// search::powell_grid and search::run_support_unwired
+// ---------------------------------------------------------------------------
+
+#[test]
+fn scan_cartesian_grid_empty_bounds_returns_empty_result() {
+    let (bx, bf, pts, vals) = scan_cartesian_grid(&[], &[], &[], |_| 1.0);
+    assert_eq!(bx.len(), 0);
+    assert_eq!(pts.len(), 0);
+    assert_eq!(vals.len(), 0);
+    assert_eq!(bf, 0.0);
+}
+
+#[test]
+fn scan_cartesian_grid_fixed_second_axis_locates_minimum() {
+    let (best_x, best_f, all_pts, all_vals) =
+        scan_cartesian_grid(&[-2.0, 3.0], &[2.0, 3.0], &[1.0, 0.0], |x| {
+            pow2(x[0] - 1.0) + pow2(x[1] - 3.0)
+        });
+    assert_eq!(all_pts.len(), 5);
+    assert_eq!(all_vals.len(), 5);
+    assert_rel(best_x[0], 1.0, 1e-14, "grid x0");
+    assert_rel(best_x[1], 3.0, 1e-14, "grid x1");
+    assert_rel(best_f, 0.0, 1e-14, "grid f_min");
+}
+
+#[test]
+fn scan_cartesian_grid_inverted_bounds_evaluates_lower_point() {
+    let (fx, _, fpts, _) =
+        scan_cartesian_grid(&[5.0], &[1.0], &[1.0], |x| x[0]);
+    assert_eq!(fpts.len(), 1);
+    assert_eq!(fx, vec![5.0]);
+}
+
+#[test]
+fn try_newuoa_minimize_zero_max_evals_returns_error() {
+    assert!(
+        try_newuoa_minimize(&[1.0], &[0.0], &[2.0], 0, 0.5, 1e-4, |x| Ok(
+            x[0] * x[0]
+        ))
+        .is_err()
+    );
+}
+
+#[test]
+fn try_newuoa_minimize_short_workspace_completes_without_invalid_input() {
+    let res = try_newuoa_minimize(
+        &[1.0, 1.0],
+        &[0.0, 0.0],
+        &[2.0, 2.0],
+        20,
+        0.4,
+        1e-4,
+        |x| Ok(pow2(x[0] - 0.5) + pow2(x[1] - 1.5)),
+    );
+    assert!(matches!(res, Ok(_) | Err(StarError::ConvergenceFailure(_))));
+}
+
+#[test]
+fn try_bobyqa_minimize_2d_quadratic_converges_to_minimum() {
+    let (bobyqa_x, bobyqa_f, _) = try_bobyqa_minimize(
+        &[0.5, 0.5],
+        &[0.0, 0.0],
+        &[1.0, 1.0],
+        80,
+        0.4,
+        1.0e-5,
+        |x| Ok(pow2(x[0] - 0.25) + pow2(x[1] - 0.75)),
+    )
+    .expect("bobyqa quadratic");
+    assert_rel(bobyqa_f, 0.0, 1e-8, "bobyqa min");
+    assert_rel(bobyqa_x[0], 0.25, 1e-4, "bobyqa x0");
+}
+
+#[test]
+fn try_bobyqa_minimize_objective_error_propagates_err() {
+    assert!(try_bobyqa_minimize(
+        &[0.5, 0.5],
+        &[0.0, 0.0],
+        &[1.0, 1.0],
+        10,
+        0.4,
+        1.0e-5,
+        |_| Err(StarError::InvalidInput(String::from("abort"))),
+    )
+    .is_err());
+}
+
+#[test]
+fn simplex_param_default_scale_returns_raw_coordinate() {
+    assert_eq!(simplex_param(2.5, 1.0, 0.5, 4.0), 2.5);
+}
+
+#[test]
+fn simplex_inverse_default_scale_returns_raw_coordinate() {
+    assert_eq!(simplex_inverse(2.5, 1.0, 0.5, 4.0), 2.5);
+}
+
+#[test]
+fn simplex_param_scaled_negative_offset_scales_toward_lower_bound() {
+    let phys_neg = simplex_param_scaled(-0.5, 1.0, 0.4, 2.0, true);
+    assert_rel(phys_neg, 0.7, 1e-15, "simplex_param_scaled negative");
+}
+
+#[test]
+fn simplex_inverse_scaled_below_center_recovers_negative_coordinate() {
+    let phys_neg = simplex_param_scaled(-0.5, 1.0, 0.4, 2.0, true);
+    assert_rel(
+        simplex_inverse_scaled(phys_neg, 1.0, 0.4, 2.0, true),
+        -0.5,
+        1e-14,
+        "simplex_inverse_scaled negative",
+    );
+}
+
+// ---------------------------------------------------------------------------
+// search::sample_io, search::best_report, and search::extras_support_unwired
+// ---------------------------------------------------------------------------
+
+#[test]
+fn sample_io_round_trip_sorts_samples_by_ascending_chi2() {
+    let dir = TempDirGuard::new("sample_io_rt");
+    let ctrl = parsed_search_controls_for_io_tests(&dir);
+    let s1 = synthetic_ratio_sample(&ctrl, 1, 2.5, 0.2);
+    let s2 = synthetic_ratio_sample(&ctrl, 2, 1.1, 0.1);
+    let table_path = dir.path.join("out/simplex_samples.data");
+    save_sample_results_to_file(&table_path, &ctrl, &[s1, s2.clone()], 4)
+        .expect("save sample table");
+    let read_back =
+        read_samples_from_file(&table_path, &ctrl).expect("read sample table");
+    assert_eq!(read_back.len(), 2);
+    assert_eq!(read_back[0].sample_number, 2);
+    assert_rel(read_back[0].chi2, 1.1, 1e-12, "sorted best chi2");
+    assert_eq!(read_back[0].model_orders[0], s2.model_orders[0]);
+}
+
+#[test]
+fn show_all_sample_results_fixed_format_stdout_contains_search_type() {
+    let dir = TempDirGuard::new("sample_io_fixed");
+    let mut ctrl = parsed_search_controls_for_io_tests(&dir);
+    let s2 = synthetic_ratio_sample(&ctrl, 2, 1.1, 0.1);
+    ctrl.astero_results_dbl_format = String::from("(f26.12)");
+    let fixed_txt =
+        show_all_sample_results(&ctrl, std::slice::from_ref(&s2), None, true)
+            .expect("stdout_only f-format");
+    assert!(fixed_txt.contains("search_type"));
+}
+
+#[test]
+fn show_all_sample_results_general_format_contains_r02_obs_header() {
+    let dir = TempDirGuard::new("sample_io_general");
+    let mut ctrl = parsed_search_controls_for_io_tests(&dir);
+    let s2 = synthetic_ratio_sample(&ctrl, 2, 1.1, 0.1);
+    ctrl.astero_results_dbl_format = String::from("(g26.12)");
+    let gen_txt =
+        show_all_sample_results(&ctrl, std::slice::from_ref(&s2), None, false)
+            .expect("g-format");
+    assert!(gen_txt.contains("r02_obs_1"));
+}
+
+#[test]
+fn read_samples_from_file_missing_path_returns_error() {
+    let dir = TempDirGuard::new("sample_io_missing");
+    let ctrl = parsed_search_controls_for_io_tests(&dir);
+    assert!(read_samples_from_file(&dir.path.join("nope.data"), &ctrl).is_err());
+}
+
+#[test]
+fn read_samples_from_file_truncated_header_returns_error() {
+    let dir = TempDirGuard::new("sample_io_short");
+    let ctrl = parsed_search_controls_for_io_tests(&dir);
+    dir.write("short.data", "only\ntwo\nlines\n");
+    assert!(
+        read_samples_from_file(&dir.path.join("short.data"), &ctrl).is_err()
+    );
+}
+
+#[test]
+fn read_samples_from_file_nonnumeric_count_returns_error() {
+    let dir = TempDirGuard::new("sample_io_bad_cnt");
+    let ctrl = parsed_search_controls_for_io_tests(&dir);
+    dir.write("bad_count.data", "1\nc\nabc\n\n5\nhdr\n");
+    assert!(
+        read_samples_from_file(&dir.path.join("bad_count.data"), &ctrl)
+            .is_err()
+    );
+}
+
+#[test]
+fn show_best_el_info_populated_modes_formats_chi2term_table() {
+    let dir = TempDirGuard::new("best_el_info");
+    let ctrl = parsed_search_controls_for_io_tests(&dir);
+    let s2 = synthetic_ratio_sample(&ctrl, 2, 1.1, 0.1);
+    let mut rep_buf = String::new();
+    show_best_el_info(&mut rep_buf, &ctrl, &s2);
+    assert!(rep_buf.contains("chi2term"));
+    assert!(rep_buf.contains("l0_freq"));
+}
+
+#[test]
+fn show_best_r010_ratios_info_populated_ratios_formats_chi2term_table() {
+    let dir = TempDirGuard::new("best_r010_info");
+    let ctrl = parsed_search_controls_for_io_tests(&dir);
+    let s1 = synthetic_ratio_sample(&ctrl, 1, 2.5, 0.2);
+    let s2 = synthetic_ratio_sample(&ctrl, 2, 1.1, 0.1);
+    let mut rep_buf = String::new();
+    show_best_r010_ratios_info(&mut rep_buf, &ctrl, &s2, &s1);
+    assert!(rep_buf.contains("chi2term"));
+    assert!(rep_buf.contains("r01_obs"));
+}
+
+#[test]
+fn show_best_r02_ratios_info_populated_ratios_formats_chi2term_table() {
+    let dir = TempDirGuard::new("best_r02_info");
+    let ctrl = parsed_search_controls_for_io_tests(&dir);
+    let s1 = synthetic_ratio_sample(&ctrl, 1, 2.5, 0.2);
+    let s2 = synthetic_ratio_sample(&ctrl, 2, 1.1, 0.1);
+    let mut rep_buf = String::new();
+    show_best_r02_ratios_info(&mut rep_buf, &ctrl, &s2, &s1)
+        .expect("show_best_r02");
+    assert!(rep_buf.contains("chi2term"));
+    assert!(rep_buf.contains("r02_obs"));
+}
+
+#[test]
+fn show_best_r02_ratios_info_short_sigmas_returns_error() {
+    let dir = TempDirGuard::new("best_r02_short");
+    let ctrl = parsed_search_controls_for_io_tests(&dir);
+    let mut short_r02 = empty_sample(3, 5.0);
+    short_r02.obs_r02_sigmas = vec![0.1; 1];
+    let mut rep_buf = String::new();
+    assert!(show_best_r02_ratios_info(
+        &mut rep_buf,
+        &ctrl,
+        &short_r02,
+        &short_r02,
+    )
+    .is_err());
+}
+
+#[test]
+fn format_show_best_report_mixed_fraction_includes_chi2_combined() {
+    let dir = TempDirGuard::new("best_rep_mixed");
+    let ctrl = parsed_search_controls_for_io_tests(&dir);
+    let s2 = synthetic_ratio_sample(&ctrl, 2, 1.1, 0.1);
+    let full_rep =
+        format_show_best_report(&ctrl, &s2).expect("format_show_best_report");
+    assert!(full_rep.contains("chi^2 combined"));
+}
+
+#[test]
+fn format_show_best_report_with_ratios_unit_seismo_includes_chi2_seismo() {
+    let dir = TempDirGuard::new("best_rep_seismo");
+    let mut ctrl = parsed_search_controls_for_io_tests(&dir);
+    let s1 = synthetic_ratio_sample(&ctrl, 1, 2.5, 0.2);
+    let s2 = synthetic_ratio_sample(&ctrl, 2, 1.1, 0.1);
+    ctrl.weights.chi2_seismo_fraction = 1.0;
+    assert!(format_show_best_report_with_ratios(&ctrl, &s2, &s1)
+        .expect("seismo=1")
+        .contains("chi^2 seismo"));
+}
+
+#[test]
+fn format_show_best_report_zero_seismo_includes_chi2_spectro() {
+    let dir = TempDirGuard::new("best_rep_spectro");
+    let mut ctrl = parsed_search_controls_for_io_tests(&dir);
+    let s2 = synthetic_ratio_sample(&ctrl, 2, 1.1, 0.1);
+    ctrl.weights.chi2_seismo_fraction = 0.0;
+    assert!(format_show_best_report(&ctrl, &s2)
+        .expect("seismo=0")
+        .contains("chi^2 spectro"));
+}
+
+#[test]
+fn write_best_sample_file_creates_numbered_sample_file() {
+    let dir = TempDirGuard::new("best_sample_file");
+    let ctrl = parsed_search_controls_for_io_tests(&dir);
+    let s1 = synthetic_ratio_sample(&ctrl, 1, 2.5, 0.2);
+    let s2 = synthetic_ratio_sample(&ctrl, 2, 1.1, 0.1);
+    write_best_sample_file(&dir.path.join("results"), &ctrl, &s2, Some(&s1))
+        .expect("write best sample file");
+    assert!(dir.path.join("results/sample_0002.data").is_file());
+}
+
+#[test]
+fn set_current_from_best_valid_sample_restores_best_fields() {
+    let dir = TempDirGuard::new("set_current_ok");
+    let ctrl = parsed_search_controls_for_io_tests(&dir);
+    let s2 = synthetic_ratio_sample(&ctrl, 2, 1.1, 0.1);
+    let mut cur = empty_sample(9, 99.0);
+    set_current_from_best(&mut cur, &s2, &ctrl.nl, s2.ratios_n)
+        .expect("set_current_from_best");
+    assert_rel(cur.chi2, s2.chi2, 1e-15, "restored chi2");
+    assert_eq!(cur.model_freqs[0], s2.model_freqs[0]);
+}
+
+#[test]
+fn set_current_from_best_missing_ratios_returns_error() {
+    let dir = TempDirGuard::new("set_current_err");
+    let ctrl = parsed_search_controls_for_io_tests(&dir);
+    let mut cur = empty_sample(9, 99.0);
+    let broken = empty_sample(4, 1.0);
+    assert!(set_current_from_best(&mut cur, &broken, &ctrl.nl, 1).is_err());
+}
+
+#[test]
+fn zero_best_info_resets_populated_sample_state() {
+    let dir = TempDirGuard::new("zero_best");
+    let ctrl = parsed_search_controls_for_io_tests(&dir);
+    let s2 = synthetic_ratio_sample(&ctrl, 2, 1.1, 0.1);
+    let mut cur = empty_sample(9, 99.0);
+    set_current_from_best(&mut cur, &s2, &ctrl.nl, s2.ratios_n)
+        .expect("set_current_from_best");
+    zero_best_info(&mut cur);
+    assert_eq!(cur.chi2, 0.0);
+    assert_eq!(cur.model_freqs[0].len(), 0);
+    assert_eq!(cur.model_r02.len(), 0);
+}
+
+#[test]
+fn astero_extras_startup_default_extras_succeeds() {
+    let mut work_extras = WorkRunStarExtras::default();
+    let mut model = hydrated_solar_zams();
+    astero_extras_startup(&mut work_extras, &mut model, false)
+        .expect("astero_extras_startup");
+}
+
+#[test]
+fn astero_how_many_extra_profile_columns_default_extras_returns_zero() {
+    let work_extras = WorkRunStarExtras::default();
+    let model = hydrated_solar_zams();
+    assert_eq!(
+        astero_how_many_extra_profile_columns(&work_extras, &model)
+            .expect("extra prof count"),
+        0
+    );
+}
+
+#[test]
+fn astero_data_for_extra_profile_columns_default_extras_returns_empty() {
+    let work_extras = WorkRunStarExtras::default();
+    let model = hydrated_solar_zams();
+    assert_eq!(
+        astero_data_for_extra_profile_columns(&work_extras, &model)
+            .expect("extra prof data")
+            .len(),
+        0
+    );
+}
+
+// ---------------------------------------------------------------------------
+// eval::sample
+// ---------------------------------------------------------------------------
+
+#[test]
+fn eval_model_astero_sample_invalid_seismo_fraction_returns_error() {
+    let dir = TempDirGuard::new("eval_sample_bad_frac");
+    let mut ctrl = parsed_search_controls_for_io_tests(&dir);
+    let model = hydrated_solar_zams();
+    ctrl.weights.chi2_seismo_fraction = 1.5;
+    assert!(eval_model_astero_sample_with_output_root(
+        &model,
+        &ctrl,
+        &[5800.0; MAX_CONSTRAINTS],
+        default_param_set(),
+        1,
+        &dir.path,
+        &dir.path,
+    )
+    .is_err());
+}
+
+#[test]
+fn eval_model_astero_sample_zero_seismo_fraction_matches_chi2_spectro() {
+    let dir = TempDirGuard::new("eval_sample_spectro");
+    let res = run_spectro_only_sample(&dir);
+    assert_rel(
+        res.chi2,
+        res.chi2_spectro,
+        1e-15,
+        "seismo=0 => chi2=spectro",
+    );
+}
+
+#[test]
+fn eval_model_astero_sample_zero_seismo_fraction_computes_positive_delta_nu() {
+    let dir = TempDirGuard::new("eval_sample_dnu");
+    let res = run_spectro_only_sample(&dir);
+    assert!(res.delta_nu_uhz > 0.0);
+}
+
+#[test]
+fn eval_model_astero_sample_zero_seismo_fraction_computes_positive_nu_max() {
+    let dir = TempDirGuard::new("eval_sample_numax");
+    let res = run_spectro_only_sample(&dir);
+    assert!(res.nu_max_uhz > 0.0);
+}
+
+// ---------------------------------------------------------------------------
+// inlist::parser, inlist::namelist_io, inlist::inventory, eval::check_controls
+// ---------------------------------------------------------------------------
+
+#[test]
+fn write_controls_if_requested_round_trip_preserves_search_type() {
+    let dir = TempDirGuard::new("inlist_rt_search");
+    let reparsed = round_trip_search_controls(&dir);
+    assert_eq!(reparsed.search_type, "scan_grid");
+}
+
+#[test]
+fn write_controls_if_requested_round_trip_preserves_correction_scheme() {
+    let dir = TempDirGuard::new("inlist_rt_scheme");
+    let reparsed = round_trip_search_controls(&dir);
+    assert_eq!(reparsed.correction_scheme, "sonoi");
+}
+
+#[test]
+fn write_controls_if_requested_round_trip_preserves_trace_limits() {
+    let dir = TempDirGuard::new("inlist_rt_trace");
+    let reparsed = round_trip_search_controls(&dir);
+    assert!(reparsed.trace_limits);
+}
+
+#[test]
+fn write_controls_if_requested_round_trip_preserves_nl_counts() {
+    let dir = TempDirGuard::new("inlist_rt_nl");
+    let reparsed = round_trip_search_controls(&dir);
+    assert_eq!(reparsed.nl, [2, 1, 0, 0]);
+}
+
+#[test]
+fn write_controls_if_requested_round_trip_preserves_l0_n_obs() {
+    let dir = TempDirGuard::new("inlist_rt_l0n");
+    let reparsed = round_trip_search_controls(&dir);
+    assert_rel(reparsed.l0_n_obs[0], 15.0, 1e-14, "l0_n_obs(1)");
+}
+
+#[test]
+fn parse_astero_search_controls_from_file_relative_path_loads_param_first() {
+    let dir = TempDirGuard::new("inlist_from_file");
+    dir.write(
+        "inlist_extra",
+        "&astero_search_controls\n  constraint_name(1) = 'Teff'\n  \
+         param_name(1) = 'initial_mass'\n  vary_param(1) = .true.\n  \
+         first_param(1) = 1.05d0\n/\n",
+    );
+    let direct = parse_astero_search_controls_from_file(
+        &dir.path,
+        "inlist_extra",
+        InlistLoadOptions::default(),
+    )
+    .expect("from explicit file");
+    assert_rel(direct.mass.first, 1.05, 1e-15, "param first_param(1)");
+}
+
+#[test]
+fn parse_astero_search_controls_from_file_missing_file_returns_error() {
+    let dir = TempDirGuard::new("inlist_missing_file");
+    assert!(parse_astero_search_controls_from_file(
+        &dir.path,
+        "missing_astero_inlist",
+        InlistLoadOptions::default(),
+    )
+    .is_err());
+}
+
+#[test]
+fn parse_astero_search_controls_invalid_search_type_returns_error() {
+    let dir = TempDirGuard::new("inlist_bad_search");
+    dir.write(
+        "bad_search.in",
+        "&astero_search_controls\n  search_type = 'invalid_driver'\n/\n",
+    );
+    assert!(parse_astero_search_controls_from_file(
+        &dir.path,
+        "bad_search.in",
+        InlistLoadOptions::default(),
+    )
+    .is_err());
+}
+
+#[test]
+fn parse_astero_search_controls_degree_out_of_bounds_returns_error() {
+    let dir = TempDirGuard::new("inlist_bad_deg");
+    dir.write("bad_deg.in", "&astero_search_controls\n  nl(4) = 1\n/\n");
+    assert!(parse_astero_search_controls_from_file(
+        &dir.path,
+        "bad_deg.in",
+        InlistLoadOptions::default(),
+    )
+    .is_err());
+}
+
+#[test]
+fn parse_astero_search_controls_constraint_slot_out_of_bounds_returns_error() {
+    let dir = TempDirGuard::new("inlist_bad_slot");
+    dir.write(
+        "bad_slot.in",
+        "&astero_search_controls\n  constraint_target(11) = 1.0\n/\n",
+    );
+    assert!(parse_astero_search_controls_from_file(
+        &dir.path,
+        "bad_slot.in",
+        InlistLoadOptions::default(),
+    )
+    .is_err());
+}
+
+#[test]
+fn parse_astero_search_controls_missing_extra_inlist_returns_error() {
+    let dir = TempDirGuard::new("inlist_missing_inc");
+    dir.write(
+        "missing_inc.in",
+        "&astero_search_controls\n  \
+         read_extra_astero_search_inlist(1) = .true.\n  \
+         extra_astero_search_inlist_name(1) = 'no_such_include'\n/\n",
+    );
+    assert!(parse_astero_search_controls_from_file(
+        &dir.path,
+        "missing_inc.in",
+        InlistLoadOptions::default(),
+    )
+    .is_err());
+}
+
+#[test]
+fn check_search_controls_ascending_freqs_succeeds() {
+    let dir = TempDirGuard::new("check_ctrl_ok");
+    let reparsed = round_trip_search_controls(&dir);
+    check_search_controls(&reparsed).expect("ascending controls ok");
+}
+
+#[test]
+fn check_search_controls_nl_length_mismatch_returns_error() {
+    let dir = TempDirGuard::new("check_ctrl_bad_nl");
+    let mut bad_nl = round_trip_search_controls(&dir);
+    bad_nl.nl[0] = 9;
+    assert!(check_search_controls(&bad_nl).is_err());
+}
+
+#[test]
+fn check_search_controls_unsorted_freqs_returns_error() {
+    let dir = TempDirGuard::new("check_ctrl_bad_order");
+    let mut bad_order = round_trip_search_controls(&dir);
+    bad_order.freq_target[0].swap(0, 1);
+    assert!(check_search_controls(&bad_order).is_err());
+}
+
+#[test]
+fn read_parameters_from_file_empty_filename_returns_error() {
+    let dir = TempDirGuard::new("params_empty_name");
+    let pctrl = parameter_table_controls();
+    assert!(pctrl.read_parameters_from_file(&dir.path).is_err());
+}
+
+#[test]
+fn read_parameters_from_file_fortran_d_exponent_table_parses_rows() {
+    let dir = TempDirGuard::new("params_valid");
+    let mut pctrl = parameter_table_controls();
+    pctrl.filename_for_parameters = String::from("params.dat");
+    dir.write(
+        "params.dat",
+        "! comment line\nmass y\n1 2 3\n1.02 0.27\n1.05d0 0.28\n",
+    );
+    let plist = pctrl
+        .read_parameters_from_file(&dir.path)
+        .expect("read_parameters_from_file");
+    assert_eq!(plist.len(), 2);
+    assert_rel(plist[0].initial_mass, 1.02, 1e-15, "row 0 mass");
+    assert_rel(plist[1].initial_mass, 1.05, 1e-15, "row 1 mass");
+}
+
+#[test]
+fn read_parameters_from_file_no_numeric_rows_returns_error() {
+    let dir = TempDirGuard::new("params_bad_rows");
+    let mut pctrl = parameter_table_controls();
+    dir.write("params_bad.dat", "bad_float 0.2\n");
+    pctrl.filename_for_parameters = String::from("params_bad.dat");
+    assert!(pctrl.read_parameters_from_file(&dir.path).is_err());
+}
+
+#[test]
+fn validate_astero_sections_with_pgstar_unknown_section_reports_one_unknown() {
+    let mut secs = HashMap::new();
+    secs.insert(
+        String::from("astero_search_controls"),
+        vec![String::from("search_type")],
+    );
+    secs.insert(
+        String::from("astero_pgstar_controls"),
+        vec![String::from("plot_win_flag")],
+    );
+    secs.insert(String::from("pgstar"), vec![String::from("hr_win_flag")]);
+    secs.insert(String::from("unknown_section"), vec![String::from("foo")]);
+    let report = validate_astero_sections_with_pgstar(&secs, false);
+    assert_eq!(report.unknown_sections.len(), 1);
+}
+
+#[test]
+fn copy_cleaned_astero_case_copies_root_inlist_file() {
+    let src = TempDirGuard::new("clean_src_inlist");
+    let dst = TempDirGuard::new("clean_dst_inlist");
+    write_cleaned_case_source_inlists(&src);
+    copy_cleaned_astero_case(&src.path, &dst.path)
+        .expect("copy_cleaned_astero_case");
+    assert!(dst.path.join("inlist").is_file());
+}
+
+#[test]
+fn copy_cleaned_astero_case_copies_astero_search_controls_file() {
+    let src = TempDirGuard::new("clean_src_ctrl");
+    let dst = TempDirGuard::new("clean_dst_ctrl");
+    write_cleaned_case_source_inlists(&src);
+    copy_cleaned_astero_case(&src.path, &dst.path)
+        .expect("copy_cleaned_astero_case");
+    assert!(dst.path.join("inlist_astero_search_controls").is_file());
+}
+
+#[test]
+fn copy_cleaned_astero_case_produces_parseable_controls_inlist() {
+    let src = TempDirGuard::new("clean_src_parse");
+    let dst = TempDirGuard::new("clean_dst_parse");
+    write_cleaned_case_source_inlists(&src);
+    copy_cleaned_astero_case(&src.path, &dst.path)
+        .expect("copy_cleaned_astero_case");
+    assert!(parse_astero_search_controls_with_options(
+        &dst.path,
+        InlistLoadOptions::default(),
+    )
+    .is_ok());
+}
+
+// ---------------------------------------------------------------------------
+// pulse::adipls_support_unwired
+// ---------------------------------------------------------------------------
+
+#[test]
+fn adipls_is_bad_within_tolerance_returns_false() {
+    assert!(!is_bad(1.0, 1.0 + 1e-12));
+}
+
+#[test]
+fn adipls_is_bad_large_mismatch_returns_true() {
+    assert!(is_bad(1.0, 1.01));
+}
+
+#[test]
+fn adipls_check_arg_data_wrong_ldaa_returns_error() {
+    let (aa, data, x) = adipls_arg_fixture();
+    assert!(
+        check_arg_data(2, &data, IAA_ARG + 1, &aa, &x, 2, &data, &aa, &x)
+            .is_err()
+    );
+}
+
+#[test]
+fn adipls_check_arg_data_zone_count_mismatch_returns_error() {
+    let (aa, data, x) = adipls_arg_fixture();
+    assert!(
+        check_arg_data(2, &data, IAA_ARG, &aa, &x, 3, &data, &aa, &x).is_err()
+    );
+}
+
+#[test]
+fn adipls_check_arg_data_header_data_mismatch_returns_error() {
+    let (aa, data, x) = adipls_arg_fixture();
+    let mut bad_data = data;
+    bad_data[3] = 2.0;
+    assert!(
+        check_arg_data(2, &data, IAA_ARG, &aa, &x, 2, &bad_data, &aa, &x)
+            .is_err()
+    );
+}
+
+#[test]
+fn adipls_check_arg_data_radial_grid_mismatch_returns_error() {
+    let (aa, data, x) = adipls_arg_fixture();
+    assert!(check_arg_data(
+        2,
+        &data,
+        IAA_ARG,
+        &aa,
+        &[0.2, 0.9],
+        2,
+        &data,
+        &aa,
+        &x,
+    )
+    .is_err());
+}
+
+#[test]
+fn adipls_check_arg_data_row_initialization_mismatch_returns_error() {
+    let (aa, data, x) = adipls_arg_fixture();
+    let mut aa_unset_row = aa.clone();
+    aa_unset_row.set_row(6, vec![0.0, 0.0]).expect("row 6");
+    assert!(check_arg_data(
+        2,
+        &data,
+        IAA_ARG,
+        &aa,
+        &x,
+        2,
+        &data,
+        &aa_unset_row,
+        &x,
+    )
+    .is_err());
+}
+
+#[test]
+fn adipls_redist_amdl_negative_status_returns_error() {
+    let mut store = StoreAmdlOutput {
+        nn: 2,
+        iturpr: 0,
+        data: [0.0; 8],
+        x: vec![0.0, 1.0],
+        aa: AmdlAa::new_unset(2),
+    };
+    assert!(redist_amdl(
+        &mut store,
+        true,
+        2,
+        1,
+        0,
+        |_, _, _, _, _, _, nn, _, _| {
+            (-2, vec![0.0; nn], AmdlAa::new_unset(nn))
+        },
+    )
+    .is_err());
+}
+
+#[test]
+fn adipls_read_fgong_file_three_zone_fixture_parses_nn() {
+    let dir = TempDirGuard::new("fgong_read");
+    let (fgong_path, _) = write_three_zone_fgong(&dir);
+    let fg = read_fgong_file(&fgong_path).expect("read_fgong_file");
+    assert_eq!(fg.nn, 3);
+}
+
+#[test]
+fn adipls_read_and_store_valid_fgong_populates_three_zones() {
+    let dir = TempDirGuard::new("fgong_store");
+    let (fgong_path, _) = write_three_zone_fgong(&dir);
+    let mut iturpr = 0;
+    let stored =
+        read_and_store(Some(&fgong_path), 0, &mut iturpr, STANDARD_CGRAV)
+            .expect("read_and_store");
+    assert_eq!(stored.nn, 3);
+}
+
+#[test]
+fn adipls_format_fgong_dump_zero_zones_returns_error() {
+    let dir = TempDirGuard::new("fgong_fmt_err");
+    let (fgong_path, glob) = write_three_zone_fgong(&dir);
+    let fg = read_fgong_file(&fgong_path).expect("read_fgong_file");
+    assert!(format_fgong_dump(0, &glob, &fg.model.var, 36).is_err());
+}
+
+#[test]
+fn adipls_dump_whitespace_path_succeeds_as_noop() {
+    let dir = TempDirGuard::new("fgong_dump_noop");
+    let (fgong_path, glob) = write_three_zone_fgong(&dir);
+    let fg = read_fgong_file(&fgong_path).expect("read_fgong_file");
+    dump(Path::new("   "), 3, &glob, &fg.model.var, 36).expect("empty noop");
+}
+
+#[test]
+fn adipls_dump_valid_path_writes_fgong_file() {
+    let dir = TempDirGuard::new("fgong_dump_file");
+    let (fgong_path, _) = write_three_zone_fgong(&dir);
+    let fg = read_fgong_file(&fgong_path).expect("read_fgong_file");
+    let dump_file = dir.path.join("fgong.dump");
+    dump(&dump_file, fg.nn, &fg.model.glob, &fg.model.var, fg.ivar)
+        .expect("dump fgong");
+    assert!(dump_file.is_file());
+}
+
+// ---------------------------------------------------------------------------
+// pulse::gyre_support and eval::mode_scan
+// ---------------------------------------------------------------------------
+
+#[test]
+fn show_adipls_results_populated_modes_formats_adipls_header() {
+    let modes = sample_gyre_modes();
+    let shown = show_adipls_results(&modes);
+    assert!(shown.contains("ADIPLS"));
+}
+
+#[test]
+fn gyre_num_string_zero_pads_to_requested_width() {
+    assert_eq!(num_string(7, 4), "0007");
+}
+
+#[test]
+fn save_gyre_mode_info_mismatched_model_number_skips_write() {
+    let dir = TempDirGuard::new("gyre_save_skip");
+    let modes = sample_gyre_modes();
+    save_gyre_mode_info(modes[0], 5, 10, 0, 10, &dir.path, "")
+        .expect("model mismatch noop");
+    assert!(!dir.path.join("save_mode.data").is_file());
+}
+
+#[test]
+fn save_gyre_mode_info_matching_model_number_writes_default_file() {
+    let dir = TempDirGuard::new("gyre_save_ok");
+    let modes = sample_gyre_modes();
+    save_gyre_mode_info(modes[0], 10, 10, 0, 10, &dir.path, "")
+        .expect("default save_mode.data");
+    assert!(dir.path.join("save_mode.data").is_file());
+}
+
+#[test]
+fn astero_gyre_init_non_gyre_oscillation_code_returns_error() {
+    let dir = TempDirGuard::new("gyre_init_code");
+    let gctrl = AsteroSearchControls::default();
+    assert!(AsteroGyre::init(&dir.path, &gctrl, ".").is_err());
+}
+
+#[test]
+fn astero_gyre_init_missing_gyre_inlist_returns_error() {
+    let dir = TempDirGuard::new("gyre_init_inlist");
+    let mut gctrl = AsteroSearchControls::default();
+    gctrl.oscillation_code = String::from("gyre");
+    assert!(AsteroGyre::init(&dir.path, &gctrl, ".").is_err());
+}
+
+#[test]
+fn scan_bounds_from_targets_all_negative_uses_delta_nu_fallback() {
+    assert_eq!(
+        scan_bounds_from_targets(&[-1.0], 0.8, 1.2, 135.0),
+        (67.5, 4725.0)
+    );
+}
+
+#[test]
+fn match_osc_results_with_alt_nominal_target_selects_closest_order() {
+    let modes = sample_gyre_modes();
+    let matched = match_osc_results_with_alt(&[2061.0], &modes[1..], 1)
+        .expect("alt match");
+    assert_eq!(matched.orders[0], 10);
+}
+
+#[test]
+fn match_osc_results_with_alt_nominal_target_records_next_higher_order() {
+    let modes = sample_gyre_modes();
+    let matched = match_osc_results_with_alt(&[2061.0], &modes[1..], 1)
+        .expect("alt match");
+    assert_eq!(matched.orders_alt_up[0], 11);
+}
+
+#[test]
+fn apply_surface_corr_none_scheme_preserves_mode_count() {
+    let dir = TempDirGuard::new("sc_none");
+    let (sc, expected_len) =
+        apply_surface_corr_for_scheme(&dir, "none").expect("none");
+    assert_eq!(sc.corrected.len(), expected_len);
+}
+
+#[test]
+fn apply_surface_corr_kjeldsen_scheme_preserves_mode_count() {
+    let dir = TempDirGuard::new("sc_kjeldsen");
+    let (sc, expected_len) =
+        apply_surface_corr_for_scheme(&dir, "kjeldsen").expect("kjeldsen");
+    assert_eq!(sc.corrected.len(), expected_len);
+}
+
+#[test]
+fn apply_surface_corr_cubic_scheme_preserves_mode_count() {
+    let dir = TempDirGuard::new("sc_cubic");
+    let (sc, expected_len) =
+        apply_surface_corr_for_scheme(&dir, "cubic").expect("cubic");
+    assert_eq!(sc.corrected.len(), expected_len);
+}
+
+#[test]
+fn apply_surface_corr_combined_scheme_preserves_mode_count() {
+    let dir = TempDirGuard::new("sc_combined");
+    let (sc, expected_len) =
+        apply_surface_corr_for_scheme(&dir, "combined").expect("combined");
+    assert_eq!(sc.corrected.len(), expected_len);
+}
+
+#[test]
+fn apply_surface_corr_power_law_scheme_preserves_mode_count() {
+    let dir = TempDirGuard::new("sc_power_law");
+    let (sc, expected_len) =
+        apply_surface_corr_for_scheme(&dir, "power_law").expect("power_law");
+    assert_eq!(sc.corrected.len(), expected_len);
+}
+
+#[test]
+fn apply_surface_corr_sonoi_scheme_preserves_mode_count() {
+    let dir = TempDirGuard::new("sc_sonoi");
+    let (sc, expected_len) =
+        apply_surface_corr_for_scheme(&dir, "sonoi").expect("sonoi");
+    assert_eq!(sc.corrected.len(), expected_len);
+}
+
+#[test]
+fn apply_surface_corr_unknown_scheme_returns_error() {
+    let dir = TempDirGuard::new("sc_unknown");
+    assert!(apply_surface_corr_for_scheme(&dir, "bad_scheme").is_err());
+}
+
+#[test]
+fn eval_alt_surface_corr_cubic_scheme_preserves_l0_mode_count() {
+    let dir = TempDirGuard::new("alt_sc_l0");
+    let alt_out = eval_alt_surface_corr_cubic_fixture(&dir);
     assert_eq!(alt_out[0].len(), 6);
+}
+
+#[test]
+fn eval_alt_surface_corr_cubic_scheme_preserves_l1_mode_count() {
+    let dir = TempDirGuard::new("alt_sc_l1");
+    let alt_out = eval_alt_surface_corr_cubic_fixture(&dir);
     assert_eq!(alt_out[1].len(), 5);
 }
