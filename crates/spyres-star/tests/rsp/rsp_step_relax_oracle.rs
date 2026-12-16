@@ -226,105 +226,75 @@ fn run_split_step(model: &mut StarModel, extras: &mut dyn StarExtras) {
 fn cached_part1_part2_pick() -> &'static OracleVectors {
     static CACHE: OnceLock<OracleVectors> = OnceLock::new();
     CACHE.get_or_init(|| {
-        spyres_math::with_numerics_mode(
-            spyres_math::NumericsMode::Strict,
-            || {
-                let (_dir, _bundle, mut model) =
-                    load_rsp_bep_model("split_pick");
-                let mut extras = DefaultStarExtras;
-                let mut ints = Vec::new();
-                let mut vals = Vec::new();
-                run_split_step(&mut model, &mut extras);
-                push_snapshot("s1_", &model, true, &mut ints, &mut vals);
-                run_split_step(&mut model, &mut extras);
-                push_snapshot("s2_", &model, true, &mut ints, &mut vals);
-                (ints, vals)
-            },
-        )
+        let (_dir, _bundle, mut model) = load_rsp_bep_model("split_pick");
+        let mut extras = DefaultStarExtras;
+        let mut ints = Vec::new();
+        let mut vals = Vec::new();
+        run_split_step(&mut model, &mut extras);
+        push_snapshot("s1_", &model, true, &mut ints, &mut vals);
+        run_split_step(&mut model, &mut extras);
+        push_snapshot("s2_", &model, true, &mut ints, &mut vals);
+        (ints, vals)
     })
 }
 
 fn cached_relax_num_steps() -> &'static OracleVectors {
     static CACHE: OnceLock<OracleVectors> = OnceLock::new();
     CACHE.get_or_init(|| {
-        spyres_math::with_numerics_mode(
-            spyres_math::NumericsMode::Strict,
-            || {
-                let (_dir, bundle, mut model) =
-                    load_rsp_bep_model("rel_num_steps");
-                let mut extras = DefaultStarExtras;
-                do_relax_num_steps(&mut model, 2, -1.0, &mut extras)
-                    .expect("do_relax_num_steps on RSP model");
-                let mut ints = Vec::new();
-                let mut vals = Vec::new();
-                push_snapshot("rel_", &model, false, &mut ints, &mut vals);
+        let (_dir, bundle, mut model) = load_rsp_bep_model("rel_num_steps");
+        let mut extras = DefaultStarExtras;
+        do_relax_num_steps(&mut model, 2, -1.0, &mut extras)
+            .expect("do_relax_num_steps on RSP model");
+        let mut ints = Vec::new();
+        let mut vals = Vec::new();
+        push_snapshot("rel_", &model, false, &mut ints, &mut vals);
 
-                run_inlist_stage(&mut model, &bundle, &mut extras, Some(1))
-                    .expect("post relax_num_steps stage step");
-                push_snapshot("post_", &model, true, &mut ints, &mut vals);
-                (ints, vals)
-            },
-        )
+        run_inlist_stage(&mut model, &bundle, &mut extras, Some(1))
+            .expect("post relax_num_steps stage step");
+        push_snapshot("post_", &model, true, &mut ints, &mut vals);
+        (ints, vals)
     })
 }
 
 fn cached_relax_to_limit_no_restore() -> &'static OracleVectors {
     static CACHE: OnceLock<OracleVectors> = OnceLock::new();
     CACHE.get_or_init(|| {
-        spyres_math::with_numerics_mode(
-            spyres_math::NumericsMode::Strict,
-            || {
-                let (_dir, bundle, mut model) =
-                    load_rsp_bep_model("rel_to_limit");
-                let mut extras = DefaultStarExtras;
-                model.controls.max_model_number = Some(model.model_number + 2);
-                do_relax_to_limit(&mut model, false, &mut extras)
-                    .expect("do_relax_to_limit restore_at_end=false on RSP");
-                let mut ints = Vec::new();
-                let mut vals = Vec::new();
-                push_snapshot("rel_", &model, true, &mut ints, &mut vals);
+        let (_dir, bundle, mut model) = load_rsp_bep_model("rel_to_limit");
+        let mut extras = DefaultStarExtras;
+        model.controls.max_model_number = Some(model.model_number + 2);
+        do_relax_to_limit(&mut model, false, &mut extras)
+            .expect("do_relax_to_limit restore_at_end=false on RSP");
+        let mut ints = Vec::new();
+        let mut vals = Vec::new();
+        push_snapshot("rel_", &model, true, &mut ints, &mut vals);
 
-                model.controls.max_model_number = None;
-                run_inlist_stage(&mut model, &bundle, &mut extras, Some(1))
-                    .expect("post relax_to_limit stage step");
-                push_snapshot("post_", &model, true, &mut ints, &mut vals);
-                (ints, vals)
-            },
-        )
+        model.controls.max_model_number = None;
+        run_inlist_stage(&mut model, &bundle, &mut extras, Some(1))
+            .expect("post relax_to_limit stage step");
+        push_snapshot("post_", &model, true, &mut ints, &mut vals);
+        (ints, vals)
     })
 }
 
 fn cached_relax_l_center() -> &'static OracleVectors {
     static CACHE: OnceLock<OracleVectors> = OnceLock::new();
     CACHE.get_or_init(|| {
-        spyres_math::with_numerics_mode(
-            spyres_math::NumericsMode::Strict,
-            || {
-                let (_dir, bundle, mut model) =
-                    load_rsp_bep_model("rel_l_center");
-                let mut extras = DefaultStarExtras;
-                run_inlist_stage(&mut model, &bundle, &mut extras, Some(1))
-                    .expect("pre relax_l_center stage step");
-                let target_l = model.l_center * 1.1;
-                let dt_relax = model.dt_next;
-                do_relax_l_center(
-                    &mut model,
-                    target_l,
-                    0.4,
-                    dt_relax,
-                    &mut extras,
-                )
-                .expect("do_relax_l_center on RSP model");
-                let mut ints = Vec::new();
-                let mut vals = Vec::new();
-                push_snapshot("rel_", &model, true, &mut ints, &mut vals);
+        let (_dir, bundle, mut model) = load_rsp_bep_model("rel_l_center");
+        let mut extras = DefaultStarExtras;
+        run_inlist_stage(&mut model, &bundle, &mut extras, Some(1))
+            .expect("pre relax_l_center stage step");
+        let target_l = model.l_center * 1.1;
+        let dt_relax = model.dt_next;
+        do_relax_l_center(&mut model, target_l, 0.4, dt_relax, &mut extras)
+            .expect("do_relax_l_center on RSP model");
+        let mut ints = Vec::new();
+        let mut vals = Vec::new();
+        push_snapshot("rel_", &model, true, &mut ints, &mut vals);
 
-                run_inlist_stage(&mut model, &bundle, &mut extras, Some(1))
-                    .expect("post relax_l_center stage step");
-                push_snapshot("post_", &model, true, &mut ints, &mut vals);
-                (ints, vals)
-            },
-        )
+        run_inlist_stage(&mut model, &bundle, &mut extras, Some(1))
+            .expect("post relax_l_center stage step");
+        push_snapshot("post_", &model, true, &mut ints, &mut vals);
+        (ints, vals)
     })
 }
 
