@@ -211,8 +211,9 @@ fn band_multiply_xa_nan(
 ///
 /// Returns [`MtxError::InvalidParameter`] if `n == 0` or `ldab < 2 * kl + ku + 1`,
 /// [`MtxError::DimensionMismatch`] if slice lengths do not match, or
-/// [`MtxError::SingularMatrix`] if a pivot is zero. Non-finite entries
-/// propagate according to IEEE-754 rules (`dgbtrf`/`dgbtf2`).
+/// [`MtxError::SingularMatrix`] for the first zero-pivot column after completing
+/// the factorization (`dgbtf2.f:262-268`, `dgbtrf.f:339-346`, `#1412`).
+/// Non-finite entries propagate according to IEEE-754 rules (`dgbtrf`/`dgbtf2`).
 pub fn dgbtrf(
     n: usize,
     kl: usize,
@@ -246,7 +247,9 @@ pub fn dgbtrf(
         return dgbtrf_blocked_row_major(n, kl, ku, ab, ldab, ipiv);
     }
 
-    // dgbtrf.f:229: DGBTF2 (SRC/dgbtf2.f).
+    // dgbtrf.f:229: DGBTF2 (SRC/dgbtf2.f): continue through all columns and
+    // return the first zero-pivot column after completion.
+    let mut first_zero_pivot: Option<usize> = None;
     let mut ju = 0usize;
     for j in 0..n {
         let km = kl.min(n - 1 - j);
@@ -260,39 +263,49 @@ pub fn dgbtrf(
             }
         }
         ipiv[j] = j + jp;
-        if max_val == 0.0 {
-            return Err(MtxError::SingularMatrix(j));
-        }
-        ju = ju.max((j + ku + jp).min(n - 1));
-        if jp != 0 {
-            for col in j..=ju {
-                let r1 = (diag + j) - col;
-                let r2 = (diag + j + jp) - col;
-                ab.swap(r1 * n + col, r2 * n + col);
+        if ab[(diag + jp) * n + j] != 0.0 {
+            ju = ju.max((j + ku + jp).min(n - 1));
+            if jp != 0 {
+                for col in j..=ju {
+                    let r1 = (diag + j) - col;
+                    let r2 = (diag + j + jp) - col;
+                    ab.swap(r1 * n + col, r2 * n + col);
+                }
             }
-        }
-        if km > 0 {
-            // Match LAPACK `dgbtf2`: `CALL DSCAL(KM, ONE / AB(KV+1, J), ...)`
-            // and `CALL DGER(KM, JU-J, -ONE, ...)` (#165 Item 11).
-            let inv_pivot = 1.0 / ab[diag * n + j];
-            for l in 1..=km {
-                ab[(diag + l) * n + j] *= inv_pivot;
-            }
-            for col in (j + 1)..=ju {
-                let r_top = (diag + j) - col;
-                let temp = ab[r_top * n + col];
-                if temp != 0.0 {
-                    for l in 1..=km {
-                        let r_sub = r_top + l;
-                        if r_sub <= diag + kl && r_sub <= ku_eff + kl {
-                            let mult = ab[(diag + l) * n + j];
-                            let idx = r_sub * n + col;
-                            ab[idx] = spyres_math::fma(-mult, temp, ab[idx]);
+            if km > 0 {
+                // Match LAPACK `dgbtf2` (`dscal.o` + `dger.o`): scale by `1 / u(j,j)`
+                // without `fma` (`-ffp-contract=off`) and compute `temp * (-1)`
+                // before `mult * neg_temp + ab[idx]` so NaN operands keep sign (#1491).
+                let inv_pivot = f_div_mesa(1.0, ab[diag * n + j]);
+                for l in 1..=km {
+                    let s_idx = (diag + l) * n + j;
+                    ab[s_idx] = f_mul_mesa(ab[s_idx], inv_pivot);
+                }
+                for col in (j + 1)..=ju {
+                    let r_top = (diag + j) - col;
+                    let temp = ab[r_top * n + col];
+                    if temp != 0.0 {
+                        let neg_temp = f_mul_mesa(temp, -1.0);
+                        for l in 1..=km {
+                            let r_sub = r_top + l;
+                            if r_sub <= diag + kl && r_sub <= ku_eff + kl {
+                                let mult = ab[(diag + l) * n + j];
+                                let idx = r_sub * n + col;
+                                ab[idx] = f_add_mesa(
+                                    f_mul_mesa(mult, neg_temp),
+                                    ab[idx],
+                                );
+                            }
                         }
                     }
                 }
             }
+        } else if first_zero_pivot.is_none() {
+            first_zero_pivot = Some(j);
         }
+    }
+    if let Some(col) = first_zero_pivot {
+        return Err(MtxError::SingularMatrix(col));
     }
     Ok(())
 }
@@ -343,9 +356,10 @@ fn dgbtrf_blocked_row_major(
 /// # Errors
 ///
 /// Returns [`MtxError::InvalidParameter`] if dimensions or pivot indices are
-/// invalid, [`MtxError::DimensionMismatch`] on buffer size mismatch, or
-/// [`MtxError::SingularMatrix`] if a diagonal pivot entry is zero. Non-finite
-/// values propagate according to IEEE-754 rules (`dgbtrs`).
+/// invalid, or [`MtxError::DimensionMismatch`] on buffer size mismatch. Zero
+/// diagonal pivots on $U$ and non-finite values propagate via IEEE-754
+/// arithmetic matching LAPACK `DGBTRS` (`dtbsv` skips `b[j] == 0.0` only when
+/// `!trans`, `#1412`).
 #[allow(clippy::too_many_arguments)]
 pub fn dgbtrs_trans(
     trans: bool,
@@ -404,9 +418,6 @@ pub fn dgbtrs_trans(
         // `subsd %xmm2,%xmm0`) (#1491).
         for j in (0..n).rev() {
             let u_jj = ab[diag * n + j];
-            if u_jj == 0.0 {
-                return Err(MtxError::SingularMatrix(j));
-            }
             if b[j] == 0.0 {
                 continue;
             }
@@ -421,8 +432,7 @@ pub fn dgbtrs_trans(
         }
     } else {
         // dgbtrs.f:241-247: DTBSV('Upper', 'Transpose', 'Non-unit', N,
-        // KL+KU, AB, LDAB, B, 1), i.e. dtbsv.f:340-348 with K = KL+KU (the
-        // zero-diagonal error is this crate's, DTBSV divides by it).
+        // KL+KU, AB, LDAB, B, 1) divides by `u_jj` per IEEE-754 (`#1412`).
         let k = kl + ku;
         for j in 0..n {
             let mut temp = b[j];
@@ -431,10 +441,7 @@ pub fn dgbtrs_trans(
                 temp -= ab[(diag + i - j) * n + j] * b[i];
             }
             let u_jj = ab[diag * n + j];
-            if u_jj == 0.0 {
-                return Err(MtxError::SingularMatrix(j));
-            }
-            temp /= u_jj;
+            temp = f_div_mesa(temp, u_jj);
             b[j] = temp;
         }
 
@@ -466,8 +473,7 @@ pub fn dgbtrs_trans(
 /// # Errors
 ///
 /// Returns [`MtxError::InvalidParameter`] or [`MtxError::DimensionMismatch`] on
-/// invalid shapes, or [`MtxError::SingularMatrix`] if a diagonal entry is
-/// zero. Non-finite values propagate according to IEEE-754 rules.
+/// invalid shapes (`#1412`; zero diagonals in `lu` follow IEEE-754 in `dgbtrs`).
 pub fn dgbtrs(
     n: usize,
     kl: usize,
@@ -559,6 +565,12 @@ pub fn rcond_banded(
         }
     }
     crate::dense::hager_rcond_1norm(n, anorm, |trans, v| {
+        // Propagate zero-diagonal singularity for singular LU (`mtx_rcond.dek:60`; #1326).
+        for j in 0..n {
+            if lu_ab[diag * n + j] == 0.0 {
+                return Err(MtxError::SingularMatrix(j));
+            }
+        }
         dgbtrs_trans(trans, n, kl, ku, lu_ab, ldab, ipiv, v)
     })
 }

@@ -639,8 +639,10 @@ pub fn profile_column_names_init() -> Result<ProfileColumnRegistry, StarError> {
     Ok(ProfileColumnRegistry { names, by_lower })
 }
 
-/// Returns the 1-based profile column ID matching `cname` (case-insensitive),
-/// or `0` if absent, corresponding to `do_get_profile_id` (`star/private/star_profile_def.f90:1441-1450`).
+/// Returns the 1-based profile column ID matching `cname` (case-insensitive,
+/// trimming trailing `' '` only to match Fortran string equality), or `0` if
+/// absent, corresponding to `do_get_profile_id`
+/// (`star/private/star_profile_def.f90:1441-1450`, #1804).
 #[must_use]
 pub fn do_get_profile_id(
     registry: &ProfileColumnRegistry,
@@ -648,7 +650,7 @@ pub fn do_get_profile_id(
 ) -> usize {
     registry
         .by_lower
-        .get(&cname.trim_end().to_ascii_lowercase())
+        .get(&cname.trim_end_matches(' ').to_ascii_lowercase())
         .copied()
         .unwrap_or(0)
 }
@@ -663,6 +665,9 @@ mod tests {
         assert_eq!(reg.names.len(), P_COL_ID_MAX);
         assert_eq!(do_get_profile_id(&reg, "zone"), 1);
         assert_eq!(do_get_profile_id(&reg, "ZONE"), 1);
+        assert_eq!(do_get_profile_id(&reg, "zone "), 1);
+        assert_eq!(do_get_profile_id(&reg, "zone\t"), 0);
+        assert_eq!(do_get_profile_id(&reg, "zone\n"), 0);
         assert_eq!(do_get_profile_id(&reg, "flux_limit_lambda"), P_COL_ID_MAX);
         assert_eq!(do_get_profile_id(&reg, "nonexistent_profile_col"), 0);
     }

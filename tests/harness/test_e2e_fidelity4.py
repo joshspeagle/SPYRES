@@ -11,8 +11,6 @@ from __future__ import annotations
 import pathlib
 import shutil
 
-import pytest
-
 from spyres import star
 from spyres.testing.harness import case_manifest, gap_markers
 from tests.case_extras import resolve_case_extras
@@ -45,8 +43,8 @@ def test_fidelity4_mod_and_photo_roundtrip_and_step_redo_reproducibility() -> (
 def test_fidelity4_representative_multi_tier_physical_e2e_execution(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Verify representative physical E2E runs on cleaned copies fail strictly
-    under `#147` on raw `$MESA_DIR` directories and execute 2-step smoke checks.
+    """Verify representative physical E2E runs with test-side extras and default
+    hook fallbacks execute strict 2-step smoke checks.
     """
     entries = case_manifest.load_case_manifest().cases
     assert sum(1 for e in entries if e.suite == "star") == 90
@@ -67,9 +65,10 @@ def test_fidelity4_representative_multi_tier_physical_e2e_execution(
         assert cdir.is_dir(), f"Missing upstream case directory: {cdir}"
         if cname == "1M_pre_ms_to_wd":
             # Without its run_star_extras hooks, Stage 5 (`inlist_to_end_agb`)
-            # fails loudly because `use_other_mesh_delta_coeff_factor` needs its
-            # hook; run Stage 5 directly rather than relying on `#641`'s removed
-            # cross-stage `.mod` synthesis after a 2-step Stage 1 cap.
+            # runs upstream `default_other_mesh_delta_coeff_factor` (#859,
+            # `star/other/other_mesh_delta_coeff_factor.f90:30-39`); run Stage 5
+            # directly rather than relying on `#641`'s removed cross-stage
+            # `.mod` synthesis after a 2-step Stage 1 cap.
             agb_dir = tmp_path / "agb_no_hook" / cname
             shutil.copytree(cdir, agb_dir)
             shutil.copy2(
@@ -81,16 +80,12 @@ def test_fidelity4_representative_multi_tier_physical_e2e_execution(
                 "do_one inlist_to_end_agb_header end_agb.mod\n",
                 encoding="utf-8",
             )
-            with pytest.raises(
-                ValueError,
-                match=(
-                    r"(unsupported|unknown|unrecognized).*control"
-                    r"|requires an? (custom )?\w+ hook"
-                ),
-            ):
-                star.run_test_suite_case(
-                    agb_dir, max_steps_per_stage=2, verify_restart=False
-                )
+            rep_agb = star.run_test_suite_case(
+                agb_dir, max_steps_per_stage=2, verify_restart=False
+            )
+            assert rep_agb["tier"] == 0
+            assert rep_agb["passed"] is False
+            assert rep_agb["assertions_passed"]
         run_dir = tmp_path / "raw" / cname
         shutil.copytree(cdir, run_dir)
         # Every control is ported, so each raw copy runs strictly with the

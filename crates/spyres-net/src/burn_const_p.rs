@@ -13,7 +13,9 @@ use spyres_eos::{
     I_CHI_RHO, I_CHI_T, I_CP, I_ETA, I_LN_S,
 };
 use spyres_math::exp10;
-use spyres_mtx::{dgetrf, dgetrs};
+use spyres_mtx::lapack::lu::{
+    dgetrf as lapack_dgetrf, dgetrs as lapack_dgetrs,
+};
 use spyres_num::RosenbrockVariant;
 use spyres_rates::ScreeningMode;
 use spyres_utils::is_bad;
@@ -346,11 +348,15 @@ pub fn burn_1_zone_const_p(
             let fac_diag = 1.0 / (h * tab.gamma);
             for i in 0..nvar {
                 for j in 0..nvar {
-                    e_mat[i * nvar + j] = -fjac[i * nvar + j];
+                    e_mat[j * nvar + i] = -fjac[i * nvar + j];
                 }
                 e_mat[i * nvar + i] += fac_diag;
             }
-            if dgetrf(nvar, &mut e_mat, &mut ipiv).is_err() {
+            let lu_singular = !matches!(
+                lapack_dgetrf(nvar, nvar, &mut e_mat, nvar, &mut ipiv),
+                Ok(0)
+            );
+            if lu_singular {
                 nsing += 1;
                 if nsing >= 5 {
                     return Err(NetError::IntegrationError(
@@ -414,7 +420,18 @@ pub fn burn_1_zone_const_p(
                         ak[is][j] = dy[j] + c_sum;
                     }
                 }
-                if dgetrs(nvar, &e_mat, &ipiv, &mut ak[is]).is_err() {
+                if lapack_dgetrs(
+                    b'N',
+                    nvar,
+                    1,
+                    &e_mat,
+                    nvar,
+                    &ipiv,
+                    &mut ak[is],
+                    nvar,
+                )
+                .is_err()
+                {
                     stage_abort = Some(0.5);
                     break;
                 }

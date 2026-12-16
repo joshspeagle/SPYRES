@@ -80,7 +80,7 @@ fn resolve_single_map_token(
     extra_col_names: &[&str],
 ) -> Result<Option<RspMapColumn>, StarError> {
     if do_get_profile_id(reg, tok) > 0 {
-        return match match_profile_scalar(tok) {
+        return match match_profile_scalar(tok.trim_end_matches(' ')) {
             Some(canon) => Ok(Some(RspMapColumn::Builtin(
                 ProfileColumnSpec::Scalar(canon),
             ))),
@@ -373,6 +373,12 @@ mod read_map_specs_tests {
         let err = parse_rsp_map_columns("no_such_column\n", "m", &[])
             .expect_err("unknown");
         assert!(err.to_string().contains("rsp.f90:606-613"), "{err}");
+        // Trailing tab is kept inside the token by Fortran `token` and must
+        // fail in `do_get_profile_id` (`rsp.f90:606-613`) rather than
+        // falling through to `profile_getval` (`#1804`).
+        let tab_err = parse_rsp_map_columns("zone\t\n", "m", &[])
+            .expect_err("trailing tab rejected at do_get_profile_id");
+        assert!(tab_err.to_string().contains("rsp.f90:606-613"), "{tab_err}");
         let (names, _) =
             parse_rsp_map_columns("my_extra\n", "m", &["my_extra"])
                 .expect("extra column");

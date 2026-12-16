@@ -491,6 +491,7 @@ def _render_controls_health_and_work(
 ) -> list[str]:
     cov = data["coverage"]
     rs_ov = cov["rust"]["overall"]
+    rs_cases = cov.get("rust_with_cases")
     py_ov = cov["python"]["overall"]
     skips = data["skips"]
     tax = data.get("test_taxonomy")
@@ -533,6 +534,23 @@ def _render_controls_health_and_work(
             f"**{rs_ov['percent']:.1f}%** (`{rs_ov['covered']:,}` / "
             f"`{rs_ov['lines']:,}` lines across "
             f"`{len(cov['rust']['by_crate'])}` crates).",
+            *(
+                [
+                    f"- **Rust line coverage with strict cases "
+                    f"(`{rs_cases.get('case_mode', 'cases')}`, "
+                    f"`{rs_cases['cases_measured']}` cases)**: "
+                    f"**{rs_cases['overall']['percent']:.1f}%** "
+                    f"(`{rs_cases['overall']['covered']:,}` / "
+                    f"`{rs_cases['overall']['lines']:,}` lines)."
+                    if "cases_measured" in rs_cases
+                    else f"- **Rust line coverage with strict cases**: "
+                    f"**{rs_cases['overall']['percent']:.1f}%** "
+                    f"(`{rs_cases['overall']['covered']:,}` / "
+                    f"`{rs_cases['overall']['lines']:,}` lines)."
+                ]
+                if isinstance(rs_cases, dict)
+                else []
+            ),
             f"- **Python package statement coverage (`pytest --cov`)**: "
             f"**{py_ov['percent']:.1f}%** (`{py_ov['covered']:,}` / "
             f"`{py_ov['statements']:,}` statements across "
@@ -598,8 +616,33 @@ def _render_controls_health_and_work(
                     ),
                 ]
             )
-        lines.extend(
-            [
+        if isinstance(rs_cases, dict):
+            cases_by_crate = {
+                str(cr["crate"]): cr for cr in rs_cases.get("by_crate", [])
+            }
+            rust_cov_table = [
+                "",
+                "#### Rust Line Coverage by Crate (`cargo llvm-cov`)",
+                "",
+                "| Crate | Executable Lines | Covered Lines | Unit Cov "
+                "| With Cases |",
+                "| :--- | ---: | ---: | ---: | ---: |",
+                *(
+                    "| "
+                    f"`{cr['crate']}` | {cr['lines']:,} | "
+                    f"{cr['covered']:,} | {cr['percent']:.1f}% | "
+                    + (
+                        f"{cases_by_crate[cr['crate']]['covered']:,} "
+                        f"({cases_by_crate[cr['crate']]['percent']:.1f}%)"
+                        if cr["crate"] in cases_by_crate
+                        else "-"
+                    )
+                    + " |"
+                    for cr in cov["rust"]["by_crate"]
+                ),
+            ]
+        else:
+            rust_cov_table = [
                 "",
                 "#### Rust Line Coverage by Crate (`cargo llvm-cov`)",
                 "",
@@ -610,6 +653,10 @@ def _render_controls_health_and_work(
                     f"{cr['covered']:,} | {cr['percent']:.1f}% |"
                     for cr in cov["rust"]["by_crate"]
                 ),
+            ]
+        lines.extend(
+            [
+                *rust_cov_table,
                 "",
                 "#### Python Statement Coverage by Subpackage (`pytest --cov`)",
                 "",
@@ -726,6 +773,12 @@ def render_docs_index_summary(data: dict[str, Any]) -> str:
     hh_tot = head["hh_tot"]
     cov = data["coverage"]
     rs_pct = cov["rust"]["overall"]["percent"]
+    rs_cases = cov.get("rust_with_cases")
+    rs_cases_txt = (
+        f" (`{float(rs_cases['overall']['percent']):.1f}%` with cases)"
+        if isinstance(rs_cases, dict)
+        else ""
+    )
     py_pct = cov["python"]["overall"]["percent"]
     return (
         f"{BEGIN_SUMMARY_MARKER}\n"
@@ -747,7 +800,8 @@ def render_docs_index_summary(data: dict[str, Any]) -> str:
         f"`{hh_tot['declared_gaps']}` declared gaps, "
         f"`{hh_tot['unmeasured_pre_strict']}` unmeasured pre-strict, "
         f"`{hh_tot['undeclared_failures']}` undeclared failures), "
-        f"**{rs_pct:.1f}%** Rust / **{py_pct:.1f}%** Python line coverage, "
+        f"**{rs_pct:.1f}%** Rust{rs_cases_txt} / "
+        f"**{py_pct:.1f}%** Python line coverage, "
         f"and **{head['closed_140']} / {head['total_140']}** `#140` packages "
         "closed. See the [Live Progress & Verification Dashboard]"
         "(benchmarks/progress-dashboard.md) for per-module, per-crate, and "

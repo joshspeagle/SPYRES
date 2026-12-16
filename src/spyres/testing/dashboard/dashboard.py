@@ -489,6 +489,11 @@ def _build_cli_parser() -> argparse.ArgumentParser:
     p_cov.add_argument("--repo-root", type=pathlib.Path, default=None)
     p_cov.add_argument("--rust-json", type=pathlib.Path, required=True)
     p_cov.add_argument("--python-json", type=pathlib.Path, required=True)
+    p_cov.add_argument(
+        "--rust-with-cases-json", type=pathlib.Path, default=None
+    )
+    p_cov.add_argument("--case-mode", type=str, default=None)
+    p_cov.add_argument("--cases-measured", type=int, default=None)
     p_cov.add_argument("--measured-commit", type=str, default=None)
     p_cov.add_argument("--measured-at-utc", type=str, default=None)
 
@@ -541,6 +546,13 @@ def dashboard_main(argv: list[str] | None = None) -> int:
             out,
             measured_at_utc=ns.measured_at_utc,
             measured_commit=ns.measured_commit,
+            rust_with_cases_json_path=(
+                ns.rust_with_cases_json.resolve()
+                if ns.rust_with_cases_json is not None
+                else None
+            ),
+            case_mode=ns.case_mode,
+            cases_measured=ns.cases_measured,
         )
         print(f"Updated {out.relative_to(repo_root)}")
         return 0

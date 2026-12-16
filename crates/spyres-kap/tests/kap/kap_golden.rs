@@ -343,7 +343,12 @@ fn count_fixed_slices(prefix: &str) -> usize {
         .unwrap_or_else(|| panic!("missing fixed set {prefix}"))
         .z_tables
         .iter()
-        .map(|zt| zt.x_tables.iter().filter(|xt| xt.raw_i16.is_some()).count())
+        .map(|zt| {
+            zt.x_tables
+                .iter()
+                .filter(|xt| xt.raw_grid.is_some())
+                .count()
+        })
         .sum()
 }
 
@@ -391,7 +396,7 @@ fn test_kap_full_tables_all_slices_loaded_and_distinct() {
         assert_eq!(x_cnt, 40, "{expected_co} must have all 40 (Z, X) tables");
         for zt in &set.z_tables {
             for xt in &zt.x_tables {
-                assert!(xt.co_tables.iter().all(|sub| sub.raw_i16.is_some()));
+                assert!(xt.co_tables.iter().all(|sub| sub.raw_grid.is_some()));
             }
         }
     }

@@ -638,8 +638,7 @@ fn test_star_evolve_step_once_equals_part1_then_part2_bit_for_bit() {
         matches!(out, StarEvolveStepResult::KeepGoing(_)),
         "expected keep_going, got {out:?}"
     );
-    let do_remesh =
-        b.controls.okay_to_remesh && b.controls.mesh_delta_coeff > 0.0;
+    let do_remesh = b.controls.okay_to_remesh;
     let op_split_burn = b.controls.op_split_burn;
     let p1 = star_evolve_step_part1(&mut b, true, true, do_remesh, &mut ex_b)
         .expect("part1");
@@ -677,4 +676,27 @@ fn test_xtra_arrays_copy_on_new_generation_and_rollback_on_restore_from_old() {
     assert_eq!(m.aux.step_hist.ixtra[1], 4);
     assert_eq!(m.aux.step_hist.xtra[7].to_bits(), 12.5_f64.to_bits());
     assert!(m.aux.step_hist.lxtra[0]);
+}
+
+#[test]
+fn test_942_remesh_runs_when_okay_to_remesh_even_if_mesh_delta_coeff_is_zero()
+{
+    let mut m = zams_1m();
+    m.doing_first_model_of_run = false;
+    m.dt_next = 1.0e5 * spyres_const::SECYER;
+    m.controls.okay_to_remesh = true;
+    m.controls.mesh_delta_coeff = 0.0;
+    let mut extras = DefaultStarExtras;
+    let err = star_evolve_step_once(&mut m, true, &mut extras)
+        .expect_err("non-positive mesh_delta_coeff still enters adjust_mesh");
+    assert!(matches!(err, StarError::InvalidInput(_)), "got {err:?}");
+    assert!(
+        err.to_string().contains("max_dq")
+            && err.to_string().contains("min_dq"),
+        "expected mesh_plan max_dq < min_dq error, got {err}"
+    );
+    assert_eq!(
+        m.aux.step_hist.result_reason,
+        crate::state::aux_hooks::ResultReason::AdjustMeshFailed
+    );
 }

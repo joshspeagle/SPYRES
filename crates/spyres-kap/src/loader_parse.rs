@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Binary cursor and parser (`FMKAP001` format) for `kap_tables.bin`.
+//! Binary cursor and parser (`FMKAP001` / `FMKAP002` format) for `kap_tables.bin`.
 
 use crate::loader::{
     find_in_dxs, find_next_dxc_table, find_next_dxo_table, get_dx_lookup,
     AesopusData, AesopusSlice, AesopusZSet, KapCnData, KapCnZSet, KapCoSet,
     KapCoSubTable, KapCoXTable, KapCoZTable, KapFixedSet, KapTables, KapXTable,
-    KapZTable,
+    KapZTable, RawKapGrid,
 };
+use crate::loader_cache::{KAP_FULL_BIN_MAGIC, KAP_FULL_BIN_MAGIC_V2};
 use crate::types::KapError;
 use std::sync::OnceLock;
 
@@ -81,6 +82,24 @@ impl<'a> Cursor<'a> {
         let (chunks, _) = raw.as_chunks::<4>();
         Ok(chunks.iter().copied().map(f32::from_le_bytes).collect())
     }
+    fn raw_grid_for_tag(
+        &mut self,
+        tag: u8,
+        grid_len: usize,
+        is_v2: bool,
+        section: &str,
+    ) -> Result<Option<RawKapGrid>, KapError> {
+        match tag {
+            0 => Ok(None),
+            1 => Ok(Some(RawKapGrid::ScaledI16(self.i16_vec(grid_len)?))),
+            2 if is_v2 => {
+                Ok(Some(RawKapGrid::RawF64(self.f64_vec(grid_len, section)?)))
+            }
+            _ => Err(KapError::TableIo(format!(
+                "invalid {section} grid storage tag {tag} (is_v2={is_v2}) in kap_tables.bin"
+            ))),
+        }
+    }
     fn string(&mut self) -> Result<String, KapError> {
         let len = self.u32()?;
         let s = std::str::from_utf8(self.take(len)?).map_err(|e| {
@@ -90,17 +109,21 @@ impl<'a> Cursor<'a> {
     }
 }
 
-/// Unpack the `FMKAP001` binary payload into [`KapTables`].
+/// Unpack the `FMKAP001` or `FMKAP002` binary payload into [`KapTables`].
 ///
 /// # Errors
 /// Returns [`KapError::TableIo`] if the binary header, length, or payload
 /// layout is malformed.
 pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
-    if bytes.get(..8) != Some(b"FMKAP001".as_slice()) {
-        return Err(KapError::TableIo(
-            "invalid kap_tables.bin header magic".to_string(),
-        ));
-    }
+    let is_v2 = match bytes.get(..8) {
+        Some(m) if m == KAP_FULL_BIN_MAGIC => false,
+        Some(m) if m == KAP_FULL_BIN_MAGIC_V2 => true,
+        _ => {
+            return Err(KapError::TableIo(
+                "invalid kap_tables.bin header magic".to_string(),
+            ));
+        }
+    };
     let mut cur = Cursor::new(&bytes[8..]);
 
     let num_fixed = cur.u32()?;
@@ -114,10 +137,15 @@ pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
             let num_xs = cur.u32()?;
             let mut x_tables = Vec::with_capacity(num_xs.min(64));
             for _ in 0..num_xs {
-                let present = cur.u8()? != 0;
+                let kind = cur.u8()?;
                 let x = cur.f64(&format!("{prefix}.x"))?;
                 let z_val = cur.f64(&format!("{prefix}.z_val"))?;
-                if present {
+                if kind != 0 {
+                    if !(kind == 1 || (is_v2 && kind == 2)) {
+                        return Err(KapError::TableIo(format!(
+                            "invalid fixed grid storage tag {kind} (is_v2={is_v2}) in kap_tables.bin"
+                        )));
+                    }
                     let log_r_min = cur.f64(&format!("{prefix}.log_r_min"))?;
                     let log_r_max = cur.f64(&format!("{prefix}.log_r_max"))?;
                     let log_t_min = cur.f64(&format!("{prefix}.log_t_min"))?;
@@ -134,7 +162,8 @@ pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
                                 "fixed grid size overflow".to_string(),
                             )
                         })?;
-                    let raw_i16 = Some(cur.i16_vec(grid_len)?);
+                    let raw_grid =
+                        cur.raw_grid_for_tag(kind, grid_len, is_v2, "fixed")?;
                     x_tables.push(KapXTable {
                         x,
                         z: z_val,
@@ -144,7 +173,7 @@ pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
                         log_t_max,
                         log_rs,
                         log_ts,
-                        raw_i16,
+                        raw_grid,
                         spline: OnceLock::new(),
                     });
                 } else {
@@ -157,7 +186,7 @@ pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
                         log_t_max: 8.7,
                         log_rs: Vec::new(),
                         log_ts: Vec::new(),
-                        raw_i16: None,
+                        raw_grid: None,
                         spline: OnceLock::new(),
                     });
                 }
@@ -210,12 +239,9 @@ pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
                     for n in 0..num_co_tables {
                         let dxc = cur.f64(&format!("{prefix}.dxc"))?;
                         let dxo = cur.f64(&format!("{prefix}.dxo"))?;
-                        let keep_sub = cur.u8()? != 0;
-                        let raw_i16 = if keep_sub {
-                            Some(cur.i16_vec(grid_len)?)
-                        } else {
-                            None
-                        };
+                        let sub_tag = cur.u8()?;
+                        let raw_grid = cur
+                            .raw_grid_for_tag(sub_tag, grid_len, is_v2, "CO")?;
                         let ixc = find_in_dxs(dxc);
                         if ixc > 0 {
                             let ixo = find_in_dxs(dxo);
@@ -229,7 +255,7 @@ pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
                             dxo,
                             dxc_lookup: get_dx_lookup(dxc, z),
                             dxo_lookup: get_dx_lookup(dxo, z),
-                            raw_i16,
+                            raw_grid,
                             spline: OnceLock::new(),
                         });
                     }
@@ -379,10 +405,26 @@ pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
         for (k, v) in fns.iter_mut().enumerate() {
             *v = cur.f64(&format!("kapcn.z[{iz}].fns[{k}]"))?;
         }
-        let mut raw_i16 = Vec::with_capacity(63);
+        let mut raw_grids = Vec::with_capacity(63);
         let mut splines = Vec::with_capacity(63);
         for _ in 0..63 {
-            raw_i16.push(cur.i16_vec(cn_grid_len)?);
+            let grid = if is_v2 {
+                let kind = cur.u8()?;
+                if kind == 0 {
+                    return Err(KapError::TableIo(
+                        "kapCN subgrid tag cannot be 0 in FMKAP002".to_string(),
+                    ));
+                }
+                cur.raw_grid_for_tag(kind, cn_grid_len, true, "kapCN")?
+                    .ok_or_else(|| {
+                        KapError::TableIo(
+                            "missing kapCN subgrid payload".to_string(),
+                        )
+                    })?
+            } else {
+                RawKapGrid::ScaledI16(cur.i16_vec(cn_grid_len)?)
+            };
+            raw_grids.push(grid);
             splines.push(OnceLock::new());
         }
         cn_zs.push(z_val);
@@ -390,7 +432,7 @@ pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
             z: z_val,
             fcs,
             fns,
-            raw_i16,
+            raw_grids,
             splines,
         });
     }

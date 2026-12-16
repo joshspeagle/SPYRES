@@ -602,7 +602,7 @@ pub fn read_kap_x_table_cache(
         log_t_max: c_log_t_max,
         log_rs,
         log_ts,
-        raw_i16: None,
+        raw_grid: None,
         spline: make_spline_cell(coeffs, ili_rs, ili_ts),
     })
 }
@@ -651,7 +651,7 @@ fn parse_fixed_ascii_body<'a>(
         log_t_max: hdr.log_t_max,
         log_rs,
         log_ts,
-        raw_i16: None,
+        raw_grid: None,
         spline: make_spline_cell(coeffs, ili_rs, ili_ts),
     })
 }
@@ -710,7 +710,7 @@ pub fn prepare_kap_x_table(
             log_t_max: hdr.log_t_max,
             log_rs: Vec::new(),
             log_ts: Vec::new(),
-            raw_i16: None,
+            raw_grid: None,
             spline: OnceLock::new(),
         });
     }
@@ -945,7 +945,7 @@ pub fn read_kap_co_x_table_cache(
             dxo,
             dxc_lookup: get_dx_lookup(dxc, zz),
             dxo_lookup: get_dx_lookup(dxo, zz),
-            raw_i16: None,
+            raw_grid: None,
             spline: make_spline_cell(coeffs, ili_rs, ili_ts),
         });
     }
@@ -1095,7 +1095,7 @@ fn parse_co_ascii_body<'a>(
             dxo,
             dxc_lookup: get_dx_lookup(dxc, zz),
             dxo_lookup: get_dx_lookup(dxo, zz),
-            raw_i16: None,
+            raw_grid: None,
             spline: make_spline_cell(coeffs, ili_rs, ili_ts),
         });
     }

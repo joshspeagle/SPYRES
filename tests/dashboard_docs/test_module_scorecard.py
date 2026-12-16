@@ -681,3 +681,60 @@ def test_dashboard_collect_coverage_cli_writes_measured_metadata(
     )
     assert saved["measured_at_utc"] == "2026-12-05T18:56:50Z"
     assert saved["measured_commit"] == "deadbeef1234"
+
+    cases_raw = tmp_path / "rust_with_cases.json"
+    cases_raw.write_text(
+        json.dumps(
+            {
+                "data": [
+                    {
+                        "files": [
+                            {
+                                "filename": (
+                                    "/repo/crates/spyres-math/src/lib.rs"
+                                ),
+                                "summary": {
+                                    "lines": {"count": 10, "covered": 10}
+                                },
+                            }
+                        ]
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    rc_cases = dashboard.dashboard_main(
+        [
+            "collect-coverage",
+            "--repo-root",
+            str(tmp_path),
+            "--rust-json",
+            str(rust_raw),
+            "--python-json",
+            str(py_raw),
+            "--rust-with-cases-json",
+            str(cases_raw),
+            "--case-mode",
+            "short",
+            "--cases-measured",
+            "16",
+            "--measured-commit",
+            "deadbeef1234",
+            "--measured-at-utc",
+            "2026-12-05T18:56:50Z",
+        ]
+    )
+    assert rc_cases == 0
+    saved_cases = json.loads(
+        (tmp_path / _scorecard.COVERAGE_SUMMARY_JSON_REL).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert saved_cases["rust_with_cases"]["overall"] == {
+        "lines": 10,
+        "covered": 10,
+        "percent": 100.0,
+    }
+    assert saved_cases["rust_with_cases"]["case_mode"] == "short"
+    assert saved_cases["rust_with_cases"]["cases_measured"] == 16

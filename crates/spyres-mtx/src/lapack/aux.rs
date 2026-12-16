@@ -913,7 +913,8 @@ pub fn dgeequ(m: usize, n: usize, a: &[f64], lda: usize) -> Equil {
     let r = &mut out.r;
     for j in 1..=n {
         for i in 1..=m {
-            r[i - 1] = fmax(r[i - 1], a[ix(i, j, lda)].abs());
+            // `dgeequ_+0x1ce`: `maxsd (%r8,%rax,8), %xmm0` (`#1411`).
+            r[i - 1] = fmax(a[ix(i, j, lda)].abs(), r[i - 1]);
         }
     }
     let mut rcmin = bignum;
@@ -950,7 +951,8 @@ pub fn dgeequ(m: usize, n: usize, a: &[f64], lda: usize) -> Equil {
     for cj in c.iter_mut() {
         *cj = 1.0 / fmin(fmax(*cj, smlnum), bignum);
     }
-    out.colcnd = fmax(rcmin, smlnum) / fmin(rcmax, bignum);
+    // `dgeequ_+0x4d4,+0x4d8`: `maxsd %xmm4 (rcmin), %xmm2 (SMLNUM)` (`#1411`).
+    out.colcnd = fmax(smlnum, rcmin) / fmin(rcmax, bignum);
     out
 }
 

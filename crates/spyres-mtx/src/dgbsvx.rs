@@ -13,7 +13,7 @@ use crate::precond::{
     compute_block_preconditioner,
 };
 use crate::MtxError;
-use spyres_math::f_div_mesa;
+use spyres_math::{f_div_mesa, f_max_mesa};
 
 /// Solution vector, 1-norm reciprocal condition estimate, and applied scale
 /// factors returned by `dgbsvx_*` and equilibrated solvers.
@@ -220,17 +220,16 @@ pub fn mtx_dgbsvx_banded_pc(
 /// (`ldab >= 2 * kl + ku + 1`, diagonal at `row = ldab - 1 - kl`) using
 /// row-max preconditioning, LU factorization, and `rcond_banded`.
 ///
-/// Zero preconditioner sums continue to report [`MtxError::SingularMatrix`]
-/// here (`dgbsvx_banded`), departing from upstream
-/// `mtx/private/DGBSVX_wrapper.f90:63,78,87,94` which divides without checking
-/// (deferred to follow-up). Non-finite entries propagate via IEEE-754 arithmetic
-/// (`#1213`).
+/// Zero preconditioner entries follow IEEE-754 division without throwing an
+/// invented preconditioner `SingularMatrix` error (`#1412`), matching upstream
+/// `mtx/private/DGBSVX_wrapper.f90:63,78,87,94`; `DGBTRF`/`DGBCON` still
+/// report `SingularMatrix` or `NonFiniteInput` (`#1213`, `#1326`).
 ///
 /// # Errors
 ///
 /// Returns [`MtxError::InvalidParameter`] or [`MtxError::DimensionMismatch`] on
-/// invalid shapes, [`MtxError::SingularMatrix`] on zero preconditioner row or
-/// zero LU pivot, or [`MtxError::NonFiniteInput`] from `rcond_banded`
+/// invalid shapes, [`MtxError::SingularMatrix`] on zero LU pivot in `dgbtrf` /
+/// `rcond_banded`, or [`MtxError::NonFiniteInput`] from `rcond_banded`
 /// (`#1326`).
 pub fn dgbsvx_banded(
     n: usize,
@@ -258,11 +257,9 @@ pub fn dgbsvx_banded(
         let i_max = (j + kl).min(n - 1);
         for i in i_min..=i_max {
             let row = (diag + i) - j;
-            pc[i] = pc[i].max(ab[row * n + j].abs());
+            // `pre_conditioners.o:0x113,0x192,0x212`: `maxsd (%rdx), %xmm0` (#1411).
+            pc[i] = f_max_mesa(ab[row * n + j].abs(), pc[i]);
         }
-    }
-    if let Some((idx, _)) = pc.iter().enumerate().find(|&(_, &v)| v == 0.0) {
-        return Err(MtxError::SingularMatrix(idx));
     }
 
     let mut ab_scaled = vec![0.0_f64; ldab * n];
@@ -271,11 +268,14 @@ pub fn dgbsvx_banded(
         let i_max = (j + kl).min(n - 1);
         for i in i_min..=i_max {
             let row = (diag + i) - j;
-            ab_scaled[row * n + j] = ab[row * n + j] / pc[i];
+            ab_scaled[row * n + j] = f_div_mesa(ab[row * n + j], pc[i]);
         }
     }
-    let mut x: Vec<f64> =
-        b.iter().zip(pc.iter()).map(|(&bi, &pi)| bi / pi).collect();
+    let mut x: Vec<f64> = b
+        .iter()
+        .zip(pc.iter())
+        .map(|(&bi, &pi)| f_div_mesa(bi, pi))
+        .collect();
 
     let mut lu = ab_scaled.clone();
     let mut ipiv = vec![0usize; n];

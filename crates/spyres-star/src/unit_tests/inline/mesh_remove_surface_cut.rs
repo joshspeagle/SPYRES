@@ -514,6 +514,8 @@ fn pre_cut_carried_state_and_cut_preserve_run_surface_energy_and_hook_state() {
     model.surf_pt = surf_pt;
     model.ln_t_surf_ad = ln_t_ad;
     model.ln_peos_surf_ad = ln_p_ad;
+    model.t_surf = spyres_math::exp(9.5);
+    model.p_surf = spyres_math::exp(35.0);
     model.tau_base = 0.625;
     model.num_retries = 7;
     model.num_redos = 4;
@@ -582,6 +584,8 @@ fn pre_cut_carried_state_and_cut_preserve_run_surface_energy_and_hook_state() {
     assert_eq!(fresh.surf_pt, surf_pt);
     assert_eq!(fresh.ln_t_surf_ad, ln_t_ad);
     assert_eq!(fresh.ln_peos_surf_ad, ln_p_ad);
+    assert_eq!(fresh.t_surf.to_bits(), spyres_math::exp(9.5).to_bits());
+    assert_eq!(fresh.p_surf.to_bits(), spyres_math::exp(35.0).to_bits());
     assert_eq!(fresh.tau_base.to_bits(), 0.625_f64.to_bits());
     assert_eq!(fresh.num_retries, 7);
     assert_eq!(fresh.num_redos, 4);
@@ -685,6 +689,8 @@ fn pre_cut_carried_state_and_cut_preserve_run_surface_energy_and_hook_state() {
     assert_ne!(model.surf_pt, surf_pt);
     assert_ne!(model.ln_t_surf_ad, ln_t_ad);
     assert_ne!(model.ln_peos_surf_ad, ln_p_ad);
+    assert_ne!(model.t_surf.to_bits(), spyres_math::exp(9.5).to_bits());
+    assert_ne!(model.p_surf.to_bits(), spyres_math::exp(35.0).to_bits());
     assert_eq!(model.tau_base.to_bits(), 0.625_f64.to_bits());
     assert_eq!(model.num_retries, 7);
     assert!(model.num_redos >= 4);
@@ -1020,6 +1026,8 @@ fn star_model_fields_have_explicit_cut_disposition() {
         surf_pt: _,
         ln_peos_surf_ad: _,
         ln_t_surf_ad: _,
+        t_surf: _,
+        p_surf: _,
         aux: _,
         controls_namelist: _,
         rates_run: _,

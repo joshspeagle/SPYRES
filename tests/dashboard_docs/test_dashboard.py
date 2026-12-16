@@ -280,7 +280,8 @@ def test_site_files_publish_badge_endpoints_matching_the_overview() -> None:
     data = dashboard.build_dashboard_data(REPO_ROOT, mesa_dir)
     files = dashboard.render_site_files(data)
     specs = _overview.badge_specs(data, _render.summarize_headline(data))
-    assert len(specs) == 7
+    expected_badges = 8 if "rust_with_cases" in data["coverage"] else 7
+    assert len(specs) == expected_badges
     for spec in specs:
         payload = json.loads(files[f"badges/{spec.slug}.json"])
         assert payload == {
@@ -525,6 +526,83 @@ def test_coverage_parsers_aggregate_crate_and_subpackage_totals() -> None:
         "spyres",
         "spyres.eos",
     ]
+
+
+def test_llvm_cov_parser_excludes_spyres_py_and_renders_cases_badge() -> None:
+    """`spyres-py` is excluded and `rust_with_cases` drives the extra badge."""
+    llvm_sample = {
+        "data": [
+            {
+                "files": [
+                    {
+                        "filename": "/work/crates/spyres-math/src/lib.rs",
+                        "summary": {"lines": {"count": 100, "covered": 85}},
+                    },
+                    {
+                        "filename": "/work/crates/spyres-py/src/lib.rs",
+                        "summary": {"lines": {"count": 500, "covered": 10}},
+                    },
+                ]
+            }
+        ]
+    }
+    rs_out = _coverage.parse_llvm_cov_summary(llvm_sample)
+    assert [r["crate"] for r in rs_out["by_crate"]] == ["spyres-math"]
+    assert rs_out["overall"] == {"lines": 100, "covered": 85, "percent": 85.0}
+
+    mesa_dir = fetch.resolve_mesa_test_inputs_dir()
+    base_data = dashboard.build_dashboard_data(REPO_ROOT, mesa_dir)
+    base_cov = dict(base_data["coverage"])
+    base_cov.pop("rust_with_cases", None)
+    base_data["coverage"] = base_cov
+    head = _render.summarize_headline(base_data)
+    specs_without = _overview.badge_specs(base_data, head)
+    assert [s.slug for s in specs_without] == [
+        "routines-ported",
+        "exact-oracle",
+        "cases-passing",
+        "undeclared-failures",
+        "rust-coverage",
+        "python-coverage",
+        "packages-closed",
+    ]
+
+    with_cases = dict(base_cov)
+    with_cases["rust_with_cases"] = {
+        "tool": "cargo llvm-cov",
+        "case_mode": "short",
+        "cases_measured": 16,
+        "overall": {"lines": 100, "covered": 92, "percent": 92.0},
+        "by_crate": [
+            {
+                "crate": r["crate"],
+                "lines": r["lines"],
+                "covered": min(r["lines"], r["covered"] + 1),
+                "percent": 92.0,
+            }
+            for r in base_cov["rust"]["by_crate"]
+        ],
+    }
+    base_data["coverage"] = with_cases
+    specs_with = _overview.badge_specs(base_data, head)
+    assert len(specs_with) == 8
+    case_badge = specs_with[5]
+    assert case_badge.slug == "rust-coverage-cases"
+    assert case_badge.label == "Rust coverage (+ cases)"
+    assert case_badge.message == "92.0%"
+
+    ov_lines = _overview.render_overview(base_data, head)
+    assert len(ov_lines) <= 160
+    assert "Rust (+ cases) 92.0%" in "\n".join(ov_lines)
+
+    page = _render.render_docs_page(base_data)
+    assert "`short`, `16` cases" in page
+    assert (
+        "| Crate | Executable Lines | Covered Lines | Unit Cov | With Cases |"
+        in page
+    )
+    idx_md = _render.render_docs_index_summary(base_data)
+    assert "(`92.0%` with cases)" in idx_md
 
 
 def test_dashboard_separates_pass_and_tolerance_pass_and_surfaces_first_diff(
