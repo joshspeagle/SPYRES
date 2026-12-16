@@ -214,9 +214,9 @@ acoustic_r_div_R_phot
     }
 }
 
-/// Profile columns whose upstream quantity SPYRES does not compute yet: each
-/// returns a not-ported error naming its owning package (#1616).
-const NOT_PORTED_PROFILE_COLUMNS: &[&str] = &["max_abs_xa_corr"];
+/// Every canonical scalar column in `star_profile_def` evaluates without
+/// unimplemented stubs (#1781, #1782, #1783).
+const NOT_PORTED_PROFILE_COLUMNS: &[&str] = &[];
 
 #[test]
 fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
@@ -496,4 +496,197 @@ fn test_flux_limit_profile_columns_read_stored_aux_values() {
         eval_float("flux_limit_lambda", &model, &ctx, &pfx, 2).to_bits(),
         0.66_f64.to_bits()
     );
+}
+
+fn s3_profile_eval_test_model() -> StarModel {
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+    let h1 = catalog.get_nuclide_index("h1").expect("h1");
+    let he4 = catalog.get_nuclide_index("he4").expect("he4");
+    let mut model = StarModel::new(
+        2,
+        vec![h1, he4],
+        crate::StarJobControls::default(),
+        crate::StarControls::default(),
+    );
+    model.mstar = M_SUN;
+    model.dt = 1.0e5;
+    model.m = vec![M_SUN, 0.5 * M_SUN];
+    model.m_grav = model.m.clone();
+    model.dm = vec![0.5 * M_SUN, 0.5 * M_SUN];
+    model.dm_bar = model.dm.clone();
+    model.q = vec![1.0, 0.5];
+    model.dq = vec![0.5, 0.5];
+    model.r = vec![R_SUN, 0.5 * R_SUN];
+    model.ln_r = model.r.iter().map(|v| spyres_math::log(*v)).collect();
+    model.rmid = vec![0.75 * R_SUN, 0.25 * R_SUN];
+    model.rho = vec![1.0, 10.0];
+    model.lnd = model.rho.iter().map(|v| spyres_math::log(*v)).collect();
+    model.t = vec![1.0e5, 1.0e6];
+    model.ln_t = model.t.iter().map(|v| spyres_math::log(*v)).collect();
+    model.lum = vec![L_SUN, 0.5 * L_SUN];
+    model.peos = vec![1.0e6, 1.0e10];
+    model.opacity = vec![0.3; 2];
+    model.tau = vec![0.67, 10.0];
+    model.gradr = vec![0.2; 2];
+    model.grada = vec![0.4; 2];
+    model.gradl = vec![0.4; 2];
+    model.gradt = vec![0.2; 2];
+    model
+}
+
+fn s3_eval_ctx_and_prefix(
+    model: &StarModel,
+) -> (StepReportContext, ProfilePrefixCache) {
+    let specs =
+        parse_star_profile_columns("psi_roche\nmax_abs_xa_corr\n", None)
+            .expect("parse specs");
+    let ctx = StepReportContext::compute_checked(model).expect("ctx");
+    let pfx = ProfilePrefixCache::build(model, &ctx, &specs).expect("pfx");
+    (ctx, pfx)
+}
+
+#[test]
+fn test_psi_roche_without_tidal_deformation_returns_minus_99() {
+    let model = s3_profile_eval_test_model();
+    let (ctx, pfx) = s3_eval_ctx_and_prefix(&model);
+    assert_eq!(eval_float("psi_roche", &model, &ctx, &pfx, 0), -99.0);
+}
+
+#[test]
+fn test_psi_roche_with_tidal_deformation_errors_citing_1583() {
+    struct DummyTidal;
+    impl crate::state::aux_hooks::TidalDeformationHook for DummyTidal {
+        fn eval_shell(
+            &self,
+            _k: usize,
+            _r_cm: f64,
+            _omega: f64,
+        ) -> crate::state::aux_hooks::TidalShellDeformation {
+            crate::state::aux_hooks::TidalShellDeformation::default()
+        }
+    }
+
+    let mut model = s3_profile_eval_test_model();
+    model.aux.tidal_deformation = Some(
+        crate::state::aux_hooks::TidalDeformationHandle(std::sync::Arc::new(
+            DummyTidal,
+        )),
+    );
+    let (ctx, pfx) = s3_eval_ctx_and_prefix(&model);
+    let psi_err = eval_profile_scalar("psi_roche", &model, &ctx, &pfx, 0)
+        .expect_err("psi_roche with tidal_deformation must error");
+    assert!(
+        psi_err.to_string().contains("1583"),
+        "expected #1583 reference, got {psi_err}"
+    );
+}
+
+#[test]
+fn test_max_abs_xa_corr_returns_stored_aux_values() {
+    let mut model = s3_profile_eval_test_model();
+    model.aux.max_abs_xa_corr = vec![0.125, 0.375];
+    let (ctx, pfx) = s3_eval_ctx_and_prefix(&model);
+    assert_eq!(
+        eval_float("max_abs_xa_corr", &model, &ctx, &pfx, 0).to_bits(),
+        0.125_f64.to_bits()
+    );
+    assert_eq!(
+        eval_float("max_abs_xa_corr", &model, &ctx, &pfx, 1).to_bits(),
+        0.375_f64.to_bits()
+    );
+}
+
+#[test]
+fn test_max_abs_xa_corr_errors_when_aux_array_unset() {
+    let mut model = s3_profile_eval_test_model();
+    model.aux.max_abs_xa_corr.clear();
+    let (ctx, pfx) = s3_eval_ctx_and_prefix(&model);
+    assert!(eval_profile_scalar("max_abs_xa_corr", &model, &ctx, &pfx, 0).is_err());
+}
+
+#[test]
+fn test_extra_diffusion_factor_returns_zero_when_diffusion_disabled() {
+    use crate::io::profile::columns::NuclideProfileProp;
+    use crate::io::profile_getval_extra::eval_nuclide_prop;
+
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+    let h1 = catalog.get_nuclide_index("h1").expect("h1");
+    let model = s3_profile_eval_test_model();
+    assert_eq!(
+        eval_nuclide_prop(
+            &model,
+            NuclideProfileProp::ExtraDiffusionFactor,
+            h1,
+            Some(0),
+            0,
+        )
+        .expect("diffusion off -> 0"),
+        0.0
+    );
+}
+
+#[test]
+fn test_extra_diffusion_factor_returns_zero_when_isotope_absent() {
+    use crate::io::profile::columns::NuclideProfileProp;
+    use crate::io::profile_getval_extra::eval_nuclide_prop;
+
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+    let he4 = catalog.get_nuclide_index("he4").expect("he4");
+    let mut model = s3_profile_eval_test_model();
+    model.controls.do_element_diffusion = true;
+    assert_eq!(
+        eval_nuclide_prop(
+            &model,
+            NuclideProfileProp::ExtraDiffusionFactor,
+            he4,
+            None,
+            0,
+        )
+        .expect("absent isotope -> 0"),
+        0.0
+    );
+}
+
+#[test]
+fn test_extra_diffusion_factor_returns_stored_aux_value_when_diffusion_enabled() {
+    use crate::io::profile::columns::NuclideProfileProp;
+    use crate::io::profile_getval_extra::eval_nuclide_prop;
+
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+    let he4 = catalog.get_nuclide_index("he4").expect("he4");
+    let mut model = s3_profile_eval_test_model();
+    model.controls.do_element_diffusion = true;
+    model.aux.extra_diffusion_factor = vec![1.25, 2.5, 3.75, 4.5];
+    assert_eq!(
+        eval_nuclide_prop(
+            &model,
+            NuclideProfileProp::ExtraDiffusionFactor,
+            he4,
+            Some(1),
+            1,
+        )
+        .expect("stored cell 1 species 1")
+        .to_bits(),
+        4.5_f64.to_bits()
+    );
+}
+
+#[test]
+fn test_extra_diffusion_factor_errors_when_aux_array_unset() {
+    use crate::io::profile::columns::NuclideProfileProp;
+    use crate::io::profile_getval_extra::eval_nuclide_prop;
+
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+    let h1 = catalog.get_nuclide_index("h1").expect("h1");
+    let mut model = s3_profile_eval_test_model();
+    model.controls.do_element_diffusion = true;
+    model.aux.extra_diffusion_factor.clear();
+    assert!(eval_nuclide_prop(
+        &model,
+        NuclideProfileProp::ExtraDiffusionFactor,
+        h1,
+        Some(0),
+        0,
+    )
+    .is_err());
 }

@@ -118,34 +118,20 @@ pub fn trace_history_needs_get1(model: &StarModel) -> bool {
 }
 
 /// `get1_hist_value` (`star/private/history.f90:3266-3337`) as
-/// `show_trace_history_values` calls it: the value of history item `name`
-/// from the columns that are not the star's own. Returns `None` for
-/// upstream's `.false.`.
+/// `show_trace_history_values` calls it: returns the stored `pgstar_hist`
+/// entry if populated, else falls back through `extras` and `binary` columns.
+/// Returns `None` for upstream's `.false.`.
 ///
 /// The dictionary is `history_names_dict`
-/// ([`crate::io::history::names::HistoryNames::lookup`]) and the search runs
-/// through the extras, then the binary columns, as in
-/// [`crate::io::history::names::get1_hist_value`]. Two things differ from
-/// that function:
+/// ([`crate::io::history::names::HistoryNames::lookup`]) and the lookup order
+/// matches `history.f90:3281-3335`:
 ///
-/// - `show_trace_history_values` calls `do_get_data_for_history_columns`
-///   first (`do_one_utils.f90:469`), which defines `history_names_dict` in
-///   that same call while `need_to_set_history_names_etc` is set
-///   (`history.f90:584-595`). SPYRES defines the dictionary with the next
-///   history row ([`crate::io::history::names::HistoryNames::define_on_next_row`]),
-///   so while that is pending the dictionary upstream would hold is taken
-///   from the columns being defined: a name that is not one of the star's
-///   own columns is in it when it is a `run_star_extras` column or, when
-///   the binary history is part of the star's history, a binary column.
-/// - Upstream reads the value from `pgstar`'s copy of the history row once
-///   `pgstar` has stored one (`:3283-3291`); `pgstar` stores a row at the
-///   end of each step it runs (`star/job/run_star_support.f90:746-750`,
-///   `star/private/pgstar_full.f90:1570-1593`).
-///
-/// # Errors
-/// [`StarError::InvalidInput`] when the value would come from `pgstar`'s
-/// history row (`pgstar_flag` after the first model of the run): `pgstar`
-/// is not ported (`#173`).
+/// - When `pgstar_hist_vals` holds a stored row (`update_pgstar_data`,
+///   `star/private/pgstar_full.f90:1572-1614`), look up index `i` in
+///   `history_names_dict` and return `pgstar_hist_vals[i - 1]` (`:3283-3291`).
+/// - Otherwise search `extras`, then `binary` columns (`:3293-3335`). While
+///   `history_names.define_on_next_row` is pending (`history.f90:584-595`),
+///   check `extras` / appended `binary` columns directly (`#1796`).
 pub fn get1_hist_value(
     model: &StarModel,
     name: &str,
@@ -165,17 +151,16 @@ pub fn get1_hist_value(
                 .as_ref()
                 .is_some_and(|b| b.in_star_history && has(&b.columns))
     } else {
-        model.history_names.lookup(name).is_some_and(|i| i != 0)
+        let Some(i) = model.history_names.lookup(name).filter(|&i| i != 0) else {
+            return Ok(None);
+        };
+        if let Some(&val) = model.aux.step_hist.pgstar_hist_vals.get(i - 1) {
+            return Ok(Some(val));
+        }
+        true
     };
     if !in_dict {
         return Ok(None);
-    }
-    if model.job.pgstar_flag && !model.doing_first_model_of_run {
-        return Err(StarError::InvalidInput(format!(
-            "get1_hist_value('{name}') with pgstar_flag reads pgstar's stored \
-             history row (star/private/history.f90:3283-3291); pgstar is not \
-             ported (#173)"
-        )));
     }
     // `:3293-3313`, then `:3315-3335`.
     Ok(extras

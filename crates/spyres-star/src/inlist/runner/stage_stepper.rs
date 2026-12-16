@@ -705,13 +705,17 @@ impl<'a> StageStepper<'a> {
         }
         // `update_pgstar_plots` after `star_finish_step` returned
         // `keep_going` (`star/job/run_star_support.f90:746-750`): its
-        // `update_pgstar_data` gathers this model's history data
-        // (`star/private/pgstar_full.f90:1587, 1603-1608`), after the photo
-        // `star_finish_step` wrote. The plots themselves are not ported
-        // (#173).
+        // `update_pgstar_data` gathers this model's history row into
+        // `pgstar_hist_vals` (`star/private/pgstar_full.f90:1572-1614`, `#1796`),
+        // after the photo `star_finish_step` wrote. Graphical plot rendering
+        // remains headless (`#173`).
         if model.job.pgstar_flag {
-            model.aux.step_hist.history_data_model_number =
-                model.model_number as i64;
+            if let Some(lw) = logs_writer.as_deref_mut() {
+                lw.update_pgstar_history_row(model, extras)?;
+            } else {
+                model.aux.step_hist.history_data_model_number =
+                    model.model_number as i64;
+            }
         }
         // `adjust_tau_factor`, `do_rotation_near_zams` and `do_rotation`
         // after `star_finish_step` returned `keep_going`

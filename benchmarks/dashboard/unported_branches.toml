@@ -6,19 +6,19 @@ schema_version = 1
 scanned_rust_files = 1214
 test_files_excluded = 184
 test_hits_excluded = 13
-suppressed_tier2_hits = 103
-tracked_branch_hits = 54
+suppressed_tier2_hits = 102
+tracked_branch_hits = 48
 undeclared_hits = 0
 full_mismatches = 0
 unmapped_or_unwired = 3
-unported_branch = 14
+unported_branch = 9
 declared_unsupported = 0
 deferred_scope = 1
 api_subset = 9
 upstream_faithful = 11
-stale_scaffolding = 19
-comment_hits = 102
-stale_comments = 50
+stale_scaffolding = 18
+comment_hits = 100
+stale_comments = 48
 
 [[branches]]
 id = "adipls::srdist::i_inout_files_error"
@@ -548,91 +548,6 @@ status_reason = "ok"
 snippet = "load_saved_photo of an RSP photo: the RSP route after a non-restart photo load is not ported (star/job/run_star_support.f90:1624-1628)"
 
 [[branches]]
-id = "star::inlist::suite_driver_multi_stars_restart"
-crate = "spyres-star"
-path = "crates/spyres-star/src/inlist/runner/suite_driver.rs"
-symbol = "run_test_suite_photo_restart_with_extras"
-pattern_tag = "str:not_supported"
-classification = "unported_branch"
-issue = "#1787"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["star/job/run_star.f90 (partial)", "star/job/run_star_support.f90 (partial)"]
-manifest_routines = ["star/job/run_star.f90::do_run_star", "star/job/run_star_support.f90::run1_star"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "photo restart check is not supported for multi_stars stages"
-
-[[branches]]
-id = "star::io::profile_eval_max_abs_xa_corr"
-crate = "spyres-star"
-path = "crates/spyres-star/src/io/profile/eval.rs"
-symbol = "eval_profile_scalar"
-pattern_tag = "call:not_ported"
-classification = "unported_branch"
-issue = "#1782"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["star/private/profile_getval.f90 (partial)", "star/private/solver_support.f90 (partial)"]
-manifest_routines = ["star/private/profile_getval.f90::getval_for_profile", "star/private/solver_support.f90::sizequ"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "return Err(not_ported("
-
-[[branches]]
-id = "star::io::profile_eval_psi_roche"
-crate = "spyres-star"
-path = "crates/spyres-star/src/io/profile/eval.rs"
-symbol = "eval_profile_scalar"
-pattern_tag = "call:not_ported"
-classification = "unported_branch"
-issue = "#1781"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["star/private/profile_getval.f90 (partial)"]
-manifest_routines = ["star/private/profile_getval.f90::getval_for_profile"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "return Err(not_ported("
-
-[[branches]]
-id = "star::io::profile_eval_not_ported_helper"
-crate = "spyres-star"
-path = "crates/spyres-star/src/io/profile/eval.rs"
-symbol = "not_ported"
-pattern_tag = "str:not_ported"
-classification = "stale_scaffolding"
-issue = ""
-issue_state = "none"
-manifest_policy = "allow_full"
-manifest_refs = ["star/private/profile_getval.f90 (partial)"]
-manifest_routines = []
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "profile column `{column}` is not ported: SPYRES does not compute {upstream} yet (owned by package {package}, #1616)"
-
-[[branches]]
-id = "star::io::profile_extra_diffusion_factor"
-crate = "spyres-star"
-path = "crates/spyres-star/src/io/profile_getval_extra.rs"
-symbol = "eval_nuclide_prop"
-pattern_tag = "call:not_ported"
-classification = "unported_branch"
-issue = "#1783"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["star/private/profile_getval.f90 (partial)"]
-manifest_routines = ["star/private/profile_getval.f90::get_profile_val", "star/private/profile_getval.f90::getval_for_profile"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "return Err(crate::io::profile::eval::not_ported("
-
-[[branches]]
 id = "star::io::rsp_map_builtin_fallback"
 crate = "spyres-star"
 path = "crates/spyres-star/src/io/rsp_map.rs"
@@ -648,23 +563,6 @@ is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "map column <{tok}> is an upstream profile column that the profile evaluator does not support (star/private/profile_getval.f90:219-246)"
-
-[[branches]]
-id = "star::io::terminal_get1_hist_value_pgstar"
-crate = "spyres-star"
-path = "crates/spyres-star/src/io/terminal.rs"
-symbol = "get1_hist_value"
-pattern_tag = "str:not_ported"
-classification = "unported_branch"
-issue = "#1796"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["star/private/history.f90 (partial)"]
-manifest_routines = ["star/private/history.f90::get1_hist_value"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "get1_hist_value('{name}') with pgstar_flag reads pgstar's stored history row (star/private/history.f90:3283-3291); pgstar is not ported (#173)"
 
 [[branches]]
 id = "star::mesh::preview_split_merge_amr_rsp2"
@@ -1209,22 +1107,6 @@ symbol = "parser"
 pattern_tag = "str:not_ported"
 is_unwired = false
 snippet = "/// case handler is not ported) honour it the same way."
-
-[[stale_comments]]
-path = "crates/spyres-star/src/inlist/runner/stage_stepper.rs"
-crate = "spyres-star"
-symbol = "stage_stepper"
-pattern_tag = "str:not_ported"
-is_unwired = false
-snippet = "// `star_finish_step` wrote. The plots themselves are not ported"
-
-[[stale_comments]]
-path = "crates/spyres-star/src/io/terminal.rs"
-crate = "spyres-star"
-symbol = "terminal"
-pattern_tag = "str:not_ported"
-is_unwired = false
-snippet = "/// is not ported (`#173`)."
 
 [[stale_comments]]
 path = "crates/spyres-star/src/mesh/remove_surface_cut.rs"

@@ -75,9 +75,6 @@ def parse_inlist_cmd_spec(
     oy2: dict[int, str] = {}
     y_rev: dict[int, bool] = {}
     oy_rev: dict[int, bool] = {}
-    # Upstream defaults in star/defaults/pgstar.defaults:5299, 5312 are .false.
-    default_y_rev = False
-    default_oy_rev = False
 
     for blk in blocks:
         if blk.name.lower() != "pgstar":
@@ -87,22 +84,6 @@ def parse_inlist_cmd_spec(
             if not k_low.startswith(prefix):
                 continue
             tail = k_low[len(prefix) :]
-            if asg.subscript is not None and ":" in asg.subscript:
-                if tail == "yaxis1_name":
-                    y1.clear()
-                elif tail == "yaxis2_name":
-                    y2.clear()
-                elif tail == "other_yaxis1_name":
-                    oy1.clear()
-                elif tail == "other_yaxis2_name":
-                    oy2.clear()
-                elif tail == "yaxis_reversed":
-                    y_rev.clear()
-                    default_y_rev = bool(asg.value)
-                elif tail == "other_yaxis_reversed":
-                    oy_rev.clear()
-                    default_oy_rev = bool(asg.value)
-                continue
             sub_i = (
                 int(asg.subscript)
                 if asg.subscript is not None and asg.subscript.isdigit()
@@ -138,14 +119,15 @@ def parse_inlist_cmd_spec(
         oa1 = oy1.get(idx, "").strip()
         if not a1 and not oa1:
             continue
+        # Upstream defaults: star/defaults/pgstar.defaults:5299, 5312 (.false.)
         rows.append(
             (
                 a1,
                 y2.get(idx, "").strip(),
                 oa1,
                 oy2.get(idx, "").strip(),
-                y_rev.get(idx, default_y_rev),
-                oy_rev.get(idx, default_oy_rev),
+                y_rev.get(idx, False),
+                oy_rev.get(idx, False),
             )
         )
     if not x1 or not rows:

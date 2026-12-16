@@ -11,12 +11,14 @@
 //! 4. Property-based round-trip invariants via `proptest`.
 
 use std::collections::HashSet;
+use std::fmt::Write as _;
 
 use proptest::prelude::*;
 use spyres_schema::{
     is_headless_plotting_section, is_include_key,
     is_known_upstream_only_section, parse_columns_text, parse_control_value,
-    parse_defaults_text, parse_namelist_text, upstream_section_keys,
+    parse_defaults_text, parse_namelist_text,
+    parse_namelist_text_with_lower_bounds, upstream_section_keys,
     validate_namelist_block, ControlType, ControlValidationReport,
     ControlValue, SchemaError,
 };
@@ -248,4 +250,257 @@ fn test_include_keys_headless_sections_and_kap_user_keys_recognized() {
     assert!(upstream_section_keys("kap")
         .expect("kap upstream keys")
         .contains("user_kap_xs"));
+}
+
+/// Output of `benchmarks/fortran_mesa/namelist_sections_probe/probe_namelist_sections.f90`,
+/// generated with MESA SDK `x86_64-linux-26.6.1` (`GNU Fortran (GCC) 15.2.0`)
+/// under `-std=f2008`.
+const GFORTRAN_PROBE_EXPECTED: &str = include_str!(
+    "../../../../benchmarks/fortran_mesa/namelist_sections_probe/expected_output.txt"
+);
+
+fn probe_expected_line(case_name: &str) -> &str {
+    GFORTRAN_PROBE_EXPECTED
+        .lines()
+        .find(|line| {
+            line.strip_prefix("CASE ")
+                .and_then(|rest| rest.split_whitespace().next())
+                == Some(case_name)
+        })
+        .unwrap_or_else(|| panic!("missing oracle row {case_name:?}"))
+}
+
+#[derive(Default)]
+struct ProbeState {
+    arr_a: [i64; 5],
+    arr_b: [i64; 5],
+    arr_c: [i64; 6],
+    arr_d: [i64; 6],
+    arr_z: [i64; 4],
+    arr_x: [i64; 5],
+    arr_l: [bool; 4],
+    str_s: String,
+}
+
+impl ProbeState {
+    fn new() -> Self {
+        Self {
+            arr_a: [-99; 5],
+            arr_b: [-99; 5],
+            arr_c: [-99; 6],
+            arr_d: [-99; 6],
+            arr_z: [-99; 4],
+            arr_x: [-99; 5],
+            arr_l: [false; 4],
+            str_s: String::from("unset"),
+        }
+    }
+
+    fn apply(&mut self, block: &spyres_schema::NamelistBlock) {
+        let as_i64 = |val: &ControlValue| match val {
+            ControlValue::Integer(ival) => *ival,
+            other => panic!("unexpected value {other:?}"),
+        };
+        let as_real_i64 = |val: &ControlValue| match val {
+            ControlValue::Integer(ival) => *ival,
+            ControlValue::Float(fval) => {
+                format!("{fval:.0}").parse::<i64>().unwrap()
+            }
+            other => panic!("unexpected real value {other:?}"),
+        };
+        for assign in &block.assignments {
+            let sub = assign.subscript.as_deref();
+            let idx1 = || sub.map_or(1_usize, |text| text.parse().unwrap()) - 1;
+            match assign.name.to_ascii_lowercase().as_str() {
+                "a" => self.arr_a[idx1()] = as_i64(&assign.value),
+                "b" => self.arr_b[idx1()] = as_i64(&assign.value),
+                "c" => {
+                    let (r_s, c_s) = sub.unwrap().split_once(',').unwrap();
+                    let row: usize = r_s.parse().unwrap();
+                    let col: usize = c_s.parse().unwrap();
+                    self.arr_c[(col - 1) * 2 + (row - 1)] =
+                        as_i64(&assign.value);
+                }
+                "d" => self.arr_d[idx1()] = as_i64(&assign.value),
+                "z" => {
+                    let idx0: usize = sub.map_or(0, |text| text.parse().unwrap());
+                    self.arr_z[idx0] = as_i64(&assign.value);
+                }
+                "x" => self.arr_x[idx1()] = as_real_i64(&assign.value),
+                "l" => {
+                    let ControlValue::Logical(flag) = assign.value else {
+                        panic!("expected logical");
+                    };
+                    self.arr_l[idx1()] = flag;
+                }
+                "s" => {
+                    let ControlValue::String(ref text) = assign.value else {
+                        panic!("expected string");
+                    };
+                    self.str_s.clone_from(text);
+                }
+                other => panic!("unexpected probe var {other}"),
+            }
+        }
+    }
+
+    fn summary(&self) -> String {
+        let mut out = String::new();
+        let fmt_ints = |vals: &[i64]| -> String {
+            vals.iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        for (label, slice) in [
+            ("a", &self.arr_a[..]),
+            ("b", &self.arr_b[..]),
+            ("c", &self.arr_c[..]),
+            ("d", &self.arr_d[..]),
+            ("z0", &self.arr_z[..]),
+            ("x", &self.arr_x[..]),
+        ] {
+            if slice.iter().any(|&v| v != -99) {
+                let _ = write!(out, " {label}={}", fmt_ints(slice));
+            }
+        }
+        if self.arr_l.iter().any(|&v| v) {
+            let ls: String = self
+                .arr_l
+                .iter()
+                .map(|&v| if v { "T" } else { "F" })
+                .collect::<Vec<_>>()
+                .join(",");
+            let _ = write!(out, " l={ls}");
+        }
+        if self.str_s != "unset" {
+            let _ = write!(out, " s='{}'", self.str_s);
+        }
+        out
+    }
+}
+
+fn eval_probe_namelist(nml: &str) -> Result<String, SchemaError> {
+    let blocks = parse_namelist_text_with_lower_bounds(nml, &|_, name, _| {
+        isize::from(!name.eq_ignore_ascii_case("z"))
+    })?;
+    let mut state = ProbeState::new();
+    for block in &blocks {
+        state.apply(block);
+    }
+    Ok(state.summary())
+}
+
+#[test]
+fn test_namelist_parser_matches_gfortran_f2008_probe_oracle() {
+    let cases: &[(&str, &str)] = &[
+        ("whole_slice", "&p a(:) = 5 /"),
+        ("unsubscripted_scalar", "&p a = 99 /"),
+        ("real_slice_single", "&p x(2:3) = 5 /"),
+        ("range_partial", "&p b(2:4) = 1, 2 /"),
+        ("row2_open_col_single", "&p c(2,:) = 7 /"),
+        ("row2_open_col_pair", "&p c(2,:) = 7, 8 /"),
+        ("col_major_2d_slice", "&p c(1:2,1:2) = 11, 12, 13 /"),
+        ("point_multi", "&p a(3) = 1, 2 /"),
+        ("range_open_upper", "&p a(3:) = 1, 2 /"),
+        ("repeat_and_null", "&p d = 3*4, , 8 /"),
+        ("empty_rhs", "&p a = /"),
+        ("leading_null", "&p a = , 2 /"),
+        ("repeated_null", "&p a = 2*, 9 /"),
+        ("strided_pos", "&p a(2:5:2) = 10, 20 /"),
+        ("strided_neg", "&p a(5:2:-1) = 10, 20 /"),
+        ("slice_overflow_err", "&p a(2:3) = 1, 2, 3 /"),
+        ("zero_based_slice", "&p z(:) = 9 /"),
+        ("end_terminator_zero_based", "&p z = 9, 8 &end"),
+        ("bare_amp_err", "&p a = 1 2 3 &"),
+        ("space_sep_slash", "&p a = 1 2 3 /"),
+        ("inverted_slice_err", "&p a(4:2) = 1 /"),
+        ("inverted_slice_empty_err", "&p a(4:2) = /"),
+        ("implicit_start_pair", "&p a(:3) = 7, 8 /"),
+        ("quoted_amp_literal", "&p s = 'foo &' /"),
+        ("logical_slice_single", "&p l(:) = .true. /"),
+        ("logical_repeat_slice", "&p l(2:4) = 2*.true. /"),
+        (
+            "multiline_comments",
+            "&p ! open group\n  a = 10\n      20 ! second\n  s = 'a!b'\n&END",
+        ),
+    ];
+
+    for &(case_name, input) in cases {
+        let expected_row = probe_expected_line(case_name);
+        let mut parts = expected_row.splitn(4, ' ');
+        let _case_tag = parts.next().unwrap();
+        let _name = parts.next().unwrap();
+        let ios: i32 = parts.next().unwrap().parse().unwrap();
+        let tail = parts.next().unwrap_or("");
+        let expected_tail = if tail.is_empty() {
+            String::new()
+        } else {
+            format!(" {tail}")
+        };
+        let got = eval_probe_namelist(input);
+        if ios == 0 {
+            let got_tail =
+                got.unwrap_or_else(|e| panic!("{case_name} unexpectedly failed: {e}"));
+            assert_eq!(got_tail, expected_tail, "mismatch on case {case_name}");
+        } else {
+            assert!(
+                got.is_err(),
+                "expected ParseError matching ios={ios} on case {case_name}, got {got:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_namelist_zero_stride_returns_parse_error() {
+    assert!(parse_namelist_text("&controls\n  x_ctrl(1:3:0) = 1.0d0\n/\n").is_err());
+}
+
+#[test]
+fn test_namelist_null_assignment_on_unknown_control_fails_validation() {
+    let schema = parse_defaults_text(SAMPLE_EOS_DEFAULTS).unwrap();
+    let blocks = parse_namelist_text("&eos\n  bogus_ctrl = /\n").unwrap();
+    assert!(validate_namelist_block(&blocks[0], &schema, false).is_err());
+}
+
+#[test]
+fn test_namelist_default_astero_lower_bound_resolves_nl_zero_based() {
+    let blocks =
+        parse_namelist_text("&astero_search_controls\n  nl(:) = 2\n/\n")
+            .unwrap();
+    assert_eq!(blocks[0].assignments.len(), 1);
+    assert_eq!(blocks[0].assignments[0].subscript.as_deref(), Some("0"));
+}
+
+#[test]
+fn test_namelist_default_astero_lower_bound_resolves_2d_zero_first_one_second() {
+    let blocks = parse_namelist_text(
+        "&astero_search_controls\n  freq_target(0,:) = 100.0d0, 200.0d0\n/\n",
+    )
+    .unwrap();
+    assert_eq!(blocks[0].assignments.len(), 2);
+    assert_eq!(blocks[0].assignments[0].subscript.as_deref(), Some("0,1"));
+    assert_eq!(blocks[0].assignments[1].subscript.as_deref(), Some("0,2"));
+}
+
+#[test]
+fn test_namelist_2d_open_both_dims_single_value_sets_leading_element() {
+    let blocks =
+        parse_namelist_text("&pgstar\n  Text_Summary1_name(:,:) = ''\n/\n")
+            .unwrap();
+    assert_eq!(blocks[0].assignments.len(), 1);
+    assert_eq!(blocks[0].assignments[0].subscript.as_deref(), Some("1,1"));
+    assert_eq!(
+        blocks[0].assignments[0].value,
+        ControlValue::String(String::new())
+    );
+}
+
+#[test]
+fn test_namelist_2d_open_first_dim_multiple_values_returns_parse_error() {
+    assert!(parse_namelist_text(
+        "&pgstar\n  Text_Summary1_name(:,:) = 'a', 'b'\n/\n"
+    )
+    .is_err());
 }

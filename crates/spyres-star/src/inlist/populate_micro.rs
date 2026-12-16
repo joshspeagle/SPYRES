@@ -49,52 +49,32 @@ fn apply_micro_indexed_slice<T: Clone>(
     sec_name: &str,
     sec: &SectionControls,
     key: &str,
-    allow_scalar_as_first: bool,
     dst: &mut [T],
     extract: impl Fn(&ControlValue) -> Result<T, String>,
 ) -> Result<(), StarError> {
     let low = key.to_ascii_lowercase();
-    if let Some(val) = sec.scalars.get(&low) {
-        if !allow_scalar_as_first {
+    for (sub_opt, val) in sec.ordered_assignments(&low) {
+        let (idx, ctx) = match sub_opt {
+            None => (1_usize, format!("'&{sec_name}::{low}'")),
+            Some(sub) => {
+                let parsed = sub.trim().parse::<usize>().map_err(|_| {
+                    StarError::InvalidInput(format!(
+                        "invalid subscript '({sub})' for '&{sec_name}::{low}'"
+                    ))
+                })?;
+                (parsed, format!("'&{sec_name}::{low}({parsed})'"))
+            }
+        };
+        if idx == 0 || idx > dst.len() {
             return Err(StarError::InvalidInput(format!(
-                "missing 1-based subscript '(1..={})' for array control '&{sec_name}::{low}'",
+                "subscript '({idx})' out of 1-based bounds (1..={}) for '&{sec_name}::{low}'",
                 dst.len()
             )));
         }
         let v = extract(val).map_err(|msg| {
-            StarError::InvalidInput(format!(
-                "invalid value for '&{sec_name}::{low}': {msg}"
-            ))
+            StarError::InvalidInput(format!("invalid value for {ctx}: {msg}"))
         })?;
-        if let Some(slot) = dst.first_mut() {
-            *slot = v;
-        }
-    }
-    if let Some(list) = sec.indexed.get(&low) {
-        for (sub, val) in list {
-            let trimmed = sub.trim();
-            let v = extract(val).map_err(|msg| {
-                StarError::InvalidInput(format!(
-                    "invalid value for '&{sec_name}::{low}({trimmed})': {msg}"
-                ))
-            })?;
-            if trimmed == ":" {
-                dst.fill(v);
-                continue;
-            }
-            let idx = trimmed.parse::<usize>().map_err(|_| {
-                StarError::InvalidInput(format!(
-                    "invalid subscript '({sub})' for '&{sec_name}::{low}'"
-                ))
-            })?;
-            if idx == 0 || idx > dst.len() {
-                return Err(StarError::InvalidInput(format!(
-                    "subscript '({idx})' out of 1-based bounds (1..={}) for '&{sec_name}::{low}'",
-                    dst.len()
-                )));
-            }
-            dst[idx - 1] = v;
-        }
+        dst[idx - 1] = v;
     }
     Ok(())
 }
@@ -287,7 +267,6 @@ impl InlistBundle {
             "eos",
             eos,
             "suffix_for_freeeos_z",
-            false,
             &mut suffixes,
             extract_string,
         )?;
@@ -444,7 +423,6 @@ impl InlistBundle {
             "eos",
             eos,
             "eos_ctrl",
-            false,
             &mut cfg.eos_ctrl,
             extract_f64,
         )?;
@@ -452,7 +430,6 @@ impl InlistBundle {
             "eos",
             eos,
             "eos_integer_ctrl",
-            false,
             &mut cfg.eos_integer_ctrl,
             extract_i64,
         )?;
@@ -460,7 +437,6 @@ impl InlistBundle {
             "eos",
             eos,
             "eos_logical_ctrl",
-            false,
             &mut cfg.eos_logical_ctrl,
             extract_bool,
         )?;
@@ -470,7 +446,6 @@ impl InlistBundle {
             "eos",
             eos,
             "eos_character_ctrl",
-            false,
             &mut eos_char_ctrl,
             extract_string,
         )?;
@@ -517,7 +492,6 @@ impl InlistBundle {
                 "kap",
                 kap,
                 int_arr_key,
-                true,
                 &mut user_i64_buf,
                 extract_i64,
             )?;
@@ -535,7 +509,6 @@ impl InlistBundle {
                 "kap",
                 kap,
                 real_arr_key,
-                true,
                 &mut user_f64_buf,
                 extract_f64,
             )?;
@@ -652,7 +625,6 @@ impl InlistBundle {
             "kap",
             kap,
             "kap_ctrl",
-            false,
             &mut kcfg.kap_ctrl,
             extract_f64,
         )?;
@@ -660,7 +632,6 @@ impl InlistBundle {
             "kap",
             kap,
             "kap_integer_ctrl",
-            false,
             &mut kcfg.kap_integer_ctrl,
             extract_i64,
         )?;
@@ -668,7 +639,6 @@ impl InlistBundle {
             "kap",
             kap,
             "kap_logical_ctrl",
-            false,
             &mut kcfg.kap_logical_ctrl,
             extract_bool,
         )?;
@@ -676,7 +646,6 @@ impl InlistBundle {
             "kap",
             kap,
             "kap_character_ctrl",
-            false,
             &mut kcfg.kap_character_ctrl,
             extract_string,
         )?;
@@ -834,7 +803,6 @@ impl InlistBundle {
                     "star_job",
                     sj,
                     "reaction_for_special_factor",
-                    true,
                     &mut rxns,
                     extract_string,
                 )?;
@@ -842,7 +810,6 @@ impl InlistBundle {
                     "star_job",
                     sj,
                     "special_rate_factor",
-                    true,
                     &mut facs,
                     extract_f64,
                 )?;
@@ -850,7 +817,6 @@ impl InlistBundle {
                     "star_job",
                     sj,
                     "filename_of_special_rate",
-                    true,
                     &mut fnames,
                     extract_string,
                 )?;

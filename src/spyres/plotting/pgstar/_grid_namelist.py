@@ -136,18 +136,6 @@ def parse_grid_namelist(
                 continue
             saw_grid_key = True
             tail = k_low[len(prefix) :]
-            if asg.subscript is not None and ":" in asg.subscript:
-                if tail == "plot_name":
-                    names.clear()
-                elif tail == "plot_row":
-                    rows.clear()
-                elif tail == "plot_col":
-                    cols.clear()
-                elif tail == "plot_rowspan":
-                    rspan.clear()
-                elif tail == "plot_colspan":
-                    cspan.clear()
-                continue
             sub_i = (
                 int(asg.subscript)
                 if asg.subscript is not None and asg.subscript.isdigit()
@@ -232,12 +220,6 @@ def _parse_stacked_panel_spec(
             if not k_low.startswith(prefix):
                 continue
             tail = k_low[len(prefix) :]
-            if asg.subscript is not None and ":" in asg.subscript:
-                if tail == "yaxis_name":
-                    y_left.clear()
-                elif tail == "other_yaxis_name":
-                    y_right.clear()
-                continue
             sub_i = (
                 int(asg.subscript)
                 if asg.subscript is not None and asg.subscript.isdigit()

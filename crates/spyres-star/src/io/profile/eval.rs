@@ -75,19 +75,6 @@ fn not_set(column: &str, field: &str) -> StarError {
     ))
 }
 
-/// Error for a profile column whose upstream source SPYRES does not compute
-/// yet, naming the package that owns it (`#1616`).
-pub(crate) fn not_ported(
-    column: &str,
-    upstream: &str,
-    package: &str,
-) -> StarError {
-    StarError::InvalidInput(format!(
-        "profile column `{column}` is not ported: SPYRES does not compute \
-         {upstream} yet (owned by package {package}, #1616)"
-    ))
-}
-
 /// Error for a face interpolation `interp_val_to_pt` could not evaluate.
 fn face_interp_failed(column: &str, e: &GyreDataError) -> StarError {
     StarError::InvalidInput(format!(
@@ -1371,12 +1358,13 @@ pub(crate) fn eval_profile_scalar(
         // 274`).
         "psi_roche" => {
             if model.aux.tidal_deformation.is_some() {
-                return Err(not_ported(
-                    name,
-                    "binary_get_roche_potential => roche_psi \
-                     (binary/private/binary_roche_deformation.f90:199-234)",
-                    "P9_binary",
-                ));
+                return Err(StarError::InvalidInput(String::from(
+                    "profile column `psi_roche` with tidal_deformation invokes \
+                     upstream `roche_psi` \
+                     (binary/private/binary_roche_deformation.f90:207, 216-219), \
+                     which indexes `b% m(this_star)` using uninitialized \
+                     `this_star`/`other_star` locals (deferred upstream bug #1583)",
+                )));
             }
             MesaCellValue::Float(-99.0)
         }
@@ -3236,13 +3224,14 @@ pub(crate) fn eval_profile_scalar(
         }
         // `s% max_abs_xa_corr(k)` is stored by `sizequ` on each solver
         // iteration (`star/private/solver_support.f90:398-502`).
-        "max_abs_xa_corr" => {
-            return Err(not_ported(
-                name,
-                "s% max_abs_xa_corr(k) (star/private/solver_support.f90:502)",
-                "P8_star_physics_mesh",
-            ));
-        }
+        "max_abs_xa_corr" => MesaCellValue::Float(
+            model
+                .aux
+                .max_abs_xa_corr
+                .get(k)
+                .copied()
+                .ok_or_else(|| unset_at("max_abs_xa_corr", k))?,
+        ),
         "tau_conv" => MesaCellValue::Float(
             crate::io::report::eval_conv_time_scale_zone(model, k),
         ),

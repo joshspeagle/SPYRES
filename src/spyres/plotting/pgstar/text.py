@@ -148,9 +148,6 @@ def parse_inlist_text_summary_spec(
             elif tail == "title":
                 title = str(asg.value).strip()
             elif tail == "name":
-                if asg.subscript is not None and ":" in asg.subscript:
-                    cells.clear()
-                    continue
                 rc = _parse_2d_subscript(asg.subscript)
                 if rc is not None:
                     cells[rc] = str(asg.value).strip()
