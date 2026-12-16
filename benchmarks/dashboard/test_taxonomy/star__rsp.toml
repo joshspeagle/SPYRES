@@ -309,3 +309,24 @@ routines = [
   "star/private/rsp_step.f90::calculate_energies",
   "star/private/rsp_step.f90::rsp_set_Teff",
 ]
+
+[[tests]]
+path = "crates/spyres-star/tests/rsp/rsp_step_relax_oracle.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/rsp_step_relax/mesa_26_4_1_rsp_step_relax.tsv (#1785, #1786)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/rsp_step_relax/mesa_26_4_1_rsp_step_relax.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/rsp_step_relax.toml"
+precision = "exact"
+routines = [
+  "star/private/evolve.f90::do_evolve_step_part1",
+  "star/private/evolve.f90::do_evolve_step_part2",
+  "star/private/evolve.f90::pick_next_timestep",
+  "star/private/relax.f90::do_relax_L_center",
+  "star/private/relax.f90::do_relax_num_steps",
+  "star/private/relax.f90::do_relax_to_limit",
+  "star/public/star_lib.f90::star_evolve_step",
+]

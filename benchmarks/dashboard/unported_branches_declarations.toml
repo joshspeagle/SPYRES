@@ -55,44 +55,6 @@ manifest_routines = []
 notes = "A05: RSP load_saved_photo non-restart path ported in S4a-3 PR1 (#1784)."
 
 [[entries]]
-id = "star::evolve::do_internal_evolve_rsp_relax"
-crate = "spyres-star"
-symbol = "star_evolve_step_outcome_checked"
-literal_fragment = "do_internal_evolve with RSP_flag"
-file_hint = "crates/spyres-star/src/evolve/evolve.rs"
-classification = "unported_branch"
-issue = "#1785"
-upstream_ref = "star/private/relax.f90"
-manifest_files = ["star/private/relax.f90", "star/private/evolve.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = [
-  "star/private/relax.f90::do_internal_evolve",
-  "star/private/evolve.f90::do_evolve_step_part1",
-  "star/private/evolve.f90::do_evolve_step_part2",
-]
-notes = "A06: relax driver rejects RSP_flag."
-
-[[entries]]
-id = "star::evolve::step_part1_rsp_flag"
-crate = "spyres-star"
-symbol = "star_evolve_step_part1_inner"
-literal_fragment = "star_evolve_step_part1 does not support rsp_flag"
-file_hint = "crates/spyres-star/src/evolve/evolve.rs"
-classification = "unported_branch"
-issue = "#1786"
-upstream_ref = "star/private/evolve.f90"
-manifest_files = ["star/private/evolve.f90", "star/public/star_lib.f90"]
-manifest_policy = "must_mark_partial"
-manifest_routines = [
-  "star/private/evolve.f90::do_evolve_step_part1",
-  "star/private/evolve.f90::do_step_part1",
-  "star/private/evolve.f90::prepare_for_new_step",
-  "star/private/evolve.f90::prepare_for_new_try",
-  "star/public/star_lib.f90::star_evolve_step_part1",
-]
-notes = "A07: binary-coupled star_evolve_step_part1 refuses rsp_flag."
-
-[[entries]]
 id = "star::init::add_fpe_checks_nan_fill"
 crate = "spyres-star"
 symbol = "add_fpe_checks"

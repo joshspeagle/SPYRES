@@ -7,11 +7,11 @@ scanned_rust_files = 1214
 test_files_excluded = 186
 test_hits_excluded = 13
 suppressed_tier2_hits = 102
-tracked_branch_hits = 47
+tracked_branch_hits = 45
 undeclared_hits = 0
 full_mismatches = 0
 unmapped_or_unwired = 3
-unported_branch = 8
+unported_branch = 6
 declared_unsupported = 0
 deferred_scope = 1
 api_subset = 9
@@ -359,40 +359,6 @@ is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "sorry: newton numerical jacobian does not support numerical block triangular jacobians."
-
-[[branches]]
-id = "star::evolve::do_internal_evolve_rsp_relax"
-crate = "spyres-star"
-path = "crates/spyres-star/src/evolve/evolve.rs"
-symbol = "star_evolve_step_outcome_checked"
-pattern_tag = "str:not_ported"
-classification = "unported_branch"
-issue = "#1785"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["star/private/do_one_utils.f90 (partial)", "star/private/evolve.f90 (partial)", "star/private/relax.f90 (partial)", "star/public/star_lib.f90 (partial)"]
-manifest_routines = ["star/private/do_one_utils.f90::do_bare_bones_check_model", "star/private/evolve.f90::do_evolve_step_part1", "star/private/evolve.f90::do_evolve_step_part2", "star/private/evolve.f90::do_step_part1", "star/private/evolve.f90::do_step_part2", "star/private/evolve.f90::prepare_for_new_step", "star/private/evolve.f90::prepare_for_new_try", "star/private/evolve.f90::prepare_to_redo", "star/private/evolve.f90::prepare_to_retry", "star/private/relax.f90::do_internal_evolve", "star/public/star_lib.f90::bare_bones_check_model", "star/public/star_lib.f90::star_prepare_to_redo", "star/public/star_lib.f90::star_prepare_to_retry"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "do_internal_evolve with RSP_flag (star/private/relax.f90:4068) is not ported"
-
-[[branches]]
-id = "star::evolve::step_part1_rsp_flag"
-crate = "spyres-star"
-path = "crates/spyres-star/src/evolve/evolve.rs"
-symbol = "star_evolve_step_part1_inner"
-pattern_tag = "str:does_not_support"
-classification = "unported_branch"
-issue = "#1786"
-issue_state = "open"
-manifest_policy = "must_mark_partial"
-manifest_refs = ["star/private/evolve.f90 (partial)", "star/public/star_lib.f90 (partial)"]
-manifest_routines = ["star/private/evolve.f90::do_evolve_step_part1", "star/private/evolve.f90::do_step_part1", "star/private/evolve.f90::prepare_for_new_step", "star/private/evolve.f90::prepare_for_new_try", "star/public/star_lib.f90::star_evolve_step_part1"]
-is_unwired = false
-is_full_mismatch = false
-status_reason = "ok"
-snippet = "star_evolve_step_part1 does not support rsp_flag"
 
 [[branches]]
 id = "star::hydro::eqns_u_flag_mass_corrections"

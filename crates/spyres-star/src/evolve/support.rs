@@ -542,11 +542,25 @@ pub fn apply_step_pre_physics_with_extras(
         model.aux.eps_wd_sedimentation.fill(0.0);
     }
 
-    // `star/private/evolve.f90:648-655`: `do_solve_omega_mix` over half the
-    // step, then `set_rotation_info(s, .false., ierr)` and
-    // `set_vars_if_needed`. Neither sets `need_to_setvars`
-    // (`star/private/hydro_rotation.f90:537-586`), so the structure solve
-    // starts from the variables of the last `set_vars`.
+    // `star/private/evolve.f90:648-672`: `do_solve_omega_mix` over half the
+    // step, `set_rotation_info`, `set_vars_if_needed`, then `other_pressure`
+    // and `check_for_extra_heat`.
+    apply_premix_omega_and_extra_heat_with_extras(model, dt, extras)
+}
+
+/// Runs the post-`RSP_flag` pre-solve tail of `implicit_mdot_loop`
+/// (`star/private/evolve.f90:648-672`): half-step `do_solve_omega_mix` (when
+/// `rotation_flag && premix_omega && !j_rot_flag && dt > 0.0`) followed by
+/// [`other_pressure_and_extra_heat`].
+///
+/// # Errors
+/// Returns [`StarError`] if omega mixing, rotation refresh, pressure/heat
+/// hooks, or variable refresh fails.
+pub(crate) fn apply_premix_omega_and_extra_heat_with_extras(
+    model: &mut StarModel,
+    dt: f64,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
+) -> Result<(), StarError> {
     if model.controls.rotation_flag
         && model.controls.mix_wind.premix_omega
         && !model.controls.j_rot_flag
@@ -569,14 +583,7 @@ pub fn apply_step_pre_physics_with_extras(
             }
         }
         crate::hydro::rotation::set_rotation_info(model, false);
-        if model.aux.need_to_setvars {
-            crate::hydro::vars::set_vars(model)?;
-            // `star/private/hydro_vars.f90:653`.
-            model.aux.need_to_setvars = false;
-        } else {
-            // `star/private/hydro_vars.f90:54`.
-            model.run_counters.num_skipped_setvars += 1;
-        }
+        set_vars_if_needed_here(model)?;
     }
 
     other_pressure_and_extra_heat(model, dt, extras)
