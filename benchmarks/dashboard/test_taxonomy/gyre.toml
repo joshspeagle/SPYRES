@@ -897,3 +897,9 @@ routines = [
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::read_model",
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
 ]
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/cov3c_gyre_coverage.rs"
+language = "rust"
+module = "gyre"
+kind = "invariant"

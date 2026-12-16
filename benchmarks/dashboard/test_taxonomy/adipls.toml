@@ -482,3 +482,9 @@ reference = "mesa_module_hex:adipls/exact_tested_values.tsv"
 recipe = "benchmarks/fortran_mesa/recipes/module_hex.toml"
 precision = "exact"
 routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
+
+[[tests]]
+path = "crates/spyres-adipls/tests/adipls/cov3c_adipls_coverage.rs"
+language = "rust"
+module = "adipls"
+kind = "invariant"
