@@ -987,8 +987,72 @@ pub fn sigout(
                     cs: out.cs,
                     nn: nnw,
                     x: x_w[..nnw].to_vec(),
-                    kernel: out.kernel,
+                    kernel: out.kernel.clone(),
                 });
+            }
+            let pr = crate::print::istdpr();
+            if pr > 0 {
+                if out.record_written {
+                    crate::print::wfmt(
+                        pr,
+                        "(///' results on rotational splitting'//' beta =',f12.7)",
+                        &[crate::print::fr(out.beta)],
+                    )?;
+                    if state.out.nprtkr > 1 {
+                        let nd = usize::try_from(state.out.nprtkr - 1)
+                            .ok()
+                            .filter(|&d| d > 0)
+                            .map_or(1, |d| 1.max(nnw.saturating_sub(1) / d));
+                        let mut items = Vec::new();
+                        for n in (0..nnw).step_by(nd) {
+                            items.push(crate::print::fi(
+                                i32::try_from(n + 1).unwrap_or(i32::MAX),
+                            ));
+                            items.push(crate::print::fr(x_w[n]));
+                            items.push(crate::print::fr(out.kernel[n]));
+                        }
+                        crate::print::wfmt(
+                            pr,
+                            "(/' n, x, kernel:'//(i5,0pf10.6,1pe13.5))",
+                            &items,
+                        )?;
+                    }
+                    if state.out.irotkr > 10 {
+                        crate::print::wlist(
+                            pr,
+                            &[crate::print::fs("split:")],
+                        )?;
+                        crate::print::wlist(
+                            pr,
+                            &[crate::print::fr(out.split[0])],
+                        )?;
+                        let mut items = Vec::with_capacity(nnw * 5);
+                        for n in 0..nnw {
+                            items.push(crate::print::fi(
+                                i32::try_from(n + 1).unwrap_or(i32::MAX),
+                            ));
+                            items.push(crate::print::fr(x_w[n]));
+                            items.push(crate::print::fr(out.kernel[n]));
+                            items.push(crate::print::fr(omgrtp[n]));
+                            items.push(crate::print::fr(out.integral[n]));
+                        }
+                        crate::print::wfmt(
+                            pr,
+                            "(//' n, x, ker, omega, integral:'/(i5,0pf10.5,1p3e13.5))",
+                            &items,
+                        )?;
+                    }
+                }
+                if state.out.irotkr > 20 {
+                    crate::print::wlist(pr, &[crate::print::fs("split2:")])?;
+                    crate::print::wlist(
+                        pr,
+                        &[
+                            crate::print::fr(out.split[1]),
+                            crate::print::fr(out.split[2]),
+                        ],
+                    )?;
+                }
             }
         }
         if state.out.igm1kr == 1 {

@@ -19,12 +19,9 @@ use spyres_star::inlist::runner::{
     run_test_suite_case_with_extras, StarLogsOptions,
 };
 use spyres_star::{
-    build_rsp_envelope_model, eval_astero_scaling_dnu_numax_uhz,
-    eval_linear_oscillation_modes, eval_rsp_lina_modes,
-    eval_target_mode_frequency_and_growth, parse_rn_stages,
+    build_rsp_envelope_model, eval_rsp_lina_modes, parse_rn_stages,
     verify_photo_restart_parity, CaseRunReport, InlistBundle,
-    InlistLoadOptions, LinearOscillationMode, RnStage, StarControls,
-    StarJobControls,
+    InlistLoadOptions, RnStage, StarControls, StarJobControls,
 };
 
 use crate::binary_astero::binary_extras_adapter_py::run_with_binary_extras;
@@ -54,22 +51,6 @@ pub fn star_copy_cleaned_case(
             "unsupported suite '{other}' (expected 'star', 'binary', or 'astero')"
         ))),
     }
-}
-
-fn oscillation_mode_to_pydict<'py>(
-    py: Python<'py>,
-    m: &LinearOscillationMode,
-) -> PyResult<Bound<'py, PyDict>> {
-    let d = PyDict::new(py);
-    d.set_item("l", m.l)?;
-    d.set_item("n_pg", m.n_pg)?;
-    d.set_item("freq_hz", m.freq_hz)?;
-    d.set_item("freq_uhz", m.freq_uhz)?;
-    d.set_item("period_days", m.period_days)?;
-    d.set_item("growth_rate_s", m.growth_rate_s)?;
-    d.set_item("growth_timescale_days", m.growth_timescale_days)?;
-    d.set_item("inertia", m.inertia)?;
-    Ok(d)
 }
 
 pub(crate) fn binary_report_to_pydict<'py>(
@@ -429,24 +410,6 @@ pub fn binary_run_test_suite_case<'py>(
     binary_report_to_pydict(py, &rep)
 }
 
-/// Evaluates adiabatic/non-adiabatic linear oscillation modes at degree `l`
-/// across radial orders `n_orders` on `model`.
-#[pyfunction]
-#[pyo3(signature = (model, l=1, n_orders=vec![1, 2, 3, 4, 5]))]
-pub fn star_eval_linear_oscillation_modes<'py>(
-    py: Python<'py>,
-    model: &PyStarModel,
-    l: usize,
-    n_orders: Vec<i32>,
-) -> PyResult<Bound<'py, PyList>> {
-    let modes = eval_linear_oscillation_modes(&model.inner, l, &n_orders);
-    let out = PyList::empty(py);
-    for m in &modes {
-        out.append(oscillation_mode_to_pydict(py, m)?)?;
-    }
-    Ok(out)
-}
-
 /// Fills the rate-table cache (`SPYRES_RATES_CACHE`, else the persisted
 /// cache) with the tables of `net_names`, nets found in `search_dir` first,
 /// without evolving a model (#1656). Returns the number of cacheable
@@ -471,27 +434,6 @@ pub fn star_prewarm_rate_tables(
 #[must_use]
 pub fn star_rates_cache_dir() -> Option<String> {
     spyres_net::RatesRun::persisted_cache_dir().map(|d| d.display().to_string())
-}
-
-/// Evaluates the target oscillation mode requested by `x_integer_ctrl(3..4)`
-/// and `x_ctrl(1..2)` on `model` and returns `(mode_dict, matched_target)`.
-#[pyfunction]
-pub fn star_eval_target_mode_frequency_and_growth<'py>(
-    py: Python<'py>,
-    model: &PyStarModel,
-) -> PyResult<(Bound<'py, PyDict>, bool)> {
-    let (m, matched) = eval_target_mode_frequency_and_growth(&model.inner);
-    Ok((oscillation_mode_to_pydict(py, &m)?, matched))
-}
-
-/// Evaluates global asteroseismic scaling parameters $(\Delta\nu, \nu_{\max})$
-/// in $\mu\mathrm{Hz}$ on `model`.
-#[pyfunction]
-#[must_use]
-pub fn star_eval_astero_scaling_dnu_numax_uhz(
-    model: &PyStarModel,
-) -> (f64, f64) {
-    eval_astero_scaling_dnu_numax_uhz(&model.inner)
 }
 
 /// Evaluates linear non-adiabatic (`LINA`) radial pulsation periods (days) and
@@ -559,15 +501,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(star_run_test_suite_case, m)?)?;
     m.add_function(wrap_pyfunction!(star_run_astero_test_suite_case, m)?)?;
     m.add_function(wrap_pyfunction!(binary_run_test_suite_case, m)?)?;
-    m.add_function(wrap_pyfunction!(star_eval_linear_oscillation_modes, m)?)?;
-    m.add_function(wrap_pyfunction!(
-        star_eval_target_mode_frequency_and_growth,
-        m
-    )?)?;
-    m.add_function(wrap_pyfunction!(
-        star_eval_astero_scaling_dnu_numax_uhz,
-        m
-    )?)?;
     m.add_function(wrap_pyfunction!(star_eval_rsp_lina_modes, m)?)?;
     m.add_function(wrap_pyfunction!(star_build_rsp_envelope_model, m)?)?;
     Ok(())

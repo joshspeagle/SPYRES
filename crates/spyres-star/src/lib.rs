@@ -316,24 +316,8 @@ pub use mix::premix::{
     add_predictive_mixing, apply_predictive_mixing_from_controls,
     do_conv_premix,
 };
-pub use pulse::bvp::{
-    shoot_determinant, steffen_slopes, BvpEigenmode, BvpModel, BvpPoint,
-    InertiaNormKind, OuterBoundKind,
-};
-pub use pulse::bvp_recon::{
-    classify_mode_orders, parse_fgong_model, parse_fortran_float,
-    parse_gyre_mesa_model, reconstruct_and_analyze_mode,
-};
 pub use pulse::cafein::export_cafein;
 pub use pulse::gsm::{export_gsm, export_gsm_data, GsmData};
-pub use pulse::modes::{
-    build_bvp_model_from_pulse_points, eval_acoustic_large_separation_hz,
-    eval_astero_scaling_dnu_numax_uhz, eval_buoyancy_period_spacing_s,
-    eval_kappa_mechanism_growth, eval_linear_oscillation_modes,
-    eval_target_mode_frequency_and_growth, scan_bounds_from_targets,
-    solve_adipls_fgong_modes, solve_bvp_eigenmodes, solve_gyre_mesa_modes,
-    LinearOscillationMode,
-};
 pub use pulse::pulse::{
     build_pulse_points, build_pulse_points_with_options, default_fgong_header,
     eval_center_d2, eval_center_parabolic, eval_center_rho, eval_face,

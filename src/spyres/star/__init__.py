@@ -39,7 +39,6 @@ build_rsp_envelope_model = e2e.build_rsp_envelope_model
 compute_rsp2_uq_face_jax = jax_rsp.compute_rsp2_uq_face_jax
 compute_staggered_grid_jax = jax_kernels.compute_staggered_grid_jax
 copy_cleaned_case = e2e.copy_cleaned_case
-eval_astero_scaling_dnu_numax_uhz = e2e.eval_astero_scaling_dnu_numax_uhz
 eval_burgers_velocities_jax = jax_diffusion_rot.eval_burgers_velocities_jax
 eval_caplan_ocp_dstar_jax = jax_diffusion_rot.eval_caplan_ocp_dstar_jax
 eval_convection_sigmas_jax = jax_winds_mix.eval_convection_sigmas_jax
@@ -50,7 +49,6 @@ eval_h211_timestep_jax = jax_evolve.eval_h211_timestep_jax
 eval_hllc_face_jax = jax_hydro_pulse.eval_hllc_face_jax
 eval_hllc_surface_face_jax = jax_hydro_pulse.eval_hllc_surface_face_jax
 eval_hydro_residuals_jax = jax_kernels.eval_hydro_residuals_jax
-eval_linear_oscillation_modes = e2e.eval_linear_oscillation_modes
 eval_mesh_gval_jax = jax_evolve.eval_mesh_gval_jax
 eval_omega_crit_jax = jax_diffusion_rot.eval_omega_crit_jax
 eval_optical_depth_jax = jax_kernels.eval_optical_depth_jax
@@ -72,9 +70,6 @@ eval_rsp2_zone_jax = jax_rsp.eval_rsp2_zone_jax
 eval_rsp_hyd_fluxes_jax = jax_rsp.eval_rsp_hyd_fluxes_jax
 eval_rsp_lina_modes = e2e.eval_rsp_lina_modes
 eval_sobolev_feii_5169_tau_jax = jax_hydro_pulse.eval_sobolev_feii_5169_tau_jax
-eval_target_mode_frequency_and_growth = (
-    e2e.eval_target_mode_frequency_and_growth
-)
 eval_varcontrol_jax = jax_evolve.eval_varcontrol_jax
 eval_winds_jax = jax_winds_mix.eval_winds_jax
 face_weights_jax = jax_kernels.face_weights_jax
@@ -84,8 +79,6 @@ parse_rn_stages = e2e.parse_rn_stages
 rsp2_flux_limiter_jax = jax_rsp.rsp2_flux_limiter_jax
 run_stella_from_hyd_abn = jax_hydro_pulse.run_stella_from_hyd_abn
 run_test_suite_case = e2e.run_test_suite_case
-solve_adipls_fgong_modes = jax_hydro_pulse.solve_adipls_fgong_modes
-solve_gyre_mesa_modes = jax_hydro_pulse.solve_gyre_mesa_modes
 solve_henyey_linear_jax = jax_kernels.solve_henyey_linear_jax
 solve_stationary_rsp2_w_jax = jax_rsp.solve_stationary_rsp2_w_jax
 yrs_for_init_timestep = model.yrs_for_init_timestep
@@ -103,7 +96,6 @@ __all__ = [
     "compute_staggered_grid_jax",
     "copy_cleaned_case",
     "e2e",
-    "eval_astero_scaling_dnu_numax_uhz",
     "eval_burgers_velocities_jax",
     "eval_caplan_ocp_dstar_jax",
     "eval_convection_sigmas_jax",
@@ -114,7 +106,6 @@ __all__ = [
     "eval_hllc_face_jax",
     "eval_hllc_surface_face_jax",
     "eval_hydro_residuals_jax",
-    "eval_linear_oscillation_modes",
     "eval_mesh_gval_jax",
     "eval_omega_crit_jax",
     "eval_optical_depth_jax",
@@ -128,7 +119,6 @@ __all__ = [
     "eval_rsp_hyd_fluxes_jax",
     "eval_rsp_lina_modes",
     "eval_sobolev_feii_5169_tau_jax",
-    "eval_target_mode_frequency_and_growth",
     "eval_varcontrol_jax",
     "eval_winds_jax",
     "face_weights_jax",
@@ -145,8 +135,6 @@ __all__ = [
     "rsp2_flux_limiter_jax",
     "run_stella_from_hyd_abn",
     "run_test_suite_case",
-    "solve_adipls_fgong_modes",
-    "solve_gyre_mesa_modes",
     "solve_henyey_linear_jax",
     "solve_stationary_rsp2_w_jax",
     "yrs_for_init_timestep",

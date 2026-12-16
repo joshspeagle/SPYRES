@@ -6,8 +6,33 @@
 use std::path::Path;
 
 use spyres_star::controls::StarError;
-use spyres_star::pulse::modes::scan_bounds_from_targets;
 use spyres_star::state::model::StarModel;
+
+/// Computes `[nu_lower_factor * freq_target(l,1), nu_upper_factor * freq_target(l,nl(l))]` scan bounds in $\mu\mathrm{Hz}$
+/// (`astero/private/extras_support.f90:46-47, 350-351, 543-544`).
+#[must_use]
+pub fn scan_bounds_from_targets(
+    freq_target_uhz: &[f64],
+    nu_lower_factor: f64,
+    nu_upper_factor: f64,
+    dnu_uhz: f64,
+) -> (f64, f64) {
+    let valid: Vec<f64> = freq_target_uhz
+        .iter()
+        .copied()
+        .filter(|&f| f.is_finite() && f > 0.0)
+        .collect();
+    if let (Some(&f_first), Some(&f_last)) = (valid.first(), valid.last()) {
+        let lo = (nu_lower_factor.max(0.1) * f_first.min(f_last)).max(1.0);
+        (
+            lo,
+            (nu_upper_factor.max(1.0) * f_first.max(f_last)).max(lo + 10.0),
+        )
+    } else {
+        let dnu = dnu_uhz.max(10.0);
+        (0.5 * dnu, 35.0 * dnu)
+    }
+}
 
 use crate::eval::sample::eval_model_delta_nu_and_nu_max;
 use crate::eval::surface_corr::{

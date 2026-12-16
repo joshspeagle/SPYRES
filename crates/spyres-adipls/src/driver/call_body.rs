@@ -98,6 +98,7 @@ impl AdiplsSolver {
         ctl.cincnt.inomd1 = controls.cadi_param.inomd1;
         let mut iscan = controls.cadi_param.iscan;
 
+        saved.last_el = None;
         // Parameter consistency adjustments (`adipls.c.d.f:1278-1328`).
         if iscan > 1 {
             if itrsig > 1 {
@@ -985,6 +986,7 @@ impl AdiplsSolver {
             break;
         }
 
+        saved.last_el = Some(el);
         self.write_setlog(&status_log, ctl.cincnt.eps, ctl.cincnt.epssol)?;
         // `if(i_paramset.le.0) go to 6`, then label 85 at end of file
         // (`:2013-2017`). Standalone looping handles `go to 6` and calls

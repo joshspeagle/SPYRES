@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `PyO3` bindings for `spyres-star` stellar pulsation grid builders, pulse
 //! file exporters (`GYRE`, `FGONG`, `OSC`, `GSM`, `SAIO`, `CAFEIN`, `GR1D`),
-//! `GYRE`/`ADIPLS` mode solvers, and `STELLA` radiation-hydrodynamics export.
+//! and `STELLA` radiation-hydrodynamics export.
 
 use numpy::PyArray2;
 use pyo3::exceptions::PyValueError;
@@ -9,9 +9,8 @@ use pyo3::prelude::*;
 use spyres_star::{
     build_pulse_points, eval_center_parabolic, export_cafein, export_fgong,
     export_gsm, export_gyre, export_osc, export_stella_pair, parse_stella_abn,
-    parse_stella_hyd,
-    run_stella_from_hyd_abn, solve_adipls_fgong_modes, solve_gyre_mesa_modes,
-    FeII5169EtaTable, StellaExportOptions,
+    parse_stella_hyd, run_stella_from_hyd_abn, FeII5169EtaTable,
+    StellaExportOptions,
 };
 
 use crate::star::star_py::PyStarModel;
@@ -211,76 +210,6 @@ pub fn star_export_pulse_by_format(
     .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
-/// Solves the 4th-order BVP on a `GYRE` MESA-format model string.
-#[pyfunction]
-#[pyo3(signature = (mesa_str, l, omega_min, omega_max, n_scan = 200, _nonadiabatic = true))]
-#[allow(clippy::type_complexity)]
-pub fn star_solve_gyre_mesa_modes(
-    py: Python<'_>,
-    mesa_str: &str,
-    l: usize,
-    omega_min: f64,
-    omega_max: f64,
-    n_scan: usize,
-    _nonadiabatic: bool,
-) -> Vec<(usize, i32, i32, i32, f64, f64, f64, f64, f64)> {
-    py.detach(|| {
-        solve_gyre_mesa_modes(mesa_str, l, omega_min, omega_max, n_scan)
-            .into_iter()
-            .map(|m| {
-                (
-                    m.l,
-                    m.n_p,
-                    m.n_g,
-                    m.n_pg,
-                    m.omega,
-                    m.omega_int,
-                    m.freq_uhz,
-                    m.e_norm,
-                    m.omega_imag,
-                )
-            })
-            .collect()
-    })
-}
-
-/// Solves the 4th-order `ADIPLS` BVP on an `FGONG` model string.
-#[pyfunction]
-#[pyo3(signature = (fgong_str, l, freq_min_uhz, freq_max_uhz, n_scan = 500))]
-#[allow(clippy::type_complexity)]
-pub fn star_solve_adipls_fgong_modes(
-    py: Python<'_>,
-    fgong_str: &str,
-    l: usize,
-    freq_min_uhz: f64,
-    freq_max_uhz: f64,
-    n_scan: usize,
-) -> Vec<(usize, i32, i32, i32, f64, f64, f64, f64)> {
-    py.detach(|| {
-        solve_adipls_fgong_modes(
-            fgong_str,
-            l,
-            freq_min_uhz,
-            freq_max_uhz,
-            n_scan,
-        )
-        .into_iter()
-        .map(|m| {
-            (
-                m.l,
-                m.n_p,
-                m.n_g,
-                m.n_pg,
-                m.freq_uhz,
-                m.freq_var_uhz,
-                m.e_adipls,
-                m.e_norm,
-            )
-        })
-        .collect()
-    })
-}
-
 /// Exports `model` as a `STELLA` `(hyd_str, abn_str)` pair (`stella_io.f90`).
 #[pyfunction]
 pub fn star_export_stella_pair(
@@ -336,8 +265,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(star_export_cafein, m)?)?;
     m.add_function(wrap_pyfunction!(star_export_gr1d, m)?)?;
     m.add_function(wrap_pyfunction!(star_export_pulse_by_format, m)?)?;
-    m.add_function(wrap_pyfunction!(star_solve_gyre_mesa_modes, m)?)?;
-    m.add_function(wrap_pyfunction!(star_solve_adipls_fgong_modes, m)?)?;
     m.add_function(wrap_pyfunction!(star_export_stella_pair, m)?)?;
     m.add_function(wrap_pyfunction!(star_run_stella_from_hyd_abn, m)?)?;
     Ok(())

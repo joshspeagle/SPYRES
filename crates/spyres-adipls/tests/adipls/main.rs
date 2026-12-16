@@ -39,3 +39,4 @@ pub(crate) fn io_dir() -> std::path::PathBuf {
     std::fs::create_dir_all(&dir).expect("create ADIPLS io dir");
     dir
 }
+
