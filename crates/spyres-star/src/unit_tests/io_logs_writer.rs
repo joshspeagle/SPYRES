@@ -198,8 +198,8 @@ fn test_1923_pgstar_populates_extra_profile_cols_and_star_lib_io_reads_them() {
     )
     .expect("1 Msun ZAMS");
     assert_eq!(model.num_extra_profile_cols(), 0);
-    assert!(model.extra_profile_col_names().is_empty());
-    assert!(model.extra_profile_col_vals().is_empty());
+    assert_eq!(model.extra_profile_col_names(), [] as [String; 0]);
+    assert_eq!(model.extra_profile_col_vals(), [] as [Vec<f64>; 0]);
 
     let slw = StarLogsWriter::for_stage(&model, &dir, &dir, None, Some(false))
         .expect("for_stage");
@@ -247,8 +247,8 @@ fn test_1923_pgstar_populates_extra_profile_cols_and_star_lib_io_reads_them() {
     let failing = ExtraProfExtras { fail: true };
     model.update_pgstar_extra_profile_cols(&failing);
     assert_eq!(model.num_extra_profile_cols(), 0);
-    assert!(model.extra_profile_col_names().is_empty());
-    assert!(model.extra_profile_col_vals().is_empty());
+    assert_eq!(model.extra_profile_col_names(), [] as [String; 0]);
+    assert_eq!(model.extra_profile_col_vals(), [] as [Vec<f64>; 0]);
 }
 
 #[test]
