@@ -45,11 +45,14 @@ Every case in the MESA 26.4.1 test suites (90 star, 8 binary, 8 astero) runs
 its unmodified inlists to upstream's termination condition, taking exactly as
 many steps in each stage as MESA's own run (`#546`, `#693`),
 reproduces MESA's full history bit-for-bit across every column, row, part, and
-non-provenance header scalar (`#143`), and matches any declared
-artifact file byte-for-byte in strict mode (profiles, photos, and final saved
-models are not yet compared in the harness, `#1024`), and passes upstream's
-restart check wherever its test script runs one: restarting from the photo
-that the case's `do_one` restart argument names, the final saved model is
+non-provenance header scalar (`#143`), matches every declared
+artifact file (`.mod`, profiles, photos, `astero`, and extras) byte-for-byte in
+strict mode apart from the declared masks in
+`benchmarks/history_harness/artifact_masks.toml` and the five provenance header
+fields (`--compare-artifacts`, `#1024`, `#1735`), and passes upstream's
+restart check wherever its test script runs one (`--photo-restart-check`, wired
+into nightly campaign shards; `#873`, `#1868`): restarting from the photo that
+the case's `do_one` restart argument names, the final saved model is
 byte-identical to the uninterrupted run's (`star/test_suite/each_test_run`
 `check_restart`; 59 star and 8 binary cases, `#1024`); tolerance-only passes
 (`tolerance pass`) are reported separately and do not satisfy `v0.1.0`; module

@@ -22,6 +22,7 @@ from spyres.testing.harness import (
     case_manifest,
     harness_budgets,
     harness_shards,
+    photo_restart,
     report_inventory,
     report_json,
 )
@@ -1116,3 +1117,111 @@ def test_shard_merge_and_baseline_regression_enforce_artifacts(
         / "fetch-case-bundles"
         / "action.yml"
     ).read_text(encoding="utf-8")
+
+
+def test_photo_restart_baseline_regression_and_workflow_wiring(
+    baseline_records: list[Record],
+) -> None:
+    """Detect photo-restart regressions and verify Stage 1 workflow wiring."""
+    assert "photo_restart_check" in harness_shards.RUN_SETTING_KEYS
+    assert "photo_restart_only" in harness_shards.RUN_SETTING_KEYS
+
+    base_raw = next(
+        r
+        for r in baseline_records
+        if r.executed and r.verdict == "pass" and r.full_comparison is not None
+    )
+    pr_pass = photo_restart.RestartCheck(
+        status="pass",
+        photo="x050",
+        artifact_verified=True,
+        termination_matches=True,
+    )
+    pr_fail = photo_restart.RestartCheck(
+        status="fail",
+        photo="x050",
+        reason="final model bytes differ",
+    )
+    pr_skip = photo_restart.RestartCheck(status="skipped", photo="x050")
+    pr_diag = photo_restart.RestartCheck(
+        status="diagnostic (1 controls ignored)",
+        photo="x050",
+        controls_ignored=True,
+    )
+
+    pre_pr_base = dataclasses.replace(base_raw, photo_restart=None)
+    pr_pass_base = dataclasses.replace(base_raw, photo_restart=pr_pass)
+    pr_pass_run = dataclasses.replace(base_raw, photo_restart=pr_pass)
+    pr_fail_run = dataclasses.replace(base_raw, photo_restart=pr_fail)
+    pr_skip_run = dataclasses.replace(base_raw, photo_restart=pr_skip)
+    pr_diag_run = dataclasses.replace(base_raw, photo_restart=pr_diag)
+    pr_non_rst_run = dataclasses.replace(
+        base_raw,
+        photo_restart=photo_restart.RestartCheck(
+            status="not restarted upstream"
+        ),
+    )
+
+    find = baseline_regression.find_baseline_regressions
+    # Pre-rebaseline baseline or non-restarted run stays non-regressing.
+    assert find([pr_fail_run], [pre_pr_base]) == []
+    assert find([pre_pr_base], [pr_pass_base]) == []
+    assert find([pr_non_rst_run], [pr_pass_base]) == []
+    assert find([pr_pass_run], [pr_pass_base]) == []
+
+    # Regressing from pass to fail / skipped / diagnostic triggers detection.
+    (reg_fail,) = find([pr_fail_run], [pr_pass_base])
+    assert reg_fail.kind == "lost photo-restart byte-identity"
+    assert "final model bytes differ" in reg_fail.detail
+    (reg_skip,) = find([pr_skip_run], [pr_pass_base])
+    assert reg_skip.kind == "lost photo-restart byte-identity"
+    (reg_diag,) = find([pr_diag_run], [pr_pass_base])
+    assert reg_diag.kind == "lost photo-restart byte-identity"
+
+    # Short-budget timeout keeps baseline record (including photo_restart).
+    timeout_run = dataclasses.replace(
+        pr_fail_run, run_status="timeout", steps=50
+    )
+    merged = baseline_regression.merge_records_into_baseline(
+        [timeout_run],
+        [pr_pass_base],
+        short_budget=frozenset({(base_raw.suite, base_raw.case)}),
+    )
+    assert merged == [pr_pass_base]
+
+    # Shard merge enforces matching photo_restart_check while staying optional.
+    legacy_a: dict[str, Any] = {
+        "cases": [],
+        "run": {
+            "shard": [1, 2],
+            "numerics_mode": "strict",
+            "compare_artifacts": True,
+            "selected_cases": [],
+        },
+    }
+    legacy_b: dict[str, Any] = {
+        "cases": [],
+        "run": {
+            "shard": [2, 2],
+            "numerics_mode": "strict",
+            "compare_artifacts": True,
+            "selected_cases": [],
+        },
+    }
+    assert (
+        harness_shards.merge_shard_payloads([legacy_a, legacy_b]).problems == ()
+    )
+    mismatch_b = copy.deepcopy(legacy_b)
+    mismatch_b["run"]["photo_restart_check"] = True
+    with pytest.raises(ValueError, match="photo_restart_check"):
+        harness_shards.merge_shard_payloads([legacy_a, mismatch_b])
+
+    # Workflow wiring assertions for R5 #1868 Stage 1.
+    workflows = case_manifest.repo_root() / ".github" / "workflows"
+    shard_yml = (workflows / "campaign-shard.yml").read_text(encoding="utf-8")
+    campaign_yml = (workflows / "campaign.yml").read_text(encoding="utf-8")
+    assert "--photo-restart-check" in shard_yml
+    assert "failed_photo_restart" in shard_yml
+    assert "timeout-minutes: 330" in shard_yml
+    assert "--require-photo-restart" in campaign_yml
+    assert "photo_restart_summary" in campaign_yml

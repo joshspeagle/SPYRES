@@ -426,7 +426,7 @@
     },
     {
       "number": 1901,
-      "title": "docs(claude-md, rules): describe artifact and restart checks as they now run",
+      "title": "docs(claude-md, rules, scope): current artifact/restart wording and post-v0.1.0 governance",
       "draft": false
     }
   ],
@@ -6569,6 +6569,11 @@
       "number": 1784,
       "title": "[Parity] star/init: non-restart RSP photo load refused in init_or_update_model (run_star_support.f90:1624)",
       "state": "closed"
+    },
+    {
+      "number": 1904,
+      "title": "Port photo xtra read/write in the case extras that upstream run_star_extras saves",
+      "state": "open"
     }
   ]
 }

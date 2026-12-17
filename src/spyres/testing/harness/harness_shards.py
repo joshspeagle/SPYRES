@@ -52,6 +52,8 @@ RUN_SETTING_KEYS: tuple[str, ...] = (
     "stop_on_excess_steps",
     "enforce_step_counts",
     "compare_artifacts",
+    "photo_restart_check",
+    "photo_restart_only",
     "strict_headers",
     "step_cap_factor",
     "no_reference_timeout_sec",

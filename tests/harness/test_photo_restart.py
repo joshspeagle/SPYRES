@@ -21,6 +21,7 @@ from spyres.testing.harness import (
     _verdict_types,
     baseline_regression,
     gap_markers,
+    report_json,
     report_sections,
 )
 from spyres.testing.harness import case_manifest as cm
@@ -1928,3 +1929,47 @@ def test_stage_logs_runner_preserves_cold_nets_without_keep_artifacts(
     runner_paths.clear_stale_artifact_outputs(out_target)
     assert not (out_target / "nets").exists()
     assert not (out_target / ".temp_net").exists()
+
+
+def test_build_deterministic_baseline_payload_sanitizes_photo_restart(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Clear volatile photo_restart timings and paths in deterministic JSON."""
+    base_manifest = cm.load_case_manifest()
+    entry = dataclasses.replace(
+        next(
+            e
+            for e in base_manifest.cases
+            if e.suite == "star" and e.case == "1.3M_ms_high_Z"
+        ),
+        reference_path="",
+    )
+    single_manifest = cm.HarnessManifest(
+        base_manifest.mesa_release, base_manifest.zenodo_record, (entry,)
+    )
+    work_dir = tmp_path / "runner" / "path"
+    repo_dir = str(cm.repo_root())
+    chk = pr.RestartCheck(
+        status="fail",
+        photo="x050",
+        photo_source="v1_interim:stage_history_bracket",
+        photo_selection_meta={
+            "failure_reason": f"differs at {work_dir}/LOGS/h.data",
+            "candidate_count": 3,
+        },
+        reason=f"failed at {repo_dir}/work/restart_final.mod",
+        strict_rejection="inlist override at /Users/runner/work/inlist_extra",
+        elapsed_sec=42.1234,
+    )
+    rec = cli_harness._photo_restart_only_record(
+        entry, {}, chk, None, numerics_mode="strict"
+    )
+    payload = report_json.build_deterministic_baseline_payload(
+        single_manifest, [rec]
+    )
+    stored_pr = payload["cases"][0]["photo_restart"]
+    assert "elapsed_sec" not in stored_pr
+    assert str(work_dir) not in stored_pr["photo_selection"]["failure_reason"]
+    assert repo_dir not in stored_pr["reason"]
+    assert "/Users/runner/work" not in stored_pr["strict_rejection"]
+    assert stored_pr["photo_selection"]["candidate_count"] == 3

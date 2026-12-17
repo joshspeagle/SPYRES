@@ -147,9 +147,11 @@ def render_known_gaps_markdown(repo_root: pathlib.Path) -> str:
         "with MESA's step counts to upstream's own termination code without "
         "in-library case overrides or pulsation scaffolding, match MESA's "
         "full history bit-identically across every column, row, and part, "
-        "and match any declared artifact byte-for-byte "
-        "(profiles, photos, and final saved models are not yet compared in "
-        "the harness, `#1024`; `notes/SCOPE.md`).",
+        "match every declared artifact file (`.mod`, profiles, photos, "
+        "`astero`, and extras) byte-for-byte (`--compare-artifacts`, "
+        "`#1024`, `#1735`), and pass upstream's photo-restart check where "
+        "defined (`--photo-restart-check`, wired into nightly campaign "
+        "shards; `#873`, `#1868`, `notes/SCOPE.md`).",
         "",
         "Instead of capping steps or loosening checks to force passing runs, "
         "unfinished or diverging cases are declared in "
