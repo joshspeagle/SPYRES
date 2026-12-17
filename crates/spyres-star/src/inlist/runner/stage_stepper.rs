@@ -715,6 +715,7 @@ impl<'a> StageStepper<'a> {
             } else {
                 model.aux.step_hist.history_data_model_number =
                     model.model_number as i64;
+                model.update_pgstar_extra_profile_cols(extras);
             }
         }
         // `adjust_tau_factor`, `do_rotation_near_zams` and `do_rotation`
