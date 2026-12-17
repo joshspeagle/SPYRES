@@ -5,6 +5,16 @@ from __future__ import annotations
 
 from spyres.migrate.check import ValidationReport, check_migration_map
 from spyres.migrate.cli import build_parser, main
+from spyres.migrate.routines import (
+    DEFAULT_GITHUB_SNAPSHOT_REL,
+    DeferredIssue,
+    RoutineLoadResult,
+    default_github_snapshot,
+    has_routine_table_sources,
+    load_open_deferred_issues,
+    load_routine_entries,
+    match_deferred_issues_to_routines,
+)
 from spyres.migrate.schema import (
     ALLOWED_INTERNAL_WRITE_KEYS,
     ALLOWED_ROW_KEYS,
@@ -40,6 +50,7 @@ __all__ = [
     "ALLOWED_INTERNAL_WRITE_KEYS",
     "ALLOWED_ROW_KEYS",
     "ALLOWED_TOP_LEVEL_KEYS",
+    "DEFAULT_GITHUB_SNAPSHOT_REL",
     "EVIDENCE_REQUIRED_STATUSES",
     "ISSUES_REQUIRED_STATUSES",
     "OPTIONAL_INTERNAL_WRITE_KEYS",
@@ -50,21 +61,28 @@ __all__ = [
     "SCHEMA_VERSION",
     "STANDARD_STEM_TO_KIND",
     "TRANSFORM_REQUIRED_STATUSES",
+    "DeferredIssue",
     "EntryKind",
     "InternalWriteEntry",
     "MigrationEntry",
     "MigrationLoadError",
     "MigrationMap",
     "MigrationStatus",
+    "RoutineLoadResult",
     "RustTarget",
     "SourceCitation",
     "ValidationReport",
     "build_parser",
     "check_migration_map",
+    "default_github_snapshot",
     "default_map_dir",
     "default_repo_root",
     "dump_fragment_toml",
+    "has_routine_table_sources",
     "load_migration_map",
     "load_migration_map_with_errors",
+    "load_open_deferred_issues",
+    "load_routine_entries",
     "main",
+    "match_deferred_issues_to_routines",
 ]

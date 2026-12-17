@@ -68,9 +68,11 @@ documentation site (``benchmarks/routine-table.{md,json}`` and
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 import tomllib
+from collections.abc import Mapping
 from typing import Any
 
 from spyres.testing.inventory import (
@@ -254,6 +256,166 @@ def exact_references(
     return out
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class RoutineRecord:
+    """Per-routine classification derived from manifest, inventory, and N/A.
+
+    Attributes:
+        upstream_path: Relative POSIX path inside MESA ``26.4.1``.
+        module: Canonical dashboard module name.
+        routine: Upstream Fortran procedure name (empty for unnamed blocks).
+        kind: Procedure kind (``subroutine``, ``function``, ``program``, or
+            ``blockdata``).
+        parent: Enclosing routine name, or empty string for top-level units.
+        first: 1-based starting line in ``upstream_path``.
+        last: 1-based inclusive ending line in ``upstream_path``.
+        own_lines: Count of lines belonging directly to this routine.
+        canonical_id: Unambiguous ``routine_map`` key within ``upstream_path``.
+        level: Derived routine-table level (``full``, ``partial``,
+            ``deferred_scope``, ``na``, or ``unmapped``).
+        routine_key: Matched ``routine_map`` key when mapped, else
+            ``canonical_id``.
+        rust_target: Mapped Rust target string from ``port_manifest``, or empty.
+        na_category: N/A category from ``port_status_na``, or empty.
+        na_reason: N/A justification from ``port_status_na``, or empty.
+        unported_issues: Issue references from ``unported_branches.toml``
+            demoting this routine to ``partial``.
+        deferred_scope_issue: Owning deferred-scope tracker issue when
+            ``level == "deferred_scope"``.
+    """
+
+    upstream_path: str
+    module: str
+    routine: str
+    kind: str
+    parent: str
+    first: int
+    last: int
+    own_lines: int
+    canonical_id: str
+    level: str
+    routine_key: str
+    rust_target: str
+    na_category: str = ""
+    na_reason: str = ""
+    unported_issues: tuple[str, ...] = ()
+    deferred_scope_issue: str = ""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _FileRoutinePartition:
+    """Per-file routine classification shared by table and map builders."""
+
+    usable: list[str]
+    own: dict[int, int]
+    na_ids: set[int]
+    na_by_id: dict[int, routine_na.NotApplicable]
+    mapped_by_id: dict[int, tuple[str, str]]
+    mapped_ids: set[int]
+    partial_ids: set[int]
+    full_ids: set[int]
+    deferred_ids: set[int]
+    unmapped_ids: set[int]
+    is_deferred: bool
+
+
+def _classify_file_routines(
+    entry: port_manifest.PortManifestEntry,
+    routines: list[list[Any]],
+    bad: set[tuple[str, str]],
+    file_na_entries: list[routine_na.NotApplicable],
+    unported_routines: set[tuple[str, str]],
+) -> _FileRoutinePartition:
+    usable = [
+        k for k, _ in entry.routine_map if (entry.upstream_path, k) not in bad
+    ]
+    rmap = entry.routine_dict()
+    own = dict(zip(map(id, routines), own_lines(routines), strict=True))
+    na_by_id: dict[int, routine_na.NotApplicable] = {}
+    for na in file_na_entries:
+        rows = routine_gate.na_rows(na, routines)
+        if len(rows) == 1:
+            na_by_id[id(rows[0])] = na
+    na_ids = set(na_by_id)
+    mapped_by_id: dict[int, tuple[str, str]] = {}
+    for key in usable:
+        hits = routine_gate.match_routines(key, routines)
+        if len(hits) == 1:
+            mapped_by_id[id(hits[0])] = (key, rmap[key])
+    mapped_ids = set(mapped_by_id) - na_ids
+    unported_keys = [
+        k for k in usable if (entry.upstream_path, k) in unported_routines
+    ]
+    partial_ids = _credited(
+        list(entry.routine_map_partial) + unported_keys, routines
+    )
+    partial_ids &= mapped_ids
+    full_ids = mapped_ids - partial_ids
+    is_deferred = entry.module in port_manifest.DEFERRED_SCOPE_MODULES
+    unaccounted = {id(r) for r in routines} - mapped_ids - na_ids
+    deferred_ids = unaccounted if is_deferred else set()
+    unmapped_ids = set() if is_deferred else unaccounted
+    return _FileRoutinePartition(
+        usable=usable,
+        own=own,
+        na_ids=na_ids,
+        na_by_id=na_by_id,
+        mapped_by_id=mapped_by_id,
+        mapped_ids=mapped_ids,
+        partial_ids=partial_ids,
+        full_ids=full_ids,
+        deferred_ids=deferred_ids,
+        unmapped_ids=unmapped_ids,
+        is_deferred=is_deferred,
+    )
+
+
+def load_unported_branch_routine_issues(
+    repo_root: pathlib.Path,
+) -> dict[tuple[str, str], tuple[str, ...]]:
+    """Load demoting ``(upstream_path, routine_key)`` pairs and issue tags.
+
+    Reads ``benchmarks/dashboard/unported_branches.toml`` directly via
+    ``tomllib`` (avoiding circular imports with ``unported_branches``) and
+    returns every routine attached to an issue-required refusing-branch entry
+    together with its deduplicated GitHub issue references.
+
+    Args:
+        repo_root: Repository root containing ``benchmarks/dashboard/``.
+
+    Returns:
+        Mapping from ``(upstream_path, routine_key)`` to ordered unique issue
+        tags (e.g. ``("#286",)``).
+    """
+    path = repo_root / UNPORTED_BRANCHES_RELPATH
+    if not path.is_file():
+        return {}
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    branches = raw.get("branches", [])
+    if not isinstance(branches, list):
+        return {}
+    issues_by_routine: dict[tuple[str, str], list[str]] = {}
+    for branch in branches:
+        if not isinstance(branch, dict):
+            continue
+        classification = str(branch.get("classification", "")).strip()
+        if classification not in _UNPORTED_DEMOTE_CLASSIFICATIONS:
+            continue
+        issue = str(branch.get("issue", "")).strip()
+        raw_routines = branch.get("manifest_routines", [])
+        if not isinstance(raw_routines, list):
+            continue
+        for item in raw_routines:
+            up, sep, rk = str(item).strip().partition("::")
+            up_clean = up.strip()
+            rk_clean = rk.strip()
+            if sep and up_clean and rk_clean:
+                bucket = issues_by_routine.setdefault((up_clean, rk_clean), [])
+                if issue and issue not in bucket:
+                    bucket.append(issue)
+    return {k: tuple(v) for k, v in issues_by_routine.items()}
+
+
 def load_unported_branch_routines(
     repo_root: pathlib.Path,
 ) -> set[tuple[str, str]]:
@@ -270,30 +432,146 @@ def load_unported_branch_routines(
     Returns:
         Set of ``(upstream_path, routine_key)`` pairs to demote to partial.
     """
-    path = repo_root / UNPORTED_BRANCHES_RELPATH
-    if not path.is_file():
-        return set()
-    raw = tomllib.loads(path.read_text(encoding="utf-8"))
-    branches = raw.get("branches", [])
-    if not isinstance(branches, list):
-        return set()
-    routines: set[tuple[str, str]] = set()
-    for branch in branches:
-        if not isinstance(branch, dict):
+    return set(load_unported_branch_routine_issues(repo_root))
+
+
+def collect_routine_records(
+    repo_root: pathlib.Path,
+    *,
+    manifest: port_manifest.PortManifest | None = None,
+    inventory: Mapping[str, Any] | None = None,
+    na_entries: list[routine_na.NotApplicable] | None = None,
+    unported_issues: Mapping[tuple[str, str], tuple[str, ...]] | None = None,
+) -> list[RoutineRecord]:
+    """Collect per-routine classifications across all inventory files.
+
+    Args:
+        repo_root: Repository root containing ``benchmarks/dashboard/``.
+        manifest: Optional loaded port manifest.
+        inventory: Optional loaded routine inventory mapping.
+        na_entries: Optional loaded N/A declarations.
+        unported_issues: Optional mapping from ``(upstream_path, routine_key)``
+            to demoting issue references.
+
+    Returns:
+        Deterministic list of :class:`RoutineRecord` objects ordered by
+        manifest entry and inventory order.
+    """
+    loaded_manifest = (
+        port_manifest.load_port_manifest_from_repo(repo_root)
+        if manifest is None
+        else manifest
+    )
+    loaded_inventory: Mapping[str, Any] = (
+        routine_inventory.load_inventory(
+            repo_root / routine_inventory.INVENTORY_RELPATH
+        )
+        if inventory is None
+        else inventory
+    )
+    loaded_na = (
+        routine_na.load_na(repo_root / routine_na.NA_RELPATH)
+        if na_entries is None
+        else na_entries
+    )
+    loaded_unported = (
+        load_unported_branch_routine_issues(repo_root)
+        if unported_issues is None
+        else unported_issues
+    )
+    inv_dict = dict(loaded_inventory)
+    bad = {
+        (v.upstream_path, v.routine)
+        for v in routine_gate.collect_violations(
+            loaded_manifest, inv_dict, repo_root
+        )
+    }
+    na_by_path: dict[str, list[routine_na.NotApplicable]] = {}
+    for na in loaded_na:
+        na_by_path.setdefault(na.upstream_path, []).append(na)
+    unported_keys = set(loaded_unported)
+    inv_files = loaded_inventory.get("files", {})
+
+    records: list[RoutineRecord] = []
+    for entry in loaded_manifest.entries:
+        rec = inv_files.get(entry.upstream_path)
+        if rec is None:
             continue
-        classification = str(branch.get("classification", "")).strip()
-        if classification not in _UNPORTED_DEMOTE_CLASSIFICATIONS:
-            continue
-        raw_routines = branch.get("manifest_routines", [])
-        if not isinstance(raw_routines, list):
-            continue
-        for item in raw_routines:
-            up, sep, rk = str(item).strip().partition("::")
-            up_clean = up.strip()
-            rk_clean = rk.strip()
-            if sep and up_clean and rk_clean:
-                routines.add((up_clean, rk_clean))
-    return routines
+        routines = rec["routines"]
+        part = _classify_file_routines(
+            entry,
+            routines,
+            bad,
+            na_by_path.get(entry.upstream_path, []),
+            unported_keys,
+        )
+        for r in routines:
+            rid = id(r)
+            cid = routine_gate.canonical_routine_id(r, routines)
+            mapped = part.mapped_by_id.get(rid)
+            if rid in part.na_ids:
+                level = "na"
+                na_item = part.na_by_id[rid]
+                na_cat = na_item.category
+                na_rsn = na_item.reason
+                rkey = cid
+                rust_tgt = ""
+                u_issues: tuple[str, ...] = ()
+                def_issue = ""
+            elif rid in part.partial_ids:
+                level = "partial"
+                na_cat = ""
+                na_rsn = ""
+                rkey, rust_tgt = mapped if mapped is not None else (cid, "")
+                u_issues = loaded_unported.get((entry.upstream_path, rkey), ())
+                def_issue = ""
+            elif rid in part.full_ids:
+                level = "full"
+                na_cat = ""
+                na_rsn = ""
+                rkey, rust_tgt = mapped if mapped is not None else (cid, "")
+                u_issues = ()
+                def_issue = ""
+            elif rid in part.deferred_ids:
+                level = "deferred_scope"
+                na_cat = ""
+                na_rsn = ""
+                rkey = cid
+                rust_tgt = ""
+                u_issues = ()
+                def_issue = port_manifest.DEFERRED_SCOPE_ISSUES.get(
+                    entry.module, ""
+                )
+            else:
+                level = "unmapped"
+                na_cat = ""
+                na_rsn = ""
+                rkey = cid
+                rust_tgt = ""
+                u_issues = ()
+                def_issue = ""
+
+            records.append(
+                RoutineRecord(
+                    upstream_path=entry.upstream_path,
+                    module=entry.module,
+                    routine=str(r[0]),
+                    kind=str(r[1]),
+                    parent=str(r[2]),
+                    first=int(r[3]),
+                    last=int(r[4]),
+                    own_lines=part.own[rid],
+                    canonical_id=cid,
+                    level=level,
+                    routine_key=rkey,
+                    rust_target=rust_tgt,
+                    na_category=na_cat,
+                    na_reason=na_rsn,
+                    unported_issues=u_issues,
+                    deferred_scope_issue=def_issue,
+                )
+            )
+    return records
 
 
 def build_table(
@@ -353,31 +631,31 @@ def build_table(
         na_entries = routine_na.load_na(repo_root / routine_na.NA_RELPATH)
     if unported_routines is None:
         unported_routines = load_unported_branch_routines(repo_root)
+    na_by_path: dict[str, list[routine_na.NotApplicable]] = {}
+    for na in na_entries:
+        na_by_path.setdefault(na.upstream_path, []).append(na)
     files: list[dict[str, Any]] = []
     backlog: list[dict[str, Any]] = []
     for entry in manifest.entries:
         rec = inventory["files"].get(entry.upstream_path)
         if rec is None:
             continue
-        usable = [
-            k
-            for k, _ in entry.routine_map
-            if (entry.upstream_path, k) not in bad
-        ]
         routines = rec["routines"]
-        own = dict(zip(map(id, routines), own_lines(routines), strict=True))
-        na_ids = routine_na.na_row_ids(
-            na_entries, entry.upstream_path, routines
+        part = _classify_file_routines(
+            entry,
+            routines,
+            bad,
+            na_by_path.get(entry.upstream_path, []),
+            unported_routines,
         )
-        mapped_ids = _credited(usable, routines) - na_ids
-        unported_keys = [
-            k for k in usable if (entry.upstream_path, k) in unported_routines
-        ]
-        partial_ids = _credited(
-            list(entry.routine_map_partial) + unported_keys, routines
-        )
-        partial_ids &= mapped_ids
-        full_ids = mapped_ids - partial_ids
+        usable = part.usable
+        own = part.own
+        na_ids = part.na_ids
+        partial_ids = part.partial_ids
+        full_ids = part.full_ids
+        is_deferred = part.is_deferred
+        deferred_ids = part.deferred_ids
+        unmapped_ids = part.unmapped_ids
         exact_keys = [
             k for k in usable if f"{entry.upstream_path}::{k}" in exact_ids
         ]
@@ -401,10 +679,6 @@ def build_table(
         )
         print_here &= full_ids
         print_here -= exact_here
-        is_deferred = entry.module in port_manifest.DEFERRED_SCOPE_MODULES
-        unaccounted = {id(r) for r in routines} - mapped_ids - na_ids
-        deferred_ids = unaccounted if is_deferred else set()
-        unmapped_ids = set() if is_deferred else unaccounted
         run_ids = {
             id(r)
             for r in routines
