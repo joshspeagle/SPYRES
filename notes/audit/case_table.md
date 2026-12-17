@@ -22,7 +22,7 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | Unmeasured legacy rows awaiting full-history check (`unmeasured (pre-strict)`) | 0 |
 | Bit-identical full-history cases measured | 106 |
 | Interim `0b2e6bb` comparisons within manifest tolerance | 0 |
-| Declared known gaps (`known_gaps.toml`) | 3 |
+| Declared known gaps (`known_gaps.toml`) | 0 |
 | Undeclared failures | 0 |
 
 ## Per-Case Status and Reference Availability
@@ -51,7 +51,7 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | `star` | `c13_pocket` | `mesa_26_4_1` | `one thermal pulse cycle complete` | strict | `one thermal pulse cycle complete` | 1949 (1949) | 2 (2) | 6.9 [1358] (6.9 [1358/196r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `carbon_kh` | `mesa_26_4_1` | `log_center_density_upper_limit` | strict | `log_center_density_upper_limit` | 2362 (2362) | 0 (0) | 2.0 [487] (2.0 [487/238r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `cburn_inward` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 459 (459) | 12 (12) | 7.4 [3406] (7.4 [3406]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
-| `star` | `ccsn_IIp` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | [34, 42, 284, 529, 8335, 8621] ([34, 42, 284, 529, 8335, 8621]) | 3 (3) | 5.3 [164] (5.3 [164/31r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1904 | pass |
+| `star` | `ccsn_IIp` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | [34, 42, 284, 529, 8335, 8621] ([34, 42, 284, 529, 8335, 8621]) | 3 (3) | 5.3 [164] (5.3 [164/31r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `check_pulse_atm` | `mesa_26_4_1` | `max_model_number` | strict | `max_model_number` | 75 (75) | 0 (0) | 8.1 [130] (8.1 [130/16r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `check_redo` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 108 (108) | 0 (0) | 8.3 [192] (8.3 [192/23r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `conductive_flame` | `mesa_26_4_1` | `flame reached halfway point` | strict | `flame reached halfway point` | 459 (459) | 0 (0) | 9.9 [466] (9.9 [466/47r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
@@ -93,7 +93,7 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | `star` | `ns_he` | `mesa_26_4_1` | `power_nuc_burn_upper_limit` | strict | `power_nuc_burn_upper_limit` | 546 (546) | 26 (26) | 5.6 [162] (5.6 [162/29r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `other_physics_hooks` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 156 (156) | 2 (2) | 7.7 [1204] (7.7 [1204]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `pisn` | `mesa_26_4_1` | `fe_core_infall_limit|log_Rsurf_upper_limit|remnant_mass_min_limit|Star is unbound` | strict | `Star is unbound` | 332 (332) | 13 (13) | 6.5 [227] (6.5 [227/35r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
-| `star` | `ppisn` | `mesa_26_4_1` | `Successful test: evolved 100 days past first relax` | strict | `Successful test: evolved 100 days past first relax` | 3023 (3023) | 214 (214) | 5.5 [16469] (5.5 [16469]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1904 | pass |
+| `star` | `ppisn` | `mesa_26_4_1` | `Successful test: evolved 100 days past first relax` | strict | `Successful test: evolved 100 days past first relax` | 3023 (3023) | 214 (214) | 5.5 [16469] (5.5 [16469]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `radiative_levitation` | `mesa_26_4_1` | `max_age` | strict | `max_age` | 89 (89) | 16 (16) | 10.0 [100] (10.0 [100/10r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `relax_composition_j_entropy` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 259 (259) | 3 (3) | 6.2 [328] (6.2 [328/53r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `rsp_BEP` | `mesa_26_4_1` | `extras_finish_step` | strict | `extras_finish_step` | 7255 (7255) | 0 (0) | 3.0 [2174] (3.0 [2174/727r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
@@ -112,7 +112,7 @@ Generated mechanically by `spyres harness` from `benchmarks/history_harness/case
 | `star` | `timing` | `mesa_26_4_1` | `xa_central_lower_limit` | strict | `xa_central_lower_limit` | 50 (50) | 0 (0) | 7.0 [14] (7.0 [14/2r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `twin_studies` | `mesa_26_4_1` | `forced_stop` | strict | `forced_stop` | [80, 80] ([80, 80]) | 0 (0) | 10.0 [90] (10.0 [90/9r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `tzo` | `mesa_26_4_1` | `PASS: Have reached requested NS mass` | strict | `PASS: Have reached requested NS mass` | [1, 1, 467] ([1, 1, 467]) | 10 (10) | 10.4 [4844] (10.4 [4844]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
-| `star` | `wd_acc_small_dm` | `mesa_26_4_1` | `max_age` | strict | `max_age` | 89 (89) | 0 (0) | 4.4 [83] (4.4 [83/19r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | #1904 | pass |
+| `star` | `wd_acc_small_dm` | `mesa_26_4_1` | `max_age` | strict | `max_age` | 89 (89) | 0 (0) | 4.4 [83] (4.4 [83/19r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `wd_aic` | `mesa_26_4_1` | `PASS: A=20 electron captures have started a thermal runaway in the core` | strict | `PASS: A=20 electron captures have started a thermal runaway in the core` | 524 (524) | 28 (28) | 8.4 [453] (8.4 [453/54r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `wd_c_core_ignition` | `mesa_26_4_1` | `power_nuc_burn_upper_limit` | strict | `power_nuc_burn_upper_limit` | 668 (668) | 9 (9) | 5.3 [362] (5.3 [362/68r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
 | `star` | `wd_cool_0.6M` | `mesa_26_4_1` | `log_center_temp_lower_limit` | strict | `log_center_temp_lower_limit` | 219 (219) | 3 (3) | 5.8 [133] (5.8 [133/23r]) | - | 0.00% (0) | +0.00% | `log_Teff`: 0.000e+00 | - | yes | - | 0 | - | pass |
@@ -207,7 +207,7 @@ Generated mechanically from `baseline_run_26_4_1.json` / harness comparisons aga
 | `star` | `20M_pre_ms_to_core_collapse` | strict | `fe_core_infall_limit` | 285 (285) | `log_rel_run_E_err` | -4.508 | -4.508 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `7M_prems_to_AGB` | strict | `log_L_upper_limit` | 721 (721) | `log_rel_run_E_err` | -7.901 | -7.901 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `carbon_kh` | strict | `log_center_density_upper_limit` | 2362 (2362) | `log_rel_run_E_err` | -5.842 | -5.842 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
-| `star` | `ccsn_IIp` | strict | `extras_finish_step` | [34, 42, 284, 529, 8335, 8621] ([34, 42, 284, 529, 8335, 8621]) | `log_rel_run_E_err` | -8.599 | -8.599 | +0.000e+00 | 0.000e+00 | 0.000e+00 | #1904 |
+| `star` | `ccsn_IIp` | strict | `extras_finish_step` | [34, 42, 284, 529, 8335, 8621] ([34, 42, 284, 529, 8335, 8621]) | `log_rel_run_E_err` | -8.599 | -8.599 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `custom_rates` | strict | `log_center_temp_upper_limit` | 487 (487) | `log_rel_run_E_err` | -9.439 | -9.439 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `gyre_in_mesa_rsg` | strict | `max_model_number` | 20 (20) | `log_rel_run_E_err` | -10.967 | -10.967 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |
 | `star` | `gyre_in_mesa_wd` | strict | `log_Teff_lower_limit` | 209 (209) | `log_rel_run_E_err` | -7.551 | -7.551 | +0.000e+00 | 0.000e+00 | 0.000e+00 | - |

@@ -7,14 +7,14 @@ scanned_rust_files = 1214
 test_files_excluded = 186
 test_hits_excluded = 13
 suppressed_tier2_hits = 102
-tracked_branch_hits = 45
+tracked_branch_hits = 46
 undeclared_hits = 0
 full_mismatches = 0
 unmapped_or_unwired = 3
 unported_branch = 6
 declared_unsupported = 0
 deferred_scope = 1
-api_subset = 9
+api_subset = 10
 upstream_faithful = 11
 stale_scaffolding = 18
 comment_hits = 100
@@ -359,6 +359,23 @@ is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "sorry: newton numerical jacobian does not support numerical block triangular jacobians."
+
+[[branches]]
+id = "py::star::extras_startup_continue_with"
+crate = "spyres-py"
+path = "crates/spyres-py/src/star/extras_adapter_trait_py.rs"
+symbol = "PyStarExtrasAdapter::extras_startup"
+pattern_tag = "str:not_supported"
+classification = "api_subset"
+issue = ""
+issue_state = "none"
+manifest_policy = "allow_full"
+manifest_refs = []
+manifest_routines = []
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "extras_startup: 'continue_with' is not supported"
 
 [[branches]]
 id = "star::hydro::eqns_u_flag_mass_corrections"
