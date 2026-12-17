@@ -580,3 +580,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Unit and CLI tests for the migration map schema, TOML fragment store, Rust symbol resolution, and spyres map check (#1817)."
 
+[[tests]]
+path = "tests/migrate/test_internal_writes_catalogue.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Invariant checks verifying the MESA 26.4.1 internal control write catalogue against schema, namelist inventory, path exclusions, and spyres map check (#1814)."
+
