@@ -1,0 +1,22 @@
+id = "cfg_inert_001_gated_type2_opacity"
+warning_class = "inert"
+description = "kap.kap_CO_prefix is gated off when kap.use_Type2_opacities is .false."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-INERT-001"
+subject = "kap.kap_CO_prefix"
+warning_code = "CFG-INERT-001:kap.kap_CO_prefix"
+severity = "warn"
+effective_value = "a09_co"
+gate_control = "kap.use_Type2_opacities"
+gate_value = false
+sources = [
+  { loc = "inlist:8", file = "inlist", line = 8, key = "use_Type2_opacities", text = "use_Type2_opacities = .false." },
+  { loc = "inlist:9", file = "inlist", line = 9, key = "kap_CO_prefix", text = "kap_CO_prefix = 'a09_co'" },
+]
+upstream_ref = "kap/defaults/kap.defaults:101; kap/private/kap_eval.f90:529-536,557"

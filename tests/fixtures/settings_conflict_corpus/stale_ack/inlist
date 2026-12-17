@@ -1,0 +1,17 @@
+&star_job
+  show_log_description_at_start = .false.
+  create_pre_main_sequence_model = .true.
+/
+&eos
+/
+&kap
+  Zbase = 0.02d0
+  use_Type2_opacities = .true.
+/
+&controls
+  initial_mass = 1.0d0
+  initial_z = 0.02d0
+  mesh_delta_coeff = 1.0d0
+  varcontrol_target = 1.0d-4
+  max_model_number = 10
+/

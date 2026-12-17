@@ -1,0 +1,26 @@
+id = "cfg_stage_002_stage_model_handoff_ambiguity"
+warning_class = "stage"
+description = "Stage 2 loads unrelated_zams.mod instead of stage 1 save_model_filename stage1.mod."
+runner_kind = "multi_stage"
+entry_path = "rn"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-STAGE-002"
+subject = "stage_1->stage_2:star_job.load_model_filename"
+warning_code = "CFG-STAGE-002:stage_1->stage_2:star_job.load_model_filename"
+severity = "warn"
+effective_value = "unrelated_zams.mod"
+stage_from = "stage_1"
+stage_to = "stage_2"
+model_handoff_kind = "saved_model_mismatch"
+expected_path = "stage1.mod"
+actual_path = "unrelated_zams.mod"
+sources = [
+  { loc = "rn:4", file = "rn", line = 4, key = "stage1.mod", text = "do_one inlist_part1 stage1.mod LOGS_stage1" },
+  { loc = "inlist_part1:5", file = "inlist_part1", line = 5, key = "save_model_filename", text = "save_model_filename = 'stage1.mod'" },
+  { loc = "inlist_part2:4", file = "inlist_part2", line = 4, key = "load_model_filename", text = "load_model_filename = 'unrelated_zams.mod'" },
+]
+upstream_ref = "star/job/run_star_support.f90:1629; star/defaults/star_job.defaults:260,359"

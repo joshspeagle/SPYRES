@@ -1,0 +1,20 @@
+id = "cfg_incon_002_initial_mass_vs_mod"
+warning_class = "inconsistent"
+description = "controls.initial_mass (1.0 Msun) conflicts with loaded saved_2msun.mod M/Msun (2.0 Msun) without a relax_mass action."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-INCON-002"
+subject = "controls.initial_mass+mod.M/Msun"
+warning_code = "CFG-INCON-002:controls.initial_mass+mod.M/Msun"
+severity = "warn"
+effective_value = { "controls.initial_mass" = 1.0, "mod.M/Msun" = 2.0, active_mstar_msun = 2.0 }
+sources = [
+  { loc = "inlist:12", file = "inlist", line = 12, key = "initial_mass", text = "initial_mass = 1.0d0" },
+  { loc = "saved_2msun.mod:6", file = "saved_2msun.mod", line = 6, key = "M/Msun", text = "M/Msun      2.0000000000000000D+00" },
+]
+upstream_ref = "star/private/init.f90:873,1146-1151; star/private/read_model.f90:283,368"
