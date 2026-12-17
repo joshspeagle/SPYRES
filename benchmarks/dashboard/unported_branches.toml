@@ -7,18 +7,18 @@ scanned_rust_files = 1214
 test_files_excluded = 186
 test_hits_excluded = 13
 suppressed_tier2_hits = 102
-tracked_branch_hits = 45
+tracked_branch_hits = 49
 undeclared_hits = 0
 full_mismatches = 0
 unmapped_or_unwired = 3
 unported_branch = 6
 declared_unsupported = 0
 deferred_scope = 1
-api_subset = 9
+api_subset = 11
 upstream_faithful = 11
-stale_scaffolding = 18
-comment_hits = 100
-stale_comments = 48
+stale_scaffolding = 20
+comment_hits = 101
+stale_comments = 49
 
 [[branches]]
 id = "adipls::srdist::i_inout_files_error"
@@ -93,7 +93,7 @@ id = "astero::pulse::adipls_support_map_pulse_err"
 crate = "spyres-astero"
 path = "crates/spyres-astero/src/pulse/adipls_support.rs"
 symbol = "map_pulse_err"
-pattern_tag = "variant:Unported"
+pattern_tag = "variant:PulseWriteError::Unsupported"
 classification = "stale_scaffolding"
 issue = ""
 issue_state = "none"
@@ -103,7 +103,7 @@ manifest_routines = []
 is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
-snippet = "GyreDataError::Unported { .. } => {"
+snippet = "PulseWriteError::Unsupported(_) => {"
 
 [[branches]]
 id = "chem::solar_scales::custom_zfracs"
@@ -121,6 +121,40 @@ is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
 snippet = "[M/H] not supported with custom zfracs (Custom_zfracs = 0)"
+
+[[branches]]
+id = "eos::tables_4d::validate_bundled_eosdt_prefix"
+crate = "spyres-eos"
+path = "crates/spyres-eos/src/tables_4d/table_set.rs"
+symbol = "validate_bundled_eosdt_table_controls"
+pattern_tag = "str:unsupported"
+classification = "api_subset"
+issue = ""
+issue_state = "none"
+manifest_policy = "allow_full"
+manifest_refs = ["eos/private/eosdt_load_tables.f90 (full)", "eos/public/eos_def.f90 (full)"]
+manifest_routines = []
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "unsupported 'eosDT_file_prefix' = '{prefix}': only bundled 'mesa' tables are supported (#1921)"
+
+[[branches]]
+id = "eos::tables_4d::validate_bundled_freeeos_suffix"
+crate = "spyres-eos"
+path = "crates/spyres-eos/src/tables_4d/table_set.rs"
+symbol = "validate_bundled_eosdt_table_controls"
+pattern_tag = "str:unsupported"
+classification = "api_subset"
+issue = ""
+issue_state = "none"
+manifest_policy = "allow_full"
+manifest_refs = ["eos/private/eosdt_load_tables.f90 (full)", "eos/public/eos_def.f90 (full)"]
+manifest_routines = []
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "unsupported 'suffix_for_FreeEOS_Z({})' = '{got}': only bundled FreeEOS tables ('{expected}') are supported (#1921)"
 
 [[branches]]
 id = "gyre::lib::gyre_error_fmt"
@@ -483,7 +517,7 @@ snippet = "use_other_kap = .true.: other_kap_get is not ported (star/private/tdc
 id = "star::init::add_fpe_checks_nan_fill"
 crate = "spyres-star"
 path = "crates/spyres-star/src/init/job_init.rs"
-symbol = "add_fpe_checks"
+symbol = "check_fpe_checks_env_value"
 pattern_tag = "str:not_ported"
 classification = "unported_branch"
 issue = "#1704"
@@ -684,6 +718,40 @@ status_reason = "ok"
 snippet = "return Err(PulseWriteError::Unsupported(format!("
 
 [[branches]]
+id = "star::pulse::get_pulse_data_select_unported"
+crate = "spyres-star"
+path = "crates/spyres-star/src/pulse/pulse.rs"
+symbol = "get_pulse_data_select"
+pattern_tag = "variant:Unported"
+classification = "stale_scaffolding"
+issue = ""
+issue_state = "none"
+manifest_policy = "allow_full"
+manifest_refs = ["star/private/pulse.f90 (full)"]
+manifest_routines = []
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "GyreDataError::Unported { what, at } => {"
+
+[[branches]]
+id = "star::pulse::get_pulse_data_select_unsupported"
+crate = "spyres-star"
+path = "crates/spyres-star/src/pulse/pulse.rs"
+symbol = "get_pulse_data_select"
+pattern_tag = "variant:PulseWriteError::Unsupported"
+classification = "stale_scaffolding"
+issue = ""
+issue_state = "none"
+manifest_policy = "allow_full"
+manifest_refs = ["star/private/pulse.f90 (full)"]
+manifest_routines = []
+is_unwired = false
+is_full_mismatch = false
+status_reason = "ok"
+snippet = "PulseWriteError::Unsupported(format!(\"{what} ({at})\"))"
+
+[[branches]]
 id = "star::pulse::saio_map_gyre_err"
 crate = "spyres-star"
 path = "crates/spyres-star/src/pulse/saio.rs"
@@ -800,6 +868,14 @@ symbol = "error"
 pattern_tag = "str:unported"
 is_unwired = false
 snippet = "/// Attempted to execute an unported or unsupported ADIPLS control path"
+
+[[stale_comments]]
+path = "crates/spyres-astero/src/pulse/adipls_support.rs"
+crate = "spyres-astero"
+symbol = "adipls_support"
+pattern_tag = "str:unported"
+is_unwired = false
+snippet = "/// Preserves the `GyreDataError::Unported -> InvalidInput` and"
 
 [[stale_comments]]
 path = "crates/spyres-astero/src/search/simplex.rs"
