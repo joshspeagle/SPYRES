@@ -4456,7 +4456,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "crates/spyres-star/src/controls/op_mono.rs; crates/spyres-star/src/micro/op_mono.rs"
 issues = ["#286"]
-notes = "Interior OP mono opacity paths and thresholds are active; Mombarg radacc and atm k=0 opacity remain partial under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -4733,8 +4733,8 @@ python_name = ""
 status = "partial"
 transform = "identity"
 evidence = "crates/spyres-star/src/inlist/parser.rs; crates/spyres-star/src/controls/ctrls_io.rs; strict_cases=1 (star/ppisn)"
-issues = ["#1704"]
-notes = "Accepts .false. only; .true. is rejected because SPYRES zero-fills allocated arrays rather than leaving uninitialized NaN memory."
+issues = ["#1704", "#1921"]
+notes = "Accepts .false. only; strict inlist and MESA_FPE_CHECKS_ON=1 fail loudly, while silent bypasses on set_control, allow_unsupported_controls=true, and multi-char MESA_FPE_CHECKS_ON are tracked under #1921."
 
 [[rows]]
 kind = "control"
@@ -5504,7 +5504,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "crates/spyres-star/src/controls/op_mono.rs; crates/spyres-star/src/micro/op_mono.rs; strict_cases=2 (star/1.4M_ms_op_mono,star/radiative_levitation)"
 issues = ["#286"]
-notes = "Interior OP mono opacity paths and thresholds are active; Mombarg radacc and atm k=0 opacity remain partial under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -5518,7 +5518,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "crates/spyres-star/src/controls/op_mono.rs; crates/spyres-star/src/micro/op_mono.rs; strict_cases=2 (star/1.4M_ms_op_mono,star/radiative_levitation)"
 issues = ["#286"]
-notes = "Interior OP mono opacity paths and thresholds are active; Mombarg radacc and atm k=0 opacity remain partial under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -6625,7 +6625,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "crates/spyres-star/src/controls/op_mono.rs; crates/spyres-star/src/micro/op_mono.rs"
 issues = ["#286"]
-notes = "Interior OP mono opacity paths and thresholds are active; Mombarg radacc and atm k=0 opacity remain partial under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -6639,7 +6639,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "crates/spyres-star/src/controls/op_mono.rs; crates/spyres-star/src/micro/op_mono.rs"
 issues = ["#286"]
-notes = "Interior OP mono opacity paths and thresholds are active; Mombarg radacc and atm k=0 opacity remain partial under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -9558,7 +9558,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "crates/spyres-star/src/controls/op_mono.rs; crates/spyres-star/src/micro/op_mono.rs"
 issues = ["#286", "#1208"]
-notes = "OP mono cache path is stored; legacy binary cache format parity is deferred under #286/#1208."
+notes = "OP_CACHE_VERSION=1 binary/grid cache path & I/O are ported; legacy format parity is tracked under #286/#1208."
 
 [[rows]]
 kind = "control"
@@ -9572,7 +9572,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "crates/spyres-star/src/controls/op_mono.rs; crates/spyres-star/src/micro/op_mono.rs"
 issues = ["#286"]
-notes = "Interior OP mono opacity paths and thresholds are active; Mombarg radacc and atm k=0 opacity remain partial under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -9586,7 +9586,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "crates/spyres-star/src/controls/op_mono.rs; crates/spyres-star/src/micro/op_mono.rs; strict_cases=1 (star/1.4M_ms_op_mono)"
 issues = ["#286", "#1200"]
-notes = "Interior 'hu'/'mombarg' opacities and 'hu' radiative levitation are ported; 'mombarg' radacc and atm k=0 opacity await #286, and inactive validation awaits #1200."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286. Inactive validation awaits #1200."
 
 [[rows]]
 kind = "control"
@@ -9600,7 +9600,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "crates/spyres-star/src/controls/op_mono.rs; crates/spyres-star/src/micro/op_mono.rs; strict_cases=1 (star/radiative_levitation)"
 issues = ["#286"]
-notes = "Interior OP mono opacity paths and thresholds are active; Mombarg radacc and atm k=0 opacity remain partial under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"
@@ -15819,7 +15819,7 @@ transform = "identity"
 read_when = "high_logT_op_mono_full_on > 0 or do_element_diffusion (star/private/diffusion.f90:192)"
 evidence = "crates/spyres-star/src/controls/op_mono.rs; crates/spyres-star/src/micro/op_mono.rs; strict_cases=2 (star/1.4M_ms_op_mono,star/radiative_levitation)"
 issues = ["#286"]
-notes = "Interior OP mono opacity paths and thresholds are active; Mombarg radacc and atm k=0 opacity remain partial under #286."
+notes = "Interior 'hu'/'mombarg' opacities, 'hu' and 'mombarg' radiative levitation, atm_kap_proc, and OP_CACHE_VERSION=1 cache I/O are ported (tdc_hydro_unwired.rs k=0 matches MESA k=1 where k < 2 -> beta=0 for 'mombarg'); unported 'hu' pulse/TDC paths fail loudly under #286."
 
 [[rows]]
 kind = "control"

@@ -279,8 +279,8 @@ python_name = ""
 status = "partial"
 transform = "identity"
 evidence = "crates/spyres-star/src/inlist/populate_micro.rs; crates/spyres-eos/src/eos_ctrls_io.rs"
-issues = ["#1210"]
-notes = "Accepts bundled MESA 26.4.1 table naming only; custom prefixes/suffixes fail in populate_micro.rs."
+issues = ["#1210", "#1921"]
+notes = "Runners fail loudly on custom prefixes in populate_micro.rs, but direct spyres-eos loaders silently hardcode 'mesa' (#1921)."
 
 [[rows]]
 kind = "control"
@@ -1276,8 +1276,8 @@ status = "partial"
 transform = "rename:suffix_for_free_eos_z"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
 evidence = "crates/spyres-star/src/inlist/populate_micro.rs; crates/spyres-eos/src/eos_ctrls_io.rs"
-issues = ["#169"]
-notes = "Accepts bundled MESA 26.4.1 table naming only; custom prefixes/suffixes fail in populate_micro.rs."
+issues = ["#169", "#1921"]
+notes = "Runners fail loudly on custom suffixes in populate_micro.rs, but direct spyres-eos loaders silently hardcode '_CO'/'' (#1921)."
 
 [[rows]]
 kind = "control"
