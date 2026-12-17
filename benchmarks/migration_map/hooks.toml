@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# MESA 26.4.1 to SPYRES hook mapping fragment (#1817).
+
+schema_version = 1
+
+[[rows]]
+kind = "hook"
+mesa_name = "extras_startup"
+mesa_source = "star/job/standard_run_star_extras.inc:35-43"
+rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::extras_startup"
+python_name = ""
+status = "ported"
+transform = "trait_method:StarExtras::extras_startup"
+evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs"
+issues = []

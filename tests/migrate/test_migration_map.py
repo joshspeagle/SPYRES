@@ -1,0 +1,703 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tests for ``spyres.migrate`` schema, store, validator, and CLI."""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+import pytest
+
+from spyres import cli
+from spyres.migrate import check, schema, store
+
+pytestmark = pytest.mark.invariant
+
+REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[2]
+REAL_MAP_DIR: pathlib.Path = REPO_ROOT / "benchmarks" / "migration_map"
+
+
+def _seed_rust_crate(repo_root: pathlib.Path) -> None:
+    """Create minimal Rust files under ``repo_root/crates/`` for testing."""
+    src_dir = repo_root / "crates" / "spyres-star" / "src"
+    src_dir.mkdir(parents=True, exist_ok=True)
+    (src_dir / "controls.rs").write_text(
+        "// comment_only_sym should never resolve\n"
+        'pub const DOC_TAG: &str = "string_only_sym";\n'
+        "pub struct StarControls {\n"
+        "    pub initial_mass: f64,\n"
+        "    pub mesh_delta_coeff: f64,\n"
+        "}\n"
+        "pub trait StarExtras {\n"
+        "    fn extras_startup(&mut self);\n"
+        "}\n"
+        "pub fn do_step() {}\n"
+        "pub mod nested {\n"
+        "    pub fn inner_fn() {}\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+
+def _write_toml(path: pathlib.Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def _join_blocks(*blocks: str) -> str:
+    return "\n".join(blocks)
+
+
+def _valid_row(
+    *,
+    kind: str = "control",
+    namelist: str | None = "controls",
+    mesa_name: str = "initial_mass",
+    mesa_source: str = "star/defaults/controls.defaults:36",
+    rust_target: str = (
+        "crates/spyres-star/src/controls.rs::StarControls::initial_mass"
+    ),
+    python_name: str = "",
+    status: str = "ported",
+    transform: str = "identity",
+    evidence: str = "crates/spyres-star/src/controls.rs",
+    issues: list[str] | None = None,
+    read_when: str | None = None,
+    notes: str | None = None,
+) -> str:
+    lines = ["[[rows]]", f'kind = "{kind}"']
+    if namelist is not None:
+        lines.append(f'namelist = "{namelist}"')
+    lines.extend(
+        [
+            f'mesa_name = "{mesa_name}"',
+            f'mesa_source = "{mesa_source}"',
+            f'rust_target = "{rust_target}"',
+            f'python_name = "{python_name}"',
+            f'status = "{status}"',
+            f'transform = "{transform}"',
+            f'evidence = "{evidence}"',
+            f"issues = {json.dumps(issues if issues is not None else [])}",
+        ]
+    )
+    if read_when is not None:
+        lines.append(f'read_when = "{read_when}"')
+    if notes is not None:
+        lines.append(f'notes = "{notes}"')
+    return "\n".join(lines) + "\n"
+
+
+def _seed_synthetic_all_kinds(map_dir: pathlib.Path) -> None:
+    _write_toml(
+        map_dir / "controls.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                kind="control",
+                namelist="controls",
+                mesa_name="initial_mass",
+                status="ported",
+            ),
+            _valid_row(
+                kind="control",
+                namelist="kap",
+                mesa_name="initial_mass",
+                mesa_source="kap/defaults/kap.defaults:41",
+                rust_target="crates/spyres-star/src/controls.rs::StarControls",
+                status="inert_unless_enabled",
+                read_when="use_type2",
+                notes="Distinct namelist keeps key unique.",
+            ),
+            _valid_row(
+                kind="control",
+                namelist="pgstar",
+                mesa_name="Grid1_win_flag",
+                mesa_source="star/defaults/pgstar.defaults:10",
+                rust_target="",
+                status="headless_plotting",
+                transform="none",
+                evidence="star/defaults/pgstar.defaults:10",
+            ),
+            _valid_row(
+                kind="control",
+                namelist="star_job",
+                mesa_name="unused_flag",
+                mesa_source="star/defaults/star_job.defaults:12",
+                rust_target="",
+                status="unused",
+                transform="",
+                evidence="star/defaults/star_job.defaults:12",
+            ),
+        ),
+    )
+    _write_toml(
+        map_dir / "columns.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                kind="column",
+                namelist=None,
+                mesa_name="model_number",
+                mesa_source="star/defaults/history_columns.list:41",
+                rust_target="crates/spyres-star/src/controls.rs::do_step",
+                status="partial",
+                issues=["#1817"],
+            ),
+        ),
+    )
+    _write_toml(
+        map_dir / "hooks.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                kind="hook",
+                namelist=None,
+                mesa_name="extras_startup",
+                mesa_source="star/job/other_extras.f90:10-20",
+                rust_target=(
+                    "crates/spyres-star/src/controls.rs::"
+                    "StarExtras::extras_startup"
+                ),
+                status="ported",
+            ),
+        ),
+    )
+    _write_toml(
+        map_dir / "fields.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                kind="field",
+                namelist=None,
+                mesa_name="star_age",
+                mesa_source="star_data/public/star_data_step_work.inc:795",
+                rust_target="",
+                status="unimplemented",
+                transform="",
+                evidence="",
+                issues=["joshspeagle/SPYRES#1817"],
+            ),
+            _valid_row(
+                kind="field",
+                namelist=None,
+                mesa_name="legacy_scratch",
+                mesa_source="star_data/public/star_data_def.inc:10",
+                rust_target="",
+                status="not_applicable",
+                transform="",
+                evidence="Fortran scratch pointer only.",
+            ),
+        ),
+    )
+    _write_toml(
+        map_dir / "routines.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                kind="routine",
+                namelist=None,
+                mesa_name="do_step",
+                mesa_source="star/private/evolve.f90:100",
+                rust_target="",
+                status="deferred",
+                transform="",
+                evidence="",
+                issues=["#804"],
+            ),
+        ),
+    )
+    _write_toml(
+        map_dir / "internal_writes.toml",
+        "schema_version = 1\n\n"
+        "[[internal_writes]]\n"
+        'site_id = "evolve:relax_dt"\n'
+        'namelist = "controls"\n'
+        'mesa_name = "max_timestep"\n'
+        'mesa_source = "star/private/evolve.f90:710"\n'
+        'rust_target = "crates/spyres-star/src/controls.rs::do_step"\n'
+        'status = "ported"\n'
+        'trigger = "during initial timestep relaxation"\n'
+        'evidence = "crates/spyres-star/src/controls.rs"\n'
+        "issues = []\n",
+    )
+
+
+def test_real_repository_migration_map_passes_check(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Committed ``benchmarks/migration_map`` validates cleanly via CLI."""
+    loaded = store.load_migration_map(REAL_MAP_DIR)
+    assert loaded.schema_version == 1
+    assert set(loaded.kind_counts()) == {k.value for k in schema.EntryKind}
+    assert all(count >= 1 for count in loaded.kind_counts().values())
+    assert loaded.get_control("controls", "initial_mass") is not None
+    assert loaded.get_control("kap", "zbase") is not None
+
+    rc = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(REAL_MAP_DIR),
+            "--repo-root",
+            str(REPO_ROOT),
+        ]
+    )
+    captured = capsys.readouterr()
+    assert rc == 0, captured.err
+    assert "Migration map OK:" in captured.out
+    assert not captured.err
+
+
+def test_real_repository_migration_map_json_output(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``spyres map check --json`` emits valid structured JSON and exit 0."""
+    rc = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(REAL_MAP_DIR),
+            "--repo-root",
+            str(REPO_ROOT),
+            "--json",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert rc == 0, captured.err
+    payload = json.loads(captured.out)
+    assert payload["ok"] is True
+    assert not payload["errors"]
+    assert payload["entry_count"] >= 5
+    assert set(payload["counts_by_kind"]) == {k.value for k in schema.EntryKind}
+
+
+def test_all_five_kinds_all_statuses_and_dump_roundtrip(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Synthetic fragments covering all 5 kinds and 8 statuses round-trip."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    _seed_synthetic_all_kinds(map_dir)
+
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert report.ok, report.errors
+    assert report.entry_count == 9
+    assert report.internal_write_count == 1
+    assert report.counts_by_kind == {
+        "control": 4,
+        "column": 1,
+        "hook": 1,
+        "field": 2,
+        "routine": 1,
+    }
+
+    loaded = store.load_migration_map(map_dir)
+    assert loaded.get("hook", "extras_startup") is not None
+    assert loaded.get_internal_write("evolve:relax_dt") is not None
+    assert loaded.get("control", "initial_mass", namelist="kap") is not None
+
+    roundtrip_dir = tmp_path / "roundtrip"
+    for kind in schema.EntryKind:
+        _write_toml(
+            roundtrip_dir / f"{kind.value}s.toml",
+            store.dump_fragment_toml(loaded.by_kind(kind)),
+        )
+    _write_toml(
+        roundtrip_dir / "internal_writes.toml",
+        store.dump_fragment_toml((), internal_writes=loaded.internal_writes),
+    )
+    rt_report = check.check_migration_map(roundtrip_dir, tmp_path)
+    assert rt_report.ok, rt_report.errors
+    assert rt_report.entry_count == len(loaded.entries)
+
+
+def test_duplicate_keys_rejected_within_and_across_fragments(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Duplicate identity keys fail both within one file and across files."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    _write_toml(
+        map_dir / "controls_a.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(kind="control", namelist="controls", mesa_name="Zbase"),
+            _valid_row(kind="control", namelist="controls", mesa_name="zbase"),
+        ),
+    )
+    _write_toml(
+        map_dir / "controls_b.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(kind="control", namelist="controls", mesa_name="Zbase"),
+            _valid_row(
+                kind="routine",
+                namelist=None,
+                mesa_name="do_step",
+                mesa_source="star/private/evolve.f90:10",
+                rust_target="crates/spyres-star/src/controls.rs::do_step",
+            ),
+        ),
+    )
+    _write_toml(
+        map_dir / "routines_b.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                kind="routine",
+                namelist=None,
+                mesa_name="do_step",
+                mesa_source="star/private/evolve.f90:10",
+                rust_target="crates/spyres-star/src/controls.rs::do_step",
+            ),
+        ),
+    )
+
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert not report.ok
+    joined = "\n".join(report.errors)
+    assert "duplicate identity key ('control', 'controls', 'zbase')" in joined
+    assert "duplicate identity key ('routine', 'do_step')" in joined
+
+
+@pytest.mark.parametrize(
+    ("bad_field", "replacement", "expected_substr"),
+    [
+        ("kind", 'kind = "widget"', "unknown kind"),
+        ("status", 'status = "almost_done"', "unknown status"),
+        ("mesa_source", 'mesa_source = "controls.defaults:36"', "mesa_source"),
+        ("mesa_source", 'mesa_source = "star/defaults/x.f90"', "mesa_source"),
+        ("mesa_source", 'mesa_source = "star/defaults/x.f90:0"', "mesa_source"),
+        (
+            "mesa_source",
+            'mesa_source = "star/defaults/x.f90:20-10"',
+            "mesa_source",
+        ),
+        (
+            "mesa_source",
+            'mesa_source = "crates/spyres-star/src/controls.rs:1"',
+            "expected upstream MESA path",
+        ),
+        ("issues", 'issues = ["1817"]', "malformed issue reference"),
+        ("issues", 'issues = ["#0"]', "malformed issue reference"),
+        ("issues", 'issues = ["BAD-1"]', "malformed issue reference"),
+        ("issues", 'issues = ["#1817", "#1817"]', "duplicate issue"),
+        ("issues", 'issues = "#1817"', "must be a list of strings"),
+        ("transform", 'transform = ""', "requires non-empty 'transform'"),
+        ("evidence", 'evidence = ""', "requires non-empty 'evidence'"),
+        ("rust_target", 'rust_target = ""', "requires non-empty 'rust_target'"),
+    ],
+)
+def test_invalid_field_values_rejected(
+    tmp_path: pathlib.Path,
+    bad_field: str,
+    replacement: str,
+    expected_substr: str,
+) -> None:
+    """Malformed kinds, statuses, citations, issues, and blanks are rejected."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    base_lines = _valid_row().splitlines()
+    mutated = [
+        replacement if line.startswith(f"{bad_field} =") else line
+        for line in base_lines
+    ]
+    _write_toml(map_dir / "controls.toml", "\n".join(mutated) + "\n")
+
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert not report.ok
+    assert any(expected_substr in err for err in report.errors), report.errors
+
+
+@pytest.mark.parametrize(
+    "missing_key",
+    [
+        "kind",
+        "namelist",
+        "mesa_name",
+        "mesa_source",
+        "rust_target",
+        "python_name",
+        "status",
+        "transform",
+        "evidence",
+        "issues",
+    ],
+)
+def test_missing_required_field_rejected(
+    tmp_path: pathlib.Path,
+    missing_key: str,
+) -> None:
+    """Removing any required row key fails validation loudly."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    lines = [
+        line
+        for line in _valid_row().splitlines()
+        if not line.startswith(f"{missing_key} =")
+    ]
+    _write_toml(map_dir / "controls.toml", "\n".join(lines) + "\n")
+
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert not report.ok
+    assert any(missing_key in err for err in report.errors), report.errors
+
+
+def test_unknown_fields_stem_mismatches_and_bad_schema_rejected(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Unknown keys, wrong-stem kinds, bool schema_version, and stray files."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    _write_toml(
+        map_dir / "controls.toml",
+        _join_blocks(
+            "schema_version = true",
+            'unexpected_top = "bad"\n',
+            f"{_valid_row(kind='hook', namelist='x', mesa_name='extras')}"
+            'extra_col = "nope"\n',
+        ),
+    )
+    (map_dir / "stray.txt").write_text("bad\n", encoding="utf-8")
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert not report.ok
+    joined = "\n".join(report.errors)
+    assert "schema_version" in joined
+    assert "unknown top-level key(s): ['unexpected_top']" in joined
+    assert "unknown field(s): ['extra_col']" in joined
+    assert "does not match fragment kind 'control'" in joined
+    assert "only valid for kind 'control'" in joined
+    assert "unexpected non-TOML entry" in joined
+
+
+@pytest.mark.parametrize("status", ["partial", "unimplemented", "deferred"])
+def test_missing_issues_on_gap_statuses_rejected(
+    tmp_path: pathlib.Path,
+    status: str,
+) -> None:
+    """Gap statuses (partial, unimplemented, deferred) require issues."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    rust_target = (
+        "crates/spyres-star/src/controls.rs::do_step"
+        if status == "partial"
+        else ""
+    )
+    transform = "identity" if status == "partial" else ""
+    evidence = "crates/spyres-star/src/controls.rs"
+    _write_toml(
+        map_dir / "routines.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                kind="routine",
+                namelist=None,
+                mesa_name="do_step",
+                mesa_source="star/private/evolve.f90:10",
+                rust_target=rust_target,
+                status=status,
+                transform=transform,
+                evidence=evidence,
+                issues=[],
+            ),
+        ),
+    )
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert not report.ok
+    assert any("requires at least one issue" in err for err in report.errors)
+
+
+@pytest.mark.parametrize(
+    ("bad_target", "expected_substr"),
+    [
+        (
+            "crates/spyres-star/src/missing_file.rs::do_step",
+            "unresolved rust_target file",
+        ),
+        (
+            "crates/spyres-star/src/controls.rs::missing_symbol",
+            "unresolved Rust symbol 'missing_symbol'",
+        ),
+        (
+            "crates/spyres-star/src/controls.rs::comment_only_sym",
+            "unresolved Rust symbol 'comment_only_sym'",
+        ),
+        (
+            "crates/spyres-star/src/controls.rs::string_only_sym",
+            "unresolved Rust symbol 'string_only_sym'",
+        ),
+        (
+            "crates/spyres-star/src/controls.rs::StarControls::missing_field",
+            "unresolved Rust symbol 'StarControls::missing_field'",
+        ),
+        (
+            "crates/spyres-star/src/controls.rs::MissingStruct::initial_mass",
+            "unresolved Rust symbol 'MissingStruct::initial_mass'",
+        ),
+        (
+            "crates/spyres-star/src/controls.rs:9999",
+            "exceeds crates/spyres-star/src/controls.rs length",
+        ),
+        (
+            "src/spyres/cli.py::main",
+            "path must match 'crates/<crate>/src/<rel>.rs'",
+        ),
+    ],
+)
+def test_unresolved_rust_targets_rejected(
+    tmp_path: pathlib.Path,
+    bad_target: str,
+    expected_substr: str,
+) -> None:
+    """Missing Rust files, out-of-range lines, and bad symbols fail."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    _write_toml(
+        map_dir / "controls.toml",
+        _join_blocks(
+            "schema_version = 1\n", _valid_row(rust_target=bad_target)
+        ),
+    )
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert not report.ok
+    assert any(expected_substr in err for err in report.errors), report.errors
+
+
+def test_cli_exit_codes_and_stderr_on_invalid_map(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``spyres map check`` returns 1 with stderr errors and --json report."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    _write_toml(
+        map_dir / "controls.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                rust_target="crates/spyres-star/src/controls.rs::does_not_exist"
+            ),
+        ),
+    )
+
+    rc_plain = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(map_dir),
+            "--repo-root",
+            str(tmp_path),
+        ]
+    )
+    cap_plain = capsys.readouterr()
+    assert rc_plain == 1
+    assert "ERROR:" in cap_plain.err
+    assert "does_not_exist" in cap_plain.err
+
+    rc_json = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(map_dir),
+            "--repo-root",
+            str(tmp_path),
+            "--json",
+        ]
+    )
+    cap_json = capsys.readouterr()
+    assert rc_json == 1
+    payload = json.loads(cap_json.out)
+    assert payload["ok"] is False
+    assert any("does_not_exist" in err for err in payload["errors"])
+    assert "ERROR:" in cap_json.err
+
+
+def test_cli_bare_map_command_and_mesa_dir_check(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Bare ``spyres map`` exits 1 and ``--mesa-dir`` catches bad lines."""
+    assert cli.main(["map"]) == 1
+    assert "spyres map" in capsys.readouterr().err
+
+    _seed_rust_crate(tmp_path)
+    mesa_dir = tmp_path / "mesa"
+    _write_toml(
+        mesa_dir / "star" / "defaults" / "controls.defaults",
+        "! header\ninitial_mass = 1\n",
+    )
+    map_dir = tmp_path / "map"
+    _write_toml(
+        map_dir / "controls.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(mesa_source="star/defaults/controls.defaults:2"),
+        ),
+    )
+    rc_ok = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(map_dir),
+            "--repo-root",
+            str(tmp_path),
+            "--mesa-dir",
+            str(mesa_dir),
+        ]
+    )
+    assert rc_ok == 0
+    capsys.readouterr()
+
+    _write_toml(
+        map_dir / "controls.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(mesa_source="star/defaults/controls.defaults:999"),
+        ),
+    )
+    rc_bad = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(map_dir),
+            "--repo-root",
+            str(tmp_path),
+            "--mesa-dir",
+            str(mesa_dir),
+        ]
+    )
+    assert rc_bad == 1
+    assert "exceeds star/defaults/controls.defaults" in capsys.readouterr().err
+
+
+def test_cli_map_check_succeeds_without_rust_extension() -> None:
+    """``spyres map check`` is pure Python and runs with ``_rust`` blocked."""
+    env = dict(os.environ, PYTHONPATH=str(REPO_ROOT / "src"))
+    env.setdefault("JAX_PLATFORMS", "cpu")
+    script = (
+        "import sys\n"
+        "sys.modules['spyres._rust'] = None\n"
+        "from spyres import cli\n"
+        "rc = cli.main(['map', 'check', '--repo-root', "
+        f"{REPO_ROOT.as_posix()!r}])\n"
+        "raise SystemExit(rc)\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"{proc.stderr}\n{proc.stdout}"
+    assert "Migration map OK:" in proc.stdout
