@@ -10,7 +10,7 @@ paths:
 
 # Standing Verification, Expected-Value & Governance Rules (`#145`)
 
-These rules bind every contributor and agent working toward `SPYRES v0.1.0` (`notes/SCOPE.md`, tracker `#140`, rules `#145`).
+These rules bind every contributor and agent working on `SPYRES` until the `v0.3.0` unpin (`notes/SCOPE.md`, trackers `#140` and `#1809`, rules `#145`, roadmap `#804`).
 
 ---
 
