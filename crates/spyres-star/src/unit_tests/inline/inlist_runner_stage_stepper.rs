@@ -890,12 +890,12 @@ fn test_direct_save_profile_syncs_photo_filenames_when_hist_and_prof_not_due() {
 
 #[derive(Default)]
 struct CaptureSaveNumbersExtras {
-    saw_save_model_number: Option<isize>,
-    saw_save_photo_number: Option<isize>,
-    saw_save_pulse_number: Option<i64>,
-    saw_namelist_model_number: Option<String>,
-    saw_namelist_photo_number: Option<String>,
-    saw_namelist_pulse_number: Option<String>,
+    model_save_num: Option<isize>,
+    photo_save_num: Option<isize>,
+    pulse_save_num: Option<i64>,
+    nml_model_save: Option<String>,
+    nml_photo_save: Option<String>,
+    nml_pulse_save: Option<String>,
 }
 
 impl StarExtras for CaptureSaveNumbersExtras {
@@ -903,21 +903,20 @@ impl StarExtras for CaptureSaveNumbersExtras {
         &mut self,
         m: &mut StarModel,
     ) -> Result<(), StarError> {
-        self.saw_save_model_number = Some(m.job.save_model_number);
-        self.saw_save_photo_number = Some(m.job.save_photo_number);
-        self.saw_save_pulse_number =
-            Some(m.job.save_pulse_data_for_model_number);
-        self.saw_namelist_model_number =
+        self.model_save_num = Some(m.job.save_model_number);
+        self.photo_save_num = Some(m.job.save_photo_number);
+        self.pulse_save_num = Some(m.job.save_pulse_data_for_model_number);
+        self.nml_model_save =
             Some(crate::state::star_lib_ext::star_get_star_job_namelist(
                 m,
                 "save_model_number",
             )?);
-        self.saw_namelist_photo_number =
+        self.nml_photo_save =
             Some(crate::state::star_lib_ext::star_get_star_job_namelist(
                 m,
                 "save_photo_number",
             )?);
-        self.saw_namelist_pulse_number =
+        self.nml_pulse_save =
             Some(crate::state::star_lib_ext::star_get_star_job_namelist(
                 m,
                 "save_pulse_data_for_model_number",
@@ -961,12 +960,12 @@ fn test_1920_termination_mutates_save_numbers_before_extras_after_evolve() {
         .expect("run stage");
     assert_eq!(rep.termination_code, "max_model_number");
     assert_eq!(model.model_number, 2);
-    assert_eq!(extras.saw_save_model_number, Some(2));
-    assert_eq!(extras.saw_save_photo_number, Some(2));
-    assert_eq!(extras.saw_save_pulse_number, Some(2));
-    assert_eq!(extras.saw_namelist_model_number.as_deref(), Some("2"));
-    assert_eq!(extras.saw_namelist_photo_number.as_deref(), Some("2"));
-    assert_eq!(extras.saw_namelist_pulse_number.as_deref(), Some("2"));
+    assert_eq!(extras.model_save_num, Some(2));
+    assert_eq!(extras.photo_save_num, Some(2));
+    assert_eq!(extras.pulse_save_num, Some(2));
+    assert_eq!(extras.nml_model_save.as_deref(), Some("2"));
+    assert_eq!(extras.nml_photo_save.as_deref(), Some("2"));
+    assert_eq!(extras.nml_pulse_save.as_deref(), Some("2"));
     assert_eq!(model.job.save_model_number, 2);
     assert_eq!(model.job.save_photo_number, 2);
     assert_eq!(model.job.save_pulse_data_for_model_number, 2);
@@ -1014,9 +1013,9 @@ fn test_1920_termination_save_numbers_gate_on_code_flags_and_normal_reason() {
         run_inlist_stage(&mut model_mis, &bundle_mis, &mut extras_mis, None)
             .expect("run mismatch stage");
     assert_eq!(rep_mis.termination_code, "max_model_number");
-    assert_eq!(extras_mis.saw_save_model_number, Some(-111));
-    assert_eq!(extras_mis.saw_save_photo_number, Some(-1));
-    assert_eq!(extras_mis.saw_save_pulse_number, Some(2));
+    assert_eq!(extras_mis.model_save_num, Some(-111));
+    assert_eq!(extras_mis.photo_save_num, Some(-1));
+    assert_eq!(extras_mis.pulse_save_num, Some(2));
     assert_eq!(model_mis.job.save_model_number, -111);
     assert_eq!(model_mis.job.save_photo_number, -1);
     assert_eq!(model_mis.job.save_pulse_data_for_model_number, 2);
@@ -1053,9 +1052,9 @@ fn test_1920_termination_save_numbers_gate_on_code_flags_and_normal_reason() {
     let _ =
         run_inlist_stage(&mut model_off, &bundle_off, &mut extras_off, None)
             .expect("run off stage");
-    assert_eq!(extras_off.saw_save_model_number, Some(-111));
-    assert_eq!(extras_off.saw_save_photo_number, Some(-1));
-    assert_eq!(extras_off.saw_save_pulse_number, Some(-111));
+    assert_eq!(extras_off.model_save_num, Some(-111));
+    assert_eq!(extras_off.photo_save_num, Some(-1));
+    assert_eq!(extras_off.pulse_save_num, Some(-111));
     assert_eq!(model_off.job.save_model_number, -111);
     assert_eq!(model_off.job.save_photo_number, -1);
     assert_eq!(model_off.job.save_pulse_data_for_model_number, -111);
@@ -1076,9 +1075,9 @@ fn test_1920_termination_save_numbers_gate_on_code_flags_and_normal_reason() {
         model_abn.aux.step_hist.result_reason,
         ResultReason::TimestepLimits
     );
-    assert_eq!(extras_abn.saw_save_model_number, Some(-111));
-    assert_eq!(extras_abn.saw_save_photo_number, Some(-1));
-    assert_eq!(extras_abn.saw_save_pulse_number, Some(-111));
+    assert_eq!(extras_abn.model_save_num, Some(-111));
+    assert_eq!(extras_abn.photo_save_num, Some(-1));
+    assert_eq!(extras_abn.pulse_save_num, Some(-111));
     assert!(!tmp_abn.root.join("stage_end.mod").exists());
     assert!(!tmp_abn.root.join("abn.photo").exists());
     assert!(!tmp_abn.root.join("abn.gyre").exists());
