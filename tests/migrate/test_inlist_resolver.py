@@ -410,8 +410,11 @@ def test_cfg_ovr_001_to_004_and_cross_namelists(
     assert "CFG-OVR-003:controls.accretion_species_xa(2)" in ids
     assert "CFG-OVR-003:controls.accretion_species_xa(1)" not in ids
     assert "CFG-OVR-003:controls.accretion_species_xa(3)" not in ids
-    # Non-overlapping overshoot_f(1) + overshoot_f(2) does NOT warn.
-    assert not any("overshoot_f" in wid for wid in ids)
+    # Non-overlapping overshoot_f(1) + overshoot_f(2) triggers no CFG-OVR-*.
+    ovr_ids = [
+        w.warning_id for w in res.warnings if w.rule.startswith("CFG-OVR")
+    ]
+    assert not any("overshoot_f" in wid for wid in ovr_ids)
     # astero_search.defaults nl(0:3) slice overridden at slot (1) warns on (1).
     assert "CFG-OVR-003:astero_search_controls.nl(1)" in ids
     # Explicit override layer triggers CFG-OVR-004.

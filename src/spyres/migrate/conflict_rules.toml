@@ -1,0 +1,1137 @@
+# Declarative conflict, inertness, and consistency rules for SPYRES
+# settings validation against MESA 26.4.1 upstream behavior.
+schema_version = 1
+mesa_release = "26.4.1"
+
+[defaults.kap]
+use_Type2_opacities = true
+use_Zbase_for_Type1 = true
+kap_lowT_prefix = "lowT_fa05_gs98"
+kap_CO_prefix = "gs98_co"
+kap_file_prefix = "gs98"
+Zbase = -1.0
+kap_Type2_full_off_X = 0.001
+kap_Type2_full_on_X = 1.0e-6
+kap_Type2_full_off_dZ = 0.001
+kap_Type2_full_on_dZ = 0.01
+kap_blend_logT_upper_bdy = 3.88
+kap_blend_logT_lower_bdy = 3.8
+
+[defaults.star_job]
+pgstar_flag = false
+load_saved_model = false
+load_saved_photo = false
+create_pre_main_sequence_model = false
+create_initial_model = false
+create_RSP_model = false
+create_RSP2_model = false
+create_merger_model = false
+save_model_when_terminate = false
+change_rotation_flag = false
+change_initial_rotation_flag = false
+new_rotation_flag = false
+change_RSP_flag = false
+change_initial_RSP_flag = false
+new_RSP_flag = false
+change_RSP2_flag = false
+change_initial_RSP2_flag = false
+new_RSP2_flag = false
+change_v_flag = false
+change_initial_v_flag = false
+change_u_flag = false
+change_initial_u_flag = false
+set_initial_age = false
+set_initial_model_number = false
+set_uniform_initial_composition = false
+initial_zfracs = 3
+relax_mass = false
+relax_initial_mass = false
+relax_mass_scale = false
+relax_initial_mass_scale = false
+relax_Z = false
+relax_initial_Z = false
+change_Z = false
+change_initial_Z = false
+relax_Y = false
+relax_initial_Y = false
+change_Y = false
+change_initial_Y = false
+relax_initial_angular_momentum = false
+relax_initial_entropy = false
+relax_irradiation = false
+relax_initial_irradiation = false
+relax_core = false
+relax_initial_core = false
+relax_tau_factor = false
+relax_initial_tau_factor = false
+relax_initial_composition = false
+set_uniform_initial_xa_from_file = false
+set_uniform_xa_from_file = false
+set_irradiation = false
+set_initial_irradiation = false
+set_omega = false
+set_initial_omega = false
+set_surface_rotation_v = false
+set_initial_surface_rotation_v = false
+set_omega_div_omega_crit = false
+set_initial_omega_div_omega_crit = false
+relax_omega = false
+relax_initial_omega = false
+relax_omega_div_omega_crit = false
+relax_initial_omega_div_omega_crit = false
+relax_surface_rotation_v = false
+relax_initial_surface_rotation_v = false
+set_near_zams_omega_steps = -1
+set_near_zams_surface_rotation_v_steps = -1
+set_near_zams_omega_div_omega_crit_steps = -1
+near_zams_relax_omega = false
+near_zams_relax_omega_div_omega_crit = false
+near_zams_relax_initial_surface_rotation_v = false
+new_omega = 0.0
+new_surface_rotation_v = 0.0
+new_omega_div_omega_crit = 0.0
+new_Z = 0.0
+new_Y = 0.0
+new_mass = 0.0
+initial_h1 = -1.0
+initial_h2 = -1.0
+initial_he3 = -1.0
+initial_he4 = -1.0
+change_net = false
+change_initial_net = false
+new_net_name = ""
+pre_ms_relax_num_steps = 100
+initial_model_relax_num_steps = 100
+
+[defaults.controls]
+do_element_diffusion = false
+high_logT_op_mono_full_on = -99.0
+do_conv_premix = false
+irradiation_flux = 0.0
+accrete_same_as_surface = true
+accrete_given_mass_fractions = false
+mass_change = 0.0
+cool_wind_RGB_scheme = ""
+cool_wind_AGB_scheme = ""
+hot_wind_scheme = ""
+use_other_wind = false
+use_other_build_initial_model = false
+initial_z = 0.02
+initial_y = -1.0
+initial_mass = 1.0
+initial_he3 = -1.0
+zams_filename = "zams_z2m2_y28.data"
+RSP_mass = -1.0
+RSP_Z = -1.0
+
+[defaults.eos]
+use_CMS = false
+CMS_use_fixed_composition = false
+use_FreeEOS = true
+use_OPAL_SCVH = true
+use_Skye = true
+use_simple_Skye_blends = false
+use_PC = false
+PC_use_Gamma_limit_instead_of_T = true
+logT1_PC_limit = 7.6
+logT2_PC_limit = 7.7
+logRho1_PC_limit = 2.999
+logRho2_PC_limit = 2.8
+log_Gamma_e_all_HELM = -1.8
+log_Gamma_e_all_PC = -1.7
+logRho_min_for_any_Skye = 2.3
+logRho_min_for_all_Skye = 2.4
+logT_min_for_any_Skye = 7.2
+logT_min_for_all_Skye = 7.4
+logQ_min_FreeEOS_lo = -10.0
+logQ_min_FreeEOS_hi = -9.9
+logQ_max_FreeEOS_lo = 5.5
+logQ_max_FreeEOS_hi = 5.6
+logQ_max_OPAL_SCVH = 5.3
+logQ_min_OPAL_SCVH = -8.0
+logT_min_for_any_CMS = -1.0
+logT_min_for_all_CMS = -1.0
+logT_max_for_all_CMS = -1.0
+logT_max_for_any_CMS = -1.0
+logRho_min_for_any_CMS = -1.0
+logRho_min_for_all_CMS = -1.0
+logRho_max_for_all_CMS = -1.0
+logRho_max_for_any_CMS = -1.0
+logQ_min_for_any_CMS = -1.0
+logQ_min_for_all_CMS = -1.0
+logQ_max_for_all_CMS = -1.0
+logQ_max_for_any_CMS = -1.0
+
+[defaults.binary_job]
+pgbinary_flag = false
+evolve_both_stars = false
+change_point_mass_i = false
+change_initial_point_mass_i = false
+new_point_mass_i = 0
+
+[defaults.binary_controls]
+do_jdot_mb = true
+do_jdot_ml = true
+do_tidal_sync = false
+do_tidal_circ = false
+m1 = 1.0
+m2 = 0.8
+
+[defaults.astero_search_controls]
+search_type = "use_first_values"
+oscillation_code = "adipls"
+correction_scheme = "kjeldsen"
+include_age_in_chi2_spectro = false
+eval_chi2_at_target_age_only = false
+
+[defaults.colors]
+use_colors = false
+
+# ---------------------------------------------------------------------------
+# Class 2: CFG-INERT-001 overrides & read_when predicate mappings
+# ---------------------------------------------------------------------------
+
+[[inert_key_overrides]]
+namelist = "kap"
+key = "Zbase"
+predicate = "kap_zbase_active"
+gate_control = "kap.use_Type2_opacities"
+upstream_ref = "kap/private/kap_eval.f90:520,631; kap/private/kap_eval.f90:432,447; star/private/winds.f90:336"
+reason = "kap.Zbase is inert when Type2 opacities, kapCN/AESOPUS low-T tables, and stellar winds are all inactive."
+
+[[inert_key_overrides]]
+namelist = "kap"
+key = "kap_CO_prefix"
+predicate = "bool:kap.use_Type2_opacities"
+gate_control = "kap.use_Type2_opacities"
+upstream_ref = "kap/defaults/kap.defaults:101; kap/private/kap_eval.f90:529-536,557"
+reason = "kap.kap_CO_prefix is gated off when kap.use_Type2_opacities is .false."
+
+[[inert_gate_predicates]]
+prefix = "use_Type2_opacities and use_Zbase_for_Type1"
+kind = "all_true"
+controls = ["kap.use_Type2_opacities", "kap.use_Zbase_for_Type1"]
+gate_control = "kap.use_Type2_opacities"
+upstream_ref = "kap/private/kap_eval.f90:631"
+
+[[inert_gate_predicates]]
+prefix = "use_Type2_opacities and kap_CO_prefix == 'user'"
+kind = "user_kap_co"
+gate_control = "kap.kap_CO_prefix"
+upstream_ref = "kap/private/kap_ctrls_io.f90:314,324"
+
+[[inert_gate_predicates]]
+prefix = "use_Type2_opacities"
+kind = "all_true"
+controls = ["kap.use_Type2_opacities"]
+gate_control = "kap.use_Type2_opacities"
+upstream_ref = "kap/private/kap_eval.f90:287,520"
+
+[[inert_gate_predicates]]
+prefix = "kap_file_prefix == 'user'"
+kind = "eq_str"
+control = "kap.kap_file_prefix"
+expected = "user"
+gate_control = "kap.kap_file_prefix"
+upstream_ref = "kap/private/kap_ctrls_io.f90:285"
+
+[[inert_gate_predicates]]
+prefix = "kap_lowT_prefix == 'user'"
+kind = "eq_str"
+control = "kap.kap_lowT_prefix"
+expected = "user"
+gate_control = "kap.kap_lowT_prefix"
+upstream_ref = "kap/private/kap_ctrls_io.f90:344"
+
+[[inert_gate_predicates]]
+prefix = "kap_lowT_prefix == 'AESOPUS'"
+kind = "eq_str"
+control = "kap.kap_lowT_prefix"
+expected = "AESOPUS"
+gate_control = "kap.kap_lowT_prefix"
+upstream_ref = "kap/private/kap_ctrls_io.f90:344"
+
+[[inert_gate_predicates]]
+prefix = "do_element_diffusion"
+kind = "all_true"
+controls = ["controls.do_element_diffusion"]
+gate_control = "controls.do_element_diffusion"
+upstream_ref = "star/private/evolve.f90:634"
+
+[[inert_gate_predicates]]
+prefix = "high_logT_op_mono_full_on > 0 or do_element_diffusion"
+kind = "op_mono_or_diffusion"
+gate_control = "controls.do_element_diffusion"
+upstream_ref = "star/private/diffusion.f90:192"
+
+[[inert_gate_predicates]]
+prefix = "do_conv_premix"
+kind = "all_true"
+controls = ["controls.do_conv_premix"]
+gate_control = "controls.do_conv_premix"
+upstream_ref = "star/private/evolve.f90:609"
+
+[[inert_gate_predicates]]
+prefix = "irradiation_flux /= 0"
+kind = "irradiation_nonzero"
+gate_control = "controls.irradiation_flux"
+upstream_ref = "star/private/star_utils.f90:1854"
+
+[[inert_gate_predicates]]
+prefix = "rotation_flag"
+kind = "runtime_rotation_flag"
+gate_control = "star_job.change_rotation_flag"
+upstream_ref = "star/private/mix_info.f90:287; star/private/hydro_rotation.f90:548; star/job/run_star_support.f90:2131-2136"
+
+[[inert_gate_predicates]]
+prefix = "RSP_flag"
+kind = "runtime_rsp_flag"
+gate_control = "star_job.change_RSP_flag"
+upstream_ref = "star/private/evolve.f90:417; star/private/read_model.f90:42,352"
+
+[[inert_gate_predicates]]
+prefix = "RSP2_flag"
+kind = "runtime_rsp2_flag"
+gate_control = "star_job.change_RSP2_flag"
+upstream_ref = "star/private/adjust_mesh_split_merge.f90:45; star/private/read_model.f90:33,353"
+
+[[inert_gate_predicates]]
+prefix = "overshoot_scheme(j)"
+kind = "per_slot_overshoot"
+gate_control = "controls.overshoot_scheme"
+upstream_ref = "star/private/overshoot.f90:97,162"
+
+[[inert_gate_predicates]]
+prefix = "predictive_mix(j)"
+kind = "per_slot_predictive"
+gate_control = "controls.predictive_mix"
+upstream_ref = "star/private/predictive_mix.f90:84"
+
+[[inert_gate_predicates]]
+prefix = "use_FreeEOS or use_OPAL_SCVH"
+kind = "any_true"
+controls = ["eos.use_FreeEOS", "eos.use_OPAL_SCVH"]
+gate_control = "eos.use_FreeEOS"
+upstream_ref = "eos/private/eosdt_eval.f90:1808"
+
+[[inert_gate_predicates]]
+prefix = "use_FreeEOS"
+kind = "all_true"
+controls = ["eos.use_FreeEOS"]
+gate_control = "eos.use_FreeEOS"
+upstream_ref = "eos/private/eosdt_eval.f90:600"
+
+[[inert_gate_predicates]]
+prefix = "use_CMS and CMS_use_fixed_composition"
+kind = "all_true"
+controls = ["eos.use_CMS", "eos.CMS_use_fixed_composition"]
+gate_control = "eos.CMS_use_fixed_composition"
+upstream_ref = "eos/private/eoscms_eval.f90:180"
+
+[[inert_gate_predicates]]
+prefix = "use_CMS"
+kind = "all_true"
+controls = ["eos.use_CMS"]
+gate_control = "eos.use_CMS"
+upstream_ref = "eos/private/eosdt_eval.f90:411"
+
+[[inert_gate_predicates]]
+prefix = "use_OPAL_SCVH"
+kind = "all_true"
+controls = ["eos.use_OPAL_SCVH"]
+gate_control = "eos.use_OPAL_SCVH"
+upstream_ref = "eos/private/eosdt_eval.f90:665"
+
+[[inert_gate_predicates]]
+prefix = "use_Skye"
+kind = "all_true"
+controls = ["eos.use_Skye"]
+gate_control = "eos.use_Skye"
+upstream_ref = "eos/private/eosdt_eval.f90:471"
+
+[[inert_gate_predicates]]
+prefix = "use_PC and PC_use_Gamma_limit_instead_of_T"
+kind = "all_true"
+controls = ["eos.use_PC", "eos.PC_use_Gamma_limit_instead_of_T"]
+gate_control = "eos.use_PC"
+upstream_ref = "eos/private/eospc_eval.f90:54"
+
+[[inert_gate_predicates]]
+prefix = "use_PC"
+kind = "all_true"
+controls = ["eos.use_PC"]
+gate_control = "eos.use_PC"
+upstream_ref = "eos/private/eosdt_eval.f90:539"
+
+[[inert_gate_predicates]]
+prefix = "HELM evaluation"
+kind = "runtime_dynamic"
+gate_control = "eos.use_Skye"
+upstream_ref = "eos/defaults/eos.defaults:157-158"
+
+[[inert_gate_predicates]]
+prefix = "use_colors"
+kind = "all_true"
+controls = ["colors.use_colors"]
+gate_control = "colors.use_colors"
+upstream_ref = "colors/public/colors_lib.f90:98"
+
+[[inert_gate_predicates]]
+prefix = "create_pre_main_sequence_model"
+kind = "all_true"
+controls = ["star_job.create_pre_main_sequence_model"]
+gate_control = "star_job.create_pre_main_sequence_model"
+upstream_ref = "star/job/run_star_support.f90:1635"
+
+[[inert_gate_predicates]]
+prefix = "create_initial_model"
+kind = "all_true"
+controls = ["star_job.create_initial_model"]
+gate_control = "star_job.create_initial_model"
+upstream_ref = "star/job/run_star_support.f90:1641"
+
+[[inert_gate_predicates]]
+prefix = "load_saved_model"
+kind = "all_true"
+controls = ["star_job.load_saved_model"]
+gate_control = "star_job.load_saved_model"
+upstream_ref = "star/job/run_star_support.f90:1629"
+
+[[inert_gate_predicates]]
+prefix = "save_model_when_terminate"
+kind = "all_true"
+controls = ["star_job.save_model_when_terminate"]
+gate_control = "star_job.save_model_when_terminate"
+upstream_ref = "star/job/run_star_support.f90:791"
+
+[[inert_gate_predicates]]
+prefix = "set_initial_age"
+kind = "all_true"
+controls = ["star_job.set_initial_age"]
+gate_control = "star_job.set_initial_age"
+upstream_ref = "star/job/run_star_support.f90:1961"
+
+[[inert_gate_predicates]]
+prefix = "set_initial_model_number"
+kind = "all_true"
+controls = ["star_job.set_initial_model_number"]
+gate_control = "star_job.set_initial_model_number"
+upstream_ref = "star/job/run_star_support.f90:2003"
+
+[[inert_gate_predicates]]
+prefix = "set_uniform_initial_composition"
+kind = "all_true"
+controls = ["star_job.set_uniform_initial_composition"]
+gate_control = "star_job.set_uniform_initial_composition"
+upstream_ref = "star/job/run_star_support.f90:2198"
+
+[[inert_gate_predicates]]
+prefix = "relax_mass or relax_initial_mass"
+kind = "any_true"
+controls = [
+  "star_job.relax_mass",
+  "star_job.relax_initial_mass",
+  "star_job.relax_mass_scale",
+  "star_job.relax_initial_mass_scale",
+]
+gate_control = "star_job.relax_mass"
+upstream_ref = "star/job/run_star_support.f90:2422"
+
+[[inert_gate_predicates]]
+prefix = "relax_Z or relax_initial_Z"
+kind = "any_true"
+controls = [
+  "star_job.relax_Z",
+  "star_job.relax_initial_Z",
+  "star_job.change_Z",
+  "star_job.change_initial_Z",
+]
+gate_control = "star_job.relax_Z"
+upstream_ref = "star/job/run_star_support.f90:2388"
+
+[[inert_gate_predicates]]
+prefix = "relax_Y or relax_initial_Y"
+kind = "any_true"
+controls = [
+  "star_job.relax_Y",
+  "star_job.relax_initial_Y",
+  "star_job.change_Y",
+  "star_job.change_initial_Y",
+]
+gate_control = "star_job.relax_Y"
+upstream_ref = "star/job/run_star_support.f90:2406"
+
+[[inert_gate_predicates]]
+prefix = "relax_angular_momentum or relax_initial_angular_momentum"
+kind = "any_true"
+controls = [
+  "star_job.relax_angular_momentum",
+  "star_job.relax_initial_angular_momentum",
+]
+gate_control = "star_job.relax_initial_angular_momentum"
+upstream_ref = "star/job/run_star_support.f90:2857"
+
+[[inert_gate_predicates]]
+prefix = "relax_entropy or relax_initial_entropy"
+kind = "any_true"
+controls = ["star_job.relax_entropy", "star_job.relax_initial_entropy"]
+gate_control = "star_job.relax_initial_entropy"
+upstream_ref = "star/job/run_star_support.f90:2918"
+
+[[inert_gate_predicates]]
+prefix = "relax_irradiation or relax_initial_irradiation"
+kind = "any_true"
+controls = ["star_job.relax_irradiation", "star_job.relax_initial_irradiation"]
+gate_control = "star_job.relax_irradiation"
+upstream_ref = "star/job/run_star_support.f90:2558"
+
+[[inert_gate_predicates]]
+prefix = "change_RSP_flag or change_initial_RSP_flag"
+kind = "any_true"
+controls = ["star_job.change_RSP_flag", "star_job.change_initial_RSP_flag"]
+gate_control = "star_job.change_RSP_flag"
+upstream_ref = "star/defaults/star_job.defaults:506; star/job/run_star_support.f90:2131"
+
+[[inert_gate_predicates]]
+prefix = "change_RSP2_flag or change_initial_RSP2_flag"
+kind = "any_true"
+controls = ["star_job.change_RSP2_flag", "star_job.change_initial_RSP2_flag"]
+gate_control = "star_job.change_RSP2_flag"
+upstream_ref = "star/private/adjust_mesh_split_merge.f90:45"
+
+[[inert_gate_predicates]]
+prefix = "change_rotation_flag or change_initial_rotation_flag"
+kind = "any_true"
+controls = [
+  "star_job.change_rotation_flag",
+  "star_job.change_initial_rotation_flag",
+]
+gate_control = "star_job.change_rotation_flag"
+upstream_ref = "star/job/run_star_support.f90:2131-2136"
+
+[[inert_gate_predicates]]
+prefix = "change_u_flag or change_initial_u_flag"
+kind = "any_true"
+controls = ["star_job.change_u_flag", "star_job.change_initial_u_flag"]
+gate_control = "star_job.change_u_flag"
+upstream_ref = "star/defaults/star_job.defaults:1536"
+
+[[inert_gate_predicates]]
+prefix = "change_v_flag or change_initial_v_flag"
+kind = "any_true"
+controls = ["star_job.change_v_flag", "star_job.change_initial_v_flag"]
+gate_control = "star_job.change_v_flag"
+upstream_ref = "star/defaults/star_job.defaults:1506"
+
+[[inert_gate_predicates]]
+prefix = "relaxation phase"
+kind = "relaxation_phase"
+gate_control = "star_job.create_pre_main_sequence_model"
+upstream_ref = "star/private/struct_burn_mix.f90:522"
+
+[[inert_gate_predicates]]
+prefix = "cool_wind_RGB/AGB_scheme == 'Blocker'"
+kind = "wind_match"
+scheme_controls = ["controls.cool_wind_RGB_scheme", "controls.cool_wind_AGB_scheme"]
+allowed = ["Blocker"]
+gate_control = "controls.cool_wind_AGB_scheme"
+upstream_ref = "star/private/winds.f90:382"
+
+[[inert_gate_predicates]]
+prefix = "cool_wind_RGB_scheme == 'Reimers' or Dutch"
+kind = "wind_match"
+scheme_controls = [
+  "controls.cool_wind_RGB_scheme",
+  "controls.cool_wind_AGB_scheme",
+  "controls.hot_wind_scheme",
+]
+allowed = ["Reimers", "Dutch"]
+gate_control = "controls.cool_wind_RGB_scheme"
+upstream_ref = "star/private/winds.f90:363"
+
+[[inert_gate_predicates]]
+prefix = "cool_wind_scheme == 'Nieuwenhuijzen'"
+kind = "wind_match"
+scheme_controls = ["controls.cool_wind_RGB_scheme", "controls.cool_wind_AGB_scheme"]
+allowed = ["Nieuwenhuijzen"]
+gate_control = "controls.cool_wind_RGB_scheme"
+upstream_ref = "star/private/winds.f90:393"
+
+[[inert_gate_predicates]]
+prefix = "cool_wind_scheme == 'de_Jager' or Dutch"
+kind = "wind_match"
+scheme_controls = [
+  "controls.cool_wind_RGB_scheme",
+  "controls.cool_wind_AGB_scheme",
+  "controls.hot_wind_scheme",
+]
+allowed = ["de Jager", "de_Jager", "Dutch"]
+gate_control = "controls.cool_wind_RGB_scheme"
+upstream_ref = "star/private/winds.f90:386"
+
+[[inert_gate_predicates]]
+prefix = "cool_wind_scheme == 'van_Loon'"
+kind = "wind_match"
+scheme_controls = ["controls.cool_wind_RGB_scheme", "controls.cool_wind_AGB_scheme"]
+allowed = ["van Loon", "van_Loon"]
+gate_control = "controls.cool_wind_RGB_scheme"
+upstream_ref = "star/private/winds.f90:163"
+
+[[inert_gate_predicates]]
+prefix = "hot_wind_scheme == 'Vink'"
+kind = "wind_match"
+scheme_controls = ["controls.hot_wind_scheme"]
+allowed = ["Vink"]
+gate_control = "controls.hot_wind_scheme"
+upstream_ref = "star/private/winds.f90:377"
+
+[[inert_gate_predicates]]
+prefix = "cool_wind or hot_wind scheme == 'Dutch'"
+kind = "wind_match"
+scheme_controls = [
+  "controls.cool_wind_RGB_scheme",
+  "controls.cool_wind_AGB_scheme",
+  "controls.hot_wind_scheme",
+]
+allowed = ["Dutch"]
+gate_control = "controls.hot_wind_scheme"
+upstream_ref = "star/private/winds.f90:347"
+
+[[inert_gate_predicates]]
+prefix = "common envelope evolution active"
+kind = "runtime_dynamic"
+gate_control = "binary_controls.CE_alpha"
+upstream_ref = "binary/private/binary_ce.f90:220"
+
+[[inert_gate_predicates]]
+prefix = "do_jdot_mb"
+kind = "all_true"
+controls = ["binary_controls.do_jdot_mb"]
+gate_control = "binary_controls.do_jdot_mb"
+upstream_ref = "binary/private/binary_jdot.f90:75"
+
+[[inert_gate_predicates]]
+prefix = "do_jdot_ml"
+kind = "all_true"
+controls = ["binary_controls.do_jdot_ml"]
+gate_control = "binary_controls.do_jdot_ml"
+upstream_ref = "binary/private/binary_jdot.f90:48"
+
+[[inert_gate_predicates]]
+prefix = "do_tidal_sync"
+kind = "all_true"
+controls = ["binary_controls.do_tidal_sync"]
+gate_control = "binary_controls.do_tidal_sync"
+upstream_ref = "binary/private/binary_tides.f90:61"
+
+[[inert_gate_predicates]]
+prefix = "do_tidal_circ"
+kind = "all_true"
+controls = ["binary_controls.do_tidal_circ"]
+gate_control = "binary_controls.do_tidal_circ"
+upstream_ref = "binary/private/binary_edot.f90:45"
+
+[[inert_gate_predicates]]
+prefix = "search_type == 'simplex'"
+kind = "eq_str"
+control = "astero_search_controls.search_type"
+expected = "simplex"
+gate_control = "astero_search_controls.search_type"
+upstream_ref = "astero/private/astero_run_support.f90:175"
+
+[[inert_gate_predicates]]
+prefix = "search_type == 'bobyqa'"
+kind = "eq_str"
+control = "astero_search_controls.search_type"
+expected = "bobyqa"
+gate_control = "astero_search_controls.search_type"
+upstream_ref = "astero/private/astero_run_support.f90:179"
+
+[[inert_gate_predicates]]
+prefix = "search_type == 'newuoa'"
+kind = "eq_str"
+control = "astero_search_controls.search_type"
+expected = "newuoa"
+gate_control = "astero_search_controls.search_type"
+upstream_ref = "astero/private/astero_run_support.f90:177"
+
+[[inert_gate_predicates]]
+prefix = "search_type == 'scan_grid'"
+kind = "eq_str"
+control = "astero_search_controls.search_type"
+expected = "scan_grid"
+gate_control = "astero_search_controls.search_type"
+upstream_ref = "astero/private/astero_run_support.f90:181"
+
+[[inert_gate_predicates]]
+prefix = "search_type == 'from_file'"
+kind = "eq_str"
+control = "astero_search_controls.search_type"
+expected = "from_file"
+gate_control = "astero_search_controls.search_type"
+upstream_ref = "astero/private/astero_run_support.f90:183"
+
+[[inert_gate_predicates]]
+prefix = "oscillation_code == 'adipls'"
+kind = "eq_str"
+control = "astero_search_controls.oscillation_code"
+expected = "adipls"
+gate_control = "astero_search_controls.oscillation_code"
+upstream_ref = "astero/private/astero_run_support.f90:117"
+
+[[inert_gate_predicates]]
+prefix = "oscillation_code == 'gyre'"
+kind = "eq_str"
+control = "astero_search_controls.oscillation_code"
+expected = "gyre"
+gate_control = "astero_search_controls.oscillation_code"
+upstream_ref = "astero/private/astero_run_support.f90:109"
+
+[[inert_gate_predicates]]
+prefix = "correction_scheme != 'none'"
+kind = "ne_str"
+control = "astero_search_controls.correction_scheme"
+forbidden = "none"
+gate_control = "astero_search_controls.correction_scheme"
+upstream_ref = "astero/private/astero_support.f90:1280"
+
+[[inert_gate_predicates]]
+prefix = "include_age_in_chi2_spectro or eval_chi2_at_target_age_only"
+kind = "any_true"
+controls = [
+  "astero_search_controls.include_age_in_chi2_spectro",
+  "astero_search_controls.eval_chi2_at_target_age_only",
+]
+gate_control = "astero_search_controls.include_age_in_chi2_spectro"
+upstream_ref = "astero/private/astero_support.f90:1490"
+
+[[inert_gate_predicates]]
+prefix = "read_extra_controls_inlist"
+kind = "per_slot_extra_inlist"
+gate_namelist = "controls"
+gate_key = "read_extra_controls_inlist"
+upstream_ref = "star/private/ctrls_io.f90:698"
+
+[[inert_gate_predicates]]
+prefix = "read_extra_star_job_inlist"
+kind = "per_slot_extra_inlist"
+gate_namelist = "star_job"
+gate_key = "read_extra_star_job_inlist"
+upstream_ref = "star/private/star_job_ctrls_io.f90:598"
+
+[[inert_gate_predicates]]
+prefix = "read_extra_kap_inlist"
+kind = "per_slot_extra_inlist"
+gate_namelist = "kap"
+gate_key = "read_extra_kap_inlist"
+upstream_ref = "kap/private/kap_ctrls_io.f90:208"
+
+[[inert_gate_predicates]]
+prefix = "read_extra_eos_inlist"
+kind = "per_slot_extra_inlist"
+gate_namelist = "eos"
+gate_key = "read_extra_eos_inlist"
+upstream_ref = "eos/private/eos_ctrls_io.f90:345"
+
+[[inert_gate_predicates]]
+prefix = "read_extra_colors_inlist"
+kind = "per_slot_extra_inlist"
+gate_namelist = "colors"
+gate_key = "read_extra_colors_inlist"
+upstream_ref = "colors/defaults/colors.defaults:127"
+
+[[inert_gate_predicates]]
+prefix = "read_extra_binary_controls_inlist"
+kind = "per_slot_extra_inlist"
+gate_namelist = "binary_controls"
+gate_key = "read_extra_binary_controls_inlist"
+upstream_ref = "binary/defaults/binary_job.defaults:74"
+
+[[inert_gate_predicates]]
+prefix = "read_extra_binary_job_inlist"
+kind = "per_slot_extra_inlist"
+gate_namelist = "binary_job"
+gate_key = "read_extra_binary_job_inlist"
+upstream_ref = "binary/defaults/binary_job.defaults:74"
+
+[[inert_gate_predicates]]
+prefix = "read_extra_astero_search_inlist"
+kind = "per_slot_extra_inlist"
+gate_namelist = "astero_search_controls"
+gate_key = "read_extra_astero_search_inlist"
+upstream_ref = "astero/defaults/astero_search.defaults:1418"
+
+# ---------------------------------------------------------------------------
+# Class 2: CFG-INERT-002 (mutually exclusive mode selectors)
+# ---------------------------------------------------------------------------
+
+[[inert_mode_rules]]
+id = "CFG-INERT-002"
+rule_name = "accrete_same_as_surface_true"
+selector = "controls.accrete_same_as_surface"
+selector_equals = true
+shadowed = [
+  "controls.accrete_given_mass_fractions",
+  "controls.num_accretion_species",
+  "controls.accretion_species_id",
+  "controls.accretion_species_xa",
+  "controls.accretion_h1",
+  "controls.accretion_h2",
+  "controls.accretion_he3",
+  "controls.accretion_he4",
+  "controls.accretion_zfracs",
+  "controls.accretion_dump_missing_metals_into_heaviest",
+]
+skip_in_binary_component = true
+upstream_ref = "star/defaults/controls.defaults:5618; star/private/adjust_mass.f90:382-387; star/private/adjust_xyz.f90:919"
+reason = "controls.accrete_same_as_surface = .true. shadows explicit accretion composition controls."
+
+[[inert_mode_rules]]
+id = "CFG-INERT-002"
+rule_name = "accrete_given_mass_fractions_true"
+selector = "controls.accrete_given_mass_fractions"
+selector_equals = true
+require_false = "controls.accrete_same_as_surface"
+shadowed = [
+  "controls.accretion_h1",
+  "controls.accretion_h2",
+  "controls.accretion_he3",
+  "controls.accretion_he4",
+  "controls.accretion_zfracs",
+  "controls.accretion_dump_missing_metals_into_heaviest",
+]
+upstream_ref = "star/defaults/controls.defaults:5609-5615; star/private/adjust_xyz.f90:919-947"
+reason = "controls.accrete_given_mass_fractions = .true. shadows accretion_h1/h2/he3/he4/zfracs."
+
+[[inert_mode_rules]]
+id = "CFG-INERT-002"
+rule_name = "accrete_given_mass_fractions_false"
+selector = "controls.accrete_given_mass_fractions"
+selector_equals = false
+require_false = "controls.accrete_same_as_surface"
+shadowed = [
+  "controls.num_accretion_species",
+  "controls.accretion_species_id",
+  "controls.accretion_species_xa",
+]
+upstream_ref = "star/defaults/controls.defaults:5613-5615,5632; star/private/adjust_xyz.f90:919-947"
+reason = "controls.accrete_given_mass_fractions = .false. shadows accretion_species_* controls."
+
+[[inert_mode_rules]]
+id = "CFG-INERT-002"
+rule_name = "pc_use_gamma_limit_true"
+selector = "eos.PC_use_Gamma_limit_instead_of_T"
+selector_equals = true
+require_true = "eos.use_PC"
+shadowed = [
+  "eos.logT1_PC_limit",
+  "eos.logT2_PC_limit",
+]
+upstream_ref = "eos/defaults/eos.defaults:46,60,67; eos/private/eospc_eval.f90:54-83"
+reason = "eos.PC_use_Gamma_limit_instead_of_T = .true. shadows temperature-based PC blend limits."
+
+[[inert_mode_rules]]
+id = "CFG-INERT-002"
+rule_name = "pc_use_gamma_limit_false"
+selector = "eos.PC_use_Gamma_limit_instead_of_T"
+selector_equals = false
+require_true = "eos.use_PC"
+shadowed = [
+  "eos.log_Gamma_e_all_HELM",
+  "eos.log_Gamma_e_all_PC",
+]
+upstream_ref = "eos/defaults/eos.defaults:67-69; eos/private/eospc_eval.f90:54-94"
+reason = "eos.PC_use_Gamma_limit_instead_of_T = .false. shadows Gamma_e-based PC blend limits."
+
+[[inert_mode_rules]]
+id = "CFG-INERT-002"
+rule_name = "skye_simple_blends_false"
+selector = "eos.use_simple_Skye_blends"
+selector_equals = false
+require_true = "eos.use_Skye"
+shadowed = [
+  "eos.logRho_min_for_any_Skye",
+  "eos.logRho_min_for_all_Skye",
+  "eos.logT_min_for_any_Skye",
+  "eos.logT_min_for_all_Skye",
+]
+upstream_ref = "eos/private/eosdt_eval.f90:472-482; eos/private/skye.f90:36-120"
+reason = "eos.use_simple_Skye_blends = .false. routes through Get_Skye_alfa polygon blends and ignores simple Skye limits."
+
+# ---------------------------------------------------------------------------
+# Class 2: CFG-INERT-003 (explicitly ignored controls on active branch)
+# ---------------------------------------------------------------------------
+
+[[inert_ignored_rules]]
+id = "CFG-INERT-003"
+kind = "initial_z_on_mod_load"
+subject = "controls.initial_z"
+used_quantity = "saved model initial_z"
+upstream_ref = "star/private/init.f90:1152-1155; star/private/read_model.f90:366"
+
+[[inert_ignored_rules]]
+id = "CFG-INERT-003"
+kind = "zams_filename_superseded"
+subject = "controls.zams_filename"
+used_quantity = "active star_job starting model branch"
+upstream_ref = "star/job/run_star_support.f90:1621-1701; star/defaults/controls.defaults:11699"
+
+[[inert_ignored_rules]]
+id = "CFG-INERT-003"
+kind = "new_omega_overwritten_by_rotation_target"
+subject = "star_job.new_omega"
+used_quantity = "derived s% job% new_omega from surface speed or critical ratio"
+upstream_ref = "star/job/run_star_support.f90:2150-2186"
+
+[[inert_ignored_rules]]
+id = "CFG-INERT-003"
+kind = "point_mass_change_m_ignored"
+upstream_ref = "binary/defaults/binary_job.defaults:209,229; binary/private/binary_utils.f90:116-118,137-139"
+
+[[inert_ignored_rules]]
+id = "CFG-INERT-003"
+kind = "accretion_controls_with_negative_mass_change"
+upstream_ref = "star/private/adjust_mass.f90:379-380"
+
+# ---------------------------------------------------------------------------
+# Class 3: CFG-INCON-005 (blend and range ordering checks)
+# ---------------------------------------------------------------------------
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "kap_type2_x_blend_order"
+namelist = "kap"
+left = "kap_Type2_full_off_X"
+right = "kap_Type2_full_on_X"
+require_ge = true
+guard = "kap.use_Type2_opacities"
+upstream_ref = "kap/private/kap_ctrls_io.f90:252-255"
+message = "kap.kap_Type2_full_off_X must be >= kap.kap_Type2_full_on_X."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "kap_type2_x_off_upper_bound"
+namelist = "kap"
+left = "kap_Type2_full_off_X"
+threshold = 0.71
+op = "le"
+guard = "kap.use_Type2_opacities"
+upstream_ref = "kap/private/kap_ctrls_io.f90:242-244"
+message = "kap.kap_Type2_full_off_X must be <= 0.71."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "kap_type2_x_on_upper_bound"
+namelist = "kap"
+left = "kap_Type2_full_on_X"
+threshold = 0.71
+op = "le"
+guard = "kap.use_Type2_opacities"
+upstream_ref = "kap/private/kap_ctrls_io.f90:247-249"
+message = "kap.kap_Type2_full_on_X must be <= 0.71."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "kap_type2_dz_blend_order"
+namelist = "kap"
+left = "kap_Type2_full_off_dZ"
+right = "kap_Type2_full_on_dZ"
+require_le = true
+guard = "kap.use_Type2_opacities"
+upstream_ref = "kap/private/kap_ctrls_io.f90:257-259"
+message = "kap.kap_Type2_full_off_dZ must be <= kap.kap_Type2_full_on_dZ."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "kap_logt_blend_order"
+namelist = "kap"
+left = "kap_blend_logT_lower_bdy"
+right = "kap_blend_logT_upper_bdy"
+require_le = true
+upstream_ref = "kap/private/kap_eval.f90:294-322"
+message = "kap.kap_blend_logT_lower_bdy must be <= kap.kap_blend_logT_upper_bdy."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_pc_rho_blend_order"
+namelist = "eos"
+left = "logRho2_PC_limit"
+right = "logRho1_PC_limit"
+require_le = true
+guard = "eos.use_PC"
+upstream_ref = "eos/private/eospc_eval.f90:51-52"
+message = "eos.logRho2_PC_limit must be <= eos.logRho1_PC_limit."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_pc_logt_blend_order"
+namelist = "eos"
+left = "logT1_PC_limit"
+right = "logT2_PC_limit"
+require_le = true
+guard = "eos.use_PC and not eos.PC_use_Gamma_limit_instead_of_T"
+upstream_ref = "eos/private/eospc_eval.f90:81-82"
+message = "eos.logT1_PC_limit must be <= eos.logT2_PC_limit."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_pc_gamma_blend_order"
+namelist = "eos"
+left = "log_Gamma_e_all_HELM"
+right = "log_Gamma_e_all_PC"
+require_le = true
+guard = "eos.use_PC and eos.PC_use_Gamma_limit_instead_of_T"
+upstream_ref = "eos/private/eospc_eval.f90:61-62"
+message = "eos.log_Gamma_e_all_HELM must be <= eos.log_Gamma_e_all_PC."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_skye_rho_blend_order"
+namelist = "eos"
+left = "logRho_min_for_any_Skye"
+right = "logRho_min_for_all_Skye"
+require_le = true
+guard = "eos.use_Skye and eos.use_simple_Skye_blends"
+upstream_ref = "eos/private/skye.f90:158-162"
+message = "eos.logRho_min_for_any_Skye must be <= eos.logRho_min_for_all_Skye."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_skye_logt_blend_order"
+namelist = "eos"
+left = "logT_min_for_any_Skye"
+right = "logT_min_for_all_Skye"
+require_le = true
+guard = "eos.use_Skye and eos.use_simple_Skye_blends"
+upstream_ref = "eos/private/skye.f90:148-152"
+message = "eos.logT_min_for_any_Skye must be <= eos.logT_min_for_all_Skye."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_freeeos_logq_min_order"
+namelist = "eos"
+left = "logQ_min_FreeEOS_lo"
+right = "logQ_min_FreeEOS_hi"
+require_le = true
+guard = "eos.use_FreeEOS"
+upstream_ref = "eos/private/eosdt_eval.f90:895-898"
+message = "eos.logQ_min_FreeEOS_lo must be <= eos.logQ_min_FreeEOS_hi."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_freeeos_logq_max_order"
+namelist = "eos"
+left = "logQ_max_FreeEOS_lo"
+right = "logQ_max_FreeEOS_hi"
+require_le = true
+guard = "eos.use_FreeEOS"
+upstream_ref = "eos/private/eosdt_eval.f90:899-902"
+message = "eos.logQ_max_FreeEOS_lo must be <= eos.logQ_max_FreeEOS_hi."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_opal_scvh_logq_order"
+namelist = "eos"
+left = "logQ_min_OPAL_SCVH"
+right = "logQ_max_OPAL_SCVH"
+require_le = true
+guard = "eos.use_OPAL_SCVH"
+upstream_ref = "eos/private/eosdt_eval.f90:1084-1086"
+message = "eos.logQ_min_OPAL_SCVH must be <= eos.logQ_max_OPAL_SCVH."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_cms_logt_min_order"
+namelist = "eos"
+left = "logT_min_for_any_CMS"
+right = "logT_min_for_all_CMS"
+require_le = true
+skip_if_negative = true
+guard = "eos.use_CMS"
+upstream_ref = "eos/private/eoscms_eval.f90:101-104"
+message = "eos.logT_min_for_any_CMS must be <= eos.logT_min_for_all_CMS."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_cms_logt_max_order"
+namelist = "eos"
+left = "logT_max_for_all_CMS"
+right = "logT_max_for_any_CMS"
+require_le = true
+skip_if_negative = true
+guard = "eos.use_CMS"
+upstream_ref = "eos/private/eoscms_eval.f90:105-108"
+message = "eos.logT_max_for_all_CMS must be <= eos.logT_max_for_any_CMS."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_cms_logrho_min_order"
+namelist = "eos"
+left = "logRho_min_for_any_CMS"
+right = "logRho_min_for_all_CMS"
+require_le = true
+skip_if_negative = true
+guard = "eos.use_CMS"
+upstream_ref = "eos/private/eoscms_eval.f90:115-118"
+message = "eos.logRho_min_for_any_CMS must be <= eos.logRho_min_for_all_CMS."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_cms_logrho_max_order"
+namelist = "eos"
+left = "logRho_max_for_all_CMS"
+right = "logRho_max_for_any_CMS"
+require_le = true
+skip_if_negative = true
+guard = "eos.use_CMS"
+upstream_ref = "eos/private/eoscms_eval.f90:119-122"
+message = "eos.logRho_max_for_all_CMS must be <= eos.logRho_max_for_any_CMS."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_cms_logq_min_order"
+namelist = "eos"
+left = "logQ_min_for_any_CMS"
+right = "logQ_min_for_all_CMS"
+require_le = true
+skip_if_negative = true
+guard = "eos.use_CMS"
+upstream_ref = "eos/private/eoscms_eval.f90:129-132"
+message = "eos.logQ_min_for_any_CMS must be <= eos.logQ_min_for_all_CMS."
+
+[[blend_ordering_rules]]
+id = "CFG-INCON-005"
+rule_name = "eos_cms_logq_max_order"
+namelist = "eos"
+left = "logQ_max_for_all_CMS"
+right = "logQ_max_for_any_CMS"
+require_le = true
+skip_if_negative = true
+guard = "eos.use_CMS"
+upstream_ref = "eos/private/eoscms_eval.f90:133-136"
+message = "eos.logQ_max_for_all_CMS must be <= eos.logQ_max_for_any_CMS."
+
+# ---------------------------------------------------------------------------
+# Class 3: CFG-INCON-001..005 rule citations & thresholds
+# ---------------------------------------------------------------------------
+
+[incon_refs]
+z_mismatch_rel_tol = 1.0e-3
+mass_mismatch_rel_tol = 1.0e-3
+y_mismatch_rel_tol = 1.0e-3
+
+CFG_INCON_001_zbase = "star/private/init.f90:892; star/private/ctrls_io.f90:778; star/private/micro.f90:710,723-724"
+CFG_INCON_001_rsp_z = "star/private/rsp_eval_eos_and_kap.f90:71; star/defaults/controls.defaults:3169"
+CFG_INCON_001_zfracs = "star/job/run_star_support.f90:2205-2215; kap/defaults/kap.defaults:91,162"
+CFG_INCON_001_net_metals = "star/private/init.f90:892; star/private/read_model.f90:366"
+CFG_INCON_002_mod_mass = "star/private/init.f90:873,1146-1151; star/private/read_model.f90:283,368"
+CFG_INCON_002_start_mode = "star/job/run_star_support.f90:1629-1660"
+CFG_INCON_002_binary_mass = "binary/defaults/binary_controls.defaults:17,28; star/defaults/controls.defaults:36"
+CFG_INCON_003_competing = "star/private/star_job_ctrls_io.f90:343-357,924-938; star/job/run_star_support.f90:2144-2165"
+CFG_INCON_003_inactive_rot = "star/job/run_star_support.f90:2131-2186; star/private/star_job_ctrls_io.f90:336-357"
+CFG_INCON_004_y_mod = "star/private/init.f90:894; star/private/read_model.f90:283,716,823"
+CFG_INCON_004_comp_sum = "star/private/init.f90:892-894; star/job/run_star_support.f90:2198-2204"
+CFG_INCON_004_net_compat = "star/private/read_model.f90:414-420; star/private/diffusion.f90:206-214"
+CFG_INCON_005_binary_zbase = "binary/private/run_binary_support.f90:231,243; star/private/micro.f90:710"
+CFG_INCON_005_binary_save = "binary/private/run_binary_support.f90:285-294"
+CFG_POLICY_001 = "docs/design/settings-contract.md:205,313"

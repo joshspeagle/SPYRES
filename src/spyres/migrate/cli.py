@@ -183,9 +183,12 @@ def _run_check(args: argparse.Namespace) -> int:
 
 
 def _run_resolve(args: argparse.Namespace) -> int:
+    from spyres.migrate import conflict_rules
+
     target = args.target.resolve()
     mesa_dir = args.mesa_dir.resolve() if args.mesa_dir is not None else None
     try:
+        cli_acks = conflict_rules.validate_acknowledgements(args.acknowledge)
         result = resolver.resolve_target(
             target,
             mesa_dir=mesa_dir,
@@ -194,6 +197,29 @@ def _run_resolve(args: argparse.Namespace) -> int:
             strict_unknown_controls=args.strict_unknown,
             strict_missing_includes=args.strict_missing,
         )
+        effective_acks = list(dict.fromkeys([*result.acknowledged, *cli_acks]))
+        effective_strict = args.strict_config or result.policy_mode == "strict"
+        policy_mode = "strict" if effective_strict else "warn"
+        record = result.to_run_record_dict(
+            include_defaults=args.full_provenance,
+            acknowledged=effective_acks,
+            policy_mode=policy_mode,
+        )
+    except conflict_rules.AcknowledgementValidationError as exc:
+        if args.json:
+            payload = {
+                "errors": [
+                    {
+                        "id": "CFG-POLICY-002",
+                        "severity": "error",
+                        "message": str(exc),
+                        "details": {},
+                    }
+                ]
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+        print(f"ERROR [CFG-POLICY-002]: {exc}", file=sys.stderr)
+        return 1
     except resolver.InlistResolutionError as exc:
         if args.json:
             payload = {
@@ -210,12 +236,6 @@ def _run_resolve(args: argparse.Namespace) -> int:
         print(f"ERROR [{exc.code}]: {exc}", file=sys.stderr)
         return 1
 
-    policy_mode = "strict" if args.strict_config else "warn"
-    record = result.to_run_record_dict(
-        include_defaults=args.full_provenance,
-        acknowledged=args.acknowledge,
-        policy_mode=policy_mode,
-    )
     if args.json:
         out_payload = result.to_dict(include_defaults=args.full_provenance)
         out_payload["run_record"] = record
@@ -223,6 +243,7 @@ def _run_resolve(args: argparse.Namespace) -> int:
 
     unacked = record["warnings_emitted"]
     stale = record["stale_acknowledgements"]
+    blocking = [w for w in unacked if w.get("severity", "warn") != "note"]
     has_err = bool(result.errors)
     if has_err:
         for err in result.errors:
@@ -243,7 +264,7 @@ def _run_resolve(args: argparse.Namespace) -> int:
 
     if has_err:
         return 1
-    if args.strict_config and (unacked or stale):
+    if effective_strict and (blocking or stale):
         return 1
     return 0
 
