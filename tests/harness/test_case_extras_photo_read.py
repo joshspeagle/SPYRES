@@ -17,7 +17,10 @@ from spyres.testing.harness import harness_runner, runner_paths
 from tests.case_extras import (
     star_agb_hb,
     star_burn_flame,
+    star_ccsn_iip,
     star_ns_wd_simplex,
+    star_ppisn,
+    star_wd_hooks,
 )
 
 
@@ -38,10 +41,12 @@ def test_upstream_routines_photo_read_and_unpack_mappings() -> None:
         star_burn_flame.CburnInwardStarExtras,
         star_burn_flame.CarbonKhStarExtras,
         star_ns_wd_simplex.WdNovaBurstStarExtras,
+        star_wd_hooks.WdAccSmallDmStarExtras,
     )
     own_controls: tuple[type[Any], ...] = (
         star_burn_flame.ConductiveFlameStarExtras,
         star_burn_flame.PisnStarExtras,
+        star_ccsn_iip.CcsnIIpStarExtras,
     )
     for cls in photo_only_controls:
         assert cls.upstream_routines["extras_photo_read"] == "other_photo_read"
@@ -53,6 +58,8 @@ def test_upstream_routines_photo_read_and_unpack_mappings() -> None:
     cepheid_cls = star_burn_flame.CepheidBlueLoopStarExtras
     assert cepheid_cls.supports_photo_xtra is True
     assert cepheid_cls().supports_photo_xtra is True
+    assert star_ppisn.PpisnStarExtras.supports_photo_xtra is True
+    assert star_ppisn.PpisnStarExtras().supports_photo_xtra is True
     assert cepheid_cls.upstream_routines["unpack_extra_info"] == (
         "extras_startup"
     )
@@ -661,3 +668,234 @@ def test_live_other_photo_read_handlers_roundtrip_via_adapter(
                 assert math.isclose(got, want, rel_tol=0.0, abs_tol=0.0)
             else:
                 assert got == want
+
+
+def test_wd_acc_and_ccsn_iip_photo_read_startup_unit_contracts() -> None:
+    """`WdAccSmallDmStarExtras` and `CcsnIIpStarExtras` restore photo state."""
+    acc = star_wd_hooks.WdAccSmallDmStarExtras()
+    acc._initial_h1_mass = 1.25e31
+    acc._h1_init_surf_abund = 0.715
+    acc_recs = acc.other_photo_write({})
+    assert [len(rec) for rec in acc_recs] == [16]
+
+    acc_rx = star_wd_hooks.WdAccSmallDmStarExtras()
+    acc_rx.other_photo_read({}, acc_recs)
+    acc_rx.extras_startup({"accretion_h1": 0.68}, restart=True)
+    assert math.isclose(acc_rx._initial_h1_mass, 1.25e31, abs_tol=0.0)
+    assert math.isclose(acc_rx._h1_init_surf_abund, 0.715, abs_tol=0.0)
+    assert math.isclose(acc_rx._h1_acc_abund, 0.68, abs_tol=0.0)
+    with pytest.raises(ValueError, match="expected 1 photo record"):
+        acc_rx.other_photo_read({}, [])
+    with pytest.raises(ValueError, match="expected 16-byte"):
+        acc_rx.other_photo_read({}, [b"\x00" * 8])
+
+    ccsn = star_ccsn_iip.CcsnIIpStarExtras()
+    ccsn.initial_nico = 0.045
+    ccsn.initial_m_center = 2.9e33
+    ccsn.initial_mass = 14.5
+    ccsn.initial_time = 1.2e4
+    ccsn.initial_he_core_mass = 4.1
+    ccsn.start_m = 1.5
+    ccsn.stop_m = 13.8
+    ccsn.max_mass_h = 9.0e33
+    ccsn_recs = ccsn.other_photo_write({"x_integer_ctrl": [5]})
+    assert [len(rec) for rec in ccsn_recs] == [40, 28]
+
+    base_state = {
+        "net_iso_o16": 1,
+        "net_iso_he4": 2,
+        "net_iso_h1": 3,
+        "logrho_min_opal_scvh_limit": -14.0,
+        "x_integer_ctrl": [5],
+        "x_ctrl": [0.0] * 20,
+        "star_mass": 14.5,
+    }
+    ccsn_rx = star_ccsn_iip.CcsnIIpStarExtras()
+    ccsn_rx.other_photo_read(base_state, ccsn_recs)
+    assert math.isclose(ccsn_rx.initial_nico, 0.045, abs_tol=0.0)
+    assert math.isclose(ccsn_rx.initial_mass, 14.5, abs_tol=0.0)
+    assert math.isclose(ccsn_rx.start_m, 1.5, abs_tol=0.0)
+    assert math.isclose(ccsn_rx.stop_m, 13.8, abs_tol=0.0)
+    assert math.isclose(ccsn_rx.max_mass_h, 9.0e33, abs_tol=0.0)
+
+    x_ctrl_clamp = [0.0] * 20
+    x_ctrl_clamp[15] = 1.2  # `X_MASS_BELOW_SURF` clamps `stop_m` to 13.3
+    upd = ccsn_rx.extras_startup({**base_state, "x_ctrl": x_ctrl_clamp}, True)
+    assert isinstance(upd, dict)
+    assert math.isclose(upd["x_ctrl"][1], 13.3, abs_tol=0.0)
+
+    with pytest.raises(ValueError, match="expected 2 photo records"):
+        ccsn_rx.other_photo_read(base_state, [ccsn_recs[0]])
+    with pytest.raises(ValueError, match="photo record 0"):
+        ccsn_rx.other_photo_read(base_state, [b"\x00" * 16, ccsn_recs[1]])
+    with pytest.raises(ValueError, match="photo record 1"):
+        ccsn_rx.other_photo_read(base_state, [ccsn_recs[0], b"\x00" * 16])
+    with pytest.raises(ValueError, match="inlist part 5"):
+        ccsn_rx.other_photo_read({"x_integer_ctrl": [4]}, ccsn_recs)
+    x_ctrl_bad = [0.0] * 20
+    x_ctrl_bad[15] = 13.5  # pushes `stop_m` below `start_m = 1.5`
+    with pytest.raises(RuntimeError, match="start_m > stop_m"):
+        ccsn_rx.extras_startup({**base_state, "x_ctrl": x_ctrl_bad}, True)
+
+
+@pytest.mark.parametrize(
+    ("hydro_on", "has_been_on", "expected_ops"),
+    [
+        (False, False, None),
+        (
+            True,
+            False,
+            {
+                "ops": [
+                    {"op": "read_controls", "filename": "inlist_hydro_on"},
+                    {"op": "set_u_flag", "value": True},
+                ]
+            },
+        ),
+        (
+            False,
+            True,
+            {
+                "ops": [
+                    {"op": "read_controls", "filename": "inlist_hydro_off"},
+                    {
+                        "op": "read_controls",
+                        "filename": "inlist_after_first_pulse",
+                    },
+                ]
+            },
+        ),
+        (
+            True,
+            True,
+            {
+                "ops": [
+                    {"op": "read_controls", "filename": "inlist_hydro_on"},
+                    {"op": "set_u_flag", "value": True},
+                    {
+                        "op": "read_controls",
+                        "filename": "inlist_after_first_pulse",
+                    },
+                ]
+            },
+        ),
+    ],
+)
+def test_ppisn_restart_syncs_xtra_and_emits_hydro_ops(
+    hydro_on: bool,
+    has_been_on: bool,
+    expected_ops: dict[str, Any] | None,
+) -> None:
+    """`PpisnStarExtras` restores `xtra` arrays and emits restart inlist ops."""
+    pp = star_ppisn.PpisnStarExtras()
+    ixtra = [0] * 30
+    ixtra[1] = 2
+    xtra = [0.0] * 30
+    xtra[0] = 42.5
+    lxtra = [False] * 30
+    lxtra[0] = hydro_on
+    lxtra[1] = has_been_on
+    res = pp.extras_startup(
+        {"ixtra": ixtra, "xtra": xtra, "lxtra": lxtra}, restart=True
+    )
+    assert res == expected_ops
+    assert pp.ix_num_relaxations == 2
+    assert math.isclose(pp.x_time_start_pulse, 42.5, abs_tol=0.0)
+    assert pp.lx_hydro_on is hydro_on
+    assert pp.lx_hydro_has_been_on is has_been_on
+
+
+def test_live_wd_acc_photo_read_and_startup_ops_roundtrip(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Live `.photo` restart runs `WdAccSmallDm` and `extras_startup` ops."""
+    wd_dir = _prepare_photo_case(
+        "wd_acc_small_dm", ("inlist_wd_acc_small_dm",), tmp_path / "wd_acc"
+    )
+    writer = star_wd_hooks.WdAccSmallDmStarExtras()
+    _rust.trace_star_case(
+        str(wd_dir),
+        str(tmp_path / "wd_trace"),
+        max_steps_per_stage=2,
+        allow_unsupported_controls=True,
+        extras=writer,
+    )
+    wd_photos = sorted((wd_dir / "photos").glob("*"))
+    assert wd_photos
+    reader = star_wd_hooks.WdAccSmallDmStarExtras()
+    wd_rep = harness_runner.run_photo_restart_inprocess(
+        "star",
+        wd_dir,
+        wd_photos[-1],
+        tmp_path / "wd_restart",
+        max_steps=1,
+        allow_unsupported_controls=True,
+        extras=reader,
+    )
+    assert wd_rep["total_steps"] == 1
+    assert math.isclose(
+        reader._initial_h1_mass, writer._initial_h1_mass, abs_tol=0.0
+    )
+    assert math.isclose(
+        reader._h1_init_surf_abund, writer._h1_init_surf_abund, abs_tol=0.0
+    )
+
+    class _StartupOpsExtras:
+        supports_photo_xtra = True
+
+        def __init__(self) -> None:
+            self._inner = star_burn_flame.CepheidBlueLoopStarExtras()
+            self.saw_dt_next: float | None = None
+
+        def extra_iwork(self, state: dict[str, Any]) -> list[int]:
+            return self._inner.extra_iwork(state)
+
+        def extras_startup(
+            self, state: dict[str, Any], restart: bool
+        ) -> dict[str, Any] | None:
+            self._inner.extras_startup(state, restart)
+            if restart:
+                return {
+                    "ops": [
+                        {
+                            "op": "read_controls",
+                            "filename": "inlist_cepheid_blue_loop",
+                        },
+                        {"op": "set_u_flag", "value": True},
+                        {"op": "set_u_flag", "value": False},
+                        {"op": "updates", "updates": {"dt_next": 1234.0}},
+                    ]
+                }
+            return None
+
+        def extras_start_step(self, state: dict[str, Any]) -> str:
+            self.saw_dt_next = float(state["dt_next"])
+            return "keep_going"
+
+    ceph_dir = _prepare_photo_case(
+        "5M_cepheid_blue_loop",
+        ("inlist_cepheid_blue_loop",),
+        tmp_path / "cepheid_ops",
+    )
+    harness_runner.run_trace_inprocess(
+        "star",
+        ceph_dir,
+        tmp_path / "ceph_trace",
+        max_steps=2,
+        allow_unsupported_controls=True,
+        extras=_SeedCepheidExtras(),
+    )
+    ceph_photos = sorted((ceph_dir / "photos").glob("*"))
+    assert ceph_photos
+    ops_extras = _StartupOpsExtras()
+    ceph_rep = harness_runner.run_photo_restart_inprocess(
+        "star",
+        ceph_dir,
+        ceph_photos[-1],
+        tmp_path / "ceph_restart",
+        max_steps=1,
+        allow_unsupported_controls=True,
+        extras=ops_extras,
+    )
+    assert ceph_rep["total_steps"] == 1
+    assert ops_extras.saw_dt_next == 1234.0
