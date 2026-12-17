@@ -350,3 +350,68 @@ fn nonlocal_nico_kap_gamma_attenuates_eps_nuc_and_categories_as_upstream() {
         );
     }
 }
+
+#[test]
+fn use_other_net_derivs_and_net_get_fail_loudly_across_nets() {
+    use crate::controls::StarError;
+
+    let build_zone = |net_name: &str| {
+        let g = NetGeneralInfo::from_name(net_name).expect("load network");
+        let job = StarJobControls {
+            net_name: String::from(net_name),
+            ..Default::default()
+        };
+        let ctrls = StarControls {
+            initial_z: 0.02,
+            zbase: 0.02,
+            ..Default::default()
+        };
+        let mut model = StarModel::new(1, g.chem_id.clone(), job, ctrls);
+        model.eos_config = EosConfig::default();
+        model.lnd[0] = 2.0 * LN10;
+        model.ln_t[0] = 7.2 * LN10;
+        model.ln_r[0] = 20.0;
+        model.dq[0] = 1.0;
+        model.mstar = 1.988_409_870_698_051e33;
+        model.xmstar = model.mstar;
+        model.dm[0] = model.mstar;
+        let sp = model.species;
+        model.xa.fill(1.0 / (sp as f64));
+        set_basic_vars(&mut model).expect("set_basic_vars");
+        do_eos(&mut model).expect("do_eos");
+        let net_info = resolve_model_net(&model).expect("resolve_model_net");
+        (model, net_info)
+    };
+
+    let (mut basic_derivs, basic_info) = build_zone("basic.net");
+    basic_derivs.controls.misc.use_other_net_derivs = true;
+    let err_basic_derivs = do_net(&mut basic_derivs, &basic_info, true)
+        .expect_err("use_other_net_derivs on non-approx net must fail");
+    assert!(
+        matches!(err_basic_derivs, StarError::InvalidInput(_))
+            && err_basic_derivs
+                .to_string()
+                .contains("use_other_net_derivs"),
+        "{err_basic_derivs}"
+    );
+
+    let (mut approx_derivs, approx_info) = build_zone("approx21_plus_co56.net");
+    approx_derivs.controls.misc.use_other_net_derivs = true;
+    let err_approx_derivs = do_net(&mut approx_derivs, &approx_info, true)
+        .expect_err("use_other_net_derivs on approx net must fail");
+    assert!(
+        matches!(err_approx_derivs, StarError::InvalidInput(_))
+            && err_approx_derivs.to_string().contains("approx"),
+        "{err_approx_derivs}"
+    );
+
+    let (mut basic_get, basic_get_info) = build_zone("basic.net");
+    basic_get.controls.misc.use_other_net_get = true;
+    let err_get = do_net(&mut basic_get, &basic_get_info, true)
+        .expect_err("use_other_net_get must fail");
+    assert!(
+        matches!(err_get, StarError::InvalidInput(_))
+            && err_get.to_string().contains("use_other_net_get"),
+        "{err_get}"
+    );
+}

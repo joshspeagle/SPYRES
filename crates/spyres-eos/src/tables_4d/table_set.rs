@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Composition grid metadata (`DtXzInfo`) and lazy-loaded 4D table collection (`EosDtTableSet`).
 
-use crate::eos_def_init::EosDefState;
+use crate::eos_ctrls_io::EosControlsState;
+use crate::eos_def_init::{EosDefState, FREEEOS_NUM_ZS};
 use crate::helm::table_io::resolve_mesa_data_dir;
 use crate::tables_4d::load_unwired::load_single_eosdt_do_read;
 use crate::tables_4d::slice_cache::{
@@ -172,6 +173,45 @@ pub fn format_xz_str(v: f64) -> String {
             "0*".to_string()
         }
     }
+}
+
+/// Rejects non-bundled `eosDT_file_prefix` or `suffix_for_FreeEOS_Z` overrides
+/// (`eos/defaults/eos.defaults:121-124, 299`, `eosdt_load_tables.f90:176-190`):
+/// SPYRES bundles only `'mesa'` prefix tables with `''` suffixes for indices
+/// `1..=12` and `'_CO'` for indices `13..=15`.
+///
+/// # Errors
+/// Returns [`EosError::InvalidState`] when any prefix or suffix differs from
+/// the bundled table layout.
+pub fn validate_bundled_eosdt_table_controls(
+    eosdt_file_prefix: &str,
+    suffix_for_free_eos_z: &[String],
+) -> Result<(), EosError> {
+    let prefix = eosdt_file_prefix.trim();
+    if prefix != "mesa" {
+        return Err(EosError::InvalidState {
+            context: "validate_bundled_eosdt_table_controls",
+            detail: format!(
+                "unsupported 'eosDT_file_prefix' = '{prefix}': \
+                 only bundled 'mesa' tables are supported"
+            ),
+        });
+    }
+    for (idx, suffix) in suffix_for_free_eos_z.iter().take(FREEEOS_NUM_ZS).enumerate() {
+        let expected = if idx >= 12 { "_CO" } else { "" };
+        let got = suffix.trim();
+        if got != expected {
+            return Err(EosError::InvalidState {
+                context: "validate_bundled_eosdt_table_controls",
+                detail: format!(
+                    "unsupported 'suffix_for_FreeEOS_Z({})' = '{got}': \
+                     only bundled FreeEOS tables ('{expected}') are supported",
+                    idx + 1
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Returns the table filename stem (e.g. `mesa-eosDT_02z60x`) parameterized by
@@ -511,6 +551,48 @@ impl EosDtTableSet {
         drop(load_guard);
         Self::record_tl_slice(tl_key, &entry);
         Ok(Arc::clone(&entry.table))
+    }
+
+    /// Retrieves or lazily loads the `(ix_1based, iz_1based)` table for `kind`
+    /// after verifying that `controls` uses the bundled table naming.
+    ///
+    /// # Errors
+    /// Returns [`EosError::InvalidState`] on custom `eosDT_file_prefix` or
+    /// `suffix_for_FreeEOS_Z` overrides, or propagates [`Self::get_table`].
+    pub fn get_table_with_controls(
+        &self,
+        kind: EosDtTableKind,
+        ix_1based: usize,
+        iz_1based: usize,
+        controls: &EosControlsState,
+    ) -> Result<Arc<EosDtXzTable>, EosError> {
+        validate_bundled_eosdt_table_controls(
+            &controls.eosdt_file_prefix,
+            &controls.suffix_for_free_eos_z,
+        )?;
+        self.get_table(kind, ix_1based, iz_1based)
+    }
+
+    /// Loads one 4D `(X, Z)` slice under `state` tracking flags after
+    /// verifying that `controls` uses the bundled table naming.
+    ///
+    /// # Errors
+    /// Returns [`EosError::InvalidState`] on custom `eosDT_file_prefix` or
+    /// `suffix_for_FreeEOS_Z` overrides, or propagates
+    /// [`Self::load_single_eosdt_table_by_id`].
+    pub fn load_single_eosdt_table_by_id_with_controls(
+        &self,
+        state: &mut EosDefState,
+        controls: &EosControlsState,
+        kind: EosDtTableKind,
+        ix_1based: usize,
+        iz_1based: usize,
+    ) -> Result<Arc<EosDtXzTable>, EosError> {
+        validate_bundled_eosdt_table_controls(
+            &controls.eosdt_file_prefix,
+            &controls.suffix_for_free_eos_z,
+        )?;
+        self.load_single_eosdt_table_by_id(state, kind, ix_1based, iz_1based)
     }
 
     /// Loads one 4D `(X, Z)` slice under `state` tracking flags

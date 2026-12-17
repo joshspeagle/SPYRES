@@ -107,3 +107,39 @@ fn test_evict_cold_slice_before_load_drops_slot_below_capacity() {
     assert_eq!(guard.len(), 1);
     assert_eq!(guard[0].0, k2);
 }
+
+#[test]
+fn table_set_with_controls_rejects_custom_prefix_and_suffix() {
+    let tables = EosDtTableSet::builtin();
+    let mut state = crate::eos_def_init::eos_def_init();
+
+    let mut bad_prefix = EosControlsState::default();
+    bad_prefix.eosdt_file_prefix = String::from("custom");
+    assert!(tables
+        .get_table_with_controls(EosDtTableKind::OpalScvh, 1, 1, &bad_prefix)
+        .is_err());
+    assert!(tables
+        .load_single_eosdt_table_by_id_with_controls(
+            &mut state,
+            &bad_prefix,
+            EosDtTableKind::OpalScvh,
+            1,
+            1,
+        )
+        .is_err());
+
+    let mut bad_suffix = EosControlsState::default();
+    bad_suffix.suffix_for_free_eos_z[12] = String::from("_WRONG");
+    assert!(tables
+        .get_table_with_controls(EosDtTableKind::FreeEos, 1, 13, &bad_suffix)
+        .is_err());
+    assert!(tables
+        .load_single_eosdt_table_by_id_with_controls(
+            &mut state,
+            &bad_suffix,
+            EosDtTableKind::FreeEos,
+            1,
+            13,
+        )
+        .is_err());
+}

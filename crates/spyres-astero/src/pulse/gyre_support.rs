@@ -15,9 +15,9 @@ use spyres_gyre::mesa::GyreMesa;
 use spyres_gyre::mode::Mode;
 use spyres_gyre::GyreError;
 use spyres_star::controls::StarError;
-use spyres_star::pulse::fgong::{get_fgong_data, PulseDataInput};
-use spyres_star::pulse::gyre_data::star_get_pulse_data_gyre;
-use spyres_star::pulse::pulse::default_fgong_header;
+use spyres_star::pulse::pulse::{
+    default_fgong_header, get_pulse_data, PulseDataset,
+};
 use spyres_star::pulse::write::{
     fortran_0pe, write_fgong_data, write_gyre_data,
 };
@@ -332,20 +332,24 @@ impl AsteroGyre {
     pub fn store_model(&mut self, model: &StarModel) -> Result<(), StarError> {
         let num_str = num_string(model.model_number, self.model_num_digits);
         if self.write_fgong_for_each_model {
-            let pulse_in = PulseDataInput::from_model(model).map_err(|e| {
-                StarError::InvalidInput(format!(
-                    "star_get_pulse_data('FGONG'): {e}"
-                ))
-            })?;
-            let (fg_global, fg_point) = get_fgong_data(
-                &pulse_in,
+            let PulseDataset::Fgong {
+                global: fg_global,
+                point: fg_point,
+            } = get_pulse_data(
+                model,
+                "FGONG",
                 self.add_center_point,
                 self.keep_surface_point,
                 self.add_atmosphere,
             )
             .map_err(|e| {
-                StarError::InvalidInput(format!("get_fgong_data: {e}"))
-            })?;
+                StarError::InvalidInput(format!(
+                    "star_get_pulse_data('FGONG'): {e}"
+                ))
+            })?
+            else {
+                unreachable!("FGONG branch returns PulseDataset::Fgong");
+            };
             fs::create_dir_all(&self.astero_results_dir).map_err(|e| {
                 StarError::IoError(format!(
                     "failed creating astero_results_directory '{}': {e}",
@@ -372,15 +376,22 @@ impl AsteroGyre {
                 ))
             })?;
         }
-        let (global_data, point_data) = star_get_pulse_data_gyre(
+        let PulseDataset::Gyre {
+            global: global_data,
+            point: point_data,
+        } = get_pulse_data(
             model,
+            "GYRE",
             self.add_center_point,
             self.keep_surface_point,
             self.add_atmosphere,
         )
         .map_err(|e| {
             StarError::InvalidInput(format!("star_get_pulse_data('GYRE'): {e}"))
-        })?;
+        })?
+        else {
+            unreachable!("GYRE branch returns PulseDataset::Gyre");
+        };
         self.gyre
             .set_model(
                 &global_data,

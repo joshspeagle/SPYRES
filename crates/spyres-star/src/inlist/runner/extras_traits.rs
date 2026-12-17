@@ -658,13 +658,40 @@ pub trait StarExtras {
     ) -> Option<crate::mesh::support::OtherMeshDeltaCoeffFactorHandle> {
         None
     }
+
+    /// Optional `other_eval_i_rot` callback handle installed onto
+    /// `model.aux.other_eval_i_rot` during job initialization
+    /// (`star/other/other_eval_i_rot.f90`, `use_other_eval_i_rot`).
+    fn other_eval_i_rot_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEvalIRotHandle> {
+        None
+    }
+
+    /// Optional `other_eval_fp_ft` callback handle installed onto
+    /// `model.aux.other_eval_fp_ft` during job initialization
+    /// (`star/other/other_eval_fp_ft.f90`, `use_other_eval_fp_ft`).
+    fn other_eval_fp_ft_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEvalFpFtHandle> {
+        None
+    }
+
+    /// Optional `other_am_mixing` callback handle installed onto
+    /// `model.aux.other_am_mixing` during job initialization
+    /// (`star/other/other_am_mixing.f90`, `use_other_am_mixing`).
+    fn other_am_mixing_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
 }
 
 /// Installs any `other_overshooting_scheme`, `other_adjust_mlt_gradT_fraction`,
 /// `other_cgrav`, `other_alpha_mlt`, `other_gradr_factor`,
 /// `other_energy_implicit`, `other_momentum_implicit`, `other_screening`,
 /// `other_rate_get`,
-/// `other_kap_get`,
+/// `other_kap_get`, `other_eval_i_rot`, `other_eval_fp_ft`, `other_am_mixing`,
 /// `other_surface_PT`, `other_mesh_functions`, and
 /// `other_mesh_delta_coeff_factor` handles exposed by `extras` onto
 /// `model.aux` without clearing handles already installed directly by
@@ -712,6 +739,12 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     if let Some(handle) = extras.other_mlt_results_handle() {
         model.aux.other_mlt_results = Some(handle);
     }
+    if let Some(handle) = extras.other_eval_i_rot_handle() {
+        model.aux.other_eval_i_rot = Some(handle);
+    }
+    if let Some(handle) = extras.other_eval_fp_ft_handle() {
+        model.aux.other_eval_fp_ft = Some(handle);
+    }
     if let Some(handle) = extras.other_accreting_state_handle() {
         model.aux.other_accreting_state = Some(handle);
     }
@@ -720,6 +753,9 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     }
     if let Some(handle) = extras.other_d_mix_handle() {
         model.aux.other_d_mix = Some(handle);
+    }
+    if let Some(handle) = extras.other_am_mixing_handle() {
+        model.aux.other_am_mixing = Some(handle);
     }
     if let Some(handle) = extras.other_after_set_mixing_info_handle() {
         model.aux.other_after_set_mixing_info = Some(handle);

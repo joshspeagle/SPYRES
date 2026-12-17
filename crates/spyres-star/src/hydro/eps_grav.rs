@@ -402,6 +402,12 @@ pub fn eval_eps_grav(model: &mut StarModel) -> Result<(), StarError> {
             "eval_eps_grav_and_partials: non-positive dt ({dt})"
         )));
     }
+    if model.controls.use_other_eps_grav {
+        return Err(StarError::InvalidInput(String::from(
+            "use_other_eps_grav = .true.: other_eps_grav user hook is not \
+             wired in SPYRES (star/private/eps_grav.f90:59-66)",
+        )));
+    }
     if model.aux.d_eps_grav_dx.len() != nz * species {
         model.aux.d_eps_grav_dx.resize(nz * species, 0.0);
     }
@@ -448,13 +454,6 @@ pub fn eval_eps_grav(model: &mut StarModel) -> Result<(), StarError> {
     }
 
     for k in 0..nz {
-        // `other_eps_grav` after the standard value, then the factor
-        // (`star/private/eps_grav.f90:59-66`). Upstream's
-        // `null_other_eps_grav` (`star/other/other_eps_grav.f90`) is the only
-        // `other_eps_grav` here, and it does nothing.
-        if model.controls.use_other_eps_grav {
-            crate::state::star_other_a::null_other_eps_grav(model, k, dt)?;
-        }
         model.eps_grav_ad[k] = fac * model.eps_grav_ad[k];
     }
     Ok(())

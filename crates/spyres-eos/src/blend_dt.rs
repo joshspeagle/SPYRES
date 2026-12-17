@@ -982,6 +982,7 @@ pub fn eos_dt_get_from_controls(
     controls: &EosControlsState,
     other: Option<&mut dyn OtherEosHooks>,
 ) -> Result<EosEvalOutput, EosError> {
+    controls.validate_bundled_table_controls()?;
     eos_dt_get_with_hooks(
         ht,
         rho,
@@ -1367,5 +1368,48 @@ mod tests {
         assert_eq!(z, 0.0);
         let (_, z_nan) = compute_xz_from_weights(&[1, 2], &[f64::NAN, 0.2]);
         assert_eq!(z_nan, 1.0);
+    }
+
+    #[test]
+    fn eos_dt_get_from_controls_rejects_custom_table_prefix_and_suffix() {
+        let ht = crate::helm::HelmTable::builtin().expect("builtin helm");
+        let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+        let chem_id = [
+            catalog.get_by_name("h1").expect("h1").chem_id,
+            catalog.get_by_name("he4").expect("he4").chem_id,
+        ];
+        let xa = [0.7, 0.3];
+
+        let mut custom_prefix = crate::eos_ctrls_io::EosControlsState::default();
+        custom_prefix.eosdt_file_prefix = String::from("custom");
+        let err_p = super::eos_dt_get_from_controls(
+            ht,
+            1.0e-3,
+            -3.0,
+            1.0e5,
+            5.0,
+            &chem_id,
+            &xa,
+            &custom_prefix,
+            None,
+        )
+        .expect_err("custom eosdt_file_prefix must fail");
+        assert!(err_p.to_string().contains("eosDT_file_prefix"));
+
+        let mut custom_suffix = crate::eos_ctrls_io::EosControlsState::default();
+        custom_suffix.suffix_for_free_eos_z[0] = String::from("_ALT");
+        let err_s = super::eos_dt_get_from_controls(
+            ht,
+            1.0e-3,
+            -3.0,
+            1.0e5,
+            5.0,
+            &chem_id,
+            &xa,
+            &custom_suffix,
+            None,
+        )
+        .expect_err("custom suffix_for_free_eos_z must fail");
+        assert!(err_s.to_string().contains("suffix_for_FreeEOS_Z"));
     }
 }

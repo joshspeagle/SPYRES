@@ -214,15 +214,19 @@ pub fn get_pulse_data_with_hooks(
     hooks: &PulseDataHooks<'_>,
 ) -> Result<PulseDataset, PulseWriteError> {
     if hooks.use_other_get_pulse_data {
-        if let Some(hook) = hooks.other_get_pulse_data {
-            return hook(
-                model,
-                data_format,
-                add_center_point,
-                keep_surface_point,
-                add_atmosphere,
-            );
-        }
+        let Some(hook) = hooks.other_get_pulse_data else {
+            return Err(PulseWriteError::Upstream(String::from(
+                "use_other_get_pulse_data = .true. requires an installed \
+                 other_get_pulse_data hook (star/private/pulse.f90:113-117)",
+            )));
+        };
+        return hook(
+            model,
+            data_format,
+            add_center_point,
+            keep_surface_point,
+            add_atmosphere,
+        );
     }
     let got = get_pulse_data_select(
         model,
@@ -232,17 +236,22 @@ pub fn get_pulse_data_with_hooks(
         add_atmosphere,
     );
     if hooks.use_other_edit_pulse_data {
-        if let Some(hook) = hooks.other_edit_pulse_data {
-            let mut data = got.map_err(|e| {
-                PulseWriteError::Upstream(format!(
-                    "get_pulse_data: other_edit_pulse_data would receive the \
-                     unset arrays of a failed producer ({e}) \
-                     (star/private/pulse.f90:141-143; #169)"
-                ))
-            })?;
-            hook(model, data_format, &mut data)?;
-            return Ok(data);
-        }
+        let Some(hook) = hooks.other_edit_pulse_data else {
+            return Err(PulseWriteError::Upstream(String::from(
+                "use_other_edit_pulse_data = .true. requires an installed \
+                 other_edit_pulse_data hook \
+                 (star/private/pulse.f90:141-143)",
+            )));
+        };
+        let mut data = got.map_err(|e| {
+            PulseWriteError::Upstream(format!(
+                "get_pulse_data: other_edit_pulse_data would receive the \
+                 unset arrays of a failed producer ({e}) \
+                 (star/private/pulse.f90:141-143; #169)"
+            ))
+        })?;
+        hook(model, data_format, &mut data)?;
+        return Ok(data);
     }
     got
 }
@@ -437,16 +446,21 @@ pub fn export_pulse_data_with_hooks(
     hooks: &PulseDataHooks<'_>,
 ) -> Result<(), PulseWriteError> {
     if hooks.use_other_export_pulse_data {
-        if let Some(hook) = hooks.other_export_pulse_data {
-            return hook(
-                model,
-                data_format,
-                filename,
-                add_center_point,
-                keep_surface_point,
-                add_atmosphere,
-            );
-        }
+        let Some(hook) = hooks.other_export_pulse_data else {
+            return Err(PulseWriteError::Upstream(String::from(
+                "use_other_export_pulse_data = .true. requires an installed \
+                 other_export_pulse_data hook \
+                 (star/private/pulse.f90:67-71)",
+            )));
+        };
+        return hook(
+            model,
+            data_format,
+            filename,
+            add_center_point,
+            keep_surface_point,
+            add_atmosphere,
+        );
     }
     let data = get_pulse_data_with_hooks(
         model,

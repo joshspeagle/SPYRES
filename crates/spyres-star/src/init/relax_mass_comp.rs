@@ -1562,6 +1562,24 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
     ) -> Option<crate::micro::other_hooks::SetOpMonoFactorsHandle> {
         self.inner.set_op_mono_factors_handle()
     }
+
+    fn other_eval_i_rot_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEvalIRotHandle> {
+        self.inner.other_eval_i_rot_handle()
+    }
+
+    fn other_eval_fp_ft_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEvalFpFtHandle> {
+        self.inner.other_eval_fp_ft_handle()
+    }
+
+    fn other_am_mixing_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        self.inner.other_am_mixing_handle()
+    }
 }
 
 fn validate_angular_momentum_relax_inputs(

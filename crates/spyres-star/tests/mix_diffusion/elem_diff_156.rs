@@ -1371,17 +1371,14 @@ fn test_diffusion_parity_guards_diagnostics_and_mombarg_wiring() {
 }
 
 #[test]
-fn test_use_other_diffusion_factor_populates_model_aux_extra_diffusion_factor() {
+fn test_use_other_diffusion_factor_fails_loudly_without_wired_hook() {
     let mut model = build_16_zone_test_model();
     model.controls.diffusion.use_other_diffusion_factor = true;
-    model.aux.extra_diffusion_factor.fill(0.0);
-    do_element_diffusion_step(&mut model, 1.0e11)
-        .expect("element diffusion with use_other_diffusion_factor");
-    let nz = model.nz;
-    let sp = model.species;
-    assert_eq!(model.aux.extra_diffusion_factor.len(), nz * sp);
+    let err = do_element_diffusion_step(&mut model, 1.0e11)
+        .expect_err("use_other_diffusion_factor without wired hook must fail");
     assert!(
-        model.aux.extra_diffusion_factor.iter().all(|&v| v == 1.0),
-        "default_other_diffusion_factor must fill all active slots with 1.0"
+        matches!(err, spyres_star::StarError::InvalidInput(_))
+            && err.to_string().contains("use_other_diffusion_factor"),
+        "{err}"
     );
 }

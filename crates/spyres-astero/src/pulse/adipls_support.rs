@@ -26,9 +26,9 @@ use spyres_adipls::{
 use spyres_const::{RSUN, STANDARD_CGRAV};
 use spyres_star::cached_photosphere_info;
 use spyres_star::controls::StarError;
-use spyres_star::pulse::fgong::{get_fgong_data, PulseDataInput};
-use spyres_star::pulse::gyre_data::GyreDataError;
-use spyres_star::pulse::pulse::default_fgong_header;
+use spyres_star::pulse::pulse::{
+    default_fgong_header, get_pulse_data, PulseDataset,
+};
 use spyres_star::pulse::write::{fortran_0pe, write_fgong_data, FGONG_IVAR};
 use spyres_star::state::model::StarModel;
 
@@ -442,15 +442,24 @@ impl AsteroAdipls {
         // `astero/private/adipls_support.f90:237-238`: deallocate old `x`, `aa`.
         self.stored_model = None;
 
-        let pulse_in =
-            PulseDataInput::from_model(model).map_err(|e| map_pulse_err(&e))?;
-        let (global_data, point_data) = get_fgong_data(
-            &pulse_in,
+        let PulseDataset::Fgong {
+            global: global_data,
+            point: point_data,
+        } = get_pulse_data(
+            model,
+            "FGONG",
             resolved.add_center_point,
             resolved.keep_surface_point,
             resolved.add_atmosphere,
         )
-        .map_err(|e| map_pulse_err(&e))?;
+        .map_err(|e| {
+            StarError::InvalidInput(format!(
+                "star_get_pulse_data('FGONG'): {e}"
+            ))
+        })?
+        else {
+            unreachable!("FGONG branch returns PulseDataset::Fgong");
+        };
 
         if self.write_fgong_for_each_model {
             fs::create_dir_all(&self.astero_results_dir).map_err(|e| {
@@ -1002,7 +1011,13 @@ impl AsteroAdipls {
                 || (inp.int_ctrl.itmax == 0 && nfmod1 == 1),
         );
         let other_hook = if self.use_other_adipls_mode_info {
-            self.other_adipls_mode_info
+            Some(self.other_adipls_mode_info.ok_or_else(|| {
+                StarError::InvalidInput(String::from(
+                    "use_other_adipls_mode_info = .true. requires an \
+                     installed other_adipls_mode_info hook \
+                     (astero/private/adipls_support.f90:183-190)",
+                ))
+            })?)
         } else {
             None
         };
@@ -1382,13 +1397,82 @@ fn map_adipls_err(err: AdiplsError) -> StarError {
     }
 }
 
-fn map_pulse_err(err: &GyreDataError) -> StarError {
-    match err {
-        GyreDataError::Unported { .. } => {
-            StarError::InvalidInput(err.to_string())
-        }
-        GyreDataError::Upstream(msg) => {
-            StarError::MicrophysicsError(String::from(*msg))
-        }
+#[cfg(test)]
+mod tests {
+    use super::AsteroAdipls;
+    use crate::inlist::controls::AsteroSearchControls;
+    use spyres_adipls::{AmdlAa, StoreAmdlOutput};
+    use spyres_star::controls::{StarControls, StarError, StarJobControls};
+    use spyres_star::state::model::StarModel;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    const MINIMAL_ADIPLS_PRUNED_IN: &str = "\
+2  'amdl.mesa'
+9  'ttt.adipls.prt'
+11 'agsm.mesa'
+15 'ttt.adipls.ssm'
+16 'ttt.adipls.fsm'
+-1 ''
+mod.osc.cst.int.out
+,,,,,,,
+,,1,,,,,,,,,,,,,,,,,,,,
+   0,3,0,1,,,,,,,
+    1,  220,   ,    1,10,,,,,,,,
+,2,100,1000,,,,,,,,,,,,
+,,,,,,,,,,,,,,,,
+6.67430e-8
+,,0,,
+1,,,,,,,,,,,,,,,
+5,0,0.99,,,,,,,,,,,,,,
+,,,,,-1,,,,,,,,,,,,,,
+9,10,,20,1,,,,,,,,
+1,,,,,,,,,,,,,,,
+0,,,,6,,,,,,
+,,,,,-5000,100,,,,,,,,,,,,,,,,,,,,,,,,
+";
+
+    fn test_temp_dir(tag: &str) -> std::path::PathBuf {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "spyres_adipls_unit_{tag}_{}_{id}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn use_other_adipls_mode_info_without_hook_fails_loudly() {
+        let dir = test_temp_dir("missing_mode_info");
+        std::fs::write(dir.join("adipls.c.pruned.in"), MINIMAL_ADIPLS_PRUNED_IN)
+            .expect("write pruned.in");
+        let mut ctrl = AsteroSearchControls::default();
+        ctrl.oscillation_code = String::from("adipls");
+        let mut adipls = AsteroAdipls::init(&dir, &ctrl).expect("init");
+        let model = StarModel::new(
+            2,
+            Vec::new(),
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        adipls.stored_model = Some(StoreAmdlOutput {
+            nn: 2,
+            iturpr: 0,
+            data: [0.0; 8],
+            x: vec![0.0, 1.0],
+            aa: AmdlAa::new_unset(2),
+        });
+        adipls.set_other_adipls_mode_info(true, None);
+        let err = adipls
+            .run_adipls(&model, false, false, false, false, false, false)
+            .expect_err("use_other_adipls_mode_info without hook must fail");
+        assert!(
+            matches!(err, StarError::InvalidInput(_))
+                && err.to_string().contains("use_other_adipls_mode_info"),
+            "{err}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

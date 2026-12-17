@@ -227,3 +227,131 @@ fn weaklib_blend_hi_z_change_is_the_gfortran_format_error() {
         spyres_rates::WeaklibBlendControls::default()
     );
 }
+
+#[test]
+fn check_fpe_checks_env_value_matches_gfortran_len1_semantics() {
+    assert!(check_fpe_checks_env_value(Some("1")).is_err());
+    for ok_val in [None, Some(""), Some("0"), Some("10"), Some("1 "), Some(" 1")]
+    {
+        check_fpe_checks_env_value(ok_val)
+            .unwrap_or_else(|e| panic!("unexpected error for {ok_val:?}: {e}"));
+    }
+}
+
+#[test]
+fn reject_hook_flags_without_handler_checks_rotation_and_am_mixing_flags() {
+    let cases: [(&str, fn(&StarControls) -> bool); 3] = [
+        ("use_other_eval_i_rot", |c| c.use_other_eval_i_rot),
+        ("use_other_eval_fp_ft", |c| c.use_other_eval_fp_ft),
+        ("use_other_am_mixing", |c| c.use_other_am_mixing),
+    ];
+    for (flag, clear_check) in cases {
+        let mut s = shell(StarControls::default());
+        match flag {
+            "use_other_eval_i_rot" => s.controls.use_other_eval_i_rot = true,
+            "use_other_eval_fp_ft" => s.controls.use_other_eval_fp_ft = true,
+            "use_other_am_mixing" => s.controls.use_other_am_mixing = true,
+            _ => unreachable!(),
+        }
+        let err = reject_hook_flags_without_handler(&mut s, false)
+            .expect_err("strict run must reject missing handler");
+        assert!(err.to_string().contains(flag), "{err}");
+        assert!(clear_check(&s.controls));
+
+        reject_hook_flags_without_handler(&mut s, true)
+            .expect("diagnostic mode clears missing handler flag");
+        assert!(!clear_check(&s.controls));
+    }
+}
+
+#[test]
+fn install_and_carry_extras_hooks_preserve_implicit_and_rotation_hooks() {
+    use crate::inlist::runner::{install_star_aux_hooks, StarExtras};
+    use crate::state::aux_hooks::{
+        OtherEvalFpFtHandle, OtherEvalFpFtHook, OtherEvalFpFtOut,
+        OtherEvalIRotHandle, OtherEvalIRotHook, StarModelHook,
+        StarModelHookHandle,
+    };
+    use crate::state::star_ad::{StarAdExt, StarAdOrder1};
+
+    struct NoopModelHook;
+    impl StarModelHook for NoopModelHook {
+        fn apply(&self, _model: &mut StarModel) -> Result<(), StarError> {
+            Ok(())
+        }
+    }
+    struct NoopEvalIRot;
+    impl OtherEvalIRotHook for NoopEvalIRot {
+        fn call(
+            &self,
+            _model: &StarModel,
+            _k: usize,
+            _r: f64,
+            _w: f64,
+        ) -> StarAdOrder1 {
+            StarAdOrder1::ZERO
+        }
+    }
+    struct NoopEvalFpFt;
+    impl OtherEvalFpFtHook for NoopEvalFpFt {
+        fn call(
+            &self,
+            _model: &StarModel,
+            _k: usize,
+            _xm: f64,
+            _r: f64,
+            _rho: f64,
+            _aw: f64,
+            _r_polar: f64,
+            _r_equatorial: f64,
+        ) -> Result<OtherEvalFpFtOut, StarError> {
+            Ok(OtherEvalFpFtOut {
+                fp: StarAdOrder1::ZERO,
+                ft: StarAdOrder1::ZERO,
+                r_polar: 0.0,
+                r_equatorial: 0.0,
+            })
+        }
+    }
+    struct WiredExtras;
+    impl StarExtras for WiredExtras {
+        fn other_gradr_factor_handle(&self) -> Option<StarModelHookHandle> {
+            Some(StarModelHookHandle::new(NoopModelHook))
+        }
+        fn other_energy_implicit_handle(&self) -> Option<StarModelHookHandle> {
+            Some(StarModelHookHandle::new(NoopModelHook))
+        }
+        fn other_momentum_implicit_handle(&self) -> Option<StarModelHookHandle> {
+            Some(StarModelHookHandle::new(NoopModelHook))
+        }
+        fn other_eval_i_rot_handle(&self) -> Option<OtherEvalIRotHandle> {
+            Some(OtherEvalIRotHandle::new(NoopEvalIRot))
+        }
+        fn other_eval_fp_ft_handle(&self) -> Option<OtherEvalFpFtHandle> {
+            Some(OtherEvalFpFtHandle::new(NoopEvalFpFt))
+        }
+        fn other_am_mixing_handle(&self) -> Option<StarModelHookHandle> {
+            Some(StarModelHookHandle::new(NoopModelHook))
+        }
+    }
+
+    let mut src = shell(StarControls {
+        use_other_eval_i_rot: true,
+        use_other_eval_fp_ft: true,
+        use_other_am_mixing: true,
+        ..StarControls::default()
+    });
+    let extras = WiredExtras;
+    install_star_aux_hooks(&extras, &mut src);
+    reject_hook_flags_without_handler(&mut src, false)
+        .expect("installed rotation/am_mixing handles satisfy validation");
+
+    let mut dst = shell(StarControls::default());
+    carry_extras_hooks(&src.aux, &mut dst);
+    assert!(dst.aux.other_gradr_factor.is_some());
+    assert!(dst.aux.other_energy_implicit.is_some());
+    assert!(dst.aux.other_momentum_implicit.is_some());
+    assert!(dst.aux.other_eval_i_rot.is_some());
+    assert!(dst.aux.other_eval_fp_ft.is_some());
+    assert!(dst.aux.other_am_mixing.is_some());
+}

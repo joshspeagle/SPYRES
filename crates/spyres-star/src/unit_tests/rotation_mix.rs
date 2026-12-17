@@ -276,4 +276,13 @@ fn test_update_rotation_mixing_info_bad_d_mix_ierr_and_other_am_mixing() {
     );
     update_rotation_mixing_info(&mut m).expect("ierr overwritten by hook");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    m.aux.other_am_mixing = None;
+    let err_missing = update_rotation_mixing_info(&mut m)
+        .expect_err("use_other_am_mixing without hook must fail");
+    assert!(
+        matches!(err_missing, crate::controls::StarError::InvalidInput(_))
+            && err_missing.to_string().contains("use_other_am_mixing"),
+        "{err_missing}"
+    );
 }

@@ -124,8 +124,7 @@ fn test_eps_grav_factor_zero_still_runs_d_eps_grav_dx_and_bad_checks() {
 }
 
 #[test]
-fn test_eps_grav_nonpositive_dt_errors_and_use_other_eps_grav_runs_null_default(
-) {
+fn test_eps_grav_nonpositive_dt_errors_and_use_other_eps_grav_fails_loudly() {
     let mut model = test_solar_model();
     model.dt = 0.0;
     assert!(matches!(
@@ -138,18 +137,15 @@ fn test_eps_grav_nonpositive_dt_errors_and_use_other_eps_grav_runs_null_default(
         Err(StarError::MicrophysicsError(_))
     ));
 
-    // `use_other_eps_grav` calls upstream's `null_other_eps_grav`, which
-    // leaves eps_grav as the standard evaluation set it
-    // (`star/private/eps_grav.f90:59-66`).
-    let mut base = test_solar_model();
-    eval_eps_grav(&mut base).expect("standard eps_grav");
+    // `use_other_eps_grav = .true.` has no wired user hook in SPYRES and must
+    // fail loudly instead of running `null_other_eps_grav`.
     let mut model = test_solar_model();
     model.controls.use_other_eps_grav = true;
-    eval_eps_grav(&mut model).expect("eps_grav with the null other_eps_grav");
-    for k in 0..model.nz {
-        assert_eq!(
-            model.eps_grav_ad[k].val.to_bits(),
-            base.eps_grav_ad[k].val.to_bits()
-        );
-    }
+    let err = eval_eps_grav(&mut model)
+        .expect_err("use_other_eps_grav without wired hook must fail");
+    assert!(
+        matches!(err, StarError::InvalidInput(_))
+            && err.to_string().contains("use_other_eps_grav"),
+        "{err}"
+    );
 }

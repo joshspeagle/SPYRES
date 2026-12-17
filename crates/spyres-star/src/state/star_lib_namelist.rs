@@ -860,6 +860,14 @@ pub fn set_control(
     val: &str,
 ) -> Result<(), StarError> {
     let sec = parse_single_assignment("controls", name, val)?;
+    let mut bundle = make_bundle_from_model(model);
+    bundle.sections.insert(String::from("controls"), sec.clone());
+    let allow_unsup = bundle.allow_unsupported_controls;
+    bundle
+        .validate_star_sections()
+        .into_result(allow_unsup)
+        .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+    bundle.populate_typed_structs_with_options(allow_unsup)?;
     let nml = model
         .controls_namelist
         .get_or_insert_with(|| ControlsNamelist {
@@ -874,11 +882,6 @@ pub fn set_control(
             nml.section.insert_null(&key);
         }
     }
-
-    let mut bundle = make_bundle_from_model(model);
-    bundle.sections.insert(String::from("controls"), sec);
-    let allow_unsup = bundle.allow_unsupported_controls;
-    bundle.populate_typed_structs_with_options(allow_unsup)?;
     model.controls = bundle.controls;
     model.eos_config = bundle.eos_config;
     model.kap_config = bundle.kap_config;
@@ -927,5 +930,48 @@ mod tests {
         let err = set_control(&mut model, "not_a_real_control", "1.0")
             .expect_err("expected unsupported-control error without namelist");
         assert_ne!(format!("{err}"), "");
+    }
+
+    #[test]
+    fn set_control_and_star_set_control_namelist_reject_fill_arrays_with_nans_true()
+    {
+        let h1 = NuclideCatalog::builtin_ref()
+            .get_nuclide_index("h1")
+            .expect("h1");
+        let mut model = StarModel::new(
+            2,
+            vec![h1],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        let err = set_control(&mut model, "fill_arrays_with_NaNs", ".true.")
+            .expect_err("set_control must reject fill_arrays_with_NaNs = .true.");
+        assert!(
+            err.to_string().contains("fill_arrays_with_nans"),
+            "{err}"
+        );
+        assert!(model.controls_namelist.is_none());
+
+        let err_api = crate::state::star_lib_ext::star_set_control_namelist(
+            &mut model,
+            "fill_arrays_with_NaNs",
+            ".true.",
+        )
+        .expect_err(
+            "star_set_control_namelist must reject fill_arrays_with_NaNs = .true.",
+        );
+        assert!(
+            err_api.to_string().contains("fill_arrays_with_nans"),
+            "{err_api}"
+        );
+
+        set_control(&mut model, "fill_arrays_with_NaNs", ".false.")
+            .expect("fill_arrays_with_NaNs = .false. is accepted");
+
+        if let Some(nml) = model.controls_namelist.as_mut() {
+            nml.allow_unsupported_controls = true;
+        }
+        set_control(&mut model, "fill_arrays_with_NaNs", ".true.")
+            .expect("diagnostic allow_unsupported_controls mode allows .true.");
     }
 }

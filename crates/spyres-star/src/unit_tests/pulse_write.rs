@@ -26,3 +26,97 @@ fn fortran_0pe_and_1pe_match_gfortran_oracle_across_edge_values() {
         "    0.0000000000000000E+00"
     );
 }
+
+#[test]
+fn use_other_pulse_data_flags_fail_loudly_without_handlers() {
+    use crate::controls::{StarControls, StarJobControls};
+    use crate::hydro::vars::set_hydro_vars;
+    use crate::init::zams::load_zams_model;
+    use crate::pulse::pulse::{
+        export_pulse_data, export_pulse_data_with_hooks, get_pulse_data,
+        get_pulse_data_with_hooks, PulseDataHooks, PulseDataset,
+    };
+
+    let mut model = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1M ZAMS");
+    set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+    crate::io::report::set_phot_info(&mut model);
+
+    model.controls.misc.use_other_get_pulse_data = true;
+    let err_get = get_pulse_data(&model, "GYRE", false, false, false)
+        .expect_err("use_other_get_pulse_data without hook must fail");
+    assert!(err_get.to_string().contains("use_other_get_pulse_data"));
+
+    model.controls.misc.use_other_get_pulse_data = false;
+    model.controls.misc.use_other_edit_pulse_data = true;
+    let err_edit = get_pulse_data(&model, "GYRE", false, false, false)
+        .expect_err("use_other_edit_pulse_data without hook must fail");
+    assert!(err_edit.to_string().contains("use_other_edit_pulse_data"));
+
+    let edit_hook = |_: &crate::state::model::StarModel,
+                     _: &str,
+                     ds: &mut PulseDataset| {
+        if let PulseDataset::Gyre { global, .. } = ds {
+            if let Some(first) = global.first_mut() {
+                *first = -1.0;
+            }
+        }
+        Ok(())
+    };
+    let hooks = PulseDataHooks {
+        use_other_edit_pulse_data: true,
+        other_edit_pulse_data: Some(&edit_hook),
+        ..PulseDataHooks::default()
+    };
+    let edited = get_pulse_data_with_hooks(
+        &model, "GYRE", false, false, false, &hooks,
+    )
+    .expect("custom other_edit_pulse_data succeeds");
+    if let PulseDataset::Gyre { global, .. } = edited {
+        assert_eq!(global[0], -1.0);
+    }
+
+    model.controls.misc.use_other_edit_pulse_data = false;
+    model.controls.misc.use_other_export_pulse_data = true;
+    let tmp_path = std::env::temp_dir().join("spyres_unwired_export_pulse.dat");
+    let err_export = export_pulse_data(
+        &model, "GYRE", &tmp_path, false, false, false,
+    )
+    .expect_err("use_other_export_pulse_data without hook must fail");
+    assert!(err_export.to_string().contains("use_other_export_pulse_data"));
+    let _ = std::fs::remove_file(&tmp_path);
+
+    let export_hook = |_: &crate::state::model::StarModel,
+                       _: &str,
+                       p: &std::path::Path,
+                       _: bool,
+                       _: bool,
+                       _: bool| {
+        std::fs::write(p, b"custom").map_err(|e| {
+            crate::pulse::write::PulseWriteError::Upstream(e.to_string())
+        })
+    };
+    let export_hooks = PulseDataHooks {
+        use_other_export_pulse_data: true,
+        other_export_pulse_data: Some(&export_hook),
+        ..PulseDataHooks::default()
+    };
+    export_pulse_data_with_hooks(
+        &model,
+        "GYRE",
+        &tmp_path,
+        false,
+        false,
+        false,
+        &export_hooks,
+    )
+    .expect("custom other_export_pulse_data succeeds");
+    let _ = std::fs::remove_file(&tmp_path);
+}

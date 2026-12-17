@@ -413,12 +413,11 @@ fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
     }
     let dt = m.dt;
     fill_d_eps_grav_dx_cell(m, k, used_std, inc_comp, dt);
-    // `other_eps_grav` runs after the standard calculation and before
-    // `eps_grav_factor` (`star/private/eps_grav.f90:60-67`; matches
-    // `spyres-star/src/hydro/eps_grav.rs:455-457`).
     if m.controls.use_other_eps_grav {
-        spyres_star::state::star_other_a::null_other_eps_grav(m, k, dt)
-            .map_err(|e| e.to_string())?;
+        return Err(String::from(
+            "use_other_eps_grav = .true.: other_eps_grav user hook is not \
+             wired in SPYRES (star/private/eps_grav.f90:59-66)",
+        ));
     }
     m.eps_grav_ad[k] = m.controls.eps_grav_factor * m.eps_grav_ad[k];
     Ok(())
