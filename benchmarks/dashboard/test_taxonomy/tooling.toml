@@ -587,3 +587,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Bijective completeness and status/gating invariants for all 6,797 MESA 26.4.1 namelist control rows in the migration map (#1818)."
 
+[[tests]]
+path = "tests/migrate/test_inlist_resolver.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Provenance-tracking Fortran namelist resolver, CFG-OVR/CFG-STAGE diagnostics, spyres map resolve CLI, and 106-case MESA differential parity (#1811)."
+
