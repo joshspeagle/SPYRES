@@ -41,6 +41,10 @@ class ValidationReport:
     counts_by_kind: dict[str, int]
     counts_by_status: dict[str, int]
     errors: tuple[str, ...]
+    routine_table_count: int = 0
+    routine_override_count: int = 0
+    deferred_issue_count: int = 0
+    github_snapshot: str = ""
 
     def to_dict(self) -> dict[str, object]:
         """Convert this report into a JSON-serializable dictionary."""
@@ -51,6 +55,10 @@ class ValidationReport:
             "files_checked": list(self.files_checked),
             "entry_count": self.entry_count,
             "internal_write_count": self.internal_write_count,
+            "routine_table_count": self.routine_table_count,
+            "routine_override_count": self.routine_override_count,
+            "deferred_issue_count": self.deferred_issue_count,
+            "github_snapshot": self.github_snapshot,
             "counts_by_kind": dict(self.counts_by_kind),
             "counts_by_status": dict(self.counts_by_status),
             "errors": list(self.errors),
@@ -171,12 +179,11 @@ def _check_rust_target(
             f"{origin}: rust_target line {parsed.line_end} exceeds "
             f"{rel_path} length ({line_count})"
         )
-    if parsed.symbol is not None and not _rust_symbol_exists(
-        stripped, parsed.symbol
-    ):
-        errors.append(
-            f"{origin}: unresolved Rust symbol {parsed.symbol!r} in {rel_path}"
-        )
+    for sym_path in parsed.symbols:
+        if not _rust_symbol_exists(stripped, sym_path):
+            errors.append(
+                f"{origin}: unresolved Rust symbol {sym_path!r} in {rel_path}"
+            )
 
 
 def _check_mesa_source_file(
@@ -228,6 +235,8 @@ def check_migration_map(
     repo_root: pathlib.Path,
     *,
     mesa_dir: pathlib.Path | None = None,
+    include_routines: bool = True,
+    github_snapshot: pathlib.Path | None = None,
 ) -> ValidationReport:
     """Validate migration-map fragments against schema and repository sources.
 
@@ -236,6 +245,10 @@ def check_migration_map(
         repo_root: Repository root containing ``crates/*/src/`` Rust sources.
         mesa_dir: Optional MESA 26.4.1 root directory; when provided, every
             ``mesa_source`` file and line range is also verified on disk.
+        include_routines: When ``True`` (default), include ``routine_table``
+            entries built from ``benchmarks/dashboard/``.
+        github_snapshot: Optional path to an offline GitHub snapshot JSON file
+            (defaults to ``benchmarks/dashboard/github_snapshot.json``).
 
     Returns:
         :class:`ValidationReport` summarizing pass/fail status, counts, and
@@ -254,12 +267,20 @@ def check_migration_map(
             counts_by_kind={k.value: 0 for k in schema.EntryKind},
             counts_by_status={s.value: 0 for s in schema.MigrationStatus},
             errors=tuple(errors),
+            github_snapshot=(
+                str(github_snapshot) if github_snapshot is not None else ""
+            ),
         )
 
     if mesa_dir is not None and not mesa_dir.is_dir():
         errors.append(f"MESA directory is not a directory: {mesa_dir}")
 
-    loaded, load_errors = store.collect_map_state(map_dir)
+    loaded, load_errors = store.collect_map_state(
+        map_dir,
+        repo_root=repo_root,
+        include_routines=include_routines,
+        github_snapshot=github_snapshot,
+    )
     errors.extend(load_errors)
 
     resolved_root = repo_root.resolve()
@@ -317,4 +338,8 @@ def check_migration_map(
         counts_by_kind=loaded.kind_counts(),
         counts_by_status=loaded.status_counts(),
         errors=tuple(errors),
+        routine_table_count=loaded.routine_table_count,
+        routine_override_count=loaded.routine_override_count,
+        deferred_issue_count=loaded.deferred_issue_count,
+        github_snapshot=loaded.github_snapshot,
     )
