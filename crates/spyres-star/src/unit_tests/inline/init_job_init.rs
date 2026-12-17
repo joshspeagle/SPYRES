@@ -227,3 +227,97 @@ fn weaklib_blend_hi_z_change_is_the_gfortran_format_error() {
         spyres_rates::WeaklibBlendControls::default()
     );
 }
+
+#[test]
+fn start_run1_star_respects_okay_to_restart_for_restart_photo() {
+    use crate::controls::{AtmOption, AtmTTauOpacity, AtmTTauRelation};
+    use crate::init::restart::RESTART_PHOTO_NAME;
+    use crate::init::zams::load_zams_model;
+    use crate::inlist::parser::InlistBundle;
+    use crate::inlist::runner::DefaultStarExtras;
+    use crate::io::photo_mesa_build::{
+        mesa_star_photo_bytes, MesaPhotoContext,
+    };
+    use crate::io::report::set_phot_info;
+    use crate::state::star_lib::star_write_model;
+
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "spyres_start_run1_star_restart_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).expect("create temp dir");
+
+    let controls = StarControls {
+        zbase: 0.02,
+        atm_option: AtmOption::TTau,
+        atm_t_tau_relation: AtmTTauRelation::Eddington,
+        atm_t_tau_opacity: AtmTTauOpacity::Fixed,
+        ..StarControls::default()
+    };
+    let mut seed =
+        load_zams_model(controls, StarJobControls::default()).expect("zams");
+    set_hydro_vars(&mut seed, false, true).expect("set_hydro_vars");
+    set_phot_info(&mut seed);
+    seed.model_number = 10;
+    star_write_model(&seed, &tmp_dir.join("seed.mod")).expect("write seed.mod");
+
+    let mut photo_model = seed;
+    photo_model.model_number = 42;
+    photo_model.star_age = 1234.5;
+    photo_model.time_sec = 1234.5 * SECYER;
+    photo_model.aux.step_hist.astero_using_revised_max_yr_dt = true;
+    photo_model.aux.step_hist.astero_revised_max_yr_dt = 77.5;
+    let photo_bytes = mesa_star_photo_bytes(
+        &photo_model,
+        &MesaPhotoContext::default(),
+        RESTART_PHOTO_NAME,
+    )
+    .expect("encode mesa photo bytes");
+    std::fs::write(tmp_dir.join(RESTART_PHOTO_NAME), photo_bytes)
+        .expect("write restart_photo");
+
+    std::fs::write(
+        tmp_dir.join("inlist"),
+        "&star_job\n\
+           load_saved_model = .true.\n\
+           load_model_filename = 'seed.mod'\n\
+           pgstar_flag = .false.\n\
+         /\n\
+         &controls\n\
+           atm_option = 'T_tau'\n\
+           atm_T_tau_relation = 'Eddington'\n\
+           atm_T_tau_opacity = 'fixed'\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+    let bundle = InlistBundle::from_file_in_case_dir(&tmp_dir, "inlist")
+        .expect("parse inlist bundle");
+
+    let mut extras = DefaultStarExtras;
+    let m_restart =
+        start_run1_star(&bundle, &mut extras, true, RESTART_PHOTO_NAME)
+            .expect("okay_to_restart = true");
+    assert!(m_restart.aux.restart_photo.is_some());
+    assert_eq!(m_restart.model_number, 42);
+    assert!((m_restart.star_age - 1234.5).abs() <= 1.0e-12);
+    assert!(m_restart.aux.step_hist.astero_using_revised_max_yr_dt);
+    assert!(
+        (m_restart.aux.step_hist.astero_revised_max_yr_dt - 77.5).abs()
+            <= 1.0e-12
+    );
+
+    let m_fresh =
+        start_run1_star(&bundle, &mut extras, false, RESTART_PHOTO_NAME)
+            .expect("okay_to_restart = false");
+    assert!(m_fresh.aux.restart_photo.is_none());
+    assert_eq!(m_fresh.model_number, 10);
+    assert!(m_fresh.doing_first_model_of_run);
+    assert!(!m_fresh.aux.step_hist.astero_using_revised_max_yr_dt);
+    assert_eq!(m_fresh.aux.step_hist.astero_revised_max_yr_dt, 0.0);
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

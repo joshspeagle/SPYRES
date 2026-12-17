@@ -23,7 +23,10 @@ use crate::search::sample_io::{
 use crate::search::track_extras::{SampleAverages, FAILED_TRACK_CHI2};
 
 use super::hooks::{zero_best_info, AsteroCaseHooks};
-use super::track::{run_track, PersistentStarState, TrackRunOutcome};
+use super::track::{
+    init_obs_controls_for_bundle, run_track, PersistentStarState,
+    TrackRunOutcome,
+};
 use super::AsteroSearchReport;
 
 fn copy_file_creating_parent(
@@ -140,23 +143,22 @@ pub fn run_star_astero_with_case_hooks(
         ))
     })?;
 
-    let mut smoke_ctrl;
-    let active_ctrl = if max_steps_per_stage.is_some() {
-        smoke_ctrl = ctrl.clone();
-        (smoke_ctrl.simplex_itermax, smoke_ctrl.simplex_fcn_calls_max) = (1, 2);
+    let mut active_ctrl = ctrl.clone();
+    if max_steps_per_stage.is_some() {
+        (
+            active_ctrl.simplex_itermax,
+            active_ctrl.simplex_fcn_calls_max,
+        ) = (1, 2);
         // NEWUOA needs MAXFUN >= NPT: with fewer calls upstream returns X
         // from an unset XOPT (`mod_newuoa.f:432-436, 691`, Deferred bug #755),
         // so the bounded smoke run allows exactly the NPT = 2n+1 initial
         // interpolation points.
-        let n_newuoa = checked_active_search_params(&smoke_ctrl)?.len();
+        let n_newuoa = checked_active_search_params(&active_ctrl)?.len();
         (
-            smoke_ctrl.newuoa_max_fcn_calls,
-            smoke_ctrl.bobyqa_max_fcn_calls,
+            active_ctrl.newuoa_max_fcn_calls,
+            active_ctrl.bobyqa_max_fcn_calls,
         ) = (2 * n_newuoa + 1, 2 * n_newuoa + 1);
-        &smoke_ctrl
-    } else {
-        ctrl
-    };
+    }
     let track_cap = if max_steps_per_stage.is_some() {
         1
     } else {
@@ -165,6 +167,8 @@ pub fn run_star_astero_with_case_hooks(
     let want_logs = logs_opts.output_root.is_some()
         || logs_opts.explicit_history_file.is_some();
     active_ctrl.write_controls_if_requested(results_base)?;
+    init_obs_controls_for_bundle(&base_bundle, &mut active_ctrl)?;
+    let active_ctrl = &active_ctrl;
     let st = active_ctrl.search_type.trim().to_ascii_lowercase();
     let mut best_chi2_seen = f64::INFINITY;
     let mut best_termination: Option<String> = None;
@@ -236,6 +240,7 @@ pub fn run_star_astero_with_case_hooks(
             return Ok(FAILED_TRACK_CHI2);
         }
         tracks_evaluated += 1;
+        let okay_to_restart = tracks_evaluated == 1;
         let next_sample_num =
             samples.iter().map(|s| s.sample_number).max().unwrap_or(0) + 1;
         let pending_hist_path = tracks_dir.join(format!(
@@ -290,6 +295,7 @@ pub fn run_star_astero_with_case_hooks(
             &mut last_surf_coefs,
             &mut last_module_ratios,
             &mut persistent_state,
+            okay_to_restart,
         )?;
         sample.op_code = op_code;
         let track_steps = stage.steps_taken;
