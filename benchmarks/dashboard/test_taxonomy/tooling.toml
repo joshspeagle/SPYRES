@@ -587,3 +587,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Integration and offline snapshot tests for wiring routine_table rows and deferred-register issues into spyres.migrate (#1822)."
 
+[[tests]]
+path = "tests/migrate/test_migration_map_lookup.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Offline unit, CLI, and MkDocs dynamic page/JSON generation tests for MigrationMap.lookup, spyres map lookup, and the MESA to SPYRES docs tab (#1823)."
+

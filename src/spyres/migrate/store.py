@@ -11,7 +11,7 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from spyres.migrate import routines, schema
+from spyres.migrate import lookup, routines, schema
 
 
 class MigrationLoadError(ValueError):
@@ -125,6 +125,37 @@ class MigrationMap:
         """Return counts per :class:`schema.MigrationStatus` across rows."""
         counts = collections.Counter(e.status.value for e in self.entries)
         return {s.value: counts.get(s.value, 0) for s in schema.MigrationStatus}
+
+    def lookup(
+        self,
+        query: str,
+        *,
+        kind: schema.EntryKind | str | None = None,
+        status: schema.MigrationStatus | str | None = None,
+        exact: bool = False,
+        limit: int | None = None,
+    ) -> tuple[schema.MigrationEntry, ...]:
+        """Search entries across MESA, Python, Rust, and routine/key names.
+
+        Args:
+            query: Identifier or substring to match (case-insensitive).
+            kind: Optional :class:`schema.EntryKind` filter.
+            status: Optional :class:`schema.MigrationStatus` filter.
+            exact: When ``True``, restrict to exact key matches.
+            limit: Optional maximum number of matches to return.
+
+        Returns:
+            Tuple of matching :class:`schema.MigrationEntry` rows ordered by
+            match quality tier and canonical identity.
+        """
+        return lookup.lookup_entries(
+            self.entries,
+            query,
+            kind=kind,
+            status=status,
+            exact=exact,
+            limit=limit,
+        )
 
 
 def default_repo_root() -> pathlib.Path:

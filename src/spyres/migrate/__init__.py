@@ -1,10 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""MESA-to-SPYRES migration map data model, TOML store, and validator."""
+"""MESA-to-SPYRES migration map data model, TOML store, lookup, and checks."""
 
 from __future__ import annotations
 
 from spyres.migrate.check import ValidationReport, check_migration_map
 from spyres.migrate.cli import build_parser, main
+from spyres.migrate.lookup import (
+    EntrySearchKeys,
+    LookupReport,
+    build_lookup_report,
+    entry_search_keys,
+    format_lookup_text,
+    lookup_entries,
+)
 from spyres.migrate.routines import (
     DEFAULT_GITHUB_SNAPSHOT_REL,
     DeferredIssue,
@@ -63,7 +71,9 @@ __all__ = [
     "TRANSFORM_REQUIRED_STATUSES",
     "DeferredIssue",
     "EntryKind",
+    "EntrySearchKeys",
     "InternalWriteEntry",
+    "LookupReport",
     "MigrationEntry",
     "MigrationLoadError",
     "MigrationMap",
@@ -72,17 +82,21 @@ __all__ = [
     "RustTarget",
     "SourceCitation",
     "ValidationReport",
+    "build_lookup_report",
     "build_parser",
     "check_migration_map",
     "default_github_snapshot",
     "default_map_dir",
     "default_repo_root",
     "dump_fragment_toml",
+    "entry_search_keys",
+    "format_lookup_text",
     "has_routine_table_sources",
     "load_migration_map",
     "load_migration_map_with_errors",
     "load_open_deferred_issues",
     "load_routine_entries",
+    "lookup_entries",
     "main",
     "match_deferred_issues_to_routines",
 ]

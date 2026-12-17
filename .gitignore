@@ -68,6 +68,7 @@ docs/assets/figures/mesa_papers/*/*.png
 /docs/benchmarks/case-status-history.md
 /docs/benchmarks/dashboard.json
 /docs/badges/
+/docs/mesa-to-spyres/
 /benchmarks/dashboard/dashboard.json
 # The headline history lives on the dashboard-data branch; a local copy here
 # overrides it for site previews.
