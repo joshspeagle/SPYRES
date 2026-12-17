@@ -61,6 +61,7 @@ case "$MODE" in
     TARGET_DIR="${CARGO_LLVM_COV_TARGET_DIR:-$REPO_ROOT/target}"
     BUILD_DIR="${CARGO_LLVM_COV_BUILD_DIR:-$TARGET_DIR}"
     python3 scripts/dashboard/export_shard_lcov.py clean-stale \
+      --repo-root "$REPO_ROOT" \
       --build-dir "$BUILD_DIR" \
       --profile ci \
       --exclude-crate spyres-py

@@ -34,7 +34,7 @@ from collections.abc import Sequence
 from typing import Protocol
 
 DEFAULT_IGNORE_FILENAME_REGEX = (
-    r"(/\.cargo/|/rustc/|(^|/)crates/spyres-py/|"
+    r"(/\.cargo/|/\.rustup/|/lib/rustlib/|/rustc/|(^|/)crates/spyres-py/|"
     r"(^|/)(unit_tests/|tests/|tests\.rs$|[^/]*_tests\.rs$))"
 )
 _ELF_MAGIC = b"\x7fELF"
@@ -390,7 +390,12 @@ def cmd_export(
                 _external_test_cache=ext_cache,
             )
 
-    merged_lines = {k: v for k, v in merged_lines.items() if v}
+    crates_prefix = f"{repo_root.resolve().as_posix()}/crates/"
+    merged_lines = {
+        k: v
+        for k, v in merged_lines.items()
+        if v and k.startswith(crates_prefix)
+    }
     if not merged_lines:
         raise RuntimeError(
             "Per-executable llvm-cov export produced zero DA records"

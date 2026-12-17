@@ -999,6 +999,9 @@ def test_export_shard_lcov_exports_per_binary_and_unions_hits(
                 f"TN:\nSF:{src_file}\n"
                 f"DA:1,{hits}\nDA:2,{hits}\nDA:5,1\n"
                 "end_of_record\n"
+                "TN:\nSF:/opt/toolchain/lib/rustlib/src/rust/library/std/src/mod.rs\n"
+                "DA:1,5\n"
+                "end_of_record\n"
             )
         return subprocess.CompletedProcess(cmd, 0)
 
@@ -1016,11 +1019,14 @@ def test_export_shard_lcov_exports_per_binary_and_unions_hits(
     assert len(calls) == 3
     assert calls[0][0] == str(llvm_profdata)
     assert [c[-1] for c in calls[1:]] == sorted([str(bin_a), str(bin_b)])
+    assert r"/\.rustup/" in mod.DEFAULT_IGNORE_FILENAME_REGEX
+    assert r"/lib/rustlib/" in mod.DEFAULT_IGNORE_FILENAME_REGEX
     exported = out_lcov.read_text(encoding="utf-8")
-    # Positive hit from `autodiff` wins; #[cfg(test)] lines stripped.
+    # Positive hit from `autodiff` wins; #[cfg(test)] and sysroot stripped.
     assert "DA:1,18\n" in exported
     assert "DA:2,18\n" in exported
     assert "DA:5," not in exported
+    assert "lib/rustlib" not in exported
 
 
 def test_export_shard_lcov_fails_closed_when_profraw_or_binaries_missing(
