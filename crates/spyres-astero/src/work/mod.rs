@@ -117,6 +117,26 @@ impl AsteroCaseHooks for WorkRunStarExtras {
         Ok(None)
     }
 
+    fn extras_startup(
+        &mut self,
+        model: &mut StarModel,
+        restart: bool,
+    ) -> Result<(), StarError> {
+        <Self as StarExtras>::extras_startup(self, model, restart)
+    }
+
+    fn set_rate_factors(
+        &mut self,
+        model: &mut StarModel,
+        net_info: &spyres_star::NetGeneralInfo,
+    ) -> Result<(), StarError> {
+        <Self as StarExtras>::set_rate_factors(self, model, net_info)
+    }
+
+    fn extra_history_columns(&self, model: &StarModel) -> Vec<(String, f64)> {
+        <Self as StarExtras>::extra_history_columns(self, model)
+    }
+
     fn extra_profile_columns(
         &self,
         model: &StarModel,

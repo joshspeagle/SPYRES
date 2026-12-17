@@ -1069,8 +1069,9 @@ fn init_or_update_model_impl_inner(
             &net_name,
             Some(&bundle.case_dir),
         )?;
-        crate::micro::net::set_rate_factors(&mut model, &net_info)?;
-        crate::micro::net::set_rate_factors(&mut model, &net_info)?;
+        crate::micro::net::apply_set_rate_factors_for_set_net(
+            &mut model, &net_info, extras,
+        )?;
     }
     if builder_restart {
         crate::init::restart::finish_restart(&mut model, extras)?;
@@ -1242,11 +1243,12 @@ pub(crate) fn do_star_job_controls_after(
     {
         // `star_change_to_new_net(id, s% job% adjust_abundances_for_new_isos,
         // ...)` (`star/job/run_star_support.f90:1912-1916`).
-        crate::micro::micro::change_model_network_with_adjust(
+        crate::micro::micro::change_model_network_with_adjust_and_extras(
             model,
             &job.new_net_name,
             Some(&bundle.case_dir),
             job.adjust_abundances_for_new_isos,
+            extras,
         )?;
     }
     // `star_change_to_new_small_net` is `change_small_net`, which calls
@@ -1259,11 +1261,12 @@ pub(crate) fn do_star_job_controls_after(
             "change small net to {}",
             job.new_small_net_name.trim_end()
         ))])?;
-        crate::micro::micro::change_model_network_with_adjust(
+        crate::micro::micro::change_model_network_with_adjust_and_extras(
             model,
             &job.new_small_net_name,
             Some(&bundle.case_dir),
             job.adjust_abundances_for_new_isos,
+            extras,
         )?;
         write_list(&[
             Str("number of species"),

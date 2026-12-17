@@ -858,8 +858,27 @@ pub fn do_micro_change_net(
     new_net_name: &str,
     search_dir: Option<&Path>,
 ) -> Result<(), StarError> {
+    do_micro_change_net_with_extras(
+        model,
+        new_net_name,
+        search_dir,
+        &mut crate::inlist::runner::DefaultStarExtras,
+    )
+}
+
+/// [`do_micro_change_net`] with a [`crate::inlist::runner::StarExtras`] handle
+/// for `s% set_rate_factors` (`star/private/net.f90:578-586, 670, 729`).
+///
+/// # Errors
+/// Propagates [`set_net_with_extras`] errors.
+pub fn do_micro_change_net_with_extras(
+    model: &mut StarModel,
+    new_net_name: &str,
+    search_dir: Option<&Path>,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
+) -> Result<(), StarError> {
     model.job.net_name = new_net_name.trim().to_string();
-    set_net(model, new_net_name, search_dir)
+    set_net_with_extras(model, new_net_name, search_dir, extras)
 }
 
 /// Reloads the reaction network named in `model.job.net_name` without altering
@@ -873,6 +892,26 @@ pub fn set_net(
     model: &mut StarModel,
     new_net_name: &str,
     search_dir: Option<&Path>,
+) -> Result<(), StarError> {
+    set_net_with_extras(
+        model,
+        new_net_name,
+        search_dir,
+        &mut crate::inlist::runner::DefaultStarExtras,
+    )
+}
+
+/// [`set_net`] invoking `extras.set_rate_factors` at both upstream call sites
+/// (`star/private/net.f90:670-674, 729-733`).
+///
+/// # Errors
+/// Returns [`StarError`] if the network cannot be loaded, lacks `h1`/`he4`, or
+/// `set_rate_factors` fails.
+pub fn set_net_with_extras(
+    model: &mut StarModel,
+    new_net_name: &str,
+    search_dir: Option<&Path>,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
 ) -> Result<(), StarError> {
     let trimmed = model.job.net_name.trim().to_string();
     // `net_tables` (`star/private/net.f90:708-712`), then `set_net`'s
@@ -954,8 +993,9 @@ pub fn set_net(
     model.layout = VarLayout::from_controls(new_species, &model.controls);
     // `s% set_rate_factors` inside `net_tables` (`star/private/net.f90:729`)
     // and again after `set_chem_names` (`:670`).
-    crate::micro::net::set_rate_factors(model, &net_info)?;
-    crate::micro::net::set_rate_factors(model, &net_info)?;
+    crate::micro::net::apply_set_rate_factors_for_set_net(
+        model, &net_info, extras,
+    )?;
     // `s% need_to_setvars = .true.` (`star/private/net.f90:687`); the
     // microphysics results cached for the old net are no longer valid.
     model.aux.need_to_setvars = true;
@@ -1016,6 +1056,28 @@ pub fn change_model_network_with_adjust(
     search_dir: Option<&Path>,
     adjust_abundances_for_new_isos: bool,
 ) -> Result<(), StarError> {
+    change_model_network_with_adjust_and_extras(
+        model,
+        new_net_name,
+        search_dir,
+        adjust_abundances_for_new_isos,
+        &mut crate::inlist::runner::DefaultStarExtras,
+    )
+}
+
+/// [`change_model_network_with_adjust`] forwarding `extras` to
+/// `do_micro_change_net_with_extras` (`star/private/adjust_xyz.f90:51-59`).
+///
+/// # Errors
+/// Returns [`StarError`] if `new_net_name` cannot be loaded or mass fractions
+/// cannot be normalized cleanly.
+pub fn change_model_network_with_adjust_and_extras(
+    model: &mut StarModel,
+    new_net_name: &str,
+    search_dir: Option<&Path>,
+    adjust_abundances_for_new_isos: bool,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
+) -> Result<(), StarError> {
     let trimmed = new_net_name.trim();
     // `if (new_net_name == s% net_name) return` (`adjust_xyz.f90:93`).
     if model.job.net_name.trim() == trimmed {
@@ -1034,7 +1096,9 @@ pub fn change_model_network_with_adjust(
             net_iso: model.net_iso.clone(),
         });
     // `call do_micro_change_net(s, new_net_name, ierr)` (`:101-106`).
-    if let Err(e) = do_micro_change_net(model, trimmed, search_dir) {
+    if let Err(e) =
+        do_micro_change_net_with_extras(model, trimmed, search_dir, extras)
+    {
         model.retry_message = String::from("micro_change_net failed");
         if model.controls.output.report_ierr {
             println!(" micro_change_net failed");

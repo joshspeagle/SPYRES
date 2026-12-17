@@ -1333,6 +1333,14 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
         self.inner.extras_startup(m, r)
     }
 
+    fn set_rate_factors(
+        &mut self,
+        model: &mut StarModel,
+        net_info: &spyres_net::NetGeneralInfo,
+    ) -> Result<(), StarError> {
+        self.inner.set_rate_factors(model, net_info)
+    }
+
     fn extras_start_step(&mut self, m: &mut StarModel) -> ExtrasDirective {
         self.inner.extras_start_step(m)
     }

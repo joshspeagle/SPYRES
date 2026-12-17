@@ -26,25 +26,40 @@ use std::path::Path;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyBool, PyDict};
 use spyres_astero::{AsteroCaseHooks, AsteroSearchControls};
 use spyres_star::controls::StarError;
 use spyres_star::inlist::parser::InlistBundle;
 use spyres_star::io::report::{surface_avg_x_by_name, surface_avg_x_slot};
 use spyres_star::state::model::StarModel;
+use spyres_star::NetGeneralInfo;
+
+use crate::star::extras_adapter_setup_py::{format_py_err, PyAdapterState};
+use crate::star::extras_snapshot_arrays_py::build_star_snapshot;
+use crate::star::extras_snapshot_scalars_py::set_user_controls;
+use crate::star::extras_updates_py::apply_star_updates;
 
 /// Wraps a Python object exposing `set_param(snapshot, name, val)` and
-/// `set_constraint_value(snapshot, name)`, plus optional `extras_after_evolve`.
+/// `set_constraint_value(snapshot, name)`, plus optional `extras_controls`,
+/// `extras_startup`, `set_rate_factors`, `extra_history_columns`, and
+/// `extras_after_evolve`.
+#[allow(clippy::struct_excessive_bools)]
 pub struct PyAsteroCaseHooksAdapter {
     py_obj: Py<PyAny>,
+    has_extras_controls: bool,
+    has_extras_startup: bool,
+    has_set_rate_factors: bool,
+    has_extra_history_columns: bool,
     has_after_evolve: bool,
+    state: PyAdapterState,
 }
 
 impl PyAsteroCaseHooksAdapter {
     /// Builds the adapter.
     ///
     /// # Errors
-    /// Returns `ValueError` when `obj` has no `set_param` method.
+    /// Returns `ValueError` when `obj` has no `set_param` or
+    /// `set_constraint_value` method.
     pub fn new(py: Python<'_>, obj: Py<PyAny>) -> PyResult<Self> {
         let o = obj.bind(py);
         if !o.hasattr("set_param")? || !o.hasattr("set_constraint_value")? {
@@ -53,18 +68,102 @@ impl PyAsteroCaseHooksAdapter {
                  and set_constraint_value(snapshot, name)",
             ));
         }
-        let has_after_evolve = o.hasattr("extras_after_evolve")?;
         Ok(Self {
+            has_extras_controls: o.hasattr("extras_controls")?,
+            has_extras_startup: o.hasattr("extras_startup")?,
+            has_set_rate_factors: o.hasattr("set_rate_factors")?,
+            has_extra_history_columns: o.hasattr("extra_history_columns")?,
+            has_after_evolve: o.hasattr("extras_after_evolve")?,
             py_obj: obj,
-            has_after_evolve,
+            state: PyAdapterState::default(),
         })
+    }
+
+    /// Consumes any deferred error raised in non-`Result` [`AsteroCaseHooks`]
+    /// callbacks such as `extra_history_columns`.
+    ///
+    /// # Errors
+    /// Returns [`PyErr`] (`PyRuntimeError`) if a callback previously failed.
+    pub fn take_pending_py_err(&self) -> PyResult<()> {
+        self.state.take_pending_py_err()
     }
 }
 
-fn format_py_err(py: Python<'_>, err: &PyErr) -> String {
-    err.value(py)
-        .str()
-        .map_or_else(|_| err.to_string(), |s| s.to_string_lossy().into_owned())
+fn build_controls_snapshot<'py>(
+    py: Python<'py>,
+    bundle: &InlistBundle,
+    ctrl: &AsteroSearchControls,
+) -> PyResult<Bound<'py, PyDict>> {
+    let snap = build_snapshot(py, bundle, ctrl)?;
+    snap.set_item("case_dir", bundle.case_dir.to_string_lossy().into_owned())?;
+    snap.set_item(
+        "astero_just_call_my_extras_check_model",
+        bundle.job.astero_just_call_my_extras_check_model,
+    )?;
+    snap.set_item("initial_mass", bundle.controls.initial_mass)?;
+    snap.set_item("initial_y", bundle.controls.initial_y)?;
+    snap.set_item("initial_z", bundle.controls.initial_z)?;
+    snap.set_item("mixing_length_alpha", bundle.controls.mixing_length_alpha)?;
+    snap.set_item("max_age", bundle.controls.max_age)?;
+    snap.set_item(
+        "max_years_for_timestep",
+        bundle.controls.max_years_for_timestep,
+    )?;
+    set_user_controls(&snap, &bundle.controls)?;
+    Ok(snap)
+}
+
+fn apply_controls_updates(
+    bundle: &mut InlistBundle,
+    updates: &Bound<'_, PyDict>,
+) -> PyResult<()> {
+    let rest = PyDict::new(updates.py());
+    for (key_obj, val) in updates.iter() {
+        let key: String = key_obj.extract()?;
+        match key.as_str() {
+            "astero_just_call_my_extras_check_model" => {
+                if !val.is_instance_of::<PyBool>() {
+                    return Err(PyValueError::new_err(
+                        "astero_just_call_my_extras_check_model must be a bool",
+                    ));
+                }
+                bundle.job.astero_just_call_my_extras_check_model =
+                    val.extract()?;
+            }
+            "initial_y" => bundle.controls.initial_y = val.extract()?,
+            "initial_z" => bundle.controls.initial_z = val.extract()?,
+            "max_age" => bundle.controls.max_age = val.extract()?,
+            "max_years_for_timestep" => {
+                bundle.controls.max_years_for_timestep = val.extract()?;
+            }
+            "x_ctrl" => {
+                let xs: Vec<f64> = val.extract()?;
+                let n = xs.len().min(bundle.controls.x_ctrl.len());
+                bundle.controls.x_ctrl[..n].copy_from_slice(&xs[..n]);
+            }
+            "x_integer_ctrl" => {
+                let xs: Vec<i64> = val.extract()?;
+                let n = xs.len().min(bundle.controls.x_integer_ctrl.len());
+                bundle.controls.x_integer_ctrl[..n].copy_from_slice(&xs[..n]);
+            }
+            "x_logical_ctrl" => {
+                let xs: Vec<bool> = val.extract()?;
+                let n = xs.len().min(bundle.controls.x_logical_ctrl.len());
+                bundle.controls.x_logical_ctrl[..n].copy_from_slice(&xs[..n]);
+            }
+            "x_character_ctrl" => {
+                let xs: Vec<String> = val.extract()?;
+                let n = xs.len().min(bundle.controls.x_character_ctrl.len());
+                bundle.controls.x_character_ctrl[..n]
+                    .clone_from_slice(&xs[..n]);
+            }
+            _ => rest.set_item(key_obj, val)?,
+        }
+    }
+    if !rest.is_empty() {
+        apply_updates(bundle, &rest)?;
+    }
+    Ok(())
 }
 
 fn build_snapshot<'py>(
@@ -340,12 +439,140 @@ fn parse_after_evolve_result(
 }
 
 impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {
+    fn extras_controls(
+        &mut self,
+        bundle: &mut InlistBundle,
+        ctrl: &AsteroSearchControls,
+    ) -> Result<(), StarError> {
+        self.state.take_pending_star_err()?;
+        if !self.has_extras_controls {
+            return Ok(());
+        }
+        Python::attach(|py| {
+            let to_err = |e: &PyErr| {
+                StarError::InvalidInput(format!(
+                    "extras_controls: {}",
+                    format_py_err(py, e)
+                ))
+            };
+            let snap = build_controls_snapshot(py, bundle, ctrl)
+                .map_err(|e| to_err(&e))?;
+            let res = self
+                .py_obj
+                .bind(py)
+                .call_method1("extras_controls", (snap,))
+                .map_err(|e| to_err(&e))?;
+            if let Ok(d) = res.cast::<PyDict>() {
+                apply_controls_updates(bundle, d).map_err(|e| to_err(&e))?;
+            } else if !res.is_none() {
+                return Err(StarError::InvalidInput(String::from(
+                    "extras_controls: hook must return None or a dict of updates",
+                )));
+            }
+            Ok(())
+        })
+    }
+
+    fn extras_startup(
+        &mut self,
+        model: &mut StarModel,
+        restart: bool,
+    ) -> Result<(), StarError> {
+        self.state.take_pending_star_err()?;
+        if !self.has_extras_startup {
+            return Ok(());
+        }
+        Python::attach(|py| {
+            let to_err = |e: &PyErr| {
+                StarError::InvalidInput(format!(
+                    "extras_startup: {}",
+                    format_py_err(py, e)
+                ))
+            };
+            let snap = build_star_snapshot(py, model, "", false)
+                .map_err(|e| to_err(&e))?;
+            let res = self
+                .py_obj
+                .bind(py)
+                .call_method1("extras_startup", (snap, restart))
+                .map_err(|e| to_err(&e))?;
+            if let Ok(d) = res.cast::<PyDict>() {
+                apply_star_updates(model, d).map_err(|e| to_err(&e))?;
+            } else if !res.is_none() {
+                return Err(StarError::InvalidInput(String::from(
+                    "extras_startup: hook must return None or a dict of updates",
+                )));
+            }
+            Ok(())
+        })
+    }
+
+    fn set_rate_factors(
+        &mut self,
+        model: &mut StarModel,
+        net_info: &NetGeneralInfo,
+    ) -> Result<(), StarError> {
+        self.state.take_pending_star_err()?;
+        if !self.has_set_rate_factors {
+            return spyres_star::micro::net::set_rate_factors(model, net_info);
+        }
+        Python::attach(|py| {
+            crate::star::extras_micro_hooks_py::call_py_set_rate_factors(
+                self.py_obj.bind(py),
+                model,
+                net_info,
+                "",
+            )
+        })
+    }
+
+    fn extra_history_columns(&self, model: &StarModel) -> Vec<(String, f64)> {
+        if !self.has_extra_history_columns {
+            return Vec::new();
+        }
+        Python::attach(|py| {
+            let snap = match build_star_snapshot(py, model, "", false) {
+                Ok(s) => s,
+                Err(e) => {
+                    self.state.record_py_err(
+                        "extra_history_columns",
+                        format_py_err(py, &e),
+                    );
+                    return Vec::new();
+                }
+            };
+            match self
+                .py_obj
+                .bind(py)
+                .call_method1("extra_history_columns", (snap,))
+            {
+                Ok(res) => {
+                    res.extract::<Vec<(String, f64)>>().unwrap_or_else(|e| {
+                        self.state.record_py_err(
+                            "extra_history_columns",
+                            format_py_err(py, &e),
+                        );
+                        Vec::new()
+                    })
+                }
+                Err(e) => {
+                    self.state.record_py_err(
+                        "extra_history_columns",
+                        format_py_err(py, &e),
+                    );
+                    Vec::new()
+                }
+            }
+        })
+    }
+
     fn set_constraint_value(
         &mut self,
         model: &StarModel,
         ctrl: &AsteroSearchControls,
         name: &str,
     ) -> Result<f64, StarError> {
+        self.state.take_pending_star_err()?;
         let history = Python::attach(|py| -> Result<Option<f64>, StarError> {
             let to_err = |e: &PyErr| {
                 StarError::InvalidInput(format!(
@@ -385,6 +612,7 @@ impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {
         name: &str,
         val: f64,
     ) -> Result<(), StarError> {
+        self.state.take_pending_star_err()?;
         Python::attach(|py| {
             let to_err = |e: &PyErr| {
                 StarError::InvalidInput(format!(
@@ -415,6 +643,7 @@ impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {
         model: &StarModel,
         best_chi2: f64,
     ) -> Result<Option<String>, StarError> {
+        self.state.take_pending_star_err()?;
         if !self.has_after_evolve {
             return Ok(None);
         }
@@ -444,6 +673,7 @@ impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {
         results_dir: &Path,
         next_sample_number: usize,
     ) -> Result<Option<String>, StarError> {
+        self.state.take_pending_star_err()?;
         if !self.has_after_evolve {
             return Ok(None);
         }

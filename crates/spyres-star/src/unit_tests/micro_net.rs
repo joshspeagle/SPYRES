@@ -350,3 +350,144 @@ fn nonlocal_nico_kap_gamma_attenuates_eps_nuc_and_categories_as_upstream() {
         );
     }
 }
+
+#[test]
+fn star_extras_set_rate_factors_runs_twice_and_default_matches_stock() {
+    use crate::controls::StarError;
+    use crate::inlist::runner::{DefaultStarExtras, StarExtras};
+    use crate::micro::micro::{
+        change_model_network_with_adjust_and_extras,
+        do_micro_change_net_with_extras, set_net, set_net_with_extras,
+    };
+
+    struct RateFactorProbe {
+        calls: usize,
+        fail_on_call: Option<usize>,
+        target_rxn: &'static str,
+        scale: f64,
+    }
+    impl StarExtras for RateFactorProbe {
+        fn set_rate_factors(
+            &mut self,
+            model: &mut StarModel,
+            net_info: &NetGeneralInfo,
+        ) -> Result<(), StarError> {
+            self.calls += 1;
+            if self.fail_on_call == Some(self.calls) {
+                return Err(StarError::InvalidInput(format!(
+                    "simulated set_rate_factors error on call {}",
+                    self.calls
+                )));
+            }
+            let mut factors = vec![1.0_f64; net_info.num_reactions];
+            if let Some(idx1) = net_info.reaction_index_by_name(self.target_rxn)
+            {
+                factors[idx1 - 1] = self.scale;
+            }
+            model.aux.rate_factors = Some((model.net_definition, factors));
+            Ok(())
+        }
+    }
+
+    // 1. Default `StarExtras::set_rate_factors` matches stock `set_net` bit-for-bit.
+    let (mut stock_m, net_info) = rate_factor_model("basic.net");
+    stock_m.job.num_special_rate_factors = 1;
+    stock_m.job.reaction_for_special_factor =
+        vec![String::from("r_c12_ag_o16")];
+    stock_m.job.special_rate_factor = vec![0.35];
+    let mut def_m = stock_m.clone();
+    set_net(&mut stock_m, "basic.net", None).expect("stock set_net");
+    set_net_with_extras(&mut def_m, "basic.net", None, &mut DefaultStarExtras)
+        .expect("default extras set_net");
+    let rf_stock = current_rate_factors(&stock_m, &net_info).expect("stock rf");
+    let rf_def = current_rate_factors(&def_m, &net_info).expect("def rf");
+    assert_eq!(rf_stock.len(), rf_def.len());
+    for (a, b) in rf_stock.iter().zip(rf_def.iter()) {
+        assert_eq!(a.to_bits(), b.to_bits());
+    }
+
+    // 2. Custom `set_rate_factors` runs twice per `set_net_with_extras`
+    //    (`star/private/net.f90:729`, `:670`) and populates `model.aux.rate_factors`.
+    let (mut custom_m, _) = rate_factor_model("basic.net");
+    let mut probe = RateFactorProbe {
+        calls: 0,
+        fail_on_call: None,
+        target_rxn: "r_c12_ag_o16",
+        scale: 2.5,
+    };
+    set_net_with_extras(&mut custom_m, "basic.net", None, &mut probe)
+        .expect("custom set_net_with_extras");
+    assert_eq!(probe.calls, 2);
+    let custom_info = resolve_model_net(&custom_m).expect("resolve custom");
+    let idx = custom_info
+        .reaction_index_by_name("r_c12_ag_o16")
+        .expect("c12+a");
+    let rf_custom =
+        current_rate_factors(&custom_m, &custom_info).expect("custom rf");
+    assert_eq!(rf_custom[idx - 1].to_bits(), 2.5_f64.to_bits());
+
+    // 3. `do_micro_change_net_with_extras` and
+    //    `change_model_network_with_adjust_and_extras` thread the hook cleanly.
+    probe.calls = 0;
+    do_micro_change_net_with_extras(
+        &mut custom_m,
+        "cno_extras.net",
+        None,
+        &mut probe,
+    )
+    .expect("do_micro_change_net_with_extras");
+    assert_eq!(probe.calls, 2);
+    let cno_info = resolve_model_net(&custom_m).expect("resolve cno_extras");
+    let cno_idx = cno_info
+        .reaction_index_by_name("r_c12_ag_o16")
+        .expect("c12+a in cno_extras");
+    assert_eq!(
+        current_rate_factors(&custom_m, &cno_info).expect("cno rf")
+            [cno_idx - 1]
+            .to_bits(),
+        2.5_f64.to_bits()
+    );
+
+    probe.calls = 0;
+    let mut zams_m = crate::init::zams::load_zams_model(
+        StarControls::default(),
+        StarJobControls::default(),
+    )
+    .expect("load zams");
+    change_model_network_with_adjust_and_extras(
+        &mut zams_m,
+        "cno_extras.net",
+        None,
+        true,
+        &mut probe,
+    )
+    .expect("change_model_network_with_adjust_and_extras");
+    assert_eq!(probe.calls, 2);
+    let zams_info = resolve_model_net(&zams_m).expect("resolve zams cno");
+    let zams_idx = zams_info
+        .reaction_index_by_name("r_c12_ag_o16")
+        .expect("c12+a in zams cno");
+    assert_eq!(
+        current_rate_factors(&zams_m, &zams_info).expect("zams rf")
+            [zams_idx - 1]
+            .to_bits(),
+        2.5_f64.to_bits()
+    );
+
+    // 4. Error from either call site (`net_tables` call 1 or `set_net` call 2)
+    //    stops immediately and propagates.
+    for fail_call in [1_usize, 2_usize] {
+        let (mut m_err, _) = rate_factor_model("basic.net");
+        let mut fail_probe = RateFactorProbe {
+            calls: 0,
+            fail_on_call: Some(fail_call),
+            target_rxn: "r_c12_ag_o16",
+            scale: 1.0,
+        };
+        let err =
+            set_net_with_extras(&mut m_err, "basic.net", None, &mut fail_probe)
+                .expect_err("set_rate_factors failure must propagate");
+        assert!(err.to_string().contains(&format!("call {fail_call}")));
+        assert_eq!(fail_probe.calls, fail_call);
+    }
+}

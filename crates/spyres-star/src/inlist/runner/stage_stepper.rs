@@ -312,14 +312,19 @@ impl<'a> StageStepper<'a> {
         // `before_step_loop` (`star/job/run_star_support.f90:567-577`)
         // runs before `extras_start_step` (`:191-194`).
         if model.job.enable_adaptive_network {
-            crate::micro::adjust_net::check_adjust_net(
+            crate::micro::adjust_net::check_adjust_net_with_extras(
                 model,
                 &self.bundle.case_dir,
+                extras,
             )?;
         }
         // `run_star_support.f90:579-582`.
         if model.job.auto_extend_net {
-            crate::micro::extend_net::extend_net(model, &self.bundle.case_dir)?;
+            crate::micro::extend_net::extend_net_with_extras(
+                model,
+                &self.bundle.case_dir,
+                extras,
+            )?;
         }
         // `before_step_loop` (`star/job/run_star_support.f90:584-594`).
         // On the `use_other_remove_surface` arm upstream does not check

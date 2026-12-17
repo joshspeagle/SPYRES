@@ -131,6 +131,39 @@ impl BinarySystem {
         self.try_step_with_extras(dt, &mut DefaultBinaryExtras)
     }
 
+    fn run_binary_start_step(
+        &mut self,
+        extras: &mut dyn BinaryExtras,
+        pre_step_snap: &crate::system::snapshot::BinaryStepSnapshot,
+        dt_try: f64,
+    ) -> Result<Option<(f64, i32)>, StarError> {
+        // `binary/private/run_binary_support.f90:396-401`: run at the top of
+        // `step_loop` before `set_donor_star` and `set_star_timesteps`.
+        match extras.start_step(self) {
+            Ok(BinaryExtrasAction::KeepGoing) => Ok(None),
+            Ok(BinaryExtrasAction::Terminate(reason)) => {
+                self.last_termination_reason = Some(reason);
+                Ok(Some((dt_try, self.dt_why_reason)))
+            }
+            Ok(BinaryExtrasAction::Redo | BinaryExtrasAction::Retry) => {
+                // `run_binary_support.f90:401`: `if (result /= keep_going) exit evolve_loop`.
+                self.last_termination_reason =
+                    Some(String::from("extras_binary_start_step"));
+                Ok(Some((dt_try, self.dt_why_reason)))
+            }
+            Ok(BinaryExtrasAction::Error(msg)) => {
+                println!(" error in extras_binary_start_step");
+                self.restore_snapshot(pre_step_snap)?;
+                Err(StarError::ConvergenceFailure(msg))
+            }
+            Err(err) => {
+                println!(" error in extras_binary_start_step");
+                self.restore_snapshot(pre_step_snap)?;
+                Err(err)
+            }
+        }
+    }
+
     /// Advances the coupled binary system by one timestep `dt` (s) with custom [`BinaryExtras`],
     /// returning `(next_dt_sec, limit_reason)` or [`StarError`] on unrecoverable solver failure.
     pub fn try_step_with_extras(
@@ -320,6 +353,11 @@ impl BinarySystem {
                 if let BinaryCompanion::Star(ref mut s2) = self.companion {
                     s2.dt = dt_try;
                 }
+                if let Some(out) =
+                    self.run_binary_start_step(extras, &pre_step_snap, dt_try)?
+                {
+                    return Ok(out);
+                }
                 // `run_binary_support.f90:409-410`.
                 let _ = self.set_donor_star(None)?;
                 self.set_star_timesteps();
@@ -333,6 +371,11 @@ impl BinarySystem {
                     });
                 }
             } else {
+                if let Some(out) =
+                    self.run_binary_start_step(extras, &pre_step_snap, dt_try)?
+                {
+                    return Ok(out);
+                }
                 // `run_binary_support.f90:410`: call at top of initial try.
                 self.set_star_timesteps();
             }
@@ -457,12 +500,19 @@ impl BinarySystem {
                 };
                 loop {
                     if redo_idx > 0 {
-                        // `run_binary_support.f90:409-410`.
+                        // `run_binary_support.f90:396-410`.
                         self.donor.dt = dt_try;
                         if let BinaryCompanion::Star(ref mut s2) =
                             self.companion
                         {
                             s2.dt = dt_try;
+                        }
+                        if let Some(out) = self.run_binary_start_step(
+                            extras,
+                            &pre_step_snap,
+                            dt_try,
+                        )? {
+                            return Ok(out);
                         }
                         let _ = self.set_donor_star(None)?;
                         self.set_star_timesteps();
@@ -900,6 +950,13 @@ impl BinarySystem {
             let mut loop_pass = 0_usize;
             loop {
                 if loop_pass > 0 {
+                    if let Some(out) = self.run_binary_start_step(
+                        extras,
+                        &pre_step_snap,
+                        dt_try,
+                    )? {
+                        return Ok(out);
+                    }
                     // `run_binary_support.f90:409`: `set_donor_star` runs at
                     // the top of every try (handling `keep_donor_fixed`,
                     // `"roche_lobe"`, `mtransfer_rate > 0`, and `"contact"` in

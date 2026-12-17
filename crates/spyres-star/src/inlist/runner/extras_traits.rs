@@ -68,6 +68,21 @@ pub trait StarExtras {
     ) -> Result<(), StarError> {
         Ok(())
     }
+
+    /// Invoked inside `set_net` to populate reaction rate multipliers
+    /// (`s% set_rate_factors` in `star/job/run_star_support.f90:1544`,
+    /// `star/private/net.f90:670-674, 729-733`). Default runs stock
+    /// [`crate::micro::net::set_rate_factors`].
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if setting reaction rate factors fails.
+    fn set_rate_factors(
+        &mut self,
+        model: &mut StarModel,
+        net_info: &spyres_net::NetGeneralInfo,
+    ) -> Result<(), StarError> {
+        crate::micro::net::set_rate_factors(model, net_info)
+    }
     /// Invoked at the start of each evolutionary step before remeshing.
     fn extras_start_step(&mut self, _m: &mut StarModel) -> ExtrasDirective {
         ExtrasDirective::KeepGoing

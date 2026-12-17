@@ -383,6 +383,7 @@ pub use solver::henyey::{
     compute_model_correction_norms, compute_residual_norms, solve_henyey_step,
     HenyeySolverReport,
 };
+pub use spyres_net::NetGeneralInfo;
 pub use state::aux_hooks::{
     BinaryOtherTorqueHandle, BinaryOtherTorqueHook, TidalDeformationHandle,
     TidalDeformationHook, TidalShellDeformation,

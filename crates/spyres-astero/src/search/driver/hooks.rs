@@ -121,6 +121,50 @@ pub trait AsteroCaseHooks {
         Ok(())
     }
 
+    /// Optional per-run `extras_controls` hook invoked inside
+    /// `astero_extras_controls` before
+    /// `astero_just_call_my_extras_check_model` and `set_param`
+    /// (`astero/private/extras_support.f90:956-957, 969`).
+    ///
+    /// # Errors
+    /// Returns [`StarError`] when custom control setup fails (`ierr /= 0`).
+    fn extras_controls(
+        &mut self,
+        _bundle: &mut InlistBundle,
+        _ctrl: &AsteroSearchControls,
+    ) -> Result<(), StarError> {
+        Ok(())
+    }
+
+    /// Optional per-track `extras_startup` hook invoked inside
+    /// `astero_extras_startup`
+    /// (`astero/private/extras_support.f90:960, 995-1009`).
+    ///
+    /// # Errors
+    /// Returns [`StarError`] when custom startup initialization fails
+    /// (`ierr /= 0`).
+    fn extras_startup(
+        &mut self,
+        _model: &mut StarModel,
+        _restart: bool,
+    ) -> Result<(), StarError> {
+        Ok(())
+    }
+
+    /// Optional `set_rate_factors` hook forwarded through `AsteroTrackExtras`
+    /// (`star/job/run_star_support.f90:1544`, `star/private/net.f90:670, 729`).
+    /// Default runs MESA's stock `run_star_support::set_rate_factors`.
+    ///
+    /// # Errors
+    /// Returns [`StarError`] when rate factor assignment fails.
+    fn set_rate_factors(
+        &mut self,
+        model: &mut StarModel,
+        net_info: &spyres_star::NetGeneralInfo,
+    ) -> Result<(), StarError> {
+        spyres_star::micro::net::set_rate_factors(model, net_info)
+    }
+
     /// Optional per-step `extras_check_model` hook called alongside
     /// `do_astero_extras_check_model` (`astero/private/extras_support.f90:898-908`).
     fn extras_check_model(
@@ -137,6 +181,14 @@ pub trait AsteroCaseHooks {
         _model: &mut StarModel,
     ) -> spyres_star::inlist::runner::ExtrasDirective {
         spyres_star::inlist::runner::ExtrasDirective::KeepGoing
+    }
+
+    /// Optional extra history columns forwarded via
+    /// `astero_how_many_extra_history_columns` and
+    /// `astero_data_for_extra_history_columns`
+    /// (`astero/private/extras_support.f90:964-965, 1012-1077`).
+    fn extra_history_columns(&self, _model: &StarModel) -> Vec<(String, f64)> {
+        Vec::new()
     }
 
     /// Optional extra profile columns forwarded via
@@ -188,6 +240,12 @@ pub(crate) fn apply_params_to_bundle(
     params: &AsteroParamSet,
     mut set_param: Option<&mut dyn AsteroCaseHooks>,
 ) -> Result<(), StarError> {
+    // `astero_extras_controls` runs `star_astero_procs% extras_controls` first,
+    // before checking `astero_just_call_my_extras_check_model` and before
+    // `set_param` (`astero/private/extras_support.f90:956-957, 969, 974-988`).
+    if let Some(hook) = set_param.as_deref_mut() {
+        hook.extras_controls(bundle, ctrl)?;
+    }
     // `astero_extras_controls` returns immediately after hook registration when
     // `astero_just_call_my_extras_check_model` is true
     // (`astero/private/extras_support.f90:969`).

@@ -11,8 +11,10 @@
 
 use std::sync::Arc;
 
+use numpy::PyReadonlyArray1;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyString};
 use spyres_kap::KapConfig;
 use spyres_rates::{
     OtherRateGet, OtherScreening, RatesError, ScreenEval, ScreenInfo, TFactors,
@@ -21,7 +23,11 @@ use spyres_star::micro::other_hooks::{
     OtherKapGetArgs, OtherKapGetHook, OtherKapGetResult, SetOpMonoFactorsArgs,
     SetOpMonoFactorsHook,
 };
-use spyres_star::StarError;
+use spyres_star::{NetGeneralInfo, StarError, StarModel};
+
+use crate::star::extras_snapshot_scalars_py::{
+    set_star_control_scalars, set_user_controls,
+};
 
 fn py_err_string(py: Python<'_>, err: &PyErr) -> String {
     err.value(py)
@@ -441,4 +447,230 @@ impl SetOpMonoFactorsHook for PySetOpMonoFactorsHook {
             })
         })
     }
+}
+
+fn build_set_rate_factors_snapshot<'py>(
+    py: Python<'py>,
+    model: &StarModel,
+    net_info: &NetGeneralInfo,
+    case_dir: &str,
+) -> PyResult<Bound<'py, PyDict>> {
+    let snap = PyDict::new(py);
+    snap.set_item("case_dir", case_dir)?;
+    set_star_control_scalars(&snap, model)?;
+    set_user_controls(&snap, &model.controls)?;
+    snap.set_item("model_number", model.model_number)?;
+    snap.set_item("star_age", model.star_age)?;
+    snap.set_item("mstar", model.mstar)?;
+    snap.set_item("nz", model.nz)?;
+    snap.set_item("species", model.species)?;
+    snap.set_item("net_name", model.job.net_name.trim_end())?;
+    snap.set_item("new_net_name", model.job.new_net_name.trim_end())?;
+    snap.set_item("change_net", model.job.change_net)?;
+    snap.set_item("change_initial_net", model.job.change_initial_net)?;
+    snap.set_item(
+        "num_special_rate_factors",
+        model.job.num_special_rate_factors,
+    )?;
+    snap.set_item(
+        "reaction_for_special_factor",
+        PyList::new(py, &model.job.reaction_for_special_factor)?,
+    )?;
+    snap.set_item(
+        "special_rate_factor",
+        PyList::new(py, &model.job.special_rate_factor)?,
+    )?;
+    let chem_names: Vec<&str> = model
+        .iso_names
+        .iter()
+        .take(model.species.min(model.iso_names.len()))
+        .map(String::as_str)
+        .collect();
+    snap.set_item("chem_names", PyList::new(py, &chem_names)?)?;
+    let net_iso = PyDict::new(py);
+    for (j, name) in chem_names.iter().enumerate() {
+        net_iso.set_item(*name, j + 1)?;
+        snap.set_item(format!("net_iso_{name}"), j + 1)?;
+    }
+    snap.set_item("net_iso", net_iso)?;
+    let reaction_names: Vec<&str> =
+        net_info.reactions.iter().map(|r| r.name.as_str()).collect();
+    snap.set_item("num_reactions", net_info.num_reactions)?;
+    snap.set_item("reaction_names", PyList::new(py, &reaction_names)?)?;
+    let rxn_ptr = PyDict::new(py);
+    for (idx, name) in reaction_names.iter().enumerate() {
+        rxn_ptr.set_item(*name, idx + 1)?;
+    }
+    snap.set_item("net_reaction_by_name", rxn_ptr)?;
+    let cur_factors = match &model.aux.rate_factors {
+        Some((def, f))
+            if *def == model.net_definition
+                && f.len() == net_info.num_reactions =>
+        {
+            f.clone()
+        }
+        _ => vec![1.0_f64; net_info.num_reactions],
+    };
+    snap.set_item("rate_factors", PyList::new(py, &cur_factors)?)?;
+    Ok(snap)
+}
+
+fn accepts_two_positional_args(
+    py: Python<'_>,
+    meth: &Bound<'_, PyAny>,
+) -> bool {
+    let Ok(inspect) = py.import("inspect") else {
+        return false;
+    };
+    let Ok(sig) = inspect.call_method1("signature", (meth,)) else {
+        return false;
+    };
+    let Ok(params) = sig.getattr("parameters") else {
+        return false;
+    };
+    let Ok(vals) = params.call_method0("values") else {
+        return false;
+    };
+    let Ok(iter) = vals.try_iter() else {
+        return false;
+    };
+    let mut pos_count = 0_usize;
+    for item in iter.flatten() {
+        let Ok(kind_obj) = item.getattr("kind") else {
+            continue;
+        };
+        let Ok(kind_name) =
+            kind_obj.getattr("name").and_then(|n| n.extract::<String>())
+        else {
+            continue;
+        };
+        if kind_name == "VAR_POSITIONAL" {
+            return true;
+        }
+        if matches!(
+            kind_name.as_str(),
+            "POSITIONAL_ONLY" | "POSITIONAL_OR_KEYWORD"
+        ) {
+            pos_count += 1;
+            if pos_count >= 2 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn parse_py_rate_factors(
+    res: &Bound<'_, PyAny>,
+    net_info: &NetGeneralInfo,
+) -> PyResult<Vec<f64>> {
+    let n = net_info.num_reactions;
+    if let Ok(d) = res.cast::<PyDict>() {
+        let mut factors = vec![1.0_f64; n];
+        for (k_obj, v_obj) in d.iter() {
+            let name: String = k_obj.extract().map_err(|_| {
+                PyValueError::new_err("reaction key must be a str")
+            })?;
+            let trimmed = name.trim();
+            let Some(idx1) = net_info.reaction_index_by_name(trimmed) else {
+                return Err(PyValueError::new_err(format!(
+                    "unknown reaction '{trimmed}' for network '{}'",
+                    net_info.net_filename
+                )));
+            };
+            if v_obj.is_instance_of::<PyBool>() {
+                return Err(PyValueError::new_err(format!(
+                    "rate factor for '{trimmed}' must be float, got bool"
+                )));
+            }
+            let fac: f64 = v_obj.extract().map_err(|_| {
+                PyValueError::new_err(format!(
+                    "rate factor for '{trimmed}' must be finite float"
+                ))
+            })?;
+            if !fac.is_finite() {
+                return Err(PyValueError::new_err(format!(
+                    "rate factor for '{trimmed}' is non-finite ({fac})"
+                )));
+            }
+            factors[idx1 - 1] = fac;
+        }
+        return Ok(factors);
+    }
+    if res.is_none()
+        || res.is_instance_of::<PyString>()
+        || res.is_instance_of::<PyBytes>()
+        || res.is_instance_of::<PyBool>()
+    {
+        return Err(PyValueError::new_err(format!(
+            "expected length-{n} sequence or {{reaction: factor}} dict, got {}",
+            res.get_type().name()?
+        )));
+    }
+    let factors = if let Ok(arr) = res.extract::<PyReadonlyArray1<'_, f64>>() {
+        arr.as_slice()?.to_vec()
+    } else if let Ok(iter) = res.try_iter() {
+        let mut out = Vec::new();
+        for item in iter {
+            let item = item?;
+            if item.is_instance_of::<PyBool>() {
+                return Err(PyValueError::new_err(
+                    "rate factor entries must be float, got bool",
+                ));
+            }
+            let fac: f64 = item.extract()?;
+            out.push(fac);
+        }
+        out
+    } else {
+        return Err(PyValueError::new_err(format!(
+            "expected length-{n} sequence or {{reaction: factor}} dict, got {}",
+            res.get_type().name()?
+        )));
+    };
+    if factors.len() != n {
+        return Err(PyValueError::new_err(format!(
+            "expected {n} rate factors for network '{}', got {}",
+            net_info.net_filename,
+            factors.len()
+        )));
+    }
+    for (idx, &fac) in factors.iter().enumerate() {
+        if !fac.is_finite() {
+            return Err(PyValueError::new_err(format!(
+                "rate factor at index {idx} is non-finite ({fac})"
+            )));
+        }
+    }
+    Ok(factors)
+}
+
+pub(crate) fn call_py_set_rate_factors(
+    py_obj: &Bound<'_, PyAny>,
+    model: &mut StarModel,
+    net_info: &NetGeneralInfo,
+    case_dir: &str,
+) -> Result<(), StarError> {
+    let py = py_obj.py();
+    (|| -> PyResult<()> {
+        let snap =
+            build_set_rate_factors_snapshot(py, model, net_info, case_dir)?;
+        let meth = py_obj.getattr("set_rate_factors")?;
+        let res = if accepts_two_positional_args(py, &meth) {
+            let reaction_names: Vec<&str> =
+                net_info.reactions.iter().map(|r| r.name.as_str()).collect();
+            meth.call1((snap, PyList::new(py, &reaction_names)?))?
+        } else {
+            meth.call1((snap,))?
+        };
+        let factors = parse_py_rate_factors(&res, net_info)?;
+        model.aux.rate_factors = Some((model.net_definition, factors));
+        Ok(())
+    })()
+    .map_err(|e| {
+        StarError::InvalidInput(format!(
+            "set_rate_factors: {}",
+            py_err_string(py, &e)
+        ))
+    })
 }

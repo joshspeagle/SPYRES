@@ -357,19 +357,21 @@ pub fn star_run_astero_test_suite_case<'py>(
         crate::binary_astero::astero_case_hooks_py::adapter_from_extras(
             py, extras,
         )?;
-    let rep = py
-        .detach(|| {
-            run_astero_test_suite_case_with_case_hooks(
-                &dir,
-                skip_optional,
-                max_steps_per_stage,
-                verify_restart,
-                StarLogsOptions::default(),
-                load_opts,
-                set_param.as_mut().map(|a| a as &mut dyn AsteroCaseHooks),
-            )
-        })
-        .map_err(to_py_err)?;
+    let rep = py.detach(|| {
+        run_astero_test_suite_case_with_case_hooks(
+            &dir,
+            skip_optional,
+            max_steps_per_stage,
+            verify_restart,
+            StarLogsOptions::default(),
+            load_opts,
+            set_param.as_mut().map(|a| a as &mut dyn AsteroCaseHooks),
+        )
+    });
+    if let Some(ref adapter) = set_param {
+        adapter.take_pending_py_err()?;
+    }
+    let rep = rep.map_err(to_py_err)?;
     case_report_to_pydict(py, &rep)
 }
 

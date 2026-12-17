@@ -618,7 +618,8 @@ fn eval_alt_surface_corr_cubic_fixture(dir: &TempDirGuard) -> [Vec<f64>; 4] {
 fn work_extras_startup_default_template_succeeds() {
     let mut model = hydrated_solar_zams();
     let mut extras = WorkRunStarExtras::default();
-    extras.extras_startup(&mut model, false).expect("startup");
+    StarExtras::extras_startup(&mut extras, &mut model, false)
+        .expect("startup");
 }
 
 #[test]
@@ -645,7 +646,7 @@ fn work_extras_finish_step_default_template_returns_keep_going() {
 fn work_extras_history_columns_default_template_returns_empty() {
     let model = hydrated_solar_zams();
     let extras = WorkRunStarExtras::default();
-    assert_eq!(extras.extra_history_columns(&model).len(), 0);
+    assert_eq!(StarExtras::extra_history_columns(&extras, &model).len(), 0);
 }
 
 #[test]

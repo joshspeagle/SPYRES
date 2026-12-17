@@ -170,6 +170,26 @@ impl StarExtras for PyStarExtrasAdapter {
         })
     }
 
+    fn set_rate_factors(
+        &mut self,
+        model: &mut StarModel,
+        net_info: &spyres_star::NetGeneralInfo,
+    ) -> Result<(), StarError> {
+        self.state.take_pending_star_err()?;
+        if !self.has_set_rate_factors {
+            return spyres_star::micro::net::set_rate_factors(model, net_info);
+        }
+        let case_dir = self.state.staged_dir_string();
+        Python::attach(|py| {
+            crate::star::extras_micro_hooks_py::call_py_set_rate_factors(
+                self.py_obj.bind(py),
+                model,
+                net_info,
+                &case_dir,
+            )
+        })
+    }
+
     fn extras_start_step(&mut self, model: &mut StarModel) -> ExtrasDirective {
         self.call_directive_hook(
             self.has_start_step,

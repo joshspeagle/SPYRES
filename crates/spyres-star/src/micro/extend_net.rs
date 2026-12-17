@@ -11,7 +11,6 @@ use spyres_const::LN10;
 
 use crate::controls::StarError;
 use crate::io::report::center_value;
-use crate::micro::micro::change_model_network_with_adjust;
 use crate::state::model::StarModel;
 
 /// `current_abundance_at_point(id, iso, k, ierr)`
@@ -41,10 +40,17 @@ fn change_net(
     model: &mut StarModel,
     net_name: &str,
     case_dir: &Path,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
 ) -> Result<(), StarError> {
     let adjust = model.job.adjust_abundances_for_new_isos;
     if let Err(e) =
-        change_model_network_with_adjust(model, net_name, Some(case_dir), adjust)
+        crate::micro::micro::change_model_network_with_adjust_and_extras(
+            model,
+            net_name,
+            Some(case_dir),
+            adjust,
+            extras,
+        )
     {
         // `:1860-1864`.
         println!(" failed in star_change_to_new_net {}", net_name.trim_end());
@@ -120,6 +126,23 @@ pub fn extend_net(
     model: &mut StarModel,
     case_dir: &Path,
 ) -> Result<bool, StarError> {
+    extend_net_with_extras(
+        model,
+        case_dir,
+        &mut crate::inlist::runner::DefaultStarExtras,
+    )
+}
+
+/// [`extend_net`] forwarding `extras` into
+/// [`crate::micro::micro::change_model_network_with_adjust_and_extras`].
+///
+/// # Errors
+/// Propagates [`crate::micro::micro::change_model_network_with_adjust_and_extras`] errors.
+pub fn extend_net_with_extras(
+    model: &mut StarModel,
+    case_dir: &Path,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
+) -> Result<bool, StarError> {
     // `tiny = 1d-10, small = 1d-2` (`run_star_support.f90:1809`).
     const TINY: f64 = 1.0e-10;
     const SMALL: f64 = 1.0e-2;
@@ -140,7 +163,7 @@ pub fn extend_net(
     if net_name == model.job.co_net.trim_end() {
         if log_max_temperature > 9.0 || log_center_density > 9.0 {
             let adv = model.job.adv_net.clone();
-            change_net(model, &adv, case_dir)?;
+            change_net(model, &adv, case_dir, extras)?;
             reread_profile_columns(model, case_dir)?;
             return Ok(true);
         }
@@ -158,7 +181,7 @@ pub fn extend_net(
         }
         if log_max_temperature > 8.3 || log_center_density > 8.5 {
             let co = model.job.co_net.clone();
-            change_net(model, &co, case_dir)?;
+            change_net(model, &co, case_dir, extras)?;
             reread_profile_columns(model, case_dir)?;
             return Ok(true);
         }

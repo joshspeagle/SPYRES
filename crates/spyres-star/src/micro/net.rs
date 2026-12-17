@@ -128,6 +128,31 @@ pub fn set_rate_factors(
     }
 }
 
+/// Invokes `extras.set_rate_factors` at both upstream `set_net` call sites:
+/// first inside `net_tables` (`star/private/net.f90:729-733`) and again after
+/// `set_chem_names` (`star/private/net.f90:670-674`).
+///
+/// # Errors
+/// Propagates [`StarError`] from either `extras.set_rate_factors` call.
+pub(crate) fn apply_set_rate_factors_for_set_net(
+    model: &mut StarModel,
+    net_info: &NetGeneralInfo,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
+) -> Result<(), StarError> {
+    if let Err(e) = extras.set_rate_factors(model, net_info) {
+        if model.controls.output.report_ierr {
+            println!(" failed in set_rate_factors");
+        }
+        println!(" set_net failed in net_tables");
+        return Err(e);
+    }
+    if let Err(e) = extras.set_rate_factors(model, net_info) {
+        println!(" set_net failed in s% set_rate_factors");
+        return Err(e);
+    }
+    Ok(())
+}
+
 /// The `s% rate_factors` that [`set_rate_factors`] stored for the star's
 /// current net definition. A star made without a `set_net` (direct library
 /// use) has none stored; its factors are built from the same `&star_job`
