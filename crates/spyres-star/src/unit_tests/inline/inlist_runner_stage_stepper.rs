@@ -887,3 +887,221 @@ fn test_direct_save_profile_syncs_photo_filenames_when_hist_and_prof_not_due() {
     assert_eq!(photo_ctx.filenames[2], "LOGS/profile1.data");
     assert_eq!(photo_ctx.filenames[3], "");
 }
+
+#[derive(Default)]
+struct CaptureSaveNumbersExtras {
+    saw_save_model_number: Option<isize>,
+    saw_save_photo_number: Option<isize>,
+    saw_save_pulse_number: Option<i64>,
+    saw_namelist_model_number: Option<String>,
+    saw_namelist_photo_number: Option<String>,
+    saw_namelist_pulse_number: Option<String>,
+}
+
+impl StarExtras for CaptureSaveNumbersExtras {
+    fn extras_after_evolve(
+        &mut self,
+        m: &mut StarModel,
+    ) -> Result<(), StarError> {
+        self.saw_save_model_number = Some(m.job.save_model_number);
+        self.saw_save_photo_number = Some(m.job.save_photo_number);
+        self.saw_save_pulse_number =
+            Some(m.job.save_pulse_data_for_model_number);
+        self.saw_namelist_model_number =
+            Some(crate::state::star_lib_ext::star_get_star_job_namelist(
+                m,
+                "save_model_number",
+            )?);
+        self.saw_namelist_photo_number =
+            Some(crate::state::star_lib_ext::star_get_star_job_namelist(
+                m,
+                "save_photo_number",
+            )?);
+        self.saw_namelist_pulse_number =
+            Some(crate::state::star_lib_ext::star_get_star_job_namelist(
+                m,
+                "save_pulse_data_for_model_number",
+            )?);
+        Ok(())
+    }
+}
+
+#[test]
+fn test_1920_termination_mutates_save_numbers_before_extras_after_evolve() {
+    let tmp = TempCaseGuard::new("1920_mutate_all");
+    let inlist_path = tmp.root.join("inlist");
+    fs::write(
+        &inlist_path,
+        "&star_job\n\
+           save_model_when_terminate = .true.\n\
+           save_model_filename = 'term.mod'\n\
+           save_photo_when_terminate = .true.\n\
+           save_photo_filename = 'term.photo'\n\
+           save_pulse_data_when_terminate = .true.\n\
+           save_pulse_data_filename = 'term.gyre'\n\
+           required_termination_code_string(1) = 'max_model_number'\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0d0\n\
+           max_model_number = 2\n\
+           photo_interval = -1\n\
+           pulse_data_format = 'GYRE'\n\
+         /\n",
+    )
+    .expect("write inlist");
+    let bundle = InlistBundle::from_file(&inlist_path).expect("parse inlist");
+    let mut extras = CaptureSaveNumbersExtras::default();
+    let mut model =
+        init_or_update_model_from_bundle(&bundle, None, &mut extras)
+            .expect("init model");
+    let rep = run_inlist_stage(&mut model, &bundle, &mut extras, None)
+        .expect("run stage");
+    assert_eq!(rep.termination_code, "max_model_number");
+    assert_eq!(model.model_number, 2);
+    assert_eq!(extras.saw_save_model_number, Some(2));
+    assert_eq!(extras.saw_save_photo_number, Some(2));
+    assert_eq!(extras.saw_save_pulse_number, Some(2));
+    assert_eq!(extras.saw_namelist_model_number.as_deref(), Some("2"));
+    assert_eq!(extras.saw_namelist_photo_number.as_deref(), Some("2"));
+    assert_eq!(extras.saw_namelist_pulse_number.as_deref(), Some("2"));
+    assert_eq!(model.job.save_model_number, 2);
+    assert_eq!(model.job.save_photo_number, 2);
+    assert_eq!(model.job.save_pulse_data_for_model_number, 2);
+    assert!(tmp.root.join("term.mod").is_file());
+    assert!(tmp.root.join("term.photo").is_file());
+    assert!(tmp.root.join("term.gyre").is_file());
+}
+
+#[test]
+fn test_1920_termination_save_numbers_gate_on_code_flags_and_normal_reason() {
+    // 1. Non-matching `required_termination_code_string` leaves `save_model_number`
+    //    and `save_photo_number` unmutated, while `save_pulse_data_when_terminate`
+    //    is not gated on termination code string (`run_star_support.f90:789-794`).
+    let tmp_mis = TempCaseGuard::new("1920_mismatch");
+    let inlist_mis = tmp_mis.root.join("inlist");
+    fs::write(
+        &inlist_mis,
+        "&star_job\n\
+           save_model_when_terminate = .true.\n\
+           save_model_filename = 'withheld.mod'\n\
+           save_photo_when_terminate = .true.\n\
+           save_photo_filename = 'withheld.photo'\n\
+           save_pulse_data_when_terminate = .true.\n\
+           save_pulse_data_filename = 'pulse_mis.gyre'\n\
+           required_termination_code_string(1) = 'max_age'\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0d0\n\
+           max_model_number = 2\n\
+           photo_interval = -1\n\
+           pulse_data_format = 'GYRE'\n\
+         /\n",
+    )
+    .expect("write mismatch inlist");
+    let bundle_mis =
+        InlistBundle::from_file(&inlist_mis).expect("parse mismatch inlist");
+    let mut extras_mis = CaptureSaveNumbersExtras::default();
+    let mut model_mis =
+        init_or_update_model_from_bundle(&bundle_mis, None, &mut extras_mis)
+            .expect("init mismatch model");
+    let rep_mis =
+        run_inlist_stage(&mut model_mis, &bundle_mis, &mut extras_mis, None)
+            .expect("run mismatch stage");
+    assert_eq!(rep_mis.termination_code, "max_model_number");
+    assert_eq!(extras_mis.saw_save_model_number, Some(-111));
+    assert_eq!(extras_mis.saw_save_photo_number, Some(-1));
+    assert_eq!(extras_mis.saw_save_pulse_number, Some(2));
+    assert_eq!(model_mis.job.save_model_number, -111);
+    assert_eq!(model_mis.job.save_photo_number, -1);
+    assert_eq!(model_mis.job.save_pulse_data_for_model_number, 2);
+    assert!(!tmp_mis.root.join("withheld.mod").exists());
+    assert!(!tmp_mis.root.join("withheld.photo").exists());
+    assert!(tmp_mis.root.join("pulse_mis.gyre").is_file());
+
+    // 2. False `save_*_when_terminate` flags keep all `save_*_number` defaults.
+    let tmp_off = TempCaseGuard::new("1920_flags_off");
+    let inlist_off = tmp_off.root.join("inlist");
+    fs::write(
+        &inlist_off,
+        "&star_job\n\
+           save_model_when_terminate = .false.\n\
+           save_photo_when_terminate = .false.\n\
+           save_pulse_data_when_terminate = .false.\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0d0\n\
+           max_model_number = 2\n\
+           photo_interval = -1\n\
+         /\n",
+    )
+    .expect("write off inlist");
+    let bundle_off =
+        InlistBundle::from_file(&inlist_off).expect("parse off inlist");
+    let mut extras_off = CaptureSaveNumbersExtras::default();
+    let mut model_off =
+        init_or_update_model_from_bundle(&bundle_off, None, &mut extras_off)
+            .expect("init off model");
+    let _ =
+        run_inlist_stage(&mut model_off, &bundle_off, &mut extras_off, None)
+            .expect("run off stage");
+    assert_eq!(extras_off.saw_save_model_number, Some(-111));
+    assert_eq!(extras_off.saw_save_photo_number, Some(-1));
+    assert_eq!(extras_off.saw_save_pulse_number, Some(-111));
+    assert_eq!(model_off.job.save_model_number, -111);
+    assert_eq!(model_off.job.save_photo_number, -1);
+    assert_eq!(model_off.job.save_pulse_data_for_model_number, -111);
+
+    // 3. Abnormal termination (`TimestepLimits`) skips `terminate_normal_evolve_loop`
+    //    and leaves all three `save_*_number` fields unmutated.
+    let (tmp_abn, bundle_abn, mut model_abn, _) = setup_stage(
+        "1920_abnormal",
+        "save_photo_when_terminate = .true.\n  save_photo_filename = 'abn.photo'\n  \
+         save_pulse_data_when_terminate = .true.\n  save_pulse_data_filename = 'abn.gyre'\n",
+        "max_model_number = 10\n  varcontrol_target = 1.0d-12\n  min_allowed_varcontrol_target = 1.0d-4\n",
+    );
+    let mut extras_abn = CaptureSaveNumbersExtras::default();
+    let _ =
+        run_inlist_stage(&mut model_abn, &bundle_abn, &mut extras_abn, None)
+            .expect("run abnormal stage");
+    assert_eq!(
+        model_abn.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+    assert_eq!(extras_abn.saw_save_model_number, Some(-111));
+    assert_eq!(extras_abn.saw_save_photo_number, Some(-1));
+    assert_eq!(extras_abn.saw_save_pulse_number, Some(-111));
+    assert!(!tmp_abn.root.join("stage_end.mod").exists());
+    assert!(!tmp_abn.root.join("abn.photo").exists());
+    assert!(!tmp_abn.root.join("abn.gyre").exists());
+
+    // 4. Blank `save_model_filename` and blank `save_photo_filename` still
+    //    mutate `save_model_number` and `save_photo_number` (`run_star_support.f90:789-792`).
+    let (tmp_blank, bundle_blank, mut model_blank, mut extras_blank) =
+        setup_stage(
+            "1920_blank_names",
+            "save_photo_when_terminate = .true.\n  save_photo_filename = ''\n",
+            "max_model_number = 2\n",
+        );
+    model_blank.job.save_model_filename.clear();
+    let stepper_blank = run_stepper_to_stop(
+        &mut model_blank,
+        &bundle_blank,
+        &mut extras_blank,
+        None,
+    );
+    let _ = stepper_blank
+        .finish(&mut model_blank, &mut extras_blank)
+        .expect("finish blank names");
+    assert_eq!(model_blank.job.save_model_number, 2);
+    assert_eq!(model_blank.job.save_photo_number, 2);
+    assert!(tmp_blank.root.join("photos").join("x002").is_file());
+}

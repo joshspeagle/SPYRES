@@ -958,26 +958,40 @@ impl<'a> StageStepper<'a> {
         // model (`star/job/run_star_support.f90:789-794`), then `do_saves`
         // (`:823, 1260-1298`) writes them in that order with their lines.
         let mn = model.model_number;
-        let is_mn = |n: i64| usize::try_from(n).is_ok_and(|n| n == mn);
+        let mn_isize = isize::try_from(mn).map_err(|_| {
+            StarError::InvalidInput(format!(
+                "model_number {mn} overflows isize"
+            ))
+        })?;
+        let mn_i64 = i64::try_from(mn).map_err(|_| {
+            StarError::InvalidInput(format!("model_number {mn} overflows i64"))
+        })?;
+        let is_mn_isize = |n: isize| usize::try_from(n).is_ok_and(|n| n == mn);
+        let is_mn_i64 = |n: i64| usize::try_from(n).is_ok_and(|n| n == mn);
         // A step-capped smoke stage takes the same `do_saves` path as a normal
         // termination so later stages can reload the handoff model.
         let is_capped_smoke =
             self.max_steps_cap.is_some() && termination_code == "max_steps_cap";
-        let fname = model.job.save_model_filename.trim_end().to_owned();
-        if (((term_str_ok || is_capped_smoke)
-            && model.job.save_model_when_terminate)
-            || is_mn(model.job.save_model_number as i64))
-            && !fname.is_empty()
+        if model.job.save_photo_when_terminate && term_str_ok {
+            model.job.save_photo_number = mn_isize;
+        }
+        if (term_str_ok || is_capped_smoke)
+            && model.job.save_model_when_terminate
         {
+            model.job.save_model_number = mn_isize;
+        }
+        if model.job.save_pulse_data_when_terminate {
+            model.job.save_pulse_data_for_model_number = mn_i64;
+        }
+
+        let fname = model.job.save_model_filename.trim_end().to_owned();
+        if is_mn_isize(model.job.save_model_number) && !fname.is_empty() {
             // The default name `'undefined'` is written like any other
             // (`star/job/run_star_support.f90:1270-1273`).
             write_mod_to_path(model, &bundle.case_dir.join(&fname))?;
             println!(" model saved to {fname}");
         }
-        let save_photo_at_end = (model.job.save_photo_when_terminate
-            && term_str_ok)
-            || is_mn(model.job.save_photo_number as i64);
-        if save_photo_at_end {
+        if is_mn_isize(model.job.save_photo_number) {
             let fname = model.job.save_photo_filename.trim();
             if !fname.is_empty()
                 || self.last_default_photo_model != Some(model.model_number)
@@ -995,9 +1009,7 @@ impl<'a> StageStepper<'a> {
                 println!(" photo saved to {fname}");
             }
         }
-        if model.job.save_pulse_data_when_terminate
-            || is_mn(model.job.save_pulse_data_for_model_number)
-        {
+        if is_mn_i64(model.job.save_pulse_data_for_model_number) {
             let fname =
                 model.job.save_pulse_data_filename.trim_end().to_owned();
             let _ =
@@ -1006,7 +1018,7 @@ impl<'a> StageStepper<'a> {
         }
         // `do_saves`' `profile_model_number` save (`star/job/
         // run_star_support.f90:1292-1296`), as in [`Self::do_saves`].
-        if is_mn(model.job.profile_model_number) {
+        if is_mn_i64(model.job.profile_model_number) {
             println!("save profile for model number{mn:>7}");
             if let Some(lw) = logs_writer {
                 let hdr = extras.extra_profile_header_items(model)?;
