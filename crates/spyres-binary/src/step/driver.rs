@@ -1047,7 +1047,7 @@ impl BinarySystem {
                             solver.set_implicit_functions(
                                 self.implicit_function_lo_hi,
                             );
-                            let act = solver.evaluate_trial_with_context(
+                            let act_res = solver.evaluate_trial_with_context(
                                 &self.controls.mdot_scheme,
                                 objective,
                                 rlo_num_tries,
@@ -1063,7 +1063,12 @@ impl BinarySystem {
                                         .rl_relative_gap_by_star(),
                                     point_mass_i: self.point_mass_i,
                                 },
-                            )?;
+                            );
+                            if solver.take_reset_solver_type_to_both() {
+                                self.controls.solver_type =
+                                    String::from("both");
+                            }
+                            let act = act_res?;
                             self.change_factor = solver.change_factor;
                             self.implicit_function_lo_hi =
                                 solver.implicit_functions();
