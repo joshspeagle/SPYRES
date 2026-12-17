@@ -12,6 +12,7 @@ use spyres_star::inlist::runner::{ExtrasDirective, StarExtras};
 use spyres_star::io::report::{
     cached_photosphere_info, eval_astero_report_scalars,
 };
+use spyres_star::solver::progress::{fmt1, fmt2, fmt_ints};
 use spyres_star::state::core_boundaries::compute_power_categories;
 use spyres_star::state::model::StarModel;
 
@@ -138,6 +139,44 @@ impl SampleAverages {
     }
 }
 
+/// Formats `x` with gfortran's `F20.10` edit descriptor under `-fno-sign-zero`
+/// (`extras_support.f90:97, 104, 136`).
+fn format_f20_10(x: f64) -> String {
+    if x.is_nan() {
+        return format!("{:>20}", "NaN");
+    }
+    if x.is_infinite() {
+        let s = if x > 0.0 { "Infinity" } else { "-Infinity" };
+        return format!("{s:>20}");
+    }
+    let mut s = format!("{:.10}", x.abs());
+    let rounds_to_zero = s.chars().all(|c| c == '0' || c == '.');
+    if x.is_sign_negative() && !rounds_to_zero {
+        s.insert(0, '-');
+    }
+    if s.len() > 20 {
+        "*".repeat(20)
+    } else {
+        format!("{s:>20}")
+    }
+}
+
+/// Prints `write(*,'(a40,i6,f20.10)') '(age_target - star_age)/age_sigma', ...`
+/// (`astero/private/extras_support.f90:97-98, 104-105, 136-137`).
+fn print_age_sigma_ratio(model: &StarModel, age_target: f64, age_sigma: f64) {
+    let mn = if model.model_number > 999_999 {
+        String::from("******")
+    } else {
+        format!("{:>6}", model.model_number)
+    };
+    let ratio = (age_target - model.star_age) / age_sigma;
+    println!(
+        "{:>40}{mn}{}",
+        "(age_target - star_age)/age_sigma",
+        format_f20_10(ratio),
+    );
+}
+
 impl AsteroTrackExtras<'_, '_> {
     fn constraint_slot_is_read(&self, idx: usize) -> bool {
         let c = self.ctrl.indexed_constraints[idx];
@@ -176,6 +215,8 @@ impl AsteroTrackExtras<'_, '_> {
         if self.ctrl.num_smaller_steps_before_age_target == 0
             || self.ctrl.dt_for_smaller_steps_before_age_target <= 0.0
         {
+            println!(" ERROR: must set num_smaller_steps_before_age_target");
+            println!(" and dt_for_smaller_steps_before_age_target");
             self.eval_error = Some(StarError::InvalidInput(String::from(
                 "must set positive num_smaller_steps_before_age_target and \
                  dt_for_smaller_steps_before_age_target when checking age \
@@ -185,22 +226,20 @@ impl AsteroTrackExtras<'_, '_> {
         }
         if self.ctrl.age_target > model.star_age {
             let remaining_years = self.ctrl.age_target - model.star_age;
-            if self.astero_using_revised_max_yr_dt
-                && self.astero_revised_max_yr_dt > 0.0
-            {
+            if self.astero_using_revised_max_yr_dt {
                 model.controls.max_years_for_timestep =
                     self.astero_revised_max_yr_dt;
             }
-            let cur_max = if model.controls.max_years_for_timestep > 0.0 {
-                model.controls.max_years_for_timestep
-            } else if self.ctrl.max_yrs_dt_when_cold > 0.0 {
-                self.ctrl.max_yrs_dt_when_cold
-            } else {
-                1.0e99
-            };
+            let n = (remaining_years / model.controls.max_years_for_timestep
+                + 1.0e-6)
+                .floor();
             let j = self.ctrl.num_smaller_steps_before_age_target as f64;
-            let n_rem = (remaining_years / cur_max + 1.0e-6).floor();
-            if remaining_years <= cur_max {
+            if remaining_years <= model.controls.max_years_for_timestep {
+                print_age_sigma_ratio(
+                    model,
+                    self.ctrl.age_target,
+                    self.ctrl.age_sigma,
+                );
                 model.controls.max_years_for_timestep = remaining_years;
                 self.astero_using_revised_max_yr_dt = true;
                 self.astero_revised_max_yr_dt =
@@ -212,25 +251,72 @@ impl AsteroTrackExtras<'_, '_> {
                     model.controls.max_years_for_timestep;
                 self.astero_max_dt_next =
                     model.controls.max_years_for_timestep * SECYER;
-            } else if n_rem <= j {
-                let prev_max_years = cur_max;
+            } else if n <= j {
+                print_age_sigma_ratio(
+                    model,
+                    self.ctrl.age_target,
+                    self.ctrl.age_sigma,
+                );
+                let prev_max_years = model.controls.max_years_for_timestep;
                 let dt_sm = self.ctrl.dt_for_smaller_steps_before_age_target;
-                let i = ((remaining_years / dt_sm + 1.0e-6).floor() as isize)
-                    .max(0) as f64;
+                let i = (remaining_years / dt_sm + 1.0e-6).floor();
                 model.controls.max_years_for_timestep =
                     if (i + 1.0e-9) * dt_sm < remaining_years {
                         remaining_years / (i + 1.0)
-                    } else if i > 0.0 {
-                        remaining_years / i
                     } else {
-                        remaining_years
+                        remaining_years / i
                     };
                 let min_max = prev_max_years
                     * model.controls.ts_stop.reduction_factor_for_max_timestep;
                 if model.controls.max_years_for_timestep < min_max {
                     model.controls.max_years_for_timestep = min_max;
                 }
-                self.astero_using_revised_max_yr_dt = true;
+                let model_num =
+                    i64::try_from(model.model_number).unwrap_or(i64::MAX);
+                if !self.astero_using_revised_max_yr_dt {
+                    self.astero_using_revised_max_yr_dt = true;
+                    println!(
+                        "{}",
+                        fmt2(
+                            "begin reducing max timestep prior to age target",
+                            model_num,
+                            &[remaining_years],
+                        )
+                    );
+                } else if self.astero_revised_max_yr_dt
+                    > model.controls.max_years_for_timestep
+                {
+                    println!(
+                        "{}",
+                        fmt2(
+                            "reducing max timestep prior to age target",
+                            model_num,
+                            &[remaining_years],
+                        )
+                    );
+                } else if model.controls.max_years_for_timestep <= dt_sm {
+                    let i_rem = (remaining_years
+                        / model.controls.max_years_for_timestep
+                        + 1.0e-6)
+                        .floor() as i64;
+                    println!(
+                        "{}",
+                        fmt_ints(
+                            "remaining steps and years until age target",
+                            &[model_num, i_rem],
+                            &[remaining_years],
+                        )
+                    );
+                } else {
+                    println!(
+                        "{}",
+                        fmt2(
+                            "remaining_years until age target",
+                            model_num,
+                            &[remaining_years],
+                        )
+                    );
+                }
                 self.astero_revised_max_yr_dt =
                     model.controls.max_years_for_timestep;
                 // `extras_support.f90:117, 131`: mirror onto `star_info` for
@@ -246,10 +332,26 @@ impl AsteroTrackExtras<'_, '_> {
                 }
             }
         } else if self.ctrl.include_age_in_chi2_spectro {
+            print_age_sigma_ratio(
+                model,
+                self.ctrl.age_target,
+                self.ctrl.age_sigma,
+            );
             let dt_sm = self.ctrl.dt_for_smaller_steps_before_age_target;
             if (model.controls.max_years_for_timestep - dt_sm).abs()
                 > dt_sm * 1.0e-2
             {
+                println!(
+                    "{}",
+                    fmt1("dt_for_smaller_steps_before_age_target", &[dt_sm])
+                );
+                println!(
+                    "{}",
+                    fmt1(
+                        "max_years_for_timestep",
+                        &[model.controls.max_years_for_timestep],
+                    )
+                );
                 self.eval_error = Some(StarError::InvalidInput(format!(
                     "bad max_years_for_timestep ({}) vs \
                      dt_for_smaller_steps_before_age_target ({dt_sm}) \
