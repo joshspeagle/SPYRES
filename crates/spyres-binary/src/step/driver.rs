@@ -359,7 +359,7 @@ impl BinarySystem {
             if outer_retry > 0 {
                 // The restore of `restore_snapshot`: the run tallies,
                 // `why_Tlim` and `have_mlt_vc` survive (#342).
-                use crate::system::snapshot::restore_keeping_run_tallies as restore_buf_keeping_tallies;
+                use crate::system::snapshot::restore_keeping_run_tallies;
 
                 let post_snap =
                     post_mesh_snap.as_ref().unwrap_or(&pre_step_snap);
@@ -421,7 +421,7 @@ impl BinarySystem {
                      pre_buf: Option<&spyres_star::PrimaryStateBuffer>|
                      -> Result<(), StarError> {
                         if let Some(buf) = pre_buf {
-                            restore_buf_keeping_tallies(buf, star)?;
+                            restore_keeping_run_tallies(buf, star)?;
                         }
                         // Each star's `prepare_to_retry` runs `normalize_dqs`
                         // on the restored `prev_mesh_dq`, and
@@ -446,7 +446,7 @@ impl BinarySystem {
                             star.aux.step_hist.was_in_implicit_wind_limit,
                             star.aux.step_hist.phase_of_evolution,
                         );
-                        restore_buf_keeping_tallies(changed_buf, star)?;
+                        restore_keeping_run_tallies(changed_buf, star)?;
                         spyres_star::evolve::evolve::restore_from_old(star)?;
                         (
                             star.model_number,

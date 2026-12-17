@@ -327,8 +327,8 @@ impl BinaryStepSnapshot {
 /// `have_mlt_vc` is kept as well (#342). Upstream sets it after the first
 /// converged `do_step_part2` (`star/private/evolve.f90:697-698`), and no
 /// redo or retry clears it: `set_current_to_old`
-/// (`evolve_support.f90:147-200`) and `prepare_to_retry`
-/// (`evolve.f90:2176-2215`) leave it alone, and MESA resets it only when a
+/// (`evolve_support.f90:147-240`) and `prepare_to_retry`
+/// (`evolve.f90:2176-2277`) leave it alone, and MESA resets it only when a
 /// model is initialised (`init.f90:542`) and around the ZAMS reload of
 /// `remove_shells` (`remove_shells.f90:1244-1245, 1314`). Restoring the
 /// pre-step value would turn TDC back into its MLT fallback for the rest of

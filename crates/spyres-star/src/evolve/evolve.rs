@@ -3192,7 +3192,7 @@ fn restore_attempt_state(
         // branch of `prepare_to_retry` replaces only the `*_old` arrays and
         // `nz_old` with the `prev_mesh_*` copies (`evolve.f90:2192-2209`),
         // `set_current_to_old` does not touch the flag
-        // (`evolve_support.f90:147-200`), and only `do_step_part2` sets it
+        // (`evolve_support.f90:147-240`), and only `do_step_part2` sets it
         // (`evolve.f90:697-698`).
         let have_new_generation = model.aux.mixing.have_new_generation;
         let have_new_cz_bdy_info = model.aux.mixing.have_new_cz_bdy_info;

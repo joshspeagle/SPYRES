@@ -4,7 +4,7 @@
 
 Inputs come from ``run_every_call_dump.py`` (MESA: ``mesa.stepdump`` and
 ``work/run.log``) and from
-``crates/spyres-binary/tests/binary_rlof_every_call_dump`` (SPYRES:
+``crates/spyres-binary/examples/binary_rlof_every_call_dump.rs`` (SPYRES:
 ``dump.txt`` and ``trace.jsonl``). Only star 1 (the donor) is read.
 
 Subcommands::
@@ -19,6 +19,10 @@ Subcommands::
         Per zone, the two values of one column and their ULP distance.
     compare_calls.py classify MESA_run.log SPYRES_trace.jsonl
         Per model-2 call: bound, give-up subtype or fr_hard on each side.
+
+Every subcommand fails closed: different call counts (unless
+``--allow-length-mismatch``), zone sets or row lengths exit with an error
+instead of reading as no difference.
 """
 
 from __future__ import annotations
@@ -62,13 +66,53 @@ def load(path: str) -> list[Call]:
     return calls
 
 
+class ShapeMismatch(SystemExit):
+    """The two dumps do not hold the same calls, zones or columns."""
+
+
+def check_call_counts(
+    mesa: list[Call], spy: list[Call], allow_mismatch: bool = False
+) -> tuple[list[Call], list[Call]]:
+    """Raises unless both dumps hold the same number of donor calls; with
+    ``allow_mismatch``, warns and returns the common prefix instead."""
+    if len(mesa) != len(spy):
+        msg = f"call counts differ: MESA {len(mesa)}, SPYRES {len(spy)}"
+        if not allow_mismatch:
+            raise ShapeMismatch(
+                msg + " (--allow-length-mismatch compares the common prefix)"
+            )
+        n = min(len(mesa), len(spy))
+        print(f"WARNING: {msg}; comparing the first {n}")
+        return mesa[:n], spy[:n]
+    return mesa, spy
+
+
+def check_call_shape(m: Call, s: Call, c: int, rec: str) -> None:
+    """Raises unless call ``c`` holds the same zones and row lengths of
+    ``rec`` in both dumps."""
+    mk, sk = set(m[rec]), set(s[rec])
+    if mk != sk:
+        only_m = sorted(mk - sk)[:5]
+        only_s = sorted(sk - mk)[:5]
+        raise ShapeMismatch(
+            f"call {c} {rec}: zone sets differ (MESA {len(mk)}, SPYRES "
+            f"{len(sk)}; only in MESA {only_m}, only in SPYRES {only_s})"
+        )
+    for k in sorted(mk):
+        if len(m[rec][k]) != len(s[rec][k]):
+            raise ShapeMismatch(
+                f"call {c} {rec} zone {k}: row lengths differ (MESA "
+                f"{len(m[rec][k])}, SPYRES {len(s[rec][k])})"
+            )
+
+
 def cmd_calls(mesa: list[Call], spy: list[Call]) -> None:
-    print(f"calls: MESA {len(mesa)}, SPYRES {len(spy)}")
+    print(f"calls: {len(mesa)}")
     print(
         "call\tdt\tresidual_norm MESA\tSPYRES\trel"
         "\tmax_residual MESA\tSPYRES\trel"
     )
-    for i, (m, s) in enumerate(zip(mesa, spy, strict=False), 1):
+    for i, (m, s) in enumerate(zip(mesa, spy, strict=True), 1):
         dt = (
             "eq"
             if m["call"][0] == s["call"][0]
@@ -89,11 +133,10 @@ def cmd_records(mesa: list[Call], spy: list[Call], calls: list[int]) -> None:
             f"call {c}: CALL " + ("eq" if m["call"] == s["call"] else "differs")
         ]
         for rec in RECORDS:
+            check_call_shape(m, s, c, rec)
             n, first, cols, zones = 0, None, set(), set()
             for k, a in m[rec].items():
-                for j, (x, y) in enumerate(
-                    zip(a, s[rec].get(k, []), strict=False)
-                ):
+                for j, (x, y) in enumerate(zip(a, s[rec][k], strict=True)):
                     if x != y:
                         n += 1
                         cols.add(j)
@@ -109,6 +152,12 @@ def cmd_records(mesa: list[Call], spy: list[Call], calls: list[int]) -> None:
 def cmd_zones(
     mesa: list[Call], spy: list[Call], call: int, rec: str, col: int, limit: int
 ) -> None:
+    check_call_shape(mesa[call - 1], spy[call - 1], call, rec)
+    if not mesa[call - 1][rec]:
+        raise ShapeMismatch(f"call {call} has no {rec} records")
+    width = len(next(iter(mesa[call - 1][rec].values())))
+    if not 0 <= col < width:
+        raise ShapeMismatch(f"{rec} has {width} columns; column {col} is out")
     rows = []
     for k in sorted(mesa[call - 1][rec]):
         a = mesa[call - 1][rec][k][col]
@@ -168,6 +217,10 @@ def spyres_classes(trace: str) -> list[str]:
 
 def cmd_classify(run_log: str, trace: str, first_call: int) -> None:
     mesa, spy = mesa_classes(run_log), spyres_classes(trace)
+    if not mesa or not spy:
+        raise ShapeMismatch(
+            f"no model-2 retries found: MESA {len(mesa)}, SPYRES {len(spy)}"
+        )
     print("call\tMESA\tSPYRES")
     for i in range(max(len(mesa), len(spy))):
         a = mesa[i] if i < len(mesa) else "-"
@@ -178,6 +231,12 @@ def cmd_classify(run_log: str, trace: str, first_call: int) -> None:
             f"{name}: fr_hard {c.count('fr_hard')}, bound {c.count('bound')}, "
             f"give-up {sum(x.startswith('giveup') for x in c)}"
         )
+    if len(mesa) != len(spy):
+        raise ShapeMismatch(
+            f"model-2 call counts differ: MESA {len(mesa)}, SPYRES {len(spy)}"
+        )
+    if "?" in spy:
+        raise ShapeMismatch("a SPYRES model-2 call has no retry class")
 
 
 def main() -> None:
@@ -191,6 +250,12 @@ def main() -> None:
     p.add_argument("mesa")
     p.add_argument("spyres")
     p.add_argument("--calls", default=None, help="comma-separated, 1-based")
+    for name in ("calls", "records"):
+        sub.choices[name].add_argument(
+            "--allow-length-mismatch",
+            action="store_true",
+            help="compare the common prefix when the call counts differ",
+        )
     p = sub.add_parser("zones")
     p.add_argument("mesa")
     p.add_argument("spyres")
@@ -208,17 +273,25 @@ def main() -> None:
     if a.cmd == "classify":
         cmd_classify(a.run_log, a.trace, a.first_call)
         return
-    mesa, spy = load(a.mesa), load(a.spyres)
+    mesa, spy = check_call_counts(
+        load(a.mesa),
+        load(a.spyres),
+        getattr(a, "allow_length_mismatch", False),
+    )
     if a.cmd == "calls":
         cmd_calls(mesa, spy)
     elif a.cmd == "records":
         calls = (
             [int(x) for x in a.calls.split(",")]
             if a.calls
-            else list(range(1, min(len(mesa), len(spy)) + 1))
+            else list(range(1, len(mesa) + 1))
         )
+        if not all(1 <= c <= len(mesa) for c in calls):
+            raise ShapeMismatch(f"--calls must lie in 1..{len(mesa)}")
         cmd_records(mesa, spy, calls)
     else:
+        if not 1 <= a.call <= len(mesa):
+            raise ShapeMismatch(f"CALL must lie in 1..{len(mesa)}")
         cmd_zones(mesa, spy, a.call, a.record, a.column, a.limit)
 
 

@@ -1802,15 +1802,22 @@ fn test_extras_binary_start_step_rust_err_propagates_without_restoring() {
     assert_eq!(sys.donor.mstar.to_bits(), (0.5 * m0).to_bits());
 }
 
-#[test]
-fn test_342_redo_and_retry_restores_keep_have_mlt_vc_set_by_the_attempt() {
-    // `#342`: upstream sets `have_mlt_vc` after the first converged
-    // `do_step_part2` (`star/private/evolve.f90:697-698`), and neither
-    // `set_current_to_old` (`evolve_support.f90:147-200`) nor
-    // `prepare_to_retry` (`evolve.f90:2176-2215`) clears it, so the second
-    // and third tries of the first model start with it set.
+/// `#342`: upstream sets `have_mlt_vc` after the first converged
+/// `do_step_part2` (`star/private/evolve.f90:697-698`), and neither
+/// `set_current_to_old` (`evolve_support.f90:147-240`) nor `prepare_to_retry`
+/// (`evolve.f90:2176-2277`, including its `restore_mesh_on_retry` branch at
+/// `:2192-2209`) clears it. Runs the first model of the point-mass system
+/// with `have_mlt_vc = false`, answers `first` to the first
+/// `extras_binary_check_model` and `KeepGoing` after it, and returns the flag
+/// at the start of each try.
+fn have_mlt_vc_at_each_try(
+    first: BinaryExtrasAction,
+    restore_mesh_on_retry: bool,
+    set_species_changed: bool,
+) -> Vec<bool> {
     struct FlagProbe {
-        checks: usize,
+        first: Option<BinaryExtrasAction>,
+        set_species_changed: bool,
         seen_at_start: Vec<bool>,
     }
     impl BinaryExtras for FlagProbe {
@@ -1824,29 +1831,68 @@ fn test_342_redo_and_retry_restores_keep_have_mlt_vc_set_by_the_attempt() {
 
         fn check_model(
             &mut self,
-            _bin: &mut BinarySystem,
+            bin: &mut BinarySystem,
         ) -> BinaryExtrasAction {
-            self.checks += 1;
-            match self.checks {
-                1 => BinaryExtrasAction::Redo,
-                2 => BinaryExtrasAction::Retry,
-                _ => BinaryExtrasAction::KeepGoing,
+            match self.first.take() {
+                Some(action) => {
+                    if self.set_species_changed {
+                        // Sends the retry through `restore_changed_star`.
+                        bin.donor
+                            .set_prev_mesh_species_or_nvar_hydro_changed(true);
+                    }
+                    action
+                }
+                None => BinaryExtrasAction::KeepGoing,
             }
         }
     }
 
     let mut sys =
         crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    sys.donor.controls.mix_wind.restore_mesh_on_retry = restore_mesh_on_retry;
     sys.donor.aux.have_mlt_vc = false;
     let mut probe = FlagProbe {
-        checks: 0,
+        first: Some(first),
+        set_species_changed,
         seen_at_start: Vec::new(),
     };
     sys.try_step_with_extras(SECYER, &mut probe)
-        .expect("step across a redo and a retry");
+        .expect("the step converges after one redo or retry");
+    probe.seen_at_start
+}
+
+#[test]
+fn test_342_extras_redo_keeps_have_mlt_vc_set_by_the_first_try() {
     assert_eq!(
-        probe.seen_at_start,
-        vec![false, true, true],
-        "have_mlt_vc at the start of the first try, the redo and the retry"
+        have_mlt_vc_at_each_try(BinaryExtrasAction::Redo, false, false),
+        vec![false, true],
+        "have_mlt_vc at the start of the first try and of the redo"
+    );
+}
+
+#[test]
+fn test_342_extras_retry_keeps_have_mlt_vc_set_by_the_first_try() {
+    assert_eq!(
+        have_mlt_vc_at_each_try(BinaryExtrasAction::Retry, false, false),
+        vec![false, true],
+        "have_mlt_vc at the start of the first try and of the retry"
+    );
+}
+
+#[test]
+fn test_342_retry_with_restore_mesh_on_retry_keeps_have_mlt_vc() {
+    assert_eq!(
+        have_mlt_vc_at_each_try(BinaryExtrasAction::Retry, true, false),
+        vec![false, true],
+        "restore_pre_star path: the first try and the retry"
+    );
+}
+
+#[test]
+fn test_342_retry_restoring_a_changed_star_keeps_have_mlt_vc() {
+    assert_eq!(
+        have_mlt_vc_at_each_try(BinaryExtrasAction::Retry, true, true),
+        vec![false, true],
+        "restore_changed_star path: the first try and the retry"
     );
 }

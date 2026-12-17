@@ -16,7 +16,7 @@ in ``--scratch``:
   ``retry because of fr_hard`` lines classify each retry.
 
 The SPYRES side is
-``crates/spyres-binary/tests/binary_rlof_every_call_dump/main.rs``; compare
+``crates/spyres-binary/examples/binary_rlof_every_call_dump.rs``; compare
 the two with ``compare_calls.py``.
 
 Usage::
@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -109,7 +110,7 @@ def main() -> None:
         "SPYRES_STEPDUMP_STEPS": "2",
     }
     with (work / "run.log").open("w", encoding="utf-8") as log:
-        subprocess.run(
+        run = subprocess.run(
             ["bash", "./rn"],
             cwd=work,
             env=run_env,
@@ -118,6 +119,22 @@ def main() -> None:
             check=False,
             timeout=3600,
         )
+    check_outputs(run.returncode, scratch)
+
+
+def check_outputs(returncode: int, scratch: pathlib.Path) -> None:
+    """Raises unless the run exited cleanly and left a non-empty dump and a
+    log that ends the run on ``max_number_retries``."""
+    if returncode != 0:
+        raise SystemExit(f"MESA ./rn exited with code {returncode}")
+    dump = scratch / "mesa.stepdump"
+    log = scratch / "work" / "run.log"
+    for path in (dump, log):
+        if not path.is_file() or path.stat().st_size == 0:
+            raise SystemExit(f"missing or empty MESA output: {path}")
+    text = log.read_text(encoding="utf-8", errors="replace")
+    if not re.search(r"termination code:\s*max_number_retries", text):
+        raise SystemExit(f"{log} does not end the run on max_number_retries")
 
 
 if __name__ == "__main__":

@@ -84,22 +84,29 @@ python benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_instrumented
 records of `benchmarks/fortran_mesa/stepdumps/stepdump_patch.py` (output
 only). In that overlay, `STATE`, `DM`, `AUX` and `EQU` are written at every
 solver call, not only at the first call of a model. It then runs this case
-for models 1 and 2. The SPYRES counterpart is the ignored test
-`binary_rlof_every_call_dump`, which reads the
+for models 1 and 2. The SPYRES counterpart is the example
+`crates/spyres-binary/examples/binary_rlof_every_call_dump.rs`, which sets the
 `SPYRES_STEPDUMP_EVERY_CALL` option of the step dump. Neither dump is
 committed (each is about 100 MB).
 
 ```bash
 python benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_every_call_dump.py \
   --mesa-dir "$MESA_DIR" --mesasdk-root "$MESASDK_ROOT" --scratch <empty directory A>
-SPYRES_RLOF_DUMP_DIR=<empty directory B> cargo test --profile ci -p spyres-binary \
-  --test binary_rlof_every_call_dump -- --ignored
+cargo run --profile ci -p spyres-binary --example binary_rlof_every_call_dump \
+  -- <empty directory B>
 C=benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/compare_calls.py
 python $C calls    A/mesa.stepdump B/dump.txt              # dt, residual_norm, max_residual per call
 python $C records  A/mesa.stepdump B/dump.txt --calls 23,44 # differing records per call
 python $C zones    A/mesa.stepdump B/dump.txt 44 AUX 6     # one column per zone, in ULP
 python $C classify A/work/run.log  B/trace.jsonl           # model-2 retry class per call
 ```
+
+The MESA script exits with an error unless `./rn` returns 0 and leaves a
+non-empty dump and a `run.log` that ends on `max_number_retries`. The
+comparator fails closed: different call counts, zone sets or row lengths are
+errors, not "no difference". `calls` and `records` take
+`--allow-length-mismatch` to compare the common prefix of two runs with
+different call counts.
 
 `AUX` columns are `Peos opacity gradT gradr grada eps_nuc mlt_vc chiRho chiT
 Cp`. This comparison located `#342`. The donor's `have_mlt_vc` was rolled
