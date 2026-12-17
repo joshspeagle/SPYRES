@@ -25,7 +25,7 @@
 
 The `spyres` CLI supports bundle management and verification workflows from a terminal:
 
-- `spyres data`: Download, checksum-verify, inspect, and clean binary physics tables (`FMHELM01`, `FMKAP001`, `FMDTRW01`, `FMCMSR01`, raw `rates_data`), `.safetensors` fixtures, and MESA `26.4.1` test bundles.
+- `spyres data`: Download, checksum-verify, inspect, and clean binary physics tables (`FMHELM01`, `FMKAP001`/`FMKAP002`, `FMDTRW01`, `FMCMSR01`, raw `rates_data`), `.safetensors` fixtures, and MESA `26.4.1` test bundles.
 - `spyres trace`: Stream MESA-formatted `LOGS/history.data` logs while running a single star, binary, or astero test case.
 - `spyres harness`: Execute the 106-case reference suite or regenerate `notes/audit/case_table.md`.
 - `spyres diff mod`: Compare ASCII `.mod` files byte-for-byte or in IEEE-754 double precision.

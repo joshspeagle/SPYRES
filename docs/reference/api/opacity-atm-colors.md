@@ -88,7 +88,7 @@ Low-level Safe Rust PyO3 bindings exposed via `spyres._rust` for opacities, atmo
 
 ### `kap_py`
 
-- **`kap_build_full_tables_bin`** (`(kap_dir: str, aesopus_section_path: str, out_path: str) -> None`): Assembles and checks an `FMKAP001` `kap_tables_full.bin` file from a MESA `kap_data` directory and pre-converted `aesopus_section.bin`.
+- **`kap_build_full_tables_bin`** (`(kap_dir: str, aesopus_section_path: str, out_path: str) -> None`): Assembles and checks an `FMKAP001`/`FMKAP002` `kap_tables_full.bin` file from a MESA `kap_data` directory and pre-converted `aesopus_section.bin`.
 - **`kap_get_aesopus_rust`** (`(zbase: float, x: float, xc: float, xn: float, xo: float, log_rho: float, log_t: float) -> tuple[float, float, float]`): Evaluates `AESOPUS_AGSS09` low-temperature opacity `(kap, dlnkap_dlnRho, dlnkap_dlnT)`.
 - **`kap_get_co_rust`** (`(zbase: float, x: float, dxc: float, dxo: float, log_rho: float, log_t: float, kap_co_option: str = "gn93_co", cubic_x: bool = False, cubic_z: bool = False) -> tuple[float, float, float]`): Evaluates Type 2 C/O-enhanced opacity `(log10_kap, dlnkap_dlnRho, dlnkap_dlnT)`.
 - **`kap_get_compton_opacity_rust`** (`(rho: float, t: float, lnfree_e: float, d_lnfree_e_dln_rho: float, d_lnfree_e_dln_t: float, eta: float, d_eta_dln_rho: float, d_eta_dln_t: float) -> tuple[float, float, float]`): Evaluates Poutanen (2017) Compton opacity `(kap, dlnkap_dlnRho, dlnkap_dlnT)`.

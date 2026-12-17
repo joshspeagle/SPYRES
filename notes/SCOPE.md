@@ -67,32 +67,35 @@ the model upstream ships: `star/make_pre_ccsn_13bvn` part 6, because MESA
 ## Modules
 
 Upstream line counts are Fortran source and include files, excluding test
-programs and test suites, counted on MESA 26.4.1 (#141). "Status today" is from
-the audit ([`audit/coverage-map.md`](audit/coverage-map.md)); it will be
-replaced by the generated dashboard (#174).
+programs and test suites, counted on MESA 26.4.1 (#141). "Status today"
+summarizes verified `benchmarks/module_hex/module_hex_summary.json` checks
+(`21/21` probed modules at `0 ULP`, `307,667/307,667` probed outputs) and
+`106/106` bit-identical end-to-end suites, with live routine and control counts
+maintained by the generated dashboard (#174; historical baseline in
+[`audit/coverage-map.md`](audit/coverage-map.md)).
 
 ### Core, required for v0.1.0
 
 | Upstream module | Lines | Status today | Packages |
 | :-- | --: | :-- | :-- |
-| `star` (evolution engine, excluding plotting) | about 120,500 | about 16% ported, 48% partial, 21% stub, 15% absent | #147 to #159, #161, #163 |
-| `star_data` | 7,300 | replaced by Rust state structs; controls coverage 43% of `&controls`, 25% of `&star_job` | #147, #149 |
-| `binary` (excluding plotting) | about 11,600 | closed-form kernels match; step structure does not | #160 |
-| `astero` | 8,300 | chi-squared and surface corrections match; searches and mode sources do not | #162 |
-| `eos` | 28,700 | kernels compared so far match; 5 of 102 controls read; several components not yet compared | #161 |
-| `kap` | 22,400 | blends and conduction match; 5 of 36 controls read; OP monochromatic opacities absent | #161 |
-| `net` | 13,500 | driver and screening match; `approx21` and general-net paths not yet compared | #161 |
-| `rates` | 17,200 | table interpolation matches; 29 of 183 rate routines present | #161 |
-| `neu` | 2,200 | driver matches; fits not yet compared; golden test covers all 10,000 rows | #161 |
-| `atm` | 6,900 | T(tau) relations match; tables and other paths not yet compared | #161 |
-| `turb` | 2,000 | MLT, semiconvection and thermohaline match; TDC kernel not yet compared; state handling wrong in `star` | #157 |
-| `chem`, `ionization`, `colors` | 11,900 | golden tests cover substantial parts; data tables not compared | #161 |
-| `num` | 20,000 | several integrators and optimizers are simplified stand-ins; golden coverage about 8% | #162, #161 |
-| `mtx` | 5,800 | block solvers algebraically faithful, not in upstream operation order | #165 |
-| `interp_1d`, `interp_2d` | 18,500 | golden tests cover selected rows | #161 |
-| `auto_diff` | 14,300 | golden test covers all records | none open |
-| `math` | 900 | ports the non-default math file; physics crates bypass it | #165 |
-| `const`, `utils` | 3,700 | values and goldens match | none open |
+| `star` (evolution engine, excluding plotting) | about 120,500 | `module_hex` `386/386` outputs at `0 ULP`; all `90` `star` test-suite cases bit-identical; live routine/control counts in generated dashboard (#174) | #147 to #159, #161, #163 |
+| `star_data` | 7,300 | replaced by Rust state structs (`star_data/test` emits `0` float outputs in `module_hex`); live `&controls`/`&star_job` coverage in generated dashboard (#174) | #147, #149 |
+| `binary` (excluding plotting) | about 11,600 | `module_hex` `5/5` outputs at `0 ULP`; all `8` `binary` test-suite cases bit-identical | #160 |
+| `astero` | 8,300 | all `8` `astero` test-suite cases bit-identical (`astero/test` emits `0` float outputs in `module_hex`) | #162 |
+| `eos` | 28,700 | `module_hex` `391/391` outputs at `0 ULP` (all components and blends); live `&eos` control counts in generated dashboard (#174) | #161 |
+| `kap` | 22,400 | `module_hex` `21/21` `gs98`/CO/`AESOPUS` outputs at `0 ULP`; opt-in `op_mono` supported (#286); live `&kap` control counts in generated dashboard (#174) | #161 |
+| `net` | 13,500 | `module_hex` `140/140` `net` TSV rows (`net_get` and one-zone burns, incl. `approx21` and general nets) at `0 ULP` | #161 |
+| `rates` | 17,200 | `module_hex` `3,639/3,639` outputs (raw, screening, weak, Coulomb, Suzuki/ecapture) at `0 ULP` | #161 |
+| `neu` | 2,200 | `module_hex` `300,000/300,000` outputs across all `10,000` records at `0 ULP` | #161 |
+| `atm` | 6,900 | `module_hex` `39/39` computed outputs across `7` tables, `5` `T(tau)` varying, `2` `T(tau)` uniform, and irradiated atmospheres at `0 ULP` | #161 |
+| `turb` | 2,000 | `module_hex` `71/71` MLT and TDC outputs at `0 ULP`; wired in `star` | #157 |
+| `chem`, `ionization`, `colors` | 11,900 | `module_hex` `1,102/1,102` `chem`, `31/31` `ionization`, and `175/175` `colors` outputs at `0 ULP` | #161 |
+| `num` | 20,000 | `module_hex` `570/570` test-suite outputs at `0 ULP` | #162, #161 |
+| `mtx` | 5,800 | `module_hex` `22/22` outputs at `0 ULP` in upstream operation order | #165 |
+| `interp_1d`, `interp_2d` | 18,500 | `module_hex` `234/234` `interp_1d` and `104/104` `interp_2d` outputs at `0 ULP` | #161 |
+| `auto_diff` | 14,300 | `module_hex` `387/387` RHS outputs at `0 ULP` | none open |
+| `math` | 900 | `module_hex` `99/99` `CRMATH` outputs at `0 ULP` (`403,258/403,258` `CRMATH` vectors at `0 ULP`, `70,804` `libm` `<= 1 ULP`); physics crates route through `spyres-math` | #165 |
+| `const`, `utils` | 3,700 | `module_hex` `23/23` `const` outputs at `0 ULP` (`utils/test` emits `0` float outputs in `module_hex`) | none open |
 
 ### Bundled third-party codes
 

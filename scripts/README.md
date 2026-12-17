@@ -55,9 +55,11 @@ release asset in `src/spyres/data/bundles.toml` (with its SHA-256 manifest in
 
 ### `scripts/audit/` (Generated Audit Reports & Tables)
 
-- `case_timings.py`, `case_budgets.py`, `diff_mesa_defaults.py`,
+- `capture_text_table_uninit_evidence.py`, `case_timings.py`, `case_budgets.py`,
+  `compare_twin_studies_rates_cache.py`, `diff_mesa_defaults.py`,
   `mesa_terminations.py`, `pgstar_inventory.py`, `render_extras_status.py`,
-  `render_extras_routines.py`, `generate_fast_vs_strict_report.py`,
+  `render_extras_routines.py`, `render_unported_branches.py`,
+  `report_unsupported_controls.py`, `generate_fast_vs_strict_report.py`,
   `gyre_adipls_measurement.py`, `run_evolution_profile_26_4_1.py`,
   `render_evolution_profile_report.py`, `_mesa_profile_helpers.py`:
   Deterministic audit and `--check` verification scripts backing `notes/audit/`
@@ -65,20 +67,27 @@ release asset in `src/spyres/data/bundles.toml` (with its SHA-256 manifest in
 
 ### `scripts/dashboard/` & `scripts/docs/` (Scorecards, Brand, Figures, & MkDocs)
 
-- `scripts/dashboard/`: `build_port_manifest.py`, `build_routine_inventory.py`,
-  `build_routine_table.py`, `build_python_inventory.py`, `merge_lcov.py`,
-  `collect_github_snapshot.py`, `github_issue_sync.py`, `render_readme.py`.
-- `scripts/docs/`: `mkdocs_hooks.py`, `brand.py`, `check_api_coverage.py`,
-  `raw_benchmarks.py`, `render_benchmark_pages.py`, `render_coverage_map_page.py`,
-  `render_known_gaps_page.py`, `render_pgstar_coverage.py`,
-  `render_case_status_history.py`, and `figures/` (`build_docs_figures.py`,
-  `mesa_papers_common.py`, `wave{2,3a,3b,4,5}.py`, `mesa_papers_*.py`).
+- `scripts/dashboard/`: `_seed_mappings.py`, `apply_routine_map_proposal.py`,
+  `build_port_manifest.py`, `build_routine_inventory.py`,
+  `build_routine_table.py`, `build_python_inventory.py`,
+  `case_coverage_plan.py`, `merge_lcov.py`, `run_coverage.sh`. Live GitHub
+  issue/PR syncing and manifest validation run through
+  `spyres dashboard sync-github` and `spyres dashboard check`
+  (`src/spyres/testing/dashboard/`), while site status pages render at MkDocs
+  build time via `scripts/docs/mkdocs_hooks.py`.
+- `scripts/docs/`: `_common.py`, `mkdocs_hooks.py`, `brand.py`,
+  `check_api_coverage.py`, `raw_benchmarks.py`, `render_benchmark_pages.py`,
+  `render_coverage_map_page.py`, `render_known_gaps_page.py`,
+  `render_module_scorecard.py`, `render_pgstar_coverage.py`,
+  `render_case_status_history.py`, and `scripts/docs/figures/`
+  (`_brand_style.py`, `build_docs_figures.py`, `wave{2,3a,3b,4,5}.py`).
 
 ### `scripts/ci/`, `scripts/autodiff/`, & `scripts/windows/`
 
-- `scripts/ci/`: `select_jobs.py`, `cargo_test_shard.py`, `pytest_shard.py`,
-  `merge_baseline_candidate.py`, `mesa_overlay_inputs.py`, `overlay_runs.py`,
-  and duration JSONs (`cargo_durations.json`, `pytest_durations.json`).
+- `scripts/ci/`: `select_jobs.py`, `cargo_test_shard.py`, `case_run_inputs.py`,
+  `pytest_shard.py`, `merge_baseline_candidate.py`, `mesa_overlay_inputs.py`,
+  `mesa_overlay_runner.sh`, `overlay_runs.py`, and duration JSONs
+  (`cargo_test_durations.json`, `pytest_durations.json`).
 - `scripts/autodiff/`: `translate_mesa_dual.py` and `minmax_operand_order.py`.
 - `scripts/windows/`: `#684` window planner (`plan_windows.py`), window inlist
   constructor (`make_window_inlist.py`), `README.md`, and the verified Rule 5

@@ -11,12 +11,14 @@ Rendered into the documentation site at build time (`#1279`) and not committed.
 
 from __future__ import annotations
 
+import collections
 import pathlib
 import re
 import sys
 from typing import Any
 
 from spyres.testing.dashboard import _collect, _render
+from spyres.testing.harness import gap_markers
 from spyres.testing.inventory import port_manifest
 
 try:
@@ -30,6 +32,239 @@ GENERATED_COMMENT = _common.generated_comment(
 )
 DEFAULT_OUTPUT = pathlib.Path("docs") / "benchmarks" / "coverage-map.md"
 _PRE_AUDIT_DEFAULT_KEYS = ("PORTED", "PARTIAL", "STUB", "ABSENT")
+_TEST_GAP_ISSUE_NOTES: dict[str, str] = {
+    "#295": "frozen JAX consistency tests while `#166` twins stay frozen",
+    "#286": (
+        "opt-in `op_mono` monochromatic opacity and radiative-levitation tests"
+    ),
+    "#1410": (
+        "upstream `interp_2d` interior-knot unset-hint deferred bug, `#169`"
+    ),
+    "#1606": "`GYRE` `DGESVD` NaN sign-bit oracle records",
+}
+
+
+def _summarize_controls_alignment(
+    controls: list[dict[str, Any]],
+) -> tuple[int, int, int]:
+    """Return `(matched, agree, mismatch)` totals across parsed namelists."""
+    matched = sum(int(c["matched_in_spyres"]) for c in controls)
+    agree = sum(int(c["defaults_agree"]) for c in controls)
+    mismatch = sum(int(c["value_mismatch"]) for c in controls)
+    return matched, agree, mismatch
+
+
+def _format_marker_kinds(counts: collections.Counter[str]) -> str:
+    """Format non-zero `[[test_gaps]]` marker counts by marker kind."""
+    labels = (
+        ("python_xfail", "Python `xfail`"),
+        ("python_skip", "Python `skip`"),
+        ("rust_ignore", "Rust `#[ignore]`"),
+    )
+    parts = [
+        f"`{counts[kind]}` {label}"
+        for kind, label in labels
+        if counts.get(kind, 0) > 0
+    ]
+    if not parts:
+        return "`0` markers"
+    if len(parts) == 1:
+        noun = "marker" if sum(counts.values()) == 1 else "markers"
+        return f"{parts[0]} {noun}"
+    if len(parts) == 2:
+        return f"{parts[0]} and {parts[1]} markers"
+    return f"{', '.join(parts[:-1])}, and {parts[-1]} markers"
+
+
+def _build_structural_status_bullets(
+    *,
+    modules: list[dict[str, Any]],
+    in_scope: dict[str, Any],
+    hh: dict[str, Any],
+    hh_tot: dict[str, int],
+    controls: list[dict[str, Any]],
+    test_gaps: list[gap_markers.DeclaredTestGap],
+    bundled_loc: int,
+    plot_counts: dict[str, int],
+) -> list[str]:
+    """Build live-data status and known-gaps bullets from manifest inputs."""
+    bullets: list[str] = []
+    if (
+        hh_tot["total"] > 0
+        and hh_tot["passing"] == hh_tot["total"]
+        and hh_tot["declared_gaps"] == 0
+        and hh_tot["tolerance_pass"] == 0
+        and hh_tot["unmeasured_pre_strict"] == 0
+        and hh_tot["undeclared_failures"] == 0
+        and hh_tot["no_reference_yet"] == 0
+    ):
+        bullets.append(
+            "- **End-to-End Trajectory & Artifact Harness (`#143`, `#144`)**: "
+            f"`{hh_tot['passing']} / {hh_tot['total']}` `test_suite` cases "
+            "pass strict full-history bit-identity and declared-artifact "
+            "checks against MESA `26.4.1`, with "
+            f"`{hh_tot['declared_gaps']}` declared case-level gaps, "
+            f"`{hh_tot['tolerance_pass']}` tolerance passes, "
+            f"`{hh_tot['unmeasured_pre_strict']}` unmeasured pre-strict rows, "
+            f"`{hh_tot['no_reference_yet']}` missing references, and "
+            f"`{hh_tot['undeclared_failures']}` undeclared failures in "
+            "`benchmarks/history_harness/known_gaps.toml`."
+        )
+    else:
+        gap_by_issue = dict(hh.get("gaps_by_issue", {}))
+        gap_issues_str = (
+            ", ".join(
+                f"{_common.issue_link(str(iss))} (`{int(cnt)}`)"
+                for iss, cnt in gap_by_issue.items()
+            )
+            if gap_by_issue
+            else "none"
+        )
+        bullets.append(
+            "- **End-to-End Trajectory & Artifact Harness (`#143`, `#144`)**: "
+            f"`{hh_tot['passing']} / {hh_tot['total']}` `test_suite` cases "
+            f"pass strict mode (`{hh_tot['declared_gaps']}` declared case "
+            f"gaps across {gap_issues_str}; `{hh_tot['tolerance_pass']}` "
+            f"tolerance pass, `{hh_tot['unmeasured_pre_strict']}` unmeasured "
+            f"pre-strict, `{hh_tot['no_reference_yet']}` `no_reference_yet`, "
+            f"`{hh_tot['undeclared_failures']}` undeclared failures)."
+        )
+
+    test_gap_issues: collections.Counter[str] = collections.Counter(
+        tg.issue for tg in test_gaps
+    )
+    test_gap_kinds: collections.Counter[str] = collections.Counter(
+        tg.kind for tg in test_gaps
+    )
+    if test_gaps:
+        kind_txt = _format_marker_kinds(test_gap_kinds)
+        issue_parts: list[str] = []
+        for iss, cnt in sorted(
+            test_gap_issues.items(),
+            key=lambda kv: (-kv[1], _common.issue_sort_key(kv[0])),
+        ):
+            note = _TEST_GAP_ISSUE_NOTES.get(iss)
+            if note is None:
+                roles = sorted({tg.role for tg in test_gaps if tg.issue == iss})
+                note = f"`{', '.join(roles)}` markers"
+            issue_parts.append(f"{_common.issue_link(iss)} (`{cnt}`: {note})")
+        bullets.append(
+            "- **Declared Test-Suite Markers (`[[test_gaps]]`, "
+            f"`{len(test_gaps)}` Markers, `#144`)**: {kind_txt} remain "
+            "declared in [Declared Known Gaps](known-gaps.md) across "
+            f"{'; '.join(issue_parts)}."
+        )
+    else:
+        bullets.append(
+            "- **Declared Test-Suite Markers (`[[test_gaps]]`, `0` Markers, "
+            "`#144`)**: `0` Python `xfail`/`skip` or Rust `#[ignore]` "
+            "markers declared in `benchmarks/history_harness/known_gaps.toml`."
+        )
+
+    op_mono_cnt = test_gap_issues.get("#286", 0)
+    if op_mono_cnt > 0:
+        bullets.append(
+            "- **Opt-In Monochromatic Opacity Bundles (`#286`)**: The "
+            f"`{op_mono_cnt}` `#[ignore]` `op_mono` opacity and "
+            "radiative-levitation checks run on demand via "
+            "`cargo test -- --ignored` when the opt-in `op_mono_op4stars` "
+            "(`MESA_OP_MONO_DATA_PATH`) and `op_mono_master_grid` "
+            "(`MESA_OP_MONO_MASTER_GRID`) bundles from "
+            "`src/spyres/data/bundles.toml` are fetched (`on_demand = true`; "
+            "omitted by default `spyres data fetch`)."
+        )
+
+    by_mod = {str(r["module"]): r for r in modules}
+    incomplete_mods = [
+        r
+        for r in modules
+        if r["module"] not in port_manifest.DEFERRED_SCOPE_MODULES
+        and (int(r["lines_partial"]) > 0 or int(r["lines_unmapped"]) > 0)
+    ]
+    full_mod_count = sum(
+        1
+        for r in modules
+        if r["module"] not in port_manifest.DEFERRED_SCOPE_MODULES
+        and int(r["lines_partial"]) == 0
+        and int(r["lines_unmapped"]) == 0
+    )
+    if incomplete_mods:
+        notes_list = [
+            f"`{r['module']}` (`{int(r['routines_partial']):,}` partial, "
+            f"`{int(r['lines_partial']):,}` lines; "
+            f"`{int(r['routines_unmapped']):,}` unmapped)"
+            for r in incomplete_mods
+        ]
+        if len(notes_list) == 1:
+            mod_notes = notes_list[0]
+        elif len(notes_list) == 2:
+            mod_notes = f"{notes_list[0]} and {notes_list[1]}"
+        else:
+            mod_notes = f"{', '.join(notes_list[:-1])}, and {notes_list[-1]}"
+        incomplete_txt = (
+            f"across {mod_notes}; all `{full_mod_count}` other non-`stella` "
+            "modules have `0` partial or unmapped routines"
+        )
+    else:
+        incomplete_txt = (
+            f"across all `{full_mod_count}` non-`stella` modules "
+            "(`0` partial or unmapped routines)"
+        )
+
+    ctrl_matched, ctrl_agree, ctrl_mismatch = _summarize_controls_alignment(
+        controls
+    )
+    ctrl_txt = (
+        f"all `{ctrl_agree:,}` matched namelist scalar defaults agree "
+        "(`0` mismatches, `#149` closed) and unsupported keys fail loudly "
+        "(`#147` closed)"
+        if ctrl_mismatch == 0
+        else f"`{ctrl_agree:,}` / `{ctrl_matched:,}` matched namelist scalar "
+        f"defaults agree (`{ctrl_mismatch:,}` mismatches, `#149`; loud "
+        "rejection in `#147`)"
+    )
+    bullets.append(
+        "- **In-Scope Routine & Namelist Status (`#147`, `#149`, `#174`)**: "
+        f"In-scope `v0.1.0` modules cover `{in_scope['lines_full']:,} / "
+        f"{in_scope['lines_applicable']:,}` applicable routine lines "
+        f"(`{in_scope['pct_full']:.1f}%`), with "
+        f"`{in_scope['routines_unmapped']:,}` unmapped routines and "
+        f"`{in_scope['routines_partial']:,}` partial routines "
+        f"(`{in_scope['lines_partial']:,}` lines) {incomplete_txt}. "
+        f"In namelists, {ctrl_txt}."
+    )
+
+    gyre_row = by_mod.get("gyre", {})
+    adipls_row = by_mod.get("adipls", {})
+    stella_row = by_mod.get("stella", {})
+    bullets.append(
+        "- **Bundled Codes, Deferred `STELLA` (`#172`) & Plotting "
+        f"(`#170`-`#173`)**: Upstream `GYRE`, `ADIPLS`, and `STELLA` account "
+        f"for `{bundled_loc:,}` combined upstream LOC. `GYRE` (`spyres-gyre`, "
+        f"`#170`) covers `{int(gyre_row.get('lines_full', 0)):,} / "
+        f"{int(gyre_row.get('lines_applicable', 0)):,}` applicable routine "
+        f"lines (`{float(gyre_row.get('pct_full', 0.0)):.1f}%`), and `ADIPLS` "
+        f"(`spyres-adipls`, `#171`) covers "
+        f"`{int(adipls_row.get('lines_full', 0)):,} / "
+        f"{int(adipls_row.get('lines_applicable', 0)):,}` "
+        f"(`{float(adipls_row.get('pct_full', 0.0)):.1f}%`, "
+        f"`{int(adipls_row.get('routines_partial', 0)):,}` partial "
+        f"routine). `STELLA` (`{int(stella_row.get('upstream_lines', 0)):,}` "
+        f"LOC, `{int(stella_row.get('routines_deferred_scope', 0)):,}` "
+        f"routines, `{int(stella_row.get('lines_applicable', 0)):,}` "
+        "applicable lines) stays deferred post-`v0.1.0` (`deferred_scope`, "
+        "`#172`). `spyres.plotting` (`#173`) replaces upstream "
+        "PGPLOT/`PGSTAR`/`PGBINARY` (`N/A` in `port_status_na/`) with "
+        f"`{plot_counts['spyres_plot_builders']}` Matplotlib builders against "
+        f"`{plot_counts['upstream_panel_modules']}` upstream panel modules."
+    )
+    bullets.append(
+        "- **Derived JAX Engine Twins (`#166`, `#295`)**: Python/JAX kernels "
+        "under `src/spyres/{star,binary,astero}` remain frozen until "
+        "post-`v0.1.0` autodiff work (`v0.5.0`); canonical Safe Rust `strict` "
+        "mode is the sole engine validated against MESA `26.4.1`."
+    )
+    return bullets
 
 
 def _count_math_vectors(repo_root: pathlib.Path) -> int:
@@ -144,6 +379,21 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
     )
     job_pct_unimp = (
         100.0 * job_ctrl["unimplemented"] / job_ctrl["upstream_scalars"]
+    )
+    ctrl_matched, ctrl_agree, ctrl_mismatch = _summarize_controls_alignment(
+        controls
+    )
+    defaults_note = (
+        f"all `{ctrl_agree:,}` matched scalar defaults agree with `0` "
+        "value mismatches (`#149` closed), and unsupported namelist keys "
+        "fail loudly (`#147` closed)"
+        if ctrl_mismatch == 0
+        else f"`{ctrl_agree:,}` / `{ctrl_matched:,}` matched scalar defaults "
+        f"agree (`{ctrl_mismatch:,}` value mismatches under `#149`; loud "
+        "rejection tracked in `#147`)"
+    )
+    test_gaps, _ = gap_markers.load_declared_test_gaps(
+        repo_root / "benchmarks" / "history_harness" / "known_gaps.toml"
     )
 
     pre = _parse_pre_audit_coverage(repo_root)
@@ -303,11 +553,10 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
             "Compared against MESA `26.4.1` `.defaults` schemas, "
             f"**{s_unimp}** `&controls` keys (`{star_pct_unimp:.1f}%`) "
             f"and **{j_unimp}** `&star_job` keys (`{job_pct_unimp:.1f}%`) "
-            "are currently unimplemented (details in "
+            "have no Rust field (details in "
             "[`notes/audit/defaults_diff_26_4_1.md`]"
             f"({_common.GH_BLOB}/notes/audit/defaults_diff_26_4_1.md); "
-            "loud rejection of unsupported keys is tracked in `#147` and "
-            "default alignment in `#149`):",
+            f"{defaults_note}):",
             "",
             "| Namelist | Upstream Scalars | Matched in SPYRES | "
             "Defaults Agree | Value Mismatch | Disabled (`none`/limit) | "
@@ -332,43 +581,16 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
             f"(`{hh_tot['passing']} / {hh_tot['total']}` Strict Passes, "
             f"`{hh_tot['declared_gaps']}` Declared Gaps)",
             "",
-            "- **Model Construction & Relaxation (`#154`, `#150`)**: "
-            "Multi-step `relax.f90` and `create_initial_model.f90` operations "
-            "(`#154`) and upstream binary `.photo` compatibility (`#150`) "
-            "remain unported; current `.photo` byte round-trips validate "
-            "internal continuation consistency only.",
-            "- **Silent Inlist Drops & Default Mismatches (`#147`, `#149`)**: "
-            "Existing parsers silently ignore unimplemented namelist keys or "
-            "map unknown option strings (`mlt_option`, `atm_option`, "
-            "`screening_mode`) onto defaults instead of failing loudly.",
-            "- **In-Library Per-Case Extras Removed (`#148`)**: In-library "
-            "`Tier1..Tier5` test-case extras and fabricated ZAMS/gravity/"
-            "opacity overrides have been deleted from library crates; upstream "
-            "`run_star_extras.f90` and `run_binary_extras.f90` callbacks now "
-            "live strictly in `tests/case_extras/`.",
-            "- **Solver Control, Remeshing, Mixing & Transport "
-            "(`#152`-`#162`)**: Upstream Newton retry scheduling, "
-            "`mesh_adjust.f90` zoning, convective premixing, predictive "
-            "mixing, Burgers diffusion, monochromatic radiative levitation "
-            "(`op_radacc`), shellular rotation variables, and coupled binary "
-            "stepping remain partial or without reference evidence.",
-            "- **Bundled Codes & Plotting (`#170`-`#173`)**: Upstream `GYRE`, "
-            f"`ADIPLS`, and `STELLA` (`{bundled_loc:,}` combined upstream LOC) "
-            "are the bundled codes: `GYRE` and `ADIPLS` are partly ported to "
-            "Safe Rust (`spyres-gyre`, `spyres-adipls`; per-routine "
-            "status in [Module Scorecard](module-scorecard.md)), while "
-            "`STELLA` follows "
-            "`v0.1.0` (`#172`) as deferred in-scope work (`deferred_scope`, "
-            "neither N/A nor unmapped), and `spyres.plotting` (`#173`) "
-            "replaces upstream PGPLOT/PGSTAR/PGBINARY (`N/A` in "
-            "`port_status_na/`) with "
-            f"`{plot_counts['spyres_plot_builders']}` Matplotlib builders "
-            f"against `{plot_counts['upstream_panel_modules']}` upstream "
-            "`PGSTAR`/`PGBINARY` panel modules.",
-            "- **Derived JAX Engine Twins (`#166`)**: Python/JAX kernels under "
-            "`src/spyres/{star,binary,astero}` are frozen from new engine "
-            "feature additions until canonical Safe Rust `strict` mode "
-            "clears the MESA `26.4.1` trajectory harness.",
+            *_build_structural_status_bullets(
+                modules=modules,
+                in_scope=in_scope,
+                hh=hh,
+                hh_tot=hh_tot,
+                controls=controls,
+                test_gaps=test_gaps,
+                bundled_loc=bundled_loc,
+                plot_counts=plot_counts,
+            ),
             "",
             "## Reading `port_manifest/` in Python",
             "",

@@ -83,7 +83,7 @@ print(
 
 ## Thermonuclear Rates, Weak Reactions & Screening (`spyres.rates`)
 
-`spyres.rates` evaluates 316 built-in JINA REACLIB 7-parameter thermonuclear rates, weak electron-capture and $\beta$-decay tables, and Salpeter (1954), Dewitt, Graboske & Cooper (1973), Alastuey & Jancovici (1978), Itoh (1979) (`extended`), and Chugunov et al. (2007) plasma screening factors.
+`spyres.rates` evaluates 317 MESA catalog reactions (`1..=317`) using JINA REACLIB 7-parameter thermonuclear rates, analytic and tabulated reaction formulas, weak electron-capture and $\beta$-decay tables, and Salpeter (1954), Dewitt, Graboske & Cooper (1973), Alastuey & Jancovici (1978), Itoh (1979) (`extended`), and Chugunov et al. (2007) plasma screening factors.
 
 ::: spyres.rates.core
 
@@ -165,12 +165,12 @@ Low-level Safe Rust PyO3 bindings exposed via `spyres._rust` for nuclide catalog
 - **`rates_eval_weak_pair`** (`(lhs_name: str, rhs_name: str, t9: float, ye_rho: float, use_suzuki: bool = False) -> list[float]`): Evaluates tabulated weak reaction rate (`weaklib` or `Suzuki2016`), returning a 9-element list.
 - **`rates_eval_weak_table_index`** (`(idx: int, t9: float, l_ye_rho: float) -> tuple[str, str, list[float]]`): Evaluates the `idx`-th (`1..=463`) weak table at `(t9, l_ye_rho)`.
 - **`rates_reaclib_terms`** (`(handle: str) -> tuple[bool, list[tuple[int, int, int, list[float], float, float, list[float]]]]`): Returns `(is_reverse, terms)` for a REACLIB reaction handle, where each term is `(chapter, rflag, inv_exp, coeffs[7], inv_c1, inv_c2, inv_part[24])`.
-- **`rates_reaction_id_by_name`** (`(name: str) -> int`): Looks up the 1-based reaction ID (`1..=316`) for a reaction name.
+- **`rates_reaction_id_by_name`** (`(name: str) -> int`): Looks up the 1-based reaction ID (`1..=317`) for a reaction name.
 - **`rates_reaction_info`** (`(ir: int) -> tuple[str, int, bool, str, int, int, int, float, float, float]`): Returns metadata `(name, op_code, is_reverse, target_handle, ye_exp, rho_exp, category, std_q, std_qneu, weak_lowt_rate)` for 1-based reaction ID `ir`.
-- **`rates_reaction_name_by_id`** (`(ir: int) -> str`): Looks up the reaction name for a 1-based reaction ID (`1..=316`).
+- **`rates_reaction_name_by_id`** (`(ir: int) -> str`): Looks up the reaction name for a 1-based reaction ID (`1..=317`).
 - **`rates_screen_pair`** (`(mode: str, temp: float, den: float, zbar: float, abar: float, z2bar: float, a1: float, z1: float, a2: float, z2: float) -> tuple[float, float, float]`): Evaluates plasma electrostatic screening `(scor, dscor_dt, dscor_dd)` for a reacting pair.
 - **`rates_screen_pair_zones`** (`(mode: str, temps: _ArrF64, dens: _ArrF64, zbars: _ArrF64, abars: _ArrF64, z2bars: _ArrF64, a1: float, z1: float, a2: float, z2: float) -> _ArrF64`): Evaluates plasma screening across `n_zones`, returning an `(n_zones, 3)` array.
-- **`rates_set_raw_rate`** (`(ir: int, temp: float, log_t: float | None = None) -> float`): Evaluates `set_raw_rate` for a single 1-based reaction ID `ir` (`1..=316`).
+- **`rates_set_raw_rate`** (`(ir: int, temp: float, log_t: float | None = None) -> float`): Evaluates `set_raw_rate` for a single 1-based reaction ID `ir` (`1..=317`).
 - **`rates_set_raw_rates`** (`(irs: npt.NDArray[np.uintp], temp: float, log_t: float | None = None) -> _ArrF64`): Evaluates `set_raw_rates` for a 1D array of 1-based reaction IDs `irs`.
 - **`rates_set_raw_rates_zones`** (`(irs: npt.NDArray[np.uintp], temps: _ArrF64, log_ts: _ArrF64 | None = None) -> _ArrF64`): Evaluates `set_raw_rates` across `n_zones` temperatures, returning an `(n_zones, n_rxns)` array.
 - **`rates_weak_info_by_names`** (`(lhs_name: str, rhs_name: str) -> tuple[float, float]`): Looks up `(halflife_sec, qneu_mev)` from `weak_info.list` by isotope names.
