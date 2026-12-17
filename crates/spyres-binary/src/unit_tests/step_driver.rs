@@ -1350,3 +1350,454 @@ fn test_1923_binary_retry_skips_changed_star_path_when_restore_mesh_false() {
     assert_eq!(probe.calls.load(Ordering::SeqCst), 2);
     assert_eq!(sys.counters.num_retries, 1);
 }
+
+#[test]
+fn test_extras_binary_start_step_runs_before_check_and_finish_and_updates_controls(
+) {
+    struct OrderProbe {
+        events: Vec<&'static str>,
+    }
+    impl BinaryExtras for OrderProbe {
+        fn start_step(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            self.events.push("start_step");
+            bin.controls.max_implicit_abs_mdot = 1234.0;
+            Ok(BinaryExtrasAction::KeepGoing)
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("check_model");
+            BinaryExtrasAction::KeepGoing
+        }
+
+        fn finish_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("finish_step");
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let mut probe = OrderProbe { events: Vec::new() };
+    sys.try_step_with_extras(SECYER, &mut probe)
+        .expect("normal start_step");
+    assert_eq!(
+        probe.events,
+        vec!["start_step", "check_model", "finish_step"]
+    );
+    assert_eq!(
+        sys.controls.max_implicit_abs_mdot.to_bits(),
+        1234.0_f64.to_bits()
+    );
+}
+
+#[test]
+fn test_extras_binary_start_step_runs_on_explicit_redo() {
+    use spyres_star::inlist::runner::ExtrasDirective;
+    use spyres_star::state::aux_hooks::{
+        OtherBeforeStructBurnMix, OtherBeforeStructBurnMixHandle,
+    };
+    use spyres_star::state::model::StarModel;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct RedoOnceBefore(Arc<AtomicUsize>);
+    impl OtherBeforeStructBurnMix for RedoOnceBefore {
+        fn call(
+            &self,
+            _model: &mut StarModel,
+            _dt: f64,
+        ) -> Result<ExtrasDirective, StarError> {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok(ExtrasDirective::Redo)
+            } else {
+                Ok(ExtrasDirective::KeepGoing)
+            }
+        }
+    }
+    struct Probe {
+        events: Vec<&'static str>,
+    }
+    impl BinaryExtras for Probe {
+        fn start_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            self.events.push("start_step");
+            Ok(BinaryExtrasAction::KeepGoing)
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("check_model");
+            BinaryExtrasAction::KeepGoing
+        }
+
+        fn finish_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("finish_step");
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let calls = Arc::new(AtomicUsize::new(0));
+    sys.donor.controls.use_other_before_struct_burn_mix = true;
+    sys.donor.aux.other_before_struct_burn_mix =
+        Some(OtherBeforeStructBurnMixHandle::new(RedoOnceBefore(calls)));
+    let mut probe = Probe { events: Vec::new() };
+    sys.try_step_with_extras(SECYER, &mut probe)
+        .expect("redo start_step");
+    assert_eq!(
+        probe.events,
+        vec![
+            "start_step",
+            "check_model",
+            "start_step",
+            "check_model",
+            "finish_step",
+        ]
+    );
+}
+
+#[test]
+fn test_extras_binary_start_step_runs_on_outer_retry_with_reduced_dt() {
+    struct RetryProbe {
+        events: Vec<&'static str>,
+        seen_dts: Vec<f64>,
+        did_retry: bool,
+    }
+    impl BinaryExtras for RetryProbe {
+        fn start_step(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            self.events.push("start_step");
+            self.seen_dts.push(bin.donor.dt);
+            Ok(BinaryExtrasAction::KeepGoing)
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("check_model");
+            if self.did_retry {
+                BinaryExtrasAction::KeepGoing
+            } else {
+                self.did_retry = true;
+                BinaryExtrasAction::Retry
+            }
+        }
+
+        fn finish_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("finish_step");
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let mut probe = RetryProbe {
+        events: Vec::new(),
+        seen_dts: Vec::new(),
+        did_retry: false,
+    };
+    sys.try_step_with_extras(SECYER, &mut probe)
+        .expect("retry start_step");
+    assert_eq!(
+        probe.events,
+        vec![
+            "start_step",
+            "check_model",
+            "start_step",
+            "check_model",
+            "finish_step",
+        ]
+    );
+    assert_eq!(probe.seen_dts.len(), 2);
+    assert!(probe.seen_dts[1] < SECYER);
+}
+
+#[test]
+fn test_extras_binary_start_step_runs_on_implicit_rlof_redo() {
+    use spyres_star::inlist::runner::ExtrasDirective;
+    use spyres_star::state::aux_hooks::{
+        OtherBeforeStructBurnMix, OtherBeforeStructBurnMixHandle,
+    };
+    use spyres_star::state::model::StarModel;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct RedoOnceBefore(Arc<AtomicUsize>);
+    impl OtherBeforeStructBurnMix for RedoOnceBefore {
+        fn call(
+            &self,
+            _model: &mut StarModel,
+            _dt: f64,
+        ) -> Result<ExtrasDirective, StarError> {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok(ExtrasDirective::Redo)
+            } else {
+                Ok(ExtrasDirective::KeepGoing)
+            }
+        }
+    }
+    struct Probe {
+        events: Vec<&'static str>,
+    }
+    impl BinaryExtras for Probe {
+        fn start_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            self.events.push("start_step");
+            Ok(BinaryExtrasAction::KeepGoing)
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("check_model");
+            BinaryExtrasAction::KeepGoing
+        }
+
+        fn finish_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("finish_step");
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    let mut donor_imp = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("ZAMS");
+    spyres_star::io::report::set_phot_info(&mut donor_imp);
+    donor_imp.controls.use_other_before_struct_burn_mix = true;
+    let imp_redo_calls = Arc::new(AtomicUsize::new(0));
+    donor_imp.aux.other_before_struct_burn_mix =
+        Some(OtherBeforeStructBurnMixHandle::new(RedoOnceBefore(
+            Arc::clone(&imp_redo_calls),
+        )));
+    let mut sys_imp = BinarySystem::from_controls_point_mass(
+        donor_imp,
+        BinaryInlistControls {
+            m1_msun: 1.0,
+            m2_msun: 0.8,
+            initial_period_in_days: 5.0,
+            mdot_scheme: String::from("roche_lobe"),
+            max_tries_to_achieve: 1,
+            use_other_implicit_function_to_solve: true,
+            terminate_if_initial_overflow: false,
+            ..BinaryInlistControls::default()
+        },
+    )
+    .expect("implicit point-mass binary");
+    let mut probe_imp = Probe { events: Vec::new() };
+    sys_imp
+        .try_step_with_extras(SECYER, &mut probe_imp)
+        .expect("implicit redo start_step");
+    assert_eq!(
+        probe_imp.events,
+        vec![
+            "start_step",
+            "check_model",
+            "start_step",
+            "check_model",
+            "finish_step",
+        ]
+    );
+    assert_eq!(imp_redo_calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn test_extras_binary_start_step_terminate_returns_start_step_exit_with_reason()
+{
+    struct TerminateStartStep {
+        downstream_calls: usize,
+    }
+    impl BinaryExtras for TerminateStartStep {
+        fn start_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            Ok(BinaryExtrasAction::Terminate(String::from("start_stop")))
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.downstream_calls += 1;
+            BinaryExtrasAction::KeepGoing
+        }
+
+        fn finish_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.downstream_calls += 1;
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let mut extras = TerminateStartStep {
+        downstream_calls: 0,
+    };
+    let outcome = sys
+        .try_step_with_extras_outcome(SECYER, &mut extras)
+        .expect("Terminate returns StartStepExit");
+    assert!(matches!(
+        outcome,
+        crate::BinaryStepOutcome::StartStepExit { .. }
+    ));
+    assert_eq!(sys.model_number, 0);
+    assert_eq!(extras.downstream_calls, 0);
+    assert_eq!(sys.last_termination_reason.as_deref(), Some("start_stop"));
+}
+
+#[test]
+fn test_extras_binary_start_step_redo_exits_without_termination_reason() {
+    struct RedoStartStep {
+        downstream_calls: usize,
+    }
+    impl BinaryExtras for RedoStartStep {
+        fn start_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            Ok(BinaryExtrasAction::Redo)
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.downstream_calls += 1;
+            BinaryExtrasAction::KeepGoing
+        }
+
+        fn finish_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.downstream_calls += 1;
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let mut extras = RedoStartStep {
+        downstream_calls: 0,
+    };
+    let outcome = sys
+        .try_step_with_extras_outcome(SECYER, &mut extras)
+        .expect("Redo returns StartStepExit");
+    assert!(matches!(
+        outcome,
+        crate::BinaryStepOutcome::StartStepExit { .. }
+    ));
+    assert_eq!(sys.model_number, 0);
+    assert_eq!(extras.downstream_calls, 0);
+    assert_eq!(sys.last_termination_reason, None);
+}
+
+#[test]
+fn test_extras_binary_start_step_retry_exits_without_termination_reason() {
+    struct RetryStartStep;
+    impl BinaryExtras for RetryStartStep {
+        fn start_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            Ok(BinaryExtrasAction::Retry)
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let mut extras = RetryStartStep;
+    let outcome = sys
+        .try_step_with_extras_outcome(SECYER, &mut extras)
+        .expect("Retry returns StartStepExit");
+    assert!(matches!(
+        outcome,
+        crate::BinaryStepOutcome::StartStepExit { .. }
+    ));
+    assert_eq!(sys.last_termination_reason, None);
+}
+
+#[test]
+fn test_extras_binary_start_step_action_error_propagates_without_restoring() {
+    struct ActionErrorStartStep;
+    impl BinaryExtras for ActionErrorStartStep {
+        fn start_step(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            bin.donor.mstar *= 0.5;
+            Ok(BinaryExtrasAction::Error(String::from("bad_action")))
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let m0 = sys.donor.mstar;
+    let mut extras = ActionErrorStartStep;
+    let err = sys
+        .try_step_with_extras(SECYER, &mut extras)
+        .expect_err("Action::Error propagates");
+    assert!(err.to_string().contains("bad_action"));
+    assert_eq!(sys.donor.mstar.to_bits(), (0.5 * m0).to_bits());
+}
+
+#[test]
+fn test_extras_binary_start_step_rust_err_propagates_without_restoring() {
+    struct ErrStartStep;
+    impl BinaryExtras for ErrStartStep {
+        fn start_step(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            bin.donor.mstar *= 0.5;
+            Err(StarError::InvalidInput(String::from("boom_err")))
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let m0 = sys.donor.mstar;
+    let mut extras = ErrStartStep;
+    let err = sys
+        .try_step_with_extras(SECYER, &mut extras)
+        .expect_err("Err propagates");
+    assert!(err.to_string().contains("boom_err"));
+    assert_eq!(sys.donor.mstar.to_bits(), (0.5 * m0).to_bits());
+}

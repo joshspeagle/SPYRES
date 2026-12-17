@@ -222,6 +222,26 @@ impl StarExtras for PyStarExtrasAdapter {
         Ok(())
     }
 
+    fn set_rate_factors(
+        &mut self,
+        model: &mut StarModel,
+        net_info: &spyres_star::NetGeneralInfo,
+    ) -> Result<(), StarError> {
+        self.state.take_pending_star_err()?;
+        if !self.has_set_rate_factors {
+            return spyres_star::micro::net::set_rate_factors(model, net_info);
+        }
+        let case_dir = self.state.staged_dir_string();
+        Python::attach(|py| {
+            crate::star::extras_micro_hooks_py::call_py_set_rate_factors(
+                self.py_obj.bind(py),
+                model,
+                net_info,
+                &case_dir,
+            )
+        })
+    }
+
     fn extras_start_step(&mut self, model: &mut StarModel) -> ExtrasDirective {
         self.call_directive_hook(
             self.has_start_step,
@@ -493,10 +513,10 @@ impl StarExtras for PyStarExtrasAdapter {
             let ctx = PyRspBuildContext::from_bundle(bundle).with_star(star);
             let py_ctx = Py::new(py, ctx)
                 .map_err(|e| StarError::InvalidInput(format_py_err(py, &e)))?;
-            let called = self
-                .py_obj
-                .bind(py)
-                .call_method1("other_build_initial_model", (py_ctx.clone_ref(py),));
+            let called = self.py_obj.bind(py).call_method1(
+                "other_build_initial_model",
+                (py_ctx.clone_ref(py),),
+            );
             if let Some(star) = py_ctx.borrow(py).take_star() {
                 *model = star;
             }
@@ -674,44 +694,29 @@ impl StarExtras for PyStarExtrasAdapter {
         })
     }
 
-    fn extra_history_columns(&self, model: &StarModel) -> Vec<(String, f64)> {
+    fn extra_history_columns(
+        &self,
+        model: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
         if !self.has_extra_history_columns {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let case_dir = self.state.staged_dir_string();
         Python::attach(|py| {
-            let snap = match build_star_snapshot(py, model, &case_dir, false) {
-                Ok(s) => s,
-                Err(e) => {
-                    self.state.record_py_err(
-                        "extra_history_columns",
-                        format_py_err(py, &e),
-                    );
-                    return Vec::new();
-                }
+            let to_err = |e: &PyErr| {
+                StarError::InvalidInput(format!(
+                    "extra_history_columns: {}",
+                    format_py_err(py, e)
+                ))
             };
-            match self
+            let snap = build_star_snapshot(py, model, &case_dir, false)
+                .map_err(|e| to_err(&e))?;
+            let res = self
                 .py_obj
                 .bind(py)
                 .call_method1("extra_history_columns", (snap,))
-            {
-                Ok(res) => {
-                    res.extract::<Vec<(String, f64)>>().unwrap_or_else(|e| {
-                        self.state.record_py_err(
-                            "extra_history_columns",
-                            format_py_err(py, &e),
-                        );
-                        Vec::new()
-                    })
-                }
-                Err(e) => {
-                    self.state.record_py_err(
-                        "extra_history_columns",
-                        format_py_err(py, &e),
-                    );
-                    Vec::new()
-                }
-            }
+                .map_err(|e| to_err(&e))?;
+            res.extract::<Vec<(String, f64)>>().map_err(|e| to_err(&e))
         })
     }
 

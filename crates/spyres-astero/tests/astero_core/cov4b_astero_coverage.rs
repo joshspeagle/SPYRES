@@ -59,7 +59,7 @@ use spyres_astero::search::best_report::{
 };
 use spyres_astero::search::driver::{zero_best_info, AsteroCaseHooks};
 use spyres_astero::search::extras_support_unwired::{
-    astero_data_for_extra_profile_columns, astero_extras_startup,
+    astero_data_for_extra_profile_columns,
     astero_how_many_extra_profile_columns, set_current_from_best,
 };
 use spyres_astero::search::powell_grid::{
@@ -618,7 +618,8 @@ fn eval_alt_surface_corr_cubic_fixture(dir: &TempDirGuard) -> [Vec<f64>; 4] {
 fn work_extras_startup_default_template_succeeds() {
     let mut model = hydrated_solar_zams();
     let mut extras = WorkRunStarExtras::default();
-    extras.extras_startup(&mut model, false).expect("startup");
+    StarExtras::extras_startup(&mut extras, &mut model, false)
+        .expect("startup");
 }
 
 #[test]
@@ -645,7 +646,12 @@ fn work_extras_finish_step_default_template_returns_keep_going() {
 fn work_extras_history_columns_default_template_returns_empty() {
     let model = hydrated_solar_zams();
     let extras = WorkRunStarExtras::default();
-    assert_eq!(extras.extra_history_columns(&model).len(), 0);
+    assert_eq!(
+        StarExtras::extra_history_columns(&extras, &model)
+            .expect("hist cols")
+            .len(),
+        0
+    );
 }
 
 #[test]
@@ -1971,7 +1977,7 @@ fn zero_best_info_resets_populated_sample_state() {
 fn astero_extras_startup_default_extras_succeeds() {
     let mut work_extras = WorkRunStarExtras::default();
     let mut model = hydrated_solar_zams();
-    astero_extras_startup(&mut work_extras, &mut model, false)
+    StarExtras::extras_startup(&mut work_extras, &mut model, false)
         .expect("astero_extras_startup");
 }
 

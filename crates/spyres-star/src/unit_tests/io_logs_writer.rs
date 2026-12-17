@@ -277,7 +277,8 @@ fn test_1923_pgstar_populates_extra_profile_cols_and_star_lib_io_reads_them() {
 }
 
 #[test]
-fn test_1923_pgstar_updates_history_before_extra_profile_cols_and_stops_on_err() {
+fn test_1923_pgstar_updates_history_before_extra_profile_cols_and_stops_on_err()
+{
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
@@ -298,9 +299,9 @@ fn test_1923_pgstar_updates_history_before_extra_profile_cols_and_stops_on_err()
         fn extra_history_columns(
             &self,
             _m: &crate::StarModel,
-        ) -> Vec<(String, f64)> {
+        ) -> Result<Vec<(String, f64)>, crate::StarError> {
             self.events.lock().expect("lock").push("hist");
-            Vec::new()
+            Ok(Vec::new())
         }
 
         fn extra_profile_columns(
@@ -321,8 +322,11 @@ fn test_1923_pgstar_updates_history_before_extra_profile_cols_and_stops_on_err()
         .join(format!("spyres_1923_pgstar_order_{}", std::process::id()));
     let _cleanup = Cleanup(dir.clone());
     std::fs::create_dir_all(&dir).expect("create temp dir");
-    std::fs::write(dir.join("history_columns.list"), "model_number\nstar_age\n")
-        .expect("write history_columns.list");
+    std::fs::write(
+        dir.join("history_columns.list"),
+        "model_number\nstar_age\n",
+    )
+    .expect("write history_columns.list");
 
     let mut model = crate::load_zams_model(
         crate::StarControls::default(),
@@ -341,14 +345,8 @@ fn test_1923_pgstar_updates_history_before_extra_profile_cols_and_stops_on_err()
     slw.update_pgstar_history_row(&mut model, &extras)
         .expect("pgstar history + extra profile cols");
 
-    assert_eq!(
-        *extras.events.lock().expect("lock"),
-        vec!["hist", "prof"]
-    );
-    assert_eq!(
-        *extras.saw_updated_hist.lock().expect("lock"),
-        Some((7, 2))
-    );
+    assert_eq!(*extras.events.lock().expect("lock"), vec!["hist", "prof"]);
+    assert_eq!(*extras.saw_updated_hist.lock().expect("lock"), Some((7, 2)));
     assert_eq!(model.num_extra_profile_cols(), 1);
 
     // Matching MESA `pgstar_full.f90:1293-1296` (`if (failed('update_pgstar_data')) return`),
@@ -362,7 +360,9 @@ fn test_1923_pgstar_updates_history_before_extra_profile_cols_and_stops_on_err()
     model.dq.clear();
     let _ = slw
         .update_pgstar_history_row(&mut model, &bad_extras)
-        .expect_err("corrupted dq makes StepReportContext::compute_checked fail");
+        .expect_err(
+            "corrupted dq makes StepReportContext::compute_checked fail",
+        );
     assert_eq!(bad_extras.prof_calls.load(Ordering::SeqCst), 0);
 }
 

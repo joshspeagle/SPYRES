@@ -324,7 +324,8 @@ fn astero_extra_history_columns_names_and_just_call_my_extras_gate() {
     extras.current_surf_coef2 = 1.00;
     let model = zams_model();
 
-    let cols = StarExtras::extra_history_columns(&extras, &model);
+    let cols = StarExtras::extra_history_columns(&extras, &model)
+        .expect("extra history columns");
     assert_eq!(
         cols,
         vec![
@@ -337,7 +338,11 @@ fn astero_extra_history_columns_names_and_just_call_my_extras_gate() {
     );
 
     extras.just_call_my_extras = true;
-    assert_eq!(StarExtras::extra_history_columns(&extras, &model), []);
+    assert_eq!(
+        StarExtras::extra_history_columns(&extras, &model)
+            .expect("just_call_my_extras columns"),
+        []
+    );
 }
 
 #[test]
@@ -363,7 +368,8 @@ fn astero_check_model_lifecycle_updates_chi2_and_delta_nu_model() {
         StarExtras::extras_check_model(&mut extras, &mut model),
         ExtrasDirective::KeepGoing
     );
-    let cols_early = StarExtras::extra_history_columns(&extras, &model);
+    let cols_early = StarExtras::extra_history_columns(&extras, &model)
+        .expect("early extra history columns");
     assert_eq!(cols_early[0].1, -1.0);
     assert_eq!(cols_early[1].1, 56.28);
     assert_eq!(cols_early[2].1, -1.0);
@@ -379,7 +385,8 @@ fn astero_check_model_lifecycle_updates_chi2_and_delta_nu_model() {
         StarExtras::extras_check_model(&mut extras, &mut model),
         ExtrasDirective::KeepGoing
     );
-    let cols_nuc = StarExtras::extra_history_columns(&extras, &model);
+    let cols_nuc = StarExtras::extra_history_columns(&extras, &model)
+        .expect("nuc extra history columns");
     assert_eq!(cols_nuc[0].1, -1.0);
     assert_eq!(cols_nuc[2].1.to_bits(), expected_dnu.to_bits());
 }
@@ -733,4 +740,378 @@ fn save_best_info_passes_extra_profile_hooks_and_propagates_errors() {
     assert!(model.controls.output.write_controls_info_with_profile);
 
     fs::remove_dir_all(&root).expect("remove scratch root");
+}
+
+struct TestControlsOrderHooks {
+    events: Vec<String>,
+    flip_just_call: bool,
+    fail_controls: bool,
+    set_initial_y: Option<f64>,
+}
+
+impl AsteroCaseHooks for TestControlsOrderHooks {
+    fn extras_controls(
+        &mut self,
+        bundle: &mut InlistBundle,
+        _ctrl: &AsteroSearchControls,
+    ) -> Result<(), StarError> {
+        self.events.push(String::from("extras_controls"));
+        if self.fail_controls {
+            return Err(StarError::InvalidInput(String::from(
+                "simulated extras_controls error",
+            )));
+        }
+        if let Some(y) = self.set_initial_y {
+            bundle.controls.initial_y = y;
+        }
+        if self.flip_just_call {
+            bundle.job.astero_just_call_my_extras_check_model = true;
+        }
+        Ok(())
+    }
+
+    fn set_param(
+        &mut self,
+        _bundle: &mut InlistBundle,
+        _ctrl: &AsteroSearchControls,
+        name: &str,
+        _val: f64,
+    ) -> Result<(), StarError> {
+        self.events.push(format!("set_param:{name}"));
+        Ok(())
+    }
+
+    fn set_constraint_value(
+        &mut self,
+        _model: &StarModel,
+        _ctrl: &AsteroSearchControls,
+        _name: &str,
+    ) -> Result<f64, StarError> {
+        Ok(0.0)
+    }
+}
+
+fn bundle_with_just_call(flag: bool) -> InlistBundle {
+    let inlist_path = std::env::temp_dir().join(format!(
+        "spyres_astero_ctrl_test_{}_{flag}.inlist",
+        std::process::id()
+    ));
+    let val = if flag { ".true." } else { ".false." };
+    fs::write(
+        &inlist_path,
+        format!(
+            "&star_job\n  astero_just_call_my_extras_check_model = {val}\n/\n"
+        ),
+    )
+    .expect("write temp inlist");
+    let bundle = InlistBundle::from_file(&inlist_path).expect("bundle");
+    let _ = fs::remove_file(&inlist_path);
+    bundle
+}
+
+#[test]
+fn extras_controls_runs_when_just_call_my_extras_true_and_skips_set_param() {
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.param_names[0] = String::from("initial_mass");
+    let params = ctrl.first_params();
+    let mut bundle = bundle_with_just_call(true);
+    let mut hooks = TestControlsOrderHooks {
+        events: Vec::new(),
+        flip_just_call: false,
+        fail_controls: false,
+        set_initial_y: Some(0.281),
+    };
+    crate::search::driver::apply_params_to_bundle(
+        &mut bundle,
+        &ctrl,
+        &params,
+        Some(&mut hooks),
+    )
+    .expect("extras_controls runs before just_call early return");
+    assert_eq!(hooks.events, vec!["extras_controls"]);
+    assert_eq!(bundle.controls.initial_y.to_bits(), 0.281_f64.to_bits());
+}
+
+#[test]
+fn extras_controls_runs_before_set_param_when_just_call_my_extras_false() {
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.param_names[0] = String::from("initial_mass");
+    let params = ctrl.first_params();
+    let mut bundle = bundle_with_just_call(false);
+    let mut hooks = TestControlsOrderHooks {
+        events: Vec::new(),
+        flip_just_call: false,
+        fail_controls: false,
+        set_initial_y: None,
+    };
+    crate::search::driver::apply_params_to_bundle(
+        &mut bundle,
+        &ctrl,
+        &params,
+        Some(&mut hooks),
+    )
+    .expect("extras_controls runs before set_param");
+    assert_eq!(
+        hooks.events,
+        vec!["extras_controls", "set_param:initial_mass"]
+    );
+}
+
+#[test]
+fn extras_controls_toggling_just_call_my_extras_skips_set_param() {
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.param_names[0] = String::from("initial_mass");
+    let params = ctrl.first_params();
+    let mut bundle = bundle_with_just_call(false);
+    let mut hooks = TestControlsOrderHooks {
+        events: Vec::new(),
+        flip_just_call: true,
+        fail_controls: false,
+        set_initial_y: None,
+    };
+    crate::search::driver::apply_params_to_bundle(
+        &mut bundle,
+        &ctrl,
+        &params,
+        Some(&mut hooks),
+    )
+    .expect("flipped just_call skips set_param");
+    assert_eq!(hooks.events, vec!["extras_controls"]);
+}
+
+#[test]
+fn extras_controls_error_aborts_before_set_param() {
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.param_names[0] = String::from("initial_mass");
+    let params = ctrl.first_params();
+    let mut bundle = bundle_with_just_call(false);
+    let mut hooks = TestControlsOrderHooks {
+        events: Vec::new(),
+        flip_just_call: false,
+        fail_controls: true,
+        set_initial_y: None,
+    };
+    let err = crate::search::driver::apply_params_to_bundle(
+        &mut bundle,
+        &ctrl,
+        &params,
+        Some(&mut hooks),
+    )
+    .expect_err("extras_controls error must propagate");
+    assert!(err.to_string().contains("simulated extras_controls error"));
+    assert_eq!(hooks.events, vec!["extras_controls"]);
+}
+
+struct StartupAndHistHooks {
+    seen_restarts: Vec<bool>,
+    fail_startup: bool,
+    fail_history: bool,
+}
+
+impl AsteroCaseHooks for StartupAndHistHooks {
+    fn set_param(
+        &mut self,
+        _bundle: &mut InlistBundle,
+        _ctrl: &AsteroSearchControls,
+        _name: &str,
+        _val: f64,
+    ) -> Result<(), StarError> {
+        Ok(())
+    }
+
+    fn set_constraint_value(
+        &mut self,
+        _model: &StarModel,
+        _ctrl: &AsteroSearchControls,
+        _name: &str,
+    ) -> Result<f64, StarError> {
+        Ok(0.0)
+    }
+
+    fn extras_startup(
+        &mut self,
+        model: &mut StarModel,
+        restart: bool,
+    ) -> Result<(), StarError> {
+        self.seen_restarts.push(restart);
+        if self.fail_startup {
+            return Err(StarError::InvalidInput(String::from(
+                "simulated astero extras_startup failure",
+            )));
+        }
+        model.aux.step_hist.xtra[0] = if restart { 9.0 } else { 3.0 };
+        Ok(())
+    }
+
+    fn extra_history_columns(
+        &self,
+        _model: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
+        if self.fail_history {
+            return Err(StarError::InvalidInput(String::from(
+                "simulated astero extra_history_columns failure",
+            )));
+        }
+        Ok(vec![
+            (String::from("user_h1"), 11.5),
+            (String::from("user_h2"), 22.5),
+        ])
+    }
+}
+
+fn make_hist_extras<'a, 'h>(
+    ctrl: &'a AsteroSearchControls,
+    hooks: Option<&'h mut dyn AsteroCaseHooks>,
+    root: &'a Path,
+    just_call_my_extras: bool,
+) -> AsteroTrackExtras<'a, 'h> {
+    AsteroTrackExtras {
+        ctrl,
+        hooks,
+        after_evolve_termination: None,
+        params: ctrl.first_params(),
+        sample_number: 1,
+        case_dir: root,
+        output_root: root,
+        write_profiles_enabled: false,
+        best_sample: None,
+        astero_termination_reason: None,
+        averages: SampleAverages::NONE,
+        bad_count: 0,
+        astero_using_revised_max_yr_dt: false,
+        astero_revised_max_yr_dt: 0.0,
+        astero_max_dt_next: 1.0e99,
+        constraint_values: [0.0; MAX_CONSTRAINTS],
+        checked_model_number: None,
+        eval_error: None,
+        just_call_my_extras,
+        current_chi2: 4.5,
+        current_delta_nu_model: 134.2,
+        current_surf_coef1: -1.5,
+        current_surf_coef2: 2.5,
+        module_ratios: None,
+    }
+}
+
+#[test]
+fn astero_track_extras_startup_delegates_and_forwards_restart_flag() {
+    let mut model = zams_model();
+    let ctrl = AsteroSearchControls::default();
+    let root = PathBuf::from(".");
+    let mut hooks = StartupAndHistHooks {
+        seen_restarts: Vec::new(),
+        fail_startup: false,
+        fail_history: false,
+    };
+    let mut extras = make_hist_extras(&ctrl, Some(&mut hooks), &root, false);
+    extras.extras_startup(&mut model, true).expect("startup");
+    assert_eq!(model.aux.step_hist.xtra[0].to_bits(), 9.0_f64.to_bits());
+    assert_eq!(hooks.seen_restarts, vec![true]);
+}
+
+#[test]
+fn astero_track_extras_startup_propagates_error() {
+    let mut model = zams_model();
+    let ctrl = AsteroSearchControls::default();
+    let root = PathBuf::from(".");
+    let mut hooks = StartupAndHistHooks {
+        seen_restarts: Vec::new(),
+        fail_startup: true,
+        fail_history: false,
+    };
+    let mut extras = make_hist_extras(&ctrl, Some(&mut hooks), &root, false);
+    let err = extras
+        .extras_startup(&mut model, false)
+        .expect_err("startup error must propagate");
+    assert!(err
+        .to_string()
+        .contains("simulated astero extras_startup failure"));
+}
+
+#[test]
+fn astero_track_extras_places_user_history_columns_before_standard_five() {
+    let model = zams_model();
+    let ctrl = AsteroSearchControls {
+        delta_nu: 135.0,
+        surf_coef1_name: String::from("a_surf"),
+        surf_coef2_name: String::from("b_surf"),
+        ..AsteroSearchControls::default()
+    };
+    let root = PathBuf::from(".");
+    let mut hooks = StartupAndHistHooks {
+        seen_restarts: Vec::new(),
+        fail_startup: false,
+        fail_history: false,
+    };
+    let extras = make_hist_extras(&ctrl, Some(&mut hooks), &root, false);
+    let cols = extras.extra_history_columns(&model).expect("hist cols");
+    assert_eq!(
+        cols,
+        vec![
+            (String::from("user_h1"), 11.5),
+            (String::from("user_h2"), 22.5),
+            (String::from("chi2"), 4.5),
+            (String::from("delta_nu"), 135.0),
+            (String::from("delta_nu_model"), 134.2),
+            (String::from("a_surf"), -1.5),
+            (String::from("b_surf"), 2.5),
+        ]
+    );
+}
+
+#[test]
+fn astero_track_extras_keeps_user_history_columns_when_just_call_my_extras_true(
+) {
+    let model = zams_model();
+    let ctrl = AsteroSearchControls::default();
+    let root = PathBuf::from(".");
+    let mut hooks = StartupAndHistHooks {
+        seen_restarts: Vec::new(),
+        fail_startup: false,
+        fail_history: false,
+    };
+    let extras = make_hist_extras(&ctrl, Some(&mut hooks), &root, true);
+    assert_eq!(
+        extras
+            .extra_history_columns(&model)
+            .expect("just_call hist cols"),
+        vec![
+            (String::from("user_h1"), 11.5),
+            (String::from("user_h2"), 22.5),
+        ]
+    );
+}
+
+#[test]
+fn astero_track_extras_propagates_user_history_column_error() {
+    let model = zams_model();
+    let ctrl = AsteroSearchControls::default();
+    let root = PathBuf::from(".");
+    let mut hooks = StartupAndHistHooks {
+        seen_restarts: Vec::new(),
+        fail_startup: false,
+        fail_history: true,
+    };
+    let extras = make_hist_extras(&ctrl, Some(&mut hooks), &root, false);
+    let err = extras
+        .extra_history_columns(&model)
+        .expect_err("history column error must propagate");
+    assert!(err
+        .to_string()
+        .contains("simulated astero extra_history_columns failure"));
+}
+
+#[test]
+fn astero_track_extras_stock_without_hooks_emits_five_standard_columns() {
+    let model = zams_model();
+    let ctrl = AsteroSearchControls::default();
+    let root = PathBuf::from(".");
+    let stock_extras = make_hist_extras(&ctrl, None, &root, false);
+    assert_eq!(
+        stock_extras
+            .extra_history_columns(&model)
+            .expect("stock hist cols")
+            .len(),
+        5
+    );
 }

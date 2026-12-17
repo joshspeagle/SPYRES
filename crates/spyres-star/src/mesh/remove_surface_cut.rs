@@ -31,7 +31,7 @@ use crate::inlist::runner::StarExtras;
 use crate::io::history::names::HistoryNames;
 use crate::io::report::PhotosphereInfo;
 use crate::mesh::remap::do_prune_mesh_surface;
-use crate::micro::micro::change_model_network_with_adjust;
+use crate::micro::micro::change_model_network_with_adjust_and_extras;
 use crate::state::aux_hooks::{
     ResultReason, TerminalOutputTarget, TlimDiagnostics,
 };
@@ -882,7 +882,9 @@ pub fn do_relax_to_star_cut(
     *model = new;
 
     // `change_net(id, .true., net_name)` (`remove_shells.f90:1309-1311`).
-    change_model_network_with_adjust(model, &net_name, search_dir, true)?;
+    change_model_network_with_adjust_and_extras(
+        model, &net_name, search_dir, true, extras,
+    )?;
     // `change_net` only sets `need_to_setvars` (`adjust_xyz.f90`
     // `do_composition_fixup`); `SPYRES` sets the variables on the new net
     // here, before `do_relax_composition`.

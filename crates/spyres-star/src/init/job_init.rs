@@ -7,12 +7,13 @@ use spyres_const::SECYER;
 
 use super::load_model::{
     do_relax_initial_angular_momentum, do_relax_initial_composition,
-    do_relax_initial_entropy,
-    do_relax_mass_to_remove_h_env, finish_load_model, load_saved_mod,
-    prepare_new_model_for_relax, relax_after_create_pre_ms_model,
-    write_formats_1,
+    do_relax_initial_entropy, do_relax_mass_to_remove_h_env, finish_load_model,
+    load_saved_mod, prepare_new_model_for_relax,
+    relax_after_create_pre_ms_model, write_formats_1,
 };
-use crate::controls::error_layout::{AtmOption, AtmTTauOpacity, AtmTTauRelation};
+use crate::controls::error_layout::{
+    AtmOption, AtmTTauOpacity, AtmTTauRelation,
+};
 use crate::controls::{StarError, StarJobControls, VarLayout};
 use crate::hydro::vars::set_hydro_vars;
 use crate::init::relax::{
@@ -526,7 +527,9 @@ pub(super) fn check_initials(
 /// max(0d0, min(1d0, 0.24d0 + 2*initial_z))` from the inlist's `initial_z`,
 /// before any model is loaded or built (`star/private/init.f90:891-894`); a
 /// loaded `.mod` file does not set `initial_y` (`read_model.f90:283, 366`).
-pub(crate) fn model_builder_initial_y(controls: &mut crate::controls::StarControls) {
+pub(crate) fn model_builder_initial_y(
+    controls: &mut crate::controls::StarControls,
+) {
     if controls.initial_y < 0.0 {
         // `star/make/init.o:0x804,0x80c` operand order.
         controls.initial_y = spyres_math::f_max_mesa(
@@ -634,14 +637,18 @@ fn check_load1_star_dispatch(bundle: &InlistBundle) -> Result<(), StarError> {
             )));
         }
         if job.create_pre_ms_model {
-            conflict_lines("load_saved_model and create_pre_main_sequence_model set true");
+            conflict_lines(
+                "load_saved_model and create_pre_main_sequence_model set true",
+            );
             return Err(StarError::InvalidInput(String::from(
                 "you have both load_saved_model and create_pre_main_sequence_model set true \
                  (star/job/run_star_support.f90:1635-1639)",
             )));
         }
         if job.create_initial_model {
-            conflict_lines("load_saved_model and create_initial_model set true");
+            conflict_lines(
+                "load_saved_model and create_initial_model set true",
+            );
             return Err(StarError::InvalidInput(String::from(
                 "you have both load_saved_model and create_initial_model set true \
                  (star/job/run_star_support.f90:1641-1645)",
@@ -1152,8 +1159,12 @@ fn init_or_update_model_impl_inner(
             &net_name,
             Some(&bundle.case_dir),
         )?;
-        crate::micro::net::set_rate_factors(&mut model, &net_info)?;
-        crate::micro::net::set_rate_factors(&mut model, &net_info)?;
+        crate::micro::net::call_set_rate_factors_in_net_tables(
+            &mut model, &net_info, extras,
+        )?;
+        crate::micro::net::call_set_rate_factors_after_chem_names(
+            &mut model, &net_info, extras,
+        )?;
     }
     if builder_restart {
         crate::init::restart::finish_restart(&mut model, extras)?;
@@ -1325,11 +1336,12 @@ pub(crate) fn do_star_job_controls_after(
     {
         // `star_change_to_new_net(id, s% job% adjust_abundances_for_new_isos,
         // ...)` (`star/job/run_star_support.f90:1912-1916`).
-        crate::micro::micro::change_model_network_with_adjust(
+        crate::micro::micro::change_model_network_with_adjust_and_extras(
             model,
             &job.new_net_name,
             Some(&bundle.case_dir),
             job.adjust_abundances_for_new_isos,
+            extras,
         )?;
     }
     // `star_change_to_new_small_net` is `change_small_net`, which calls
@@ -1342,11 +1354,12 @@ pub(crate) fn do_star_job_controls_after(
             "change small net to {}",
             job.new_small_net_name.trim_end()
         ))])?;
-        crate::micro::micro::change_model_network_with_adjust(
+        crate::micro::micro::change_model_network_with_adjust_and_extras(
             model,
             &job.new_small_net_name,
             Some(&bundle.case_dir),
             job.adjust_abundances_for_new_isos,
+            extras,
         )?;
         write_list(&[
             Str("number of species"),
@@ -1566,7 +1579,10 @@ pub(crate) fn do_star_job_controls_after(
         let w = model.job.new_omega;
         println!(
             "{}",
-            crate::solver::progress::fmt1("new_surface_rotation_v", &[job.new_surface_rotation_v, w])
+            crate::solver::progress::fmt1(
+                "new_surface_rotation_v",
+                &[job.new_surface_rotation_v, w]
+            )
         );
         apply_uniform_rotation(model, w);
     }
@@ -1598,8 +1614,7 @@ pub(crate) fn do_star_job_controls_after(
     ];
     for apply in set_div_crit {
         if model.controls.rotation_flag && apply {
-            let omega_crit =
-                crate::io::report::star_surface_omega_crit(model);
+            let omega_crit = crate::io::report::star_surface_omega_crit(model);
             model.job.new_omega = job.new_omega_div_omega_crit * omega_crit;
             let w = model.job.new_omega;
             println!(
@@ -1655,12 +1670,7 @@ pub(crate) fn do_star_job_controls_after(
     }
     if job.relax_initial_composition && !restart {
         ready_for_relax(model, extras)?;
-        do_relax_initial_composition(
-            model,
-            job,
-            &bundle.case_dir,
-            extras,
-        )?;
+        do_relax_initial_composition(model, job, &bundle.case_dir, extras)?;
     }
     // `star/job/run_star_support.f90:2240-2243`.
     if job.relax_initial_to_xaccrete && !restart {
@@ -1766,28 +1776,52 @@ pub(crate) fn do_star_job_controls_after(
         println!("{}", crate::solver::progress::fmt1("new y", &[y]));
     }
     if job.relax_mass {
-        println!("{}", crate::solver::progress::fmt1("relax_mass", &[job.new_mass]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1("relax_mass", &[job.new_mass])
+        );
         ready_for_relax(model, extras)?;
         do_relax_mass(model, job.new_mass, job.lg_max_abs_mdot, extras)?;
     }
     if job.relax_mass_to_remove_h_env {
-        println!("{}", crate::solver::progress::fmt1("relax_mass_to_remove_H_env_mass", &[]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1(
+                "relax_mass_to_remove_H_env_mass",
+                &[]
+            )
+        );
         ready_for_relax(model, extras)?;
         do_relax_mass_to_remove_h_env(model, job, extras)?;
     }
     do_job_factor_relaxes(model, job, restart, extras, &ready_for_relax)?;
     if job.relax_initial_mass && !restart {
-        println!("{}", crate::solver::progress::fmt1("relax_initial_mass to new_mass", &[job.new_mass]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1(
+                "relax_initial_mass to new_mass",
+                &[job.new_mass]
+            )
+        );
         ready_for_relax(model, extras)?;
         do_relax_mass(model, job.new_mass, job.lg_max_abs_mdot, extras)?;
     }
     if job.relax_initial_mass_to_remove_h_env && !restart {
-        println!("{}", crate::solver::progress::fmt1("relax_initial_mass_to_remove_H_env", &[]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1(
+                "relax_initial_mass_to_remove_H_env",
+                &[]
+            )
+        );
         ready_for_relax(model, extras)?;
         do_relax_mass_to_remove_h_env(model, job, extras)?;
     }
     if job.relax_mass_scale || (job.relax_initial_mass_scale && !restart) {
-        println!("{}", crate::solver::progress::fmt1("relax_mass_scale", &[job.new_mass]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1("relax_mass_scale", &[job.new_mass])
+        );
         ready_for_relax(model, extras)?;
         do_relax_mass_scale(
             model,
@@ -1801,7 +1835,10 @@ pub(crate) fn do_star_job_controls_after(
     // 5. Inner boundary, `tau_factor` and irradiation relaxes, in upstream's
     // order (`star/job/run_star_support.f90:2489-2567`).
     if job.relax_core || (job.relax_initial_core && !restart) {
-        println!("{}", crate::solver::progress::fmt1("relax_core", &[job.new_core_mass]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1("relax_core", &[job.new_core_mass])
+        );
         ready_for_relax(model, extras)?;
         do_relax_core(
             model,
@@ -1820,7 +1857,10 @@ pub(crate) fn do_star_job_controls_after(
         relax_ready.set(false);
     }
     if job.relax_m_center || (job.relax_initial_m_center && !restart) {
-        println!("{}", crate::solver::progress::fmt1("relax_M_center", &[job.new_mass]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1("relax_M_center", &[job.new_mass])
+        );
         ready_for_relax(model, extras)?;
         do_relax_m_center(
             model,
@@ -1987,7 +2027,10 @@ pub(crate) fn do_star_job_controls_after(
             (job.num_steps_to_relax_rotation, job.relax_omega_max_yrs_dt);
         let relaxes = [
             (job.relax_omega, RelaxOmegaKind::NewOmega),
-            (job.relax_initial_omega && !restart, RelaxOmegaKind::NewOmega),
+            (
+                job.relax_initial_omega && !restart,
+                RelaxOmegaKind::NewOmega,
+            ),
             (
                 job.relax_omega_div_omega_crit,
                 RelaxOmegaKind::NewOmegaDivOmegaCrit,
@@ -2029,9 +2072,7 @@ pub(crate) fn do_star_job_controls_after(
                 _ => {}
             }
             ready_for_relax(model, extras)?;
-            do_relax_uniform_omega(
-                model, kind, target, n, dt_yrs, extras,
-            )?;
+            do_relax_uniform_omega(model, kind, target, n, dt_yrs, extras)?;
             let mn = model_number_i64(model);
             match i {
                 1 => println!("{}", fmt1("new_omega", &[model.job.new_omega])),
@@ -2377,7 +2418,10 @@ fn write_start_info(
         || (job.set_initial_cumulative_energy_error && !restart)
         || at_init_step
     {
-        line1("set_cumulative_energy_error", job.new_cumulative_energy_error);
+        line1(
+            "set_cumulative_energy_error",
+            job.new_cumulative_energy_error,
+        );
     }
     if job.show_net_species_info {
         println!(" species");
@@ -2397,7 +2441,8 @@ fn write_start_info(
         println!();
     }
     if job.show_eqns_and_vars_names {
-        let (vars, equs) = crate::state::star_utils_ext::model_var_and_equ_names(model);
+        let (vars, equs) =
+            crate::state::star_utils_ext::model_var_and_equ_names(model);
         // `character(len=name_len)`, 80 wide
         // (`star_data/public/star_data_def.inc:358`).
         for (i, (v, e)) in vars.iter().zip(&equs).enumerate() {
@@ -2414,10 +2459,7 @@ fn write_start_info(
     }
     let k = &model.kap_config;
     write_list(&[Str(&format!("kap_option {}", k.kap_option.prefix()))])?;
-    write_list(&[Str(&format!(
-        "kap_CO_option {}",
-        k.kap_co_option.prefix()
-    ))])?;
+    write_list(&[Str(&format!("kap_CO_option {}", k.kap_co_option.prefix()))])?;
     write_list(&[Str(&format!(
         "kap_lowT_option {}",
         k.kap_low_t_option.prefix()
