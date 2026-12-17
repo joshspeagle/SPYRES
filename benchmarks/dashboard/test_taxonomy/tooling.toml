@@ -574,7 +574,7 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
-path = "tests/test_settings_conflict_corpus.py"
+path = "tests/migrate/test_settings_conflict_corpus.py"
 language = "python"
 module = "tooling"
 kind = "invariant"

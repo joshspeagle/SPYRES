@@ -19,7 +19,7 @@ import pytest
 
 pytestmark = pytest.mark.invariant
 
-REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[1]
+REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[2]
 CORPUS_DIR: pathlib.Path = (
     REPO_ROOT / "tests" / "fixtures" / "settings_conflict_corpus"
 )
