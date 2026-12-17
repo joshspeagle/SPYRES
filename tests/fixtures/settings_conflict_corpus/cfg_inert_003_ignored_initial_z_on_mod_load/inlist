@@ -1,0 +1,15 @@
+&star_job
+  show_log_description_at_start = .false.
+  load_saved_model = .true.
+  load_model_filename = 'saved_start.mod'
+/
+&eos
+/
+&kap
+  Zbase = 0.0142d0
+/
+&controls
+  initial_mass = 1.0d0
+  initial_z = 0.02d0
+  max_model_number = 10
+/

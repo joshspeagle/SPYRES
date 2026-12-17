@@ -1,0 +1,6 @@
+schema = "spyres-config/1"
+mesa_release = "26.4.1"
+
+[policy]
+mode = "strict"
+acknowledge = ["CFG-OVR-002:controls.mesh_delta_coeff"]
