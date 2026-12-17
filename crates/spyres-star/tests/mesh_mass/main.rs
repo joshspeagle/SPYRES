@@ -5,6 +5,7 @@
 
 mod adjust_mass_set_qs_529;
 mod conv_core_cpm_mesh;
+mod cov4a2_mesh_remap_grad;
 mod mass_mdot_153;
 mod mesh_153_zones;
 mod mesh_adjust_omega_153;

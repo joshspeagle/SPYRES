@@ -389,3 +389,15 @@ routines = [
   "star/private/set_flags.f90::set_w_div_wc_flag::del",
   "star/private/set_flags.f90::set_w_div_wc_flag::insert",
 ]
+
+[[tests]]
+path = "crates/spyres-star/tests/mesh_mass/cov4a2_mesh_remap_grad.rs"
+language = "rust"
+module = "star"
+kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-star/tests/init_relax/cov4a2_job_init_photo_and_relax.rs"
+language = "rust"
+module = "star"
+kind = "invariant"

@@ -415,8 +415,18 @@
   ],
   "open_pull_requests": [
     {
-      "number": 1894,
-      "title": "feat(star): unify RSP split stepping and relax through evolve pipeline (S4a-3 PR2)",
+      "number": 1899,
+      "title": "ci(harness): wire --photo-restart-check into campaign shards and gates (R5 Stage 1)",
+      "draft": true
+    },
+    {
+      "number": 1900,
+      "title": "docs(dashboard,benchmarks,start): sync H1 public docs, generators, and snapshot (Refs #140)",
+      "draft": false
+    },
+    {
+      "number": 1901,
+      "title": "docs(claude-md, rules, scope): current artifact/restart wording and post-v0.1.0 governance",
       "draft": false
     }
   ],
@@ -1522,6 +1532,14 @@
       "title": "[Deferred bug] RSP runs write epsnuc_M_* from burn_zone_mass that report.f90 never sets when rsp_flag is on",
       "state": "open",
       "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1015,
+      "title": "flexmesa-math: glibc 2.39 atan2, ADIPLS pow/exp/log, and unreached libm error guards (from #982)",
+      "state": "open",
+      "kind": "enhancement",
       "parity_pending": false,
       "needs_confirmation": false
     },
@@ -6407,7 +6425,7 @@
     {
       "number": 1785,
       "title": "[Parity] star/evolve: RSP relax through do_internal_evolve not ported (relax.f90:4068)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -6416,7 +6434,7 @@
     {
       "number": 1786,
       "title": "[Parity] star/evolve: star_evolve_step_part1 refuses rsp_flag (evolve.f90)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -6553,13 +6571,8 @@
       "state": "closed"
     },
     {
-      "number": 1785,
-      "title": "[Parity] star/evolve: RSP relax through do_internal_evolve not ported (relax.f90:4068)",
-      "state": "open"
-    },
-    {
-      "number": 1786,
-      "title": "[Parity] star/evolve: star_evolve_step_part1 refuses rsp_flag (evolve.f90)",
+      "number": 1904,
+      "title": "Port photo xtra read/write in the case extras that upstream run_star_extras saves",
       "state": "open"
     }
   ]

@@ -1,6 +1,27 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Known-gaps fragment for 'star' (merged by merge_registries).
 
+[[gaps]]
+suite = "star"
+case = "ccsn_IIp"
+issue = "#1904"
+gap_kind = "photo_restart"
+reason = "tests/case_extras/star_ccsn_iip.py implements other_photo_write but lacks other_photo_read and raises NotImplementedError in extras_startup(restart=True) (MESA 26.4.1 star/test_suite/ccsn_IIp/src/run_star_extras.f90:419-521, 1002-1021)."
+
+[[gaps]]
+suite = "star"
+case = "ppisn"
+issue = "#1904"
+gap_kind = "photo_restart"
+reason = "tests/case_extras/star_ppisn.py does not opt into supports_photo_xtra (crates/spyres-star/src/io/photo_mesa_in.rs:405-411) and raises NotImplementedError in extras_startup(restart=True) instead of restoring lxtra/xtra/ixtra and hydro inlists (MESA 26.4.1 star/test_suite/ppisn/src/run_star_extras.f90:523-541)."
+
+[[gaps]]
+suite = "star"
+case = "wd_acc_small_dm"
+issue = "#1904"
+gap_kind = "photo_restart"
+reason = "tests/case_extras/star_wd_hooks.py implements other_photo_write for WdAccSmallDmStarExtras but lacks other_photo_read and raises NotImplementedError in extras_startup(restart=True) (MESA 26.4.1 star/test_suite/wd_acc_small_dm/src/run_star_extras.f90:62-67, 90-108)."
+
 [[test_gaps]]
 kind = "python_xfail"
 file = "tests/physics/test_star_wave4_1.py"

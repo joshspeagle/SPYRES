@@ -373,3 +373,9 @@ path = "crates/spyres-star/tests/evolve_timestep/cov4a1_termination_and_dt_limit
 language = "rust"
 module = "star"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-star/tests/mix_diffusion/cov4a2_diffusion_procs.rs"
+language = "rust"
+module = "star"
+kind = "invariant"

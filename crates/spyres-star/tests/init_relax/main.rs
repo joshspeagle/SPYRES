@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod cov4a2_job_init_photo_and_relax;
 mod model_load_burn_powers;
 mod multi_stars_job;
 mod photo_mesa_layout_1024;
