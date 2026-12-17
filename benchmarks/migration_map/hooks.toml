@@ -1119,8 +1119,8 @@ python_name = ""
 status = "partial"
 transform = "fn_port:set_rate_factors"
 evidence = "crates/spyres-star/src/micro/net.rs; crates/spyres-star/src/init/job_init.rs"
-issues = ["#1820", "#1915", "#1922"]
-notes = "Ported built-in special_rate_factors handler in micro/net.rs; missing custom user rate-factor override pointer."
+issues = ["#1820", "#1833", "#1922"]
+notes = "Ported built-in special_rate_factors handler in micro/net.rs; custom user rate-factor override API deferred to v0.2.0 (#1833, #1922). With no user hook SPYRES matches MESA stock no-op; Fortran extras fail loudly at conversion."
 [[rows]]
 kind = "hook"
 mesa_name = "binary:data_for_extra_binary_history_columns"
@@ -1200,8 +1200,8 @@ python_name = ""
 status = "unimplemented"
 transform = ""
 evidence = "crates/spyres-binary/src/other/binary_extras.rs; crates/spyres-binary/src/work/run_binary_extras.rs"
-issues = ["#1833", "#1820", "#1915", "#1922"]
-notes = "Only unwired template/null_extras_binary_start_step helper exists; BinaryExtras and the binary step loop do not invoke a start-step hook."
+issues = ["#1820", "#1833", "#1922"]
+notes = "Only unwired template/null_extras_binary_start_step helper exists; BinaryExtras start-step trait API deferred to v0.2.0 (#1833, #1922). With no user hook SPYRES matches MESA stock no-op; Fortran extras fail loudly at conversion."
 [[rows]]
 kind = "hook"
 mesa_name = "binary:extras_binary_startup"
@@ -1569,8 +1569,8 @@ python_name = ""
 status = "partial"
 transform = "fn_port:data_for_extra_history_columns"
 evidence = "crates/spyres-astero/src/work/run_star_extras.rs; crates/spyres-astero/src/search/track_extras.rs"
-issues = ["#1820", "#1915", "#1922"]
-notes = "AsteroTrackExtras::extra_history_columns emits astero's five standard chi2/delta_nu/surf_coef columns; missing arbitrary custom user history columns via AsteroCaseHooks."
+issues = ["#1820", "#1833", "#1922"]
+notes = "AsteroTrackExtras::extra_history_columns emits the 5 standard chi2/delta_nu/surf_coef columns; custom user history column trait API deferred to v0.2.0 (#1833, #1922). With no user hook SPYRES matches MESA stock no-op; Fortran extras fail loudly at conversion."
 [[rows]]
 kind = "hook"
 mesa_name = "astero:data_for_extra_profile_columns"
@@ -1615,8 +1615,8 @@ python_name = ""
 status = "partial"
 transform = "fn_port:extras_controls"
 evidence = "crates/spyres-astero/src/work/run_star_extras.rs; crates/spyres-astero/src/work/mod.rs"
-issues = ["#1820", "#1915", "#1922"]
-notes = "Template helper exists in work/run_star_extras.rs; missing dynamic per-track star control overrides on AsteroCaseHooks."
+issues = ["#1820", "#1833", "#1922"]
+notes = "Template helper exists in work/run_star_extras.rs; dynamic per-track star control override trait API deferred to v0.2.0 (#1833, #1922). With no user hook SPYRES matches MESA stock no-op; Fortran extras fail loudly at conversion."
 [[rows]]
 kind = "hook"
 mesa_name = "astero:extras_finish_step"
@@ -1638,8 +1638,8 @@ python_name = ""
 status = "partial"
 transform = "fn_port:astero_extras_startup"
 evidence = "crates/spyres-astero/src/search/extras_support_unwired.rs; crates/spyres-astero/src/work/run_star_extras.rs; benchmarks/history_harness/extras_routines.toml"
-issues = ["#1820", "#1915", "#1922"]
-notes = "Helper exists in search/extras_support_unwired.rs; missing delegation from AsteroTrackExtras into AsteroCaseHooks."
+issues = ["#1820", "#1833", "#1922"]
+notes = "Helper exists in search/extras_support_unwired.rs; AsteroCaseHooks startup trait delegation deferred to v0.2.0 (#1833, #1922). With no user hook SPYRES matches MESA stock no-op; Fortran extras fail loudly at conversion."
 [[rows]]
 kind = "hook"
 mesa_name = "astero:how_many_extra_history_columns"
@@ -1649,8 +1649,8 @@ python_name = ""
 status = "partial"
 transform = "fn_port:how_many_extra_history_columns"
 evidence = "crates/spyres-astero/src/work/run_star_extras.rs; crates/spyres-astero/src/search/track_extras.rs"
-issues = ["#1820", "#1915", "#1922"]
-notes = "AsteroTrackExtras::extra_history_columns emits astero's five standard chi2/delta_nu/surf_coef columns; missing arbitrary custom user history columns via AsteroCaseHooks."
+issues = ["#1820", "#1833", "#1922"]
+notes = "AsteroTrackExtras::extra_history_columns emits the 5 standard chi2/delta_nu/surf_coef columns; custom user history column trait API deferred to v0.2.0 (#1833, #1922). With no user hook SPYRES matches MESA stock no-op; Fortran extras fail loudly at conversion."
 [[rows]]
 kind = "hook"
 mesa_name = "astero:how_many_extra_profile_columns"
