@@ -149,6 +149,12 @@ pub(crate) fn init_rsp_model_from_bundle(
             )?;
             m
         };
+        // Preserve `&controls` namelist state from `star_setup` before
+        // `do_star_job_controls_after` and `extras_startup`
+        // (`star/job/run_star_support.f90:382-383, 446-447, 459-460`,
+        // `star/private/ctrls_io.f90:595-611`).
+        model.controls_namelist =
+            Some(crate::init::job_init::controls_namelist_from_bundle(bundle));
         rsp_star_job_controls_after(&mut model, bundle, false, extras)?;
         model.save_old_values();
         crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
@@ -178,6 +184,13 @@ pub(crate) fn init_rsp_model_from_bundle(
             }
             prev.eos_config = bundle.eos_config;
             prev.kap_config = bundle.kap_config.clone();
+            // Preserve `&controls` namelist state from `star_setup` before
+            // `do_star_job_controls_after` and `extras_startup`
+            // (`star/job/run_star_support.f90:382-383, 446-447, 459-460`,
+            // `star/private/ctrls_io.f90:595-611`).
+            prev.controls_namelist = Some(
+                crate::init::job_init::controls_namelist_from_bundle(bundle),
+            );
             rsp_star_job_controls_after(&mut prev, bundle, false, extras)?;
             crate::inlist::runner::install_star_aux_hooks(&*extras, &mut prev);
             rsp_finish_before_evolve(&mut prev, job, false, extras)?;
@@ -232,7 +245,13 @@ pub(crate) fn init_rsp_model_from_bundle(
             crate::init::job_init::zero_extra_heat(&mut m);
             rsp_setup_model(&mut m, false, false)?;
             // `do_star_job_controls_after` follows `model_builder`, whose
-            // `finish_load_model` ran the `RSP` set-up above.
+            // `finish_load_model` ran the `RSP` set-up above; preserve
+            // `&controls` namelist state before `do_star_job_controls_after`
+            // and `extras_startup` (`star/job/run_star_support.f90:382-383,
+            // 446-447, 459-460`, `star/private/ctrls_io.f90:595-611`).
+            m.controls_namelist = Some(
+                crate::init::job_init::controls_namelist_from_bundle(bundle),
+            );
             rsp_star_job_controls_after(&mut m, bundle, false, extras)?;
             m.save_old_values();
             rsp_finish_before_evolve(&mut m, job, false, extras)?;

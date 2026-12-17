@@ -263,6 +263,18 @@ manifest_policy = "allow_full"
 evidence = "Display arm formatting PulseWriteError::Unsupported returned by the API-subset text wrapper export_pulse_data_text (crates/spyres-star/src/pulse/pulse.rs:490,504; cf. MESA 26.4.1 star/private/pulse.f90:161-179 and star/private/pulse_gyre.f90:419-474)."
 notes = "c2: Display formatting for PulseWriteError::Unsupported."
 
+[[entries]]
+id = "py::star::extras_startup_continue_with"
+crate = "spyres-py"
+symbol = "PyStarExtrasAdapter::extras_startup"
+literal_fragment = "extras_startup: 'continue_with' is not supported"
+file_hint = "crates/spyres-py/src/star/extras_adapter_trait_py.rs"
+classification = "api_subset"
+manifest_files = []
+manifest_policy = "allow_full"
+evidence = "PyO3 StarExtras adapter rejects 'continue_with' continuation callbacks in extras_startup because startup ops execute synchronously once before evolution (crates/spyres-py/src/star/extras_adapter_trait_py.rs:173-177)."
+notes = "c2: PyO3 extras_startup ops API subset."
+
 # ---------------------------------------------------------------------------
 # Upstream-faithful MESA error returns: Category (c3)
 # ---------------------------------------------------------------------------
