@@ -116,17 +116,19 @@ pub(crate) fn apply_active_extras_hooks(model: &mut StarModel) {
 /// [`crate::micro::other_hooks::other_screening_for`].
 ///
 /// `use_other_kap`'s default `null_other_kap_get` sets `ierr = -1`,
-/// `use_other_eval_i_rot`'s default `null_other_eval_i_rot` stops,
-/// `use_other_eval_fp_ft`'s default `null_other_eval_fp_ft` sets `ierr = -1`,
-/// and `use_other_am_mixing` has no callable case hook when none is installed,
+/// `use_other_eval_i_rot`'s default `null_other_eval_i_rot` stops, and
+/// `use_other_eval_fp_ft`'s default `null_other_eval_fp_ft` sets `ierr = -1`
+/// (all when active; rotation hooks only fire when `rotation_flag` is set),
 /// so a strict run fails explicitly with the upstream detail ahead of the
-/// standard unsupported-control text the harness reads (`#147`). Under
-/// `--allow-unsupported-controls` missing flags are cleared so a diagnostic
-/// run continues (`#147`).
+/// standard unsupported-control text the harness reads (`#147`).
+/// `use_other_am_mixing` defaults to `null_other_am_mixing` (`init.f90:604`,
+/// `ierr = 0` no-op), so it is accepted without a custom handler. Under
+/// `--allow-unsupported-controls` missing required flags are cleared so a
+/// diagnostic run continues (`#147`).
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] in a strict run when a flagged hook
-/// lacks an installed handler.
+/// lacks an installed handler and upstream's default errors or stops.
 fn reject_hook_flags_without_handler(
     shell: &mut StarModel,
     allow_unsupported_controls: bool,
@@ -137,13 +139,12 @@ fn reject_hook_flags_without_handler(
         if allow_unsupported_controls {
             shell.controls.use_other_kap = false;
         }
-        missing_keys.push((
-            String::from("controls"),
-            String::from("use_other_kap"),
-        ));
+        missing_keys
+            .push((String::from("controls"), String::from("use_other_kap")));
         details.push(crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR);
     }
-    if shell.controls.use_other_eval_i_rot
+    if shell.controls.rotation_flag
+        && shell.controls.use_other_eval_i_rot
         && shell.aux.other_eval_i_rot.is_none()
     {
         if allow_unsupported_controls {
@@ -156,10 +157,11 @@ fn reject_hook_flags_without_handler(
         details.push(
             "use_other_eval_i_rot with no other_eval_i_rot installed: \
              null_other_eval_i_rot stops \
-             (star/other/other_eval_i_rot.f90:39-40)",
+             (star/other/other_eval_i_rot.f90:39-40, #1921)",
         );
     }
-    if shell.controls.use_other_eval_fp_ft
+    if shell.controls.rotation_flag
+        && shell.controls.use_other_eval_fp_ft
         && shell.aux.other_eval_fp_ft.is_none()
     {
         if allow_unsupported_controls {
@@ -172,22 +174,7 @@ fn reject_hook_flags_without_handler(
         details.push(
             "use_other_eval_fp_ft with no other_eval_fp_ft installed: \
              null_other_eval_fp_ft returns ierr = -1 \
-             (star/other/other_eval_fp_ft.f90:43-45)",
-        );
-    }
-    if shell.controls.use_other_am_mixing
-        && shell.aux.other_am_mixing.is_none()
-    {
-        if allow_unsupported_controls {
-            shell.controls.use_other_am_mixing = false;
-        }
-        missing_keys.push((
-            String::from("controls"),
-            String::from("use_other_am_mixing"),
-        ));
-        details.push(
-            "use_other_am_mixing = .true. requires an installed \
-             other_am_mixing hook (star/private/mix_info.f90:1736-1739)",
+             (star/other/other_eval_fp_ft.f90:43-45, #1921)",
         );
     }
     if missing_keys.is_empty() {
@@ -229,17 +216,6 @@ pub(crate) fn carry_extras_hooks(
     }
     if src.other_alpha_mlt.is_some() {
         aux.other_alpha_mlt.clone_from(&src.other_alpha_mlt);
-    }
-    if src.other_gradr_factor.is_some() {
-        aux.other_gradr_factor.clone_from(&src.other_gradr_factor);
-    }
-    if src.other_energy_implicit.is_some() {
-        aux.other_energy_implicit
-            .clone_from(&src.other_energy_implicit);
-    }
-    if src.other_momentum_implicit.is_some() {
-        aux.other_momentum_implicit
-            .clone_from(&src.other_momentum_implicit);
     }
     if src.other_eval_i_rot.is_some() {
         aux.other_eval_i_rot.clone_from(&src.other_eval_i_rot);
@@ -3239,7 +3215,9 @@ fn check_fpe_checks_env_value(value: Option<&str>) -> Result<(), StarError> {
 /// [`StarError::InvalidInput`] when the check is switched on:
 /// `fill_arrays_with_NaNs` is not ported (#1704).
 fn add_fpe_checks() -> Result<(), StarError> {
-    check_fpe_checks_env_value(std::env::var("MESA_FPE_CHECKS_ON").ok().as_deref())
+    check_fpe_checks_env_value(
+        std::env::var("MESA_FPE_CHECKS_ON").ok().as_deref(),
+    )
 }
 
 /// `do_show_log_description` (`star/private/do_one_utils.f90:68-113`).

@@ -1365,8 +1365,9 @@ mod tests {
         let def = eos_def_init();
         let mut rq = EosControlsState::default();
 
-        let err_prefix = set_eos_controls(&mut rq, "eosDT_file_prefix", "'custom'")
-            .expect_err("custom eosDT_file_prefix must fail");
+        let err_prefix =
+            set_eos_controls(&mut rq, "eosDT_file_prefix", "'custom'")
+                .expect_err("custom eosDT_file_prefix must fail");
         assert!(err_prefix.to_string().contains("eosDT_file_prefix"));
         assert_eq!(rq.eosdt_file_prefix, "mesa");
 

@@ -109,39 +109,44 @@ fn test_evict_cold_slice_before_load_drops_slot_below_capacity() {
 }
 
 #[test]
-fn table_set_with_controls_rejects_custom_prefix_and_suffix() {
-    let tables = EosDtTableSet::builtin();
-    let mut state = crate::eos_def_init::eos_def_init();
+fn validate_bundled_eosdt_table_controls_rejects_custom_prefix_and_suffix() {
+    use crate::EosControlsState;
 
     let bad_prefix = EosControlsState {
         eosdt_file_prefix: String::from("custom"),
         ..Default::default()
     };
-    assert!(tables
-        .get_table_with_controls(EosDtTableKind::OpalScvh, 1, 1, &bad_prefix)
-        .is_err());
-    assert!(tables
-        .load_single_eosdt_table_by_id_with_controls(
-            &mut state,
-            &bad_prefix,
-            EosDtTableKind::OpalScvh,
-            1,
-            1,
-        )
-        .is_err());
+    let err_p = validate_bundled_eosdt_table_controls(
+        &bad_prefix.eosdt_file_prefix,
+        &bad_prefix.suffix_for_free_eos_z,
+    )
+    .expect_err("custom prefix must fail");
+    assert!(
+        err_p.to_string().contains("eosDT_file_prefix")
+            && err_p.to_string().contains("#1921"),
+        "{err_p}"
+    );
+    assert!(bad_prefix.validate_bundled_table_controls().is_err());
 
-    let mut bad_suffix = EosControlsState::default();
-    bad_suffix.suffix_for_free_eos_z[12] = String::from("_WRONG");
-    assert!(tables
-        .get_table_with_controls(EosDtTableKind::FreeEos, 1, 13, &bad_suffix)
-        .is_err());
-    assert!(tables
-        .load_single_eosdt_table_by_id_with_controls(
-            &mut state,
-            &bad_suffix,
-            EosDtTableKind::FreeEos,
-            1,
-            13,
-        )
-        .is_err());
+    let mut suffix = bad_prefix.suffix_for_free_eos_z.clone();
+    suffix[12] = String::from("_WRONG");
+    let bad_suffix = EosControlsState {
+        suffix_for_free_eos_z: suffix,
+        ..Default::default()
+    };
+    let err_s = validate_bundled_eosdt_table_controls(
+        &bad_suffix.eosdt_file_prefix,
+        &bad_suffix.suffix_for_free_eos_z,
+    )
+    .expect_err("custom suffix must fail");
+    assert!(
+        err_s.to_string().contains("suffix_for_FreeEOS_Z")
+            && err_s.to_string().contains("#1921"),
+        "{err_s}"
+    );
+    assert!(bad_suffix.validate_bundled_table_controls().is_err());
+
+    EosControlsState::default()
+        .validate_bundled_table_controls()
+        .expect("default bundled table naming must pass");
 }

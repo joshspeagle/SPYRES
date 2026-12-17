@@ -861,12 +861,14 @@ pub fn set_control(
 ) -> Result<(), StarError> {
     let sec = parse_single_assignment("controls", name, val)?;
     let mut bundle = make_bundle_from_model(model);
-    bundle.sections.insert(String::from("controls"), sec.clone());
+    bundle
+        .sections
+        .insert(String::from("controls"), sec.clone());
     let allow_unsup = bundle.allow_unsupported_controls;
     bundle
         .validate_star_sections()
         .into_result(allow_unsup)
-        .map_err(|e| StarError::InvalidInput(e.to_string()))?;
+        .map_err(|e| StarError::InvalidInput(format!("{e} (#1921)")))?;
     bundle.populate_typed_structs_with_options(allow_unsup)?;
     let nml = model
         .controls_namelist
@@ -933,8 +935,8 @@ mod tests {
     }
 
     #[test]
-    fn set_control_and_star_set_control_namelist_reject_fill_arrays_with_nans_true()
-    {
+    fn set_control_and_star_set_control_namelist_reject_fill_arrays_with_nans_true(
+    ) {
         let h1 = NuclideCatalog::builtin_ref()
             .get_nuclide_index("h1")
             .expect("h1");
@@ -945,9 +947,12 @@ mod tests {
             StarControls::default(),
         );
         let err = set_control(&mut model, "fill_arrays_with_NaNs", ".true.")
-            .expect_err("set_control must reject fill_arrays_with_NaNs = .true.");
+            .expect_err(
+                "set_control must reject fill_arrays_with_NaNs = .true.",
+            );
         assert!(
-            err.to_string().contains("fill_arrays_with_nans"),
+            err.to_string().contains("fill_arrays_with_nans")
+                && err.to_string().contains("#1921"),
             "{err}"
         );
         assert!(model.controls_namelist.is_none());
@@ -961,7 +966,8 @@ mod tests {
             "star_set_control_namelist must reject fill_arrays_with_NaNs = .true.",
         );
         assert!(
-            err_api.to_string().contains("fill_arrays_with_nans"),
+            err_api.to_string().contains("fill_arrays_with_nans")
+                && err_api.to_string().contains("#1921"),
             "{err_api}"
         );
 

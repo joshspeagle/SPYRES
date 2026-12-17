@@ -18,55 +18,119 @@ fn isolve_solver_name_matches_trailing_blanks_only() {
 }
 
 #[test]
-fn use_other_diffusion_flags_fail_loudly_when_unwired() {
-    use crate::controls::{StarControls, StarError, StarJobControls};
+fn use_other_diffusion_flags_reproduce_upstream_defaults() {
+    use crate::controls::{StarControls, StarJobControls};
     use crate::diffusion::element::do_element_diffusion_step;
-    use crate::state::model::StarModel;
-    use spyres_chem::NuclideCatalog;
+    use crate::hydro::vars::set_hydro_vars;
+    use crate::init::zams::load_zams_model;
+    use crate::DiffusionControls;
 
-    let cat = NuclideCatalog::builtin_ref();
-    let chem_id = vec![
-        cat.get_by_name("h1").expect("h1").chem_id,
-        cat.get_by_name("he4").expect("he4").chem_id,
-    ];
-    let base = || {
-        let mut ctrl = StarControls {
+    let base_model = || {
+        let ctrl = StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
             do_element_diffusion: true,
+            diffusion: DiffusionControls {
+                diffusion_dt_limit: 0.0,
+                diffusion_use_full_net: true,
+                diffusion_use_cgs_solver: true,
+                ..DiffusionControls::default()
+            },
             ..StarControls::default()
         };
-        ctrl.diffusion.diffusion_dt_limit = 0.0;
-        StarModel::new(4, chem_id.clone(), StarJobControls::default(), ctrl)
+        let mut m =
+            load_zams_model(ctrl, StarJobControls::default()).expect("1M ZAMS");
+        set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
+        m
     };
 
-    let mut m_diff = base();
-    m_diff.controls.diffusion.use_other_diffusion = true;
-    let err_diff = do_element_diffusion_step(&mut m_diff, 1.0e11)
-        .expect_err("use_other_diffusion must fail");
-    assert!(
-        matches!(err_diff, StarError::InvalidInput(_))
-            && err_diff.to_string().contains("use_other_diffusion"),
-        "{err_diff}"
-    );
+    // 1. `use_other_diffusion = .true.` runs `null_other_diffusion`, zeroing
+    // `aux.edv` and returning cleanly.
+    let mut m_null = base_model();
+    let nz = m_null.nz;
+    let sp = m_null.species;
+    m_null.controls.diffusion.use_other_diffusion = true;
+    m_null.aux.edv.resize(nz * sp, 42.0);
+    do_element_diffusion_step(&mut m_null, 1.0e11)
+        .expect("null_other_diffusion succeeds");
+    assert_eq!(m_null.aux.edv.len(), nz * sp);
+    assert!(m_null.aux.edv.iter().all(|&v| v == 0.0));
 
-    let mut m_coef = base();
-    m_coef.controls.diffusion.use_other_diffusion_coefficients = true;
-    let err_coef = do_element_diffusion_step(&mut m_coef, 1.0e11)
-        .expect_err("use_other_diffusion_coefficients must fail");
-    assert!(
-        matches!(err_coef, StarError::InvalidInput(_))
-            && err_coef
-                .to_string()
-                .contains("use_other_diffusion_coefficients"),
-        "{err_coef}"
-    );
-
-    let mut m_fac = base();
+    // 2. `use_other_diffusion_factor = .true.` runs
+    // `default_other_diffusion_factor` (= 1.0), matching the standard step.
+    let mut m_std = base_model();
+    do_element_diffusion_step(&mut m_std, 1.0e11)
+        .expect("baseline diffusion step");
+    let mut m_fac = base_model();
     m_fac.controls.diffusion.use_other_diffusion_factor = true;
-    let err_fac = do_element_diffusion_step(&mut m_fac, 1.0e11)
-        .expect_err("use_other_diffusion_factor must fail");
-    assert!(
-        matches!(err_fac, StarError::InvalidInput(_))
-            && err_fac.to_string().contains("use_other_diffusion_factor"),
-        "{err_fac}"
+    do_element_diffusion_step(&mut m_fac, 1.0e11)
+        .expect("default_other_diffusion_factor succeeds");
+    assert_eq!(m_fac.aux.extra_diffusion_factor.len(), nz * sp);
+    assert!(m_fac.aux.extra_diffusion_factor.iter().all(|&v| v == 1.0));
+    assert_eq!(
+        m_fac
+            .aux
+            .edv
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        m_std
+            .aux
+            .edv
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+    );
+
+    // 3. `use_other_diffusion_coefficients = .true.` keeps Paquette
+    // coefficients (`diffusion_support.f90:404-432`) and calls the empty no-op
+    // `null_other_diffusion_coefficients`, matching `diffusion_use_paquette`.
+    let mut m_paq = base_model();
+    m_paq.controls.diffusion.diffusion_use_paquette = true;
+    do_element_diffusion_step(&mut m_paq, 1.0e11)
+        .expect("paquette diffusion step");
+    let mut m_other_coef = base_model();
+    m_other_coef.controls.diffusion.diffusion_use_paquette = false;
+    m_other_coef
+        .controls
+        .diffusion
+        .use_other_diffusion_coefficients = true;
+    do_element_diffusion_step(&mut m_other_coef, 1.0e11)
+        .expect("null_other_diffusion_coefficients matches Paquette");
+    assert_ne!(
+        m_paq
+            .aux
+            .edv
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        m_std
+            .aux
+            .edv
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        m_other_coef
+            .aux
+            .edv
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        m_paq
+            .aux
+            .edv
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        m_other_coef
+            .xa
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        m_paq.xa.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
     );
 }

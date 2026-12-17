@@ -496,6 +496,19 @@ impl PreCutCarriedState {
         new.aux
             .binary_other_torque_implicit
             .clone_from(&old.aux.binary_other_torque_implicit);
+        new.aux
+            .other_eval_i_rot
+            .clone_from(&old.aux.other_eval_i_rot);
+        new.aux
+            .other_eval_fp_ft
+            .clone_from(&old.aux.other_eval_fp_ft);
+        new.aux.other_am_mixing.clone_from(&old.aux.other_am_mixing);
+        new.aux
+            .other_energy_implicit
+            .clone_from(&old.aux.other_energy_implicit);
+        new.aux
+            .other_momentum_implicit
+            .clone_from(&old.aux.other_momentum_implicit);
         // The `&controls` namelist variables live in `ctrls_io`, not on `star_info`
         // (`star/private/ctrls_io.f90:600-711`).
         new.controls_namelist = old.controls_namelist.take();

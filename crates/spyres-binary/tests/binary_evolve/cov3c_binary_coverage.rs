@@ -1751,31 +1751,26 @@ fn tides_torque_hook_unknown_sync_type_returns_invalid_input() {
 }
 
 #[test]
-fn tides_torque_hook_use_other_tsync_fails_loudly_without_hook() {
+fn tides_torque_hook_use_other_tsync_invokes_null_hook() {
     let mut sys = prepare_torque_sys("Hut_rad", "Uniform");
     sys.controls.use_other_tsync = true;
     sys.refresh_tidal_deformation_hooks(false).expect("hooks");
-    let err = apply_donor_torque(&mut sys)
-        .expect_err("use_other_tsync without hook must fail");
-    assert!(
-        matches!(err, StarError::InvalidInput(_))
-            && err.to_string().contains("use_other_tsync"),
-        "{err}"
+    apply_donor_torque(&mut sys).expect("other tsync");
+    assert_eq!(
+        sys.read_tide_sync_scratch()[0].to_bits(),
+        1.0e99_f64.to_bits()
     );
+    assert!(sys.donor.aux.extra_jdot[0].is_finite());
 }
 
 #[test]
-fn tides_torque_hook_use_other_sync_spin_to_orbit_fails_loudly_without_hook() {
+fn tides_torque_hook_use_other_sync_spin_to_orbit_succeeds() {
     let mut sys = prepare_torque_sys("Hut_rad", "Uniform");
     sys.controls.use_other_sync_spin_to_orbit = true;
     sys.refresh_tidal_deformation_hooks(false).expect("hooks");
-    let err = apply_donor_torque(&mut sys)
-        .expect_err("use_other_sync_spin_to_orbit without hook must fail");
-    assert!(
-        matches!(err, StarError::InvalidInput(_))
-            && err.to_string().contains("use_other_sync_spin_to_orbit"),
-        "{err}"
-    );
+    let before = sys.donor.aux.extra_jdot.clone();
+    apply_donor_torque(&mut sys).expect("null other_sync_spin_to_orbit");
+    assert_eq!(sys.donor.aux.extra_jdot, before);
 }
 
 #[test]

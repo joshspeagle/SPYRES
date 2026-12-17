@@ -166,8 +166,7 @@ pub struct NullBinaryTidesOtherHooks;
 impl BinaryTidesOtherHooks for NullBinaryTidesOtherHooks {}
 
 /// Shared handle to the [`BinaryTidesOtherHooks`] of a binary; empty means
-/// no hook is installed, so `use_other_tsync` or `use_other_sync_spin_to_orbit`
-/// fails loudly.
+/// the null routines (`binary/private/run_binary_support.f90:171-172`).
 #[derive(Clone, Default)]
 pub struct BinaryTidesOtherHandle(pub Option<Arc<dyn BinaryTidesOtherHooks>>);
 
@@ -178,6 +177,15 @@ impl std::fmt::Debug for BinaryTidesOtherHandle {
         } else {
             "BinaryTidesOtherHandle(null)"
         })
+    }
+}
+
+impl BinaryTidesOtherHandle {
+    fn hooks(&self) -> &dyn BinaryTidesOtherHooks {
+        match &self.0 {
+            Some(h) => h.as_ref(),
+            None => &NullBinaryTidesOtherHooks,
+        }
     }
 }
 
@@ -399,21 +407,15 @@ impl BinaryOtherTorqueHook for BinarySpinOrbitTorqueHook {
         }
         let dt_next = model.dt;
         if self.use_other_sync_spin_to_orbit {
-            // `binary/private/binary_tides.f90:85-87`.
-            let hooks = self.other.0.as_deref().ok_or_else(|| {
-                StarError::InvalidInput(String::from(
-                    "use_other_sync_spin_to_orbit = .true. requires an \
-                     installed other_tides (other_sync_spin_to_orbit) hook \
-                     (binary/private/binary_tides.f90:85-87)",
-                ))
-            })?;
+            // `binary/private/binary_tides.f90:66-90`,
+            // `binary/private/run_binary_support.f90:172`.
             let qratio = if self.is_donor {
                 upstream_tidal_qratio(self.m_star, self.m_companion, true)
             } else {
                 upstream_tidal_qratio(self.m_companion, self.m_star, false)
             };
             let nz = model.nz;
-            return hooks.other_sync_spin_to_orbit(
+            return self.other.hooks().other_sync_spin_to_orbit(
                 model,
                 nz,
                 self.separation,
@@ -425,17 +427,6 @@ impl BinaryOtherTorqueHook for BinarySpinOrbitTorqueHook {
                 &self.sync_mode,
             );
         }
-        let other_tsync = if self.use_other_tsync {
-            Some(self.other.0.as_deref().ok_or_else(|| {
-                StarError::InvalidInput(String::from(
-                    "use_other_tsync = .true. requires an installed \
-                     other_tides (other_tsync) hook \
-                     (binary/private/binary_tides.f90:170-172)",
-                ))
-            })?)
-        } else {
-            None
-        };
         // `binary/private/binary_tides.f90:429` reads cached `s% L_phot`.
         let l_phot_lsun = cached_photosphere_info(model)?.l_lsun;
         let params = SyncSpinOrbitParams {
@@ -454,7 +445,7 @@ impl BinaryOtherTorqueHook for BinarySpinOrbitTorqueHook {
             period: self.period,
             eccentricity: self.eccentricity,
             dt_next,
-            other_tsync,
+            other_tsync: self.use_other_tsync.then(|| self.other.hooks()),
         };
         let Some((t_sync, delta_j)) =
             eval_sync_spin_to_orbit_delta_j(model, &params)?

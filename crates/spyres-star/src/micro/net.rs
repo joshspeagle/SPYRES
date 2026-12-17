@@ -491,26 +491,21 @@ fn do_net_inner_with_raw_timed_body(
     }
 
     // `star/private/net.f90:84-91`: `use_other_net_derivs` fails with an
-    // `approx` net; on non-approx nets no `other_net_derivs` hook is wired
-    // here either, so fail loudly whenever `use_other_net_derivs` is enabled.
-    if model.controls.misc.use_other_net_derivs {
-        if model.job.net_name.contains("approx") {
-            return Err(StarError::InvalidInput(String::from(
-                "use_other_net_derivs does not work with approx nets \
-                 (star/private/net.f90:86-90)",
-            )));
-        }
+    // `approx` net. Otherwise `net_other_net_derivs => s% other_net_derivs`,
+    // which `init.f90` leaves unassociated, so `net/private/net_derivs.f90:204`
+    // calls nothing.
+    if model.controls.misc.use_other_net_derivs
+        && model.job.net_name.contains("approx")
+    {
         return Err(StarError::InvalidInput(String::from(
-            "use_other_net_derivs = .true.: other_net_derivs user hook is \
-             not wired in SPYRES (star/private/net.f90:84-91)",
+            "use_other_net_derivs does not work with approx nets \
+             (star/private/net.f90:86-90)",
         )));
     }
-    if model.controls.misc.use_other_net_get {
-        return Err(StarError::InvalidInput(String::from(
-            "use_other_net_get = .true.: other_net_get user hook is not \
-             wired in SPYRES (star/private/net.f90:231-244)",
-        )));
-    }
+    // `use_other_net_get` calls `s% other_net_get` (`net.f90:231-244`), whose
+    // default `null_other_net_get` calls `net_get` with the same arguments
+    // (`star/other/other_net_get.f90:30-86`, `star/private/init.f90:628`), so
+    // the standard `net_get` evaluation below matches it.
 
     let rate_factors = current_rate_factors(model, net_info)?;
     let use_3a_fl87 = model.job.use_3a_fl87;

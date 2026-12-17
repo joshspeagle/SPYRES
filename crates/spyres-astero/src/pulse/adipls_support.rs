@@ -29,7 +29,9 @@ use spyres_star::controls::StarError;
 use spyres_star::pulse::pulse::{
     default_fgong_header, get_pulse_data, PulseDataset,
 };
-use spyres_star::pulse::write::{fortran_0pe, write_fgong_data, FGONG_IVAR};
+use spyres_star::pulse::write::{
+    fortran_0pe, write_fgong_data, PulseWriteError, FGONG_IVAR,
+};
 use spyres_star::state::model::StarModel;
 
 use crate::inlist::controls::AsteroSearchControls;
@@ -452,11 +454,7 @@ impl AsteroAdipls {
             resolved.keep_surface_point,
             resolved.add_atmosphere,
         )
-        .map_err(|e| {
-            StarError::InvalidInput(format!(
-                "star_get_pulse_data('FGONG'): {e}"
-            ))
-        })?
+        .map_err(|e| map_pulse_err(&e))?
         else {
             unreachable!("FGONG branch returns PulseDataset::Fgong");
         };
@@ -1015,7 +1013,7 @@ impl AsteroAdipls {
                 StarError::InvalidInput(String::from(
                     "use_other_adipls_mode_info = .true. requires an \
                      installed other_adipls_mode_info hook \
-                     (astero/private/adipls_support.f90:183-190)",
+                     (astero/private/adipls_support.f90:176-178, #1921)",
                 ))
             })?)
         } else {
@@ -1397,6 +1395,19 @@ fn map_adipls_err(err: AdiplsError) -> StarError {
     }
 }
 
+/// Preserves the `GyreDataError::Unported -> InvalidInput` and
+/// `GyreDataError::Upstream -> MicrophysicsError` split across `PulseWriteError`.
+fn map_pulse_err(err: &PulseWriteError) -> StarError {
+    match err {
+        PulseWriteError::Unsupported(_) => {
+            StarError::InvalidInput(err.to_string())
+        }
+        PulseWriteError::Upstream(_) => {
+            StarError::MicrophysicsError(err.to_string())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::AsteroAdipls;
@@ -1446,8 +1457,11 @@ mod.osc.cst.int.out
     #[test]
     fn use_other_adipls_mode_info_without_hook_fails_loudly() {
         let dir = test_temp_dir("missing_mode_info");
-        std::fs::write(dir.join("adipls.c.pruned.in"), MINIMAL_ADIPLS_PRUNED_IN)
-            .expect("write pruned.in");
+        std::fs::write(
+            dir.join("adipls.c.pruned.in"),
+            MINIMAL_ADIPLS_PRUNED_IN,
+        )
+        .expect("write pruned.in");
         let ctrl = AsteroSearchControls {
             oscillation_code: String::from("adipls"),
             ..AsteroSearchControls::default()
@@ -1472,7 +1486,8 @@ mod.osc.cst.int.out
             .expect_err("use_other_adipls_mode_info without hook must fail");
         assert!(
             matches!(err, StarError::InvalidInput(_))
-                && err.to_string().contains("use_other_adipls_mode_info"),
+                && err.to_string().contains("use_other_adipls_mode_info")
+                && err.to_string().contains("#1921"),
             "{err}"
         );
         let _ = std::fs::remove_dir_all(&dir);

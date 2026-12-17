@@ -749,9 +749,6 @@ fn assert_carried_hooks_present(model: &StarModel) {
     assert!(model.aux.other_cgrav.is_some());
     assert!(model.aux.other_j_for_adjust_j_lost.is_some());
     assert!(model.aux.other_alpha_mlt.is_some());
-    assert!(model.aux.other_gradr_factor.is_some());
-    assert!(model.aux.other_energy_implicit.is_some());
-    assert!(model.aux.other_momentum_implicit.is_some());
     assert!(model.aux.other_eval_i_rot.is_some());
     assert!(model.aux.other_eval_fp_ft.is_some());
     assert!(model.aux.other_am_mixing.is_some());

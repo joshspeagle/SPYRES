@@ -270,8 +270,8 @@ pub struct BinarySystem {
     #[serde(skip, default)]
     pub(crate) tide_sync_scratch: BinaryTorqueScratch,
     /// `other_tsync` / `other_sync_spin_to_orbit` hooks
-    /// (`use_other_tsync`, `use_other_sync_spin_to_orbit`); empty means no
-    /// hook is installed and enabling either flag fails loudly.
+    /// (`use_other_tsync`, `use_other_sync_spin_to_orbit`); empty means the
+    /// upstream null routines.
     #[serde(skip, default)]
     pub other_tides: crate::system::tides::BinaryTidesOtherHandle,
     /// Common-envelope state (`CE_init`, `CE_num1`, ..., `binary_data.inc`).

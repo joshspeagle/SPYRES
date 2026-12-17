@@ -1398,8 +1398,12 @@ mod tests {
         .expect_err("custom eosdt_file_prefix must fail");
         assert!(err_p.to_string().contains("eosDT_file_prefix"));
 
-        let mut custom_suffix = crate::eos_ctrls_io::EosControlsState::default();
-        custom_suffix.suffix_for_free_eos_z[0] = String::from("_ALT");
+        let mut suffix = custom_prefix.suffix_for_free_eos_z.clone();
+        suffix[0] = String::from("_ALT");
+        let custom_suffix = crate::eos_ctrls_io::EosControlsState {
+            suffix_for_free_eos_z: suffix,
+            ..Default::default()
+        };
         let err_s = super::eos_dt_get_from_controls(
             ht,
             1.0e-3,

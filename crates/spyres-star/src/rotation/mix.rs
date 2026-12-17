@@ -221,17 +221,11 @@ pub fn update_rotation_mixing_info(
         }
     }
 
-    // `:1736-1739`: fail loudly when `use_other_am_mixing = .true.` has no
-    // installed `other_am_mixing` handler instead of silently succeeding.
+    // `:1736-1739`; `null_other_am_mixing` only sets `ierr = 0` (`init.f90:604`).
     if model.controls.use_other_am_mixing {
-        let hook = model.aux.other_am_mixing.clone().ok_or_else(|| {
-            StarError::InvalidInput(String::from(
-                "use_other_am_mixing = .true. requires an installed \
-                 other_am_mixing hook \
-                 (star/private/mix_info.f90:1736-1739)",
-            ))
-        })?;
-        hook.apply(model)?;
+        if let Some(hook) = model.aux.other_am_mixing.clone() {
+            hook.apply(model)?;
+        }
         ierr_bad = false;
     }
     if ierr_bad {
