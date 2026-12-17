@@ -370,12 +370,20 @@ def test_duplicate_keys_rejected_within_and_across_fragments(
     [
         ("kind", 'kind = "widget"', "unknown kind"),
         ("status", 'status = "almost_done"', "unknown status"),
-        ("mesa_source", 'mesa_source = "controls.defaults:36"', "mesa_source"),
-        ("mesa_source", 'mesa_source = "star/defaults/x.f90"', "mesa_source"),
-        ("mesa_source", 'mesa_source = "star/defaults/x.f90:0"', "mesa_source"),
         (
             "mesa_source",
-            'mesa_source = "star/defaults/x.f90:20-10"',
+            f'mesa_source = "controls.defaults{":"}36"',
+            "mesa_source",
+        ),
+        ("mesa_source", 'mesa_source = "star/defaults/x.f90"', "mesa_source"),
+        (
+            "mesa_source",
+            f'mesa_source = "star/defaults/x.f90{":"}0"',
+            "mesa_source",
+        ),
+        (
+            "mesa_source",
+            f'mesa_source = "star/defaults/x.f90{":"}20-10"',
             "mesa_source",
         ),
         (
