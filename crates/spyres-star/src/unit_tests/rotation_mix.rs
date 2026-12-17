@@ -283,3 +283,58 @@ fn test_update_rotation_mixing_info_bad_d_mix_ierr_and_other_am_mixing() {
     update_rotation_mixing_info(&mut m).expect("ierr overwritten by hook");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn set_st_bad_d_st_returns_non_retriable_invalid_input() {
+    use crate::controls::StarError;
+    use crate::rotation::mix_info::set_rotation_mixing_info;
+
+    let mut m = rotating_zams_1m();
+    m.controls.stop_for_bad_nums = false;
+    m.controls.mix_wind.d_dsi_factor = 0.0;
+    m.controls.mix_wind.d_sh_factor = 0.0;
+    m.controls.mix_wind.d_ssi_factor = 0.0;
+    m.controls.mix_wind.d_es_factor = 1.0;
+    m.controls.mix_wind.d_gsf_factor = 0.0;
+    m.controls.mix_wind.d_st_factor = 1.0;
+    let k = m.nz / 2;
+    m.mixing_type[k] = MixingType::NoMixing;
+    m.omega[k] = 0.0;
+    m.aux.rotmix.grad_density[k] = 0.8;
+    m.aux.rotmix.grad_temperature[k] = 0.0;
+
+    let err = set_rotation_mixing_info(&mut m)
+        .expect_err("non-finite D_ST in set_ST must fail fatally");
+    assert!(matches!(err, StarError::InvalidInput(_)), "{err}");
+    assert!(!err.is_retriable(), "{err}");
+    let msg = err.to_string();
+    assert!(msg.contains("set_ST"), "{msg}");
+    assert!(msg.contains("1319-1335"), "{msg}");
+}
+
+#[test]
+fn set_st_bad_xmags0_returns_non_retriable_invalid_input() {
+    use crate::controls::StarError;
+    use crate::rotation::mix_info::set_rotation_mixing_info;
+
+    let mut m = rotating_zams_1m();
+    m.controls.stop_for_bad_nums = false;
+    m.controls.mix_wind.d_dsi_factor = 0.0;
+    m.controls.mix_wind.d_sh_factor = 0.0;
+    m.controls.mix_wind.d_ssi_factor = 0.0;
+    m.controls.mix_wind.d_es_factor = 1.0;
+    m.controls.mix_wind.d_gsf_factor = 0.0;
+    m.controls.mix_wind.d_st_factor = 1.0;
+    let k = m.nz / 2;
+    m.omega[k] = 1.0e200;
+    m.aux.rotmix.grad_density[k] = 10.0;
+    m.aux.rotmix.grad_temperature[k] = 0.0;
+
+    let err = set_rotation_mixing_info(&mut m)
+        .expect_err("non-finite xmags0 in set_ST must fail fatally");
+    assert!(matches!(err, StarError::InvalidInput(_)), "{err}");
+    assert!(!err.is_retriable(), "{err}");
+    let msg = err.to_string();
+    assert!(msg.contains("set_ST"), "{msg}");
+    assert!(msg.contains("1206-1220"), "{msg}");
+}
