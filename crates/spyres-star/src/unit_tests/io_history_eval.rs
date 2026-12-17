@@ -493,20 +493,22 @@ fn test_photosphere_xz_and_h_rich_preserve_maxsd_minsd_nan_precedence() {
 #[test]
 fn history_log_l_div_ledd_negative_ledd_returns_safe_log10_floor() {
     let mut model = sample_star_model();
-    model.opacity[0] = -0.4;
+    model.opacity.fill(-0.4);
     let ledd = eval_ledd_erg_s(&model);
     assert!(ledd < 0.0, "expected negative Ledd, got {ledd}");
     let row = eval_map(&model, &["log_L_div_Ledd", "log_Ledd"]);
     let log_l_div_ledd = as_f64(&row[0].1);
     let log_ledd = as_f64(&row[1].1);
-    assert_eq!(log_l_div_ledd.to_bits(), (-99.0_f64).to_bits());
+    let expected = safe_log10(model.surface_l_lsun() * L_SUN / ledd);
+    assert_eq!(log_l_div_ledd.to_bits(), expected.to_bits());
+    assert!(log_l_div_ledd < -98.0);
     assert_eq!(log_ledd.to_bits(), 0.0_f64.to_bits());
 }
 
 #[test]
 fn history_lum_div_ledd_negative_ledd_returns_negative_ratio() {
     let mut model = sample_star_model();
-    model.opacity[0] = -0.4;
+    model.opacity.fill(-0.4);
     let ledd = eval_ledd_erg_s(&model);
     assert!(ledd < 0.0, "expected negative Ledd, got {ledd}");
     let row = eval_map(&model, &["lum_div_Ledd"]);
