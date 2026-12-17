@@ -1000,9 +1000,10 @@ fn test_1923_binary_restore_mesh_on_retry_respects_prev_mesh_changed_per_star()
             bin: &mut BinarySystem,
         ) -> BinaryExtrasAction {
             let idx = self.calls.fetch_add(1, Ordering::SeqCst);
-            let s2 = match bin.companion {
-                crate::system::system::BinaryCompanion::Star(ref s2) => s2,
-                _ => panic!("expected star companion"),
+            let crate::system::system::BinaryCompanion::Star(ref s2) =
+                bin.companion
+            else {
+                panic!("expected star companion");
             };
             if idx == 0 {
                 if bin.donor.nz == self.pre_s1_nz || s2.nz == self.pre_s2_nz {
