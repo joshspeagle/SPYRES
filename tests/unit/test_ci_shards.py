@@ -768,3 +768,292 @@ def test_wheel_tests_ignored_unless_env_or_target_is_explicit(
     monkeypatch.delenv("SPYRES_WHEEL_PATH", raising=False)
     with pytest.raises(RuntimeError, match="SPYRES_WHEEL_PATH is required"):
         wheel_mod._resolve_wheel_path()
+
+
+def _load_export_shard_lcov_module() -> types.ModuleType:
+    """Load ``scripts/dashboard/export_shard_lcov.py`` directly for tests."""
+    path = REPO_ROOT / "scripts" / "dashboard" / "export_shard_lcov.py"
+    spec = importlib.util.spec_from_file_location("export_shard_lcov", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _write_fake_elf(
+    path: pathlib.Path,
+    *,
+    covmap: bool = True,
+    executable: bool = True,
+    elf: bool = True,
+) -> pathlib.Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = bytearray(b"\x7fELF" if elf else b"TEXT")
+    payload.extend(b"\x00" * 32)
+    if covmap:
+        payload.extend(b"__llvm_covmap\x00")
+    path.write_bytes(bytes(payload))
+    path.chmod(0o755 if executable else 0o644)
+    return path
+
+
+def test_export_shard_lcov_discovers_and_cleans_workspace_binaries(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Discovery picks instrumented workspace binaries and cleans stale ones."""
+    mod = _load_export_shard_lcov_module()
+    repo = tmp_path / "repo"
+    (repo / "crates" / "spyres-autodiff").mkdir(parents=True)
+    (repo / "crates" / "spyres-autodiff" / "Cargo.toml").write_text(
+        '[package]\nname = "spyres-autodiff"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+    (repo / "crates" / "spyres-py").mkdir(parents=True)
+    (repo / "crates" / "spyres-py" / "Cargo.toml").write_text(
+        '[package]\nname = "spyres-py"\nversion = "0.1.0"\n'
+        '[lib]\nname = "_rust"\n',
+        encoding="utf-8",
+    )
+    build_dir = tmp_path / "target"
+    v2_keep = _write_fake_elf(
+        build_dir
+        / "ci"
+        / "build"
+        / "spyres-autodiff"
+        / "aaaa1111"
+        / "out"
+        / "autodiff-aaaa1111"
+    )
+    v1_keep = _write_fake_elf(
+        build_dir / "ci" / "deps" / "spyres_autodiff-bbbb2222"
+    )
+    # Ignored artifacts: excluded crate, third-party dep, build script, .so,
+    # non-executable, uninstrumented, and non-ELF files.
+    py_v2 = _write_fake_elf(
+        build_dir
+        / "ci"
+        / "build"
+        / "spyres-py"
+        / "cccc3333"
+        / "out"
+        / "_rust-cccc3333"
+    )
+    py_v1 = _write_fake_elf(build_dir / "ci" / "deps" / "_rust-cccc3333")
+    third_party = _write_fake_elf(
+        build_dir / "ci" / "build" / "serde" / "dddd4444" / "out" / "b-dddd4444"
+    )
+    third_party_dep = _write_fake_elf(
+        build_dir / "ci" / "deps" / "other_crate-eeee5555"
+    )
+    build_script = _write_fake_elf(
+        build_dir
+        / "ci"
+        / "build"
+        / "spyres-autodiff"
+        / "ffff6666"
+        / "out"
+        / "build_script_build"
+    )
+    shared_obj = _write_fake_elf(
+        build_dir
+        / "ci"
+        / "build"
+        / "spyres-autodiff"
+        / "11112222"
+        / "out"
+        / "libfoo.so"
+    )
+    no_covmap = _write_fake_elf(
+        build_dir
+        / "ci"
+        / "build"
+        / "spyres-autodiff"
+        / "33334444"
+        / "out"
+        / "plain-33334444",
+        covmap=False,
+    )
+    not_exec = _write_fake_elf(
+        build_dir
+        / "ci"
+        / "build"
+        / "spyres-autodiff"
+        / "55556666"
+        / "out"
+        / "libhelper.a",
+        executable=False,
+    )
+    not_elf = _write_fake_elf(
+        build_dir
+        / "ci"
+        / "build"
+        / "spyres-autodiff"
+        / "77778888"
+        / "out"
+        / "script-77778888",
+        elf=False,
+    )
+
+    found = mod.discover_instrumented_executables(
+        build_dir,
+        "ci",
+        repo_root=repo,
+        exclude_crates=frozenset({"spyres-py"}),
+    )
+    assert [p.resolve() for p in found] == sorted(
+        [v2_keep.resolve(), v1_keep.resolve()],
+        key=str,
+    )
+
+    rc = mod.cmd_clean_stale(
+        build_dir,
+        "ci",
+        repo_root=repo,
+        exclude_crates=frozenset({"spyres-py"}),
+    )
+    assert rc == 0
+    assert not v2_keep.exists()
+    assert not v1_keep.exists()
+    for preserved in (
+        py_v2,
+        py_v1,
+        third_party,
+        third_party_dep,
+        build_script,
+        shared_obj,
+        no_covmap,
+        not_exec,
+        not_elf,
+    ):
+        assert preserved.exists()
+
+
+def test_export_shard_lcov_exports_per_binary_and_unions_hits(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each executable is exported separately and unioned via ``merge_lcov``."""
+    mod = _load_export_shard_lcov_module()
+    repo = tmp_path / "repo"
+    src_file = repo / "crates" / "spyres-autodiff" / "src" / "order3_gen.rs"
+    src_file.parent.mkdir(parents=True)
+    src_file.write_text(
+        "pub fn f() -> f64 {\n    1.0\n}\n"
+        "#[cfg(test)]\nmod tests {\n    fn t() {}\n}\n",
+        encoding="utf-8",
+    )
+    (repo / "crates" / "spyres-autodiff" / "Cargo.toml").write_text(
+        '[package]\nname = "spyres-autodiff"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+    target_dir = tmp_path / "target"
+    profraw = target_dir / "shard-1.profraw"
+    profraw.parent.mkdir(parents=True)
+    profraw.write_bytes(b"raw")
+
+    bin_a = _write_fake_elf(
+        target_dir
+        / "ci"
+        / "build"
+        / "spyres-autodiff"
+        / "1111aaaa"
+        / "out"
+        / "autodiff-1111aaaa"
+    )
+    bin_b = _write_fake_elf(
+        target_dir
+        / "ci"
+        / "build"
+        / "spyres-turb"
+        / "2222bbbb"
+        / "out"
+        / "turb-2222bbbb"
+    )
+
+    llvm_profdata = tmp_path / "llvm-profdata"
+    llvm_cov = tmp_path / "llvm-cov"
+    _write_fake_elf(llvm_profdata, covmap=False)
+    _write_fake_elf(llvm_cov, covmap=False)
+    monkeypatch.setenv("LLVM_PROFDATA", str(llvm_profdata))
+    monkeypatch.setenv("LLVM_COV", str(llvm_cov))
+
+    calls: list[list[str]] = []
+
+    def fake_run(
+        cmd: list[str],
+        *,
+        check: bool = False,
+        stdout: object = None,
+    ) -> subprocess.CompletedProcess[str]:
+        assert check is True
+        calls.append(list(cmd))
+        if cmd[0] == str(llvm_profdata):
+            out_idx = cmd.index("-o") + 1
+            pathlib.Path(cmd[out_idx]).write_bytes(b"profdata")
+        elif cmd[0] == str(llvm_cov):
+            # Exactly one executable object per `llvm-cov export` invocation.
+            assert cmd[-1] in {str(bin_a), str(bin_b)}
+            hits = "18" if cmd[-1] == str(bin_a) else "0"
+            assert stdout is not None and hasattr(stdout, "write")
+            stdout.write(
+                f"TN:\nSF:{src_file}\n"
+                f"DA:1,{hits}\nDA:2,{hits}\nDA:5,1\n"
+                "end_of_record\n"
+            )
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    out_lcov = tmp_path / "out" / "shard.lcov"
+    rc = mod.cmd_export(
+        repo_root=repo,
+        target_dir=target_dir,
+        build_dir=target_dir,
+        profile="ci",
+        out_lcov=out_lcov,
+    )
+    assert rc == 0
+    # 1 llvm-profdata merge + 2 separate llvm-cov export calls (never combined).
+    assert len(calls) == 3
+    assert calls[0][0] == str(llvm_profdata)
+    assert [c[-1] for c in calls[1:]] == sorted([str(bin_a), str(bin_b)])
+    exported = out_lcov.read_text(encoding="utf-8")
+    # Positive hit from `autodiff` wins; #[cfg(test)] lines stripped.
+    assert "DA:1,18\n" in exported
+    assert "DA:2,18\n" in exported
+    assert "DA:5," not in exported
+
+
+def test_export_shard_lcov_fails_closed_when_profraw_or_binaries_missing(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Export raises explicitly when profraws or executables are absent."""
+    mod = _load_export_shard_lcov_module()
+    target_dir = tmp_path / "target"
+    target_dir.mkdir()
+    with pytest.raises(RuntimeError, match=r"No \.profraw files"):
+        mod.cmd_export(
+            repo_root=tmp_path,
+            target_dir=target_dir,
+            build_dir=target_dir,
+            profile="ci",
+            out_lcov=tmp_path / "out.lcov",
+        )
+    (target_dir / "a.profraw").write_bytes(b"raw")
+    with pytest.raises(RuntimeError, match="No instrumented workspace"):
+        mod.cmd_export(
+            repo_root=tmp_path,
+            target_dir=target_dir,
+            build_dir=target_dir,
+            profile="ci",
+            out_lcov=tmp_path / "out.lcov",
+        )
+
+
+def test_run_coverage_sh_uses_per_binary_lcov_helper() -> None:
+    """`run_coverage.sh` cleans stale binaries and exports per binary."""
+    script = (
+        REPO_ROOT / "scripts" / "dashboard" / "run_coverage.sh"
+    ).read_text(encoding="utf-8")
+    assert "export_shard_lcov.py clean-stale" in script
+    assert "export_shard_lcov.py export" in script
+    assert "cargo llvm-cov report" not in script

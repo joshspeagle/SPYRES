@@ -58,6 +58,12 @@ case "$MODE" in
     # not depend on the thread count; cargo still runs tests in parallel.
     export RAYON_NUM_THREADS=1
     cargo llvm-cov clean --workspace
+    TARGET_DIR="${CARGO_LLVM_COV_TARGET_DIR:-$REPO_ROOT/target}"
+    BUILD_DIR="${CARGO_LLVM_COV_BUILD_DIR:-$TARGET_DIR}"
+    python3 scripts/dashboard/export_shard_lcov.py clean-stale \
+      --build-dir "$BUILD_DIR" \
+      --profile ci \
+      --exclude-crate spyres-py
     if [ "$PACKAGE" = "rest" ]; then
       SKIP_ARGS=()
       for name in "${RUST_SKIPS[@]}"; do SKIP_ARGS+=(--skip "$name"); done
@@ -70,9 +76,16 @@ case "$MODE" in
       python3 scripts/ci/cargo_test_shard.py --package "$PACKAGE" \
         --index "$INDEX" --total "$TOTAL" --profile ci "${SHARD_SKIPS[@]}"
     fi
-    cargo llvm-cov report --profile ci \
-      --ignore-filename-regex '(^|/)(unit_tests/|tests/|tests\.rs$|[^/]*_tests\.rs$)' \
-      --lcov --output-path "$OUT_LCOV"
+    # Export each instrumented binary separately and union line hits via
+    # `merge_lcov.py` so multi-object LLVM function deduplication cannot zero
+    # inlined routines across crates (#345).
+    python3 scripts/dashboard/export_shard_lcov.py export \
+      --repo-root "$REPO_ROOT" \
+      --target-dir "$TARGET_DIR" \
+      --build-dir "$BUILD_DIR" \
+      --profile ci \
+      --exclude-crate spyres-py \
+      --out-lcov "$OUT_LCOV"
     ;;
   rust-case-build)
     WHEEL_DIR="${2:?Usage: run_coverage.sh rust-case-build <wheel-dir>}"
