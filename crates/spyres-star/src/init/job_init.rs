@@ -296,6 +296,32 @@ pub fn init_model_from_restart_photo(
     }
 }
 
+/// Initializes a [`StarModel`] from `bundle` for a `run1_star` track with
+/// explicit `okay_to_restart` and `restart_filename` controls
+/// (`star/job/run_star_support.f90:124-160, 433-442`).
+///
+/// # Errors
+/// Returns [`StarError`] if initialization fails or terminates early before
+/// evolution starts (matching [`init_or_update_model_from_bundle`]).
+pub fn start_run1_star(
+    bundle: &InlistBundle,
+    extras: &mut dyn StarExtras,
+    okay_to_restart: bool,
+    restart_filename: &str,
+) -> Result<StarModel, StarError> {
+    match start_run1_star_outcome(
+        bundle,
+        extras,
+        okay_to_restart,
+        restart_filename,
+    )? {
+        InitModelOutcome::Model(m) => Ok(*m),
+        InitModelOutcome::Terminate(reason) => Err(StarError::InvalidInput(
+            format!("stage terminated during initialization: {reason}"),
+        )),
+    }
+}
+
 pub(crate) fn init_or_update_model_from_bundle_outcome(
     bundle: &InlistBundle,
     existing_model: Option<StarModel>,

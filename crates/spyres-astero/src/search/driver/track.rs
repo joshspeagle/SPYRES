@@ -3,12 +3,9 @@
 //! across tracks (`astero/private/astero_run_support.f90:58,193-256`).
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
 use spyres_star::controls::{StarError, StarJobControls};
-use spyres_star::init::init_extra::doing_restart;
-use spyres_star::init::job_init::init_or_update_model_from_bundle;
 use spyres_star::init::restart::RESTART_PHOTO_NAME;
 use spyres_star::inlist::parser::InlistBundle;
 use spyres_star::inlist::runner::{
@@ -16,6 +13,7 @@ use spyres_star::inlist::runner::{
     StageRunReport, StarLogsOptions,
 };
 use spyres_star::io::history_cols_legacy::extract_history_row;
+use spyres_star::start_run1_star;
 use spyres_star::state::aux_hooks::ResultReason;
 use spyres_star::state::model::StarModel;
 
@@ -317,82 +315,14 @@ pub(crate) fn init_obs_controls_for_bundle(
     base_bundle: &InlistBundle,
     ctrl: &mut AsteroSearchControls,
 ) -> Result<(), StarError> {
-    if base_bundle.controls.output.nu_max_sun > 0.0 {
-        ctrl.solar_nu_max = base_bundle.controls.output.nu_max_sun;
-    }
-    if base_bundle.controls.output.delta_nu_sun > 0.0 {
-        ctrl.solar_delta_nu = base_bundle.controls.output.delta_nu_sun;
-    }
-    let obs_data = init_obs_data(ctrl)?;
+    ctrl.solar_nu_max = base_bundle.controls.output.nu_max_sun;
+    ctrl.solar_delta_nu = base_bundle.controls.output.delta_nu_sun;
+    let obs_data = init_obs_data(ctrl).inspect_err(|_| {
+        println!(" failed in init_obs_data");
+    })?;
     ctrl.delta_nu = obs_data.delta_nu;
     ctrl.delta_nu_sigma = obs_data.delta_nu_sigma;
     ctrl.l0_n_obs = obs_data.l0_n_obs;
-    Ok(())
-}
-
-static NO_RESTART_INIT_SEQ: AtomicU64 = AtomicU64::new(0);
-
-/// Scoped staging copy of `case_dir` omitting `restart_photo` so Track 2+ can
-/// initialize a fresh star when `restart_photo` exists in `case_dir`
-/// (`okay_to_restart = .false.`, `astero_run_support.f90:235`,
-/// `run_star_support.f90:438-442`) without calling `pub(crate)` internals in
-/// `spyres-star`.
-struct NoRestartInitDir {
-    root: PathBuf,
-}
-
-impl NoRestartInitDir {
-    fn stage_without_restart_photo(case_dir: &Path) -> Result<Self, StarError> {
-        let seq = NO_RESTART_INIT_SEQ.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "spyres_astero_no_restart_{}_{}",
-            std::process::id(),
-            seq
-        ));
-        copy_without_restart(case_dir, &root, 0)?;
-        Ok(Self { root })
-    }
-}
-
-impl Drop for NoRestartInitDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
-}
-
-fn copy_without_restart(
-    src: &Path,
-    dst: &Path,
-    depth: usize,
-) -> Result<(), StarError> {
-    if depth > 12 {
-        return Ok(());
-    }
-    fs::create_dir_all(dst).map_err(|e| StarError::IoError(e.to_string()))?;
-    for entry in
-        fs::read_dir(src).map_err(|e| StarError::IoError(e.to_string()))?
-    {
-        let entry = entry.map_err(|e| StarError::IoError(e.to_string()))?;
-        let name = entry.file_name();
-        if depth == 0
-            && (name == RESTART_PHOTO_NAME
-                || name == "LOGS"
-                || name == "tracks"
-                || name == "docs"
-                || name == ".mesa_temp_cache")
-        {
-            continue;
-        }
-        let (sp, dp) = (entry.path(), dst.join(&name));
-        let meta =
-            fs::metadata(&sp).map_err(|e| StarError::IoError(e.to_string()))?;
-        if meta.is_dir() {
-            copy_without_restart(&sp, &dp, depth + 1)?;
-        } else if meta.is_file() {
-            fs::copy(&sp, &dp)
-                .map_err(|e| StarError::IoError(e.to_string()))?;
-        }
-    }
     Ok(())
 }
 
@@ -522,20 +452,12 @@ pub(super) fn run_track(
         current_surf_coef2: surf_coefs.1,
         module_ratios: module_ratios.clone(),
     };
-    let _no_restart_guard;
-    let mut model = if !okay_to_restart
-        && doing_restart(&bundle.case_dir.join(RESTART_PHOTO_NAME))
-    {
-        let staged =
-            NoRestartInitDir::stage_without_restart_photo(&bundle.case_dir)?;
-        let mut init_bundle = bundle.clone();
-        init_bundle.case_dir.clone_from(&staged.root);
-        _no_restart_guard = Some(staged);
-        init_or_update_model_from_bundle(&init_bundle, None, &mut extras)?
-    } else {
-        _no_restart_guard = None;
-        init_or_update_model_from_bundle(&bundle, None, &mut extras)?
-    };
+    let mut model = start_run1_star(
+        &bundle,
+        &mut extras,
+        okay_to_restart,
+        RESTART_PHOTO_NAME,
+    )?;
     persistent_state.apply_after_init(&mut model);
     // Sync photo/restart-restored `astero_using_revised_max_yr_dt` and
     // `astero_revised_max_yr_dt` (`photo_in.f90:85-86, 119-120`) onto

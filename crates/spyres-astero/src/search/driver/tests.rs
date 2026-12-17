@@ -411,7 +411,10 @@ impl Drop for ScopedTempTestDir {
     }
 }
 
-fn write_zams_start_model(dir: &std::path::Path, model_number: usize) -> StarModel {
+fn write_zams_start_model(
+    dir: &std::path::Path,
+    model_number: usize,
+) -> StarModel {
     use spyres_star::controls::{AtmOption, AtmTTauOpacity, AtmTTauRelation};
     use spyres_star::state::star_lib::star_write_model;
     use spyres_star::{load_zams_model, set_hydro_vars};
@@ -512,6 +515,20 @@ fn init_obs_data_startup_fails_loudly_on_kjeldsen_without_delta_nu_or_orders() {
     .expect("write astero controls");
 
     let ctrl = parse_astero_search_controls(dir).expect("parse astero");
+    if std::env::var("SPYRES_CHILD_INIT_OBS_STDOUT").as_deref() == Ok("1") {
+        let _ = run_star_astero_with_case_hooks(
+            dir,
+            "inlist",
+            None,
+            &ctrl,
+            StarLogsOptions::default(),
+            InlistLoadOptions::default(),
+            None,
+        )
+        .expect_err("child must fail");
+        return;
+    }
+
     let err = run_star_astero_with_case_hooks(
         dir,
         "inlist",
@@ -530,6 +547,89 @@ fn init_obs_data_startup_fails_loudly_on_kjeldsen_without_delta_nu_or_orders() {
         ),
         "unexpected error: {err:?}"
     );
+
+    let out = std::process::Command::new(
+        std::env::current_exe().expect("current test exe"),
+    )
+    .env("SPYRES_CHILD_INIT_OBS_STDOUT", "1")
+    .args([
+        "--exact",
+        "search::driver::tests::init_obs_data_startup_fails_loudly_on_kjeldsen_without_delta_nu_or_orders",
+        "--nocapture",
+    ])
+    .output()
+    .expect("spawn child stdout check");
+    assert!(
+        out.status.success(),
+        "child test exited with {:?}",
+        out.status
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let pos_msg = stdout
+        .find("\n must supply value for delta_nu\n")
+        .or_else(|| {
+            stdout
+                .starts_with(" must supply value for delta_nu\n")
+                .then_some(0)
+        })
+        .expect("stdout must contain ' must supply value for delta_nu'");
+    let pos_wrap = stdout
+        .find("\n failed in init_obs_data\n")
+        .expect("stdout must contain ' failed in init_obs_data'");
+    assert!(
+        pos_msg < pos_wrap,
+        "expected helper message before wrapper:\n{stdout}"
+    );
+}
+
+#[test]
+fn init_obs_controls_unconditionally_copies_bundle_solar_constants() {
+    use std::fs;
+
+    use super::init_obs_controls_for_bundle;
+    use crate::inlist::controls::AsteroSearchControls;
+    use spyres_star::inlist::parser::InlistBundle;
+
+    let tmp = ScopedTempTestDir::new("init_obs_solar_uncond");
+    let dir = tmp.path();
+    fs::write(
+        dir.join("inlist"),
+        "&star_job\n\
+         /\n\
+         &controls\n\
+           nu_max_sun = 0.0d0\n\
+           delta_nu_sun = -1.0d0\n\
+         /\n",
+    )
+    .expect("write nonpos solar inlist");
+    let bundle_nonpos = InlistBundle::from_file_in_case_dir(dir, "inlist")
+        .expect("parse nonpos solar bundle");
+    let mut ctrl = AsteroSearchControls {
+        solar_nu_max: 3090.0,
+        solar_delta_nu: 135.1,
+        ..AsteroSearchControls::default()
+    };
+    init_obs_controls_for_bundle(&bundle_nonpos, &mut ctrl)
+        .expect("nl(0)=0 succeeds regardless of nonpositive solar constants");
+    assert_eq!(ctrl.solar_nu_max, 0.0);
+    assert_eq!(ctrl.solar_delta_nu, -1.0);
+
+    fs::write(
+        dir.join("inlist"),
+        "&star_job\n\
+         /\n\
+         &controls\n\
+           nu_max_sun = 2550.0d0\n\
+           delta_nu_sun = 118.0d0\n\
+         /\n",
+    )
+    .expect("write custom solar inlist");
+    let bundle_custom = InlistBundle::from_file_in_case_dir(dir, "inlist")
+        .expect("parse custom solar bundle");
+    init_obs_controls_for_bundle(&bundle_custom, &mut ctrl)
+        .expect("nl(0)=0 succeeds for custom solar constants");
+    assert_eq!(ctrl.solar_nu_max, 2550.0);
+    assert_eq!(ctrl.solar_delta_nu, 118.0);
 }
 
 #[test]
@@ -538,8 +638,8 @@ fn init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls() {
 
     use super::run_star_astero_with_case_hooks;
     use crate::eval::surface_corr::{
-        estimate_l0_n_obs_with_numax, eval_kjeldsen_corr_with_solar_and_all_obs,
-        init_obs_data,
+        estimate_l0_n_obs_with_numax,
+        eval_kjeldsen_corr_with_solar_and_all_obs, init_obs_data,
     };
     use crate::inlist::controls::AsteroSearchControls;
     use crate::inlist::parser::parse_astero_search_controls;
@@ -589,8 +689,7 @@ mod.osc.cst.int.out
         ..AsteroSearchControls::default()
     };
     AsteroAdipls::begin_run(dir);
-    let mut adipls =
-        AsteroAdipls::init(dir, &base_ctrl).expect("adipls init");
+    let mut adipls = AsteroAdipls::init(dir, &base_ctrl).expect("adipls init");
     let raw_l0 = adipls
         .get_one_el_info(&zams, 0, 1500.0, 4000.0, 120, 135.0, true)
         .expect("l=0 modes");
@@ -943,7 +1042,8 @@ fn photo_and_restart_preserve_revised_max_yr_dt_and_only_track1_restarts() {
                 assert!(model.star_age <= 1300.0 + 1.0e-12);
                 assert!(model.aux.step_hist.astero_using_revised_max_yr_dt);
                 assert!(
-                    (model.aux.step_hist.astero_revised_max_yr_dt - 150.0).abs()
+                    (model.aux.step_hist.astero_revised_max_yr_dt - 150.0)
+                        .abs()
                         <= 1.0e-12
                 );
                 assert!(
@@ -1168,5 +1268,7 @@ fn photo_and_restart_preserve_revised_max_yr_dt_and_only_track1_restarts() {
         (photo_end.aux.step_hist.astero_revised_max_yr_dt - 150.0).abs()
             <= 1.0e-12
     );
-    assert!((photo_end.controls.max_years_for_timestep - 150.0).abs() <= 1.0e-12);
+    assert!(
+        (photo_end.controls.max_years_for_timestep - 150.0).abs() <= 1.0e-12
+    );
 }
