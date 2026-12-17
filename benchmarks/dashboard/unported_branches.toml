@@ -17,8 +17,8 @@ deferred_scope = 1
 api_subset = 12
 upstream_faithful = 11
 stale_scaffolding = 20
-comment_hits = 101
-stale_comments = 49
+comment_hits = 98
+stale_comments = 46
 
 [[branches]]
 id = "adipls::srdist::i_inout_files_error"
@@ -1087,22 +1087,6 @@ is_unwired = false
 snippet = "//! not ported yet (`#286`); see [`crate::micro::op_mono`] for the points where"
 
 [[stale_comments]]
-path = "crates/spyres-star/src/controls/star_job.rs"
-crate = "spyres-star"
-symbol = "star_job"
-pattern_tag = "str:not_ported"
-is_unwired = false
-snippet = "/// `relax_initial_angular_momentum` (not ported; an error, #436)."
-
-[[stale_comments]]
-path = "crates/spyres-star/src/controls/star_job.rs"
-crate = "spyres-star"
-symbol = "star_job"
-pattern_tag = "str:not_ported"
-is_unwired = false
-snippet = "/// from the file's two state variables (not ported, #436)."
-
-[[stale_comments]]
 path = "crates/spyres-star/src/hydro/brunt_surf.rs"
 crate = "spyres-star"
 symbol = "brunt_surf"
@@ -1149,14 +1133,6 @@ symbol = "parser"
 pattern_tag = "str:not_ported"
 is_unwired = false
 snippet = "/// case handler is not ported) honour it the same way."
-
-[[stale_comments]]
-path = "crates/spyres-star/src/mesh/remove_surface_cut.rs"
-crate = "spyres-star"
-symbol = "remove_surface_cut"
-pattern_tag = "str:not_ported"
-is_unwired = false
-snippet = "// not ported, #505; default `.false.`). The ZAMS model is built without"
 
 [[stale_comments]]
 path = "crates/spyres-star/src/micro/op_mono.rs"
