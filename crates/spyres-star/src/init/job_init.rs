@@ -336,6 +336,9 @@ pub(crate) fn start_run1_star_outcome(
     )
 }
 
+/// Builds the initial `&controls` namelist state from the stage inlist bundle
+/// (`star/job/run_star_support.f90:382-383`, `star/public/star_lib.f90:273-279`,
+/// `star/private/ctrls_io.f90:595-611`).
 pub(crate) fn controls_namelist_from_bundle(
     bundle: &InlistBundle,
 ) -> crate::controls::read_controls::ControlsNamelist {
@@ -352,22 +355,13 @@ fn init_or_update_model_impl(
     existing_is_zams_seed: bool,
     restart_filename: Option<&str>,
 ) -> Result<InitModelOutcome, StarError> {
-    let mut outcome = init_or_update_model_impl_inner(
+    init_or_update_model_impl_inner(
         bundle,
         existing_model,
         extras,
         existing_is_zams_seed,
         restart_filename,
-    )?;
-    // Defensive fallback: every `Model` path populates `controls_namelist`
-    // before `extras_startup` so mid-run `star_read_controls` works inside
-    // startup hooks and keeps its namelist updates
-    // (`star/private/ctrls_io.f90:600-711`).
-    if let InitModelOutcome::Model(m) = &mut outcome {
-        m.controls_namelist
-            .get_or_insert_with(|| controls_namelist_from_bundle(bundle));
-    }
-    Ok(outcome)
+    )
 }
 
 /// Runs [`model_builder_tail`] with the settings `model_builder` holds
@@ -624,6 +618,9 @@ fn init_or_update_model_impl_inner(
         );
         shell.eos_config = bundle.eos_config;
         shell.kap_config = bundle.kap_config.clone();
+        // `star_setup` populates `&controls` namelist state before
+        // `extras_controls` (`star/job/run_star_support.f90:382-383, 419-421`,
+        // `star/private/ctrls_io.f90:595-611`).
         shell.controls_namelist = Some(controls_namelist_from_bundle(bundle));
         // `add_fpe_checks` and `multiply_tolerances` after `star_setup`
         // (`star/job/run_star_support.f90:386-392, 3612-3677`).
@@ -1045,6 +1042,10 @@ fn init_or_update_model_impl_inner(
     }
     model.eos_config = bundle.eos_config;
     model.kap_config = bundle.kap_config.clone();
+    // Preserve `&controls` namelist state across `do_load1_star` (including
+    // `star_load_restart_photo`) so `star_read_controls` succeeds inside
+    // `do_star_job_controls_after` and `extras_startup`
+    // (`star/job/run_star_support.f90:443-447, 459-460, 1620-1628`).
     model.controls_namelist = Some(controls_namelist_from_bundle(bundle));
 
     // The hooks `extras_controls` installed before the model was built or
