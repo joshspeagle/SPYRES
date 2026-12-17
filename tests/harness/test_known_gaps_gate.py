@@ -858,7 +858,10 @@ def test_gate_accepts_real_case_report_payload_with_ci_flags(
             strict_records.append(rec)
             continue
         gap = gaps.get((rec.suite, rec.case))
-        if gap is not None and gap.gap_kind != "artifact":
+        if gap is not None and gap.gap_kind not in (
+            "artifact",
+            "photo_restart",
+        ):
             new_verdict = (
                 rec.verdict
                 if rec.verdict.startswith(
