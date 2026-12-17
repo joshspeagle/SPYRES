@@ -587,3 +587,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Invariant coverage, scope uniqueness, FIELD_MAP alignment, and spyres-py exposure tests for star and binary state-field migration rows (#1821)."
 
+[[tests]]
+path = "tests/migrate/test_migration_map_hooks.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Invariant coverage, scope-uniqueness, and extras_routines cross-reference tests for MESA 26.4.1 hook rows (#1820)."
+
