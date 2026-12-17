@@ -3,10 +3,13 @@
 //! across tracks (`astero/private/astero_run_support.f90:58,193-256`).
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use spyres_star::controls::{StarError, StarJobControls};
+use spyres_star::init::init_extra::doing_restart;
 use spyres_star::init::job_init::init_or_update_model_from_bundle;
+use spyres_star::init::restart::RESTART_PHOTO_NAME;
 use spyres_star::inlist::parser::InlistBundle;
 use spyres_star::inlist::runner::{
     run_inlist_stage_with_logs, termination_code_string_okay_opt,
@@ -19,6 +22,7 @@ use spyres_star::state::model::StarModel;
 use crate::eval::sample::{
     eval_model_astero_sample_with_output_root, AsteroSampleResult,
 };
+use crate::eval::surface_corr::init_obs_data;
 use crate::inlist::controls::{
     AsteroParamSet, AsteroSearchControls, MAX_CONSTRAINTS,
 };
@@ -204,16 +208,17 @@ impl PersistentStarState {
             sh.total_energy_end = self.total_energy_end;
             sh.error_in_energy_conservation = self.error_in_energy_conservation;
         }
-        // After each `run1_star`, `astero_run_support.f90:231-233` resets
-        // `max_years_for_timestep = initial_max_years_for_timestep`,
-        // `astero_using_revised_max_yr_dt = .false.`, and
-        // `astero_revised_max_yr_dt = s% max_years_for_timestep`. Because
-        // Because `astero_def.f90:514` leaves `initial_max_years_for_timestep`
+        // Reset between fresh non-photo tracks (`astero_run_support.f90:231-233`),
+        // without clobbering values restored from `restart_photo` or
+        // `load_saved_photo` (`photo_in.f90:85-86, 119-120`). Because
+        // `astero_def.f90:514` leaves `initial_max_years_for_timestep`
         // unassigned (`.bss` `0.0d0` in compiled MESA 26.4.1, #1747, matching
         // `star/private/init.f90:355-356`), Track 2+ starts at `(false, 0.0)`
         // while `star_setup` reloads `max_years_for_timestep` from `&controls`.
-        sh.astero_using_revised_max_yr_dt = false;
-        sh.astero_revised_max_yr_dt = 0.0;
+        if model.aux.restart_photo.is_none() {
+            sh.astero_using_revised_max_yr_dt = false;
+            sh.astero_revised_max_yr_dt = 0.0;
+        }
         if self.using_revised_net_name && !sh.using_revised_net_name {
             sh.using_revised_net_name = true;
             sh.revised_net_name.clone_from(&self.revised_net_name);
@@ -305,6 +310,92 @@ impl PersistentStarState {
     }
 }
 
+/// Synchronizes solar reference constants (`nu_max_sun`, `delta_nu_sun`) from
+/// `base_bundle` and runs `init_obs_data` (`astero/private/astero_run_support.f90:147-153`,
+/// `astero/private/astero_support.f90:590-699`).
+pub(crate) fn init_obs_controls_for_bundle(
+    base_bundle: &InlistBundle,
+    ctrl: &mut AsteroSearchControls,
+) -> Result<(), StarError> {
+    if base_bundle.controls.output.nu_max_sun > 0.0 {
+        ctrl.solar_nu_max = base_bundle.controls.output.nu_max_sun;
+    }
+    if base_bundle.controls.output.delta_nu_sun > 0.0 {
+        ctrl.solar_delta_nu = base_bundle.controls.output.delta_nu_sun;
+    }
+    let obs_data = init_obs_data(ctrl)?;
+    ctrl.delta_nu = obs_data.delta_nu;
+    ctrl.delta_nu_sigma = obs_data.delta_nu_sigma;
+    ctrl.l0_n_obs = obs_data.l0_n_obs;
+    Ok(())
+}
+
+static NO_RESTART_INIT_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Scoped staging copy of `case_dir` omitting `restart_photo` so Track 2+ can
+/// initialize a fresh star when `restart_photo` exists in `case_dir`
+/// (`okay_to_restart = .false.`, `astero_run_support.f90:235`,
+/// `run_star_support.f90:438-442`) without calling `pub(crate)` internals in
+/// `spyres-star`.
+struct NoRestartInitDir {
+    root: PathBuf,
+}
+
+impl NoRestartInitDir {
+    fn stage_without_restart_photo(case_dir: &Path) -> Result<Self, StarError> {
+        let seq = NO_RESTART_INIT_SEQ.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "spyres_astero_no_restart_{}_{}",
+            std::process::id(),
+            seq
+        ));
+        copy_without_restart(case_dir, &root, 0)?;
+        Ok(Self { root })
+    }
+}
+
+impl Drop for NoRestartInitDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn copy_without_restart(
+    src: &Path,
+    dst: &Path,
+    depth: usize,
+) -> Result<(), StarError> {
+    if depth > 12 {
+        return Ok(());
+    }
+    fs::create_dir_all(dst).map_err(|e| StarError::IoError(e.to_string()))?;
+    for entry in
+        fs::read_dir(src).map_err(|e| StarError::IoError(e.to_string()))?
+    {
+        let entry = entry.map_err(|e| StarError::IoError(e.to_string()))?;
+        let name = entry.file_name();
+        if depth == 0
+            && (name == RESTART_PHOTO_NAME
+                || name == "LOGS"
+                || name == "tracks"
+                || name == "docs"
+                || name == ".mesa_temp_cache")
+        {
+            continue;
+        }
+        let (sp, dp) = (entry.path(), dst.join(&name));
+        let meta =
+            fs::metadata(&sp).map_err(|e| StarError::IoError(e.to_string()))?;
+        if meta.is_dir() {
+            copy_without_restart(&sp, &dp, depth + 1)?;
+        } else if meta.is_file() {
+            fs::copy(&sp, &dp)
+                .map_err(|e| StarError::IoError(e.to_string()))?;
+        }
+    }
+    Ok(())
+}
+
 /// Evolves one stellar track for `params`, optionally streaming `LOGS/history.data`,
 /// with the case's `set_param` hook ([`AsteroCaseHooks`]) (`eval1`,
 /// `astero/private/astero_run_support.f90:230-256`).
@@ -332,6 +423,8 @@ pub fn run_single_astero_track_with_case_hooks(
     // `run1_star` loads the star again for each sample, defining its net
     // again (`astero/private/astero_run_support.f90:224-235`, #1656).
     spyres_star::micro::rates_run::begin_star();
+    let mut active_ctrl = ctrl.clone();
+    init_obs_controls_for_bundle(base_bundle, &mut active_ctrl)?;
     let output_root = logs_opts.output_root.unwrap_or(case_dir);
     // Measured emulation (#169, #796, #1058; [Parity] #1058): upstream
     // `astero_def.f90:590` leaves `surf_coef1`/`surf_coef2` uninitialized in
@@ -342,7 +435,7 @@ pub fn run_single_astero_track_with_case_hooks(
     let mut persistent_state = PersistentStarState::from_job(&base_bundle.job);
     let outcome = run_track(
         base_bundle,
-        ctrl,
+        &active_ctrl,
         params,
         sample_number,
         max_steps_cap,
@@ -354,6 +447,7 @@ pub fn run_single_astero_track_with_case_hooks(
         &mut surf_coefs,
         &mut module_ratios,
         &mut persistent_state,
+        true,
     )?;
     Ok((outcome.sample, outcome.stage, outcome.model))
 }
@@ -383,6 +477,7 @@ pub(super) fn run_track(
     surf_coefs: &mut (f64, f64),
     module_ratios: &mut Option<AsteroSampleResult>,
     persistent_state: &mut PersistentStarState,
+    okay_to_restart: bool,
 ) -> Result<TrackRunOutcome, StarError> {
     let mut bundle = base_bundle.clone();
     persistent_state.apply_to_job(&mut bundle.job);
@@ -427,9 +522,33 @@ pub(super) fn run_track(
         current_surf_coef2: surf_coefs.1,
         module_ratios: module_ratios.clone(),
     };
-    let mut model =
-        init_or_update_model_from_bundle(&bundle, None, &mut extras)?;
+    let _no_restart_guard;
+    let mut model = if !okay_to_restart
+        && doing_restart(&bundle.case_dir.join(RESTART_PHOTO_NAME))
+    {
+        let staged =
+            NoRestartInitDir::stage_without_restart_photo(&bundle.case_dir)?;
+        let mut init_bundle = bundle.clone();
+        init_bundle.case_dir.clone_from(&staged.root);
+        _no_restart_guard = Some(staged);
+        init_or_update_model_from_bundle(&init_bundle, None, &mut extras)?
+    } else {
+        _no_restart_guard = None;
+        init_or_update_model_from_bundle(&bundle, None, &mut extras)?
+    };
     persistent_state.apply_after_init(&mut model);
+    // Sync photo/restart-restored `astero_using_revised_max_yr_dt` and
+    // `astero_revised_max_yr_dt` (`photo_in.f90:85-86, 119-120`) onto
+    // `AsteroTrackExtras` before step 1, and fall back to the initialized
+    // `model.controls.max_years_for_timestep` on non-photo tracks.
+    extras.astero_using_revised_max_yr_dt =
+        model.aux.step_hist.astero_using_revised_max_yr_dt;
+    extras.astero_revised_max_yr_dt =
+        if model.aux.step_hist.astero_using_revised_max_yr_dt {
+            model.aux.step_hist.astero_revised_max_yr_dt
+        } else {
+            model.controls.max_years_for_timestep
+        };
     let mut logs_writer = logs_opts
         .build_writer_with_extras(&mut model, case_dir, None, &extras)?;
     let mut stage = run_inlist_stage_with_logs(
