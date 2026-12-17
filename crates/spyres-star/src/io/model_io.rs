@@ -1248,16 +1248,27 @@ pub(crate) fn read_mod_str_with_net_hook(
     } else {
         (pre_mstar, 0.0)
     };
-    let is_rsp_mod =
-        controls.rsp_flag || parsed.header_cols.iter().any(|c| c == "et_RSP");
+    // Structural SPYRES guard (no upstream line): `rsp/driver.rs` peeks at
+    // `load_saved_model` before `job_init.rs`, so run `net_hook` there only
+    // when the parsed `rsp_flag` matches `rsp/driver.rs`'s handled check.
+    let will_set_rsp_flag = if parsed.file_type_opt.is_some() {
+        controls.rsp_flag
+    } else {
+        parsed.header_cols.iter().any(|c| c == "et_RSP")
+    };
     let should_run_net_hook =
-        net_hook.is_some() && (!only_if_rsp || is_rsp_mod);
+        net_hook.is_some() && (!only_if_rsp || will_set_rsp_flag);
     let net_shell = if should_run_net_hook {
+        let pre_species = header_species.ok_or_else(|| {
+            StarError::IoError(String::from(
+                "missing species in .mod header (star/private/read_model.f90:365)",
+            ))
+        })?;
         let hook = net_hook.as_mut().expect("checked Some");
         Some(hook(
             &controls,
             &job,
-            header_species.unwrap_or(0),
+            pre_species,
             pre_mstar,
             pre_xmstar,
             pre_m_center,

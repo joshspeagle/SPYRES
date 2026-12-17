@@ -232,33 +232,31 @@ pub(crate) fn new_rsp_star_with_extras(
     crate::rsp::def::check_ibotom(&controls.rsp, nzn_init)?;
     let mut model = if let Some((bundle, hooks)) = bundle_ctx {
         let mstar = controls.initial_mass * spyres_const::M_SUN;
-        let net_res = crate::init::job_init::run_model_builder_set_net(
+        let net_shell = crate::init::job_init::run_model_builder_set_net(
             crate::init::job_init::ModelBuilderNetShellSpec {
                 controls,
                 job,
                 net_name: &net_name,
                 pre_species: 0,
                 pre_nz: nzn_init,
-                masses: (mstar, mstar, 0.0),
+                masses: (mstar, 0.0, mstar),
                 eos_config: *eos_config,
                 kap_config: kap_config.clone(),
                 bundle,
                 hooks,
                 rates_run: None,
+                initial_xtra: None,
             },
             extras,
         )
         .inspect_err(|_| println!(" failed in do_micro_change_net"))?;
         let mut m = StarModel::new(
             nzn_init,
-            net_res.shell.chem_id.clone(),
-            net_res.shell.job.clone(),
-            net_res.shell.controls.clone(),
+            net_shell.chem_id.clone(),
+            net_shell.job.clone(),
+            net_shell.controls.clone(),
         );
-        crate::init::job_init::apply_model_builder_net_state(
-            &mut m,
-            net_res.shell,
-        );
+        crate::init::job_init::apply_model_builder_net_state(&mut m, net_shell);
         m
     } else {
         let net = get_or_load_net(&net_name, None)?;

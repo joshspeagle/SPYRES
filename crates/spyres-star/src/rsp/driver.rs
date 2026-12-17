@@ -230,7 +230,7 @@ pub(crate) fn init_rsp_model_from_bundle(
                             pre_xmstar: f64,
                             pre_m_center: f64| {
             let mod_net = mod_job.net_name.trim_end().to_string();
-            let net_res = crate::init::job_init::run_model_builder_set_net(
+            let net_shell = crate::init::job_init::run_model_builder_set_net(
                 crate::init::job_init::ModelBuilderNetShellSpec {
                     controls: mod_controls.clone(),
                     job: mod_job.clone(),
@@ -243,6 +243,7 @@ pub(crate) fn init_rsp_model_from_bundle(
                     bundle,
                     hooks,
                     rates_run: None,
+                    initial_xtra: None,
                 },
                 extras,
             )
@@ -251,7 +252,7 @@ pub(crate) fn init_rsp_model_from_bundle(
                     " do_read_saved_model failed in set_net for net_name = {mod_net}"
                 );
             })?;
-            Ok(net_res.shell)
+            Ok(net_shell)
         };
         let mut m = read_mod_str_with_net_hook(
             &text,
