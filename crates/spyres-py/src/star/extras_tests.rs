@@ -264,3 +264,551 @@ mod photo_read_snapshot_tests {
         });
     }
 }
+
+#[cfg(test)]
+mod unconditional_hooks_py_adapter_tests {
+    use std::ffi::CString;
+    use std::path::Path;
+
+    use pyo3::types::{PyAnyMethods, PyModule};
+    use pyo3::Python;
+    use spyres_astero::{AsteroCaseHooks, AsteroSearchControls};
+    use spyres_binary::{
+        BinaryExtras, BinaryExtrasAction, BinaryInlistControls, BinarySystem,
+    };
+    use spyres_const::MSUN;
+    use spyres_star::inlist::parser::InlistBundle;
+    use spyres_star::inlist::runner::StarExtras;
+    use spyres_star::micro::micro::{resolve_model_net, set_net_with_extras};
+    use spyres_star::micro::net::current_rate_factors;
+    use spyres_star::{
+        load_zams_model, StarControls, StarJobControls, StarModel,
+    };
+
+    use crate::binary_astero::astero_case_hooks_py::PyAsteroCaseHooksAdapter;
+    use crate::binary_astero::binary_extras_adapter_py::PyBinaryExtrasAdapter;
+    use crate::star::extras_adapter_setup_py::PyStarExtrasAdapter;
+
+    fn init_py() {
+        static PY_INIT: std::sync::Once = std::sync::Once::new();
+        PY_INIT.call_once(Python::initialize);
+    }
+
+    fn py_instance(
+        py: Python<'_>,
+        src: &str,
+        class_name: &str,
+    ) -> pyo3::Py<pyo3::PyAny> {
+        let code = CString::new(src).expect("valid cstr");
+        let module = PyModule::from_code(
+            py,
+            &code,
+            c"test_unconditional_hooks.py",
+            c"test_unconditional_hooks",
+        )
+        .expect("compile test module");
+        module
+            .getattr(class_name)
+            .expect("class attr")
+            .call0()
+            .expect("instantiate")
+            .unbind()
+    }
+
+    fn make_binary_point_mass() -> BinarySystem {
+        let mut donor = load_zams_model(
+            StarControls {
+                initial_mass: 1.0,
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("zams");
+        spyres_star::io::report::set_phot_info(&mut donor);
+        BinarySystem::from_controls_point_mass(
+            donor,
+            BinaryInlistControls {
+                m1_msun: 1.0,
+                m2_msun: 0.8,
+                initial_period_in_days: 5.0,
+                terminate_if_initial_overflow: false,
+                ..BinaryInlistControls::default()
+            },
+        )
+        .expect("binary")
+    }
+
+    #[test]
+    fn binary_start_step_py_adapter_absent_returns_keep_going() {
+        init_py();
+        let mut sys = make_binary_point_mass();
+        let mut absent = Python::attach(|py| {
+            let obj = py_instance(py, "class Empty:\n    pass\n", "Empty");
+            PyBinaryExtrasAdapter::new(py, obj).expect("adapter")
+        });
+        assert_eq!(
+            absent.start_step(&mut sys).expect("absent start_step"),
+            BinaryExtrasAction::KeepGoing
+        );
+    }
+
+    #[test]
+    fn binary_start_step_py_adapter_applies_returned_updates() {
+        init_py();
+        let mut sys = make_binary_point_mass();
+        let mut updater = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class Hook:\n\
+                 \x20   def extras_binary_start_step(self, s):\n\
+                 \x20       assert s['model_number'] == 0\n\
+                 \x20       return ('keep_going', {'max_implicit_abs_mdot': 1234.0})\n",
+                "Hook",
+            );
+            PyBinaryExtrasAdapter::new(py, obj).expect("adapter")
+        });
+        assert_eq!(
+            updater.start_step(&mut sys).expect("updater start_step"),
+            BinaryExtrasAction::KeepGoing
+        );
+        assert_eq!(
+            sys.controls.max_implicit_abs_mdot.to_bits(),
+            1234.0_f64.to_bits()
+        );
+    }
+
+    #[test]
+    fn binary_start_step_py_adapter_parses_terminate() {
+        init_py();
+        let mut sys = make_binary_point_mass();
+        let mut terminator = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class Stop:\n\
+                 \x20   def extras_binary_start_step(self, s):\n\
+                 \x20       return 'terminate'\n",
+                "Stop",
+            );
+            PyBinaryExtrasAdapter::new(py, obj).expect("adapter")
+        });
+        assert_eq!(
+            terminator
+                .start_step(&mut sys)
+                .expect("terminate start_step"),
+            BinaryExtrasAction::Terminate(String::from(
+                "extras_binary_start_step"
+            ))
+        );
+    }
+
+    #[test]
+    fn binary_start_step_py_adapter_propagates_python_exception() {
+        init_py();
+        let mut sys = make_binary_point_mass();
+        let mut failing = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class Bad:\n\
+                 \x20   def extras_binary_start_step(self, s):\n\
+                 \x20       raise RuntimeError('py start_step boom')\n",
+                "Bad",
+            );
+            PyBinaryExtrasAdapter::new(py, obj).expect("adapter")
+        });
+        let err = failing
+            .start_step(&mut sys)
+            .expect_err("python error must fail start_step");
+        assert!(err.to_string().contains("py start_step boom"));
+    }
+
+    fn make_empty_inlist_bundle() -> InlistBundle {
+        let inlist_path = std::env::temp_dir().join(format!(
+            "spyres_py_astero_hooks_{}.inlist",
+            std::process::id()
+        ));
+        std::fs::write(&inlist_path, "&star_job\n/\n&controls\n/\n")
+            .expect("write temp inlist");
+        let bundle = InlistBundle::from_file(&inlist_path).expect("bundle");
+        let _ = std::fs::remove_file(&inlist_path);
+        bundle
+    }
+
+    #[test]
+    fn astero_case_hooks_py_adapter_optional_hooks_absent_succeed_as_noop() {
+        init_py();
+        let mut model = load_zams_model(
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect("zams");
+        spyres_star::io::report::set_phot_info(&mut model);
+        let mut bundle = make_empty_inlist_bundle();
+        let ctrl = AsteroSearchControls::default();
+
+        let (mut minimal, min_py) = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class Minimal:\n\
+                 \x20   def set_param(self, s, name, val): return None\n\
+                 \x20   def set_constraint_value(self, s, name): return 0.0\n",
+                "Minimal",
+            );
+            let cloned = obj.clone_ref(py);
+            (
+                PyAsteroCaseHooksAdapter::new(py, obj).expect("adapter"),
+                cloned,
+            )
+        });
+        minimal
+            .extras_controls(&mut bundle, &ctrl)
+            .expect("controls");
+        minimal.extras_startup(&mut model, false).expect("startup");
+        assert_eq!(
+            minimal
+                .extra_history_columns(&model)
+                .expect("absent extra_history_columns"),
+            Vec::new()
+        );
+        drop(min_py);
+    }
+
+    #[test]
+    fn astero_case_hooks_py_adapter_extras_controls_applies_updates() {
+        init_py();
+        let mut bundle = make_empty_inlist_bundle();
+        let ctrl = AsteroSearchControls::default();
+        let mut adapter = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class Hook:\n\
+                 \x20   def set_param(self, s, name, val): return None\n\
+                 \x20   def set_constraint_value(self, s, name): return 0.0\n\
+                 \x20   def extras_controls(self, s):\n\
+                 \x20       return {'initial_y': 0.275, 'x_ctrl': [3.5]}\n",
+                "Hook",
+            );
+            PyAsteroCaseHooksAdapter::new(py, obj).expect("adapter")
+        });
+        adapter
+            .extras_controls(&mut bundle, &ctrl)
+            .expect("py controls");
+        assert_eq!(bundle.controls.initial_y.to_bits(), 0.275_f64.to_bits());
+        assert_eq!(bundle.controls.x_ctrl[0].to_bits(), 3.5_f64.to_bits());
+    }
+
+    #[test]
+    fn astero_case_hooks_py_adapter_extras_controls_rejects_oversized_x_ctrl() {
+        init_py();
+        let mut bundle = make_empty_inlist_bundle();
+        let ctrl = AsteroSearchControls::default();
+        let over = bundle.controls.x_ctrl.len() + 1;
+        let src = format!(
+            "class TooLong:\n\
+             \x20   def set_param(self, s, name, val): return None\n\
+             \x20   def set_constraint_value(self, s, name): return 0.0\n\
+             \x20   def extras_controls(self, s):\n\
+             \x20       return {{'x_ctrl': [1.0] * {over}}}\n"
+        );
+        let mut adapter = Python::attach(|py| {
+            let obj = py_instance(py, &src, "TooLong");
+            PyAsteroCaseHooksAdapter::new(py, obj).expect("adapter")
+        });
+        let err = adapter
+            .extras_controls(&mut bundle, &ctrl)
+            .expect_err("oversized x_ctrl must raise ValueError");
+        assert!(err.to_string().contains("exceeding slot capacity"));
+    }
+
+    #[test]
+    fn astero_case_hooks_py_adapter_extras_startup_applies_updates() {
+        init_py();
+        let mut model = load_zams_model(
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect("zams");
+        spyres_star::io::report::set_phot_info(&mut model);
+        let mut adapter = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class Hook:\n\
+                 \x20   def set_param(self, s, name, val): return None\n\
+                 \x20   def set_constraint_value(self, s, name): return 0.0\n\
+                 \x20   def extras_startup(self, s, restart):\n\
+                 \x20       return {'xtra': [9.0 if restart else 4.0]}\n",
+                "Hook",
+            );
+            PyAsteroCaseHooksAdapter::new(py, obj).expect("adapter")
+        });
+        adapter
+            .extras_startup(&mut model, true)
+            .expect("py startup");
+        assert_eq!(model.aux.step_hist.xtra[0].to_bits(), 9.0_f64.to_bits());
+    }
+
+    #[test]
+    fn astero_case_hooks_py_adapter_extra_history_columns_returns_values() {
+        init_py();
+        let mut model = load_zams_model(
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect("zams");
+        spyres_star::io::report::set_phot_info(&mut model);
+        let adapter = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class Hook:\n\
+                 \x20   def set_param(self, s, name, val): return None\n\
+                 \x20   def set_constraint_value(self, s, name): return 0.0\n\
+                 \x20   def extra_history_columns(self, s):\n\
+                 \x20       return [('astero_py_col', 7.25)]\n",
+                "Hook",
+            );
+            PyAsteroCaseHooksAdapter::new(py, obj).expect("adapter")
+        });
+        assert_eq!(
+            adapter
+                .extra_history_columns(&model)
+                .expect("astero py extra_history_columns"),
+            vec![(String::from("astero_py_col"), 7.25)]
+        );
+    }
+
+    #[test]
+    fn astero_case_hooks_py_adapter_extra_history_columns_propagates_error_directly(
+    ) {
+        init_py();
+        let mut model = load_zams_model(
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect("zams");
+        spyres_star::io::report::set_phot_info(&mut model);
+        let bad_hist = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class BadHist:\n\
+                 \x20   def set_param(self, s, name, val): return None\n\
+                 \x20   def set_constraint_value(self, s, name): return 0.0\n\
+                 \x20   def extra_history_columns(self, s):\n\
+                 \x20       raise ValueError('bad astero hist col')\n",
+                "BadHist",
+            );
+            PyAsteroCaseHooksAdapter::new(py, obj).expect("adapter")
+        });
+        let err = bad_hist.extra_history_columns(&model).expect_err(
+            "extra_history_columns exception must propagate directly",
+        );
+        assert!(err.to_string().contains("bad astero hist col"));
+    }
+
+    fn make_pre_photo_rate_model(
+    ) -> (StarModel, std::sync::Arc<spyres_star::NetGeneralInfo>) {
+        let g = resolve_model_net(&StarModel::new(
+            0,
+            load_zams_model(
+                StarControls::default(),
+                StarJobControls::default(),
+            )
+            .expect("zams")
+            .chem_id,
+            StarJobControls {
+                net_name: String::from("basic.net"),
+                ..Default::default()
+            },
+            StarControls::default(),
+        ))
+        .expect("resolve");
+        let mut m = StarModel::new(
+            0,
+            g.chem_id.clone(),
+            StarJobControls {
+                net_name: String::from("basic.net"),
+                num_special_rate_factors: 1,
+                reaction_for_special_factor: vec![String::from("r_c12_ag_o16")],
+                special_rate_factor: vec![0.4],
+                ..Default::default()
+            },
+            StarControls {
+                initial_mass: 1.0,
+                ..Default::default()
+            },
+        );
+        m.mstar = MSUN;
+        m.photosphere = None;
+        (m, g)
+    }
+
+    #[test]
+    fn star_set_rate_factors_py_adapter_dict_override_works_without_photosphere(
+    ) {
+        init_py();
+        let (mut m_dict, _) = make_pre_photo_rate_model();
+        let mut dict_adapter = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class DictHook:\n\
+                 \x20   def set_rate_factors(self, s):\n\
+                 \x20       assert 'r_c12_ag_o16' in s['reaction_names']\n\
+                 \x20       return {'r_c12_ag_o16': 3.25}\n",
+                "DictHook",
+            );
+            PyStarExtrasAdapter::new(py, obj).expect("adapter")
+        });
+        set_net_with_extras(&mut m_dict, "basic.net", None, &mut dict_adapter)
+            .expect("dict set_rate_factors");
+        let dict_info = resolve_model_net(&m_dict).expect("info");
+        let idx = dict_info
+            .reaction_index_by_name("r_c12_ag_o16")
+            .expect("idx");
+        assert_eq!(
+            current_rate_factors(&m_dict, &dict_info).expect("rf")[idx - 1]
+                .to_bits(),
+            3.25_f64.to_bits()
+        );
+    }
+
+    #[test]
+    fn star_set_rate_factors_py_adapter_two_arg_sequence_works() {
+        init_py();
+        let (mut m_vec, _) = make_pre_photo_rate_model();
+        let mut vec_adapter = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class VecHook:\n\
+                 \x20   def set_rate_factors(self, s, names):\n\
+                 \x20       return [2.0 if n == 'r_c12_ag_o16' else 1.0 for n in names]\n",
+                "VecHook",
+            );
+            PyStarExtrasAdapter::new(py, obj).expect("adapter")
+        });
+        set_net_with_extras(&mut m_vec, "basic.net", None, &mut vec_adapter)
+            .expect("vec set_rate_factors");
+        let dict_info = resolve_model_net(&m_vec).expect("info");
+        let idx = dict_info
+            .reaction_index_by_name("r_c12_ag_o16")
+            .expect("idx");
+        assert_eq!(
+            current_rate_factors(&m_vec, &dict_info).expect("rf")[idx - 1]
+                .to_bits(),
+            2.0_f64.to_bits()
+        );
+    }
+
+    #[test]
+    fn star_set_rate_factors_py_adapter_rejects_uninspectable_callable() {
+        init_py();
+        let (mut m_bad, info) = make_pre_photo_rate_model();
+        let mut bad_sig = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class CustomCallable:\n\
+                 \x20   @property\n\
+                 \x20   def __signature__(self):\n\
+                 \x20       raise RuntimeError('cannot inspect signature')\n\
+                 \x20   def __call__(self, s): return {}\n\
+                 class Holder:\n\
+                 \x20   set_rate_factors = CustomCallable()\n",
+                "Holder",
+            );
+            PyStarExtrasAdapter::new(py, obj).expect("adapter")
+        });
+        let err = bad_sig
+            .set_rate_factors(&mut m_bad, &info)
+            .expect_err("failed signature inspection must fail loudly");
+        assert!(err.to_string().contains("cannot inspect signature"));
+    }
+
+    #[test]
+    fn star_set_rate_factors_py_adapter_rejects_unknown_reaction_key() {
+        init_py();
+        let (mut m_bad, dict_info) = make_pre_photo_rate_model();
+        let mut bad_adapter = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class Bad:\n    def set_rate_factors(self, s): return {'no_such_rxn': 1.0}\n",
+                "Bad",
+            );
+            PyStarExtrasAdapter::new(py, obj).expect("adapter")
+        });
+        let err = bad_adapter
+            .set_rate_factors(&mut m_bad, &dict_info)
+            .expect_err("unknown reaction key must fail");
+        assert!(err.to_string().contains("unknown reaction"));
+    }
+
+    #[test]
+    fn star_set_rate_factors_py_adapter_rejects_wrong_sequence_length() {
+        init_py();
+        let (mut m_bad, dict_info) = make_pre_photo_rate_model();
+        let mut bad_adapter = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class Bad:\n    def set_rate_factors(self, s): return [1.0, 2.0]\n",
+                "Bad",
+            );
+            PyStarExtrasAdapter::new(py, obj).expect("adapter")
+        });
+        let err = bad_adapter
+            .set_rate_factors(&mut m_bad, &dict_info)
+            .expect_err("length mismatch must fail");
+        assert!(err.to_string().contains("rate factors"));
+    }
+
+    #[test]
+    fn star_set_rate_factors_py_adapter_rejects_bool_factor() {
+        init_py();
+        let (mut m_bad, dict_info) = make_pre_photo_rate_model();
+        let mut bad_adapter = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class Bad:\n    def set_rate_factors(self, s): return {'r_c12_ag_o16': True}\n",
+                "Bad",
+            );
+            PyStarExtrasAdapter::new(py, obj).expect("adapter")
+        });
+        let err = bad_adapter
+            .set_rate_factors(&mut m_bad, &dict_info)
+            .expect_err("bool factor must fail");
+        assert!(err.to_string().contains("got bool"));
+    }
+
+    #[test]
+    fn star_set_rate_factors_py_adapter_rejects_non_finite_factor() {
+        init_py();
+        let (mut m_bad, dict_info) = make_pre_photo_rate_model();
+        let mut bad_adapter = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class Bad:\n    def set_rate_factors(self, s): return {'r_c12_ag_o16': float('nan')}\n",
+                "Bad",
+            );
+            PyStarExtrasAdapter::new(py, obj).expect("adapter")
+        });
+        let err = bad_adapter
+            .set_rate_factors(&mut m_bad, &dict_info)
+            .expect_err("NaN factor must fail");
+        assert!(err.to_string().contains("non-finite"));
+    }
+
+    #[test]
+    fn star_set_rate_factors_py_adapter_rejects_none_return() {
+        init_py();
+        let (mut m_bad, dict_info) = make_pre_photo_rate_model();
+        let mut bad_adapter = Python::attach(|py| {
+            let obj = py_instance(
+                py,
+                "class Bad:\n    def set_rate_factors(self, s): return None\n",
+                "Bad",
+            );
+            PyStarExtrasAdapter::new(py, obj).expect("adapter")
+        });
+        let err = bad_adapter
+            .set_rate_factors(&mut m_bad, &dict_info)
+            .expect_err("None return must fail");
+        assert!(err.to_string().contains("expected length-"));
+        let _ = Path::new(".");
+    }
+}

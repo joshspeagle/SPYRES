@@ -120,6 +120,7 @@ pub struct PyStarExtrasAdapter {
     pub(super) py_obj: Arc<Py<PyAny>>,
     pub(super) has_controls: bool,
     pub(super) has_startup: bool,
+    pub(super) has_set_rate_factors: bool,
     pub(super) has_start_step: bool,
     pub(super) has_check_model: bool,
     pub(super) has_other_timestep_limit: bool,
@@ -176,6 +177,7 @@ impl PyStarExtrasAdapter {
         Ok(Self {
             has_controls: b.hasattr("extras_controls")?,
             has_startup: b.hasattr("extras_startup")?,
+            has_set_rate_factors: b.hasattr("set_rate_factors")?,
             has_start_step: b.hasattr("extras_start_step")?,
             has_check_model: b.hasattr("extras_check_model")?,
             has_other_timestep_limit: b.hasattr("other_timestep_limit")?,

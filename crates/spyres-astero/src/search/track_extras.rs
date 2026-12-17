@@ -32,7 +32,8 @@ use crate::search::driver::AsteroCaseHooks;
 /// `astero/private/astero_run_support.f90:745,751`).
 pub(crate) const FAILED_TRACK_CHI2: f64 = 1.0e99;
 
-pub(crate) struct AsteroTrackExtras<'a, 'h> {
+#[doc(hidden)]
+pub struct AsteroTrackExtras<'a, 'h> {
     pub(crate) ctrl: &'a AsteroSearchControls,
     /// The case's own `set_constraint_value` (and `set_param`).
     pub(crate) hooks: Option<&'h mut dyn AsteroCaseHooks>,
@@ -175,6 +176,46 @@ fn print_age_sigma_ratio(model: &StarModel, age_target: f64, age_sigma: f64) {
         "(age_target - star_age)/age_sigma",
         format_f20_10(ratio),
     );
+}
+
+impl<'a, 'h> AsteroTrackExtras<'a, 'h> {
+    /// Creates a default-initialized track extras adapter for integration and
+    /// oracle testing (`astero/private/extras_support.f90:995-1009`).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn new_default(
+        ctrl: &'a AsteroSearchControls,
+        case_dir: &'a Path,
+        output_root: &'a Path,
+        hooks: Option<&'h mut dyn AsteroCaseHooks>,
+    ) -> Self {
+        Self {
+            ctrl,
+            hooks,
+            after_evolve_termination: None,
+            params: ctrl.first_params(),
+            sample_number: 1,
+            case_dir,
+            output_root,
+            write_profiles_enabled: false,
+            best_sample: None,
+            astero_termination_reason: None,
+            averages: SampleAverages::NONE,
+            bad_count: 0,
+            astero_using_revised_max_yr_dt: false,
+            astero_revised_max_yr_dt: 1.0e8,
+            astero_max_dt_next: 1.0e99,
+            constraint_values: [0.0; MAX_CONSTRAINTS],
+            checked_model_number: None,
+            eval_error: None,
+            just_call_my_extras: false,
+            current_chi2: 0.0,
+            current_delta_nu_model: 0.0,
+            current_surf_coef1: 0.0,
+            current_surf_coef2: 0.0,
+            module_ratios: None,
+        }
+    }
 }
 
 impl AsteroTrackExtras<'_, '_> {
@@ -878,6 +919,29 @@ impl AsteroTrackExtras<'_, '_> {
 }
 
 impl StarExtras for AsteroTrackExtras<'_, '_> {
+    fn extras_startup(
+        &mut self,
+        model: &mut StarModel,
+        restart: bool,
+    ) -> Result<(), StarError> {
+        // `astero_extras_startup`
+        // (`astero/private/extras_support.f90:960, 995-1009`).
+        self.hooks
+            .as_deref_mut()
+            .map_or(Ok(()), |h| h.extras_startup(model, restart))
+    }
+
+    fn set_rate_factors(
+        &mut self,
+        model: &mut StarModel,
+        net_info: &spyres_star::NetGeneralInfo,
+    ) -> Result<(), StarError> {
+        match self.hooks.as_deref_mut() {
+            Some(h) => h.set_rate_factors(model, net_info),
+            None => spyres_star::micro::net::set_rate_factors(model, net_info),
+        }
+    }
+
     fn extras_check_model(&mut self, model: &mut StarModel) -> ExtrasDirective {
         // `astero_extras_check_model` (`astero/private/extras_support.f90:898-913`).
         let (mut dir, already_scanned) = if self.just_call_my_extras {
@@ -948,14 +1012,24 @@ impl StarExtras for AsteroTrackExtras<'_, '_> {
         dir
     }
 
-    fn extra_history_columns(&self, _model: &StarModel) -> Vec<(String, f64)> {
+    fn extra_history_columns(
+        &self,
+        model: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
+        // `astero_how_many_extra_history_columns` and
         // `astero_data_for_extra_history_columns`
-        // (`astero/private/extras_support.f90:1012-1077`): five columns
-        // appended in exact upstream order when `!astero_just_call_my_extras_check_model`.
+        // (`astero/private/extras_support.f90:964-965, 1012-1077`): user
+        // columns come first (even when `astero_just_call_my_extras_check_model`
+        // is true), followed by the five standard astero columns in exact
+        // upstream order when `!astero_just_call_my_extras_check_model`.
+        let mut cols = match self.hooks.as_deref() {
+            Some(h) => h.extra_history_columns(model)?,
+            None => Vec::new(),
+        };
         if self.just_call_my_extras {
-            return Vec::new();
+            return Ok(cols);
         }
-        vec![
+        cols.extend([
             (String::from("chi2"), self.current_chi2),
             (String::from("delta_nu"), self.ctrl.delta_nu),
             (String::from("delta_nu_model"), self.current_delta_nu_model),
@@ -967,7 +1041,8 @@ impl StarExtras for AsteroTrackExtras<'_, '_> {
                 self.ctrl.surf_coef2_name.trim().to_string(),
                 self.current_surf_coef2,
             ),
-        ]
+        ]);
+        Ok(cols)
     }
 
     fn extra_profile_columns(
