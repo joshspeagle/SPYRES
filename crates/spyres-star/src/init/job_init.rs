@@ -336,6 +336,18 @@ pub(crate) fn start_run1_star_outcome(
     )
 }
 
+/// Builds the initial `&controls` namelist state from the stage inlist bundle
+/// (`star/job/run_star_support.f90:382-383`, `star/public/star_lib.f90:273-279`,
+/// `star/private/ctrls_io.f90:595-611`).
+pub(crate) fn controls_namelist_from_bundle(
+    bundle: &InlistBundle,
+) -> crate::controls::read_controls::ControlsNamelist {
+    crate::controls::read_controls::ControlsNamelist {
+        section: bundle.sections.get("controls").cloned().unwrap_or_default(),
+        allow_unsupported_controls: bundle.allow_unsupported_controls,
+    }
+}
+
 fn init_or_update_model_impl(
     bundle: &InlistBundle,
     existing_model: Option<StarModel>,
@@ -343,28 +355,13 @@ fn init_or_update_model_impl(
     existing_is_zams_seed: bool,
     restart_filename: Option<&str>,
 ) -> Result<InitModelOutcome, StarError> {
-    let mut outcome = init_or_update_model_impl_inner(
+    init_or_update_model_impl_inner(
         bundle,
         existing_model,
         extras,
         existing_is_zams_seed,
         restart_filename,
-    )?;
-    // The `&controls` namelist variables keep the values the run's inlists
-    // gave them, for a later `star_read_controls`
-    // (`star/private/ctrls_io.f90:600-711`).
-    if let InitModelOutcome::Model(m) = &mut outcome {
-        m.controls_namelist =
-            Some(crate::controls::read_controls::ControlsNamelist {
-                section: bundle
-                    .sections
-                    .get("controls")
-                    .cloned()
-                    .unwrap_or_default(),
-                allow_unsupported_controls: bundle.allow_unsupported_controls,
-            });
-    }
-    Ok(outcome)
+    )
 }
 
 /// Runs [`model_builder_tail`] with the settings `model_builder` holds
@@ -621,6 +618,10 @@ fn init_or_update_model_impl_inner(
         );
         shell.eos_config = bundle.eos_config;
         shell.kap_config = bundle.kap_config.clone();
+        // `star_setup` populates `&controls` namelist state before
+        // `extras_controls` (`star/job/run_star_support.f90:382-383, 419-421`,
+        // `star/private/ctrls_io.f90:595-611`).
+        shell.controls_namelist = Some(controls_namelist_from_bundle(bundle));
         // `add_fpe_checks` and `multiply_tolerances` after `star_setup`
         // (`star/job/run_star_support.f90:386-392, 3612-3677`).
         add_fpe_checks()?;
@@ -657,6 +658,9 @@ fn init_or_update_model_impl_inner(
         let mut b = bundle.clone();
         b.controls = shell.controls;
         b.job = shell.job;
+        if let Some(nl) = shell.controls_namelist {
+            b.sections.insert(String::from("controls"), nl.section);
+        }
         (b, shell.aux)
     };
     let bundle = &bundle;
@@ -1038,6 +1042,11 @@ fn init_or_update_model_impl_inner(
     }
     model.eos_config = bundle.eos_config;
     model.kap_config = bundle.kap_config.clone();
+    // Preserve `&controls` namelist state across `do_load1_star` (including
+    // `star_load_restart_photo`) so `star_read_controls` succeeds inside
+    // `do_star_job_controls_after` and `extras_startup`
+    // (`star/job/run_star_support.f90:443-447, 459-460, 1620-1628`).
+    model.controls_namelist = Some(controls_namelist_from_bundle(bundle));
 
     // The hooks `extras_controls` installed before the model was built or
     // loaded (`star/job/run_star_support.f90:429-459`); a model built under
