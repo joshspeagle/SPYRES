@@ -57,7 +57,7 @@ notes = "A05: RSP load_saved_photo non-restart path ported in S4a-3 PR1 (#1784).
 [[entries]]
 id = "star::init::add_fpe_checks_nan_fill"
 crate = "spyres-star"
-symbol = "add_fpe_checks"
+symbol = "check_fpe_checks_env_value"
 literal_fragment = "fill_arrays_with_NaNs"
 file_hint = "crates/spyres-star/src/init/job_init.rs"
 classification = "unported_branch"
@@ -275,6 +275,32 @@ manifest_policy = "allow_full"
 evidence = "PyO3 StarExtras adapter rejects 'continue_with' continuation callbacks in extras_startup because startup ops execute synchronously once before evolution (crates/spyres-py/src/star/extras_adapter_trait_py.rs:173-177)."
 notes = "c2: PyO3 extras_startup ops API subset."
 
+[[entries]]
+id = "eos::tables_4d::validate_bundled_eosdt_prefix"
+crate = "spyres-eos"
+symbol = "validate_bundled_eosdt_table_controls"
+literal_fragment = "eosDT_file_prefix"
+file_hint = "crates/spyres-eos/src/tables_4d/table_set.rs"
+classification = "api_subset"
+upstream_ref = "eos/private/eosdt_load_tables.f90"
+manifest_files = ["eos/private/eosdt_load_tables.f90", "eos/public/eos_def.f90"]
+manifest_policy = "allow_full"
+evidence = "Get_eosDT_Table_Filenames (eosdt_table_stem_with_controls and get_eosdt_table_filenames at crates/spyres-eos/src/tables_4d/table_set.rs:235-290) accepts arbitrary prefixes matching eos/private/eosdt_load_tables.f90:156-206; validate_bundled_eosdt_table_controls restricts bundled-table runtime helpers to shipped 'mesa' tables instead of silently ignoring overrides."
+notes = "c2: guards bundled-table entrypoints against non-'mesa' eosDT_file_prefix."
+
+[[entries]]
+id = "eos::tables_4d::validate_bundled_freeeos_suffix"
+crate = "spyres-eos"
+symbol = "validate_bundled_eosdt_table_controls"
+literal_fragment = "suffix_for_FreeEOS_Z"
+file_hint = "crates/spyres-eos/src/tables_4d/table_set.rs"
+classification = "api_subset"
+upstream_ref = "eos/private/eosdt_load_tables.f90"
+manifest_files = ["eos/private/eosdt_load_tables.f90", "eos/public/eos_def.f90"]
+manifest_policy = "allow_full"
+evidence = "Get_eosDT_Table_Filenames (eosdt_table_stem_with_controls and get_eosdt_table_filenames at crates/spyres-eos/src/tables_4d/table_set.rs:235-290) accepts arbitrary FreeEOS suffixes matching eos/private/eosdt_load_tables.f90:156-206; validate_bundled_eosdt_table_controls restricts bundled-table runtime helpers to shipped ''/'_CO' tables instead of silently ignoring overrides."
+notes = "c2: guards bundled-table entrypoints against custom suffix_for_FreeEOS_Z."
+
 # ---------------------------------------------------------------------------
 # Upstream-faithful MESA error returns: Category (c3)
 # ---------------------------------------------------------------------------
@@ -404,13 +430,14 @@ notes = "c3: matches MESA default other_surface_pt null hook."
 id = "astero::pulse::adipls_support_map_pulse_err"
 crate = "spyres-astero"
 symbol = "map_pulse_err"
-pattern_tag = "variant:Unported"
+pattern_tag = "variant:PulseWriteError::Unsupported"
 file_hint = "crates/spyres-astero/src/pulse/adipls_support.rs"
 classification = "stale_scaffolding"
-manifest_files = []
+upstream_ref = "astero/private/adipls_support.f90"
+manifest_files = ["astero/private/adipls_support.f90", "astero/private/adipls_support_procs.f90", "astero/public/astero_lib.f90"]
 manifest_policy = "allow_full"
-evidence = "0 constructors of GyreDataError::Unported anywhere in crates/: enum variant defined at crates/spyres-star/src/pulse/gyre_data.rs:60 is never constructed across pulse/{fgong,osc,gyre_data,atm_unwired}.rs (all active paths return GyreDataError::Upstream)."
-notes = "a3: residual match arm for 0-constructor GyreDataError::Unported."
+evidence = "AsteroAdipls::store_model only requests format 'FGONG' from get_pulse_data, and PulseWriteError::Unsupported is only constructed by export_pulse_data_text and 0-constructor GyreDataError::Unported in get_pulse_data_select."
+notes = "a3: residual match arm for PulseWriteError::Unsupported in adipls_support."
 
 [[entries]]
 id = "gyre::lib::gyre_error_fmt"
@@ -522,3 +549,29 @@ manifest_files = ["star/private/pulse_saio.f90"]
 manifest_policy = "allow_full"
 evidence = "0 constructors of GyreDataError::Unported anywhere in crates/: match arm at crates/spyres-star/src/pulse/saio.rs:54 maps an uninstantiated variant."
 notes = "a3: residual match arm mapping 0-constructor GyreDataError::Unported."
+
+[[entries]]
+id = "star::pulse::get_pulse_data_select_unported"
+crate = "spyres-star"
+symbol = "get_pulse_data_select"
+pattern_tag = "variant:Unported"
+file_hint = "crates/spyres-star/src/pulse/pulse.rs"
+classification = "stale_scaffolding"
+upstream_ref = "star/private/pulse.f90"
+manifest_files = ["star/private/pulse.f90"]
+manifest_policy = "allow_full"
+evidence = "0 constructors of GyreDataError::Unported anywhere in crates/: match arm at crates/spyres-star/src/pulse/pulse.rs:260 maps an uninstantiated variant."
+notes = "a3: residual match arm mapping 0-constructor GyreDataError::Unported."
+
+[[entries]]
+id = "star::pulse::get_pulse_data_select_unsupported"
+crate = "spyres-star"
+symbol = "get_pulse_data_select"
+pattern_tag = "variant:PulseWriteError::Unsupported"
+file_hint = "crates/spyres-star/src/pulse/pulse.rs"
+classification = "stale_scaffolding"
+upstream_ref = "star/private/pulse.f90"
+manifest_files = ["star/private/pulse.f90"]
+manifest_policy = "allow_full"
+evidence = "0 constructors of GyreDataError::Unported anywhere in crates/: arm at crates/spyres-star/src/pulse/pulse.rs:261 only constructs PulseWriteError::Unsupported from the uninstantiated GyreDataError::Unported variant."
+notes = "a3: residual PulseWriteError::Unsupported construction for 0-constructor GyreDataError::Unported."
