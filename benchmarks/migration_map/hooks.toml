@@ -96,8 +96,8 @@ python_name = "extra_binary_history_columns"
 status = "partial"
 transform = "binary_coordinator:BinaryLogsWriter::record_step_with_extra"
 evidence = "crates/spyres-binary/src/history/writer.rs; crates/spyres-binary/src/step/e2e.rs"
-issues = ["#1833", "#1820"]
-notes = "Appended to component star history logs via BinaryLogsWriter when append_to_star_history = true; standalone HistoryValueSources does not carry extra binary columns."
+issues = ["#1820"]
+notes = "Appended to component star history logs via BinaryLogsWriter when append_to_star_history = true; missing standalone HistoryValueSources bridge for single-star runs."
 
 [[rows]]
 kind = "hook"
@@ -221,11 +221,11 @@ mesa_name = "star:finish_relax_step"
 mesa_source = "star_data/public/star_data_procedures.inc:3-4"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::finish_relax_step"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:StarExtras::finish_relax_step"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/init/relax_driver.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust StarExtras and called from relax_driver.rs; Python adapter does not expose finish_relax_step yet."
+issues = []
+notes = "Wired on Rust StarExtras and called from relax_driver.rs; Rust trait hook fully wired (finish_relax_step; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -233,11 +233,11 @@ mesa_name = "star:finished_relax"
 mesa_source = "star_data/public/star_data_procedures.inc:5-6"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::finished_relax"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:StarExtras::finished_relax"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/init/relax_driver.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust StarExtras and called from relax_driver.rs; Python adapter does not expose finished_relax yet."
+issues = []
+notes = "Wired on Rust StarExtras and called from relax_driver.rs; Rust trait hook fully wired (finished_relax; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -260,8 +260,8 @@ python_name = "extra_binary_history_columns"
 status = "partial"
 transform = "binary_coordinator:BinaryLogsWriter::record_step_with_extra"
 evidence = "crates/spyres-binary/src/history/writer.rs; crates/spyres-binary/src/step/e2e.rs"
-issues = ["#1833", "#1820"]
-notes = "Appended to component star history logs via BinaryLogsWriter when append_to_star_history = true; standalone HistoryValueSources does not carry extra binary columns."
+issues = ["#1820"]
+notes = "Appended to component star history logs via BinaryLogsWriter when append_to_star_history = true; missing standalone HistoryValueSources bridge for single-star runs."
 
 [[rows]]
 kind = "hook"
@@ -329,11 +329,11 @@ mesa_name = "star:other_accreting_state"
 mesa_source = "star_data/public/star_data_procedures.inc:51-52"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_accreting_state_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_accreting_state_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/mesh/eps_mdot.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust OtherAccretingStateHandle wired via StarExtras and eps_mdot.rs; Python adapter not exposed."
+issues = []
+notes = "Rust OtherAccretingStateHandle wired via StarExtras and eps_mdot.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -363,11 +363,11 @@ mesa_name = "star:other_after_set_mixing_info"
 mesa_source = "star_data/public/star_data_procedures.inc:117-118"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_after_set_mixing_info_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_after_set_mixing_info_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/mix/mix_info.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust StarModelHookHandle wired via StarExtras and mix_info.rs; Python adapter not exposed."
+issues = []
+notes = "Rust StarModelHookHandle wired via StarExtras and mix_info.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -375,11 +375,11 @@ mesa_name = "star:other_after_solver_setmatrix"
 mesa_source = "star_data/public/star_data_procedures.inc:43-44"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_after_solver_setmatrix_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_after_solver_setmatrix_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/solver/henyey.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust OtherAfterSolverSetmatrixHandle wired via StarExtras and henyey.rs; Python adapter not exposed."
+issues = []
+notes = "Rust OtherAfterSolverSetmatrixHandle wired via StarExtras and henyey.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -387,11 +387,11 @@ mesa_name = "star:other_after_struct_burn_mix"
 mesa_source = "star_data/public/star_data_procedures.inc:45-46"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_after_struct_burn_mix_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_after_struct_burn_mix_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/evolve/evolve.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust OtherAfterStructBurnMixHandle wired via StarExtras and evolve.rs; Python adapter not exposed."
+issues = []
+notes = "Rust OtherAfterStructBurnMixHandle wired via StarExtras and evolve.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -413,8 +413,8 @@ python_name = ""
 status = "partial"
 transform = "aux_field:HydroAuxState::other_am_mixing"
 evidence = "crates/spyres-star/src/state/hydro_state.rs; crates/spyres-star/src/rotation/mix.rs"
-issues = ["#1833", "#1820"]
-notes = "Dispatched via model.aux.other_am_mixing in rotation/mix.rs; StarExtras handle accessor and Python adapter are not exposed yet."
+issues = ["#1820"]
+notes = "Dispatched via model.aux.other_am_mixing in rotation/mix.rs; missing StarExtras handle accessor so user extras cannot attach it cleanly."
 
 [[rows]]
 kind = "hook"
@@ -445,11 +445,11 @@ mesa_name = "star:other_brunt"
 mesa_source = "star_data/public/star_data_procedures.inc:77-78"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_brunt_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_brunt_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/hydro/brunt_surf.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust StarModelHookHandle wired via StarExtras and hydro/brunt_surf.rs; Python adapter not exposed."
+issues = []
+notes = "Rust StarModelHookHandle wired via StarExtras and hydro/brunt_surf.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -457,11 +457,11 @@ mesa_name = "star:other_brunt_smoothing"
 mesa_source = "star_data/public/star_data_procedures.inc:79-80"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_brunt_smoothing_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_brunt_smoothing_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/hydro/brunt_surf.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust StarModelHookHandle wired via StarExtras and hydro/brunt_surf.rs; Python adapter not exposed."
+issues = []
+notes = "Rust StarModelHookHandle wired via StarExtras and hydro/brunt_surf.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -491,11 +491,11 @@ mesa_name = "star:other_close_gaps"
 mesa_source = "star_data/public/star_data_procedures.inc:131-132"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_close_gaps_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_close_gaps_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/mix/mix_info.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust OtherCloseGapsHandle wired via StarExtras and mix_info.rs; Python adapter not exposed."
+issues = []
+notes = "Rust OtherCloseGapsHandle wired via StarExtras and mix_info.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -506,8 +506,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:KapHooks::other_compton_opacity"
 evidence = "crates/spyres-kap/src/types.rs; crates/spyres-star/src/inlist/populate_micro.rs"
-issues = ["#1833", "#1820"]
-notes = "Implemented on spyres-kap::KapHooks for Kap_General_Info handle calls; populate_micro.rs rejects use_other_compton_opacity in star runs."
+issues = ["#1820"]
+notes = "Implemented on spyres-kap::KapHooks for Kap_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_compton_opacity)."
 
 [[rows]]
 kind = "hook"
@@ -515,11 +515,11 @@ mesa_name = "star:other_D_mix"
 mesa_source = "star_data/public/star_data_procedures.inc:53-54"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_d_mix_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_d_mix_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/mix/mix_info.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust StarModelHookHandle wired via StarExtras and mix_info.rs; Python adapter not exposed."
+issues = []
+notes = "Rust StarModelHookHandle wired via StarExtras and mix_info.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -566,8 +566,8 @@ python_name = ""
 status = "partial"
 transform = "hook_field:PulseDataHooks::other_edit_pulse_data"
 evidence = "crates/spyres-star/src/pulse/pulse.rs"
-issues = ["#522", "#1833"]
-notes = "PulseDataHooks struct supports custom edit callback in Rust; StarExtras and PyStarExtrasAdapter do not forward it yet."
+issues = ["#522"]
+notes = "PulseDataHooks supports custom edit callback in Rust; missing StarExtras forwarding on star runner (#522)."
 
 [[rows]]
 kind = "hook"
@@ -578,8 +578,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:KapHooks::other_elect_cond_opacity"
 evidence = "crates/spyres-kap/src/types.rs; crates/spyres-star/src/inlist/populate_micro.rs"
-issues = ["#1833", "#1820"]
-notes = "Implemented on spyres-kap::KapHooks for Kap_General_Info handle calls; populate_micro.rs rejects use_other_elect_cond_opacity in star runs."
+issues = ["#1820"]
+notes = "Implemented on spyres-kap::KapHooks for Kap_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_elect_cond_opacity)."
 
 [[rows]]
 kind = "hook"
@@ -598,11 +598,11 @@ mesa_name = "star:other_energy_implicit"
 mesa_source = "star_data/public/star_data_procedures.inc:67-68"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_energy_implicit_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_energy_implicit_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/hydro/eqns.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust StarModelHookHandle wired via StarExtras and hydro/eqns.rs; Python adapter not exposed."
+issues = []
+notes = "Rust StarModelHookHandle wired via StarExtras and hydro/eqns.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -613,8 +613,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:OtherEosHooks::other_eos_component"
 evidence = "crates/spyres-eos/src/other.rs; crates/spyres-star/src/inlist/populate_micro.rs"
-issues = ["#1833", "#1820"]
-notes = "Implemented on spyres-eos::OtherEosHooks for EoS_General_Info handle calls; populate_micro.rs rejects use_other_eos_component in star runs."
+issues = ["#1820"]
+notes = "Implemented on spyres-eos::OtherEosHooks for EoS_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_eos_component)."
 
 [[rows]]
 kind = "hook"
@@ -625,8 +625,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:OtherEosHooks::other_eos_frac"
 evidence = "crates/spyres-eos/src/other.rs; crates/spyres-star/src/inlist/populate_micro.rs"
-issues = ["#1833", "#1820"]
-notes = "Implemented on spyres-eos::OtherEosHooks for EoS_General_Info handle calls; gated off in spyres-star inlists via use_other_eos_component."
+issues = ["#1820"]
+notes = "Implemented on spyres-eos::OtherEosHooks for EoS_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_eos_frac)."
 
 [[rows]]
 kind = "hook"
@@ -637,8 +637,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:OtherEosHooks::other_eos_results"
 evidence = "crates/spyres-eos/src/other.rs; crates/spyres-star/src/inlist/populate_micro.rs"
-issues = ["#1833", "#1820"]
-notes = "Implemented on spyres-eos::OtherEosHooks for EoS_General_Info handle calls; populate_micro.rs rejects use_other_eos_results in star runs."
+issues = ["#1820"]
+notes = "Implemented on spyres-eos::OtherEosHooks for EoS_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_eos_results)."
 
 [[rows]]
 kind = "hook"
@@ -661,8 +661,8 @@ python_name = ""
 status = "partial"
 transform = "aux_field:HydroAuxState::other_eval_fp_ft"
 evidence = "crates/spyres-star/src/state/hydro_state.rs; crates/spyres-star/src/hydro/rotation.rs"
-issues = ["#1833", "#1820"]
-notes = "Dispatched via model.aux.other_eval_fp_ft in hydro/rotation.rs; StarExtras handle accessor and Python adapter are not exposed yet."
+issues = ["#1820"]
+notes = "Dispatched via model.aux.other_eval_fp_ft in hydro/rotation.rs; missing StarExtras handle accessor so user extras cannot attach it cleanly."
 
 [[rows]]
 kind = "hook"
@@ -673,8 +673,8 @@ python_name = ""
 status = "partial"
 transform = "aux_field:HydroAuxState::other_eval_i_rot"
 evidence = "crates/spyres-star/src/state/hydro_state.rs; crates/spyres-star/src/hydro/rotation.rs"
-issues = ["#1833", "#1820"]
-notes = "Dispatched via model.aux.other_eval_i_rot in hydro/rotation.rs; StarExtras handle accessor and Python adapter are not exposed yet."
+issues = ["#1820"]
+notes = "Dispatched via model.aux.other_eval_i_rot in hydro/rotation.rs; missing StarExtras handle accessor so user extras cannot attach it cleanly."
 
 [[rows]]
 kind = "hook"
@@ -685,8 +685,8 @@ python_name = ""
 status = "partial"
 transform = "hook_field:PulseDataHooks::other_export_pulse_data"
 evidence = "crates/spyres-star/src/pulse/pulse.rs"
-issues = ["#522", "#1833"]
-notes = "PulseDataHooks struct and export_pulse_data_with_hooks support custom callback in Rust; StarExtras and PyStarExtrasAdapter do not forward it yet."
+issues = ["#522"]
+notes = "PulseDataHooks and export_pulse_data_with_hooks support custom callback in Rust; missing StarExtras forwarding on star runner (#522)."
 
 [[rows]]
 kind = "hook"
@@ -709,8 +709,8 @@ python_name = ""
 status = "partial"
 transform = "hook_field:PulseDataHooks::other_get_pulse_data"
 evidence = "crates/spyres-star/src/pulse/pulse.rs"
-issues = ["#522", "#1833"]
-notes = "PulseDataHooks struct and get_pulse_data_with_hooks support custom callback in Rust; StarExtras and PyStarExtrasAdapter do not forward it yet."
+issues = ["#522"]
+notes = "PulseDataHooks and get_pulse_data_with_hooks support custom callback in Rust; missing StarExtras forwarding on star runner (#522)."
 
 [[rows]]
 kind = "hook"
@@ -718,11 +718,11 @@ mesa_name = "star:other_gradr_factor"
 mesa_source = "star_data/public/star_data_procedures.inc:99-100"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_gradr_factor_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_gradr_factor_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/hydro/vars.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust StarModelHookHandle wired via StarExtras and hydro/vars.rs; Python adapter not exposed."
+issues = []
+notes = "Rust StarModelHookHandle wired via StarExtras and hydro/vars.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -730,11 +730,11 @@ mesa_name = "star:other_j_for_adjust_J_lost"
 mesa_source = "star_data/public/star_data_procedures.inc:41-42"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_j_for_adjust_j_lost_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_j_for_adjust_j_lost_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/mesh/adjust_mass.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust OtherJForAdjustJLostHandle wired via StarExtras and HydroAuxState; Python adapter not exposed."
+issues = []
+notes = "Rust OtherJForAdjustJLostHandle wired via StarExtras and HydroAuxState; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -788,11 +788,11 @@ mesa_name = "star:other_mlt_results"
 mesa_source = "star_data/public/star_data_procedures.inc:115-116"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_mlt_results_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_mlt_results_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/hydro/vars.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust OtherMltResultsHandle wired via StarExtras and hydro/vars.rs; Python adapter not exposed."
+issues = []
+notes = "Rust OtherMltResultsHandle wired via StarExtras and hydro/vars.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -800,11 +800,11 @@ mesa_name = "star:other_momentum"
 mesa_source = "star_data/public/star_data_procedures.inc:59-60"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_momentum_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_momentum_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/hydro/eqns.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust StarModelHookHandle wired via StarExtras and hydro/vars.rs + hydro/eqns.rs; Python adapter not exposed."
+issues = []
+notes = "Rust StarModelHookHandle wired via StarExtras and hydro/vars.rs + hydro/eqns.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -812,11 +812,11 @@ mesa_name = "star:other_momentum_implicit"
 mesa_source = "star_data/public/star_data_procedures.inc:57-58"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_momentum_implicit_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_momentum_implicit_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/hydro/eqns.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust StarModelHookHandle wired via StarExtras and hydro/eqns.rs; Python adapter not exposed."
+issues = []
+notes = "Rust StarModelHookHandle wired via StarExtras and hydro/eqns.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -848,11 +848,11 @@ mesa_name = "star:other_neu"
 mesa_source = "star_data/public/star_data_procedures.inc:106-107"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_neu_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_neu_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/micro/micro.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust OtherNeuHandle wired via StarExtras and micro/micro.rs; Python adapter not exposed."
+issues = []
+notes = "Rust OtherNeuHandle wired via StarExtras and micro/micro.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -860,11 +860,11 @@ mesa_name = "star:other_new_generation"
 mesa_source = "star_data/public/star_data_procedures.inc:156-157"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_new_generation"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:StarExtras::other_new_generation"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/evolve/evolve.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust StarExtras and called in evolve/evolve.rs; Python adapter does not expose other_new_generation yet."
+issues = []
+notes = "Wired on Rust StarExtras and called in evolve/evolve.rs; Rust trait hook fully wired (other_new_generation; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -928,11 +928,11 @@ mesa_name = "star:other_pressure"
 mesa_source = "star_data/public/star_data_procedures.inc:61-62"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_pressure"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:StarExtras::other_pressure"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/evolve/support.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust StarExtras and called in evolve/support.rs; Python adapter does not expose other_pressure yet."
+issues = []
+notes = "Wired on Rust StarExtras and called in evolve/support.rs; Rust trait hook fully wired (other_pressure; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -943,8 +943,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:KapHooks::other_radiative_opacity"
 evidence = "crates/spyres-kap/src/types.rs; crates/spyres-star/src/inlist/populate_micro.rs"
-issues = ["#1833", "#1820"]
-notes = "Implemented on spyres-kap::KapHooks for Kap_General_Info handle calls; populate_micro.rs rejects use_other_radiative_opacity in star runs."
+issues = ["#1820"]
+notes = "Implemented on spyres-kap::KapHooks for Kap_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_radiative_opacity)."
 
 [[rows]]
 kind = "hook"
@@ -964,11 +964,11 @@ mesa_name = "star:other_remove_surface"
 mesa_source = "star_data/public/star_data_procedures.inc:37-38"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_remove_surface"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:StarExtras::other_remove_surface"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/inlist/runner/stage_stepper.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust StarExtras and invoked in stage_stepper.rs; not exposed in PyStarExtrasAdapter."
+issues = []
+notes = "Wired on Rust StarExtras and invoked in stage_stepper.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1010,11 +1010,11 @@ mesa_name = "star:other_set_current_to_old"
 mesa_source = "star_data/public/star_data_procedures.inc:158-159"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_set_current_to_old"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:StarExtras::other_set_current_to_old"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/evolve/evolve.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust StarExtras and called in evolve/evolve.rs; Python adapter does not expose other_set_current_to_old yet."
+issues = []
+notes = "Wired on Rust StarExtras and called in evolve/evolve.rs; Rust trait hook fully wired (other_set_current_to_old; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1034,11 +1034,11 @@ mesa_name = "star:other_solver_monitor"
 mesa_source = "star_data/public/star_data_procedures.inc:104-105"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_solver_monitor_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_solver_monitor_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/solver/henyey.rs"
-issues = ["#1833", "#1820"]
-notes = "Rust OtherSolverMonitorHandle wired via StarExtras and henyey.rs; Python adapter not exposed."
+issues = []
+notes = "Rust OtherSolverMonitorHandle wired via StarExtras and henyey.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1046,11 +1046,11 @@ mesa_name = "star:other_split_burn"
 mesa_source = "star_data/public/star_data_procedures.inc:110-111"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_split_burn_handle"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "hook_handle:StarExtras::other_split_burn_handle"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/evolve/struct_burn_mix.rs"
-issues = ["#1833", "#1679"]
-notes = "Rust OtherSplitBurnHandle wired via StarExtras and evolve/struct_burn_mix.rs; Python adapter not exposed."
+issues = []
+notes = "Rust OtherSplitBurnHandle wired via StarExtras and evolve/struct_burn_mix.rs; Rust trait hook fully wired (PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1091,11 +1091,11 @@ mesa_name = "star:other_torque_implicit"
 mesa_source = "star_data/public/star_data_procedures.inc:75-76"
 rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::other_torque_implicit"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:StarExtras::other_torque_implicit"
 evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/rotation/omega_mix.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust StarExtras and called in rotation/omega_mix.rs; Python adapter does not expose other_torque_implicit yet."
+issues = []
+notes = "Wired on Rust StarExtras and called in rotation/omega_mix.rs; Rust trait hook fully wired (other_torque_implicit; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1141,8 +1141,8 @@ python_name = ""
 status = "partial"
 transform = "fn_port:set_rate_factors"
 evidence = "crates/spyres-star/src/micro/net.rs; crates/spyres-star/src/init/job_init.rs"
-issues = ["#1833", "#1820"]
-notes = "Built-in special_rate_factors handler from star/job/run_star_support.f90 is ported and invoked on net setup; custom StarExtras/Python pointer override is not exposed."
+issues = ["#1820"]
+notes = "Ported built-in special_rate_factors handler in micro/net.rs; missing custom user rate-factor override pointer."
 
 [[rows]]
 kind = "hook"
@@ -1162,11 +1162,11 @@ mesa_name = "binary:data_for_extra_binary_history_header_items"
 mesa_source = "binary/public/binary_data.inc:295-296"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::extra_binary_history_header_items"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "combined_pair:BinaryExtras::extra_binary_history_header_items"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/step/e2e.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in step/e2e.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in step/e2e.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1197,11 +1197,11 @@ mesa_name = "binary:extras_binary_controls"
 mesa_source = "binary/work/src/run_binary_extras.f90:34-64"
 rust_target = "crates/spyres-binary/src/work/run_binary_extras.rs::extras_binary_controls"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "fn_port:extras_binary_controls"
 evidence = "crates/spyres-binary/src/work/run_binary_extras.rs"
-issues = ["#1833", "#1820"]
-notes = "Ported as work/run_binary_extras::extras_binary_controls; dynamic BinaryExtras trait registration replaces runtime pointer setup."
+issues = []
+notes = "Ported as work/run_binary_extras::extras_binary_controls; dynamic BinaryExtras trait registration replaces runtime pointer setup. (PyO3 adapter registration deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1256,11 +1256,11 @@ mesa_name = "binary:how_many_extra_binary_history_header_items"
 mesa_source = "binary/public/binary_data.inc:292-293"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::extra_binary_history_header_items"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "combined_pair:BinaryExtras::extra_binary_history_header_items"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/step/e2e.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in step/e2e.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in step/e2e.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1268,11 +1268,11 @@ mesa_name = "binary:other_accreted_material_j"
 mesa_source = "binary/public/binary_data.inc:217-218"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_accreted_material_j"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_accreted_material_j"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/rlof.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/rlof.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/rlof.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1280,11 +1280,11 @@ mesa_name = "binary:other_adjust_mdots"
 mesa_source = "binary/public/binary_data.inc:214-215"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_adjust_mdots"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_adjust_mdots"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/step/trial.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in step/trial.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in step/trial.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1292,11 +1292,11 @@ mesa_name = "binary:other_binary_photo_read"
 mesa_source = "binary/public/binary_data.inc:300-301"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_binary_photo_read"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_binary_photo_read"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/init.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1304,11 +1304,11 @@ mesa_name = "binary:other_binary_photo_write"
 mesa_source = "binary/public/binary_data.inc:298-299"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_binary_photo_write"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_binary_photo_write"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/photo_mesa_build.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1316,11 +1316,11 @@ mesa_name = "binary:other_binary_wind_transfer"
 mesa_source = "binary/public/binary_data.inc:238-239"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_binary_wind_transfer"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_binary_wind_transfer"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/rlof.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/rlof.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/rlof.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1328,11 +1328,11 @@ mesa_name = "binary:other_CE_binary_evolve_step"
 mesa_source = "binary/public/binary_data.inc:265-266"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeOtherHooks::other_ce_binary_evolve_step"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryCeOtherHooks::other_ce_binary_evolve_step"
 evidence = "crates/spyres-binary/src/physics/ce.rs; crates/spyres-binary/src/step/extras.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired via BinaryExtras::ce_other_hooks and physics/ce.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired via BinaryExtras::ce_other_hooks and physics/ce.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1340,11 +1340,11 @@ mesa_name = "binary:other_CE_binary_finish_step"
 mesa_source = "binary/public/binary_data.inc:268-269"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeOtherHooks::other_ce_binary_finish_step"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryCeOtherHooks::other_ce_binary_finish_step"
 evidence = "crates/spyres-binary/src/physics/ce.rs; crates/spyres-binary/src/step/extras.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired via BinaryExtras::ce_other_hooks and physics/ce.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired via BinaryExtras::ce_other_hooks and physics/ce.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1352,11 +1352,11 @@ mesa_name = "binary:other_CE_init"
 mesa_source = "binary/public/binary_data.inc:259-260"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeOtherHooks::other_ce_init"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryCeOtherHooks::other_ce_init"
 evidence = "crates/spyres-binary/src/physics/ce.rs; crates/spyres-binary/src/step/extras.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired via BinaryExtras::ce_other_hooks and physics/ce.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired via BinaryExtras::ce_other_hooks and physics/ce.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1364,11 +1364,11 @@ mesa_name = "binary:other_CE_rlo_mdot"
 mesa_source = "binary/public/binary_data.inc:262-263"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeOtherHooks::other_ce_rlo_mdot"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryCeOtherHooks::other_ce_rlo_mdot"
 evidence = "crates/spyres-binary/src/physics/ce.rs; crates/spyres-binary/src/step/extras.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired via BinaryExtras::ce_other_hooks and physics/ce.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired via BinaryExtras::ce_other_hooks and physics/ce.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1376,11 +1376,11 @@ mesa_name = "binary:other_check_implicit_rlo"
 mesa_source = "binary/public/binary_data.inc:199-200"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_check_implicit_rlo"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_check_implicit_rlo"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/step/driver.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in step/driver.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in step/driver.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1400,11 +1400,11 @@ mesa_name = "binary:other_edot_enhance"
 mesa_source = "binary/public/binary_data.inc:244-245"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_edot_enhance"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_edot_enhance"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/edot.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/edot.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/edot.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1412,11 +1412,11 @@ mesa_name = "binary:other_edot_tidal"
 mesa_source = "binary/public/binary_data.inc:241-242"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_edot_tidal"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_edot_tidal"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/edot.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/edot.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/edot.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1424,11 +1424,11 @@ mesa_name = "binary:other_extra_edot"
 mesa_source = "binary/public/binary_data.inc:247-248"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_extra_edot"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_extra_edot"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/edot.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/edot.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/edot.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1436,11 +1436,11 @@ mesa_name = "binary:other_extra_jdot"
 mesa_source = "binary/public/binary_data.inc:229-230"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_extra_jdot"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_extra_jdot"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/jdot.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/jdot.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/jdot.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1448,11 +1448,11 @@ mesa_name = "binary:other_implicit_function_to_solve"
 mesa_source = "binary/public/binary_data.inc:202-203"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_implicit_function_to_solve"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_implicit_function_to_solve"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/rlof.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/rlof.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/rlof.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1460,11 +1460,11 @@ mesa_name = "binary:other_jdot_gr"
 mesa_source = "binary/public/binary_data.inc:223-224"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_jdot_gr"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_jdot_gr"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/jdot.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/jdot.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/jdot.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1472,11 +1472,11 @@ mesa_name = "binary:other_jdot_ls"
 mesa_source = "binary/public/binary_data.inc:232-233"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_jdot_ls"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_jdot_ls"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/jdot.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/jdot.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/jdot.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1484,11 +1484,11 @@ mesa_name = "binary:other_jdot_mb"
 mesa_source = "binary/public/binary_data.inc:220-221"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_jdot_mb"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_jdot_mb"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/jdot.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/jdot.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/jdot.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1496,11 +1496,11 @@ mesa_name = "binary:other_jdot_missing_wind"
 mesa_source = "binary/public/binary_data.inc:235-236"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_jdot_missing_wind"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_jdot_missing_wind"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/jdot.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/jdot.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/jdot.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1508,11 +1508,11 @@ mesa_name = "binary:other_jdot_ml"
 mesa_source = "binary/public/binary_data.inc:226-227"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_jdot_ml"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_jdot_ml"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/jdot.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/jdot.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/jdot.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1520,11 +1520,11 @@ mesa_name = "binary:other_mdot_edd"
 mesa_source = "binary/public/binary_data.inc:211-212"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_mdot_edd"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_mdot_edd"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/rlof.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/rlof.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/rlof.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1544,11 +1544,11 @@ mesa_name = "binary:other_rlo_mdot"
 mesa_source = "binary/public/binary_data.inc:196-197"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_rlo_mdot"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_rlo_mdot"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/system/rlof.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in system/rlof.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in system/rlof.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1559,8 +1559,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:BinaryTidesOtherHooks::other_sync_spin_to_orbit"
 evidence = "crates/spyres-binary/src/system/tides.rs; crates/spyres-binary/src/system/system.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired via BinaryTidesOtherHooks and BinarySystem::other_tides; BinaryExtras trait and PyBinaryExtrasAdapter do not expose it yet."
+issues = ["#1820"]
+notes = "Implemented via BinaryTidesOtherHooks and BinarySystem::other_tides; missing BinaryExtras trait forwarding so custom user binary extras cannot override it."
 
 [[rows]]
 kind = "hook"
@@ -1568,11 +1568,11 @@ mesa_name = "binary:other_tidal_deformation_switch_function"
 mesa_source = "binary/public/binary_data.inc:256-257"
 rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::other_tidal_deformation_switch_function"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:BinaryExtras::other_tidal_deformation_switch_function"
 evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/physics/roche_deformation.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust BinaryExtras and called in physics/roche_deformation.rs; PyBinaryExtrasAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust BinaryExtras and called in physics/roche_deformation.rs; PyBinaryExtrasAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1583,8 +1583,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:BinaryTidesOtherHooks::other_tsync"
 evidence = "crates/spyres-binary/src/system/tides.rs; crates/spyres-binary/src/system/system.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired via BinaryTidesOtherHooks and BinarySystem::other_tides; BinaryExtras trait and PyBinaryExtrasAdapter do not expose it yet."
+issues = ["#1820"]
+notes = "Implemented via BinaryTidesOtherHooks and BinarySystem::other_tides; missing BinaryExtras trait forwarding so custom user binary extras cannot override it."
 
 [[rows]]
 kind = "hook"
@@ -1595,8 +1595,8 @@ python_name = ""
 status = "partial"
 transform = "fn_port:data_for_extra_history_columns"
 evidence = "crates/spyres-astero/src/work/run_star_extras.rs; crates/spyres-astero/src/search/track_extras.rs"
-issues = ["#1833", "#1820"]
-notes = "AsteroTrackExtras::extra_history_columns emits astero's five standard chi2/delta_nu/surf_coef columns; custom user history columns via AsteroCaseHooks are not exposed yet."
+issues = ["#1820"]
+notes = "AsteroTrackExtras::extra_history_columns emits astero's five standard chi2/delta_nu/surf_coef columns; missing arbitrary custom user history columns via AsteroCaseHooks."
 
 [[rows]]
 kind = "hook"
@@ -1604,11 +1604,11 @@ mesa_name = "astero:data_for_extra_profile_columns"
 mesa_source = "astero/public/astero_def.f90:649-650"
 rust_target = "crates/spyres-astero/src/search/driver/hooks.rs::AsteroCaseHooks::extra_profile_columns"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "combined_pair:AsteroCaseHooks::extra_profile_columns"
 evidence = "crates/spyres-astero/src/search/driver/hooks.rs; crates/spyres-astero/src/search/track_extras.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust AsteroCaseHooks and forwarded by AsteroTrackExtras; PyAsteroCaseHooksAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust AsteroCaseHooks and forwarded by AsteroTrackExtras; PyAsteroCaseHooksAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1627,11 +1627,11 @@ mesa_name = "astero:extras_check_model"
 mesa_source = "astero/public/astero_def.f90:640"
 rust_target = "crates/spyres-astero/src/search/driver/hooks.rs::AsteroCaseHooks::extras_check_model"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:AsteroCaseHooks::extras_check_model"
 evidence = "crates/spyres-astero/src/search/driver/hooks.rs; crates/spyres-astero/src/search/track_extras.rs; benchmarks/history_harness/extras_routines.toml"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust AsteroCaseHooks and called in AsteroTrackExtras::extras_check_model; PyAsteroCaseHooksAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust AsteroCaseHooks and called in AsteroTrackExtras::extras_check_model; PyAsteroCaseHooksAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1642,8 +1642,8 @@ python_name = ""
 status = "partial"
 transform = "fn_port:extras_controls"
 evidence = "crates/spyres-astero/src/work/run_star_extras.rs; crates/spyres-astero/src/work/mod.rs"
-issues = ["#1833", "#1820"]
-notes = "Template helper extras_controls exists in work/run_star_extras.rs; AsteroCaseHooks does not expose dynamic star control overrides per track yet."
+issues = ["#1820"]
+notes = "Template helper exists in work/run_star_extras.rs; missing dynamic per-track star control overrides on AsteroCaseHooks."
 
 [[rows]]
 kind = "hook"
@@ -1651,11 +1651,11 @@ mesa_name = "astero:extras_finish_step"
 mesa_source = "astero/public/astero_def.f90:641"
 rust_target = "crates/spyres-astero/src/search/driver/hooks.rs::AsteroCaseHooks::extras_finish_step"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:AsteroCaseHooks::extras_finish_step"
 evidence = "crates/spyres-astero/src/search/driver/hooks.rs; crates/spyres-astero/src/search/track_extras.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust AsteroCaseHooks and called in AsteroTrackExtras::extras_finish_step; PyAsteroCaseHooksAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust AsteroCaseHooks and called in AsteroTrackExtras::extras_finish_step; PyAsteroCaseHooksAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1666,8 +1666,8 @@ python_name = ""
 status = "partial"
 transform = "fn_port:astero_extras_startup"
 evidence = "crates/spyres-astero/src/search/extras_support_unwired.rs; crates/spyres-astero/src/work/run_star_extras.rs; benchmarks/history_harness/extras_routines.toml"
-issues = ["#1833", "#1820"]
-notes = "Unwired helper astero_extras_startup exists in search/extras_support_unwired.rs; AsteroTrackExtras and PyAsteroCaseHooksAdapter do not delegate extras_startup yet."
+issues = ["#1820"]
+notes = "Helper exists in search/extras_support_unwired.rs; missing delegation from AsteroTrackExtras into AsteroCaseHooks."
 
 [[rows]]
 kind = "hook"
@@ -1678,8 +1678,8 @@ python_name = ""
 status = "partial"
 transform = "fn_port:how_many_extra_history_columns"
 evidence = "crates/spyres-astero/src/work/run_star_extras.rs; crates/spyres-astero/src/search/track_extras.rs"
-issues = ["#1833", "#1820"]
-notes = "AsteroTrackExtras::extra_history_columns emits astero's five standard chi2/delta_nu/surf_coef columns; custom user history columns via AsteroCaseHooks are not exposed yet."
+issues = ["#1820"]
+notes = "AsteroTrackExtras::extra_history_columns emits astero's five standard chi2/delta_nu/surf_coef columns; missing arbitrary custom user history columns via AsteroCaseHooks."
 
 [[rows]]
 kind = "hook"
@@ -1687,11 +1687,11 @@ mesa_name = "astero:how_many_extra_profile_columns"
 mesa_source = "astero/public/astero_def.f90:647-648"
 rust_target = "crates/spyres-astero/src/search/driver/hooks.rs::AsteroCaseHooks::extra_profile_columns"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "combined_pair:AsteroCaseHooks::extra_profile_columns"
 evidence = "crates/spyres-astero/src/search/driver/hooks.rs; crates/spyres-astero/src/search/track_extras.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust AsteroCaseHooks and forwarded by AsteroTrackExtras; PyAsteroCaseHooksAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust AsteroCaseHooks and forwarded by AsteroTrackExtras; PyAsteroCaseHooksAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"
@@ -1702,8 +1702,8 @@ python_name = ""
 status = "partial"
 transform = "method:AsteroAdipls::set_other_adipls_mode_info"
 evidence = "crates/spyres-astero/src/pulse/adipls_support.rs; benchmarks/history_harness/extras_routines.toml"
-issues = ["#1833", "#1820"]
-notes = "Rust AdiplsModeInfoFn callback wired on AsteroAdipls; AsteroCaseHooks and PyAsteroCaseHooksAdapter do not expose it yet."
+issues = ["#1820"]
+notes = "Callback wired on AsteroAdipls::set_other_adipls_mode_info; missing AsteroCaseHooks forwarding for custom user handlers."
 
 [[rows]]
 kind = "hook"
@@ -1711,11 +1711,11 @@ mesa_name = "astero:other_after_get_chi2"
 mesa_source = "astero/public/astero_def.f90:62-63"
 rust_target = "crates/spyres-astero/src/search/driver/hooks.rs::AsteroCaseHooks::other_after_get_chi2"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "trait_method:AsteroCaseHooks::other_after_get_chi2"
 evidence = "crates/spyres-astero/src/search/driver/hooks.rs; crates/spyres-astero/src/search/track_extras.rs"
-issues = ["#1833", "#1820"]
-notes = "Wired on Rust AsteroCaseHooks and called in track_extras.rs; PyAsteroCaseHooksAdapter does not expose it yet."
+issues = []
+notes = "Wired on Rust AsteroCaseHooks and called in track_extras.rs; PyAsteroCaseHooksAdapter does not expose it; PyO3 adapter exposure deferred; trait freeze in #1833)."
 
 [[rows]]
 kind = "hook"

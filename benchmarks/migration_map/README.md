@@ -64,8 +64,8 @@ eight canonical values:
 
 | Status | Meaning | `rust_target` | `transform` | `evidence` | `issues` |
 |---|---|---|---|---|---|
-| `ported` | Implemented in SPYRES with upstream-equivalent semantics | required | required | required | optional |
-| `partial` | Implemented for a subset of modes, subscripts, types, or fidelity | required | required | required | required (`>= 1`) |
+| `ported` | Implemented in SPYRES with upstream-equivalent semantics (includes hooks whose Rust runtime behavior is complete even if trait signatures or Python bindings are not yet frozen, `#1833`) | required | required | required | optional |
+| `partial` | Implemented with missing upstream MESA runtime behavior, modes, subscripts, types, or wiring (never merely an unfrozen API; name the missing behavior in `notes`) | required | required | required | required (`>= 1`) |
 | `inert_unless_enabled` | Implemented in SPYRES, inert unless a parent gate holds (`CFG-INERT-001/002`) | required | required | required | optional |
 | `headless_plotting` | Interactive PGPLOT/GUI plotting item omitted in headless runs (`CFG-INERT-004`) | optional | optional | required | optional |
 | `unused` | Declared upstream or in inventory without runtime effect (`CFG-INERT-004`) | optional | optional | required | optional |
