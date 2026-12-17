@@ -154,3 +154,188 @@ fn test_star_logs_options_respecting_intervals_never_sets_history_override() {
         }
     }
 }
+
+#[test]
+fn test_1923_pgstar_populates_extra_profile_cols_and_star_lib_io_reads_them() {
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct ExtraProfExtras {
+        fail: bool,
+    }
+
+    impl crate::inlist::runner::StarExtras for ExtraProfExtras {
+        fn extra_profile_columns(
+            &self,
+            m: &crate::StarModel,
+        ) -> Result<Vec<(String, Vec<f64>)>, crate::StarError> {
+            if self.fail {
+                return Err(crate::StarError::InvalidInput(String::from(
+                    "synthetic extra_profile_columns error",
+                )));
+            }
+            let c1 = (0..m.nz).map(|k| 10.0 + k as f64).collect();
+            let c2 = vec![-3.25; m.nz];
+            Ok(vec![
+                (String::from("custom_a"), c1),
+                (String::from("custom_b"), c2),
+            ])
+        }
+    }
+
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_1923_pgstar_prof_{}", std::process::id()));
+    let _cleanup = Cleanup(dir.clone());
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+
+    let mut model = crate::load_zams_model(
+        crate::StarControls::default(),
+        crate::StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    assert_eq!(model.num_extra_profile_cols(), 0);
+    assert!(model.extra_profile_col_names().is_empty());
+    assert!(model.extra_profile_col_vals().is_empty());
+
+    let slw = StarLogsWriter::for_stage(&model, &dir, &dir, None, Some(false))
+        .expect("for_stage");
+    let extras = ExtraProfExtras { fail: false };
+    slw.update_pgstar_history_row(&mut model, &extras)
+        .expect("update_pgstar_history_row");
+
+    assert_eq!(model.num_extra_profile_cols(), 2);
+    assert_eq!(
+        model.extra_profile_col_names(),
+        &[String::from("custom_a"), String::from("custom_b")]
+    );
+    assert_eq!(model.extra_profile_col_vals().len(), 2);
+    assert_eq!(model.extra_profile_col_vals()[0].len(), model.nz);
+
+    let id_b =
+        crate::state::star_lib_io::star_get_profile_id(&model, "custom_b", &[])
+            .expect("star_get_profile_id")
+            .expect("custom_b id");
+    let eval_extras = crate::io::profile::eval::ProfileEvalExtras::default();
+    let val_b = crate::state::star_lib_io::star_get_profile_val(
+        &model,
+        id_b,
+        1,
+        &eval_extras,
+        &[],
+    )
+    .expect("star_get_profile_val");
+    assert!((val_b - (-3.25)).abs() < 1.0e-12);
+
+    let val_a = crate::state::star_lib_io::star_get_profile_output(
+        &model,
+        "custom_a",
+        model.nz,
+        &eval_extras,
+        &[],
+        &[],
+    )
+    .expect("star_get_profile_output");
+    let expected_last = 10.0 + (model.nz - 1) as f64;
+    assert!((val_a - expected_last).abs() < 1.0e-12);
+
+    // Matching MESA `pgstar_full.f90:1395-1402`, a failed fetch clears
+    // `num_extra_profile_cols` back to 0 without propagating an error.
+    let failing = ExtraProfExtras { fail: true };
+    model.update_pgstar_extra_profile_cols(&failing);
+    assert_eq!(model.num_extra_profile_cols(), 0);
+    assert!(model.extra_profile_col_names().is_empty());
+    assert!(model.extra_profile_col_vals().is_empty());
+}
+
+#[test]
+fn test_1923_rsp_after_step_map_respects_pgstar_flag_extra_profile_cols() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct CountingProfExtras {
+        calls: AtomicUsize,
+    }
+
+    impl crate::inlist::runner::StarExtras for CountingProfExtras {
+        fn extra_profile_columns(
+            &self,
+            m: &crate::StarModel,
+        ) -> Result<Vec<(String, Vec<f64>)>, crate::StarError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![(String::from("custom_rsp_col"), vec![42.5; m.nz])])
+        }
+    }
+
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_1923_rsp_map_{}", std::process::id()));
+    let _cleanup = Cleanup(dir.clone());
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    std::fs::write(dir.join("map_columns.list"), "zone\ncustom_rsp_col\n")
+        .expect("write map_columns.list");
+
+    let mut model = crate::load_zams_model(
+        crate::StarControls::default(),
+        crate::StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    model.controls.rsp_flag = true;
+    model.controls.rsp.write_map = true;
+    model.controls.rsp.map_first_period = 1;
+    model.controls.rsp.map_last_period = 5;
+    model.controls.rsp.map_zone_interval = 1;
+    model.controls.rsp.nz_div_ibotom = 2.0;
+    model.controls.rsp.map_columns_filename = String::from("map_columns.list");
+    model.controls.rsp.map_filename = String::from("map.data");
+    model.aux.rsp.num_periods = 0;
+    model.aux.rsp.period = 1.0e5;
+
+    let extras = CountingProfExtras {
+        calls: AtomicUsize::new(0),
+    };
+
+    // Subcase A: `pgstar_flag = false` keeps `num_extra_profile_cols = 0`, and
+    // `rsp_after_step_map` must not invoke `extras.extra_profile_columns`.
+    let err = crate::rsp::driver::rsp_after_step_map(
+        &mut model,
+        &dir,
+        Some(&dir),
+        &extras,
+    )
+    .expect_err("custom_rsp_col unavailable when pgstar_flag = false");
+    assert_eq!(extras.calls.load(Ordering::SeqCst), 0);
+    assert!(err.to_string().contains("custom_rsp_col"));
+
+    // Subcase B: once `pgstar_flag = true` updates `StarModel`, `rsp_after_step_map`
+    // uses stored `extra_profile_col_*` without calling `extras` again.
+    model.job.pgstar_flag = true;
+    model.update_pgstar_extra_profile_cols(&extras);
+    assert_eq!(extras.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(model.num_extra_profile_cols(), 1);
+    model.aux.rsp.writing_map = false;
+
+    crate::rsp::driver::rsp_after_step_map(
+        &mut model,
+        &dir,
+        Some(&dir),
+        &extras,
+    )
+    .expect("rsp_after_step_map reads stored extra_profile_col_*");
+    assert_eq!(extras.calls.load(Ordering::SeqCst), 1);
+    let map_text =
+        std::fs::read_to_string(dir.join("map.data")).expect("read map.data");
+    assert!(map_text.contains("custom_rsp_col"));
+    assert!(
+        map_text.contains("0.4250000000"),
+        "expected formatted 42.5 row in map.data, got:\n{map_text}"
+    );
+}

@@ -282,10 +282,14 @@ fn prepare_xh_for_flag_change(model: &mut StarModel) {
 /// `alloc.f90:2301-2437`), which also sets `need_to_setvars`
 /// (`alloc.f90:2435`).
 fn set_var_info(model: &mut StarModel) {
+    let old_nvar = model.layout.nvar_hydro;
     model.layout = crate::controls::VarLayout::from_controls(
         model.species,
         &model.controls,
     );
+    if model.species > 0 && model.layout.nvar_hydro != old_nvar {
+        model.set_prev_mesh_species_or_nvar_hydro_changed(true);
+    }
     model.aux.need_to_setvars = true;
 }
 

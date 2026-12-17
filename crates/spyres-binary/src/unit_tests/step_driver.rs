@@ -968,3 +968,230 @@ fn test_1788_two_star_part2_struct_burn_mix_redo_and_worst_result_priority() {
     );
     assert_eq!(sys_term.counters.num_retries, 0);
 }
+
+#[test]
+fn test_1923_binary_restore_mesh_on_retry_respects_prev_mesh_changed_per_star()
+{
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct PerStarNetRetryExtras {
+        calls: AtomicUsize,
+        net_dir: std::path::PathBuf,
+        pre_s1_nz: usize,
+        pre_s2_nz: usize,
+        pre_s1_species: usize,
+        post_s1_nz: Arc<AtomicUsize>,
+        retry_s1_nz: Arc<AtomicUsize>,
+        retry_s2_nz: Arc<AtomicUsize>,
+        err_msg: Arc<Mutex<Option<String>>>,
+    }
+
+    impl BinaryExtras for PerStarNetRetryExtras {
+        fn check_model(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            let idx = self.calls.fetch_add(1, Ordering::SeqCst);
+            let s2 = match bin.companion {
+                crate::system::system::BinaryCompanion::Star(ref s2) => s2,
+                _ => panic!("expected star companion"),
+            };
+            if idx == 0 {
+                if bin.donor.nz == self.pre_s1_nz || s2.nz == self.pre_s2_nz {
+                    *self.err_msg.lock().expect("lock") = Some(format!(
+                        "expected pre-step remesh to change nz: s1={}->{}, s2={}->{}",
+                        self.pre_s1_nz, bin.donor.nz, self.pre_s2_nz, s2.nz
+                    ));
+                    return BinaryExtrasAction::Terminate(String::from(
+                        "unexpected un-remeshed star",
+                    ));
+                }
+                self.post_s1_nz.store(bin.donor.nz, Ordering::SeqCst);
+                spyres_star::micro::micro::change_model_network_with_adjust(
+                    &mut bin.donor,
+                    "alt8.net",
+                    Some(&self.net_dir),
+                    false,
+                )
+                .expect("equal-species change_net");
+                assert_eq!(bin.donor.species, self.pre_s1_species);
+                assert!(bin.donor.prev_mesh_species_or_nvar_hydro_changed());
+                assert!(!s2.prev_mesh_species_or_nvar_hydro_changed());
+                BinaryExtrasAction::Retry
+            } else {
+                self.retry_s1_nz.store(bin.donor.nz, Ordering::SeqCst);
+                self.retry_s2_nz.store(s2.nz, Ordering::SeqCst);
+                assert!(
+                    bin.donor.prev_mesh_species_or_nvar_hydro_changed(),
+                    "donor must keep prev_mesh_species_or_nvar_hydro_changed across retry"
+                );
+                assert_eq!(bin.donor.job.net_name, "alt8.net");
+                assert_eq!(bin.donor.iso_names[7], "ne22");
+                assert!(
+                    !s2.prev_mesh_species_or_nvar_hydro_changed(),
+                    "unchanged companion must stay false"
+                );
+                BinaryExtrasAction::KeepGoing
+            }
+        }
+    }
+
+    struct VFlagRetryExtras {
+        calls: AtomicUsize,
+        pre_nz: usize,
+        post_nz: Arc<AtomicUsize>,
+        retry_nz: Arc<AtomicUsize>,
+    }
+
+    impl BinaryExtras for VFlagRetryExtras {
+        fn check_model(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            let idx = self.calls.fetch_add(1, Ordering::SeqCst);
+            if idx == 0 {
+                assert_ne!(bin.donor.nz, self.pre_nz);
+                self.post_nz.store(bin.donor.nz, Ordering::SeqCst);
+                bin.donor.set_v_flag(true).expect("set_v_flag");
+                assert!(bin.donor.prev_mesh_species_or_nvar_hydro_changed());
+                BinaryExtrasAction::Retry
+            } else {
+                assert!(bin.donor.controls.v_flag);
+                assert!(bin.donor.prev_mesh_species_or_nvar_hydro_changed());
+                self.retry_nz.store(bin.donor.nz, Ordering::SeqCst);
+                BinaryExtrasAction::KeepGoing
+            }
+        }
+    }
+
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_1923_bin_retry_{}", std::process::id()));
+    let _cleanup = Cleanup(dir.clone());
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let alt8 = "\
+add_isos(
+    h1
+    he3
+    he4
+    c12
+    n14
+    o16
+    ne20
+    ne22
+)
+add_reactions(
+    rpp_to_he3
+    r_he3_he3_to_h1_h1_he4
+)
+";
+    std::fs::write(dir.join("alt8.net"), alt8).expect("write alt8.net");
+
+    let make_star = |mass_msun: f64| {
+        let mut s = load_zams_model(
+            StarControls {
+                initial_mass: mass_msun,
+                zbase: 0.02,
+                okay_to_remesh: true,
+                mesh_delta_coeff: 1.5,
+                max_number_retries: 4,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("ZAMS");
+        s.controls.mix_wind.restore_mesh_on_retry = true;
+        s.doing_first_model_of_run = false;
+        spyres_star::io::report::set_phot_info(&mut s);
+        s
+    };
+
+    // Part A: equal-species `change_net` on donor (`star 1`) blocks pre-mesh
+    // rollback for donor on outer retry, while unchanged companion (`star 2`)
+    // restores `pre_mesh_snap`.
+    let s1 = make_star(1.0);
+    let s2 = make_star(1.4);
+    let pre_s1_nz = s1.nz;
+    let pre_s2_nz = s2.nz;
+    let pre_s1_species = s1.species;
+    let bctrl = BinaryInlistControls {
+        evolve_both_stars: true,
+        m1_msun: 1.0,
+        m2_msun: 1.4,
+        initial_period_in_days: 5.0,
+        mdot_scheme: String::from("roche_lobe"),
+        max_tries_to_achieve: 1,
+        terminate_if_initial_overflow: false,
+        ..BinaryInlistControls::default()
+    };
+    let mut sys = BinarySystem::from_controls_two_stars(s1, s2, bctrl.clone())
+        .expect("two-star binary");
+
+    let post_s1_nz = Arc::new(AtomicUsize::new(0));
+    let retry_s1_nz = Arc::new(AtomicUsize::new(0));
+    let retry_s2_nz = Arc::new(AtomicUsize::new(0));
+    let err_msg = Arc::new(Mutex::new(None));
+    let mut extras = PerStarNetRetryExtras {
+        calls: AtomicUsize::new(0),
+        net_dir: dir.clone(),
+        pre_s1_nz,
+        pre_s2_nz,
+        pre_s1_species,
+        post_s1_nz: Arc::clone(&post_s1_nz),
+        retry_s1_nz: Arc::clone(&retry_s1_nz),
+        retry_s2_nz: Arc::clone(&retry_s2_nz),
+        err_msg: Arc::clone(&err_msg),
+    };
+    let _ = sys
+        .try_step_with_extras(SECYER, &mut extras)
+        .expect("step succeeds after outer retry");
+    let err = err_msg.lock().expect("lock");
+    assert!(err.is_none(), "{err:?}");
+    assert_eq!(sys.counters.num_retries, 1);
+    assert_eq!(
+        retry_s1_nz.load(Ordering::SeqCst),
+        post_s1_nz.load(Ordering::SeqCst),
+        "donor with equal-species change_net must NOT restore pre_mesh_snap"
+    );
+    assert_eq!(
+        retry_s2_nz.load(Ordering::SeqCst),
+        pre_s2_nz,
+        "unchanged companion must restore pre_mesh_snap"
+    );
+    assert!(sys.donor.prev_mesh_species_or_nvar_hydro_changed());
+
+    // Starting Step 2 clears `prev_mesh_species_or_nvar_hydro_changed`.
+    let _ = sys.try_step(SECYER).expect("step 2 succeeds");
+    assert!(!sys.donor.prev_mesh_species_or_nvar_hydro_changed());
+
+    // Part B: mid-step `nvar_hydro` change (`set_v_flag(true)`) on donor blocks
+    // pre-mesh rollback across outer retry and preserves `v_flag = true`.
+    let d_v = make_star(1.0);
+    let a_v = make_star(1.4);
+    let pre_dv_nz = d_v.nz;
+    let mut sys_v = BinarySystem::from_controls_two_stars(d_v, a_v, bctrl)
+        .expect("two-star binary");
+    let post_dv_nz = Arc::new(AtomicUsize::new(0));
+    let retry_dv_nz = Arc::new(AtomicUsize::new(0));
+    let mut v_extras = VFlagRetryExtras {
+        calls: AtomicUsize::new(0),
+        pre_nz: pre_dv_nz,
+        post_nz: Arc::clone(&post_dv_nz),
+        retry_nz: Arc::clone(&retry_dv_nz),
+    };
+    let _ = sys_v
+        .try_step_with_extras(SECYER, &mut v_extras)
+        .expect("v_flag retry step succeeds");
+    assert_eq!(sys_v.counters.num_retries, 1);
+    assert_eq!(
+        retry_dv_nz.load(Ordering::SeqCst),
+        post_dv_nz.load(Ordering::SeqCst)
+    );
+}

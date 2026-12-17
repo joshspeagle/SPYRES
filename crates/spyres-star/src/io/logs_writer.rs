@@ -508,6 +508,7 @@ impl StarLogsWriter {
         model: &mut StarModel,
         extras: &dyn crate::inlist::runner::StarExtras,
     ) -> Result<(), StarError> {
+        model.update_pgstar_extra_profile_cols(extras);
         if let Some(hw) = &self.history_writer {
             if !model.controls.output.need_to_set_history_names_etc {
                 if let Some(vals) = hw.last_row_for_model(model.model_number) {

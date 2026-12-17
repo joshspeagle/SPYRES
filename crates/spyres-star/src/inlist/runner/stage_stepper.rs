@@ -713,6 +713,7 @@ impl<'a> StageStepper<'a> {
             if let Some(lw) = logs_writer.as_deref_mut() {
                 lw.update_pgstar_history_row(model, extras)?;
             } else {
+                model.update_pgstar_extra_profile_cols(extras);
                 model.aux.step_hist.history_data_model_number =
                     model.model_number as i64;
             }

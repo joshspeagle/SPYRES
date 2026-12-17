@@ -271,10 +271,74 @@ impl BinarySystem {
                 );
         loop {
             if outer_retry > 0 {
-                let snap = if restore_pre_mesh {
-                    pre_mesh_snap.as_ref().unwrap_or(&pre_step_snap)
+                fn restore_buf_keeping_tallies(
+                    buf: &spyres_star::PrimaryStateBuffer,
+                    star: &mut spyres_star::StarModel,
+                ) -> Result<(), StarError> {
+                    let counters =
+                        spyres_star::evolve::evolve::StepCounters::take(star);
+                    let why =
+                        std::mem::take(&mut star.aux.step_hist.dt_why_count);
+                    let why_retry = std::mem::take(
+                        &mut star.aux.step_hist.dt_why_retry_count,
+                    );
+                    let why_tlim = star.why_tlim;
+                    let why_tlim_neg_x = star.why_tlim_neg_x;
+                    buf.restore_into(star)?;
+                    counters.put(star);
+                    star.aux.step_hist.dt_why_count = why;
+                    star.aux.step_hist.dt_why_retry_count = why_retry;
+                    star.why_tlim = why_tlim;
+                    star.why_tlim_neg_x = why_tlim_neg_x;
+                    Ok(())
+                }
+
+                let post_snap =
+                    post_mesh_snap.as_ref().unwrap_or(&pre_step_snap);
+                let has_comp_star =
+                    matches!(self.companion, BinaryCompanion::Star(_));
+                let swapped =
+                    self.donor_i != post_snap.donor_i && has_comp_star;
+                let (donor_slot_star, comp_slot_star): (
+                    &spyres_star::StarModel,
+                    Option<&spyres_star::StarModel>,
+                ) = match (&self.donor, &self.companion) {
+                    (d, BinaryCompanion::Star(s2)) if swapped => (s2, Some(d)),
+                    (d, BinaryCompanion::Star(s2)) => (d, Some(s2)),
+                    (d, BinaryCompanion::PointMass { .. }) => (d, None),
+                };
+                let donor_changed =
+                    donor_slot_star.prev_mesh_species_or_nvar_hydro_changed();
+                let comp_changed = comp_slot_star.is_some_and(|s2| {
+                    s2.prev_mesh_species_or_nvar_hydro_changed()
+                });
+                let donor_wants_pre =
+                    donor_slot_star.controls.mix_wind.restore_mesh_on_retry
+                        && !donor_slot_star.controls.rsp_flag
+                        && !donor_changed;
+                let comp_wants_pre = comp_slot_star.is_some_and(|s2| {
+                    s2.controls.mix_wind.restore_mesh_on_retry
+                        && !s2.controls.rsp_flag
+                        && !comp_changed
+                });
+                let saved_donor_changed = donor_changed.then(|| {
+                    spyres_star::PrimaryStateBuffer::from_model(donor_slot_star)
+                });
+                let saved_comp_changed = comp_changed
+                    .then(|| {
+                        comp_slot_star
+                            .map(spyres_star::PrimaryStateBuffer::from_model)
+                    })
+                    .flatten();
+
+                let uniform_pre = !donor_changed
+                    && !comp_changed
+                    && donor_wants_pre
+                    && (!has_comp_star || comp_wants_pre);
+                let snap = if uniform_pre {
+                    pre_mesh_snap.as_ref().unwrap_or(post_snap)
                 } else {
-                    post_mesh_snap.as_ref().unwrap_or(&pre_step_snap)
+                    post_snap
                 };
                 self.restore_snapshot(snap)?;
                 // `binary/private/run_binary_support.f90:614`,
@@ -282,35 +346,79 @@ impl BinarySystem {
                 // `binary_prepare_to_retry` restores `ixtra`/`xtra`/`lxtra`
                 // from `*_old`.
                 extras.set_binary_xtra(&self.xtra_old);
-                if restore_pre_mesh {
-                    // Each star's `prepare_to_retry` runs `normalize_dqs` on
-                    // the restored `prev_mesh_dq`, and `set_current_to_old`
-                    // sets `q`, `m`, `dm` and `dm_bar` from it
-                    // (`star/private/evolve.f90:2191-2208`,
-                    // `evolve_support.f90:192-201`;
-                    // `binary/private/run_binary_support.f90:612`).
-                    if self.donor.controls.mix_wind.restore_mesh_on_retry
-                        && !self.donor.controls.rsp_flag
-                    {
-                        spyres_star::evolve::evolve::restore_prev_mesh_dq_on_retry(
-                            &mut self.donor,
-                        )?;
-                    }
-                    if let BinaryCompanion::Star(ref mut s2) = self.companion {
-                        if s2.controls.mix_wind.restore_mesh_on_retry
-                            && !s2.controls.rsp_flag
-                        {
-                            spyres_star::evolve::evolve::restore_prev_mesh_dq_on_retry(
-                                s2,
-                            )?;
+
+                let restore_pre_star =
+                    |star: &mut spyres_star::StarModel,
+                     pre_buf: Option<&spyres_star::PrimaryStateBuffer>|
+                     -> Result<(), StarError> {
+                        if let Some(buf) = pre_buf {
+                            restore_buf_keeping_tallies(buf, star)?;
                         }
+                        // Each star's `prepare_to_retry` runs `normalize_dqs`
+                        // on the restored `prev_mesh_dq`, and
+                        // `set_current_to_old` sets `q`, `m`, `dm` and
+                        // `dm_bar` from it (`evolve.f90:2191-2208`,
+                        // `evolve_support.f90:192-201`;
+                        // `binary/private/run_binary_support.f90:612`).
+                        spyres_star::evolve::evolve::restore_prev_mesh_dq_on_retry(
+                            star,
+                        )?;
+                        star.aux.need_to_setvars = true;
+                        sync_vars_for_new_step_star(star, false)
+                    };
+                let restore_changed_star =
+                    |star: &mut spyres_star::StarModel,
+                     changed_buf: &spyres_star::PrimaryStateBuffer|
+                     -> Result<(), StarError> {
+                        let snap_scalars = (
+                            star.model_number,
+                            star.star_age,
+                            star.time_sec,
+                            star.aux.step_hist.was_in_implicit_wind_limit,
+                            star.aux.step_hist.phase_of_evolution,
+                        );
+                        restore_buf_keeping_tallies(changed_buf, star)?;
+                        spyres_star::evolve::evolve::restore_from_old(star)?;
+                        (
+                            star.model_number,
+                            star.star_age,
+                            star.time_sec,
+                            star.aux.step_hist.was_in_implicit_wind_limit,
+                            star.aux.step_hist.phase_of_evolution,
+                        ) = snap_scalars;
+                        star.aux.need_to_setvars = true;
+                        sync_vars_for_new_step_star(star, false)
+                    };
+
+                if let Some(buf) = saved_donor_changed.as_ref() {
+                    restore_changed_star(&mut self.donor, buf)?;
+                } else if donor_wants_pre {
+                    let pre_buf = if uniform_pre {
+                        None
+                    } else {
+                        pre_mesh_snap.as_ref().map(|s| &s.donor_state)
+                    };
+                    restore_pre_star(&mut self.donor, pre_buf)?;
+                }
+                if let BinaryCompanion::Star(ref mut s2) = self.companion {
+                    if let Some(buf) = saved_comp_changed.as_ref() {
+                        restore_changed_star(s2, buf)?;
+                    } else if comp_wants_pre {
+                        let pre_buf = if uniform_pre {
+                            None
+                        } else {
+                            pre_mesh_snap
+                                .as_ref()
+                                .and_then(|s| s.companion_state.as_ref())
+                        };
+                        restore_pre_star(s2, pre_buf)?;
                     }
-                    self.donor.aux.need_to_setvars = true;
-                    sync_vars_for_new_step_star(&mut self.donor, false)?;
-                    if let BinaryCompanion::Star(ref mut s2) = self.companion {
-                        s2.aux.need_to_setvars = true;
-                        sync_vars_for_new_step_star(s2, false)?;
-                    }
+                }
+                if saved_donor_changed.is_some()
+                    || saved_comp_changed.is_some()
+                    || (!uniform_pre && (donor_wants_pre || comp_wants_pre))
+                {
+                    self.refresh_tidal_deformation_hooks(false)?;
                 }
                 self.apply_retry_holds(&retry_holds);
                 self.apply_latched_report_flags(&latched_reports);
@@ -403,12 +511,15 @@ impl BinarySystem {
                     spyres_star::rotation::mix_info::store_prev_mesh_st_info(
                         &mut self.donor,
                     );
+                    self.donor
+                        .set_prev_mesh_species_or_nvar_hydro_changed(false);
                 }
                 if let BinaryCompanion::Star(ref mut s2) = self.companion {
                     if !s2.controls.rsp_flag {
                         spyres_star::rotation::mix_info::store_prev_mesh_st_info(
                             s2,
                         );
+                        s2.set_prev_mesh_species_or_nvar_hydro_changed(false);
                     }
                 }
                 if restore_pre_mesh {

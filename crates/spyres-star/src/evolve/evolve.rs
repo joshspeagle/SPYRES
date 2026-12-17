@@ -73,8 +73,19 @@ pub struct StarStepPart1State {
     num_splits: usize,
     num_merges: usize,
     pre_remesh_model: Option<crate::PrimaryStateBuffer>,
+    prev_mesh_dq: Option<Vec<f64>>,
     saved: PreAttemptScalars,
     target_mod: usize,
+}
+
+impl StarStepPart1State {
+    /// Returns the unnormalized `prev_mesh_dq` captured in
+    /// `prepare_for_new_step` (`star/private/evolve.f90:1866-1869`) when
+    /// `first_try && prepare_new_step && !rsp_flag`.
+    #[must_use]
+    pub fn prev_mesh_dq(&self) -> Option<&[f64]> {
+        self.prev_mesh_dq.as_deref()
+    }
 }
 
 /// Converged single-attempt solver payload returned inside
@@ -459,7 +470,13 @@ fn star_evolve_step_part1_inner(
         }
         // Store mesh info for the ST time smoothing (`evolve.f90:1859-1879`).
         crate::rotation::mix_info::store_prev_mesh_st_info(model);
+        // `evolve.f90:1867`: clear `prev_mesh_species_or_nvar_hydro_changed`
+        // when `prev_mesh_*` is captured for the new step.
+        model.set_prev_mesh_species_or_nvar_hydro_changed(false);
     }
+    let prev_mesh_dq =
+        (first_try && prepare_new_step && !model.controls.rsp_flag)
+            .then(|| model.dq[..model.nz].to_vec());
 
     let pre_step_dt_old = model.dt_old;
     let pre_step_dt_limit_ratio = model.dt_limit_ratio;
@@ -632,6 +649,7 @@ fn star_evolve_step_part1_inner(
         num_splits,
         num_merges,
         pre_remesh_model,
+        prev_mesh_dq,
         saved,
         target_mod,
     })
@@ -1472,22 +1490,18 @@ pub(crate) fn star_evolve_step_outcome_checked(
         }
         // Store mesh info for the ST time smoothing (`evolve.f90:1859-1879`).
         crate::rotation::mix_info::store_prev_mesh_st_info(model);
+        model.set_prev_mesh_species_or_nvar_hydro_changed(false);
     }
     // The same block stores `prev_mesh_xh`, `prev_mesh_xa`, `prev_mesh_dq`
     // and the rest on every non-RSP step and clears
     // `prev_mesh_species_or_nvar_hydro_changed` (`evolve.f90:1859-1869`);
     // `update_nvar_allocs` and `adjust_xyz` set it again when `species` or
-    // `nvar_hydro` change (`alloc.f90:214`, `adjust_xyz.f90:160`). The
-    // `species` and layout at this point stand in for that flag on a retry.
+    // `nvar_hydro` change or `change_net` runs (`alloc.f90:214`,
+    // `adjust_xyz.f90:160`).
     // `prev_mesh_dq` is kept unnormalized: every retry copies it into
     // `dq_old` before `normalize_dqs` (`evolve.f90:2196, 2202`).
-    let prev_mesh = (!model.controls.rsp_flag).then(|| {
-        (
-            model.species,
-            model.layout.clone(),
-            model.dq[..model.nz].to_vec(),
-        )
-    });
+    let prev_mesh =
+        (!model.controls.rsp_flag).then(|| model.dq[..model.nz].to_vec());
 
     let pre_step_dt_old = model.dt_old;
     let pre_step_dt_limit_ratio = model.dt_limit_ratio;
@@ -2485,19 +2499,13 @@ pub(crate) fn star_evolve_step_outcome_checked(
                 let prev_mesh_rewrite =
                     model.controls.mix_wind.restore_mesh_on_retry
                         && !model.controls.rsp_flag
-                        && prev_mesh.as_ref().is_some_and(
-                            |(species, layout, _)| {
-                                *species == model.species
-                                    && *layout == model.layout
-                            },
-                        );
+                        && prev_mesh.is_some()
+                        && !model.prev_mesh_species_or_nvar_hydro_changed();
                 if prev_mesh_rewrite {
-                    let prev_mesh_dq =
-                        prev_mesh.as_ref().map(|(_, _, dq)| dq.as_slice());
                     rewrite_old_from_prev_mesh(
                         model,
                         pre_remesh_model.as_ref(),
-                        prev_mesh_dq,
+                        prev_mesh.as_deref(),
                     )?;
                 }
                 let iterations = match &attempt {
@@ -2550,9 +2558,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
         // is the old model.
         let prev_mesh_retry = model.controls.mix_wind.restore_mesh_on_retry
             && !model.controls.rsp_flag
-            && prev_mesh.as_ref().is_some_and(|(species, layout, _)| {
-                *species == model.species && *layout == model.layout
-            });
+            && prev_mesh.is_some()
+            && !model.prev_mesh_species_or_nvar_hydro_changed();
         let restore_snap = if prev_mesh_retry {
             pre_remesh_model.clone()
         } else {
@@ -2562,7 +2569,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
             // No remesh this step: the stored model is the old model, and
             // `dq_old(k) = prev_mesh_dq(k)` (`evolve.f90:2194-2201`) undoes
             // the previous retry's `normalize_dqs` before this one.
-            if let Some((_, _, prev_mesh_dq)) = prev_mesh.as_ref() {
+            if let Some(prev_mesh_dq) = prev_mesh.as_deref() {
                 // A remesh without a kept snapshot (the control switched on
                 // during the step) leaves the old model on another mesh;
                 // only the `prev_mesh_*` arrays could restore it.
@@ -2573,7 +2580,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                          (star/private/evolve.f90:1859-1869, 2191-2208)",
                     )));
                 }
-                model.dq_old.clone_from(prev_mesh_dq);
+                model.dq_old.copy_from_slice(prev_mesh_dq);
             }
         }
         if restore_attempt_state(model, restore_snap, saved, prev_mesh_retry)? {
