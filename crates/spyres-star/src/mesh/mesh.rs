@@ -366,17 +366,22 @@ impl StarModel {
     /// Returns face interpolation weights $(\alpha_k, \beta_k)$ at face `k`
     /// (`get_face_weights` in `star/private/star_utils.f90:4063-4071`):
     /// $f_{\mathrm{face},k} = \alpha_k f_k + \beta_k f_{k-1}$.
+    ///
+    /// # Panics
+    /// Panics at the surface face `k == 0`, matching upstream
+    /// `mesa_error('bad k==1 for get_face_weights')`
+    /// (`star/private/star_utils.f90:4068`).
     #[must_use]
     #[inline]
     pub fn get_face_weights(&self, k: usize) -> (f64, f64) {
-        if k == 0 {
-            (1.0, 0.0)
-        } else {
-            let dq_m1 = self.dq[k - 1];
-            let dq_00 = self.dq[k];
-            let alfa = dq_m1 / (dq_m1 + dq_00);
-            (alfa, 1.0 - alfa)
-        }
+        assert!(
+            k > 0,
+            "bad k==1 for get_face_weights (star/private/star_utils.f90:4068)"
+        );
+        let dq_m1 = self.dq[k - 1];
+        let dq_00 = self.dq[k];
+        let alfa = dq_m1 / (dq_m1 + dq_00);
+        (alfa, 1.0 - alfa)
     }
 
     /// Face value `alfa*v(k) + beta*v(k-1)` with the weights of

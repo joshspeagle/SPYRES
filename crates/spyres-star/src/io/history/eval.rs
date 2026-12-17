@@ -628,7 +628,9 @@ fn eval_scalar_column(
             MesaCellValue::Float(safe_log10(ctx.total_angular_momentum))
         }
         // `h_Tsurf_factor` (`star/private/history.f90:1487-1488`).
-        "Tsurf_factor" => MesaCellValue::Float(model.controls.misc.tsurf_factor),
+        "Tsurf_factor" => {
+            MesaCellValue::Float(model.controls.misc.tsurf_factor)
+        }
         "tau_factor" => MesaCellValue::Float(model.controls.tau_factor),
         "tau_surface" | "surface_optical_depth" => {
             MesaCellValue::Float(model.controls.tau_factor * model.tau_base)
@@ -1221,28 +1223,31 @@ fn eval_scalar_column(
             })
         }
 
+        // `h_log_Ledd` (`star/private/history.f90:2398-2404`).
         "log_Ledd" => {
             let ledd = eval_ledd_erg_s(model);
-            MesaCellValue::Float(if ledd > 0.0 {
-                safe_log10(ledd / L_SUN)
-            } else {
+            MesaCellValue::Float(if ledd <= 0.0 {
                 0.0
+            } else {
+                safe_log10(ledd / L_SUN)
             })
         }
+        // `h_log_L_div_Ledd` (`star/private/history.f90:1975-1981`).
         "log_L_div_Ledd" => {
             let ledd = eval_ledd_erg_s(model);
-            MesaCellValue::Float(if ledd > 0.0 {
-                safe_log10(l_surf_lsun * L_SUN / ledd)
-            } else {
+            MesaCellValue::Float(if ledd == 0.0 {
                 0.0
+            } else {
+                safe_log10(l_surf_lsun * L_SUN / ledd)
             })
         }
+        // `h_lum_div_Ledd` (`star/private/history.f90:1983-1989`).
         "lum_div_Ledd" => {
             let ledd = eval_ledd_erg_s(model);
-            MesaCellValue::Float(if ledd > 0.0 {
-                l_surf_lsun * L_SUN / ledd
-            } else {
+            MesaCellValue::Float(if ledd == 0.0 {
                 0.0
+            } else {
+                l_surf_lsun * L_SUN / ledd
             })
         }
         "remnant_M" => MesaCellValue::Float(get_remnant_mass(model) / M_SUN),

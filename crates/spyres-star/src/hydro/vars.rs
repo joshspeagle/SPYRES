@@ -10,9 +10,7 @@ use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{
     MixingType, BOLTZ_SIGMA, CGAS, CLIGHT, CRAD, FOUR_PI, LN10,
 };
-use spyres_eos::{
-    I_CHI_RHO, I_CHI_T, I_CP, I_GAMMA1, I_GRAD_AD, I_PHASE,
-};
+use spyres_eos::{I_CHI_RHO, I_CHI_T, I_CP, I_GAMMA1, I_GRAD_AD, I_PHASE};
 use spyres_turb::{
     set_mlt, set_semiconvection, set_tdc, set_thermohaline, MltInputs,
     MltOption, MltParams, SemiconvectionInputs, SemiconvectionParams,
@@ -48,10 +46,10 @@ pub fn set_mlt_vars(model: &mut StarModel) -> Result<(), StarError> {
     // `start_time` / `update_time(..., s% time_mlt)` (`star/private/turb_info.f90:51, 65`).
     let timing_start = model.aux.timing.start_time();
     let timed = set_mlt_vars_timed_body(model);
-    model.aux.timing.update_time(
-        timing_start,
-        crate::state::timing::TimeBucket::Mlt,
-    );
+    model
+        .aux
+        .timing
+        .update_time(timing_start, crate::state::timing::TimeBucket::Mlt);
     timed
 }
 
@@ -362,7 +360,12 @@ fn do1_mlt_2_impl(
         0.0
     };
 
-    let (alfa, beta_w) = model.get_face_weights(k);
+    // Surface face `k == 0` never reads `(alfa, beta_w)`.
+    let (alfa, beta_w) = if k == 0 {
+        (0.0, 0.0)
+    } else {
+        model.get_face_weights(k)
+    };
 
     // Match `wrap_d_00` and `wrap_T_00` (`auto_diff_support.f90:257-276`),
     // reading `model.rho[k]` and `model.t[k]` directly (reproduces upstream
@@ -1314,7 +1317,8 @@ pub fn get_results(
                     gradl_f,
                 );
                 if k1 != 0 {
-                    model.aux.mixing.superad_reduction_factor[k] = gamma_factor.val;
+                    model.aux.mixing.superad_reduction_factor[k] =
+                        gamma_factor.val;
                 }
                 if gamma_factor.val > 1.0 {
                     tdc_in.gradr = gradr_scaled;
@@ -1402,7 +1406,8 @@ pub fn get_results(
                     gradl_f,
                 );
                 if k1 != 0 {
-                    model.aux.mixing.superad_reduction_factor[k] = gamma_factor.val;
+                    model.aux.mixing.superad_reduction_factor[k] =
+                        gamma_factor.val;
                 }
                 if gamma_factor.val > 1.0 {
                     mlt_in.gradr = gradr_scaled;
@@ -2531,7 +2536,12 @@ pub(crate) fn set_hydro_vars_with_skips(
 ) -> Result<(), StarError> {
     // `start_time` / `update_time(..., s% time_set_hydro_vars)` (`star/private/hydro_vars.f90:507, 651`).
     let timing_start = model.aux.timing.start_time();
-    let timed = set_hydro_vars_with_skips_timed_body(model, skip_net, skip_net_jacobian, skips);
+    let timed = set_hydro_vars_with_skips_timed_body(
+        model,
+        skip_net,
+        skip_net_jacobian,
+        skips,
+    );
     model.aux.timing.update_time(
         timing_start,
         crate::state::timing::TimeBucket::SetHydroVars,

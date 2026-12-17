@@ -950,3 +950,15 @@ fn test_get_face_weights_zero_denom_produces_ieee_nan_without_fallback() {
         "face_value_alfa_beta must propagate IEEE NaN rather than falling back to 0.5"
     );
 }
+
+#[test]
+#[should_panic(expected = "bad k==1 for get_face_weights")]
+fn mesh_get_face_weights_panics_on_surface_face_zero() {
+    let model = crate::StarModel::new(
+        2,
+        vec![2, 7],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    let _ = model.get_face_weights(0);
+}
