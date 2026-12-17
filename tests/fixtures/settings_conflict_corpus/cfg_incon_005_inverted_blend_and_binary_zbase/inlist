@@ -1,0 +1,10 @@
+&binary_job
+  inlist_names(1) = 'inlist1'
+  inlist_names(2) = 'inlist2'
+  evolve_both_stars = .true.
+/
+&binary_controls
+  m1 = 10.0d0
+  m2 = 8.0d0
+  initial_period_in_days = 5.0d0
+/

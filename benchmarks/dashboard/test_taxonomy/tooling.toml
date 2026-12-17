@@ -594,3 +594,17 @@ module = "tooling"
 kind = "invariant"
 provenance = "Provenance-tracking Fortran namelist resolver, CFG-OVR/CFG-STAGE diagnostics, spyres map resolve CLI, and 106-case MESA differential parity (#1811)."
 
+[[tests]]
+path = "tests/migrate/test_settings_conflict_corpus.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Settings-contract synthetic conflict corpus covering all 18 CFG-* warning IDs plus clean strict and stale-acknowledgement cases (#1812)."
+
+[[tests]]
+path = "tests/migrate/test_conflict_rules.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Declarative Class 2/3 conflict rules, Classes 1-4 corpus evaluation, policy validation, and 106-case MESA 26.4.1 conflict audit (#1813)."
+

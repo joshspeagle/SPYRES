@@ -1,0 +1,15 @@
+&star_job
+  show_log_description_at_start = .false.
+  create_pre_main_sequence_model = .true.
+/
+&eos
+/
+&kap
+  Zbase = 0.001d0
+  use_Type2_opacities = .true.
+/
+&controls
+  initial_mass = 8.0d0
+  initial_z = 0.001d0
+  max_model_number = 10
+/

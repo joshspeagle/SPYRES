@@ -118,7 +118,7 @@ print(
 
 ## MESA-to-SPYRES Migration Map (`spyres.migrate`)
 
-`spyres.migrate` defines the canonical TOML fragment schema for MESA-to-SPYRES migration maps, validates fragment stores, source citations, and Rust symbol targets (`spyres map check`), and provides a pure-Python provenance-tracking MESA inlist and stage resolver (`spyres map resolve`).
+`spyres.migrate` defines the canonical TOML fragment schema for MESA-to-SPYRES migration maps, validates fragment stores, source citations, and Rust symbol targets (`spyres map check`), provides a pure-Python provenance-tracking MESA inlist and stage resolver (`spyres map resolve`), and evaluates declarative Class 2/3 conflict, inertness, and policy rules (`spyres.migrate.conflict_rules`).
 
 ::: spyres.migrate.schema
 
@@ -127,5 +127,7 @@ print(
 ::: spyres.migrate.check
 
 ::: spyres.migrate.resolver
+
+::: spyres.migrate.conflict_rules
 
 ::: spyres.migrate.cli
