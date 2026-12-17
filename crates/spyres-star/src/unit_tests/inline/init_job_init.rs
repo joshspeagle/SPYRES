@@ -227,3 +227,266 @@ fn weaklib_blend_hi_z_change_is_the_gfortran_format_error() {
         spyres_rates::WeaklibBlendControls::default()
     );
 }
+
+#[test]
+fn start_run1_star_respects_okay_to_restart_for_restart_photo() {
+    use crate::controls::{AtmOption, AtmTTauOpacity, AtmTTauRelation};
+    use crate::init::restart::RESTART_PHOTO_NAME;
+    use crate::init::zams::load_zams_model;
+    use crate::inlist::parser::InlistBundle;
+    use crate::inlist::runner::DefaultStarExtras;
+    use crate::io::photo_mesa_build::{
+        mesa_star_photo_bytes, MesaPhotoContext,
+    };
+    use crate::io::report::set_phot_info;
+    use crate::state::star_lib::star_write_model;
+
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "spyres_start_run1_star_restart_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).expect("create temp dir");
+
+    let controls = StarControls {
+        zbase: 0.02,
+        atm_option: AtmOption::TTau,
+        atm_t_tau_relation: AtmTTauRelation::Eddington,
+        atm_t_tau_opacity: AtmTTauOpacity::Fixed,
+        ..StarControls::default()
+    };
+    let mut seed =
+        load_zams_model(controls, StarJobControls::default()).expect("zams");
+    set_hydro_vars(&mut seed, false, true).expect("set_hydro_vars");
+    set_phot_info(&mut seed);
+    seed.model_number = 10;
+    star_write_model(&seed, &tmp_dir.join("seed.mod")).expect("write seed.mod");
+
+    let mut photo_model = seed;
+    photo_model.model_number = 42;
+    photo_model.star_age = 1234.5;
+    photo_model.time_sec = 1234.5 * SECYER;
+    photo_model.aux.step_hist.astero_using_revised_max_yr_dt = true;
+    photo_model.aux.step_hist.astero_revised_max_yr_dt = 77.5;
+    let photo_bytes = mesa_star_photo_bytes(
+        &photo_model,
+        &MesaPhotoContext::default(),
+        RESTART_PHOTO_NAME,
+    )
+    .expect("encode mesa photo bytes");
+    std::fs::write(tmp_dir.join(RESTART_PHOTO_NAME), photo_bytes)
+        .expect("write restart_photo");
+
+    std::fs::write(
+        tmp_dir.join("inlist"),
+        "&star_job\n\
+           load_saved_model = .true.\n\
+           load_model_filename = 'seed.mod'\n\
+           pgstar_flag = .false.\n\
+         /\n\
+         &controls\n\
+           atm_option = 'T_tau'\n\
+           atm_T_tau_relation = 'Eddington'\n\
+           atm_T_tau_opacity = 'fixed'\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+    let bundle = InlistBundle::from_file_in_case_dir(&tmp_dir, "inlist")
+        .expect("parse inlist bundle");
+
+    let mut extras = DefaultStarExtras;
+    let m_restart =
+        start_run1_star(&bundle, &mut extras, true, RESTART_PHOTO_NAME)
+            .expect("okay_to_restart = true");
+    assert!(m_restart.aux.restart_photo.is_some());
+    assert_eq!(m_restart.model_number, 42);
+    assert!((m_restart.star_age - 1234.5).abs() <= 1.0e-12);
+    assert!(m_restart.aux.step_hist.astero_using_revised_max_yr_dt);
+    assert!(
+        (m_restart.aux.step_hist.astero_revised_max_yr_dt - 77.5).abs()
+            <= 1.0e-12
+    );
+
+    let m_fresh =
+        start_run1_star(&bundle, &mut extras, false, RESTART_PHOTO_NAME)
+            .expect("okay_to_restart = false");
+    assert!(m_fresh.aux.restart_photo.is_none());
+    assert_eq!(m_fresh.model_number, 10);
+    assert!(m_fresh.doing_first_model_of_run);
+    assert!(!m_fresh.aux.step_hist.astero_using_revised_max_yr_dt);
+    assert_eq!(m_fresh.aux.step_hist.astero_revised_max_yr_dt, 0.0);
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn check_fpe_checks_env_value_matches_gfortran_len1_semantics() {
+    assert!(check_fpe_checks_env_value(Some("1")).is_err());
+    for ok_val in [
+        None,
+        Some(""),
+        Some("0"),
+        Some("10"),
+        Some("1 "),
+        Some(" 1"),
+    ] {
+        check_fpe_checks_env_value(ok_val)
+            .unwrap_or_else(|e| panic!("unexpected error for {ok_val:?}: {e}"));
+    }
+}
+
+#[test]
+fn reject_hook_flags_without_handler_respects_rotation_flag_and_am_mixing_noop()
+{
+    // Upstream `null_other_am_mixing` (`init.f90:604`) sets `ierr = 0`, so
+    // `use_other_am_mixing` without a handler is accepted as a no-op.
+    let mut am_only = shell(StarControls {
+        rotation_flag: true,
+        use_other_am_mixing: true,
+        ..StarControls::default()
+    });
+    reject_hook_flags_without_handler(&mut am_only, false)
+        .expect("use_other_am_mixing without hook is upstream no-op");
+    assert!(am_only.controls.use_other_am_mixing);
+
+    // `null_other_eval_i_rot` and `null_other_eval_fp_ft` are only called when
+    // `rotation_flag = .true.`, so `rotation_flag = .false.` leaves both valid.
+    let mut non_rot = shell(StarControls {
+        rotation_flag: false,
+        use_other_eval_i_rot: true,
+        use_other_eval_fp_ft: true,
+        ..StarControls::default()
+    });
+    reject_hook_flags_without_handler(&mut non_rot, false).expect(
+        "rotation hooks without handler are allowed when rotation_flag=false",
+    );
+    crate::hydro::rotation::require_rotation_hooks(&non_rot)
+        .expect("require_rotation_hooks allows rotation_flag=false");
+    assert!(non_rot.controls.use_other_eval_i_rot);
+    assert!(non_rot.controls.use_other_eval_fp_ft);
+
+    // When `rotation_flag = .true.` without installed hooks, both flags fail
+    // loudly with `#1921` in strict mode and are cleared in diagnostic mode.
+    let cases: [(&str, fn(&StarControls) -> bool); 2] = [
+        ("use_other_eval_i_rot", |c| c.use_other_eval_i_rot),
+        ("use_other_eval_fp_ft", |c| c.use_other_eval_fp_ft),
+    ];
+    for (flag, clear_check) in cases {
+        let mut s = shell(StarControls {
+            rotation_flag: true,
+            ..StarControls::default()
+        });
+        match flag {
+            "use_other_eval_i_rot" => s.controls.use_other_eval_i_rot = true,
+            "use_other_eval_fp_ft" => s.controls.use_other_eval_fp_ft = true,
+            _ => unreachable!(),
+        }
+        let err = reject_hook_flags_without_handler(&mut s, false)
+            .expect_err("strict run must reject missing rotating handler");
+        assert!(
+            err.to_string().contains(flag) && err.to_string().contains("#1921"),
+            "{err}"
+        );
+        assert!(clear_check(&s.controls));
+
+        let req_err = crate::hydro::rotation::require_rotation_hooks(&s)
+            .expect_err(
+                "require_rotation_hooks must reject missing rotating handler",
+            );
+        assert!(
+            req_err.to_string().contains(flag)
+                && req_err.to_string().contains("#1921"),
+            "{req_err}"
+        );
+
+        reject_hook_flags_without_handler(&mut s, true)
+            .expect("diagnostic mode clears missing handler flag");
+        assert!(!clear_check(&s.controls));
+    }
+}
+
+#[test]
+fn install_and_carry_extras_hooks_preserve_rotation_and_am_mixing_hooks() {
+    use crate::inlist::runner::{install_star_aux_hooks, StarExtras};
+    use crate::state::aux_hooks::{
+        OtherEvalFpFtHandle, OtherEvalFpFtHook, OtherEvalFpFtOut,
+        OtherEvalIRotHandle, OtherEvalIRotHook, StarModelHook,
+        StarModelHookHandle,
+    };
+    use crate::state::star_ad::{StarAdExt, StarAdOrder1};
+
+    struct NoopModelHook;
+    impl StarModelHook for NoopModelHook {
+        fn apply(&self, _model: &mut StarModel) -> Result<(), StarError> {
+            Ok(())
+        }
+    }
+    struct NoopEvalIRot;
+    impl OtherEvalIRotHook for NoopEvalIRot {
+        fn call(
+            &self,
+            _model: &StarModel,
+            _k: usize,
+            _r: f64,
+            _w: f64,
+        ) -> StarAdOrder1 {
+            StarAdOrder1::ZERO
+        }
+    }
+    struct NoopEvalFpFt;
+    impl OtherEvalFpFtHook for NoopEvalFpFt {
+        fn call(
+            &self,
+            _model: &StarModel,
+            _k: usize,
+            _xm: f64,
+            _r: f64,
+            _rho: f64,
+            _aw: f64,
+            _r_polar: f64,
+            _r_equatorial: f64,
+        ) -> Result<OtherEvalFpFtOut, StarError> {
+            Ok(OtherEvalFpFtOut {
+                fp: StarAdOrder1::ZERO,
+                ft: StarAdOrder1::ZERO,
+                r_polar: 0.0,
+                r_equatorial: 0.0,
+            })
+        }
+    }
+    struct WiredExtras;
+    impl StarExtras for WiredExtras {
+        fn other_eval_i_rot_handle(&self) -> Option<OtherEvalIRotHandle> {
+            Some(OtherEvalIRotHandle::new(NoopEvalIRot))
+        }
+        fn other_eval_fp_ft_handle(&self) -> Option<OtherEvalFpFtHandle> {
+            Some(OtherEvalFpFtHandle::new(NoopEvalFpFt))
+        }
+        fn other_am_mixing_handle(&self) -> Option<StarModelHookHandle> {
+            Some(StarModelHookHandle::new(NoopModelHook))
+        }
+    }
+
+    let mut src = shell(StarControls {
+        rotation_flag: true,
+        use_other_eval_i_rot: true,
+        use_other_eval_fp_ft: true,
+        use_other_am_mixing: true,
+        ..StarControls::default()
+    });
+    let extras = WiredExtras;
+    install_star_aux_hooks(&extras, &mut src);
+    reject_hook_flags_without_handler(&mut src, false)
+        .expect("installed rotation/am_mixing handles satisfy validation");
+    crate::hydro::rotation::require_rotation_hooks(&src)
+        .expect("installed rotation handles satisfy require_rotation_hooks");
+
+    let mut dst = shell(StarControls::default());
+    carry_extras_hooks(&src.aux, &mut dst);
+    assert!(dst.aux.other_eval_i_rot.is_some());
+    assert!(dst.aux.other_eval_fp_ft.is_some());
+    assert!(dst.aux.other_am_mixing.is_some());
+}

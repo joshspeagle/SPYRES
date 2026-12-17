@@ -104,10 +104,10 @@ pub(crate) fn apply_active_extras_hooks(model: &mut StarModel) {
     });
 }
 
-/// Rejects `use_other_kap` set without an `other_kap_get` hook after
+/// Rejects `use_other_*` flags whose user hook is required and missing after
 /// `extras_controls`.
 ///
-/// Upstream installs a default routine for most hooks before
+/// Upstream installs a non-failing default routine for some hooks before
 /// `extras_controls` (`star/private/init.f90:615-634`), so a flag set without
 /// a case hook runs that default. The defaults of `use_other_cgrav` and
 /// `use_other_alpha_mlt` (`default_other_cgrav`, `default_other_alpha_mlt`)
@@ -116,38 +116,77 @@ pub(crate) fn apply_active_extras_hooks(model: &mut StarModel) {
 /// then has no effect upstream; see
 /// [`crate::micro::other_hooks::other_screening_for`].
 ///
-/// `use_other_kap`'s default `null_other_kap_get` sets `ierr = -1`, so a
-/// strict run is an explicit error whose message cites it
-/// ([`crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR`]) ahead of the
-/// standard unsupported-control text the harness reads (`#147`). Under
-/// `--allow-unsupported-controls` the flag is cleared so the run continues as
-/// a diagnostic run that ignored it (`#147`).
+/// `use_other_kap`'s default `null_other_kap_get` sets `ierr = -1`,
+/// `use_other_eval_i_rot`'s default `null_other_eval_i_rot` stops, and
+/// `use_other_eval_fp_ft`'s default `null_other_eval_fp_ft` sets `ierr = -1`
+/// (all when active; rotation hooks only fire when `rotation_flag` is set),
+/// so a strict run fails explicitly with the upstream detail ahead of the
+/// standard unsupported-control text the harness reads (`#147`).
+/// `use_other_am_mixing` defaults to `null_other_am_mixing` (`init.f90:604`,
+/// `ierr = 0` no-op), so it is accepted without a custom handler. Under
+/// `--allow-unsupported-controls` missing required flags are cleared so a
+/// diagnostic run continues (`#147`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] in a strict run when `use_other_kap`
-/// is set without its hook.
+/// Returns [`StarError::InvalidInput`] in a strict run when a flagged hook
+/// lacks an installed handler and upstream's default errors or stops.
 fn reject_hook_flags_without_handler(
     shell: &mut StarModel,
     allow_unsupported_controls: bool,
 ) -> Result<(), StarError> {
-    if !shell.controls.use_other_kap || shell.aux.other_kap_get.is_some() {
+    let mut missing_keys = Vec::new();
+    let mut details = Vec::new();
+    if shell.controls.use_other_kap && shell.aux.other_kap_get.is_none() {
+        if allow_unsupported_controls {
+            shell.controls.use_other_kap = false;
+        }
+        missing_keys
+            .push((String::from("controls"), String::from("use_other_kap")));
+        details.push(crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR);
+    }
+    if shell.controls.rotation_flag
+        && shell.controls.use_other_eval_i_rot
+        && shell.aux.other_eval_i_rot.is_none()
+    {
+        if allow_unsupported_controls {
+            shell.controls.use_other_eval_i_rot = false;
+        }
+        missing_keys.push((
+            String::from("controls"),
+            String::from("use_other_eval_i_rot"),
+        ));
+        details.push(
+            "use_other_eval_i_rot with no other_eval_i_rot installed: \
+             null_other_eval_i_rot stops \
+             (star/other/other_eval_i_rot.f90:39-40, #1921)",
+        );
+    }
+    if shell.controls.rotation_flag
+        && shell.controls.use_other_eval_fp_ft
+        && shell.aux.other_eval_fp_ft.is_none()
+    {
+        if allow_unsupported_controls {
+            shell.controls.use_other_eval_fp_ft = false;
+        }
+        missing_keys.push((
+            String::from("controls"),
+            String::from("use_other_eval_fp_ft"),
+        ));
+        details.push(
+            "use_other_eval_fp_ft with no other_eval_fp_ft installed: \
+             null_other_eval_fp_ft returns ierr = -1 \
+             (star/other/other_eval_fp_ft.f90:43-45, #1921)",
+        );
+    }
+    if missing_keys.is_empty() {
         return Ok(());
     }
-    if allow_unsupported_controls {
-        shell.controls.use_other_kap = false;
-    }
     let report = spyres_schema::ControlValidationReport {
-        unsupported_controls: vec![(
-            String::from("controls"),
-            String::from("use_other_kap"),
-        )],
+        unsupported_controls: missing_keys,
         ..Default::default()
     };
     report.into_result(allow_unsupported_controls).map_err(|e| {
-        StarError::InvalidInput(format!(
-            "{}; {e}",
-            crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR
-        ))
+        StarError::InvalidInput(format!("{}; {e}", details.join("; ")))
     })
 }
 
@@ -178,6 +217,15 @@ pub(crate) fn carry_extras_hooks(
     }
     if src.other_alpha_mlt.is_some() {
         aux.other_alpha_mlt.clone_from(&src.other_alpha_mlt);
+    }
+    if src.other_eval_i_rot.is_some() {
+        aux.other_eval_i_rot.clone_from(&src.other_eval_i_rot);
+    }
+    if src.other_eval_fp_ft.is_some() {
+        aux.other_eval_fp_ft.clone_from(&src.other_eval_fp_ft);
+    }
+    if src.other_am_mixing.is_some() {
+        aux.other_am_mixing.clone_from(&src.other_am_mixing);
     }
     if src.other_opacity_factor.is_some() {
         aux.other_opacity_factor
@@ -293,6 +341,32 @@ pub fn init_model_from_restart_photo(
         InitModelOutcome::Model(m) => Ok(*m),
         InitModelOutcome::Terminate(reason) => Err(StarError::InvalidInput(
             format!("restart terminated during initialization: {reason}"),
+        )),
+    }
+}
+
+/// Initializes a [`StarModel`] from `bundle` for a `run1_star` track with
+/// explicit `okay_to_restart` and `restart_filename` controls
+/// (`star/job/run_star_support.f90:124-160, 433-442`).
+///
+/// # Errors
+/// Returns [`StarError`] if initialization fails or terminates early before
+/// evolution starts (matching [`init_or_update_model_from_bundle`]).
+pub fn start_run1_star(
+    bundle: &InlistBundle,
+    extras: &mut dyn StarExtras,
+    okay_to_restart: bool,
+    restart_filename: &str,
+) -> Result<StarModel, StarError> {
+    match start_run1_star_outcome(
+        bundle,
+        extras,
+        okay_to_restart,
+        restart_filename,
+    )? {
+        InitModelOutcome::Model(m) => Ok(*m),
+        InitModelOutcome::Terminate(reason) => Err(StarError::InvalidInput(
+            format!("stage terminated during initialization: {reason}"),
         )),
     }
 }
@@ -1449,6 +1523,7 @@ pub(crate) fn do_star_job_controls_after(
     crate::init::job_flags::do_star_job_rsp_flags(model, restart)?;
 
     crate::init::job_flags::do_star_job_rotation_flags(model, restart);
+    crate::hydro::rotation::require_rotation_hooks(model)?;
 
     model.layout = VarLayout::from_controls(model.species, &model.controls);
 
@@ -3189,16 +3264,12 @@ fn conflict_lines(flags: &str) {
     println!(" please pick one and try again");
 }
 
-/// `add_fpe_checks` (`star/job/run_star_support.f90:3612-3632`): a
-/// `MESA_FPE_CHECKS_ON` of exactly one character `1` writes its line and
-/// sets `fill_arrays_with_NaNs`. A longer value does not fit the
-/// `character(len=1)` buffer, so `status` is nonzero and nothing happens.
-///
-/// # Errors
-/// [`StarError::InvalidInput`] when the check is switched on:
-/// `fill_arrays_with_NaNs` is not ported (#1704).
-fn add_fpe_checks() -> Result<(), StarError> {
-    let Ok(value) = std::env::var("MESA_FPE_CHECKS_ON") else {
+/// Evaluates [`add_fpe_checks`] against an explicit `MESA_FPE_CHECKS_ON`
+/// environment value (`star/job/run_star_support.f90:3612-3632`, verified with
+/// MESA SDK `gfortran`: `character(len=1) :: fpe_check` returns `status = -1` for
+/// any value longer than 1 byte such as `"10"` or `"1 "`).
+fn check_fpe_checks_env_value(value: Option<&str>) -> Result<(), StarError> {
+    let Some(value) = value else {
         return Ok(());
     };
     if value.len() > 1 || !value.starts_with('1') {
@@ -3209,6 +3280,21 @@ fn add_fpe_checks() -> Result<(), StarError> {
         "MESA_FPE_CHECKS_ON=1 sets fill_arrays_with_NaNs, which is not ported \
          (star/job/run_star_support.f90:3627-3630, #1704)",
     )))
+}
+
+/// `add_fpe_checks` (`star/job/run_star_support.f90:3612-3632`): a
+/// `MESA_FPE_CHECKS_ON` of exactly one character `1` writes its line and
+/// sets `fill_arrays_with_NaNs`. A longer value (including `"10"` or `"1 "`)
+/// does not fit the `character(len=1)` buffer, so `status` is nonzero and
+/// nothing happens.
+///
+/// # Errors
+/// [`StarError::InvalidInput`] when the check is switched on:
+/// `fill_arrays_with_NaNs` is not ported (#1704).
+fn add_fpe_checks() -> Result<(), StarError> {
+    check_fpe_checks_env_value(
+        std::env::var("MESA_FPE_CHECKS_ON").ok().as_deref(),
+    )
 }
 
 /// `do_show_log_description` (`star/private/do_one_utils.f90:68-113`).

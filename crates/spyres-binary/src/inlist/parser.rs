@@ -70,23 +70,19 @@ impl BinaryInlistControls {
         if let Some(bctrl) = sections.get("binary_controls") {
             out.apply_binary_controls(bctrl)?;
         }
-        out.validate_values();
+        // `store_binary_controls` (`binary/private/binary_ctrls_io.f90:332-541`)
+        // stores namelist controls without checks or clamping; `initial_bh_spin`
+        // is clamped later in `binarydata_init` only when `point_mass_i != 0`
+        // (`binary/private/binary_evolve.f90:142-150`).
         Ok(out)
     }
 
-    /// Post-read adjustment of the controls. Upstream reads and stores the
-    /// namelists without checking values (`store_binary_controls`,
-    /// `binary/private/binary_ctrls_io.f90:332-541`); the only adjustment is
-    /// the warning clip of `initial_bh_spin` to `[0, 1]` in
-    /// `binarydata_init` (`binary/private/binary_evolve.f90:144-150`), done
-    /// here with the same two tests so a NaN passes through.
+    /// Post-read adjustment helper for `initial_bh_spin` (`binarydata_init`,
+    /// `binary/private/binary_evolve.f90:144-150`), called only when
+    /// `point_mass_i != 0`.
+    #[cfg(test)]
     pub(crate) fn validate_values(&mut self) {
-        #[allow(clippy::manual_clamp)]
-        if self.initial_bh_spin < 0.0 {
-            self.initial_bh_spin = 0.0;
-        } else if self.initial_bh_spin > 1.0 {
-            self.initial_bh_spin = 1.0;
-        }
+        self.clamp_initial_bh_spin();
     }
 
     fn apply_binary_job(

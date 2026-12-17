@@ -1100,16 +1100,21 @@ pub(crate) fn set_random_velocities(
 
 /// Executes post-step 3D map output and history file switching when
 /// `RSP_write_map` is enabled (`add_to_map` and `read_map_specs` in
-/// `star/private/rsp.f90:495-637`).
+/// `star/private/rsp.f90:493-637`).
+///
+/// Matches MESA upstream by reading `model`'s stored `extra_profile_col_*`
+/// fields (populated only when `pgstar_flag = true`,
+/// `star/private/pgstar_full.f90:1395-1409`), rather than evaluating
+/// `extras.extra_profile_columns` freshly.
 ///
 /// # Errors
 /// Returns [`StarError`] if `RSP_map_columns_filename` cannot be opened or
-/// parsed, `extra_profile_columns` fails, or map file I/O fails.
+/// parsed, or map file I/O fails.
 pub fn rsp_after_step_map(
     model: &mut StarModel,
     case_dir: &Path,
     log_dir: Option<&Path>,
-    extras: &dyn StarExtras,
+    _extras: &dyn StarExtras,
 ) -> Result<(), StarError> {
     if !model.controls.rsp_flag || !model.controls.rsp.write_map {
         return Ok(());
@@ -1119,7 +1124,12 @@ pub fn rsp_after_step_map(
     let ip = model.aux.rsp.num_periods as isize;
 
     if ip + 1 >= npch1 && ip < npch2 {
-        let extra_cols = extras.extra_profile_columns(model)?;
+        let extra_cols: Vec<(String, Vec<f64>)> = model
+            .extra_profile_col_names()
+            .iter()
+            .zip(model.extra_profile_col_vals().iter())
+            .map(|(name, vals)| (name.clone(), vals.clone()))
+            .collect();
         let extra_names: Vec<&str> =
             extra_cols.iter().map(|(name, _)| name.trim()).collect();
 

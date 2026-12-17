@@ -392,7 +392,8 @@ pub fn require_rotation_hooks(model: &StarModel) -> Result<(), StarError> {
     {
         return Err(StarError::InvalidInput(String::from(
             "use_other_eval_i_rot with no other_eval_i_rot installed: \
-             null_other_eval_i_rot stops (star/other/other_eval_i_rot.f90:39-40)",
+             null_other_eval_i_rot stops \
+             (star/other/other_eval_i_rot.f90:39-40, #1921)",
         )));
     }
     if model.controls.use_other_eval_fp_ft
@@ -401,7 +402,7 @@ pub fn require_rotation_hooks(model: &StarModel) -> Result<(), StarError> {
         return Err(StarError::InvalidInput(String::from(
             "use_other_eval_fp_ft with no other_eval_fp_ft installed: \
              null_other_eval_fp_ft returns ierr = -1 \
-             (star/other/other_eval_fp_ft.f90:43-45)",
+             (star/other/other_eval_fp_ft.f90:43-45, #1921)",
         )));
     }
     Ok(())

@@ -606,3 +606,91 @@ fn set_net_with_extras_propagates_call2_error() {
     assert!(err.to_string().contains("call 2 error"));
     assert_eq!(probe.0, 2);
 }
+
+#[test]
+fn use_other_net_derivs_and_net_get_reproduce_upstream_defaults() {
+    use crate::controls::StarError;
+
+    let build_zone = |net_name: &str| {
+        let g = NetGeneralInfo::from_name(net_name).expect("load network");
+        let job = StarJobControls {
+            net_name: String::from(net_name),
+            ..Default::default()
+        };
+        let ctrls = StarControls {
+            initial_z: 0.02,
+            zbase: 0.02,
+            ..Default::default()
+        };
+        let mut model = StarModel::new(1, g.chem_id.clone(), job, ctrls);
+        model.eos_config = EosConfig::default();
+        model.lnd[0] = 2.0 * LN10;
+        model.ln_t[0] = 7.2 * LN10;
+        model.ln_r[0] = 20.0;
+        model.dq[0] = 1.0;
+        model.mstar = 1.988_409_870_698_051e33;
+        model.xmstar = model.mstar;
+        model.dm[0] = model.mstar;
+        let sp = model.species;
+        model.xa.fill(1.0 / (sp as f64));
+        set_basic_vars(&mut model).expect("set_basic_vars");
+        do_eos(&mut model).expect("do_eos");
+        let net_info = resolve_model_net(&model).expect("resolve_model_net");
+        (model, net_info)
+    };
+
+    let (mut base, base_info) = build_zone("basic.net");
+    do_net(&mut base, &base_info, true).expect("baseline net");
+
+    // Non-approx `use_other_net_derivs`: `net_other_net_derivs => null()`
+    // (`net/private/net_derivs.f90:204`), matching `use_other_net_derivs = F`.
+    let (mut nonapprox_derivs, nonapprox_info) = build_zone("basic.net");
+    nonapprox_derivs.controls.misc.use_other_net_derivs = true;
+    do_net(&mut nonapprox_derivs, &nonapprox_info, true)
+        .expect("non-approx use_other_net_derivs is a no-op");
+    assert_eq!(
+        nonapprox_derivs.eps_nuc[0].to_bits(),
+        base.eps_nuc[0].to_bits()
+    );
+    assert_eq!(
+        nonapprox_derivs
+            .dxdt_nuc
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        base.dxdt_nuc
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+    );
+
+    // Approx `use_other_net_derivs` still errors (`star/private/net.f90:86-90`).
+    let (mut approx_derivs, approx_info) = build_zone("approx21_plus_co56.net");
+    approx_derivs.controls.misc.use_other_net_derivs = true;
+    let err_approx_derivs = do_net(&mut approx_derivs, &approx_info, true)
+        .expect_err("use_other_net_derivs on approx net must fail");
+    assert!(
+        matches!(err_approx_derivs, StarError::InvalidInput(_))
+            && err_approx_derivs.to_string().contains("approx"),
+        "{err_approx_derivs}"
+    );
+
+    // `use_other_net_get` defaults to `null_other_net_get`, calling `net_get`
+    // with the same arguments (`star/other/other_net_get.f90:30-86`).
+    let (mut basic_get, basic_get_info) = build_zone("basic.net");
+    basic_get.controls.misc.use_other_net_get = true;
+    do_net(&mut basic_get, &basic_get_info, true)
+        .expect("null_other_net_get reproduces net_get");
+    assert_eq!(basic_get.eps_nuc[0].to_bits(), base.eps_nuc[0].to_bits());
+    assert_eq!(
+        basic_get
+            .dxdt_nuc
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        base.dxdt_nuc
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+    );
+}

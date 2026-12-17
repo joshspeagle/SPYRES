@@ -9,16 +9,16 @@
 | Excluded test files | 186 |
 | Excluded test pattern hits | 13 |
 | Suppressed Tier-2 hits | 102 |
-| Tracked code branch hits | 46 |
+| Tracked code branch hits | 50 |
 | Undeclared Tier-1/Tier-2 hits | 0 |
 | Full-manifest contradictions | 0 |
 | `unported_branch` hits | 6 |
 | `declared_unsupported` hits | 0 |
 | `deferred_scope` hits | 1 |
-| `api_subset` hits | 10 |
+| `api_subset` hits | 12 |
 | `upstream_faithful` hits | 11 |
-| `stale_scaffolding` hits | 18 |
-| Comment hits (stale comments) | 100 (48) |
+| `stale_scaffolding` hits | 20 |
+| Comment hits (stale comments) | 101 (49) |
 
 ## Tracked Production Code Branches
 
@@ -30,6 +30,8 @@
 | `adipls::driver::prepare_trial_stream` | `crates/spyres-adipls/src/driver/io.rs` | `AdiplsSolver::prepare_trial_stream` | `api_subset` | none | `allow_full` | adipls/adipack.c/adipls/adipls.c.d.f:full |
 | `astero::pulse::adipls_support_map_pulse_err` | `crates/spyres-astero/src/pulse/adipls_support.rs` | `map_pulse_err` | `stale_scaffolding` | none | `allow_full` | astero/private/adipls_support.f90:full, astero/private/adipls_support_procs.f90:full, astero/public/astero_lib.f90:full |
 | `chem::solar_scales::custom_zfracs` | `crates/spyres-chem/src/solar_scales.rs` | `chem_m_div_h_by_id` | `upstream_faithful` | none | `allow_full` | chem/public/chem_lib.f90:full |
+| `eos::tables_4d::validate_bundled_eosdt_prefix` | `crates/spyres-eos/src/tables_4d/table_set.rs` | `validate_bundled_eosdt_table_controls` | `api_subset` | none | `allow_full` | eos/private/eosdt_load_tables.f90:full, eos/public/eos_def.f90:full |
+| `eos::tables_4d::validate_bundled_freeeos_suffix` | `crates/spyres-eos/src/tables_4d/table_set.rs` | `validate_bundled_eosdt_table_controls` | `api_subset` | none | `allow_full` | eos/private/eosdt_load_tables.f90:full, eos/public/eos_def.f90:full |
 | `gyre::lib::gyre_error_fmt` | `crates/spyres-gyre/src/lib.rs` | `GyreError::fmt` | `stale_scaffolding` | none | `allow_full` | unmapped |
 | `gyre::lib::gyre_error_fmt` | `crates/spyres-gyre/src/lib.rs` | `GyreError::fmt` | `stale_scaffolding` | none | `allow_full` | unmapped |
 | `gyre::matmul::library_path_check_inline` | `crates/spyres-gyre/src/matmul.rs` | `check_inline` | `api_subset` | none | `allow_full` | gyre/gyre/src/ad/ad_trans_m.fypp:full, gyre/gyre/src/diff/mirk_diff_m.fypp:full, gyre/gyre/src/diff/trapz_diff_m.fypp:full, gyre/gyre/src/matrix/linalg_m.fypp:full, gyre/gyre/src/nad/nad_trans_m.fypp:full, gyre/gyre/src/rad/rad_trans_m.fypp:full, gyre/gyre/src/tnad/tnad_eqns_m.fypp:na |
@@ -52,7 +54,7 @@
 | `star::hydro::solver_support_unwired_other_kap` | `crates/spyres-star/src/hydro/solver_support_unwired.rs` | `get_atm_pt_legacy_grey_and_kap` | `unported_branch` | #286 (open) | `must_mark_partial` | star/private/atm_support.f90:partial |
 | `star::hydro::solver_support_unwired_other_kap` | `crates/spyres-star/src/hydro/solver_support_unwired.rs` | `get_atm_pt_legacy_grey_and_kap` | `unported_branch` | #286 (open) | `must_mark_partial` | star/private/atm_support.f90:partial |
 | `star::hydro::tdc_hydro_unwired_eval_cell0_kap` | `crates/spyres-star/src/hydro/tdc_hydro_unwired.rs` | `eval_cell0_kap` | `unported_branch` | #286 (open) | `must_mark_partial` | star/private/tdc_hydro_support.f90:partial |
-| `star::init::add_fpe_checks_nan_fill` | `crates/spyres-star/src/init/job_init.rs` | `add_fpe_checks` | `unported_branch` | #1704 (open) | `must_mark_partial` | star/job/run_star_support.f90:partial |
+| `star::init::add_fpe_checks_nan_fill` | `crates/spyres-star/src/init/job_init.rs` | `check_fpe_checks_env_value` | `unported_branch` | #1704 (open) | `must_mark_partial` | star/job/run_star_support.f90:partial |
 | `star::io::rsp_map_builtin_fallback` | `crates/spyres-star/src/io/rsp_map.rs` | `resolve_single_map_token` | `stale_scaffolding` | none | `allow_full` | star/private/rsp.f90:full, star/private/star_profile_def.f90:full |
 | `star::mesh::preview_split_merge_amr_rsp2` | `crates/spyres-star/src/mesh/split_merge.rs` | `preview_split_merge_amr` | `upstream_faithful` | none | `allow_full` | star/private/adjust_mesh_split_merge.f90:full |
 | `star::mesh::remesh_split_merge_with_rsp2` | `crates/spyres-star/src/mesh/split_merge.rs` | `remesh_split_merge_with` | `upstream_faithful` | none | `allow_full` | star/private/adjust_mesh_split_merge.f90:full |
@@ -64,6 +66,8 @@
 | `star::pulse::gyre_data_error_fmt` | `crates/spyres-star/src/pulse/gyre_data.rs` | `GyreDataError::fmt` | `stale_scaffolding` | none | `allow_full` | star/private/pulse_gyre.f90:full |
 | `star::pulse::export_pulse_data_text_subset` | `crates/spyres-star/src/pulse/pulse.rs` | `export_pulse_data_text` | `api_subset` | none | `allow_full` | star/private/pulse.f90:full |
 | `star::pulse::export_pulse_data_text_subset` | `crates/spyres-star/src/pulse/pulse.rs` | `export_pulse_data_text` | `api_subset` | none | `allow_full` | star/private/pulse.f90:full |
+| `star::pulse::get_pulse_data_select_unported` | `crates/spyres-star/src/pulse/pulse.rs` | `get_pulse_data_select` | `stale_scaffolding` | none | `allow_full` | star/private/pulse.f90:full |
+| `star::pulse::get_pulse_data_select_unsupported` | `crates/spyres-star/src/pulse/pulse.rs` | `get_pulse_data_select` | `stale_scaffolding` | none | `allow_full` | star/private/pulse.f90:full |
 | `star::pulse::saio_map_gyre_err` | `crates/spyres-star/src/pulse/saio.rs` | `gyre_to_pulse_write_err` | `stale_scaffolding` | none | `allow_full` | star/private/pulse_saio.f90:full |
 | `star::pulse::saio_map_gyre_err` | `crates/spyres-star/src/pulse/saio.rs` | `gyre_to_pulse_write_err` | `stale_scaffolding` | none | `allow_full` | star/private/pulse_saio.f90:full |
 | `star::pulse::pulse_write_error_unsupported_variant` | `crates/spyres-star/src/pulse/write.rs` | `PulseWriteError` | `api_subset` | none | `allow_full` | star/private/pulse_gyre.f90:full |
@@ -77,8 +81,8 @@ None.
 
 ## Advisory Stale Scaffolding & Comments
 
-- **Stale scaffolding code hits:** 18
-  - `crates/spyres-astero/src/pulse/adipls_support.rs` (`map_pulse_err`): `GyreDataError::Unported { .. } => {`
+- **Stale scaffolding code hits:** 20
+  - `crates/spyres-astero/src/pulse/adipls_support.rs` (`map_pulse_err`): `PulseWriteError::Unsupported(_) => {`
   - `crates/spyres-gyre/src/lib.rs` (`GyreError::fmt`): `GYRE path not ported: {what} ({at})`
   - `crates/spyres-gyre/src/lib.rs` (`GyreError::fmt`): `Self::Unported { what, at } => {`
   - `crates/spyres-mtx/src/band_lapack/dgbsvx.rs` (`MtxError::from`): `LapackError::UnportedPath { .. } => MtxError::InvalidParameter(`
@@ -94,11 +98,14 @@ None.
   - `crates/spyres-star/src/micro/op_mono.rs` (`calc_g_rad_not_ported`): `pub fn calc_g_rad_not_ported(`
   - `crates/spyres-star/src/pulse/gyre_data.rs` (`GyreDataError::fmt`): `get_gyre_data path not ported: {what} ({at})`
   - `crates/spyres-star/src/pulse/gyre_data.rs` (`GyreDataError::fmt`): `Self::Unported { what, at } => {`
+  - `crates/spyres-star/src/pulse/pulse.rs` (`get_pulse_data_select`): `GyreDataError::Unported { what, at } => {`
+  - `crates/spyres-star/src/pulse/pulse.rs` (`get_pulse_data_select`): `PulseWriteError::Unsupported(format!("{what} ({at})"))`
   - `crates/spyres-star/src/pulse/saio.rs` (`gyre_to_pulse_write_err`): `PulseWriteError::Unsupported(format!("{what} ({at})"))`
   - `crates/spyres-star/src/pulse/saio.rs` (`gyre_to_pulse_write_err`): `GyreDataError::Unported { what, at } => {`
-- **Advisory stale comment hits:** 48
+- **Advisory stale comment hits:** 49
   - `crates/spyres-adipls/src/adipls_kernels.rs` (`adipls_kernels`): `//! its debug writes never run and are not ported.`
   - `crates/spyres-adipls/src/error.rs` (`error`): `/// Attempted to execute an unported or unsupported ADIPLS control path`
+  - `crates/spyres-astero/src/pulse/adipls_support.rs` (`adipls_support`): `/// Preserves the 'GyreDataError::Unported -> InvalidInput' and`
   - `crates/spyres-astero/src/search/simplex.rs` (`simplex`): `/// an unported path), so the search is wound down without further`
   - `crates/spyres-gyre/src/ad/eqns.rs` (`eqns`): `/// ['GyreError::Unported'] or invalid options.`
   - `crates/spyres-gyre/src/lapack/svd.rs` (`svd`): `/// options (paths 1-8 and 1t-8t) are not ported.`

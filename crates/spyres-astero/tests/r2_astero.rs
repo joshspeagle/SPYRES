@@ -31,7 +31,7 @@ use spyres_math::{log, numerics_mode, pow2, pow3, powm1, NumericsMode};
 use spyres_star::controls::error_layout::{
     AtmOption, AtmTTauOpacity, AtmTTauRelation,
 };
-use spyres_star::inlist::runner::DefaultStarExtras;
+use spyres_star::inlist::runner::{DefaultStarExtras, StarExtras};
 use spyres_star::io::report::set_phot_info;
 use spyres_star::state::model::StarModel;
 use spyres_star::{
@@ -94,6 +94,7 @@ use spyres_astero::search::sample_io::{
     save_sample_results_to_file, set_sample_index_by_chi2,
     show1_sample_results, show_all_sample_results, show_sample_header,
 };
+use spyres_astero::search::track_extras::AsteroTrackExtras;
 use spyres_astero::search::track_extras::SampleAverages;
 
 const TSV_REL_PATH: &str =
@@ -3172,15 +3173,23 @@ fn check_search_def_inlist_and_extras(
     ledger.assert_i32(consumed, "inlist_io", "output", "write_ierr", "0", 0);
 
     // extras_callbacks
-    let mut extras = DefaultStarExtras;
+    let default_ctrl = AsteroSearchControls::default();
     let mut min_model = StarModel::new(
         0,
         Vec::new(),
         StarJobControls::default(),
         StarControls::default(),
     );
-    spyres_star::StarExtras::extras_startup(&mut extras, &mut min_model, false)
+    let mut track_extras = AsteroTrackExtras::new_default(
+        &default_ctrl,
+        &scratch.path,
+        &scratch.path,
+        None,
+    );
+    track_extras
+        .extras_startup(&mut min_model, false)
         .expect("astero_extras_startup");
+    let extras = DefaultStarExtras;
     let np_prof = astero_how_many_extra_profile_columns(&extras, &min_model)
         .expect("np_prof");
     let prof_cols = astero_data_for_extra_profile_columns(&extras, &min_model)
