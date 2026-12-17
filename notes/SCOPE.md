@@ -17,8 +17,8 @@ issue #145; the work is tracked in issue #140.
    MESA bundles (GYRE, ADIPLS, STELLA) and a replacement for its plotting.
    The goal is a single package that can reproduce every test case in the
    MESA test suites with no other code at run time.
-3. **Parity first, no option flags.** Until v0.1.0, SPYRES reproduces the
-   reference exactly, including its bugs. An upstream bug, or a clear
+3. **Parity first, no option flags.** Until the v0.3.0 unpin (#804), SPYRES
+   reproduces the reference exactly, including its bugs. An upstream bug, or a clear
    improvement over upstream, is recorded as a deferred issue under the
    post-parity backlog (#169) and is not implemented. The only run-level
    switch is the numerics mode (#165).
@@ -32,8 +32,7 @@ issue #145; the work is tracked in issue #140.
 6. **Languages.** Rust is canonical. Python is the front end. JAX is a
    derived layer for derivatives and batching, validated against Rust strict
    mode, and never an oracle. JAX twins of the `star`, `binary` and `astero`
-   engines are frozen until the Rust engine passes the history harness
-   (#166). Before v0.1.0, Python work is limited to what running and testing
+   engines are frozen until the JAX re-derivation in v0.5.0 (#166, #804). Before v0.1.0, Python work is limited to what running and testing
    the cases needs: the PyO3 bridge, the harness and command line, and the
    existing tests. Python mirrors of Rust functions wait for v0.4.0 and the
    JAX re-derivation for v0.5.0; the `#295` expected failures stay declared
@@ -140,7 +139,7 @@ Each later release has one focus (`#804`):
 
 | Release | Focus |
 | :-- | :-- |
-| v0.2.0 | Migration contract, before any departure from upstream. (1) A searchable map from every MESA 26.4.1 control, history and profile column, hook and routine to its SPYRES counterpart in Rust and Python, with the evidence for each entry and, from then on, every difference. (2) A converter from a MESA setup (inlists and their nested includes, column lists, model and photo files, run commands) into a versioned intermediate configuration schema, with a report that gives every input item exactly one status: mapped exactly, mapped with a stated transform, not applicable, unsupported (an error naming its issue), or deprecated upstream. (3) For `run_star_extras.f90` and `run_binary_extras.f90`: a list of the hooks used and the `s%` fields read and written, each mapped to its SPYRES hook or accessor, and a generated Python or Rust skeleton; nothing is translated silently. (4) A procedure for porting later MESA releases: diff the upstream release, then update the map and converter. Acceptance includes converting every test-suite case and reproducing its results exactly. From v0.2.0 on, every change updates the map and the converter in the same pull request. |
+| v0.2.0 | Migration contract, before any departure from upstream. (1) A searchable map from every MESA 26.4.1 control, history and profile column, hook and routine to its SPYRES counterpart in Rust and Python, with the evidence for each entry and, from then on, every difference. (2) A converter from a MESA setup (inlists and their nested includes, column lists, model and photo files, run commands) into a versioned intermediate configuration schema, with a report that gives every input item exactly one status: mapped exactly, mapped with a stated transform, not applicable, unsupported (an error naming its issue), or deprecated upstream. (3) For `run_star_extras.f90` and `run_binary_extras.f90`: a list of the hooks used and the `s%` fields read and written, each mapped to its SPYRES hook or accessor, and generated Rust and Python skeletons; nothing is translated silently. Acceptance includes converting every test-suite case and reproducing its results exactly. From v0.2.0 on, every change updates the map and the converter in the same pull request. |
 | v0.3.0 | Unpin from MESA, with the frozen `mesa-26.4.1` engine kept selectable beside the improved `spyres` engine (see Run settings): simplify the package, review the code, and improve Rust performance. Departures from upstream are tracked in the map, and kept only when the project lead approves them. The glibc emulation of `#198` is removed and the recycled-buffer exception of `#83` is revisited. |
 | v0.4.0 | Python front end: a modular interface for MESA-style experiments from a notebook or script that reads and writes the v0.2.0 configuration schema, full plotting and inspection, and documentation. |
 | v0.5.0 | JAX: vectorization and automatic differentiation over the engine. |
