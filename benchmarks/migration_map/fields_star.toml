@@ -1987,13 +1987,13 @@ notes = "Stored on StStartInfo::d_st_start (rust_only)."
 kind = "field"
 mesa_name = "star:d_uface_domega"
 mesa_source = "star_data/public/star_data_step_work.inc:480-484"
-rust_target = ""
+rust_target = "crates/spyres-star/src/hydro/riemann_ad.rs::do_uface_and_pface"
 python_name = ""
-status = "unimplemented"
-transform = ""
-evidence = "state_rust_map.py (UNMAPPED); MESA star_data/public/star_data_step_work.inc:480-484; no_py"
-issues = ["#169"]
-notes = "Face velocity partial wrt luminosity/omega scratch not stored separately (UNMAPPED in state_rust_map.py)."
+status = "ported"
+transform = "local:u_face_ad"
+evidence = "crates/spyres-star/src/hydro/riemann_ad.rs; no_py"
+issues = []
+notes = "R7 equivalent: write-only dead scratch in MESA do1_uface_and_Pface with zero readers; SPYRES carries StarAdOrder1 directly on u_face_ad."
 
 [[rows]]
 kind = "field"
@@ -3576,8 +3576,8 @@ python_name = ""
 status = "partial"
 transform = "slice:ProfileEvalExtras::profile_extra_names"
 evidence = "crates/spyres-star/src/io/profile/eval.rs; rust_only"
-issues = ["#1832"]
-notes = "Provided per profile write via StarExtras::extra_profile_columns (rust_only)."
+issues = ["#1832", "#1923"]
+notes = "R7 departure (#1923): rsp_after_step_map runs extra_profile_columns even with pgstar_flag=false, while StageStepper leaves StarModel extra_profile_col_names unset when pgstar_flag=true."
 
 [[rows]]
 kind = "field"
@@ -3588,8 +3588,8 @@ python_name = ""
 status = "partial"
 transform = "slice:ProfileEvalExtras::profile_extra"
 evidence = "crates/spyres-star/src/io/profile/eval.rs; rust_only"
-issues = ["#1832"]
-notes = "Provided per profile write via StarExtras::extra_profile_columns (rust_only)."
+issues = ["#1832", "#1923"]
+notes = "R7 departure (#1923): rsp_after_step_map runs extra_profile_columns even with pgstar_flag=false, while StageStepper leaves StarModel extra_profile_col_vals unset when pgstar_flag=true."
 
 [[rows]]
 kind = "field"
@@ -3765,11 +3765,11 @@ mesa_name = "star:fix_Pgas"
 mesa_source = "star_data/public/star_data_step_work.inc:149"
 rust_target = "crates/spyres-star/src/mix/conv_premix.rs::do_conv_premix"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "local:conv_premix"
-evidence = "state_rust_map.py (UNMAPPED); crates/spyres-star/src/mix/conv_premix.rs; rust_only"
-issues = ["#1832"]
-notes = "Supported locally via fix_pgas slice in do_conv_premix; StarModel EOS loop uses density-temperature path (UNMAPPED in state_rust_map.py) (rust_only)."
+evidence = "crates/spyres-star/src/mix/conv_premix.rs; rust_only"
+issues = []
+notes = "R7 equivalent: MESA toggles fix_Pgas only inside conv_premix and phase_separation (other_eos_* rejected at load); SPYRES routes both paths identically via local fix_pgas slices."
 
 [[rows]]
 kind = "field"
@@ -4543,13 +4543,13 @@ notes = "Replay FIELD_MAP name -> aux.rsp.hp_face (rust_only)."
 kind = "field"
 mesa_name = "star:Hp_face_start"
 mesa_source = "star_data/public/star_data_step_work.inc:826"
-rust_target = ""
+rust_target = "crates/spyres-star/src/rsp/rsp2_ad.rs::set_etrb_start_vars"
 python_name = ""
-status = "unimplemented"
-transform = ""
-evidence = "state_rust_map.py (UNMAPPED); MESA star_data/public/star_data_step_work.inc:826; no_py"
-issues = ["#169"]
-notes = "Face scale height start-of-step cache omitted (RSP uses RspState::hp_face; UNMAPPED in state_rust_map.py)."
+status = "ported"
+transform = "local:hp_start"
+evidence = "crates/spyres-star/src/rsp/rsp2_ad.rs; no_py"
+issues = []
+notes = "R7 equivalent: written in MESA set_etrb_start_vars and copied into dead local Hp_start with zero subsequent uses; SPYRES uses RspState::hp_face directly."
 
 [[rows]]
 kind = "field"
@@ -4581,11 +4581,11 @@ mesa_name = "star:i_derad_RSP_dt"
 mesa_source = "star_data/public/star_data_step_input.inc:84"
 rust_target = "crates/spyres-star/src/io/photo_mesa_build.rs::mesa_var_indices"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "photo_slot:i_erad_rsp"
 evidence = "crates/spyres-star/src/io/photo_mesa_build.rs; rust_only"
-issues = ["#1832"]
-notes = "RSP equation slots are implicit in RspState solver rather than VarLayout (rust_only)."
+issues = []
+notes = "R7 equivalent: serialized/validated solely in .photo var_indices with zero solver reads; mesa_var_indices matches 1-based slot."
 
 [[rows]]
 kind = "field"
@@ -4593,11 +4593,11 @@ mesa_name = "star:i_dEt_RSP_dt"
 mesa_source = "star_data/public/star_data_step_input.inc:84"
 rust_target = "crates/spyres-star/src/io/photo_mesa_build.rs::mesa_var_indices"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "photo_slot:i_et_rsp"
 evidence = "crates/spyres-star/src/io/photo_mesa_build.rs; rust_only"
-issues = ["#1832"]
-notes = "RSP equation slots are implicit in RspState solver rather than VarLayout (rust_only)."
+issues = []
+notes = "R7 equivalent: serialized/validated solely in .photo var_indices with zero solver reads; mesa_var_indices matches 1-based slot."
 
 [[rows]]
 kind = "field"
@@ -4617,11 +4617,11 @@ mesa_name = "star:i_dFr_RSP_dt"
 mesa_source = "star_data/public/star_data_step_input.inc:84"
 rust_target = "crates/spyres-star/src/io/photo_mesa_build.rs::mesa_var_indices"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "photo_slot:i_fr_rsp"
 evidence = "crates/spyres-star/src/io/photo_mesa_build.rs; rust_only"
-issues = ["#1832"]
-notes = "RSP equation slots are implicit in RspState solver rather than VarLayout (rust_only)."
+issues = []
+notes = "R7 equivalent: serialized/validated solely in .photo var_indices with zero solver reads; mesa_var_indices matches 1-based slot."
 
 [[rows]]
 kind = "field"
@@ -4737,11 +4737,11 @@ mesa_name = "star:i_erad_RSP"
 mesa_source = "star_data/public/star_data_step_input.inc:72"
 rust_target = "crates/spyres-star/src/io/photo_mesa_build.rs::mesa_var_indices"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "photo_slot:i_erad_rsp"
 evidence = "crates/spyres-star/src/io/photo_mesa_build.rs; rust_only"
-issues = ["#1832"]
-notes = "RSP variables live in RspState rather than StarModel::xh VarLayout; photo slot computed for MESA .photo I/O (rust_only)."
+issues = []
+notes = "R7 equivalent: model.aux.rsp.erad_rsp and mesa_var_indices cover .photo/.mod I/O, set_rsp_flag, rsp_def, and AMR split_merge equivalently."
 
 [[rows]]
 kind = "field"
@@ -4749,11 +4749,11 @@ mesa_name = "star:i_Et_RSP"
 mesa_source = "star_data/public/star_data_step_input.inc:72"
 rust_target = "crates/spyres-star/src/io/photo_mesa_build.rs::mesa_var_indices"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "photo_slot:i_et_rsp"
 evidence = "crates/spyres-star/src/io/photo_mesa_build.rs; rust_only"
-issues = ["#1832"]
-notes = "RSP variables live in RspState rather than StarModel::xh VarLayout; photo slot computed for MESA .photo I/O (rust_only)."
+issues = []
+notes = "R7 equivalent: model.aux.rsp.et_rsp and mesa_var_indices cover .photo/.mod I/O, set_rsp_flag, rsp_def, and AMR split_merge equivalently."
 
 [[rows]]
 kind = "field"
@@ -4761,11 +4761,11 @@ mesa_name = "star:i_Fr_RSP"
 mesa_source = "star_data/public/star_data_step_input.inc:72"
 rust_target = "crates/spyres-star/src/io/photo_mesa_build.rs::mesa_var_indices"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "photo_slot:i_fr_rsp"
 evidence = "crates/spyres-star/src/io/photo_mesa_build.rs; rust_only"
-issues = ["#1832"]
-notes = "RSP variables live in RspState rather than StarModel::xh VarLayout; photo slot computed for MESA .photo I/O (rust_only)."
+issues = []
+notes = "R7 equivalent: model.aux.rsp.fr_rsp and mesa_var_indices cover .photo/.mod I/O, set_rsp_flag, rsp_def, and AMR split_merge equivalently."
 
 [[rows]]
 kind = "field"
@@ -5121,11 +5121,11 @@ mesa_name = "star:ixtra1_array"
 mesa_source = "star_data/public/star_data_step_work.inc:965-967"
 rust_target = "crates/spyres-star/src/state/star_job_inc.rs::GyreExtrasBuffers::ixtra1_array"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "buffer:GyreExtrasBuffers::ixtra1_array"
 evidence = "crates/spyres-star/src/state/star_job_inc.rs; rust_only"
-issues = ["#1832"]
-notes = "Provided via GyreExtrasBuffers / case extras state rather than persistent StarModel vector (rust_only)."
+issues = []
+notes = "R7 equivalent: zero MESA core/photo/mod/log/binary/astero reads; gyre_in_mesa_extras user-extras workspace mirrored via GyreInMesaStarExtras (no custom Fortran extras)."
 
 [[rows]]
 kind = "field"
@@ -5133,11 +5133,11 @@ mesa_name = "star:ixtra2_array"
 mesa_source = "star_data/public/star_data_step_work.inc:965-967"
 rust_target = "crates/spyres-star/src/state/star_job_inc.rs::GyreExtrasBuffers"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "buffer:GyreExtrasBuffers"
 evidence = "crates/spyres-star/src/state/star_job_inc.rs; rust_only"
-issues = ["#1832"]
-notes = "Generic xtra array slots allocated per extras handler rather than fixed fields on StarModel (rust_only)."
+issues = []
+notes = "R7 equivalent: zero non-comment reads or writes anywhere in MESA; GyreExtrasBuffers omits dead slot."
 
 [[rows]]
 kind = "field"
@@ -5145,11 +5145,11 @@ mesa_name = "star:ixtra3_array"
 mesa_source = "star_data/public/star_data_step_work.inc:965-967"
 rust_target = "crates/spyres-star/src/state/star_job_inc.rs::GyreExtrasBuffers::ixtra3_array"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "buffer:GyreExtrasBuffers::ixtra3_array"
 evidence = "crates/spyres-star/src/state/star_job_inc.rs; rust_only"
-issues = ["#1832"]
-notes = "Provided via GyreExtrasBuffers / case extras state rather than persistent StarModel vector (rust_only)."
+issues = []
+notes = "R7 equivalent: zero MESA core/photo/mod/log/binary/astero reads; gyre_in_mesa_extras user-extras workspace mirrored via GyreInMesaStarExtras (no custom Fortran extras)."
 
 [[rows]]
 kind = "field"
@@ -5157,11 +5157,11 @@ mesa_name = "star:ixtra4_array"
 mesa_source = "star_data/public/star_data_step_work.inc:965-967"
 rust_target = "crates/spyres-star/src/state/star_job_inc.rs::GyreExtrasBuffers"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "buffer:GyreExtrasBuffers"
 evidence = "crates/spyres-star/src/state/star_job_inc.rs; rust_only"
-issues = ["#1832"]
-notes = "Generic xtra array slots allocated per extras handler rather than fixed fields on StarModel (rust_only)."
+issues = []
+notes = "R7 equivalent: zero non-comment reads or writes anywhere in MESA; GyreExtrasBuffers omits dead slot."
 
 [[rows]]
 kind = "field"
@@ -5169,11 +5169,11 @@ mesa_name = "star:ixtra5_array"
 mesa_source = "star_data/public/star_data_step_work.inc:965-967"
 rust_target = "crates/spyres-star/src/state/star_job_inc.rs::GyreExtrasBuffers"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "buffer:GyreExtrasBuffers"
 evidence = "crates/spyres-star/src/state/star_job_inc.rs; rust_only"
-issues = ["#1832"]
-notes = "Generic xtra array slots allocated per extras handler rather than fixed fields on StarModel (rust_only)."
+issues = []
+notes = "R7 equivalent: zero non-comment reads or writes anywhere in MESA; GyreExtrasBuffers omits dead slot."
 
 [[rows]]
 kind = "field"
@@ -5181,11 +5181,11 @@ mesa_name = "star:ixtra6_array"
 mesa_source = "star_data/public/star_data_step_work.inc:965-967"
 rust_target = "crates/spyres-star/src/state/star_job_inc.rs::GyreExtrasBuffers"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "buffer:GyreExtrasBuffers"
 evidence = "crates/spyres-star/src/state/star_job_inc.rs; rust_only"
-issues = ["#1832"]
-notes = "Generic xtra array slots allocated per extras handler rather than fixed fields on StarModel (rust_only)."
+issues = []
+notes = "R7 equivalent: zero non-comment reads or writes anywhere in MESA; GyreExtrasBuffers omits dead slot."
 
 [[rows]]
 kind = "field"
@@ -6655,13 +6655,13 @@ notes = "Replay FIELD_MAP name -> mlt_gamma (rust_only)."
 kind = "field"
 mesa_name = "star:mlt_Gamma_ad"
 mesa_source = "star_data/public/star_data_step_work.inc:378-380"
-rust_target = ""
+rust_target = "crates/spyres-star/src/hydro/vars.rs::do1_mlt_2"
 python_name = ""
-status = "unimplemented"
-transform = ""
-evidence = "state_rust_map.py (UNMAPPED); MESA star_data/public/star_data_step_work.inc:378-380; no_py"
-issues = ["#169"]
-notes = "MLT Gamma autodiff scratch array not cached on StarModel (UNMAPPED in state_rust_map.py)."
+status = "ported"
+transform = "local:mlt_gamma_ad"
+evidence = "crates/spyres-star/src/hydro/vars.rs; no_py"
+issues = []
+notes = "R7 equivalent: write-only dead scratch in MESA turb_info::store_results and set_no_mixing with zero readers anywhere in MESA."
 
 [[rows]]
 kind = "field"
@@ -6789,11 +6789,11 @@ mesa_name = "star:model_number_for_last_retry_old"
 mesa_source = "star_data/public/star_data_step_input.inc:130"
 rust_target = "crates/spyres-star/src/state/aux_hooks.rs::StepHistoryScalars::model_number_for_last_retry"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "photo_default:model_number_for_last_retry"
 evidence = "crates/spyres-star/src/state/aux_hooks.rs; rust_only"
-issues = ["#1821"]
-notes = "Current retry model number is tracked in StepHistoryScalars; old photo word uses starting value on load/write (rust_only)."
+issues = []
+notes = "R7 equivalent: never initialized, set, or read in MESA outside .photo serialization; SPYRES serializes 0 cleanly."
 
 [[rows]]
 kind = "field"
@@ -7512,8 +7512,8 @@ python_name = ""
 status = "partial"
 transform = "len:ProfileEvalExtras::profile_extra"
 evidence = "crates/spyres-star/src/io/profile/eval.rs; rust_only"
-issues = ["#1832"]
-notes = "Provided per profile write via StarExtras::extra_profile_columns / ProfileEvalExtras rather than cached field (rust_only)."
+issues = ["#1832", "#1923"]
+notes = "R7 departure (#1923): rsp_after_step_map evaluates extra columns with pgstar_flag=false (MESA keeps num_extra_profile_cols=0), and pgstar_flag=true omits populating it on StarModel."
 
 [[rows]]
 kind = "field"
@@ -7963,97 +7963,97 @@ notes = "Stored on HydroAuxState::op_mono_factors (rust_only)."
 kind = "field"
 mesa_name = "star:op_mono_ff1"
 mesa_source = "star_data/public/star_data_step_work.inc:209-210"
-rust_target = ""
+rust_target = "crates/spyres-star/src/micro/op_mono.rs::get_kap_op_mono"
 python_name = ""
-status = "unimplemented"
-transform = ""
-evidence = "MESA star_data/public/star_data_step_work.inc:209-210; no_py"
-issues = ["#286"]
-notes = "OP monochromatic cross-section workspace not yet wired (#286)."
+status = "ported"
+transform = "local:per_call_op_mono"
+evidence = "crates/spyres-star/src/micro/op_mono.rs; crates/spyres-kap/src/op_mono/hu.rs; no_py"
+issues = []
+notes = "R7 equivalent: internal per-call OpenMP scratch inside MESA kap_support overwritten every call with zero external readers; SPYRES allocates equivalent per-call arrays."
 
 [[rows]]
 kind = "field"
 mesa_name = "star:op_mono_ipe"
 mesa_source = "star_data/public/star_data_step_work.inc:211"
-rust_target = ""
+rust_target = "crates/spyres-star/src/micro/op_mono.rs::setup_for_op_mono"
 python_name = ""
-status = "unimplemented"
-transform = ""
-evidence = "MESA star_data/public/star_data_step_work.inc:211; no_py"
-issues = ["#286"]
-notes = "OP monochromatic ion count not yet wired (#286)."
+status = "ported"
+transform = "cached:loaded_op4stars"
+evidence = "crates/spyres-star/src/micro/op_mono.rs; no_py"
+issues = []
+notes = "R7 equivalent: internal kap_support grid-parameter cache with zero external readers; SPYRES uses cached loaded_op4stars metadata directly."
 
 [[rows]]
 kind = "field"
 mesa_name = "star:op_mono_n"
 mesa_source = "star_data/public/star_data_step_work.inc:211"
-rust_target = ""
+rust_target = "crates/spyres-star/src/micro/op_mono.rs::setup_for_op_mono"
 python_name = ""
-status = "unimplemented"
-transform = ""
-evidence = "MESA star_data/public/star_data_step_work.inc:211; no_py"
-issues = ["#286"]
-notes = "OP monochromatic element count not yet wired (#286)."
+status = "ported"
+transform = "cached:loaded_op4stars"
+evidence = "crates/spyres-star/src/micro/op_mono.rs; no_py"
+issues = []
+notes = "R7 equivalent: internal kap_support grid-parameter cache with zero external readers; SPYRES uses cached loaded_op4stars metadata directly."
 
 [[rows]]
 kind = "field"
 mesa_name = "star:op_mono_nptot"
 mesa_source = "star_data/public/star_data_step_work.inc:211"
-rust_target = ""
+rust_target = "crates/spyres-star/src/micro/op_mono.rs::setup_for_op_mono"
 python_name = ""
-status = "unimplemented"
-transform = ""
-evidence = "MESA star_data/public/star_data_step_work.inc:211; no_py"
-issues = ["#286"]
-notes = "OP monochromatic frequency grid length not yet wired (#286)."
+status = "ported"
+transform = "cached:loaded_op4stars"
+evidence = "crates/spyres-star/src/micro/op_mono.rs; no_py"
+issues = []
+notes = "R7 equivalent: internal kap_support grid-parameter cache with zero external readers; SPYRES uses cached loaded_op4stars metadata directly."
 
 [[rows]]
 kind = "field"
 mesa_name = "star:op_mono_nrad"
 mesa_source = "star_data/public/star_data_step_work.inc:211"
-rust_target = ""
+rust_target = "crates/spyres-star/src/micro/op_mono.rs::setup_for_op_mono"
 python_name = ""
-status = "unimplemented"
-transform = ""
-evidence = "MESA star_data/public/star_data_step_work.inc:211; no_py"
-issues = ["#286"]
-notes = "OP monochromatic radial mesh count not yet wired (#286)."
+status = "ported"
+transform = "cached:loaded_op4stars"
+evidence = "crates/spyres-star/src/micro/op_mono.rs; no_py"
+issues = []
+notes = "R7 equivalent: internal kap_support grid-parameter cache with zero external readers; SPYRES uses cached loaded_op4stars metadata directly."
 
 [[rows]]
 kind = "field"
 mesa_name = "star:op_mono_rs1"
 mesa_source = "star_data/public/star_data_step_work.inc:209-210"
-rust_target = ""
+rust_target = "crates/spyres-star/src/micro/op_mono.rs::get_kap_op_mono"
 python_name = ""
-status = "unimplemented"
-transform = ""
-evidence = "MESA star_data/public/star_data_step_work.inc:209-210; no_py"
-issues = ["#286"]
-notes = "OP monochromatic Rosseland integrand workspace not yet wired (#286)."
+status = "ported"
+transform = "local:per_call_op_mono"
+evidence = "crates/spyres-star/src/micro/op_mono.rs; crates/spyres-kap/src/op_mono/hu.rs; no_py"
+issues = []
+notes = "R7 equivalent: internal per-call OpenMP scratch inside MESA kap_support overwritten every call with zero external readers; SPYRES allocates equivalent per-call arrays."
 
 [[rows]]
 kind = "field"
 mesa_name = "star:op_mono_semesh1"
 mesa_source = "star_data/public/star_data_step_work.inc:209-210"
-rust_target = ""
+rust_target = "crates/spyres-star/src/micro/op_mono.rs::get_kap_op_mono"
 python_name = ""
-status = "unimplemented"
-transform = ""
-evidence = "MESA star_data/public/star_data_step_work.inc:209-210; no_py"
-issues = ["#286"]
-notes = "OP monochromatic energy mesh workspace not yet wired (#286)."
+status = "ported"
+transform = "local:per_call_op_mono"
+evidence = "crates/spyres-star/src/micro/op_mono.rs; crates/spyres-kap/src/op_mono/hu.rs; no_py"
+issues = []
+notes = "R7 equivalent: internal per-call OpenMP scratch inside MESA kap_support overwritten every call with zero external readers; SPYRES allocates equivalent per-call arrays."
 
 [[rows]]
 kind = "field"
 mesa_name = "star:op_mono_umesh1"
 mesa_source = "star_data/public/star_data_step_work.inc:209-210"
-rust_target = ""
+rust_target = "crates/spyres-star/src/micro/op_mono.rs::get_kap_op_mono"
 python_name = ""
-status = "unimplemented"
-transform = ""
-evidence = "MESA star_data/public/star_data_step_work.inc:209-210; no_py"
-issues = ["#286"]
-notes = "OP monochromatic frequency grid workspace not yet wired (op_mono deferred under #286)."
+status = "ported"
+transform = "local:per_call_op_mono"
+evidence = "crates/spyres-star/src/micro/op_mono.rs; crates/spyres-kap/src/op_mono/hu.rs; no_py"
+issues = []
+notes = "R7 equivalent: internal per-call OpenMP scratch inside MESA kap_support overwritten every call with zero external readers; SPYRES allocates equivalent per-call arrays."
 
 [[rows]]
 kind = "field"
@@ -8844,8 +8844,8 @@ python_name = ""
 status = "partial"
 transform = "local:part1_remesh"
 evidence = "crates/spyres-star/src/evolve/evolve.rs; rust_only"
-issues = ["#1832"]
-notes = "Handled locally during stage/remesh transitions in evolve/evolve.rs (rust_only)."
+issues = ["#1832", "#1923"]
+notes = "R7 departure (#1923): spyres-binary restores pre_mesh_snap without checking species/nvar_hydro change; spyres-star misses equal-species change_net before retry and part1 tracking."
 
 [[rows]]
 kind = "field"
@@ -8892,8 +8892,8 @@ python_name = ""
 status = "partial"
 transform = "field:ProfileEvalExtras::profile_extra"
 evidence = "crates/spyres-star/src/io/profile/eval.rs; rust_only"
-issues = ["#1832"]
-notes = "Passed into profile evaluator via ProfileEvalExtras rather than stored as a mutable matrix on StarModel (rust_only)."
+issues = ["#1832", "#1915"]
+notes = "Unwired ProfileEvalExtras default fails loudly (InvalidInput in profile_getval_extra.rs) when extra N columns are enabled in profile_columns.list."
 
 [[rows]]
 kind = "field"
@@ -8904,8 +8904,8 @@ python_name = ""
 status = "partial"
 transform = "rename:ProfileEvalExtras::profile_extra_names"
 evidence = "crates/spyres-star/src/io/profile/eval.rs; rust_only"
-issues = ["#1832"]
-notes = "Passed into profile evaluator via ProfileEvalExtras (rust_only)."
+issues = ["#1832", "#1915"]
+notes = "Unwired ProfileEvalExtras default fails loudly (InvalidInput in profile_getval_extra.rs) when extra N columns are enabled in profile_columns.list."
 
 [[rows]]
 kind = "field"
@@ -12681,11 +12681,11 @@ mesa_name = "star:xh_old"
 mesa_source = "star_data/public/star_data_step_work.inc:558"
 rust_target = "crates/spyres-star/src/init/set_flags_extra.rs::HydroFlagBuffers::xh_old"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "buffer:HydroFlagBuffers::xh_old"
-evidence = "state_rust_map.py (UNMAPPED); crates/spyres-star/src/init/set_flags_extra.rs; rust_only"
-issues = ["#1821"]
-notes = "Unwired flag-buffer holder in set_flags_extra.rs; active rollback uses PrimaryStateBuffer instead (UNMAPPED in state_rust_map.py) (rust_only)."
+evidence = "crates/spyres-star/src/init/set_flags_extra.rs; rust_only"
+issues = []
+notes = "R7 equivalent: active paths (eval_varcontrol, hydro_momentum, struct_burn_mix, ppisn generations=1) read split *_old vectors & PrimaryStateBuffer matching every live MESA reader."
 
 [[rows]]
 kind = "field"
@@ -12741,11 +12741,11 @@ mesa_name = "star:xtra1_array"
 mesa_source = "star_data/public/star_data_step_work.inc:968-970"
 rust_target = "crates/spyres-star/src/state/star_job_inc.rs::GyreExtrasBuffers::xtra1_array"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "buffer:GyreExtrasBuffers::xtra1_array"
 evidence = "crates/spyres-star/src/state/star_job_inc.rs; rust_only"
-issues = ["#1832"]
-notes = "Provided via GyreExtrasBuffers / case extras state rather than persistent StarModel vector (rust_only)."
+issues = []
+notes = "R7 equivalent: zero MESA core reads/writes; gyre_in_mesa_extras user-extras workspace mirrored via GyreInMesaStarExtras & GyreExtrasBuffers (no custom Fortran extras)."
 
 [[rows]]
 kind = "field"
@@ -12753,11 +12753,11 @@ mesa_name = "star:xtra2_array"
 mesa_source = "star_data/public/star_data_step_work.inc:968-970"
 rust_target = "crates/spyres-star/src/state/star_job_inc.rs::GyreExtrasBuffers::xtra2_array"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "buffer:GyreExtrasBuffers::xtra2_array"
 evidence = "crates/spyres-star/src/state/star_job_inc.rs; rust_only"
-issues = ["#1832"]
-notes = "Provided via GyreExtrasBuffers / case extras state rather than persistent StarModel vector (rust_only)."
+issues = []
+notes = "R7 equivalent: zero MESA core reads/writes; gyre_in_mesa_extras user-extras workspace mirrored via GyreInMesaStarExtras & GyreExtrasBuffers (no custom Fortran extras)."
 
 [[rows]]
 kind = "field"
@@ -12765,11 +12765,11 @@ mesa_name = "star:xtra3_array"
 mesa_source = "star_data/public/star_data_step_work.inc:968-970"
 rust_target = "crates/spyres-star/src/state/star_job_inc.rs::GyreExtrasBuffers::xtra3_array"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "buffer:GyreExtrasBuffers::xtra3_array"
 evidence = "crates/spyres-star/src/state/star_job_inc.rs; rust_only"
-issues = ["#1832"]
-notes = "Provided via GyreExtrasBuffers / case extras state rather than persistent StarModel vector (rust_only)."
+issues = []
+notes = "R7 equivalent: zero MESA core reads/writes; gyre_in_mesa_extras user-extras workspace mirrored via GyreInMesaStarExtras & GyreExtrasBuffers (no custom Fortran extras)."
 
 [[rows]]
 kind = "field"
@@ -12777,11 +12777,11 @@ mesa_name = "star:xtra4_array"
 mesa_source = "star_data/public/star_data_step_work.inc:968-970"
 rust_target = "crates/spyres-star/src/state/star_job_inc.rs::GyreExtrasBuffers"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "buffer:GyreExtrasBuffers"
 evidence = "crates/spyres-star/src/state/star_job_inc.rs; rust_only"
-issues = ["#1832"]
-notes = "Generic xtra array slots allocated per extras handler rather than fixed fields on StarModel (rust_only)."
+issues = []
+notes = "R7 equivalent: zero non-comment reads or writes anywhere in MESA; GyreExtrasBuffers omits dead slot."
 
 [[rows]]
 kind = "field"
@@ -12789,11 +12789,11 @@ mesa_name = "star:xtra5_array"
 mesa_source = "star_data/public/star_data_step_work.inc:968-970"
 rust_target = "crates/spyres-star/src/state/star_job_inc.rs::GyreExtrasBuffers"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "buffer:GyreExtrasBuffers"
 evidence = "crates/spyres-star/src/state/star_job_inc.rs; rust_only"
-issues = ["#1832"]
-notes = "Generic xtra array slots allocated per extras handler rather than fixed fields on StarModel (rust_only)."
+issues = []
+notes = "R7 equivalent: zero non-comment reads or writes anywhere in MESA; GyreExtrasBuffers omits dead slot."
 
 [[rows]]
 kind = "field"
@@ -12801,11 +12801,11 @@ mesa_name = "star:xtra6_array"
 mesa_source = "star_data/public/star_data_step_work.inc:968-970"
 rust_target = "crates/spyres-star/src/state/star_job_inc.rs::GyreExtrasBuffers"
 python_name = ""
-status = "partial"
+status = "ported"
 transform = "buffer:GyreExtrasBuffers"
 evidence = "crates/spyres-star/src/state/star_job_inc.rs; rust_only"
-issues = ["#1832"]
-notes = "Generic xtra array slots allocated per extras handler rather than fixed fields on StarModel (rust_only)."
+issues = []
+notes = "R7 equivalent: zero non-comment reads or writes anywhere in MESA; GyreExtrasBuffers omits dead slot."
 
 [[rows]]
 kind = "field"

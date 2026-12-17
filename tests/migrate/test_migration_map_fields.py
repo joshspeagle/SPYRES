@@ -349,4 +349,14 @@ def test_field_rows_reflect_spyres_py_exposure() -> None:
     for key in unexposed:
         row = by_name[key]
         assert not row.python_name, key
-        assert row.status == migrate_schema.MigrationStatus.UNIMPLEMENTED, key
+        assert row.status == migrate_schema.MigrationStatus.PORTED, key
+
+    r7_open = {
+        "star:prev_mesh_species_or_nvar_hydro_changed": "#1923",
+        "star:extra_profile_col_vals": "#1923",
+        "star:profile_extra": "#1915",
+    }
+    for key, issue in r7_open.items():
+        row = by_name[key]
+        assert row.status == migrate_schema.MigrationStatus.PARTIAL, key
+        assert issue in row.issues, (key, row.issues)
