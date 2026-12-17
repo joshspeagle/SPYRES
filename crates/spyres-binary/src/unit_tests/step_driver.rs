@@ -1801,3 +1801,52 @@ fn test_extras_binary_start_step_rust_err_propagates_without_restoring() {
     assert!(err.to_string().contains("boom_err"));
     assert_eq!(sys.donor.mstar.to_bits(), (0.5 * m0).to_bits());
 }
+
+#[test]
+fn test_342_redo_and_retry_restores_keep_have_mlt_vc_set_by_the_attempt() {
+    // `#342`: upstream sets `have_mlt_vc` after the first converged
+    // `do_step_part2` (`star/private/evolve.f90:697-698`), and neither
+    // `set_current_to_old` (`evolve_support.f90:147-200`) nor
+    // `prepare_to_retry` (`evolve.f90:2176-2215`) clears it, so the second
+    // and third tries of the first model start with it set.
+    struct FlagProbe {
+        checks: usize,
+        seen_at_start: Vec<bool>,
+    }
+    impl BinaryExtras for FlagProbe {
+        fn start_step(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            self.seen_at_start.push(bin.donor.aux.have_mlt_vc);
+            Ok(BinaryExtrasAction::KeepGoing)
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.checks += 1;
+            match self.checks {
+                1 => BinaryExtrasAction::Redo,
+                2 => BinaryExtrasAction::Retry,
+                _ => BinaryExtrasAction::KeepGoing,
+            }
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    sys.donor.aux.have_mlt_vc = false;
+    let mut probe = FlagProbe {
+        checks: 0,
+        seen_at_start: Vec::new(),
+    };
+    sys.try_step_with_extras(SECYER, &mut probe)
+        .expect("step across a redo and a retry");
+    assert_eq!(
+        probe.seen_at_start,
+        vec![false, true, true],
+        "have_mlt_vc at the start of the first try, the redo and the retry"
+    );
+}

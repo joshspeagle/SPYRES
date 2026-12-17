@@ -323,7 +323,17 @@ impl BinaryStepSnapshot {
 /// MESA never rolls back (`star/private/evolve_support.f90:147-240`,
 /// `star/private/evolve.f90:2171, 2257, 2275`; see
 /// [`BinaryStepSnapshot::restore_stars`]).
-fn restore_keeping_run_tallies(
+///
+/// `have_mlt_vc` is kept as well (#342). Upstream sets it after the first
+/// converged `do_step_part2` (`star/private/evolve.f90:697-698`), and no
+/// redo or retry clears it: `set_current_to_old`
+/// (`evolve_support.f90:147-200`) and `prepare_to_retry`
+/// (`evolve.f90:2176-2215`) leave it alone, and MESA resets it only when a
+/// model is initialised (`init.f90:542`) and around the ZAMS reload of
+/// `remove_shells` (`remove_shells.f90:1244-1245, 1314`). Restoring the
+/// pre-step value would turn TDC back into its MLT fallback for the rest of
+/// the step (`turb_support.f90:232`).
+pub(crate) fn restore_keeping_run_tallies(
     buf: &PrimaryStateBuffer,
     star: &mut StarModel,
 ) -> Result<(), StarError> {
@@ -332,8 +342,10 @@ fn restore_keeping_run_tallies(
     let why_retry = std::mem::take(&mut star.aux.step_hist.dt_why_retry_count);
     let why_tlim = star.why_tlim;
     let why_tlim_neg_x = star.why_tlim_neg_x;
+    let have_mlt_vc = star.aux.have_mlt_vc;
     buf.restore_into(star)?;
     counters.put(star);
+    star.aux.have_mlt_vc = have_mlt_vc;
     star.aux.step_hist.dt_why_count = why;
     star.aux.step_hist.dt_why_retry_count = why_retry;
     star.why_tlim = why_tlim;
