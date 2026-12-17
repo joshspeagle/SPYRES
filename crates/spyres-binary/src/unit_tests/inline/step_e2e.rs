@@ -303,10 +303,11 @@ fn test_1920_binary_save_numbers_gating_no_output_root_and_midrun_saves() {
 
     // 1. Mismatched `required_termination_code_string` withholds model/photo
     //    mutations and writes, while `save_pulse_data_when_terminate` mutates
-    //    even with `output_root: None` without touching `case_dir`.
+    //    and writes into `case_dir` even when `output_root` is `None`.
     let mut s1 = load_binary_test_star(1.5);
     s1.controls.max_model_number = Some(1);
     s1.controls.output.write_profiles_flag = false;
+    s1.job.pulse_data_format = String::from("GYRE");
     s1.job.save_model_when_terminate = true;
     s1.job.save_model_filename = String::from("should_not_exist.mod");
     s1.job.save_photo_when_terminate = true;
@@ -323,7 +324,7 @@ fn test_1920_binary_save_numbers_gating_no_output_root_and_midrun_saves() {
         .job
         .save_photo_when_terminate = true;
     let mut extras_no_root = CaptureBinaryAfterEvolveExtras::default();
-    let _ = run_binary_evolve_session(
+    let (_, saved_no_root, _, _, _) = run_binary_evolve_session(
         &case_dir,
         "test_1920_no_root",
         &mut bin_no_root,
@@ -338,12 +339,14 @@ fn test_1920_binary_save_numbers_gating_no_output_root_and_midrun_saves() {
         Instant::now(),
     )
     .expect("no-output-root run");
+    assert!(saved_no_root.is_none());
     let r1 = bin_no_root.star_ref(1).expect("star 1");
     assert_eq!(r1.job.save_model_number, -111);
     assert_eq!(r1.job.save_photo_number, -1);
     assert_eq!(r1.job.save_pulse_data_for_model_number, 1);
     assert!(!case_dir.join("should_not_exist.mod").exists());
-    assert!(!case_dir.join("no_root.gyre").exists());
+    assert!(!case_dir.join("should_not_exist.photo").exists());
+    assert!(case_dir.join("no_root.gyre").is_file());
 
     // 2. `MaxStepsCap` (`last_termination_reason == None`) does not mutate
     //    `save_*_number` and does not run termination saves.
@@ -476,5 +479,162 @@ fn test_1920_binary_save_numbers_gating_no_output_root_and_midrun_saves() {
     assert!(out_root.join("mid.mod").is_file());
     assert!(out_root.join("mid.photo").is_file());
     assert!(out_root.join("mid.gyre").is_file());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn test_1920_binary_profile_model_number_no_root_and_no_mkdir() {
+    let root = scratch_binary_e2e_dir("1920_prof_no_root");
+    let case_dir = root.join("case");
+    let out_root = root.join("out");
+    fs::create_dir_all(&case_dir).unwrap();
+
+    // 1. With `output_root: None`, both mid-run `do_saves` (star 1
+    //    `profile_model_number = 1` + `.mod`/`.photo`/`.gyre`) and termination
+    //    `do_saves` (star 2 `profile_model_number = 2` and
+    //    `save_model_when_terminate`) resolve relative to `case_dir`. Star 1
+    //    sets `write_profiles_flag = true` and writes `LOGS1/profile1.data`;
+    //    star 2 sets `write_profiles_flag = false` at step 2 so only its
+    //    `.mod` writes.
+    let mut s1 = load_binary_test_star(1.5);
+    s1.controls.output.write_profiles_flag = true;
+    s1.controls.output.log_directory = String::from("LOGS1");
+    s1.controls.output.profile_interval = 0;
+    s1.job.pulse_data_format = String::from("GYRE");
+    s1.job.profile_model_number = 1;
+    s1.job.save_model_number = 1;
+    s1.job.save_model_filename = String::from("mid_no_root.mod");
+    s1.job.save_photo_number = 1;
+    s1.job.save_photo_filename = String::from("mid_no_root.photo");
+    s1.job.save_pulse_data_for_model_number = 1;
+    s1.job.save_pulse_data_filename = String::from("mid_no_root.gyre");
+
+    let mut s2 = load_binary_test_star(1.0);
+    s2.controls.max_model_number = Some(2);
+    s2.controls.output.write_profiles_flag = false;
+    s2.controls.output.log_directory = String::from("LOGS2");
+    s2.job.profile_model_number = 2;
+    s2.job.save_model_when_terminate = true;
+    s2.job.save_model_filename = String::from("term_s2.mod");
+
+    let mut bin_nr = BinarySystem::new_two_stars(s1, s2, 5.0, 0.0);
+    let mut extras_nr = CaptureBinaryAfterEvolveExtras::default();
+    let (rep_nr, saved_nr, _, _, _) = run_binary_evolve_session(
+        &case_dir,
+        "test_1920_nr_prof",
+        &mut bin_nr,
+        BinaryStepValues::default(),
+        None,
+        false,
+        None,
+        0,
+        None,
+        BinaryLogsOptions::default(),
+        &mut extras_nr,
+        Instant::now(),
+    )
+    .expect("no-root profile_model_number run");
+    assert_eq!(rep_nr.termination_code, "max_model_number");
+    assert_eq!(rep_nr.total_steps, 2);
+    assert!(saved_nr.is_none());
+    assert!(case_dir.join("mid_no_root.mod").is_file());
+    assert!(case_dir.join("mid_no_root.photo").is_file());
+    assert!(case_dir.join("mid_no_root.gyre").is_file());
+    assert!(case_dir.join("term_s2.mod").is_file());
+    assert!(case_dir.join("LOGS1").join("profile1.data").is_file());
+    let idx1 = spyres_star::read_profiles_index_file(
+        &case_dir.join("LOGS1").join("profiles.index"),
+    )
+    .expect("read LOGS1/profiles.index");
+    assert_eq!(idx1.entries.len(), 1);
+    assert_eq!(idx1.entries[0].model_number, 1);
+    assert_eq!(idx1.entries[0].priority, 3);
+    assert!(!case_dir.join("LOGS2").exists());
+    assert_eq!(
+        bin_nr
+            .star_ref(2)
+            .unwrap()
+            .aux
+            .step_hist
+            .save_profiles_model_priority,
+        3
+    );
+
+    // 2. Termination `profile_model_number` with `write_profiles_flag = true`
+    //    under `output_root` writes `LOGS/profile1.data` and `profiles.index`.
+    let mut s_term_prof = load_binary_test_star(1.5);
+    s_term_prof.controls.max_model_number = Some(1);
+    s_term_prof.controls.output.write_profiles_flag = true;
+    s_term_prof.controls.output.log_directory = String::from("LOGS_TERM");
+    s_term_prof.controls.output.profile_interval = 0;
+    s_term_prof.job.profile_model_number = 1;
+    let mut bin_tp =
+        BinarySystem::new_point_mass(s_term_prof, 1.4, 5.0, 0.0, false, 0.0);
+    let mut extras_tp = CaptureBinaryAfterEvolveExtras::default();
+    let _ = run_binary_evolve_session(
+        &case_dir,
+        "test_1920_term_prof",
+        &mut bin_tp,
+        BinaryStepValues::default(),
+        None,
+        false,
+        None,
+        0,
+        None,
+        BinaryLogsOptions {
+            output_root: Some(&out_root),
+            ..BinaryLogsOptions::default()
+        },
+        &mut extras_tp,
+        Instant::now(),
+    )
+    .expect("termination profile_model_number run");
+    assert!(out_root.join("LOGS_TERM").join("profile1.data").is_file());
+    let idx_t = spyres_star::read_profiles_index_file(
+        &out_root.join("LOGS_TERM").join("profiles.index"),
+    )
+    .expect("read LOGS_TERM/profiles.index");
+    assert_eq!(idx_t.entries.len(), 1);
+    assert_eq!(idx_t.entries[0].model_number, 1);
+    assert_eq!(idx_t.entries[0].priority, 3);
+
+    // 3. `do_star_saves` fails rather than creating missing subdirectories
+    //    inside `save_model_filename`, `save_photo_filename`, or
+    //    `save_pulse_data_filename`.
+    let mut s_mod_sub = load_binary_test_star(1.5);
+    s_mod_sub.model_number = 1;
+    s_mod_sub.job.save_model_number = 1;
+    s_mod_sub.job.save_model_filename = String::from("missing_mod_dir/end.mod");
+    let ctx_empty =
+        spyres_star::io::photo_mesa_build::MesaPhotoContext::default();
+    assert!(
+        do_star_saves(&mut s_mod_sub, &case_dir, &out_root, &ctx_empty)
+            .is_err()
+    );
+    assert!(!out_root.join("missing_mod_dir").exists());
+
+    let mut s_photo_sub = load_binary_test_star(1.5);
+    s_photo_sub.model_number = 1;
+    s_photo_sub.job.save_photo_number = 1;
+    s_photo_sub.job.save_photo_filename =
+        String::from("missing_photo_dir/end.photo");
+    assert!(
+        do_star_saves(&mut s_photo_sub, &case_dir, &case_dir, &ctx_empty)
+            .is_err()
+    );
+    assert!(!case_dir.join("missing_photo_dir").exists());
+
+    let mut s_pulse_sub = load_binary_test_star(1.5);
+    s_pulse_sub.model_number = 1;
+    s_pulse_sub.job.pulse_data_format = String::from("GYRE");
+    s_pulse_sub.job.save_pulse_data_for_model_number = 1;
+    s_pulse_sub.job.save_pulse_data_filename =
+        String::from("missing_pulse_dir/end.gyre");
+    assert!(
+        do_star_saves(&mut s_pulse_sub, &case_dir, &case_dir, &ctx_empty)
+            .is_err()
+    );
+    assert!(!case_dir.join("missing_pulse_dir").exists());
+
     let _ = fs::remove_dir_all(&root);
 }
