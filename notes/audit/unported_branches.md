@@ -9,13 +9,13 @@
 | Excluded test files | 186 |
 | Excluded test pattern hits | 13 |
 | Suppressed Tier-2 hits | 102 |
-| Tracked code branch hits | 45 |
+| Tracked code branch hits | 46 |
 | Undeclared Tier-1/Tier-2 hits | 0 |
 | Full-manifest contradictions | 0 |
 | `unported_branch` hits | 6 |
 | `declared_unsupported` hits | 0 |
 | `deferred_scope` hits | 1 |
-| `api_subset` hits | 9 |
+| `api_subset` hits | 10 |
 | `upstream_faithful` hits | 11 |
 | `stale_scaffolding` hits | 18 |
 | Comment hits (stale comments) | 100 (48) |
@@ -44,6 +44,7 @@
 | `mtx::decsol_unwired::lapack_decsol` | `crates/spyres-mtx/src/mtx_decsol_unwired.rs` | `lapack_decsol` | `stale_scaffolding` | none | `allow_full` | mtx/public/mtx_bcyclic_dble_decsol.dek:full, mtx/public/mtx_dble_decsol.dek:full, mtx/public/mtx_jac.dek:full, mtx/public/mtx_tridiag_decsol.dek:full |
 | `num::mod_dc_decsol::slvrod_second_order` | `crates/spyres-num/src/mod_dc_decsol/slvrod.rs` | `slvrod` | `upstream_faithful` | none | `allow_full` | num/private/slvrod.dek:full |
 | `num::mod_newton::block_triangular_jacobian` | `crates/spyres-num/src/mod_newton.rs` | `Ctx::setmatrix` | `upstream_faithful` | none | `allow_full` | num/private/mod_newton.f90:full |
+| `py::star::extras_startup_continue_with` | `crates/spyres-py/src/star/extras_adapter_trait_py.rs` | `PyStarExtrasAdapter::extras_startup` | `api_subset` | none | `allow_full` | unmapped |
 | `star::hydro::eqns_u_flag_mass_corrections` | `crates/spyres-star/src/hydro/eqns.rs` | `check_unported_eval_equ_switches` | `upstream_faithful` | none | `allow_full` | star/private/hydro_eqns.f90:full |
 | `star::hydro::riemann_dudt_switches` | `crates/spyres-star/src/hydro/riemann_eqns.rs` | `try_do1_riemann_momentum_eqn` | `upstream_faithful` | none | `allow_full` | star/private/hydro_riemann.f90:full |
 | `star::hydro::riemann_dudt_switches` | `crates/spyres-star/src/hydro/riemann_eqns.rs` | `try_do1_riemann_momentum_eqn` | `upstream_faithful` | none | `allow_full` | star/private/hydro_riemann.f90:full |
