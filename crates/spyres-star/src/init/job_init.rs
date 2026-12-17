@@ -336,6 +336,15 @@ pub(crate) fn start_run1_star_outcome(
     )
 }
 
+pub(crate) fn controls_namelist_from_bundle(
+    bundle: &InlistBundle,
+) -> crate::controls::read_controls::ControlsNamelist {
+    crate::controls::read_controls::ControlsNamelist {
+        section: bundle.sections.get("controls").cloned().unwrap_or_default(),
+        allow_unsupported_controls: bundle.allow_unsupported_controls,
+    }
+}
+
 fn init_or_update_model_impl(
     bundle: &InlistBundle,
     existing_model: Option<StarModel>,
@@ -350,19 +359,13 @@ fn init_or_update_model_impl(
         existing_is_zams_seed,
         restart_filename,
     )?;
-    // The `&controls` namelist variables keep the values the run's inlists
-    // gave them, for a later `star_read_controls`
+    // Defensive fallback: every `Model` path populates `controls_namelist`
+    // before `extras_startup` so mid-run `star_read_controls` works inside
+    // startup hooks and keeps its namelist updates
     // (`star/private/ctrls_io.f90:600-711`).
     if let InitModelOutcome::Model(m) = &mut outcome {
-        m.controls_namelist =
-            Some(crate::controls::read_controls::ControlsNamelist {
-                section: bundle
-                    .sections
-                    .get("controls")
-                    .cloned()
-                    .unwrap_or_default(),
-                allow_unsupported_controls: bundle.allow_unsupported_controls,
-            });
+        m.controls_namelist
+            .get_or_insert_with(|| controls_namelist_from_bundle(bundle));
     }
     Ok(outcome)
 }
@@ -621,6 +624,7 @@ fn init_or_update_model_impl_inner(
         );
         shell.eos_config = bundle.eos_config;
         shell.kap_config = bundle.kap_config.clone();
+        shell.controls_namelist = Some(controls_namelist_from_bundle(bundle));
         // `add_fpe_checks` and `multiply_tolerances` after `star_setup`
         // (`star/job/run_star_support.f90:386-392, 3612-3677`).
         add_fpe_checks()?;
@@ -657,6 +661,9 @@ fn init_or_update_model_impl_inner(
         let mut b = bundle.clone();
         b.controls = shell.controls;
         b.job = shell.job;
+        if let Some(nl) = shell.controls_namelist {
+            b.sections.insert(String::from("controls"), nl.section);
+        }
         (b, shell.aux)
     };
     let bundle = &bundle;
@@ -1038,6 +1045,7 @@ fn init_or_update_model_impl_inner(
     }
     model.eos_config = bundle.eos_config;
     model.kap_config = bundle.kap_config.clone();
+    model.controls_namelist = Some(controls_namelist_from_bundle(bundle));
 
     // The hooks `extras_controls` installed before the model was built or
     // loaded (`star/job/run_star_support.f90:429-459`); a model built under
