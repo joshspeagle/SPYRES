@@ -242,13 +242,128 @@ fn test_1923_pgstar_populates_extra_profile_cols_and_star_lib_io_reads_them() {
     let expected_last = 10.0 + (model.nz - 1) as f64;
     assert!((val_a - expected_last).abs() < 1.0e-12);
 
+    // `set_extra_profile_cols` clears stored columns and returns `Err` when any
+    // column length mismatches `model.nz`, and `Ok(())` on empty input.
+    let mismatch_err = model
+        .set_extra_profile_cols(vec![(
+            String::from("bad_len"),
+            vec![1.0; model.nz + 1],
+        )])
+        .expect_err("wrong column length must return Err");
+    assert!(mismatch_err.to_string().contains("bad_len"));
+    assert_eq!(model.num_extra_profile_cols(), 0);
+    assert_eq!(model.extra_profile_col_names(), [] as [String; 0]);
+    assert_eq!(model.extra_profile_col_vals(), [] as [Vec<f64>; 0]);
+
+    model
+        .set_extra_profile_cols(vec![(String::from("ok"), vec![2.0; model.nz])])
+        .expect("valid extra_profile_cols");
+    assert_eq!(model.num_extra_profile_cols(), 1);
+    model
+        .set_extra_profile_cols(Vec::new())
+        .expect("empty extra_profile_cols is Ok(())");
+    assert_eq!(model.num_extra_profile_cols(), 0);
+
     // Matching MESA `pgstar_full.f90:1395-1402`, a failed fetch clears
     // `num_extra_profile_cols` back to 0 without propagating an error.
     let failing = ExtraProfExtras { fail: true };
+    model
+        .set_extra_profile_cols(vec![(String::from("ok"), vec![2.0; model.nz])])
+        .expect("seed before failing update");
     model.update_pgstar_extra_profile_cols(&failing);
     assert_eq!(model.num_extra_profile_cols(), 0);
     assert_eq!(model.extra_profile_col_names(), [] as [String; 0]);
     assert_eq!(model.extra_profile_col_vals(), [] as [Vec<f64>; 0]);
+}
+
+#[test]
+fn test_1923_pgstar_updates_history_before_extra_profile_cols_and_stops_on_err() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct OrderExtras {
+        events: Mutex<Vec<&'static str>>,
+        prof_calls: AtomicUsize,
+        saw_updated_hist: Mutex<Option<(i64, usize)>>,
+    }
+
+    impl crate::inlist::runner::StarExtras for OrderExtras {
+        fn extra_history_columns(
+            &self,
+            _m: &crate::StarModel,
+        ) -> Vec<(String, f64)> {
+            self.events.lock().expect("lock").push("hist");
+            Vec::new()
+        }
+
+        fn extra_profile_columns(
+            &self,
+            m: &crate::StarModel,
+        ) -> Result<Vec<(String, Vec<f64>)>, crate::StarError> {
+            self.events.lock().expect("lock").push("prof");
+            self.prof_calls.fetch_add(1, Ordering::SeqCst);
+            *self.saw_updated_hist.lock().expect("lock") = Some((
+                m.aux.step_hist.history_data_model_number,
+                m.aux.step_hist.pgstar_hist_vals.len(),
+            ));
+            Ok(vec![(String::from("ordered_col"), vec![1.5; m.nz])])
+        }
+    }
+
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_1923_pgstar_order_{}", std::process::id()));
+    let _cleanup = Cleanup(dir.clone());
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    std::fs::write(dir.join("history_columns.list"), "model_number\nstar_age\n")
+        .expect("write history_columns.list");
+
+    let mut model = crate::load_zams_model(
+        crate::StarControls::default(),
+        crate::StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    model.model_number = 7;
+
+    let slw = StarLogsWriter::for_stage(&model, &dir, &dir, None, Some(false))
+        .expect("for_stage");
+    let extras = OrderExtras {
+        events: Mutex::new(Vec::new()),
+        prof_calls: AtomicUsize::new(0),
+        saw_updated_hist: Mutex::new(None),
+    };
+    slw.update_pgstar_history_row(&mut model, &extras)
+        .expect("pgstar history + extra profile cols");
+
+    assert_eq!(
+        *extras.events.lock().expect("lock"),
+        vec!["hist", "prof"]
+    );
+    assert_eq!(
+        *extras.saw_updated_hist.lock().expect("lock"),
+        Some((7, 2))
+    );
+    assert_eq!(model.num_extra_profile_cols(), 1);
+
+    // Matching MESA `pgstar_full.f90:1293-1296` (`if (failed('update_pgstar_data')) return`),
+    // a history error skips `update_pgstar_extra_profile_cols`.
+    let bad_extras = OrderExtras {
+        events: Mutex::new(Vec::new()),
+        prof_calls: AtomicUsize::new(0),
+        saw_updated_hist: Mutex::new(None),
+    };
+    model.model_number = 8;
+    model.dq.clear();
+    let _ = slw
+        .update_pgstar_history_row(&mut model, &bad_extras)
+        .expect_err("corrupted dq makes StepReportContext::compute_checked fail");
+    assert_eq!(bad_extras.prof_calls.load(Ordering::SeqCst), 0);
 }
 
 #[test]

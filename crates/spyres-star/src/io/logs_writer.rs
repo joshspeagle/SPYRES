@@ -508,19 +508,20 @@ impl StarLogsWriter {
         model: &mut StarModel,
         extras: &dyn crate::inlist::runner::StarExtras,
     ) -> Result<(), StarError> {
-        model.update_pgstar_extra_profile_cols(extras);
         if let Some(hw) = &self.history_writer {
             if !model.controls.output.need_to_set_history_names_etc {
                 if let Some(vals) = hw.last_row_for_model(model.model_number) {
                     model.aux.step_hist.pgstar_hist_vals = vals.to_vec();
                     model.aux.step_hist.history_data_model_number =
                         model.model_number as i64;
+                    model.update_pgstar_extra_profile_cols(extras);
                     return Ok(());
                 }
             }
         }
         let extra_cols = extras.extra_history_columns(model);
         if self.hist_specs.is_empty() && extra_cols.is_empty() {
+            model.update_pgstar_extra_profile_cols(extras);
             return Ok(());
         }
         let ctx = StepReportContext::compute_checked(model)?;
@@ -533,6 +534,7 @@ impl StarLogsWriter {
         model.aux.step_hist.pgstar_hist_vals = vals;
         model.aux.step_hist.history_data_model_number =
             model.model_number as i64;
+        model.update_pgstar_extra_profile_cols(extras);
         Ok(())
     }
 

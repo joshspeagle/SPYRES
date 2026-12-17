@@ -73,19 +73,8 @@ pub struct StarStepPart1State {
     num_splits: usize,
     num_merges: usize,
     pre_remesh_model: Option<crate::PrimaryStateBuffer>,
-    prev_mesh_dq: Option<Vec<f64>>,
     saved: PreAttemptScalars,
     target_mod: usize,
-}
-
-impl StarStepPart1State {
-    /// Returns the unnormalized `prev_mesh_dq` captured in
-    /// `prepare_for_new_step` (`star/private/evolve.f90:1866-1869`) when
-    /// `first_try && prepare_new_step && !rsp_flag`.
-    #[must_use]
-    pub fn prev_mesh_dq(&self) -> Option<&[f64]> {
-        self.prev_mesh_dq.as_deref()
-    }
 }
 
 /// Converged single-attempt solver payload returned inside
@@ -474,9 +463,6 @@ fn star_evolve_step_part1_inner(
         // when `prev_mesh_*` is captured for the new step.
         model.set_prev_mesh_species_or_nvar_hydro_changed(false);
     }
-    let prev_mesh_dq =
-        (first_try && prepare_new_step && !model.controls.rsp_flag)
-            .then(|| model.dq[..model.nz].to_vec());
 
     let pre_step_dt_old = model.dt_old;
     let pre_step_dt_limit_ratio = model.dt_limit_ratio;
@@ -649,7 +635,6 @@ fn star_evolve_step_part1_inner(
         num_splits,
         num_merges,
         pre_remesh_model,
-        prev_mesh_dq,
         saved,
         target_mod,
     })

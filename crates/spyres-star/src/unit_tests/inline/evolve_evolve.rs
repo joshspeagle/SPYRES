@@ -762,10 +762,9 @@ fn test_1923_equal_species_change_net_sets_flag_and_blocks_retry_mesh_restore()
     m_p1.dt_next = 1.0e2 * spyres_const::SECYER;
     m_p1.set_prev_mesh_species_or_nvar_hydro_changed(true);
     let mut ex_p1 = DefaultStarExtras;
-    let p1 = star_evolve_step_part1(&mut m_p1, true, true, false, &mut ex_p1)
+    let _ = star_evolve_step_part1(&mut m_p1, true, true, false, &mut ex_p1)
         .expect("part1 first try");
     assert!(!m_p1.prev_mesh_species_or_nvar_hydro_changed());
-    assert_eq!(p1.prev_mesh_dq().map(<[f64]>::len), Some(m_p1.nz));
 
     m_p1.set_prev_mesh_species_or_nvar_hydro_changed(true);
     let _ = star_evolve_step_part1(&mut m_p1, false, true, false, &mut ex_p1)
@@ -969,4 +968,56 @@ fn test_1923_non_net_retry_restores_prev_mesh_and_nvar_hydro_change_blocks_it()
         retry_nv_nz.load(Ordering::SeqCst),
         post_nv_nz.load(Ordering::SeqCst)
     );
+}
+
+#[test]
+fn test_1923_nvar_and_species_setters_track_zero_species_transitions() {
+    // 1. `set_net` from `old_species == 0` -> `new_species > 0` sets the flag
+    //    per `alloc.f90:170, 214`, while reloading the same species count does not.
+    let mut m = StarModel::new(
+        0,
+        Vec::new(),
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    assert_eq!(m.species, 0);
+    assert!(!m.prev_mesh_species_or_nvar_hydro_changed());
+    m.job.net_name = String::from("basic.net");
+    crate::micro::micro::set_net(&mut m, "basic.net", None)
+        .expect("set_net from species=0");
+    assert_eq!(m.species, 8);
+    assert!(m.prev_mesh_species_or_nvar_hydro_changed());
+
+    m.set_prev_mesh_species_or_nvar_hydro_changed(false);
+    crate::micro::micro::set_net(&mut m, "basic.net", None)
+        .expect("reload same species count");
+    assert!(!m.prev_mesh_species_or_nvar_hydro_changed());
+
+    // 2. Hydro-var flag setters (`set_v_flag`, `set_u_flag`, `set_var_info`,
+    //    `set_j_rot_flag`) track `nvar_hydro` changes even when `species == 0`.
+    let mut m0 = StarModel::new(
+        0,
+        Vec::new(),
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    m0.layout = crate::controls::VarLayout::from_controls(0, &m0.controls);
+    assert_eq!(m0.species, 0);
+
+    m0.set_v_flag(true).expect("set_v_flag(true) with species=0");
+    assert!(m0.prev_mesh_species_or_nvar_hydro_changed());
+
+    m0.set_prev_mesh_species_or_nvar_hydro_changed(false);
+    m0.set_u_flag(true).expect("set_u_flag(true) with species=0");
+    assert!(m0.prev_mesh_species_or_nvar_hydro_changed());
+
+    m0.set_prev_mesh_species_or_nvar_hydro_changed(false);
+    crate::init::job_flags::set_rti_flag(&mut m0, true);
+    assert!(m0.prev_mesh_species_or_nvar_hydro_changed());
+
+    m0.set_prev_mesh_species_or_nvar_hydro_changed(false);
+    let mut j_state = crate::state::star_lib_tdc::JRotFlagState::default();
+    crate::state::star_lib_tdc::set_j_rot_flag(&mut m0, &mut j_state, true)
+        .expect("set_j_rot_flag(true) with species=0");
+    assert!(m0.prev_mesh_species_or_nvar_hydro_changed());
 }

@@ -1487,17 +1487,31 @@ impl super::model::StarModel {
     /// Stores extra profile columns on `self` (`s% num_extra_profile_cols`,
     /// `extra_profile_col_names`, `extra_profile_col_vals`).
     ///
-    /// Clears stored columns if `cols` is empty or any column's zone count
-    /// mismatches `self.nz`.
-    pub fn set_extra_profile_cols(&mut self, cols: Vec<(String, Vec<f64>)>) {
-        if cols.is_empty() || cols.iter().any(|(_, vals)| vals.len() != self.nz)
+    /// Clears stored columns first; succeeds with `0` stored columns when
+    /// `cols` is empty.
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError::InvalidInput`] (leaving stored
+    /// columns cleared) if any column's zone count mismatches `self.nz`.
+    pub fn set_extra_profile_cols(
+        &mut self,
+        cols: Vec<(String, Vec<f64>)>,
+    ) -> Result<(), crate::controls::StarError> {
+        self.clear_extra_profile_cols();
+        if let Some((name, vals)) =
+            cols.iter().find(|(_, vals)| vals.len() != self.nz)
         {
-            self.clear_extra_profile_cols();
-            return;
+            return Err(crate::controls::StarError::InvalidInput(format!(
+                "set_extra_profile_cols: column '{}' has {} zones, expected {}",
+                name.trim(),
+                vals.len(),
+                self.nz
+            )));
+        }
+        if cols.is_empty() {
+            return Ok(());
         }
         let n = cols.len();
-        self.aux.step_hist.extra_profile_col_names.clear();
-        self.aux.step_hist.extra_profile_col_vals.clear();
         self.aux.step_hist.extra_profile_col_names.reserve(n);
         self.aux.step_hist.extra_profile_col_vals.reserve(n);
         for (name, vals) in cols {
@@ -1505,6 +1519,7 @@ impl super::model::StarModel {
             self.aux.step_hist.extra_profile_col_vals.push(vals);
         }
         self.aux.step_hist.num_extra_profile_cols = n;
+        Ok(())
     }
 
     /// Evaluates `extras.extra_profile_columns(self)` and updates the stored
@@ -1519,7 +1534,7 @@ impl super::model::StarModel {
     ) {
         self.clear_extra_profile_cols();
         if let Ok(cols) = extras.extra_profile_columns(self) {
-            self.set_extra_profile_cols(cols);
+            let _ = self.set_extra_profile_cols(cols);
         }
     }
 

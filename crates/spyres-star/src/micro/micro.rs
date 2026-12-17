@@ -960,7 +960,7 @@ pub fn set_net(
     // microphysics results cached for the old net are no longer valid.
     model.aux.need_to_setvars = true;
     model.aux.micro_cache.clear();
-    if old_species != 0 && old_species != new_species {
+    if old_species != new_species {
         model.set_prev_mesh_species_or_nvar_hydro_changed(true);
     }
     Ok(())

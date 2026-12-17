@@ -1196,3 +1196,80 @@ add_reactions(
         post_dv_nz.load(Ordering::SeqCst)
     );
 }
+
+#[test]
+fn test_1923_binary_retry_skips_changed_star_path_when_restore_mesh_false() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct NoRestoreFlagProbe {
+        calls: AtomicUsize,
+        post_nz: usize,
+    }
+
+    impl BinaryExtras for NoRestoreFlagProbe {
+        fn check_model(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            let idx = self.calls.fetch_add(1, Ordering::SeqCst);
+            assert_eq!(bin.donor.nz, self.post_nz);
+            if idx == 0 {
+                // Set `prev_mesh_species_or_nvar_hydro_changed` and a marker on
+                // `StepHistoryScalars` (`ixtra_old[0]`): with
+                // `restore_mesh_on_retry = false`, retry must use
+                // `post_mesh_snap` directly (rolling both back) instead of
+                // triggering `restore_changed_star`.
+                bin.donor.set_prev_mesh_species_or_nvar_hydro_changed(true);
+                bin.donor.aux.step_hist.ixtra_old[0] = 9876;
+                BinaryExtrasAction::Retry
+            } else {
+                assert!(
+                    !bin.donor.prev_mesh_species_or_nvar_hydro_changed(),
+                    "post_mesh_snap restore must clear mid-step flag when restore_mesh_on_retry = false"
+                );
+                assert_eq!(
+                    bin.donor.aux.step_hist.ixtra_old[0], 0,
+                    "restore_changed_star must not run when restore_mesh_on_retry = false"
+                );
+                BinaryExtrasAction::KeepGoing
+            }
+        }
+    }
+
+    let mut donor = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            okay_to_remesh: false,
+            max_number_retries: 4,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1.0 Msun ZAMS");
+    donor.controls.mix_wind.restore_mesh_on_retry = false;
+    donor.doing_first_model_of_run = false;
+    spyres_star::io::report::set_phot_info(&mut donor);
+
+    let bctrl = BinaryInlistControls {
+        m1_msun: 1.0,
+        m2_msun: 0.8,
+        initial_period_in_days: 5.0,
+        mdot_scheme: String::from("roche_lobe"),
+        max_tries_to_achieve: 1,
+        terminate_if_initial_overflow: false,
+        ..BinaryInlistControls::default()
+    };
+    let post_nz = donor.nz;
+    let mut sys = BinarySystem::from_controls_point_mass(donor, bctrl)
+        .expect("point-mass binary");
+    let mut probe = NoRestoreFlagProbe {
+        calls: AtomicUsize::new(0),
+        post_nz,
+    };
+    let _ = sys
+        .try_step_with_extras(SECYER, &mut probe)
+        .expect("retry succeeds without restore_changed_star");
+    assert_eq!(probe.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(sys.counters.num_retries, 1);
+}

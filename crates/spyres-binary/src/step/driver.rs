@@ -307,29 +307,30 @@ impl BinarySystem {
                     (d, BinaryCompanion::Star(s2)) => (d, Some(s2)),
                     (d, BinaryCompanion::PointMass { .. }) => (d, None),
                 };
-                let donor_changed =
-                    donor_slot_star.prev_mesh_species_or_nvar_hydro_changed();
-                let comp_changed = comp_slot_star.is_some_and(|s2| {
-                    s2.prev_mesh_species_or_nvar_hydro_changed()
-                });
-                let donor_wants_pre =
+                let donor_restore_mesh =
                     donor_slot_star.controls.mix_wind.restore_mesh_on_retry
-                        && !donor_slot_star.controls.rsp_flag
-                        && !donor_changed;
-                let comp_wants_pre = comp_slot_star.is_some_and(|s2| {
+                        && !donor_slot_star.controls.rsp_flag;
+                let comp_restore_mesh = comp_slot_star.is_some_and(|s2| {
                     s2.controls.mix_wind.restore_mesh_on_retry
                         && !s2.controls.rsp_flag
-                        && !comp_changed
                 });
+                let donor_changed = donor_restore_mesh
+                    && donor_slot_star.prev_mesh_species_or_nvar_hydro_changed();
+                let comp_changed = comp_restore_mesh
+                    && comp_slot_star.is_some_and(|s2| {
+                        s2.prev_mesh_species_or_nvar_hydro_changed()
+                    });
+                let donor_wants_pre = donor_restore_mesh && !donor_changed;
+                let comp_wants_pre = comp_restore_mesh && !comp_changed;
                 let saved_donor_changed = donor_changed.then(|| {
                     spyres_star::PrimaryStateBuffer::from_model(donor_slot_star)
                 });
-                let saved_comp_changed = comp_changed
-                    .then(|| {
-                        comp_slot_star
-                            .map(spyres_star::PrimaryStateBuffer::from_model)
-                    })
-                    .flatten();
+                let saved_comp_changed = if comp_changed {
+                    comp_slot_star
+                        .map(spyres_star::PrimaryStateBuffer::from_model)
+                } else {
+                    None
+                };
 
                 let uniform_pre = !donor_changed
                     && !comp_changed

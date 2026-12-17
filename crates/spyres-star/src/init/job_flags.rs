@@ -287,7 +287,7 @@ fn set_var_info(model: &mut StarModel) {
         model.species,
         &model.controls,
     );
-    if model.species > 0 && model.layout.nvar_hydro != old_nvar {
+    if model.layout.nvar_hydro != old_nvar {
         model.set_prev_mesh_species_or_nvar_hydro_changed(true);
     }
     model.aux.need_to_setvars = true;
