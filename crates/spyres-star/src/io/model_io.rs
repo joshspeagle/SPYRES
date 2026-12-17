@@ -1091,6 +1091,18 @@ fn write_saved_factor_warning(name: &str, x: f64) {
     println!();
 }
 
+/// Hook invoked inside [`read_mod_str_with_net_hook`] at the upstream
+/// `do_read_saved_model` `set_net` site (`star/private/read_model.f90:381`).
+pub(crate) type ModNetSetupHook<'a> =
+    &'a mut dyn FnMut(
+        &StarControls,
+        &StarJobControls,
+        usize,
+        f64,
+        f64,
+        f64,
+    ) -> Result<StarModel, StarError>;
+
 /// Parses a MESA `.mod` text file (`star/private/read_model.f90`), resolving
 /// any non-empty network name against `search_dir` before falling back to the
 /// built-in network bundle (`net/private/net_initialize.f90:286-302`).
@@ -1100,9 +1112,31 @@ fn write_saved_factor_warning(name: &str, x: f64) {
 /// fail validation.
 pub fn read_mod_str_with_dir(
     text: &str,
+    controls: StarControls,
+    job: StarJobControls,
+    search_dir: Option<&std::path::Path>,
+) -> Result<StarModel, StarError> {
+    read_mod_str_with_net_hook(text, controls, job, search_dir, None, false)
+}
+
+/// [`read_mod_str_with_dir`] with an optional `set_net` hook invoked at the
+/// upstream `do_read_saved_model` site (`star/private/read_model.f90:381`)
+/// after header `species`/`mstar`/`xmstar`/`M_center` and `file_type` bits are
+/// set and before `get_chem_col_names` / array allocation.
+///
+/// When `only_if_rsp` is `true`, `net_hook` runs only if the `.mod` carries
+/// `RSP_flag = true`, preventing duplicate `set_rate_factors` invocations when
+/// the caller skips non-RSP models.
+///
+/// # Errors
+/// Returns [`StarError`] if headers, zone columns, `net_hook`, or network setup fail.
+pub(crate) fn read_mod_str_with_net_hook(
+    text: &str,
     mut controls: StarControls,
     mut job: StarJobControls,
     search_dir: Option<&std::path::Path>,
+    mut net_hook: Option<ModNetSetupHook<'_>>,
+    only_if_rsp: bool,
 ) -> Result<StarModel, StarError> {
     let mut lines = text.lines();
     let parsed = read_properties(&mut lines, &controls, &job.net_name)?;
@@ -1191,6 +1225,51 @@ pub fn read_mod_str_with_dir(
     let (lnr_idx, lum_idx, dq_idx) =
         (find_col("lnR")?, find_col("L")?, find_col("dq")?);
 
+    // `read_model.f90:344-353`: apply `file_type` bits before `set_net`
+    // (`:381`) when the `.mod` header provides them.
+    if let Some(ft) = parsed.file_type_opt {
+        let bit = |b: u32| (ft & (1 << b)) != 0;
+        controls.v_flag = bit(BIT_FOR_VELOCITY);
+        controls.u_flag = bit(BIT_FOR_U);
+        controls.rotation_flag = bit(BIT_FOR_ROTATION);
+        controls.d_omega_flag = bit(BIT_FOR_D_OMEGA);
+        controls.am_nu_rot_flag = bit(BIT_FOR_AM_NU_ROT);
+        controls.rti_flag = bit(BIT_FOR_RTI);
+        // `s% RSP_flag = BTEST(file_type, bit_for_RSP)` and likewise
+        // `RSP2_flag` (`read_model.f90:352-353`).
+        controls.rsp_flag = bit(BIT_FOR_RSP);
+        controls.rsp2_flag = bit(BIT_FOR_RSP2);
+        let _ = ft & (1 << BIT_FOR_NO_L_BASIC_VARIABLE);
+    }
+
+    let pre_mstar = m_msun * M_SUN;
+    let (pre_xmstar, pre_m_center) = if props.xmstar >= 0.0 {
+        (props.xmstar, pre_mstar - props.xmstar)
+    } else {
+        (pre_mstar, 0.0)
+    };
+    let is_rsp_mod =
+        controls.rsp_flag || parsed.header_cols.iter().any(|c| c == "et_RSP");
+    let should_run_net_hook =
+        net_hook.is_some() && (!only_if_rsp || is_rsp_mod);
+    let net_shell = if should_run_net_hook {
+        let hook = net_hook.as_mut().expect("checked Some");
+        Some(hook(
+            &controls,
+            &job,
+            header_species.unwrap_or(0),
+            pre_mstar,
+            pre_xmstar,
+            pre_m_center,
+        )?)
+    } else {
+        None
+    };
+    if let Some(ref ns) = net_shell {
+        controls = ns.controls.clone();
+        job = ns.job.clone();
+    }
+
     let (iso_names, chem_id, perm) = get_chem_col_names(
         &parsed.header_line,
         &parsed.header_cols,
@@ -1214,27 +1293,7 @@ pub fn read_mod_str_with_dir(
     let vc_idx = col_pos("conv_vel").or_else(|| col_pos("mlt_vc"));
 
     let had_non_rsp_mod = et_rsp_idx.is_none();
-    // `read_model.f90:344-351`: the flags come from the file; the
-    // `&star_job` flag changes are applied afterwards to the loaded model
-    // (`run_star_support.f90:2056-2136`, `crate::init::job_flags`).
-    if let Some(ft) = parsed.file_type_opt {
-        let bit = |b: u32| (ft & (1 << b)) != 0;
-        controls.v_flag = bit(BIT_FOR_VELOCITY);
-        controls.u_flag = bit(BIT_FOR_U);
-        controls.rotation_flag = bit(BIT_FOR_ROTATION);
-        controls.d_omega_flag = bit(BIT_FOR_D_OMEGA);
-        controls.am_nu_rot_flag = bit(BIT_FOR_AM_NU_ROT);
-        controls.rti_flag = bit(BIT_FOR_RTI);
-        // `s% RSP_flag = BTEST(file_type, bit_for_RSP)` and likewise
-        // `RSP2_flag` (`read_model.f90:352-353`). The `change_RSP_flag` and
-        // `change_RSP2_flag` changes come later, in `do_star_job_controls_after`
-        // (`star/job/run_star_support.f90:2091-2103`,
-        // `crate::init::job_flags::do_star_job_rsp_flags`).
-        controls.rsp_flag = bit(BIT_FOR_RSP);
-        controls.rsp2_flag = bit(BIT_FOR_RSP2);
-        // `bit_for_no_L_basic_variable` still carries the `L` column (`read_model.f90:354, 610`).
-        let _ = ft & (1 << BIT_FOR_NO_L_BASIC_VARIABLE);
-    } else {
+    if parsed.file_type_opt.is_none() {
         controls.v_flag = v_idx.is_some();
         controls.u_flag = u_idx.is_some();
         controls.rotation_flag = omega_idx.is_some();
@@ -1244,6 +1303,9 @@ pub fn read_mod_str_with_dir(
     }
 
     let mut model = StarModel::new(nz, chem_id, job.clone(), controls);
+    if let Some(ns) = net_shell {
+        crate::init::job_init::apply_model_builder_net_state(&mut model, ns);
+    }
     model.aux.have_j_rot = j_rot_idx.is_some()
         || parsed
             .file_type_opt

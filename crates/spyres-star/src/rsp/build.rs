@@ -64,6 +64,32 @@ pub fn do_rsp_build_model(
     )
 }
 
+/// [`do_rsp_build_model`] using caller `bundle`/`hooks` and `extras` during
+/// `build_rsp_model`'s network setup (`star/private/rsp.f90:82-90`).
+///
+/// # Errors
+/// As [`do_rsp_build_model`].
+pub(crate) fn do_rsp_build_model_with_extras(
+    controls: StarControls,
+    job: StarJobControls,
+    log_dir: Option<&Path>,
+    bundle: &crate::inlist::parser::InlistBundle,
+    hooks: &crate::state::hydro_state::HydroAuxState,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
+) -> Result<(StarModel, Option<RspLinaOutput>), StarError> {
+    let mut rng = MesaRanmar::new();
+    do_rsp_build_model_with_rng_impl(
+        controls,
+        job,
+        &bundle.eos_config,
+        bundle.kap_config.clone(),
+        log_dir,
+        &mut rng,
+        Some((bundle, hooks)),
+        extras,
+    )
+}
+
 /// [`do_rsp_build_model`] drawing from, and advancing, the generator `rng`.
 ///
 /// Upstream's random numbers (`rand(s)`, `star/private/star_utils.f90:3507`,
@@ -89,7 +115,36 @@ pub fn do_rsp_build_model_with_rng(
     log_dir: Option<&Path>,
     rng: &mut MesaRanmar,
 ) -> Result<(StarModel, Option<RspLinaOutput>), StarError> {
-    let mut model = new_rsp_star(controls, job, eos_config, kap_config)?;
+    let mut default_extras = crate::inlist::runner::DefaultStarExtras;
+    do_rsp_build_model_with_rng_impl(
+        controls,
+        job,
+        &eos_config,
+        kap_config,
+        log_dir,
+        rng,
+        None,
+        &mut default_extras,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn do_rsp_build_model_with_rng_impl(
+    controls: StarControls,
+    job: StarJobControls,
+    eos_config: &EosConfig,
+    kap_config: KapConfig,
+    log_dir: Option<&Path>,
+    rng: &mut MesaRanmar,
+    bundle_ctx: Option<(
+        &crate::inlist::parser::InlistBundle,
+        &crate::state::hydro_state::HydroAuxState,
+    )>,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
+) -> Result<(StarModel, Option<RspLinaOutput>), StarError> {
+    let mut model = new_rsp_star_with_extras(
+        controls, job, eos_config, kap_config, bundle_ctx, extras,
+    )?;
     model.aux.rsp.rng = rng.clone();
     let built = do_rsp_build(&mut model, log_dir)
         .and_then(|()| finish_rsp_build_model(&mut model));
@@ -122,10 +177,37 @@ pub struct RspBuildScratch {
 /// Returns [`StarError`] if the network cannot be loaded, `NZN > MAX_NZN`, or
 /// `init_for_rsp_eos_and_kap` fails.
 pub fn new_rsp_star(
-    mut controls: StarControls,
+    controls: StarControls,
     job: StarJobControls,
     eos_config: EosConfig,
     kap_config: KapConfig,
+) -> Result<StarModel, StarError> {
+    let mut default_extras = crate::inlist::runner::DefaultStarExtras;
+    new_rsp_star_with_extras(
+        controls,
+        job,
+        &eos_config,
+        kap_config,
+        None,
+        &mut default_extras,
+    )
+}
+
+/// [`new_rsp_star`] invoking `extras.set_rate_factors` through `set_net` inside
+/// `build_rsp_model` (`star/private/rsp.f90:82-90`) when `bundle_ctx` is given.
+///
+/// # Errors
+/// As [`new_rsp_star`].
+pub(crate) fn new_rsp_star_with_extras(
+    mut controls: StarControls,
+    job: StarJobControls,
+    eos_config: &EosConfig,
+    kap_config: KapConfig,
+    bundle_ctx: Option<(
+        &crate::inlist::parser::InlistBundle,
+        &crate::state::hydro_state::HydroAuxState,
+    )>,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
 ) -> Result<StarModel, StarError> {
     controls.rsp_flag = true;
     controls.v_flag = true;
@@ -138,7 +220,6 @@ pub fn new_rsp_star(
         "o18_and_ne22.net"
     }
     .to_string();
-    let net = get_or_load_net(&net_name, None)?;
     // `s% nz = s% RSP_nz` (`star/private/rsp.f90:81`); `init_allocate`
     // stops with `mesa_error` when `NZN > MAX_NZN`
     // (`star/private/rsp_def.f90:240-244`).
@@ -149,14 +230,46 @@ pub fn new_rsp_star(
         )));
     }
     crate::rsp::def::check_ibotom(&controls.rsp, nzn_init)?;
-    let mut model =
-        StarModel::new(nzn_init, net.chem_id.clone(), job, controls);
+    let mut model = if let Some((bundle, hooks)) = bundle_ctx {
+        let mstar = controls.initial_mass * spyres_const::M_SUN;
+        let net_res = crate::init::job_init::run_model_builder_set_net(
+            crate::init::job_init::ModelBuilderNetShellSpec {
+                controls,
+                job,
+                net_name: &net_name,
+                pre_species: 0,
+                pre_nz: nzn_init,
+                masses: (mstar, mstar, 0.0),
+                eos_config: *eos_config,
+                kap_config: kap_config.clone(),
+                bundle,
+                hooks,
+                rates_run: None,
+            },
+            extras,
+        )
+        .inspect_err(|_| println!(" failed in do_micro_change_net"))?;
+        let mut m = StarModel::new(
+            nzn_init,
+            net_res.shell.chem_id.clone(),
+            net_res.shell.job.clone(),
+            net_res.shell.controls.clone(),
+        );
+        crate::init::job_init::apply_model_builder_net_state(
+            &mut m,
+            net_res.shell,
+        );
+        m
+    } else {
+        let net = get_or_load_net(&net_name, None)?;
+        StarModel::new(nzn_init, net.chem_id.clone(), job, controls)
+    };
     // `s% net_name` names the net the species come from; a `.mod` written
     // from this model records it (`star/private/write_model.f90:129`) and
     // `do_read_saved_model` loads it to order the abundance columns
     // (`star/private/read_model.f90:381,405-420`).
     model.job.net_name = net_name;
-    model.eos_config = eos_config;
+    model.eos_config = *eos_config;
     model.kap_config = kap_config;
     // `do_star_job_controls_before` sets `s% tau_base` before the model is
     // built (`star/job/run_star_support.f90:1546`).

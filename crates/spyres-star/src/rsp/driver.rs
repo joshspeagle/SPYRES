@@ -16,13 +16,14 @@ use crate::controls::{
 use crate::init::load_model::resolve_model_path;
 use crate::inlist::parser::InlistBundle;
 use crate::inlist::runner::{DefaultStarExtras, RspBuildOutcome, StarExtras};
-use crate::io::model_io::read_mod_str_with_dir;
+use crate::io::model_io::read_mod_str_with_net_hook;
 use crate::io::rsp_map::{
     format_rsp_map_header, format_rsp_map_rows, parse_rsp_map_columns,
     resolve_rsp_map_column_names,
 };
 use crate::rsp::build::{
-    do_rsp_build_model, finish_rsp_build_model, new_rsp_star,
+    do_rsp_build_model_with_extras, finish_rsp_build_model,
+    new_rsp_star_with_extras,
 };
 use crate::rsp::def::RspDerivedConsts;
 use crate::rsp::eos_kap::{get_surf_p_t_kap, RspChemCache};
@@ -95,6 +96,7 @@ pub(crate) enum InitRspOutcome {
 pub(crate) fn init_rsp_model_from_bundle(
     bundle: &InlistBundle,
     existing_model: &mut Option<StarModel>,
+    hooks: &crate::state::hydro_state::HydroAuxState,
     extras: &mut dyn StarExtras,
 ) -> Result<InitRspOutcome, StarError> {
     let job = &bundle.job;
@@ -116,11 +118,13 @@ pub(crate) fn init_rsp_model_from_bundle(
             // `build_rsp_model` (`star/private/rsp.f90:70-136`): the star is
             // set up, the hook builds on it (typically through
             // `star_do1_rsp_build`), and the build is finished.
-            let mut model = new_rsp_star(
+            let mut model = new_rsp_star_with_extras(
                 controls.clone(),
                 job.clone(),
-                bundle.eos_config,
+                &bundle.eos_config,
                 bundle.kap_config.clone(),
+                Some((bundle, hooks)),
+                extras,
             )?;
             match extras.other_rsp_build_model(&mut model, bundle)? {
                 Some(RspBuildOutcome::Built) => {}
@@ -136,16 +140,17 @@ pub(crate) fn init_rsp_model_from_bundle(
             finish_rsp_build_model(&mut model)?;
             model
         } else {
-            let (m, _) = do_rsp_build_model(
+            let (m, _) = do_rsp_build_model_with_extras(
                 controls.clone(),
                 job.clone(),
-                bundle.eos_config,
-                bundle.kap_config.clone(),
                 // `do_LINA` writes into `s% log_directory`
                 // (`star/private/rsp_build.f90:234`, `star/private/rsp_lina.f90:1077`).
                 Some(
                     &bundle.case_dir.join(controls.output.log_directory.trim()),
                 ),
+                bundle,
+                hooks,
+                extras,
             )?;
             m
         };
@@ -218,11 +223,43 @@ pub(crate) fn init_rsp_model_from_bundle(
                 mod_path.display()
             ))
         })?;
-        let mut m = read_mod_str_with_dir(
+        let mut net_hook = |mod_controls: &crate::controls::StarControls,
+                            mod_job: &StarJobControls,
+                            pre_species: usize,
+                            pre_mstar: f64,
+                            pre_xmstar: f64,
+                            pre_m_center: f64| {
+            let mod_net = mod_job.net_name.trim_end().to_string();
+            let net_res = crate::init::job_init::run_model_builder_set_net(
+                crate::init::job_init::ModelBuilderNetShellSpec {
+                    controls: mod_controls.clone(),
+                    job: mod_job.clone(),
+                    net_name: &mod_net,
+                    pre_species,
+                    pre_nz: 0,
+                    masses: (pre_mstar, pre_xmstar, pre_m_center),
+                    eos_config: bundle.eos_config,
+                    kap_config: bundle.kap_config.clone(),
+                    bundle,
+                    hooks,
+                    rates_run: None,
+                },
+                extras,
+            )
+            .inspect_err(|_| {
+                println!(
+                    " do_read_saved_model failed in set_net for net_name = {mod_net}"
+                );
+            })?;
+            Ok(net_res.shell)
+        };
+        let mut m = read_mod_str_with_net_hook(
             &text,
             controls.clone(),
             job.clone(),
             Some(&bundle.case_dir),
+            Some(&mut net_hook),
+            true,
         )?;
         if m.controls.rsp_flag {
             // `if (s% dt_next < 0) s% dt_next = yrs_for_init_timestep(s)*secyer`
@@ -545,7 +582,9 @@ pub(crate) fn rsp_finish_load_model(
 ///
 /// # Errors
 /// `set_phase_of_evolution`'s checks.
-pub(crate) fn model_builder_rsp_tail(model: &mut StarModel) -> Result<(), StarError> {
+pub(crate) fn model_builder_rsp_tail(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
     // `star/private/init.f90:1052-1053`: caps `dt_next` only. The reference
     // object computes `secyer*max_years` first and then `minsd dt_next` into
     // it (`star/make/init.o:0x8f0`), so a NaN `dt_next` comes through.
