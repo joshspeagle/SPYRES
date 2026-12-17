@@ -721,6 +721,7 @@ fn read_properties<'a>(
         ..SavedModelProperties::default()
     };
     let mut total_energy = 0.0_f64;
+    let mut saw_species = false;
     let mut file_type_opt: Option<u32> = None;
     let mut header_line = String::new();
     let mut header_cols = Vec::new();
@@ -776,17 +777,24 @@ fn read_properties<'a>(
                 props.n_shells = i64::try_from(parsed).unwrap_or(i64::MAX);
             }
             "species" => {
-                let sp = v.parse::<usize>().map_err(|e| {
+                let sp = v.parse::<i64>().map_err(|e| {
                     StarError::IoError(format!(
                         "invalid .mod species '{v}': {e}"
                     ))
                 })?;
+                if sp < 0 {
+                    return Err(StarError::IoError(String::from(
+                        "do_read_model: missing required properties \
+                         (species < 0, star/private/read_model.f90:290)",
+                    )));
+                }
                 if sp == 0 {
                     return Err(StarError::IoError(String::from(
                         "invalid .mod species 0",
                     )));
                 }
-                props.species = i64::try_from(sp).unwrap_or(i64::MAX);
+                props.species = sp;
+                saw_species = true;
             }
             "num_retries" => {
                 let parsed = v.parse::<usize>().map_err(|e| {
@@ -828,6 +836,12 @@ fn read_properties<'a>(
                 let _ = parse_property_line(trimmed, &mut props);
             }
         }
+    }
+    if !saw_species {
+        return Err(StarError::IoError(String::from(
+            "missing species in .mod header; upstream leaves species unset \
+             (star/private/read_model.f90:281,817; #169, deferred #1949)",
+        )));
     }
 
     let mod_powers = [
@@ -1142,7 +1156,9 @@ pub(crate) fn read_mod_str_with_net_hook(
     let parsed = read_properties(&mut lines, &controls, &job.net_name)?;
     let props = parsed.props;
     let nz = usize::try_from(props.n_shells).unwrap_or(0);
-    let header_species = usize::try_from(props.species).ok().filter(|&s| s > 0);
+    let header_species = usize::try_from(props.species).map_err(|_| {
+        StarError::IoError(String::from("invalid .mod species"))
+    })?;
     let m_msun = props.m_div_msun;
     controls.initial_z = props.initial_z;
     job.net_name = props.net_name;
@@ -1259,16 +1275,11 @@ pub(crate) fn read_mod_str_with_net_hook(
     let should_run_net_hook =
         net_hook.is_some() && (!only_if_rsp || will_set_rsp_flag);
     let net_shell = if should_run_net_hook {
-        let pre_species = header_species.ok_or_else(|| {
-            StarError::IoError(String::from(
-                "missing species in .mod header (star/private/read_model.f90:365)",
-            ))
-        })?;
         let hook = net_hook.as_mut().expect("checked Some");
         Some(hook(
             &controls,
             &job,
-            pre_species,
+            header_species,
             pre_mstar,
             pre_xmstar,
             pre_m_center,
@@ -1284,7 +1295,7 @@ pub(crate) fn read_mod_str_with_net_hook(
     let (iso_names, chem_id, perm) = get_chem_col_names(
         &parsed.header_line,
         &parsed.header_cols,
-        header_species,
+        Some(header_species),
         &job.net_name,
         search_dir,
     )?;
@@ -1606,5 +1617,41 @@ mod tests {
             assert_eq!(loaded.dt_next.to_bits(), (-1.0_f64).to_bits());
         }
         assert_eq!(loaded.dt_old.to_bits(), 0.0_f64.to_bits());
+    }
+
+    #[test]
+    fn read_mod_str_rejects_missing_species_header_key() {
+        let cat = NuclideCatalog::builtin_ref();
+        let h1 = cat.get_nuclide_index("h1").expect("h1");
+        let he4 = cat.get_nuclide_index("he4").expect("he4");
+        let mut model = StarModel::new(
+            2,
+            vec![h1, he4],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        model.job.net_name.clear();
+        model.dq = vec![0.6, 0.4];
+        model.xa = vec![0.7, 0.3, 0.7, 0.3];
+        model.lnd = vec![-20.0, -10.0];
+        model.ln_t = vec![10.0, 14.0];
+        model.ln_r = vec![24.0, 23.0];
+        model.lum = vec![1.0e33, 0.5e33];
+        let written = write_mod_string(&model).expect("write_mod_string");
+        let mut stripped: String = written
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("species "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        stripped.push('\n');
+        let err = read_mod_str(
+            &stripped,
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect_err("missing species key must return explicit error");
+        let msg = err.to_string();
+        assert!(msg.contains("read_model.f90:281,817"), "{msg}");
+        assert!(msg.contains("#1949"), "{msg}");
     }
 }
