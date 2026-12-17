@@ -594,3 +594,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Invariant coverage, scope-uniqueness, and extras_routines cross-reference tests for MESA 26.4.1 hook rows (#1820)."
 
+[[tests]]
+path = "tests/migrate/test_extras_analyzer.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Unit and MESA 26.4.1 106-case extras analyzer tests for custom routines, other_* hooks, and s%/b% field accesses (#1829)."
+
