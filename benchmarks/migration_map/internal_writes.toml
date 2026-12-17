@@ -9,12 +9,11 @@ namelist = "astero_search_controls"
 mesa_name = "save_mode_filename"
 mesa_source = "astero/private/adipls_support.f90:183"
 rust_target = "crates/spyres-astero/src/pulse/adipls_support.rs::resolve_mode_save_path"
-status = "partial"
+status = "ported"
 trigger = "In adipls_mode_info: when (len_trim(save_mode_filename) <= 0), sets save_mode_filename = 'save_mode.data'"
-evidence = "resolve_mode_save_path defaults empty save_mode_filename to 'save_mode.data' locally without mutating self.save_mode_filename."
+evidence = "resolve_mode_save_path defaults empty save_mode_filename to 'save_mode.data' locally without mutating self.save_mode_filename, matching all MESA readers after adipls_support.f90:183."
 issues = ["#1815"]
-notes = "Local fallback omits mutating stored AsteroSearchControls."
-
+notes = "Equivalent: write_astero_search_controls runs at startup before evolution (astero_run_support.f90:134), and every subsequent MESA reader (adipls_support.f90:184,190; gyre_support.f90:288-296) runs the identical empty-string fallback before opening; no later reader observes unmutated save_mode_filename (#1915)."
 [[internal_writes]]
 site_id = "adipls_support:el_to_save:l97"
 namelist = "astero_search_controls"
@@ -54,12 +53,11 @@ namelist = "astero_search_controls"
 mesa_name = "vary_param"
 mesa_source = "astero/private/astero_run_support.f90:173"
 rust_target = "crates/spyres-astero/src/search/driver/run.rs::run_star_astero_with_options"
-status = "partial"
+status = "ported"
 trigger = "In do_run_star_astero: executes vary_param(1:max_parameters) = .false."
-evidence = "Single-track use_first_values and astero_just_call_my_extras_check_model runs bypass search parameter variation without mutating ctrl.param_set.vary."
+evidence = "Single-track use_first_values and astero_just_call_my_extras_check_model runs evaluate eval_param_set(first_params()) and pass first_params() identically in apply_params_to_bundle without mutating ctrl.param_set.vary."
 issues = ["#1815"]
-notes = "Evaluates single track directly instead of mutating vary_param."
-
+notes = "Equivalent: in MESA, eval1 (astero_run_support.f90:173) runs once and write_astero_search_controls (:134) precedes it; show_best/write_best/search arms do not read vary_param afterwards, and extras_support.f90:976-985 observes the exact same first_param sequence (#1915)."
 [[internal_writes]]
 site_id = "astero_run_support:max_years_for_timestep:l231"
 namelist = "controls"
@@ -69,9 +67,8 @@ rust_target = "crates/spyres-astero/src/search/driver/track.rs::PersistentStarSt
 status = "partial"
 trigger = "In eval1: executes s% max_years_for_timestep = initial_max_years_for_timestep"
 evidence = "PersistentStarState::apply_after_init resets astero_using_revised_max_yr_dt while Track 2+ reloads max_years_for_timestep from controls."
-issues = ["#1815"]
-notes = "Reloads &controls on Track 2+ instead of using 0.0 uninitialized initial_max_years_for_timestep."
-
+issues = ["#1815", "#1915", "#1918"]
+notes = "Departure (#1918): normal non-photo Track 2+ matches MESA (star_setup reloads &controls), but apply_after_init clobbers photo-restored astero_using_revised_max_yr_dt/astero_revised_max_yr_dt and track.rs:431 passes restart_filename=None on Track 1."
 [[internal_writes]]
 site_id = "astero_support:delta_nu:l641"
 namelist = "astero_search_controls"
@@ -81,9 +78,8 @@ rust_target = "crates/spyres-astero/src/eval/surface_corr.rs::init_obs_data"
 status = "partial"
 trigger = "In init_obs_data: executes delta_nu = (sum_isig2*sum_xy - sum_x*sum_y)/d"
 evidence = "init_obs_data computes linear-fit delta_nu, delta_nu_sigma, and estimated l0_n_obs into InitObsDataOutput without mutating AsteroSearchControls."
-issues = ["#1815"]
-notes = "Pure return struct in Rust avoids mutating input control fields."
-
+issues = ["#1815", "#1915", "#1918"]
+notes = "Departure (#1918): init_obs_data exists in surface_corr.rs:164 with zero runtime callers; search/eval paths read un-updated AsteroSearchControls."
 [[internal_writes]]
 site_id = "astero_support:delta_nu_sigma:l642"
 namelist = "astero_search_controls"
@@ -93,9 +89,8 @@ rust_target = "crates/spyres-astero/src/eval/surface_corr.rs::init_obs_data"
 status = "partial"
 trigger = "In init_obs_data: when (delta_nu_sigma <= 0), sets delta_nu_sigma = sqrt(sum_isig2/d)"
 evidence = "init_obs_data computes linear-fit delta_nu, delta_nu_sigma, and estimated l0_n_obs into InitObsDataOutput without mutating AsteroSearchControls."
-issues = ["#1815"]
-notes = "Pure return struct in Rust avoids mutating input control fields."
-
+issues = ["#1815", "#1915", "#1918"]
+notes = "Departure (#1918): init_obs_data exists in surface_corr.rs:164 with zero runtime callers; search/eval paths read un-updated AsteroSearchControls."
 [[internal_writes]]
 site_id = "astero_support:l0_n_obs:l658"
 namelist = "astero_search_controls"
@@ -105,9 +100,8 @@ rust_target = "crates/spyres-astero/src/eval/surface_corr.rs::init_obs_data"
 status = "partial"
 trigger = "In init_obs_data: executes l0_n_obs(1) = int(nmax - (norders-1)/2)"
 evidence = "init_obs_data computes linear-fit delta_nu, delta_nu_sigma, and estimated l0_n_obs into InitObsDataOutput without mutating AsteroSearchControls."
-issues = ["#1815"]
-notes = "Pure return struct in Rust avoids mutating input control fields."
-
+issues = ["#1815", "#1915", "#1918"]
+notes = "Departure (#1918): init_obs_data exists in surface_corr.rs:164 with zero runtime callers; search/eval paths read un-updated AsteroSearchControls."
 [[internal_writes]]
 site_id = "astero_support:l0_n_obs:l661"
 namelist = "astero_search_controls"
@@ -117,9 +111,8 @@ rust_target = "crates/spyres-astero/src/eval/surface_corr.rs::init_obs_data"
 status = "partial"
 trigger = "In init_obs_data: executes l0_n_obs(i) = l0_n_obs(1) + int((freq_target(0,i) - freq_target(0,1))/delta_nu + 0.5d0)"
 evidence = "init_obs_data computes linear-fit delta_nu, delta_nu_sigma, and estimated l0_n_obs into InitObsDataOutput without mutating AsteroSearchControls."
-issues = ["#1815"]
-notes = "Pure return struct in Rust avoids mutating input control fields."
-
+issues = ["#1815", "#1915", "#1918"]
+notes = "Departure (#1918): init_obs_data exists in surface_corr.rs:164 with zero runtime callers; search/eval paths read un-updated AsteroSearchControls."
 [[internal_writes]]
 site_id = "extras_support:max_years_for_timestep:l109"
 namelist = "controls"
@@ -158,61 +151,56 @@ site_id = "extras_support:max_years_for_timestep:l149"
 namelist = "controls"
 mesa_name = "max_years_for_timestep"
 mesa_source = "astero/private/extras_support.f90:149"
-rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::apply_checking_age_dt_limit"
-status = "partial"
+rust_target = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::run_check_model_core_tracked"
+status = "ported"
 trigger = "In do_astero_extras_check_model: executes s% max_years_for_timestep = max_yrs_dt_when_cold"
-evidence = "AsteroTrackExtras handles the non-checking-age cold-model gate via max_yrs_dt_when_cold without mutating model.controls.max_years_for_timestep in the else branch."
+evidence = "AsteroTrackExtras::run_check_model_core_tracked mutates model.controls.max_years_for_timestep = self.ctrl.max_yrs_dt_when_cold in MESA extras_support.f90:147-150 exact branch and check order."
 issues = ["#1815"]
-notes = "SPYRES checks min_age_limit / lnuc_div_l_limit before warm/hot steps."
-
+notes = "Equivalent: SPYRES performs the exact MESA assignment at track_extras.rs:538-539 before lnuc_div_l_limit/min_age_limit and warm/hot overrides (#1915)."
 [[internal_writes]]
 site_id = "extras_support:chi2_seismo_delta_nu_fraction:l158"
 namelist = "astero_search_controls"
 mesa_name = "chi2_seismo_delta_nu_fraction"
 mesa_source = "astero/private/extras_support.f90:158-159"
 rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::eval_astero_chi2"
-status = "partial"
+status = "ported"
 trigger = "In do_astero_extras_check_model: executes chi2_seismo_delta_nu_fraction = min(1d0, max(0d0, chi2_seismo_delta_nu_fraction))"
 evidence = "eval_astero_chi2 applies clamp_01_mesa to chi2_seismo_{delta_nu,nu_max,r_010,r_02}_fraction locally without mutating AsteroWeights."
 issues = ["#1815"]
-notes = "Local [0, 1] clamp avoids mutating input control struct."
-
+notes = "Equivalent: all arithmetic uses go through eval_astero_chi2 (clamp_01_mesa) and all other downstream MESA readers test positivity (> 0 <-> clamp > 0); startup write_astero_search_controls runs before evolution so no later reader observes unclamped values (#1915)."
 [[internal_writes]]
 site_id = "extras_support:chi2_seismo_nu_max_fraction:l160"
 namelist = "astero_search_controls"
 mesa_name = "chi2_seismo_nu_max_fraction"
 mesa_source = "astero/private/extras_support.f90:160-161"
 rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::eval_astero_chi2"
-status = "partial"
+status = "ported"
 trigger = "In do_astero_extras_check_model: executes chi2_seismo_nu_max_fraction = min(1d0, max(0d0, chi2_seismo_nu_max_fraction))"
 evidence = "eval_astero_chi2 applies clamp_01_mesa to chi2_seismo_{delta_nu,nu_max,r_010,r_02}_fraction locally without mutating AsteroWeights."
 issues = ["#1815"]
-notes = "Local [0, 1] clamp avoids mutating input control struct."
-
+notes = "Equivalent: all arithmetic uses go through eval_astero_chi2 (clamp_01_mesa) and all other downstream MESA readers test positivity (> 0 <-> clamp > 0); startup write_astero_search_controls runs before evolution so no later reader observes unclamped values (#1915)."
 [[internal_writes]]
 site_id = "extras_support:chi2_seismo_r_010_fraction:l162"
 namelist = "astero_search_controls"
 mesa_name = "chi2_seismo_r_010_fraction"
 mesa_source = "astero/private/extras_support.f90:162-163"
 rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::eval_astero_chi2"
-status = "partial"
+status = "ported"
 trigger = "In do_astero_extras_check_model: executes chi2_seismo_r_010_fraction = min(1d0, max(0d0, chi2_seismo_r_010_fraction))"
 evidence = "eval_astero_chi2 applies clamp_01_mesa to chi2_seismo_{delta_nu,nu_max,r_010,r_02}_fraction locally without mutating AsteroWeights."
 issues = ["#1815"]
-notes = "Local [0, 1] clamp avoids mutating input control struct."
-
+notes = "Equivalent: all arithmetic uses go through eval_astero_chi2 (clamp_01_mesa) and all other downstream MESA readers test positivity (> 0 <-> clamp > 0); startup write_astero_search_controls runs before evolution so no later reader observes unclamped values (#1915)."
 [[internal_writes]]
 site_id = "extras_support:chi2_seismo_r_02_fraction:l164"
 namelist = "astero_search_controls"
 mesa_name = "chi2_seismo_r_02_fraction"
 mesa_source = "astero/private/extras_support.f90:164-165"
 rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::eval_astero_chi2"
-status = "partial"
+status = "ported"
 trigger = "In do_astero_extras_check_model: executes chi2_seismo_r_02_fraction = min(1d0, max(0d0, chi2_seismo_r_02_fraction))"
 evidence = "eval_astero_chi2 applies clamp_01_mesa to chi2_seismo_{delta_nu,nu_max,r_010,r_02}_fraction locally without mutating AsteroWeights."
 issues = ["#1815"]
-notes = "Local [0, 1] clamp avoids mutating input control struct."
-
+notes = "Equivalent: all arithmetic uses go through eval_astero_chi2 (clamp_01_mesa) and all other downstream MESA readers test positivity (> 0 <-> clamp > 0); startup write_astero_search_controls runs before evolution so no later reader observes unclamped values (#1915)."
 [[internal_writes]]
 site_id = "extras_support:max_years_for_timestep:l276"
 namelist = "controls"
@@ -341,132 +329,121 @@ namelist = "astero_search_controls"
 mesa_name = "save_mode_filename"
 mesa_source = "astero/private/gyre_support.f90:288"
 rust_target = "crates/spyres-astero/src/pulse/gyre_support.rs::save_gyre_mode_info"
-status = "partial"
+status = "ported"
 trigger = "In save_gyre_mode_info: when (len_trim(save_mode_filename) <= 0), sets save_mode_filename = 'save_mode.data'"
-evidence = "save_gyre_mode_info defaults empty save_mode_filename locally to 'save_mode.data' without mutating self.save_mode_filename."
+evidence = "save_gyre_mode_info defaults empty save_mode_filename locally to 'save_mode.data' without mutating self.save_mode_filename, matching all MESA readers after gyre_support.f90:288."
 issues = ["#1815"]
-notes = "Local fallback omits mutating stored AsteroSearchControls."
-
+notes = "Equivalent: startup write_astero_search_controls (astero_run_support.f90:134) precedes evolution and every later reader (gyre_support.f90:289,296; adipls_support.f90:183-190) applies the same blank fallback; no later reader observes unmutated save_mode_filename (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:mix_factor:l355"
 namelist = "controls"
 mesa_name = "mix_factor"
 mesa_source = "binary/private/binary_ce.f90:355"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
-status = "partial"
+status = "ported"
 trigger = "In CE_binary_finish_step: executes b% s_donor% mix_factor = 1d0"
-evidence = "ce_binary_finish_step restores mix_factor, dxdt_nuc_factor, and keep_donor_fixed on detachment in an unwired CE module."
+evidence = "ce_binary_finish_step in crates/spyres-binary/src/physics/ce.rs is wired end-to-end (driver.rs/trial.rs/e2e.rs/photos.rs/rlof.rs) and executes the identical control mutation."
 issues = ["#1815"]
-notes = "physics/ce.rs is an unwired port pending binary driver wiring."
-
+notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:dxdt_nuc_factor:l356"
 namelist = "controls"
 mesa_name = "dxdt_nuc_factor"
 mesa_source = "binary/private/binary_ce.f90:356"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
-status = "partial"
+status = "ported"
 trigger = "In CE_binary_finish_step: executes b% s_donor% dxdt_nuc_factor = 1d0"
-evidence = "ce_binary_finish_step restores mix_factor, dxdt_nuc_factor, and keep_donor_fixed on detachment in an unwired CE module."
+evidence = "ce_binary_finish_step in crates/spyres-binary/src/physics/ce.rs is wired end-to-end (driver.rs/trial.rs/e2e.rs/photos.rs/rlof.rs) and executes the identical control mutation."
 issues = ["#1815"]
-notes = "physics/ce.rs is an unwired port pending binary driver wiring."
-
+notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:mix_factor:l359"
 namelist = "controls"
 mesa_name = "mix_factor"
 mesa_source = "binary/private/binary_ce.f90:359"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
-status = "partial"
+status = "ported"
 trigger = "In CE_binary_finish_step: executes b% s_accretor% mix_factor = 1d0"
-evidence = "ce_binary_finish_step restores mix_factor, dxdt_nuc_factor, and keep_donor_fixed on detachment in an unwired CE module."
+evidence = "ce_binary_finish_step in crates/spyres-binary/src/physics/ce.rs is wired end-to-end (driver.rs/trial.rs/e2e.rs/photos.rs/rlof.rs) and executes the identical control mutation."
 issues = ["#1815"]
-notes = "physics/ce.rs is an unwired port pending binary driver wiring."
-
+notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:dxdt_nuc_factor:l360"
 namelist = "controls"
 mesa_name = "dxdt_nuc_factor"
 mesa_source = "binary/private/binary_ce.f90:360"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
-status = "partial"
+status = "ported"
 trigger = "In CE_binary_finish_step: executes b% s_accretor% dxdt_nuc_factor = 1d0"
-evidence = "ce_binary_finish_step restores mix_factor, dxdt_nuc_factor, and keep_donor_fixed on detachment in an unwired CE module."
+evidence = "ce_binary_finish_step in crates/spyres-binary/src/physics/ce.rs is wired end-to-end (driver.rs/trial.rs/e2e.rs/photos.rs/rlof.rs) and executes the identical control mutation."
 issues = ["#1815"]
-notes = "physics/ce.rs is an unwired port pending binary driver wiring."
-
+notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:keep_donor_fixed:l364"
 namelist = "binary_controls"
 mesa_name = "keep_donor_fixed"
 mesa_source = "binary/private/binary_ce.f90:364"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_binary_finish_step"
-status = "partial"
+status = "ported"
 trigger = "In CE_binary_finish_step: executes b% keep_donor_fixed = .false."
-evidence = "ce_binary_finish_step restores mix_factor, dxdt_nuc_factor, and keep_donor_fixed on detachment in an unwired CE module."
+evidence = "ce_binary_finish_step in crates/spyres-binary/src/physics/ce.rs is wired end-to-end (driver.rs/trial.rs/e2e.rs/photos.rs/rlof.rs) and executes the identical control mutation."
 issues = ["#1815"]
-notes = "physics/ce.rs is an unwired port pending binary driver wiring."
-
+notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:mix_factor:l66"
 namelist = "controls"
 mesa_name = "mix_factor"
 mesa_source = "binary/private/binary_ce.f90:66"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
-status = "partial"
+status = "ported"
 trigger = "In CE_init: executes b% s_donor% mix_factor = 0d0"
-evidence = "ce_init sets mix_factor, dxdt_nuc_factor, and keep_donor_fixed, matching binary/private/binary_ce.f90:66-79 in an unwired CE module."
+evidence = "ce_init in crates/spyres-binary/src/physics/ce.rs is wired end-to-end (driver.rs/trial.rs/e2e.rs/photos.rs/rlof.rs) and executes the identical control mutation."
 issues = ["#1815"]
-notes = "physics/ce.rs is an unwired port pending binary driver wiring."
-
+notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:dxdt_nuc_factor:l67"
 namelist = "controls"
 mesa_name = "dxdt_nuc_factor"
 mesa_source = "binary/private/binary_ce.f90:67"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
-status = "partial"
+status = "ported"
 trigger = "In CE_init: executes b% s_donor% dxdt_nuc_factor = 0d0"
-evidence = "ce_init sets mix_factor, dxdt_nuc_factor, and keep_donor_fixed, matching binary/private/binary_ce.f90:66-79 in an unwired CE module."
+evidence = "ce_init in crates/spyres-binary/src/physics/ce.rs is wired end-to-end (driver.rs/trial.rs/e2e.rs/photos.rs/rlof.rs) and executes the identical control mutation."
 issues = ["#1815"]
-notes = "physics/ce.rs is an unwired port pending binary driver wiring."
-
+notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:mix_factor:l69"
 namelist = "controls"
 mesa_name = "mix_factor"
 mesa_source = "binary/private/binary_ce.f90:69"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
-status = "partial"
+status = "ported"
 trigger = "In CE_init: executes b% s_accretor% mix_factor = 0d0"
-evidence = "ce_init sets mix_factor, dxdt_nuc_factor, and keep_donor_fixed, matching binary/private/binary_ce.f90:66-79 in an unwired CE module."
+evidence = "ce_init in crates/spyres-binary/src/physics/ce.rs is wired end-to-end (driver.rs/trial.rs/e2e.rs/photos.rs/rlof.rs) and executes the identical control mutation."
 issues = ["#1815"]
-notes = "physics/ce.rs is an unwired port pending binary driver wiring."
-
+notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:dxdt_nuc_factor:l70"
 namelist = "controls"
 mesa_name = "dxdt_nuc_factor"
 mesa_source = "binary/private/binary_ce.f90:70"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
-status = "partial"
+status = "ported"
 trigger = "In CE_init: executes b% s_accretor% dxdt_nuc_factor = 0d0"
-evidence = "ce_init sets mix_factor, dxdt_nuc_factor, and keep_donor_fixed, matching binary/private/binary_ce.f90:66-79 in an unwired CE module."
+evidence = "ce_init in crates/spyres-binary/src/physics/ce.rs is wired end-to-end (driver.rs/trial.rs/e2e.rs/photos.rs/rlof.rs) and executes the identical control mutation."
 issues = ["#1815"]
-notes = "physics/ce.rs is an unwired port pending binary driver wiring."
-
+notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:keep_donor_fixed:l79"
 namelist = "binary_controls"
 mesa_name = "keep_donor_fixed"
 mesa_source = "binary/private/binary_ce.f90:79"
 rust_target = "crates/spyres-binary/src/physics/ce.rs::ce_init"
-status = "partial"
+status = "ported"
 trigger = "In CE_init: executes b% keep_donor_fixed = .true."
-evidence = "ce_init sets mix_factor, dxdt_nuc_factor, and keep_donor_fixed, matching binary/private/binary_ce.f90:66-79 in an unwired CE module."
+evidence = "ce_init in crates/spyres-binary/src/physics/ce.rs is wired end-to-end (driver.rs/trial.rs/e2e.rs/photos.rs/rlof.rs) and executes the identical control mutation."
 issues = ["#1815"]
-notes = "physics/ce.rs is an unwired port pending binary driver wiring."
-
+notes = "Equivalent: physics/ce.rs is wired across all binary step/restart paths and mutates the identical target control under MESA guards (#1915)."
 [[internal_writes]]
 site_id = "binary_evolve:initial_bh_spin:l145"
 namelist = "binary_controls"
@@ -476,9 +453,8 @@ rust_target = "crates/spyres-binary/src/physics/edd_wind.rs::bh_initial_equatori
 status = "partial"
 trigger = "In binarydata_init: executes b% initial_bh_spin = 0d0"
 evidence = "bh_initial_equatorial_mass clips initial_bh_spin locally to [0, 1] with Fortran branch semantics without mutating BinaryInlistControls.initial_bh_spin."
-issues = ["#1815"]
+issues = ["#1815", "#1915", "#1919"]
 notes = "Local clamp preserves caller inlist control value."
-
 [[internal_writes]]
 site_id = "binary_evolve:initial_bh_spin:l148"
 namelist = "binary_controls"
@@ -488,9 +464,8 @@ rust_target = "crates/spyres-binary/src/physics/edd_wind.rs::bh_initial_equatori
 status = "partial"
 trigger = "In binarydata_init: executes b% initial_bh_spin = 1d0"
 evidence = "bh_initial_equatorial_mass clips initial_bh_spin locally to [0, 1] with Fortran branch semantics without mutating BinaryInlistControls.initial_bh_spin."
-issues = ["#1815"]
+issues = ["#1815", "#1915", "#1919"]
 notes = "Local clamp preserves caller inlist control value."
-
 [[internal_writes]]
 site_id = "binary_irradiation:irradiation_flux:l44"
 namelist = "controls"
@@ -599,9 +574,8 @@ rust_target = "crates/spyres-binary/src/physics/mdot_implicit.rs::ImplicitSolver
 status = "partial"
 trigger = "In pick_mdot_for_implicit_rlo: executes b% solver_type = \"both\""
 evidence = "ImplicitSolverMode::parse defaults unrecognized solver_type values to ImplicitSolverMode::Both locally without blanking ctrl.solver_type."
-issues = ["#1815"]
+issues = ["#1815", "#1915", "#1919"]
 notes = "Parsed mode enum represents the cleared/default 'both' fallback."
-
 [[internal_writes]]
 site_id = "binary_mdot:accreted_material_j:l973"
 namelist = "controls"
@@ -1131,9 +1105,8 @@ rust_target = "crates/spyres-star/src/inlist/runner/stage_stepper.rs::StageStepp
 status = "partial"
 trigger = "In terminate_normal_evolve_loop: when (s% job% save_photo_when_terminate .and. termination_code_string_okay()), sets s% job% save_photo_number = s% model_number"
 evidence = "StageStepper::termination_saves checks save_photo_when_terminate, save_model_when_terminate, and save_pulse_data_when_terminate directly without mutating model.job.save_*_number."
-issues = ["#1815"]
-notes = "Avoids mutating star_job fields at termination while preserving save output."
-
+issues = ["#1815", "#1915", "#1920"]
+notes = "Departure (#1920): neither MESA nor SPYRES photos store save_*_number, but StageStepper::termination_saves leaves model.job.save_*_number stale in extras_after_evolve/star_job I/O and spyres-binary e2e.rs:1060-1077 omits termination saves/mutations."
 [[internal_writes]]
 site_id = "run_star_support:save_model_number:l791"
 namelist = "star_job"
@@ -1143,9 +1116,8 @@ rust_target = "crates/spyres-star/src/inlist/runner/stage_stepper.rs::StageStepp
 status = "partial"
 trigger = "In terminate_normal_evolve_loop: when (s% job% save_model_when_terminate .and. termination_code_string_okay()), sets s% job% save_model_number = s% model_number"
 evidence = "StageStepper::termination_saves checks save_photo_when_terminate, save_model_when_terminate, and save_pulse_data_when_terminate directly without mutating model.job.save_*_number."
-issues = ["#1815"]
-notes = "Avoids mutating star_job fields at termination while preserving save output."
-
+issues = ["#1815", "#1915", "#1920"]
+notes = "Departure (#1920): neither MESA nor SPYRES photos store save_*_number, but StageStepper::termination_saves leaves model.job.save_*_number stale in extras_after_evolve/star_job I/O and spyres-binary e2e.rs:1060-1077 omits termination saves/mutations."
 [[internal_writes]]
 site_id = "run_star_support:save_pulse_data_for_model_number:l793"
 namelist = "star_job"
@@ -1155,9 +1127,8 @@ rust_target = "crates/spyres-star/src/inlist/runner/stage_stepper.rs::StageStepp
 status = "partial"
 trigger = "In terminate_normal_evolve_loop: when (s% job% save_pulse_data_when_terminate), sets s% job% save_pulse_data_for_model_number = s% model_number"
 evidence = "StageStepper::termination_saves checks save_photo_when_terminate, save_model_when_terminate, and save_pulse_data_when_terminate directly without mutating model.job.save_*_number."
-issues = ["#1815"]
-notes = "Avoids mutating star_job fields at termination while preserving save output."
-
+issues = ["#1815", "#1915", "#1920"]
+notes = "Departure (#1920): neither MESA nor SPYRES photos store save_*_number, but StageStepper::termination_saves leaves model.job.save_*_number stale in extras_after_evolve/star_job I/O and spyres-binary e2e.rs:1060-1077 omits termination saves/mutations."
 [[internal_writes]]
 site_id = "run_star_support:new_omega:l969"
 namelist = "star_job"
@@ -1527,12 +1498,11 @@ namelist = "controls"
 mesa_name = "initial_mass"
 mesa_source = "star/private/init_model.f90:59"
 rust_target = "crates/spyres-star/src/init/init_extra.rs::get_revised_mass"
-status = "partial"
+status = "ported"
 trigger = "In get_revised_mass: executes s% initial_mass = init_mass"
-evidence = "get_revised_mass assigns model.controls.initial_mass = init_mass after mass relax in an unwired init helper module."
+evidence = "crates/spyres-star/src/init/init_extra.rs:93 sets model.controls.initial_mass = init_mass matching init_model.f90:59 (uncalled private routine in MESA 26.4.1), while wired zams.rs:776 and relax_mass_comp.rs:193 mutate initial_mass identically."
 issues = ["#1815"]
-notes = "init_extra.rs module docstring marks get_revised_mass unwired."
-
+notes = "Equivalent: get_revised_mass is dead unexported private code with zero callers in MESA star/private/init_model.f90:27-62, and all live MESA mass-revision paths (get_zams_model, do_relax_mass) mutate model.controls.initial_mass identically (#1915)."
 [[internal_writes]]
 site_id = "phase_separation:skye_use_ion_offsets:l111"
 namelist = "eos"
@@ -4922,3 +4892,4 @@ status = "ported"
 trigger = "In set_dir_for_logs_and_profiles: executes s% log_directory = dir_name"
 evidence = "set_dir_for_logs_and_profiles updates model.controls.output.log_directory."
 issues = ["#1815"]
+
