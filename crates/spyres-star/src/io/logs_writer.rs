@@ -518,7 +518,7 @@ impl StarLogsWriter {
                 }
             }
         }
-        let extra_cols = extras.extra_history_columns(model);
+        let extra_cols = extras.extra_history_columns(model)?;
         if self.hist_specs.is_empty() && extra_cols.is_empty() {
             return Ok(());
         }

@@ -83,7 +83,7 @@ use spyres_astero::search::best_report::{
 };
 use spyres_astero::search::driver::zero_best_info;
 use spyres_astero::search::extras_support_unwired::{
-    astero_data_for_extra_profile_columns, astero_extras_startup,
+    astero_data_for_extra_profile_columns,
     astero_how_many_extra_profile_columns, set_current_from_best,
 };
 use spyres_astero::search::powell_grid::map_bobyqa_param;
@@ -3179,7 +3179,7 @@ fn check_search_def_inlist_and_extras(
         StarJobControls::default(),
         StarControls::default(),
     );
-    astero_extras_startup(&mut extras, &mut min_model, false)
+    spyres_star::StarExtras::extras_startup(&mut extras, &mut min_model, false)
         .expect("astero_extras_startup");
     let np_prof = astero_how_many_extra_profile_columns(&extras, &min_model)
         .expect("np_prof");

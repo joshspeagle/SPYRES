@@ -23,9 +23,9 @@ use spyres_eos::{
     eos_dt_get_from_weights_with_tables, eos_dt_get_zones_with_logs,
     CmsTableSet, EosConfig, EosDtTableSet, EosEvalOutput, HelmTable, I_CHI_RHO,
     I_CHI_T, I_CP, I_CV, I_DE_DRHO, I_ETA, I_FRAC_CMS, I_FRAC_FREE_EOS,
-    I_FRAC_HELM, I_FRAC_IDEAL, I_FRAC_OPAL_SCVH, I_FRAC_PC, I_FRAC_SKYE, I_GAMMA1,
-    I_GAMMA3, I_GRAD_AD, I_LATENT_DDLNRHO, I_LATENT_DDLNT, I_LN_E, I_LN_FREE_E,
-    I_LN_PGAS, I_LN_S, I_MU, NUM_EOS_BASIC_RESULTS,
+    I_FRAC_HELM, I_FRAC_IDEAL, I_FRAC_OPAL_SCVH, I_FRAC_PC, I_FRAC_SKYE,
+    I_GAMMA1, I_GAMMA3, I_GRAD_AD, I_LATENT_DDLNRHO, I_LATENT_DDLNT, I_LN_E,
+    I_LN_FREE_E, I_LN_PGAS, I_LN_S, I_MU, NUM_EOS_BASIC_RESULTS,
 };
 use spyres_kap::get_kap_results;
 use spyres_net::NetGeneralInfo;
@@ -938,6 +938,12 @@ pub fn set_net_with_extras(
             }
             println!(" set_net failed in net_tables");
         })?;
+    // `s% set_rate_factors` inside `net_tables` (`star/private/net.f90:729`),
+    // before `species`/`chem_id`/`iso_names`/`layout` updates (`:638-668`) and
+    // before the `h1`/`he4` check (`:658-663`).
+    crate::micro::net::call_set_rate_factors_in_net_tables(
+        model, &net_info, extras,
+    )?;
     let new_chem_id = net_info.chem_id.clone();
     let new_species = new_chem_id.len();
     let nz = model.nz;
@@ -991,9 +997,8 @@ pub fn set_net_with_extras(
     model.iso_names = new_iso_names;
     model.net_iso = new_net_iso;
     model.layout = VarLayout::from_controls(new_species, &model.controls);
-    // `s% set_rate_factors` inside `net_tables` (`star/private/net.f90:729`)
-    // and again after `set_chem_names` (`:670`).
-    crate::micro::net::apply_set_rate_factors_for_set_net(
+    // `s% set_rate_factors` after `set_chem_names` (`star/private/net.f90:670`).
+    crate::micro::net::call_set_rate_factors_after_chem_names(
         model, &net_info, extras,
     )?;
     // `s% need_to_setvars = .true.` (`star/private/net.f90:687`); the
@@ -1764,7 +1769,8 @@ pub fn do_eos_for_cell(
             return Err(err);
         }
     };
-    let test_cell = crate::solver::test_partials::is_test_partials_cell(model, k);
+    let test_cell =
+        crate::solver::test_partials::is_test_partials_cell(model, k);
     copy_eos_test_partials(model, k, comp.abar);
     store_d_eos_dxa(model, k, &out);
     model.ln_pgas[k] = out.res[I_LN_PGAS];

@@ -869,19 +869,22 @@ impl StarExtras for AsteroTrackExtras<'_, '_> {
         dir
     }
 
-    fn extra_history_columns(&self, model: &StarModel) -> Vec<(String, f64)> {
+    fn extra_history_columns(
+        &self,
+        model: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
         // `astero_how_many_extra_history_columns` and
         // `astero_data_for_extra_history_columns`
         // (`astero/private/extras_support.f90:964-965, 1012-1077`): user
         // columns come first (even when `astero_just_call_my_extras_check_model`
         // is true), followed by the five standard astero columns in exact
         // upstream order when `!astero_just_call_my_extras_check_model`.
-        let mut cols = self
-            .hooks
-            .as_deref()
-            .map_or_default(|h| h.extra_history_columns(model));
+        let mut cols = match self.hooks.as_deref() {
+            Some(h) => h.extra_history_columns(model)?,
+            None => Vec::new(),
+        };
         if self.just_call_my_extras {
-            return cols;
+            return Ok(cols);
         }
         cols.extend([
             (String::from("chi2"), self.current_chi2),
@@ -896,7 +899,7 @@ impl StarExtras for AsteroTrackExtras<'_, '_> {
                 self.current_surf_coef2,
             ),
         ]);
-        cols
+        Ok(cols)
     }
 
     fn extra_profile_columns(

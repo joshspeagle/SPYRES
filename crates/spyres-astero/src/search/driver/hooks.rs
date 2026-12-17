@@ -187,8 +187,14 @@ pub trait AsteroCaseHooks {
     /// `astero_how_many_extra_history_columns` and
     /// `astero_data_for_extra_history_columns`
     /// (`astero/private/extras_support.f90:964-965, 1012-1077`).
-    fn extra_history_columns(&self, _model: &StarModel) -> Vec<(String, f64)> {
-        Vec::new()
+    ///
+    /// # Errors
+    /// Returns [`StarError`] when column generation fails.
+    fn extra_history_columns(
+        &self,
+        _model: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
+        Ok(Vec::new())
     }
 
     /// Optional extra profile columns forwarded via

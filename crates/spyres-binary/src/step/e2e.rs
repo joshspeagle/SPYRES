@@ -922,6 +922,7 @@ fn run_binary_evolve_session(
     if let Some(ref startup_reason) = bin.last_termination_reason {
         term_code.clone_from(startup_reason);
     }
+    let mut start_step_exited = false;
     while bin.last_termination_reason.is_none() && bin.model_number < step_limit
     {
         let step_num = bin.model_number + 1;
@@ -939,10 +940,32 @@ fn run_binary_evolve_session(
             bin.star_ref(1).is_some_and(|s| s.doing_first_model_of_run),
             bin.star_ref(2).is_some_and(|s| s.doing_first_model_of_run),
         ];
-        let (suggested_dt, _) =
-            bin.try_step_with_extras(dt_next, extras).map_err(|e| {
-                contextualize_binary_step_error(case_name, step_num, e)
-            })?;
+        let suggested_dt =
+            match bin.try_step_with_extras_outcome(dt_next, extras).map_err(
+                |e| contextualize_binary_step_error(case_name, step_num, e),
+            )? {
+                crate::step::driver::BinaryStepOutcome::Completed {
+                    next_dt,
+                    ..
+                } => next_dt,
+                crate::step::driver::BinaryStepOutcome::StartStepExit {
+                    ..
+                } => {
+                    // `run_binary_support.f90:401`: `if (result /= keep_going) exit evolve_loop`
+                    // jumps straight to end-of-run `do_saves_for_binary`,
+                    // `binary_after_evolve`, `extras_binary_after_evolve`, and
+                    // `after_evolve_loop` (:785-819), skipping finish_step,
+                    // history/terminal writes, `after_step_loop`, and per-star
+                    // `terminate_normal_evolve_loop` saves.
+                    start_step_exited = true;
+                    if let Some(ref reason) = bin.last_termination_reason {
+                        term_code.clone_from(reason);
+                    } else {
+                        term_code.clear();
+                    }
+                    break;
+                }
+            };
         dt_next = suggested_dt;
         after_step_loop_for_stars(bin);
         let has_term = bin.last_termination_reason.is_some();
@@ -1049,7 +1072,7 @@ fn run_binary_evolve_session(
     // `termination_code_string_okay` hold (`:828-843`). Stars are visited in
     // order, skipping star 1 when it is the point mass (`:754-759`).
     let mut star1_saved_path: Option<PathBuf> = None;
-    if bin.last_termination_reason.is_some() {
+    if bin.last_termination_reason.is_some() && !start_step_exited {
         if let Some(out_root) = logs_opts.output_root {
             fs::create_dir_all(out_root).map_err(|e| {
                 StarError::IoError(format!(

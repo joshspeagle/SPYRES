@@ -646,7 +646,9 @@ fn apply_x_ctrl_array<T>(
             )));
         }
         dst[idx - 1] = extract(val).ok_or_else(|| {
-            StarError::InvalidInput(format!("wrong value type {val:?} for {ctx}"))
+            StarError::InvalidInput(format!(
+                "wrong value type {val:?} for {ctx}"
+            ))
         })?;
     }
     Ok(())

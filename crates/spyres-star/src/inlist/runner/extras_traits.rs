@@ -301,8 +301,14 @@ pub trait StarExtras {
     }
     /// Extra per-step history columns appended to `history.data` rows
     /// (`data_for_extra_history_columns`).
-    fn extra_history_columns(&self, _m: &StarModel) -> Vec<(String, f64)> {
-        Vec::new()
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if extra history column generation fails.
+    fn extra_history_columns(
+        &self,
+        _m: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
+        Ok(Vec::new())
     }
     /// Extra per-zone profile columns appended to `profileN.data` rows
     /// (`how_many_extra_profile_columns` + `data_for_extra_profile_columns`).
@@ -346,7 +352,10 @@ pub trait StarExtras {
     ///
     /// # Errors
     /// Returns [`StarError`] if the hook fails.
-    fn other_photo_write(&self, _m: &StarModel) -> Result<Vec<Vec<u8>>, StarError> {
+    fn other_photo_write(
+        &self,
+        _m: &StarModel,
+    ) -> Result<Vec<Vec<u8>>, StarError> {
         Ok(Vec::new())
     }
     /// `other_photo_read` (`star/private/photo_in.f90:284-288`): consumes the
@@ -386,7 +395,10 @@ pub trait StarExtras {
     ///
     /// # Errors
     /// Returns [`StarError`] if the hook fails.
-    fn extra_info(&self, _m: &StarModel) -> Result<(Vec<i32>, Vec<f64>), StarError> {
+    fn extra_info(
+        &self,
+        _m: &StarModel,
+    ) -> Result<(Vec<i32>, Vec<f64>), StarError> {
         Ok((Vec::new(), Vec::new()))
     }
     /// Receives the staged temporary case directory path before stage execution

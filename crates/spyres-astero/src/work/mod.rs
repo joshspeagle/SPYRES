@@ -54,9 +54,12 @@ impl StarExtras for WorkRunStarExtras {
         extras_after_evolve(model)
     }
 
-    fn extra_history_columns(&self, model: &StarModel) -> Vec<(String, f64)> {
+    fn extra_history_columns(
+        &self,
+        model: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
         let _ = how_many_extra_history_columns(model);
-        data_for_extra_history_columns(model).unwrap_or_default()
+        data_for_extra_history_columns(model)
     }
 
     fn extra_profile_columns(
@@ -133,7 +136,10 @@ impl AsteroCaseHooks for WorkRunStarExtras {
         <Self as StarExtras>::set_rate_factors(self, model, net_info)
     }
 
-    fn extra_history_columns(&self, model: &StarModel) -> Vec<(String, f64)> {
+    fn extra_history_columns(
+        &self,
+        model: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
         <Self as StarExtras>::extra_history_columns(self, model)
     }
 

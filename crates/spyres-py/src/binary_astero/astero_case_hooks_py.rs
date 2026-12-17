@@ -34,7 +34,7 @@ use spyres_star::io::report::{surface_avg_x_by_name, surface_avg_x_slot};
 use spyres_star::state::model::StarModel;
 use spyres_star::NetGeneralInfo;
 
-use crate::star::extras_adapter_setup_py::{format_py_err, PyAdapterState};
+use crate::star::extras_adapter_setup_py::format_py_err;
 use crate::star::extras_snapshot_arrays_py::build_star_snapshot;
 use crate::star::extras_snapshot_scalars_py::set_user_controls;
 use crate::star::extras_updates_py::apply_star_updates;
@@ -51,7 +51,6 @@ pub struct PyAsteroCaseHooksAdapter {
     has_set_rate_factors: bool,
     has_extra_history_columns: bool,
     has_after_evolve: bool,
-    state: PyAdapterState,
 }
 
 impl PyAsteroCaseHooksAdapter {
@@ -75,17 +74,7 @@ impl PyAsteroCaseHooksAdapter {
             has_extra_history_columns: o.hasattr("extra_history_columns")?,
             has_after_evolve: o.hasattr("extras_after_evolve")?,
             py_obj: obj,
-            state: PyAdapterState::default(),
         })
-    }
-
-    /// Consumes any deferred error raised in non-`Result` [`AsteroCaseHooks`]
-    /// callbacks such as `extra_history_columns`.
-    ///
-    /// # Errors
-    /// Returns [`PyErr`] (`PyRuntimeError`) if a callback previously failed.
-    pub fn take_pending_py_err(&self) -> PyResult<()> {
-        self.state.take_pending_py_err()
     }
 }
 
@@ -138,24 +127,48 @@ fn apply_controls_updates(
             }
             "x_ctrl" => {
                 let xs: Vec<f64> = val.extract()?;
-                let n = xs.len().min(bundle.controls.x_ctrl.len());
-                bundle.controls.x_ctrl[..n].copy_from_slice(&xs[..n]);
+                let cap = bundle.controls.x_ctrl.len();
+                if xs.len() > cap {
+                    return Err(PyValueError::new_err(format!(
+                        "x_ctrl has {} entries, exceeding slot capacity {cap}",
+                        xs.len()
+                    )));
+                }
+                bundle.controls.x_ctrl[..xs.len()].copy_from_slice(&xs);
             }
             "x_integer_ctrl" => {
                 let xs: Vec<i64> = val.extract()?;
-                let n = xs.len().min(bundle.controls.x_integer_ctrl.len());
-                bundle.controls.x_integer_ctrl[..n].copy_from_slice(&xs[..n]);
+                let cap = bundle.controls.x_integer_ctrl.len();
+                if xs.len() > cap {
+                    return Err(PyValueError::new_err(format!(
+                        "x_integer_ctrl has {} entries, exceeding slot capacity {cap}",
+                        xs.len()
+                    )));
+                }
+                bundle.controls.x_integer_ctrl[..xs.len()].copy_from_slice(&xs);
             }
             "x_logical_ctrl" => {
                 let xs: Vec<bool> = val.extract()?;
-                let n = xs.len().min(bundle.controls.x_logical_ctrl.len());
-                bundle.controls.x_logical_ctrl[..n].copy_from_slice(&xs[..n]);
+                let cap = bundle.controls.x_logical_ctrl.len();
+                if xs.len() > cap {
+                    return Err(PyValueError::new_err(format!(
+                        "x_logical_ctrl has {} entries, exceeding slot capacity {cap}",
+                        xs.len()
+                    )));
+                }
+                bundle.controls.x_logical_ctrl[..xs.len()].copy_from_slice(&xs);
             }
             "x_character_ctrl" => {
                 let xs: Vec<String> = val.extract()?;
-                let n = xs.len().min(bundle.controls.x_character_ctrl.len());
-                bundle.controls.x_character_ctrl[..n]
-                    .clone_from_slice(&xs[..n]);
+                let cap = bundle.controls.x_character_ctrl.len();
+                if xs.len() > cap {
+                    return Err(PyValueError::new_err(format!(
+                        "x_character_ctrl has {} entries, exceeding slot capacity {cap}",
+                        xs.len()
+                    )));
+                }
+                bundle.controls.x_character_ctrl[..xs.len()]
+                    .clone_from_slice(&xs);
             }
             _ => rest.set_item(key_obj, val)?,
         }
@@ -444,7 +457,6 @@ impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {
         bundle: &mut InlistBundle,
         ctrl: &AsteroSearchControls,
     ) -> Result<(), StarError> {
-        self.state.take_pending_star_err()?;
         if !self.has_extras_controls {
             return Ok(());
         }
@@ -478,7 +490,6 @@ impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {
         model: &mut StarModel,
         restart: bool,
     ) -> Result<(), StarError> {
-        self.state.take_pending_star_err()?;
         if !self.has_extras_startup {
             return Ok(());
         }
@@ -512,7 +523,6 @@ impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {
         model: &mut StarModel,
         net_info: &NetGeneralInfo,
     ) -> Result<(), StarError> {
-        self.state.take_pending_star_err()?;
         if !self.has_set_rate_factors {
             return spyres_star::micro::net::set_rate_factors(model, net_info);
         }
@@ -526,43 +536,28 @@ impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {
         })
     }
 
-    fn extra_history_columns(&self, model: &StarModel) -> Vec<(String, f64)> {
+    fn extra_history_columns(
+        &self,
+        model: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
         if !self.has_extra_history_columns {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         Python::attach(|py| {
-            let snap = match build_star_snapshot(py, model, "", false) {
-                Ok(s) => s,
-                Err(e) => {
-                    self.state.record_py_err(
-                        "extra_history_columns",
-                        format_py_err(py, &e),
-                    );
-                    return Vec::new();
-                }
+            let to_err = |e: &PyErr| {
+                StarError::InvalidInput(format!(
+                    "extra_history_columns: {}",
+                    format_py_err(py, e)
+                ))
             };
-            match self
+            let snap = build_star_snapshot(py, model, "", false)
+                .map_err(|e| to_err(&e))?;
+            let res = self
                 .py_obj
                 .bind(py)
                 .call_method1("extra_history_columns", (snap,))
-            {
-                Ok(res) => {
-                    res.extract::<Vec<(String, f64)>>().unwrap_or_else(|e| {
-                        self.state.record_py_err(
-                            "extra_history_columns",
-                            format_py_err(py, &e),
-                        );
-                        Vec::new()
-                    })
-                }
-                Err(e) => {
-                    self.state.record_py_err(
-                        "extra_history_columns",
-                        format_py_err(py, &e),
-                    );
-                    Vec::new()
-                }
-            }
+                .map_err(|e| to_err(&e))?;
+            res.extract::<Vec<(String, f64)>>().map_err(|e| to_err(&e))
         })
     }
 
@@ -572,7 +567,6 @@ impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {
         ctrl: &AsteroSearchControls,
         name: &str,
     ) -> Result<f64, StarError> {
-        self.state.take_pending_star_err()?;
         let history = Python::attach(|py| -> Result<Option<f64>, StarError> {
             let to_err = |e: &PyErr| {
                 StarError::InvalidInput(format!(
@@ -612,7 +606,6 @@ impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {
         name: &str,
         val: f64,
     ) -> Result<(), StarError> {
-        self.state.take_pending_star_err()?;
         Python::attach(|py| {
             let to_err = |e: &PyErr| {
                 StarError::InvalidInput(format!(
@@ -643,7 +636,6 @@ impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {
         model: &StarModel,
         best_chi2: f64,
     ) -> Result<Option<String>, StarError> {
-        self.state.take_pending_star_err()?;
         if !self.has_after_evolve {
             return Ok(None);
         }
@@ -673,7 +665,6 @@ impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {
         results_dir: &Path,
         next_sample_number: usize,
     ) -> Result<Option<String>, StarError> {
-        self.state.take_pending_star_err()?;
         if !self.has_after_evolve {
             return Ok(None);
         }

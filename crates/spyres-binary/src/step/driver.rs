@@ -109,6 +109,43 @@ fn emit_hard_limit_retry_trace(
     jl.emit();
 }
 
+/// Outcome of one [`BinarySystem::try_step_with_extras_outcome`] call.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BinaryStepOutcome {
+    /// Step completed through the step solver and `finish_accepted_step`.
+    Completed {
+        /// Suggested next timestep (s).
+        next_dt: f64,
+        /// Timestep limit code (`B_TLIM_*`).
+        limit_reason: i32,
+    },
+    /// `extras_binary_start_step` returned a non-`KeepGoing` result, exiting
+    /// `evolve_loop` directly (`binary/private/run_binary_support.f90:401`).
+    StartStepExit {
+        /// Current step trial timestep (s).
+        next_dt: f64,
+        /// Current timestep limit code (`B_TLIM_*`).
+        limit_reason: i32,
+    },
+}
+
+impl BinaryStepOutcome {
+    /// Extracts `(next_dt, limit_reason)`.
+    #[must_use]
+    pub const fn next_dt_and_reason(self) -> (f64, i32) {
+        match self {
+            Self::Completed {
+                next_dt,
+                limit_reason,
+            }
+            | Self::StartStepExit {
+                next_dt,
+                limit_reason,
+            } => (next_dt, limit_reason),
+        }
+    }
+}
+
 impl BinarySystem {
     /// Advances the coupled binary system by one timestep `dt` (s) using [`DefaultBinaryExtras`].
     pub fn step(&mut self, dt: f64) -> (f64, i32) {
@@ -134,31 +171,35 @@ impl BinarySystem {
     fn run_binary_start_step(
         &mut self,
         extras: &mut dyn BinaryExtras,
-        pre_step_snap: &crate::system::snapshot::BinaryStepSnapshot,
         dt_try: f64,
-    ) -> Result<Option<(f64, i32)>, StarError> {
+    ) -> Result<Option<BinaryStepOutcome>, StarError> {
         // `binary/private/run_binary_support.f90:396-401`: run at the top of
         // `step_loop` before `set_donor_star` and `set_star_timesteps`.
         match extras.start_step(self) {
             Ok(BinaryExtrasAction::KeepGoing) => Ok(None),
             Ok(BinaryExtrasAction::Terminate(reason)) => {
                 self.last_termination_reason = Some(reason);
-                Ok(Some((dt_try, self.dt_why_reason)))
+                Ok(Some(BinaryStepOutcome::StartStepExit {
+                    next_dt: dt_try,
+                    limit_reason: self.dt_why_reason,
+                }))
             }
             Ok(BinaryExtrasAction::Redo | BinaryExtrasAction::Retry) => {
-                // `run_binary_support.f90:401`: `if (result /= keep_going) exit evolve_loop`.
-                self.last_termination_reason =
-                    Some(String::from("extras_binary_start_step"));
-                Ok(Some((dt_try, self.dt_why_reason)))
+                // `run_binary_support.f90:401`: `if (result /= keep_going) exit evolve_loop`
+                // exits without setting a termination code.
+                Ok(Some(BinaryStepOutcome::StartStepExit {
+                    next_dt: dt_try,
+                    limit_reason: self.dt_why_reason,
+                }))
             }
             Ok(BinaryExtrasAction::Error(msg)) => {
+                // `run_binary_support.f90:397-400`: prints and returns with
+                // no snapshot restore.
                 println!(" error in extras_binary_start_step");
-                self.restore_snapshot(pre_step_snap)?;
                 Err(StarError::ConvergenceFailure(msg))
             }
             Err(err) => {
                 println!(" error in extras_binary_start_step");
-                self.restore_snapshot(pre_step_snap)?;
                 Err(err)
             }
         }
@@ -171,6 +212,18 @@ impl BinarySystem {
         dt: f64,
         extras: &mut dyn BinaryExtras,
     ) -> Result<(f64, i32), StarError> {
+        self.try_step_with_extras_outcome(dt, extras)
+            .map(BinaryStepOutcome::next_dt_and_reason)
+    }
+
+    /// Advances the coupled binary system by one timestep `dt` (s) with custom
+    /// [`BinaryExtras`], distinguishing normal step completion from an early
+    /// `evolve_loop` exit triggered by `extras_binary_start_step`.
+    pub fn try_step_with_extras_outcome(
+        &mut self,
+        dt: f64,
+        extras: &mut dyn BinaryExtras,
+    ) -> Result<BinaryStepOutcome, StarError> {
         self.controls.mass_transfer_alpha = self.mass_transfer_alpha;
         self.controls.mass_transfer_beta = self.mass_transfer_beta;
         self.controls.mass_transfer_delta = self.mass_transfer_delta;
@@ -353,9 +406,7 @@ impl BinarySystem {
                 if let BinaryCompanion::Star(ref mut s2) = self.companion {
                     s2.dt = dt_try;
                 }
-                if let Some(out) =
-                    self.run_binary_start_step(extras, &pre_step_snap, dt_try)?
-                {
+                if let Some(out) = self.run_binary_start_step(extras, dt_try)? {
                     return Ok(out);
                 }
                 // `run_binary_support.f90:409-410`.
@@ -371,9 +422,7 @@ impl BinarySystem {
                     });
                 }
             } else {
-                if let Some(out) =
-                    self.run_binary_start_step(extras, &pre_step_snap, dt_try)?
-                {
+                if let Some(out) = self.run_binary_start_step(extras, dt_try)? {
                     return Ok(out);
                 }
                 // `run_binary_support.f90:410`: call at top of initial try.
@@ -507,11 +556,9 @@ impl BinarySystem {
                         {
                             s2.dt = dt_try;
                         }
-                        if let Some(out) = self.run_binary_start_step(
-                            extras,
-                            &pre_step_snap,
-                            dt_try,
-                        )? {
+                        if let Some(out) =
+                            self.run_binary_start_step(extras, dt_try)?
+                        {
                             return Ok(out);
                         }
                         let _ = self.set_donor_star(None)?;
@@ -669,7 +716,10 @@ impl BinarySystem {
                                 acc_conv.as_deref(),
                                 outer_retry,
                             );
-                            return Ok(out);
+                            return Ok(BinaryStepOutcome::Completed {
+                                next_dt: out.0,
+                                limit_reason: out.1,
+                            });
                         }
                         Ok(SingleTrialOutcome::CutDt(dt_cut)) => {
                             self.counters.num_dt_cuts += 1;
@@ -840,7 +890,10 @@ impl BinarySystem {
                                     outer_retry,
                                 );
                             }
-                            return Ok(out);
+                            return Ok(BinaryStepOutcome::Completed {
+                                next_dt: out.0,
+                                limit_reason: out.1,
+                            });
                         }
                         TrialDecision::Terminate(reason) => {
                             self.finalize_terminated_star_steps(
@@ -849,10 +902,14 @@ impl BinarySystem {
                                 outer_retry,
                             );
                             self.last_termination_reason = Some(reason);
-                            return self.finish_accepted_step(
+                            let out = self.finish_accepted_step(
                                 pre_step_snap.mtransfer_rate,
                                 extras,
-                            );
+                            )?;
+                            return Ok(BinaryStepOutcome::Completed {
+                                next_dt: out.0,
+                                limit_reason: out.1,
+                            });
                         }
                         TrialDecision::Redo => {
                             if let Err(e) = self
@@ -950,11 +1007,9 @@ impl BinarySystem {
             let mut loop_pass = 0_usize;
             loop {
                 if loop_pass > 0 {
-                    if let Some(out) = self.run_binary_start_step(
-                        extras,
-                        &pre_step_snap,
-                        dt_try,
-                    )? {
+                    if let Some(out) =
+                        self.run_binary_start_step(extras, dt_try)?
+                    {
                         return Ok(out);
                     }
                     // `run_binary_support.f90:409`: `set_donor_star` runs at
@@ -1275,7 +1330,10 @@ impl BinarySystem {
                             acc_conv.as_deref(),
                             outer_retry,
                         );
-                        return Ok(out);
+                        return Ok(BinaryStepOutcome::Completed {
+                            next_dt: out.0,
+                            limit_reason: out.1,
+                        });
                     }
                     Ok(SingleTrialOutcome::StarSolverRetry {
                         dt_used,
@@ -1492,7 +1550,10 @@ impl BinarySystem {
                                 outer_retry,
                             );
                         }
-                        return Ok(out);
+                        return Ok(BinaryStepOutcome::Completed {
+                            next_dt: out.0,
+                            limit_reason: out.1,
+                        });
                     }
                     TrialDecision::Terminate(reason) => {
                         if self.mtransfer_rate > 0.0 {
@@ -1504,10 +1565,14 @@ impl BinarySystem {
                             outer_retry,
                         );
                         self.last_termination_reason = Some(reason);
-                        return self.finish_accepted_step(
+                        let out = self.finish_accepted_step(
                             pre_step_snap.mtransfer_rate,
                             extras,
-                        );
+                        )?;
+                        return Ok(BinaryStepOutcome::Completed {
+                            next_dt: out.0,
+                            limit_reason: out.1,
+                        });
                     }
                     TrialDecision::Redo => {
                         // `run_binary_support.f90:598` reads the flag

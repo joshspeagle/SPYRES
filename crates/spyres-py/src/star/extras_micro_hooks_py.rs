@@ -518,34 +518,19 @@ fn build_set_rate_factors_snapshot<'py>(
 fn accepts_two_positional_args(
     py: Python<'_>,
     meth: &Bound<'_, PyAny>,
-) -> bool {
-    let Ok(inspect) = py.import("inspect") else {
-        return false;
-    };
-    let Ok(sig) = inspect.call_method1("signature", (meth,)) else {
-        return false;
-    };
-    let Ok(params) = sig.getattr("parameters") else {
-        return false;
-    };
-    let Ok(vals) = params.call_method0("values") else {
-        return false;
-    };
-    let Ok(iter) = vals.try_iter() else {
-        return false;
-    };
+) -> PyResult<bool> {
+    let inspect = py.import("inspect")?;
+    let sig = inspect.call_method1("signature", (meth,))?;
+    let params = sig.getattr("parameters")?;
+    let vals = params.call_method0("values")?;
+    let iter = vals.try_iter()?;
     let mut pos_count = 0_usize;
-    for item in iter.flatten() {
-        let Ok(kind_obj) = item.getattr("kind") else {
-            continue;
-        };
-        let Ok(kind_name) =
-            kind_obj.getattr("name").and_then(|n| n.extract::<String>())
-        else {
-            continue;
-        };
+    for item in iter {
+        let item = item?;
+        let kind_name =
+            item.getattr("kind")?.getattr("name")?.extract::<String>()?;
         if kind_name == "VAR_POSITIONAL" {
-            return true;
+            return Ok(true);
         }
         if matches!(
             kind_name.as_str(),
@@ -553,11 +538,11 @@ fn accepts_two_positional_args(
         ) {
             pos_count += 1;
             if pos_count >= 2 {
-                return true;
+                return Ok(true);
             }
         }
     }
-    false
+    Ok(false)
 }
 
 fn parse_py_rate_factors(
@@ -656,7 +641,7 @@ pub(crate) fn call_py_set_rate_factors(
         let snap =
             build_set_rate_factors_snapshot(py, model, net_info, case_dir)?;
         let meth = py_obj.getattr("set_rate_factors")?;
-        let res = if accepts_two_positional_args(py, &meth) {
+        let res = if accepts_two_positional_args(py, &meth)? {
             let reaction_names: Vec<&str> =
                 net_info.reactions.iter().map(|r| r.name.as_str()).collect();
             meth.call1((snap, PyList::new(py, &reaction_names)?))?

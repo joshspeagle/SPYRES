@@ -1442,7 +1442,10 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
         self.inner.other_rsp_linear_analysis(model, chem, log_dir)
     }
 
-    fn extra_history_columns(&self, m: &StarModel) -> Vec<(String, f64)> {
+    fn extra_history_columns(
+        &self,
+        m: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
         self.inner.extra_history_columns(m)
     }
 

@@ -106,7 +106,10 @@ pub fn set_rate_factors(
                 )
             };
             if j == 0 {
-                println!("{}", line("Failed to find reaction_for_special_factor "));
+                println!(
+                    "{}",
+                    line("Failed to find reaction_for_special_factor ")
+                );
                 missing.push(name.to_string());
                 continue;
             }
@@ -128,13 +131,13 @@ pub fn set_rate_factors(
     }
 }
 
-/// Invokes `extras.set_rate_factors` at both upstream `set_net` call sites:
-/// first inside `net_tables` (`star/private/net.f90:729-733`) and again after
-/// `set_chem_names` (`star/private/net.f90:670-674`).
+/// Invokes `extras.set_rate_factors` at the first upstream `set_net` call site
+/// inside `net_tables` (`star/private/net.f90:729-733, 619-622`), before
+/// updating `species`/`chem_id`/`iso_names`/`layout` or checking `h1`/`he4`.
 ///
 /// # Errors
-/// Propagates [`StarError`] from either `extras.set_rate_factors` call.
-pub(crate) fn apply_set_rate_factors_for_set_net(
+/// Propagates [`StarError`] from `extras.set_rate_factors`.
+pub(crate) fn call_set_rate_factors_in_net_tables(
     model: &mut StarModel,
     net_info: &NetGeneralInfo,
     extras: &mut dyn crate::inlist::runner::StarExtras,
@@ -146,6 +149,19 @@ pub(crate) fn apply_set_rate_factors_for_set_net(
         println!(" set_net failed in net_tables");
         return Err(e);
     }
+    Ok(())
+}
+
+/// Invokes `extras.set_rate_factors` at the second upstream `set_net` call site
+/// after `set_chem_names` (`star/private/net.f90:670-674`).
+///
+/// # Errors
+/// Propagates [`StarError`] from `extras.set_rate_factors`.
+pub(crate) fn call_set_rate_factors_after_chem_names(
+    model: &mut StarModel,
+    net_info: &NetGeneralInfo,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
+) -> Result<(), StarError> {
     if let Err(e) = extras.set_rate_factors(model, net_info) {
         println!(" set_net failed in s% set_rate_factors");
         return Err(e);
@@ -447,7 +463,8 @@ fn do_net_inner_with_raw(
 ) -> Result<(), StarError> {
     // `start_time` / `update_time(..., s% time_nonburn_net)` (`star/private/net.f90:103, 125`).
     let timing_start = model.aux.timing.start_time();
-    let timed = do_net_inner_with_raw_timed_body(model, net_info, skip_jacobian, raw);
+    let timed =
+        do_net_inner_with_raw_timed_body(model, net_info, skip_jacobian, raw);
     model.aux.timing.update_time(
         timing_start,
         crate::state::timing::TimeBucket::NonburnNet,
@@ -578,7 +595,8 @@ fn do_net_inner_with_raw_timed_body(
         (0, 0, 0)
     };
     let test_k0 = (0..nz).find(|&k| {
-        test_net && crate::solver::test_partials::is_test_partials_cell(model, k)
+        test_net
+            && crate::solver::test_partials::is_test_partials_cell(model, k)
     });
     let test_reached = std::sync::atomic::AtomicBool::new(false);
     let test_value: std::sync::Mutex<Option<Result<(f64, f64), String>>> =
@@ -1089,9 +1107,11 @@ fn do_net_inner_with_raw_timed_body(
     )
         .into_par_iter()
         .enumerate()
-        .try_for_each(|(k, (a, b, c, d, e, f, g, h, i, j, (rd, rt), r))| {
-            cell(k, a, b, c, d, e, f, g, h, i, j, rd, rt, r)
-        })?;
+        .try_for_each(
+            |(k, (a, b, c, d, e, f, g, h, i, j, (rd, rt), r))| {
+                cell(k, a, b, c, d, e, f, g, h, i, j, rd, rt, r)
+            },
+        )?;
     if test_reached.into_inner() {
         model.aux.solver_test_partials_var = test_var;
         model.aux.solver_test_partials_dx_sink = test_dx_sink;
