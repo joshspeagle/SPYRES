@@ -1448,8 +1448,10 @@ mod.osc.cst.int.out
         let dir = test_temp_dir("missing_mode_info");
         std::fs::write(dir.join("adipls.c.pruned.in"), MINIMAL_ADIPLS_PRUNED_IN)
             .expect("write pruned.in");
-        let mut ctrl = AsteroSearchControls::default();
-        ctrl.oscillation_code = String::from("adipls");
+        let ctrl = AsteroSearchControls {
+            oscillation_code: String::from("adipls"),
+            ..AsteroSearchControls::default()
+        };
         let mut adipls = AsteroAdipls::init(&dir, &ctrl).expect("init");
         let model = StarModel::new(
             2,

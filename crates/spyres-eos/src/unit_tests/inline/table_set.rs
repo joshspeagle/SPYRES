@@ -113,8 +113,10 @@ fn table_set_with_controls_rejects_custom_prefix_and_suffix() {
     let tables = EosDtTableSet::builtin();
     let mut state = crate::eos_def_init::eos_def_init();
 
-    let mut bad_prefix = EosControlsState::default();
-    bad_prefix.eosdt_file_prefix = String::from("custom");
+    let bad_prefix = EosControlsState {
+        eosdt_file_prefix: String::from("custom"),
+        ..Default::default()
+    };
     assert!(tables
         .get_table_with_controls(EosDtTableKind::OpalScvh, 1, 1, &bad_prefix)
         .is_err());

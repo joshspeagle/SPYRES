@@ -1380,8 +1380,10 @@ mod tests {
         ];
         let xa = [0.7, 0.3];
 
-        let mut custom_prefix = crate::eos_ctrls_io::EosControlsState::default();
-        custom_prefix.eosdt_file_prefix = String::from("custom");
+        let custom_prefix = crate::eos_ctrls_io::EosControlsState {
+            eosdt_file_prefix: String::from("custom"),
+            ..Default::default()
+        };
         let err_p = super::eos_dt_get_from_controls(
             ht,
             1.0e-3,
