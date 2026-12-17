@@ -968,3 +968,80 @@ fn test_1788_two_star_part2_struct_burn_mix_redo_and_worst_result_priority() {
     );
     assert_eq!(sys_term.counters.num_retries, 0);
 }
+
+#[test]
+fn test_solver_type_case_sensitive_unchanged_before_pick_mdot_and_mutated_on_entry(
+) {
+    let mut donor = load_zams_model(
+        StarControls {
+            initial_mass: 2.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("2.0 Msun ZAMS");
+    spyres_star::io::report::set_phot_info(&mut donor);
+    donor.dt = 1.0e3 * SECYER;
+    donor.dt_next = 1.0e3 * SECYER;
+
+    // 1. `use_other_check_implicit_rlo = true` skips `check_implicit_rlo`
+    //    altogether -> `"BOTH"` (case-sensitive unrecognized) stays unchanged.
+    let mut hook_sys = BinarySystem::from_controls_point_mass(
+        donor.clone(),
+        BinaryInlistControls {
+            m1_msun: 2.0,
+            m2_msun: 1.5,
+            initial_period_in_days: 0.5045,
+            mdot_scheme: String::from("roche_lobe"),
+            solver_type: String::from("BOTH"),
+            max_tries_to_achieve: 20,
+            use_other_check_implicit_rlo: true,
+            terminate_if_initial_overflow: false,
+            ..BinaryInlistControls::default()
+        },
+    )
+    .expect("hook_sys");
+    let _ = hook_sys.try_step(SECYER).expect("hook step");
+    assert_eq!(hook_sys.controls.solver_type, "BOTH");
+
+    // 2. Try-1 convergence before `pick_mdot_for_implicit_rlo` (`|f| <= tol`
+    //    via wide `implicit_scheme_tolerance`) leaves `"BOTH"` unchanged.
+    let mut tol_sys = BinarySystem::from_controls_point_mass(
+        donor.clone(),
+        BinaryInlistControls {
+            m1_msun: 2.0,
+            m2_msun: 1.5,
+            initial_period_in_days: 0.5045,
+            mdot_scheme: String::from("roche_lobe"),
+            solver_type: String::from("BOTH"),
+            implicit_scheme_tolerance: 1.0,
+            max_tries_to_achieve: 20,
+            terminate_if_initial_overflow: false,
+            ..BinaryInlistControls::default()
+        },
+    )
+    .expect("tol_sys");
+    let _ = tol_sys.try_step(SECYER).expect("try-1 converged step");
+    assert_eq!(tol_sys.controls.solver_type, "BOTH");
+
+    // 3. Tight tolerance enters `pick_mdot_for_implicit_rlo` and mutates
+    //    `"BOTH"` -> `"both"`.
+    let mut imp_sys = BinarySystem::from_controls_point_mass(
+        donor,
+        BinaryInlistControls {
+            m1_msun: 2.0,
+            m2_msun: 1.5,
+            initial_period_in_days: 0.5045,
+            mdot_scheme: String::from("Ritter"),
+            solver_type: String::from("BOTH"),
+            max_tries_to_achieve: 20,
+            terminate_if_initial_overflow: false,
+            use_radiation_corrected_transfer_rate: false,
+            ..BinaryInlistControls::default()
+        },
+    )
+    .expect("imp_sys");
+    let _ = imp_sys.try_step(1.0e3 * SECYER).expect("implicit step");
+    assert_eq!(imp_sys.controls.solver_type, "both");
+}

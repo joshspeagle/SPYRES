@@ -430,10 +430,11 @@ pub fn run_binary_test_suite_case_with_extras(
     // the initial orbit synchronisation on (`binary/private/
     // run_binary_support.f90:319-340`); with both stars allocated the
     // summary starts with the star id (`:300-304`).
+    let have_star_2 = bctrl.evolve_both_stars && !bctrl.model_twins_requested();
     let terminal_target = |idx: usize| {
         logs_opts.output_root.map(|root| TerminalOutputTarget {
             root: root.to_path_buf(),
-            star_id: bctrl.evolve_both_stars.then_some(idx),
+            star_id: have_star_2.then_some(idx),
         })
     };
     let mut donor = init_binary_star_component(
@@ -443,7 +444,7 @@ pub fn run_binary_test_suite_case_with_extras(
         inlist_opts,
     )?;
     donor.aux.step_hist.terminal_output = terminal_target(1);
-    let mut bin = if bctrl.evolve_both_stars {
+    let mut bin = if have_star_2 {
         rates_run.begin_star();
         let mut accretor = spyres_star::io::stepdump::with_star_id(2, || {
             init_binary_star_component(
