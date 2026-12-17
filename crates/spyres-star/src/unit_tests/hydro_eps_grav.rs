@@ -139,13 +139,15 @@ fn test_eps_grav_nonpositive_dt_errors_and_use_other_eps_grav_runs_null_default(
     ));
 
     // `use_other_eps_grav` calls upstream's `null_other_eps_grav`, which
-    // leaves eps_grav as the standard evaluation set it
-    // (`star/private/eps_grav.f90:59-66`).
+    // leaves `eps_grav_ad` as the standard evaluation set it before scaling by
+    // `eps_grav_factor` (`star/private/eps_grav.f90:60-64, 67`).
     let mut base = test_solar_model();
+    base.controls.eps_grav_factor = 0.5;
     eval_eps_grav(&mut base).expect("standard eps_grav");
     let mut model = test_solar_model();
+    model.controls.eps_grav_factor = 0.5;
     model.controls.use_other_eps_grav = true;
-    eval_eps_grav(&mut model).expect("eps_grav with the null other_eps_grav");
+    eval_eps_grav(&mut model).expect("eps_grav with null_other_eps_grav");
     for k in 0..model.nz {
         assert_eq!(
             model.eps_grav_ad[k].val.to_bits(),

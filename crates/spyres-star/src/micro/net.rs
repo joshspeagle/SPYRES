@@ -492,8 +492,8 @@ fn do_net_inner_with_raw_timed_body(
 
     // `star/private/net.f90:84-91`: `use_other_net_derivs` fails with an
     // `approx` net. Otherwise `net_other_net_derivs => s% other_net_derivs`,
-    // which `init.f90` leaves unassociated, so `net_derivs.f90:204` calls
-    // nothing.
+    // which `init.f90` leaves unassociated, so `net/private/net_derivs.f90:204`
+    // calls nothing.
     if model.controls.misc.use_other_net_derivs
         && model.job.net_name.contains("approx")
     {
@@ -504,8 +504,8 @@ fn do_net_inner_with_raw_timed_body(
     }
     // `use_other_net_get` calls `s% other_net_get` (`net.f90:231-244`), whose
     // default `null_other_net_get` calls `net_get` with the same arguments
-    // (`star/other/other_net_get.f90:30-86`, `init.f90:628`); no other
-    // `other_net_get` can be installed here, so the evaluation below is it.
+    // (`star/other/other_net_get.f90:30-86`, `star/private/init.f90:628`), so
+    // the standard `net_get` evaluation below matches it.
 
     let rate_factors = current_rate_factors(model, net_info)?;
     let use_3a_fl87 = model.job.use_3a_fl87;

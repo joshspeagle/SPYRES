@@ -700,3 +700,324 @@ fn test_942_remesh_runs_when_okay_to_remesh_even_if_mesh_delta_coeff_is_zero()
         crate::state::aux_hooks::ResultReason::AdjustMeshFailed
     );
 }
+
+fn write_alt8_net(dir: &std::path::Path) {
+    // 8 isotopes (`species == 8`, equal to `basic.net`, swapping `mg24` -> `ne22`).
+    let body = "\
+add_isos(
+    h1
+    he3
+    he4
+    c12
+    n14
+    o16
+    ne20
+    ne22
+)
+add_reactions(
+    rpp_to_he3
+    r_he3_he3_to_h1_h1_he4
+)
+";
+    std::fs::write(dir.join("alt8.net"), body).expect("write alt8.net");
+}
+
+struct RetryMutateBeforeHook {
+    calls: AtomicUsize,
+    action: Box<
+        dyn Fn(&mut StarModel, usize) -> Result<ExtrasDirective, StarError>
+            + Send
+            + Sync,
+    >,
+}
+
+impl crate::state::aux_hooks::OtherBeforeStructBurnMix
+    for RetryMutateBeforeHook
+{
+    fn call(
+        &self,
+        model: &mut StarModel,
+        _dt: f64,
+    ) -> Result<ExtrasDirective, StarError> {
+        let idx = self.calls.fetch_add(1, Ordering::SeqCst);
+        (self.action)(model, idx)
+    }
+}
+
+#[test]
+fn test_1923_equal_species_change_net_sets_flag_and_blocks_retry_mesh_restore()
+{
+    let dir = TempDirGuard(
+        std::env::temp_dir()
+            .join(format!("spyres_1923_eq_net_{}", std::process::id())),
+    );
+    let _ = std::fs::remove_dir_all(&dir.0);
+    std::fs::create_dir_all(&dir.0).expect("create temp dir");
+    write_alt8_net(&dir.0);
+
+    // 1. `star_evolve_step_part1` clears `prev_mesh_species_or_nvar_hydro_changed`
+    //    when capturing `prev_mesh_*` on a first try (`prepare_new_step = true`),
+    //    and leaves it untouched on `!first_try`.
+    let mut m_p1 = zams_1m();
+    m_p1.dt_next = 1.0e2 * spyres_const::SECYER;
+    m_p1.set_prev_mesh_species_or_nvar_hydro_changed(true);
+    let mut ex_p1 = DefaultStarExtras;
+    let _ = star_evolve_step_part1(&mut m_p1, true, true, false, &mut ex_p1)
+        .expect("part1 first try");
+    assert!(!m_p1.prev_mesh_species_or_nvar_hydro_changed());
+
+    m_p1.set_prev_mesh_species_or_nvar_hydro_changed(true);
+    let _ = star_evolve_step_part1(&mut m_p1, false, true, false, &mut ex_p1)
+        .expect("part1 retry try");
+    assert!(
+        m_p1.prev_mesh_species_or_nvar_hydro_changed(),
+        "retry attempt in part1 must preserve prev_mesh_species_or_nvar_hydro_changed"
+    );
+
+    // 2. Full-step retry after an equal-species `change_net` must block
+    //    `restore_mesh_on_retry` from restoring `pre_remesh_model` / `prev_mesh_dq`.
+    let mut m = zams_1m();
+    m.doing_first_model_of_run = false;
+    m.dt_next = 1.0e2 * spyres_const::SECYER;
+    m.controls.mix_wind.restore_mesh_on_retry = true;
+    m.controls.okay_to_remesh = true;
+    m.controls.mesh_delta_coeff = 0.2;
+    m.controls.max_number_retries = 3;
+    m.controls.use_other_before_struct_burn_mix = true;
+
+    let pre_remesh_nz = m.nz;
+    let pre_species = m.species;
+    let post_remesh_nz_seen = std::sync::Arc::new(AtomicUsize::new(0));
+    let retry_nz_seen = std::sync::Arc::new(AtomicUsize::new(0));
+    let net_dir = dir.0.clone();
+    let post_seen_c = std::sync::Arc::clone(&post_remesh_nz_seen);
+    let retry_seen_c = std::sync::Arc::clone(&retry_nz_seen);
+
+    m.aux.other_before_struct_burn_mix = Some(
+        crate::state::aux_hooks::OtherBeforeStructBurnMixHandle::new(
+            RetryMutateBeforeHook {
+                calls: AtomicUsize::new(0),
+                action: Box::new(move |model, idx| {
+                    if idx == 0 {
+                        assert!(
+                            !model.prev_mesh_species_or_nvar_hydro_changed()
+                        );
+                        assert_ne!(
+                            model.nz, pre_remesh_nz,
+                            "mesh_delta_coeff=0.2 must remesh ZAMS"
+                        );
+                        post_seen_c.store(model.nz, Ordering::SeqCst);
+                        crate::micro::micro::change_model_network_with_adjust(
+                            model,
+                            "alt8.net",
+                            Some(&net_dir),
+                            false,
+                        )?;
+                        assert_eq!(model.species, pre_species);
+                        assert_eq!(model.iso_names[7], "ne22");
+                        assert!(model.prev_mesh_species_or_nvar_hydro_changed());
+                        Ok(ExtrasDirective::Retry)
+                    } else {
+                        assert!(
+                            model.prev_mesh_species_or_nvar_hydro_changed(),
+                            "flag must persist across retry"
+                        );
+                        retry_seen_c.store(model.nz, Ordering::SeqCst);
+                        assert_eq!(model.job.net_name, "alt8.net");
+                        assert_eq!(model.iso_names[7], "ne22");
+                        Ok(ExtrasDirective::KeepGoing)
+                    }
+                }),
+            },
+        ),
+    );
+
+    let op_split = m.controls.op_split_burn;
+    let rep =
+        star_evolve_step(&mut m, true, op_split, true).expect("step recovers");
+    assert_eq!(rep.retries, 1);
+    let post_nz = post_remesh_nz_seen.load(Ordering::SeqCst);
+    let retry_nz = retry_nz_seen.load(Ordering::SeqCst);
+    assert_eq!(
+        retry_nz, post_nz,
+        "equal-species change_net must block pre_remesh_model rollback on retry"
+    );
+    assert!(m.prev_mesh_species_or_nvar_hydro_changed());
+
+    // Starting the next step clears the flag cleanly.
+    let mut extras = DefaultStarExtras;
+    let _ = star_evolve_step_part1(&mut m, true, true, false, &mut extras)
+        .expect("next step start");
+    assert!(!m.prev_mesh_species_or_nvar_hydro_changed());
+}
+
+#[test]
+fn test_1923_non_net_retry_restores_prev_mesh_and_nvar_hydro_change_blocks_it()
+{
+    // A. Non-net retry with remesh restores `pre_remesh_model`.
+    let mut m_ok = zams_1m();
+    m_ok.doing_first_model_of_run = false;
+    m_ok.dt_next = 1.0e2 * spyres_const::SECYER;
+    m_ok.controls.mix_wind.restore_mesh_on_retry = true;
+    m_ok.controls.okay_to_remesh = true;
+    m_ok.controls.mesh_delta_coeff = 0.2;
+    m_ok.controls.max_number_retries = 3;
+    m_ok.controls.use_other_before_struct_burn_mix = true;
+    let pre_remesh_nz = m_ok.nz;
+    let retry_nz_ok = std::sync::Arc::new(AtomicUsize::new(0));
+    let retry_nz_ok_c = std::sync::Arc::clone(&retry_nz_ok);
+    m_ok.aux.other_before_struct_burn_mix = Some(
+        crate::state::aux_hooks::OtherBeforeStructBurnMixHandle::new(
+            RetryMutateBeforeHook {
+                calls: AtomicUsize::new(0),
+                action: Box::new(move |model, idx| {
+                    if idx == 0 {
+                        assert_ne!(model.nz, pre_remesh_nz);
+                        Ok(ExtrasDirective::Retry)
+                    } else {
+                        assert!(
+                            !model.prev_mesh_species_or_nvar_hydro_changed()
+                        );
+                        retry_nz_ok_c.store(model.nz, Ordering::SeqCst);
+                        Ok(ExtrasDirective::KeepGoing)
+                    }
+                }),
+            },
+        ),
+    );
+    let op_split_ok = m_ok.controls.op_split_burn;
+    let rep_ok =
+        star_evolve_step(&mut m_ok, true, op_split_ok, true).expect("retry ok");
+    assert_eq!(rep_ok.retries, 1);
+    assert_eq!(retry_nz_ok.load(Ordering::SeqCst), pre_remesh_nz);
+
+    // B. Un-remeshed non-net retry restores unperturbed `prev_mesh_dq` into `dq_old`.
+    let mut m_dq = zams_1m();
+    m_dq.doing_first_model_of_run = false;
+    m_dq.dt_next = 1.0e2 * spyres_const::SECYER;
+    m_dq.controls.mix_wind.restore_mesh_on_retry = true;
+    m_dq.controls.okay_to_remesh = false;
+    m_dq.controls.max_number_retries = 3;
+    m_dq.controls.use_other_before_struct_burn_mix = true;
+    let expected_dq0 = m_dq.dq[0];
+    let seen_dq0 = std::sync::Arc::new(std::sync::Mutex::new(0.0_f64));
+    let seen_dq0_c = std::sync::Arc::clone(&seen_dq0);
+    m_dq.aux.other_before_struct_burn_mix = Some(
+        crate::state::aux_hooks::OtherBeforeStructBurnMixHandle::new(
+            RetryMutateBeforeHook {
+                calls: AtomicUsize::new(0),
+                action: Box::new(move |model, idx| {
+                    if idx == 0 {
+                        model.dq_old[0] = 0.5;
+                        Ok(ExtrasDirective::Retry)
+                    } else {
+                        *seen_dq0_c.lock().expect("lock") = model.dq_old[0];
+                        Ok(ExtrasDirective::KeepGoing)
+                    }
+                }),
+            },
+        ),
+    );
+    let op_split_dq = m_dq.controls.op_split_burn;
+    let rep_dq = star_evolve_step(&mut m_dq, false, op_split_dq, true)
+        .expect("dq retry ok");
+    assert_eq!(rep_dq.retries, 1);
+    assert!(((*seen_dq0.lock().expect("lock")) - expected_dq0).abs() < 1.0e-12);
+
+    // C. Mid-step `nvar_hydro` change (`set_v_flag(true)`) sets the flag and blocks
+    //    `restore_mesh_on_retry` from rolling back to `pre_remesh_model`.
+    let mut m_nv = zams_1m();
+    m_nv.doing_first_model_of_run = false;
+    m_nv.dt_next = 1.0e2 * spyres_const::SECYER;
+    m_nv.controls.mix_wind.restore_mesh_on_retry = true;
+    m_nv.controls.okay_to_remesh = true;
+    m_nv.controls.mesh_delta_coeff = 0.2;
+    m_nv.controls.max_number_retries = 3;
+    m_nv.controls.use_other_before_struct_burn_mix = true;
+    let pre_nv_nz = m_nv.nz;
+    let post_nv_nz = std::sync::Arc::new(AtomicUsize::new(0));
+    let retry_nv_nz = std::sync::Arc::new(AtomicUsize::new(0));
+    let post_nv_c = std::sync::Arc::clone(&post_nv_nz);
+    let retry_nv_c = std::sync::Arc::clone(&retry_nv_nz);
+    m_nv.aux.other_before_struct_burn_mix = Some(
+        crate::state::aux_hooks::OtherBeforeStructBurnMixHandle::new(
+            RetryMutateBeforeHook {
+                calls: AtomicUsize::new(0),
+                action: Box::new(move |model, idx| {
+                    if idx == 0 {
+                        assert_ne!(model.nz, pre_nv_nz);
+                        post_nv_c.store(model.nz, Ordering::SeqCst);
+                        model.set_v_flag(true)?;
+                        assert!(model.prev_mesh_species_or_nvar_hydro_changed());
+                        Ok(ExtrasDirective::Retry)
+                    } else {
+                        assert!(model.prev_mesh_species_or_nvar_hydro_changed());
+                        assert!(model.controls.v_flag);
+                        retry_nv_c.store(model.nz, Ordering::SeqCst);
+                        Ok(ExtrasDirective::KeepGoing)
+                    }
+                }),
+            },
+        ),
+    );
+    let op_split_nv = m_nv.controls.op_split_burn;
+    let rep_nv = star_evolve_step(&mut m_nv, true, op_split_nv, true)
+        .expect("nv retry ok");
+    assert_eq!(rep_nv.retries, 1);
+    assert_eq!(
+        retry_nv_nz.load(Ordering::SeqCst),
+        post_nv_nz.load(Ordering::SeqCst)
+    );
+}
+
+#[test]
+fn test_1923_nvar_and_species_setters_track_zero_species_transitions() {
+    // 1. `set_net` from `old_species == 0` -> `new_species > 0` sets the flag
+    //    per `alloc.f90:170, 214`, while reloading the same species count does not.
+    let mut m = StarModel::new(
+        0,
+        Vec::new(),
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    assert_eq!(m.species, 0);
+    assert!(!m.prev_mesh_species_or_nvar_hydro_changed());
+    m.job.net_name = String::from("basic.net");
+    crate::micro::micro::set_net(&mut m, "basic.net", None)
+        .expect("set_net from species=0");
+    assert_eq!(m.species, 8);
+    assert!(m.prev_mesh_species_or_nvar_hydro_changed());
+
+    m.set_prev_mesh_species_or_nvar_hydro_changed(false);
+    crate::micro::micro::set_net(&mut m, "basic.net", None)
+        .expect("reload same species count");
+    assert!(!m.prev_mesh_species_or_nvar_hydro_changed());
+
+    // 2. Hydro-var flag setters (`set_v_flag`, `set_u_flag`, `set_var_info`,
+    //    `set_j_rot_flag`) track `nvar_hydro` changes even when `species == 0`.
+    let mut m0 = StarModel::new(
+        0,
+        Vec::new(),
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    m0.layout = crate::controls::VarLayout::from_controls(0, &m0.controls);
+    assert_eq!(m0.species, 0);
+
+    m0.set_v_flag(true).expect("set_v_flag(true) with species=0");
+    assert!(m0.prev_mesh_species_or_nvar_hydro_changed());
+
+    m0.set_prev_mesh_species_or_nvar_hydro_changed(false);
+    m0.set_u_flag(true).expect("set_u_flag(true) with species=0");
+    assert!(m0.prev_mesh_species_or_nvar_hydro_changed());
+
+    m0.set_prev_mesh_species_or_nvar_hydro_changed(false);
+    crate::init::job_flags::set_rti_flag(&mut m0, true);
+    assert!(m0.prev_mesh_species_or_nvar_hydro_changed());
+
+    m0.set_prev_mesh_species_or_nvar_hydro_changed(false);
+    let mut j_state = crate::state::star_lib_tdc::JRotFlagState::default();
+    crate::state::star_lib_tdc::set_j_rot_flag(&mut m0, &mut j_state, true)
+        .expect("set_j_rot_flag(true) with species=0");
+    assert!(m0.prev_mesh_species_or_nvar_hydro_changed());
+}

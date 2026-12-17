@@ -271,6 +271,12 @@ fn test_update_rotation_mixing_info_bad_d_mix_ierr_and_other_am_mixing() {
 
     let calls = Arc::new(AtomicUsize::new(0));
     m.controls.use_other_am_mixing = true;
+    m.aux.other_am_mixing = None;
+    // Upstream `null_other_am_mixing` (`init.f90:604`, `other_am_mixing.f90`)
+    // sets `ierr = 0`, so `None` succeeds as a no-op and clears `ierr_bad`.
+    update_rotation_mixing_info(&mut m)
+        .expect("null_other_am_mixing succeeds and clears ierr_bad");
+
     m.aux.other_am_mixing = Some(
         crate::state::aux_hooks::StarModelHookHandle::new(Count(calls.clone())),
     );

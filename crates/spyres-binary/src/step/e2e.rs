@@ -12,7 +12,7 @@ use spyres_star::inlist::runner::{
     stage_cold_run_nets, termination_code_string_okay_opt, ColdNetsOutputGuard,
 };
 use spyres_star::io::terminal::HistoryValueSources;
-use spyres_star::state::aux_hooks::TerminalOutputTarget;
+use spyres_star::state::aux_hooks::{ResultReason, TerminalOutputTarget};
 use spyres_star::state::case_staging::TempCaseStaging;
 use spyres_star::{
     init_model_from_restart_photo, init_model_from_zams_seed,
@@ -350,6 +350,8 @@ fn before_step_loop_for_stars(
         stars.push(s2);
     }
     for s in stars {
+        // `star/job/run_star_support.f90:525`.
+        s.aux.step_hist.result_reason = ResultReason::Normal;
         // `star/job/run_star_support.f90:545-561`.
         spyres_star::inlist::runner::stage_stepper::before_step_garbage_collection(s)?;
         // `star/job/run_star_support.f90:567-577`.
@@ -430,10 +432,11 @@ pub fn run_binary_test_suite_case_with_extras(
     // the initial orbit synchronisation on (`binary/private/
     // run_binary_support.f90:319-340`); with both stars allocated the
     // summary starts with the star id (`:300-304`).
+    let have_star_2 = bctrl.evolve_both_stars && !bctrl.model_twins_requested();
     let terminal_target = |idx: usize| {
         logs_opts.output_root.map(|root| TerminalOutputTarget {
             root: root.to_path_buf(),
-            star_id: bctrl.evolve_both_stars.then_some(idx),
+            star_id: have_star_2.then_some(idx),
         })
     };
     let mut donor = init_binary_star_component(
@@ -443,7 +446,7 @@ pub fn run_binary_test_suite_case_with_extras(
         inlist_opts,
     )?;
     donor.aux.step_hist.terminal_output = terminal_target(1);
-    let mut bin = if bctrl.evolve_both_stars {
+    let mut bin = if have_star_2 {
         rates_run.begin_star();
         let mut accretor = spyres_star::io::stepdump::with_star_id(2, || {
             init_binary_star_component(
@@ -1015,6 +1018,23 @@ fn run_binary_evolve_session(
                 )?;
             }
         }
+        // `run_binary_support.f90:754-765`: `do_saves` for each star on a
+        // `keep_going` step before periodic binary photos.
+        if bin.last_termination_reason.is_none()
+            && (1..=2).any(|i| bin.star_ref(i).is_some_and(star_has_save_due))
+        {
+            let save_root =
+                ensure_star_save_root(case_dir, logs_opts.output_root)?;
+            let ctx = star_photo_contexts(logs_writer.as_ref())?;
+            for i in 1..=2 {
+                let Some(s) = bin.star_mut(i) else {
+                    continue;
+                };
+                if star_has_save_due(s) {
+                    let _ = do_star_saves(s, case_dir, save_root, &ctx[i - 1])?;
+                }
+            }
+        }
         // `run_binary_support.f90:776-779`: save periodic binary + star photos.
         if let Some(out_root) = logs_opts.output_root {
             if let Ok(p_int) = usize::try_from(bin.controls.photo_interval) {
@@ -1042,37 +1062,60 @@ fn run_binary_evolve_session(
             break;
         }
     }
-    // `run_binary_support.f90:753-772`: on a terminate result each star with
-    // `result_reason_normal` runs `terminate_normal_evolve_loop`, whose
-    // `do_saves` (`star/job/run_star_support.f90:791-792, 823, 1270-1274`)
-    // writes `save_model_filename` when `save_model_when_terminate` and
-    // `termination_code_string_okay` hold (`:828-843`). Stars are visited in
-    // order, skipping star 1 when it is the point mass (`:754-759`).
+    // `run_binary_support.f90:731-752`: on a terminate result each active
+    // non-point-mass star with `result_reason_normal` runs
+    // `terminate_normal_evolve_loop` (`star/job/run_star_support.f90:789-794,
+    // 823, 1260-1298`), mutating `save_photo_number`, `save_model_number`, and
+    // `save_pulse_data_for_model_number` before `do_saves` writes matching
+    // outputs relative to `output_root` (or `case_dir` when `None`).
     let mut star1_saved_path: Option<PathBuf> = None;
     if bin.last_termination_reason.is_some() {
-        if let Some(out_root) = logs_opts.output_root {
-            fs::create_dir_all(out_root).map_err(|e| {
-                StarError::IoError(format!(
-                    "failed creating output root {}: {e}",
-                    out_root.display()
+        let photo_ctx = star_photo_contexts(logs_writer.as_ref())?;
+        let mut save_root: Option<&Path> = None;
+        for i in 1..=2 {
+            let Some(s) = bin.star_mut(i) else {
+                continue;
+            };
+            if s.aux.step_hist.result_reason != ResultReason::Normal {
+                continue;
+            }
+            let term_str_ok = termination_code_string_okay_opt(
+                &s.job.required_termination_code_string,
+                s.aux.step_hist.termination_code.as_deref(),
+            );
+            let mn = s.model_number;
+            let mn_isize = isize::try_from(mn).map_err(|_| {
+                StarError::InvalidInput(format!(
+                    "star {i} model_number {mn} overflows isize"
                 ))
             })?;
-            for i in 1..=2 {
-                let Some(s) = bin.star_ref(i) else {
-                    continue;
+            let mn_i64 = i64::try_from(mn).map_err(|_| {
+                StarError::InvalidInput(format!(
+                    "star {i} model_number {mn} overflows i64"
+                ))
+            })?;
+            if s.job.save_photo_when_terminate && term_str_ok {
+                s.job.save_photo_number = mn_isize;
+            }
+            if s.job.save_model_when_terminate && term_str_ok {
+                s.job.save_model_number = mn_isize;
+            }
+            if s.job.save_pulse_data_when_terminate {
+                s.job.save_pulse_data_for_model_number = mn_i64;
+            }
+            if star_has_save_due(s) {
+                let root = if let Some(root) = save_root {
+                    root
+                } else {
+                    let resolved =
+                        ensure_star_save_root(case_dir, logs_opts.output_root)?;
+                    save_root = Some(resolved);
+                    resolved
                 };
-                let fname = s.job.save_model_filename.trim_end();
-                if s.job.save_model_when_terminate
-                    && termination_code_string_okay_opt(
-                        &s.job.required_termination_code_string,
-                        s.aux.step_hist.termination_code.as_deref(),
-                    )
-                {
-                    let out_p = out_root.join(fname);
-                    spyres_star::state::star_lib::star_write_model(s, &out_p)?;
-                    if i == 1 {
-                        star1_saved_path = Some(out_p);
-                    }
+                let saved =
+                    do_star_saves(s, case_dir, root, &photo_ctx[i - 1])?;
+                if i == 1 && saved.is_some() {
+                    star1_saved_path = saved;
                 }
             }
         }
@@ -1202,6 +1245,143 @@ fn run_binary_evolve_session(
 #[cfg(test)]
 #[path = "../unit_tests/inline/step_e2e.rs"]
 mod tests;
+
+/// Returns whether `do_saves` (`star/job/run_star_support.f90:1260-1298`) has
+/// any model, photo, pulsation data, or profile save due at `s.model_number`.
+fn star_has_save_due(s: &StarModel) -> bool {
+    let mn = s.model_number;
+    usize::try_from(s.job.save_model_number).is_ok_and(|n| n == mn)
+        || usize::try_from(s.job.save_photo_number).is_ok_and(|n| n == mn)
+        || usize::try_from(s.job.save_pulse_data_for_model_number)
+            .is_ok_and(|n| n == mn)
+        || usize::try_from(s.job.profile_model_number).is_ok_and(|n| n == mn)
+}
+
+/// Resolves the star `do_saves` output root (`output_root` if supplied,
+/// creating that root directory only; otherwise `case_dir` without creating
+/// subdirs).
+fn ensure_star_save_root<'a>(
+    case_dir: &'a Path,
+    output_root: Option<&'a Path>,
+) -> Result<&'a Path, StarError> {
+    let Some(out_root) = output_root else {
+        return Ok(case_dir);
+    };
+    fs::create_dir_all(out_root).map_err(|e| {
+        StarError::IoError(format!(
+            "failed creating output root {}: {e}",
+            out_root.display()
+        ))
+    })?;
+    Ok(out_root)
+}
+
+/// Executes `do_saves` (`star/job/run_star_support.f90:1260-1298`) for one
+/// binary component star under `save_root`, returning the written `.mod` path
+/// when `save_model_number` matched.
+fn do_star_saves(
+    s: &mut StarModel,
+    case_dir: &Path,
+    save_root: &Path,
+    photo_ctx: &spyres_star::io::photo_mesa_build::MesaPhotoContext,
+) -> Result<Option<PathBuf>, StarError> {
+    let mn = s.model_number;
+    let is_mn_isize = |n: isize| usize::try_from(n).is_ok_and(|n| n == mn);
+    let is_mn_i64 = |n: i64| usize::try_from(n).is_ok_and(|n| n == mn);
+
+    let mut saved_mod_path = None;
+    let mod_fname = s.job.save_model_filename.trim_end();
+    if is_mn_isize(s.job.save_model_number) && !mod_fname.is_empty() {
+        let out_p = save_root.join(mod_fname);
+        spyres_star::state::star_lib::star_write_model(s, &out_p)?;
+        println!(" model saved to {mod_fname}");
+        saved_mod_path = Some(out_p);
+    }
+
+    if is_mn_isize(s.job.save_photo_number) {
+        let photo_fname = s.job.save_photo_filename.trim_end();
+        let mut ctx = photo_ctx.clone();
+        ctx.ixtra = s.aux.step_hist.ixtra.to_vec();
+        ctx.xtra = s.aux.step_hist.xtra.to_vec();
+        ctx.lxtra = s.aux.step_hist.lxtra.to_vec();
+        if photo_fname.is_empty() {
+            spyres_star::state::star_lib_io::star_write_photo(
+                s,
+                save_root,
+                photo_fname,
+                &ctx,
+            )?;
+        } else {
+            let out_p = save_root.join(photo_fname);
+            let bytes =
+                spyres_star::io::photo_mesa_build::mesa_star_photo_bytes(
+                    s,
+                    &ctx,
+                    photo_fname,
+                )?;
+            fs::write(&out_p, bytes).map_err(|e| {
+                StarError::IoError(format!(
+                    "failed to write photo {}: {e}",
+                    out_p.display()
+                ))
+            })?;
+            println!(" photo saved to {photo_fname}");
+        }
+    }
+
+    if is_mn_i64(s.job.save_pulse_data_for_model_number) {
+        let pulse_fname = s.job.save_pulse_data_filename.trim_end();
+        let trimmed = pulse_fname.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("undefined") {
+            return Err(StarError::InvalidInput(String::from(
+                "save_pulse_data_filename must be set to a valid filename \
+                 when saving pulsation data",
+            )));
+        }
+        let out_p = save_root.join(trimmed);
+        spyres_star::pulse::pulse::export_pulse_data(
+            s,
+            &s.job.pulse_data_format,
+            &out_p,
+            s.controls.add_center_point_to_pulse_data,
+            s.controls.output.keep_surface_point_for_pulse_data,
+            s.controls.add_atmosphere_to_pulse_data,
+        )
+        .map_err(|e| {
+            StarError::IoError(format!(
+                "failed to write pulsation data {}: {e}",
+                out_p.display()
+            ))
+        })?;
+        println!(" pulsation data saved to {pulse_fname}");
+    }
+
+    if is_mn_i64(s.job.profile_model_number) {
+        println!("save profile for model number{mn:>7}");
+        s.aux.step_hist.save_profiles_model_priority = 3;
+        if s.controls.output.write_profiles_flag {
+            let log_dir =
+                save_root.join(s.controls.output.log_directory.trim());
+            let specs =
+                spyres_star::resolve_star_profile_columns(s, Some(case_dir))?;
+            let step_ctx = spyres_star::StepReportContext::compute_checked(s)?;
+            let mut prof_idx = spyres_star::ProfilesIndex::default();
+            let _ = spyres_star::state::star_lib_io::save_profile(
+                &mut prof_idx,
+                s,
+                3,
+                &specs,
+                &step_ctx,
+                &log_dir,
+                &[],
+                &[],
+                &spyres_star::io::profile::ProfileEvalExtras::default(),
+            )?;
+        }
+    }
+
+    Ok(saved_mod_path)
+}
 
 /// Each star's photo words from the run's LOGS writers, for
 /// `do_saves_for_binary` (`binary/private/binary_photos.f90:52-61`).

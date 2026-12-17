@@ -221,7 +221,7 @@ pub fn update_rotation_mixing_info(
         }
     }
 
-    // `:1736-1739`; `null_other_am_mixing` only sets `ierr = 0`.
+    // `:1736-1739`; `null_other_am_mixing` only sets `ierr = 0` (`init.f90:604`).
     if model.controls.use_other_am_mixing {
         if let Some(hook) = model.aux.other_am_mixing.clone() {
             hook.apply(model)?;

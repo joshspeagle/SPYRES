@@ -214,3 +214,61 @@ fn test_f3_4_max_tries_plus_one_detachment_and_change_factor_update() {
         cf_small_change < 1.5 && cf_small_change >= r_ctrl.min_change_factor
     );
 }
+
+#[test]
+fn test_unrecognized_solver_type_resolves_only_in_pick_mdot_for_implicit_rlo() {
+    let bad_ctrl = BinaryInlistControls {
+        mdot_scheme: String::from("roche_lobe"),
+        solver_type: String::from("BOTH"),
+        implicit_scheme_tolerance: 1.0e-4,
+        ..BinaryInlistControls::default()
+    };
+
+    // Early exits before `pick_mdot_for_implicit_rlo` must NOT trigger the
+    // `"both"` reset flag (`binary_mdot.f90:96-212, 342-348`).
+    let mut s_early =
+        ImplicitMdotSolver::from_controls(&bad_ctrl, 1.5).unwrap();
+    assert_eq!(s_early.solver_mode, ImplicitSolverMode::Both);
+    assert_eq!(
+        s_early
+            .evaluate_trial("roche_lobe", 1, 20, 0.0, 0.0, -0.01, -0.5, 0.8)
+            .unwrap(),
+        ImplicitStepAction::Detached
+    );
+    assert!(!s_early.take_reset_solver_type_to_both());
+
+    assert_eq!(
+        s_early
+            .evaluate_trial("roche_lobe", 1, 20, 0.0, 0.0, -2.5e-5, -0.5, 0.8)
+            .unwrap(),
+        ImplicitStepAction::Converged(0.0)
+    );
+    assert!(!s_early.take_reset_solver_type_to_both());
+
+    assert_eq!(
+        s_early
+            .evaluate_trial("roche_lobe", 21, 20, 0.0, 0.0, 0.01, -0.5, 0.8)
+            .unwrap(),
+        ImplicitStepAction::ExceededMaxTries
+    );
+    assert!(!s_early.take_reset_solver_type_to_both());
+
+    // Entering `pick_mdot_for_implicit_rlo` triggers the reset flag once.
+    let _ = s_early
+        .evaluate_trial("roche_lobe", 1, 20, 0.0, 0.0, 0.01, -0.5, 0.8)
+        .unwrap();
+    assert!(s_early.take_reset_solver_type_to_both());
+    assert!(!s_early.take_reset_solver_type_to_both());
+
+    // Even when `pick_mdot_for_implicit_rlo` fails on unset `f_lo`/`f_hi`,
+    // the entry check already resolved `solver_type = "both"`.
+    let mut s_err = ImplicitMdotSolver::from_controls(&bad_ctrl, 1.5).unwrap();
+    s_err.have_lo = true;
+    s_err.have_hi = true;
+    s_err.mdot_lo = -1.0e20;
+    s_err.mdot_hi = -1.0e18;
+    assert!(s_err
+        .evaluate_trial("roche_lobe", 2, 20, -1.0e19, 0.0, 0.02, -0.5, 0.8)
+        .is_err());
+    assert!(s_err.take_reset_solver_type_to_both());
+}

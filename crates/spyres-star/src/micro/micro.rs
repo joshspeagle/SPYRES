@@ -960,6 +960,9 @@ pub fn set_net(
     // microphysics results cached for the old net are no longer valid.
     model.aux.need_to_setvars = true;
     model.aux.micro_cache.clear();
+    if old_species != new_species {
+        model.set_prev_mesh_species_or_nvar_hydro_changed(true);
+    }
     Ok(())
 }
 
@@ -1143,8 +1146,9 @@ pub fn change_model_network_with_adjust(
     model.aux.dln_e_dxa_for_partials.fill(0.0);
     model.aux.dln_peos_dxa_for_partials.fill(0.0);
     model.aux.micro_cache.clear();
-    // `:159`.
+    // `:159-160`.
     model.aux.need_to_setvars = true;
+    model.set_prev_mesh_species_or_nvar_hydro_changed(true);
     Ok(())
 }
 

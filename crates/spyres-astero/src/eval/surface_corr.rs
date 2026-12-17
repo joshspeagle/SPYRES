@@ -267,6 +267,7 @@ pub fn init_obs_data(
 
     if l0_n_obs.first().copied().unwrap_or(-1.0) <= 0.0 {
         if delta_nu <= 0.0 {
+            println!(" must supply value for delta_nu");
             return Err(StarError::InvalidInput(String::from(
                 "init_obs_data: must supply value for delta_nu \
                  (astero/private/astero_support.f90:649-652)",
