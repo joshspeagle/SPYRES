@@ -55,7 +55,8 @@ class BaselineRegression:
         case: Upstream case name.
         kind: One of ``"stopped taking steps"``,
             ``"lost upstream termination"``, ``"left tolerance"``,
-            ``"lost bit-identity"`` or ``"lost artifact byte-identity"``.
+            ``"lost bit-identity"``, ``"lost artifact byte-identity"``, or
+            ``"lost photo-restart byte-identity"``.
         detail: Baseline and current values, for the report.
     """
 
@@ -143,6 +144,32 @@ def _artifact_identity_loss_detail(
         if msg:
             return f"baseline artifacts byte-identical, now differs: {msg}"
     return "baseline artifacts byte-identical, now non-identical"
+
+
+def _photo_restart_ok(rec: _verdict_types.CaseHarnessRecord) -> bool | None:
+    """Return photo-restart byte-identity status when applicable."""
+    pr = getattr(rec, "photo_restart", None)
+    if pr is None or pr.status == "not restarted upstream":
+        return None
+    return bool(
+        pr.status == "pass"
+        and not pr.controls_ignored
+        and pr.artifact_verified is not False
+        and pr.termination_matches is not False
+    )
+
+
+def _photo_restart_identity_loss_detail(
+    rec: _verdict_types.CaseHarnessRecord,
+) -> str:
+    """Format regression detail when photo-restart byte-identity regresses."""
+    pr = getattr(rec, "photo_restart", None)
+    if pr is not None:
+        detail = pr.reason or pr.strict_rejection
+        if detail:
+            return f"baseline photo-restart pass, now {pr.status}: {detail}"
+        return f"baseline photo-restart pass, now {pr.status}"
+    return "baseline photo-restart pass, now failing"
 
 
 def budget_limited_keys(
@@ -373,6 +400,11 @@ def find_baseline_regressions(
         elif _artifacts_ok(base) is True and _artifacts_ok(rec) is False:
             kind = "lost artifact byte-identity"
             detail = _artifact_identity_loss_detail(rec)
+        elif (
+            _photo_restart_ok(base) is True and _photo_restart_ok(rec) is False
+        ):
+            kind = "lost photo-restart byte-identity"
+            detail = _photo_restart_identity_loss_detail(rec)
         if kind:
             found.append(BaselineRegression(rec.suite, rec.case, kind, detail))
     return found

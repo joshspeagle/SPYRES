@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/lockup-large-dark.svg">
-    <img src="docs/assets/brand/lockup-large-light.svg" alt="SPYRES" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/joshspeagle/SPYRES/main/docs/assets/brand/lockup-large-dark.svg">
+    <img src="https://raw.githubusercontent.com/joshspeagle/SPYRES/main/docs/assets/brand/lockup-large-light.svg" alt="SPYRES" width="420">
   </picture>
 </p>
 
@@ -9,12 +9,20 @@
 
 [![CI](https://github.com/joshspeagle/SPYRES/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/joshspeagle/SPYRES/actions/workflows/ci.yml)
 [![Docs](https://github.com/joshspeagle/SPYRES/actions/workflows/docs.yml/badge.svg?branch=main)](https://joshspeagle.github.io/SPYRES/)
-[![License: GPL v3+](https://img.shields.io/badge/License-GPL_v3%2B-blue.svg)](LICENSE)
+[![License: GPL v3+](https://img.shields.io/badge/License-GPL_v3%2B-blue.svg)](https://raw.githubusercontent.com/joshspeagle/SPYRES/main/LICENSE)
 [![Reference: MESA 26.4.1](https://img.shields.io/badge/reference-MESA_26.4.1-6f42c1.svg)](https://github.com/MESAHub/mesa/releases/tag/26.4.1)
-[![Rust 1.100](https://img.shields.io/badge/Rust-1.100-dea584.svg)](rust-toolchain.toml)
-[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776ab.svg)](pyproject.toml)
+[![Rust 1.100](https://img.shields.io/badge/Rust-1.100-dea584.svg)](https://github.com/joshspeagle/SPYRES/blob/main/rust-toolchain.toml)
+[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776ab.svg)](https://github.com/joshspeagle/SPYRES/blob/main/pyproject.toml)
 
-**SPYRES** (*Stellar Physics in pYthon and Rust for Evolution Simulations*) is a port of [MESA (Modules for Experiments in Stellar Astrophysics)](https://github.com/MESAHub/mesa) release `26.4.1` (git tag `26.4.1`, Zenodo record `19722306`) to Safe Rust (`crates/`, enforcing `#![forbid(unsafe_code)]` across all crates except the sole vendored `crlibm` FFI wrapper `spyres-crlibm-sys`) with a Python front end (`src/spyres/`, `PyO3` extension `spyres._rust`), checked against stored MESA `26.4.1` runs and bundled test-suite codes (`notes/SCOPE.md`).
+**SPYRES** (*Stellar Physics in pYthon and Rust for Evolution Simulations*) is a port of [MESA (Modules for Experiments in Stellar Astrophysics)](https://github.com/MESAHub/mesa) release `26.4.1` (git tag `26.4.1`, Zenodo record `19722306`) to Safe Rust (`crates/`, enforcing `#![forbid(unsafe_code)]` across all crates except the sole vendored `crlibm` FFI wrapper `spyres-crlibm-sys`) with a Python front end (`src/spyres/`, `PyO3` extension `spyres._rust`), checked against stored MESA `26.4.1` runs and bundled test-suite codes ([`notes/SCOPE.md`](https://raw.githubusercontent.com/joshspeagle/SPYRES/main/notes/SCOPE.md)).
+
+## Install
+
+```bash
+pip install spyres
+spyres data fetch
+spyres data verify
+```
 
 ## Architecture & Scope Principles
 
@@ -32,13 +40,13 @@ The [live progress dashboard](https://joshspeagle.github.io/SPYRES/benchmarks/pr
 
 | Directory | Contents |
 | :--- | :--- |
-| [`crates/`](crates/) | Canonical Safe Rust Cargo workspace crates (`#![forbid(unsafe_code)]` across all crates except `spyres-crlibm-sys`) and `crates/spyres-py` (`PyO3` extension) |
-| [`src/spyres/`](src/spyres/) | Python front end, `PyO3` bindings (`spyres._rust`), test harness, and plotting tools |
-| [`tests/`](tests/) | Unit, doctest, hybrid bridge, autodiff, and `hypothesis` property test suites |
-| [`benchmarks/`](benchmarks/) | Upstream trajectory harness (`benchmarks/history_harness/`), port manifest and dashboard data (`benchmarks/dashboard/`), and Fortran comparators (`benchmarks/fortran_mesa/`) |
-| [`docs/`](docs/) | MkDocs Material documentation website (`mkdocs.yml`) |
-| [`scripts/`](scripts/) | Reproducible MESA `26.4.1` reference builders, port-manifest builder, and figure scripts |
-| [`notes/`](notes/) | Scope and the `v0.1.0` definition ([`SCOPE.md`](notes/SCOPE.md)), and the generated case table and reports ([`audit/`](notes/audit/)) |
+| [`crates/`](https://github.com/joshspeagle/SPYRES/tree/main/crates/) | Canonical Safe Rust Cargo workspace crates (`#![forbid(unsafe_code)]` across all crates except `spyres-crlibm-sys`) and `crates/spyres-py` (`PyO3` extension) |
+| [`src/spyres/`](https://github.com/joshspeagle/SPYRES/tree/main/src/spyres/) | Python front end, `PyO3` bindings (`spyres._rust`), test harness, and plotting tools |
+| [`tests/`](https://github.com/joshspeagle/SPYRES/tree/main/tests/) | Unit, doctest, hybrid bridge, autodiff, and `hypothesis` property test suites |
+| [`benchmarks/`](https://github.com/joshspeagle/SPYRES/tree/main/benchmarks/) | Upstream trajectory harness (`benchmarks/history_harness/`), port manifest and dashboard data (`benchmarks/dashboard/`), and Fortran comparators (`benchmarks/fortran_mesa/`) |
+| [`docs/`](https://github.com/joshspeagle/SPYRES/tree/main/docs/) | MkDocs Material documentation website (`mkdocs.yml`) |
+| [`scripts/`](https://github.com/joshspeagle/SPYRES/tree/main/scripts/) | Reproducible MESA `26.4.1` reference builders, port-manifest builder, and figure scripts |
+| [`notes/`](https://github.com/joshspeagle/SPYRES/tree/main/notes/) | Scope and the `v0.1.0` definition ([`SCOPE.md`](https://raw.githubusercontent.com/joshspeagle/SPYRES/main/notes/SCOPE.md)), and the generated case table and reports ([`audit/`](https://github.com/joshspeagle/SPYRES/tree/main/notes/audit/)) |
 
 ## Development Quickstart
 
@@ -72,4 +80,4 @@ mkdocs build --strict
 
 ## License & Upstream Attribution
 
-`SPYRES` is distributed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**; see [`LICENSE`](LICENSE) for full terms. Its scope includes ports of GPL-3.0 code bundled with MESA (GYRE, ForUM) and of ADIPLS; the vendored `crlibm` sources keep their own `LGPL-2.1-or-later` licence. Physical equations, numerical algorithms, reference test cases, and converted physics tables derive from [MESA (Modules for Experiments in Stellar Astrophysics)](https://github.com/MESAHub/mesa) by Bill Paxton, Frank Timmes, Josiah Schwab, Evan Bauer, Adam Jermyn, and the MESA Team.
+`SPYRES` is distributed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**; see [`LICENSE`](https://raw.githubusercontent.com/joshspeagle/SPYRES/main/LICENSE) for full terms. Its scope includes ports of GPL-3.0 code bundled with MESA (GYRE, ForUM) and of ADIPLS; the vendored `crlibm` sources keep their own `LGPL-2.1-or-later` licence. Physical equations, numerical algorithms, reference test cases, and converted physics tables derive from [MESA (Modules for Experiments in Stellar Astrophysics)](https://github.com/MESAHub/mesa) by Bill Paxton, Frank Timmes, Josiah Schwab, Evan Bauer, Adam Jermyn, and the MESA Team.

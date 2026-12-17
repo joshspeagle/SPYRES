@@ -355,7 +355,9 @@ def evaluate_case_record(
     """
     gap = known_gaps.get(spec.key)
     history_gap = (
-        None if (gap is not None and gap.gap_kind == "artifact") else gap
+        None
+        if (gap is not None and gap.gap_kind in ("artifact", "photo_restart"))
+        else gap
     )
     gap_issue = gap.issue if gap is not None else ""
     gap_reason = gap.reason if gap is not None else ""

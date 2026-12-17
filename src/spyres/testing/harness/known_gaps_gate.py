@@ -179,6 +179,40 @@ def _artifacts_comparison_ok(arts_cmp: Any) -> bool:
     )
 
 
+def _photo_restart_passed(pr: Any) -> bool:
+    """Return True iff ``photo_restart`` proves a clean strict restart."""
+    if not isinstance(pr, Mapping):
+        return False
+    return (
+        pr.get("status") == "pass"
+        and not pr.get("controls_ignored")
+        and pr.get("artifact_verified") is not False
+        and pr.get("termination_matches") is not False
+    )
+
+
+def _is_inconclusive_photo_restart_status(status: str) -> bool:
+    """Return True for infrastructure/inconclusive photo-restart statuses."""
+    low = status.strip().lower()
+    return low in ("skipped", "error") or low.startswith(
+        ("inconclusive", "skipped (", "error (")
+    )
+
+
+def _photo_restart_ok_for_verdict(
+    pr: Mapping[str, Any], *, verdict: str
+) -> bool:
+    """Return True iff a row's ``photo_restart`` dict satisfies the gate."""
+    if _photo_restart_passed(pr):
+        return True
+    pr_status = str(pr.get("status", "")).strip()
+    if pr_status == "not restarted upstream":
+        return True
+    return pr_status == "no reference yet" and _is_non_acceptance_verdict(
+        verdict
+    )
+
+
 def _row_bit_identical(row: Mapping[str, Any]) -> bool | None:
     """Resolve tri-state bit-identity from a harness JSON case row."""
     raw = row.get("bit_identical")
@@ -248,12 +282,72 @@ class _HarnessReportBuckets:
     stale: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
 
 
+def _check_row_photo_restart(
+    buckets: _HarnessReportBuckets,
+    *,
+    key: tuple[str, str],
+    label: str,
+    verdict: str,
+    row: Mapping[str, Any],
+    gap: case_manifest.KnownGapSpec | None,
+    is_undec_flag: bool,
+    require_photo_restart: bool,
+    run_pr_check: bool | None,
+) -> bool:
+    """Validate optional/required ``photo_restart`` on an executed case row.
+
+    Returns ``True`` when this helper already classified the row into a
+    failing or declared-gap bucket (skipping downstream pass/stale handling).
+    """
+    pr_raw = row.get("photo_restart")
+    pr = pr_raw if isinstance(pr_raw, Mapping) else None
+    pr_status = str(pr.get("status", "")).strip() if pr is not None else ""
+    must_have_pr = require_photo_restart or run_pr_check is True
+
+    if pr is None:
+        if must_have_pr:
+            buckets.undeclared[key] = (
+                f"{label} ({verdict} missing photo_restart "
+                "[missing_photo_restart])"
+            )
+            return True
+        return False
+
+    if _photo_restart_ok_for_verdict(pr, verdict=verdict):
+        return False
+
+    if _is_inconclusive_photo_restart_status(pr_status):
+        buckets.inconclusive[key] = (
+            f"{label} (photo_restart={pr_status} [inconclusive_photo_restart])"
+        )
+        return True
+
+    can_excuse_pr = (
+        gap is not None
+        and gap.gap_kind in ("", "photo_restart")
+        and not is_undec_flag
+    )
+    if can_excuse_pr:
+        assert gap is not None
+        buckets.declared_gaps[key] = (
+            f"{label} (photo_restart={pr_status}, {gap.issue})"
+        )
+        return True
+
+    buckets.undeclared[key] = (
+        f"{label} ({verdict} with photo_restart={pr_status} "
+        "[undeclared_photo_restart_failure])"
+    )
+    return True
+
+
 def _evaluate_harness_reports(
     history_gaps_path: pathlib.Path,
     harness_report_paths: Sequence[pathlib.Path],
     *,
     require_bit_identical_evidence: bool = False,
     require_non_empty_harness: bool = False,
+    require_photo_restart: bool = False,
 ) -> _HarnessReportBuckets:
     """Enforce zero undeclared non-identical cases on harness JSON reports.
 
@@ -264,6 +358,11 @@ def _evaluate_harness_reports(
     """
     buckets = _HarnessReportBuckets()
     if not harness_report_paths:
+        if require_photo_restart:
+            buckets.undeclared[("", "__no_harness_reports__")] = (
+                "require_photo_restart set without --harness-json "
+                "[missing_photo_restart]"
+            )
         return buckets
     history_gaps = (
         case_manifest.load_known_gaps(history_gaps_path)
@@ -274,13 +373,28 @@ def _evaluate_harness_reports(
 
     for report_path in harness_report_paths:
         payload = json.loads(report_path.read_text(encoding="utf-8"))
+        raw_summary = payload.get("summary")
+        has_pr_summary = isinstance(raw_summary, Mapping) and isinstance(
+            raw_summary.get("photo_restart_summary"), Mapping
+        )
+        if require_photo_restart and not has_pr_summary:
+            buckets.undeclared[("", f"__summary__{report_path.name}")] = (
+                f"{report_path.name} missing summary.photo_restart_summary "
+                "[missing_photo_restart_summary]"
+            )
         raw_run = payload.get("run")
         run_has_block = isinstance(raw_run, Mapping)
         run_compare_artifacts: bool | None = None
+        run_pr_check: bool | None = None
         if run_has_block:
+            assert isinstance(raw_run, Mapping)
             raw_cmp_flag = raw_run.get("compare_artifacts")
             run_compare_artifacts = (
                 raw_cmp_flag if isinstance(raw_cmp_flag, bool) else None
+            )
+            raw_pr_flag = raw_run.get("photo_restart_check")
+            run_pr_check = (
+                raw_pr_flag if isinstance(raw_pr_flag, bool) else None
             )
         rows = payload.get("cases", ())
         if not isinstance(rows, list):
@@ -298,15 +412,54 @@ def _evaluate_harness_reports(
             label = f"{suite}/{case}"
             gap = history_gaps.get(key)
             is_artifact_gap = gap is not None and gap.gap_kind == "artifact"
-            history_gap = None if is_artifact_gap else gap
+            is_pr_gap = gap is not None and gap.gap_kind == "photo_restart"
+            history_gap = None if (is_artifact_gap or is_pr_gap) else gap
             arts_cmp = row.get("artifacts_comparison")
             has_artifacts = isinstance(arts_cmp, Mapping)
+            pr_raw = row.get("photo_restart")
+            pr = pr_raw if isinstance(pr_raw, Mapping) else None
+            has_pr = pr is not None
+            pr_status = (
+                str(pr.get("status", "")).strip() if pr is not None else ""
+            )
             is_undec_flag = bool(row.get("is_undeclared_failure"))
             if _is_non_acceptance_verdict(verdict) and not is_undec_flag:
+                if require_photo_restart:
+                    _check_row_photo_restart(
+                        buckets,
+                        key=key,
+                        label=label,
+                        verdict=verdict,
+                        row=row,
+                        gap=gap,
+                        is_undec_flag=is_undec_flag,
+                        require_photo_restart=require_photo_restart,
+                        run_pr_check=run_pr_check,
+                    )
                 continue
 
             if verdict.startswith("inconclusive"):
-                if history_gap is not None and not is_undec_flag:
+                if (
+                    require_photo_restart or run_pr_check is True
+                ) and not has_pr:
+                    buckets.undeclared[key] = (
+                        f"{label} ({verdict} missing photo_restart "
+                        "[missing_photo_restart])"
+                    )
+                elif (
+                    has_pr
+                    and _is_inconclusive_photo_restart_status(pr_status)
+                    and (
+                        require_photo_restart
+                        or history_gap is None
+                        or is_undec_flag
+                    )
+                ):
+                    buckets.inconclusive[key] = (
+                        f"{label} ({verdict}; photo_restart={pr_status} "
+                        "[inconclusive_photo_restart])"
+                    )
+                elif history_gap is not None and not is_undec_flag:
                     buckets.declared_gaps[key] = f"{label} ({verdict})"
                 else:
                     buckets.inconclusive[key] = (
@@ -333,6 +486,18 @@ def _evaluate_harness_reports(
                         f"{label} (verdict=pass missing bit_identical "
                         "evidence [unverified_pass])"
                     )
+                elif _check_row_photo_restart(
+                    buckets,
+                    key=key,
+                    label=label,
+                    verdict=verdict,
+                    row=row,
+                    gap=gap,
+                    is_undec_flag=is_undec_flag,
+                    require_photo_restart=require_photo_restart,
+                    run_pr_check=run_pr_check,
+                ):
+                    pass
                 else:
                     buckets.passes[key] = label
                     if history_gap is not None:
@@ -345,6 +510,12 @@ def _evaluate_harness_reports(
                         buckets.stale[key] = (
                             f"{label} ({gap.issue}) passes declared "
                             "artifacts bit-identically [stale_known_gap]"
+                        )
+                    elif is_pr_gap and has_pr:
+                        assert gap is not None
+                        buckets.stale[key] = (
+                            f"{label} ({gap.issue}) passes photo restart "
+                            "cleanly [stale_known_gap]"
                         )
             elif verdict == "pass (history only)":
                 if run_compare_artifacts is True or (
@@ -363,12 +534,30 @@ def _evaluate_harness_reports(
                         f"{label} ({verdict} missing bit_identical "
                         "evidence [unverified_pass])"
                     )
+                elif _check_row_photo_restart(
+                    buckets,
+                    key=key,
+                    label=label,
+                    verdict=verdict,
+                    row=row,
+                    gap=gap,
+                    is_undec_flag=is_undec_flag,
+                    require_photo_restart=require_photo_restart,
+                    run_pr_check=run_pr_check,
+                ):
+                    pass
                 else:
                     buckets.history_only_passes[key] = label
                     if history_gap is not None:
                         buckets.stale[key] = (
                             f"{label} ({history_gap.issue}) passes "
                             "history bit-identically [stale_known_gap]"
+                        )
+                    elif is_pr_gap and has_pr:
+                        assert gap is not None
+                        buckets.stale[key] = (
+                            f"{label} ({gap.issue}) passes photo restart "
+                            "cleanly [stale_known_gap]"
                         )
             elif verdict == "unmeasured (pre-strict)":
                 buckets.undeclared[key] = (
@@ -401,6 +590,29 @@ def _evaluate_harness_reports(
                     buckets.undeclared[key] = (
                         f"{label} (verdict={verdict} missing bit_identical "
                         "evidence [unverified_tolerance_pass])"
+                    )
+                elif (
+                    require_photo_restart or run_pr_check is True
+                ) and not has_pr:
+                    buckets.undeclared[key] = (
+                        f"{label} ({verdict} missing photo_restart "
+                        "[missing_photo_restart])"
+                    )
+                elif has_pr and _is_inconclusive_photo_restart_status(
+                    pr_status
+                ):
+                    buckets.inconclusive[key] = (
+                        f"{label} ({verdict}; photo_restart={pr_status} "
+                        "[inconclusive_photo_restart])"
+                    )
+                elif (
+                    pr is not None
+                    and not _photo_restart_ok_for_verdict(pr, verdict=verdict)
+                    and history_gap.gap_kind not in ("", "diverged")
+                ):
+                    buckets.undeclared[key] = (
+                        f"{label} ({verdict} with photo_restart={pr_status} "
+                        "[undeclared_photo_restart_failure])"
                     )
                 else:
                     buckets.tol_passes[key] = f"{label} ({history_gap.issue})"
@@ -444,6 +656,20 @@ def _evaluate_harness_reports(
                         f"{label} ({verdict} != known_gaps.toml "
                         f"{effective_gap.issue} [issue_mismatch])"
                     )
+                elif (
+                    require_photo_restart or run_pr_check is True
+                ) and not has_pr:
+                    buckets.undeclared[key] = (
+                        f"{label} ({verdict} missing photo_restart "
+                        "[missing_photo_restart])"
+                    )
+                elif has_pr and _is_inconclusive_photo_restart_status(
+                    pr_status
+                ):
+                    buckets.inconclusive[key] = (
+                        f"{label} ({verdict}; photo_restart={pr_status} "
+                        "[inconclusive_photo_restart])"
+                    )
                 else:
                     buckets.declared_gaps[key] = f"{label} ({verdict})"
             elif (
@@ -453,6 +679,16 @@ def _evaluate_harness_reports(
             ):
                 buckets.undeclared[key] = (
                     f"{label} ({verdict} [undeclared_non_identical])"
+                )
+            elif (require_photo_restart or run_pr_check is True) and not has_pr:
+                buckets.undeclared[key] = (
+                    f"{label} ({verdict} missing photo_restart "
+                    "[missing_photo_restart])"
+                )
+            elif has_pr and _is_inconclusive_photo_restart_status(pr_status):
+                buckets.inconclusive[key] = (
+                    f"{label} ({verdict}; photo_restart={pr_status} "
+                    "[inconclusive_photo_restart])"
                 )
             else:
                 buckets.declared_gaps[key] = f"{label} ({verdict})"
@@ -476,6 +712,7 @@ def verify_known_gaps_gate(
     fetch_github_api: bool = False,
     require_bit_identical_evidence: bool = False,
     require_non_empty_harness: bool = False,
+    require_photo_restart: bool = False,
 ) -> gap_markers.KnownGapsAuditResult:
     """Run bijective, issue-status, ignored-run, and harness verification gates.
 
@@ -499,6 +736,9 @@ def verify_known_gaps_gate(
             ``harness_report_paths``.
         require_non_empty_harness: Fail if checked ``--harness-json`` reports
             executed zero cases (used by T1 canary).
+        require_photo_restart: Require ``summary.photo_restart_summary`` and
+            non-inconclusive ``photo_restart`` results on every executed row in
+            ``harness_report_paths`` (used by Stage 2 nightly campaign).
 
     Returns:
         Structured :class:`KnownGapsAuditResult`.
@@ -523,6 +763,7 @@ def verify_known_gaps_gate(
         harness_report_paths,
         require_bit_identical_evidence=require_bit_identical_evidence,
         require_non_empty_harness=require_non_empty_harness,
+        require_photo_restart=require_photo_restart,
     )
     return gap_markers.KnownGapsAuditResult(
         declared_count=len(declared),
@@ -561,6 +802,7 @@ def verify_known_gaps_gate(
         stale_history_gaps=tuple(hb.stale[k] for k in sorted(hb.stale)),
         require_bit_identical_evidence=require_bit_identical_evidence,
         require_non_empty_harness=require_non_empty_harness,
+        require_photo_restart=require_photo_restart,
     )
 
 
@@ -606,6 +848,11 @@ def render_markdown_summary(result: gap_markers.KnownGapsAuditResult) -> str:
                 "- **Stale history gaps (now bit-identical)**: "
                 f"`{len(result.stale_history_gaps)}`",
             ]
+        )
+    if result.require_photo_restart:
+        lines.append(
+            "- **Require photo-restart evidence**: "
+            f"`{result.require_photo_restart}`"
         )
     if result.imperative_python_skips:
         lines.append(
@@ -695,6 +942,14 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--require-photo-restart",
+        action="store_true",
+        help=(
+            "Require summary.photo_restart_summary and non-inconclusive "
+            "photo_restart entries on executed rows in --harness-json reports."
+        ),
+    )
+    parser.add_argument(
         "--require-all-rust-ignores-executed",
         action="store_true",
         help="Require every declared rust_ignore test to execute in logs.",
@@ -752,6 +1007,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         fetch_github_api=bool(ns.live_github),
         require_bit_identical_evidence=bool(ns.require_bit_identical_evidence),
         require_non_empty_harness=bool(ns.require_non_empty_harness),
+        require_photo_restart=bool(ns.require_photo_restart),
     )
     md = render_markdown_summary(result)
     print(md, end="")

@@ -315,6 +315,7 @@ jobs:
             --live-github \
             --fail-on-imperative-skips \
             --require-bit-identical-evidence \
+            --require-photo-restart \
             --harness-json "$OUT_DIR/case_table.json" \
             --stale-gap-status 3 \
             --markdown-out "$OUT_DIR/known_gaps_gate.md" \
@@ -350,6 +351,18 @@ jobs:
                   f"`{arts.get('files_differing', 0)}` differing, "
                   f"`{arts.get('files_missing_run', 0)}` missing, "
                   f"`{arts.get('files_extra_run', 0)}` extra)"
+              )
+          pr = summary.get("photo_restart_summary")
+          if isinstance(pr, dict):
+              print(
+                  f"- Photo-restart check (`#873`, `#1868`): "
+                  f"`{pr.get('passed', 0)}` pass / "
+                  f"`{pr.get('not_restarted_upstream', 0)}` not restarted / "
+                  f"`{pr.get('failed', 0)}` failed / "
+                  f"`{pr.get('diagnostic', 0)}` diagnostic / "
+                  f"`{pr.get('no_reference_yet', 0)}` no reference / "
+                  f"`{pr.get('unknown', 0) + pr.get('unsupported', 0)}` unknown/unsupported "
+                  f"(`{pr.get('checked', 0)}` checked of `{pr.get('total', 0)}`)"
               )
           print("- Per-case shard LOGS/ directories are preserved in `campaign-history-harness-shard-*-attempt-*` (30-day retention).")
           PY

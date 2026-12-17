@@ -17,8 +17,8 @@ issue #145; the work is tracked in issue #140.
    MESA bundles (GYRE, ADIPLS, STELLA) and a replacement for its plotting.
    The goal is a single package that can reproduce every test case in the
    MESA test suites with no other code at run time.
-3. **Parity first, no option flags.** Until v0.1.0, SPYRES reproduces the
-   reference exactly, including its bugs. An upstream bug, or a clear
+3. **Parity first, no option flags.** Until the v0.3.0 unpin (#804), SPYRES
+   reproduces the reference exactly, including its bugs. An upstream bug, or a clear
    improvement over upstream, is recorded as a deferred issue under the
    post-parity backlog (#169) and is not implemented. The only run-level
    switch is the numerics mode (#165).
@@ -32,8 +32,7 @@ issue #145; the work is tracked in issue #140.
 6. **Languages.** Rust is canonical. Python is the front end. JAX is a
    derived layer for derivatives and batching, validated against Rust strict
    mode, and never an oracle. JAX twins of the `star`, `binary` and `astero`
-   engines are frozen until the Rust engine passes the history harness
-   (#166). Before v0.1.0, Python work is limited to what running and testing
+   engines are frozen until the JAX re-derivation in v0.5.0 (#166, #804). Before v0.1.0, Python work is limited to what running and testing
    the cases needs: the PyO3 bridge, the harness and command line, and the
    existing tests. Python mirrors of Rust functions wait for v0.4.0 and the
    JAX re-derivation for v0.5.0; the `#295` expected failures stay declared
@@ -45,11 +44,14 @@ Every case in the MESA 26.4.1 test suites (90 star, 8 binary, 8 astero) runs
 its unmodified inlists to upstream's termination condition, taking exactly as
 many steps in each stage as MESA's own run (`#546`, `#693`),
 reproduces MESA's full history bit-for-bit across every column, row, part, and
-non-provenance header scalar (`#143`), and matches any declared
-artifact file byte-for-byte in strict mode (profiles, photos, and final saved
-models are not yet compared in the harness, `#1024`), and passes upstream's
-restart check wherever its test script runs one: restarting from the photo
-that the case's `do_one` restart argument names, the final saved model is
+non-provenance header scalar (`#143`), matches every declared
+artifact file (`.mod`, profiles, photos, `astero`, and extras) byte-for-byte in
+strict mode apart from the declared masks in
+`benchmarks/history_harness/artifact_masks.toml` and the five provenance header
+fields (`--compare-artifacts`, `#1024`, `#1735`), and passes upstream's
+restart check wherever its test script runs one (`--photo-restart-check`, wired
+into nightly campaign shards; `#873`, `#1868`): restarting from the photo that
+the case's `do_one` restart argument names, the final saved model is
 byte-identical to the uninterrupted run's (`star/test_suite/each_test_run`
 `check_restart`; 59 star and 8 binary cases, `#1024`); tolerance-only passes
 (`tolerance pass`) are reported separately and do not satisfy `v0.1.0`; module
@@ -65,32 +67,35 @@ the model upstream ships: `star/make_pre_ccsn_13bvn` part 6, because MESA
 ## Modules
 
 Upstream line counts are Fortran source and include files, excluding test
-programs and test suites, counted on MESA 26.4.1 (#141). "Status today" is from
-the audit ([`audit/coverage-map.md`](audit/coverage-map.md)); it will be
-replaced by the generated dashboard (#174).
+programs and test suites, counted on MESA 26.4.1 (#141). "Status today"
+summarizes verified `benchmarks/module_hex/module_hex_summary.json` checks
+(`21/21` probed modules at `0 ULP`, `307,667/307,667` probed outputs) and
+`106/106` bit-identical end-to-end suites, with live routine and control counts
+maintained by the generated dashboard (#174; historical baseline in
+[`audit/coverage-map.md`](audit/coverage-map.md)).
 
 ### Core, required for v0.1.0
 
 | Upstream module | Lines | Status today | Packages |
 | :-- | --: | :-- | :-- |
-| `star` (evolution engine, excluding plotting) | about 120,500 | about 16% ported, 48% partial, 21% stub, 15% absent | #147 to #159, #161, #163 |
-| `star_data` | 7,300 | replaced by Rust state structs; controls coverage 43% of `&controls`, 25% of `&star_job` | #147, #149 |
-| `binary` (excluding plotting) | about 11,600 | closed-form kernels match; step structure does not | #160 |
-| `astero` | 8,300 | chi-squared and surface corrections match; searches and mode sources do not | #162 |
-| `eos` | 28,700 | kernels compared so far match; 5 of 102 controls read; several components not yet compared | #161 |
-| `kap` | 22,400 | blends and conduction match; 5 of 36 controls read; OP monochromatic opacities absent | #161 |
-| `net` | 13,500 | driver and screening match; `approx21` and general-net paths not yet compared | #161 |
-| `rates` | 17,200 | table interpolation matches; 29 of 183 rate routines present | #161 |
-| `neu` | 2,200 | driver matches; fits not yet compared; golden test covers all 10,000 rows | #161 |
-| `atm` | 6,900 | T(tau) relations match; tables and other paths not yet compared | #161 |
-| `turb` | 2,000 | MLT, semiconvection and thermohaline match; TDC kernel not yet compared; state handling wrong in `star` | #157 |
-| `chem`, `ionization`, `colors` | 11,900 | golden tests cover substantial parts; data tables not compared | #161 |
-| `num` | 20,000 | several integrators and optimizers are simplified stand-ins; golden coverage about 8% | #162, #161 |
-| `mtx` | 5,800 | block solvers algebraically faithful, not in upstream operation order | #165 |
-| `interp_1d`, `interp_2d` | 18,500 | golden tests cover selected rows | #161 |
-| `auto_diff` | 14,300 | golden test covers all records | none open |
-| `math` | 900 | ports the non-default math file; physics crates bypass it | #165 |
-| `const`, `utils` | 3,700 | values and goldens match | none open |
+| `star` (evolution engine, excluding plotting) | about 120,500 | `module_hex` `386/386` outputs at `0 ULP`; all `90` `star` test-suite cases bit-identical; live routine/control counts in generated dashboard (#174) | #147 to #159, #161, #163 |
+| `star_data` | 7,300 | replaced by Rust state structs (`star_data/test` emits `0` float outputs in `module_hex`); live `&controls`/`&star_job` coverage in generated dashboard (#174) | #147, #149 |
+| `binary` (excluding plotting) | about 11,600 | `module_hex` `5/5` outputs at `0 ULP`; all `8` `binary` test-suite cases bit-identical | #160 |
+| `astero` | 8,300 | all `8` `astero` test-suite cases bit-identical (`astero/test` emits `0` float outputs in `module_hex`) | #162 |
+| `eos` | 28,700 | `module_hex` `391/391` outputs at `0 ULP` (all components and blends); live `&eos` control counts in generated dashboard (#174) | #161 |
+| `kap` | 22,400 | `module_hex` `21/21` `gs98`/CO/`AESOPUS` outputs at `0 ULP`; opt-in `op_mono` supported (#286); live `&kap` control counts in generated dashboard (#174) | #161 |
+| `net` | 13,500 | `module_hex` `140/140` `net` TSV rows (`net_get` and one-zone burns, incl. `approx21` and general nets) at `0 ULP` | #161 |
+| `rates` | 17,200 | `module_hex` `3,639/3,639` outputs (raw, screening, weak, Coulomb, Suzuki/ecapture) at `0 ULP` | #161 |
+| `neu` | 2,200 | `module_hex` `300,000/300,000` outputs across all `10,000` records at `0 ULP` | #161 |
+| `atm` | 6,900 | `module_hex` `39/39` computed outputs across `7` tables, `5` `T(tau)` varying, `2` `T(tau)` uniform, and irradiated atmospheres at `0 ULP` | #161 |
+| `turb` | 2,000 | `module_hex` `71/71` MLT and TDC outputs at `0 ULP`; wired in `star` | #157 |
+| `chem`, `ionization`, `colors` | 11,900 | `module_hex` `1,102/1,102` `chem`, `31/31` `ionization`, and `175/175` `colors` outputs at `0 ULP` | #161 |
+| `num` | 20,000 | `module_hex` `570/570` test-suite outputs at `0 ULP` | #162, #161 |
+| `mtx` | 5,800 | `module_hex` `22/22` outputs at `0 ULP` in upstream operation order | #165 |
+| `interp_1d`, `interp_2d` | 18,500 | `module_hex` `234/234` `interp_1d` and `104/104` `interp_2d` outputs at `0 ULP` | #161 |
+| `auto_diff` | 14,300 | `module_hex` `387/387` RHS outputs at `0 ULP` | none open |
+| `math` | 900 | `module_hex` `99/99` `CRMATH` outputs at `0 ULP` (`403,258/403,258` `CRMATH` vectors at `0 ULP`, `70,804` `libm` `<= 1 ULP`); physics crates route through `spyres-math` | #165 |
+| `const`, `utils` | 3,700 | `module_hex` `23/23` `const` outputs at `0 ULP` (`utils/test` emits `0` float outputs in `module_hex`) | none open |
 
 ### Bundled third-party codes
 
@@ -137,7 +142,7 @@ Each later release has one focus (`#804`):
 
 | Release | Focus |
 | :-- | :-- |
-| v0.2.0 | Migration contract, before any departure from upstream. (1) A searchable map from every MESA 26.4.1 control, history and profile column, hook and routine to its SPYRES counterpart in Rust and Python, with the evidence for each entry and, from then on, every difference. (2) A converter from a MESA setup (inlists and their nested includes, column lists, model and photo files, run commands) into a versioned intermediate configuration schema, with a report that gives every input item exactly one status: mapped exactly, mapped with a stated transform, not applicable, unsupported (an error naming its issue), or deprecated upstream. (3) For `run_star_extras.f90` and `run_binary_extras.f90`: a list of the hooks used and the `s%` fields read and written, each mapped to its SPYRES hook or accessor, and a generated Python or Rust skeleton; nothing is translated silently. (4) A procedure for porting later MESA releases: diff the upstream release, then update the map and converter. Acceptance includes converting every test-suite case and reproducing its results exactly. From v0.2.0 on, every change updates the map and the converter in the same pull request. |
+| v0.2.0 | Migration contract, before any departure from upstream. (1) A searchable map from every MESA 26.4.1 control, history and profile column, hook and routine to its SPYRES counterpart in Rust and Python, with the evidence for each entry and, from then on, every difference. (2) A converter from a MESA setup (inlists and their nested includes, column lists, model and photo files, run commands) into a versioned intermediate configuration schema, with a report that gives every input item exactly one status: mapped exactly, mapped with a stated transform, not applicable, unsupported (an error naming its issue), or deprecated upstream. (3) For `run_star_extras.f90` and `run_binary_extras.f90`: a list of the hooks used and the `s%` fields read and written, each mapped to its SPYRES hook or accessor, and generated Rust and Python skeletons; nothing is translated silently. Acceptance includes converting every test-suite case and reproducing its results exactly. From v0.2.0 on, every change updates the map and the converter in the same pull request. |
 | v0.3.0 | Unpin from MESA, with the frozen `mesa-26.4.1` engine kept selectable beside the improved `spyres` engine (see Run settings): simplify the package, review the code, and improve Rust performance. Departures from upstream are tracked in the map, and kept only when the project lead approves them. The glibc emulation of `#198` is removed and the recycled-buffer exception of `#83` is revisited. |
 | v0.4.0 | Python front end: a modular interface for MESA-style experiments from a notebook or script that reads and writes the v0.2.0 configuration schema, full plotting and inspection, and documentation. |
 | v0.5.0 | JAX: vectorization and automatic differentiation over the engine. |

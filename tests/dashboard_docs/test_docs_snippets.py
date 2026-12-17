@@ -12,6 +12,7 @@ import pathlib
 import re
 import sys
 import textwrap
+import tomllib
 from typing import Any
 
 import matplotlib
@@ -690,3 +691,57 @@ def test_gcc_15_2_0_citations_resolve_against_sources_manifest() -> None:
                 )
                 checked += 1
     assert checked >= 10
+
+
+def test_install_md_mesa_artifacts_matches_bundles_manifest() -> None:
+    """`docs/start/install.md` `mesa_artifacts` sizes match `bundles.toml`."""
+    bundles_toml = tomllib.loads(
+        (REPO_ROOT / "src" / "spyres" / "data" / "bundles.toml").read_text(
+            encoding="utf-8"
+        )
+    )
+    artifacts = next(
+        b for b in bundles_toml["bundles"] if b["name"] == "mesa_artifacts"
+    )
+    case_match = re.search(
+        r"all (\d+) test-suite cases", str(artifacts["description"])
+    )
+    assert case_match is not None
+    case_count = case_match.group(1)
+    comp_gb = f"{int(artifacts['archive_size_bytes']) / 1e9:.2f} GB compressed"
+    unpacked_gb = (
+        f"{int(artifacts['unpacked_size_bytes']) / 1e9:.2f} GB unpacked"
+    )
+
+    install_text = (DOCS_DIR / "start" / "install.md").read_text(
+        encoding="utf-8"
+    )
+    artifact_lines = [
+        line
+        for line in install_text.splitlines()
+        if "(`mesa_artifacts`)" in line
+    ]
+    assert len(artifact_lines) == 1
+    line = artifact_lines[0]
+    assert f"all {case_count} cases" in line
+    assert comp_gb in line
+    assert unpacked_gb in line
+
+
+def test_scripts_readme_omits_deleted_scripts_and_names_live_tools() -> None:
+    """`scripts/README.md` omits deleted scripts and names live CLI/hooks."""
+    readme = (REPO_ROOT / "scripts" / "README.md").read_text(encoding="utf-8")
+    for deleted in (
+        "collect_github_snapshot.py",
+        "github_issue_sync.py",
+        "render_readme.py",
+        "mesa_papers_common.py",
+        "mesa_papers_",
+    ):
+        assert deleted not in readme
+    for live in (
+        "spyres dashboard sync-github",
+        "mkdocs_hooks.py",
+        "scripts/docs/figures/",
+    ):
+        assert live in readme

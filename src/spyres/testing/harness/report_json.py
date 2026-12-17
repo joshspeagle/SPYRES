@@ -498,6 +498,37 @@ def _slim_history_comparison(
     )
 
 
+def _sanitize_photo_restart(
+    pr: photo_restart.RestartCheck,
+) -> photo_restart.RestartCheck:
+    """Clear volatile timing and host paths from ``photo_restart``."""
+    meta = (
+        {
+            k: (
+                _step_gate._sanitize_error_message(v)
+                if isinstance(v, str)
+                else v
+            )
+            for k, v in pr.photo_selection_meta.items()
+        }
+        if pr.photo_selection_meta is not None
+        else None
+    )
+    return dataclasses.replace(
+        pr,
+        elapsed_sec=None,
+        reason=(
+            _step_gate._sanitize_error_message(pr.reason) if pr.reason else ""
+        ),
+        strict_rejection=(
+            _step_gate._sanitize_error_message(pr.strict_rejection)
+            if pr.strict_rejection
+            else ""
+        ),
+        photo_selection_meta=meta,
+    )
+
+
 def build_deterministic_baseline_payload(
     manifest: case_manifest.HarnessManifest,
     records: list[_verdict_types.CaseHarnessRecord],
@@ -556,6 +587,11 @@ def build_deterministic_baseline_payload(
             if r.artifacts_comparison is not None
             else None
         )
+        pr = (
+            _sanitize_photo_restart(r.photo_restart)
+            if r.photo_restart is not None
+            else None
+        )
         normalized.append(
             dataclasses.replace(
                 r,
@@ -566,6 +602,7 @@ def build_deterministic_baseline_payload(
                 component_comparisons=ccomps,
                 full_comparison=fc,
                 artifacts_comparison=ac,
+                photo_restart=pr,
             )
         )
     return build_report_payload(

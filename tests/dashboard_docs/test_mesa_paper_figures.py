@@ -30,7 +30,8 @@ import pytest
 
 from spyres.testing.compare import declared_artifacts, history_types
 from spyres.testing.compare.history import types as fhc_types
-from spyres.testing.harness import _step_gate
+from spyres.testing.dashboard import _collect, _render
+from spyres.testing.harness import _step_gate, gap_markers
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -319,6 +320,39 @@ def test_coverage_map_column_sums_and_no_dashboard_json(
             checked_totals += 1
     assert checked_totals == 4
     assert "Ported (Unchecked)" not in rendered
+    for stale in ("remain unported", "silently ignore", "partly ported"):
+        assert stale not in rendered
+    assert "declared case gaps across" in rendered
+
+
+def test_coverage_map_live_status_bullets_exclude_stale_claims() -> None:
+    """Verify coverage-map bullets reflect zero declared gaps and markers."""
+    cov_mod = cast(
+        _CoverageMapRenderer,
+        _load_renderer_module(
+            "scripts/docs/render_coverage_map_page.py",
+            "render_coverage_map_page",
+        ),
+    )
+    rendered = cov_mod.render_coverage_map_markdown(ROOT)
+    hh = _collect.collect_harness_summary(ROOT)
+    hh_tot = _render._summarize_harness(hh["by_suite"])
+    if hh_tot["declared_gaps"] == 0:
+        for stale in ("remain unported", "silently ignore", "partly ported"):
+            assert stale not in rendered
+        assert "0` declared case-level gaps" in rendered
+        assert f"{hh_tot['passing']} / {hh_tot['total']}" in rendered
+    test_gaps, _ = gap_markers.load_declared_test_gaps(
+        ROOT / "benchmarks" / "history_harness" / "known_gaps.toml"
+    )
+    assert f"`{len(test_gaps)}` Markers" in rendered
+    for issue in sorted({tg.issue for tg in test_gaps}):
+        assert issue in rendered
+    assert "deferred_scope" in rendered
+    assert "#172" in rendered
+    if any(tg.issue == "#286" for tg in test_gaps):
+        assert "op_mono_op4stars" in rendered
+        assert "op_mono_master_grid" in rendered
 
 
 def test_known_gaps_mutated_counts_and_within_tol_guard(

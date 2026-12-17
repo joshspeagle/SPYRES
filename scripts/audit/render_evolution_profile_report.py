@@ -160,12 +160,14 @@ def _build_shared_sections(
         f"`allow_unsupported_controls = true` ({mode_summary}), so the runs "
         f"continued past upstream controls SPYRES does not implement and "
         f"did not execute every control requested by the inlists{diag_tail}. "
-        f"All four cases are declared known gaps in "
-        f"`benchmarks/history_harness/known_gaps.toml` and none counts as "
-        f"passing under `#143`. Although {step_matched_txt} match MESA's step "
-        f"counts identically at `{main_short}`, track differences in Section 1 "
-        f"remain non-zero; these timings profile SPYRES at `{main_short}` "
-        f"rather than a passing `#143` acceptance run."
+        f"When captured at `{main_short}`, all four cases were declared known "
+        f"gaps in `benchmarks/history_harness/known_gaps.toml` and none of "
+        f"those captured runs counted as passing under `#143` (see "
+        f"`notes/audit/case_table.md` and `docs/benchmarks/known-gaps.md` "
+        f"for current test-suite status). Although {step_matched_txt} matched "
+        f"MESA's step counts identically at `{main_short}`, track differences "
+        f"in Section 1 remained non-zero; these timings profile SPYRES at "
+        f"`{main_short}` rather than a passing `#143` acceptance run."
     )
     lines.append("")
 
