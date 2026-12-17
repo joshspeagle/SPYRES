@@ -121,7 +121,7 @@ fn reread_profile_columns(
 /// `run_star_support.f90:1823-1827,1842-1846`).
 ///
 /// # Errors
-/// Propagates [`change_model_network_with_adjust`] errors.
+/// Propagates [`crate::micro::micro::change_model_network_with_adjust`] errors.
 pub fn extend_net(
     model: &mut StarModel,
     case_dir: &Path,

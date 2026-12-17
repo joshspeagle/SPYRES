@@ -75,7 +75,7 @@ fn fortran_a8(s: &str) -> String {
 ///
 /// # Errors
 /// Returns [`StarError::IoError`] if the net files cannot be written and
-/// propagates [`change_model_network_with_adjust`] errors.
+/// propagates [`crate::micro::micro::change_model_network_with_adjust`] errors.
 pub fn check_adjust_net(
     model: &mut StarModel,
     case_dir: &Path,
