@@ -628,9 +628,9 @@ jobs:
       needs.changes.outputs.engine_runs == 'true' &&
       (startsWith(github.head_ref, 'train-') || inputs.tier == 't1')
     runs-on: macos-latest
-    # #1606: run spyres-star release oracle suites on Apple Silicon in a
+    # #1606: run all spyres-star release oracle suites on Apple Silicon in a
     # dedicated job so strict-determinism keeps >= 45m headroom.
-    timeout-minutes: 105
+    timeout-minutes: 120
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -652,8 +652,7 @@ jobs:
           SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-star-macos
         run: |
           mkdir -p "$SPYRES_RATES_CACHE"
-          cargo test -p spyres-star --lib --test controls_io --test hydro_solver --test micro --test mix_diffusion --test rotation_winds_extras --test evolve_timestep --release
-          cargo test -p spyres-star --test rsp r2_star_rsp --release
+          cargo test -p spyres-star --lib --tests --release
 
   # #682 (T1): a train PR re-runs the passing cases projected to
   # finish within 600 s, uncapped, with step counts enforced and the

@@ -516,13 +516,17 @@ fn history_log_ledd_negative_ledd_returns_zero() {
 #[test]
 fn history_ledd_columns_with_nan_ledd_follow_upstream_nan_semantics() {
     let mut model = sample_star_model();
-    model.m_grav[0] = f64::NAN;
+    model.m_grav[0] = f64::from_bits(0x7FF8_0000_0000_0000);
     let ledd = eval_ledd_erg_s(&model);
-    assert!(ledd.is_nan(), "expected NaN Ledd, got {ledd}");
+    assert_eq!(
+        ledd.to_bits(),
+        0x7FF8_0000_0000_0000,
+        "expected NaN Ledd bits, got {ledd}"
+    );
     let row = eval_map(&model, &["log_Ledd", "log_L_div_Ledd", "lum_div_Ledd"]);
     assert_eq!(as_f64(&row[0].1).to_bits(), (-99.0_f64).to_bits());
     assert_eq!(as_f64(&row[1].1).to_bits(), (-99.0_f64).to_bits());
-    assert!(as_f64(&row[2].1).is_nan());
+    assert_eq!(as_f64(&row[2].1).to_bits(), 0x7FF8_0000_0000_0000);
 }
 
 #[test]

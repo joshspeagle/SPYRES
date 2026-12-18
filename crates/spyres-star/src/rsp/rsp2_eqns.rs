@@ -482,7 +482,14 @@ mod tests {
         let mut m = model3();
         m.lum_start = vec![0.0; 3];
         assert!(eval_rsp2_profile_equations(&mut m).is_err());
-        assert!(maxval_mesa_f64(&[f64::NAN, f64::NAN]).is_nan());
+        assert_eq!(
+            maxval_mesa_f64(&[
+                f64::from_bits(0x7FF8_0000_0000_0000),
+                f64::from_bits(0x7FF8_0000_0000_0000),
+            ])
+            .to_bits(),
+            0x7FF8_0000_0000_0000
+        );
         assert_eq!(maxval_mesa_f64(&[f64::NAN, -5.0, f64::NAN, -2.0]), -2.0);
     }
 

@@ -84,29 +84,24 @@ fn solar_surface_model(colors: ColorsControls) -> StarModel {
     model
 }
 
-fn signed_magnitude(bits: u64) -> i128 {
-    if (bits >> 63) != 0 {
-        -i128::from(bits ^ (1_u64 << 63))
-    } else {
-        i128::from(bits)
-    }
-}
-
 fn ulp_distance(actual: f64, expected_bits: u64) -> u64 {
-    let expected = f64::from_bits(expected_bits);
-    if actual == 0.0 && expected == 0.0 {
+    const ABS_MASK: u64 = 0x7FFF_FFFF_FFFF_FFFF;
+    const INF_BITS: u64 = 0x7FF0_0000_0000_0000;
+    let ba = actual.to_bits();
+    if ba == expected_bits {
         return 0;
     }
-    if actual.is_nan() || expected.is_nan() {
-        return if actual.to_bits() == expected_bits {
-            0
-        } else {
-            u64::MAX
-        };
+    if (ba & ABS_MASK) > INF_BITS || (expected_bits & ABS_MASK) > INF_BITS {
+        return u64::MAX;
     }
-    let a = signed_magnitude(actual.to_bits());
-    let b = signed_magnitude(expected_bits);
-    u64::try_from((a - b).unsigned_abs()).unwrap_or(u64::MAX)
+    let ordered = |bits: u64| -> u64 {
+        if (bits >> 63) != 0 {
+            !bits
+        } else {
+            bits | (1_u64 << 63)
+        }
+    };
+    ordered(ba).abs_diff(ordered(expected_bits))
 }
 
 #[test]
