@@ -20,11 +20,13 @@ use crate::init::relax_entropy::{
     parse_entropy_profile_str, RelaxEntropyTarget,
 };
 use crate::init::relax_mass_comp::{
-    do_relax_angular_momentum, do_relax_composition,
-    RelaxAngularMomentumConfig, do_relax_mass, do_relax_mass_scale,
+    do_relax_angular_momentum, do_relax_composition, do_relax_mass,
+    do_relax_mass_scale, RelaxAngularMomentumConfig,
 };
 use crate::inlist::runner::StarExtras;
-use crate::io::model_io::read_mod_str_with_dir;
+use crate::io::model_io::{
+    read_mod_str_with_dir, read_mod_str_with_net_hook, ModNetSetupHook,
+};
 use crate::state::model::StarModel;
 
 /// Resolves a `.mod` model file path against `case_dir`.
@@ -53,6 +55,18 @@ pub(super) fn load_saved_mod(
     controls: StarControls,
     job: StarJobControls,
 ) -> Result<StarModel, StarError> {
+    load_saved_mod_with_net_hook(case_dir, model_name, controls, job, None)
+}
+
+/// [`load_saved_mod`] invoking an optional upstream `set_net` hook at
+/// `star/private/read_model.f90:381`.
+pub(super) fn load_saved_mod_with_net_hook(
+    case_dir: &Path,
+    model_name: &str,
+    controls: StarControls,
+    job: StarJobControls,
+    net_hook: Option<ModNetSetupHook<'_>>,
+) -> Result<StarModel, StarError> {
     let trimmed = model_name.trim();
     if trimmed.is_empty() {
         return Err(StarError::InvalidInput(String::from(
@@ -71,7 +85,18 @@ pub(super) fn load_saved_mod(
             mod_path.display()
         ))
     })?;
-    read_mod_str_with_dir(&text, controls, job, Some(case_dir))
+    if let Some(hook) = net_hook {
+        read_mod_str_with_net_hook(
+            &text,
+            controls,
+            job,
+            Some(case_dir),
+            Some(hook),
+            false,
+        )
+    } else {
+        read_mod_str_with_dir(&text, controls, job, Some(case_dir))
+    }
 }
 
 /// Clears nuclear energy generation rates and abundance derivatives before
@@ -172,7 +197,9 @@ pub(crate) fn finish_load_model_for(
     // (`star/private/rsp.f90:256`).
     if model.controls.rsp_flag {
         let build = model.job.create_rsp_model;
-        return crate::rsp::driver::rsp_finish_load_model(model, build, restart);
+        return crate::rsp::driver::rsp_finish_load_model(
+            model, build, restart,
+        );
     }
     model.layout = VarLayout::from_controls(model.species, &model.controls);
     model.brunt_b.fill(0.0);
@@ -480,11 +507,13 @@ pub(super) fn do_relax_initial_angular_momentum(
             path.display()
         ))
     })?;
-    let (xq, angular_momentum) = parse_angular_momentum_profile_str(&text, fname)?;
+    let (xq, angular_momentum) =
+        parse_angular_momentum_profile_str(&text, fname)?;
     let config = RelaxAngularMomentumConfig {
         timescale_for_relax_angular_momentum: job
             .timescale_for_relax_angular_momentum,
-        max_dt_for_relax_angular_momentum: job.max_dt_for_relax_angular_momentum,
+        max_dt_for_relax_angular_momentum: job
+            .max_dt_for_relax_angular_momentum,
         num_timescales_for_relax_angular_momentum: job
             .num_timescales_for_relax_angular_momentum,
         constant_omega_center: job.relax_angular_momentum_constant_omega_center,

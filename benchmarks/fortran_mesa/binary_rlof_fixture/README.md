@@ -26,7 +26,7 @@ followed on step 2 by an artificial `fr_hard = 1e-5` hard limit and
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
 | `(1.5, 1.0, 0.45 d)` | MESA `26.4.1` (`max_number_retries = 40`) | `125.0` | `3` (`1` bound + step-1 cuts) | `6` | `17` (`23` solver retries total) | `15` | `max_number_retries` (`min dt = 18.37 s`) |
 | `(2.0, 1.5, 0.5045 d)` | MESA `26.4.1` | `1000.0` | `0` (`2` iters, `11` RLOF tries) | `0` | `7` (transient during `fr_hard` cuts) | `52` | `min_timestep_limit` (`5.47e-7 s`; remesh `dR/R = 4.44e-4 > 1e-5`) |
-| `(1.5, 1.0, 0.45 d)` | SPYRES probe (`152-159-audit-code-fixes`) | `125.0` (`3.945e9 s`) | `1` (`6` solver calls) | n/a | `16` total retries by step 2 (`42` calls) | n/a | `dt` collapses to `9.184 s` (step 2) and `1.794e-2 s` (step 3); `checkpoint_child_process_restart_test` times out at `120 s` |
+| `(1.5, 1.0, 0.45 d)` | SPYRES (`#342`, `binary_counters.rs`) | `125.0` | `3` (`44` solver calls, all `CALL` records bit-identical to MESA) | `6` | `17` (`23` solver retries total) | `15` | `max_number_retries` (`41` retries, `82` calls; same retry class as MESA at every model-2 call) |
 
 On the unrelaxed `1.5 Msun` ZAMS setup, MESA `26.4.1` fails step 1's initial
 `1e3 yr` attempt (`logT > hydro_mtx_max_allowed_logT` at zone `2318`), cuts `dt`
@@ -78,3 +78,41 @@ python benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_instrumented
   --mesa-dir "$MESA_DIR" --mesasdk-root "$MESASDK_ROOT" --scratch <empty directory>
 ```
 
+### Every-call comparison (`#342`)
+
+`instrumented/run_every_call_dump.py` builds an overlay with the step-dump
+records of `benchmarks/fortran_mesa/stepdumps/stepdump_patch.py` (output
+only). In that overlay, `STATE`, `DM`, `AUX` and `EQU` are written at every
+solver call, not only at the first call of a model. It then runs this case
+for models 1 and 2. The SPYRES counterpart is the example
+`crates/spyres-binary/examples/binary_rlof_every_call_dump.rs`, which sets the
+`SPYRES_STEPDUMP_EVERY_CALL` option of the step dump. Neither dump is
+committed (each is about 100 MB).
+
+```bash
+python benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_every_call_dump.py \
+  --mesa-dir "$MESA_DIR" --mesasdk-root "$MESASDK_ROOT" --scratch <empty directory A>
+cargo run --profile ci -p spyres-binary --example binary_rlof_every_call_dump \
+  -- <empty directory B>
+C=benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/compare_calls.py
+python $C calls    A/mesa.stepdump B/dump.txt              # dt, residual_norm, max_residual per call
+python $C records  A/mesa.stepdump B/dump.txt --calls 23,44 # differing records per call
+python $C zones    A/mesa.stepdump B/dump.txt 44 AUX 6     # one column per zone, in ULP
+python $C classify A/work/run.log  B/trace.jsonl           # model-2 retry class per call
+```
+
+The MESA script exits with an error unless `./rn` returns 0 and leaves a
+non-empty dump and a `run.log` that ends on `max_number_retries`. The
+comparator fails closed: different call counts, zone sets or row lengths are
+errors, not "no difference". `calls` and `records` take
+`--allow-length-mismatch` to compare the common prefix of two runs with
+different call counts.
+
+`AUX` columns are `Peos opacity gradT gradr grada eps_nuc mlt_vc chiRho chiT
+Cp`. This comparison located `#342`. The donor's `have_mlt_vc` was rolled
+back by the binary redo and retry restores, so SPYRES used the MLT fallback
+where MESA uses TDC. Model 1's state was identical, but `mlt_vc` and `gradT`
+differed from call 3 on. With the fix:
+- all 44 model-1 `CALL` records match MESA bit for bit;
+- the TDC `mlt_vc` differs by at most 15 ULP (`#1943`);
+- every model-2 call has the same retry class in both codes.

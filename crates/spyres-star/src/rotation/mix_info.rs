@@ -983,6 +983,14 @@ pub(crate) fn calc_sige(
     }
 }
 
+fn set_st_mesa_error(what: &str, k: usize, lines: &str) -> StarError {
+    StarError::InvalidInput(format!(
+        "mesa_error in set_ST: bad {what} at face {} \
+         (star/private/rotation_mix_info.f90:{lines})",
+        k + 1
+    ))
+}
+
 /// `set_ST` (`star/private/rotation_mix_info.f90:1137-1346`): Spruit-Tayler
 /// dynamo diffusivity `D_ST` and viscosity `nu_ST`, with S.-C. Yoon's 2003
 /// modifications.
@@ -1052,10 +1060,7 @@ fn set_st(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
                 * spyres_math::pow3(xmagq)
                 * spyres_math::pow4(xmagwn);
             if is_bad(xmags0) {
-                return Err(StarError::ConvergenceFailure(format!(
-                    "set_ST: bad xmags0 at face {} (star/private/rotation_mix_info.f90:1203-1218)",
-                    k + 1
-                )));
+                return Err(set_st_mesa_error("xmags0", k, "1206-1220"));
             }
             xmageta0 = spyres_math::pow4(xmagq)
                 * spyres_math::pow6(xmagwn)
@@ -1100,10 +1105,7 @@ fn set_st(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
         if xmagnt > 0.0 && xmagnmu > 0.0 && xmags0 + xmags1 != 0.0 {
             xmagsm = xmags0 * xmags1 / (xmags0 + xmags1);
             if is_bad(xmagsm) {
-                return Err(StarError::ConvergenceFailure(format!(
-                    "set_ST: bad xmagsm at face {} (star/private/rotation_mix_info.f90:1250-1259)",
-                    k + 1
-                )));
+                return Err(set_st_mesa_error("xmagsm", k, "1252-1259"));
             }
             xmagqm = xmagq0 + xmagq1;
             xmagetam = xmageta0 * xmageta1 / (xmageta0 + xmageta1);
@@ -1163,10 +1165,7 @@ fn set_st(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
         rm.d_st[k] = f_min_mesa(xmagdif, xmagnu) * xmagfdif;
         rm.nu_st[k] = xmagnu * xmagfnu;
         if is_bad(rm.d_st[k]) {
-            return Err(StarError::ConvergenceFailure(format!(
-                "set_ST: bad D_ST at face {} (star/private/rotation_mix_info.f90:1315-1334)",
-                k + 1
-            )));
+            return Err(set_st_mesa_error("D_ST", k, "1319-1335"));
         }
     }
     rm.d_st[0] = rm.d_st[1];

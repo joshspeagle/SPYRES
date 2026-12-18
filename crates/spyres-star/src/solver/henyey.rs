@@ -610,8 +610,9 @@ fn stepdump_loc(loc: Option<(usize, usize)>) -> [i64; 2] {
     loc.map_or([-1, -1], |(k, j)| [k as i64 + 1, j as i64 + 1])
 }
 
-/// Writes the `CALL` record and, at the first call of a model, the `STATE`,
-/// `DM` and `EQU` records (`star_solver.f90:274-282`, `#372`).
+/// Writes the `CALL` record and, at the first call of a model (every call
+/// with `SPYRES_STEPDUMP_EVERY_CALL`), the `STATE`, `DM`, `AUX` and `EQU`
+/// records (`star_solver.f90:274-282`, `#372`, `#342`).
 fn stepdump_call(
     model: &StarModel,
     sys: &HenyeySystem,
@@ -633,7 +634,7 @@ fn stepdump_call(
                 &[model.dt, residual_norm, max_residual],
                 &stepdump_loc(loc),
             );
-            if !new_model {
+            if !new_model && !crate::io::stepdump::every_call() {
                 return;
             }
             let nvh = model.layout.nvar_hydro;

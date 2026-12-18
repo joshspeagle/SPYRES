@@ -491,6 +491,633 @@ fn install_and_carry_extras_hooks_preserve_rotation_and_am_mixing_hooks() {
     assert!(dst.aux.other_am_mixing.is_some());
 }
 
+struct TestTempDir(std::path::PathBuf);
+
+impl TestTempDir {
+    fn new(tag: &str) -> Self {
+        let dir = empty_case_dir(tag);
+        Self(dir)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TestTempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const BASIC_NET_SPECIES: usize = 8;
+
+#[derive(Debug, Clone, PartialEq)]
+struct RateFactorCallRecord {
+    species: usize,
+    chem_id_empty: bool,
+    iso_names_empty: bool,
+    nz: usize,
+    mstar: f64,
+    xmstar: f64,
+    m_center: f64,
+    job_net_name: String,
+    num_isos: usize,
+    num_reactions: usize,
+    xtra_0: f64,
+    ixtra_0: i32,
+    lxtra_0: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct InitialModelHookSaw {
+    species: usize,
+    chem_id_empty: bool,
+    iso_names_empty: bool,
+    mstar: f64,
+    xmstar: f64,
+    m_center: f64,
+    factors: Option<Vec<f64>>,
+}
+
+#[derive(Default)]
+struct RateFactorRouteProbe {
+    records: Vec<RateFactorCallRecord>,
+    factor_scale: f64,
+    set_x_ctrl_0: Option<f64>,
+    set_alpha: Option<f64>,
+    set_pgstar_flag: Option<bool>,
+    initial_model_hook_saw: Option<InitialModelHookSaw>,
+    rsp_hook_saw: Option<usize>,
+}
+
+impl RateFactorRouteProbe {
+    fn new(factor_scale: f64) -> Self {
+        Self {
+            factor_scale,
+            ..Self::default()
+        }
+    }
+}
+
+impl crate::inlist::runner::StarExtras for RateFactorRouteProbe {
+    fn set_rate_factors(
+        &mut self,
+        model: &mut StarModel,
+        net_info: &spyres_net::NetGeneralInfo,
+    ) -> Result<(), StarError> {
+        self.records.push(RateFactorCallRecord {
+            species: model.species,
+            chem_id_empty: model.chem_id.is_empty(),
+            iso_names_empty: model.iso_names.is_empty(),
+            nz: model.nz,
+            mstar: model.mstar,
+            xmstar: model.xmstar,
+            m_center: model.m_center,
+            job_net_name: model.job.net_name.trim_end().to_string(),
+            num_isos: net_info.num_isos,
+            num_reactions: net_info.num_reactions,
+            xtra_0: model.aux.step_hist.xtra[0],
+            ixtra_0: model.aux.step_hist.ixtra[0],
+            lxtra_0: model.aux.step_hist.lxtra[0],
+        });
+        model.aux.rate_factors = Some((
+            model.net_definition,
+            vec![self.factor_scale; net_info.num_reactions],
+        ));
+        if let Some(x0) = self.set_x_ctrl_0 {
+            if model.controls.x_ctrl.is_empty() {
+                model.controls.x_ctrl.push(x0);
+            } else {
+                model.controls.x_ctrl[0] = x0;
+            }
+        }
+        if let Some(alpha) = self.set_alpha {
+            model.controls.mixing_length_alpha = alpha;
+        }
+        if let Some(pgstar) = self.set_pgstar_flag {
+            model.job.pgstar_flag = pgstar;
+        }
+        Ok(())
+    }
+
+    fn other_build_initial_model(
+        &mut self,
+        model: &mut StarModel,
+        _bundle: &InlistBundle,
+    ) -> Result<bool, StarError> {
+        self.initial_model_hook_saw = Some(InitialModelHookSaw {
+            species: model.species,
+            chem_id_empty: model.chem_id.is_empty(),
+            iso_names_empty: model.iso_names.is_empty(),
+            mstar: model.mstar,
+            xmstar: model.xmstar,
+            m_center: model.m_center,
+            factors: model.aux.rate_factors.as_ref().map(|(_, f)| f.clone()),
+        });
+        let mut built = crate::init::zams::load_zams_model(
+            model.controls.clone(),
+            model.job.clone(),
+        )?;
+        built.net_definition = model.net_definition;
+        built.eos_config = model.eos_config;
+        built.kap_config = model.kap_config.clone();
+        built.aux.rate_factors = model.aux.rate_factors.clone();
+        built.aux.net_search_dir = model.aux.net_search_dir.clone();
+        built.rates_run = model.rates_run.clone();
+        built.controls.x_ctrl = model.controls.x_ctrl.clone();
+        built.controls.mixing_length_alpha = model.controls.mixing_length_alpha;
+        built.controls_namelist = model.controls_namelist.clone();
+        *model = built;
+        Ok(true)
+    }
+
+    fn other_rsp_build_model(
+        &mut self,
+        model: &mut StarModel,
+        _bundle: &InlistBundle,
+    ) -> Result<Option<crate::inlist::runner::RspBuildOutcome>, StarError> {
+        self.rsp_hook_saw = Some(model.species);
+        Ok(Some(crate::inlist::runner::RspBuildOutcome::Terminate(
+            String::from("r9_rsp_probe"),
+        )))
+    }
+}
+
+fn runnable_bundle(case_dir: std::path::PathBuf) -> InlistBundle {
+    let mut bundle = dispatch_bundle(case_dir);
+    bundle.controls.zbase = 0.02;
+    bundle.kap_config.zbase = 0.02;
+    bundle
+}
+
+fn expected_net_dims(net_name: &str) -> (usize, usize) {
+    let g = spyres_net::NetGeneralInfo::from_name(net_name)
+        .expect("load expected net");
+    (g.num_isos, g.num_reactions)
+}
+
+fn write_zams_saved_mod(dir: &std::path::Path, filename: &str) -> StarModel {
+    let zams = crate::init::zams::load_zams_model(
+        StarControls::default(),
+        StarJobControls::default(),
+    )
+    .expect("builtin zams");
+    let mod_text =
+        crate::io::model_io::write_mod_string(&zams).expect("write mod");
+    std::fs::write(dir.join(filename), mod_text).expect("write mod file");
+    zams
+}
+
+fn saved_mod_bundle(
+    dir: &std::path::Path,
+    filename: &str,
+    ref_model: &StarModel,
+) -> InlistBundle {
+    let mut bundle = runnable_bundle(dir.to_path_buf());
+    bundle.controls.initial_mass = ref_model.controls.initial_mass;
+    bundle.controls.initial_z = ref_model.controls.initial_z;
+    bundle.job.load_saved_model = true;
+    bundle.job.saved_model_name = String::from(filename);
+    bundle
+}
+
+#[test]
+fn model_builder_zams_call1_sees_zero_species_empty_chem_and_full_xmstar() {
+    let dir = TestTempDir::new("r9_zams_c1");
+    let bundle = runnable_bundle(dir.path().to_path_buf());
+    let mut probe = RateFactorRouteProbe::new(2.75);
+    init_or_update_model_from_bundle(&bundle, None, &mut probe)
+        .expect("zams init");
+    assert_eq!(probe.records.len(), 2);
+    let r0 = &probe.records[0];
+    assert_eq!(r0.species, 0);
+    assert!(r0.chem_id_empty);
+    assert!(r0.iso_names_empty);
+    assert_eq!(r0.nz, 0);
+    assert_eq!(r0.xmstar.to_bits(), r0.mstar.to_bits());
+    assert_eq!(r0.m_center.to_bits(), 0.0_f64.to_bits());
+}
+
+#[test]
+fn model_builder_zams_call2_sees_basic_net_species_and_chem_names() {
+    let dir = TestTempDir::new("r9_zams_c2");
+    let bundle = runnable_bundle(dir.path().to_path_buf());
+    let (exp_isos, exp_rxns) = expected_net_dims("basic.net");
+    assert_eq!(exp_isos, BASIC_NET_SPECIES);
+    let mut probe = RateFactorRouteProbe::new(2.75);
+    init_or_update_model_from_bundle(&bundle, None, &mut probe)
+        .expect("zams init");
+    let r1 = &probe.records[1];
+    assert_eq!(r1.species, BASIC_NET_SPECIES);
+    assert_eq!(r1.num_isos, BASIC_NET_SPECIES);
+    assert_eq!(r1.num_reactions, exp_rxns);
+    assert!(!r1.chem_id_empty);
+    assert!(!r1.iso_names_empty);
+    assert_eq!(r1.nz, 0);
+}
+
+#[test]
+fn model_builder_zams_persists_hook_rate_factors_controls_and_job_edits() {
+    let dir = TestTempDir::new("r9_zams_persist");
+    let bundle = runnable_bundle(dir.path().to_path_buf());
+    let (_, exp_rxns) = expected_net_dims("basic.net");
+    let mut probe = RateFactorRouteProbe::new(2.75);
+    probe.set_x_ctrl_0 = Some(19.5);
+    probe.set_alpha = Some(2.35);
+    probe.set_pgstar_flag = Some(true);
+    let model = init_or_update_model_from_bundle(&bundle, None, &mut probe)
+        .expect("zams init");
+    let (def, factors) = model
+        .aux
+        .rate_factors
+        .as_ref()
+        .expect("rate_factors stored");
+    assert_eq!(*def, model.net_definition);
+    assert_eq!(factors, &vec![2.75; exp_rxns]);
+    assert_eq!(model.controls.x_ctrl[0].to_bits(), 19.5_f64.to_bits());
+    assert_eq!(
+        model.controls.mixing_length_alpha.to_bits(),
+        2.35_f64.to_bits()
+    );
+    assert!(model.job.pgstar_flag);
+}
+
+#[test]
+fn model_builder_pre_ms_call1_sees_zero_species_and_zero_xmstar_and_call2_populated(
+) {
+    let dir = TestTempDir::new("r9_prems");
+    let mut bundle = runnable_bundle(dir.path().to_path_buf());
+    bundle.job.create_pre_ms_model = true;
+    bundle.job.pre_ms_relax_num_steps = 0;
+    let mut probe = RateFactorRouteProbe::new(4.5);
+    init_or_update_model_from_bundle(&bundle, None, &mut probe)
+        .expect("pre_ms init");
+    assert_eq!(probe.records.len(), 2);
+    let r0 = &probe.records[0];
+    assert_eq!(r0.species, 0);
+    assert!(r0.chem_id_empty);
+    assert_eq!(r0.nz, 0);
+    assert_eq!(r0.xmstar.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(r0.m_center.to_bits(), r0.mstar.to_bits());
+    let r1 = &probe.records[1];
+    assert_eq!(r1.species, BASIC_NET_SPECIES);
+    assert!(!r1.chem_id_empty);
+}
+
+#[test]
+fn model_builder_pre_ms_missing_h1_net_fails_after_first_set_rate_factors_call()
+{
+    let dir = TestTempDir::new("r9_prems_noh1");
+    std::fs::write(dir.path().join("no_h1.net"), "add_iso(he4)\n")
+        .expect("write no_h1.net");
+    let mut bundle = runnable_bundle(dir.path().to_path_buf());
+    bundle.job.create_pre_ms_model = true;
+    bundle.job.change_net = true;
+    bundle.job.new_net_name = String::from("no_h1.net");
+    let mut probe = RateFactorRouteProbe::new(1.0);
+    let err = init_or_update_model_from_bundle(&bundle, None, &mut probe)
+        .expect_err("missing h1 must fail at net h1/he4 check");
+    assert!(err.to_string().contains("both h1 and he4"), "{err}");
+    assert_eq!(probe.records.len(), 1);
+    assert_eq!(probe.records[0].species, 0);
+    assert!(probe.records[0].chem_id_empty);
+}
+
+#[test]
+fn model_builder_pre_ms_change_net_sets_job_net_name_before_call1() {
+    let dir = TestTempDir::new("r9_prems_chgnet");
+    let mut bundle = runnable_bundle(dir.path().to_path_buf());
+    bundle.job.create_pre_ms_model = true;
+    bundle.job.change_initial_net = true;
+    bundle.job.new_net_name = String::from("o18_and_ne22.net");
+    bundle.job.pre_ms_relax_num_steps = 0;
+    let mut probe = RateFactorRouteProbe::new(1.0);
+    init_or_update_model_from_bundle(&bundle, None, &mut probe)
+        .expect("pre_ms change_initial_net init");
+    assert_eq!(probe.records.len(), 2);
+    assert_eq!(probe.records[0].job_net_name, "o18_and_ne22.net");
+}
+
+#[test]
+fn model_builder_pre_ms_stock_hook_invalid_special_factor_fails_in_set_net_before_build(
+) {
+    let dir = TestTempDir::new("r9_prems_stock_badfac");
+    let mut bundle = runnable_bundle(dir.path().to_path_buf());
+    bundle.job.create_pre_ms_model = true;
+    bundle.job.num_special_rate_factors = 1;
+    bundle.job.reaction_for_special_factor[0] =
+        String::from("no_such_reaction_xyz");
+    bundle.job.special_rate_factor[0] = 2.5;
+    let mut extras = crate::inlist::runner::DefaultStarExtras;
+    let err = init_or_update_model_from_bundle(&bundle, None, &mut extras)
+        .expect_err("unknown reaction_for_special_factor must fail in set_net");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("reaction_for_special_factor not found"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn model_builder_create_initial_model_runs_set_net_with_zero_xmstar() {
+    let dir = TestTempDir::new("r9_init_model");
+    let mut bundle = runnable_bundle(dir.path().to_path_buf());
+    bundle.controls.initial_mass = 1.65e30 / spyres_const::MSUN;
+    bundle.controls.initial_z = 1.0e-4;
+    bundle.controls.zbase = 1.0e-4;
+    bundle.controls.initial_y = 0.28;
+    bundle.kap_config.zbase = 1.0e-4;
+    bundle.job.create_initial_model = true;
+    bundle.job.mass_in_gm_for_create_initial_model = 1.65e30;
+    bundle.job.radius_in_cm_for_create_initial_model = 6.0e10;
+    bundle.job.center_log_p_1st_try_for_create_initial_model = 10.9;
+    bundle.job.entropy_1st_try_for_create_initial_model = 11.5;
+    bundle.job.initial_model_eps = 0.05;
+    bundle.job.initial_model_relax_num_steps = 0;
+    let mut probe = RateFactorRouteProbe::new(3.5);
+    let model = init_or_update_model_from_bundle(&bundle, None, &mut probe)
+        .expect("create_initial_model init");
+    let (_, exp_rxns) = expected_net_dims("basic.net");
+    assert_eq!(probe.records.len(), 2);
+    assert_eq!(probe.records[0].species, 0);
+    assert_eq!(probe.records[0].xmstar.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(
+        probe.records[0].m_center.to_bits(),
+        probe.records[0].mstar.to_bits()
+    );
+    assert_eq!(probe.records[1].species, BASIC_NET_SPECIES);
+    let (_, factors) = model.aux.rate_factors.as_ref().expect("rate_factors");
+    assert_eq!(factors, &vec![3.5; exp_rxns]);
+}
+
+#[test]
+fn model_builder_other_build_initial_model_sees_populated_net_and_zero_xmstar_after_set_net(
+) {
+    let dir = TestTempDir::new("r9_other_init");
+    let mut bundle = runnable_bundle(dir.path().to_path_buf());
+    bundle.job.create_initial_model = true;
+    bundle.job.use_other_build_initial_model = true;
+    bundle.job.initial_model_relax_num_steps = 0;
+    let (_, exp_rxns) = expected_net_dims("basic.net");
+    let mut probe = RateFactorRouteProbe::new(3.125);
+    probe.set_x_ctrl_0 = Some(7.5);
+    let model = init_or_update_model_from_bundle(&bundle, None, &mut probe)
+        .expect("other_build_initial_model init");
+    assert_eq!(probe.records.len(), 2);
+    let saw = probe
+        .initial_model_hook_saw
+        .as_ref()
+        .expect("other_build_initial_model called");
+    assert_eq!(saw.species, BASIC_NET_SPECIES);
+    assert!(!saw.chem_id_empty);
+    assert!(!saw.iso_names_empty);
+    assert_eq!(saw.xmstar.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(saw.m_center.to_bits(), saw.mstar.to_bits());
+    assert_eq!(saw.factors.as_ref(), Some(&vec![3.125; exp_rxns]));
+    assert_eq!(model.controls.x_ctrl[0].to_bits(), 7.5_f64.to_bits());
+}
+
+#[test]
+fn model_builder_load_saved_model_call1_sees_header_species_and_empty_chem_names(
+) {
+    let dir = TestTempDir::new("r9_saved_mod_c1");
+    let zams = write_zams_saved_mod(dir.path(), "saved.mod");
+    let bundle = saved_mod_bundle(dir.path(), "saved.mod", &zams);
+    let mut probe = RateFactorRouteProbe::new(5.5);
+    init_or_update_model_from_bundle(&bundle, None, &mut probe)
+        .expect("load_saved_model init");
+    assert_eq!(probe.records.len(), 2);
+    assert_eq!(probe.records[0].species, zams.species);
+    assert!(probe.records[0].chem_id_empty);
+    assert!(probe.records[0].iso_names_empty);
+    assert_eq!(probe.records[0].nz, 0);
+    assert_eq!(probe.records[1].species, zams.species);
+    assert!(!probe.records[1].chem_id_empty);
+}
+
+#[test]
+fn model_builder_load_saved_model_persists_non_x_ctrl_and_job_edits_from_hook()
+{
+    let dir = TestTempDir::new("r9_saved_mod_edits");
+    let zams = write_zams_saved_mod(dir.path(), "saved.mod");
+    let bundle = saved_mod_bundle(dir.path(), "saved.mod", &zams);
+    let mut probe = RateFactorRouteProbe::new(5.5);
+    probe.set_x_ctrl_0 = Some(42.5);
+    probe.set_alpha = Some(2.45);
+    probe.set_pgstar_flag = Some(true);
+    let model = init_or_update_model_from_bundle(&bundle, None, &mut probe)
+        .expect("load_saved_model init");
+    assert_eq!(model.controls.x_ctrl[0].to_bits(), 42.5_f64.to_bits());
+    assert_eq!(
+        model.controls.mixing_length_alpha.to_bits(),
+        2.45_f64.to_bits()
+    );
+    assert!(model.job.pgstar_flag);
+}
+
+#[test]
+fn model_builder_carried_over_stage_uses_new_stage_special_rate_factors() {
+    let dir = TestTempDir::new("r9_carry_factors");
+    let mut extras = crate::inlist::runner::DefaultStarExtras;
+    let mut stage1 = runnable_bundle(dir.path().to_path_buf());
+    stage1.job.num_special_rate_factors = 1;
+    stage1.job.reaction_for_special_factor[0] = String::from("rpp_to_he3");
+    stage1.job.special_rate_factor[0] = 2.5;
+    let prev = init_or_update_model_from_bundle(&stage1, None, &mut extras)
+        .expect("stage1 zams");
+
+    let mut stage2 = runnable_bundle(dir.path().to_path_buf());
+    stage2.controls.initial_mass = prev.controls.initial_mass;
+    stage2.controls.initial_z = prev.controls.initial_z;
+    stage2.job.num_special_rate_factors = 1;
+    stage2.job.reaction_for_special_factor[0] = String::from("rpp_to_he3");
+    stage2.job.special_rate_factor[0] = 7.25;
+    let next =
+        init_or_update_model_from_bundle(&stage2, Some(prev), &mut extras)
+            .expect("stage2 carried over");
+    let g = spyres_net::NetGeneralInfo::from_name("basic.net")
+        .expect("load basic.net");
+    let rxn_idx = g
+        .reaction_index_by_name("rpp_to_he3")
+        .expect("rpp_to_he3 index")
+        - 1;
+    let (_, factors) =
+        next.aux.rate_factors.as_ref().expect("stage2 rate_factors");
+    assert_eq!(factors[rxn_idx].to_bits(), 7.25_f64.to_bits());
+}
+
+#[test]
+fn model_builder_carried_over_stage_preserves_prev_xtra_and_hook_control_job_edits(
+) {
+    let dir = TestTempDir::new("r9_carry_xtra_edits");
+    let mut stage1 = runnable_bundle(dir.path().to_path_buf());
+    let mut stock = crate::inlist::runner::DefaultStarExtras;
+    let mut prev = init_or_update_model_from_bundle(&stage1, None, &mut stock)
+        .expect("stage1 zams");
+    prev.aux.step_hist.xtra[0] = 9.5;
+    prev.aux.step_hist.ixtra[0] = 17;
+    prev.aux.step_hist.lxtra[0] = true;
+
+    let mut stage2 = runnable_bundle(dir.path().to_path_buf());
+    stage2.controls.initial_mass = prev.controls.initial_mass;
+    stage2.controls.initial_z = prev.controls.initial_z;
+    let mut probe = RateFactorRouteProbe::new(6.0);
+    probe.set_alpha = Some(2.65);
+    probe.set_pgstar_flag = Some(true);
+    let next =
+        init_or_update_model_from_bundle(&stage2, Some(prev), &mut probe)
+            .expect("stage2 carried over");
+    assert_eq!(probe.records.len(), 2);
+    assert_eq!(probe.records[0].xtra_0.to_bits(), 9.5_f64.to_bits());
+    assert_eq!(probe.records[0].ixtra_0, 17);
+    assert!(probe.records[0].lxtra_0);
+    assert_eq!(next.aux.step_hist.xtra[0].to_bits(), 9.5_f64.to_bits());
+    assert_eq!(next.aux.step_hist.ixtra[0], 17);
+    assert!(next.aux.step_hist.lxtra[0]);
+    assert_eq!(
+        next.controls.mixing_length_alpha.to_bits(),
+        2.65_f64.to_bits()
+    );
+    assert!(next.job.pgstar_flag);
+    let _ = &mut stage1;
+}
+
+#[test]
+fn model_builder_create_merger_model_runs_set_net_on_star1_with_header_species()
+{
+    let dir = TestTempDir::new("r9_merger_star1");
+    let zams = write_zams_saved_mod(dir.path(), "s1.mod");
+    let mut bundle = runnable_bundle(dir.path().to_path_buf());
+    bundle.controls.initial_mass = zams.controls.initial_mass;
+    bundle.controls.initial_z = zams.controls.initial_z;
+    bundle.job.misc.create_merger_model = true;
+    bundle.job.misc.saved_model_for_merger_1 = String::from("s1.mod");
+    bundle.job.misc.saved_model_for_merger_2 = String::from("missing_s2.mod");
+    let mut probe = RateFactorRouteProbe::new(2.0);
+    let err = init_or_update_model_from_bundle(&bundle, None, &mut probe)
+        .expect_err("missing star 2 mod fails after star 1 load");
+    let _ = err;
+    assert_eq!(probe.records.len(), 2);
+    assert_eq!(probe.records[0].species, zams.species);
+    assert!(probe.records[0].chem_id_empty);
+    assert_eq!(probe.records[1].species, zams.species);
+    assert!(!probe.records[1].chem_id_empty);
+}
+
+#[test]
+fn model_builder_create_rsp_model_call1_sees_rsp_nz_and_zero_xmstar_before_hook(
+) {
+    let dir = TestTempDir::new("r9_rsp");
+    let mut bundle = runnable_bundle(dir.path().to_path_buf());
+    bundle.job.create_rsp_model = true;
+    bundle.controls.rsp.use_other_rsp_build_model = true;
+    let expected_nz = bundle.controls.rsp.nz;
+    let (exp_o18_isos, _) = expected_net_dims("o18_and_ne22.net");
+    let mut probe = RateFactorRouteProbe::new(6.25);
+    let outcome =
+        init_or_update_model_from_bundle_outcome(&bundle, None, &mut probe)
+            .expect("rsp build outcome");
+    assert!(
+        matches!(outcome, InitModelOutcome::Terminate(ref s) if s == "r9_rsp_probe")
+    );
+    assert_eq!(probe.records.len(), 2);
+    assert_eq!(probe.records[0].species, 0);
+    assert!(probe.records[0].chem_id_empty);
+    assert_eq!(probe.records[0].nz, expected_nz);
+    assert_eq!(probe.records[0].xmstar.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(
+        probe.records[0].m_center.to_bits(),
+        probe.records[0].mstar.to_bits()
+    );
+    assert_eq!(probe.records[1].species, exp_o18_isos);
+    assert_eq!(probe.rsp_hook_saw, Some(exp_o18_isos));
+}
+
+#[test]
+fn model_builder_load_rsp_saved_model_calls_set_rate_factors_twice() {
+    let dir = TestTempDir::new("r9_load_rsp_mod");
+    let src_mod = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/golden/rsp/rsp_Delta_Scuti_cycle0.mod");
+    std::fs::copy(&src_mod, dir.path().join("rsp.mod")).expect("copy rsp.mod");
+    let inlist_path = dir.path().join("inlist");
+    std::fs::write(
+        &inlist_path,
+        "&star_job\n\
+         load_saved_model = .true.\n\
+         load_model_filename = 'rsp.mod'\n\
+         set_initial_dt = .true.\n\
+         seconds_for_initial_dt = 160.0d0\n\
+         /\n\
+         &eos\n/\n\
+         &kap\n\
+         Zbase = 0.02d0\n\
+         /\n\
+         &controls\n\
+         RSP_mass = 2.0\n\
+         RSP_Teff = 6900\n\
+         RSP_L = 30\n\
+         RSP_X = 0.70\n\
+         RSP_Z = 0.02\n\
+         RSP_alfa = 1.2d0\n\
+         RSP_alfam = 0.25d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+    let bundle = InlistBundle::from_file(&inlist_path).expect("load inlist");
+    let (exp_isos, _) = expected_net_dims("o18_and_ne22.net");
+    let mut probe = RateFactorRouteProbe::new(5.0);
+    let loaded = init_or_update_model_from_bundle(&bundle, None, &mut probe)
+        .expect("load rsp.mod");
+    assert!(loaded.controls.rsp_flag);
+    assert_eq!(probe.records.len(), 2);
+    assert_eq!(probe.records[0].species, exp_isos);
+    assert!(probe.records[0].chem_id_empty);
+    assert_eq!(probe.records[1].species, exp_isos);
+    assert!(!probe.records[1].chem_id_empty);
+}
+
+#[test]
+fn model_builder_non_rsp_et_rsp_mod_calls_set_rate_factors_twice_not_four() {
+    let dir = TestTempDir::new("r9_non_rsp_et_rsp");
+    let mut rsp_m = crate::init::zams::load_zams_model(
+        StarControls::default(),
+        StarJobControls::default(),
+    )
+    .expect("builtin zams");
+    rsp_m.controls.rsp_flag = true;
+    rsp_m.aux.rsp.et_rsp = vec![1.0e10; rsp_m.nz];
+    rsp_m.aux.rsp.erad_rsp = vec![1.0e10; rsp_m.nz];
+    rsp_m.aux.rsp.fr_rsp = vec![0.0; rsp_m.nz];
+    let mod_text =
+        crate::io::model_io::write_mod_string(&rsp_m).expect("write rsp mod");
+    // Clear `BIT_FOR_RSP` by replacing the header `file_type` line so
+    // `file_type_opt` is `Some(0)` while `et_RSP` stays in the column list:
+    // `rsp/driver.rs` peek must skip the net hook (`0` calls) and leave
+    // `job_init.rs` to run it `2` times instead of `4`.
+    let mut patched: String = mod_text
+        .lines()
+        .map(|line| {
+            if line.contains("-- model for mesa/star") {
+                String::from("             0 -- model for mesa/star.")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    patched.push('\n');
+    assert!(patched.contains("0 -- model for mesa/star"));
+    std::fs::write(dir.path().join("non_rsp.mod"), patched)
+        .expect("write non_rsp.mod");
+    let bundle = saved_mod_bundle(dir.path(), "non_rsp.mod", &rsp_m);
+    let mut probe = RateFactorRouteProbe::new(5.0);
+    let loaded = init_or_update_model_from_bundle(&bundle, None, &mut probe)
+        .expect("load non_rsp.mod");
+    assert!(!loaded.controls.rsp_flag);
+    assert_eq!(probe.records.len(), 2);
+}
+
 fn standalone_zams_and_job_models(
     initial_mass: f64,
     initial_z: f64,
