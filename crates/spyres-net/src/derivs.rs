@@ -476,10 +476,10 @@ pub fn with_thread_local_work<R>(
 ///
 /// For non-`approx21` networks, sets `NetWorkState::outputs` to `Molar`
 /// (`eps_nuc_categories`, `d_eps_nuc_dy`, `d_dydt_dy`, `eps_neu_total`) and
-/// fills `dydt`, while poisoning unused `direct_*` buffers with `f64::NAN`.
-/// When `g.doing_approx21` is true, poisons `dydt` (`Quad::NAN`) and molar
-/// buffers (`f64::NAN`) and sets `NetWorkState::outputs` to `DirectCgs`
-/// (`net/private/net_eval.f90:215-238`). Returns
+/// fills `dydt`. When `g.doing_approx21` is true, sets
+/// `NetWorkState::outputs` to `DirectCgs` and leaves `dydt` and the molar
+/// buffers unwritten, as upstream never writes `n% dydt` or `n% d_dydt_dy`
+/// on that path (`net/private/net_eval.f90:215-238`, #1991). Returns
 /// `(eps_nuc, d_eps_nuc_dt, d_eps_nuc_drho, eps_neu_total)` in
 /// $\mathrm{erg\,g^{-1}\,s^{-1}}$.
 #[allow(clippy::too_many_arguments)]
@@ -566,9 +566,7 @@ pub fn eval_net_with_work_and_qs<'s>(
     w.reset(g);
     w.set_caller_qs(reaction_qs, reaction_neu_qs);
     let ni = g.num_isos;
-    if g.doing_approx21 {
-        dydt[..ni].fill([Quad::NAN; NUM_RVS]);
-    } else {
+    if !g.doing_approx21 {
         dydt[..ni].fill([Quad::ZERO; NUM_RVS]);
     }
     eval_net_setup(

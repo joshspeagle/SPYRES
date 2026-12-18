@@ -8,8 +8,15 @@ use crate::types::{NetError, NetGeneralInfo, NUM_CATEGORIES};
 /// Branch-checked view of populated output buffers on [`NetWorkState`].
 ///
 /// Network evaluation populates either `DirectCgs` (when `g.doing_approx21`
-/// is true) or `Molar` otherwise, while poisoning the inactive branch's
-/// buffers with `f64::NAN`.
+/// is true) or `Molar` otherwise. The inactive branch's buffers are not
+/// written and are reachable only through this view, which never returns
+/// them (#1991): on the `approx21` path upstream never writes `n% dydt` or
+/// `n% d_dydt_dy` (`net/private/net_eval.f90:218-238`; in `net_eval.o`,
+/// `eval_net_approx21_procs` and `get_approx21_eps_info` hold no reference
+/// to their descriptors at `Net_Info` offsets `0x9b0` and `0x2c0`), and they
+/// are fresh allocations (`net/private/net_initialize.f90:113, 117`) with no
+/// defined contents unless `fill_arrays_with_NaNs`, which defaults to
+/// `.false.` (`star/defaults/controls.defaults:11574`).
 #[derive(Debug, Clone, Copy)]
 pub enum NetWorkOutputs<'a> {
     /// Direct CGS / mass-fraction outputs when `g.doing_approx21` is true.
@@ -69,8 +76,9 @@ pub struct NetWorkState {
     pub eps_neu_rate: Vec<f64>,
     /// Nuclear energy generation by category (`NUM_CATEGORIES = 24`).
     pub(crate) eps_nuc_categories: [f64; NUM_CATEGORIES],
-    /// Total neutrino loss rate in $\mathrm{MeV\,g^{-1}\,s^{-1}}$ (scaled by `QCONV` on export).
-    pub eps_neu_total: f64,
+    /// Total neutrino loss rate in $\mathrm{MeV\,g^{-1}\,s^{-1}}$ (scaled by
+    /// `QCONV` on export); read through [`NetWorkOutputs::Molar`] (#1991).
+    pub(crate) eps_neu_total: f64,
     /// $\partial \epsilon_{\mathrm{nuc,MeV}} / \partial Y_i$ (`num_isos`).
     pub(crate) d_eps_nuc_dy: Vec<f64>,
     /// Molar Jacobian $\partial (dY_i/dt) / \partial Y_j$ (`num_isos * num_isos`, row-major).
@@ -116,15 +124,13 @@ pub struct NetWorkState {
 }
 
 impl NetWorkState {
-    /// Allocates working buffers for `g`, poisoning inactive-branch outputs.
+    /// Allocates zeroed working buffers for `g`.
     #[must_use]
     pub fn new(g: &NetGeneralInfo) -> Self {
         let ni = g.num_isos;
         let nd = if g.doing_approx21 { ni } else { 0 };
         let nr = g.num_reactions.max(120);
         let nw = g.num_wk_reactions;
-        let molar_init = if g.doing_approx21 { f64::NAN } else { 0.0 };
-        let direct_cat_init = if g.doing_approx21 { 0.0 } else { f64::NAN };
         Self {
             y: vec![0.0; ni],
             rate_raw: vec![0.0; nr],
@@ -137,11 +143,11 @@ impl NetWorkState {
             screened_rate: vec![0.0; nr],
             eps_nuc_rate: vec![0.0; nr],
             eps_neu_rate: vec![0.0; nr],
-            eps_nuc_categories: [molar_init; NUM_CATEGORIES],
-            eps_neu_total: molar_init,
-            d_eps_nuc_dy: vec![molar_init; ni],
-            d_dydt_dy: vec![molar_init; ni * ni],
-            direct_eps_nuc_categories: [direct_cat_init; NUM_CATEGORIES],
+            eps_nuc_categories: [0.0; NUM_CATEGORIES],
+            eps_neu_total: 0.0,
+            d_eps_nuc_dy: vec![0.0; ni],
+            d_dydt_dy: vec![0.0; ni * ni],
+            direct_eps_nuc_categories: [0.0; NUM_CATEGORIES],
             direct_d_eps_nuc_dx: vec![0.0; nd],
             direct_dxdt: vec![0.0; nd],
             direct_d_dxdt_dt: vec![0.0; nd],
@@ -167,8 +173,8 @@ impl NetWorkState {
         self.last_eval_direct_cgs = None;
         self.caller_reaction_qs.clear();
         self.caller_reaction_neu_qs.clear();
+        // The inactive branch is left unwritten (#1991; see `NetWorkOutputs`).
         if g.doing_approx21 {
-            self.poison_molar_outputs(ni);
             self.ensure_direct_export_len(ni);
             self.direct_eps_nuc_categories = [0.0; NUM_CATEGORIES];
             self.direct_d_eps_nuc_dx[..ni].fill(0.0);
@@ -181,7 +187,6 @@ impl NetWorkState {
             self.eps_neu_total = 0.0;
             self.d_eps_nuc_dy[..ni].fill(0.0);
             self.d_dydt_dy[..ni * ni].fill(0.0);
-            self.poison_direct_outputs();
         }
         let nr_clear = if g.doing_approx21 {
             self.raw_rate.len()
@@ -277,22 +282,6 @@ impl NetWorkState {
                 d_dydt_dy: &self.d_dydt_dy[..ni * ni],
             }
         }
-    }
-
-    pub(crate) fn poison_molar_outputs(&mut self, ni: usize) {
-        self.eps_nuc_categories = [f64::NAN; NUM_CATEGORIES];
-        self.eps_neu_total = f64::NAN;
-        self.d_eps_nuc_dy[..ni].fill(f64::NAN);
-        self.d_dydt_dy[..ni * ni].fill(f64::NAN);
-    }
-
-    pub(crate) fn poison_direct_outputs(&mut self) {
-        self.direct_eps_nuc_categories = [f64::NAN; NUM_CATEGORIES];
-        self.direct_d_eps_nuc_dx.fill(f64::NAN);
-        self.direct_dxdt.fill(f64::NAN);
-        self.direct_d_dxdt_dt.fill(f64::NAN);
-        self.direct_d_dxdt_drho.fill(f64::NAN);
-        self.direct_d_dxdt_dx.fill(f64::NAN);
     }
 
     /// Zeroes molar accumulation buffers and selects the molar output branch

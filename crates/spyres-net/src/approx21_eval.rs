@@ -192,7 +192,6 @@ pub(crate) fn eval_net_approx21_into(
     }
 
     let species = g.num_isos;
-    w.poison_molar_outputs(species);
     w.ensure_direct_export_len(species);
     w.direct_eps_nuc_categories = [0.0; NUM_CATEGORIES];
     w.direct_dxdt[..species].fill(0.0);

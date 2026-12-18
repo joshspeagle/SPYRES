@@ -214,8 +214,14 @@ fn verify_approx21_net_direct_export(net_name: &str) {
     assert_eq!(work_scalars.1.to_bits(), res.d_eps_nuc_dt.to_bits());
     assert_eq!(work_scalars.2.to_bits(), res.d_eps_nuc_drho.to_bits());
     assert_eq!(work_scalars.3.to_bits(), res.eps_neu_total.to_bits());
-    assert!(w.eps_neu_total.is_nan());
-    assert!(eval_work.dydt.iter().flatten().all(|q| q.is_nan()));
+    // Upstream never writes `n% dydt` on the `approx21` path
+    // (`net/private/net_eval.f90:218-238`, #1991): the caller's buffer keeps
+    // the `Quad::ONE` it was given.
+    assert!(eval_work
+        .dydt
+        .iter()
+        .flatten()
+        .all(|q| q.to_bits() == Quad::ONE.to_bits()));
 
     assert_eq!(model.eps_nuc[0].to_bits(), res.eps_nuc.to_bits());
     assert_eq!(
@@ -289,7 +295,7 @@ fn verify_approx21_net_direct_export(net_name: &str) {
 
 /// Verifies `do_net` (`skip_jacobian` false and true) and `eval_net_with_work`
 /// on `doing_approx21` networks match direct `eval_net` exports bit-for-bit,
-/// select `NetWorkOutputs::DirectCgs`, and NaN-poison `dydt` and molar fields.
+/// select `NetWorkOutputs::DirectCgs`, and leave the caller's `dydt` unwritten.
 #[test]
 fn test_approx21_do_net_matches_eval_net_direct_export_bitwise() {
     for net_name in ["approx21.net", "approx21_plus_co56.net"] {
