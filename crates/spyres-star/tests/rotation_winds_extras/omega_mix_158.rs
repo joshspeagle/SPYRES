@@ -1093,9 +1093,9 @@ fn ordered_f64_key(x: f64) -> u64 {
     let bits = x.to_bits();
     let sign_bit = 1_u64 << 63;
     if (bits & sign_bit) != 0 {
-        sign_bit.wrapping_sub(bits & !sign_bit)
+        !bits
     } else {
-        sign_bit + bits
+        bits | sign_bit
     }
 }
 

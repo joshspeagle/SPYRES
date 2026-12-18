@@ -49,7 +49,9 @@ use crate::state::star_ad::{
 pub(super) fn maxval_mesa_f64(vals: &[f64]) -> f64 {
     let Some(first_idx) = vals.iter().position(|&v| v >= f64::NEG_INFINITY)
     else {
-        return f64::NAN;
+        // `star/private/hydro_rsp2.f90:137` (`maxval(s% L_start(1:s% nz))`):
+        // `hydro_rsp2.o:0x7d78` loads `.LC83` (`.rodata.cst8+0x78` = `0x7FF8000000000000`).
+        return f64::from_bits(0x7FF8_0000_0000_0000);
     };
     let mut acc = vals[first_idx];
     for &v in &vals[first_idx + 1..] {

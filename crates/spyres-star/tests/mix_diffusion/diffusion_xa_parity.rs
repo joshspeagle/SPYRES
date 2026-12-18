@@ -28,25 +28,25 @@ use spyres_star::{
     do_element_diffusion_step, StarControls, StarJobControls, StarModel,
 };
 
-fn signed_magnitude(bits: u64) -> i128 {
-    if (bits >> 63) != 0 {
-        -i128::from(bits ^ (1_u64 << 63))
-    } else {
-        i128::from(bits)
-    }
-}
-
 fn ulp_distance(actual: f64, expected: f64) -> u64 {
-    if actual.is_nan() || expected.is_nan() {
-        return if actual.to_bits() == expected.to_bits() {
-            0
-        } else {
-            u64::MAX
-        };
+    const ABS_MASK: u64 = 0x7FFF_FFFF_FFFF_FFFF;
+    const INF_BITS: u64 = 0x7FF0_0000_0000_0000;
+    let ba = actual.to_bits();
+    let bb = expected.to_bits();
+    if ba == bb {
+        return 0;
     }
-    let a = signed_magnitude(actual.to_bits());
-    let b = signed_magnitude(expected.to_bits());
-    u64::try_from((a - b).unsigned_abs()).unwrap_or(u64::MAX)
+    if (ba & ABS_MASK) > INF_BITS || (bb & ABS_MASK) > INF_BITS {
+        return u64::MAX;
+    }
+    let ordered = |bits: u64| -> u64 {
+        if (bits >> 63) != 0 {
+            !bits
+        } else {
+            bits | (1_u64 << 63)
+        }
+    };
+    ordered(ba).abs_diff(ordered(bb))
 }
 
 #[derive(Clone, Copy)]
