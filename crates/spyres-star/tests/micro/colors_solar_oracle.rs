@@ -98,7 +98,7 @@ fn ulp_distance(actual: f64, expected_bits: u64) -> u64 {
         return 0;
     }
     if actual.is_nan() || expected.is_nan() {
-        return if actual.is_nan() && expected.is_nan() {
+        return if actual.to_bits() == expected_bits {
             0
         } else {
             u64::MAX

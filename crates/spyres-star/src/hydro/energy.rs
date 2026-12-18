@@ -29,9 +29,9 @@
 //!   including `d_epsnuc_dx`, `dln_e_dxa_for_partials`, `d_eps_grav_dx`, and
 //!   `dln_peos_dxa_for_partials`.
 
-use spyres_autodiff::f_min_mesa;
 use spyres_const::{FOUR_PI, LN10};
 use spyres_eos::I_LN_E;
+use spyres_math::{f_add_mesa, f_div_mesa, f_min_mesa, f_mul_mesa, f_sub_mesa};
 use spyres_turb::MltOption;
 
 use crate::controls::{EnergyEqnOption, StarError};
@@ -232,12 +232,20 @@ pub(crate) fn setup_rti_diffusion(model: &StarModel, k: usize) -> StarAdOrder1 {
             );
             let floor = model.controls.rti_energy_floor;
             if emin_start < 5.0 * floor {
-                diffusion_factor *=
-                    1.0 + (5.0 * floor - emin_start) / emin_start;
+                diffusion_factor = f_mul_mesa(
+                    diffusion_factor,
+                    f_add_mesa(
+                        f_div_mesa(
+                            f_sub_mesa(f_mul_mesa(5.0, floor), emin_start),
+                            emin_start,
+                        ),
+                        1.0,
+                    ),
+                );
             }
         }
         (
-            diffusion_factor * model.aux.sig_rti[k + 1],
+            f_mul_mesa(diffusion_factor, model.aux.sig_rti[k + 1]),
             wrap_e_cell_00(model, k + 1).shift_p1(),
         )
     } else {
@@ -245,7 +253,7 @@ pub(crate) fn setup_rti_diffusion(model: &StarModel, k: usize) -> StarAdOrder1 {
     };
     let (sig00, e_m1) = if k > 0 {
         (
-            diffusion_factor * model.aux.sig_rti[k],
+            f_mul_mesa(diffusion_factor, model.aux.sig_rti[k]),
             wrap_e_cell_00(model, k - 1).shift_m1(),
         )
     } else {
