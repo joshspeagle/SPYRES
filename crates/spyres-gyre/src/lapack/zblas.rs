@@ -13,7 +13,7 @@
 
 use super::{ix, lsame, LapackError};
 use crate::fcomplex::Cplx;
-use spyres_math::{f_add_mesa, f_mul_mesa};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa};
 
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
 const ONE: Cplx = Cplx::new(1.0, 0.0);
@@ -83,48 +83,58 @@ pub fn dznrm2(n: usize, x: &[Cplx], incx: usize) -> f64 {
     let mut asml = 0.0_f64;
     let mut amed = 0.0_f64;
     let mut abig = 0.0_f64;
-    let mut acc = |ax: f64| {
+    let mut acc = |raw: f64| {
+        let ax = raw.abs();
         if ax > TBIG {
-            let t = ax * SBIG;
-            abig += t * t;
+            // dznrm2.o +0x70..+0x80, +0xec..+0x100
+            let t = f_mul_mesa(ax, SBIG);
+            abig = f_add_mesa(abig, f_mul_mesa(t, t));
             notbig = false;
         } else if ax < TSML {
+            // dznrm2.o +0x160..+0x172, +0x1aa..+0x1b7
             if notbig {
-                let t = ax * SSML;
-                asml += t * t;
+                let t = f_mul_mesa(ax, SSML);
+                asml = f_add_mesa(asml, f_mul_mesa(t, t));
             }
         } else {
-            amed += ax * ax;
+            // dznrm2.o +0x148..+0x150, +0x8e..+0x93: signed raw, amed as dst
+            amed = f_add_mesa(amed, f_mul_mesa(raw, raw));
         }
     };
     // dznrm2.f90:144-165
     for i in 0..n {
         let z = x[i * incx];
-        acc(z.re.abs());
-        acc(z.im.abs());
+        acc(z.re);
+        acc(z.im);
     }
     let (scl, sumsq);
-    // dznrm2.f90:169-201
+    // dznrm2.f90:169-201 (dznrm2.o +0x108..+0x291)
     if abig > 0.0 {
         #[allow(clippy::eq_op)]
         if amed > 0.0 || amed > MAXN || amed != amed {
-            abig += (amed * SBIG) * SBIG;
+            // dznrm2.o +0x128..+0x138: (amed * SBIG) * SBIG is dst
+            sumsq = f_add_mesa(f_mul_mesa(f_mul_mesa(amed, SBIG), SBIG), abig);
+        } else {
+            sumsq = abig;
         }
         scl = 1.0 / SBIG;
-        sumsq = abig;
     } else if asml > 0.0 {
         #[allow(clippy::eq_op)]
         if amed > 0.0 || amed > MAXN || amed != amed {
-            let amed2 = amed.sqrt();
-            let asml2 = asml.sqrt() / SSML;
-            let (ymin, ymax) = if asml2 > amed2 {
+            let amed2 = f_sqrt_mesa(amed);
+            let asml2 = f_mul_mesa(f_sqrt_mesa(asml), 1.0 / SSML);
+            let (ymin, ymax) = if !amed.is_nan() && asml2 > amed2 {
                 (amed2, asml2)
             } else {
                 (asml2, amed2)
             };
             scl = 1.0;
-            let r = ymin / ymax;
-            sumsq = (ymax * ymax) * (1.0 + r * r);
+            let r = f_div_mesa(ymin, ymax);
+            // dznrm2.o +0x230..+0x23c: ymax * ymax is dst
+            sumsq = f_mul_mesa(
+                f_mul_mesa(ymax, ymax),
+                f_add_mesa(f_mul_mesa(r, r), 1.0),
+            );
         } else {
             scl = 1.0 / SSML;
             sumsq = asml;
@@ -133,7 +143,8 @@ pub fn dznrm2(n: usize, x: &[Cplx], incx: usize) -> f64 {
         scl = 1.0;
         sumsq = amed;
     }
-    scl * sumsq.sqrt()
+    // dznrm2.o +0x13c..+0x140: sqrt(sumsq) is dst
+    f_mul_mesa(f_sqrt_mesa(sumsq), scl)
 }
 
 /// `ZSCAL` (`BLAS/SRC/zscal.f`): `x = za*x` (returns early when

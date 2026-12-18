@@ -18,7 +18,9 @@ use super::zblas::{dznrm2, zdscal, zgemv, zgerc, zscal};
 use super::{dlamch, ix, lsame, LapackError};
 use crate::crmath;
 use crate::fcomplex::Cplx;
-use spyres_math::f_add_mesa;
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa,
+};
 
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
 const ONE: Cplx = Cplx::new(1.0, 0.0);
@@ -45,13 +47,18 @@ pub fn dlapy3(x: f64, y: f64, z: f64) -> f64 {
     // payloads (the DLAPY3P rows of tests/gyre/lapack_nan_oracle.rs).
     let w = fmax(fmax(yabs, zabs), xabs);
     if w == 0.0 || w > hugeval {
-        // dlapy3.f:103
-        xabs + yabs + zabs
+        // dlapy3.f:103 (dlapy3.o +0x61/+0x69)
+        f_add_mesa(f_add_mesa(xabs, yabs), zabs)
     } else {
-        let a = xabs / w;
-        let b = yabs / w;
-        let c = zabs / w;
-        w * (a * a + b * b + c * c).sqrt()
+        // dlapy3.o +0x76..+0xa2: a^2 + b^2 + c^2 with a^2 as dst, then sqrt * w
+        let a = f_div_mesa(xabs, w);
+        let b = f_div_mesa(yabs, w);
+        let c = f_div_mesa(zabs, w);
+        let s = f_add_mesa(
+            f_add_mesa(f_mul_mesa(a, a), f_mul_mesa(b, b)),
+            f_mul_mesa(c, c),
+        );
+        f_mul_mesa(f_sqrt_mesa(s), w)
     }
 }
 
@@ -235,67 +242,91 @@ pub fn zlassq(
     let mut asml = 0.0_f64;
     let mut amed = 0.0_f64;
     let mut abig = 0.0_f64;
-    let mut acc = |ax: f64, notbig: &mut bool| {
+    let mut acc = |raw: f64, notbig: &mut bool| {
+        let ax = raw.abs();
         if ax > TBIG {
-            let t = ax * SBIG;
-            abig += t * t;
+            // zlassq.o +0xd8..+0xe8, +0x1ac..+0x1c0
+            let t = f_mul_mesa(ax, SBIG);
+            abig = f_add_mesa(abig, f_mul_mesa(t, t));
             *notbig = false;
         } else if ax < TSML {
+            // zlassq.o +0x278..+0x28a, +0x29b..+0x2a8
             if *notbig {
-                let t = ax * SSML;
-                asml += t * t;
+                let t = f_mul_mesa(ax, SSML);
+                asml = f_add_mesa(asml, f_mul_mesa(t, t));
             }
         } else {
-            amed += ax * ax;
+            // zlassq.o +0x190..+0x198, +0xfa..+0x105: signed raw, amed as dst
+            amed = f_add_mesa(amed, f_mul_mesa(raw, raw));
         }
     };
     for i in 0..n {
         let z = x[i * incx];
-        acc(z.re.abs(), &mut notbig);
-        acc(z.im.abs(), &mut notbig);
+        acc(z.re, &mut notbig);
+        acc(z.im, &mut notbig);
     }
-    // zlassq.f90:196-219
+    // zlassq.f90:196-219 (zlassq.o +0x1ea..+0x226, +0x3e0..+0x4a9)
     if *sumsq > 0.0 {
-        let ax = *scale * sumsq.sqrt();
+        let ax = f_mul_mesa(f_sqrt_mesa(*sumsq), *scale);
         if ax > TBIG {
             if *scale > 1.0 {
-                *scale *= SBIG;
-                abig += *scale * (*scale * *sumsq);
+                *scale = f_mul_mesa(*scale, SBIG);
+                let t = f_mul_mesa(f_mul_mesa(*sumsq, *scale), *scale);
+                abig = f_add_mesa(abig, t);
             } else {
-                abig += *scale * (*scale * (SBIG * (SBIG * *sumsq)));
+                let t = f_mul_mesa(
+                    f_mul_mesa(
+                        f_mul_mesa(f_mul_mesa(*sumsq, SBIG), SBIG),
+                        *scale,
+                    ),
+                    *scale,
+                );
+                abig = f_add_mesa(abig, t);
             }
         } else if ax < TSML {
             if notbig {
                 if *scale < 1.0 {
-                    *scale *= SSML;
-                    asml += *scale * (*scale * *sumsq);
+                    *scale = f_mul_mesa(*scale, SSML);
+                    let t = f_mul_mesa(f_mul_mesa(*sumsq, *scale), *scale);
+                    asml = f_add_mesa(asml, t);
                 } else {
-                    asml += *scale * (*scale * (SSML * (SSML * *sumsq)));
+                    let t = f_mul_mesa(
+                        f_mul_mesa(
+                            f_mul_mesa(f_mul_mesa(*sumsq, SSML), SSML),
+                            *scale,
+                        ),
+                        *scale,
+                    );
+                    asml = f_add_mesa(asml, t);
                 }
             }
         } else {
-            amed += *scale * (*scale * *sumsq);
+            let t = f_mul_mesa(f_mul_mesa(*sumsq, *scale), *scale);
+            amed = f_add_mesa(amed, t);
         }
     }
-    // zlassq.f90:224-259
+    // zlassq.f90:224-259 (zlassq.o +0x22a..+0x356)
     if abig > 0.0 {
         if amed > 0.0 || amed.is_nan() {
-            abig += (amed * SBIG) * SBIG;
+            abig = f_add_mesa(abig, f_mul_mesa(f_mul_mesa(amed, SBIG), SBIG));
         }
         *scale = 1.0 / SBIG;
         *sumsq = abig;
     } else if asml > 0.0 {
         if amed > 0.0 || amed.is_nan() {
-            let amed = amed.sqrt();
-            let asml = asml.sqrt() / SSML;
-            let (ymin, ymax) = if asml > amed {
-                (amed, asml)
+            let amed2 = f_sqrt_mesa(amed);
+            let asml2 = f_mul_mesa(f_sqrt_mesa(asml), 1.0 / SSML);
+            let (ymin, ymax) = if asml2 > amed2 {
+                (amed2, asml2)
             } else {
-                (asml, amed)
+                (asml2, amed2)
             };
             *scale = 1.0;
-            let r = ymin / ymax;
-            *sumsq = (ymax * ymax) * (1.0 + r * r);
+            let r = f_div_mesa(ymin, ymax);
+            *sumsq = f_mul_mesa(
+                f_add_mesa(f_mul_mesa(r, r), 1.0),
+                f_mul_mesa(ymax, ymax),
+            );
         } else {
             *scale = 1.0 / SSML;
             *sumsq = asml;
@@ -320,18 +351,19 @@ pub fn zlarfg(n: usize, alpha: &mut Cplx, x: &mut [Cplx], incx: usize) -> Cplx {
         // H = I (zlarfg.f:151-155)
         return ZERO;
     }
-    // zlarfg.f:160-193
+    // zlarfg.f:160-193 (zlarfg.o +0x10c..+0x2d5)
     let mut beta = -sign(dlapy3(alphr, alphi, xnorm), alphr);
-    let safmin = dlamch::SFMIN / dlamch::EPS;
-    let rsafmn = 1.0 / safmin;
+    let safmin = f_div_mesa(dlamch::SFMIN, dlamch::EPS);
+    let rsafmn = f_div_mesa(1.0, safmin);
     let mut knt = 0;
     if beta.abs() < safmin {
         loop {
             knt += 1;
             zdscal(n - 1, rsafmn, x, incx);
-            beta *= rsafmn;
-            alphi *= rsafmn;
-            alphr *= rsafmn;
+            beta = f_mul_mesa(beta, rsafmn);
+            alphi = f_mul_mesa(alphi, rsafmn);
+            // zlarfg.o +0x2d5: rsafmn is dst
+            alphr = f_mul_mesa(rsafmn, alphr);
             if !(beta.abs() < safmin && knt < 20) {
                 break;
             }
@@ -340,12 +372,15 @@ pub fn zlarfg(n: usize, alpha: &mut Cplx, x: &mut [Cplx], incx: usize) -> Cplx {
         *alpha = Cplx::new(alphr, alphi);
         beta = -sign(dlapy3(alphr, alphi, xnorm), alphr);
     }
-    let tau = Cplx::new((beta - alphr) / beta, -alphi / beta);
+    let tau = Cplx::new(
+        f_div_mesa(f_sub_mesa(beta, alphr), beta),
+        -f_div_mesa(alphi, beta),
+    );
     // ALPHA - BETA: the real BETA is widened to (beta, 0), Im - 0 folds
-    let scale = zladiv(ONE, Cplx::new(alpha.re - beta, alpha.im));
+    let scale = zladiv(ONE, Cplx::new(f_sub_mesa(alpha.re, beta), alpha.im));
     zscal(n - 1, scale, x, incx);
     for _ in 0..knt {
-        beta *= safmin;
+        beta = f_mul_mesa(beta, safmin);
     }
     *alpha = Cplx::from_real(beta);
     tau
