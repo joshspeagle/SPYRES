@@ -10,6 +10,7 @@ import lzma
 import os
 import pathlib
 import shutil
+import ssl
 import subprocess
 import tarfile
 import time
@@ -225,17 +226,23 @@ def _is_transient_download_error(exc: BaseException) -> bool:
     """Return whether ``exc`` is a network failure worth retrying (`#1930`).
 
     HTTP 429 and 5xx answers, dropped or reset connections (including
-    ``BrokenPipeError``), timeouts, truncated bodies and other URL errors
-    are transient. Any other HTTP status is not.
+    ``BrokenPipeError`` and ``http.client.RemoteDisconnected``), timeouts,
+    truncated bodies, TLS errors mid-stream and other URL errors are
+    transient. Any other HTTP status is not, and neither is a failed
+    certificate check, bare or wrapped in a ``URLError``.
     """
     if isinstance(exc, urllib.error.HTTPError):
         return exc.code == 429 or 500 <= exc.code < 600
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return False
+    if isinstance(exc, urllib.error.URLError):
+        return not isinstance(exc.reason, ssl.SSLCertVerificationError)
     return isinstance(
         exc,
         (
-            urllib.error.URLError,
             ConnectionError,
             TimeoutError,
+            ssl.SSLError,
             http.client.IncompleteRead,
         ),
     )
@@ -264,16 +271,19 @@ def _download_archive(
 
     Transient network failures are retried up to ``attempts`` times in
     total, sleeping ``backoff_sec * 2**k`` seconds before retry ``k + 1``
-    (`#1930`). A retry resumes from the partial file with a ``Range``
-    request when the server answers ``206 Partial Content`` from the
-    requested offset, and starts again from byte zero otherwise. The final
-    file must match ``expected_size`` exactly (when positive); the archive
-    checksum is verified afterwards by :func:`_install_archive`.
+    (`#1930`). A stream that ends cleanly but short of ``expected_size``
+    counts as a transient failure too. A retry resumes from the partial
+    file with a ``Range`` request when the server answers ``206 Partial
+    Content`` from the requested offset, and starts again from byte zero
+    otherwise. The final file must match ``expected_size`` exactly (when
+    positive); the archive checksum is verified afterwards by
+    :func:`_install_archive`.
 
     Raises:
-        ValueError: If ``attempts`` is below one, or the downloaded size
-            differs from ``expected_size``.
-        RuntimeError: If every attempt fails with a transient error.
+        ValueError: If ``attempts`` is below one, or the file differs from
+            ``expected_size`` after the last attempt (short) or any
+            attempt (long).
+        RuntimeError: If the last attempt fails with a transient error.
     """
     if attempts < 1:
         raise ValueError(f"attempts must be at least 1, got {attempts}")
@@ -333,6 +343,10 @@ def _download_archive(
                 last_exc = exc
                 continue
             last_exc = None
+            if 0 < expected_size and tmp.stat().st_size < expected_size:
+                # A clean early EOF: retry while attempts remain; after
+                # the last one the size check below raises.
+                continue
             break
         if last_exc is not None:
             raise RuntimeError(
