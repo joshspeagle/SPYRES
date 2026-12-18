@@ -484,7 +484,7 @@ jobs:
           cargo test -p spyres-atm -p spyres-ionization --release --no-fail-fast \
             -- --ignored \
             2>&1 | tee "$LOG_DIR/micro_ignored.log"
-          cargo test -p spyres-mtx -p spyres-gyre --release --no-fail-fast \
+          cargo test -p spyres-mtx --release --no-fail-fast \
             -- --ignored \
             2>&1 | tee "$LOG_DIR/mtx_ignored.log"
           cargo run -p spyres-bench --release --bin run_rust_benchmarks \

@@ -5,6 +5,7 @@
 //! size reduced to fit `LWORK`, which `DORGHR` reaches from `DGEEV` for the
 //! RSP linear analysis (`#814`).
 
+use spyres_math::f_sub_mesa;
 use super::aux::dlarf;
 use super::blas::dscal;
 use super::larfb::{dlarfb, dlarft};
@@ -64,7 +65,7 @@ pub fn dorg2r(
         if i < m {
             dscal(m - i, -tau[i - 1], &mut a[ix(i + 1, i, lda)..], 1);
         }
-        a[ix(i, i, lda)] = 1.0 - tau[i - 1];
+        a[ix(i, i, lda)] = f_sub_mesa(1.0, tau[i - 1]);
         for l in 1..i {
             a[ix(l, i, lda)] = 0.0;
         }
