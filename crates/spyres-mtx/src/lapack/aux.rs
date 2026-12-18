@@ -1571,33 +1571,36 @@ pub fn dlatrs(
     Ok(scale)
 }
 
-/// `DLADIV2` (`SRC/dladiv.f:215-251`).
+/// `DLADIV2` (`SRC/dladiv.f:215-251`), operand order matched to MESA SDK
+/// `liblapack.a(dladiv.o:0x0..0x64)` (#1981).
 #[allow(clippy::many_single_char_names)]
 fn dladiv2(a: f64, b: f64, c: f64, d: f64, r: f64, t: f64) -> f64 {
     if r != 0.0 {
-        let br = b * r;
+        let br = f_mul_mesa(r, b);
         if br != 0.0 {
-            (a + br) * t
+            f_mul_mesa(t, f_add_mesa(br, a))
         } else {
-            a * t + (b * t) * r
+            f_add_mesa(f_mul_mesa(f_mul_mesa(b, t), r), f_mul_mesa(a, t))
         }
     } else {
-        (a + d * (b / c)) * t
+        f_mul_mesa(t, f_add_mesa(f_mul_mesa(f_div_mesa(b, c), d), a))
     }
 }
 
-/// `DLADIV1` (`SRC/dladiv.f:176-211`). Returns `(p, q)`.
+/// `DLADIV1` (`SRC/dladiv.f:176-211`), operand order matched to MESA SDK
+/// `liblapack.a(dladiv.o:0x70..0x11b)` (#1981). Returns `(p, q)`.
 #[allow(clippy::many_single_char_names)]
 fn dladiv1(a: f64, b: f64, c: f64, d: f64) -> (f64, f64) {
-    let r = d / c;
-    let t = 1.0 / (c + d * r);
+    let r = f_div_mesa(d, c);
+    let t = f_div_mesa(1.0, f_add_mesa(f_mul_mesa(d, r), c));
     let p = dladiv2(a, b, c, d, r, t);
     let q = dladiv2(b, -a, c, d, r, t);
     (p, q)
 }
 
 /// `DLADIV` (`SRC/dladiv.f:91-171`): robust `(a + i b)/(c + i d)`
-/// (Baudin and Smith 2012). Returns `(p, q)`.
+/// (Baudin and Smith 2012), operand order matched to MESA SDK
+/// `liblapack.a(dladiv.o:0x120..0x3b9)` (#1981). Returns `(p, q)`.
 #[must_use]
 #[allow(clippy::many_single_char_names)]
 pub fn dladiv(a: f64, b: f64, c: f64, d: f64) -> (f64, f64) {
@@ -1610,33 +1613,36 @@ pub fn dladiv(a: f64, b: f64, c: f64, d: f64) -> (f64, f64) {
     let mut dd = d;
     let ab = fmax(a.abs(), b.abs());
     let cd = fmax(c.abs(), d.abs());
-    let mut s = 1.0_f64;
     let ov = dlamch::RMAX;
     let un = dlamch::SFMIN;
     let eps = dlamch::EPS;
-    let be = BS / (eps * eps);
-    // dladiv.f:138-157
-    if ab >= HALF * ov {
-        aa *= HALF;
-        bb *= HALF;
-        s *= TWO;
+    let be = f_div_mesa(BS, f_mul_mesa(eps, eps));
+    let half_ov = f_mul_mesa(ov, HALF);
+    // dladiv.f:138-157 (dladiv.o +0x250..0x2fb, +0x378..0x380)
+    let mut s = if ab >= half_ov {
+        aa = f_mul_mesa(aa, HALF);
+        bb = f_mul_mesa(bb, HALF);
+        TWO
+    } else {
+        1.0
+    };
+    if cd >= half_ov {
+        cc = f_mul_mesa(cc, HALF);
+        dd = f_mul_mesa(dd, HALF);
+        s = f_mul_mesa(s, HALF);
     }
-    if cd >= HALF * ov {
-        cc *= HALF;
-        dd *= HALF;
-        s *= HALF;
+    let thresh = f_div_mesa(f_add_mesa(un, un), eps);
+    if ab <= thresh {
+        s = f_div_mesa(s, be);
+        aa = f_mul_mesa(aa, be);
+        bb = f_mul_mesa(bb, be);
     }
-    if ab <= un * BS / eps {
-        aa *= be;
-        bb *= be;
-        s /= be;
+    if cd <= thresh {
+        s = f_mul_mesa(s, be);
+        cc = f_mul_mesa(cc, be);
+        dd = f_mul_mesa(dd, be);
     }
-    if cd <= un * BS / eps {
-        cc *= be;
-        dd *= be;
-        s *= be;
-    }
-    // dladiv.f:158-165
+    // dladiv.f:158-165 (dladiv.o +0x323..0x3b9)
     let (p, mut q);
     if d.abs() <= c.abs() {
         (p, q) = dladiv1(aa, bb, cc, dd);
@@ -1644,5 +1650,6 @@ pub fn dladiv(a: f64, b: f64, c: f64, d: f64) -> (f64, f64) {
         (p, q) = dladiv1(bb, aa, dd, cc);
         q = -q;
     }
-    (p * s, q * s)
+    // +0x357 (mulsd s, p), +0x35b (mulsd q, s)
+    (f_mul_mesa(p, s), f_mul_mesa(s, q))
 }

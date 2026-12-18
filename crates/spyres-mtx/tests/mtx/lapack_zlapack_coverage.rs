@@ -2430,6 +2430,42 @@ fn dladiv_with_underflow_scale_returns_finite_quotient() {
 }
 
 #[test]
+fn dladiv_with_nan_denominator_preserves_sdk_sign_and_payload_bits() {
+    let cases = [
+        (
+            0x7FF8_0000_0000_0001_u64,
+            0x7FF8_0000_0000_0001_u64,
+            0x7FF8_0000_0000_0001_u64,
+            0xFFF8_0000_0000_0001_u64,
+        ),
+        (
+            0x7FF8_0000_0000_0001_u64,
+            1.0_f64.to_bits(),
+            0x7FF8_0000_0000_0001_u64,
+            0xFFF8_0000_0000_0001_u64,
+        ),
+        (
+            0xFFF8_0000_0000_0002_u64,
+            0x7FF8_0000_0000_0001_u64,
+            0xFFF8_0000_0000_0002_u64,
+            0x7FF8_0000_0000_0002_u64,
+        ),
+        (
+            0xFFF8_0000_0000_0004_u64,
+            1.0e-305_f64.to_bits(),
+            0xFFF8_0000_0000_0004_u64,
+            0x7FF8_0000_0000_0004_u64,
+        ),
+    ];
+    for (c_bits, d_bits, want_p, want_q) in cases {
+        let (p, q) =
+            dladiv(1.0, 0.0, f64::from_bits(c_bits), f64::from_bits(d_bits));
+        assert_eq!(p.to_bits(), want_p, "p bits for ({c_bits:#x}, {d_bits:#x})");
+        assert_eq!(q.to_bits(), want_q, "q bits for ({c_bits:#x}, {d_bits:#x})");
+    }
+}
+
+#[test]
 fn dlartg_with_zero_huge_and_tiny_inputs_returns_unit_rotation() {
     for &(f, g) in &[(0.0, 0.0), (1e250, 1e250), (1e-250, 1e-250)] {
         let (c, s, r) = dlartg(f, g);
