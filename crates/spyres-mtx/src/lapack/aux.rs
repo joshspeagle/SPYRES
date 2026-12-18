@@ -3,32 +3,28 @@
 //! BSD licence), double precision, as the MESA SDK `26.6.1` builds them
 //! (`gfortran -O2 -fPIC`).
 
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_max_mesa, f_min_mesa, f_mul_mesa, f_sqrt_mesa,
+    f_sub_mesa,
+};
 use super::blas::{
     dasum, daxpy, dcopy, ddot, dgemv, dger, dnrm2, dscal, dtrsv, idamax,
 };
 use super::{dlamch, ix, lsame, LapackError};
 
 
-/// gfortran `MAX(a, b)` for non-NaN reals.
+/// gfortran `MAX(a, b)` (`maxsd b, a` in MESA SDK `liblapack`).
 #[inline]
 #[must_use]
 pub fn fmax(a: f64, b: f64) -> f64 {
-    if a > b {
-        a
-    } else {
-        b
-    }
+    f_max_mesa(a, b)
 }
 
-/// gfortran `MIN(a, b)` for non-NaN reals.
+/// gfortran `MIN(a, b)` (`minsd b, a` in MESA SDK `liblapack`).
 #[inline]
 #[must_use]
 pub fn fmin(a: f64, b: f64) -> f64 {
-    if a < b {
-        a
-    } else {
-        b
-    }
+    f_min_mesa(a, b)
 }
 
 /// Fortran `SIGN(a, b)` (`-fsign-zero`, the default): `|a|` with the sign
@@ -60,8 +56,11 @@ pub fn dlapy2(x: f64, y: f64) -> f64 {
         if z == 0.0 || w > hugeval {
             value = w;
         } else {
-            let r = z / w;
-            value = w * (1.0 + r * r).sqrt();
+            let r = f_div_mesa(z, w);
+            value = f_mul_mesa(
+                w,
+                f_sqrt_mesa(f_add_mesa(f_mul_mesa(r, r), 1.0)),
+            );
         }
     }
     value
@@ -69,13 +68,16 @@ pub fn dlapy2(x: f64, y: f64) -> f64 {
 
 /// `DLARTG` (`SRC/dlartg.f90`): plane rotation with `c*f + s*g = r`,
 /// `-s*f + c*g = 0`. Returns `(c, s, r)`.
+///
+/// Follows the MESA SDK `dlartg.o` operand order (`minsd`/`maxsd` for `u`,
+/// `fs*fs + gs*gs` for `d`) so NaN inputs match bit for bit (#1606).
 #[must_use]
 pub fn dlartg(f: f64, g: f64) -> (f64, f64, f64) {
     // la_constants: safmin = 2**-1022, safmax = 1/safmin
     let safmin = dlamch::SFMIN;
-    let safmax = 1.0 / safmin;
-    let rtmin = safmin.sqrt();
-    let rtmax = (safmax / 2.0).sqrt();
+    let safmax = f_div_mesa(1.0, safmin);
+    let rtmin = f_sqrt_mesa(safmin);
+    let rtmax = f_sqrt_mesa(f_div_mesa(safmax, 2.0));
     let f1 = f.abs();
     let g1 = g.abs();
     if g == 0.0 {
@@ -83,19 +85,21 @@ pub fn dlartg(f: f64, g: f64) -> (f64, f64, f64) {
     } else if f == 0.0 {
         (0.0, sign(1.0, g), g1)
     } else if f1 > rtmin && f1 < rtmax && g1 > rtmin && g1 < rtmax {
-        let d = (f * f + g * g).sqrt();
-        let c = f1 / d;
+        // `dlartg.o:0xa4..0xe9`: `(f*f) + (g*g)`
+        let d = f_sqrt_mesa(f_add_mesa(f_mul_mesa(f, f), f_mul_mesa(g, g)));
+        let c = f_div_mesa(f1, d);
         let r = sign(d, f);
-        (c, g / r, r)
+        (c, f_div_mesa(g, r), r)
     } else {
-        let u = fmin(safmax, fmax(fmax(safmin, f1), g1));
-        let fs = f / u;
-        let gs = g / u;
-        let d = (fs * fs + gs * gs).sqrt();
-        let c = fs.abs() / d;
+        // `dlartg.o:0xf0..0x158`: `minsd safmax, maxsd f1, maxsd safmin, g1`
+        let u = f_min_mesa(f_max_mesa(f_max_mesa(g1, safmin), f1), safmax);
+        let fs = f_div_mesa(f, u);
+        let gs = f_div_mesa(g, u);
+        let d = f_sqrt_mesa(f_add_mesa(f_mul_mesa(fs, fs), f_mul_mesa(gs, gs)));
+        let c = f_div_mesa(fs.abs(), d);
         let r = sign(d, f);
-        let s = gs / r;
-        (c, s, r * u)
+        let s = f_div_mesa(gs, r);
+        (c, s, f_mul_mesa(r, u))
     }
 }
 
@@ -112,30 +116,39 @@ pub fn dlas2(f: f64, g: f64, h: f64) -> (f64, f64) {
         let ssmax = if fhmx == 0.0 {
             ga
         } else {
-            let r = fmin(fhmx, ga) / fmax(fhmx, ga);
-            fmax(fhmx, ga) * (1.0 + r * r).sqrt()
+            let min_gf = fmin(ga, fhmx);
+            let max_gf = fmax(ga, fhmx);
+            let r = f_div_mesa(min_gf, max_gf);
+            f_mul_mesa(
+                max_gf,
+                f_sqrt_mesa(f_add_mesa(f_mul_mesa(r, r), 1.0)),
+            )
         };
         (0.0, ssmax)
     } else if ga < fhmx {
-        let as_ = 1.0 + fhmn / fhmx;
-        let at = (fhmx - fhmn) / fhmx;
-        let t = ga / fhmx;
-        let au = t * t;
-        let c = 2.0 / ((as_ * as_ + au).sqrt() + (at * at + au).sqrt());
-        (fhmn * c, fhmx / c)
+        let as_ = f_add_mesa(f_div_mesa(fhmn, fhmx), 1.0);
+        let at = f_div_mesa(f_sub_mesa(fhmx, fhmn), fhmx);
+        let t = f_div_mesa(ga, fhmx);
+        let au = f_mul_mesa(t, t);
+        let s1 = f_sqrt_mesa(f_add_mesa(f_mul_mesa(as_, as_), au));
+        let s2 = f_sqrt_mesa(f_add_mesa(f_mul_mesa(at, at), au));
+        let c = f_div_mesa(2.0, f_add_mesa(s1, s2));
+        (f_mul_mesa(fhmn, c), f_div_mesa(fhmx, c))
     } else {
-        let au = fhmx / ga;
+        let au = f_div_mesa(fhmx, ga);
         if au == 0.0 {
-            ((fhmn * fhmx) / ga, ga)
+            (f_div_mesa(f_mul_mesa(fhmn, fhmx), ga), ga)
         } else {
-            let as_ = 1.0 + fhmn / fhmx;
-            let at = (fhmx - fhmn) / fhmx;
-            let p = as_ * au;
-            let q = at * au;
-            let c = 1.0 / ((1.0 + p * p).sqrt() + (1.0 + q * q).sqrt());
-            let mut ssmin = (fhmn * c) * au;
-            ssmin += ssmin;
-            (ssmin, ga / (c + c))
+            let as_ = f_add_mesa(f_div_mesa(fhmn, fhmx), 1.0);
+            let at = f_div_mesa(f_sub_mesa(fhmx, fhmn), fhmx);
+            let p = f_mul_mesa(as_, au);
+            let q = f_mul_mesa(at, au);
+            let s1 = f_sqrt_mesa(f_add_mesa(f_mul_mesa(p, p), 1.0));
+            let s2 = f_sqrt_mesa(f_add_mesa(f_mul_mesa(q, q), 1.0));
+            let c = f_div_mesa(1.0, f_add_mesa(s1, s2));
+            let mut ssmin = f_mul_mesa(f_mul_mesa(fhmn, c), au);
+            ssmin = f_add_mesa(ssmin, ssmin);
+            (ssmin, f_div_mesa(ga, f_add_mesa(c, c)))
         }
     }
 }
@@ -190,50 +203,57 @@ pub fn dlasv2(f: f64, g: f64, h: f64) -> Svd2 {
         ssmax = 0.0;
         if ga > fa {
             pmax = 2;
-            if (fa / ga) < dlamch::EPS {
+            let ga_fa = f_div_mesa(fa, ga);
+            if ga_fa < dlamch::EPS {
                 gasmal = false;
                 ssmax = ga;
                 ssmin = if ha > 1.0 {
-                    fa / (ga / ha)
+                    f_div_mesa(fa, f_div_mesa(ga, ha))
                 } else {
-                    (fa / ga) * ha
+                    f_mul_mesa(ga_fa, ha)
                 };
                 c_lt = 1.0;
-                s_lt = ht / gt;
+                s_lt = f_div_mesa(ht, gt);
                 s_rt = 1.0;
-                c_rt = ft / gt;
+                c_rt = f_div_mesa(ft, gt);
             }
         }
         if gasmal {
-            let d = fa - ha;
-            let mut l = if d == fa { 1.0 } else { d / fa };
-            let m = gt / ft;
-            let mut t = 2.0 - l;
-            let mm = m * m;
-            let tt = t * t;
-            let s = (tt + mm).sqrt();
+            let d = f_sub_mesa(fa, ha);
+            let mut l = if d == fa { 1.0 } else { f_div_mesa(d, fa) };
+            let m = f_div_mesa(gt, ft);
+            let mut t = f_sub_mesa(2.0, l);
+            let mm = f_mul_mesa(m, m);
+            let tt = f_mul_mesa(t, t);
+            let s = f_sqrt_mesa(f_add_mesa(tt, mm));
             let r = if l == 0.0 {
                 m.abs()
             } else {
-                (l * l + mm).sqrt()
+                f_sqrt_mesa(f_add_mesa(f_mul_mesa(l, l), mm))
             };
-            let a = 0.5 * (s + r);
-            ssmin = ha / a;
-            ssmax = fa * a;
+            let a = f_mul_mesa(f_add_mesa(r, s), 0.5);
+            ssmin = f_div_mesa(ha, a);
+            ssmax = f_mul_mesa(fa, a);
             if mm == 0.0 {
                 t = if l == 0.0 {
                     sign(2.0, ft) * sign(1.0, gt)
                 } else {
-                    gt / sign(d, ft) + m / t
+                    f_add_mesa(f_div_mesa(gt, sign(d, ft)), f_div_mesa(m, t))
                 };
             } else {
-                t = (m / (s + t) + m / (r + l)) * (1.0 + a);
+                t = f_mul_mesa(
+                    f_add_mesa(1.0, a),
+                    f_add_mesa(
+                        f_div_mesa(m, f_add_mesa(s, t)),
+                        f_div_mesa(m, f_add_mesa(l, r)),
+                    ),
+                );
             }
-            l = (t * t + 4.0).sqrt();
-            c_rt = 2.0 / l;
-            s_rt = t / l;
-            c_lt = (c_rt + s_rt * m) / a;
-            s_lt = (ht / ft) * s_rt / a;
+            l = f_sqrt_mesa(f_add_mesa(f_mul_mesa(t, t), 4.0));
+            c_rt = f_div_mesa(2.0, l);
+            s_rt = f_div_mesa(t, l);
+            c_lt = f_div_mesa(f_add_mesa(f_mul_mesa(m, s_rt), c_rt), a);
+            s_lt = f_div_mesa(f_mul_mesa(f_div_mesa(ht, ft), s_rt), a);
         }
         clt = c_lt;
         crt = c_rt;
@@ -304,19 +324,28 @@ pub fn dlasr(
     if m == 0 || n == 0 {
         return Ok(());
     }
-    // A rotation of `(x, y) = (A(p), A(q))` in the variable/top form:
-    // x' = c*x - s*y, y' = s*x + c*y (dlasr.f:272-274, 298-300, ...).
-    let rot_vt = |a: &mut [f64], ctemp: f64, stemp: f64, p: usize, q: usize| {
+    // Rotation of `(x, y) = (A(p), A(q))` in MESA SDK `dlasr.o` operand order
+    // (#1606): Left+Variable computes `temp*stemp + a[q]*ctemp`, whereas
+    // Right and Top compute `a[q]*ctemp + temp*stemp`.
+    let rot_lv = |a: &mut [f64], ctemp: f64, stemp: f64, p: usize, q: usize| {
         let temp = a[p];
-        a[p] = ctemp * temp - stemp * a[q];
-        a[q] = stemp * temp + ctemp * a[q];
+        let aq = a[q];
+        a[p] = f_sub_mesa(f_mul_mesa(ctemp, temp), f_mul_mesa(aq, stemp));
+        a[q] = f_add_mesa(f_mul_mesa(temp, stemp), f_mul_mesa(aq, ctemp));
     };
-    // Bottom-pivot form: A(j) = s*A(m) + c*temp, A(m) = c*A(m) - s*temp
-    // (dlasr.f:324-326, 407-409).
+    let rot_rt = |a: &mut [f64], ctemp: f64, stemp: f64, p: usize, q: usize| {
+        let temp = a[p];
+        let aq = a[q];
+        a[p] = f_sub_mesa(f_mul_mesa(ctemp, temp), f_mul_mesa(aq, stemp));
+        a[q] = f_add_mesa(f_mul_mesa(aq, ctemp), f_mul_mesa(temp, stemp));
+    };
+    // Bottom-pivot form (`dlasr.o:0x5c0, 0xf00, 0x1040`):
+    // A(j) = a[q]*stemp + ctemp*temp, A(m) = a[q]*ctemp - temp*stemp.
     let rot_b = |a: &mut [f64], ctemp: f64, stemp: f64, p: usize, q: usize| {
         let temp = a[p];
-        a[p] = stemp * a[q] + ctemp * temp;
-        a[q] = ctemp * a[q] - stemp * temp;
+        let aq = a[q];
+        a[p] = f_add_mesa(f_mul_mesa(aq, stemp), f_mul_mesa(ctemp, temp));
+        a[q] = f_sub_mesa(f_mul_mesa(aq, ctemp), f_mul_mesa(temp, stemp));
     };
     let len = if left { m } else { n };
     let other = if left { n } else { m };
@@ -334,7 +363,11 @@ pub fn dlasr(
             let (ctemp, stemp) = (c[j - 1], s[j - 1]);
             if ctemp != 1.0 || stemp != 0.0 {
                 for i in 1..=other {
-                    rot_vt(a, ctemp, stemp, at(j + 1, i), at(j, i));
+                    if left {
+                        rot_lv(a, ctemp, stemp, at(j + 1, i), at(j, i));
+                    } else {
+                        rot_rt(a, ctemp, stemp, at(j + 1, i), at(j, i));
+                    }
                 }
             }
         }
@@ -349,7 +382,7 @@ pub fn dlasr(
             let (ctemp, stemp) = (c[j - 2], s[j - 2]);
             if ctemp != 1.0 || stemp != 0.0 {
                 for i in 1..=other {
-                    rot_vt(a, ctemp, stemp, at(j, i), at(1, i));
+                    rot_rt(a, ctemp, stemp, at(j, i), at(1, i));
                 }
             }
         }
@@ -793,6 +826,10 @@ pub fn iladlr(m: usize, n: usize, a: &[f64], lda: usize) -> usize {
 /// `DLARFG` (`SRC/dlarfg.f`): elementary reflector `H` with
 /// `H*(alpha; x) = (beta; 0)`. Updates `alpha` to `beta` and `x` to `v`;
 /// returns `tau`.
+///
+/// Follows the MESA SDK `dlarfg.o` compiled identity (`s = sign(dlapy2, alpha)`,
+/// `tau = -(beta - alpha)/s`, `scale = 1/(s + alpha)`) so NaN inputs match
+/// bit for bit (#1606).
 pub fn dlarfg(n: usize, alpha: &mut f64, x: &mut [f64], incx: usize) -> f64 {
     if n <= 1 {
         return 0.0;
@@ -801,27 +838,32 @@ pub fn dlarfg(n: usize, alpha: &mut f64, x: &mut [f64], incx: usize) -> f64 {
     if xnorm == 0.0 {
         return 0.0;
     }
-    let mut beta = -sign(dlapy2(*alpha, xnorm), *alpha);
-    let safmin = dlamch::SFMIN / dlamch::EPS;
+    let mut pos_s = sign(dlapy2(*alpha, xnorm), *alpha);
+    let mut beta = -pos_s;
+    let safmin = f_div_mesa(dlamch::SFMIN, dlamch::EPS);
     let mut knt = 0;
     if beta.abs() < safmin {
-        let rsafmn = 1.0 / safmin;
+        let rsafmn = f_div_mesa(1.0, safmin);
         loop {
             knt += 1;
             dscal(n - 1, rsafmn, x, incx);
-            beta *= rsafmn;
-            *alpha *= rsafmn;
+            beta = f_mul_mesa(beta, rsafmn);
+            *alpha = f_mul_mesa(*alpha, rsafmn);
             if !(beta.abs() < safmin && knt < 20) {
                 break;
             }
         }
         xnorm = dnrm2(n - 1, x, incx);
-        beta = -sign(dlapy2(*alpha, xnorm), *alpha);
+        pos_s = sign(dlapy2(*alpha, xnorm), *alpha);
+        beta = -pos_s;
     }
-    let tau = (beta - *alpha) / beta;
-    dscal(n - 1, 1.0 / (*alpha - beta), x, incx);
+    // `dlarfg.o:0x134..0x15d` (`0x296..0x2c6`): `-((beta - alpha)) / pos_s`
+    // and `1.0 / (pos_s + alpha)` where `pos_s = -beta`.
+    let tau = f_div_mesa(-f_sub_mesa(beta, *alpha), pos_s);
+    let inv = f_div_mesa(1.0, f_add_mesa(pos_s, *alpha));
+    dscal(n - 1, inv, x, incx);
     for _ in 0..knt {
-        beta *= safmin;
+        beta = f_mul_mesa(beta, safmin);
     }
     *alpha = beta;
     tau

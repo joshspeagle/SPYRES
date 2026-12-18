@@ -40,7 +40,6 @@ _TEST_GAP_ISSUE_NOTES: dict[str, str] = {
     "#1410": (
         "upstream `interp_2d` interior-knot unset-hint deferred bug, `#169`"
     ),
-    "#1606": "`GYRE` `DGESVD` NaN sign-bit oracle records",
 }
 
 
