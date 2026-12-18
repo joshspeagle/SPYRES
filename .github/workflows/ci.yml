@@ -534,8 +534,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.engine_runs == 'true'
     runs-on: ${{ matrix.os }}
-    # #682: macOS release suite runs ~44-45m; keep 75m slack to prevent timeout flakes.
-    timeout-minutes: 75
+    # #682: macOS release suite runs ~51-54m; keep >= 45m headroom (105m) per CLAUDE.md.
+    timeout-minutes: 105
     strategy:
       fail-fast: false
       matrix:
@@ -578,8 +578,6 @@ jobs:
             cargo test -p spyres-gyre --test gyre --test r2_gyre --release
             cargo test -p spyres-binary --lib --test r2_binary --release
             cargo test -p spyres-astero --test r2_astero --test astero_core --release
-            cargo test -p spyres-star --lib --test controls_io --test hydro_solver --test micro --test mix_diffusion --test rotation_winds_extras --test evolve_timestep --release
-            cargo test -p spyres-star --test rsp r2_star_rsp --release
           fi
 
       - name: Compute strict vector and 1-vs-4-thread evolution SHA-256 digests
@@ -622,6 +620,40 @@ jobs:
       - name: Verify identical strict SHA-256 across x86_64 and aarch64
         run: |
           python scripts/check_strict_determinism.py --compare "${{ runner.temp }}"/strict-digests/strict_*.json
+
+  strict-determinism-star-macos:
+    name: Strict Cross-Machine Star Oracles (macos-latest)
+    needs: changes
+    if: >-
+      needs.changes.outputs.engine_runs == 'true' &&
+      (startsWith(github.head_ref, 'train-') || inputs.tier == 't1')
+    runs-on: macos-latest
+    # #1606: run spyres-star release oracle suites on Apple Silicon in a
+    # dedicated job so strict-determinism keeps >= 45m headroom.
+    timeout-minutes: 105
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python for bundle fetch
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up Rust toolchain and verified data bundles
+        uses: ./.github/actions/setup-spyres
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          install-python-pkg: "false"
+          rust-cache-key: strict-star-macos
+
+      - name: Run spyres-star MESA 26.4.1 release oracle suites on macOS
+        env:
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-star-macos
+        run: |
+          mkdir -p "$SPYRES_RATES_CACHE"
+          cargo test -p spyres-star --lib --test controls_io --test hydro_solver --test micro --test mix_diffusion --test rotation_winds_extras --test evolve_timestep --release
+          cargo test -p spyres-star --test rsp r2_star_rsp --release
 
   # #682 (T1): a train PR re-runs the passing cases projected to
   # finish within 600 s, uncapped, with step counts enforced and the
