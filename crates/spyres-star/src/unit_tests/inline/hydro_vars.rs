@@ -441,7 +441,7 @@ fn set_scale_height_matches_upstream_formula_and_skips_mlt_path() {
     )
     .expect("set_final_vars skips.mlt path");
 
-    let (alfa, beta) = zams.get_face_weights(kz);
+    let (alfa, beta) = zams.get_face_weights(kz).expect("face weights");
     let rho_f = alfa * zams.rho[kz] + beta * zams.rho[kz - 1];
     let peos_f = alfa * zams.peos[kz] + beta * zams.peos[kz - 1];
     let hp = peos_f / (rho_f * zams.grav[kz]);
@@ -929,7 +929,7 @@ fn test_set_vars_if_needed_set_final_vars_unpack_xh_and_set_grads_parity() {
         rho_0, rho_0, 0.0,
     );
     m_r.aux.rho_start[kf] = 0.9 * rho_0;
-    let (dv_a, _) = super::face_dv_and_energy(&m_r, kf, 1.0, 0.0, rho_f);
+    let (dv_a, _) = super::face_dv_and_energy(&m_r, kf, Some((1.0, 0.0)), rho_f);
     assert!((dv_a.val - (1.0 / rho_0 - 1.0 / (0.9 * rho_0))).abs() < 1.0e-12);
 }
 
@@ -961,7 +961,7 @@ fn face_dv_and_energy_reads_cached_for_partials_after_eos_d_dlnd_updates() {
     m.eos_d_dlnt[kf][spyres_eos::I_LN_E] *= 1.19;
     m.eos_d_dlnt[kf - 1][spyres_eos::I_LN_E] *= 0.81;
 
-    let (_, e_f) = super::face_dv_and_energy(&m, kf, alfa, beta_w, rho_f);
+    let (_, e_f) = super::face_dv_and_energy(&m, kf, Some((alfa, beta_w)), rho_f);
     assert_eq!(e_f.d1[I_LND_00].to_bits(), want_00_dd.to_bits());
     assert_eq!(e_f.d1[I_LND_M1].to_bits(), want_m1_dd.to_bits());
     assert_eq!(
@@ -1154,7 +1154,7 @@ fn rsp_form_scale_height_and_alt_flag_combination() {
     m.controls.use_rsp_form_of_scale_height = true;
     m.controls.mix_wind.alt_scale_height_flag = false;
     do1_mlt_2(&mut m, k, None, None).expect("rsp form");
-    let (alfa, beta) = m.get_face_weights(k);
+    let (alfa, beta) = m.get_face_weights(k).expect("face weights");
     let grav = m.cgrav[k] * m.m_grav[k] / (m.r[k] * m.r[k]);
     let expected = (alfa * m.peos[k] / m.rho[k]
         + beta * m.peos[k - 1] / m.rho[k - 1])
@@ -1186,7 +1186,7 @@ fn mlt_pturb_changes_grada_face_only_when_enabled() {
     assert_eq!(m.aux.mixing.grada_face[k].to_bits(), base.to_bits());
     m.controls.include_mlt_pturb_in_thermodynamic_gradients = true;
     do1_mlt_2(&mut m, k, None, None).expect("pturb");
-    let (alfa, beta) = m.get_face_weights(k);
+    let (alfa, beta) = m.get_face_weights(k).expect("face weights");
     let p = alfa * m.peos[k] + beta * m.peos[k - 1];
     let rho = alfa * m.rho[k] + beta * m.rho[k - 1];
     let g1 = alfa * m.gamma1[k] + beta * m.gamma1[k - 1];
@@ -1217,7 +1217,7 @@ fn mlt_velocity_time_centering_reads_start_values() {
         Err(StarError::InvalidInput(_))
     ));
     m.save_start_values().expect("save_start_values");
-    let (alfa, beta) = m.get_face_weights(k);
+    let (alfa, beta) = m.get_face_weights(k).expect("face weights");
     assert_eq!(
         m.aux.peos_face_start[k].to_bits(),
         (alfa * m.peos[k] + beta * m.peos[k - 1]).to_bits()

@@ -512,7 +512,7 @@ pub(crate) fn get_dptot_face_info(
     let (alfa, beta) = if k == 0 {
         (1.0, 0.0)
     } else {
-        model.get_face_weights(k)
+        model.get_face_weights(k)?
     };
     let ptotavg_ad = if k == 0 {
         ptot00_ad
