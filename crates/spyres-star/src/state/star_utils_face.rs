@@ -38,10 +38,11 @@ pub fn get_face_weights(
             "bad k==1 for get_face_weights (star/private/star_utils.f90:4068)",
         )));
     }
-    // `star/private/star_utils.f90:4069-4070`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+    // `star/private/star_utils.f90:4069-4070` (`star_utils.o:0x1c62` `addsd dq(k-1), dq(k)`):
+    // x86 arithmetic NaN -> `0xFFF8000000000000`.
     let alfa = spyres_math::f_div_mesa(
         model.dq[k - 1],
-        spyres_math::f_add_mesa(model.dq[k - 1], model.dq[k]),
+        spyres_math::f_add_mesa(model.dq[k], model.dq[k - 1]),
     );
     let beta = spyres_math::f_sub_mesa(1.0, alfa);
     Ok((alfa, beta))
@@ -49,10 +50,11 @@ pub fn get_face_weights(
 
 /// Weights for a face `k >= 1`; every caller below handles `k = 0` first.
 fn interior_weights(model: &StarModel, k: usize) -> (f64, f64) {
-    // `star/private/star_utils.f90:4069-4070`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+    // `star/private/star_utils.f90:4069-4070` (`star_utils.o:0x1c62` `addsd dq(k-1), dq(k)`):
+    // x86 arithmetic NaN -> `0xFFF8000000000000`.
     let alfa = spyres_math::f_div_mesa(
         model.dq[k - 1],
-        spyres_math::f_add_mesa(model.dq[k - 1], model.dq[k]),
+        spyres_math::f_add_mesa(model.dq[k], model.dq[k - 1]),
     );
     (alfa, spyres_math::f_sub_mesa(1.0, alfa))
 }

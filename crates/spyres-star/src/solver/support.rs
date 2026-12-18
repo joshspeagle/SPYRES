@@ -991,7 +991,10 @@ pub fn set_vars_for_solver(
             let cell_vol = spyres_math::f_div_mesa(model.dm[k], model.rho[k]);
             vol00 = spyres_math::f_add_mesa(vol00, cell_vol);
             let lnr_k = spyres_math::f_div_mesa(
-                spyres_math::log(spyres_math::f_div_mesa(vol00, FOUR_THIRDS_PI)),
+                spyres_math::log(spyres_math::f_div_mesa(
+                    vol00,
+                    FOUR_THIRDS_PI,
+                )),
                 3.0,
             );
             model.ln_r[k] = lnr_k;

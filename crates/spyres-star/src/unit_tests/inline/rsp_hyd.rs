@@ -299,60 +299,19 @@ fn test_rsp2_nan_propagation_maxval_and_time_center_boundary() {
         0x7FF8_0000_0000_0000
     );
     let z_nan = eval_rsp2_zone(
-        qnan,
-        1.0e4,
-        1.0e-5,
-        1.0e10,
-        1.0e8,
-        0.4,
-        1.0,
-        1.0,
-        1.0e8,
-        0.5,
-        5.1e10,
-        5.0e10,
-        0.0,
-        0.0,
-        1.0e28,
-        0.0,
-        &cfg,
+        qnan, 1.0e4, 1.0e-5, 1.0e10, 1.0e8, 0.4, 1.0, 1.0, 1.0e8, 0.5, 5.1e10,
+        5.0e10, 0.0, 0.0, 1.0e28, 0.0, &cfg,
     );
     assert_eq!(z_nan.chi_turb.to_bits(), 0x7FF8_0000_0000_0000);
     assert_eq!(z_nan.source_s.to_bits(), 0x7FF8_0000_0000_0000);
     let f_nan = eval_rsp2_face(
-        5.0e10,
-        1.0e-5,
-        1.0e4,
-        1.0e10,
-        6.67e-8,
-        1.0e33,
-        0.4,
-        1.0e8,
-        qnan,
-        1.0e5,
-        1.0e5,
-        1.0e16,
-        1.1e16,
-        23.0,
-        23.1,
-        0.0,
-        0.0,
-        1.0e28,
-        &cfg,
+        5.0e10, 1.0e-5, 1.0e4, 1.0e10, 6.67e-8, 1.0e33, 0.4, 1.0e8, qnan,
+        1.0e5, 1.0e5, 1.0e16, 1.1e16, 23.0, 23.1, 0.0, 0.0, 1.0e28, &cfg,
     );
     assert_eq!(f_nan.l_r.to_bits(), 0x7FF8_0000_0000_0000);
     assert_eq!(
         solve_stationary_rsp2_w(
-            1.0e4,
-            1.0e-5,
-            1.0e10,
-            1.0e8,
-            0.4,
-            1.0,
-            1.0,
-            1.0e8,
-            qnan,
-            &cfg
+            1.0e4, 1.0e-5, 1.0e10, 1.0e8, 0.4, 1.0, 1.0, 1.0e8, qnan, &cfg
         )
         .to_bits(),
         0x7FF8_0000_0000_0000
@@ -360,7 +319,10 @@ fn test_rsp2_nan_propagation_maxval_and_time_center_boundary() {
 
     // `maxval_mesa_f64` (`hydro_rsp2.o:0x7c17-0x7c94`).
     assert_eq!(maxval_mesa_f64(&[qnan, -5.0, qnan, -2.0]), -2.0);
-    assert_eq!(maxval_mesa_f64(&[qnan, qnan]).to_bits(), 0x7FF8_0000_0000_0000);
+    assert_eq!(
+        maxval_mesa_f64(&[qnan, qnan]).to_bits(),
+        0x7FF8_0000_0000_0000
+    );
     assert_eq!(maxval_mesa_f64(&[0.0, -0.0]).to_bits(), 0.0_f64.to_bits());
     assert_eq!(
         maxval_mesa_f64(&[-0.0, 0.0]).to_bits(),

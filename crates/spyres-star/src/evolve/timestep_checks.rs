@@ -2159,10 +2159,17 @@ pub(crate) fn check_delta_mdot(
     // `delta_mdot > hard_lim` is false, and `r_mdot <= 1.0` is false so `NaN`
     // remains in `*slot`), while `x / 0.0` yields `+inf` (triggering retry if
     // `hard_lim > 0.0 && !ctx.skip`, else writing `+inf` when `lim > 0.0`).
-    let denom = (mw.delta_mdot_atol * M_SUN) / SECYER
-        + mw.delta_mdot_rtol
-            * spyres_autodiff::f_max_mesa(mdot.abs(), mdot_old.abs());
-    // `star/private/timestep.f90:1893-1895`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+    // `star/private/timestep.f90:1893-1895`: route `denom`, numerator, and `/` (`0xFFF8000000000000`).
+    let denom = spyres_math::f_add_mesa(
+        spyres_math::f_div_mesa(
+            spyres_math::f_mul_mesa(mw.delta_mdot_atol, M_SUN),
+            SECYER,
+        ),
+        spyres_math::f_mul_mesa(
+            mw.delta_mdot_rtol,
+            spyres_autodiff::f_max_mesa(mdot.abs(), mdot_old.abs()),
+        ),
+    );
     let delta_mdot = spyres_math::f_div_mesa(
         spyres_math::f_sub_mesa(mdot, mdot_old).abs(),
         denom,
@@ -2170,7 +2177,8 @@ pub(crate) fn check_delta_mdot(
     if delta_mdot == 0.0 {
         return Ok(());
     }
-    let lim = mw.delta_mdot_limit * coeff;
+    // `star/private/timestep.f90:1897-1898`.
+    let lim = spyres_math::f_mul_mesa(mw.delta_mdot_limit, coeff);
     let hard_lim = mw.delta_mdot_hard_limit * coeff;
     if hard_lim > 0.0 && !ctx.skip && delta_mdot > hard_lim {
         // `timestep.f90:1901-1903`.

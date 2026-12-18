@@ -233,7 +233,8 @@ fn test_mix_rotational_coefficient_and_min_am_nu_non_rot_nan_order() {
     assert_eq!(m.aux.am_nu_non_rot[1].to_bits(), 42.0_f64.to_bits());
 
     m.aux.mixing.d_mix_non_rotation = vec![10.0; nz];
-    m.controls.mix_wind.min_am_nu_non_rot = f64::from_bits(0x7FF8_0000_0000_0000);
+    m.controls.mix_wind.min_am_nu_non_rot =
+        f64::from_bits(0x7FF8_0000_0000_0000);
     // `am_nu_non_rot` is set before the `ierr` from the earlier `check`
     // calls is returned (`star/private/mix_info.f90:1690-1704`).
     let _ = update_rotation_mixing_info(&mut m);

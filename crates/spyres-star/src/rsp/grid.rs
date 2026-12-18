@@ -447,10 +447,16 @@ pub fn cleanup_for_lina(
         model.dq[k] = spyres_math::f_div_mesa(grid.dm[i], model.xmstar);
         model.r[k] = grid.r[i];
         model.t[k] = grid.t[i];
-        model.aux.rsp.et_rsp[k] = spyres_math::pow2(grid.et[i].sqrt());
+        // `star/private/rsp_def.f90:732`: route `sqrt` + `w * w` (`0xFFF8000000000000`).
+        let w = spyres_math::f_sqrt_mesa(grid.et[i]);
+        model.aux.rsp.et_rsp[k] = spyres_math::f_mul_mesa(w, w);
         model.peos[k] = grid.p[i];
-        model.prad[k] = CRAD * spyres_math::powi_f90(model.t[k], 4) / 3.0;
-        model.pgas[k] = model.peos[k] - model.prad[k];
+        // `star/private/rsp_def.f90:734-735`: `crad * T**4 / 3` and `Peos - Prad`.
+        model.prad[k] = spyres_math::f_div_mesa(
+            spyres_math::f_mul_mesa(CRAD, spyres_math::powi_f90(model.t[k], 4)),
+            3.0,
+        );
+        model.pgas[k] = spyres_math::f_sub_mesa(model.peos[k], model.prad[k]);
     }
     // `star/private/rsp_def.f90:737`: x86 arithmetic NaN -> `0xFFF8000000000000`.
     model.dq[nzn - 1] = spyres_math::f_div_mesa(
@@ -607,8 +613,9 @@ pub fn finish_build_rsp_model(
         let rho = 1.0 / grid.vol[i];
         model.lnd[k] = spyres_math::log(rho);
         model.rho[k] = spyres_math::exp(model.lnd[k]);
-        let w = grid.et[i].sqrt();
-        model.aux.rsp.et_rsp[k] = w * w;
+        // `star/private/rsp_def.f90:501`: route `sqrt` + `w * w` (`0xFFF8000000000000`).
+        let w = spyres_math::f_sqrt_mesa(grid.et[i]);
+        model.aux.rsp.et_rsp[k] = spyres_math::f_mul_mesa(w, w);
         model.aux.rsp.fr_rsp[k] =
             grid.lr[i] / (4.0 * PI * spyres_math::pow2(model.r[k]));
         model.aux.rsp.erad_rsp[k] =
@@ -737,7 +744,11 @@ pub fn set_star_vars_rsp(
     if model.aux.rsp.vol_rsp.len() != nzn {
         model.aux.rsp.resize(nzn);
     }
-    let sum_dm: f64 = model.dm[..nzn].iter().sum();
+    // `star/private/rsp_def.f90:520-523`: left-folded `sum_dm = sum_dm + dm(k)`.
+    let sum_dm = model.dm[..nzn]
+        .iter()
+        .copied()
+        .fold(0.0_f64, spyres_math::f_add_mesa);
     for k in 0..nzn {
         // `star/private/rsp_def.f90:525`: x86 arithmetic NaN -> `0xFFF8000000000000`.
         model.dq[k] = spyres_math::f_div_mesa(model.dm[k], sum_dm);
@@ -790,7 +801,11 @@ pub fn finish_after_build_model(model: &mut StarModel) {
     let nzn = model.nz;
     for k in 0..nzn {
         let vol = model.aux.rsp.vol_rsp[k];
-        let erad = CRAD * spyres_math::powi_f90(model.t[k], 4) * vol;
+        // `star/private/rsp_def.f90:446`: `(crad * T**4) * Vol`.
+        let erad = spyres_math::f_mul_mesa(
+            spyres_math::f_mul_mesa(CRAD, spyres_math::powi_f90(model.t[k], 4)),
+            vol,
+        );
         model.aux.rsp.erad_rsp[k] = erad;
         // `star/private/rsp_def.f90:447`: x86 arithmetic NaN -> `0xFFF8000000000000`.
         model.prad[k] = spyres_math::f_div_mesa(

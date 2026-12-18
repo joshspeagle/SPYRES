@@ -381,10 +381,11 @@ impl StarModel {
     #[must_use]
     #[inline]
     pub(crate) fn interior_face_weights(&self, k: usize) -> (f64, f64) {
-        // `star/private/star_utils.f90:4069-4070`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+        // `star/private/star_utils.f90:4069-4070` (`star_utils.o:0x1c62` `addsd dq(k-1), dq(k)`):
+        // x86 arithmetic NaN -> `0xFFF8000000000000`.
         let alfa = spyres_math::f_div_mesa(
             self.dq[k - 1],
-            spyres_math::f_add_mesa(self.dq[k - 1], self.dq[k]),
+            spyres_math::f_add_mesa(self.dq[k], self.dq[k - 1]),
         );
         (alfa, spyres_math::f_sub_mesa(1.0, alfa))
     }

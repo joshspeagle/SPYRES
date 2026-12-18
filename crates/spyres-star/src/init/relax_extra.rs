@@ -1397,21 +1397,12 @@ mod tests {
     fn relax_opacity_factor_and_tsurf_factor_step_and_validate() {
         let mut model = zams_fixture();
         let mut extras = DefaultStarExtras;
-        assert!(do_relax_opacity_factor(
-            &mut model,
-            0.0,
-            0.1,
-            &mut extras
-        )
-        .is_err());
+        assert!(
+            do_relax_opacity_factor(&mut model, 0.0, 0.1, &mut extras).is_err()
+        );
         model.controls.opacity_factor = 1.0;
-        do_relax_opacity_factor(
-            &mut model,
-            1.0 + 5.0e-7,
-            0.1,
-            &mut extras,
-        )
-        .expect("early return");
+        do_relax_opacity_factor(&mut model, 1.0 + 5.0e-7, 0.1, &mut extras)
+            .expect("early return");
         assert!(
             (model.controls.opacity_factor - (1.0 + 5.0e-7)).abs() < 1.0e-15
         );
@@ -1432,13 +1423,9 @@ mod tests {
         );
         assert!((model.controls.opacity_factor - 1.3).abs() < 1.0e-15);
 
-        assert!(do_relax_tsurf_factor(
-            &mut model,
-            0.0,
-            0.1,
-            &mut extras
-        )
-        .is_err());
+        assert!(
+            do_relax_tsurf_factor(&mut model, 0.0, 0.1, &mut extras).is_err()
+        );
         model.controls.misc.tsurf_factor = 1.0;
         model.controls.ts_stop.max_timestep = 0.0;
         let mut ts_hooks = RelaxTsurfFactor {
@@ -1642,8 +1629,7 @@ mod tests {
         );
         // `relax.o:0xb585`: `minsd new_value, cur_dq` preserves NaN `new_value`.
         assert_eq!(
-            f_min_mesa(1.0e-4, f64::from_bits(0x7FF8_0000_0000_0000))
-                .to_bits(),
+            f_min_mesa(1.0e-4, f64::from_bits(0x7FF8_0000_0000_0000)).to_bits(),
             0x7FF8_0000_0000_0000
         );
         assert_eq!(

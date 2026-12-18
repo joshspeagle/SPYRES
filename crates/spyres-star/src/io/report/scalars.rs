@@ -818,8 +818,12 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
             continue;
         }
         dm = partial_tau_dm(dm, tau, dtau, tau_min, tau_max);
-        dmsum += dm;
-        lrad_div_ledd_sum += dm * lrad_div_ledd_in_range(model, k);
+        // `star/private/hydro_rotation.f90:653, 655`: left-folded sums (`0xFFF8000000000000`).
+        dmsum = spyres_math::f_add_mesa(dmsum, dm);
+        lrad_div_ledd_sum = spyres_math::f_add_mesa(
+            lrad_div_ledd_sum,
+            spyres_math::f_mul_mesa(dm, lrad_div_ledd_in_range(model, k)),
+        );
         tau += dtau;
         if tau >= tau_max {
             break;
@@ -827,8 +831,12 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
     }
     // `star/private/hydro_rotation.f90:660`: x86 arithmetic NaN -> `0xFFF8000000000000`.
     let lrad_div_ledd = spyres_math::f_div_mesa(lrad_div_ledd_sum, dmsum);
-    // Matches `hydro_rotation.o:2072` (`minsd 0x0(%rip)[=0.9999d0], %xmm5[=lrad_div_ledd]`).
-    let gamma_factor = 1.0 - spyres_autodiff::f_min_mesa(lrad_div_ledd, 0.9999);
+    // Matches `hydro_rotation.o:2072` (`minsd 0x0(%rip)[=0.9999d0], %xmm5[=lrad_div_ledd]`)
+    // and `:661` (`1d0 - min(...)`).
+    let gamma_factor = spyres_math::f_sub_mesa(
+        1.0,
+        spyres_autodiff::f_min_mesa(lrad_div_ledd, 0.9999),
+    );
 
     tau = model.controls.tau_factor * model.tau_base;
     dmsum = 0.0;
@@ -857,16 +865,33 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
             continue;
         }
         dm = partial_tau_dm(dm, tau, dtau, tau_min, tau_max);
-        dmsum += dm;
-        let cgrav = 0.5 * (model.cgrav[k] + model.cgrav[k + 1]);
-        let mmid = 0.5 * (model.m_grav[k] + model.m_grav[k + 1]);
-        let omega = 0.5 * (model.omega[k] + model.omega[k + 1]);
-        let j_rot = 0.5 * (model.j_rot[k] + model.j_rot[k + 1]);
+        // `star/private/hydro_rotation.f90:701-708`: midpoints and accumulators.
+        dmsum = spyres_math::f_add_mesa(dmsum, dm);
+        let cgrav = spyres_math::f_mul_mesa(
+            0.5,
+            spyres_math::f_add_mesa(model.cgrav[k], model.cgrav[k + 1]),
+        );
+        let mmid = spyres_math::f_mul_mesa(
+            0.5,
+            spyres_math::f_add_mesa(model.m_grav[k], model.m_grav[k + 1]),
+        );
+        let omega = spyres_math::f_mul_mesa(
+            0.5,
+            spyres_math::f_add_mesa(model.omega[k], model.omega[k + 1]),
+        );
+        let j_rot = spyres_math::f_mul_mesa(
+            0.5,
+            spyres_math::f_add_mesa(model.j_rot[k], model.j_rot[k + 1]),
+        );
 
         // Reproduces `hydro_rotation.f90:707` AND `:722` verbatim (`kap_sum`
         // accumulated twice; `#181` under `#169`).
-        kap_sum += dm * kap;
-        j_rot_sum += dm * j_rot;
+        kap_sum =
+            spyres_math::f_add_mesa(kap_sum, spyres_math::f_mul_mesa(dm, kap));
+        j_rot_sum = spyres_math::f_add_mesa(
+            j_rot_sum,
+            spyres_math::f_mul_mesa(dm, j_rot),
+        );
 
         // `star/private/hydro_rotation.f90:710-722`: x86 arithmetic NaN -> `0xFFF8000000000000`.
         let omega_crit = spyres_math::f_sqrt_mesa(spyres_math::f_div_mesa(
@@ -885,14 +910,18 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
         );
         let v_rot = spyres_math::f_mul_mesa(omega, rmid);
         let v_crit = spyres_math::f_mul_mesa(omega_crit, rmid);
-        omega_sum =
-            spyres_math::f_add_mesa(omega_sum, spyres_math::f_mul_mesa(dm, omega));
+        omega_sum = spyres_math::f_add_mesa(
+            omega_sum,
+            spyres_math::f_mul_mesa(dm, omega),
+        );
         omega_crit_sum = spyres_math::f_add_mesa(
             omega_crit_sum,
             spyres_math::f_mul_mesa(dm, omega_crit),
         );
-        v_rot_sum =
-            spyres_math::f_add_mesa(v_rot_sum, spyres_math::f_mul_mesa(dm, v_rot));
+        v_rot_sum = spyres_math::f_add_mesa(
+            v_rot_sum,
+            spyres_math::f_mul_mesa(dm, v_rot),
+        );
         v_crit_sum = spyres_math::f_add_mesa(
             v_crit_sum,
             spyres_math::f_mul_mesa(dm, v_crit),
@@ -904,9 +933,23 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
                 spyres_math::f_div_mesa(v_rot, v_crit).abs(),
             ),
         );
-        log_t_sum += dm * model.ln_t[k] / LN10;
-        log_rho_sum += dm * model.lnd[k] / LN10;
-        kap_sum += dm * kap;
+        // `star/private/hydro_rotation.f90:720-722`: left-folded log/kap sums (`0xFFF8000000000000`).
+        log_t_sum = spyres_math::f_add_mesa(
+            log_t_sum,
+            spyres_math::f_div_mesa(
+                spyres_math::f_mul_mesa(dm, model.ln_t[k]),
+                LN10,
+            ),
+        );
+        log_rho_sum = spyres_math::f_add_mesa(
+            log_rho_sum,
+            spyres_math::f_div_mesa(
+                spyres_math::f_mul_mesa(dm, model.lnd[k]),
+                LN10,
+            ),
+        );
+        kap_sum =
+            spyres_math::f_add_mesa(kap_sum, spyres_math::f_mul_mesa(dm, kap));
         tau += dtau;
         if tau >= tau_max {
             break;

@@ -238,9 +238,7 @@ fn composition_wrappers_follow_the_star_lib_cell_ranges() {
     );
     // An empty section gives 0/0, as upstream.
     assert_eq!(
-        get_current_z_in_section(&m, 2, 1)
-            .expect("empty")
-            .to_bits(),
+        get_current_z_in_section(&m, 2, 1).expect("empty").to_bits(),
         0xFFF8_0000_0000_0000
     );
     assert_eq!(get_current_abundance(&m, cid("o16")).expect("absent"), 0.0);
