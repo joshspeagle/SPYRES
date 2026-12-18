@@ -718,14 +718,17 @@ fn test_tdc_explicit_mlt_vc_uses_mlt_vc_old() {
 }
 
 /// `use_rsp_form_of_scale_height` in `get_scale_height_face`: the RSP
-/// form, and with `alt_scale_height_flag` the unset `P`/`rho` make the
-/// alternative comparison false (`star/private/star_utils.f90:4001-4016`).
+/// form (`star/private/star_utils.f90:4001-4004`).
 #[test]
 fn test_tdc_scale_height_rsp_form() {
     use crate::hydro::tdc_hydro::get_scale_height_face;
     let mut model = tdc_viscosity_test_model();
     let k = model.nz / 2;
     model.controls.use_rsp_form_of_scale_height = true;
+    // `alt_scale_height_flag` defaults to `.true.`
+    // (`star/defaults/controls.defaults:2272`), which upstream documents as
+    // not compatible with the RSP form (`:2405`; #1989).
+    model.controls.mix_wind.alt_scale_height_flag = false;
     let hp = get_scale_height_face(&model, k).val;
     let (alfa, beta) = model.get_face_weights(k).expect("face weights");
     let grav = model.cgrav[k] * model.m_grav[k] / (model.r[k] * model.r[k]);
@@ -736,6 +739,18 @@ fn test_tdc_scale_height_rsp_form() {
         (hp - expected).abs() <= 1.0e-13 * expected,
         "{hp} vs {expected}"
     );
+}
+
+/// With `alt_scale_height_flag` the RSP form leaves `P` and `rho` unset
+/// upstream (`star/private/star_utils.f90:4009-4016`, #169, #1989): no value is
+/// formed for them; the callers reject the combination first (#1606).
+#[test]
+#[should_panic(expected = "reads the unset locals P and rho")]
+fn test_tdc_scale_height_rsp_form_with_alt_flag_has_no_value() {
+    use crate::hydro::tdc_hydro::get_scale_height_face;
+    let mut model = tdc_viscosity_test_model();
+    let k = model.nz / 2;
+    model.controls.use_rsp_form_of_scale_height = true;
     model.controls.mix_wind.alt_scale_height_flag = true;
-    assert_eq!(get_scale_height_face(&model, k).val.to_bits(), hp.to_bits());
+    let _ = get_scale_height_face(&model, k);
 }

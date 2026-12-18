@@ -317,6 +317,19 @@ pub fn eval_min_cell_collapse_time_range(
     (min_collapse_time, min_collapse_k)
 }
 
+/// `s% photosphere_column_density` (`ysum`), which upstream leaves unset
+/// when `tau_factor >= 1` (`star/private/star_utils.f90:1155-1158`, #467).
+fn phot_column_density(
+    ctx: &StepReportContext,
+    name: &str,
+) -> Result<f64, StarError> {
+    ctx.phot.column_density.ok_or_else(|| {
+        StarError::InvalidInput(format!(
+            "history column '{name}' is undefined when tau_factor >= 1: upstream never sets ysum (star/private/star_utils.f90:1155-1158, #467)"
+        ))
+    })
+}
+
 #[allow(clippy::too_many_lines)]
 fn eval_scalar_column(
     name: &'static str,
@@ -869,19 +882,20 @@ fn eval_scalar_column(
         }
         "photosphere_csound" => MesaCellValue::Float(ctx.phot.csound),
         "photosphere_opacity" => MesaCellValue::Float(ctx.phot.opacity),
-        // `column_density` is `Some` here: `evaluate_star_history_row_with_ctx`
-        // returns the `#467` error first when it is unset.
+        // `evaluate_star_history_cells_with_ctx` returns the `#467` error
+        // first when `column_density` is unset; every other caller gets the
+        // same error here instead of a made-up value (#1606).
         "photosphere_column_density" => {
-            MesaCellValue::Float(ctx.phot.column_density.unwrap_or(f64::NAN))
+            MesaCellValue::Float(phot_column_density(ctx, name)?)
         }
-        "photosphere_log_column_density" => MesaCellValue::Float(safe_log10(
-            ctx.phot.column_density.unwrap_or(f64::NAN),
-        )),
-        "one_div_yphot" => MesaCellValue::Float(
-            1.0 / ctx.phot.column_density.unwrap_or(f64::NAN),
-        ),
+        "photosphere_log_column_density" => {
+            MesaCellValue::Float(safe_log10(phot_column_density(ctx, name)?))
+        }
+        "one_div_yphot" => {
+            MesaCellValue::Float(1.0 / phot_column_density(ctx, name)?)
+        }
         "log_one_div_yphot" => MesaCellValue::Float(safe_log10(
-            1.0 / ctx.phot.column_density.unwrap_or(f64::NAN),
+            1.0 / phot_column_density(ctx, name)?,
         )),
         "photosphere_v_km_s" | "v_phot_km_s" => {
             // `s% photosphere_v / 1d5` (`star/private/history.f90:1740`).
@@ -2431,12 +2445,8 @@ pub fn evaluate_star_history_cells_with_ctx(
             | "log_one_div_yphot"),
         ) = *sp
         {
-            if ctx.phot.column_density.is_none() {
-                // Upstream reads `ysum` unset when `tau_factor >= 1` (#467).
-                return Err(StarError::InvalidInput(format!(
-                    "history column '{name}' is undefined when tau_factor >= 1: upstream never sets ysum (star/private/star_utils.f90:1155-1158, #467)"
-                )));
-            }
+            // Upstream reads `ysum` unset when `tau_factor >= 1` (#467).
+            phot_column_density(ctx, name)?;
         }
     }
     let mut max_mix = 0_usize;

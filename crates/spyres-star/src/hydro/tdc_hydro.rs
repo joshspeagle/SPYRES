@@ -363,8 +363,13 @@ fn get_peos_face(model: &StarModel, k: usize) -> StarAdOrder1 {
 /// that combination on every face before any TDC term is evaluated
 /// (`get_scale_height_face` runs ahead of every early return,
 /// `star/private/turb_info.f90:120-122`), and so does
-/// [`set_viscosity_vars_tdc`]; here the unset locals are taken as `NaN`,
-/// for which the `scale_height2 < scale_height` test is false.
+/// [`set_viscosity_vars_tdc`]. No value is formed for the unset locals
+/// here (#1606): reaching that combination is a broken invariant and
+/// panics, naming the two errors that should have stopped the run.
+///
+/// # Panics
+/// With `use_rsp_form_of_scale_height`, `alt_scale_height_flag` and
+/// `k >= 1`, which [`set_viscosity_vars_tdc`] and `do1_mlt_2` reject first.
 pub(crate) fn get_scale_height_face(
     model: &StarModel,
     k: usize,
@@ -372,23 +377,27 @@ pub(crate) fn get_scale_height_face(
     let g = model.cgrav[k];
     let grav = g * model.m_grav[k] / wrap_r_00(model, k).pow2();
     let use_rsp = model.controls.use_rsp_form_of_scale_height && k > 0;
-    let (mut scale_height, p, rho) = if use_rsp {
+    let (mut scale_height, p_rho) = if use_rsp {
         // `:4001-4004`.
         let (alfa, beta) = model.interior_face_weights(k);
-        let unset = StarAdOrder1::constant(f64::NAN);
         (
             (alfa * wrap_peos_00(model, k) / wrap_d_00(model, k)
                 + beta * wrap_peos_m1(model, k) / wrap_d_m1(model, k))
                 / grav,
-            unset,
-            unset,
+            None,
         )
     } else {
         let p = get_peos_face(model, k);
         let rho = get_rho_face(model, k);
-        (p / (grav * rho), p, rho)
+        (p / (grav * rho), Some((p, rho)))
     };
     if model.controls.mix_wind.alt_scale_height_flag {
+        let (p, rho) = p_rho.expect(
+            "get_scale_height_face: alt_scale_height_flag with \
+             use_rsp_form_of_scale_height reads the unset locals P and rho \
+             (star/private/star_utils.f90:4004, 4012; #169, #1989); \
+             set_viscosity_vars_TDC and do1_mlt_2 return an error first",
+        );
         let scale_height2 = (p / g).sqrt() / rho;
         if scale_height2.val < scale_height.val {
             scale_height = scale_height2;
@@ -852,7 +861,7 @@ pub fn set_viscosity_vars_tdc(model: &mut StarModel) -> Result<(), StarError> {
         return Err(StarError::InvalidInput(String::from(
             "set_viscosity_vars_TDC: alt_scale_height_flag with \
              use_rsp_form_of_scale_height reads unset P and rho in \
-             get_scale_height_face (star/private/star_utils.f90:4009-4016; #169)",
+             get_scale_height_face (star/private/star_utils.f90:4009-4016; #169, #1989)",
         )));
     }
     if model.aux.chi_ad.len() != nz {
