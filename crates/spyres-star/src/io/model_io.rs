@@ -596,7 +596,7 @@ struct ParsedModHeader {
 fn get_chem_col_names(
     header_line: &str,
     header_cols: &[String],
-    header_species: Option<usize>,
+    header_species: usize,
     net_name: &str,
     search_dir: Option<&std::path::Path>,
 ) -> Result<(Vec<String>, Vec<usize>, Vec<usize>), StarError> {
@@ -629,30 +629,39 @@ fn get_chem_col_names(
         }
     }
 
-    if let Some(sp) = header_species {
-        if iso_names.len() < sp {
-            if header_cols.len() > sp {
-                for tok in &header_cols[(header_cols.len() - sp)..] {
-                    if catalog.get_nuclide_index(tok).is_none() {
-                        return Err(StarError::IoError(format!(
-                            "unknown isotope '{tok}' in .mod header (`star/private/read_model.f90:414-420`)"
-                        )));
-                    }
-                }
-            }
+    let sp = header_species;
+    if sp == 0 {
+        // `job_init`'s net hook runs `set_net` before `get_chem_col_names`
+        // (`star/private/read_model.f90:381,405`), whereas standalone
+        // `read_mod_str_with_dir` without a net hook hits `sp == 0` before
+        // loading `net_name` (both error).
+        if iso_names.is_empty() {
             return Err(StarError::IoError(String::from(
                 "get_chem_col_names: failed to find all of the names (`star/private/read_model.f90:941-943`)",
             )));
         }
-        if iso_names.len() > sp {
-            let extra = iso_names.len() - sp;
-            iso_names.drain(..extra);
-            col_chem_id.drain(..extra);
-        }
-    } else if iso_names.is_empty() {
         return Err(StarError::IoError(String::from(
-            "get_chem_col_names: no isotope columns found (`star/private/read_model.f90:941-943`)",
+            "get_chem_col_names: species == 0 with isotope columns writes names(1)/perm(1) past zero-length names/perm (`star/private/read_model.f90:405,975-976`; #169, deferred #1955)",
         )));
+    }
+    if iso_names.len() < sp {
+        if header_cols.len() > sp {
+            for tok in &header_cols[(header_cols.len() - sp)..] {
+                if catalog.get_nuclide_index(tok).is_none() {
+                    return Err(StarError::IoError(format!(
+                        "unknown isotope '{tok}' in .mod header (`star/private/read_model.f90:414-420`)"
+                    )));
+                }
+            }
+        }
+        return Err(StarError::IoError(String::from(
+            "get_chem_col_names: failed to find all of the names (`star/private/read_model.f90:941-943`)",
+        )));
+    }
+    if iso_names.len() > sp {
+        let extra = iso_names.len() - sp;
+        iso_names.drain(..extra);
+        col_chem_id.drain(..extra);
     }
 
     let species = iso_names.len();
@@ -786,11 +795,6 @@ fn read_properties<'a>(
                     return Err(StarError::IoError(String::from(
                         "do_read_model: missing required properties \
                          (species < 0, star/private/read_model.f90:290)",
-                    )));
-                }
-                if sp == 0 {
-                    return Err(StarError::IoError(String::from(
-                        "invalid .mod species 0",
                     )));
                 }
                 props.species = sp;
@@ -1295,7 +1299,7 @@ pub(crate) fn read_mod_str_with_net_hook(
     let (iso_names, chem_id, perm) = get_chem_col_names(
         &parsed.header_line,
         &parsed.header_cols,
-        Some(header_species),
+        header_species,
         &job.net_name,
         search_dir,
     )?;
@@ -1653,5 +1657,83 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("read_model.f90:281,817"), "{msg}");
         assert!(msg.contains("#1949"), "{msg}");
+    }
+
+    fn mod_string_with_species_zero() -> String {
+        let cat = NuclideCatalog::builtin_ref();
+        let h1 = cat.get_nuclide_index("h1").expect("h1");
+        let he4 = cat.get_nuclide_index("he4").expect("he4");
+        let mut model = StarModel::new(
+            2,
+            vec![h1, he4],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        model.job.net_name.clear();
+        model.dq = vec![0.6, 0.4];
+        model.xa = vec![0.7, 0.3, 0.7, 0.3];
+        model.lnd = vec![-20.0, -10.0];
+        model.ln_t = vec![10.0, 14.0];
+        model.ln_r = vec![24.0, 23.0];
+        model.lum = vec![1.0e33, 0.5e33];
+        let written = write_mod_string(&model).expect("write_mod_string");
+        let mut out = Vec::new();
+        for line in written.lines() {
+            if line.trim_start().starts_with("species ") {
+                out.push("  species           0");
+            } else {
+                out.push(line);
+            }
+        }
+        let mut joined = out.join("\n");
+        joined.push('\n');
+        joined
+    }
+
+    #[test]
+    fn read_mod_str_species_zero_with_iso_cols_errors_for_oob_write() {
+        let mod_str = mod_string_with_species_zero();
+        let err = read_mod_str(
+            &mod_str,
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect_err(
+            "species 0 with isotope cols must error in get_chem_col_names",
+        );
+        let msg = err.to_string();
+        assert!(!msg.contains("invalid .mod species 0"), "{msg}");
+        assert!(msg.contains("read_model.f90:405,975-976"), "{msg}");
+        assert!(msg.contains("names(1)/perm(1)"), "{msg}");
+        assert!(msg.contains("#1955"), "{msg}");
+    }
+
+    #[test]
+    fn read_mod_str_species_zero_without_iso_cols_errors_in_get_chem_col_names()
+    {
+        let with_zero = mod_string_with_species_zero();
+        let mut mod_str = with_zero
+            .lines()
+            .map(|line| {
+                if line.trim_start().starts_with("lnd ") {
+                    "                lnd lnT lnR L dq"
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        mod_str.push('\n');
+        let err = read_mod_str(
+            &mod_str,
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect_err(
+            "species 0 without isotope cols must error in get_chem_col_names",
+        );
+        let msg = err.to_string();
+        assert!(msg.contains("read_model.f90:941-943"), "{msg}");
+        assert!(!msg.contains("#1955"), "{msg}");
     }
 }

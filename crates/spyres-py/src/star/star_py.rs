@@ -42,21 +42,23 @@ macro_rules! impl_py_star_model {
             /// Loads a ZAMS stellar model from the built-in catalog.
             #[staticmethod]
             #[pyo3(signature = (
-                initial_mass=1.0, initial_z=0.02, initial_y=-1.0
+                initial_mass=1.0, initial_z=0.02, initial_y=-1.0,
+                eval_hydro=false
             ))]
             pub fn from_zams(
                 initial_mass: f64,
                 initial_z: f64,
                 initial_y: f64,
+                eval_hydro: bool,
             ) -> PyResult<Self> {
-                Self::build_zams(initial_mass, initial_z, initial_y)
+                Self::build_zams(initial_mass, initial_z, initial_y, eval_hydro)
             }
 
             /// Constructs an $n = 1.5$ pre-main-sequence polytrope model.
             #[staticmethod]
             #[pyo3(signature = (
                 initial_mass=1.0, initial_z=0.02, initial_y=-1.0,
-                t_c=3.0e5, d_log10_p=0.0
+                t_c=3.0e5, d_log10_p=0.0, eval_hydro=false
             ))]
             pub fn from_pre_ms(
                 initial_mass: f64,
@@ -64,6 +66,7 @@ macro_rules! impl_py_star_model {
                 initial_y: f64,
                 t_c: f64,
                 d_log10_p: f64,
+                eval_hydro: bool,
             ) -> PyResult<Self> {
                 Self::build_pre_ms(
                     initial_mass,
@@ -71,6 +74,7 @@ macro_rules! impl_py_star_model {
                     initial_y,
                     t_c,
                     d_log10_p,
+                    eval_hydro,
                 )
             }
 
@@ -219,6 +223,12 @@ macro_rules! impl_py_star_model {
             #[setter]
             pub fn set_okay_to_set_mlt_vc(&mut self, okay: bool) {
                 self.inner.aux.okay_to_set_mlt_vc = okay;
+            }
+
+            /// Count of full `set_vars` evaluations (`s% num_setvars`).
+            #[getter]
+            pub const fn num_setvars(&self) -> i64 {
+                self.inner.run_counters.num_setvars
             }
 
             /// Whether stellar rotation (`s% rotation_flag`) is enabled.

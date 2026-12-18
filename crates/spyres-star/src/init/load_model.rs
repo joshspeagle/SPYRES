@@ -132,6 +132,30 @@ fn finish_load_model_brunt_and_report(
     Ok(())
 }
 
+/// Clears `extra_heat` (`star/private/init.f90:1042-1044`) and runs
+/// `finish_load_model` (`star/private/read_model.f90:69-205`) with
+/// `DefaultStarExtras` on a standalone model built outside `init::job_init`
+/// (such as Python `StarModel.from_zams` and `StarModel.from_pre_ms`).
+///
+/// Delegates to [`finish_load_model_standalone_for`] with `restart = false`
+/// (`star/private/init.f90:921-922, 1042-1046`). Leaving this out of
+/// [`crate::load_zams_model`] and [`crate::build_pre_ms_model`] keeps
+/// `init::job_init` running `finish_load_model` (`set_vars`,
+/// `doing_finish_load_model = .true.`, `okay_to_set_mlt_vc = .true.`,
+/// `do_report`) exactly once on the job path. The post-`finish_load_model`
+/// `model_builder` tail (`star/private/init.f90:1052-1075`:
+/// `max_years_for_timestep` cap, `set_phase_of_evolution`, total-energy
+/// integrals) is intentionally omitted.
+///
+/// # Errors
+/// Propagates [`finish_load_model_standalone_for`] (`set_vars`, `RSP`,
+/// `Brunt`, and report) errors.
+pub fn finish_load_model_standalone(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    finish_load_model_standalone_for(model, false)
+}
+
 /// `finish_load_model` (`star/private/read_model.f90:69-205`) for a model
 /// read from a `.mod` file (`restart = .false.`).
 ///

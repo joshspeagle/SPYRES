@@ -60,12 +60,12 @@ class StarModel(_arrays.StarModelArrays):
     ) -> StarModel:
         """Load a Zero-Age Main Sequence (ZAMS) model (`get_zams_model`)."""
         rm = _rust.RustStarModel.from_zams(
-            float(initial_mass), float(initial_z), float(initial_y)
+            float(initial_mass),
+            float(initial_z),
+            float(initial_y),
+            bool(eval_hydro),
         )
-        inst = cls(rm)
-        if eval_hydro:
-            inst._finish_load_model()
-        return inst
+        return cls(rm)
 
     @classmethod
     def from_pre_ms(
@@ -84,11 +84,9 @@ class StarModel(_arrays.StarModelArrays):
             float(initial_y),
             float(t_c),
             float(d_log10_p),
+            bool(eval_hydro),
         )
-        inst = cls(rm)
-        if eval_hydro:
-            inst._finish_load_model(skip_net=True, skip_net_jacobian=True)
-        return inst
+        return cls(rm)
 
     @classmethod
     def from_mod_str(
@@ -198,21 +196,6 @@ class StarModel(_arrays.StarModelArrays):
         `do_report` (`star/private/report.f90:327`).
         """
         return float(self._rust_model.set_phot_info())
-
-    def _finish_load_model(
-        self, skip_net: bool = False, skip_net_jacobian: bool = False
-    ) -> None:
-        """Evaluate a newly loaded model as `finish_load_model` does.
-
-        Upstream ends every model load (ZAMS, pre-MS, saved model, photo) in
-        `finish_load_model` (`star/private/init.f90:909, 1046`): `set_vars`,
-        then `do_report` (`star/private/read_model.f90:161-198`), which sets
-        `teff` in `set_phot_info` (`star/private/report.f90:327`).
-        """
-        self.eval_hydro_vars(
-            skip_net=skip_net, skip_net_jacobian=skip_net_jacobian
-        )
-        self.set_phot_info()
 
     def set_primary_state(
         self,
