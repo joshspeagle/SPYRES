@@ -264,41 +264,91 @@ impl NetGeneralInfo {
     }
 }
 
-/// Complete output of a single-point nuclear network evaluation (`net_get`).
+/// Output of a single-point nuclear network evaluation (`eval_net`,
+/// `net_get`).
+///
+/// A field is `None` where upstream leaves the matching `intent(out)`
+/// argument undefined (#1993): every energy and composition output under
+/// `rates_only` (`net/private/net_eval.f90:204`); everything but
+/// `d_dxdt_dx` under `symbolic` (`:250-257`); `d_eps_nuc_dx` and the three
+/// `d_dxdt_*` arrays under `just_dxdt` (`store_partials` is skipped at
+/// `:277`), plus `d_eps_nuc_dT` and `d_eps_nuc_dRho` on the `approx21`
+/// path (`:384`). Read through [`require_defined`], which returns
+/// [`NetError::UndefinedOutput`] for `None`. The rates are always set.
 #[derive(Debug, Clone)]
 pub struct NetEvalResult {
     /// Net nuclear energy generation rate $\epsilon_{\mathrm{nuc}}$
     /// ($\mathrm{erg\,g^{-1}\,s^{-1}}$, excluding neutrino losses).
-    pub eps_nuc: f64,
+    pub eps_nuc: Option<f64>,
     /// Partial derivative $\partial \epsilon_{\mathrm{nuc}} / \partial \rho$ at
     /// constant $T, X_i$.
-    pub d_eps_nuc_drho: f64,
+    pub d_eps_nuc_drho: Option<f64>,
     /// Partial derivative $\partial \epsilon_{\mathrm{nuc}} / \partial T$ at
     /// constant $\rho, X_i$.
-    pub d_eps_nuc_dt: f64,
+    pub d_eps_nuc_dt: Option<f64>,
     /// Partial derivatives $\partial \epsilon_{\mathrm{nuc}} / \partial X_i$
     /// (`len = num_isos`).
-    pub d_eps_nuc_dx: Vec<f64>,
+    pub d_eps_nuc_dx: Option<Vec<f64>>,
     /// Mass-fraction time derivatives $\dot{X}_i = dX_i/dt$ ($\mathrm{s^{-1}}$,
     /// `len = num_isos`).
-    pub dxdt: Vec<f64>,
+    pub dxdt: Option<Vec<f64>>,
     /// Partial derivatives $\partial \dot{X}_i / \partial \rho$ (`len = num_isos`).
-    pub d_dxdt_drho: Vec<f64>,
+    pub d_dxdt_drho: Option<Vec<f64>>,
     /// Partial derivatives $\partial \dot{X}_i / \partial T$ (`len = num_isos`).
-    pub d_dxdt_dt: Vec<f64>,
+    pub d_dxdt_dt: Option<Vec<f64>>,
     /// Dense Jacobian $\partial \dot{X}_i / \partial X_j$ in row-major
     /// `(num_isos, num_isos)` layout (`d_dxdt_dx[i * num_isos + j]`).
-    pub d_dxdt_dx: Vec<f64>,
+    pub d_dxdt_dx: Option<Vec<f64>>,
     /// Nuclear energy generation split across the 24 `chem_def` categories
     /// (`[f64; 24]`).
-    pub eps_nuc_categories: [f64; NUM_CATEGORIES],
+    pub eps_nuc_categories: Option<[f64; NUM_CATEGORIES]>,
     /// Total nuclear reaction neutrino energy loss rate $\epsilon_\nu$
     /// ($\mathrm{erg\,g^{-1}\,s^{-1}}$).
-    pub eps_neu_total: f64,
+    pub eps_neu_total: Option<f64>,
     /// Unscreened reaction rates (`len = num_reactions`, or `99`/`103` for `approx21`).
     pub rate_raw: Vec<f64>,
     /// Screened reaction rates (`len = num_reactions`, or `99`/`103` for `approx21`).
     pub rate_screened: Vec<f64>,
+}
+
+impl NetEvalResult {
+    /// A result holding only the rates, every other output undefined.
+    #[must_use]
+    pub(crate) fn rates_only(
+        rate_raw: Vec<f64>,
+        rate_screened: Vec<f64>,
+    ) -> Self {
+        Self {
+            eps_nuc: None,
+            d_eps_nuc_drho: None,
+            d_eps_nuc_dt: None,
+            d_eps_nuc_dx: None,
+            dxdt: None,
+            d_dxdt_drho: None,
+            d_dxdt_dt: None,
+            d_dxdt_dx: None,
+            eps_nuc_categories: None,
+            eps_neu_total: None,
+            rate_raw,
+            rate_screened,
+        }
+    }
+}
+
+/// Returns the value of an output, or [`NetError::UndefinedOutput`] naming
+/// `name` when upstream leaves it undefined on the evaluation path used
+/// (#169, #1993).
+///
+/// # Errors
+/// [`NetError::UndefinedOutput`] when `value` is `None`.
+pub fn require_defined<T>(value: Option<T>, name: &str) -> Result<T, NetError> {
+    value.ok_or_else(|| {
+        NetError::UndefinedOutput(format!(
+            "{name} is undefined on this eval_net path: upstream leaves it \
+             unset under rates_only, symbolic or just_dxdt \
+             (net/private/net_eval.f90:204, 250-257, 277, 384; #1993)"
+        ))
+    })
 }
 
 /// Error type for nuclear reaction network (`net`) operations.

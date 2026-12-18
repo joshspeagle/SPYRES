@@ -357,24 +357,12 @@ pub(crate) fn eval_net_result_with_work_and_qs(
 
     let ni = g.num_isos;
     let nr = g.num_reactions;
-    let mut res = NetEvalResult {
-        eps_nuc: 0.0,
-        d_eps_nuc_drho: 0.0,
-        d_eps_nuc_dt: 0.0,
-        d_eps_nuc_dx: vec![0.0; ni],
-        dxdt: vec![0.0; ni],
-        d_dxdt_drho: vec![0.0; ni],
-        d_dxdt_dt: vec![0.0; ni],
-        d_dxdt_dx: vec![0.0; ni * ni],
-        eps_nuc_categories: [0.0; NUM_CATEGORIES],
-        eps_neu_total: 0.0,
-        rate_raw: Vec::new(),
-        rate_screened: Vec::new(),
-    };
     if rates_only {
-        res.rate_raw = w.rate_raw[..nr].to_vec();
-        res.rate_screened = w.rate_screened[..nr].to_vec();
-        return Ok(res);
+        // `net/private/net_eval.f90:204`: only the rates are set (#1993).
+        return Ok(NetEvalResult::rates_only(
+            w.rate_raw[..nr].to_vec(),
+            w.rate_screened[..nr].to_vec(),
+        ));
     }
 
     let mut stack_dydt = [[Quad::ZERO; NUM_RVS]; 128];
@@ -401,10 +389,13 @@ pub(crate) fn eval_net_result_with_work_and_qs(
         just_dxdt,
     )?;
 
-    res.rate_raw = w.rate_raw[..nr].to_vec();
-    res.rate_screened = w.rate_screened[..nr].to_vec();
+    let mut res = NetEvalResult::rates_only(
+        w.rate_raw[..nr].to_vec(),
+        w.rate_screened[..nr].to_vec(),
+    );
     if symbolic {
-        res.d_dxdt_dx = w.d_dydt_dy[..ni * ni].to_vec();
+        // `net/private/net_eval.f90:250-257`: only `d_dxdt_dx` (#1993).
+        res.d_dxdt_dx = Some(w.d_dydt_dy[..ni * ni].to_vec());
         return Ok(res);
     }
 
@@ -420,27 +411,44 @@ pub(crate) fn eval_net_result_with_work_and_qs(
     for (i, a_slot) in aion.iter_mut().enumerate() {
         *a_slot = nuclide_aion(nuclides, g.chem_id[i])?;
     }
+    let mut cats = [0.0; NUM_CATEGORIES];
     for k in 0..NUM_CATEGORIES {
-        res.eps_nuc_categories[k] = QCONV * w.eps_nuc_categories[k];
+        cats[k] = QCONV * w.eps_nuc_categories[k];
     }
+    res.eps_nuc_categories = Some(cats);
+    let mut dxdt = vec![0.0; ni];
     for i in 0..ni {
-        res.dxdt[i] = (Quad::from_f64(aion[i]) * dydt[i][0]).to_f64();
+        dxdt[i] = (Quad::from_f64(aion[i]) * dydt[i][0]).to_f64();
     }
+    res.dxdt = Some(dxdt);
+    // `store_partials` runs only without `just_dxdt`
+    // (`net/private/net_eval.f90:277`); otherwise these stay unset (#1993).
     if !just_dxdt {
+        let mut d_eps_nuc_dx = vec![0.0; ni];
+        let mut d_dxdt_drho = vec![0.0; ni];
+        let mut d_dxdt_dt = vec![0.0; ni];
+        let mut d_dxdt_dx = vec![0.0; ni * ni];
         for i in 0..ni {
             let a_i = aion[i];
-            res.d_eps_nuc_dx[i] = QCONV * w.d_eps_nuc_dy[i] / a_i;
-            res.d_dxdt_drho[i] = (Quad::from_f64(a_i) * dydt[i][2]).to_f64();
-            res.d_dxdt_dt[i] = (Quad::from_f64(a_i) * dydt[i][1]).to_f64();
+            d_eps_nuc_dx[i] = QCONV * w.d_eps_nuc_dy[i] / a_i;
+            d_dxdt_drho[i] = (Quad::from_f64(a_i) * dydt[i][2]).to_f64();
+            d_dxdt_dt[i] = (Quad::from_f64(a_i) * dydt[i][1]).to_f64();
             for (j, &a_j) in aion.iter().enumerate() {
-                res.d_dxdt_dx[i * ni + j] = w.d_dydt_dy[i * ni + j] * a_i / a_j;
+                d_dxdt_dx[i * ni + j] = w.d_dydt_dy[i * ni + j] * a_i / a_j;
             }
         }
+        res.d_eps_nuc_dx = Some(d_eps_nuc_dx);
+        res.d_dxdt_drho = Some(d_dxdt_drho);
+        res.d_dxdt_dt = Some(d_dxdt_dt);
+        res.d_dxdt_dx = Some(d_dxdt_dx);
     }
-    res.eps_nuc = (eps_nuc_mev[0] * QCONV).to_f64();
-    res.d_eps_nuc_dt = (eps_nuc_mev[1] * QCONV).to_f64();
-    res.d_eps_nuc_drho = (eps_nuc_mev[2] * QCONV).to_f64();
-    res.eps_neu_total = w.eps_neu_total * QCONV;
+    // Set on every non-`approx21` path past `get_derivs`, including
+    // `just_dxdt`, where `eps_nuc_MeV` stays at the zero of
+    // `net/private/net_derivs.f90:98` (`net_eval.f90:279-283`).
+    res.eps_nuc = Some((eps_nuc_mev[0] * QCONV).to_f64());
+    res.d_eps_nuc_dt = Some((eps_nuc_mev[1] * QCONV).to_f64());
+    res.d_eps_nuc_drho = Some((eps_nuc_mev[2] * QCONV).to_f64());
+    res.eps_neu_total = Some(w.eps_neu_total * QCONV);
     Ok(res)
 }
 

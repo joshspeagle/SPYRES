@@ -12,9 +12,9 @@ use spyres_chem::NuclideCatalog;
 use spyres_eos::{EosConfig, HelmTable};
 use spyres_net::{
     builtin_net_files, burn_1_zone, burn_1_zone_const_density,
-    burn_1_zone_const_p, eval_net_with_work, net_get, with_thread_local_work,
-    Burn1ZoneInput, BurnConstDensityInput, BurnConstPInput, NetError,
-    NetGeneralInfo, Quad, NUM_RVS,
+    burn_1_zone_const_p, eval_net_with_work, net_get, require_defined,
+    with_thread_local_work, Burn1ZoneInput, BurnConstDensityInput,
+    BurnConstPInput, NetError, NetGeneralInfo, Quad, NUM_RVS,
 };
 use spyres_num::RosenbrockVariant;
 use spyres_rates::ScreeningMode;
@@ -103,7 +103,10 @@ pub fn net_info(
 ///
 /// Returns `(eps_nuc, d_eps_nuc_drho, d_eps_nuc_dt, d_eps_nuc_dx, dxdt,
 /// d_dxdt_drho, d_dxdt_dt, d_dxdt_dx, eps_nuc_categories, eps_neu_total,
-/// rate_raw, rate_screened)`.
+/// rate_raw, rate_screened)`. An entry is `None` where upstream leaves the
+/// output undefined: with `skip_jacobian` (`just_dxdt`), `d_eps_nuc_dx` and
+/// the three `d_dxdt_*` arrays, plus `d_eps_nuc_drho` and `d_eps_nuc_dt` for
+/// `approx21` (`net/private/net_eval.f90:277, 384`; #1993).
 #[pyfunction]
 #[pyo3(signature = (
     net_name, x, temp, log_t, rho, log_rho, abar, zbar, z2bar, ye,
@@ -132,13 +135,13 @@ pub fn net_eval<'py>(
     skip_jacobian: bool,
 ) -> PyResult<(
     f64,
-    f64,
-    f64,
+    Option<f64>,
+    Option<f64>,
+    Option<Bound<'py, PyArray1<f64>>>,
     Bound<'py, PyArray1<f64>>,
-    Bound<'py, PyArray1<f64>>,
-    Bound<'py, PyArray1<f64>>,
-    Bound<'py, PyArray1<f64>>,
-    Bound<'py, PyArray2<f64>>,
+    Option<Bound<'py, PyArray1<f64>>>,
+    Option<Bound<'py, PyArray1<f64>>>,
+    Option<Bound<'py, PyArray2<f64>>>,
     Bound<'py, PyArray1<f64>>,
     f64,
     Bound<'py, PyArray1<f64>>,
@@ -172,18 +175,29 @@ pub fn net_eval<'py>(
     )
     .map_err(to_py_err)?;
     let s = g.num_isos;
-    let d_dxdt_dx = PyArray1::from_vec(py, res.d_dxdt_dx).reshape([s, s])?;
+    // `net_get` never runs `rates_only` or `symbolic`, so these are always
+    // set (`net/private/net_eval.f90:204, 250`); a `None` is an error.
+    let eps_nuc = require_defined(res.eps_nuc, "eps_nuc").map_err(to_py_err)?;
+    let dxdt = require_defined(res.dxdt, "dxdt").map_err(to_py_err)?;
+    let cats = require_defined(res.eps_nuc_categories, "eps_nuc_categories")
+        .map_err(to_py_err)?;
+    let eps_neu_total = require_defined(res.eps_neu_total, "eps_neu_total")
+        .map_err(to_py_err)?;
+    let d_dxdt_dx = match res.d_dxdt_dx {
+        Some(v) => Some(PyArray1::from_vec(py, v).reshape([s, s])?),
+        None => None,
+    };
     Ok((
-        res.eps_nuc,
+        eps_nuc,
         res.d_eps_nuc_drho,
         res.d_eps_nuc_dt,
-        PyArray1::from_vec(py, res.d_eps_nuc_dx),
-        PyArray1::from_vec(py, res.dxdt),
-        PyArray1::from_vec(py, res.d_dxdt_drho),
-        PyArray1::from_vec(py, res.d_dxdt_dt),
+        res.d_eps_nuc_dx.map(|v| PyArray1::from_vec(py, v)),
+        PyArray1::from_vec(py, dxdt),
+        res.d_dxdt_drho.map(|v| PyArray1::from_vec(py, v)),
+        res.d_dxdt_dt.map(|v| PyArray1::from_vec(py, v)),
         d_dxdt_dx,
-        PyArray1::from_slice(py, &res.eps_nuc_categories),
-        res.eps_neu_total,
+        PyArray1::from_slice(py, &cats),
+        eps_neu_total,
         PyArray1::from_vec(py, res.rate_raw),
         PyArray1::from_vec(py, res.rate_screened),
     ))

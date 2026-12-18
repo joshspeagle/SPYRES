@@ -1584,19 +1584,30 @@ fn verify_derivs(tbl: &mut OracleTable, errs: &mut Vec<String>) {
                 &cid,
                 "eps",
                 0,
-                [res.eps_nuc, res.d_eps_nuc_dt, res.d_eps_nuc_drho],
+                [
+                    res.eps_nuc.unwrap(),
+                    res.d_eps_nuc_dt.unwrap(),
+                    res.d_eps_nuc_drho.unwrap(),
+                ],
                 errs,
             );
-            tbl.check_r1("DERIVS", &cid, "neu", 0, res.eps_neu_total, errs);
+            tbl.check_r1(
+                "DERIVS",
+                &cid,
+                "neu",
+                0,
+                res.eps_neu_total.unwrap(),
+                errs,
+            );
             tbl.check_r3(
                 "DERIVS",
                 &cid,
                 "cats_012",
                 0,
                 [
-                    res.eps_nuc_categories[0],
-                    res.eps_nuc_categories[1],
-                    res.eps_nuc_categories[2],
+                    res.eps_nuc_categories.as_ref().unwrap()[0],
+                    res.eps_nuc_categories.as_ref().unwrap()[1],
+                    res.eps_nuc_categories.as_ref().unwrap()[2],
                 ],
                 errs,
             );
@@ -1607,7 +1618,11 @@ fn verify_derivs(tbl: &mut OracleTable, errs: &mut Vec<String>) {
                     &cid,
                     &fld,
                     0,
-                    [res.dxdt[k], res.d_dxdt_dt[k], res.d_dxdt_drho[k]],
+                    [
+                        res.dxdt.as_ref().unwrap()[k],
+                        res.d_dxdt_dt.as_ref().unwrap()[k],
+                        res.d_dxdt_drho.as_ref().unwrap()[k],
+                    ],
                     errs,
                 );
                 tbl.check_r1(
@@ -1615,7 +1630,7 @@ fn verify_derivs(tbl: &mut OracleTable, errs: &mut Vec<String>) {
                     &cid,
                     &format!("{fld}_deps"),
                     0,
-                    res.d_eps_nuc_dx[k],
+                    res.d_eps_nuc_dx.as_ref().unwrap()[k],
                     errs,
                 );
             }
@@ -1626,9 +1641,9 @@ fn verify_derivs(tbl: &mut OracleTable, errs: &mut Vec<String>) {
                 "jac_diag",
                 0,
                 [
-                    res.d_dxdt_dx[0],
-                    res.d_dxdt_dx[i2 * ni + i2],
-                    res.d_dxdt_dx[(ni - 1) * ni + (ni - 1)],
+                    res.d_dxdt_dx.as_ref().unwrap()[0],
+                    res.d_dxdt_dx.as_ref().unwrap()[i2 * ni + i2],
+                    res.d_dxdt_dx.as_ref().unwrap()[(ni - 1) * ni + (ni - 1)],
                 ],
                 errs,
             );
@@ -2015,12 +2030,18 @@ fn verify_approx21(tbl: &mut OracleTable, errs: &mut Vec<String>) {
                     ScreeningMode::Chugunov,
                 )
                 .unwrap();
-                assert_eq!(ng.eps_nuc.to_bits(), res.eps_nuc.to_bits());
                 assert_eq!(
-                    ng.eps_neu_total.to_bits(),
-                    res.eps_neu_total.to_bits()
+                    ng.eps_nuc.unwrap().to_bits(),
+                    res.eps_nuc.unwrap().to_bits()
                 );
-                assert_eq!(ng.dxdt[0].to_bits(), res.dxdt[0].to_bits());
+                assert_eq!(
+                    ng.eps_neu_total.unwrap().to_bits(),
+                    res.eps_neu_total.unwrap().to_bits()
+                );
+                assert_eq!(
+                    ng.dxdt.as_ref().unwrap()[0].to_bits(),
+                    res.dxdt.as_ref().unwrap()[0].to_bits()
+                );
 
                 let mut ws_a21 = NetWorkState::new(&g);
                 let mut dydt_a21 = vec![[Quad::ZERO; 3]; ni];
@@ -2050,10 +2071,16 @@ fn verify_approx21(tbl: &mut OracleTable, errs: &mut Vec<String>) {
                 .unwrap();
                 let (e_dt, e_drho) =
                     (e_dt.expect("e_dt"), e_drho.expect("e_drho"));
-                assert_eq!(e_nuc.to_bits(), res.eps_nuc.to_bits());
-                assert_eq!(e_drho.to_bits(), res.d_eps_nuc_drho.to_bits());
-                assert_eq!(e_dt.to_bits(), res.d_eps_nuc_dt.to_bits());
-                assert_eq!(e_neu.to_bits(), res.eps_neu_total.to_bits());
+                assert_eq!(e_nuc.to_bits(), res.eps_nuc.unwrap().to_bits());
+                assert_eq!(
+                    e_drho.to_bits(),
+                    res.d_eps_nuc_drho.unwrap().to_bits()
+                );
+                assert_eq!(e_dt.to_bits(), res.d_eps_nuc_dt.unwrap().to_bits());
+                assert_eq!(
+                    e_neu.to_bits(),
+                    res.eps_neu_total.unwrap().to_bits()
+                );
 
                 let a21_res = eval_net_approx21_procs(
                     &g,
@@ -2074,31 +2101,48 @@ fn verify_approx21(tbl: &mut OracleTable, errs: &mut Vec<String>) {
                     g.use_3a_fl87,
                 )
                 .unwrap();
-                assert_eq!(a21_res.eps_nuc.to_bits(), res.eps_nuc.to_bits());
                 assert_eq!(
-                    a21_res.eps_neu_total.to_bits(),
-                    res.eps_neu_total.to_bits()
+                    a21_res.eps_nuc.unwrap().to_bits(),
+                    res.eps_nuc.unwrap().to_bits()
                 );
-                assert_eq!(a21_res.dxdt[0].to_bits(), res.dxdt[0].to_bits());
+                assert_eq!(
+                    a21_res.eps_neu_total.unwrap().to_bits(),
+                    res.eps_neu_total.unwrap().to_bits()
+                );
+                assert_eq!(
+                    a21_res.dxdt.as_ref().unwrap()[0].to_bits(),
+                    res.dxdt.as_ref().unwrap()[0].to_bits()
+                );
             }
             tbl.check_r3(
                 "APPROX21",
                 &cid,
                 "eps",
                 0,
-                [res.eps_nuc, res.d_eps_nuc_dt, res.d_eps_nuc_drho],
+                [
+                    res.eps_nuc.unwrap(),
+                    res.d_eps_nuc_dt.unwrap(),
+                    res.d_eps_nuc_drho.unwrap(),
+                ],
                 errs,
             );
-            tbl.check_r1("APPROX21", &cid, "neu", 0, res.eps_neu_total, errs);
+            tbl.check_r1(
+                "APPROX21",
+                &cid,
+                "neu",
+                0,
+                res.eps_neu_total.unwrap(),
+                errs,
+            );
             tbl.check_r3(
                 "APPROX21",
                 &cid,
                 "cats_pp_cno_3a",
                 0,
                 [
-                    res.eps_nuc_categories[0],
-                    res.eps_nuc_categories[1],
-                    res.eps_nuc_categories[2],
+                    res.eps_nuc_categories.as_ref().unwrap()[0],
+                    res.eps_nuc_categories.as_ref().unwrap()[1],
+                    res.eps_nuc_categories.as_ref().unwrap()[2],
                 ],
                 errs,
             );
@@ -2110,7 +2154,11 @@ fn verify_approx21(tbl: &mut OracleTable, errs: &mut Vec<String>) {
                         &cid,
                         &fld,
                         0,
-                        [res.dxdt[k], res.d_dxdt_dt[k], res.d_dxdt_drho[k]],
+                        [
+                            res.dxdt.as_ref().unwrap()[k],
+                            res.d_dxdt_dt.as_ref().unwrap()[k],
+                            res.d_dxdt_drho.as_ref().unwrap()[k],
+                        ],
                         errs,
                     );
                     tbl.check_r1(
@@ -2118,7 +2166,7 @@ fn verify_approx21(tbl: &mut OracleTable, errs: &mut Vec<String>) {
                         &cid,
                         &format!("{fld}_deps"),
                         0,
-                        res.d_eps_nuc_dx[k],
+                        res.d_eps_nuc_dx.as_ref().unwrap()[k],
                         errs,
                     );
                 }
@@ -2129,9 +2177,9 @@ fn verify_approx21(tbl: &mut OracleTable, errs: &mut Vec<String>) {
                 "jac_corner",
                 0,
                 [
-                    res.d_dxdt_dx[0],
-                    res.d_dxdt_dx[ni - 1],
-                    res.d_dxdt_dx[(ni - 1) * ni + (ni - 1)],
+                    res.d_dxdt_dx.as_ref().unwrap()[0],
+                    res.d_dxdt_dx.as_ref().unwrap()[ni - 1],
+                    res.d_dxdt_dx.as_ref().unwrap()[(ni - 1) * ni + (ni - 1)],
                 ],
                 errs,
             );

@@ -374,11 +374,13 @@ pub fn bench_net_eval(
                 ScreeningMode::Extended,
             )
             .expect("valid net_get");
+            let eps_nuc = out.eps_nuc.expect("net_get sets eps_nuc");
             [
-                safe_log10(out.eps_nuc),
-                out.eps_nuc,
-                out.d_eps_nuc_dt,
-                out.d_eps_nuc_drho,
+                safe_log10(eps_nuc),
+                eps_nuc,
+                out.d_eps_nuc_dt.expect("full net_get sets d_eps_nuc_dT"),
+                out.d_eps_nuc_drho
+                    .expect("full net_get sets d_eps_nuc_dRho"),
             ]
         },
         eval_fast,

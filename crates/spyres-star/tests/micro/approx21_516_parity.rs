@@ -431,7 +431,7 @@ fn check_thermo_axis_fd(
             - rate_screened_dvar[idx21.irnpg] * rate_screened_dvar[idx21.ifa])
         * QCONV;
 
-    let fd_deps_nuc = (out_p.eps_nuc - out_m.eps_nuc) / dvar;
+    let fd_deps_nuc = (out_p.eps_nuc.unwrap() - out_m.eps_nuc.unwrap()) / dvar;
     let deps_corrected =
         analytic_deps_nuc_dvar - d_epsneu_fii_dvar - d_epsneu_rnpg_missing;
     let rel_nuc =
@@ -441,8 +441,9 @@ fn check_thermo_axis_fd(
         "{label} d_eps_nuc/{axis}: corrected rel_err={rel_nuc:.3e}"
     );
 
-    let fd_deps_total = ((out_p.eps_nuc + out_p.eps_neu_total)
-        - (out_m.eps_nuc + out_m.eps_neu_total))
+    let fd_deps_total = ((out_p.eps_nuc.unwrap()
+        + out_p.eps_neu_total.unwrap())
+        - (out_m.eps_nuc.unwrap() + out_m.eps_neu_total.unwrap()))
         / dvar;
     let deps_total_from_dxdt: f64 = -AVO
         * CLIGHT
@@ -467,7 +468,9 @@ fn check_thermo_axis_fd(
 
     for (i, &cid) in g.chem_id.iter().enumerate() {
         let name = cat.get_by_id(cid).map_or("?", |n| n.name.as_str());
-        let fd_dxdt = (out_p.dxdt[i] - out_m.dxdt[i]) / dvar;
+        let fd_dxdt = (out_p.dxdt.as_ref().unwrap()[i]
+            - out_m.dxdt.as_ref().unwrap()[i])
+            / dvar;
         if fd_dxdt.abs() > 1.0e-26 {
             let rel = (analytic_dxdt_dvar[i] - fd_dxdt).abs() / fd_dxdt.abs();
             assert!(
@@ -530,7 +533,7 @@ fn test_approx21_516_h_burning_analytical_jacobian_vs_finite_differences() {
             let out0 = eval_net_pt(false, &model.xa, temp, log_t, rho, log_rho);
             assert_eq!(
                 ulp_distance(
-                    out0.eps_nuc,
+                    out0.eps_nuc.unwrap(),
                     f64::from_bits(oracle.expected_eps_nuc_bits)
                 ),
                 0,
@@ -589,8 +592,8 @@ fn test_approx21_516_h_burning_analytical_jacobian_vs_finite_differences() {
                 &out0,
                 &out_tp,
                 &out_tm,
-                out0.d_eps_nuc_dt,
-                &out0.d_dxdt_dt,
+                out0.d_eps_nuc_dt.expect("d_eps_nuc_dT"),
+                out0.d_dxdt_dt.as_deref().expect("d_dxdt_dT"),
                 &rate_screened_dt0,
             );
 
@@ -612,8 +615,8 @@ fn test_approx21_516_h_burning_analytical_jacobian_vs_finite_differences() {
                 &out0,
                 &out_rp,
                 &out_rm,
-                out0.d_eps_nuc_drho,
-                &out0.d_dxdt_drho,
+                out0.d_eps_nuc_drho.expect("d_eps_nuc_dRho"),
+                out0.d_dxdt_drho.as_deref().expect("d_dxdt_dRho"),
                 &rate_screened_drho0,
             );
 
@@ -643,8 +646,10 @@ fn test_approx21_516_h_burning_analytical_jacobian_vs_finite_differences() {
                 let j_name = cat
                     .get_by_id(g.chem_id[j])
                     .map_or("?", |n| n.name.as_str());
-                let fd_eps_tot_dx = ((out_xp.eps_nuc + out_xp.eps_neu_total)
-                    - (out_xm.eps_nuc + out_xm.eps_neu_total))
+                let fd_eps_tot_dx = ((out_xp.eps_nuc.unwrap()
+                    + out_xp.eps_neu_total.unwrap())
+                    - (out_xm.eps_nuc.unwrap()
+                        + out_xm.eps_neu_total.unwrap()))
                     / (2.0 * h);
                 let aj = f64::from(
                     u32::try_from(
@@ -666,7 +671,8 @@ fn test_approx21_516_h_burning_analytical_jacobian_vs_finite_differences() {
                 let extra_eps_tot_dx =
                     -AVO * CLIGHT * CLIGHT * g.mion[idx21.ihe4] * extra_a2_dyj
                         / aj;
-                let analytic_eps_tot_dx = out0.d_eps_nuc_dx[j]
+                let analytic_eps_tot_dx = out0.d_eps_nuc_dx.as_ref().unwrap()
+                    [j]
                     + d_epsneu_dy[j] / aj
                     + extra_eps_tot_dx;
                 if fd_eps_tot_dx.abs() > 1.0e-20 {
@@ -688,15 +694,18 @@ fn test_approx21_516_h_burning_analytical_jacobian_vs_finite_differences() {
                 for (i, &cid_i) in g.chem_id.iter().enumerate() {
                     let i_name =
                         cat.get_by_id(cid_i).map_or("?", |n| n.name.as_str());
-                    let fd_jac = (out_xp.dxdt[i] - out_xm.dxdt[i]) / (2.0 * h);
+                    let fd_jac = (out_xp.dxdt.as_ref().unwrap()[i]
+                        - out_xm.dxdt.as_ref().unwrap()[i])
+                        / (2.0 * h);
                     if fd_jac.abs() > 1.0e-24 {
                         let extra_dxdt_dx = if i == idx21.ihe4 {
                             extra_a2_dyj * a_he4 / aj
                         } else {
                             0.0
                         };
-                        let analytic =
-                            out0.d_dxdt_dx[i * g.num_isos + j] + extra_dxdt_dx;
+                        let analytic = out0.d_dxdt_dx.as_ref().unwrap()
+                            [i * g.num_isos + j]
+                            + extra_dxdt_dx;
                         let rel = (analytic - fd_jac).abs() / fd_jac.abs();
                         assert!(
                             rel < 1.0e-6,

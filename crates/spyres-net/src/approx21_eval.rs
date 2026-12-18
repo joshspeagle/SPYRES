@@ -443,27 +443,29 @@ pub fn eval_net_approx21_procs(
         screening,
         use_3a_fl87,
     )?;
-    // `NetEvalResult` has no form for the outputs upstream leaves undefined
-    // under `rates_only` (`net/private/net_eval.f90:204`) or `just_dxdt`
-    // (`:384`); like the non-`approx21` `NetEvalResult` path it still
-    // carries `0.0` there, a recorded departure (#1993, parity-pending).
-    // The work-state path returns `None` instead.
-    let (eps_nuc, d_eps_nuc_dt, d_eps_nuc_drho, eps_neu_total) =
-        out.unwrap_or((0.0, None, None, 0.0));
-    let d_eps_nuc_dt = d_eps_nuc_dt.unwrap_or(0.0);
-    let d_eps_nuc_drho = d_eps_nuc_drho.unwrap_or(0.0);
+    let rate_raw = w.rate_raw[..total_r].to_vec();
+    let rate_screened = w.rate_screened[..total_r].to_vec();
+    // `rates_only` (`net/private/net_eval.f90:204`): only the rates (#1993).
+    let Some((eps_nuc, d_eps_nuc_dt, d_eps_nuc_drho, eps_neu_total)) = out
+    else {
+        return Ok(NetEvalResult::rates_only(rate_raw, rate_screened));
+    };
+    // `just_dxdt` (`:384`) leaves the derivative outputs unset (#1993);
+    // `d_eps_nuc_dt` is `None` exactly then.
+    let derivs = d_eps_nuc_dt.is_some();
     Ok(NetEvalResult {
-        eps_nuc,
+        eps_nuc: Some(eps_nuc),
         d_eps_nuc_drho,
         d_eps_nuc_dt,
-        d_eps_nuc_dx: w.direct_d_eps_nuc_dx[..species].to_vec(),
-        dxdt: w.direct_dxdt[..species].to_vec(),
-        d_dxdt_drho: w.direct_d_dxdt_drho[..species].to_vec(),
-        d_dxdt_dt: w.direct_d_dxdt_dt[..species].to_vec(),
-        d_dxdt_dx: w.direct_d_dxdt_dx[..species * species].to_vec(),
-        eps_nuc_categories: w.direct_eps_nuc_categories,
-        eps_neu_total,
-        rate_raw: w.rate_raw[..total_r].to_vec(),
-        rate_screened: w.rate_screened[..total_r].to_vec(),
+        d_eps_nuc_dx: derivs.then(|| w.direct_d_eps_nuc_dx[..species].to_vec()),
+        dxdt: Some(w.direct_dxdt[..species].to_vec()),
+        d_dxdt_drho: derivs.then(|| w.direct_d_dxdt_drho[..species].to_vec()),
+        d_dxdt_dt: derivs.then(|| w.direct_d_dxdt_dt[..species].to_vec()),
+        d_dxdt_dx: derivs
+            .then(|| w.direct_d_dxdt_dx[..species * species].to_vec()),
+        eps_nuc_categories: Some(w.direct_eps_nuc_categories),
+        eps_neu_total: Some(eps_neu_total),
+        rate_raw,
+        rate_screened,
     })
 }

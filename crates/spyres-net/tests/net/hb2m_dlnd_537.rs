@@ -392,8 +392,11 @@ fn eval_net_variants(
         ScreeningMode::Chugunov,
     )
     .expect("net_get");
-    assert_eq!(eps_nuc.to_bits(), net_res.eps_nuc.to_bits());
-    assert_eq!(d_eps_drho.to_bits(), net_res.d_eps_nuc_drho.to_bits());
+    assert_eq!(eps_nuc.to_bits(), net_res.eps_nuc.unwrap().to_bits());
+    assert_eq!(
+        d_eps_drho.to_bits(),
+        net_res.d_eps_nuc_drho.unwrap().to_bits()
+    );
 
     (eps_nuc, d_eps_drho, w)
 }
