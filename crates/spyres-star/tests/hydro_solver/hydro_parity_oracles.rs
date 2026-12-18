@@ -1408,8 +1408,8 @@ fn verify_tdc_viscosity(cases: &HashMap<String, OracleCase>) {
         false,
         false,
     );
-    let (eq_face, eq_out) = compute_tdc_eq_div_w_face(&m_tdc, 1);
-    let uq_face = compute_tdc_uq_face(&m_tdc, 1);
+    let (eq_face, eq_out) = compute_tdc_eq_div_w_face(&m_tdc, 1).expect("tdc");
+    let uq_face = compute_tdc_uq_face(&m_tdc, 1).expect("tdc");
     assert_case_out_int(c_tdc, "ierr", 0);
     assert_ad_oracle(c_tdc, "eq_div_w_1", eq_face);
     assert_ad_oracle(c_tdc, "uq_face_1", uq_face);
@@ -1423,7 +1423,7 @@ fn verify_tdc_viscosity(cases: &HashMap<String, OracleCase>) {
     assert_ad_oracle(
         &cases["tdc_visc_uflag"],
         "uq_dm_1",
-        compute_tdc_uq_dm_cell(&m_tdc, 1),
+        compute_tdc_uq_dm_cell(&m_tdc, 1).expect("tdc"),
     );
 
     for cid in ["tdc_visc_vflag", "tdc_visc_uflag"] {

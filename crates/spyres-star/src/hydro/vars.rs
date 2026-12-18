@@ -467,7 +467,7 @@ fn do1_mlt_2_impl(
             return Err(StarError::InvalidInput(String::from(
                 "get_scale_height_face: alt_scale_height_flag with \
                  use_rsp_form_of_scale_height reads unset P and rho \
-                 (star/private/star_utils.f90:4009-4016; #169)",
+                 (star/private/star_utils.f90:4009-4016; #169, #1989)",
             )));
         }
         let hp_alt = (p_f / cgrav_k).sqrt() / rho_f;
@@ -774,11 +774,7 @@ fn do1_mlt_2_impl(
                 .get(k)
                 .copied()
                 .unwrap_or(0),
-            xh1: thermohaline_xh1(
-                model,
-                k,
-                model.controls.thermohaline_option,
-            )?,
+            xh1: other_mlt_results_xh1(model, k)?,
             cgrav: cgrav_k,
             m: m_grav_k,
             gradl_composition_term,
@@ -963,7 +959,12 @@ fn store_tdc_eq(
 /// `h1` (#557). Only the `Traxler_Garaud_Stellmach_11` and
 /// `Brown_Garaud_Stellmach_13` options read `XH1`
 /// (`turb/private/thermohaline.f90:69`); for them that path is an explicit
-/// error (#169). `Kippenhahn` does not read it, and gets `NaN`.
+/// error (#169). `Kippenhahn` does not read it
+/// (`turb/private/thermohaline.f90:64-66`; `spyres_turb::thermohaline`
+/// `get_d_thermohaline` passes `xh1` only to `get_diff_coeffs`), so the
+/// `NaN` it gets here reaches no result. The `other_mlt_results` hook,
+/// which receives `XH1` whatever the option, takes it from
+/// [`other_mlt_results_xh1`] instead.
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] when the network has no `h1` and
@@ -985,6 +986,30 @@ pub(crate) fn thermohaline_xh1(
              #557, #169)",
         ))),
     }
+}
+
+/// `XH1` as `do1_mlt_eval` hands it to `other_mlt_results`
+/// (`star/private/turb_support.f90:174-180`). The hook receives it whatever
+/// the thermohaline option, so when the network has no `h1` it would receive
+/// upstream's out-of-bounds `xa(0,k)` (#557): that is an explicit error
+/// (#169, #1606).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when the network has no `h1`.
+pub(crate) fn other_mlt_results_xh1(
+    model: &StarModel,
+    k: usize,
+) -> Result<f64, StarError> {
+    let h1 = spyres_chem::NuclideCatalog::builtin_ref()
+        .get_by_name("h1")
+        .and_then(|e| model.net_iso.get(e.chem_id).copied().flatten());
+    h1.map(|j| model.xa[k * model.species + j]).ok_or_else(|| {
+        StarError::InvalidInput(String::from(
+            "other_mlt_results XH1: the network has no h1, where upstream \
+             passes xa(0,k) from outside the array to the hook \
+             (star/private/turb_support.f90:174-180; #557, #169)",
+        ))
+    })
 }
 
 /// Where `Get_results` takes `dV`, `energy` and `XH1` from. Upstream's
@@ -1133,7 +1158,7 @@ pub fn get_results(
         let (eq_face, eq_out, chi_out) =
             crate::hydro::tdc_hydro::compute_tdc_eq_div_w_face_with_chi(
                 model, k,
-            );
+            )?;
         store_tdc_eq(model, k, eq_out, chi_out);
         eq_face
     } else {

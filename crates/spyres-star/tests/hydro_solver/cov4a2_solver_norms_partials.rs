@@ -922,11 +922,10 @@ fn sizequ_check_everything_nonzero_equ_returns_exact_norm() {
 }
 
 #[test]
-fn compute_residual_norms_with_argmax_error_returns_nan_tuple() {
+fn compute_residual_norms_with_argmax_propagates_sizequ_error() {
     let m = synthetic_flag_model(4, StarControls::default());
-    let (norm, max_r, loc) = compute_residual_norms_with_argmax(&m, 4, &[0.0]);
-    assert!(norm.is_nan() && max_r.is_nan());
-    assert!(loc.is_none());
+    let err = compute_residual_norms_with_argmax(&m, 4, &[0.0]).unwrap_err();
+    assert!(matches!(err, StarError::InvalidInput(_)), "{err}");
 }
 
 #[test]
@@ -1061,18 +1060,18 @@ fn size_b_show_correction_info_zero_b_returns_invalid_input() {
 }
 
 #[test]
-fn compute_model_correction_norms_in_solver_error_returns_nan_tuple() {
+fn compute_model_correction_norms_in_solver_propagates_size_b_error() {
     let m = synthetic_flag_model(4, StarControls::default());
     let mut tr = FlailingTracker::default();
-    let (norm, max_c, loc) = compute_model_correction_norms_in_solver(
+    let err = compute_model_correction_norms_in_solver(
         &m,
         4,
         m.layout.nvar_hydro,
         &[0.0],
         Some((2, 1.0, &mut tr)),
-    );
-    assert!(norm.is_nan() && max_c.is_nan());
-    assert!(loc.is_none());
+    )
+    .unwrap_err();
+    assert!(matches!(err, StarError::InvalidInput(_)), "{err}");
 }
 
 #[test]
