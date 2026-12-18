@@ -11,7 +11,7 @@ use spyres_math::exp10;
 use spyres_math::Quad;
 use spyres_net::derivs::{eval_net_with_work, with_thread_local_work};
 use spyres_net::types::NUM_RVS;
-use spyres_net::{NetGeneralInfo, NetWorkOutputs};
+use spyres_net::{NetError, NetGeneralInfo, NetWorkOutputs};
 use spyres_utils::is_bad;
 
 use crate::controls::{StarError, StarJobControls};
@@ -758,6 +758,15 @@ fn do_net_inner_with_raw_timed_body(
                          #1700)"
                     ))
                 })?;
+            // `just_dxdt = .false.` above, so both derivatives are set
+            // (`None` only after an approx21 `just_dxdt` call, #1993).
+            let (Some(raw_deps_dt), Some(raw_deps_drho)) =
+                (raw_deps_dt, raw_deps_drho)
+            else {
+                return Err(StarError::MicrophysicsError(
+                    NetError::unset_after_just_dxdt("d_eps_nuc_dT").to_string(),
+                ));
+            };
 
             if test_k0 == Some(k) {
                 // `net_test_partials` in `net_get`
@@ -768,7 +777,7 @@ fn do_net_inner_with_raw_timed_body(
                             usize::try_from(test_i)
                                 .ok()
                                 .filter(|&i| i >= 1 && i <= species)
-                                .map(|i| d_eps_nuc_dx[i - 1])
+                                .and_then(|i| d_eps_nuc_dx.map(|d| d[i - 1]))
                         }
                         NetWorkOutputs::Molar { .. } => None,
                     };
@@ -918,6 +927,18 @@ fn do_net_inner_with_raw_timed_body(
                         ddxdt_t_k.fill(0.0);
                         ddxdt_x_k.fill(0.0);
                     } else {
+                        let (
+                            Some(d_eps_nuc_dx),
+                            Some(d_dxdt_dt),
+                            Some(d_dxdt_drho),
+                            Some(d_dxdt_dx),
+                        ) = (d_eps_nuc_dx, d_dxdt_dt, d_dxdt_drho, d_dxdt_dx)
+                        else {
+                            return Err(StarError::MicrophysicsError(
+                                NetError::unset_after_just_dxdt("d_dxdt_dx")
+                                    .to_string(),
+                            ));
+                        };
                         for i in 0..species {
                             deps_x_k[i] = if clamped_eps {
                                 0.0

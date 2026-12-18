@@ -481,7 +481,9 @@ pub fn with_thread_local_work<R>(
 /// buffers unwritten, as upstream never writes `n% dydt` or `n% d_dydt_dy`
 /// on that path (`net/private/net_eval.f90:215-238`, #1991). Returns
 /// `(eps_nuc, d_eps_nuc_dt, d_eps_nuc_drho, eps_neu_total)` in
-/// $\mathrm{erg\,g^{-1}\,s^{-1}}$.
+/// $\mathrm{erg\,g^{-1}\,s^{-1}}$. The two derivatives are `None` after an
+/// `approx21` evaluation with `just_dxdt`, where upstream never sets them
+/// (`net_eval.f90:384`, #1993); they are always `Some` for other networks.
 #[allow(clippy::too_many_arguments)]
 pub fn eval_net_with_work<'s>(
     g: &NetGeneralInfo,
@@ -505,7 +507,7 @@ pub fn eval_net_with_work<'s>(
     screening: impl Into<Screening<'s>>,
     use_3a_fl87: bool,
     use_suzuki: bool,
-) -> Result<(f64, f64, f64, f64), NetError> {
+) -> Result<(f64, Option<f64>, Option<f64>, f64), NetError> {
     eval_net_with_work_and_qs(
         g,
         w,
@@ -561,7 +563,7 @@ pub fn eval_net_with_work_and_qs<'s>(
     screening: impl Into<Screening<'s>>,
     use_3a_fl87: bool,
     use_suzuki: bool,
-) -> Result<(f64, f64, f64, f64), NetError> {
+) -> Result<(f64, Option<f64>, Option<f64>, f64), NetError> {
     let screening: Screening<'s> = screening.into();
     w.reset(g);
     w.set_caller_qs(reaction_qs, reaction_neu_qs);
@@ -591,6 +593,7 @@ pub fn eval_net_with_work_and_qs<'s>(
     if g.doing_approx21 {
         // Export directly in CGS / mass-fraction units (`net_eval.f90:232-237,
         // 308-338, 428-438`) without `aion` / `QCONV` round-trips.
+        // `rates_only = .false.`, so a value is always returned.
         return eval_net_approx21_into(
             g,
             w,
@@ -608,7 +611,13 @@ pub fn eval_net_with_work_and_qs<'s>(
             weak_rate_factor,
             screening,
             use_3a_fl87,
-        );
+        )?
+        .ok_or_else(|| {
+            NetError::UndefinedOutput(String::from(
+                "approx21 eval_net_with_work: no energy outputs \
+                 (net/private/net_eval.f90:204; #1993)",
+            ))
+        });
     }
     screen_net(
         g,
@@ -647,7 +656,12 @@ pub fn eval_net_with_work_and_qs<'s>(
     let d_eps_nuc_dt = (eps_nuc_mev[1] * QCONV).to_f64();
     let d_eps_nuc_drho = (eps_nuc_mev[2] * QCONV).to_f64();
     let eps_neu_total = w.eps_neu_total * QCONV;
-    Ok((eps_nuc, d_eps_nuc_dt, d_eps_nuc_drho, eps_neu_total))
+    Ok((
+        eps_nuc,
+        Some(d_eps_nuc_dt),
+        Some(d_eps_nuc_drho),
+        eps_neu_total,
+    ))
 }
 
 /// Evaluates molar RHS `dydt`, `eps_nuc_mev`, and `w.d_dydt_dy` across all

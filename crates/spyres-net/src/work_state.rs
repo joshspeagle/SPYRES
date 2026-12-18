@@ -16,23 +16,30 @@ use crate::types::{NetError, NetGeneralInfo, NUM_CATEGORIES};
 /// to their descriptors at `Net_Info` offsets `0x9b0` and `0x2c0`), and they
 /// are fresh allocations (`net/private/net_initialize.f90:113, 117`) with no
 /// defined contents unless `fill_arrays_with_NaNs`, which defaults to
-/// `.false.` (`star/defaults/controls.defaults:11574`).
+/// `.false.` (`star/defaults/controls.defaults:11574`, passed to the net as
+/// `net_rq% fill_arrays_with_nans` at `star/private/net.f90:689`).
 #[derive(Debug, Clone, Copy)]
 pub enum NetWorkOutputs<'a> {
     /// Direct CGS / mass-fraction outputs when `g.doing_approx21` is true.
+    ///
+    /// The four derivative slices are `None` after a `just_dxdt`
+    /// evaluation: upstream returns at `net/private/net_eval.f90:384` before
+    /// setting them and `unpack_for_export` copies unset `n%` arrays
+    /// (`:324-332`), so they have no value to give (#1993). Readers return
+    /// [`NetError::UndefinedOutput`] on `None`.
     DirectCgs {
         /// Category energy rates ($\mathrm{erg\,g^{-1}\,s^{-1}}$).
         eps_nuc_categories: &'a [f64; NUM_CATEGORIES],
         /// $\partial\epsilon_{\mathrm{nuc}}/\partial X_i$ (`num_isos`).
-        d_eps_nuc_dx: &'a [f64],
+        d_eps_nuc_dx: Option<&'a [f64]>,
         /// Mass-fraction rates $dX_i/dt$ ($\mathrm{s^{-1}}$, `num_isos`).
         dxdt: &'a [f64],
         /// $\partial(dX_i/dt)/\partial T$ (`num_isos`).
-        d_dxdt_dt: &'a [f64],
+        d_dxdt_dt: Option<&'a [f64]>,
         /// $\partial(dX_i/dt)/\partial\rho$ (`num_isos`).
-        d_dxdt_drho: &'a [f64],
+        d_dxdt_drho: Option<&'a [f64]>,
         /// $\partial(dX_i/dt)/\partial X_j$ (`num_isos * num_isos`).
-        d_dxdt_dx: &'a [f64],
+        d_dxdt_dx: Option<&'a [f64]>,
     },
     /// Molar / MeV outputs populated for non-`approx21` networks.
     Molar {
@@ -103,6 +110,9 @@ pub struct NetWorkState {
     /// (`net_eval.f90:435-436`).
     pub(crate) direct_d_dxdt_dx: Vec<f64>,
     last_eval_direct_cgs: Option<bool>,
+    /// Whether the last `approx21` evaluation set the derivative outputs
+    /// (false after `just_dxdt`, #1993).
+    last_eval_has_derivs: bool,
     /// Weaklib combined rate $\lambda$ (`num_wk_reactions`).
     pub wk_lambda: Vec<f64>,
     /// $\partial \lambda / \partial \ln T$ (`num_wk_reactions`).
@@ -154,6 +164,7 @@ impl NetWorkState {
             direct_d_dxdt_drho: vec![0.0; nd],
             direct_d_dxdt_dx: vec![0.0; nd * nd],
             last_eval_direct_cgs: None,
+            last_eval_has_derivs: false,
             wk_lambda: vec![0.0; nw],
             wk_dlambda_dln_t: vec![0.0; nw],
             wk_dlambda_dln_rho: vec![0.0; nw],
@@ -171,6 +182,7 @@ impl NetWorkState {
         let ni = g.num_isos;
         let nr = g.num_reactions;
         self.last_eval_direct_cgs = None;
+        self.last_eval_has_derivs = false;
         self.caller_reaction_qs.clear();
         self.caller_reaction_neu_qs.clear();
         // The inactive branch is left unwritten (#1991; see `NetWorkOutputs`).
@@ -266,13 +278,14 @@ impl NetWorkState {
             .last_eval_direct_cgs
             .expect("NetWorkState::outputs called before full net evaluation");
         if direct {
+            let derivs = self.last_eval_has_derivs;
             NetWorkOutputs::DirectCgs {
                 eps_nuc_categories: &self.direct_eps_nuc_categories,
-                d_eps_nuc_dx: &self.direct_d_eps_nuc_dx[..ni],
+                d_eps_nuc_dx: derivs.then(|| &self.direct_d_eps_nuc_dx[..ni]),
                 dxdt: &self.direct_dxdt[..ni],
-                d_dxdt_dt: &self.direct_d_dxdt_dt[..ni],
-                d_dxdt_drho: &self.direct_d_dxdt_drho[..ni],
-                d_dxdt_dx: &self.direct_d_dxdt_dx[..ni * ni],
+                d_dxdt_dt: derivs.then(|| &self.direct_d_dxdt_dt[..ni]),
+                d_dxdt_drho: derivs.then(|| &self.direct_d_dxdt_drho[..ni]),
+                d_dxdt_dx: derivs.then(|| &self.direct_d_dxdt_dx[..ni * ni]),
             }
         } else {
             NetWorkOutputs::Molar {
@@ -297,6 +310,14 @@ impl NetWorkState {
 
     pub(crate) fn set_eval_branch(&mut self, direct_cgs: bool) {
         self.last_eval_direct_cgs = Some(direct_cgs);
+        self.last_eval_has_derivs = true;
+    }
+
+    /// Marks an `approx21` `just_dxdt` evaluation: `DirectCgs` derivative
+    /// slices are then `None` (`net/private/net_eval.f90:384`, #1993).
+    pub(crate) fn set_eval_branch_dxdt_only(&mut self) {
+        self.last_eval_direct_cgs = Some(true);
+        self.last_eval_has_derivs = false;
     }
 
     /// Ensures `direct_*` export buffers match `species` isotopes.

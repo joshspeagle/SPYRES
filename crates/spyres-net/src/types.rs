@@ -314,6 +314,22 @@ pub enum NetError {
     MissingReaction(String),
     /// Failure during rate interpolation, EOS lookup, or stiff ODE integration.
     IntegrationError(String),
+    /// An output that upstream leaves undefined on the requested path was
+    /// asked for (explicit error, #169, #1993).
+    UndefinedOutput(String),
+}
+
+impl NetError {
+    /// The error for reading `name` after an `approx21` `just_dxdt`
+    /// evaluation, where upstream never sets it
+    /// (`net/private/net_eval.f90:384`, #169, #1993).
+    #[must_use]
+    pub fn unset_after_just_dxdt(name: &str) -> Self {
+        Self::UndefinedOutput(format!(
+            "approx21 {name} read after a just_dxdt evaluation: upstream \
+             never sets it (net/private/net_eval.f90:384; #1993)"
+        ))
+    }
 }
 
 impl Display for NetError {
@@ -323,7 +339,8 @@ impl Display for NetError {
             Self::MissingReaction(s) => write!(f, "missing reaction '{s}'"),
             Self::ParseError(s)
             | Self::InvalidReactionOrIso(s)
-            | Self::IntegrationError(s) => write!(f, "{s}"),
+            | Self::IntegrationError(s)
+            | Self::UndefinedOutput(s) => write!(f, "{s}"),
         }
     }
 }

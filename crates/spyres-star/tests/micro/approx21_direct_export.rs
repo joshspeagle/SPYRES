@@ -139,7 +139,12 @@ fn eval_net_with_work_for_model(
     WorkEvalOut {
         work: w,
         dydt,
-        scalars: out,
+        scalars: (
+            out.0,
+            out.1.expect("d_eps_nuc_dT"),
+            out.2.expect("d_eps_nuc_dRho"),
+            out.3,
+        ),
     }
 }
 
@@ -153,11 +158,11 @@ fn assert_direct_cgs_outputs_match(
     match w.outputs() {
         NetWorkOutputs::DirectCgs {
             eps_nuc_categories,
-            d_eps_nuc_dx,
+            d_eps_nuc_dx: Some(d_eps_nuc_dx),
             dxdt,
-            d_dxdt_dt,
-            d_dxdt_drho,
-            d_dxdt_dx,
+            d_dxdt_dt: Some(dxdt_dt),
+            d_dxdt_drho: Some(d_dxdt_drho),
+            d_dxdt_dx: Some(jac),
         } => {
             for c in 0..NUM_CATEGORIES {
                 assert_eq!(
@@ -172,19 +177,19 @@ fn assert_direct_cgs_outputs_match(
                     d_eps_nuc_dx[i].to_bits(),
                     res.d_eps_nuc_dx[i].to_bits()
                 );
-                assert_eq!(d_dxdt_dt[i].to_bits(), res.d_dxdt_dt[i].to_bits());
+                assert_eq!(dxdt_dt[i].to_bits(), res.d_dxdt_dt[i].to_bits());
                 assert_eq!(
                     d_dxdt_drho[i].to_bits(),
                     res.d_dxdt_drho[i].to_bits()
                 );
                 for j in 0..ni {
                     let k = i * ni + j;
-                    assert_eq!(
-                        d_dxdt_dx[k].to_bits(),
-                        res.d_dxdt_dx[k].to_bits()
-                    );
+                    assert_eq!(jac[k].to_bits(), res.d_dxdt_dx[k].to_bits());
                 }
             }
+        }
+        NetWorkOutputs::DirectCgs { .. } => {
+            panic!("{net_name} DirectCgs derivatives unset after a full eval");
         }
         NetWorkOutputs::Molar { .. } => {
             panic!("{net_name} must populate NetWorkOutputs::DirectCgs");
@@ -291,6 +296,60 @@ fn verify_approx21_net_direct_export(net_name: &str) {
         }
     }
     assert_direct_cgs_outputs_match(net_name, &g, &w, &res);
+}
+
+/// After an `approx21` `just_dxdt` evaluation the derivative outputs, which
+/// upstream never sets (`net/private/net_eval.f90:384`, #1993), have no value:
+/// the scalar derivatives and the `DirectCgs` derivative slices are `None`.
+#[test]
+fn test_approx21_just_dxdt_leaves_derivatives_unset() {
+    let mix = [("he4", 0.08), ("c12", 0.42), ("o16", 0.5)];
+    let (model, g) = build_single_zone_model("approx21.net", 8.95, 7.60, &mix);
+    let rf = vec![1.0_f64; g.num_reactions];
+    let mut w = NetWorkState::new(&g);
+    let mut dydt = vec![[Quad::ZERO; NUM_RVS]; g.num_isos];
+    let out = eval_net_with_work(
+        &g,
+        &mut w,
+        &mut dydt,
+        true,
+        &model.xa,
+        model.t[0],
+        model.ln_t[0] / LN10,
+        model.rho[0],
+        model.lnd[0] / LN10,
+        model.abar[0],
+        model.zbar[0],
+        model.z2bar[0],
+        model.ye[0],
+        model.eta[0],
+        model.eos_d_dlnt[0][I_ETA],
+        model.eos_d_dlnd[0][I_ETA],
+        &rf,
+        model.controls.weak_rate_factor,
+        model.controls.screening_mode,
+        model.job.use_3a_fl87,
+        model.job.use_suzuki_weak_rates,
+    )
+    .expect("eval_net_with_work just_dxdt");
+    assert!(out.1.is_none() && out.2.is_none());
+    match w.outputs() {
+        NetWorkOutputs::DirectCgs {
+            d_eps_nuc_dx,
+            d_dxdt_dt,
+            d_dxdt_drho,
+            d_dxdt_dx,
+            ..
+        } => {
+            assert!(d_eps_nuc_dx.is_none());
+            assert!(d_dxdt_dt.is_none());
+            assert!(d_dxdt_drho.is_none());
+            assert!(d_dxdt_dx.is_none());
+        }
+        NetWorkOutputs::Molar { .. } => {
+            panic!("approx21.net must populate NetWorkOutputs::DirectCgs");
+        }
+    }
 }
 
 /// Verifies `do_net` (`skip_jacobian` false and true) and `eval_net_with_work`
@@ -573,6 +632,7 @@ fn eval_const_density_rhs(
         false,
     )
     .unwrap();
+    let d_eps_dt = d_eps_dt.expect("d_eps_nuc_dT");
     let mut f = vec![0.0; nvar];
     let mut dfdy = vec![0.0; nvar * nvar];
     let cv_temp = moments.cv * temp;
@@ -583,6 +643,8 @@ fn eval_const_density_rhs(
             d_dxdt_dx,
             ..
         } => {
+            let d_eps_nuc_dx = d_eps_nuc_dx.expect("d_eps_nuc_dx");
+            let d_dxdt_dx = d_dxdt_dx.expect("d_dxdt_dx");
             for j in 0..species {
                 f[j] = dxdt[j] / aion[j];
             }

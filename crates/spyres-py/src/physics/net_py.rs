@@ -508,10 +508,12 @@ pub fn net_eval_zones<'py>(
                     false,
                 )
             }) {
-                Ok((eps, deps_dt, deps_dr, _)) => {
+                Ok((eps, Some(deps_dt), Some(deps_dr), _)) => {
                     [spyres_math::safe_log10(eps), eps, deps_dt, deps_dr]
                 }
-                Err(_) => [f64::NAN; 4],
+                // An error, or derivatives upstream leaves unset after an
+                // approx21 `skip_jacobian` call (#1993): raised below.
+                _ => [f64::NAN; 4],
             }
         })?;
     if out_arr.readonly().as_slice()?.iter().any(|v| v.is_nan()) {

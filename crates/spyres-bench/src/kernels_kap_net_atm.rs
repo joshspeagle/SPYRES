@@ -340,7 +340,12 @@ pub fn bench_net_eval(
             )
         })
         .expect("valid eval_net_with_work");
-        [safe_log10(eps), eps, deps_dt, deps_dr]
+        [
+            safe_log10(eps),
+            eps,
+            deps_dt.expect("d_eps_nuc_dT"),
+            deps_dr.expect("d_eps_nuc_dRho"),
+        ]
     };
 
     let mut rec = bench_zone_fn::<4, _, _>(

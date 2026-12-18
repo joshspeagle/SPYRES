@@ -2048,6 +2048,8 @@ fn verify_approx21(tbl: &mut OracleTable, errs: &mut Vec<String>) {
                     g.use_suzuki_weak_rates,
                 )
                 .unwrap();
+                let (e_dt, e_drho) =
+                    (e_dt.expect("e_dt"), e_drho.expect("e_drho"));
                 assert_eq!(e_nuc.to_bits(), res.eps_nuc.to_bits());
                 assert_eq!(e_drho.to_bits(), res.d_eps_nuc_drho.to_bits());
                 assert_eq!(e_dt.to_bits(), res.d_eps_nuc_dt.to_bits());

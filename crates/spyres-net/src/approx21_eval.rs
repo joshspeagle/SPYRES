@@ -87,7 +87,13 @@ pub fn approx21_dfdt_dfdrho(
 /// Evaluates `eval_net_approx21_procs` directly into `w`'s direct-export
 /// buffers without allocating a [`NetEvalResult`] (`net/private/net_eval.f90`
 /// lines 232–237, 302–440, and 621–672).
-#[allow(clippy::too_many_arguments)]
+///
+/// Returns `Some((eps_nuc, d_eps_nuc_dt, d_eps_nuc_drho, eps_neu_total))`;
+/// the two derivatives are `None` with `just_dxdt`, where upstream never
+/// sets them (`net_eval.f90:384`, #1993). With `rates_only` it returns
+/// `None` after leaving the rates in `w`: upstream returns at
+/// `net/private/net_eval.f90:204` and sets no energy output (#1993).
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn eval_net_approx21_into(
     g: &NetGeneralInfo,
     w: &mut NetWorkState,
@@ -105,7 +111,7 @@ pub(crate) fn eval_net_approx21_into(
     weak_rate_factor: f64,
     screening: Screening<'_>,
     use_3a_fl87: bool,
-) -> Result<(f64, f64, f64, f64), NetError> {
+) -> Result<Option<(f64, Option<f64>, Option<f64>, f64)>, NetError> {
     // The positions the last `approx21` net defined in the run set
     // (`net/private/net_approx21.f90:2981-3159`, #1656).
     let idx = g
@@ -200,7 +206,9 @@ pub(crate) fn eval_net_approx21_into(
     w.direct_d_dxdt_dt[..species].fill(0.0);
     w.direct_d_dxdt_dx[..species * species].fill(0.0);
     if rates_only {
-        return Ok((0.0, 0.0, 0.0, 0.0));
+        // Upstream returns here (`net/private/net_eval.f90:204`) with every
+        // `intent(out)` energy output undefined (#169, #1993).
+        return Ok(None);
     }
 
     let mut dratdumdy1 = vec![0.0_f64; total_r];
@@ -286,8 +294,10 @@ pub(crate) fn eval_net_approx21_into(
         w.direct_dxdt[i] = dydt1[i] * ai;
     }
     if just_dxdt {
-        w.set_eval_branch(true);
-        return Ok((eps_nuc, 0.0, 0.0, eps_neu_total));
+        // Upstream returns here (`net/private/net_eval.f90:384`): the
+        // derivative outputs are never set (#169, #1993).
+        w.set_eval_branch_dxdt_only();
+        return Ok(Some((eps_nuc, None, None, eps_neu_total)));
     }
 
     let mut dfdy = vec![0.0_f64; species * species];
@@ -379,7 +389,12 @@ pub(crate) fn eval_net_approx21_into(
         }
     }
     w.set_eval_branch(true);
-    Ok((eps_nuc, d_eps_nuc_dt, d_eps_nuc_drho, eps_neu_total))
+    Ok(Some((
+        eps_nuc,
+        Some(d_eps_nuc_dt),
+        Some(d_eps_nuc_drho),
+        eps_neu_total,
+    )))
 }
 
 /// Evaluates `eval_net_approx21_procs` (`net/private/net_eval.f90` lines
@@ -410,25 +425,33 @@ pub fn eval_net_approx21_procs(
         APPROX21_NUM_REACTIONS
     };
     let species = g.num_isos;
+    let out = eval_net_approx21_into(
+        g,
+        w,
+        rates_only,
+        just_dxdt,
+        temp,
+        log_t,
+        rho,
+        log_rho,
+        abar,
+        zbar,
+        z2bar,
+        ye,
+        eta,
+        weak_rate_factor,
+        screening,
+        use_3a_fl87,
+    )?;
+    // `NetEvalResult` has no form for the outputs upstream leaves undefined
+    // under `rates_only` (`net/private/net_eval.f90:204`) or `just_dxdt`
+    // (`:384`); like the non-`approx21` `NetEvalResult` path it still
+    // carries `0.0` there, a recorded departure (#1993, parity-pending).
+    // The work-state path returns `None` instead.
     let (eps_nuc, d_eps_nuc_dt, d_eps_nuc_drho, eps_neu_total) =
-        eval_net_approx21_into(
-            g,
-            w,
-            rates_only,
-            just_dxdt,
-            temp,
-            log_t,
-            rho,
-            log_rho,
-            abar,
-            zbar,
-            z2bar,
-            ye,
-            eta,
-            weak_rate_factor,
-            screening,
-            use_3a_fl87,
-        )?;
+        out.unwrap_or((0.0, None, None, 0.0));
+    let d_eps_nuc_dt = d_eps_nuc_dt.unwrap_or(0.0);
+    let d_eps_nuc_drho = d_eps_nuc_drho.unwrap_or(0.0);
     Ok(NetEvalResult {
         eps_nuc,
         d_eps_nuc_drho,

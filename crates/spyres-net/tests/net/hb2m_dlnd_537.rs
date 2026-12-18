@@ -338,6 +338,7 @@ fn eval_net_variants(
         g.use_suzuki_weak_rates,
     )
     .expect("eval_net_with_work");
+    let d_eps_drho = d_eps_drho.expect("d_eps_drho");
 
     let mut tl_dydt = vec![[Quad::ZERO; NUM_RVS]; g.num_isos];
     let (tl_eps, _tl_dt, tl_drho, _tl_neu) =
@@ -367,6 +368,7 @@ fn eval_net_variants(
             )
         })
         .expect("with_thread_local_work");
+    let tl_drho = tl_drho.expect("tl_drho");
     assert_eq!(eps_nuc.to_bits(), tl_eps.to_bits());
     assert_eq!(d_eps_drho.to_bits(), tl_drho.to_bits());
 
