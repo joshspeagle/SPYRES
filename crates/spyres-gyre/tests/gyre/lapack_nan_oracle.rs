@@ -2,7 +2,7 @@
 //! Bit-for-bit check of GYRE's NaN/special-value LAPACK/BLAS operand-order
 //! routines (`DLAPY3`, `ZLARTG`, `DZNRM2`, `ZLASSQ`, `ZLARFG`, `ZSCAL`,
 //! `ZROT`, `ZLAQR1`, `ZLAQR0`, `ZBDSQR`, `DLADIV`, `ZGEMM`, `ZGEMV`,
-//! `ZGERC`, `ZLAHQR`, `ZLAQR3`, `ZLAQR5`) against MESA SDK x86_64-linux-26.6.1
+//! `ZGERC`, `ZLAHQR`, `ZLAQR3`, `ZLAQR5`, `ZLAQR0G`) against MESA SDK x86_64-linux-26.6.1
 //! crmath-slot `liblapack.a` / `libblas.a`
 //! (`tests/data/mesa_26_4_1_gyre_lapack_nan_rows.tsv`, written by
 //! `benchmarks/fortran_mesa/gyre_lapack_nan_oracle/`, #1455, #1976, #1981,
@@ -74,6 +74,7 @@ fn rows(section: &str) -> Vec<(String, Vec<f64>, String)> {
                     | "ZLAHQR"
                     | "ZLAQR3"
                     | "ZLAQR5"
+                    | "ZLAQR0G"
             ),
             "unknown section {}",
             c[0]
@@ -375,7 +376,7 @@ fn dladiv_row(x: &[f64]) -> String {
 }
 
 fn zgemm_row(x: &[f64]) -> String {
-    assert_eq!(x.len(), 57, "ZGEMM input length {}", x.len());
+    assert_eq!(x.len(), 85, "ZGEMM input length {}", x.len());
     let trs = *b"NTC";
     let trans_a = trs[f64_index(x[0])];
     let trans_b = trs[f64_index(x[1])];
@@ -384,11 +385,11 @@ fn zgemm_row(x: &[f64]) -> String {
     let inner_k = f64_index(x[4]);
     let alpha = Cplx::new(x[5], x[6]);
     let beta = Cplx::new(x[7], x[8]);
-    let mat_a = cplx_pairs(&x[9..27]);
-    let mat_b = cplx_pairs(&x[27..45]);
-    let mut mat_c = cplx_pairs(&x[45..57]);
+    let mat_a = cplx_pairs(&x[9..41]);
+    let mat_b = cplx_pairs(&x[41..73]);
+    let mut mat_c = cplx_pairs(&x[73..85]);
     zgemm(
-        trans_a, trans_b, rows_m, cols_n, inner_k, alpha, &mat_a, 3, &mat_b, 3,
+        trans_a, trans_b, rows_m, cols_n, inner_k, alpha, &mat_a, 4, &mat_b, 4,
         beta, &mut mat_c, 3,
     )
     .unwrap();
@@ -439,23 +440,52 @@ fn zgerc_row(x: &[f64]) -> String {
 }
 
 fn zlahqr_row(x: &[f64]) -> String {
-    assert_eq!(x.len(), 104, "ZLAHQR input length {}", x.len());
-    let want_schur = x[0] != 0.0;
-    let want_vecs = x[1] != 0.0;
-    let ilo = f64_index(x[2]);
-    let ihi = f64_index(x[3]);
-    let mut mat_h = cplx_pairs(&x[4..54]);
-    let mut mat_z = cplx_pairs(&x[54..104]);
-    let mut eig_w = [Cplx::new(0.0, 0.0); 5];
+    let dim_n = f64_index(x[0]);
+    let h_end = 5 + 2 * dim_n * dim_n;
+    let z_end = h_end + 2 * dim_n * dim_n;
+    assert_eq!(x.len(), z_end, "ZLAHQR input length {}", x.len());
+    let want_schur = x[1] != 0.0;
+    let want_vecs = x[2] != 0.0;
+    let ilo = f64_index(x[3]);
+    let ihi = f64_index(x[4]);
+    let mut mat_h = cplx_pairs(&x[5..h_end]);
+    let mut mat_z = cplx_pairs(&x[h_end..z_end]);
+    let mut eig_w = vec![Cplx::new(0.0, 0.0); dim_n];
     let info = zlahqr(
-        want_schur, want_vecs, 5, ilo, ihi, &mut mat_h, 5, &mut eig_w, 1, 5,
-        &mut mat_z, 5,
+        want_schur, want_vecs, dim_n, ilo, ihi, &mut mat_h, dim_n, &mut eig_w,
+        1, dim_n, &mut mat_z, dim_n,
     );
-    let mut out = Vec::with_capacity(111);
+    let mut out = Vec::with_capacity(1 + 2 * dim_n + 4 * dim_n * dim_n);
     out.push(f64::from(u32::try_from(info).unwrap()));
     push_cplx_slice(&mut out, &eig_w);
     push_cplx_slice(&mut out, &mat_h);
     push_cplx_slice(&mut out, &mat_z);
+    hexs(&out)
+}
+
+fn zlaqr0g_row(x: &[f64]) -> String {
+    assert_eq!(x.len(), 303, "ZLAQR0G input length {}", x.len());
+    let want_schur = x[0] != 0.0;
+    let zero = Cplx::new(0.0, 0.0);
+    let mut mat_h = vec![zero; 16 * 16];
+    let mut pos = 1usize;
+    for col in 0..16 {
+        for row in 0..16.min(col + 2) {
+            mat_h[row + 16 * col] = Cplx::new(x[pos], x[pos + 1]);
+            pos += 2;
+        }
+    }
+    let mut eig_w = [zero; 16];
+    let mut zdum = [zero; 1];
+    let (_lwk, info) = zlaqr0(
+        true, want_schur, false, 16, 1, 16, &mut mat_h, 16, &mut eig_w, 1, 1,
+        &mut zdum, 1, 256,
+    )
+    .unwrap();
+    let mut out = Vec::with_capacity(545);
+    out.push(f64::from(u32::try_from(info).unwrap()));
+    push_cplx_slice(&mut out, &eig_w);
+    push_cplx_slice(&mut out, &mat_h);
     hexs(&out)
 }
 
@@ -579,19 +609,19 @@ fn zbdsqr_nan_payload_rows_match_reference_bits() {
 /// NaN payloads, signed zeros, and overflow scaling for `dladiv.o` (#1983).
 #[test]
 fn dladiv_nan_payload_rows_match_reference_bits() {
-    check_section("DLADIV", 32, dladiv_row);
+    check_section("DLADIV", 36, dladiv_row);
 }
 
 /// NaN payloads across all 9 transpose pairs and empty/zero paths of `zgemm.o` (#1983).
 #[test]
 fn zgemm_nan_payload_rows_match_reference_bits() {
-    check_section("ZGEMM", 36, zgemm_row);
+    check_section("ZGEMM", 75, zgemm_row);
 }
 
 /// NaN payloads across all 3 modes and unit/general strides of `zgemv.o` (#1983).
 #[test]
 fn zgemv_nan_payload_rows_match_reference_bits() {
-    check_section("ZGEMV", 24, zgemv_row);
+    check_section("ZGEMV", 31, zgemv_row);
 }
 
 /// NaN payloads across unit/general strides and alpha paths of `zgerc.o` (#1983).
@@ -603,17 +633,23 @@ fn zgerc_nan_payload_rows_match_reference_bits() {
 /// NaN payloads, zero diagonals, and exceptional shifts for `zlahqr.o` (#1983).
 #[test]
 fn zlahqr_nan_payload_rows_match_reference_bits() {
-    check_section("ZLAHQR", 24, zlahqr_row);
+    check_section("ZLAHQR", 35, zlahqr_row);
 }
 
 /// NaN payloads across 1x1 and multi-shift early deflation in `zlaqr3.o` (#1983).
 #[test]
 fn zlaqr3_nan_payload_rows_match_reference_bits() {
-    check_section("ZLAQR3", 16, zlaqr3_row);
+    check_section("ZLAQR3", 18, zlaqr3_row);
 }
 
 /// NaN payloads across `kacc22` and vigilant reflections in `zlaqr5.o` (#1983).
 #[test]
 fn zlaqr5_nan_payload_rows_match_reference_bits() {
-    check_section("ZLAQR5", 18, zlaqr5_row);
+    check_section("ZLAQR5", 26, zlaqr5_row);
+}
+
+/// Converged dense 16x16 `wantt = true` `zlaqr0.o` rows checking `(info, w, H)` (#1983).
+#[test]
+fn zlaqr0g_nan_payload_rows_match_reference_bits() {
+    check_section("ZLAQR0G", 4, zlaqr0g_row);
 }

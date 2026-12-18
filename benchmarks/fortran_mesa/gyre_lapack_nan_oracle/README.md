@@ -12,11 +12,11 @@
 - `ZLAQR1` (541 rows, `n = 2` and `n = 3`): scale accumulation, Smith division, and shift trace/product operand order (`zlaqr1.o`).
 - `ZLAQR0` (32 rows): exceptional `WILK1` shifts (`H(15:16,15:16)`), 2x2 fallback (`H(14:15,14:15)`), the converged row-17 mixed NaN/finite/signed-zero case, and mixed fallback inputs through routed `zlahqr`, `zlaqr3`, and `zlaqr5` (`zlaqr0.o`, `#1983`).
 - `ZBDSQR` (216 rows, `U` and `L`): lower-to-upper reduction, convergence thresholds, zero-shift QR, and shifted QR returning `(info, d, e)` (`zbdsqr.o`); `vt`/`u` pass through unrouted `zlasr`/`zdrot` (`#1984`), so the four shifted-QR `g` sites (`zsvd.rs:1771, 1784, 1834, 1847`) are unobservable in `(d, e)` only and unverifiable for `U`/`VT` until `#1984`.
-- `DLADIV` (32 rows): Smith complex division, scaling branches, signed zeros, and NaN payloads (`dladiv.o`, `#1983`).
-- `ZGEMM` (36 rows), `ZGEMV` (24 rows), and `ZGERC` (16 rows): all transpose modes, unit/general strides, `alpha`/`beta` fast paths, and complex multiply-accumulate operand order (`zgemm.o`, `zgemv.o`, `zgerc.o`, `#1983`).
-- `ZLAHQR` (24 rows), `ZLAQR3` (16 rows), and `ZLAQR5` (18 rows): `wantt`/`wantz`, cyclic exceptional shifts, zero-diagonal/collapsed-bulge branches, 1x1 and multi-shift AED windows, and `kacc22 = 0/1/2` vigilant sweeps (`zlahqr.o`, `zlaqr3.o`, `zlaqr5.o`, `#1983`).
+- `DLADIV` (36 rows): Smith complex division, scaling branches, signed zeros, and NaN payloads (`dladiv.o`, `#1983`).
+- `ZGEMM` (75 rows, `4x4` `A`/`B`, `3x2` `C`), `ZGEMV` (31 rows), and `ZGERC` (16 rows): all transpose modes, unit/general strides, `alpha`/`beta` fast paths, half-NaN pairs, `Inf*0` default-NaN decoupling, and complex multiply-accumulate operand order (`zgemm.o`, `zgemv.o`, `zgerc.o`, `#1983`).
+- `ZLAHQR` (35 rows, variable `n = 1..6`), `ZLAQR3` (18 rows), `ZLAQR5` (26 rows), and `ZLAQR0G` (4 converged `info = 0`, `wantt = true` dense `16x16` rows returning `(info, w, H)`): `wantt`/`wantz`, cyclic exceptional shifts, zero-diagonal/collapsed-bulge branches, sparse mixed-value finite/NaN cases, 1x1 and multi-shift AED windows, and `kacc22 = 0/1/2` vigilant sweeps (`zlahqr.o`, `zlaqr3.o`, `zlaqr5.o`, `zlaqr0.o`, `#1983`).
 
-`crates/spyres-gyre/tests/gyre/lapack_nan_oracle.rs` replays all 19 sections (`8,068` rows total) bit for bit with zero skips (`#1976`, `#1981`, `#1983`).
+`crates/spyres-gyre/tests/gyre/lapack_nan_oracle.rs` replays all 20 sections (`8,143` rows total) bit for bit with zero skips (`#1976`, `#1981`, `#1983`).
 
 Note that MESA's `utils/makefile_header` exports `MESASDK_MATH_SLOT=crmath`, which differs from the SDK's default math slot for `zlarfg.o`, `zbdsqr.o`, and `zlaqr0.o`; build only through `Makefile` so the `crmath` objects are linked:
 
@@ -27,7 +27,7 @@ cd benchmarks/fortran_mesa/gyre_lapack_nan_oracle
 make MESA_DIR=/path/to/mesa-26.04.1 generate
 ```
 
-`check_revert_sites.py` and `revert_sites.tsv` record all `434` single-site revert checks across the 8 routed routines (`213` pinned by explicit `SECTION:id` witness rows, `217` mathematically unobservable with per-site invariants, `4` `zbdsqr` `g` sites unobservable in `d`/`e` and unverifiable for `U`/`VT` until `#1984`, `0` `unverifiable_until_1983`):
+`check_revert_sites.py` and `revert_sites.tsv` record all `946` single-site revert and operand-order flip checks across all 26 routed functions (`zlassq` 2/35, `zlarfg` 3/10, `dznrm2` 2/15, `zscal` 12/12, `zrot_in` 56/64, `zlaqr1` 84/137, `zlaqr0` 13/67, `zbdsqr_tol` 41/94, `dladiv2` 2/11, `dladiv1` 1/4, `dladiv` 1/18, `zgemv` 6/6, `zgemm_add` 2/2, `zgemm_scalar_mul` 6/6, `zgemm_scalar_mul_ydst` 6/6, `zgemm_axpy_prod` 6/6, `zgemm_beta_scale_alpha0` 6/6, `zgemm_beta_scale_axpy` 6/6, `zgemm_dot_an_or_tn` 6/6, `zgemm` 39/42, `cabs1_im_re` 0/1, `zlahqr` 33/145, `ztrexc` 0/2, `laqr5_vigilant` 0/22, `zlaqr5` 52/211, `zlaqr3` 3/12), including `f_*_mesa`/`fmax` operand swaps and `CplxMulOrder`/`DivRealOrder`/`sdk_vec_rt` order-literal flips (`dladiv`/`dladiv1`/`dladiv2` live in `crates/spyres-mtx/src/lapack/aux.rs`; `zgerc` has no direct `f_*_mesa` sites and shares the `zgemm_*` helpers). Across all `946` sites: `388` are pinned by explicit `SECTION:id` witness rows, `554` are unobservable with per-site invariants in `revert_sites.tsv` (including all 40 non-constant `zlaqr0` sites resolved by `#1983`), and `4` `zbdsqr` `g` sites (`zsvd.rs:1771, 1784, 1834, 1847`) are unobservable in `d`/`e` and unverifiable for `U`/`VT` until `#1984` (`0` `unverifiable_until_1983`):
 
 ```bash
 python3 benchmarks/fortran_mesa/gyre_lapack_nan_oracle/check_revert_sites.py --check
