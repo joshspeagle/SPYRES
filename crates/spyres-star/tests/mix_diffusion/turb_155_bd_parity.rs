@@ -530,11 +530,16 @@ fn test_semiconvection_langer85_0_ulp_scalar_and_ad() {
             "Y_face",
             out_alpha0.y_face,
         );
-        assert!(out_alpha0.d.val.is_nan());
-        assert!(mesa("sc_langer85_alpha0_gradr_eq_gradl", "D", "val").is_nan());
-        assert!(out_alpha0.conv_vel.val.is_nan());
-        assert!(mesa("sc_langer85_alpha0_gradr_eq_gradl", "conv_vel", "val")
-            .is_nan());
+        assert_dual1_mesa(
+            "sc_langer85_alpha0_gradr_eq_gradl",
+            "D",
+            out_alpha0.d,
+        );
+        assert_dual1_mesa(
+            "sc_langer85_alpha0_gradr_eq_gradl",
+            "conv_vel",
+            out_alpha0.conv_vel,
+        );
     });
 }
 

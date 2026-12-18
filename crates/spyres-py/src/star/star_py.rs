@@ -10,7 +10,8 @@ use numpy::{
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use spyres_star::{
-    do_adjust_mesh, eval_dxdt_mix, extract_history_row, format_history_row,
+    do_adjust_mesh, eval_dxdt_mix, extract_history_row,
+    finish_load_model_standalone_for, format_history_row,
     format_profile_string_checked, interp_q, load_photo_bytes,
     pick_next_timestep, read_mod_str_with_dir, set_hydro_vars,
     solve_composition_diffusion, solve_henyey_step, try_write_photo_bytes,
@@ -77,25 +78,38 @@ macro_rules! impl_py_star_model {
                 )
             }
 
-            /// Parses an ASCII `.mod` model string. When `search_dir` is
+            /// Parses an ASCII `.mod` model string and optionally runs
+            /// `finish_load_model` (`restart=false`). When `search_dir` is
             /// given, the model's network name is resolved there first (a
             /// case directory's own `.net` files), then in the built-in
-            /// network bundle (`net/private/net_initialize.f90:286-302`).
+            /// network bundle (`net/private/net_initialize.f90:286-302`). When
+            /// `zbase` is supplied, it overrides the upstream `&kap` `-1.0`
+            /// default.
             #[staticmethod]
-            #[pyo3(signature = (text, search_dir=None))]
+            #[pyo3(signature = (
+                text, search_dir=None, eval_hydro=false, zbase=None
+            ))]
             pub fn from_mod_str(
                 text: &str,
                 search_dir: Option<&str>,
+                eval_hydro: bool,
+                zbase: Option<f64>,
             ) -> PyResult<Self> {
-                let (c, j) =
-                    (StarControls::default(), StarJobControls::default());
-                let inner = read_mod_str_with_dir(
+                let mut c = StarControls::default();
+                if let Some(zb) = zbase {
+                    c.zbase = zb;
+                }
+                let mut inner = read_mod_str_with_dir(
                     text,
                     c,
-                    j,
+                    StarJobControls::default(),
                     search_dir.map(std::path::Path::new),
                 )
                 .map_err(to_py_err)?;
+                if eval_hydro {
+                    finish_load_model_standalone_for(&mut inner, false)
+                        .map_err(to_py_err)?;
+                }
                 Ok(Self { inner })
             }
 
@@ -107,11 +121,27 @@ macro_rules! impl_py_star_model {
 
             /// Restores a [`PyStarModel`] from binary `.photo` bytes
             /// (including serialized `controls` and `job`).
+            ///
+            /// With `eval_hydro=false` (default), preserves the decoded
+            /// snapshot flags and state verbatim for bit-exact continuation.
+            /// With `eval_hydro=true`, applies MESA restart semantics
+            /// (`doing_first_model_of_run = false`,
+            /// `doing_first_model_after_restart = true`,
+            /// `finish_load_model(..., restart=true)`, and the
+            /// `max_years_for_timestep` cap on `dt_next`,
+            /// `star/private/init.f90:899-912`).
             #[staticmethod]
-            pub fn from_photo_bytes(bytes: &[u8]) -> PyResult<Self> {
-                Ok(Self {
-                    inner: load_photo_bytes(bytes).map_err(to_py_err)?,
-                })
+            #[pyo3(signature = (bytes, eval_hydro=false))]
+            pub fn from_photo_bytes(
+                bytes: &[u8],
+                eval_hydro: bool,
+            ) -> PyResult<Self> {
+                let mut inner = load_photo_bytes(bytes).map_err(to_py_err)?;
+                if eval_hydro {
+                    finish_load_model_standalone_for(&mut inner, true)
+                        .map_err(to_py_err)?;
+                }
+                Ok(Self { inner })
             }
 
             /// Serializes the model into an ASCII `.mod` string.
