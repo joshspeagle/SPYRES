@@ -2255,7 +2255,8 @@ fn zrot_in(
     clippy::many_single_char_names,
     clippy::similar_names
 )]
-fn zlartg(f: Cplx, g: Cplx) -> (f64, Cplx, Cplx) {
+#[must_use]
+pub fn zlartg(f: Cplx, g: Cplx) -> (f64, Cplx, Cplx) {
     const SAFMIN: f64 = f64::MIN_POSITIVE;
     const SAFMAX: f64 = 1.0 / SAFMIN;
     let abssq = |t: Cplx| t.re * t.re + t.im * t.im;
@@ -2274,14 +2275,19 @@ fn zlartg(f: Cplx, g: Cplx) -> (f64, Cplx, Cplx) {
             let r = g.re.abs();
             return (0.0, g.conj().div_real(r), Cplx::from_real(r));
         }
-        let g1 = fmax(g.re.abs(), g.im.abs());
+        // max(abs(real(g)), abs(aimag(g))) (zlartg.f90:160): SDK zlartg.o
+        // +0x67c computes `maxsd |g.re|,|g.im|`, so the imaginary part is
+        // the destination operand (#1455; differs only for a NaN part).
+        let g1 = fmax(g.im.abs(), g.re.abs());
         let rtmax = (SAFMAX / 2.0).sqrt();
         if g1 > rtmin && g1 < rtmax {
             let g2 = abssq(g);
             let d = g2.sqrt();
             return (0.0, g.conj().div_real(d), Cplx::from_real(d));
         }
-        let u = fmin(SAFMAX, fmax(SAFMIN, g1));
+        // MIN(safmax, MAX(safmin, g1)) (zlartg.f90:176): zlartg.o
+        // +0x740/+0x74c is `maxsd safmin,g1` then `minsd safmax` (#1455).
+        let u = fmin(fmax(g1, SAFMIN), SAFMAX);
         let gs = g.div_real(u);
         let g2 = abssq(gs);
         let d = g2.sqrt();
@@ -2318,12 +2324,20 @@ fn zlartg(f: Cplx, g: Cplx) -> (f64, Cplx, Cplx) {
         }
     } else {
         // Scaled algorithm (zlartg.f90:232-286)
-        let u = fmin(SAFMAX, fmax(SAFMIN, fmax(f1, g1)));
+        // MIN(safmax, MAX(safmin, f1, g1)) (zlartg.f90:232): SDK zlartg.o
+        // +0x15b/+0x160/+0x165 is `maxsd safmin,f1`, then `maxsd` of that
+        // into g1, then `minsd safmax` (#1455; the order differs from the
+        // source only for a NaN f1 or g1).
+        let u = fmin(fmax(g1, fmax(f1, SAFMIN)), SAFMAX);
         let gs = g.div_real(u);
         let g2 = abssq(gs);
         let (w, fs, f2, h2);
         if f1 / u < rtmin {
-            let v = fmin(SAFMAX, fmax(SAFMIN, f1));
+            // MIN(safmax, MAX(safmin, f1)) (zlartg.f90:240): zlartg.o
+            // +0x1cd reuses MAX(f1, safmin) from +0x15b and applies
+            // `minsd safmax` (#1455). Not observable: this branch needs
+            // f1 / u < rtmin, so f1 is not NaN, and both orders agree.
+            let v = fmin(fmax(f1, SAFMIN), SAFMAX);
             w = v / u;
             fs = f.div_real(v);
             f2 = abssq(fs);

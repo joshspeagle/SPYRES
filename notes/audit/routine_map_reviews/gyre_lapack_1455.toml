@@ -1,0 +1,18 @@
+# Review record for the GYRE LAPACK transcriptions (`#1455`; format in
+# README.md). An exhaustive line-by-line review of the 91 routines of
+# crates/spyres-gyre/src/lapack/{zeig,zaux,zlu,zsvd,zblas}.rs, not a sample:
+# sample_full counts the routines reviewed and seed is unused. No manifest
+# entry is raised on this review.
+schema_version = 1
+lane = "A"
+proposal = "#1455"
+reviewed_commit = "bc5941688"
+review = "notes/audit/routine_map_reviews/gyre_lapack_1455.md"
+seed = 0
+sample_full = 91
+sample_partial = 0
+over_claims = 0
+under_claims = 0
+wrong_target = 0
+not_ported = 0
+files = []

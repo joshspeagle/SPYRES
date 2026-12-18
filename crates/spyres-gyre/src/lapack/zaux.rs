@@ -38,8 +38,12 @@ pub fn dlapy3(x: f64, y: f64, z: f64) -> f64 {
     let xabs = x.abs();
     let yabs = y.abs();
     let zabs = z.abs();
-    // MAX(XABS, YABS, ZABS) is MAX_EXPR <xabs, MAX_EXPR <yabs, zabs>>
-    let w = fmax(xabs, fmax(yabs, zabs));
+    // MAX(XABS, YABS, ZABS) (dlapy3.f:98): the SDK dlapy3.o computes
+    // `maxsd |z|,|y|` at +0x51 and then `maxsd |x|` into that at +0x55, so
+    // the destination operand is MAX(|y|, |z|) (#1455). The other nesting
+    // returns a different NaN when the arguments hold NaNs with different
+    // payloads (the DLAPY3P rows of tests/gyre/lapack_nan_oracle.rs).
+    let w = fmax(fmax(yabs, zabs), xabs);
     if w == 0.0 || w > hugeval {
         // dlapy3.f:103
         xabs + yabs + zabs
