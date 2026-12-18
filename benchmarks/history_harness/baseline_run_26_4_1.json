@@ -111,6 +111,25 @@
           "categories": {}
         }
       }
+    },
+    "photo_restart_summary": {
+      "total": 106,
+      "checked": 67,
+      "passed": 67,
+      "failed": 0,
+      "diagnostic": 0,
+      "no_reference_yet": 0,
+      "not_restarted_upstream": 39,
+      "unknown": 0,
+      "unsupported": 0,
+      "interim_v1_heuristic": 0,
+      "fallback_failures": 0,
+      "by_selection_rule": {
+        "<unspecified>": 39,
+        "manifest:upstream_restart_photo": 67
+      },
+      "selection_policy_note": "Header/history-bracket selection is an interim heuristic for mesa-artifacts-v1 bundles until mesa-artifacts-v2 bundles carry upstream_restart_photo (#1756).",
+      "failures": []
     }
   },
   "cases": [
@@ -321,6 +340,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x150",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x150",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 150
+        },
+        "photo_model_number": 150,
+        "remaining_rows": 69,
+        "observed_termination": "log_L_upper_limit",
+        "required_termination": "log_L_upper_limit",
+        "termination_matches": true,
+        "steps_taken": 69,
+        "expected_steps": 69,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_1.3M_ms_high_Z_header",
@@ -609,6 +648,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_1.4M_ms_op_mono_header",
@@ -937,6 +980,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x350",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x350",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 350
+        },
+        "photo_model_number": 350,
+        "remaining_rows": 8,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 80,
+        "expected_steps": 80,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_1.5M_with_diffusion_header",
@@ -1264,6 +1327,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x00002900",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x00002900",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 2900
+        },
+        "photo_model_number": 2900,
+        "remaining_rows": 16,
+        "observed_termination": "fe_core_infall_limit",
+        "required_termination": "fe_core_infall_limit",
+        "termination_matches": true,
+        "steps_taken": 16,
+        "expected_steps": 16,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_to_cc_header",
@@ -1631,6 +1714,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x700",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x700",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 3700
+        },
+        "photo_model_number": 3700,
+        "remaining_rows": 14,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 134,
+        "expected_steps": 134,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_zams_header",
@@ -1998,6 +2101,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x300",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x300",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 300
+        },
+        "photo_model_number": 300,
+        "remaining_rows": 9,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 88,
+        "expected_steps": 88,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_16M_conv_premix_header",
@@ -2325,6 +2448,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x300",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x300",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 300
+        },
+        "photo_model_number": 300,
+        "remaining_rows": 9,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 87,
+        "expected_steps": 87,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_16M_predictive_mix_header",
@@ -2770,6 +2913,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x500",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x500",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 12500
+        },
+        "photo_model_number": 12500,
+        "remaining_rows": 6,
+        "observed_termination": "log_L_lower_limit",
+        "required_termination": "log_L_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 58,
+        "expected_steps": 58,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_start_header",
@@ -3177,6 +3340,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x3300",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x3300",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 3300
+        },
+        "photo_model_number": 3300,
+        "remaining_rows": 8,
+        "observed_termination": "he_core_mass_limit",
+        "required_termination": "he_core_mass_limit",
+        "termination_matches": true,
+        "steps_taken": 80,
+        "expected_steps": 80,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_1M_thermohaline_header",
@@ -3503,6 +3686,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x00002370",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x00002370",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 2370
+        },
+        "photo_model_number": 2370,
+        "remaining_rows": 13,
+        "observed_termination": "fe_core_infall_limit",
+        "required_termination": "fe_core_infall_limit",
+        "termination_matches": true,
+        "steps_taken": 13,
+        "expected_steps": 13,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_to_cc_header",
@@ -3790,6 +3993,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x650",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x650",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 2650
+        },
+        "photo_model_number": 2650,
+        "remaining_rows": 10,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 94,
+        "expected_steps": 94,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_to_end_core_he_burn_header",
@@ -4077,6 +4300,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x300",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x300",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 2300
+        },
+        "photo_model_number": 2300,
+        "remaining_rows": 6,
+        "observed_termination": "extras_check_model",
+        "required_termination": "extras_check_model",
+        "termination_matches": true,
+        "steps_taken": 58,
+        "expected_steps": 58,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_cepheid_blue_loop_header",
@@ -4404,6 +4647,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x700",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x700",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 700
+        },
+        "photo_model_number": 700,
+        "remaining_rows": 8,
+        "observed_termination": "log_L_upper_limit",
+        "required_termination": "log_L_upper_limit",
+        "termination_matches": true,
+        "steps_taken": 72,
+        "expected_steps": 72,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_7M_prems_to_AGB_header",
@@ -4691,6 +4954,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x100",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x100",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 100
+        },
+        "photo_model_number": 100,
+        "remaining_rows": 14,
+        "observed_termination": "Teff_lower_limit",
+        "required_termination": "Teff_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 67,
+        "expected_steps": 67,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_R_CrB_star_header",
@@ -4978,6 +5261,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_T_tau_gradr_header",
@@ -5266,6 +5553,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x400",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x400",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 400
+        },
+        "photo_model_number": 400,
+        "remaining_rows": 6,
+        "observed_termination": "star_mass_max_limit",
+        "required_termination": "star_mass_max_limit",
+        "termination_matches": true,
+        "steps_taken": 52,
+        "expected_steps": 52,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_accreted_material_j_header",
@@ -5553,6 +5860,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x020",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x020",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 20
+        },
+        "photo_model_number": 20,
+        "remaining_rows": 2,
+        "observed_termination": "max_age",
+        "required_termination": "max_age",
+        "termination_matches": true,
+        "steps_taken": 19,
+        "expected_steps": 19,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_adjust_net_header",
@@ -5849,6 +6176,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x850",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x850",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 1850
+        },
+        "photo_model_number": 1850,
+        "remaining_rows": 10,
+        "observed_termination": "one thermal pulse cycle complete",
+        "required_termination": "one thermal pulse cycle complete",
+        "termination_matches": true,
+        "steps_taken": 99,
+        "expected_steps": 99,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_c13_pocket_header",
@@ -6173,6 +6520,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x200",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x200",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 2200
+        },
+        "photo_model_number": 2200,
+        "remaining_rows": 17,
+        "observed_termination": "log_center_density_upper_limit",
+        "required_termination": "log_center_density_upper_limit",
+        "termination_matches": true,
+        "steps_taken": 162,
+        "expected_steps": 162,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_carbon_kh_header",
@@ -6469,6 +6836,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x425",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x425",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 425
+        },
+        "photo_model_number": 425,
+        "remaining_rows": 34,
+        "observed_termination": "extras_finish_step",
+        "required_termination": "extras_finish_step",
+        "termination_matches": true,
+        "steps_taken": 34,
+        "expected_steps": 34,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_cburn_inward_header",
@@ -6967,6 +7354,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x575",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x575",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 8575
+        },
+        "photo_model_number": 8575,
+        "remaining_rows": 6,
+        "observed_termination": "extras_finish_step",
+        "required_termination": "extras_finish_step",
+        "termination_matches": true,
+        "steps_taken": 46,
+        "expected_steps": 46,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_infall_header",
@@ -7364,6 +7771,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_check_pulse_atm_header",
@@ -7661,6 +8072,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x100",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x100",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 100
+        },
+        "photo_model_number": 100,
+        "remaining_rows": 2,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 8,
+        "expected_steps": 8,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist",
@@ -7947,6 +8378,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x400",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x400",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 400
+        },
+        "photo_model_number": 400,
+        "remaining_rows": 6,
+        "observed_termination": "flame reached halfway point",
+        "required_termination": "flame reached halfway point",
+        "termination_matches": true,
+        "steps_taken": 59,
+        "expected_steps": 59,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_conductive_flame_header",
@@ -8234,6 +8685,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x450",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x450",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 450
+        },
+        "photo_model_number": 450,
+        "remaining_rows": 9,
+        "observed_termination": "he_core_mass_limit",
+        "required_termination": "he_core_mass_limit",
+        "termination_matches": true,
+        "steps_taken": 87,
+        "expected_steps": 87,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_conserve_J_header",
@@ -8521,6 +8992,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x060",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x060",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 60
+        },
+        "photo_model_number": 60,
+        "remaining_rows": 32,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 32,
+        "expected_steps": 32,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_conv_core_cpm_header",
@@ -8769,6 +9260,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_colors_header",
@@ -9108,6 +9603,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x400",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x400",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 400
+        },
+        "photo_model_number": 400,
+        "remaining_rows": 9,
+        "observed_termination": "log_center_temp_upper_limit",
+        "required_termination": "log_center_temp_upper_limit",
+        "termination_matches": true,
+        "steps_taken": 87,
+        "expected_steps": 87,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_NCO_flash_header",
@@ -9395,6 +9910,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_diffusion_smoothness_header",
@@ -9683,6 +10202,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x040",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x040",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 40
+        },
+        "photo_model_number": 40,
+        "remaining_rows": 24,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 24,
+        "expected_steps": 24,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_extended_convective_penetration_header",
@@ -9957,6 +10496,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_gyre_in_mesa_bcep_header",
@@ -10324,6 +10867,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_tams_header",
@@ -10651,6 +11198,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_gyre_in_mesa_ms_header",
@@ -10976,6 +11527,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_gyre_in_mesa_rsg_header",
@@ -11264,6 +11819,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_gyre_in_mesa_spb_header",
@@ -11591,6 +12150,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_pulse_wd_header",
@@ -11919,6 +12482,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x100",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x100",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 100
+        },
+        "photo_model_number": 100,
+        "remaining_rows": 90,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 90,
+        "expected_steps": 90,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_hb_2M_header",
@@ -12207,6 +12790,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x400",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x400",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 400
+        },
+        "photo_model_number": 400,
+        "remaining_rows": 9,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 90,
+        "expected_steps": 90,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_high_mass_header",
@@ -12505,6 +13108,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x100",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x100",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 100
+        },
+        "photo_model_number": 100,
+        "remaining_rows": 88,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 88,
+        "expected_steps": 88,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_high_rot_darkening_header",
@@ -12791,6 +13414,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x350",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x350",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 350
+        },
+        "photo_model_number": 350,
+        "remaining_rows": 10,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 95,
+        "expected_steps": 95,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_high_z_header",
@@ -13078,6 +13721,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x550",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x550",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 550
+        },
+        "photo_model_number": 550,
+        "remaining_rows": 2,
+        "observed_termination": "log_L_upper_limit",
+        "required_termination": "log_L_upper_limit",
+        "termination_matches": true,
+        "steps_taken": 20,
+        "expected_steps": 20,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_hot_cool_wind_header",
@@ -13365,6 +14028,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x950",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x950",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 1950
+        },
+        "photo_model_number": 1950,
+        "remaining_rows": 7,
+        "observed_termination": "max_age",
+        "required_termination": "max_age",
+        "termination_matches": true,
+        "steps_taken": 61,
+        "expected_steps": 61,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_finish_header",
@@ -13703,6 +14386,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x050",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x050",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 50
+        },
+        "photo_model_number": 50,
+        "remaining_rows": 2,
+        "observed_termination": "max_age",
+        "required_termination": "max_age",
+        "termination_matches": true,
+        "steps_taken": 77,
+        "expected_steps": 77,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_create_header",
@@ -14010,6 +14713,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x500",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x500",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 500
+        },
+        "photo_model_number": 500,
+        "remaining_rows": 2,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 74,
+        "expected_steps": 74,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_low_Z_header",
@@ -14359,6 +15082,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x150",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x150",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 150
+        },
+        "photo_model_number": 150,
+        "remaining_rows": 7,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 69,
+        "expected_steps": 69,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_zams_header",
@@ -14666,6 +15409,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x150",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x150",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 150
+        },
+        "photo_model_number": 150,
+        "remaining_rows": 9,
+        "observed_termination": "max_age",
+        "required_termination": "max_age",
+        "termination_matches": true,
+        "steps_taken": 88,
+        "expected_steps": 88,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_make_brown_dwarf_header",
@@ -15131,6 +15894,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x900",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x900",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 2900
+        },
+        "photo_model_number": 2900,
+        "remaining_rows": 10,
+        "observed_termination": "log_L_lower_limit",
+        "required_termination": "log_L_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 98,
+        "expected_steps": 98,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_zams_header",
@@ -15498,6 +16281,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_env_header",
@@ -15836,6 +16623,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x050",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x050",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 50
+        },
+        "photo_model_number": 50,
+        "remaining_rows": 9,
+        "observed_termination": "max_age",
+        "required_termination": "max_age",
+        "termination_matches": true,
+        "steps_taken": 86,
+        "expected_steps": 86,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_remove_envelope_header",
@@ -16183,6 +16990,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x450",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x450",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 450
+        },
+        "photo_model_number": 450,
+        "remaining_rows": 2,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 61,
+        "expected_steps": 61,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_make_metals_header",
@@ -16561,6 +17388,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x240",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x240",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 1240
+        },
+        "photo_model_number": 1240,
+        "remaining_rows": 3,
+        "observed_termination": "log_L_lower_limit",
+        "required_termination": "log_L_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 27,
+        "expected_steps": 27,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_o_ne_wd_header",
@@ -16988,6 +17835,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x050",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x050",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 50
+        },
+        "photo_model_number": 50,
+        "remaining_rows": 31,
+        "observed_termination": "max_age",
+        "required_termination": "max_age",
+        "termination_matches": true,
+        "steps_taken": 62,
+        "expected_steps": 62,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_create_header",
@@ -17355,6 +18222,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x00003850",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x00003850",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 3850
+        },
+        "photo_model_number": 3850,
+        "remaining_rows": 70,
+        "observed_termination": "fe_core_infall_limit",
+        "required_termination": "fe_core_infall_limit",
+        "termination_matches": true,
+        "steps_taken": 70,
+        "expected_steps": 70,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_to_cc_header",
@@ -17692,6 +18579,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_make_sdb_header",
@@ -17979,6 +18870,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_zams_header",
@@ -18266,6 +19161,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_zams_header",
@@ -18472,6 +19371,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_zams_ultra_high_mass_header",
@@ -18799,6 +19702,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x200",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x200",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 200
+        },
+        "photo_model_number": 200,
+        "remaining_rows": 4,
+        "observed_termination": "power_nuc_burn_upper_limit",
+        "required_termination": "power_nuc_burn_upper_limit",
+        "termination_matches": true,
+        "steps_taken": 61,
+        "expected_steps": 61,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_to_c_flash_header",
@@ -19137,6 +20060,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x300",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x300",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 300
+        },
+        "photo_model_number": 300,
+        "remaining_rows": 4,
+        "observed_termination": "max_age",
+        "required_termination": "max_age",
+        "termination_matches": true,
+        "steps_taken": 77,
+        "expected_steps": 77,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_add_he_layer_header",
@@ -19444,6 +20387,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x450",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x450",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 450
+        },
+        "photo_model_number": 450,
+        "remaining_rows": 6,
+        "observed_termination": "power_nuc_burn_upper_limit",
+        "required_termination": "power_nuc_burn_upper_limit",
+        "termination_matches": true,
+        "steps_taken": 96,
+        "expected_steps": 96,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_to_flash_header",
@@ -19731,6 +20694,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x100",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x100",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 100
+        },
+        "photo_model_number": 100,
+        "remaining_rows": 56,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 56,
+        "expected_steps": 56,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_other_physics_hooks_header",
@@ -20058,6 +21041,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_finish_header",
@@ -20354,6 +21341,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x150",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x150",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 4150
+        },
+        "photo_model_number": 4150,
+        "remaining_rows": 463,
+        "observed_termination": "Successful test: evolved 100 days past first relax",
+        "required_termination": "Successful test: evolved 100 days past first relax",
+        "termination_matches": true,
+        "steps_taken": 463,
+        "expected_steps": 463,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_pulses_header",
@@ -20643,6 +21650,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_radiative_levitation_header",
@@ -20930,6 +21941,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x200",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x200",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 200
+        },
+        "photo_model_number": 200,
+        "remaining_rows": 12,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 60,
+        "expected_steps": 60,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_relax_composition_j_entropy_header",
@@ -21244,6 +22275,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_rsp_BEP_header",
@@ -21570,6 +22605,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_rsp_BLAP_header",
@@ -21896,6 +22935,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_rsp_Cepheid_header",
@@ -22222,6 +23265,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_rsp_Delta_Scuti_header",
@@ -22557,6 +23604,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_rsp_RR_Lyrae_header",
@@ -22883,6 +23934,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_rsp_Type_II_Cepheid_header",
@@ -23026,6 +24081,10 @@
         null
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "artifact_comparison": {
         "status": "ok",
         "n_fields": 218,
@@ -23329,6 +24388,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_rsp_gyre_header",
@@ -23678,6 +24741,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_rsp_save_file_header",
@@ -23998,6 +25065,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x200",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x200",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 200
+        },
+        "photo_model_number": 200,
+        "remaining_rows": 10,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 93,
+        "expected_steps": 93,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_semiconvection_header",
@@ -24285,6 +25372,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_solar_header",
@@ -24621,6 +25712,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_big_net_header",
@@ -24897,6 +25992,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x01300",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x01300",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 1300
+        },
+        "photo_model_number": 1300,
+        "remaining_rows": 196,
+        "observed_termination": "max_age",
+        "required_termination": "max_age",
+        "termination_matches": true,
+        "steps_taken": 196,
+        "expected_steps": 196,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_starspots_header",
@@ -25171,6 +26286,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_timing_header",
@@ -25496,6 +26615,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_star1_header",
@@ -25875,6 +26998,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x300",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x300",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 300
+        },
+        "photo_model_number": 300,
+        "remaining_rows": 167,
+        "observed_termination": "PASS: Have reached requested NS mass",
+        "required_termination": "PASS: Have reached requested NS mass",
+        "termination_matches": true,
+        "steps_taken": 167,
+        "expected_steps": 167,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_initial_make_header",
@@ -26211,6 +27354,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x070",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x070",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 70
+        },
+        "photo_model_number": 70,
+        "remaining_rows": 4,
+        "observed_termination": "max_age",
+        "required_termination": "max_age",
+        "termination_matches": true,
+        "steps_taken": 19,
+        "expected_steps": 19,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_wd_acc_small_dm_header",
@@ -26538,6 +27701,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x450",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x450",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 450
+        },
+        "photo_model_number": 450,
+        "remaining_rows": 8,
+        "observed_termination": "PASS: A=20 electron captures have started a thermal runaway in the core",
+        "required_termination": "PASS: A=20 electron captures have started a thermal runaway in the core",
+        "termination_matches": true,
+        "steps_taken": 74,
+        "expected_steps": 74,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_wd_aic_header",
@@ -26865,6 +28048,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x600",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x600",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 600
+        },
+        "photo_model_number": 600,
+        "remaining_rows": 7,
+        "observed_termination": "power_nuc_burn_upper_limit",
+        "required_termination": "power_nuc_burn_upper_limit",
+        "termination_matches": true,
+        "steps_taken": 68,
+        "expected_steps": 68,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_wd_c_core_ignition_header",
@@ -27152,6 +28355,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x150",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x150",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 150
+        },
+        "photo_model_number": 150,
+        "remaining_rows": 7,
+        "observed_termination": "log_center_temp_lower_limit",
+        "required_termination": "log_center_temp_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 69,
+        "expected_steps": 69,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_wd_cool_0.6M_header",
@@ -27439,6 +28662,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x500",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x500",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 1500
+        },
+        "photo_model_number": 1500,
+        "remaining_rows": 59,
+        "observed_termination": "Teff_lower_limit",
+        "required_termination": "Teff_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 59,
+        "expected_steps": 59,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_wd_diff_header",
@@ -27766,6 +29009,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x050",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x050",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 1050
+        },
+        "photo_model_number": 1050,
+        "remaining_rows": 7,
+        "observed_termination": "power_he_burn_upper_limit",
+        "required_termination": "power_he_burn_upper_limit",
+        "termination_matches": true,
+        "steps_taken": 62,
+        "expected_steps": 62,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_he_shell_ignition_header",
@@ -28104,6 +29367,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x400",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x400",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 400
+        },
+        "photo_model_number": 400,
+        "remaining_rows": 16,
+        "observed_termination": "extras_check_model",
+        "required_termination": "extras_check_model",
+        "termination_matches": true,
+        "steps_taken": 80,
+        "expected_steps": 80,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_setup_header",
@@ -28411,6 +29694,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x750",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x750",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 750
+        },
+        "photo_model_number": 750,
+        "remaining_rows": 8,
+        "observed_termination": "star_mass_max_limit",
+        "required_termination": "star_mass_max_limit",
+        "termination_matches": true,
+        "steps_taken": 79,
+        "expected_steps": 79,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_wd_stable_h_burn_header",
@@ -28738,6 +30041,26 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x00002460",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x00002460",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 2460
+        },
+        "photo_model_number": 2460,
+        "remaining_rows": 17,
+        "observed_termination": "fe_core_infall_limit",
+        "required_termination": "fe_core_infall_limit",
+        "termination_matches": true,
+        "steps_taken": 17,
+        "expected_steps": 17,
+        "artifact_verified": true
+      },
       "stage_counters": [
         {
           "inlist": "inlist_to_cc_header",
@@ -29035,6 +30358,30 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x700",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x700",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 700
+        },
+        "photo_model_number": 700,
+        "remaining_rows": 65,
+        "observed_termination": "extras_binary_finish_step",
+        "required_termination": "extras_binary_finish_step",
+        "termination_matches": true,
+        "steps_taken": 322,
+        "expected_steps": 322,
+        "artifact_verified": true,
+        "component_rows": {
+          "LOGS1": 187,
+          "LOGS2": 322
+        }
+      },
       "component_comparisons": {
         "LOGS1": {
           "independent_var": "star_age",
@@ -29653,6 +31000,30 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x100",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x100",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 1100
+        },
+        "photo_model_number": 1100,
+        "remaining_rows": 39,
+        "observed_termination": "accretor_overflow_terminate",
+        "required_termination": "accretor_overflow_terminate",
+        "termination_matches": true,
+        "steps_taken": 195,
+        "expected_steps": 195,
+        "artifact_verified": true,
+        "component_rows": {
+          "LOGS1": 20,
+          "LOGS2": 20
+        }
+      },
       "component_comparisons": {
         "LOGS1": {
           "independent_var": "star_age",
@@ -30241,6 +31612,29 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x150",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x150",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 150
+        },
+        "photo_model_number": 150,
+        "remaining_rows": 17,
+        "observed_termination": "extras_binary_check_model",
+        "required_termination": "extras_binary_check_model",
+        "termination_matches": true,
+        "steps_taken": 81,
+        "expected_steps": 81,
+        "artifact_verified": true,
+        "component_rows": {
+          "LOGS1": 81
+        }
+      },
       "component_comparisons": {
         "LOGS1": {
           "independent_var": "star_age",
@@ -30668,6 +32062,29 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x100",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x100",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 100
+        },
+        "photo_model_number": 100,
+        "remaining_rows": 32,
+        "observed_termination": "max_age",
+        "required_termination": "max_age|max_model_number",
+        "termination_matches": true,
+        "steps_taken": 159,
+        "expected_steps": 159,
+        "artifact_verified": true,
+        "component_rows": {
+          "LOGS1": 16
+        }
+      },
       "component_comparisons": {
         "LOGS1": {
           "independent_var": "star_age",
@@ -31094,6 +32511,29 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x800",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x800",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 800
+        },
+        "photo_model_number": 800,
+        "remaining_rows": 18,
+        "observed_termination": "max_age",
+        "required_termination": "max_age",
+        "termination_matches": true,
+        "steps_taken": 89,
+        "expected_steps": 89,
+        "artifact_verified": true,
+        "component_rows": {
+          "LOGS1": 89
+        }
+      },
       "component_comparisons": {
         "LOGS1": {
           "independent_var": "star_age",
@@ -31521,6 +32961,29 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x100",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x100",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 100
+        },
+        "photo_model_number": 100,
+        "remaining_rows": 42,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 209,
+        "expected_steps": 209,
+        "artifact_verified": true,
+        "component_rows": {
+          "LOGS1": 21
+        }
+      },
       "component_comparisons": {
         "LOGS1": {
           "independent_var": "star_age",
@@ -31949,6 +33412,29 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x400",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x400",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 400
+        },
+        "photo_model_number": 400,
+        "remaining_rows": 30,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 148,
+        "expected_steps": 148,
+        "artifact_verified": true,
+        "component_rows": {
+          "LOGS1": 15
+        }
+      },
       "component_comparisons": {
         "LOGS1": {
           "independent_var": "star_age",
@@ -32377,6 +33863,29 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "pass",
+        "photo": "x300",
+        "photo_source": "manifest:upstream_restart_photo",
+        "photo_selection": {
+          "photo": "x300",
+          "selection_rule": "manifest:upstream_restart_photo",
+          "interim_v1_heuristic": false,
+          "is_fallback": false,
+          "model_number": 300
+        },
+        "photo_model_number": 300,
+        "remaining_rows": 19,
+        "observed_termination": "xa_central_lower_limit",
+        "required_termination": "xa_central_lower_limit",
+        "termination_matches": true,
+        "steps_taken": 93,
+        "expected_steps": 93,
+        "artifact_verified": true,
+        "component_rows": {
+          "LOGS1": 10
+        }
+      },
       "component_comparisons": {
         "LOGS1": {
           "independent_var": "star_age",
@@ -32776,6 +34285,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_astero_adipls_header",
@@ -33035,6 +34548,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_astero_gyre_header",
@@ -33343,6 +34860,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist",
@@ -33805,6 +35326,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist",
@@ -34553,6 +36078,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist",
@@ -35923,6 +37452,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist",
@@ -36899,6 +38432,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist",
@@ -37967,6 +39504,10 @@
         0
       ],
       "step_count_differs": false,
+      "photo_restart": {
+        "status": "not restarted upstream",
+        "photo": "skip"
+      },
       "stage_counters": [
         {
           "inlist": "inlist_surface_effects_header",
