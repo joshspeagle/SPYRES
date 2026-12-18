@@ -979,16 +979,27 @@ pub fn set_vars_for_solver(
     // (`do_edit_lnR = do_lnR .and. (.not. s% doing_check_partials)`, `:1075`).
     let do_edit_lnr = !model.aux.doing_check_partials;
     if do_edit_lnr {
-        let mut vol00 =
-            FOUR_THIRDS_PI * model.r_center * model.r_center * model.r_center;
+        // `star/private/solver_support.f90:1524-1531`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+        let mut vol00 = spyres_math::f_mul_mesa(
+            spyres_math::f_mul_mesa(
+                spyres_math::f_mul_mesa(FOUR_THIRDS_PI, model.r_center),
+                model.r_center,
+            ),
+            model.r_center,
+        );
         for k in (0..nz).rev() {
-            let cell_vol = model.dm[k] / model.rho[k];
-            vol00 += cell_vol;
-            let lnr_k = spyres_math::log(vol00 / FOUR_THIRDS_PI) / 3.0;
+            let cell_vol = spyres_math::f_div_mesa(model.dm[k], model.rho[k]);
+            vol00 = spyres_math::f_add_mesa(vol00, cell_vol);
+            let lnr_k = spyres_math::f_div_mesa(
+                spyres_math::log(spyres_math::f_div_mesa(vol00, FOUR_THIRDS_PI)),
+                3.0,
+            );
             model.ln_r[k] = lnr_k;
             model.xh[k * nvar_hydro + i_lnr] = lnr_k;
-            solver_dx[k * nvar + i_lnr] =
-                lnr_k - xh_start[k * nvar_hydro + i_lnr];
+            solver_dx[k * nvar + i_lnr] = spyres_math::f_sub_mesa(
+                lnr_k,
+                xh_start[k * nvar_hydro + i_lnr],
+            );
         }
     }
 

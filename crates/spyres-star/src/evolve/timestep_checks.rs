@@ -2162,7 +2162,11 @@ pub(crate) fn check_delta_mdot(
     let denom = (mw.delta_mdot_atol * M_SUN) / SECYER
         + mw.delta_mdot_rtol
             * spyres_autodiff::f_max_mesa(mdot.abs(), mdot_old.abs());
-    let delta_mdot = (mdot - mdot_old).abs() / denom;
+    // `star/private/timestep.f90:1893-1895`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+    let delta_mdot = spyres_math::f_div_mesa(
+        spyres_math::f_sub_mesa(mdot, mdot_old).abs(),
+        denom,
+    );
     if delta_mdot == 0.0 {
         return Ok(());
     }
@@ -2181,7 +2185,8 @@ pub(crate) fn check_delta_mdot(
     if lim <= 0.0 {
         return Ok(());
     }
-    let r_mdot = delta_mdot / lim;
+    // `star/private/timestep.f90:1910`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+    let r_mdot = spyres_math::f_div_mesa(delta_mdot, lim);
     *slot = if r_mdot <= 1.0 { 0.0 } else { r_mdot };
     Ok(())
 }

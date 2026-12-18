@@ -381,8 +381,12 @@ impl StarModel {
     #[must_use]
     #[inline]
     pub(crate) fn interior_face_weights(&self, k: usize) -> (f64, f64) {
-        let alfa = self.dq[k - 1] / (self.dq[k - 1] + self.dq[k]);
-        (alfa, 1.0 - alfa)
+        // `star/private/star_utils.f90:4069-4070`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+        let alfa = spyres_math::f_div_mesa(
+            self.dq[k - 1],
+            spyres_math::f_add_mesa(self.dq[k - 1], self.dq[k]),
+        );
+        (alfa, spyres_math::f_sub_mesa(1.0, alfa))
     }
 
     /// Face value `alfa*v(k) + beta*v(k-1)` with the weights of
@@ -398,8 +402,12 @@ impl StarModel {
         if k == 0 {
             v[0]
         } else {
+            // `star/private/micro.f90:91-101`: x86 arithmetic NaN -> `0xFFF8000000000000`.
             let (alfa, beta) = self.interior_face_weights(k);
-            alfa * v[k] + beta * v[k - 1]
+            spyres_math::f_add_mesa(
+                spyres_math::f_mul_mesa(alfa, v[k]),
+                spyres_math::f_mul_mesa(beta, v[k - 1]),
+            )
         }
     }
 

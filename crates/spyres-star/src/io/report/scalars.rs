@@ -41,14 +41,25 @@ fn center_dq_weighted_avg(
         let dq = model.dq[k];
         let dx = dx_for_zone(k, dq);
         if sum_dq + dq >= target {
-            sum_x += dx * (target - sum_dq) / dq;
+            // `star/private/star_utils.f90:1221`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+            sum_x = spyres_math::f_add_mesa(
+                sum_x,
+                spyres_math::f_div_mesa(
+                    spyres_math::f_mul_mesa(
+                        dx,
+                        spyres_math::f_sub_mesa(target, sum_dq),
+                    ),
+                    dq,
+                ),
+            );
             sum_dq = target;
             break;
         }
-        sum_x += dx;
-        sum_dq += dq;
+        sum_x = spyres_math::f_add_mesa(sum_x, dx);
+        sum_dq = spyres_math::f_add_mesa(sum_dq, dq);
     }
-    Ok(sum_x / sum_dq)
+    // `star/private/star_utils.f90:1228`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+    Ok(spyres_math::f_div_mesa(sum_x, sum_dq))
 }
 
 /// Evaluates the central `dq`-weighted average of a zone closure `f(k)` over
@@ -241,13 +252,17 @@ pub fn eval_csound_at(model: &StarModel, k: usize) -> Result<f64, StarError> {
             model.nz
         )));
     }
-    let cs2 = model.gamma1[k] * model.peos[k] / model.rho[k];
+    // `star/private/star_utils.f90:377, 383`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+    let cs2 = spyres_math::f_div_mesa(
+        spyres_math::f_mul_mesa(model.gamma1[k], model.peos[k]),
+        model.rho[k],
+    );
     if cs2 < 0.0 {
         return Err(StarError::InvalidInput(format!(
             "eval_csound_at: negative cs2={cs2} at zone k={k}"
         )));
     }
-    Ok(cs2.sqrt())
+    Ok(spyres_math::f_sqrt_mesa(cs2))
 }
 
 /// Face sound speed `s% csound_face(k)` (`star/private/micro.f90:91-101` for
@@ -810,7 +825,8 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
             break;
         }
     }
-    let lrad_div_ledd = lrad_div_ledd_sum / dmsum;
+    // `star/private/hydro_rotation.f90:660`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+    let lrad_div_ledd = spyres_math::f_div_mesa(lrad_div_ledd_sum, dmsum);
     // Matches `hydro_rotation.o:2072` (`minsd 0x0(%rip)[=0.9999d0], %xmm5[=lrad_div_ledd]`).
     let gamma_factor = 1.0 - spyres_autodiff::f_min_mesa(lrad_div_ledd, 0.9999);
 
@@ -852,16 +868,42 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
         kap_sum += dm * kap;
         j_rot_sum += dm * j_rot;
 
-        let omega_crit =
-            (gamma_factor * cgrav * mmid / spyres_math::pow3(rmid)).sqrt();
-        w_div_wc_sum += dm * (omega / omega_crit).abs();
-        let v_rot = omega * rmid;
-        let v_crit = omega_crit * rmid;
-        omega_sum += dm * omega;
-        omega_crit_sum += dm * omega_crit;
-        v_rot_sum += dm * v_rot;
-        v_crit_sum += dm * v_crit;
-        v_div_vc_sum += dm * (v_rot / v_crit).abs();
+        // `star/private/hydro_rotation.f90:710-722`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+        let omega_crit = spyres_math::f_sqrt_mesa(spyres_math::f_div_mesa(
+            spyres_math::f_mul_mesa(
+                spyres_math::f_mul_mesa(gamma_factor, cgrav),
+                mmid,
+            ),
+            spyres_math::pow3(rmid),
+        ));
+        w_div_wc_sum = spyres_math::f_add_mesa(
+            w_div_wc_sum,
+            spyres_math::f_mul_mesa(
+                dm,
+                spyres_math::f_div_mesa(omega, omega_crit).abs(),
+            ),
+        );
+        let v_rot = spyres_math::f_mul_mesa(omega, rmid);
+        let v_crit = spyres_math::f_mul_mesa(omega_crit, rmid);
+        omega_sum =
+            spyres_math::f_add_mesa(omega_sum, spyres_math::f_mul_mesa(dm, omega));
+        omega_crit_sum = spyres_math::f_add_mesa(
+            omega_crit_sum,
+            spyres_math::f_mul_mesa(dm, omega_crit),
+        );
+        v_rot_sum =
+            spyres_math::f_add_mesa(v_rot_sum, spyres_math::f_mul_mesa(dm, v_rot));
+        v_crit_sum = spyres_math::f_add_mesa(
+            v_crit_sum,
+            spyres_math::f_mul_mesa(dm, v_crit),
+        );
+        v_div_vc_sum = spyres_math::f_add_mesa(
+            v_div_vc_sum,
+            spyres_math::f_mul_mesa(
+                dm,
+                spyres_math::f_div_mesa(v_rot, v_crit).abs(),
+            ),
+        );
         log_t_sum += dm * model.ln_t[k] / LN10;
         log_rho_sum += dm * model.lnd[k] / LN10;
         kap_sum += dm * kap;
@@ -870,18 +912,19 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
             break;
         }
     }
+    // `star/private/hydro_rotation.f90:728-737`: x86 arithmetic NaN -> `0xFFF8000000000000`.
     SurfAvgRotationInfo {
-        omega: omega_sum / dmsum,
-        omega_crit: omega_crit_sum / dmsum,
-        w_div_w_crit: w_div_wc_sum / dmsum,
-        j_rot: j_rot_sum / dmsum,
-        v_rot_cm_s: v_rot_sum / dmsum,
-        v_crit_cm_s: v_crit_sum / dmsum,
-        v_div_v_crit: v_div_vc_sum / dmsum,
+        omega: spyres_math::f_div_mesa(omega_sum, dmsum),
+        omega_crit: spyres_math::f_div_mesa(omega_crit_sum, dmsum),
+        w_div_w_crit: spyres_math::f_div_mesa(w_div_wc_sum, dmsum),
+        j_rot: spyres_math::f_div_mesa(j_rot_sum, dmsum),
+        v_rot_cm_s: spyres_math::f_div_mesa(v_rot_sum, dmsum),
+        v_crit_cm_s: spyres_math::f_div_mesa(v_crit_sum, dmsum),
+        v_div_v_crit: spyres_math::f_div_mesa(v_div_vc_sum, dmsum),
         lrad_div_ledd,
-        opacity: kap_sum / dmsum,
-        log_t: log_t_sum / dmsum,
-        log_rho: log_rho_sum / dmsum,
+        opacity: spyres_math::f_div_mesa(kap_sum, dmsum),
+        log_t: spyres_math::f_div_mesa(log_t_sum, dmsum),
+        log_rho: spyres_math::f_div_mesa(log_rho_sum, dmsum),
     }
 }
 
