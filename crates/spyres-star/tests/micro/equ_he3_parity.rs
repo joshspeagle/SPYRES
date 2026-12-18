@@ -213,28 +213,28 @@ fn assert_zone_dxdt_and_equ_zero_ulp(zone: &ZoneOracle<'_>) {
     for (i, &name) in BASIC_SPECIES.iter().enumerate() {
         assert_eq!(
             model.dxdt_nuc[i].to_bits(),
-            res.dxdt[i].to_bits(),
+            res.dxdt.as_ref().unwrap()[i].to_bits(),
             "{} do_net vs net_get dxdt[{}]",
             zone.label,
             name,
         );
         assert_eq!(
             model.d_epsnuc_dx[i].to_bits(),
-            res.d_eps_nuc_dx[i].to_bits(),
+            res.d_eps_nuc_dx.as_ref().unwrap()[i].to_bits(),
             "{} do_net vs net_get d_epsnuc_dx[{}]",
             zone.label,
             name,
         );
         assert_eq!(
             model.d_dxdt_nuc_dlnd[i].to_bits(),
-            (res.d_dxdt_drho[i] * model.rho[0]).to_bits(),
+            (res.d_dxdt_drho.as_ref().unwrap()[i] * model.rho[0]).to_bits(),
             "{} do_net vs net_get d_dxdt_nuc_dlnd[{}]",
             zone.label,
             name,
         );
         assert_eq!(
             model.d_dxdt_nuc_dlnt[i].to_bits(),
-            (res.d_dxdt_dt[i] * model.t[0]).to_bits(),
+            (res.d_dxdt_dt.as_ref().unwrap()[i] * model.t[0]).to_bits(),
             "{} do_net vs net_get d_dxdt_nuc_dlnt[{}]",
             zone.label,
             name,
@@ -242,7 +242,7 @@ fn assert_zone_dxdt_and_equ_zero_ulp(zone: &ZoneOracle<'_>) {
         for (j, &col_name) in BASIC_SPECIES.iter().enumerate() {
             assert_eq!(
                 model.d_dxdt_nuc_dx[i * sp + j].to_bits(),
-                res.d_dxdt_dx[i * sp + j].to_bits(),
+                res.d_dxdt_dx.as_ref().unwrap()[i * sp + j].to_bits(),
                 "{} do_net vs net_get d_dxdt_nuc_dx[{}, {}]",
                 zone.label,
                 name,
@@ -387,23 +387,27 @@ fn test_do_net_dxdt_nuc_factor_order_matches_mesa_net() {
         for (i, &name) in BASIC_SPECIES.iter().enumerate() {
             assert_eq!(
                 model.dxdt_nuc[i].to_bits(),
-                (res.dxdt[i] * dxdt_fac).to_bits(),
+                (res.dxdt.as_ref().unwrap()[i] * dxdt_fac).to_bits(),
                 "scaled dxdt_nuc[{name}]",
             );
             assert_eq!(
                 model.d_dxdt_nuc_dlnd[i].to_bits(),
-                ((res.d_dxdt_drho[i] * dxdt_fac) * model.rho[0]).to_bits(),
+                ((res.d_dxdt_drho.as_ref().unwrap()[i] * dxdt_fac)
+                    * model.rho[0])
+                    .to_bits(),
                 "scaled d_dxdt_nuc_dlnd[{name}]",
             );
             assert_eq!(
                 model.d_dxdt_nuc_dlnt[i].to_bits(),
-                ((res.d_dxdt_dt[i] * dxdt_fac) * model.t[0]).to_bits(),
+                ((res.d_dxdt_dt.as_ref().unwrap()[i] * dxdt_fac) * model.t[0])
+                    .to_bits(),
                 "scaled d_dxdt_nuc_dlnt[{name}]",
             );
             for (j, &col_name) in BASIC_SPECIES.iter().enumerate() {
                 assert_eq!(
                     model.d_dxdt_nuc_dx[i * sp + j].to_bits(),
-                    (res.d_dxdt_dx[i * sp + j] * dxdt_fac).to_bits(),
+                    (res.d_dxdt_dx.as_ref().unwrap()[i * sp + j] * dxdt_fac)
+                        .to_bits(),
                     "scaled d_dxdt_nuc_dx[{name}, {col_name}]",
                 );
             }
