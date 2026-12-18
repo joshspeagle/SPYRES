@@ -1572,7 +1572,7 @@ pub fn dlatrs(
 }
 
 /// `DLADIV2` (`SRC/dladiv.f:215-251`), operand order matched to MESA SDK
-/// `liblapack.a(dladiv.o:0x0..0x64)` (#1983).
+/// `liblapack.a(dladiv.o:0x0..0x64)` (#1981).
 #[allow(clippy::many_single_char_names)]
 fn dladiv2(a: f64, b: f64, c: f64, d: f64, r: f64, t: f64) -> f64 {
     if r != 0.0 {
@@ -1588,7 +1588,7 @@ fn dladiv2(a: f64, b: f64, c: f64, d: f64, r: f64, t: f64) -> f64 {
 }
 
 /// `DLADIV1` (`SRC/dladiv.f:176-211`), operand order matched to MESA SDK
-/// `liblapack.a(dladiv.o:0x70..0x11b)` (#1983). Returns `(p, q)`.
+/// `liblapack.a(dladiv.o:0x70..0x11b)` (#1981). Returns `(p, q)`.
 #[allow(clippy::many_single_char_names)]
 fn dladiv1(a: f64, b: f64, c: f64, d: f64) -> (f64, f64) {
     let r = f_div_mesa(d, c);
@@ -1600,7 +1600,7 @@ fn dladiv1(a: f64, b: f64, c: f64, d: f64) -> (f64, f64) {
 
 /// `DLADIV` (`SRC/dladiv.f:91-171`): robust `(a + i b)/(c + i d)`
 /// (Baudin and Smith 2012), operand order matched to MESA SDK
-/// `liblapack.a(dladiv.o:0x120..0x3b9)` (#1983). Returns `(p, q)`.
+/// `liblapack.a(dladiv.o:0x120..0x3b9)` (#1981). Returns `(p, q)`.
 #[must_use]
 #[allow(clippy::many_single_char_names)]
 pub fn dladiv(a: f64, b: f64, c: f64, d: f64) -> (f64, f64) {
