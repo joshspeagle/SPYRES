@@ -1,12 +1,2 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Known-gaps fragment for 'gyre' (merged by merge_registries).
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-gyre"
-file = "crates/spyres-gyre/tests/gyre/lapack_nan_oracle.rs"
-test_name = "zlartg_nan_bits_rows_match_reference_bits"
-issue = "#1976"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "The port's ZLARTG reproduces every non-NaN output of the SDK zlartg.o on the 4802 special-value rows (ZLARTG and ZLARTGP) of benchmarks/fortran_mesa/gyre_lapack_nan_oracle/, but returns a different NaN in 4222 output words of the 1870 rows listed in ZLARTG_NAN_BITS_1976 (the sign bit only in the 389 ZLARTG rows; sign or payload in the ZLARTGP rows with NaNs of different payloads); plain f64 operations leave the operand order to LLVM (#1976). This test checks the listed rows bit for bit; the running test zlartg_rows_match_reference_bits_outside_1976_list checks every other word bit for bit and the listed words as NaN."
