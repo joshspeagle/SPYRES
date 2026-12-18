@@ -578,6 +578,8 @@ jobs:
             cargo test -p spyres-gyre --test gyre --test r2_gyre --release
             cargo test -p spyres-binary --lib --test r2_binary --release
             cargo test -p spyres-astero --test r2_astero --test astero_core --release
+            cargo test -p spyres-star --lib --test controls_io --test hydro_solver --test micro --test mix_diffusion --test rotation_winds_extras --test evolve_timestep --release
+            cargo test -p spyres-star --test rsp r2_star_rsp --release
           fi
 
       - name: Compute strict vector and 1-vs-4-thread evolution SHA-256 digests
