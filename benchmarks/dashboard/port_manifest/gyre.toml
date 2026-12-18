@@ -157,7 +157,7 @@ module = "gyre"
 upstream_lines = 248
 upstream_sha256 = "63fb4f2bc3b99274f7c7704bdcfa0d4438a2b5de0d29785be4bb0348e7ea47fc"
 spyres_files = ["crates/spyres-gyre/src/context.rs"]
-notes = "Mass port (#1301), chunk 2: freq_scale and freq_shift of Context, including ROSSBY_I/ROSSBY_O, the cutoff scales and COROT_I/COROT_O (upstream evaluates COROT_O at pt_i, freq_context_m.fypp:169, which is reproduced); eval_cutoff_freqs prints its one-time rotation warning."
+notes = "Mass port (#1301), chunk 2: freq_scale and freq_shift of Context, including ROSSBY_I/ROSSBY_O, the cutoff scales and COROT_I/COROT_O (upstream evaluates COROT_O at pt_i, freq_context_m.fypp:169, which is reproduced); eval_cutoff_freqs prints its one-time rotation warning. #1455: the MAX and MIN of Delta_p and Delta_g in UPPER_DELTA and LOWER_DELTA (Delta_p is the destination operand) are checked bit for bit with a NaN Gamma_1 (NaN Delta_p, finite Delta_g) by the FREQ_SCALE rows of benchmarks/fortran_mesa/gyre_site_oracles/ (tests/gyre/site_oracle.rs)."
 [files.routine_map]
 "eval_cutoff_freqs" = "crates/spyres-gyre/src/context.rs::Context::eval_cutoff_freqs"
 "freq_scale_context_" = "crates/spyres-gyre/src/context.rs::Context::freq_scale"
@@ -222,7 +222,7 @@ module = "gyre"
 upstream_lines = 571
 upstream_sha256 = "cc633a8baea015a3cdf159437b1aec168bbfc208f28e32835eacd3bf4f757b9d"
 spyres_files = ["crates/spyres-gyre/src/context.rs"]
-notes = "Mass port (#1301), chunk 2: Context supports NULL Coriolis (TAR returns Unported), MODEL and UNIFORM Omega_rot sources, MODEL and FILE (WOLF) deps sources and complex_lambda. The state-free lambda_c, l_e_c, eps_rho_c and eps_t_c are conveniences for callers that hold no state."
+notes = "Mass port (#1301), chunk 2: Context supports NULL Coriolis (TAR returns Unported), MODEL and UNIFORM Omega_rot sources, MODEL and FILE (WOLF) deps sources and complex_lambda. The state-free lambda_c, l_e_c, eps_rho_c and eps_t_c are conveniences for callers that hold no state. #1455: the FILE deps clamp MIN(MAX(omega, omega_min), omega_max) is checked bit for bit for NaN, +-Inf, +-0, tiny and huge omega, on real and complex states, by the EPS_FILE rows of benchmarks/fortran_mesa/gyre_site_oracles/."
 [files.routine_map]
 "${N}$_${S}$_" = "crates/spyres-gyre/src/context.rs::Context::eps_rho_r+Context::eps_t_r+Context::eps_rho_c_st+Context::eps_t_c_st+Context::eps_rho_c+Context::eps_t_c"
 "Omega_rot" = "crates/spyres-gyre/src/context.rs::Context::omega_rot"
@@ -778,7 +778,7 @@ module = "gyre"
 upstream_lines = 484
 upstream_sha256 = "f3bfb4b6e2f0f7b7779bf449198bc854ebfe0dce76c36ab54699a2c62d7d285e"
 spyres_files = ["crates/spyres-gyre/src/mesa.rs"]
-notes = "Mass port (#1301), chunk 2: init, get_par, set_par (upstream guards the osc_par copy with PRESENT(model_par), gyre_mesa_m.fypp:152 and 186, reproduced), read_model (from file contents) and set_model; P4 port package: get_modes runs nad_search AD, MINMOD and CONTOUR. Chunk 7: reviewed against gyre_mesa_m.fypp:244-482; omega_min and omega_max now use the object's MINVAL/MAXVAL semantics (gyre_mesa_m.o get_modes +0x1b99 to +0x1c94: NaN skipped, all-NaN gives NaN, empty gives +-HUGE, Inf kept). Public USE_GYRE=NO dummy stub gyre/public/gyre_mesa_m_stub.f90 is excluded."
+notes = "Mass port (#1301), chunk 2: init, get_par, set_par (upstream guards the osc_par copy with PRESENT(model_par), gyre_mesa_m.fypp:152 and 186, reproduced), read_model (from file contents) and set_model; P4 port package: get_modes runs nad_search AD, MINMOD and CONTOUR. Chunk 7: reviewed against gyre_mesa_m.fypp:244-482; omega_min and omega_max now use the object's MINVAL/MAXVAL semantics (gyre_mesa_m.o get_modes +0x1b99 to +0x1c94: NaN skipped, all-NaN gives NaN, empty gives +-HUGE, Inf kept). Public USE_GYRE=NO dummy stub gyre/public/gyre_mesa_m_stub.f90 is excluded. #1455: the operand order of the restrict_roots MINVAL and MAXVAL is not observable, because check_scan (scan_m.fypp:313) aborts on a NaN or zero omega_c and the scan is sorted and made unique before the reductions; the RESTRICT_MODE rows of benchmarks/fortran_mesa/gyre_site_oracles/ check get_modes with restrict_roots on FILE scans bit for bit."
 [files.routine_map]
 "get_modes" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::get_modes+GyreMesa::get_modes_tapped+run_ad_bracket"
 "get_modes::process_mode_ad" = "crates/spyres-gyre/src/mesa.rs::run_ad_bracket+mode_ints"
@@ -855,7 +855,7 @@ module = "gyre"
 upstream_lines = 1030
 upstream_sha256 = "e874edb6c9118ad60ff45ac5ab8ec647599750fc01a4aa2b51bbc3029312e097"
 spyres_files = ["crates/spyres-gyre/src/root_m.rs"]
-notes = "First-pass transcription (#1301) of every instantiation (real, ext real, complex, ext complex) as generic code over `RootReal` and `RootNum`; no replay oracle yet. solve_root, narrow_bracket and expand_bracket appear twice (real and complex template blocks) and are keyed `name@<first_line>`. The live search.rs and prox.rs paths still use their own earlier copies."
+notes = "First-pass transcription (#1301) of every instantiation (real, ext real, complex, ext complex) as generic code over `RootReal` and `RootNum`; no replay oracle yet. solve_root, narrow_bracket and expand_bracket appear twice (real and complex template blocks) and are keyed `name@<first_line>`. The live search.rs and prox.rs paths still use their own earlier copies. #1455: max(abs(f_a), abs(f_b)) of expand_bracket_c_ (root_m.fypp:990-992) has 648 EXPAND_CT rows with NaN, infinite and signed-zero f values and negative tolerances in benchmarks/fortran_mesa/gyre_minmax_oracle/; its operand order is not observable there, because a NaN abs needs a NaN part and CRMATH hypot then makes abs(f_a - f_b) NaN as well."
 [files.routine_map]
 "expand_bracket_${S}$_@463" = "crates/spyres-gyre/src/root_m.rs::expand_bracket_real"
 "expand_bracket_${S}$_@923" = "crates/spyres-gyre/src/root_m.rs::expand_bracket_complex"
@@ -945,7 +945,7 @@ module = "gyre"
 upstream_lines = 872
 upstream_sha256 = "f5e8f404ec158cd7cdafb5f876c8059732dee97057d771bb0016fb6f58dc0d42"
 spyres_files = ["crates/spyres-gyre/src/linalg.rs", "crates/spyres-gyre/src/magnus.rs", "crates/spyres-gyre/src/scalar.rs"]
-notes = "linalg.rs ports the dense helpers (commutator, measure_bandwidth_full, diagonal, diagonal_matrix, matrix_exp, outer_product, partition, identity_matrix, permutation_matrix, matrix_exp_eigen, outer_product_l); eigendecomposition is in magnus.rs and SVD in scalar.rs. The linear_solve routines run DGESVX for real and ZGESVX for complex (lapack/zgesvx.rs, LAPACK 3.12.0 transcription). Exact MESA rows exist only for the 2 x 2 eigendecomposition and the GL2 Magnus build with zero-valued entries (signed_zero_oracle); the rest has smoke tests only. P4 port package: sing_decompose returns sigma, U and V_H and asserts info == 0; the sort keys follow upstream (lambda_re, which keeps its -finit-real=snan fill on the n = 2 path of eigen_decompose_r_, linalg_m.o +0xa2df); reconstruct_eigenvector_ returns GyreError::UndefinedUpstream where upstream reads lambda_re(n+1) (linalg_m.fypp:218-219); eigen_decompose_2_ always forms both eigenvector sets, which only drops the PRESENT tests on the optional outputs."
+notes = "linalg.rs ports the dense helpers (commutator, measure_bandwidth_full, diagonal, diagonal_matrix, matrix_exp, outer_product, partition, identity_matrix, permutation_matrix, matrix_exp_eigen, outer_product_l); eigendecomposition is in magnus.rs and SVD in scalar.rs. The linear_solve routines run DGESVX for real and ZGESVX for complex (lapack/zgesvx.rs, LAPACK 3.12.0 transcription). Exact MESA rows exist only for the 2 x 2 eigendecomposition and the GL2 Magnus build with zero-valued entries (signed_zero_oracle); the rest has smoke tests only. P4 port package: sing_decompose returns sigma, U and V_H and asserts info == 0; the sort keys follow upstream (lambda_re, which keeps its -finit-real=snan fill on the n = 2 path of eigen_decompose_r_, linalg_m.o +0xa2df); reconstruct_eigenvector_ returns GyreError::UndefinedUpstream where upstream reads lambda_re(n+1) (linalg_m.fypp:218-219); eigen_decompose_2_ always forms both eigenvector sets, which only drops the PRESENT tests on the optional outputs. #1455: GYRE calls XGESVX with FACT = 'E' only (linalg_m.fypp:484); FACT = 'F' has since been ported and is checked by the ZGESVXF rows of benchmarks/fortran_mesa/gyre_lapack_misc_oracles/, and tests/gyre/zgesvx_vectors.rs compares every ZGESVX output on its exact bits, NaN included. The LAPACK transcriptions under crates/spyres-gyre/src/lapack/ (zeig.rs, zaux.rs, zlu.rs, zsvd.rs, zblas.rs) are reviewed against LAPACK 3.12.0 and the SDK objects in notes/audit/routine_map_reviews/gyre_lapack_1455.md; ZLARTG and DLAPY3 follow the MAX/MIN operand order of the SDK objects and are checked on special values by benchmarks/fortran_mesa/gyre_lapack_nan_oracle/ (the NaN sign bits of ZLARTG are #1976)."
 [files.routine_map]
 "commutator_${S}$_" = "crates/spyres-gyre/src/linalg.rs::commutator"
 "diagonal_${S}$_" = "crates/spyres-gyre/src/linalg.rs::diagonal"
@@ -1010,7 +1010,7 @@ module = "gyre"
 upstream_lines = 2522
 upstream_sha256 = "0bcb5682e95c06afad1e3613201fceee9cf45ff3704a1cd28981c21a46c64ee0"
 spyres_files = ["crates/spyres-gyre/src/mode/wave.rs", "crates/spyres-gyre/src/mode/wave_integrals.rs"]
-notes = "Mass port (#1301), chunk 3. All 62 routines are mapped. dzeta_dx (vacuum points abort as upstream does for evol_model_t; zeta and omega_int are full, the real**complex factor x**(2*l_i) and x**(2*l_e+1) is spyres_math::libm_cpow, glibc 2.39 cpow). Wave::new_with_state takes the state (omega, omega_r) and the optional static argument; Wave::new keeps the old call with omega_r = Re(omega). P4 port package: E_norm writes the @:WARN text (crate::warn); dW_dx and dW_eps_dx take the evol_model_t arm, the only model type of the port (the class default arm belongs to the analytic models, #170); dx_min/dx_max/dx_rms follow wave_m.o, whose loop runs over the n-1 elements of pt(2:) (dx(i) = x(i+1) - x(i), no out-of-range read) with gfortran's masked MINVAL/MAXVAL/SUM as compiled there."
+notes = "Mass port (#1301), chunk 3. All 62 routines are mapped. dzeta_dx (vacuum points abort as upstream does for evol_model_t; zeta and omega_int are full, the real**complex factor x**(2*l_i) and x**(2*l_e+1) is spyres_math::libm_cpow, glibc 2.39 cpow). Wave::new_with_state takes the state (omega, omega_r) and the optional static argument; Wave::new keeps the old call with omega_r = Re(omega). P4 port package: E_norm writes the @:WARN text (crate::warn); dW_dx and dW_eps_dx take the evol_model_t arm, the only model type of the port (the class default arm belongs to the analytic models, #170); dx_min/dx_max/dx_rms follow wave_m.o, whose loop runs over the n-1 elements of pt(2:) (dx(i) = x(i+1) - x(i), no out-of-range read) with gfortran's masked MINVAL/MAXVAL/SUM as compiled there. #1455: MIN(MAX(os_p%x_ref, pt_i%x), pt_o%x) follows wave_m.o (wave_t_ +0xc00b, +0xc01b); the operand order is not observable, because a NaN or signed-zero x_ref gives the same j_ref through MINLOC in either order."
 [files.routine_map]
 "E" = "crates/spyres-gyre/src/mode/wave_integrals.rs::Wave::e+Wave::e_uncached+Wave::e_with_cache"
 "E_g" = "crates/spyres-gyre/src/mode/wave_integrals.rs::Wave::e_g"
@@ -1123,7 +1123,7 @@ module = "gyre"
 upstream_lines = 790
 upstream_sha256 = "e88f70d3a66fce13087cd370837c75221752239e42211ea839c30ab87a09efa6"
 spyres_files = ["crates/spyres-gyre/src/model.rs", "crates/spyres-gyre/src/interp.rs"]
-notes = "First pass of the mass port (#1301): every routine transcribed. EvolBuilder holds the pre-commit state of evol_model_t; the committed EvolModel keeps the interpolants (LINEAR and CUBIC, deriv_type MONO, SPLINE or FINDIFF). Not yet checked against replay oracles."
+notes = "First pass of the mass port (#1301): every routine transcribed. EvolBuilder holds the pre-commit state of evol_model_t; the committed EvolModel keeps the interpolants (LINEAR and CUBIC, deriv_type MONO, SPLINE or FINDIFF). Not yet checked against replay oracles. #1455: the MAX(As/c_1, 0) of Delta_g (evol_model_m.o delta_g +0x8ca, As/c_1 as destination) is checked bit for bit with a NaN N2 by the DELTA rows of benchmarks/fortran_mesa/gyre_site_oracles/."
 [files.routine_map]
 "Delta_g" = "crates/spyres-gyre/src/model.rs::EvolModel::delta_g"
 "Delta_p" = "crates/spyres-gyre/src/model.rs::EvolModel::delta_p"
@@ -1184,7 +1184,7 @@ module = "gyre"
 upstream_lines = 513
 upstream_sha256 = "aeaf503bc11cc5cbf9e9b085889a746417edaed541b149e6f095989374ddd2e2"
 spyres_files = ["crates/spyres-gyre/src/model.rs"]
-notes = "First pass of the mass port (#1301): read_mesa_model takes the file contents (opening the file is file I/O) and every MESA data version (0.01, 0.19, 1.00/1.01, 1.20) is extracted. Not yet checked against replay oracles."
+notes = "First pass of the mass port (#1301): read_mesa_model takes the file contents (opening the file is file I/O) and every MESA data version (0.01, 0.19, 1.00/1.01, 1.20) is extracted. Not yet checked against replay oracles. #1455: the MAX(dx_snap, EPSILON) floor of init_mesa_model (mesa_file_m.o +0x6374, dx_snap as destination) is checked bit for bit with NaN, signed-zero, negative and small dx_snap by the SNAP rows of benchmarks/fortran_mesa/gyre_site_oracles/."
 [files.routine_map]
 "init_mesa_model" = "crates/spyres-gyre/src/model.rs::EvolModel::from_mesa"
 "init_mesa_model::extract_data_v0_01_" = "crates/spyres-gyre/src/model.rs::extract_data_v0_01_"
@@ -1863,7 +1863,7 @@ module = "gyre"
 upstream_lines = 714
 upstream_sha256 = "9ddd54532ad7432d5541e2ba37f18869115fef2d6f3531e36047b6bb48b9f850"
 spyres_files = ["crates/spyres-gyre/src/tidal_coeff_m.rs"]
-notes = "P4 port package (#170): hansen_X_RQ and orbit_quad_RQ run in binary128 through crate::quadmath, a transcription of the GCC 15.2.0 libquadmath sqrtq, cosq, sinq, atanq and atan2q (sources in crates/spyres-gyre/tests/data/gcc_15_2_0/SOURCES.tsv); double-precision sin and cos go through spyres_math (CRMATH). The OpenMP reduction of orbit_quad_RQ (tidal_coeff_m.fypp:661) is reproduced for one thread (deferred-register entry: the result depends on the thread count). Replayed bit for bit against 1304 rows from MESA 26.4.1 (benchmarks/fortran_mesa/gyre_tidal_oracles/, tidal_oracle.rs). orbit_par_t is the minimal OrbitPar of orbit_par_m.rs (defaults only)."
+notes = "P4 port package (#170): hansen_X_RQ and orbit_quad_RQ run in binary128 through crate::quadmath, a transcription of the GCC 15.2.0 libquadmath sqrtq, cosq, sinq, atanq and atan2q (sources in crates/spyres-gyre/tests/data/gcc_15_2_0/SOURCES.tsv); double-precision sin and cos go through spyres_math (CRMATH). The OpenMP reduction of orbit_quad_RQ (tidal_coeff_m.fypp:661) is reproduced for one thread (deferred-register entry: the result depends on the thread count). Replayed bit for bit against 1304 rows from MESA 26.4.1 (benchmarks/fortran_mesa/gyre_tidal_oracles/, tidal_oracle.rs). orbit_par_t is the minimal OrbitPar of orbit_par_m.rs (defaults only). #1455: MAX((1-e)**k, (1+e)**k) in hansen_X and hansen_X_RQ follows tidal_coeff_m.o (+0xf0c, +0xd51); the order is not observable, since a tie or a NaN operand needs |e| >= 1 or a NaN e, where (1-e**2)**(n+1.5) already makes X NaN. MAX(tol, 2*EPSILON) of orbit_quad (tidal_coeff_m.fypp:583) is only reached with the constant TOL and has no maxsd in the object."
 [files.routine_map]
 "hansen_X" = "crates/spyres-gyre/src/tidal_coeff_m.rs::hansen_x"
 "hansen_X::hansen_X_f_" = "crates/spyres-gyre/src/tidal_coeff_m.rs::hansen_x"
