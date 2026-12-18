@@ -20,7 +20,9 @@ use super::zsvd::zungqr;
 use super::{dlamch, ix, lsame, LapackError};
 use crate::crmath;
 use crate::fcomplex::Cplx;
-use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa};
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa,
+};
 
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
 const ONE: Cplx = Cplx::new(1.0, 0.0);
@@ -2237,124 +2239,418 @@ fn zrot_in(
     c: f64,
     s: Cplx,
 ) {
-    for i in 0..n {
-        let cx = a[ox + i * incx];
-        let cy = a[oy + i * incy];
-        let stemp = Cplx::real_mul(c, cx) + s * cy;
-        a[oy + i * incy] = Cplx::real_mul(c, cy) - s.conj() * cx;
-        a[ox + i * incx] = stemp;
+    // zrot.o vectorizes unit-stride (+0x1c0..+0x287) vs general-stride
+    // (+0x0c0..+0x170) with flipped mulpd destinations; real c widens to
+    // (c, 0.0).
+    if incx == 1 && incy == 1 {
+        for i in 0..n {
+            let cx = a[ox + i];
+            let cy = a[oy + i];
+            let c_cy = Cplx::new(
+                f_sub_mesa(f_mul_mesa(cy.re, c), f_mul_mesa(cy.im, 0.0)),
+                f_add_mesa(f_mul_mesa(cy.re, 0.0), f_mul_mesa(cy.im, c)),
+            );
+            let conjs_cx = Cplx::new(
+                f_sub_mesa(f_mul_mesa(cx.re, s.re), f_mul_mesa(cx.im, -s.im)),
+                f_add_mesa(f_mul_mesa(cx.im, s.re), f_mul_mesa(cx.re, -s.im)),
+            );
+            let new_cy = Cplx::new(
+                f_sub_mesa(c_cy.re, conjs_cx.re),
+                f_sub_mesa(c_cy.im, conjs_cx.im),
+            );
+            let s_cy = Cplx::new(
+                f_sub_mesa(f_mul_mesa(s.re, cy.re), f_mul_mesa(cy.im, s.im)),
+                f_add_mesa(f_mul_mesa(cy.re, s.im), f_mul_mesa(s.re, cy.im)),
+            );
+            let c_cx = Cplx::new(
+                f_sub_mesa(f_mul_mesa(c, cx.re), f_mul_mesa(cx.im, 0.0)),
+                f_add_mesa(f_mul_mesa(cx.re, 0.0), f_mul_mesa(c, cx.im)),
+            );
+            let new_cx = Cplx::new(
+                f_add_mesa(s_cy.re, c_cx.re),
+                f_add_mesa(s_cy.im, c_cx.im),
+            );
+            a[oy + i] = new_cy;
+            a[ox + i] = new_cx;
+        }
+    } else {
+        for i in 0..n {
+            let cx = a[ox + i * incx];
+            let cy = a[oy + i * incy];
+            let c_cy = Cplx::new(
+                f_sub_mesa(f_mul_mesa(c, cy.re), f_mul_mesa(0.0, cy.im)),
+                f_add_mesa(f_mul_mesa(0.0, cy.re), f_mul_mesa(c, cy.im)),
+            );
+            let conjs_cx = Cplx::new(
+                f_sub_mesa(f_mul_mesa(s.re, cx.re), f_mul_mesa(-s.im, cx.im)),
+                f_add_mesa(f_mul_mesa(s.re, cx.im), f_mul_mesa(-s.im, cx.re)),
+            );
+            let new_cy = Cplx::new(
+                f_sub_mesa(c_cy.re, conjs_cx.re),
+                f_sub_mesa(c_cy.im, conjs_cx.im),
+            );
+            let s_cy = Cplx::new(
+                f_sub_mesa(f_mul_mesa(s.re, cy.re), f_mul_mesa(cy.im, s.im)),
+                f_add_mesa(f_mul_mesa(cy.re, s.im), f_mul_mesa(s.re, cy.im)),
+            );
+            let c_cx = Cplx::new(
+                f_sub_mesa(f_mul_mesa(cx.re, c), f_mul_mesa(cx.im, 0.0)),
+                f_add_mesa(f_mul_mesa(cx.im, c), f_mul_mesa(cx.re, 0.0)),
+            );
+            let new_cx = Cplx::new(
+                f_add_mesa(s_cy.re, c_cx.re),
+                f_add_mesa(s_cy.im, c_cx.im),
+            );
+            a[oy + i * incy] = new_cy;
+            a[ox + i * incx] = new_cx;
+        }
     }
+}
+
+/// `z.re^2 + z.im^2` with `z.re^2` as the `addsd` destination (`zlartg.o`
+/// `+0x1c2`, `+0x229`, `+0x3b7`, `+0x3c3`, `+0x65a`, `+0x6c8`, `+0x7b4`).
+#[inline]
+fn zlartg_abssq(t: Cplx) -> f64 {
+    f_add_mesa(f_mul_mesa(t.re, t.re), f_mul_mesa(t.im, t.im))
+}
+
+/// Complex-by-real division `z / d` as `zlartg.o` emits Smith's bottom
+/// branch (`ratio = 0 / d` kept). Parameterized only by register-allocation
+/// destination order at the call site:
+/// - `t1_ratio_dst`: `ratio` is `dst` in `z.im * ratio`
+/// - `t3_re_dst`: `z.re` is `dst` in `z.re * ratio`
+/// - `div_d_dst`: `d` is `dst` in `d + 0 * ratio`
+#[inline]
+fn zlartg_div_real(
+    z: Cplx,
+    d: f64,
+    t1_ratio_dst: bool,
+    t3_re_dst: bool,
+    div_d_dst: bool,
+) -> Cplx {
+    let ratio = f_div_mesa(0.0, d);
+    let t2 = f_mul_mesa(0.0, ratio);
+    let div = if div_d_dst {
+        f_add_mesa(d, t2)
+    } else {
+        f_add_mesa(t2, d)
+    };
+    let t1 = if t1_ratio_dst {
+        f_mul_mesa(ratio, z.im)
+    } else {
+        f_mul_mesa(z.im, ratio)
+    };
+    let t3 = if t3_re_dst {
+        f_mul_mesa(z.re, ratio)
+    } else {
+        f_mul_mesa(ratio, z.re)
+    };
+    Cplx::new(
+        f_div_mesa(f_add_mesa(t1, z.re), div),
+        f_div_mesa(f_sub_mesa(z.im, t3), div),
+    )
+}
+
+/// Complex-by-real division when `zlartg.o` folds `0 / d` to `0` (`+0x465`,
+/// `+0x57a`, `+0x86a`).
+#[inline]
+fn zlartg_div_real_folded(
+    z: Cplx,
+    d: f64,
+    div_d_dst: bool,
+    t3_re_dst: bool,
+) -> Cplx {
+    let t1 = f_mul_mesa(z.im, 0.0);
+    let tr = f_add_mesa(t1, z.re);
+    let div = if div_d_dst {
+        f_add_mesa(d, 0.0)
+    } else {
+        f_add_mesa(0.0, d)
+    };
+    let t3 = if t3_re_dst {
+        f_mul_mesa(z.re, 0.0)
+    } else {
+        f_mul_mesa(0.0, z.re)
+    };
+    let ti = f_sub_mesa(z.im, t3);
+    Cplx::new(f_div_mesa(tr, div), f_div_mesa(ti, div))
+}
+
+/// Selects which factor (`a` vs `b`) or term (`p_ir` vs `p_ri`) serves as
+/// the SSE2 instruction destination operand in [`zlartg_cplx_mul`].
+#[derive(Clone, Copy)]
+enum MulDst {
+    A,
+    B,
+}
+
+#[derive(Clone, Copy)]
+struct ZlartgMulOrder {
+    re_ii: MulDst,
+    im_ar: MulDst,
+    im_br: MulDst,
+    im_sum: MulDst,
+}
+
+/// Complex product `a * b` in `zlartg.o` matching call-site `mulsd`/`addsd`
+/// destination operand order (`a = conj(g)` or `conj(gs)`, `b = q`).
+#[inline]
+fn zlartg_cplx_mul(a: Cplx, b: Cplx, order: ZlartgMulOrder) -> Cplx {
+    let p_rr = f_mul_mesa(a.re, b.re);
+    let p_ii = match order.re_ii {
+        MulDst::B => f_mul_mesa(b.im, a.im),
+        MulDst::A => f_mul_mesa(a.im, b.im),
+    };
+    let p_ir = match order.im_ar {
+        MulDst::A => f_mul_mesa(a.re, b.im),
+        MulDst::B => f_mul_mesa(b.im, a.re),
+    };
+    let p_ri = match order.im_br {
+        MulDst::B => f_mul_mesa(b.re, a.im),
+        MulDst::A => f_mul_mesa(a.im, b.re),
+    };
+    Cplx::new(
+        f_sub_mesa(p_rr, p_ii),
+        match order.im_sum {
+            MulDst::A => f_add_mesa(p_ir, p_ri),
+            MulDst::B => f_add_mesa(p_ri, p_ir),
+        },
+    )
 }
 
 /// `ZLARTG` (`SRC/zlartg.f90`, the 2021 Anderson algorithm): plane rotation
 /// with `[c s; -conj(s) c] * [f; g] = [r; 0]`. `safmin = 2**(-1022)` and
-/// `safmax = 2**1022` (`la_constants.f90:107-111`); the SDK object uses the
-/// hardware square root. Returns `(c, s, r)`.
+/// `safmax = 2**1022` (`la_constants.f90:107-111`); every floating-point
+/// operation matches the SDK `zlartg.o` operand order (#1976). Returns
+/// `(c, s, r)`.
 #[allow(
     clippy::float_cmp,
     clippy::many_single_char_names,
     clippy::similar_names
 )]
-fn zlartg(f: Cplx, g: Cplx) -> (f64, Cplx, Cplx) {
+#[must_use]
+pub fn zlartg(f: Cplx, g: Cplx) -> (f64, Cplx, Cplx) {
     const SAFMIN: f64 = f64::MIN_POSITIVE;
     const SAFMAX: f64 = 1.0 / SAFMIN;
-    let abssq = |t: Cplx| t.re * t.re + t.im * t.im;
-    // zlartg.f90:143
-    let rtmin = SAFMIN.sqrt();
+    // zlartg.f90:143 (.LC4 = 2^-511, exact hardware sqrt of SAFMIN)
+    let rtmin = f_sqrt_mesa(SAFMIN);
     if g.is_zero() {
-        // zlartg.f90:147-150
+        // zlartg.f90:147-150 (zlartg.o +0x19..+0x56)
         return (1.0, ZERO, f);
     }
     if f.is_zero() {
         // zlartg.f90:151-185
         if g.re == 0.0 {
             let r = g.im.abs();
-            return (0.0, g.conj().div_real(r), Cplx::from_real(r));
+            // zlartg.o +0x9e..+0xf4
+            return (
+                0.0,
+                zlartg_div_real(g.conj(), r, false, false, false),
+                Cplx::from_real(r),
+            );
         } else if g.im == 0.0 {
             let r = g.re.abs();
-            return (0.0, g.conj().div_real(r), Cplx::from_real(r));
+            // zlartg.o +0x4b8..+0x526
+            return (
+                0.0,
+                zlartg_div_real(g.conj(), r, false, false, false),
+                Cplx::from_real(r),
+            );
         }
-        let g1 = fmax(g.re.abs(), g.im.abs());
-        let rtmax = (SAFMAX / 2.0).sqrt();
+        // max(abs(real(g)), abs(aimag(g))) (zlartg.f90:160): SDK zlartg.o
+        // +0x67c computes `maxsd |g.re|,|g.im|`, so the imaginary part is
+        // the destination operand (#1455).
+        let g1 = fmax(g.im.abs(), g.re.abs());
+        let rtmax = f_sqrt_mesa(f_div_mesa(SAFMAX, 2.0));
         if g1 > rtmin && g1 < rtmax {
-            let g2 = abssq(g);
-            let d = g2.sqrt();
-            return (0.0, g.conj().div_real(d), Cplx::from_real(d));
+            // zlartg.o +0x6a0..+0x710
+            let g2 = zlartg_abssq(g);
+            let d = f_sqrt_mesa(g2);
+            return (
+                0.0,
+                zlartg_div_real(g.conj(), d, false, false, false),
+                Cplx::from_real(d),
+            );
         }
-        let u = fmin(SAFMAX, fmax(SAFMIN, g1));
-        let gs = g.div_real(u);
-        let g2 = abssq(gs);
-        let d = g2.sqrt();
-        return (0.0, gs.conj().div_real(d), Cplx::from_real(d * u));
+        // MIN(safmax, MAX(safmin, g1)) (zlartg.f90:176): zlartg.o
+        // +0x740/+0x74c is `maxsd safmin,g1` then `minsd safmax` (#1455).
+        let u = fmin(fmax(g1, SAFMIN), SAFMAX);
+        // zlartg.o +0x768..+0x790 (`gs = g / u`), then +0x7bc..+0x7f1 (`s`)
+        let gs = zlartg_div_real(g, u, false, true, false);
+        let g2 = zlartg_abssq(gs);
+        let d = f_sqrt_mesa(g2);
+        return (
+            0.0,
+            zlartg_div_real(gs.conj(), d, false, false, false),
+            Cplx::from_real(f_mul_mesa(d, u)),
+        );
     }
-    // zlartg.f90:187-189
+    // zlartg.f90:187-189 (zlartg.o +0xf8..+0x135)
     let f1 = fmax(f.re.abs(), f.im.abs());
     let g1 = fmax(g.re.abs(), g.im.abs());
-    let mut rtmax = (SAFMAX / 4.0).sqrt();
+    let mut rtmax = f_sqrt_mesa(f_div_mesa(SAFMAX, 4.0));
     if f1 > rtmin && f1 < rtmax && g1 > rtmin && g1 < rtmax {
-        // Unscaled algorithm (zlartg.f90:195-227)
-        let f2 = abssq(f);
-        let g2 = abssq(g);
-        let h2 = f2 + g2;
-        if f2 >= h2 * SAFMIN {
-            let c = (f2 / h2).sqrt();
-            let r = f.div_real(c);
-            rtmax *= 2.0;
+        // Unscaled algorithm (zlartg.f90:195-227, zlartg.o +0x38f..+0x4b2)
+        let f2 = zlartg_abssq(f);
+        let g2 = zlartg_abssq(g);
+        // zlartg.o +0x3c7: `addsd f2, g2` -> g2 is destination
+        let h2 = f_add_mesa(g2, f2);
+        if f2 >= f_mul_mesa(h2, SAFMIN) {
+            let c = f_sqrt_mesa(f_div_mesa(f2, h2));
+            // zlartg.o +0x3ef..+0x433
+            let r = zlartg_div_real(f, c, false, false, false);
+            rtmax = f_mul_mesa(rtmax, 2.0);
             let s = if f2 > rtmin && h2 < rtmax {
-                g.conj() * f.div_real((f2 * h2).sqrt())
+                // zlartg.o +0x45d..+0x4b2 (`0 / d` folded to `0`, `d` as dst)
+                let d = f_sqrt_mesa(f_mul_mesa(f2, h2));
+                let q = zlartg_div_real_folded(f, d, true, false);
+                zlartg_cplx_mul(
+                    g.conj(),
+                    q,
+                    ZlartgMulOrder {
+                        re_ii: MulDst::A,
+                        im_ar: MulDst::B,
+                        im_br: MulDst::B,
+                        im_sum: MulDst::A,
+                    },
+                )
             } else {
-                g.conj() * r.div_real(h2)
+                // zlartg.o +0x925..+0x97e (`div = h2 + t2`)
+                let q = zlartg_div_real(r, h2, false, true, true);
+                zlartg_cplx_mul(
+                    g.conj(),
+                    q,
+                    ZlartgMulOrder {
+                        re_ii: MulDst::A,
+                        im_ar: MulDst::B,
+                        im_br: MulDst::B,
+                        im_sum: MulDst::A,
+                    },
+                )
             };
             (c, s, r)
         } else {
-            let d = (f2 * h2).sqrt();
-            let c = f2 / d;
+            // zlartg.o +0x866..+0x924, +0x97f..+0x999
+            let d = f_sqrt_mesa(f_mul_mesa(f2, h2));
+            let c = f_div_mesa(f2, d);
             let r = if c >= SAFMIN {
-                f.div_real(c)
+                zlartg_div_real_folded(f, c, false, true)
             } else {
-                f.mul_real(h2 / d)
+                let q2 = f_div_mesa(h2, d);
+                Cplx::new(
+                    f_sub_mesa(f_mul_mesa(q2, f.re), f_mul_mesa(f.im, 0.0)),
+                    f_add_mesa(f_mul_mesa(q2, f.im), f_mul_mesa(f.re, 0.0)),
+                )
             };
-            (c, g.conj() * f.div_real(d), r)
+            let q = zlartg_div_real(f, d, false, false, false);
+            // zlartg.o +0x8ff..+0x917
+            let s = zlartg_cplx_mul(
+                g.conj(),
+                q,
+                ZlartgMulOrder {
+                    re_ii: MulDst::A,
+                    im_ar: MulDst::B,
+                    im_br: MulDst::A,
+                    im_sum: MulDst::A,
+                },
+            );
+            (c, s, r)
         }
     } else {
         // Scaled algorithm (zlartg.f90:232-286)
-        let u = fmin(SAFMAX, fmax(SAFMIN, fmax(f1, g1)));
-        let gs = g.div_real(u);
-        let g2 = abssq(gs);
+        // MIN(safmax, MAX(safmin, f1, g1)) (zlartg.f90:232): SDK zlartg.o
+        // +0x15b/+0x160/+0x165 (and +0x530/+0x54b when f1 > rtmin).
+        let u = fmin(fmax(g1, fmax(f1, SAFMIN)), SAFMAX);
+        // zlartg.o +0x17b..+0x1ab
+        let g_ratio = f_div_mesa(0.0, u);
+        let g_div = f_add_mesa(f_mul_mesa(0.0, g_ratio), u);
+        let gs = zlartg_div_real(g, u, false, true, false);
+        let g2 = zlartg_abssq(gs);
         let (w, fs, f2, h2);
-        if f1 / u < rtmin {
-            let v = fmin(SAFMAX, fmax(SAFMIN, f1));
-            w = v / u;
-            fs = f.div_real(v);
-            f2 = abssq(fs);
-            h2 = f2 * (w * w) + g2;
+        if f_div_mesa(f1, u) < rtmin {
+            // zlartg.o +0x1cd..+0x232
+            let v = fmin(fmax(f1, SAFMIN), SAFMAX);
+            w = f_div_mesa(v, u);
+            fs = zlartg_div_real(f, v, true, false, false);
+            f2 = zlartg_abssq(fs);
+            let w2 = f_mul_mesa(w, w);
+            h2 = f_add_mesa(f_mul_mesa(w2, f2), g2);
         } else {
+            // zlartg.o +0x620..+0x667 reuses `g_ratio = 0 / u` and `g_div`!
             w = 1.0;
-            fs = f.div_real(u);
-            f2 = abssq(fs);
-            h2 = f2 + g2;
+            let tr = f_add_mesa(f_mul_mesa(g_ratio, f.im), f.re);
+            let ti = f_sub_mesa(f.im, f_mul_mesa(g_ratio, f.re));
+            fs = Cplx::new(f_div_mesa(tr, g_div), f_div_mesa(ti, g_div));
+            f2 = zlartg_abssq(fs);
+            h2 = f_add_mesa(g2, f2);
         }
         let (c, s, r);
-        if f2 >= h2 * SAFMIN {
-            c = (f2 / h2).sqrt();
-            r = fs.div_real(c);
-            rtmax *= 2.0;
+        if f2 >= f_mul_mesa(h2, SAFMIN) {
+            // zlartg.o +0x253..+0x31c, +0x800..+0x861
+            c = f_sqrt_mesa(f_div_mesa(f2, h2));
+            r = zlartg_div_real(fs, c, false, false, false);
+            rtmax = f_mul_mesa(rtmax, 2.0);
             s = if f2 > rtmin && h2 < rtmax {
-                gs.conj() * fs.div_real((f2 * h2).sqrt())
+                let d = f_sqrt_mesa(f_mul_mesa(f2, h2));
+                let q = zlartg_div_real(fs, d, false, false, false);
+                zlartg_cplx_mul(
+                    gs.conj(),
+                    q,
+                    ZlartgMulOrder {
+                        re_ii: MulDst::A,
+                        im_ar: MulDst::B,
+                        im_br: MulDst::B,
+                        im_sum: MulDst::B,
+                    },
+                )
             } else {
-                gs.conj() * r.div_real(h2)
+                let q = zlartg_div_real(r, h2, false, false, false);
+                zlartg_cplx_mul(
+                    gs.conj(),
+                    q,
+                    ZlartgMulOrder {
+                        re_ii: MulDst::B,
+                        im_ar: MulDst::A,
+                        im_br: MulDst::B,
+                        im_sum: MulDst::A,
+                    },
+                )
             };
         } else {
-            let d = (f2 * h2).sqrt();
-            c = f2 / d;
+            // zlartg.o +0x558..+0x614, +0x718..+0x735
+            let d = f_sqrt_mesa(f_mul_mesa(f2, h2));
+            c = f_div_mesa(f2, d);
             r = if c >= SAFMIN {
-                fs.div_real(c)
+                zlartg_div_real_folded(fs, c, false, true)
             } else {
-                fs.mul_real(h2 / d)
+                let q2 = f_div_mesa(h2, d);
+                // zlartg.o +0x72b/+0x730: r.im addsd has `fs.re * 0` as dst
+                Cplx::new(
+                    f_sub_mesa(f_mul_mesa(q2, fs.re), f_mul_mesa(fs.im, 0.0)),
+                    f_add_mesa(f_mul_mesa(fs.re, 0.0), f_mul_mesa(q2, fs.im)),
+                )
             };
-            s = gs.conj() * fs.div_real(d);
+            let q = zlartg_div_real(fs, d, false, true, false);
+            s = zlartg_cplx_mul(
+                gs.conj(),
+                q,
+                ZlartgMulOrder {
+                    re_ii: MulDst::B,
+                    im_ar: MulDst::A,
+                    im_br: MulDst::B,
+                    im_sum: MulDst::B,
+                },
+            );
         }
-        (c * w, s, r.mul_real(u))
+        // zlartg.o +0x320..+0x362: `(w * c, s, r.re * u - r.im * 0, r.im * u + 0 * r.re)`
+        (
+            f_mul_mesa(w, c),
+            s,
+            Cplx::new(
+                f_sub_mesa(f_mul_mesa(r.re, u), f_mul_mesa(r.im, 0.0)),
+                f_add_mesa(f_mul_mesa(r.im, u), f_mul_mesa(0.0, r.re)),
+            ),
+        )
     }
 }
 
@@ -2790,38 +3086,219 @@ fn zlaqr1(
     if n != 2 && n != 3 {
         return;
     }
+    // zlaqr1.o +0x3b..+0x8e
     let h11 = h[ix(1, 1, ldh)];
     let h21 = h[ix(2, 1, ldh)];
+    let d11_s2 =
+        Cplx::new(f_sub_mesa(h11.re, s2.re), f_sub_mesa(h11.im, s2.im));
+    let s21 = f_add_mesa(h21.im.abs(), h21.re.abs());
+    let s11 = f_add_mesa(d11_s2.im.abs(), d11_s2.re.abs());
+    let s_2 = f_add_mesa(s21, s11);
     if n == 2 {
-        // zlaqr1.f:150-159
-        let s = dcabs1(h11 - s2) + dcabs1(h21);
-        if s == 0.0 {
+        // zlaqr1.f:150-159 (zlaqr1.o +0x390..+0x4e7)
+        if s_2 == 0.0 {
             v[0] = ZERO;
             v[1] = ZERO;
         } else {
-            let h21s = h21.div_real(s);
+            let ratio = f_div_mesa(0.0, s_2);
+            let div = f_add_mesa(f_mul_mesa(0.0, ratio), s_2);
+            let h21s = Cplx::new(
+                f_div_mesa(f_add_mesa(f_mul_mesa(ratio, h21.im), h21.re), div),
+                f_div_mesa(f_sub_mesa(h21.im, f_mul_mesa(h21.re, ratio)), div),
+            );
+            let d11_s2_s = Cplx::new(
+                f_div_mesa(
+                    f_add_mesa(f_mul_mesa(ratio, d11_s2.im), d11_s2.re),
+                    div,
+                ),
+                f_div_mesa(
+                    f_sub_mesa(d11_s2.im, f_mul_mesa(ratio, d11_s2.re)),
+                    div,
+                ),
+            );
+            let d11_s1 =
+                Cplx::new(f_sub_mesa(h11.re, s1.re), f_sub_mesa(h11.im, s1.im));
+            let h12 = h[ix(1, 2, ldh)];
+            let h22 = h[ix(2, 2, ldh)];
+            let p1 = Cplx::new(
+                f_sub_mesa(
+                    f_mul_mesa(h21s.re, h12.re),
+                    f_mul_mesa(h12.im, h21s.im),
+                ),
+                f_add_mesa(
+                    f_mul_mesa(h12.re, h21s.im),
+                    f_mul_mesa(h12.im, h21s.re),
+                ),
+            );
+            let p2 = Cplx::new(
+                f_sub_mesa(
+                    f_mul_mesa(d11_s1.re, d11_s2_s.re),
+                    f_mul_mesa(d11_s1.im, d11_s2_s.im),
+                ),
+                f_add_mesa(
+                    f_mul_mesa(d11_s1.re, d11_s2_s.im),
+                    f_mul_mesa(d11_s1.im, d11_s2_s.re),
+                ),
+            );
             v[0] =
-                h21s * h[ix(1, 2, ldh)] + (h11 - s1) * (h11 - s2).div_real(s);
-            v[1] = h21s * (h11 + h[ix(2, 2, ldh)] - s1 - s2);
+                Cplx::new(f_add_mesa(p1.re, p2.re), f_add_mesa(p1.im, p2.im));
+            let t = Cplx::new(
+                f_sub_mesa(
+                    f_sub_mesa(f_add_mesa(h22.re, h11.re), s1.re),
+                    s2.re,
+                ),
+                f_sub_mesa(
+                    f_sub_mesa(f_add_mesa(h22.im, h11.im), s1.im),
+                    s2.im,
+                ),
+            );
+            v[1] = Cplx::new(
+                f_sub_mesa(
+                    f_mul_mesa(h21s.re, t.re),
+                    f_mul_mesa(h21s.im, t.im),
+                ),
+                f_add_mesa(
+                    f_mul_mesa(h21s.im, t.re),
+                    f_mul_mesa(h21s.re, t.im),
+                ),
+            );
         }
     } else {
-        // zlaqr1.f:161-174
+        // zlaqr1.f:161-174 (zlaqr1.o +0x9b..+0x389)
         let h31 = h[ix(3, 1, ldh)];
-        let s = dcabs1(h11 - s2) + dcabs1(h21) + dcabs1(h31);
+        let s31 = f_add_mesa(h31.re.abs(), h31.im.abs());
+        let s = f_add_mesa(s31, s_2);
         if s == 0.0 {
             v[0] = ZERO;
             v[1] = ZERO;
             v[2] = ZERO;
         } else {
-            let h21s = h21.div_real(s);
-            let h31s = h31.div_real(s);
-            v[0] = (h11 - s1) * (h11 - s2).div_real(s)
-                + h[ix(1, 2, ldh)] * h21s
-                + h[ix(1, 3, ldh)] * h31s;
-            v[1] = h21s * (h11 + h[ix(2, 2, ldh)] - s1 - s2)
-                + h[ix(2, 3, ldh)] * h31s;
-            v[2] = h31s * (h11 + h[ix(3, 3, ldh)] - s1 - s2)
-                + h21s * h[ix(3, 2, ldh)];
+            let ratio = f_div_mesa(0.0, s);
+            let div = f_add_mesa(f_mul_mesa(0.0, ratio), s);
+            let h31s = Cplx::new(
+                f_div_mesa(f_add_mesa(f_mul_mesa(h31.im, ratio), h31.re), div),
+                f_div_mesa(f_sub_mesa(h31.im, f_mul_mesa(h31.re, ratio)), div),
+            );
+            let h21s = Cplx::new(
+                f_div_mesa(f_add_mesa(f_mul_mesa(ratio, h21.im), h21.re), div),
+                f_div_mesa(f_sub_mesa(h21.im, f_mul_mesa(h21.re, ratio)), div),
+            );
+            let d11_s2_s = Cplx::new(
+                f_div_mesa(
+                    f_add_mesa(f_mul_mesa(d11_s2.im, ratio), d11_s2.re),
+                    div,
+                ),
+                f_div_mesa(
+                    f_sub_mesa(d11_s2.im, f_mul_mesa(ratio, d11_s2.re)),
+                    div,
+                ),
+            );
+            let d11_s1 =
+                Cplx::new(f_sub_mesa(h11.re, s1.re), f_sub_mesa(h11.im, s1.im));
+            let h12 = h[ix(1, 2, ldh)];
+            let h22 = h[ix(2, 2, ldh)];
+            let h32 = h[ix(3, 2, ldh)];
+            let h13 = h[ix(1, 3, ldh)];
+            let h23 = h[ix(2, 3, ldh)];
+            let h33 = h[ix(3, 3, ldh)];
+            let p0 = Cplx::new(
+                f_sub_mesa(
+                    f_mul_mesa(d11_s1.re, d11_s2_s.re),
+                    f_mul_mesa(d11_s1.im, d11_s2_s.im),
+                ),
+                f_add_mesa(
+                    f_mul_mesa(d11_s1.im, d11_s2_s.re),
+                    f_mul_mesa(d11_s2_s.im, d11_s1.re),
+                ),
+            );
+            let p1 = Cplx::new(
+                f_sub_mesa(
+                    f_mul_mesa(h12.re, h21s.re),
+                    f_mul_mesa(h12.im, h21s.im),
+                ),
+                f_add_mesa(
+                    f_mul_mesa(h12.re, h21s.im),
+                    f_mul_mesa(h12.im, h21s.re),
+                ),
+            );
+            let p2 = Cplx::new(
+                f_sub_mesa(
+                    f_mul_mesa(h13.re, h31s.re),
+                    f_mul_mesa(h13.im, h31s.im),
+                ),
+                f_add_mesa(
+                    f_mul_mesa(h13.re, h31s.im),
+                    f_mul_mesa(h13.im, h31s.re),
+                ),
+            );
+            v[0] = Cplx::new(
+                f_add_mesa(f_add_mesa(p1.re, p0.re), p2.re),
+                f_add_mesa(f_add_mesa(p0.im, p1.im), p2.im),
+            );
+            let t2 = Cplx::new(
+                f_sub_mesa(
+                    f_sub_mesa(f_add_mesa(h22.re, h11.re), s1.re),
+                    s2.re,
+                ),
+                f_sub_mesa(
+                    f_sub_mesa(f_add_mesa(h22.im, h11.im), s1.im),
+                    s2.im,
+                ),
+            );
+            let q1 = Cplx::new(
+                f_sub_mesa(
+                    f_mul_mesa(h21s.re, t2.re),
+                    f_mul_mesa(h21s.im, t2.im),
+                ),
+                f_add_mesa(
+                    f_mul_mesa(t2.re, h21s.im),
+                    f_mul_mesa(t2.im, h21s.re),
+                ),
+            );
+            let q2 = Cplx::new(
+                f_sub_mesa(
+                    f_mul_mesa(h31s.re, h23.re),
+                    f_mul_mesa(h31s.im, h23.im),
+                ),
+                f_add_mesa(
+                    f_mul_mesa(h23.re, h31s.im),
+                    f_mul_mesa(h23.im, h31s.re),
+                ),
+            );
+            v[1] =
+                Cplx::new(f_add_mesa(q1.re, q2.re), f_add_mesa(q1.im, q2.im));
+            let t3 = Cplx::new(
+                f_sub_mesa(
+                    f_sub_mesa(f_add_mesa(h33.re, h11.re), s1.re),
+                    s2.re,
+                ),
+                f_sub_mesa(
+                    f_sub_mesa(f_add_mesa(h33.im, h11.im), s1.im),
+                    s2.im,
+                ),
+            );
+            let r1 = Cplx::new(
+                f_sub_mesa(
+                    f_mul_mesa(h31s.re, t3.re),
+                    f_mul_mesa(h31s.im, t3.im),
+                ),
+                f_add_mesa(
+                    f_mul_mesa(h31s.im, t3.re),
+                    f_mul_mesa(h31s.re, t3.im),
+                ),
+            );
+            let r2 = Cplx::new(
+                f_sub_mesa(
+                    f_mul_mesa(h21s.re, h32.re),
+                    f_mul_mesa(h21s.im, h32.im),
+                ),
+                f_add_mesa(
+                    f_mul_mesa(h21s.im, h32.re),
+                    f_mul_mesa(h21s.re, h32.im),
+                ),
+            );
+            v[2] =
+                Cplx::new(f_add_mesa(r1.re, r2.re), f_add_mesa(r1.im, r2.im));
         }
     }
 }
@@ -3874,15 +4351,21 @@ fn zlaqr0(
             let mut ns = nsmax.min(nsr).min(2.max(kbot - ktop));
             ns -= ns % 2;
             if ndfl % KEXSH == 0 {
-                // Exceptional shifts (zlaqr0.f:550-555)
+                // Exceptional shifts (zlaqr0.f:550-555; zlaqr0.o +0xb60..+0xba3)
                 ks = kbot - ns + 1;
                 let mut i = kbot;
                 while i > ks {
                     let iu = i as usize;
-                    w[iu - 1] = h[ix(iu, iu, ldh)]
-                        + Cplx::from_real(
-                            WILK1 * dcabs1(h[ix(iu, iu - 1, ldh)]),
-                        );
+                    let h_diag = h[ix(iu, iu, ldh)];
+                    let h_sub = h[ix(iu, iu - 1, ldh)];
+                    let shift = f_mul_mesa(
+                        f_add_mesa(h_sub.re.abs(), h_sub.im.abs()),
+                        WILK1,
+                    );
+                    w[iu - 1] = Cplx::new(
+                        f_add_mesa(shift, h_diag.re),
+                        f_add_mesa(0.0, h_diag.im),
+                    );
                     w[iu - 2] = w[iu - 1];
                     i -= 2;
                 }
@@ -3932,21 +4415,111 @@ fn zlaqr0(
                     put_blk(h, ldh, kt, 1, nsu, nsu, &hb);
                     ks += inf as isize;
                     if ks >= kbot {
-                        // 2-by-2 fallback (zlaqr0.f:588-602)
+                        // 2-by-2 fallback (zlaqr0.f:588-602; zlaqr0.o +0xf06..+0x11e6)
                         let kb = kbot as usize;
-                        let s = dcabs1(h[ix(kb - 1, kb - 1, ldh)])
-                            + dcabs1(h[ix(kb, kb - 1, ldh)])
-                            + dcabs1(h[ix(kb - 1, kb, ldh)])
-                            + dcabs1(h[ix(kb, kb, ldh)]);
-                        let aa = h[ix(kb - 1, kb - 1, ldh)].div_real(s);
-                        let cc = h[ix(kb, kb - 1, ldh)].div_real(s);
-                        let bb = h[ix(kb - 1, kb, ldh)].div_real(s);
-                        let dd = h[ix(kb, kb, ldh)].div_real(s);
-                        let tr2 = (aa + dd).div_real(2.0);
-                        let det = (aa - tr2) * (dd - tr2) - bb * cc;
-                        let rtdisc = crmath::sqrt_c(-det);
-                        w[kb - 2] = (tr2 + rtdisc).mul_real(s);
-                        w[kb - 1] = (tr2 - rtdisc).mul_real(s);
+                        let h00 = h[ix(kb - 1, kb - 1, ldh)];
+                        let h10 = h[ix(kb, kb - 1, ldh)];
+                        let h01 = h[ix(kb - 1, kb, ldh)];
+                        let h11 = h[ix(kb, kb, ldh)];
+                        let abs1 = |z: Cplx| f_add_mesa(z.re.abs(), z.im.abs());
+                        let s = f_add_mesa(
+                            f_add_mesa(
+                                f_add_mesa(abs1(h00), abs1(h10)),
+                                abs1(h01),
+                            ),
+                            abs1(h11),
+                        );
+                        let ratio = f_div_mesa(0.0, s);
+                        let div = f_add_mesa(f_mul_mesa(ratio, 0.0), s);
+                        let div_s = |z: Cplx| {
+                            Cplx::new(
+                                f_div_mesa(
+                                    f_add_mesa(f_mul_mesa(z.im, ratio), z.re),
+                                    div,
+                                ),
+                                f_div_mesa(
+                                    f_sub_mesa(z.im, f_mul_mesa(z.re, ratio)),
+                                    div,
+                                ),
+                            )
+                        };
+                        let aa = div_s(h00);
+                        let cc = div_s(h10);
+                        let bb = div_s(h01);
+                        let dd = div_s(h11);
+                        let sum_re = f_add_mesa(aa.re, dd.re);
+                        let sum_im = f_add_mesa(aa.im, dd.im);
+                        let tr2 = Cplx::new(
+                            f_mul_mesa(
+                                f_add_mesa(f_mul_mesa(sum_im, 0.0), sum_re),
+                                0.5,
+                            ),
+                            f_mul_mesa(
+                                f_sub_mesa(sum_im, f_mul_mesa(sum_re, 0.0)),
+                                0.5,
+                            ),
+                        );
+                        let a_t = Cplx::new(
+                            f_sub_mesa(aa.re, tr2.re),
+                            f_sub_mesa(aa.im, tr2.im),
+                        );
+                        let d_t = Cplx::new(
+                            f_sub_mesa(dd.re, tr2.re),
+                            f_sub_mesa(dd.im, tr2.im),
+                        );
+                        let p1 = Cplx::new(
+                            f_sub_mesa(
+                                f_mul_mesa(a_t.re, d_t.re),
+                                f_mul_mesa(a_t.im, d_t.im),
+                            ),
+                            f_add_mesa(
+                                f_mul_mesa(a_t.re, d_t.im),
+                                f_mul_mesa(a_t.im, d_t.re),
+                            ),
+                        );
+                        let p2 = Cplx::new(
+                            f_sub_mesa(
+                                f_mul_mesa(cc.re, bb.re),
+                                f_mul_mesa(cc.im, bb.im),
+                            ),
+                            f_add_mesa(
+                                f_mul_mesa(cc.re, bb.im),
+                                f_mul_mesa(cc.im, bb.re),
+                            ),
+                        );
+                        let neg_det = Cplx::new(
+                            -f_sub_mesa(p1.re, p2.re),
+                            -f_sub_mesa(p1.im, p2.im),
+                        );
+                        let rtdisc = crmath::sqrt_c(neg_det);
+                        let sum = Cplx::new(
+                            f_add_mesa(tr2.re, rtdisc.re),
+                            f_add_mesa(tr2.im, rtdisc.im),
+                        );
+                        w[kb - 2] = Cplx::new(
+                            f_sub_mesa(
+                                f_mul_mesa(s, sum.re),
+                                f_mul_mesa(sum.im, 0.0),
+                            ),
+                            f_add_mesa(
+                                f_mul_mesa(sum.im, s),
+                                f_mul_mesa(sum.re, 0.0),
+                            ),
+                        );
+                        let diff = Cplx::new(
+                            f_sub_mesa(tr2.re, rtdisc.re),
+                            f_sub_mesa(tr2.im, rtdisc.im),
+                        );
+                        w[kb - 1] = Cplx::new(
+                            f_sub_mesa(
+                                f_mul_mesa(s, diff.re),
+                                f_mul_mesa(diff.im, 0.0),
+                            ),
+                            f_add_mesa(
+                                f_mul_mesa(s, diff.im),
+                                f_mul_mesa(diff.re, 0.0),
+                            ),
+                        );
                         ks = kbot - 1;
                     }
                 }
