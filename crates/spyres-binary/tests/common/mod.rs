@@ -25,6 +25,7 @@ pub fn build_rlof_binary_with(
     };
     let mut donor = load_zams_model(donor_ctrl, StarJobControls::default())
         .expect("donor ZAMS");
+    finish_load_mlt_vc(&mut donor);
     spyres_star::io::report::set_phot_info(&mut donor);
     donor.dt = 1.0e3 * SECYER;
     donor.dt_next = 1.0e3 * SECYER;
@@ -41,6 +42,35 @@ pub fn build_rlof_binary_with(
     bctrl.use_radiation_corrected_transfer_rate = false;
     BinarySystem::from_controls_point_mass(donor, bctrl)
         .expect("RLOF point-mass binary")
+}
+
+/// The part of `finish_load_model` that [`load_zams_model`] leaves out
+/// (`star/private/read_model.f90:157-168`): with `have_mlt_vc` false,
+/// `okay_to_set_mlt_vc` is set and `set_vars` runs once (at `dt = 0`,
+/// `star/private/init.f90:896`), so `mlt_vc` holds the loaded model's MLT
+/// velocities. MESA runs it on every `model_builder` route
+/// (`star/private/init.f90:1046`), as `SPYRES`'s job path does
+/// (`spyres_star::init::job_init`). Without it `mlt_vc`, and so the first
+/// step's `mlt_vc_old` (`star/private/evolve_support.f90:58`), stays zero,
+/// and TDC starts from `conv_vel_start = 0` instead of the MLT velocity
+/// (`star/private/turb_support.f90:314-318`) once a redo or retry turns it
+/// on (#1943).
+#[allow(dead_code)]
+pub fn finish_load_mlt_vc(star: &mut spyres_star::StarModel) {
+    assert_eq!(star.dt, 0.0, "finish_load_model runs set_vars at dt = 0");
+    // read_model.f90:163-167 (set_RSP2_vars, set_viscosity_vars_TDC) are
+    // omitted here: they run only with RSP2_flag or TDC_alpha_M > 0.
+    assert!(
+        !star.controls.rsp2_flag && star.controls.tdc_alpha_m == 0.0,
+        "finish_load_mlt_vc omits read_model.f90:163-167"
+    );
+    if !star.aux.have_mlt_vc {
+        star.aux.okay_to_set_mlt_vc = true;
+    }
+    star.aux.doing_finish_load_model = true;
+    spyres_star::hydro::vars::set_vars(star)
+        .expect("finish_load_model set_vars");
+    star.aux.doing_finish_load_model = false;
 }
 
 /// The `(2.0 Msun, 1.5 Msun, P = 0.5045 d)` fixture. MESA `26.4.1` takes
