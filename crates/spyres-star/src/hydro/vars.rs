@@ -10,7 +10,9 @@ use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{
     MixingType, BOLTZ_SIGMA, CGAS, CLIGHT, CRAD, FOUR_PI, LN10,
 };
-use spyres_eos::{I_CHI_RHO, I_CHI_T, I_CP, I_GAMMA1, I_GRAD_AD, I_PHASE};
+use spyres_eos::{
+    I_CHI_RHO, I_CHI_T, I_CP, I_GAMMA1, I_GRAD_AD, I_PHASE,
+};
 use spyres_turb::{
     set_mlt, set_semiconvection, set_tdc, set_thermohaline, MltInputs,
     MltOption, MltParams, SemiconvectionInputs, SemiconvectionParams,
@@ -46,10 +48,10 @@ pub fn set_mlt_vars(model: &mut StarModel) -> Result<(), StarError> {
     // `start_time` / `update_time(..., s% time_mlt)` (`star/private/turb_info.f90:51, 65`).
     let timing_start = model.aux.timing.start_time();
     let timed = set_mlt_vars_timed_body(model);
-    model
-        .aux
-        .timing
-        .update_time(timing_start, crate::state::timing::TimeBucket::Mlt);
+    model.aux.timing.update_time(
+        timing_start,
+        crate::state::timing::TimeBucket::Mlt,
+    );
     timed
 }
 
@@ -360,11 +362,13 @@ fn do1_mlt_2_impl(
         0.0
     };
 
-    // Surface face `k == 0` never reads `(alfa, beta_w)`.
-    let (alfa, beta_w) = if k == 0 {
-        (0.0, 0.0)
+    // Mirror upstream face helpers (`star/private/star_utils.f90:3788-3794`,
+    // `:4001`), which return the cell value at `k == 0` and only call
+    // `get_face_weights` on interior faces `k > 0`.
+    let weights = if k == 0 {
+        None
     } else {
-        model.get_face_weights(k)
+        Some(model.get_face_weights(k)?)
     };
 
     // Match `wrap_d_00` and `wrap_T_00` (`auto_diff_support.f90:257-276`),
@@ -377,9 +381,7 @@ fn do1_mlt_2_impl(
     // `wrap_Peos_00`/`wrap_Peos_m1` (`auto_diff_support.f90:550-570`).
     let p_00 = crate::hydro::momentum::wrap_peos_00(model, k);
 
-    let (rho_f, t_f, p_f) = if k == 0 {
-        (rho_00, t_00, p_00)
-    } else {
+    let (rho_f, t_f, p_f) = if let Some((alfa, beta_w)) = weights {
         let km1 = k - 1;
         let rho_m1 = StarAdOrder1::from_dlnd_dlnt_m1(
             model.rho[km1],
@@ -394,6 +396,8 @@ fn do1_mlt_2_impl(
             t_00 * alfa + t_m1 * beta_w,
             p_00 * alfa + p_m1 * beta_w,
         )
+    } else {
+        (rho_00, t_00, p_00)
     };
     // `get_Prad_face = crad*pow4(get_T_face(s,k))/3d0`
     // (`star/private/star_utils.f90:3838-3843`): the face radiation pressure
@@ -443,7 +447,7 @@ fn do1_mlt_2_impl(
     let grav_f = gm_k / (r_k * r_k);
     // `get_scale_height_face` (`star/private/star_utils.f90:3993-4018`).
     let use_rsp_hp = model.controls.use_rsp_form_of_scale_height && k > 0;
-    let hp_std = if use_rsp_hp {
+    let hp_std = if let Some((alfa, beta_w)) = weights.filter(|_| use_rsp_hp) {
         // `(alfa*(wrap_Peos_00)/wrap_d_00 + beta*(wrap_Peos_m1)/wrap_d_m1)/grav`
         // (`:4002-4003`).
         let rho_m1 = StarAdOrder1::from_dlnd_dlnt_m1(
@@ -746,7 +750,7 @@ fn do1_mlt_2_impl(
                  (star/other/other_mlt_results.f90; #169)",
             )));
         };
-        let (dv_f, e_f) = face_dv_and_energy(model, k, alfa, beta_w, rho_f);
+        let (dv_f, e_f) = face_dv_and_energy(model, k, weights, rho_f);
         let args = crate::state::aux_hooks::OtherMltResultsArgs {
             k,
             mlt_option: mlt_opt,
@@ -824,7 +828,7 @@ fn do1_mlt_2_impl(
                 mixing_length_alpha,
                 alpha_semiconvection: model.controls.alpha_semiconvection,
                 thermohaline_coeff: model.controls.thermohaline_coeff,
-                face: GetResultsFace::Model { alfa, beta_w },
+                face: GetResultsFace::Model { weights },
             },
         )?
     };
@@ -839,7 +843,7 @@ fn do1_mlt_2_impl(
         tap_get_results(
             model,
             k,
-            (alfa, beta_w),
+            weights,
             mlt_opt,
             &TapFace {
                 r: r_e,
@@ -1001,12 +1005,11 @@ pub enum GetResultsFace {
         /// `XH1`.
         xh1: f64,
     },
-    /// Face `k` of the model, with the face weights of `do1_mlt_2`.
+    /// Face `k` of the model, with the face weights of `do1_mlt_2` (`None` at
+    /// surface `k == 0`).
     Model {
-        /// Weight of cell `k`.
-        alfa: f64,
-        /// Weight of cell `k - 1`.
-        beta_w: f64,
+        /// Interior face weights `(alfa, beta_w)`, or `None` at surface `k == 0`.
+        weights: Option<(f64, f64)>,
     },
 }
 
@@ -1019,8 +1022,8 @@ impl GetResultsFace {
     ) -> (StarAdOrder1, StarAdOrder1) {
         match *self {
             Self::Given { dv, energy, .. } => (dv, energy),
-            Self::Model { alfa, beta_w } => {
-                face_dv_and_energy(model, k, alfa, beta_w, rho_f)
+            Self::Model { weights } => {
+                face_dv_and_energy(model, k, weights, rho_f)
             }
         }
     }
@@ -1317,8 +1320,7 @@ pub fn get_results(
                     gradl_f,
                 );
                 if k1 != 0 {
-                    model.aux.mixing.superad_reduction_factor[k] =
-                        gamma_factor.val;
+                    model.aux.mixing.superad_reduction_factor[k] = gamma_factor.val;
                 }
                 if gamma_factor.val > 1.0 {
                     tdc_in.gradr = gradr_scaled;
@@ -1406,8 +1408,7 @@ pub fn get_results(
                     gradl_f,
                 );
                 if k1 != 0 {
-                    model.aux.mixing.superad_reduction_factor[k] =
-                        gamma_factor.val;
+                    model.aux.mixing.superad_reduction_factor[k] = gamma_factor.val;
                 }
                 if gamma_factor.val > 1.0 {
                     mlt_in.gradr = gradr_scaled;
@@ -1677,21 +1678,27 @@ pub(crate) fn get_grad_t_for_model(
 fn face_dv_and_energy(
     model: &StarModel,
     k: usize,
-    alfa: f64,
-    beta_w: f64,
+    weights: Option<(f64, f64)>,
     rho_f: StarAdOrder1,
 ) -> (StarAdOrder1, StarAdOrder1) {
+    let face_w = if k == 0 {
+        None
+    } else if let Some(w) = weights {
+        Some(w)
+    } else {
+        Some(model.interior_face_weights(k))
+    };
     // `get_e_face` -> `wrap_e_00`/`wrap_e_m1` (`turb_support.f90:172`,
     // `star_utils.f90:3872-3883`, `auto_diff_support.f90:516-536`) reads the
     // cached `dE_dRho_for_partials`/`Cv_for_partials` (#558), rather than
     // recomputing from trial-updated `eos_d_dlnd`/`eos_d_dlnt`.
     let e_00 = crate::hydro::energy::wrap_e_cell_00(model, k);
-    let e_f = if k == 0 {
-        e_00
-    } else {
+    let e_f = if let Some((alfa, beta_w)) = face_w {
         e_00 * alfa
             + crate::hydro::energy::wrap_e_cell_00(model, k - 1).shift_m1()
                 * beta_w
+    } else {
+        e_00
     };
     // `dV = 1d0/rho - 1d0/rho_start` with `rho_start = get_rho_start_face`
     // (`star/private/turb_support.f90:166-168`, `star_utils.f90:3811-3822`):
@@ -1701,14 +1708,14 @@ fn face_dv_and_energy(
     let mut d_00_start = StarAdOrder1::ZERO;
     d_00_start.val = rho_start_00;
     d_00_start.d1[I_LND_00] = rho_start_00;
-    let rho_start_f = if k == 0 {
-        d_00_start
-    } else {
+    let rho_start_f = if let Some((alfa, beta_w)) = face_w {
         let rho_start_m1 = model.aux.rho_start[k - 1];
         let mut d_m1_start = StarAdOrder1::ZERO;
         d_m1_start.val = rho_start_m1;
         d_m1_start.d1[I_LND_M1] = rho_start_m1;
         d_00_start * alfa + d_m1_start * beta_w
+    } else {
+        d_00_start
     };
     let dv_f = (StarAdOrder1::constant(1.0) / rho_f)
         - (StarAdOrder1::constant(1.0) / rho_start_f);
@@ -1739,14 +1746,14 @@ struct TapFace {
 fn tap_get_results(
     model: &StarModel,
     k: usize,
-    (alfa, beta_w): (f64, f64),
+    weights: Option<(f64, f64)>,
     mlt_option: MltOption,
     f: &TapFace,
     scalars: (f64, f64, f64, f64),
     out: &spyres_turb::TurbOutput<StarAdOrder1>,
 ) {
     let (dv, energy) = if model.lnd_start.len() == model.nz {
-        let (dv, e) = face_dv_and_energy(model, k, alfa, beta_w, f.rho);
+        let (dv, e) = face_dv_and_energy(model, k, weights, f.rho);
         (Some(dv), Some(e))
     } else {
         (None, None)
@@ -2536,12 +2543,7 @@ pub(crate) fn set_hydro_vars_with_skips(
 ) -> Result<(), StarError> {
     // `start_time` / `update_time(..., s% time_set_hydro_vars)` (`star/private/hydro_vars.f90:507, 651`).
     let timing_start = model.aux.timing.start_time();
-    let timed = set_hydro_vars_with_skips_timed_body(
-        model,
-        skip_net,
-        skip_net_jacobian,
-        skips,
-    );
+    let timed = set_hydro_vars_with_skips_timed_body(model, skip_net, skip_net_jacobian, skips);
     model.aux.timing.update_time(
         timing_start,
         crate::state::timing::TimeBucket::SetHydroVars,

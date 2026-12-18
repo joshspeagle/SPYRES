@@ -496,13 +496,33 @@ fn history_log_l_div_ledd_negative_ledd_returns_safe_log10_floor() {
     model.opacity.fill(-0.4);
     let ledd = eval_ledd_erg_s(&model);
     assert!(ledd < 0.0, "expected negative Ledd, got {ledd}");
-    let row = eval_map(&model, &["log_L_div_Ledd", "log_Ledd"]);
+    let row = eval_map(&model, &["log_L_div_Ledd"]);
     let log_l_div_ledd = as_f64(&row[0].1);
-    let log_ledd = as_f64(&row[1].1);
     let expected = safe_log10(model.surface_l_lsun() * L_SUN / ledd);
+    assert_eq!(log_l_div_ledd.to_bits(), 0xc058_bfff_ffff_ffff);
     assert_eq!(log_l_div_ledd.to_bits(), expected.to_bits());
-    assert!(log_l_div_ledd < -98.0);
-    assert_eq!(log_ledd.to_bits(), 0.0_f64.to_bits());
+}
+
+#[test]
+fn history_log_ledd_negative_ledd_returns_zero() {
+    let mut model = sample_star_model();
+    model.opacity.fill(-0.4);
+    let ledd = eval_ledd_erg_s(&model);
+    assert!(ledd < 0.0, "expected negative Ledd, got {ledd}");
+    let row = eval_map(&model, &["log_Ledd"]);
+    assert_eq!(as_f64(&row[0].1).to_bits(), 0.0_f64.to_bits());
+}
+
+#[test]
+fn history_ledd_columns_with_nan_ledd_follow_upstream_nan_semantics() {
+    let mut model = sample_star_model();
+    model.m_grav[0] = f64::NAN;
+    let ledd = eval_ledd_erg_s(&model);
+    assert!(ledd.is_nan(), "expected NaN Ledd, got {ledd}");
+    let row = eval_map(&model, &["log_Ledd", "log_L_div_Ledd", "lum_div_Ledd"]);
+    assert_eq!(as_f64(&row[0].1).to_bits(), (-99.0_f64).to_bits());
+    assert_eq!(as_f64(&row[1].1).to_bits(), (-99.0_f64).to_bits());
+    assert!(as_f64(&row[2].1).is_nan());
 }
 
 #[test]

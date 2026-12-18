@@ -342,7 +342,7 @@ fn get_rho_face(model: &StarModel, k: usize) -> StarAdOrder1 {
     if k == 0 {
         return wrap_d_00(model, k);
     }
-    let (alfa, beta) = model.get_face_weights(k);
+    let (alfa, beta) = model.interior_face_weights(k);
     alfa * wrap_d_00(model, k) + beta * wrap_d_m1(model, k)
 }
 
@@ -351,7 +351,7 @@ fn get_peos_face(model: &StarModel, k: usize) -> StarAdOrder1 {
     if k == 0 {
         return wrap_peos_00(model, k);
     }
-    let (alfa, beta) = model.get_face_weights(k);
+    let (alfa, beta) = model.interior_face_weights(k);
     alfa * wrap_peos_00(model, k) + beta * wrap_peos_m1(model, k)
 }
 
@@ -374,7 +374,7 @@ pub(crate) fn get_scale_height_face(
     let use_rsp = model.controls.use_rsp_form_of_scale_height && k > 0;
     let (mut scale_height, p, rho) = if use_rsp {
         // `:4001-4004`.
-        let (alfa, beta) = model.get_face_weights(k);
+        let (alfa, beta) = model.interior_face_weights(k);
         let unset = StarAdOrder1::constant(f64::NAN);
         (
             (alfa * wrap_peos_00(model, k) / wrap_d_00(model, k)
@@ -782,7 +782,7 @@ fn get_scale_height_face_val(model: &StarModel, k: usize) -> f64 {
     let grav = g * model.m_grav[k] / wrap_r_00(model, k).pow2();
     let use_rsp = model.controls.use_rsp_form_of_scale_height && k > 0;
     let (mut scale_height, p, rho) = if use_rsp {
-        let (alfa, beta) = model.get_face_weights(k);
+        let (alfa, beta) = model.interior_face_weights(k);
         let unset = f64::from_bits(UNSET_LOCAL_REAL_64);
         (
             (alfa * (model.peos[k] / model.rho[k])

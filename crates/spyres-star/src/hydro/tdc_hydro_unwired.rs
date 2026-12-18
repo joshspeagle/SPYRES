@@ -162,7 +162,7 @@ fn get_rho_face_33(model: &StarModel, k: usize) -> AutoDiffRealStarOrder1 {
     if k == 0 {
         return wrap_d_00_33(model, k);
     }
-    let (alfa, beta) = model.get_face_weights(k);
+    let (alfa, beta) = model.interior_face_weights(k);
     alfa * wrap_d_00_33(model, k) + beta * wrap_d_m1_33(model, k)
 }
 
@@ -179,7 +179,7 @@ fn tdc_alfa_beta_face_weights(
         )));
     }
     if use_mass_interp_face_values {
-        Ok(model.get_face_weights(k))
+        model.get_face_weights(k)
     } else {
         Ok((0.5, 0.5))
     }
@@ -829,7 +829,7 @@ pub fn set_hp_face2(
     let hp = if k == 0 {
         model.peos[0] / (grav * model.rho[0])
     } else {
-        let (alfa, beta) = model.get_face_weights(k);
+        let (alfa, beta) = model.get_face_weights(k)?;
         let peos_face = beta * model.peos[k - 1] + alfa * model.peos[k];
         let rho_face = beta * model.rho[k - 1] + alfa * model.rho[k];
         peos_face / (grav * rho_face)
