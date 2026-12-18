@@ -1,6 +1,18 @@
-# DLAPY3 and ZLARTG Special-Value Rows (`#1455`)
+# GYRE LAPACK NaN and Special-Value Oracle Rows (`#1455`, `#1976`, `#1981`)
 
-`gen_gyre_lapack_nan_oracle.f90` calls `DLAPY3` on every triple of ten values (quiet NaN of either sign, infinities, signed zeros, `1`, `-2`, `1E-300`, `1E300`), `DLAPY3` on every triple of five values that include NaNs with different payloads (a signalling NaN and two quiet payloads, where the nesting of `MAX(XABS, YABS, ZABS)` decides which NaN is returned), `ZLARTG` on every pair of complex numbers built from seven of the first ten values, and `ZLARTG` again (`ZLARTGP`) on every pair built from NaNs of different payloads, a signalling NaN, `0`, `1`, infinity and a subnormal. It links the MESA SDK `x86_64-linux-26.6.1` crmath-slot LAPACK that MESA `26.4.1` links, and writes the exact output bits to `crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_lapack_nan_rows.tsv` (1000 `DLAPY3`, 125 `DLAPY3P`, 2401 `ZLARTG` and 2401 `ZLARTGP` rows). `crates/spyres-gyre/tests/gyre/lapack_nan_oracle.rs` compares every output bit for bit across all four groups (#1976).
+`gen_gyre_lapack_nan_oracle.f90` exercises GYRE's LAPACK/BLAS routines on NaN-payload, infinite, signed-zero, tiny, and huge inputs against the MESA SDK `x86_64-linux-26.6.1` crmath-slot `liblapack` and `libblas` libraries that MESA `26.4.1` links, writing exact IEEE-754 hex output words to `crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_lapack_nan_rows.tsv`:
+
+- `DLAPY3` (1,000 rows) and `DLAPY3P` (125 rows): nesting of `MAX(XABS, YABS, ZABS)` and sum operand order (`dlapy3.o`).
+- `ZLARTG` (2,401 rows) and `ZLARTGP` (2,401 rows): all branches on special values, sNaN, distinct quiet payloads, and signed zeros (`zlartg.o`).
+- `DZNRM2` (72 rows): `amed + raw*raw` signed accumulator order, scaling branches, and NaN payloads (`dznrm2.o`).
+- `ZLASSQ` (150 rows): accumulator operand order, incoming `scale`/`sumsq` checks, and NaN payloads (`zlassq.o`).
+- `ZLARFG` (290 rows, `incx = 1` and `incx = 2`): norm, `(1 - tau)`, `alpha - beta`, and complex `zscal` vector scaling (`zlarfg.o`, `zscal.o`).
+- `ZROT` (133 rows, unit and general stride): `mulpd`/`addpd`/`subpd` order and `(c, 0)` widened signed-zero products (`zrot.o`).
+- `ZLAQR1` (76 rows, `n = 2` and `n = 3`): scale accumulation, Smith division, and shift trace/product operand order (`zlaqr1.o`).
+- `ZLAQR0` (16 rows): exceptional `WILK1` shifts (`H(15:16,15:16)`) and 2x2 fallback (`H(14:15,14:15)`) returning `(info, w)` (`zlaqr0.o`).
+- `ZBDSQR` (30 rows, `U` and `L`): lower-to-upper reduction, zero-shift QR, and shifted QR returning `(info, d, e)` (`zbdsqr.o`).
+
+`crates/spyres-gyre/tests/gyre/lapack_nan_oracle.rs` replays all 11 sections (`6,694` rows total) bit for bit with zero skips (`#1976`, `#1981`).
 
 ```bash
 export MESASDK_ROOT=/path/to/mesasdk          # x86_64-linux-26.6.1

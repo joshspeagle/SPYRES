@@ -2229,7 +2229,7 @@ fn p(r: isize, c: isize, ld: usize) -> usize {
 /// `ZROT` (`SRC/zrot.f:128-158`) on two vectors of the same array `a`,
 /// starting at offsets `ox` and `oy` with positive strides: plane rotation
 /// with real cosine `c` and complex sine `s`.
-fn zrot_in(
+pub fn zrot_in(
     n: usize,
     a: &mut [Cplx],
     ox: usize,
@@ -3074,7 +3074,7 @@ fn iparmq_kacc22(nh: usize) -> usize {
 
 /// `ZLAQR1` (`SRC/zlaqr1.f`): a multiple of the first column of
 /// `(H - s1*I)*(H - s2*I)` for `n = 2` or `3`, scaled to avoid overflow.
-fn zlaqr1(
+pub fn zlaqr1(
     n: usize,
     h: &[Cplx],
     ldh: usize,
@@ -4202,7 +4202,7 @@ fn laqr0_nwr_nsr(n: usize, ilo: usize, ihi: usize) -> (usize, usize) {
     clippy::cast_sign_loss,
     clippy::cast_precision_loss
 )]
-fn zlaqr0(
+pub fn zlaqr0(
     laqr0: bool,
     wantt: bool,
     wantz: bool,

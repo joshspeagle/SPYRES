@@ -1038,7 +1038,7 @@ commands = [
 [[suites]]
 id = "gyre_lapack_nan_oracle"
 kind = "driver"
-description = "DLAPY3 and ZLARTG Special-Value Rows (`#1455`)"
+description = "GYRE LAPACK NaN and Special-Value Rows (`#1455`, `#1976`, `#1981`)"
 workdir = "benchmarks/fortran_mesa/gyre_lapack_nan_oracle"
 covered_subdirs = ["gyre_lapack_nan_oracle"]
 modules = ["gyre"]
