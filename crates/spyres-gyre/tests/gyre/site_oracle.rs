@@ -277,6 +277,58 @@ fn generate() -> Vec<String> {
         out.extend(rows);
         Rec::new("RESTRICT_END", id).i(count).done(&mut out);
     }
+
+    // XREF: MIN(MAX(x_ref, pt_i%x), pt_o%x) of wave_t (wave_m.fypp:226); a
+    // NaN x_ref gives j_ref = 1 in the object order and n reversed. The
+    // driver passes model_par so that osc_par is copied (#1359).
+    let p = g.get_par(ParSel {
+        model: true,
+        scan: true,
+        ..ParSel::default()
+    });
+    let mut sc = p.scan;
+    sc[0].file = fix.join("scan_plain.txt").to_string_lossy().into_owned();
+    let xrefs: [u64; 6] = [
+        QNAN,
+        0xFFF8_0000_0000_0000,
+        0x8000_0000_0000_0000,
+        0,
+        0x3FE0_0000_0000_0000,
+        0x3FF0_0000_0000_0000,
+    ];
+    for (i, &bits) in xrefs.iter().enumerate() {
+        let id = i + 1;
+        let mut os = p.osc.clone();
+        os[0].x_ref = f64::from_bits(bits);
+        g.set_par(
+            Some(p.model.clone()),
+            None,
+            Some(os),
+            None,
+            None,
+            None,
+            Some(sc.clone()),
+        )
+        .expect("set_par");
+        let mut count = 0_i64;
+        let mut rows = Vec::new();
+        g.get_modes(0, &mut |md: &Mode<'_>| {
+            count += 1;
+            Rec::new("XREF_MODE", id)
+                .i(count)
+                .i(i64::from(md.n_pg))
+                .i(i64::try_from(md.wave.j_ref).expect("j_ref"))
+                .c(Ok(md.wave.omega))
+                .done(&mut rows);
+            Ok(0)
+        })
+        .unwrap_or_else(|e| panic!("get_modes x_ref {bits:016X}: {e}"));
+        out.extend(rows);
+        Rec::new("XREF_END", id)
+            .r(Ok(f64::from_bits(bits)))
+            .i(count)
+            .done(&mut out);
+    }
     out
 }
 
@@ -318,4 +370,6 @@ fn site_rows_match_reference_bits() {
     assert_eq!(count("EPS_FILE"), 12);
     assert_eq!(count("RESTRICT_MODE"), 6);
     assert_eq!(count("RESTRICT_END"), 2);
+    assert_eq!(count("XREF_MODE"), 24);
+    assert_eq!(count("XREF_END"), 6);
 }

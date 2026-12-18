@@ -33,6 +33,7 @@ module gen_gyre_site_oracles_m
    character(:), allocatable, save :: line
    integer, save :: scan_id = 0
    integer, save :: mode_count = 0
+   logical, save :: xref_rows = .FALSE.
 
    character(*), parameter :: R2 = '../gyre_r2_oracles/fixtures/'
 
@@ -301,10 +302,21 @@ contains
       real(dp), intent(inout)  :: rpar(:)
       integer, intent(out)     :: retcode
       mode_count = mode_count + 1
-      call start('RESTRICT_MODE', scan_id)
-      call add_i(mode_count)
-      call add_i(md%n_pg)
-      call add_c(md%omega)
+      if (xref_rows) then
+         ! j_ref = MINLOC(ABS(x - MIN(MAX(x_ref, pt_i%x), pt_o%x))):
+         ! a NaN x_ref gives j_ref = 1 in the object order (wave_m.o
+         ! +0xc00b, +0xc01b) and j_ref = n in the reversed order
+         call start('XREF_MODE', scan_id)
+         call add_i(mode_count)
+         call add_i(md%n_pg)
+         call add_i(md%j_ref)
+         call add_c(md%omega)
+      else
+         call start('RESTRICT_MODE', scan_id)
+         call add_i(mode_count)
+         call add_i(md%n_pg)
+         call add_c(md%omega)
+      end if
       call emit()
       retcode = 0
    end subroutine user_sub
@@ -331,6 +343,10 @@ program gen_gyre_site_oracles
    type(scan_par_t), allocatable   :: sc_p(:)
    character(16), parameter        :: SCANS(2) = [character(16) :: &
       'scan_plain.txt', 'scan_part.txt']
+   integer(INT64), parameter       :: XREFS(6) = [ &
+      INT(Z'7FF8000000000000', INT64), INT(Z'FFF8000000000000', INT64), &
+      INT(Z'8000000000000000', INT64), INT(Z'0000000000000000', INT64), &
+      INT(Z'3FE0000000000000', INT64), INT(Z'3FF0000000000000', INT64)]
 
    if (COMMAND_ARGUMENT_COUNT() /= 1) stop 'usage: gen_gyre_site_oracles out.tsv'
    call GET_COMMAND_ARGUMENT(1, out_file)
@@ -364,11 +380,12 @@ program gen_gyre_site_oracles
    call final()
 
    ! restrict_roots: an adiabatic bracket search on frequency scans read
-   ! from files. A NaN or zero in the scan cannot reach MINVAL/MAXVAL with
-   ! an observable effect: check_scan (scan_m.fypp:313) aborts unless every
-   ! omega_c has one sign, and the scan is sorted and made unique, so the
-   ! operand order of the reductions is not observable; these rows record
-   ! the restricted search on NaN-free scans.
+   ! from files. The operand order of the MINVAL/MAXVAL (gyre_mesa_m.fypp:
+   ! 324-331) is not observable: the reductions skip NaN, and the scan is
+   ! sorted and made unique first (unique_indices keeps one of +0 and -0,
+   ! since -0 /= +0 is false), so either order gives the same extremes. A
+   ! NaN or zero first omega_c also stops check_scan (scan_m.fypp:313).
+   ! These rows record the restricted search on NaN-free scans.
    call init('fixtures/restrict.in')
    call set_mesa_constants(TRIM(mesa_dir))
    call set_model(global_data, point_data, version)
@@ -380,6 +397,25 @@ program gen_gyre_site_oracles
       mode_count = 0
       call get_modes(0, user_sub, ipar, rpar)
       call start('RESTRICT_END', scan_id)
+      call add_i(mode_count)
+      call emit()
+   end do
+
+   ! XREF: MIN(MAX(os_p%x_ref, pt_i%x), pt_o%x) of wave_t (wave_m.fypp:226)
+   ! with NaN, signed-zero and interior x_ref, on the plain scan.
+   ! get_par and set_par copy osc_par only when model_par is present
+   ! (gyre_mesa_m.fypp:152 and 186, #1359), so model_par is passed too.
+   call get_par(model_par=ml_p, osc_par=os_p, scan_par=sc_p)
+   sc_p(1)%file = 'fixtures/' // TRIM(SCANS(1))
+   xref_rows = .TRUE.
+   do i = 1, SIZE(XREFS)
+      os_p(1)%x_ref = mkreal(XREFS(i))
+      call set_par(model_par=ml_p, osc_par=os_p, scan_par=sc_p)
+      scan_id = i
+      mode_count = 0
+      call get_modes(0, user_sub, ipar, rpar)
+      call start('XREF_END', scan_id)
+      call add_r(os_p(1)%x_ref)
       call add_i(mode_count)
       call emit()
    end do

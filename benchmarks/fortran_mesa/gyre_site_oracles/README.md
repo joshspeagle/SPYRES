@@ -9,8 +9,9 @@
 | `SNAP` | 7 | `MAX(dx_snap, EPSILON)` of `init_mesa_model` (`mesa_file_m`) for NaN, signed-zero, negative and small `dx_snap`, on a model whose first point and second pair lie closer than `EPSILON` |
 | `EPS_FILE` | 12 | `MIN(MAX(omega, omega_min), omega_max)` of the `FILE` (`WOLF`) epsilon partials (`context_m`) for NaN, infinite, signed-zero, tiny and huge `omega` |
 | `RESTRICT_MODE`, `RESTRICT_END` | 6, 2 | `get_modes` with `restrict_roots` on two `FILE` scans (`fixtures/`) |
+| `XREF_MODE`, `XREF_END` | 24, 6 | `MIN(MAX(x_ref, pt_i%x), pt_o%x)` of `wave_t` (`wave_m`): `j_ref` of every mode for NaN, signed-zero and interior `x_ref` (a NaN `x_ref` gives `j_ref = 1`; the reversed order would give `n`) |
 
-Reversing the operand order at any of the first four sites in the Rust port makes the test fail. The order of the `restrict_roots` `MINVAL`/`MAXVAL` cannot be observed: a NaN or zero in the scan stops `check_scan` (`scan_m.fypp:313`) before the search, and the scan is sorted and made unique, so the restricted-search rows use NaN-free scans.
+Reversing the operand order at the `Delta_g`, `UPPER_DELTA`, `LOWER_DELTA`, `dx_snap`, `FILE`-clamp or `x_ref` site in the Rust port makes the test fail. The order of the `restrict_roots` `MINVAL`/`MAXVAL` (`gyre_mesa_m.fypp:324-331`) cannot be observed: the reductions skip NaN, and the scan is sorted and made unique first (`unique_indices` keeps one of `+0` and `-0`), so either order gives the same extremes. The restricted-search rows therefore use NaN-free scans.
 
 ```bash
 export MESASDK_ROOT=/path/to/mesasdk          # x86_64-linux-26.6.1
