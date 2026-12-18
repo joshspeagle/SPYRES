@@ -212,22 +212,57 @@ def test_star_pre_ms_polytrope_builder() -> None:
     assert state.lnd.shape == (model.nz,)
 
 
-def test_from_zams_populates_nonzero_mlt_vc() -> None:
-    """`from_zams` runs `read_model.f90:157-168` so `mlt_vc` starts nonzero."""
+def test_from_zams_4msun_sets_nonzero_mlt_vc_and_runs_set_vars_once() -> None:
+    """`from_zams` runs `finish_load_model` once with nonzero `mlt_vc`."""
     raw = _rust.RustStarModel.from_zams(4.0, 0.02)
-    m_no_eval = star.StarModel.from_zams(
+    model = star.StarModel.from_zams(initial_mass=4.0, initial_z=0.02)
+    assert model.okay_to_set_mlt_vc is True
+    assert model.num_setvars == 1
+    assert model.teff > 0.0
+    assert int(np.count_nonzero(model.mlt_vc > 0.0)) > 100
+    np.testing.assert_array_equal(
+        model.mlt_vc.view(np.uint64), raw.mlt_vc.view(np.uint64)
+    )
+
+
+def test_from_zams_1msun_sets_nonzero_mlt_vc() -> None:
+    """`from_zams` at 1.0 Msun populates convective-envelope `mlt_vc` once."""
+    model = star.StarModel.from_zams(initial_mass=1.0, initial_z=0.02)
+    assert model.okay_to_set_mlt_vc is True
+    assert model.num_setvars == 1
+    assert np.any(model.mlt_vc > 0.0)
+
+
+def test_from_zams_eval_hydro_false_skips_finish_load_model() -> None:
+    """`from_zams(..., eval_hydro=False)` skips `finish_load_model`."""
+    model = star.StarModel.from_zams(
         initial_mass=4.0, initial_z=0.02, eval_hydro=False
     )
-    m_eval = star.StarModel.from_zams(initial_mass=4.0, initial_z=0.02)
+    assert model.num_setvars == 0
+    assert model.okay_to_set_mlt_vc is False
+    assert model.teff == -1.0
+    assert np.all(model.mlt_vc == 0.0)
 
-    for m in (raw, m_no_eval, m_eval):
-        assert m.okay_to_set_mlt_vc is True
-        assert int(np.count_nonzero(m.mlt_vc > 0.0)) > 100
 
-    raw_bits = raw.mlt_vc.view(np.uint64)
-    np.testing.assert_array_equal(m_no_eval.mlt_vc.view(np.uint64), raw_bits)
-    np.testing.assert_array_equal(m_eval.mlt_vc.view(np.uint64), raw_bits)
+def test_from_pre_ms_sets_nonzero_mlt_vc_and_runs_set_vars_once() -> None:
+    """`from_pre_ms` runs `finish_load_model` once with nonzero `mlt_vc`."""
+    raw = _rust.RustStarModel.from_pre_ms(1.0, 0.02)
+    model = star.StarModel.from_pre_ms(initial_mass=1.0, initial_z=0.02)
+    assert model.okay_to_set_mlt_vc is True
+    assert model.num_setvars == 1
+    assert model.teff > 0.0
+    assert np.any(model.mlt_vc > 0.0)
+    np.testing.assert_array_equal(
+        model.mlt_vc.view(np.uint64), raw.mlt_vc.view(np.uint64)
+    )
 
-    m_1msun = star.StarModel.from_zams(initial_mass=1.0, initial_z=0.02)
-    assert m_1msun.okay_to_set_mlt_vc is True
-    assert int(np.count_nonzero(m_1msun.mlt_vc > 0.0)) > 0
+
+def test_from_pre_ms_eval_hydro_false_skips_finish_load_model() -> None:
+    """`from_pre_ms(..., eval_hydro=False)` skips `finish_load_model`."""
+    model = star.StarModel.from_pre_ms(
+        initial_mass=1.0, initial_z=0.02, eval_hydro=False
+    )
+    assert model.num_setvars == 0
+    assert model.okay_to_set_mlt_vc is False
+    assert model.teff == -1.0
+    assert np.all(model.mlt_vc == 0.0)

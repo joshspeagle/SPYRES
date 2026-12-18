@@ -491,55 +491,137 @@ fn install_and_carry_extras_hooks_preserve_rotation_and_am_mixing_hooks() {
     assert!(dst.aux.other_am_mixing.is_some());
 }
 
+fn standalone_zams_and_job_models(
+    initial_mass: f64,
+    initial_z: f64,
+) -> (StarModel, StarModel) {
+    let controls = StarControls {
+        initial_mass,
+        initial_z,
+        zbase: initial_z,
+        ..StarControls::default()
+    };
+    let mut zams = crate::init::zams::load_zams_model(
+        controls.clone(),
+        StarJobControls::default(),
+    )
+    .expect("load_zams_model");
+    crate::init::load_model::finish_load_model_standalone(&mut zams)
+        .expect("finish_load_model_standalone");
+
+    let mut bundle = dispatch_bundle(empty_case_dir("zams_mlt_vc"));
+    bundle.controls = controls;
+    bundle.kap_config.zbase = initial_z;
+    let job_model = init_or_update_model_from_bundle(
+        &bundle,
+        None,
+        &mut crate::inlist::runner::DefaultStarExtras,
+    )
+    .expect("init_or_update_model_from_bundle");
+    (zams, job_model)
+}
+
 #[test]
-fn finish_load_model_set_vars_after_load_zams_matches_job_path_mlt_vc() {
-    // Upstream `star_load_zams` -> `model_builder` (`init.f90:821, 1008-1017,
-    // 1046`) runs `finish_load_model` (`read_model.f90:157-168`), populating
-    // `okay_to_set_mlt_vc` and `mlt_vc`. `PyStarModel::build_zams` runs the
-    // same block after `load_zams_model`, so its `mlt_vc` matches `job_init`.
-    for initial_mass in [1.0, 4.0] {
-        let initial_z = 0.02;
-        let controls = StarControls {
-            initial_mass,
-            initial_z,
-            zbase: initial_z,
-            ..StarControls::default()
-        };
-        let mut zams = crate::init::zams::load_zams_model(
-            controls.clone(),
-            StarJobControls::default(),
-        )
-        .expect("load_zams_model");
-        crate::init::load_model::finish_load_model_set_vars(&mut zams)
-            .expect("finish_load_model_set_vars");
-
-        let mut bundle = dispatch_bundle(empty_case_dir("zams_mlt_vc"));
-        bundle.controls = controls;
-        bundle.kap_config.zbase = initial_z;
-        let job_model = init_or_update_model_from_bundle(
-            &bundle,
-            None,
-            &mut crate::inlist::runner::DefaultStarExtras,
-        )
-        .expect("init_or_update_model_from_bundle");
-
-        assert!(zams.aux.okay_to_set_mlt_vc);
-        assert!(!zams.aux.doing_finish_load_model);
-        let nz = zams.nz;
-        assert_eq!(nz, job_model.nz);
-        let nonzero = zams.mlt_vc[..nz].iter().filter(|&&v| v > 0.0).count();
-        assert!(
-            nonzero > 0,
-            "expected convective zones for {initial_mass} Msun"
+fn finish_load_model_standalone_zams_4msun_matches_job_path_mlt_vc() {
+    let (zams, job_model) = standalone_zams_and_job_models(4.0, 0.02);
+    let nz = zams.nz;
+    assert_eq!(nz, job_model.nz);
+    assert!(zams.mlt_vc[..nz].iter().any(|&v| v > 0.0));
+    for k in 0..nz {
+        assert_eq!(
+            zams.mlt_vc[k].to_bits(),
+            job_model.mlt_vc[k].to_bits(),
+            "4 Msun ZAMS mlt_vc mismatch at zone {k}: standalone={} job={}",
+            zams.mlt_vc[k],
+            job_model.mlt_vc[k]
         );
-        for k in 0..nz {
-            assert_eq!(
-                zams.mlt_vc[k].to_bits(),
-                job_model.mlt_vc[k].to_bits(),
-                "mlt_vc mismatch at mass={initial_mass}, zone={k}: zams={} job={}",
-                zams.mlt_vc[k],
-                job_model.mlt_vc[k]
-            );
-        }
+    }
+}
+
+#[test]
+fn finish_load_model_standalone_zams_1msun_matches_job_path_mlt_vc() {
+    let (zams, job_model) = standalone_zams_and_job_models(1.0, 0.02);
+    let nz = zams.nz;
+    assert_eq!(nz, job_model.nz);
+    assert!(zams.mlt_vc[..nz].iter().any(|&v| v > 0.0));
+    for k in 0..nz {
+        assert_eq!(
+            zams.mlt_vc[k].to_bits(),
+            job_model.mlt_vc[k].to_bits(),
+            "1 Msun ZAMS mlt_vc mismatch at zone {k}: standalone={} job={}",
+            zams.mlt_vc[k],
+            job_model.mlt_vc[k]
+        );
+    }
+}
+
+#[test]
+fn finish_load_model_standalone_zams_runs_set_vars_once() {
+    let (zams, job_model) = standalone_zams_and_job_models(4.0, 0.02);
+    assert_eq!(zams.run_counters.num_setvars, 1);
+    assert_eq!(
+        zams.run_counters.num_setvars,
+        job_model.run_counters.num_setvars
+    );
+    assert!(zams.aux.okay_to_set_mlt_vc);
+    assert!(!zams.aux.doing_finish_load_model);
+    assert!(zams.teff > 0.0);
+}
+
+#[test]
+fn finish_load_model_standalone_pre_ms_matches_job_path_mlt_vc() {
+    let initial_z = 0.02;
+    let controls = StarControls {
+        initial_mass: 1.0,
+        initial_z,
+        zbase: initial_z,
+        ..StarControls::default()
+    };
+    let standalone_job = StarJobControls {
+        create_pre_ms_model: true,
+        pre_ms_t_c: 3.0e5,
+        pre_ms_d_log10_p: 0.0,
+        ..StarJobControls::default()
+    };
+    let mut pre_ms = crate::init::pre_ms::build_pre_ms_model(
+        controls.clone(),
+        standalone_job.clone(),
+    )
+    .expect("build_pre_ms_model");
+    crate::init::load_model::finish_load_model_standalone(&mut pre_ms)
+        .expect("finish_load_model_standalone");
+
+    let mut bundle = dispatch_bundle(empty_case_dir("pre_ms_mlt_vc"));
+    bundle.controls = controls;
+    bundle.kap_config.zbase = initial_z;
+    bundle.job = StarJobControls {
+        pre_ms_relax_num_steps: 0,
+        pre_ms_relax_to_start_radiative_core: false,
+        ..standalone_job
+    };
+    let job_model = init_or_update_model_from_bundle(
+        &bundle,
+        None,
+        &mut crate::inlist::runner::DefaultStarExtras,
+    )
+    .expect("init_or_update_model_from_bundle pre_ms");
+
+    assert_eq!(pre_ms.run_counters.num_setvars, 1);
+    assert_eq!(
+        pre_ms.run_counters.num_setvars,
+        job_model.run_counters.num_setvars
+    );
+    assert!(pre_ms.aux.okay_to_set_mlt_vc);
+    let nz = pre_ms.nz;
+    assert_eq!(nz, job_model.nz);
+    assert!(pre_ms.mlt_vc[..nz].iter().any(|&v| v > 0.0));
+    for k in 0..nz {
+        assert_eq!(
+            pre_ms.mlt_vc[k].to_bits(),
+            job_model.mlt_vc[k].to_bits(),
+            "1 Msun pre-MS mlt_vc mismatch at zone {k}: standalone={} job={}",
+            pre_ms.mlt_vc[k],
+            job_model.mlt_vc[k]
+        );
     }
 }

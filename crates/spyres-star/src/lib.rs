@@ -190,7 +190,7 @@ pub use init::job_init::{
     init_model_from_restart_photo, init_model_from_zams_seed,
     init_or_update_model_from_bundle, start_run1_star,
 };
-pub use init::load_model::finish_load_model_set_vars;
+pub use init::load_model::finish_load_model_standalone;
 pub use init::pre_ms::{build_pre_ms_model, build_pre_ms_model_with_configs};
 pub use init::relax::{
     apply_uniform_rotation, set_uniform_initial_composition,
