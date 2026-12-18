@@ -194,6 +194,12 @@ module = "utils"
 kind = "invariant"
 
 [[tests]]
+path = "tests/unit/test_archive_download_retry.py"
+language = "python"
+module = "utils"
+kind = "invariant"
+
+[[tests]]
 path = "tests/unit/test_schema_defaults_cov3.py"
 language = "python"
 module = "utils"
