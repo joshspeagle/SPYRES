@@ -26,7 +26,7 @@ followed on step 2 by an artificial `fr_hard = 1e-5` hard limit and
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
 | `(1.5, 1.0, 0.45 d)` | MESA `26.4.1` (`max_number_retries = 40`) | `125.0` | `3` (`1` bound + step-1 cuts) | `6` | `17` (`23` solver retries total) | `15` | `max_number_retries` (`min dt = 18.37 s`) |
 | `(2.0, 1.5, 0.5045 d)` | MESA `26.4.1` | `1000.0` | `0` (`2` iters, `11` RLOF tries) | `0` | `7` (transient during `fr_hard` cuts) | `52` | `min_timestep_limit` (`5.47e-7 s`; remesh `dR/R = 4.44e-4 > 1e-5`) |
-| `(1.5, 1.0, 0.45 d)` | SPYRES (`#342`, `binary_counters.rs`) | `125.0` | `3` (`44` solver calls, all `CALL` records bit-identical to MESA) | `6` | `17` (`23` solver retries total) | `15` | `max_number_retries` (`41` retries, `82` calls; same retry class as MESA at every model-2 call) |
+| `(1.5, 1.0, 0.45 d)` | SPYRES probe (`152-159-audit-code-fixes`) | `125.0` (`3.945e9 s`) | `1` (`6` solver calls) | n/a | `16` total retries by step 2 (`42` calls) | n/a | `dt` collapses to `9.184 s` (step 2) and `1.794e-2 s` (step 3); `checkpoint_child_process_restart_test` times out at `120 s` |
 
 On the unrelaxed `1.5 Msun` ZAMS setup, MESA `26.4.1` fails step 1's initial
 `1e3 yr` attempt (`logT > hydro_mtx_max_allowed_logT` at zone `2318`), cuts `dt`
@@ -112,7 +112,11 @@ different call counts.
 Cp`. This comparison located `#342`. The donor's `have_mlt_vc` was rolled
 back by the binary redo and retry restores, so SPYRES used the MLT fallback
 where MESA uses TDC. Model 1's state was identical, but `mlt_vc` and `gradT`
-differed from call 3 on. With the fix:
-- all 44 model-1 `CALL` records match MESA bit for bit;
-- the TDC `mlt_vc` differs by at most 15 ULP (`#1943`);
-- every model-2 call has the same retry class in both codes.
+differed from call 3 on, at the #1944 base (`32f11f63`).
+
+On main `7f36f319e` this fixture no longer reaches that rollback: run alone,
+it gives the same retry counts and `have_mlt_vc` sequence with or without
+the fix (`#1943`). The remaining `mlt_vc`
+difference comes from the fixture skipping the `finish_load_model` block
+(`read_model.f90:157-168`) and is tracked in `#1943`. The fix itself is
+covered by the `test_342_*` unit tests.
