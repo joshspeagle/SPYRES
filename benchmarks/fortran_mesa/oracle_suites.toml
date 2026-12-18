@@ -1036,6 +1036,21 @@ commands = [
 ]
 
 [[suites]]
+id = "gyre_lapack_nan_oracle"
+kind = "driver"
+description = "DLAPY3 and ZLARTG Special-Value Rows (`#1455`)"
+workdir = "benchmarks/fortran_mesa/gyre_lapack_nan_oracle"
+covered_subdirs = ["gyre_lapack_nan_oracle"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
+]
+
+[[suites]]
 id = "gyre_lapack_zeig_oracles"
 kind = "driver"
 description = "Fortran oracle/probe suite in benchmarks/fortran_mesa/gyre_lapack_zeig_oracles."
@@ -1158,6 +1173,21 @@ kind = "driver"
 description = "GYRE Signed-Zero Rows (`#1301`)"
 workdir = "benchmarks/fortran_mesa/gyre_signed_zero_oracle"
 covered_subdirs = ["gyre_signed_zero_oracle"]
+modules = ["gyre"]
+requires_mesa = true
+requires_sdk = true
+requires_on_demand = false
+runnable_in_batch = true
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" BUILD_DIR=\"${SCRATCH_DIR}\" generate",
+]
+
+[[suites]]
+id = "gyre_site_oracles"
+kind = "driver"
+description = "GYRE MAX/MIN Call-Site Rows (`#1455`)"
+workdir = "benchmarks/fortran_mesa/gyre_site_oracles"
+covered_subdirs = ["gyre_site_oracles"]
 modules = ["gyre"]
 requires_mesa = true
 requires_sdk = true

@@ -27,12 +27,20 @@ fn hexs(v: &[f64]) -> String {
         .join(" ")
 }
 
+/// Driver directory that writes the rows file.
+const RECIPE: &str = "benchmarks/fortran_mesa/gyre_lapack_nan_oracle/";
+
 /// The rows of one section: `(id, inputs, reference outputs)`.
 fn rows(section: &str) -> Vec<(String, Vec<f64>, String)> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/data/mesa_26_4_1_gyre_lapack_nan_rows.tsv");
-    let text = std::fs::read_to_string(&path).expect(
-        "rows file (regenerate with the recipe in the driver directory)",
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!("rows file (regenerate with the recipe in {RECIPE}): {e}")
+    });
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("# generator: ") && l.contains(RECIPE)),
+        "rows file does not name its generator in {RECIPE}"
     );
     let mut out = Vec::new();
     for line in text
