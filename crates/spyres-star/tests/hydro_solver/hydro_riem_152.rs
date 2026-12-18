@@ -1030,31 +1030,40 @@ fn test_brunt_disabled_returns_nan_and_eval_surf_bc_rsp_and_irrad_uses_m() {
     m_no_b.controls.calculate_brunt_b = false;
     do_brunt_b(&mut m_no_b).expect("do_brunt_b disabled");
     do_brunt_n2(&mut m_no_b).expect("do_brunt_n2 disabled");
-    assert!(m_no_b.brunt_b.iter().all(|v| v.is_nan()));
+    assert!(m_no_b
+        .brunt_b
+        .iter()
+        .all(|v| v.to_bits() == spyres_utils::nan::SNAN_64));
     assert!(m_no_b
         .aux
         .mixing
         .unsmoothed_brunt_b
         .iter()
-        .all(|v| v.is_nan()));
-    assert!(m_no_b.brunt_n2.iter().all(|v| v.is_nan()));
+        .all(|v| v.to_bits() == spyres_utils::nan::SNAN_64));
+    assert!(m_no_b
+        .brunt_n2
+        .iter()
+        .all(|v| v.to_bits() == spyres_utils::nan::SNAN_64));
     assert!(m_no_b
         .aux
         .brunt_n2_composition_term
         .iter()
-        .all(|v| v.is_nan()));
+        .all(|v| v.to_bits() == spyres_utils::nan::SNAN_64));
 
     let mut m_no_n2 = model.clone();
     m_no_n2.controls.calculate_brunt_n2 = false;
     do_brunt_b(&mut m_no_n2).expect("do_brunt_b enabled");
     do_brunt_n2(&mut m_no_n2).expect("do_brunt_n2 disabled");
     assert!(m_no_n2.brunt_b.iter().all(|v| v.is_finite()));
-    assert!(m_no_n2.brunt_n2.iter().all(|v| v.is_nan()));
+    assert!(m_no_n2
+        .brunt_n2
+        .iter()
+        .all(|v| v.to_bits() == spyres_utils::nan::SNAN_64));
     assert!(m_no_n2
         .aux
         .brunt_n2_composition_term
         .iter()
-        .all(|v| v.is_nan()));
+        .all(|v| v.to_bits() == spyres_utils::nan::SNAN_64));
 
     // 2. `eval_surf_bc` with `rsp_flag` sets `T_surf = T(1)` and `P_surf = Peos(1)`
     //    with zero partials and tolerates `opacity[0] == 0.0`.
@@ -1189,13 +1198,18 @@ fn test_m4_b2_brunt_atm_and_temp_edge_parity() {
     m_t.controls.use_dprad_dm_form_of_t_gradient_eqn = true;
     m_t.controls.stop_for_bad_nums = true;
     m_t.save_start_values().expect("save_start_values");
-    m_t.lum[1] = f64::NAN;
+    m_t.lum[1] = f64::from_bits(0x7FF8_0000_0000_0000);
     let nvar = m_t.layout.nvar_hydro;
     let mut sys = HenyeySystem::new(m_t.nz, nvar, vec![1.0; m_t.nz * nvar]);
     let err_t = try_do1_temperature_eqn(&m_t, 1, &mut sys)
         .expect_err("NaN residual aborts fatally");
     assert!(!err_t.is_retriable());
-    assert!(sys.equ[nvar + m_t.layout.i_equ_l].is_nan());
+    // `hydro_temperature.f90:98` / `hydro_temperature.o:0x6db` applies `unary_minus_self`
+    // (`xorpd` sign-bit flip), turning `+0x7FF8_0000_0000_0000` into `0xFFF8_0000_0000_0000`.
+    assert_eq!(
+        sys.equ[nvar + m_t.layout.i_equ_l].to_bits(),
+        0xFFF8_0000_0000_0000
+    );
 }
 
 /// `extra_pressure` as an `other_pressure` hook sets it: one

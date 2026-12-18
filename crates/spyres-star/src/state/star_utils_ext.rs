@@ -1387,6 +1387,6 @@ mod tests {
         m.xa = vec![0.5; 3];
         do_boxcar_mixing(&mut m, 0.0, 1.0, 1.0, 1)
             .expect("zero dm_sum divides directly per upstream");
-        assert!(m.xa.iter().all(|v| v.is_nan()));
+        assert!(m.xa.iter().all(|v| v.to_bits() == 0xFFF8_0000_0000_0000));
     }
 }

@@ -754,11 +754,11 @@ fn test_627_630_719_688_micro_face_values_tau_checks_and_basic_vars() {
     //    `lnd`/`ln_t` pass through `exp` cleanly; `do_eos` rejects non-finite rho.
     let mut m_inf = model.clone();
     m_inf.lnd[0] = f64::INFINITY;
-    m_inf.ln_t[1] = f64::NAN;
+    m_inf.ln_t[1] = f64::from_bits(0x7FF8_0000_0000_0000);
     set_basic_vars(&mut m_inf)
         .expect("set_basic_vars propagates non-finite state like upstream");
     assert!(m_inf.rho[0].is_infinite());
-    assert!(m_inf.t[1].is_nan());
+    assert_eq!(m_inf.t[1].to_bits(), 0x7FF8_0000_0000_0000);
     assert!(
         crate::micro::micro::do_eos(&mut m_inf).is_err(),
         "do_eos must reject infinite density produced by set_basic_vars"
@@ -937,16 +937,21 @@ fn test_get_face_weights_zero_denom_produces_ieee_nan_without_fallback() {
     );
     model.dq = vec![0.0, 0.0];
     let (alfa, beta) = model.get_face_weights(1).expect("face weights");
-    assert!(alfa.is_nan(), "expected NaN alfa for dq_m1 + dq_00 == 0.0");
-    assert!(beta.is_nan(), "expected NaN beta for dq_m1 + dq_00 == 0.0");
-    let expected_alfa = model.dq[0] / (model.dq[0] + model.dq[1]);
-    let expected_beta = 1.0 - expected_alfa;
-    assert_eq!(alfa.to_bits(), expected_alfa.to_bits());
-    assert_eq!(beta.to_bits(), expected_beta.to_bits());
+    assert_eq!(
+        alfa.to_bits(),
+        0xFFF8_0000_0000_0000,
+        "expected 0xFFF8 NaN alfa for dq_m1 + dq_00 == 0.0"
+    );
+    assert_eq!(
+        beta.to_bits(),
+        0xFFF8_0000_0000_0000,
+        "expected 0xFFF8 NaN beta for dq_m1 + dq_00 == 0.0"
+    );
 
     let face_val = model.face_value_alfa_beta(&[10.0, 20.0], 1);
-    assert!(
-        face_val.is_nan(),
+    assert_eq!(
+        face_val.to_bits(),
+        0xFFF8_0000_0000_0000,
         "face_value_alfa_beta must propagate IEEE NaN rather than falling back to 0.5"
     );
 }

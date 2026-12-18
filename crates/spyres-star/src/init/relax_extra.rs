@@ -1641,7 +1641,11 @@ mod tests {
             1.0_f64.to_bits()
         );
         // `relax.o:0xb585`: `minsd new_value, cur_dq` preserves NaN `new_value`.
-        assert!(f_min_mesa(1.0e-4, f64::NAN).is_nan());
+        assert_eq!(
+            f_min_mesa(1.0e-4, f64::from_bits(0x7FF8_0000_0000_0000))
+                .to_bits(),
+            0x7FF8_0000_0000_0000
+        );
         assert_eq!(
             f_min_mesa(f64::NAN, 1.0e-4).to_bits(),
             1.0e-4_f64.to_bits()
