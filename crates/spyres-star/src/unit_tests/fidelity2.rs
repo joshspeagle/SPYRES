@@ -936,7 +936,7 @@ fn test_get_face_weights_zero_denom_produces_ieee_nan_without_fallback() {
         StarControls::default(),
     );
     model.dq = vec![0.0, 0.0];
-    let (alfa, beta) = model.get_face_weights(1);
+    let (alfa, beta) = model.get_face_weights(1).expect("face weights");
     assert!(alfa.is_nan(), "expected NaN alfa for dq_m1 + dq_00 == 0.0");
     assert!(beta.is_nan(), "expected NaN beta for dq_m1 + dq_00 == 0.0");
     let expected_alfa = model.dq[0] / (model.dq[0] + model.dq[1]);
@@ -948,5 +948,29 @@ fn test_get_face_weights_zero_denom_produces_ieee_nan_without_fallback() {
     assert!(
         face_val.is_nan(),
         "face_value_alfa_beta must propagate IEEE NaN rather than falling back to 0.5"
+    );
+}
+
+#[test]
+fn mesh_get_face_weights_returns_invalid_input_on_surface_face_zero() {
+    let model = crate::StarModel::new(
+        2,
+        vec![2, 7],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    let err = model
+        .get_face_weights(0)
+        .expect_err("surface face k == 0 must return InvalidInput");
+    assert!(
+        matches!(err, crate::controls::StarError::InvalidInput(_)),
+        "expected StarError::InvalidInput, got {err:?}"
+    );
+    assert!(!err.is_retriable());
+    assert!(
+        err.to_string().contains(
+            "bad k==1 for get_face_weights (star/private/star_utils.f90:4068)"
+        ),
+        "unexpected error message: {err}"
     );
 }

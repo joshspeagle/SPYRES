@@ -120,7 +120,7 @@ fn face_avg(
     if k == 0 {
         return w00(model, k);
     }
-    let (alfa, beta) = model.get_face_weights(k);
+    let (alfa, beta) = model.interior_face_weights(k);
     alfa * w00(model, k) + beta * wm1(model, k)
 }
 

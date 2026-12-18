@@ -956,7 +956,7 @@ pub fn get(fam: &str) -> Option<Binding> {
         // routine_map: get_face_weights -> mesh.rs StarModel::get_face_weights
         // (live in momentum, MLT, TDC and Riemann code).
         "GET_FACE_WEIGHTS" => model(|m, k, _| {
-            let (alfa, beta) = m.get_face_weights(k);
+            let (alfa, beta) = m.get_face_weights(k).map_err(|e| e.to_string())?;
             Ok(vec![
                 ("alfa", Value::Real(alfa)),
                 ("beta", Value::Real(beta)),

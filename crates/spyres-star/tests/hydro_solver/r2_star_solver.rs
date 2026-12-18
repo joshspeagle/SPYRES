@@ -1865,7 +1865,8 @@ fn r2_tdc_viscosity() {
                     let (peos, rho) = if idx == 0 {
                         (wrap_peos_00(model, idx), wrap_d_00(model, idx))
                     } else {
-                        let (alfa, beta) = model.get_face_weights(idx);
+                        let (alfa, beta) =
+                            model.get_face_weights(idx).expect("face weights");
                         (
                             alfa * wrap_peos_00(model, idx)
                                 + beta * wrap_peos_m1(model, idx),

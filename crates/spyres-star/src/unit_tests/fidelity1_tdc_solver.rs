@@ -33,7 +33,7 @@ fn test_eval1_work_pvsc_time_centred_with_captured_pvsc_start() {
     let pvsc_l = eval_pvsc_cell_ad(&model, k).val;
     let pvsc_r = eval_pvsc_cell_ad(&model, k - 1).val;
     assert!(pvsc_l > 0.0 && pvsc_r > 0.0);
-    let (alfa, beta) = model.get_face_weights(k);
+    let (alfa, beta) = model.get_face_weights(k).expect("face weights");
     let av =
         crate::hydro::work::eval1_a_times_v_face_v_flag_ad(&model, k, false)
             .val;
@@ -115,7 +115,7 @@ fn tdc_viscosity_test_model() -> StarModel {
 /// `star/private/tdc_hydro.f90:234-355` and `star_utils.f90:3785-4018`
 /// with plain `f64` arithmetic.
 fn hand_eq_div_w_face(model: &StarModel, k: usize) -> f64 {
-    let (alfa, beta) = model.get_face_weights(k);
+    let (alfa, beta) = model.get_face_weights(k).expect("face weights");
     let v00 = 0.5 * (model.v[k] + model.v[k + 1]);
     let vm1 = 0.5 * (model.v[k] + model.v[k - 1]);
     let r00 = 0.5 * (model.r[k] + model.r[k + 1]);
@@ -465,7 +465,7 @@ fn test_simple_pdv_work_mlt_pturb_time_centred_value_and_density_partials() {
     };
     let dwork_dm = eval(&model);
 
-    let (alfa_f, beta_f) = model.get_face_weights(k);
+    let (alfa_f, beta_f) = model.get_face_weights(k).expect("face weights");
     // `get_rho_face` reads `rho` (`star/private/star_utils.f90:3786-3796`).
     let rho_face = model.rho[k] * alfa_f + model.rho[k - 1] * beta_f;
     let coef = 0.6 * 2.0e5 * 2.0e5;
@@ -613,7 +613,7 @@ fn test_tdc_uq_dm_cell_u_flag_value() {
     let k = model.nz / 2;
     let pi = spyres_const::PI;
     let chi_div_w = |model: &StarModel, j: usize| {
-        let (alfa, beta) = model.get_face_weights(j);
+        let (alfa, beta) = model.get_face_weights(j).expect("face weights");
         let d_v_div_r =
             model.u[j - 1] / model.r[j - 1] - model.u[j] / model.r[j];
         let rho = alfa * model.rho[j] + beta * model.rho[j - 1];
@@ -674,7 +674,7 @@ fn test_tdc_density_form_face_value_and_chi_switch() {
     let nz = model.nz;
     model.aux.dxh_lnd = (0..nz).map(|j| 1.0e-6 * (j as f64 + 1.0)).collect();
     let got = compute_rho_form_of_d_v_div_r_face(&model, k);
-    let (alfa, beta) = model.get_face_weights(k);
+    let (alfa, beta) = model.get_face_weights(k).expect("face weights");
     let rho_face = alfa * model.rho[k] + beta * model.rho[k - 1];
     let dm_bar = 0.5 * (model.dm[k] + model.dm[k - 1]);
     let dlnrho_dt = (0.5 * model.aux.dxh_lnd[k]
@@ -727,7 +727,7 @@ fn test_tdc_scale_height_rsp_form() {
     let k = model.nz / 2;
     model.controls.use_rsp_form_of_scale_height = true;
     let hp = get_scale_height_face(&model, k).val;
-    let (alfa, beta) = model.get_face_weights(k);
+    let (alfa, beta) = model.get_face_weights(k).expect("face weights");
     let grav = model.cgrav[k] * model.m_grav[k] / (model.r[k] * model.r[k]);
     let expected = (alfa * model.peos[k] / model.rho[k]
         + beta * model.peos[k - 1] / model.rho[k - 1])

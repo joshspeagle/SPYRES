@@ -18,11 +18,11 @@ use spyres_star::{
     apply_overshoot_configs, build_pre_ms_model, clean_mixing_glitches,
     compute_convection_sigmas, do_adjust_mass, do_solve_omega_mix,
     do_struct_burn_mix, eval_henyey_equations, extract_history_row,
-    load_zams_model, locate_convection_boundaries, set_mdot, set_rotation_info,
-    set_start_of_step_info, star_evolve, star_evolve_step,
-    use_xh_to_update_i_rot_and_j_rot, EvolveStepReport, HenyeySolverReport,
-    OmegaMixOutcome, OvershootConfig, OvershootScheme, StarControls, StarError,
-    StarJobControls, StartOfStepCall, WindScheme,
+    finish_load_model_standalone, load_zams_model,
+    locate_convection_boundaries, set_mdot, set_rotation_info,
+    set_start_of_step_info, star_evolve, star_evolve_step, use_xh_to_update_i_rot_and_j_rot, EvolveStepReport,
+    HenyeySolverReport, OmegaMixOutcome, OvershootConfig, OvershootScheme,
+    StarControls, StarError, StarJobControls, StartOfStepCall, WindScheme,
 };
 
 use crate::star::star_py::PyStarModel;
@@ -133,6 +133,7 @@ impl PyStarModel {
         initial_mass: f64,
         initial_z: f64,
         initial_y: f64,
+        eval_hydro: bool,
     ) -> PyResult<Self> {
         let c = StarControls {
             initial_mass,
@@ -141,8 +142,15 @@ impl PyStarModel {
             zbase: initial_z,
             ..StarControls::default()
         };
-        let inner = load_zams_model(c, StarJobControls::default())
+        let mut inner = load_zams_model(c, StarJobControls::default())
             .map_err(to_py_err)?;
+        // Run `model_builder`'s `finish_load_model` sequence once
+        // (`star/private/init.f90:821, 1008-1017, 1042-1046`,
+        // `star/private/read_model.f90:69-205`) rather than embedding it in
+        // `load_zams_model`, so the job path does not run `set_vars` twice.
+        if eval_hydro {
+            finish_load_model_standalone(&mut inner).map_err(to_py_err)?;
+        }
         Ok(Self { inner })
     }
 
@@ -153,6 +161,7 @@ impl PyStarModel {
         initial_y: f64,
         t_c: f64,
         d_log10_p: f64,
+        eval_hydro: bool,
     ) -> PyResult<Self> {
         let c = StarControls {
             initial_mass,
@@ -167,9 +176,15 @@ impl PyStarModel {
             pre_ms_d_log10_p: d_log10_p,
             ..StarJobControls::default()
         };
-        Ok(Self {
-            inner: build_pre_ms_model(c, j).map_err(to_py_err)?,
-        })
+        let mut inner = build_pre_ms_model(c, j).map_err(to_py_err)?;
+        // Run `model_builder`'s `finish_load_model` sequence once
+        // (`star/private/init.f90:1001, 1042-1046`,
+        // `star/private/read_model.f90:69-205`) rather than in
+        // `build_pre_ms_model`, matching `job_init`.
+        if eval_hydro {
+            finish_load_model_standalone(&mut inner).map_err(to_py_err)?;
+        }
+        Ok(Self { inner })
     }
 
     /// Helper for `PyStarModel::set_primary_state`.

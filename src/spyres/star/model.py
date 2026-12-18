@@ -60,12 +60,12 @@ class StarModel(_arrays.StarModelArrays):
     ) -> StarModel:
         """Load a Zero-Age Main Sequence (ZAMS) model (`get_zams_model`)."""
         rm = _rust.RustStarModel.from_zams(
-            float(initial_mass), float(initial_z), float(initial_y)
+            float(initial_mass),
+            float(initial_z),
+            float(initial_y),
+            bool(eval_hydro),
         )
-        inst = cls(rm)
-        if eval_hydro:
-            inst._finish_load_model()
-        return inst
+        return cls(rm)
 
     @classmethod
     def from_pre_ms(
@@ -84,11 +84,9 @@ class StarModel(_arrays.StarModelArrays):
             float(initial_y),
             float(t_c),
             float(d_log10_p),
+            bool(eval_hydro),
         )
-        inst = cls(rm)
-        if eval_hydro:
-            inst._finish_load_model(skip_net=True, skip_net_jacobian=True)
-        return inst
+        return cls(rm)
 
     @classmethod
     def from_mod_str(

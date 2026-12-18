@@ -371,9 +371,10 @@ fn test_turb_support_unconditional_sc_and_thermohaline_fallbacks() {
         let mut model_sc_nan = build_bd_k375_k376_model();
         let face_lum_to_gradr = {
             set_mlt_vars(&mut model_sc_nan).expect("setup");
-            let target_gradr = model_sc_nan.grada[1]
-                * model_sc_nan.get_face_weights(1).0
-                + model_sc_nan.grada[0] * model_sc_nan.get_face_weights(1).1;
+            let (alfa, beta) =
+                model_sc_nan.get_face_weights(1).expect("face weights");
+            let target_gradr = model_sc_nan.grada[1] * alfa
+                + model_sc_nan.grada[0] * beta;
             target_gradr / model_sc_nan.gradr[1]
         };
         model_sc_nan.controls.alpha_semiconvection = 0.0;

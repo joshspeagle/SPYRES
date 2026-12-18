@@ -552,7 +552,7 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
         calc_ptot_cell_ad(&m, 1, false, false).expect("calc_ptot_cell_ad");
     let ptot1_shift =
         calc_ptot_cell_ad(&m, 1, true, false).expect("calc_ptot_cell_ad");
-    let (alfa, beta) = m.get_face_weights(1);
+    let (alfa, beta) = m.get_face_weights(1).expect("face weights");
     let rho_face = alfa * m.rho[1] + beta * m.rho[0];
     let mlt_now = m.controls.mlt_pturb_factor
         * spyres_math::pow2(m.aux.mlt_vc_old[1])
@@ -1259,7 +1259,7 @@ fn test_face_work_extra_p_time_weights_neighbouring_cells() {
             .expect("eval1_work_v_flag_ad");
         m.controls.use_other_pressure = false;
         let extra_p = if k > 0 {
-            let (alfa, beta) = m.get_face_weights(k);
+            let (alfa, beta) = m.get_face_weights(k).expect("face weights");
             alfa * m.aux.extra_pressure[k]
                 + beta * m.aux.extra_pressure[k - 1].shift_m1()
         } else {
