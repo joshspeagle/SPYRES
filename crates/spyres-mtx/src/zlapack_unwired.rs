@@ -1185,12 +1185,15 @@ pub fn zgbtrf(
 
     for j in (1..=mn).step_by(nb) {
         let jb = nb.min(mn - j + 1);
-        let i2 = (kl - jb).min(m - j - jb + 1);
-        let i3 = if m + 1 >= j + kl {
-            jb.min(m - j - kl + 1)
-        } else {
-            0
-        };
+        // `I2 = MIN(KL-JB, M-J-JB+1)`, `I3 = MIN(JB, M-J-KL+1)`
+        // (`SRC/zgbtrf.f:287-288`) are signed and may be zero or negative;
+        // every consumer tests `> 0` (`:365`, `:415`, `:426`, `:456`,
+        // `:467`, `:522`), so the `usize` copies clamp at zero (#1968).
+        let (ji, jbi, kli) = (j as isize, jb as isize, kl as isize);
+        let i2s = (kli - jbi).min(m as isize - ji - jbi + 1);
+        let i3s = jbi.min(m as isize - ji - kli + 1);
+        let i2 = i2s.max(0) as usize;
+        let i3 = i3s.max(0) as usize;
 
         for jj in j..(j + jb) {
             if jj + kv <= n {
@@ -1252,6 +1255,7 @@ pub fn zgbtrf(
             } else if info == 0 {
                 info = jj;
             }
+            // `NW = MIN(JJ-J+1, I3)` (`:364`), skipped unless `NW > 0`.
             let nw = (jj - j + 1).min(i3);
             if nw > 0 {
                 let src = &ab[ix(kv + kl + 1 - jj + j, jj, ldab)..];
@@ -1260,8 +1264,15 @@ pub fn zgbtrf(
         }
 
         if j + jb <= n {
-            let j2 = (ju - j + 1).min(kv) - jb;
-            let j3 = if ju >= j + kv { ju - j - kv + 1 } else { 0 };
+            // `J2 = MIN(JU-J+1, KV) - JB`, `J3 = MAX(0, JU-J-KV+1)`
+            // (`:373-374`): `J2` is negative when zero pivots leave `JU`
+            // short of the block, and upstream then skips every `J2 > 0`
+            // branch (`:406`) (#1968).
+            let jui = ju as isize;
+            let j2s = (jui - ji + 1).min(kv as isize) - jbi;
+            let j3s = (jui - ji - kv as isize + 1).max(0);
+            let j2 = j2s.max(0) as usize;
+            let j3 = j3s as usize;
             if j2 > 0 {
                 zlaswp(
                     j2,
@@ -1276,6 +1287,8 @@ pub fn zgbtrf(
             for i in j..(j + jb) {
                 ipiv[i - 1] += j - 1;
             }
+            // `K2 = J-1+JB+J2` (`:391`) is read only when `J3 > 0`, which
+            // implies `J2 = KV - JB >= 0`, so the clamped `j2` is exact.
             let k2 = j - 1 + jb + j2;
             for i in 1..=j3 {
                 let jj = k2 + i;
