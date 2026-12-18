@@ -18,7 +18,7 @@
 | `api_subset` hits | 12 |
 | `upstream_faithful` hits | 11 |
 | `stale_scaffolding` hits | 20 |
-| Comment hits (stale comments) | 101 (49) |
+| Comment hits (stale comments) | 98 (46) |
 
 ## Tracked Production Code Branches
 
@@ -102,7 +102,7 @@ None.
   - `crates/spyres-star/src/pulse/pulse.rs` (`get_pulse_data_select`): `PulseWriteError::Unsupported(format!("{what} ({at})"))`
   - `crates/spyres-star/src/pulse/saio.rs` (`gyre_to_pulse_write_err`): `PulseWriteError::Unsupported(format!("{what} ({at})"))`
   - `crates/spyres-star/src/pulse/saio.rs` (`gyre_to_pulse_write_err`): `GyreDataError::Unported { what, at } => {`
-- **Advisory stale comment hits:** 49
+- **Advisory stale comment hits:** 46
   - `crates/spyres-adipls/src/adipls_kernels.rs` (`adipls_kernels`): `//! its debug writes never run and are not ported.`
   - `crates/spyres-adipls/src/error.rs` (`error`): `/// Attempted to execute an unported or unsupported ADIPLS control path`
   - `crates/spyres-astero/src/pulse/adipls_support.rs` (`adipls_support`): `/// Preserves the 'GyreDataError::Unported -> InvalidInput' and`
@@ -130,15 +130,12 @@ None.
   - `crates/spyres-schema/src/validation.rs` (`validation`): `/// Known upstream sections not yet implemented (e.g., 'stella', 'multi_stars_job').`
   - `crates/spyres-star/src/controls/job_rotation.rs` (`job_rotation`): `/// The notes on ['set_rotation_flag_on'] about unported and unstored arrays`
   - `crates/spyres-star/src/controls/op_mono.rs` (`op_mono`): `//! not ported yet ('#286'); see ['crate::micro::op_mono'] for the points where`
-  - `crates/spyres-star/src/controls/star_job.rs` (`star_job`): `/// 'relax_initial_angular_momentum' (not ported; an error, #436).`
-  - `crates/spyres-star/src/controls/star_job.rs` (`star_job`): `/// from the file's two state variables (not ported, #436).`
   - `crates/spyres-star/src/hydro/brunt_surf.rs` (`brunt_surf`): `/// which are not ported; the standard path calls 'kap_get' without it`
   - `crates/spyres-star/src/init/job_init.rs` (`job_init`): `/// 'fill_arrays_with_NaNs' is not ported (#1704).`
   - `crates/spyres-star/src/inlist/inventory/copy_cleaned.rs` (`copy_cleaned`): `//! Case staging helper copying MESA cases with unported control overrides stripped.`
   - `crates/spyres-star/src/inlist/inventory/star_controls.rs` (`star_controls`): `/// is not ported. Set to '.true.', it is an unsupported control ('#147').`
   - `crates/spyres-star/src/inlist/parser.rs` (`parser`): `/// SPYRES has not yet implemented. Unknown/misspelled keys, unknown`
   - `crates/spyres-star/src/inlist/parser.rs` (`parser`): `/// case handler is not ported) honour it the same way.`
-  - `crates/spyres-star/src/mesh/remove_surface_cut.rs` (`remove_surface_cut`): `// not ported, #505; default '.false.'). The ZAMS model is built without`
   - `crates/spyres-star/src/micro/op_mono.rs` (`op_mono`): `//! Not ported: the ''mombarg'' radiative accelerations`
   - `crates/spyres-star/src/micro/op_mono.rs` (`op_mono`): `//! the cell reads, and that store is not ported: '#906'. Failures of`
   - `crates/spyres-star/src/micro/op_mono.rs` (`op_mono`): `/// (not ported), and wherever upstream reads values it never set`

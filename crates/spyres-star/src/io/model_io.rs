@@ -721,6 +721,7 @@ fn read_properties<'a>(
         ..SavedModelProperties::default()
     };
     let mut total_energy = 0.0_f64;
+    let mut saw_species = false;
     let mut file_type_opt: Option<u32> = None;
     let mut header_line = String::new();
     let mut header_cols = Vec::new();
@@ -776,17 +777,24 @@ fn read_properties<'a>(
                 props.n_shells = i64::try_from(parsed).unwrap_or(i64::MAX);
             }
             "species" => {
-                let sp = v.parse::<usize>().map_err(|e| {
+                let sp = v.parse::<i64>().map_err(|e| {
                     StarError::IoError(format!(
                         "invalid .mod species '{v}': {e}"
                     ))
                 })?;
+                if sp < 0 {
+                    return Err(StarError::IoError(String::from(
+                        "do_read_model: missing required properties \
+                         (species < 0, star/private/read_model.f90:290)",
+                    )));
+                }
                 if sp == 0 {
                     return Err(StarError::IoError(String::from(
                         "invalid .mod species 0",
                     )));
                 }
-                props.species = i64::try_from(sp).unwrap_or(i64::MAX);
+                props.species = sp;
+                saw_species = true;
             }
             "num_retries" => {
                 let parsed = v.parse::<usize>().map_err(|e| {
@@ -828,6 +836,12 @@ fn read_properties<'a>(
                 let _ = parse_property_line(trimmed, &mut props);
             }
         }
+    }
+    if !saw_species {
+        return Err(StarError::IoError(String::from(
+            "missing species in .mod header; upstream leaves species unset \
+             (star/private/read_model.f90:281,817; #169, deferred #1949)",
+        )));
     }
 
     let mod_powers = [
@@ -1091,6 +1105,18 @@ fn write_saved_factor_warning(name: &str, x: f64) {
     println!();
 }
 
+/// Hook invoked inside [`read_mod_str_with_net_hook`] at the upstream
+/// `do_read_saved_model` `set_net` site (`star/private/read_model.f90:381`).
+pub(crate) type ModNetSetupHook<'a> =
+    &'a mut dyn FnMut(
+        &StarControls,
+        &StarJobControls,
+        usize,
+        f64,
+        f64,
+        f64,
+    ) -> Result<StarModel, StarError>;
+
 /// Parses a MESA `.mod` text file (`star/private/read_model.f90`), resolving
 /// any non-empty network name against `search_dir` before falling back to the
 /// built-in network bundle (`net/private/net_initialize.f90:286-302`).
@@ -1100,15 +1126,39 @@ fn write_saved_factor_warning(name: &str, x: f64) {
 /// fail validation.
 pub fn read_mod_str_with_dir(
     text: &str,
+    controls: StarControls,
+    job: StarJobControls,
+    search_dir: Option<&std::path::Path>,
+) -> Result<StarModel, StarError> {
+    read_mod_str_with_net_hook(text, controls, job, search_dir, None, false)
+}
+
+/// [`read_mod_str_with_dir`] with an optional `set_net` hook invoked at the
+/// upstream `do_read_saved_model` site (`star/private/read_model.f90:381`)
+/// after header `species`/`mstar`/`xmstar`/`M_center` and `file_type` bits are
+/// set and before `get_chem_col_names` / array allocation.
+///
+/// When `only_if_rsp` is `true`, `net_hook` runs only if the `.mod` carries
+/// `RSP_flag = true`, preventing duplicate `set_rate_factors` invocations when
+/// the caller skips non-RSP models.
+///
+/// # Errors
+/// Returns [`StarError`] if headers, zone columns, `net_hook`, or network setup fail.
+pub(crate) fn read_mod_str_with_net_hook(
+    text: &str,
     mut controls: StarControls,
     mut job: StarJobControls,
     search_dir: Option<&std::path::Path>,
+    mut net_hook: Option<ModNetSetupHook<'_>>,
+    only_if_rsp: bool,
 ) -> Result<StarModel, StarError> {
     let mut lines = text.lines();
     let parsed = read_properties(&mut lines, &controls, &job.net_name)?;
     let props = parsed.props;
     let nz = usize::try_from(props.n_shells).unwrap_or(0);
-    let header_species = usize::try_from(props.species).ok().filter(|&s| s > 0);
+    let header_species = usize::try_from(props.species).map_err(|_| {
+        StarError::IoError(String::from("invalid .mod species"))
+    })?;
     let m_msun = props.m_div_msun;
     controls.initial_z = props.initial_z;
     job.net_name = props.net_name;
@@ -1191,10 +1241,61 @@ pub fn read_mod_str_with_dir(
     let (lnr_idx, lum_idx, dq_idx) =
         (find_col("lnR")?, find_col("L")?, find_col("dq")?);
 
+    // `read_model.f90:344-353`: apply `file_type` bits before `set_net`
+    // (`:381`) when the `.mod` header provides them.
+    if let Some(ft) = parsed.file_type_opt {
+        let bit = |b: u32| (ft & (1 << b)) != 0;
+        controls.v_flag = bit(BIT_FOR_VELOCITY);
+        controls.u_flag = bit(BIT_FOR_U);
+        controls.rotation_flag = bit(BIT_FOR_ROTATION);
+        controls.d_omega_flag = bit(BIT_FOR_D_OMEGA);
+        controls.am_nu_rot_flag = bit(BIT_FOR_AM_NU_ROT);
+        controls.rti_flag = bit(BIT_FOR_RTI);
+        // `s% RSP_flag = BTEST(file_type, bit_for_RSP)` and likewise
+        // `RSP2_flag` (`read_model.f90:352-353`).
+        controls.rsp_flag = bit(BIT_FOR_RSP);
+        controls.rsp2_flag = bit(BIT_FOR_RSP2);
+        let _ = ft & (1 << BIT_FOR_NO_L_BASIC_VARIABLE);
+    }
+
+    let pre_mstar = m_msun * M_SUN;
+    let (pre_xmstar, pre_m_center) = if props.xmstar >= 0.0 {
+        (props.xmstar, pre_mstar - props.xmstar)
+    } else {
+        (pre_mstar, 0.0)
+    };
+    // Structural SPYRES guard (no upstream line): `rsp/driver.rs` peeks at
+    // `load_saved_model` before `job_init.rs`, so run `net_hook` there only
+    // when the parsed `rsp_flag` matches `rsp/driver.rs`'s handled check.
+    let will_set_rsp_flag = if parsed.file_type_opt.is_some() {
+        controls.rsp_flag
+    } else {
+        parsed.header_cols.iter().any(|c| c == "et_RSP")
+    };
+    let should_run_net_hook =
+        net_hook.is_some() && (!only_if_rsp || will_set_rsp_flag);
+    let net_shell = if should_run_net_hook {
+        let hook = net_hook.as_mut().expect("checked Some");
+        Some(hook(
+            &controls,
+            &job,
+            header_species,
+            pre_mstar,
+            pre_xmstar,
+            pre_m_center,
+        )?)
+    } else {
+        None
+    };
+    if let Some(ref ns) = net_shell {
+        controls = ns.controls.clone();
+        job = ns.job.clone();
+    }
+
     let (iso_names, chem_id, perm) = get_chem_col_names(
         &parsed.header_line,
         &parsed.header_cols,
-        header_species,
+        Some(header_species),
         &job.net_name,
         search_dir,
     )?;
@@ -1214,27 +1315,7 @@ pub fn read_mod_str_with_dir(
     let vc_idx = col_pos("conv_vel").or_else(|| col_pos("mlt_vc"));
 
     let had_non_rsp_mod = et_rsp_idx.is_none();
-    // `read_model.f90:344-351`: the flags come from the file; the
-    // `&star_job` flag changes are applied afterwards to the loaded model
-    // (`run_star_support.f90:2056-2136`, `crate::init::job_flags`).
-    if let Some(ft) = parsed.file_type_opt {
-        let bit = |b: u32| (ft & (1 << b)) != 0;
-        controls.v_flag = bit(BIT_FOR_VELOCITY);
-        controls.u_flag = bit(BIT_FOR_U);
-        controls.rotation_flag = bit(BIT_FOR_ROTATION);
-        controls.d_omega_flag = bit(BIT_FOR_D_OMEGA);
-        controls.am_nu_rot_flag = bit(BIT_FOR_AM_NU_ROT);
-        controls.rti_flag = bit(BIT_FOR_RTI);
-        // `s% RSP_flag = BTEST(file_type, bit_for_RSP)` and likewise
-        // `RSP2_flag` (`read_model.f90:352-353`). The `change_RSP_flag` and
-        // `change_RSP2_flag` changes come later, in `do_star_job_controls_after`
-        // (`star/job/run_star_support.f90:2091-2103`,
-        // `crate::init::job_flags::do_star_job_rsp_flags`).
-        controls.rsp_flag = bit(BIT_FOR_RSP);
-        controls.rsp2_flag = bit(BIT_FOR_RSP2);
-        // `bit_for_no_L_basic_variable` still carries the `L` column (`read_model.f90:354, 610`).
-        let _ = ft & (1 << BIT_FOR_NO_L_BASIC_VARIABLE);
-    } else {
+    if parsed.file_type_opt.is_none() {
         controls.v_flag = v_idx.is_some();
         controls.u_flag = u_idx.is_some();
         controls.rotation_flag = omega_idx.is_some();
@@ -1244,6 +1325,9 @@ pub fn read_mod_str_with_dir(
     }
 
     let mut model = StarModel::new(nz, chem_id, job.clone(), controls);
+    if let Some(ns) = net_shell {
+        crate::init::job_init::apply_model_builder_net_state(&mut model, ns);
+    }
     model.aux.have_j_rot = j_rot_idx.is_some()
         || parsed
             .file_type_opt
@@ -1533,5 +1617,41 @@ mod tests {
             assert_eq!(loaded.dt_next.to_bits(), (-1.0_f64).to_bits());
         }
         assert_eq!(loaded.dt_old.to_bits(), 0.0_f64.to_bits());
+    }
+
+    #[test]
+    fn read_mod_str_rejects_missing_species_header_key() {
+        let cat = NuclideCatalog::builtin_ref();
+        let h1 = cat.get_nuclide_index("h1").expect("h1");
+        let he4 = cat.get_nuclide_index("he4").expect("he4");
+        let mut model = StarModel::new(
+            2,
+            vec![h1, he4],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        model.job.net_name.clear();
+        model.dq = vec![0.6, 0.4];
+        model.xa = vec![0.7, 0.3, 0.7, 0.3];
+        model.lnd = vec![-20.0, -10.0];
+        model.ln_t = vec![10.0, 14.0];
+        model.ln_r = vec![24.0, 23.0];
+        model.lum = vec![1.0e33, 0.5e33];
+        let written = write_mod_string(&model).expect("write_mod_string");
+        let mut stripped: String = written
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("species "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        stripped.push('\n');
+        let err = read_mod_str(
+            &stripped,
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect_err("missing species key must return explicit error");
+        let msg = err.to_string();
+        assert!(msg.contains("read_model.f90:281,817"), "{msg}");
+        assert!(msg.contains("#1949"), "{msg}");
     }
 }
