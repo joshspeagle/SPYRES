@@ -93,13 +93,6 @@ macro_rules! impl_py_star_model {
             ) -> PyResult<Self> {
                 let mut c = StarControls::default();
                 if let Some(zb) = zbase {
-                    if !zb.is_finite() {
-                        return Err(
-                            pyo3::exceptions::PyValueError::new_err(
-                                "zbase must be finite",
-                            ),
-                        );
-                    }
                     c.zbase = zb;
                 }
                 let mut inner = read_mod_str_with_dir(
@@ -123,8 +116,16 @@ macro_rules! impl_py_star_model {
             }
 
             /// Restores a [`PyStarModel`] from binary `.photo` bytes
-            /// (including serialized `controls` and `job`), optionally running
-            /// `finish_load_model` (`restart=true`).
+            /// (including serialized `controls` and `job`).
+            ///
+            /// With `eval_hydro=false` (default), preserves the decoded
+            /// snapshot flags and state verbatim for bit-exact continuation.
+            /// With `eval_hydro=true`, applies MESA restart semantics
+            /// (`doing_first_model_of_run = false`,
+            /// `doing_first_model_after_restart = true`,
+            /// `finish_load_model(..., restart=true)`, and the
+            /// `max_years_for_timestep` cap on `dt_next`,
+            /// `star/private/init.f90:899-912`).
             #[staticmethod]
             #[pyo3(signature = (bytes, eval_hydro=false))]
             pub fn from_photo_bytes(

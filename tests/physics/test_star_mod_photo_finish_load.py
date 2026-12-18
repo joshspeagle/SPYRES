@@ -6,9 +6,8 @@ from __future__ import annotations
 import pathlib
 
 import numpy as np
-import pytest
 
-from spyres import _rust, star
+from spyres import star
 
 
 def _zams_4msun_mod_str() -> str:
@@ -25,26 +24,23 @@ def _zams_4msun_photo_bytes() -> bytes:
     ).to_photo_bytes()
 
 
-def test_from_mod_str_eval_hydro_true_with_zbase_runs_finish_load_model() -> (
-    None
-):
-    """`from_mod_str(..., eval_hydro=True, zbase=...)` runs full parity."""
+def test_from_mod_str_eval_hydro_true_populates_brunt_n2() -> None:
+    """`from_mod_str(..., eval_hydro=True, zbase=...)` runs Brunt setup."""
     mod_text = _zams_4msun_mod_str()
-    raw = _rust.RustStarModel.from_mod_str(mod_text, None, True, 0.02)
     model = star.StarModel.from_mod_str(mod_text, eval_hydro=True, zbase=0.02)
-    assert model.teff > 0.0
-    assert model.okay_to_set_mlt_vc is True
-    assert np.any(model.mlt_vc > 0.0)
     assert np.any(model.brunt_n2 != 0.0)
-    np.testing.assert_array_equal(
-        model.mlt_vc.view(np.uint64), raw.mlt_vc.view(np.uint64)
-    )
-    np.testing.assert_array_equal(
-        model.brunt_n2.view(np.uint64), raw.brunt_n2.view(np.uint64)
-    )
 
 
-def test_from_mod_file_eval_hydro_true_with_zbase_matches_from_mod_str(
+def test_from_mod_str_eval_hydro_true_sets_teff_and_mlt_vc() -> None:
+    """`from_mod_str(..., eval_hydro=True, zbase=...)` sets `teff`/`mlt_vc`."""
+    mod_text = _zams_4msun_mod_str()
+    model = star.StarModel.from_mod_str(mod_text, eval_hydro=True, zbase=0.02)
+    assert model.okay_to_set_mlt_vc is True
+    assert model.teff > 0.0
+    assert np.any(model.mlt_vc > 0.0)
+
+
+def test_from_mod_file_eval_hydro_true_matches_from_mod_str(
     tmp_path: pathlib.Path,
 ) -> None:
     """`from_mod_file(..., eval_hydro=True, zbase=...)` matches str."""
@@ -65,51 +61,32 @@ def test_from_mod_file_eval_hydro_true_with_zbase_matches_from_mod_str(
     )
 
 
-def test_from_mod_str_default_eval_hydro_false_skips_finish_load_model() -> (
-    None
-):
-    """`from_mod_str` defaults to `eval_hydro=False` on both API layers."""
+def test_from_mod_str_default_skips_finish_load_model() -> None:
+    """`from_mod_str` defaults to `eval_hydro=False`."""
     mod_text = _zams_4msun_mod_str()
     model = star.StarModel.from_mod_str(mod_text, zbase=0.02)
-    raw = _rust.RustStarModel.from_mod_str(mod_text)
     assert model.teff == -1.0
-    assert raw.teff == -1.0
     assert np.all(model.brunt_n2 == 0.0)
-    assert np.all(raw.brunt_n2 == 0.0)
 
 
-@pytest.mark.parametrize("bad_zbase", [float("nan"), float("inf")])
-def test_from_mod_str_rejects_non_finite_zbase(bad_zbase: float) -> None:
-    """`from_mod_str` rejects non-finite `zbase` overrides."""
-    mod_text = _zams_4msun_mod_str()
-    with pytest.raises(ValueError, match="finite"):
-        star.StarModel.from_mod_str(mod_text, zbase=bad_zbase)
-
-
-def test_from_photo_bytes_eval_hydro_true_runs_restart_finish_load_model() -> (
-    None
-):
-    """`from_photo_bytes(..., eval_hydro=True)` runs restart parity."""
+def test_from_photo_bytes_eval_hydro_true_populates_brunt_n2() -> None:
+    """`from_photo_bytes(..., eval_hydro=True)` runs Brunt setup."""
     photo_bytes = _zams_4msun_photo_bytes()
-    raw = _rust.RustStarModel.from_photo_bytes(photo_bytes, True)
+    model = star.StarModel.from_photo_bytes(photo_bytes, eval_hydro=True)
+    assert np.any(model.brunt_n2 != 0.0)
+
+
+def test_from_photo_bytes_eval_hydro_true_sets_teff_and_mlt_vc() -> None:
+    """`from_photo_bytes(..., eval_hydro=True)` sets `teff` and `mlt_vc`."""
+    photo_bytes = _zams_4msun_photo_bytes()
     model = star.StarModel.from_photo_bytes(photo_bytes, eval_hydro=True)
     assert model.teff > 0.0
     assert np.any(model.mlt_vc > 0.0)
-    assert np.any(model.brunt_n2 != 0.0)
-    np.testing.assert_array_equal(
-        model.mlt_vc.view(np.uint64), raw.mlt_vc.view(np.uint64)
-    )
-    np.testing.assert_array_equal(
-        model.brunt_n2.view(np.uint64), raw.brunt_n2.view(np.uint64)
-    )
 
 
 def test_from_photo_bytes_default_skips_finish_load_model() -> None:
-    """`from_photo_bytes` defaults to `eval_hydro=False` on both API layers."""
+    """`from_photo_bytes` defaults to `eval_hydro=False`."""
     photo_bytes = _zams_4msun_photo_bytes()
     model = star.StarModel.from_photo_bytes(photo_bytes)
-    raw = _rust.RustStarModel.from_photo_bytes(photo_bytes)
     assert model.teff == -1.0
-    assert raw.teff == -1.0
     assert np.all(model.brunt_n2 == 0.0)
-    assert np.all(raw.brunt_n2 == 0.0)

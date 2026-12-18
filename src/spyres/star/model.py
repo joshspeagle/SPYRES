@@ -153,10 +153,17 @@ class StarModel(_arrays.StarModelArrays):
     ) -> StarModel:
         """Restore a `StarModel` from binary `.photo` restart bytes.
 
+        With `eval_hydro=False` (default), preserves the decoded snapshot
+        flags and state verbatim for bit-exact continuation. With
+        `eval_hydro=True`, applies MESA restart semantics
+        (`doing_first_model_after_restart=True`,
+        `finish_load_model(restart=True)`, and the `max_years_for_timestep`
+        cap on `dt_next`).
+
         Args:
             data: Serialized `.photo` bytes.
-            eval_hydro: Run full `finish_load_model` (`restart=True`) after
-                decoding.
+            eval_hydro: Run full MESA restart `finish_load_model` after
+                decoding (`restart=True`).
 
         Returns:
             The restored `StarModel`.
