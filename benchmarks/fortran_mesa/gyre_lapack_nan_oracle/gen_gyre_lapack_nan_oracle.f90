@@ -1,27 +1,30 @@
 ! Program : gen_gyre_lapack_nan_oracle
 ! Purpose : exact IEEE-754 reference rows for DLAPY3, ZLARTG, DZNRM2, ZLASSQ,
-!           ZLARFG, ZSCAL, ZROT, ZLAQR1, ZLAQR0, and ZBDSQR with NaN,
-!           infinite, signed-zero, tiny, huge, and mixed arguments, from the
-!           MESA SDK x86_64-linux-26.6.1 crmath-slot liblapack/libblas that
-!           MESA 26.4.1 links (#1455, #1976, #1981). Existing DLAPY3, DLAPY3P,
-!           ZLARTG, and ZLARTGP rows stay unchanged; new sections pin the
-!           routed operand orders (#1980, #1981).
+!           ZLARFG, ZSCAL, ZROT, ZLAQR1, ZLAQR0, ZBDSQR, ZDROT, and ZLASR
+!           with NaN, infinite, signed-zero, tiny, huge, and mixed arguments,
+!           from the MESA SDK x86_64-linux-26.6.1 crmath-slot
+!           liblapack/libblas that MESA 26.4.1 links (#1455, #1976, #1981,
+!           #1984). Existing DLAPY3, DLAPY3P, ZLARTG, and ZLARTGP rows stay
+!           unchanged; new sections pin the routed operand orders (#1980,
+!           #1981, #1984).
 !
 ! Usage: gen_gyre_lapack_nan_oracle <out.tsv>
 !
 ! Records (tab separated; reals as Z16.16 bit patterns, complex as re im):
-!   DLAPY3  id  x y z             | w
-!   DLAPY3P id  x y z             | w       (NaNs with different payloads)
-!   ZLARTG  id  f g               | c s r
-!   ZLARTGP id  f g               | c s r   (NaNs with different payloads)
-!   DZNRM2  id  x(1..n)           | nrm
-!   ZLASSQ  id  scl sumsq x(1..n) | scl sumsq
-!   ZLARFG  id  alpha x1          | xu_a(re im) xu(re im) tau(re im) xg(re im)
-!   ZSCAL   id  za x              | xu(re im) xg(re im)  (unit & incx=2)
-!   ZROT    id  c s cx cy         | cx_u cy_u cx_g cy_g  (unit & incx=2)
-!   ZLAQR1  id  n h s1 s2         | v(1..n)
-!   ZLAQR0  id  defl_hi h00..h11  | info w(1..16)
-!   ZBDSQR  id  is_lo d(1..4) e.. | info d(1..4) e(1..3)
+!   DLAPY3  id  x y z                | w
+!   DLAPY3P id  x y z                | w       (NaNs with different payloads)
+!   ZLARTG  id  f g                  | c s r
+!   ZLARTGP id  f g                  | c s r   (NaNs with different payloads)
+!   DZNRM2  id  x(1..n)              | nrm
+!   ZLASSQ  id  scl sumsq x(1..n)    | scl sumsq
+!   ZLARFG  id  alpha x1             | xu_a(re im) xu(re im) tau(re im) xg(re im)
+!   ZSCAL   id  za x                 | xu(re im) xg(re im)  (unit & incx=2)
+!   ZROT    id  c s cx cy            | cx_u cy_u cx_g cy_g  (unit & incx=2)
+!   ZLAQR1  id  n h s1 s2            | v(1..n)
+!   ZLAQR0  id  defl_hi h00..h11     | info w(1..16)
+!   ZBDSQR  id  is_lo d(1..4) e..    | info d(1..4) e(1..3) vt(1..4,1) u(1,1..4)
+!   ZDROT   id  c s cx cy            | cx_u cy_u cx_g cy_g  (unit & incx=2)
+!   ZLASR   id  code c1 c2 s1 s2 a.. | a(1..3)              (12 combos)
 
 program gen_gyre_lapack_nan_oracle
 
@@ -36,13 +39,13 @@ program gen_gyre_lapack_nan_oracle
    complex(RD)        :: f, g, s, r
    real(RD), external :: dlapy3
 
-   external :: zlartg, zlassq, zlarfg, zscal, zrot, zlaqr1, zlaqr0, zbdsqr
+   external :: zlartg, zlassq, zlarfg, zscal, zrot, zlaqr1, zlaqr0, zbdsqr, zdrot, zlasr
    real(RD), external :: dznrm2
 
    call GET_COMMAND_ARGUMENT(1, fname)
    open(NEWUNIT=u, FILE=TRIM(fname), STATUS='REPLACE', ACTION='WRITE')
 
-   write(u, '(A)') '# SPYRES GYRE LAPACK/BLAS NaN and special-value rows (#1455, #1976, #1981)'
+   write(u, '(A)') '# SPYRES GYRE LAPACK/BLAS NaN and special-value rows (#1455, #1976, #1981, #1984)'
    write(u, '(A)') '# mesa_version: r26.4.1'
    write(u, '(A)') '# mesa_git_commit: c8c202662922a22b3efefa824473ad615c623afd'
    write(u, '(A)') '# mesa_zenodo_record: 19722306'
@@ -148,6 +151,8 @@ program gen_gyre_lapack_nan_oracle
    call emit_zlaqr1(u)
    call emit_zlaqr0(u)
    call emit_zbdsqr(u)
+   call emit_zdrot(u)
+   call emit_zlasr(u)
 
    close(u)
 
@@ -951,7 +956,7 @@ contains
       integer, intent(in)  :: u, is_lo
       integer, intent(inout) :: id
       real(RD), intent(in) :: d0(4), e0(3)
-      real(RD)             :: d(4), e(3), rwork(16), vin(8), vout(8)
+      real(RD)             :: d(4), e(3), rwork(16), vin(8), vout(24)
       complex(RD)          :: vt(4, 1), uvec(1, 4), c(1, 1)
       character(1)         :: uplo
       integer              :: k, info
@@ -969,9 +974,17 @@ contains
       call zbdsqr(uplo, 4, 1, 1, 0, d, e, vt, 4, uvec, 1, c, 1, rwork, info)
 
       vin = [DBLE(is_lo), d0(1), d0(2), d0(3), d0(4), e0(1), e0(2), e0(3)]
-      vout = [DBLE(info), d(1), d(2), d(3), d(4), e(1), e(2), e(3)]
+      vout(1) = DBLE(info)
+      vout(2:5) = d
+      vout(6:8) = e
+      do k = 1, 4
+         vout(8 + 2 * (k - 1) + 1) = REAL(vt(k, 1))
+         vout(8 + 2 * (k - 1) + 2) = AIMAG(vt(k, 1))
+         vout(16 + 2 * (k - 1) + 1) = REAL(uvec(1, k))
+         vout(16 + 2 * (k - 1) + 2) = AIMAG(uvec(1, k))
+      end do
       id = id + 1
-      call write_vec(u, 'ZBDSQR', id, vin, 8, vout, 8)
+      call write_vec(u, 'ZBDSQR', id, vin, 8, vout, 24)
    end subroutine run_zbdsqr_case
 
    subroutine emit_zbdsqr(u)
@@ -1114,6 +1127,210 @@ contains
          end if
       end do
    end subroutine emit_zbdsqr_mixed
+
+   subroutine run_zdrot_case(u, id, c, s, cx0, cy0)
+      integer, intent(in)     :: u
+      integer, intent(inout)  :: id
+      real(RD), intent(in)    :: c, s
+      complex(RD), intent(in) :: cx0, cy0
+      complex(RD)             :: cxu(1), cyu(1), cxg(2), cyg(1)
+      real(RD)                :: vin(6), vout(8)
+
+      cxu(1) = cx0
+      cyu(1) = cy0
+      call zdrot(1, cxu, 1, cyu, 1, c, s)
+
+      cxg(1) = cx0
+      cxg(2) = (0._RD, 0._RD)
+      cyg(1) = cy0
+      call zdrot(1, cxg, 2, cyg, 1, c, s)
+
+      vin = [c, s, REAL(cx0), AIMAG(cx0), REAL(cy0), AIMAG(cy0)]
+      vout = [REAL(cxu(1)), AIMAG(cxu(1)), REAL(cyu(1)), AIMAG(cyu(1)), &
+              REAL(cxg(1)), AIMAG(cxg(1)), REAL(cyg(1)), AIMAG(cyg(1))]
+      id = id + 1
+      call write_vec(u, 'ZDROT', id, vin, 6, vout, 8)
+   end subroutine run_zdrot_case
+
+   subroutine emit_zdrot(u)
+      integer, intent(in) :: u
+      real(RD)            :: sz(4), neg0, infp, n1, n2, n3, n4, n5, n6
+      integer(INT64)      :: rng
+      integer             :: id, i, j, k
+
+      id = 0
+      neg0 = nan_pay(11)
+      infp = nan_pay(9)
+      n1 = nan_pay(1)
+      n2 = nan_pay(2)
+      n3 = nan_pay(3)
+      n4 = nan_pay(4)
+      n5 = nan_pay(5)
+      n6 = nan_pay(6)
+
+      ! All-distinct NaN payloads
+      call run_zdrot_case(u, id, n1, n2, CMPLX(n3, n4, RD), CMPLX(n5, n6, RD))
+      ! Single-term and widened-zero isolation (unit and general stride)
+      call run_zdrot_case(u, id, n1, 0._RD, CMPLX(n2, 1._RD, RD), CMPLX(0._RD, 0._RD, RD))
+      call run_zdrot_case(u, id, n1, 0._RD, CMPLX(1._RD, n2, RD), CMPLX(0._RD, 0._RD, RD))
+      call run_zdrot_case(u, id, n1, 0._RD, CMPLX(0._RD, 0._RD, RD), CMPLX(n2, 1._RD, RD))
+      call run_zdrot_case(u, id, n1, 0._RD, CMPLX(0._RD, 0._RD, RD), CMPLX(1._RD, n2, RD))
+      call run_zdrot_case(u, id, 0._RD, n1, CMPLX(n2, 1._RD, RD), CMPLX(0._RD, 0._RD, RD))
+      call run_zdrot_case(u, id, 0._RD, n1, CMPLX(1._RD, n2, RD), CMPLX(0._RD, 0._RD, RD))
+      call run_zdrot_case(u, id, 0._RD, n1, CMPLX(0._RD, 0._RD, RD), CMPLX(n2, 1._RD, RD))
+      call run_zdrot_case(u, id, 0._RD, n1, CMPLX(0._RD, 0._RD, RD), CMPLX(1._RD, n2, RD))
+      call run_zdrot_case(u, id, 1._RD, 1._RD, CMPLX(n1, n2, RD), CMPLX(n3, n4, RD))
+      call run_zdrot_case(u, id, 2._RD, 0._RD, CMPLX(infp, 1._RD, RD), CMPLX(0._RD, 0._RD, RD))
+      call run_zdrot_case(u, id, 2._RD, 0._RD, CMPLX(1._RD, infp, RD), CMPLX(0._RD, 0._RD, RD))
+      call run_zdrot_case(u, id, 2._RD, 0._RD, CMPLX(0._RD, 0._RD, RD), CMPLX(infp, 1._RD, RD))
+      call run_zdrot_case(u, id, 2._RD, 0._RD, CMPLX(0._RD, 0._RD, RD), CMPLX(1._RD, infp, RD))
+      call run_zdrot_case(u, id, 0._RD, 2._RD, CMPLX(infp, 1._RD, RD), CMPLX(0._RD, 0._RD, RD))
+      call run_zdrot_case(u, id, 0._RD, 2._RD, CMPLX(1._RD, infp, RD), CMPLX(0._RD, 0._RD, RD))
+      call run_zdrot_case(u, id, 0._RD, 2._RD, CMPLX(0._RD, 0._RD, RD), CMPLX(infp, 1._RD, RD))
+      call run_zdrot_case(u, id, 0._RD, 2._RD, CMPLX(0._RD, 0._RD, RD), CMPLX(1._RD, infp, RD))
+      call run_zdrot_case(u, id, 2._RD, 0._RD, CMPLX(infp, n1, RD), CMPLX(0._RD, 0._RD, RD))
+      call run_zdrot_case(u, id, 2._RD, 0._RD, CMPLX(0._RD, 0._RD, RD), CMPLX(infp, n1, RD))
+      call run_zdrot_case(u, id, 0._RD, 2._RD, CMPLX(infp, n1, RD), CMPLX(0._RD, 0._RD, RD))
+      call run_zdrot_case(u, id, 0._RD, 2._RD, CMPLX(0._RD, 0._RD, RD), CMPLX(infp, n1, RD))
+      call run_zdrot_case(u, id, n1, 0._RD, CMPLX(n2, 1._RD, RD), CMPLX(n3, 1._RD, RD))
+      call run_zdrot_case(u, id, 0._RD, n1, CMPLX(n2, 1._RD, RD), CMPLX(n3, 1._RD, RD))
+
+      ! Signed zeros and unit signs
+      sz = [0._RD, neg0, 1._RD, -1._RD]
+      do i = 1, 4
+         do j = 1, 4
+            call run_zdrot_case(u, id, sz(i), sz(j), &
+               CMPLX(neg0, sz(5 - i), RD), CMPLX(sz(5 - j), neg0, RD))
+         end do
+      end do
+
+      rng = INT(Z'9D3F2A71C5E84B13', INT64)
+      do k = 1, 100
+         call run_zdrot_case(u, id, rand_mix(rng), rand_mix(rng), &
+            CMPLX(rand_mix(rng), rand_mix(rng), RD), &
+            CMPLX(rand_mix(rng), rand_mix(rng), RD))
+      end do
+   end subroutine emit_zdrot
+
+   subroutine run_zlasr_case(u, id, code, c1, c2, s1, s2, a0)
+      integer, intent(in)     :: u, code
+      integer, intent(inout)  :: id
+      real(RD), intent(in)    :: c1, c2, s1, s2
+      complex(RD), intent(in) :: a0(3)
+      real(RD)                :: cv(2), sv(2), vin(11), vout(6)
+      complex(RD)             :: al(3, 1), ar(1, 3)
+      character(1)            :: side, pivot, direct
+      integer                 :: m, n, lda
+
+      select case (code)
+      case (0)
+         side = 'L'; pivot = 'V'; direct = 'F'
+      case (1)
+         side = 'L'; pivot = 'V'; direct = 'B'
+      case (2)
+         side = 'R'; pivot = 'V'; direct = 'F'
+      case (3)
+         side = 'R'; pivot = 'V'; direct = 'B'
+      case (4)
+         side = 'L'; pivot = 'T'; direct = 'F'
+      case (5)
+         side = 'L'; pivot = 'T'; direct = 'B'
+      case (6)
+         side = 'R'; pivot = 'T'; direct = 'F'
+      case (7)
+         side = 'R'; pivot = 'T'; direct = 'B'
+      case (8)
+         side = 'L'; pivot = 'B'; direct = 'F'
+      case (9)
+         side = 'L'; pivot = 'B'; direct = 'B'
+      case (10)
+         side = 'R'; pivot = 'B'; direct = 'F'
+      case default
+         side = 'R'; pivot = 'B'; direct = 'B'
+      end select
+
+      cv = [c1, c2]
+      sv = [s1, s2]
+      if (side == 'L') then
+         m = 3; n = 1; lda = 3
+         al(:, 1) = a0
+         call zlasr(side, pivot, direct, m, n, cv, sv, al, lda)
+         vout = [REAL(al(1, 1)), AIMAG(al(1, 1)), REAL(al(2, 1)), AIMAG(al(2, 1)), &
+                 REAL(al(3, 1)), AIMAG(al(3, 1))]
+      else
+         m = 1; n = 3; lda = 1
+         ar(1, :) = a0
+         call zlasr(side, pivot, direct, m, n, cv, sv, ar, lda)
+         vout = [REAL(ar(1, 1)), AIMAG(ar(1, 1)), REAL(ar(1, 2)), AIMAG(ar(1, 2)), &
+                 REAL(ar(1, 3)), AIMAG(ar(1, 3))]
+      end if
+      vin = [DBLE(code), c1, c2, s1, s2, &
+             REAL(a0(1)), AIMAG(a0(1)), REAL(a0(2)), AIMAG(a0(2)), &
+             REAL(a0(3)), AIMAG(a0(3))]
+      id = id + 1
+      call write_vec(u, 'ZLASR', id, vin, 11, vout, 6)
+   end subroutine run_zlasr_case
+
+   subroutine run_zlasr_pair(u, id, code, c1, s1, x, y)
+      integer, intent(in)     :: u, code
+      integer, intent(inout)  :: id
+      real(RD), intent(in)    :: c1, s1
+      complex(RD), intent(in) :: x, y
+      complex(RD)             :: a0(3)
+
+      a0 = (0._RD, 0._RD)
+      if (code >= 8) then
+         a0(3) = x
+         a0(1) = y
+      else
+         a0(2) = x
+         a0(1) = y
+      end if
+      call run_zlasr_case(u, id, code, c1, 1._RD, s1, 0._RD, a0)
+   end subroutine run_zlasr_pair
+
+   subroutine emit_zlasr(u)
+      integer, intent(in) :: u
+      real(RD)            :: neg0, infp, n1, n2, n3, n4
+      complex(RD)         :: z0, a0(3)
+      integer             :: id, code
+
+      id = 0
+      neg0 = nan_pay(11)
+      infp = nan_pay(9)
+      n1 = nan_pay(1)
+      n2 = nan_pay(2)
+      n3 = nan_pay(3)
+      n4 = nan_pay(4)
+      z0 = (0._RD, 0._RD)
+
+      do code = 0, 11
+         ! Pin all 9 ZlasrOrder booleans, product/sum ties, and drop_widen0 sites
+         call run_zlasr_pair(u, id, code, n1, 0._RD, CMPLX(n2, 1._RD, RD), z0)
+         call run_zlasr_pair(u, id, code, 2._RD, 0._RD, CMPLX(infp, n1, RD), z0)
+         call run_zlasr_pair(u, id, code, 0._RD, n1, z0, CMPLX(n2, 1._RD, RD))
+         call run_zlasr_pair(u, id, code, 0._RD, 2._RD, z0, CMPLX(infp, n1, RD))
+         call run_zlasr_pair(u, id, code, n1, 0._RD, z0, CMPLX(n2, 1._RD, RD))
+         call run_zlasr_pair(u, id, code, 0._RD, n1, CMPLX(n2, 1._RD, RD), z0)
+         call run_zlasr_pair(u, id, code, 1._RD, 1._RD, CMPLX(n1, n3, RD), CMPLX(n2, n4, RD))
+         call run_zlasr_pair(u, id, code, n1, 0._RD, CMPLX(1._RD, n2, RD), z0)
+         call run_zlasr_pair(u, id, code, 0._RD, n1, z0, CMPLX(1._RD, n2, RD))
+         call run_zlasr_pair(u, id, code, n1, 0._RD, z0, CMPLX(1._RD, n2, RD))
+         call run_zlasr_pair(u, id, code, 0._RD, n1, CMPLX(1._RD, n2, RD), z0)
+         call run_zlasr_pair(u, id, code, 2._RD, 0._RD, CMPLX(infp, 1._RD, RD), z0)
+         call run_zlasr_pair(u, id, code, 0._RD, 2._RD, z0, CMPLX(infp, 1._RD, RD))
+         call run_zlasr_pair(u, id, code, 2._RD, 0._RD, CMPLX(1._RD, infp, RD), z0)
+         call run_zlasr_pair(u, id, code, 0._RD, 2._RD, z0, CMPLX(1._RD, infp, RD))
+         ! (c=1, s=0) early skip
+         a0 = [CMPLX(n1, neg0, RD), CMPLX(infp, n2, RD), CMPLX(neg0, n3, RD)]
+         call run_zlasr_case(u, id, code, 1._RD, 1._RD, 0._RD, 0._RD, a0)
+         ! Both rotations active
+         a0 = [CMPLX(n2, 1._RD, RD), CMPLX(infp, n3, RD), CMPLX(1._RD, n4, RD)]
+         call run_zlasr_case(u, id, code, 0.5_RD, n1, 0.25_RD, 0.75_RD, a0)
+         a0 = [CMPLX(neg0, 0._RD, RD), CMPLX(n4, infp, RD), CMPLX(n1, neg0, RD)]
+         call run_zlasr_case(u, id, code, 2._RD, -0.5_RD, n2, n3, a0)
+      end do
+   end subroutine emit_zlasr
 
    subroutine next_xorshift64(state)
       integer(INT64), intent(inout) :: state

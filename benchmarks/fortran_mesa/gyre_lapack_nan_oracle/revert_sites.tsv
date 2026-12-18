@@ -1,4 +1,4 @@
-# Single-site revert verification ledger for routed GYRE LAPACK/BLAS routines (#1980, #1981).
+# Single-site revert verification ledger for routed GYRE LAPACK/BLAS routines (#1980, #1981, #1984).
 file_line	function	mutation	expr	status	pinned_by	reason
 crates/spyres-gyre/src/lapack/zaux.rs:249	zlassq	swap	f_mul_mesa(ax, SBIG)	unobservable	-	guarded by ax > TBIG (finite/+Inf, non-NaN) with constant SBIG and abig >= 0
 crates/spyres-gyre/src/lapack/zaux.rs:250	zlassq	swap	f_add_mesa(abig, f_mul_mesa(t,t))	unobservable	-	guarded by ax > TBIG (finite/+Inf, non-NaN) with constant SBIG and abig >= 0
@@ -394,17 +394,17 @@ crates/spyres-gyre/src/lapack/zsvd.rs:1716	zbdsqr_tol	swap	f_mul_mesa(sn, d[i-2]
 crates/spyres-gyre/src/lapack/zsvd.rs:1726	zbdsqr_tol	swap	f_mul_mesa(cs, d[ll-1])	pinned	ZBDSQR:87	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1727	zbdsqr_tol	swap	f_mul_mesa(oldcs, h)	pinned	ZBDSQR:126	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1728	zbdsqr_tol	swap	f_mul_mesa(h, oldsn)	pinned	ZBDSQR:181	-
-crates/spyres-gyre/src/lapack/zsvd.rs:1750	zbdsqr_tol	swap	f_mul_mesa(f_sub_mesa(d[ll-1].abs(),shift), f_add_mesa(f_div_mesa(shift,d[ll-1]),sign(1.0,d[ll-1]),))	unobservable	-	idir==1 requires non-NaN d[ll-1],d[m-1] on entry; any top-to-bottom NaN reaching d[ll-1] sweeps that same NaN to (d[m-2],e[m-2],d[m-1]) so d[ll-1] and shift never hold two distinct NaNs, and sign(1.0,d[ll-1]) is non-NaN
-crates/spyres-gyre/src/lapack/zsvd.rs:1751	zbdsqr_tol	nan_tie	f_sub_mesa(d[ll-1].abs(), shift)	unobservable	-	idir==1 requires non-NaN d[ll-1],d[m-1] on entry; any top-to-bottom NaN reaching d[ll-1] sweeps that same NaN to (d[m-2],e[m-2],d[m-1]) so d[ll-1] and shift never hold two distinct NaNs, and sign(1.0,d[ll-1]) is non-NaN
-crates/spyres-gyre/src/lapack/zsvd.rs:1752	zbdsqr_tol	swap	f_add_mesa(f_div_mesa(shift,d[ll-1]), sign(1.0,d[ll-1]))	unobservable	-	idir==1 requires non-NaN d[ll-1],d[m-1] on entry; any top-to-bottom NaN reaching d[ll-1] sweeps that same NaN to (d[m-2],e[m-2],d[m-1]) so d[ll-1] and shift never hold two distinct NaNs, and sign(1.0,d[ll-1]) is non-NaN
-crates/spyres-gyre/src/lapack/zsvd.rs:1753	zbdsqr_tol	nan_tie	f_div_mesa(shift, d[ll-1])	unobservable	-	idir==1 requires non-NaN d[ll-1],d[m-1] on entry; any top-to-bottom NaN reaching d[ll-1] sweeps that same NaN to (d[m-2],e[m-2],d[m-1]) so d[ll-1] and shift never hold two distinct NaNs, and sign(1.0,d[ll-1]) is non-NaN
+crates/spyres-gyre/src/lapack/zsvd.rs:1750	zbdsqr_tol	swap	f_mul_mesa(f_sub_mesa(d[ll-1].abs(),shift), f_add_mesa(f_div_mesa(shift,d[ll-1]),sign(1.0,d[ll-1]),))	pinned	ZBDSQR:37	-
+crates/spyres-gyre/src/lapack/zsvd.rs:1751	zbdsqr_tol	nan_tie	f_sub_mesa(d[ll-1].abs(), shift)	pinned	ZBDSQR:37	-
+crates/spyres-gyre/src/lapack/zsvd.rs:1752	zbdsqr_tol	swap	f_add_mesa(f_div_mesa(shift,d[ll-1]), sign(1.0,d[ll-1]))	unobservable	-	sign(1.0, d[ll-1]) is +-1.0 (non-NaN), and in f_mul_mesa(1751, 1752) at 1750 the first operand (d[ll-1].abs() - shift) is already NaN whenever d[ll-1] or shift is NaN
+crates/spyres-gyre/src/lapack/zsvd.rs:1753	zbdsqr_tol	nan_tie	f_div_mesa(shift, d[ll-1])	unobservable	-	sign(1.0, d[ll-1]) is +-1.0 (non-NaN), and in f_mul_mesa(1751, 1752) at 1750 the first operand (d[ll-1].abs() - shift) is already NaN whenever d[ll-1] or shift is NaN
 crates/spyres-gyre/src/lapack/zsvd.rs:1763	zbdsqr_tol	swap	f_add_mesa(f_mul_mesa(d[i-1],cosr), f_mul_mesa(e[i-1],sinr))	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1764	zbdsqr_tol	swap	f_mul_mesa(d[i-1], cosr)	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1765	zbdsqr_tol	swap	f_mul_mesa(e[i-1], sinr)	unobservable	-	shifted QR second mul (*sinr/*sinl); dlartg returns NaN cos whenever sin is NaN (except f==0 with finite sin=+-1), so *cos dst always shadows *sin
 crates/spyres-gyre/src/lapack/zsvd.rs:1767	zbdsqr_tol	nan_tie	f_sub_mesa(f_mul_mesa(e[i-1],cosr), f_mul_mesa(d[i-1],sinr))	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1768	zbdsqr_tol	swap	f_mul_mesa(e[i-1], cosr)	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1769	zbdsqr_tol	swap	f_mul_mesa(d[i-1], sinr)	unobservable	-	shifted QR second mul (*sinr/*sinl); dlartg returns NaN cos whenever sin is NaN (except f==0 with finite sin=+-1), so *cos dst always shadows *sin
-crates/spyres-gyre/src/lapack/zsvd.rs:1771	zbdsqr_tol	swap	f_mul_mesa(sinr, d[i])	unverifiable_until_1984	-	unobservable in d/e (cos shadows sin in *cos+*sin), but NaN sin from g reaches zlasr (s*temp + c*A(j)) and changes U/VT; unverifiable until zlasr/zdrot are routed and U/VT are compared (#1984)
+crates/spyres-gyre/src/lapack/zsvd.rs:1771	zbdsqr_tol	swap	f_mul_mesa(sinr, d[i])	unobservable	-	idir==1 shifted QR: swapping 1771 requires NaN sinr_i and d[i], so f (1763) and cosl_i (1773) are NaN, and every subsequent f (1775) and cosr/cosl (k>i) is NaN; *cos dst shadows *sin in d/e, and both LVF (zlasr.o +0x260..+0x315, VT) and RVF (+0x490..+0x56c, U) have cy_first=true so c_x (dst of new_x) and c_y (dst of new_y) are NaN and shadow sinl/sinr for all j
 crates/spyres-gyre/src/lapack/zsvd.rs:1772	zbdsqr_tol	swap	f_mul_mesa(d[i], cosr)	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1775	zbdsqr_tol	swap	f_add_mesa(f_mul_mesa(e[i-1],cosl), f_mul_mesa(d[i],sinl))	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1776	zbdsqr_tol	swap	f_mul_mesa(e[i-1], cosl)	pinned	ZBDSQR:1	-
@@ -412,7 +412,7 @@ crates/spyres-gyre/src/lapack/zsvd.rs:1777	zbdsqr_tol	swap	f_mul_mesa(d[i], sinl
 crates/spyres-gyre/src/lapack/zsvd.rs:1779	zbdsqr_tol	nan_tie	f_sub_mesa(f_mul_mesa(d[i],cosl), f_mul_mesa(e[i-1],sinl))	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1780	zbdsqr_tol	swap	f_mul_mesa(d[i], cosl)	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1781	zbdsqr_tol	swap	f_mul_mesa(e[i-1], sinl)	unobservable	-	shifted QR second mul (*sinr/*sinl); dlartg returns NaN cos whenever sin is NaN (except f==0 with finite sin=+-1), so *cos dst always shadows *sin
-crates/spyres-gyre/src/lapack/zsvd.rs:1784	zbdsqr_tol	swap	f_mul_mesa(sinl, e[i])	unverifiable_until_1984	-	unobservable in d/e (cos shadows sin in *cos+*sin), but NaN sin from g reaches zlasr (s*temp + c*A(j)) and changes U/VT; unverifiable until zlasr/zdrot are routed and U/VT are compared (#1984)
+crates/spyres-gyre/src/lapack/zsvd.rs:1784	zbdsqr_tol	swap	f_mul_mesa(sinl, e[i])	unobservable	-	idir==1 shifted QR: swapping 1784 requires NaN sinl_i and e[i], so f (1775) and every subsequent cosr/cosl (k>i) is NaN; *cos dst shadows *sin in d/e, and both LVF (zlasr.o +0x260..+0x315, VT) and RVF (+0x490..+0x56c, U) have cy_first=true so c_x (dst of new_x) and c_y (dst of new_y) are NaN and shadow sinr/sinl for all j
 crates/spyres-gyre/src/lapack/zsvd.rs:1785	zbdsqr_tol	swap	f_mul_mesa(e[i], cosl)	pinned	ZBDSQR:7	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1813	zbdsqr_tol	swap	f_mul_mesa(f_sub_mesa(d[m-1].abs(),shift), f_add_mesa(f_div_mesa(shift,d[m-1]),sign(1.0,d[m-1]),))	pinned	ZBDSQR:11	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1814	zbdsqr_tol	nan_tie	f_sub_mesa(d[m-1].abs(), shift)	pinned	ZBDSQR:11	-
@@ -424,7 +424,7 @@ crates/spyres-gyre/src/lapack/zsvd.rs:1828	zbdsqr_tol	swap	f_mul_mesa(e[i-2], si
 crates/spyres-gyre/src/lapack/zsvd.rs:1830	zbdsqr_tol	nan_tie	f_sub_mesa(f_mul_mesa(e[i-2],cosr), f_mul_mesa(d[i-1],sinr))	pinned	ZBDSQR:3	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1831	zbdsqr_tol	swap	f_mul_mesa(e[i-2], cosr)	pinned	ZBDSQR:3	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1832	zbdsqr_tol	swap	f_mul_mesa(d[i-1], sinr)	unobservable	-	shifted QR second mul (*sinr/*sinl); dlartg returns NaN cos whenever sin is NaN (except f==0 with finite sin=+-1), so *cos dst always shadows *sin
-crates/spyres-gyre/src/lapack/zsvd.rs:1834	zbdsqr_tol	swap	f_mul_mesa(sinr, d[i-2])	unverifiable_until_1984	-	unobservable in d/e (cos shadows sin in *cos+*sin), but NaN sin from g reaches zlasr (s*temp + c*A(j)) and changes U/VT; unverifiable until zlasr/zdrot are routed and U/VT are compared (#1984)
+crates/spyres-gyre/src/lapack/zsvd.rs:1834	zbdsqr_tol	swap	f_mul_mesa(sinr, d[i-2])	unobservable	-	idir==2 shifted QR: swapping 1834 requires NaN sinr_i and d[i-2], so f (1826), cosl_i (1836), and every subsequent cosr/cosl (k<i) is NaN, shadowing sinl/sinr in d/e and LVB (zlasr.o +0xa60..+0xb14, VT, cy_first=true); in RVB (+0x11d0..+0x12a2, U), step j=i-ll writes NaN to u[:,j] via NaN -sinr_i (even for dlartg(finite, Inf) -> cosr=0, sinr=default NaN), and by induction every step k<i sees NaN x=u[:,k+1-ll] and NaN cosr_k so cx_r_dst=true (cosr_k*x, dst of new_x) and sx_r_dst=false (x*-sinr_k, dst of new_y) shadow -sinr_k
 crates/spyres-gyre/src/lapack/zsvd.rs:1835	zbdsqr_tol	swap	f_mul_mesa(d[i-2], cosr)	pinned	ZBDSQR:3	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1838	zbdsqr_tol	swap	f_add_mesa(f_mul_mesa(e[i-2],cosl), f_mul_mesa(d[i-2],sinl))	pinned	ZBDSQR:3	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1839	zbdsqr_tol	swap	f_mul_mesa(e[i-2], cosl)	pinned	ZBDSQR:3	-
@@ -432,5 +432,204 @@ crates/spyres-gyre/src/lapack/zsvd.rs:1840	zbdsqr_tol	swap	f_mul_mesa(d[i-2], si
 crates/spyres-gyre/src/lapack/zsvd.rs:1842	zbdsqr_tol	nan_tie	f_sub_mesa(f_mul_mesa(d[i-2],cosl), f_mul_mesa(e[i-2],sinl))	pinned	ZBDSQR:3	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1843	zbdsqr_tol	swap	f_mul_mesa(d[i-2], cosl)	pinned	ZBDSQR:3	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1844	zbdsqr_tol	swap	f_mul_mesa(e[i-2], sinl)	unobservable	-	shifted QR second mul (*sinr/*sinl); dlartg returns NaN cos whenever sin is NaN (except f==0 with finite sin=+-1), so *cos dst always shadows *sin
-crates/spyres-gyre/src/lapack/zsvd.rs:1847	zbdsqr_tol	swap	f_mul_mesa(sinl, e[i-3])	unverifiable_until_1984	-	unobservable in d/e (cos shadows sin in *cos+*sin), but NaN sin from g reaches zlasr (s*temp + c*A(j)) and changes U/VT; unverifiable until zlasr/zdrot are routed and U/VT are compared (#1984)
+crates/spyres-gyre/src/lapack/zsvd.rs:1847	zbdsqr_tol	swap	f_mul_mesa(sinl, e[i-3])	no_witness_found	-	idir==2 shifted QR (g=sinl_i*e[i-3]): sweep 1 diverges in u[:,1] on d=[1,2,0x7FF8000000000001,10], e=[0.5,0xFFF8000000000002,1], uplo='U' (iter=2), but sweep 2 (iter=5) overwrites it because sweep 1 filled d[i-1] and e[ll-1..=i-2] with NaN (cosr_i becomes NaN); a witness requires a prior finite block burning 6*n^2-3 iterations before converging, and no witness was found across 216 committed + 642 searched ZBDSQR rows (600 random, 7 targeted_g, 10 targeted_inf, 24 targeted_uv, 1 pin_1847) or finite-block searches up to n=40 (max 0.499*6*n^2, 0 cases with info>0)
 crates/spyres-gyre/src/lapack/zsvd.rs:1848	zbdsqr_tol	swap	f_mul_mesa(e[i-3], cosl)	pinned	ZBDSQR:3	-
+crates/spyres-gyre/src/lapack/zblas.rs:216	zdrot_in	nan_tie	f_sub_mesa(f_mul_mesa(cy.re,c), f_mul_mesa(cy.im,0.0))	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:216	zdrot_in	drop_widen0	f_sub_mesa(f_mul_mesa(cy.re,c), f_mul_mesa(cy.im,0.0))	pinned	ZDROT:9	-
+crates/spyres-gyre/src/lapack/zblas.rs:216	zdrot_in	swap	f_mul_mesa(cy.re, c)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:216	zdrot_in	swap	f_mul_mesa(cy.im, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:217	zdrot_in	swap	f_add_mesa(f_mul_mesa(cy.im,c), f_mul_mesa(cy.re,0.0))	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:217	zdrot_in	drop_widen0_r	f_add_mesa(f_mul_mesa(cy.im,c), f_mul_mesa(cy.re,0.0))	pinned	ZDROT:8	-
+crates/spyres-gyre/src/lapack/zblas.rs:217	zdrot_in	swap	f_mul_mesa(cy.im, c)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:217	zdrot_in	swap	f_mul_mesa(cy.re, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:220	zdrot_in	nan_tie	f_sub_mesa(f_mul_mesa(cx.re,s), f_mul_mesa(cx.im,0.0))	pinned	ZDROT:7	-
+crates/spyres-gyre/src/lapack/zblas.rs:220	zdrot_in	drop_widen0	f_sub_mesa(f_mul_mesa(cx.re,s), f_mul_mesa(cx.im,0.0))	pinned	ZDROT:12	-
+crates/spyres-gyre/src/lapack/zblas.rs:220	zdrot_in	swap	f_mul_mesa(cx.re, s)	pinned	ZDROT:6	-
+crates/spyres-gyre/src/lapack/zblas.rs:220	zdrot_in	swap	f_mul_mesa(cx.im, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:221	zdrot_in	swap	f_add_mesa(f_mul_mesa(cx.im,s), f_mul_mesa(cx.re,0.0))	pinned	ZDROT:6	-
+crates/spyres-gyre/src/lapack/zblas.rs:221	zdrot_in	drop_widen0_r	f_add_mesa(f_mul_mesa(cx.im,s), f_mul_mesa(cx.re,0.0))	pinned	ZDROT:11	-
+crates/spyres-gyre/src/lapack/zblas.rs:221	zdrot_in	swap	f_mul_mesa(cx.im, s)	pinned	ZDROT:7	-
+crates/spyres-gyre/src/lapack/zblas.rs:221	zdrot_in	swap	f_mul_mesa(cx.re, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:224	zdrot_in	nan_tie	f_sub_mesa(c_y.re, s_x.re)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:225	zdrot_in	nan_tie	f_sub_mesa(c_y.im, s_x.im)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:228	zdrot_in	nan_tie	f_sub_mesa(f_mul_mesa(cx.re,c), f_mul_mesa(cx.im,0.0))	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:228	zdrot_in	drop_widen0	f_sub_mesa(f_mul_mesa(cx.re,c), f_mul_mesa(cx.im,0.0))	pinned	ZDROT:7	-
+crates/spyres-gyre/src/lapack/zblas.rs:228	zdrot_in	swap	f_mul_mesa(cx.re, c)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:228	zdrot_in	swap	f_mul_mesa(cx.im, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:229	zdrot_in	swap	f_add_mesa(f_mul_mesa(cx.im,c), f_mul_mesa(cx.re,0.0))	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:229	zdrot_in	drop_widen0_r	f_add_mesa(f_mul_mesa(cx.im,c), f_mul_mesa(cx.re,0.0))	pinned	ZDROT:6	-
+crates/spyres-gyre/src/lapack/zblas.rs:229	zdrot_in	swap	f_mul_mesa(cx.im, c)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:229	zdrot_in	swap	f_mul_mesa(cx.re, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:232	zdrot_in	nan_tie	f_sub_mesa(f_mul_mesa(cy.re,s), f_mul_mesa(cy.im,0.0))	pinned	ZDROT:9	-
+crates/spyres-gyre/src/lapack/zblas.rs:232	zdrot_in	drop_widen0	f_sub_mesa(f_mul_mesa(cy.re,s), f_mul_mesa(cy.im,0.0))	pinned	ZDROT:14	-
+crates/spyres-gyre/src/lapack/zblas.rs:232	zdrot_in	swap	f_mul_mesa(cy.re, s)	pinned	ZDROT:8	-
+crates/spyres-gyre/src/lapack/zblas.rs:232	zdrot_in	swap	f_mul_mesa(cy.im, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:233	zdrot_in	swap	f_add_mesa(f_mul_mesa(cy.im,s), f_mul_mesa(cy.re,0.0))	pinned	ZDROT:8	-
+crates/spyres-gyre/src/lapack/zblas.rs:233	zdrot_in	drop_widen0_r	f_add_mesa(f_mul_mesa(cy.im,s), f_mul_mesa(cy.re,0.0))	pinned	ZDROT:13	-
+crates/spyres-gyre/src/lapack/zblas.rs:233	zdrot_in	swap	f_mul_mesa(cy.im, s)	pinned	ZDROT:9	-
+crates/spyres-gyre/src/lapack/zblas.rs:233	zdrot_in	swap	f_mul_mesa(cy.re, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:236	zdrot_in	swap	f_add_mesa(c_x.re, s_y.re)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:237	zdrot_in	swap	f_add_mesa(c_x.im, s_y.im)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:250	zdrot_in	nan_tie	f_sub_mesa(f_mul_mesa(cy.re,c), f_mul_mesa(cy.im,0.0))	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:250	zdrot_in	drop_widen0	f_sub_mesa(f_mul_mesa(cy.re,c), f_mul_mesa(cy.im,0.0))	pinned	ZDROT:9	-
+crates/spyres-gyre/src/lapack/zblas.rs:250	zdrot_in	swap	f_mul_mesa(cy.re, c)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:250	zdrot_in	swap	f_mul_mesa(cy.im, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:251	zdrot_in	swap	f_add_mesa(f_mul_mesa(cy.im,c), f_mul_mesa(cy.re,0.0))	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:251	zdrot_in	drop_widen0_r	f_add_mesa(f_mul_mesa(cy.im,c), f_mul_mesa(cy.re,0.0))	pinned	ZDROT:8	-
+crates/spyres-gyre/src/lapack/zblas.rs:251	zdrot_in	swap	f_mul_mesa(cy.im, c)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:251	zdrot_in	swap	f_mul_mesa(cy.re, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:254	zdrot_in	nan_tie	f_sub_mesa(f_mul_mesa(s,cx.re), f_mul_mesa(0.0,cx.im))	pinned	ZDROT:7	-
+crates/spyres-gyre/src/lapack/zblas.rs:254	zdrot_in	drop_widen0	f_sub_mesa(f_mul_mesa(s,cx.re), f_mul_mesa(0.0,cx.im))	pinned	ZDROT:12	-
+crates/spyres-gyre/src/lapack/zblas.rs:254	zdrot_in	swap	f_mul_mesa(s, cx.re)	pinned	ZDROT:6	-
+crates/spyres-gyre/src/lapack/zblas.rs:254	zdrot_in	swap	f_mul_mesa(0.0, cx.im)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:255	zdrot_in	swap	f_add_mesa(f_mul_mesa(s,cx.im), f_mul_mesa(0.0,cx.re))	pinned	ZDROT:6	-
+crates/spyres-gyre/src/lapack/zblas.rs:255	zdrot_in	drop_widen0_r	f_add_mesa(f_mul_mesa(s,cx.im), f_mul_mesa(0.0,cx.re))	pinned	ZDROT:11	-
+crates/spyres-gyre/src/lapack/zblas.rs:255	zdrot_in	swap	f_mul_mesa(s, cx.im)	pinned	ZDROT:7	-
+crates/spyres-gyre/src/lapack/zblas.rs:255	zdrot_in	swap	f_mul_mesa(0.0, cx.re)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:258	zdrot_in	nan_tie	f_sub_mesa(c_y.re, s_x.re)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:259	zdrot_in	nan_tie	f_sub_mesa(c_y.im, s_x.im)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:262	zdrot_in	nan_tie	f_sub_mesa(f_mul_mesa(s,cy.re), f_mul_mesa(cy.im,0.0))	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:262	zdrot_in	drop_widen0	f_sub_mesa(f_mul_mesa(s,cy.re), f_mul_mesa(cy.im,0.0))	pinned	ZDROT:5	-
+crates/spyres-gyre/src/lapack/zblas.rs:262	zdrot_in	swap	f_mul_mesa(s, cy.re)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:262	zdrot_in	swap	f_mul_mesa(cy.im, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:263	zdrot_in	swap	f_add_mesa(f_mul_mesa(cy.re,0.0), f_mul_mesa(s,cy.im))	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:263	zdrot_in	drop_widen0_l	f_add_mesa(f_mul_mesa(cy.re,0.0), f_mul_mesa(s,cy.im))	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:263	zdrot_in	swap	f_mul_mesa(cy.re, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:263	zdrot_in	swap	f_mul_mesa(s, cy.im)	pinned	ZDROT:9	-
+crates/spyres-gyre/src/lapack/zblas.rs:266	zdrot_in	nan_tie	f_sub_mesa(f_mul_mesa(cx.re,c), f_mul_mesa(cx.im,0.0))	pinned	ZDROT:3	-
+crates/spyres-gyre/src/lapack/zblas.rs:266	zdrot_in	drop_widen0	f_sub_mesa(f_mul_mesa(cx.re,c), f_mul_mesa(cx.im,0.0))	pinned	ZDROT:12	-
+crates/spyres-gyre/src/lapack/zblas.rs:266	zdrot_in	swap	f_mul_mesa(cx.re, c)	pinned	ZDROT:2	-
+crates/spyres-gyre/src/lapack/zblas.rs:266	zdrot_in	swap	f_mul_mesa(cx.im, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:267	zdrot_in	swap	f_add_mesa(f_mul_mesa(cx.im,c), f_mul_mesa(cx.re,0.0))	pinned	ZDROT:2	-
+crates/spyres-gyre/src/lapack/zblas.rs:267	zdrot_in	drop_widen0_r	f_add_mesa(f_mul_mesa(cx.im,c), f_mul_mesa(cx.re,0.0))	pinned	ZDROT:11	-
+crates/spyres-gyre/src/lapack/zblas.rs:267	zdrot_in	swap	f_mul_mesa(cx.im, c)	pinned	ZDROT:3	-
+crates/spyres-gyre/src/lapack/zblas.rs:267	zdrot_in	swap	f_mul_mesa(cx.re, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zblas.rs:270	zdrot_in	swap	f_add_mesa(s_y.re, c_x.re)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zblas.rs:271	zdrot_in	swap	f_add_mesa(s_y.im, c_x.im)	pinned	ZDROT:1	-
+crates/spyres-gyre/src/lapack/zaux.rs:556	zlasr	flip_order	LVF.cy_first=true	pinned	ZLASR:1	-
+crates/spyres-gyre/src/lapack/zaux.rs:557	zlasr	flip_order	LVF.cx_r_dst=true	pinned	ZLASR:1	-
+crates/spyres-gyre/src/lapack/zaux.rs:558	zlasr	flip_order	LVF.cx_im_r_first=false	pinned	ZLASR:1	-
+crates/spyres-gyre/src/lapack/zaux.rs:559	zlasr	flip_order	LVF.sy_r_dst=false	pinned	ZLASR:3	-
+crates/spyres-gyre/src/lapack/zaux.rs:560	zlasr	flip_order	LVF.sy_im_r_first=false	pinned	ZLASR:3	-
+crates/spyres-gyre/src/lapack/zaux.rs:561	zlasr	flip_order	LVF.cy_r_dst=false	pinned	ZLASR:5	-
+crates/spyres-gyre/src/lapack/zaux.rs:562	zlasr	flip_order	LVF.cy_im_r_first=true	pinned	ZLASR:4	-
+crates/spyres-gyre/src/lapack/zaux.rs:563	zlasr	flip_order	LVF.sx_r_dst=false	pinned	ZLASR:6	-
+crates/spyres-gyre/src/lapack/zaux.rs:564	zlasr	flip_order	LVF.sx_im_r_first=true	pinned	ZLASR:2	-
+crates/spyres-gyre/src/lapack/zaux.rs:568	zlasr	flip_order	LVB.cy_first=true	pinned	ZLASR:19	-
+crates/spyres-gyre/src/lapack/zaux.rs:569	zlasr	flip_order	LVB.cx_r_dst=true	pinned	ZLASR:19	-
+crates/spyres-gyre/src/lapack/zaux.rs:570	zlasr	flip_order	LVB.cx_im_r_first=false	pinned	ZLASR:19	-
+crates/spyres-gyre/src/lapack/zaux.rs:571	zlasr	flip_order	LVB.sy_r_dst=false	pinned	ZLASR:21	-
+crates/spyres-gyre/src/lapack/zaux.rs:572	zlasr	flip_order	LVB.sy_im_r_first=false	pinned	ZLASR:21	-
+crates/spyres-gyre/src/lapack/zaux.rs:573	zlasr	flip_order	LVB.cy_r_dst=false	pinned	ZLASR:23	-
+crates/spyres-gyre/src/lapack/zaux.rs:574	zlasr	flip_order	LVB.cy_im_r_first=true	pinned	ZLASR:22	-
+crates/spyres-gyre/src/lapack/zaux.rs:575	zlasr	flip_order	LVB.sx_r_dst=false	pinned	ZLASR:24	-
+crates/spyres-gyre/src/lapack/zaux.rs:576	zlasr	flip_order	LVB.sx_im_r_first=true	pinned	ZLASR:20	-
+crates/spyres-gyre/src/lapack/zaux.rs:580	zlasr	flip_order	RVF.cy_first=true	pinned	ZLASR:37	-
+crates/spyres-gyre/src/lapack/zaux.rs:581	zlasr	flip_order	RVF.cx_r_dst=false	pinned	ZLASR:37	-
+crates/spyres-gyre/src/lapack/zaux.rs:582	zlasr	flip_order	RVF.cx_im_r_first=false	pinned	ZLASR:37	-
+crates/spyres-gyre/src/lapack/zaux.rs:583	zlasr	flip_order	RVF.sy_r_dst=false	pinned	ZLASR:39	-
+crates/spyres-gyre/src/lapack/zaux.rs:584	zlasr	flip_order	RVF.sy_im_r_first=false	pinned	ZLASR:39	-
+crates/spyres-gyre/src/lapack/zaux.rs:585	zlasr	flip_order	RVF.cy_r_dst=false	pinned	ZLASR:41	-
+crates/spyres-gyre/src/lapack/zaux.rs:586	zlasr	flip_order	RVF.cy_im_r_first=false	pinned	ZLASR:40	-
+crates/spyres-gyre/src/lapack/zaux.rs:587	zlasr	flip_order	RVF.sx_r_dst=false	pinned	ZLASR:42	-
+crates/spyres-gyre/src/lapack/zaux.rs:588	zlasr	flip_order	RVF.sx_im_r_first=true	pinned	ZLASR:38	-
+crates/spyres-gyre/src/lapack/zaux.rs:592	zlasr	flip_order	RVB.cy_first=false	pinned	ZLASR:55	-
+crates/spyres-gyre/src/lapack/zaux.rs:593	zlasr	flip_order	RVB.cx_r_dst=true	pinned	ZLASR:55	-
+crates/spyres-gyre/src/lapack/zaux.rs:594	zlasr	flip_order	RVB.cx_im_r_first=true	pinned	ZLASR:55	-
+crates/spyres-gyre/src/lapack/zaux.rs:595	zlasr	flip_order	RVB.sy_r_dst=true	pinned	ZLASR:57	-
+crates/spyres-gyre/src/lapack/zaux.rs:596	zlasr	flip_order	RVB.sy_im_r_first=true	pinned	ZLASR:57	-
+crates/spyres-gyre/src/lapack/zaux.rs:597	zlasr	flip_order	RVB.cy_r_dst=true	pinned	ZLASR:59	-
+crates/spyres-gyre/src/lapack/zaux.rs:598	zlasr	flip_order	RVB.cy_im_r_first=true	pinned	ZLASR:58	-
+crates/spyres-gyre/src/lapack/zaux.rs:599	zlasr	flip_order	RVB.sx_r_dst=false	pinned	ZLASR:60	-
+crates/spyres-gyre/src/lapack/zaux.rs:600	zlasr	flip_order	RVB.sx_im_r_first=false	pinned	ZLASR:56	-
+crates/spyres-gyre/src/lapack/zaux.rs:604	zlasr	flip_order	LTF.cy_first=true	pinned	ZLASR:73	-
+crates/spyres-gyre/src/lapack/zaux.rs:605	zlasr	flip_order	LTF.cx_r_dst=true	pinned	ZLASR:73	-
+crates/spyres-gyre/src/lapack/zaux.rs:606	zlasr	flip_order	LTF.cx_im_r_first=false	pinned	ZLASR:73	-
+crates/spyres-gyre/src/lapack/zaux.rs:607	zlasr	flip_order	LTF.sy_r_dst=false	pinned	ZLASR:75	-
+crates/spyres-gyre/src/lapack/zaux.rs:608	zlasr	flip_order	LTF.sy_im_r_first=false	pinned	ZLASR:75	-
+crates/spyres-gyre/src/lapack/zaux.rs:609	zlasr	flip_order	LTF.cy_r_dst=false	pinned	ZLASR:77	-
+crates/spyres-gyre/src/lapack/zaux.rs:610	zlasr	flip_order	LTF.cy_im_r_first=false	pinned	ZLASR:76	-
+crates/spyres-gyre/src/lapack/zaux.rs:611	zlasr	flip_order	LTF.sx_r_dst=false	pinned	ZLASR:78	-
+crates/spyres-gyre/src/lapack/zaux.rs:612	zlasr	flip_order	LTF.sx_im_r_first=true	pinned	ZLASR:74	-
+crates/spyres-gyre/src/lapack/zaux.rs:616	zlasr	flip_order	LTB.cy_first=true	pinned	ZLASR:91	-
+crates/spyres-gyre/src/lapack/zaux.rs:617	zlasr	flip_order	LTB.cx_r_dst=true	pinned	ZLASR:91	-
+crates/spyres-gyre/src/lapack/zaux.rs:618	zlasr	flip_order	LTB.cx_im_r_first=false	pinned	ZLASR:91	-
+crates/spyres-gyre/src/lapack/zaux.rs:619	zlasr	flip_order	LTB.sy_r_dst=false	pinned	ZLASR:93	-
+crates/spyres-gyre/src/lapack/zaux.rs:620	zlasr	flip_order	LTB.sy_im_r_first=false	pinned	ZLASR:93	-
+crates/spyres-gyre/src/lapack/zaux.rs:621	zlasr	flip_order	LTB.cy_r_dst=false	pinned	ZLASR:95	-
+crates/spyres-gyre/src/lapack/zaux.rs:622	zlasr	flip_order	LTB.cy_im_r_first=false	pinned	ZLASR:94	-
+crates/spyres-gyre/src/lapack/zaux.rs:623	zlasr	flip_order	LTB.sx_r_dst=false	pinned	ZLASR:96	-
+crates/spyres-gyre/src/lapack/zaux.rs:624	zlasr	flip_order	LTB.sx_im_r_first=true	pinned	ZLASR:92	-
+crates/spyres-gyre/src/lapack/zaux.rs:628	zlasr	flip_order	RTF.cy_first=false	pinned	ZLASR:109	-
+crates/spyres-gyre/src/lapack/zaux.rs:629	zlasr	flip_order	RTF.cx_r_dst=false	pinned	ZLASR:109	-
+crates/spyres-gyre/src/lapack/zaux.rs:630	zlasr	flip_order	RTF.cx_im_r_first=true	pinned	ZLASR:109	-
+crates/spyres-gyre/src/lapack/zaux.rs:631	zlasr	flip_order	RTF.sy_r_dst=true	pinned	ZLASR:111	-
+crates/spyres-gyre/src/lapack/zaux.rs:632	zlasr	flip_order	RTF.sy_im_r_first=true	pinned	ZLASR:111	-
+crates/spyres-gyre/src/lapack/zaux.rs:633	zlasr	flip_order	RTF.cy_r_dst=true	pinned	ZLASR:113	-
+crates/spyres-gyre/src/lapack/zaux.rs:634	zlasr	flip_order	RTF.cy_im_r_first=true	pinned	ZLASR:112	-
+crates/spyres-gyre/src/lapack/zaux.rs:635	zlasr	flip_order	RTF.sx_r_dst=false	pinned	ZLASR:114	-
+crates/spyres-gyre/src/lapack/zaux.rs:636	zlasr	flip_order	RTF.sx_im_r_first=false	pinned	ZLASR:110	-
+crates/spyres-gyre/src/lapack/zaux.rs:640	zlasr	flip_order	RTB.cy_first=false	pinned	ZLASR:127	-
+crates/spyres-gyre/src/lapack/zaux.rs:641	zlasr	flip_order	RTB.cx_r_dst=false	pinned	ZLASR:127	-
+crates/spyres-gyre/src/lapack/zaux.rs:642	zlasr	flip_order	RTB.cx_im_r_first=false	pinned	ZLASR:127	-
+crates/spyres-gyre/src/lapack/zaux.rs:643	zlasr	flip_order	RTB.sy_r_dst=false	pinned	ZLASR:129	-
+crates/spyres-gyre/src/lapack/zaux.rs:644	zlasr	flip_order	RTB.sy_im_r_first=false	pinned	ZLASR:129	-
+crates/spyres-gyre/src/lapack/zaux.rs:645	zlasr	flip_order	RTB.cy_r_dst=true	pinned	ZLASR:131	-
+crates/spyres-gyre/src/lapack/zaux.rs:646	zlasr	flip_order	RTB.cy_im_r_first=true	pinned	ZLASR:130	-
+crates/spyres-gyre/src/lapack/zaux.rs:647	zlasr	flip_order	RTB.sx_r_dst=false	pinned	ZLASR:132	-
+crates/spyres-gyre/src/lapack/zaux.rs:648	zlasr	flip_order	RTB.sx_im_r_first=true	pinned	ZLASR:128	-
+crates/spyres-gyre/src/lapack/zaux.rs:652	zlasr	flip_order	LBF.cy_first=true	pinned	ZLASR:145	-
+crates/spyres-gyre/src/lapack/zaux.rs:653	zlasr	flip_order	LBF.cx_r_dst=false	pinned	ZLASR:145	-
+crates/spyres-gyre/src/lapack/zaux.rs:654	zlasr	flip_order	LBF.cx_im_r_first=false	pinned	ZLASR:145	-
+crates/spyres-gyre/src/lapack/zaux.rs:655	zlasr	flip_order	LBF.sy_r_dst=false	pinned	ZLASR:147	-
+crates/spyres-gyre/src/lapack/zaux.rs:656	zlasr	flip_order	LBF.sy_im_r_first=true	pinned	ZLASR:147	-
+crates/spyres-gyre/src/lapack/zaux.rs:657	zlasr	flip_order	LBF.cy_r_dst=false	pinned	ZLASR:149	-
+crates/spyres-gyre/src/lapack/zaux.rs:658	zlasr	flip_order	LBF.cy_im_r_first=false	pinned	ZLASR:148	-
+crates/spyres-gyre/src/lapack/zaux.rs:659	zlasr	flip_order	LBF.sx_r_dst=false	pinned	ZLASR:150	-
+crates/spyres-gyre/src/lapack/zaux.rs:660	zlasr	flip_order	LBF.sx_im_r_first=false	pinned	ZLASR:146	-
+crates/spyres-gyre/src/lapack/zaux.rs:664	zlasr	flip_order	LBB.cy_first=true	pinned	ZLASR:163	-
+crates/spyres-gyre/src/lapack/zaux.rs:665	zlasr	flip_order	LBB.cx_r_dst=false	pinned	ZLASR:163	-
+crates/spyres-gyre/src/lapack/zaux.rs:666	zlasr	flip_order	LBB.cx_im_r_first=false	pinned	ZLASR:163	-
+crates/spyres-gyre/src/lapack/zaux.rs:667	zlasr	flip_order	LBB.sy_r_dst=false	pinned	ZLASR:165	-
+crates/spyres-gyre/src/lapack/zaux.rs:668	zlasr	flip_order	LBB.sy_im_r_first=true	pinned	ZLASR:165	-
+crates/spyres-gyre/src/lapack/zaux.rs:669	zlasr	flip_order	LBB.cy_r_dst=false	pinned	ZLASR:167	-
+crates/spyres-gyre/src/lapack/zaux.rs:670	zlasr	flip_order	LBB.cy_im_r_first=false	pinned	ZLASR:166	-
+crates/spyres-gyre/src/lapack/zaux.rs:671	zlasr	flip_order	LBB.sx_r_dst=false	pinned	ZLASR:168	-
+crates/spyres-gyre/src/lapack/zaux.rs:672	zlasr	flip_order	LBB.sx_im_r_first=false	pinned	ZLASR:164	-
+crates/spyres-gyre/src/lapack/zaux.rs:676	zlasr	flip_order	RBF.cy_first=true	pinned	ZLASR:181	-
+crates/spyres-gyre/src/lapack/zaux.rs:677	zlasr	flip_order	RBF.cx_r_dst=false	pinned	ZLASR:181	-
+crates/spyres-gyre/src/lapack/zaux.rs:678	zlasr	flip_order	RBF.cx_im_r_first=false	pinned	ZLASR:181	-
+crates/spyres-gyre/src/lapack/zaux.rs:679	zlasr	flip_order	RBF.sy_r_dst=false	pinned	ZLASR:183	-
+crates/spyres-gyre/src/lapack/zaux.rs:680	zlasr	flip_order	RBF.sy_im_r_first=true	pinned	ZLASR:183	-
+crates/spyres-gyre/src/lapack/zaux.rs:681	zlasr	flip_order	RBF.cy_r_dst=false	pinned	ZLASR:185	-
+crates/spyres-gyre/src/lapack/zaux.rs:682	zlasr	flip_order	RBF.cy_im_r_first=true	pinned	ZLASR:184	-
+crates/spyres-gyre/src/lapack/zaux.rs:683	zlasr	flip_order	RBF.sx_r_dst=false	pinned	ZLASR:186	-
+crates/spyres-gyre/src/lapack/zaux.rs:684	zlasr	flip_order	RBF.sx_im_r_first=false	pinned	ZLASR:182	-
+crates/spyres-gyre/src/lapack/zaux.rs:688	zlasr	flip_order	RBB.cy_first=false	pinned	ZLASR:199	-
+crates/spyres-gyre/src/lapack/zaux.rs:689	zlasr	flip_order	RBB.cx_r_dst=false	pinned	ZLASR:199	-
+crates/spyres-gyre/src/lapack/zaux.rs:690	zlasr	flip_order	RBB.cx_im_r_first=false	pinned	ZLASR:199	-
+crates/spyres-gyre/src/lapack/zaux.rs:691	zlasr	flip_order	RBB.sy_r_dst=true	pinned	ZLASR:201	-
+crates/spyres-gyre/src/lapack/zaux.rs:692	zlasr	flip_order	RBB.sy_im_r_first=false	pinned	ZLASR:201	-
+crates/spyres-gyre/src/lapack/zaux.rs:693	zlasr	flip_order	RBB.cy_r_dst=false	pinned	ZLASR:203	-
+crates/spyres-gyre/src/lapack/zaux.rs:694	zlasr	flip_order	RBB.cy_im_r_first=false	pinned	ZLASR:202	-
+crates/spyres-gyre/src/lapack/zaux.rs:695	zlasr	flip_order	RBB.sx_r_dst=false	pinned	ZLASR:204	-
+crates/spyres-gyre/src/lapack/zaux.rs:696	zlasr	flip_order	RBB.sx_im_r_first=false	pinned	ZLASR:200	-
+crates/spyres-gyre/src/lapack/zaux.rs:495	zlasr_rot_pair	nan_tie	f_sub_mesa(c_x.re, s_y.re)	pinned	ZLASR:5	-
+crates/spyres-gyre/src/lapack/zaux.rs:495	zlasr_rot_pair	nan_tie	f_sub_mesa(c_x.im, s_y.im)	pinned	ZLASR:5	-
+crates/spyres-gyre/src/lapack/zaux.rs:499	zlasr_rot_pair	swap	f_add_mesa(c_y.re, s_x.re)	pinned	ZLASR:1	-
+crates/spyres-gyre/src/lapack/zaux.rs:499	zlasr_rot_pair	swap	f_add_mesa(c_y.im, s_x.im)	pinned	ZLASR:1	-
+crates/spyres-gyre/src/lapack/zaux.rs:501	zlasr_rot_pair	swap	f_add_mesa(s_x.re, c_y.re)	pinned	ZLASR:55	-
+crates/spyres-gyre/src/lapack/zaux.rs:501	zlasr_rot_pair	swap	f_add_mesa(s_x.im, c_y.im)	pinned	ZLASR:55	-
+crates/spyres-gyre/src/lapack/zaux.rs:466	sdk_mul_real_widened	swap	f_mul_mesa(r, z.re)	pinned	ZLASR:1	-
+crates/spyres-gyre/src/lapack/zaux.rs:468	sdk_mul_real_widened	swap	f_mul_mesa(z.re, r)	pinned	ZLASR:3	-
+crates/spyres-gyre/src/lapack/zaux.rs:471	sdk_mul_real_widened	swap	f_mul_mesa(r, z.im)	pinned	ZLASR:8	-
+crates/spyres-gyre/src/lapack/zaux.rs:473	sdk_mul_real_widened	swap	f_mul_mesa(z.im, r)	pinned	ZLASR:9	-
+crates/spyres-gyre/src/lapack/zaux.rs:475	sdk_mul_real_widened	nan_tie	f_sub_mesa(pr, f_mul_mesa(z.im,0.0))	pinned	ZLASR:2	-
+crates/spyres-gyre/src/lapack/zaux.rs:475	sdk_mul_real_widened	drop_widen0	f_sub_mesa(pr, f_mul_mesa(z.im,0.0))	pinned	ZLASR:2	-
+crates/spyres-gyre/src/lapack/zaux.rs:475	sdk_mul_real_widened	swap	f_mul_mesa(z.im, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zaux.rs:477	sdk_mul_real_widened	swap	f_add_mesa(pi, f_mul_mesa(z.re,0.0))	pinned	ZLASR:2	-
+crates/spyres-gyre/src/lapack/zaux.rs:477	sdk_mul_real_widened	drop_widen0_r	f_add_mesa(pi, f_mul_mesa(z.re,0.0))	pinned	ZLASR:3	-
+crates/spyres-gyre/src/lapack/zaux.rs:477	sdk_mul_real_widened	swap	f_mul_mesa(z.re, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)
+crates/spyres-gyre/src/lapack/zaux.rs:479	sdk_mul_real_widened	swap	f_add_mesa(f_mul_mesa(z.re,0.0), pi)	pinned	ZLASR:1	-
+crates/spyres-gyre/src/lapack/zaux.rs:479	sdk_mul_real_widened	drop_widen0_l	f_add_mesa(f_mul_mesa(z.re,0.0), pi)	pinned	ZLASR:1	-
+crates/spyres-gyre/src/lapack/zaux.rs:479	sdk_mul_real_widened	swap	f_mul_mesa(z.re, 0.0)	unobservable	-	x86-64 SSE2 mulsd(x, 0.0) and mulsd(0.0, x) produce identical bits for every f64 (commutative for finite/+-0, default QNaN 0xFFF8000000000000 for +-Inf, and quieted x preserving sign/payload for qNaN/sNaN)

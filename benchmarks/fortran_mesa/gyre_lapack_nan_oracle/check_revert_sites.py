@@ -20,21 +20,12 @@ from pathlib import Path
 VALID_STATUSES = (
     "pinned",
     "unobservable",
+    "no_witness_found",
     "unverifiable_until_1983",
     "unverifiable_until_1984",
 )
 
 TARGETS: tuple[tuple[str, str, str], ...] = (
-    (
-        "zblas.rs",
-        "dznrm2",
-        "lapack_nan_oracle::dznrm2_nan_payload_rows_match_reference_bits",
-    ),
-    (
-        "zblas.rs",
-        "zscal",
-        "lapack_nan_oracle::zscal_nan_payload_rows_match_reference_bits",
-    ),
     (
         "zaux.rs",
         "zlassq",
@@ -44,6 +35,16 @@ TARGETS: tuple[tuple[str, str, str], ...] = (
         "zaux.rs",
         "zlarfg",
         "lapack_nan_oracle::zlarfg_nan_payload_rows_match_reference_bits",
+    ),
+    (
+        "zblas.rs",
+        "dznrm2",
+        "lapack_nan_oracle::dznrm2_nan_payload_rows_match_reference_bits",
+    ),
+    (
+        "zblas.rs",
+        "zscal",
+        "lapack_nan_oracle::zscal_nan_payload_rows_match_reference_bits",
     ),
     (
         "zeig.rs",
@@ -64,6 +65,26 @@ TARGETS: tuple[tuple[str, str, str], ...] = (
         "zsvd.rs",
         "zbdsqr_tol",
         "lapack_nan_oracle::zbdsqr_nan_payload_rows_match_reference_bits",
+    ),
+    (
+        "zblas.rs",
+        "zdrot_in",
+        "lapack_nan_oracle::zdrot_nan_payload_rows_match_reference_bits",
+    ),
+    (
+        "zaux.rs",
+        "zlasr",
+        "lapack_nan_oracle::zlasr_nan_payload_rows_match_reference_bits",
+    ),
+    (
+        "zaux.rs",
+        "zlasr_rot_pair",
+        "lapack_nan_oracle::zlasr_nan_payload_rows_match_reference_bits",
+    ),
+    (
+        "zaux.rs",
+        "sdk_mul_real_widened",
+        "lapack_nan_oracle::zlasr_nan_payload_rows_match_reference_bits",
     ),
 )
 
@@ -206,6 +227,15 @@ pub mod mut_probe {
             cond
         }
     }
+
+    #[inline(never)]
+    pub fn flip_bool(id: usize, val: bool) -> bool {
+        if active() == id {
+            !val
+        } else {
+            val
+        }
+    }
 }
 """
 
@@ -264,7 +294,7 @@ class TableRow:
 def find_fn_span(src: str, fn_name: str) -> tuple[int, int]:
     """Return `[start, end)` character span of Rust function `fn_name`."""
     m = re.search(
-        rf"^pub(?:\(crate\))?\s+fn\s+{re.escape(fn_name)}\b", src, re.M
+        rf"^(?:pub(?:\(crate\))?\s+)?fn\s+{re.escape(fn_name)}\b", src, re.M
     )
     if not m:
         raise RuntimeError(f"Could not find fn {fn_name}")
@@ -353,225 +383,259 @@ def discover_sites_and_patches(
     next_id = 1
     call_re = re.compile(r"\b(f_(?:add|mul|max|min|sub|div)_mesa)\(")
     guard_re = re.compile(r"!amed\.is_nan\(\)")
+    order_arm_re = re.compile(
+        r"//\s*([LR][VTB][FB]):[^\n]*\n\s*\([^)]+\)\s*=>\s*ZlasrOrder\s*\{([^}]*)\}"
+    )
+    order_field_re = re.compile(r"\b([a-z_]+):\s*(true|false)\b")
 
-    for fn in sorted({t[0] for t in target_list}):
+    line_offsets_by_file: dict[str, list[int]] = {}
+    replacements_by_file: dict[str, list[tuple[int, int, str]]] = {
+        fn: [] for fn in sorted({t[0] for t in target_list})
+    }
+    for fn, func_name, test_name in target_list:
         src = originals[fn]
-        line_offsets = [0]
-        for idx, ch in enumerate(src):
-            if ch == "\n":
-                line_offsets.append(idx + 1)
+        line_offsets = line_offsets_by_file.get(fn)
+        if line_offsets is None:
+            line_offsets = [0]
+            for idx, ch in enumerate(src):
+                if ch == "\n":
+                    line_offsets.append(idx + 1)
+            line_offsets_by_file[fn] = line_offsets
 
-        replacements: list[tuple[int, int, str]] = []
-        for t_fn, func_name, test_name in target_list:
-            if t_fn != fn:
-                continue
-            f_start, f_end = find_fn_span(src, func_name)
-            segment = src[f_start:f_end]
+        replacements = replacements_by_file[fn]
+        f_start, f_end = find_fn_span(src, func_name)
+        segment = src[f_start:f_end]
 
-            for m in call_re.finditer(segment):
-                name = m.group(1)
-                abs_start = f_start + m.start()
-                open_p = f_start + m.end() - 1
-                _, args = parse_call_args(src, open_p)
-                line = bisect.bisect_right(line_offsets, abs_start)
-                if len(args) != 2:
-                    msg = (
-                        f"Expected 2 args for {name} at {fn}:{line}, "
-                        f"got {len(args)}"
-                    )
-                    raise RuntimeError(msg)
-                na = norm(src[args[0][0] : args[0][1]])
-                nb = norm(src[args[1][0] : args[1][1]])
-                expr = f"{name}({na}, {nb})"
+        for m in call_re.finditer(segment):
+            name = m.group(1)
+            abs_start = f_start + m.start()
+            open_p = f_start + m.end() - 1
+            _, args = parse_call_args(src, open_p)
+            line = bisect.bisect_right(line_offsets, abs_start)
+            if len(args) != 2:
+                msg = (
+                    f"Expected 2 args for {name} at {fn}:{line}, "
+                    f"got {len(args)}"
+                )
+                raise RuntimeError(msg)
+            na = norm(src[args[0][0] : args[0][1]])
+            nb = norm(src[args[1][0] : args[1][1]])
+            expr = f"{name}({na}, {nb})"
 
-                helper: str | None = None
-                mut = ""
-                if name == "f_sub_mesa":
-                    if "0.0" in nb and "f_mul_mesa" in nb:
-                        sid = next_id
-                        sid2 = next_id + 1
-                        next_id += 2
-                        sites.append(
-                            Site(
-                                sid,
-                                fn,
-                                func_name,
-                                line,
-                                "nan_tie",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        sites.append(
-                            Site(
-                                sid2,
-                                fn,
-                                func_name,
-                                line,
-                                "drop_widen0",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        rep = (
-                            "crate::lapack::mut_probe::"
-                            f"sub_nan_or_drop_r0({sid}, {sid2}, "
-                        )
-                        replacements.append((abs_start, open_p + 1, rep))
-                        continue
-                    if na != nb:
-                        helper = "sub_nan"
-                        mut = "nan_tie"
-                elif name == "f_div_mesa" and na != nb:
-                    helper = "div_nan"
-                    mut = "nan_tie"
-                elif name == "f_add_mesa":
-                    if func_name == "zlaqr0" and na == "0.0":
-                        sid = next_id
-                        sid2 = next_id + 1
-                        next_id += 2
-                        sites.append(
-                            Site(
-                                sid,
-                                fn,
-                                func_name,
-                                line,
-                                "swap",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        sites.append(
-                            Site(
-                                sid2,
-                                fn,
-                                func_name,
-                                line,
-                                "drop_0_left",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        rep = (
-                            "crate::lapack::mut_probe::"
-                            f"add_or_drop_left({sid}, {sid2}, "
-                        )
-                        replacements.append((abs_start, open_p + 1, rep))
-                        continue
-                    if "0.0" in na and "f_mul_mesa" in na:
-                        sid = next_id
-                        sid2 = next_id + 1
-                        next_id += 2
-                        sites.append(
-                            Site(
-                                sid,
-                                fn,
-                                func_name,
-                                line,
-                                "swap",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        sites.append(
-                            Site(
-                                sid2,
-                                fn,
-                                func_name,
-                                line,
-                                "drop_widen0_l",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        rep = (
-                            "crate::lapack::mut_probe::"
-                            f"add_or_drop_left({sid}, {sid2}, "
-                        )
-                        replacements.append((abs_start, open_p + 1, rep))
-                        continue
-                    if "0.0" in nb and "f_mul_mesa" in nb:
-                        sid = next_id
-                        sid2 = next_id + 1
-                        next_id += 2
-                        sites.append(
-                            Site(
-                                sid,
-                                fn,
-                                func_name,
-                                line,
-                                "swap",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        sites.append(
-                            Site(
-                                sid2,
-                                fn,
-                                func_name,
-                                line,
-                                "drop_widen0_r",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        rep = (
-                            "crate::lapack::mut_probe::"
-                            f"add_or_drop_r0({sid}, {sid2}, "
-                        )
-                        replacements.append((abs_start, open_p + 1, rep))
-                        continue
-                    if na != nb:
-                        helper = "add"
-                        mut = "swap"
-                elif name == "f_mul_mesa":
-                    if na == nb and na == "raw":
-                        helper = "mul_abs"
-                        mut = "abs_sq"
-                    elif na != nb:
-                        helper = "mul"
-                        mut = "swap"
-                elif name == "f_max_mesa" and na != nb:
-                    helper = "max"
-                    mut = "swap"
-                elif name == "f_min_mesa" and na != nb:
-                    helper = "min"
-                    mut = "swap"
-
-                if helper is not None:
+            helper: str | None = None
+            mut = ""
+            if name == "f_sub_mesa":
+                if "0.0" in nb and "f_mul_mesa" in nb:
                     sid = next_id
-                    next_id += 1
+                    sid2 = next_id + 1
+                    next_id += 2
                     sites.append(
-                        Site(sid, fn, func_name, line, mut, expr, test_name)
+                        Site(
+                            sid,
+                            fn,
+                            func_name,
+                            line,
+                            "nan_tie",
+                            expr,
+                            test_name,
+                        )
                     )
-                    rep = f"crate::lapack::mut_probe::{helper}({sid}, "
+                    sites.append(
+                        Site(
+                            sid2,
+                            fn,
+                            func_name,
+                            line,
+                            "drop_widen0",
+                            expr,
+                            test_name,
+                        )
+                    )
+                    rep = (
+                        "crate::lapack::mut_probe::"
+                        f"sub_nan_or_drop_r0({sid}, {sid2}, "
+                    )
                     replacements.append((abs_start, open_p + 1, rep))
+                    continue
+                if na != nb:
+                    helper = "sub_nan"
+                    mut = "nan_tie"
+            elif name == "f_div_mesa" and na != nb:
+                helper = "div_nan"
+                mut = "nan_tie"
+            elif name == "f_add_mesa":
+                if func_name == "zlaqr0" and na == "0.0":
+                    sid = next_id
+                    sid2 = next_id + 1
+                    next_id += 2
+                    sites.append(
+                        Site(
+                            sid,
+                            fn,
+                            func_name,
+                            line,
+                            "swap",
+                            expr,
+                            test_name,
+                        )
+                    )
+                    sites.append(
+                        Site(
+                            sid2,
+                            fn,
+                            func_name,
+                            line,
+                            "drop_0_left",
+                            expr,
+                            test_name,
+                        )
+                    )
+                    rep = (
+                        "crate::lapack::mut_probe::"
+                        f"add_or_drop_left({sid}, {sid2}, "
+                    )
+                    replacements.append((abs_start, open_p + 1, rep))
+                    continue
+                if "0.0" in na and "f_mul_mesa" in na:
+                    sid = next_id
+                    sid2 = next_id + 1
+                    next_id += 2
+                    sites.append(
+                        Site(
+                            sid,
+                            fn,
+                            func_name,
+                            line,
+                            "swap",
+                            expr,
+                            test_name,
+                        )
+                    )
+                    sites.append(
+                        Site(
+                            sid2,
+                            fn,
+                            func_name,
+                            line,
+                            "drop_widen0_l",
+                            expr,
+                            test_name,
+                        )
+                    )
+                    rep = (
+                        "crate::lapack::mut_probe::"
+                        f"add_or_drop_left({sid}, {sid2}, "
+                    )
+                    replacements.append((abs_start, open_p + 1, rep))
+                    continue
+                if "0.0" in nb and "f_mul_mesa" in nb:
+                    sid = next_id
+                    sid2 = next_id + 1
+                    next_id += 2
+                    sites.append(
+                        Site(
+                            sid,
+                            fn,
+                            func_name,
+                            line,
+                            "swap",
+                            expr,
+                            test_name,
+                        )
+                    )
+                    sites.append(
+                        Site(
+                            sid2,
+                            fn,
+                            func_name,
+                            line,
+                            "drop_widen0_r",
+                            expr,
+                            test_name,
+                        )
+                    )
+                    rep = (
+                        "crate::lapack::mut_probe::"
+                        f"add_or_drop_r0({sid}, {sid2}, "
+                    )
+                    replacements.append((abs_start, open_p + 1, rep))
+                    continue
+                if na != nb:
+                    helper = "add"
+                    mut = "swap"
+            elif name == "f_mul_mesa":
+                if na == nb and na == "raw":
+                    helper = "mul_abs"
+                    mut = "abs_sq"
+                elif na != nb:
+                    helper = "mul"
+                    mut = "swap"
+            elif name == "f_max_mesa" and na != nb:
+                helper = "max"
+                mut = "swap"
+            elif name == "f_min_mesa" and na != nb:
+                helper = "min"
+                mut = "swap"
 
-            for m in guard_re.finditer(segment):
-                abs_start = f_start + m.start()
-                abs_end = f_start + m.end()
-                line = bisect.bisect_right(line_offsets, abs_start)
+            if helper is not None:
                 sid = next_id
                 next_id += 1
                 sites.append(
-                    Site(
-                        sid,
-                        fn,
-                        func_name,
-                        line,
-                        "drop_guard",
-                        "!amed.is_nan()",
-                        test_name,
-                    )
+                    Site(sid, fn, func_name, line, mut, expr, test_name)
                 )
-                rep = (
-                    f"crate::lapack::mut_probe::guard_true({sid}, "
-                    "!amed.is_nan())"
-                )
-                replacements.append((abs_start, abs_end, rep))
+                rep = f"crate::lapack::mut_probe::{helper}({sid}, "
+                replacements.append((abs_start, open_p + 1, rep))
 
-        patches[fn] = sorted(replacements)
+        for m in guard_re.finditer(segment):
+            abs_start = f_start + m.start()
+            abs_end = f_start + m.end()
+            line = bisect.bisect_right(line_offsets, abs_start)
+            sid = next_id
+            next_id += 1
+            sites.append(
+                Site(
+                    sid,
+                    fn,
+                    func_name,
+                    line,
+                    "drop_guard",
+                    "!amed.is_nan()",
+                    test_name,
+                )
+            )
+            rep = f"crate::lapack::mut_probe::guard_true({sid}, !amed.is_nan())"
+            replacements.append((abs_start, abs_end, rep))
+
+        if func_name == "zlasr":
+            for arm in order_arm_re.finditer(segment):
+                label = arm.group(1)
+                body_start = f_start + arm.start(2)
+                body = arm.group(2)
+                for fm in order_field_re.finditer(body):
+                    field = fm.group(1)
+                    val = fm.group(2)
+                    val_start = body_start + fm.start(2)
+                    val_end = body_start + fm.end(2)
+                    line = bisect.bisect_right(line_offsets, val_start)
+                    sid = next_id
+                    next_id += 1
+                    expr = f"{label}.{field}={val}"
+                    sites.append(
+                        Site(
+                            sid,
+                            fn,
+                            func_name,
+                            line,
+                            "flip_order",
+                            expr,
+                            test_name,
+                        )
+                    )
+                    rep = f"crate::lapack::mut_probe::flip_bool({sid}, {val})"
+                    replacements.append((val_start, val_end, rep))
+
+    for fn, repls in replacements_by_file.items():
+        patches[fn] = sorted(repls)
     return originals, patches, sites
 
 
@@ -844,7 +908,7 @@ def main() -> int:
     parser.add_argument(
         "--timeout",
         type=float,
-        default=15.0,
+        default=60.0,
         help="Per-mutant test timeout in seconds.",
     )
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -901,7 +965,7 @@ def main() -> int:
     if args.write:
         out_lines = [
             "# Single-site revert verification ledger for routed GYRE "
-            "LAPACK/BLAS routines (#1980, #1981).",
+            "LAPACK/BLAS routines (#1980, #1981, #1984).",
             "\t".join(TSV_COLUMNS),
         ]
         counts = dict.fromkeys(VALID_STATUSES, 0)
@@ -934,7 +998,7 @@ def main() -> int:
                     status = prev.status
                     reason = prev.reason
                 else:
-                    status = "unobservable"
+                    status = "no_witness_found"
                     reason = "PENDING_REASON"
             counts[status] += 1
             out_lines.append(
@@ -955,6 +1019,7 @@ def main() -> int:
             f"Wrote {len(sites)} sites to {args.table}: "
             f"pinned={counts['pinned']}, "
             f"unobservable={counts['unobservable']}, "
+            f"no_witness_found={counts['no_witness_found']}, "
             f"unverifiable_until_1983={counts['unverifiable_until_1983']}, "
             f"unverifiable_until_1984={counts['unverifiable_until_1984']}"
         )
@@ -992,6 +1057,7 @@ def main() -> int:
         f"Mutation check OK ({len(sites)} sites): "
         f"pinned={counts['pinned']}, "
         f"unobservable={counts['unobservable']}, "
+        f"no_witness_found={counts['no_witness_found']}, "
         f"unverifiable_until_1983={counts['unverifiable_until_1983']}, "
         f"unverifiable_until_1984={counts['unverifiable_until_1984']}"
     )
