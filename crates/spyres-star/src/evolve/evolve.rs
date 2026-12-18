@@ -3187,11 +3187,20 @@ fn restore_attempt_state(
         // false (`:377`); restoring it would skip `set_cz_bdy_mass` in the
         // retry's mixing info (`mix_info.f90:237`) and report the previous
         // model's convective boundaries (#1714).
+        //
+        // `have_mlt_vc` survives too (#342): the `restore_mesh_on_retry`
+        // branch of `prepare_to_retry` replaces only the `*_old` arrays and
+        // `nz_old` with the `prev_mesh_*` copies (`evolve.f90:2192-2209`),
+        // `set_current_to_old` does not touch the flag
+        // (`evolve_support.f90:147-240`), and only `do_step_part2` sets it
+        // (`evolve.f90:697-698`).
         let have_new_generation = model.aux.mixing.have_new_generation;
         let have_new_cz_bdy_info = model.aux.mixing.have_new_cz_bdy_info;
+        let have_mlt_vc = model.aux.have_mlt_vc;
         buf.restore_into(model)?;
         model.aux.mixing.have_new_generation = have_new_generation;
         model.aux.mixing.have_new_cz_bdy_info = have_new_cz_bdy_info;
+        model.aux.have_mlt_vc = have_mlt_vc;
         saved_counters.put(model);
         model.aux.step_hist.dt_why_count = saved_why;
         model.aux.step_hist.dt_why_retry_count = saved_why_retry;

@@ -675,7 +675,9 @@ pub struct StarJobControls {
     pub set_initial_irradiation: bool,
     /// `set_to_this_irrad_flux` in erg cm$^{-2}$ s$^{-1}$ (default `0`).
     pub set_to_this_irrad_flux: f64,
-    /// `relax_initial_angular_momentum` (not ported; an error, #436).
+    /// `relax_initial_angular_momentum`: relax angular momentum to the
+    /// profile in `relax_angular_momentum_filename`
+    /// (`star/job/run_star_support.f90:2251-2254, 2857-2884`).
     pub relax_initial_angular_momentum: bool,
     /// `relax_initial_entropy`: relax to the entropy profile in
     /// `relax_entropy_filename` (`star/job/run_star_support.f90:2256-2259,
@@ -684,9 +686,10 @@ pub struct StarJobControls {
     /// Entropy profile file for `relax_initial_entropy`
     /// (`relax_entropy_filename`, default empty).
     pub relax_entropy_filename: String,
-    /// `get_entropy_for_relax_from_eos`: `''` reads the entropy from
-    /// `relax_entropy_filename`; `'eosDT'`, `'eosPT'` and `'eosDE'` derive it
-    /// from the file's two state variables (not ported, #436).
+    /// `get_entropy_for_relax_from_eos`: `''` reads entropy directly from
+    /// `relax_entropy_filename`; `'eosDT'`, `'eosPT'`, and `'eosDE'` derive it
+    /// from the file's two state variables
+    /// (`star/job/run_star_support.f90:2932-2991`).
     pub get_entropy_for_relax_from_eos: String,
     /// Step limit of the entropy relax (`max_steps_to_relax_entropy`,
     /// default `1000`).
