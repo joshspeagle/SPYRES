@@ -17,7 +17,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-VALID_STATUSES = ("pinned", "unobservable", "unverifiable_until_1983")
+VALID_STATUSES = (
+    "pinned",
+    "unobservable",
+    "unverifiable_until_1983",
+    "unverifiable_until_1984",
+)
 
 TARGETS: tuple[tuple[str, str, str], ...] = (
     (
@@ -924,11 +929,12 @@ def main() -> int:
                     )
                 pinned_by = "-"
             else:
-                status = "unobservable"
                 pinned_by = "-"
-                if prev is not None and prev.status == "unobservable":
+                if prev is not None and prev.status != "pinned":
+                    status = prev.status
                     reason = prev.reason
                 else:
+                    status = "unobservable"
                     reason = "PENDING_REASON"
             counts[status] += 1
             out_lines.append(
@@ -949,7 +955,8 @@ def main() -> int:
             f"Wrote {len(sites)} sites to {args.table}: "
             f"pinned={counts['pinned']}, "
             f"unobservable={counts['unobservable']}, "
-            f"unverifiable_until_1983={counts['unverifiable_until_1983']}"
+            f"unverifiable_until_1983={counts['unverifiable_until_1983']}, "
+            f"unverifiable_until_1984={counts['unverifiable_until_1984']}"
         )
         return 0
 
@@ -985,7 +992,8 @@ def main() -> int:
         f"Mutation check OK ({len(sites)} sites): "
         f"pinned={counts['pinned']}, "
         f"unobservable={counts['unobservable']}, "
-        f"unverifiable_until_1983={counts['unverifiable_until_1983']}"
+        f"unverifiable_until_1983={counts['unverifiable_until_1983']}, "
+        f"unverifiable_until_1984={counts['unverifiable_until_1984']}"
     )
     return 0
 

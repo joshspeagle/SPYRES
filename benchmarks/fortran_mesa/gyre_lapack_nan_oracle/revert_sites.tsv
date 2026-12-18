@@ -151,12 +151,12 @@ crates/spyres-gyre/src/lapack/zeig.rs:3106	zlaqr1	swap	f_mul_mesa(ratio, h21.im)
 crates/spyres-gyre/src/lapack/zeig.rs:3107	zlaqr1	nan_tie	f_div_mesa(f_sub_mesa(h21.im,f_mul_mesa(h21.re,ratio)), div)	pinned	ZLAQR1:26	-
 crates/spyres-gyre/src/lapack/zeig.rs:3107	zlaqr1	nan_tie	f_sub_mesa(h21.im, f_mul_mesa(h21.re,ratio))	pinned	ZLAQR1:26	-
 crates/spyres-gyre/src/lapack/zeig.rs:3107	zlaqr1	swap	f_mul_mesa(h21.re, ratio)	pinned	ZLAQR1:77	-
-crates/spyres-gyre/src/lapack/zeig.rs:3110	zlaqr1	nan_tie	f_div_mesa(f_add_mesa(f_mul_mesa(ratio,d11_s2.im),d11_s2.re), div)	unobservable	-	in n=2, d11_s2_s NaN implies s_2 NaN, making h21s and p1 NaN; p1 is dst of v[0] = p1 + p2 and shadows p2
-crates/spyres-gyre/src/lapack/zeig.rs:3111	zlaqr1	swap	f_add_mesa(f_mul_mesa(ratio,d11_s2.im), d11_s2.re)	unobservable	-	in n=2, d11_s2_s NaN implies s_2 NaN, making h21s and p1 NaN; p1 is dst of v[0] = p1 + p2 and shadows p2
-crates/spyres-gyre/src/lapack/zeig.rs:3111	zlaqr1	swap	f_mul_mesa(ratio, d11_s2.im)	unobservable	-	in n=2, d11_s2_s NaN implies s_2 NaN, making h21s and p1 NaN; p1 is dst of v[0] = p1 + p2 and shadows p2
-crates/spyres-gyre/src/lapack/zeig.rs:3114	zlaqr1	nan_tie	f_div_mesa(f_sub_mesa(d11_s2.im,f_mul_mesa(ratio,d11_s2.re)), div)	unobservable	-	in n=2, d11_s2_s NaN implies s_2 NaN, making h21s and p1 NaN; p1 is dst of v[0] = p1 + p2 and shadows p2
-crates/spyres-gyre/src/lapack/zeig.rs:3115	zlaqr1	nan_tie	f_sub_mesa(d11_s2.im, f_mul_mesa(ratio,d11_s2.re))	unobservable	-	in n=2, d11_s2_s NaN implies s_2 NaN, making h21s and p1 NaN; p1 is dst of v[0] = p1 + p2 and shadows p2
-crates/spyres-gyre/src/lapack/zeig.rs:3115	zlaqr1	swap	f_mul_mesa(ratio, d11_s2.re)	unobservable	-	in n=2, d11_s2_s NaN implies s_2 NaN, making h21s and p1 NaN; p1 is dst of v[0] = p1 + p2 and shadows p2
+crates/spyres-gyre/src/lapack/zeig.rs:3110	zlaqr1	nan_tie	f_div_mesa(f_add_mesa(f_mul_mesa(ratio,d11_s2.im),d11_s2.re), div)	unobservable	-	in n=2, either s is NaN (making h21s and p1 NaN, shadowing p2 as dst of v[0]=p1+p2) or s=+Inf (creating only default NaNs with at most one NaN operand per site); never two distinct NaNs
+crates/spyres-gyre/src/lapack/zeig.rs:3111	zlaqr1	swap	f_add_mesa(f_mul_mesa(ratio,d11_s2.im), d11_s2.re)	unobservable	-	in n=2, either s is NaN (making h21s and p1 NaN, shadowing p2 as dst of v[0]=p1+p2) or s=+Inf (creating only default NaNs with at most one NaN operand per site); never two distinct NaNs
+crates/spyres-gyre/src/lapack/zeig.rs:3111	zlaqr1	swap	f_mul_mesa(ratio, d11_s2.im)	unobservable	-	in n=2, either s is NaN (making h21s and p1 NaN, shadowing p2 as dst of v[0]=p1+p2) or s=+Inf (creating only default NaNs with at most one NaN operand per site); never two distinct NaNs
+crates/spyres-gyre/src/lapack/zeig.rs:3114	zlaqr1	nan_tie	f_div_mesa(f_sub_mesa(d11_s2.im,f_mul_mesa(ratio,d11_s2.re)), div)	unobservable	-	in n=2, either s is NaN (making h21s and p1 NaN, shadowing p2 as dst of v[0]=p1+p2) or s=+Inf (creating only default NaNs with at most one NaN operand per site); never two distinct NaNs
+crates/spyres-gyre/src/lapack/zeig.rs:3115	zlaqr1	nan_tie	f_sub_mesa(d11_s2.im, f_mul_mesa(ratio,d11_s2.re))	unobservable	-	in n=2, either s is NaN (making h21s and p1 NaN, shadowing p2 as dst of v[0]=p1+p2) or s=+Inf (creating only default NaNs with at most one NaN operand per site); never two distinct NaNs
+crates/spyres-gyre/src/lapack/zeig.rs:3115	zlaqr1	swap	f_mul_mesa(ratio, d11_s2.re)	unobservable	-	in n=2, either s is NaN (making h21s and p1 NaN, shadowing p2 as dst of v[0]=p1+p2) or s=+Inf (creating only default NaNs with at most one NaN operand per site); never two distinct NaNs
 crates/spyres-gyre/src/lapack/zeig.rs:3120	zlaqr1	nan_tie	f_sub_mesa(h11.re, s1.re)	unobservable	-	in n=2, two NaNs in h11.re - s1.re implies h11.re NaN -> s_2 NaN -> p1 NaN, which as dst of p1 + p2 shadows p2
 crates/spyres-gyre/src/lapack/zeig.rs:3120	zlaqr1	nan_tie	f_sub_mesa(h11.im, s1.im)	unobservable	-	in n=2, two NaNs in h11.im - s1.im implies h11.im NaN -> s_2 NaN -> p1 NaN, which as dst of p1 + p2 shadows p2
 crates/spyres-gyre/src/lapack/zeig.rs:3124	zlaqr1	nan_tie	f_sub_mesa(f_mul_mesa(h21s.re,h12.re), f_mul_mesa(h12.im,h21s.im))	pinned	ZLAQR1:1	-
@@ -384,7 +384,7 @@ crates/spyres-gyre/src/lapack/zsvd.rs:1664	zbdsqr_tol	swap	f_mul_mesa(cs, d[i-1]
 crates/spyres-gyre/src/lapack/zsvd.rs:1668	zbdsqr_tol	swap	f_mul_mesa(oldsn, r)	pinned	ZBDSQR:7	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1671	zbdsqr_tol	swap	f_mul_mesa(oldcs, r)	pinned	ZBDSQR:7	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1671	zbdsqr_tol	swap	f_mul_mesa(sn, d[i])	pinned	ZBDSQR:7	-
-crates/spyres-gyre/src/lapack/zsvd.rs:1680	zbdsqr_tol	swap	f_mul_mesa(cs, d[m-1])	unobservable	-	on entry idir==1 requires |d[ll-1]| >= |d[m-1]| (rejects NaN d[m-1]); zero-shift 1680 only propagates at most a single NaN into d[m-1]/e[m-2]
+crates/spyres-gyre/src/lapack/zsvd.rs:1680	zbdsqr_tol	swap	f_mul_mesa(cs, d[m-1])	unobservable	-	on initial entry idir==1 requires non-NaN d[ll-1],d[m-1]; on any later sweep where d[m-1] is NaN, smin is NaN so zero-shift requires dlas2==0 (impossible unless d[m-2]==0, after which earlier NaNs already swept into cs and d[m-1]), so cs and d[m-1] never hold two distinct NaNs
 crates/spyres-gyre/src/lapack/zsvd.rs:1681	zbdsqr_tol	swap	f_mul_mesa(oldcs, h)	pinned	ZBDSQR:39	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1682	zbdsqr_tol	swap	f_mul_mesa(h, oldsn)	pinned	ZBDSQR:38	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1708	zbdsqr_tol	swap	f_mul_mesa(cs, d[i-1])	pinned	ZBDSQR:9	-
@@ -404,7 +404,7 @@ crates/spyres-gyre/src/lapack/zsvd.rs:1765	zbdsqr_tol	swap	f_mul_mesa(e[i-1], si
 crates/spyres-gyre/src/lapack/zsvd.rs:1767	zbdsqr_tol	nan_tie	f_sub_mesa(f_mul_mesa(e[i-1],cosr), f_mul_mesa(d[i-1],sinr))	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1768	zbdsqr_tol	swap	f_mul_mesa(e[i-1], cosr)	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1769	zbdsqr_tol	swap	f_mul_mesa(d[i-1], sinr)	unobservable	-	shifted QR second mul (*sinr/*sinl); dlartg returns NaN cos whenever sin is NaN (except f==0 with finite sin=+-1), so *cos dst always shadows *sin
-crates/spyres-gyre/src/lapack/zsvd.rs:1771	zbdsqr_tol	swap	f_mul_mesa(sinr, d[i])	unobservable	-	whenever sin from dlartg is NaN, cos is also NaN so next f=d*cos+e*sin is NaN and dlartg(NaN,g) keeps d,r,cos dependent only on f; sin is shadowed by NaN cos in *cos+*sin and zdrot_in(c,s)
+crates/spyres-gyre/src/lapack/zsvd.rs:1771	zbdsqr_tol	swap	f_mul_mesa(sinr, d[i])	unverifiable_until_1984	-	unobservable in d/e (cos shadows sin in *cos+*sin), but NaN sin from g reaches zlasr (s*temp + c*A(j)) and changes U/VT; unverifiable until zlasr/zdrot are routed and U/VT are compared (#1984)
 crates/spyres-gyre/src/lapack/zsvd.rs:1772	zbdsqr_tol	swap	f_mul_mesa(d[i], cosr)	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1775	zbdsqr_tol	swap	f_add_mesa(f_mul_mesa(e[i-1],cosl), f_mul_mesa(d[i],sinl))	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1776	zbdsqr_tol	swap	f_mul_mesa(e[i-1], cosl)	pinned	ZBDSQR:1	-
@@ -412,7 +412,7 @@ crates/spyres-gyre/src/lapack/zsvd.rs:1777	zbdsqr_tol	swap	f_mul_mesa(d[i], sinl
 crates/spyres-gyre/src/lapack/zsvd.rs:1779	zbdsqr_tol	nan_tie	f_sub_mesa(f_mul_mesa(d[i],cosl), f_mul_mesa(e[i-1],sinl))	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1780	zbdsqr_tol	swap	f_mul_mesa(d[i], cosl)	pinned	ZBDSQR:1	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1781	zbdsqr_tol	swap	f_mul_mesa(e[i-1], sinl)	unobservable	-	shifted QR second mul (*sinr/*sinl); dlartg returns NaN cos whenever sin is NaN (except f==0 with finite sin=+-1), so *cos dst always shadows *sin
-crates/spyres-gyre/src/lapack/zsvd.rs:1784	zbdsqr_tol	swap	f_mul_mesa(sinl, e[i])	unobservable	-	whenever sin from dlartg is NaN, cos is also NaN so next f=d*cos+e*sin is NaN and dlartg(NaN,g) keeps d,r,cos dependent only on f; sin is shadowed by NaN cos in *cos+*sin and zdrot_in(c,s)
+crates/spyres-gyre/src/lapack/zsvd.rs:1784	zbdsqr_tol	swap	f_mul_mesa(sinl, e[i])	unverifiable_until_1984	-	unobservable in d/e (cos shadows sin in *cos+*sin), but NaN sin from g reaches zlasr (s*temp + c*A(j)) and changes U/VT; unverifiable until zlasr/zdrot are routed and U/VT are compared (#1984)
 crates/spyres-gyre/src/lapack/zsvd.rs:1785	zbdsqr_tol	swap	f_mul_mesa(e[i], cosl)	pinned	ZBDSQR:7	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1813	zbdsqr_tol	swap	f_mul_mesa(f_sub_mesa(d[m-1].abs(),shift), f_add_mesa(f_div_mesa(shift,d[m-1]),sign(1.0,d[m-1]),))	pinned	ZBDSQR:11	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1814	zbdsqr_tol	nan_tie	f_sub_mesa(d[m-1].abs(), shift)	pinned	ZBDSQR:11	-
@@ -424,7 +424,7 @@ crates/spyres-gyre/src/lapack/zsvd.rs:1828	zbdsqr_tol	swap	f_mul_mesa(e[i-2], si
 crates/spyres-gyre/src/lapack/zsvd.rs:1830	zbdsqr_tol	nan_tie	f_sub_mesa(f_mul_mesa(e[i-2],cosr), f_mul_mesa(d[i-1],sinr))	pinned	ZBDSQR:3	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1831	zbdsqr_tol	swap	f_mul_mesa(e[i-2], cosr)	pinned	ZBDSQR:3	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1832	zbdsqr_tol	swap	f_mul_mesa(d[i-1], sinr)	unobservable	-	shifted QR second mul (*sinr/*sinl); dlartg returns NaN cos whenever sin is NaN (except f==0 with finite sin=+-1), so *cos dst always shadows *sin
-crates/spyres-gyre/src/lapack/zsvd.rs:1834	zbdsqr_tol	swap	f_mul_mesa(sinr, d[i-2])	unobservable	-	whenever sin from dlartg is NaN, cos is also NaN so next f=d*cos+e*sin is NaN and dlartg(NaN,g) keeps d,r,cos dependent only on f; sin is shadowed by NaN cos in *cos+*sin and zdrot_in(c,s)
+crates/spyres-gyre/src/lapack/zsvd.rs:1834	zbdsqr_tol	swap	f_mul_mesa(sinr, d[i-2])	unverifiable_until_1984	-	unobservable in d/e (cos shadows sin in *cos+*sin), but NaN sin from g reaches zlasr (s*temp + c*A(j)) and changes U/VT; unverifiable until zlasr/zdrot are routed and U/VT are compared (#1984)
 crates/spyres-gyre/src/lapack/zsvd.rs:1835	zbdsqr_tol	swap	f_mul_mesa(d[i-2], cosr)	pinned	ZBDSQR:3	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1838	zbdsqr_tol	swap	f_add_mesa(f_mul_mesa(e[i-2],cosl), f_mul_mesa(d[i-2],sinl))	pinned	ZBDSQR:3	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1839	zbdsqr_tol	swap	f_mul_mesa(e[i-2], cosl)	pinned	ZBDSQR:3	-
@@ -432,5 +432,5 @@ crates/spyres-gyre/src/lapack/zsvd.rs:1840	zbdsqr_tol	swap	f_mul_mesa(d[i-2], si
 crates/spyres-gyre/src/lapack/zsvd.rs:1842	zbdsqr_tol	nan_tie	f_sub_mesa(f_mul_mesa(d[i-2],cosl), f_mul_mesa(e[i-2],sinl))	pinned	ZBDSQR:3	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1843	zbdsqr_tol	swap	f_mul_mesa(d[i-2], cosl)	pinned	ZBDSQR:3	-
 crates/spyres-gyre/src/lapack/zsvd.rs:1844	zbdsqr_tol	swap	f_mul_mesa(e[i-2], sinl)	unobservable	-	shifted QR second mul (*sinr/*sinl); dlartg returns NaN cos whenever sin is NaN (except f==0 with finite sin=+-1), so *cos dst always shadows *sin
-crates/spyres-gyre/src/lapack/zsvd.rs:1847	zbdsqr_tol	swap	f_mul_mesa(sinl, e[i-3])	unobservable	-	whenever sin from dlartg is NaN, cos is also NaN so next f=d*cos+e*sin is NaN and dlartg(NaN,g) keeps d,r,cos dependent only on f; sin is shadowed by NaN cos in *cos+*sin and zdrot_in(c,s)
+crates/spyres-gyre/src/lapack/zsvd.rs:1847	zbdsqr_tol	swap	f_mul_mesa(sinl, e[i-3])	unverifiable_until_1984	-	unobservable in d/e (cos shadows sin in *cos+*sin), but NaN sin from g reaches zlasr (s*temp + c*A(j)) and changes U/VT; unverifiable until zlasr/zdrot are routed and U/VT are compared (#1984)
 crates/spyres-gyre/src/lapack/zsvd.rs:1848	zbdsqr_tol	swap	f_mul_mesa(e[i-3], cosl)	pinned	ZBDSQR:3	-

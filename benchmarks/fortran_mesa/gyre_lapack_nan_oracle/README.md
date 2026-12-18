@@ -11,7 +11,7 @@
 - `ZROT` (389 rows, unit and general stride): `mulpd`/`addpd`/`subpd` order, mixed finite/NaN terms, and `(c, 0)` widened signed-zero products (`zrot.o`).
 - `ZLAQR1` (541 rows, `n = 2` and `n = 3`): scale accumulation, Smith division, and shift trace/product operand order (`zlaqr1.o`).
 - `ZLAQR0` (16 rows): exceptional `WILK1` shifts (`H(15:16,15:16)`) and 2x2 fallback (`H(14:15,14:15)`) returning `(info, w)` on all-NaN trailing blocks; non-constant unpinned `zlaqr0` sites are unverifiable until callees `zlahqr`, `zlaqr3`, and `zlaqr5` are routed (`#1983`).
-- `ZBDSQR` (216 rows, `U` and `L`): lower-to-upper reduction, convergence thresholds, zero-shift QR, and shifted QR returning `(info, d, e)` (`zbdsqr.o`).
+- `ZBDSQR` (216 rows, `U` and `L`): lower-to-upper reduction, convergence thresholds, zero-shift QR, and shifted QR returning `(info, d, e)` (`zbdsqr.o`); `vt`/`u` pass through unrouted `zlasr`/`zdrot` (`#1984`), so the four shifted-QR `g` sites (`zsvd.rs:1771, 1784, 1834, 1847`) are unobservable in `(d, e)` only and unverifiable for `U`/`VT` until `#1984`.
 
 `crates/spyres-gyre/tests/gyre/lapack_nan_oracle.rs` replays all 12 sections (`7,886` rows total) bit for bit with zero skips (`#1976`, `#1981`).
 
@@ -24,7 +24,7 @@ cd benchmarks/fortran_mesa/gyre_lapack_nan_oracle
 make MESA_DIR=/path/to/mesa-26.04.1 generate
 ```
 
-`check_revert_sites.py` and `revert_sites.tsv` record all `434` single-site revert checks across the 8 routed routines (`213` pinned by explicit `SECTION:id` witness rows, `181` mathematically unobservable with per-site invariants, `40` unverifiable until `#1983`):
+`check_revert_sites.py` and `revert_sites.tsv` record all `434` single-site revert checks across the 8 routed routines (`213` pinned by explicit `SECTION:id` witness rows, `177` mathematically unobservable with per-site invariants, `40` `zlaqr0` sites unverifiable until `#1983`, `4` `zbdsqr` `g` sites unobservable in `d`/`e` and unverifiable for `U`/`VT` until `#1984`):
 
 ```bash
 python3 benchmarks/fortran_mesa/gyre_lapack_nan_oracle/check_revert_sites.py --check
