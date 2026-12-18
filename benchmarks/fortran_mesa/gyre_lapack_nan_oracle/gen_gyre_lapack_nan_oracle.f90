@@ -1,10 +1,11 @@
 ! Program : gen_gyre_lapack_nan_oracle
 ! Purpose : exact IEEE-754 reference rows for DLAPY3, ZLARTG, DZNRM2, ZLASSQ,
-!           ZLARFG, ZROT, ZLAQR1, ZLAQR0, and ZBDSQR with NaN, infinite,
-!           signed-zero, tiny and huge arguments, from the MESA SDK
-!           x86_64-linux-26.6.1 crmath-slot liblapack/libblas that MESA 26.4.1
-!           links (#1455, #1981). Existing DLAPY3/DLAPY3P/ZLARTG/ZLARTGP rows
-!           stay unchanged; new sections pin the routed operand orders (#1980).
+!           ZLARFG, ZSCAL, ZROT, ZLAQR1, ZLAQR0, and ZBDSQR with NaN,
+!           infinite, signed-zero, tiny, huge, and mixed arguments, from the
+!           MESA SDK x86_64-linux-26.6.1 crmath-slot liblapack/libblas that
+!           MESA 26.4.1 links (#1455, #1976, #1981). Existing DLAPY3, DLAPY3P,
+!           ZLARTG, and ZLARTGP rows stay unchanged; new sections pin the
+!           routed operand orders (#1980, #1981).
 !
 ! Usage: gen_gyre_lapack_nan_oracle <out.tsv>
 !
@@ -15,11 +16,12 @@
 !   ZLARTGP id  f g               | c s r   (NaNs with different payloads)
 !   DZNRM2  id  x(1..n)           | nrm
 !   ZLASSQ  id  scl sumsq x(1..n) | scl sumsq
-!   ZLARFG  id  alpha x1          | beta_re beta_im x1_out tau
+!   ZLARFG  id  alpha x1          | xu_a(re im) xu(re im) tau(re im) xg(re im)
+!   ZSCAL   id  za x              | xu(re im) xg(re im)  (unit & incx=2)
 !   ZROT    id  c s cx cy         | cx_u cy_u cx_g cy_g  (unit & incx=2)
 !   ZLAQR1  id  n h s1 s2         | v(1..n)
-!   ZLAQR0  id  ilo ihi specs..   | info w(1..16) h(13:16,13:16)
-!   ZBDSQR  id  uplo d(1..4) e..  | info d(1..4) vt(1..4) u(1..4)
+!   ZLAQR0  id  defl_hi h00..h11  | info w(1..16)
+!   ZBDSQR  id  is_lo d(1..4) e.. | info d(1..4) e(1..3)
 
 program gen_gyre_lapack_nan_oracle
 
@@ -34,19 +36,19 @@ program gen_gyre_lapack_nan_oracle
    complex(RD)        :: f, g, s, r
    real(RD), external :: dlapy3
 
-   external :: zlartg, zlassq, zlarfg, zrot, zlaqr1, zlaqr0, zbdsqr
+   external :: zlartg, zlassq, zlarfg, zscal, zrot, zlaqr1, zlaqr0, zbdsqr
    real(RD), external :: dznrm2
 
    call GET_COMMAND_ARGUMENT(1, fname)
    open(NEWUNIT=u, FILE=TRIM(fname), STATUS='REPLACE', ACTION='WRITE')
 
-   write(u, '(A)') '# SPYRES GYRE LAPACK DLAPY3 / ZLARTG special-value rows (#1455)'
+   write(u, '(A)') '# SPYRES GYRE LAPACK/BLAS NaN and special-value rows (#1455, #1976, #1981)'
    write(u, '(A)') '# mesa_version: r26.4.1'
    write(u, '(A)') '# mesa_git_commit: c8c202662922a22b3efefa824473ad615c623afd'
    write(u, '(A)') '# mesa_zenodo_record: 19722306'
    write(u, '(A)') '# mesasdk_version: x86_64-linux-26.6.1'
    write(u, '(A)') '# compiler: GCC version 15.2.0 (gfortran)'
-   write(u, '(A)') '# libraries: SDK crmath math slot liblapack (Reference LAPACK 3.12.0, gfortran -O2 -fPIC)'
+   write(u, '(A)') '# libraries: SDK crmath math slot liblapack and libblas (Reference LAPACK/BLAS 3.12.0, gfortran -O2 -fPIC)'
    write(u, '(A)') '# generator: benchmarks/fortran_mesa/gyre_lapack_nan_oracle/gen_gyre_lapack_nan_oracle.f90'
    write(u, '(A)') '# columns: section, id, inputs, outputs'
 
@@ -141,6 +143,7 @@ program gen_gyre_lapack_nan_oracle
    call emit_dznrm2(u)
    call emit_zlassq(u)
    call emit_zlarfg(u)
+   call emit_zscal(u)
    call emit_zrot(u)
    call emit_zlaqr1(u)
    call emit_zlaqr0(u)
@@ -393,6 +396,64 @@ contains
       call run_zlarfg_case(u, id, alp, x1)
    end subroutine emit_zlarfg
 
+   subroutine run_zscal_case(u, id, za, x0)
+      integer, intent(in)     :: u
+      integer, intent(inout)  :: id
+      complex(RD), intent(in) :: za, x0
+      complex(RD)             :: xu(1), xg(2)
+      real(RD)                :: vin(4), vout(4)
+
+      xu(1) = x0
+      call zscal(1, za, xu, 1)
+
+      xg(1) = x0
+      xg(2) = (0._RD, 0._RD)
+      call zscal(1, za, xg, 2)
+
+      vin = [REAL(za), AIMAG(za), REAL(x0), AIMAG(x0)]
+      vout = [REAL(xu(1)), AIMAG(xu(1)), REAL(xg(1)), AIMAG(xg(1))]
+      id = id + 1
+      call write_vec(u, 'ZSCAL', id, vin, 4, vout, 4)
+   end subroutine run_zscal_case
+
+   subroutine emit_zscal(u)
+      integer, intent(in) :: u
+      real(RD)            :: v(10), neg0, n1p, n1n, n2p, n2n
+      integer(INT64)      :: rng
+      complex(RD)         :: za, x0
+      integer             :: id, i, j, k
+
+      id = 0
+      neg0 = mkreal(INT(Z'8000000000000000', INT64))
+      n1p = nan_pay(1)
+      n1n = mkreal(INT(Z'FFF8000000000001', INT64))
+      n2p = nan_pay(3)
+      n2n = nan_pay(2)
+
+      ! Structured mixed finite / NaN (both signs) / +-0 / early return
+      call run_zscal_case(u, id, CMPLX(0.5_RD, n1p, RD), CMPLX(neg0, n2n, RD))
+      call run_zscal_case(u, id, CMPLX(n1n, 0.5_RD, RD), CMPLX(n2p, 0._RD, RD))
+      call run_zscal_case(u, id, CMPLX(0.5_RD, n1p, RD), CMPLX(n2n, -0.5_RD, RD))
+      call run_zscal_case(u, id, CMPLX(1._RD, 0._RD, RD), CMPLX(n1n, 2._RD, RD))
+      call run_zscal_case(u, id, CMPLX(-1._RD, 0._RD, RD), CMPLX(0._RD, neg0, RD))
+
+      v = [0.5_RD, -2._RD, 0._RD, neg0, n1p, n1n, n2p, n2n, nan_pay(9), nan_pay(10)]
+      do i = 1, 10
+         do j = 1, 10
+            za = CMPLX(v(i), v(11 - j), RD)
+            x0 = CMPLX(v(j), v(11 - i), RD)
+            call run_zscal_case(u, id, za, x0)
+         end do
+      end do
+
+      rng = INT(Z'517CC1B727220A95', INT64)
+      do k = 1, 180
+         za = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+         x0 = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+         call run_zscal_case(u, id, za, x0)
+      end do
+   end subroutine emit_zscal
+
    subroutine run_zrot_case(u, id, c, s, cx0, cy0)
       integer, intent(in)     :: u
       integer, intent(inout)  :: id
@@ -474,7 +535,40 @@ contains
                CMPLX(neg0, sz(j), RD), CMPLX(sz(5 - j), neg0, RD))
          end do
       end do
+      ! Mixed finite / NaN (both signs) / +-0 isolating second-term products
+      call run_zrot_case(u, id, neg0, CMPLX(nan_pay(2), nan_pay(4), RD), &
+         CMPLX(nan_pay(4), nan_pay(1), RD), CMPLX(0.5_RD, 0.5_RD, RD))
+      call run_zrot_case(u, id, -2._RD, CMPLX(nan_pay(4), 0.5_RD, RD), &
+         CMPLX(nan_pay(4), -3._RD, RD), CMPLX(-3._RD, nan_pay(1), RD))
+      call run_zrot_case(u, id, 0.5_RD, CMPLX(nan_pay(1), 0.25_RD, RD), &
+         CMPLX(-0.5_RD, nan_pay(2), RD), CMPLX(1._RD, nan_pay(3), RD))
+      call run_zrot_case(u, id, -0.25_RD, CMPLX(0.5_RD, nan_pay(3), RD), &
+         CMPLX(nan_pay(5), -0.5_RD, RD), CMPLX(nan_pay(6), 1._RD, RD))
+      ! Expose cx.re * (-s.im) while keeping cx.im * s.re finite
+      call run_zrot_case(u, id, 1._RD, CMPLX(1._RD, nan_pay(1), RD), &
+         CMPLX(nan_pay(2), 1._RD, RD), CMPLX(0._RD, 0._RD, RD))
+      call run_zrot_case(u, id, 1._RD, CMPLX(1._RD, nan_pay(2), RD), &
+         CMPLX(nan_pay(1), -1._RD, RD), CMPLX(0._RD, 0._RD, RD))
+      call emit_zrot_prng(u, id)
    end subroutine emit_zrot
+
+   subroutine emit_zrot_prng(u, id)
+      integer, intent(in)    :: u
+      integer, intent(inout) :: id
+      integer(INT64)         :: rng
+      integer                :: k
+      real(RD)               :: c
+      complex(RD)            :: s, cx, cy
+
+      rng = INT(Z'A3C59AC3B1E47D29', INT64)
+      do k = 1, 250
+         c = rand_mix(rng)
+         s = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+         cx = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+         cy = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+         call run_zrot_case(u, id, c, s, cx, cy)
+      end do
+   end subroutine emit_zrot_prng
 
    subroutine run_zlaqr1_2(u, id, h, s1, s2)
       integer, intent(in)     :: u
@@ -607,7 +701,174 @@ contains
       ! n = 3 signed zero (s = 0)
       h3 = CMPLX(nan_pay(11), nan_pay(11), RD)
       call run_zlaqr1_3(u, id, h3, CMPLX(nan_pay(11), nan_pay(11), RD), CMPLX(nan_pay(11), nan_pay(11), RD))
+      call emit_zlaqr1_mixed(u, id)
    end subroutine emit_zlaqr1
+
+   subroutine emit_zlaqr1_mixed(u, id)
+      integer, intent(in)    :: u
+      integer, intent(inout) :: id
+      complex(RD)            :: h2(2, 2), h3(3, 3), s1, s2
+      real(RD)               :: n1p, n1n, n2p, n2n, infp, infn
+      integer(INT64)         :: rng
+      integer                :: k, si
+
+      n1p = nan_pay(1)
+      n1n = mkreal(INT(Z'FFF8000000000001', INT64))
+      n2p = nan_pay(3)
+      n2n = nan_pay(2)
+      infp = nan_pay(9)
+      infn = nan_pay(10)
+
+      ! Both NaN signs with selective finite terms to isolate ratio and sum lanes
+      do si = 1, 2
+         if (si == 1) then
+            h2(2, 1) = CMPLX(n1n, 0.5_RD, RD)
+         else
+            h2(2, 1) = CMPLX(0.5_RD, n1n, RD)
+         end if
+         h2(1, 1) = CMPLX(1._RD, -0.5_RD, RD)
+         h2(1, 2) = CMPLX(n2p, n2n, RD)
+         h2(2, 2) = CMPLX(n1p, -2._RD, RD)
+         s1 = CMPLX(n1n, 1._RD, RD)
+         s2 = CMPLX(0.5_RD, n2n, RD)
+         call run_zlaqr1_2(u, id, h2, s1, s2)
+      end do
+
+      do si = 1, 4
+         h3 = (0._RD, 0._RD)
+         h3(1, 1) = CMPLX(1._RD, 0.5_RD, RD)
+         h3(2, 1) = CMPLX(0.5_RD, -0.5_RD, RD)
+         h3(3, 1) = CMPLX(0.25_RD, 0.75_RD, RD)
+         if (si == 1) h3(3, 1) = CMPLX(n1n, 0.5_RD, RD)
+         if (si == 2) h3(2, 1) = CMPLX(0.5_RD, n1n, RD)
+         if (si == 3) h3(1, 1) = CMPLX(n1p, 0.5_RD, RD)
+         if (si == 4) h3(1, 1) = CMPLX(infp, 0._RD, RD)
+         h3(1, 2) = CMPLX(0.5_RD, n2p, RD)
+         h3(2, 2) = CMPLX(n1n, n2n, RD)
+         h3(3, 2) = CMPLX(1._RD, n2p, RD)
+         h3(1, 3) = CMPLX(n2p, 0.5_RD, RD)
+         h3(2, 3) = CMPLX(0.5_RD, n2n, RD)
+         h3(3, 3) = CMPLX(n2p, n1p, RD)
+         s1 = CMPLX(0.5_RD, n2n, RD)
+         s2 = CMPLX(-0.5_RD, 0.25_RD, RD)
+         if (si == 4) s2 = CMPLX(infn, 0._RD, RD)
+         call run_zlaqr1_3(u, id, h3, s1, s2)
+      end do
+
+      ! Single +Inf isolation rows for n=2 (d11_s2_s/p2) and n=3 (p0, p1+r2, p2+q2)
+      h2(1, 1) = CMPLX(infp, 0._RD, RD)
+      h2(2, 1) = CMPLX(1._RD, 1._RD, RD)
+      h2(1, 2) = CMPLX(1._RD, 1._RD, RD)
+      h2(2, 2) = CMPLX(1._RD, 0._RD, RD)
+      call run_zlaqr1_2(u, id, h2, CMPLX(n1p, n2p, RD), CMPLX(0._RD, 0._RD, RD))
+
+      h3 = CMPLX(1._RD, 0.5_RD, RD)
+      h3(1, 1) = CMPLX(infp, 0._RD, RD)
+      h3(2, 1) = CMPLX(1._RD, 1._RD, RD)
+      h3(3, 1) = CMPLX(1._RD, 1._RD, RD)
+      call run_zlaqr1_3(u, id, h3, CMPLX(n1p, n2p, RD), CMPLX(0._RD, 0._RD, RD))
+
+      h3 = CMPLX(1._RD, 0.5_RD, RD)
+      h3(1, 1) = CMPLX(1._RD, 1._RD, RD)
+      h3(2, 1) = CMPLX(infp, 0._RD, RD)
+      h3(3, 1) = CMPLX(1._RD, 1._RD, RD)
+      h3(1, 2) = CMPLX(n1p, n2p, RD)
+      h3(3, 2) = CMPLX(nan_pay(5), nan_pay(6), RD)
+      call run_zlaqr1_3(u, id, h3, CMPLX(1._RD, 0._RD, RD), CMPLX(0._RD, 0._RD, RD))
+
+      h3 = CMPLX(1._RD, 0.5_RD, RD)
+      h3(1, 1) = CMPLX(1._RD, 1._RD, RD)
+      h3(2, 1) = CMPLX(1._RD, 1._RD, RD)
+      h3(3, 1) = CMPLX(infp, 0._RD, RD)
+      h3(1, 3) = CMPLX(n1p, n2p, RD)
+      h3(2, 3) = CMPLX(nan_pay(5), nan_pay(6), RD)
+      call run_zlaqr1_3(u, id, h3, CMPLX(1._RD, 0._RD, RD), CMPLX(0._RD, 0._RD, RD))
+
+      ! Isolate normalized .im=0 with .re=NaN via s=(+Inf,0) to pin second-term muls
+      h2(1, 1) = CMPLX(1._RD, 0._RD, RD)
+      h2(2, 1) = CMPLX(1._RD, 1._RD, RD)
+      h2(1, 2) = CMPLX(1._RD, n1p, RD)
+      h2(2, 2) = CMPLX(1._RD, 0._RD, RD)
+      call run_zlaqr1_2(u, id, h2, CMPLX(0._RD, n2p, RD), CMPLX(infp, 0._RD, RD))
+
+      h2(1, 1) = CMPLX(1._RD, 0._RD, RD)
+      h2(2, 1) = CMPLX(infp, 0._RD, RD)
+      h2(1, 2) = CMPLX(1._RD, n1p, RD)
+      h2(2, 2) = CMPLX(1._RD, n2p, RD)
+      call run_zlaqr1_2(u, id, h2, CMPLX(0._RD, 0._RD, RD), CMPLX(0._RD, 0._RD, RD))
+
+      h3 = CMPLX(1._RD, 0.5_RD, RD)
+      h3(1, 1) = CMPLX(1._RD, 0._RD, RD)
+      h3(2, 1) = CMPLX(1._RD, 1._RD, RD)
+      h3(3, 1) = CMPLX(1._RD, 1._RD, RD)
+      call run_zlaqr1_3(u, id, h3, CMPLX(0._RD, n2p, RD), CMPLX(infp, 0._RD, RD))
+
+      h3 = CMPLX(1._RD, 0.5_RD, RD)
+      h3(1, 1) = CMPLX(1._RD, 0._RD, RD)
+      h3(2, 1) = CMPLX(infp, 0._RD, RD)
+      h3(3, 1) = CMPLX(1._RD, 1._RD, RD)
+      h3(1, 2) = CMPLX(1._RD, n1p, RD)
+      h3(2, 2) = CMPLX(1._RD, n2p, RD)
+      h3(3, 2) = CMPLX(1._RD, nan_pay(5), RD)
+      call run_zlaqr1_3(u, id, h3, CMPLX(0._RD, 0._RD, RD), CMPLX(0._RD, 0._RD, RD))
+
+      h3 = CMPLX(1._RD, 0.5_RD, RD)
+      h3(1, 1) = CMPLX(1._RD, 0._RD, RD)
+      h3(2, 1) = CMPLX(1._RD, 1._RD, RD)
+      h3(3, 1) = CMPLX(infp, 0._RD, RD)
+      h3(1, 3) = CMPLX(1._RD, n1p, RD)
+      h3(2, 3) = CMPLX(1._RD, n2p, RD)
+      h3(3, 3) = CMPLX(1._RD, nan_pay(5), RD)
+      call run_zlaqr1_3(u, id, h3, CMPLX(0._RD, 0._RD, RD), CMPLX(0._RD, 0._RD, RD))
+
+      rng = INT(Z'7F4A7C159E3779B9', INT64)
+      do k = 1, 200
+         if (k <= 150) then
+            h2(1, 1) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            h2(2, 1) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            h2(1, 2) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            h2(2, 2) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            s1 = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            s2 = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+         else
+            h2(1, 1) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            h2(2, 1) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            h2(1, 2) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            h2(2, 2) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            s1 = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            s2 = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+         end if
+         call run_zlaqr1_2(u, id, h2, s1, s2)
+      end do
+      do k = 1, 250
+         if (k <= 200) then
+            h3(1, 1) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            h3(2, 1) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            h3(3, 1) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            h3(1, 2) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            h3(2, 2) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            h3(3, 2) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            h3(1, 3) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            h3(2, 3) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            h3(3, 3) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            s1 = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            s2 = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+         else
+            h3(1, 1) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            h3(2, 1) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            h3(3, 1) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            h3(1, 2) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            h3(2, 2) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            h3(3, 2) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            h3(1, 3) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            h3(2, 3) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            h3(3, 3) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            s1 = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            s2 = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+         end if
+         call run_zlaqr1_3(u, id, h3, s1, s2)
+      end do
+   end subroutine emit_zlaqr1_mixed
 
    subroutine run_zlaqr0_case(u, id, defl_hi, h00, h10, h01, h11)
       integer, intent(in)     :: u, defl_hi
@@ -774,7 +1035,180 @@ contains
          e0 = [nan_pay(11), 1._RD, nan_pay(11)]
          call run_zbdsqr_case(u, id, lo, d0, e0)
       end do
+      call emit_zbdsqr_mixed(u, id)
    end subroutine emit_zbdsqr
+
+   subroutine emit_zbdsqr_mixed(u, id)
+      integer, intent(in)    :: u
+      integer, intent(inout) :: id
+      real(RD)               :: d0(4), e0(3)
+      integer(INT64)         :: rng, rng_k
+      integer                :: lo, idx, k, sidx
+      logical                :: skip
+
+      ! Targeted non-hanging rows exposing sminoa min (1474), thresh max (1481),
+      ! smin mins (1604, 1625), and zero-shift sweep products (1682, 1726)
+      do lo = 0, 1
+         d0 = [1.E-295_RD, nan_pay(2), 1._RD, 10._RD]
+         e0 = [1.E-300_RD, 1._RD, 1._RD]
+         call run_zbdsqr_case(u, id, lo, d0, e0)
+
+         d0 = [10._RD, nan_pay(2), 1._RD, 1._RD]
+         e0 = [0.5_RD, 1.E-15_RD, 0.5_RD]
+         call run_zbdsqr_case(u, id, lo, d0, e0)
+
+         d0 = [0._RD, nan_pay(2), 1._RD, 100._RD]
+         e0 = [1._RD, 1._RD, 1._RD]
+         call run_zbdsqr_case(u, id, lo, d0, e0)
+      end do
+
+      d0 = [-1._RD, 1.E200_RD, nan_pay(8), 1.E-20_RD]
+      e0 = [1.E200_RD, nan_pay(2), mkreal(INT(Z'FFF4000000000002', INT64))]
+      call run_zbdsqr_case(u, id, 0, d0, e0)
+
+      d0 = [1.E20_RD, 1._RD, nan_pay(4), 1._RD]
+      e0 = [1.E20_RD, 1.E200_RD, -1._RD]
+      call run_zbdsqr_case(u, id, 0, d0, e0)
+
+      d0 = [1.E-20_RD, nan_pay(3), 0.5_RD, 1.E-200_RD]
+      e0 = [nan_pay(9), mkreal(INT(Z'FFF8000000000001', INT64)), 1.E200_RD]
+      call run_zbdsqr_case(u, id, 0, d0, e0)
+
+      d0 = [10._RD, 1._RD, nan_pay(3), 1._RD]
+      e0 = [1._RD, nan_pay(2), nan_pay(1)]
+      call run_zbdsqr_case(u, id, 0, d0, e0)
+
+      d0 = [1.E20_RD, 1._RD, nan_pay(2), nan_pay(3)]
+      e0 = [1.E20_RD, 1.E200_RD, 1._RD]
+      call run_zbdsqr_case(u, id, 0, d0, e0)
+
+      d0 = [1.E20_RD, 1._RD, 1._RD, nan_pay(4)]
+      e0 = [1.E20_RD, nan_pay(1), 1._RD]
+      call run_zbdsqr_case(u, id, 0, d0, e0)
+
+      d0 = [nan_pay(1), 1._RD, 1._RD, 1.E20_RD]
+      e0 = [1._RD, nan_pay(3), 1._RD]
+      call run_zbdsqr_case(u, id, 1, d0, e0)
+
+      ! Pre-screened non-hanging PRNG mixed rows (U and L); skips the upstream
+      ! zbdsqr convergence hang where thresh=NaN and |e|<=mu*tol sets e=0.
+      rng = INT(Z'9E3779B97F4A7C15', INT64)
+      do sidx = 1, 220
+         do k = 1, 10
+            call next_xorshift64(rng)
+         end do
+         rng_k = rng
+         do k = 1, 4
+            call pick_bdsqr_val(rng_k, d0(k))
+         end do
+         do k = 1, 3
+            call pick_bdsqr_val(rng_k, e0(k))
+         end do
+         skip = ANY(sidx == [1, 4, 10, 14, 18, 20, 21, 28, 39, 43, 52, 54, &
+            58, 59, 62, 63, 66, 70, 76, 81, 87, 88, 103, 117, 122, 123, 124, &
+            127, 133, 136, 137, 139, 141, 142, 144, 154, 155, 159, 161, 168, &
+            171, 174, 176, 177, 198, 206, 209])
+         if (.not. skip) then
+            idx = MOD(sidx, 2)
+            call run_zbdsqr_case(u, id, idx, d0, e0)
+         end if
+      end do
+   end subroutine emit_zbdsqr_mixed
+
+   subroutine next_xorshift64(state)
+      integer(INT64), intent(inout) :: state
+      state = IEOR(state, ISHFT(state, 13))
+      state = IEOR(state, ISHFT(state, -7))
+      state = IEOR(state, ISHFT(state, 17))
+   end subroutine next_xorshift64
+
+   subroutine next_rand_idx(state, n, idx)
+      integer(INT64), intent(inout) :: state
+      integer, intent(in)           :: n
+      integer, intent(out)          :: idx
+      call next_xorshift64(state)
+      idx = INT(MOD(IAND(state, INT(Z'7FFFFFFF', INT64)), INT(n, INT64))) + 1
+   end subroutine next_rand_idx
+
+   function rand_mix(state) result(x)
+      integer(INT64), intent(inout) :: state
+      real(RD)                      :: x
+      real(RD)                      :: p(21)
+      integer                       :: idx
+      p(1)  = mkreal(INT(Z'7FF8000000000001', INT64))
+      p(2)  = mkreal(INT(Z'FFF8000000000001', INT64))
+      p(3)  = mkreal(INT(Z'7FF8000000000002', INT64))
+      p(4)  = mkreal(INT(Z'FFF8000000000002', INT64))
+      p(5)  = mkreal(INT(Z'7FF8000000000003', INT64))
+      p(6)  = mkreal(INT(Z'FFF8000000000003', INT64))
+      p(7)  = mkreal(INT(Z'7FF8000000000004', INT64))
+      p(8)  = mkreal(INT(Z'FFF8000000000004', INT64))
+      p(9)  = mkreal(INT(Z'7FF4000000000001', INT64))
+      p(10) = mkreal(INT(Z'FFF4000000000002', INT64))
+      p(11) = 0._RD
+      p(12) = mkreal(INT(Z'8000000000000000', INT64))
+      p(13) = mkreal(INT(Z'7FF0000000000000', INT64))
+      p(14) = mkreal(INT(Z'FFF0000000000000', INT64))
+      p(15) = 0.5_RD
+      p(16) = -0.5_RD
+      p(17) = 1._RD
+      p(18) = -2._RD
+      p(19) = 3._RD
+      p(20) = -0.25_RD
+      p(21) = 10._RD
+      call next_rand_idx(state, 21, idx)
+      x = p(idx)
+   end function rand_mix
+
+   function rand_sparse(state) result(x)
+      ! ~70% finite / +-0, ~30% NaN / Inf so sibling terms stay unshadowed
+      integer(INT64), intent(inout) :: state
+      real(RD)                      :: x
+      real(RD)                      :: fn(9)
+      integer                       :: r, idx
+      fn = [0._RD, mkreal(INT(Z'8000000000000000', INT64)), 0.5_RD, -0.5_RD, &
+            1._RD, -1._RD, -2._RD, 3._RD, -0.25_RD]
+      call next_rand_idx(state, 100, r)
+      if (r <= 70) then
+         call next_rand_idx(state, 9, idx)
+         x = fn(idx)
+      else
+         x = rand_mix(state)
+      end if
+   end function rand_sparse
+
+   subroutine pick_bdsqr_val(state, x)
+      integer(INT64), intent(inout) :: state
+      real(RD), intent(out)         :: x
+      real(RD)                      :: p(24)
+      integer                       :: idx
+      p(1)  = mkreal(INT(Z'7FF8000000000001', INT64))
+      p(2)  = mkreal(INT(Z'FFF8000000000001', INT64))
+      p(3)  = mkreal(INT(Z'7FF8000000000002', INT64))
+      p(4)  = mkreal(INT(Z'FFF8000000000002', INT64))
+      p(5)  = mkreal(INT(Z'7FF8000000000003', INT64))
+      p(6)  = mkreal(INT(Z'FFF8000000000003', INT64))
+      p(7)  = mkreal(INT(Z'7FF8000000000004', INT64))
+      p(8)  = mkreal(INT(Z'FFF8000000000004', INT64))
+      p(9)  = mkreal(INT(Z'7FF4000000000001', INT64))
+      p(10) = mkreal(INT(Z'FFF4000000000002', INT64))
+      p(11) = 0._RD
+      p(12) = mkreal(INT(Z'8000000000000000', INT64))
+      p(13) = mkreal(INT(Z'7FF0000000000000', INT64))
+      p(14) = mkreal(INT(Z'FFF0000000000000', INT64))
+      p(15) = 0.5_RD
+      p(16) = -0.5_RD
+      p(17) = 1._RD
+      p(18) = -2._RD
+      p(19) = 3._RD
+      p(20) = -0.25_RD
+      p(21) = 10._RD
+      p(22) = 1.E-20_RD
+      p(23) = 1.E-307_RD
+      p(24) = 1.E20_RD
+      call next_rand_idx(state, 24, idx)
+      x = p(idx)
+   end subroutine pick_bdsqr_val
 
    function hx(x) result(h)
       real(RD), intent(in) :: x

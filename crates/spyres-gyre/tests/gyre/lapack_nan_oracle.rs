@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Bit-for-bit check of GYRE's NaN/special-value LAPACK/BLAS operand-order
-//! routines (`DLAPY3`, `ZLARTG`, `DZNRM2`, `ZLASSQ`, `ZLARFG`, `ZROT`,
-//! `ZLAQR1`, `ZLAQR0`, `ZBDSQR`) against MESA SDK x86_64-linux-26.6.1
+//! routines (`DLAPY3`, `ZLARTG`, `DZNRM2`, `ZLASSQ`, `ZLARFG`, `ZSCAL`,
+//! `ZROT`, `ZLAQR1`, `ZLAQR0`, `ZBDSQR`) against MESA SDK x86_64-linux-26.6.1
 //! crmath-slot `liblapack.a` / `libblas.a`
 //! (`tests/data/mesa_26_4_1_gyre_lapack_nan_rows.tsv`, written by
 //! `benchmarks/fortran_mesa/gyre_lapack_nan_oracle/`, #1455, #1976, #1981).
@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use spyres_gyre::fcomplex::Cplx;
 use spyres_gyre::lapack::ix;
 use spyres_gyre::lapack::zaux::{dlapy3, zlarfg, zlassq};
-use spyres_gyre::lapack::zblas::dznrm2;
+use spyres_gyre::lapack::zblas::{dznrm2, zscal};
 use spyres_gyre::lapack::zeig::{zlaqr0, zlaqr1, zlartg, zrot_in};
 use spyres_gyre::lapack::zsvd::zbdsqr;
 
@@ -59,6 +59,7 @@ fn rows(section: &str) -> Vec<(String, Vec<f64>, String)> {
                     | "DZNRM2"
                     | "ZLASSQ"
                     | "ZLARFG"
+                    | "ZSCAL"
                     | "ZROT"
                     | "ZLAQR1"
                     | "ZLAQR0"
@@ -128,6 +129,19 @@ fn zlarfg_row(x: &[f64]) -> String {
         stride_x[0].re,
         stride_x[0].im,
     ])
+}
+
+fn zscal_row(x: &[f64]) -> String {
+    assert_eq!(x.len(), 4, "ZSCAL input length {}", x.len());
+    let za = Cplx::new(x[0], x[1]);
+    let x0 = Cplx::new(x[2], x[3]);
+    let mut unit_x = [x0];
+    zscal(1, za, &mut unit_x, 1);
+
+    let mut stride_x = [x0, Cplx::new(0.0, 0.0)];
+    zscal(1, za, &mut stride_x, 2);
+
+    hexs(&[unit_x[0].re, unit_x[0].im, stride_x[0].re, stride_x[0].im])
 }
 
 fn zrot_row(x: &[f64]) -> String {
@@ -313,16 +327,22 @@ fn zlarfg_nan_payload_rows_match_reference_bits() {
     check_section("ZLARFG", 290, zlarfg_row);
 }
 
+/// NaN payloads and mixed halves for unit/strided `zscal.o` (#1981).
+#[test]
+fn zscal_nan_payload_rows_match_reference_bits() {
+    check_section("ZSCAL", 285, zscal_row);
+}
+
 /// NaN payloads and unit/general-stride `(c, 0)` widening for `zrot.o` (#1981).
 #[test]
 fn zrot_nan_payload_rows_match_reference_bits() {
-    check_section("ZROT", 133, zrot_row);
+    check_section("ZROT", 389, zrot_row);
 }
 
 /// NaN payloads for 2x2 and 3x3 `zlaqr1.o` shift traces/products (#1981).
 #[test]
 fn zlaqr1_nan_payload_rows_match_reference_bits() {
-    check_section("ZLAQR1", 76, zlaqr1_row);
+    check_section("ZLAQR1", 541, zlaqr1_row);
 }
 
 /// NaN payloads across `zlaqr0.o` exceptional `WILK1` shifts and 2x2 fallback (#1981).
@@ -334,5 +354,5 @@ fn zlaqr0_nan_payload_rows_match_reference_bits() {
 /// NaN payloads across upper/lower `zbdsqr.o` shift and reduction paths (#1981).
 #[test]
 fn zbdsqr_nan_payload_rows_match_reference_bits() {
-    check_section("ZBDSQR", 30, zbdsqr_row);
+    check_section("ZBDSQR", 216, zbdsqr_row);
 }

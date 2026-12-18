@@ -1,4 +1,4 @@
-# Build and run the DLAPY3 / ZLARTG special-value oracle (#1455).
+# Build and run the GYRE LAPACK/BLAS NaN and special-value oracle (#1455, #1976, #1981).
 #
 #   make MESA_DIR=<built MESA 26.4.1> OUT_DIR=<scratch> generate
 #
