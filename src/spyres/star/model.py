@@ -96,49 +96,72 @@ class StarModel(_arrays.StarModelArrays):
         text: str,
         eval_hydro: bool = False,
         search_dir: str | pathlib.Path | None = None,
+        zbase: float | None = None,
     ) -> StarModel:
         """Parse an upstream MESA ASCII `.mod` string into a `StarModel`.
 
         Args:
             text: Contents of the `.mod` file.
-            eval_hydro: Evaluate hydro variables after loading.
+            eval_hydro: Run full `finish_load_model` (`restart=False`) after
+                loading.
             search_dir: Directory searched first for the model's network
                 file (for example a test case's own `.net`), before the
                 built-in network bundle.
+            zbase: Optional base metallicity overriding the `&kap` `-1.0`
+                default when set.
 
         Returns:
             The loaded `StarModel`.
         """
         sdir = None if search_dir is None else str(search_dir)
-        inst = cls(_rust.RustStarModel.from_mod_str(text, sdir))
-        if eval_hydro:
-            inst._finish_load_model()
-        return inst
+        zb = None if zbase is None else float(zbase)
+        return cls(
+            _rust.RustStarModel.from_mod_str(text, sdir, bool(eval_hydro), zb)
+        )
 
     @classmethod
     def from_mod_file(
-        cls, path: str | pathlib.Path, eval_hydro: bool = False
+        cls,
+        path: str | pathlib.Path,
+        eval_hydro: bool = False,
+        zbase: float | None = None,
     ) -> StarModel:
         """Read an ASCII `.mod` file from disk into a `StarModel`.
 
         The model's network is looked up first in the file's own directory,
         then in the built-in network bundle.
+
+        Args:
+            path: Path to the `.mod` file.
+            eval_hydro: Run full `finish_load_model` (`restart=False`) after
+                loading.
+            zbase: Optional base metallicity overriding the `&kap` `-1.0`
+                default when set.
+
+        Returns:
+            The loaded `StarModel`.
         """
         path = pathlib.Path(path)
         text = path.read_text(encoding="utf-8")
         return cls.from_mod_str(
-            text, eval_hydro=eval_hydro, search_dir=path.parent
+            text, eval_hydro=eval_hydro, search_dir=path.parent, zbase=zbase
         )
 
     @classmethod
     def from_photo_bytes(
         cls, data: bytes, eval_hydro: bool = False
     ) -> StarModel:
-        """Restore a `StarModel` from binary `.photo` restart bytes."""
-        inst = cls(_rust.RustStarModel.from_photo_bytes(data))
-        if eval_hydro:
-            inst._finish_load_model()
-        return inst
+        """Restore a `StarModel` from binary `.photo` restart bytes.
+
+        Args:
+            data: Serialized `.photo` bytes.
+            eval_hydro: Run full `finish_load_model` (`restart=True`) after
+                decoding.
+
+        Returns:
+            The restored `StarModel`.
+        """
+        return cls(_rust.RustStarModel.from_photo_bytes(data, bool(eval_hydro)))
 
     def to_mod_str(self) -> str:
         """Serialize the model to an ASCII `.mod` string."""

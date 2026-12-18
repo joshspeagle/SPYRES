@@ -294,6 +294,61 @@ pub(crate) fn finish_load_model_for(
     post_res
 }
 
+/// Clears `extra_heat` on fresh `.mod` loads (`restart == false`,
+/// `star/private/init.f90:921-922, 1042-1046`) or sets restart state on
+/// `.photo` loads (`restart == true`, `star/private/init.f90:899-913`), then
+/// runs `finish_load_model_for` (`star/private/read_model.f90:69-205`) with
+/// `DefaultStarExtras` on a standalone model loaded outside `init::job_init`
+/// (such as Python `StarModel.from_mod_str`, `from_mod_file`, and
+/// `from_photo_bytes`).
+///
+/// - When `restart == false` (`.mod`), sets `doing_first_model_of_run = true`,
+///   `doing_first_model_after_restart = false`, clears `extra_heat`, and calls
+///   `finish_load_model_for(model, false, &mut DefaultStarExtras)` (which
+///   clears `have_st_start_info` per `read_model.f90:139`, preserves
+///   `okay_to_set_mlt_vc = false` when `have_mlt_vc == true`, and runs
+///   `set_vars`, `do_brunt_B`/`do_brunt_N2`, and `do_report`).
+/// - When `restart == true` (`.photo`), sets `doing_first_model_of_run = false`,
+///   `doing_first_model_after_restart = true`, sets `have_j_rot = true` under
+///   `rotation_flag` (`star/private/init.f90:907`), and calls
+///   `finish_load_model_for(model, true, &mut DefaultStarExtras)`. Because
+///   `init.f90:912` returns early after `finish_load_model`, `restart` skips
+///   `read_model.f90:139` (`have_ST_start_info = .false.`), resetting
+///   `doing_first_model_of_run` / `num_trace_history_values` /
+///   `warning_limit_for_max_residual` (`init.f90:915-922`), zeroing
+///   `extra_heat` (`init.f90:1042-1044`), `set_phase_of_evolution`
+///   (`init.f90:1054`), total-energy integrals (`init.f90:1056-1074`), and
+///   pre-MS/initial-model relaxes (`init.f90:1077-1120`), while still
+///   preserving `okay_to_set_mlt_vc = false` when `have_mlt_vc == true`
+///   (`read_model.f90:157-159`).
+///
+/// The post-`finish_load_model` `model_builder` tail
+/// (`star/private/init.f90:910-911, 1052-1075`: `max_years_for_timestep` cap,
+/// `set_phase_of_evolution`, total-energy integrals) is intentionally omitted.
+///
+/// # Errors
+/// Propagates `finish_load_model_for` (`set_vars`, `RSP`, `Brunt`, and
+/// `do_report`) errors.
+pub fn finish_load_model_standalone_for(
+    model: &mut StarModel,
+    restart: bool,
+) -> Result<(), StarError> {
+    model.doing_first_model_of_run = !restart;
+    model.doing_first_model_after_restart = restart;
+    if restart {
+        if model.controls.rotation_flag {
+            model.aux.have_j_rot = true;
+        }
+    } else {
+        crate::init::job_init::zero_extra_heat(model);
+    }
+    finish_load_model_for(
+        model,
+        restart,
+        &mut crate::inlist::runner::DefaultStarExtras,
+    )
+}
+
 /// Brings a newly built model into the state the step loop starts from, so
 /// `model_builder` can relax it (`finish_load_model` and the energy integrals,
 /// `star/private/init.f90:1031-1075`; `doing_first_model_of_run = .true.`,
@@ -684,5 +739,229 @@ mod tests {
         );
         assert_eq!(model.controls.atm_t_tau_opacity, AtmTTauOpacity::Iterated);
         assert_eq!(model.controls.pextra_factor, 1.25);
+    }
+
+    struct TempModDir(std::path::PathBuf);
+
+    impl TempModDir {
+        fn new(tag: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "spyres_load_model_{tag}_{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("create temp mod dir");
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempModDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn load_zams_with_zbase(initial_mass: f64, initial_z: f64) -> StarModel {
+        let controls = StarControls {
+            initial_mass,
+            initial_z,
+            zbase: initial_z,
+            ..StarControls::default()
+        };
+        crate::init::zams::load_zams_model(
+            controls,
+            StarJobControls::default(),
+        )
+        .expect("load_zams_model")
+    }
+
+    fn reload_mod_str_with_zbase(
+        mod_text: &str,
+        initial_mass: f64,
+        initial_z: f64,
+    ) -> StarModel {
+        let controls = StarControls {
+            initial_mass,
+            initial_z,
+            zbase: initial_z,
+            ..StarControls::default()
+        };
+        crate::io::model_io::read_mod_str_with_dir(
+            mod_text,
+            controls,
+            StarJobControls::default(),
+            None,
+        )
+        .expect("read_mod_str_with_dir")
+    }
+
+    #[test]
+    fn finish_load_model_standalone_for_mod_without_mlt_vc_matches_job_init() {
+        let seed = load_zams_with_zbase(4.0, 0.02);
+        let mod_text = crate::io::model_io::write_mod_string(&seed)
+            .expect("write_mod_string");
+        let mut standalone = reload_mod_str_with_zbase(&mod_text, 4.0, 0.02);
+        finish_load_model_standalone_for(&mut standalone, false)
+            .expect("finish_load_model_standalone_for mod");
+
+        let temp_dir = TempModDir::new("mod_match_job_init");
+        std::fs::write(temp_dir.0.join("zams4.mod"), &mod_text)
+            .expect("write zams4.mod");
+        let bundle = crate::inlist::parser::InlistBundle {
+            case_dir: temp_dir.0.clone(),
+            entry_inlist: String::new(),
+            job: StarJobControls {
+                load_saved_model: true,
+                saved_model_name: String::from("zams4.mod"),
+                ..StarJobControls::default()
+            },
+            controls: StarControls {
+                initial_mass: 4.0,
+                initial_z: 0.02,
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            eos_config: spyres_eos::EosConfig::default(),
+            kap_config: spyres_kap::KapConfig {
+                zbase: 0.02,
+                ..spyres_kap::KapConfig::default()
+            },
+            validation_report: spyres_schema::ControlValidationReport::default(),
+            sections: std::collections::HashMap::new(),
+            allow_unsupported_controls: false,
+        };
+        let job_model = crate::init::job_init::init_or_update_model_from_bundle(
+            &bundle,
+            None,
+            &mut crate::inlist::runner::DefaultStarExtras,
+        )
+        .expect("init_or_update_model_from_bundle load_saved_model");
+
+        assert_eq!(standalone.run_counters.num_setvars, 1);
+        assert_eq!(
+            standalone.run_counters.num_setvars,
+            job_model.run_counters.num_setvars
+        );
+        assert_eq!(standalone.teff.to_bits(), job_model.teff.to_bits());
+        let nz = standalone.nz;
+        assert_eq!(nz, job_model.nz);
+        assert!(standalone.mlt_vc[..nz].iter().any(|&v| v > 0.0));
+        for k in 0..nz {
+            assert_eq!(
+                standalone.mlt_vc[k].to_bits(),
+                job_model.mlt_vc[k].to_bits(),
+                "mlt_vc mismatch at zone {k}"
+            );
+            assert_eq!(
+                standalone.brunt_n2[k].to_bits(),
+                job_model.brunt_n2[k].to_bits(),
+                "brunt_n2 mismatch at zone {k}"
+            );
+        }
+    }
+
+    #[test]
+    fn finish_load_model_standalone_for_mod_with_mlt_vc_preserves_saved_mlt_vc()
+    {
+        let mut seed = load_zams_with_zbase(1.0, 0.02);
+        let nz = seed.nz;
+        seed.aux.have_mlt_vc = true;
+        for k in 0..nz {
+            seed.mlt_vc[k] = if k > 4 && k + 4 < nz { 1.234e5 } else { 0.0 };
+        }
+        let mod_text = crate::io::model_io::write_mod_string(&seed)
+            .expect("write_mod_string");
+        let mut loaded = reload_mod_str_with_zbase(&mod_text, 1.0, 0.02);
+        let saved_vc = loaded.mlt_vc[..nz].to_vec();
+        assert!(saved_vc.iter().any(|&v| v > 0.0));
+
+        finish_load_model_standalone_for(&mut loaded, false)
+            .expect("finish_load_model_standalone_for mod with mlt_vc");
+
+        assert!(loaded.aux.have_mlt_vc);
+        assert!(!loaded.aux.okay_to_set_mlt_vc);
+        assert_eq!(loaded.run_counters.num_setvars, 1);
+        for k in 0..nz {
+            assert_eq!(
+                loaded.mlt_vc[k].to_bits(),
+                saved_vc[k].to_bits(),
+                "saved mlt_vc mutated at zone {k}"
+            );
+        }
+    }
+
+    #[test]
+    fn finish_load_model_standalone_for_mod_clears_extra_heat_and_st_start_info()
+    {
+        let seed = load_zams_with_zbase(1.0, 0.02);
+        let mod_text = crate::io::model_io::write_mod_string(&seed)
+            .expect("write_mod_string");
+        let mut loaded = reload_mod_str_with_zbase(&mod_text, 1.0, 0.02);
+        loaded.aux.extra_heat[0] = 42.0;
+        loaded.aux.d_extra_heat_dlnd[0] = 1.5;
+        loaded.aux.d_extra_heat_dlnt[0] = -2.5;
+        loaded.aux.st_start.have_st_start_info = true;
+
+        finish_load_model_standalone_for(&mut loaded, false)
+            .expect("finish_load_model_standalone_for mod");
+
+        let nz = loaded.nz;
+        assert!(loaded.aux.extra_heat[..nz].iter().all(|&v| v == 0.0));
+        assert!(loaded.aux.d_extra_heat_dlnd[..nz].iter().all(|&v| v == 0.0));
+        assert!(loaded.aux.d_extra_heat_dlnt[..nz].iter().all(|&v| v == 0.0));
+        assert!(!loaded.aux.st_start.have_st_start_info);
+        assert!(loaded.doing_first_model_of_run);
+        assert!(!loaded.doing_first_model_after_restart);
+        assert!(!loaded.aux.doing_finish_load_model);
+    }
+
+    #[test]
+    fn finish_load_model_standalone_for_photo_restart_preserves_extra_heat_and_st_start_info()
+    {
+        let mut seed = load_zams_with_zbase(1.0, 0.02);
+        seed.aux.extra_heat[0] = 42.0;
+        seed.aux.st_start.have_st_start_info = true;
+        let bytes = crate::io::photo_io::try_write_photo_bytes(&seed)
+            .expect("try_write_photo_bytes");
+        let mut loaded = crate::io::photo_io::load_photo_bytes(&bytes)
+            .expect("load_photo_bytes");
+
+        finish_load_model_standalone_for(&mut loaded, true)
+            .expect("finish_load_model_standalone_for photo");
+
+        assert_eq!(loaded.aux.extra_heat[0].to_bits(), 42.0_f64.to_bits());
+        assert!(loaded.aux.st_start.have_st_start_info);
+        assert!(!loaded.doing_first_model_of_run);
+        assert!(loaded.doing_first_model_after_restart);
+        assert!(!loaded.aux.doing_finish_load_model);
+        assert_eq!(loaded.run_counters.num_setvars, 1);
+        assert!(loaded.teff > 0.0);
+        assert!(loaded.brunt_n2[..loaded.nz].iter().any(|&v| v != 0.0));
+    }
+
+    #[test]
+    fn finish_load_model_standalone_for_photo_restart_preserves_have_mlt_vc() {
+        let mut seed = load_zams_with_zbase(1.0, 0.02);
+        let nz = seed.nz;
+        seed.aux.have_mlt_vc = true;
+        seed.aux.okay_to_set_mlt_vc = false;
+        seed.mlt_vc[..nz].fill(2.5e4);
+        let bytes = crate::io::photo_io::try_write_photo_bytes(&seed)
+            .expect("try_write_photo_bytes");
+        let mut loaded = crate::io::photo_io::load_photo_bytes(&bytes)
+            .expect("load_photo_bytes");
+
+        finish_load_model_standalone_for(&mut loaded, true)
+            .expect("finish_load_model_standalone_for photo with mlt_vc");
+
+        assert!(!loaded.aux.okay_to_set_mlt_vc);
+        assert_eq!(loaded.run_counters.num_setvars, 1);
+        for k in 0..nz {
+            assert_eq!(
+                loaded.mlt_vc[k].to_bits(),
+                2.5e4_f64.to_bits(),
+                "photo mlt_vc overwritten at zone {k}"
+            );
+        }
     }
 }
