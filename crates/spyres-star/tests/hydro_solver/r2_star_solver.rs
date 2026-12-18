@@ -2015,21 +2015,21 @@ fn r2_tdc_viscosity() {
                     get_tdc_alfa_beta_face_weights(&m, k).expect("tdc weights");
                 check_out_f64(case, "tdc_alfa_k4", "val", alfa);
                 check_out_f64(case, "tdc_beta_k4", "val", beta);
-                let eq_w = compute_tdc_eq_div_w_face(&m, k).0;
+                let eq_w = compute_tdc_eq_div_w_face(&m, k).expect("tdc").0;
                 check_ad24(case, "tdc_Eq_div_w_k4", eq_w);
                 if m.controls.v_flag {
-                    let uq_f = compute_tdc_uq_face(&m, k);
+                    let uq_f = compute_tdc_uq_face(&m, k).expect("tdc");
                     check_ad24(case, "tdc_Uq_face_k4", uq_f);
                 } else {
-                    let uq_c = compute_tdc_uq_dm_cell(&m, k);
+                    let uq_c = compute_tdc_uq_dm_cell(&m, k).expect("tdc");
                     check_ad24(case, "tdc_Uq_dm_k4", uq_c);
                 }
             }
 
             // Directly exercise leaf density-form and standard d_v_div_r / Chi helpers
-            let _ = wrap_hp_cell(&m, k);
-            let _ = compute_chi_cell(&m, k);
-            let _ = compute_chi_div_w_face(&m, k);
+            let _ = wrap_hp_cell(&m, k).expect("tdc");
+            let _ = compute_chi_cell(&m, k).expect("tdc");
+            let _ = compute_chi_div_w_face(&m, k).expect("tdc");
             let _ = compute_d_v_div_r(&m, k);
             let _ = compute_d_v_div_r_face(&m, k);
             let _ = compute_d_v_div_r_opt_time_center_face(&m, k);

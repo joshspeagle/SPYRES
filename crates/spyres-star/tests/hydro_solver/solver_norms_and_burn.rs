@@ -285,8 +285,9 @@ fn test_sizeb_filter_flags_nan_propagation_and_strict_unconverged_rejection() {
 
     // 2. `NaN` in a filtered trace-species slot MUST still propagate!
     dx_scaled[model.layout.chem_var_index(trace_species)] = f64::NAN;
-    //  sets  (), so
-    // there are no norms to return (#1606).
+    // `sizeB` sets `ierr = -1` (a bad correction,
+    // `star/private/solver_support.f90:412-427`), so there are no norms to
+    // return (#1606).
     let err = compute_model_correction_norms(
         &model, model.nz, nvar, &dx_scaled, &x_scale,
     )

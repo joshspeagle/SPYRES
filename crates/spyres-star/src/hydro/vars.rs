@@ -1158,7 +1158,7 @@ pub fn get_results(
         let (eq_face, eq_out, chi_out) =
             crate::hydro::tdc_hydro::compute_tdc_eq_div_w_face_with_chi(
                 model, k,
-            );
+            )?;
         store_tdc_eq(model, k, eq_out, chi_out);
         eq_face
     } else {
