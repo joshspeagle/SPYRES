@@ -123,8 +123,9 @@ There, `okay_to_set_mlt_vc` is set before `set_vars`
 (`star/private/read_model.f90:157-168`), so `mlt_vc` holds the MLT velocity
 and becomes the first step's `mlt_vc_old`, the TDC starting velocity. The
 fixture (`crates/spyres-binary/tests/common/mod.rs`, `finish_load_mlt_vc`)
-now runs that `set_vars`. With it, every record of the every-call dump
-matches MESA bit for bit, and `binary_rlof_stepdump_test` checks `dt`,
+now runs that `set_vars`. With it, a manual comparison of the every-call
+dumps (`compare_calls.py`) found no differing record, and
+`binary_rlof_stepdump_test` checks `dt`,
 `residual_norm` and `max_residual` of all `82` MESA solver calls bit for bit.
 These records are taken at the start of each solve, so the retry counts in
 `binary_counters.rs` remain the check on each solve's outcome.

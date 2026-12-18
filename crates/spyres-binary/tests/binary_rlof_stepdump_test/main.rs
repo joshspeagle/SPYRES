@@ -45,7 +45,7 @@ fn hex(s: &str) -> u64 {
 }
 
 #[test]
-fn rlof_fixture_model1_stepdump_matches_mesa_26_4_1_state_and_dt_sequence() {
+fn rlof_fixture_models_1_2_stepdump_matches_mesa_26_4_1() {
     let dump = std::env::temp_dir()
         .join(format!("spyres-rlof-stepdump-{}.txt", std::process::id()));
     let rates_cache = std::env::temp_dir()

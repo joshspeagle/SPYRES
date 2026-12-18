@@ -58,6 +58,12 @@ pub fn build_rlof_binary_with(
 #[allow(dead_code)]
 pub fn finish_load_mlt_vc(star: &mut spyres_star::StarModel) {
     assert_eq!(star.dt, 0.0, "finish_load_model runs set_vars at dt = 0");
+    // read_model.f90:163-167 (set_RSP2_vars, set_viscosity_vars_TDC) are
+    // omitted here: they run only with RSP2_flag or TDC_alpha_M > 0.
+    assert!(
+        !star.controls.rsp2_flag && star.controls.tdc_alpha_m == 0.0,
+        "finish_load_mlt_vc omits read_model.f90:163-167"
+    );
     if !star.aux.have_mlt_vc {
         star.aux.okay_to_set_mlt_vc = true;
     }
