@@ -13,7 +13,9 @@
 
 use super::{ix, lsame, LapackError};
 use crate::fcomplex::Cplx;
-use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa};
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa,
+};
 
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
 const ONE: Cplx = Cplx::new(1.0, 0.0);
@@ -147,14 +149,31 @@ pub fn dznrm2(n: usize, x: &[Cplx], incx: usize) -> f64 {
     f_mul_mesa(f_sqrt_mesa(sumsq), scl)
 }
 
-/// `ZSCAL` (`BLAS/SRC/zscal.f`): `x = za*x` (returns early when
-/// `za == (1, 0)`).
+/// `ZSCAL` (`BLAS/SRC/zscal.f`, SDK CRMATH build): `x = za*x` (returns early
+/// when `za == (1, 0)`).
 pub fn zscal(n: usize, za: Cplx, zx: &mut [Cplx], incx: usize) {
     if n == 0 || incx == 0 || za.feq(ONE) {
         return;
     }
-    for i in 0..n {
-        zx[i * incx] = za * zx[i * incx];
+    // zscal.o: unit-stride (+0x100..+0x129) puts zx as mulpd dst and
+    // zx.re*za.im as addpd dst; general-stride (+0x80..+0xa8) puts za.re as
+    // the first mulpd dst and za.re*zx.im as addpd dst.
+    if incx == 1 {
+        for z in zx.iter_mut().take(n) {
+            let x = *z;
+            *z = Cplx::new(
+                f_sub_mesa(f_mul_mesa(x.re, za.re), f_mul_mesa(x.im, za.im)),
+                f_add_mesa(f_mul_mesa(x.re, za.im), f_mul_mesa(x.im, za.re)),
+            );
+        }
+    } else {
+        for i in 0..n {
+            let x = zx[i * incx];
+            zx[i * incx] = Cplx::new(
+                f_sub_mesa(f_mul_mesa(za.re, x.re), f_mul_mesa(x.im, za.im)),
+                f_add_mesa(f_mul_mesa(za.re, x.im), f_mul_mesa(x.re, za.im)),
+            );
+        }
     }
 }
 
