@@ -283,7 +283,8 @@ pub fn zdotu(
 }
 
 /// `ZGEMV` (`BLAS/SRC/zgemv.f`): `y = alpha*op(A)*x + beta*y`,
-/// `op(A) = A`, `A**T` or `A**H`.
+/// `op(A) = A`, `A**T` or `A**H`, operand order matched to MESA SDK
+/// `libblas.a(zgemv.o)` (#1983).
 ///
 /// # Errors
 ///
@@ -317,7 +318,7 @@ pub fn zgemv(
     let noconj = lsame(trans, b'T');
     let notrans = lsame(trans, b'N');
     let leny = if notrans { m } else { n };
-    // y := beta*y (zgemv.f:253-278)
+    // y := beta*y (zgemv.f:253-278; zgemv.o:+0x7c0..+0x7e8, +0xac0..+0xae9)
     if !beta.feq(ONE) {
         if beta.is_zero() {
             for i in 0..leny {
@@ -325,7 +326,7 @@ pub fn zgemv(
             }
         } else {
             for i in 0..leny {
-                y[i * incy] = beta * y[i * incy];
+                y[i * incy] = zgemm_scalar_mul_ydst(beta, y[i * incy]);
             }
         }
     }
@@ -333,11 +334,12 @@ pub fn zgemv(
         return Ok(());
     }
     if notrans {
-        // y := alpha*A*x + y (zgemv.f:284-303)
+        // y := alpha*A*x + y (zgemv.f:284-303; zgemv.o:+0x370..+0x3fd, +0x960..+0x9fe)
         for j in 1..=n {
-            let temp = alpha * x[(j - 1) * incx];
+            let temp = zgemm_scalar_mul(alpha, x[(j - 1) * incx]);
             for i in 1..=m {
-                y[(i - 1) * incy] = y[(i - 1) * incy] + temp * a[ix(i, j, lda)];
+                let prod = zgemm_axpy_prod(a[ix(i, j, lda)], temp);
+                y[(i - 1) * incy] = zgemm_add(prod, y[(i - 1) * incy]);
             }
         }
     } else {
@@ -345,21 +347,49 @@ pub fn zgemv(
         for j in 1..=n {
             let mut temp = ZERO;
             if noconj {
+                // zgemv.o:+0x620..+0x666, +0x870..+0x8b4
                 for i in 1..=m {
-                    temp = temp + a[ix(i, j, lda)] * x[(i - 1) * incx];
+                    temp = zgemm_add(
+                        temp,
+                        zgemm_dot_an_or_tn(a[ix(i, j, lda)], x[(i - 1) * incx]),
+                    );
+                }
+            } else if incx == 1 {
+                // zgemv.o:+0xa30..+0xa78
+                for i in 1..=m {
+                    temp = zgemm_add(
+                        temp,
+                        zgemm_dot_an_or_tn(a[ix(i, j, lda)].conj(), x[i - 1]),
+                    );
                 }
             } else {
+                // zgemv.o:+0x6e0..+0x72a
                 for i in 1..=m {
-                    temp = temp + a[ix(i, j, lda)].conj() * x[(i - 1) * incx];
+                    let av = a[ix(i, j, lda)].conj();
+                    let xv = x[(i - 1) * incx];
+                    let prod = Cplx::new(
+                        f_sub_mesa(
+                            f_mul_mesa(av.re, xv.re),
+                            f_mul_mesa(av.im, xv.im),
+                        ),
+                        f_add_mesa(
+                            f_mul_mesa(av.re, xv.im),
+                            f_mul_mesa(av.im, xv.re),
+                        ),
+                    );
+                    temp = zgemm_add(temp, prod);
                 }
             }
-            y[(j - 1) * incy] = y[(j - 1) * incy] + alpha * temp;
+            // zgemv.o:+0x668..+0x6a6, +0x8b6..+0x8f6
+            let at = zgemm_scalar_mul_ydst(alpha, temp);
+            y[(j - 1) * incy] = zgemm_add(at, y[(j - 1) * incy]);
         }
     }
     Ok(())
 }
 
-/// `ZGERC` (`BLAS/SRC/zgerc.f`): `A = alpha*x*y**H + A`.
+/// `ZGERC` (`BLAS/SRC/zgerc.f`): `A = alpha*x*y**H + A`, operand order
+/// matched to MESA SDK `libblas.a(zgerc.o)` (#1983).
 ///
 /// # Errors
 ///
@@ -385,21 +415,94 @@ pub fn zgerc(
     if m == 0 || n == 0 || alpha.is_zero() {
         return Ok(());
     }
-    // zgerc.f:191-218
+    // zgerc.f:191-218 (zgerc.o:+0x170..+0x1df, +0x2cc..+0x340)
     for j in 1..=n {
         let yj = y[(j - 1) * incy];
         if !yj.is_zero() {
-            let temp = alpha * yj.conj();
+            let temp = if incx == 1 {
+                zgemm_scalar_mul(alpha, yj.conj())
+            } else {
+                zgemm_scalar_mul_ydst(alpha, yj.conj())
+            };
             for i in 1..=m {
-                a[ix(i, j, lda)] = a[ix(i, j, lda)] + x[(i - 1) * incx] * temp;
+                let prod = zgemm_axpy_prod(x[(i - 1) * incx], temp);
+                a[ix(i, j, lda)] = zgemm_add(prod, a[ix(i, j, lda)]);
             }
         }
     }
     Ok(())
 }
 
+#[inline]
+fn zgemm_add(a: Cplx, b: Cplx) -> Cplx {
+    Cplx::new(f_add_mesa(a.re, b.re), f_add_mesa(a.im, b.im))
+}
+
+/// Complex multiply matching `zgemm.o` scalar form with `x` as real-part
+/// `mulsd` dst and `y.im * x.re` as imaginary `addsd` dst (`+0x5c7`,
+/// `+0x77e`, `+0x9f1`, `+0xa27`, `+0xa99`, `+0xace`, `+0xe2c`, `+0xe62`,
+/// `+0x129f`, `+0x13f6`, `+0x187e`).
+#[inline]
+fn zgemm_scalar_mul(x: Cplx, y: Cplx) -> Cplx {
+    Cplx::new(
+        f_sub_mesa(f_mul_mesa(x.re, y.re), f_mul_mesa(x.im, y.im)),
+        f_add_mesa(f_mul_mesa(y.im, x.re), f_mul_mesa(y.re, x.im)),
+    )
+}
+
+/// Complex multiply matching `zgemm.o` epilogue (`+0x126a`, `+0x184b`) with
+/// `y` as `mulsd` dst on all four partial products and `y.im * x.re` as
+/// imaginary `addsd` dst.
+#[inline]
+fn zgemm_scalar_mul_ydst(x: Cplx, y: Cplx) -> Cplx {
+    Cplx::new(
+        f_sub_mesa(f_mul_mesa(y.re, x.re), f_mul_mesa(y.im, x.im)),
+        f_add_mesa(f_mul_mesa(y.im, x.re), f_mul_mesa(y.re, x.im)),
+    )
+}
+
+/// `beta * C(i, j)` for `alpha == 0` (`zgemm.o:+0xf80..+0xfa9`).
+#[inline]
+fn zgemm_beta_scale_alpha0(beta: Cplx, c: Cplx) -> Cplx {
+    Cplx::new(
+        f_sub_mesa(f_mul_mesa(beta.re, c.re), f_mul_mesa(c.im, beta.im)),
+        f_add_mesa(f_mul_mesa(beta.re, c.im), f_mul_mesa(c.re, beta.im)),
+    )
+}
+
+/// `beta * C(i, j)` for the untransposed-A (`axpy`) paths
+/// (`zgemm.o:+0x880`, `+0x1000`, `+0x1500`).
+#[inline]
+fn zgemm_beta_scale_axpy(beta: Cplx, c: Cplx) -> Cplx {
+    Cplx::new(
+        f_sub_mesa(f_mul_mesa(c.re, beta.re), f_mul_mesa(c.im, beta.im)),
+        f_add_mesa(f_mul_mesa(c.re, beta.im), f_mul_mesa(c.im, beta.re)),
+    )
+}
+
+/// Inner `A(i, l) * TEMP` product for the untransposed-A (`axpy`) paths
+/// (`zgemm.o:+0x5f0`, `+0x7b0`, `+0x1420`).
+#[inline]
+fn zgemm_axpy_prod(a: Cplx, temp: Cplx) -> Cplx {
+    Cplx::new(
+        f_sub_mesa(f_mul_mesa(a.re, temp.re), f_mul_mesa(a.im, temp.im)),
+        f_add_mesa(f_mul_mesa(a.im, temp.re), f_mul_mesa(a.re, temp.im)),
+    )
+}
+
+/// Inner dot-product term `op(A) * B` for `transa in {'C', 'T'}`,
+/// `transb = 'N'` (`zgemm.o:+0x980..+0x9ca`, `+0xb70..+0xbb5`).
+#[inline]
+fn zgemm_dot_an_or_tn(a_eff: Cplx, b: Cplx) -> Cplx {
+    Cplx::new(
+        f_sub_mesa(f_mul_mesa(b.re, a_eff.re), f_mul_mesa(a_eff.im, b.im)),
+        f_add_mesa(f_mul_mesa(a_eff.im, b.re), f_mul_mesa(b.im, a_eff.re)),
+    )
+}
+
 /// `ZGEMM` (`BLAS/SRC/zgemm.f`): `C = alpha*op(A)*op(B) + beta*C` with
-/// `op(X) = X`, `X**T` or `X**H`.
+/// `op(X) = X`, `X**T` or `X**H`, operand order matched to MESA SDK
+/// `libblas.a(zgemm.o)` (#1983).
 ///
 /// # Errors
 ///
@@ -443,13 +546,13 @@ pub fn zgemm(
         return Ok(());
     }
     if alpha.is_zero() {
-        // zgemm.f:280-295
+        // zgemm.f:280-295 (zgemm.o:+0xf20..+0xfc1)
         for j in 1..=n {
             for i in 1..=m {
                 c[ix(i, j, ldc)] = if beta.is_zero() {
                     ZERO
                 } else {
-                    beta * c[ix(i, j, ldc)]
+                    zgemm_beta_scale_alpha0(beta, c[ix(i, j, ldc)])
                 };
             }
         }
@@ -457,22 +560,25 @@ pub fn zgemm(
     }
     // `TEMP` accumulated over L, then `C(I,J) = ALPHA*TEMP` or
     // `ALPHA*TEMP + BETA*C(I,J)` (the transposed-A forms).
-    let dot_form =
-        |c: &mut [Cplx], elem: &dyn Fn(usize, usize, usize) -> Cplx| {
-            for j in 1..=n {
-                for i in 1..=m {
-                    let mut temp = ZERO;
-                    for l in 1..=k {
-                        temp = temp + elem(i, j, l);
-                    }
-                    c[ix(i, j, ldc)] = if beta.is_zero() {
-                        alpha * temp
-                    } else {
-                        alpha * temp + beta * c[ix(i, j, ldc)]
-                    };
+    let dot_form = |c: &mut [Cplx],
+                    elem: &dyn Fn(usize, usize, usize) -> Cplx,
+                    mul_alpha: &dyn Fn(Cplx) -> Cplx,
+                    mul_beta: &dyn Fn(Cplx) -> Cplx| {
+        for j in 1..=n {
+            for i in 1..=m {
+                let mut temp = ZERO;
+                for l in 1..=k {
+                    temp = zgemm_add(temp, elem(i, j, l));
                 }
+                let at = mul_alpha(temp);
+                c[ix(i, j, ldc)] = if beta.is_zero() {
+                    at
+                } else {
+                    zgemm_add(at, mul_beta(c[ix(i, j, ldc)]))
+                };
             }
-        };
+        }
+    };
     // `C(:,J)` scaled by `BETA`, then `C(I,J) = C(I,J) + TEMP*A(I,L)` with
     // `TEMP = ALPHA*op(B)(L,J)` (the untransposed-A forms).
     let axpy_form = |c: &mut [Cplx], bel: &dyn Fn(usize, usize) -> Cplx| {
@@ -483,53 +589,187 @@ pub fn zgemm(
                 }
             } else if !beta.feq(ONE) {
                 for i in 1..=m {
-                    c[ix(i, j, ldc)] = beta * c[ix(i, j, ldc)];
+                    c[ix(i, j, ldc)] =
+                        zgemm_beta_scale_axpy(beta, c[ix(i, j, ldc)]);
                 }
             }
             for l in 1..=k {
-                let temp = alpha * bel(l, j);
+                let temp = zgemm_scalar_mul(alpha, bel(l, j));
                 for i in 1..=m {
-                    c[ix(i, j, ldc)] =
-                        c[ix(i, j, ldc)] + temp * a[ix(i, l, lda)];
+                    c[ix(i, j, ldc)] = zgemm_add(
+                        c[ix(i, j, ldc)],
+                        zgemm_axpy_prod(a[ix(i, l, lda)], temp),
+                    );
                 }
             }
         }
     };
     if notb {
         if nota {
-            // C := alpha*A*B + beta*C (zgemm.f:304-320)
+            // C := alpha*A*B + beta*C (zgemm.f:304-320, zgemm.o:+0x570..+0x669)
             axpy_form(c, &|l, j| b[ix(l, j, ldb)]);
         } else if conja {
-            // C := alpha*A**H*B + beta*C (zgemm.f:325-337)
-            dot_form(c, &|i, j, l| a[ix(l, i, lda)].conj() * b[ix(l, j, ldb)]);
+            // C := alpha*A**H*B + beta*C (zgemm.o:+0x931..+0xa80)
+            dot_form(
+                c,
+                &|i, j, l| {
+                    zgemm_dot_an_or_tn(
+                        a[ix(l, i, lda)].conj(),
+                        b[ix(l, j, ldb)],
+                    )
+                },
+                &|t| zgemm_scalar_mul(alpha, t),
+                &|cij| zgemm_scalar_mul(beta, cij),
+            );
         } else {
-            // C := alpha*A**T*B + beta*C (zgemm.f:342-354)
-            dot_form(c, &|i, j, l| a[ix(l, i, lda)] * b[ix(l, j, ldb)]);
+            // C := alpha*A**T*B + beta*C (zgemm.o:+0xa88..+0xbdf)
+            dot_form(
+                c,
+                &|i, j, l| {
+                    zgemm_dot_an_or_tn(a[ix(l, i, lda)], b[ix(l, j, ldb)])
+                },
+                &|t| zgemm_scalar_mul(alpha, t),
+                &|cij| zgemm_scalar_mul(beta, cij),
+            );
         }
     } else if nota {
         if conjb {
-            // C := alpha*A*B**H + beta*C (zgemm.f:361-377)
+            // C := alpha*A*B**H + beta*C (zgemm.o:+0x72b..+0x826)
             axpy_form(c, &|l, j| b[ix(j, l, ldb)].conj());
         } else {
-            // C := alpha*A*B**T + beta*C (zgemm.f:382-398)
+            // C := alpha*A*B**T + beta*C (zgemm.o:+0x13ac..+0x149b)
             axpy_form(c, &|l, j| b[ix(j, l, ldb)]);
         }
     } else if conja {
         if conjb {
-            // C := alpha*A**H*B**H + beta*C (zgemm.f:405-417)
-            dot_form(c, &|i, j, l| {
-                a[ix(l, i, lda)].conj() * b[ix(j, l, ldb)].conj()
-            });
+            // C := alpha*A**H*B**H + beta*C (zgemm.o:+0xd20..+0xe86)
+            let even_end = k & !1;
+            dot_form(
+                c,
+                &|i, j, l| {
+                    let av = a[ix(l, i, lda)];
+                    let bv = b[ix(j, l, ldb)];
+                    if l <= even_end {
+                        let nbim = -bv.im;
+                        Cplx::new(
+                            f_sub_mesa(
+                                f_mul_mesa(av.re, bv.re),
+                                f_mul_mesa(av.im, bv.im),
+                            ),
+                            f_sub_mesa(
+                                f_mul_mesa(nbim, av.re),
+                                f_mul_mesa(bv.re, av.im),
+                            ),
+                        )
+                    } else {
+                        let naim = -av.im;
+                        Cplx::new(
+                            f_sub_mesa(
+                                f_mul_mesa(av.re, bv.re),
+                                f_mul_mesa(av.im, bv.im),
+                            ),
+                            f_sub_mesa(
+                                f_mul_mesa(naim, bv.re),
+                                f_mul_mesa(bv.im, av.re),
+                            ),
+                        )
+                    }
+                },
+                &|t| zgemm_scalar_mul(alpha, t),
+                &|cij| zgemm_scalar_mul(beta, cij),
+            );
         } else {
-            // C := alpha*A**H*B**T + beta*C (zgemm.f:422-434)
-            dot_form(c, &|i, j, l| a[ix(l, i, lda)].conj() * b[ix(j, l, ldb)]);
+            // C := alpha*A**H*B**T + beta*C (zgemm.o:+0x17f0..+0x18a2)
+            dot_form(
+                c,
+                &|i, j, l| {
+                    zgemm_dot_an_or_tn(
+                        a[ix(l, i, lda)].conj(),
+                        b[ix(j, l, ldb)],
+                    )
+                },
+                &|t| zgemm_scalar_mul_ydst(alpha, t),
+                &|cij| zgemm_scalar_mul(beta, cij),
+            );
         }
     } else if conjb {
-        // C := alpha*A**T*B**H + beta*C (zgemm.f:441-453)
-        dot_form(c, &|i, j, l| a[ix(l, i, lda)] * b[ix(j, l, ldb)].conj());
+        // C := alpha*A**T*B**H + beta*C (zgemm.o:+0x1160..+0x12c3)
+        let even_end = k & !1;
+        dot_form(
+            c,
+            &|i, j, l| {
+                let av = a[ix(l, i, lda)];
+                let bv = b[ix(j, l, ldb)].conj();
+                if l <= even_end {
+                    Cplx::new(
+                        f_sub_mesa(
+                            f_mul_mesa(av.re, bv.re),
+                            f_mul_mesa(bv.im, av.im),
+                        ),
+                        f_add_mesa(
+                            f_mul_mesa(bv.im, av.re),
+                            f_mul_mesa(bv.re, av.im),
+                        ),
+                    )
+                } else {
+                    Cplx::new(
+                        f_sub_mesa(
+                            f_mul_mesa(av.re, bv.re),
+                            f_mul_mesa(av.im, bv.im),
+                        ),
+                        f_add_mesa(
+                            f_mul_mesa(av.re, bv.im),
+                            f_mul_mesa(av.im, bv.re),
+                        ),
+                    )
+                }
+            },
+            &|t| zgemm_scalar_mul_ydst(alpha, t),
+            &|cij| zgemm_scalar_mul(beta, cij),
+        );
     } else {
-        // C := alpha*A**T*B**T + beta*C (zgemm.f:458-470)
-        dot_form(c, &|i, j, l| a[ix(l, i, lda)] * b[ix(j, l, ldb)]);
+        // C := alpha*A**T*B**T + beta*C (zgemm.o:+0x1610..+0x16bd)
+        dot_form(
+            c,
+            &|i, j, l| {
+                let av = a[ix(l, i, lda)];
+                let bv = b[ix(j, l, ldb)];
+                Cplx::new(
+                    f_sub_mesa(
+                        f_mul_mesa(av.re, bv.re),
+                        f_mul_mesa(av.im, bv.im),
+                    ),
+                    f_add_mesa(
+                        f_mul_mesa(av.re, bv.im),
+                        f_mul_mesa(av.im, bv.re),
+                    ),
+                )
+            },
+            &|t| {
+                Cplx::new(
+                    f_sub_mesa(
+                        f_mul_mesa(t.re, alpha.re),
+                        f_mul_mesa(t.im, alpha.im),
+                    ),
+                    f_add_mesa(
+                        f_mul_mesa(t.re, alpha.im),
+                        f_mul_mesa(t.im, alpha.re),
+                    ),
+                )
+            },
+            &|cij| {
+                Cplx::new(
+                    f_sub_mesa(
+                        f_mul_mesa(beta.re, cij.re),
+                        f_mul_mesa(cij.im, beta.im),
+                    ),
+                    f_add_mesa(
+                        f_mul_mesa(cij.re, beta.im),
+                        f_mul_mesa(cij.im, beta.re),
+                    ),
+                )
+            },
+        );
     }
     Ok(())
 }

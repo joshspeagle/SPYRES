@@ -21,7 +21,8 @@ use super::{dlamch, ix, lsame, LapackError};
 use crate::crmath;
 use crate::fcomplex::Cplx;
 use spyres_math::{
-    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa,
+    f_add_mesa, f_div_mesa, f_max_mesa, f_min_mesa, f_mul_mesa, f_sqrt_mesa,
+    f_sub_mesa,
 };
 
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
@@ -759,11 +760,29 @@ pub fn zlahqr(
     let (jlo, jhi) = if wantt { (1, n) } else { (ilo, ihi) };
     for i in ilo + 1..=ihi {
         if h[ix(i, i - 1, ldh)].im != 0.0 {
-            let mut sc =
-                h[ix(i, i - 1, ldh)].div_real(dcabs1(h[ix(i, i - 1, ldh)]));
-            sc = sc.conj().div_real(crmath::abs_c(sc));
-            h[ix(i, i - 1, ldh)] =
-                Cplx::from_real(crmath::abs_c(h[ix(i, i - 1, ldh)]));
+            // zlahqr.o +0x25b..+0x30b
+            let h_sub = h[ix(i, i - 1, ldh)];
+            let mut sc = sdk_div_real(
+                h_sub,
+                cabs1_im_re(h_sub),
+                DivRealOrder {
+                    t1_ratio_dst: false,
+                    t3_re_dst: true,
+                    div_d_dst: false,
+                    tr_zre_dst: false,
+                },
+            );
+            sc = sdk_div_real(
+                sc.conj(),
+                crmath::abs_c(sc),
+                DivRealOrder {
+                    t1_ratio_dst: false,
+                    t3_re_dst: false,
+                    div_d_dst: true,
+                    tr_zre_dst: false,
+                },
+            );
+            h[ix(i, i - 1, ldh)] = Cplx::from_real(crmath::abs_c(h_sub));
             zscal(jhi - i + 1, sc, &mut h[ix(i, i, ldh)..], ldh);
             zscal(
                 jhi.min(i + 1) - jlo + 1,
@@ -786,7 +805,8 @@ pub fn zlahqr(
     let nz = ihiz - iloz + 1;
     let safmin = dlamch::SFMIN;
     let ulp = dlamch::PREC;
-    let smlnum = safmin * ((nh as f64) / ulp);
+    // zlahqr.o +0x521, +0x589
+    let smlnum = f_mul_mesa(safmin, f_div_mesa(nh as f64, ulp));
 
     let mut i1 = 1_usize;
     let mut i2 = n;
@@ -801,38 +821,37 @@ pub fn zlahqr(
         for _its in 0..=itmax {
             let mut k = i;
             while k > l {
-                if dcabs1(h[ix(k, k - 1, ldh)]) <= smlnum {
+                // zlahqr.o +0x7a0..+0x93b
+                let h_sub_abs = cabs1_im_re(h[ix(k, k - 1, ldh)]);
+                if h_sub_abs <= smlnum {
                     break;
                 }
-                let mut tst =
-                    dcabs1(h[ix(k - 1, k - 1, ldh)]) + dcabs1(h[ix(k, k, ldh)]);
+                let d_k = dcabs1(h[ix(k, k, ldh)]);
+                let mut tst = f_add_mesa(dcabs1(h[ix(k - 1, k - 1, ldh)]), d_k);
                 if tst == 0.0 {
                     if k >= ilo + 2 {
-                        tst += h[ix(k - 1, k - 2, ldh)].re.abs();
+                        tst =
+                            f_add_mesa(h[ix(k - 1, k - 2, ldh)].re.abs(), tst);
                     }
                     if k < ihi {
-                        tst += h[ix(k + 1, k, ldh)].re.abs();
+                        tst = f_add_mesa(tst, h[ix(k + 1, k, ldh)].re.abs());
                     }
                 }
-                if h[ix(k, k - 1, ldh)].re.abs() <= ulp * tst {
-                    let ab = fmax(
-                        dcabs1(h[ix(k, k - 1, ldh)]),
-                        dcabs1(h[ix(k - 1, k, ldh)]),
-                    );
-                    let ba = fmin(
-                        dcabs1(h[ix(k, k - 1, ldh)]),
-                        dcabs1(h[ix(k - 1, k, ldh)]),
-                    );
-                    let aa = fmax(
-                        dcabs1(h[ix(k, k, ldh)]),
-                        dcabs1(h[ix(k - 1, k - 1, ldh)] - h[ix(k, k, ldh)]),
-                    );
-                    let bb = fmin(
-                        dcabs1(h[ix(k, k, ldh)]),
-                        dcabs1(h[ix(k - 1, k - 1, ldh)] - h[ix(k, k, ldh)]),
-                    );
-                    let s = aa + ab;
-                    if ba * (ab / s) <= fmax(smlnum, ulp * (bb * (aa / s))) {
+                if h[ix(k, k - 1, ldh)].re.abs() <= f_mul_mesa(tst, ulp) {
+                    let h_sup_abs = dcabs1(h[ix(k - 1, k, ldh)]);
+                    let diff_abs =
+                        dcabs1(h[ix(k - 1, k - 1, ldh)] - h[ix(k, k, ldh)]);
+                    let ab = f_max_mesa(h_sub_abs, h_sup_abs);
+                    let aa = f_max_mesa(d_k, diff_abs);
+                    let bb = f_min_mesa(d_k, diff_abs);
+                    let ba = f_min_mesa(h_sub_abs, h_sup_abs);
+                    let s = f_add_mesa(ab, aa);
+                    if f_mul_mesa(f_div_mesa(ab, s), ba)
+                        <= f_max_mesa(
+                            f_mul_mesa(f_mul_mesa(f_div_mesa(aa, s), bb), ulp),
+                            smlnum,
+                        )
+                    {
                         break;
                     }
                 }
@@ -853,49 +872,142 @@ pub fn zlahqr(
             }
             let mut t;
             if kdefl.is_multiple_of(2 * KEXSH) {
-                let s = DAT1 * h[ix(i, i - 1, ldh)].re.abs();
-                t = Cplx::from_real(s) + h[ix(i, i, ldh)];
+                // zlahqr.o +0x9ef..+0xa0d
+                let s = f_mul_mesa(h[ix(i, i - 1, ldh)].re.abs(), DAT1);
+                let diag = h[ix(i, i, ldh)];
+                t = Cplx::new(f_add_mesa(s, diag.re), f_add_mesa(0.0, diag.im));
             } else if kdefl.is_multiple_of(KEXSH) {
-                let s = DAT1 * h[ix(l + 1, l, ldh)].re.abs();
-                t = Cplx::from_real(s) + h[ix(l, l, ldh)];
+                let s = f_mul_mesa(h[ix(l + 1, l, ldh)].re.abs(), DAT1);
+                let diag = h[ix(l, l, ldh)];
+                t = Cplx::new(f_add_mesa(s, diag.re), f_add_mesa(0.0, diag.im));
             } else {
+                // Wilkinson shift (zlahqr.o +0x19e4..+0x1d4b)
                 t = h[ix(i, i, ldh)];
-                let u = crmath::sqrt_c(h[ix(i - 1, i, ldh)])
-                    * crmath::sqrt_c(h[ix(i, i - 1, ldh)]);
+                let u1 = crmath::sqrt_c(h[ix(i - 1, i, ldh)]);
+                let u2 = crmath::sqrt_c(h[ix(i, i - 1, ldh)]);
+                let u = sdk_cplx_mul(
+                    u1,
+                    u2,
+                    CplxMulOrder {
+                        re_rr: MulDst::B,
+                        re_ii: MulDst::B,
+                        im_ar: MulDst::B,
+                        im_br: MulDst::B,
+                        im_sum: ImSumOrder::BrAiFirst,
+                    },
+                );
                 let mut s = dcabs1(u);
                 if s != 0.0 {
-                    let x = Cplx::real_mul(0.5, h[ix(i - 1, i - 1, ldh)] - t);
+                    let diff = h[ix(i - 1, i - 1, ldh)] - t;
+                    let x = Cplx::new(
+                        f_sub_mesa(
+                            f_mul_mesa(diff.re, 0.5),
+                            f_mul_mesa(diff.im, 0.0),
+                        ),
+                        f_add_mesa(
+                            f_mul_mesa(diff.im, 0.5),
+                            f_mul_mesa(diff.re, 0.0),
+                        ),
+                    );
                     let sx = dcabs1(x);
-                    s = fmax(s, sx);
-                    let xs = x.div_real(s);
-                    let us = u.div_real(s);
-                    let mut y =
-                        Cplx::real_mul(s, crmath::sqrt_c(xs * xs + us * us));
+                    s = f_max_mesa(s, sx);
+                    let xs = sdk_div_real(
+                        x,
+                        s,
+                        DivRealOrder {
+                            t1_ratio_dst: true,
+                            t3_re_dst: false,
+                            div_d_dst: false,
+                            tr_zre_dst: false,
+                        },
+                    );
+                    let us = sdk_div_real(
+                        u,
+                        s,
+                        DivRealOrder {
+                            t1_ratio_dst: true,
+                            t3_re_dst: true,
+                            div_d_dst: false,
+                            tr_zre_dst: false,
+                        },
+                    );
+                    let xs_sq = Cplx::new(
+                        f_sub_mesa(
+                            f_mul_mesa(xs.re, xs.re),
+                            f_mul_mesa(xs.im, xs.im),
+                        ),
+                        {
+                            let p = f_mul_mesa(xs.im, xs.re);
+                            f_add_mesa(p, p)
+                        },
+                    );
+                    let us_sq = Cplx::new(
+                        f_sub_mesa(
+                            f_mul_mesa(us.re, us.re),
+                            f_mul_mesa(us.im, us.im),
+                        ),
+                        {
+                            let p = f_mul_mesa(us.re, us.im);
+                            f_add_mesa(p, p)
+                        },
+                    );
+                    let root = crmath::sqrt_c(xs_sq + us_sq);
+                    let mut y = Cplx::new(
+                        f_sub_mesa(
+                            f_mul_mesa(root.re, s),
+                            f_mul_mesa(root.im, 0.0),
+                        ),
+                        f_add_mesa(
+                            f_mul_mesa(root.re, 0.0),
+                            f_mul_mesa(root.im, s),
+                        ),
+                    );
                     if sx > 0.0 {
-                        let xsx = x.div_real(sx);
-                        if xsx.re * y.re + xsx.im * y.im < 0.0 {
+                        let xsx = zlartg_div_real_folded(x, sx, true, true);
+                        if f_add_mesa(
+                            f_mul_mesa(xsx.im, y.im),
+                            f_mul_mesa(xsx.re, y.re),
+                        ) < 0.0
+                        {
                             y = -y;
                         }
                     }
-                    t = t - u * zladiv(u, x + y);
+                    let q = zladiv(u, y + x);
+                    t = t - q * u;
                 }
             }
 
             let mut m = i - 1;
             let mut m_hit = false;
             while m > l {
+                // zlahqr.o +0xa50..+0xb6e
                 let h11 = h[ix(m, m, ldh)];
                 let h22 = h[ix(m + 1, m + 1, ldh)];
                 let h11s = h11 - t;
                 let h21 = h[ix(m + 1, m, ldh)].re;
-                let s = dcabs1(h11s) + h21.abs();
-                let h11s = h11s.div_real(s);
-                let h21 = h21 / s;
+                let s = f_add_mesa(dcabs1(h11s), h21.abs());
+                let h11s = sdk_div_real(
+                    h11s,
+                    s,
+                    DivRealOrder {
+                        t1_ratio_dst: false,
+                        t3_re_dst: true,
+                        div_d_dst: false,
+                        tr_zre_dst: false,
+                    },
+                );
+                let h21 = f_div_mesa(h21, s);
                 v[0] = h11s;
                 v[1] = Cplx::from_real(h21);
                 let h10 = h[ix(m, m - 1, ldh)].re;
-                if h10.abs() * h21.abs()
-                    <= ulp * (dcabs1(h11s) * (dcabs1(h11) + dcabs1(h22)))
+                if f_mul_mesa(h10.abs(), h21.abs())
+                    <= f_mul_mesa(
+                        f_mul_mesa(
+                            f_add_mesa(dcabs1(h22), dcabs1(h11)),
+                            dcabs1(h11s),
+                        ),
+                        ulp,
+                    )
                 {
                     m_hit = true;
                     break;
@@ -903,12 +1015,22 @@ pub fn zlahqr(
                 m -= 1;
             }
             if !m_hit {
+                // zlahqr.o +0xba6..+0xc2e
                 let h11 = h[ix(l, l, ldh)];
                 let h11s = h11 - t;
                 let h21 = h[ix(l + 1, l, ldh)].re;
-                let s = dcabs1(h11s) + h21.abs();
-                v[0] = h11s.div_real(s);
-                v[1] = Cplx::from_real(h21 / s);
+                let s = f_add_mesa(dcabs1(h11s), h21.abs());
+                v[0] = sdk_div_real(
+                    h11s,
+                    s,
+                    DivRealOrder {
+                        t1_ratio_dst: false,
+                        t3_re_dst: true,
+                        div_d_dst: false,
+                        tr_zre_dst: false,
+                    },
+                );
+                v[1] = Cplx::from_real(f_div_mesa(h21, s));
                 m = l;
             }
 
@@ -924,36 +1046,140 @@ pub fn zlahqr(
                     h[ix(k + 1, k - 1, ldh)] = ZERO;
                 }
                 let v2 = v[1];
-                let t2 = (t1 * v2).re;
+                // zlahqr.o +0xe61..+0xe6b
+                let t2 = f_sub_mesa(
+                    f_mul_mesa(v2.re, t1.re),
+                    f_mul_mesa(v2.im, t1.im),
+                );
+                let t1c = t1.conj();
                 for j in k..=i2 {
-                    let sum = t1.conj() * h[ix(k, j, ldh)]
-                        + Cplx::real_mul(t2, h[ix(k + 1, j, ldh)]);
-                    h[ix(k, j, ldh)] = h[ix(k, j, ldh)] - sum;
-                    h[ix(k + 1, j, ldh)] = h[ix(k + 1, j, ldh)] - sum * v2;
+                    // zlahqr.o +0xea0..+0xf60
+                    let hk = h[ix(k, j, ldh)];
+                    let hk1 = h[ix(k + 1, j, ldh)];
+                    let p1 = sdk_cplx_mul(
+                        t1c,
+                        hk,
+                        CplxMulOrder {
+                            re_rr: MulDst::A,
+                            re_ii: MulDst::B,
+                            im_ar: MulDst::A,
+                            im_br: MulDst::B,
+                            im_sum: ImSumOrder::ArBiFirst,
+                        },
+                    );
+                    let p2 = Cplx::new(
+                        f_sub_mesa(
+                            f_mul_mesa(t2, hk1.re),
+                            f_mul_mesa(hk1.im, 0.0),
+                        ),
+                        f_add_mesa(
+                            f_mul_mesa(t2, hk1.im),
+                            f_mul_mesa(hk1.re, 0.0),
+                        ),
+                    );
+                    let sum = p1 + p2;
+                    h[ix(k, j, ldh)] = hk - sum;
+                    h[ix(k + 1, j, ldh)] = hk1
+                        - sdk_cplx_mul(
+                            sum,
+                            v2,
+                            CplxMulOrder {
+                                re_rr: MulDst::B,
+                                re_ii: MulDst::B,
+                                im_ar: MulDst::A,
+                                im_br: MulDst::A,
+                                im_sum: ImSumOrder::BrAiFirst,
+                            },
+                        );
                 }
+                let v2c = v2.conj();
+                let col_step = |ak: &mut Cplx, ak1: &mut Cplx| {
+                    // zlahqr.o +0xfe0..+0x10a4, +0x12b0..+0x1374
+                    let hk = *ak;
+                    let hk1 = *ak1;
+                    let p1 = t1 * hk;
+                    let p2 = Cplx::new(
+                        f_sub_mesa(
+                            f_mul_mesa(t2, hk1.re),
+                            f_mul_mesa(hk1.im, 0.0),
+                        ),
+                        f_add_mesa(
+                            f_mul_mesa(hk1.im, t2),
+                            f_mul_mesa(hk1.re, 0.0),
+                        ),
+                    );
+                    let sum = p1 + p2;
+                    *ak = hk - sum;
+                    *ak1 = hk1
+                        - sdk_cplx_mul(
+                            sum,
+                            v2c,
+                            CplxMulOrder {
+                                re_rr: MulDst::A,
+                                re_ii: MulDst::A,
+                                im_ar: MulDst::A,
+                                im_br: MulDst::B,
+                                im_sum: ImSumOrder::BrAiFirst,
+                            },
+                        );
+                };
                 for j in i1..=i.min(k + 2) {
-                    let sum = t1 * h[ix(j, k, ldh)]
-                        + Cplx::real_mul(t2, h[ix(j, k + 1, ldh)]);
-                    h[ix(j, k, ldh)] = h[ix(j, k, ldh)] - sum;
-                    h[ix(j, k + 1, ldh)] =
-                        h[ix(j, k + 1, ldh)] - sum * v2.conj();
+                    let i_k = ix(j, k, ldh);
+                    let i_k1 = ix(j, k + 1, ldh);
+                    let (mut ak, mut ak1) = (h[i_k], h[i_k1]);
+                    col_step(&mut ak, &mut ak1);
+                    h[i_k] = ak;
+                    h[i_k1] = ak1;
                 }
                 if wantz {
                     for j in iloz..=ihiz {
-                        let sum = t1 * z[ix(j, k, ldz)]
-                            + Cplx::real_mul(t2, z[ix(j, k + 1, ldz)]);
-                        z[ix(j, k, ldz)] = z[ix(j, k, ldz)] - sum;
-                        z[ix(j, k + 1, ldz)] =
-                            z[ix(j, k + 1, ldz)] - sum * v2.conj();
+                        let i_k = ix(j, k, ldz);
+                        let i_k1 = ix(j, k + 1, ldz);
+                        let (mut ak, mut ak1) = (z[i_k], z[i_k1]);
+                        col_step(&mut ak, &mut ak1);
+                        z[i_k] = ak;
+                        z[i_k1] = ak1;
                     }
                 }
                 if k == m && m > l {
-                    let mut temp = ONE - t1;
-                    temp = temp.div_real(crmath::abs_c(temp));
-                    h[ix(m + 1, m, ldh)] = h[ix(m + 1, m, ldh)] * temp.conj();
+                    // zlahqr.o +0x1390..+0x1528
+                    let temp0 = Cplx::new(
+                        f_sub_mesa(1.0, t1.re),
+                        f_sub_mesa(0.0, t1.im),
+                    );
+                    let temp = sdk_div_real(
+                        temp0,
+                        crmath::abs_c(temp0),
+                        DivRealOrder {
+                            t1_ratio_dst: false,
+                            t3_re_dst: true,
+                            div_d_dst: false,
+                            tr_zre_dst: false,
+                        },
+                    );
+                    h[ix(m + 1, m, ldh)] = sdk_cplx_mul(
+                        h[ix(m + 1, m, ldh)],
+                        temp.conj(),
+                        CplxMulOrder {
+                            re_rr: MulDst::A,
+                            re_ii: MulDst::A,
+                            im_ar: MulDst::A,
+                            im_br: MulDst::A,
+                            im_sum: ImSumOrder::BrAiFirst,
+                        },
+                    );
                     if m + 2 <= i {
-                        h[ix(m + 2, m + 1, ldh)] =
-                            h[ix(m + 2, m + 1, ldh)] * temp;
+                        h[ix(m + 2, m + 1, ldh)] = sdk_cplx_mul(
+                            h[ix(m + 2, m + 1, ldh)],
+                            temp,
+                            CplxMulOrder {
+                                re_rr: MulDst::B,
+                                re_ii: MulDst::A,
+                                im_ar: MulDst::A,
+                                im_br: MulDst::B,
+                                im_sum: ImSumOrder::ArBiFirst,
+                            },
+                        );
                     }
                     for j in m..=i {
                         if j != m + 1 {
@@ -985,16 +1211,30 @@ pub fn zlahqr(
             }
             let temp = h[ix(i, i - 1, ldh)];
             if temp.im != 0.0 {
+                // zlahqr.o +0x1750..+0x17ee, +0x1db2..+0x1e08
                 let rtemp = crmath::abs_c(temp);
                 h[ix(i, i - 1, ldh)] = Cplx::from_real(rtemp);
-                let temp_n = temp.div_real(rtemp);
+                let ratio = f_div_mesa(0.0, rtemp);
+                let div = f_add_mesa(rtemp, f_mul_mesa(0.0, ratio));
+                let temp_n = sdk_div_real(
+                    temp,
+                    rtemp,
+                    DivRealOrder {
+                        t1_ratio_dst: true,
+                        t3_re_dst: false,
+                        div_d_dst: true,
+                        tr_zre_dst: false,
+                    },
+                );
                 if i2 > i {
-                    zscal(
-                        i2 - i,
-                        temp_n.conj(),
-                        &mut h[ix(i, i + 1, ldh)..],
-                        ldh,
+                    let temp_n_row = Cplx::new(
+                        f_div_mesa(
+                            f_add_mesa(f_mul_mesa(temp.im, ratio), temp.re),
+                            div,
+                        ),
+                        -temp_n.im,
                     );
+                    zscal(i2 - i, temp_n_row, &mut h[ix(i, i + 1, ldh)..], ldh);
                 }
                 zscal(i - i1, temp_n, &mut h[ix(i1, i, ldh)..], 1);
                 if wantz {
@@ -2418,6 +2658,141 @@ fn zlartg_cplx_mul(a: Cplx, b: Cplx, order: ZlartgMulOrder) -> Cplx {
     )
 }
 
+/// `|Im z| + |Re z|` when GCC emits `abs(dimag)` before `abs(dble)`
+/// (`addsd` destination is `|Im z|`, unlike `dcabs1` where `|Re z|` is first).
+#[inline]
+fn cabs1_im_re(z: Cplx) -> f64 {
+    f_add_mesa(z.im.abs(), z.re.abs())
+}
+
+/// Imaginary sum operand order for [`sdk_cplx_mul`].
+#[derive(Clone, Copy)]
+enum ImSumOrder {
+    ArBiFirst,
+    BrAiFirst,
+}
+
+/// Per-instruction operand destination selection for [`sdk_cplx_mul`].
+#[derive(Clone, Copy)]
+struct CplxMulOrder {
+    re_rr: MulDst,
+    re_ii: MulDst,
+    im_ar: MulDst,
+    im_br: MulDst,
+    im_sum: ImSumOrder,
+}
+
+/// Complex product `a * b` matching exact SSE2 `mulsd`/`addsd` destination
+/// operand order emitted by `gfortran -O2`.
+#[inline]
+fn sdk_cplx_mul(a: Cplx, b: Cplx, order: CplxMulOrder) -> Cplx {
+    let p_rr = match order.re_rr {
+        MulDst::A => f_mul_mesa(a.re, b.re),
+        MulDst::B => f_mul_mesa(b.re, a.re),
+    };
+    let p_ii = match order.re_ii {
+        MulDst::A => f_mul_mesa(a.im, b.im),
+        MulDst::B => f_mul_mesa(b.im, a.im),
+    };
+    let p_ar_bi = match order.im_ar {
+        MulDst::A => f_mul_mesa(a.re, b.im),
+        MulDst::B => f_mul_mesa(b.im, a.re),
+    };
+    let p_br_ai = match order.im_br {
+        MulDst::A => f_mul_mesa(a.im, b.re),
+        MulDst::B => f_mul_mesa(b.re, a.im),
+    };
+    Cplx::new(
+        f_sub_mesa(p_rr, p_ii),
+        match order.im_sum {
+            ImSumOrder::ArBiFirst => f_add_mesa(p_ar_bi, p_br_ai),
+            ImSumOrder::BrAiFirst => f_add_mesa(p_br_ai, p_ar_bi),
+        },
+    )
+}
+
+/// Per-instruction operand destination selection for [`sdk_div_real`].
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Clone, Copy)]
+struct DivRealOrder {
+    t1_ratio_dst: bool,
+    t3_re_dst: bool,
+    div_d_dst: bool,
+    tr_zre_dst: bool,
+}
+
+/// Complex-by-real Smith division matching `gfortran -O2` `expand_complex_div`
+/// register allocation order (`ratio = 0 / d` retained).
+#[inline]
+fn sdk_div_real(z: Cplx, d: f64, o: DivRealOrder) -> Cplx {
+    let ratio = f_div_mesa(0.0, d);
+    let t2 = f_mul_mesa(ratio, 0.0);
+    let div = if o.div_d_dst {
+        f_add_mesa(d, t2)
+    } else {
+        f_add_mesa(t2, d)
+    };
+    let t1 = if o.t1_ratio_dst {
+        f_mul_mesa(ratio, z.im)
+    } else {
+        f_mul_mesa(z.im, ratio)
+    };
+    let t3 = if o.t3_re_dst {
+        f_mul_mesa(z.re, ratio)
+    } else {
+        f_mul_mesa(ratio, z.re)
+    };
+    let tr = if o.tr_zre_dst {
+        f_add_mesa(z.re, t1)
+    } else {
+        f_add_mesa(t1, z.re)
+    };
+    let ti = f_sub_mesa(z.im, t3);
+    Cplx::new(f_div_mesa(tr, div), f_div_mesa(ti, div))
+}
+
+/// SSE2 `mulpd`/`addpd`/`subpd`/`shufpd` rank-1 product `refsum * t` where
+/// GCC vectorizes two distinct `refsum` bit lanes (e.g. `+0x0` vs `-0x0` or
+/// distinct NaN lanes).
+#[inline]
+fn sdk_vec_rt(
+    refsum_a: Cplx,
+    refsum_b: Cplx,
+    t: Cplx,
+    t_re_dst: bool,
+    t_im_dst: bool,
+    im_t_im_first: bool,
+) -> Cplx {
+    let p_rr = if t_re_dst {
+        f_mul_mesa(t.re, refsum_b.re)
+    } else {
+        f_mul_mesa(refsum_b.re, t.re)
+    };
+    let p_ii = if t_im_dst {
+        f_mul_mesa(t.im, refsum_a.im)
+    } else {
+        f_mul_mesa(refsum_a.im, t.im)
+    };
+    let p_rb_tr = if t_re_dst {
+        f_mul_mesa(t.re, refsum_b.im)
+    } else {
+        f_mul_mesa(refsum_b.im, t.re)
+    };
+    let p_ra_ti = if t_im_dst {
+        f_mul_mesa(t.im, refsum_a.re)
+    } else {
+        f_mul_mesa(refsum_a.re, t.im)
+    };
+    Cplx::new(
+        f_sub_mesa(p_rr, p_ii),
+        if im_t_im_first {
+            f_add_mesa(p_ra_ti, p_rb_tr)
+        } else {
+            f_add_mesa(p_rb_tr, p_ra_ti)
+        },
+    )
+}
+
 /// `ZLARTG` (`SRC/zlartg.f90`, the 2021 Anderson algorithm): plane rotation
 /// with `[c s; -conj(s) c] * [f; g] = [r; 0]`. `safmin = 2**(-1022)` and
 /// `safmax = 2**1022` (`la_constants.f90:107-111`); every floating-point
@@ -2697,7 +3072,10 @@ fn ztrexc(
     for k in ks {
         let t11 = t[ix(k, k, ldt)];
         let t22 = t[ix(k + 1, k + 1, ldt)];
-        let (cs, sn, _) = zlartg(t[ix(k, k + 1, ldt)], t22 - t11);
+        let (cs, sn, _) = zlartg(
+            t[ix(k, k + 1, ldt)],
+            Cplx::new(f_sub_mesa(t22.re, t11.re), f_sub_mesa(t22.im, t11.im)),
+        );
         if k + 2 <= n {
             zrot_in(
                 n - k - 1,
@@ -3306,6 +3684,7 @@ pub fn zlaqr1(
 /// Vigilant deflation check of `ZLAQR5` (`zlaqr5.f:461-494`, repeated at
 /// `zlaqr5.f:650-682`): set `H(K+1,K) = 0` when it is negligible by both the
 /// classical and the Ahues & Tisseur criteria. Requires `H(K+1,K) != 0`.
+#[allow(clippy::too_many_arguments)]
 fn laqr5_vigilant(
     h: &mut [Cplx],
     ldh: usize,
@@ -3314,43 +3693,54 @@ fn laqr5_vigilant(
     kbot: isize,
     smlnum: f64,
     ulp: f64,
+    is_bmp22: bool,
 ) {
+    // zlaqr5.o +0x1120..+0x1407 (bmp22), +0x2e63..+0x31c1 (3x3)
     let hh = |h: &[Cplx], r: isize, c: isize| h[p(r, c, ldh)];
-    let mut tst1 = dcabs1(hh(h, k, k)) + dcabs1(hh(h, k + 1, k + 1));
+    let mut tst1 = f_add_mesa(dcabs1(hh(h, k, k)), dcabs1(hh(h, k + 1, k + 1)));
     if tst1 == 0.0 {
         if k > ktop {
-            tst1 += dcabs1(hh(h, k, k - 1));
+            let d = dcabs1(hh(h, k, k - 1));
+            tst1 = if is_bmp22 {
+                f_add_mesa(d, tst1)
+            } else {
+                f_add_mesa(tst1, d)
+            };
         }
         if k >= ktop + 2 {
-            tst1 += dcabs1(hh(h, k, k - 2));
+            tst1 = f_add_mesa(tst1, dcabs1(hh(h, k, k - 2)));
         }
         if k >= ktop + 3 {
-            tst1 += dcabs1(hh(h, k, k - 3));
+            tst1 = f_add_mesa(tst1, dcabs1(hh(h, k, k - 3)));
         }
         if k <= kbot - 2 {
-            tst1 += dcabs1(hh(h, k + 2, k + 1));
+            tst1 = f_add_mesa(tst1, dcabs1(hh(h, k + 2, k + 1)));
         }
         if k <= kbot - 3 {
-            tst1 += dcabs1(hh(h, k + 3, k + 1));
+            tst1 = f_add_mesa(tst1, dcabs1(hh(h, k + 3, k + 1)));
         }
         if k <= kbot - 4 {
-            tst1 += dcabs1(hh(h, k + 4, k + 1));
+            tst1 = f_add_mesa(tst1, dcabs1(hh(h, k + 4, k + 1)));
         }
     }
-    if dcabs1(hh(h, k + 1, k)) <= fmax(smlnum, ulp * tst1) {
-        let h12 = fmax(dcabs1(hh(h, k + 1, k)), dcabs1(hh(h, k, k + 1)));
-        let h21 = fmin(dcabs1(hh(h, k + 1, k)), dcabs1(hh(h, k, k + 1)));
-        let h11 = fmax(
-            dcabs1(hh(h, k + 1, k + 1)),
-            dcabs1(hh(h, k, k) - hh(h, k + 1, k + 1)),
-        );
-        let h22 = fmin(
-            dcabs1(hh(h, k + 1, k + 1)),
-            dcabs1(hh(h, k, k) - hh(h, k + 1, k + 1)),
-        );
-        let scl = h11 + h12;
-        let tst2 = h22 * (h11 / scl);
-        if tst2 == 0.0 || h21 * (h12 / scl) <= fmax(smlnum, ulp * tst2) {
+    if dcabs1(hh(h, k + 1, k)) <= f_max_mesa(f_mul_mesa(tst1, ulp), smlnum) {
+        let d_k1k = dcabs1(hh(h, k + 1, k));
+        let d_kk1 = dcabs1(hh(h, k, k + 1));
+        let d_k1k1 = dcabs1(hh(h, k + 1, k + 1));
+        let d_diff = dcabs1(hh(h, k, k) - hh(h, k + 1, k + 1));
+        let h12 = f_max_mesa(d_k1k, d_kk1);
+        let h21 = f_min_mesa(d_k1k, d_kk1);
+        let h11 = f_max_mesa(d_k1k1, d_diff);
+        let h22 = f_min_mesa(d_k1k1, d_diff);
+        let scl = f_add_mesa(h12, h11);
+        let tst2 = f_mul_mesa(f_div_mesa(h11, scl), h22);
+        let q = f_div_mesa(h12, scl);
+        let lhs = if is_bmp22 {
+            f_mul_mesa(q, h21)
+        } else {
+            f_mul_mesa(h21, q)
+        };
+        if tst2 == 0.0 || lhs <= f_max_mesa(f_mul_mesa(tst2, ulp), smlnum) {
             h[p(k + 1, k, ldh)] = ZERO;
         }
     }
@@ -3368,9 +3758,10 @@ fn laqr5_vigilant(
 #[allow(
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
-    clippy::cast_precision_loss
+    clippy::cast_precision_loss,
+    clippy::too_many_arguments
 )]
-fn zlaqr5(
+pub fn zlaqr5(
     wantt: bool,
     wantz: bool,
     kacc22: usize,
@@ -3401,10 +3792,10 @@ fn zlaqr5(
         return Ok(());
     }
     let ns = nshfts - nshfts % 2;
-    // zlaqr5.f:331-339
+    // zlaqr5.f:331-339 (zlaqr5.o +0x154, +0x165)
     let safmin = dlamch::SFMIN;
     let ulp = dlamch::PREC;
-    let smlnum = safmin * ((n as f64) / ulp);
+    let smlnum = f_mul_mesa(f_div_mesa(n as f64, ulp), safmin);
     let accum = kacc22 == 1 || kacc22 == 2;
     // zlaqr5.f:343-352
     if ktop + 2 <= kbot {
@@ -3458,17 +3849,63 @@ fn zlaqr5(
                     h[p(k + 1, k, ldh)] = beta;
                     h[p(k + 2, k, ldh)] = ZERO;
                 }
-                // Update from the right (zlaqr5.f:425-431)
+                // Update from the right (zlaqr5.f:425-431; zlaqr5.o +0x21ad..+0x2322)
                 let v1 = v[p(1, m22, ldv)];
                 let v2 = v[p(2, m22, ldv)];
+                let v2c = v2.conj();
                 let t1 = v1;
-                let t2 = t1 * v2.conj();
+                let t2 = sdk_cplx_mul(
+                    t1,
+                    v2c,
+                    CplxMulOrder {
+                        re_rr: MulDst::B,
+                        re_ii: MulDst::B,
+                        im_ar: MulDst::A,
+                        im_br: MulDst::B,
+                        im_sum: ImSumOrder::ArBiFirst,
+                    },
+                );
                 for j in jtop..=kbot_i.min(k + 3) {
-                    let refsum = h[p(j, k + 1, ldh)] + v2 * h[p(j, k + 2, ldh)];
-                    h[p(j, k + 1, ldh)] = h[p(j, k + 1, ldh)] - refsum * t1;
-                    h[p(j, k + 2, ldh)] = h[p(j, k + 2, ldh)] - refsum * t2;
+                    let h1 = h[p(j, k + 1, ldh)];
+                    let h2 = h[p(j, k + 2, ldh)];
+                    let prod = sdk_cplx_mul(
+                        v2,
+                        h2,
+                        CplxMulOrder {
+                            re_rr: MulDst::A,
+                            re_ii: MulDst::A,
+                            im_ar: MulDst::B,
+                            im_br: MulDst::B,
+                            im_sum: ImSumOrder::BrAiFirst,
+                        },
+                    );
+                    let refsum = prod + h1;
+                    h[p(j, k + 1, ldh)] = h1
+                        - sdk_cplx_mul(
+                            refsum,
+                            t1,
+                            CplxMulOrder {
+                                re_rr: MulDst::B,
+                                re_ii: MulDst::A,
+                                im_ar: MulDst::B,
+                                im_br: MulDst::B,
+                                im_sum: ImSumOrder::ArBiFirst,
+                            },
+                        );
+                    h[p(j, k + 2, ldh)] = h2
+                        - sdk_cplx_mul(
+                            refsum,
+                            t2,
+                            CplxMulOrder {
+                                re_rr: MulDst::A,
+                                re_ii: MulDst::A,
+                                im_ar: MulDst::B,
+                                im_br: MulDst::B,
+                                im_sum: ImSumOrder::BrAiFirst,
+                            },
+                        );
                 }
-                // Update from the left (zlaqr5.f:436-450)
+                // Update from the left (zlaqr5.f:436-450; zlaqr5.o +0x2367..+0x24df)
                 let jbot = if accum {
                     ndcol.min(kbot_i)
                 } else if wantt {
@@ -3476,36 +3913,116 @@ fn zlaqr5(
                 } else {
                     kbot_i
                 };
-                let t1 = v1.conj();
-                let t2 = t1 * v2;
+                let t1l = v1.conj();
+                let t2l = Cplx::new(
+                    f_sub_mesa(
+                        f_mul_mesa(v2.re, v1.re),
+                        f_mul_mesa(v2.im, -v1.im),
+                    ),
+                    f_sub_mesa(
+                        -f_mul_mesa(v2.re, v1.im),
+                        f_mul_mesa(v1.re, -v2.im),
+                    ),
+                );
                 for j in k + 1..=jbot {
-                    let refsum =
-                        h[p(k + 1, j, ldh)] + v2.conj() * h[p(k + 2, j, ldh)];
-                    h[p(k + 1, j, ldh)] = h[p(k + 1, j, ldh)] - refsum * t1;
-                    h[p(k + 2, j, ldh)] = h[p(k + 2, j, ldh)] - refsum * t2;
+                    let h1 = h[p(k + 1, j, ldh)];
+                    let h2 = h[p(k + 2, j, ldh)];
+                    let refsum_a = sdk_cplx_mul(
+                        v2c,
+                        h2,
+                        CplxMulOrder {
+                            re_rr: MulDst::B,
+                            re_ii: MulDst::A,
+                            im_ar: MulDst::B,
+                            im_br: MulDst::A,
+                            im_sum: ImSumOrder::ArBiFirst,
+                        },
+                    ) + h1;
+                    let refsum_b = sdk_cplx_mul(
+                        v2c,
+                        h2,
+                        CplxMulOrder {
+                            re_rr: MulDst::B,
+                            re_ii: MulDst::B,
+                            im_ar: MulDst::B,
+                            im_br: MulDst::B,
+                            im_sum: ImSumOrder::BrAiFirst,
+                        },
+                    ) + h1;
+                    h[p(k + 1, j, ldh)] = h1
+                        - sdk_vec_rt(
+                            refsum_a, refsum_b, t1l, false, false, true,
+                        );
+                    h[p(k + 2, j, ldh)] = h2
+                        - sdk_vec_rt(
+                            refsum_a, refsum_b, t2l, true, true, false,
+                        );
                 }
                 // zlaqr5.f:461-495
                 if k >= ktop_i && !h[p(k + 1, k, ldh)].is_zero() {
-                    laqr5_vigilant(h, ldh, k, ktop_i, kbot_i, smlnum, ulp);
+                    laqr5_vigilant(
+                        h, ldh, k, ktop_i, kbot_i, smlnum, ulp, true,
+                    );
                 }
-                // Accumulate the transformation (zlaqr5.f:499-516)
+                // Accumulate the transformation (zlaqr5.f:499-516;
+                // zlaqr5.o +0x2c5b..+0x2d26, +0x1868..+0x1933)
+                let bmp22_right_pair = |a1: &mut Cplx, a2: &mut Cplx| {
+                    let u1 = *a1;
+                    let u2 = *a2;
+                    let s = sdk_cplx_mul(
+                        v2,
+                        u2,
+                        CplxMulOrder {
+                            re_rr: MulDst::A,
+                            re_ii: MulDst::A,
+                            im_ar: MulDst::B,
+                            im_br: MulDst::B,
+                            im_sum: ImSumOrder::BrAiFirst,
+                        },
+                    ) + u1;
+                    let refsum = sdk_cplx_mul(
+                        v1,
+                        s,
+                        CplxMulOrder {
+                            re_rr: MulDst::A,
+                            re_ii: MulDst::A,
+                            im_ar: MulDst::B,
+                            im_br: MulDst::B,
+                            im_sum: ImSumOrder::BrAiFirst,
+                        },
+                    );
+                    *a1 = u1 - refsum;
+                    *a2 = u2
+                        - sdk_cplx_mul(
+                            refsum,
+                            v2c,
+                            CplxMulOrder {
+                                re_rr: MulDst::A,
+                                re_ii: MulDst::A,
+                                im_ar: MulDst::B,
+                                im_br: MulDst::B,
+                                im_sum: ImSumOrder::BrAiFirst,
+                            },
+                        );
+                };
                 if accum {
                     let kms = k - incol;
                     for j in 1.max(ktop_i - incol)..=kdu {
-                        let refsum = v1
-                            * (u[p(j, kms + 1, ldu)]
-                                + v2 * u[p(j, kms + 2, ldu)]);
-                        u[p(j, kms + 1, ldu)] = u[p(j, kms + 1, ldu)] - refsum;
-                        u[p(j, kms + 2, ldu)] =
-                            u[p(j, kms + 2, ldu)] - refsum * v2.conj();
+                        let i1 = p(j, kms + 1, ldu);
+                        let i2 = p(j, kms + 2, ldu);
+                        let (mut a1, mut a2) = (u[i1], u[i2]);
+                        bmp22_right_pair(&mut a1, &mut a2);
+                        u[i1] = a1;
+                        u[i2] = a2;
                     }
                 } else if wantz {
                     for j in iloz as isize..=ihiz as isize {
-                        let refsum = v1
-                            * (z[p(j, k + 1, ldz)] + v2 * z[p(j, k + 2, ldz)]);
-                        z[p(j, k + 1, ldz)] = z[p(j, k + 1, ldz)] - refsum;
-                        z[p(j, k + 2, ldz)] =
-                            z[p(j, k + 2, ldz)] - refsum * v2.conj();
+                        let i1 = p(j, k + 1, ldz);
+                        let i2 = p(j, k + 2, ldz);
+                        let (mut a1, mut a2) = (z[i1], z[i2]);
+                        bmp22_right_pair(&mut a1, &mut a2);
+                        z[i1] = a1;
+                        z[i2] = a2;
                     }
                 }
             }
@@ -3527,15 +4044,35 @@ fn zlaqr5(
                     v[p(1, m, ldv)] = tau;
                 } else {
                     // Delayed transformation of the row below the bulge
-                    // (zlaqr5.f:534-540)
+                    // (zlaqr5.f:534-540; zlaqr5.o +0x524..+0x69d)
                     let t1 = v[p(1, m, ldv)];
-                    let t2 = t1 * v[p(2, m, ldv)].conj();
-                    let t3 = t1 * v[p(3, m, ldv)].conj();
-                    let refsum = v[p(3, m, ldv)] * h[p(k + 3, k + 2, ldh)];
-                    h[p(k + 3, k, ldh)] = -(refsum * t1);
-                    h[p(k + 3, k + 1, ldh)] = -(refsum * t2);
-                    h[p(k + 3, k + 2, ldh)] =
-                        h[p(k + 3, k + 2, ldh)] - refsum * t3;
+                    let t2 = sdk_cplx_mul(
+                        t1,
+                        v[p(2, m, ldv)].conj(),
+                        CplxMulOrder {
+                            re_rr: MulDst::A,
+                            re_ii: MulDst::A,
+                            im_ar: MulDst::B,
+                            im_br: MulDst::B,
+                            im_sum: ImSumOrder::BrAiFirst,
+                        },
+                    );
+                    let t3 = sdk_cplx_mul(
+                        t1,
+                        v[p(3, m, ldv)].conj(),
+                        CplxMulOrder {
+                            re_rr: MulDst::A,
+                            re_ii: MulDst::A,
+                            im_ar: MulDst::B,
+                            im_br: MulDst::A,
+                            im_sum: ImSumOrder::BrAiFirst,
+                        },
+                    );
+                    let h32 = h[p(k + 3, k + 2, ldh)];
+                    let refsum = v[p(3, m, ldv)] * h32;
+                    h[p(k + 3, k, ldh)] = -(t1 * refsum);
+                    h[p(k + 3, k + 1, ldh)] = -(t2 * refsum);
+                    h[p(k + 3, k + 2, ldh)] = h32 - (t3 * refsum);
                     // Reflection to move the bulge one step (zlaqr5.f:545-548)
                     let mut beta = h[p(k + 1, k, ldh)];
                     v[p(2, m, ldv)] = h[p(k + 2, k, ldh)];
@@ -3552,6 +4089,7 @@ fn zlaqr5(
                         h[p(k + 3, k, ldh)] = ZERO;
                     } else {
                         // Collapsed bulge: try to reintroduce it
+                        // (zlaqr5.o +0x1513..+0x17c0)
                         let mut vt = [ZERO; 3];
                         zlaqr1(
                             3,
@@ -3565,23 +4103,62 @@ fn zlaqr5(
                         let tau = zlarfg(3, &mut alpha, &mut vt[1..], 1);
                         vt[0] = tau;
                         let t1 = vt[0].conj();
-                        let t2 = t1 * vt[1];
-                        let t3 = t1 * vt[2];
-                        let refsum = h[p(k + 1, k, ldh)]
-                            + vt[1].conj() * h[p(k + 2, k, ldh)];
-                        if dcabs1(h[p(k + 2, k, ldh)] - refsum * t2)
-                            + dcabs1(refsum * t3)
-                            > ulp
-                                * (dcabs1(h[p(k, k, ldh)])
-                                    + dcabs1(h[p(k + 1, k + 1, ldh)])
-                                    + dcabs1(h[p(k + 2, k + 2, ldh)]))
-                        {
+                        let t2 = sdk_cplx_mul(
+                            t1,
+                            vt[1],
+                            CplxMulOrder {
+                                re_rr: MulDst::A,
+                                re_ii: MulDst::B,
+                                im_ar: MulDst::A,
+                                im_br: MulDst::B,
+                                im_sum: ImSumOrder::BrAiFirst,
+                            },
+                        );
+                        let t3 = sdk_cplx_mul(
+                            t1,
+                            vt[2],
+                            CplxMulOrder {
+                                re_rr: MulDst::A,
+                                re_ii: MulDst::B,
+                                im_ar: MulDst::A,
+                                im_br: MulDst::B,
+                                im_sum: ImSumOrder::BrAiFirst,
+                            },
+                        );
+                        let h1 = h[p(k + 1, k, ldh)];
+                        let h2 = h[p(k + 2, k, ldh)];
+                        let refsum = (vt[1].conj() * h2) + h1;
+                        let lhs = f_add_mesa(
+                            dcabs1(h2 - t2 * refsum),
+                            cabs1_im_re(t3 * refsum),
+                        );
+                        let rhs = f_mul_mesa(
+                            f_add_mesa(
+                                f_add_mesa(
+                                    dcabs1(h[p(k, k, ldh)]),
+                                    dcabs1(h[p(k + 1, k + 1, ldh)]),
+                                ),
+                                dcabs1(h[p(k + 2, k + 2, ldh)]),
+                            ),
+                            ulp,
+                        );
+                        if lhs > rhs {
                             h[p(k + 1, k, ldh)] = beta;
                             h[p(k + 2, k, ldh)] = ZERO;
                             h[p(k + 3, k, ldh)] = ZERO;
                         } else {
-                            h[p(k + 1, k, ldh)] =
-                                h[p(k + 1, k, ldh)] - refsum * t1;
+                            h[p(k + 1, k, ldh)] = h1
+                                - sdk_cplx_mul(
+                                    t1,
+                                    refsum,
+                                    CplxMulOrder {
+                                        re_rr: MulDst::A,
+                                        re_ii: MulDst::A,
+                                        im_ar: MulDst::B,
+                                        im_br: MulDst::A,
+                                        im_sum: ImSumOrder::ArBiFirst,
+                                    },
+                                );
                             h[p(k + 2, k, ldh)] = ZERO;
                             h[p(k + 3, k, ldh)] = ZERO;
                             v[p(1, m, ldv)] = vt[0];
@@ -3591,39 +4168,132 @@ fn zlaqr5(
                     }
                 }
                 // Reflection from the right and the first column of the
-                // update from the left (zlaqr5.f:615-637)
+                // update from the left (zlaqr5.f:615-637;
+                // zlaqr5.o +0x763..+0xc26)
                 let (v1, v2, v3) =
                     (v[p(1, m, ldv)], v[p(2, m, ldv)], v[p(3, m, ldv)]);
-                let t1 = v1;
-                let t2 = t1 * v2.conj();
-                let t3 = t1 * v3.conj();
+                let p_v1r_v2r = f_mul_mesa(v1.re, v2.re);
+                let p_v2r_v1i = f_mul_mesa(v2.re, v1.im);
+                let p_v2ci_v1r = f_mul_mesa(-v2.im, v1.re);
+                let p_v3r_v1r = f_mul_mesa(v3.re, v1.re);
+                let p_v3r_v1i = f_mul_mesa(v3.re, v1.im);
+                let p_v1r_v3ci = f_mul_mesa(v1.re, -v3.im);
+                let t2 = Cplx::new(
+                    f_sub_mesa(p_v1r_v2r, f_mul_mesa(-v2.im, v1.im)),
+                    f_add_mesa(p_v2r_v1i, p_v2ci_v1r),
+                );
+                let t3 = Cplx::new(
+                    f_sub_mesa(p_v3r_v1r, f_mul_mesa(-v3.im, v1.im)),
+                    f_add_mesa(p_v3r_v1i, p_v1r_v3ci),
+                );
                 for j in jtop..=kbot_i.min(k + 3) {
-                    let refsum = h[p(j, k + 1, ldh)]
-                        + v2 * h[p(j, k + 2, ldh)]
-                        + v3 * h[p(j, k + 3, ldh)];
-                    h[p(j, k + 1, ldh)] = h[p(j, k + 1, ldh)] - refsum * t1;
-                    h[p(j, k + 2, ldh)] = h[p(j, k + 2, ldh)] - refsum * t2;
-                    h[p(j, k + 3, ldh)] = h[p(j, k + 3, ldh)] - refsum * t3;
+                    let h1 = h[p(j, k + 1, ldh)];
+                    let h2 = h[p(j, k + 2, ldh)];
+                    let h3 = h[p(j, k + 3, ldh)];
+                    let refsum_a = (sdk_cplx_mul(
+                        v2,
+                        h2,
+                        CplxMulOrder {
+                            re_rr: MulDst::B,
+                            re_ii: MulDst::A,
+                            im_ar: MulDst::B,
+                            im_br: MulDst::A,
+                            im_sum: ImSumOrder::ArBiFirst,
+                        },
+                    ) + h1)
+                        + (v3 * h3);
+                    let refsum_b = (sdk_cplx_mul(
+                        v2,
+                        h2,
+                        CplxMulOrder {
+                            re_rr: MulDst::B,
+                            re_ii: MulDst::B,
+                            im_ar: MulDst::B,
+                            im_br: MulDst::B,
+                            im_sum: ImSumOrder::BrAiFirst,
+                        },
+                    ) + h1)
+                        + sdk_cplx_mul(
+                            v3,
+                            h3,
+                            CplxMulOrder {
+                                re_rr: MulDst::A,
+                                re_ii: MulDst::B,
+                                im_ar: MulDst::A,
+                                im_br: MulDst::B,
+                                im_sum: ImSumOrder::BrAiFirst,
+                            },
+                        );
+                    h[p(j, k + 1, ldh)] = h1
+                        - sdk_vec_rt(refsum_a, refsum_b, v1, true, true, false);
+                    h[p(j, k + 2, ldh)] = h2
+                        - sdk_vec_rt(
+                            refsum_a, refsum_b, t2, false, false, false,
+                        );
+                    h[p(j, k + 3, ldh)] = h3
+                        - sdk_vec_rt(refsum_a, refsum_b, t3, true, true, false);
                 }
-                let t1 = v1.conj();
-                let t2 = t1 * v2;
-                let t3 = t1 * v3;
-                let refsum = h[p(k + 1, k + 1, ldh)]
-                    + v2.conj() * h[p(k + 2, k + 1, ldh)]
-                    + v3.conj() * h[p(k + 3, k + 1, ldh)];
-                h[p(k + 1, k + 1, ldh)] = h[p(k + 1, k + 1, ldh)] - refsum * t1;
-                h[p(k + 2, k + 1, ldh)] = h[p(k + 2, k + 1, ldh)] - refsum * t2;
-                h[p(k + 3, k + 1, ldh)] = h[p(k + 3, k + 1, ldh)] - refsum * t3;
+                let t1l = v1.conj();
+                let t2l = Cplx::new(
+                    f_sub_mesa(p_v1r_v2r, f_mul_mesa(v2.im, -v1.im)),
+                    f_sub_mesa(-p_v2r_v1i, p_v2ci_v1r),
+                );
+                let t3l = Cplx::new(
+                    f_sub_mesa(p_v3r_v1r, f_mul_mesa(v3.im, -v1.im)),
+                    f_sub_mesa(-p_v3r_v1i, p_v1r_v3ci),
+                );
+                let h1 = h[p(k + 1, k + 1, ldh)];
+                let h2 = h[p(k + 2, k + 1, ldh)];
+                let h3 = h[p(k + 3, k + 1, ldh)];
+                let refsum = (sdk_cplx_mul(
+                    v2.conj(),
+                    h2,
+                    CplxMulOrder {
+                        re_rr: MulDst::A,
+                        re_ii: MulDst::B,
+                        im_ar: MulDst::A,
+                        im_br: MulDst::B,
+                        im_sum: ImSumOrder::ArBiFirst,
+                    },
+                ) + h1)
+                    + sdk_cplx_mul(
+                        v3.conj(),
+                        h3,
+                        CplxMulOrder {
+                            re_rr: MulDst::A,
+                            re_ii: MulDst::B,
+                            im_ar: MulDst::A,
+                            im_br: MulDst::B,
+                            im_sum: ImSumOrder::BrAiFirst,
+                        },
+                    );
+                h[p(k + 1, k + 1, ldh)] = h1
+                    - sdk_cplx_mul(
+                        refsum,
+                        t1l,
+                        CplxMulOrder {
+                            re_rr: MulDst::A,
+                            re_ii: MulDst::B,
+                            im_ar: MulDst::B,
+                            im_br: MulDst::A,
+                            im_sum: ImSumOrder::BrAiFirst,
+                        },
+                    );
+                h[p(k + 2, k + 1, ldh)] = h2 - t2l * refsum;
+                h[p(k + 3, k + 1, ldh)] = h3 - t3l * refsum;
                 // zlaqr5.f:648-682
                 if k < ktop_i {
                     continue;
                 }
                 if !h[p(k + 1, k, ldh)].is_zero() {
-                    laqr5_vigilant(h, ldh, k, ktop_i, kbot_i, smlnum, ulp);
+                    laqr5_vigilant(
+                        h, ldh, k, ktop_i, kbot_i, smlnum, ulp, false,
+                    );
                 }
             }
 
-            // Multiply H by the reflections from the left (zlaqr5.f:687-707)
+            // Multiply H by the reflections from the left
+            // (zlaqr5.f:687-707; zlaqr5.o +0xd96..+0xfb5)
             let jbot = if accum {
                 ndcol.min(kbot_i)
             } else if wantt {
@@ -3636,19 +4306,162 @@ fn zlaqr5(
                 let (v1, v2, v3) =
                     (v[p(1, m, ldv)], v[p(2, m, ldv)], v[p(3, m, ldv)]);
                 let t1 = v1.conj();
-                let t2 = t1 * v2;
-                let t3 = t1 * v3;
+                let t2 = sdk_cplx_mul(
+                    t1,
+                    v2,
+                    CplxMulOrder {
+                        re_rr: MulDst::A,
+                        re_ii: MulDst::A,
+                        im_ar: MulDst::A,
+                        im_br: MulDst::A,
+                        im_sum: ImSumOrder::BrAiFirst,
+                    },
+                );
+                let t3 = sdk_cplx_mul(
+                    t1,
+                    v3,
+                    CplxMulOrder {
+                        re_rr: MulDst::A,
+                        re_ii: MulDst::A,
+                        im_ar: MulDst::A,
+                        im_br: MulDst::A,
+                        im_sum: ImSumOrder::BrAiFirst,
+                    },
+                );
+                let (v2c, v3c) = (v2.conj(), v3.conj());
                 for j in ktop_i.max(krcol + 2 * m)..=jbot {
-                    let refsum = h[p(k + 1, j, ldh)]
-                        + v2.conj() * h[p(k + 2, j, ldh)]
-                        + v3.conj() * h[p(k + 3, j, ldh)];
-                    h[p(k + 1, j, ldh)] = h[p(k + 1, j, ldh)] - refsum * t1;
-                    h[p(k + 2, j, ldh)] = h[p(k + 2, j, ldh)] - refsum * t2;
-                    h[p(k + 3, j, ldh)] = h[p(k + 3, j, ldh)] - refsum * t3;
+                    let h1 = h[p(k + 1, j, ldh)];
+                    let h2 = h[p(k + 2, j, ldh)];
+                    let h3 = h[p(k + 3, j, ldh)];
+                    let s1 = sdk_cplx_mul(
+                        v2c,
+                        h2,
+                        CplxMulOrder {
+                            re_rr: MulDst::A,
+                            re_ii: MulDst::B,
+                            im_ar: MulDst::A,
+                            im_br: MulDst::B,
+                            im_sum: ImSumOrder::ArBiFirst,
+                        },
+                    ) + h1;
+                    let p3 = sdk_cplx_mul(
+                        v3c,
+                        h3,
+                        CplxMulOrder {
+                            re_rr: MulDst::A,
+                            re_ii: MulDst::B,
+                            im_ar: MulDst::A,
+                            im_br: MulDst::B,
+                            im_sum: ImSumOrder::ArBiFirst,
+                        },
+                    );
+                    let refsum = Cplx::new(
+                        f_add_mesa(s1.re, p3.re),
+                        f_add_mesa(p3.im, s1.im),
+                    );
+                    h[p(k + 1, j, ldh)] = h1 - t1 * refsum;
+                    h[p(k + 2, j, ldh)] = h2 - t2 * refsum;
+                    h[p(k + 3, j, ldh)] = h3
+                        - sdk_cplx_mul(
+                            t3,
+                            refsum,
+                            CplxMulOrder {
+                                re_rr: MulDst::A,
+                                re_ii: MulDst::A,
+                                im_ar: MulDst::B,
+                                im_br: MulDst::B,
+                                im_sum: ImSumOrder::ArBiFirst,
+                            },
+                        );
                 }
             }
 
-            // Accumulate the orthogonal transformations (zlaqr5.f:711-753)
+            // Accumulate the orthogonal transformations (zlaqr5.f:711-753;
+            // zlaqr5.o +0x1da2..+0x202b accum, +0x1a49..+0x1cba wantz)
+            let apply_right3 = |v1: Cplx,
+                                v2: Cplx,
+                                v3: Cplx,
+                                t2: Cplx,
+                                t3: Cplx,
+                                a1: &mut Cplx,
+                                a2: &mut Cplx,
+                                a3: &mut Cplx| {
+                let (u1, u2, u3) = (*a1, *a2, *a3);
+                let refsum_a = (sdk_cplx_mul(
+                    v2,
+                    u2,
+                    CplxMulOrder {
+                        re_rr: MulDst::B,
+                        re_ii: MulDst::A,
+                        im_ar: MulDst::B,
+                        im_br: MulDst::A,
+                        im_sum: ImSumOrder::ArBiFirst,
+                    },
+                ) + u1)
+                    + sdk_cplx_mul(
+                        v3,
+                        u3,
+                        CplxMulOrder {
+                            re_rr: MulDst::B,
+                            re_ii: MulDst::A,
+                            im_ar: MulDst::B,
+                            im_br: MulDst::A,
+                            im_sum: ImSumOrder::ArBiFirst,
+                        },
+                    );
+                let refsum_b = (sdk_cplx_mul(
+                    v2,
+                    u2,
+                    CplxMulOrder {
+                        re_rr: MulDst::B,
+                        re_ii: MulDst::B,
+                        im_ar: MulDst::B,
+                        im_br: MulDst::B,
+                        im_sum: ImSumOrder::BrAiFirst,
+                    },
+                ) + u1)
+                    + sdk_cplx_mul(
+                        v3,
+                        u3,
+                        CplxMulOrder {
+                            re_rr: MulDst::B,
+                            re_ii: MulDst::B,
+                            im_ar: MulDst::B,
+                            im_br: MulDst::B,
+                            im_sum: ImSumOrder::BrAiFirst,
+                        },
+                    );
+                *a1 = u1
+                    - sdk_vec_rt(refsum_a, refsum_b, v1, false, false, false);
+                *a2 =
+                    u2 - sdk_vec_rt(refsum_a, refsum_b, t2, true, true, false);
+                *a3 = u3 - sdk_vec_rt(refsum_a, refsum_b, t3, true, true, true);
+            };
+            let right3_t = |v1: Cplx, v2: Cplx, v3: Cplx| {
+                let t2 = sdk_cplx_mul(
+                    v1,
+                    v2.conj(),
+                    CplxMulOrder {
+                        re_rr: MulDst::A,
+                        re_ii: MulDst::A,
+                        im_ar: MulDst::B,
+                        im_br: MulDst::A,
+                        im_sum: ImSumOrder::BrAiFirst,
+                    },
+                );
+                let t3 = sdk_cplx_mul(
+                    v1,
+                    v3.conj(),
+                    CplxMulOrder {
+                        re_rr: MulDst::A,
+                        re_ii: MulDst::A,
+                        im_ar: MulDst::B,
+                        im_br: MulDst::A,
+                        im_sum: ImSumOrder::ArBiFirst,
+                    },
+                );
+                (t2, t3)
+            };
             if accum {
                 for m in (mtop..=mbot).rev() {
                     let k = krcol + 2 * (m - 1);
@@ -3658,19 +4471,20 @@ fn zlaqr5(
                     let i4 = kdu.min(krcol + 2 * (mbot - 1) - incol + 5);
                     let (v1, v2, v3) =
                         (v[p(1, m, ldv)], v[p(2, m, ldv)], v[p(3, m, ldv)]);
-                    let t1 = v1;
-                    let t2 = t1 * v2.conj();
-                    let t3 = t1 * v3.conj();
+                    let (t2, t3) = right3_t(v1, v2, v3);
                     for j in i2..=i4 {
-                        let refsum = u[p(j, kms + 1, ldu)]
-                            + v2 * u[p(j, kms + 2, ldu)]
-                            + v3 * u[p(j, kms + 3, ldu)];
-                        u[p(j, kms + 1, ldu)] =
-                            u[p(j, kms + 1, ldu)] - refsum * t1;
-                        u[p(j, kms + 2, ldu)] =
-                            u[p(j, kms + 2, ldu)] - refsum * t2;
-                        u[p(j, kms + 3, ldu)] =
-                            u[p(j, kms + 3, ldu)] - refsum * t3;
+                        let (i1, i2x, i3) = (
+                            p(j, kms + 1, ldu),
+                            p(j, kms + 2, ldu),
+                            p(j, kms + 3, ldu),
+                        );
+                        let (mut a1, mut a2, mut a3) = (u[i1], u[i2x], u[i3]);
+                        apply_right3(
+                            v1, v2, v3, t2, t3, &mut a1, &mut a2, &mut a3,
+                        );
+                        u[i1] = a1;
+                        u[i2x] = a2;
+                        u[i3] = a3;
                     }
                 }
             } else if wantz {
@@ -3678,16 +4492,20 @@ fn zlaqr5(
                     let k = krcol + 2 * (m - 1);
                     let (v1, v2, v3) =
                         (v[p(1, m, ldv)], v[p(2, m, ldv)], v[p(3, m, ldv)]);
-                    let t1 = v1;
-                    let t2 = t1 * v2.conj();
-                    let t3 = t1 * v3.conj();
+                    let (t2, t3) = right3_t(v1, v2, v3);
                     for j in iloz as isize..=ihiz as isize {
-                        let refsum = z[p(j, k + 1, ldz)]
-                            + v2 * z[p(j, k + 2, ldz)]
-                            + v3 * z[p(j, k + 3, ldz)];
-                        z[p(j, k + 1, ldz)] = z[p(j, k + 1, ldz)] - refsum * t1;
-                        z[p(j, k + 2, ldz)] = z[p(j, k + 2, ldz)] - refsum * t2;
-                        z[p(j, k + 3, ldz)] = z[p(j, k + 3, ldz)] - refsum * t3;
+                        let (i1, i2x, i3) = (
+                            p(j, k + 1, ldz),
+                            p(j, k + 2, ldz),
+                            p(j, k + 3, ldz),
+                        );
+                        let (mut a1, mut a2, mut a3) = (z[i1], z[i2x], z[i3]);
+                        apply_right3(
+                            v1, v2, v3, t2, t3, &mut a1, &mut a2, &mut a3,
+                        );
+                        z[i1] = a1;
+                        z[i2x] = a2;
+                        z[i3] = a3;
                     }
                 }
             }
@@ -3853,8 +4671,13 @@ fn zlaqr3_query(
 /// # Errors
 ///
 /// Propagates errors of the called routines.
-#[allow(clippy::cast_possible_wrap, clippy::cast_precision_loss)]
-fn zlaqr3(
+#[allow(
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::too_many_arguments
+)]
+pub fn zlaqr3(
     laqr4: bool,
     wantt: bool,
     wantz: bool,
@@ -3883,10 +4706,10 @@ fn zlaqr3(
     if ktop > kbot || nw < 1 {
         return Ok((0, 0));
     }
-    // zlaqr3.f:367-370
+    // zlaqr3.f:367-370 (zlaqr3.o +0x15b, +0x1a8)
     let safmin = dlamch::SFMIN;
     let ulp = dlamch::PREC;
-    let smlnum = safmin * ((n as f64) / ulp);
+    let smlnum = f_mul_mesa(safmin, f_div_mesa(n as f64, ulp));
     // Deflation window and spike (zlaqr3.f:374-380)
     let jw = nw.min(kbot - ktop + 1);
     let kwtop = kbot - jw + 1;
@@ -3896,9 +4719,14 @@ fn zlaqr3(
         h[ix(kwtop, kwtop - 1, ldh)]
     };
     if kbot == kwtop {
-        // 1-by-1 window (zlaqr3.f:386-397)
+        // 1-by-1 window (zlaqr3.f:386-397; zlaqr3.o +0x1084..+0x10c8)
         sh[kwtop - 1] = h[ix(kwtop, kwtop, ldh)];
-        if dcabs1(s) <= fmax(smlnum, ulp * dcabs1(h[ix(kwtop, kwtop, ldh)])) {
+        if dcabs1(s)
+            <= f_max_mesa(
+                f_mul_mesa(dcabs1(h[ix(kwtop, kwtop, ldh)]), ulp),
+                smlnum,
+            )
+        {
             if kwtop > ktop {
                 h[ix(kwtop, kwtop - 1, ldh)] = ZERO;
             }
@@ -3951,16 +4779,19 @@ fn zlaqr3(
             ldv,
         )
     };
-    // Deflation detection (zlaqr3.f:421-445)
+    // Deflation detection (zlaqr3.f:421-445; zlaqr3.o +0x49a..+0x554)
     let mut ns = jw;
     let mut ilst = infqr + 1;
+    let s_abs1 = dcabs1(s);
     for _knt in infqr + 1..=jw {
         // Upstream `FOO` (zlaqr3.f:427-430).
         let mut foo_v = dcabs1(t[ix(ns, ns, ldt)]);
         if foo_v == 0.0 {
-            foo_v = dcabs1(s);
+            foo_v = s_abs1;
         }
-        if dcabs1(s) * dcabs1(v[ix(1, ns, ldv)]) <= fmax(smlnum, ulp * foo_v) {
+        if f_mul_mesa(dcabs1(v[ix(1, ns, ldv)]), s_abs1)
+            <= f_max_mesa(f_mul_mesa(foo_v, ulp), smlnum)
+        {
             ns -= 1;
         } else {
             ztrexc(b'V', jw, t, ldt, v, ldv, ns, ilst)?;
@@ -3972,11 +4803,14 @@ fn zlaqr3(
         s = ZERO;
     }
     if ns < jw {
-        // Sort the diagonal of T by decreasing magnitude (zlaqr3.f:457-466)
+        // Sort the diagonal of T by decreasing magnitude (zlaqr3.f:457-466;
+        // zlaqr3.o +0x6fd, +0x70e)
         for i in infqr + 1..=ns {
             let mut ifst = i;
             for j in i + 1..=ns {
-                if dcabs1(t[ix(j, j, ldt)]) > dcabs1(t[ix(ifst, ifst, ldt)]) {
+                if cabs1_im_re(t[ix(j, j, ldt)])
+                    > cabs1_im_re(t[ix(ifst, ifst, ldt)])
+                {
                     ifst = j;
                 }
             }
@@ -4015,9 +4849,19 @@ fn zlaqr3(
             zlarf(b'R', jw, ns, &refl, 1, tau, v, ldv, &mut wk)?;
             zgehrd(jw, 1, ns, t, ldt, &mut tauw, lwork - jw as isize)?;
         }
-        // Copy the updated window back (zlaqr3.f:504-508)
+        // Copy the updated window back (zlaqr3.f:504-508; zlaqr3.o +0x90d..+0x93d)
         if kwtop > 1 {
-            h[ix(kwtop, kwtop - 1, ldh)] = s * v[ix(1, 1, ldv)].conj();
+            h[ix(kwtop, kwtop - 1, ldh)] = sdk_cplx_mul(
+                s,
+                v[ix(1, 1, ldv)].conj(),
+                CplxMulOrder {
+                    re_rr: MulDst::A,
+                    re_ii: MulDst::A,
+                    im_ar: MulDst::B,
+                    im_br: MulDst::B,
+                    im_sum: ImSumOrder::BrAiFirst,
+                },
+            );
         }
         zlacpy(b'U', jw, jw, t, ldt, &mut h[ix(kwtop, kwtop, ldh)..], ldh);
         zcopy(
