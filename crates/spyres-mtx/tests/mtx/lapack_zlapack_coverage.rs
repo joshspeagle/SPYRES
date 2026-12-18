@@ -650,6 +650,22 @@ fn zgbtrf_blocked_80x80_with_diagonal_band_returns_zero_info() {
     assert_eq!(zgbtrf(n, n, kl, ku, &mut ab, ldab, &mut ip).unwrap(), 0);
 }
 
+#[test]
+fn zgbtrf_blocked_zero_leading_block_skips_negative_j2_update() {
+    // `ku = 65` selects `nb = 32 = kl`. The first 32 columns are zero, so
+    // `JU` stays 1 and `J2 = MIN(JU-J+1, KV) - JB = -31` (Reference
+    // LAPACK 3.12.0 (MESA SDK) `SRC/zgbtrf.f:360`): upstream skips the
+    // block update (`:393`) and returns `INFO = 1` (#1968).
+    let (kl, ku, n) = (32_usize, 65_usize, 40_usize);
+    let ldab = 2 * kl + ku + 1;
+    let mut ab = vec![Cplx::new(0.0, 0.0); ldab * n];
+    for j in 32..n {
+        ab[j * ldab + (kl + ku)] = Cplx::new(3.0, 1.0);
+    }
+    let mut ip = vec![0usize; n];
+    assert_eq!(zgbtrf(n, n, kl, ku, &mut ab, ldab, &mut ip).unwrap(), 1);
+}
+
 fn verify_unblocked_zgbtrs_trans(trans: u8) {
     let (n, kl, ku, ldab) = (4_usize, 1_usize, 1_usize, 4_usize);
     let mut ab = build_complex_banded_4x4();

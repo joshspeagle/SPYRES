@@ -122,8 +122,9 @@ It then located `#1943`, a TDC `mlt_vc` difference of up to 15 ULP (and
 There, `okay_to_set_mlt_vc` is set before `set_vars`
 (`star/private/read_model.f90:157-168`), so `mlt_vc` holds the MLT velocity
 and becomes the first step's `mlt_vc_old`, the TDC starting velocity. The
-fixture (`crates/spyres-binary/tests/common/mod.rs`, `finish_load_mlt_vc`)
-now runs that `set_vars`. With it, a manual comparison of the every-call
+fixture (`crates/spyres-binary/tests/common/mod.rs`) calls
+`spyres_star::finish_load_model_standalone` to run that `finish_load_model`
+pass. With it, a manual comparison of the every-call
 dumps (`compare_calls.py`) found no differing record, and
 `binary_rlof_stepdump_test` checks `dt`,
 `residual_norm` and `max_residual` of all `82` MESA solver calls bit for bit.

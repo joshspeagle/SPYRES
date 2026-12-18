@@ -9,7 +9,9 @@
 //! line-checkable.
 
 use super::{ix, lsame, LapackError};
-use spyres_math::{f_add_mesa, f_mul_mesa};
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa,
+};
 
 fn bad(routine: &'static str, info: i32) -> LapackError {
     LapackError::IllegalArgument { routine, info }
@@ -137,6 +139,30 @@ pub fn dscal(n: usize, da: f64, dx: &mut [f64], incx: usize) {
     if n == 0 || incx == 0 || da == 1.0 {
         return;
     }
+    if incx == 1 {
+        // `libblas.a(dscal.o)` (`gfortran -O2 -fPIC`): scalar `m = n % 5` head
+        // computes `dx * da`; 10-element SIMD pairs compute `dx * da`; when
+        // `(n / 5) % 2 == 1`, the remaining 5-element chunk executes
+        // `[da*dx, da*dx, dx*da, dx*da, da*dx]` (#1606).
+        let rem = n % 5;
+        for v in &mut dx[..rem] {
+            *v = f_mul_mesa(*v, da);
+        }
+        let n_chunks = n / 5;
+        let pair_end = rem + (n_chunks / 2) * 10;
+        for v in &mut dx[rem..pair_end] {
+            *v = f_mul_mesa(*v, da);
+        }
+        if n_chunks % 2 == 1 {
+            let tail = &mut dx[pair_end..pair_end + 5];
+            tail[0] = f_mul_mesa(da, tail[0]);
+            tail[1] = f_mul_mesa(da, tail[1]);
+            tail[2] = f_mul_mesa(tail[2], da);
+            tail[3] = f_mul_mesa(tail[3], da);
+            tail[4] = f_mul_mesa(da, tail[4]);
+        }
+        return;
+    }
     for i in 0..n {
         // `dscal.o`: `mulsd %xmm6,%xmm0`, `dx(i) * da` (#1491).
         dx[i * incx] = f_mul_mesa(dx[i * incx], da);
@@ -161,6 +187,9 @@ pub fn dswap_in(
 
 /// `DROT` (`BLAS/SRC/drot.f`) on two vectors of one array:
 /// `x' = c*x + s*y`, `y' = c*y - s*x`.
+///
+/// Follows the MESA SDK `drot.o` operand order (packed unit-stride pairs vs
+/// scalar/strided loops) so NaN inputs match bit for bit (#1606).
 pub fn drot_in(
     n: usize,
     a: &mut [f64],
@@ -171,12 +200,41 @@ pub fn drot_in(
     c: f64,
     s: f64,
 ) {
-    for i in 0..n {
-        let px = ox + i * incx;
-        let py = oy + i * incy;
-        let dtemp = c * a[px] + s * a[py];
-        a[py] = c * a[py] - s * a[px];
-        a[px] = dtemp;
+    if n == 0 {
+        return;
+    }
+    if incx == 1 && incy == 1 {
+        let even = n & !1;
+        for i in 0..even {
+            let px = ox + i;
+            let py = oy + i;
+            let x = a[px];
+            let y = a[py];
+            // `drot.o:0x114..0x128`: `mulpd y, c`, `mulpd x, s`, `mulpd s, y`,
+            // `mulpd c, x`, `subpd`, `addpd`.
+            a[py] = f_sub_mesa(f_mul_mesa(c, y), f_mul_mesa(s, x));
+            a[px] = f_add_mesa(f_mul_mesa(y, s), f_mul_mesa(x, c));
+        }
+        if n % 2 == 1 {
+            let px = ox + even;
+            let py = oy + even;
+            let x = a[px];
+            let y = a[py];
+            // `drot.o:0x164..0x178`: odd tail / `n == 1`.
+            a[py] = f_sub_mesa(f_mul_mesa(y, c), f_mul_mesa(x, s));
+            a[px] = f_add_mesa(f_mul_mesa(y, s), f_mul_mesa(x, c));
+        }
+    } else {
+        for i in 0..n {
+            let px = ox + i * incx;
+            let py = oy + i * incy;
+            let x = a[px];
+            let y = a[py];
+            // `drot.o:0x95..0xa9`: strided loop.
+            let dtemp = f_add_mesa(f_mul_mesa(x, c), f_mul_mesa(y, s));
+            a[py] = f_sub_mesa(f_mul_mesa(y, c), f_mul_mesa(x, s));
+            a[px] = dtemp;
+        }
     }
 }
 
@@ -219,50 +277,55 @@ pub fn dnrm2(n: usize, x: &[f64], incx: usize) -> f64 {
     let mut amed = 0.0_f64;
     let mut abig = 0.0_f64;
     for i in 0..n {
-        let ax = x[i * incx].abs();
+        let xi = x[i * incx];
+        let ax = xi.abs();
         if ax > TBIG {
-            let t = ax * SBIG;
-            abig += t * t;
+            let t = f_mul_mesa(ax, SBIG);
+            abig = f_add_mesa(abig, f_mul_mesa(t, t));
             notbig = false;
         } else if ax < TSML {
             if notbig {
-                let t = ax * SSML;
-                asml += t * t;
+                let t = f_mul_mesa(ax, SSML);
+                asml = f_add_mesa(asml, f_mul_mesa(t, t));
             }
         } else {
-            amed += ax * ax;
+            // `dnrm2.o:0x120..0x124`: squares original signed `x[i]`.
+            amed = f_add_mesa(amed, f_mul_mesa(xi, xi));
         }
     }
     let (scl, sumsq);
     if abig > 0.0 {
         #[allow(clippy::eq_op)]
         if amed > 0.0 || amed > MAXN || amed != amed {
-            abig += (amed * SBIG) * SBIG;
+            abig = f_add_mesa(f_mul_mesa(f_mul_mesa(amed, SBIG), SBIG), abig);
         }
-        scl = 1.0 / SBIG;
+        scl = f_div_mesa(1.0, SBIG);
         sumsq = abig;
     } else if asml > 0.0 {
         #[allow(clippy::eq_op)]
         if amed > 0.0 || amed > MAXN || amed != amed {
-            let amed2 = amed.sqrt();
-            let asml2 = asml.sqrt() / SSML;
+            let amed2 = f_sqrt_mesa(amed);
+            let asml2 = f_div_mesa(f_sqrt_mesa(asml), SSML);
             let (ymin, ymax) = if asml2 > amed2 {
                 (amed2, asml2)
             } else {
                 (asml2, amed2)
             };
             scl = 1.0;
-            let r = ymin / ymax;
-            sumsq = (ymax * ymax) * (1.0 + r * r);
+            let r = f_div_mesa(ymin, ymax);
+            sumsq = f_mul_mesa(
+                f_mul_mesa(ymax, ymax),
+                f_add_mesa(f_mul_mesa(r, r), 1.0),
+            );
         } else {
-            scl = 1.0 / SSML;
+            scl = f_div_mesa(1.0, SSML);
             sumsq = asml;
         }
     } else {
         scl = 1.0;
         sumsq = amed;
     }
-    scl * sumsq.sqrt()
+    f_mul_mesa(f_sqrt_mesa(sumsq), scl)
 }
 
 /// `DGEMV` (`BLAS/SRC/dgemv.f`): `y = alpha*op(A)*x + beta*y`.
@@ -305,7 +368,7 @@ pub fn dgemv(
             }
         } else {
             for i in 0..leny {
-                y[i * incy] *= beta;
+                y[i * incy] = f_mul_mesa(y[i * incy], beta);
             }
         }
     }
@@ -313,21 +376,45 @@ pub fn dgemv(
         return Ok(());
     }
     if notrans {
-        // y := alpha*A*x + y (dgemv.f:277-296)
-        for j in 1..=n {
-            let temp = alpha * x[(j - 1) * incx];
-            for i in 1..=m {
-                y[(i - 1) * incy] += temp * a[ix(i, j, lda)];
+        // y := alpha*A*x + y (dgemv.f:277-296, dgemv.o:0x260, 0x550)
+        if incy == 1 {
+            let even = m & !1;
+            for j in 1..=n {
+                let temp = f_mul_mesa(x[(j - 1) * incx], alpha);
+                for i in 1..=even {
+                    y[i - 1] = f_add_mesa(
+                        f_mul_mesa(a[ix(i, j, lda)], temp),
+                        y[i - 1],
+                    );
+                }
+                if m % 2 == 1 {
+                    y[m - 1] = f_add_mesa(
+                        f_mul_mesa(temp, a[ix(m, j, lda)]),
+                        y[m - 1],
+                    );
+                }
+            }
+        } else {
+            for j in 1..=n {
+                let temp = f_mul_mesa(x[(j - 1) * incx], alpha);
+                for i in 1..=m {
+                    let yi = &mut y[(i - 1) * incy];
+                    *yi = f_add_mesa(f_mul_mesa(a[ix(i, j, lda)], temp), *yi);
+                }
             }
         }
     } else {
-        // y := alpha*A**T*x + y (dgemv.f:301-322)
+        // y := alpha*A**T*x + y (dgemv.f:301-322, dgemv.o:0x460, 0x640)
         for j in 1..=n {
             let mut temp = 0.0_f64;
             for i in 1..=m {
-                temp += a[ix(i, j, lda)] * x[(i - 1) * incx];
+                temp = f_add_mesa(
+                    temp,
+                    f_mul_mesa(a[ix(i, j, lda)], x[(i - 1) * incx]),
+                );
             }
-            y[(j - 1) * incy] += alpha * temp;
+            let yj = &mut y[(j - 1) * incy];
+            *yj = f_add_mesa(f_mul_mesa(temp, alpha), *yj);
         }
     }
     Ok(())
@@ -367,9 +454,24 @@ pub fn dger(
             // `a(i,j) = x(i) * temp + a(i,j)` (`mulsd %xmm1,%xmm0`,
             // `addsd`) (#1491).
             let temp = f_mul_mesa(yj, alpha);
-            for i in 1..=m {
-                let k = ix(i, j, lda);
-                a[k] = f_add_mesa(f_mul_mesa(x[(i - 1) * incx], temp), a[k]);
+            if incx == 1 {
+                // `libblas.a(dger.o)` (`gfortran -O2 -fPIC`): even SIMD pairs
+                // evaluate `x(i) * temp + a(i,j)`, while an odd tail (`m % 2
+                // == 1`) evaluates `temp * x(m) + a(m,j)` (#1606).
+                let even = m & !1;
+                for i in 1..=even {
+                    let k = ix(i, j, lda);
+                    a[k] = f_add_mesa(f_mul_mesa(x[i - 1], temp), a[k]);
+                }
+                if m % 2 == 1 {
+                    let k = ix(m, j, lda);
+                    a[k] = f_add_mesa(f_mul_mesa(temp, x[m - 1]), a[k]);
+                }
+            } else {
+                for i in 1..=m {
+                    let k = ix(i, j, lda);
+                    a[k] = f_add_mesa(f_mul_mesa(x[(i - 1) * incx], temp), a[k]);
+                }
             }
         }
     }
@@ -511,15 +613,16 @@ pub fn dgemm(
                 c[ix(i, j, ldc)] = if beta == 0.0 {
                     0.0
                 } else {
-                    beta * c[ix(i, j, ldc)]
+                    f_mul_mesa(c[ix(i, j, ldc)], beta)
                 };
             }
         }
         return Ok(());
     }
+    let even_m = m & !1;
     if notb {
         if nota {
-            // C := alpha*A*B + beta*C (dgemm.f:297-314)
+            // C := alpha*A*B + beta*C (dgemm.f:297-314, dgemm.o:0x470..0x57f)
             for j in 1..=n {
                 if beta == 0.0 {
                     for i in 1..=m {
@@ -527,35 +630,43 @@ pub fn dgemm(
                     }
                 } else if beta != 1.0 {
                     for i in 1..=m {
-                        c[ix(i, j, ldc)] = beta * c[ix(i, j, ldc)];
+                        c[ix(i, j, ldc)] = f_mul_mesa(c[ix(i, j, ldc)], beta);
                     }
                 }
                 for l in 1..=k {
-                    let temp = alpha * b[ix(l, j, ldb)];
-                    for i in 1..=m {
-                        c[ix(i, j, ldc)] =
-                            c[ix(i, j, ldc)] + temp * a[ix(i, l, lda)];
+                    let temp = f_mul_mesa(b[ix(l, j, ldb)], alpha);
+                    for i in 1..=even_m {
+                        let cij = &mut c[ix(i, j, ldc)];
+                        *cij = f_add_mesa(f_mul_mesa(a[ix(i, l, lda)], temp), *cij);
+                    }
+                    if m % 2 == 1 {
+                        let cmj = &mut c[ix(m, j, ldc)];
+                        *cmj = f_add_mesa(f_mul_mesa(temp, a[ix(m, l, lda)]), *cmj);
                     }
                 }
             }
         } else {
-            // C := alpha*A**T*B + beta*C (dgemm.f:318-333)
+            // C := alpha*A**T*B + beta*C (dgemm.f:318-333, dgemm.o:0x85b..0x964)
             for j in 1..=n {
                 for i in 1..=m {
                     let mut temp = 0.0_f64;
                     for l in 1..=k {
-                        temp = temp + a[ix(l, i, lda)] * b[ix(l, j, ldb)];
+                        temp = f_add_mesa(
+                            temp,
+                            f_mul_mesa(a[ix(l, i, lda)], b[ix(l, j, ldb)]),
+                        );
                     }
+                    let prod = f_mul_mesa(temp, alpha);
                     c[ix(i, j, ldc)] = if beta == 0.0 {
-                        alpha * temp
+                        prod
                     } else {
-                        alpha * temp + beta * c[ix(i, j, ldc)]
+                        f_add_mesa(prod, f_mul_mesa(c[ix(i, j, ldc)], beta))
                     };
                 }
             }
         }
     } else if nota {
-        // C := alpha*A*B**T + beta*C (dgemm.f:337-354)
+        // C := alpha*A*B**T + beta*C (dgemm.f:337-354, dgemm.o:0x640..0x772)
         for j in 1..=n {
             if beta == 0.0 {
                 for i in 1..=m {
@@ -563,29 +674,37 @@ pub fn dgemm(
                 }
             } else if beta != 1.0 {
                 for i in 1..=m {
-                    c[ix(i, j, ldc)] = beta * c[ix(i, j, ldc)];
+                    c[ix(i, j, ldc)] = f_mul_mesa(c[ix(i, j, ldc)], beta);
                 }
             }
             for l in 1..=k {
-                let temp = alpha * b[ix(j, l, ldb)];
-                for i in 1..=m {
-                    c[ix(i, j, ldc)] =
-                        c[ix(i, j, ldc)] + temp * a[ix(i, l, lda)];
+                let temp = f_mul_mesa(b[ix(j, l, ldb)], alpha);
+                for i in 1..=even_m {
+                    let cij = &mut c[ix(i, j, ldc)];
+                    *cij = f_add_mesa(f_mul_mesa(a[ix(i, l, lda)], temp), *cij);
+                }
+                if m % 2 == 1 {
+                    let cmj = &mut c[ix(m, j, ldc)];
+                    *cmj = f_add_mesa(f_mul_mesa(temp, a[ix(m, l, lda)]), *cmj);
                 }
             }
         }
     } else {
-        // C := alpha*A**T*B**T + beta*C (dgemm.f:358-373)
+        // C := alpha*A**T*B**T + beta*C (dgemm.f:358-373, dgemm.o:0x966..0xa3c)
         for j in 1..=n {
             for i in 1..=m {
                 let mut temp = 0.0_f64;
                 for l in 1..=k {
-                    temp = temp + a[ix(l, i, lda)] * b[ix(j, l, ldb)];
+                    temp = f_add_mesa(
+                        temp,
+                        f_mul_mesa(a[ix(l, i, lda)], b[ix(j, l, ldb)]),
+                    );
                 }
+                let prod = f_mul_mesa(temp, alpha);
                 c[ix(i, j, ldc)] = if beta == 0.0 {
-                    alpha * temp
+                    prod
                 } else {
-                    alpha * temp + beta * c[ix(i, j, ldc)]
+                    f_add_mesa(prod, f_mul_mesa(c[ix(i, j, ldc)], beta))
                 };
             }
         }

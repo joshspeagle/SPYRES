@@ -452,10 +452,15 @@ class RustStarModel:
     def from_pre_ms(initial_mass: float = 1.0, initial_z: float = 0.02, initial_y: float = -1.0, t_c: float = 3.0e5, d_log10_p: float = 0.0, eval_hydro: bool = False) -> RustStarModel: ...  # noqa: E501
     @staticmethod
     def from_mod_str(
-        text: str, search_dir: str | None = None
+        text: str,
+        search_dir: str | None = None,
+        eval_hydro: bool = False,
+        zbase: float | None = None,
     ) -> RustStarModel: ...
     @staticmethod
-    def from_photo_bytes(bytes: bytes) -> RustStarModel: ...
+    def from_photo_bytes(
+        bytes: bytes, eval_hydro: bool = False
+    ) -> RustStarModel: ...
     def to_mod_str(self) -> str: ...
     def to_photo_bytes(self) -> bytes: ...
     def eval_hydro_vars(self, skip_net: bool = False, skip_net_jacobian: bool = False) -> None: ...  # noqa: E501
