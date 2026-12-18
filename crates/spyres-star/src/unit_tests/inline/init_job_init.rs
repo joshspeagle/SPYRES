@@ -490,3 +490,56 @@ fn install_and_carry_extras_hooks_preserve_rotation_and_am_mixing_hooks() {
     assert!(dst.aux.other_eval_fp_ft.is_some());
     assert!(dst.aux.other_am_mixing.is_some());
 }
+
+#[test]
+fn finish_load_model_set_vars_after_load_zams_matches_job_path_mlt_vc() {
+    // Upstream `star_load_zams` -> `model_builder` (`init.f90:821, 1008-1017,
+    // 1046`) runs `finish_load_model` (`read_model.f90:157-168`), populating
+    // `okay_to_set_mlt_vc` and `mlt_vc`. `PyStarModel::build_zams` runs the
+    // same block after `load_zams_model`, so its `mlt_vc` matches `job_init`.
+    for initial_mass in [1.0, 4.0] {
+        let initial_z = 0.02;
+        let controls = StarControls {
+            initial_mass,
+            initial_z,
+            zbase: initial_z,
+            ..StarControls::default()
+        };
+        let mut zams = crate::init::zams::load_zams_model(
+            controls.clone(),
+            StarJobControls::default(),
+        )
+        .expect("load_zams_model");
+        crate::init::load_model::finish_load_model_set_vars(&mut zams)
+            .expect("finish_load_model_set_vars");
+
+        let mut bundle = dispatch_bundle(empty_case_dir("zams_mlt_vc"));
+        bundle.controls = controls;
+        bundle.kap_config.zbase = initial_z;
+        let job_model = init_or_update_model_from_bundle(
+            &bundle,
+            None,
+            &mut crate::inlist::runner::DefaultStarExtras,
+        )
+        .expect("init_or_update_model_from_bundle");
+
+        assert!(zams.aux.okay_to_set_mlt_vc);
+        assert!(!zams.aux.doing_finish_load_model);
+        let nz = zams.nz;
+        assert_eq!(nz, job_model.nz);
+        let nonzero = zams.mlt_vc[..nz].iter().filter(|&&v| v > 0.0).count();
+        assert!(
+            nonzero > 0,
+            "expected convective zones for {initial_mass} Msun"
+        );
+        for k in 0..nz {
+            assert_eq!(
+                zams.mlt_vc[k].to_bits(),
+                job_model.mlt_vc[k].to_bits(),
+                "mlt_vc mismatch at mass={initial_mass}, zone={k}: zams={} job={}",
+                zams.mlt_vc[k],
+                job_model.mlt_vc[k]
+            );
+        }
+    }
+}

@@ -107,6 +107,68 @@ fn finish_load_model_brunt_and_report(
     Ok(())
 }
 
+/// Runs `finish_load_model`'s `okay_to_set_mlt_vc` and `set_vars` block
+/// (`star/private/read_model.f90:157-168`) on a newly loaded or built model,
+/// always clearing `doing_finish_load_model` before returning.
+///
+/// Exposed for [`crate`] bindings such as Python `StarModel.from_zams`
+/// (`star/private/init.f90:821, 1008-1017, 1046`) without placing this step
+/// in [`crate::load_zams_model`], where `init::job_init` already runs
+/// `finish_load_model` once.
+///
+/// # Errors
+/// Propagates `set_vars`, `RSP2` face setup, and `set_viscosity_vars_TDC`
+/// errors.
+pub fn finish_load_model_set_vars(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    if !model.aux.have_mlt_vc {
+        model.aux.okay_to_set_mlt_vc = true;
+    }
+    // `set_vars` with `doing_finish_load_model = .true.`
+    // (`read_model.f90:161-168`): refreshes starting vectors and evaluates
+    // hydro/micro vars; under `D_omega_flag` / `am_nu_rot_flag` it zeroes
+    // `D_omega` and `am_nu_rot` (`star/private/rotation_mix_info.f90:255-258`,
+    // `star/private/mix_info.f90:1810-1813`).
+    model.aux.doing_finish_load_model = true;
+    if let Err(e) = crate::hydro::vars::set_vars(model) {
+        model.aux.doing_finish_load_model = false;
+        return Err(e);
+    }
+    if model.controls.rsp2_flag {
+        // `set_RSP2_vars` (`star/private/hydro_rsp2.f90:67-111`): fill
+        // `Hp_face(k) <= 0` from the face scale height, then the RSP2 face
+        // and cell variables.
+        for k in 0..model.nz {
+            if model.aux.rsp.hp_face[k] <= 0.0 {
+                model.aux.rsp.hp_face[k] =
+                    crate::rsp::rsp2_eqns::eval_rsp2_hp_face_zone(model, k);
+            }
+        }
+        model.pack_xh();
+        if let Err(e) = crate::hydro::eqns::check_start_of_step_arrays(model) {
+            model.aux.doing_finish_load_model = false;
+            return Err(e);
+        }
+        if let Err(e) = crate::rsp::rsp2_ad::update_rsp2_vars_ad(model) {
+            model.aux.doing_finish_load_model = false;
+            return Err(e);
+        }
+    }
+    // `set_viscosity_vars_TDC` after `set_vars` (`read_model.f90:164-167`).
+    if model.controls.tdc_alpha_m > 0.0
+        && model.controls.mlt_option == spyres_turb::MltOption::Tdc
+        && !(model.controls.rsp2_flag || model.controls.rsp_flag)
+    {
+        if let Err(e) = crate::hydro::tdc_hydro::set_viscosity_vars_tdc(model) {
+            model.aux.doing_finish_load_model = false;
+            return Err(e);
+        }
+    }
+    model.aux.doing_finish_load_model = false;
+    Ok(())
+}
+
 /// `finish_load_model` (`star/private/read_model.f90:69-205`) for a model
 /// read from a `.mod` file (`restart = .false.`).
 ///
@@ -206,52 +268,8 @@ pub(crate) fn finish_load_model_for(
         let n = nz.min(v.len());
         v[..n].fill(0.0);
     }
-    if !model.aux.have_mlt_vc {
-        model.aux.okay_to_set_mlt_vc = true;
-    }
     crate::inlist::runner::install_star_aux_hooks(&*extras, model);
-    // `set_vars` with `doing_finish_load_model = .true.`
-    // (`read_model.f90:161-168`): refreshes starting vectors and evaluates
-    // hydro/micro vars; under `D_omega_flag` / `am_nu_rot_flag` it zeroes
-    // `D_omega` and `am_nu_rot` (`star/private/rotation_mix_info.f90:255-258`,
-    // `star/private/mix_info.f90:1810-1813`). The `RSP` `unpack_xh` branch
-    // (`star/private/hydro_vars.f90:225`) is excluded above.
-    model.aux.doing_finish_load_model = true;
-    if let Err(e) = crate::hydro::vars::set_vars(model) {
-        model.aux.doing_finish_load_model = false;
-        return Err(e);
-    }
-    if model.controls.rsp2_flag {
-        // `set_RSP2_vars` (`star/private/hydro_rsp2.f90:67-111`): fill
-        // `Hp_face(k) <= 0` from the face scale height, then the RSP2 face
-        // and cell variables.
-        for k in 0..model.nz {
-            if model.aux.rsp.hp_face[k] <= 0.0 {
-                model.aux.rsp.hp_face[k] =
-                    crate::rsp::rsp2_eqns::eval_rsp2_hp_face_zone(model, k);
-            }
-        }
-        model.pack_xh();
-        if let Err(e) = crate::hydro::eqns::check_start_of_step_arrays(model) {
-            model.aux.doing_finish_load_model = false;
-            return Err(e);
-        }
-        if let Err(e) = crate::rsp::rsp2_ad::update_rsp2_vars_ad(model) {
-            model.aux.doing_finish_load_model = false;
-            return Err(e);
-        }
-    }
-    // `set_viscosity_vars_TDC` after `set_vars` (`read_model.f90:164-167`).
-    if model.controls.tdc_alpha_m > 0.0
-        && model.controls.mlt_option == spyres_turb::MltOption::Tdc
-        && !(model.controls.rsp2_flag || model.controls.rsp_flag)
-    {
-        if let Err(e) = crate::hydro::tdc_hydro::set_viscosity_vars_tdc(model) {
-            model.aux.doing_finish_load_model = false;
-            return Err(e);
-        }
-    }
-    model.aux.doing_finish_load_model = false;
+    finish_load_model_set_vars(model)?;
 
     // `read_model.f90:174`.
     if model.controls.rotation_flag {

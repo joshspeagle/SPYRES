@@ -18,11 +18,11 @@ use spyres_star::{
     apply_overshoot_configs, build_pre_ms_model, clean_mixing_glitches,
     compute_convection_sigmas, do_adjust_mass, do_solve_omega_mix,
     do_struct_burn_mix, eval_henyey_equations, extract_history_row,
-    load_zams_model, locate_convection_boundaries, set_mdot, set_rotation_info,
-    set_start_of_step_info, star_evolve, star_evolve_step,
-    use_xh_to_update_i_rot_and_j_rot, EvolveStepReport, HenyeySolverReport,
-    OmegaMixOutcome, OvershootConfig, OvershootScheme, StarControls, StarError,
-    StarJobControls, StartOfStepCall, WindScheme,
+    finish_load_model_set_vars, load_zams_model, locate_convection_boundaries,
+    set_mdot, set_rotation_info, set_start_of_step_info, star_evolve,
+    star_evolve_step, use_xh_to_update_i_rot_and_j_rot, EvolveStepReport,
+    HenyeySolverReport, OmegaMixOutcome, OvershootConfig, OvershootScheme,
+    StarControls, StarError, StarJobControls, StartOfStepCall, WindScheme,
 };
 
 use crate::star::star_py::PyStarModel;
@@ -141,8 +141,13 @@ impl PyStarModel {
             zbase: initial_z,
             ..StarControls::default()
         };
-        let inner = load_zams_model(c, StarJobControls::default())
+        let mut inner = load_zams_model(c, StarJobControls::default())
             .map_err(to_py_err)?;
+        // Run `finish_load_model`'s `okay_to_set_mlt_vc` + `set_vars` block
+        // (`star/private/init.f90:821, 1008-1017, 1046`,
+        // `star/private/read_model.f90:157-168`) here rather than in
+        // `load_zams_model`, so the job path does not execute `set_vars` twice.
+        finish_load_model_set_vars(&mut inner).map_err(to_py_err)?;
         Ok(Self { inner })
     }
 
