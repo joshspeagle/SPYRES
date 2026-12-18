@@ -92,13 +92,18 @@ fn test_binary_fr_hard_retries_match_mesa_26_4_1_and_counters_survive() {
 /// - Model 2 under `fr_hard = 1e-5`, `dt >= 1e4 yr`, and
 ///   `max_number_retries = 40` terminates with `max_number_retries`
 ///   (`s% num_retries = 41`, `82` total donor solver calls, exact
-///   `2402 -> 1505` remesh). Model 2 alone has `38` retries in both codes,
-///   split as `23` solver retries (`6` bound + `17` give-up) and `15`
-///   `fr_hard` retries in MESA
-///   (`benchmarks/fortran_mesa/binary_rlof_fixture/README.md`), and `22`
-///   solver and `16` `fr_hard` retries here. The split differs because the
-///   first model-2 solver call already starts about `5e-5` relative away in
-///   `residual_norm` (`instrumented/solver_calls_26_4_1.tsv`).
+///   `2402 -> 1505` remesh). Model 2 alone has `38` retries, split as
+///   `23` solver retries (`6` bound + `17` give-up) and `15` `fr_hard`
+///   retries, call for call as in MESA's `run.log`
+///   (`benchmarks/fortran_mesa/binary_rlof_fixture/README.md`).
+///
+/// The split depends on the donor keeping `have_mlt_vc` across the binary
+/// redos and retries of model 1 (#342): MESA sets it after the first
+/// converged try (`star/private/evolve.f90:697-698`) and never clears it on
+/// a redo or retry, so every later try of model 1 uses TDC. Rolling it back
+/// put model 2's first solver call `5e-5` relative away in `residual_norm`
+/// and turned one model-2 give-up into an `fr_hard` retry (`22` solver +
+/// `16` `fr_hard`).
 ///
 /// Model 1 depends on the `rho = dm/dV` reset of `prepare_for_new_step`
 /// (`star/private/evolve.f90:1854-1857`, #363): without it the donor starts
@@ -121,6 +126,11 @@ fn test_binary_original_fixture_matches_mesa_26_4_1_first_model() {
     assert_eq!(
         sys.donor.total_num_solver_calls, 44,
         "MESA step1 total donor solver calls = 44"
+    );
+
+    assert_eq!(
+        sys.counters.num_hard_limit_retries, 0,
+        "model 1 runs without fr_hard"
     );
 
     // Model 2 under `fr_hard = 1e-5`, `dt >= 1e4 yr`, `max_number_retries = 40`.
@@ -160,10 +170,18 @@ fn test_binary_original_fixture_matches_mesa_26_4_1_first_model() {
         sys.donor.total_num_solver_calls, 82,
         "MESA model 2 stops after 82 total donor solver calls"
     );
-    assert!(
-        sys.counters.num_hard_limit_retries >= 15,
-        "expected >= 15 fr_hard retries on model 2, got {}",
-        sys.counters.num_hard_limit_retries
+    // MESA `run.log` of `instrumented/run_instrumented.py`: 15 `retry because
+    // of fr_hard limit for donor` lines and 23 solver `retry:` lines in
+    // model 2. Solver retries are the model-2 outer retries (`41 - 3`) that
+    // were not hard-limit retries.
+    assert_eq!(
+        sys.counters.num_hard_limit_retries, 15,
+        "MESA model 2: 15 fr_hard retries"
+    );
+    assert_eq!(
+        sys.counters.num_retries - 3 - sys.counters.num_hard_limit_retries,
+        23,
+        "MESA model 2: 23 solver retries (6 bound + 17 give-up)"
     );
 }
 

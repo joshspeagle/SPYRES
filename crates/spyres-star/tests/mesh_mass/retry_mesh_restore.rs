@@ -265,3 +265,64 @@ fn test_every_retry_without_remesh_normalizes_a_fresh_copy_of_prev_mesh_dq() {
         assert_eq!(bits(dq_old), bits(&once), "retry {i}");
     }
 }
+
+/// Records `have_mlt_vc` and `nz` at `extras_check_model` and after each
+/// retry's `set_current_to_old`; asks for one retry.
+#[derive(Default)]
+struct RetryAndRecordHaveMltVc {
+    checks: usize,
+    at_check: Vec<(bool, usize)>,
+    at_retry: Vec<(bool, usize)>,
+}
+
+impl StarExtras for RetryAndRecordHaveMltVc {
+    fn other_set_current_to_old(&mut self, m: &mut StarModel) {
+        self.at_retry.push((m.aux.have_mlt_vc, m.nz));
+    }
+
+    fn extras_check_model(&mut self, m: &mut StarModel) -> ExtrasDirective {
+        self.checks += 1;
+        self.at_check.push((m.aux.have_mlt_vc, m.nz));
+        if self.checks == 1 {
+            ExtrasDirective::Retry
+        } else {
+            ExtrasDirective::KeepGoing
+        }
+    }
+}
+
+#[test]
+fn test_342_retry_restoring_the_pre_remesh_model_keeps_have_mlt_vc() {
+    // `#342`: the converged first try sets `have_mlt_vc`
+    // (`star/private/evolve.f90:697-698`); the `restore_mesh_on_retry`
+    // branch of `prepare_to_retry` replaces only the `*_old` arrays and
+    // `nz_old` (`evolve.f90:2192-2209`) and `set_current_to_old` does not
+    // touch the flag (`evolve_support.f90:147-240`), so the retry starts with
+    // it set even though it restores the pre-remesh model.
+    let mut model = load_retrying_model(true, 0.25);
+    model.controls.max_tries1 = 250;
+    model.controls.solver_max_tries_before_reject = 25;
+    model.controls.max_tries_for_retry = 25;
+    model.aux.have_mlt_vc = false;
+    let nz_start = model.nz;
+    let mut extras = RetryAndRecordHaveMltVc::default();
+    let rep = star_evolve_step_with_extras(
+        &mut model,
+        true,
+        false,
+        true,
+        &mut extras,
+    )
+    .expect("the step converges after one retry");
+    assert_eq!(rep.retries, 1);
+    assert_ne!(
+        extras.at_check[0].1, nz_start,
+        "fixture: the first try must remesh"
+    );
+    assert!(extras.at_check[0].0, "the converged first try sets it");
+    assert_eq!(
+        extras.at_retry,
+        vec![(true, nz_start)],
+        "the retry restores the pre-remesh model and keeps have_mlt_vc"
+    );
+}
