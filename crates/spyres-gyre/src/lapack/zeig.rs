@@ -2335,7 +2335,8 @@ pub fn zlartg(f: Cplx, g: Cplx) -> (f64, Cplx, Cplx) {
         if f1 / u < rtmin {
             // MIN(safmax, MAX(safmin, f1)) (zlartg.f90:240): zlartg.o
             // +0x1cd reuses MAX(f1, safmin) from +0x15b and applies
-            // `minsd safmax` (#1455).
+            // `minsd safmax` (#1455). Not observable: this branch needs
+            // f1 / u < rtmin, so f1 is not NaN, and both orders agree.
             let v = fmin(fmax(f1, SAFMIN), SAFMAX);
             w = v / u;
             fs = f.div_real(v);
