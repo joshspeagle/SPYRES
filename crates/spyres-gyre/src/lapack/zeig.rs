@@ -3072,7 +3072,10 @@ fn ztrexc(
     for k in ks {
         let t11 = t[ix(k, k, ldt)];
         let t22 = t[ix(k + 1, k + 1, ldt)];
-        let (cs, sn, _) = zlartg(t[ix(k, k + 1, ldt)], t22 - t11);
+        let (cs, sn, _) = zlartg(
+            t[ix(k, k + 1, ldt)],
+            Cplx::new(f_sub_mesa(t22.re, t11.re), f_sub_mesa(t22.im, t11.im)),
+        );
         if k + 2 <= n {
             zrot_in(
                 n - k - 1,

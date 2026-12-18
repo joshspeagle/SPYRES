@@ -1,11 +1,11 @@
 ! Program : gen_gyre_lapack_nan_oracle
 ! Purpose : exact IEEE-754 reference rows for DLAPY3, ZLARTG, DZNRM2, ZLASSQ,
-!           ZLARFG, ZSCAL, ZROT, ZLAQR1, ZLAQR0, and ZBDSQR with NaN,
-!           infinite, signed-zero, tiny, huge, and mixed arguments, from the
-!           MESA SDK x86_64-linux-26.6.1 crmath-slot liblapack/libblas that
-!           MESA 26.4.1 links (#1455, #1976, #1981). Existing DLAPY3, DLAPY3P,
-!           ZLARTG, and ZLARTGP rows stay unchanged; new sections pin the
-!           routed operand orders (#1980, #1981).
+!           ZLARFG, ZSCAL, ZROT, ZLAQR1, ZLAQR0, ZBDSQR, DLADIV, ZGEMM, ZGEMV,
+!           ZGERC, ZLAHQR, ZLAQR3, and ZLAQR5 with NaN, infinite, signed-zero,
+!           tiny, huge, and mixed arguments, from the MESA SDK x86_64-linux-26.6.1
+!           crmath-slot liblapack/libblas that MESA 26.4.1 links (#1455, #1976,
+!           #1981, #1983). Existing sections stay unchanged; new sections pin
+!           all routed operand orders (#1980, #1981, #1983).
 !
 ! Usage: gen_gyre_lapack_nan_oracle <out.tsv>
 !
@@ -22,6 +22,13 @@
 !   ZLAQR1  id  n h s1 s2         | v(1..n)
 !   ZLAQR0  id  defl_hi h00..h11  | info w(1..16)
 !   ZBDSQR  id  is_lo d(1..4) e.. | info d(1..4) e(1..3)
+!   DLADIV  id  a b c d           | p q
+!   ZGEMM   id  ta tb m n k a b A B C | C
+!   ZGEMV   id  tr m n ix iy a b A x y | y
+!   ZGERC   id  m n ix iy a A x y | A
+!   ZLAHQR  id  wt wz ilo ihi H Z | info W H Z
+!   ZLAQR3  id  wt wz kt kb nw H Z | ns nd SH H Z
+!   ZLAQR5  id  wt wz k22 kt kb ns S H Z | H Z
 
 program gen_gyre_lapack_nan_oracle
 
@@ -36,13 +43,14 @@ program gen_gyre_lapack_nan_oracle
    complex(RD)        :: f, g, s, r
    real(RD), external :: dlapy3
 
-   external :: zlartg, zlassq, zlarfg, zscal, zrot, zlaqr1, zlaqr0, zbdsqr
+   external :: zlartg, zlassq, zlarfg, zscal, zrot, zlaqr1, zlaqr0, zbdsqr, &
+               dladiv, zgemm, zgemv, zgerc, zlahqr, zlaqr3, zlaqr5
    real(RD), external :: dznrm2
 
    call GET_COMMAND_ARGUMENT(1, fname)
    open(NEWUNIT=u, FILE=TRIM(fname), STATUS='REPLACE', ACTION='WRITE')
 
-   write(u, '(A)') '# SPYRES GYRE LAPACK/BLAS NaN and special-value rows (#1455, #1976, #1981)'
+   write(u, '(A)') '# SPYRES GYRE LAPACK/BLAS NaN and special-value rows (#1455, #1976, #1981, #1983)'
    write(u, '(A)') '# mesa_version: r26.4.1'
    write(u, '(A)') '# mesa_git_commit: c8c202662922a22b3efefa824473ad615c623afd'
    write(u, '(A)') '# mesa_zenodo_record: 19722306'
@@ -148,6 +156,13 @@ program gen_gyre_lapack_nan_oracle
    call emit_zlaqr1(u)
    call emit_zlaqr0(u)
    call emit_zbdsqr(u)
+   call emit_dladiv(u)
+   call emit_zgemm(u)
+   call emit_zgemv(u)
+   call emit_zgerc(u)
+   call emit_zlahqr(u)
+   call emit_zlaqr3(u)
+   call emit_zlaqr5(u)
 
    close(u)
 
@@ -945,6 +960,65 @@ contains
             call run_zlaqr0_case(u, id, dflag, c1, c2, c3, c4)
          end do
       end do
+
+      ! Mixed finite, signed-zero, Inf, and distinct-NaN rows for #1983.
+      ! Row 17 reproduces the WILK1/zlaqr5 divergence where h01 and h11 carry
+      ! distinct NaNs alongside finite h00 and signed-zero h10/h01/h11 halves.
+      call run_zlaqr0_case(u, id, 0, &
+         CMPLX(0._RD, 1._RD, RD), &
+         CMPLX(nan_pay(11), 0._RD, RD), &
+         CMPLX(nan_pay(11), mkreal(INT(Z'FFF800000000D0D0', INT64)), RD), &
+         CMPLX(0._RD, mkreal(INT(Z'7FF8000000000A0A', INT64)), RD))
+      ! Row 18: WILK1 shift with -0.0 in h_diag.im (pins 0.0 + h_diag.im).
+      call run_zlaqr0_case(u, id, 0, &
+         CMPLX(1._RD, 0._RD, RD), &
+         CMPLX(nan_pay(1), 0._RD, RD), &
+         CMPLX(0._RD, 1._RD, RD), &
+         CMPLX(1._RD, nan_pay(11), RD))
+      ! Rows 19..24: defl_hi = 0 mixed NaN/finite/Inf/signed-zero cases.
+      call run_zlaqr0_case(u, id, 0, &
+         CMPLX(nan_pay(1), 1._RD, RD), CMPLX(0.5_RD, nan_pay(2), RD), &
+         CMPLX(nan_pay(3), -0.5_RD, RD), CMPLX(2._RD, nan_pay(4), RD))
+      call run_zlaqr0_case(u, id, 0, &
+         CMPLX(2._RD, nan_pay(2), RD), CMPLX(nan_pay(3), 0.25_RD, RD), &
+         CMPLX(-0.25_RD, nan_pay(4), RD), CMPLX(nan_pay(1), -1._RD, RD))
+      call run_zlaqr0_case(u, id, 0, &
+         CMPLX(nan_pay(11), nan_pay(1), RD), CMPLX(1._RD, nan_pay(11), RD), &
+         CMPLX(nan_pay(2), 0.5_RD, RD), CMPLX(-1._RD, nan_pay(3), RD))
+      call run_zlaqr0_case(u, id, 0, &
+         CMPLX(1._RD, 2._RD, RD), CMPLX(3._RD, -1._RD, RD), &
+         CMPLX(nan_pay(5), nan_pay(6), RD), CMPLX(nan_pay(7), nan_pay(8), RD))
+      call run_zlaqr0_case(u, id, 0, &
+         CMPLX(nan_pay(9), 1._RD, RD), CMPLX(nan_pay(1), 0._RD, RD), &
+         CMPLX(0._RD, nan_pay(2), RD), CMPLX(nan_pay(10), -1._RD, RD))
+      call run_zlaqr0_case(u, id, 0, &
+         CMPLX(-0.5_RD, nan_pay(1), RD), CMPLX(nan_pay(2), -0.25_RD, RD), &
+         CMPLX(1._RD, nan_pay(11), RD), CMPLX(nan_pay(11), 2._RD, RD))
+      ! Rows 25..32: defl_hi = 1 mixed 2x2 fallback targeting aa/dd/tr2/rtdisc/z*ratio.
+      call run_zlaqr0_case(u, id, 1, &
+         CMPLX(nan_pay(1), 1._RD, RD), CMPLX(nan_pay(2), nan_pay(3), RD), &
+         CMPLX(1._RD, nan_pay(4), RD), CMPLX(nan_pay(5), 2._RD, RD))
+      call run_zlaqr0_case(u, id, 1, &
+         CMPLX(2._RD, nan_pay(2), RD), CMPLX(0.5_RD, -0.25_RD, RD), &
+         CMPLX(nan_pay(6), 1._RD, RD), CMPLX(-1._RD, nan_pay(3), RD))
+      call run_zlaqr0_case(u, id, 1, &
+         CMPLX(nan_pay(11), nan_pay(1), RD), CMPLX(nan_pay(2), 0._RD, RD), &
+         CMPLX(nan_pay(3), nan_pay(11), RD), CMPLX(0._RD, nan_pay(4), RD))
+      call run_zlaqr0_case(u, id, 1, &
+         CMPLX(nan_pay(1), nan_pay(11), RD), CMPLX(-0.5_RD, 0.25_RD, RD), &
+         CMPLX(0.25_RD, -0.5_RD, RD), CMPLX(nan_pay(2), 0._RD, RD))
+      call run_zlaqr0_case(u, id, 1, &
+         CMPLX(1._RD, 2._RD, RD), CMPLX(3._RD, -1._RD, RD), &
+         CMPLX(nan_pay(1), nan_pay(2), RD), CMPLX(nan_pay(3), nan_pay(4), RD))
+      call run_zlaqr0_case(u, id, 1, &
+         CMPLX(nan_pay(4), nan_pay(3), RD), CMPLX(nan_pay(2), nan_pay(1), RD), &
+         CMPLX(-1._RD, 0.5_RD, RD), CMPLX(2._RD, -0.5_RD, RD))
+      call run_zlaqr0_case(u, id, 1, &
+         CMPLX(nan_pay(9), 1._RD, RD), CMPLX(nan_pay(1), nan_pay(2), RD), &
+         CMPLX(nan_pay(3), nan_pay(4), RD), CMPLX(nan_pay(10), -1._RD, RD))
+      call run_zlaqr0_case(u, id, 1, &
+         CMPLX(1._RD, nan_pay(11), RD), CMPLX(nan_pay(1), 0.5_RD, RD), &
+         CMPLX(0.5_RD, nan_pay(2), RD), CMPLX(1._RD, 0._RD, RD))
    end subroutine emit_zlaqr0
 
    subroutine run_zbdsqr_case(u, id, is_lo, d0, e0)
@@ -1221,5 +1295,632 @@ contains
       real(RD)                   :: x
       x = TRANSFER(bits, 0._RD)
    end function mkreal
+
+   subroutine emit_dladiv(u)
+      integer, intent(in) :: u
+      real(RD)            :: vin(4), vout(2), a, b, c, d, p, q
+      integer(INT64)      :: rng
+      integer             :: id, k
+      real(RD)            :: ex(4, 16)
+
+      id = 0
+      ex(:, 1)  = [1._RD, 2._RD, 3._RD, 4._RD]
+      ex(:, 2)  = [1._RD, 2._RD, 4._RD, 3._RD]
+      ex(:, 3)  = [1.E200_RD, 1.E200_RD, 1.E200_RD, 0.5E200_RD]
+      ex(:, 4)  = [1.E-200_RD, 1.E-200_RD, 0.5E-200_RD, 1.E-200_RD]
+      ex(:, 5)  = [1.E307_RD, -1.E307_RD, 0.5_RD, 0.25_RD]
+      ex(:, 6)  = [nan_pay(11), nan_pay(11), 1._RD, nan_pay(11)]
+      ex(:, 7)  = [nan_pay(1), nan_pay(2), 3._RD, 4._RD]
+      ex(:, 8)  = [1._RD, 2._RD, nan_pay(3), nan_pay(4)]
+      ex(:, 9)  = [nan_pay(1), 1._RD, 2._RD, nan_pay(5)]
+      ex(:, 10) = [1._RD, nan_pay(2), nan_pay(6), 3._RD]
+      ex(:, 11) = [nan_pay(1), nan_pay(2), nan_pay(3), nan_pay(4)]
+      ex(:, 12) = [nan_pay(9), 1._RD, nan_pay(10), 2._RD]
+      ex(:, 13) = [1._RD, nan_pay(9), 1.E-307_RD, 1.E307_RD]
+      ex(:, 14) = [1.E307_RD, 1._RD, 1.E-307_RD, 1.E-307_RD]
+      ex(:, 15) = [nan_pay(7), nan_pay(9), 1._RD, 1._RD]
+      ex(:, 16) = [0._RD, 0._RD, nan_pay(1), nan_pay(2)]
+
+      do k = 1, 16
+         a = ex(1, k); b = ex(2, k); c = ex(3, k); d = ex(4, k)
+         call dladiv(a, b, c, d, p, q)
+         vin = [a, b, c, d]
+         vout = [p, q]
+         id = id + 1
+         call write_vec(u, 'DLADIV', id, vin, 4, vout, 2)
+      end do
+
+      rng = INT(Z'D1AD1F0019830001', INT64)
+      do k = 1, 16
+         a = rand_mix(rng); b = rand_mix(rng)
+         c = rand_mix(rng); d = rand_mix(rng)
+         call dladiv(a, b, c, d, p, q)
+         vin = [a, b, c, d]
+         vout = [p, q]
+         id = id + 1
+         call write_vec(u, 'DLADIV', id, vin, 4, vout, 2)
+      end do
+   end subroutine emit_dladiv
+
+   subroutine emit_zgemm(u)
+      integer, intent(in) :: u
+      character(1)        :: trs(3)
+      integer(INT64)      :: rng
+      integer             :: id, ta, tb, ivar, m, n, kk, r, c, idx
+      complex(RD)         :: alpha, beta, zmA(3, 3), zmB(3, 3), zmC(3, 2)
+      real(RD)            :: vin(57), vout(12)
+
+      trs = ['N', 'T', 'C']
+      rng = INT(Z'5E33000019830002', INT64)
+      id = 0
+      do ta = 1, 3
+         do tb = 1, 3
+            do ivar = 1, 4
+               select case (ivar)
+               case (1)
+                  m = 2; n = 2; kk = 0
+                  alpha = CMPLX(1._RD, 0._RD, RD)
+                  beta = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+               case (2)
+                  m = 3; n = 2; kk = 2
+                  alpha = CMPLX(0._RD, 0._RD, RD)
+                  beta = CMPLX(0._RD, 0._RD, RD)
+               case (3)
+                  m = 3; n = 2; kk = 3
+                  alpha = CMPLX(1._RD, 0._RD, RD)
+                  beta = CMPLX(nan_pay(11), nan_pay(1), RD)
+               case default
+                  m = 2; n = 2; kk = 3
+                  alpha = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+                  beta = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+               end select
+
+               do c = 1, 3
+                  do r = 1, 3
+                     zmA(r, c) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+                     zmB(r, c) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+                  end do
+               end do
+               do c = 1, 2
+                  do r = 1, 3
+                     zmC(r, c) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+                  end do
+               end do
+
+               vin(1) = DBLE(ta - 1)
+               vin(2) = DBLE(tb - 1)
+               vin(3) = DBLE(m)
+               vin(4) = DBLE(n)
+               vin(5) = DBLE(kk)
+               vin(6) = REAL(alpha); vin(7) = AIMAG(alpha)
+               vin(8) = REAL(beta);  vin(9) = AIMAG(beta)
+               idx = 10
+               do c = 1, 3
+                  do r = 1, 3
+                     vin(idx) = REAL(zmA(r, c)); vin(idx + 1) = AIMAG(zmA(r, c))
+                     idx = idx + 2
+                  end do
+               end do
+               do c = 1, 3
+                  do r = 1, 3
+                     vin(idx) = REAL(zmB(r, c)); vin(idx + 1) = AIMAG(zmB(r, c))
+                     idx = idx + 2
+                  end do
+               end do
+               do c = 1, 2
+                  do r = 1, 3
+                     vin(idx) = REAL(zmC(r, c)); vin(idx + 1) = AIMAG(zmC(r, c))
+                     idx = idx + 2
+                  end do
+               end do
+
+               call zgemm(trs(ta), trs(tb), m, n, kk, alpha, zmA, 3, zmB, 3, beta, zmC, 3)
+
+               idx = 1
+               do c = 1, 2
+                  do r = 1, 3
+                     vout(idx) = REAL(zmC(r, c)); vout(idx + 1) = AIMAG(zmC(r, c))
+                     idx = idx + 2
+                  end do
+               end do
+               id = id + 1
+               call write_vec(u, 'ZGEMM', id, vin, 57, vout, 12)
+            end do
+         end do
+      end do
+   end subroutine emit_zgemm
+
+   subroutine emit_zgemv(u)
+      integer, intent(in) :: u
+      character(1)        :: trs(3)
+      integer(INT64)      :: rng
+      integer             :: id, tr, is, iv, m, n, incx, incy, r, c, idx
+      integer             :: ixs(4), iys(4)
+      complex(RD)         :: alpha, beta, zmA(4, 3), vx(8), vy(8)
+      real(RD)            :: vin(65), vout(16)
+
+      trs = ['N', 'T', 'C']
+      ixs = [1, 2, 1, 2]
+      iys = [1, 1, 2, 2]
+      rng = INT(Z'5E3F000019830003', INT64)
+      id = 0
+      do tr = 1, 3
+         do is = 1, 4
+            incx = ixs(is)
+            incy = iys(is)
+            do iv = 1, 2
+               m = 3; n = 2
+               if (iv == 1) then
+                  alpha = CMPLX(1._RD, nan_pay(11), RD)
+                  beta = CMPLX(0._RD, 0._RD, RD)
+               else
+                  alpha = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+                  beta = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+               end if
+               do c = 1, 3
+                  do r = 1, 4
+                     zmA(r, c) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+                  end do
+               end do
+               do r = 1, 8
+                  vx(r) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+                  vy(r) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+               end do
+
+               vin(1) = DBLE(tr - 1)
+               vin(2) = DBLE(m)
+               vin(3) = DBLE(n)
+               vin(4) = DBLE(incx)
+               vin(5) = DBLE(incy)
+               vin(6) = REAL(alpha); vin(7) = AIMAG(alpha)
+               vin(8) = REAL(beta);  vin(9) = AIMAG(beta)
+               idx = 10
+               do c = 1, 3
+                  do r = 1, 4
+                     vin(idx) = REAL(zmA(r, c)); vin(idx + 1) = AIMAG(zmA(r, c))
+                     idx = idx + 2
+                  end do
+               end do
+               do r = 1, 8
+                  vin(idx) = REAL(vx(r)); vin(idx + 1) = AIMAG(vx(r))
+                  idx = idx + 2
+               end do
+               do r = 1, 8
+                  vin(idx) = REAL(vy(r)); vin(idx + 1) = AIMAG(vy(r))
+                  idx = idx + 2
+               end do
+
+               call zgemv(trs(tr), m, n, alpha, zmA, 4, vx, incx, beta, vy, incy)
+
+               idx = 1
+               do r = 1, 8
+                  vout(idx) = REAL(vy(r)); vout(idx + 1) = AIMAG(vy(r))
+                  idx = idx + 2
+               end do
+               id = id + 1
+               call write_vec(u, 'ZGEMV', id, vin, 65, vout, 16)
+            end do
+         end do
+      end do
+   end subroutine emit_zgemv
+
+   subroutine emit_zgerc(u)
+      integer, intent(in) :: u
+      integer(INT64)      :: rng
+      integer             :: id, is, iv, m, n, incx, incy, r, c, idx
+      integer             :: ixs(4), iys(4)
+      complex(RD)         :: alpha, ga(4, 3), vx(8), vy(8)
+      real(RD)            :: vin(62), vout(24)
+
+      ixs = [1, 2, 1, 2]
+      iys = [1, 1, 2, 2]
+      rng = INT(Z'5E5C000019830004', INT64)
+      id = 0
+      do is = 1, 4
+         incx = ixs(is)
+         incy = iys(is)
+         do iv = 1, 4
+            m = 3; n = 2
+            select case (iv)
+            case (1)
+               alpha = CMPLX(0._RD, 0._RD, RD)
+            case (2)
+               alpha = CMPLX(1._RD, 0._RD, RD)
+            case (3)
+               alpha = CMPLX(nan_pay(11), nan_pay(1), RD)
+            case default
+               alpha = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+            end select
+            do c = 1, 3
+               do r = 1, 4
+                  ga(r, c) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+               end do
+            end do
+            do r = 1, 8
+               vx(r) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+               vy(r) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            end do
+
+            vin(1) = DBLE(m)
+            vin(2) = DBLE(n)
+            vin(3) = DBLE(incx)
+            vin(4) = DBLE(incy)
+            vin(5) = REAL(alpha); vin(6) = AIMAG(alpha)
+            idx = 7
+            do c = 1, 3
+               do r = 1, 4
+                  vin(idx) = REAL(ga(r, c)); vin(idx + 1) = AIMAG(ga(r, c))
+                  idx = idx + 2
+               end do
+            end do
+            do r = 1, 8
+               vin(idx) = REAL(vx(r)); vin(idx + 1) = AIMAG(vx(r))
+               idx = idx + 2
+            end do
+            do r = 1, 8
+               vin(idx) = REAL(vy(r)); vin(idx + 1) = AIMAG(vy(r))
+               idx = idx + 2
+            end do
+
+            call zgerc(m, n, alpha, vx, incx, vy, incy, ga, 4)
+
+            idx = 1
+            do c = 1, 3
+               do r = 1, 4
+                  vout(idx) = REAL(ga(r, c)); vout(idx + 1) = AIMAG(ga(r, c))
+                  idx = idx + 2
+               end do
+            end do
+            id = id + 1
+            call write_vec(u, 'ZGERC', id, vin, 62, vout, 24)
+         end do
+      end do
+   end subroutine emit_zgerc
+
+   subroutine emit_zlahqr(u)
+      integer, intent(in) :: u
+      integer(INT64)      :: rng
+      integer             :: id, k, ilo, ihi, info, r, c, idx, submode
+      logical             :: wantt, wantz
+      complex(RD)         :: h5(5, 5), w5(5), z5(5, 5)
+      real(RD)            :: vin(104), vout(111)
+
+      rng = INT(Z'71A4050019830005', INT64)
+      id = 0
+      do k = 1, 24
+         wantt = (MOD(k - 1, 2) == 0)
+         wantz = (MOD((k - 1) / 2, 2) == 0)
+         select case (MOD(k - 1, 3))
+         case (0)
+            ilo = 1; ihi = 5
+         case (1)
+            ilo = 2; ihi = 5
+         case default
+            ilo = 1; ihi = 4
+         end select
+         h5 = (0._RD, 0._RD)
+         z5 = (0._RD, 0._RD)
+         do r = 1, 5
+            z5(r, r) = (1._RD, 0._RD)
+         end do
+
+         submode = MOD(k - 1, 4)
+         if (submode == 0) then
+            ! Cyclic shift with NaN contamination triggers exceptional shifts
+            do r = 1, 4
+               h5(r + 1, r) = (1._RD, 0._RD)
+            end do
+            h5(1, 5) = (1._RD, 0._RD)
+            h5(2, 4) = CMPLX(nan_pay(1), 0._RD, RD)
+            h5(1, 3) = CMPLX(nan_pay(11), nan_pay(2), RD)
+         else if (submode == 1) then
+            ! Zero diagonals + tiny subdiagonal + NaNs
+            do c = 1, 5
+               do r = 1, c
+                  if (r == c) then
+                     h5(r, c) = CMPLX(0._RD, nan_pay(11), RD)
+                  else
+                     h5(r, c) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+                  end if
+               end do
+               if (c < 5) then
+                  if (c == 3) then
+                     h5(c + 1, c) = CMPLX(1.E-18_RD, nan_pay(1), RD)
+                  else
+                     h5(c + 1, c) = CMPLX(1._RD, nan_pay(11), RD)
+                  end if
+               end if
+            end do
+         else
+            do c = 1, 5
+               do r = 1, MIN(5, c + 1)
+                  if (k > 18) then
+                     h5(r, c) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+                  else
+                     h5(r, c) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+                  end if
+               end do
+               if (c <= 3 .and. MOD(k, 2) == 0) then
+                  h5(c + 2, c) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+               end if
+            end do
+         end if
+         if (wantz .and. MOD(k, 3) == 0) then
+            do c = 1, 5
+               do r = 1, 5
+                  if (MOD(r + c, 2) == 0) then
+                     z5(r, c) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+                  end if
+               end do
+            end do
+         end if
+
+         vin(1) = MERGE(1._RD, 0._RD, wantt)
+         vin(2) = MERGE(1._RD, 0._RD, wantz)
+         vin(3) = DBLE(ilo)
+         vin(4) = DBLE(ihi)
+         idx = 5
+         do c = 1, 5
+            do r = 1, 5
+               vin(idx) = REAL(h5(r, c)); vin(idx + 1) = AIMAG(h5(r, c))
+               idx = idx + 2
+            end do
+         end do
+         do c = 1, 5
+            do r = 1, 5
+               vin(idx) = REAL(z5(r, c)); vin(idx + 1) = AIMAG(z5(r, c))
+               idx = idx + 2
+            end do
+         end do
+
+         w5 = (0._RD, 0._RD)
+         call zlahqr(wantt, wantz, 5, ilo, ihi, h5, 5, w5, 1, 5, z5, 5, info)
+
+         vout(1) = DBLE(info)
+         idx = 2
+         do r = 1, 5
+            vout(idx) = REAL(w5(r)); vout(idx + 1) = AIMAG(w5(r))
+            idx = idx + 2
+         end do
+         do c = 1, 5
+            do r = 1, 5
+               vout(idx) = REAL(h5(r, c)); vout(idx + 1) = AIMAG(h5(r, c))
+               idx = idx + 2
+            end do
+         end do
+         do c = 1, 5
+            do r = 1, 5
+               vout(idx) = REAL(z5(r, c)); vout(idx + 1) = AIMAG(z5(r, c))
+               idx = idx + 2
+            end do
+         end do
+         id = id + 1
+         call write_vec(u, 'ZLAHQR', id, vin, 104, vout, 111)
+      end do
+   end subroutine emit_zlahqr
+
+   subroutine emit_zlaqr3(u)
+      integer, intent(in) :: u
+      integer(INT64)      :: rng
+      integer             :: id, k, ktop, kbot, nw, ns, nd, kwtop, r, c, idx
+      logical             :: wantt, wantz
+      complex(RD)         :: h6(6, 6), z6(6, 6), sh6(6), v6(6, 6), t6(6, 6), &
+                             wv6(6, 6), work(256)
+      real(RD)            :: vin(149), vout(158)
+
+      rng = INT(Z'71A3030019830006', INT64)
+      id = 0
+      do k = 1, 16
+         wantt = (MOD(k - 1, 2) == 0)
+         wantz = (MOD((k - 1) / 2, 2) == 0)
+         if (k <= 4) then
+            ! 1-by-1 windows (deflate and non-deflate)
+            ktop = MERGE(1, 3, MOD(k, 2) == 1)
+            kbot = MERGE(ktop, 6, k == 4)
+            nw = 1
+         else if (k <= 10) then
+            ktop = MERGE(1, 2, MOD(k, 2) == 0)
+            kbot = MERGE(6, 5, MOD(k, 3) /= 0)
+            nw = MERGE(3, 4, MOD(k, 2) == 1)
+         else
+            ktop = 1; kbot = 6
+            nw = 3 + MOD(k, 3)
+         end if
+
+         h6 = (0._RD, 0._RD)
+         z6 = (0._RD, 0._RD)
+         do r = 1, 6
+            z6(r, r) = (1._RD, 0._RD)
+         end do
+         do c = 1, 6
+            do r = 1, MIN(6, c + 1)
+               h6(r, c) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            end do
+         end do
+         kwtop = kbot - MIN(nw, kbot - ktop + 1) + 1
+         if (kwtop > ktop) then
+            if (MOD(k, 2) == 0) then
+               h6(kwtop, kwtop - 1) = CMPLX(1.E-18_RD, 0._RD, RD)
+            else
+               h6(kwtop, kwtop - 1) = CMPLX(nan_pay(MOD(k, 4) + 1), 0.5_RD, RD)
+            end if
+         end if
+         if (k >= 5 .and. k <= 10) then
+            do c = kwtop, kbot
+               do r = c + 1, kbot
+                  h6(r, c) = CMPLX(1.E-18_RD, 0._RD, RD)
+               end do
+               h6(c, c) = CMPLX(nan_pay(MOD(c, 5) + 1), DBLE(c), RD)
+            end do
+         end if
+         if (wantz .and. MOD(k, 3) == 0) then
+            do c = 1, 6
+               do r = 1, 6
+                  if (MOD(r + c, 2) == 0) then
+                     z6(r, c) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+                  end if
+               end do
+            end do
+         end if
+
+         vin(1) = MERGE(1._RD, 0._RD, wantt)
+         vin(2) = MERGE(1._RD, 0._RD, wantz)
+         vin(3) = DBLE(ktop)
+         vin(4) = DBLE(kbot)
+         vin(5) = DBLE(nw)
+         idx = 6
+         do c = 1, 6
+            do r = 1, 6
+               vin(idx) = REAL(h6(r, c)); vin(idx + 1) = AIMAG(h6(r, c))
+               idx = idx + 2
+            end do
+         end do
+         do c = 1, 6
+            do r = 1, 6
+               vin(idx) = REAL(z6(r, c)); vin(idx + 1) = AIMAG(z6(r, c))
+               idx = idx + 2
+            end do
+         end do
+
+         sh6 = (0._RD, 0._RD); v6 = (0._RD, 0._RD); t6 = (0._RD, 0._RD)
+         wv6 = (0._RD, 0._RD); work = (0._RD, 0._RD)
+         ns = 0; nd = 0
+         call zlaqr3(wantt, wantz, 6, ktop, kbot, nw, h6, 6, 1, 6, z6, 6, &
+                     ns, nd, sh6, v6, 6, 6, t6, 6, 6, wv6, 6, work, 256)
+
+         vout(1) = DBLE(ns)
+         vout(2) = DBLE(nd)
+         idx = 3
+         do r = 1, 6
+            vout(idx) = REAL(sh6(r)); vout(idx + 1) = AIMAG(sh6(r))
+            idx = idx + 2
+         end do
+         do c = 1, 6
+            do r = 1, 6
+               vout(idx) = REAL(h6(r, c)); vout(idx + 1) = AIMAG(h6(r, c))
+               idx = idx + 2
+            end do
+         end do
+         do c = 1, 6
+            do r = 1, 6
+               vout(idx) = REAL(z6(r, c)); vout(idx + 1) = AIMAG(z6(r, c))
+               idx = idx + 2
+            end do
+         end do
+         id = id + 1
+         call write_vec(u, 'ZLAQR3', id, vin, 149, vout, 158)
+      end do
+   end subroutine emit_zlaqr3
+
+   subroutine emit_zlaqr5(u)
+      integer, intent(in) :: u
+      integer(INT64)      :: rng
+      integer             :: id, k, kacc22, ktop, kbot, nshfts, r, c, idx
+      integer             :: nss(3)
+      logical             :: wantt, wantz
+      complex(RD)         :: s8(6), h8(8, 8), z8(8, 8), v8(3, 3), u8(12, 12), &
+                             wv8(8, 12), wh8(12, 8)
+      real(RD)            :: vin(274), vout(256)
+
+      nss = [2, 4, 6]
+      rng = INT(Z'71A5050019830007', INT64)
+      id = 0
+      do k = 1, 18
+         wantt = (MOD(k - 1, 2) == 0)
+         wantz = (MOD((k - 1) / 2, 2) == 0)
+         kacc22 = MOD(k - 1, 3)
+         if (MOD(k, 5) == 0) then
+            ktop = 2; kbot = 7
+         else if (MOD(k, 7) == 0) then
+            ktop = 1; kbot = 7
+         else
+            ktop = 1; kbot = 8
+         end if
+         nshfts = nss(MOD(k - 1, 3) + 1)
+         if (nshfts > kbot - ktop + 1) nshfts = 2
+
+         do r = 1, 6
+            s8(r) = CMPLX(rand_mix(rng), rand_mix(rng), RD)
+         end do
+         h8 = (0._RD, 0._RD)
+         z8 = (0._RD, 0._RD)
+         do r = 1, 8
+            z8(r, r) = (1._RD, 0._RD)
+         end do
+         do c = 1, 8
+            do r = 1, MIN(8, c + 1)
+               h8(r, c) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+            end do
+         end do
+         if (k <= 6) then
+            if (MOD(k, 2) == 0) then
+               do r = 1, 8
+                  h8(r, r) = CMPLX(0._RD, nan_pay(11), RD)
+               end do
+               do c = 1, 7
+                  h8(c + 1, c) = CMPLX(nan_pay(MOD(c, 4) + 1), nan_pay(11), RD)
+               end do
+            else
+               do c = 1, 7
+                  h8(c + 1, c) = CMPLX(1.E-20_RD, 0._RD, RD)
+               end do
+            end if
+         end if
+         if (wantz .and. MOD(k, 3) == 0) then
+            do c = 1, 8
+               do r = 1, 8
+                  if (MOD(r + c, 3) == 0) then
+                     z8(r, c) = CMPLX(rand_sparse(rng), rand_sparse(rng), RD)
+                  end if
+               end do
+            end do
+         end if
+
+         vin(1) = MERGE(1._RD, 0._RD, wantt)
+         vin(2) = MERGE(1._RD, 0._RD, wantz)
+         vin(3) = DBLE(kacc22)
+         vin(4) = DBLE(ktop)
+         vin(5) = DBLE(kbot)
+         vin(6) = DBLE(nshfts)
+         idx = 7
+         do r = 1, 6
+            vin(idx) = REAL(s8(r)); vin(idx + 1) = AIMAG(s8(r))
+            idx = idx + 2
+         end do
+         do c = 1, 8
+            do r = 1, 8
+               vin(idx) = REAL(h8(r, c)); vin(idx + 1) = AIMAG(h8(r, c))
+               idx = idx + 2
+            end do
+         end do
+         do c = 1, 8
+            do r = 1, 8
+               vin(idx) = REAL(z8(r, c)); vin(idx + 1) = AIMAG(z8(r, c))
+               idx = idx + 2
+            end do
+         end do
+
+         v8 = (0._RD, 0._RD); u8 = (0._RD, 0._RD)
+         wv8 = (0._RD, 0._RD); wh8 = (0._RD, 0._RD)
+         call zlaqr5(wantt, wantz, kacc22, 8, ktop, kbot, nshfts, s8, h8, 8, &
+                     1, 8, z8, 8, v8, 3, u8, 12, 8, wv8, 8, 8, wh8, 12)
+
+         idx = 1
+         do c = 1, 8
+            do r = 1, 8
+               vout(idx) = REAL(h8(r, c)); vout(idx + 1) = AIMAG(h8(r, c))
+               idx = idx + 2
+            end do
+         end do
+         do c = 1, 8
+            do r = 1, 8
+               vout(idx) = REAL(z8(r, c)); vout(idx + 1) = AIMAG(z8(r, c))
+               idx = idx + 2
+            end do
+         end do
+         id = id + 1
+         call write_vec(u, 'ZLAQR5', id, vin, 274, vout, 256)
+      end do
+   end subroutine emit_zlaqr5
 
 end program gen_gyre_lapack_nan_oracle

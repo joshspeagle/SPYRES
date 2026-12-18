@@ -1,4 +1,4 @@
-# GYRE LAPACK/BLAS NaN and Special-Value Oracle Rows (`#1455`, `#1976`, `#1981`)
+# GYRE LAPACK/BLAS NaN and Special-Value Oracle Rows (`#1455`, `#1976`, `#1981`, `#1983`)
 
 `gen_gyre_lapack_nan_oracle.f90` exercises GYRE's LAPACK/BLAS routines on NaN-payload, infinite, signed-zero, tiny, huge, and mixed finite/special-value inputs against the MESA SDK `x86_64-linux-26.6.1` crmath-slot `liblapack` and `libblas` libraries that MESA `26.4.1` links, writing exact IEEE-754 hex output words to `crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_lapack_nan_rows.tsv`:
 
@@ -7,13 +7,16 @@
 - `DZNRM2` (72 rows): `amed + raw*raw` signed accumulator order, scaling branches, and NaN payloads (`dznrm2.o`).
 - `ZLASSQ` (150 rows): accumulator operand order, incoming `scale`/`sumsq` checks, and NaN payloads (`zlassq.o`).
 - `ZLARFG` (290 rows, `incx = 1` and `incx = 2`): norm, `(1 - tau)`, `alpha - beta`, and complex scaling (`zlarfg.o`).
-- `ZSCAL` (285 rows, `incx = 1` and `incx = 2`): unit-stride and general-stride complex scaling on mixed finite, NaN (both signs), and `±0` operands (`zscal.o`).
+- `ZSCAL` (285 rows, `incx = 1` and `incx = 2`): unit-stride and general-stride complex scaling on mixed finite, NaN (both signs), and `+-0` operands (`zscal.o`).
 - `ZROT` (389 rows, unit and general stride): `mulpd`/`addpd`/`subpd` order, mixed finite/NaN terms, and `(c, 0)` widened signed-zero products (`zrot.o`).
 - `ZLAQR1` (541 rows, `n = 2` and `n = 3`): scale accumulation, Smith division, and shift trace/product operand order (`zlaqr1.o`).
-- `ZLAQR0` (16 rows): exceptional `WILK1` shifts (`H(15:16,15:16)`) and 2x2 fallback (`H(14:15,14:15)`) returning `(info, w)` on all-NaN trailing blocks; non-constant unpinned `zlaqr0` sites are unverifiable until callees `zlahqr`, `zlaqr3`, and `zlaqr5` are routed (`#1983`).
+- `ZLAQR0` (32 rows): exceptional `WILK1` shifts (`H(15:16,15:16)`), 2x2 fallback (`H(14:15,14:15)`), the converged row-17 mixed NaN/finite/signed-zero case, and mixed fallback inputs through routed `zlahqr`, `zlaqr3`, and `zlaqr5` (`zlaqr0.o`, `#1983`).
 - `ZBDSQR` (216 rows, `U` and `L`): lower-to-upper reduction, convergence thresholds, zero-shift QR, and shifted QR returning `(info, d, e)` (`zbdsqr.o`); `vt`/`u` pass through unrouted `zlasr`/`zdrot` (`#1984`), so the four shifted-QR `g` sites (`zsvd.rs:1771, 1784, 1834, 1847`) are unobservable in `(d, e)` only and unverifiable for `U`/`VT` until `#1984`.
+- `DLADIV` (32 rows): Smith complex division, scaling branches, signed zeros, and NaN payloads (`dladiv.o`, `#1983`).
+- `ZGEMM` (36 rows), `ZGEMV` (24 rows), and `ZGERC` (16 rows): all transpose modes, unit/general strides, `alpha`/`beta` fast paths, and complex multiply-accumulate operand order (`zgemm.o`, `zgemv.o`, `zgerc.o`, `#1983`).
+- `ZLAHQR` (24 rows), `ZLAQR3` (16 rows), and `ZLAQR5` (18 rows): `wantt`/`wantz`, cyclic exceptional shifts, zero-diagonal/collapsed-bulge branches, 1x1 and multi-shift AED windows, and `kacc22 = 0/1/2` vigilant sweeps (`zlahqr.o`, `zlaqr3.o`, `zlaqr5.o`, `#1983`).
 
-`crates/spyres-gyre/tests/gyre/lapack_nan_oracle.rs` replays all 12 sections (`7,886` rows total) bit for bit with zero skips (`#1976`, `#1981`).
+`crates/spyres-gyre/tests/gyre/lapack_nan_oracle.rs` replays all 19 sections (`8,068` rows total) bit for bit with zero skips (`#1976`, `#1981`, `#1983`).
 
 Note that MESA's `utils/makefile_header` exports `MESASDK_MATH_SLOT=crmath`, which differs from the SDK's default math slot for `zlarfg.o`, `zbdsqr.o`, and `zlaqr0.o`; build only through `Makefile` so the `crmath` objects are linked:
 
@@ -24,7 +27,7 @@ cd benchmarks/fortran_mesa/gyre_lapack_nan_oracle
 make MESA_DIR=/path/to/mesa-26.04.1 generate
 ```
 
-`check_revert_sites.py` and `revert_sites.tsv` record all `434` single-site revert checks across the 8 routed routines (`213` pinned by explicit `SECTION:id` witness rows, `177` mathematically unobservable with per-site invariants, `40` `zlaqr0` sites unverifiable until `#1983`, `4` `zbdsqr` `g` sites unobservable in `d`/`e` and unverifiable for `U`/`VT` until `#1984`):
+`check_revert_sites.py` and `revert_sites.tsv` record all `434` single-site revert checks across the 8 routed routines (`213` pinned by explicit `SECTION:id` witness rows, `217` mathematically unobservable with per-site invariants, `4` `zbdsqr` `g` sites unobservable in `d`/`e` and unverifiable for `U`/`VT` until `#1984`, `0` `unverifiable_until_1983`):
 
 ```bash
 python3 benchmarks/fortran_mesa/gyre_lapack_nan_oracle/check_revert_sites.py --check

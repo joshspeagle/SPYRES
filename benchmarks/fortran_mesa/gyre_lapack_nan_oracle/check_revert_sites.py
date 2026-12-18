@@ -20,7 +20,6 @@ from pathlib import Path
 VALID_STATUSES = (
     "pinned",
     "unobservable",
-    "unverifiable_until_1983",
     "unverifiable_until_1984",
 )
 
@@ -901,7 +900,7 @@ def main() -> int:
     if args.write:
         out_lines = [
             "# Single-site revert verification ledger for routed GYRE "
-            "LAPACK/BLAS routines (#1980, #1981).",
+            "LAPACK/BLAS routines (#1980, #1981, #1983).",
             "\t".join(TSV_COLUMNS),
         ]
         counts = dict.fromkeys(VALID_STATUSES, 0)
@@ -917,17 +916,6 @@ def main() -> int:
                 else:
                     pinned_by = f"{expected_section(site.test_name)}:failed"
                 reason = "-"
-            elif site.function == "zlaqr0":
-                if prev is not None and prev.status != "pinned":
-                    status = prev.status
-                    reason = prev.reason
-                else:
-                    status = "unverifiable_until_1983"
-                    reason = (
-                        "unverifiable until callees zlahqr/zlaqr3/zlaqr5 "
-                        "are routed (#1983)"
-                    )
-                pinned_by = "-"
             else:
                 pinned_by = "-"
                 if prev is not None and prev.status != "pinned":
@@ -955,7 +943,6 @@ def main() -> int:
             f"Wrote {len(sites)} sites to {args.table}: "
             f"pinned={counts['pinned']}, "
             f"unobservable={counts['unobservable']}, "
-            f"unverifiable_until_1983={counts['unverifiable_until_1983']}, "
             f"unverifiable_until_1984={counts['unverifiable_until_1984']}"
         )
         return 0
@@ -992,7 +979,6 @@ def main() -> int:
         f"Mutation check OK ({len(sites)} sites): "
         f"pinned={counts['pinned']}, "
         f"unobservable={counts['unobservable']}, "
-        f"unverifiable_until_1983={counts['unverifiable_until_1983']}, "
         f"unverifiable_until_1984={counts['unverifiable_until_1984']}"
     )
     return 0
