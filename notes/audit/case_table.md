@@ -389,6 +389,121 @@ One row per stage SPYRES ran, paired with MESA `26.4.1`'s `testhub.yml` block of
 | `astero` | `fast_simplex` | `inlist` (no MESA block for this inlist) | 408 / - | 0 / - | 527 / - | 2174 / - | - | - | - | - |
 | `astero` | `surface_effects` | `inlist_surface_effects_header` | 954 / 954 | 0 / 0 | 1 / 1 | 5 / 5 | 1 | 0 | 0 | 0 |
 
+## Photo-restart check (`--photo-restart-check`)
+
+Upstream restarts a case from the photo named by the fourth `do_one` argument of `do1_test_source` and requires the final model to match the uninterrupted run's byte for byte (`each_test_run`, `check_restart`).
+
+Selection policy: Header/history-bracket selection is an interim heuristic for mesa-artifacts-v1 bundles until mesa-artifacts-v2 bundles carry upstream_restart_photo (#1756).
+
+| Suite | Case | Upstream photo | Selection rule | Interim v1 | Photo model | Remaining rows | Status | Time (s) | Reason |
+| :-- | :-- | :-- | :-- | :-- | --: | --: | :-- | --: | :-- |
+| `star` | `1.3M_ms_high_Z` | `x150` | `manifest:upstream_restart_photo` | no | 150 | 69 | pass | - | - |
+| `star` | `1.4M_ms_op_mono` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `1.5M_with_diffusion` | `x350` | `manifest:upstream_restart_photo` | no | 350 | 8 | pass | - | - |
+| `star` | `12M_pre_ms_to_core_collapse` | `x00002900` | `manifest:upstream_restart_photo` | no | 2900 | 16 | pass | - | - |
+| `star` | `15M_dynamo` | `x700` | `manifest:upstream_restart_photo` | no | 3700 | 14 | pass | - | - |
+| `star` | `16M_conv_premix` | `x300` | `manifest:upstream_restart_photo` | no | 300 | 9 | pass | - | - |
+| `star` | `16M_predictive_mix` | `x300` | `manifest:upstream_restart_photo` | no | 300 | 9 | pass | - | - |
+| `star` | `1M_pre_ms_to_wd` | `x500` | `manifest:upstream_restart_photo` | no | 12500 | 6 | pass | - | - |
+| `star` | `1M_thermohaline` | `x3300` | `manifest:upstream_restart_photo` | no | 3300 | 8 | pass | - | - |
+| `star` | `20M_pre_ms_to_core_collapse` | `x00002370` | `manifest:upstream_restart_photo` | no | 2370 | 13 | pass | - | - |
+| `star` | `20M_z2m2_high_rotation` | `x650` | `manifest:upstream_restart_photo` | no | 2650 | 10 | pass | - | - |
+| `star` | `5M_cepheid_blue_loop` | `x300` | `manifest:upstream_restart_photo` | no | 2300 | 6 | pass | - | - |
+| `star` | `7M_prems_to_AGB` | `x700` | `manifest:upstream_restart_photo` | no | 700 | 8 | pass | - | - |
+| `star` | `R_CrB_star` | `x100` | `manifest:upstream_restart_photo` | no | 100 | 14 | pass | - | - |
+| `star` | `T_tau_gradr` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `accreted_material_j` | `x400` | `manifest:upstream_restart_photo` | no | 400 | 6 | pass | - | - |
+| `star` | `adjust_net` | `x020` | `manifest:upstream_restart_photo` | no | 20 | 2 | pass | - | - |
+| `star` | `c13_pocket` | `x850` | `manifest:upstream_restart_photo` | no | 1850 | 10 | pass | - | - |
+| `star` | `carbon_kh` | `x200` | `manifest:upstream_restart_photo` | no | 2200 | 17 | pass | - | - |
+| `star` | `cburn_inward` | `x425` | `manifest:upstream_restart_photo` | no | 425 | 34 | pass | - | - |
+| `star` | `ccsn_IIp` | `x575` | `manifest:upstream_restart_photo` | no | 8575 | 6 | pass | - | - |
+| `star` | `check_pulse_atm` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `check_redo` | `x100` | `manifest:upstream_restart_photo` | no | 100 | 2 | pass | - | - |
+| `star` | `conductive_flame` | `x400` | `manifest:upstream_restart_photo` | no | 400 | 6 | pass | - | - |
+| `star` | `conserve_angular_momentum` | `x450` | `manifest:upstream_restart_photo` | no | 450 | 9 | pass | - | - |
+| `star` | `conv_core_cpm` | `x060` | `manifest:upstream_restart_photo` | no | 60 | 32 | pass | - | - |
+| `star` | `custom_colors` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `custom_rates` | `x400` | `manifest:upstream_restart_photo` | no | 400 | 9 | pass | - | - |
+| `star` | `diffusion_smoothness` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `extended_convective_penetration` | `x040` | `manifest:upstream_restart_photo` | no | 40 | 24 | pass | - | - |
+| `star` | `gyre_in_mesa_bcep` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `gyre_in_mesa_envelope` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `gyre_in_mesa_ms` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `gyre_in_mesa_rsg` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `gyre_in_mesa_spb` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `gyre_in_mesa_wd` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `hb_2M` | `x100` | `manifest:upstream_restart_photo` | no | 100 | 90 | pass | - | - |
+| `star` | `high_mass` | `x400` | `manifest:upstream_restart_photo` | no | 400 | 9 | pass | - | - |
+| `star` | `high_rot_darkening` | `x100` | `manifest:upstream_restart_photo` | no | 100 | 88 | pass | - | - |
+| `star` | `high_z` | `x350` | `manifest:upstream_restart_photo` | no | 350 | 10 | pass | - | - |
+| `star` | `hot_cool_wind` | `x550` | `manifest:upstream_restart_photo` | no | 550 | 2 | pass | - | - |
+| `star` | `hse_riemann` | `x950` | `manifest:upstream_restart_photo` | no | 1950 | 7 | pass | - | - |
+| `star` | `irradiated_planet` | `x050` | `manifest:upstream_restart_photo` | no | 50 | 2 | pass | - | - |
+| `star` | `low_z` | `x500` | `manifest:upstream_restart_photo` | no | 500 | 2 | pass | - | - |
+| `star` | `magnetic_braking` | `x150` | `manifest:upstream_restart_photo` | no | 150 | 7 | pass | - | - |
+| `star` | `make_brown_dwarf` | `x150` | `manifest:upstream_restart_photo` | no | 150 | 9 | pass | - | - |
+| `star` | `make_co_wd` | `x900` | `manifest:upstream_restart_photo` | no | 2900 | 10 | pass | - | - |
+| `star` | `make_env` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `make_he_wd` | `x050` | `manifest:upstream_restart_photo` | no | 50 | 9 | pass | - | - |
+| `star` | `make_metals` | `x450` | `manifest:upstream_restart_photo` | no | 450 | 2 | pass | - | - |
+| `star` | `make_o_ne_wd` | `x240` | `manifest:upstream_restart_photo` | no | 1240 | 3 | pass | - | - |
+| `star` | `make_planets` | `x050` | `manifest:upstream_restart_photo` | no | 50 | 31 | pass | - | - |
+| `star` | `make_pre_ccsn_13bvn` | `x00003850` | `manifest:upstream_restart_photo` | no | 3850 | 70 | pass | - | - |
+| `star` | `make_sdb` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `make_zams` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `make_zams_low_mass` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `make_zams_ultra_high_mass` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `ns_c` | `x200` | `manifest:upstream_restart_photo` | no | 200 | 4 | pass | - | - |
+| `star` | `ns_h` | `x300` | `manifest:upstream_restart_photo` | no | 300 | 4 | pass | - | - |
+| `star` | `ns_he` | `x450` | `manifest:upstream_restart_photo` | no | 450 | 6 | pass | - | - |
+| `star` | `other_physics_hooks` | `x100` | `manifest:upstream_restart_photo` | no | 100 | 56 | pass | - | - |
+| `star` | `pisn` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `ppisn` | `x150` | `manifest:upstream_restart_photo` | no | 4150 | 463 | pass | - | - |
+| `star` | `radiative_levitation` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `relax_composition_j_entropy` | `x200` | `manifest:upstream_restart_photo` | no | 200 | 12 | pass | - | - |
+| `star` | `rsp_BEP` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `rsp_BLAP` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `rsp_Cepheid` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `rsp_Delta_Scuti` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `rsp_RR_Lyrae` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `rsp_Type_II_Cepheid` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `rsp_check_2nd_crossing` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `rsp_gyre` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `rsp_save_and_load_file` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `semiconvection` | `x200` | `manifest:upstream_restart_photo` | no | 200 | 10 | pass | - | - |
+| `star` | `simplex_solar_calibration` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `split_burn_big_net` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `starspots` | `x01300` | `manifest:upstream_restart_photo` | no | 1300 | 196 | pass | - | - |
+| `star` | `timing` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `twin_studies` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `star` | `tzo` | `x300` | `manifest:upstream_restart_photo` | no | 300 | 167 | pass | - | - |
+| `star` | `wd_acc_small_dm` | `x070` | `manifest:upstream_restart_photo` | no | 70 | 4 | pass | - | - |
+| `star` | `wd_aic` | `x450` | `manifest:upstream_restart_photo` | no | 450 | 8 | pass | - | - |
+| `star` | `wd_c_core_ignition` | `x600` | `manifest:upstream_restart_photo` | no | 600 | 7 | pass | - | - |
+| `star` | `wd_cool_0.6M` | `x150` | `manifest:upstream_restart_photo` | no | 150 | 7 | pass | - | - |
+| `star` | `wd_diffusion` | `x500` | `manifest:upstream_restart_photo` | no | 1500 | 59 | pass | - | - |
+| `star` | `wd_he_shell_ignition` | `x050` | `manifest:upstream_restart_photo` | no | 1050 | 7 | pass | - | - |
+| `star` | `wd_nova_burst` | `x400` | `manifest:upstream_restart_photo` | no | 400 | 16 | pass | - | - |
+| `star` | `wd_stable_h_burn` | `x750` | `manifest:upstream_restart_photo` | no | 750 | 8 | pass | - | - |
+| `star` | `zams_to_cc_80` | `x00002460` | `manifest:upstream_restart_photo` | no | 2460 | 17 | pass | - | - |
+| `binary` | `double_bh` | `x700` | `manifest:upstream_restart_photo` | no | 700 | 65 | pass | - | - |
+| `binary` | `evolve_both_stars` | `x100` | `manifest:upstream_restart_photo` | no | 1100 | 39 | pass | - | - |
+| `binary` | `jdot_gr_check` | `x150` | `manifest:upstream_restart_photo` | no | 150 | 17 | pass | - | - |
+| `binary` | `jdot_ls_check` | `x100` | `manifest:upstream_restart_photo` | no | 100 | 32 | pass | - | - |
+| `binary` | `jdot_ml_check` | `x800` | `manifest:upstream_restart_photo` | no | 800 | 18 | pass | - | - |
+| `binary` | `star_plus_point_mass` | `x100` | `manifest:upstream_restart_photo` | no | 100 | 42 | pass | - | - |
+| `binary` | `star_plus_point_mass_explicit_mdot` | `x400` | `manifest:upstream_restart_photo` | no | 400 | 30 | pass | - | - |
+| `binary` | `wind_fed_bhhmxb` | `x300` | `manifest:upstream_restart_photo` | no | 300 | 19 | pass | - | - |
+| `astero` | `astero_adipls` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `astero` | `astero_gyre` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `astero` | `example_astero` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `astero` | `fast_from_file` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `astero` | `fast_newuoa` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `astero` | `fast_scan_grid` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `astero` | `fast_simplex` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+| `astero` | `surface_effects` | `skip` | `-` | no | - | - | not restarted upstream | - | - |
+
 ## Declared Artifact Byte Comparisons
 
 Checked 106 cases: 106 byte-identical, 0 differing, 0 without reference artifacts.
