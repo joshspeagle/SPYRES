@@ -25,6 +25,7 @@ pub fn build_rlof_binary_with(
     };
     let mut donor = load_zams_model(donor_ctrl, StarJobControls::default())
         .expect("donor ZAMS");
+    assert_eq!(donor.dt, 0.0, "finish_load_model runs set_vars at dt = 0");
     spyres_star::finish_load_model_standalone(&mut donor)
         .expect("donor finish_load_model_standalone");
     donor.dt = 1.0e3 * SECYER;
