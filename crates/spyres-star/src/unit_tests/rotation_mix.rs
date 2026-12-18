@@ -283,3 +283,149 @@ fn test_update_rotation_mixing_info_bad_d_mix_ierr_and_other_am_mixing() {
     update_rotation_mixing_info(&mut m).expect("ierr overwritten by hook");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
+
+fn assert_non_retriable_invalid_input(
+    err: &crate::controls::StarError,
+    expected_substrings: &[&str],
+) {
+    assert!(
+        matches!(err, crate::controls::StarError::InvalidInput(_)),
+        "expected InvalidInput, got {err:?}"
+    );
+    assert!(!err.is_retriable(), "{err}");
+    let msg = err.to_string();
+    for needle in expected_substrings {
+        assert!(msg.contains(needle), "missing {needle:?} in {msg}");
+    }
+}
+
+fn clear_rotmix_factors(m: &mut crate::state::model::StarModel) {
+    m.controls.stop_for_bad_nums = false;
+    m.controls.mix_wind.am_nu_factor = 0.0;
+    m.controls.mix_wind.d_dsi_factor = 0.0;
+    m.controls.mix_wind.d_sh_factor = 0.0;
+    m.controls.mix_wind.d_ssi_factor = 0.0;
+    m.controls.mix_wind.d_es_factor = 0.0;
+    m.controls.mix_wind.d_gsf_factor = 0.0;
+    m.controls.mix_wind.d_st_factor = 0.0;
+}
+
+#[test]
+fn mix_am_nu_rot_zero_pivot_returns_non_retriable_invalid_input() {
+    use crate::rotation::mix_info::{mix_rotational_coefficient, MixVariant};
+
+    let mut v = [1.0, 1.0, 1.0];
+    let mt = [MixingType::NoMixing; 3];
+    let err = mix_rotational_coefficient(
+        &mut v,
+        &mt,
+        -1.0,
+        true,
+        1.0,
+        MixVariant::AmNuRot,
+    )
+    .expect_err("zero pivot in AmNuRot solve must fail fatally");
+    assert_non_retriable_invalid_input(&err, &["mix_info.f90:1901-1906"]);
+}
+
+#[test]
+fn mix_d_omega_bad_updated_value_returns_non_retriable_invalid_input() {
+    use crate::rotation::mix_info::{mix_rotational_coefficient, MixVariant};
+
+    let mut v = [1.0, 1.79e308, 1.0e308];
+    let mt = [MixingType::NoMixing; 3];
+    let err = mix_rotational_coefficient(
+        &mut v,
+        &mt,
+        -0.25,
+        true,
+        1.0,
+        MixVariant::DOmega,
+    )
+    .expect_err("non-finite updated D_omega must fail fatally");
+    assert_non_retriable_invalid_input(
+        &err,
+        &[
+            "mixed rotational coefficient",
+            "rotation_mix_info.f90:418-424",
+        ],
+    );
+}
+
+#[test]
+fn set_d_omega_bad_source_returns_non_retriable_invalid_input() {
+    use crate::rotation::mix_info::set_rotation_mixing_info;
+
+    let mut m = rotating_zams_1m();
+    clear_rotmix_factors(&mut m);
+    m.controls.d_omega_flag = true;
+    m.controls.mix_wind.d_dsi_factor = f64::NAN;
+    let err = set_rotation_mixing_info(&mut m)
+        .expect_err("non-finite D_omega_source must fail fatally");
+    assert_non_retriable_invalid_input(
+        &err,
+        &["D_omega_source", "rotation_mix_info.f90:274-289"],
+    );
+}
+
+#[test]
+fn set_am_nu_rot_bad_source_returns_non_retriable_invalid_input() {
+    let mut m = rotating_zams_1m();
+    clear_rotmix_factors(&mut m);
+    m.controls.d_omega_flag = false;
+    m.controls.am_nu_rot_flag = true;
+    m.controls.mix_wind.am_nu_factor = f64::NAN;
+    m.aux.mixing.d_mix_non_rotation = m.d_mix[..m.nz].to_vec();
+    let err = update_rotation_mixing_info(&mut m)
+        .expect_err("non-finite am_nu_rot_source must fail fatally");
+    assert_non_retriable_invalid_input(
+        &err,
+        &["set_am_nu_rot", "mix_info.f90:1830-1839"],
+    );
+}
+
+#[test]
+fn set_d_ssi_overflow_returns_non_retriable_invalid_input() {
+    use crate::rotation::mix_info::set_rotation_mixing_info;
+
+    let mut m = rotating_zams_1m();
+    clear_rotmix_factors(&mut m);
+    m.controls.mix_wind.d_ssi_factor = 1.0;
+    let k = m.nz / 2;
+    for j in (k - 2)..=(k + 2) {
+        m.gradt[j] = m.aux.mixing.grada_face[j] + 0.1;
+        m.aux.smoothed_brunt_b[j] = 0.0;
+        m.peos[j] = 1.0e130;
+        m.csound[j] = 1.0e100;
+        m.opacity[j] = 1.0e-180;
+        m.omega[j] = (j as f64 + 1.0) * 1.0e35;
+    }
+    let err = set_rotation_mixing_info(&mut m)
+        .expect_err("D_SSI > 1e100 must fail fatally");
+    assert_non_retriable_invalid_input(
+        &err,
+        &["set_D_SSI", "rotation_mix_info.f90:894-901"],
+    );
+}
+
+#[test]
+fn set_d_gsf_bad_velocity_returns_non_retriable_invalid_input() {
+    use crate::rotation::mix_info::set_rotation_mixing_info;
+
+    let mut m = rotating_zams_1m();
+    clear_rotmix_factors(&mut m);
+    m.controls.mix_wind.d_gsf_factor = 1.0;
+    let k = m.nz / 2;
+    m.gradt[k] = m.aux.mixing.grada_face[k];
+    m.gradt[k + 1] = m.aux.mixing.grada_face[k + 1];
+    m.peos[k - 1] = 1.0e300;
+    m.peos[k] = 1.0e300;
+    m.rho[k - 1] = 1.0e-200;
+    m.rho[k] = 1.0e-200;
+    let err = set_rotation_mixing_info(&mut m)
+        .expect_err("non-finite v in set_D_GSF must fail fatally");
+    assert_non_retriable_invalid_input(
+        &err,
+        &["set_D_GSF", "rotation_mix_info.f90:985-994"],
+    );
+}
