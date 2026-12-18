@@ -105,6 +105,13 @@ fn test_binary_fr_hard_retries_match_mesa_26_4_1_and_counters_survive() {
 /// and turned one model-2 give-up into an `fr_hard` retry (`22` solver +
 /// `16` `fr_hard`).
 ///
+/// The fixture also runs `finish_load_model`'s `set_vars` with
+/// `okay_to_set_mlt_vc` set (`star/private/read_model.f90:157-168`, #1943),
+/// so the first step's TDC starts from the MLT velocity as in MESA. With it,
+/// all `82` MESA solver calls match bit for bit
+/// (`binary_rlof_stepdump_test`), where `mlt_vc` had differed by up to
+/// `15` ULP.
+///
 /// Model 1 depends on the `rho = dm/dV` reset of `prepare_for_new_step`
 /// (`star/private/evolve.f90:1854-1857`, #363): without it the donor starts
 /// its first solve from the interpolated ZAMS density and model 1 ends at

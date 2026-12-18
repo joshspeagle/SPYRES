@@ -114,5 +114,17 @@ back by the binary redo and retry restores, so SPYRES used the MLT fallback
 where MESA uses TDC. Model 1's state was identical, but `mlt_vc` and `gradT`
 differed from call 3 on. With the fix:
 - all 44 model-1 `CALL` records match MESA bit for bit;
-- the TDC `mlt_vc` differs by at most 15 ULP (`#1943`);
 - every model-2 call has the same retry class in both codes.
+
+It then located `#1943`, a TDC `mlt_vc` difference of up to 15 ULP (and
+`gradT` up to 2 ULP). The test fixture built the donor with
+`load_zams_model` alone, while MESA's ZAMS route ends in `finish_load_model`.
+There, `okay_to_set_mlt_vc` is set before `set_vars`
+(`star/private/read_model.f90:157-168`), so `mlt_vc` holds the MLT velocity
+and becomes the first step's `mlt_vc_old`, the TDC starting velocity. The
+fixture (`crates/spyres-binary/tests/common/mod.rs`, `finish_load_mlt_vc`)
+now runs that `set_vars`. With it, every record of the every-call dump
+matches MESA bit for bit, and `binary_rlof_stepdump_test` checks `dt`,
+`residual_norm` and `max_residual` of all `82` MESA solver calls bit for bit.
+These records are taken at the start of each solve, so the retry counts in
+`binary_counters.rs` remain the check on each solve's outcome.
