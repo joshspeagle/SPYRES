@@ -116,6 +116,9 @@ fn finish_load_model_brunt_and_report(
 /// [`crate::build_pre_ms_model`] keeps `init::job_init` running
 /// `finish_load_model` (`set_vars`, `doing_finish_load_model = .true.`,
 /// `okay_to_set_mlt_vc = .true.`, `do_report`) exactly once on the job path.
+/// The post-`finish_load_model` `model_builder` tail
+/// (`star/private/init.f90:1052-1075`: `max_years_for_timestep` cap,
+/// `set_phase_of_evolution`, total-energy integrals) is intentionally omitted.
 ///
 /// # Errors
 /// Propagates `finish_load_model` (`set_vars`, `RSP`, `Brunt`, and report)

@@ -214,7 +214,7 @@ def test_star_pre_ms_polytrope_builder() -> None:
 
 def test_from_zams_4msun_sets_nonzero_mlt_vc_and_runs_set_vars_once() -> None:
     """`from_zams` runs `finish_load_model` once with nonzero `mlt_vc`."""
-    raw = _rust.RustStarModel.from_zams(4.0, 0.02)
+    raw = _rust.RustStarModel.from_zams(4.0, 0.02, eval_hydro=True)
     model = star.StarModel.from_zams(initial_mass=4.0, initial_z=0.02)
     assert model.okay_to_set_mlt_vc is True
     assert model.num_setvars == 1
@@ -244,9 +244,15 @@ def test_from_zams_eval_hydro_false_skips_finish_load_model() -> None:
     assert np.all(model.mlt_vc == 0.0)
 
 
+def test_rust_from_zams_defaults_eval_hydro_false() -> None:
+    """Raw `RustStarModel.from_zams` defaults to `eval_hydro=False`."""
+    raw = _rust.RustStarModel.from_zams(4.0, 0.02)
+    assert raw.num_setvars == 0
+
+
 def test_from_pre_ms_sets_nonzero_mlt_vc_and_runs_set_vars_once() -> None:
     """`from_pre_ms` runs `finish_load_model` once with nonzero `mlt_vc`."""
-    raw = _rust.RustStarModel.from_pre_ms(1.0, 0.02)
+    raw = _rust.RustStarModel.from_pre_ms(1.0, 0.02, eval_hydro=True)
     model = star.StarModel.from_pre_ms(initial_mass=1.0, initial_z=0.02)
     assert model.okay_to_set_mlt_vc is True
     assert model.num_setvars == 1
@@ -266,3 +272,9 @@ def test_from_pre_ms_eval_hydro_false_skips_finish_load_model() -> None:
     assert model.okay_to_set_mlt_vc is False
     assert model.teff == -1.0
     assert np.all(model.mlt_vc == 0.0)
+
+
+def test_rust_from_pre_ms_defaults_eval_hydro_false() -> None:
+    """Raw `RustStarModel.from_pre_ms` defaults to `eval_hydro=False`."""
+    raw = _rust.RustStarModel.from_pre_ms(1.0, 0.02)
+    assert raw.num_setvars == 0

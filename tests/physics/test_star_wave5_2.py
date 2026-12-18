@@ -551,7 +551,7 @@ def test_star_export_saio_follows_get_saio_data_errors() -> None:
     (`pulse_saio.f90:105`) and, once it is set, on the unset `kap` read
     (`pulse_saio.f90:246`, #169).
     """
-    raw = _rust.RustStarModel.from_zams(1.0, 0.02, eval_hydro=False)
+    raw = _rust.RustStarModel.from_zams(1.0, 0.02)
     raw.eval_hydro_vars()
     with pytest.raises(ValueError, match="photosphere"):
         _rust.star_export_saio(raw)
