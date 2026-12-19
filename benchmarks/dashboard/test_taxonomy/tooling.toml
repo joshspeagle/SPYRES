@@ -573,3 +573,17 @@ language = "rust"
 module = "tooling"
 kind = "invariant"
 
+[[tests]]
+path = "tests/migrate/test_migration_map.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Unit and CLI tests for the migration map schema, TOML fragment store, Rust symbol resolution, and spyres map check (#1817)."
+
+[[tests]]
+path = "tests/migrate/test_migration_map_columns.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Invariant checks for the complete MESA 26.4.1 column migration map covering history, profile, binary_history, and astero_track columns (#1819)."
+
