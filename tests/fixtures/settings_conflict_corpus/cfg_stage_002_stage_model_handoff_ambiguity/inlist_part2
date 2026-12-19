@@ -1,0 +1,14 @@
+&star_job
+  show_log_description_at_start = .false.
+  load_saved_model = .true.
+  load_model_filename = 'unrelated_zams.mod'
+/
+&eos
+/
+&kap
+  Zbase = 0.02d0
+/
+&controls
+  mesh_delta_coeff = 1.0d0
+  max_model_number = 50
+/

@@ -1,0 +1,20 @@
+id = "cfg_incon_001_initial_z_vs_zbase"
+warning_class = "inconsistent"
+description = "controls.initial_z (0.02) disagrees with kap.Zbase (0.014) beyond 1e-3 relative tolerance."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-INCON-001"
+subject = "controls.initial_z+kap.Zbase"
+warning_code = "CFG-INCON-001:controls.initial_z+kap.Zbase"
+severity = "warn"
+effective_value = { "controls.initial_z" = 0.02, "kap.Zbase" = 0.014 }
+sources = [
+  { loc = "inlist:12", file = "inlist", line = 12, key = "initial_z", text = "initial_z = 0.02d0" },
+  { loc = "inlist:8", file = "inlist", line = 8, key = "Zbase", text = "Zbase = 0.014d0" },
+]
+upstream_ref = "star/private/init.f90:892; star/private/ctrls_io.f90:778; star/private/micro.f90:710,723-724"

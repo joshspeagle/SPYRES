@@ -1,0 +1,32 @@
+id = "cfg_incon_005_inverted_blend_and_binary_zbase"
+warning_class = "inconsistent"
+description = "Inverted Type-2 opacity blend bounds in inlist1 and cross-star kap.Zbase disagreement between binary inlist1 and inlist2."
+runner_kind = "binary"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-INCON-005"
+subject = "inlist1.kap.kap_Type2_full_off_X+inlist1.kap.kap_Type2_full_on_X"
+warning_code = "CFG-INCON-005:inlist1.kap.kap_Type2_full_off_X+inlist1.kap.kap_Type2_full_on_X"
+severity = "warn"
+effective_value = { "kap.kap_Type2_full_off_X" = 1.0e-6, "kap.kap_Type2_full_on_X" = 1.0e-3 }
+sources = [
+  { loc = "inlist1:10", file = "inlist1", line = 10, key = "kap_Type2_full_off_X", text = "kap_Type2_full_off_X = 1.0d-6" },
+  { loc = "inlist1:11", file = "inlist1", line = 11, key = "kap_Type2_full_on_X", text = "kap_Type2_full_on_X = 1.0d-3" },
+]
+upstream_ref = "kap/private/kap_ctrls_io.f90:252-255"
+
+[[expected_warnings]]
+id = "CFG-INCON-005"
+subject = "binary.inlist1.kap.Zbase+inlist2.kap.Zbase"
+warning_code = "CFG-INCON-005:binary.inlist1.kap.Zbase+inlist2.kap.Zbase"
+severity = "warn"
+effective_value = { "inlist1.kap.Zbase" = 0.02, "inlist2.kap.Zbase" = 0.001 }
+sources = [
+  { loc = "inlist1:8", file = "inlist1", line = 8, key = "Zbase", text = "Zbase = 0.02d0" },
+  { loc = "inlist2:8", file = "inlist2", line = 8, key = "Zbase", text = "Zbase = 0.001d0" },
+]
+upstream_ref = "binary/private/run_binary_support.f90:231,243; star/private/micro.f90:710"
