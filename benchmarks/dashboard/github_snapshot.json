@@ -493,11 +493,6 @@
       "number": 1940,
       "title": "[Wave-0 / Hold pre-v0.1.0] V2-M6: MESA to SPYRES docs tab and spyres map lookup (#1823)",
       "draft": true
-    },
-    {
-      "number": 2001,
-      "title": "test(gaps): repoint op_mono gap citations from closed #286",
-      "draft": false
     }
   ],
   "deferred_169": [
@@ -6795,6 +6790,15 @@
       "state": "closed",
       "labels": [
         "area: microphysics"
+      ]
+    },
+    {
+      "number": 2006,
+      "title": "[Parity] Sampled upstream audit of migration-map ported rows (V2-R8)",
+      "state": "open",
+      "labels": [
+        "area: tooling",
+        "task"
       ]
     }
   ],
