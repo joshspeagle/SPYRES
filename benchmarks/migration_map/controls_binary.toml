@@ -1,0 +1,2647 @@
+# M1 migration map: MESA 26.4.1 &binary_job and &binary_controls rows (216 keys).
+
+schema_version = 1
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "accretion_powered_irradiation"
+mesa_source = "binary/defaults/binary_controls.defaults:1211"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::accretion_powered_irradiation"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "accretor_overflow_terminate"
+mesa_source = "binary/defaults/binary_controls.defaults:374"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::accretor_overflow_terminate"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "anomaly_steps"
+mesa_source = "binary/defaults/binary_controls.defaults:1198"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::anomaly_steps"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_circ (binary/private/binary_edot.f90:45)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "append_to_star_history"
+mesa_source = "binary/defaults/binary_controls.defaults:95"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::append_to_star_history"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_alpha"
+mesa_source = "binary/defaults/binary_controls.defaults:1276"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_alpha"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_alpha_core"
+mesa_source = "binary/defaults/binary_controls.defaults:1297"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_alpha_core"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_alpha_th"
+mesa_source = "binary/defaults/binary_controls.defaults:1286"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_alpha_th"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_begin_at_max_implicit_abs_mdot"
+mesa_source = "binary/defaults/binary_controls.defaults:1352"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_begin_at_max_implicit_abs_mdot"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_energy_factor_H2"
+mesa_source = "binary/defaults/binary_controls.defaults:1430"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_energy_factor_h2"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_energy_factor_HeII_toHeI"
+mesa_source = "binary/defaults/binary_controls.defaults:1408"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_energy_factor_heii_tohei"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_energy_factor_HeIII_toHeII"
+mesa_source = "binary/defaults/binary_controls.defaults:1419"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_energy_factor_heiii_toheii"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_energy_factor_HII_toHI"
+mesa_source = "binary/defaults/binary_controls.defaults:1397"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_energy_factor_hii_tohi"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_fixed_lambda"
+mesa_source = "binary/defaults/binary_controls.defaults:1442"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_fixed_lambda"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_mass_loss_rate_high"
+mesa_source = "binary/defaults/binary_controls.defaults:1307"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_mass_loss_rate_high"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_mass_loss_rate_low"
+mesa_source = "binary/defaults/binary_controls.defaults:1317"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_mass_loss_rate_low"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_min_period_in_minutes"
+mesa_source = "binary/defaults/binary_controls.defaults:1386"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_min_period_in_minutes"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_rel_rlo_for_detachment"
+mesa_source = "binary/defaults/binary_controls.defaults:1329"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_rel_rlo_for_detachment"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_terminate_when_core_overflows"
+mesa_source = "binary/defaults/binary_controls.defaults:1375"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_terminate_when_core_overflows"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_xa_diff_to_terminate"
+mesa_source = "binary/defaults/binary_controls.defaults:1364"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_xa_diff_to_terminate"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "CE_years_detached_to_terminate"
+mesa_source = "binary/defaults/binary_controls.defaults:1342"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ce_years_detached_to_terminate"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "common envelope evolution active (binary/private/binary_ce.f90:220)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "change_factor_fraction"
+mesa_source = "binary/defaults/binary_controls.defaults:678"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_factor_fraction"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ml_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "change_factor_increase"
+mesa_source = "binary/defaults/binary_controls.defaults:711"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_factor_increase"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "circ_type_1"
+mesa_source = "binary/defaults/binary_controls.defaults:1133"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::circ_type_1"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_circ (binary/private/binary_edot.f90:45)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "circ_type_2"
+mesa_source = "binary/defaults/binary_controls.defaults:1134"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::circ_type_2"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_circ (binary/private/binary_edot.f90:45)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "col_depth_for_eps_extra"
+mesa_source = "binary/defaults/binary_controls.defaults:1222"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::col_depth_for_eps_extra"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "cur_mdot_frac"
+mesa_source = "binary/defaults/binary_controls.defaults:562"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::cur_mdot_frac"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_enhance_wind_1"
+mesa_source = "binary/defaults/binary_controls.defaults:788"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_enhance_wind_1"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_enhance_wind_2"
+mesa_source = "binary/defaults/binary_controls.defaults:789"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_enhance_wind_2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_initial_orbit_sync_1"
+mesa_source = "binary/defaults/binary_controls.defaults:1086"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_initial_orbit_sync_1"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ls_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_initial_orbit_sync_2"
+mesa_source = "binary/defaults/binary_controls.defaults:1087"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_initial_orbit_sync_2"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_j_accretion"
+mesa_source = "binary/defaults/binary_controls.defaults:1017"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_j_accretion"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_jdot_gr"
+mesa_source = "binary/defaults/binary_controls.defaults:863"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_jdot_gr"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/jdot_ml_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_jdot_ls"
+mesa_source = "binary/defaults/binary_controls.defaults:887"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_jdot_ls"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_jdot_mb"
+mesa_source = "binary/defaults/binary_controls.defaults:913"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_jdot_mb"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=5 (binary/double_bh,binary/jdot_gr_check,binary/jdot_ls_check,binary/jdot_ml_check,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_jdot_missing_wind"
+mesa_source = "binary/defaults/binary_controls.defaults:903"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_jdot_missing_wind"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_jdot_ml"
+mesa_source = "binary/defaults/binary_controls.defaults:875"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_jdot_ml"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/jdot_ml_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_tidal_circ"
+mesa_source = "binary/defaults/binary_controls.defaults:1116"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_tidal_circ"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_tidal_sync"
+mesa_source = "binary/defaults/binary_controls.defaults:1027"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_tidal_sync"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ls_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_wind_mass_transfer_1"
+mesa_source = "binary/defaults/binary_controls.defaults:819"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_wind_mass_transfer_1"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/wind_fed_bhhmxb)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "do_wind_mass_transfer_2"
+mesa_source = "binary/defaults/binary_controls.defaults:820"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::do_wind_mass_transfer_2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "dt_reduction_factor_for_j"
+mesa_source = "binary/defaults/binary_controls.defaults:361"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::dt_reduction_factor_for_j"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "dt_softening_factor"
+mesa_source = "binary/defaults/binary_controls.defaults:328"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::dt_softening_factor"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "extra_binary_controls_inlist_name"
+mesa_source = "binary/private/binary_ctrls_io.f90:30"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::inlist_names"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "include_directive:binary_controls"
+read_when = "read_extra_binary_controls_inlist (binary/private/binary_ctrls_io.f90:319)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "extra_binary_terminal_output_file"
+mesa_source = "binary/defaults/binary_controls.defaults:174"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::extra_binary_terminal_output_file"
+python_name = ""
+status = "not_applicable"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+notes = "Terminal logging/header frequency control accepted for inlist parity without altering physics."
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "f_sync_switch_from_rot_defor"
+mesa_source = "binary/defaults/binary_controls.defaults:1481"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::f_sync_switch_from_rot_defor"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "f_sync_switch_lim"
+mesa_source = "binary/defaults/binary_controls.defaults:1483"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::f_sync_switch_lim"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "f_sync_switch_width"
+mesa_source = "binary/defaults/binary_controls.defaults:1482"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::f_sync_switch_width"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fa"
+mesa_source = "binary/defaults/binary_controls.defaults:251"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fa"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fa_hard"
+mesa_source = "binary/defaults/binary_controls.defaults:252"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fa_hard"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fdm"
+mesa_source = "binary/defaults/binary_controls.defaults:308"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fdm"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fdm_hard"
+mesa_source = "binary/defaults/binary_controls.defaults:309"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fdm_hard"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fe"
+mesa_source = "binary/defaults/binary_controls.defaults:257"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fe"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fe_hard"
+mesa_source = "binary/defaults/binary_controls.defaults:258"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fe_hard"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fe_limit"
+mesa_source = "binary/defaults/binary_controls.defaults:284"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fe_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fj"
+mesa_source = "binary/defaults/binary_controls.defaults:255"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fj"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=3 (binary/jdot_gr_check,binary/jdot_ml_check,binary/wind_fed_bhhmxb)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fj_hard"
+mesa_source = "binary/defaults/binary_controls.defaults:256"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fj_hard"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fm"
+mesa_source = "binary/defaults/binary_controls.defaults:249"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fm"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fm_hard"
+mesa_source = "binary/defaults/binary_controls.defaults:250"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fm_hard"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fm_limit"
+mesa_source = "binary/defaults/binary_controls.defaults:282"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fm_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fr"
+mesa_source = "binary/defaults/binary_controls.defaults:253"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fr"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=6 (binary/double_bh,binary/evolve_both_stars,binary/jdot_ml_check,binary/star_plus_point_mass,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fr_dt_limit"
+mesa_source = "binary/defaults/binary_controls.defaults:294"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fr_dt_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fr_hard"
+mesa_source = "binary/defaults/binary_controls.defaults:254"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fr_hard"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "fr_limit"
+mesa_source = "binary/defaults/binary_controls.defaults:283"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::fr_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=6 (binary/double_bh,binary/evolve_both_stars,binary/jdot_ml_check,binary/star_plus_point_mass,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "Ftid_1"
+mesa_source = "binary/defaults/binary_controls.defaults:1074"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ftid_1"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "Ftid_2"
+mesa_source = "binary/defaults/binary_controls.defaults:1075"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::ftid_2"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "history_dbl_format"
+mesa_source = "binary/defaults/binary_controls.defaults:119"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::history_dbl_format"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "history_int_format"
+mesa_source = "binary/defaults/binary_controls.defaults:120"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::history_int_format"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "history_interval"
+mesa_source = "binary/defaults/binary_controls.defaults:83"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::history_interval"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "history_name"
+mesa_source = "binary/defaults/binary_controls.defaults:72"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::history_name"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "history_txt_format"
+mesa_source = "binary/defaults/binary_controls.defaults:121"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::history_txt_format"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "implicit_lambda"
+mesa_source = "binary/defaults/binary_controls.defaults:679"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::implicit_lambda"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ml_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "implicit_scheme_tiny_factor"
+mesa_source = "binary/defaults/binary_controls.defaults:640"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::implicit_scheme_tiny_factor"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/wind_fed_bhhmxb)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "implicit_scheme_tolerance"
+mesa_source = "binary/defaults/binary_controls.defaults:627"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::implicit_scheme_tolerance"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=3 (binary/double_bh,binary/jdot_ml_check,binary/wind_fed_bhhmxb)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "include_accretor_mb"
+mesa_source = "binary/defaults/binary_controls.defaults:924"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::include_accretor_mb"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "initial_bh_spin"
+mesa_source = "binary/defaults/binary_controls.defaults:511"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::initial_bh_spin"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/wind_fed_bhhmxb)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "initial_change_factor"
+mesa_source = "binary/defaults/binary_controls.defaults:677"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::initial_change_factor"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ml_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "initial_eccentricity"
+mesa_source = "binary/defaults/binary_controls.defaults:58"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::initial_eccentricity"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "initial_period_in_days"
+mesa_source = "binary/defaults/binary_controls.defaults:38"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::initial_period_in_days"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "initial_separation_in_Rsuns"
+mesa_source = "binary/defaults/binary_controls.defaults:48"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::initial_separation_in_rsuns"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/jdot_gr_check,binary/jdot_ml_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "irrad_flux_at_std_distance"
+mesa_source = "binary/defaults/binary_controls.defaults:1252"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::irrad_flux_at_std_distance"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "jdot_mb_mass_frac_for_scale"
+mesa_source = "binary/defaults/binary_controls.defaults:991"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_mass_frac_for_scale"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "jdot_mb_max_qconv_core"
+mesa_source = "binary/defaults/binary_controls.defaults:974"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_max_qconv_core"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "jdot_mb_max_qconv_env"
+mesa_source = "binary/defaults/binary_controls.defaults:973"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_max_qconv_env"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "jdot_mb_min_qconv_env"
+mesa_source = "binary/defaults/binary_controls.defaults:972"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_min_qconv_env"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "jdot_mb_qlim_for_check_conv_env"
+mesa_source = "binary/defaults/binary_controls.defaults:976"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_qlim_for_check_conv_env"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "jdot_mb_qlim_for_check_rad_core"
+mesa_source = "binary/defaults/binary_controls.defaults:975"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_qlim_for_check_rad_core"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "jdot_mb_scale_for_low_qconv_env"
+mesa_source = "binary/defaults/binary_controls.defaults:990"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_mb_scale_for_low_qconv_env"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "jdot_multiplier"
+mesa_source = "binary/defaults/binary_controls.defaults:1002"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::jdot_multiplier"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "keep_donor_fixed"
+mesa_source = "binary/defaults/binary_controls.defaults:1455"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::keep_donor_fixed"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "keep_mb_on"
+mesa_source = "binary/defaults/binary_controls.defaults:944"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::keep_mb_on"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "limit_retention_by_mdot_edd"
+mesa_source = "binary/defaults/binary_controls.defaults:463"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::limit_retention_by_mdot_edd"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=6 (binary/double_bh,binary/evolve_both_stars,binary/jdot_ml_check,binary/star_plus_point_mass,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "log_directory"
+mesa_source = "binary/defaults/binary_controls.defaults:105"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::log_directory"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "m1"
+mesa_source = "binary/defaults/binary_controls.defaults:17"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::m1_msun"
+python_name = ""
+status = "ported"
+transform = "rename:m1_msun"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "m2"
+mesa_source = "binary/defaults/binary_controls.defaults:28"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::m2_msun"
+python_name = ""
+status = "ported"
+transform = "rename:m2_msun"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "magnetic_braking_gamma"
+mesa_source = "binary/defaults/binary_controls.defaults:934"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::magnetic_braking_gamma"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_mb (binary/private/binary_jdot.f90:75)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "mass_transfer_alpha"
+mesa_source = "binary/defaults/binary_controls.defaults:420"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::mass_transfer_alpha"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_ml (binary/private/binary_jdot.f90:48)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/jdot_ml_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "mass_transfer_beta"
+mesa_source = "binary/defaults/binary_controls.defaults:421"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::mass_transfer_beta"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_ml (binary/private/binary_jdot.f90:48)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/jdot_ml_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "mass_transfer_delta"
+mesa_source = "binary/defaults/binary_controls.defaults:422"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::mass_transfer_delta"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_ml (binary/private/binary_jdot.f90:48)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/jdot_ml_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "mass_transfer_gamma"
+mesa_source = "binary/defaults/binary_controls.defaults:423"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::mass_transfer_gamma"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_jdot_ml (binary/private/binary_jdot.f90:48)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/jdot_ml_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "max_abs_edot_enhance"
+mesa_source = "binary/defaults/binary_controls.defaults:1166"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_abs_edot_enhance"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_circ (binary/private/binary_edot.f90:45)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "max_abs_edot_tidal"
+mesa_source = "binary/defaults/binary_controls.defaults:1155"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_abs_edot_tidal"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "max_change_factor"
+mesa_source = "binary/defaults/binary_controls.defaults:693"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_change_factor"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ml_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "max_eccentricity"
+mesa_source = "binary/defaults/binary_controls.defaults:1186"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_eccentricity"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "max_explicit_abs_mdot"
+mesa_source = "binary/defaults/binary_controls.defaults:572"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_explicit_abs_mdot"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "max_F_irr"
+mesa_source = "binary/defaults/binary_controls.defaults:1263"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_f_irr"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "max_implicit_abs_mdot"
+mesa_source = "binary/defaults/binary_controls.defaults:757"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_implicit_abs_mdot"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "max_tries_to_achieve"
+mesa_source = "binary/defaults/binary_controls.defaults:588"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_tries_to_achieve"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=5 (binary/double_bh,binary/jdot_gr_check,binary/jdot_ml_check,binary/star_plus_point_mass_explicit_mdot,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "max_wind_transfer_fraction_1"
+mesa_source = "binary/defaults/binary_controls.defaults:849"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_wind_transfer_fraction_1"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "max_wind_transfer_fraction_2"
+mesa_source = "binary/defaults/binary_controls.defaults:850"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_wind_transfer_fraction_2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "mdot_limit_donor_switch"
+mesa_source = "binary/defaults/binary_controls.defaults:1466"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::mdot_limit_donor_switch"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "mdot_scheme"
+mesa_source = "binary/defaults/binary_controls.defaults:538"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::mdot_scheme"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=3 (binary/double_bh,binary/jdot_gr_check,binary/wind_fed_bhhmxb)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "min_change_factor"
+mesa_source = "binary/defaults/binary_controls.defaults:694"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::min_change_factor"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/jdot_ml_check)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "min_eccentricity"
+mesa_source = "binary/defaults/binary_controls.defaults:1176"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::min_eccentricity"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "min_mdot_for_implicit"
+mesa_source = "binary/defaults/binary_controls.defaults:747"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::min_mdot_for_implicit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "num_tries_for_increase_change_factor"
+mesa_source = "binary/defaults/binary_controls.defaults:710"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::num_tries_for_increase_change_factor"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "photo_digits"
+mesa_source = "binary/defaults/binary_controls.defaults:137"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::photo_digits"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "photo_directory"
+mesa_source = "binary/defaults/binary_controls.defaults:138"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::photo_directory"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "photo_interval"
+mesa_source = "binary/defaults/binary_controls.defaults:136"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::photo_interval"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "read_extra_binary_controls_inlist"
+mesa_source = "binary/private/binary_ctrls_io.f90:29"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::inlist_names"
+python_name = ""
+status = "ported"
+transform = "include_directive:binary_controls"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "report_rlo_solver_progress"
+mesa_source = "binary/defaults/binary_controls.defaults:767"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::report_rlo_solver_progress"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=2 (binary/double_bh,binary/wind_fed_bhhmxb)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "roche_min_mdot"
+mesa_source = "binary/defaults/binary_controls.defaults:734"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::roche_min_mdot"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "solver_type"
+mesa_source = "binary/defaults/binary_controls.defaults:606"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::solver_type"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "starting_mdot"
+mesa_source = "binary/defaults/binary_controls.defaults:722"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::starting_mdot"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "std_distance_for_irradiation"
+mesa_source = "binary/defaults/binary_controls.defaults:1253"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::std_distance_for_irradiation"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "sync_mode_1"
+mesa_source = "binary/defaults/binary_controls.defaults:1062"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::sync_mode_1"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "sync_mode_2"
+mesa_source = "binary/defaults/binary_controls.defaults:1063"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::sync_mode_2"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "sync_type_1"
+mesa_source = "binary/defaults/binary_controls.defaults:1047"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::sync_type_1"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "sync_type_2"
+mesa_source = "binary/defaults/binary_controls.defaults:1048"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::sync_type_2"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "terminal_interval"
+mesa_source = "binary/defaults/binary_controls.defaults:148"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::terminal_interval"
+python_name = ""
+status = "not_applicable"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+notes = "Terminal logging/header frequency control accepted for inlist parity without altering physics."
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "terminate_if_initial_overflow"
+mesa_source = "binary/defaults/binary_controls.defaults:384"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::terminate_if_initial_overflow"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "terminate_if_L2_overflow"
+mesa_source = "binary/defaults/binary_controls.defaults:395"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::terminate_if_l2_overflow"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "tidal_reduction"
+mesa_source = "binary/defaults/binary_controls.defaults:1103"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::tidal_reduction"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_sync (binary/private/binary_tides.f90:61)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "time_delta_coeff"
+mesa_source = "binary/defaults/binary_controls.defaults:203"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::time_delta_coeff"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "tout_B_wind_1"
+mesa_source = "binary/defaults/binary_controls.defaults:802"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::tout_b_wind_1"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "tout_B_wind_2"
+mesa_source = "binary/defaults/binary_controls.defaults:803"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::tout_b_wind_2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_accretor_luminosity_for_irrad"
+mesa_source = "binary/defaults/binary_controls.defaults:1233"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_accretor_luminosity_for_irrad"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_eccentricity_enhancement"
+mesa_source = "binary/defaults/binary_controls.defaults:1144"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_eccentricity_enhancement"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "do_tidal_circ (binary/private/binary_edot.f90:45)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_es_opacity_for_mdot_edd"
+mesa_source = "binary/defaults/binary_controls.defaults:474"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_es_opacity_for_mdot_edd"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_accreted_material_j"
+mesa_source = "binary/defaults/binary_controls.defaults:1499"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_accreted_material_j"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_adjust_mdots"
+mesa_source = "binary/defaults/binary_controls.defaults:1498"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_adjust_mdots"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_binary_wind_transfer"
+mesa_source = "binary/defaults/binary_controls.defaults:1506"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_binary_wind_transfer"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_CE_binary_evolve_step"
+mesa_source = "binary/defaults/binary_controls.defaults:1512"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_ce_binary_evolve_step"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_CE_binary_finish_step"
+mesa_source = "binary/defaults/binary_controls.defaults:1513"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_ce_binary_finish_step"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_CE_init"
+mesa_source = "binary/defaults/binary_controls.defaults:1510"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_ce_init"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_CE_rlo_mdot"
+mesa_source = "binary/defaults/binary_controls.defaults:1511"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_ce_rlo_mdot"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_check_implicit_rlo"
+mesa_source = "binary/defaults/binary_controls.defaults:1493"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_check_implicit_rlo"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_e2"
+mesa_source = "binary/defaults/binary_controls.defaults:1514"
+rust_target = ""
+python_name = ""
+status = "unimplemented"
+transform = ""
+evidence = "crates/spyres-binary/src/inlist/inventory.rs"
+issues = ["#1711"]
+notes = "Defaulted in binary_controls.defaults but omitted from upstream binary_ctrls_io namelist; SPYRES refuses this key (#1711)."
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_edot_enhance"
+mesa_source = "binary/defaults/binary_controls.defaults:1508"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_edot_enhance"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_edot_tidal"
+mesa_source = "binary/defaults/binary_controls.defaults:1507"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_edot_tidal"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_extra_edot"
+mesa_source = "binary/defaults/binary_controls.defaults:1509"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_extra_edot"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_extra_jdot"
+mesa_source = "binary/defaults/binary_controls.defaults:1505"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_extra_jdot"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_implicit_function_to_solve"
+mesa_source = "binary/defaults/binary_controls.defaults:1494"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_implicit_function_to_solve"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_jdot_gr"
+mesa_source = "binary/defaults/binary_controls.defaults:1500"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_jdot_gr"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_jdot_ls"
+mesa_source = "binary/defaults/binary_controls.defaults:1502"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_jdot_ls"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_jdot_mb"
+mesa_source = "binary/defaults/binary_controls.defaults:1504"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_jdot_mb"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_jdot_missing_wind"
+mesa_source = "binary/defaults/binary_controls.defaults:1503"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_jdot_missing_wind"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_jdot_ml"
+mesa_source = "binary/defaults/binary_controls.defaults:1501"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_jdot_ml"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_mdot_edd"
+mesa_source = "binary/defaults/binary_controls.defaults:1497"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_mdot_edd"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_rlo_mdot"
+mesa_source = "binary/defaults/binary_controls.defaults:1492"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_rlo_mdot"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_sync_spin_to_orbit"
+mesa_source = "binary/defaults/binary_controls.defaults:1496"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_sync_spin_to_orbit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_tidal_deformation_switch_function"
+mesa_source = "binary/private/binary_ctrls_io.f90:203"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_tidal_deformation_switch_function"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_other_tsync"
+mesa_source = "binary/defaults/binary_controls.defaults:1495"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_other_tsync"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_radiation_corrected_transfer_rate"
+mesa_source = "binary/defaults/binary_controls.defaults:500"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_radiation_corrected_transfer_rate"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=3 (binary/jdot_gr_check,binary/jdot_ml_check,binary/wind_fed_bhhmxb)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_this_for_mdot_edd"
+mesa_source = "binary/defaults/binary_controls.defaults:521"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_this_for_mdot_edd"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_this_for_mdot_edd_eta"
+mesa_source = "binary/defaults/binary_controls.defaults:485"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_this_for_mdot_edd_eta"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "use_tidal_deformation"
+mesa_source = "binary/defaults/binary_controls.defaults:1480"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::use_tidal_deformation"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "varcontrol_case_a"
+mesa_source = "binary/defaults/binary_controls.defaults:346"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::varcontrol_case_a"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "varcontrol_case_b"
+mesa_source = "binary/defaults/binary_controls.defaults:347"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::varcontrol_case_b"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "varcontrol_ms"
+mesa_source = "binary/defaults/binary_controls.defaults:348"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::varcontrol_ms"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "varcontrol_post_ms"
+mesa_source = "binary/defaults/binary_controls.defaults:349"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::varcontrol_post_ms"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "wind_BH_alpha_1"
+mesa_source = "binary/defaults/binary_controls.defaults:835"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::wind_bh_alpha_1"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "wind_BH_alpha_2"
+mesa_source = "binary/defaults/binary_controls.defaults:836"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::wind_bh_alpha_2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "wind_BH_beta_1"
+mesa_source = "binary/defaults/binary_controls.defaults:837"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::wind_bh_beta_1"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/wind_fed_bhhmxb)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "wind_BH_beta_2"
+mesa_source = "binary/defaults/binary_controls.defaults:838"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::wind_bh_beta_2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "write_header_frequency"
+mesa_source = "binary/defaults/binary_controls.defaults:159"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::write_header_frequency"
+python_name = ""
+status = "not_applicable"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+notes = "Terminal logging/header frequency control accepted for inlist parity without altering physics."
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "x_character_ctrl"
+mesa_source = "binary/defaults/binary_controls.defaults:1529"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::x_character_ctrl"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "x_ctrl"
+mesa_source = "binary/defaults/binary_controls.defaults:1526"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::x_ctrl"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "x_integer_ctrl"
+mesa_source = "binary/defaults/binary_controls.defaults:1527"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::x_integer_ctrl"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_controls"
+mesa_name = "x_logical_ctrl"
+mesa_source = "binary/defaults/binary_controls.defaults:1528"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::x_logical_ctrl"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "binary_history_columns_file"
+mesa_source = "binary/defaults/binary_job.defaults:31"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::binary_history_columns_file"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_ignore_rlof_flag"
+mesa_source = "binary/defaults/binary_job.defaults:160"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_ignore_rlof_flag"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_initial_ignore_rlof_flag"
+mesa_source = "binary/defaults/binary_job.defaults:161"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_ignore_rlof_flag"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_initial_m1"
+mesa_source = "binary/defaults/binary_job.defaults:218"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_m1"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_initial_m2"
+mesa_source = "binary/defaults/binary_job.defaults:238"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_m2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_initial_model_twins_flag"
+mesa_source = "binary/defaults/binary_job.defaults:180"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_model_twins_flag"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_initial_period_eccentricity"
+mesa_source = "binary/defaults/binary_job.defaults:265"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_period_eccentricity"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_initial_point_mass_i"
+mesa_source = "binary/defaults/binary_job.defaults:198"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_point_mass_i"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_initial_separation_eccentricity"
+mesa_source = "binary/defaults/binary_job.defaults:263"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_initial_separation_eccentricity"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_m1"
+mesa_source = "binary/defaults/binary_job.defaults:217"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_m1"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_m2"
+mesa_source = "binary/defaults/binary_job.defaults:237"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_m2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_model_twins_flag"
+mesa_source = "binary/defaults/binary_job.defaults:179"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_model_twins_flag"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_period_eccentricity"
+mesa_source = "binary/defaults/binary_job.defaults:264"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_period_eccentricity"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_point_mass_i"
+mesa_source = "binary/defaults/binary_job.defaults:197"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_point_mass_i"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "change_separation_eccentricity"
+mesa_source = "binary/defaults/binary_job.defaults:262"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::change_separation_eccentricity"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "evolve_both_stars"
+mesa_source = "binary/defaults/binary_job.defaults:91"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::evolve_both_stars"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "extra_binary_job_inlist_name"
+mesa_source = "binary/defaults/binary_job.defaults:74"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::inlist_names"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "include_directive:binary_job"
+read_when = "read_extra_binary_job_inlist (binary/private/binary_job_ctrls_io.f90:131)"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "inlist_names"
+mesa_source = "binary/defaults/binary_job.defaults:55"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::inlist_names"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "log_Lnuc_div_L_for_relax_primary_to_th_eq"
+mesa_source = "binary/defaults/binary_job.defaults:137"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::log_lnuc_div_l_for_relax_primary_to_th_eq"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "max_steps_for_relax_primary_to_th_eq"
+mesa_source = "binary/defaults/binary_job.defaults:139"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::max_steps_for_relax_primary_to_th_eq"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "min_age_for_relax_primary_to_th_eq"
+mesa_source = "binary/defaults/binary_job.defaults:138"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::min_age_for_relax_primary_to_th_eq"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "new_eccentricity"
+mesa_source = "binary/defaults/binary_job.defaults:271"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_eccentricity"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "new_ignore_rlof_flag"
+mesa_source = "binary/defaults/binary_job.defaults:162"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_ignore_rlof_flag"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "new_m1"
+mesa_source = "binary/defaults/binary_job.defaults:219"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_m1"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "new_m2"
+mesa_source = "binary/defaults/binary_job.defaults:239"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_m2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "new_model_twins_flag"
+mesa_source = "binary/defaults/binary_job.defaults:181"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_model_twins_flag"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "new_period"
+mesa_source = "binary/defaults/binary_job.defaults:270"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_period"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "new_point_mass_i"
+mesa_source = "binary/defaults/binary_job.defaults:199"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_point_mass_i"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "new_separation"
+mesa_source = "binary/defaults/binary_job.defaults:269"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::new_separation"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "no_history_during_relax_primary_to_th_eq"
+mesa_source = "binary/defaults/binary_job.defaults:140"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::no_history_during_relax_primary_to_th_eq"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "pgbinary_flag"
+mesa_source = "binary/defaults/binary_job.defaults:7"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::pgbinary_flag"
+python_name = ""
+status = "headless_plotting"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/star_plus_point_mass)"
+issues = []
+notes = "Headless GUI flag: accepted on BinaryInlistControls without launching PGPLOT runtime windows."
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "read_extra_binary_job_inlist"
+mesa_source = "binary/defaults/binary_job.defaults:73"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::inlist_names"
+python_name = ""
+status = "ported"
+transform = "include_directive:binary_job"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; strict_cases=8 (binary/double_bh,binary/evolve_both_stars,binary/jdot_gr_check,binary/jdot_ls_check,+4)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "relax_primary_to_th_eq"
+mesa_source = "binary/defaults/binary_job.defaults:136"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::relax_primary_to_th_eq"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "reset_age_for_relax_primary_to_th_eq"
+mesa_source = "binary/defaults/binary_job.defaults:141"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::reset_age_for_relax_primary_to_th_eq"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "show_binary_log_description_at_start"
+mesa_source = "binary/defaults/binary_job.defaults:21"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::show_binary_log_description_at_start"
+python_name = ""
+status = "not_applicable"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+notes = "Terminal logging/header frequency control accepted for inlist parity without altering physics."
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "tsync_for_relax_primary_to_th_eq"
+mesa_source = "binary/defaults/binary_job.defaults:142"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::tsync_for_relax_primary_to_th_eq"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "binary_job"
+mesa_name = "warn_binary_extra"
+mesa_source = "binary/defaults/binary_job.defaults:44"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::warn_binary_extra"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/inlist/controls.rs"
+issues = []

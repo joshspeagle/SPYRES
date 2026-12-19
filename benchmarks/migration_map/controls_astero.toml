@@ -1,0 +1,2526 @@
+# M1 migration map: MESA 26.4.1 &astero_search_controls and &astero_pgstar_controls rows (199 keys).
+
+schema_version = 1
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_best_model_file_prefix"
+mesa_source = "astero/defaults/astero_pgstar.defaults:38"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_delta_nu"
+mesa_source = "astero/defaults/astero_pgstar.defaults:23"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_file_aspect_ratio"
+mesa_source = "astero/defaults/astero_pgstar.defaults:46"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_file_dir"
+mesa_source = "astero/defaults/astero_pgstar.defaults:36"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_file_flag"
+mesa_source = "astero/defaults/astero_pgstar.defaults:35"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_file_interval"
+mesa_source = "astero/defaults/astero_pgstar.defaults:44"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_file_prefix"
+mesa_source = "astero/defaults/astero_pgstar.defaults:37"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_file_width"
+mesa_source = "astero/defaults/astero_pgstar.defaults:45"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_model_alt_y_shift"
+mesa_source = "astero/defaults/astero_pgstar.defaults:27"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_title"
+mesa_source = "astero/defaults/astero_pgstar.defaults:21"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_txt_scale"
+mesa_source = "astero/defaults/astero_pgstar.defaults:20"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_win_aspect_ratio"
+mesa_source = "astero/defaults/astero_pgstar.defaults:14"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_win_flag"
+mesa_source = "astero/defaults/astero_pgstar.defaults:11"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_win_width"
+mesa_source = "astero/defaults/astero_pgstar.defaults:13"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_xleft"
+mesa_source = "astero/defaults/astero_pgstar.defaults:16"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_xright"
+mesa_source = "astero/defaults/astero_pgstar.defaults:17"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_ybot"
+mesa_source = "astero/defaults/astero_pgstar.defaults:18"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "echelle_ytop"
+mesa_source = "astero/defaults/astero_pgstar.defaults:19"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "extra_astero_pgstar_inlist_name"
+mesa_source = "astero/defaults/astero_pgstar.defaults:99"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "read_extra_astero_pgstar_inlist"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_best_model_file_prefix"
+mesa_source = "astero/defaults/astero_pgstar.defaults:76"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_file_aspect_ratio"
+mesa_source = "astero/defaults/astero_pgstar.defaults:84"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_file_dir"
+mesa_source = "astero/defaults/astero_pgstar.defaults:74"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_file_flag"
+mesa_source = "astero/defaults/astero_pgstar.defaults:73"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_file_interval"
+mesa_source = "astero/defaults/astero_pgstar.defaults:82"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_file_prefix"
+mesa_source = "astero/defaults/astero_pgstar.defaults:75"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_file_width"
+mesa_source = "astero/defaults/astero_pgstar.defaults:83"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_margin_sig_factor"
+mesa_source = "astero/defaults/astero_pgstar.defaults:65"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_title"
+mesa_source = "astero/defaults/astero_pgstar.defaults:63"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_txt_scale"
+mesa_source = "astero/defaults/astero_pgstar.defaults:62"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_win_aspect_ratio"
+mesa_source = "astero/defaults/astero_pgstar.defaults:56"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_win_flag"
+mesa_source = "astero/defaults/astero_pgstar.defaults:53"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_win_width"
+mesa_source = "astero/defaults/astero_pgstar.defaults:55"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_xleft"
+mesa_source = "astero/defaults/astero_pgstar.defaults:58"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_xright"
+mesa_source = "astero/defaults/astero_pgstar.defaults:59"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_ybot"
+mesa_source = "astero/defaults/astero_pgstar.defaults:60"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "ratios_ytop"
+mesa_source = "astero/defaults/astero_pgstar.defaults:61"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "read_extra_astero_pgstar_inlist"
+mesa_source = "astero/defaults/astero_pgstar.defaults:98"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "show_echelle_annotation1"
+mesa_source = "astero/defaults/astero_pgstar.defaults:29"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=1 (astero/surface_effects)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "show_echelle_annotation2"
+mesa_source = "astero/defaults/astero_pgstar.defaults:30"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "show_echelle_annotation3"
+mesa_source = "astero/defaults/astero_pgstar.defaults:31"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "show_echelle_next_best_at_higher_frequency"
+mesa_source = "astero/defaults/astero_pgstar.defaults:25"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "show_echelle_next_best_at_lower_frequency"
+mesa_source = "astero/defaults/astero_pgstar.defaults:26"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "show_ratios_annotation1"
+mesa_source = "astero/defaults/astero_pgstar.defaults:67"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "show_ratios_annotation2"
+mesa_source = "astero/defaults/astero_pgstar.defaults:68"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_pgstar_controls"
+mesa_name = "show_ratios_annotation3"
+mesa_source = "astero/defaults/astero_pgstar.defaults:69"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+read_when = "star_job::pgstar_flag (star/job/run_star_support.f90:718)"
+evidence = "crates/spyres-astero/src/inlist/parser.rs; src/spyres/plotting/pgstar/coverage.py; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+notes = "Headless plotting control: validated at load and omitted from runtime PGPLOT windows."
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "add_atmosphere"
+mesa_source = "astero/defaults/astero_search.defaults:1277"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::add_atmosphere"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "oscillation_code == 'adipls' (astero/private/astero_run_support.f90:117)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/surface_effects)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "add_center_point"
+mesa_source = "astero/defaults/astero_search.defaults:1293"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::add_center_point"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "oscillation_code == 'adipls' (astero/private/astero_run_support.f90:117)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/surface_effects)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "adipls_igm1kr"
+mesa_source = "astero/defaults/astero_search.defaults:1402"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::adipls_igm1kr"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "oscillation_code == 'adipls' (astero/private/astero_run_support.f90:117)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "adipls_irotkr"
+mesa_source = "astero/defaults/astero_search.defaults:1400"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::adipls_irotkr"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "oscillation_code == 'adipls' (astero/private/astero_run_support.f90:117)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "adipls_npgmkr"
+mesa_source = "astero/defaults/astero_search.defaults:1403"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::adipls_npgmkr"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "oscillation_code == 'adipls' (astero/private/astero_run_support.f90:117)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "adipls_nprtkr"
+mesa_source = "astero/defaults/astero_search.defaults:1401"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::adipls_nprtkr"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "oscillation_code == 'adipls' (astero/private/astero_run_support.f90:117)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "age_sigma"
+mesa_source = "astero/defaults/astero_search.defaults:130"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::age_sigma"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "include_age_in_chi2_spectro or eval_chi2_at_target_age_only (astero/private/astero_support.f90:1490)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_newuoa)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "age_target"
+mesa_source = "astero/defaults/astero_search.defaults:129"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::age_target"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "include_age_in_chi2_spectro or eval_chi2_at_target_age_only (astero/private/astero_support.f90:1490)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_newuoa)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "astero_results_dbl_format"
+mesa_source = "astero/defaults/astero_search.defaults:1061"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::astero_results_dbl_format"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "astero_results_directory"
+mesa_source = "astero/defaults/astero_search.defaults:1047"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::astero_results_directory"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=4 (astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "astero_results_int_format"
+mesa_source = "astero/defaults/astero_search.defaults:1062"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::astero_results_int_format"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "astero_results_txt_format"
+mesa_source = "astero/defaults/astero_search.defaults:1063"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::astero_results_txt_format"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "avg_age_sigma_limit"
+mesa_source = "astero/defaults/astero_search.defaults:964"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::avg_age_sigma_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "avg_model_number_sigma_limit"
+mesa_source = "astero/defaults/astero_search.defaults:965"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::avg_model_number_sigma_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "best_model_fgong_filename"
+mesa_source = "astero/defaults/astero_search.defaults:1130"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::best_model_fgong_filename"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "best_model_gyre_filename"
+mesa_source = "astero/defaults/astero_search.defaults:1170"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::best_model_gyre_filename"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "best_model_profile_filename"
+mesa_source = "astero/defaults/astero_search.defaults:1184"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::best_model_profile_filename"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "best_model_save_model_filename"
+mesa_source = "astero/defaults/astero_search.defaults:1197"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::best_model_save_model_filename"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "bobyqa_output_filename"
+mesa_source = "astero/defaults/astero_search.defaults:573"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::bobyqa_output_filename"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'bobyqa' (astero/private/astero_run_support.f90:179)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=1 (astero/example_astero)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "bobyqa_rhoend"
+mesa_source = "astero/defaults/astero_search.defaults:583"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::bobyqa_rho_end"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "rename:bobyqa_rho_end"
+read_when = "search_type == 'bobyqa' (astero/private/astero_run_support.f90:179)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=1 (astero/example_astero)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_delta_nu_limit"
+mesa_source = "astero/defaults/astero_search.defaults:792"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::chi2_delta_nu_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_limit_for_small_timesteps"
+mesa_source = "astero/defaults/astero_search.defaults:851"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::chi2_limit_for_small_timesteps"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_limit_for_smaller_timesteps"
+mesa_source = "astero/defaults/astero_search.defaults:863"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::chi2_limit_for_smaller_timesteps"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_limit_for_smallest_timesteps"
+mesa_source = "astero/defaults/astero_search.defaults:875"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::chi2_limit_for_smallest_timesteps"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_radial_limit"
+mesa_source = "astero/defaults/astero_search.defaults:805"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::chi2_radial_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_relative_increase_limit"
+mesa_source = "astero/defaults/astero_search.defaults:928"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::chi2_relative_increase_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_search_limit1"
+mesa_source = "astero/defaults/astero_search.defaults:939"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::chi2_search_limit1"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_search_limit2"
+mesa_source = "astero/defaults/astero_search.defaults:940"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::chi2_search_limit2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_seismo_delta_nu_fraction"
+mesa_source = "astero/defaults/astero_search.defaults:169"
+rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::AsteroChi2Weights::chi2_seismo_delta_nu_fraction"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/eval/ratios_chi2.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_seismo_fraction"
+mesa_source = "astero/defaults/astero_search.defaults:24"
+rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::AsteroChi2Weights::chi2_seismo_fraction"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/eval/ratios_chi2.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_seismo_nu_max_fraction"
+mesa_source = "astero/defaults/astero_search.defaults:170"
+rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::AsteroChi2Weights::chi2_seismo_nu_max_fraction"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/eval/ratios_chi2.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_seismo_r_010_fraction"
+mesa_source = "astero/defaults/astero_search.defaults:171"
+rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::AsteroChi2Weights::chi2_seismo_r_010_fraction"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/eval/ratios_chi2.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_seismo_r_02_fraction"
+mesa_source = "astero/defaults/astero_search.defaults:172"
+rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::AsteroChi2Weights::chi2_seismo_r_02_fraction"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/eval/ratios_chi2.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "chi2_spectroscopic_limit"
+mesa_source = "astero/defaults/astero_search.defaults:784"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::chi2_spectroscopic_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "constraint_name"
+mesa_source = "astero/defaults/astero_search.defaults:90"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::constraint_names"
+python_name = ""
+status = "ported"
+transform = "indexed_array:constraint_names"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "constraint_sigma"
+mesa_source = "astero/defaults/astero_search.defaults:92"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::indexed_constraints"
+python_name = ""
+status = "ported"
+transform = "indexed_array:indexed_constraints"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "constraint_target"
+mesa_source = "astero/defaults/astero_search.defaults:91"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::indexed_constraints"
+python_name = ""
+status = "ported"
+transform = "indexed_array:indexed_constraints"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "correction_b"
+mesa_source = "astero/defaults/astero_search.defaults:1034"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::correction_b"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "correction_scheme != 'none' (astero/private/astero_support.f90:1280)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/surface_effects)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "correction_factor"
+mesa_source = "astero/defaults/astero_search.defaults:1024"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::correction_factor"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "correction_scheme != 'none' (astero/private/astero_support.f90:1280)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "correction_scheme"
+mesa_source = "astero/defaults/astero_search.defaults:983"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::correction_scheme"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "delta_nu"
+mesa_source = "astero/defaults/astero_search.defaults:241"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::delta_nu"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "delta_nu_sigma"
+mesa_source = "astero/defaults/astero_search.defaults:242"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::delta_nu_sigma"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "delta_param"
+mesa_source = "astero/defaults/astero_search.defaults:696"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::indexed_params"
+python_name = ""
+status = "ported"
+transform = "indexed_array:indexed_params[].delta"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "do_redistribute_mesh"
+mesa_source = "astero/defaults/astero_search.defaults:1363"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::do_redistribute_mesh"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "oscillation_code == 'adipls' (astero/private/astero_run_support.f90:117)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=7 (astero/astero_adipls,astero/example_astero,astero/fast_from_file,astero/fast_newuoa,+3)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "dt_for_smaller_steps_before_age_target"
+mesa_source = "astero/defaults/astero_search.defaults:144"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::dt_for_smaller_steps_before_age_target"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "include_age_in_chi2_spectro or eval_chi2_at_target_age_only (astero/private/astero_support.f90:1490)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_newuoa)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "dYdZ"
+mesa_source = "astero/defaults/astero_search.defaults:720"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::dydz"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "el_to_save"
+mesa_source = "astero/defaults/astero_search.defaults:1265"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::el_to_save"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "em_to_save"
+mesa_source = "astero/public/astero_def.f90:251"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::em_to_save"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "eval_chi2_at_target_age_only"
+mesa_source = "astero/defaults/astero_search.defaults:302"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::eval_chi2_at_target_age_only"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=3 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "extra_astero_search_inlist_name"
+mesa_source = "astero/defaults/astero_search.defaults:1418"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::extra_astero_search_inlist_name"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "read_extra_astero_search_inlist (astero/public/astero_def.f90:896)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "f0_ov_div_f_ov"
+mesa_source = "astero/defaults/astero_search.defaults:743"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::f0_ov_div_f_ov"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "fgong_postfix"
+mesa_source = "astero/defaults/astero_search.defaults:1116"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::fgong_postfix"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "fgong_prefix"
+mesa_source = "astero/defaults/astero_search.defaults:1115"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::fgong_prefix"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "file_column_for_param"
+mesa_source = "astero/defaults/astero_search.defaults:614"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::indexed_file_cols"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "indexed_array:indexed_file_cols"
+read_when = "search_type == 'from_file' (astero/private/astero_run_support.f90:183)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_from_file)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "filename_for_parameters"
+mesa_source = "astero/defaults/astero_search.defaults:591"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::filename_for_parameters"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'from_file' (astero/private/astero_run_support.f90:183)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_from_file)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "first_param"
+mesa_source = "astero/defaults/astero_search.defaults:677"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::indexed_params"
+python_name = ""
+status = "ported"
+transform = "indexed_array:indexed_params[].first"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "freq_sigma"
+mesa_source = "astero/defaults/astero_search.defaults:278"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::freq_sigma"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "freq_target"
+mesa_source = "astero/defaults/astero_search.defaults:277"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::freq_target"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "from_file_output_filename"
+mesa_source = "astero/defaults/astero_search.defaults:632"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::from_file_output_filename"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'from_file' (astero/private/astero_run_support.f90:183)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_from_file)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "gyre_input_file"
+mesa_source = "astero/defaults/astero_search.defaults:1335"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::gyre_input_file"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "oscillation_code == 'gyre' (astero/private/astero_run_support.f90:109)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "gyre_non_ad"
+mesa_source = "astero/defaults/astero_search.defaults:1342"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::gyre_non_ad"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "oscillation_code == 'gyre' (astero/private/astero_run_support.f90:109)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "gyre_postfix"
+mesa_source = "astero/defaults/astero_search.defaults:1150"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::gyre_postfix"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "oscillation_code == 'gyre' (astero/private/astero_run_support.f90:109)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "gyre_prefix"
+mesa_source = "astero/defaults/astero_search.defaults:1149"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::gyre_prefix"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "oscillation_code == 'gyre' (astero/private/astero_run_support.f90:109)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "include_age_in_chi2_spectro"
+mesa_source = "astero/defaults/astero_search.defaults:128"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::include_age_in_chi2_spectro"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=1 (astero/example_astero)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "include_constraint_in_chi2_spectro"
+mesa_source = "astero/defaults/astero_search.defaults:93"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::indexed_constraints"
+python_name = ""
+status = "ported"
+transform = "indexed_array:indexed_constraints"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "iscan_factor"
+mesa_source = "astero/defaults/astero_search.defaults:1372"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::iscan_factor"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "oscillation_code == 'adipls' (astero/private/astero_run_support.f90:117)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "keep_surface_point"
+mesa_source = "astero/defaults/astero_search.defaults:1285"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::keep_surface_point"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "oscillation_code == 'adipls' (astero/private/astero_run_support.f90:117)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/surface_effects)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "l0_n_obs"
+mesa_source = "astero/defaults/astero_search.defaults:289"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::l0_n_obs"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "last_model_save_info_filename"
+mesa_source = "astero/defaults/astero_search.defaults:1210"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::last_model_save_info_filename"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "limit_num_chi2_too_big"
+mesa_source = "astero/defaults/astero_search.defaults:927"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::limit_num_chi2_too_big"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "Lnuc_div_L_limit"
+mesa_source = "astero/defaults/astero_search.defaults:776"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::lnuc_div_l_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "max_age_for_chi2"
+mesa_source = "astero/defaults/astero_search.defaults:313"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::max_age_for_chi2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "max_num_from_file"
+mesa_source = "astero/defaults/astero_search.defaults:600"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::max_num_from_file"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'from_file' (astero/private/astero_run_support.f90:183)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_from_file)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "max_num_gyre_points"
+mesa_source = "astero/defaults/astero_search.defaults:1157"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::max_num_gyre_points"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "max_num_samples_for_avg"
+mesa_source = "astero/defaults/astero_search.defaults:963"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::max_num_samples_for_avg"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "max_param"
+mesa_source = "astero/defaults/astero_search.defaults:688"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::indexed_params"
+python_name = ""
+status = "ported"
+transform = "indexed_array:indexed_params[].max"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "max_yrs_dt_chi2_small_limit"
+mesa_source = "astero/defaults/astero_search.defaults:857"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::max_yrs_dt_chi2_small_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "max_yrs_dt_chi2_smaller_limit"
+mesa_source = "astero/defaults/astero_search.defaults:869"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::max_yrs_dt_chi2_smaller_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "max_yrs_dt_chi2_smallest_limit"
+mesa_source = "astero/defaults/astero_search.defaults:881"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::max_yrs_dt_chi2_smallest_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "max_yrs_dt_when_cold"
+mesa_source = "astero/defaults/astero_search.defaults:833"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::max_yrs_dt_when_cold"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "max_yrs_dt_when_hot"
+mesa_source = "astero/defaults/astero_search.defaults:845"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::max_yrs_dt_when_hot"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "max_yrs_dt_when_warm"
+mesa_source = "astero/defaults/astero_search.defaults:839"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::max_yrs_dt_when_warm"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "min_age_for_chi2"
+mesa_source = "astero/defaults/astero_search.defaults:312"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::min_age_for_chi2"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "min_age_limit"
+mesa_source = "astero/defaults/astero_search.defaults:767"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::min_age_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "min_num_samples_for_avg"
+mesa_source = "astero/defaults/astero_search.defaults:962"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::min_num_samples_for_avg"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "min_param"
+mesa_source = "astero/defaults/astero_search.defaults:687"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::indexed_params"
+python_name = ""
+status = "ported"
+transform = "indexed_array:indexed_params[].min"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "model_num_digits"
+mesa_source = "astero/defaults/astero_search.defaults:1097"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::model_num_digits"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "newuoa_output_filename"
+mesa_source = "astero/defaults/astero_search.defaults:555"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::newuoa_output_filename"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'newuoa' (astero/private/astero_run_support.f90:177)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_newuoa)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "newuoa_rhoend"
+mesa_source = "astero/defaults/astero_search.defaults:565"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::newuoa_rho_end"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "rename:newuoa_rho_end"
+read_when = "search_type == 'newuoa' (astero/private/astero_run_support.f90:177)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_newuoa)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "nl"
+mesa_source = "astero/defaults/astero_search.defaults:276"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::nl"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "normalize_chi2_seismo_frequencies"
+mesa_source = "astero/defaults/astero_search.defaults:192"
+rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::AsteroChi2Weights::normalize_chi2_seismo_frequencies"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/eval/ratios_chi2.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "normalize_chi2_seismo_r_010"
+mesa_source = "astero/defaults/astero_search.defaults:193"
+rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::AsteroChi2Weights::normalize_chi2_seismo_r_010"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/eval/ratios_chi2.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "normalize_chi2_seismo_r_02"
+mesa_source = "astero/defaults/astero_search.defaults:194"
+rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::AsteroChi2Weights::normalize_chi2_seismo_r_02"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/eval/ratios_chi2.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "normalize_chi2_spectro"
+mesa_source = "astero/defaults/astero_search.defaults:103"
+rust_target = "crates/spyres-astero/src/eval/ratios_chi2.rs::AsteroChi2Weights::normalize_chi2_spectro"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/eval/ratios_chi2.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "nu_lower_factor"
+mesa_source = "astero/defaults/astero_search.defaults:1385"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::nu_lower_factor"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "nu_max"
+mesa_source = "astero/defaults/astero_search.defaults:225"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::nu_max"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "nu_max_sigma"
+mesa_source = "astero/defaults/astero_search.defaults:228"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::nu_max_sigma"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "nu_upper_factor"
+mesa_source = "astero/defaults/astero_search.defaults:1386"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::nu_upper_factor"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "num_digits"
+mesa_source = "astero/defaults/astero_search.defaults:1078"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::num_digits"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "num_smaller_steps_before_age_target"
+mesa_source = "astero/defaults/astero_search.defaults:137"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::num_smaller_steps_before_age_target"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "include_age_in_chi2_spectro or eval_chi2_at_target_age_only (astero/private/astero_support.f90:1490)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_newuoa)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "order_to_save"
+mesa_source = "astero/defaults/astero_search.defaults:1266"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::order_to_save"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "oscillation_code"
+mesa_source = "astero/defaults/astero_search.defaults:1304"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::oscillation_code"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=8 (astero/astero_adipls,astero/astero_gyre,astero/example_astero,astero/fast_from_file,+4)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "param_name"
+mesa_source = "astero/defaults/astero_search.defaults:658"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::param_names"
+python_name = ""
+status = "ported"
+transform = "indexed_array:param_names"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "read_extra_astero_search_inlist"
+mesa_source = "astero/defaults/astero_search.defaults:1417"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::read_extra_astero_search_inlist"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "restart_scan_grid_from_file"
+mesa_source = "astero/defaults/astero_search.defaults:399"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::restart_scan_grid_from_file"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'scan_grid' (astero/private/astero_run_support.f90:181)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_scan_grid)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "restart_simplex_from_file"
+mesa_source = "astero/defaults/astero_search.defaults:509"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::restart_simplex_from_file"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "sample_results_postfix"
+mesa_source = "astero/defaults/astero_search.defaults:1089"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::sample_results_postfix"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "sample_results_prefix"
+mesa_source = "astero/defaults/astero_search.defaults:1088"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::sample_results_prefix"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "save_controls"
+mesa_source = "astero/defaults/astero_search.defaults:1248"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::save_controls"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "save_controls_filename"
+mesa_source = "astero/defaults/astero_search.defaults:1249"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::save_controls_filename"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "save_info_for_last_model"
+mesa_source = "astero/defaults/astero_search.defaults:1209"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::save_info_for_last_model"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "save_mode_filename"
+mesa_source = "astero/defaults/astero_search.defaults:1264"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::save_mode_filename"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "save_mode_model_number"
+mesa_source = "astero/defaults/astero_search.defaults:1263"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::save_mode_model_number"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "save_model_for_best_model"
+mesa_source = "astero/defaults/astero_search.defaults:1191"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::save_model_for_best_model"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "save_next_best_at_higher_frequency"
+mesa_source = "astero/defaults/astero_search.defaults:1223"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::save_next_best_at_higher_frequency"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "save_next_best_at_lower_frequency"
+mesa_source = "astero/defaults/astero_search.defaults:1224"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::save_next_best_at_lower_frequency"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "scan_grid_output_filename"
+mesa_source = "astero/defaults/astero_search.defaults:390"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::scan_grid_output_filename"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'scan_grid' (astero/private/astero_run_support.f90:181)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_scan_grid)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "search_type"
+mesa_source = "astero/defaults/astero_search.defaults:383"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::search_type"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "sigmas_coeff_for_constraint_limit"
+mesa_source = "astero/defaults/astero_search.defaults:906"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::indexed_constraints"
+python_name = ""
+status = "ported"
+transform = "indexed_array:indexed_constraints"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_from_file)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "sigmas_coeff_for_delta_nu_limit"
+mesa_source = "astero/defaults/astero_search.defaults:905"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::sigmas_coeff_for_delta_nu_limit"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_from_file)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_adaptive_random_search"
+mesa_source = "astero/defaults/astero_search.defaults:486"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_adaptive_random_search"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_alpha"
+mesa_source = "astero/defaults/astero_search.defaults:525"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_alpha"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_beta"
+mesa_source = "astero/defaults/astero_search.defaults:533"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_beta"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_centroid_weight_power"
+mesa_source = "astero/defaults/astero_search.defaults:465"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_centroid_weight_power"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_chi2_tol"
+mesa_source = "astero/defaults/astero_search.defaults:453"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_chi2_tol"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_delta"
+mesa_source = "astero/defaults/astero_search.defaults:548"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_delta"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_enforce_bounds"
+mesa_source = "astero/defaults/astero_search.defaults:475"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_enforce_bounds"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_fcn_calls_max"
+mesa_source = "astero/defaults/astero_search.defaults:417"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_fcn_calls_max"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_gamma"
+mesa_source = "astero/defaults/astero_search.defaults:540"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_gamma"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_itermax"
+mesa_source = "astero/defaults/astero_search.defaults:407"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_itermax"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_output_filename"
+mesa_source = "astero/defaults/astero_search.defaults:494"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_output_filename"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_seed"
+mesa_source = "astero/defaults/astero_search.defaults:517"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_seed"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_x_atol"
+mesa_source = "astero/defaults/astero_search.defaults:428"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_x_atol"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "simplex_x_rtol"
+mesa_source = "astero/defaults/astero_search.defaults:429"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::simplex_x_rtol"
+python_name = ""
+status = "inert_unless_enabled"
+transform = "identity"
+read_when = "search_type == 'simplex' (astero/private/astero_run_support.f90:175)"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/fast_simplex)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "surf_coef1_name"
+mesa_source = "astero/defaults/astero_search.defaults:1012"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::surf_coef1_name"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/surface_effects)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "surf_coef2_name"
+mesa_source = "astero/defaults/astero_search.defaults:1013"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::surf_coef2_name"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=2 (astero/example_astero,astero/surface_effects)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "trace_chi2_seismo_delta_nu_info"
+mesa_source = "astero/defaults/astero_search.defaults:209"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::trace_chi2_seismo_delta_nu_info"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "trace_chi2_seismo_frequencies_info"
+mesa_source = "astero/defaults/astero_search.defaults:212"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::trace_chi2_seismo_frequencies_info"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "trace_chi2_seismo_nu_max_info"
+mesa_source = "astero/defaults/astero_search.defaults:210"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::trace_chi2_seismo_nu_max_info"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "trace_chi2_seismo_ratios_info"
+mesa_source = "astero/defaults/astero_search.defaults:211"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::trace_chi2_seismo_ratios_info"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "trace_chi2_spectro_info"
+mesa_source = "astero/defaults/astero_search.defaults:214"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::trace_chi2_spectro_info"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "trace_limits"
+mesa_source = "astero/defaults/astero_search.defaults:1237"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::trace_limits"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "trace_time_in_oscillation_code"
+mesa_source = "astero/defaults/astero_search.defaults:1311"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::trace_time_in_oscillation_code"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "vary_param"
+mesa_source = "astero/defaults/astero_search.defaults:668"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::indexed_params"
+python_name = ""
+status = "ported"
+transform = "indexed_array:indexed_params[].vary"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "write_best_model_data_for_each_sample"
+mesa_source = "astero/defaults/astero_search.defaults:1070"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::write_best_model_data_for_each_sample"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "write_fgong_for_best_model"
+mesa_source = "astero/defaults/astero_search.defaults:1123"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::write_fgong_for_best_model"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "write_fgong_for_each_model"
+mesa_source = "astero/defaults/astero_search.defaults:1104"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::write_fgong_for_each_model"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "write_gyre_for_best_model"
+mesa_source = "astero/defaults/astero_search.defaults:1163"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::write_gyre_for_best_model"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "write_gyre_for_each_model"
+mesa_source = "astero/defaults/astero_search.defaults:1137"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::write_gyre_for_each_model"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "write_profile_for_best_model"
+mesa_source = "astero/defaults/astero_search.defaults:1177"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::write_profile_for_best_model"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=6 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+2)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "Y0"
+mesa_source = "astero/defaults/astero_search.defaults:719"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::y0"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "Y_depends_on_Z"
+mesa_source = "astero/defaults/astero_search.defaults:718"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::y_depends_on_z"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "Y_frac_he3"
+mesa_source = "astero/defaults/astero_search.defaults:730"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::y_frac_he3"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "astero_search_controls"
+mesa_name = "Z_div_X_solar"
+mesa_source = "astero/defaults/astero_search.defaults:112"
+rust_target = "crates/spyres-astero/src/inlist/controls.rs::AsteroSearchControls::z_div_x_solar"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-astero/src/inlist/controls.rs; strict_cases=5 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+1)"
+issues = []
