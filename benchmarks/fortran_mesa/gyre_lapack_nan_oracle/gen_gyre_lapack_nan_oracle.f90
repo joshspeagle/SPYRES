@@ -1,12 +1,13 @@
 ! Program : gen_gyre_lapack_nan_oracle
 ! Purpose : exact IEEE-754 reference rows for DLAPY3, ZLARTG, DZNRM2, ZLASSQ,
 !           ZLARFG, ZSCAL, ZROT, ZLAQR1, ZLAQR0, ZBDSQR, DLADIV, ZGEMM, ZGEMV,
-!           ZGERC, ZLAHQR, ZLAQR3, ZLAQR5, ZLAQR0G, ZDROT, and ZLASR with NaN,
-!           infinite, signed-zero, tiny, huge, and mixed arguments, from the
-!           MESA SDK x86_64-linux-26.6.1 crmath-slot liblapack/libblas that
-!           MESA 26.4.1 links (#1455, #1976, #1981, #1983, #1984). Existing
-!           sections stay unchanged; new sections pin all routed operand orders
-!           (#1980, #1981, #1983, #1984).
+!           ZGERC, ZLAHQR, ZLAQR3, ZLAQR5, ZLAQR0G, ZDROT, ZLASR, ZDSCAL,
+!           ZDOTC, ZDOTU, ZAXPY, ZTRSV, ZLATRS, ZGEBAK, ZTREVC3, and ZGEEV with
+!           NaN, infinite, signed-zero, tiny, huge, and mixed arguments, from
+!           the MESA SDK x86_64-linux-26.6.1 crmath-slot liblapack/libblas that
+!           MESA 26.4.1 links (#1455, #1976, #1981, #1983, #1984, #1988).
+!           Existing sections stay unchanged; new sections pin all routed
+!           operand orders (#1980, #1981, #1983, #1984, #1988).
 !
 ! Usage: gen_gyre_lapack_nan_oracle <out.tsv>
 !
@@ -33,10 +34,28 @@
 !   ZLAQR0G id  wt H_hess(151)       | info w(1..16) H(16x16)
 !   ZDROT   id  c s cx cy            | cx_u cy_u cx_g cy_g  (unit & incx=2)
 !   ZLASR   id  code c1 c2 s1 s2 a.. | a(1..3)              (12 combos)
+!   ZDSCAL  id  da x                 | xu xg                (unit & incx=2)
+!   ZDOTC   id  x(1..2) y(1..2)      | dot_u dot_g          (unit & incx=2)
+!   ZDOTU   id  x(1..2) y(1..2)      | dot_u dot_g          (unit & incx=2)
+!   ZAXPY   id  za x(1..2) y(1..2)   | yu(1..2) yg(1..2)    (unit & incx=2)
+!   ZTRSV   id  code A(3x3) b(1..3)  | xu(1..3) xg(1..3)    (12 combos, incx=2)
+!   ZLATRS  id  code A(3x3) x(1..3)  | scale x(1..3) cnorm(1..3) (12 combos)
+!   ZGEBAK  id  side ilo ihi scale(1..3) V(3x3) | V         (JOB = 'B')
+!   ZTREVC3 id  side howmny blk T(3x3) Q(3x3) | VL (side /= R) VR (side /= L)
+!   ZGEEV   id  n A(n x n)           | info w VL VR, or the ZGEBAL argument number
+!   (code = 6*uplo + 2*trans + diag, uplo U/L, trans N/T/C, diag N/U;
+!    side 0/1/2 = L/R/B, howmny 0/1 = A/B, blk 0/1 = LWORK 6/51)
+
+module xerbla_1988
+   implicit none
+   logical :: xerbla_allowed = .false.
+   integer :: xerbla_info = 0
+end module xerbla_1988
 
 program gen_gyre_lapack_nan_oracle
 
    use ISO_FORTRAN_ENV, only: INT64
+   use xerbla_1988
 
    implicit none
 
@@ -48,13 +67,14 @@ program gen_gyre_lapack_nan_oracle
    real(RD), external :: dlapy3
 
    external :: zlartg, zlassq, zlarfg, zscal, zrot, zlaqr1, zlaqr0, zbdsqr, &
-               dladiv, zgemm, zgemv, zgerc, zlahqr, zlaqr3, zlaqr5, zdrot, zlasr
+               dladiv, zgemm, zgemv, zgerc, zlahqr, zlaqr3, zlaqr5, zdrot, zlasr, &
+               zdscal, zaxpy, ztrsv, zlatrs, zgebak, ztrevc3, zgeev, zlascl, zgebal
    real(RD), external :: dznrm2
 
    call GET_COMMAND_ARGUMENT(1, fname)
    open(NEWUNIT=u, FILE=TRIM(fname), STATUS='REPLACE', ACTION='WRITE')
 
-   write(u, '(A)') '# SPYRES GYRE LAPACK/BLAS NaN and special-value rows (#1455, #1976, #1981, #1983, #1984)'
+   write(u, '(A)') '# SPYRES GYRE LAPACK/BLAS NaN and special-value rows (#1455, #1976, #1981, #1983, #1984, #1988)'
    write(u, '(A)') '# mesa_version: r26.4.1'
    write(u, '(A)') '# mesa_git_commit: c8c202662922a22b3efefa824473ad615c623afd'
    write(u, '(A)') '# mesa_zenodo_record: 19722306'
@@ -170,6 +190,15 @@ program gen_gyre_lapack_nan_oracle
    call emit_zlaqr0g(u)
    call emit_zdrot(u)
    call emit_zlasr(u)
+   call emit_zdscal(u)
+   call emit_zdot(u, 'ZDOTC')
+   call emit_zdot(u, 'ZDOTU')
+   call emit_zaxpy(u)
+   call emit_ztrsv(u)
+   call emit_zlatrs(u)
+   call emit_zgebak(u)
+   call emit_ztrevc3(u)
+   call emit_zgeev(u)
 
    close(u)
 
@@ -2911,4 +2940,524 @@ contains
       end do
    end subroutine emit_zlaqr0g
 
+   ! ---- #1988: ZGEEV with Inf inputs and the routines it routes ----
+
+   function rand_fin_1988(state) result(x)
+      ! Finite and signed-zero values only (no NaN, no Inf).
+      integer(INT64), intent(inout) :: state
+      real(RD)                      :: x
+      real(RD)                      :: f(12)
+      integer                       :: idx
+      f = [0._RD, mkreal(INT(Z'8000000000000000', INT64)), 0.5_RD, -0.5_RD, &
+           1._RD, -1._RD, -2._RD, 3._RD, -0.25_RD, 1.5_RD, 2.75_RD, -3.125_RD]
+      call next_rand_idx(state, 12, idx)
+      x = f(idx)
+   end function rand_fin_1988
+
+   function rand_big_1988(state) result(x)
+      ! rand_mix with huge and tiny finite magnitudes added (ZLATRS scaling).
+      integer(INT64), intent(inout) :: state
+      real(RD)                      :: x
+      integer                       :: r
+      call next_rand_idx(state, 100, r)
+      if (r <= 15) then
+         x = 1.E300_RD
+      else if (r <= 25) then
+         x = -1.E300_RD
+      else if (r <= 30) then
+         x = 1.E-300_RD
+      else
+         x = rand_sparse(state)
+      end if
+   end function rand_big_1988
+
+   subroutine emit_zdscal(u)
+      integer, intent(in) :: u
+      real(RD)            :: da(5), vin(3), vout(4)
+      complex(RD)         :: xu(1), xg(2), x0(6)
+      integer(INT64)      :: rng
+      integer             :: id, i, j, k
+
+      id = 0
+      da = [nan_g(1), nan_pay(9), 0._RD, nan_pay(11), 2._RD]
+      x0 = [CMPLX(nan_g(2), nan_g(3), RD), CMPLX(nan_g(2), 1._RD, RD), &
+            CMPLX(1._RD, nan_g(2), RD), CMPLX(nan_pay(9), 1._RD, RD), &
+            CMPLX(1._RD, nan_pay(10), RD), CMPLX(0._RD, nan_pay(11), RD)]
+      rng = INT(Z'5C2E9A13D7F0B461', INT64)
+      do k = 1, 90
+         if (k <= 30) then
+            i = (k - 1) / 6 + 1
+            j = MOD(k - 1, 6) + 1
+            vin = [da(i), REAL(x0(j)), AIMAG(x0(j))]
+         else
+            vin = [rand_mix(rng), rand_mix(rng), rand_mix(rng)]
+         end if
+         xu(1) = CMPLX(vin(2), vin(3), RD)
+         call zdscal(1, vin(1), xu, 1)
+         xg(1) = CMPLX(vin(2), vin(3), RD)
+         xg(2) = (0._RD, 0._RD)
+         call zdscal(1, vin(1), xg, 2)
+         vout = [REAL(xu(1)), AIMAG(xu(1)), REAL(xg(1)), AIMAG(xg(1))]
+         id = id + 1
+         call write_vec(u, 'ZDSCAL', id, vin, 3, vout, 4)
+      end do
+   end subroutine emit_zdscal
+
+   subroutine emit_zdot(u, sect)
+      ! Unit stride (incx = incy = 1) and general stride (incx = 2).
+      integer, intent(in)      :: u
+      character(*), intent(in) :: sect
+      real(RD)                 :: vin(8), vout(4)
+      complex(RD)              :: x(2), y(2), xg(3), ru, rg
+      complex(RD), external    :: zdotc, zdotu
+      integer(INT64)           :: rng
+      integer                  :: id, k, p, q
+
+      id = 0
+      rng = INT(Z'2F81C6B0E93D5A77', INT64)
+      if (sect == 'ZDOTU') rng = INT(Z'61D3A90B4C7E2F15', INT64)
+      do k = 1, 154
+         if (k <= 64) then
+            ! One NaN and one Inf over all position pairs, finite elsewhere
+            p = (k - 1) / 8 + 1
+            q = MOD(k - 1, 8) + 1
+            vin = [1.5_RD, -0.5_RD, 2._RD, 0.25_RD, -1._RD, 3._RD, 0.5_RD, -2._RD]
+            vin(q) = nan_pay(9)
+            vin(p) = nan_g(p)
+            if (p == q) vin(p) = 0._RD
+         else if (k <= 73) then
+            ! All-distinct NaN payloads, with one position zeroed
+            vin = [(nan_g(p), p = 1, 8)]
+            if (k <= 72) vin(k - 64) = 0._RD
+         else
+            do p = 1, 8
+               vin(p) = rand_sparse(rng)
+            end do
+         end if
+         x = [CMPLX(vin(1), vin(2), RD), CMPLX(vin(3), vin(4), RD)]
+         y = [CMPLX(vin(5), vin(6), RD), CMPLX(vin(7), vin(8), RD)]
+         xg = [x(1), (0._RD, 0._RD), x(2)]
+         if (sect == 'ZDOTC') then
+            ru = zdotc(2, x, 1, y, 1)
+            rg = zdotc(2, xg, 2, y, 1)
+         else
+            ru = zdotu(2, x, 1, y, 1)
+            rg = zdotu(2, xg, 2, y, 1)
+         end if
+         vout = [REAL(ru), AIMAG(ru), REAL(rg), AIMAG(rg)]
+         id = id + 1
+         call write_vec(u, sect, id, vin, 8, vout, 4)
+      end do
+   end subroutine emit_zdot
+
+   subroutine emit_zaxpy(u)
+      integer, intent(in) :: u
+      real(RD)            :: vin(10), vout(8)
+      complex(RD)         :: za, x(2), xg(3), yu(2), yg(2)
+      integer(INT64)      :: rng
+      integer             :: id, k, p, q
+
+      id = 0
+      rng = INT(Z'7A0F3E5C19B2D648', INT64)
+      do k = 1, 180
+         if (k <= 100) then
+            p = (k - 1) / 10 + 1
+            q = MOD(k - 1, 10) + 1
+            vin = [1.5_RD, -0.5_RD, 2._RD, 0.25_RD, -1._RD, 3._RD, 0.5_RD, -2._RD, &
+                   -0.25_RD, 1._RD]
+            vin(q) = nan_pay(9)
+            vin(p) = nan_g(MOD(p - 1, 8) + 1)
+            if (p == q) vin(p) = 0._RD
+         else
+            do p = 1, 10
+               vin(p) = rand_sparse(rng)
+            end do
+         end if
+         za = CMPLX(vin(1), vin(2), RD)
+         x = [CMPLX(vin(3), vin(4), RD), CMPLX(vin(5), vin(6), RD)]
+         yu = [CMPLX(vin(7), vin(8), RD), CMPLX(vin(9), vin(10), RD)]
+         yg = yu
+         xg = [x(1), (0._RD, 0._RD), x(2)]
+         call zaxpy(2, za, x, 1, yu, 1)
+         call zaxpy(2, za, xg, 2, yg, 1)
+         vout = [REAL(yu(1)), AIMAG(yu(1)), REAL(yu(2)), AIMAG(yu(2)), &
+                 REAL(yg(1)), AIMAG(yg(1)), REAL(yg(2)), AIMAG(yg(2))]
+         id = id + 1
+         call write_vec(u, 'ZAXPY', id, vin, 10, vout, 8)
+      end do
+   end subroutine emit_zaxpy
+
+   subroutine tri_opts(code, uplo, trans, diag)
+      integer, intent(in)    :: code
+      character, intent(out) :: uplo, trans, diag
+      uplo = MERGE('U', 'L', code / 6 == 0)
+      trans = 'NTC'(MOD(code / 2, 3) + 1:MOD(code / 2, 3) + 1)
+      diag = MERGE('N', 'U', MOD(code, 2) == 0)
+   end subroutine tri_opts
+
+   subroutine emit_ztrsv(u)
+      ! Codes 0..11: uplo (U, L) x trans (N, T, C) x diag (N, U), 3x3.
+      integer, intent(in) :: u
+      real(RD)            :: vin(25), vout(12)
+      complex(RD)         :: a(3, 3), xu(3), xg(6)
+      character           :: uplo, trans, diag
+      integer(INT64)      :: rng
+      integer             :: id, code, k, p
+
+      id = 0
+      rng = INT(Z'0D9E4B7A3C2F1865', INT64)
+      do code = 0, 11
+         do k = 1, 32
+            vin(1) = DBLE(code)
+            do p = 2, 25
+               vin(p) = rand_sparse(rng)
+            end do
+            ! Alternate which part of each diagonal entry dominates, so both
+            ! Smith branches (|re| < |im| and |re| >= |im|) are taken.
+            if (MOD(k, 2) == 0) then
+               vin(2:3) = [0.5_RD, -2._RD]; vin(10:11) = [0.25_RD, 1.5_RD]
+               vin(18:19) = [-0.5_RD, 3._RD]
+            end if
+            call tri_opts(code, uplo, trans, diag)
+            do p = 1, 9
+               a(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1) = CMPLX(vin(2*p), vin(2*p + 1), RD)
+            end do
+            do p = 1, 3
+               xu(p) = CMPLX(vin(18 + 2*p), vin(19 + 2*p), RD)
+            end do
+            xg = (0._RD, 0._RD)
+            xg(1) = xu(1); xg(3) = xu(2); xg(5) = xu(3)
+            call ztrsv(uplo, trans, diag, 3, a, 3, xu, 1)
+            call ztrsv(uplo, trans, diag, 3, a, 3, xg, 2)
+            do p = 1, 3
+               vout(2*p - 1) = REAL(xu(p)); vout(2*p) = AIMAG(xu(p))
+               vout(5 + 2*p) = REAL(xg(2*p - 1)); vout(6 + 2*p) = AIMAG(xg(2*p - 1))
+            end do
+            id = id + 1
+            call write_vec(u, 'ZTRSV', id, vin, 25, vout, 12)
+         end do
+      end do
+   end subroutine emit_ztrsv
+
+   subroutine emit_zlatrs(u)
+      ! Codes 0..11 as in ZTRSV, NORMIN = 'N'; huge entries force TSCAL < 1 and
+      ! the scaled sums (zlatrs.f, USCAL /= 1).
+      integer, intent(in) :: u
+      real(RD)            :: vin(25), vout(10), scale, cnorm(3)
+      complex(RD)         :: a(3, 3), x(3)
+      character           :: uplo, trans, diag
+      integer(INT64)      :: rng
+      integer             :: id, code, k, p, info
+
+      id = 0
+      rng = INT(Z'3B6D0F82A51C9E47', INT64)
+      do code = 0, 11
+         do k = 1, 24
+            vin(1) = DBLE(code)
+            do p = 2, 25
+               vin(p) = rand_big_1988(rng)
+            end do
+            call tri_opts(code, uplo, trans, diag)
+            do p = 1, 9
+               a(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1) = CMPLX(vin(2*p), vin(2*p + 1), RD)
+            end do
+            do p = 1, 3
+               x(p) = CMPLX(vin(18 + 2*p), vin(19 + 2*p), RD)
+            end do
+            call zlatrs(uplo, trans, diag, 'N', 3, a, 3, x, scale, cnorm, info)
+            vout(1) = scale
+            do p = 1, 3
+               vout(2*p) = REAL(x(p)); vout(2*p + 1) = AIMAG(x(p))
+            end do
+            vout(8:10) = cnorm
+            id = id + 1
+            call write_vec(u, 'ZLATRS', id, vin, 25, vout, 10)
+         end do
+      end do
+   end subroutine emit_zlatrs
+
+   subroutine emit_zgebak(u)
+      ! JOB = 'B', ILO = 1, IHI = 3: SIDE = 'R' scales by SCALE(i), SIDE = 'L'
+      ! by 1/SCALE(i).
+      integer, intent(in) :: u
+      real(RD)            :: vin(24), vout(18), sc(3)
+      complex(RD)         :: v(3, 3)
+      integer(INT64)      :: rng
+      integer             :: id, k, p, side, info
+
+      id = 0
+      rng = INT(Z'48C1E07B9A3F2D56', INT64)
+      do side = 0, 1
+         do k = 1, 60
+            vin(1:3) = [DBLE(side), 1._RD, 3._RD]
+            do p = 4, 24
+               vin(p) = rand_mix(rng)
+            end do
+            sc = vin(4:6)
+            do p = 1, 9
+               v(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1) = CMPLX(vin(5 + 2*p), vin(6 + 2*p), RD)
+            end do
+            call zgebak('B', MERGE('L', 'R', side == 0), 3, 1, 3, sc, 3, v, 3, info)
+            do p = 1, 9
+               vout(2*p - 1) = REAL(v(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1))
+               vout(2*p) = AIMAG(v(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1))
+            end do
+            id = id + 1
+            call write_vec(u, 'ZGEBAK', id, vin, 24, vout, 18)
+         end do
+      end do
+   end subroutine emit_zgebak
+
+   subroutine emit_ztrevc3(u)
+      ! SIDE (L, R, B) x HOWMNY (A, B) x LWORK (6: NB = 1, 51: blocked NB = 8),
+      ! n = 3. T (upper triangular) and Q carry NaN and Inf; the left vectors
+      ! go through the conjugate-transposed ZLATRS path.
+      integer, intent(in) :: u
+      real(RD)            :: vin(39), vout(36), rw(3)
+      complex(RD)         :: t(3, 3), q(3, 3), vl(3, 3), vr(3, 3), wk(51)
+      logical             :: sel(3)
+      character           :: side
+      integer(INT64)      :: rng
+      integer             :: id, k, p, s, hw, blk, info, m, nout, lw
+
+      id = 0
+      rng = INT(Z'1E7B4C9F02A6D38B', INT64)
+      sel = .false.
+      do s = 0, 2
+         do hw = 0, 1
+            do blk = 0, 1
+               do k = 1, 10
+                  vin(1:3) = [DBLE(s), DBLE(hw), DBLE(blk)]
+                  do p = 1, 9
+                     if (MOD(p - 1, 3) <= (p - 1) / 3) then
+                        vin(2 + 2*p) = rand_spec_or_fin_g(rng)
+                        vin(3 + 2*p) = rand_spec_or_fin_g(rng)
+                     else
+                        vin(2 + 2*p) = 0._RD
+                        vin(3 + 2*p) = 0._RD
+                     end if
+                     t(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1) = CMPLX(vin(2 + 2*p), vin(3 + 2*p), RD)
+                  end do
+                  do p = 1, 9
+                     vin(20 + 2*p) = rand_spec_or_fin_g(rng)
+                     vin(21 + 2*p) = rand_spec_or_fin_g(rng)
+                     q(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1) = CMPLX(vin(20 + 2*p), vin(21 + 2*p), RD)
+                  end do
+                  vl = q
+                  vr = q
+                  side = 'LRB'(s + 1:s + 1)
+                  lw = MERGE(6, 51, blk == 0)
+                  call ztrevc3(side, MERGE('A', 'B', hw == 0), sel, 3, t, 3, vl, 3, vr, 3, &
+                     3, m, wk, lw, rw, 3, info)
+                  nout = 0
+                  if (s /= 1) then
+                     do p = 1, 9
+                        vout(nout + 1) = REAL(vl(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1))
+                        vout(nout + 2) = AIMAG(vl(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1))
+                        nout = nout + 2
+                     end do
+                  end if
+                  if (s /= 0) then
+                     do p = 1, 9
+                        vout(nout + 1) = REAL(vr(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1))
+                        vout(nout + 2) = AIMAG(vr(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1))
+                        nout = nout + 2
+                     end do
+                  end if
+                  id = id + 1
+                  call write_vec(u, 'ZTREVC3', id, vin, 39, vout, nout)
+               end do
+            end do
+         end do
+      end do
+
+      ! SMIN = MAX(CABS1(T(KI,KI))*ULP, SMLNUM) with a NaN T(KI,KI) next to a
+      ! zero diagonal entry that the SMIN fix-up would replace: T(3,3) = NaN,
+      ! T(1,1) = 0 (right vectors) and T(1,1) = NaN, T(3,3) = 0 (left vectors).
+      do s = 0, 2
+         do blk = 0, 1
+            do k = 1, 2
+               vin(1:3) = [DBLE(s), 0._RD, DBLE(blk)]
+               vin(4:21) = 0._RD
+               vin(4:5) = [0.5_RD, -1._RD]             ! T(1,1)
+               vin(10:11) = [1._RD, 2._RD]             ! T(1,2)
+               vin(12:13) = [-1.5_RD, 0.25_RD]         ! T(2,2)
+               vin(16:17) = [3._RD, -0.5_RD]           ! T(1,3)
+               vin(18:19) = [0.75_RD, 1._RD]           ! T(2,3)
+               vin(20:21) = [-2._RD, 0.5_RD]           ! T(3,3)
+               if (k == 1) then
+                  vin(20:21) = [nan_g(1), 1._RD]
+                  vin(4:5) = 0._RD
+               else
+                  vin(4:5) = [nan_g(3), -1._RD]
+                  vin(20:21) = 0._RD
+               end if
+               vin(22:39) = 0._RD
+               vin(22) = 1._RD; vin(30) = 1._RD; vin(38) = 1._RD
+               do p = 1, 9
+                  t(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1) = CMPLX(vin(2 + 2*p), vin(3 + 2*p), RD)
+                  q(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1) = CMPLX(vin(20 + 2*p), vin(21 + 2*p), RD)
+               end do
+               vl = q
+               vr = q
+               side = 'LRB'(s + 1:s + 1)
+               lw = MERGE(6, 51, blk == 0)
+               call ztrevc3(side, 'A', sel, 3, t, 3, vl, 3, vr, 3, 3, m, wk, lw, rw, 3, info)
+               nout = 0
+               if (s /= 1) then
+                  do p = 1, 9
+                     vout(nout + 1) = REAL(vl(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1))
+                     vout(nout + 2) = AIMAG(vl(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1))
+                     nout = nout + 2
+                  end do
+               end if
+               if (s /= 0) then
+                  do p = 1, 9
+                     vout(nout + 1) = REAL(vr(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1))
+                     vout(nout + 2) = AIMAG(vr(MOD(p - 1, 3) + 1, (p - 1) / 3 + 1))
+                     nout = nout + 2
+                  end do
+               end if
+               id = id + 1
+               call write_vec(u, 'ZTREVC3', id, vin, 39, vout, nout)
+            end do
+         end do
+      end do
+   end subroutine emit_ztrevc3
+
+   subroutine run_zgeev_case(u, id, n, vin)
+      ! JOBVL = JOBVR = 'V', LDA = N, LWORK = 2N (the GYRE magnus.rs call).
+      ! The SDK XERBLA returns here, and SDK ZGEEV then carries on with ILO and
+      ! IHI undefined, which corrupts memory. So the prefix of ZGEEV
+      ! (zgeev.f: ZLANGE, the ZLASCL scaling, ZGEBAL) is first replayed on a
+      ! copy with the same SDK routines, and ZGEEV itself is called only when
+      ! that prefix raises no argument error. A row whose prefix does raise one
+      ! (ZGEBAL argument 3: a NaN after scaling an infinite norm) records the
+      ! argument number alone.
+      integer, intent(in)    :: u, n
+      integer, intent(inout) :: id
+      real(RD), intent(in)   :: vin(:)
+      real(RD)               :: vout(111), rw(2*n), rdum(1), anrm, eps, smlnum, &
+                                bignum, cscale
+      complex(RD)            :: a(n, n), ac(n, n), w(n), vl(n, n), vr(n, n), wk(2*n)
+      integer                :: p, info, nout, ilo, ihi, ierr
+      real(RD), external     :: zlange, dlamch
+
+      do p = 1, n*n
+         a(MOD(p - 1, n) + 1, (p - 1) / n + 1) = CMPLX(vin(2*p), vin(2*p + 1), RD)
+      end do
+      ac = a
+      eps = dlamch('P')
+      smlnum = dlamch('S')
+      bignum = 1._RD / smlnum
+      smlnum = SQRT(smlnum) / eps
+      bignum = 1._RD / smlnum
+      anrm = zlange('M', n, n, ac, n, rdum)
+      cscale = 0._RD
+      if (anrm > 0._RD .and. anrm < smlnum) then
+         cscale = smlnum
+      else if (anrm > bignum) then
+         cscale = bignum
+      end if
+      xerbla_info = 0
+      xerbla_allowed = .true.
+      if (cscale /= 0._RD) call zlascl('G', 0, 0, anrm, cscale, n, n, ac, n, ierr)
+      call zgebal('B', n, ac, n, ilo, ihi, rw, ierr)
+      xerbla_allowed = .false.
+      if (xerbla_info /= 0) then
+         vout(1) = DBLE(xerbla_info)
+         nout = 1
+      else
+         call zgeev('V', 'V', n, a, n, w, vl, n, vr, n, wk, 2*n, rw, info)
+         vout(1) = DBLE(info)
+         nout = 1
+         do p = 1, n
+            vout(nout + 1) = REAL(w(p)); vout(nout + 2) = AIMAG(w(p)); nout = nout + 2
+         end do
+         do p = 1, n*n
+            vout(nout + 1) = REAL(vl(MOD(p - 1, n) + 1, (p - 1) / n + 1))
+            vout(nout + 2) = AIMAG(vl(MOD(p - 1, n) + 1, (p - 1) / n + 1))
+            nout = nout + 2
+         end do
+         do p = 1, n*n
+            vout(nout + 1) = REAL(vr(MOD(p - 1, n) + 1, (p - 1) / n + 1))
+            vout(nout + 2) = AIMAG(vr(MOD(p - 1, n) + 1, (p - 1) / n + 1))
+            nout = nout + 2
+         end do
+      end if
+      id = id + 1
+      call write_vec(u, 'ZGEEV', id, vin, 1 + 2*n*n, vout, nout)
+   end subroutine run_zgeev_case
+
+   subroutine emit_zgeev(u)
+      ! Finite matrices with one to three +-Inf entries, n = 2..5, plus the
+      ! #1987 review reproducer (#1988, its row 7001).
+      integer, intent(in) :: u
+      real(RD)            :: vin(51)
+      integer(INT64)      :: rng, bits(51)
+      integer             :: id, k, n, p, ninf, pos
+
+      id = 0
+      bits = [INT(Z'4014000000000000', INT64), INT(Z'8000000000000000', INT64), &
+         INT(Z'3FF0000000000000', INT64), INT(Z'3FC353F7CED91687', INT64), &
+         INT(Z'400D126E978D4FDF', INT64), INT(Z'BFD10624DD2F1AA0', INT64), &
+         INT(Z'0000000000000000', INT64), INT(Z'4008000000000000', INT64), &
+         INT(Z'3FD0000000000000', INT64), INT(Z'0000000000000000', INT64), &
+         INT(Z'4000000000000000', INT64), INT(Z'C000000000000000', INT64), &
+         INT(Z'3FD0000000000000', INT64), INT(Z'8000000000000000', INT64), &
+         INT(Z'BFFEFDF3B645A1CB', INT64), INT(Z'8000000000000000', INT64), &
+         INT(Z'3FE3E76C8B439581', INT64), INT(Z'3FC0624DD2F1A9FC', INT64), &
+         INT(Z'C008000000000000', INT64), INT(Z'BF9374BC6A7EF9DB', INT64), &
+         INT(Z'3FE0000000000000', INT64), INT(Z'BFE4E5604189374C', INT64), &
+         INT(Z'40055C28F5C28F5C', INT64), INT(Z'400199999999999A', INT64), &
+         INT(Z'4000000000000000', INT64), INT(Z'0000000000000000', INT64), &
+         INT(Z'0000000000000000', INT64), INT(Z'3FF649BA5E353F7D', INT64), &
+         INT(Z'3FDB333333333333', INT64), INT(Z'0000000000000000', INT64), &
+         INT(Z'FFF0000000000000', INT64), INT(Z'3FFF74BC6A7EF9DB', INT64), &
+         INT(Z'3FF8D4FDF3B645A2', INT64), INT(Z'40039374BC6A7EFA', INT64), &
+         INT(Z'BFFCA3D70A3D70A4', INT64), INT(Z'0000000000000000', INT64), &
+         INT(Z'C000000000000000', INT64), INT(Z'BFF0000000000000', INT64), &
+         INT(Z'C00D74BC6A7EF9DB', INT64), INT(Z'BFF0000000000000', INT64), &
+         INT(Z'C00A5810624DD2F2', INT64), INT(Z'3FE0000000000000', INT64), &
+         INT(Z'3FD0000000000000', INT64), INT(Z'3FE0000000000000', INT64), &
+         INT(Z'4008000000000000', INT64), INT(Z'400DFBE76C8B4396', INT64), &
+         INT(Z'40099DB22D0E5604', INT64), INT(Z'4008000000000000', INT64), &
+         INT(Z'3FF1AE147AE147AE', INT64), INT(Z'C000000000000000', INT64), &
+         INT(Z'C000000000000000', INT64)]
+      do p = 1, 51
+         vin(p) = mkreal(bits(p))
+      end do
+      call run_zgeev_case(u, id, 5, vin)
+
+      rng = INT(Z'6A1F0C3D8E52B947', INT64)
+      do k = 1, 160
+         n = MOD(k - 1, 4) + 2
+         vin(1) = DBLE(n)
+         do p = 2, 1 + 2*n*n
+            vin(p) = rand_fin_1988(rng)
+         end do
+         call next_rand_idx(rng, 3, ninf)
+         do p = 1, ninf
+            call next_rand_idx(rng, 2*n*n, pos)
+            vin(1 + pos) = MERGE(nan_pay(9), nan_pay(10), MOD(pos, 2) == 0)
+         end do
+         call run_zgeev_case(u, id, n, vin(1:1 + 2*n*n))
+      end do
+   end subroutine emit_zgeev
+
 end program gen_gyre_lapack_nan_oracle
+
+subroutine xerbla(srname, info)
+   ! Records the first argument error of a ZGEEV row (#1988). Anywhere else an
+   ! argument error stops the generator, as the SDK XERBLA does.
+   use xerbla_1988
+   implicit none
+   character(*), intent(in) :: srname
+   integer, intent(in)      :: info
+   if (.not. xerbla_allowed) then
+      write(*, '(A,A,A,I0)') 'XERBLA: ', srname, ' argument ', info
+      error stop 1
+   end if
+   if (xerbla_info == 0) xerbla_info = info
+end subroutine xerbla
+
