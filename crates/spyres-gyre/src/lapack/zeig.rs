@@ -392,7 +392,8 @@ pub fn zgebak(
         }
         if leftv {
             for i in ilo..=ihi {
-                let s = 1.0 / scale[i - 1];
+                // zgebak.o +0x3f7
+                let s = f_div_mesa(1.0, scale[i - 1]);
                 zdscal(m, s, &mut v[ix(i, 1, ldv)..], ldv);
             }
         }
@@ -1408,6 +1409,37 @@ pub fn zhseqr(
     Ok((Cplx::from_real(work1), info))
 }
 
+/// One term of the scaled `ZLATRS` transposed sum
+/// `CSUMJ = CSUMJ + (A(I,J)*USCAL)*X(I)` (`DCONJG(A(I,J))` for `TRANS = 'C'`;
+/// `zlatrs.f:797, 801, 931, 936`, LAPACK 3.12.0), in the `zlatrs.o` operand
+/// order (#1988): the `TRANS = 'T'` loops at
+/// `+0x19c0` (upper) and `+0x1d70` (lower), `TRANS = 'C'` at `+0x2420` and
+/// `+0x2670`. In `P = A*USCAL` the real part has `USCAL` as the `mulpd`
+/// destination; in `P*X` the imaginary part has `P%im*X%re` as the `addpd`
+/// destination; the sum keeps `CSUMJ` as the destination.
+fn zlatrs_csumj_term(
+    csumj: Cplx,
+    a: Cplx,
+    conj: bool,
+    u: Cplx,
+    x: Cplx,
+) -> Cplx {
+    // `DCONJG` is the `xorpd` at `+0x244a` / `+0x2690`.
+    let ai = if conj { -a.im } else { a.im };
+    let p_re = f_sub_mesa(f_mul_mesa(u.re, a.re), f_mul_mesa(u.im, ai));
+    let p_im = if conj {
+        // `+0x2457`, `+0x2453`, `+0x246b`: (-a.im)*u.re + a.re*u.im
+        f_add_mesa(f_mul_mesa(ai, u.re), f_mul_mesa(a.re, u.im))
+    } else {
+        // `+0x19f1`, `+0x19ed`, `+0x1a02`: a.re*u.im + a.im*u.re
+        f_add_mesa(f_mul_mesa(a.re, u.im), f_mul_mesa(ai, u.re))
+    };
+    // `+0x1a06..+0x1a1e`
+    let t_re = f_sub_mesa(f_mul_mesa(p_re, x.re), f_mul_mesa(p_im, x.im));
+    let t_im = f_add_mesa(f_mul_mesa(p_im, x.re), f_mul_mesa(p_re, x.im));
+    Cplx::new(f_add_mesa(csumj.re, t_re), f_add_mesa(csumj.im, t_im))
+}
+
 /// `ZLATRS` (`SRC/zlatrs.f`): solve triangular system `op(A)*x = scale*b`
 /// avoiding overflow. Returns `scale`.
 ///
@@ -1753,7 +1785,19 @@ pub fn zlatrs(
                 }
                 if upper {
                     if ju > 1 {
-                        let za = -Cplx::real_mul(tscal, x[ju - 1]);
+                        // `zlatrs.o +0x1797..+0x17ea`: `x.re` / `x.im` are
+                        // `mulpd` dst and `x.im * tscal` is `addpd` dst.
+                        let xj_c = x[ju - 1];
+                        let za = -Cplx::new(
+                            f_sub_mesa(
+                                f_mul_mesa(xj_c.re, tscal),
+                                f_mul_mesa(xj_c.im, 0.0),
+                            ),
+                            f_add_mesa(
+                                f_mul_mesa(xj_c.im, tscal),
+                                f_mul_mesa(xj_c.re, 0.0),
+                            ),
+                        );
                         let col =
                             a[ix(1, ju, lda)..ix(ju - 1, ju, lda) + 1].to_vec();
                         zaxpy(ju - 1, za, &col, 1, x, 1);
@@ -1761,7 +1805,19 @@ pub fn zlatrs(
                         xmax = dcabs1(x[i - 1]);
                     }
                 } else if ju < n {
-                    let za = -Cplx::real_mul(tscal, x[ju - 1]);
+                    // `zlatrs.o +0xb8d..+0xbe6`: `x.re` / `x.im` are `mulpd`
+                    // dst and `x.re * 0.0` is `addpd` dst.
+                    let xj_c = x[ju - 1];
+                    let za = -Cplx::new(
+                        f_sub_mesa(
+                            f_mul_mesa(xj_c.re, tscal),
+                            f_mul_mesa(xj_c.im, 0.0),
+                        ),
+                        f_add_mesa(
+                            f_mul_mesa(xj_c.re, 0.0),
+                            f_mul_mesa(xj_c.im, tscal),
+                        ),
+                    );
                     zaxpy(
                         n - ju,
                         za,
@@ -1835,21 +1891,23 @@ pub fn zlatrs(
                     }
                 } else if upper {
                     for i in 1..ju {
-                        let aij = if tran_t {
-                            a[ix(i, ju, lda)]
-                        } else {
-                            a[ix(i, ju, lda)].conj()
-                        };
-                        csumj = csumj + (aij * uscal) * x[i - 1];
+                        csumj = zlatrs_csumj_term(
+                            csumj,
+                            a[ix(i, ju, lda)],
+                            !tran_t,
+                            uscal,
+                            x[i - 1],
+                        );
                     }
                 } else if ju < n {
                     for i in ju + 1..=n {
-                        let aij = if tran_t {
-                            a[ix(i, ju, lda)]
-                        } else {
-                            a[ix(i, ju, lda)].conj()
-                        };
-                        csumj = csumj + (aij * uscal) * x[i - 1];
+                        csumj = zlatrs_csumj_term(
+                            csumj,
+                            a[ix(i, ju, lda)],
+                            !tran_t,
+                            uscal,
+                            x[i - 1],
+                        );
                     }
                 }
                 if uscal.feq(Cplx::from_real(tscal)) {
@@ -2005,7 +2063,9 @@ pub fn ztrevc3(
             if somev && !select[ki - 1] {
                 continue;
             }
-            let smin = fmax(ulp * dcabs1(t[ix(ki, ki, ldt)]), smlnum);
+            // ztrevc3.o +0x73d
+            let smin =
+                fmax(f_mul_mesa(dcabs1(t[ix(ki, ki, ldt)]), ulp), smlnum);
             work[ki - 1 + iv * n] = ONE;
             for k in 1..ki {
                 work[k - 1 + iv * n] = -t[ix(k, ki, ldt)];
@@ -2039,7 +2099,8 @@ pub fn ztrevc3(
                     1,
                 );
                 let ii = izamax(ki, &vr[ix(1, is_col, ldvr)..], 1);
-                let remax = 1.0 / dcabs1(vr[ix(ii, is_col, ldvr)]);
+                // ztrevc3.o +0x9e8
+                let remax = f_div_mesa(1.0, dcabs1(vr[ix(ii, is_col, ldvr)]));
                 zdscal(ki, remax, &mut vr[ix(1, is_col, ldvr)..], 1);
                 for k in ki + 1..=n {
                     vr[ix(k, is_col, ldvr)] = ZERO;
@@ -2063,7 +2124,8 @@ pub fn ztrevc3(
                     )?;
                 }
                 let ii = izamax(n, &vr[ix(1, ki, ldvr)..], 1);
-                let remax = 1.0 / dcabs1(vr[ix(ii, ki, ldvr)]);
+                // ztrevc3.o +0xdbd
+                let remax = f_div_mesa(1.0, dcabs1(vr[ix(ii, ki, ldvr)]));
                 zdscal(n, remax, &mut vr[ix(1, ki, ldvr)..], 1);
             } else {
                 for k in ki + 1..=n {
@@ -2088,7 +2150,11 @@ pub fn ztrevc3(
                     )?;
                     for k in iv..=nb {
                         let ii = izamax(n, &work[(nb + k) * n..], 1);
-                        let remax = 1.0 / dcabs1(work[ii - 1 + (nb + k) * n]);
+                        // ztrevc3.o +0x124b
+                        let remax = f_div_mesa(
+                            1.0,
+                            dcabs1(work[ii - 1 + (nb + k) * n]),
+                        );
                         zdscal(n, remax, &mut work[(nb + k) * n..], 1);
                     }
                     zlacpy(
@@ -2119,7 +2185,9 @@ pub fn ztrevc3(
             if somev && !select[ki - 1] {
                 continue;
             }
-            let smin = fmax(ulp * dcabs1(t[ix(ki, ki, ldt)]), smlnum);
+            // ztrevc3.o +0xc42
+            let smin =
+                fmax(f_mul_mesa(dcabs1(t[ix(ki, ki, ldt)]), ulp), smlnum);
             work[ki - 1 + iv * n] = ONE;
             for k in ki + 1..=n {
                 work[k - 1 + iv * n] = -t[ix(ki, k, ldt)].conj();
@@ -2154,7 +2222,8 @@ pub fn ztrevc3(
                 );
                 let ii =
                     izamax(n - ki + 1, &vl[ix(ki, is_col, ldvl)..], 1) + ki - 1;
-                let remax = 1.0 / dcabs1(vl[ix(ii, is_col, ldvl)]);
+                // ztrevc3.o +0x13a5
+                let remax = f_div_mesa(1.0, dcabs1(vl[ix(ii, is_col, ldvl)]));
                 zdscal(n - ki + 1, remax, &mut vl[ix(ki, is_col, ldvl)..], 1);
                 for k in 1..ki {
                     vl[ix(k, is_col, ldvl)] = ZERO;
@@ -2178,7 +2247,8 @@ pub fn ztrevc3(
                     )?;
                 }
                 let ii = izamax(n, &vl[ix(1, ki, ldvl)..], 1);
-                let remax = 1.0 / dcabs1(vl[ix(ii, ki, ldvl)]);
+                // ztrevc3.o +0x1604
+                let remax = f_div_mesa(1.0, dcabs1(vl[ix(ii, ki, ldvl)]));
                 zdscal(n, remax, &mut vl[ix(1, ki, ldvl)..], 1);
             } else {
                 for k in 1..ki {
@@ -2203,7 +2273,11 @@ pub fn ztrevc3(
                     )?;
                     for k in 1..=iv {
                         let ii = izamax(n, &work[(nb + k) * n..], 1);
-                        let remax = 1.0 / dcabs1(work[ii - 1 + (nb + k) * n]);
+                        // ztrevc3.o +0x189f
+                        let remax = f_div_mesa(
+                            1.0,
+                            dcabs1(work[ii - 1 + (nb + k) * n]),
+                        );
                         zdscal(n, remax, &mut work[(nb + k) * n..], 1);
                     }
                     zlacpy(
@@ -2229,21 +2303,48 @@ pub fn ztrevc3(
     Ok((m, maxwrk))
 }
 
+/// `ZGEEV` eigenvector normalisation (`zgeev.f:446-454` for VL,
+/// `zgeev.f:471-479` for VR). `pair_im_first` is the `addpd` order of
+/// the vectorised `RWORK(K) = DBLE(V(K,I))**2 + AIMAG(V(K,I))**2` loop, which
+/// handles `K = 1..2*(N/2)` in pairs; the scalar tail (odd `N`, including
+/// `N = 1`) uses the opposite order (`zgeev.o`).
 fn normalize_c_eigenvectors(
     n: usize,
     v: &mut [Cplx],
     ldv: usize,
     rwork: &mut [f64],
+    pair_im_first: bool,
 ) {
+    let paired = n - n % 2;
     for i in 1..=n {
-        let scl = 1.0 / dznrm2(n, &v[ix(1, i, ldv)..], 1);
+        // `zgeev.o +0x6a6` (VR) / `+0xeea` (VL)
+        let scl = f_div_mesa(1.0, dznrm2(n, &v[ix(1, i, ldv)..], 1));
         zdscal(n, scl, &mut v[ix(1, i, ldv)..], 1);
         for k in 1..=n {
             let z = v[ix(k, i, ldv)];
-            rwork[k - 1] = z.re * z.re + z.im * z.im;
+            let re2 = f_mul_mesa(z.re, z.re);
+            let im2 = f_mul_mesa(z.im, z.im);
+            // VR: pairs `zgeev.o +0x71b..+0x723` (im^2 + re^2), tail
+            // `+0x769..+0x777` (re^2 + im^2). VL: pairs `+0xf5b..+0xf63`
+            // (re^2 + im^2), tail `+0xfa9..+0xfb7` (im^2 + re^2).
+            let im_first = (k <= paired) == pair_im_first;
+            rwork[k - 1] = if im_first {
+                f_add_mesa(im2, re2)
+            } else {
+                f_add_mesa(re2, im2)
+            };
         }
         let k = idamax(n, rwork, 1);
-        let tmp = v[ix(k, i, ldv)].conj().div_real(rwork[k - 1].sqrt());
+        let z = v[ix(k, i, ldv)];
+        // `zgeev.o +0x7e5..+0x826` (VR) / `+0x1023..+0x1064` (VL):
+        // `(-z.im) * ratio` is the `addsd` destination of `tr`.
+        let conj_im = -z.im;
+        let r = f_sqrt_mesa(rwork[k - 1]);
+        let ratio = f_div_mesa(0.0, r);
+        let div = f_add_mesa(r, f_mul_mesa(0.0, ratio));
+        let tr = f_add_mesa(f_mul_mesa(conj_im, ratio), z.re);
+        let ti = f_sub_mesa(conj_im, f_mul_mesa(z.re, ratio));
+        let tmp = Cplx::new(f_div_mesa(tr, div), f_div_mesa(ti, div));
         zscal(n, tmp, &mut v[ix(1, i, ldv)..], 1);
         v[ix(k, i, ldv)] = Cplx::new(v[ix(k, i, ldv)].re, 0.0);
     }
@@ -2386,11 +2487,11 @@ pub fn zgeev(
         let mut rwork_norm = vec![0.0_f64; n];
         if wantvl {
             zgebak(b'B', b'L', n, ilo, ihi, &scale_bal, n, vl, ldvl)?;
-            normalize_c_eigenvectors(n, vl, ldvl, &mut rwork_norm);
+            normalize_c_eigenvectors(n, vl, ldvl, &mut rwork_norm, false);
         }
         if wantvr {
             zgebak(b'B', b'R', n, ilo, ihi, &scale_bal, n, vr, ldvr)?;
-            normalize_c_eigenvectors(n, vr, ldvr, &mut rwork_norm);
+            normalize_c_eigenvectors(n, vr, ldvr, &mut rwork_norm, true);
         }
     }
 
