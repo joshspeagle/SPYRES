@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import pathlib
@@ -10,8 +11,11 @@ import stat
 import subprocess
 import sys
 import tomllib
+import types
+from collections.abc import Sequence
 
 import pytest
+import yaml
 
 pytestmark = pytest.mark.invariant
 
@@ -671,3 +675,339 @@ def test_run_module_hex_tests_preserves_default_compiler_and_package_count(
         run_module_hex_tests.MODULES_IN_INSTALL_ORDER
     )
     assert len(summary["modules"]) == 1
+
+
+def _write_synthetic_oracle_repo(
+    root: pathlib.Path,
+    *,
+    extra_subdirs: Sequence[str] = (),
+    metadata_extra: str = "",
+    exempt_toml: str = "",
+) -> tuple[pathlib.Path, pathlib.Path]:
+    """Create a minimal synthetic repository with ``oracle_suites.toml``."""
+    bm_dir = root / "benchmarks" / "fortran_mesa"
+    (bm_dir / "recipes").mkdir(parents=True, exist_ok=True)
+    (bm_dir / "suite_a").mkdir(parents=True, exist_ok=True)
+    for sub in extra_subdirs:
+        (bm_dir / sub).mkdir(parents=True, exist_ok=True)
+    manifest = bm_dir / "oracle_suites.toml"
+    manifest.write_text(
+        "schema_version = 1\n\n"
+        "[metadata]\n"
+        'meta_subdirs = ["recipes"]\n'
+        f"{metadata_extra}"
+        f"{exempt_toml}\n"
+        "[[suites]]\n"
+        'id = "suite_a"\n'
+        'kind = "driver"\n'
+        'description = "Synthetic suite A"\n'
+        'workdir = "benchmarks/fortran_mesa/suite_a"\n'
+        'covered_subdirs = ["suite_a"]\n'
+        'modules = ["const"]\n'
+        "requires_mesa = false\n"
+        "requires_sdk = false\n"
+        "runnable_in_batch = true\n"
+        'commands = ["echo ok"]\n',
+        encoding="utf-8",
+    )
+    return root, manifest
+
+
+def test_run_all_oracles_check_alias_passes_on_repo_root(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--check`` and ``--check-manifest`` pass on repo root and print."""
+    rc = run_all_oracles.main(["--check"])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "Validated " in captured.out
+    assert "oracle_suites.toml" in captured.out
+
+    rc_alias = run_all_oracles.main(["--check-manifest"])
+    assert rc_alias == 0
+
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(REPO_ROOT / "src")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPTS_DIR / "run_all_oracles.py"),
+            "--check",
+            "--repo-root",
+            str(REPO_ROOT),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "Validated " in proc.stdout
+    assert "oracle_suites.toml" in proc.stdout
+
+
+def test_validate_oracle_manifest_fails_closed_on_uncatalogued_subdir(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Uncatalogued directories under ``benchmarks/fortran_mesa`` fail."""
+    repo, manifest = _write_synthetic_oracle_repo(
+        tmp_path / "repo_uncat",
+        extra_subdirs=("uncatalogued_dir", "build", ".hidden_cache"),
+    )
+    errors = run_all_oracles.validate_oracle_manifest(manifest, repo)
+    assert len(errors) == 2
+    assert any("uncatalogued_dir" in err for err in errors)
+    assert any("build" in err for err in errors)
+    assert not any(".hidden_cache" in err for err in errors)
+
+    rc = run_all_oracles.main(
+        ["--check", "--repo-root", str(repo), "--manifest", str(manifest)]
+    )
+    captured = capsys.readouterr()
+    assert rc != 0
+    assert "ERROR:" in captured.err
+    assert "uncatalogued_dir" in captured.err
+    assert "build" in captured.err
+
+    # Missing benchmarks/fortran_mesa directory also fails closed.
+    empty_repo = tmp_path / "empty_repo"
+    empty_repo.mkdir()
+    missing_bm_errors = run_all_oracles.validate_oracle_manifest(
+        manifest, empty_repo
+    )
+    assert any("benchmarks/fortran_mesa" in err for err in missing_bm_errors)
+
+
+def test_validate_oracle_manifest_accepts_valid_exempt_subdir(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Explicit ``[[metadata.exempt_subdirs]]`` with reason passes checks."""
+    repo, manifest = _write_synthetic_oracle_repo(
+        tmp_path / "repo_exempt_ok",
+        extra_subdirs=("scratch_notes",),
+        exempt_toml=(
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = "scratch_notes"\n'
+            'reason = "Standalone reference notes outside suite runs."\n'
+        ),
+    )
+    parsed = run_all_oracles.load_oracle_manifest(manifest)
+    assert parsed.exempt_subdirs == (
+        run_all_oracles.ExemptSubdirSpec(
+            subdir="scratch_notes",
+            reason="Standalone reference notes outside suite runs.",
+        ),
+    )
+    assert run_all_oracles.validate_oracle_manifest(manifest, repo) == []
+    rc = run_all_oracles.main(["--check", "--repo-root", str(repo)])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "Validated 1 oracle suites" in captured.out
+
+
+@pytest.mark.parametrize(
+    ("metadata_extra", "exempt_toml", "expected_substr"),
+    [
+        (
+            "",
+            "\n[[metadata.exempt_subdirs]]\nsubdir = 'extra_ok'\n",
+            "reason",
+        ),
+        (
+            "",
+            '\n[[metadata.exempt_subdirs]]\nsubdir = "extra_ok"\nreason = ""\n',
+            "non-empty",
+        ),
+        (
+            "",
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = "extra_ok"\nreason = "   \t "\n',
+            "non-empty",
+        ),
+        (
+            "",
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = "extra_ok"\nreason = 123\n',
+            "string",
+        ),
+        (
+            "",
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = "extra_ok"\nreason = true\n',
+            "string",
+        ),
+        (
+            "",
+            '\n[[metadata.exempt_subdirs]]\nreason = "Valid reason"\n',
+            "subdir",
+        ),
+        (
+            "",
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = 42\nreason = "Valid reason"\n',
+            "string",
+        ),
+        (
+            "",
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = "   "\nreason = "Valid reason"\n',
+            "non-empty",
+        ),
+        (
+            "",
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = "../escape"\nreason = "Valid reason"\n',
+            "direct subdirectory",
+        ),
+        (
+            "",
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = "extra_ok"\nreason = "Valid"\nunknown = "x"\n',
+            "unexpected",
+        ),
+        (
+            'exempt_subdirs = "not_a_list"\n',
+            "",
+            "list of tables",
+        ),
+        (
+            'exempt_subdirs = ["extra_ok"]\n',
+            "",
+            "table",
+        ),
+        (
+            "",
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = "extra_ok"\nreason = "First"\n'
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = "extra_ok"\nreason = "Second"\n',
+            "duplicate exempt_subdir",
+        ),
+        (
+            "",
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = "recipes"\nreason = "Overlaps meta"\n',
+            "overlaps with meta_subdirs",
+        ),
+        (
+            "",
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = "suite_a"\nreason = "Overlaps suite"\n',
+            "overlaps with covered_subdirs",
+        ),
+        (
+            "",
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = "missing_dir"\nreason = "Does not exist"\n',
+            "missing under benchmarks/fortran_mesa",
+        ),
+    ],
+)
+def test_validate_oracle_manifest_rejects_invalid_exempt_subdirs(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    metadata_extra: str,
+    exempt_toml: str,
+    expected_substr: str,
+) -> None:
+    """Malformed, blank, duplicate, overlapping, or missing exemptions fail."""
+    repo, manifest = _write_synthetic_oracle_repo(
+        tmp_path / "repo_bad_exempt",
+        extra_subdirs=("extra_ok",),
+        metadata_extra=metadata_extra,
+        exempt_toml=exempt_toml,
+    )
+    errors = run_all_oracles.validate_oracle_manifest(manifest, repo)
+    assert errors, "Expected validation error for invalid exempt_subdirs"
+    assert any(expected_substr in err for err in errors), errors
+
+    rc = run_all_oracles.main(
+        ["--check", "--repo-root", str(repo), "--manifest", str(manifest)]
+    )
+    captured = capsys.readouterr()
+    assert rc != 0
+    assert "ERROR:" in captured.err
+
+
+def test_validate_oracle_manifest_rejects_file_as_exempt_subdir(
+    tmp_path: pathlib.Path,
+) -> None:
+    """An exempt_subdir pointing to a regular file instead of a dir fails."""
+    repo, manifest = _write_synthetic_oracle_repo(
+        tmp_path / "repo_exempt_file",
+        exempt_toml=(
+            "\n[[metadata.exempt_subdirs]]\n"
+            'subdir = "just_a_file"\n'
+            'reason = "Regular file should not count as a directory."\n'
+        ),
+    )
+    (repo / "benchmarks" / "fortran_mesa" / "just_a_file").write_text(
+        "not a dir\n", encoding="utf-8"
+    )
+    errors = run_all_oracles.validate_oracle_manifest(manifest, repo)
+    assert any("missing under benchmarks/fortran_mesa" in err for err in errors)
+
+
+def _load_select_jobs_module() -> types.ModuleType:
+    """Load ``scripts/ci/select_jobs.py`` for workflow filter checks."""
+    path = REPO_ROOT / "scripts" / "ci" / "select_jobs.py"
+    spec = importlib.util.spec_from_file_location("select_jobs", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_ci_workflow_runs_oracle_catalog_check_and_triggers_on_changes() -> (
+    None
+):
+    """CI ``docs`` job runs ``run_all_oracles.py --check`` on catalog edits."""
+    ci_path = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+    ci_doc = yaml.safe_load(ci_path.read_text(encoding="utf-8"))
+    assert isinstance(ci_doc, dict)
+    docs_job = ci_doc["jobs"]["docs"]
+    assert "needs" not in docs_job
+    assert docs_job["if"] == (
+        "github.event_name != 'pull_request' || "
+        "!github.event.pull_request.draft"
+    )
+
+    step_runs = [
+        str(step["run"])
+        for step in docs_job["steps"]
+        if isinstance(step, dict) and "run" in step
+    ]
+    verify_run = next(
+        r
+        for r in step_runs
+        if "scripts/mesa_reference/extract_testhub.py --check" in r
+    )
+    lines = [ln.strip() for ln in verify_run.splitlines() if ln.strip()]
+    testhub_idx = lines.index(
+        "python scripts/mesa_reference/extract_testhub.py --check"
+    )
+    assert (
+        lines[testhub_idx + 1]
+        == "python scripts/mesa_reference/run_all_oracles.py --check"
+    )
+
+    lint_run = next(r for r in step_runs if "ruff format --check" in r)
+    for cmd_prefix in ("ruff format --check", "ruff check", "mypy --strict"):
+        matching = [
+            ln for ln in lint_run.splitlines() if cmd_prefix in ln.strip()
+        ]
+        assert matching and (
+            "scripts/mesa_reference/run_all_oracles.py" in matching[0]
+        )
+
+    sel = _load_select_jobs_module()
+    everything = {"rust": True, "python": True, "engine_runs": True}
+    for changed in (
+        "benchmarks/fortran_mesa/oracle_suites.toml",
+        "benchmarks/fortran_mesa/new_oracle/Makefile",
+        "benchmarks/fortran_mesa/new_oracle/README.md",
+        "scripts/mesa_reference/run_all_oracles.py",
+    ):
+        assert sel.select([changed], "pull_request") == everything, changed

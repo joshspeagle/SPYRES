@@ -347,9 +347,9 @@ jobs:
 
       - name: Run Ruff formatter, linter, and Mypy strict type checker
         run: |
-          ruff format --check --line-length 80 src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
-          ruff check src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
-          mypy --strict src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
+          ruff format --check --line-length 80 src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py scripts/mesa_reference/run_all_oracles.py
+          ruff check src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py scripts/mesa_reference/run_all_oracles.py
+          mypy --strict src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py scripts/mesa_reference/run_all_oracles.py
 
       - name: Verify bijective known-gaps, Level-2 module hex, and T0 window manifest gates
         run: |
@@ -386,6 +386,7 @@ jobs:
           python scripts/audit/case_budgets.py --check
           python scripts/audit/case_timings.py --check
           python scripts/mesa_reference/extract_testhub.py --check
+          python scripts/mesa_reference/run_all_oracles.py --check
           python scripts/audit/pgstar_inventory.py --check
           python scripts/audit/render_unported_branches.py --check --fail-on-full-mismatch
           python scripts/docs/render_benchmark_pages.py --check
