@@ -192,7 +192,9 @@ pub fn zdscal(n: usize, da: f64, zx: &mut [Cplx], incx: usize) {
 
 /// `ZDROT` (`BLAS/SRC/zdrot.f`) on two vectors of one array (`x` at
 /// offset `ox`, `y` at offset `oy`): `x' = c*x + s*y`, `y' = c*y - s*x`
-/// with real `c`, `s` (zdrot.f:126-128).
+/// with real `c`, `s` (zdrot.f:126-128), routed in MESA SDK `libblas.a(zdrot.o)`
+/// SSE2 widened-real operand order (`c -> (c, 0.0)`, `s -> (s, 0.0)`).
+#[allow(clippy::too_many_arguments)]
 pub fn zdrot_in(
     n: usize,
     a: &mut [Cplx],
@@ -203,12 +205,74 @@ pub fn zdrot_in(
     c: f64,
     s: f64,
 ) {
-    for i in 0..n {
-        let px = ox + i * incx;
-        let py = oy + i * incy;
-        let ctemp = Cplx::real_mul(c, a[px]) + Cplx::real_mul(s, a[py]);
-        a[py] = Cplx::real_mul(c, a[py]) - Cplx::real_mul(s, a[px]);
-        a[px] = ctemp;
+    if incx == 1 && incy == 1 {
+        // zdrot.o +0x1a0..+0x26a (unit stride)
+        for i in 0..n {
+            let px = ox + i;
+            let py = oy + i;
+            let cx = a[px];
+            let cy = a[py];
+            let c_y = Cplx::new(
+                f_sub_mesa(f_mul_mesa(cy.re, c), f_mul_mesa(cy.im, 0.0)),
+                f_add_mesa(f_mul_mesa(cy.im, c), f_mul_mesa(cy.re, 0.0)),
+            );
+            let s_x = Cplx::new(
+                f_sub_mesa(f_mul_mesa(cx.re, s), f_mul_mesa(cx.im, 0.0)),
+                f_add_mesa(f_mul_mesa(cx.im, s), f_mul_mesa(cx.re, 0.0)),
+            );
+            let new_y = Cplx::new(
+                f_sub_mesa(c_y.re, s_x.re),
+                f_sub_mesa(c_y.im, s_x.im),
+            );
+            let c_x = Cplx::new(
+                f_sub_mesa(f_mul_mesa(cx.re, c), f_mul_mesa(cx.im, 0.0)),
+                f_add_mesa(f_mul_mesa(cx.im, c), f_mul_mesa(cx.re, 0.0)),
+            );
+            let s_y = Cplx::new(
+                f_sub_mesa(f_mul_mesa(cy.re, s), f_mul_mesa(cy.im, 0.0)),
+                f_add_mesa(f_mul_mesa(cy.im, s), f_mul_mesa(cy.re, 0.0)),
+            );
+            let new_x = Cplx::new(
+                f_add_mesa(c_x.re, s_y.re),
+                f_add_mesa(c_x.im, s_y.im),
+            );
+            a[py] = new_y;
+            a[px] = new_x;
+        }
+    } else {
+        // zdrot.o +0xb0..+0x16e (general stride)
+        for i in 0..n {
+            let px = ox + i * incx;
+            let py = oy + i * incy;
+            let cx = a[px];
+            let cy = a[py];
+            let c_y = Cplx::new(
+                f_sub_mesa(f_mul_mesa(cy.re, c), f_mul_mesa(cy.im, 0.0)),
+                f_add_mesa(f_mul_mesa(cy.im, c), f_mul_mesa(cy.re, 0.0)),
+            );
+            let s_x = Cplx::new(
+                f_sub_mesa(f_mul_mesa(s, cx.re), f_mul_mesa(0.0, cx.im)),
+                f_add_mesa(f_mul_mesa(s, cx.im), f_mul_mesa(0.0, cx.re)),
+            );
+            let new_y = Cplx::new(
+                f_sub_mesa(c_y.re, s_x.re),
+                f_sub_mesa(c_y.im, s_x.im),
+            );
+            let s_y = Cplx::new(
+                f_sub_mesa(f_mul_mesa(s, cy.re), f_mul_mesa(cy.im, 0.0)),
+                f_add_mesa(f_mul_mesa(cy.re, 0.0), f_mul_mesa(s, cy.im)),
+            );
+            let c_x = Cplx::new(
+                f_sub_mesa(f_mul_mesa(cx.re, c), f_mul_mesa(cx.im, 0.0)),
+                f_add_mesa(f_mul_mesa(cx.im, c), f_mul_mesa(cx.re, 0.0)),
+            );
+            let new_x = Cplx::new(
+                f_add_mesa(s_y.re, c_x.re),
+                f_add_mesa(s_y.im, c_x.im),
+            );
+            a[py] = new_y;
+            a[px] = new_x;
+        }
     }
 }
 

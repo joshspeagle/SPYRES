@@ -21,7 +21,6 @@ VALID_STATUSES = (
     "pinned",
     "unobservable",
     "no_witness_found",
-    "unverifiable_until_1984",
 )
 
 GYRE_LAPACK = "crates/spyres-gyre/src/lapack"
@@ -43,6 +42,8 @@ T_ZLAHQR = "lapack_nan_oracle::zlahqr_nan_payload_rows_match_reference_bits"
 T_ZLAQR3 = "lapack_nan_oracle::zlaqr3_nan_payload_rows_match_reference_bits"
 T_ZLAQR5 = "lapack_nan_oracle::zlaqr5_nan_payload_rows_match_reference_bits"
 T_ZLAQR0G = "lapack_nan_oracle::zlaqr0g_nan_payload_rows_match_reference_bits"
+T_ZDROT = "lapack_nan_oracle::zdrot_nan_payload_rows_match_reference_bits"
+T_ZLASR = "lapack_nan_oracle::zlasr_nan_payload_rows_match_reference_bits"
 
 TARGETS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     # Existing #1980 / #1981 targets (order and keys preserved verbatim)
@@ -89,6 +90,11 @@ TARGETS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (f"{GYRE_LAPACK}/zeig.rs", "laqr5_vigilant", (T_ZLAQR5, T_ZLAQR0G)),
     (f"{GYRE_LAPACK}/zeig.rs", "zlaqr5", (T_ZLAQR5, T_ZLAQR0G)),
     (f"{GYRE_LAPACK}/zeig.rs", "zlaqr3", (T_ZLAQR3, T_ZLAQR0G)),
+    # Routines routed in #1984
+    (f"{GYRE_LAPACK}/zblas.rs", "zdrot_in", (T_ZDROT,)),
+    (f"{GYRE_LAPACK}/zaux.rs", "zlasr", (T_ZLASR,)),
+    (f"{GYRE_LAPACK}/zaux.rs", "zlasr_rot_pair", (T_ZLASR,)),
+    (f"{GYRE_LAPACK}/zaux.rs", "sdk_mul_real_widened", (T_ZLASR,)),
 )
 
 ORDER_LITERAL_FUNCS = frozenset({"zlahqr", "zlaqr5", "zlaqr3"})
@@ -438,6 +444,10 @@ def discover_sites_and_patches(
         r"\b(t1_ratio_dst|t3_re_dst|div_d_dst|tr_zre_dst):\s*(true|false)\b"
     )
     vec_rt_re = re.compile(r"\bsdk_vec_rt\(")
+    order_arm_re = re.compile(
+        r"//\s*([LR][VTB][FB]):[^\n]*\n\s*\([^)]+\)\s*=>\s*ZlasrOrder\s*\{([^}]*)\}"
+    )
+    order_field_re = re.compile(r"\b([a-z_]+):\s*(true|false)\b")
 
     line_offsets_by_rel: dict[str, list[int]] = {}
     for rel in source_paths:
@@ -673,6 +683,39 @@ def discover_sites_and_patches(
             )
             rep = f"crate::lapack::mut_probe::guard_true({sid}, !amed.is_nan())"
             replacements.append((abs_start, abs_end, rep))
+
+        if rel.endswith("/zaux.rs") and func_name == "zlasr":
+            for arm in order_arm_re.finditer(segment):
+                label = arm.group(1)
+                body_start = f_start + arm.start(2)
+                body = arm.group(2)
+                for fm in order_field_re.finditer(body):
+                    field = fm.group(1)
+                    val = fm.group(2)
+                    val_start = body_start + fm.start(2)
+                    val_end = body_start + fm.end(2)
+                    line = bisect.bisect_right(line_offsets, val_start)
+                    sid = next_id
+                    next_id += 1
+                    sites.append(
+                        Site(
+                            sid,
+                            rel,
+                            func_name,
+                            line,
+                            "flip_order",
+                            f"{label}.{field}={val}",
+                            test_names,
+                        )
+                    )
+                    replacements.append(
+                        (
+                            val_start,
+                            val_end,
+                            "crate::lapack::mut_probe::"
+                            f"flip_bool({sid}, {val})",
+                        )
+                    )
 
         if rel.endswith("/zeig.rs") and func_name in ORDER_LITERAL_FUNCS:
             for m in mul_dst_re.finditer(segment):
@@ -1189,8 +1232,7 @@ def main() -> int:
             f"Wrote {len(sites)} sites to {args.table}: "
             f"pinned={counts['pinned']}, "
             f"unobservable={counts['unobservable']}, "
-            f"no_witness_found={counts['no_witness_found']}, "
-            f"unverifiable_until_1984={counts['unverifiable_until_1984']}"
+            f"no_witness_found={counts['no_witness_found']}"
         )
         return 0
 
@@ -1226,8 +1268,7 @@ def main() -> int:
         f"Mutation check OK ({len(sites)} sites): "
         f"pinned={counts['pinned']}, "
         f"unobservable={counts['unobservable']}, "
-        f"no_witness_found={counts['no_witness_found']}, "
-        f"unverifiable_until_1984={counts['unverifiable_until_1984']}"
+        f"no_witness_found={counts['no_witness_found']}"
     )
     return 0
 

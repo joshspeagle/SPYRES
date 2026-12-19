@@ -2,18 +2,20 @@
 //! Bit-for-bit check of GYRE's NaN/special-value LAPACK/BLAS operand-order
 //! routines (`DLAPY3`, `ZLARTG`, `DZNRM2`, `ZLASSQ`, `ZLARFG`, `ZSCAL`,
 //! `ZROT`, `ZLAQR1`, `ZLAQR0`, `ZBDSQR`, `DLADIV`, `ZGEMM`, `ZGEMV`,
-//! `ZGERC`, `ZLAHQR`, `ZLAQR3`, `ZLAQR5`, `ZLAQR0G`) against MESA SDK x86_64-linux-26.6.1
-//! crmath-slot `liblapack.a` / `libblas.a`
-//! (`tests/data/mesa_26_4_1_gyre_lapack_nan_rows.tsv`, written by
+//! `ZGERC`, `ZLAHQR`, `ZLAQR3`, `ZLAQR5`, `ZLAQR0G`, `ZDROT`, `ZLASR`)
+//! against MESA SDK x86_64-linux-26.6.1 crmath-slot `liblapack.a` /
+//! `libblas.a` (`tests/data/mesa_26_4_1_gyre_lapack_nan_rows.tsv`, written by
 //! `benchmarks/fortran_mesa/gyre_lapack_nan_oracle/`, #1455, #1976, #1981,
-//! #1983). Every output word is compared by its exact bits.
+//! #1983, #1984). Every output word is compared by its exact bits.
 
 use std::path::PathBuf;
 
 use spyres_gyre::fcomplex::Cplx;
 use spyres_gyre::lapack::ix;
-use spyres_gyre::lapack::zaux::{dladiv, dlapy3, zlarfg, zlassq};
-use spyres_gyre::lapack::zblas::{dznrm2, zgemm, zgemv, zgerc, zscal};
+use spyres_gyre::lapack::zaux::{dladiv, dlapy3, zlarfg, zlasr, zlassq};
+use spyres_gyre::lapack::zblas::{
+    dznrm2, zdrot_in, zgemm, zgemv, zgerc, zscal,
+};
 use spyres_gyre::lapack::zeig::{
     zlahqr, zlaqr0, zlaqr1, zlaqr3, zlaqr5, zlartg, zrot_in,
 };
@@ -75,6 +77,8 @@ fn rows(section: &str) -> Vec<(String, Vec<f64>, String)> {
                     | "ZLAQR3"
                     | "ZLAQR5"
                     | "ZLAQR0G"
+                    | "ZDROT"
+                    | "ZLASR"
             ),
             "unknown section {}",
             c[0]
@@ -263,11 +267,77 @@ fn zbdsqr_row(x: &[f64]) -> String {
     let mut u = [one; 4];
     let info =
         zbdsqr(uplo, 4, 1, 1, &mut d, &mut e, &mut vt, 4, &mut u, 1).unwrap();
-    let mut out = Vec::with_capacity(8);
+    let mut out = Vec::with_capacity(24);
     out.push(f64::from(u32::try_from(info).unwrap()));
     out.extend_from_slice(&d);
     out.extend_from_slice(&e);
+    for z in &vt {
+        out.push(z.re);
+        out.push(z.im);
+    }
+    for z in &u {
+        out.push(z.re);
+        out.push(z.im);
+    }
     hexs(&out)
+}
+
+fn zdrot_row(x: &[f64]) -> String {
+    assert_eq!(x.len(), 6, "ZDROT input length {}", x.len());
+    let c = x[0];
+    let s = x[1];
+    let cx0 = Cplx::new(x[2], x[3]);
+    let cy0 = Cplx::new(x[4], x[5]);
+    let mut unit = [cx0, cy0];
+    zdrot_in(1, &mut unit, 0, 1, 1, 1, c, s);
+    let mut strided = [cx0, Cplx::new(0.0, 0.0), cy0];
+    zdrot_in(1, &mut strided, 0, 2, 2, 1, c, s);
+    hexs(&[
+        unit[0].re,
+        unit[0].im,
+        unit[1].re,
+        unit[1].im,
+        strided[0].re,
+        strided[0].im,
+        strided[2].re,
+        strided[2].im,
+    ])
+}
+
+fn zlasr_row(x: &[f64]) -> String {
+    assert_eq!(x.len(), 11, "ZLASR input length {}", x.len());
+    let combos = [
+        (b'L', b'V', b'F'),
+        (b'L', b'V', b'B'),
+        (b'R', b'V', b'F'),
+        (b'R', b'V', b'B'),
+        (b'L', b'T', b'F'),
+        (b'L', b'T', b'B'),
+        (b'R', b'T', b'F'),
+        (b'R', b'T', b'B'),
+        (b'L', b'B', b'F'),
+        (b'L', b'B', b'B'),
+        (b'R', b'B', b'F'),
+        (b'R', b'B', b'B'),
+    ];
+    let code = (0..combos.len())
+        .find(|&k| {
+            f64::from(u8::try_from(k).unwrap()).to_bits() == x[0].to_bits()
+        })
+        .unwrap_or_else(|| panic!("ZLASR invalid code {}", x[0]));
+    let (side, pivot, direct) = combos[code];
+    let cs = [x[1], x[2]];
+    let ss = [x[3], x[4]];
+    let mut mat = [
+        Cplx::new(x[5], x[6]),
+        Cplx::new(x[7], x[8]),
+        Cplx::new(x[9], x[10]),
+    ];
+    let (rows, cols, lda) = if side == b'L' { (3, 1, 3) } else { (1, 3, 1) };
+    zlasr(side, pivot, direct, rows, cols, &cs, &ss, &mut mat, lda).unwrap();
+    hexs(&[
+        mat[0].re, mat[0].im, mat[1].re, mat[1].im, mat[2].re, mat[2].im,
+    ])
 }
 
 fn check_section(section: &str, n: usize, eval: fn(&[f64]) -> String) {
@@ -600,7 +670,7 @@ fn zlaqr0_nan_payload_rows_match_reference_bits() {
     assert!(hexf(words[29]).is_finite());
 }
 
-/// NaN payloads across upper/lower `zbdsqr.o` shift and reduction paths (#1981).
+/// NaN payloads across upper/lower `zbdsqr.o` shift, reduction, and `U`/`VT` paths (#1981, #1984).
 #[test]
 fn zbdsqr_nan_payload_rows_match_reference_bits() {
     check_section("ZBDSQR", 216, zbdsqr_row);
@@ -652,4 +722,16 @@ fn zlaqr5_nan_payload_rows_match_reference_bits() {
 #[test]
 fn zlaqr0g_nan_payload_rows_match_reference_bits() {
     check_section("ZLAQR0G", 4, zlaqr0g_row);
+}
+
+/// NaN payloads and unit/general-stride widened-real order for `zdrot.o` (#1984).
+#[test]
+fn zdrot_nan_payload_rows_match_reference_bits() {
+    check_section("ZDROT", 140, zdrot_row);
+}
+
+/// NaN payloads, widened-zero products, and early skip for all 12 `zlasr.o` loops (#1984).
+#[test]
+fn zlasr_nan_payload_rows_match_reference_bits() {
+    check_section("ZLASR", 216, zlasr_row);
 }
