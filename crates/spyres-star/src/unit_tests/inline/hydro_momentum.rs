@@ -44,11 +44,11 @@ fn test_expected_non_hse_term_uses_dxh_v_above_logt_bound() {
     // Intentionally distinct from `v - v_start = 2.0e5` so any fallback is caught.
     model.aux.dxh_v = vec![0.5e5, 0.5e5, 0.5e5];
 
-    let term_above = expected_non_hse_term(&mut model, 1);
+    let term_above = expected_non_hse_term(&mut model, 1).expect("tdc");
     assert!((term_above.val - (-0.5e5 / 10.0)).abs() < 1.0e-12);
     assert!((term_above.d1[I_V_00] - (-1.0 / 10.0)).abs() < 1.0e-12);
 
-    let term_below = expected_non_hse_term(&mut model, 2);
+    let term_below = expected_non_hse_term(&mut model, 2).expect("tdc");
     assert!((term_below.val - (-2.0 * 5.0e5 / 10.0)).abs() < 1.0e-12);
     assert!((term_below.d1[I_V_00] - (-2.0 / 10.0)).abs() < 1.0e-12);
 }
@@ -60,17 +60,23 @@ fn test_expected_non_hse_term_gates_extra_grav_on_use_other_momentum() {
         StarModel::new(3, vec![1], StarJobControls::default(), ctrl);
     model.aux.extra_grav = vec![StarAdOrder1::constant(-125.0); 3];
 
-    assert!(expected_non_hse_term(&mut model, 1).val.abs() < 1.0e-15);
+    assert!(
+        expected_non_hse_term(&mut model, 1).expect("tdc").val.abs() < 1.0e-15
+    );
 
     model.controls.use_other_momentum = true;
     assert!(
-        (expected_non_hse_term(&mut model, 1).val - (-125.0)).abs() < 1.0e-12
+        (expected_non_hse_term(&mut model, 1).expect("tdc").val - (-125.0))
+            .abs()
+            < 1.0e-12
     );
 
     model.controls.use_other_momentum = false;
     model.controls.use_other_momentum_implicit = true;
     assert!(
-        (expected_non_hse_term(&mut model, 1).val - (-125.0)).abs() < 1.0e-12
+        (expected_non_hse_term(&mut model, 1).expect("tdc").val - (-125.0))
+            .abs()
+            < 1.0e-12
     );
 }
 
@@ -353,7 +359,7 @@ fn test_dvdt_drag_value_matches_mesa_autodiff_div_self_real_oracle() {
     model.aux.dvdt_drag = vec![99.0; 4];
     let dv1 = dvdt_drag_value(&model, 1);
     assert_eq!(dv1.to_bits(), 0xc10f_908e_746a_56b1);
-    let non_hse = expected_non_hse_term(&mut model, 1);
+    let non_hse = expected_non_hse_term(&mut model, 1).expect("tdc");
     assert_eq!(model.aux.dvdt_drag[1].to_bits(), dv1.to_bits());
     // Algebraic identity check combining plain-division acceleration with `dv1`
     // (not an independent Fortran oracle value).
@@ -363,16 +369,16 @@ fn test_dvdt_drag_value_matches_mesa_autodiff_div_self_real_oracle() {
     // Non-unity `drag_coefficient = 0.35` with negative velocity.
     model.controls.drag_coefficient = 0.35;
     model.v[1] = -1.2575e7;
-    let _ = expected_non_hse_term(&mut model, 1);
+    let _ = expected_non_hse_term(&mut model, 1).expect("tdc");
     assert_eq!(model.aux.dvdt_drag[1].to_bits(), 0x40f6_0d2a_a1af_4463);
     assert_eq!(dvdt_drag_value(&model, 1).to_bits(), 0x40f6_0d2a_a1af_4463);
 
     // Strict `q > min_q_for_drag` boundary and `v_flag = false` gate clear `dvdt_drag`.
-    let _ = expected_non_hse_term(&mut model, 2);
+    let _ = expected_non_hse_term(&mut model, 2).expect("tdc");
     assert_eq!(model.aux.dvdt_drag[2], 0.0);
     assert_eq!(dvdt_drag_value(&model, 2), 0.0);
     model.controls.v_flag = false;
-    let _ = expected_non_hse_term(&mut model, 1);
+    let _ = expected_non_hse_term(&mut model, 1).expect("tdc");
     assert_eq!(model.aux.dvdt_drag[1], 0.0);
     assert_eq!(dvdt_drag_value(&model, 1), 0.0);
 }

@@ -278,16 +278,21 @@ fn test_sizeb_filter_flags_nan_propagation_and_strict_unconverged_rejection() {
     dx_scaled[model.layout.chem_var_index(trace_species)] = 0.8;
     let (cn_filtered, mc_filtered) = compute_model_correction_norms(
         &model, model.nz, nvar, &dx_scaled, &x_scale,
-    );
+    )
+    .expect("norms");
     assert_eq!(cn_filtered, 0.0);
     assert_eq!(mc_filtered, 0.0);
 
     // 2. `NaN` in a filtered trace-species slot MUST still propagate!
     dx_scaled[model.layout.chem_var_index(trace_species)] = f64::NAN;
-    let (cn_nan, mc_nan) = compute_model_correction_norms(
+    // `sizeB` sets `ierr = -1` (a bad correction,
+    // `star/private/solver_support.f90:412-427`), so there are no norms to
+    // return (#1606).
+    let err = compute_model_correction_norms(
         &model, model.nz, nvar, &dx_scaled, &x_scale,
-    );
-    assert!(cn_nan.is_nan() && mc_nan.is_nan());
+    )
+    .unwrap_err();
+    assert!(format!("{err}").contains("sizeB: ierr = -1"), "{err}");
     dx_scaled[model.layout.chem_var_index(trace_species)] = 0.0;
 
     // 3. `ignore_species_in_max_correction` & `include_l_in_correction_limits`.
@@ -295,7 +300,8 @@ fn test_sizeb_filter_flags_nan_propagation_and_strict_unconverged_rejection() {
     model.controls.ignore_species_in_max_correction = true;
     let (cn_no_sp, mc_no_sp) = compute_model_correction_norms(
         &model, model.nz, nvar, &dx_scaled, &x_scale,
-    );
+    )
+    .expect("norms");
     assert!(cn_no_sp > 0.0 && mc_no_sp.abs() <= 1.0e-30);
     model.controls.ignore_species_in_max_correction = false;
     dx_scaled[model.layout.chem_var_index(0)] = 0.0;
@@ -303,12 +309,14 @@ fn test_sizeb_filter_flags_nan_propagation_and_strict_unconverged_rejection() {
     model.controls.include_l_in_correction_limits = false;
     let (_, mc_l_off) = compute_model_correction_norms(
         &model, model.nz, nvar, &dx_scaled, &x_scale,
-    );
+    )
+    .expect("norms");
     assert!(mc_l_off.abs() <= 1.0e-30);
     model.controls.include_l_in_correction_limits = true;
     let (_, mc_l_on) = compute_model_correction_norms(
         &model, model.nz, nvar, &dx_scaled, &x_scale,
-    );
+    )
+    .expect("norms");
     assert!(mc_l_on > 0.0);
     model.controls.include_l_in_correction_limits = false;
     dx_scaled[model.layout.i_lum] = 0.0;
@@ -319,7 +327,7 @@ fn test_sizeb_filter_flags_nan_propagation_and_strict_unconverged_rejection() {
     model.controls.convergence_ignore_equl_residuals = true;
     equ[model.layout.i_equ_l] = f64::NAN;
     let (res_norm_nan, max_res_nan) =
-        compute_residual_norms(&model, nvar, &equ);
+        compute_residual_norms(&model, nvar, &equ).expect("norms");
     assert!(res_norm_nan.is_finite() && max_res_nan.is_finite());
     model.controls.convergence_ignore_equl_residuals = false;
 

@@ -269,9 +269,11 @@ fn test_net_golden_sections_1_to_4_standard_networks_match_mesa_test_output() {
     ) in cases
     {
         let (_g, work, _xin) = eval_test_net(net_file, log_t, log_rho, 0.0);
-        let log_eps = spyres_math::log10(work.eps_nuc);
-        let d_lneps_dlnt = work.d_eps_nuc_dt * temp / work.eps_nuc;
-        let d_lneps_dlnrho = work.d_eps_nuc_drho * rho / work.eps_nuc;
+        let log_eps = spyres_math::log10(work.eps_nuc.unwrap());
+        let d_lneps_dlnt =
+            work.d_eps_nuc_dt.unwrap() * temp / work.eps_nuc.unwrap();
+        let d_lneps_dlnrho =
+            work.d_eps_nuc_drho.unwrap() * rho / work.eps_nuc.unwrap();
 
         assert_rel_close(
             &format!("{net_file} log(eps_nuc)"),
@@ -281,7 +283,7 @@ fn test_net_golden_sections_1_to_4_standard_networks_match_mesa_test_output() {
         );
         assert_rel_close(
             &format!("{net_file} eps_nuc"),
-            work.eps_nuc,
+            work.eps_nuc.unwrap(),
             exp_eps,
             1.0e-8,
         );
@@ -302,7 +304,7 @@ fn test_net_golden_sections_1_to_4_standard_networks_match_mesa_test_output() {
             let icat = category_id(cat_name) - 1;
             assert_rel_close(
                 &format!("{net_file} category {cat_name}"),
-                work.eps_nuc_categories[icat],
+                work.eps_nuc_categories.as_ref().unwrap()[icat],
                 exp_cat_val,
                 1.0e-5,
             );
@@ -319,9 +321,11 @@ fn test_net_golden_sections_5_to_6_approx21_and_co56_match_mesa_test_output() {
 
     for net_file in ["approx21.net", "approx21_plus_co56.net"] {
         let (_g, work, _xin) = eval_test_net(net_file, log_t, log_rho, 0.0);
-        let log_eps = spyres_math::log10(work.eps_nuc);
-        let d_lneps_dlnt = work.d_eps_nuc_dt * temp / work.eps_nuc;
-        let d_lneps_dlnrho = work.d_eps_nuc_drho * rho / work.eps_nuc;
+        let log_eps = spyres_math::log10(work.eps_nuc.unwrap());
+        let d_lneps_dlnt =
+            work.d_eps_nuc_dt.unwrap() * temp / work.eps_nuc.unwrap();
+        let d_lneps_dlnrho =
+            work.d_eps_nuc_drho.unwrap() * rho / work.eps_nuc.unwrap();
 
         assert_rel_close(
             &format!("{net_file} log(eps_nuc)"),
@@ -331,7 +335,7 @@ fn test_net_golden_sections_5_to_6_approx21_and_co56_match_mesa_test_output() {
         );
         assert_rel_close(
             &format!("{net_file} eps_nuc"),
-            work.eps_nuc,
+            work.eps_nuc.unwrap(),
             0.150_680_030e25,
             1.0e-8,
         );
@@ -375,7 +379,7 @@ fn test_net_golden_sections_5_to_6_approx21_and_co56_match_mesa_test_output() {
                     "{net_file} category {cat_name} ({})",
                     CATEGORY_NAME[icat]
                 ),
-                work.eps_nuc_categories[icat],
+                work.eps_nuc_categories.as_ref().unwrap()[icat],
                 exp_val,
                 1.0e-5,
             );
@@ -384,7 +388,7 @@ fn test_net_golden_sections_5_to_6_approx21_and_co56_match_mesa_test_output() {
             let icat = category_id("co56_fe56") - 1;
             assert_rel_close(
                 "approx21.net category co56_fe56",
-                work.eps_nuc_categories[icat],
+                work.eps_nuc_categories.as_ref().unwrap()[icat],
                 0.824_071e10,
                 1.0e-5,
             );

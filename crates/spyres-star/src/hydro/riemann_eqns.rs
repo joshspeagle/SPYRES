@@ -144,7 +144,7 @@ pub fn try_do1_riemann_momentum_eqn(
         && model.controls.tdc_alpha_m > 0.0
     {
         sum_ad =
-            sum_ad + crate::hydro::tdc_hydro::compute_tdc_uq_dm_cell(model, k);
+            sum_ad + crate::hydro::tdc_hydro::compute_tdc_uq_dm_cell(model, k)?;
     }
     let mut dudt_expected = sum_ad / dm_k;
 

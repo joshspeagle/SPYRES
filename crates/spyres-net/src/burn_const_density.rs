@@ -255,6 +255,15 @@ pub fn burn_1_zone_const_density_with_screening(
                         f[species] = eps_nuc / (cv * temp);
                     }
                     if let Some(dfdy) = dfdy_out {
+                        let d_dxdt_dx = d_dxdt_dx.ok_or_else(|| {
+                            NetError::unset_after_just_dxdt("d_dxdt_dx")
+                        })?;
+                        let d_eps_nuc_dx = d_eps_nuc_dx.ok_or_else(|| {
+                            NetError::unset_after_just_dxdt("d_eps_nuc_dx")
+                        })?;
+                        let d_eps_nuc_dt = d_eps_nuc_dt.ok_or_else(|| {
+                            NetError::unset_after_just_dxdt("d_eps_nuc_dT")
+                        })?;
                         for i in 0..species {
                             let row_n = i * nvar;
                             let row_s = i * species;
@@ -295,6 +304,9 @@ pub fn burn_1_zone_const_density_with_screening(
                         f[species] = eps_nuc / (cv * temp);
                     }
                     if let Some(dfdy) = dfdy_out {
+                        let d_eps_nuc_dt = d_eps_nuc_dt.ok_or_else(|| {
+                            NetError::unset_after_just_dxdt("d_eps_nuc_dT")
+                        })?;
                         for i in 0..species {
                             let row_n = i * nvar;
                             let row_s = i * species;

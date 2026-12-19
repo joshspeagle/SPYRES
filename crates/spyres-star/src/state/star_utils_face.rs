@@ -393,7 +393,7 @@ pub fn get_scale_height_face(
             return Err(StarError::InvalidInput(String::from(
                 "get_scale_height_face: alt_scale_height_flag with \
                  use_rsp_form_of_scale_height reads the unset locals P and \
-                 rho (star/private/star_utils.f90:4004, 4012; #169)",
+                 rho (star/private/star_utils.f90:4004, 4012; #169, #1989)",
             )));
         };
         let scale_height2 = (p / g).sqrt() / rho;

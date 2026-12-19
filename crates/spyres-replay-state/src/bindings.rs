@@ -902,7 +902,8 @@ pub fn get(fam: &str) -> Option<Binding> {
         // equation in hydro/eqns.rs assemble_henyey_system (not under
         // u_flag), so the binding runs it after the call in the same way.
         "EXPECTED_NON_HSE_TERM" => model(|m, k, _| {
-            let x = hydro::momentum::expected_non_hse_terms(m, k);
+            let x = hydro::momentum::expected_non_hse_terms(m, k)
+                .map_err(|e| e.to_string())?;
             if !m.controls.u_flag {
                 let drag = hydro::momentum::dvdt_drag_value(m, k);
                 *m.aux
