@@ -113,3 +113,17 @@ print(
 ::: spyres.plotting.pgbinary.orbit_summary
 
 ::: spyres.plotting.pgbinary.panels
+
+---
+
+## MESA-to-SPYRES Migration Map (`spyres.migrate`)
+
+`spyres.migrate` defines the canonical TOML fragment schema for MESA-to-SPYRES migration maps and validates fragment stores, source citations, and Rust symbol targets (`spyres map check`).
+
+::: spyres.migrate.schema
+
+::: spyres.migrate.store
+
+::: spyres.migrate.check
+
+::: spyres.migrate.cli
