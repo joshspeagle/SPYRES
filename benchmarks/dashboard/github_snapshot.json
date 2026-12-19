@@ -101,8 +101,8 @@
     },
     {
       "phase": "Phase C",
-      "open": 2,
-      "closed": 35,
+      "open": 1,
+      "closed": 36,
       "issues": [
         {
           "number": 152,
@@ -182,7 +182,7 @@
         {
           "number": 286,
           "title": "[Audit C5/C10] Port OP monochromatic opacities (op_mono) and radiative levitation",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 295,
@@ -332,7 +332,7 @@
     },
     {
       "phase": "Deferred scope",
-      "open": 14,
+      "open": 15,
       "closed": 1,
       "issues": [
         {
@@ -408,6 +408,11 @@
         {
           "number": 1847,
           "title": "[Deferred scope] Evaluate and port the 32 MESA star/dev_cases_* development cases (v0.3.0)",
+          "state": "open"
+        },
+        {
+          "number": 2000,
+          "title": "[Deferred scope] OP mono remnants: mombarg radiative accelerations and composition-free get_kap callers",
           "state": "open"
         }
       ]
@@ -490,23 +495,8 @@
       "draft": true
     },
     {
-      "number": 1973,
-      "title": "fix(star): align evidenced NaN bit patterns, tighten test asserts, and run full star suite on macOS",
-      "draft": false
-    },
-    {
-      "number": 1977,
-      "title": "Train r13: #1973 (#1606 part 3)",
-      "draft": false
-    },
-    {
-      "number": 1978,
-      "title": "gyre: oracle rows for MAX/MIN call sites and LAPACK special values (#1455)",
-      "draft": false
-    },
-    {
-      "number": 1979,
-      "title": "Train r14: #1978 (#1455), stacked on train-r13",
+      "number": 2001,
+      "title": "test(gaps): repoint op_mono gap citations from closed #286",
       "draft": false
     }
   ],
@@ -3234,6 +3224,22 @@
     {
       "number": 1974,
       "title": "[Deferred bug] rsp map writer indexes extra_profile_col_vals unchecked when extra column is missing or short",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1989,
+      "title": "[Deferred bug] get_scale_height_face reads unset P and rho with use_rsp_form_of_scale_height and alt_scale_height_flag",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1993,
+      "title": "[Deferred bug] net eval_net leaves intent(out) outputs undefined under rates_only, symbolic and just_dxdt",
       "state": "open",
       "kind": "upstream-bug",
       "parity_pending": false,
@@ -6758,14 +6764,41 @@
       "labels": [
         "area: numerics"
       ]
+    },
+    {
+      "number": 1983,
+      "title": "[Parity] GYRE LAPACK: ZLAQR0/ZLAHQR diverge from the SDK objects on NaN inputs (unrouted zlahqr, zlaqr3, zlaqr5)",
+      "state": "closed",
+      "labels": [
+        "area: pulsation"
+      ]
+    },
+    {
+      "number": 1984,
+      "title": "[Parity] GYRE LAPACK: ZBDSQR U/VT diverge from the SDK objects on NaN inputs (unrouted zlasr, zdrot)",
+      "state": "closed",
+      "labels": [
+        "area: pulsation"
+      ]
+    },
+    {
+      "number": 1988,
+      "title": "[Parity] GYRE LAPACK: ZGEEV eigenvectors carry +NaN where the SDK objects give the x86 default -NaN for Inf inputs",
+      "state": "closed",
+      "labels": [
+        "area: pulsation"
+      ]
+    },
+    {
+      "number": 1991,
+      "title": "[Parity] spyres-net approx21 work outputs poisoned with platform f64::NAN (#1606 Part 1)",
+      "state": "closed",
+      "labels": [
+        "area: microphysics"
+      ]
     }
   ],
   "known_gaps_issues": [
-    {
-      "number": 286,
-      "title": "[Audit C5/C10] Port OP monochromatic opacities (op_mono) and radiative levitation",
-      "state": "open"
-    },
     {
       "number": 295,
       "title": "[Tests] Rust-versus-JAX consistency tests expected to fail while the JAX engine is frozen",
@@ -6792,8 +6825,13 @@
       "state": "closed"
     },
     {
-      "number": 1976,
-      "title": "[Tests] GYRE LAPACK: NaN sign bits of ZLARTG and other plain-f64 LAPACK operations",
+      "number": 1999,
+      "title": "[Test gap] op_mono bit-for-bit tests need the on-demand op4stars bundle (campaign-only)",
+      "state": "open"
+    },
+    {
+      "number": 2000,
+      "title": "[Deferred scope] OP mono remnants: mombarg radiative accelerations and composition-free get_kap callers",
       "state": "open"
     }
   ]
