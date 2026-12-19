@@ -178,15 +178,15 @@ pub fn zscal(n: usize, za: Cplx, zx: &mut [Cplx], incx: usize) {
 }
 
 /// `ZDSCAL` (`BLAS/SRC/zdscal.f`, SDK CRMATH build): `x = da*x` with real
-/// `da`, `DCMPLX(da*Re x, da*Im x)` (zdscal.f:108); returns early when
-/// `da == 1`.
+/// `da`, `DCMPLX(z.re*da, da*z.im)` (`zdscal.o +0x67..+0x75`, `+0xe8..+0xf6`);
+/// returns early when `da == 1`.
 pub fn zdscal(n: usize, da: f64, zx: &mut [Cplx], incx: usize) {
     if n == 0 || incx == 0 || da == 1.0 {
         return;
     }
     for i in 0..n {
         let z = zx[i * incx];
-        zx[i * incx] = Cplx::new(f_mul_mesa(da, z.re), f_mul_mesa(da, z.im));
+        zx[i * incx] = Cplx::new(f_mul_mesa(z.re, da), f_mul_mesa(da, z.im));
     }
 }
 
@@ -310,11 +310,22 @@ pub fn zaxpy(
         return;
     }
     for i in 0..n {
-        zy[i * incy] = zy[i * incy] + za * zx[i * incx];
+        let x = zx[i * incx];
+        let y = zy[i * incy];
+        // zaxpy.o +0x100..+0x134 (general), +0x1c0..+0x1f0 (unit):
+        // x is mulpd dst, prod is addpd dst.
+        let prod = Cplx::new(
+            f_sub_mesa(f_mul_mesa(x.re, za.re), f_mul_mesa(x.im, za.im)),
+            f_add_mesa(f_mul_mesa(x.re, za.im), f_mul_mesa(x.im, za.re)),
+        );
+        zy[i * incy] =
+            Cplx::new(f_add_mesa(prod.re, y.re), f_add_mesa(prod.im, y.im));
     }
 }
 
-/// `ZDOTC` (`BLAS/SRC/zdotc.f`): `conj(x)^T * y`.
+/// `ZDOTC` (`BLAS/SRC/zdotc.f`, SDK CRMATH build): `x^H * y`, operand order
+/// matched to `zdotc.o +0x80..+0xc2` (general: `x.re` is `mulpd` dst) and
+/// `+0x100..+0x140` (unit: `y` is `mulpd` dst).
 #[must_use]
 pub fn zdotc(
     n: usize,
@@ -324,13 +335,30 @@ pub fn zdotc(
     incy: usize,
 ) -> Cplx {
     let mut ztemp = ZERO;
+    let unit = incx == 1 && incy == 1;
     for i in 0..n {
-        ztemp = ztemp + zx[i * incx].conj() * zy[i * incy];
+        let x = zx[i * incx];
+        let y = zy[i * incy];
+        let conj_im = -x.im;
+        let (re_p, im_p) = if unit {
+            (f_mul_mesa(y.re, x.re), f_mul_mesa(y.im, x.re))
+        } else {
+            (f_mul_mesa(x.re, y.re), f_mul_mesa(x.re, y.im))
+        };
+        let prod = Cplx::new(
+            f_sub_mesa(re_p, f_mul_mesa(conj_im, y.im)),
+            f_add_mesa(f_mul_mesa(conj_im, y.re), im_p),
+        );
+        ztemp = Cplx::new(
+            f_add_mesa(ztemp.re, prod.re),
+            f_add_mesa(ztemp.im, prod.im),
+        );
     }
     ztemp
 }
 
-/// `ZDOTU` (`BLAS/SRC/zdotu.f`): `x^T * y`.
+/// `ZDOTU` (`BLAS/SRC/zdotu.f`, SDK CRMATH build): `x^T * y`, operand order
+/// matched to `zdotu.o +0x70..+0xae` (general) and `+0xe0..+0x11c` (unit).
 #[must_use]
 pub fn zdotu(
     n: usize,
@@ -341,7 +369,16 @@ pub fn zdotu(
 ) -> Cplx {
     let mut ztemp = ZERO;
     for i in 0..n {
-        ztemp = ztemp + zx[i * incx] * zy[i * incy];
+        let x = zx[i * incx];
+        let y = zy[i * incy];
+        let prod = Cplx::new(
+            f_sub_mesa(f_mul_mesa(y.re, x.re), f_mul_mesa(x.im, y.im)),
+            f_add_mesa(f_mul_mesa(x.im, y.re), f_mul_mesa(y.im, x.re)),
+        );
+        ztemp = Cplx::new(
+            f_add_mesa(ztemp.re, prod.re),
+            f_add_mesa(ztemp.im, prod.im),
+        );
     }
     ztemp
 }
@@ -1077,13 +1114,82 @@ fn ztrsm_right(
     }
 }
 
-/// `ZTRSV` (`BLAS/SRC/ztrsv.f`): solve `op(A)*x = b`, `op(A) = A`,
-/// `A**T` or `A**H`.
+/// Operand-order flags for `ZTRSV` diagonal Smith division (`ztrsv.o`).
+#[derive(Clone, Copy)]
+#[allow(clippy::struct_excessive_bools)]
+struct ZtrsvDivOrder {
+    conj: bool,
+    lt_div_ratio_first: bool,
+    ge_div_ratio_first: bool,
+    lt_tr_prod_first: bool,
+    lt_mul_ratio_first: bool,
+    ge_tr_prod_first: bool,
+    ge_mul_ratio_first: bool,
+}
+
+#[inline]
+fn ztrsv_div(z: Cplx, d: Cplx, ord: ZtrsvDivOrder) -> Cplx {
+    if d.re.abs() < d.im.abs() {
+        let ratio = if ord.conj {
+            f_div_mesa(-d.re, d.im)
+        } else {
+            f_div_mesa(d.re, d.im)
+        };
+        let p_div = if ord.lt_div_ratio_first {
+            f_mul_mesa(ratio, d.re)
+        } else {
+            f_mul_mesa(d.re, ratio)
+        };
+        let div = if ord.conj {
+            f_sub_mesa(p_div, d.im)
+        } else {
+            f_add_mesa(p_div, d.im)
+        };
+        let re_r = if ord.lt_mul_ratio_first {
+            f_mul_mesa(ratio, z.re)
+        } else {
+            f_mul_mesa(z.re, ratio)
+        };
+        let im_r = f_mul_mesa(z.im, ratio);
+        let tr = if ord.lt_tr_prod_first {
+            f_add_mesa(re_r, z.im)
+        } else {
+            f_add_mesa(z.im, re_r)
+        };
+        let ti = f_sub_mesa(im_r, z.re);
+        Cplx::new(f_div_mesa(tr, div), f_div_mesa(ti, div))
+    } else {
+        let b_im = if ord.conj { -d.im } else { d.im };
+        let ratio = f_div_mesa(b_im, d.re);
+        let p_div = if ord.ge_div_ratio_first {
+            f_mul_mesa(ratio, b_im)
+        } else {
+            f_mul_mesa(b_im, ratio)
+        };
+        let div = f_add_mesa(p_div, d.re);
+        let im_r = if ord.ge_mul_ratio_first {
+            f_mul_mesa(ratio, z.im)
+        } else {
+            f_mul_mesa(z.im, ratio)
+        };
+        let re_r = f_mul_mesa(z.re, ratio);
+        let tr = if ord.ge_tr_prod_first {
+            f_add_mesa(im_r, z.re)
+        } else {
+            f_add_mesa(z.re, im_r)
+        };
+        let ti = f_sub_mesa(z.im, re_r);
+        Cplx::new(f_div_mesa(tr, div), f_div_mesa(ti, div))
+    }
+}
+
+/// `ZTRSV` (`BLAS/SRC/ztrsv.f`, SDK CRMATH build): solve `op(A)*x = b`,
+/// `op(A) = A`, `A**T` or `A**H`.
 ///
 /// # Errors
 ///
 /// [`LapackError::IllegalArgument`] as upstream's argument checks.
-#[allow(clippy::many_single_char_names)]
+#[allow(clippy::many_single_char_names, clippy::too_many_lines)]
 pub fn ztrsv(
     uplo: u8,
     trans: u8,
@@ -1094,6 +1200,79 @@ pub fn ztrsv(
     x: &mut [Cplx],
     incx: usize,
 ) -> Result<(), LapackError> {
+    let ord_n = ZtrsvDivOrder {
+        conj: false,
+        lt_div_ratio_first: false,
+        ge_div_ratio_first: false,
+        lt_tr_prod_first: true,
+        lt_mul_ratio_first: true,
+        ge_tr_prod_first: false,
+        ge_mul_ratio_first: true,
+    };
+    let ord_ut = ZtrsvDivOrder {
+        conj: false,
+        lt_div_ratio_first: false,
+        ge_div_ratio_first: false,
+        lt_tr_prod_first: true,
+        lt_mul_ratio_first: false,
+        ge_tr_prod_first: false,
+        ge_mul_ratio_first: false,
+    };
+    let ord_uc_gen = ZtrsvDivOrder {
+        conj: true,
+        lt_div_ratio_first: false,
+        ge_div_ratio_first: false,
+        lt_tr_prod_first: false,
+        lt_mul_ratio_first: false,
+        ge_tr_prod_first: false,
+        ge_mul_ratio_first: false,
+    };
+    let ord_uc_unit = ZtrsvDivOrder {
+        conj: true,
+        lt_div_ratio_first: false,
+        ge_div_ratio_first: false,
+        lt_tr_prod_first: true,
+        lt_mul_ratio_first: false,
+        ge_tr_prod_first: true,
+        ge_mul_ratio_first: false,
+    };
+    let ord_lt_gen = ZtrsvDivOrder {
+        conj: false,
+        lt_div_ratio_first: true,
+        ge_div_ratio_first: true,
+        lt_tr_prod_first: true,
+        lt_mul_ratio_first: false,
+        ge_tr_prod_first: true,
+        ge_mul_ratio_first: false,
+    };
+    let ord_lc_gen = ZtrsvDivOrder {
+        conj: true,
+        lt_div_ratio_first: false,
+        ge_div_ratio_first: true,
+        lt_tr_prod_first: false,
+        lt_mul_ratio_first: false,
+        ge_tr_prod_first: true,
+        ge_mul_ratio_first: false,
+    };
+    let ord_lt_unit = ZtrsvDivOrder {
+        conj: false,
+        lt_div_ratio_first: false,
+        ge_div_ratio_first: false,
+        lt_tr_prod_first: false,
+        lt_mul_ratio_first: false,
+        ge_tr_prod_first: false,
+        ge_mul_ratio_first: false,
+    };
+    let ord_lc_unit = ZtrsvDivOrder {
+        conj: true,
+        lt_div_ratio_first: false,
+        ge_div_ratio_first: false,
+        lt_tr_prod_first: false,
+        lt_mul_ratio_first: false,
+        ge_tr_prod_first: false,
+        ge_mul_ratio_first: false,
+    };
+
     let upper = lsame(uplo, b'U');
     let notran = lsame(trans, b'N');
     let noconj = lsame(trans, b'T');
@@ -1116,75 +1295,139 @@ pub fn ztrsv(
     if n == 0 {
         return Ok(());
     }
+    let unit = incx == 1;
     if notran {
         if upper {
+            // ztrsv.o +0x355/+0xbf8/+0x418 (gen), +0xf7f/+0x14aa/+0x1057 (unit)
             for j in (1..=n).rev() {
                 let jx = (j - 1) * incx;
                 if !x[jx].feq(ZERO) {
                     if nounit {
-                        x[jx] = x[jx] / a[ix(j, j, lda)];
+                        x[jx] = ztrsv_div(x[jx], a[ix(j, j, lda)], ord_n);
                     }
                     let temp = x[jx];
                     for i in (1..j).rev() {
                         let ii = (i - 1) * incx;
-                        x[ii] = x[ii] - temp * a[ix(i, j, lda)];
+                        let aij = a[ix(i, j, lda)];
+                        let prod = Cplx::new(
+                            f_sub_mesa(
+                                f_mul_mesa(aij.re, temp.re),
+                                f_mul_mesa(aij.im, temp.im),
+                            ),
+                            f_add_mesa(
+                                f_mul_mesa(aij.im, temp.re),
+                                f_mul_mesa(aij.re, temp.im),
+                            ),
+                        );
+                        x[ii] = x[ii] - prod;
                     }
                 }
             }
         } else {
+            // ztrsv.o +0xa60/+0xbb8/+0xb18 (gen), +0x10f9/+0x1471/+0x11d7 (unit)
             for j in 1..=n {
                 let jx = (j - 1) * incx;
                 if !x[jx].feq(ZERO) {
                     if nounit {
-                        x[jx] = x[jx] / a[ix(j, j, lda)];
+                        x[jx] = ztrsv_div(x[jx], a[ix(j, j, lda)], ord_n);
                     }
                     let temp = x[jx];
                     for i in j + 1..=n {
                         let ii = (i - 1) * incx;
-                        x[ii] = x[ii] - temp * a[ix(i, j, lda)];
+                        let aij = a[ix(i, j, lda)];
+                        let prod = Cplx::new(
+                            f_sub_mesa(
+                                f_mul_mesa(aij.re, temp.re),
+                                f_mul_mesa(aij.im, temp.im),
+                            ),
+                            f_add_mesa(
+                                f_mul_mesa(aij.im, temp.re),
+                                f_mul_mesa(aij.re, temp.im),
+                            ),
+                        );
+                        x[ii] = x[ii] - prod;
                     }
                 }
             }
         }
     } else if upper {
+        // ztrsv.o +0x5bc/+0x4d5/+0x708 (T gen), +0x64c/+0x68f/+0x700 (C gen),
+        // +0xd38/+0xc75/+0xea0 (T unit), +0xdb8/+0xdff/+0xe58 (C unit)
+        let x_first = noconj || unit;
+        let ord = if noconj {
+            ord_ut
+        } else if unit {
+            ord_uc_unit
+        } else {
+            ord_uc_gen
+        };
         for j in 1..=n {
             let jx = (j - 1) * incx;
             let mut temp = x[jx];
-            if noconj {
-                for i in 1..j {
-                    temp = temp - a[ix(i, j, lda)] * x[(i - 1) * incx];
-                }
-                if nounit {
-                    temp = temp / a[ix(j, j, lda)];
-                }
-            } else {
-                for i in 1..j {
-                    temp = temp - a[ix(i, j, lda)].conj() * x[(i - 1) * incx];
-                }
-                if nounit {
-                    temp = temp / a[ix(j, j, lda)].conj();
-                }
+            for i in 1..j {
+                let aij = a[ix(i, j, lda)];
+                let a_im = if noconj { aij.im } else { -aij.im };
+                let xi = x[(i - 1) * incx];
+                let prod = if x_first {
+                    Cplx::new(
+                        f_sub_mesa(
+                            f_mul_mesa(xi.re, aij.re),
+                            f_mul_mesa(a_im, xi.im),
+                        ),
+                        f_add_mesa(
+                            f_mul_mesa(a_im, xi.re),
+                            f_mul_mesa(xi.im, aij.re),
+                        ),
+                    )
+                } else {
+                    Cplx::new(
+                        f_sub_mesa(
+                            f_mul_mesa(aij.re, xi.re),
+                            f_mul_mesa(a_im, xi.im),
+                        ),
+                        f_add_mesa(
+                            f_mul_mesa(aij.re, xi.im),
+                            f_mul_mesa(a_im, xi.re),
+                        ),
+                    )
+                };
+                temp = temp - prod;
+            }
+            if nounit {
+                temp = ztrsv_div(temp, a[ix(j, j, lda)], ord);
             }
             x[jx] = temp;
         }
     } else {
+        // ztrsv.o +0x81c/+0x854/+0xb48 (T gen), +0x90c/+0x94c/+0xb70 (C gen),
+        // +0x12a7/+0x12e3/+0x1438 (T unit), +0x1397/+0x13db/+0x1430 (C unit)
+        let ord = match (noconj, unit) {
+            (true, true) => ord_lt_unit,
+            (true, false) => ord_lt_gen,
+            (false, true) => ord_lc_unit,
+            (false, false) => ord_lc_gen,
+        };
         for j in (1..=n).rev() {
             let jx = (j - 1) * incx;
             let mut temp = x[jx];
-            if noconj {
-                for i in (j + 1..=n).rev() {
-                    temp = temp - a[ix(i, j, lda)] * x[(i - 1) * incx];
-                }
-                if nounit {
-                    temp = temp / a[ix(j, j, lda)];
-                }
-            } else {
-                for i in (j + 1..=n).rev() {
-                    temp = temp - a[ix(i, j, lda)].conj() * x[(i - 1) * incx];
-                }
-                if nounit {
-                    temp = temp / a[ix(j, j, lda)].conj();
-                }
+            for i in (j + 1..=n).rev() {
+                let aij = a[ix(i, j, lda)];
+                let a_im = if noconj { aij.im } else { -aij.im };
+                let xi = x[(i - 1) * incx];
+                let prod = Cplx::new(
+                    f_sub_mesa(
+                        f_mul_mesa(aij.re, xi.re),
+                        f_mul_mesa(a_im, xi.im),
+                    ),
+                    f_add_mesa(
+                        f_mul_mesa(aij.re, xi.im),
+                        f_mul_mesa(a_im, xi.re),
+                    ),
+                );
+                temp = temp - prod;
+            }
+            if nounit {
+                temp = ztrsv_div(temp, a[ix(j, j, lda)], ord);
             }
             x[jx] = temp;
         }

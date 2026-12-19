@@ -2,11 +2,13 @@
 //! Bit-for-bit check of GYRE's NaN/special-value LAPACK/BLAS operand-order
 //! routines (`DLAPY3`, `ZLARTG`, `DZNRM2`, `ZLASSQ`, `ZLARFG`, `ZSCAL`,
 //! `ZROT`, `ZLAQR1`, `ZLAQR0`, `ZBDSQR`, `DLADIV`, `ZGEMM`, `ZGEMV`,
-//! `ZGERC`, `ZLAHQR`, `ZLAQR3`, `ZLAQR5`, `ZLAQR0G`, `ZDROT`, `ZLASR`)
-//! against MESA SDK x86_64-linux-26.6.1 crmath-slot `liblapack.a` /
-//! `libblas.a` (`tests/data/mesa_26_4_1_gyre_lapack_nan_rows.tsv`, written by
+//! `ZGERC`, `ZLAHQR`, `ZLAQR3`, `ZLAQR5`, `ZLAQR0G`, `ZDROT`, `ZLASR`,
+//! `ZDSCAL`, `ZDOTC`, `ZDOTU`, `ZAXPY`, `ZTRSV`, `ZLATRS`, `ZGEBAK`,
+//! `ZTREVC3`, `ZGEEV`) against MESA SDK x86_64-linux-26.6.1 crmath-slot
+//! `liblapack.a` / `libblas.a`
+//! (`tests/data/mesa_26_4_1_gyre_lapack_nan_rows.tsv`, written by
 //! `benchmarks/fortran_mesa/gyre_lapack_nan_oracle/`, #1455, #1976, #1981,
-//! #1983, #1984). Every output word is compared by its exact bits.
+//! #1983, #1984, #1988). Every output word is compared by its exact bits.
 
 use std::path::PathBuf;
 
@@ -14,12 +16,15 @@ use spyres_gyre::fcomplex::Cplx;
 use spyres_gyre::lapack::ix;
 use spyres_gyre::lapack::zaux::{dladiv, dlapy3, zlarfg, zlasr, zlassq};
 use spyres_gyre::lapack::zblas::{
-    dznrm2, zdrot_in, zgemm, zgemv, zgerc, zscal,
+    dznrm2, zaxpy, zdotc, zdotu, zdrot_in, zdscal, zgemm, zgemv, zgerc, zscal,
+    ztrsv,
 };
 use spyres_gyre::lapack::zeig::{
-    zlahqr, zlaqr0, zlaqr1, zlaqr3, zlaqr5, zlartg, zrot_in,
+    zgebak, zgeev, zlahqr, zlaqr0, zlaqr1, zlaqr3, zlaqr5, zlartg, zlatrs,
+    zrot_in, ztrevc3,
 };
 use spyres_gyre::lapack::zsvd::zbdsqr;
+use spyres_gyre::lapack::LapackError;
 
 fn hexf(s: &str) -> f64 {
     f64::from_bits(u64::from_str_radix(s, 16).unwrap())
@@ -68,6 +73,15 @@ fn rows(section: &str) -> Vec<(String, Vec<f64>, String)> {
                     | "ZROT"
                     | "ZLAQR1"
                     | "ZLAQR0"
+                    | "ZDSCAL"
+                    | "ZDOTC"
+                    | "ZDOTU"
+                    | "ZAXPY"
+                    | "ZTRSV"
+                    | "ZLATRS"
+                    | "ZGEBAK"
+                    | "ZTREVC3"
+                    | "ZGEEV"
                     | "ZBDSQR"
                     | "DLADIV"
                     | "ZGEMM"
@@ -734,4 +748,211 @@ fn zdrot_nan_payload_rows_match_reference_bits() {
 #[test]
 fn zlasr_nan_payload_rows_match_reference_bits() {
     check_section("ZLASR", 216, zlasr_row);
+}
+
+fn zdscal_row(x: &[f64]) -> String {
+    assert_eq!(x.len(), 3, "ZDSCAL input length {}", x.len());
+    let mut unit = [Cplx::new(x[1], x[2])];
+    zdscal(1, x[0], &mut unit, 1);
+    let mut strided = [Cplx::new(x[1], x[2]), Cplx::new(0.0, 0.0)];
+    zdscal(1, x[0], &mut strided, 2);
+    hexs(&[unit[0].re, unit[0].im, strided[0].re, strided[0].im])
+}
+
+fn zdot_row(x: &[f64], conj: bool) -> String {
+    assert_eq!(x.len(), 8, "ZDOTC/ZDOTU input length {}", x.len());
+    let xs = cplx_pairs(&x[0..4]);
+    let ys = cplx_pairs(&x[4..8]);
+    let strided = [xs[0], Cplx::new(0.0, 0.0), xs[1]];
+    let dot = if conj { zdotc } else { zdotu };
+    let u = dot(2, &xs, 1, &ys, 1);
+    let g = dot(2, &strided, 2, &ys, 1);
+    hexs(&[u.re, u.im, g.re, g.im])
+}
+
+fn zdotc_row(x: &[f64]) -> String {
+    zdot_row(x, true)
+}
+
+fn zdotu_row(x: &[f64]) -> String {
+    zdot_row(x, false)
+}
+
+fn zaxpy_row(x: &[f64]) -> String {
+    assert_eq!(x.len(), 10, "ZAXPY input length {}", x.len());
+    let za = Cplx::new(x[0], x[1]);
+    let xs = cplx_pairs(&x[2..6]);
+    let y0 = cplx_pairs(&x[6..10]);
+    let mut yu = y0.clone();
+    zaxpy(2, za, &xs, 1, &mut yu, 1);
+    let strided = [xs[0], Cplx::new(0.0, 0.0), xs[1]];
+    let mut yg = y0;
+    zaxpy(2, za, &strided, 2, &mut yg, 1);
+    let mut out = Vec::with_capacity(8);
+    push_cplx_slice(&mut out, &yu);
+    push_cplx_slice(&mut out, &yg);
+    hexs(&out)
+}
+
+/// `(uplo, trans, diag)` of a `ZTRSV` / `ZLATRS` row code `0..12`.
+fn tri_code(code: f64) -> (u8, u8, u8) {
+    let k = f64_index(code);
+    assert!(k < 12, "triangular code {code}");
+    (b"UL"[k / 6], b"NTC"[(k / 2) % 3], b"NU"[k % 2])
+}
+
+fn ztrsv_row(x: &[f64]) -> String {
+    assert_eq!(x.len(), 25, "ZTRSV input length {}", x.len());
+    let (uplo, trans, diag) = tri_code(x[0]);
+    let a = cplx_pairs(&x[1..19]);
+    let b = cplx_pairs(&x[19..25]);
+    let mut xu = b.clone();
+    ztrsv(uplo, trans, diag, 3, &a, 3, &mut xu, 1).unwrap();
+    let z = Cplx::new(0.0, 0.0);
+    let mut xg = vec![b[0], z, b[1], z, b[2], z];
+    ztrsv(uplo, trans, diag, 3, &a, 3, &mut xg, 2).unwrap();
+    let mut out = Vec::with_capacity(12);
+    push_cplx_slice(&mut out, &xu);
+    push_cplx_slice(&mut out, &[xg[0], xg[2], xg[4]]);
+    hexs(&out)
+}
+
+fn zlatrs_row(x: &[f64]) -> String {
+    assert_eq!(x.len(), 25, "ZLATRS input length {}", x.len());
+    let (uplo, trans, diag) = tri_code(x[0]);
+    let a = cplx_pairs(&x[1..19]);
+    let mut xv = cplx_pairs(&x[19..25]);
+    let mut cnorm = [0.0_f64; 3];
+    let scale =
+        zlatrs(uplo, trans, diag, b'N', 3, &a, 3, &mut xv, &mut cnorm).unwrap();
+    let mut out = vec![scale];
+    push_cplx_slice(&mut out, &xv);
+    out.extend_from_slice(&cnorm);
+    hexs(&out)
+}
+
+fn zgebak_row(x: &[f64]) -> String {
+    assert_eq!(x.len(), 24, "ZGEBAK input length {}", x.len());
+    let side = b"LR"[f64_index(x[0])];
+    let ilo = f64_index(x[1]);
+    let ihi = f64_index(x[2]);
+    let mut v = cplx_pairs(&x[6..24]);
+    zgebak(b'B', side, 3, ilo, ihi, &x[3..6], 3, &mut v, 3).unwrap();
+    let mut out = Vec::with_capacity(18);
+    push_cplx_slice(&mut out, &v);
+    hexs(&out)
+}
+
+fn ztrevc3_row(x: &[f64]) -> String {
+    assert_eq!(x.len(), 39, "ZTREVC3 input length {}", x.len());
+    let side = b"LRB"[f64_index(x[0])];
+    let howmny = b"AB"[f64_index(x[1])];
+    let lwork = [6, 51][f64_index(x[2])];
+    let mut t = cplx_pairs(&x[3..21]);
+    let q = cplx_pairs(&x[21..39]);
+    let mut vl = q.clone();
+    let mut vr = q;
+    ztrevc3(
+        side,
+        howmny,
+        &[false; 3],
+        3,
+        &mut t,
+        3,
+        &mut vl,
+        3,
+        &mut vr,
+        3,
+        3,
+        lwork,
+    )
+    .unwrap();
+    let mut out = Vec::with_capacity(36);
+    if side != b'R' {
+        push_cplx_slice(&mut out, &vl);
+    }
+    if side != b'L' {
+        push_cplx_slice(&mut out, &vr);
+    }
+    hexs(&out)
+}
+
+/// `(info, w, VL, VR)`, or the argument number alone for a row whose `ZGEBAL`
+/// argument check fails (the generator replays the `ZGEEV` prefix for these).
+fn zgeev_row(x: &[f64]) -> String {
+    let n = f64_index(x[0]);
+    assert_eq!(x.len(), 1 + 2 * n * n, "ZGEEV input length {}", x.len());
+    let mut a = cplx_pairs(&x[1..]);
+    let mut vl = vec![Cplx::new(0.0, 0.0); n * n];
+    let mut vr = vec![Cplx::new(0.0, 0.0); n * n];
+    match zgeev(b'V', b'V', n, &mut a, n, &mut vl, n, &mut vr, n, 2 * n) {
+        Ok(r) => {
+            let mut out = vec![f64::from(u32::try_from(r.info).unwrap())];
+            push_cplx_slice(&mut out, &r.w);
+            push_cplx_slice(&mut out, &vl);
+            push_cplx_slice(&mut out, &vr);
+            hexs(&out)
+        }
+        Err(LapackError::IllegalArgument { info, .. }) => {
+            hexs(&[f64::from(-info)])
+        }
+        Err(e) => panic!("ZGEEV row: {e:?}"),
+    }
+}
+
+/// NaN payloads in `zdscal.o`, unit and strided (#1988).
+#[test]
+fn zdscal_nan_payload_rows_match_reference_bits() {
+    check_section("ZDSCAL", 90, zdscal_row);
+}
+
+/// NaN payloads and Inf in `zdotc.o`, unit and general stride (#1988).
+#[test]
+fn zdotc_nan_payload_rows_match_reference_bits() {
+    check_section("ZDOTC", 154, zdotc_row);
+}
+
+/// NaN payloads and Inf in `zdotu.o`, unit and general stride (#1988).
+#[test]
+fn zdotu_nan_payload_rows_match_reference_bits() {
+    check_section("ZDOTU", 154, zdotu_row);
+}
+
+/// NaN payloads and Inf in `zaxpy.o`, unit and general stride (#1988).
+#[test]
+fn zaxpy_nan_payload_rows_match_reference_bits() {
+    check_section("ZAXPY", 180, zaxpy_row);
+}
+
+/// All 12 `(uplo, trans, diag)` paths of `ztrsv.o`, unit and strided (#1988).
+#[test]
+fn ztrsv_nan_payload_rows_match_reference_bits() {
+    check_section("ZTRSV", 384, ztrsv_row);
+}
+
+/// All 12 `(uplo, trans, diag)` paths of `zlatrs.o` with scaling (#1988).
+#[test]
+fn zlatrs_nan_payload_rows_match_reference_bits() {
+    check_section("ZLATRS", 288, zlatrs_row);
+}
+
+/// `JOB = 'B'` left and right back-transformation in `zgebak.o` (#1988).
+#[test]
+fn zgebak_nan_payload_rows_match_reference_bits() {
+    check_section("ZGEBAK", 120, zgebak_row);
+}
+
+/// Left, right and both eigenvector paths of `ztrevc3.o`, unblocked and
+/// blocked, plus a NaN `T(KI,KI)` beside a zero diagonal for the `SMIN`
+/// fix-up (#1988).
+#[test]
+fn ztrevc3_nan_payload_rows_match_reference_bits() {
+    check_section("ZTREVC3", 132, ztrevc3_row);
+}
+
+/// `zgeev.o` with infinite entries, including the #1987 review row 7001 as
+/// row 1 (#1988).
+#[test]
+fn zgeev_inf_rows_match_reference_bits() {
+    check_section("ZGEEV", 161, zgeev_row);
 }

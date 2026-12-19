@@ -44,6 +44,15 @@ T_ZLAQR5 = "lapack_nan_oracle::zlaqr5_nan_payload_rows_match_reference_bits"
 T_ZLAQR0G = "lapack_nan_oracle::zlaqr0g_nan_payload_rows_match_reference_bits"
 T_ZDROT = "lapack_nan_oracle::zdrot_nan_payload_rows_match_reference_bits"
 T_ZLASR = "lapack_nan_oracle::zlasr_nan_payload_rows_match_reference_bits"
+T_ZDSCAL = "lapack_nan_oracle::zdscal_nan_payload_rows_match_reference_bits"
+T_ZDOTC = "lapack_nan_oracle::zdotc_nan_payload_rows_match_reference_bits"
+T_ZDOTU = "lapack_nan_oracle::zdotu_nan_payload_rows_match_reference_bits"
+T_ZAXPY = "lapack_nan_oracle::zaxpy_nan_payload_rows_match_reference_bits"
+T_ZTRSV = "lapack_nan_oracle::ztrsv_nan_payload_rows_match_reference_bits"
+T_ZLATRS = "lapack_nan_oracle::zlatrs_nan_payload_rows_match_reference_bits"
+T_ZGEBAK = "lapack_nan_oracle::zgebak_nan_payload_rows_match_reference_bits"
+T_ZTREVC3 = "lapack_nan_oracle::ztrevc3_nan_payload_rows_match_reference_bits"
+T_ZGEEV = "lapack_nan_oracle::zgeev_inf_rows_match_reference_bits"
 
 TARGETS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     # Existing #1980 / #1981 targets (order and keys preserved verbatim)
@@ -95,7 +104,29 @@ TARGETS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (f"{GYRE_LAPACK}/zaux.rs", "zlasr", (T_ZLASR,)),
     (f"{GYRE_LAPACK}/zaux.rs", "zlasr_rot_pair", (T_ZLASR,)),
     (f"{GYRE_LAPACK}/zaux.rs", "sdk_mul_real_widened", (T_ZLASR,)),
+    # Routines routed in #1988 (ZGEEV with infinite entries)
+    (f"{GYRE_LAPACK}/zblas.rs", "zdscal", (T_ZDSCAL, T_ZGEEV)),
+    (f"{GYRE_LAPACK}/zblas.rs", "zaxpy", (T_ZAXPY, T_ZLATRS)),
+    (f"{GYRE_LAPACK}/zblas.rs", "zdotc", (T_ZDOTC, T_ZLATRS)),
+    (f"{GYRE_LAPACK}/zblas.rs", "zdotu", (T_ZDOTU, T_ZLATRS)),
+    (f"{GYRE_LAPACK}/zblas.rs", "ztrsv_div", (T_ZTRSV, T_ZLATRS)),
+    (f"{GYRE_LAPACK}/zblas.rs", "ztrsv", (T_ZTRSV, T_ZLATRS)),
+    (f"{GYRE_LAPACK}/zeig.rs", "zlatrs_csumj_term", (T_ZLATRS, T_ZTREVC3)),
+    (f"{GYRE_LAPACK}/zeig.rs", "zlatrs", (T_ZLATRS, T_ZTREVC3)),
+    (f"{GYRE_LAPACK}/zeig.rs", "zgebak", (T_ZGEBAK, T_ZGEEV)),
+    (f"{GYRE_LAPACK}/zeig.rs", "ztrevc3", (T_ZTREVC3, T_ZGEEV)),
+    (
+        f"{GYRE_LAPACK}/zeig.rs",
+        "normalize_c_eigenvectors",
+        (T_ZGEEV,),
+    ),
 )
+
+# `fmax` operand swaps are scanned only in these routed functions.
+FMAX_FUNCS = frozenset({("aux.rs", "dladiv"), ("zeig.rs", "ztrevc3")})
+
+# Non-order `ZtrsvDivOrder` fields (the conjugation is not an operand order).
+ZTRSV_SEMANTIC_FIELDS = frozenset({"conj"})
 
 ORDER_LITERAL_FUNCS = frozenset({"zlahqr", "zlaqr5", "zlaqr3"})
 
@@ -448,6 +479,9 @@ def discover_sites_and_patches(
         r"//\s*([LR][VTB][FB]):[^\n]*\n\s*\([^)]+\)\s*=>\s*ZlasrOrder\s*\{([^}]*)\}"
     )
     order_field_re = re.compile(r"\b([a-z_]+):\s*(true|false)\b")
+    ztrsv_ord_re = re.compile(
+        r"let\s+(ord_[a-z_]+)\s*=\s*ZtrsvDivOrder\s*\{([^}]*)\}"
+    )
 
     line_offsets_by_rel: dict[str, list[int]] = {}
     for rel in source_paths:
@@ -660,9 +694,42 @@ def discover_sites_and_patches(
         for m in call_re.finditer(segment):
             _scan_call_match(m)
 
-        if rel.endswith("/aux.rs") and func_name == "dladiv":
+        if (Path(rel).name, func_name) in FMAX_FUNCS:
             for m in fmax_re.finditer(segment):
                 _scan_call_match(m)
+
+        if rel.endswith("/zblas.rs") and func_name == "ztrsv":
+            for lit in ztrsv_ord_re.finditer(segment):
+                label = lit.group(1)
+                body_start = f_start + lit.start(2)
+                for fm in order_field_re.finditer(lit.group(2)):
+                    field, val = fm.group(1), fm.group(2)
+                    if field in ZTRSV_SEMANTIC_FIELDS:
+                        continue
+                    val_start = body_start + fm.start(2)
+                    val_end = body_start + fm.end(2)
+                    line = bisect.bisect_right(line_offsets, val_start)
+                    sid = next_id
+                    next_id += 1
+                    sites.append(
+                        Site(
+                            sid,
+                            rel,
+                            func_name,
+                            line,
+                            "flip_order",
+                            f"{label}.{field}={val}",
+                            test_names,
+                        )
+                    )
+                    replacements.append(
+                        (
+                            val_start,
+                            val_end,
+                            "crate::lapack::mut_probe::"
+                            f"flip_bool({sid}, {val})",
+                        )
+                    )
 
         for m in guard_re.finditer(segment):
             abs_start = f_start + m.start()
@@ -1189,7 +1256,7 @@ def main() -> int:
     if args.write:
         out_lines = [
             "# Single-site revert verification ledger for routed GYRE "
-            "LAPACK/BLAS routines (#1980, #1981, #1983).",
+            "LAPACK/BLAS routines (#1980, #1981, #1983, #1984, #1988).",
             "\t".join(TSV_COLUMNS),
         ]
         counts = dict.fromkeys(VALID_STATUSES, 0)
