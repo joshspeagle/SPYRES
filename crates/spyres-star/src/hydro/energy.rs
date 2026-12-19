@@ -334,7 +334,7 @@ pub fn setup_sources_and_others(
         && model.controls.tdc_include_eturb_in_energy_equation
         && (model.controls.v_flag || model.controls.u_flag)
     {
-        crate::hydro::tdc_hydro::tdc_energy_eq_ad(model, k)
+        crate::hydro::tdc_hydro::tdc_energy_eq_ad(model, k)?
     } else {
         StarAdOrder1::ZERO
     };

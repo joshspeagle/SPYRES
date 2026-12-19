@@ -308,6 +308,9 @@ def test_net_eval_and_jax_custom_vjp_match_finite_differences() -> None:
         )[0],
         argnums=(0, 1, 2),
     )(jnp.asarray(xin), jnp.asarray(temp), jnp.asarray(rho))
+    assert res.d_eps_nuc_dx is not None and res.d_eps_nuc_dt is not None
+    assert res.d_eps_nuc_drho is not None and res.d_dxdt_dx is not None
+    assert res.d_dxdt_dt is not None and res.d_dxdt_drho is not None
     np.testing.assert_allclose(
         np.asarray(grad_eps[0]), res.d_eps_nuc_dx, rtol=1e-14
     )

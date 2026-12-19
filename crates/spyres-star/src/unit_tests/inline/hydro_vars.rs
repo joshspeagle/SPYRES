@@ -88,6 +88,20 @@ fn thermohaline_xh1_without_h1_errors_only_for_options_that_read_it() {
         .is_nan());
 }
 
+/// `turb_support.f90:174-180`: `other_mlt_results` receives `XH1` whatever
+/// the thermohaline option, so without `h1` it is an error (#557, #1606).
+#[test]
+fn other_mlt_results_xh1_without_h1_errors_for_every_option() {
+    let m = model(&["he4", "c12"], &[0.5, 0.5, 0.5, 0.5]);
+    let err = other_mlt_results_xh1(&m, 1).unwrap_err();
+    assert!(format!("{err}").contains("#557"), "{err}");
+    let m = model(&["h1", "he4"], &[0.7, 0.3, 0.6, 0.4]);
+    assert_eq!(
+        other_mlt_results_xh1(&m, 1).unwrap().to_bits(),
+        0.6_f64.to_bits()
+    );
+}
+
 /// `turb_info.f90:291-332`: `set_no_mixing` never writes `s% sig(k)`, so
 /// crystallized and phase-separation faces keep their `sig` (#161).
 #[test]

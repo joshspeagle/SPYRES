@@ -22,6 +22,7 @@ use spyres_utils::is_bad;
 
 use crate::burn_stepper::tableau_for;
 use crate::derivs::{eval_net_result_with_work_and_qs, with_thread_local_work};
+use crate::types::require_defined;
 use crate::types::{NetError, NetGeneralInfo};
 
 /// Configuration inputs for [`burn_1_zone_const_p`].
@@ -223,28 +224,43 @@ pub fn burn_1_zone_const_p(
                 false,
             )?;
 
-            f[..num_isos].copy_from_slice(&res.dxdt);
-            let dlnt_dt = res.eps_nuc / (cp * temp);
+            let dxdt = require_defined(res.dxdt.as_deref(), "dxdt")?;
+            let eps_nuc = require_defined(res.eps_nuc, "eps_nuc")?;
+            f[..num_isos].copy_from_slice(dxdt);
+            let dlnt_dt = eps_nuc / (cp * temp);
             f[num_isos] = dlnt_dt;
 
             if let Some(dfdv) = dfdv_opt {
+                let d_eps_nuc_dt =
+                    require_defined(res.d_eps_nuc_dt, "d_eps_nuc_dT")?;
+                let d_eps_nuc_drho =
+                    require_defined(res.d_eps_nuc_drho, "d_eps_nuc_dRho")?;
+                let d_eps_nuc_dx = require_defined(
+                    res.d_eps_nuc_dx.as_deref(),
+                    "d_eps_nuc_dx",
+                )?;
+                let d_dxdt_dx =
+                    require_defined(res.d_dxdt_dx.as_deref(), "d_dxdt_dx")?;
+                let d_dxdt_dt =
+                    require_defined(res.d_dxdt_dt.as_deref(), "d_dxdt_dT")?;
+                let d_dxdt_drho =
+                    require_defined(res.d_dxdt_drho.as_deref(), "d_dxdt_dRho")?;
                 let dlnrho_dlnt_const_p =
                     -pt.eos.res[I_CHI_T] / pt.eos.res[I_CHI_RHO];
-                let d_epsnuc_dlnt_const_p = (res.d_eps_nuc_dt * temp)
-                    + (res.d_eps_nuc_drho * rho * dlnrho_dlnt_const_p);
+                let d_epsnuc_dlnt_const_p = (d_eps_nuc_dt * temp)
+                    + (d_eps_nuc_drho * rho * dlnrho_dlnt_const_p);
                 let d_cp_dlnt = pt.eos.d_dln_t[I_CP]
                     + (pt.eos.d_dlnd[I_CP] * dlnrho_dlnt_const_p);
 
                 for i in 0..num_isos {
                     dfdv[i * nvar..(i * nvar + num_isos)].copy_from_slice(
-                        &res.d_dxdt_dx[i * num_isos..(i + 1) * num_isos],
+                        &d_dxdt_dx[i * num_isos..(i + 1) * num_isos],
                     );
-                    dfdv[i * nvar + num_isos] = (res.d_dxdt_dt[i] * temp)
-                        + (res.d_dxdt_drho[i] * rho * dlnrho_dlnt_const_p);
+                    dfdv[i * nvar + num_isos] = (d_dxdt_dt[i] * temp)
+                        + (d_dxdt_drho[i] * rho * dlnrho_dlnt_const_p);
                 }
                 for j in 0..num_isos {
-                    dfdv[num_isos * nvar + j] =
-                        res.d_eps_nuc_dx[j] / (cp * temp);
+                    dfdv[num_isos * nvar + j] = d_eps_nuc_dx[j] / (cp * temp);
                 }
                 dfdv[num_isos * nvar + num_isos] = d_epsnuc_dlnt_const_p
                     / (cp * temp)

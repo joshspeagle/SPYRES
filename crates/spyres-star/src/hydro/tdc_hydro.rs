@@ -363,38 +363,48 @@ fn get_peos_face(model: &StarModel, k: usize) -> StarAdOrder1 {
 /// that combination on every face before any TDC term is evaluated
 /// (`get_scale_height_face` runs ahead of every early return,
 /// `star/private/turb_info.f90:120-122`), and so does
-/// [`set_viscosity_vars_tdc`]; here the unset locals are taken as `NaN`,
-/// for which the `scale_height2 < scale_height` test is false.
+/// [`set_viscosity_vars_tdc`]. No value is formed for the unset locals
+/// here either: the public TDC functions that reach this return the same
+/// error (#1606, #1989).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] with `use_rsp_form_of_scale_height`,
+/// `alt_scale_height_flag` and `k >= 1`.
 pub(crate) fn get_scale_height_face(
     model: &StarModel,
     k: usize,
-) -> StarAdOrder1 {
+) -> Result<StarAdOrder1, StarError> {
     let g = model.cgrav[k];
     let grav = g * model.m_grav[k] / wrap_r_00(model, k).pow2();
     let use_rsp = model.controls.use_rsp_form_of_scale_height && k > 0;
-    let (mut scale_height, p, rho) = if use_rsp {
+    let (mut scale_height, p_rho) = if use_rsp {
         // `:4001-4004`.
         let (alfa, beta) = model.interior_face_weights(k);
-        let unset = StarAdOrder1::constant(f64::NAN);
         (
             (alfa * wrap_peos_00(model, k) / wrap_d_00(model, k)
                 + beta * wrap_peos_m1(model, k) / wrap_d_m1(model, k))
                 / grav,
-            unset,
-            unset,
+            None,
         )
     } else {
         let p = get_peos_face(model, k);
         let rho = get_rho_face(model, k);
-        (p / (grav * rho), p, rho)
+        (p / (grav * rho), Some((p, rho)))
     };
     if model.controls.mix_wind.alt_scale_height_flag {
+        let Some((p, rho)) = p_rho else {
+            return Err(StarError::InvalidInput(String::from(
+                "get_scale_height_face: alt_scale_height_flag with \
+                 use_rsp_form_of_scale_height reads the unset locals P and \
+                 rho (star/private/star_utils.f90:4004, 4012; #169, #1989)",
+            )));
+        };
         let scale_height2 = (p / g).sqrt() / rho;
         if scale_height2.val < scale_height.val {
             scale_height = scale_height2;
         }
     }
-    scale_height
+    Ok(scale_height)
 }
 
 /// `wrap_Hp_cell` (`star/private/tdc_hydro.f90:107-118`), which is all of
@@ -402,15 +412,21 @@ pub(crate) fn get_scale_height_face(
 /// tests `k+1 < s% nz` with 1-based `k`, so the cell next to the innermost
 /// has no `p1` term; that is reproduced.
 /// Cell-centered scale height `Hp_cell` (`wrap_Hp_cell` in `star/private/tdc_hydro.f90:366-380`).
-#[must_use]
-pub fn wrap_hp_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
-    let hp0 = get_scale_height_face(model, k);
+///
+/// # Errors
+/// As `get_scale_height_face`: [`StarError::InvalidInput`] with
+/// `use_rsp_form_of_scale_height` and `alt_scale_height_flag` (#1989).
+pub fn wrap_hp_cell(
+    model: &StarModel,
+    k: usize,
+) -> Result<StarAdOrder1, StarError> {
+    let hp0 = get_scale_height_face(model, k)?;
     let hp1 = if k + 2 < model.nz {
-        get_scale_height_face(model, k + 1).shift_p1()
+        get_scale_height_face(model, k + 1)?.shift_p1()
     } else {
         StarAdOrder1::ZERO
     };
-    0.5 * (hp0 + hp1)
+    Ok(0.5 * (hp0 + hp1))
 }
 
 /// `compute_d_v_div_r` for `v_flag` (`star/private/tdc_hydro.f90:449-473`).
@@ -593,16 +609,22 @@ pub fn compute_rho_form_of_d_v_div_r_face_opt_time_center(
 
 /// `compute_Chi_cell` (`star/private/tdc_hydro.f90:150-231`): cell
 /// eddy-viscosity energy in $\mathrm{erg}$. Upstream stores nothing here.
-#[must_use]
-pub fn compute_chi_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
+///
+/// # Errors
+/// As `get_scale_height_face`: [`StarError::InvalidInput`] with
+/// `use_rsp_form_of_scale_height` and `alt_scale_height_flag` (#1989).
+pub fn compute_chi_cell(
+    model: &StarModel,
+    k: usize,
+) -> Result<StarAdOrder1, StarError> {
     let alfam_alfa = alfam_alfa(model);
     if alfam_alfa == 0.0
         || in_forced_outer(model, k)
         || in_forced_inner(model, k)
     {
-        return StarAdOrder1::ZERO;
+        return Ok(StarAdOrder1::ZERO);
     }
-    let hp_cell = wrap_hp_cell(model, k);
+    let hp_cell = wrap_hp_cell(model, k)?;
     let d_v_div_r = if model.controls.tdc_use_density_form_for_eddy_viscosity {
         compute_rho_form_of_d_v_div_r(model, k)
     } else {
@@ -629,23 +651,26 @@ pub fn compute_chi_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
     let r_00 = wrap_r_00(model, k);
     let r_p1 = wrap_r_p1(model, k);
     let r6_cell = 0.5 * (r_00.pow6() + r_p1.pow6());
-    f * rho2 * r6_cell * d_v_div_r * hp_cell * w_00
+    Ok(f * rho2 * r6_cell * d_v_div_r * hp_cell * w_00)
 }
 
 /// `compute_Chi_div_w_face` (`star/private/tdc_hydro.f90:234-309`): face
 /// eddy-viscosity energy divided by the convective velocity,
 /// $\mathrm{erg\,s\,cm^{-1}}$. Also returns `Chi_face*w_00`, which upstream
 /// stores in `s% Chi_ad(k)` (and its value in `s% Chi(k)`).
-#[must_use]
+///
+/// # Errors
+/// As `get_scale_height_face`: [`StarError::InvalidInput`] with
+/// `use_rsp_form_of_scale_height` and `alt_scale_height_flag` (#1989).
 pub fn compute_chi_div_w_face(
     model: &StarModel,
     k: usize,
-) -> (StarAdOrder1, StarAdOrder1) {
+) -> Result<(StarAdOrder1, StarAdOrder1), StarError> {
     let alfam_alfa = alfam_alfa(model);
     let chi_face = if alfam_alfa == 0.0 || in_forced_inner(model, k) {
         StarAdOrder1::ZERO
     } else {
-        let hp_face = get_scale_height_face(model, k);
+        let hp_face = get_scale_height_face(model, k)?;
         let d_v_div_r =
             if model.controls.tdc_use_density_form_for_eddy_viscosity {
                 rho_form_of_d_v_div_r_face(model, k, false)
@@ -660,7 +685,7 @@ pub fn compute_chi_div_w_face(
         f * rho2 * r6_face * d_v_div_r * hp_face
     };
     let chi_out = chi_face * w_face(model, k);
-    (chi_face, chi_out)
+    Ok((chi_face, chi_out))
 }
 
 /// `compute_tdc_Eq_div_w_face` (`star/private/tdc_hydro.f90:311-355`):
@@ -668,30 +693,36 @@ pub fn compute_chi_div_w_face(
 /// $\mathrm{erg\,g^{-1}\,s^{-1}}\,(\mathrm{cm^{-1}\,s})$. Also returns
 /// `Eq_face*w_00`, which upstream stores in `s% Eq_ad(k)` (and its value
 /// in `s% Eq(k)`) for output.
-#[must_use]
+///
+/// # Errors
+/// As `get_scale_height_face`: [`StarError::InvalidInput`] with
+/// `use_rsp_form_of_scale_height` and `alt_scale_height_flag` (#1989).
 pub fn compute_tdc_eq_div_w_face(
     model: &StarModel,
     k: usize,
-) -> (StarAdOrder1, StarAdOrder1) {
-    let (eq_face, eq_out, _) = compute_tdc_eq_div_w_face_with_chi(model, k);
-    (eq_face, eq_out)
+) -> Result<(StarAdOrder1, StarAdOrder1), StarError> {
+    let (eq_face, eq_out, _) = compute_tdc_eq_div_w_face_with_chi(model, k)?;
+    Ok((eq_face, eq_out))
 }
 
 /// [`compute_tdc_eq_div_w_face`], also returning the `Chi_face*w_00` that
 /// its `compute_Chi_div_w_face` call stores in `s% Chi_ad(k)`
 /// (`star/private/tdc_hydro.f90:324, 290-291`); `None` when the zero branch
 /// (`:320-322`) skips that call.
-#[must_use]
+///
+/// # Errors
+/// As `get_scale_height_face`: [`StarError::InvalidInput`] with
+/// `use_rsp_form_of_scale_height` and `alt_scale_height_flag` (#1989).
 pub fn compute_tdc_eq_div_w_face_with_chi(
     model: &StarModel,
     k: usize,
-) -> (StarAdOrder1, StarAdOrder1, Option<StarAdOrder1>) {
+) -> Result<(StarAdOrder1, StarAdOrder1, Option<StarAdOrder1>), StarError> {
     let (eq_face, chi_out) = if model.controls.mixing_length_alpha == 0.0
         || in_forced_inner(model, k)
     {
         (StarAdOrder1::ZERO, None)
     } else {
-        let (chi_face, chi_out) = compute_chi_div_w_face(model, k);
+        let (chi_face, chi_out) = compute_chi_div_w_face(model, k)?;
         let d_v_div_r =
             if model.controls.tdc_use_density_form_for_eddy_viscosity {
                 rho_form_of_d_v_div_r_face(model, k, true)
@@ -702,45 +733,57 @@ pub fn compute_tdc_eq_div_w_face_with_chi(
         (4.0 * PI * chi_face * d_v_div_r / dmbar, Some(chi_out))
     };
     let eq_out = eq_face * w_face(model, k);
-    (eq_face, eq_out, chi_out)
+    Ok((eq_face, eq_out, chi_out))
 }
 
 /// `compute_tdc_Uq_face` for `v_flag` (`star/private/tdc_hydro.f90:358-392`):
 /// turbulent viscous acceleration at face `k`, $\mathrm{cm\,s^{-2}}$.
-#[must_use]
-pub fn compute_tdc_uq_face(model: &StarModel, k: usize) -> StarAdOrder1 {
+///
+/// # Errors
+/// As `get_scale_height_face`: [`StarError::InvalidInput`] with
+/// `use_rsp_form_of_scale_height` and `alt_scale_height_flag` (#1989).
+pub fn compute_tdc_uq_face(
+    model: &StarModel,
+    k: usize,
+) -> Result<StarAdOrder1, StarError> {
     if model.controls.mixing_length_alpha == 0.0
         || in_forced_outer(model, k)
         || in_forced_inner(model, k)
     {
-        return StarAdOrder1::ZERO;
+        return Ok(StarAdOrder1::ZERO);
     }
     let r_00 = otc_r_00(model, k);
-    let chi_00 = compute_chi_cell(model, k);
+    let chi_00 = compute_chi_cell(model, k)?;
     let chi_m1 = if k > 0 {
-        compute_chi_cell(model, k - 1).shift_m1()
+        compute_chi_cell(model, k - 1)?.shift_m1()
     } else {
         StarAdOrder1::ZERO
     };
-    4.0 * PI * (chi_m1 - chi_00) / (r_00 * model.dm_bar[k])
+    Ok(4.0 * PI * (chi_m1 - chi_00) / (r_00 * model.dm_bar[k]))
 }
 
 /// `compute_tdc_Uq_dm_cell` for `u_flag` (`star/private/tdc_hydro.f90:395-445`):
 /// `Uq*dm` in cell `k`, a force in dyn; the momentum equation divides by
 /// `dm` (`star/private/hydro_riemann.f90:127-136`).
-#[must_use]
-pub fn compute_tdc_uq_dm_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
+///
+/// # Errors
+/// As `get_scale_height_face`: [`StarError::InvalidInput`] with
+/// `use_rsp_form_of_scale_height` and `alt_scale_height_flag` (#1989).
+pub fn compute_tdc_uq_dm_cell(
+    model: &StarModel,
+    k: usize,
+) -> Result<StarAdOrder1, StarError> {
     if model.controls.mixing_length_alpha == 0.0
         || in_forced_outer(model, k)
         || in_forced_inner(model, k)
     {
-        return StarAdOrder1::ZERO;
+        return Ok(StarAdOrder1::ZERO);
     }
     let r_00 = otc_r_00(model, k);
     let r_p1 = otc_r_p1(model, k);
     let r_cell = 0.5 * (r_00 + r_p1);
     let w_00 = w_face(model, k);
-    let chi_00 = compute_chi_div_w_face(model, k).0 * w_00;
+    let chi_00 = compute_chi_div_w_face(model, k)?.0 * w_00;
     let chi_p1 = if k + 1 < model.nz {
         // `:424-429`.
         let w_p1 = if explicit_mlt_vc(model) {
@@ -748,28 +791,34 @@ pub fn compute_tdc_uq_dm_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
         } else {
             model.mlt_vc_ad[k + 1].shift_p1() / SQRT_2_DIV_3
         };
-        compute_chi_div_w_face(model, k + 1).0.shift_p1() * w_p1
+        compute_chi_div_w_face(model, k + 1)?.0.shift_p1() * w_p1
     } else {
         StarAdOrder1::ZERO
     };
-    4.0 * PI * (chi_00 - chi_p1) / r_cell
+    Ok(4.0 * PI * (chi_00 - chi_p1) / r_cell)
 }
 
 /// `Eq_ad` of the energy equation's TDC branch
 /// (`star/private/hydro_energy.f90:268-277`):
 /// `0.5*(Eq_div_w(k)*mlt_vc_ad(k) + shift_p1(Eq_div_w(k+1))*shift_p1(mlt_vc_ad(k+1)))/sqrt_2_div_3`,
 /// with only the first term at the innermost cell.
-#[must_use]
-pub fn tdc_energy_eq_ad(model: &StarModel, k: usize) -> StarAdOrder1 {
-    let eq_00 = compute_tdc_eq_div_w_face(model, k).0;
-    if k + 1 < model.nz {
-        let eq_p1 = compute_tdc_eq_div_w_face(model, k + 1).0.shift_p1();
+///
+/// # Errors
+/// As `get_scale_height_face`: [`StarError::InvalidInput`] with
+/// `use_rsp_form_of_scale_height` and `alt_scale_height_flag` (#1989).
+pub fn tdc_energy_eq_ad(
+    model: &StarModel,
+    k: usize,
+) -> Result<StarAdOrder1, StarError> {
+    let eq_00 = compute_tdc_eq_div_w_face(model, k)?.0;
+    Ok(if k + 1 < model.nz {
+        let eq_p1 = compute_tdc_eq_div_w_face(model, k + 1)?.0.shift_p1();
         0.5 * (eq_00 * model.mlt_vc_ad[k]
             + eq_p1 * model.mlt_vc_ad[k + 1].shift_p1())
             / SQRT_2_DIV_3
     } else {
         0.5 * eq_00 * model.mlt_vc_ad[k] / SQRT_2_DIV_3
-    }
+    })
 }
 
 /// `get_scale_height_face_val` (`star/private/star_utils.f90:4021-4046`).
@@ -852,7 +901,7 @@ pub fn set_viscosity_vars_tdc(model: &mut StarModel) -> Result<(), StarError> {
         return Err(StarError::InvalidInput(String::from(
             "set_viscosity_vars_TDC: alt_scale_height_flag with \
              use_rsp_form_of_scale_height reads unset P and rho in \
-             get_scale_height_face (star/private/star_utils.f90:4009-4016; #169)",
+             get_scale_height_face (star/private/star_utils.f90:4009-4016; #169, #1989)",
         )));
     }
     if model.aux.chi_ad.len() != nz {
@@ -866,10 +915,10 @@ pub fn set_viscosity_vars_tdc(model: &mut StarModel) -> Result<(), StarError> {
     for k in 0..nz {
         // `:75-76`: `compute_Chi_div_w_face` then `compute_tdc_Eq_div_w_face`
         // (which calls it again) each store `Chi(k)` and `Chi_ad(k)`.
-        let (_, chi_out) = compute_chi_div_w_face(model, k);
+        let (_, chi_out) = compute_chi_div_w_face(model, k)?;
         model.aux.rsp.chi_rsp[k] = chi_out.val;
         model.aux.chi_ad[k] = chi_out;
-        let (_, eq_out, chi_eq) = compute_tdc_eq_div_w_face_with_chi(model, k);
+        let (_, eq_out, chi_eq) = compute_tdc_eq_div_w_face_with_chi(model, k)?;
         if let Some(c) = chi_eq {
             model.aux.rsp.chi_rsp[k] = c.val;
             model.aux.chi_ad[k] = c;
@@ -877,10 +926,10 @@ pub fn set_viscosity_vars_tdc(model: &mut StarModel) -> Result<(), StarError> {
         model.aux.rsp.eq_rsp[k] = eq_out.val;
         model.aux.eq_ad[k] = eq_out;
         if model.controls.v_flag {
-            model.aux.rsp.uq_rsp[k] = compute_tdc_uq_face(model, k).val;
+            model.aux.rsp.uq_rsp[k] = compute_tdc_uq_face(model, k)?.val;
         } else if model.controls.u_flag {
             model.aux.rsp.uq_rsp[k] =
-                compute_tdc_uq_dm_cell(model, k).val / model.dm[k];
+                compute_tdc_uq_dm_cell(model, k)?.val / model.dm[k];
         }
     }
     Ok(())

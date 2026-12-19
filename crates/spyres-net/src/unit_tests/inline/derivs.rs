@@ -292,10 +292,13 @@ fn test_net_get_with_qs_matches_default_and_honors_perturbed_qs() {
     )
     .expect("net_get_with_qs std");
 
-    assert_eq!(base.eps_nuc.to_bits(), with_std.eval.eps_nuc.to_bits());
     assert_eq!(
-        base.eps_neu_total.to_bits(),
-        with_std.eval.eps_neu_total.to_bits()
+        base.eps_nuc.unwrap().to_bits(),
+        with_std.eval.eps_nuc.unwrap().to_bits()
+    );
+    assert_eq!(
+        base.eps_neu_total.unwrap().to_bits(),
+        with_std.eval.eps_neu_total.unwrap().to_bits()
     );
     assert_eq!(with_std.actual_qs.len(), g.num_reactions);
     assert_eq!(with_std.actual_neu_qs.len(), g.num_reactions);
@@ -330,8 +333,8 @@ fn test_net_get_with_qs_matches_default_and_honors_perturbed_qs() {
     )
     .expect("perturbed Qs");
     assert_ne!(
-        perturbed.eval.eps_nuc.to_bits(),
-        with_std.eval.eps_nuc.to_bits()
+        perturbed.eval.eps_nuc.unwrap().to_bits(),
+        with_std.eval.eps_nuc.unwrap().to_bits()
     );
     assert_eq!(perturbed.actual_qs[i_3a], qs[g.reactions[i_3a].id - 1]);
     assert_eq!(perturbed.actual_qs[i_cag], qs[g.reactions[i_cag].id - 1]);
@@ -380,7 +383,10 @@ fn test_net_get_with_qs_matches_default_and_honors_perturbed_qs() {
         ScreeningMode::Extended,
     )
     .expect("pert fl87");
-    assert_ne!(base_fl.eps_nuc.to_bits(), pert_fl.eval.eps_nuc.to_bits());
+    assert_ne!(
+        base_fl.eps_nuc.unwrap().to_bits(),
+        pert_fl.eval.eps_nuc.unwrap().to_bits()
+    );
 
     // Short slice returns explicit error
     let short_err = net_get_with_qs(
@@ -833,5 +839,90 @@ fn test_derivs_support_bounds_guards_reject_oob_slots() {
         )
         .unwrap_err();
         assert!(err_n14.to_string().contains("#169"), "{err_n14}");
+    }
+}
+
+/// `eval_net` leaves its `intent(out)` outputs undefined under `rates_only`
+/// (`net/private/net_eval.f90:204`), and leaves the partials undefined under
+/// `just_dxdt` (`:277` for general nets, `:384` for `approx21`). Those
+/// fields are `None` and read as [`NetError::UndefinedOutput`]; the rates and
+/// the outputs upstream sets are still returned (#1993).
+#[test]
+fn test_eval_net_undefined_outputs_are_none() {
+    use crate::types::require_defined;
+    use spyres_chem::get_composition_info;
+    use spyres_rates::ScreeningMode;
+
+    for name in ["basic.net", "approx21.net"] {
+        let g = NetGeneralInfo::from_name(name).expect(name);
+        let a21 = g.doing_approx21;
+        let x = vec![1.0 / (g.num_isos as f64); g.num_isos];
+        let comp = get_composition_info(
+            NuclideCatalog::builtin_ref(),
+            &g.chem_id,
+            &x,
+            false,
+        )
+        .expect("comp");
+        let rf = vec![1.0; g.num_reactions];
+        let (log_t, log_rho) = (8.9, 5.5);
+        let eval = |rates_only: bool, just_dxdt: bool| {
+            eval_net(
+                &g,
+                rates_only,
+                just_dxdt,
+                &x,
+                spyres_math::exp10(log_t),
+                log_t,
+                spyres_math::exp10(log_rho),
+                log_rho,
+                comp.abar,
+                comp.zbar,
+                comp.z2bar,
+                comp.ye,
+                0.0,
+                0.0,
+                0.0,
+                &rf,
+                1.0,
+                ScreeningMode::Extended,
+                g.use_3a_fl87,
+                g.use_suzuki_weak_rates,
+                false,
+            )
+            .expect("eval_net")
+        };
+
+        let full = eval(false, false);
+        let ro = eval(true, false);
+        // The rates are returned; their values are checked against MESA by
+        // the `_ro` rows of `tests/net/net_r2_oracles.rs`.
+        assert_eq!(ro.rate_raw.len(), full.rate_raw.len(), "{name}");
+        assert_eq!(ro.rate_screened.len(), full.rate_screened.len(), "{name}");
+        assert!(ro.eps_nuc.is_none() && ro.dxdt.is_none(), "{name}");
+        assert!(ro.eps_nuc_categories.is_none(), "{name}");
+        assert!(
+            ro.eps_neu_total.is_none() && ro.d_dxdt_dx.is_none(),
+            "{name}"
+        );
+        assert!(matches!(
+            require_defined(ro.eps_nuc, "eps_nuc"),
+            Err(NetError::UndefinedOutput(_))
+        ));
+
+        let jd = eval(false, true);
+        require_defined(jd.eps_nuc, "eps_nuc").expect(name);
+        let dxdt = require_defined(jd.dxdt.as_deref(), "dxdt").expect(name);
+        assert_eq!(dxdt.len(), g.num_isos, "{name}");
+        assert!(jd.eps_nuc_categories.is_some() && jd.eps_neu_total.is_some());
+        assert!(
+            jd.d_eps_nuc_dx.is_none() && jd.d_dxdt_dx.is_none(),
+            "{name}"
+        );
+        assert!(jd.d_dxdt_dt.is_none() && jd.d_dxdt_drho.is_none(), "{name}");
+        // approx21 returns before setting d_eps_nuc_dT/dRho (`:384`); the
+        // general path sets them from `eps_nuc_MeV` (`:279-283`).
+        assert_eq!(jd.d_eps_nuc_dt.is_none(), a21, "{name}");
+        assert_eq!(jd.d_eps_nuc_drho.is_none(), a21, "{name}");
     }
 }

@@ -20,52 +20,80 @@ from pathlib import Path
 VALID_STATUSES = (
     "pinned",
     "unobservable",
-    "unverifiable_until_1983",
+    "no_witness_found",
     "unverifiable_until_1984",
 )
 
-TARGETS: tuple[tuple[str, str, str], ...] = (
+GYRE_LAPACK = "crates/spyres-gyre/src/lapack"
+MTX_LAPACK = "crates/spyres-mtx/src/lapack"
+
+T_DZNRM2 = "lapack_nan_oracle::dznrm2_nan_payload_rows_match_reference_bits"
+T_ZSCAL = "lapack_nan_oracle::zscal_nan_payload_rows_match_reference_bits"
+T_ZLASSQ = "lapack_nan_oracle::zlassq_nan_payload_rows_match_reference_bits"
+T_ZLARFG = "lapack_nan_oracle::zlarfg_nan_payload_rows_match_reference_bits"
+T_ZROT = "lapack_nan_oracle::zrot_nan_payload_rows_match_reference_bits"
+T_ZLAQR1 = "lapack_nan_oracle::zlaqr1_nan_payload_rows_match_reference_bits"
+T_ZLAQR0 = "lapack_nan_oracle::zlaqr0_nan_payload_rows_match_reference_bits"
+T_ZBDSQR = "lapack_nan_oracle::zbdsqr_nan_payload_rows_match_reference_bits"
+T_DLADIV = "lapack_nan_oracle::dladiv_nan_payload_rows_match_reference_bits"
+T_ZGEMM = "lapack_nan_oracle::zgemm_nan_payload_rows_match_reference_bits"
+T_ZGEMV = "lapack_nan_oracle::zgemv_nan_payload_rows_match_reference_bits"
+T_ZGERC = "lapack_nan_oracle::zgerc_nan_payload_rows_match_reference_bits"
+T_ZLAHQR = "lapack_nan_oracle::zlahqr_nan_payload_rows_match_reference_bits"
+T_ZLAQR3 = "lapack_nan_oracle::zlaqr3_nan_payload_rows_match_reference_bits"
+T_ZLAQR5 = "lapack_nan_oracle::zlaqr5_nan_payload_rows_match_reference_bits"
+T_ZLAQR0G = "lapack_nan_oracle::zlaqr0g_nan_payload_rows_match_reference_bits"
+
+TARGETS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    # Existing #1980 / #1981 targets (order and keys preserved verbatim)
+    (f"{GYRE_LAPACK}/zaux.rs", "zlassq", (T_ZLASSQ,)),
+    (f"{GYRE_LAPACK}/zaux.rs", "zlarfg", (T_ZLARFG,)),
+    (f"{GYRE_LAPACK}/zblas.rs", "dznrm2", (T_DZNRM2,)),
+    (f"{GYRE_LAPACK}/zblas.rs", "zscal", (T_ZSCAL,)),
+    (f"{GYRE_LAPACK}/zeig.rs", "zrot_in", (T_ZROT,)),
+    (f"{GYRE_LAPACK}/zeig.rs", "zlaqr1", (T_ZLAQR1,)),
+    (f"{GYRE_LAPACK}/zeig.rs", "zlaqr0", (T_ZLAQR0,)),
+    (f"{GYRE_LAPACK}/zsvd.rs", "zbdsqr_tol", (T_ZBDSQR,)),
+    # Routines routed in #1981 (dladiv) and #1983
+    (f"{MTX_LAPACK}/aux.rs", "dladiv2", (T_DLADIV,)),
+    (f"{MTX_LAPACK}/aux.rs", "dladiv1", (T_DLADIV,)),
+    (f"{MTX_LAPACK}/aux.rs", "dladiv", (T_DLADIV,)),
+    (f"{GYRE_LAPACK}/zblas.rs", "zgemv", (T_ZGEMV,)),
+    (f"{GYRE_LAPACK}/zblas.rs", "zgemm_add", (T_ZGEMM, T_ZGEMV, T_ZGERC)),
     (
-        "zblas.rs",
-        "dznrm2",
-        "lapack_nan_oracle::dznrm2_nan_payload_rows_match_reference_bits",
+        f"{GYRE_LAPACK}/zblas.rs",
+        "zgemm_scalar_mul",
+        (T_ZGEMM, T_ZGEMV, T_ZGERC),
     ),
     (
-        "zblas.rs",
-        "zscal",
-        "lapack_nan_oracle::zscal_nan_payload_rows_match_reference_bits",
+        f"{GYRE_LAPACK}/zblas.rs",
+        "zgemm_scalar_mul_ydst",
+        (T_ZGEMM, T_ZGEMV, T_ZGERC),
     ),
     (
-        "zaux.rs",
-        "zlassq",
-        "lapack_nan_oracle::zlassq_nan_payload_rows_match_reference_bits",
+        f"{GYRE_LAPACK}/zblas.rs",
+        "zgemm_axpy_prod",
+        (T_ZGEMM, T_ZGEMV, T_ZGERC),
     ),
+    (f"{GYRE_LAPACK}/zblas.rs", "zgemm_beta_scale_alpha0", (T_ZGEMM,)),
+    (f"{GYRE_LAPACK}/zblas.rs", "zgemm_beta_scale_axpy", (T_ZGEMM,)),
+    (f"{GYRE_LAPACK}/zblas.rs", "zgemm_dot_an_or_tn", (T_ZGEMM, T_ZGEMV)),
+    (f"{GYRE_LAPACK}/zblas.rs", "zgemm", (T_ZGEMM,)),
     (
-        "zaux.rs",
-        "zlarfg",
-        "lapack_nan_oracle::zlarfg_nan_payload_rows_match_reference_bits",
+        f"{GYRE_LAPACK}/zeig.rs",
+        "cabs1_im_re",
+        (T_ZLAHQR, T_ZLAQR3, T_ZLAQR5, T_ZLAQR0G),
     ),
-    (
-        "zeig.rs",
-        "zrot_in",
-        "lapack_nan_oracle::zrot_nan_payload_rows_match_reference_bits",
-    ),
-    (
-        "zeig.rs",
-        "zlaqr1",
-        "lapack_nan_oracle::zlaqr1_nan_payload_rows_match_reference_bits",
-    ),
-    (
-        "zeig.rs",
-        "zlaqr0",
-        "lapack_nan_oracle::zlaqr0_nan_payload_rows_match_reference_bits",
-    ),
-    (
-        "zsvd.rs",
-        "zbdsqr_tol",
-        "lapack_nan_oracle::zbdsqr_nan_payload_rows_match_reference_bits",
-    ),
+    (f"{GYRE_LAPACK}/zeig.rs", "zlahqr", (T_ZLAHQR, T_ZLAQR0G)),
+    (f"{GYRE_LAPACK}/zeig.rs", "ztrexc", (T_ZLAQR3, T_ZLAQR0G)),
+    (f"{GYRE_LAPACK}/zeig.rs", "laqr5_vigilant", (T_ZLAQR5, T_ZLAQR0G)),
+    (f"{GYRE_LAPACK}/zeig.rs", "zlaqr5", (T_ZLAQR5, T_ZLAQR0G)),
+    (f"{GYRE_LAPACK}/zeig.rs", "zlaqr3", (T_ZLAQR3, T_ZLAQR0G)),
 )
+
+ORDER_LITERAL_FUNCS = frozenset({"zlahqr", "zlaqr5", "zlaqr3"})
+
+SDK_VEC_RT_PARAMS = ("t_re_dst", "t_im_dst", "im_t_im_first")
 
 PROBE_MOD = """
 pub mod mut_probe {
@@ -82,6 +110,16 @@ pub mod mut_probe {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0)
         })
+    }
+
+    #[inline(never)]
+    pub fn is_active(id: usize) -> bool {
+        active() == id
+    }
+
+    #[inline(never)]
+    pub fn flip_bool(id: usize, x: bool) -> bool {
+        if active() == id { !x } else { x }
     }
 
     #[inline(never)]
@@ -209,6 +247,32 @@ pub mod mut_probe {
 }
 """
 
+ZEIG_ORDER_HELPERS = """
+#[inline(never)]
+fn flip_mul_dst(id: usize, x: MulDst) -> MulDst {
+    if crate::lapack::mut_probe::is_active(id) {
+        match x {
+            MulDst::A => MulDst::B,
+            MulDst::B => MulDst::A,
+        }
+    } else {
+        x
+    }
+}
+
+#[inline(never)]
+fn flip_im_sum(id: usize, x: ImSumOrder) -> ImSumOrder {
+    if crate::lapack::mut_probe::is_active(id) {
+        match x {
+            ImSumOrder::ArBiFirst => ImSumOrder::BrAiFirst,
+            ImSumOrder::BrAiFirst => ImSumOrder::ArBiFirst,
+        }
+    } else {
+        x
+    }
+}
+"""
+
 TSV_COLUMNS = (
     "file_line",
     "function",
@@ -225,17 +289,17 @@ class Site:
     """One instrumented single-site revert mutation in LAPACK/BLAS source."""
 
     sid: int
-    file_name: str
+    rel_path: str
     function: str
     line: int
     mutation: str
     expr: str
-    test_name: str
+    test_names: tuple[str, ...]
 
     @property
     def file_line(self) -> str:
         """Return repo-relative `path:line` key."""
-        return f"crates/spyres-gyre/src/lapack/{self.file_name}:{self.line}"
+        return f"{self.rel_path}:{self.line}"
 
     @property
     def key(self) -> tuple[str, str, str, str]:
@@ -264,7 +328,7 @@ class TableRow:
 def find_fn_span(src: str, fn_name: str) -> tuple[int, int]:
     """Return `[start, end)` character span of Rust function `fn_name`."""
     m = re.search(
-        rf"^pub(?:\(crate\))?\s+fn\s+{re.escape(fn_name)}\b", src, re.M
+        rf"^(?:pub(?:\(crate\))?\s+)?fn\s+{re.escape(fn_name)}\b", src, re.M
     )
     if not m:
         raise RuntimeError(f"Could not find fn {fn_name}")
@@ -339,268 +403,443 @@ def norm(expr: str) -> str:
 
 
 def discover_sites_and_patches(
-    lapack_dir: Path,
-    targets: Iterable[tuple[str, str, str]],
-) -> tuple[dict[str, str], dict[str, list[tuple[int, int, str]]], list[Site]]:
-    """Scan targets in `lapack_dir` and build non-overlapping source patches."""
+    repo: Path,
+    targets: Iterable[tuple[str, str, tuple[str, ...]]],
+) -> tuple[
+    dict[str, str],
+    dict[str, list[tuple[int, int, str]]],
+    list[Site],
+    set[str],
+]:
+    """Scan targets under `repo` and build non-overlapping source patches."""
     target_list = list(targets)
-    files = sorted({t[0] for t in target_list} | {"mod.rs"})
+    source_paths = sorted({t[0] for t in target_list})
+    mod_paths = sorted(
+        {f"{Path(p).parent.as_posix()}/mod.rs" for p in source_paths}
+    )
+    all_paths = sorted(set(source_paths) | set(mod_paths))
     originals = {
-        fn: (lapack_dir / fn).read_text(encoding="utf-8") for fn in files
+        rel: (repo / rel).read_text(encoding="utf-8") for rel in all_paths
     }
     patches: dict[str, list[tuple[int, int, str]]] = {}
     sites: list[Site] = []
+    order_helper_files: set[str] = set()
     next_id = 1
     call_re = re.compile(r"\b(f_(?:add|mul|max|min|sub|div)_mesa)\(")
+    fmax_re = re.compile(r"\b(fmax)\(")
     guard_re = re.compile(r"!amed\.is_nan\(\)")
+    mul_dst_re = re.compile(
+        r"\b(re_rr|re_ii|im_ar|im_br):\s*(MulDst::(?:A|B))\b"
+    )
+    im_sum_re = re.compile(
+        r"\b(im_sum):\s*(ImSumOrder::(?:ArBiFirst|BrAiFirst))\b"
+    )
+    div_ord_re = re.compile(
+        r"\b(t1_ratio_dst|t3_re_dst|div_d_dst|tr_zre_dst):\s*(true|false)\b"
+    )
+    vec_rt_re = re.compile(r"\bsdk_vec_rt\(")
 
-    for fn in sorted({t[0] for t in target_list}):
-        src = originals[fn]
-        line_offsets = [0]
+    line_offsets_by_rel: dict[str, list[int]] = {}
+    for rel in source_paths:
+        src = originals[rel]
+        offsets = [0]
         for idx, ch in enumerate(src):
             if ch == "\n":
-                line_offsets.append(idx + 1)
+                offsets.append(idx + 1)
+        line_offsets_by_rel[rel] = offsets
 
-        replacements: list[tuple[int, int, str]] = []
-        for t_fn, func_name, test_name in target_list:
-            if t_fn != fn:
-                continue
-            f_start, f_end = find_fn_span(src, func_name)
-            segment = src[f_start:f_end]
+    replacements_by_rel: dict[str, list[tuple[int, int, str]]] = {
+        rel: [] for rel in source_paths
+    }
+    for rel, func_name, test_names in target_list:
+        src = originals[rel]
+        line_offsets = line_offsets_by_rel[rel]
+        replacements = replacements_by_rel[rel]
+        f_start, f_end = find_fn_span(src, func_name)
+        segment = src[f_start:f_end]
 
-            for m in call_re.finditer(segment):
-                name = m.group(1)
-                abs_start = f_start + m.start()
-                open_p = f_start + m.end() - 1
-                _, args = parse_call_args(src, open_p)
-                line = bisect.bisect_right(line_offsets, abs_start)
-                if len(args) != 2:
-                    msg = (
-                        f"Expected 2 args for {name} at {fn}:{line}, "
-                        f"got {len(args)}"
-                    )
-                    raise RuntimeError(msg)
-                na = norm(src[args[0][0] : args[0][1]])
-                nb = norm(src[args[1][0] : args[1][1]])
-                expr = f"{name}({na}, {nb})"
+        def _scan_call_match(
+            m: re.Match[str],
+            *,
+            _src: str = src,
+            _rel: str = rel,
+            _fn: str = func_name,
+            _tests: tuple[str, ...] = test_names,
+            _f_start: int = f_start,
+            _offsets: list[int] = line_offsets,
+            _repls: list[tuple[int, int, str]] = replacements,
+        ) -> None:
+            nonlocal next_id
+            name = m.group(1)
+            abs_start = _f_start + m.start()
+            open_p = _f_start + m.end() - 1
+            _, args = parse_call_args(_src, open_p)
+            line = bisect.bisect_right(_offsets, abs_start)
+            if len(args) != 2:
+                msg = (
+                    f"Expected 2 args for {name} at {_rel}:{line}, "
+                    f"got {len(args)}"
+                )
+                raise RuntimeError(msg)
+            na = norm(_src[args[0][0] : args[0][1]])
+            nb = norm(_src[args[1][0] : args[1][1]])
+            expr = f"{name}({na}, {nb})"
 
-                helper: str | None = None
-                mut = ""
-                if name == "f_sub_mesa":
-                    if "0.0" in nb and "f_mul_mesa" in nb:
-                        sid = next_id
-                        sid2 = next_id + 1
-                        next_id += 2
-                        sites.append(
-                            Site(
-                                sid,
-                                fn,
-                                func_name,
-                                line,
-                                "nan_tie",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        sites.append(
-                            Site(
-                                sid2,
-                                fn,
-                                func_name,
-                                line,
-                                "drop_widen0",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        rep = (
-                            "crate::lapack::mut_probe::"
-                            f"sub_nan_or_drop_r0({sid}, {sid2}, "
-                        )
-                        replacements.append((abs_start, open_p + 1, rep))
-                        continue
-                    if na != nb:
-                        helper = "sub_nan"
-                        mut = "nan_tie"
-                elif name == "f_div_mesa" and na != nb:
-                    helper = "div_nan"
-                    mut = "nan_tie"
-                elif name == "f_add_mesa":
-                    if func_name == "zlaqr0" and na == "0.0":
-                        sid = next_id
-                        sid2 = next_id + 1
-                        next_id += 2
-                        sites.append(
-                            Site(
-                                sid,
-                                fn,
-                                func_name,
-                                line,
-                                "swap",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        sites.append(
-                            Site(
-                                sid2,
-                                fn,
-                                func_name,
-                                line,
-                                "drop_0_left",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        rep = (
-                            "crate::lapack::mut_probe::"
-                            f"add_or_drop_left({sid}, {sid2}, "
-                        )
-                        replacements.append((abs_start, open_p + 1, rep))
-                        continue
-                    if "0.0" in na and "f_mul_mesa" in na:
-                        sid = next_id
-                        sid2 = next_id + 1
-                        next_id += 2
-                        sites.append(
-                            Site(
-                                sid,
-                                fn,
-                                func_name,
-                                line,
-                                "swap",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        sites.append(
-                            Site(
-                                sid2,
-                                fn,
-                                func_name,
-                                line,
-                                "drop_widen0_l",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        rep = (
-                            "crate::lapack::mut_probe::"
-                            f"add_or_drop_left({sid}, {sid2}, "
-                        )
-                        replacements.append((abs_start, open_p + 1, rep))
-                        continue
-                    if "0.0" in nb and "f_mul_mesa" in nb:
-                        sid = next_id
-                        sid2 = next_id + 1
-                        next_id += 2
-                        sites.append(
-                            Site(
-                                sid,
-                                fn,
-                                func_name,
-                                line,
-                                "swap",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        sites.append(
-                            Site(
-                                sid2,
-                                fn,
-                                func_name,
-                                line,
-                                "drop_widen0_r",
-                                expr,
-                                test_name,
-                            )
-                        )
-                        rep = (
-                            "crate::lapack::mut_probe::"
-                            f"add_or_drop_r0({sid}, {sid2}, "
-                        )
-                        replacements.append((abs_start, open_p + 1, rep))
-                        continue
-                    if na != nb:
-                        helper = "add"
-                        mut = "swap"
-                elif name == "f_mul_mesa":
-                    if na == nb and na == "raw":
-                        helper = "mul_abs"
-                        mut = "abs_sq"
-                    elif na != nb:
-                        helper = "mul"
-                        mut = "swap"
-                elif name == "f_max_mesa" and na != nb:
-                    helper = "max"
-                    mut = "swap"
-                elif name == "f_min_mesa" and na != nb:
-                    helper = "min"
-                    mut = "swap"
-
-                if helper is not None:
+            helper: str | None = None
+            mut = ""
+            if name == "f_sub_mesa":
+                if "0.0" in nb and "f_mul_mesa" in nb:
                     sid = next_id
-                    next_id += 1
+                    sid2 = next_id + 1
+                    next_id += 2
                     sites.append(
-                        Site(sid, fn, func_name, line, mut, expr, test_name)
+                        Site(
+                            sid,
+                            _rel,
+                            _fn,
+                            line,
+                            "nan_tie",
+                            expr,
+                            _tests,
+                        )
                     )
-                    rep = f"crate::lapack::mut_probe::{helper}({sid}, "
-                    replacements.append((abs_start, open_p + 1, rep))
+                    sites.append(
+                        Site(
+                            sid2,
+                            _rel,
+                            _fn,
+                            line,
+                            "drop_widen0",
+                            expr,
+                            _tests,
+                        )
+                    )
+                    rep = (
+                        "crate::lapack::mut_probe::"
+                        f"sub_nan_or_drop_r0({sid}, {sid2}, "
+                    )
+                    _repls.append((abs_start, open_p + 1, rep))
+                    return
+                if na != nb:
+                    helper = "sub_nan"
+                    mut = "nan_tie"
+            elif name == "f_div_mesa" and na != nb:
+                helper = "div_nan"
+                mut = "nan_tie"
+            elif name == "f_add_mesa":
+                if _fn == "zlaqr0" and na == "0.0":
+                    sid = next_id
+                    sid2 = next_id + 1
+                    next_id += 2
+                    sites.append(
+                        Site(
+                            sid,
+                            _rel,
+                            _fn,
+                            line,
+                            "swap",
+                            expr,
+                            _tests,
+                        )
+                    )
+                    sites.append(
+                        Site(
+                            sid2,
+                            _rel,
+                            _fn,
+                            line,
+                            "drop_0_left",
+                            expr,
+                            _tests,
+                        )
+                    )
+                    rep = (
+                        "crate::lapack::mut_probe::"
+                        f"add_or_drop_left({sid}, {sid2}, "
+                    )
+                    _repls.append((abs_start, open_p + 1, rep))
+                    return
+                if "0.0" in na and "f_mul_mesa" in na:
+                    sid = next_id
+                    sid2 = next_id + 1
+                    next_id += 2
+                    sites.append(
+                        Site(
+                            sid,
+                            _rel,
+                            _fn,
+                            line,
+                            "swap",
+                            expr,
+                            _tests,
+                        )
+                    )
+                    sites.append(
+                        Site(
+                            sid2,
+                            _rel,
+                            _fn,
+                            line,
+                            "drop_widen0_l",
+                            expr,
+                            _tests,
+                        )
+                    )
+                    rep = (
+                        "crate::lapack::mut_probe::"
+                        f"add_or_drop_left({sid}, {sid2}, "
+                    )
+                    _repls.append((abs_start, open_p + 1, rep))
+                    return
+                if "0.0" in nb and "f_mul_mesa" in nb:
+                    sid = next_id
+                    sid2 = next_id + 1
+                    next_id += 2
+                    sites.append(
+                        Site(
+                            sid,
+                            _rel,
+                            _fn,
+                            line,
+                            "swap",
+                            expr,
+                            _tests,
+                        )
+                    )
+                    sites.append(
+                        Site(
+                            sid2,
+                            _rel,
+                            _fn,
+                            line,
+                            "drop_widen0_r",
+                            expr,
+                            _tests,
+                        )
+                    )
+                    rep = (
+                        "crate::lapack::mut_probe::"
+                        f"add_or_drop_r0({sid}, {sid2}, "
+                    )
+                    _repls.append((abs_start, open_p + 1, rep))
+                    return
+                if na != nb:
+                    helper = "add"
+                    mut = "swap"
+            elif name == "f_mul_mesa":
+                if na == nb and na == "raw":
+                    helper = "mul_abs"
+                    mut = "abs_sq"
+                elif na != nb:
+                    helper = "mul"
+                    mut = "swap"
+            elif name in {"f_max_mesa", "fmax"} and na != nb:
+                helper = "max"
+                mut = "swap"
+            elif name == "f_min_mesa" and na != nb:
+                helper = "min"
+                mut = "swap"
 
-            for m in guard_re.finditer(segment):
-                abs_start = f_start + m.start()
-                abs_end = f_start + m.end()
+            if helper is not None:
+                sid = next_id
+                next_id += 1
+                sites.append(Site(sid, _rel, _fn, line, mut, expr, _tests))
+                rep = f"crate::lapack::mut_probe::{helper}({sid}, "
+                _repls.append((abs_start, open_p + 1, rep))
+
+        for m in call_re.finditer(segment):
+            _scan_call_match(m)
+
+        if rel.endswith("/aux.rs") and func_name == "dladiv":
+            for m in fmax_re.finditer(segment):
+                _scan_call_match(m)
+
+        for m in guard_re.finditer(segment):
+            abs_start = f_start + m.start()
+            abs_end = f_start + m.end()
+            line = bisect.bisect_right(line_offsets, abs_start)
+            sid = next_id
+            next_id += 1
+            sites.append(
+                Site(
+                    sid,
+                    rel,
+                    func_name,
+                    line,
+                    "drop_guard",
+                    "!amed.is_nan()",
+                    test_names,
+                )
+            )
+            rep = f"crate::lapack::mut_probe::guard_true({sid}, !amed.is_nan())"
+            replacements.append((abs_start, abs_end, rep))
+
+        if rel.endswith("/zeig.rs") and func_name in ORDER_LITERAL_FUNCS:
+            for m in mul_dst_re.finditer(segment):
+                field, val = m.group(1), m.group(2)
+                abs_start = f_start + m.start(2)
+                abs_end = f_start + m.end(2)
                 line = bisect.bisect_right(line_offsets, abs_start)
                 sid = next_id
                 next_id += 1
                 sites.append(
                     Site(
                         sid,
-                        fn,
+                        rel,
                         func_name,
                         line,
-                        "drop_guard",
-                        "!amed.is_nan()",
-                        test_name,
+                        "flip_order",
+                        f"{field}: {val}",
+                        test_names,
                     )
                 )
-                rep = (
-                    f"crate::lapack::mut_probe::guard_true({sid}, "
-                    "!amed.is_nan())"
+                replacements.append(
+                    (abs_start, abs_end, f"flip_mul_dst({sid}, {val})")
                 )
-                replacements.append((abs_start, abs_end, rep))
+                order_helper_files.add(rel)
 
-        patches[fn] = sorted(replacements)
-    return originals, patches, sites
+            for m in im_sum_re.finditer(segment):
+                field, val = m.group(1), m.group(2)
+                abs_start = f_start + m.start(2)
+                abs_end = f_start + m.end(2)
+                line = bisect.bisect_right(line_offsets, abs_start)
+                sid = next_id
+                next_id += 1
+                sites.append(
+                    Site(
+                        sid,
+                        rel,
+                        func_name,
+                        line,
+                        "flip_order",
+                        f"{field}: {val}",
+                        test_names,
+                    )
+                )
+                replacements.append(
+                    (abs_start, abs_end, f"flip_im_sum({sid}, {val})")
+                )
+                order_helper_files.add(rel)
+
+            for m in div_ord_re.finditer(segment):
+                field, val = m.group(1), m.group(2)
+                abs_start = f_start + m.start(2)
+                abs_end = f_start + m.end(2)
+                line = bisect.bisect_right(line_offsets, abs_start)
+                sid = next_id
+                next_id += 1
+                sites.append(
+                    Site(
+                        sid,
+                        rel,
+                        func_name,
+                        line,
+                        "flip_order",
+                        f"{field}: {val}",
+                        test_names,
+                    )
+                )
+                replacements.append(
+                    (
+                        abs_start,
+                        abs_end,
+                        f"crate::lapack::mut_probe::flip_bool({sid}, {val})",
+                    )
+                )
+
+            for m in vec_rt_re.finditer(segment):
+                open_p = f_start + m.end() - 1
+                _, args = parse_call_args(src, open_p)
+                if len(args) != 6:
+                    line = bisect.bisect_right(line_offsets, open_p)
+                    raise RuntimeError(
+                        f"Expected 6 args for sdk_vec_rt at {rel}:{line}, "
+                        f"got {len(args)}"
+                    )
+                for idx, param in enumerate(SDK_VEC_RT_PARAMS, start=3):
+                    raw = src[args[idx][0] : args[idx][1]]
+                    stripped = raw.strip()
+                    if stripped not in {"true", "false"}:
+                        line = bisect.bisect_right(line_offsets, args[idx][0])
+                        raise RuntimeError(
+                            f"Expected bool literal for sdk_vec_rt.{param} "
+                            f"at {rel}:{line}, got {stripped!r}"
+                        )
+                    lead = len(raw) - len(raw.lstrip())
+                    trail = len(raw) - len(raw.rstrip())
+                    abs_start = args[idx][0] + lead
+                    abs_end = args[idx][1] - trail
+                    line = bisect.bisect_right(line_offsets, abs_start)
+                    sid = next_id
+                    next_id += 1
+                    sites.append(
+                        Site(
+                            sid,
+                            rel,
+                            func_name,
+                            line,
+                            "flip_order",
+                            f"sdk_vec_rt.{param}={stripped}",
+                            test_names,
+                        )
+                    )
+                    replacements.append(
+                        (
+                            abs_start,
+                            abs_end,
+                            "crate::lapack::mut_probe::"
+                            f"flip_bool({sid}, {stripped})",
+                        )
+                    )
+
+    for rel, repls in replacements_by_rel.items():
+        patches[rel] = sorted(repls)
+
+    keys = [s.key for s in sites]
+    if len(keys) != len(set(keys)):
+        seen: set[tuple[str, str, str, str]] = set()
+        for k in keys:
+            if k in seen:
+                raise RuntimeError(f"Duplicate site key discovered: {k!r}")
+            seen.add(k)
+
+    return originals, patches, sites, order_helper_files
 
 
 def apply_patches(
-    lapack_dir: Path,
+    repo: Path,
     originals: dict[str, str],
     patches: dict[str, list[tuple[int, int, str]]],
+    order_helper_files: set[str],
 ) -> None:
-    """Write `PROBE_MOD` and per-site patches into `lapack_dir`."""
-    (lapack_dir / "mod.rs").write_text(
-        originals["mod.rs"] + "\n" + PROBE_MOD,
-        encoding="utf-8",
-    )
-    for fn, repls in patches.items():
-        src = originals[fn]
+    """Write `PROBE_MOD`, order helpers, and per-site patches into `repo`."""
+    for rel, content in originals.items():
+        if rel.endswith("/mod.rs"):
+            (repo / rel).write_text(
+                content + "\n" + PROBE_MOD, encoding="utf-8"
+            )
+    for rel, repls in patches.items():
+        src = originals[rel]
         out: list[str] = []
         cur = 0
         for s, e, rep in repls:
+            if s < cur:
+                raise RuntimeError(
+                    f"Overlapping patch in {rel}: [{s}, {e}) after {cur}"
+                )
             out.append(src[cur:s])
             out.append(rep)
             cur = e
         out.append(src[cur:])
-        (lapack_dir / fn).write_text("".join(out), encoding="utf-8")
+        if rel in order_helper_files:
+            out.append("\n" + ZEIG_ORDER_HELPERS)
+        (repo / rel).write_text("".join(out), encoding="utf-8")
 
 
-def restore_sources(lapack_dir: Path, originals: dict[str, str]) -> None:
+def restore_sources(repo: Path, originals: dict[str, str]) -> None:
     """Restore all modified LAPACK source files to original text."""
-    for fn, content in originals.items():
-        (lapack_dir / fn).write_text(content, encoding="utf-8")
+    for rel, content in originals.items():
+        (repo / rel).write_text(content, encoding="utf-8")
 
 
 def parse_failure_witness(
@@ -635,22 +874,23 @@ def run_mutations(
     timeout: float,
 ) -> dict[int, tuple[bool, list[str]]]:
     """Compile once with instrumented sites and run every single-site mutant."""
-    lapack_dir = repo / "crates/spyres-gyre/src/lapack"
     manifest = repo / "Cargo.toml"
-    originals, patches, _ = discover_sites_and_patches(lapack_dir, TARGETS)
+    originals, patches, _, order_helper_files = discover_sites_and_patches(
+        repo, TARGETS
+    )
 
     prev_sigint = signal.getsignal(signal.SIGINT)
     prev_sigterm = signal.getsignal(signal.SIGTERM)
 
     def _on_signal(signum: int, _frame: object) -> None:
-        restore_sources(lapack_dir, originals)
+        restore_sources(repo, originals)
         raise SystemExit(128 + signum)
 
     signal.signal(signal.SIGINT, _on_signal)
     signal.signal(signal.SIGTERM, _on_signal)
 
     try:
-        apply_patches(lapack_dir, originals, patches)
+        apply_patches(repo, originals, patches, order_helper_files)
 
         build_env = dict(os.environ)
         build_env["CARGO_BUILD_JOBS"] = "2"
@@ -697,7 +937,8 @@ def run_mutations(
             raise RuntimeError("Could not locate compiled gyre test binary")
 
         base_env = dict(os.environ, SPYRES_MUTATE_SITE="0")
-        for test_name in sorted({s.test_name for s in sites}):
+        unique_tests = sorted({tn for s in sites for tn in s.test_names})
+        for test_name in unique_tests:
             r0 = subprocess.run(
                 [test_bin, "--exact", test_name],
                 env=base_env,
@@ -715,27 +956,32 @@ def run_mutations(
 
         def _probe(site: Site) -> tuple[int, bool, list[str]]:
             env = dict(os.environ, SPYRES_MUTATE_SITE=str(site.sid))
-            try:
-                r = subprocess.run(
-                    [test_bin, "--exact", site.test_name],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired:
-                return (
-                    site.sid,
-                    True,
-                    [f"{expected_section(site.test_name)}:timeout"],
-                )
-            if r.returncode == 0:
-                return site.sid, False, []
-            sec, witnesses = parse_failure_witness(r.stdout, r.stderr)
-            if not witnesses and sec is not None:
-                witnesses = [f"{sec}:error"]
-            return site.sid, True, witnesses
+            any_failed = False
+            witnesses: list[str] = []
+            for test_name in site.test_names:
+                try:
+                    r = subprocess.run(
+                        [test_bin, "--exact", test_name],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=timeout,
+                        check=False,
+                    )
+                except subprocess.TimeoutExpired:
+                    any_failed = True
+                    witnesses.append(f"{expected_section(test_name)}:timeout")
+                    break
+                if r.returncode != 0:
+                    any_failed = True
+                    sec, w_ids = parse_failure_witness(r.stdout, r.stderr)
+                    if w_ids:
+                        witnesses.extend(w_ids)
+                    elif sec is not None:
+                        witnesses.append(f"{sec}:error")
+                    else:
+                        witnesses.append(f"{expected_section(test_name)}:error")
+            return site.sid, any_failed, witnesses
 
         outcomes: dict[int, tuple[bool, list[str]]] = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
@@ -743,7 +989,7 @@ def run_mutations(
                 outcomes[sid] = (failed, witnesses)
         return outcomes
     finally:
-        restore_sources(lapack_dir, originals)
+        restore_sources(repo, originals)
         signal.signal(signal.SIGINT, prev_sigint)
         signal.signal(signal.SIGTERM, prev_sigterm)
 
@@ -844,7 +1090,7 @@ def main() -> int:
     parser.add_argument(
         "--timeout",
         type=float,
-        default=15.0,
+        default=60.0,
         help="Per-mutant test timeout in seconds.",
     )
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -866,8 +1112,7 @@ def main() -> int:
     args = parser.parse_args()
 
     repo = args.repo.resolve()
-    lapack_dir = repo / "crates/spyres-gyre/src/lapack"
-    _, _, sites = discover_sites_and_patches(lapack_dir, TARGETS)
+    _, _, sites, _ = discover_sites_and_patches(repo, TARGETS)
 
     if args.check_static:
         rows = read_table(args.table)
@@ -901,7 +1146,7 @@ def main() -> int:
     if args.write:
         out_lines = [
             "# Single-site revert verification ledger for routed GYRE "
-            "LAPACK/BLAS routines (#1980, #1981).",
+            "LAPACK/BLAS routines (#1980, #1981, #1983).",
             "\t".join(TSV_COLUMNS),
         ]
         counts = dict.fromkeys(VALID_STATUSES, 0)
@@ -915,26 +1160,15 @@ def main() -> int:
                 elif witnesses:
                     pinned_by = witnesses[0]
                 else:
-                    pinned_by = f"{expected_section(site.test_name)}:failed"
+                    pinned_by = f"{expected_section(site.test_names[0])}:failed"
                 reason = "-"
-            elif site.function == "zlaqr0":
-                if prev is not None and prev.status != "pinned":
-                    status = prev.status
-                    reason = prev.reason
-                else:
-                    status = "unverifiable_until_1983"
-                    reason = (
-                        "unverifiable until callees zlahqr/zlaqr3/zlaqr5 "
-                        "are routed (#1983)"
-                    )
-                pinned_by = "-"
             else:
                 pinned_by = "-"
                 if prev is not None and prev.status != "pinned":
                     status = prev.status
                     reason = prev.reason
                 else:
-                    status = "unobservable"
+                    status = "no_witness_found"
                     reason = "PENDING_REASON"
             counts[status] += 1
             out_lines.append(
@@ -955,7 +1189,7 @@ def main() -> int:
             f"Wrote {len(sites)} sites to {args.table}: "
             f"pinned={counts['pinned']}, "
             f"unobservable={counts['unobservable']}, "
-            f"unverifiable_until_1983={counts['unverifiable_until_1983']}, "
+            f"no_witness_found={counts['no_witness_found']}, "
             f"unverifiable_until_1984={counts['unverifiable_until_1984']}"
         )
         return 0
@@ -992,7 +1226,7 @@ def main() -> int:
         f"Mutation check OK ({len(sites)} sites): "
         f"pinned={counts['pinned']}, "
         f"unobservable={counts['unobservable']}, "
-        f"unverifiable_until_1983={counts['unverifiable_until_1983']}, "
+        f"no_witness_found={counts['no_witness_found']}, "
         f"unverifiable_until_1984={counts['unverifiable_until_1984']}"
     )
     return 0

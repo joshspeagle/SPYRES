@@ -149,7 +149,7 @@ fn test_tdc_eq_div_w_face_value_partials_and_forced_inner_cells() {
     use crate::hydro::tdc_hydro::compute_tdc_eq_div_w_face;
     let mut model = tdc_viscosity_test_model();
     let k = model.nz / 2;
-    let (eq, eq_out) = compute_tdc_eq_div_w_face(&model, k);
+    let (eq, eq_out) = compute_tdc_eq_div_w_face(&model, k).expect("tdc");
     let expected = hand_eq_div_w_face(&model, k);
     assert!(expected != 0.0);
     assert!(
@@ -165,9 +165,9 @@ fn test_tdc_eq_div_w_face_value_partials_and_forced_inner_cells() {
     let v0 = model.v[k];
     let dv = h * v0.abs();
     model.v[k] = v0 + dv;
-    let up = compute_tdc_eq_div_w_face(&model, k).0.val;
+    let up = compute_tdc_eq_div_w_face(&model, k).expect("tdc").0.val;
     model.v[k] = v0 - dv;
-    let down = compute_tdc_eq_div_w_face(&model, k).0.val;
+    let down = compute_tdc_eq_div_w_face(&model, k).expect("tdc").0.val;
     model.v[k] = v0;
     let fd = (up - down) / (2.0 * dv);
     assert!(
@@ -177,9 +177,9 @@ fn test_tdc_eq_div_w_face_value_partials_and_forced_inner_cells() {
     );
     let r0 = model.r[k];
     model.r[k] = r0 * spyres_math::exp(h);
-    let up = compute_tdc_eq_div_w_face(&model, k).0.val;
+    let up = compute_tdc_eq_div_w_face(&model, k).expect("tdc").0.val;
     model.r[k] = r0 * spyres_math::exp(-h);
-    let down = compute_tdc_eq_div_w_face(&model, k).0.val;
+    let down = compute_tdc_eq_div_w_face(&model, k).expect("tdc").0.val;
     model.r[k] = r0;
     let fd = (up - down) / (2.0 * h);
     let ad = eq.d1[crate::state::star_ad::I_LNR_00];
@@ -193,12 +193,18 @@ fn test_tdc_eq_div_w_face_value_partials_and_forced_inner_cells() {
         .controls
         .mix_wind
         .tdc_num_innermost_cells_forced_nonturbulent = nz - k;
-    assert_eq!(compute_tdc_eq_div_w_face(&model, k).0.val, 0.0);
+    assert_eq!(
+        compute_tdc_eq_div_w_face(&model, k).expect("tdc").0.val,
+        0.0
+    );
     model
         .controls
         .mix_wind
         .tdc_num_innermost_cells_forced_nonturbulent = nz - k - 1;
-    assert_eq!(compute_tdc_eq_div_w_face(&model, k).0.val, eq.val);
+    assert_eq!(
+        compute_tdc_eq_div_w_face(&model, k).expect("tdc").0.val,
+        eq.val
+    );
 }
 
 /// The energy equation's TDC heating term
@@ -212,9 +218,9 @@ fn test_tdc_eturb_heating_enters_energy_sources() {
     };
     let mut model = tdc_viscosity_test_model();
     let k = model.nz / 2;
-    let eq_ad = tdc_energy_eq_ad(&model, k);
-    let e00 = compute_tdc_eq_div_w_face(&model, k).0.val;
-    let ep1 = compute_tdc_eq_div_w_face(&model, k + 1).0.val;
+    let eq_ad = tdc_energy_eq_ad(&model, k).expect("tdc");
+    let e00 = compute_tdc_eq_div_w_face(&model, k).expect("tdc").0.val;
+    let ep1 = compute_tdc_eq_div_w_face(&model, k + 1).expect("tdc").0.val;
     let expected = 0.5
         * (e00 * model.mlt_vc_ad[k].val + ep1 * model.mlt_vc_ad[k + 1].val)
         * (1.0 / spyres_const::SQRT_2_DIV_3);
@@ -248,7 +254,9 @@ fn test_tdc_uq_face_value_and_momentum_term() {
     let k = model.nz / 2;
     let pi = spyres_const::PI;
     let hp_face = |model: &StarModel, j: usize| {
-        crate::hydro::tdc_hydro::get_scale_height_face(model, j).val
+        crate::hydro::tdc_hydro::get_scale_height_face(model, j)
+            .expect("tdc")
+            .val
     };
     let chi_cell = |model: &StarModel, j: usize| {
         let hp_cell = 0.5 * (hp_face(model, j) + hp_face(model, j + 1));
@@ -266,7 +274,7 @@ fn test_tdc_uq_face_value_and_momentum_term() {
     };
     let expected = 4.0 * pi * (chi_cell(&model, k - 1) - chi_cell(&model, k))
         / (model.r[k] * model.dm_bar[k]);
-    let uq = compute_tdc_uq_face(&model, k);
+    let uq = compute_tdc_uq_face(&model, k).expect("tdc");
     assert!(expected != 0.0);
     assert!(
         (uq.val - expected).abs() <= 1.0e-12 * expected.abs(),
@@ -274,9 +282,11 @@ fn test_tdc_uq_face_value_and_momentum_term() {
         uq.val
     );
 
-    let with_uq = crate::hydro::momentum::expected_non_hse_term(&mut model, k);
+    let with_uq = crate::hydro::momentum::expected_non_hse_term(&mut model, k)
+        .expect("tdc");
     model.controls.tdc_alpha_m = 0.0;
-    let without = crate::hydro::momentum::expected_non_hse_term(&mut model, k);
+    let without = crate::hydro::momentum::expected_non_hse_term(&mut model, k)
+        .expect("tdc");
     assert_eq!(with_uq.val, (without + uq).val);
 
     // Forced-nonturbulent outer cells give zero.
@@ -285,7 +295,7 @@ fn test_tdc_uq_face_value_and_momentum_term() {
         .controls
         .mix_wind
         .tdc_num_outermost_cells_forced_nonturbulent = k + 1;
-    assert_eq!(compute_tdc_uq_face(&model, k).val, 0.0);
+    assert_eq!(compute_tdc_uq_face(&model, k).expect("tdc").val, 0.0);
 }
 
 /// `set_viscosity_vars_TDC` (`star/private/tdc_hydro.f90:40-89`) stores
@@ -298,12 +308,15 @@ fn test_set_viscosity_vars_tdc_stores_outputs() {
     crate::hydro::tdc_hydro::set_viscosity_vars_tdc(&mut model)
         .expect("tdc vars");
     let (_, eq_out) =
-        crate::hydro::tdc_hydro::compute_tdc_eq_div_w_face(&model, k);
+        crate::hydro::tdc_hydro::compute_tdc_eq_div_w_face(&model, k)
+            .expect("tdc");
     assert_eq!(model.aux.eq_ad[k].val, eq_out.val);
     assert_eq!(model.aux.rsp.eq_rsp[k], eq_out.val);
     assert_eq!(
         model.aux.rsp.uq_rsp[k],
-        crate::hydro::tdc_hydro::compute_tdc_uq_face(&model, k).val
+        crate::hydro::tdc_hydro::compute_tdc_uq_face(&model, k)
+            .expect("tdc")
+            .val
     );
     assert!(model.aux.rsp.chi_rsp[k] != 0.0);
     assert!(model.aux.rsp.hp_face.iter().all(|&h| h > 0.0));
@@ -617,7 +630,9 @@ fn test_tdc_uq_dm_cell_u_flag_value() {
         let d_v_div_r =
             model.u[j - 1] / model.r[j - 1] - model.u[j] / model.r[j];
         let rho = alfa * model.rho[j] + beta * model.rho[j - 1];
-        let hp = crate::hydro::tdc_hydro::get_scale_height_face(model, j).val;
+        let hp = crate::hydro::tdc_hydro::get_scale_height_face(model, j)
+            .expect("tdc")
+            .val;
         let dmbar = 0.5 * (model.dm[j] + model.dm[j - 1]);
         let alfam_alfa =
             model.controls.tdc_alpha_m * model.controls.mixing_length_alpha;
@@ -630,7 +645,8 @@ fn test_tdc_uq_dm_cell_u_flag_value() {
         * pi
         * (chi_div_w(&model, k) * w(k) - chi_div_w(&model, k + 1) * w(k + 1))
         / r_cell;
-    let uq = crate::hydro::tdc_hydro::compute_tdc_uq_dm_cell(&model, k);
+    let uq = crate::hydro::tdc_hydro::compute_tdc_uq_dm_cell(&model, k)
+        .expect("tdc");
     assert!(expected != 0.0);
     assert!(
         (uq.val - expected).abs() <= 1.0e-12 * expected.abs(),
@@ -689,9 +705,9 @@ fn test_tdc_density_form_face_value_and_chi_switch() {
         got.val
     );
     assert!(got.d1[I_LND_00] != 0.0);
-    let base = compute_chi_div_w_face(&model, k).0.val;
+    let base = compute_chi_div_w_face(&model, k).expect("tdc").0.val;
     model.controls.tdc_use_density_form_for_eddy_viscosity = true;
-    let dens = compute_chi_div_w_face(&model, k).0.val;
+    let dens = compute_chi_div_w_face(&model, k).expect("tdc").0.val;
     assert_ne!(base.to_bits(), dens.to_bits());
 }
 
@@ -708,25 +724,28 @@ fn test_tdc_explicit_mlt_vc_uses_mlt_vc_old() {
     model
         .controls
         .tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation = true;
-    let (eq, eq_out) = compute_tdc_eq_div_w_face(&model, k);
+    let (eq, eq_out) = compute_tdc_eq_div_w_face(&model, k).expect("tdc");
     let w = StarAdOrder1::constant(2.5e4 / spyres_const::SQRT_2_DIV_3);
     assert_eq!(eq_out.val.to_bits(), (eq * w).val.to_bits());
     model.aux.okay_to_set_mlt_vc = false;
-    let (_, eq_out_ad) = compute_tdc_eq_div_w_face(&model, k);
+    let (_, eq_out_ad) = compute_tdc_eq_div_w_face(&model, k).expect("tdc");
     let w_ad = model.mlt_vc_ad[k] / spyres_const::SQRT_2_DIV_3;
     assert_eq!(eq_out_ad.val.to_bits(), (eq * w_ad).val.to_bits());
 }
 
 /// `use_rsp_form_of_scale_height` in `get_scale_height_face`: the RSP
-/// form, and with `alt_scale_height_flag` the unset `P`/`rho` make the
-/// alternative comparison false (`star/private/star_utils.f90:4001-4016`).
+/// form (`star/private/star_utils.f90:4001-4004`).
 #[test]
 fn test_tdc_scale_height_rsp_form() {
     use crate::hydro::tdc_hydro::get_scale_height_face;
     let mut model = tdc_viscosity_test_model();
     let k = model.nz / 2;
     model.controls.use_rsp_form_of_scale_height = true;
-    let hp = get_scale_height_face(&model, k).val;
+    // `alt_scale_height_flag` defaults to `.true.`
+    // (`star/defaults/controls.defaults:2272`), which upstream documents as
+    // not compatible with the RSP form (`:2405`; #1989).
+    model.controls.mix_wind.alt_scale_height_flag = false;
+    let hp = get_scale_height_face(&model, k).expect("tdc").val;
     let (alfa, beta) = model.get_face_weights(k).expect("face weights");
     let grav = model.cgrav[k] * model.m_grav[k] / (model.r[k] * model.r[k]);
     let expected = (alfa * model.peos[k] / model.rho[k]
@@ -736,6 +755,30 @@ fn test_tdc_scale_height_rsp_form() {
         (hp - expected).abs() <= 1.0e-13 * expected,
         "{hp} vs {expected}"
     );
+}
+
+/// With `alt_scale_height_flag` the RSP form leaves `P` and `rho` unset
+/// upstream (`star/private/star_utils.f90:4009-4016`, #169, #1989): no value is
+/// formed for them, and the public TDC functions that reach the read return
+/// the error (#1606).
+#[test]
+fn test_tdc_scale_height_rsp_form_with_alt_flag_is_an_error() {
+    use crate::controls::StarError;
+    use crate::hydro::tdc_hydro::{
+        compute_chi_div_w_face, get_scale_height_face, wrap_hp_cell,
+    };
+    let mut model = tdc_viscosity_test_model();
+    let k = model.nz / 2;
+    model.controls.use_rsp_form_of_scale_height = true;
     model.controls.mix_wind.alt_scale_height_flag = true;
-    assert_eq!(get_scale_height_face(&model, k).val.to_bits(), hp.to_bits());
+    for err in [
+        get_scale_height_face(&model, k).unwrap_err(),
+        wrap_hp_cell(&model, k).unwrap_err(),
+        compute_chi_div_w_face(&model, k).unwrap_err(),
+    ] {
+        assert!(
+            matches!(&err, StarError::InvalidInput(m) if m.contains("#1989")),
+            "{err}"
+        );
+    }
 }
