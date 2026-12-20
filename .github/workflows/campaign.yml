@@ -117,6 +117,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           pip-spec: '-e ".[test,dev]"'
           release: "true"
+          cargo-features: "dev-probes"
 
       - name: Run bijective known-gaps gate (live issue check)
         env:

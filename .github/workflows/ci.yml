@@ -318,6 +318,7 @@ jobs:
           pip-spec: '-e ".[test,dev,docs]"'
           extra-pip-packages: 'mkdocs-material "mkdocstrings[python]" "ruff==0.16.2" "mypy==2.3.0"'
           release: "false"
+          cargo-features: "dev-probes,bench"
           cache-jax: "true"
 
       - name: Clean-room fetch and per-file SHA-256 verification of all data-v1 bundles
