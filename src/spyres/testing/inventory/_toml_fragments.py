@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import pathlib
 import subprocess
@@ -778,6 +779,113 @@ def check_uncommitted_outputs(
     return 1 if bad else 0
 
 
+def fragment_snapshot(
+    spec: RegistrySpec[Any, Any], repo_root: pathlib.Path
+) -> dict[str, str]:
+    """Return sorted ``{filename: sha256_hex}`` for fragments of ``spec``."""
+    frag_dir = repo_root / spec.fragment_dir
+    if not frag_dir.is_dir():
+        return {}
+    return {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(frag_dir.glob("*.toml"))
+    }
+
+
+def write_stamp_path(
+    spec: RegistrySpec[Any, Any], repo_root: pathlib.Path
+) -> pathlib.Path:
+    """Return the git-ignored write-stamp path next to ``spec.target_path``."""
+    return (
+        repo_root / spec.target_path.parent / f".{spec.name}.write-stamp.json"
+    )
+
+
+def write_fragment_stamp(
+    spec: RegistrySpec[Any, Any], repo_root: pathlib.Path
+) -> None:
+    """Record current fragment SHA-256 digests after ``--write``/``--split``."""
+    stamp_path = write_stamp_path(spec, repo_root)
+    stamp_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "registry": spec.name,
+        "fragments": fragment_snapshot(spec, repo_root),
+    }
+    text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    with stamp_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+
+
+def check_split_source_fresh[EntryT, MetaT](
+    spec: RegistrySpec[EntryT, MetaT],
+    repo_root: pathlib.Path,
+    monolith_meta: MetaT | None,
+    monolith_entries: Sequence[EntryT],
+) -> None:
+    """Refuse ``--split`` if fragments drifted from the last ``--write``.
+
+    When a write stamp exists, compare every fragment file's SHA-256 digest
+    against the stamp. When no stamp exists (for example, a pre-existing or
+    tracked monolith) and the fragment directory exists, allow splitting only
+    if the current fragments already match the monolith semantically.
+    """
+    stamp_path = write_stamp_path(spec, repo_root)
+    if stamp_path.is_file():
+        try:
+            raw = json.loads(stamp_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                f"{spec.name}: unreadable write stamp "
+                f"{_display_rel(stamp_path, repo_root)} ({exc}). "
+                "Run --write first or pass --force-from-monolith."
+            ) from exc
+        recorded = raw.get("fragments") if isinstance(raw, dict) else None
+        if not isinstance(recorded, dict) or not all(
+            isinstance(k, str) and isinstance(v, str)
+            for k, v in recorded.items()
+        ):
+            raise ValueError(
+                f"{spec.name}: invalid write stamp "
+                f"{_display_rel(stamp_path, repo_root)}. "
+                "Run --write first or pass --force-from-monolith."
+            )
+        current = fragment_snapshot(spec, repo_root)
+        changed = sorted(
+            name
+            for name in set(current) | set(recorded)
+            if current.get(name) != recorded.get(name)
+        )
+        if changed:
+            names = ", ".join(changed)
+            raise ValueError(
+                f"{spec.name}: fragment(s) changed since last --write "
+                f"({names}); refusing to overwrite from stale monolith. "
+                "Run --write first or pass --force-from-monolith."
+            )
+        return
+
+    frag_dir = repo_root / spec.fragment_dir
+    if not frag_dir.is_dir():
+        return
+    try:
+        loaded = collect_and_validate_fragments(spec, repo_root)
+    except (ValueError, tomllib.TOMLDecodeError, KeyError, TypeError) as exc:
+        raise ValueError(
+            f"{spec.name}: no write stamp found and fragments failed "
+            f"validation ({exc}); refusing to overwrite from monolith. "
+            "Run --write first or pass --force-from-monolith."
+        ) from exc
+    if loaded[0] != monolith_meta or not entries_equivalent(
+        spec, loaded[1], monolith_entries
+    ):
+        raise ValueError(
+            f"{spec.name}: no write stamp found and fragments differ from "
+            f"{spec.target_path.as_posix()}; refusing to overwrite from "
+            "possibly stale monolith. Run --write first or pass "
+            "--force-from-monolith."
+        )
+
+
 def merge_registry[EntryT, MetaT](
     spec: RegistrySpec[EntryT, MetaT],
     repo_root: pathlib.Path,
@@ -797,15 +905,18 @@ def merge_registry[EntryT, MetaT](
             )
             return 1
         return 0
-    return check_generated_outputs(
+    rc = check_generated_outputs(
         {repo_root / spec.target_path: rendered},
         repo_root=repo_root,
         check=check,
         quiet=quiet,
     )
+    if not check and rc == 0:
+        write_fragment_stamp(spec, repo_root)
+    return rc
 
 
-def _entries_equivalent[EntryT, MetaT](
+def entries_equivalent[EntryT, MetaT](
     spec: RegistrySpec[EntryT, MetaT],
     existing: Sequence[EntryT],
     expected: Sequence[EntryT],
@@ -858,7 +969,27 @@ def _fragment_is_equivalent[EntryT, MetaT](
         existing_entries = spec.load_fragment(path, context)
     except (tomllib.TOMLDecodeError, ValueError, KeyError, TypeError):
         return False
-    return _entries_equivalent(spec, existing_entries, expected_entries)
+    return entries_equivalent(spec, existing_entries, expected_entries)
+
+
+def _drop_empty_stale_fragments[EntryT, MetaT](
+    spec: RegistrySpec[EntryT, MetaT],
+    stale_paths: Sequence[pathlib.Path],
+    context: Any,
+) -> list[pathlib.Path]:
+    """Keep already-empty stale fragments when empty stems are optional."""
+    if not spec.allow_missing_stems:
+        return list(stale_paths)
+    kept_stale: list[pathlib.Path] = []
+    for path in stale_paths:
+        try:
+            existing = spec.load_fragment(path, context)
+        except (tomllib.TOMLDecodeError, ValueError, KeyError, TypeError):
+            kept_stale.append(path)
+            continue
+        if existing:
+            kept_stale.append(path)
+    return kept_stale
 
 
 def _drop_unchanged_fragments[EntryT, MetaT](
@@ -900,6 +1031,7 @@ def split_registry[EntryT, MetaT](
     )
     if not check:
         outputs = _drop_unchanged_fragments(spec, outputs, context)
+        stale = _drop_empty_stale_fragments(spec, stale, context)
     return check_generated_outputs(
         outputs,
         repo_root=repo_root,

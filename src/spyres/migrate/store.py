@@ -11,7 +11,7 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from spyres.migrate import schema
+from spyres.migrate import routines, schema
 
 
 class MigrationLoadError(ValueError):
@@ -28,9 +28,17 @@ class MigrationMap:
         internal_writes: Ordered tuple of validated
             :class:`schema.InternalWriteEntry` rows.
         files: Sorted tuple of fragment filenames relative to ``map_dir``.
-        entry_origins: Mapping from ``entry.identity_key`` to fragment origin.
+        entry_origins: Mapping from ``entry.identity_key`` to fragment or
+            ``routine_table`` origin.
         internal_write_origins: Mapping from ``iw.identity_key`` to fragment
             origin.
+        routine_table_count: Number of routine entries loaded from
+            ``routine_table``.
+        routine_override_count: Number of ``routine_table`` entries overridden
+            by explicit TOML fragment rows.
+        deferred_issue_count: Count of distinct open deferred-register issues
+            attached from the offline GitHub snapshot.
+        github_snapshot: Resolved offline GitHub snapshot path, if loaded.
     """
 
     schema_version: int
@@ -41,6 +49,10 @@ class MigrationMap:
     internal_write_origins: Mapping[str, str]
     entry_origin_list: tuple[str, ...] = ()
     internal_write_origin_list: tuple[str, ...] = ()
+    routine_table_count: int = 0
+    routine_override_count: int = 0
+    deferred_issue_count: int = 0
+    github_snapshot: str = ""
     _by_key: dict[tuple[str, ...], schema.MigrationEntry] = dataclasses.field(
         init=False, repr=False, compare=False
     )
@@ -90,6 +102,15 @@ class MigrationMap:
         if target == schema.EntryKind.CONTROL:
             return self.get_control(namelist, mesa_name)
         return self._by_key.get((target.value, mesa_name.strip().lower()))
+
+    def get_routine(
+        self, upstream_path: str, routine_name: str
+    ) -> schema.MigrationEntry | None:
+        """Look up a ``routine`` entry by ``(upstream_path, routine_name)``."""
+        qualified = f"{upstream_path.strip()}::{routine_name.strip()}"
+        return self._by_key.get(
+            (schema.EntryKind.ROUTINE.value, qualified.lower())
+        )
 
     def get_internal_write(
         self, site_id: str
@@ -284,13 +305,34 @@ def _load_single_fragment(
                 iw_origin_list.append(origin)
 
 
+def _infer_repo_root(map_dir: pathlib.Path) -> pathlib.Path | None:
+    resolved = map_dir.resolve()
+    if (
+        resolved.name == "migration_map"
+        and resolved.parent.name == "benchmarks"
+    ):
+        return resolved.parent.parent
+    return None
+
+
 def collect_map_state(
     map_dir: pathlib.Path,
+    *,
+    repo_root: pathlib.Path | None = None,
+    include_routines: bool = True,
+    github_snapshot: pathlib.Path | None = None,
 ) -> tuple[MigrationMap, list[str]]:
-    """Parse all fragments in ``map_dir`` and return partial state plus errors.
+    """Parse fragments in ``map_dir`` and wire ``routine_table`` entries.
 
     Args:
         map_dir: Directory containing ``schema_version = 1`` TOML fragments.
+        repo_root: Optional repository root holding ``benchmarks/dashboard/``.
+            When omitted, inferred from ``<repo>/benchmarks/migration_map``.
+        include_routines: When ``True`` (default), synthesize MESA ``26.4.1``
+            routine rows from ``routine_table`` while preserving explicit
+            fragment overrides.
+        github_snapshot: Optional path to an offline GitHub snapshot JSON file
+            (defaults to ``benchmarks/dashboard/github_snapshot.json``).
 
     Returns:
         Tuple ``(migration_map, errors)``. Valid rows are retained in
@@ -317,6 +359,53 @@ def collect_map_state(
             errors=errors,
         )
 
+    routine_table_count = 0
+    routine_override_count = 0
+    deferred_issue_count = 0
+    snapshot_used = ""
+
+    if github_snapshot is not None and not github_snapshot.is_file():
+        errors.append(
+            f"offline GitHub snapshot does not exist: {github_snapshot}"
+        )
+        snapshot_used = str(github_snapshot)
+    elif include_routines:
+        effective_root = (
+            repo_root if repo_root is not None else _infer_repo_root(map_dir)
+        )
+        if effective_root is not None:
+            routine_res = routines.load_routine_entries(
+                effective_root,
+                github_snapshot=github_snapshot,
+            )
+            errors.extend(routine_res.errors)
+            snapshot_used = routine_res.snapshot_path
+            routine_table_count = len(routine_res.entries)
+            kept_deferred_tags: set[str] = set()
+            for r_entry in routine_res.entries:
+                ident = r_entry.identity_key
+                if ident in seen_rows:
+                    routine_override_count += 1
+                    continue
+                seen_rows[ident] = routine_res.origins[ident]
+                entries.append(r_entry)
+                entry_origin_list.append(routine_res.origins[ident])
+                kept_deferred_tags.update(
+                    routine_res.deferred_tags_by_key.get(ident, ())
+                )
+            deferred_issue_count = len(kept_deferred_tags)
+        else:
+            errors.append(
+                "cannot infer repository root for routine_table wiring from "
+                f"{map_dir}; pass repo_root or include_routines=False"
+            )
+            if github_snapshot is not None:
+                snapshot_used = str(github_snapshot)
+                try:
+                    routines.load_open_deferred_issues(github_snapshot)
+                except ValueError as exc:
+                    errors.append(str(exc))
+
     partial = MigrationMap(
         schema_version=schema.SCHEMA_VERSION,
         entries=tuple(entries),
@@ -326,33 +415,58 @@ def collect_map_state(
         internal_write_origins=seen_iws,
         entry_origin_list=tuple(entry_origin_list),
         internal_write_origin_list=tuple(iw_origin_list),
+        routine_table_count=routine_table_count,
+        routine_override_count=routine_override_count,
+        deferred_issue_count=deferred_issue_count,
+        github_snapshot=snapshot_used,
     )
     return (partial, errors)
 
 
 def load_migration_map_with_errors(
     map_dir: pathlib.Path,
+    *,
+    repo_root: pathlib.Path | None = None,
+    include_routines: bool = True,
+    github_snapshot: pathlib.Path | None = None,
 ) -> tuple[MigrationMap | None, list[str]]:
-    """Load all TOML fragments from ``map_dir`` and collect structural errors.
+    """Load fragments and ``routine_table`` rows, collecting structural errors.
 
     Args:
         map_dir: Directory containing ``schema_version = 1`` TOML fragments.
+        repo_root: Optional repository root for ``routine_table`` lookup.
+        include_routines: Whether to synthesize ``routine_table`` entries.
+        github_snapshot: Optional explicit offline GitHub snapshot path.
 
     Returns:
         Tuple ``(migration_map, errors)``. ``migration_map`` is ``None`` if any
         structural, schema, or duplicate-key errors were encountered.
     """
-    loaded, errors = collect_map_state(map_dir)
+    loaded, errors = collect_map_state(
+        map_dir,
+        repo_root=repo_root,
+        include_routines=include_routines,
+        github_snapshot=github_snapshot,
+    )
     if errors:
         return (None, errors)
     return (loaded, [])
 
 
-def load_migration_map(map_dir: pathlib.Path) -> MigrationMap:
+def load_migration_map(
+    map_dir: pathlib.Path,
+    *,
+    repo_root: pathlib.Path | None = None,
+    include_routines: bool = True,
+    github_snapshot: pathlib.Path | None = None,
+) -> MigrationMap:
     """Load and structurally validate a migration map from ``map_dir``.
 
     Args:
         map_dir: Directory containing migration-map TOML fragments.
+        repo_root: Optional repository root for ``routine_table`` lookup.
+        include_routines: Whether to synthesize ``routine_table`` entries.
+        github_snapshot: Optional explicit offline GitHub snapshot path.
 
     Returns:
         Validated :class:`MigrationMap`.
@@ -360,7 +474,12 @@ def load_migration_map(map_dir: pathlib.Path) -> MigrationMap:
     Raises:
         MigrationLoadError: If any fragment fails structural or schema checks.
     """
-    loaded, errors = load_migration_map_with_errors(map_dir)
+    loaded, errors = load_migration_map_with_errors(
+        map_dir,
+        repo_root=repo_root,
+        include_routines=include_routines,
+        github_snapshot=github_snapshot,
+    )
     if loaded is None or errors:
         raise MigrationLoadError("\n".join(errors))
     return loaded

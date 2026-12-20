@@ -828,6 +828,19 @@ def test_split_preserves_untouched_port_manifest_fragments(
         port_manifest.dump_port_manifest_entries((eos_old,), "eos"),
         encoding="utf-8",
     )
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--write",
+                "--only",
+                "port_manifest",
+                "--quiet",
+            ]
+        )
+        == 0
+    )
     monolith = tmp_path / "benchmarks" / "dashboard" / "port_manifest.toml"
     monolith.write_text(
         port_manifest.dump_port_manifest(
@@ -936,6 +949,19 @@ def test_split_preserves_untouched_test_taxonomy_and_catches_changes(
         module="eos",
         kind="regression",
     )
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--write",
+                "--only",
+                "test_taxonomy",
+                "--quiet",
+            ]
+        )
+        == 0
+    )
     monolith = tmp_path / "benchmarks" / "dashboard" / "test_taxonomy.toml"
     monolith.write_text(
         taxonomy_types.dump_test_taxonomy(
@@ -961,7 +987,7 @@ def test_split_preserves_untouched_test_taxonomy_and_catches_changes(
     _assert_untouched(snapshots, old_ns, modified={eos_path})
     assert 'kind = "regression"' in eos_path.read_text(encoding="utf-8")
 
-    # Semantic edit to metadata and duplicate key in const.toml trigger writes.
+    # Duplicate key in const.toml triggers drift refusal, then force rewrite.
     const_path.write_text(
         const_path.read_text(encoding="utf-8")
         + "\n".join(
@@ -986,11 +1012,26 @@ def test_split_preserves_untouched_test_taxonomy_and_catches_changes(
         encoding="utf-8",
     )
     snapshots2, old_ns2 = _backdate_tree(frag_dir)
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--split",
+                "--only",
+                "test_taxonomy",
+                "--quiet",
+            ]
+        )
+        == 1
+    )
+    _assert_untouched(snapshots2, old_ns2, modified=set())
     rc2 = merge_registries.main(
         [
             "--repo-root",
             str(tmp_path),
             "--split",
+            "--force-from-monolith",
             "--only",
             "test_taxonomy",
             "--quiet",
@@ -1027,6 +1068,19 @@ def test_split_preserves_allowlist_known_gaps_and_na_fragments(
         routine_gate.render_allowlist_fragment((v_eos_old,), "eos"),
         encoding="utf-8",
     )
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--write",
+                "--only",
+                "routine_map_allowlist",
+                "--quiet",
+            ]
+        )
+        == 0
+    )
     allow_mono = tmp_path / routine_gate.ALLOWLIST_RELPATH
     allow_mono.write_text(
         routine_gate.render_allowlist([v_const, v_eos_new]), encoding="utf-8"
@@ -1048,7 +1102,7 @@ def test_split_preserves_allowlist_known_gaps_and_na_fragments(
     _assert_untouched(allow_snaps, allow_ns, modified={allow_dir / "eos.toml"})
     assert "y::NEW" in (allow_dir / "eos.toml").read_text(encoding="utf-8")
 
-    # Invalid extra [counts] table causes rewrite.
+    # Invalid extra [counts] table triggers drift refusal, then force rewrite.
     (allow_dir / "const.toml").write_text(
         "[counts]\nfn_item = 1\n", encoding="utf-8"
     )
@@ -1058,6 +1112,20 @@ def test_split_preserves_allowlist_known_gaps_and_na_fragments(
                 "--repo-root",
                 str(tmp_path),
                 "--split",
+                "--only",
+                "routine_map_allowlist",
+                "--quiet",
+            ]
+        )
+        == 1
+    )
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--split",
+                "--force-from-monolith",
                 "--only",
                 "routine_map_allowlist",
                 "--quiet",
@@ -1095,6 +1163,19 @@ def test_split_preserves_allowlist_known_gaps_and_na_fragments(
     (kg_dir / "star.toml").write_text("\n".join(star_lines), encoding="utf-8")
     (kg_dir / "binary.toml").write_text(
         merge_registries.dump_known_gaps((gap_bin_old,)), encoding="utf-8"
+    )
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--write",
+                "--only",
+                "known_gaps",
+                "--quiet",
+            ]
+        )
+        == 0
     )
     kg_mono = tmp_path / "benchmarks" / "history_harness" / "known_gaps.toml"
     kg_mono.write_text(
@@ -1157,6 +1238,19 @@ def test_split_preserves_allowlist_known_gaps_and_na_fragments(
     (na_dir / "eos.toml").write_text(
         routine_na.dump_na((na_eos_old,)), encoding="utf-8"
     )
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--write",
+                "--only",
+                "port_status_na",
+                "--quiet",
+            ]
+        )
+        == 0
+    )
     na_mono = tmp_path / routine_na.NA_RELPATH
     na_mono.write_text(
         routine_na.dump_na((na_const_a, na_const_b, na_eos_new)),
@@ -1179,7 +1273,7 @@ def test_split_preserves_allowlist_known_gaps_and_na_fragments(
     _assert_untouched(na_snaps, na_ns, modified={na_dir / "eos.toml"})
     assert "Updated." in (na_dir / "eos.toml").read_text(encoding="utf-8")
 
-    # Corrupt TOML syntax is rewritten cleanly.
+    # Corrupt TOML syntax triggers drift refusal, then force rewrite cleanly.
     (na_dir / "const.toml").write_text("[[na]\nbroken", encoding="utf-8")
     assert (
         merge_registries.main(
@@ -1192,46 +1286,236 @@ def test_split_preserves_allowlist_known_gaps_and_na_fragments(
                 "--quiet",
             ]
         )
+        == 1
+    )
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--split",
+                "--force-from-monolith",
+                "--only",
+                "port_status_na",
+                "--quiet",
+            ]
+        )
         == 0
     )
     assert len(routine_na.load_na(na_dir / "const.toml")) == 2
 
 
-def test_split_live_non_empty_fragments_stay_untouched(
+def test_split_live_write_then_split_leaves_all_fragments_untouched(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Re-splitting live registries leaves every populated fragment intact."""
-    for name in (
-        "port_manifest",
-        "test_taxonomy",
-        "port_status_na",
-        "known_gaps",
-    ):
+    """--write followed by --split leaves all live fragments untouched."""
+    all_snapshots: dict[pathlib.Path, bytes] = {}
+    old_ns = 1_700_000_000_000_000_000
+    for name in merge_registries.REGISTRY_ORDER:
         spec = merge_registries.REGISTRY_SPECS[name]
         src_dir = _REPO_ROOT / spec.fragment_dir
         dst_dir = tmp_path / spec.fragment_dir
         dst_dir.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(src_dir, dst_dir)
-        if spec.allow_missing_stems:
-            for path in list(dst_dir.glob("*.toml")):
-                if not spec.load_fragment(path, None):
-                    path.unlink()
-        merged = _toml_fragments.render_merged_registry(spec, tmp_path)
-        mono = tmp_path / spec.target_path
-        mono.parent.mkdir(parents=True, exist_ok=True)
-        mono.write_text(merged, encoding="utf-8")
-        snapshots, old_ns = _backdate_tree(dst_dir)
-        assert (
-            merge_registries.main(
-                [
-                    "--repo-root",
-                    str(tmp_path),
-                    "--split",
-                    "--only",
-                    name,
-                    "--quiet",
-                ]
-            )
-            == 0
+    assert (
+        merge_registries.main(
+            ["--repo-root", str(tmp_path), "--write", "--quiet"]
         )
-        _assert_untouched(snapshots, old_ns, modified=set())
+        == 0
+    )
+    for name in merge_registries.REGISTRY_ORDER:
+        spec = merge_registries.REGISTRY_SPECS[name]
+        snaps, old_ns = _backdate_tree(tmp_path / spec.fragment_dir)
+        all_snapshots.update(snaps)
+    assert (
+        merge_registries.main(
+            ["--repo-root", str(tmp_path), "--split", "--quiet"]
+        )
+        == 0
+    )
+    _assert_untouched(all_snapshots, old_ns, modified=set())
+    for name in merge_registries.REGISTRY_ORDER:
+        spec = merge_registries.REGISTRY_SPECS[name]
+        assert sorted((tmp_path / spec.fragment_dir).glob("*.toml")) == sorted(
+            p for p in all_snapshots if p.parent == tmp_path / spec.fragment_dir
+        )
+
+
+def test_split_refuses_stale_monolith_after_fragment_edit(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--split refuses to revert gyre.toml edited after --write."""
+    frag_dir = _seed_empty_port_manifest_repo(tmp_path)
+    gyre_old = port_manifest.PortManifestEntry(
+        upstream_path="gyre/src/gyre_core.f90",
+        module="gyre",
+        upstream_lines=10,
+        upstream_sha256="d" * 64,
+        notes="Before fragment edit.",
+    )
+    gyre_new = port_manifest.PortManifestEntry(
+        upstream_path="gyre/src/gyre_core.f90",
+        module="gyre",
+        upstream_lines=10,
+        upstream_sha256="d" * 64,
+        notes="From fragment edit.",
+    )
+    gyre_path = frag_dir / "gyre.toml"
+    gyre_path.write_text(
+        port_manifest.dump_port_manifest_entries((gyre_old,), "gyre"),
+        encoding="utf-8",
+    )
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--write",
+                "--only",
+                "port_manifest",
+                "--quiet",
+            ]
+        )
+        == 0
+    )
+    gyre_path.write_text(
+        port_manifest.dump_port_manifest_entries((gyre_new,), "gyre"),
+        encoding="utf-8",
+    )
+    snapshots, old_ns = _backdate_tree(frag_dir)
+    rc = merge_registries.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "--split",
+            "--only",
+            "port_manifest",
+            "--quiet",
+        ]
+    )
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "gyre.toml" in err
+    assert "--force-from-monolith" in err
+    _assert_untouched(snapshots, old_ns, modified=set())
+    assert "From fragment edit." in gyre_path.read_text(encoding="utf-8")
+
+    rc_force = merge_registries.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "--split",
+            "--force-from-monolith",
+            "--only",
+            "port_manifest",
+            "--quiet",
+        ]
+    )
+    assert rc_force == 0
+    assert "Before fragment edit." in gyre_path.read_text(encoding="utf-8")
+
+
+def test_split_missing_monolith_and_unstamped_drift(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Missing monolith exits cleanly; unstamped drift refuses to revert."""
+    frag_dir = _seed_empty_port_manifest_repo(tmp_path)
+    rc_missing = merge_registries.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "--split",
+            "--only",
+            "port_manifest",
+            "--quiet",
+        ]
+    )
+    assert rc_missing == 1
+    assert "run --write first" in capsys.readouterr().err
+
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--check",
+                "--force-from-monolith",
+                "--only",
+                "port_manifest",
+                "--quiet",
+            ]
+        )
+        == 1
+    )
+    assert "--force-from-monolith" in capsys.readouterr().err
+
+    # Unstamped monolith differing from current fragments refuses to overwrite.
+    gyre_frag = port_manifest.PortManifestEntry(
+        upstream_path="gyre/src/gyre_core.f90",
+        module="gyre",
+        upstream_lines=10,
+        upstream_sha256="e" * 64,
+        notes="Fragment wins.",
+    )
+    gyre_mono = port_manifest.PortManifestEntry(
+        upstream_path="gyre/src/gyre_core.f90",
+        module="gyre",
+        upstream_lines=10,
+        upstream_sha256="e" * 64,
+        notes="Stale monolith.",
+    )
+    (frag_dir / "gyre.toml").write_text(
+        port_manifest.dump_port_manifest_entries((gyre_frag,), "gyre"),
+        encoding="utf-8",
+    )
+    mono = tmp_path / "benchmarks" / "dashboard" / "port_manifest.toml"
+    mono.write_text(
+        port_manifest.dump_port_manifest(
+            port_manifest.PortManifest(
+                schema_version=1,
+                upstream_version=port_manifest.EXPECTED_UPSTREAM_VERSION,
+                upstream_commit=port_manifest.EXPECTED_UPSTREAM_COMMIT,
+                archive_md5=port_manifest.EXPECTED_ARCHIVE_MD5,
+                entries=(gyre_mono,),
+            )
+        ),
+        encoding="utf-8",
+    )
+    snapshots, old_ns = _backdate_tree(frag_dir)
+    rc_unstamped = merge_registries.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "--split",
+            "--only",
+            "port_manifest",
+            "--quiet",
+        ]
+    )
+    assert rc_unstamped == 1
+    assert "no write stamp found" in capsys.readouterr().err
+    _assert_untouched(snapshots, old_ns, modified=set())
+
+    # Unstamped matching monolith (tracked known_gaps.toml) stays untouched.
+    tax_spec = merge_registries.TEST_TAXONOMY_SPEC
+    shutil.copytree(
+        _REPO_ROOT / tax_spec.fragment_dir, tmp_path / tax_spec.fragment_dir
+    )
+    kg_spec = merge_registries.KNOWN_GAPS_SPEC
+    kg_dst = tmp_path / kg_spec.fragment_dir
+    shutil.copytree(_REPO_ROOT / kg_spec.fragment_dir, kg_dst)
+    kg_mono = tmp_path / kg_spec.target_path
+    shutil.copy2(_REPO_ROOT / kg_spec.target_path, kg_mono)
+    kg_snaps, kg_ns = _backdate_tree(kg_dst)
+    rc_kg = merge_registries.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "--split",
+            "--only",
+            "known_gaps",
+            "--quiet",
+        ]
+    )
+    assert rc_kg == 0
+    _assert_untouched(kg_snaps, kg_ns, modified=set())
