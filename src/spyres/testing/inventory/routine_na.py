@@ -53,7 +53,8 @@ class NotApplicable:
         return f"{self.parent}::{self.routine}" if self.parent else self.routine
 
 
-def _load_na_single_file(path: pathlib.Path) -> list[NotApplicable]:
+def load_na_file(path: pathlib.Path) -> list[NotApplicable]:
+    """Parse a single ``port_status_na`` TOML file (monolith or fragment)."""
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     out: list[NotApplicable] = []
     for item in raw.get("na", []):
@@ -87,7 +88,7 @@ def _load_na_fragment_dir(frag_dir: pathlib.Path) -> list[NotApplicable]:
     out: list[NotApplicable] = []
     seen: set[tuple[str, str, str, int | None, int | None]] = set()
     for frag_path in _toml_fragments.iter_fragment_toml_files(frag_dir):
-        for entry in _load_na_single_file(frag_path):
+        for entry in load_na_file(frag_path):
             key = (
                 entry.upstream_path,
                 entry.routine,
@@ -131,7 +132,7 @@ def load_na(path: pathlib.Path) -> list[NotApplicable]:
         "port_status_na.toml",
         require_metadata=False,
         parse_dir=_load_na_fragment_dir,
-        parse_file=_load_na_single_file,
+        parse_file=load_na_file,
         missing_default=list,
     )
 
