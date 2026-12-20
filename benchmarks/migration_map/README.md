@@ -59,12 +59,14 @@ Each `[[rows]]` entry must set `kind` to one of five canonical values:
 
 ## 4. Allowed `status` Values and Per-Status Rules
 
-Aligned with `docs/design/settings-contract.md`, every `status` must be one of
-eight canonical values:
+Aligned with `docs/design/settings-contract.md`, `status` describes Rust engine
+fidelity to MESA `26.4.1` for every row kind (controls, columns, hooks, fields,
+and routines); Python exposure is tracked only by `python_name`, never by
+`status`. Every `status` must be one of eight canonical values:
 
 | Status | Meaning | `rust_target` | `transform` | `evidence` | `issues` |
 |---|---|---|---|---|---|
-| `ported` | Implemented in SPYRES with upstream-equivalent semantics (includes hooks whose Rust runtime behavior matches upstream MESA even if trait signatures or Python bindings are not yet frozen, `#1833`) | required | required | required | optional |
+| `ported` | Rust engine behavior matches upstream MESA `26.4.1` (for every row kind, even when Python bindings or trait signatures are not yet frozen, `#1833`; Python exposure is tracked only by `python_name`) | required | required | required | optional |
 | `partial` | Implemented with missing upstream MESA runtime behavior, modes, subscripts, types, or wiring (never merely an unfrozen API; name the missing behavior in `notes`) | required | required | required | required (`>= 1`) |
 | `inert_unless_enabled` | Implemented in SPYRES, inert unless a parent gate holds (`CFG-INERT-001/002`) | required | required | required | optional |
 | `headless_plotting` | Interactive PGPLOT/GUI plotting item omitted in headless runs (`CFG-INERT-004`) | optional | optional | required | optional |
@@ -107,7 +109,7 @@ Reserved for `#1814` runtime internal-write cataloguing (`CFG-RTW-003`):
 
 ### `python_name` and `evidence` Semantics (`#1817`)
 
-- **`python_name`:** for a control, its `spyres-config/1` path (for example `controls.mesh_delta_coeff`); for a field, its name in the read-only `get()` accessor (`#1832`); for a hook, its method name in the public Python extras API (`#2003`). Leave empty (`""`) for columns, routines, and rows that are not implemented (`headless_plotting`, `unused`, `unimplemented`, `deferred`, `not_applicable`). A `control`, `field`, or `hook` row marked as implemented (`ported`, `partial`, or `inert_unless_enabled`) must declare its non-empty `python_name` (enforced as a `spyres map check` error when `V2-M7` `#2004` lands).
+- **`python_name`:** for a control, its `spyres-config/1` path (for example `controls.mesh_delta_coeff`); for a field, its name in the read-only `get()` accessor (`#1832`); for a hook, its method name in the public Python extras API (`#2003`). Leave empty (`""`) for columns, routines, and rows that are not implemented (`headless_plotting`, `unused`, `unimplemented`, `deferred`, `not_applicable`). A `control`, `field`, or `hook` row marked as implemented (`ported`, `partial`, or `inert_unless_enabled`) must declare its non-empty `python_name` (enforced as a `spyres map check` error when `V2-M7` `#2004` lands; for `hook` rows, enforcement begins once `#2003` merges and populates every implemented hook row's `python_name`).
 - **`evidence`:** whitespace-separated tokens where **every** token must fully match one of the four accepted forms (never a source path, free text, or trailing unrecognized token):
   - `case:<suite>/<case>` (or bare `<suite>/<case>`), checked against `benchmarks/history_harness/case_manifest.toml` (so unmanifested paths such as `star/private` are rejected; a missing manifest is an error).
   - `oracle:<id>`, a single oracle identifier without slashes or file extensions (for example `oracle:gyre_lapack_nan_oracle`; `oracle:module_hex/eos` and `oracle:foo.hex` are rejected).
