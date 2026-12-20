@@ -400,6 +400,8 @@ jobs:
           python scripts/docs/brand.py --check
           python scripts/dashboard/build_routine_table.py --check
           python scripts/dashboard/build_python_inventory.py --check
+          spyres map check --warning-counts
+          spyres map regenerate --check
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             spyres dashboard check --base-ref "origin/${{ github.base_ref }}"
           else

@@ -146,3 +146,23 @@ spyres map check --warning-counts
 
 Exit status is `0` when all fragments pass and `1` (with diagnostics on
 `stderr`) on any schema, duplicate, grammar, or target resolution failure.
+
+## 8. Regeneration Command (`V2-M7a`, `#2004`)
+
+Regenerate repo-derived columns (`rust_target` symbol locations) across all 13
+fragments without external MESA sources, or pass `--mesa-dir` to also
+check/refresh `mesa_source` lines and run
+`scripts/audit/extract_internal_writes.py` against `internal_writes.toml`:
+
+```bash
+spyres map regenerate --check
+spyres map regenerate
+spyres map regenerate --mesa-dir /path/to/mesa-26.04.1 --check
+```
+
+Hand-edited fields (`status`, `transform`, `issues`, `notes`, `read_when`,
+`evidence`, and, pending `M7b` `#2004` / `#1832` / `#2003`, `python_name`),
+comments, key order, and blank lines are preserved byte-for-byte. `--check`
+exits `1` when regenerating would modify any fragment or hits a missing or
+ambiguous relocation. CI runs both `spyres map check --warning-counts` and
+`spyres map regenerate --check` in the `docs` job.
