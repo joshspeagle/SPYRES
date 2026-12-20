@@ -18,10 +18,13 @@ pytestmark = pytest.mark.invariant
 
 REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[2]
 REAL_MAP_DIR: pathlib.Path = REPO_ROOT / "benchmarks" / "migration_map"
+# Flipped to True by V2-M7 (#2004) once all fragments are regenerated and
+# benchmarks/migration_map_evidence_allowlist.toml is deleted.
+REQUIRE_ZERO_REAL_MAP_WARNINGS: bool = False
 
 
 def _seed_rust_crate(repo_root: pathlib.Path) -> None:
-    """Create minimal Rust files under ``repo_root/crates/`` for testing."""
+    """Create minimal Rust files and case manifest under ``repo_root``."""
     src_dir = repo_root / "crates" / "spyres-star" / "src"
     src_dir.mkdir(parents=True, exist_ok=True)
     (src_dir / "controls.rs").write_text(
@@ -31,6 +34,11 @@ def _seed_rust_crate(repo_root: pathlib.Path) -> None:
         "    pub initial_mass: f64,\n"
         "    pub mesh_delta_coeff: f64,\n"
         "}\n"
+        "impl StarControls {\n"
+        "    pub fn validate(&self) -> bool {\n"
+        "        true\n"
+        "    }\n"
+        "}\n"
         "pub trait StarExtras {\n"
         "    fn extras_startup(&mut self);\n"
         "}\n"
@@ -38,6 +46,26 @@ def _seed_rust_crate(repo_root: pathlib.Path) -> None:
         "pub mod nested {\n"
         "    pub fn inner_fn() {}\n"
         "}\n",
+        encoding="utf-8",
+    )
+    manifest = repo_root / check.DEFAULT_CASE_MANIFEST_RELPATH
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(
+        "[[cases]]\n"
+        'suite = "star"\n'
+        'case = "1.3M_ms_high_Z"\n\n'
+        "[[cases]]\n"
+        'suite = "star"\n'
+        'case = "1M_pre_ms_to_wd"\n\n'
+        "[[cases]]\n"
+        'suite = "star"\n'
+        'case = "12M_pre_ms_to_core_collapse"\n\n'
+        "[[cases]]\n"
+        'suite = "binary"\n'
+        'case = "double_bh"\n\n'
+        "[[cases]]\n"
+        'suite = "astero"\n'
+        'case = "astero_gyre"\n',
         encoding="utf-8",
     )
 
@@ -235,6 +263,8 @@ def test_real_repository_migration_map_passes_check(
     assert all(count >= 1 for count in loaded.kind_counts().values())
     assert loaded.get_control("controls", "initial_mass") is not None
     assert loaded.get_control("kap", "zbase") is not None
+    manifest_cases, manifest_errors = check.load_case_manifest_ids(REPO_ROOT)
+    assert not manifest_errors
     expected_python_names = {
         ("control", "controls", "initial_mass"): "controls.initial_mass",
         ("control", "kap", "zbase"): "kap.zbase",
@@ -243,9 +273,19 @@ def test_real_repository_migration_map_passes_check(
         ("hook", "extras_startup"): "extras_startup",
         ("routine", "do_evolve_step_part1"): "",
     }
+    seed_keys_seen: set[tuple[str, ...]] = set()
     for entry in loaded.entries:
+        if entry.identity_key not in check.M0_SEED_IDENTITY_KEYS:
+            continue
+        seed_keys_seen.add(entry.identity_key)
         assert entry.python_name == expected_python_names[entry.identity_key]
-        assert schema.find_source_path_evidence(entry.evidence) is None
+        assert (
+            schema.find_source_path_evidence(
+                entry.evidence, valid_cases=manifest_cases
+            )
+            is None
+        )
+    assert seed_keys_seen == check.M0_SEED_IDENTITY_KEYS
 
     rc = cli.main(
         [
@@ -260,7 +300,9 @@ def test_real_repository_migration_map_passes_check(
     captured = capsys.readouterr()
     assert rc == 0, captured.err
     assert "Migration map OK:" in captured.out
-    assert not captured.err
+    assert "ERROR:" not in captured.err
+    if REQUIRE_ZERO_REAL_MAP_WARNINGS:
+        assert not captured.err
 
 
 def test_real_repository_migration_map_json_output(
@@ -283,8 +325,10 @@ def test_real_repository_migration_map_json_output(
     payload = json.loads(captured.out)
     assert payload["ok"] is True
     assert not payload["errors"]
-    assert payload["warnings"] == []
-    assert payload["warning_count"] == 0
+    assert payload["warning_count"] == len(payload["warnings"])
+    if REQUIRE_ZERO_REAL_MAP_WARNINGS:
+        assert payload["warnings"] == []
+        assert payload["warning_count"] == 0
     assert payload["entry_count"] >= 5
     assert set(payload["counts_by_kind"]) == {k.value for k in schema.EntryKind}
 
@@ -557,6 +601,18 @@ def test_missing_issues_on_gap_statuses_rejected(
             "unresolved Rust symbol 'StarControls::missing_field'",
         ),
         (
+            "crates/spyres-star/src/controls.rs::StarControls::fn",
+            "unresolved Rust symbol 'StarControls::fn'",
+        ),
+        (
+            "crates/spyres-star/src/controls.rs::StarControls::do_step",
+            "unresolved Rust symbol 'StarControls::do_step'",
+        ),
+        (
+            "crates/spyres-star/src/controls.rs::StarControls::extras_startup",
+            "unresolved Rust symbol 'StarControls::extras_startup'",
+        ),
+        (
             "crates/spyres-star/src/controls.rs::MissingStruct::initial_mass",
             "unresolved Rust symbol 'MissingStruct::initial_mass'",
         ),
@@ -729,11 +785,23 @@ def test_cli_map_check_succeeds_without_rust_extension() -> None:
     [
         "crates/spyres-star/src/controls.rs",
         "src/spyres/cli.py",
+        "tests/migrate/test_migration_map.py",
         "star/defaults/controls.defaults:36",
         "kap/private/kap_eval.f90:631",
+        "star/private",
+        "case:star/private",
         "foo/bar",
         "./local/file.rs",
         "controls.rs::StarControls",
+        "controls.rs#L42",
+        "star/private/evolve.f90#L10-L20",
+        "https://github.com/joshspeagle/SPYRES/blob/main/src/spyres/cli.py",
+        "~/mesa/star/defaults/controls.defaults",
+        (
+            "benchmarks/fortran_mesa/gyre_special_oracles/"
+            "mesa_26_4_1_gyre_special.hex"
+        ),
+        "mesa_26_4_1_gyre_special.hex",
     ],
 )
 def test_source_path_evidence_rejected(
@@ -778,6 +846,15 @@ def test_source_path_evidence_rejected(
             "test:spyres-kap::kap_golden::"
             "test_kap_co_enhanced_matches_fortran_golden_test_2"
         ),
+        (
+            "tests/migrate/test_migration_map.py::"
+            "test_source_path_evidence_rejected"
+        ),
+        (
+            "test:tests/migrate/test_migration_map.py::"
+            "test_source_path_evidence_rejected"
+        ),
+        "tests/migrate/test_migration_map.py::test_foo[param_1]",
     ],
 )
 def test_valid_case_oracle_and_test_evidence_accepted(
@@ -807,6 +884,34 @@ def test_valid_case_oracle_and_test_evidence_accepted(
     assert report.warnings == ()
 
 
+@pytest.mark.parametrize(
+    "good_target",
+    [
+        "crates/spyres-star/src/controls.rs::StarControls::validate",
+        "crates/spyres-star/src/controls.rs::nested::inner_fn",
+    ],
+)
+def test_owner_scoped_rust_members_accepted(
+    tmp_path: pathlib.Path,
+    good_target: str,
+) -> None:
+    """Methods in the owner's impl block and nested mod items resolve."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    _write_toml(
+        map_dir / "controls.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                mesa_name="mesh_delta_coeff",
+                rust_target=good_target,
+            ),
+        ),
+    )
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert report.ok, report.errors
+
+
 def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
@@ -818,8 +923,11 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
         tmp_path / check.DEFAULT_EVIDENCE_ALLOWLIST_NAME,
         "schema_version = 1\n"
         'remove_in_issue = "#2004"\n'
-        'fragments = ["controls.toml", "controls_astero.toml", '
-        '"internal_writes.toml"]\n',
+        "max_warnings = 2\n\n"
+        "[fragment_max_warnings]\n"
+        '"controls.toml" = 1\n'
+        '"controls_astero.toml" = 1\n'
+        '"internal_writes.toml" = 1\n',
     )
     _write_toml(
         map_dir / "controls_astero.toml",
@@ -942,3 +1050,181 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
     assert rc_seed == 1
     assert "controls.toml#rows[0]" in cap_seed.err
     assert "never a source path" in cap_seed.err
+
+
+def test_allowlist_ceiling_exceeded_and_monotonic_ratchet(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Exceeding warning ceilings fails; ratchet rejects increases/additions."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    _write_toml(
+        tmp_path / check.DEFAULT_EVIDENCE_ALLOWLIST_NAME,
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        "max_warnings = 1\n\n"
+        "[fragment_max_warnings]\n"
+        '"controls_astero.toml" = 1\n',
+    )
+    _write_toml(
+        map_dir / "controls_astero.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                namelist="astero_search_controls",
+                mesa_name="ctrl_one",
+                rust_target="crates/spyres-star/src/controls.rs::do_step",
+                evidence="crates/spyres-star/src/controls.rs",
+            ),
+            _valid_row(
+                namelist="astero_search_controls",
+                mesa_name="ctrl_two",
+                rust_target="crates/spyres-star/src/controls.rs::do_step",
+                evidence="crates/spyres-star/src/controls.rs",
+            ),
+        ),
+    )
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert not report.ok
+    joined = "\n".join(report.errors)
+    assert "exceed committed ceiling (1)" in joined
+    assert "exceed committed fragment ceiling (1)" in joined
+
+    base = check.EvidenceAllowlist(
+        max_warnings=10,
+        fragment_max_warnings={"controls.toml": 5, "hooks.toml": 5},
+    )
+    assert check.check_allowlist_ratchet(None, base) == []
+    assert check.check_allowlist_ratchet(base, None) == []
+    assert (
+        check.check_allowlist_ratchet(
+            base,
+            check.EvidenceAllowlist(
+                max_warnings=8,
+                fragment_max_warnings={"controls.toml": 4, "hooks.toml": 4},
+            ),
+        )
+        == []
+    )
+    errs = check.check_allowlist_ratchet(
+        base,
+        check.EvidenceAllowlist(
+            max_warnings=11,
+            fragment_max_warnings={
+                "controls.toml": 6,
+                "hooks.toml": 5,
+                "new.toml": 1,
+            },
+        ),
+    )
+    err_text = "\n".join(errs)
+    assert "max_warnings increased from 10 to 11" in err_text
+    assert "ceiling for 'controls.toml' increased from 5 to 6" in err_text
+    assert "new allowlisted fragment 'new.toml' added" in err_text
+
+
+def test_real_allowlist_ceiling_does_not_increase_vs_origin_main() -> None:
+    """Committed allowlist warnings never increase relative to origin/main."""
+    rel = f"benchmarks/{check.DEFAULT_EVIDENCE_ALLOWLIST_NAME}"
+    proc = subprocess.run(
+        ["git", "show", f"origin/main:{rel}"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return
+    import tomllib
+
+    raw = tomllib.loads(proc.stdout)
+    base = check.EvidenceAllowlist(
+        max_warnings=int(raw["max_warnings"]),
+        fragment_max_warnings={
+            str(k): int(v) for k, v in raw["fragment_max_warnings"].items()
+        },
+        remove_in_issue=str(raw.get("remove_in_issue", "")),
+    )
+    current_path = REPO_ROOT / rel
+    if not current_path.exists():
+        assert check.check_allowlist_ratchet(base, None) == []
+        return
+    current, errs = check.load_evidence_allowlist(current_path)
+    assert not errs, errs
+    assert check.check_allowlist_ratchet(base, current) == []
+
+
+def test_duplicate_row_reports_its_own_origin_for_target_and_evidence_errors(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Duplicate rows report target and evidence errors at their own origin."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    _write_toml(
+        map_dir / "controls_a.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                namelist="controls",
+                mesa_name="mesh_delta_coeff",
+                rust_target="crates/spyres-star/src/controls.rs::do_step",
+                evidence="case:star/1.3M_ms_high_Z",
+            ),
+        ),
+    )
+    _write_toml(
+        map_dir / "controls_b.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                namelist="controls",
+                mesa_name="mesh_delta_coeff",
+                rust_target="crates/spyres-star/src/controls.rs::no_such_sym",
+                evidence="crates/spyres-star/src/controls.rs",
+            ),
+        ),
+    )
+    _write_toml(
+        map_dir / "internal_writes_a.toml",
+        "schema_version = 1\n\n"
+        "[[internal_writes]]\n"
+        'site_id = "evolve:relax_dt"\n'
+        'namelist = "controls"\n'
+        'mesa_name = "max_timestep"\n'
+        'mesa_source = "star/private/evolve.f90:710"\n'
+        'rust_target = "crates/spyres-star/src/controls.rs::do_step"\n'
+        'status = "ported"\n'
+        'trigger = "during initial timestep relaxation"\n'
+        'evidence = "case:star/1.3M_ms_high_Z"\n'
+        "issues = []\n",
+    )
+    _write_toml(
+        map_dir / "internal_writes_b.toml",
+        "schema_version = 1\n\n"
+        "[[internal_writes]]\n"
+        'site_id = "evolve:relax_dt"\n'
+        'namelist = "controls"\n'
+        'mesa_name = "max_timestep"\n'
+        'mesa_source = "star/private/evolve.f90:710"\n'
+        'rust_target = "crates/spyres-star/src/controls.rs::bad_iw_sym"\n'
+        'status = "ported"\n'
+        'trigger = "during initial timestep relaxation"\n'
+        'evidence = "crates/spyres-star/src/controls.rs"\n'
+        "issues = []\n",
+    )
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert not report.ok
+    joined = "\n".join(report.errors)
+    assert (
+        "controls_b.toml#rows[0]: unresolved Rust symbol 'no_such_sym'"
+        in joined
+    )
+    assert "controls_b.toml#rows[0]: evidence must be a case" in joined
+    assert (
+        "internal_writes_b.toml#internal_writes[0]: unresolved Rust symbol "
+        "'bad_iw_sym'" in joined
+    )
+    assert (
+        "internal_writes_b.toml#internal_writes[0]: evidence must be a case"
+        in joined
+    )

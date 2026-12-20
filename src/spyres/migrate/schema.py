@@ -144,7 +144,7 @@ _RUST_SYMBOL_PATH_RE: re.Pattern[str] = re.compile(
 _ISSUE_RE: re.Pattern[str] = re.compile(
     r"^(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[1-9][0-9]*$"
 )
-_EVIDENCE_SPLIT_RE: re.Pattern[str] = re.compile(r"[ \t\r\n;,()\[\]'\"]+")
+_EVIDENCE_SPLIT_RE: re.Pattern[str] = re.compile(r"[ \t\r\n;,()'\"]+")
 _EVIDENCE_REPO_PREFIXES: tuple[str, ...] = (
     "crates/",
     "src/",
@@ -157,6 +157,7 @@ _EVIDENCE_REPO_PREFIXES: tuple[str, ...] = (
     "./",
     "../",
     "/",
+    "~/",
 )
 _CASE_ID_RE: re.Pattern[str] = re.compile(
     r"^(?:star|binary|astero)/[A-Za-z0-9][A-Za-z0-9._+-]*$"
@@ -164,12 +165,23 @@ _CASE_ID_RE: re.Pattern[str] = re.compile(
 _SOURCE_EXT_RE: re.Pattern[str] = re.compile(
     r"(?:^|/)[^/\s:]+\.(?:rs|py|pyi|f90|f95|f03|f08|f77|f|for|inc|fypp"
     r"|c|cc|cpp|cxx|h|hh|hpp|defaults|list|toml|json|md|rst|sh|bash"
-    r"|tsv|csv|txt|yml|yaml|in|dat|mod|photo)"
+    r"|tsv|csv|txt|yml|yaml|in|dat|mod|photo|hex)"
     r"(?:(?::[0-9]+(?:-[0-9]+)?)|(?:::[A-Za-z0-9_:]+))?$",
     re.IGNORECASE,
 )
 _PATH_LIKE_RE: re.Pattern[str] = re.compile(
     r"^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+(?::[0-9]+(?:-[0-9]+)?)?$"
+)
+_LINE_ANCHOR_RE: re.Pattern[str] = re.compile(r"#L[0-9]+(?:-L?[0-9]+)?(?:\b|$)")
+_PYTEST_NODE_ID_RE: re.Pattern[str] = re.compile(
+    r"^(?:test:)?tests/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_]+\.py::"
+    r"[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*(?:\[[^\]\s]+\])?$"
+)
+_ORACLE_ID_RE: re.Pattern[str] = re.compile(
+    r"^oracle:[A-Za-z0-9][A-Za-z0-9._-]*$"
+)
+_RUST_TEST_ID_RE: re.Pattern[str] = re.compile(
+    r"^test:[A-Za-z_][A-Za-z0-9_-]*(?:::[A-Za-z_][A-Za-z0-9_-]*)+$"
 )
 
 
@@ -442,36 +454,71 @@ def validate_issue_ref(raw: str) -> str:
     return raw
 
 
-def find_source_path_evidence(raw: str) -> str | None:
-    """Return a reason string when ``evidence`` looks like a source path.
+def find_source_path_evidence(
+    raw: str,
+    *,
+    valid_cases: frozenset[str] | None = None,
+) -> str | None:
+    """Return a reason string when ``evidence`` violates D-10 ID grammars.
 
-    Valid evidence values are passing case ids (such as
-    ``case:star/1.3M_ms_high_Z`` or ``star/1M_pre_ms_to_wd``), oracle ids, or
-    test ids, never repository or filesystem source paths.
+    Valid evidence values are passing case ids (``case:<suite>/<case>`` or
+    bare ``<suite>/<case>`` present in ``case_manifest.toml`` when provided),
+    oracle ids (``oracle:<id>``), Rust test ids (``test:<mod>::<name>``), or
+    pytest node ids under ``tests/`` (``[test:]tests/...py::test_name``), never
+    repository, URL, home-relative, anchored, or ``.hex`` source paths.
 
     Args:
         raw: Raw ``evidence`` string from a migration-map entry.
+        valid_cases: Optional set of ``<suite>/<case>`` identifiers loaded from
+            ``benchmarks/history_harness/case_manifest.toml``.
 
     Returns:
-        Short diagnostic reason if ``raw`` contains a source or path-like
-        token, otherwise ``None``.
+        Short diagnostic reason if ``raw`` contains a disallowed source path,
+        malformed ``case:`` id, or path-like token, otherwise ``None``.
     """
-    if not raw.strip():
+    s = raw.strip()
+    if not s:
         return None
-    if "\\" in raw:
+    if "\\" in s:
         return "source/file path contains backslash"
-    for chunk in _EVIDENCE_SPLIT_RE.split(raw):
+    if "://" in s:
+        return "URL/URI path containing '://'"
+    if _LINE_ANCHOR_RE.search(s) is not None:
+        return "source line anchor '#L<n>'"
+    if "~/" in s:
+        return "home-relative path '~/'"
+
+    if _PYTEST_NODE_ID_RE.fullmatch(s) is not None and ".." not in s:
+        return None
+    if _ORACLE_ID_RE.fullmatch(s) is not None:
+        if _SOURCE_EXT_RE.search(s[7:]) is not None:
+            return f"source/file path {s!r}"
+        return None
+    if _RUST_TEST_ID_RE.fullmatch(s) is not None:
+        if _SOURCE_EXT_RE.search(s[5:]) is not None:
+            return f"source/file path {s!r}"
+        return None
+    if s.startswith("case:"):
+        cid = s[5:]
+        if (
+            _CASE_ID_RE.fullmatch(cid) is None
+            or _SOURCE_EXT_RE.search(cid) is not None
+        ):
+            return f"malformed case id {s!r}"
+        if valid_cases is not None and cid not in valid_cases:
+            return f"unknown case id {cid!r} not in case_manifest.toml"
+        return None
+
+    for chunk in _EVIDENCE_SPLIT_RE.split(s):
         tok = chunk.rstrip(".:;,")
         if not tok:
             continue
+        if _PYTEST_NODE_ID_RE.fullmatch(tok) is not None and ".." not in tok:
+            continue
+        if valid_cases is not None and tok in valid_cases:
+            continue
         if tok.startswith(_EVIDENCE_REPO_PREFIXES):
             return f"source path {tok!r}"
-        bare = tok[5:] if tok.startswith("case:") else tok
-        if (
-            _CASE_ID_RE.fullmatch(bare) is not None
-            and _SOURCE_EXT_RE.search(bare) is None
-        ):
-            continue
         if _SOURCE_EXT_RE.search(tok) is not None:
             return f"source/file path {tok!r}"
         if _PATH_LIKE_RE.fullmatch(tok) is not None:
