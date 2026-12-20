@@ -1756,6 +1756,10 @@ fn tides_torque_hook_use_other_tsync_invokes_null_hook() {
     sys.controls.use_other_tsync = true;
     sys.refresh_tidal_deformation_hooks(false).expect("hooks");
     apply_donor_torque(&mut sys).expect("other tsync");
+    assert_eq!(
+        sys.read_tide_sync_scratch()[0].to_bits(),
+        1.0e99_f64.to_bits()
+    );
     assert!(sys.donor.aux.extra_jdot[0].is_finite());
 }
 
@@ -1764,8 +1768,9 @@ fn tides_torque_hook_use_other_sync_spin_to_orbit_succeeds() {
     let mut sys = prepare_torque_sys("Hut_rad", "Uniform");
     sys.controls.use_other_sync_spin_to_orbit = true;
     sys.refresh_tidal_deformation_hooks(false).expect("hooks");
-    let res = apply_donor_torque(&mut sys);
-    assert!(res.is_ok());
+    let before = sys.donor.aux.extra_jdot.clone();
+    apply_donor_torque(&mut sys).expect("null other_sync_spin_to_orbit");
+    assert_eq!(sys.donor.aux.extra_jdot, before);
 }
 
 #[test]

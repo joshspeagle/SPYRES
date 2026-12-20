@@ -144,29 +144,101 @@ impl StarExtras for PyStarExtrasAdapter {
             return Ok(());
         }
         let case_dir = self.state.staged_dir_string();
-        Python::attach(|py| {
-            let snap = build_star_snapshot(py, model, &case_dir, false)
+        let ops_req = Python::attach(
+            |py| -> Result<
+                Option<crate::star::extras_ops_py::OpsRequest>,
+                StarError,
+            > {
+                let snap = build_star_snapshot(py, model, &case_dir, false)
+                    .map_err(|e| {
+                        StarError::InvalidInput(format_py_err(py, &e))
+                    })?;
+                let res = self
+                    .py_obj
+                    .bind(py)
+                    .call_method1("extras_startup", (snap, restart))
+                    .map_err(|e| {
+                        StarError::InvalidInput(format!(
+                            "extras_startup: {}",
+                            format_py_err(py, &e)
+                        ))
+                    })?;
+                let req = crate::star::extras_ops_py::extract_ops_request(
+                    &res,
+                    "extras_startup",
+                    self.py_obj.bind(py),
+                )
                 .map_err(|e| StarError::InvalidInput(format_py_err(py, &e)))?;
-            let res = self
-                .py_obj
-                .bind(py)
-                .call_method1("extras_startup", (snap, restart))
-                .map_err(|e| {
-                    StarError::InvalidInput(format!(
-                        "extras_startup: {}",
-                        format_py_err(py, &e)
-                    ))
-                })?;
-            if let Ok(d) = res.cast::<PyDict>() {
-                apply_star_updates(model, d).map_err(|e| {
-                    StarError::InvalidInput(format_py_err(py, &e))
-                })?;
-            } else if !res.is_none() {
+                if let Some(req) = req {
+                    if req.continue_with.is_some() {
+                        return Err(StarError::InvalidInput(String::from(
+                            "extras_startup: 'continue_with' is not supported",
+                        )));
+                    }
+                    if let Ok(d) = res.cast::<PyDict>() {
+                        for k in d.keys() {
+                            let key: String = k.extract().map_err(|e| {
+                                StarError::InvalidInput(format_py_err(py, &e))
+                            })?;
+                            if key != "ops" {
+                                return Err(StarError::InvalidInput(format!(
+                                    "extras_startup: unknown key '{key}' alongside 'ops'"
+                                )));
+                            }
+                        }
+                    }
+                    return Ok(Some(req));
+                }
+                if let Ok(d) = res.cast::<PyDict>() {
+                    apply_star_updates(model, d).map_err(|e| {
+                        StarError::InvalidInput(format_py_err(py, &e))
+                    })?;
+                } else if !res.is_none() {
+                    return Err(StarError::InvalidInput(String::from(
+                        "extras_startup: hook must return None, a dict of updates, or {'ops': [...]}",
+                    )));
+                }
+                Ok(None)
+            },
+        )?;
+        if let Some(req) = ops_req {
+            let Some(case_path) = self.state.staged_dir_path() else {
                 return Err(StarError::InvalidInput(String::from(
-                    "extras_startup: hook must return None or a dict of updates",
+                    "extras_startup: no staged case directory to resolve op \
+                     file names against",
                 )));
-            }
-            Ok(())
+            };
+            let logs_dir = self.state.logs_dir_path();
+            let state = Arc::clone(&self.state);
+            let run = state.ops_run(&case_path, logs_dir.as_deref());
+            crate::star::extras_ops_py::run_star_ops(
+                req.ops,
+                model,
+                &run,
+                "extras_startup",
+                Some(self),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn set_rate_factors(
+        &mut self,
+        model: &mut StarModel,
+        net_info: &spyres_star::NetGeneralInfo,
+    ) -> Result<(), StarError> {
+        self.state.take_pending_star_err()?;
+        if !self.has_set_rate_factors {
+            return spyres_star::micro::net::set_rate_factors(model, net_info);
+        }
+        let case_dir = self.state.staged_dir_string();
+        Python::attach(|py| {
+            crate::star::extras_micro_hooks_py::call_py_set_rate_factors(
+                self.py_obj.bind(py),
+                model,
+                net_info,
+                &case_dir,
+            )
         })
     }
 
@@ -441,10 +513,10 @@ impl StarExtras for PyStarExtrasAdapter {
             let ctx = PyRspBuildContext::from_bundle(bundle).with_star(star);
             let py_ctx = Py::new(py, ctx)
                 .map_err(|e| StarError::InvalidInput(format_py_err(py, &e)))?;
-            let called = self
-                .py_obj
-                .bind(py)
-                .call_method1("other_build_initial_model", (py_ctx.clone_ref(py),));
+            let called = self.py_obj.bind(py).call_method1(
+                "other_build_initial_model",
+                (py_ctx.clone_ref(py),),
+            );
             if let Some(star) = py_ctx.borrow(py).take_star() {
                 *model = star;
             }
@@ -622,44 +694,29 @@ impl StarExtras for PyStarExtrasAdapter {
         })
     }
 
-    fn extra_history_columns(&self, model: &StarModel) -> Vec<(String, f64)> {
+    fn extra_history_columns(
+        &self,
+        model: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
         if !self.has_extra_history_columns {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let case_dir = self.state.staged_dir_string();
         Python::attach(|py| {
-            let snap = match build_star_snapshot(py, model, &case_dir, false) {
-                Ok(s) => s,
-                Err(e) => {
-                    self.state.record_py_err(
-                        "extra_history_columns",
-                        format_py_err(py, &e),
-                    );
-                    return Vec::new();
-                }
+            let to_err = |e: &PyErr| {
+                StarError::InvalidInput(format!(
+                    "extra_history_columns: {}",
+                    format_py_err(py, e)
+                ))
             };
-            match self
+            let snap = build_star_snapshot(py, model, &case_dir, false)
+                .map_err(|e| to_err(&e))?;
+            let res = self
                 .py_obj
                 .bind(py)
                 .call_method1("extra_history_columns", (snap,))
-            {
-                Ok(res) => {
-                    res.extract::<Vec<(String, f64)>>().unwrap_or_else(|e| {
-                        self.state.record_py_err(
-                            "extra_history_columns",
-                            format_py_err(py, &e),
-                        );
-                        Vec::new()
-                    })
-                }
-                Err(e) => {
-                    self.state.record_py_err(
-                        "extra_history_columns",
-                        format_py_err(py, &e),
-                    );
-                    Vec::new()
-                }
-            }
+                .map_err(|e| to_err(&e))?;
+            res.extract::<Vec<(String, f64)>>().map_err(|e| to_err(&e))
         })
     }
 

@@ -164,8 +164,14 @@ fn test_unit_other_screening_replaces_chugunov_bit_identically_to_no_screening()
         eval(&c, Screening::new(ScreeningMode::Chugunov, Some(&hook))).unwrap();
     let none = eval(&c, ScreeningMode::NoScreening.into()).unwrap();
     let chugunov = eval(&c, ScreeningMode::Chugunov.into()).unwrap();
-    assert_eq!(other.eps_nuc.to_bits(), none.eps_nuc.to_bits());
-    assert_eq!(other.d_eps_nuc_dt.to_bits(), none.d_eps_nuc_dt.to_bits());
+    assert_eq!(
+        other.eps_nuc.unwrap().to_bits(),
+        none.eps_nuc.unwrap().to_bits()
+    );
+    assert_eq!(
+        other.d_eps_nuc_dt.unwrap().to_bits(),
+        none.d_eps_nuc_dt.unwrap().to_bits()
+    );
     assert_eq!(other.dxdt, none.dxdt);
     assert_ne!(
         other.eps_nuc, chugunov.eps_nuc,

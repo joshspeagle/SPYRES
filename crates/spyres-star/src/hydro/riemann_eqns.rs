@@ -6,8 +6,8 @@
 //! (`star/private/hydro_riemann.f90:72-290` and
 //! `star/private/hydro_energy.f90:582-847`).
 
-use spyres_autodiff::f_max_mesa;
 use spyres_const::FOUR_PI;
+use spyres_math::{f_add_mesa, f_div_mesa, f_max_mesa, f_mul_mesa};
 use spyres_utils::is_bad;
 
 use crate::controls::StarError;
@@ -144,7 +144,7 @@ pub fn try_do1_riemann_momentum_eqn(
         && model.controls.tdc_alpha_m > 0.0
     {
         sum_ad =
-            sum_ad + crate::hydro::tdc_hydro::compute_tdc_uq_dm_cell(model, k);
+            sum_ad + crate::hydro::tdc_hydro::compute_tdc_uq_dm_cell(model, k)?;
     }
     let mut dudt_expected = sum_ad / dm_k;
 
@@ -186,11 +186,17 @@ pub fn try_do1_riemann_momentum_eqn(
     dudt_actual.d1[I_V_00] = 1.0 / dt;
 
     let e_start_k = model.energy_start[k];
-    let ie_plus_ke = e_start_k + 0.5 * u_start_k * u_start_k;
+    let ie_plus_ke = f_add_mesa(
+        e_start_k,
+        f_mul_mesa(f_mul_mesa(0.5, u_start_k), u_start_k),
+    );
     let cs_start_k = model.aux.csound_start[k];
-    let mut scal = dt * f_max_mesa(u_start_k.abs(), cs_start_k) / ie_plus_ke;
+    let mut scal = f_div_mesa(
+        f_mul_mesa(dt, f_max_mesa(u_start_k.abs(), cs_start_k)),
+        ie_plus_ke,
+    );
     if k == 0 {
-        scal *= 1.0e-2;
+        scal = f_mul_mesa(scal, 1.0e-2);
     }
 
     let resid = (dudt_expected - dudt_actual) * scal;

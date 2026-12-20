@@ -530,7 +530,8 @@ pub fn do_boxcar_mixing(
                 for k in k_outer..=k_inner {
                     xa += model.xa[k * species + j] * model.dm[k];
                 }
-                let avg = xa / dm_sum;
+                // `star/private/star_utils.f90:2019`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+                let avg = spyres_math::f_div_mesa(xa, dm_sum);
                 for k in k_outer..=k_inner {
                     model.xa[k * species + j] = avg;
                 }
@@ -1386,6 +1387,6 @@ mod tests {
         m.xa = vec![0.5; 3];
         do_boxcar_mixing(&mut m, 0.0, 1.0, 1.0, 1)
             .expect("zero dm_sum divides directly per upstream");
-        assert!(m.xa.iter().all(|v| v.is_nan()));
+        assert!(m.xa.iter().all(|v| v.to_bits() == 0xFFF8_0000_0000_0000));
     }
 }

@@ -114,7 +114,7 @@ fn u(s: &str) -> usize {
 }
 
 #[test]
-#[ignore = "#286: needs the on-demand op_mono_op4stars bundle (set MESA_OP_MONO_DATA_PATH)"]
+#[ignore = "#1999: needs the on-demand op_mono_op4stars bundle (set MESA_OP_MONO_DATA_PATH)"]
 #[allow(clippy::too_many_lines)] // one table of reference kinds
 fn op4stars_load_matches_mesa_op_dload_bit_for_bit() {
     let d = data();

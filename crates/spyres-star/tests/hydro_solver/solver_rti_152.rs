@@ -191,14 +191,16 @@ fn test_solver_norms_gate_chem_on_burn_or_mix_and_exclude_rsp2_w() {
     // Both `chem` (`!do_burn && !do_mix`) and `w` (`!include_w_in_correction_limits`)
     // must be skipped (`solver_support.f90:368-379, 400, 466`).
     let (cn0, mc0) =
-        compute_model_correction_norms(&model, nz, nvar, &dx, &x_scale);
+        compute_model_correction_norms(&model, nz, nvar, &dx, &x_scale)
+            .expect("norms");
     assert!((mc0 - 0.01).abs() <= 1.0e-14, "mc0={mc0}");
     assert!((cn0 - 0.06 / 10.0).abs() <= 1.0e-14, "cn0={cn0}");
 
     // Enabling `do_burn` includes species perturbations.
     model.controls.do_burn = true;
     let (cn_burn, mc_burn) =
-        compute_model_correction_norms(&model, nz, nvar, &dx, &x_scale);
+        compute_model_correction_norms(&model, nz, nvar, &dx, &x_scale)
+            .expect("norms");
     assert!((mc_burn - 100.0).abs() <= 1.0e-12, "mc_burn={mc_burn}");
     assert!(cn_burn > 10.0, "cn_burn={cn_burn}");
 
@@ -206,14 +208,16 @@ fn test_solver_norms_gate_chem_on_burn_or_mix_and_exclude_rsp2_w() {
     model.controls.do_burn = false;
     model.controls.do_mix = true;
     let (_, mc_mix) =
-        compute_model_correction_norms(&model, nz, nvar, &dx, &x_scale);
+        compute_model_correction_norms(&model, nz, nvar, &dx, &x_scale)
+            .expect("norms");
     assert!((mc_mix - 100.0).abs() <= 1.0e-12, "mc_mix={mc_mix}");
 
     // Enabling `include_w_in_correction_limits` includes w = 5.5e4 / 1100 = 50.
     model.controls.do_mix = false;
     model.controls.include_w_in_correction_limits = true;
     let (cn_w, mc_w) =
-        compute_model_correction_norms(&model, nz, nvar, &dx, &x_scale);
+        compute_model_correction_norms(&model, nz, nvar, &dx, &x_scale)
+            .expect("norms");
     assert!((mc_w - 50.0).abs() <= 1.0e-12, "mc_w={mc_w}");
     assert!(
         (cn_w - (0.06 + 100.0) / 12.0).abs() <= 1.0e-12,
@@ -242,7 +246,8 @@ fn test_solver_corr_coeff_and_henyey_step_converge_without_mesa_dir() {
     let mut dx = vec![0.0_f64; model.nz * nvar];
     dx[model.layout.i_lnt] = 4.0;
     // max_correction = 4.0 > scale_max_correction (2.0) -> coeff = 2/4 = 0.5.
-    let mid_factor = compute_corr_coeff(&model, model.nz, nvar, &dx, &x_scale);
+    let mid_factor = compute_corr_coeff(&model, model.nz, nvar, &dx, &x_scale)
+        .expect("norms");
     assert!(
         (mid_factor - 0.5).abs() <= 1.0e-14,
         "mid_factor={mid_factor}"
@@ -251,7 +256,8 @@ fn test_solver_corr_coeff_and_henyey_step_converge_without_mesa_dir() {
     dx[model.layout.i_lnt] = 100.0;
     // max_correction = 100.0 -> 2/100 = 0.02, clamped to corr_coeff_limit = 0.25.
     let floor_factor =
-        compute_corr_coeff(&model, model.nz, nvar, &dx, &x_scale);
+        compute_corr_coeff(&model, model.nz, nvar, &dx, &x_scale)
+            .expect("norms");
     assert!(
         (floor_factor - 0.25).abs() <= 1.0e-14,
         "floor_factor={floor_factor}"

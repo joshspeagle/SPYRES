@@ -338,3 +338,122 @@ fn test_sync_spin_to_orbit_nan_propagation_and_interp_bounds() {
     .expect("zero luminosity runs IEEE division without 1e-30 clamp");
     assert_eq!(k_zero_lum.to_bits(), 0.0_f64.to_bits());
 }
+
+#[test]
+fn test_sync_spin_orbit_torque_use_other_flags_match_null_and_custom_hooks() {
+    use std::sync::atomic::AtomicUsize;
+
+    struct CustomTides {
+        calls: AtomicUsize,
+    }
+    impl crate::system::tides::BinaryTidesOtherHooks for CustomTides {
+        fn other_tsync(
+            &self,
+            _star: &StarModel,
+            _sync_type: &str,
+            _ftid: f64,
+            _qratio: f64,
+            _m: f64,
+            _r_phot: f64,
+            _osep: f64,
+        ) -> Result<f64, StarError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(1.0e12)
+        }
+        fn other_sync_spin_to_orbit(
+            &self,
+            _star: &mut StarModel,
+            _nz: usize,
+            _osep: f64,
+            _qratio: f64,
+            _rl: f64,
+            _dt_next: f64,
+            _ftid: f64,
+            _sync_type: &str,
+            _sync_mode: &str,
+        ) -> Result<(), StarError> {
+            self.calls.fetch_add(10, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let period = 1.0 * SECDAY;
+    let omega_orb = 2.0 * PI / period;
+    let mut star = rotating_zams_star(1.0, 0.8 * omega_orb);
+    spyres_star::micro::micro::do_kap(&mut star).expect("do_kap");
+    spyres_star::io::report::set_phot_info(&mut star);
+    let r_start = star_photosphere_radius_cm(&star).expect("r_phot");
+    let om_surf =
+        spyres_star::io::report::eval_surf_avg_rotation_info(&star).omega;
+    let scratch = Arc::new([AtomicU64::new(0), AtomicU64::new(0)]);
+    let base = BinarySpinOrbitTorqueHook {
+        do_tidal_sync: true,
+        doing_first_model_of_run: false,
+        is_star_1: true,
+        is_donor: true,
+        model_twins_flag: false,
+        separation: 5.0 * RSUN,
+        period,
+        eccentricity: 0.0,
+        rlr: 2.0 * RSUN,
+        m_star: star.mstar,
+        m_companion: 0.8 * MSUN,
+        r_phot: r_start,
+        omega_avg_surf: om_surf,
+        f_tid: 1.0,
+        sync_type: String::from("Hut_conv"),
+        sync_mode: String::from("Uniform"),
+        tidal_reduction: 2.0,
+        t_sync_cells: scratch.clone(),
+        use_other_tsync: false,
+        use_other_sync_spin_to_orbit: false,
+        other: crate::system::tides::BinaryTidesOtherHandle::default(),
+    };
+
+    // Without a custom hook, `use_other_sync_spin_to_orbit` runs upstream's
+    // `null_other_sync_spin_to_orbit`, adding zero torque (`extra_jdot` unchanged).
+    let before_jdot = star.aux.extra_jdot.clone();
+    let null_sync_hook = BinarySpinOrbitTorqueHook {
+        use_other_sync_spin_to_orbit: true,
+        ..base.clone()
+    };
+    null_sync_hook
+        .apply(&mut star)
+        .expect("null_other_sync_spin_to_orbit must succeed");
+    assert_eq!(star.aux.extra_jdot, before_jdot);
+
+    // Without a custom hook, `use_other_tsync` runs upstream's `null_other_tsync`
+    // (`t_sync = 1e99`).
+    let null_tsync_hook = BinarySpinOrbitTorqueHook {
+        use_other_tsync: true,
+        ..base.clone()
+    };
+    null_tsync_hook
+        .apply(&mut star)
+        .expect("null_other_tsync must succeed");
+    assert_eq!(scratch[0].load(Ordering::Relaxed), 1.0e99_f64.to_bits());
+
+    let custom = Arc::new(CustomTides {
+        calls: AtomicUsize::new(0),
+    });
+    let handle =
+        crate::system::tides::BinaryTidesOtherHandle(Some(custom.clone()));
+
+    let with_tsync = BinarySpinOrbitTorqueHook {
+        use_other_tsync: true,
+        other: handle.clone(),
+        ..base.clone()
+    };
+    with_tsync.apply(&mut star).expect("custom other_tsync");
+    assert_eq!(scratch[0].load(Ordering::Relaxed), 1.0e12_f64.to_bits());
+
+    let with_sync = BinarySpinOrbitTorqueHook {
+        use_other_sync_spin_to_orbit: true,
+        other: handle,
+        ..base
+    };
+    with_sync
+        .apply(&mut star)
+        .expect("custom other_sync_spin_to_orbit");
+    assert_eq!(custom.calls.load(Ordering::SeqCst), 11);
+}

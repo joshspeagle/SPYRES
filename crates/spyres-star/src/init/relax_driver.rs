@@ -767,6 +767,7 @@ impl RelaxHooks for RelaxOmega {
         &mut self,
         model: &mut StarModel,
     ) -> Result<RelaxHookResult, StarError> {
+        crate::hydro::rotation::require_rotation_hooks(model)?;
         // `do_bare_bones_check_model` only gathers history values.
         let since_start =
             model.model_number as f64 - self.starting_model_number as f64;

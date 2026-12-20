@@ -127,6 +127,13 @@ impl BinaryExtras for WorkBinaryExtras {
         }
     }
 
+    fn start_step(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<BinaryExtrasAction, StarError> {
+        extras_binary_start_step(bin)
+    }
+
     fn check_model(&mut self, bin: &mut BinarySystem) -> BinaryExtrasAction {
         extras_binary_check_model(bin)
     }

@@ -1616,7 +1616,10 @@ def test_known_gaps_gate_enforces_photo_restart_and_declared_gaps(
     assert res_stale.only_unexpected_passes
     assert len(res_stale.stale_history_gaps) == 1
 
-    # 5. Committed pre-rebaseline baseline passes default, fails --require.
+    # 5. The committed baseline records photo-restart evidence for every
+    #    case since the rebaseline from campaign 50299262442 (#1868), so it
+    #    passes both by default and under --require-photo-restart. A report
+    #    without that evidence failing --require is covered by res_no_sum.
     real_root = case_manifest.repo_root()
     baseline = (
         real_root
@@ -1641,4 +1644,4 @@ def test_known_gaps_gate_enforces_photo_restart_and_declared_gaps(
             str(baseline),
         ]
     )
-    assert rc_req == 1
+    assert rc_req == 0
