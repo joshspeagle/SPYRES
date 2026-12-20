@@ -24,3 +24,72 @@ sources = [
   { loc = "inlist_part2:4", file = "inlist_part2", line = 4, key = "load_model_filename", text = "load_model_filename = 'unrelated_zams.mod'" },
 ]
 upstream_ref = "star/job/run_star_support.f90:1629; star/defaults/star_job.defaults:260,359"
+
+[[expected_warnings]]
+id = "CFG-STAGE-001"
+subject = "stage_1->stage_2:star_job.create_pre_main_sequence_model"
+warning_code = "CFG-STAGE-001:stage_1->stage_2:star_job.create_pre_main_sequence_model"
+severity = "warn"
+effective_value = false
+stage_from = "stage_1"
+stage_to = "stage_2"
+old_value = true
+new_value = false
+sources = [
+  { loc = "rn:4", file = "rn", line = 4, key = "inlist_part1", text = "do_one inlist_part1 stage1.mod LOGS_stage1" },
+  { loc = "rn:5", file = "rn", line = 5, key = "inlist_part2", text = "do_one inlist_part2 stage2.mod LOGS_stage2" },
+  { loc = "inlist_part1:3", file = "inlist_part1", line = 3, key = "create_pre_main_sequence_model", text = "create_pre_main_sequence_model = .true." },
+]
+upstream_ref = "star/private/star_job_ctrls_io.f90:575,649; star/defaults/star_job.defaults:385"
+
+[[expected_warnings]]
+id = "CFG-STAGE-001"
+subject = "stage_1->stage_2:star_job.load_saved_model"
+warning_code = "CFG-STAGE-001:stage_1->stage_2:star_job.load_saved_model"
+severity = "warn"
+effective_value = true
+stage_from = "stage_1"
+stage_to = "stage_2"
+old_value = false
+new_value = true
+sources = [
+  { loc = "rn:4", file = "rn", line = 4, key = "inlist_part1", text = "do_one inlist_part1 stage1.mod LOGS_stage1" },
+  { loc = "rn:5", file = "rn", line = 5, key = "inlist_part2", text = "do_one inlist_part2 stage2.mod LOGS_stage2" },
+  { loc = "inlist_part2:3", file = "inlist_part2", line = 3, key = "load_saved_model", text = "load_saved_model = .true." },
+]
+upstream_ref = "star/private/star_job_ctrls_io.f90:575,678; star/defaults/star_job.defaults:358"
+
+[[expected_warnings]]
+id = "CFG-STAGE-001"
+subject = "stage_1->stage_2:star_job.load_model_filename"
+warning_code = "CFG-STAGE-001:stage_1->stage_2:star_job.load_model_filename"
+severity = "warn"
+effective_value = "unrelated_zams.mod"
+stage_from = "stage_1"
+stage_to = "stage_2"
+old_value = "undefined"
+new_value = "unrelated_zams.mod"
+sources = [
+  { loc = "rn:4", file = "rn", line = 4, key = "inlist_part1", text = "do_one inlist_part1 stage1.mod LOGS_stage1" },
+  { loc = "rn:5", file = "rn", line = 5, key = "inlist_part2", text = "do_one inlist_part2 stage2.mod LOGS_stage2" },
+  { loc = "inlist_part2:4", file = "inlist_part2", line = 4, key = "load_model_filename", text = "load_model_filename = 'unrelated_zams.mod'" },
+]
+upstream_ref = "star/private/star_job_ctrls_io.f90:575,679; star/defaults/star_job.defaults:359"
+
+[[expected_warnings]]
+id = "CFG-STAGE-001"
+subject = "stage_1->stage_2:star_job.save_model_filename"
+warning_code = "CFG-STAGE-001:stage_1->stage_2:star_job.save_model_filename"
+severity = "warn"
+effective_value = "stage2.mod"
+stage_from = "stage_1"
+stage_to = "stage_2"
+old_value = "stage1.mod"
+new_value = "stage2.mod"
+sources = [
+  { loc = "rn:4", file = "rn", line = 4, key = "inlist_part1", text = "do_one inlist_part1 stage1.mod LOGS_stage1" },
+  { loc = "rn:5", file = "rn", line = 5, key = "inlist_part2", text = "do_one inlist_part2 stage2.mod LOGS_stage2" },
+  { loc = "inlist_part1:5", file = "inlist_part1", line = 5, key = "save_model_filename", text = "save_model_filename = 'stage1.mod'" },
+  { loc = "inlist_part2:6", file = "inlist_part2", line = 6, key = "save_model_filename", text = "save_model_filename = 'stage2.mod'" },
+]
+upstream_ref = "star/private/star_job_ctrls_io.f90:575,1063; star/defaults/star_job.defaults:260"

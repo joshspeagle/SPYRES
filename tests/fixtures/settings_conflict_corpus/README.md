@@ -19,7 +19,7 @@ tests/fixtures/settings_conflict_corpus/
 
 ## Corpus Index & Coverage
 
-The corpus contains 20 cases:
+The corpus contains 21 cases:
 
 - **Class 1 (`CFG-OVR-*`):** `cfg_ovr_001_repeated_scalar`,
   `cfg_ovr_002_nested_include`, `cfg_ovr_003_array_slice_override`,
@@ -31,8 +31,10 @@ The corpus contains 20 cases:
 - **Class 3 (`CFG-INCON-*`):** `cfg_incon_001_initial_z_vs_zbase`,
   `cfg_incon_002_initial_mass_vs_mod`,
   `cfg_incon_003_competing_rotation_targets`,
-  `cfg_incon_004_initial_y_he3_vs_mod`,
-  `cfg_incon_005_inverted_blend_and_binary_zbase`.
+  `cfg_incon_004_initial_y_vs_mod`,
+  `cfg_incon_005_inverted_blend_bounds` (`severity = "error"`,
+  `expected_exit_code = 1`),
+  `cfg_incon_005_binary_zbase_mismatch`.
 - **Class 4 (`CFG-STAGE-*`):** `cfg_stage_001_control_change_across_stages`,
   `cfg_stage_002_stage_model_handoff_ambiguity`.
 - **Class 5 (`CFG-RTW-*`):** `cfg_rtw_001_star_job_set_irradiation`,
@@ -63,7 +65,12 @@ The corpus contains 20 cases:
 - Case metadata: `id`, `warning_class`, `description`, `runner_kind` (`"star"`,
   `"binary"`, or `"multi_stage"`), `entry_path`, `strict_config` (`bool`),
   `acknowledge` (`list[str]`), `expected_exit_code` (`int`).
-- `[[expected_warnings]]`:
+- `[[expected_warnings]]` (full, exact list of warnings emitted by the
+  fixture; downstream suites `V2-S1`, `V2-S3`, `V2-S5`, and `V2-S6` assert exact
+  warning ID sets, not subset membership, so multi-rule side effects such as
+  `CFG-INERT-001:kap.Zbase` in `cfg_inert_001`, `CFG-INERT-003` and
+  `CFG-RTW-001` in `cfg_incon_003`, and `star_job` `CFG-STAGE-001` target
+  transitions in `cfg_stage_001`/`cfg_stage_002` are explicitly enumerated):
   - `id`: Rule code (for example `"CFG-OVR-001"`).
   - `subject`: Canonical scoped subject (`<namelist>.<key>`, `<id1>+<id2>`,
     `<stage_from>-><stage_to>:<target>`, or `<namelist>.<key>@<site_id>`).
@@ -75,7 +82,7 @@ The corpus contains 20 cases:
   - `sources`: List of `{ loc = "<relpath>:<line>", file = "<relpath>",
     line = <int>, key = "<token>", text = "<exact substring>" }` pointing to
     lines inside the fixture directory.
-  - `upstream_ref`: Verified MESA `26.4.1` `path:line` citation (or contract
+  - `upstream_ref`: Cited MESA `26.4.1` `path:line` reference (or contract
     reference for policy-only rules).
 - `[[expected_provenance]]` (required on overwrite/provenance cases):
   - `key`, `namelist`, optional `subscript`, `effective_value`, and ordered
@@ -90,12 +97,13 @@ The corpus contains 20 cases:
 - **`V2-S3` (`#1813`, Inert & Consistency Rules):** Consumes `CFG-INERT-001..004`
   and `CFG-INCON-001..005` (plus `clean_strict_pass`) to assert `"read when"`
   gating diagnostics, `.mod` header consistency checks, and binary cross-star
-  checks against verified MESA `26.4.1` sites.
+  checks against MESA `26.4.1` source sites.
 - **`V2-S5` (`#1815`, Run-Time Write Recording):** Consumes `CFG-RTW-001..003`
+  (including `CFG-RTW-001` in `cfg_incon_003_competing_rotation_targets`)
   to assert `star_job` dispatch writes (`model_number = 0`), `extras` /
   `override_control` mutations on `FrozenControls`, and `note`-severity
   MESA-internal control writes while keeping strict numerics bit-identical.
-- **`V2-S6` (`#1816`, Policy & Acknowledgements):** Consumes all 20 cases to
+- **`V2-S6` (`#1816`, Policy & Acknowledgements):** Consumes all 21 cases to
   assert default `warn` continuation, `--strict-config` promotion of
   unacknowledged `warn` entries, `note` non-blocking under `--strict-config`,
   `CFG-POLICY-001` failure on `stale_ack`, and `spyres-run-record/1` output.

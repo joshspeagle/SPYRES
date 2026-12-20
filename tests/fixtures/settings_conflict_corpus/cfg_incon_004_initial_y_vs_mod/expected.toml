@@ -1,6 +1,6 @@
-id = "cfg_incon_004_initial_y_he3_vs_mod"
+id = "cfg_incon_004_initial_y_vs_mod"
 warning_class = "inconsistent"
-description = "Explicit controls.initial_y (0.35) clashes with loaded saved_comp.mod initial_y (0.28) and helium abundances."
+description = "Explicit controls.initial_y (0.35) clashes with loaded saved_comp.mod initial_y (0.28)."
 runner_kind = "star"
 entry_path = "inlist"
 strict_config = false
@@ -17,4 +17,4 @@ sources = [
   { loc = "inlist:12", file = "inlist", line = 12, key = "initial_y", text = "initial_y = 0.35d0" },
   { loc = "saved_comp.mod:10", file = "saved_comp.mod", line = 10, key = "initial_y", text = "initial_y      2.8000000000000000D-01" },
 ]
-upstream_ref = "star/private/init.f90:894; star/private/read_model.f90:283,716,823"
+upstream_ref = "star/private/init.f90:894; star/private/read_model.f90:283,823"

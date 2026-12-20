@@ -9,7 +9,9 @@ across ``tests/fixtures/settings_conflict_corpus/``.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
+import math
 import pathlib
 import re
 import tomllib
@@ -115,6 +117,17 @@ _MOD_PROP_KEYS: frozenset[str] = frozenset(
         "net_name",
         "species",
     }
+)
+SECYER: float = 365.25 * 86400.0
+MESA_STAGE_DEFAULTS: dict[tuple[str, str], Any] = {
+    ("star_job", "create_pre_main_sequence_model"): False,
+    ("star_job", "load_saved_model"): False,
+    ("star_job", "load_model_filename"): "undefined",
+    ("controls", "max_timestep"): 0.0,
+}
+_INT_RE: re.Pattern[str] = re.compile(r"^[+-]?\d+$")
+_FLOAT_RE: re.Pattern[str] = re.compile(
+    r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$"
 )
 
 
@@ -454,6 +467,9 @@ def _validate_policy_case(
     else:
         assert bool(warnings)
 
+    if any(w["severity"] == "error" for w in warnings):
+        assert exp["expected_exit_code"] != 0, entry["id"]
+
 
 def _validate_provenance_entries(
     entry: dict[str, Any], exp: dict[str, Any]
@@ -517,6 +533,419 @@ def _validate_auxiliary_toml_files(
             assert isinstance(call.get("actor"), str) and call["actor"]
 
 
+def _parse_fortran_literal(raw: str) -> bool | int | float | str:
+    """Parse a scalar Fortran namelist or ``.mod`` header literal."""
+    token = raw.strip()
+    lower = token.lower()
+    if lower == ".true.":
+        return True
+    if lower == ".false.":
+        return False
+    if len(token) >= 2 and token[0] in ("'", '"') and token[-1] == token[0]:
+        quote = token[0]
+        return token[1:-1].replace(quote * 2, quote)
+    if _INT_RE.fullmatch(token):
+        return int(token)
+    normalized = token.replace("d", "e").replace("D", "e")
+    if _FLOAT_RE.fullmatch(normalized):
+        return float(normalized)
+    raise ValueError(f"Unsupported Fortran literal: {raw!r}")
+
+
+def _values_match(expected: Any, actual: Any) -> bool:
+    """Compare typed TOML and parsed source values without bool/int aliasing."""
+    if isinstance(expected, bool) or isinstance(actual, bool):
+        return type(expected) is type(actual) and expected == actual
+    if isinstance(expected, (int, float)) and isinstance(actual, (int, float)):
+        return math.isclose(
+            float(expected), float(actual), rel_tol=1e-12, abs_tol=0.0
+        )
+    return bool(expected == actual)
+
+
+def _strip_subscript(key: str) -> str:
+    """Return the bare key name without an optional array subscript."""
+    return key.split("(", 1)[0]
+
+
+def _parse_case_inlists(
+    case_dir: pathlib.Path,
+) -> tuple[
+    dict[str, dict[int, NamelistAssign]],
+    dict[str, dict[tuple[str, str], Any]],
+]:
+    """Parse every ``inlist*`` file into line-indexed and key-indexed maps."""
+    by_line: dict[str, dict[int, NamelistAssign]] = {}
+    by_key: dict[str, dict[tuple[str, str], Any]] = {}
+    for inlist_path in sorted(
+        path
+        for path in case_dir.iterdir()
+        if path.is_file() and path.name.startswith("inlist")
+    ):
+        assigns = _parse_fortran_namelist_file(inlist_path)
+        by_line[inlist_path.name] = {item.line: item for item in assigns}
+        by_key[inlist_path.name] = {
+            (item.section, item.key.lower()): _parse_fortran_literal(
+                item.raw_value
+            )
+            for item in assigns
+        }
+    return (by_line, by_key)
+
+
+def _extract_cited_value(
+    case_dir: pathlib.Path,
+    rel_file: str,
+    line_no: int,
+    inlists_by_line: dict[str, dict[int, NamelistAssign]],
+) -> Any:
+    """Extract and parse the literal value at ``rel_file:line_no``."""
+    if rel_file in inlists_by_line:
+        assign = inlists_by_line[rel_file].get(line_no)
+        assert assign is not None, (
+            f"{case_dir}/{rel_file}:{line_no}: no parsed namelist assignment"
+        )
+        return _parse_fortran_literal(assign.raw_value)
+
+    target = case_dir / rel_file
+    lines = target.read_text(encoding="utf-8").splitlines()
+    actual_line = lines[line_no - 1]
+    if rel_file.endswith(".mod"):
+        props, _ = _parse_mod_header_props([actual_line])
+        assert len(props) == 1, (
+            f"{target}:{line_no}: expected one .mod header property"
+        )
+        return _parse_fortran_literal(next(iter(props.values())))
+    if rel_file.endswith(".toml"):
+        parsed = tomllib.loads(actual_line.strip())
+        assert len(parsed) == 1, (
+            f"{target}:{line_no}: expected one TOML key assignment"
+        )
+        return next(iter(parsed.values()))
+    raise ValueError(f"Unsupported cited value file: {target}:{line_no}")
+
+
+def _source_matches_key(src: dict[str, Any], qualified_key: str) -> bool:
+    """Check whether a cited source entry matches ``qualified_key``."""
+    parts = qualified_key.split(".")
+    bare_key = _strip_subscript(parts[-1]).lower()
+    src_key = _strip_subscript(str(src.get("key", ""))).lower()
+    if src_key != bare_key:
+        return False
+    src_file = str(src.get("file", ""))
+    if len(parts) == 3:
+        return src_file == parts[0]
+    if parts[0] == "mod":
+        return src_file.endswith(".mod")
+    return not src_file.endswith(".mod")
+
+
+def _validate_mapping_effective_values(
+    case_dir: pathlib.Path,
+    warning: dict[str, Any],
+    inlists_by_line: dict[str, dict[int, NamelistAssign]],
+    *,
+    metadata_keys: frozenset[str],
+) -> None:
+    """Check each key in a structured ``effective_value`` against sources."""
+    effective = warning["effective_value"]
+    assert isinstance(effective, dict), warning["warning_code"]
+    sources = warning["sources"]
+    checked_count = 0
+    for key, expected_val in effective.items():
+        if key in metadata_keys:
+            continue
+        matching = [src for src in sources if _source_matches_key(src, key)]
+        assert matching, (
+            f"{warning['warning_code']}: no source for effective key {key!r}"
+        )
+        actual_val = _extract_cited_value(
+            case_dir,
+            matching[-1]["file"],
+            matching[-1]["line"],
+            inlists_by_line,
+        )
+        assert _values_match(expected_val, actual_val), (
+            f"{warning['warning_code']}: {key}={expected_val!r} "
+            f"!= cited {actual_val!r}"
+        )
+        checked_count += 1
+    assert checked_count > 0, warning["warning_code"]
+
+
+def _validate_provenance_values(
+    case_dir: pathlib.Path,
+    exp: dict[str, Any],
+    inlists_by_line: dict[str, dict[int, NamelistAssign]],
+) -> None:
+    """Check provenance ``writes[*].value`` and ``effective_value`` entries."""
+    for prov in exp.get("expected_provenance", []):
+        writes = prov["writes"]
+        for write in writes:
+            cited = _extract_cited_value(
+                case_dir, write["file"], write["line"], inlists_by_line
+            )
+            expected_cited = cited
+            if (
+                write["kind"] == "MesaInternalWrite"
+                and prov["key"] == "controls.max_timestep"
+            ):
+                expected_cited = float(cited) * SECYER
+            assert _values_match(write["value"], expected_cited), (
+                f"{exp['id']}: provenance {prov['key']} seq={write['seq']} "
+                f"value {write['value']!r} != cited {expected_cited!r}"
+            )
+        assert _values_match(writes[-1]["value"], prov["effective_value"]), (
+            f"{exp['id']}: provenance {prov['key']} effective_value "
+            f"{prov['effective_value']!r} != last write {writes[-1]['value']!r}"
+        )
+
+
+def _validate_warning_values(
+    case_dir: pathlib.Path,
+    exp: dict[str, Any],
+    warning: dict[str, Any],
+    inlists_by_line: dict[str, dict[int, NamelistAssign]],
+    inlists_by_key: dict[str, dict[tuple[str, str], Any]],
+) -> None:
+    """Check one warning's values against cited files and stage defaults."""
+    rule_id = str(warning["id"])
+    subject = str(warning["subject"])
+    sources = warning["sources"]
+    code = str(warning["warning_code"])
+
+    if rule_id.startswith("CFG-OVR-"):
+        matching = [s for s in sources if _source_matches_key(s, subject)]
+        assert matching, f"{code}: no source for subject {subject!r}"
+        cited = _extract_cited_value(
+            case_dir,
+            matching[-1]["file"],
+            matching[-1]["line"],
+            inlists_by_line,
+        )
+        assert _values_match(warning["effective_value"], cited), (
+            f"{code}: effective_value {warning['effective_value']!r} "
+            f"!= cited {cited!r}"
+        )
+        prov_matches = [
+            p for p in exp.get("expected_provenance", []) if p["key"] == subject
+        ]
+        assert prov_matches, f"{code}: missing expected_provenance entry"
+        assert _values_match(
+            warning["effective_value"], prov_matches[0]["effective_value"]
+        ), f"{code}: effective_value disagrees with expected_provenance"
+    elif rule_id == "CFG-INERT-001":
+        gate_key = str(warning["gate_control"])
+        gate_src = [s for s in sources if _source_matches_key(s, gate_key)]
+        subj_src = [s for s in sources if _source_matches_key(s, subject)]
+        assert gate_src and subj_src, code
+        gate_val = _extract_cited_value(
+            case_dir,
+            gate_src[-1]["file"],
+            gate_src[-1]["line"],
+            inlists_by_line,
+        )
+        subj_val = _extract_cited_value(
+            case_dir,
+            subj_src[-1]["file"],
+            subj_src[-1]["line"],
+            inlists_by_line,
+        )
+        assert _values_match(warning["gate_value"], gate_val), code
+        assert _values_match(warning["effective_value"], subj_val), code
+    elif rule_id == "CFG-INERT-002":
+        sel_key = str(warning["active_selector"])
+        sel_src = [s for s in sources if _source_matches_key(s, sel_key)]
+        subj_src = [s for s in sources if _source_matches_key(s, subject)]
+        assert sel_src and subj_src, code
+        sel_val = _extract_cited_value(
+            case_dir, sel_src[-1]["file"], sel_src[-1]["line"], inlists_by_line
+        )
+        subj_val = _extract_cited_value(
+            case_dir,
+            subj_src[-1]["file"],
+            subj_src[-1]["line"],
+            inlists_by_line,
+        )
+        assert _values_match(warning["active_selector_value"], sel_val), code
+        assert _values_match(warning["effective_value"], subj_val), code
+    elif rule_id == "CFG-INERT-003":
+        if isinstance(warning["effective_value"], dict):
+            _validate_mapping_effective_values(
+                case_dir,
+                warning,
+                inlists_by_line,
+                metadata_keys=frozenset({"derived_expr"}),
+            )
+        else:
+            mod_src = [s for s in sources if str(s["file"]).endswith(".mod")]
+            inl_src = [s for s in sources if _source_matches_key(s, subject)]
+            assert mod_src and inl_src, code
+            mod_val = _extract_cited_value(
+                case_dir,
+                mod_src[-1]["file"],
+                mod_src[-1]["line"],
+                inlists_by_line,
+            )
+            inl_val = _extract_cited_value(
+                case_dir,
+                inl_src[-1]["file"],
+                inl_src[-1]["line"],
+                inlists_by_line,
+            )
+            assert _values_match(warning["effective_value"], mod_val), code
+            assert not _values_match(warning["effective_value"], inl_val), code
+    elif rule_id == "CFG-INERT-004":
+        subj_src = [s for s in sources if _source_matches_key(s, subject)]
+        assert subj_src, code
+        cited = _extract_cited_value(
+            case_dir,
+            subj_src[-1]["file"],
+            subj_src[-1]["line"],
+            inlists_by_line,
+        )
+        assert _values_match(warning["effective_value"], cited), code
+    elif rule_id.startswith("CFG-INCON-"):
+        _validate_mapping_effective_values(
+            case_dir,
+            warning,
+            inlists_by_line,
+            metadata_keys=frozenset({"active_mstar_msun"}),
+        )
+        effective = warning["effective_value"]
+        if "active_mstar_msun" in effective:
+            assert _values_match(
+                effective["active_mstar_msun"], effective["mod.M/Msun"]
+            ), code
+    elif rule_id == "CFG-STAGE-001":
+        assert _values_match(
+            warning["new_value"], warning["effective_value"]
+        ), code
+        assert not _values_match(warning["old_value"], warning["new_value"]), (
+            code
+        )
+        _, qualified = subject.split(":", 1)
+        namelist, key = qualified.split(".", 1)
+        lookup = (namelist.lower(), key.lower())
+        part1 = inlists_by_key["inlist_part1"]
+        part2 = inlists_by_key["inlist_part2"]
+        expected_old = part1.get(lookup, MESA_STAGE_DEFAULTS.get(lookup))
+        expected_new = part2.get(lookup, MESA_STAGE_DEFAULTS.get(lookup))
+        assert expected_old is not None and expected_new is not None, code
+        assert _values_match(warning["old_value"], expected_old), (
+            f"{code}: old_value {warning['old_value']!r} != {expected_old!r}"
+        )
+        assert _values_match(warning["new_value"], expected_new), (
+            f"{code}: new_value {warning['new_value']!r} != {expected_new!r}"
+        )
+    elif rule_id == "CFG-STAGE-002":
+        part1 = inlists_by_key["inlist_part1"]
+        part2 = inlists_by_key["inlist_part2"]
+        exp_path = part1[("star_job", "save_model_filename")]
+        act_path = part2[("star_job", "load_model_filename")]
+        assert _values_match(warning["expected_path"], exp_path), code
+        assert _values_match(warning["actual_path"], act_path), code
+        assert _values_match(warning["effective_value"], act_path), code
+        assert not _values_match(exp_path, act_path), code
+    elif rule_id == "CFG-RTW-001":
+        prior_src = [s for s in sources if _source_matches_key(s, subject)]
+        assert prior_src, code
+        prior_cited = _extract_cited_value(
+            case_dir,
+            prior_src[-1]["file"],
+            prior_src[-1]["line"],
+            inlists_by_line,
+        )
+        assert _values_match(warning["prior_value"], prior_cited), code
+        if isinstance(warning["effective_value"], dict):
+            _validate_mapping_effective_values(
+                case_dir,
+                warning,
+                inlists_by_line,
+                metadata_keys=frozenset({"derived_expr"}),
+            )
+        else:
+            sj_values: list[Any] = []
+            for src in sources:
+                fname = str(src["file"])
+                if fname not in inlists_by_line:
+                    continue
+                assign = inlists_by_line[fname][int(src["line"])]
+                val = _parse_fortran_literal(assign.raw_value)
+                if assign.section == "star_job" and not isinstance(val, bool):
+                    sj_values.append(val)
+            assert sj_values, f"{code}: no non-bool star_job value source"
+            assert _values_match(warning["effective_value"], sj_values[-1]), (
+                code
+            )
+    elif rule_id == "CFG-RTW-002":
+        prior_src = [
+            s
+            for s in sources
+            if s["file"] in inlists_by_line and _source_matches_key(s, subject)
+        ]
+        assert prior_src, code
+        prior_cited = _extract_cited_value(
+            case_dir,
+            prior_src[-1]["file"],
+            prior_src[-1]["line"],
+            inlists_by_line,
+        )
+        assert _values_match(warning["prior_value"], prior_cited), code
+        extras_cfg = _load_toml(case_dir / "extras_override.toml")
+        call = extras_cfg["calls"][0]
+        assert _values_match(warning["prior_value"], call["old_value"]), code
+        new_src = [
+            s
+            for s in sources
+            if s["file"] == "extras_override.toml" and s["key"] == "new_value"
+        ]
+        assert new_src, code
+        new_cited = _extract_cited_value(
+            case_dir, new_src[-1]["file"], new_src[-1]["line"], inlists_by_line
+        )
+        assert _values_match(warning["effective_value"], new_cited), code
+    elif rule_id == "CFG-RTW-003":
+        base_subject = subject.split("@", 1)[0]
+        controls = inlists_by_key["inlist"]
+        hi_t_years = float(
+            controls[("controls", "hi_t_max_years_for_timestep")]
+        )
+        if base_subject == "controls.max_years_for_timestep":
+            assert _values_match(
+                warning["prior_value"],
+                controls[("controls", "max_years_for_timestep")],
+            ), code
+            assert _values_match(warning["effective_value"], hi_t_years), code
+        elif base_subject == "controls.max_timestep":
+            assert _values_match(
+                warning["prior_value"],
+                MESA_STAGE_DEFAULTS[("controls", "max_timestep")],
+            ), code
+            assert _values_match(
+                warning["effective_value"], hi_t_years * SECYER
+            ), code
+        else:
+            raise AssertionError(f"Unexpected CFG-RTW-003 subject: {subject!r}")
+    elif rule_id == "CFG-POLICY-001":
+        spyres_cfg = _load_toml(case_dir / "spyres.toml")
+        ack_list = spyres_cfg["policy"]["acknowledge"]
+        assert warning["effective_value"] in ack_list, code
+        assert warning["effective_value"] in exp["acknowledge"], code
+    else:
+        raise AssertionError(f"Unhandled rule_id {rule_id!r} in {code}")
+
+
+def _validate_case_values(case_dir: pathlib.Path, exp: dict[str, Any]) -> None:
+    """Check warning and provenance values against parsed fixture sources."""
+    inlists_by_line, inlists_by_key = _parse_case_inlists(case_dir)
+    _validate_provenance_values(case_dir, exp, inlists_by_line)
+    for warning in exp.get("expected_warnings", []):
+        _validate_warning_values(
+            case_dir, exp, warning, inlists_by_line, inlists_by_key
+        )
+
+
 def _validate_case_inputs(
     case_dir: pathlib.Path, mesa_keys: dict[str, frozenset[str]]
 ) -> None:
@@ -529,6 +958,7 @@ def _validate_case_inputs(
     assert inlist_files, f"{case_dir}: expected at least one inlist file"
 
     stage_generated: set[str] = set()
+    stage_outputs: list[tuple[str, str]] = []
     rn_path = case_dir / "rn"
     if rn_path.is_file():
         for raw in rn_path.read_text(encoding="utf-8").splitlines():
@@ -536,8 +966,12 @@ def _validate_case_inputs(
             if len(tokens) >= 3 and tokens[0] == "do_one":
                 assert (case_dir / tokens[1]).is_file(), tokens[1]
                 stage_generated.add(tokens[2])
+                if tokens[2]:
+                    stage_outputs.append((tokens[1], tokens[2]))
 
+    parsed_by_inlist: dict[str, dict[tuple[str, str], Any]] = {}
     for inlist_path in inlist_files:
+        inlist_map: dict[tuple[str, str], Any] = {}
         for assign in _parse_fortran_namelist_file(inlist_path):
             allowed = mesa_keys.get(assign.section)
             assert allowed is not None, (
@@ -546,6 +980,9 @@ def _validate_case_inputs(
             assert assign.key.lower() in allowed, (
                 f"{inlist_path}:{assign.line}: key {assign.key!r} is not "
                 f"in MESA 26.4.1 &{assign.section}"
+            )
+            inlist_map[(assign.section, assign.key.lower())] = (
+                _parse_fortran_literal(assign.raw_value)
             )
             raw_stripped = assign.raw_value.strip("'\"")
             if assign.key.lower() in {
@@ -556,6 +993,22 @@ def _validate_case_inputs(
             if assign.key.lower() == "load_model_filename":
                 if raw_stripped not in stage_generated:
                     assert (case_dir / raw_stripped).is_file(), raw_stripped
+        parsed_by_inlist[inlist_path.name] = inlist_map
+
+    for inlist_name, output_model in stage_outputs:
+        stage_keys = parsed_by_inlist[inlist_name]
+        assert (
+            stage_keys.get(("star_job", "save_model_when_terminate")) is True
+        ), (
+            f"{case_dir}/{inlist_name}: missing "
+            "save_model_when_terminate = .true."
+        )
+        assert (
+            stage_keys.get(("star_job", "save_model_filename")) == output_model
+        ), (
+            f"{case_dir}/{inlist_name}: expected "
+            f"save_model_filename = {output_model!r}"
+        )
 
     for mod_path in sorted(case_dir.glob("*.mod")):
         _verify_mod_file(mod_path)
@@ -570,7 +1023,7 @@ def test_manifest_and_case_directories_are_bijective() -> None:
     assert manifest.get("issue") == "#1812"
 
     raw_cases = manifest.get("cases")
-    assert isinstance(raw_cases, list) and len(raw_cases) == 20
+    assert isinstance(raw_cases, list) and len(raw_cases) == 21
 
     seen_ids: set[str] = set()
     seen_paths: set[str] = set()
@@ -670,6 +1123,44 @@ def test_fixture_inlists_have_valid_namelist_structure_and_mesa_keys() -> None:
     mesa_keys = _load_mesa_namelist_keys()
     for entry in manifest["cases"]:
         _validate_case_inputs(CORPUS_DIR / entry["path"], mesa_keys)
+
+
+def test_expected_values_match_parsed_sources() -> None:
+    """Assert warning and provenance values match parsed source lines."""
+    manifest = _load_manifest()
+    for entry in manifest["cases"]:
+        case_dir = CORPUS_DIR / entry["path"]
+        exp = _load_toml(CORPUS_DIR / entry["expected_file"])
+        _validate_case_values(case_dir, exp)
+
+
+def test_value_check_rejects_mismatched_values() -> None:
+    """Assert value checks fail when expected values diverge from sources."""
+    ovr_dir = CORPUS_DIR / "cfg_ovr_001_repeated_scalar"
+    ovr_exp = _load_toml(ovr_dir / "expected.toml")
+    bad_ovr = copy.deepcopy(ovr_exp)
+    bad_ovr["expected_warnings"][0]["effective_value"] = 0.7
+    with pytest.raises(AssertionError):
+        _validate_case_values(ovr_dir, bad_ovr)
+
+    bad_prov = copy.deepcopy(ovr_exp)
+    bad_prov["expected_provenance"][0]["writes"][0]["value"] = 0.9
+    with pytest.raises(AssertionError):
+        _validate_case_values(ovr_dir, bad_prov)
+
+    rtw_dir = CORPUS_DIR / "cfg_rtw_001_star_job_set_irradiation"
+    rtw_exp = _load_toml(rtw_dir / "expected.toml")
+    bad_rtw = copy.deepcopy(rtw_exp)
+    bad_rtw["expected_warnings"][0]["prior_value"] = 2.0e8
+    with pytest.raises(AssertionError):
+        _validate_case_values(rtw_dir, bad_rtw)
+
+    stage_dir = CORPUS_DIR / "cfg_stage_001_control_change_across_stages"
+    stage_exp = _load_toml(stage_dir / "expected.toml")
+    bad_stage = copy.deepcopy(stage_exp)
+    bad_stage["expected_warnings"][0]["old_value"] = 2.0
+    with pytest.raises(AssertionError):
+        _validate_case_values(stage_dir, bad_stage)
 
 
 def test_corpus_and_test_suite_have_zero_leaks() -> None:

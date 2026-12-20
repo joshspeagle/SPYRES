@@ -6,10 +6,9 @@
 &eos
 /
 &kap
-  Zbase = 0.0142d0
+  use_Type2_opacities = .false.
 /
 &controls
-  initial_mass = 1.0d0
   initial_z = 0.02d0
   max_model_number = 10
 /

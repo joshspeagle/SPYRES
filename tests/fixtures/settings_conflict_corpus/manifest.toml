@@ -89,22 +89,30 @@ path = "cfg_incon_003_competing_rotation_targets"
 warning_class = "inconsistent"
 target_rule = "CFG-INCON-003"
 expected_file = "cfg_incon_003_competing_rotation_targets/expected.toml"
-consumers = ["V2-S3", "V2-S6"]
+consumers = ["V2-S3", "V2-S5", "V2-S6"]
 
 [[cases]]
-id = "cfg_incon_004_initial_y_he3_vs_mod"
-path = "cfg_incon_004_initial_y_he3_vs_mod"
+id = "cfg_incon_004_initial_y_vs_mod"
+path = "cfg_incon_004_initial_y_vs_mod"
 warning_class = "inconsistent"
 target_rule = "CFG-INCON-004"
-expected_file = "cfg_incon_004_initial_y_he3_vs_mod/expected.toml"
+expected_file = "cfg_incon_004_initial_y_vs_mod/expected.toml"
 consumers = ["V2-S3", "V2-S6"]
 
 [[cases]]
-id = "cfg_incon_005_inverted_blend_and_binary_zbase"
-path = "cfg_incon_005_inverted_blend_and_binary_zbase"
+id = "cfg_incon_005_inverted_blend_bounds"
+path = "cfg_incon_005_inverted_blend_bounds"
 warning_class = "inconsistent"
 target_rule = "CFG-INCON-005"
-expected_file = "cfg_incon_005_inverted_blend_and_binary_zbase/expected.toml"
+expected_file = "cfg_incon_005_inverted_blend_bounds/expected.toml"
+consumers = ["V2-S3", "V2-S6"]
+
+[[cases]]
+id = "cfg_incon_005_binary_zbase_mismatch"
+path = "cfg_incon_005_binary_zbase_mismatch"
+warning_class = "inconsistent"
+target_rule = "CFG-INCON-005"
+expected_file = "cfg_incon_005_binary_zbase_mismatch/expected.toml"
 consumers = ["V2-S3", "V2-S6"]
 
 [[cases]]
