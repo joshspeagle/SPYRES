@@ -383,4 +383,4 @@ def test_field_rows_reflect_spyres_py_exposure() -> None:
     for key in profile_extra_partial:
         row = by_name[key]
         assert row.status == migrate_schema.MigrationStatus.PARTIAL, key
-        assert row.issues == ("#1832",), (key, row.issues)
+        assert row.issues == ("#1832", "#2009"), (key, row.issues)

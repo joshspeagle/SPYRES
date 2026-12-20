@@ -8892,7 +8892,7 @@ python_name = ""
 status = "partial"
 transform = "field:ProfileEvalExtras::profile_extra"
 evidence = "crates/spyres-star/src/io/profile/eval.rs; rust_only"
-issues = ["#1832"]
+issues = ["#1832", "#2009"]
 notes = "Unwired ProfileEvalExtras default fails loudly (InvalidInput in profile_getval_extra.rs) when extra N columns are enabled in profile_columns.list."
 
 [[rows]]
@@ -8904,7 +8904,7 @@ python_name = ""
 status = "partial"
 transform = "rename:ProfileEvalExtras::profile_extra_names"
 evidence = "crates/spyres-star/src/io/profile/eval.rs; rust_only"
-issues = ["#1832"]
+issues = ["#1832", "#2009"]
 notes = "Unwired ProfileEvalExtras default fails loudly (InvalidInput in profile_getval_extra.rs) when extra N columns are enabled in profile_columns.list."
 
 [[rows]]
