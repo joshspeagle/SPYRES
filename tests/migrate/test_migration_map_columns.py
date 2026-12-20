@@ -4,8 +4,11 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
+import subprocess
+import sys
 import tomllib
 
 import pytest
@@ -71,6 +74,8 @@ def _column_names_by_namespace() -> dict[str, set[str]]:
     loaded = store.load_migration_map(REAL_MAP_DIR)
     by_ns: dict[str, set[str]] = {ns: set() for ns in NAMESPACES}
     for entry in loaded.by_kind(schema.EntryKind.COLUMN):
+        if entry.identity_key in check.M0_SEED_IDENTITY_KEYS:
+            continue
         ns, bare = entry.mesa_name.split(":", 1)
         by_ns[ns].add(bare.lower())
     return by_ns
@@ -105,13 +110,29 @@ def test_columns_toml_passes_full_migration_map_check(
 def test_columns_namespaces_order_minimums_and_uniqueness() -> None:
     """All four namespaces appear in canonical order without duplicates."""
     entries = _load_columns_rows()
+    seed_entries = [
+        entry
+        for entry in entries
+        if entry.identity_key in check.M0_SEED_IDENTITY_KEYS
+    ]
+    assert len(seed_entries) == 1
+    seed = seed_entries[0]
+    assert seed.identity_key == ("column", "model_number")
+    assert seed.status is schema.MigrationStatus.PORTED
+    assert seed.evidence == "case:star/1M_pre_ms_to_wd"
+
+    scoped_entries = [
+        entry
+        for entry in entries
+        if entry.identity_key not in check.M0_SEED_IDENTITY_KEYS
+    ]
     rank_map = {ns: idx for idx, ns in enumerate(NAMESPACES)}
 
     seen_per_ns: dict[str, set[str]] = {ns: set() for ns in NAMESPACES}
     counts: dict[str, int] = {ns: 0 for ns in NAMESPACES}
     prev_sort_key: tuple[int, str] | None = None
 
-    for entry in entries:
+    for entry in scoped_entries:
         assert entry.kind is schema.EntryKind.COLUMN
         assert ":" in entry.mesa_name
         ns, bare = entry.mesa_name.split(":", 1)
@@ -256,7 +277,11 @@ def test_columns_evidence_cites_passing_strict_cases_or_not_exercised() -> None:
     }
     assert len(passing_cases) == 106
 
-    entries = _load_columns_rows()
+    entries = [
+        entry
+        for entry in _load_columns_rows()
+        if entry.identity_key not in check.M0_SEED_IDENTITY_KEYS
+    ]
     exercised_count = 0
     not_exercised_count = 0
 
@@ -287,3 +312,46 @@ def test_columns_evidence_cites_passing_strict_cases_or_not_exercised() -> None:
 
     assert exercised_count > 700
     assert not_exercised_count > 600
+
+
+def test_count_migration_map_script_matches_columns_toml() -> None:
+    """Committed row-counting script matches ``columns.toml`` exactly."""
+    script = REPO_ROOT / "scripts" / "audit" / "count_migration_map.py"
+    env = os.environ.copy()
+    existing_pp = env.get("PYTHONPATH", "")
+    src_path = str(REPO_ROOT / "src")
+    env["PYTHONPATH"] = (
+        f"{src_path}{os.pathsep}{existing_pp}" if existing_pp else src_path
+    )
+    proc = subprocess.run(
+        [sys.executable, str(script), str(COLUMNS_TOML), "--json"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc.returncode == 0, f"Script failed: {proc.stderr}"
+    payload = json.loads(proc.stdout)
+    assert len(payload["fragments"]) == 1
+    frag = payload["fragments"][0]
+
+    entries = _load_columns_rows()
+    assert frag["fragment"] == "columns.toml"
+    assert frag["total_rows"] == len(entries) == 1434
+    assert frag["m0_seed_rows"] == 1
+    assert frag["non_seed_rows"] == 1433
+    assert sum(frag["by_status"].values()) == frag["total_rows"] == 1434
+    assert (
+        sum(frag["non_seed_by_status"].values())
+        == frag["non_seed_rows"]
+        == 1433
+    )
+    expected_prefix_totals = {
+        "astero_track": 36,
+        "binary_history": 76,
+        "history": 615,
+        "profile": 706,
+    }
+    assert {
+        prefix: info["total"] for prefix, info in frag["by_prefix"].items()
+    } == expected_prefix_totals

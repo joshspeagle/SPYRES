@@ -3,6 +3,19 @@
 
 schema_version = 1
 
+# Transitional V2-M0 (#1817) seed row; superseded by history:model_number and
+# retired in V2-M7 (#2004).
+[[rows]]
+kind = "column"
+mesa_name = "model_number"
+mesa_source = "star/defaults/history_columns.list:41"
+rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "case:star/1M_pre_ms_to_wd"
+issues = []
+
 [[rows]]
 kind = "column"
 mesa_name = "history:abs_mag"
@@ -58,7 +71,7 @@ status = "ported"
 transform = "directive:add_abs_mag"
 evidence = "crates/spyres-star/src/io/history/parser.rs; exercised bit-identically in 1 strict case(s): star/tzo"
 issues = []
-notes = "No-op parity with MESA 26.4.1 where do_colors in history_specs.f90 is commented out."
+notes = "Matches MESA 26.4.1 no-op behavior where do_colors in history_specs.f90 is commented out."
 
 [[rows]]
 kind = "column"
@@ -82,7 +95,7 @@ status = "ported"
 transform = "directive:add_bc"
 evidence = "crates/spyres-star/src/io/history/parser.rs; not exercised in current strict case column lists"
 issues = []
-notes = "No-op parity with MESA 26.4.1 where do_colors in history_specs.f90 is commented out."
+notes = "Matches MESA 26.4.1 no-op behavior where do_colors in history_specs.f90 is commented out."
 
 [[rows]]
 kind = "column"
@@ -154,7 +167,7 @@ status = "ported"
 transform = "directive:add_log_lum_band"
 evidence = "crates/spyres-star/src/io/history/parser.rs; not exercised in current strict case column lists"
 issues = []
-notes = "No-op parity with MESA 26.4.1 where do_colors in history_specs.f90 is commented out."
+notes = "Matches MESA 26.4.1 no-op behavior where do_colors in history_specs.f90 is commented out."
 
 [[rows]]
 kind = "column"
@@ -190,7 +203,7 @@ status = "ported"
 transform = "directive:add_lum_band"
 evidence = "crates/spyres-star/src/io/history/parser.rs; not exercised in current strict case column lists"
 issues = []
-notes = "No-op parity with MESA 26.4.1 where do_colors in history_specs.f90 is commented out."
+notes = "Matches MESA 26.4.1 no-op behavior where do_colors in history_specs.f90 is commented out."
 
 [[rows]]
 kind = "column"
