@@ -613,7 +613,7 @@ manifest_routines = ["star/private/kap_support.f90::get_kap"]
 is_unwired = false
 is_full_mismatch = false
 status_reason = "ok"
-snippet = "OP mono opacity not ported yet (#286)"
+snippet = "OP mono opacity not ported yet (#2000)"
 
 [[branches]]
 id = "star::micro::calc_g_rad_not_ported_body"
@@ -1082,9 +1082,9 @@ snippet = "/// The notes on [`set_rotation_flag_on`] about unported and unstored
 path = "crates/spyres-star/src/controls/op_mono.rs"
 crate = "spyres-star"
 symbol = "op_mono"
-pattern_tag = "str:not_ported"
+pattern_tag = "str:unported"
 is_unwired = false
-snippet = "//! not ported yet (`#286`); see [`crate::micro::op_mono`] for the points where"
+snippet = "//! partially ported (`#286`; remaining unported paths in `#2000`); see"
 
 [[stale_comments]]
 path = "crates/spyres-star/src/hydro/brunt_surf.rs"
