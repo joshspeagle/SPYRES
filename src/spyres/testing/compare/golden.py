@@ -152,6 +152,11 @@ def parse_golden_text(text: str) -> list[GoldenRecord]:
     """
     from spyres import _rust
 
+    if not hasattr(_rust, "parse_golden_text"):
+        raise RuntimeError(
+            "parse_golden_text requires spyres._rust built with "
+            "--features dev-probes"
+        )
     try:
         raw = _rust.parse_golden_text(text)
     except ValueError as exc:

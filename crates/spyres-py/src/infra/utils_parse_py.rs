@@ -80,6 +80,24 @@ fn tokenize(text: &str) -> Vec<(&'static str, String)> {
         .collect()
 }
 
+/// Returns `True` if `token` is a Fortran floating-point literal.
+///
+/// Recognizes standard IEEE literals, Fortran `D`/`d` exponents, and
+/// exponent-less `1.0-10` notation.
+#[pyfunction]
+fn is_fortran_float_token(token: &str) -> bool {
+    spyres_utils::is_fortran_float_token(token)
+}
+
+/// Parses a Fortran or IEEE-754 floating-point literal into `f64`.
+///
+/// Raises `ValueError` if `token` is not a valid floating-point literal.
+#[pyfunction]
+fn parse_fortran_float(token: &str) -> PyResult<f64> {
+    spyres_utils::parse_fortran_float(token)
+        .map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
 /// Registers Tier A `spyres-utils` functions on `spyres._rust`.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_bad, m)?)?;
@@ -88,5 +106,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(remove_underbars, m)?)?;
     m.add_function(wrap_pyfunction!(split_line, m)?)?;
     m.add_function(wrap_pyfunction!(tokenize, m)?)?;
+    m.add_function(wrap_pyfunction!(is_fortran_float_token, m)?)?;
+    m.add_function(wrap_pyfunction!(parse_fortran_float, m)?)?;
     Ok(())
 }

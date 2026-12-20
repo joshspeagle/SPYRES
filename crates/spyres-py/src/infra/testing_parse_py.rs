@@ -1,28 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tier A (`spyres-testing`) `PyO3` bindings: Fortran float tokenization
-//! and golden `test_output` file parsing.
+//! Dev-probe (`spyres-testing`, `dev-probes` feature) `PyO3` bindings:
+//! `test_output` file parsing (`#1841`).
 
 use numpy::PyArray1;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-
-/// Returns `True` if `token` is a Fortran floating-point literal.
-///
-/// Recognizes standard IEEE literals, Fortran `D`/`d` exponents, and
-/// exponent-less `1.0-10` notation.
-#[pyfunction]
-fn is_fortran_float_token(token: &str) -> bool {
-    spyres_testing::is_fortran_float_token(token)
-}
-
-/// Parses a Fortran or IEEE-754 floating-point literal into `f64`.
-///
-/// Raises `ValueError` if `token` is not a valid floating-point literal.
-#[pyfunction]
-fn parse_fortran_float(token: &str) -> PyResult<f64> {
-    spyres_testing::parse_fortran_float(token)
-        .map_err(|e| PyValueError::new_err(e.to_string()))
-}
 
 /// Parses MESA golden `test_output` text into a list of tuples
 /// `(line_number, section, label, indices, values_array)`.
@@ -48,10 +30,8 @@ fn parse_golden_text<'py>(
         .collect())
 }
 
-/// Registers Tier A `spyres-testing` parser functions on `spyres._rust`.
+/// Registers `dev-probes` `spyres-testing` parser functions on `spyres._rust`.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(is_fortran_float_token, m)?)?;
-    m.add_function(wrap_pyfunction!(parse_fortran_float, m)?)?;
     m.add_function(wrap_pyfunction!(parse_golden_text, m)?)?;
     Ok(())
 }

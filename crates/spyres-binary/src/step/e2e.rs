@@ -206,6 +206,27 @@ pub struct BinaryCaseRunReport {
     pub accretor_retries: usize,
 }
 
+impl BinaryCaseRunReport {
+    /// Formats a compact one-line benchmark telemetry summary (`#1841`).
+    ///
+    /// Callers decide whether to print it (replaces direct `SPYRES_BENCH_LOG`
+    /// environment reads inside the binary runner).
+    #[must_use]
+    pub fn format_bench_log_line(&self, uncapped: bool) -> String {
+        format!(
+            "[binary_e2e] case={} uncapped={uncapped} passed={} steps={} term={} m1={:.4} m2={:.4} sep={:.4} wall_s={:.2}",
+            self.case_name,
+            self.passed,
+            self.total_steps,
+            self.termination_code,
+            self.final_m1_msun,
+            self.final_m2_msun,
+            self.final_separation_rsun,
+            self.wall_time_ms / 1000.0,
+        )
+    }
+}
+
 /// Telemetry and output paths returned by restarting a `binary/test_suite` case
 /// from a MESA `b_<photo>` checkpoint set.
 #[derive(Debug, Clone)]
@@ -910,7 +931,6 @@ fn run_binary_evolve_session(
         None => None,
     };
 
-    let uncapped = max_steps_cap.is_none();
     let step_limit = start_model_number
         .saturating_add(max_steps_cap.unwrap_or(100_000).max(1));
 
@@ -1226,13 +1246,6 @@ fn run_binary_evolve_session(
     let passed = term_code != "MaxStepsCap" && !term_code.is_empty();
     let wall_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let steps_taken = bin.model_number.saturating_sub(start_model_number);
-    if std::env::var("SPYRES_BENCH_LOG").is_ok() {
-        eprintln!(
-            "[binary_e2e] case={case_name} uncapped={uncapped} passed={passed} steps={steps_taken} term={term_code} m1={m1_msun:.4} m2={m2_msun:.4} sep={:.4} wall_s={:.2}",
-            bin.separation / RSUN,
-            wall_ms / 1000.0
-        );
-    }
 
     let accretor_retries = match &bin.companion {
         BinaryCompanion::PointMass { .. } => 0,

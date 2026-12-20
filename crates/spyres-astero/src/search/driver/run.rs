@@ -144,6 +144,12 @@ pub fn run_star_astero_with_case_hooks(
     })?;
 
     let mut active_ctrl = ctrl.clone();
+    if active_ctrl.mesa_dir.is_none() {
+        active_ctrl.mesa_dir = std::env::var("MESA_DIR")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from);
+    }
     if max_steps_per_stage.is_some() {
         (
             active_ctrl.simplex_itermax,

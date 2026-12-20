@@ -147,6 +147,7 @@ fn parse_helm_table_text<'py>(
 /// `boltz_sigma/clight`, `crad`, `secyer`, `Msun`, `Rsun`, `Lsun`, `ly`,
 /// `m_earth`, `au`, `amu`, `mn`, `mp`, `me`, `planck_h`, `qe`, `avo`,
 /// `clight`, `kerg`.
+#[cfg(feature = "dev-probes")]
 #[pyfunction]
 fn const_probe_values() -> Vec<f64> {
     use spyres_const::{
@@ -183,6 +184,7 @@ fn const_probe_values() -> Vec<f64> {
 /// Registers Tier A `data` functions on `m`.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_valid_sha256_hex, m)?)?;
+    #[cfg(feature = "dev-probes")]
     m.add_function(wrap_pyfunction!(const_probe_values, m)?)?;
     m.add_function(wrap_pyfunction!(compute_sha256_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(compute_sha256_file, m)?)?;

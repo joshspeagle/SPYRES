@@ -800,3 +800,30 @@ fn test_start_step_redo_exits_evolve_loop_without_termination_code() {
     assert_eq!(extras.after_evolve_calls, 1);
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn test_binary_case_run_report_format_bench_log_line() {
+    let rep = BinaryCaseRunReport {
+        case_name: String::from("demo_bin"),
+        passed: true,
+        termination_code: String::from("max_age"),
+        total_steps: 12,
+        final_m1_msun: 1.5,
+        final_m2_msun: 1.0,
+        final_separation_rsun: 4.25,
+        final_period_days: 1.2,
+        final_abs_mdot_msun_yr: 0.0,
+        wall_time_ms: 2500.0,
+        binary_retries: 0,
+        implicit_trials: 0,
+        dt_cuts: 0,
+        hard_limit_retries: 0,
+        donor_retries: 0,
+        accretor_retries: 0,
+    };
+    assert_eq!(
+        rep.format_bench_log_line(true),
+        "[binary_e2e] case=demo_bin uncapped=true passed=true steps=12 \
+         term=max_age m1=1.5000 m2=1.0000 sep=4.2500 wall_s=2.50"
+    );
+}

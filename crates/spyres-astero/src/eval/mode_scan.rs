@@ -185,10 +185,14 @@ impl DegreeScanner {
                      gyre_input_file",
                 )));
             }
-            let mesa_dir = std::env::var("MESA_DIR")
-                .ok()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| String::from("."));
+            let mesa_dir = ctrl
+                .mesa_dir
+                .as_deref()
+                .filter(|p| !p.as_os_str().is_empty())
+                .map_or_else(
+                    || String::from("."),
+                    |p| p.to_string_lossy().into_owned(),
+                );
             let mut drv = AsteroGyre::init(case_dir, ctrl, &mesa_dir)?;
             drv.set_output_root(output_root, &ctrl.astero_results_directory);
             drv.store_model(model)?;
@@ -292,6 +296,46 @@ pub fn astero_get_one_el_info(
     store_model: bool,
     code: &str,
 ) -> Result<Option<MatchedDegreeWithAlt>, StarError> {
+    let env_mesa_dir = std::env::var("MESA_DIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from);
+    let mesa_dir = ctrl.mesa_dir.as_deref().or(env_mesa_dir.as_deref());
+    astero_get_one_el_info_with_mesa_dir(
+        model,
+        ctrl,
+        case_dir,
+        output_root,
+        l,
+        nu1,
+        nu2,
+        iscan,
+        i1,
+        i2,
+        store_model,
+        code,
+        mesa_dir,
+    )
+}
+
+/// Variant of [`astero_get_one_el_info`] accepting an explicit `mesa_dir`
+/// without reading process environment variables (`#1841`).
+#[allow(clippy::too_many_arguments)]
+pub fn astero_get_one_el_info_with_mesa_dir(
+    model: &StarModel,
+    ctrl: &AsteroSearchControls,
+    case_dir: &Path,
+    output_root: &Path,
+    l: usize,
+    nu1: f64,
+    nu2: f64,
+    iscan: i32,
+    i1: usize,
+    i2: usize,
+    store_model: bool,
+    code: &str,
+    mesa_dir: Option<&Path>,
+) -> Result<Option<MatchedDegreeWithAlt>, StarError> {
     if l > 3 {
         return Err(StarError::InvalidInput(format!(
             "bad value for l={l} in astero_get_one_el_info \
@@ -304,11 +348,14 @@ pub fn astero_get_one_el_info(
     let (_, delta_nu_model) = eval_model_delta_nu_and_nu_max(model)?;
     let raw_modes = match code_low.as_str() {
         "gyre" => {
-            let mesa_dir = std::env::var("MESA_DIR")
-                .ok()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| String::from("."));
-            let mut drv = AsteroGyre::init(case_dir, &local_ctrl, &mesa_dir)?;
+            let mesa_dir_str = mesa_dir
+                .filter(|p| !p.as_os_str().is_empty())
+                .map_or_else(
+                    || String::from("."),
+                    |p| p.to_string_lossy().into_owned(),
+                );
+            let mut drv =
+                AsteroGyre::init(case_dir, &local_ctrl, &mesa_dir_str)?;
             drv.set_output_root(output_root, &ctrl.astero_results_directory);
             let el = i32::try_from(l).map_err(|_| {
                 StarError::InvalidInput(format!("degree l={l} overflows i32"))

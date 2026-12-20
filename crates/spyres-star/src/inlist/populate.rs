@@ -208,6 +208,7 @@ impl InlistBundle {
                 namelist.clone(),
             )]),
             allow_unsupported_controls,
+            resolution_factor: None,
         };
         b.validate_star_sections()
             .into_result(allow_unsupported_controls)

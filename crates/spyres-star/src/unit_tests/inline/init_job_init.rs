@@ -64,6 +64,7 @@ fn dispatch_bundle(case_dir: std::path::PathBuf) -> InlistBundle {
         validation_report: spyres_schema::ControlValidationReport::default(),
         sections: std::collections::HashMap::new(),
         allow_unsupported_controls: false,
+        resolution_factor: None,
     }
 }
 

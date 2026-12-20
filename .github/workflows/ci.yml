@@ -193,7 +193,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           pip-spec: '-e ".[test,dev]"'
           release: "false"
-          cargo-features: "bench"
+          cargo-features: "dev-probes,bench"
           cache-jax: "true"
 
       - name: Run Python, PyO3, and JAX parity tests (shard ${{ matrix.shard }}/6)
