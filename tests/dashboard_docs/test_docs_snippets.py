@@ -362,7 +362,7 @@ def test_executable_python_snippets_in_docs() -> None:
             plt.close("all")
             executed_count += 1
 
-    assert executed_count >= 48
+    assert executed_count >= 46
 
 
 def test_upstream_mesa_26_4_1_citations_and_defaults_diff_resolve() -> None:

@@ -15,7 +15,7 @@ Standard fragment files live directly under `benchmarks/migration_map/`:
 | `columns.toml` | `[[rows]]` with `kind = "column"` | History and profile output columns (`history_columns.list`, `profile_columns.list`, `binary_history_columns.list`) |
 | `hooks.toml` | `[[rows]]` with `kind = "hook"` | User callbacks (`run_star_extras`, `run_binary_extras`, `other_*`) |
 | `fields.toml` | `[[rows]]` with `kind = "field"` | State derived-type fields (`Star_Info` / `s% ...`, `Binary_Info` / `b% ...`) |
-| `routines.toml` | `[[rows]]` with `kind = "routine"` | Upstream Fortran subroutines and functions |
+| `routines.toml` | `[[rows]]` with `kind = "routine"` | Explicit upstream Fortran subroutine/function overrides (canonical routine rows are wired dynamically from `routine_table` / `port_manifest` and `github_snapshot.json`, `#1822`) |
 | `internal_writes.toml` | `[[internal_writes]]` (`V2-S4`, `#1814`) | MESA-internal runtime `s% <ctrl> =` / `b% <ctrl> =` write sites outside `ctrls_io` |
 
 Sharded fragment stems using a standard prefix (such as `controls_star.toml` or
@@ -127,18 +127,20 @@ Rejected source-path, free-text, and path-like forms include `crates/`, `src/`, 
   (where `1 <= line_start <= line_end`; cannot begin with `crates/` or `src/`).
 - **`rust_target`:** Empty string `""` (when optional for the status), or
   `crates/<crate>/src/<rel>.rs` with optional `:<line[-end]>` and/or
-  `::<Symbol>[::<Member>...]` (each symbol segment must match
+  `::<Symbol>[::<Member>...][+<Symbol>...]` (each symbol segment must match
   `[A-Za-z_][A-Za-z0-9_]*` and exist in the comment/string-stripped Rust file).
 - **`issues`:** List of GitHub issue tags matching `#NNN` or `owner/repo#NNN`
   with positive integer `NNN` and no duplicates within a row.
 
 ## 7. Validation Command
 
-Run the fail-closed validator across all fragments:
+Run the fail-closed validator across all fragments and wired routine-table rows:
 
 ```bash
 spyres map check
 spyres map check --map-dir benchmarks/migration_map --repo-root . --json
+spyres map check --github-snapshot benchmarks/dashboard/github_snapshot.json
+spyres map check --no-routines
 spyres map check --warning-counts
 ```
 
