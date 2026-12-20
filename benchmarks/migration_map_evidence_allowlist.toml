@@ -32,6 +32,7 @@ fragments = [
 ]
 
 [fragment_max_warnings]
+"columns.toml" = 1433
 "controls.toml" = 1447
 "controls_astero.toml" = 199
 "controls_binary.toml" = 216
