@@ -53,13 +53,14 @@ fn test_sizequ_double_counts_chemistry_residuals_and_sizeb_matches_upstream_251(
     m.controls.do_burn = false;
     m.controls.do_mix = false;
     let (rnorm_no_chem, rmax_no_chem) =
-        compute_residual_norms(&m, nvar, &sys.equ);
+        compute_residual_norms(&m, nvar, &sys.equ).expect("norms");
     assert!((rnorm_no_chem - 0.2).abs() <= 1.0e-15);
     assert!((rmax_no_chem - 0.2).abs() <= 1.0e-15);
 
     // `do_chem_in_sizequ = true`: `#177` counts chem residuals twice (`2 * (nvar_h + 2 * sp)`).
     m.controls.do_burn = true;
-    let (rnorm_chem, rmax_chem) = compute_residual_norms(&m, nvar, &sys.equ);
+    let (rnorm_chem, rmax_chem) =
+        compute_residual_norms(&m, nvar, &sys.equ).expect("norms");
     let nvar_h_f = f64::from(u32::try_from(nvar_h).expect("nvar_h fits u32"));
     let expected_sum = 2.0 * (nvar_h_f * 0.2 + 2.0 * 0.6);
     let expected_cnt =
@@ -92,7 +93,8 @@ fn test_sizequ_double_counts_chemistry_residuals_and_sizeb_matches_upstream_251(
     dx[nvar + nvar_h + 1] = 0.8;
 
     let (cnorm, cmax) =
-        compute_model_correction_norms(&m, 2, nvar, &dx, &x_scale);
+        compute_model_correction_norms(&m, 2, nvar, &dx, &x_scale)
+            .expect("norms");
     // Note: `0.1 * lum_surf_start + |lum[k]| = 0.1 * 1.0 + 0.9 = 1.0`, so `i_lum` weight = 1.0.
     // Zone 0: `nvar_h` hydro terms (0.1 each) + cumulative mean `(0.2+0.4)/2 = 0.3` + species_loop `0.2 + 0.4`.
     // Zone 1: `nvar_h` hydro terms (0.1 each) + cumulative mean `(0.2+0.4+0.6+0.8)/4 = 0.5` + species_loop `0.6 + 0.8`.

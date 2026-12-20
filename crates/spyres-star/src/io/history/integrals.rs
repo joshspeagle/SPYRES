@@ -4,6 +4,7 @@
 //! - [`apsidal_constant`] (`star/private/history.f90:3185-3206`)
 
 use spyres_const::{FOUR_PI, PI};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 use crate::controls::StarError;
 use crate::io::report::{csound_face_at, resolve_iso_slot};
@@ -169,20 +170,29 @@ pub fn apsidal_constant(model: &StarModel, j: i32) -> Result<f64, StarError> {
     let mut y = f64::from(j - 2);
     for k_1 in (1..=nz).rev() {
         let k_0 = k_1 - 1;
-        let fprmid3 = FOUR_PI * spyres_math::powi(model.rmid[k_0], 3);
-        let rho_bar = 3.0 * model.m[k_0] / fprmid3;
+        let fprmid3 =
+            f_mul_mesa(FOUR_PI, spyres_math::powi(model.rmid[k_0], 3));
+        let rho_bar = f_div_mesa(f_mul_mesa(3.0, model.m[k_0]), fprmid3);
         let dr_div_r = if k_1 == nz {
-            model.r[k_0] / model.rmid[k_0]
+            f_div_mesa(model.r[k_0], model.rmid[k_0])
         } else {
-            (model.r[k_0] - model.r[k_0 + 1]) / model.rmid[k_0]
+            f_div_mesa(
+                f_sub_mesa(model.r[k_0], model.r[k_0 + 1]),
+                model.rmid[k_0],
+            )
         };
-        let dy = dr_div_r
-            * (jj1
-                - (6.0 * model.rho[k_0] / rho_bar) * (y + 1.0)
-                - y * (y - 1.0));
-        y += dy;
+        let t1 = f_mul_mesa(
+            f_div_mesa(f_mul_mesa(6.0, model.rho[k_0]), rho_bar),
+            f_add_mesa(y, 1.0),
+        );
+        let t2 = f_mul_mesa(y, f_sub_mesa(y, 1.0));
+        let dy = f_mul_mesa(dr_div_r, f_sub_mesa(f_sub_mesa(jj1, t1), t2));
+        y = f_add_mesa(y, dy);
     }
-    Ok((j_f + 1.0 - y) / (2.0 * (j_f + y)))
+    Ok(f_div_mesa(
+        f_sub_mesa(f_add_mesa(j_f, 1.0), y),
+        f_mul_mesa(2.0, f_add_mesa(j_f, y)),
+    ))
 }
 
 #[cfg(test)]

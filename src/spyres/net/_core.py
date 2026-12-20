@@ -38,6 +38,11 @@ class NetInfo:
 class NetEvalOutput:
     """Single-zone nuclear reaction network evaluation (`NetEvalResult`).
 
+    An attribute is `None` where upstream leaves the output undefined: with
+    `skip_jacobian`, `d_eps_nuc_dx` and the three `d_dxdt_*` arrays, plus
+    `d_eps_nuc_drho` and `d_eps_nuc_dt` for `approx21`
+    (`net/private/net_eval.f90:277, 384`; #1993).
+
     Attributes:
         eps_nuc: Net nuclear energy generation rate
             ($\\mathrm{erg\\,g^{-1}\\,s^{-1}}$).
@@ -63,13 +68,13 @@ class NetEvalOutput:
     """
 
     eps_nuc: float
-    d_eps_nuc_drho: float
-    d_eps_nuc_dt: float
-    d_eps_nuc_dx: _ArrF64
+    d_eps_nuc_drho: float | None
+    d_eps_nuc_dt: float | None
+    d_eps_nuc_dx: _ArrF64 | None
     dxdt: _ArrF64
-    d_dxdt_drho: _ArrF64
-    d_dxdt_dt: _ArrF64
-    d_dxdt_dx: _ArrF64
+    d_dxdt_drho: _ArrF64 | None
+    d_dxdt_dt: _ArrF64 | None
+    d_dxdt_dx: _ArrF64 | None
     eps_nuc_categories: _ArrF64
     eps_neu_total: float
     rate_raw: _ArrF64
@@ -192,6 +197,16 @@ def get_net_info(net_name: str = "basic.net") -> NetInfo:
     )
 
 
+def _opt_float(v: float | None) -> float | None:
+    """Return `v` as a float, keeping `None` for an undefined output."""
+    return None if v is None else float(v)
+
+
+def _opt_arr(v: _ArrF64 | None) -> _ArrF64 | None:
+    """Return `v` as a `float64` array, or `None` if undefined."""
+    return None if v is None else np.asarray(v, dtype=np.float64)
+
+
 def eval_net(
     net_name: str,
     x: npt.ArrayLike,
@@ -231,7 +246,9 @@ def eval_net(
         weak_rate_factor: Global weak-rate multiplier.
         screening_mode: `"extended"`, `"salpeter"`, `"chugunov"`,
             `"classic"`, or `"none"`.
-        skip_jacobian: If `True`, skip Jacobian assembly.
+        skip_jacobian: If `True`, skip Jacobian assembly (upstream
+            `just_dxdt`); the derivative outputs it leaves undefined are
+            `None`.
 
     Returns:
         Populated `NetEvalOutput` dataclass.
@@ -267,13 +284,13 @@ def eval_net(
     )
     return NetEvalOutput(
         eps_nuc=float(out[0]),
-        d_eps_nuc_drho=float(out[1]),
-        d_eps_nuc_dt=float(out[2]),
-        d_eps_nuc_dx=np.asarray(out[3], dtype=np.float64),
+        d_eps_nuc_drho=_opt_float(out[1]),
+        d_eps_nuc_dt=_opt_float(out[2]),
+        d_eps_nuc_dx=_opt_arr(out[3]),
         dxdt=np.asarray(out[4], dtype=np.float64),
-        d_dxdt_drho=np.asarray(out[5], dtype=np.float64),
-        d_dxdt_dt=np.asarray(out[6], dtype=np.float64),
-        d_dxdt_dx=np.asarray(out[7], dtype=np.float64),
+        d_dxdt_drho=_opt_arr(out[5]),
+        d_dxdt_dt=_opt_arr(out[6]),
+        d_dxdt_dx=_opt_arr(out[7]),
         eps_nuc_categories=np.asarray(out[8], dtype=np.float64),
         eps_neu_total=float(out[9]),
         rate_raw=np.asarray(out[10], dtype=np.float64),

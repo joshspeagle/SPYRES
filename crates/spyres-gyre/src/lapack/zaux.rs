@@ -18,7 +18,9 @@ use super::zblas::{dznrm2, zdscal, zgemv, zgerc, zscal};
 use super::{dlamch, ix, lsame, LapackError};
 use crate::crmath;
 use crate::fcomplex::Cplx;
-use spyres_math::f_add_mesa;
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa,
+};
 
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
 const ONE: Cplx = Cplx::new(1.0, 0.0);
@@ -38,16 +40,25 @@ pub fn dlapy3(x: f64, y: f64, z: f64) -> f64 {
     let xabs = x.abs();
     let yabs = y.abs();
     let zabs = z.abs();
-    // MAX(XABS, YABS, ZABS) is MAX_EXPR <xabs, MAX_EXPR <yabs, zabs>>
-    let w = fmax(xabs, fmax(yabs, zabs));
+    // MAX(XABS, YABS, ZABS) (dlapy3.f:98): the SDK dlapy3.o computes
+    // `maxsd |z|,|y|` at +0x51 and then `maxsd |x|` into that at +0x55, so
+    // the destination operand is MAX(|y|, |z|) (#1455). The other nesting
+    // returns a different NaN when the arguments hold NaNs with different
+    // payloads (the DLAPY3P rows of tests/gyre/lapack_nan_oracle.rs).
+    let w = fmax(fmax(yabs, zabs), xabs);
     if w == 0.0 || w > hugeval {
-        // dlapy3.f:103
-        xabs + yabs + zabs
+        // dlapy3.f:103 (dlapy3.o +0x61/+0x69)
+        f_add_mesa(f_add_mesa(xabs, yabs), zabs)
     } else {
-        let a = xabs / w;
-        let b = yabs / w;
-        let c = zabs / w;
-        w * (a * a + b * b + c * c).sqrt()
+        // dlapy3.o +0x76..+0xa2: a^2 + b^2 + c^2 with a^2 as dst, then sqrt * w
+        let a = f_div_mesa(xabs, w);
+        let b = f_div_mesa(yabs, w);
+        let c = f_div_mesa(zabs, w);
+        let s = f_add_mesa(
+            f_add_mesa(f_mul_mesa(a, a), f_mul_mesa(b, b)),
+            f_mul_mesa(c, c),
+        );
+        f_mul_mesa(f_sqrt_mesa(s), w)
     }
 }
 
@@ -231,67 +242,91 @@ pub fn zlassq(
     let mut asml = 0.0_f64;
     let mut amed = 0.0_f64;
     let mut abig = 0.0_f64;
-    let mut acc = |ax: f64, notbig: &mut bool| {
+    let mut acc = |raw: f64, notbig: &mut bool| {
+        let ax = raw.abs();
         if ax > TBIG {
-            let t = ax * SBIG;
-            abig += t * t;
+            // zlassq.o +0xd8..+0xe8, +0x1ac..+0x1c0
+            let t = f_mul_mesa(ax, SBIG);
+            abig = f_add_mesa(abig, f_mul_mesa(t, t));
             *notbig = false;
         } else if ax < TSML {
+            // zlassq.o +0x278..+0x28a, +0x29b..+0x2a8
             if *notbig {
-                let t = ax * SSML;
-                asml += t * t;
+                let t = f_mul_mesa(ax, SSML);
+                asml = f_add_mesa(asml, f_mul_mesa(t, t));
             }
         } else {
-            amed += ax * ax;
+            // zlassq.o +0x190..+0x198, +0xfa..+0x105: signed raw, amed as dst
+            amed = f_add_mesa(amed, f_mul_mesa(raw, raw));
         }
     };
     for i in 0..n {
         let z = x[i * incx];
-        acc(z.re.abs(), &mut notbig);
-        acc(z.im.abs(), &mut notbig);
+        acc(z.re, &mut notbig);
+        acc(z.im, &mut notbig);
     }
-    // zlassq.f90:196-219
+    // zlassq.f90:196-219 (zlassq.o +0x1ea..+0x226, +0x3e0..+0x4a9)
     if *sumsq > 0.0 {
-        let ax = *scale * sumsq.sqrt();
+        let ax = f_mul_mesa(f_sqrt_mesa(*sumsq), *scale);
         if ax > TBIG {
             if *scale > 1.0 {
-                *scale *= SBIG;
-                abig += *scale * (*scale * *sumsq);
+                *scale = f_mul_mesa(*scale, SBIG);
+                let t = f_mul_mesa(f_mul_mesa(*sumsq, *scale), *scale);
+                abig = f_add_mesa(abig, t);
             } else {
-                abig += *scale * (*scale * (SBIG * (SBIG * *sumsq)));
+                let t = f_mul_mesa(
+                    f_mul_mesa(
+                        f_mul_mesa(f_mul_mesa(*sumsq, SBIG), SBIG),
+                        *scale,
+                    ),
+                    *scale,
+                );
+                abig = f_add_mesa(abig, t);
             }
         } else if ax < TSML {
             if notbig {
                 if *scale < 1.0 {
-                    *scale *= SSML;
-                    asml += *scale * (*scale * *sumsq);
+                    *scale = f_mul_mesa(*scale, SSML);
+                    let t = f_mul_mesa(f_mul_mesa(*sumsq, *scale), *scale);
+                    asml = f_add_mesa(asml, t);
                 } else {
-                    asml += *scale * (*scale * (SSML * (SSML * *sumsq)));
+                    let t = f_mul_mesa(
+                        f_mul_mesa(
+                            f_mul_mesa(f_mul_mesa(*sumsq, SSML), SSML),
+                            *scale,
+                        ),
+                        *scale,
+                    );
+                    asml = f_add_mesa(asml, t);
                 }
             }
         } else {
-            amed += *scale * (*scale * *sumsq);
+            let t = f_mul_mesa(f_mul_mesa(*sumsq, *scale), *scale);
+            amed = f_add_mesa(amed, t);
         }
     }
-    // zlassq.f90:224-259
+    // zlassq.f90:224-259 (zlassq.o +0x22a..+0x356)
     if abig > 0.0 {
         if amed > 0.0 || amed.is_nan() {
-            abig += (amed * SBIG) * SBIG;
+            abig = f_add_mesa(abig, f_mul_mesa(f_mul_mesa(amed, SBIG), SBIG));
         }
         *scale = 1.0 / SBIG;
         *sumsq = abig;
     } else if asml > 0.0 {
         if amed > 0.0 || amed.is_nan() {
-            let amed = amed.sqrt();
-            let asml = asml.sqrt() / SSML;
-            let (ymin, ymax) = if asml > amed {
-                (amed, asml)
+            let amed2 = f_sqrt_mesa(amed);
+            let asml2 = f_mul_mesa(f_sqrt_mesa(asml), 1.0 / SSML);
+            let (ymin, ymax) = if asml2 > amed2 {
+                (amed2, asml2)
             } else {
-                (asml, amed)
+                (asml2, amed2)
             };
             *scale = 1.0;
-            let r = ymin / ymax;
-            *sumsq = (ymax * ymax) * (1.0 + r * r);
+            let r = f_div_mesa(ymin, ymax);
+            *sumsq = f_mul_mesa(
+                f_add_mesa(f_mul_mesa(r, r), 1.0),
+                f_mul_mesa(ymax, ymax),
+            );
         } else {
             *scale = 1.0 / SSML;
             *sumsq = asml;
@@ -316,18 +351,19 @@ pub fn zlarfg(n: usize, alpha: &mut Cplx, x: &mut [Cplx], incx: usize) -> Cplx {
         // H = I (zlarfg.f:151-155)
         return ZERO;
     }
-    // zlarfg.f:160-193
+    // zlarfg.f:160-193 (zlarfg.o +0x10c..+0x2d5)
     let mut beta = -sign(dlapy3(alphr, alphi, xnorm), alphr);
-    let safmin = dlamch::SFMIN / dlamch::EPS;
-    let rsafmn = 1.0 / safmin;
+    let safmin = f_div_mesa(dlamch::SFMIN, dlamch::EPS);
+    let rsafmn = f_div_mesa(1.0, safmin);
     let mut knt = 0;
     if beta.abs() < safmin {
         loop {
             knt += 1;
             zdscal(n - 1, rsafmn, x, incx);
-            beta *= rsafmn;
-            alphi *= rsafmn;
-            alphr *= rsafmn;
+            beta = f_mul_mesa(beta, rsafmn);
+            alphi = f_mul_mesa(alphi, rsafmn);
+            // zlarfg.o +0x2d5: rsafmn is dst
+            alphr = f_mul_mesa(rsafmn, alphr);
             if !(beta.abs() < safmin && knt < 20) {
                 break;
             }
@@ -336,12 +372,15 @@ pub fn zlarfg(n: usize, alpha: &mut Cplx, x: &mut [Cplx], incx: usize) -> Cplx {
         *alpha = Cplx::new(alphr, alphi);
         beta = -sign(dlapy3(alphr, alphi, xnorm), alphr);
     }
-    let tau = Cplx::new((beta - alphr) / beta, -alphi / beta);
+    let tau = Cplx::new(
+        f_div_mesa(f_sub_mesa(beta, alphr), beta),
+        -f_div_mesa(alphi, beta),
+    );
     // ALPHA - BETA: the real BETA is widened to (beta, 0), Im - 0 folds
-    let scale = zladiv(ONE, Cplx::new(alpha.re - beta, alpha.im));
+    let scale = zladiv(ONE, Cplx::new(f_sub_mesa(alpha.re, beta), alpha.im));
     zscal(n - 1, scale, x, incx);
     for _ in 0..knt {
-        beta *= safmin;
+        beta = f_mul_mesa(beta, safmin);
     }
     *alpha = Cplx::from_real(beta);
     tau
@@ -401,15 +440,79 @@ pub fn zlarf(
     Ok(())
 }
 
+/// Per-loop SSE2 operand order of MESA SDK `liblapack.a(zlasr.o)`.
+#[derive(Clone, Copy)]
+#[allow(clippy::struct_excessive_bools)]
+struct ZlasrOrder {
+    cy_first: bool,
+    cx_r_dst: bool,
+    cx_im_r_first: bool,
+    sy_r_dst: bool,
+    sy_im_r_first: bool,
+    cy_r_dst: bool,
+    cy_im_r_first: bool,
+    sx_r_dst: bool,
+    sx_im_r_first: bool,
+}
+
+#[inline]
+fn sdk_mul_real_widened(
+    z: Cplx,
+    r: f64,
+    r_dst: bool,
+    im_r_first: bool,
+) -> Cplx {
+    let pr = if r_dst {
+        f_mul_mesa(r, z.re)
+    } else {
+        f_mul_mesa(z.re, r)
+    };
+    let pi = if r_dst {
+        f_mul_mesa(r, z.im)
+    } else {
+        f_mul_mesa(z.im, r)
+    };
+    let re = f_sub_mesa(pr, f_mul_mesa(z.im, 0.0));
+    let im = if im_r_first {
+        f_add_mesa(pi, f_mul_mesa(z.re, 0.0))
+    } else {
+        f_add_mesa(f_mul_mesa(z.re, 0.0), pi)
+    };
+    Cplx::new(re, im)
+}
+
+#[inline]
+fn zlasr_rot_pair(
+    x: Cplx,
+    y: Cplx,
+    c: f64,
+    s: f64,
+    order: ZlasrOrder,
+) -> (Cplx, Cplx) {
+    let c_x = sdk_mul_real_widened(x, c, order.cx_r_dst, order.cx_im_r_first);
+    let s_y = sdk_mul_real_widened(y, s, order.sy_r_dst, order.sy_im_r_first);
+    let new_x =
+        Cplx::new(f_sub_mesa(c_x.re, s_y.re), f_sub_mesa(c_x.im, s_y.im));
+    let c_y = sdk_mul_real_widened(y, c, order.cy_r_dst, order.cy_im_r_first);
+    let s_x = sdk_mul_real_widened(x, s, order.sx_r_dst, order.sx_im_r_first);
+    let new_y = if order.cy_first {
+        Cplx::new(f_add_mesa(c_y.re, s_x.re), f_add_mesa(c_y.im, s_x.im))
+    } else {
+        Cplx::new(f_add_mesa(s_x.re, c_y.re), f_add_mesa(s_x.im, c_y.im))
+    };
+    (new_x, new_y)
+}
+
 /// `ZLASR` (`SRC/zlasr.f`): apply the real plane rotations
 /// `(c(j), s(j))` to the complex `A` from the left (`side = 'L'`) or right
 /// (`'R'`), forward (`direct = 'F'`) or backward (`'B'`), with variable
-/// (`pivot = 'V'`), top (`'T'`) or bottom (`'B'`) pivot.
+/// (`pivot = 'V'`), top (`'T'`) or bottom (`'B'`) pivot, routed in MESA SDK
+/// `liblapack.a(zlasr.o)` SSE2 widened-real operand order (`#1984`).
 ///
 /// # Errors
 ///
 /// [`LapackError::IllegalArgument`] for invalid options.
-#[allow(clippy::many_single_char_names)]
+#[allow(clippy::many_single_char_names, clippy::match_same_arms)]
 pub fn zlasr(
     side: u8,
     pivot: u8,
@@ -447,32 +550,175 @@ pub fn zlasr(
     if m == 0 || n == 0 {
         return Ok(());
     }
-    // A(J+1) = CTEMP*TEMP - STEMP*A(J); A(J) = STEMP*TEMP + CTEMP*A(J)
-    // (zlasr.f:275-277, 287-289, 358-360, 370-372)
-    let rot = |a: &mut [Cplx], j: usize, p_jp1: usize, p_j: usize| {
-        let ctemp = c[j - 1];
-        let stemp = s[j - 1];
-        if ctemp != 1.0 || stemp != 0.0 {
-            let temp = a[p_jp1];
-            a[p_jp1] =
-                Cplx::real_mul(ctemp, temp) - Cplx::real_mul(stemp, a[p_j]);
-            a[p_j] =
-                Cplx::real_mul(stemp, temp) + Cplx::real_mul(ctemp, a[p_j]);
-        }
+    let order = match (left, pv, pt, fwd) {
+        // LVF: zlasr.o +0x260..+0x315
+        (true, true, _, true) => ZlasrOrder {
+            cy_first: true,
+            cx_r_dst: true,
+            cx_im_r_first: false,
+            sy_r_dst: false,
+            sy_im_r_first: false,
+            cy_r_dst: false,
+            cy_im_r_first: true,
+            sx_r_dst: false,
+            sx_im_r_first: true,
+        },
+        // LVB: zlasr.o +0xa60..+0xb14
+        (true, true, _, false) => ZlasrOrder {
+            cy_first: true,
+            cx_r_dst: true,
+            cx_im_r_first: false,
+            sy_r_dst: false,
+            sy_im_r_first: false,
+            cy_r_dst: false,
+            cy_im_r_first: true,
+            sx_r_dst: false,
+            sx_im_r_first: true,
+        },
+        // RVF: zlasr.o +0x490..+0x56c
+        (false, true, _, true) => ZlasrOrder {
+            cy_first: true,
+            cx_r_dst: false,
+            cx_im_r_first: false,
+            sy_r_dst: false,
+            sy_im_r_first: false,
+            cy_r_dst: false,
+            cy_im_r_first: false,
+            sx_r_dst: false,
+            sx_im_r_first: true,
+        },
+        // RVB: zlasr.o +0x11d0..+0x12a2
+        (false, true, _, false) => ZlasrOrder {
+            cy_first: false,
+            cx_r_dst: true,
+            cx_im_r_first: true,
+            sy_r_dst: true,
+            sy_im_r_first: true,
+            cy_r_dst: true,
+            cy_im_r_first: true,
+            sx_r_dst: false,
+            sx_im_r_first: false,
+        },
+        // LTF: zlasr.o +0x890..+0x96a
+        (true, false, true, true) => ZlasrOrder {
+            cy_first: true,
+            cx_r_dst: true,
+            cx_im_r_first: false,
+            sy_r_dst: false,
+            sy_im_r_first: false,
+            cy_r_dst: false,
+            cy_im_r_first: false,
+            sx_r_dst: false,
+            sx_im_r_first: true,
+        },
+        // LTB: zlasr.o +0xfd0..+0x10aa
+        (true, false, true, false) => ZlasrOrder {
+            cy_first: true,
+            cx_r_dst: true,
+            cx_im_r_first: false,
+            sy_r_dst: false,
+            sy_im_r_first: false,
+            cy_r_dst: false,
+            cy_im_r_first: false,
+            sx_r_dst: false,
+            sx_im_r_first: true,
+        },
+        // RTF: zlasr.o +0xc30..+0xd01
+        (false, false, true, true) => ZlasrOrder {
+            cy_first: false,
+            cx_r_dst: false,
+            cx_im_r_first: true,
+            sy_r_dst: true,
+            sy_im_r_first: true,
+            cy_r_dst: true,
+            cy_im_r_first: true,
+            sx_r_dst: false,
+            sx_im_r_first: false,
+        },
+        // RTB: zlasr.o +0x13b0..+0x149b
+        (false, false, true, false) => ZlasrOrder {
+            cy_first: false,
+            cx_r_dst: false,
+            cx_im_r_first: false,
+            sy_r_dst: false,
+            sy_im_r_first: false,
+            cy_r_dst: true,
+            cy_im_r_first: true,
+            sx_r_dst: false,
+            sx_im_r_first: true,
+        },
+        // LBF: zlasr.o +0x6e0..+0x7b9
+        (true, false, false, true) => ZlasrOrder {
+            cy_first: true,
+            cx_r_dst: false,
+            cx_im_r_first: false,
+            sy_r_dst: false,
+            sy_im_r_first: true,
+            cy_r_dst: false,
+            cy_im_r_first: false,
+            sx_r_dst: false,
+            sx_im_r_first: false,
+        },
+        // LBB: zlasr.o +0x15a0..+0x1679
+        (true, false, false, false) => ZlasrOrder {
+            cy_first: true,
+            cx_r_dst: false,
+            cx_im_r_first: false,
+            sy_r_dst: false,
+            sy_im_r_first: true,
+            cy_r_dst: false,
+            cy_im_r_first: false,
+            sx_r_dst: false,
+            sx_im_r_first: false,
+        },
+        // RBF: zlasr.o +0xe20..+0xef2
+        (false, false, false, true) => ZlasrOrder {
+            cy_first: true,
+            cx_r_dst: false,
+            cx_im_r_first: false,
+            sy_r_dst: false,
+            sy_im_r_first: true,
+            cy_r_dst: false,
+            cy_im_r_first: true,
+            sx_r_dst: false,
+            sx_im_r_first: false,
+        },
+        // RBB: zlasr.o +0x1790..+0x1869
+        (false, false, false, false) => ZlasrOrder {
+            cy_first: false,
+            cx_r_dst: false,
+            cx_im_r_first: false,
+            sy_r_dst: true,
+            sy_im_r_first: false,
+            cy_r_dst: false,
+            cy_im_r_first: false,
+            sx_r_dst: false,
+            sx_im_r_first: false,
+        },
     };
     let (len, inner) = if left { (m, n) } else { (n, m) };
     if pv {
+        // A(J+1) = CTEMP*TEMP - STEMP*A(J); A(J) = STEMP*TEMP + CTEMP*A(J)
+        // (zlasr.f:275-277, 287-289, 358-360, 370-372)
         let js: Vec<usize> = if fwd {
             (1..len).collect()
         } else {
             (1..len).rev().collect()
         };
         for j in js {
-            for i in 1..=inner {
-                if left {
-                    rot(a, j, ix(j + 1, i, lda), ix(j, i, lda));
-                } else {
-                    rot(a, j, ix(i, j + 1, lda), ix(i, j, lda));
+            let ctemp = c[j - 1];
+            let stemp = s[j - 1];
+            if ctemp != 1.0 || stemp != 0.0 {
+                for i in 1..=inner {
+                    let (px, py) = if left {
+                        (ix(j + 1, i, lda), ix(j, i, lda))
+                    } else {
+                        (ix(i, j + 1, lda), ix(i, j, lda))
+                    };
+                    let (nx, ny) =
+                        zlasr_rot_pair(a[px], a[py], ctemp, stemp, order);
+                    a[px] = nx;
+                    a[py] = ny;
                 }
             }
         }
@@ -489,16 +735,15 @@ pub fn zlasr(
             let stemp = s[j - 2];
             if ctemp != 1.0 || stemp != 0.0 {
                 for i in 1..=inner {
-                    let (pj, p1) = if left {
+                    let (px, py) = if left {
                         (ix(j, i, lda), ix(1, i, lda))
                     } else {
                         (ix(i, j, lda), ix(i, 1, lda))
                     };
-                    let temp = a[pj];
-                    a[pj] = Cplx::real_mul(ctemp, temp)
-                        - Cplx::real_mul(stemp, a[p1]);
-                    a[p1] = Cplx::real_mul(stemp, temp)
-                        + Cplx::real_mul(ctemp, a[p1]);
+                    let (nx, ny) =
+                        zlasr_rot_pair(a[px], a[py], ctemp, stemp, order);
+                    a[px] = nx;
+                    a[py] = ny;
                 }
             }
         }
@@ -515,16 +760,15 @@ pub fn zlasr(
             let stemp = s[j - 1];
             if ctemp != 1.0 || stemp != 0.0 {
                 for i in 1..=inner {
-                    let (pj, pl) = if left {
-                        (ix(j, i, lda), ix(len, i, lda))
+                    let (px, py) = if left {
+                        (ix(len, i, lda), ix(j, i, lda))
                     } else {
-                        (ix(i, j, lda), ix(i, len, lda))
+                        (ix(i, len, lda), ix(i, j, lda))
                     };
-                    let temp = a[pj];
-                    a[pj] = Cplx::real_mul(stemp, a[pl])
-                        + Cplx::real_mul(ctemp, temp);
-                    a[pl] = Cplx::real_mul(ctemp, a[pl])
-                        - Cplx::real_mul(stemp, temp);
+                    let (nx, ny) =
+                        zlasr_rot_pair(a[px], a[py], ctemp, stemp, order);
+                    a[px] = nx;
+                    a[py] = ny;
                 }
             }
         }

@@ -5826,10 +5826,10 @@ namelist = "controls"
 mesa_name = "initial_mass"
 mesa_source = "star/defaults/controls.defaults:36"
 rust_target = "crates/spyres-star/src/controls/mod.rs::StarControls::initial_mass"
-python_name = ""
+python_name = "controls.initial_mass"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-star/src/controls/mod.rs; strict_cases=62 (astero/astero_adipls,astero/astero_gyre,star/1.3M_ms_high_Z,star/1.5M_with_diffusion,+58)"
+evidence = "case:star/1.3M_ms_high_Z"
 issues = []
 
 [[rows]]

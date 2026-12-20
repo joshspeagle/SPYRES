@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Transitional allowlist of pre-D-10 V2-M1..M5 and V2-S4 fragment files
+# permitted to emit counted warnings (rather than errors) for non-conforming
+# evidence values while Wave 1 fragments land.
+#
+# M0 commits the 13 fragment names with no per-fragment ceilings. Each
+# M1-M5/S4 PR adds its own fragment's exact warning ceiling under
+# [fragment_max_warnings] generated via `spyres map check --warning-counts`,
+# once. Subsequent PRs may only lower a ceiling (and count != ceiling fails).
+# V2-M7 (#2004) regenerates these fragments under #1817 semantics and deletes
+# this file.
+#
+# The 6 V2-M0 (#1817) seed rows are never allowlisted: non-conforming
+# evidence on an M0 seed row always fails validation.
+
+schema_version = 1
+remove_in_issue = "#2004"
+fragments = [
+  "columns.toml",
+  "controls.toml",
+  "controls_astero.toml",
+  "controls_binary.toml",
+  "controls_micro.toml",
+  "controls_pgbinary.toml",
+  "controls_pgstar.toml",
+  "controls_star_job.toml",
+  "fields.toml",
+  "fields_star.toml",
+  "hooks.toml",
+  "internal_writes.toml",
+  "routines.toml",
+]
+
+[fragment_max_warnings]
+"controls.toml" = 1447
+"controls_astero.toml" = 199
+"controls_binary.toml" = 216
+"controls_micro.toml" = 164
+"controls_pgbinary.toml" = 1330
+"controls_pgstar.toml" = 2984
+"controls_star_job.toml" = 455

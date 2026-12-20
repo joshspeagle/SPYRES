@@ -7,7 +7,8 @@ use spyres_star::{StarError, StarModel};
 use crate::system::system::BinarySystem;
 
 /// Control flow action returned by [`BinaryExtras::startup`],
-/// [`BinaryExtras::check_model`], and [`BinaryExtras::finish_step`]
+/// [`BinaryExtras::start_step`], [`BinaryExtras::check_model`], and
+/// [`BinaryExtras::finish_step`]
 /// (`keep_going`, `redo`, `retry`, `terminate` in `run_binary_support.f90`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BinaryExtrasAction {
@@ -35,6 +36,22 @@ pub trait BinaryExtras {
         _restart: bool,
     ) -> BinaryExtrasAction {
         BinaryExtrasAction::KeepGoing
+    }
+
+    /// Invoked at the top of each step attempt inside `step_loop`, before
+    /// `set_donor_star` and `set_star_timesteps`
+    /// (`extras_binary_start_step` in
+    /// `binary/private/run_binary_support.f90:396-401`). The default matches
+    /// stock `null_extras_binary_start_step`
+    /// (`binary/other/mod_other_binary_extras.f90:47-61`).
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if `extras_binary_start_step` fails.
+    fn start_step(
+        &mut self,
+        _bin: &mut BinarySystem,
+    ) -> Result<BinaryExtrasAction, StarError> {
+        Ok(BinaryExtrasAction::KeepGoing)
     }
 
     /// Evaluates a custom intrinsic wind mass-loss rate $\dot{M}_{\mathrm{wind}} \le 0$

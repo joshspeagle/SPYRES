@@ -392,6 +392,27 @@ pub struct StepHistoryScalars {
     /// captures a row (not stored in `.photo`).
     #[serde(skip)]
     pub pgstar_hist_vals: Vec<f64>,
+    /// True if `species` or `nvar_hydro` changed (or `change_net` ran) since
+    /// `prev_mesh_*` was captured at the start of the current step
+    /// (`s% prev_mesh_species_or_nvar_hydro_changed`,
+    /// `star/private/evolve.f90:1867,2193`, `alloc.f90:214`,
+    /// `adjust_xyz.f90:160`; not stored in `.photo`).
+    #[serde(skip)]
+    pub prev_mesh_species_or_nvar_hydro_changed: bool,
+    /// Count of extra profile columns stored on `StarModel` by `pgstar`
+    /// (`s% num_extra_profile_cols`, `star/private/init.f90:654`,
+    /// `pgstar_full.f90:1395-1409`, `rsp.f90:512-607`; not stored in `.photo`).
+    #[serde(skip)]
+    pub num_extra_profile_cols: usize,
+    /// Names of stored extra profile columns (`s% extra_profile_col_names`,
+    /// `star/private/pgstar_full.f90:1396-1409`; not stored in `.photo`).
+    #[serde(skip)]
+    pub extra_profile_col_names: Vec<String>,
+    /// Zone values `[col][zone]` of stored extra profile columns
+    /// (`s% extra_profile_col_vals`, `star/private/pgstar_full.f90:1396-1409`;
+    /// not stored in `.photo`).
+    #[serde(skip)]
+    pub extra_profile_col_vals: Vec<Vec<f64>>,
     /// Where `extra_terminal_output_file` is resolved, set by the run driver
     /// that writes `LOGS` (upstream opens it relative to the working
     /// directory of the run, `star/private/do_one_utils.f90:120-122`). `None`
@@ -622,6 +643,10 @@ impl Default for StepHistoryScalars {
             just_wrote_terminal_header: false,
             history_data_model_number: default_history_data_model_number(),
             pgstar_hist_vals: Vec::new(),
+            prev_mesh_species_or_nvar_hydro_changed: false,
+            num_extra_profile_cols: 0,
+            extra_profile_col_names: Vec::new(),
+            extra_profile_col_vals: Vec::new(),
             terminal_output: None,
             dt_why_str_binary: None,
             history_interval_override: None,

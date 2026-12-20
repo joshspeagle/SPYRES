@@ -344,7 +344,7 @@ def atm_eval_t_tau_varying(tau_surf: float, l: float, r: float, m: float, cgrav:
 def atm_eval_irradiated(l: float, r: float, m: float, cgrav: float, t_eq: float, p_surf: float, kap_guess: float, kap_v: float, gamma: float, errtol: float, max_iters: int, skip_partials: bool, chem_id: Sequence[int] | None = None, xa: _ArrF64 | None = None, zbase: float = 0.02, low_t_option: str = "low_t_fa05_gs98") -> tuple[float, ...]: ...  # noqa: E501
 def net_list_networks() -> list[str]: ...
 def net_info(net_name: str) -> tuple[int, int, list[int], list[str], list[str]]: ...  # noqa: E501
-def net_eval(net_name: str, x: _ArrF64, temp: float, log_t: float, rho: float, log_rho: float, abar: float, zbar: float, z2bar: float, ye: float, eta: float = 0.0, d_eta_dlnt: float = 0.0, d_eta_dlnrho: float = 0.0, rate_factors: _ArrF64 | None = None, weak_rate_factor: float = 1.0, screening_mode: str = "extended", skip_jacobian: bool = False) -> tuple[float, float, float, _ArrF64, _ArrF64, _ArrF64, _ArrF64, _ArrF64, _ArrF64, float, _ArrF64, _ArrF64]: ...  # noqa: E501
+def net_eval(net_name: str, x: _ArrF64, temp: float, log_t: float, rho: float, log_rho: float, abar: float, zbar: float, z2bar: float, ye: float, eta: float = 0.0, d_eta_dlnt: float = 0.0, d_eta_dlnrho: float = 0.0, rate_factors: _ArrF64 | None = None, weak_rate_factor: float = 1.0, screening_mode: str = "extended", skip_jacobian: bool = False) -> tuple[float, float | None, float | None, _ArrF64 | None, _ArrF64, _ArrF64 | None, _ArrF64 | None, _ArrF64 | None, _ArrF64, float, _ArrF64, _ArrF64]: ...  # noqa: E501
 def net_burn_1_zone(net_name: str, t_start: float, t_end: float, starting_x: _ArrF64, times: _ArrF64, log10_ts: _ArrF64, log10_rhos: _ArrF64, etas: _ArrF64, rate_factors: _ArrF64 | None = None, weak_rate_factor: float = 1.0, screening_mode: str = "extended", stptry_in: float = 0.0, max_steps: int = 10000, eps: float = 1.0e-8, odescal: float = 1.0e-12) -> tuple[_ArrF64, _ArrF64, float, float, int, int, int, int, int]: ...  # noqa: E501
 def net_burn_1_zone_const_density(net_name: str, t_start: float, t_end: float, starting_x: _ArrF64, starting_log10_t: float, log10_rho: float, rate_factors: _ArrF64 | None = None, weak_rate_factor: float = 1.0, screening_mode: str = "extended", stptry_in: float = 0.0, max_steps: int = 10000, eps: float = 1.0e-5, odescal: float = 1.0e-5) -> tuple[_ArrF64, float, _ArrF64, float, float, int, int, int, int, int]: ...  # noqa: E501
 def net_burn_1_zone_const_p(net_name: str, starting_temp: float, starting_x: _ArrF64, t_end: float, pressure: float, solver: str = "rodas4", clip: bool = False, rate_factors: _ArrF64 | None = None, weak_rate_factor: float = 1.0, screening_mode: str = "extended", h0: float = 1.0e-6, max_step_size: float = 1.0, max_steps: int = 1000, rtol: float = 1.0e-7, atol: float = 1.0e-8, x_min: float = -1.0e-10) -> tuple[_ArrF64, float, float, float, float, float, int, int, int, int, int]: ...  # noqa: E501
@@ -367,6 +367,7 @@ class RustStarModel:
     dt_next: float
     dt_old: float
     okay_to_set_mlt_vc: bool
+    num_setvars: int
     rotation_flag: bool
     mstar: float
     teff: float
@@ -446,15 +447,20 @@ class RustStarModel:
     brunt_n2: _ArrF64
     mixing_type: _ArrI32
     @staticmethod
-    def from_zams(initial_mass: float = 1.0, initial_z: float = 0.02, initial_y: float = -1.0) -> RustStarModel: ...  # noqa: E501
+    def from_zams(initial_mass: float = 1.0, initial_z: float = 0.02, initial_y: float = -1.0, eval_hydro: bool = False) -> RustStarModel: ...  # noqa: E501
     @staticmethod
-    def from_pre_ms(initial_mass: float = 1.0, initial_z: float = 0.02, initial_y: float = -1.0, t_c: float = 3.0e5, d_log10_p: float = 0.0) -> RustStarModel: ...  # noqa: E501
+    def from_pre_ms(initial_mass: float = 1.0, initial_z: float = 0.02, initial_y: float = -1.0, t_c: float = 3.0e5, d_log10_p: float = 0.0, eval_hydro: bool = False) -> RustStarModel: ...  # noqa: E501
     @staticmethod
     def from_mod_str(
-        text: str, search_dir: str | None = None
+        text: str,
+        search_dir: str | None = None,
+        eval_hydro: bool = False,
+        zbase: float | None = None,
     ) -> RustStarModel: ...
     @staticmethod
-    def from_photo_bytes(bytes: bytes) -> RustStarModel: ...
+    def from_photo_bytes(
+        bytes: bytes, eval_hydro: bool = False
+    ) -> RustStarModel: ...
     def to_mod_str(self) -> str: ...
     def to_photo_bytes(self) -> bytes: ...
     def eval_hydro_vars(self, skip_net: bool = False, skip_net_jacobian: bool = False) -> None: ...  # noqa: E501

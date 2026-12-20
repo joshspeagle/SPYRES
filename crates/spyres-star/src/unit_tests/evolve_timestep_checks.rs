@@ -233,7 +233,7 @@ fn test_check_delta_mdot_zero_over_zero_leaves_nan_in_slot() {
     let ctx = LimitCtx::new(&model, false).expect("LimitCtx::new");
     let mut slot = 0.0;
     assert!(check_delta_mdot(&ctx, &mut slot).is_ok());
-    assert!(slot.is_nan());
+    assert_eq!(slot.to_bits(), 0xFFF8_0000_0000_0000);
 }
 
 #[test]

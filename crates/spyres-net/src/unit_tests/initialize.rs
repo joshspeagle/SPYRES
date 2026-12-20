@@ -125,10 +125,10 @@ fn test_cno_extras_excludes_rates_reverses_typos_and_preserves_f17_jacobian() {
     // Regression against the `rates_reverses.f90` typos that dropped
     // `r_f17_ap_ne20` (giving `jac[ne20, f17] = 0`) and substituted its
     // rate into `r_f17_gp_o16` (giving `jac[o16, f17] ~ 2.39e-26`).
-    let jac_ne20_f17 = res.d_dxdt_dx[ine20 * ni + if17];
-    let jac_o16_f17 = res.d_dxdt_dx[io16 * ni + if17];
-    let jac_o14_f17 = res.d_dxdt_dx[io14 * ni + if17];
-    let jac_he4_f17 = res.d_dxdt_dx[ihe4 * ni + if17];
+    let jac_ne20_f17 = res.d_dxdt_dx.as_ref().unwrap()[ine20 * ni + if17];
+    let jac_o16_f17 = res.d_dxdt_dx.as_ref().unwrap()[io16 * ni + if17];
+    let jac_o14_f17 = res.d_dxdt_dx.as_ref().unwrap()[io14 * ni + if17];
+    let jac_he4_f17 = res.d_dxdt_dx.as_ref().unwrap()[ihe4 * ni + if17];
     assert!(
         ((jac_ne20_f17 - 7.192_645_595_359_527e-27)
             / 7.192_645_595_359_527e-27)
@@ -158,12 +158,14 @@ fn test_cno_extras_excludes_rates_reverses_typos_and_preserves_f17_jacobian() {
     );
     // Photodisintegration belongs in slot 20 (`iphoto = 21` in `chem_def.f90:439`).
     assert!(
-        ((res.eps_nuc_categories[20] - (-7.784_687e-80)) / 7.784_687e-80).abs()
+        ((res.eps_nuc_categories.as_ref().unwrap()[20] - (-7.784_687e-80))
+            / 7.784_687e-80)
+            .abs()
             < 1.0e-5,
         "cno_extras photo slot[20]={:.6e}",
-        res.eps_nuc_categories[20]
+        res.eps_nuc_categories.as_ref().unwrap()[20]
     );
-    assert_eq!(res.eps_nuc_categories[19], 0.0);
+    assert_eq!(res.eps_nuc_categories.as_ref().unwrap()[19], 0.0);
 }
 
 #[test]
@@ -252,16 +254,20 @@ fn test_approx21_hardwired_pairs_and_ipnhe4_iphoto_category_slots() {
     .expect("net_get approx21");
 
     assert!(
-        ((res.eps_nuc_categories[19] - 0.237_411e12) / 0.237_411e12).abs()
+        ((res.eps_nuc_categories.as_ref().unwrap()[19] - 0.237_411e12)
+            / 0.237_411e12)
+            .abs()
             < 1.0e-5,
         "approx21 slot 19 (ipnhe4=20) got {:.6e}",
-        res.eps_nuc_categories[19]
+        res.eps_nuc_categories.as_ref().unwrap()[19]
     );
     assert!(
-        ((res.eps_nuc_categories[20] - 0.145_046e21) / 0.145_046e21).abs()
+        ((res.eps_nuc_categories.as_ref().unwrap()[20] - 0.145_046e21)
+            / 0.145_046e21)
+            .abs()
             < 1.0e-5,
         "approx21 slot 20 (iphoto=21) got {:.6e}",
-        res.eps_nuc_categories[20]
+        res.eps_nuc_categories.as_ref().unwrap()[20]
     );
 }
 
