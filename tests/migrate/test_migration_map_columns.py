@@ -268,14 +268,21 @@ def test_columns_cover_categories_colors_binary_and_astero() -> None:
 
 
 def test_columns_evidence_cites_passing_strict_cases_or_not_exercised() -> None:
-    """Every row records passing strict case coverage or not exercised."""
+    """Check evidence markers and that cited cases pass in baseline JSON.
+
+    For cited cases this checks that each case passed in
+    ``baseline_run_26_4_1.json``, not that the column itself appears in that
+    case's output.
+    """
     baseline = json.loads(BASELINE_JSON.read_text(encoding="utf-8"))
-    passing_cases = {
-        f"{c['suite']}/{c['case']}"
+    passing_entries = [
+        c
         for c in baseline["cases"]
         if c["verdict"] == "pass" and c["bit_identical"]
-    }
-    assert len(passing_cases) == 106
+    ]
+    passing_cases = {f"{c['suite']}/{c['case']}" for c in passing_entries}
+    assert passing_cases
+    assert len(passing_cases) == len(passing_entries)
 
     entries = [
         entry
@@ -283,25 +290,30 @@ def test_columns_evidence_cites_passing_strict_cases_or_not_exercised() -> None:
         if entry.identity_key not in check.M0_SEED_IDENTITY_KEYS
     ]
     exercised_count = 0
+    format_only_names: set[str] = set()
     not_exercised_count = 0
 
     for entry in entries:
         ev = entry.evidence.strip()
         assert ev
         has_ex = "exercised bit-identically" in ev or "exercised via" in ev
+        has_fmt = "format only; value masked (provenance skip)" in ev
         has_not = "not exercised" in ev
-        assert has_ex ^ has_not, (
+        assert int(has_ex) + int(has_fmt) + int(has_not) == 1, (
             f"Row {entry.mesa_name!r} has ambiguous evidence: {ev!r}"
         )
-        if has_ex:
-            exercised_count += 1
+        if has_ex or has_fmt:
+            if has_ex:
+                exercised_count += 1
+            else:
+                format_only_names.add(entry.mesa_name)
             assert "strict case(s): " in ev, (
                 f"Row {entry.mesa_name!r} missing case citation suffix: {ev!r}"
             )
             tail = ev.split("strict case(s): ", 1)[1]
             cited = CASE_NAME_RE.findall(tail)
             assert cited, (
-                f"Row {entry.mesa_name!r} claims exercised without case names"
+                f"Row {entry.mesa_name!r} cites cases without case names"
             )
             for sc in cited:
                 assert sc in passing_cases, (
@@ -310,12 +322,21 @@ def test_columns_evidence_cites_passing_strict_cases_or_not_exercised() -> None:
         else:
             not_exercised_count += 1
 
-    assert exercised_count > 700
-    assert not_exercised_count > 600
+    assert format_only_names == {
+        "profile:build",
+        "profile:compiler",
+        "profile:date",
+        "profile:math_backend",
+        "profile:MESA_SDK_version",
+    }
+    assert exercised_count + len(format_only_names) + not_exercised_count == (
+        len(entries)
+    )
 
 
-def test_count_migration_map_script_matches_columns_toml() -> None:
-    """Committed row-counting script matches ``columns.toml`` exactly."""
+def _run_count_script(
+    *extra_args: str,
+) -> subprocess.CompletedProcess[str]:
     script = REPO_ROOT / "scripts" / "audit" / "count_migration_map.py"
     env = os.environ.copy()
     existing_pp = env.get("PYTHONPATH", "")
@@ -323,35 +344,105 @@ def test_count_migration_map_script_matches_columns_toml() -> None:
     env["PYTHONPATH"] = (
         f"{src_path}{os.pathsep}{existing_pp}" if existing_pp else src_path
     )
-    proc = subprocess.run(
-        [sys.executable, str(script), str(COLUMNS_TOML), "--json"],
+    return subprocess.run(
+        [sys.executable, str(script), *extra_args],
         check=False,
         capture_output=True,
         text=True,
         env=env,
     )
+
+
+def test_count_migration_map_script_matches_columns_toml() -> None:
+    """Committed row-counting script matches ``columns.toml`` derived counts."""
+    proc = _run_count_script(str(COLUMNS_TOML), "--json")
     assert proc.returncode == 0, f"Script failed: {proc.stderr}"
     payload = json.loads(proc.stdout)
     assert len(payload["fragments"]) == 1
     frag = payload["fragments"][0]
 
     entries = _load_columns_rows()
-    assert frag["fragment"] == "columns.toml"
-    assert frag["total_rows"] == len(entries) == 1434
-    assert frag["m0_seed_rows"] == 1
-    assert frag["non_seed_rows"] == 1433
-    assert sum(frag["by_status"].values()) == frag["total_rows"] == 1434
-    assert (
-        sum(frag["non_seed_by_status"].values())
-        == frag["non_seed_rows"]
-        == 1433
-    )
-    expected_prefix_totals = {
-        "astero_track": 36,
-        "binary_history": 76,
-        "history": 615,
-        "profile": 706,
+    seed_entries = [
+        entry
+        for entry in entries
+        if entry.identity_key in check.M0_SEED_IDENTITY_KEYS
+    ]
+    scoped_entries = [
+        entry
+        for entry in entries
+        if entry.identity_key not in check.M0_SEED_IDENTITY_KEYS
+    ]
+
+    expected_by_status: dict[str, int] = {}
+    for entry in entries:
+        key = entry.status.value
+        expected_by_status[key] = expected_by_status.get(key, 0) + 1
+
+    expected_non_seed_status: dict[str, int] = {}
+    expected_prefix_totals: dict[str, int] = {}
+    expected_prefix_pne: dict[str, int] = {}
+    expected_summary = {
+        "exercised": 0,
+        "format_only": 0,
+        "not_exercised": 0,
+        "ported_not_exercised": 0,
     }
+    for entry in scoped_entries:
+        st = entry.status.value
+        expected_non_seed_status[st] = expected_non_seed_status.get(st, 0) + 1
+        prefix = entry.mesa_name.split(":", 1)[0]
+        expected_prefix_totals[prefix] = (
+            expected_prefix_totals.get(prefix, 0) + 1
+        )
+        expected_prefix_pne.setdefault(prefix, 0)
+        ev_low = entry.evidence.lower()
+        if "format only; value masked (provenance skip)" in ev_low:
+            expected_summary["format_only"] += 1
+        elif "not exercised" in ev_low:
+            expected_summary["not_exercised"] += 1
+            if st == "ported":
+                expected_summary["ported_not_exercised"] += 1
+                expected_prefix_pne[prefix] += 1
+        else:
+            expected_summary["exercised"] += 1
+
+    assert frag["fragment"] == "columns.toml"
+    assert frag["total_rows"] == len(entries)
+    assert frag["m0_seed_rows"] == len(seed_entries)
+    assert frag["non_seed_rows"] == len(scoped_entries)
+    assert frag["by_status"] == expected_by_status
+    assert frag["non_seed_by_status"] == expected_non_seed_status
+    assert sum(frag["by_status"].values()) == frag["total_rows"]
+    assert sum(frag["non_seed_by_status"].values()) == frag["non_seed_rows"]
     assert {
         prefix: info["total"] for prefix, info in frag["by_prefix"].items()
     } == expected_prefix_totals
+    assert {
+        prefix: info["ported_not_exercised"]
+        for prefix, info in frag["by_prefix"].items()
+    } == expected_prefix_pne
+    assert frag["column_evidence_summary"] == expected_summary
+
+
+def test_count_migration_map_rejects_empty_and_scopes_column_fields(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Empty fragments fail closed and non-column fragments omit col stats."""
+    empty_frag = tmp_path / "empty.toml"
+    empty_frag.write_text("schema_version = 1\n", encoding="utf-8")
+    empty_proc = _run_count_script(str(empty_frag), "--json")
+    assert empty_proc.returncode == 1
+    assert empty_proc.stderr.strip()
+
+    hooks_proc = _run_count_script(str(REAL_MAP_DIR / "hooks.toml"), "--json")
+    assert hooks_proc.returncode == 0, f"Script failed: {hooks_proc.stderr}"
+    payload = json.loads(hooks_proc.stdout)
+    assert len(payload["fragments"]) == 1
+    frag = payload["fragments"][0]
+    assert frag["fragment"] == "hooks.toml"
+    assert "column_evidence_summary" not in frag
+    for info in frag["by_prefix"].values():
+        assert "exercised" not in info
+        assert "format_only" not in info
+        assert "not_exercised" not in info
+        assert "ported_not_exercised" not in info

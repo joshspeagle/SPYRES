@@ -7378,7 +7378,7 @@ rust_target = "crates/spyres-star/src/io/profile/writer.rs::format_star_profile_
 python_name = ""
 status = "ported"
 transform = "header_item"
-evidence = "crates/spyres-star/src/io/profile/writer.rs; exercised bit-identically in 102 strict case(s): astero/astero_adipls, astero/astero_gyre, astero/example_astero (+99 more)"
+evidence = "crates/spyres-star/src/io/profile/writer.rs; format only; value masked (provenance skip) in 102 strict case(s): astero/astero_adipls, astero/astero_gyre, astero/example_astero (+99 more)"
 issues = []
 notes = "Scalar header item emitted in lines 1-3 of profileN.data."
 
@@ -7826,7 +7826,7 @@ rust_target = "crates/spyres-star/src/io/profile/writer.rs::format_star_profile_
 python_name = ""
 status = "ported"
 transform = "header_item"
-evidence = "crates/spyres-star/src/io/profile/writer.rs; exercised bit-identically in 102 strict case(s): astero/astero_adipls, astero/astero_gyre, astero/example_astero (+99 more)"
+evidence = "crates/spyres-star/src/io/profile/writer.rs; format only; value masked (provenance skip) in 102 strict case(s): astero/astero_adipls, astero/astero_gyre, astero/example_astero (+99 more)"
 issues = []
 notes = "Scalar header item emitted in lines 1-3 of profileN.data."
 
@@ -8092,7 +8092,7 @@ rust_target = "crates/spyres-star/src/io/profile/writer.rs::format_star_profile_
 python_name = ""
 status = "ported"
 transform = "header_item"
-evidence = "crates/spyres-star/src/io/profile/writer.rs; exercised bit-identically in 102 strict case(s): astero/astero_adipls, astero/astero_gyre, astero/example_astero (+99 more)"
+evidence = "crates/spyres-star/src/io/profile/writer.rs; format only; value masked (provenance skip) in 102 strict case(s): astero/astero_adipls, astero/astero_gyre, astero/example_astero (+99 more)"
 issues = []
 notes = "Scalar header item emitted in lines 1-3 of profileN.data."
 
@@ -12442,7 +12442,7 @@ rust_target = "crates/spyres-star/src/io/profile/writer.rs::format_star_profile_
 python_name = ""
 status = "ported"
 transform = "header_item"
-evidence = "crates/spyres-star/src/io/profile/writer.rs; exercised bit-identically in 102 strict case(s): astero/astero_adipls, astero/astero_gyre, astero/example_astero (+99 more)"
+evidence = "crates/spyres-star/src/io/profile/writer.rs; format only; value masked (provenance skip) in 102 strict case(s): astero/astero_adipls, astero/astero_gyre, astero/example_astero (+99 more)"
 issues = []
 notes = "Scalar header item emitted in lines 1-3 of profileN.data."
 
@@ -12465,7 +12465,7 @@ rust_target = "crates/spyres-star/src/io/profile/writer.rs::format_star_profile_
 python_name = ""
 status = "ported"
 transform = "header_item"
-evidence = "crates/spyres-star/src/io/profile/writer.rs; exercised bit-identically in 102 strict case(s): astero/astero_adipls, astero/astero_gyre, astero/example_astero (+99 more)"
+evidence = "crates/spyres-star/src/io/profile/writer.rs; format only; value masked (provenance skip) in 102 strict case(s): astero/astero_adipls, astero/astero_gyre, astero/example_astero (+99 more)"
 issues = []
 notes = "Scalar header item emitted in lines 1-3 of profileN.data."
 

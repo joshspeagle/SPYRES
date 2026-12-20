@@ -63,6 +63,13 @@ def count_fragment(path: pathlib.Path) -> dict[str, Any]:
             internal sum consistency check fails.
     """
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    has_rows = "rows" in raw
+    has_writes = "internal_writes" in raw
+    if not has_rows and not has_writes:
+        raise ValueError(
+            f"{path.name}: fragment must declare 'rows' or 'internal_writes'"
+        )
+
     raw_rows = raw.get("rows", [])
     if not isinstance(raw_rows, list):
         raise ValueError(f"{path.name}: 'rows' must be a list of tables")
@@ -72,7 +79,12 @@ def count_fragment(path: pathlib.Path) -> dict[str, Any]:
         raise ValueError(
             f"{path.name}: 'internal_writes' must be a list of tables"
         )
+    if not raw_rows and not raw_writes:
+        raise ValueError(
+            f"{path.name}: fragment contains zero rows and zero internal_writes"
+        )
 
+    is_columns_fragment = path.name == "columns.toml"
     by_kind: collections.Counter[str] = collections.Counter()
     by_status: collections.Counter[str] = collections.Counter()
     non_seed_by_status: collections.Counter[str] = collections.Counter()
@@ -81,7 +93,11 @@ def count_fragment(path: pathlib.Path) -> dict[str, Any]:
         collections.defaultdict(collections.Counter)
     )
     prefix_exercised: collections.Counter[str] = collections.Counter()
+    prefix_format_only: collections.Counter[str] = collections.Counter()
     prefix_not_exercised: collections.Counter[str] = collections.Counter()
+    prefix_ported_not_exercised: collections.Counter[str] = (
+        collections.Counter()
+    )
     m0_seed_rows = 0
 
     for idx, item in enumerate(raw_rows):
@@ -111,23 +127,43 @@ def count_fragment(path: pathlib.Path) -> dict[str, Any]:
         )
         prefix_totals[prefix] += 1
         prefix_status[prefix][status_val] += 1
-        ev_lower = entry.evidence.lower()
-        if "not exercised" in ev_lower:
-            prefix_not_exercised[prefix] += 1
-        elif ev_lower.strip():
-            prefix_exercised[prefix] += 1
+        if is_columns_fragment:
+            ev_lower = entry.evidence.lower()
+            is_fmt = "format only; value masked (provenance skip)" in ev_lower
+            is_not = "not exercised" in ev_lower
+            is_ex = (
+                "exercised bit-identically" in ev_lower
+                or "exercised via" in ev_lower
+            )
+            if int(is_fmt) + int(is_not) + int(is_ex) != 1:
+                raise ValueError(
+                    f"{path.name}: rows[{idx}] ({entry.mesa_name}) has "
+                    f"ambiguous or unclassified column evidence: "
+                    f"{entry.evidence!r}"
+                )
+            if is_fmt:
+                prefix_format_only[prefix] += 1
+            elif is_not:
+                prefix_not_exercised[prefix] += 1
+                if status_val == "ported":
+                    prefix_ported_not_exercised[prefix] += 1
+            else:
+                prefix_exercised[prefix] += 1
 
     total_rows = len(raw_rows)
     non_seed_rows = total_rows - m0_seed_rows
-    by_prefix: dict[str, dict[str, Any]] = {
-        prefix: {
+    by_prefix: dict[str, dict[str, Any]] = {}
+    for prefix in sorted(prefix_totals):
+        info: dict[str, Any] = {
             "total": prefix_totals[prefix],
             "by_status": _sorted_counts(prefix_status[prefix]),
-            "exercised": prefix_exercised[prefix],
-            "not_exercised": prefix_not_exercised[prefix],
         }
-        for prefix in sorted(prefix_totals)
-    }
+        if is_columns_fragment:
+            info["exercised"] = prefix_exercised[prefix]
+            info["format_only"] = prefix_format_only[prefix]
+            info["not_exercised"] = prefix_not_exercised[prefix]
+            info["ported_not_exercised"] = prefix_ported_not_exercised[prefix]
+        by_prefix[prefix] = info
 
     if sum(by_status.values()) != total_rows:
         raise ValueError(f"{path.name}: status counts do not sum to total_rows")
@@ -139,6 +175,25 @@ def count_fragment(path: pathlib.Path) -> dict[str, Any]:
         raise ValueError(
             f"{path.name}: prefix totals do not sum to non_seed_rows"
         )
+
+    column_evidence_summary: dict[str, int] | None = None
+    if is_columns_fragment:
+        column_evidence_summary = {
+            "exercised": sum(prefix_exercised.values()),
+            "format_only": sum(prefix_format_only.values()),
+            "not_exercised": sum(prefix_not_exercised.values()),
+            "ported_not_exercised": sum(prefix_ported_not_exercised.values()),
+        }
+        classified_total = (
+            column_evidence_summary["exercised"]
+            + column_evidence_summary["format_only"]
+            + column_evidence_summary["not_exercised"]
+        )
+        if classified_total != non_seed_rows:
+            raise ValueError(
+                f"{path.name}: column evidence counts do not sum to "
+                "non_seed_rows"
+            )
 
     iw_by_status: collections.Counter[str] = collections.Counter()
     iw_unique_keys: set[tuple[str, str]] = set()
@@ -164,7 +219,7 @@ def count_fragment(path: pathlib.Path) -> dict[str, Any]:
         iw_by_status[status_raw] += 1
         iw_unique_keys.add((namelist_raw.lower(), mesa_name_raw.lower()))
 
-    return {
+    result: dict[str, Any] = {
         "fragment": path.name,
         "total_rows": total_rows,
         "m0_seed_rows": m0_seed_rows,
@@ -177,6 +232,9 @@ def count_fragment(path: pathlib.Path) -> dict[str, Any]:
         "internal_writes_by_status": _sorted_counts(iw_by_status),
         "internal_writes_unique_keys": len(iw_unique_keys),
     }
+    if column_evidence_summary is not None:
+        result["column_evidence_summary"] = column_evidence_summary
+    return result
 
 
 def count_fragments(paths: Sequence[pathlib.Path]) -> dict[str, Any]:
@@ -244,11 +302,21 @@ def _format_text(report: dict[str, Any]) -> str:
         lines.append(f"  by_status: {rep['by_status']}")
         lines.append(f"  non_seed_by_status: {rep['non_seed_by_status']}")
         for prefix, info in rep["by_prefix"].items():
-            lines.append(
+            line = (
                 f"  prefix {prefix}: total={info['total']} "
-                f"by_status={info['by_status']} "
-                f"exercised={info['exercised']} "
-                f"not_exercised={info['not_exercised']}"
+                f"by_status={info['by_status']}"
+            )
+            if "exercised" in info:
+                line += (
+                    f" exercised={info['exercised']}"
+                    f" format_only={info['format_only']}"
+                    f" not_exercised={info['not_exercised']}"
+                    f" ported_not_exercised={info['ported_not_exercised']}"
+                )
+            lines.append(line)
+        if "column_evidence_summary" in rep:
+            lines.append(
+                f"  column_evidence_summary: {rep['column_evidence_summary']}"
             )
         if rep["internal_writes_total"]:
             lines.append(
