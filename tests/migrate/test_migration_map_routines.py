@@ -47,9 +47,21 @@ def _seed_synthetic_repo(root: pathlib.Path) -> pathlib.Path:
         'python_name = ""\n'
         'status = "ported"\n'
         'transform = "rename:sym_one"\n'
-        'evidence = "crates/spyres-star/src/evolve.rs"\n'
+        'evidence = "case:star/demo"\n'
         "issues = []\n"
         'notes = "Explicit override."\n',
+    )
+    _write(
+        root / "benchmarks" / "history_harness" / "case_manifest.toml",
+        '[[cases]]\nsuite = "star"\ncase = "demo"\n',
+    )
+    _write(
+        root / "benchmarks" / "migration_map_evidence_allowlist.toml",
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        'fragments = ["routines.toml"]\n\n'
+        "[fragment_max_warnings]\n"
+        '"routines.toml" = 5\n',
     )
 
     dash_dir = root / "benchmarks" / "dashboard"
@@ -225,8 +237,18 @@ def test_real_repo_routines_and_deferred_issues(
 
     expected_routines = int(inv["header"]["routines"])
     routine_rows = loaded.by_kind(schema.EntryKind.ROUTINE)
+    seed_rows = [
+        r for r in routine_rows if r.identity_key in check.M0_SEED_IDENTITY_KEYS
+    ]
+    assert len(seed_rows) == 1
+    assert seed_rows[0].identity_key == ("routine", "do_evolve_step_part1")
+    scoped_rows = [
+        r
+        for r in routine_rows
+        if r.identity_key not in check.M0_SEED_IDENTITY_KEYS
+    ]
     assert len(records) == expected_routines
-    assert len(routine_rows) == expected_routines
+    assert len(scoped_rows) == expected_routines
     assert loaded.routine_table_count == expected_routines
     assert loaded.routine_override_count == 1
     assert loaded.deferred_issue_count >= 21
@@ -263,18 +285,21 @@ def test_real_repo_routines_and_deferred_issues(
     kap_get = loaded.get_routine("star/private/kap_support.f90", "get_kap")
     assert kap_get is not None
     assert kap_get.status == schema.MigrationStatus.PARTIAL
-    assert "#286" in kap_get.issues
+    assert "#2000" in kap_get.issues
     assert "#1858" in kap_get.issues
 
     # Stella deferred_scope carries #172.
-    stella_rows = [r for r in routine_rows if r.mesa_name.startswith("stella/")]
-    assert len(stella_rows) == 238
+    expected_stella = sum(
+        1 for rec in records if rec.upstream_path.startswith("stella/")
+    )
+    stella_rows = [r for r in scoped_rows if r.mesa_name.startswith("stella/")]
+    assert len(stella_rows) == expected_stella
     assert all(
         r.status == schema.MigrationStatus.DEFERRED and "#172" in r.issues
         for r in stella_rows
     )
 
-    # Verified deferred_169 file:line matches across real snapshot issues.
+    # Expected deferred_169 file:line matches across real snapshot issues.
     remesh = loaded.get_routine("star/private/adjust_mesh.f90", "remesh")
     assert remesh is not None and "#250" in remesh.issues
     getf2 = loaded.get_routine("mtx/public/mtx_solve_routines.inc", "my_getf2")
@@ -419,6 +444,15 @@ def test_synthetic_routine_levels_overrides_and_snapshots(
     assert alt_unmapped is not None and alt_unmapped.issues == ("#777",)
 
     # --no-routines validates fragment rows only.
+    no_routines_allowlist = tmp_path / "no_routines_allowlist.toml"
+    _write(
+        no_routines_allowlist,
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        'fragments = ["routines.toml"]\n\n'
+        "[fragment_max_warnings]\n"
+        '"routines.toml" = 0\n',
+    )
     rc_no = cli.main(
         [
             "map",
@@ -427,6 +461,8 @@ def test_synthetic_routine_levels_overrides_and_snapshots(
             str(map_dir),
             "--repo-root",
             str(tmp_path),
+            "--evidence-allowlist",
+            str(no_routines_allowlist),
             "--no-routines",
             "--json",
         ]
@@ -437,10 +473,18 @@ def test_synthetic_routine_levels_overrides_and_snapshots(
     assert no_payload["entry_count"] == 1
 
     # Roundtrip synthesized rows through dump_fragment_toml.
-    rt_dir = tmp_path / "rt"
+    rt_dir = tmp_path / "rt" / "migration_map"
     _write(
         rt_dir / "routines.toml",
         store.dump_fragment_toml(loaded.by_kind(schema.EntryKind.ROUTINE)),
+    )
+    _write(
+        rt_dir.parent / "migration_map_evidence_allowlist.toml",
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        'fragments = ["routines.toml"]\n\n'
+        "[fragment_max_warnings]\n"
+        '"routines.toml" = 5\n',
     )
     rt_report = check.check_migration_map(
         rt_dir, tmp_path, include_routines=False
@@ -479,7 +523,7 @@ def test_error_handling_for_snapshots_targets_and_partial_sources(
         'python_name = ""\n'
         'status = "ported"\n'
         'transform = "split:sym_one+sym_two"\n'
-        'evidence = "crates/spyres-star/src/evolve.rs"\n'
+        'evidence = "case:star/demo"\n'
         "issues = []\n",
     )
     _write(
@@ -514,7 +558,7 @@ def test_duplicate_fragment_override_and_malformed_snapshot_fail(
         'python_name = ""\n'
         'status = "ported"\n'
         'transform = "rename:sym_one"\n'
-        'evidence = "crates/spyres-star/src/evolve.rs"\n'
+        'evidence = "case:star/demo"\n'
         "issues = []\n",
     )
     rep_dup = check.check_migration_map(map_dir, tmp_path)

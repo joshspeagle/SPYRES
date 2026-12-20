@@ -1,0 +1,29 @@
+id = "cfg_ovr_004_cli_override_toml"
+warning_class = "overwrite"
+description = "CLI --set override supersedes base spyres-config/1 TOML value for controls.mesh_delta_coeff."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-OVR-004"
+subject = "controls.mesh_delta_coeff"
+warning_code = "CFG-OVR-004:controls.mesh_delta_coeff"
+severity = "warn"
+effective_value = 0.4
+sources = [
+  { loc = "spyres.toml:9", file = "spyres.toml", line = 9, key = "mesh_delta_coeff", text = "mesh_delta_coeff = 0.8" },
+  { loc = "cli_overrides.toml:6", file = "cli_overrides.toml", line = 6, key = "mesh_delta_coeff", text = "mesh_delta_coeff = 0.4" },
+]
+upstream_ref = "star/private/ctrls_io.f90:1505"
+
+[[expected_provenance]]
+key = "controls.mesh_delta_coeff"
+namelist = "controls"
+effective_value = 0.4
+writes = [
+  { seq = 1, stage_id = "stage_1", kind = "InlistAssignment", value = 0.8, loc = "spyres.toml:9", file = "spyres.toml", line = 9 },
+  { seq = 2, stage_id = "stage_1", kind = "ExplicitOverride", value = 0.4, loc = "cli_overrides.toml:6", file = "cli_overrides.toml", line = 6 },
+]

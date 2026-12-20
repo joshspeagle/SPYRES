@@ -111,8 +111,8 @@ pub use screen::{
 };
 pub use spyres_math::Quad;
 pub use types::{
-    NetError, NetEvalResult, NetGeneralInfo, ReaclibKind, ReactionKind,
-    ScreenPairParams, APPROX21_CO56_NUM_MESA_REACTIONS,
+    require_defined, NetError, NetEvalResult, NetGeneralInfo, ReaclibKind,
+    ReactionKind, ScreenPairParams, APPROX21_CO56_NUM_MESA_REACTIONS,
     APPROX21_CO56_NUM_REACTIONS, APPROX21_NUM_MESA_REACTIONS,
     APPROX21_NUM_REACTIONS, MAX_SAFE_LOGT_FOR_RATES, NRATTAB, NUM_RVS,
     RATTAB_TEMP_LO, RATTAB_THI, RATTAB_TLO, RATTAB_TSTP,
@@ -303,5 +303,5 @@ pub fn net_get_symbolic_d_dxdt_dx<'s>(
         g.use_suzuki_weak_rates,
         true,
     )?;
-    Ok(res.d_dxdt_dx)
+    require_defined(res.d_dxdt_dx, "d_dxdt_dx")
 }

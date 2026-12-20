@@ -201,19 +201,22 @@ pub struct HenyeySolverReport {
 /// Computes the initial Newton step damping factor `correction_factor` $\in (0, 1]$
 /// from `scale_correction_norm`, `scale_max_correction`, and [`apply_bdomain`]
 /// (`star_solver.f90:391-416` and `solver_support.f90:623-730`).
-#[must_use]
+///
+/// # Errors
+/// As [`compute_model_correction_norms`]: upstream stops the iteration when
+/// `sizeB` sets `ierr` (`star/private/star_solver.f90:359-374`).
 pub fn compute_corr_coeff(
     model: &StarModel,
     nz: usize,
     nvar: usize,
     dx_scaled: &[f64],
     x_scale: &[f64],
-) -> f64 {
+) -> Result<f64, StarError> {
     if nz == 0 || nvar == 0 || dx_scaled.len() < nz * nvar {
-        return 1.0;
+        return Ok(1.0);
     }
     let (correction_norm, max_correction) =
-        compute_model_correction_norms(model, nz, nvar, dx_scaled, x_scale);
+        compute_model_correction_norms(model, nz, nvar, dx_scaled, x_scale)?;
     let c = &model.controls;
     let scale_max_corr = if c.scale_max_correction == 0.0 {
         1.0e99
@@ -258,7 +261,7 @@ pub fn compute_corr_coeff(
         &mut soln_copy,
         &mut correction_factor,
     );
-    correction_factor
+    Ok(correction_factor)
 }
 
 /// `s% xh_start`, the copy of `xh` that `save_start_values` takes
@@ -610,8 +613,9 @@ fn stepdump_loc(loc: Option<(usize, usize)>) -> [i64; 2] {
     loc.map_or([-1, -1], |(k, j)| [k as i64 + 1, j as i64 + 1])
 }
 
-/// Writes the `CALL` record and, at the first call of a model, the `STATE`,
-/// `DM` and `EQU` records (`star_solver.f90:274-282`, `#372`).
+/// Writes the `CALL` record and, at the first call of a model (every call
+/// with `SPYRES_STEPDUMP_EVERY_CALL`), the `STATE`, `DM`, `AUX` and `EQU`
+/// records (`star_solver.f90:274-282`, `#372`, `#342`).
 fn stepdump_call(
     model: &StarModel,
     sys: &HenyeySystem,
@@ -633,7 +637,7 @@ fn stepdump_call(
                 &[model.dt, residual_norm, max_residual],
                 &stepdump_loc(loc),
             );
-            if !new_model {
+            if !new_model && !crate::io::stepdump::every_call() {
                 return;
             }
             let nvh = model.layout.nvar_hydro;

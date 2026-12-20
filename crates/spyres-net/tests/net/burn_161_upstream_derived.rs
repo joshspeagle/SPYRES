@@ -261,25 +261,25 @@ fn run_net_case_spec(c: &NetCaseSpec) {
     let id = c.id;
     assert_ulp_le(
         &format!("{id}.eps_nuc"),
-        res.eps_nuc,
+        res.eps_nuc.unwrap(),
         c.eps_nuc_bits,
         c.max_ulp,
     );
     assert_ulp_le(
         &format!("{id}.d_eps_nuc_dt"),
-        res.d_eps_nuc_dt,
+        res.d_eps_nuc_dt.unwrap(),
         c.d_eps_nuc_dt_bits,
         c.max_ulp,
     );
     assert_ulp_le(
         &format!("{id}.d_eps_nuc_drho"),
-        res.d_eps_nuc_drho,
+        res.d_eps_nuc_drho.unwrap(),
         c.d_eps_nuc_drho_bits,
         c.max_ulp,
     );
     assert_ulp_le(
         &format!("{id}.eps_neu_total"),
-        res.eps_neu_total,
+        res.eps_neu_total.unwrap(),
         c.eps_neu_bits,
         c.max_ulp,
     );
@@ -300,7 +300,7 @@ fn run_net_case_spec(c: &NetCaseSpec) {
     for &(iso, bits) in c.key_dxdt {
         assert_ulp_le(
             &format!("{id}.dxdt[{iso}]"),
-            res.dxdt[im[iso]],
+            res.dxdt.as_ref().unwrap()[im[iso]],
             bits,
             c.max_ulp,
         );
@@ -308,7 +308,7 @@ fn run_net_case_spec(c: &NetCaseSpec) {
     for &(iso, bits) in c.key_ddxdt_dt {
         assert_ulp_le(
             &format!("{id}.d_dxdt_dt[{iso}]"),
-            res.d_dxdt_dt[im[iso]],
+            res.d_dxdt_dt.as_ref().unwrap()[im[iso]],
             bits,
             c.max_ulp,
         );
@@ -916,11 +916,12 @@ fn net_get_symbolic_forwards_use_3a_fl87_exact_0ulp() {
             ScreeningMode::Chugunov,
         )
         .unwrap();
+        let full_jac = full.d_dxdt_dx.as_deref().expect("full d_dxdt_dx");
         for idx in 0..(g_a21.num_isos * g_a21.num_isos) {
             assert_ulp_le(
                 &format!("approx21_sym_jac[{idx}]"),
                 sym[idx],
-                full.d_dxdt_dx[idx].to_bits(),
+                full_jac[idx].to_bits(),
                 0,
             );
         }

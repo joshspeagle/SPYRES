@@ -47,6 +47,8 @@ class MigrationMap:
     files: tuple[str, ...]
     entry_origins: Mapping[tuple[str, ...], str]
     internal_write_origins: Mapping[str, str]
+    entry_origin_list: tuple[str, ...] = ()
+    internal_write_origin_list: tuple[str, ...] = ()
     routine_table_count: int = 0
     routine_override_count: int = 0
     deferred_issue_count: int = 0
@@ -234,6 +236,8 @@ def _load_single_fragment(
     internal_writes: list[schema.InternalWriteEntry],
     seen_rows: dict[tuple[str, ...], str],
     seen_iws: dict[str, str],
+    entry_origin_list: list[str],
+    iw_origin_list: list[str],
     errors: list[str],
 ) -> None:
     relname = frag_path.name
@@ -272,6 +276,7 @@ def _load_single_fragment(
             errors.extend(row_errs)
             if entry is not None:
                 entries.append(entry)
+                entry_origin_list.append(origin)
 
     iw_raw = raw.get("internal_writes")
     if isinstance(iw_raw, list):
@@ -297,6 +302,7 @@ def _load_single_fragment(
             errors.extend(iw_errs)
             if iw_entry is not None:
                 internal_writes.append(iw_entry)
+                iw_origin_list.append(origin)
 
 
 def _infer_repo_root(map_dir: pathlib.Path) -> pathlib.Path | None:
@@ -338,6 +344,8 @@ def collect_map_state(
     internal_writes: list[schema.InternalWriteEntry] = []
     seen_rows: dict[tuple[str, ...], str] = {}
     seen_iws: dict[str, str] = {}
+    entry_origin_list: list[str] = []
+    iw_origin_list: list[str] = []
 
     for frag_path in frag_files:
         _load_single_fragment(
@@ -346,6 +354,8 @@ def collect_map_state(
             internal_writes=internal_writes,
             seen_rows=seen_rows,
             seen_iws=seen_iws,
+            entry_origin_list=entry_origin_list,
+            iw_origin_list=iw_origin_list,
             errors=errors,
         )
 
@@ -379,6 +389,7 @@ def collect_map_state(
                     continue
                 seen_rows[ident] = routine_res.origins[ident]
                 entries.append(r_entry)
+                entry_origin_list.append(routine_res.origins[ident])
                 kept_deferred_tags.update(
                     routine_res.deferred_tags_by_key.get(ident, ())
                 )
@@ -397,6 +408,8 @@ def collect_map_state(
         files=tuple(p.name for p in frag_files),
         entry_origins=seen_rows,
         internal_write_origins=seen_iws,
+        entry_origin_list=tuple(entry_origin_list),
+        internal_write_origin_list=tuple(iw_origin_list),
         routine_table_count=routine_table_count,
         routine_override_count=routine_override_count,
         deferred_issue_count=deferred_issue_count,

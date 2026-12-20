@@ -659,8 +659,7 @@ fn get_results_thermohaline_without_h1_returns_invalid_input() {
     inp.gradr = StarAdOrder1::constant(inp.grada.val - 0.1);
     inp.gradl_composition_term = -0.05;
     inp.face = GetResultsFace::Model {
-        alfa: 0.5,
-        beta_w: 0.5,
+        weights: Some((0.5, 0.5)),
     };
     let err = get_results(&mut m, k + 1, MltOption::Cox, &inp)
         .expect_err("thermohaline without h1 must error");

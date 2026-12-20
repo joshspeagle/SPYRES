@@ -34,13 +34,12 @@ DEFAULT_OUTPUT = pathlib.Path("docs") / "benchmarks" / "coverage-map.md"
 _PRE_AUDIT_DEFAULT_KEYS = ("PORTED", "PARTIAL", "STUB", "ABSENT")
 _TEST_GAP_ISSUE_NOTES: dict[str, str] = {
     "#295": "frozen JAX consistency tests while `#166` twins stay frozen",
-    "#286": (
+    "#1999": (
         "opt-in `op_mono` monochromatic opacity and radiative-levitation tests"
     ),
     "#1410": (
         "upstream `interp_2d` interior-knot unset-hint deferred bug, `#169`"
     ),
-    "#1606": "`GYRE` `DGESVD` NaN sign-bit oracle records",
 }
 
 
@@ -161,10 +160,10 @@ def _build_structural_status_bullets(
             "markers declared in `benchmarks/history_harness/known_gaps.toml`."
         )
 
-    op_mono_cnt = test_gap_issues.get("#286", 0)
+    op_mono_cnt = test_gap_issues.get("#1999", 0)
     if op_mono_cnt > 0:
         bullets.append(
-            "- **Opt-In Monochromatic Opacity Bundles (`#286`)**: The "
+            "- **Opt-In Monochromatic Opacity Bundles (`#1999`)**: The "
             f"`{op_mono_cnt}` `#[ignore]` `op_mono` opacity and "
             "radiative-levitation checks run on demand via "
             "`cargo test -- --ignored` when the opt-in `op_mono_op4stars` "

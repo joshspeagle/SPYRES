@@ -29,9 +29,9 @@ class WdAccSmallDmStarExtras:
         "data_for_extra_history_columns": "extra_history_columns",
         "data_for_extra_profile_columns": "extra_profile_columns",
         "extras_after_evolve": "extras_after_evolve",
-        "extras_controls": "restart",
+        "extras_controls": "other_photo_read",
         "extras_finish_step": "extras_finish_step",
-        "extras_photo_read": "restart",
+        "extras_photo_read": "other_photo_read",
         "extras_photo_write": "other_photo_write",
         "extras_startup": "extras_startup",
         "how_many_extra_history_columns": "extra_history_columns",
@@ -43,6 +43,15 @@ class WdAccSmallDmStarExtras:
         self._h1_acc_abund = 0.0
         self._h1_init_surf_abund = 0.0
         self.all_ok = True
+
+    def other_photo_read(
+        self, _state: dict[str, Any], records: list[bytes]
+    ) -> None:
+        """Restore `initial_h1_mass` and `h1_init_surf_abund` (`:62-67`)."""
+        (
+            self._initial_h1_mass,
+            self._h1_init_surf_abund,
+        ) = _helpers.unpack_photo_records("wd_acc_small_dm", records, "<2d")
 
     def other_photo_write(self, _state: dict[str, Any]) -> list[bytes]:
         """`extras_photo_write` (`:70-73`)."""
@@ -56,10 +65,7 @@ class WdAccSmallDmStarExtras:
         """Record initial `H1` mass and surface abundance (`:62-67, 76-109`)."""
         self._h1_acc_abund = float(state["accretion_h1"])
         if restart:
-            raise NotImplementedError(
-                "wd_acc_small_dm: extras_startup(restart=True) requires "
-                "other_photo_read in spyres-star (#150)"
-            )
+            return
         nz = int(state["nz"])
         dm = state["dm"]
         xa_h1 = state["xa_h1"]

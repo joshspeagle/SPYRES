@@ -139,7 +139,12 @@ fn eval_net_with_work_for_model(
     WorkEvalOut {
         work: w,
         dydt,
-        scalars: out,
+        scalars: (
+            out.0,
+            out.1.expect("d_eps_nuc_dT"),
+            out.2.expect("d_eps_nuc_dRho"),
+            out.3,
+        ),
     }
 }
 
@@ -153,38 +158,48 @@ fn assert_direct_cgs_outputs_match(
     match w.outputs() {
         NetWorkOutputs::DirectCgs {
             eps_nuc_categories,
-            d_eps_nuc_dx,
+            d_eps_nuc_dx: Some(d_eps_nuc_dx),
             dxdt,
-            d_dxdt_dt,
-            d_dxdt_drho,
-            d_dxdt_dx,
+            d_dxdt_dt: Some(dxdt_dt),
+            d_dxdt_drho: Some(d_dxdt_drho),
+            d_dxdt_dx: Some(jac),
         } => {
+            let res_cats = res.eps_nuc_categories.expect("categories");
             for c in 0..NUM_CATEGORIES {
                 assert_eq!(
                     eps_nuc_categories[c].to_bits(),
-                    res.eps_nuc_categories[c].to_bits(),
+                    res_cats[c].to_bits(),
                     "{net_name} DirectCgs cat[{c}]"
                 );
             }
             for i in 0..ni {
-                assert_eq!(dxdt[i].to_bits(), res.dxdt[i].to_bits());
+                assert_eq!(
+                    dxdt[i].to_bits(),
+                    res.dxdt.as_ref().unwrap()[i].to_bits()
+                );
                 assert_eq!(
                     d_eps_nuc_dx[i].to_bits(),
-                    res.d_eps_nuc_dx[i].to_bits()
+                    res.d_eps_nuc_dx.as_ref().unwrap()[i].to_bits()
                 );
-                assert_eq!(d_dxdt_dt[i].to_bits(), res.d_dxdt_dt[i].to_bits());
+                assert_eq!(
+                    dxdt_dt[i].to_bits(),
+                    res.d_dxdt_dt.as_ref().unwrap()[i].to_bits()
+                );
                 assert_eq!(
                     d_dxdt_drho[i].to_bits(),
-                    res.d_dxdt_drho[i].to_bits()
+                    res.d_dxdt_drho.as_ref().unwrap()[i].to_bits()
                 );
                 for j in 0..ni {
                     let k = i * ni + j;
                     assert_eq!(
-                        d_dxdt_dx[k].to_bits(),
-                        res.d_dxdt_dx[k].to_bits()
+                        jac[k].to_bits(),
+                        res.d_dxdt_dx.as_ref().unwrap()[k].to_bits()
                     );
                 }
             }
+        }
+        NetWorkOutputs::DirectCgs { .. } => {
+            panic!("{net_name} DirectCgs derivatives unset after a full eval");
         }
         NetWorkOutputs::Molar { .. } => {
             panic!("{net_name} must populate NetWorkOutputs::DirectCgs");
@@ -210,37 +225,52 @@ fn verify_approx21_net_direct_export(net_name: &str) {
     let eval_work = eval_net_with_work_for_model(&g, &model);
     let w = eval_work.work;
     let work_scalars = eval_work.scalars;
-    assert_eq!(work_scalars.0.to_bits(), res.eps_nuc.to_bits());
-    assert_eq!(work_scalars.1.to_bits(), res.d_eps_nuc_dt.to_bits());
-    assert_eq!(work_scalars.2.to_bits(), res.d_eps_nuc_drho.to_bits());
-    assert_eq!(work_scalars.3.to_bits(), res.eps_neu_total.to_bits());
-    assert!(w.eps_neu_total.is_nan());
-    assert!(eval_work.dydt.iter().flatten().all(|q| q.is_nan()));
+    assert_eq!(work_scalars.0.to_bits(), res.eps_nuc.unwrap().to_bits());
+    assert_eq!(
+        work_scalars.1.to_bits(),
+        res.d_eps_nuc_dt.unwrap().to_bits()
+    );
+    assert_eq!(
+        work_scalars.2.to_bits(),
+        res.d_eps_nuc_drho.unwrap().to_bits()
+    );
+    assert_eq!(
+        work_scalars.3.to_bits(),
+        res.eps_neu_total.unwrap().to_bits()
+    );
+    // Upstream never writes `n% dydt` on the `approx21` path
+    // (`net/private/net_eval.f90:218-238`, #1991): the caller's buffer keeps
+    // the `Quad::ONE` it was given.
+    assert!(eval_work
+        .dydt
+        .iter()
+        .flatten()
+        .all(|q| q.to_bits() == Quad::ONE.to_bits()));
 
-    assert_eq!(model.eps_nuc[0].to_bits(), res.eps_nuc.to_bits());
+    assert_eq!(model.eps_nuc[0].to_bits(), res.eps_nuc.unwrap().to_bits());
     assert_eq!(
         model.eps_nuc_neu_total[0].to_bits(),
-        res.eps_neu_total.to_bits()
+        res.eps_neu_total.unwrap().to_bits()
     );
     assert_eq!(
         model.d_epsnuc_dlnd[0].to_bits(),
-        (res.d_eps_nuc_drho * model.rho[0]).to_bits()
+        (res.d_eps_nuc_drho.unwrap() * model.rho[0]).to_bits()
     );
     assert_eq!(
         model.d_epsnuc_dlnt[0].to_bits(),
-        (res.d_eps_nuc_dt * model.t[0]).to_bits()
+        (res.d_eps_nuc_dt.unwrap() * model.t[0]).to_bits()
     );
 
     let (mut m_nojac, _) = build_single_zone_model(net_name, 8.95, 7.60, &mix);
     do_net(&mut m_nojac, &g, true).expect("do_net skip_jacobian");
-    let cat_sum: f64 = res.eps_nuc_categories.iter().sum();
+    let cat_sum: f64 = res.eps_nuc_categories.expect("categories").iter().sum();
     let alfa = if cat_sum.abs() < 1.0e-10 {
         1.0
     } else {
-        res.eps_nuc / cat_sum
+        res.eps_nuc.unwrap() / cat_sum
     };
     for c in 0..NUM_CATEGORIES {
-        let expected_cat = res.eps_nuc_categories[c] * alfa;
+        let expected_cat = res.eps_nuc_categories.as_ref().unwrap()[c] * alfa;
         assert_eq!(
             model.aux.eps_nuc_categories[0][c].to_bits(),
             expected_cat.to_bits(),
@@ -258,28 +288,28 @@ fn verify_approx21_net_direct_export(net_name: &str) {
     for i in 0..ni {
         assert_eq!(
             model.dxdt_nuc[i].to_bits(),
-            res.dxdt[i].to_bits(),
+            res.dxdt.as_ref().unwrap()[i].to_bits(),
             "{net_name} dxdt[{i}]"
         );
         assert_eq!(
             model.d_epsnuc_dx[i].to_bits(),
-            res.d_eps_nuc_dx[i].to_bits(),
+            res.d_eps_nuc_dx.as_ref().unwrap()[i].to_bits(),
             "{net_name} d_epsnuc_dx[{i}]"
         );
         assert_eq!(
             model.d_dxdt_nuc_dlnd[i].to_bits(),
-            (res.d_dxdt_drho[i] * model.rho[0]).to_bits(),
+            (res.d_dxdt_drho.as_ref().unwrap()[i] * model.rho[0]).to_bits(),
             "{net_name} d_dxdt_nuc_dlnd[{i}]"
         );
         assert_eq!(
             model.d_dxdt_nuc_dlnt[i].to_bits(),
-            (res.d_dxdt_dt[i] * model.t[0]).to_bits(),
+            (res.d_dxdt_dt.as_ref().unwrap()[i] * model.t[0]).to_bits(),
             "{net_name} d_dxdt_nuc_dlnt[{i}]"
         );
         for j in 0..ni {
             assert_eq!(
                 model.d_dxdt_nuc_dx[i * ni + j].to_bits(),
-                res.d_dxdt_dx[i * ni + j].to_bits(),
+                res.d_dxdt_dx.as_ref().unwrap()[i * ni + j].to_bits(),
                 "{net_name} d_dxdt_nuc_dx[{i},{j}]"
             );
         }
@@ -287,9 +317,63 @@ fn verify_approx21_net_direct_export(net_name: &str) {
     assert_direct_cgs_outputs_match(net_name, &g, &w, &res);
 }
 
+/// After an `approx21` `just_dxdt` evaluation the derivative outputs, which
+/// upstream never sets (`net/private/net_eval.f90:384`, #1993), have no value:
+/// the scalar derivatives and the `DirectCgs` derivative slices are `None`.
+#[test]
+fn test_approx21_just_dxdt_leaves_derivatives_unset() {
+    let mix = [("he4", 0.08), ("c12", 0.42), ("o16", 0.5)];
+    let (model, g) = build_single_zone_model("approx21.net", 8.95, 7.60, &mix);
+    let rf = vec![1.0_f64; g.num_reactions];
+    let mut w = NetWorkState::new(&g);
+    let mut dydt = vec![[Quad::ZERO; NUM_RVS]; g.num_isos];
+    let out = eval_net_with_work(
+        &g,
+        &mut w,
+        &mut dydt,
+        true,
+        &model.xa,
+        model.t[0],
+        model.ln_t[0] / LN10,
+        model.rho[0],
+        model.lnd[0] / LN10,
+        model.abar[0],
+        model.zbar[0],
+        model.z2bar[0],
+        model.ye[0],
+        model.eta[0],
+        model.eos_d_dlnt[0][I_ETA],
+        model.eos_d_dlnd[0][I_ETA],
+        &rf,
+        model.controls.weak_rate_factor,
+        model.controls.screening_mode,
+        model.job.use_3a_fl87,
+        model.job.use_suzuki_weak_rates,
+    )
+    .expect("eval_net_with_work just_dxdt");
+    assert!(out.1.is_none() && out.2.is_none());
+    match w.outputs() {
+        NetWorkOutputs::DirectCgs {
+            d_eps_nuc_dx,
+            d_dxdt_dt,
+            d_dxdt_drho,
+            d_dxdt_dx,
+            ..
+        } => {
+            assert!(d_eps_nuc_dx.is_none());
+            assert!(d_dxdt_dt.is_none());
+            assert!(d_dxdt_drho.is_none());
+            assert!(d_dxdt_dx.is_none());
+        }
+        NetWorkOutputs::Molar { .. } => {
+            panic!("approx21.net must populate NetWorkOutputs::DirectCgs");
+        }
+    }
+}
+
 /// Verifies `do_net` (`skip_jacobian` false and true) and `eval_net_with_work`
 /// on `doing_approx21` networks match direct `eval_net` exports bit-for-bit,
-/// select `NetWorkOutputs::DirectCgs`, and NaN-poison `dydt` and molar fields.
+/// select `NetWorkOutputs::DirectCgs`, and leave the caller's `dydt` unwritten.
 #[test]
 fn test_approx21_do_net_matches_eval_net_direct_export_bitwise() {
     for net_name in ["approx21.net", "approx21_plus_co56.net"] {
@@ -310,10 +394,14 @@ fn test_basic_net_eval_uses_molar_outputs_and_matches_eval_net() {
     assert!(!basic_net.doing_approx21);
     do_net(&mut basic_model, &basic_net, false).expect("basic do_net");
     let res_basic = eval_net_for_model(&basic_net, &basic_model);
+    let basic_deps_dx = res_basic
+        .d_eps_nuc_dx
+        .as_deref()
+        .expect("basic d_eps_nuc_dx");
     for i in 0..basic_net.num_isos {
         assert_eq!(
             basic_model.d_epsnuc_dx[i].to_bits(),
-            res_basic.d_eps_nuc_dx[i].to_bits()
+            basic_deps_dx[i].to_bits()
         );
     }
     let eval_work = eval_net_with_work_for_model(&basic_net, &basic_model);
@@ -324,10 +412,12 @@ fn test_basic_net_eval_uses_molar_outputs_and_matches_eval_net() {
             d_eps_nuc_dy,
             ..
         } => {
+            let basic_cats =
+                res_basic.eps_nuc_categories.expect("basic categories");
             for c in 0..NUM_CATEGORIES {
                 assert_eq!(
                     (QCONV * eps_nuc_categories_mev[c]).to_bits(),
-                    res_basic.eps_nuc_categories[c].to_bits()
+                    basic_cats[c].to_bits()
                 );
             }
             assert!(d_eps_nuc_dy.iter().all(|v| v.is_finite()));
@@ -373,7 +463,8 @@ fn assert_cat_sum_matches_eval_net(
     model.eta[0] = eos.res[I_ETA];
     let res = eval_net_for_model(g, model);
     let burn_cat_sum: f64 = cats.iter().sum();
-    let ref_cat_sum: f64 = res.eps_nuc_categories.iter().sum();
+    let ref_cat_sum: f64 =
+        res.eps_nuc_categories.expect("categories").iter().sum();
     assert!(
         (burn_cat_sum - ref_cat_sum).abs() / ref_cat_sum.abs().max(1.0e-30)
             < 5.0e-2,
@@ -567,6 +658,7 @@ fn eval_const_density_rhs(
         false,
     )
     .unwrap();
+    let d_eps_dt = d_eps_dt.expect("d_eps_nuc_dT");
     let mut f = vec![0.0; nvar];
     let mut dfdy = vec![0.0; nvar * nvar];
     let cv_temp = moments.cv * temp;
@@ -577,6 +669,8 @@ fn eval_const_density_rhs(
             d_dxdt_dx,
             ..
         } => {
+            let d_eps_nuc_dx = d_eps_nuc_dx.expect("d_eps_nuc_dx");
+            let d_dxdt_dx = d_dxdt_dx.expect("d_dxdt_dx");
             for j in 0..species {
                 f[j] = dxdt[j] / aion[j];
             }

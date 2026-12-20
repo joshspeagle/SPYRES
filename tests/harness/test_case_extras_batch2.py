@@ -987,6 +987,10 @@ class _ScalarFloatAdjustMdotExtras:
     def other_adjust_mdot(
         self, state: dict[str, Any], current_mdot: float
     ) -> float:
+        # MESA 26.4.1 aborts on step 1 at rotation_mix_info.f90:1335 (set_ST
+        # D_ST(2)=NaN) for +3.0e17 with unset accreted_material_j=0, whereas
+        # +1.5e15 completes step 1 cleanly (0 retries, rel_E_err=1.804e-12)
+        # before aborting on step 2; retry vs fatal stop tracked in #1946.
         mdot_new = float(current_mdot) + 1.5e15
         _AMJ_STEP_OBS.append({"expected_mdot": mdot_new})
         return mdot_new

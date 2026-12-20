@@ -45,9 +45,13 @@ pub fn do_brunt_b(model: &mut StarModel) -> Result<(), StarError> {
         model.aux.mixing.resize(nz);
     }
     if !model.controls.calculate_brunt_b {
-        // `brunt.f90:53-57`: set `brunt_B` and `unsmoothed_brunt_B` to NaN.
-        model.brunt_b.fill(f64::NAN);
-        model.aux.mixing.unsmoothed_brunt_b.fill(f64::NAN);
+        // `brunt.f90:53-57`: set `brunt_B` and `unsmoothed_brunt_B` to NaN
+        // (`set_nan` -> `SNAN_64 = 0x7FF0000000000001` in `utils_nan_dp.f90:33, 185`).
+        spyres_utils::nan::set_nan_dp_1d(&mut model.brunt_b, None);
+        spyres_utils::nan::set_nan_dp_1d(
+            &mut model.aux.mixing.unsmoothed_brunt_b,
+            None,
+        );
         return Ok(());
     }
     // `star/private/brunt.f90:59-73`: `other_brunt` (default
@@ -206,9 +210,13 @@ pub fn do_brunt_n2(model: &mut StarModel) -> Result<(), StarError> {
     }
     if !(model.controls.calculate_brunt_b && model.controls.calculate_brunt_n2)
     {
-        // `brunt.f90:128-132`: set `brunt_N2` and composition term to NaN.
-        model.brunt_n2.fill(f64::NAN);
-        model.aux.brunt_n2_composition_term.fill(f64::NAN);
+        // `brunt.f90:128-132`: set `brunt_N2` and composition term to NaN
+        // (`set_nan` -> `SNAN_64 = 0x7FF0000000000001` in `utils_nan_dp.f90:33, 185`).
+        spyres_utils::nan::set_nan_dp_1d(&mut model.brunt_n2, None);
+        spyres_utils::nan::set_nan_dp_1d(
+            &mut model.aux.brunt_n2_composition_term,
+            None,
+        );
         return Ok(());
     }
     model.brunt_n2.fill(0.0);

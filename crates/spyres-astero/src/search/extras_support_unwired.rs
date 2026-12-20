@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Unwired verbatim ports of remaining `astero/private/extras_support.f90`
-//! routines (`set_current_from_best`, `astero_extras_startup`,
+//! routines (`set_current_from_best`,
 //! `astero_how_many_extra_profile_columns`, and
 //! `astero_data_for_extra_profile_columns`).
 
@@ -97,22 +97,6 @@ pub fn set_current_from_best(
     Ok(())
 }
 
-/// Forwards run startup to the user `StarExtras` hook
-/// (`astero/private/extras_support.f90:995-1009`).
-///
-/// Upstream `alloc_extra_info` / `unpack_extra_info` are photo-state helpers
-/// marked N/A in `port_status_na/astero.toml`.
-///
-/// # Errors
-/// Propagates any [`StarError`] returned by `extras.extras_startup`.
-pub fn astero_extras_startup<E: StarExtras>(
-    extras: &mut E,
-    model: &mut StarModel,
-    restart: bool,
-) -> Result<(), StarError> {
-    extras.extras_startup(model, restart)
-}
-
 /// Returns the number of extra profile columns provided by `extras`
 /// (`astero/private/extras_support.f90:1080-1084`).
 ///
@@ -146,7 +130,7 @@ mod tests {
     use spyres_star::state::model::StarModel;
 
     use super::{
-        astero_data_for_extra_profile_columns, astero_extras_startup,
+        astero_data_for_extra_profile_columns,
         astero_how_many_extra_profile_columns, set_current_from_best,
     };
     use crate::inlist::controls::AsteroParamSet;
@@ -192,7 +176,8 @@ mod tests {
         assert_eq!(current.chi2, best.chi2);
 
         let mut extras = DefaultStarExtras;
-        astero_extras_startup(&mut extras, &mut model, false).unwrap();
+        spyres_star::StarExtras::extras_startup(&mut extras, &mut model, false)
+            .unwrap();
         assert_eq!(
             astero_how_many_extra_profile_columns(&extras, &model).unwrap(),
             0

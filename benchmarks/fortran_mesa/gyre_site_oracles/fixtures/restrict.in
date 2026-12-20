@@ -1,0 +1,20 @@
+&model
+/
+&mode
+   l = 0
+/
+&osc
+/
+&rot
+/
+&num
+   diff_scheme = 'COLLOC_GL2'
+   restrict_roots = .TRUE.
+/
+&scan
+   grid_type = 'FILE'
+   file = 'fixtures/scan_plain.txt'
+   freq_units = 'NONE'
+/
+&grid
+/

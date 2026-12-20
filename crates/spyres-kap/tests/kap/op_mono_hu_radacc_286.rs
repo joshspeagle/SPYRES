@@ -41,7 +41,7 @@ fn hex(s: &str) -> f64 {
 }
 
 #[test]
-#[ignore = "#286: needs the on-demand op_mono_op4stars bundle (MESA_OP_MONO_DATA_PATH) and about 1.3 GB"]
+#[ignore = "#1999: needs the on-demand op_mono_op4stars bundle (MESA_OP_MONO_DATA_PATH) and about 1.3 GB"]
 fn hu_radacc_matches_mesa_26_4_1_bit_for_bit() {
     let dir = std::env::var("MESA_OP_MONO_DATA_PATH").expect(
         "set MESA_OP_MONO_DATA_PATH to the OP4STARS_1.3/mono directory",

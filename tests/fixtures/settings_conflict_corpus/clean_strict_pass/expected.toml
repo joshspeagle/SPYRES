@@ -1,0 +1,9 @@
+id = "clean_strict_pass"
+warning_class = "clean"
+description = "Clean MESA setup with consistent controls and zero warnings; passes under --strict-config with exit code 0."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = true
+acknowledge = []
+expected_exit_code = 0
+expected_warnings = []

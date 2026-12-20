@@ -383,12 +383,12 @@ fn test_approx21_rfe56ec_lookup_independent_of_net_and_errors_on_short_slice() {
     )
     .expect("pert");
     assert_ne!(
-        out_std.eval.eps_nuc.to_bits(),
-        out_pert.eval.eps_nuc.to_bits()
+        out_std.eval.eps_nuc.unwrap().to_bits(),
+        out_pert.eval.eps_nuc.unwrap().to_bits()
     );
     assert_ne!(
-        out_std.eval.eps_neu_total.to_bits(),
-        out_pert.eval.eps_neu_total.to_bits()
+        out_std.eval.eps_neu_total.unwrap().to_bits(),
+        out_pert.eval.eps_neu_total.unwrap().to_bits()
     );
 
     let err =
@@ -573,14 +573,15 @@ fn test_approx21_caller_qs_affect_categories_neutrinos_and_pp() {
         let out_pert =
             eval_approx21_with_qs(&g, &x, 8.8, 5.0, 0.5, &rf, &qs, &neu_qs);
         assert_ne!(
-            out_std.eval.eps_neu_total.to_bits(),
-            out_pert.eval.eps_neu_total.to_bits()
+            out_std.eval.eps_neu_total.unwrap().to_bits(),
+            out_pert.eval.eps_neu_total.unwrap().to_bits()
         );
         assert!(out_std
             .eval
             .eps_nuc_categories
+            .expect("categories")
             .iter()
-            .zip(&out_pert.eval.eps_nuc_categories)
+            .zip(&out_pert.eval.eps_nuc_categories.expect("categories"))
             .any(|(a, b)| a.to_bits() != b.to_bits()));
 
         let mut x_pp = vec![0.0_f64; g.num_isos];
@@ -592,16 +593,16 @@ fn test_approx21_caller_qs_affect_categories_neutrinos_and_pp() {
         let pp_pert =
             eval_approx21_with_qs(&g, &x_pp, 7.3, 2.0, 0.0, &rf, &qs, &neu_qs);
         assert_ne!(
-            pp_std.eval.eps_nuc.to_bits(),
-            pp_pert.eval.eps_nuc.to_bits()
+            pp_std.eval.eps_nuc.unwrap().to_bits(),
+            pp_pert.eval.eps_nuc.unwrap().to_bits()
         );
         assert_ne!(
-            pp_std.eval.eps_neu_total.to_bits(),
-            pp_pert.eval.eps_neu_total.to_bits()
+            pp_std.eval.eps_neu_total.unwrap().to_bits(),
+            pp_pert.eval.eps_neu_total.unwrap().to_bits()
         );
         assert_ne!(
-            pp_std.eval.d_eps_nuc_dx[idx.ih1].to_bits(),
-            pp_pert.eval.d_eps_nuc_dx[idx.ih1].to_bits()
+            pp_std.eval.d_eps_nuc_dx.as_ref().unwrap()[idx.ih1].to_bits(),
+            pp_pert.eval.d_eps_nuc_dx.as_ref().unwrap()[idx.ih1].to_bits()
         );
     }
 }
@@ -658,8 +659,9 @@ fn test_approx21_symbolic_d_dxdt_dx_matches_numeric() {
             ScreeningMode::Extended,
         )
         .expect("sym");
-        assert_eq!(sym.len(), full.d_dxdt_dx.len());
-        for (a, b) in sym.iter().zip(&full.d_dxdt_dx) {
+        let full_jac = full.d_dxdt_dx.as_deref().expect("full d_dxdt_dx");
+        assert_eq!(sym.len(), full_jac.len());
+        for (a, b) in sym.iter().zip(full_jac) {
             assert_eq!(a.to_bits(), b.to_bits());
         }
     }

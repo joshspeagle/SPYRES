@@ -695,8 +695,8 @@ fn set_d_dsi(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
         }
     });
     if let Some(k) = err {
-        return Err(StarError::ConvergenceFailure(format!(
-            "set_D_DSI: face {} inside an unstable block is stable (star/private/rotation_mix_info.f90:757-768)",
+        return Err(StarError::InvalidInput(format!(
+            "set_D_DSI: face {} inside an unstable block is stable (star/private/rotation_mix_info.f90:757-765)",
             k + 1
         )));
     }
@@ -788,8 +788,8 @@ fn set_d_ssi(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
         }
     });
     if let Some(k) = bad {
-        return Err(StarError::ConvergenceFailure(format!(
-            "set_D_SSI: D_SSI > 1e100 at face {} (star/private/rotation_mix_info.f90:899-903)",
+        return Err(StarError::InvalidInput(format!(
+            "set_D_SSI: D_SSI > 1e100 at face {} (star/private/rotation_mix_info.f90:894-901)",
             k + 1
         )));
     }
@@ -849,8 +849,8 @@ fn set_d_gsf(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
             0.0
         };
         if is_bad(v) {
-            return Err(StarError::ConvergenceFailure(format!(
-                "set_D_GSF: bad v at face {} (star/private/rotation_mix_info.f90:986-991)",
+            return Err(StarError::InvalidInput(format!(
+                "set_D_GSF: bad v at face {} (star/private/rotation_mix_info.f90:985-994)",
                 i + 1
             )));
         }
@@ -983,6 +983,14 @@ pub(crate) fn calc_sige(
     }
 }
 
+fn set_st_mesa_error(what: &str, k: usize, lines: &str) -> StarError {
+    StarError::InvalidInput(format!(
+        "mesa_error in set_ST: bad {what} at face {} \
+         (star/private/rotation_mix_info.f90:{lines})",
+        k + 1
+    ))
+}
+
 /// `set_ST` (`star/private/rotation_mix_info.f90:1137-1346`): Spruit-Tayler
 /// dynamo diffusivity `D_ST` and viscosity `nu_ST`, with S.-C. Yoon's 2003
 /// modifications.
@@ -1052,10 +1060,7 @@ fn set_st(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
                 * spyres_math::pow3(xmagq)
                 * spyres_math::pow4(xmagwn);
             if is_bad(xmags0) {
-                return Err(StarError::ConvergenceFailure(format!(
-                    "set_ST: bad xmags0 at face {} (star/private/rotation_mix_info.f90:1203-1218)",
-                    k + 1
-                )));
+                return Err(set_st_mesa_error("xmags0", k, "1206-1220"));
             }
             xmageta0 = spyres_math::pow4(xmagq)
                 * spyres_math::pow6(xmagwn)
@@ -1100,10 +1105,7 @@ fn set_st(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
         if xmagnt > 0.0 && xmagnmu > 0.0 && xmags0 + xmags1 != 0.0 {
             xmagsm = xmags0 * xmags1 / (xmags0 + xmags1);
             if is_bad(xmagsm) {
-                return Err(StarError::ConvergenceFailure(format!(
-                    "set_ST: bad xmagsm at face {} (star/private/rotation_mix_info.f90:1250-1259)",
-                    k + 1
-                )));
+                return Err(set_st_mesa_error("xmagsm", k, "1252-1259"));
             }
             xmagqm = xmagq0 + xmagq1;
             xmagetam = xmageta0 * xmageta1 / (xmageta0 + xmageta1);
@@ -1163,10 +1165,7 @@ fn set_st(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
         rm.d_st[k] = f_min_mesa(xmagdif, xmagnu) * xmagfdif;
         rm.nu_st[k] = xmagnu * xmagfnu;
         if is_bad(rm.d_st[k]) {
-            return Err(StarError::ConvergenceFailure(format!(
-                "set_ST: bad D_ST at face {} (star/private/rotation_mix_info.f90:1315-1334)",
-                k + 1
-            )));
+            return Err(set_st_mesa_error("D_ST", k, "1319-1335"));
         }
     }
     rm.d_st[0] = rm.d_st[1];
@@ -1394,7 +1393,7 @@ pub fn set_rotation_mixing_info(
 }
 
 fn bad_value(what: &str, k: usize, v: f64, lines: &str) -> StarError {
-    StarError::ConvergenceFailure(format!(
+    StarError::InvalidInput(format!(
         "{what}({}) is bad: {v:e} (star/private/{lines})",
         k + 1
     ))
@@ -1434,7 +1433,7 @@ fn set_d_omega(model: &mut StarModel) -> Result<(), StarError> {
                     "D_omega_source",
                     k,
                     d_omega_source,
-                    "rotation_mix_info.f90:274-286",
+                    "rotation_mix_info.f90:274-289",
                 ));
             }
             rm.d_omega[k] = d_omega_source;
@@ -1446,7 +1445,7 @@ fn set_d_omega(model: &mut StarModel) -> Result<(), StarError> {
                     "D_omega after smooth_for_rotation",
                     k,
                     rm.d_omega[k],
-                    "rotation_mix_info.f90:298-306",
+                    "rotation_mix_info.f90:298-305",
                 ));
             }
         }
@@ -1464,7 +1463,7 @@ fn set_d_omega(model: &mut StarModel) -> Result<(), StarError> {
                     "D_omega after mix_D_omega",
                     k,
                     rm.d_omega[k],
-                    "rotation_mix_info.f90:308-316",
+                    "rotation_mix_info.f90:308-315",
                 ));
             }
         }
@@ -1475,7 +1474,7 @@ fn set_d_omega(model: &mut StarModel) -> Result<(), StarError> {
                 "D_omega before return",
                 k,
                 rm.d_omega[k],
-                "rotation_mix_info.f90:320-327",
+                "rotation_mix_info.f90:320-326",
             ));
         }
         if rm.d_omega[k] < 0.0 {
@@ -1582,7 +1581,7 @@ pub(crate) fn mix_rotational_coefficient(
     vp[0] = rhs[0];
     for i in 1..nz {
         if variant == MixVariant::AmNuRot && bp[i - 1] == 0.0 {
-            return Err(StarError::ConvergenceFailure(String::from(
+            return Err(StarError::InvalidInput(String::from(
                 "set_am_nu_rot: zero pivot in the am_nu_rot mixing solve (star/private/mix_info.f90:1901-1906)",
             )));
         }

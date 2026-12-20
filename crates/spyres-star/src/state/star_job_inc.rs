@@ -17,7 +17,6 @@ use spyres_utils::fortran_format::{FortranFormat, FortranValue};
 
 use crate::controls::StarError;
 use crate::inlist::runner::{ExtrasDirective, StarExtras};
-use crate::pulse::gyre_data::star_get_pulse_data_gyre;
 use crate::pulse::write::write_gyre_data;
 use crate::state::model::StarModel;
 
@@ -692,12 +691,19 @@ pub fn gyre_in_mesa_extras_finish_step(
     buffers.ixtra3_array[0] = 0;
 
     if call_gyre {
-        let (global_data, point_data) = star_get_pulse_data_gyre(
-            model, false, false, false,
+        let ds = crate::pulse::pulse::get_pulse_data(
+            model, "GYRE", false, false, false,
         )
         .map_err(|e| {
             StarError::InvalidInput(format!("star_get_pulse_data: {e}"))
         })?;
+        let crate::pulse::pulse::PulseDataset::Gyre {
+            global: global_data,
+            point: point_data,
+        } = ds
+        else {
+            unreachable!("GYRE branch returns PulseDataset::Gyre");
+        };
         runner.set_model(
             &global_data,
             &point_data,
@@ -853,10 +859,18 @@ pub fn gyre_in_mesa_extras_set_velocities(
     runner.set_constant("L_SUN", spyres_const::L_SUN);
     runner.set_constant_str("GYRE_DIR", &format!("{mesa_dir}/gyre/gyre"));
 
-    let (global_data, point_data) =
-        star_get_pulse_data_gyre(model, false, false, false).map_err(|e| {
-            StarError::InvalidInput(format!("star_get_pulse_data: {e}"))
-        })?;
+    let ds =
+        crate::pulse::pulse::get_pulse_data(model, "GYRE", false, false, false)
+            .map_err(|e| {
+                StarError::InvalidInput(format!("star_get_pulse_data: {e}"))
+            })?;
+    let crate::pulse::pulse::PulseDataset::Gyre {
+        global: global_data,
+        point: point_data,
+    } = ds
+    else {
+        unreachable!("GYRE branch returns PulseDataset::Gyre");
+    };
     let gyre_text = write_gyre_data(
         &global_data,
         &point_data,
