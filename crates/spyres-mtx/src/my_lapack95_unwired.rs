@@ -1332,7 +1332,8 @@ pub fn my_getrs(
         for k in 1..=n {
             let bk = b[col_idx(k, j, ldb)];
             if bk != 0.0 {
-                let rest = n - k - 1;
+                // Rows `k+1..n` (`:984`) are empty when `k == n` (#1869).
+                let rest = n.saturating_sub(k + 1);
                 for i in (k + 1)..=n {
                     let idx = col_idx(i, j, ldb);
                     let p =
@@ -1415,6 +1416,46 @@ mod tests {
         for v in &b[..3] {
             assert_eq!(v.to_bits(), 0xFFF8_0000_0000_0000);
         }
+    }
+
+    #[test]
+    fn my_getrs_general_n_matches_upstream_loops_when_last_rhs_nonzero() {
+        // `n = 7`, `nrhs = 1` takes the general path; `b(7) != 0` reaches
+        // `k == n` in the forward loop (`my_lapack95.f90:982-989`), whose
+        // inner loop is empty upstream (#1869). Identity pivots make
+        // `my_laswp` a no-op, so the reference is upstream's two loops.
+        let n = 7;
+        let mut a = [0.0_f64; 49];
+        for k in 0..n {
+            for i in 0..n {
+                a[i + n * k] = if i == k {
+                    2.0 + i as f64
+                } else {
+                    0.25 * (i as f64 + 1.0) - 0.125 * (k as f64)
+                };
+            }
+        }
+        let ipiv: [i32; 7] = [1, 2, 3, 4, 5, 6, 7];
+        let b0 = [1.0, -2.0, 0.5, 3.0, -1.5, 2.5, 4.0];
+        let mut want = b0;
+        for k in 0..n {
+            if want[k] != 0.0 {
+                for i in (k + 1)..n {
+                    want[i] -= want[k] * a[i + n * k];
+                }
+            }
+        }
+        for k in (0..n).rev() {
+            if want[k] != 0.0 {
+                want[k] /= a[k + n * k];
+                for i in 0..k {
+                    want[i] -= want[k] * a[i + n * k];
+                }
+            }
+        }
+        let mut got = b0;
+        my_getrs(n, 1, &a, n, &ipiv, &mut got, n).expect("my_getrs n = 7");
+        assert_eq!(got.map(f64::to_bits), want.map(f64::to_bits));
     }
 
     #[test]

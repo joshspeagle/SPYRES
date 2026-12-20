@@ -126,7 +126,9 @@ fn test_eval_zone_eps_nuc_categories_matches_do_net_mesa_80() {
     );
 }
 
-fn rate_factor_model(net_name: &str) -> (StarModel, std::sync::Arc<NetGeneralInfo>) {
+fn rate_factor_model(
+    net_name: &str,
+) -> (StarModel, std::sync::Arc<NetGeneralInfo>) {
     let net_info = crate::micro::micro::get_or_load_net(net_name, None)
         .expect("load network");
     let job = StarJobControls {
@@ -149,7 +151,9 @@ fn set_rate_factors_stores_the_special_factor_at_its_net_reaction() {
     // (`star/job/run_star_support.f90:1509-1519`).
     let (mut model, net_info) = rate_factor_model("basic.net");
     let name = "r_c12_ag_o16";
-    let j = net_info.reaction_index_by_name(name).expect("reaction in net");
+    let j = net_info
+        .reaction_index_by_name(name)
+        .expect("reaction in net");
     model.job.num_special_rate_factors = 1;
     model.job.reaction_for_special_factor = vec![String::from(name)];
     model.job.special_rate_factor = vec![0.5];
@@ -172,7 +176,9 @@ fn set_rate_factors_fails_after_the_loop_for_a_reaction_not_in_the_net() {
     model.job.special_rate_factor = vec![2.0, 0.5];
     let err = set_rate_factors(&mut model, &net_info).expect_err("missing");
     assert!(err.to_string().contains("r_no_such_rate"));
-    let j = net_info.reaction_index_by_name("r_c12_ag_o16").expect("in net");
+    let j = net_info
+        .reaction_index_by_name("r_c12_ag_o16")
+        .expect("in net");
     let stored = current_rate_factors(&model, &net_info).expect("stored");
     assert_eq!(stored[j - 1], 0.5);
 }
@@ -205,7 +211,9 @@ fn do_net_skip_jacobian_preserves_general_net_eps_nuc_and_categories() {
             m.xmstar = m.mstar;
             m.dm[0] = m.mstar;
             m.xa.fill(1.0e-20);
-            for (iso, val) in [("h1", 0.02), ("he4", 0.18), ("c12", 0.40), ("o16", 0.40)] {
+            for (iso, val) in
+                [("h1", 0.02), ("he4", 0.18), ("c12", 0.40), ("o16", 0.40)]
+            {
                 if let Some(p) = g.chem_id.iter().position(|&c| {
                     cat.get_by_id(c).is_some_and(|n| n.name == iso)
                 }) {
@@ -221,7 +229,8 @@ fn do_net_skip_jacobian_preserves_general_net_eps_nuc_and_categories() {
             m
         };
         let mut model_skip = model_full.clone();
-        let net_info = resolve_model_net(&model_full).expect("resolve_model_net");
+        let net_info =
+            resolve_model_net(&model_full).expect("resolve_model_net");
         do_net(&mut model_full, &net_info, false).expect("do_net false");
         do_net(&mut model_skip, &net_info, true).expect("do_net true");
 
@@ -349,4 +358,339 @@ fn nonlocal_nico_kap_gamma_attenuates_eps_nuc_and_categories_as_upstream() {
             unattenuated.eps_nuc[k].to_bits()
         );
     }
+}
+
+#[test]
+fn set_net_with_extras_calls_set_rate_factors_before_updating_species_and_h1_he4_check(
+) {
+    use crate::controls::StarError;
+    use crate::inlist::runner::StarExtras;
+    use crate::micro::micro::set_net_with_extras;
+
+    struct CallSiteProbe {
+        snapshots: Vec<(usize, Option<String>, usize)>,
+    }
+    impl StarExtras for CallSiteProbe {
+        fn set_rate_factors(
+            &mut self,
+            model: &mut StarModel,
+            net_info: &NetGeneralInfo,
+        ) -> Result<(), StarError> {
+            self.snapshots.push((
+                model.species,
+                model.iso_names.first().cloned(),
+                net_info.num_reactions,
+            ));
+            Ok(())
+        }
+    }
+
+    // Start on `basic.net` (8 species) and switch to `cno_extras.net`:
+    // Call 1 inside `net_tables` (`star/private/net.f90:729`) MUST still see
+    // old-net `model.species == 8` while `net_info` has the new net's reactions;
+    // Call 2 after `set_chem_names` (`net.f90:670`) sees the new species count.
+    let (mut m, _) = rate_factor_model("basic.net");
+    let cno_info = resolve_model_net(&rate_factor_model("cno_extras.net").0)
+        .expect("cno_extras info");
+    let old_species = m.species;
+    assert_eq!(old_species, 8);
+    assert!(cno_info.num_isos > old_species);
+
+    let mut probe = CallSiteProbe {
+        snapshots: Vec::new(),
+    };
+    m.job.net_name = String::from("cno_extras.net");
+    set_net_with_extras(&mut m, "cno_extras.net", None, &mut probe)
+        .expect("cno_extras set_net");
+    assert_eq!(
+        probe.snapshots,
+        vec![
+            (
+                old_species,
+                Some(String::from("h1")),
+                cno_info.num_reactions
+            ),
+            (
+                cno_info.num_isos,
+                Some(String::from("h1")),
+                cno_info.num_reactions,
+            ),
+        ]
+    );
+}
+
+#[test]
+fn set_net_with_extras_missing_h1_runs_net_tables_call_once_before_failing() {
+    use crate::controls::StarError;
+    use crate::inlist::runner::StarExtras;
+    use crate::micro::micro::set_net_with_extras;
+
+    struct CountProbe {
+        calls: usize,
+        saw_old_species: Vec<usize>,
+    }
+    impl StarExtras for CountProbe {
+        fn set_rate_factors(
+            &mut self,
+            model: &mut StarModel,
+            _net_info: &NetGeneralInfo,
+        ) -> Result<(), StarError> {
+            self.calls += 1;
+            self.saw_old_species.push(model.species);
+            Ok(())
+        }
+    }
+
+    let tmp_dir = std::env::temp_dir()
+        .join(format!("spyres_net_missing_h1_{}", std::process::id()));
+    std::fs::create_dir_all(&tmp_dir).expect("mkdir");
+    std::fs::write(tmp_dir.join("no_h1.net"), "add_iso(he4)\n")
+        .expect("write temp net");
+
+    let (mut m, _) = rate_factor_model("basic.net");
+    let old_species = m.species;
+    let mut probe = CountProbe {
+        calls: 0,
+        saw_old_species: Vec::new(),
+    };
+    m.job.net_name = String::from("no_h1.net");
+    let err =
+        set_net_with_extras(&mut m, "no_h1.net", Some(&tmp_dir), &mut probe)
+            .expect_err("missing h1 must fail after net_tables");
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    assert!(err.to_string().contains("both h1 and he4"));
+    assert_eq!(probe.calls, 1);
+    assert_eq!(probe.saw_old_species, vec![old_species]);
+}
+
+#[test]
+fn do_micro_change_net_with_extras_applies_custom_rate_factors() {
+    use crate::controls::StarError;
+    use crate::inlist::runner::StarExtras;
+    use crate::micro::micro::do_micro_change_net_with_extras;
+
+    struct ScaleC12ag {
+        calls: usize,
+    }
+    impl StarExtras for ScaleC12ag {
+        fn set_rate_factors(
+            &mut self,
+            model: &mut StarModel,
+            net_info: &NetGeneralInfo,
+        ) -> Result<(), StarError> {
+            self.calls += 1;
+            let mut factors = vec![1.0_f64; net_info.num_reactions];
+            if let Some(idx1) = net_info.reaction_index_by_name("r_c12_ag_o16")
+            {
+                factors[idx1 - 1] = 2.5;
+            }
+            model.aux.rate_factors = Some((model.net_definition, factors));
+            Ok(())
+        }
+    }
+
+    let (mut m, _) = rate_factor_model("basic.net");
+    let mut probe = ScaleC12ag { calls: 0 };
+    do_micro_change_net_with_extras(&mut m, "cno_extras.net", None, &mut probe)
+        .expect("do_micro_change_net_with_extras");
+    assert_eq!(probe.calls, 2);
+    let info = resolve_model_net(&m).expect("resolve");
+    let idx = info.reaction_index_by_name("r_c12_ag_o16").expect("c12+a");
+    assert_eq!(
+        current_rate_factors(&m, &info).expect("rf")[idx - 1].to_bits(),
+        2.5_f64.to_bits()
+    );
+}
+
+#[test]
+fn change_model_network_with_adjust_and_extras_applies_custom_rate_factors() {
+    use crate::controls::StarError;
+    use crate::inlist::runner::StarExtras;
+    use crate::micro::micro::change_model_network_with_adjust_and_extras;
+
+    struct ScaleC12ag {
+        calls: usize,
+    }
+    impl StarExtras for ScaleC12ag {
+        fn set_rate_factors(
+            &mut self,
+            model: &mut StarModel,
+            net_info: &NetGeneralInfo,
+        ) -> Result<(), StarError> {
+            self.calls += 1;
+            let mut factors = vec![1.0_f64; net_info.num_reactions];
+            if let Some(idx1) = net_info.reaction_index_by_name("r_c12_ag_o16")
+            {
+                factors[idx1 - 1] = 2.5;
+            }
+            model.aux.rate_factors = Some((model.net_definition, factors));
+            Ok(())
+        }
+    }
+
+    let mut m = crate::init::zams::load_zams_model(
+        StarControls::default(),
+        StarJobControls::default(),
+    )
+    .expect("load zams");
+    let mut probe = ScaleC12ag { calls: 0 };
+    change_model_network_with_adjust_and_extras(
+        &mut m,
+        "cno_extras.net",
+        None,
+        true,
+        &mut probe,
+    )
+    .expect("change_model_network_with_adjust_and_extras");
+    assert_eq!(probe.calls, 2);
+    let info = resolve_model_net(&m).expect("resolve zams");
+    let idx = info.reaction_index_by_name("r_c12_ag_o16").expect("c12+a");
+    assert_eq!(
+        current_rate_factors(&m, &info).expect("rf")[idx - 1].to_bits(),
+        2.5_f64.to_bits()
+    );
+}
+
+#[test]
+fn set_net_with_extras_propagates_call1_error_before_call2() {
+    use crate::controls::StarError;
+    use crate::inlist::runner::StarExtras;
+    use crate::micro::micro::set_net_with_extras;
+
+    struct FailCall1(usize);
+    impl StarExtras for FailCall1 {
+        fn set_rate_factors(
+            &mut self,
+            _model: &mut StarModel,
+            _net_info: &NetGeneralInfo,
+        ) -> Result<(), StarError> {
+            self.0 += 1;
+            Err(StarError::InvalidInput(String::from("call 1 error")))
+        }
+    }
+
+    let (mut m, _) = rate_factor_model("basic.net");
+    let mut probe = FailCall1(0);
+    let err = set_net_with_extras(&mut m, "basic.net", None, &mut probe)
+        .expect_err("call 1 failure must stop");
+    assert!(err.to_string().contains("call 1 error"));
+    assert_eq!(probe.0, 1);
+}
+
+#[test]
+fn set_net_with_extras_propagates_call2_error() {
+    use crate::controls::StarError;
+    use crate::inlist::runner::StarExtras;
+    use crate::micro::micro::set_net_with_extras;
+
+    struct FailCall2(usize);
+    impl StarExtras for FailCall2 {
+        fn set_rate_factors(
+            &mut self,
+            _model: &mut StarModel,
+            _net_info: &NetGeneralInfo,
+        ) -> Result<(), StarError> {
+            self.0 += 1;
+            if self.0 == 2 {
+                Err(StarError::InvalidInput(String::from("call 2 error")))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    let (mut m, _) = rate_factor_model("basic.net");
+    let mut probe = FailCall2(0);
+    let err = set_net_with_extras(&mut m, "basic.net", None, &mut probe)
+        .expect_err("call 2 failure must propagate");
+    assert!(err.to_string().contains("call 2 error"));
+    assert_eq!(probe.0, 2);
+}
+
+#[test]
+fn use_other_net_derivs_and_net_get_reproduce_upstream_defaults() {
+    use crate::controls::StarError;
+
+    let build_zone = |net_name: &str| {
+        let g = NetGeneralInfo::from_name(net_name).expect("load network");
+        let job = StarJobControls {
+            net_name: String::from(net_name),
+            ..Default::default()
+        };
+        let ctrls = StarControls {
+            initial_z: 0.02,
+            zbase: 0.02,
+            ..Default::default()
+        };
+        let mut model = StarModel::new(1, g.chem_id.clone(), job, ctrls);
+        model.eos_config = EosConfig::default();
+        model.lnd[0] = 2.0 * LN10;
+        model.ln_t[0] = 7.2 * LN10;
+        model.ln_r[0] = 20.0;
+        model.dq[0] = 1.0;
+        model.mstar = 1.988_409_870_698_051e33;
+        model.xmstar = model.mstar;
+        model.dm[0] = model.mstar;
+        let sp = model.species;
+        model.xa.fill(1.0 / (sp as f64));
+        set_basic_vars(&mut model).expect("set_basic_vars");
+        do_eos(&mut model).expect("do_eos");
+        let net_info = resolve_model_net(&model).expect("resolve_model_net");
+        (model, net_info)
+    };
+
+    let (mut base, base_info) = build_zone("basic.net");
+    do_net(&mut base, &base_info, true).expect("baseline net");
+
+    // Non-approx `use_other_net_derivs`: `net_other_net_derivs => null()`
+    // (`net/private/net_derivs.f90:204`), matching `use_other_net_derivs = F`.
+    let (mut nonapprox_derivs, nonapprox_info) = build_zone("basic.net");
+    nonapprox_derivs.controls.misc.use_other_net_derivs = true;
+    do_net(&mut nonapprox_derivs, &nonapprox_info, true)
+        .expect("non-approx use_other_net_derivs is a no-op");
+    assert_eq!(
+        nonapprox_derivs.eps_nuc[0].to_bits(),
+        base.eps_nuc[0].to_bits()
+    );
+    assert_eq!(
+        nonapprox_derivs
+            .dxdt_nuc
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        base.dxdt_nuc
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+    );
+
+    // Approx `use_other_net_derivs` still errors (`star/private/net.f90:86-90`).
+    let (mut approx_derivs, approx_info) = build_zone("approx21_plus_co56.net");
+    approx_derivs.controls.misc.use_other_net_derivs = true;
+    let err_approx_derivs = do_net(&mut approx_derivs, &approx_info, true)
+        .expect_err("use_other_net_derivs on approx net must fail");
+    assert!(
+        matches!(err_approx_derivs, StarError::InvalidInput(_))
+            && err_approx_derivs.to_string().contains("approx"),
+        "{err_approx_derivs}"
+    );
+
+    // `use_other_net_get` defaults to `null_other_net_get`, calling `net_get`
+    // with the same arguments (`star/other/other_net_get.f90:30-86`).
+    let (mut basic_get, basic_get_info) = build_zone("basic.net");
+    basic_get.controls.misc.use_other_net_get = true;
+    do_net(&mut basic_get, &basic_get_info, true)
+        .expect("null_other_net_get reproduces net_get");
+    assert_eq!(basic_get.eps_nuc[0].to_bits(), base.eps_nuc[0].to_bits());
+    assert_eq!(
+        basic_get
+            .dxdt_nuc
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        base.dxdt_nuc
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+    );
 }

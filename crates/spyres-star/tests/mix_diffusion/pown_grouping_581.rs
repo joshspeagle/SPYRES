@@ -79,7 +79,7 @@ fn test_calc_ptot_and_simple_pdv_mlt_pturb_grouping_regression_snapshot() {
     let actual_ptot = calc_ptot_cell_ad(&model, k, false, false)
         .expect("calc_ptot_cell_ad")
         - calc_ptot_cell_ad(&model, k, false, true).expect("calc_ptot_cell_ad");
-    let (alfa, beta) = model.get_face_weights(k);
+    let (alfa, beta) = model.get_face_weights(k).expect("face weights");
     let rho_00 = StarAdOrder1::variable(model.lnd[k], I_LND_00).exp();
     let rho_m1 = StarAdOrder1::variable(model.lnd[k - 1], I_LND_M1).exp();
     let rho_face = alfa * rho_00 + beta * rho_m1;
@@ -162,7 +162,7 @@ fn test_set_mlt_vars_mlt_cdc_ad_uses_pow2_grouping() {
     let k = (1..model.nz)
         .find(|&idx| model.mlt_d[idx] > 0.0)
         .expect("at least one convective interior face in 1 Msun ZAMS");
-    let (alfa, beta_w) = model.get_face_weights(k);
+    let (alfa, beta_w) = model.get_face_weights(k).expect("face weights");
     let rho_00 =
         StarAdOrder1::from_dlnd_dlnt_00(model.rho[k], model.rho[k], 0.0);
     let rho_m1 = StarAdOrder1::from_dlnd_dlnt_m1(

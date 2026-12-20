@@ -428,6 +428,12 @@ pub fn eval_model_astero_sample_with_output_root(
     } else {
         nu_max_uhz
     };
+    let is_kjeldsen = ctrl
+        .correction_scheme
+        .trim()
+        .eq_ignore_ascii_case("kjeldsen");
+    let surf_dnu_obs = if is_kjeldsen { ctrl.delta_nu } else { dnu_obs };
+    let surf_numax_obs = if is_kjeldsen { ctrl.nu_max } else { numax_obs };
     let model_nu_max_sun = if model.controls.output.nu_max_sun > 0.0 {
         model.controls.output.nu_max_sun
     } else {
@@ -474,8 +480,8 @@ pub fn eval_model_astero_sample_with_output_root(
                     ctrl,
                     &model_freqs[0],
                     &model_inertias[0],
-                    dnu_obs,
-                    numax_obs,
+                    surf_dnu_obs,
+                    surf_numax_obs,
                     nu_max_uhz,
                     model_nu_max_sun,
                     delta_nu_uhz,
@@ -539,8 +545,8 @@ pub fn eval_model_astero_sample_with_output_root(
                 &all_sig,
                 &all_mod,
                 &all_in,
-                dnu_obs,
-                numax_obs,
+                surf_dnu_obs,
+                surf_numax_obs,
                 nu_max_uhz,
                 model_nu_max_sun,
                 &mut delta_nu_uhz,
@@ -564,8 +570,8 @@ pub fn eval_model_astero_sample_with_output_root(
                     &model_inertias_alt_up,
                     &all_obs,
                     &all_sig,
-                    dnu_obs,
-                    numax_obs,
+                    surf_dnu_obs,
+                    surf_numax_obs,
                     nu_max_uhz,
                     model_nu_max_sun,
                 )?;
@@ -579,8 +585,8 @@ pub fn eval_model_astero_sample_with_output_root(
                     &model_inertias_alt_down,
                     &all_obs,
                     &all_sig,
-                    dnu_obs,
-                    numax_obs,
+                    surf_dnu_obs,
+                    surf_numax_obs,
                     nu_max_uhz,
                     model_nu_max_sun,
                 )?;

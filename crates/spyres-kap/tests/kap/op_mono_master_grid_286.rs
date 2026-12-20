@@ -194,7 +194,7 @@ fn check_without_eumesh(
 }
 
 #[test]
-#[ignore = "#286: needs the on-demand op_mono_master_grid bundle (set MESA_OP_MONO_MASTER_GRID)"]
+#[ignore = "#1999: needs the on-demand op_mono_master_grid bundle (set MESA_OP_MONO_MASTER_GRID)"]
 fn master_grid_matches_mesa_load_op_master_bit_for_bit() {
     let path = master_grid_path();
     let reference = Reference::load();

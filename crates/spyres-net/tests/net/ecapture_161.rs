@@ -775,23 +775,29 @@ fn test_wd_aic_eval_net_wires_ecapture_eta_derivs_and_fd_consistency() {
 
         let ina24 = g.net_iso[cat.get_by_name("na24").unwrap().chem_id] - 1;
         assert!(
-            (res.d_eps_nuc_dt - res_no_deta.d_eps_nuc_dt).abs()
-                > 1.0e-3 * res.d_eps_nuc_dt.abs(),
+            (res.d_eps_nuc_dt.unwrap() - res_no_deta.d_eps_nuc_dt.unwrap())
+                .abs()
+                > 1.0e-3 * res.d_eps_nuc_dt.unwrap().abs(),
             "d_eps_nuc_dt must reflect d_eta_dln_t"
         );
         assert!(
-            (res.d_eps_nuc_drho - res_no_deta.d_eps_nuc_drho).abs()
-                > 1.0e-3 * res.d_eps_nuc_drho.abs(),
+            (res.d_eps_nuc_drho.unwrap() - res_no_deta.d_eps_nuc_drho.unwrap())
+                .abs()
+                > 1.0e-3 * res.d_eps_nuc_drho.unwrap().abs(),
             "d_eps_nuc_drho must reflect d_eta_dln_rho"
         );
         assert!(
-            (res.d_dxdt_dt[ina24] - res_no_deta.d_dxdt_dt[ina24]).abs()
-                > 1.0e-3 * res.d_dxdt_dt[ina24].abs(),
+            (res.d_dxdt_dt.as_ref().unwrap()[ina24]
+                - res_no_deta.d_dxdt_dt.as_ref().unwrap()[ina24])
+                .abs()
+                > 1.0e-3 * res.d_dxdt_dt.as_ref().unwrap()[ina24].abs(),
             "d_dxdt_dt[na24] must reflect d_eta_dln_t"
         );
         assert!(
-            (res.d_dxdt_drho[ina24] - res_no_deta.d_dxdt_drho[ina24]).abs()
-                > 1.0e-3 * res.d_dxdt_drho[ina24].abs(),
+            (res.d_dxdt_drho.as_ref().unwrap()[ina24]
+                - res_no_deta.d_dxdt_drho.as_ref().unwrap()[ina24])
+                .abs()
+                > 1.0e-3 * res.d_dxdt_drho.as_ref().unwrap()[ina24].abs(),
             "d_dxdt_drho[na24] must reflect d_eta_dln_rho"
         );
 
@@ -830,28 +836,32 @@ fn test_wd_aic_eval_net_wires_ecapture_eta_derivs_and_fd_consistency() {
 
         assert_rel_close(
             "fd.d_eps_nuc_dlnt",
-            res.d_eps_nuc_dt * temp,
-            (tp.eps_nuc - tm.eps_nuc) / (2.0 * h),
+            res.d_eps_nuc_dt.unwrap() * temp,
+            (tp.eps_nuc.unwrap() - tm.eps_nuc.unwrap()) / (2.0 * h),
             1.0e-6,
         );
         assert_rel_close(
             "fd.d_eps_nuc_dlnrho",
-            res.d_eps_nuc_drho * rho,
-            (rp.eps_nuc - rm.eps_nuc) / (2.0 * h),
+            res.d_eps_nuc_drho.unwrap() * rho,
+            (rp.eps_nuc.unwrap() - rm.eps_nuc.unwrap()) / (2.0 * h),
             1.0e-6,
         );
         for iso in ["o20", "f20", "ne20", "ne24", "na24", "mg24"] {
             let idx = g.net_iso[cat.get_by_name(iso).unwrap().chem_id] - 1;
             assert_rel_close(
                 &format!("fd.d_dxdt_dlnt[{iso}]"),
-                res.d_dxdt_dt[idx] * temp,
-                (tp.dxdt[idx] - tm.dxdt[idx]) / (2.0 * h),
+                res.d_dxdt_dt.as_ref().unwrap()[idx] * temp,
+                (tp.dxdt.as_ref().unwrap()[idx]
+                    - tm.dxdt.as_ref().unwrap()[idx])
+                    / (2.0 * h),
                 1.0e-6,
             );
             assert_rel_close(
                 &format!("fd.d_dxdt_dlnrho[{iso}]"),
-                res.d_dxdt_drho[idx] * rho,
-                (rp.dxdt[idx] - rm.dxdt[idx]) / (2.0 * h),
+                res.d_dxdt_drho.as_ref().unwrap()[idx] * rho,
+                (rp.dxdt.as_ref().unwrap()[idx]
+                    - rm.dxdt.as_ref().unwrap()[idx])
+                    / (2.0 * h),
                 1.0e-6,
             );
         }
@@ -908,18 +918,29 @@ fn test_wd_aic_eval_net_wires_ecapture_eta_derivs_and_fd_consistency() {
             false,
         )
         .expect("wd_aic nondeg off");
-        assert_eq!(nd_on.eps_nuc.to_bits(), nd_off.eps_nuc.to_bits());
-        assert_eq!(nd_on.d_eps_nuc_dt.to_bits(), nd_off.d_eps_nuc_dt.to_bits());
         assert_eq!(
-            nd_on.d_eps_nuc_drho.to_bits(),
-            nd_off.d_eps_nuc_drho.to_bits()
+            nd_on.eps_nuc.unwrap().to_bits(),
+            nd_off.eps_nuc.unwrap().to_bits()
         );
         assert_eq!(
-            nd_on.eps_neu_total.to_bits(),
-            nd_off.eps_neu_total.to_bits()
+            nd_on.d_eps_nuc_dt.unwrap().to_bits(),
+            nd_off.d_eps_nuc_dt.unwrap().to_bits()
         );
-        for (i, (&got_d, &want_d)) in
-            nd_on.dxdt.iter().zip(&nd_off.dxdt).enumerate()
+        assert_eq!(
+            nd_on.d_eps_nuc_drho.unwrap().to_bits(),
+            nd_off.d_eps_nuc_drho.unwrap().to_bits()
+        );
+        assert_eq!(
+            nd_on.eps_neu_total.unwrap().to_bits(),
+            nd_off.eps_neu_total.unwrap().to_bits()
+        );
+        for (i, (&got_d, &want_d)) in nd_on
+            .dxdt
+            .as_deref()
+            .unwrap()
+            .iter()
+            .zip(nd_off.dxdt.as_deref().unwrap())
+            .enumerate()
         {
             assert_eq!(
                 got_d.to_bits(),
@@ -1015,51 +1036,74 @@ fn test_target_suite_nets_zero_mesa_dir_load_and_evaluate() {
             )
             .unwrap_or_else(|e| panic!("{name} eval_net on: {e}"));
 
-            assert!(res_on.eps_nuc.is_finite(), "{name} eps_nuc finite");
             assert!(
-                res_on.d_eps_nuc_dt.is_finite(),
+                res_on.eps_nuc.unwrap().is_finite(),
+                "{name} eps_nuc finite"
+            );
+            assert!(
+                res_on.d_eps_nuc_dt.unwrap().is_finite(),
                 "{name} d_eps_nuc_dt finite"
             );
             assert!(
-                res_on.d_eps_nuc_drho.is_finite(),
+                res_on.d_eps_nuc_drho.unwrap().is_finite(),
                 "{name} d_eps_nuc_drho finite"
             );
             assert!(
-                res_on.eps_neu_total.is_finite(),
+                res_on.eps_neu_total.unwrap().is_finite(),
                 "{name} eps_neu_total finite"
             );
             assert!(
-                res_on.dxdt.iter().all(|v| v.is_finite()),
+                res_on
+                    .dxdt
+                    .as_deref()
+                    .unwrap()
+                    .iter()
+                    .all(|v| v.is_finite()),
                 "{name} dxdt finite"
             );
             assert!(
-                res_on.d_dxdt_dt.iter().all(|v| v.is_finite()),
+                res_on
+                    .d_dxdt_dt
+                    .as_deref()
+                    .unwrap()
+                    .iter()
+                    .all(|v| v.is_finite()),
                 "{name} d_dxdt_dt finite"
             );
             assert!(
-                res_on.d_dxdt_drho.iter().all(|v| v.is_finite()),
+                res_on
+                    .d_dxdt_drho
+                    .as_deref()
+                    .unwrap()
+                    .iter()
+                    .all(|v| v.is_finite()),
                 "{name} d_dxdt_drho finite"
             );
             assert!(
-                res_on.d_dxdt_dx.iter().all(|v| v.is_finite()),
+                res_on
+                    .d_dxdt_dx
+                    .as_deref()
+                    .unwrap()
+                    .iter()
+                    .all(|v| v.is_finite()),
                 "{name} d_dxdt_dx finite"
             );
 
             // At non-degenerate conditions (`eta = -2.0`), `do_ecapture = true`
             // must preserve exact `0-ULP` parity with `do_ecapture = false`.
             assert_eq!(
-                res_on.eps_nuc.to_bits(),
-                res_off.eps_nuc.to_bits(),
+                res_on.eps_nuc.unwrap().to_bits(),
+                res_off.eps_nuc.unwrap().to_bits(),
                 "{name} nondeg eps_nuc must match"
             );
             assert_eq!(
-                res_on.d_eps_nuc_dt.to_bits(),
-                res_off.d_eps_nuc_dt.to_bits(),
+                res_on.d_eps_nuc_dt.unwrap().to_bits(),
+                res_off.d_eps_nuc_dt.unwrap().to_bits(),
                 "{name} nondeg d_eps_nuc_dt must match"
             );
             assert_eq!(
-                res_on.d_eps_nuc_drho.to_bits(),
-                res_off.d_eps_nuc_drho.to_bits(),
+                res_on.d_eps_nuc_drho.unwrap().to_bits(),
+                res_off.d_eps_nuc_drho.unwrap().to_bits(),
                 "{name} nondeg d_eps_nuc_drho must match"
             );
         }

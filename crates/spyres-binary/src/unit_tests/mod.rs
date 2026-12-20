@@ -15,7 +15,6 @@ mod system_star_attempt;
 mod system_system;
 mod system_wind;
 
-
 /// Sets the start-of-step values `set_start_of_step_info` latches before
 /// `do_set_mdot` reads them (`star/private/evolve.f90:1784-1787`), for tests
 /// that call the wind routines on a freshly loaded model.

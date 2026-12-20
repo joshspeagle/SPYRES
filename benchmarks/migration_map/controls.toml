@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# MESA 26.4.1 to SPYRES control mapping fragment (#1817).
+
+schema_version = 1
+
+[[rows]]
+kind = "control"
+namelist = "controls"
+mesa_name = "initial_mass"
+mesa_source = "star/defaults/controls.defaults:36"
+rust_target = "crates/spyres-star/src/controls/mod.rs::StarControls::initial_mass"
+python_name = "controls.initial_mass"
+status = "ported"
+transform = "identity"
+evidence = "case:star/1.3M_ms_high_Z"
+issues = []
+
+[[rows]]
+kind = "control"
+namelist = "kap"
+mesa_name = "Zbase"
+mesa_source = "kap/defaults/kap.defaults:41"
+rust_target = "crates/spyres-kap/src/types.rs::KapConfig::zbase"
+python_name = "kap.zbase"
+status = "inert_unless_enabled"
+transform = "rename:zbase"
+read_when = "use_Type2_opacities and use_Zbase_for_Type1 (kap/private/kap_eval.f90:631)"
+evidence = "test:spyres-kap::kap_golden::test_kap_co_enhanced_matches_fortran_golden_test_2"
+issues = []

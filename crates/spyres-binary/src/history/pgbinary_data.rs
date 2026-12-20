@@ -40,7 +40,10 @@ impl PgbinaryData {
         if path.exists() {
             fs::write(&path, b"").map_err(|e| io_err(&path, &e))?;
         }
-        Ok(Self { path, steps: Vec::new() })
+        Ok(Self {
+            path,
+            steps: Vec::new(),
+        })
     }
 
     /// `update_pgbinary_data` followed by `update_pgbinary_history_file`
@@ -94,7 +97,8 @@ impl PgbinaryData {
         } else {
             opts.write(true).create(true).truncate(true);
         }
-        let mut f = opts.open(&self.path).map_err(|e| io_err(&self.path, &e))?;
+        let mut f =
+            opts.open(&self.path).map_err(|e| io_err(&self.path, &e))?;
         f.write_all(&bytes).map_err(|e| io_err(&self.path, &e))
     }
 }

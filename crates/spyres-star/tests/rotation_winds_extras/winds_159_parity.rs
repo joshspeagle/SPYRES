@@ -21,15 +21,24 @@ use spyres_star::{
 };
 
 fn ulp_distance(a: f64, b: f64) -> u64 {
-    if a == b {
+    const ABS_MASK: u64 = 0x7FFF_FFFF_FFFF_FFFF;
+    const INF_BITS: u64 = 0x7FF0_0000_0000_0000;
+    let ba = a.to_bits();
+    let bb = b.to_bits();
+    if ba == bb {
         return 0;
     }
-    let ua = a.to_bits().cast_signed();
-    let ub = b.to_bits().cast_signed();
-    if (ua < 0) != (ub < 0) {
+    if (ba & ABS_MASK) > INF_BITS || (bb & ABS_MASK) > INF_BITS {
         return u64::MAX;
     }
-    (ua - ub).unsigned_abs()
+    let ordered = |bits: u64| -> u64 {
+        if (bits >> 63) != 0 {
+            !bits
+        } else {
+            bits | (1_u64 << 63)
+        }
+    };
+    ordered(ba).abs_diff(ordered(bb))
 }
 
 /// MESA `26.4.1` `winds::set_mdot` reference rows (`case`, `role`, `field`,
