@@ -622,3 +622,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Invariant checks for the MESA 26.4.1 internal control write catalogue against schema, namelist inventory, path exclusions, and spyres map check (#1814)."
 
+[[tests]]
+path = "tests/migrate/test_migration_map_routines.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Integration and offline snapshot tests for wiring routine_table rows and deferred-register issues into spyres.migrate (#1822)."
+

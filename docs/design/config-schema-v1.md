@@ -40,11 +40,11 @@ threads = 4               # optional positive integer
 |---|---|---|---|
 | `schema` | Yes | `"spyres-config/1"` | Exact format version tag; unknown versions fail closed before parsing sections. |
 | `mesa_release` | Yes | `"26.4.1"` | Pins the `.defaults` baseline used to resolve omitted keys and bounds. |
-| `run.suite` | Yes | `"star"`, `"binary"`, `"astero"`, `"rsp"` | Selects allowed control tables and runner driver (`"rsp"` configures the `star` engine with RSP envelope initialization, `star/defaults/star_job.defaults:506`, `star/defaults/star_job_dev.defaults:30`). |
+| `run.suite` | Yes | `"star"`, `"binary"`, `"astero"`, `"rsp"` | Selects allowed control tables and runner driver (`"rsp"` is a SPYRES-only suite label with no separate MESA `&rsp` namelist; it configures the `star` engine with RSP envelope initialization, `star/defaults/star_job.defaults:506`, `star/defaults/star_job_dev.defaults:30`). |
 | `run.physics` | Yes | `"mesa-26.4.1"` | Pins upstream `26.4.1` physics; `"spyres"` becomes selectable at the `v0.3.0` unpin (`#804`). |
 | `run.arithmetic` | No (default `"strict"`) | `"strict"`, `"fast"` | `"strict"` selects `crlibm` (`CRMATH 1.2`) without FMA contraction and preserves IEEE-754 evaluation order; `"fast"` opts out explicitly and records `diagnostic (numerics_mode=fast)` in `run_record.json`. |
 | `run.backend` | No (default `"rust"`) | `"rust"` | Selects Safe Rust execution (`"jax"` and `"auto"` reserved for `v0.5.0`). |
-| `run.threads` | No | Integer `>= 1` | Caps worker thread pool (`rayon`); `arithmetic = "strict"` guarantees bit-identical trajectories across thread counts and supported architectures. |
+| `run.threads` | No | Integer `>= 1` | Caps worker thread pool (`rayon`); `arithmetic = "strict"` is required to be bit-identical (Level 1) across thread counts and supported architectures. |
 | `run.seed` | No | Unsigned 64-bit integer | Explicit RNG seed (`SPEC 7` / explicit seed record); omitted for deterministic `star` and `binary` evolutions. |
 
 **Strict unknown-field rejection:** Unknown keys at the document root or inside `[run]` emit a fatal pre-run `error` (never ignored).
@@ -59,15 +59,15 @@ TOML tables preserve MESA's namelist group names and apply strict suite scoping:
 
 | TOML Table | Upstream Namelist | Allowed `run.suite` | Notes |
 |---|---|---|---|
-| `[star_job]`, `[controls]`, `[eos]`, `[kap]`, `[colors]` | `&star_job`, `&controls`, `&eos`, `&kap`, `&colors` | `"star"`, `"rsp"`, `"astero"` | Shared star baseline across stages; forbidden at top level for `"binary"` unless scoped under `[binary.star1.*]` / `[binary.star2.*]`. |
+| `[star_job]`, `[controls]`, `[eos]`, `[kap]`, `[colors]` | `&star_job`, `&controls`, `&eos`, `&kap`, `&colors` | `"star"`, `"rsp"` (SPYRES-only label), `"astero"` | Shared star baseline across stages; forbidden at top level for `"binary"` unless scoped under `[binary.star1.*]` / `[binary.star2.*]`. |
 | `[binary_job]`, `[binary_controls]` | `&binary_job`, `&binary_controls` | `"binary"` | Coupled orbit, mass-transfer, and binary termination settings (`binary/defaults/binary_job.defaults`, `binary/defaults/binary_controls.defaults`). |
-| `[binary.star1.<sec>]`, `[binary.star2.<sec>]` | Per-star `inlist1` / `inlist2` (`star_job`, `controls`, `eos`, `kap`, `colors`) | `"binary"` | Replaces `binary_job.inlist_names(1..2)` file indirection (`binary/defaults/binary_job.defaults:55-56`) inside one `spyres.toml`; no companion `star1_config` / `star2_config` files (see §10, Q2). |
+| `[binary.star1.<sec>]`, `[binary.star2.<sec>]` | Per-star `inlist1` / `inlist2` (`star_job`, `controls`, `eos`, `kap`, `colors`, and `pgstar` when `--keep-pgstar` is passed) | `"binary"` | Replaces `binary_job.inlist_names(1..2)` file indirection (`binary/defaults/binary_job.defaults:55-56`) inside one `spyres.toml`; no companion `star1_config` / `star2_config` files (see §10, Q2). |
 | `[astero_search_controls]` | `&astero_search_controls` | `"astero"` | Optimization, oscillation frequency targets, and chi-squared weights (`astero/defaults/astero_search.defaults`). |
-| `[pgstar]`, `[pgbinary]`, `[astero_pgstar_controls]` | `&pgstar`, `&pgbinary`, `&astero_pgstar_controls` | Suite-matching (if enabled) | Headless plotting keys (`CFG-INERT-004`); `spyres convert` omits them by default with a `headless_plotting` entry in the conversion report unless `--keep-pgstar` is passed (see §10, Q4). |
+| `[pgstar]`, `[pgbinary]`, `[astero_pgstar_controls]` | `&pgstar`, `&pgbinary`, `&astero_pgstar_controls` | Suite-matching (if enabled) | Headless plotting keys (`CFG-INERT-004`); `spyres convert` omits them by default with a `headless_plotting` entry in the conversion report unless `--keep-pgstar` is passed (see §10, Q4). When `--keep-pgstar` is passed for `"binary"`, system plots go in `[pgbinary]` and per-star `&pgstar` tables go in `[binary.star1.pgstar]` / `[binary.star2.pgstar]`. |
 
 **Case normalization & include keys:**
 - Fortran namelists are case-insensitive, whereas TOML keys and JSON Schema properties are case-sensitive. `spyres-config/1` requires canonical lowercase key names matching `crates/spyres-schema/data/mesa_26_4_1_namelist_keys.txt` (for example, `zbase`, `create_rsp_model`, `overshoot_f`), and `spyres convert` folds case variants (`Zbase`, `create_RSP_model`) to lowercase while recording the original spelling in provenance.
-- Legacy include directives (`read_extra_*_inlist`, `extra_*_inlist_name`) are expanded by `spyres convert` in exact MESA `26.4.1` DFS order (`star/private/ctrls_io.f90:698-709`, `star/private/star_job_ctrls_io.f90:597-607`, `binary/private/binary_job_ctrls_io.f90:131-140`, `binary/private/binary_ctrls_io.f90:319-328`, `astero/public/astero_def.f90:895-905`) and flattened into the target TOML tables with `CFG-OVR-002` provenance recorded. Native `spyres-config/1` rejects unexpanded `read_extra_*` keys so configuration files remain self-contained and acyclic.
+- Legacy include directives (`read_extra_*_inlist`, `extra_*_inlist_name`) use module-level shared slots in MESA (`star/private/ctrls_io.f90:30-31, 696-709`): `read_controls_file` copies and resets slot `i` only inside the `do i=1, max_extra_inlists` loop right before descending into the child (`level < 10`, line 665), so a child inlist overrides any unconsumed parent slot `j > i` (and leaves untouched parent slots active during the child's loop before clearing them on return). `spyres convert` reproduces that exact MESA `26.4.1` DFS slot semantics (`star/private/ctrls_io.f90:30-31, 696-709`, `star/private/star_job_ctrls_io.f90:597-607`, `binary/private/binary_job_ctrls_io.f90:131-140`, `binary/private/binary_ctrls_io.f90:319-328`, `astero/public/astero_def.f90:895-905`) and flattens resolved settings into target TOML tables with `CFG-OVR-002` provenance recorded. Native `spyres-config/1` rejects unexpanded `read_extra_*` keys so configuration files remain self-contained and acyclic.
 
 ### 3.2 Fortran Array Elements & Slices (`WriteEvent::subscript`, `CFG-OVR-003`)
 
@@ -96,9 +96,22 @@ use_zbase_for_type1 = true
 ```
 
 Canonical subscript rules:
-1. **Normalized subscript string:** Remove inner whitespace (`"(0, 1)"` canonicalizes to `"(0,1)"`). Unsubscripted assignments to array controls follow Fortran leading-element semantics (`#562`) and normalize during `spyres convert` to the control's Fortran lower bound (`"(1)"`, or `"(0)"` / `"(0,1)"` for the 0-based astero arrays).
-2. **Deterministic broadcast vs. element precedence:** Within a single TOML table (where keys are unordered in memory), any broadcast key `"<name>(:)"` applies before explicit index/slice keys `"<name>(i)"` or `"<name>(i,j)"`; if an explicit slice `"<name>(1:3)"` overlaps `"<name>(1)"` in the same table, the resolver rejects ambiguous overlapping slices as a schema `error` (whereas `spyres convert` resolves Fortran line order, keeps the winning slot values, and records `CFG-OVR-003` in provenance).
-3. **Bounds validation:** Every subscript is validated against the control's declared rank and MESA index bounds (`1..=N`, or `0..=3` on dimension 0 for the four astero controls) before step 1.
+1. **Normalized subscript string & value lists:** Remove inner whitespace (`"(0, 1)"` canonicalizes to `"(0,1)"`). Unsubscripted assignments to array controls follow Fortran leading-element semantics (`#562`) and normalize during `spyres convert` to the control's Fortran lower bound (`"(1)"`, or `"(0)"` / `"(0,1)"` for the 0-based astero arrays). A Fortran value list fills consecutive elements starting at the target index or lower bound (for example, `user_kap_Xs = 0.0d0, 0.1d0, 0.2d0, 0.35d0, 0.5d0, 0.7d0, 0.8d0, 0.9d0` in `star/test_suite/low_z/inlist_low_Z:32` fills slots `1` through `8`); `spyres convert` writes one quoted key per element (`"user_kap_xs(1)" = 0.0`, ..., `"user_kap_xs(8)" = 0.9`).
+2. **Deterministic broadcast vs. element/slice precedence:** Within a single TOML table (where keys are unordered in memory), any broadcast key `"<name>(:)"` applies before explicit index or slice keys (`"<name>(i)"`, `"<name>(lo:hi)"`, `"<name>(i,j)"`, `"<name>(0:3,:)"`, matching `astero/defaults/astero_search.defaults:276-278`). If an explicit slice `"<name>(1:3)"` overlaps `"<name>(1)"` in the same table, the resolver rejects ambiguous overlapping slices as a schema `error` (whereas `spyres convert` resolves Fortran line order, keeps the winning slot values, and records `CFG-OVR-003` in provenance).
+3. **Bounds validation:** Every subscript is validated against the control's declared rank, `lo <= hi` ordering on ranges, and MESA index bounds (`1..=N`, or `0..=3` on dimension 0 for the four astero controls) before step 1.
+
+### 3.3 Fortran Literal Conversion to TOML
+
+`spyres convert` converts Fortran namelist scalar literals into typed TOML values while preserving exact IEEE-754 `f64` bit patterns:
+
+| Fortran Namelist Literal | Example | TOML Value | Rule & Bit-Preservation Rationale |
+|---|---|---|---|
+| `d` / `D` exponent float | `0.0d0`, `1.5d-4`, `1D+3` | `0.0`, `1.5e-4`, `1.0e3` | Replace `d`/`D` with `e` (TOML only allows `e`/`E` exponents). |
+| Leading or trailing dot float | `1.`, `.5`, `-.5` | `1.0`, `0.5`, `-0.5` | Supply the missing `0` digit on either side of the decimal point (TOML requires digits on both sides). |
+| Boolean literal | `T`, `F`, `.t.`, `.f.`, `.true.`, `.false.` (case-insensitive) | `true`, `false` | Normalize to TOML lowercase booleans. |
+| Integer for real-typed control | `0` for `freq_target(0:3,:)` (`astero/defaults/astero_search.defaults:277`) | `0.0` | Emit a TOML float matching the declared `f64` control type so JSON Schema `type: "number"` checks stay strict. |
+| Doubled single quotes in strings | `'it''s'` | `"it's"` | Decode Fortran string escaping into a valid TOML string literal. |
+| Shortest round-trip float formatting | Parsed `f64` value | Shortest decimal re-parsing to same `f64` | Format each binary64 value using shortest round-trip decimal output (preserving `-0.0` vs `0.0`). Re-parsing that TOML literal yields the identical IEEE-754 `f64` bit pattern (`to_bits()`), so the effective-value digest in §8 matches byte-for-byte. |
 
 ---
 
@@ -152,7 +165,7 @@ max_model_number = 500
 name = "climb_rgb"
 optional = true                        # mirrors MESA_SKIP_OPTIONAL=t
 fallback_model = "standard_start_he_core_flash.mod"
-handoff = "saved_model"                # "in_memory" | "saved_model" | "saved_photo" | "fresh"
+handoff = "saved_model"                # "saved_model" | "saved_photo" | "fresh" ("in_memory" reserved for v0.3.0)
 input_model = "end_core_h_burn.mod"
 output_model = "start_he_core_flash.mod"
 logs_dir = "LOGS_to_start_he_core_flash"
@@ -162,7 +175,8 @@ he_core_mass_limit = 0.45
 
 [[stages]]
 name = "to_wd"
-handoff = "in_memory"                  # hands StarModel directly without .mod round-trip loss
+handoff = "saved_model"                # matches separate do_one process boundary; "in_memory" reserved for v0.3.0
+input_model = "start_he_core_flash.mod"
 output_model = "final.mod"
 logs_dir = "LOGS_to_wd"
 
@@ -174,9 +188,9 @@ mesh_delta_coeff = 0.8
 1. **Baseline inheritance without bleed-through:** Top-level control tables (`[star_job]`, `[controls]`, `[eos]`, `[kap]`, `[colors]`, `[binary_job]`, `[binary_controls]`, `[astero_search_controls]`) establish the run baseline (`WriteKind::StageDefault`). Each stage `k` inherits that baseline plus its own `[stages.<section>]` overrides; overrides from stage `k` never persist silently into stage `k+1`.
 2. **Stage diff diagnostics (`CFG-STAGE-001`):** For every consecutive pair `(k, k+1)`, the resolver diffs effective control values and logs `CFG-STAGE-001` records listing `(stage_from, stage_to, key, old_val, new_val, old_source, new_source)`.
 3. **Explicit handoff (`CFG-STAGE-002`):**
-   - `handoff = "in_memory"` passes the evolved state struct directly to stage `k+1` (preserving exact solver memory and internal fields).
    - `handoff = "saved_model"` or `"saved_photo"` serializes and reloads through `output_model` / `output_photo` -> `input_model` / `input_photo`, matching separate `do_one` MESA process boundaries.
    - `handoff = "fresh"` starts from stage-local `[stages.inputs]`; if stage `k` produced an `output_model` or `output_photo` and stage `k+1` resets to `handoff = "fresh"` (or omits `input_model` when `saved_model` is expected), `CFG-STAGE-002` warns loudly (or aborts under `policy.mode = "strict"`).
+   - `handoff = "in_memory"` has no MESA equivalent and is **reserved for `v0.3.0`**; `spyres convert` never emits it. (In `v0.3.0`, it may pass the evolved state struct directly without a `.mod`/`.photo` round-trip.)
 4. **Optional stages (`optional = true`):** Replaces `MESA_SKIP_OPTIONAL` shell conditionals. When skipped via `--skip-optional`, `fallback_model` (or `fallback_checkpoint`) supplies the checkpoint expected by stage `k+1`.
 
 ---
@@ -221,14 +235,14 @@ Attempting to execute a configuration while `extras.status = "unported_fortran_s
 
 ```toml
 [policy]
-mode = "warn"                       # "warn" | "strict"
-quiet_warnings = false              # suppress stderr banner only; run_record.json still records 100%
-verbose_notes = false               # print CFG-RTW-003 internal writes to terminal
-strict_internal_writes = false      # CI audit opt-in: fail strict mode on CFG-RTW-003 notes
+mode = "warn"                       # "warn" | "strict" (CLI: --strict-config)
+quiet_warnings = false              # CLI: --quiet-warnings; suppress stderr banner only; run_record.json still records 100%
+verbose_notes = false               # CLI: --verbose-notes; print CFG-RTW-003 internal writes to terminal
+strict_notes = false                # CLI: --strict-notes; CI audit opt-in: fail strict mode on CFG-RTW-003 notes
 provenance_include_defaults = false # omit unchanged .defaults keys from run_record.json by default
 acknowledge = [
   "CFG-OVR-002:controls.mesh_delta_coeff",
-  "CFG-INCON-001:controls.initial_z+kap.zbase",
+  "CFG-INCON-001:controls.initial_z+kap.Zbase",
 ]
 ```
 
@@ -281,7 +295,7 @@ effective_value = 0.5
 ```
 
 **Converter round-trip guarantees (`V2-K1`):**
-1. **Effective-value digest equality:** Resolving the converted `spyres-config/1` TOML produces an effective control digest byte-identical to resolving the source MESA inlist tree through the provenance-aware namelist resolver (`#1811`).
+1. **Effective-value digest equality:** Resolving the converted `spyres-config/1` TOML produces an effective control digest byte-identical to resolving the source MESA inlist tree through the provenance-aware namelist resolver (`#1811`), relying on the shortest round-trip IEEE-754 `f64` conversion rules in §3.3.
 2. **Full item accounting:** `spyres convert` emits a structured conversion report classifying every input line/file (`converted`, `flattened_override`, `headless_plotting`, `unused`, `terminal_output`, `unimplemented`, `unported_extras_stub`).
 
 ---
@@ -299,8 +313,8 @@ Editor tooling (VS Code Even Better TOML / Taplo, CI validation) uses a generate
 **Generation architecture:**
 1. **Single metadata source:** A build/CI generator combines `crates/spyres-schema/data/mesa_26_4_1_namelist_keys.txt` (11 upstream sections) with the typed control catalog (`controls.toml` from `#1818`: `type`, `default`, `is_array`, `rank`, `lower_bounds`, `upper_bounds`, `status`, `units`, and `.defaults` docstrings).
 2. **Exact structural constraints:**
-   - Top-level and `[run]`, `[inputs]`, `[extras]`, `[policy]`, `[[stages]]` enforce `additionalProperties: false` and enum constraints (`suite`, `physics`, `arithmetic`, `backend`, `initial_state`, `handoff`, `language`, `policy.mode`).
-   - Namelist tables enforce strict property types for scalars and `patternProperties` matching valid subscript keys (`^<array_key>\((?::|\d+(?:,\d+)*)\)$`) constrained by rank and index bounds.
+   - Top-level and `[run]`, `[inputs]`, `[extras]`, `[policy]`, `[[stages]]` enforce `additionalProperties: false` and enum constraints (`suite`, `physics`, `arithmetic`, `backend`, `initial_state`, `handoff` with `"fresh"`, `"saved_model"`, `"saved_photo"` in `v0.2.0` and `"in_memory"` reserved for `v0.3.0`, `language`, `policy.mode`).
+   - Namelist tables enforce strict property types for scalars and `patternProperties` matching valid subscript keys (`^<array_key>\((?::|\d+(?::\d+)?)(?:,(?::|\d+(?::\d+)?))*\)$`), allowing `:`, `i`, and `lo:hi` per dimension (matching `astero/defaults/astero_search.defaults:276-278` such as `nl(0:3)` and `freq_target(0:3,:)`), with rank, `lo <= hi`, and index bounds enforced by the validator.
    - Keys classified `headless_plotting` or `unused` emit `deprecated: true` and `x-spyres-status` metadata so editors flag inert knobs inline.
 3. **CI drift gate:** A `--check` subcommand (matching `scripts/data/build_namelist_keys.py --check`) verifies in CI that `spyres-config-v1.schema.json` matches the live Rust control structs and `controls.toml` metadata with zero drift.
 

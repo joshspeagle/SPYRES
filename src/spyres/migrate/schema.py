@@ -201,14 +201,14 @@ class RustTarget:
     """Parsed SPYRES ``rust_target`` reference.
 
     Supports ``crates/<crate>/src/...rs``, optional ``:<line[-end]>``, and
-    optional ``::<Symbol>[::<Member>...]`` suffixes.
+    optional ``::<Symbol>[::<Member>...][+<Symbol>...]`` suffixes.
 
     Attributes:
         raw: Original raw target string.
         path: Safe normalized repository-relative POSIX path to a ``.rs`` file.
         line_start: Optional 1-based starting line number.
         line_end: Optional 1-based inclusive ending line number.
-        symbol: Optional Rust item or ``Owner::member`` symbol path.
+        symbol: Optional Rust item or ``+``-joined symbol paths.
     """
 
     raw: str
@@ -216,6 +216,13 @@ class RustTarget:
     line_start: int | None
     line_end: int | None
     symbol: str | None
+
+    @property
+    def symbols(self) -> tuple[str, ...]:
+        """Return individual ``+``-delimited Rust symbol paths."""
+        if not self.symbol:
+            return ()
+        return tuple(self.symbol.split("+"))
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -391,7 +398,8 @@ def parse_rust_target(raw: str) -> RustTarget:
 
     Args:
         raw: Reference formatted as ``crates/<crate>/src/...rs``, optionally
-            with ``:<line[-end]>`` and/or ``::<Symbol>[::<Member>...]``.
+            with ``:<line[-end]>`` and/or
+            ``::<Symbol>[::<Member>...][+<Symbol>...]``.
 
     Returns:
         Parsed :class:`RustTarget`.
@@ -406,7 +414,11 @@ def parse_rust_target(raw: str) -> RustTarget:
         )
     if "::" in raw:
         head, _, symbol = raw.partition("::")
-        if not symbol or _RUST_SYMBOL_PATH_RE.fullmatch(symbol) is None:
+        parts = symbol.split("+") if symbol else []
+        if not parts or any(
+            not part or _RUST_SYMBOL_PATH_RE.fullmatch(part) is None
+            for part in parts
+        ):
             raise ValueError(
                 f"malformed rust_target {raw!r}: invalid Rust symbol suffix "
                 f"{symbol!r}"
