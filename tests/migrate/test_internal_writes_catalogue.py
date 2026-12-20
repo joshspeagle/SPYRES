@@ -276,50 +276,53 @@ def test_extract_internal_writes_script_diffs_catalogue(
             "s% abs_diff_lg_lh_lg_ls_limit = 1d0\nadd_atmosphere = .true.\n",
         )
 
+    ast_src = "astero/private/demo_ast.f90"
+    bin_src = "binary/private/demo_bin.f90"
+    star_src = "star/private/demo_star.f90"
     expected_rows = [
         (
-            "astero/private/demo_ast.f90:2",
+            f"{ast_src}:2",
             "astero_search_controls",
             "add_atmosphere",
         ),
         (
-            "binary/private/demo_bin.f90:2",
+            f"{bin_src}:2",
             "binary_controls",
             "accretion_powered_irradiation",
         ),
         (
-            "binary/private/demo_bin.f90:3",
+            f"{bin_src}:3",
             "binary_job",
             "change_ignore_rlof_flag",
         ),
         (
-            "binary/private/demo_bin.f90:4",
+            f"{bin_src}:4",
             "controls",
             "absolute_cumulative_energy_err",
         ),
         (
-            "binary/private/demo_bin.f90:5",
+            f"{bin_src}:5",
             "controls",
             "accrete_given_mass_fractions",
         ),
         (
-            "star/private/demo_star.f90:3",
+            f"{star_src}:3",
             "controls",
             "abs_diff_lg_lh_lg_ls_limit",
         ),
         (
-            "star/private/demo_star.f90:4",
+            f"{star_src}:4",
             "star_job",
             "adjust_abundances_for_new_isos",
         ),
-        ("star/private/demo_star.f90:5", "eos", "cms_use_fixed_composition"),
+        (f"{star_src}:5", "eos", "cms_use_fixed_composition"),
         (
-            "star/private/demo_star.f90:6-8",
+            f"{star_src}:6-8",
             "controls",
             "absolute_cumulative_energy_err",
         ),
         (
-            "star/private/demo_star.f90:9-10",
+            f"{star_src}:9-10",
             "controls",
             "abs_diff_lg_lh_lg_ls_limit",
         ),
@@ -366,7 +369,7 @@ def test_extract_internal_writes_script_diffs_catalogue(
         [
             *expected_rows,
             (
-                "star/private/demo_star.f90:99",
+                f"{star_src}:99",
                 "controls",
                 "abs_diff_lg_lh_lg_ls_limit",
             ),
