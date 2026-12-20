@@ -8,7 +8,12 @@
 //! `ZGESVD('A','A')` call GYRE makes. The full `ZGESVD` is
 //! [`super::zgesvd`].
 
-use super::aux::{dlartg, dlas2, dlasv2, fmax, fmin, sign};
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_max_mesa, f_min_mesa, f_mul_mesa, f_sqrt_mesa,
+    f_sub_mesa,
+};
+
+use super::aux::{dlartg, dlas2, dlasv2, sign};
 use super::dlasq::dlasq1;
 use super::zaux::{zlacgv, zlarf, zlarfg, zlasr};
 use super::zblas::{zdrot_in, zdscal, zgemm, zgemv, zscal, zswap_in};
@@ -1421,12 +1426,12 @@ pub(crate) fn zbdsqr_tol(
         let eps = dlamch::EPS;
         let unfl = dlamch::SFMIN;
         if lower {
-            // Rotate to upper bidiagonal (zbdsqr.f:350-368)
+            // Rotate to upper bidiagonal (zbdsqr.f:350-368; zbdsqr.o +0x30c, +0x31f)
             for i in 1..n {
                 let (cs, sn, r) = dlartg(d[i - 1], e[i - 1]);
                 d[i - 1] = r;
-                e[i - 1] = sn * d[i];
-                d[i] *= cs;
+                e[i - 1] = f_mul_mesa(d[i], sn);
+                d[i] = f_mul_mesa(d[i], cs);
                 rwork[i - 1] = cs;
                 rwork[nm1 + i - 1] = sn;
             }
@@ -1434,46 +1439,48 @@ pub(crate) fn zbdsqr_tol(
                 zlasr(b'R', b'V', b'F', nru, n, &rwork, &rwork[nm1..], u, ldu)?;
             }
         }
-        // SDK: EPS**MEIGTH evaluated as exp(0*log(EPS)) (see doc comment)
+        // SDK: EPS**MEIGTH evaluated as exp(0*log(EPS)) (zbdsqr.o +0x42e..+0x474)
         let tolmul = tolmul_override.unwrap_or_else(|| {
-            fmax(
+            f_max_mesa(
+                f_min_mesa(
+                    spyres_math::exp(f_mul_mesa(0.0, spyres_math::log(eps))),
+                    HNDRD,
+                ),
                 TEN,
-                fmin(HNDRD, spyres_math::exp(0.0 * spyres_math::log(eps))),
             )
         });
-        let tol = tolmul * eps;
-        // zbdsqr.f:379-409
+        let tol = f_mul_mesa(tolmul, eps);
+        // zbdsqr.f:379-409 (zbdsqr.o +0x4ac..+0x5b7, +0x27d5..+0x27f1)
         let mut smax = 0.0_f64;
         for &di in d.iter().take(n) {
-            smax = fmax(smax, di.abs());
+            smax = f_max_mesa(smax, di.abs());
         }
         for &ei in e.iter().take(n - 1) {
-            smax = fmax(smax, ei.abs());
+            smax = f_max_mesa(smax, ei.abs());
         }
         let mut smin;
         let thresh;
+        let floor = f_mul_mesa(
+            f_mul_mesa(f_mul_mesa(unfl, n as f64), n as f64),
+            MAXITR as f64,
+        );
         if tol >= 0.0 {
             let mut sminoa = d[0].abs();
             if sminoa != 0.0 {
                 let mut mu = sminoa;
                 for i in 2..=n {
-                    mu = d[i - 1].abs() * (mu / (mu + e[i - 2].abs()));
-                    sminoa = fmin(sminoa, mu);
+                    let denom = f_add_mesa(e[i - 2].abs(), mu);
+                    mu = f_mul_mesa(f_div_mesa(mu, denom), d[i - 1].abs());
+                    sminoa = f_min_mesa(sminoa, mu);
                     if sminoa == 0.0 {
                         break;
                     }
                 }
             }
-            sminoa /= (n as f64).sqrt();
-            thresh = fmax(
-                tol * sminoa,
-                MAXITR as f64 * (n as f64 * (n as f64 * unfl)),
-            );
+            sminoa = f_div_mesa(sminoa, f_sqrt_mesa(n as f64));
+            thresh = f_max_mesa(floor, f_mul_mesa(sminoa, tol));
         } else {
-            thresh = fmax(
-                tol.abs() * smax,
-                MAXITR as f64 * (n as f64 * (n as f64 * unfl)),
-            );
+            thresh = f_max_mesa(floor, f_mul_mesa(smax, tol.abs()));
         }
         let maxitdivn = MAXITR * n;
         let mut iterdivn = 0;
@@ -1519,7 +1526,8 @@ pub(crate) fn zbdsqr_tol(
                     split = true;
                     break;
                 }
-                smax = fmax(fmax(smax, abss), abse);
+                // zbdsqr.o +0x686, +0x68e
+                smax = f_max_mesa(smax, f_max_mesa(abss, abse));
             }
             if split {
                 // label 80
@@ -1574,10 +1582,10 @@ pub(crate) fn zbdsqr_tol(
                     2
                 };
             }
-            // Convergence tests (zbdsqr.f:517-572)
+            // Convergence tests (zbdsqr.f:517-572; zbdsqr.o +0x9a9, +0x11aa, +0x2060..+0x21b4)
             smin = 0.0;
             if idir == 1 {
-                if e[m - 2].abs() <= tol.abs() * d[m - 1].abs()
+                if e[m - 2].abs() <= f_mul_mesa(d[m - 1].abs(), tol.abs())
                     || (tol < 0.0 && e[m - 2].abs() <= thresh)
                 {
                     e[m - 2] = 0.0;
@@ -1587,16 +1595,17 @@ pub(crate) fn zbdsqr_tol(
                     let mut mu = d[ll - 1].abs();
                     smin = mu;
                     for lll in ll..m {
-                        if e[lll - 1].abs() <= tol * mu {
+                        if e[lll - 1].abs() <= f_mul_mesa(mu, tol) {
                             e[lll - 1] = 0.0;
                             continue 'l60;
                         }
-                        mu = d[lll].abs() * (mu / (mu + e[lll - 1].abs()));
-                        smin = fmin(smin, mu);
+                        let denom = f_add_mesa(e[lll - 1].abs(), mu);
+                        mu = f_mul_mesa(f_div_mesa(mu, denom), d[lll].abs());
+                        smin = f_min_mesa(smin, mu);
                     }
                 }
             } else {
-                if e[ll - 1].abs() <= tol.abs() * d[ll - 1].abs()
+                if e[ll - 1].abs() <= f_mul_mesa(tol.abs(), d[ll - 1].abs())
                     || (tol < 0.0 && e[ll - 1].abs() <= thresh)
                 {
                     e[ll - 1] = 0.0;
@@ -1606,21 +1615,24 @@ pub(crate) fn zbdsqr_tol(
                     let mut mu = d[m - 1].abs();
                     smin = mu;
                     for lll in (ll..m).rev() {
-                        if e[lll - 1].abs() <= tol * mu {
+                        if e[lll - 1].abs() <= f_mul_mesa(mu, tol) {
                             e[lll - 1] = 0.0;
                             continue 'l60;
                         }
-                        mu = d[lll - 1].abs() * (mu / (mu + e[lll - 1].abs()));
-                        smin = fmin(smin, mu);
+                        let denom = f_add_mesa(e[lll - 1].abs(), mu);
+                        mu =
+                            f_mul_mesa(f_div_mesa(mu, denom), d[lll - 1].abs());
+                        smin = f_min_mesa(smin, mu);
                     }
                 }
             }
             oldll = lli;
             oldm = mi;
-            // Shift (zbdsqr.f:579-603)
+            // Shift (zbdsqr.f:579-603; zbdsqr.o +0xaa9..+0xab1, +0x20ba..+0x20e6)
             let mut shift;
             if tol >= 0.0
-                && n as f64 * tol * (smin / smax) <= fmax(eps, HNDRTH * tol)
+                && f_mul_mesa(f_mul_mesa(n as f64, tol), f_div_mesa(smin, smax))
+                    <= f_max_mesa(f_mul_mesa(HNDRTH, tol), eps)
             {
                 shift = 0.0;
             } else {
@@ -1633,8 +1645,8 @@ pub(crate) fn zbdsqr_tol(
                     shift = dlas2(d[ll - 1], e[ll - 1], d[ll]).0;
                 }
                 if sll > 0.0 {
-                    let q = shift / sll;
-                    if q * q < eps {
+                    let q = f_div_mesa(shift, sll);
+                    if f_mul_mesa(q, q) < eps {
                         shift = 0.0;
                     }
                 }
@@ -1643,18 +1655,20 @@ pub(crate) fn zbdsqr_tol(
             let w = |k: usize, off: usize| off + k - 1;
             if shift == 0.0 {
                 if idir == 1 {
-                    // Zero-shift QR, top to bottom (zbdsqr.f:617-649)
+                    // Zero-shift QR, top to bottom (zbdsqr.f:617-649; zbdsqr.o +0x13d0..+0x154a)
                     let mut cs = 1.0;
                     let mut oldcs = 1.0;
                     let mut oldsn = 0.0;
                     for i in ll..m {
-                        let (c1, s1, r) = dlartg(d[i - 1] * cs, e[i - 1]);
+                        let (c1, s1, r) =
+                            dlartg(f_mul_mesa(cs, d[i - 1]), e[i - 1]);
                         cs = c1;
                         let sn = s1;
                         if i > ll {
-                            e[i - 2] = oldsn * r;
+                            e[i - 2] = f_mul_mesa(oldsn, r);
                         }
-                        let (c2, s2, r2) = dlartg(oldcs * r, d[i] * sn);
+                        let (c2, s2, r2) =
+                            dlartg(f_mul_mesa(oldcs, r), f_mul_mesa(sn, d[i]));
                         oldcs = c2;
                         oldsn = s2;
                         d[i - 1] = r2;
@@ -1663,9 +1677,9 @@ pub(crate) fn zbdsqr_tol(
                         rwork[w(i - ll + 1, nm12)] = oldcs;
                         rwork[w(i - ll + 1, nm13)] = oldsn;
                     }
-                    let h = d[m - 1] * cs;
-                    d[m - 1] = h * oldcs;
-                    e[m - 2] = h * oldsn;
+                    let h = f_mul_mesa(cs, d[m - 1]);
+                    d[m - 1] = f_mul_mesa(oldcs, h);
+                    e[m - 2] = f_mul_mesa(h, oldsn);
                     apply_rotations(
                         true,
                         m - ll + 1,
@@ -1685,18 +1699,22 @@ pub(crate) fn zbdsqr_tol(
                         e[m - 2] = 0.0;
                     }
                 } else {
-                    // Zero-shift QR, bottom to top (zbdsqr.f:655-687)
+                    // Zero-shift QR, bottom to top (zbdsqr.f:655-687; zbdsqr.o +0x1c50..+0x1dca)
                     let mut cs = 1.0;
                     let mut oldcs = 1.0;
                     let mut oldsn = 0.0;
                     for i in (ll + 1..=m).rev() {
-                        let (c1, s1, r) = dlartg(d[i - 1] * cs, e[i - 2]);
+                        let (c1, s1, r) =
+                            dlartg(f_mul_mesa(cs, d[i - 1]), e[i - 2]);
                         cs = c1;
                         let sn = s1;
                         if i < m {
-                            e[i - 1] = oldsn * r;
+                            e[i - 1] = f_mul_mesa(oldsn, r);
                         }
-                        let (c2, s2, r2) = dlartg(oldcs * r, d[i - 2] * sn);
+                        let (c2, s2, r2) = dlartg(
+                            f_mul_mesa(oldcs, r),
+                            f_mul_mesa(sn, d[i - 2]),
+                        );
                         oldcs = c2;
                         oldsn = s2;
                         d[i - 1] = r2;
@@ -1705,9 +1723,9 @@ pub(crate) fn zbdsqr_tol(
                         rwork[w(i - ll, nm12)] = oldcs;
                         rwork[w(i - ll, nm13)] = -oldsn;
                     }
-                    let h = d[ll - 1] * cs;
-                    d[ll - 1] = h * oldcs;
-                    e[ll - 1] = h * oldsn;
+                    let h = f_mul_mesa(cs, d[ll - 1]);
+                    d[ll - 1] = f_mul_mesa(oldcs, h);
+                    e[ll - 1] = f_mul_mesa(h, oldsn);
                     apply_rotations(
                         false,
                         m - ll + 1,
@@ -1728,26 +1746,43 @@ pub(crate) fn zbdsqr_tol(
                     }
                 }
             } else if idir == 1 {
-                // Shifted QR, top to bottom (zbdsqr.f:697-739)
-                let mut f = (d[ll - 1].abs() - shift)
-                    * (sign(1.0, d[ll - 1]) + shift / d[ll - 1]);
+                // Shifted QR, top to bottom (zbdsqr.f:697-739; zbdsqr.o +0xb1d..+0xddd)
+                let mut f = f_mul_mesa(
+                    f_sub_mesa(d[ll - 1].abs(), shift),
+                    f_add_mesa(
+                        f_div_mesa(shift, d[ll - 1]),
+                        sign(1.0, d[ll - 1]),
+                    ),
+                );
                 let mut g = e[ll - 1];
                 for i in ll..m {
                     let (cosr, sinr, r) = dlartg(f, g);
                     if i > ll {
                         e[i - 2] = r;
                     }
-                    f = cosr * d[i - 1] + sinr * e[i - 1];
-                    e[i - 1] = cosr * e[i - 1] - sinr * d[i - 1];
-                    g = sinr * d[i];
-                    d[i] *= cosr;
+                    f = f_add_mesa(
+                        f_mul_mesa(d[i - 1], cosr),
+                        f_mul_mesa(e[i - 1], sinr),
+                    );
+                    e[i - 1] = f_sub_mesa(
+                        f_mul_mesa(e[i - 1], cosr),
+                        f_mul_mesa(d[i - 1], sinr),
+                    );
+                    g = f_mul_mesa(sinr, d[i]);
+                    d[i] = f_mul_mesa(d[i], cosr);
                     let (cosl, sinl, r) = dlartg(f, g);
                     d[i - 1] = r;
-                    f = cosl * e[i - 1] + sinl * d[i];
-                    d[i] = cosl * d[i] - sinl * e[i - 1];
+                    f = f_add_mesa(
+                        f_mul_mesa(e[i - 1], cosl),
+                        f_mul_mesa(d[i], sinl),
+                    );
+                    d[i] = f_sub_mesa(
+                        f_mul_mesa(d[i], cosl),
+                        f_mul_mesa(e[i - 1], sinl),
+                    );
                     if i < m - 1 {
-                        g = sinl * e[i];
-                        e[i] *= cosl;
+                        g = f_mul_mesa(sinl, e[i]);
+                        e[i] = f_mul_mesa(e[i], cosl);
                     }
                     rwork[w(i - ll + 1, 0)] = cosr;
                     rwork[w(i - ll + 1, nm1)] = sinr;
@@ -1774,26 +1809,43 @@ pub(crate) fn zbdsqr_tol(
                     e[m - 2] = 0.0;
                 }
             } else {
-                // Shifted QR, bottom to top (zbdsqr.f:745-788)
-                let mut f = (d[m - 1].abs() - shift)
-                    * (sign(1.0, d[m - 1]) + shift / d[m - 1]);
+                // Shifted QR, bottom to top (zbdsqr.f:745-788; zbdsqr.o +0x21fd..+0x24ae)
+                let mut f = f_mul_mesa(
+                    f_sub_mesa(d[m - 1].abs(), shift),
+                    f_add_mesa(
+                        f_div_mesa(shift, d[m - 1]),
+                        sign(1.0, d[m - 1]),
+                    ),
+                );
                 let mut g = e[m - 2];
                 for i in (ll + 1..=m).rev() {
                     let (cosr, sinr, r) = dlartg(f, g);
                     if i < m {
                         e[i - 1] = r;
                     }
-                    f = cosr * d[i - 1] + sinr * e[i - 2];
-                    e[i - 2] = cosr * e[i - 2] - sinr * d[i - 1];
-                    g = sinr * d[i - 2];
-                    d[i - 2] *= cosr;
+                    f = f_add_mesa(
+                        f_mul_mesa(d[i - 1], cosr),
+                        f_mul_mesa(e[i - 2], sinr),
+                    );
+                    e[i - 2] = f_sub_mesa(
+                        f_mul_mesa(e[i - 2], cosr),
+                        f_mul_mesa(d[i - 1], sinr),
+                    );
+                    g = f_mul_mesa(sinr, d[i - 2]);
+                    d[i - 2] = f_mul_mesa(d[i - 2], cosr);
                     let (cosl, sinl, r) = dlartg(f, g);
                     d[i - 1] = r;
-                    f = cosl * e[i - 2] + sinl * d[i - 2];
-                    d[i - 2] = cosl * d[i - 2] - sinl * e[i - 2];
+                    f = f_add_mesa(
+                        f_mul_mesa(e[i - 2], cosl),
+                        f_mul_mesa(d[i - 2], sinl),
+                    );
+                    d[i - 2] = f_sub_mesa(
+                        f_mul_mesa(d[i - 2], cosl),
+                        f_mul_mesa(e[i - 2], sinl),
+                    );
                     if i > ll + 1 {
-                        g = sinl * e[i - 3];
-                        e[i - 3] *= cosl;
+                        g = f_mul_mesa(sinl, e[i - 3]);
+                        e[i - 3] = f_mul_mesa(e[i - 3], cosl);
                     }
                     rwork[w(i - ll, 0)] = cosr;
                     rwork[w(i - ll, nm1)] = -sinr;

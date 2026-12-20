@@ -232,7 +232,14 @@ fn relax_entropy_heats_toward_target_and_restores_state() {
 fn relax_entropy_empty_dq_guard_and_nan_dt_cap_order() {
     let (mut model, target) = zams_and_scaled_target(1.0);
     // `relax.o:0x11a65`: `minsd %xmm2[dt_next], %xmm0[max_dt*secyer]`.
-    assert!(super::f_min_mesa(1.0e-2 * SECYER, f64::NAN).is_nan());
+    assert_eq!(
+        super::f_min_mesa(
+            1.0e-2 * SECYER,
+            f64::from_bits(0x7FF8_0000_0000_0000),
+        )
+        .to_bits(),
+        0x7FF8_0000_0000_0000
+    );
     assert_eq!(
         super::f_min_mesa(f64::NAN, 5.0).to_bits(),
         5.0_f64.to_bits()

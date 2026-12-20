@@ -1,0 +1,33 @@
+id = "cfg_rtw_001_star_job_set_irradiation"
+warning_class = "runtime_write"
+description = "star_job set_initial_irradiation overwrites controls.irradiation_flux at model_number = 0 before step loop."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-RTW-001"
+subject = "controls.irradiation_flux"
+warning_code = "CFG-RTW-001:controls.irradiation_flux"
+severity = "warn"
+effective_value = 1.0e9
+prior_value = 1.0e8
+model_number = 0
+actor = "star_job:set_initial_irradiation"
+sources = [
+  { loc = "inlist:4", file = "inlist", line = 4, key = "set_initial_irradiation", text = "set_initial_irradiation = .true." },
+  { loc = "inlist:5", file = "inlist", line = 5, key = "set_to_this_irrad_flux", text = "set_to_this_irrad_flux = 1.0d9" },
+  { loc = "inlist:16", file = "inlist", line = 16, key = "irradiation_flux", text = "irradiation_flux = 1.0d8" },
+]
+upstream_ref = "star/job/run_star_support.f90:2357-2362"
+
+[[expected_provenance]]
+key = "controls.irradiation_flux"
+namelist = "controls"
+effective_value = 1.0e9
+writes = [
+  { seq = 1, stage_id = "stage_1", kind = "InlistAssignment", value = 1.0e8, loc = "inlist:16", file = "inlist", line = 16 },
+  { seq = 2, stage_id = "stage_1", kind = "StarJobAction", value = 1.0e9, loc = "inlist:5", file = "inlist", line = 5 },
+]

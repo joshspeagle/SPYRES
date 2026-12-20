@@ -1,6 +1,6 @@
 # Config Schema v1 (`spyres-config/1`, `v0.2.0`, `#1824`)
 
-- **Status:** Draft design specification awaiting Project Lead approval (`#1824`, tracker `#1809`)
+- **Status:** Approved design specification for `v0.2.0` (`#1824`, tracker `#1809`)
 - **Companion:** [Settings & Conflict Contract](settings-contract.md) (`#1810`)
 - **Upstream Baseline:** MESA `26.4.1` (`star/defaults/star_job.defaults`, `star/defaults/controls.defaults`, `eos/defaults/eos.defaults`, `kap/defaults/kap.defaults`, `colors/defaults/colors.defaults`, `binary/defaults/binary_job.defaults`, `binary/defaults/binary_controls.defaults`, `astero/defaults/astero_search.defaults`, `astero/public/astero_def.f90`)
 
@@ -61,9 +61,9 @@ TOML tables preserve MESA's namelist group names and apply strict suite scoping:
 |---|---|---|---|
 | `[star_job]`, `[controls]`, `[eos]`, `[kap]`, `[colors]` | `&star_job`, `&controls`, `&eos`, `&kap`, `&colors` | `"star"`, `"rsp"`, `"astero"` | Shared star baseline across stages; forbidden at top level for `"binary"` unless scoped under `[binary.star1.*]` / `[binary.star2.*]`. |
 | `[binary_job]`, `[binary_controls]` | `&binary_job`, `&binary_controls` | `"binary"` | Coupled orbit, mass-transfer, and binary termination settings (`binary/defaults/binary_job.defaults`, `binary/defaults/binary_controls.defaults`). |
-| `[binary.star1.<sec>]`, `[binary.star2.<sec>]` | Per-star `inlist1` / `inlist2` (`star_job`, `controls`, `eos`, `kap`, `colors`) | `"binary"` | Replaces `binary_job.inlist_names(1..2)` file indirection (`binary/defaults/binary_job.defaults:55-56`) inside one config (see Q2). |
+| `[binary.star1.<sec>]`, `[binary.star2.<sec>]` | Per-star `inlist1` / `inlist2` (`star_job`, `controls`, `eos`, `kap`, `colors`) | `"binary"` | Replaces `binary_job.inlist_names(1..2)` file indirection (`binary/defaults/binary_job.defaults:55-56`) inside one `spyres.toml`; no companion `star1_config` / `star2_config` files (see §10, Q2). |
 | `[astero_search_controls]` | `&astero_search_controls` | `"astero"` | Optimization, oscillation frequency targets, and chi-squared weights (`astero/defaults/astero_search.defaults`). |
-| `[pgstar]`, `[pgbinary]`, `[astero_pgstar_controls]` | `&pgstar`, `&pgbinary`, `&astero_pgstar_controls` | Suite-matching (if enabled) | Headless plotting keys (`CFG-INERT-004`); default converter policy omits them with a diagnostic note unless `--keep-pgstar` is passed (see Q4). |
+| `[pgstar]`, `[pgbinary]`, `[astero_pgstar_controls]` | `&pgstar`, `&pgbinary`, `&astero_pgstar_controls` | Suite-matching (if enabled) | Headless plotting keys (`CFG-INERT-004`); `spyres convert` omits them by default with a `headless_plotting` entry in the conversion report unless `--keep-pgstar` is passed (see §10, Q4). |
 
 **Case normalization & include keys:**
 - Fortran namelists are case-insensitive, whereas TOML keys and JSON Schema properties are case-sensitive. `spyres-config/1` requires canonical lowercase key names matching `crates/spyres-schema/data/mesa_26_4_1_namelist_keys.txt` (for example, `zbase`, `create_rsp_model`, `overshoot_f`), and `spyres convert` folds case variants (`Zbase`, `create_RSP_model`) to lowercase while recording the original spelling in provenance.
@@ -73,7 +73,7 @@ TOML tables preserve MESA's namelist group names and apply strict suite scoping:
 
 MESA uses sparse 1-based arrays (`overshoot_f(1)`, `xa_central_lower_limit(1)`, `x_ctrl(1)`), full-array broadcasts (`overshoot_f(:) = 0d0`, `star/defaults/controls.defaults:2713-2714`), and four 0-based `astero_search_controls` arrays (`nl(0:3)`, `iscan_factor(0:3)`, `freq_target(0:3,:)`, `freq_sigma(0:3,:)` in `astero/defaults/astero_search.defaults:276-278,1372-1375`).
 
-To preserve exact `WriteEvent::subscript` strings (`#1810`), sparse indexing without dummy padding, and per-slot `CFG-OVR-003` overwrite diagnostics, `spyres-config/1` proposes **canonical quoted subscript keys** inside the owning section table (compared against nested slot tables in Q3):
+To preserve exact `WriteEvent::subscript` strings (`#1810`), sparse indexing without dummy padding, and per-slot `CFG-OVR-003` overwrite diagnostics, `spyres-config/1` uses **canonical quoted subscript keys** inside the owning section table (no nested slot objects; see §10, Q3):
 
 ```toml
 [controls]
@@ -243,13 +243,13 @@ When converting legacy MESA directories (`inlist*`, `rn`, `src/`), `spyres conve
 
 ### Trade-Off: Companion Sidecar vs. Inline `[provenance]`
 
-| Criterion | Option A: `<config>.provenance.toml` Sidecar + Header Comments (Recommended) | Option B: Inline `[provenance]` Table in `<config>.toml` |
+| Criterion | Option A: `<config>.provenance.toml` Sidecar + Header Comments (Adopted) | Option B: Inline `[provenance]` Table in `<config>.toml` (Rejected) |
 |---|---|---|
 | Hand-editability & diffs | Primary `spyres.toml` stays compact; human edits produce clean diffs. | Multi-stage/override provenance bloats the main config file 2x-4x. |
 | Machine-exact history | Sidecar stores full `SourceLocation`, `include_chain`, and shadowed `WriteEvent`s linked by `config_sha256`. | Self-contained in one file; zero sidecar drift risk. |
 | Conflict & drift detection | If user edits `spyres.toml` manually, `config_sha256` detects sidecar staleness cleanly without breaking runtime. | Inline entries can still drift from edited controls unless re-validated or stripped on edit. |
 
-Under the recommended Option A (`--emit-provenance` default during `spyres convert`), `spyres.toml` keeps concise inline origin comments (`# inlist_project:42`) while `<config>.provenance.toml` records machine-readable `WriteEvent` histories:
+Under the adopted Option A (`--emit-provenance` default during `spyres convert`; see §10, Q1), `spyres.toml` keeps concise inline origin comments (`# file:line`, e.g., `# inlist_project:42`) while `<config>.provenance.toml` (`schema = "spyres-provenance/1"`, linked by `config_sha256`) records machine-readable `WriteEvent` histories (no inline `[provenance]` table):
 
 ```toml
 # spyres.provenance.toml (companion sidecar for spyres.toml)
@@ -281,8 +281,8 @@ effective_value = 0.5
 ```
 
 **Converter round-trip guarantees (`V2-K1`):**
-1. **Effective-value digest parity:** Resolving the converted `spyres-config/1` TOML produces an effective control digest byte-identical to resolving the source MESA inlist tree through the provenance-aware namelist resolver (`#1811`).
-2. **Complete item accounting:** `spyres convert` emits a structured conversion report classifying every input line/file (`converted`, `flattened_override`, `headless_plotting`, `unused`, `terminal_output`, `unimplemented`, `unported_extras_stub`).
+1. **Effective-value digest equality:** Resolving the converted `spyres-config/1` TOML produces an effective control digest byte-identical to resolving the source MESA inlist tree through the provenance-aware namelist resolver (`#1811`).
+2. **Full item accounting:** `spyres convert` emits a structured conversion report classifying every input line/file (`converted`, `flattened_override`, `headless_plotting`, `unused`, `terminal_output`, `unimplemented`, `unported_extras_stub`).
 
 ---
 
@@ -306,11 +306,11 @@ Editor tooling (VS Code Even Better TOML / Taplo, CI validation) uses a generate
 
 ---
 
-## 10. Open Design Decisions for Project Lead Sign-Off
+## 10. Design Decisions (Project Lead Sign-Off)
 
-The following four choices need explicit Project Lead approval before `V2-K1` (`spyres convert`) and `V2-K2` (`spyres-config-v1.schema.json`) implementation:
+The Project Lead approved Option A for each of Q1-Q4 on 2026-12-19 (`#1824`, PR `#1914`). `V2-K1` (`#1825`) and `V2-K2` (`#1826`) build on these four decisions:
 
-1. **Q1 (Provenance persistence in `spyres convert`):** Emit provenance into a companion `<config>.provenance.toml` sidecar plus concise `# file:line` comments in the main config (**Recommended**, keeps `spyres.toml` compact and human diffs clean), OR embed an inline `[provenance]` table directly inside the primary TOML file?
-2. **Q2 (Binary per-component configuration layout):** Store binary star controls inline under `[binary.star1.<sec>]` and `[binary.star2.<sec>]` inside one unified `spyres.toml` (**Recommended**, keeps multi-star runs atomic and single-file), OR split into companion files referenced via `star1_config = "..."` / `star2_config = "..."` alongside `[binary_job]` and `[binary_controls]`?
-3. **Q3 (Fortran array subscript syntax in TOML):** Use quoted canonical subscript keys `"overshoot_f(1)" = 0.016`, `"overshoot_f(:)" = 0.0`, `"freq_target(0,1)" = 2110.5` (**Recommended**, preserves 1-to-1 `WriteEvent::subscript` strings, sparse 1-based/0-based indices, and `CFG-OVR-003` slot diagnostics cleanly), OR represent indexed controls via nested slot entries such as `overshoot_f = [{ index = 1, value = 0.016 }]`?
-4. **Q4 (`&pgstar` / `&pgbinary` / `&astero_pgstar_controls` handling in `spyres convert`):** Record a conversion summary note (`headless_plotting`) and omit plotting blocks from the generated TOML by default with an opt-in `--keep-pgstar` flag (**Recommended**, keeps `v0.2.0` physics configs clean ahead of the `v0.4.0` plotting revamp), OR retain them under inert `[pgstar]` / `[pgbinary]` / `[astero_pgstar_controls]` tables by default?
+1. **Q1 (Provenance persistence in `spyres convert`): Option A.** `spyres convert` writes a companion `<config>.provenance.toml` sidecar (`schema = "spyres-provenance/1"`, linked by `config_sha256`) and keeps concise `# file:line` origin comments in the main config. No inline `[provenance]` table.
+2. **Q2 (Binary per-component configuration layout): Option A.** One `spyres.toml` per binary run, with per-star controls under `[binary.star1.<sec>]` and `[binary.star2.<sec>]`. No companion `star1_config` / `star2_config` files.
+3. **Q3 (Fortran array subscript syntax in TOML): Option A.** Quoted canonical subscript keys, for example `"overshoot_f(1)" = 0.016`, `"overshoot_f(:)" = 0.0`, and `"freq_target(0,1)" = 2110.5`. No nested slot objects.
+4. **Q4 (`&pgstar`, `&pgbinary`, and `&astero_pgstar_controls` handling in `spyres convert`): Option A.** Omitted from the generated TOML by default, with a `headless_plotting` entry in the conversion report; `--keep-pgstar` opts in to keeping them as tables.

@@ -343,7 +343,7 @@ class CcsnIIpStarExtras:
         "extras_after_evolve": "extras_after_evolve",
         "extras_controls": "extras_controls",
         "extras_finish_step": "extras_finish_step",
-        "extras_photo_read": "restart",
+        "extras_photo_read": "other_photo_read",
         "extras_photo_write": "other_photo_write",
         "extras_start_step": "extras_start_step",
         "extras_startup": "extras_startup",
@@ -356,6 +356,46 @@ class CcsnIIpStarExtras:
         "write_stella_data": "output",
         "write_stella_files": "output",
     }
+
+    def other_photo_read(
+        self, state: dict[str, Any], records: list[bytes]
+    ) -> None:
+        """Restore shock bounds and initial state (`:1002-1021`)."""
+        if len(records) != 2:
+            raise ValueError(
+                f"ccsn_IIp: expected 2 photo records, got {len(records)}"
+            )
+        rec0_size = struct.calcsize("<5d")
+        if len(records[0]) != rec0_size:
+            raise ValueError(
+                f"ccsn_IIp: expected {rec0_size}-byte photo record 0, "
+                f"got {len(records[0])} bytes"
+            )
+        rec1_size = struct.calcsize("<2did")
+        if len(records[1]) != rec1_size:
+            raise ValueError(
+                f"ccsn_IIp: expected {rec1_size}-byte photo record 1, "
+                f"got {len(records[1])} bytes"
+            )
+        (
+            self.initial_nico,
+            self.initial_m_center,
+            self.initial_mass,
+            self.initial_time,
+            self.initial_he_core_mass,
+        ) = struct.unpack("<5d", records[0])
+        (
+            self.start_m,
+            self.stop_m,
+            inlist_part,
+            self.max_mass_h,
+        ) = struct.unpack("<2did", records[1])
+        expected_part = int(state["x_integer_ctrl"][0])
+        if int(inlist_part) != expected_part:
+            raise ValueError(
+                f"ccsn_IIp: photo was saved for inlist part {inlist_part}, "
+                f"expected {expected_part}"
+            )
 
     def other_photo_write(self, state: dict[str, Any]) -> list[bytes]:
         """`extras_photo_write`: two records, the second with the inlist
@@ -626,12 +666,7 @@ class CcsnIIpStarExtras:
     def extras_startup(
         self, state: dict[str, Any], restart: bool
     ) -> dict[str, Any] | None:
-        """Initialize stage state or require `#150`/`#154` (`:383-735`)."""
-        if restart:
-            raise NotImplementedError(
-                "ccsn_IIp: extras_startup(restart=True) requires "
-                "extras_photo_read (:1002-1021, #150)"
-            )
+        """Initialize stage state or apply restart checks (`:383-546`)."""
         if (
             int(state["net_iso_o16"]) <= 0
             or int(state["net_iso_he4"]) <= 0
@@ -643,87 +678,104 @@ class CcsnIIpStarExtras:
                 "extras_startup: logRho_min_OPAL_SCVH_limit > -12"
             )
 
-        self.initial_nico = 0.0
-        self.stop_m = 0.0
-        self.initial_m_center = float(state["m_center"])
-        self.initial_mass = float(state["star_mass"])
-        self.initial_time = float(state["time"])
-        self.initial_he_core_mass = float(state["he_core_mass"])
-        self.max_mass_h = -1.0
-
-        part = int(state["x_integer_ctrl"][0])
         x_ctrl = state["x_ctrl"]
-        if part == -3:
-            if float(
-                state["total_mass_for_inject_extra_ergs_sec"]
-            ) > 0.0 and bool(state["v_flag"]):
-                raise NotImplementedError(
-                    "ccsn_IIp: extras_startup part -3 zeros s% v(1:nz) "
-                    "(:430-435), which StarExtras updates do not expose (#152)"
-                )
-            return None
-
-        if part == 4:
-            nz = int(state["nz"])
-            xa_h1 = state["xa_h1"]
-            m_arr = state["m"]
-            for k in range(nz):
-                if float(xa_h1[k]) < _H1_LIMIT:
-                    self.max_mass_h = float(m_arr[k])
-                    break
-            if self.max_mass_h < 0.0:
-                raise RuntimeError("Error: Could not find h1 limit")
-
-        if part == 5 and float(x_ctrl[18]) > 0.0:
-            raise NotImplementedError(
-                "ccsn_IIp: add_csm (:616-733) requires in-place hydro/EOS "
-                "cell reconstruction (#154)"
-            )
         updates: dict[str, Any] = {}
-        x_integer_ctrl = state["x_integer_ctrl"]
-        m_center_msun = float(state["m_center"]) / constants.MSUN
-        he_core_mass = float(state["he_core_mass"])
-        xa: list[list[float]] | None = None
+        if not restart:
+            self.initial_nico = 0.0
+            self.stop_m = 0.0
+            self.initial_m_center = float(state["m_center"])
+            self.initial_mass = float(state["star_mass"])
+            self.initial_time = float(state["time"])
+            self.initial_he_core_mass = float(state["he_core_mass"])
+            self.max_mass_h = -1.0
 
-        def smooth(i_start: int, i_end: int, i_box: int, i_iters: int) -> None:
-            nonlocal xa
-            # `smooth_xa_by_boxcar_mass` with `min_mass = x_ctrl(start) +
-            # M_center/Msun` and `max_mass = x_ctrl(end) + he_core_mass`
-            # (`:453-460, 470-477`).
-            if float(x_ctrl[i_box]) > 0.0 and int(x_integer_ctrl[i_iters]) > 0:
-                if xa is None:
-                    xa = species_major_xa(state)
-                do_boxcar_mixing(
-                    xa,
-                    state["m"],
-                    state["dm"],
-                    float(x_ctrl[i_start]) + m_center_msun,
-                    float(x_ctrl[i_end]) + he_core_mass,
-                    float(x_ctrl[i_box]),
-                    int(x_integer_ctrl[i_iters]),
+            part = int(state["x_integer_ctrl"][0])
+            if part == -3:
+                if float(
+                    state["total_mass_for_inject_extra_ergs_sec"]
+                ) > 0.0 and bool(state["v_flag"]):
+                    raise NotImplementedError(
+                        "ccsn_IIp: extras_startup part -3 zeros "
+                        "s% v(1:nz) (:430-435), which StarExtras updates do "
+                        "not expose (#152)"
+                    )
+                return None
+
+            if part == 4:
+                nz = int(state["nz"])
+                xa_h1 = state["xa_h1"]
+                m_arr = state["m"]
+                for k in range(nz):
+                    if float(xa_h1[k]) < _H1_LIMIT:
+                        self.max_mass_h = float(m_arr[k])
+                        break
+                if self.max_mass_h < 0.0:
+                    raise RuntimeError("Error: Could not find h1 limit")
+
+            if part == 5 and float(x_ctrl[18]) > 0.0:
+                raise NotImplementedError(
+                    "ccsn_IIp: add_csm (:616-733) requires in-place "
+                    "hydro/EOS cell reconstruction (#154)"
                 )
+            x_integer_ctrl = state["x_integer_ctrl"]
+            m_center_msun = float(state["m_center"]) / constants.MSUN
+            he_core_mass = float(state["he_core_mass"])
+            xa: list[list[float]] | None = None
 
-        smooth(44, 45, 46, 2)
-        # `set_nico_mass(s, ni56, co56, x_ctrl(X_NI_MASS), .false., ...)`
-        # (`:462-468`).
-        if int(state["net_iso_ni56"]) > 0 and int(state["net_iso_co56"]) > 0:
-            xni56 = 0.0
-            if float(x_ctrl[11]) > 0.0:
-                if xa is None:
-                    xa = species_major_xa(state)
-                xni56 = call_set_nico_mass(
-                    state, xa, float(x_ctrl[11]), False, self.stella_params
-                )
-            self.initial_nico = xni56
-        smooth(47, 48, 49, 3)
-        if xa is not None:
-            updates["xa"] = zone_major_xa(xa)
-        if part == 1:
-            # `s% cumulative_energy_error = 0d0  ! set to 0 at start of part1`
-            # (`:481-482`).
-            updates["cumulative_energy_error"] = 0.0
+            def smooth(
+                i_start: int, i_end: int, i_box: int, i_iters: int
+            ) -> None:
+                nonlocal xa
+                # `smooth_xa_by_boxcar_mass` with `min_mass = x_ctrl(start) +
+                # M_center/Msun` and `max_mass = x_ctrl(end) + he_core_mass`
+                # (`:453-460, 470-477`).
+                if (
+                    float(x_ctrl[i_box]) > 0.0
+                    and int(x_integer_ctrl[i_iters]) > 0
+                ):
+                    if xa is None:
+                        xa = species_major_xa(state)
+                    do_boxcar_mixing(
+                        xa,
+                        state["m"],
+                        state["dm"],
+                        float(x_ctrl[i_start]) + m_center_msun,
+                        float(x_ctrl[i_end]) + he_core_mass,
+                        float(x_ctrl[i_box]),
+                        int(x_integer_ctrl[i_iters]),
+                    )
 
-        self.start_m, self.stop_m = self.find_stop_m(state, xa)
+            smooth(44, 45, 46, 2)
+            # `set_nico_mass(s, ni56, co56, x_ctrl(X_NI_MASS), .false., ...)`
+            # (`:462-468`).
+            if (
+                int(state["net_iso_ni56"]) > 0
+                and int(state["net_iso_co56"]) > 0
+            ):
+                xni56 = 0.0
+                if float(x_ctrl[11]) > 0.0:
+                    if xa is None:
+                        xa = species_major_xa(state)
+                    xni56 = call_set_nico_mass(
+                        state, xa, float(x_ctrl[11]), False, self.stella_params
+                    )
+                self.initial_nico = xni56
+            smooth(47, 48, 49, 3)
+            if xa is not None:
+                updates["xa"] = zone_major_xa(xa)
+            if part == 1:
+                # `s% cumulative_energy_error = 0d0  ! part1 reset` (:481-482).
+                updates["cumulative_energy_error"] = 0.0
+
+            self.start_m, self.stop_m = self.find_stop_m(state, xa)
+
+        below_surf = float(x_ctrl[15])
+        if below_surf > 0.0:
+            self.stop_m = min(
+                self.stop_m, float(state["star_mass"]) - below_surf
+            )
+        if self.start_m > self.stop_m and self.stop_m > 0.0:
+            raise RuntimeError("extras_startup: start_m > stop_m")
         if self.stop_m > 0.0:
             # `s% x_ctrl(X_STOP_M) = stop_m` (`:537-538`).
             new_x_ctrl = [float(v) for v in x_ctrl]

@@ -38,15 +38,25 @@ pub fn get_face_weights(
             "bad k==1 for get_face_weights (star/private/star_utils.f90:4068)",
         )));
     }
-    let alfa = model.dq[k - 1] / (model.dq[k - 1] + model.dq[k]);
-    let beta = 1.0 - alfa;
+    // `star/private/star_utils.f90:4069-4070` (`star_utils.o:0x1c62` `addsd dq(k-1), dq(k)`):
+    // x86 arithmetic NaN -> `0xFFF8000000000000`.
+    let alfa = spyres_math::f_div_mesa(
+        model.dq[k - 1],
+        spyres_math::f_add_mesa(model.dq[k], model.dq[k - 1]),
+    );
+    let beta = spyres_math::f_sub_mesa(1.0, alfa);
     Ok((alfa, beta))
 }
 
 /// Weights for a face `k >= 1`; every caller below handles `k = 0` first.
 fn interior_weights(model: &StarModel, k: usize) -> (f64, f64) {
-    let alfa = model.dq[k - 1] / (model.dq[k - 1] + model.dq[k]);
-    (alfa, 1.0 - alfa)
+    // `star/private/star_utils.f90:4069-4070` (`star_utils.o:0x1c62` `addsd dq(k-1), dq(k)`):
+    // x86 arithmetic NaN -> `0xFFF8000000000000`.
+    let alfa = spyres_math::f_div_mesa(
+        model.dq[k - 1],
+        spyres_math::f_add_mesa(model.dq[k], model.dq[k - 1]),
+    );
+    (alfa, spyres_math::f_sub_mesa(1.0, alfa))
 }
 
 /// `get_face_values` (`star/private/star_utils.f90:2046-2060`): simple
@@ -383,7 +393,7 @@ pub fn get_scale_height_face(
             return Err(StarError::InvalidInput(String::from(
                 "get_scale_height_face: alt_scale_height_flag with \
                  use_rsp_form_of_scale_height reads the unset locals P and \
-                 rho (star/private/star_utils.f90:4004, 4012; #169)",
+                 rho (star/private/star_utils.f90:4004, 4012; #169, #1989)",
             )));
         };
         let scale_height2 = (p / g).sqrt() / rho;

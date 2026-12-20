@@ -1085,6 +1085,7 @@ impl StarModel {
         }
         self.validate_v_flag_buffers(v_flag)?;
         let nz = self.nz;
+        let old_u_flag = self.controls.u_flag;
         let old_nvar = self.layout.nvar_hydro;
         let update_old = self.generations > 1 && self.dq_old.len() == nz;
         let new_layout = VarLayout::with_flags(
@@ -1177,6 +1178,9 @@ impl StarModel {
 
         self.controls.v_flag = v_flag;
         self.layout = new_layout;
+        if self.layout.nvar_hydro != old_nvar || (v_flag && old_u_flag) {
+            self.set_prev_mesh_species_or_nvar_hydro_changed(true);
+        }
         // `set_var_info` sets `s% need_to_setvars = .true.` (`alloc.f90:2435`).
         self.aux.need_to_setvars = true;
         Ok(())
@@ -1315,6 +1319,9 @@ impl StarModel {
             self.controls.rti_flag,
         )
         .with_w_div_wc(self.controls.w_div_wc_flag);
+        if self.layout.nvar_hydro != old_nvar || (u_flag && v_flag) {
+            self.set_prev_mesh_species_or_nvar_hydro_changed(true);
+        }
         self.aux.need_to_setvars = true;
         Ok(())
     }

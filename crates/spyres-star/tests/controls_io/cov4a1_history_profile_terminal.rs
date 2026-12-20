@@ -95,8 +95,11 @@ struct CustomTraceExtras {
 }
 
 impl StarExtras for CustomTraceExtras {
-    fn extra_history_columns(&self, _m: &StarModel) -> Vec<(String, f64)> {
-        self.cols.clone()
+    fn extra_history_columns(
+        &self,
+        _m: &StarModel,
+    ) -> Result<Vec<(String, f64)>, spyres_star::StarError> {
+        Ok(self.cols.clone())
     }
 }
 

@@ -174,10 +174,14 @@ fn minmax_rows_match_reference_bits() {
                     );
                 }
             }
-            "EXPAND_C" => {
-                // expand_bracket_c_ with tabulated f values: f_a and f_b are
-                // table entries (exact bits); z_a and z_b are arithmetic, so
-                // a NaN where upstream has a NaN is accepted for them.
+            "EXPAND_C" | "EXPAND_CT" => {
+                // expand_bracket_c_ with tabulated f values (exact bits on
+                // the bracket, the final f values, the status and the call
+                // count). EXPAND_CT rows put NaN, infinite and signed-zero
+                // parts in f_a and f_b with negative and zero tolerances:
+                // the operand order of max(abs(f_a), abs(f_b)) matters
+                // only for a NaN abs, when abs(f_a - f_b) (CRMATH hypot)
+                // is NaN too, so both orders give these rows (#1455).
                 let w: Vec<&str> =
                     c[2].split(' ').filter(|w| !w.is_empty()).collect();
                 let mut za = Cplx::new(hexf(w[0]), hexf(w[1]));
@@ -259,4 +263,5 @@ fn minmax_rows_match_reference_bits() {
     assert_eq!(counts["SCALE_RT"], 324);
     assert_eq!(counts["SCALE_CT"], 648);
     assert_eq!(counts["EXPAND_C"], 600);
+    assert_eq!(counts["EXPAND_CT"], 648);
 }

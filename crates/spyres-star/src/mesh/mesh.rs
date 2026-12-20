@@ -366,17 +366,28 @@ impl StarModel {
     /// Returns face interpolation weights $(\alpha_k, \beta_k)$ at face `k`
     /// (`get_face_weights` in `star/private/star_utils.f90:4063-4071`):
     /// $f_{\mathrm{face},k} = \alpha_k f_k + \beta_k f_{k-1}$.
+    ///
+    /// # Errors
+    /// Returns [`StarError::InvalidInput`] at the surface face `k == 0`,
+    /// matching upstream `mesa_error('bad k==1 for get_face_weights')`
+    /// (`star/private/star_utils.f90:4068`).
+    #[inline]
+    pub fn get_face_weights(&self, k: usize) -> Result<(f64, f64), StarError> {
+        crate::state::star_utils_face::get_face_weights(self, k)
+    }
+
+    /// Weights for an interior face `k >= 1`; every caller handles `k == 0`
+    /// first (mirroring `state::star_utils_face::interior_weights`).
     #[must_use]
     #[inline]
-    pub fn get_face_weights(&self, k: usize) -> (f64, f64) {
-        if k == 0 {
-            (1.0, 0.0)
-        } else {
-            let dq_m1 = self.dq[k - 1];
-            let dq_00 = self.dq[k];
-            let alfa = dq_m1 / (dq_m1 + dq_00);
-            (alfa, 1.0 - alfa)
-        }
+    pub(crate) fn interior_face_weights(&self, k: usize) -> (f64, f64) {
+        // `star/private/star_utils.f90:4069-4070` (`star_utils.o:0x1c62` `addsd dq(k-1), dq(k)`):
+        // x86 arithmetic NaN -> `0xFFF8000000000000`.
+        let alfa = spyres_math::f_div_mesa(
+            self.dq[k - 1],
+            spyres_math::f_add_mesa(self.dq[k], self.dq[k - 1]),
+        );
+        (alfa, spyres_math::f_sub_mesa(1.0, alfa))
     }
 
     /// Face value `alfa*v(k) + beta*v(k-1)` with the weights of
@@ -392,8 +403,12 @@ impl StarModel {
         if k == 0 {
             v[0]
         } else {
-            let (alfa, beta) = self.get_face_weights(k);
-            alfa * v[k] + beta * v[k - 1]
+            // `star/private/micro.f90:91-101`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+            let (alfa, beta) = self.interior_face_weights(k);
+            spyres_math::f_add_mesa(
+                spyres_math::f_mul_mesa(alfa, v[k]),
+                spyres_math::f_mul_mesa(beta, v[k - 1]),
+            )
         }
     }
 
@@ -433,7 +448,7 @@ impl StarModel {
                 d_dlnd[k - 1],
                 d_dlnt[k - 1],
             );
-            let (alfa, beta) = self.get_face_weights(k);
+            let (alfa, beta) = self.interior_face_weights(k);
             v_00 * alfa + v_m1 * beta
         }
     }
@@ -463,7 +478,7 @@ impl StarModel {
                 self.eos_d_dlnd[km1][eos_slot],
                 self.eos_d_dlnt[km1][eos_slot],
             );
-            let (alfa, beta) = self.get_face_weights(k);
+            let (alfa, beta) = self.interior_face_weights(k);
             v_00 * alfa + v_m1 * beta
         }
     }

@@ -289,8 +289,9 @@ fn test_al26_isomer_links_and_validation() {
         "split.net",
         "include 'part1.net'\nadd_isos_and_reactions(al26-2)\n",
     );
-    let split_err = NetGeneralInfo::from_name_or_dir("split.net", Some(dir.dir()))
-        .expect_err("split al26-1-only include must fail as upstream");
+    let split_err =
+        NetGeneralInfo::from_name_or_dir("split.net", Some(dir.dir()))
+            .expect_err("split al26-1-only include must fail as upstream");
     assert!(
         matches!(split_err, NetError::ParseError(ref s) if s.contains("must specify al26-2 if al26-1 is set")),
         "unexpected split include error: {split_err:?}"
@@ -379,9 +380,9 @@ fn test_h_burn_pp_chain_produces_solar_energy_generation() {
     )
     .expect("net_get h_burn");
     assert!(
-        res.eps_nuc > 1.0,
+        res.eps_nuc.unwrap() > 1.0,
         "expected solar-core h_burn eps_nuc > 1 erg/g/s via pp-chain, got {:.3e}",
-        res.eps_nuc
+        res.eps_nuc.unwrap()
     );
 
     // Pre-MS low-temperature pp start (`T ~ 2.0e6 K`, `rho ~ 0.1 g/cm^3`):
@@ -409,8 +410,8 @@ fn test_h_burn_pp_chain_produces_solar_energy_generation() {
     )
     .expect("net_get pre-ms h_burn");
     assert!(
-        res_low.eps_nuc > 1.0e-8,
+        res_low.eps_nuc.unwrap() > 1.0e-8,
         "expected pre-MS pp eps_nuc > 1e-8 erg/g/s, got {:.3e}",
-        res_low.eps_nuc
+        res_low.eps_nuc.unwrap()
     );
 }

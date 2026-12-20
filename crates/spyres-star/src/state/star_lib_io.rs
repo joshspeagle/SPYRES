@@ -108,9 +108,38 @@ pub fn get_data_for_history_columns(
     crate::io::history::evaluate_star_history_row(model, specs)
 }
 
+/// `star_get_profile_id` (`star/public/star_lib.f90:2957-2966`): returns the
+/// 1-based profile column ID for `name`, using `model`'s stored
+/// `extra_profile_col_names` when `extra_col_names` is empty.
+///
+/// # Errors
+/// Returns [`StarError`] if the model's nuclear network cannot be resolved.
+pub fn star_get_profile_id(
+    model: &StarModel,
+    name: &str,
+    extra_col_names: &[&str],
+) -> Result<Option<usize>, StarError> {
+    let net = crate::micro::micro::resolve_model_net(model)?;
+    if extra_col_names.is_empty() {
+        let (stored_names, _) = model.stored_extra_profile_columns();
+        Ok(get_profile_id(name, &net, &stored_names))
+    } else {
+        Ok(get_profile_id(name, &net, extra_col_names))
+    }
+}
+
+/// Returns whether `species`, `nvar_hydro`, or `change_net` changed since
+/// `prev_mesh_*` was captured at the start of the current step
+/// (`s% prev_mesh_species_or_nvar_hydro_changed`).
+#[must_use]
+pub fn star_prev_mesh_species_or_nvar_hydro_changed(model: &StarModel) -> bool {
+    model.prev_mesh_species_or_nvar_hydro_changed()
+}
+
 /// `star_get_profile_val` (`star/public/star_lib.f90:2969-2974`):
 /// `get_profile_val(s, id, k)` at 1-based zone `k`; `extra_col_vals` are
-/// the `extra_profile_col_vals` columns.
+/// the `extra_profile_col_vals` columns (falling back to `model`'s stored
+/// columns when empty).
 ///
 /// # Errors
 /// As [`get_profile_val`].
@@ -121,7 +150,12 @@ pub fn star_get_profile_val(
     extras: &ProfileEvalExtras<'_>,
     extra_col_vals: &[&[f64]],
 ) -> Result<f64, StarError> {
-    get_profile_val(model, id, k, extras, extra_col_vals)
+    if extra_col_vals.is_empty() {
+        let (_, stored_vals) = model.stored_extra_profile_columns();
+        get_profile_val(model, id, k, extras, &stored_vals)
+    } else {
+        get_profile_val(model, id, k, extras, extra_col_vals)
+    }
 }
 
 /// `star_get_profile_output` (`star/public/star_lib.f90:2977-2991`):
@@ -139,13 +173,24 @@ pub fn star_get_profile_output(
     extra_col_vals: &[&[f64]],
 ) -> Result<f64, StarError> {
     let net = crate::micro::micro::resolve_model_net(model)?;
-    let Some(id) = get_profile_id(name, &net, extra_col_names) else {
+    let (stored_names, stored_vals) = model.stored_extra_profile_columns();
+    let names = if extra_col_names.is_empty() {
+        stored_names.as_slice()
+    } else {
+        extra_col_names
+    };
+    let vals = if extra_col_vals.is_empty() {
+        stored_vals.as_slice()
+    } else {
+        extra_col_vals
+    };
+    let Some(id) = get_profile_id(name, &net, names) else {
         return Err(StarError::InvalidInput(format!(
             "star_get_profile_output: '{name}' is not a profile column \
              (ierr = 1, star/public/star_lib.f90:2984-2988)"
         )));
     };
-    get_profile_val(model, id, k, extras, extra_col_vals)
+    get_profile_val(model, id, k, extras, vals)
 }
 
 /// `star_get_profile_output_by_id` (`star/public/star_lib.f90:2994-3007`):
