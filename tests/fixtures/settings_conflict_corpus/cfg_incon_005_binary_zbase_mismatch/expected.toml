@@ -1,0 +1,20 @@
+id = "cfg_incon_005_binary_zbase_mismatch"
+warning_class = "inconsistent"
+description = "Cross-star kap.Zbase disagreement between binary components inlist1 (0.02) and inlist2 (0.001)."
+runner_kind = "binary"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-INCON-005"
+subject = "inlist1.kap.Zbase+inlist2.kap.Zbase"
+warning_code = "CFG-INCON-005:inlist1.kap.Zbase+inlist2.kap.Zbase"
+severity = "warn"
+effective_value = { "inlist1.kap.Zbase" = 0.02, "inlist2.kap.Zbase" = 0.001 }
+sources = [
+  { loc = "inlist1:8", file = "inlist1", line = 8, key = "Zbase", text = "Zbase = 0.02d0" },
+  { loc = "inlist2:8", file = "inlist2", line = 8, key = "Zbase", text = "Zbase = 0.001d0" },
+]
+upstream_ref = "binary/private/run_binary_support.f90:231,243; kap/private/kap_eval.f90:518,631-634"

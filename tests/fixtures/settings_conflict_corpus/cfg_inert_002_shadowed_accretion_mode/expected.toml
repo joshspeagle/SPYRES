@@ -1,0 +1,22 @@
+id = "cfg_inert_002_shadowed_accretion_mode"
+warning_class = "inert"
+description = "controls.accrete_given_mass_fractions is shadowed because mutually exclusive selector controls.accrete_same_as_surface is .true."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-INERT-002"
+subject = "controls.accrete_given_mass_fractions"
+warning_code = "CFG-INERT-002:controls.accrete_given_mass_fractions"
+severity = "warn"
+effective_value = true
+active_selector = "controls.accrete_same_as_surface"
+active_selector_value = true
+sources = [
+  { loc = "inlist:14", file = "inlist", line = 14, key = "accrete_same_as_surface", text = "accrete_same_as_surface = .true." },
+  { loc = "inlist:15", file = "inlist", line = 15, key = "accrete_given_mass_fractions", text = "accrete_given_mass_fractions = .true." },
+]
+upstream_ref = "star/defaults/controls.defaults:5618; star/private/adjust_mass.f90:382-387; star/private/adjust_xyz.f90:919"

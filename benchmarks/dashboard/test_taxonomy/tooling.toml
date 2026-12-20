@@ -587,3 +587,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Bijective completeness and status/gating invariants for all 6,797 MESA 26.4.1 namelist control rows in the migration map (#1818)."
 
+[[tests]]
+path = "tests/migrate/test_settings_conflict_corpus.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Settings-contract synthetic conflict corpus covering all 18 CFG-* warning IDs plus clean strict and stale-acknowledgement cases (#1812)."
+
