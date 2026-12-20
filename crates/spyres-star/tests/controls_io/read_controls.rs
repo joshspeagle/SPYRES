@@ -13,7 +13,11 @@ use std::path::{Path, PathBuf};
 use spyres_star::controls::read_controls::{
     star_read_controls, ControlsNamelist,
 };
-use spyres_star::{InlistBundle, StarControls, StarError, StarModel};
+use spyres_star::inlist::runner::{install_star_aux_hooks, StarExtras};
+use spyres_star::{
+    init_or_update_model_from_bundle, InlistBundle, StarControls, StarError,
+    StarModel,
+};
 
 const INLIST_A: &str = "&star_job
 /
@@ -256,4 +260,129 @@ fn test_read_controls_nested_missing_extra_stops_remaining_slots_at_all_levels()
     assert_eq!(model.controls.x_ctrl[9], 11.0);
     assert_eq!(model.controls.x_ctrl[10], 0.0);
     assert_eq!(model.controls.x_ctrl[11], 0.0);
+}
+
+#[test]
+fn test_read_controls_in_extras_startup_succeeds_and_persists_namelist() {
+    struct StartupReadControls {
+        case_dir: PathBuf,
+    }
+    impl StarExtras for StartupReadControls {
+        fn extras_startup(
+            &mut self,
+            model: &mut StarModel,
+            _restart: bool,
+        ) -> Result<(), StarError> {
+            star_read_controls(model, &self.case_dir, "inlist_b")
+        }
+    }
+
+    let dir = case_dir("startup_read");
+    std::fs::write(
+        dir.join("inlist_init_a"),
+        "&star_job\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0d0\n\
+           initial_z = 0.02d0\n\
+           max_years_for_timestep = 5d0\n\
+           mesh_delta_coeff = 1.5d0\n\
+           MLT_option = 'TDC'\n\
+           use_other_wind = .false.\n\
+           x_ctrl(3) = 7d0\n\
+           x_integer_ctrl(1) = 4\n\
+         /\n",
+    )
+    .expect("write init_a");
+    std::fs::write(dir.join("inlist_c"), "&controls\n  x_ctrl(4) = 12d0\n/\n")
+        .expect("write inlist_c");
+
+    let bundle = InlistBundle::from_file_in_case_dir(&dir, "inlist_init_a")
+        .expect("parse inlist_init_a");
+    let mut extras = StartupReadControls {
+        case_dir: dir.clone(),
+    };
+    let mut model =
+        init_or_update_model_from_bundle(&bundle, None, &mut extras)
+            .expect("init with star_read_controls in extras_startup");
+    assert!(model.controls.use_other_wind);
+    assert_eq!(model.controls.x_ctrl[2], 9.0);
+    assert_eq!(model.controls.x_integer_ctrl[0], 4);
+    assert_eq!(model.controls.max_years_for_timestep, 5.0);
+
+    // Subsequent read retains `inlist_b` state stored during `extras_startup`.
+    star_read_controls(&mut model, &dir, "inlist_c")
+        .expect("subsequent star_read_controls");
+    assert!(model.controls.use_other_wind);
+    assert_eq!(model.controls.x_ctrl[2], 9.0);
+    assert_eq!(model.controls.x_ctrl[3], 12.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_read_controls_in_extras_controls_succeeds_and_persists_to_startup() {
+    struct ControlsReadControls {
+        case_dir: PathBuf,
+        saw_b_in_startup: bool,
+    }
+    impl StarExtras for ControlsReadControls {
+        fn extras_controls(
+            &mut self,
+            model: &mut StarModel,
+        ) -> Result<(), StarError> {
+            install_star_aux_hooks(self, model);
+            star_read_controls(model, &self.case_dir, "inlist_b")
+        }
+
+        fn extras_startup(
+            &mut self,
+            model: &mut StarModel,
+            _restart: bool,
+        ) -> Result<(), StarError> {
+            self.saw_b_in_startup = model.controls.use_other_wind
+                && model.controls.x_ctrl[2] == 9.0;
+            star_read_controls(model, &self.case_dir, "inlist_c")
+        }
+    }
+
+    let dir = case_dir("controls_read");
+    std::fs::write(
+        dir.join("inlist_init_a"),
+        "&star_job\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0d0\n\
+           initial_z = 0.02d0\n\
+           max_years_for_timestep = 5d0\n\
+           mesh_delta_coeff = 1.5d0\n\
+           MLT_option = 'TDC'\n\
+           use_other_wind = .false.\n\
+           x_ctrl(3) = 7d0\n\
+           x_integer_ctrl(1) = 4\n\
+         /\n",
+    )
+    .expect("write init_a");
+    std::fs::write(dir.join("inlist_c"), "&controls\n  x_ctrl(4) = 12d0\n/\n")
+        .expect("write inlist_c");
+
+    let bundle = InlistBundle::from_file_in_case_dir(&dir, "inlist_init_a")
+        .expect("parse inlist_init_a");
+    let mut extras = ControlsReadControls {
+        case_dir: dir.clone(),
+        saw_b_in_startup: false,
+    };
+    let model = init_or_update_model_from_bundle(&bundle, None, &mut extras)
+        .expect("init with star_read_controls in extras_controls");
+    assert!(extras.saw_b_in_startup);
+    assert!(model.controls.use_other_wind);
+    assert_eq!(model.controls.x_ctrl[2], 9.0);
+    assert_eq!(model.controls.x_ctrl[3], 12.0);
+    assert_eq!(model.controls.x_integer_ctrl[0], 4);
+    let _ = std::fs::remove_dir_all(&dir);
 }

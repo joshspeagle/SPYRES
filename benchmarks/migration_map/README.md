@@ -40,10 +40,10 @@ namelist = "controls"
 mesa_name = "initial_mass"
 mesa_source = "star/defaults/controls.defaults:36"
 rust_target = "crates/spyres-star/src/controls/mod.rs::StarControls::initial_mass"
-python_name = ""
+python_name = "controls.initial_mass"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-star/src/controls/mod.rs"
+evidence = "case:star/1.3M_ms_high_Z"
 issues = []
 ```
 
@@ -105,6 +105,18 @@ Reserved for `#1814` runtime internal-write cataloguing (`CFG-RTW-003`):
 - **Optional:** `notes`.
 - **Identity key:** `site_id.lower()` (unique across all fragments).
 
+### `python_name` and `evidence` Semantics (`#1817`)
+
+- **`python_name`:** for a control, its `spyres-config/1` path (for example `controls.mesh_delta_coeff`); for a field, its name in the read-only `get()` accessor (`#1832`); for a hook, its method name in the public Python extras API (`#2003`). Leave empty (`""`) for columns, routines, and rows that are not implemented (`headless_plotting`, `unused`, `unimplemented`, `deferred`, `not_applicable`). A `control`, `field`, or `hook` row marked as implemented (`ported`, `partial`, or `inert_unless_enabled`) must declare its non-empty `python_name` (enforced as a `spyres map check` error when `V2-M7` `#2004` lands).
+- **`evidence`:** whitespace-separated tokens where **every** token must fully match one of the four accepted forms (never a source path, free text, or trailing unrecognized token):
+  - `case:<suite>/<case>` (or bare `<suite>/<case>`), checked against `benchmarks/history_harness/case_manifest.toml` (so unmanifested paths such as `star/private` are rejected; a missing manifest is an error).
+  - `oracle:<id>`, a single oracle identifier without slashes or file extensions (for example `oracle:gyre_lapack_nan_oracle`; `oracle:module_hex/eos` and `oracle:foo.hex` are rejected).
+  - `test:<rust_module_path>` (for example `test:spyres-kap::kap_golden::test_kap_co_enhanced_matches_fortran_golden_test_2`) or a pytest node id under `tests/` (`test:tests/.../test_foo.py::test_bar` or `tests/.../test_foo.py::test_bar[param]`; bare test file paths without `::node` and `..`/`.` segments are rejected).
+
+Rejected source-path, free-text, and path-like forms include `crates/`, `src/`, `benchmarks/`, `docs/`, `notes/`, `scripts/`, `./`, `../`, `/`, `~/`, `://`, `#L<n>`, backslashes, `.hex` or other source/config file extensions, prefixed paths (`x:crates/...`), `oracle:a/b`, free text, and unmanifested `a/b` paths.
+
+`spyres map check` rejects disallowed `evidence` values as an error for the six `V2-M0` seed rows and for any fragment not listed in the committed transitional allowlist (`benchmarks/migration_map_evidence_allowlist.toml`). `V2-M0` commits the 13 `fragments` entries with an empty `[fragment_max_warnings]` table (no per-fragment ceilings). Each `V2-M1` through `V2-M5` and `V2-S4` pull request adds its own fragment's exact warning ceiling under `[fragment_max_warnings]`, generated with `spyres map check --warning-counts`, once. For any allowlisted fragment with a ceiling, `count > ceiling` and `count < ceiling` both fail so ceilings tighten with every fix; relative to `origin/main`, a ceiling may be added once when absent and may only be lowered thereafter. `V2-M7` (`#2004`) regenerates those fragments under `#1817` semantics and deletes the allowlist file, `M0_SEED_IDENTITY_KEYS`, the allowlist loader and ratchet helpers, and all per-fragment ceilings. Hits in allowlisted fragments print as counted warnings until `V2-M7` lands.
+
 ## 6. Citation and Issue Grammars
 
 - **`mesa_source`:** Normalized relative POSIX path with a MESA package prefix
@@ -125,6 +137,7 @@ Run the fail-closed validator across all fragments:
 ```bash
 spyres map check
 spyres map check --map-dir benchmarks/migration_map --repo-root . --json
+spyres map check --warning-counts
 ```
 
 Exit status is `0` when all fragments pass and `1` (with diagnostics on

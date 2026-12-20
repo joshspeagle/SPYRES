@@ -56,12 +56,13 @@ use spyres_star::state::aux_hooks::{
     OtherAfterSolverSetmatrix, OtherAfterSolverSetmatrixHandle,
     OtherAfterStructBurnMix, OtherAfterStructBurnMixHandle,
     OtherBeforeStructBurnMix, OtherBeforeStructBurnMixHandle,
-    OtherCloseGapsHandle, OtherCloseGapsHook, OtherJForAdjustJLost,
-    OtherJForAdjustJLostHandle, OtherMltResultsArgs, OtherMltResultsHandle,
-    OtherMltResultsHook, OtherOvershootingSchemeHandle,
-    OtherOvershootingSchemeHook, OtherSolverMonitor, OtherSolverMonitorHandle,
-    OtherSurfacePtHandle, OtherSurfacePtHook, StarModelHook,
-    StarModelHookHandle,
+    OtherCloseGapsHandle, OtherCloseGapsHook, OtherEvalFpFtHandle,
+    OtherEvalFpFtHook, OtherEvalFpFtOut, OtherEvalIRotHandle,
+    OtherEvalIRotHook, OtherJForAdjustJLost, OtherJForAdjustJLostHandle,
+    OtherMltResultsArgs, OtherMltResultsHandle, OtherMltResultsHook,
+    OtherOvershootingSchemeHandle, OtherOvershootingSchemeHook,
+    OtherSolverMonitor, OtherSolverMonitorHandle, OtherSurfacePtHandle,
+    OtherSurfacePtHook, StarModelHook, StarModelHookHandle,
 };
 use spyres_star::{
     record_start_of_step_energy_integrals, yrs_for_init_timestep,
@@ -506,6 +507,41 @@ impl OtherSurfacePtHook for NoopSurfacePt {
     }
 }
 
+struct NoopEvalIRot;
+impl OtherEvalIRotHook for NoopEvalIRot {
+    fn call(
+        &self,
+        _model: &StarModel,
+        _k: usize,
+        _r: f64,
+        _w: f64,
+    ) -> StarAdOrder1 {
+        StarAdOrder1::constant(0.0)
+    }
+}
+
+struct NoopEvalFpFt;
+impl OtherEvalFpFtHook for NoopEvalFpFt {
+    fn call(
+        &self,
+        _model: &StarModel,
+        _k: usize,
+        _xm: f64,
+        _r: f64,
+        _rho: f64,
+        _aw: f64,
+        _r_polar: f64,
+        _r_equatorial: f64,
+    ) -> Result<OtherEvalFpFtOut, StarError> {
+        Ok(OtherEvalFpFtOut {
+            fp: StarAdOrder1::constant(0.0),
+            ft: StarAdOrder1::constant(0.0),
+            r_polar: 0.0,
+            r_equatorial: 0.0,
+        })
+    }
+}
+
 struct AllHooksExtras;
 
 impl StarExtras for AllHooksExtras {
@@ -642,6 +678,18 @@ impl StarExtras for AllHooksExtras {
     fn other_surface_pt_handle(&self) -> Option<OtherSurfacePtHandle> {
         Some(OtherSurfacePtHandle::new(NoopSurfacePt))
     }
+
+    fn other_eval_i_rot_handle(&self) -> Option<OtherEvalIRotHandle> {
+        Some(OtherEvalIRotHandle::new(NoopEvalIRot))
+    }
+
+    fn other_eval_fp_ft_handle(&self) -> Option<OtherEvalFpFtHandle> {
+        Some(OtherEvalFpFtHandle::new(NoopEvalFpFt))
+    }
+
+    fn other_am_mixing_handle(&self) -> Option<StarModelHookHandle> {
+        Some(StarModelHookHandle::new(NoopModelHook))
+    }
 }
 
 struct RspTerminateExtras;
@@ -701,6 +749,9 @@ fn assert_carried_hooks_present(model: &StarModel) {
     assert!(model.aux.other_cgrav.is_some());
     assert!(model.aux.other_j_for_adjust_j_lost.is_some());
     assert!(model.aux.other_alpha_mlt.is_some());
+    assert!(model.aux.other_eval_i_rot.is_some());
+    assert!(model.aux.other_eval_fp_ft.is_some());
+    assert!(model.aux.other_am_mixing.is_some());
     assert!(model.aux.other_opacity_factor.is_some());
     assert!(model.aux.other_screening.is_some());
     assert!(model.aux.other_rate_get.is_some());

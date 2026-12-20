@@ -383,3 +383,892 @@ fn zero_step_tracks_match_mesa_history_and_avoid_tracks_gaps() {
 
     fs::remove_dir_all(&dir).expect("cleanup");
 }
+
+struct ScopedTempTestDir(std::path::PathBuf);
+
+impl ScopedTempTestDir {
+    fn new(prefix: &str) -> Self {
+        static SEQ: std::sync::atomic::AtomicUsize =
+            std::sync::atomic::AtomicUsize::new(1);
+        let dir = std::env::temp_dir().join(format!(
+            "spyres_astero_{prefix}_{}_{}",
+            std::process::id(),
+            SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp test dir");
+        Self(dir)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for ScopedTempTestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn write_zams_start_model(
+    dir: &std::path::Path,
+    model_number: usize,
+) -> StarModel {
+    use spyres_star::controls::{AtmOption, AtmTTauOpacity, AtmTTauRelation};
+    use spyres_star::state::star_lib::star_write_model;
+    use spyres_star::{load_zams_model, set_hydro_vars};
+
+    let controls = StarControls {
+        zbase: 0.02,
+        calculate_brunt_n2: true,
+        atm_option: AtmOption::TTau,
+        atm_t_tau_relation: AtmTTauRelation::Eddington,
+        atm_t_tau_opacity: AtmTTauOpacity::Fixed,
+        ..StarControls::default()
+    };
+    let mut zams = load_zams_model(controls, StarJobControls::default())
+        .expect("load zams");
+    set_hydro_vars(&mut zams, false, true).expect("set_hydro_vars");
+    spyres_star::io::report::set_phot_info(&mut zams);
+    zams.model_number = model_number;
+    star_write_model(&zams, &dir.join("start.mod")).expect("write start.mod");
+    zams
+}
+
+#[test]
+fn persistent_star_state_preserves_photo_restored_revised_max_yr_dt() {
+    use spyres_star::io::photo_mesa_build::MesaPhotoContext;
+
+    let job = StarJobControls::default();
+    let mut state = PersistentStarState::from_job(&job);
+
+    let mut m1 =
+        StarModel::new(4, vec![1], job.clone(), StarControls::default());
+    m1.aux.step_hist.astero_using_revised_max_yr_dt = true;
+    m1.aux.step_hist.astero_revised_max_yr_dt = 0.25;
+    m1.aux.step_hist.result_reason = ResultReason::Normal;
+    state.update_after_track(&m1, &dummy_stage("max_age", true));
+
+    // Photo/restart loads populate `model.aux.restart_photo`; `apply_after_init`
+    // must keep the photo-restored revised timestep limit instead of resetting.
+    let mut m_photo =
+        StarModel::new(4, vec![1], job.clone(), StarControls::default());
+    m_photo.aux.restart_photo = Some(MesaPhotoContext::default());
+    m_photo.aux.step_hist.astero_using_revised_max_yr_dt = true;
+    m_photo.aux.step_hist.astero_revised_max_yr_dt = 42.5;
+    state.apply_after_init(&mut m_photo);
+    assert!(m_photo.aux.step_hist.astero_using_revised_max_yr_dt);
+    assert_eq!(m_photo.aux.step_hist.astero_revised_max_yr_dt, 42.5);
+
+    // Non-photo Track 2+ (`restart_photo == None`) resets cleanly to (false, 0).
+    let mut m_fresh = StarModel::new(4, vec![1], job, StarControls::default());
+    m_fresh.aux.step_hist.astero_using_revised_max_yr_dt = true;
+    m_fresh.aux.step_hist.astero_revised_max_yr_dt = 42.5;
+    state.apply_after_init(&mut m_fresh);
+    assert!(!m_fresh.aux.step_hist.astero_using_revised_max_yr_dt);
+    assert_eq!(m_fresh.aux.step_hist.astero_revised_max_yr_dt, 0.0);
+}
+
+#[test]
+fn init_obs_data_startup_fails_loudly_on_kjeldsen_without_delta_nu_or_orders() {
+    use std::fs;
+
+    use super::run_star_astero_with_case_hooks;
+    use crate::inlist::parser::parse_astero_search_controls;
+    use spyres_star::controls::StarError;
+    use spyres_star::inlist::parser::InlistLoadOptions;
+    use spyres_star::inlist::runner::StarLogsOptions;
+
+    let tmp = ScopedTempTestDir::new("kjeldsen_fail");
+    let dir = tmp.path();
+    write_zams_start_model(dir, 99);
+    fs::write(
+        dir.join("inlist"),
+        "&star_job\n\
+           load_saved_model = .true.\n\
+           load_model_filename = 'start.mod'\n\
+           pgstar_flag = .false.\n\
+         /\n\
+         &controls\n\
+           max_model_number = 100\n\
+           write_profiles_flag = .false.\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+    fs::write(
+        dir.join("inlist_astero_search_controls"),
+        "&astero_search_controls\n\
+           search_type = 'use_first_values'\n\
+           correction_scheme = 'kjeldsen'\n\
+           delta_nu = -1.0d0\n\
+           nl(0) = 3\n\
+           freq_target(0,1) = 1900.0d0\n\
+           freq_target(0,2) = 2035.0d0\n\
+           freq_target(0,3) = 2170.0d0\n\
+           freq_sigma(0,1:3) = 1.0d0\n\
+         /\n",
+    )
+    .expect("write astero controls");
+
+    let ctrl = parse_astero_search_controls(dir).expect("parse astero");
+    if std::env::var("SPYRES_CHILD_INIT_OBS_STDOUT").as_deref() == Ok("1") {
+        let _ = run_star_astero_with_case_hooks(
+            dir,
+            "inlist",
+            None,
+            &ctrl,
+            StarLogsOptions::default(),
+            InlistLoadOptions::default(),
+            None,
+        )
+        .expect_err("child must fail");
+        return;
+    }
+
+    let err = run_star_astero_with_case_hooks(
+        dir,
+        "inlist",
+        None,
+        &ctrl,
+        StarLogsOptions::default(),
+        InlistLoadOptions::default(),
+        None,
+    )
+    .expect_err("kjeldsen without l0_n_obs or delta_nu must fail loudly");
+    assert!(
+        matches!(
+            err,
+            StarError::InvalidInput(ref msg)
+                if msg.contains("must supply value for delta_nu")
+        ),
+        "unexpected error: {err:?}"
+    );
+
+    let out = std::process::Command::new(
+        std::env::current_exe().expect("current test exe"),
+    )
+    .env("SPYRES_CHILD_INIT_OBS_STDOUT", "1")
+    .args([
+        "--exact",
+        "search::driver::tests::init_obs_data_startup_fails_loudly_on_kjeldsen_without_delta_nu_or_orders",
+        "--nocapture",
+    ])
+    .output()
+    .expect("spawn child stdout check");
+    assert!(
+        out.status.success(),
+        "child test exited with {:?}",
+        out.status
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let pos_msg = stdout
+        .find("\n must supply value for delta_nu\n")
+        .or_else(|| {
+            stdout
+                .starts_with(" must supply value for delta_nu\n")
+                .then_some(0)
+        })
+        .expect("stdout must contain ' must supply value for delta_nu'");
+    let pos_wrap = stdout
+        .find("\n failed in init_obs_data\n")
+        .expect("stdout must contain ' failed in init_obs_data'");
+    assert!(
+        pos_msg < pos_wrap,
+        "expected helper message before wrapper:\n{stdout}"
+    );
+}
+
+#[test]
+fn init_obs_controls_unconditionally_copies_bundle_solar_constants() {
+    use std::fs;
+
+    use super::init_obs_controls_for_bundle;
+    use crate::inlist::controls::AsteroSearchControls;
+    use spyres_star::inlist::parser::InlistBundle;
+
+    let tmp = ScopedTempTestDir::new("init_obs_solar_uncond");
+    let dir = tmp.path();
+    fs::write(
+        dir.join("inlist"),
+        "&star_job\n\
+         /\n\
+         &controls\n\
+           nu_max_sun = 0.0d0\n\
+           delta_nu_sun = -1.0d0\n\
+         /\n",
+    )
+    .expect("write nonpos solar inlist");
+    let bundle_nonpos = InlistBundle::from_file_in_case_dir(dir, "inlist")
+        .expect("parse nonpos solar bundle");
+    let mut ctrl = AsteroSearchControls {
+        solar_nu_max: 3090.0,
+        solar_delta_nu: 135.1,
+        ..AsteroSearchControls::default()
+    };
+    init_obs_controls_for_bundle(&bundle_nonpos, &mut ctrl)
+        .expect("nl(0)=0 succeeds regardless of nonpositive solar constants");
+    assert_eq!(ctrl.solar_nu_max, 0.0);
+    assert_eq!(ctrl.solar_delta_nu, -1.0);
+
+    fs::write(
+        dir.join("inlist"),
+        "&star_job\n\
+         /\n\
+         &controls\n\
+           nu_max_sun = 2550.0d0\n\
+           delta_nu_sun = 118.0d0\n\
+         /\n",
+    )
+    .expect("write custom solar inlist");
+    let bundle_custom = InlistBundle::from_file_in_case_dir(dir, "inlist")
+        .expect("parse custom solar bundle");
+    init_obs_controls_for_bundle(&bundle_custom, &mut ctrl)
+        .expect("nl(0)=0 succeeds for custom solar constants");
+    assert_eq!(ctrl.solar_nu_max, 2550.0);
+    assert_eq!(ctrl.solar_delta_nu, 118.0);
+}
+
+#[test]
+fn init_obs_data_startup_wiring_wls_history_chi2_kjeldsen_and_save_controls() {
+    use std::fs;
+
+    use super::run_star_astero_with_case_hooks;
+    use crate::eval::surface_corr::{
+        estimate_l0_n_obs_with_numax,
+        eval_kjeldsen_corr_with_solar_and_all_obs, init_obs_data,
+    };
+    use crate::inlist::controls::AsteroSearchControls;
+    use crate::inlist::parser::parse_astero_search_controls;
+    use crate::pulse::adipls_support::AsteroAdipls;
+    use spyres_star::inlist::parser::InlistLoadOptions;
+    use spyres_star::inlist::runner::StarLogsOptions;
+    use spyres_star::io::log_reader::read_mesa_log_file;
+
+    // 1. WLS delta_nu & delta_nu_sigma + save_controls ordering + history/chi2.
+    let tmp = ScopedTempTestDir::new("init_obs_wls");
+    let dir = tmp.path();
+    fs::write(
+        dir.join("adipls.c.pruned.in"),
+        "\
+2  'amdl.mesa'
+9  'ttt.adipls.prt'
+11 'agsm.mesa'
+15 'ttt.adipls.ssm'
+16 'ttt.adipls.fsm'
+-1 ''
+mod.osc.cst.int.out
+,,,,,,,
+,,1,,,,,,,,,,,,,,,,,,,,
+   0,3,0,1,,,,,,,
+    1,  220,   ,    1,10,,,,,,,,
+,2,100,1000,,,,,,,,,,,,
+,,,,,,,,,,,,,,,,
+6.67430e-8
+,,0,,
+1,,,,,,,,,,,,,,,
+5,0,0.99,,,,,,,,,,,,,,
+,,,,,-1,,,,,,,,,,,,,,
+9,10,,20,1,,,,,,,,
+1,,,,,,,,,,,,,,,
+0,,,,6,,,,,,
+,,,,,-5000,100,,,,,,,,,,,,,,,,,,,,,,,,
+",
+    )
+    .expect("write adipls.c.pruned.in");
+    let zams = write_zams_start_model(dir, 99);
+    let base_ctrl = AsteroSearchControls {
+        oscillation_code: String::from("adipls"),
+        add_atmosphere: false,
+        add_center_point: true,
+        keep_surface_point: false,
+        do_redistribute_mesh: false,
+        ..AsteroSearchControls::default()
+    };
+    AsteroAdipls::begin_run(dir);
+    let mut adipls = AsteroAdipls::init(dir, &base_ctrl).expect("adipls init");
+    let raw_l0 = adipls
+        .get_one_el_info(&zams, 0, 1500.0, 4000.0, 120, 135.0, true)
+        .expect("l=0 modes");
+    assert!(raw_l0.len() >= 5, "expected at least 5 radial modes");
+    let obs_modes = &raw_l0[1..5];
+
+    fs::write(
+        dir.join("inlist"),
+        "&star_job\n\
+           load_saved_model = .true.\n\
+           load_model_filename = 'start.mod'\n\
+           pgstar_flag = .false.\n\
+         /\n\
+         &controls\n\
+           max_model_number = 101\n\
+           max_years_for_timestep = 1.0d2\n\
+           calculate_brunt_n2 = .true.\n\
+           atm_option = 'T_tau'\n\
+           atm_T_tau_relation = 'Eddington'\n\
+           atm_T_tau_opacity = 'fixed'\n\
+           write_profiles_flag = .false.\n\
+           history_interval = 1\n\
+           nu_max_sun = 2400.0d0\n\
+           delta_nu_sun = 115.0d0\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+    let write_astero_nml = |extra_lines: &str| {
+        format!(
+            "&astero_search_controls\n\
+               search_type = 'use_first_values'\n\
+               oscillation_code = 'adipls'\n\
+               eval_chi2_at_target_age_only = .false.\n\
+               min_age_limit = 0.0d0\n\
+               lnuc_div_l_limit = 0.0d0\n\
+               chi2_spectroscopic_limit = 1.0d9\n\
+               chi2_delta_nu_limit = 1.0d9\n\
+               chi2_radial_limit = 1.0d9\n\
+               chi2_seismo_fraction = 1.0d0\n\
+               chi2_seismo_delta_nu_fraction = 1.0d0\n\
+               chi2_seismo_r_010_fraction = 0.0d0\n\
+               chi2_seismo_r_02_fraction = 0.0d0\n\
+               include_age_in_chi2_spectro = .true.\n\
+               age_target = 100.0d0\n\
+               age_sigma = 1.0d6\n\
+               num_smaller_steps_before_age_target = 1\n\
+               dt_for_smaller_steps_before_age_target = 100.0d0\n\
+               add_atmosphere = .false.\n\
+               add_center_point = .true.\n\
+               keep_surface_point = .false.\n\
+               do_redistribute_mesh = .false.\n\
+               iscan_factor(0) = 50.0d0\n\
+               nl(0) = 4\n\
+               freq_target(0,1) = {f0:.12e}\n\
+               freq_target(0,2) = {f1:.12e}\n\
+               freq_target(0,3) = {f2:.12e}\n\
+               freq_target(0,4) = {f3:.12e}\n\
+               freq_sigma(0,1) = 1.0d0\n\
+               freq_sigma(0,2) = 2.0d0\n\
+               freq_sigma(0,3) = 2.0d0\n\
+               freq_sigma(0,4) = 1.0d0\n\
+               {extra_lines}\n\
+             /\n",
+            f0 = obs_modes[0].cyclic_freq,
+            f1 = obs_modes[1].cyclic_freq,
+            f2 = obs_modes[2].cyclic_freq,
+            f3 = obs_modes[3].cyclic_freq,
+        )
+    };
+    let nml_wls = write_astero_nml(&format!(
+        "delta_nu = -1.0d0\n\
+         delta_nu_sigma = -1.0d0\n\
+         l0_n_obs(1) = {n0}\n\
+         l0_n_obs(2) = {n1}\n\
+         l0_n_obs(3) = {n2}\n\
+         l0_n_obs(4) = {n3}\n\
+         correction_scheme = 'none'\n\
+         save_controls = .true.\n\
+         save_controls_filename = 'saved_astero.txt'",
+        n0 = obs_modes[0].order,
+        n1 = obs_modes[1].order,
+        n2 = obs_modes[2].order,
+        n3 = obs_modes[3].order,
+    ));
+    fs::write(dir.join("inlist_astero_search_controls"), &nml_wls)
+        .expect("write astero controls wls");
+
+    let ctrl_wls = parse_astero_search_controls(dir).expect("parse wls");
+    let expected_wls = init_obs_data(&ctrl_wls).expect("expected wls");
+    assert!(expected_wls.delta_nu > 0.0);
+    assert!(expected_wls.delta_nu_sigma > 0.0);
+
+    let logs = StarLogsOptions {
+        output_root: Some(dir),
+        history_interval_override: Some(1),
+        write_profiles_override: Some(false),
+        ..StarLogsOptions::default()
+    };
+    let rep_wls = run_star_astero_with_case_hooks(
+        dir,
+        "inlist",
+        None,
+        &ctrl_wls,
+        logs,
+        InlistLoadOptions::default(),
+        None,
+    )
+    .expect("run wls search");
+    // `save_controls` dumps input namelist BEFORE `init_obs_data` mutates `delta_nu`.
+    let saved_txt = fs::read_to_string(dir.join("saved_astero.txt"))
+        .expect("saved_astero.txt");
+    assert!(saved_txt.contains("delta_nu = -1"));
+    assert!(saved_txt.contains("delta_nu_sigma = -1"));
+
+    let hist = read_mesa_log_file(&dir.join("LOGS/history.data"))
+        .expect("read LOGS/history.data");
+    let hist_dnu = hist
+        .column("delta_nu")
+        .and_then(|v| v.last().copied())
+        .expect("delta_nu history col");
+    assert!(
+        (hist_dnu - expected_wls.delta_nu).abs() <= 1.0e-10,
+        "history delta_nu={hist_dnu} vs init_obs_data={}",
+        expected_wls.delta_nu
+    );
+
+    assert_eq!(
+        rep_wls.samples.len(),
+        1,
+        "expected 1 accepted sample, last_termination={:?}, stages={:?}",
+        rep_wls.last_termination,
+        rep_wls.track_stages
+    );
+    let s_wls = &rep_wls.samples[0];
+    let expected_chi2_dnu = spyres_math::pow2(
+        (expected_wls.delta_nu - s_wls.delta_nu_uhz)
+            / expected_wls.delta_nu_sigma,
+    );
+    assert!(
+        (s_wls.chi2 - expected_chi2_dnu).abs() <= 1.0e-10,
+        "sample chi2={} vs expected chi2_delta_nu={expected_chi2_dnu}",
+        s_wls.chi2
+    );
+
+    // 2. Kjeldsen startup `l0_n_obs` estimation uses bundle `nu_max_sun` / `delta_nu_sun`.
+    let raw_dnu = 135.0_f64;
+    let nu_max_obs = 2600.0_f64;
+    let nml_kj = write_astero_nml(&format!(
+        "delta_nu = {raw_dnu:.12e}\n\
+         delta_nu_sigma = 2.0d0\n\
+         nu_max = {nu_max_obs:.12e}\n\
+         correction_scheme = 'kjeldsen'\n\
+         correction_factor = 1.0d0\n\
+         correction_b = 4.25d0\n\
+         surf_coef1_name = 'a_div_r'\n\
+         surf_coef2_name = 'correction_r'",
+    ));
+    fs::write(dir.join("inlist_astero_search_controls"), &nml_kj)
+        .expect("write astero controls kjeldsen");
+    let ctrl_kj = parse_astero_search_controls(dir).expect("parse kjeldsen");
+    assert!(ctrl_kj.l0_n_obs.first().copied().unwrap_or(-1.0) <= 0.0);
+
+    let rep_kj = run_star_astero_with_case_hooks(
+        dir,
+        "inlist",
+        None,
+        &ctrl_kj,
+        StarLogsOptions::default(),
+        InlistLoadOptions::default(),
+        None,
+    )
+    .expect("run kjeldsen search");
+    assert_eq!(rep_kj.samples.len(), 1, "expected 1 kjeldsen sample");
+    let s_kj = &rep_kj.samples[0];
+    let est_orders_bundle = estimate_l0_n_obs_with_numax(
+        &ctrl_kj.freq_target[0],
+        raw_dnu,
+        nu_max_obs,
+        115.0,
+        2400.0,
+    );
+    let est_orders_default = estimate_l0_n_obs_with_numax(
+        &ctrl_kj.freq_target[0],
+        raw_dnu,
+        nu_max_obs,
+        ctrl_kj.solar_delta_nu,
+        ctrl_kj.solar_nu_max,
+    );
+    assert_ne!(
+        est_orders_bundle, est_orders_default,
+        "fixture solar constants should yield distinct radial orders"
+    );
+    let (_, _, expected_adr, expected_cr) =
+        eval_kjeldsen_corr_with_solar_and_all_obs(
+            &ctrl_kj.freq_target[0],
+            &s_kj.model_freqs[0],
+            &s_kj.model_inertias[0],
+            &est_orders_bundle,
+            raw_dnu,
+            &ctrl_kj.freq_target[0],
+            &s_kj.model_freqs[0],
+            &s_kj.model_inertias[0],
+            nu_max_obs,
+            4.25,
+            1.0,
+            115.0,
+            2400.0,
+        )
+        .expect("expected kjeldsen");
+    assert!((s_kj.a_div_r - expected_adr).abs() <= 1.0e-12);
+    assert!((s_kj.correction_r - expected_cr).abs() <= 1.0e-12);
+
+    // 3. Kjeldsen does not fall back to model `nu_max_uhz` when `ctrl.nu_max <= 0`.
+    let mut ctrl_no_numax = ctrl_kj.clone();
+    ctrl_no_numax.nu_max = -1.0;
+    ctrl_no_numax.l0_n_obs = est_orders_bundle;
+    let s_no_numax = crate::eval::sample::eval_model_astero_sample(
+        rep_kj.last_model.as_ref().expect("last model"),
+        &ctrl_no_numax,
+        &[0.0; crate::inlist::controls::MAX_CONSTRAINTS],
+        ctrl_no_numax.first_params(),
+        1,
+        dir,
+    )
+    .expect("eval sample with unset nu_max");
+    assert_eq!(s_no_numax.a_div_r, -1.0);
+    assert_eq!(s_no_numax.correction_r, -1.0);
+    assert!(s_no_numax.model_freqs_corr[0].iter().all(|v| v.is_nan()));
+}
+
+#[test]
+fn just_call_my_extras_runs_init_obs_data_at_startup() {
+    use std::fs;
+
+    use crate::search::e2e::run_astero_test_suite_case_with_hooks;
+    use spyres_star::controls::StarError;
+    use spyres_star::inlist::parser::InlistLoadOptions;
+    use spyres_star::inlist::runner::StarLogsOptions;
+
+    let tmp = ScopedTempTestDir::new("just_call_init_obs");
+    let dir = tmp.path();
+    write_zams_start_model(dir, 99);
+    fs::write(
+        dir.join("inlist"),
+        "&star_job\n\
+           astero_just_call_my_extras_check_model = .true.\n\
+           load_saved_model = .true.\n\
+           load_model_filename = 'start.mod'\n\
+           pgstar_flag = .false.\n\
+         /\n\
+         &controls\n\
+           max_model_number = 100\n\
+           write_profiles_flag = .false.\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+    fs::write(
+        dir.join("inlist_astero_search_controls"),
+        "&astero_search_controls\n\
+           search_type = 'use_first_values'\n\
+           correction_scheme = 'kjeldsen'\n\
+           delta_nu = -1.0d0\n\
+           nl(0) = 3\n\
+           freq_target(0,1) = 1900.0d0\n\
+           freq_target(0,2) = 2035.0d0\n\
+           freq_target(0,3) = 2170.0d0\n\
+           freq_sigma(0,1:3) = 1.0d0\n\
+         /\n",
+    )
+    .expect("write astero controls");
+
+    let err = run_astero_test_suite_case_with_hooks(
+        dir,
+        false,
+        Some(1),
+        false,
+        StarLogsOptions::default(),
+        InlistLoadOptions::default(),
+        None,
+        None,
+    )
+    .expect_err("just_call_my_extras must still run init_obs_data first");
+    assert!(
+        matches!(
+            err,
+            StarError::InvalidInput(ref msg)
+                if msg.contains("must supply value for delta_nu")
+        ),
+        "unexpected error: {err:?}"
+    );
+}
+
+#[test]
+fn photo_and_restart_preserve_revised_max_yr_dt_and_only_track1_restarts() {
+    use std::fs;
+
+    use super::{run_star_astero_with_case_hooks, AsteroCaseHooks};
+    use crate::inlist::controls::AsteroSearchControls;
+    use crate::inlist::parser::parse_astero_search_controls;
+    use spyres_star::controls::StarError;
+    use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
+    use spyres_star::inlist::runner::{ExtrasDirective, StarLogsOptions};
+
+    struct Track2ResetHooks {
+        track: usize,
+        track1_checked: bool,
+    }
+    impl AsteroCaseHooks for Track2ResetHooks {
+        fn set_param(
+            &mut self,
+            bundle: &mut InlistBundle,
+            _ctrl: &AsteroSearchControls,
+            _name: &str,
+            _val: f64,
+        ) -> Result<(), StarError> {
+            self.track += 1;
+            if self.track == 2 {
+                bundle.job.set_initial_age = true;
+                bundle.job.initial_age = 0.0;
+                bundle.job.set_initial_dt = true;
+                bundle.job.years_for_initial_dt = 10.0;
+                bundle.controls.max_model_number = Some(100);
+            }
+            Ok(())
+        }
+
+        fn set_constraint_value(
+            &mut self,
+            model: &StarModel,
+            _ctrl: &AsteroSearchControls,
+            name: &str,
+        ) -> Result<f64, StarError> {
+            spyres_star::star_get_history_output(model, name)
+        }
+
+        fn extras_finish_step(
+            &mut self,
+            model: &mut StarModel,
+        ) -> ExtrasDirective {
+            if self.track == 1 && model.model_number == 101 {
+                // If `extras` lost `(true, 150.0)` at init, `checking_age`
+                // (`age_target=1650`, remaining <= 5000) would overwrite
+                // `astero_revised_max_yr_dt = remaining` instead of holding 150.
+                assert!(model.star_age <= 1300.0 + 1.0e-12);
+                assert!(model.aux.step_hist.astero_using_revised_max_yr_dt);
+                assert!(
+                    (model.aux.step_hist.astero_revised_max_yr_dt - 150.0)
+                        .abs()
+                        <= 1.0e-12
+                );
+                assert!(
+                    (model.controls.max_years_for_timestep - 150.0).abs()
+                        <= 1.0e-12
+                );
+                self.track1_checked = true;
+            }
+            ExtrasDirective::KeepGoing
+        }
+    }
+
+    struct NoopPhotoHooks;
+    impl AsteroCaseHooks for NoopPhotoHooks {
+        fn set_param(
+            &mut self,
+            _bundle: &mut InlistBundle,
+            _ctrl: &AsteroSearchControls,
+            _name: &str,
+            _val: f64,
+        ) -> Result<(), StarError> {
+            Ok(())
+        }
+
+        fn set_constraint_value(
+            &mut self,
+            _model: &StarModel,
+            _ctrl: &AsteroSearchControls,
+            _name: &str,
+        ) -> Result<f64, StarError> {
+            Ok(0.0)
+        }
+    }
+
+    let tmp = ScopedTempTestDir::new("photo_restart_dt");
+    let dir = tmp.path();
+    write_zams_start_model(dir, 99);
+
+    fs::write(
+        dir.join("inlist"),
+        "&star_job\n\
+           load_saved_model = .true.\n\
+           load_model_filename = 'start.mod'\n\
+           pgstar_flag = .false.\n\
+           set_initial_age = .true.\n\
+           initial_age = 1050.0d0\n\
+           set_initial_dt = .true.\n\
+           years_for_initial_dt = 100.0d0\n\
+           save_photo_number = 100\n\
+           save_photo_filename = 'saved_chk.photo'\n\
+           save_photo_when_terminate = .false.\n\
+         /\n\
+         &controls\n\
+           max_model_number = 101\n\
+           max_years_for_timestep = 1.0d3\n\
+           atm_option = 'T_tau'\n\
+           atm_T_tau_relation = 'Eddington'\n\
+           atm_T_tau_opacity = 'fixed'\n\
+           write_profiles_flag = .false.\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n",
+    )
+    .expect("write prep inlist");
+    fs::write(
+        dir.join("inlist_astero_search_controls"),
+        "&astero_search_controls\n\
+           search_type = 'use_first_values'\n\
+           chi2_seismo_fraction = 0.0d0\n\
+           min_age_limit = 0.0d0\n\
+           lnuc_div_l_limit = 0.0d0\n\
+           eval_chi2_at_target_age_only = .false.\n\
+           include_age_in_chi2_spectro = .true.\n\
+           age_target = 1300.0d0\n\
+           age_sigma = 100.0d0\n\
+           num_smaller_steps_before_age_target = 5\n\
+           dt_for_smaller_steps_before_age_target = 100.0d0\n\
+         /\n",
+    )
+    .expect("write prep astero");
+
+    let prep_ctrl = parse_astero_search_controls(dir).expect("parse prep");
+    let prep_rep = run_star_astero_with_case_hooks(
+        dir,
+        "inlist",
+        None,
+        &prep_ctrl,
+        StarLogsOptions::default(),
+        InlistLoadOptions::default(),
+        None,
+    )
+    .expect("prep run saves checking-age photo");
+    let prep_model = prep_rep.last_model.as_ref().expect("prep model");
+    assert_eq!(prep_model.model_number, 101);
+    assert!(prep_model.aux.step_hist.astero_using_revised_max_yr_dt);
+    assert!(
+        (prep_model.aux.step_hist.astero_revised_max_yr_dt - 150.0).abs()
+            <= 1.0e-12
+    );
+
+    // Stage `restart_photo` alongside `start.mod` and test a 2-track `from_file`
+    // search: Track 1 restarts from `restart_photo` preserving `(true, 150.0)`,
+    // while Track 2 ignores `restart_photo` and starts fresh at age 10.
+    fs::copy(dir.join("saved_chk.photo"), dir.join("restart_photo"))
+        .expect("stage restart_photo");
+    fs::write(
+        dir.join("inlist"),
+        "&star_job\n\
+           load_saved_model = .true.\n\
+           load_model_filename = 'start.mod'\n\
+           pgstar_flag = .false.\n\
+         /\n\
+         &controls\n\
+           max_model_number = 102\n\
+           max_years_for_timestep = 5.0d3\n\
+           atm_option = 'T_tau'\n\
+           atm_T_tau_relation = 'Eddington'\n\
+           atm_T_tau_opacity = 'fixed'\n\
+           write_profiles_flag = .false.\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n",
+    )
+    .expect("write restart inlist");
+    fs::write(
+        dir.join("parameters.txt"),
+        "sample mass dummy\n1 2 3\n1 1.0d0 0.0d0\n2 1.0d0 0.0d0\n",
+    )
+    .expect("write parameters.txt");
+    fs::write(
+        dir.join("inlist_astero_search_controls"),
+        "&astero_search_controls\n\
+           search_type = 'from_file'\n\
+           filename_for_parameters = 'parameters.txt'\n\
+           param_name(1) = 'mass'\n\
+           first_param(1) = 1.0d0\n\
+           vary_param(1) = .true.\n\
+           file_column_for_param(1) = 2\n\
+           chi2_seismo_fraction = 0.0d0\n\
+           min_age_limit = 0.0d0\n\
+           lnuc_div_l_limit = 0.0d0\n\
+           eval_chi2_at_target_age_only = .false.\n\
+           include_age_in_chi2_spectro = .true.\n\
+           age_target = 1650.0d0\n\
+           age_sigma = 100.0d0\n\
+           num_smaller_steps_before_age_target = 1\n\
+           dt_for_smaller_steps_before_age_target = 25.0d0\n\
+         /\n",
+    )
+    .expect("write restart astero");
+
+    let restart_ctrl =
+        parse_astero_search_controls(dir).expect("parse restart");
+    let mut hooks = Track2ResetHooks {
+        track: 0,
+        track1_checked: false,
+    };
+    let rep_restart = run_star_astero_with_case_hooks(
+        dir,
+        "inlist",
+        None,
+        &restart_ctrl,
+        StarLogsOptions::default(),
+        InlistLoadOptions::default(),
+        Some(&mut hooks),
+    )
+    .expect("2-track restart search");
+    assert!(hooks.track1_checked);
+    assert_eq!(rep_restart.track_stages.len(), 2);
+    assert_eq!(rep_restart.track_stages[0].steps_taken, 2);
+    assert_eq!(rep_restart.track_stages[1].steps_taken, 1);
+    let t2_model = rep_restart.last_model.as_ref().expect("track 2 model");
+    assert_eq!(t2_model.model_number, 100);
+    assert!((t2_model.star_age - 10.0).abs() <= 1.0e-12);
+    assert!(!t2_model.aux.step_hist.astero_using_revised_max_yr_dt);
+    assert_eq!(t2_model.aux.step_hist.astero_revised_max_yr_dt, 0.0);
+
+    // Explicit `load_saved_photo` without `restart_photo` also preserves
+    // `(true, 150.0)` and `max_years_for_timestep = 150.0` through step 101.
+    fs::remove_file(dir.join("restart_photo")).expect("remove restart_photo");
+    fs::write(
+        dir.join("inlist"),
+        "&star_job\n\
+           load_saved_model = .false.\n\
+           load_saved_photo = .true.\n\
+           saved_photo_name = 'saved_chk.photo'\n\
+           pgstar_flag = .false.\n\
+         /\n\
+         &controls\n\
+           max_model_number = 102\n\
+           max_years_for_timestep = 5.0d3\n\
+           atm_option = 'T_tau'\n\
+           atm_T_tau_relation = 'Eddington'\n\
+           atm_T_tau_opacity = 'fixed'\n\
+           write_profiles_flag = .false.\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n",
+    )
+    .expect("write load_saved_photo inlist");
+    let mut photo_ctrl = restart_ctrl.clone();
+    photo_ctrl.search_type = String::from("use_first_values");
+    let mut photo_hooks = NoopPhotoHooks;
+    let rep_photo = run_star_astero_with_case_hooks(
+        dir,
+        "inlist",
+        None,
+        &photo_ctrl,
+        StarLogsOptions::default(),
+        InlistLoadOptions::default(),
+        Some(&mut photo_hooks),
+    )
+    .expect("load_saved_photo run");
+    let photo_end = rep_photo.last_model.as_ref().expect("photo end model");
+    assert_eq!(photo_end.model_number, 102);
+    assert!(photo_end.star_age <= 1450.0 + 1.0e-12);
+    assert!(photo_end.aux.step_hist.astero_using_revised_max_yr_dt);
+    assert!(
+        (photo_end.aux.step_hist.astero_revised_max_yr_dt - 150.0).abs()
+            <= 1.0e-12
+    );
+    assert!(
+        (photo_end.controls.max_years_for_timestep - 150.0).abs() <= 1.0e-12
+    );
+}

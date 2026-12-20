@@ -7,13 +7,14 @@ use spyres_const::SECYER;
 
 use super::load_model::{
     do_relax_initial_angular_momentum, do_relax_initial_composition,
-    do_relax_initial_entropy,
-    do_relax_mass_to_remove_h_env, finish_load_model, load_saved_mod,
-    prepare_new_model_for_relax, relax_after_create_pre_ms_model,
-    write_formats_1,
+    do_relax_initial_entropy, do_relax_mass_to_remove_h_env, finish_load_model,
+    load_saved_mod_with_net_hook, prepare_new_model_for_relax,
+    relax_after_create_pre_ms_model, write_formats_1,
 };
-use crate::controls::error_layout::{AtmOption, AtmTTauOpacity, AtmTTauRelation};
-use crate::controls::{StarError, StarJobControls, VarLayout};
+use crate::controls::error_layout::{
+    AtmOption, AtmTTauOpacity, AtmTTauRelation,
+};
+use crate::controls::{StarControls, StarError, StarJobControls, VarLayout};
 use crate::hydro::vars::set_hydro_vars;
 use crate::init::relax::{
     apply_uniform_rotation, set_uniform_initial_composition,
@@ -103,10 +104,10 @@ pub(crate) fn apply_active_extras_hooks(model: &mut StarModel) {
     });
 }
 
-/// Rejects `use_other_kap` set without an `other_kap_get` hook after
+/// Rejects `use_other_*` flags whose user hook is required and missing after
 /// `extras_controls`.
 ///
-/// Upstream installs a default routine for most hooks before
+/// Upstream installs a non-failing default routine for some hooks before
 /// `extras_controls` (`star/private/init.f90:615-634`), so a flag set without
 /// a case hook runs that default. The defaults of `use_other_cgrav` and
 /// `use_other_alpha_mlt` (`default_other_cgrav`, `default_other_alpha_mlt`)
@@ -115,38 +116,77 @@ pub(crate) fn apply_active_extras_hooks(model: &mut StarModel) {
 /// then has no effect upstream; see
 /// [`crate::micro::other_hooks::other_screening_for`].
 ///
-/// `use_other_kap`'s default `null_other_kap_get` sets `ierr = -1`, so a
-/// strict run is an explicit error whose message cites it
-/// ([`crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR`]) ahead of the
-/// standard unsupported-control text the harness reads (`#147`). Under
-/// `--allow-unsupported-controls` the flag is cleared so the run continues as
-/// a diagnostic run that ignored it (`#147`).
+/// `use_other_kap`'s default `null_other_kap_get` sets `ierr = -1`,
+/// `use_other_eval_i_rot`'s default `null_other_eval_i_rot` stops, and
+/// `use_other_eval_fp_ft`'s default `null_other_eval_fp_ft` sets `ierr = -1`
+/// (all when active; rotation hooks only fire when `rotation_flag` is set),
+/// so a strict run fails explicitly with the upstream detail ahead of the
+/// standard unsupported-control text the harness reads (`#147`).
+/// `use_other_am_mixing` defaults to `null_other_am_mixing` (`init.f90:604`,
+/// `ierr = 0` no-op), so it is accepted without a custom handler. Under
+/// `--allow-unsupported-controls` missing required flags are cleared so a
+/// diagnostic run continues (`#147`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] in a strict run when `use_other_kap`
-/// is set without its hook.
+/// Returns [`StarError::InvalidInput`] in a strict run when a flagged hook
+/// lacks an installed handler and upstream's default errors or stops.
 fn reject_hook_flags_without_handler(
     shell: &mut StarModel,
     allow_unsupported_controls: bool,
 ) -> Result<(), StarError> {
-    if !shell.controls.use_other_kap || shell.aux.other_kap_get.is_some() {
+    let mut missing_keys = Vec::new();
+    let mut details = Vec::new();
+    if shell.controls.use_other_kap && shell.aux.other_kap_get.is_none() {
+        if allow_unsupported_controls {
+            shell.controls.use_other_kap = false;
+        }
+        missing_keys
+            .push((String::from("controls"), String::from("use_other_kap")));
+        details.push(crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR);
+    }
+    if shell.controls.rotation_flag
+        && shell.controls.use_other_eval_i_rot
+        && shell.aux.other_eval_i_rot.is_none()
+    {
+        if allow_unsupported_controls {
+            shell.controls.use_other_eval_i_rot = false;
+        }
+        missing_keys.push((
+            String::from("controls"),
+            String::from("use_other_eval_i_rot"),
+        ));
+        details.push(
+            "use_other_eval_i_rot with no other_eval_i_rot installed: \
+             null_other_eval_i_rot stops \
+             (star/other/other_eval_i_rot.f90:39-40, #1921)",
+        );
+    }
+    if shell.controls.rotation_flag
+        && shell.controls.use_other_eval_fp_ft
+        && shell.aux.other_eval_fp_ft.is_none()
+    {
+        if allow_unsupported_controls {
+            shell.controls.use_other_eval_fp_ft = false;
+        }
+        missing_keys.push((
+            String::from("controls"),
+            String::from("use_other_eval_fp_ft"),
+        ));
+        details.push(
+            "use_other_eval_fp_ft with no other_eval_fp_ft installed: \
+             null_other_eval_fp_ft returns ierr = -1 \
+             (star/other/other_eval_fp_ft.f90:43-45, #1921)",
+        );
+    }
+    if missing_keys.is_empty() {
         return Ok(());
     }
-    if allow_unsupported_controls {
-        shell.controls.use_other_kap = false;
-    }
     let report = spyres_schema::ControlValidationReport {
-        unsupported_controls: vec![(
-            String::from("controls"),
-            String::from("use_other_kap"),
-        )],
+        unsupported_controls: missing_keys,
         ..Default::default()
     };
     report.into_result(allow_unsupported_controls).map_err(|e| {
-        StarError::InvalidInput(format!(
-            "{}; {e}",
-            crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR
-        ))
+        StarError::InvalidInput(format!("{}; {e}", details.join("; ")))
     })
 }
 
@@ -177,6 +217,15 @@ pub(crate) fn carry_extras_hooks(
     }
     if src.other_alpha_mlt.is_some() {
         aux.other_alpha_mlt.clone_from(&src.other_alpha_mlt);
+    }
+    if src.other_eval_i_rot.is_some() {
+        aux.other_eval_i_rot.clone_from(&src.other_eval_i_rot);
+    }
+    if src.other_eval_fp_ft.is_some() {
+        aux.other_eval_fp_ft.clone_from(&src.other_eval_fp_ft);
+    }
+    if src.other_am_mixing.is_some() {
+        aux.other_am_mixing.clone_from(&src.other_am_mixing);
     }
     if src.other_opacity_factor.is_some() {
         aux.other_opacity_factor
@@ -256,6 +305,157 @@ pub(crate) fn carry_extras_hooks(
     }
 }
 
+/// Inputs for running `set_net` inside a `model_builder` route before full-mesh
+/// or abundance arrays are built (`star/private/init.f90:950-959, 991-998`,
+/// `read_model.f90:381`, `init_model.f90:193`, `rsp.f90:82-90`).
+pub(crate) struct ModelBuilderNetShellSpec<'a> {
+    pub(crate) controls: StarControls,
+    pub(crate) job: StarJobControls,
+    pub(crate) net_name: &'a str,
+    pub(crate) pre_species: usize,
+    pub(crate) pre_nz: usize,
+    pub(crate) masses: (f64, f64, f64),
+    pub(crate) eos_config: spyres_eos::EosConfig,
+    pub(crate) kap_config: spyres_kap::KapConfig,
+    pub(crate) bundle: &'a InlistBundle,
+    pub(crate) hooks: &'a crate::state::hydro_state::HydroAuxState,
+    pub(crate) rates_run: Option<spyres_net::RatesRun>,
+    pub(crate) initial_xtra: Option<([f64; 30], [i32; 30], [bool; 30])>,
+}
+
+/// Builds the pre-allocation shell model for a `model_builder` route and
+/// invokes `set_net_with_extras` (Call 1 inside `net_tables` at
+/// `star/private/net.f90:729`, Call 2 after `set_chem_names` at `:670`).
+///
+/// # Errors
+/// Returns [`StarError`] if network resolution fails, `h1`/`he4` are missing,
+/// or `extras.set_rate_factors` fails.
+pub(crate) fn run_model_builder_set_net(
+    spec: ModelBuilderNetShellSpec<'_>,
+    extras: &mut dyn StarExtras,
+) -> Result<StarModel, StarError> {
+    let net_name = spec.net_name.trim_end();
+    let mut job = spec.job;
+    job.net_name = net_name.to_string();
+    let mut shell = StarModel::new(spec.pre_nz, Vec::new(), job, spec.controls);
+    // Match upstream pre-`set_net` scalar state (`species` from `.mod` header
+    // or `0` before network setup, `chem_id`/`iso_names` empty until Call 2,
+    // masses from header or `initial_mass`, `star/private/init.f90:941`,
+    // `read_model.f90:366-381`, `init_model.f90:193-199`).
+    shell.species = spec.pre_species;
+    (shell.mstar, shell.xmstar, shell.m_center) = spec.masses;
+    shell.eos_config = spec.eos_config;
+    shell.kap_config = spec.kap_config;
+    shell.controls_namelist = Some(controls_namelist_from_bundle(spec.bundle));
+    if let Some(rr) = spec.rates_run {
+        shell.rates_run = rr;
+    }
+    if let Some((xtra, ixtra, lxtra)) = spec.initial_xtra {
+        shell.aux.step_hist.xtra = xtra;
+        shell.aux.step_hist.ixtra = ixtra;
+        shell.aux.step_hist.lxtra = lxtra;
+    }
+    carry_extras_hooks(spec.hooks, &mut shell);
+    crate::micro::micro::set_net_with_extras(
+        &mut shell,
+        net_name,
+        Some(&spec.bundle.case_dir),
+        extras,
+    )?;
+    Ok(shell)
+}
+
+/// Transfers network metadata, stored `rate_factors`, rates cache handle,
+/// and user scratch arrays (`xtra`/`ixtra`/`lxtra`) from a
+/// [`run_model_builder_set_net`] shell onto `model`.
+pub(crate) fn apply_model_builder_net_state(
+    model: &mut StarModel,
+    net_shell: StarModel,
+) {
+    model.net_definition = net_shell.net_definition;
+    model.aux.rate_factors = net_shell.aux.rate_factors;
+    model.aux.net_search_dir = net_shell.aux.net_search_dir;
+    model.rates_run = net_shell.rates_run;
+    model.aux.step_hist.xtra = net_shell.aux.step_hist.xtra;
+    model.aux.step_hist.ixtra = net_shell.aux.step_hist.ixtra;
+    model.aux.step_hist.lxtra = net_shell.aux.step_hist.lxtra;
+    model.aux.need_to_setvars = net_shell.aux.need_to_setvars;
+}
+
+fn reconcile_saved_scaling_factor(
+    cur: &mut f64,
+    saved: f64,
+    job_override: f64,
+) {
+    if (saved - *cur).abs() > saved * 1.0e-9 && *cur != job_override {
+        *cur = saved;
+    }
+}
+
+fn model_builder_build_net_name(
+    controls: &StarControls,
+    job: &StarJobControls,
+) -> String {
+    if job.change_net || job.change_initial_net {
+        job.new_net_name.trim_end_matches(' ')
+    } else {
+        controls.misc.default_net_name.trim_end_matches(' ')
+    }
+    .to_string()
+}
+
+struct BuilderNetCtx<'a> {
+    bundle: &'a InlistBundle,
+    hooks: &'a crate::state::hydro_state::HydroAuxState,
+}
+
+fn load_saved_mod_for_builder(
+    model_name: &str,
+    controls: &StarControls,
+    job: &StarJobControls,
+    ctx: &BuilderNetCtx<'_>,
+    extras: &mut dyn StarExtras,
+) -> Result<StarModel, StarError> {
+    let mut net_hook = |mod_controls: &StarControls,
+                        mod_job: &StarJobControls,
+                        pre_species: usize,
+                        pre_mstar: f64,
+                        pre_xmstar: f64,
+                        pre_m_center: f64| {
+        let mod_net = mod_job.net_name.trim_end().to_string();
+        run_model_builder_set_net(
+            ModelBuilderNetShellSpec {
+                controls: mod_controls.clone(),
+                job: mod_job.clone(),
+                net_name: &mod_net,
+                pre_species,
+                pre_nz: 0,
+                masses: (pre_mstar, pre_xmstar, pre_m_center),
+                eos_config: ctx.bundle.eos_config,
+                kap_config: ctx.bundle.kap_config.clone(),
+                bundle: ctx.bundle,
+                hooks: ctx.hooks,
+                rates_run: None,
+                initial_xtra: None,
+            },
+            extras,
+        )
+        .inspect_err(|_| {
+            println!(
+                " do_read_saved_model failed in set_net for net_name = {mod_net}"
+            );
+        })
+    };
+    load_saved_mod_with_net_hook(
+        &ctx.bundle.case_dir,
+        model_name,
+        controls.clone(),
+        job.clone(),
+        Some(&mut net_hook),
+    )
+    .map_err(report_failure("load failed in do_read_saved_model"))
+}
+
 /// As [`init_or_update_model_from_bundle`], for a model the caller has just
 /// read from a ZAMS catalog (a binary component seed). Upstream loads such a
 /// model through `model_builder`'s `do_load_zams_model` route, which ends in
@@ -292,6 +492,32 @@ pub fn init_model_from_restart_photo(
         InitModelOutcome::Model(m) => Ok(*m),
         InitModelOutcome::Terminate(reason) => Err(StarError::InvalidInput(
             format!("restart terminated during initialization: {reason}"),
+        )),
+    }
+}
+
+/// Initializes a [`StarModel`] from `bundle` for a `run1_star` track with
+/// explicit `okay_to_restart` and `restart_filename` controls
+/// (`star/job/run_star_support.f90:124-160, 433-442`).
+///
+/// # Errors
+/// Returns [`StarError`] if initialization fails or terminates early before
+/// evolution starts (matching [`init_or_update_model_from_bundle`]).
+pub fn start_run1_star(
+    bundle: &InlistBundle,
+    extras: &mut dyn StarExtras,
+    okay_to_restart: bool,
+    restart_filename: &str,
+) -> Result<StarModel, StarError> {
+    match start_run1_star_outcome(
+        bundle,
+        extras,
+        okay_to_restart,
+        restart_filename,
+    )? {
+        InitModelOutcome::Model(m) => Ok(*m),
+        InitModelOutcome::Terminate(reason) => Err(StarError::InvalidInput(
+            format!("stage terminated during initialization: {reason}"),
         )),
     }
 }
@@ -336,6 +562,18 @@ pub(crate) fn start_run1_star_outcome(
     )
 }
 
+/// Builds the initial `&controls` namelist state from the stage inlist bundle
+/// (`star/job/run_star_support.f90:382-383`, `star/public/star_lib.f90:273-279`,
+/// `star/private/ctrls_io.f90:595-611`).
+pub(crate) fn controls_namelist_from_bundle(
+    bundle: &InlistBundle,
+) -> crate::controls::read_controls::ControlsNamelist {
+    crate::controls::read_controls::ControlsNamelist {
+        section: bundle.sections.get("controls").cloned().unwrap_or_default(),
+        allow_unsupported_controls: bundle.allow_unsupported_controls,
+    }
+}
+
 fn init_or_update_model_impl(
     bundle: &InlistBundle,
     existing_model: Option<StarModel>,
@@ -343,28 +581,13 @@ fn init_or_update_model_impl(
     existing_is_zams_seed: bool,
     restart_filename: Option<&str>,
 ) -> Result<InitModelOutcome, StarError> {
-    let mut outcome = init_or_update_model_impl_inner(
+    init_or_update_model_impl_inner(
         bundle,
         existing_model,
         extras,
         existing_is_zams_seed,
         restart_filename,
-    )?;
-    // The `&controls` namelist variables keep the values the run's inlists
-    // gave them, for a later `star_read_controls`
-    // (`star/private/ctrls_io.f90:600-711`).
-    if let InitModelOutcome::Model(m) = &mut outcome {
-        m.controls_namelist =
-            Some(crate::controls::read_controls::ControlsNamelist {
-                section: bundle
-                    .sections
-                    .get("controls")
-                    .cloned()
-                    .unwrap_or_default(),
-                allow_unsupported_controls: bundle.allow_unsupported_controls,
-            });
-    }
-    Ok(outcome)
+    )
 }
 
 /// Runs [`model_builder_tail`] with the settings `model_builder` holds
@@ -455,7 +678,9 @@ pub(super) fn check_initials(
 /// max(0d0, min(1d0, 0.24d0 + 2*initial_z))` from the inlist's `initial_z`,
 /// before any model is loaded or built (`star/private/init.f90:891-894`); a
 /// loaded `.mod` file does not set `initial_y` (`read_model.f90:283, 366`).
-pub(crate) fn model_builder_initial_y(controls: &mut crate::controls::StarControls) {
+pub(crate) fn model_builder_initial_y(
+    controls: &mut crate::controls::StarControls,
+) {
     if controls.initial_y < 0.0 {
         // `star/make/init.o:0x804,0x80c` operand order.
         controls.initial_y = spyres_math::f_max_mesa(
@@ -563,14 +788,18 @@ fn check_load1_star_dispatch(bundle: &InlistBundle) -> Result<(), StarError> {
             )));
         }
         if job.create_pre_ms_model {
-            conflict_lines("load_saved_model and create_pre_main_sequence_model set true");
+            conflict_lines(
+                "load_saved_model and create_pre_main_sequence_model set true",
+            );
             return Err(StarError::InvalidInput(String::from(
                 "you have both load_saved_model and create_pre_main_sequence_model set true \
                  (star/job/run_star_support.f90:1635-1639)",
             )));
         }
         if job.create_initial_model {
-            conflict_lines("load_saved_model and create_initial_model set true");
+            conflict_lines(
+                "load_saved_model and create_initial_model set true",
+            );
             return Err(StarError::InvalidInput(String::from(
                 "you have both load_saved_model and create_initial_model set true \
                  (star/job/run_star_support.f90:1641-1645)",
@@ -621,6 +850,10 @@ fn init_or_update_model_impl_inner(
         );
         shell.eos_config = bundle.eos_config;
         shell.kap_config = bundle.kap_config.clone();
+        // `star_setup` populates `&controls` namelist state before
+        // `extras_controls` (`star/job/run_star_support.f90:382-383, 419-421`,
+        // `star/private/ctrls_io.f90:595-611`).
+        shell.controls_namelist = Some(controls_namelist_from_bundle(bundle));
         // `add_fpe_checks` and `multiply_tolerances` after `star_setup`
         // (`star/job/run_star_support.f90:386-392, 3612-3677`).
         add_fpe_checks()?;
@@ -657,6 +890,9 @@ fn init_or_update_model_impl_inner(
         let mut b = bundle.clone();
         b.controls = shell.controls;
         b.job = shell.job;
+        if let Some(nl) = shell.controls_namelist {
+            b.sections.insert(String::from("controls"), nl.section);
+        }
         (b, shell.aux)
     };
     let bundle = &bundle;
@@ -729,6 +965,7 @@ fn init_or_update_model_impl_inner(
         crate::rsp::driver::init_rsp_model_from_bundle(
             bundle,
             &mut existing_model,
+            &hooks,
             extras,
         )?
     };
@@ -742,10 +979,10 @@ fn init_or_update_model_impl_inner(
         }
         crate::rsp::driver::InitRspOutcome::NotHandled => {}
     }
-    let job = bundle.job.clone();
+    let mut job = bundle.job.clone();
     let mut controls = bundle.controls.clone();
     model_builder_initial_y(&mut controls);
-    let initial_y = controls.initial_y;
+    let mut initial_y = controls.initial_y;
     // The routes that build a model start from `s% v_flag = u_flag =
     // rotation_flag = D_omega_flag = am_nu_rot_flag = .false.`
     // (`star/private/init.f90:933-940`), whatever flags `controls` carries;
@@ -762,6 +999,10 @@ fn init_or_update_model_impl_inner(
     // runs below, once the star has its `&star_job` settings, hooks and
     // `tau_base` (`star/job/run_star_support.f90:429-459, 1546`) and inside
     // the settings `model_builder` holds (`star/private/init.f90:915-922`).
+    let builder_net_ctx = BuilderNetCtx {
+        bundle,
+        hooks: &hooks,
+    };
     let mut zams_relax_to_mass: Option<f64> = None;
     let mut did_create_pre_ms = false;
     let mut did_create_initial_model = false;
@@ -801,21 +1042,107 @@ fn init_or_update_model_impl_inner(
         prev.aux.step_hist.termination_code = None;
         prev.doing_first_model_after_restart = false;
         prev.aux.loaded_from_saved_photo = false;
+        let pre_species = if existing_is_zams_seed {
+            0
+        } else {
+            prev.species
+        };
+        let net_name = prev.job.net_name.trim_end().to_string();
+        // Carried-over stages stand in for `do_read_saved_model`
+        // (`star/private/read_model.f90:307-381`): run `set_net` with the
+        // incoming stage's `bundle` `&controls`/`&star_job` overlaid with
+        // the saved model's `file_type` flags, `initial_mass`, `initial_z`,
+        // `net_name`, and saved scaling factors.
+        let mut shell_controls = controls.clone();
+        (
+            shell_controls.v_flag,
+            shell_controls.u_flag,
+            shell_controls.rotation_flag,
+            shell_controls.rti_flag,
+            shell_controls.d_omega_flag,
+            shell_controls.am_nu_rot_flag,
+            shell_controls.rsp_flag,
+            shell_controls.rsp2_flag,
+        ) = (
+            prev.controls.v_flag,
+            prev.controls.u_flag,
+            prev.controls.rotation_flag,
+            prev.controls.rti_flag,
+            prev.controls.d_omega_flag,
+            prev.controls.am_nu_rot_flag,
+            prev.controls.rsp_flag,
+            prev.controls.rsp2_flag,
+        );
+        shell_controls.initial_mass = prev.controls.initial_mass;
+        shell_controls.initial_z = prev.controls.initial_z;
+        reconcile_saved_scaling_factor(
+            &mut shell_controls.tau_factor,
+            prev.controls.tau_factor,
+            job.set_to_this_tau_factor,
+        );
+        reconcile_saved_scaling_factor(
+            &mut shell_controls.misc.tsurf_factor,
+            prev.controls.misc.tsurf_factor,
+            job.set_to_this_tsurf_factor,
+        );
+        reconcile_saved_scaling_factor(
+            &mut shell_controls.opacity_factor,
+            prev.controls.opacity_factor,
+            job.relax_to_this_opacity_factor,
+        );
+        let mut shell_job = job.clone();
+        shell_job.net_name.clone_from(&net_name);
+        let masses = if existing_is_zams_seed {
+            let mstar = controls.initial_mass * spyres_const::MSUN;
+            (mstar, mstar, 0.0)
+        } else {
+            (prev.mstar, prev.xmstar, prev.m_center)
+        };
+        let net_shell = run_model_builder_set_net(
+            ModelBuilderNetShellSpec {
+                controls: shell_controls,
+                job: shell_job,
+                net_name: &net_name,
+                pre_species,
+                pre_nz: 0,
+                masses,
+                eos_config: bundle.eos_config,
+                kap_config: bundle.kap_config.clone(),
+                bundle,
+                hooks: &hooks,
+                rates_run: Some(prev.rates_run.clone()),
+                initial_xtra: Some((
+                    prev.aux.step_hist.xtra,
+                    prev.aux.step_hist.ixtra,
+                    prev.aux.step_hist.lxtra,
+                )),
+            },
+            extras,
+        )?;
+        controls = net_shell.controls.clone();
+        job = net_shell.job.clone();
+        initial_y = controls.initial_y;
+        prev.controls = controls.clone();
+        prev.job = job.clone();
+        apply_model_builder_net_state(&mut prev, net_shell);
         prev
     } else if job.load_saved_model {
         did_load_saved_model = true;
         // `star/job/run_star_support.f90:1646-1647`.
         println!("load saved model {}", job.saved_model_name.trim_end());
         println!();
-        let m = load_saved_mod(
-            &bundle.case_dir,
+        let m = load_saved_mod_for_builder(
             &job.saved_model_name,
-            controls.clone(),
-            job.clone(),
-        )
-        .map_err(report_failure("load failed in do_read_saved_model"))?;
+            &controls,
+            &job,
+            &builder_net_ctx,
+            extras,
+        )?;
         // `call check_initials` (`star/private/init.f90:931`).
         check_initials(controls.initial_mass, controls.initial_z, &m);
+        controls = m.controls.clone();
+        job = m.job.clone();
+        initial_y = controls.initial_y;
         m
     } else if job.misc.create_merger_model {
         // `create_merger_model` (`star/job/run_star_support.f90:1650-1652,
@@ -848,29 +1175,62 @@ fn init_or_update_model_impl_inner(
         }
         did_load_saved_model = true;
         did_merger = true;
-        let m = load_saved_mod(
-            &bundle.case_dir,
+        let m = load_saved_mod_for_builder(
             &job.misc.saved_model_for_merger_1,
-            controls.clone(),
-            job.clone(),
-        )
-        .map_err(report_failure("load failed in do_read_saved_model"))?;
+            &controls,
+            &job,
+            &builder_net_ctx,
+            extras,
+        )?;
         // `call check_initials` (`star/private/init.f90:931`).
         check_initials(controls.initial_mass, controls.initial_z, &m);
+        controls = m.controls.clone();
+        job = m.job.clone();
+        initial_y = controls.initial_y;
         m
     } else if job.create_pre_ms_model {
         did_create_pre_ms = true;
         // `if (.not. restart) write(*, *) ...` (`:1654`); the restart route
         // was taken above.
         println!(" create pre-main-sequence model");
-        crate::init::pre_ms::build_pre_ms_model_with_configs(
-            build_controls.clone(),
-            job.clone(),
+        // `star/private/init.f90:968-990`: min-mass check before `set_net`
+        // (`:991-998`).
+        crate::init::pre_ms::check_pre_ms_min_mass(
+            build_controls.initial_mass,
+        )?;
+        let pre_ms_net = model_builder_build_net_name(&build_controls, &job);
+        let mstar = build_controls.initial_mass * spyres_const::MSUN;
+        let net_shell = run_model_builder_set_net(
+            ModelBuilderNetShellSpec {
+                controls: build_controls.clone(),
+                job: job.clone(),
+                net_name: &pre_ms_net,
+                pre_species: 0,
+                pre_nz: 0,
+                masses: (mstar, 0.0, mstar),
+                eos_config: bundle.eos_config,
+                kap_config: bundle.kap_config.clone(),
+                bundle,
+                hooks: &hooks,
+                rates_run: None,
+                initial_xtra: None,
+            },
+            extras,
+        )
+        .inspect_err(|_| println!(" failed in set_net"))?;
+        controls = net_shell.controls.clone();
+        job = net_shell.job.clone();
+        initial_y = controls.initial_y;
+        let mut m = crate::init::pre_ms::build_pre_ms_model_with_configs(
+            net_shell.controls.clone(),
+            net_shell.job.clone(),
             bundle.eos_config,
             bundle.kap_config.clone(),
             Some(&bundle.case_dir),
         )
-        .map_err(report_failure("failed in build_pre_ms_model"))?
+        .map_err(report_failure("failed in build_pre_ms_model"))?;
+        apply_model_builder_net_state(&mut m, net_shell);
+        m
     } else if job.create_initial_model {
         // `do_load1_star` (`star/job/run_star_support.f90:1677-1699`) and
         // `model_builder` (`star/private/init.f90:950-966, 1110-1117`).
@@ -880,6 +1240,29 @@ fn init_or_update_model_impl_inner(
                 "you have both create_initial_model and create_pre_main_sequence_model set true",
             )));
         }
+        let init_net = model_builder_build_net_name(&build_controls, &job);
+        let mstar = build_controls.initial_mass * spyres_const::MSUN;
+        let net_shell = run_model_builder_set_net(
+            ModelBuilderNetShellSpec {
+                controls: build_controls.clone(),
+                job: job.clone(),
+                net_name: &init_net,
+                pre_species: 0,
+                pre_nz: 0,
+                masses: (mstar, 0.0, mstar),
+                eos_config: bundle.eos_config,
+                kap_config: bundle.kap_config.clone(),
+                bundle,
+                hooks: &hooks,
+                rates_run: None,
+                initial_xtra: None,
+            },
+            extras,
+        )
+        .inspect_err(|_| println!(" failed in set_net"))?;
+        controls = net_shell.controls.clone();
+        job = net_shell.job.clone();
+        initial_y = controls.initial_y;
         if job.use_other_build_initial_model {
             // `build_initial_model` returns right after the hook
             // (`star/private/create_initial_model.f90:89-92`); `model_builder`
@@ -888,14 +1271,9 @@ fn init_or_update_model_impl_inner(
             // `max_years_for_timestep` cap (`init.f90:1046-1054`) and the
             // `initial_model_relax_num_steps` relax (`init.f90:1110-1118`).
             did_use_other_build_initial = true;
-            let mut built =
-                crate::init::create_initial_model::star_for_other_build_initial_model(
-                    build_controls.clone(),
-                    job.clone(),
-                    bundle.eos_config,
-                    bundle.kap_config.clone(),
-                    Some(&bundle.case_dir),
-                )?;
+            let mut built = net_shell;
+            built.mstar = built.controls.initial_mass * spyres_const::MSUN;
+            built.m_center = built.mstar - built.xmstar;
             if !extras.other_build_initial_model(&mut built, bundle)? {
                 return Err(StarError::InvalidInput(String::from(
                     "use_other_build_initial_model = .true. requires an other_build_initial_model hook",
@@ -908,27 +1286,63 @@ fn init_or_update_model_impl_inner(
             built
         } else {
             did_create_initial_model = true;
-            crate::init::create_initial_model::build_initial_model(
-                build_controls.clone(),
-                job.clone(),
-                bundle.eos_config,
-                bundle.kap_config.clone(),
-            )
-            .map_err(report_failure("failed in build_initial_model"))?
+            let mut m =
+                crate::init::create_initial_model::build_initial_model_with_configs(
+                    net_shell.controls.clone(),
+                    net_shell.job.clone(),
+                    bundle.eos_config,
+                    bundle.kap_config.clone(),
+                    Some(&bundle.case_dir),
+                )
+                .map_err(report_failure("failed in build_initial_model"))?;
+            apply_model_builder_net_state(&mut m, net_shell);
+            m
         }
     } else {
         // `do_load_zams_model` -> `get_zams_model`
         // (`star/private/init.f90:1009-1016`, `init_model.f90:65-133`): the
-        // ZAMS file header must match `initial_z` and `initial_y`
-        // (`read_zams_header`, `init_model.f90:304-330`).
+        // ZAMS file header must match `initial_z` and `initial_y` before
+        // `set_net` runs (`read_zams_header`, `init_model.f90:185-199, 304-330`).
         did_load_zams_model = true;
+        let catalog = crate::init::zams::resolve_zams_catalog_for_case_dir(
+            &build_controls,
+            &job,
+            Some(&bundle.case_dir),
+        )?;
+        crate::init::zams::check_zams_header_composition(
+            &catalog,
+            &build_controls,
+        )?;
+        let mstar = build_controls.initial_mass * spyres_const::MSUN;
+        let net_shell = run_model_builder_set_net(
+            ModelBuilderNetShellSpec {
+                controls: build_controls.clone(),
+                job: job.clone(),
+                net_name: catalog.net_name.trim_end(),
+                pre_species: 0,
+                pre_nz: 0,
+                masses: (mstar, mstar, 0.0),
+                eos_config: bundle.eos_config,
+                kap_config: bundle.kap_config.clone(),
+                bundle,
+                hooks: &hooks,
+                rates_run: None,
+                initial_xtra: None,
+            },
+            extras,
+        )
+        .inspect_err(|_| println!(" failed in set_net"))?;
+        controls = net_shell.controls.clone();
+        job = net_shell.job.clone();
+        initial_y = controls.initial_y;
         let init_mass = controls.initial_mass;
-        let (m, in_range) =
-            crate::init::zams::load_zams_model_with_case_dir_in_range(
-                build_controls.clone(),
-                job.clone(),
-                Some(&bundle.case_dir),
+        let (mut m, in_range) =
+            crate::init::zams::load_zams_model_from_catalog_in_range(
+                &catalog,
+                net_shell.controls.clone(),
+                net_shell.job.clone(),
             )?;
+        apply_model_builder_net_state(&mut m, net_shell);
         if !in_range {
             // `initial_mass` lay outside the file: the model was taken at
             // the edge mass and is relaxed to the requested one below
@@ -1008,29 +1422,23 @@ fn init_or_update_model_impl_inner(
         (preserved_m, preserved_z);
     // The model's `tau_factor` (as saved in a `.mod` file) replaces the
     // inlist value unless the inlist just set it
-    // (`star/private/read_model.f90:307-315`).
-    if (preserved_tau - model.controls.tau_factor).abs()
-        > preserved_tau * 1.0e-9
-        && model.controls.tau_factor != job.set_to_this_tau_factor
-    {
-        model.controls.tau_factor = preserved_tau;
-    }
-    // Likewise the model's `Tsurf_factor`, unless the inlist's equals
-    // `set_to_this_Tsurf_factor` (`star/private/read_model.f90:317-325`).
-    if (preserved_tsurf_factor - model.controls.misc.tsurf_factor).abs()
-        > preserved_tsurf_factor * 1.0e-9
-        && model.controls.misc.tsurf_factor != job.set_to_this_tsurf_factor
-    {
-        model.controls.misc.tsurf_factor = preserved_tsurf_factor;
-    }
-    // Likewise the model's `opacity_factor`, unless the inlist's equals
-    // `relax_to_this_opacity_factor` (`star/private/read_model.f90:327-335`).
-    if (preserved_opacity_factor - model.controls.opacity_factor).abs()
-        > preserved_opacity_factor * 1.0e-9
-        && model.controls.opacity_factor != job.relax_to_this_opacity_factor
-    {
-        model.controls.opacity_factor = preserved_opacity_factor;
-    }
+    // (`star/private/read_model.f90:307-315`), and likewise for
+    // `Tsurf_factor` (`:317-325`) and `opacity_factor` (`:327-335`).
+    reconcile_saved_scaling_factor(
+        &mut model.controls.tau_factor,
+        preserved_tau,
+        job.set_to_this_tau_factor,
+    );
+    reconcile_saved_scaling_factor(
+        &mut model.controls.misc.tsurf_factor,
+        preserved_tsurf_factor,
+        job.set_to_this_tsurf_factor,
+    );
+    reconcile_saved_scaling_factor(
+        &mut model.controls.opacity_factor,
+        preserved_opacity_factor,
+        job.relax_to_this_opacity_factor,
+    );
     model.controls.initial_y = initial_y;
     if let Some((c, j)) = restart_settings {
         model.controls = c;
@@ -1038,6 +1446,11 @@ fn init_or_update_model_impl_inner(
     }
     model.eos_config = bundle.eos_config;
     model.kap_config = bundle.kap_config.clone();
+    // Preserve `&controls` namelist state across `do_load1_star` (including
+    // `star_load_restart_photo`) so `star_read_controls` succeeds inside
+    // `do_star_job_controls_after` and `extras_startup`
+    // (`star/job/run_star_support.f90:443-447, 459-460, 1620-1628`).
+    model.controls_namelist = Some(controls_namelist_from_bundle(bundle));
 
     // The hooks `extras_controls` installed before the model was built or
     // loaded (`star/job/run_star_support.f90:429-459`); a model built under
@@ -1048,29 +1461,15 @@ fn init_or_update_model_impl_inner(
     // `do_star_job_controls_before` sets `s% tau_base` from the atmosphere
     // controls (`star/job/run_star_support.f90:1546`), before the model is
     // loaded; a photo restores its own (`star/private/photo_in.f90:151`).
+    // Every non-restart route of `model_builder` already ran `set_net_with_extras`
+    // (invoking `set_rate_factors` Call 1 in `net_tables` at `net.f90:729` and
+    // Call 2 after `set_chem_names` at `net.f90:670`) at its upstream site
+    // (`init.f90:950-959, 991-998`, `read_model.f90:381`, `init_model.f90:193`,
+    // `rsp.f90:82-90`); restart already ran `set_net` inside
+    // `load_restart_photo`.
     if !builder_restart {
         model.tau_base =
             crate::hydro::brunt_surf::get_atm_tau_base(&model.controls)?;
-        // Every load and build route of `model_builder` calls `set_net` on the
-        // star's net (`star/private/init.f90:954,993`, `read_model.f90:381`,
-        // `init_model.f90:193`, `rsp.f90:83-85`), and `set_net` calls
-        // `set_rate_factors` twice (`star/private/net.f90:670,729`). Running
-        // this after `model.job`, `model.controls`, and `carry_extras_hooks`
-        // resolves the star's net in `model.rates_run` with its own controls,
-        // `rate_cache_suffix`, and `other_rate_get` before `model_builder_tail`
-        // or `change_net`. Restart already ran `set_net` (`load_restart_photo`).
-        let net_name = model.job.net_name.trim().to_string();
-        crate::micro::micro::record_net_search_dir(
-            &mut model,
-            Some(&bundle.case_dir),
-        );
-        let net_info = crate::micro::micro::resolve_net_with_dir(
-            &model,
-            &net_name,
-            Some(&bundle.case_dir),
-        )?;
-        crate::micro::net::set_rate_factors(&mut model, &net_info)?;
-        crate::micro::net::set_rate_factors(&mut model, &net_info)?;
     }
     if builder_restart {
         crate::init::restart::finish_restart(&mut model, extras)?;
@@ -1242,11 +1641,12 @@ pub(crate) fn do_star_job_controls_after(
     {
         // `star_change_to_new_net(id, s% job% adjust_abundances_for_new_isos,
         // ...)` (`star/job/run_star_support.f90:1912-1916`).
-        crate::micro::micro::change_model_network_with_adjust(
+        crate::micro::micro::change_model_network_with_adjust_and_extras(
             model,
             &job.new_net_name,
             Some(&bundle.case_dir),
             job.adjust_abundances_for_new_isos,
+            extras,
         )?;
     }
     // `star_change_to_new_small_net` is `change_small_net`, which calls
@@ -1259,11 +1659,12 @@ pub(crate) fn do_star_job_controls_after(
             "change small net to {}",
             job.new_small_net_name.trim_end()
         ))])?;
-        crate::micro::micro::change_model_network_with_adjust(
+        crate::micro::micro::change_model_network_with_adjust_and_extras(
             model,
             &job.new_small_net_name,
             Some(&bundle.case_dir),
             job.adjust_abundances_for_new_isos,
+            extras,
         )?;
         write_list(&[
             Str("number of species"),
@@ -1427,6 +1828,7 @@ pub(crate) fn do_star_job_controls_after(
     crate::init::job_flags::do_star_job_rsp_flags(model, restart)?;
 
     crate::init::job_flags::do_star_job_rotation_flags(model, restart);
+    crate::hydro::rotation::require_rotation_hooks(model)?;
 
     model.layout = VarLayout::from_controls(model.species, &model.controls);
 
@@ -1482,7 +1884,10 @@ pub(crate) fn do_star_job_controls_after(
         let w = model.job.new_omega;
         println!(
             "{}",
-            crate::solver::progress::fmt1("new_surface_rotation_v", &[job.new_surface_rotation_v, w])
+            crate::solver::progress::fmt1(
+                "new_surface_rotation_v",
+                &[job.new_surface_rotation_v, w]
+            )
         );
         apply_uniform_rotation(model, w);
     }
@@ -1514,8 +1919,7 @@ pub(crate) fn do_star_job_controls_after(
     ];
     for apply in set_div_crit {
         if model.controls.rotation_flag && apply {
-            let omega_crit =
-                crate::io::report::star_surface_omega_crit(model);
+            let omega_crit = crate::io::report::star_surface_omega_crit(model);
             model.job.new_omega = job.new_omega_div_omega_crit * omega_crit;
             let w = model.job.new_omega;
             println!(
@@ -1571,12 +1975,7 @@ pub(crate) fn do_star_job_controls_after(
     }
     if job.relax_initial_composition && !restart {
         ready_for_relax(model, extras)?;
-        do_relax_initial_composition(
-            model,
-            job,
-            &bundle.case_dir,
-            extras,
-        )?;
+        do_relax_initial_composition(model, job, &bundle.case_dir, extras)?;
     }
     // `star/job/run_star_support.f90:2240-2243`.
     if job.relax_initial_to_xaccrete && !restart {
@@ -1682,28 +2081,52 @@ pub(crate) fn do_star_job_controls_after(
         println!("{}", crate::solver::progress::fmt1("new y", &[y]));
     }
     if job.relax_mass {
-        println!("{}", crate::solver::progress::fmt1("relax_mass", &[job.new_mass]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1("relax_mass", &[job.new_mass])
+        );
         ready_for_relax(model, extras)?;
         do_relax_mass(model, job.new_mass, job.lg_max_abs_mdot, extras)?;
     }
     if job.relax_mass_to_remove_h_env {
-        println!("{}", crate::solver::progress::fmt1("relax_mass_to_remove_H_env_mass", &[]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1(
+                "relax_mass_to_remove_H_env_mass",
+                &[]
+            )
+        );
         ready_for_relax(model, extras)?;
         do_relax_mass_to_remove_h_env(model, job, extras)?;
     }
     do_job_factor_relaxes(model, job, restart, extras, &ready_for_relax)?;
     if job.relax_initial_mass && !restart {
-        println!("{}", crate::solver::progress::fmt1("relax_initial_mass to new_mass", &[job.new_mass]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1(
+                "relax_initial_mass to new_mass",
+                &[job.new_mass]
+            )
+        );
         ready_for_relax(model, extras)?;
         do_relax_mass(model, job.new_mass, job.lg_max_abs_mdot, extras)?;
     }
     if job.relax_initial_mass_to_remove_h_env && !restart {
-        println!("{}", crate::solver::progress::fmt1("relax_initial_mass_to_remove_H_env", &[]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1(
+                "relax_initial_mass_to_remove_H_env",
+                &[]
+            )
+        );
         ready_for_relax(model, extras)?;
         do_relax_mass_to_remove_h_env(model, job, extras)?;
     }
     if job.relax_mass_scale || (job.relax_initial_mass_scale && !restart) {
-        println!("{}", crate::solver::progress::fmt1("relax_mass_scale", &[job.new_mass]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1("relax_mass_scale", &[job.new_mass])
+        );
         ready_for_relax(model, extras)?;
         do_relax_mass_scale(
             model,
@@ -1717,7 +2140,10 @@ pub(crate) fn do_star_job_controls_after(
     // 5. Inner boundary, `tau_factor` and irradiation relaxes, in upstream's
     // order (`star/job/run_star_support.f90:2489-2567`).
     if job.relax_core || (job.relax_initial_core && !restart) {
-        println!("{}", crate::solver::progress::fmt1("relax_core", &[job.new_core_mass]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1("relax_core", &[job.new_core_mass])
+        );
         ready_for_relax(model, extras)?;
         do_relax_core(
             model,
@@ -1736,7 +2162,10 @@ pub(crate) fn do_star_job_controls_after(
         relax_ready.set(false);
     }
     if job.relax_m_center || (job.relax_initial_m_center && !restart) {
-        println!("{}", crate::solver::progress::fmt1("relax_M_center", &[job.new_mass]));
+        println!(
+            "{}",
+            crate::solver::progress::fmt1("relax_M_center", &[job.new_mass])
+        );
         ready_for_relax(model, extras)?;
         do_relax_m_center(
             model,
@@ -1903,7 +2332,10 @@ pub(crate) fn do_star_job_controls_after(
             (job.num_steps_to_relax_rotation, job.relax_omega_max_yrs_dt);
         let relaxes = [
             (job.relax_omega, RelaxOmegaKind::NewOmega),
-            (job.relax_initial_omega && !restart, RelaxOmegaKind::NewOmega),
+            (
+                job.relax_initial_omega && !restart,
+                RelaxOmegaKind::NewOmega,
+            ),
             (
                 job.relax_omega_div_omega_crit,
                 RelaxOmegaKind::NewOmegaDivOmegaCrit,
@@ -1945,9 +2377,7 @@ pub(crate) fn do_star_job_controls_after(
                 _ => {}
             }
             ready_for_relax(model, extras)?;
-            do_relax_uniform_omega(
-                model, kind, target, n, dt_yrs, extras,
-            )?;
+            do_relax_uniform_omega(model, kind, target, n, dt_yrs, extras)?;
             let mn = model_number_i64(model);
             match i {
                 1 => println!("{}", fmt1("new_omega", &[model.job.new_omega])),
@@ -2293,7 +2723,10 @@ fn write_start_info(
         || (job.set_initial_cumulative_energy_error && !restart)
         || at_init_step
     {
-        line1("set_cumulative_energy_error", job.new_cumulative_energy_error);
+        line1(
+            "set_cumulative_energy_error",
+            job.new_cumulative_energy_error,
+        );
     }
     if job.show_net_species_info {
         println!(" species");
@@ -2313,7 +2746,8 @@ fn write_start_info(
         println!();
     }
     if job.show_eqns_and_vars_names {
-        let (vars, equs) = crate::state::star_utils_ext::model_var_and_equ_names(model);
+        let (vars, equs) =
+            crate::state::star_utils_ext::model_var_and_equ_names(model);
         // `character(len=name_len)`, 80 wide
         // (`star_data/public/star_data_def.inc:358`).
         for (i, (v, e)) in vars.iter().zip(&equs).enumerate() {
@@ -2330,10 +2764,7 @@ fn write_start_info(
     }
     let k = &model.kap_config;
     write_list(&[Str(&format!("kap_option {}", k.kap_option.prefix()))])?;
-    write_list(&[Str(&format!(
-        "kap_CO_option {}",
-        k.kap_co_option.prefix()
-    ))])?;
+    write_list(&[Str(&format!("kap_CO_option {}", k.kap_co_option.prefix()))])?;
     write_list(&[Str(&format!(
         "kap_lowT_option {}",
         k.kap_low_t_option.prefix()
@@ -3138,16 +3569,12 @@ fn conflict_lines(flags: &str) {
     println!(" please pick one and try again");
 }
 
-/// `add_fpe_checks` (`star/job/run_star_support.f90:3612-3632`): a
-/// `MESA_FPE_CHECKS_ON` of exactly one character `1` writes its line and
-/// sets `fill_arrays_with_NaNs`. A longer value does not fit the
-/// `character(len=1)` buffer, so `status` is nonzero and nothing happens.
-///
-/// # Errors
-/// [`StarError::InvalidInput`] when the check is switched on:
-/// `fill_arrays_with_NaNs` is not ported (#1704).
-fn add_fpe_checks() -> Result<(), StarError> {
-    let Ok(value) = std::env::var("MESA_FPE_CHECKS_ON") else {
+/// Evaluates [`add_fpe_checks`] against an explicit `MESA_FPE_CHECKS_ON`
+/// environment value (`star/job/run_star_support.f90:3612-3632`, verified with
+/// MESA SDK `gfortran`: `character(len=1) :: fpe_check` returns `status = -1` for
+/// any value longer than 1 byte such as `"10"` or `"1 "`).
+fn check_fpe_checks_env_value(value: Option<&str>) -> Result<(), StarError> {
+    let Some(value) = value else {
         return Ok(());
     };
     if value.len() > 1 || !value.starts_with('1') {
@@ -3158,6 +3585,21 @@ fn add_fpe_checks() -> Result<(), StarError> {
         "MESA_FPE_CHECKS_ON=1 sets fill_arrays_with_NaNs, which is not ported \
          (star/job/run_star_support.f90:3627-3630, #1704)",
     )))
+}
+
+/// `add_fpe_checks` (`star/job/run_star_support.f90:3612-3632`): a
+/// `MESA_FPE_CHECKS_ON` of exactly one character `1` writes its line and
+/// sets `fill_arrays_with_NaNs`. A longer value (including `"10"` or `"1 "`)
+/// does not fit the `character(len=1)` buffer, so `status` is nonzero and
+/// nothing happens.
+///
+/// # Errors
+/// [`StarError::InvalidInput`] when the check is switched on:
+/// `fill_arrays_with_NaNs` is not ported (#1704).
+fn add_fpe_checks() -> Result<(), StarError> {
+    check_fpe_checks_env_value(
+        std::env::var("MESA_FPE_CHECKS_ON").ok().as_deref(),
+    )
 }
 
 /// `do_show_log_description` (`star/private/do_one_utils.f90:68-113`).

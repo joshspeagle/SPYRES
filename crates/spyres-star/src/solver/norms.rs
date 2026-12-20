@@ -330,40 +330,44 @@ pub fn sizequ(
 }
 
 /// Computes `(residual_norm, max_residual, arg_max_zone_equ)` with [`sizequ`]
-/// (`star/private/solver_support.f90:185-313`). A non-zero `ierr` or a
-/// `mesa_error` stop is returned as `(NaN, NaN, loc)`; the location is the
-/// 0-based `(zone, equation)` of `equ_max`, `None` when no residual exceeds
-/// 0. The chemistry residuals count twice when `do_burn || do_mix` (#177).
-#[must_use]
+/// (`star/private/solver_support.f90:185-313`). The location is the 0-based
+/// `(zone, equation)` of `equ_max`, `None` when no residual exceeds 0. The
+/// chemistry residuals count twice when `do_burn || do_mix` (#177).
+///
+/// # Errors
+/// The errors of [`sizequ`], and [`crate::controls::StarError::ConvergenceFailure`]
+/// where `sizequ` sets `ierr` (a bad residual, `:244-262`), for which
+/// upstream leaves the norms unset (#1606).
 pub fn compute_residual_norms_with_argmax(
     model: &StarModel,
     nvar: usize,
     equ: &[f64],
-) -> (f64, f64, Option<(usize, usize)>) {
-    match sizequ(model, nvar, equ) {
-        Ok(sq) => {
-            let loc = (sq.k_max > 0 && sq.j_max > 0)
-                .then(|| (sq.k_max - 1, sq.j_max - 1));
-            if sq.ierr == 0 {
-                (sq.equ_norm, sq.equ_max, loc)
-            } else {
-                (f64::NAN, f64::NAN, loc)
-            }
-        }
-        Err(_) => (f64::NAN, f64::NAN, None),
+) -> Result<(f64, f64, Option<(usize, usize)>), crate::controls::StarError> {
+    let sq = sizequ(model, nvar, equ)?;
+    let loc =
+        (sq.k_max > 0 && sq.j_max > 0).then(|| (sq.k_max - 1, sq.j_max - 1));
+    if sq.ierr != 0 {
+        return Err(crate::controls::StarError::ConvergenceFailure(format!(
+            "sizequ: ierr = {} at 0-based (zone, equation) {loc:?} \
+             (star/private/solver_support.f90:185-313)",
+            sq.ierr
+        )));
     }
+    Ok((sq.equ_norm, sq.equ_max, loc))
 }
 
 /// Computes `(residual_norm, max_residual)` (`sizequ` in
 /// `star/private/solver_support.f90:185-294`).
-#[must_use]
+///
+/// # Errors
+/// As [`compute_residual_norms_with_argmax`].
 pub fn compute_residual_norms(
     model: &StarModel,
     nvar: usize,
     equ: &[f64],
-) -> (f64, f64) {
-    let (rn, mr, _) = compute_residual_norms_with_argmax(model, nvar, equ);
-    (rn, mr)
+) -> Result<(f64, f64), crate::controls::StarError> {
+    let (rn, mr, _) = compute_residual_norms_with_argmax(model, nvar, equ)?;
+    Ok((rn, mr))
 }
 
 /// Outputs of `sizeB` (`star/private/solver_support.f90:316-617`).
@@ -388,51 +392,65 @@ pub struct SizeBOut {
 /// when they are in the correction limits (`:343-379`). `None` for a skipped
 /// variable (`skip1`-`skip5`, `i_alpha_RTI`; `:342-382, 405-411`). `j` is
 /// 0-based.
-fn size_b_weight(model: &StarModel, j: usize, k: usize) -> Option<f64> {
+fn size_b_weight(
+    model: &StarModel,
+    j: usize,
+    k: usize,
+) -> Result<Option<f64>, crate::controls::StarError> {
     const FRAC: f64 = 0.1;
     let c = &model.controls;
     let layout = &model.layout;
     if layout.i_hp == Some(j) || layout.i_alpha_rti == Some(j) {
-        return None;
+        return Ok(None);
     }
     if j == layout.i_lum {
         if !c.include_l_in_correction_limits {
-            return None;
+            return Ok(None);
         }
-        let l_start_1 = model.lum_start.first().copied().unwrap_or(f64::NAN);
-        return Some(1.0 / (FRAC * l_start_1 + model.lum[k].abs()));
+        // `s% L_start(1)` (`:346`) is set at the start of every step; outside
+        // a step there is none to read, so that is an error, not a value.
+        let Some(&l_start_1) = model.lum_start.first() else {
+            return Err(crate::controls::StarError::InvalidInput(
+                String::from(
+                    "sizeB: include_L_in_correction_limits needs L_start(1), \
+                 which is unset outside a step \
+                 (star/private/solver_support.f90:343-346; #1606)",
+                ),
+            ));
+        };
+        return Ok(Some(1.0 / (FRAC * l_start_1 + model.lum[k].abs())));
     }
     if layout.i_u == Some(j) {
         if c.u_flag && c.include_u_in_correction_limits {
-            return Some(
+            return Ok(Some(
                 1.0 / (FRAC * model.aux.csound_start[k] + model.u[k].abs()),
-            );
+            ));
         }
-        return None;
+        return Ok(None);
     }
     if layout.i_v == Some(j) {
         // `u_flag` and `v_flag` exclude each other, so `skip2 = i_v` unless
         // `v` is in the limits.
         if c.v_flag && c.include_v_in_correction_limits {
-            return Some(
+            return Ok(Some(
                 1.0 / (FRAC * model.aux.csound_start[k] + model.v[k].abs()),
-            );
+            ));
         }
-        return None;
+        return Ok(None);
     }
     if layout.i_w == Some(j) {
         if !(c.rsp2_flag && c.include_w_in_correction_limits) {
-            return None;
+            return Ok(None);
         }
         // `w(k)`, as packed into `xh(i_w,k)` (`star/private/hydro_vars.f90`).
         let w_k = model.aux.rsp.w[k];
-        return Some(if w_k.abs() < 1.0 {
+        return Ok(Some(if w_k.abs() < 1.0 {
             0.0
         } else {
             1.0 / (1.0e3 + w_k.abs())
-        });
+        }));
     }
-    Some(1.0)
+    Ok(Some(1.0))
 }
 
 /// `sizeB` (`star/private/solver_support.f90:316-617`) on the scaled
@@ -505,7 +523,7 @@ pub fn size_b(
         let mut max_abs_corr_for_k = 0.0_f64;
         let mut max_abs_xa_corr_for_k = 0.0_f64;
         for j in 0..jmax {
-            let Some(w) = size_b_weight(model, j, k) else {
+            let Some(w) = size_b_weight(model, j, k)? else {
                 continue;
             };
             let bw = b[k * nvar + j] * w;
@@ -840,7 +858,7 @@ fn size_b_show_stuff(
     } else {
         model.xh_start[k * model.layout.nvar_hydro + j]
     };
-    let bw = b[k * nvar + j] * size_b_weight(model, j, k).unwrap_or(1.0);
+    let bw = b[k * nvar + j] * size_b_weight(model, j, k)?.unwrap_or(1.0);
     let xs = x_scale[k * nvar + j];
     let dx = bw * xs;
     let new = prev + dx;
@@ -885,31 +903,37 @@ fn size_b_show_stuff(
 /// `1 / x_scale` (`solver_dx = B * x_scale`); upstream `sizeB` multiplies `B`
 /// by `correction_weight` without multiplying by `x_scale`
 /// (`solver_support.f90:366-384, 428`).
-#[must_use]
+///
+/// # Errors
+/// As [`compute_model_correction_norms_in_solver`].
 pub fn compute_model_correction_norms_with_argmax(
     model: &StarModel,
     nz: usize,
     nvar: usize,
     dx_scaled: &[f64],
     _x_scale: &[f64],
-) -> (f64, f64, Option<(usize, usize)>) {
+) -> Result<(f64, f64, Option<(usize, usize)>), crate::controls::StarError> {
     compute_model_correction_norms_in_solver(model, nz, nvar, dx_scaled, None)
 }
 
 /// `(correction_norm, |max_correction|, arg_max_zone_var)` from [`size_b`]
 /// on a copy of `model` (`star/private/solver_support.f90:316-617`), for
-/// callers outside the Newton loop. A non-zero `ierr` or a `mesa_error` stop
-/// gives `(NaN, NaN, loc)`; the location is 0-based, `None` when no
+/// callers outside the Newton loop. The location is 0-based, `None` when no
 /// correction exceeds 0. `flailing` supplies `(solver_iter, tol_max_correction,
 /// tracker)`. The `solver_show_correction_info` lines are not written.
-#[must_use]
+///
+/// # Errors
+/// The errors of [`size_b`], and
+/// [`crate::controls::StarError::ConvergenceFailure`] where `sizeB` sets
+/// `ierr` (a bad correction or a bad sum, `:412-427, 474-490`), for which
+/// upstream's `correction_norm` is not set (#1606).
 pub fn compute_model_correction_norms_in_solver(
     model: &StarModel,
     nz: usize,
     nvar: usize,
     dx_scaled: &[f64],
     flailing: Option<(usize, f64, &mut FlailingTracker)>,
-) -> (f64, f64, Option<(usize, usize)>) {
+) -> Result<(f64, f64, Option<(usize, usize)>), crate::controls::StarError> {
     let mut m = model.clone();
     m.nz = nz;
     m.controls.solver_show_correction_info = false;
@@ -921,34 +945,35 @@ pub fn compute_model_correction_norms_in_solver(
         }
         None => (f64::INFINITY, &mut local),
     };
-    match size_b(&mut m, nvar, dx_scaled, &[], tol, tracker) {
-        Ok(sb) => {
-            let loc = (sb.max_zone > 0 && sb.max_var > 0)
-                .then(|| (sb.max_zone - 1, sb.max_var - 1));
-            if sb.ierr == 0 {
-                (sb.correction_norm, sb.max_correction.abs(), loc)
-            } else {
-                (f64::NAN, f64::NAN, loc)
-            }
-        }
-        Err(_) => (f64::NAN, f64::NAN, None),
+    let sb = size_b(&mut m, nvar, dx_scaled, &[], tol, tracker)?;
+    let loc = (sb.max_zone > 0 && sb.max_var > 0)
+        .then(|| (sb.max_zone - 1, sb.max_var - 1));
+    if sb.ierr != 0 {
+        return Err(crate::controls::StarError::ConvergenceFailure(format!(
+            "sizeB: ierr = {} at 0-based (zone, variable) {loc:?} \
+             (star/private/solver_support.f90:316-617)",
+            sb.ierr
+        )));
     }
+    Ok((sb.correction_norm, sb.max_correction.abs(), loc))
 }
 
 /// Computes `(correction_norm, max_correction)` with full upstream `sizeB`
 /// per-variable and species filtering (`star/private/solver_support.f90:316-568`).
-#[must_use]
+///
+/// # Errors
+/// As [`compute_model_correction_norms_in_solver`].
 pub fn compute_model_correction_norms(
     model: &StarModel,
     nz: usize,
     nvar: usize,
     dx_scaled: &[f64],
     x_scale: &[f64],
-) -> (f64, f64) {
+) -> Result<(f64, f64), crate::controls::StarError> {
     let (cn, mc, _) = compute_model_correction_norms_with_argmax(
         model, nz, nvar, dx_scaled, x_scale,
-    );
-    (cn, mc)
+    )?;
+    Ok((cn, mc))
 }
 
 /// Selects `(tol_correction_norm, tol_max_correction)` using peak temperature

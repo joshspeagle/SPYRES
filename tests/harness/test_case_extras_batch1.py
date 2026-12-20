@@ -492,8 +492,6 @@ def test_wd_acc_small_dm_accretion_buildup_and_profile_checks() -> None:
     """`WdAccSmallDmStarExtras` verifies accreted `H1` mass and layer jump."""
     msun = constants.MSUN
     acc = star_extras.WdAccSmallDmStarExtras()
-    with pytest.raises(NotImplementedError, match="#150"):
-        acc.extras_startup({"accretion_h1": 0.7}, restart=True)
     init = {
         "accretion_h1": 0.7,
         "nz": 5,
@@ -503,6 +501,19 @@ def test_wd_acc_small_dm_accretion_buildup_and_profile_checks() -> None:
         "abar": [12.0] * 5,
     }
     acc.extras_startup(init, restart=False)
+    records = acc.other_photo_write(init)
+    acc_restarted = star_extras.WdAccSmallDmStarExtras()
+    acc_restarted.other_photo_read({}, records)
+    acc_restarted.extras_startup({"accretion_h1": 0.7}, restart=True)
+    assert math.isclose(
+        acc_restarted._initial_h1_mass, acc._initial_h1_mass, abs_tol=0.0
+    )
+    assert math.isclose(
+        acc_restarted._h1_init_surf_abund,
+        acc._h1_init_surf_abund,
+        abs_tol=0.0,
+    )
+    assert acc_restarted._h1_acc_abund == 0.7
     bad_step = {
         **init,
         "star_age": 1.0,

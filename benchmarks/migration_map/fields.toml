@@ -1,7 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# MESA 26.4.1 to SPYRES binary b% state-field mapping fragment (#1821).
+# MESA 26.4.1 to SPYRES binary b% state-field rows (#1821) plus transitional M0 star_age seed pending #2004.
 
 schema_version = 1
+
+[[rows]]
+kind = "field"
+mesa_name = "star_age"
+mesa_source = "star_data/public/star_data_step_work.inc:795"
+rust_target = "crates/spyres-star/src/state/model.rs::StarModel::star_age"
+python_name = "star_age"
+status = "ported"
+transform = "identity"
+evidence = "case:star/1M_pre_ms_to_wd"
+issues = []
 
 [[rows]]
 kind = "field"

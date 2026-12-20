@@ -498,6 +498,10 @@ impl BinarySystem {
                 self.point_mass_i
             )));
         }
+        // `binary/private/binary_evolve.f90:142-150`: once `point_mass_i /= 0`
+        // is active, clamp `initial_bh_spin` in place to `[0, 1]` before
+        // computing `eq_initial_bh_mass`.
+        self.controls.clamp_initial_bh_spin();
         let pm_mass = self.star_masses_g()[new_point_mass_i - 1];
         let m_bh_eq =
             bh_initial_equatorial_mass(pm_mass, self.controls.initial_bh_spin);

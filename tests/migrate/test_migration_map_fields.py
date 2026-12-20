@@ -174,17 +174,30 @@ def test_field_rows_pass_map_check() -> None:
     assert report.ok, "\n".join(report.errors)
     assert not report.errors
     assert report.counts_by_kind.get("field") == (
-        _EXPECTED_STAR_COUNT + _EXPECTED_BINARY_COUNT
+        _EXPECTED_STAR_COUNT + _EXPECTED_BINARY_COUNT + 1
     )
 
 
 def test_field_rows_have_disjoint_scopes_and_unique_names() -> None:
     """Require ``star:`` / ``binary:`` scopes and valid per-row metadata."""
     rows = _load_field_entries()
+    seed_rows = [
+        row
+        for row in rows
+        if row.identity_key in migrate_check.M0_SEED_IDENTITY_KEYS
+    ]
+    assert len(seed_rows) == 1
+    assert seed_rows[0].mesa_name == "star_age"
+
+    scoped_rows = [
+        row
+        for row in rows
+        if row.identity_key not in migrate_check.M0_SEED_IDENTITY_KEYS
+    ]
     seen_by_scope: dict[str, set[str]] = {"star": set(), "binary": set()}
     by_name: dict[str, migrate_schema.MigrationEntry] = {}
 
-    for row in rows:
+    for row in scoped_rows:
         assert ":" in row.mesa_name, f"missing scope prefix: {row.mesa_name}"
         scope, bare = row.mesa_name.split(":", 1)
         assert scope in seen_by_scope, f"bad scope: {row.mesa_name}"
@@ -251,7 +264,7 @@ def _parse_upstream_mesa_field_sets(
 
 
 def test_field_rows_cover_all_upstream_mesa_struct_fields() -> None:
-    """Verify full MESA star_info and binary_info coverage when present."""
+    """Check full MESA star_info and binary_info coverage when present."""
     rows = _load_field_entries()
     actual_star = {
         row.mesa_name.split(":", 1)[1].lower()
@@ -278,7 +291,7 @@ def test_field_rows_cover_all_upstream_mesa_struct_fields() -> None:
 
 
 def test_field_rows_align_with_replay_field_map() -> None:
-    """Verify every s% FIELD_MAP entry aligns with its star: migration row."""
+    """Check every s% FIELD_MAP entry aligns with its star: migration row."""
     rows_by_name = {
         row.mesa_name.lower(): row
         for row in _load_field_entries()
@@ -313,7 +326,7 @@ def test_field_rows_align_with_replay_field_map() -> None:
 
 
 def test_field_rows_reflect_spyres_py_exposure() -> None:
-    """Verify Python read/write exposure tags on representative s%/b% rows."""
+    """Check Python read/write exposure tags on representative s%/b% rows."""
     by_name = {row.mesa_name.lower(): row for row in _load_field_entries()}
     exposed_rw = (
         "star:dt",
@@ -351,12 +364,23 @@ def test_field_rows_reflect_spyres_py_exposure() -> None:
         assert not row.python_name, key
         assert row.status == migrate_schema.MigrationStatus.PORTED, key
 
-    r7_open = {
-        "star:prev_mesh_species_or_nvar_hydro_changed": "#1923",
-        "star:extra_profile_col_vals": "#1923",
-        "star:profile_extra": "#1915",
-    }
-    for key, issue in r7_open.items():
+    r7_landed = (
+        "star:prev_mesh_species_or_nvar_hydro_changed",
+        "star:num_extra_profile_cols",
+        "star:extra_profile_col_names",
+        "star:extra_profile_col_vals",
+    )
+    for key in r7_landed:
+        row = by_name[key]
+        assert row.status == migrate_schema.MigrationStatus.PORTED, key
+        assert "StepHistoryScalars::" in row.rust_target, (key, row.rust_target)
+        assert not row.issues, (key, row.issues)
+
+    profile_extra_partial = (
+        "star:profile_extra",
+        "star:profile_extra_name",
+    )
+    for key in profile_extra_partial:
         row = by_name[key]
         assert row.status == migrate_schema.MigrationStatus.PARTIAL, key
-        assert issue in row.issues, (key, row.issues)
+        assert row.issues == ("#1832",), (key, row.issues)

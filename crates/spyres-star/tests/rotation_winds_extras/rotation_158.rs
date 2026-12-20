@@ -621,8 +621,8 @@ fn test_eval_surf_avg_rotation_info_upstream_unguarded_division() {
     m_thin.controls.output.surf_avg_tau_min = 1.0e20;
     m_thin.controls.output.surf_avg_tau = 1.0e21;
     let info_thin = eval_surf_avg_rotation_info(&m_thin);
-    assert!(info_thin.lrad_div_ledd.is_nan());
-    assert!(info_thin.omega_crit.is_nan());
+    assert_eq!(info_thin.lrad_div_ledd.to_bits(), 0xFFF8_0000_0000_0000);
+    assert_eq!(info_thin.omega_crit.to_bits(), 0xFFF8_0000_0000_0000);
 
     let mut m_super = load_1m_zams_rotating(2.0e-5);
     m_super.cgrav[0] = -1.0;
@@ -631,7 +631,7 @@ fn test_eval_surf_avg_rotation_info_upstream_unguarded_division() {
     m_super.controls.output.surf_avg_tau_min = 0.0;
     m_super.controls.output.surf_avg_tau = 1.0e-8;
     let info_neg = eval_surf_avg_rotation_info(&m_super);
-    assert!(info_neg.omega_crit.is_nan());
+    assert_eq!(info_neg.omega_crit.to_bits(), 0xFFF8_0000_0000_0000);
 }
 
 #[test]

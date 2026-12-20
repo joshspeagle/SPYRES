@@ -3571,25 +3571,25 @@ notes = "Replay FIELD_MAP name -> aux.extra_pressure (rust_only)."
 kind = "field"
 mesa_name = "star:extra_profile_col_names"
 mesa_source = "star_data/public/star_data_step_work.inc:1148"
-rust_target = "crates/spyres-star/src/io/profile/eval.rs::ProfileEvalExtras::profile_extra_names"
+rust_target = "crates/spyres-star/src/state/aux_hooks.rs::StepHistoryScalars::extra_profile_col_names"
 python_name = ""
-status = "partial"
-transform = "slice:ProfileEvalExtras::profile_extra_names"
-evidence = "crates/spyres-star/src/io/profile/eval.rs; rust_only"
-issues = ["#1832", "#1923"]
-notes = "R7 departure (#1923): rsp_after_step_map runs extra_profile_columns even with pgstar_flag=false, while StageStepper leaves StarModel extra_profile_col_names unset when pgstar_flag=true."
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-star/src/state/aux_hooks.rs; rust_only"
+issues = []
+notes = "Stored on StepHistoryScalars::extra_profile_col_names via StarModel::set_extra_profile_cols (landed via #1923/#1935; rust_only)."
 
 [[rows]]
 kind = "field"
 mesa_name = "star:extra_profile_col_vals"
 mesa_source = "star_data/public/star_data_step_work.inc:1149"
-rust_target = "crates/spyres-star/src/io/profile/eval.rs::ProfileEvalExtras::profile_extra"
+rust_target = "crates/spyres-star/src/state/aux_hooks.rs::StepHistoryScalars::extra_profile_col_vals"
 python_name = ""
-status = "partial"
-transform = "slice:ProfileEvalExtras::profile_extra"
-evidence = "crates/spyres-star/src/io/profile/eval.rs; rust_only"
-issues = ["#1832", "#1923"]
-notes = "R7 departure (#1923): rsp_after_step_map runs extra_profile_columns even with pgstar_flag=false, while StageStepper leaves StarModel extra_profile_col_vals unset when pgstar_flag=true."
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-star/src/state/aux_hooks.rs; rust_only"
+issues = []
+notes = "Stored on StepHistoryScalars::extra_profile_col_vals via StarModel::set_extra_profile_cols (landed via #1923/#1935; rust_only)."
 
 [[rows]]
 kind = "field"
@@ -7507,13 +7507,13 @@ notes = "Stored on StepHistoryScalars::num_diffusion_solver_steps (rust_only)."
 kind = "field"
 mesa_name = "star:num_extra_profile_cols"
 mesa_source = "star_data/public/star_data_step_work.inc:1147"
-rust_target = "crates/spyres-star/src/io/profile/eval.rs::ProfileEvalExtras::profile_extra"
+rust_target = "crates/spyres-star/src/state/aux_hooks.rs::StepHistoryScalars::num_extra_profile_cols"
 python_name = ""
-status = "partial"
-transform = "len:ProfileEvalExtras::profile_extra"
-evidence = "crates/spyres-star/src/io/profile/eval.rs; rust_only"
-issues = ["#1832", "#1923"]
-notes = "R7 departure (#1923): rsp_after_step_map evaluates extra columns with pgstar_flag=false (MESA keeps num_extra_profile_cols=0), and pgstar_flag=true omits populating it on StarModel."
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-star/src/state/aux_hooks.rs; rust_only"
+issues = []
+notes = "Stored on StepHistoryScalars::num_extra_profile_cols via StarModel::set_extra_profile_cols (landed via #1923/#1935; rust_only)."
 
 [[rows]]
 kind = "field"
@@ -8839,13 +8839,13 @@ notes = "Pre-remesh omega state carried in PrimaryStateBuffer / adjust_mass.rs (
 kind = "field"
 mesa_name = "star:prev_mesh_species_or_nvar_hydro_changed"
 mesa_source = "star_data/public/star_data_step_work.inc:337"
-rust_target = "crates/spyres-star/src/evolve/evolve.rs::StarStepPart1State"
+rust_target = "crates/spyres-star/src/state/aux_hooks.rs::StepHistoryScalars::prev_mesh_species_or_nvar_hydro_changed"
 python_name = ""
-status = "partial"
-transform = "local:part1_remesh"
-evidence = "crates/spyres-star/src/evolve/evolve.rs; rust_only"
-issues = ["#1832", "#1923"]
-notes = "R7 departure (#1923): spyres-binary restores pre_mesh_snap without checking species/nvar_hydro change; spyres-star misses equal-species change_net before retry and part1 tracking."
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-star/src/state/aux_hooks.rs; rust_only"
+issues = []
+notes = "Tracked on StepHistoryScalars::prev_mesh_species_or_nvar_hydro_changed across retries and binary step driver (landed via #1923/#1935; rust_only)."
 
 [[rows]]
 kind = "field"
@@ -8892,7 +8892,7 @@ python_name = ""
 status = "partial"
 transform = "field:ProfileEvalExtras::profile_extra"
 evidence = "crates/spyres-star/src/io/profile/eval.rs; rust_only"
-issues = ["#1832", "#1915"]
+issues = ["#1832"]
 notes = "Unwired ProfileEvalExtras default fails loudly (InvalidInput in profile_getval_extra.rs) when extra N columns are enabled in profile_columns.list."
 
 [[rows]]
@@ -8904,7 +8904,7 @@ python_name = ""
 status = "partial"
 transform = "rename:ProfileEvalExtras::profile_extra_names"
 evidence = "crates/spyres-star/src/io/profile/eval.rs; rust_only"
-issues = ["#1832", "#1915"]
+issues = ["#1832"]
 notes = "Unwired ProfileEvalExtras default fails loudly (InvalidInput in profile_getval_extra.rs) when extra N columns are enabled in profile_columns.list."
 
 [[rows]]

@@ -167,7 +167,7 @@ pub fn eval1_work_v_flag_ad(
     }
     let av_ad = eval1_a_times_v_face_v_flag_ad(model, f_idx, vel_tc);
     let (alfa, beta) = if f_idx > 0 {
-        model.get_face_weights(f_idx)
+        model.get_face_weights(f_idx)?
     } else {
         (1.0, 0.0)
     };

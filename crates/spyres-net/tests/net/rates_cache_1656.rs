@@ -429,8 +429,14 @@ fn twin_studies_m1_z630_eval_bits(g: &NetGeneralInfo) -> (u64, Vec<u64>) {
             false,
         )
         .expect("eval_net");
-        let val_bits: Vec<u64> = res.dxdt.iter().map(|d| d.to_bits()).collect();
-        (res.eps_nuc.to_bits(), val_bits)
+        let val_bits: Vec<u64> = res
+            .dxdt
+            .as_deref()
+            .unwrap()
+            .iter()
+            .map(|d| d.to_bits())
+            .collect();
+        (res.eps_nuc.unwrap().to_bits(), val_bits)
     })
 }
 

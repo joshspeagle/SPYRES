@@ -23,9 +23,10 @@ pub use spline::{
     EosDtTableKind, EosDtVertex, EosDtXzTable, NUM_EOS_TABLE_VALS,
 };
 pub use table_set::{
-    eosdt_relative_data_path, eosdt_table_stem, eosdt_table_stem_with_controls,
-    clear_eos_files_loaded, format_xz_str, get_eosdt_table_filenames,
-    num_eos_files_loaded, DtXzInfo, EosDtTableSet,
+    clear_eos_files_loaded, eosdt_relative_data_path, eosdt_table_stem,
+    eosdt_table_stem_with_controls, format_xz_str, get_eosdt_table_filenames,
+    num_eos_files_loaded, validate_bundled_eosdt_table_controls, DtXzInfo,
+    EosDtTableSet,
 };
 
 use crate::types::{

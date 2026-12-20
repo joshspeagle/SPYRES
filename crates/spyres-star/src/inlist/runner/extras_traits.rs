@@ -68,6 +68,21 @@ pub trait StarExtras {
     ) -> Result<(), StarError> {
         Ok(())
     }
+
+    /// Invoked inside `set_net` to populate reaction rate multipliers
+    /// (`s% set_rate_factors` in `star/job/run_star_support.f90:1544`,
+    /// `star/private/net.f90:670-674, 729-733`). Default runs stock
+    /// [`crate::micro::net::set_rate_factors`].
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if setting reaction rate factors fails.
+    fn set_rate_factors(
+        &mut self,
+        model: &mut StarModel,
+        net_info: &spyres_net::NetGeneralInfo,
+    ) -> Result<(), StarError> {
+        crate::micro::net::set_rate_factors(model, net_info)
+    }
     /// Invoked at the start of each evolutionary step before remeshing.
     fn extras_start_step(&mut self, _m: &mut StarModel) -> ExtrasDirective {
         ExtrasDirective::KeepGoing
@@ -286,8 +301,14 @@ pub trait StarExtras {
     }
     /// Extra per-step history columns appended to `history.data` rows
     /// (`data_for_extra_history_columns`).
-    fn extra_history_columns(&self, _m: &StarModel) -> Vec<(String, f64)> {
-        Vec::new()
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if extra history column generation fails.
+    fn extra_history_columns(
+        &self,
+        _m: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
+        Ok(Vec::new())
     }
     /// Extra per-zone profile columns appended to `profileN.data` rows
     /// (`how_many_extra_profile_columns` + `data_for_extra_profile_columns`).
@@ -331,7 +352,10 @@ pub trait StarExtras {
     ///
     /// # Errors
     /// Returns [`StarError`] if the hook fails.
-    fn other_photo_write(&self, _m: &StarModel) -> Result<Vec<Vec<u8>>, StarError> {
+    fn other_photo_write(
+        &self,
+        _m: &StarModel,
+    ) -> Result<Vec<Vec<u8>>, StarError> {
         Ok(Vec::new())
     }
     /// `other_photo_read` (`star/private/photo_in.f90:284-288`): consumes the
@@ -371,7 +395,10 @@ pub trait StarExtras {
     ///
     /// # Errors
     /// Returns [`StarError`] if the hook fails.
-    fn extra_info(&self, _m: &StarModel) -> Result<(Vec<i32>, Vec<f64>), StarError> {
+    fn extra_info(
+        &self,
+        _m: &StarModel,
+    ) -> Result<(Vec<i32>, Vec<f64>), StarError> {
         Ok((Vec::new(), Vec::new()))
     }
     /// Receives the staged temporary case directory path before stage execution
@@ -658,13 +685,40 @@ pub trait StarExtras {
     ) -> Option<crate::mesh::support::OtherMeshDeltaCoeffFactorHandle> {
         None
     }
+
+    /// Optional `other_eval_i_rot` callback handle installed onto
+    /// `model.aux.other_eval_i_rot` during job initialization
+    /// (`star/other/other_eval_i_rot.f90`, `use_other_eval_i_rot`).
+    fn other_eval_i_rot_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEvalIRotHandle> {
+        None
+    }
+
+    /// Optional `other_eval_fp_ft` callback handle installed onto
+    /// `model.aux.other_eval_fp_ft` during job initialization
+    /// (`star/other/other_eval_fp_ft.f90`, `use_other_eval_fp_ft`).
+    fn other_eval_fp_ft_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEvalFpFtHandle> {
+        None
+    }
+
+    /// Optional `other_am_mixing` callback handle installed onto
+    /// `model.aux.other_am_mixing` during job initialization
+    /// (`star/other/other_am_mixing.f90`, `use_other_am_mixing`).
+    fn other_am_mixing_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
 }
 
 /// Installs any `other_overshooting_scheme`, `other_adjust_mlt_gradT_fraction`,
 /// `other_cgrav`, `other_alpha_mlt`, `other_gradr_factor`,
 /// `other_energy_implicit`, `other_momentum_implicit`, `other_screening`,
 /// `other_rate_get`,
-/// `other_kap_get`,
+/// `other_kap_get`, `other_eval_i_rot`, `other_eval_fp_ft`, `other_am_mixing`,
 /// `other_surface_PT`, `other_mesh_functions`, and
 /// `other_mesh_delta_coeff_factor` handles exposed by `extras` onto
 /// `model.aux` without clearing handles already installed directly by
@@ -712,6 +766,12 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     if let Some(handle) = extras.other_mlt_results_handle() {
         model.aux.other_mlt_results = Some(handle);
     }
+    if let Some(handle) = extras.other_eval_i_rot_handle() {
+        model.aux.other_eval_i_rot = Some(handle);
+    }
+    if let Some(handle) = extras.other_eval_fp_ft_handle() {
+        model.aux.other_eval_fp_ft = Some(handle);
+    }
     if let Some(handle) = extras.other_accreting_state_handle() {
         model.aux.other_accreting_state = Some(handle);
     }
@@ -720,6 +780,9 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     }
     if let Some(handle) = extras.other_d_mix_handle() {
         model.aux.other_d_mix = Some(handle);
+    }
+    if let Some(handle) = extras.other_am_mixing_handle() {
+        model.aux.other_am_mixing = Some(handle);
     }
     if let Some(handle) = extras.other_after_set_mixing_info_handle() {
         model.aux.other_after_set_mixing_info = Some(handle);
