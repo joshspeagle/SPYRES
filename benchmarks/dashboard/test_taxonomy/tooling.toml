@@ -594,3 +594,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Settings-contract synthetic conflict corpus covering all 18 CFG-* warning IDs plus clean strict and stale-acknowledgement cases (#1812)."
 
+[[tests]]
+path = "tests/migrate/test_migration_map_fields.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Invariant coverage, scope uniqueness, FIELD_MAP alignment, and spyres-py exposure tests for star and binary state-field migration rows (#1821)."
+
