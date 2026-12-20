@@ -581,6 +581,13 @@ kind = "invariant"
 provenance = "Unit and CLI tests for the migration map schema, TOML fragment store, Rust symbol resolution, and spyres map check (#1817)."
 
 [[tests]]
+path = "tests/migrate/test_migration_map_controls.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Bijective completeness and status/gating invariants for all 6,797 MESA 26.4.1 namelist control rows in the migration map (#1818)."
+
+[[tests]]
 path = "tests/migrate/test_settings_conflict_corpus.py"
 language = "python"
 module = "tooling"
