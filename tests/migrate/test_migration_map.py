@@ -1357,20 +1357,39 @@ def test_allowlist_monotonic_ratchet_rules() -> None:
 
 def test_real_allowlist_ceiling_does_not_increase_vs_origin_main() -> None:
     """Committed allowlist warnings never increase relative to origin/main."""
-    rel = f"benchmarks/{check.DEFAULT_EVIDENCE_ALLOWLIST_NAME}"
-    proc = subprocess.run(
-        ["git", "show", f"origin/main:{rel}"],
+    ref_proc = subprocess.run(
+        ["git", "rev-parse", "--verify", "origin/main"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         check=False,
     )
-    if proc.returncode != 0:
+    assert ref_proc.returncode == 0, (
+        "missing required git ref 'origin/main' for allowlist ratchet check: "
+        f"{ref_proc.stderr.strip()}"
+    )
+    rel = f"benchmarks/{check.DEFAULT_EVIDENCE_ALLOWLIST_NAME}"
+    exists_proc = subprocess.run(
+        ["git", "cat-file", "-e", f"origin/main:{rel}"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if exists_proc.returncode != 0:
         base: check.EvidenceAllowlist | None = check.EvidenceAllowlist(
             fragments=frozenset(),
             fragment_max_warnings={},
         )
     else:
+        proc = subprocess.run(
+            ["git", "show", f"origin/main:{rel}"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr.strip()
         base, base_errs = check.parse_evidence_allowlist_text(
             proc.stdout, origin=f"origin/main:{rel}"
         )
