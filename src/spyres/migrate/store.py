@@ -39,6 +39,8 @@ class MigrationMap:
     files: tuple[str, ...]
     entry_origins: Mapping[tuple[str, ...], str]
     internal_write_origins: Mapping[str, str]
+    entry_origin_list: tuple[str, ...] = ()
+    internal_write_origin_list: tuple[str, ...] = ()
     _by_key: dict[tuple[str, ...], schema.MigrationEntry] = dataclasses.field(
         init=False, repr=False, compare=False
     )
@@ -213,6 +215,8 @@ def _load_single_fragment(
     internal_writes: list[schema.InternalWriteEntry],
     seen_rows: dict[tuple[str, ...], str],
     seen_iws: dict[str, str],
+    entry_origin_list: list[str],
+    iw_origin_list: list[str],
     errors: list[str],
 ) -> None:
     relname = frag_path.name
@@ -251,6 +255,7 @@ def _load_single_fragment(
             errors.extend(row_errs)
             if entry is not None:
                 entries.append(entry)
+                entry_origin_list.append(origin)
 
     iw_raw = raw.get("internal_writes")
     if isinstance(iw_raw, list):
@@ -276,6 +281,7 @@ def _load_single_fragment(
             errors.extend(iw_errs)
             if iw_entry is not None:
                 internal_writes.append(iw_entry)
+                iw_origin_list.append(origin)
 
 
 def collect_map_state(
@@ -296,6 +302,8 @@ def collect_map_state(
     internal_writes: list[schema.InternalWriteEntry] = []
     seen_rows: dict[tuple[str, ...], str] = {}
     seen_iws: dict[str, str] = {}
+    entry_origin_list: list[str] = []
+    iw_origin_list: list[str] = []
 
     for frag_path in frag_files:
         _load_single_fragment(
@@ -304,6 +312,8 @@ def collect_map_state(
             internal_writes=internal_writes,
             seen_rows=seen_rows,
             seen_iws=seen_iws,
+            entry_origin_list=entry_origin_list,
+            iw_origin_list=iw_origin_list,
             errors=errors,
         )
 
@@ -314,6 +324,8 @@ def collect_map_state(
         files=tuple(p.name for p in frag_files),
         entry_origins=seen_rows,
         internal_write_origins=seen_iws,
+        entry_origin_list=tuple(entry_origin_list),
+        internal_write_origin_list=tuple(iw_origin_list),
     )
     return (partial, errors)
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# MESA 26.4.1 to SPYRES state-field mapping fragment (#1817).
+# MESA 26.4.1 to SPYRES binary b% state-field rows (#1821) plus transitional M0 star_age seed pending #2004.
 
 schema_version = 1
 
@@ -8,8 +8,2024 @@ kind = "field"
 mesa_name = "star_age"
 mesa_source = "star_data/public/star_data_step_work.inc:795"
 rust_target = "crates/spyres-star/src/state/model.rs::StarModel::star_age"
+python_name = "star_age"
+status = "ported"
+transform = "identity"
+evidence = "case:star/1M_pre_ms_to_wd"
+issues = []
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:a_i"
+mesa_source = "binary/public/binary_data.inc:50-52"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::donor_i"
+python_name = ""
+status = "ported"
+transform = "derived:3-donor_i"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "1-based accretor star index derived as 3 - BinarySystem::donor_i (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:a_i_old"
+mesa_source = "binary/public/binary_data.inc:50-52"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::star_indices"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.star_indices[1]"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step accretor index stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:acc_am_div_kep_am"
+mesa_source = "binary/public/binary_data.inc:170"
+rust_target = "crates/spyres-binary/src/system/rlof.rs::CoupledMdotAccounting::acc_am_div_kep_am"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-star/src/state/model.rs"
+evidence = "crates/spyres-binary/src/system/rlof.rs; rust_only"
 issues = []
+notes = "Stored on CoupledMdotAccounting::acc_am_div_kep_am (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:accretion_luminosity"
+mesa_source = "binary/public/binary_data.inc:126"
+rust_target = "crates/spyres-binary/src/system/rlof.rs::CoupledMdotAccounting::accretion_luminosity"
+python_name = "BinarySnapshot.accretion_luminosity"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/rlof.rs; py_read"
+issues = []
+notes = "Stored on CoupledMdotAccounting::accretion_luminosity (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:accretion_mode"
+mesa_source = "binary/public/binary_data.inc:168"
+rust_target = "crates/spyres-binary/src/system/rlof.rs::CoupledMdotAccounting::accretion_mode"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/rlof.rs; rust_only"
+issues = []
+notes = "Stored on CoupledMdotAccounting::accretion_mode (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:accretor_id"
+mesa_source = "binary/public/binary_data.inc:140"
+rust_target = ""
+python_name = ""
+status = "not_applicable"
+transform = ""
+evidence = "MESA binary/public/binary_data.inc:140; no_py"
+issues = []
+notes = "Fortran integer star_info handle; Rust indexes BinarySystem::companion directly."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:angular_momentum_j"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::angular_momentum_j"
+python_name = "BinarySnapshot.angular_momentum_j"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "Stored on BinarySystem::angular_momentum_j (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:angular_momentum_j_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::angular_momentum_j"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.angular_momentum_j"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:binary_age"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::binary_age_yr"
+python_name = "BinarySnapshot.binary_age_yr"
+status = "ported"
+transform = "rename:binary_age_yr"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "Stored in years on BinarySystem::binary_age_yr (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:binary_age_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::binary_age"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.binary_age"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:binary_history_column_spec"
+mesa_source = "binary/public/binary_data.inc:306"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryPhotoHistory::column_spec"
+python_name = ""
+status = "ported"
+transform = "rename:BinaryPhotoHistory::column_spec"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Tracked by BinaryPhotoHistory and BinaryLogsWriter (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:binary_history_names"
+mesa_source = "binary/public/binary_data.inc:309-310"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryPhotoHistory::names"
+python_name = ""
+status = "ported"
+transform = "rename:BinaryPhotoHistory::names"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Tracked by BinaryPhotoHistory and BinaryLogsWriter (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:binary_history_names_dict"
+mesa_source = "binary/public/binary_data.inc:311"
+rust_target = "crates/spyres-binary/src/history/writer.rs::BinaryLogsWriter"
+python_name = ""
+status = "ported"
+transform = "computed:BinaryLogsWriter"
+evidence = "crates/spyres-binary/src/history/writer.rs; rust_only"
+issues = []
+notes = "Column name resolution handled by history/writer.rs and query.rs (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:binary_history_value_is_integer"
+mesa_source = "binary/public/binary_data.inc:307"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryPhotoHistory::value_is_integer"
+python_name = ""
+status = "ported"
+transform = "rename:BinaryPhotoHistory::value_is_integer"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Tracked by BinaryPhotoHistory (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:binary_history_values"
+mesa_source = "binary/public/binary_data.inc:308"
+rust_target = "crates/spyres-binary/src/history/query.rs::BinaryHistoryValuesResult"
+python_name = ""
+status = "ported"
+transform = "computed:evaluate_binary_history_row"
+evidence = "crates/spyres-binary/src/history/query.rs; rust_only"
+issues = []
+notes = "Evaluated on demand by evaluate_binary_history_row / binary_history_values_for_get1 (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:binary_id"
+mesa_source = "binary/public/binary_def.f90:241"
+rust_target = ""
+python_name = ""
+status = "not_applicable"
+transform = ""
+evidence = "MESA binary/public/binary_def.f90:241; no_py"
+issues = []
+notes = "Fortran fixed-pool handle ID; Rust passes &BinarySystem directly."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_b_initial_age"
+mesa_source = "binary/public/binary_data.inc:83"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_b_initial_age"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_b_initial_age"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_b_initial_age (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_b_initial_model_number"
+mesa_source = "binary/public/binary_data.inc:84"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_b_initial_model_number"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_b_initial_model_number"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_b_initial_model_number (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_Ebind1"
+mesa_source = "binary/public/binary_data.inc:37-41"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_ebind1"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_ebind1"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_ebind1 (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_Ebind1_old"
+mesa_source = "binary/public/binary_data.inc:37-41"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_ebind"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.ce_ebind[0]"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_Ebind2"
+mesa_source = "binary/public/binary_data.inc:37-41"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_ebind2"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_ebind2"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_ebind2 (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_Ebind2_old"
+mesa_source = "binary/public/binary_data.inc:37-41"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_ebind"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.ce_ebind[1]"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_entropy"
+mesa_source = "binary/public/binary_data.inc:186"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_entropy"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_entropy"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_entropy (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_flag"
+mesa_source = "binary/public/binary_data.inc:28-31"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::ce_flag"
+python_name = ""
+status = "ported"
+transform = "rename:ce_flag"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::ce_flag (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_flag_old"
+mesa_source = "binary/public/binary_data.inc:28-31"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_flag"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.ce_flag"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_init"
+mesa_source = "binary/public/binary_data.inc:28-31"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_init"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_init"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::ce (BinaryCeState::ce_init) (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_init_old"
+mesa_source = "binary/public/binary_data.inc:28-31"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_init"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.ce_init"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_initial_age"
+mesa_source = "binary/public/binary_data.inc:79"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_initial_age"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_initial_age"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_initial_age (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_initial_Maccretor"
+mesa_source = "binary/public/binary_data.inc:78"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_initial_maccretor"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_initial_maccretor"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_initial_maccretor (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_initial_Mdonor"
+mesa_source = "binary/public/binary_data.inc:77"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_initial_mdonor"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_initial_mdonor"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_initial_mdonor (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_initial_model_number"
+mesa_source = "binary/public/binary_data.inc:80"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_initial_model_number"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_initial_model_number"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_initial_model_number (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_initial_radius"
+mesa_source = "binary/public/binary_data.inc:75"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_initial_radius"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_initial_radius"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_initial_radius (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_initial_separation"
+mesa_source = "binary/public/binary_data.inc:76"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_initial_separation"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_initial_separation"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_initial_separation (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_lambda1"
+mesa_source = "binary/public/binary_data.inc:37-41"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_lambda1"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_lambda1"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_lambda1 (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_lambda1_old"
+mesa_source = "binary/public/binary_data.inc:37-41"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_lambda"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.ce_lambda[0]"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_lambda2"
+mesa_source = "binary/public/binary_data.inc:37-41"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_lambda2"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_lambda2"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_lambda2 (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_lambda2_old"
+mesa_source = "binary/public/binary_data.inc:37-41"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_lambda"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.ce_lambda[1]"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_m"
+mesa_source = "binary/public/binary_data.inc:186"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_m"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_m"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_m (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_num1"
+mesa_source = "binary/public/binary_data.inc:33-35"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_num1"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_num1"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_num1 (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_num1_old"
+mesa_source = "binary/public/binary_data.inc:33-35"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_num"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.ce_num[0]"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_num2"
+mesa_source = "binary/public/binary_data.inc:33-35"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_num2"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_num2"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_num2 (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_num2_old"
+mesa_source = "binary/public/binary_data.inc:33-35"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_num"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.ce_num[1]"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_nz"
+mesa_source = "binary/public/binary_data.inc:74"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_nz"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_nz"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_nz (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_Omega_in"
+mesa_source = "binary/public/binary_data.inc:187"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_omega_in"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_omega_in"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_omega_in (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_Omega_out"
+mesa_source = "binary/public/binary_data.inc:187"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_omega_out"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_omega_out"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_omega_out (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_U_in"
+mesa_source = "binary/public/binary_data.inc:187"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_u_in"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_u_in"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_u_in (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_U_out"
+mesa_source = "binary/public/binary_data.inc:187"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_u_out"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_u_out"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_u_out (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_years_detached"
+mesa_source = "binary/public/binary_data.inc:44-45"
+rust_target = "crates/spyres-binary/src/physics/ce.rs::BinaryCeState::ce_years_detached"
+python_name = ""
+status = "ported"
+transform = "field:ce.ce_years_detached"
+evidence = "crates/spyres-binary/src/physics/ce.rs; rust_only"
+issues = []
+notes = "Stored on BinaryCeState::ce_years_detached (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:CE_years_detached_old"
+mesa_source = "binary/public/binary_data.inc:44-45"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_years_detached"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.ce_years_detached"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:change_factor"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::change_factor"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::change_factor (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:change_factor_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::change_factor"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.change_factor"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:component_mdot"
+mesa_source = "binary/public/binary_data.inc:119"
+rust_target = "crates/spyres-binary/src/system/rlof.rs::CoupledMdotAccounting::component_mdot"
+python_name = "BinarySnapshot.component_mdot"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/rlof.rs; py_read"
+issues = []
+notes = "Stored on CoupledMdotAccounting::component_mdot (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:d_i"
+mesa_source = "binary/public/binary_data.inc:50-52"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::donor_i"
+python_name = "BinarySnapshot.donor_i"
+status = "ported"
+transform = "rename:donor_i"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "1-based donor star index stored on BinarySystem::donor_i (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:d_i_old"
+mesa_source = "binary/public/binary_data.inc:50-52"
+rust_target = "crates/spyres-binary/src/system/snapshot.rs::BinaryStepSnapshot::donor_i"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepSnapshot::donor_i"
+evidence = "crates/spyres-binary/src/system/snapshot.rs; rust_only"
+issues = []
+notes = "Previous step donor index stored in BinaryStepSnapshot / BinaryStepValues (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:doing_first_model_of_run"
+mesa_source = "binary/public/binary_data.inc:316"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::doing_first_model_of_run"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::doing_first_model_of_run (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:donor_id"
+mesa_source = "binary/public/binary_data.inc:140"
+rust_target = ""
+python_name = ""
+status = "not_applicable"
+transform = ""
+evidence = "MESA binary/public/binary_data.inc:140; no_py"
+issues = []
+notes = "Fortran integer star_info handle; Rust indexes BinarySystem::donor directly."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:donor_started_implicit_wind"
+mesa_source = "binary/public/binary_data.inc:132"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::donor_started_implicit_wind"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::donor_started_implicit_wind (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:dt"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::max_timestep_sec"
+python_name = ""
+status = "ported"
+transform = "rename:max_timestep_sec"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Current orbital step duration tracked via BinarySystem::max_timestep_sec and trial driver (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:dt_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/snapshot.rs::BinaryStepSnapshot::max_timestep_sec"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepSnapshot::max_timestep_sec"
+evidence = "crates/spyres-binary/src/system/snapshot.rs; rust_only"
+issues = []
+notes = "Previous step timestep tracked in BinaryStepSnapshot / BinaryStepValues (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:dt_why_reason"
+mesa_source = "binary/public/binary_data.inc:60"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::dt_why_reason"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::dt_why_reason (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:dt_why_reason_old"
+mesa_source = "binary/public/binary_data.inc:60"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::dt_why_reason"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.dt_why_reason"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:e1"
+mesa_source = "binary/public/binary_data.inc:178"
+rust_target = "crates/spyres-binary/src/physics/mdot.rs::eval_edot_enhancement_isotropic"
+python_name = ""
+status = "ported"
+transform = "local:eccentricity+cos_th"
+evidence = "crates/spyres-binary/src/physics/mdot.rs; rust_only"
+issues = []
+notes = "Eccentricity factor e + cos(theta) evaluated locally in eval_edot_enhancement_isotropic (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:e2"
+mesa_source = "binary/public/binary_data.inc:178"
+rust_target = ""
+python_name = ""
+status = "unused"
+transform = ""
+evidence = "MESA binary/public/binary_data.inc:178; no_py"
+issues = []
+notes = "Filled in MESA binary_edot.f90:209 but commented out of active edot_theta formula."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:e3"
+mesa_source = "binary/public/binary_data.inc:178"
+rust_target = ""
+python_name = ""
+status = "unused"
+transform = ""
+evidence = "MESA binary/public/binary_data.inc:178; no_py"
+issues = []
+notes = "Filled in MESA binary_edot.f90:210 but commented out of active edot_theta formula."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:eccentricity"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::eccentricity"
+python_name = "BinarySnapshot.eccentricity"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "Stored on BinarySystem::eccentricity (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:eccentricity_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::eccentricity"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.eccentricity"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:edot"
+mesa_source = "binary/public/binary_data.inc:156"
+rust_target = "crates/spyres-binary/src/system/edot.rs::EdotBreakdown::edot_total"
+python_name = ""
+status = "ported"
+transform = "rename:last_edot.edot_total"
+evidence = "crates/spyres-binary/src/system/edot.rs; rust_only"
+issues = []
+notes = "Stored in BinarySystem::last_edot.edot_total (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:edot_enhance"
+mesa_source = "binary/public/binary_data.inc:156"
+rust_target = "crates/spyres-binary/src/system/edot.rs::EdotBreakdown::edot_enhance"
+python_name = ""
+status = "ported"
+transform = "field:last_edot.edot_enhance"
+evidence = "crates/spyres-binary/src/system/edot.rs; rust_only"
+issues = []
+notes = "Stored on EdotBreakdown::edot_enhance (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:edot_theta"
+mesa_source = "binary/public/binary_data.inc:178"
+rust_target = "crates/spyres-binary/src/physics/mdot.rs::eval_edot_enhancement_isotropic"
+python_name = ""
+status = "ported"
+transform = "local:eval_edot_enhancement_isotropic"
+evidence = "crates/spyres-binary/src/physics/mdot.rs; rust_only"
+issues = []
+notes = "Integrated over true anomaly locally inside eval_edot_enhancement_isotropic (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:edot_tidal"
+mesa_source = "binary/public/binary_data.inc:156"
+rust_target = "crates/spyres-binary/src/system/edot.rs::EdotBreakdown::edot_tidal"
+python_name = ""
+status = "ported"
+transform = "field:last_edot.edot_tidal"
+evidence = "crates/spyres-binary/src/system/edot.rs; rust_only"
+issues = []
+notes = "Stored on EdotBreakdown::edot_tidal (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:env"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::env_by_star"
+python_name = ""
+status = "ported"
+transform = "rename:env_by_star"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::env_by_star (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:env_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::env_old_by_star"
+python_name = ""
+status = "ported"
+transform = "rename:env_old_by_star"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::env_old_by_star (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:eq_initial_bh_mass"
+mesa_source = "binary/public/binary_data.inc:71"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::eq_initial_bh_mass"
+python_name = "BinarySnapshot.eq_initial_bh_mass,BinaryExtrasUpdate.eq_initial_bh_mass"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read,py_write"
+issues = []
+notes = "Stored on BinarySystem::eq_initial_bh_mass (py_read,py_write)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:evolve_both_stars"
+mesa_source = "binary/public/binary_data.inc:143"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::evolve_both_stars"
+python_name = ""
+status = "ported"
+transform = "field:controls.evolve_both_stars"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; rust_only"
+issues = []
+notes = "Stored on BinaryInlistControls::evolve_both_stars (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:extra_binary_terminal_iounit"
+mesa_source = "binary/public/binary_def.f90:244"
+rust_target = "crates/spyres-binary/src/inlist/inventory.rs::BINARY_JOB_TERMINAL_OUTPUT"
+python_name = ""
+status = "unused"
+transform = "terminal_only"
+evidence = "crates/spyres-binary/src/inlist/inventory.rs; rust_only"
+issues = []
+notes = "Headless terminal I/O unit omitted beyond stdout reporting."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:extra_edot"
+mesa_source = "binary/public/binary_data.inc:156"
+rust_target = "crates/spyres-binary/src/system/edot.rs::EdotBreakdown::extra_edot"
+python_name = ""
+status = "ported"
+transform = "field:last_edot.extra_edot"
+evidence = "crates/spyres-binary/src/system/edot.rs; rust_only"
+issues = []
+notes = "Stored on EdotBreakdown::extra_edot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:extra_jdot"
+mesa_source = "binary/public/binary_data.inc:99"
+rust_target = "crates/spyres-binary/src/system/jdot.rs::JdotBreakdown::jdot_extra"
+python_name = ""
+status = "ported"
+transform = "rename:last_jdot.jdot_extra"
+evidence = "crates/spyres-binary/src/system/jdot.rs; rust_only"
+issues = []
+notes = "Stored in BinarySystem::last_jdot.jdot_extra (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:fixed_delta_mdot"
+mesa_source = "binary/public/binary_data.inc:101"
+rust_target = "crates/spyres-binary/src/physics/mdot_implicit.rs::ImplicitMdotSolver::fixed_delta_mdot"
+python_name = ""
+status = "ported"
+transform = "field:implicit_solver.fixed_delta_mdot"
+evidence = "crates/spyres-binary/src/physics/mdot_implicit.rs; rust_only"
+issues = []
+notes = "Stored on ImplicitMdotSolver::fixed_delta_mdot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:fixed_xfer_fraction"
+mesa_source = "binary/public/binary_data.inc:115"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::fixed_xfer_fraction"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::fixed_xfer_fraction (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:generations"
+mesa_source = "binary/public/binary_data.inc:47"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::generations"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::generations (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:have_mdot_hi"
+mesa_source = "binary/public/binary_data.inc:161"
+rust_target = "crates/spyres-binary/src/physics/mdot_implicit.rs::ImplicitMdotSolver::have_hi"
+python_name = ""
+status = "ported"
+transform = "rename:ImplicitMdotSolver::have_hi"
+evidence = "crates/spyres-binary/src/physics/mdot_implicit.rs; rust_only"
+issues = []
+notes = "Stored on ImplicitMdotSolver::have_hi (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:have_mdot_lo"
+mesa_source = "binary/public/binary_data.inc:161"
+rust_target = "crates/spyres-binary/src/physics/mdot_implicit.rs::ImplicitMdotSolver::have_lo"
+python_name = ""
+status = "ported"
+transform = "rename:ImplicitMdotSolver::have_lo"
+evidence = "crates/spyres-binary/src/physics/mdot_implicit.rs; rust_only"
+issues = []
+notes = "Stored on ImplicitMdotSolver::have_lo (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:have_star_1"
+mesa_source = "binary/public/binary_data.inc:67"
+rust_target = "crates/spyres-binary/src/system/photo_mesa.rs::MesaBinaryPhoto::have_star"
+python_name = ""
+status = "ported"
+transform = "derived:point_mass_i!=1"
+evidence = "crates/spyres-binary/src/system/photo_mesa.rs; rust_only"
+issues = []
+notes = "Derived from point_mass_i and BinaryCompanion variant (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:have_star_2"
+mesa_source = "binary/public/binary_data.inc:67"
+rust_target = "crates/spyres-binary/src/system/photo_mesa.rs::MesaBinaryPhoto::have_star"
+python_name = ""
+status = "ported"
+transform = "derived:point_mass_i!=2"
+evidence = "crates/spyres-binary/src/system/photo_mesa.rs; rust_only"
+issues = []
+notes = "Derived from point_mass_i and BinaryCompanion variant (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:have_to_reduce_timestep_due_to_j"
+mesa_source = "binary/public/binary_data.inc:153"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::have_to_reduce_timestep_due_to_j"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::have_to_reduce_timestep_due_to_j (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:ignore_hard_limits_this_step"
+mesa_source = "binary/public/binary_data.inc:182"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::ignore_hard_limits_this_step"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::ignore_hard_limits_this_step (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:ignore_rlof_flag"
+mesa_source = "binary/public/binary_data.inc:55"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::ignore_rlof_flag"
+python_name = "BinarySnapshot.ignore_rlof_flag,BinaryExtrasUpdate.ignore_rlof_flag"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read,py_write"
+issues = []
+notes = "Stored on BinarySystem::ignore_rlof_flag (py_read,py_write)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:ignore_rlof_flag_old"
+mesa_source = "binary/public/binary_data.inc:55"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ignore_rlof_flag"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.ignore_rlof_flag"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:implicit_function_hi"
+mesa_source = "binary/public/binary_data.inc:160"
+rust_target = "crates/spyres-binary/src/physics/mdot_implicit.rs::ImplicitMdotSolver::f_hi"
+python_name = ""
+status = "ported"
+transform = "rename:ImplicitMdotSolver::f_hi"
+evidence = "crates/spyres-binary/src/physics/mdot_implicit.rs; rust_only"
+issues = []
+notes = "Stored on ImplicitMdotSolver::f_hi and BinarySystem::implicit_function_lo_hi (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:implicit_function_lo"
+mesa_source = "binary/public/binary_data.inc:160"
+rust_target = "crates/spyres-binary/src/physics/mdot_implicit.rs::ImplicitMdotSolver::f_lo"
+python_name = ""
+status = "ported"
+transform = "rename:ImplicitMdotSolver::f_lo"
+evidence = "crates/spyres-binary/src/physics/mdot_implicit.rs; rust_only"
+issues = []
+notes = "Stored on ImplicitMdotSolver::f_lo and BinarySystem::implicit_function_lo_hi (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:in_use"
+mesa_source = "binary/public/binary_def.f90:242"
+rust_target = ""
+python_name = ""
+status = "not_applicable"
+transform = ""
+evidence = "MESA binary/public/binary_def.f90:242; no_py"
+issues = []
+notes = "Fortran fixed-pool active slot flag; Rust owns BinarySystem values directly."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:ixtra"
+mesa_source = "binary/public/binary_data.inc:89"
+rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::binary_xtra"
+python_name = ""
+status = "ported"
+transform = "hook_state:BinaryXtra::ixtra"
+evidence = "crates/spyres-binary/src/step/extras.rs; rust_only"
+issues = []
+notes = "Held by BinaryExtras handler and serialized via BinaryXtra (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:ixtra_old"
+mesa_source = "binary/public/binary_data.inc:89"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::xtra_old"
+python_name = ""
+status = "ported"
+transform = "field:xtra_old.ixtra"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored in BinarySystem::xtra_old (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:jdot"
+mesa_source = "binary/public/binary_data.inc:99"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::jdot"
+python_name = "BinarySnapshot.jdot"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "Stored on BinarySystem::jdot (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:jdot_gr"
+mesa_source = "binary/public/binary_data.inc:99"
+rust_target = "crates/spyres-binary/src/system/jdot.rs::JdotBreakdown::jdot_gr"
+python_name = ""
+status = "ported"
+transform = "field:last_jdot.jdot_gr"
+evidence = "crates/spyres-binary/src/system/jdot.rs; rust_only"
+issues = []
+notes = "Stored on JdotBreakdown::jdot_gr (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:jdot_ls"
+mesa_source = "binary/public/binary_data.inc:99"
+rust_target = "crates/spyres-binary/src/system/jdot.rs::JdotBreakdown::jdot_ls"
+python_name = ""
+status = "ported"
+transform = "field:last_jdot.jdot_ls"
+evidence = "crates/spyres-binary/src/system/jdot.rs; rust_only"
+issues = []
+notes = "Stored on JdotBreakdown::jdot_ls (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:jdot_mb"
+mesa_source = "binary/public/binary_data.inc:99"
+rust_target = "crates/spyres-binary/src/system/jdot.rs::JdotBreakdown::jdot_mb"
+python_name = ""
+status = "ported"
+transform = "field:last_jdot.jdot_mb"
+evidence = "crates/spyres-binary/src/system/jdot.rs; rust_only"
+issues = []
+notes = "Stored on JdotBreakdown::jdot_mb (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:jdot_missing_wind"
+mesa_source = "binary/public/binary_data.inc:99"
+rust_target = "crates/spyres-binary/src/system/jdot.rs::JdotBreakdown::jdot_missing_wind"
+python_name = ""
+status = "ported"
+transform = "field:last_jdot.jdot_missing_wind"
+evidence = "crates/spyres-binary/src/system/jdot.rs; rust_only"
+issues = []
+notes = "Stored on JdotBreakdown::jdot_missing_wind (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:jdot_ml"
+mesa_source = "binary/public/binary_data.inc:99"
+rust_target = "crates/spyres-binary/src/system/jdot.rs::JdotBreakdown::jdot_ml"
+python_name = ""
+status = "ported"
+transform = "field:last_jdot.jdot_ml"
+evidence = "crates/spyres-binary/src/system/jdot.rs; rust_only"
+issues = []
+notes = "Stored on JdotBreakdown::jdot_ml (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:job"
+mesa_source = "binary/public/binary_def.f90:246"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls"
+python_name = ""
+status = "ported"
+transform = "merged:BinaryInlistControls"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; rust_only"
+issues = []
+notes = "Parsed & stored alongside binary_controls in BinaryInlistControls (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:just_wrote_binary_terminal_header"
+mesa_source = "binary/public/binary_data.inc:324"
+rust_target = "crates/spyres-binary/src/history/writer.rs::BinaryLogsWriter"
+python_name = ""
+status = "ported"
+transform = "local:BinaryLogsWriter"
+evidence = "crates/spyres-binary/src/history/writer.rs; rust_only"
+issues = []
+notes = "Tracked locally in terminal header output logic (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:last_photo_filename"
+mesa_source = "binary/public/binary_data.inc:141"
+rust_target = "crates/spyres-binary/src/system/photos.rs::BinarySavedPhotoPaths"
+python_name = ""
+status = "ported"
+transform = "local:photos"
+evidence = "crates/spyres-binary/src/system/photos.rs; rust_only"
+issues = []
+notes = "Managed per checkpoint write in system/photos.rs (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:lxtra"
+mesa_source = "binary/public/binary_data.inc:91"
+rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::binary_xtra"
+python_name = ""
+status = "ported"
+transform = "hook_state:BinaryXtra::lxtra"
+evidence = "crates/spyres-binary/src/step/extras.rs; rust_only"
+issues = []
+notes = "Held by BinaryExtras handler and serialized via BinaryXtra (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:lxtra_old"
+mesa_source = "binary/public/binary_data.inc:91"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::xtra_old"
+python_name = ""
+status = "ported"
+transform = "field:xtra_old.lxtra"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored in BinarySystem::xtra_old (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:m"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::star_b_m_g"
+python_name = "BinarySnapshot.m"
+status = "ported"
+transform = "paired:donor.mstar+star_b_m_g"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "Component masses stored in g via donor/companion stars and star_b_m_g (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:m_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::m"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.m"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:max_timestep"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::max_timestep_sec"
+python_name = "RustBinarySystem.max_timestep_sec"
+status = "ported"
+transform = "rename:max_timestep_sec"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "Stored in seconds on BinarySystem::max_timestep_sec (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:max_timestep_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::max_timestep"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.max_timestep"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mdot_donor_theta"
+mesa_source = "binary/public/binary_data.inc:176"
+rust_target = "crates/spyres-binary/src/physics/mdot.rs::eval_edot_enhancement_isotropic"
+python_name = ""
+status = "ported"
+transform = "local:eval_edot_enhancement_isotropic"
+evidence = "crates/spyres-binary/src/physics/mdot.rs; rust_only"
+issues = []
+notes = "Integrated over true anomaly locally inside eval_edot_enhancement_isotropic (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mdot_edd"
+mesa_source = "binary/public/binary_data.inc:122"
+rust_target = "crates/spyres-binary/src/system/rlof.rs::CoupledMdotAccounting::mdot_edd"
+python_name = "BinarySnapshot.mdot_edd"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/rlof.rs; py_read"
+issues = []
+notes = "Stored on CoupledMdotAccounting::mdot_edd (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mdot_edd_eta"
+mesa_source = "binary/public/binary_data.inc:124"
+rust_target = "crates/spyres-binary/src/system/rlof.rs::CoupledMdotAccounting::mdot_edd_eta"
+python_name = "BinarySnapshot.mdot_edd_eta"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/rlof.rs; py_read"
+issues = []
+notes = "Stored on CoupledMdotAccounting::mdot_edd_eta (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mdot_hi"
+mesa_source = "binary/public/binary_data.inc:159"
+rust_target = "crates/spyres-binary/src/physics/mdot_implicit.rs::ImplicitMdotSolver::mdot_hi"
+python_name = ""
+status = "ported"
+transform = "field:implicit_solver.mdot_hi"
+evidence = "crates/spyres-binary/src/physics/mdot_implicit.rs; rust_only"
+issues = []
+notes = "Stored on ImplicitMdotSolver::mdot_hi (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mdot_lo"
+mesa_source = "binary/public/binary_data.inc:159"
+rust_target = "crates/spyres-binary/src/physics/mdot_implicit.rs::ImplicitMdotSolver::mdot_lo"
+python_name = ""
+status = "ported"
+transform = "field:implicit_solver.mdot_lo"
+evidence = "crates/spyres-binary/src/physics/mdot_implicit.rs; rust_only"
+issues = []
+notes = "Stored on ImplicitMdotSolver::mdot_lo (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mdot_system_cct"
+mesa_source = "binary/public/binary_data.inc:108"
+rust_target = "crates/spyres-binary/src/system/rlof.rs::CoupledMdotAccounting::mdot_system_cct"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/rlof.rs; rust_only"
+issues = []
+notes = "Stored on CoupledMdotAccounting::mdot_system_cct (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mdot_system_transfer"
+mesa_source = "binary/public/binary_data.inc:104"
+rust_target = "crates/spyres-binary/src/system/rlof.rs::CoupledMdotAccounting::mdot_system_transfer"
+python_name = "BinarySnapshot.mdot_system_transfer"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/rlof.rs; py_read"
+issues = []
+notes = "Stored on CoupledMdotAccounting::mdot_system_transfer (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mdot_system_wind"
+mesa_source = "binary/public/binary_data.inc:106"
+rust_target = "crates/spyres-binary/src/system/rlof.rs::CoupledMdotAccounting::mdot_system_wind"
+python_name = "BinarySnapshot.mdot_system_wind"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/rlof.rs; py_read"
+issues = []
+notes = "Stored on CoupledMdotAccounting::mdot_system_wind (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mdot_thick"
+mesa_source = "binary/public/binary_data.inc:165"
+rust_target = "crates/spyres-binary/src/physics/mdot.rs::eval_kolb_mdot_thick"
+python_name = ""
+status = "ported"
+transform = "computed:eval_kolb_mdot_thick"
+evidence = "crates/spyres-binary/src/physics/mdot.rs; rust_only"
+issues = []
+notes = "Evaluated on demand by eval_kolb_mdot_thick (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mdot_thin"
+mesa_source = "binary/public/binary_data.inc:165"
+rust_target = "crates/spyres-binary/src/physics/mdot.rs::eval_ritter_mdot_thin"
+python_name = ""
+status = "ported"
+transform = "computed:eval_ritter_mdot_thin"
+evidence = "crates/spyres-binary/src/physics/mdot.rs; rust_only"
+issues = []
+notes = "Evaluated on demand by eval_ritter_mdot_thin (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mdot_thin0"
+mesa_source = "binary/public/binary_data.inc:165"
+rust_target = "crates/spyres-binary/src/physics/mdot.rs::eval_ritter_mdot_thin"
+python_name = ""
+status = "ported"
+transform = "computed:ritter_mdot_thin_kernel"
+evidence = "crates/spyres-binary/src/physics/mdot.rs; rust_only"
+issues = []
+notes = "Evaluated locally inside ritter_mdot_thin_kernel (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mdot_wind_transfer"
+mesa_source = "binary/public/binary_data.inc:111"
+rust_target = "crates/spyres-binary/src/system/rlof.rs::CoupledMdotAccounting::mdot_wind_transfer"
+python_name = "BinarySnapshot.mdot_wind_transfer"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/rlof.rs; py_read"
+issues = []
+notes = "Stored on CoupledMdotAccounting::mdot_wind_transfer (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:min_binary_separation"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::min_binary_separation"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::min_binary_separation (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:model_number"
+mesa_source = "binary/public/binary_data.inc:3"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::model_number"
+python_name = "BinarySnapshot.model_number"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "Stored on BinarySystem::model_number (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:model_number_of_binary_history_values"
+mesa_source = "binary/public/binary_data.inc:313"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryPhotoHistory::model_number_of_values"
+python_name = ""
+status = "ported"
+transform = "rename:BinaryPhotoHistory::model_number_of_values"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Tracked by BinaryPhotoHistory and IncrementalBinaryHistoryWriter::last_model_number (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:model_number_old"
+mesa_source = "binary/public/binary_data.inc:3"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::model_number"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.model_number"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:model_twins_flag"
+mesa_source = "binary/public/binary_data.inc:58"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::model_twins_flag"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::model_twins_flag (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:model_twins_flag_old"
+mesa_source = "binary/public/binary_data.inc:58"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::model_twins_flag"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.model_twins_flag"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mtransfer_rate"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::mtransfer_rate"
+python_name = "BinarySnapshot.mtransfer_rate"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "Stored on BinarySystem::mtransfer_rate (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:mtransfer_rate_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::mtransfer_rate"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.mtransfer_rate"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:need_to_set_binary_history_names_etc"
+mesa_source = "binary/public/binary_data.inc:314"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryPhotoHistory::need_to_set_names_etc"
+python_name = ""
+status = "ported"
+transform = "rename:BinaryPhotoHistory::need_to_set_names_etc"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Tracked by BinaryPhotoHistory (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:need_to_update_binary_history_now"
+mesa_source = "binary/public/binary_data.inc:312"
+rust_target = "crates/spyres-binary/src/history/writer.rs::BinaryLogsWriter"
+python_name = ""
+status = "ported"
+transform = "local:BinaryLogsWriter"
+evidence = "crates/spyres-binary/src/history/writer.rs; rust_only"
+issues = []
+notes = "Tracked by BinaryLogsWriter step cadence (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:num_tries"
+mesa_source = "binary/public/binary_data.inc:162"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinaryStepCounters::num_implicit_trials"
+python_name = ""
+status = "ported"
+transform = "rename:counters.num_implicit_trials"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Tracked in BinaryStepCounters::num_implicit_trials and step/driver.rs (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:number_of_binary_history_columns"
+mesa_source = "binary/public/binary_data.inc:305"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryPhotoHistory::number_of_columns"
+python_name = ""
+status = "ported"
+transform = "rename:BinaryPhotoHistory::number_of_columns"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Tracked by BinaryPhotoHistory and BinaryLogsWriter (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:open_new_history_file"
+mesa_source = "binary/public/binary_data.inc:320"
+rust_target = "crates/spyres-binary/src/history/writer.rs::IncrementalBinaryHistoryWriter::header_pending"
+python_name = ""
+status = "ported"
+transform = "method:header_pending"
+evidence = "crates/spyres-binary/src/history/writer.rs; rust_only"
+issues = []
+notes = "Tracked by IncrementalBinaryHistoryWriter::writer / header_pending (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:period"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::period"
+python_name = "BinarySnapshot.period"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "Stored on BinarySystem::period (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:period_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::period"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.period"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:pg"
+mesa_source = "binary/public/binary_def.f90:250"
+rust_target = ""
+python_name = ""
+status = "headless_plotting"
+transform = ""
+evidence = "MESA binary/public/binary_def.f90:250; no_py"
+issues = []
+notes = "Headless port omits PGBINARY GUI plotting controls struct (namelist parsed & validated when active)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:point_mass_i"
+mesa_source = "binary/public/binary_data.inc:50-52"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::point_mass_i"
+python_name = "BinarySnapshot.point_mass_i,BinaryExtrasUpdate.point_mass_i"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read,py_write"
+issues = []
+notes = "Stored on BinarySystem::point_mass_i (py_read,py_write)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:point_mass_i_old"
+mesa_source = "binary/public/binary_data.inc:50-52"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::star_indices"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.star_indices[2]"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step point-mass index stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:r"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::star_b_r_cm"
+python_name = ""
+status = "ported"
+transform = "paired:donor.r[0]+star_b_r_cm"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stellar photospheric radii read from donor/companion stars and star_b_r_cm; serialized in BinaryStepValues::r (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:r_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::r"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.r"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:recent_binary_log_header"
+mesa_source = "binary/public/binary_data.inc:323"
+rust_target = "crates/spyres-binary/src/history/writer.rs::IncrementalBinaryHistoryWriter::rows_written"
+python_name = ""
+status = "ported"
+transform = "local:BinaryLogsWriter"
+evidence = "crates/spyres-binary/src/history/writer.rs; rust_only"
+issues = []
+notes = "Tracked by terminal/log header cadence in binary writer/driver (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:ritter_exponent"
+mesa_source = "binary/public/binary_data.inc:165"
+rust_target = "crates/spyres-binary/src/physics/mdot.rs::eval_ritter_mdot_thin"
+python_name = ""
+status = "ported"
+transform = "computed:ritter_mdot_thin_kernel"
+evidence = "crates/spyres-binary/src/physics/mdot.rs; rust_only"
+issues = []
+notes = "Evaluated locally inside ritter_mdot_thin_kernel (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:ritter_h"
+mesa_source = "binary/public/binary_data.inc:165"
+rust_target = "crates/spyres-binary/src/physics/mdot.rs::eval_ritter_h"
+python_name = ""
+status = "ported"
+transform = "computed:eval_ritter_h"
+evidence = "crates/spyres-binary/src/physics/mdot.rs; rust_only"
+issues = []
+notes = "Evaluated on demand by eval_ritter_h (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:rl"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::rl"
+python_name = "BinarySnapshot.rl"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "Stored on BinarySystem::rl (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:rl_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::rl"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.rl"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:rl_relative_gap"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::rl_relative_gap"
+python_name = "BinarySnapshot.rl_relative_gap"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "Stored on BinarySystem::rl_relative_gap (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:rl_relative_gap_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::rl_relative_gap"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.rl_relative_gap"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:s1"
+mesa_source = "binary/public/binary_data.inc:138"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::donor"
+python_name = ""
+status = "ported"
+transform = "indexed:donor_or_companion[1]"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Accessed via BinarySystem::donor / BinarySystem::companion based on donor_i (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:s2"
+mesa_source = "binary/public/binary_data.inc:138"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::companion"
+python_name = ""
+status = "ported"
+transform = "indexed:donor_or_companion[2]"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Accessed via BinarySystem::companion / BinarySystem::donor based on donor_i (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:s_accretor"
+mesa_source = "binary/public/binary_data.inc:136"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::companion"
+python_name = ""
+status = "ported"
+transform = "rename:BinarySystem::companion"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Owned directly as BinarySystem::companion (Star or PointMass) (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:s_donor"
+mesa_source = "binary/public/binary_data.inc:136"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::donor"
+python_name = ""
+status = "ported"
+transform = "rename:BinarySystem::donor"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Owned directly as BinarySystem::donor (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:separation"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::separation"
+python_name = "BinarySnapshot.separation"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "Stored on BinarySystem::separation (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:separation_old"
+mesa_source = "binary/public/binary_data.inc:5-26"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::separation"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.separation"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:star_extra_ids"
+mesa_source = "binary/public/binary_data.inc:134"
+rust_target = ""
+python_name = ""
+status = "not_applicable"
+transform = ""
+evidence = "MESA binary/public/binary_data.inc:134; no_py"
+issues = []
+notes = "Fortran integer pool ID array; unused in Rust."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:star_ids"
+mesa_source = "binary/public/binary_data.inc:134"
+rust_target = ""
+python_name = ""
+status = "not_applicable"
+transform = ""
+evidence = "MESA binary/public/binary_data.inc:134; no_py"
+issues = []
+notes = "Fortran star_info integer handle array; BinarySystem owns donor and companion directly."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:step_mtransfer_rate"
+mesa_source = "binary/public/binary_data.inc:150"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::step_mtransfer_rate"
+python_name = "BinarySnapshot.step_mtransfer_rate"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; py_read"
+issues = []
+notes = "Stored on BinarySystem::step_mtransfer_rate (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:system_clock_at_start_of_step"
+mesa_source = "binary/public/binary_data.inc:326"
+rust_target = "crates/spyres-binary/src/step/driver.rs::BinarySystem::step_with_extras"
+python_name = ""
+status = "ported"
+transform = "local:std_time_instant"
+evidence = "crates/spyres-binary/src/step/driver.rs; rust_only"
+issues = []
+notes = "Timing handled in Rust runner without global Fortran clock ticks (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:t_sync_1"
+mesa_source = "binary/public/binary_data.inc:173"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::t_sync"
+python_name = ""
+status = "ported"
+transform = "index:t_sync[0]"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored in BinarySystem::t_sync[0] (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:t_sync_2"
+mesa_source = "binary/public/binary_data.inc:173"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::t_sync"
+python_name = ""
+status = "ported"
+transform = "index:t_sync[1]"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored in BinarySystem::t_sync[1] (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:theta_co"
+mesa_source = "binary/public/binary_data.inc:176"
+rust_target = "crates/spyres-binary/src/physics/orbit.rs::build_anomaly_grid"
+python_name = ""
+status = "ported"
+transform = "computed:build_anomaly_grid[0]"
+evidence = "crates/spyres-binary/src/physics/orbit.rs; rust_only"
+issues = []
+notes = "Computed locally on demand via build_anomaly_grid (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:time_co"
+mesa_source = "binary/public/binary_data.inc:176"
+rust_target = "crates/spyres-binary/src/physics/orbit.rs::build_anomaly_grid"
+python_name = ""
+status = "ported"
+transform = "computed:build_anomaly_grid[1]"
+evidence = "crates/spyres-binary/src/physics/orbit.rs; rust_only"
+issues = []
+notes = "Computed locally on demand via build_anomaly_grid (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:time_step"
+mesa_source = "binary/public/binary_data.inc:97"
+rust_target = "crates/spyres-binary/src/step/timestep.rs::BinaryTimestepControls::donor_time_step_yr"
+python_name = ""
+status = "ported"
+transform = "rename:donor_time_step_yr"
+evidence = "crates/spyres-binary/src/step/timestep.rs; rust_only"
+issues = []
+notes = "Step duration in years tracked in BinaryTimestepControls::donor_time_step_yr (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:using_jdot_mb"
+mesa_source = "binary/public/binary_data.inc:28-31"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::using_jdot_mb"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::using_jdot_mb (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:using_jdot_mb_old"
+mesa_source = "binary/public/binary_data.inc:28-31"
+rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::using_jdot_mb"
+python_name = ""
+status = "ported"
+transform = "snapshot:BinaryStepValues.using_jdot_mb"
+evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
+issues = []
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:warn_binary_extra"
+mesa_source = "binary/public/binary_data.inc:146"
+rust_target = "crates/spyres-binary/src/inlist/controls.rs::BinaryInlistControls::warn_binary_extra"
+python_name = ""
+status = "ported"
+transform = "field:controls.warn_binary_extra"
+evidence = "crates/spyres-binary/src/inlist/controls.rs; rust_only"
+issues = []
+notes = "Stored on BinaryInlistControls::warn_binary_extra (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:wind_xfer_fraction"
+mesa_source = "binary/public/binary_data.inc:113"
+rust_target = "crates/spyres-binary/src/system/rlof.rs::CoupledMdotAccounting::wind_xfer_fraction"
+python_name = "BinarySnapshot.wind_xfer_fraction"
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/rlof.rs; py_read"
+issues = []
+notes = "Stored on CoupledMdotAccounting::wind_xfer_fraction (py_read)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:xtra"
+mesa_source = "binary/public/binary_data.inc:90"
+rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::binary_xtra"
+python_name = ""
+status = "ported"
+transform = "hook_state:BinaryXtra::xtra"
+evidence = "crates/spyres-binary/src/step/extras.rs; rust_only"
+issues = []
+notes = "Held by BinaryExtras handler and serialized via BinaryXtra (rust_only)."
+
+[[rows]]
+kind = "field"
+mesa_name = "binary:xtra_old"
+mesa_source = "binary/public/binary_data.inc:90"
+rust_target = "crates/spyres-binary/src/system/system.rs::BinarySystem::xtra_old"
+python_name = ""
+status = "ported"
+transform = "identity"
+evidence = "crates/spyres-binary/src/system/system.rs; rust_only"
+issues = []
+notes = "Stored on BinarySystem::xtra_old (rust_only)."

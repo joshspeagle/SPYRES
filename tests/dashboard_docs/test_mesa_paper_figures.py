@@ -350,7 +350,7 @@ def test_coverage_map_live_status_bullets_exclude_stale_claims() -> None:
         assert issue in rendered
     assert "deferred_scope" in rendered
     assert "#172" in rendered
-    if any(tg.issue == "#286" for tg in test_gaps):
+    if any(tg.issue == "#1999" for tg in test_gaps):
         assert "op_mono_op4stars" in rendered
         assert "op_mono_master_grid" in rendered
 

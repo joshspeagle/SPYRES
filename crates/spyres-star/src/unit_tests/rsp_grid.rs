@@ -77,7 +77,7 @@ fn test_finish_after_build_model_and_copy_results_match_unguarded_upstream() {
     finish_after_build_model(&mut model);
     assert!(model.prad[0].is_finite() && model.prad[0] > 0.0);
     // `star/private/rsp_def.f90:447`: divides by Vol(k) unconditionally (0/0 -> NaN).
-    assert!(model.prad[1].is_nan());
+    assert_eq!(model.prad[1].to_bits(), 0xFFF8_0000_0000_0000);
 
     model.rho = vec![1.0e-6, 1.0e-6];
     model.aux.rsp.et_rsp = vec![-1.0, 4.0];
@@ -86,7 +86,7 @@ fn test_finish_after_build_model_and_copy_results_match_unguarded_upstream() {
     let dc = RspDerivedConsts::from_config(&model.controls.rsp, 2);
     copy_results(&mut model, &dc).expect("copy_results");
     // `star/private/rsp_def.f90:799`: `sqrt(-1.0)` propagates NaN without clamping.
-    assert!(model.aux.rsp.et_rsp[0].is_nan());
+    assert_eq!(model.aux.rsp.et_rsp[0].to_bits(), 0xFFF8_0000_0000_0000);
     assert_eq!(model.aux.rsp.et_rsp[1].to_bits(), 4.0_f64.to_bits());
 
     // `star/private/rsp_def.f90:524-527`: divides `dm / sum_dm` without
@@ -98,7 +98,7 @@ fn test_finish_after_build_model_and_copy_results_match_unguarded_upstream() {
         .expect_err("NaN Vol stops in mesa_error");
     assert!(err.to_string().contains("set_star_vars"), "{err}");
     assert_eq!(model.xmstar.to_bits(), 0.0_f64.to_bits());
-    assert!(model.dq[0].is_nan());
+    assert_eq!(model.dq[0].to_bits(), 0xFFF8_0000_0000_0000);
 }
 
 /// `copy_results` reads `gradT(2)` for `gradT(1)` (`star/private/rsp_def.f90:814`);

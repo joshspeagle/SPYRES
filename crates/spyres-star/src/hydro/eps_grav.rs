@@ -449,9 +449,9 @@ pub fn eval_eps_grav(model: &mut StarModel) -> Result<(), StarError> {
 
     for k in 0..nz {
         // `other_eps_grav` after the standard value, then the factor
-        // (`star/private/eps_grav.f90:59-66`). Upstream's
-        // `null_other_eps_grav` (`star/other/other_eps_grav.f90`) is the only
-        // `other_eps_grav` here, and it does nothing.
+        // (`star/private/eps_grav.f90:60-64`). Upstream's `null_other_eps_grav`
+        // (`star/other/other_eps_grav.f90`) is the only `other_eps_grav` here,
+        // and it does nothing.
         if model.controls.use_other_eps_grav {
             crate::state::star_other_a::null_other_eps_grav(model, k, dt)?;
         }

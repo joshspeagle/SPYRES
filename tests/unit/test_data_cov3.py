@@ -222,7 +222,7 @@ def test_download_archive_with_size_mismatch_removes_part_file(
     dl_bad = tmp_path / "dl" / "bad.bin"
     with pytest.raises(ValueError, match="Downloaded size mismatch"):
         _archive._download_archive(
-            "https://github.com/org/repo/bad.bin", dl_bad, 10
+            "https://github.com/org/repo/bad.bin", dl_bad, 10, attempts=1
         )
     assert not list((tmp_path / "dl").glob("*.part.*"))
 

@@ -48,22 +48,29 @@ pub enum ImplicitSolverMode {
 }
 
 impl ImplicitSolverMode {
+    pub(crate) fn parse_checked(raw: &str) -> (Self, bool) {
+        if fortran_str_eq(raw, "cubic") {
+            (Self::Cubic, true)
+        } else if fortran_str_eq(raw, "bisect") {
+            (Self::Bisect, true)
+        } else if fortran_str_eq(raw, "both") {
+            (Self::Both, true)
+        } else {
+            (Self::Both, false)
+        }
+    }
+
     /// Parses `&binary_controls::solver_type` (`"cubic"`, `"bisect"`, or `"both"`).
     ///
     /// Upstream compares case-sensitively and replaces any other value by
     /// `"both"` with a warning (`binary/private/binary_mdot.f90:342-348`).
     pub fn parse(raw: &str) -> Result<Self, StarError> {
-        if fortran_str_eq(raw, "cubic") {
-            Ok(Self::Cubic)
-        } else if fortran_str_eq(raw, "bisect") {
-            Ok(Self::Bisect)
-        } else if fortran_str_eq(raw, "both") {
-            Ok(Self::Both)
-        } else {
+        let (mode, recognized) = Self::parse_checked(raw);
+        if !recognized {
             println!(" ERROR: unrecognized b% solver_type{}", raw.trim_end());
             println!(" setting b% solver_type to 'both'");
-            Ok(Self::Both)
         }
+        Ok(mode)
     }
 }
 
@@ -343,6 +350,12 @@ pub struct ImplicitMdotSolver {
     /// Set when the cubic step read a function value never assigned;
     /// [`Self::evaluate_trial_with_context`] turns it into an error.
     read_unset_function: bool,
+    /// Unrecognized `solver_type` deferred until `pick_mdot_for_implicit_rlo`
+    /// runs (`binary/private/binary_mdot.f90:342-348`).
+    pending_unrecognized_solver_type: Option<String>,
+    /// Set when `pick_mdot_for_implicit_rlo` resolves an unrecognized
+    /// `solver_type` so callers mutate `controls.solver_type = "both"`.
+    reset_solver_type_to_both: bool,
 }
 
 impl ImplicitMdotSolver {
@@ -351,9 +364,10 @@ impl ImplicitMdotSolver {
         ctrl: &BinaryInlistControls,
         change_factor: f64,
     ) -> Result<Self, StarError> {
-        let solver_mode = ImplicitSolverMode::parse(&ctrl.solver_type)?;
+        let (solver_mode, recognized) =
+            ImplicitSolverMode::parse_checked(&ctrl.solver_type);
         let is_contact = fortran_str_eq(&ctrl.mdot_scheme, "contact");
-        Ok(Self::new(
+        let mut solver = Self::new(
             ctrl.implicit_scheme_tolerance,
             ctrl.implicit_scheme_tiny_factor,
             change_factor,
@@ -367,7 +381,19 @@ impl ImplicitMdotSolver {
             solver_mode,
             is_contact,
             ctrl.report_rlo_solver_progress,
-        ))
+        );
+        if !recognized {
+            solver.pending_unrecognized_solver_type =
+                Some(ctrl.solver_type.clone());
+        }
+        Ok(solver)
+    }
+
+    /// Consumes whether `pick_mdot_for_implicit_rlo` resolved an unrecognized
+    /// `solver_type` and fell back to `"both"`
+    /// (`binary/private/binary_mdot.f90:342-348`).
+    pub(crate) fn take_reset_solver_type_to_both(&mut self) -> bool {
+        std::mem::take(&mut self.reset_solver_type_to_both)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -410,6 +436,8 @@ impl ImplicitMdotSolver {
             f_hi: 0.0,
             f_set: [false; 2],
             read_unset_function: false,
+            pending_unrecognized_solver_type: None,
+            reset_solver_type_to_both: false,
         }
     }
 
@@ -834,6 +862,11 @@ impl ImplicitMdotSolver {
         }
 
         // `pick_mdot_for_implicit_rlo` (`binary_mdot.f90:324-425`).
+        if let Some(raw) = self.pending_unrecognized_solver_type.take() {
+            println!(" ERROR: unrecognized b% solver_type{}", raw.trim_end());
+            println!(" setting b% solver_type to 'both'");
+            self.reset_solver_type_to_both = true;
+        }
         let starting_mdot = -self.starting_mdot_cgs;
         let raw_next = if self.have_lo && self.have_hi {
             let do_cubic = (num_tries.is_multiple_of(2)

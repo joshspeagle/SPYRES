@@ -16,7 +16,6 @@ use spyres_chem::elements::{EL_NAME, MAX_EL_Z};
 use spyres_chem::nuclides::NuclideCatalog;
 
 use crate::controls::StarError;
-use crate::micro::micro::change_model_network_with_adjust;
 use crate::state::model::StarModel;
 
 /// Smallest and largest neutron number per element over every isotope in the
@@ -76,11 +75,29 @@ fn fortran_a8(s: &str) -> String {
 ///
 /// # Errors
 /// Returns [`StarError::IoError`] if the net files cannot be written and
-/// propagates [`change_model_network_with_adjust`] errors.
-#[allow(clippy::too_many_lines)]
+/// propagates [`crate::micro::micro::change_model_network_with_adjust`] errors.
 pub fn check_adjust_net(
     model: &mut StarModel,
     case_dir: &Path,
+) -> Result<(), StarError> {
+    check_adjust_net_with_extras(
+        model,
+        case_dir,
+        &mut crate::inlist::runner::DefaultStarExtras,
+    )
+}
+
+/// [`check_adjust_net`] forwarding `extras` into
+/// [`crate::micro::micro::change_model_network_with_adjust_and_extras`].
+///
+/// # Errors
+/// Returns [`StarError::IoError`] if the net files cannot be written and
+/// propagates [`crate::micro::micro::change_model_network_with_adjust_and_extras`] errors.
+#[allow(clippy::too_many_lines)]
+pub fn check_adjust_net_with_extras(
+    model: &mut StarModel,
+    case_dir: &Path,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
 ) -> Result<(), StarError> {
     let job = &model.job;
     let (min_x_for_keep, min_x_for_n, min_x_for_add) =
@@ -317,7 +334,13 @@ pub fn check_adjust_net(
 
     // `adjust_net.f90:218-235`: `adjust_abundances_for_new_isos = .false.`
     // (`:55`).
-    change_model_network_with_adjust(model, &net_name, Some(case_dir), false)?;
+    crate::micro::micro::change_model_network_with_adjust_and_extras(
+        model,
+        &net_name,
+        Some(case_dir),
+        false,
+        extras,
+    )?;
     if model.job.net_name.trim_end_matches(' ') != net_name {
         return Err(StarError::InvalidInput(format!(
             "check_adjust_net: failed to change net to {net_name} (star/private/adjust_net.f90:226-231)"

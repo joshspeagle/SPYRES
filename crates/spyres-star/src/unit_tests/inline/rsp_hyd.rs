@@ -131,21 +131,22 @@ fn test_hyd_f_max_mesa_and_compressing_innermost_cell_error() {
     assert_eq!(get_phot_l_and_r(&model).0.to_bits(), 1.0_f64.to_bits());
     model.lum[0] = -0.0;
     assert_eq!(get_phot_l_and_r(&model).0.to_bits(), 1.0_f64.to_bits());
-    model.lum[0] = f64::NAN;
-    assert!(get_phot_l_and_r(&model).0.is_nan());
+    model.lum[0] = f64::from_bits(0x7FF8_0000_0000_0000);
+    assert_eq!(get_phot_l_and_r(&model).0.to_bits(), 0x7FF8_0000_0000_0000);
     model.lum[0] = 10.0;
     model.controls.tau_factor = 0.1;
     model.tau_base = 1.0;
-    model.l_center = f64::NAN;
+    model.l_center = f64::from_bits(0x7FF8_0000_0000_0000);
     model.nz = 1;
-    assert!(get_phot_l_and_r(&model).0.is_nan());
+    assert_eq!(get_phot_l_and_r(&model).0.to_bits(), 0x7FF8_0000_0000_0000);
     model.nz = 2;
     model.controls.tau_factor = 1.0;
 
     // `set_1st_iter_r_using_v_start` (`rsp_step.o:0x114ca, 0x114ac`):
     // `eh1 = NaN` in `f_max_mesa(eh1, f_max_mesa(1.0 / ehjt, 1.0))` keeps `src`.
     model.aux.rsp.r_start_rsp = vec![2.0e10, 1.0e10];
-    model.aux.rsp.v_start_rsp = vec![-1.6e9, f64::NAN];
+    model.aux.rsp.v_start_rsp =
+        vec![-1.6e9, f64::from_bits(0x7FF8_0000_0000_0000)];
     model.v_center = 0.0;
     model.dt = 10.0;
     set_1st_iter_r_using_v_start(&mut model);
@@ -153,7 +154,7 @@ fn test_hyd_f_max_mesa_and_compressing_innermost_cell_error() {
         model.r[0].to_bits(),
         (2.0e10_f64 + 10.0 * (-1.6e9)).to_bits()
     );
-    assert!(model.r[1].is_nan());
+    assert_eq!(model.r[1].to_bits(), 0x7FF8_0000_0000_0000);
 
     let mut model3 = StarModel::new(
         3,
@@ -292,66 +293,36 @@ fn test_rsp2_nan_propagation_maxval_and_time_center_boundary() {
 
     // `rsp2` unclamped IEEE `NaN` propagation.
     let cfg = Rsp2Config::default();
-    assert!(compute_rsp2_uq_face(1.0, f64::NAN, 5.0e10, 1.0e28).is_nan());
+    let qnan = f64::from_bits(0x7FF8_0000_0000_0000);
+    assert_eq!(
+        compute_rsp2_uq_face(1.0, qnan, 5.0e10, 1.0e28).to_bits(),
+        0x7FF8_0000_0000_0000
+    );
     let z_nan = eval_rsp2_zone(
-        f64::NAN,
-        1.0e4,
-        1.0e-5,
-        1.0e10,
-        1.0e8,
-        0.4,
-        1.0,
-        1.0,
-        1.0e8,
-        0.5,
-        5.1e10,
-        5.0e10,
-        0.0,
-        0.0,
-        1.0e28,
-        0.0,
-        &cfg,
+        qnan, 1.0e4, 1.0e-5, 1.0e10, 1.0e8, 0.4, 1.0, 1.0, 1.0e8, 0.5, 5.1e10,
+        5.0e10, 0.0, 0.0, 1.0e28, 0.0, &cfg,
     );
-    assert!(z_nan.chi_turb.is_nan() && z_nan.source_s.is_nan());
+    assert_eq!(z_nan.chi_turb.to_bits(), 0x7FF8_0000_0000_0000);
+    assert_eq!(z_nan.source_s.to_bits(), 0x7FF8_0000_0000_0000);
     let f_nan = eval_rsp2_face(
-        5.0e10,
-        1.0e-5,
-        1.0e4,
-        1.0e10,
-        6.67e-8,
-        1.0e33,
-        0.4,
-        1.0e8,
-        f64::NAN,
-        1.0e5,
-        1.0e5,
-        1.0e16,
-        1.1e16,
-        23.0,
-        23.1,
-        0.0,
-        0.0,
-        1.0e28,
-        &cfg,
+        5.0e10, 1.0e-5, 1.0e4, 1.0e10, 6.67e-8, 1.0e33, 0.4, 1.0e8, qnan,
+        1.0e5, 1.0e5, 1.0e16, 1.1e16, 23.0, 23.1, 0.0, 0.0, 1.0e28, &cfg,
     );
-    assert!(f_nan.l_r.is_nan());
-    assert!(solve_stationary_rsp2_w(
-        1.0e4,
-        1.0e-5,
-        1.0e10,
-        1.0e8,
-        0.4,
-        1.0,
-        1.0,
-        1.0e8,
-        f64::NAN,
-        &cfg
-    )
-    .is_nan());
+    assert_eq!(f_nan.l_r.to_bits(), 0x7FF8_0000_0000_0000);
+    assert_eq!(
+        solve_stationary_rsp2_w(
+            1.0e4, 1.0e-5, 1.0e10, 1.0e8, 0.4, 1.0, 1.0, 1.0e8, qnan, &cfg
+        )
+        .to_bits(),
+        0x7FF8_0000_0000_0000
+    );
 
     // `maxval_mesa_f64` (`hydro_rsp2.o:0x7c17-0x7c94`).
-    assert_eq!(maxval_mesa_f64(&[f64::NAN, -5.0, f64::NAN, -2.0]), -2.0);
-    assert!(maxval_mesa_f64(&[f64::NAN, f64::NAN]).is_nan());
+    assert_eq!(maxval_mesa_f64(&[qnan, -5.0, qnan, -2.0]), -2.0);
+    assert_eq!(
+        maxval_mesa_f64(&[qnan, qnan]).to_bits(),
+        0x7FF8_0000_0000_0000
+    );
     assert_eq!(maxval_mesa_f64(&[0.0, -0.0]).to_bits(), 0.0_f64.to_bits());
     assert_eq!(
         maxval_mesa_f64(&[-0.0, 0.0]).to_bits(),
@@ -359,7 +330,7 @@ fn test_rsp2_nan_propagation_maxval_and_time_center_boundary() {
     );
     assert_eq!(f_max_mesa(1.0, -0.0).to_bits(), 1.0_f64.to_bits());
     assert_eq!(f_max_mesa(0.0, -0.0).to_bits(), (-0.0_f64).to_bits());
-    assert!(f_max_mesa(1.0, f64::NAN).is_nan());
+    assert_eq!(f_max_mesa(1.0, qnan).to_bits(), 0x7FF8_0000_0000_0000);
 
     // The `RSP2` engine routines are tested in `rsp/rsp2_eqns.rs`.
 }

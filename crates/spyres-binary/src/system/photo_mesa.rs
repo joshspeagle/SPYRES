@@ -24,29 +24,70 @@ pub const MAXLEN_BINARY_HISTORY_COLUMN_NAME: usize = 80;
 /// The 38 `real(dp)` values from `mtransfer_rate` to
 /// `min_binary_separation` (`binary_photos.f90:90-110`), in upstream order.
 pub const ORBIT_REAL_NAMES: [&str; 38] = [
-    "mtransfer_rate", "mtransfer_rate_old", "angular_momentum_j",
-    "angular_momentum_j_old", "separation", "separation_old", "eccentricity",
-    "eccentricity_old", "rl_relative_gap(1)", "rl_relative_gap_old(1)",
-    "rl_relative_gap(2)", "rl_relative_gap_old(2)", "r(1)", "r_old(1)", "r(2)",
-    "r_old(2)", "rl(1)", "rl_old(1)", "rl(2)", "rl_old(2)", "m(1)", "m_old(1)",
-    "m(2)", "m_old(2)", "dt", "dt_old", "env(1)", "env_old(1)", "env(2)",
-    "env_old(2)", "eq_initial_bh_mass", "period", "period_old", "max_timestep",
-    "max_timestep_old", "change_factor", "change_factor_old",
+    "mtransfer_rate",
+    "mtransfer_rate_old",
+    "angular_momentum_j",
+    "angular_momentum_j_old",
+    "separation",
+    "separation_old",
+    "eccentricity",
+    "eccentricity_old",
+    "rl_relative_gap(1)",
+    "rl_relative_gap_old(1)",
+    "rl_relative_gap(2)",
+    "rl_relative_gap_old(2)",
+    "r(1)",
+    "r_old(1)",
+    "r(2)",
+    "r_old(2)",
+    "rl(1)",
+    "rl_old(1)",
+    "rl(2)",
+    "rl_old(2)",
+    "m(1)",
+    "m_old(1)",
+    "m(2)",
+    "m_old(2)",
+    "dt",
+    "dt_old",
+    "env(1)",
+    "env_old(1)",
+    "env(2)",
+    "env_old(2)",
+    "eq_initial_bh_mass",
+    "period",
+    "period_old",
+    "max_timestep",
+    "max_timestep_old",
+    "change_factor",
+    "change_factor_old",
     "min_binary_separation",
 ];
 
 /// The 8 `real(dp)` common-envelope onset values (`binary_photos.f90:121-123`).
 pub const CE_INITIAL_NAMES: [&str; 8] = [
-    "CE_initial_radius", "CE_initial_separation", "CE_initial_Mdonor",
-    "CE_initial_Maccretor", "CE_initial_age", "CE_initial_model_number",
-    "CE_b_initial_age", "CE_b_initial_model_number",
+    "CE_initial_radius",
+    "CE_initial_separation",
+    "CE_initial_Mdonor",
+    "CE_initial_Maccretor",
+    "CE_initial_age",
+    "CE_initial_model_number",
+    "CE_b_initial_age",
+    "CE_b_initial_model_number",
 ];
 
 /// The 10 `real(dp)` common-envelope pairs (`binary_photos.f90:126-130`).
 pub const CE_PAIR_NAMES: [&str; 10] = [
-    "CE_lambda1", "CE_lambda1_old", "CE_lambda2", "CE_lambda2_old",
-    "CE_Ebind1", "CE_Ebind1_old", "CE_Ebind2", "CE_Ebind2_old",
-    "CE_years_detached", "CE_years_detached_old",
+    "CE_lambda1",
+    "CE_lambda1_old",
+    "CE_lambda2",
+    "CE_lambda2_old",
+    "CE_Ebind1",
+    "CE_Ebind1_old",
+    "CE_Ebind2",
+    "CE_Ebind2_old",
+    "CE_years_detached",
+    "CE_years_detached_old",
 ];
 
 /// One MESA 26.4.1 binary photo (`binary_photos.f90:72-161`).
@@ -159,7 +200,8 @@ impl MesaBinaryPhoto {
         if self.number_of_history_columns > 0 {
             w.logicals(&self.history_value_is_integer).end_record();
             for name in &self.history_names {
-                w.chars(name, MAXLEN_BINARY_HISTORY_COLUMN_NAME).end_record();
+                w.chars(name, MAXLEN_BINARY_HISTORY_COLUMN_NAME)
+                    .end_record();
             }
         }
         if let Some(profiles) = &self.ce_profiles {
@@ -185,15 +227,13 @@ impl MesaBinaryPhoto {
     /// record, a record read short or long, or a CE profile record whose
     /// length is not a multiple of 6 values.
     pub fn decode(bytes: &[u8]) -> Result<Self, StarError> {
-        decode_inner(bytes).map_err(|e| {
-            StarError::IoError(format!("MESA binary photo: {e}"))
-        })
+        decode_inner(bytes)
+            .map_err(|e| StarError::IoError(format!("MESA binary photo: {e}")))
     }
 
     fn check_lengths(&self) -> Result<(), StarError> {
         let n2 = 2 * BINARY_NUM_XTRA_VALS;
-        let nh =
-            usize::try_from(self.number_of_history_columns).unwrap_or(0);
+        let nh = usize::try_from(self.number_of_history_columns).unwrap_or(0);
         if self.orbit.len() != ORBIT_REAL_NAMES.len() {
             return Err(StarError::InvalidInput(format!(
                 "MESA binary photo: orbit holds {} values, expected {}",
@@ -296,7 +336,10 @@ fn decode_inner(bytes: &[u8]) -> Result<MesaBinaryPhoto, String> {
     p.need_to_set_history_names_etc = r.logical()?;
     r.end_record()?;
     let nh = usize::try_from(p.number_of_history_columns).map_err(|_| {
-        format!("negative history column count {}", p.number_of_history_columns)
+        format!(
+            "negative history column count {}",
+            p.number_of_history_columns
+        )
     })?;
     if nh > 0 {
         p.history_value_is_integer = r.next_record()?.logicals(nh)?;

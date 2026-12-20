@@ -582,3 +582,338 @@ fn extras_nu_max_guard_after_get_chi2_just_call_my_extras_and_save_mode() {
         Some("AsteroModeSaveError")
     );
 }
+
+#[test]
+fn checking_age_zero_max_years_has_no_cold_or_sentinel_fallback() {
+    let ctrl = AsteroSearchControls {
+        eval_chi2_at_target_age_only: true,
+        age_target: 1000.0,
+        num_smaller_steps_before_age_target: 50,
+        dt_for_smaller_steps_before_age_target: 2.0,
+        max_yrs_dt_when_cold: 100.0,
+        ..AsteroSearchControls::default()
+    };
+    let mut model = zams_model();
+    model.model_number = 5;
+    model.star_age = 900.0;
+    model.controls.max_years_for_timestep = 0.0;
+    model.dt_next = 10.0 * SECYER;
+
+    let root = std::env::temp_dir();
+    let mut hooks = ScriptedHooks {
+        rcz_result: Ok(0.71),
+        calls: 0,
+    };
+    let mut extras = make_extras(&ctrl, &mut hooks, &root);
+
+    extras
+        .apply_checking_age_dt_limit(&mut model)
+        .expect("max_years_for_timestep == 0 yields +inf n and leaves dt");
+    assert_eq!(model.controls.max_years_for_timestep, 0.0);
+    assert!(!extras.astero_using_revised_max_yr_dt);
+    assert!(!model.aux.step_hist.astero_using_revised_max_yr_dt);
+    assert_eq!(extras.astero_max_dt_next, 1.0e99);
+}
+
+#[test]
+fn checking_age_unconditionally_restores_nonpositive_revised_max_yr_dt() {
+    let ctrl = AsteroSearchControls {
+        eval_chi2_at_target_age_only: true,
+        age_target: 200.0,
+        num_smaller_steps_before_age_target: 50,
+        dt_for_smaller_steps_before_age_target: 2.0,
+        ..AsteroSearchControls::default()
+    };
+    let root = std::env::temp_dir();
+
+    // Case 1: revised `0.0` overwrites `10.0`, producing `n = +inf` so no reduction runs.
+    let mut model_zero = zams_model();
+    model_zero.model_number = 6;
+    model_zero.star_age = 100.0;
+    model_zero.controls.max_years_for_timestep = 10.0;
+    let mut hooks = ScriptedHooks {
+        rcz_result: Ok(0.71),
+        calls: 0,
+    };
+    let mut extras_zero = make_extras(&ctrl, &mut hooks, &root);
+    extras_zero.astero_using_revised_max_yr_dt = true;
+    extras_zero.astero_revised_max_yr_dt = 0.0;
+    extras_zero
+        .apply_checking_age_dt_limit(&mut model_zero)
+        .expect("restores 0.0 unconditionally");
+    assert_eq!(model_zero.controls.max_years_for_timestep, 0.0);
+    assert_eq!(extras_zero.astero_revised_max_yr_dt, 0.0);
+
+    // Case 2: negative revised `-5.0` sets `prev_max_years = -5.0` (so `min_max = -2.5`
+    // does not clamp `2.0` up to `10.0 * 0.5 = 5.0`).
+    let mut model_neg = zams_model();
+    model_neg.model_number = 7;
+    model_neg.star_age = 100.0;
+    model_neg.controls.max_years_for_timestep = 10.0;
+    model_neg.controls.ts_stop.reduction_factor_for_max_timestep = 0.5;
+    let mut extras_neg = make_extras(&ctrl, &mut hooks, &root);
+    extras_neg.astero_using_revised_max_yr_dt = true;
+    extras_neg.astero_revised_max_yr_dt = -5.0;
+    extras_neg
+        .apply_checking_age_dt_limit(&mut model_neg)
+        .expect("restores negative revised max_yr_dt unconditionally");
+    assert!((model_neg.controls.max_years_for_timestep - 2.0).abs() <= 1.0e-12);
+    assert!((extras_neg.astero_revised_max_yr_dt - 2.0).abs() <= 1.0e-12);
+}
+
+#[test]
+fn checking_age_sub_dt_sm_uses_i_zero_plus_one() {
+    let ctrl = AsteroSearchControls {
+        eval_chi2_at_target_age_only: true,
+        age_target: 100.5,
+        num_smaller_steps_before_age_target: 50,
+        dt_for_smaller_steps_before_age_target: 1.0,
+        ..AsteroSearchControls::default()
+    };
+    let mut model = zams_model();
+    model.model_number = 8;
+    model.star_age = 100.0;
+    model.controls.max_years_for_timestep = 0.25;
+    model.controls.ts_stop.reduction_factor_for_max_timestep = 0.5;
+
+    let root = std::env::temp_dir();
+    let mut hooks = ScriptedHooks {
+        rcz_result: Ok(0.71),
+        calls: 0,
+    };
+    let mut extras = make_extras(&ctrl, &mut hooks, &root);
+    extras
+        .apply_checking_age_dt_limit(&mut model)
+        .expect("sub-dt_sm remaining_years divides by i + 1 = 1");
+    assert!((model.controls.max_years_for_timestep - 0.5).abs() <= 1.0e-12);
+}
+
+fn run_checking_age_stdout_probe(mode: &str) -> Vec<String> {
+    let exe = std::env::current_exe().expect("current test executable");
+    let output = std::process::Command::new(exe)
+        .args([
+            "--exact",
+            "search::track_extras::tests::checking_age_stdout_probe_worker",
+            "--nocapture",
+        ])
+        .env("SPYRES_CHECK_AGE_STDOUT_PROBE", mode)
+        .output()
+        .expect("spawn checking_age stdout probe");
+    assert!(
+        output.status.success(),
+        "probe mode '{mode}' failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let stdout = String::from_utf8(output.stdout).expect("utf-8 stdout");
+    let lines: Vec<String> = stdout.lines().map(String::from).collect();
+    let start = lines
+        .iter()
+        .position(|l| l == "SPYRES_CHECK_AGE_PROBE_BEGIN")
+        .expect("probe start marker")
+        + 1;
+    let end = lines
+        .iter()
+        .position(|l| l == "SPYRES_CHECK_AGE_PROBE_END")
+        .expect("probe end marker");
+    lines[start..end].to_vec()
+}
+
+#[test]
+fn checking_age_stdout_probe_worker() {
+    let Ok(mode) = std::env::var("SPYRES_CHECK_AGE_STDOUT_PROBE") else {
+        return;
+    };
+    let root = std::env::temp_dir();
+    let mut hooks = ScriptedHooks {
+        rcz_result: Ok(0.71),
+        calls: 0,
+    };
+    let mut model = zams_model();
+    println!("SPYRES_CHECK_AGE_PROBE_BEGIN");
+    match mode.as_str() {
+        "begin_reducing" => {
+            let ctrl = AsteroSearchControls {
+                eval_chi2_at_target_age_only: true,
+                age_target: 200.0,
+                age_sigma: 10.0,
+                num_smaller_steps_before_age_target: 50,
+                dt_for_smaller_steps_before_age_target: 2.0,
+                ..AsteroSearchControls::default()
+            };
+            model.model_number = 286;
+            model.star_age = 100.0;
+            model.controls.max_years_for_timestep = 10.0;
+            model.controls.ts_stop.reduction_factor_for_max_timestep = 0.98;
+            let mut extras = make_extras(&ctrl, &mut hooks, &root);
+            extras.apply_checking_age_dt_limit(&mut model).expect("ok");
+        }
+        "reducing" => {
+            let ctrl = AsteroSearchControls {
+                eval_chi2_at_target_age_only: true,
+                age_target: 200.0,
+                age_sigma: 10.0,
+                num_smaller_steps_before_age_target: 50,
+                dt_for_smaller_steps_before_age_target: 2.0,
+                ..AsteroSearchControls::default()
+            };
+            model.model_number = 290;
+            model.star_age = 100.0;
+            model.controls.max_years_for_timestep = 10.0;
+            model.controls.ts_stop.reduction_factor_for_max_timestep = 0.98;
+            let mut extras = make_extras(&ctrl, &mut hooks, &root);
+            extras.astero_using_revised_max_yr_dt = true;
+            extras.astero_revised_max_yr_dt = 10.0;
+            extras.apply_checking_age_dt_limit(&mut model).expect("ok");
+        }
+        "remaining_steps_and_years" => {
+            let ctrl = AsteroSearchControls {
+                eval_chi2_at_target_age_only: true,
+                age_target: 200.0,
+                age_sigma: 10.0,
+                num_smaller_steps_before_age_target: 60,
+                dt_for_smaller_steps_before_age_target: 2.0,
+                ..AsteroSearchControls::default()
+            };
+            model.model_number = 430;
+            model.star_age = 100.0;
+            model.controls.max_years_for_timestep = 2.0;
+            model.controls.ts_stop.reduction_factor_for_max_timestep = 0.5;
+            let mut extras = make_extras(&ctrl, &mut hooks, &root);
+            extras.astero_using_revised_max_yr_dt = true;
+            extras.astero_revised_max_yr_dt = 2.0;
+            extras.apply_checking_age_dt_limit(&mut model).expect("ok");
+        }
+        "remaining_years" => {
+            let ctrl = AsteroSearchControls {
+                eval_chi2_at_target_age_only: true,
+                age_target: 200.0,
+                age_sigma: 10.0,
+                num_smaller_steps_before_age_target: 50,
+                dt_for_smaller_steps_before_age_target: 2.0,
+                ..AsteroSearchControls::default()
+            };
+            model.model_number = 12;
+            model.star_age = 100.0;
+            model.controls.max_years_for_timestep = 5.0;
+            model.controls.ts_stop.reduction_factor_for_max_timestep = 1.0;
+            let mut extras = make_extras(&ctrl, &mut hooks, &root);
+            extras.astero_using_revised_max_yr_dt = true;
+            extras.astero_revised_max_yr_dt = 5.0;
+            extras.apply_checking_age_dt_limit(&mut model).expect("ok");
+        }
+        "remaining_le_max_years" => {
+            let ctrl = AsteroSearchControls {
+                eval_chi2_at_target_age_only: true,
+                age_target: 100.25,
+                age_sigma: 0.5,
+                num_smaller_steps_before_age_target: 50,
+                dt_for_smaller_steps_before_age_target: 1.0,
+                ..AsteroSearchControls::default()
+            };
+            model.model_number = 5;
+            model.star_age = 100.0;
+            model.controls.max_years_for_timestep = 10.0;
+            let mut extras = make_extras(&ctrl, &mut hooks, &root);
+            extras.apply_checking_age_dt_limit(&mut model).expect("ok");
+        }
+        "bad_age_controls" => {
+            let ctrl = AsteroSearchControls {
+                eval_chi2_at_target_age_only: true,
+                num_smaller_steps_before_age_target: 0,
+                dt_for_smaller_steps_before_age_target: 0.0,
+                ..AsteroSearchControls::default()
+            };
+            let mut extras = make_extras(&ctrl, &mut hooks, &root);
+            let err = extras
+                .apply_checking_age_dt_limit(&mut model)
+                .expect_err("must reject nonpositive age controls");
+            assert!(
+                matches!(err, ExtrasDirective::Terminate(ref m) if m.is_empty())
+            );
+            assert_eq!(
+                extras.astero_termination_reason.as_deref(),
+                Some("AsteroAgeControlsError")
+            );
+        }
+        "bad_max_years" => {
+            let ctrl = AsteroSearchControls {
+                include_age_in_chi2_spectro: true,
+                age_target: 200.0,
+                age_sigma: 10.0,
+                num_smaller_steps_before_age_target: 50,
+                dt_for_smaller_steps_before_age_target: 2.0,
+                ..AsteroSearchControls::default()
+            };
+            model.model_number = 7;
+            model.star_age = 200.0;
+            model.controls.max_years_for_timestep = 5.0;
+            let mut extras = make_extras(&ctrl, &mut hooks, &root);
+            let err = extras
+                .apply_checking_age_dt_limit(&mut model)
+                .expect_err("must reject bad max_years_for_timestep");
+            assert!(
+                matches!(err, ExtrasDirective::Terminate(ref m) if m.is_empty())
+            );
+            assert_eq!(
+                extras.astero_termination_reason.as_deref(),
+                Some("AsteroBadMaxYearsTimestep")
+            );
+        }
+        other => panic!("unexpected probe mode '{other}'"),
+    }
+    println!("SPYRES_CHECK_AGE_PROBE_END");
+}
+
+#[test]
+fn checking_age_stdout_matches_mesa_formats() {
+    assert_eq!(
+        run_checking_age_stdout_probe("begin_reducing"),
+        vec![
+            "       (age_target - star_age)/age_sigma   286       10.0000000000",
+            "        begin reducing max timestep prior to age target         286    1.0000000000000000D+02",
+        ],
+    );
+    assert_eq!(
+        run_checking_age_stdout_probe("reducing"),
+        vec![
+            "       (age_target - star_age)/age_sigma   290       10.0000000000",
+            "              reducing max timestep prior to age target         290    1.0000000000000000D+02",
+        ],
+    );
+    assert_eq!(
+        run_checking_age_stdout_probe("remaining_steps_and_years"),
+        vec![
+            "       (age_target - star_age)/age_sigma   430       10.0000000000",
+            "             remaining steps and years until age target         430          50    1.0000000000000000D+02",
+        ],
+    );
+    assert_eq!(
+        run_checking_age_stdout_probe("remaining_years"),
+        vec![
+            "       (age_target - star_age)/age_sigma    12       10.0000000000",
+            "                       remaining_years until age target          12    1.0000000000000000D+02",
+        ],
+    );
+    assert_eq!(
+        run_checking_age_stdout_probe("remaining_le_max_years"),
+        vec![
+            "       (age_target - star_age)/age_sigma     5        0.5000000000",
+        ],
+    );
+    assert_eq!(
+        run_checking_age_stdout_probe("bad_age_controls"),
+        vec![
+            " ERROR: must set num_smaller_steps_before_age_target",
+            " and dt_for_smaller_steps_before_age_target",
+        ],
+    );
+    assert_eq!(
+        run_checking_age_stdout_probe("bad_max_years"),
+        vec![
+            "       (age_target - star_age)/age_sigma     7        0.0000000000",
+            "                 dt_for_smaller_steps_before_age_target    2.0000000000000000D+00",
+            "                                 max_years_for_timestep    5.0000000000000000D+00",
+        ],
+    );
+}
