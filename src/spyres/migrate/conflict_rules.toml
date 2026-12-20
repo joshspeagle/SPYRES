@@ -90,9 +90,9 @@ near_zams_relax_initial_surface_rotation_v = false
 new_omega = 0.0
 new_surface_rotation_v = 0.0
 new_omega_div_omega_crit = 0.0
-new_Z = 0.0
-new_Y = 0.0
-new_mass = 0.0
+new_Z = -1
+new_Y = -1
+new_mass = -1
 initial_h1 = -1.0
 initial_h2 = -1.0
 initial_he3 = -1.0
@@ -100,8 +100,8 @@ initial_he4 = -1.0
 change_net = false
 change_initial_net = false
 new_net_name = ""
-pre_ms_relax_num_steps = 100
-initial_model_relax_num_steps = 100
+pre_ms_relax_num_steps = 300
+initial_model_relax_num_steps = 10
 
 [defaults.controls]
 do_element_diffusion = false
@@ -262,7 +262,7 @@ upstream_ref = "star/private/evolve.f90:634"
 prefix = "high_logT_op_mono_full_on > 0 or do_element_diffusion"
 kind = "op_mono_or_diffusion"
 gate_control = "controls.do_element_diffusion"
-upstream_ref = "star/private/diffusion.f90:192"
+upstream_ref = "star/private/kap_support.f90:153"
 
 [[inert_gate_predicates]]
 prefix = "do_conv_premix"
@@ -514,20 +514,20 @@ prefix = "change_u_flag or change_initial_u_flag"
 kind = "any_true"
 controls = ["star_job.change_u_flag", "star_job.change_initial_u_flag"]
 gate_control = "star_job.change_u_flag"
-upstream_ref = "star/defaults/star_job.defaults:1536"
+upstream_ref = "star/job/run_star_support.f90:2058-2059"
 
 [[inert_gate_predicates]]
 prefix = "change_v_flag or change_initial_v_flag"
 kind = "any_true"
 controls = ["star_job.change_v_flag", "star_job.change_initial_v_flag"]
 gate_control = "star_job.change_v_flag"
-upstream_ref = "star/defaults/star_job.defaults:1506"
+upstream_ref = "star/job/run_star_support.f90:2056-2057"
 
 [[inert_gate_predicates]]
 prefix = "relaxation phase"
 kind = "relaxation_phase"
 gate_control = "star_job.create_pre_main_sequence_model"
-upstream_ref = "star/private/struct_burn_mix.f90:522"
+upstream_ref = "star/private/relax.f90:3991"
 
 [[inert_gate_predicates]]
 prefix = "cool_wind_RGB/AGB_scheme == 'Blocker'"
@@ -904,7 +904,6 @@ namelist = "kap"
 left = "kap_Type2_full_off_X"
 right = "kap_Type2_full_on_X"
 require_ge = true
-guard = "kap.use_Type2_opacities"
 severity = "error"
 upstream_ref = "kap/private/kap_ctrls_io.f90:252-256; kap/private/kap_eval.f90:568-575"
 message = "kap.kap_Type2_full_off_X must be >= kap.kap_Type2_full_on_X."
@@ -916,8 +915,8 @@ namelist = "kap"
 left = "kap_Type2_full_off_X"
 threshold = 0.71
 op = "le"
-guard = "kap.use_Type2_opacities"
-upstream_ref = "kap/private/kap_ctrls_io.f90:242-244"
+severity = "error"
+upstream_ref = "kap/private/kap_ctrls_io.f90:242-246"
 message = "kap.kap_Type2_full_off_X must be <= 0.71."
 
 [[blend_ordering_rules]]
@@ -927,8 +926,8 @@ namelist = "kap"
 left = "kap_Type2_full_on_X"
 threshold = 0.71
 op = "le"
-guard = "kap.use_Type2_opacities"
-upstream_ref = "kap/private/kap_ctrls_io.f90:247-249"
+severity = "error"
+upstream_ref = "kap/private/kap_ctrls_io.f90:247-251"
 message = "kap.kap_Type2_full_on_X must be <= 0.71."
 
 [[blend_ordering_rules]]
@@ -938,8 +937,8 @@ namelist = "kap"
 left = "kap_Type2_full_off_dZ"
 right = "kap_Type2_full_on_dZ"
 require_le = true
-guard = "kap.use_Type2_opacities"
-upstream_ref = "kap/private/kap_ctrls_io.f90:257-259"
+severity = "error"
+upstream_ref = "kap/private/kap_ctrls_io.f90:257-261"
 message = "kap.kap_Type2_full_off_dZ must be <= kap.kap_Type2_full_on_dZ."
 
 [[blend_ordering_rules]]

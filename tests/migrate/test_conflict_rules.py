@@ -8,6 +8,7 @@ import subprocess
 import sys
 import textwrap
 import tomllib
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from spyres.testing.harness import gap_markers
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CORPUS_DIR = REPO_ROOT / "tests" / "fixtures" / "settings_conflict_corpus"
 _UPSTREAM_SITE_RE = re.compile(r"([A-Za-z0-9_./-]+\.(?:f90|defaults|md)):(\d+)")
+_SYNTH_EXTRAS_REL = "src/run_star_extras.f90"
 
 
 def _write(path: Path, text: str) -> Path:
@@ -69,6 +71,25 @@ def test_declarative_conflict_rules_table_and_upstream_refs() -> None:
 
     for ref in raw_refs:
         assert ref and _UPSTREAM_SITE_RE.search(ref), f"Missing ref: {ref!r}"
+
+    pred_by_kind = {
+        str(entry.get("kind", "")): str(entry.get("upstream_ref", ""))
+        for entry in tbl.inert_gate_predicates
+    }
+    assert pred_by_kind["op_mono_or_diffusion"] == (
+        "star/private/kap_support.f90:153"
+    )
+    assert pred_by_kind["relaxation_phase"] == "star/private/relax.f90:3991"
+    pred_by_prefix = {
+        str(entry.get("prefix", "")): str(entry.get("upstream_ref", ""))
+        for entry in tbl.inert_gate_predicates
+    }
+    assert pred_by_prefix["change_u_flag or change_initial_u_flag"] == (
+        "star/job/run_star_support.f90:2058-2059"
+    )
+    assert pred_by_prefix["change_v_flag or change_initial_v_flag"] == (
+        "star/job/run_star_support.f90:2056-2057"
+    )
 
     # When $MESA_DIR is configured, verify every cited file:line exists on disk.
     mesa_dir = gap_markers.require_mesa_test_inputs_dir()
@@ -563,12 +584,246 @@ def test_policy_wildcards_case_insensitivity_and_notes(
     assert not pwarns
 
 
-def _matches_expected_subject(actual: str, expected: str) -> bool:
-    if actual.lower() == expected.lower():
-        return True
-    if actual.lower().replace("+", "->") == expected.lower():
-        return True
-    return False
+def test_conflict_rules_defaults_match_mesa_defaults() -> None:
+    """Validate [defaults.*] against MESA .defaults via resolver reader."""
+    mesa_dir = gap_markers.require_mesa_test_inputs_dir()
+    if mesa_dir is None:
+        return
+
+    raw = tomllib.loads(
+        conflict_rules.DEFAULT_CONFLICT_RULES_PATH.read_text(encoding="utf-8")
+    )
+    defaults_tbl = raw["defaults"]
+    bundle = resolver.load_mesa_defaults_bundle(mesa_dir)
+    flat: dict[tuple[str, str], Any] = {}
+    for nl, chunks in bundle.items():
+        for _label, assigns in chunks:
+            for a in assigns:
+                if a.subscript is None and not a.is_slice:
+                    flat[(nl.lower(), a.key.lower())] = a.value
+
+    mismatches: list[tuple[str, str, Any, Any]] = []
+    missing: list[tuple[str, str]] = []
+    for nl, entries in sorted(defaults_tbl.items()):
+        for key, toml_val in sorted(entries.items()):
+            pair = (nl.lower(), key.lower())
+            if pair not in flat:
+                missing.append((nl, key))
+                continue
+            bval = flat[pair]
+            if isinstance(toml_val, bool) and isinstance(bval, bool):
+                ok = toml_val == bval
+            elif (
+                isinstance(toml_val, (int, float))
+                and not isinstance(toml_val, bool)
+                and isinstance(bval, (int, float))
+                and not isinstance(bval, bool)
+            ):
+                ok = float(toml_val) == float(bval)
+            elif isinstance(toml_val, str) and isinstance(bval, str):
+                ok = toml_val == bval
+            else:
+                ok = False
+            if not ok:
+                mismatches.append((nl, key, toml_val, bval))
+
+    assert not missing, f"Missing defaults in MESA bundle: {missing}"
+    assert not mismatches, f"TOML defaults drift vs MESA: {mismatches}"
+
+    # Verify runtime derivation overrides stale TOML table when mesa_dir given.
+    stale_tbl = conflict_rules.ConflictRuleTable(
+        defaults={
+            **conflict_rules.load_conflict_rules().defaults,
+            ("star_job", "new_mass"): 999.0,
+        },
+        inert_key_overrides={},
+        inert_gate_predicates=(),
+        inert_mode_rules=(),
+        inert_ignored_rules=(),
+        blend_ordering_rules=(),
+        incon_refs={},
+    )
+    derived = conflict_rules._apply_mesa_defaults(stale_tbl, mesa_dir)
+    assert float(derived.defaults[("star_job", "new_mass")]) == -1.0
+
+
+def test_kap_type2_rules_error_without_use_type2_flag(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """All four kap_Type2 checks fail unconditionally with error/exit 1."""
+    monkeypatch.delenv("MESA_DIR", raising=False)
+    cases = [
+        (
+            "off_x_hi",
+            "kap_Type2_full_off_X = 0.75d0",
+            "CFG-INCON-005:kap.kap_Type2_full_off_X",
+        ),
+        (
+            "on_x_hi",
+            "kap_Type2_full_on_X = 0.75d0",
+            "CFG-INCON-005:kap.kap_Type2_full_on_X",
+        ),
+        (
+            "x_inverted",
+            "kap_Type2_full_off_X = 0.1d0\n  kap_Type2_full_on_X = 0.2d0",
+            "CFG-INCON-005:kap.kap_Type2_full_off_X+kap.kap_Type2_full_on_X",
+        ),
+        (
+            "dz_inverted",
+            "kap_Type2_full_off_dZ = 0.05d0\n  kap_Type2_full_on_dZ = 0.01d0",
+            "CFG-INCON-005:kap.kap_Type2_full_off_dZ+kap.kap_Type2_full_on_dZ",
+        ),
+    ]
+    for name, body, expected_wid in cases:
+        inl = _write(
+            tmp_path / name / "inlist",
+            f"""
+            &kap
+              use_Type2_opacities = .false.
+              {body}
+            /
+            """,
+        )
+        res = resolver.resolve_inlist(inl, base_dir=tmp_path / name)
+        matched = [w for w in res.warnings if w.warning_id == expected_wid]
+        assert matched, f"{name}: missing {expected_wid} in {res.warnings}"
+        assert matched[0].severity == "error"
+        rc = root_cli.main(["map", "resolve", str(inl), "--quiet"])
+        assert rc == 1, f"{name}: expected exit 1, got {rc}"
+        capsys.readouterr()
+
+
+def test_relax_use_gold_tolerances_triggers_and_extras_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify relaxation_phase triggers, relax.f90:3991 ref, and notes."""
+    monkeypatch.delenv("MESA_DIR", raising=False)
+
+    # No inlist trigger and no extras call -> warn citing relax.f90:3991.
+    res_warn = _resolve_text(
+        tmp_path / "plain",
+        """
+        &controls
+          relax_use_gold_tolerances = .false.
+        /
+        """,
+    )
+    w_plain = [
+        w
+        for w in res_warn.warnings
+        if w.warning_id == "CFG-INERT-001:controls.relax_use_gold_tolerances"
+    ]
+    assert len(w_plain) == 1
+    assert w_plain[0].severity == "warn"
+    assert w_plain[0].details["upstream_ref"] == "star/private/relax.f90:3991"
+
+    # Commented-out star_relax_* call must NOT demote warn to note.
+    res_cmt = _resolve_text(
+        tmp_path / "commented",
+        """
+        &controls
+          relax_use_gold_tolerances = .false.
+        /
+        """,
+        extra_files={
+            "src/run_star_extras.f90": (
+                "subroutine extras_start_step(id, ierr)\n"
+                "  ! call star_relax_to_star_cut("
+                "id, 1, .false., .true., .true., ierr)\n"
+                "end subroutine\n"
+            ),
+        },
+    )
+    w_cmt = [
+        w
+        for w in res_cmt.warnings
+        if w.warning_id == "CFG-INERT-001:controls.relax_use_gold_tolerances"
+    ]
+    assert len(w_cmt) == 1
+    assert w_cmt[0].severity == "warn"
+
+    # Active star_relax_* call demotes finding to note with call metadata.
+    res_note = _resolve_text(
+        tmp_path / "extras_call",
+        """
+        &controls
+          relax_use_gold_tolerances = .false.
+        /
+        """,
+        extra_files={
+            "src/run_star_extras.f90": (
+                "subroutine extras_start_step(id, ierr)\n"
+                "  call star_relax_uniform_omega(id, 1, 0.2d0, 10, 1d0, ierr)\n"
+                "end subroutine\n"
+            ),
+        },
+    )
+    w_note = [
+        w
+        for w in res_note.warnings
+        if w.warning_id == "CFG-INERT-001:controls.relax_use_gold_tolerances"
+    ]
+    assert len(w_note) == 1
+    assert w_note[0].severity == "note"
+    assert w_note[0].details["upstream_ref"] == "star/private/relax.f90:3991"
+    assert w_note[0].details["extras_relax_calls"] == [
+        f"{_SYNTH_EXTRAS_REL}:2:star_relax_uniform_omega"
+    ]
+
+    # Newly added relaxation triggers keep relax_use_gold_tolerances active.
+    for idx, sj_line in enumerate(
+        (
+            "relax_omega = .true.",
+            "relax_initial_omega_div_omega_crit = .true.",
+            "relax_surface_rotation_v = .true.",
+            "near_zams_relax_omega = .true.",
+            "relax_initial_to_xaccrete = .true.",
+            "relax_opacity_factor = .true.",
+            "relax_Tsurf_factor = .true.",
+            "relax_mass_change = .true.",
+            "relax_M_center = .true.",
+            "relax_initial_R_center = .true.",
+            "relax_v_center = .true.",
+            "relax_L_center = .true.",
+            "relax_tau_factor_after_core_He_burn = 1.0d0",
+            "create_merger_model = .true.",
+            "remove_surface_by_relax_to_star_cut = .true.",
+        )
+    ):
+        res_act = _resolve_text(
+            tmp_path / f"active_{idx}",
+            f"""
+            &star_job
+              {sj_line}
+            /
+            &controls
+              relax_use_gold_tolerances = .false.
+            /
+            """,
+        )
+        assert not any(
+            w.warning_id == "CFG-INERT-001:controls.relax_use_gold_tolerances"
+            for w in res_act.warnings
+        ), f"Expected active for {sj_line}"
+
+
+def _canonical_corpus_subject(
+    rule: str, subject: str, details: Mapping[str, Any]
+) -> str:
+    if rule == "CFG-STAGE-001":
+        return subject.replace("+", "->")
+    if (
+        rule == "CFG-STAGE-002"
+        and "actual_path" in details
+        and "expected_path" in details
+    ):
+        s_from = details.get("stage_from", "")
+        s_to = details.get("stage_to", "")
+        if s_from and s_to:
+            return f"{s_from}->{s_to}:star_job.load_model_filename"
+    return subject
 
 
 def _run_corpus_check(mesa_dir: Path | None) -> None:
@@ -594,37 +849,56 @@ def _run_corpus_check(mesa_dir: Path | None) -> None:
         )
 
         emitted = rec["warnings_emitted"]
-        exp_warnings = exp.get("expected_warnings", [])
+        exp_warnings = [
+            e
+            for e in exp.get("expected_warnings", [])
+            if not e["id"].startswith("CFG-RTW-")
+        ]
         if item["id"] == "clean_strict_pass":
             assert emitted == []
             continue
 
+        by_pair: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for w in emitted:
+            canon = _canonical_corpus_subject(
+                w["rule"], w["subject"], w["details"]
+            )
+            by_pair.setdefault((w["rule"], canon), []).append(w)
+
+        exp_pairs = {(e["id"], e["subject"]) for e in exp_warnings}
+        expected_mode_extras: set[tuple[str, str]] = set()
+        if mesa_dir is None and item["id"] in (
+            "cfg_stage_001_control_change_across_stages",
+            "cfg_stage_002_stage_model_handoff_ambiguity",
+        ):
+            # Without .defaults, stage_2 omits initial_mass/initial_z that
+            # match controls.defaults in stage_1.
+            expected_mode_extras = {
+                ("CFG-STAGE-001", "stage_1->stage_2:controls.initial_mass"),
+                ("CFG-STAGE-001", "stage_1->stage_2:controls.initial_z"),
+            }
+        elif mesa_dir is not None and (
+            item["id"] == "cfg_ovr_003_array_slice_override"
+        ):
+            # With .defaults, controls.defaults:2714 overshoot_f0(:) = 0.0 is
+            # overridden by overshoot_f0(1) = 0.004d0.
+            expected_mode_extras = {
+                ("CFG-OVR-003", "controls.overshoot_f0(1)"),
+            }
+
+        act_pairs = set(by_pair.keys())
+        assert act_pairs == (exp_pairs | expected_mode_extras), (
+            f"{item['id']} ({mesa_dir=}): warning mismatch "
+            f"exp={sorted(exp_pairs | expected_mode_extras)} "
+            f"act={sorted(act_pairs)}"
+        )
+
         for ew in exp_warnings:
             ew_id = ew["id"]
-            # CFG-RTW-* warnings are deferred to V2-S5 (#1815).
-            if ew_id.startswith("CFG-RTW-"):
-                continue
             ew_subj = ew["subject"]
             ew_sev = ew["severity"]
             ew_ref = ew["upstream_ref"]
-            # Allow canonical V2-S1 CFG-STAGE-002 subject alongside expected.
-            matched: list[dict[str, Any]] = []
-            for w in emitted:
-                if w["rule"] != ew_id:
-                    continue
-                if _matches_expected_subject(w["subject"], ew_subj):
-                    matched.append(w)
-                elif (
-                    ew_id == "CFG-STAGE-002"
-                    and w["details"].get("actual_path") == ew.get("actual_path")
-                    and w["details"].get("expected_path")
-                    == ew.get("expected_path")
-                ):
-                    matched.append(w)
-            assert matched, (
-                f"{item['id']}: missing {ew['warning_code']} in {emitted}"
-            )
-            w0 = matched[0]
+            w0 = by_pair[(ew_id, ew_subj)][0]
             assert w0["severity"] == ew_sev
             det = w0["details"]
             assert det.get("upstream_ref") == ew_ref
@@ -644,25 +918,14 @@ def _run_corpus_check(mesa_dir: Path | None) -> None:
             elif ew_id == "CFG-INERT-004":
                 assert det.get("inventory_status") == ew["inventory_status"]
                 assert det.get("effective_value") == ew["effective_value"]
-            elif ew_id == "CFG-INCON-001" or ew_id in (
+            elif ew_id in (
+                "CFG-INCON-001",
                 "CFG-INCON-002",
                 "CFG-INCON-003",
                 "CFG-INCON-004",
                 "CFG-INCON-005",
             ):
                 assert det.get("effective_value") == ew["effective_value"]
-
-        if item["warning_class"] in ("inert", "inconsistent", "policy"):
-            exp_pairs = {
-                (e["id"], e["subject"])
-                for e in exp_warnings
-                if not e["id"].startswith("CFG-RTW-")
-            }
-            act_pairs = {(w["rule"], w["subject"]) for w in emitted}
-            assert act_pairs == exp_pairs, (
-                f"{item['id']}: warning mismatch exp={sorted(exp_pairs)} "
-                f"act={sorted(act_pairs)}"
-            )
 
         if (
             mesa_dir is None
@@ -703,14 +966,27 @@ def test_mesa_test_suite_106_cases_conflict_rules() -> None:
     incon1_cases: set[str] = set()
     inert_count = 0
     incon_count = 0
+    ppisn_gold_note = False
     for suite, case_name, cdir in cases:
         res = resolver.resolve_case(cdir, mesa_dir=mesa_dir)
         assert not res.errors, f"{suite}/{case_name} errors: {res.errors}"
         for w in res.warnings:
             if w.warning_class == "inert":
                 inert_count += 1
-                assert w.severity == "warn"
+                assert w.severity in ("warn", "note")
                 assert w.details.get("upstream_ref")
+                if (
+                    suite == "star"
+                    and case_name == "ppisn"
+                    and w.warning_id
+                    == "CFG-INERT-001:controls.relax_use_gold_tolerances"
+                ):
+                    assert w.severity == "note"
+                    calls = w.details.get("extras_relax_calls", [])
+                    assert any(
+                        "star_relax_uniform_omega" in str(c) for c in calls
+                    )
+                    ppisn_gold_note = True
                 if w.rule == "CFG-INERT-001":
                     assert "gate_control" in w.details
                     assert "gate_value" in w.details
@@ -730,4 +1006,5 @@ def test_mesa_test_suite_106_cases_conflict_rules() -> None:
 
     assert inert_count > 0
     assert incon_count > 0
+    assert ppisn_gold_note
     assert incon1_cases == {"star/high_mass", "star/wd_aic"}

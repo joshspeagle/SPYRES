@@ -17,6 +17,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from spyres.migrate._fortran_scan import (
+    inline_includes,
+    strip_fortran_comments,
+)
 from spyres.migrate.schema import MigrationEntry, MigrationStatus
 
 if TYPE_CHECKING:
@@ -396,6 +400,159 @@ def load_net_isotopes(
         return None
     isos = _collect_net_isos_recursive(target, mesa_dir, base_dir, set())
     return frozenset(isos) if isos else None
+
+
+_EXTRAS_RELAX_CALL_RE = re.compile(
+    r"\bcall\s+(star_relax_[a-z0-9_]+)\b", re.IGNORECASE
+)
+_RELAX_PHASE_BOOL_FLAGS: tuple[str, ...] = (
+    # Model construction triggers (star/private/init.f90:1077-1118;
+    # star/job/run_star_support.f90:1788-1795).
+    "create_pre_main_sequence_model",
+    "create_initial_model",
+    "create_rsp_model",
+    "create_rsp2_model",
+    "create_merger_model",
+    # Mass, core, and surface cut relaxation
+    # (star/job/run_star_support.f90:2422-2492;
+    # star/private/remove_shells.f90:1024-1030).
+    "relax_mass",
+    "relax_initial_mass",
+    "relax_mass_to_remove_h_env",
+    "relax_initial_mass_to_remove_h_env",
+    "relax_mass_scale",
+    "relax_initial_mass_scale",
+    "relax_core",
+    "relax_initial_core",
+    "remove_surface_by_relax_to_star_cut",
+    # Composition, Z, Y, and accretion composition
+    # (star/job/run_star_support.f90:2236-2242,2386-2415).
+    "relax_z",
+    "relax_initial_z",
+    "relax_y",
+    "relax_initial_y",
+    "relax_initial_composition",
+    "relax_initial_to_xaccrete",
+    # Nuclear, opacity, and surface dq factor relaxation
+    # (star/job/run_star_support.f90:2435-2462).
+    "relax_dxdt_nuc_factor",
+    "relax_initial_dxdt_nuc_factor",
+    "relax_eps_nuc_factor",
+    "relax_initial_eps_nuc_factor",
+    "relax_opacity_max",
+    "relax_initial_opacity_max",
+    "relax_max_surf_dq",
+    "relax_initial_max_surf_dq",
+    # Center boundary relaxation (star/job/run_star_support.f90:2502-2530).
+    "relax_m_center",
+    "relax_initial_m_center",
+    "relax_r_center",
+    "relax_initial_r_center",
+    "relax_v_center",
+    "relax_initial_v_center",
+    "relax_l_center",
+    "relax_initial_l_center",
+    # Atmosphere, opacity factor, irradiation, and mass_change
+    # (star/job/run_star_support.f90:2534-2585).
+    "relax_tsurf_factor",
+    "relax_initial_tsurf_factor",
+    "relax_tau_factor",
+    "relax_initial_tau_factor",
+    "relax_opacity_factor",
+    "relax_initial_opacity_factor",
+    "relax_irradiation",
+    "relax_initial_irradiation",
+    "relax_mass_change",
+    "relax_initial_mass_change",
+    # Angular momentum and entropy (star/job/run_star_support.f90:2886,3007).
+    "relax_initial_angular_momentum",
+    "relax_initial_entropy",
+    # Rotation relaxation (star/job/run_star_support.f90:1029-1064,2593-2658).
+    "relax_omega",
+    "relax_initial_omega",
+    "relax_omega_div_omega_crit",
+    "relax_initial_omega_div_omega_crit",
+    "relax_surface_rotation_v",
+    "relax_initial_surface_rotation_v",
+    "near_zams_relax_omega",
+    "near_zams_relax_omega_div_omega_crit",
+    "near_zams_relax_initial_surface_rotation_v",
+)
+_RELAX_PHASE_POS_FLAGS: tuple[str, ...] = (
+    "relax_tau_factor_after_core_he_burn",
+    "relax_tau_factor_after_core_c_burn",
+)
+
+
+@lru_cache(maxsize=4)
+def _load_mesa_defaults_map(mesa_dir_str: str) -> dict[tuple[str, str], Any]:
+    """Derive scalar default values from MESA .defaults via resolver."""
+    from spyres.migrate.resolver import load_mesa_defaults_bundle
+
+    bundle = load_mesa_defaults_bundle(Path(mesa_dir_str))
+    out: dict[tuple[str, str], Any] = {}
+    for nl, chunks in bundle.items():
+        nl_l = nl.lower()
+        for _label, assigns in chunks:
+            for a in assigns:
+                if a.subscript is None and not a.is_slice:
+                    out[(nl_l, a.key.lower())] = a.value
+    return out
+
+
+def _apply_mesa_defaults(
+    tbl: ConflictRuleTable, mesa_dir: Path | None
+) -> ConflictRuleTable:
+    if mesa_dir is None:
+        return tbl
+    mesa_map = _load_mesa_defaults_map(str(mesa_dir.resolve()))
+    if not mesa_map:
+        return tbl
+    merged = {**tbl.defaults, **mesa_map}
+    return ConflictRuleTable(
+        defaults=merged,
+        inert_key_overrides=tbl.inert_key_overrides,
+        inert_gate_predicates=tbl.inert_gate_predicates,
+        inert_mode_rules=tbl.inert_mode_rules,
+        inert_ignored_rules=tbl.inert_ignored_rules,
+        blend_ordering_rules=tbl.blend_ordering_rules,
+        incon_refs=tbl.incon_refs,
+    )
+
+
+@lru_cache(maxsize=128)
+def _find_extras_relax_calls(
+    base_dir_str: str,
+) -> tuple[tuple[str, int, str], ...]:
+    """Scan case src/run_*_extras.f90 for active calls to star_relax_*."""
+    base_dir = Path(base_dir_str)
+    src_dir = base_dir / "src"
+    if not src_dir.is_dir():
+        return ()
+    found: list[tuple[str, int, str]] = []
+    seen: set[tuple[str, int, str]] = set()
+    for fname in ("run_star_extras.f90", "run_binary_extras.f90"):
+        fpath = src_dir / fname
+        if not fpath.is_file():
+            continue
+        located = inline_includes(fpath, (src_dir, base_dir))
+        for loc_src, line_no, raw_line in located:
+            code = strip_fortran_comments(raw_line, blank_strings=True)
+            if not code.strip():
+                continue
+            for match in _EXTRAS_RELAX_CALL_RE.finditer(code):
+                routine = match.group(1).lower()
+                loc_path = Path(loc_src)
+                try:
+                    rel = loc_path.resolve().relative_to(base_dir.resolve())
+                    rel_s = rel.as_posix()
+                except ValueError:
+                    rel_s = loc_path.name
+                item = (rel_s, line_no, routine)
+                if item not in seen:
+                    seen.add(item)
+                    found.append(item)
+    return tuple(sorted(found))
 
 
 @lru_cache(maxsize=4)
@@ -939,33 +1096,15 @@ def _evaluate_gate_predicate(
         )
         return act, gate_ctl, gval, gsrc
     if kind == "relaxation_phase":
-        relax_flags = (
-            "create_pre_main_sequence_model",
-            "create_initial_model",
-            "create_rsp_model",
-            "create_rsp2_model",
-            "relax_mass",
-            "relax_initial_mass",
-            "relax_mass_scale",
-            "relax_initial_mass_scale",
-            "relax_z",
-            "relax_initial_z",
-            "relax_y",
-            "relax_initial_y",
-            "relax_core",
-            "relax_initial_core",
-            "relax_tau_factor",
-            "relax_initial_tau_factor",
-            "relax_initial_composition",
-            "relax_initial_angular_momentum",
-            "relax_initial_entropy",
-            "relax_irradiation",
-            "relax_initial_irradiation",
-        )
         if any(
-            bool(_eff_val(stage, "star_job", f, defaults)) for f in relax_flags
+            bool(_eff_val(stage, "star_job", f, defaults))
+            for f in _RELAX_PHASE_BOOL_FLAGS
         ):
             return True, gate_ctl, True, None
+        for pf in _RELAX_PHASE_POS_FLAGS:
+            pval = _as_float(_eff_val(stage, "star_job", pf, defaults))
+            if pval is not None and pval > 0.0:
+                return True, f"star_job.{pf}", pval, None
         return (
             False,
             gate_ctl,
@@ -1728,27 +1867,50 @@ def _evaluate_inert_001(
         ):
             continue
         if not is_active:
+            from spyres.migrate.resolver import SourceLocation
+
             subj = _canon_subject(nl_l, key_l, ctrl, reg)
             t_src = _last_source(stage, nl_l, key_l)
             srcs = [s for s in (gate_src, t_src) if s is not None]
+            severity = "warn"
+            msg = f"{subj} is gated off when {gate_ctl} is {gate_val!r}."
+            details: dict[str, Any] = {
+                "effective_value": ctrl.effective_value,
+                "gate_control": gate_ctl,
+                "gate_value": gate_val,
+                "upstream_ref": ref,
+            }
+            if kind == "relaxation_phase":
+                extras_calls = _find_extras_relax_calls(
+                    str(ctx.base_dir.resolve())
+                )
+                if extras_calls:
+                    severity = "note"
+                    call_labels = [
+                        f"{rel}:{ln}:{name}" for rel, ln, name in extras_calls
+                    ]
+                    unique_names = sorted({name for _, _, name in extras_calls})
+                    msg = (
+                        f"{subj} is inactive for inlist setup flags, but "
+                        f"run_star_extras calls {', '.join(unique_names)} "
+                        "so relaxation may run dynamically."
+                    )
+                    details["extras_relax_calls"] = call_labels
+                    rel0, ln0, _ = extras_calls[0]
+                    srcs.append(
+                        SourceLocation(file=rel0, line=ln0, namelist="extras")
+                    )
             warnings.append(
                 ConflictWarning(
                     warning_id=f"CFG-INERT-001:{subj}",
                     rule="CFG-INERT-001",
                     subject=subj,
                     warning_class="inert",
-                    severity="warn",
+                    severity=severity,
                     stage_id=stage.stage_id,
-                    message=(
-                        f"{subj} is gated off when {gate_ctl} is {gate_val!r}."
-                    ),
+                    message=msg,
                     sources=tuple(srcs),
-                    details={
-                        "effective_value": ctrl.effective_value,
-                        "gate_control": gate_ctl,
-                        "gate_value": gate_val,
-                        "upstream_ref": ref,
-                    },
+                    details=details,
                 )
             )
             inert_keys.add((nl_l, key_l))
@@ -1812,9 +1974,11 @@ def _evaluate_incon_001(
         z_ref_key = "CFG_INCON_001_zbase"
 
         if relax_z:
-            z_star = _as_float(_eff_val(stage, "star_job", "new_z", defaults))
-            z_key_label = f"{pfx}star_job.new_Z"
-            z_src = _last_source(stage, "star_job", "new_z")
+            nz_val = _as_float(_eff_val(stage, "star_job", "new_z", defaults))
+            if nz_val is not None and nz_val >= 0.0:
+                z_star = nz_val
+                z_key_label = f"{pfx}star_job.new_Z"
+                z_src = _last_source(stage, "star_job", "new_z")
         elif load_mod and mod_hdr is not None and mod_hdr.initial_z is not None:
             z_star = mod_hdr.initial_z
             z_key_label = f"{pfx}mod.initial_z"
@@ -2908,7 +3072,7 @@ def infer_saved_mod_header(
     for zf in ("relax_z", "relax_initial_z", "change_z", "change_initial_z"):
         if bool(_eff_val(stage, "star_job", zf, defaults)):
             nz = _as_float(_eff_val(stage, "star_job", "new_z", defaults))
-            if nz is not None:
+            if nz is not None and nz >= 0.0:
                 init_z = nz
                 break
 
@@ -2924,7 +3088,7 @@ def infer_saved_mod_header(
     for yf in ("relax_y", "relax_initial_y", "change_y", "change_initial_y"):
         if bool(_eff_val(stage, "star_job", yf, defaults)):
             ny = _as_float(_eff_val(stage, "star_job", "new_y", defaults))
-            if ny is not None:
+            if ny is not None and ny >= 0.0:
                 init_y = ny
                 break
 
@@ -2953,23 +3117,21 @@ def infer_saved_mod_header(
     )
 
 
-def evaluate_stage_conflicts(
+def _evaluate_stage_conflicts_impl(
     stage: StageResolution,
     *,
     base_dir: Path,
-    mesa_dir: Path | None = None,
-    prior_mods: Mapping[str, ModModelHeader] | None = None,
-    is_binary_component: bool = False,
-    component_label: str = "",
-    rules: ConflictRuleTable | None = None,
+    mesa_dir: Path | None,
+    prior_mods: Mapping[str, ModModelHeader] | None,
+    is_binary_component: bool,
+    component_label: str,
+    rules: ConflictRuleTable,
 ) -> tuple[list[ConflictWarning], ModModelHeader | None]:
-    """Evaluate all Class 2 & Class 3 rules for a single ``StageResolution``."""
-    tbl = load_conflict_rules() if rules is None else rules
     reg = _load_migration_controls()
     pmods = dict(prior_mods) if prior_mods is not None else {}
 
     mod_hdr = _resolve_loaded_mod_header(
-        stage, base_dir=base_dir, prior_mods=pmods, defaults=tbl.defaults
+        stage, base_dir=base_dir, prior_mods=pmods, defaults=rules.defaults
     )
     ctx = RuntimeStageContext(
         base_dir=base_dir,
@@ -2986,49 +3148,73 @@ def evaluate_stage_conflicts(
     warnings.extend(w4)
     consumed.update(c4)
 
-    w2, c2 = _evaluate_inert_002(stage, tbl, ctx, reg)
+    w2, c2 = _evaluate_inert_002(stage, rules, ctx, reg)
     warnings.extend(w2)
     consumed.update(c2)
 
-    w3, c3 = _evaluate_inert_003(stage, tbl, ctx, reg)
+    w3, c3 = _evaluate_inert_003(stage, rules, ctx, reg)
     warnings.extend(w3)
     consumed.update(c3)
 
-    w1, c1 = _evaluate_inert_001(stage, tbl, ctx, reg, consumed)
+    w1, c1 = _evaluate_inert_001(stage, rules, ctx, reg, consumed)
     warnings.extend(w1)
 
     inert_set = consumed | c1
-    warnings.extend(_evaluate_incon_001(stage, tbl, ctx, reg, inert_set))
-    warnings.extend(_evaluate_incon_002(stage, tbl, ctx, reg))
-    warnings.extend(_evaluate_incon_003(stage, tbl, ctx, reg))
-    warnings.extend(_evaluate_incon_004(stage, tbl, ctx, reg))
-    warnings.extend(_evaluate_incon_005(stage, tbl, ctx, reg))
+    warnings.extend(_evaluate_incon_001(stage, rules, ctx, reg, inert_set))
+    warnings.extend(_evaluate_incon_002(stage, rules, ctx, reg))
+    warnings.extend(_evaluate_incon_003(stage, rules, ctx, reg))
+    warnings.extend(_evaluate_incon_004(stage, rules, ctx, reg))
+    warnings.extend(_evaluate_incon_005(stage, rules, ctx, reg))
 
     for comp_key, comp_stage in sorted(stage.components.items()):
         comp_lbl = _component_label(comp_key, comp_stage)
-        comp_warnings, _ = evaluate_stage_conflicts(
+        comp_warnings, _ = _evaluate_stage_conflicts_impl(
             comp_stage,
             base_dir=base_dir,
             mesa_dir=mesa_dir,
             prior_mods=pmods,
             is_binary_component=(comp_key != "astero"),
             component_label=comp_lbl if comp_key != "astero" else "",
-            rules=tbl,
+            rules=rules,
         )
         warnings.extend(comp_warnings)
 
     if stage.components and "astero" not in stage.components:
-        warnings.extend(_evaluate_binary_cross_component(stage, tbl))
+        warnings.extend(_evaluate_binary_cross_component(stage, rules))
 
     for sw in stage.warnings:
         if sw.rule == "CFG-STAGE-001":
             sw_key = str(sw.details.get("key", ""))
             ref_key = f"CFG_STAGE_001_{sw_key.replace('.', '_')}"
-            if ref_key in tbl.incon_refs:
-                sw.details["upstream_ref"] = str(tbl.incon_refs[ref_key])
+            if ref_key in rules.incon_refs:
+                sw.details["upstream_ref"] = str(rules.incon_refs[ref_key])
 
-    produced = infer_saved_mod_header(stage, loaded_mod=mod_hdr, rules=tbl)
+    produced = infer_saved_mod_header(stage, loaded_mod=mod_hdr, rules=rules)
     return warnings, produced
+
+
+def evaluate_stage_conflicts(
+    stage: StageResolution,
+    *,
+    base_dir: Path,
+    mesa_dir: Path | None = None,
+    prior_mods: Mapping[str, ModModelHeader] | None = None,
+    is_binary_component: bool = False,
+    component_label: str = "",
+    rules: ConflictRuleTable | None = None,
+) -> tuple[list[ConflictWarning], ModModelHeader | None]:
+    """Evaluate all Class 2 & Class 3 rules for a single ``StageResolution``."""
+    base_tbl = load_conflict_rules() if rules is None else rules
+    tbl = _apply_mesa_defaults(base_tbl, mesa_dir)
+    return _evaluate_stage_conflicts_impl(
+        stage,
+        base_dir=base_dir,
+        mesa_dir=mesa_dir,
+        prior_mods=prior_mods,
+        is_binary_component=is_binary_component,
+        component_label=component_label,
+        rules=tbl,
+    )
 
 
 def evaluate_policy(
@@ -3112,7 +3298,8 @@ def evaluate_result_conflicts(
     rules: ConflictRuleTable | None = None,
 ) -> list[ConflictWarning]:
     """Evaluate Class 2 & Class 3 rules sequentially across all stages."""
-    tbl = load_conflict_rules() if rules is None else rules
+    base_tbl = load_conflict_rules() if rules is None else rules
+    tbl = _apply_mesa_defaults(base_tbl, mesa_dir)
     base_dir = Path(result.root)
     if base_dir.is_file():
         base_dir = base_dir.parent
@@ -3136,11 +3323,13 @@ def evaluate_result_conflicts(
         if st.spec.op != "do_one":
             continue
 
-        st_warnings, produced = evaluate_stage_conflicts(
+        st_warnings, produced = _evaluate_stage_conflicts_impl(
             st,
             base_dir=base_dir,
             mesa_dir=mesa_dir,
             prior_mods=prior_mods,
+            is_binary_component=False,
+            component_label="",
             rules=tbl,
         )
         st.warnings.extend(st_warnings)
