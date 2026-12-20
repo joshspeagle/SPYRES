@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""MESA-to-SPYRES migration map store, validator, and inlist resolver."""
+"""MESA-to-SPYRES migration map store, lookup, validator, and resolver."""
 
 from __future__ import annotations
 
@@ -47,6 +47,14 @@ from spyres.migrate.extras_analyzer import (
     custom_routines,
     inline_fortran_includes,
     split_routines,
+)
+from spyres.migrate.lookup import (
+    EntrySearchKeys,
+    LookupReport,
+    build_lookup_report,
+    entry_search_keys,
+    format_lookup_text,
+    lookup_entries,
 )
 from spyres.migrate.resolver import (
     ConflictWarning,
@@ -145,6 +153,7 @@ __all__ = [
     "CyclicIncludeError",
     "DeferredIssue",
     "EntryKind",
+    "EntrySearchKeys",
     "EvidenceAllowlist",
     "ExtrasCaseReport",
     "ExtrasFileReport",
@@ -155,6 +164,7 @@ __all__ = [
     "InlistResolutionError",
     "InternalWriteEntry",
     "LifecycleOverride",
+    "LookupReport",
     "MigrationEntry",
     "MigrationLoadError",
     "MigrationMap",
@@ -181,6 +191,7 @@ __all__ = [
     "analyze_case",
     "analyze_extras_file",
     "analyze_fortran_source",
+    "build_lookup_report",
     "build_parser",
     "check_allowlist_ratchet",
     "check_migration_map",
@@ -191,10 +202,12 @@ __all__ = [
     "discover_mesa_dir",
     "discover_restart_info",
     "dump_fragment_toml",
+    "entry_search_keys",
     "evaluate_policy",
     "evaluate_result_conflicts",
     "evaluate_stage_conflicts",
     "find_source_path_evidence",
+    "format_lookup_text",
     "has_routine_table_sources",
     "inline_fortran_includes",
     "load_case_manifest_ids",
@@ -208,6 +221,7 @@ __all__ = [
     "load_open_deferred_issues",
     "load_routine_entries",
     "load_spyres_config",
+    "lookup_entries",
     "main",
     "match_deferred_issues_to_routines",
     "parse_evidence_allowlist_text",

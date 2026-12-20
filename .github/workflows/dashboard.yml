@@ -516,7 +516,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           pip-spec: '-e ".[test,dev]"'
           release: "true"
-          cargo-features: "bench"
+          cargo-features: "dev-probes,bench"
           cache-jax: "true"
 
       - name: Run Python and JAX coverage shard (${{ matrix.shard }}/4)

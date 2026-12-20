@@ -516,6 +516,10 @@ pub struct InlistBundle {
     /// after the inlists are read (for example an `other_*` hook flag whose
     /// case handler is not ported) honour it the same way.
     pub allow_unsupported_controls: bool,
+    /// Optional explicit `MESA_TEST_SUITE_RESOLUTION_FACTOR` captured at the
+    /// inlist-loading boundary (`#1841`) so `job_init` does not read process
+    /// environment variables directly.
+    pub resolution_factor: Option<f64>,
 }
 
 impl InlistBundle {
@@ -658,6 +662,12 @@ impl InlistBundle {
                 Self::load_sections_in_case_dir(case_dir, inlist_name)?
             };
 
+        let resolution_factor =
+            crate::init::run_star_support_extra::parse_resolution_factor(
+                std::env::var("MESA_TEST_SUITE_RESOLUTION_FACTOR")
+                    .ok()
+                    .as_deref(),
+            )?;
         let mut bundle = Self {
             case_dir: case_dir.to_path_buf(),
             entry_inlist: inlist_name.to_string(),
@@ -668,6 +678,7 @@ impl InlistBundle {
             validation_report: ControlValidationReport::default(),
             sections,
             allow_unsupported_controls: options.allow_unsupported_controls,
+            resolution_factor,
         };
         let report = bundle.validate_star_sections();
         report

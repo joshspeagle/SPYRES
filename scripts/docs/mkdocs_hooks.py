@@ -31,10 +31,12 @@ from spyres.testing.inventory import _oracle_provenance, routine_table
 try:
     import render_case_status_history
     import render_coverage_map_page
+    import render_migration_map_pages
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import render_case_status_history
     import render_coverage_map_page
+    import render_migration_map_pages
 
 try:
     import build_python_inventory
@@ -109,6 +111,9 @@ def render_generated_docs(
     files[PYTHON_INVENTORY_JSON_URI] = py_outputs[
         repo_root / build_python_inventory.JSON_RELPATH
     ]
+    files.update(
+        render_migration_map_pages.render_migration_map_site_files(repo_root)
+    )
     return files, data
 
 

@@ -845,6 +845,7 @@ fn make_bundle_from_model(model: &StarModel) -> InlistBundle {
             .controls_namelist
             .as_ref()
             .is_some_and(|n| n.allow_unsupported_controls),
+        resolution_factor: None,
     }
 }
 

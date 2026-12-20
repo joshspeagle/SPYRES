@@ -231,11 +231,14 @@ def test_built_wheel_runs_user_mesa_directory_without_dev_extra(
             str(v_py),
             "-c",
             "import spyres, spyres._rust, spyres.star, spyres.binary, "
-            "spyres.astero; "
-            "from spyres.testing.compare import golden; "
-            "assert len(golden.parse_golden_text('t T\\n  f(1) 1.0D+00\\n'))"
-            " == 1; "
-            "print(spyres.__file__); print(spyres._rust.__file__)",
+            "spyres.astero\n"
+            "from spyres.testing.compare import golden\n"
+            "assert golden.is_fortran_float_token('1.0D+00')\n"
+            "assert golden.parse_fortran_float('1.0D+00') == 1.0\n"
+            "recs = golden.parse_golden_text('t T\\n  f(1) 1.0D+00\\n')\n"
+            "assert len(recs) == 1 and float(recs[0].values[0]) == 1.0\n"
+            "print(spyres.__file__)\n"
+            "print(spyres._rust.__file__)\n",
         ]
     )
     assert imp.returncode == 0, imp.stderr

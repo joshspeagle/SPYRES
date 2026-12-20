@@ -4,20 +4,11 @@
 use std::fs;
 use std::path::Path;
 
-use spyres_utils::fortran_parse::classify_float_token;
 pub use spyres_utils::{
     is_fortran_float_token, is_integer_token, parse_fortran_float,
 };
 
 use crate::types::{GoldenError, GoldenRecord};
-
-/// Return whether a trimmed line consists solely of separator characters.
-fn is_separator_line(trimmed: &str) -> bool {
-    !trimmed.is_empty()
-        && trimmed
-            .bytes()
-            .all(|b| matches!(b, b' ' | b'\t' | b'-' | b'=' | b'#' | b'*'))
-}
 
 /// Parse the text of a MESA `<pkg>/test/test_output` file into records.
 ///
@@ -35,54 +26,17 @@ fn is_separator_line(trimmed: &str) -> bool {
 /// assert_eq!(records[0].label, "f(2, 1)");
 /// ```
 pub fn parse_golden_text(text: &str) -> Result<Vec<GoldenRecord>, GoldenError> {
-    let mut records = Vec::new();
-    let mut current_section = String::new();
-
-    for (idx, raw_line) in text.lines().enumerate() {
-        let line_number = idx + 1;
-        let trimmed = raw_line.trim();
-        if trimmed.is_empty() || is_separator_line(trimmed) {
-            continue;
-        }
-
-        let tokens: Vec<&str> = trimmed.split_whitespace().collect();
-        let mut float_values = Vec::new();
-        let mut cursor = tokens.len();
-        while cursor > 0 {
-            let Some(res) = classify_float_token(tokens[cursor - 1]) else {
-                break;
-            };
-            float_values.push(res?);
-            cursor -= 1;
-        }
-
-        if float_values.is_empty() {
-            trimmed.clone_into(&mut current_section);
-            continue;
-        }
-        float_values.reverse();
-
-        let mut int_indices = Vec::new();
-        while cursor > 0 && is_integer_token(tokens[cursor - 1]) {
-            if let Ok(parsed_int) = tokens[cursor - 1].parse::<i64>() {
-                int_indices.push(parsed_int);
-                cursor -= 1;
-            } else {
-                break;
-            }
-        }
-        int_indices.reverse();
-
-        records.push(GoldenRecord {
-            line_number,
-            section: current_section.clone(),
-            label: tokens[..cursor].join(" "),
-            indices: int_indices,
-            values: float_values,
-        });
-    }
-
-    Ok(records)
+    let records = spyres_utils::parse_output_text(text)?;
+    Ok(records
+        .into_iter()
+        .map(|rec| GoldenRecord {
+            line_number: rec.line_number,
+            section: rec.section,
+            label: rec.label,
+            indices: rec.indices,
+            values: rec.values,
+        })
+        .collect())
 }
 
 /// Read and parse a MESA `<pkg>/test/test_output` file from disk.

@@ -862,6 +862,7 @@ mod tests {
             validation_report: spyres_schema::ControlValidationReport::default(),
             sections: std::collections::HashMap::new(),
             allow_unsupported_controls: false,
+            resolution_factor: None,
         };
         let job_model = crate::init::job_init::init_or_update_model_from_bundle(
             &bundle,

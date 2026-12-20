@@ -910,7 +910,6 @@ fn run_binary_evolve_session(
         None => None,
     };
 
-    let uncapped = max_steps_cap.is_none();
     let step_limit = start_model_number
         .saturating_add(max_steps_cap.unwrap_or(100_000).max(1));
 
@@ -1226,13 +1225,6 @@ fn run_binary_evolve_session(
     let passed = term_code != "MaxStepsCap" && !term_code.is_empty();
     let wall_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let steps_taken = bin.model_number.saturating_sub(start_model_number);
-    if std::env::var("SPYRES_BENCH_LOG").is_ok() {
-        eprintln!(
-            "[binary_e2e] case={case_name} uncapped={uncapped} passed={passed} steps={steps_taken} term={term_code} m1={m1_msun:.4} m2={m2_msun:.4} sep={:.4} wall_s={:.2}",
-            bin.separation / RSUN,
-            wall_ms / 1000.0
-        );
-    }
 
     let accretor_retries = match &bin.companion {
         BinaryCompanion::PointMass { .. } => 0,
