@@ -11,6 +11,7 @@ import tomllib
 import pytest
 
 from spyres import cli as top_cli
+from spyres.data import fetch
 from spyres.migrate import (
     EXTRAS_FILES,
     SKELETON_FRACTION,
@@ -38,15 +39,19 @@ EXTRAS_TOML = (
 )
 
 
-def _resolve_explicit_mesa_dir() -> pathlib.Path | None:
-    """Return configured MESA_DIR when valid, else None (zero-skip guard)."""
+def _resolve_mesa_dir() -> pathlib.Path:
+    """Resolve MESA_DIR or cached mesa_test_inputs; fail loudly if absent."""
     raw = os.environ.get("MESA_DIR", "").strip()
-    if not raw:
-        return None
-    candidate = pathlib.Path(raw)
-    if (candidate / "star" / "work" / "src" / "run_star_extras.f90").is_file():
-        return candidate
-    return None
+    candidate = (
+        pathlib.Path(raw).expanduser().resolve()
+        if raw
+        else fetch.resolve_mesa_test_inputs_dir().resolve()
+    )
+    marker = candidate / "star" / "work" / "src" / "run_star_extras.f90"
+    assert marker.is_file(), (
+        f"MESA root missing star/work/src/run_star_extras.f90: {candidate}"
+    )
+    return candidate
 
 
 def _write_fake_mesa_tree(tmp_path: pathlib.Path) -> pathlib.Path:
@@ -529,6 +534,39 @@ end module run_binary_extras
     assert "star:xa" in {f.mesa_key for f in rep.read_fields}
 
 
+def test_auto_diff_component_suffixes_strip_to_parent_field() -> None:
+    mmap = store.load_migration_map(MAP_DIR)
+    src = """
+module run_star_extras
+contains
+   subroutine extras_controls(id, ierr)
+      integer, intent(in) :: id
+      integer, intent(out) :: ierr
+      type (star_info), pointer :: s
+      real(dp) :: a, b, c, d, e
+      a = s% gradT_ad(1)%d1Array(2)
+      b = s% gradT_ad(1)%val
+      c = s% gradT_ad(1)%d1val1
+      d = s% gradT_ad(1)%d2val1_d1val2
+      e = s% gradT_ad(1)%d1val1_d1Array(2)
+      s% job% new_mass = 1.4d0
+      ierr = 0
+   end subroutine extras_controls
+end module run_star_extras
+""".lstrip()
+
+    rep = analyze_fortran_source(src, suite="star", migration_map=mmap)
+    fields = {f.mesa_key: f for f in rep.field_accesses}
+    assert "star:gradT_ad%d1array" not in fields
+    assert "star:gradT_ad%val" not in fields
+    assert fields["star:gradT_ad"].mapped is True
+    assert fields["star:gradT_ad"].map_kind == "field"
+    assert fields["star:gradT_ad"].status == "ported"
+    assert fields["star:gradT_ad"].read_count == 5
+    assert fields["star_job:new_mass"].mapped is True
+    assert fields["star_job:new_mass"].map_kind == "control"
+
+
 def test_synthetic_case_dir_and_cli(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -697,7 +735,7 @@ end module run_star_extras
 
 
 def test_extras_routines_manifest_consistency_and_mesa_26_4_1() -> None:
-    """Validate extras_routines.toml offline and full 106-case MESA match."""
+    """Validate extras_routines.toml and full 106-case MESA match."""
     raw_manifest = tomllib.loads(EXTRAS_TOML.read_text(encoding="utf-8"))
     cases = raw_manifest["cases"]
     assert len(cases) == 106
@@ -705,29 +743,11 @@ def test_extras_routines_manifest_consistency_and_mesa_26_4_1() -> None:
         assert entry["suite"] in EXTRAS_FILES
 
     mmap = store.load_migration_map(MAP_DIR)
-    mesa_dir = _resolve_explicit_mesa_dir()
-    if mesa_dir is None:
-        # Zero-skip offline verification against real migration map entries.
-        offline_rep = analyze_fortran_source(
-            "subroutine extras_controls(id, ierr)\n"
-            "  integer, intent(in) :: id\n"
-            "  integer, intent(out) :: ierr\n"
-            "  type (star_info), pointer :: s\n"
-            "  s% other_wind => custom_w\n"
-            "  if (s% star_age > 0.0d0) s% lxtra(1) = .true.\n"
-            "end subroutine extras_controls\n",
-            migration_map=mmap,
-        )
-        assert len(offline_rep.other_hooks) == 1
-        assert offline_rep.other_hooks[0].mapped is True
-        assert {f.mesa_key for f in offline_rep.field_accesses} == {
-            "star:lxtra",
-            "star:star_age",
-        }
-        return
+    mesa_dir = _resolve_mesa_dir()
 
     mismatches: list[str] = []
     unmapped_other: list[str] = []
+    unmapped_fields: list[str] = []
     by_name: dict[tuple[str, str], ExtrasCaseReport] = {}
 
     for entry in cases:
@@ -761,10 +781,16 @@ def test_extras_routines_manifest_consistency_and_mesa_26_4_1() -> None:
         for hook in report.other_hooks:
             if not hook.mapped:
                 unmapped_other.append(f"{suite}/{case_name}: {hook.mesa_key}")
+        for fld in report.field_accesses:
+            if not fld.mapped:
+                unmapped_fields.append(f"{suite}/{case_name}: {fld.mesa_key}")
 
     assert not mismatches, "Routine mismatches:\n" + "\n".join(mismatches)
     assert not unmapped_other, "Unmapped other_* hooks:\n" + "\n".join(
         unmapped_other
+    )
+    assert not unmapped_fields, "Unmapped field accesses:\n" + "\n".join(
+        unmapped_fields
     )
 
     # Spot-check representative real MESA 26.4.1 cases.
@@ -789,3 +815,7 @@ def test_extras_routines_manifest_consistency_and_mesa_26_4_1() -> None:
         "astero:set_constraint_value",
         "astero:set_param",
     }
+
+    make_env = by_name[("star", "make_env")]
+    assert "star:gradT_ad" in {f.mesa_key for f in make_env.read_fields}
+    assert all("%d1array" not in f.mesa_key for f in make_env.field_accesses)

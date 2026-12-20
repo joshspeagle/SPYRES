@@ -15,6 +15,7 @@ import dataclasses
 import enum
 import functools
 import pathlib
+import re
 from collections.abc import Sequence
 
 from spyres.data import fetch
@@ -41,6 +42,11 @@ SUBSTRUCT_NAMELISTS: dict[tuple[str, str], str] = {
     ("binary", "job"): "binary_job",
     ("binary", "pg"): "pgbinary",
 }
+
+_AUTO_DIFF_PART = r"(?:d[1-9]val[1-9][0-9]*|d[1-9]array)"
+_AUTO_DIFF_COMPONENT_RE = re.compile(
+    rf"^(?:val|{_AUTO_DIFF_PART}(?:_{_AUTO_DIFF_PART})*)$"
+)
 
 
 class FieldAccessKind(enum.StrEnum):
@@ -454,7 +460,7 @@ def _template_routines(
 def _suite_skeleton(
     root: str, suite: str, fname: str
 ) -> tuple[dict[str, frozenset[str]], dict[str, frozenset[str]]]:
-    """Compute boilerplate and required line keys matching ``routine_diff``."""
+    """Compute canonical boilerplate and required line keys per suite."""
     template = _template_routines(root, suite, fname)
     suite_dir = pathlib.Path(root) / suite / "test_suite"
     n_files = 0
@@ -739,6 +745,27 @@ class _FieldBucket:
     template: FieldAccess | None = None
 
 
+def _strip_auto_diff_suffix(
+    scope: str,
+    field_low: str,
+    mmap: store.MigrationMap | None,
+) -> str:
+    """Strip trailing MESA ``auto_diff`` component suffixes to parent field."""
+    if "%" not in field_low:
+        return field_low
+    parent, leaf = field_low.rsplit("%", 1)
+    top_segment = parent.split("%", 1)[0]
+    if (scope, top_segment) in SUBSTRUCT_NAMELISTS:
+        return field_low
+    if _AUTO_DIFF_COMPONENT_RE.match(leaf) is None:
+        return field_low
+    if mmap is None:
+        return parent
+    if mmap.get(schema.EntryKind.FIELD, f"{scope}:{parent}") is not None:
+        return parent
+    return field_low
+
+
 def _build_field_access_rows(
     raw_accesses: Sequence[scan.RawMemberAccess],
     *,
@@ -778,7 +805,8 @@ def _build_field_access_rows(
             )
 
     grouped: dict[tuple[str, str], _FieldBucket] = {}
-    for scope, field_low, is_write, routine in expanded:
+    for scope, raw_field_low, is_write, routine in expanded:
+        field_low = _strip_auto_diff_suffix(scope, raw_field_low, mmap)
         key = (scope, field_low)
         bucket = grouped.get(key)
         if bucket is None:

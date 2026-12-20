@@ -2,7 +2,8 @@
 """Low-level free-form Fortran scanner for MESA extras files.
 
 Provides comment/string stripping, local ``include`` expansion, routine
-splitting aligned with ``tests/case_extras/routine_diff.py``, logical statement
+splitting (canonical implementation shared with
+``tests/case_extras/routine_diff.py``), logical statement
 joining, derived-type member chain parsing, and pointer-binding vs assignment
 classification without importing from ``tests/`` or ``spyres._rust``.
 """

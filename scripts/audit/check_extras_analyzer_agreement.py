@@ -6,10 +6,13 @@ Runs ``spyres.migrate.extras_analyzer.analyze_case`` across every manifest case
 listed in ``benchmarks/history_harness/extras_routines.toml`` against a MESA
 26.4.1 tree and checks:
 
-1. Custom routines per extras file match ``extras_routines.toml`` exactly.
+1. Custom routines per extras file match ``extras_routines.toml`` via the
+   shared rule in ``spyres.migrate.extras_analyzer.custom_routines`` (also
+   called by ``tests/case_extras/routine_diff.py``).
 2. Every observed ``other_*`` hook binding resolves in the migration map.
-3. Summary counts for lifecycle overrides and ``s%``/``b%`` member accesses
-   against the loaded migration map fragments.
+3. Summary counts for lifecycle overrides (unmapped
+   ``simplex_solar_calibration`` callbacks tracked in ``#2015``) and
+   ``s%``/``b%`` member accesses cross-referenced against the migration map.
 
 Usage:
     python scripts/audit/check_extras_analyzer_agreement.py --mesa-dir PATH
@@ -37,6 +40,7 @@ from spyres.data import fetch  # noqa: E402
 from spyres.migrate import extras_analyzer, store  # noqa: E402
 
 DEFAULT_MANIFEST_REL = "benchmarks/history_harness/extras_routines.toml"
+UNMAPPED_LIFECYCLE_ISSUE = "#2015"
 
 
 def _sorted_counts(counter: collections.Counter[str]) -> dict[str, int]:
@@ -240,6 +244,11 @@ def _format_text(summary: dict[str, Any]) -> str:
             "lifecycle_overrides: "
             f"total={summary['lifecycle_override_count']}, "
             f"unmapped={len(summary['unmapped_lifecycle_overrides'])}"
+            + (
+                f" (tracked in {UNMAPPED_LIFECYCLE_ISSUE})"
+                if summary["unmapped_lifecycle_overrides"]
+                else ""
+            )
         ),
         (
             f"field_accesses: rows={summary['field_access_rows_total']}, "
