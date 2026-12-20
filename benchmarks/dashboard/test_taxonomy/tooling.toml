@@ -630,6 +630,13 @@ kind = "invariant"
 provenance = "Integration and offline snapshot tests for wiring routine_table rows and deferred-register issues into spyres.migrate (#1822)."
 
 [[tests]]
+path = "tests/migrate/test_inlist_resolver.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Provenance-tracking Fortran namelist resolver, CFG-OVR/CFG-STAGE diagnostics, spyres map resolve CLI, self-consistency check against SPYRES's Rust reader across 106 MESA cases, and star/twin_studies include order checked against stored MESA out.txt (#1811)."
+
+[[tests]]
 path = "tests/migrate/test_extras_analyzer.py"
 language = "python"
 module = "tooling"

@@ -193,7 +193,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           pip-spec: '-e ".[test,dev]"'
           release: "false"
-          cargo-features: "bench"
+          cargo-features: "dev-probes,bench"
           cache-jax: "true"
 
       - name: Run Python, PyO3, and JAX parity tests (shard ${{ matrix.shard }}/6)
@@ -318,6 +318,7 @@ jobs:
           pip-spec: '-e ".[test,dev,docs]"'
           extra-pip-packages: 'mkdocs-material "mkdocstrings[python]" "ruff==0.16.2" "mypy==2.3.0"'
           release: "false"
+          cargo-features: "dev-probes,bench"
           cache-jax: "true"
 
       - name: Clean-room fetch and per-file SHA-256 verification of all data-v1 bundles
@@ -558,6 +559,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          cargo-features: "dev-probes"
           pip-spec: '-e ".[dev]"'
           release: "true"
 

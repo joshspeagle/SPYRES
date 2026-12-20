@@ -393,6 +393,9 @@ pub struct AsteroSearchControls {
     pub(crate) indexed_params: [AsteroSearchParam; 10],
     pub(crate) indexed_file_cols: [isize; 10],
     pub(crate) has_custom_param: [bool; 3],
+    /// Optional explicit `MESA_DIR` supplied by the caller/runner (`#1841`)
+    /// so oscillation scanning avoids reading process environment variables.
+    pub mesa_dir: Option<std::path::PathBuf>,
 }
 
 impl Default for AsteroSearchControls {
@@ -561,6 +564,7 @@ impl Default for AsteroSearchControls {
             indexed_params: [AsteroSearchParam::fixed(0.0); 10],
             indexed_file_cols: [3, 4, 5, 6, 7, 8, 9, 10, -1, -1],
             has_custom_param: [false; 3],
+            mesa_dir: None,
         }
     }
 }

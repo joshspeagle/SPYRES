@@ -9,7 +9,7 @@ import pathlib
 import sys
 from typing import NoReturn
 
-from spyres.migrate import check, extras_analyzer, store
+from spyres.migrate import check, extras_analyzer, resolver, store
 
 
 class _MapArgParser(argparse.ArgumentParser):
@@ -108,6 +108,74 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
         "--quiet",
         action="store_true",
         help="Suppress summary output when validation passes.",
+    )
+
+    p_resolve = sub.add_parser(
+        "resolve",
+        help=(
+            "Resolve MESA inlist or rn case with provenance and conflict logs."
+        ),
+    )
+    p_resolve.add_argument(
+        "target",
+        type=pathlib.Path,
+        help="Entry inlist file or MESA case directory containing rn/inlist.",
+    )
+    p_resolve.add_argument(
+        "--mesa-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Optional MESA 26.4.1 root for .defaults baselines.",
+    )
+    p_resolve.add_argument(
+        "--override",
+        action="append",
+        default=[],
+        metavar="SPEC",
+        help="Explicit override namelist.key=val (triggers CFG-OVR-004).",
+    )
+    p_resolve.add_argument(
+        "--acknowledge",
+        action="append",
+        default=[],
+        metavar="WARNING_ID",
+        help="Acknowledge warning ID in run_record policy metadata.",
+    )
+    p_resolve.add_argument(
+        "--skip-optional",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Follow MESA_SKIP_OPTIONAL branches in rn scripts.",
+    )
+    p_resolve.add_argument(
+        "--full-provenance",
+        action="store_true",
+        help="Include untouched .defaults entries in run_record provenance.",
+    )
+    p_resolve.add_argument(
+        "--strict-config",
+        action="store_true",
+        help="Exit non-zero if any unacknowledged warning or error occurs.",
+    )
+    p_resolve.add_argument(
+        "--strict-unknown",
+        action="store_true",
+        help="Fail on controls missing from the V2-M1 migration map.",
+    )
+    p_resolve.add_argument(
+        "--strict-missing",
+        action="store_true",
+        help="Fail when an active read_extra_*_inlist file is missing.",
+    )
+    p_resolve.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit full resolution and spyres-run-record/1 JSON on stdout.",
+    )
+    p_resolve.add_argument(
+        "--quiet",
+        action="store_true",
+        help="Suppress non-error terminal summaries.",
     )
 
     p_extras = sub.add_parser(
@@ -250,6 +318,72 @@ def _run_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_resolve(args: argparse.Namespace) -> int:
+    target = args.target.resolve()
+    mesa_dir = args.mesa_dir.resolve() if args.mesa_dir is not None else None
+    try:
+        result = resolver.resolve_target(
+            target,
+            mesa_dir=mesa_dir,
+            overrides=args.override,
+            skip_optional=args.skip_optional,
+            strict_unknown_controls=args.strict_unknown,
+            strict_missing_includes=args.strict_missing,
+        )
+    except resolver.InlistResolutionError as exc:
+        if args.json:
+            payload = {
+                "errors": [
+                    {
+                        "id": exc.code,
+                        "severity": "error",
+                        "message": str(exc),
+                        "details": exc.details,
+                    }
+                ]
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+        print(f"ERROR [{exc.code}]: {exc}", file=sys.stderr)
+        return 1
+
+    policy_mode = "strict" if args.strict_config else "warn"
+    record = result.to_run_record_dict(
+        include_defaults=args.full_provenance,
+        acknowledged=args.acknowledge,
+        policy_mode=policy_mode,
+    )
+    if args.json:
+        out_payload = result.to_dict(include_defaults=args.full_provenance)
+        out_payload["run_record"] = record
+        print(json.dumps(out_payload, indent=2, sort_keys=True))
+
+    unacked = record["warnings_emitted"]
+    stale = record["stale_acknowledgements"]
+    has_err = bool(result.errors)
+    if has_err:
+        for err in result.errors:
+            print(f"ERROR [{err['id']}]: {err['message']}", file=sys.stderr)
+
+    if not args.json and not args.quiet:
+        for warn in unacked:
+            print(
+                f"WARN [{warn['id']}]: {warn['message']}",
+                file=sys.stderr,
+            )
+        if not unacked and not has_err:
+            print(
+                f"Resolved {len(result.stages)} stage(s), "
+                f"{len(result.resolved)} control(s), digest "
+                f"{result.config_digest_sha256[:12]}."
+            )
+
+    if has_err:
+        return 1
+    if args.strict_config and (unacked or stale):
+        return 1
+    return 0
+
+
 def _infer_suite_for_dir(case_dir: pathlib.Path) -> str:
     src_dir = case_dir / "src"
     if (src_dir / "run_binary_extras.f90").is_file():
@@ -372,6 +506,8 @@ def main(
     args = parser.parse_args(argv)
     if args.map_command == "check":
         return _run_check(args)
+    if args.map_command == "resolve":
+        return _run_resolve(args)
     if args.map_command == "analyze-extras":
         return _run_analyze_extras(args)
     parser.print_help(sys.stderr)

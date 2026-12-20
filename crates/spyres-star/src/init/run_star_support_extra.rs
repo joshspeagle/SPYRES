@@ -360,43 +360,25 @@ pub fn resolve_inlist_fname_with(
     inlist_out
 }
 
-/// Resolves the MESA inlist path using process arguments and `MESA_INLIST`
-/// (`resolve_inlist_fname`, `star/job/run_star_support.f90:3567-3609`).
-pub fn resolve_inlist_fname(
-    mesa_inlist_resolved: bool,
-    inlist_opt: Option<&str>,
-) -> String {
-    let cli_arg1 = std::env::args().nth(1);
-    let env_val = std::env::var("MESA_INLIST").ok();
-    resolve_inlist_fname_with(
-        mesa_inlist_resolved,
-        cli_arg1.as_deref(),
-        env_val.as_deref(),
-        inlist_opt,
-    )
-}
-
 // ===========================================================================
 // 10. multiply_tolerances (star/job/run_star_support.f90:3635-3677)
 // ===========================================================================
 
-/// Scales `mesh_delta_coeff`, `time_delta_coeff`, and `max_model_number` by
-/// an explicit `MESA_TEST_SUITE_RESOLUTION_FACTOR` value string
-/// (`multiply_tolerances`, `star/job/run_star_support.f90:3635-3677`).
+/// Parses an optional `MESA_TEST_SUITE_RESOLUTION_FACTOR` string into
+/// `Option<f64>`, returning `Ok(None)` when unset or blank.
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] if `factor_str` is non-empty and fails
 /// float parsing (`#169`).
-pub fn multiply_tolerances_with_factor(
-    model: &mut StarModel,
+pub fn parse_resolution_factor(
     factor_str: Option<&str>,
-) -> Result<(), StarError> {
+) -> Result<Option<f64>, StarError> {
     let Some(raw) = factor_str else {
-        return Ok(());
+        return Ok(None);
     };
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let factor = parse_fortran_f64(trimmed).map_err(|_| {
         StarError::InvalidInput(format!(
@@ -404,15 +386,34 @@ pub fn multiply_tolerances_with_factor(
              '{trimmed}' (#169)"
         ))
     })?;
+    Ok(Some(factor))
+}
+
+/// Scales `mesh_delta_coeff`, `time_delta_coeff`, and `max_model_number` by
+/// an explicit numeric resolution factor
+/// (`multiply_tolerances`, `star/job/run_star_support.f90:3635-3677`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `factor` is `Some(f)` with non-finite `f`.
+pub fn multiply_tolerances_with_f64(
+    model: &mut StarModel,
+    factor: Option<f64>,
+) -> Result<(), StarError> {
+    let Some(factor) = factor else {
+        return Ok(());
+    };
+    if !factor.is_finite() {
+        return Err(StarError::InvalidInput(format!(
+            "multiply_tolerances: invalid non-finite \
+             MESA_TEST_SUITE_RESOLUTION_FACTOR '{factor}' (#169)"
+        )));
+    }
     // List-directed `write(*,*)` lines (`:3656-3675`).
     let ld_real = spyres_mtx::fortran_io::list_directed_real;
     let ld_int = |text: &str, i: i64| {
         crate::solver::progress::list_text_int(text, i)
     };
-    for line in [
-        "",
-        "***",
-    ] {
+    for line in ["", "***"] {
         println!(" {line}");
     }
     println!(
@@ -457,14 +458,19 @@ pub fn multiply_tolerances_with_factor(
     Ok(())
 }
 
-/// Applies `MESA_TEST_SUITE_RESOLUTION_FACTOR` from the environment to `model`
+/// Scales `mesh_delta_coeff`, `time_delta_coeff`, and `max_model_number` by
+/// an explicit `MESA_TEST_SUITE_RESOLUTION_FACTOR` value string
 /// (`multiply_tolerances`, `star/job/run_star_support.f90:3635-3677`).
 ///
 /// # Errors
-/// Propagates errors from [`multiply_tolerances_with_factor`].
-pub fn multiply_tolerances(model: &mut StarModel) -> Result<(), StarError> {
-    let raw = std::env::var("MESA_TEST_SUITE_RESOLUTION_FACTOR").ok();
-    multiply_tolerances_with_factor(model, raw.as_deref())
+/// Returns [`StarError::InvalidInput`] if `factor_str` is non-empty and fails
+/// float parsing (`#169`).
+pub fn multiply_tolerances_with_factor(
+    model: &mut StarModel,
+    factor_str: Option<&str>,
+) -> Result<(), StarError> {
+    let factor = parse_resolution_factor(factor_str)?;
+    multiply_tolerances_with_f64(model, factor)
 }
 
 // ===========================================================================

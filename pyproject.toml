@@ -40,7 +40,8 @@ spyres = "spyres.cli:main"
 [project.optional-dependencies]
 dev = [
   # Maintainer harness, dashboard, inventory, hex-probe & benchmark tooling;
-  # compile spyres._rust with `--features dev-probes,bench` once F3 lands.
+  # compile spyres._rust with `--features dev-probes,bench` for hex probes and
+  # batch benchmarks (spyres-runner split follows in F3b/F3c).
 ]
 test = [
   "pytest>=8.0",

@@ -171,6 +171,29 @@ fn multiply_tolerances_turns_no_limit_into_a_zero_limit_above_factor_one() {
     assert_eq!(n.controls.max_model_number, None);
 }
 
+#[test]
+fn multiply_tolerances_with_f64_scales_and_rejects_non_finite() {
+    use crate::init::run_star_support_extra::multiply_tolerances_with_f64;
+    let mut m = crate::state::model::StarModel::new(
+        1,
+        vec![1, 2],
+        crate::controls::StarJobControls::default(),
+        crate::controls::StarControls {
+            mesh_delta_coeff: 1.5,
+            max_model_number: Some(40),
+            ..crate::controls::StarControls::default()
+        },
+    );
+    multiply_tolerances_with_f64(&mut m, None).expect("None is no-op");
+    assert_eq!(m.controls.mesh_delta_coeff, 1.5);
+    assert_eq!(m.controls.max_model_number, Some(40));
+    multiply_tolerances_with_f64(&mut m, Some(2.0)).expect("finite factor");
+    assert_eq!(m.controls.mesh_delta_coeff, 3.0);
+    assert_eq!(m.controls.max_model_number, Some(10));
+    assert!(multiply_tolerances_with_f64(&mut m, Some(f64::NAN)).is_err());
+    assert!(multiply_tolerances_with_f64(&mut m, Some(f64::INFINITY)).is_err());
+}
+
 /// A list-directed read starts on a new record, continues onto later records
 /// while short, skips blank records and drops values left on its last record
 /// (`star/job/run_star_support.f90:2810, 2827`).

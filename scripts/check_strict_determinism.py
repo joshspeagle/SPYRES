@@ -471,7 +471,9 @@ def _measure(
     if not cases:
         raise ValueError("at least one (suite, case) pair is required")
     from spyres import _rust
+    from spyres.testing.probes import require_dev_probes
 
+    require_dev_probes(_rust)
     vec_count, vec_sha = _rust.strict_math_vectors_sha256(str(vectors_path))
     case_records = [
         _measure_case(suite, case, max_steps) for suite, case in cases

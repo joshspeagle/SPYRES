@@ -69,7 +69,7 @@ cargo clippy --manifest-path "$REPO_ROOT/Cargo.toml" --workspace --all-targets -
 RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path "$REPO_ROOT/Cargo.toml" --workspace --no-deps --exclude spyres-py
 cargo test --manifest-path "$REPO_ROOT/Cargo.toml" --workspace --exclude spyres-py --release
 cargo test --manifest-path "$REPO_ROOT/Cargo.toml" --workspace --exclude spyres-py --doc
-PYO3_PYTHON="$PYTHON_BIN" "$MATURIN_BIN" develop --release --features bench --manifest-path "$REPO_ROOT/crates/spyres-py/Cargo.toml"
+PYO3_PYTHON="$PYTHON_BIN" "$MATURIN_BIN" develop --release --features dev-probes,bench --manifest-path "$REPO_ROOT/crates/spyres-py/Cargo.toml"
 
 echo "[verify_ci] 3/5 Running Ruff, Mypy (--strict), figures, gates, MkDocs (--strict) & snippet checks..."
 test -f "$REPO_ROOT/rust-toolchain.toml"
