@@ -126,7 +126,7 @@ fn compute_mid_log_gradients(
 ///
 /// Returns [`StarError::InvalidInput`] for incompatible heating controls,
 /// unsupported `use_other_diffusion*` hooks, missing `h1`/`he4` isotopes,
-/// unsupported radiative levitation (`op_mono`, `#286`), an active
+/// unsupported radiative levitation (`op_mono`, `#2000`), an active
 /// `diffusion_dump_call_number` debug stop (`element_diffusion.f90:242,293,361`),
 /// or the upstream out-of-bounds boundary conditions tracked in `#272`, `#287`,
 /// and `#288`, and [`StarError::ConvergenceFailure`] if the coupled diffusion

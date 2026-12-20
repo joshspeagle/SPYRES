@@ -93,8 +93,8 @@ pub(crate) fn run_multi_stars(
     max_steps_per_stage: Option<usize>,
 ) -> Result<Vec<MultiStarOutcome>, StarError> {
     let n = job.num_stars;
-    // One `./star` process, so one step-dump stage (#748 tracks the dump's
-    // star ids).
+    // One `./star` process, so one step-dump stage; each star runs with its
+    // 1-based id (`star/job/multi_stars_extras.inc:37-42`, `#748`).
     crate::io::stepdump::begin_stage();
     crate::io::phase_tap::begin_stage();
     // One process, so one rates state for all its stars (#1656).
@@ -111,6 +111,7 @@ pub(crate) fn run_multi_stars(
     let mut writers: Vec<Option<StarLogsWriter>> = Vec::with_capacity(n);
     let mut steppers: Vec<StageStepper<'_>> = Vec::with_capacity(n);
     for (i, slot) in bundles.iter().enumerate() {
+        let star_id = i + 1;
         let read = InlistBundle::from_file_in_case_dir_with_options(
             case_dir,
             &job.inlist_names[i],
@@ -118,22 +119,25 @@ pub(crate) fn run_multi_stars(
         )?;
         let bundle = slot.get_or_init(|| read);
         rates_run.begin_star();
-        let mut model = match start_run1_star_outcome(
-            bundle,
-            extras,
-            job.restart_flag,
-            &job.restart_names[i],
-        )? {
-            InitModelOutcome::Model(m) => *m,
-            InitModelOutcome::Terminate(reason) => {
-                return Err(StarError::InvalidInput(format!(
-                    "star '{}' of a multi_stars_job run terminated during \
+        let mut model =
+            match crate::io::stepdump::with_star_id(star_id, || {
+                start_run1_star_outcome(
+                    bundle,
+                    extras,
+                    job.restart_flag,
+                    &job.restart_names[i],
+                )
+            })? {
+                InitModelOutcome::Model(m) => *m,
+                InitModelOutcome::Terminate(reason) => {
+                    return Err(StarError::InvalidInput(format!(
+                        "star '{}' of a multi_stars_job run terminated during \
                          set-up ({reason}); start_run1_star returns to the \
                          evolve loop (star/job/multi_stars_extras.inc:50-54)",
-                    bundle.entry_inlist
-                )));
-            }
-        };
+                        bundle.entry_inlist
+                    )));
+                }
+            };
         let mut writer = logs_opts
             .build_writer_with_extras(&mut model, case_dir, None, extras)?;
         // `id_str` is the star id once more than one star is allocated
@@ -141,17 +145,19 @@ pub(crate) fn run_multi_stars(
         // before the first step (`star/job/multi_stars_extras.inc:37-61`).
         if n > 1 {
             if let Some(t) = model.aux.step_hist.terminal_output.as_mut() {
-                t.star_id = Some(models.len() + 1);
+                t.star_id = Some(star_id);
             }
         }
         extras.set_logs_dir(writer.as_ref().map(StarLogsWriter::log_dir));
-        let stepper = StageStepper::begin(
-            &mut model,
-            bundle,
-            extras,
-            max_steps_per_stage,
-            writer.as_mut(),
-        )?;
+        let stepper = crate::io::stepdump::with_star_id(star_id, || {
+            StageStepper::begin(
+                &mut model,
+                bundle,
+                extras,
+                max_steps_per_stage,
+                writer.as_mut(),
+            )
+        })?;
         models.push(model);
         writers.push(writer);
         steppers.push(stepper);
@@ -165,8 +171,10 @@ pub(crate) fn run_multi_stars(
             println!(" stars have reached stopping age");
             break;
         }
-        let stopped =
-            steppers[i].step(&mut models[i], extras, writers[i].as_mut())?;
+        let star_id = i + 1;
+        let stopped = crate::io::stepdump::with_star_id(star_id, || {
+            steppers[i].step(&mut models[i], extras, writers[i].as_mut())
+        })?;
         if stopped {
             // `:82-87`: a normal result marks the star finished, and the
             // loop goes on unless `stop_when_1st_finishes`; any other
@@ -178,11 +186,13 @@ pub(crate) fn run_multi_stars(
             // (`star/job/run_star_support.f90:252-257,768-825`), so the
             // star's termination saves come before the other stars' later
             // steps; its `after_evolve_loop` waits for the end of the run.
-            steppers[i].termination_saves(
-                &mut models[i],
-                extras,
-                writers[i].as_mut(),
-            )?;
+            crate::io::stepdump::with_star_id(star_id, || {
+                steppers[i].termination_saves(
+                    &mut models[i],
+                    extras,
+                    writers[i].as_mut(),
+                )
+            })?;
             star_done[i] = true;
             if job.stop_when_1st_finishes {
                 break;
@@ -196,13 +206,19 @@ pub(crate) fn run_multi_stars(
     // `forced_stop` skips its normal-result block (`star/job/
     // run_star_support.f90:883`).
     let mut out = Vec::with_capacity(n);
-    for (stepper, mut model) in steppers.into_iter().zip(models) {
+    for (i, (stepper, mut model)) in
+        steppers.into_iter().zip(models).enumerate()
+    {
+        let star_id = i + 1;
         let forced_stop = !stepper.is_done();
-        let (report, terminated_by_extras) = if forced_stop {
-            stepper.finish_forced_stop(&mut model, extras)?
-        } else {
-            stepper.finish(&mut model, extras)?
-        };
+        let (report, terminated_by_extras) =
+            crate::io::stepdump::with_star_id(star_id, || {
+                if forced_stop {
+                    stepper.finish_forced_stop(&mut model, extras)
+                } else {
+                    stepper.finish(&mut model, extras)
+                }
+            })?;
         out.push(MultiStarOutcome {
             report,
             model,

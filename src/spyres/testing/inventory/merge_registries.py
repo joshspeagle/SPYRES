@@ -162,6 +162,21 @@ def _partition_taxonomy(entry: taxonomy_types.TestFileRecord, _ctx: Any) -> str:
     return entry.module
 
 
+def _canonicalize_taxonomy_record(
+    record: taxonomy_types.TestFileRecord,
+) -> taxonomy_types.TestFileRecord:
+    """Sort routine lists that ``dump_test_taxonomy_entries`` emits sorted."""
+    oracles = tuple(
+        dataclasses.replace(oracle, routines=tuple(sorted(oracle.routines)))
+        for oracle in record.oracles
+    )
+    return dataclasses.replace(
+        record,
+        routines=tuple(sorted(record.routines)),
+        oracles=oracles,
+    )
+
+
 def _render_taxonomy_merged(
     entries: Sequence[taxonomy_types.TestFileRecord],
     schema_version: int | None,
@@ -417,6 +432,7 @@ TEST_TAXONOMY_SPEC = _toml_fragments.RegistrySpec[
     entry_key=lambda r: r.path,
     render_fragment=taxonomy_types.dump_test_taxonomy_entries,
     render_merged=_render_taxonomy_merged,
+    canonicalize_entry=_canonicalize_taxonomy_record,
     committed_composite=False,
 )
 
@@ -546,9 +562,16 @@ def merge_registry(
 def _split_inputs_from_monolith(
     name: str, repo_root: pathlib.Path
 ) -> tuple[Any, list[Any]]:
-    path = repo_root / REGISTRY_SPECS[name].target_path
+    rel = REGISTRY_SPECS[name].target_path
+    path = repo_root / rel
+    if not path.is_file():
+        raise ValueError(
+            f"{rel.as_posix()}: monolith missing; run --write first"
+        )
     if name == "port_manifest":
-        m = port_manifest.load_port_manifest(path)
+        m = port_manifest.parse_port_manifest_text(
+            path.read_text(encoding="utf-8"), str(path)
+        )
         meta = ManifestMetadata(
             schema_version=m.schema_version,
             upstream_version=m.upstream_version,
@@ -557,15 +580,15 @@ def _split_inputs_from_monolith(
         )
         return meta, list(m.entries)
     if name == "test_taxonomy":
-        t = taxonomy_types.load_test_taxonomy(path)
+        t = taxonomy_types.load_test_taxonomy_file(path)
         return t.schema_version, list(t.entries)
     if name == "routine_map_allowlist":
-        _, allowed = routine_gate.load_allowlist(path)
+        _, allowed = routine_gate.load_allowlist_file(path)
         return None, allowed
     if name == "known_gaps":
         return None, _load_known_gaps_file(path)
     if name == "port_status_na":
-        return None, routine_na.load_na(path)
+        return None, routine_na.load_na_file(path)
     raise KeyError(name)
 
 
@@ -575,13 +598,24 @@ def split_registry(
     *,
     check: bool = False,
     quiet: bool = False,
+    force_from_monolith: bool = False,
 ) -> int:
-    """Split committed monolith ``name`` into fragment files."""
+    """Split monolith ``name`` into fragment files.
+
+    Refuses to overwrite fragments that changed since the last ``--write``
+    (content hash check, or semantic comparison when no stamp exists) unless
+    ``force_from_monolith`` is ``True``.
+    """
     spec = REGISTRY_SPECS[name]
     meta, entries = _split_inputs_from_monolith(name, repo_root)
-    return _toml_fragments.split_registry(
+    if not check and not force_from_monolith:
+        _toml_fragments.check_split_source_fresh(spec, repo_root, meta, entries)
+    rc = _toml_fragments.split_registry(
         spec, repo_root, entries, meta, check=check, quiet=quiet
     )
+    if not check and rc == 0:
+        _toml_fragments.write_fragment_stamp(spec, repo_root)
+    return rc
 
 
 def merge_all_registries(
@@ -605,12 +639,19 @@ def split_all_registries(
     check: bool = False,
     only: Sequence[str] | None = None,
     quiet: bool = False,
+    force_from_monolith: bool = False,
 ) -> int:
-    """Split selected (or all) committed TOML monoliths into fragments."""
+    """Split selected (or all) TOML monoliths into fragments."""
     names = tuple(only) if only else REGISTRY_ORDER
     rc = 0
     for name in names:
-        rc |= split_registry(name, repo_root, check=check, quiet=quiet)
+        rc |= split_registry(
+            name,
+            repo_root,
+            check=check,
+            quiet=quiet,
+            force_from_monolith=force_from_monolith,
+        )
     return rc
 
 
@@ -645,13 +686,27 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Split committed monolithic TOMLs into per-module fragments.",
     )
+    ap.add_argument(
+        "--force-from-monolith",
+        action="store_true",
+        help=(
+            "Allow --split to overwrite fragments that drifted from the "
+            "last --write or lack a write stamp."
+        ),
+    )
     ap.add_argument("--quiet", action="store_true")
     ns = ap.parse_args(argv)
     root: pathlib.Path = ns.repo_root.resolve()
     try:
+        if ns.force_from_monolith and not ns.split:
+            raise ValueError("--force-from-monolith requires --split")
         if ns.split:
             return split_all_registries(
-                root, check=False, only=ns.only, quiet=ns.quiet
+                root,
+                check=False,
+                only=ns.only,
+                quiet=ns.quiet,
+                force_from_monolith=bool(ns.force_from_monolith),
             )
         return merge_all_registries(
             root, check=bool(ns.check), only=ns.only, quiet=ns.quiet

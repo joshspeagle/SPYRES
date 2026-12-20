@@ -4,8 +4,8 @@
 //! defaults of `star/job/run_star_support.f90:407-417`.
 //!
 //! The opacity and radiative-acceleration physics these controls select is
-//! not ported yet (`#286`); see [`crate::micro::op_mono`] for the points where
-//! upstream uses them.
+//! partially ported (`#286`; remaining unported paths in `#2000`); see
+//! [`crate::micro::op_mono`] for the points where upstream uses them.
 
 use std::ffi::OsString;
 use std::path::Path;
