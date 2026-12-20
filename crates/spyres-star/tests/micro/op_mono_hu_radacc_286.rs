@@ -88,7 +88,7 @@ fn read_model(path: &Path) -> Vec<Vec<f64>> {
 }
 
 #[test]
-#[ignore = "#286: needs the on-demand op_mono_op4stars bundle (MESA_OP_MONO_DATA_PATH) and about 1.3 GB"]
+#[ignore = "#1999: needs the on-demand op_mono_op4stars bundle (MESA_OP_MONO_DATA_PATH) and about 1.3 GB"]
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,

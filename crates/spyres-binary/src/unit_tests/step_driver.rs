@@ -968,3 +968,931 @@ fn test_1788_two_star_part2_struct_burn_mix_redo_and_worst_result_priority() {
     );
     assert_eq!(sys_term.counters.num_retries, 0);
 }
+
+#[test]
+fn test_solver_type_case_sensitive_unchanged_before_pick_mdot_and_mutated_on_entry(
+) {
+    let mut donor = load_zams_model(
+        StarControls {
+            initial_mass: 2.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("2.0 Msun ZAMS");
+    spyres_star::io::report::set_phot_info(&mut donor);
+    donor.dt = 1.0e3 * SECYER;
+    donor.dt_next = 1.0e3 * SECYER;
+
+    // 1. `use_other_check_implicit_rlo = true` skips `check_implicit_rlo`
+    //    altogether -> `"BOTH"` (case-sensitive unrecognized) stays unchanged.
+    let mut hook_sys = BinarySystem::from_controls_point_mass(
+        donor.clone(),
+        BinaryInlistControls {
+            m1_msun: 2.0,
+            m2_msun: 1.5,
+            initial_period_in_days: 0.5045,
+            mdot_scheme: String::from("roche_lobe"),
+            solver_type: String::from("BOTH"),
+            max_tries_to_achieve: 20,
+            use_other_check_implicit_rlo: true,
+            terminate_if_initial_overflow: false,
+            ..BinaryInlistControls::default()
+        },
+    )
+    .expect("hook_sys");
+    let _ = hook_sys.try_step(SECYER).expect("hook step");
+    assert_eq!(hook_sys.controls.solver_type, "BOTH");
+
+    // 2. Try-1 convergence before `pick_mdot_for_implicit_rlo` (`|f| <= tol`
+    //    via wide `implicit_scheme_tolerance`) leaves `"BOTH"` unchanged.
+    let mut tol_sys = BinarySystem::from_controls_point_mass(
+        donor.clone(),
+        BinaryInlistControls {
+            m1_msun: 2.0,
+            m2_msun: 1.5,
+            initial_period_in_days: 0.5045,
+            mdot_scheme: String::from("roche_lobe"),
+            solver_type: String::from("BOTH"),
+            implicit_scheme_tolerance: 1.0,
+            max_tries_to_achieve: 20,
+            terminate_if_initial_overflow: false,
+            ..BinaryInlistControls::default()
+        },
+    )
+    .expect("tol_sys");
+    let _ = tol_sys.try_step(SECYER).expect("try-1 converged step");
+    assert_eq!(tol_sys.controls.solver_type, "BOTH");
+
+    // 3. Tight tolerance enters `pick_mdot_for_implicit_rlo` and mutates
+    //    `"BOTH"` -> `"both"`.
+    let mut imp_sys = BinarySystem::from_controls_point_mass(
+        donor,
+        BinaryInlistControls {
+            m1_msun: 2.0,
+            m2_msun: 1.5,
+            initial_period_in_days: 0.5045,
+            mdot_scheme: String::from("Ritter"),
+            solver_type: String::from("BOTH"),
+            max_tries_to_achieve: 20,
+            terminate_if_initial_overflow: false,
+            use_radiation_corrected_transfer_rate: false,
+            ..BinaryInlistControls::default()
+        },
+    )
+    .expect("imp_sys");
+    let _ = imp_sys.try_step(1.0e3 * SECYER).expect("implicit step");
+    assert_eq!(imp_sys.controls.solver_type, "both");
+}
+
+#[test]
+fn test_1923_binary_restore_mesh_on_retry_respects_prev_mesh_changed_per_star()
+{
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct PerStarNetRetryExtras {
+        calls: AtomicUsize,
+        net_dir: std::path::PathBuf,
+        pre_s1_nz: usize,
+        pre_s2_nz: usize,
+        pre_s1_species: usize,
+        post_s1_nz: Arc<AtomicUsize>,
+        retry_s1_nz: Arc<AtomicUsize>,
+        retry_s2_nz: Arc<AtomicUsize>,
+        err_msg: Arc<Mutex<Option<String>>>,
+    }
+
+    impl BinaryExtras for PerStarNetRetryExtras {
+        fn check_model(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            let idx = self.calls.fetch_add(1, Ordering::SeqCst);
+            let crate::system::system::BinaryCompanion::Star(ref s2) =
+                bin.companion
+            else {
+                panic!("expected star companion");
+            };
+            if idx == 0 {
+                if bin.donor.nz == self.pre_s1_nz || s2.nz == self.pre_s2_nz {
+                    *self.err_msg.lock().expect("lock") = Some(format!(
+                        "expected pre-step remesh to change nz: s1={}->{}, s2={}->{}",
+                        self.pre_s1_nz, bin.donor.nz, self.pre_s2_nz, s2.nz
+                    ));
+                    return BinaryExtrasAction::Terminate(String::from(
+                        "unexpected un-remeshed star",
+                    ));
+                }
+                self.post_s1_nz.store(bin.donor.nz, Ordering::SeqCst);
+                spyres_star::micro::micro::change_model_network_with_adjust(
+                    &mut bin.donor,
+                    "alt8.net",
+                    Some(&self.net_dir),
+                    false,
+                )
+                .expect("equal-species change_net");
+                assert_eq!(bin.donor.species, self.pre_s1_species);
+                assert!(bin.donor.prev_mesh_species_or_nvar_hydro_changed());
+                assert!(!s2.prev_mesh_species_or_nvar_hydro_changed());
+                BinaryExtrasAction::Retry
+            } else {
+                self.retry_s1_nz.store(bin.donor.nz, Ordering::SeqCst);
+                self.retry_s2_nz.store(s2.nz, Ordering::SeqCst);
+                assert!(
+                    bin.donor.prev_mesh_species_or_nvar_hydro_changed(),
+                    "donor must keep prev_mesh_species_or_nvar_hydro_changed across retry"
+                );
+                assert_eq!(bin.donor.job.net_name, "alt8.net");
+                assert_eq!(bin.donor.iso_names[7], "ne22");
+                assert!(
+                    !s2.prev_mesh_species_or_nvar_hydro_changed(),
+                    "unchanged companion must stay false"
+                );
+                BinaryExtrasAction::KeepGoing
+            }
+        }
+    }
+
+    struct VFlagRetryExtras {
+        calls: AtomicUsize,
+        pre_nz: usize,
+        post_nz: Arc<AtomicUsize>,
+        retry_nz: Arc<AtomicUsize>,
+    }
+
+    impl BinaryExtras for VFlagRetryExtras {
+        fn check_model(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            let idx = self.calls.fetch_add(1, Ordering::SeqCst);
+            if idx == 0 {
+                assert_ne!(bin.donor.nz, self.pre_nz);
+                self.post_nz.store(bin.donor.nz, Ordering::SeqCst);
+                bin.donor.set_v_flag(true).expect("set_v_flag");
+                assert!(bin.donor.prev_mesh_species_or_nvar_hydro_changed());
+                BinaryExtrasAction::Retry
+            } else {
+                assert!(bin.donor.controls.v_flag);
+                assert!(bin.donor.prev_mesh_species_or_nvar_hydro_changed());
+                self.retry_nz.store(bin.donor.nz, Ordering::SeqCst);
+                BinaryExtrasAction::KeepGoing
+            }
+        }
+    }
+
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_1923_bin_retry_{}", std::process::id()));
+    let _cleanup = Cleanup(dir.clone());
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let alt8 = "\
+add_isos(
+    h1
+    he3
+    he4
+    c12
+    n14
+    o16
+    ne20
+    ne22
+)
+add_reactions(
+    rpp_to_he3
+    r_he3_he3_to_h1_h1_he4
+)
+";
+    std::fs::write(dir.join("alt8.net"), alt8).expect("write alt8.net");
+
+    let make_star = |mass_msun: f64| {
+        let mut s = load_zams_model(
+            StarControls {
+                initial_mass: mass_msun,
+                zbase: 0.02,
+                okay_to_remesh: true,
+                mesh_delta_coeff: 1.5,
+                max_number_retries: 4,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("ZAMS");
+        s.controls.mix_wind.restore_mesh_on_retry = true;
+        s.doing_first_model_of_run = false;
+        spyres_star::io::report::set_phot_info(&mut s);
+        s
+    };
+
+    // Part A: equal-species `change_net` on donor (`star 1`) blocks pre-mesh
+    // rollback for donor on outer retry, while unchanged companion (`star 2`)
+    // restores `pre_mesh_snap`.
+    let s1 = make_star(1.0);
+    let s2 = make_star(1.4);
+    let pre_s1_nz = s1.nz;
+    let pre_s2_nz = s2.nz;
+    let pre_s1_species = s1.species;
+    let bctrl = BinaryInlistControls {
+        evolve_both_stars: true,
+        m1_msun: 1.0,
+        m2_msun: 1.4,
+        initial_period_in_days: 5.0,
+        mdot_scheme: String::from("roche_lobe"),
+        max_tries_to_achieve: 1,
+        terminate_if_initial_overflow: false,
+        ..BinaryInlistControls::default()
+    };
+    let mut sys = BinarySystem::from_controls_two_stars(s1, s2, bctrl.clone())
+        .expect("two-star binary");
+
+    let post_s1_nz = Arc::new(AtomicUsize::new(0));
+    let retry_s1_nz = Arc::new(AtomicUsize::new(0));
+    let retry_s2_nz = Arc::new(AtomicUsize::new(0));
+    let err_msg = Arc::new(Mutex::new(None));
+    let mut extras = PerStarNetRetryExtras {
+        calls: AtomicUsize::new(0),
+        net_dir: dir.clone(),
+        pre_s1_nz,
+        pre_s2_nz,
+        pre_s1_species,
+        post_s1_nz: Arc::clone(&post_s1_nz),
+        retry_s1_nz: Arc::clone(&retry_s1_nz),
+        retry_s2_nz: Arc::clone(&retry_s2_nz),
+        err_msg: Arc::clone(&err_msg),
+    };
+    let _ = sys
+        .try_step_with_extras(SECYER, &mut extras)
+        .expect("step succeeds after outer retry");
+    let err = err_msg.lock().expect("lock");
+    assert!(err.is_none(), "{err:?}");
+    assert_eq!(sys.counters.num_retries, 1);
+    assert_eq!(
+        retry_s1_nz.load(Ordering::SeqCst),
+        post_s1_nz.load(Ordering::SeqCst),
+        "donor with equal-species change_net must NOT restore pre_mesh_snap"
+    );
+    assert_eq!(
+        retry_s2_nz.load(Ordering::SeqCst),
+        pre_s2_nz,
+        "unchanged companion must restore pre_mesh_snap"
+    );
+    assert!(sys.donor.prev_mesh_species_or_nvar_hydro_changed());
+
+    // Starting Step 2 clears `prev_mesh_species_or_nvar_hydro_changed`.
+    let _ = sys.try_step(SECYER).expect("step 2 succeeds");
+    assert!(!sys.donor.prev_mesh_species_or_nvar_hydro_changed());
+
+    // Part B: mid-step `nvar_hydro` change (`set_v_flag(true)`) on donor blocks
+    // pre-mesh rollback across outer retry and preserves `v_flag = true`.
+    let d_v = make_star(1.0);
+    let a_v = make_star(1.4);
+    let pre_dv_nz = d_v.nz;
+    let mut sys_v = BinarySystem::from_controls_two_stars(d_v, a_v, bctrl)
+        .expect("two-star binary");
+    let post_dv_nz = Arc::new(AtomicUsize::new(0));
+    let retry_dv_nz = Arc::new(AtomicUsize::new(0));
+    let mut v_extras = VFlagRetryExtras {
+        calls: AtomicUsize::new(0),
+        pre_nz: pre_dv_nz,
+        post_nz: Arc::clone(&post_dv_nz),
+        retry_nz: Arc::clone(&retry_dv_nz),
+    };
+    let _ = sys_v
+        .try_step_with_extras(SECYER, &mut v_extras)
+        .expect("v_flag retry step succeeds");
+    assert_eq!(sys_v.counters.num_retries, 1);
+    assert_eq!(
+        retry_dv_nz.load(Ordering::SeqCst),
+        post_dv_nz.load(Ordering::SeqCst)
+    );
+}
+
+#[test]
+fn test_1923_binary_retry_skips_changed_star_path_when_restore_mesh_false() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct NoRestoreFlagProbe {
+        calls: AtomicUsize,
+        post_nz: usize,
+    }
+
+    impl BinaryExtras for NoRestoreFlagProbe {
+        fn check_model(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            let idx = self.calls.fetch_add(1, Ordering::SeqCst);
+            assert_eq!(bin.donor.nz, self.post_nz);
+            if idx == 0 {
+                // Set `prev_mesh_species_or_nvar_hydro_changed` and a marker on
+                // `StepHistoryScalars` (`ixtra_old[0]`): with
+                // `restore_mesh_on_retry = false`, retry must use
+                // `post_mesh_snap` directly (rolling both back) instead of
+                // triggering `restore_changed_star`.
+                bin.donor.set_prev_mesh_species_or_nvar_hydro_changed(true);
+                bin.donor.aux.step_hist.ixtra_old[0] = 9876;
+                BinaryExtrasAction::Retry
+            } else {
+                assert!(
+                    !bin.donor.prev_mesh_species_or_nvar_hydro_changed(),
+                    "post_mesh_snap restore must clear mid-step flag when restore_mesh_on_retry = false"
+                );
+                assert_eq!(
+                    bin.donor.aux.step_hist.ixtra_old[0], 0,
+                    "restore_changed_star must not run when restore_mesh_on_retry = false"
+                );
+                BinaryExtrasAction::KeepGoing
+            }
+        }
+    }
+
+    let mut donor = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            okay_to_remesh: false,
+            max_number_retries: 4,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1.0 Msun ZAMS");
+    donor.controls.mix_wind.restore_mesh_on_retry = false;
+    donor.doing_first_model_of_run = false;
+    spyres_star::io::report::set_phot_info(&mut donor);
+
+    let bctrl = BinaryInlistControls {
+        m1_msun: 1.0,
+        m2_msun: 0.8,
+        initial_period_in_days: 5.0,
+        mdot_scheme: String::from("roche_lobe"),
+        max_tries_to_achieve: 1,
+        terminate_if_initial_overflow: false,
+        ..BinaryInlistControls::default()
+    };
+    let post_nz = donor.nz;
+    let mut sys = BinarySystem::from_controls_point_mass(donor, bctrl)
+        .expect("point-mass binary");
+    let mut probe = NoRestoreFlagProbe {
+        calls: AtomicUsize::new(0),
+        post_nz,
+    };
+    let _ = sys
+        .try_step_with_extras(SECYER, &mut probe)
+        .expect("retry succeeds without restore_changed_star");
+    assert_eq!(probe.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(sys.counters.num_retries, 1);
+}
+
+#[test]
+fn test_extras_binary_start_step_runs_before_check_and_finish_and_updates_controls(
+) {
+    struct OrderProbe {
+        events: Vec<&'static str>,
+    }
+    impl BinaryExtras for OrderProbe {
+        fn start_step(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            self.events.push("start_step");
+            bin.controls.max_implicit_abs_mdot = 1234.0;
+            Ok(BinaryExtrasAction::KeepGoing)
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("check_model");
+            BinaryExtrasAction::KeepGoing
+        }
+
+        fn finish_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("finish_step");
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let mut probe = OrderProbe { events: Vec::new() };
+    sys.try_step_with_extras(SECYER, &mut probe)
+        .expect("normal start_step");
+    assert_eq!(
+        probe.events,
+        vec!["start_step", "check_model", "finish_step"]
+    );
+    assert_eq!(
+        sys.controls.max_implicit_abs_mdot.to_bits(),
+        1234.0_f64.to_bits()
+    );
+}
+
+#[test]
+fn test_extras_binary_start_step_runs_on_explicit_redo() {
+    use spyres_star::inlist::runner::ExtrasDirective;
+    use spyres_star::state::aux_hooks::{
+        OtherBeforeStructBurnMix, OtherBeforeStructBurnMixHandle,
+    };
+    use spyres_star::state::model::StarModel;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct RedoOnceBefore(Arc<AtomicUsize>);
+    impl OtherBeforeStructBurnMix for RedoOnceBefore {
+        fn call(
+            &self,
+            _model: &mut StarModel,
+            _dt: f64,
+        ) -> Result<ExtrasDirective, StarError> {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok(ExtrasDirective::Redo)
+            } else {
+                Ok(ExtrasDirective::KeepGoing)
+            }
+        }
+    }
+    struct Probe {
+        events: Vec<&'static str>,
+    }
+    impl BinaryExtras for Probe {
+        fn start_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            self.events.push("start_step");
+            Ok(BinaryExtrasAction::KeepGoing)
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("check_model");
+            BinaryExtrasAction::KeepGoing
+        }
+
+        fn finish_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("finish_step");
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let calls = Arc::new(AtomicUsize::new(0));
+    sys.donor.controls.use_other_before_struct_burn_mix = true;
+    sys.donor.aux.other_before_struct_burn_mix =
+        Some(OtherBeforeStructBurnMixHandle::new(RedoOnceBefore(calls)));
+    let mut probe = Probe { events: Vec::new() };
+    sys.try_step_with_extras(SECYER, &mut probe)
+        .expect("redo start_step");
+    assert_eq!(
+        probe.events,
+        vec![
+            "start_step",
+            "check_model",
+            "start_step",
+            "check_model",
+            "finish_step",
+        ]
+    );
+}
+
+#[test]
+fn test_extras_binary_start_step_runs_on_outer_retry_with_reduced_dt() {
+    struct RetryProbe {
+        events: Vec<&'static str>,
+        seen_dts: Vec<f64>,
+        did_retry: bool,
+    }
+    impl BinaryExtras for RetryProbe {
+        fn start_step(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            self.events.push("start_step");
+            self.seen_dts.push(bin.donor.dt);
+            Ok(BinaryExtrasAction::KeepGoing)
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("check_model");
+            if self.did_retry {
+                BinaryExtrasAction::KeepGoing
+            } else {
+                self.did_retry = true;
+                BinaryExtrasAction::Retry
+            }
+        }
+
+        fn finish_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("finish_step");
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let mut probe = RetryProbe {
+        events: Vec::new(),
+        seen_dts: Vec::new(),
+        did_retry: false,
+    };
+    sys.try_step_with_extras(SECYER, &mut probe)
+        .expect("retry start_step");
+    assert_eq!(
+        probe.events,
+        vec![
+            "start_step",
+            "check_model",
+            "start_step",
+            "check_model",
+            "finish_step",
+        ]
+    );
+    assert_eq!(probe.seen_dts.len(), 2);
+    assert!(probe.seen_dts[1] < SECYER);
+}
+
+#[test]
+fn test_extras_binary_start_step_runs_on_implicit_rlof_redo() {
+    use spyres_star::inlist::runner::ExtrasDirective;
+    use spyres_star::state::aux_hooks::{
+        OtherBeforeStructBurnMix, OtherBeforeStructBurnMixHandle,
+    };
+    use spyres_star::state::model::StarModel;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct RedoOnceBefore(Arc<AtomicUsize>);
+    impl OtherBeforeStructBurnMix for RedoOnceBefore {
+        fn call(
+            &self,
+            _model: &mut StarModel,
+            _dt: f64,
+        ) -> Result<ExtrasDirective, StarError> {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok(ExtrasDirective::Redo)
+            } else {
+                Ok(ExtrasDirective::KeepGoing)
+            }
+        }
+    }
+    struct Probe {
+        events: Vec<&'static str>,
+    }
+    impl BinaryExtras for Probe {
+        fn start_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            self.events.push("start_step");
+            Ok(BinaryExtrasAction::KeepGoing)
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("check_model");
+            BinaryExtrasAction::KeepGoing
+        }
+
+        fn finish_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.events.push("finish_step");
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    let mut donor_imp = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("ZAMS");
+    spyres_star::io::report::set_phot_info(&mut donor_imp);
+    donor_imp.controls.use_other_before_struct_burn_mix = true;
+    let imp_redo_calls = Arc::new(AtomicUsize::new(0));
+    donor_imp.aux.other_before_struct_burn_mix =
+        Some(OtherBeforeStructBurnMixHandle::new(RedoOnceBefore(
+            Arc::clone(&imp_redo_calls),
+        )));
+    let mut sys_imp = BinarySystem::from_controls_point_mass(
+        donor_imp,
+        BinaryInlistControls {
+            m1_msun: 1.0,
+            m2_msun: 0.8,
+            initial_period_in_days: 5.0,
+            mdot_scheme: String::from("roche_lobe"),
+            max_tries_to_achieve: 1,
+            use_other_implicit_function_to_solve: true,
+            terminate_if_initial_overflow: false,
+            ..BinaryInlistControls::default()
+        },
+    )
+    .expect("implicit point-mass binary");
+    let mut probe_imp = Probe { events: Vec::new() };
+    sys_imp
+        .try_step_with_extras(SECYER, &mut probe_imp)
+        .expect("implicit redo start_step");
+    assert_eq!(
+        probe_imp.events,
+        vec![
+            "start_step",
+            "check_model",
+            "start_step",
+            "check_model",
+            "finish_step",
+        ]
+    );
+    assert_eq!(imp_redo_calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn test_extras_binary_start_step_terminate_returns_start_step_exit_with_reason()
+{
+    struct TerminateStartStep {
+        downstream_calls: usize,
+    }
+    impl BinaryExtras for TerminateStartStep {
+        fn start_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            Ok(BinaryExtrasAction::Terminate(String::from("start_stop")))
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.downstream_calls += 1;
+            BinaryExtrasAction::KeepGoing
+        }
+
+        fn finish_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.downstream_calls += 1;
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let mut extras = TerminateStartStep {
+        downstream_calls: 0,
+    };
+    let outcome = sys
+        .try_step_with_extras_outcome(SECYER, &mut extras)
+        .expect("Terminate returns StartStepExit");
+    assert!(matches!(
+        outcome,
+        crate::BinaryStepOutcome::StartStepExit { .. }
+    ));
+    assert_eq!(sys.model_number, 0);
+    assert_eq!(extras.downstream_calls, 0);
+    assert_eq!(sys.last_termination_reason.as_deref(), Some("start_stop"));
+}
+
+#[test]
+fn test_extras_binary_start_step_redo_exits_without_termination_reason() {
+    struct RedoStartStep {
+        downstream_calls: usize,
+    }
+    impl BinaryExtras for RedoStartStep {
+        fn start_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            Ok(BinaryExtrasAction::Redo)
+        }
+
+        fn check_model(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.downstream_calls += 1;
+            BinaryExtrasAction::KeepGoing
+        }
+
+        fn finish_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.downstream_calls += 1;
+            BinaryExtrasAction::KeepGoing
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let mut extras = RedoStartStep {
+        downstream_calls: 0,
+    };
+    let outcome = sys
+        .try_step_with_extras_outcome(SECYER, &mut extras)
+        .expect("Redo returns StartStepExit");
+    assert!(matches!(
+        outcome,
+        crate::BinaryStepOutcome::StartStepExit { .. }
+    ));
+    assert_eq!(sys.model_number, 0);
+    assert_eq!(extras.downstream_calls, 0);
+    assert_eq!(sys.last_termination_reason, None);
+}
+
+#[test]
+fn test_extras_binary_start_step_retry_exits_without_termination_reason() {
+    struct RetryStartStep;
+    impl BinaryExtras for RetryStartStep {
+        fn start_step(
+            &mut self,
+            _bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            Ok(BinaryExtrasAction::Retry)
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let mut extras = RetryStartStep;
+    let outcome = sys
+        .try_step_with_extras_outcome(SECYER, &mut extras)
+        .expect("Retry returns StartStepExit");
+    assert!(matches!(
+        outcome,
+        crate::BinaryStepOutcome::StartStepExit { .. }
+    ));
+    assert_eq!(sys.last_termination_reason, None);
+}
+
+#[test]
+fn test_extras_binary_start_step_action_error_propagates_without_restoring() {
+    struct ActionErrorStartStep;
+    impl BinaryExtras for ActionErrorStartStep {
+        fn start_step(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            bin.donor.mstar *= 0.5;
+            Ok(BinaryExtrasAction::Error(String::from("bad_action")))
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let m0 = sys.donor.mstar;
+    let mut extras = ActionErrorStartStep;
+    let err = sys
+        .try_step_with_extras(SECYER, &mut extras)
+        .expect_err("Action::Error propagates");
+    assert!(err.to_string().contains("bad_action"));
+    assert_eq!(sys.donor.mstar.to_bits(), (0.5 * m0).to_bits());
+}
+
+#[test]
+fn test_extras_binary_start_step_rust_err_propagates_without_restoring() {
+    struct ErrStartStep;
+    impl BinaryExtras for ErrStartStep {
+        fn start_step(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            bin.donor.mstar *= 0.5;
+            Err(StarError::InvalidInput(String::from("boom_err")))
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    let m0 = sys.donor.mstar;
+    let mut extras = ErrStartStep;
+    let err = sys
+        .try_step_with_extras(SECYER, &mut extras)
+        .expect_err("Err propagates");
+    assert!(err.to_string().contains("boom_err"));
+    assert_eq!(sys.donor.mstar.to_bits(), (0.5 * m0).to_bits());
+}
+
+/// `#342`: upstream sets `have_mlt_vc` after the first converged
+/// `do_step_part2` (`star/private/evolve.f90:697-698`), and neither
+/// `set_current_to_old` (`evolve_support.f90:147-240`) nor `prepare_to_retry`
+/// (`evolve.f90:2176-2277`, including its `restore_mesh_on_retry` branch at
+/// `:2192-2209`) clears it. Runs the first model of the point-mass system
+/// with `have_mlt_vc = false`, answers `first` to the first
+/// `extras_binary_check_model` and `KeepGoing` after it, and returns the flag
+/// at the start of each try.
+fn have_mlt_vc_at_each_try(
+    first: BinaryExtrasAction,
+    restore_mesh_on_retry: bool,
+    set_species_changed: bool,
+) -> Vec<bool> {
+    struct FlagProbe {
+        first: Option<BinaryExtrasAction>,
+        set_species_changed: bool,
+        seen_at_start: Vec<bool>,
+    }
+    impl BinaryExtras for FlagProbe {
+        fn start_step(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> Result<BinaryExtrasAction, StarError> {
+            self.seen_at_start.push(bin.donor.aux.have_mlt_vc);
+            Ok(BinaryExtrasAction::KeepGoing)
+        }
+
+        fn check_model(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            match self.first.take() {
+                Some(action) => {
+                    if self.set_species_changed {
+                        // Sends the retry through `restore_changed_star`.
+                        bin.donor
+                            .set_prev_mesh_species_or_nvar_hydro_changed(true);
+                    }
+                    action
+                }
+                None => BinaryExtrasAction::KeepGoing,
+            }
+        }
+    }
+
+    let mut sys =
+        crate::unit_tests::step_retry_timestep::point_mass_test_system(0);
+    sys.donor.controls.mix_wind.restore_mesh_on_retry = restore_mesh_on_retry;
+    sys.donor.aux.have_mlt_vc = false;
+    let mut probe = FlagProbe {
+        first: Some(first),
+        set_species_changed,
+        seen_at_start: Vec::new(),
+    };
+    sys.try_step_with_extras(SECYER, &mut probe)
+        .expect("the step converges after one redo or retry");
+    probe.seen_at_start
+}
+
+#[test]
+fn test_342_extras_redo_keeps_have_mlt_vc_set_by_the_first_try() {
+    assert_eq!(
+        have_mlt_vc_at_each_try(BinaryExtrasAction::Redo, false, false),
+        vec![false, true],
+        "have_mlt_vc at the start of the first try and of the redo"
+    );
+}
+
+#[test]
+fn test_342_extras_retry_keeps_have_mlt_vc_set_by_the_first_try() {
+    assert_eq!(
+        have_mlt_vc_at_each_try(BinaryExtrasAction::Retry, false, false),
+        vec![false, true],
+        "have_mlt_vc at the start of the first try and of the retry"
+    );
+}
+
+#[test]
+fn test_342_retry_with_restore_mesh_on_retry_keeps_have_mlt_vc() {
+    assert_eq!(
+        have_mlt_vc_at_each_try(BinaryExtrasAction::Retry, true, false),
+        vec![false, true],
+        "restore_pre_star path: the first try and the retry"
+    );
+}
+
+#[test]
+fn test_342_retry_restoring_a_changed_star_keeps_have_mlt_vc() {
+    assert_eq!(
+        have_mlt_vc_at_each_try(BinaryExtrasAction::Retry, true, true),
+        vec![false, true],
+        "restore_changed_star path: the first try and the retry"
+    );
+}

@@ -60,7 +60,12 @@ pub(crate) fn load_restart_photo(
     // (`star/job/run_star_support.f90:430, 459`, `star/private/net.f90:754-760`).
     super::job_init::carry_extras_hooks(hooks, &mut m);
     let net_name = m.job.net_name.clone();
-    crate::micro::micro::set_net(&mut m, &net_name, Some(&bundle.case_dir))?;
+    crate::micro::micro::set_net_with_extras(
+        &mut m,
+        &net_name,
+        Some(&bundle.case_dir),
+        extras,
+    )?;
     // `if (s% rotation_flag) s% have_j_rot = .true.` (`init.f90:906`).
     if m.controls.rotation_flag {
         m.aux.have_j_rot = true;

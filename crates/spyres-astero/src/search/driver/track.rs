@@ -6,19 +6,21 @@ use std::fs;
 use std::path::Path;
 
 use spyres_star::controls::{StarError, StarJobControls};
-use spyres_star::init::job_init::init_or_update_model_from_bundle;
+use spyres_star::init::restart::RESTART_PHOTO_NAME;
 use spyres_star::inlist::parser::InlistBundle;
 use spyres_star::inlist::runner::{
     run_inlist_stage_with_logs, termination_code_string_okay_opt,
     StageRunReport, StarLogsOptions,
 };
 use spyres_star::io::history_cols_legacy::extract_history_row;
+use spyres_star::start_run1_star;
 use spyres_star::state::aux_hooks::ResultReason;
 use spyres_star::state::model::StarModel;
 
 use crate::eval::sample::{
     eval_model_astero_sample_with_output_root, AsteroSampleResult,
 };
+use crate::eval::surface_corr::init_obs_data;
 use crate::inlist::controls::{
     AsteroParamSet, AsteroSearchControls, MAX_CONSTRAINTS,
 };
@@ -204,16 +206,17 @@ impl PersistentStarState {
             sh.total_energy_end = self.total_energy_end;
             sh.error_in_energy_conservation = self.error_in_energy_conservation;
         }
-        // After each `run1_star`, `astero_run_support.f90:231-233` resets
-        // `max_years_for_timestep = initial_max_years_for_timestep`,
-        // `astero_using_revised_max_yr_dt = .false.`, and
-        // `astero_revised_max_yr_dt = s% max_years_for_timestep`. Because
-        // Because `astero_def.f90:514` leaves `initial_max_years_for_timestep`
+        // Reset between fresh non-photo tracks (`astero_run_support.f90:231-233`),
+        // without clobbering values restored from `restart_photo` or
+        // `load_saved_photo` (`photo_in.f90:85-86, 119-120`). Because
+        // `astero_def.f90:514` leaves `initial_max_years_for_timestep`
         // unassigned (`.bss` `0.0d0` in compiled MESA 26.4.1, #1747, matching
         // `star/private/init.f90:355-356`), Track 2+ starts at `(false, 0.0)`
         // while `star_setup` reloads `max_years_for_timestep` from `&controls`.
-        sh.astero_using_revised_max_yr_dt = false;
-        sh.astero_revised_max_yr_dt = 0.0;
+        if model.aux.restart_photo.is_none() {
+            sh.astero_using_revised_max_yr_dt = false;
+            sh.astero_revised_max_yr_dt = 0.0;
+        }
         if self.using_revised_net_name && !sh.using_revised_net_name {
             sh.using_revised_net_name = true;
             sh.revised_net_name.clone_from(&self.revised_net_name);
@@ -305,6 +308,24 @@ impl PersistentStarState {
     }
 }
 
+/// Synchronizes solar reference constants (`nu_max_sun`, `delta_nu_sun`) from
+/// `base_bundle` and runs `init_obs_data` (`astero/private/astero_run_support.f90:147-153`,
+/// `astero/private/astero_support.f90:590-699`).
+pub(crate) fn init_obs_controls_for_bundle(
+    base_bundle: &InlistBundle,
+    ctrl: &mut AsteroSearchControls,
+) -> Result<(), StarError> {
+    ctrl.solar_nu_max = base_bundle.controls.output.nu_max_sun;
+    ctrl.solar_delta_nu = base_bundle.controls.output.delta_nu_sun;
+    let obs_data = init_obs_data(ctrl).inspect_err(|_| {
+        println!(" failed in init_obs_data");
+    })?;
+    ctrl.delta_nu = obs_data.delta_nu;
+    ctrl.delta_nu_sigma = obs_data.delta_nu_sigma;
+    ctrl.l0_n_obs = obs_data.l0_n_obs;
+    Ok(())
+}
+
 /// Evolves one stellar track for `params`, optionally streaming `LOGS/history.data`,
 /// with the case's `set_param` hook ([`AsteroCaseHooks`]) (`eval1`,
 /// `astero/private/astero_run_support.f90:230-256`).
@@ -332,6 +353,8 @@ pub fn run_single_astero_track_with_case_hooks(
     // `run1_star` loads the star again for each sample, defining its net
     // again (`astero/private/astero_run_support.f90:224-235`, #1656).
     spyres_star::micro::rates_run::begin_star();
+    let mut active_ctrl = ctrl.clone();
+    init_obs_controls_for_bundle(base_bundle, &mut active_ctrl)?;
     let output_root = logs_opts.output_root.unwrap_or(case_dir);
     // Measured emulation (#169, #796, #1058; [Parity] #1058): upstream
     // `astero_def.f90:590` leaves `surf_coef1`/`surf_coef2` uninitialized in
@@ -342,7 +365,7 @@ pub fn run_single_astero_track_with_case_hooks(
     let mut persistent_state = PersistentStarState::from_job(&base_bundle.job);
     let outcome = run_track(
         base_bundle,
-        ctrl,
+        &active_ctrl,
         params,
         sample_number,
         max_steps_cap,
@@ -354,6 +377,7 @@ pub fn run_single_astero_track_with_case_hooks(
         &mut surf_coefs,
         &mut module_ratios,
         &mut persistent_state,
+        true,
     )?;
     Ok((outcome.sample, outcome.stage, outcome.model))
 }
@@ -383,6 +407,7 @@ pub(super) fn run_track(
     surf_coefs: &mut (f64, f64),
     module_ratios: &mut Option<AsteroSampleResult>,
     persistent_state: &mut PersistentStarState,
+    okay_to_restart: bool,
 ) -> Result<TrackRunOutcome, StarError> {
     let mut bundle = base_bundle.clone();
     persistent_state.apply_to_job(&mut bundle.job);
@@ -427,9 +452,25 @@ pub(super) fn run_track(
         current_surf_coef2: surf_coefs.1,
         module_ratios: module_ratios.clone(),
     };
-    let mut model =
-        init_or_update_model_from_bundle(&bundle, None, &mut extras)?;
+    let mut model = start_run1_star(
+        &bundle,
+        &mut extras,
+        okay_to_restart,
+        RESTART_PHOTO_NAME,
+    )?;
     persistent_state.apply_after_init(&mut model);
+    // Sync photo/restart-restored `astero_using_revised_max_yr_dt` and
+    // `astero_revised_max_yr_dt` (`photo_in.f90:85-86, 119-120`) onto
+    // `AsteroTrackExtras` before step 1, and fall back to the initialized
+    // `model.controls.max_years_for_timestep` on non-photo tracks.
+    extras.astero_using_revised_max_yr_dt =
+        model.aux.step_hist.astero_using_revised_max_yr_dt;
+    extras.astero_revised_max_yr_dt =
+        if model.aux.step_hist.astero_using_revised_max_yr_dt {
+            model.aux.step_hist.astero_revised_max_yr_dt
+        } else {
+            model.controls.max_years_for_timestep
+        };
     let mut logs_writer = logs_opts
         .build_writer_with_extras(&mut model, case_dir, None, &extras)?;
     let mut stage = run_inlist_stage_with_logs(

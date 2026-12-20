@@ -17,7 +17,7 @@
 //! It uses the process-global Mombarg state, as the engine does, needs the
 //! master grid (the `op_mono_master_grid` bundle) and holds about 4.5 GB, so
 //! it is `#[ignore]`d and declared in `benchmarks/history_harness/
-//! known_gaps.toml` under `#286`. Run it with
+//! known_gaps.toml` under `#1999`. Run it with
 //! `MESA_OP_MONO_MASTER_GRID=<OP_mono_master_grid_MESA_emesh.txt> cargo test
 //! --release -p spyres-star --test micro get_kap_mombarg -- --ignored
 //! --nocapture`; it fails when the variable is unset.
@@ -81,7 +81,7 @@ fn explicit_error_kind(msg: &str) -> &'static str {
 }
 
 #[test]
-#[ignore = "#286: needs the op_mono_master_grid bundle (MESA_OP_MONO_MASTER_GRID) and about 4.5 GB"]
+#[ignore = "#1999: needs the op_mono_master_grid bundle (MESA_OP_MONO_MASTER_GRID) and about 4.5 GB"]
 #[allow(clippy::too_many_lines)]
 fn get_kap_mombarg_matches_mesa_26_4_1_bit_for_bit() {
     let grid_path = std::env::var("MESA_OP_MONO_MASTER_GRID").expect(

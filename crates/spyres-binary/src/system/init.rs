@@ -122,22 +122,12 @@ impl BinarySystem {
         is_black_hole: bool,
         initial_bh_spin: f64,
     ) -> Self {
-        // Explicit Fortran two-branch clip (`binary/private/binary_evolve.f90:144-150`)
-        // preserves IEEE NaN without `.clamp()`.
-        #[allow(clippy::manual_clamp)]
-        let clamped_bh_spin = if initial_bh_spin < 0.0 {
-            0.0
-        } else if initial_bh_spin > 1.0 {
-            1.0
-        } else {
-            initial_bh_spin
-        };
         let ctrl = BinaryInlistControls {
             m1_msun: donor.mstar / MSUN,
             m2_msun: companion_mass_msun,
             initial_period_in_days: initial_period_days,
             initial_eccentricity: eccentricity,
-            initial_bh_spin: clamped_bh_spin,
+            initial_bh_spin,
             use_radiation_corrected_transfer_rate: is_black_hole,
             limit_retention_by_mdot_edd: is_black_hole,
             mdot_scheme: String::from("roche_lobe"),
@@ -188,9 +178,12 @@ impl BinarySystem {
 
     fn from_controls_point_mass_with_job(
         donor: StarModel,
-        controls: BinaryInlistControls,
+        mut controls: BinaryInlistControls,
         apply_job_controls: bool,
     ) -> Result<Self, StarError> {
+        // `binary/private/binary_evolve.f90:142-150`: clamp `initial_bh_spin`
+        // in place only when `point_mass_i /= 0`.
+        controls.clamp_initial_bh_spin();
         let m2 = controls.m2_msun * MSUN;
         let m_bh_eq = bh_initial_equatorial_mass(m2, controls.initial_bh_spin);
         let companion = BinaryCompanion::PointMass {

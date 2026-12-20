@@ -8,9 +8,12 @@
 //! SDK's CRMATH tolerance, see [`dbdsqr`]). `ILAENV` values are those of
 //! `SRC/ilaenv.f` (`NB = 32`, `NBMIN = 2`, `NX = 128`).
 
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_max_mesa, f_min_mesa, f_mul_mesa, f_sqrt_mesa,
+    f_sub_mesa,
+};
 use super::aux::{
-    dlacpy, dlange, dlarf, dlarfg, dlartg, dlas2, dlasr, dlasv2, fmax, fmin,
-    sign,
+    dlacpy, dlange, dlarf, dlarfg, dlartg, dlas2, dlasr, dlasv2, sign,
 };
 use super::blas::{dgemm, dgemv, drot_in, dscal, dswap_in};
 use super::dlasq::dlasq1;
@@ -1199,7 +1202,7 @@ pub fn dorgl2(
             }
             dscal(n - i, -tau[i - 1], &mut a[ix(i, i + 1, lda)..], lda);
         }
-        a[ix(i, i, lda)] = 1.0 - tau[i - 1];
+        a[ix(i, i, lda)] = f_sub_mesa(1.0, tau[i - 1]);
         for l in 1..i {
             a[ix(i, l, lda)] = 0.0;
         }
@@ -1884,8 +1887,8 @@ fn dbdsqr_tol(
             for i in 1..n {
                 let (cs, sn, r) = dlartg(d[i - 1], e[i - 1]);
                 d[i - 1] = r;
-                e[i - 1] = sn * d[i];
-                d[i] *= cs;
+                e[i - 1] = f_mul_mesa(d[i], sn);
+                d[i] = f_mul_mesa(d[i], cs);
                 work[i - 1] = cs;
                 work[nm1 + i - 1] = sn;
             }
@@ -1905,18 +1908,21 @@ fn dbdsqr_tol(
         }
         // SDK: EPS**MEIGTH evaluated as exp(0*log(EPS)) (see doc comment)
         let tolmul = tolmul_override.unwrap_or_else(|| {
-            fmax(
+            f_max_mesa(
                 TEN,
-                fmin(HNDRD, spyres_math::exp(0.0 * spyres_math::log(eps))),
+                f_min_mesa(
+                    HNDRD,
+                    spyres_math::exp(f_mul_mesa(0.0, spyres_math::log(eps))),
+                ),
             )
         });
-        let tol = tolmul * eps;
+        let tol = f_mul_mesa(tolmul, eps);
         let mut smax = 0.0_f64;
         for &di in d.iter().take(n) {
-            smax = fmax(smax, di.abs());
+            smax = f_max_mesa(smax, di.abs());
         }
         for &ei in e.iter().take(n - 1) {
-            smax = fmax(smax, ei.abs());
+            smax = f_max_mesa(smax, ei.abs());
         }
         let mut smin;
         let thresh;
@@ -1925,22 +1931,23 @@ fn dbdsqr_tol(
             if sminoa != 0.0 {
                 let mut mu = sminoa;
                 for i in 2..=n {
-                    mu = d[i - 1].abs() * (mu / (mu + e[i - 2].abs()));
-                    sminoa = fmin(sminoa, mu);
+                    let denom = f_add_mesa(e[i - 2].abs(), mu);
+                    mu = f_mul_mesa(f_div_mesa(mu, denom), d[i - 1].abs());
+                    sminoa = f_min_mesa(sminoa, mu);
                     if sminoa == 0.0 {
                         break;
                     }
                 }
             }
-            sminoa /= (n as f64).sqrt();
-            thresh = fmax(
-                tol * sminoa,
-                MAXITR as f64 * (n as f64 * (n as f64 * unfl)),
+            sminoa = f_div_mesa(sminoa, f_sqrt_mesa(n as f64));
+            thresh = f_max_mesa(
+                f_mul_mesa(f_mul_mesa(MAXITR as f64, n as f64 * n as f64), unfl),
+                f_mul_mesa(sminoa, tol),
             );
         } else {
-            thresh = fmax(
-                tol.abs() * smax,
-                MAXITR as f64 * (n as f64 * (n as f64 * unfl)),
+            thresh = f_max_mesa(
+                f_mul_mesa(f_mul_mesa(MAXITR as f64, n as f64 * n as f64), unfl),
+                f_mul_mesa(tol.abs(), smax),
             );
         }
         let maxitdivn = MAXITR * n;
@@ -1986,7 +1993,7 @@ fn dbdsqr_tol(
                     split = true;
                     break;
                 }
-                smax = fmax(fmax(smax, abss), abse);
+                smax = f_max_mesa(f_max_mesa(smax, abss), abse);
             }
             if split {
                 // label 80
@@ -2044,7 +2051,7 @@ fn dbdsqr_tol(
             // Convergence tests (dbdsqr.f:526-581)
             smin = 0.0;
             if idir == 1 {
-                if e[m - 2].abs() <= tol.abs() * d[m - 1].abs()
+                if e[m - 2].abs() <= f_mul_mesa(tol.abs(), d[m - 1].abs())
                     || (tol < 0.0 && e[m - 2].abs() <= thresh)
                 {
                     e[m - 2] = 0.0;
@@ -2054,16 +2061,17 @@ fn dbdsqr_tol(
                     let mut mu = d[ll - 1].abs();
                     smin = mu;
                     for lll in ll..m {
-                        if e[lll - 1].abs() <= tol * mu {
+                        if e[lll - 1].abs() <= f_mul_mesa(tol, mu) {
                             e[lll - 1] = 0.0;
                             continue 'l60;
                         }
-                        mu = d[lll].abs() * (mu / (mu + e[lll - 1].abs()));
-                        smin = fmin(smin, mu);
+                        let denom = f_add_mesa(e[lll - 1].abs(), mu);
+                        mu = f_mul_mesa(f_div_mesa(mu, denom), d[lll].abs());
+                        smin = f_min_mesa(smin, mu);
                     }
                 }
             } else {
-                if e[ll - 1].abs() <= tol.abs() * d[ll - 1].abs()
+                if e[ll - 1].abs() <= f_mul_mesa(tol.abs(), d[ll - 1].abs())
                     || (tol < 0.0 && e[ll - 1].abs() <= thresh)
                 {
                     e[ll - 1] = 0.0;
@@ -2073,12 +2081,16 @@ fn dbdsqr_tol(
                     let mut mu = d[m - 1].abs();
                     smin = mu;
                     for lll in (ll..m).rev() {
-                        if e[lll - 1].abs() <= tol * mu {
+                        if e[lll - 1].abs() <= f_mul_mesa(tol, mu) {
                             e[lll - 1] = 0.0;
                             continue 'l60;
                         }
-                        mu = d[lll - 1].abs() * (mu / (mu + e[lll - 1].abs()));
-                        smin = fmin(smin, mu);
+                        let denom = f_add_mesa(e[lll - 1].abs(), mu);
+                        mu = f_mul_mesa(
+                            f_div_mesa(mu, denom),
+                            d[lll - 1].abs(),
+                        );
+                        smin = f_min_mesa(smin, mu);
                     }
                 }
             }
@@ -2087,7 +2099,8 @@ fn dbdsqr_tol(
             // Shift (dbdsqr.f:588-612)
             let mut shift;
             if tol >= 0.0
-                && n as f64 * tol * (smin / smax) <= fmax(eps, HNDRTH * tol)
+                && f_mul_mesa(f_div_mesa(smin, smax), f_mul_mesa(n as f64, tol))
+                    <= f_max_mesa(eps, f_mul_mesa(HNDRTH, tol))
             {
                 shift = 0.0;
             } else {
@@ -2100,8 +2113,8 @@ fn dbdsqr_tol(
                     shift = dlas2(d[ll - 1], e[ll - 1], d[ll]).0;
                 }
                 if sll > 0.0 {
-                    let q = shift / sll;
-                    if q * q < eps {
+                    let q = f_div_mesa(shift, sll);
+                    if f_mul_mesa(q, q) < eps {
                         shift = 0.0;
                     }
                 }
@@ -2115,13 +2128,17 @@ fn dbdsqr_tol(
                     let mut oldcs = 1.0;
                     let mut oldsn = 0.0;
                     for i in ll..m {
-                        let (c1, s1, r) = dlartg(d[i - 1] * cs, e[i - 1]);
+                        let (c1, s1, r) =
+                            dlartg(f_mul_mesa(cs, d[i - 1]), e[i - 1]);
                         cs = c1;
                         let sn = s1;
                         if i > ll {
-                            e[i - 2] = oldsn * r;
+                            e[i - 2] = f_mul_mesa(oldsn, r);
                         }
-                        let (c2, s2, r2) = dlartg(oldcs * r, d[i] * sn);
+                        let (c2, s2, r2) = dlartg(
+                            f_mul_mesa(oldcs, r),
+                            f_mul_mesa(sn, d[i]),
+                        );
                         oldcs = c2;
                         oldsn = s2;
                         d[i - 1] = r2;
@@ -2130,9 +2147,9 @@ fn dbdsqr_tol(
                         work[w(i - ll + 1, nm12)] = oldcs;
                         work[w(i - ll + 1, nm13)] = oldsn;
                     }
-                    let h = d[m - 1] * cs;
-                    d[m - 1] = h * oldcs;
-                    e[m - 2] = h * oldsn;
+                    let h = f_mul_mesa(cs, d[m - 1]);
+                    d[m - 1] = f_mul_mesa(oldcs, h);
+                    e[m - 2] = f_mul_mesa(h, oldsn);
                     apply_rotations(
                         true,
                         m - ll + 1,
@@ -2157,13 +2174,17 @@ fn dbdsqr_tol(
                     let mut oldcs = 1.0;
                     let mut oldsn = 0.0;
                     for i in (ll + 1..=m).rev() {
-                        let (c1, s1, r) = dlartg(d[i - 1] * cs, e[i - 2]);
+                        let (c1, s1, r) =
+                            dlartg(f_mul_mesa(cs, d[i - 1]), e[i - 2]);
                         cs = c1;
                         let sn = s1;
                         if i < m {
-                            e[i - 1] = oldsn * r;
+                            e[i - 1] = f_mul_mesa(oldsn, r);
                         }
-                        let (c2, s2, r2) = dlartg(oldcs * r, d[i - 2] * sn);
+                        let (c2, s2, r2) = dlartg(
+                            f_mul_mesa(oldcs, r),
+                            f_mul_mesa(sn, d[i - 2]),
+                        );
                         oldcs = c2;
                         oldsn = s2;
                         d[i - 1] = r2;
@@ -2172,9 +2193,9 @@ fn dbdsqr_tol(
                         work[w(i - ll, nm12)] = oldcs;
                         work[w(i - ll, nm13)] = -oldsn;
                     }
-                    let h = d[ll - 1] * cs;
-                    d[ll - 1] = h * oldcs;
-                    e[ll - 1] = h * oldsn;
+                    let h = f_mul_mesa(cs, d[ll - 1]);
+                    d[ll - 1] = f_mul_mesa(oldcs, h);
+                    e[ll - 1] = f_mul_mesa(h, oldsn);
                     apply_rotations(
                         false,
                         m - ll + 1,
@@ -2196,25 +2217,42 @@ fn dbdsqr_tol(
                 }
             } else if idir == 1 {
                 // Shifted QR, top to bottom (dbdsqr.f:706-747)
-                let mut f = (d[ll - 1].abs() - shift)
-                    * (sign(1.0, d[ll - 1]) + shift / d[ll - 1]);
+                let mut f = f_mul_mesa(
+                    f_sub_mesa(d[ll - 1].abs(), shift),
+                    f_add_mesa(
+                        sign(1.0, d[ll - 1]),
+                        f_div_mesa(shift, d[ll - 1]),
+                    ),
+                );
                 let mut g = e[ll - 1];
                 for i in ll..m {
                     let (cosr, sinr, r) = dlartg(f, g);
                     if i > ll {
                         e[i - 2] = r;
                     }
-                    f = cosr * d[i - 1] + sinr * e[i - 1];
-                    e[i - 1] = cosr * e[i - 1] - sinr * d[i - 1];
-                    g = sinr * d[i];
-                    d[i] *= cosr;
+                    f = f_add_mesa(
+                        f_mul_mesa(d[i - 1], cosr),
+                        f_mul_mesa(e[i - 1], sinr),
+                    );
+                    e[i - 1] = f_sub_mesa(
+                        f_mul_mesa(e[i - 1], cosr),
+                        f_mul_mesa(d[i - 1], sinr),
+                    );
+                    g = f_mul_mesa(sinr, d[i]);
+                    d[i] = f_mul_mesa(d[i], cosr);
                     let (cosl, sinl, r) = dlartg(f, g);
                     d[i - 1] = r;
-                    f = cosl * e[i - 1] + sinl * d[i];
-                    d[i] = cosl * d[i] - sinl * e[i - 1];
+                    f = f_add_mesa(
+                        f_mul_mesa(e[i - 1], cosl),
+                        f_mul_mesa(d[i], sinl),
+                    );
+                    d[i] = f_sub_mesa(
+                        f_mul_mesa(d[i], cosl),
+                        f_mul_mesa(e[i - 1], sinl),
+                    );
                     if i < m - 1 {
-                        g = sinl * e[i];
-                        e[i] *= cosl;
+                        g = f_mul_mesa(sinl, e[i]);
+                        e[i] = f_mul_mesa(e[i], cosl);
                     }
                     work[w(i - ll + 1, 0)] = cosr;
                     work[w(i - ll + 1, nm1)] = sinr;
@@ -2242,25 +2280,42 @@ fn dbdsqr_tol(
                 }
             } else {
                 // Shifted QR, bottom to top (dbdsqr.f:754-796)
-                let mut f = (d[m - 1].abs() - shift)
-                    * (sign(1.0, d[m - 1]) + shift / d[m - 1]);
+                let mut f = f_mul_mesa(
+                    f_sub_mesa(d[m - 1].abs(), shift),
+                    f_add_mesa(
+                        sign(1.0, d[m - 1]),
+                        f_div_mesa(shift, d[m - 1]),
+                    ),
+                );
                 let mut g = e[m - 2];
                 for i in (ll + 1..=m).rev() {
                     let (cosr, sinr, r) = dlartg(f, g);
                     if i < m {
                         e[i - 1] = r;
                     }
-                    f = cosr * d[i - 1] + sinr * e[i - 2];
-                    e[i - 2] = cosr * e[i - 2] - sinr * d[i - 1];
-                    g = sinr * d[i - 2];
-                    d[i - 2] *= cosr;
+                    f = f_add_mesa(
+                        f_mul_mesa(d[i - 1], cosr),
+                        f_mul_mesa(e[i - 2], sinr),
+                    );
+                    e[i - 2] = f_sub_mesa(
+                        f_mul_mesa(e[i - 2], cosr),
+                        f_mul_mesa(d[i - 1], sinr),
+                    );
+                    g = f_mul_mesa(sinr, d[i - 2]);
+                    d[i - 2] = f_mul_mesa(d[i - 2], cosr);
                     let (cosl, sinl, r) = dlartg(f, g);
                     d[i - 1] = r;
-                    f = cosl * e[i - 2] + sinl * d[i - 2];
-                    d[i - 2] = cosl * d[i - 2] - sinl * e[i - 2];
+                    f = f_add_mesa(
+                        f_mul_mesa(e[i - 2], cosl),
+                        f_mul_mesa(d[i - 2], sinl),
+                    );
+                    d[i - 2] = f_sub_mesa(
+                        f_mul_mesa(d[i - 2], cosl),
+                        f_mul_mesa(e[i - 2], sinl),
+                    );
                     if i > ll + 1 {
-                        g = sinl * e[i - 3];
-                        e[i - 3] *= cosl;
+                        g = f_mul_mesa(sinl, e[i - 3]);
+                        e[i - 3] = f_mul_mesa(e[i - 3], cosl);
                     }
                     work[w(i - ll, 0)] = cosr;
                     work[w(i - ll, nm1)] = -sinr;
@@ -2610,8 +2665,8 @@ fn dgesvd_tol(
     }
     // Machine constants and scaling (dgesvd.f:652-666)
     let eps = dlamch::PREC;
-    let smlnum = dlamch::SFMIN.sqrt() / eps;
-    let bignum = 1.0 / smlnum;
+    let smlnum = f_div_mesa(f_sqrt_mesa(dlamch::SFMIN), eps);
+    let bignum = f_div_mesa(1.0, smlnum);
     let anrm = dlange(b'M', m, n, a, lda)?;
     let mut iscl = false;
     if anrm > 0.0 && anrm < smlnum {

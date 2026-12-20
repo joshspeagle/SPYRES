@@ -5,6 +5,7 @@
 //! `dlascl.f` `'G'`), double precision, as the MESA SDK `26.6.1` builds them
 //! (`gfortran -O2 -fPIC`; `dlanv2` with CRMATH `log_r_dp`).
 
+use spyres_math::{f_div_mesa, f_mul_mesa};
 use super::aux::{
     dlacpy, dlange, dlarf, dlarfg, dlartg, fmax, fmin, sign,
 };
@@ -110,17 +111,17 @@ pub fn dlascl_g(
         return Ok(());
     }
     let smlnum = dlamch::SFMIN;
-    let bignum = 1.0 / smlnum;
+    let bignum = f_div_mesa(1.0, smlnum);
     let mut cfromc = cfrom;
     let mut ctoc = cto;
     loop {
-        let cfrom1 = cfromc * smlnum;
+        let cfrom1 = f_mul_mesa(cfromc, smlnum);
         let (mul, done);
         if cfrom1 == cfromc {
-            mul = ctoc / cfromc;
+            mul = f_div_mesa(ctoc, cfromc);
             done = true;
         } else {
-            let cto1 = ctoc / bignum;
+            let cto1 = f_div_mesa(ctoc, bignum);
             if cto1 == ctoc {
                 mul = ctoc;
                 done = true;
@@ -134,7 +135,7 @@ pub fn dlascl_g(
                 done = false;
                 ctoc = cto1;
             } else {
-                mul = ctoc / cfromc;
+                mul = f_div_mesa(ctoc, cfromc);
                 done = true;
                 if mul == 1.0 {
                     return Ok(());
@@ -143,7 +144,8 @@ pub fn dlascl_g(
         }
         for j in 1..=n {
             for i in 1..=m {
-                a[ix(i, j, lda)] *= mul;
+                let aij = &mut a[ix(i, j, lda)];
+                *aij = f_mul_mesa(*aij, mul);
             }
         }
         if done {

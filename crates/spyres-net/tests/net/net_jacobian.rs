@@ -156,11 +156,11 @@ fn test_net_analytical_jacobians_match_central_finite_differences() {
         &g, true, &xin, lt_m, log_rho, comp.abar, comp.zbar, comp.z2bar,
         comp.ye, 0.0, &rf,
     );
-    let fd_deps_dt =
-        (out_tp.eps_nuc - out_tm.eps_nuc) / (exp10(lt_p) - exp10(lt_m));
+    let fd_deps_dt = (out_tp.eps_nuc.unwrap() - out_tm.eps_nuc.unwrap())
+        / (exp10(lt_p) - exp10(lt_m));
     assert_rel_close(
         "d_eps_nuc_dT vs FD",
-        out0.d_eps_nuc_dt,
+        out0.d_eps_nuc_dt.unwrap(),
         fd_deps_dt,
         1.0e-5,
     );
@@ -181,18 +181,21 @@ fn test_net_analytical_jacobians_match_central_finite_differences() {
             &g, true, &xm, log_t, log_rho, comp.abar, comp.zbar, comp.z2bar,
             comp.ye, 0.0, &rf,
         );
-        let fd_deps_dxj = (out_xp.eps_nuc - out_xm.eps_nuc) / (2.0 * h);
-        if out0.d_eps_nuc_dx[j].abs() > 1.0e-6 {
+        let fd_deps_dxj =
+            (out_xp.eps_nuc.unwrap() - out_xm.eps_nuc.unwrap()) / (2.0 * h);
+        if out0.d_eps_nuc_dx.as_ref().unwrap()[j].abs() > 1.0e-6 {
             assert_rel_close(
                 "basic.net d_eps_nuc_dx vs FD",
-                out0.d_eps_nuc_dx[j],
+                out0.d_eps_nuc_dx.as_ref().unwrap()[j],
                 fd_deps_dxj,
                 1.0e-4,
             );
         }
         for i in 0..s {
-            let fd_dxdt_ij = (out_xp.dxdt[i] - out_xm.dxdt[i]) / (2.0 * h);
-            let ana_ij = out0.d_dxdt_dx[i * s + j];
+            let fd_dxdt_ij = (out_xp.dxdt.as_ref().unwrap()[i]
+                - out_xm.dxdt.as_ref().unwrap()[i])
+                / (2.0 * h);
+            let ana_ij = out0.d_dxdt_dx.as_ref().unwrap()[i * s + j];
             if ana_ij.abs() > 1.0e-12 {
                 assert_rel_close(
                     "basic.net d_dxdt_dx vs FD",
@@ -225,7 +228,7 @@ fn test_net_analytical_jacobians_match_central_finite_differences() {
     )
     .unwrap();
     assert_eq!(sym.len(), s * s);
-    for (idx, &val) in out0.d_dxdt_dx.iter().enumerate() {
+    for (idx, &val) in out0.d_dxdt_dx.as_deref().unwrap().iter().enumerate() {
         if val.abs() > 0.0 {
             assert!(sym[idx] != 0.0, "missing symbolic entry at index {idx}");
         }
@@ -285,16 +288,18 @@ fn test_net_analytical_jacobians_match_central_finite_differences() {
     let dt21 = exp10(lt_p) - exp10(lt_m);
     assert_rel_close(
         "approx21 d_eps_nuc_dT vs FD",
-        out21.d_eps_nuc_dt,
-        (out21_tp.eps_nuc - out21_tm.eps_nuc) / dt21,
+        out21.d_eps_nuc_dt.unwrap(),
+        (out21_tp.eps_nuc.unwrap() - out21_tm.eps_nuc.unwrap()) / dt21,
         1.0e-5,
     );
     for i in 0..g21.num_isos {
-        let fd_dxdt_dt = (out21_tp.dxdt[i] - out21_tm.dxdt[i]) / dt21;
+        let fd_dxdt_dt = (out21_tp.dxdt.as_ref().unwrap()[i]
+            - out21_tm.dxdt.as_ref().unwrap()[i])
+            / dt21;
         if fd_dxdt_dt.abs() > 1.0e-6 {
             assert_rel_close(
                 "approx21 d_dxdt_dT vs FD",
-                out21.d_dxdt_dt[i],
+                out21.d_dxdt_dt.as_ref().unwrap()[i],
                 fd_dxdt_dt,
                 1.0e-4,
             );
@@ -332,16 +337,18 @@ fn test_net_analytical_jacobians_match_central_finite_differences() {
     let dr21 = exp10(lr_p) - exp10(lr_m);
     assert_rel_close(
         "approx21 d_eps_nuc_dRho vs FD",
-        out21.d_eps_nuc_drho,
-        (out21_rp.eps_nuc - out21_rm.eps_nuc) / dr21,
+        out21.d_eps_nuc_drho.unwrap(),
+        (out21_rp.eps_nuc.unwrap() - out21_rm.eps_nuc.unwrap()) / dr21,
         1.0e-5,
     );
     for i in 0..g21.num_isos {
-        let fd_dxdt_drho = (out21_rp.dxdt[i] - out21_rm.dxdt[i]) / dr21;
+        let fd_dxdt_drho = (out21_rp.dxdt.as_ref().unwrap()[i]
+            - out21_rm.dxdt.as_ref().unwrap()[i])
+            / dr21;
         if fd_dxdt_drho.abs() > 1.0e-6 {
             assert_rel_close(
                 "approx21 d_dxdt_dRho vs FD",
-                out21.d_dxdt_drho[i],
+                out21.d_dxdt_drho.as_ref().unwrap()[i],
                 fd_dxdt_drho,
                 1.0e-4,
             );
@@ -386,9 +393,12 @@ fn test_net_analytical_jacobians_match_central_finite_differences() {
             &rf21,
         );
         for i in 0..s21 {
-            let fd_ij = (out_xp.dxdt[i] - out_xm.dxdt[i]) / (2.0 * h);
-            let ana_ij = out21.d_dxdt_dx[i * s21 + j];
-            if (ana_ij * xin21[j]).abs() > 1.0e-4 * out21.dxdt[i].abs().max(1.0)
+            let fd_ij = (out_xp.dxdt.as_ref().unwrap()[i]
+                - out_xm.dxdt.as_ref().unwrap()[i])
+                / (2.0 * h);
+            let ana_ij = out21.d_dxdt_dx.as_ref().unwrap()[i * s21 + j];
+            if (ana_ij * xin21[j]).abs()
+                > 1.0e-4 * out21.dxdt.as_ref().unwrap()[i].abs().max(1.0)
             {
                 assert_rel_close(
                     "approx21 d_dxdt_dx vs FD",

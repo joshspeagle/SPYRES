@@ -686,11 +686,11 @@ pub(crate) fn set_lnt_for_energy(
         100,
         &model.eos_config,
     ) else {
-        return set_lnt_for_energy_failed(model, f64::NAN);
+        return set_lnt_for_energy_failed(model, None);
     };
     let lnt = inv.log10_result * LN10;
     if is_bad(lnt) {
-        return set_lnt_for_energy_failed(model, lnt);
+        return set_lnt_for_energy_failed(model, Some(lnt));
     }
     Ok(Some(lnt))
 }
@@ -698,14 +698,24 @@ pub(crate) fn set_lnt_for_energy(
 /// The `ierr /= 0 .or. is_bad_num(lnT)` branch of
 /// `set_lnT_for_energy_with_tol` (`star/private/mesh_adjust.f90:1676-1682`):
 /// `mesa_error` under `stop_for_bad_nums`, otherwise `ierr = -1`.
+///
+/// `lnt` is `None` when `solve_eos_given_DE` failed: upstream then prints
+/// `logT*ln10` with whatever `logT` the failed `eosDT_get_T` left
+/// (`:1665-1671`), which [`eos_dt_get_t`] does not return on error. The
+/// value reaches only this fatal message, never a result, so the message
+/// says it is unset instead of printing a made-up value (#1606).
 fn set_lnt_for_energy_failed(
     model: &StarModel,
-    lnt: f64,
+    lnt: Option<f64>,
 ) -> Result<Option<f64>, StarError> {
     if model.controls.stop_for_bad_nums {
+        let detail = match lnt {
+            Some(lnt) => format!("lnT = {lnt}"),
+            None => String::from("lnT unset: solve_eos_given_DE failed"),
+        };
         return Err(crate::solver::support::fatal_bad_num_error(
             "mesh adjust: do1_lnT (star/private/mesh_adjust.f90:1676-1682)",
-            format_args!("lnT = {lnt}"),
+            detail,
         ));
     }
     Ok(None)
@@ -746,7 +756,7 @@ pub fn solve_cell_lnt_for_energy(
     ) {
         Ok(inv) => inv,
         Err(e) => {
-            set_lnt_for_energy_failed(model, f64::NAN)?;
+            set_lnt_for_energy_failed(model, None)?;
             return Err(StarError::MicrophysicsError(format!(
                 "solve_eos_given_DE failed: {e}"
             )));
@@ -755,7 +765,7 @@ pub fn solve_cell_lnt_for_energy(
     let lnt = inv.log10_result * LN10;
     let res_energy = spyres_math::exp(inv.eos.res[I_LN_E]);
     if is_bad(lnt) {
-        set_lnt_for_energy_failed(model, lnt)?;
+        set_lnt_for_energy_failed(model, Some(lnt))?;
         return Err(StarError::MicrophysicsError(format!(
             "set_lnT_for_energy: bad lnT = {lnt}"
         )));
