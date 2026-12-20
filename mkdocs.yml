@@ -81,6 +81,7 @@ extra_javascript:
   - assets/vendor/katex/katex.min.js
   - assets/vendor/katex/contrib/auto-render.min.js
   - javascripts/katex.js
+  - javascripts/migration-map.js
 
 extra_css:
   - assets/vendor/katex/katex.min.css
@@ -115,6 +116,13 @@ nav:
       - Architecture & Bindings: how-it-works/architecture.md
       - Solvers, Timestepping & Remeshing: how-it-works/solvers-and-remeshing.md
       - MESA 26.4.1 Validation: how-it-works/validation.md
+  - MESA to SPYRES:
+      - Overview: mesa-to-spyres/index.md
+      - Controls: mesa-to-spyres/controls.md
+      - Columns: mesa-to-spyres/columns.md
+      - Hooks: mesa-to-spyres/hooks.md
+      - State Fields: mesa-to-spyres/fields.md
+      - Routines: mesa-to-spyres/routines.md
   - Reference:
       - API Reference:
           - Package Overview & Dispatch: reference/api/index.md
