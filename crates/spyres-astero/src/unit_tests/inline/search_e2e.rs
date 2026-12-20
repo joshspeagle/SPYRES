@@ -232,6 +232,58 @@ fn test_finalize_astero_case_report_preserves_multitrack_stages() {
 }
 
 #[test]
+fn test_finalize_astero_case_report_empty_track_stages_uses_measured_iters() {
+    let mut last_mod = StarModel::new(
+        4,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    last_mod.model_number = 10;
+    last_mod.total_num_solver_iterations = 17;
+
+    let rep = AsteroSearchReport {
+        search_type: String::from("use_first_values"),
+        samples: vec![sample_with_model(1, 10, 1.2)],
+        best_sample_idx: Some(0),
+        best_chi2: 1.2,
+        total_steps: 10,
+        track_stages: Vec::new(),
+        best_termination: Some(String::from("xtra1")),
+        last_termination: String::from("xtra1"),
+        last_model: None,
+    };
+
+    let case_rep = finalize_astero_case_report(
+        "empty_tracks_measured",
+        &rep,
+        &last_mod,
+        0.5,
+        None,
+        false,
+        false,
+    )
+    .expect("finalize_astero_case_report");
+    assert_eq!(case_rep.stages.len(), 1);
+    assert_eq!(case_rep.stages[0].total_newton_iterations, 17);
+    assert_eq!(case_rep.total_newton_iterations, 17);
+
+    last_mod.total_num_solver_iterations = 0;
+    let zero_rep = finalize_astero_case_report(
+        "empty_tracks_zero",
+        &rep,
+        &last_mod,
+        0.5,
+        None,
+        false,
+        false,
+    )
+    .expect("finalize_astero_case_report");
+    assert_eq!(zero_rep.stages[0].total_newton_iterations, 0);
+    assert_eq!(zero_rep.total_newton_iterations, 0);
+}
+
+#[test]
 fn test_copy_generated_staged_artifacts_preserves_photos_and_models() {
     let base = std::env::temp_dir()
         .join(format!("spyres_astero_staged_copy_{}", std::process::id()));

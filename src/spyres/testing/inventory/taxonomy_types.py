@@ -124,7 +124,8 @@ def load_test_taxonomy_entries(
     return tuple(_parse_test_items(raw.get("tests", ()), str(path)))
 
 
-def _load_test_taxonomy_single_file(path: pathlib.Path) -> TestTaxonomy:
+def load_test_taxonomy_file(path: pathlib.Path) -> TestTaxonomy:
+    """Parse a single monolithic ``test_taxonomy.toml`` file."""
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     meta = raw.get("metadata", {})
     schema_version = int(meta.get("schema_version", 1))
@@ -179,7 +180,7 @@ def load_test_taxonomy(path: pathlib.Path) -> TestTaxonomy:
         "test_taxonomy.toml",
         require_metadata=True,
         parse_dir=_load_test_taxonomy_fragment_dir,
-        parse_file=_load_test_taxonomy_single_file,
+        parse_file=load_test_taxonomy_file,
     )
 
 

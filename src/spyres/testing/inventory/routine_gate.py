@@ -293,9 +293,10 @@ def collect_violations(
     return sorted(out)
 
 
-def _load_allowlist_single_file(
+def load_allowlist_file(
     path: pathlib.Path,
 ) -> tuple[dict[str, int], list[Violation]]:
+    """Parse a single monolithic ``routine_map_allowlist.toml`` file."""
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     counts = {k: int(v) for k, v in raw.get("counts", {}).items()}
     allowed = [
@@ -337,7 +338,7 @@ def load_allowlist(
         "routine_map_allowlist.toml",
         require_metadata=False,
         parse_dir=_load_allowlist_fragment_dir,
-        parse_file=_load_allowlist_single_file,
+        parse_file=load_allowlist_file,
         missing_default=lambda: ({}, []),
     )
 

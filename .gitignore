@@ -79,6 +79,11 @@ docs/assets/figures/mesa_papers/*/*.png
 /benchmarks/dashboard/test_taxonomy.toml
 /benchmarks/dashboard/port_status_na.toml
 /benchmarks/dashboard/routine_map_allowlist.toml
+/benchmarks/dashboard/.port_manifest.write-stamp.json
+/benchmarks/dashboard/.test_taxonomy.write-stamp.json
+/benchmarks/dashboard/.port_status_na.write-stamp.json
+/benchmarks/dashboard/.routine_map_allowlist.write-stamp.json
+/benchmarks/history_harness/.known_gaps.write-stamp.json
 
 # Generated audit and benchmark coverage renders computed in memory or at
 # site build time (#1279); local scripts write previews here.

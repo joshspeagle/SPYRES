@@ -9,7 +9,7 @@ import pathlib
 import sys
 from typing import NoReturn
 
-from spyres.migrate import check, resolver, store
+from spyres.migrate import check, extras_analyzer, resolver, store
 
 
 class _MapArgParser(argparse.ArgumentParser):
@@ -60,6 +60,24 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
         default=None,
         help=(
             "Optional MESA 26.4.1 root to verify mesa_source files and lines."
+        ),
+    )
+    p_check.add_argument(
+        "--github-snapshot",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Offline GitHub snapshot JSON path "
+            "(defaults to <repo-root>/benchmarks/dashboard/"
+            "github_snapshot.json)."
+        ),
+    )
+    p_check.add_argument(
+        "--no-routines",
+        action="store_true",
+        help=(
+            "Skip automatic routine_table wiring and validate TOML fragments "
+            "only."
         ),
     )
     p_check.add_argument(
@@ -159,6 +177,59 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
         action="store_true",
         help="Suppress non-error terminal summaries.",
     )
+
+    p_extras = sub.add_parser(
+        "analyze-extras",
+        help=(
+            "Analyze run_star_extras.f90 / run_binary_extras.f90 custom "
+            "routines, hooks, and s%%/b%% fields."
+        ),
+    )
+    p_extras.add_argument(
+        "path",
+        type=pathlib.Path,
+        help="MESA case/work directory or explicit Fortran extras file.",
+    )
+    p_extras.add_argument(
+        "--suite",
+        choices=("star", "binary", "astero"),
+        default=None,
+        help="MESA suite context (auto-detected when omitted).",
+    )
+    p_extras.add_argument(
+        "--mesa-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Optional MESA 26.4.1 root for template/skeleton comparison.",
+    )
+    p_extras.add_argument(
+        "--map-dir",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Migration map fragment directory "
+            "(defaults to <repo-root>/benchmarks/migration_map)."
+        ),
+    )
+    p_extras.add_argument(
+        "--repo-root",
+        type=pathlib.Path,
+        default=None,
+        help="Repository root used for default migration map lookup.",
+    )
+    p_extras.add_argument(
+        "--allow-missing-template",
+        action="store_true",
+        help=(
+            "Still extract hooks and fields when no MESA template root is "
+            "available."
+        ),
+    )
+    p_extras.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit extras analysis report JSON on stdout.",
+    )
     return parser
 
 
@@ -174,6 +245,11 @@ def _run_check(args: argparse.Namespace) -> int:
         else store.default_map_dir(repo_root)
     )
     mesa_dir = args.mesa_dir.resolve() if args.mesa_dir is not None else None
+    github_snapshot = (
+        args.github_snapshot.resolve()
+        if args.github_snapshot is not None
+        else None
+    )
     allowlist_path = (
         args.evidence_allowlist.resolve()
         if args.evidence_allowlist is not None
@@ -183,6 +259,8 @@ def _run_check(args: argparse.Namespace) -> int:
         map_dir,
         repo_root,
         mesa_dir=mesa_dir,
+        include_routines=not args.no_routines,
+        github_snapshot=github_snapshot,
         evidence_allowlist=allowlist_path,
     )
 
@@ -231,7 +309,10 @@ def _run_check(args: argparse.Namespace) -> int:
         )
         print(
             f"Migration map OK: {len(report.files_checked)} fragment(s), "
-            f"{report.entry_count} row(s), "
+            f"{report.entry_count} row(s) "
+            f"({report.routine_table_count} from routine_table, "
+            f"{report.routine_override_count} override(s), "
+            f"{report.deferred_issue_count} deferred issue(s)), "
             f"{report.internal_write_count} internal write(s){warn_suffix}."
         )
     return 0
@@ -329,6 +410,110 @@ def _run_resolve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _infer_suite_for_dir(case_dir: pathlib.Path) -> str:
+    src_dir = case_dir / "src"
+    if (src_dir / "run_binary_extras.f90").is_file():
+        return "binary"
+    if "astero" in case_dir.parts:
+        return "astero"
+    star_path = src_dir / "run_star_extras.f90"
+    if star_path.is_file():
+        text = star_path.read_text(encoding="utf-8", errors="replace")
+        if "set_star_astero_procs.inc" in text:
+            return "astero"
+    return "star"
+
+
+def _print_extras_summary(
+    report: extras_analyzer.ExtrasCaseReport | extras_analyzer.ExtrasFileReport,
+) -> None:
+    if isinstance(report, extras_analyzer.ExtrasCaseReport):
+        print(
+            f"Extras analysis ({report.suite}): {report.case_dir} "
+            f"[template_checked={report.template_checked}]"
+        )
+        for fname, routines in sorted(report.custom_routines_by_file.items()):
+            joined = ", ".join(routines) if routines else "(none)"
+            print(f"  custom_routines[{fname}]: {joined}")
+    else:
+        print(
+            f"Extras analysis ({report.suite}): {report.file_name} "
+            f"[template_checked={report.template_checked}]"
+        )
+        joined = (
+            ", ".join(report.custom_routines)
+            if report.custom_routines
+            else "(none)"
+        )
+        print(f"  custom_routines: {joined}")
+    print(f"  other_hooks ({len(report.other_hooks)}):")
+    for hook in report.other_hooks:
+        print(
+            f"    {hook.mesa_key} => {hook.target_routine} "
+            f"[{hook.status}] ({hook.source_file}:{hook.line})"
+        )
+    print(f"  lifecycle_overrides ({len(report.lifecycle_overrides)}):")
+    for ovr in report.lifecycle_overrides:
+        print(f"    {ovr.mesa_key} -> {ovr.target_routine} [{ovr.status}]")
+    written = report.written_fields
+    read_only = report.read_only_fields
+    print(f"  written_fields ({len(written)}):")
+    for fld in written:
+        print(
+            f"    {fld.mesa_key} ({fld.access.value}: "
+            f"w={fld.write_count}, r={fld.read_count}) [{fld.status}]"
+        )
+    print(f"  read_only_fields ({len(read_only)}):")
+    for fld in read_only:
+        print(f"    {fld.mesa_key} (r={fld.read_count}) [{fld.status}]")
+
+
+def _run_analyze_extras(args: argparse.Namespace) -> int:
+    repo_root = (
+        args.repo_root.resolve()
+        if args.repo_root is not None
+        else store.default_repo_root()
+    )
+    map_dir = args.map_dir.resolve() if args.map_dir is not None else None
+    mesa_dir = args.mesa_dir.resolve() if args.mesa_dir is not None else None
+    target = args.path.resolve()
+
+    try:
+        report: (
+            extras_analyzer.ExtrasCaseReport | extras_analyzer.ExtrasFileReport
+        )
+        if target.is_file():
+            report = extras_analyzer.analyze_extras_file(
+                target,
+                suite=args.suite,
+                mesa_dir=mesa_dir,
+                map_dir=map_dir,
+                repo_root=repo_root,
+            )
+        elif target.is_dir():
+            suite = args.suite or _infer_suite_for_dir(target)
+            report = extras_analyzer.analyze_case(
+                suite,
+                target,
+                mesa_dir=mesa_dir,
+                map_dir=map_dir,
+                repo_root=repo_root,
+                require_template=not args.allow_missing_template,
+            )
+        else:
+            print(f"ERROR: target not found: {args.path}", file=sys.stderr)
+            return 1
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
+    else:
+        _print_extras_summary(report)
+    return 0
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -349,6 +534,8 @@ def main(
         return _run_check(args)
     if args.map_command == "resolve":
         return _run_resolve(args)
+    if args.map_command == "analyze-extras":
+        return _run_analyze_extras(args)
     parser.print_help(sys.stderr)
     return 1
 

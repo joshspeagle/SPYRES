@@ -92,7 +92,7 @@ use crate::controls::StarError;
 use crate::state::model::StarModel;
 
 /// Marker carried by every "not ported" error of this module.
-pub const OP_MONO_NOT_PORTED: &str = "OP mono opacity not ported yet (#286)";
+pub const OP_MONO_NOT_PORTED: &str = "OP mono opacity not ported yet (#2000)";
 
 /// Data bundle with the OP4STARS 1.3 `mono` directory (`'hu'`).
 pub const OP4STARS_BUNDLE: &str = "op_mono_op4stars";
