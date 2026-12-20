@@ -1434,3 +1434,124 @@ impl HydroAuxState {
         self.alpha_rti_start.clone_from(&self.alpha_rti);
     }
 }
+
+impl super::model::StarModel {
+    /// Returns whether `species`, `nvar_hydro`, or `change_net` changed since
+    /// `prev_mesh_*` was captured at the start of the current step
+    /// (`s% prev_mesh_species_or_nvar_hydro_changed`).
+    #[must_use]
+    pub fn prev_mesh_species_or_nvar_hydro_changed(&self) -> bool {
+        self.aux.step_hist.prev_mesh_species_or_nvar_hydro_changed
+    }
+
+    /// Sets `s% prev_mesh_species_or_nvar_hydro_changed`.
+    pub fn set_prev_mesh_species_or_nvar_hydro_changed(
+        &mut self,
+        changed: bool,
+    ) {
+        self.aux.step_hist.prev_mesh_species_or_nvar_hydro_changed = changed;
+    }
+
+    /// Returns the number of extra profile columns stored on `self`
+    /// (`s% num_extra_profile_cols`).
+    #[must_use]
+    pub fn num_extra_profile_cols(&self) -> usize {
+        self.aux
+            .step_hist
+            .num_extra_profile_cols
+            .min(self.aux.step_hist.extra_profile_col_names.len())
+            .min(self.aux.step_hist.extra_profile_col_vals.len())
+    }
+
+    /// Returns the stored extra profile column names (`s% extra_profile_col_names`).
+    #[must_use]
+    pub fn extra_profile_col_names(&self) -> &[String] {
+        let n = self.num_extra_profile_cols();
+        &self.aux.step_hist.extra_profile_col_names[..n]
+    }
+
+    /// Returns the stored extra profile column values (`s% extra_profile_col_vals`).
+    #[must_use]
+    pub fn extra_profile_col_vals(&self) -> &[Vec<f64>] {
+        let n = self.num_extra_profile_cols();
+        &self.aux.step_hist.extra_profile_col_vals[..n]
+    }
+
+    /// Clears stored `pgstar` extra profile columns (`num_extra_profile_cols = 0`).
+    pub fn clear_extra_profile_cols(&mut self) {
+        self.aux.step_hist.num_extra_profile_cols = 0;
+        self.aux.step_hist.extra_profile_col_names.clear();
+        self.aux.step_hist.extra_profile_col_vals.clear();
+    }
+
+    /// Stores extra profile columns on `self` (`s% num_extra_profile_cols`,
+    /// `extra_profile_col_names`, `extra_profile_col_vals`).
+    ///
+    /// Clears stored columns first; succeeds with `0` stored columns when
+    /// `cols` is empty.
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError::InvalidInput`] (leaving stored
+    /// columns cleared) if any column's zone count mismatches `self.nz`.
+    pub fn set_extra_profile_cols(
+        &mut self,
+        cols: Vec<(String, Vec<f64>)>,
+    ) -> Result<(), crate::controls::StarError> {
+        self.clear_extra_profile_cols();
+        if let Some((name, vals)) =
+            cols.iter().find(|(_, vals)| vals.len() != self.nz)
+        {
+            return Err(crate::controls::StarError::InvalidInput(format!(
+                "set_extra_profile_cols: column '{}' has {} zones, expected {}",
+                name.trim(),
+                vals.len(),
+                self.nz
+            )));
+        }
+        if cols.is_empty() {
+            return Ok(());
+        }
+        let n = cols.len();
+        self.aux.step_hist.extra_profile_col_names.reserve(n);
+        self.aux.step_hist.extra_profile_col_vals.reserve(n);
+        for (name, vals) in cols {
+            self.aux.step_hist.extra_profile_col_names.push(name);
+            self.aux.step_hist.extra_profile_col_vals.push(vals);
+        }
+        self.aux.step_hist.num_extra_profile_cols = n;
+        Ok(())
+    }
+
+    /// Evaluates `extras.extra_profile_columns(self)` and updates the stored
+    /// `pgstar` extra profile columns, matching MESA `onScreen_Plots`
+    /// (`star/private/pgstar_full.f90:1390-1409`).
+    ///
+    /// Always resets `num_extra_profile_cols = 0` first and clears on error
+    /// (`ierr /= 0` in MESA leaves `num_extra_profile_cols = 0`).
+    pub fn update_pgstar_extra_profile_cols(
+        &mut self,
+        extras: &dyn crate::inlist::runner::StarExtras,
+    ) {
+        self.clear_extra_profile_cols();
+        if let Ok(cols) = extras.extra_profile_columns(self) {
+            let _ = self.set_extra_profile_cols(cols);
+        }
+    }
+
+    /// Returns borrowed `(names, vals)` slices for the stored extra profile
+    /// columns, suitable for `get_profile_id` / `get_profile_val` /
+    /// `rsp_after_step_map`.
+    #[must_use]
+    pub fn stored_extra_profile_columns(&self) -> (Vec<&str>, Vec<&[f64]>) {
+        let n = self.num_extra_profile_cols();
+        let names = self.aux.step_hist.extra_profile_col_names[..n]
+            .iter()
+            .map(|s| s.trim())
+            .collect();
+        let vals = self.aux.step_hist.extra_profile_col_vals[..n]
+            .iter()
+            .map(Vec::as_slice)
+            .collect();
+        (names, vals)
+    }
+}

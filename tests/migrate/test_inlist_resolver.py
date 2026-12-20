@@ -674,7 +674,7 @@ def test_mesa_test_suite_106_cases_differential_parity() -> None:
     # 2. Preload .defaults once and run full differential check over 106 cases.
     defaults_bundle = load_mesa_defaults_bundle(mesa_dir)
     for suite, case, cdir in cases:
-        # 2a. Raw Fortran namelist parity on all inlist* files in the case.
+        # 2a. Raw Fortran namelist comparison on all inlist* files in the case.
         for fpath in sorted(cdir.glob("inlist*")):
             if not fpath.is_file():
                 continue
@@ -699,7 +699,7 @@ def test_mesa_test_suite_106_cases_differential_parity() -> None:
             rs_blocks = _rust.parse_namelist_text(txt)
             assert py_blocks == rs_blocks, f"Namelist diff in {fpath}"
 
-        # 2b. rn stage parser parity (both skip_optional=True and False).
+        # 2b. rn stage parser comparison (both skip_optional=True and False).
         for skip_opt in (True, False):
             py_ops = [
                 (
@@ -714,7 +714,7 @@ def test_mesa_test_suite_106_cases_differential_parity() -> None:
             )
             assert py_ops == rs_ops, f"rn diff in {suite}/{case}"
 
-        # 2c. Full resolution parity on runnable stages and defaults.
+        # 2c. Full resolution comparison on runnable stages and defaults.
         res = resolve_case(
             cdir,
             mesa_dir=mesa_dir,

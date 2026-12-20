@@ -365,6 +365,66 @@ contains
       end do
    end subroutine expand_cases
 
+   ! expand_bracket_c_ rows that pin the operand order of
+   ! max(abs(f_a), abs(f_b)) (root_m.fypp:990-992; root_m.o expand_bracket_c_
+   ! +0x447c, maxsd with src abs(f_a)). The two operand orders differ only
+   ! when one of abs(f_a), abs(f_b) is NaN (abs is never -0, so there is no
+   ! signed-zero tie). The rows put NaN, infinite and signed-zero parts in
+   ! f_a and f_b, with relative and absolute tolerances of -1, -Inf and 0:
+   ! a NaN abs(f) needs a NaN part, and CRMATH's hypot (abs of a complex in
+   ! this build) then returns NaN for abs(f_a - f_b) too, also with an
+   ! infinite part, so the break test is false in both orders. The rows
+   ! record that the order is not observable here.
+   subroutine expand_targeted()
+      integer     :: k, ia, ib, it, rel, clampcode
+      complex(RD) :: za, zb, fa, fb, za0, zb0, fz(6)
+      real(RD)    :: tols(3), tol
+      integer     :: stat
+
+      fz(1) = CMPLX(pool(1), 1._RD, RD)
+      fz(2) = CMPLX(0._RD, pool(2), RD)
+      fz(3) = CMPLX(pool(2), 0._RD, RD)
+      fz(4) = CMPLX(1._RD, pool(1), RD)
+      fz(5) = CMPLX(pool(4), 0._RD, RD)
+      fz(6) = CMPLX(0._RD, pool(4), RD)
+      tols = [-1._RD, pool(3), 0._RD]
+
+      k = 0
+      do ia = 1, 6
+         do ib = 1, 6
+            do it = 1, 3
+               do rel = 0, 1
+                  do clampcode = 0, 2
+                     za = CMPLX(0.25_RD, 0.5_RD, RD)
+                     zb = CMPLX(1._RD, -0.75_RD, RD)
+                     tol = tols(it)
+                     nseq = 2
+                     seq(1) = fz(ia)
+                     seq(2) = fz(ib)
+                     za0 = za
+                     zb0 = zb
+                     ncall = 0
+                     fa = (0._RD, 0._RD)
+                     fb = (0._RD, 0._RD)
+                     call expand_bracket(eval_seq, za, zb, tol, stat, clamp_a=clampcode == 1, &
+                        clamp_b=clampcode == 2, relative_tol=rel == 1, f_z_a=fa, f_z_b=fb)
+                     k = k + 1
+                     write(u, '(A,A,I0,A)', ADVANCE='NO') 'EXPAND_CT', CHAR(9), k, CHAR(9)
+                     call emit_c([za0, zb0])
+                     call emit_r([tol])
+                     write(u, '(I0,A,I0,A,I0,A,I0,A)', ADVANCE='NO') clampcode, ' ', rel, ' ', nseq, ' ', 0, ' '
+                     call emit_c(seq(1:nseq))
+                     call tab()
+                     write(u, '(I0,A,I0,A)', ADVANCE='NO') stat, ' ', ncall, ' '
+                     call emit_c([za, zb, fa, fb])
+                     write(u, '(A)') ''
+                  end do
+               end do
+            end do
+         end do
+      end do
+   end subroutine expand_targeted
+
 end module gen_minmax_m
 
 program gen_gyre_minmax_oracle
@@ -465,6 +525,7 @@ program gen_gyre_minmax_oracle
    call scale_real()
    call scale_cplx()
    call expand_cases()
+   call expand_targeted()
 
    close(u)
 

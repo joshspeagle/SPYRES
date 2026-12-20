@@ -564,7 +564,7 @@ def _non_dict_updates_factory(suite: str, case_dir: pathlib.Path) -> object:
 @pytest.mark.parametrize(
     ("factory", "match"),
     [
-        ("_non_dict_startup_factory", "must return None or a dict"),
+        ("_non_dict_startup_factory", "must return None, a dict"),
         ("_non_dict_updates_factory", "expected a dict"),
     ],
 )

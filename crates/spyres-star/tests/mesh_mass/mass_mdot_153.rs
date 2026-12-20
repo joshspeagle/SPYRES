@@ -706,7 +706,7 @@ fn calculate_eps_mdot_other_accreting_state_sets_surface_face_values() {
     // `0/0`.
     let (surf0, e0) = run(None);
     assert_eq!(e0.to_bits(), 0);
-    assert!(surf0.mdot_acoustic_surface.is_nan());
+    assert_eq!(surf0.mdot_acoustic_surface.to_bits(), 0xFFF8_0000_0000_0000);
 }
 
 #[test]

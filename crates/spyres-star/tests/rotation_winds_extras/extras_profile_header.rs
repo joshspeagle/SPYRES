@@ -251,8 +251,14 @@ impl Default for RecordingProfileHeaderExtras {
 }
 
 impl StarExtras for RecordingProfileHeaderExtras {
-    fn extra_history_columns(&self, m: &StarModel) -> Vec<(String, f64)> {
-        vec![(String::from("step_alpha"), m.controls.mixing_length_alpha)]
+    fn extra_history_columns(
+        &self,
+        m: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
+        Ok(vec![(
+            String::from("step_alpha"),
+            m.controls.mixing_length_alpha,
+        )])
     }
 
     fn extra_history_header_items(

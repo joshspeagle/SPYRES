@@ -101,8 +101,8 @@
     },
     {
       "phase": "Phase C",
-      "open": 4,
-      "closed": 33,
+      "open": 1,
+      "closed": 36,
       "issues": [
         {
           "number": 152,
@@ -177,12 +177,12 @@
         {
           "number": 231,
           "title": "[Audit C17] Port the remaining upstream per-case extras to test-side hooks",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 286,
           "title": "[Audit C5/C10] Port OP monochromatic opacities (op_mono) and radiative levitation",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 295,
@@ -242,7 +242,7 @@
         {
           "number": 436,
           "title": "[Audit C3] star_job init departures: restart flag for staged models, initial_y after load, set_initial_dt, remaining relax stand-ins",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 445,
@@ -333,7 +333,7 @@
     {
       "phase": "Deferred scope",
       "open": 15,
-      "closed": 0,
+      "closed": 1,
       "issues": [
         {
           "number": 477,
@@ -358,7 +358,7 @@
         {
           "number": 709,
           "title": "[Parity] data: Python mirror is behind the Rust implementation on 1 function (P1.5 mirror-stale triage)",
-          "state": "open"
+          "state": "closed"
         },
         {
           "number": 710,
@@ -409,11 +409,62 @@
           "number": 1847,
           "title": "[Deferred scope] Evaluate and port the 32 MESA star/dev_cases_* development cases (v0.3.0)",
           "state": "open"
+        },
+        {
+          "number": 2000,
+          "title": "[Deferred scope] OP mono remnants: mombarg radiative accelerations and composition-free get_kap callers",
+          "state": "open"
         }
       ]
     }
   ],
-  "open_pull_requests": [],
+  "open_pull_requests": [
+    {
+      "number": 1906,
+      "title": "[Wave-0 / Hold pre-v0.1.0] V2-D0: v0.2.0 documentation audit table and nav proposal",
+      "draft": true
+    },
+    {
+      "number": 1911,
+      "title": "V2-S4: MESA-internal runtime control write catalogue",
+      "draft": false
+    },
+    {
+      "number": 1912,
+      "title": "V2-M2: Migration map column rows (history, profile, binary history, astero)",
+      "draft": false
+    },
+    {
+      "number": 1914,
+      "title": "[Wave-0 / Hold pre-v0.1.0] V2-K0: Config schema v1 (spyres-config/1) design specification",
+      "draft": false
+    },
+    {
+      "number": 1933,
+      "title": "[Wave-0 / Hold pre-v0.1.0] V2-S1: Provenance-tracking inlist resolver (#1811)",
+      "draft": true
+    },
+    {
+      "number": 1934,
+      "title": "[Wave-0 / Hold pre-v0.1.0] V2-XT1: Fortran extras analyzer for run_star_extras and run_binary_extras (#1829)",
+      "draft": true
+    },
+    {
+      "number": 1937,
+      "title": "[Wave-0 / Hold pre-v0.1.0] V2-S3: Declarative Class 2/3 conflict rules and 106-case triage (#1813)",
+      "draft": true
+    },
+    {
+      "number": 1938,
+      "title": "[Wave-0 / Hold pre-v0.1.0] V2-M5: Wire migration map routine rows and offline deferred issues (#1822)",
+      "draft": true
+    },
+    {
+      "number": 1940,
+      "title": "[Wave-0 / Hold pre-v0.1.0] V2-M6: MESA to SPYRES docs tab and spyres map lookup (#1823)",
+      "draft": true
+    }
+  ],
   "deferred_169": [
     {
       "number": 175,
@@ -3118,6 +3169,46 @@
       "kind": "upstream-bug",
       "parity_pending": false,
       "needs_confirmation": false
+    },
+    {
+      "number": 1949,
+      "title": "[Deferred bug] read_model leaves local species unset when .mod header omits species key",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1955,
+      "title": "[Deferred bug] read_model writes names(1)/perm(1) out of bounds when .mod header declares species == 0 with isotope columns",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1974,
+      "title": "[Deferred bug] rsp map writer indexes extra_profile_col_vals unchecked when extra column is missing or short",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1989,
+      "title": "[Deferred bug] get_scale_height_face reads unset P and rho with use_rsp_form_of_scale_height and alt_scale_height_flag",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1993,
+      "title": "[Deferred bug] net eval_net leaves intent(out) outputs undefined under rates_only, symbolic and just_dxdt",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
     }
   ],
   "parity_726": [
@@ -4229,7 +4320,7 @@
     {
       "number": 709,
       "title": "[Parity] data: Python mirror is behind the Rust implementation on 1 function (P1.5 mirror-stale triage)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: tooling",
         "deferred",
@@ -6516,14 +6607,172 @@
         "area: star",
         "bug"
       ]
+    },
+    {
+      "number": 1915,
+      "title": "[Parity] R7: v0.1.0 triage of 31 partial/unimplemented MESA-internal control writes (#1814 / #1911)",
+      "state": "closed",
+      "labels": []
+    },
+    {
+      "number": 1918,
+      "title": "[Parity] R7: Wire init_obs_data and fix photo-restart astero max_years_for_timestep persistence",
+      "state": "closed",
+      "labels": []
+    },
+    {
+      "number": 1919,
+      "title": "[Parity] R7: Mutate binary initial_bh_spin and solver_type at upstream sites",
+      "state": "closed",
+      "labels": []
+    },
+    {
+      "number": 1920,
+      "title": "[Parity] R7: Mutate save_*_number at termination in spyres-star and spyres-binary",
+      "state": "closed",
+      "labels": []
+    },
+    {
+      "number": 1921,
+      "title": "[Parity] R7: Fail loudly on unwired use_other_* flags and direct-loader control bypasses",
+      "state": "closed",
+      "labels": []
+    },
+    {
+      "number": 1922,
+      "title": "[Parity] R7: Wire missing unconditional extras hooks (binary start_step, astero case hooks, star set_rate_factors)",
+      "state": "closed",
+      "labels": []
+    },
+    {
+      "number": 1923,
+      "title": "[Parity] R7: Track prev_mesh_species_or_nvar_hydro_changed across retries and align RSP/pgstar extra_profile_col_*",
+      "state": "closed",
+      "labels": []
+    },
+    {
+      "number": 1929,
+      "title": "[Parity] Align astero track_extras age-target fallbacks and stdout writes with extras_support.f90",
+      "state": "closed",
+      "labels": []
+    },
+    {
+      "number": 1939,
+      "title": "[Parity] R8 follow-up: model_builder set_rate_factors Call 1 in job_init.rs sees new net species",
+      "state": "closed",
+      "labels": []
+    },
+    {
+      "number": 1943,
+      "title": "[Parity] TDC mlt_vc differs from MESA 26.4.1 by up to 15 ULP on the binary RLOF fixture donor",
+      "state": "closed",
+      "labels": []
+    },
+    {
+      "number": 1946,
+      "title": "[Parity] set_ST failure returns retriable ConvergenceFailure instead of fatal error (star/private/rotation_mix_info.f90:1220,1335)",
+      "state": "closed",
+      "labels": [
+        "area: star",
+        "parity-pending"
+      ]
+    },
+    {
+      "number": 1947,
+      "title": "[Parity] Remaining non-reached micro-departures from #522 (history Ledd guard, mesh.get_face_weights(0))",
+      "state": "closed",
+      "labels": [
+        "area: star",
+        "parity-pending"
+      ]
+    },
+    {
+      "number": 1953,
+      "title": "[Parity] read_properties rejects species == 0 in .mod header (no upstream stop)",
+      "state": "closed",
+      "labels": [
+        "area: star",
+        "parity-pending"
+      ]
+    },
+    {
+      "number": 1954,
+      "title": "[Parity] rotation_mix_info sibling mesa_error sites return retriable ConvergenceFailure",
+      "state": "closed",
+      "labels": [
+        "area: star",
+        "parity-pending"
+      ]
+    },
+    {
+      "number": 1960,
+      "title": "[Parity] Python StarModel.from_zams skips finish_load_model okay_to_set_mlt_vc + set_vars (mlt_vc starts at 0)",
+      "state": "closed",
+      "labels": [
+        "area: star",
+        "parity-pending"
+      ]
+    },
+    {
+      "number": 1962,
+      "title": "[Parity] Python StarModel.from_mod_str / from_mod_file / from_photo_bytes use partial _finish_load_model instead of finish_load_model",
+      "state": "closed",
+      "labels": [
+        "area: star",
+        "parity-pending"
+      ]
+    },
+    {
+      "number": 1968,
+      "title": "[Parity] zgbtrf blocked-loop bounds underflow in usize (I2/I3 negative upstream)",
+      "state": "closed",
+      "labels": [
+        "area: numerics"
+      ]
+    },
+    {
+      "number": 1983,
+      "title": "[Parity] GYRE LAPACK: ZLAQR0/ZLAHQR diverge from the SDK objects on NaN inputs (unrouted zlahqr, zlaqr3, zlaqr5)",
+      "state": "closed",
+      "labels": [
+        "area: pulsation"
+      ]
+    },
+    {
+      "number": 1984,
+      "title": "[Parity] GYRE LAPACK: ZBDSQR U/VT diverge from the SDK objects on NaN inputs (unrouted zlasr, zdrot)",
+      "state": "closed",
+      "labels": [
+        "area: pulsation"
+      ]
+    },
+    {
+      "number": 1988,
+      "title": "[Parity] GYRE LAPACK: ZGEEV eigenvectors carry +NaN where the SDK objects give the x86 default -NaN for Inf inputs",
+      "state": "closed",
+      "labels": [
+        "area: pulsation"
+      ]
+    },
+    {
+      "number": 1991,
+      "title": "[Parity] spyres-net approx21 work outputs poisoned with platform f64::NAN (#1606 Part 1)",
+      "state": "closed",
+      "labels": [
+        "area: microphysics"
+      ]
+    },
+    {
+      "number": 2006,
+      "title": "[Parity] Sampled upstream audit of migration-map ported rows (V2-R8)",
+      "state": "open",
+      "labels": [
+        "area: tooling",
+        "task"
+      ]
     }
   ],
   "known_gaps_issues": [
-    {
-      "number": 286,
-      "title": "[Audit C5/C10] Port OP monochromatic opacities (op_mono) and radiative levitation",
-      "state": "open"
-    },
     {
       "number": 295,
       "title": "[Tests] Rust-versus-JAX consistency tests expected to fail while the JAX engine is frozen",
@@ -6532,11 +6781,6 @@
     {
       "number": 1410,
       "title": "[Deferred bug] interp_2d evbicub, herm2ev and interp_evbicub pass unset cell hints i, j to herm2xy",
-      "state": "open"
-    },
-    {
-      "number": 1606,
-      "title": "Strict NaN bits: route NaN-creating arithmetic outside spyres-math through the x86 helpers and test it on macOS",
       "state": "open"
     },
     {
@@ -6555,8 +6799,13 @@
       "state": "closed"
     },
     {
-      "number": 1904,
-      "title": "Port photo xtra read/write in the case extras that upstream run_star_extras saves",
+      "number": 1999,
+      "title": "[Test gap] op_mono bit-for-bit tests need the on-demand op4stars bundle (campaign-only)",
+      "state": "open"
+    },
+    {
+      "number": 2000,
+      "title": "[Deferred scope] OP mono remnants: mombarg radiative accelerations and composition-free get_kap callers",
       "state": "open"
     }
   ]

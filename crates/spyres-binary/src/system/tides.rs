@@ -166,7 +166,7 @@ pub struct NullBinaryTidesOtherHooks;
 impl BinaryTidesOtherHooks for NullBinaryTidesOtherHooks {}
 
 /// Shared handle to the [`BinaryTidesOtherHooks`] of a binary; empty means
-/// the null routines.
+/// the null routines (`binary/private/run_binary_support.f90:171-172`).
 #[derive(Clone, Default)]
 pub struct BinaryTidesOtherHandle(pub Option<Arc<dyn BinaryTidesOtherHooks>>);
 
@@ -407,7 +407,8 @@ impl BinaryOtherTorqueHook for BinarySpinOrbitTorqueHook {
         }
         let dt_next = model.dt;
         if self.use_other_sync_spin_to_orbit {
-            // `binary/private/binary_tides.f90:66-90`.
+            // `binary/private/binary_tides.f90:66-90`,
+            // `binary/private/run_binary_support.f90:172`.
             let qratio = if self.is_donor {
                 upstream_tidal_qratio(self.m_star, self.m_companion, true)
             } else {

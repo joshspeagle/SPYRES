@@ -490,7 +490,7 @@ class ResolutionResult:
         }
 
     def to_dict(self, *, include_defaults: bool = False) -> dict[str, Any]:
-        """Serialize complete multi-stage resolution result."""
+        """Serialize full multi-stage resolution result."""
         stages_out: list[dict[str, Any]] = []
         for st in self.stages:
             st_prov = {

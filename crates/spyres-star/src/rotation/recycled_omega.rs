@@ -33,10 +33,13 @@ pub const NZ_ALLOC_EXTRA: usize = 200;
 
 /// One of the two alternating `omega` storages, as allocated: `capacity`
 /// faces, of which the prefix `0..written` has been written at some point.
+/// Only that prefix is held: the unwritten tail has no defined value
+/// upstream (#796, #1780), so none is stored for it (#1606).
 #[derive(Debug, Clone, PartialEq)]
 pub struct OmegaStorage {
+    /// The written prefix `0..written`.
     data: Vec<f64>,
-    written: usize,
+    capacity: usize,
 }
 
 impl OmegaStorage {
@@ -44,8 +47,8 @@ impl OmegaStorage {
     #[must_use]
     pub fn fresh(capacity: usize) -> Self {
         Self {
-            data: vec![f64::NAN; capacity],
-            written: 0,
+            data: Vec::new(),
+            capacity,
         }
     }
 
@@ -55,7 +58,7 @@ impl OmegaStorage {
     pub fn fresh_zeroed(capacity: usize) -> Self {
         Self {
             data: vec![0.0; capacity],
-            written: capacity,
+            capacity,
         }
     }
 
@@ -70,10 +73,10 @@ impl OmegaStorage {
     /// A storage whose faces all hold `values` (capacity `values.len()`).
     #[must_use]
     pub fn from_values(values: Vec<f64>) -> Self {
-        let written = values.len();
+        let capacity = values.len();
         Self {
             data: values,
-            written,
+            capacity,
         }
     }
 
@@ -89,19 +92,19 @@ impl OmegaStorage {
     /// Allocated faces (`size(ptr)`).
     #[must_use]
     pub fn capacity(&self) -> usize {
-        self.data.len()
+        self.capacity
     }
 
     /// Faces `0..written` have been written at some point.
     #[must_use]
     pub fn written(&self) -> usize {
-        self.written
+        self.data.len()
     }
 
     /// The value face `k` holds, or `None` if it has never been written.
     #[must_use]
     pub fn get(&self, k: usize) -> Option<f64> {
-        (k < self.written).then(|| self.data[k])
+        self.data.get(k).copied()
     }
 
     /// Writes `omega(1:nz)` into the storage. A storage too small for it
@@ -110,15 +113,18 @@ impl OmegaStorage {
     /// Under `zero_when_allocate` the added tail is zeroed
     /// (`alloc.f90:1786-1789`).
     fn write_prefix(&mut self, omega: &[f64], zero_when_allocate: bool) {
-        if omega.len() > self.data.len() {
-            let fill = if zero_when_allocate { 0.0 } else { f64::NAN };
-            self.data.resize(omega.len() + NZ_ALLOC_EXTRA, fill);
+        let n = omega.len();
+        if n > self.capacity {
+            self.capacity = n + NZ_ALLOC_EXTRA;
             if zero_when_allocate {
-                self.written = self.data.len();
+                self.data.resize(self.capacity, 0.0);
             }
         }
-        self.data[..omega.len()].copy_from_slice(omega);
-        self.written = self.written.max(omega.len());
+        if self.data.len() < n {
+            // Every face of `0..n` is overwritten just below.
+            self.data.resize(n, 0.0);
+        }
+        self.data[..n].copy_from_slice(omega);
     }
 }
 

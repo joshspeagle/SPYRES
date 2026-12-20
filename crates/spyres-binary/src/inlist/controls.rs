@@ -86,7 +86,7 @@ pub struct BinaryInlistControls {
     pub max_eccentricity: f64,
     /// Ceiling on $|\dot{e}_{\mathrm{tidal}}|$ in $\mathrm{s}^{-1}$ (`max_abs_edot_tidal`).
     pub max_abs_edot_tidal: f64,
-    /// Initial dimensionless Kerr spin parameter (`initial_bh_spin`, clamped to `[0, 1]`).
+    /// Initial dimensionless Kerr spin parameter (`initial_bh_spin`, clamped to `[0, 1]` when `point_mass_i != 0`).
     pub initial_bh_spin: f64,
 
     // --- Donor switching & explicit/implicit RLOF solver controls ---
@@ -712,6 +712,24 @@ impl BinaryInlistControls {
     pub const fn model_twins_requested(&self) -> bool {
         (self.change_initial_model_twins_flag || self.change_model_twins_flag)
             && self.new_model_twins_flag
+    }
+
+    /// Clamps `initial_bh_spin` to `[0, 1]` in place using MESA's two-branch
+    /// test (`binary/private/binary_evolve.f90:144-150`) so `NaN` and `-0.0`
+    /// pass through unchanged, printing the upstream notice when modified.
+    pub(crate) fn clamp_initial_bh_spin(&mut self) {
+        #[allow(clippy::manual_clamp)]
+        if self.initial_bh_spin < 0.0 {
+            self.initial_bh_spin = 0.0;
+            println!(
+                " initial_bh_spin is smaller than zero. It has been set to zero."
+            );
+        } else if self.initial_bh_spin > 1.0 {
+            self.initial_bh_spin = 1.0;
+            println!(
+                " initial_bh_spin is larger than one. It has been set to one."
+            );
+        }
     }
 }
 

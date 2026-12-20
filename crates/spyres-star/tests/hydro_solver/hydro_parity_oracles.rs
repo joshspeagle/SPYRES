@@ -1408,8 +1408,8 @@ fn verify_tdc_viscosity(cases: &HashMap<String, OracleCase>) {
         false,
         false,
     );
-    let (eq_face, eq_out) = compute_tdc_eq_div_w_face(&m_tdc, 1);
-    let uq_face = compute_tdc_uq_face(&m_tdc, 1);
+    let (eq_face, eq_out) = compute_tdc_eq_div_w_face(&m_tdc, 1).expect("tdc");
+    let uq_face = compute_tdc_uq_face(&m_tdc, 1).expect("tdc");
     assert_case_out_int(c_tdc, "ierr", 0);
     assert_ad_oracle(c_tdc, "eq_div_w_1", eq_face);
     assert_ad_oracle(c_tdc, "uq_face_1", uq_face);
@@ -1423,7 +1423,7 @@ fn verify_tdc_viscosity(cases: &HashMap<String, OracleCase>) {
     assert_ad_oracle(
         &cases["tdc_visc_uflag"],
         "uq_dm_1",
-        compute_tdc_uq_dm_cell(&m_tdc, 1),
+        compute_tdc_uq_dm_cell(&m_tdc, 1).expect("tdc"),
     );
 
     for cid in ["tdc_visc_vflag", "tdc_visc_uflag"] {
@@ -1699,16 +1699,19 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
     let nv_en = m_en.layout.nvar(true);
     m_en.controls.energy_eqn_option = EnergyEqnOption::Dedt;
     m_en.controls.dxdt_nuc_factor = 1.0;
-    m_en.d_epsnuc_dx[sp] = f64::NAN;
+    m_en.d_epsnuc_dx[sp] = f64::from_bits(0x7FF8_0000_0000_0000);
     m_en.controls.stop_for_bad_nums = false;
     let mut sys_en = HenyeySystem::new(m_en.nz, nv_en, x_en.clone());
     do1_energy_eqn(&m_en, 1, true, &mut sys_en).expect(
         "check_dequ with !stop_for_bad_nums stores partial and returns Ok",
     );
-    assert!(sys_en.dblk[nv_en * nv_en
-        + m_en.layout.i_dlne_dt * nv_en
-        + m_en.layout.chem_var_index(0)]
-    .is_nan());
+    assert_eq!(
+        sys_en.dblk[nv_en * nv_en
+            + m_en.layout.i_dlne_dt * nv_en
+            + m_en.layout.chem_var_index(0)]
+        .to_bits(),
+        0x7FF8_0000_0000_0000
+    );
     m_en.controls.stop_for_bad_nums = true;
     let mut sys_en_fatal = HenyeySystem::new(m_en.nz, nv_en, x_en);
     let err_en = do1_energy_eqn(&m_en, 1, true, &mut sys_en_fatal)
@@ -1727,12 +1730,15 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
         );
     }
     m_ch.d_dxdt_nuc_dx[sp * sp] = 0.0;
-    m_ch.xa[sp] = f64::NAN;
+    m_ch.xa[sp] = f64::from_bits(0x7FF8_0000_0000_0000);
     m_ch.controls.stop_for_bad_nums = false;
     let mut sys_ch_nan = HenyeySystem::new(m_ch.nz, nv_ch, x_ch.clone());
     try_do1_chem_eqns(&m_ch, 1, &mut sys_ch_nan)
         .expect("chem bad residual without stop_for_bad_nums returns Ok");
-    assert!(sys_ch_nan.equ[nv_ch + m_ch.layout.chem_var_index(0)].is_nan());
+    assert_eq!(
+        sys_ch_nan.equ[nv_ch + m_ch.layout.chem_var_index(0)].to_bits(),
+        0x7FF8_0000_0000_0000
+    );
     m_ch.controls.stop_for_bad_nums = true;
     let mut sys_ch_fatal = HenyeySystem::new(m_ch.nz, nv_ch, x_ch);
     let err_ch = try_do1_chem_eqns(&m_ch, 1, &mut sys_ch_fatal)
@@ -1793,7 +1799,7 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
 
     // do1_gradT_eqn + do1_dlnT_dm_eqn bad residual
     let saved_gradt = mt.gradt_ad[2];
-    mt.gradt_ad[2].val = f64::NAN;
+    mt.gradt_ad[2].val = f64::from_bits(0x7FF8_0000_0000_0000);
     for use_gradt in [true, false] {
         mt.controls.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn =
             use_gradt;
@@ -1802,7 +1808,10 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
         let err_r = try_do1_temperature_eqn(&mt, 2, &mut sys_t)
             .expect_err("!stop_for_bad_nums returns MicrophysicsError");
         assert!(err_r.is_retriable());
-        assert!(sys_t.equ[2 * nv_t + mt.layout.i_equ_l].is_nan());
+        assert_eq!(
+            sys_t.equ[2 * nv_t + mt.layout.i_equ_l].to_bits(),
+            0x7FF8_0000_0000_0000
+        );
 
         mt.controls.stop_for_bad_nums = true;
         let err_f = try_do1_temperature_eqn(&mt, 2, &mut sys_t)
@@ -1839,7 +1848,7 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
     // `store_partials` (no `ierr = -1` from the residual check itself).
     mt.controls.use_dprad_dm_form_of_t_gradient_eqn = true;
     let saved_lum2 = mt.lum[2];
-    mt.lum[2] = f64::NAN;
+    mt.lum[2] = f64::from_bits(0x7FF8_0000_0000_0000);
     mt.controls.stop_for_bad_nums = false;
     let mut sys_alt = HenyeySystem::new(nz_t, nv_t, xt.clone());
     let err_alt = try_do1_temperature_eqn(&mt, 2, &mut sys_alt).expect_err(
@@ -1847,7 +1856,12 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
     );
     assert!(err_alt.is_retriable());
     assert!(err_alt.to_string().contains("store_partials:"));
-    assert!(sys_alt.equ[2 * nv_t + mt.layout.i_equ_l].is_nan());
+    // `hydro_temperature.f90:98` / `hydro_temperature.o:0x6db` applies `unary_minus_self`
+    // (`xorpd` sign-bit flip), turning `+0x7FF8_0000_0000_0000` into `0xFFF8_0000_0000_0000`.
+    assert_eq!(
+        sys_alt.equ[2 * nv_t + mt.layout.i_equ_l].to_bits(),
+        0xFFF8_0000_0000_0000
+    );
     mt.controls.stop_for_bad_nums = true;
     let err_alt_fatal = try_do1_temperature_eqn(&mt, 2, &mut sys_alt)
         .expect_err("alt_dlnT_dm stop -> fatal");
