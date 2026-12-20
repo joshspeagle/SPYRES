@@ -21,6 +21,7 @@ pytestmark = pytest.mark.invariant
 
 REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[2]
 REAL_MAP_DIR: pathlib.Path = REPO_ROOT / "benchmarks" / "migration_map"
+_SYNTH_SRC: str = "star/private/mod_a.f90"
 
 
 def _write(path: pathlib.Path, content: str) -> None:
@@ -42,14 +43,26 @@ def _seed_synthetic_repo(root: pathlib.Path) -> pathlib.Path:
         "[[rows]]\n"
         'kind = "routine"\n'
         'mesa_name = "star/private/mod_a.f90::overridden_fn"\n'
-        'mesa_source = "star/private/mod_a.f90:5-15"\n'
+        f'mesa_source = "{_SYNTH_SRC}:5-15"\n'
         'rust_target = "crates/spyres-star/src/evolve.rs::sym_one"\n'
         'python_name = ""\n'
         'status = "ported"\n'
         'transform = "rename:sym_one"\n'
-        'evidence = "crates/spyres-star/src/evolve.rs"\n'
+        'evidence = "case:star/demo"\n'
         "issues = []\n"
         'notes = "Explicit override."\n',
+    )
+    _write(
+        root / "benchmarks" / "history_harness" / "case_manifest.toml",
+        '[[cases]]\nsuite = "star"\ncase = "demo"\n',
+    )
+    _write(
+        root / "benchmarks" / "migration_map_evidence_allowlist.toml",
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        'fragments = ["routines.toml"]\n\n'
+        "[fragment_max_warnings]\n"
+        '"routines.toml" = 5\n',
     )
 
     dash_dir = root / "benchmarks" / "dashboard"
@@ -137,8 +150,7 @@ def _seed_synthetic_repo(root: pathlib.Path) -> pathlib.Path:
             {
                 "number": 901,
                 "title": (
-                    "[Deferred bug] star/private/mod_a.f90:20-25 "
-                    "off-by-one in full_fn"
+                    f"[Deferred bug] {_SYNTH_SRC}:20-25 off-by-one in full_fn"
                 ),
                 "state": "open",
                 "kind": "upstream-bug",
@@ -148,8 +160,7 @@ def _seed_synthetic_repo(root: pathlib.Path) -> pathlib.Path:
             {
                 "number": 902,
                 "title": (
-                    "[Deferred bug] star/private/mod_a.f90:35 "
-                    "part_fn also needs #286"
+                    f"[Deferred bug] {_SYNTH_SRC}:35 part_fn also needs #286"
                 ),
                 "state": "open",
                 "kind": "upstream-bug",
@@ -159,8 +170,7 @@ def _seed_synthetic_repo(root: pathlib.Path) -> pathlib.Path:
             {
                 "number": 286,
                 "title": (
-                    "[Deferred bug] star/private/mod_a.f90:36 "
-                    "duplicate issue tag check"
+                    f"[Deferred bug] {_SYNTH_SRC}:36 duplicate issue tag check"
                 ),
                 "state": "open",
                 "kind": "upstream-bug",
@@ -170,7 +180,7 @@ def _seed_synthetic_repo(root: pathlib.Path) -> pathlib.Path:
             {
                 "number": 903,
                 "title": (
-                    "[Deferred bug] star/private/mod_a.f90:10 "
+                    f"[Deferred bug] {_SYNTH_SRC}:10 "
                     "overridden_fn should keep explicit override"
                 ),
                 "state": "open",
@@ -181,7 +191,7 @@ def _seed_synthetic_repo(root: pathlib.Path) -> pathlib.Path:
             {
                 "number": 904,
                 "title": (
-                    "[Deferred bug] star/private/mod_a.f90:22 "
+                    f"[Deferred bug] {_SYNTH_SRC}:22 "
                     "closed issue must not attach"
                 ),
                 "state": "closed",
@@ -225,8 +235,18 @@ def test_real_repo_routines_and_deferred_issues(
 
     expected_routines = int(inv["header"]["routines"])
     routine_rows = loaded.by_kind(schema.EntryKind.ROUTINE)
+    seed_rows = [
+        r for r in routine_rows if r.identity_key in check.M0_SEED_IDENTITY_KEYS
+    ]
+    assert len(seed_rows) == 1
+    assert seed_rows[0].identity_key == ("routine", "do_evolve_step_part1")
+    scoped_rows = [
+        r
+        for r in routine_rows
+        if r.identity_key not in check.M0_SEED_IDENTITY_KEYS
+    ]
     assert len(records) == expected_routines
-    assert len(routine_rows) == expected_routines
+    assert len(scoped_rows) == expected_routines
     assert loaded.routine_table_count == expected_routines
     assert loaded.routine_override_count == 1
     assert loaded.deferred_issue_count >= 21
@@ -263,18 +283,21 @@ def test_real_repo_routines_and_deferred_issues(
     kap_get = loaded.get_routine("star/private/kap_support.f90", "get_kap")
     assert kap_get is not None
     assert kap_get.status == schema.MigrationStatus.PARTIAL
-    assert "#286" in kap_get.issues
+    assert "#2000" in kap_get.issues
     assert "#1858" in kap_get.issues
 
     # Stella deferred_scope carries #172.
-    stella_rows = [r for r in routine_rows if r.mesa_name.startswith("stella/")]
-    assert len(stella_rows) == 238
+    expected_stella = sum(
+        1 for rec in records if rec.upstream_path.startswith("stella/")
+    )
+    stella_rows = [r for r in scoped_rows if r.mesa_name.startswith("stella/")]
+    assert len(stella_rows) == expected_stella
     assert all(
         r.status == schema.MigrationStatus.DEFERRED and "#172" in r.issues
         for r in stella_rows
     )
 
-    # Verified deferred_169 file:line matches across real snapshot issues.
+    # Expected deferred_169 file:line matches across real snapshot issues.
     remesh = loaded.get_routine("star/private/adjust_mesh.f90", "remesh")
     assert remesh is not None and "#250" in remesh.issues
     getf2 = loaded.get_routine("mtx/public/mtx_solve_routines.inc", "my_getf2")
@@ -385,7 +408,7 @@ def test_synthetic_routine_levels_overrides_and_snapshots(
                 "deferred_169": [
                     {
                         "number": 777,
-                        "title": "star/private/mod_a.f90:58 unmapped_fn bug",
+                        "title": f"{_SYNTH_SRC}:58 unmapped_fn bug",
                         "state": "open",
                     }
                 ]
@@ -419,6 +442,15 @@ def test_synthetic_routine_levels_overrides_and_snapshots(
     assert alt_unmapped is not None and alt_unmapped.issues == ("#777",)
 
     # --no-routines validates fragment rows only.
+    no_routines_allowlist = tmp_path / "no_routines_allowlist.toml"
+    _write(
+        no_routines_allowlist,
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        'fragments = ["routines.toml"]\n\n'
+        "[fragment_max_warnings]\n"
+        '"routines.toml" = 0\n',
+    )
     rc_no = cli.main(
         [
             "map",
@@ -427,6 +459,8 @@ def test_synthetic_routine_levels_overrides_and_snapshots(
             str(map_dir),
             "--repo-root",
             str(tmp_path),
+            "--evidence-allowlist",
+            str(no_routines_allowlist),
             "--no-routines",
             "--json",
         ]
@@ -437,10 +471,18 @@ def test_synthetic_routine_levels_overrides_and_snapshots(
     assert no_payload["entry_count"] == 1
 
     # Roundtrip synthesized rows through dump_fragment_toml.
-    rt_dir = tmp_path / "rt"
+    rt_dir = tmp_path / "rt" / "migration_map"
     _write(
         rt_dir / "routines.toml",
         store.dump_fragment_toml(loaded.by_kind(schema.EntryKind.ROUTINE)),
+    )
+    _write(
+        rt_dir.parent / "migration_map_evidence_allowlist.toml",
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        'fragments = ["routines.toml"]\n\n'
+        "[fragment_max_warnings]\n"
+        '"routines.toml" = 5\n',
     )
     rt_report = check.check_migration_map(
         rt_dir, tmp_path, include_routines=False
@@ -474,12 +516,12 @@ def test_error_handling_for_snapshots_targets_and_partial_sources(
         "[[rows]]\n"
         'kind = "routine"\n'
         'mesa_name = "star/private/mod_a.f90::overridden_fn"\n'
-        'mesa_source = "star/private/mod_a.f90:5-15"\n'
+        f'mesa_source = "{_SYNTH_SRC}:5-15"\n'
         'rust_target = "crates/spyres-star/src/evolve.rs::sym_one+sym_two"\n'
         'python_name = ""\n'
         'status = "ported"\n'
         'transform = "split:sym_one+sym_two"\n'
-        'evidence = "crates/spyres-star/src/evolve.rs"\n'
+        'evidence = "case:star/demo"\n'
         "issues = []\n",
     )
     _write(
@@ -509,12 +551,12 @@ def test_duplicate_fragment_override_and_malformed_snapshot_fail(
         "[[rows]]\n"
         'kind = "routine"\n'
         'mesa_name = "star/private/mod_a.f90::overridden_fn"\n'
-        'mesa_source = "star/private/mod_a.f90:5-15"\n'
+        f'mesa_source = "{_SYNTH_SRC}:5-15"\n'
         'rust_target = "crates/spyres-star/src/evolve.rs::sym_one"\n'
         'python_name = ""\n'
         'status = "ported"\n'
         'transform = "rename:sym_one"\n'
-        'evidence = "crates/spyres-star/src/evolve.rs"\n'
+        'evidence = "case:star/demo"\n'
         "issues = []\n",
     )
     rep_dup = check.check_migration_map(map_dir, tmp_path)
@@ -545,7 +587,7 @@ def test_migrate_import_decoupled_from_dev_inventory_and_rust(
         "[[rows]]\n"
         'kind = "routine"\n'
         'mesa_name = "star/private/mod_a.f90::demo"\n'
-        'mesa_source = "star/private/mod_a.f90:10"\n'
+        f'mesa_source = "{_SYNTH_SRC}:10"\n'
         'rust_target = ""\n'
         'python_name = ""\n'
         'status = "unimplemented"\n'
@@ -574,3 +616,126 @@ def test_migrate_import_decoupled_from_dev_inventory_and_rust(
         check=False,
     )
     assert proc.returncode == 0, f"{proc.stderr}\n{proc.stdout}"
+
+
+def test_mesa_test_inputs_manifest_fallback_is_fail_closed(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Manifest fallback applies only to CI bundle-omitted source paths."""
+    repo = tmp_path / "repo"
+    mesa_dir = tmp_path / "mesa_bundle"
+    mesa_dir.mkdir(parents=True)
+    gyre_rel = "gyre/gyre/src/ad/ad_demo.fypp"
+    gyre_unlisted = "gyre/gyre/src/ad/nope.fypp"
+    stella_rel = "stella/src/cp2k/kinds.F90"
+    missing_f90 = "star/private/missing_demo.f90"
+
+    _write(
+        repo / "crates/spyres-star/src/evolve.rs",
+        "pub fn demo_fn() {}\n",
+    )
+    _write(
+        repo / "benchmarks/history_harness/case_manifest.toml",
+        '[[cases]]\nsuite = "star"\ncase = "demo"\n',
+    )
+    _write(
+        repo / "crates/spyres-gyre/tests/data/gyre_8_1/SOURCES.tsv",
+        f"src/ad/ad_demo.fypp\t50\t{'0' * 64}\n",
+    )
+    _write(
+        repo / "benchmarks/dashboard/port_manifest/stella.toml",
+        "[[files]]\n"
+        f'upstream_path = "{stella_rel}"\n'
+        "upstream_lines = 96\n"
+        "[[files]]\n"
+        f'upstream_path = "{missing_f90}"\n'
+        "upstream_lines = 25\n",
+    )
+
+    def _row(mesa_name: str, src: str, span: str) -> str:
+        return (
+            "[[rows]]\n"
+            'kind = "routine"\n'
+            f'mesa_name = "{mesa_name}"\n'
+            f'mesa_source = "{src}:{span}"\n'
+            'rust_target = "crates/spyres-star/src/evolve.rs::demo_fn"\n'
+            'python_name = ""\n'
+            'status = "ported"\n'
+            'transform = "rename:demo_fn"\n'
+            'evidence = "case:star/demo"\n'
+            "issues = []\n"
+        )
+
+    map_dir = repo / "benchmarks" / "migration_map"
+    base_toml = (
+        "schema_version = 1\n\n"
+        + _row(f"{gyre_rel}::demo_a", gyre_rel, "10-40")
+        + "\n"
+        + _row(f"{stella_rel}::demo_b", stella_rel, "1-94")
+    )
+    _write(map_dir / "routines.toml", base_toml)
+
+    # Without SHA256SUMS.tsv, fallback is disabled and both fail closed.
+    rep_no_marker = check.check_migration_map(
+        map_dir, repo, mesa_dir=mesa_dir, include_routines=False
+    )
+    assert not rep_no_marker.ok
+    assert any(
+        f"unresolved mesa_source file {gyre_rel!r}" in err
+        for err in rep_no_marker.errors
+    )
+    assert any(
+        f"unresolved mesa_source file {stella_rel!r}" in err
+        for err in rep_no_marker.errors
+    )
+
+    # With SHA256SUMS.tsv, committed manifest line counts satisfy both rows.
+    _write(mesa_dir / "SHA256SUMS.tsv", "# bundle marker\n")
+    rep_ok = check.check_migration_map(
+        map_dir, repo, mesa_dir=mesa_dir, include_routines=False
+    )
+    assert rep_ok.ok, rep_ok.errors
+
+    # Out-of-range line number against the manifest fails closed.
+    _write(
+        map_dir / "routines.toml",
+        "schema_version = 1\n\n"
+        + _row(f"{stella_rel}::demo_b", stella_rel, "1-97"),
+    )
+    rep_oob = check.check_migration_map(
+        map_dir, repo, mesa_dir=mesa_dir, include_routines=False
+    )
+    assert not rep_oob.ok
+    assert any(
+        f"exceeds {stella_rel} length (96)" in err for err in rep_oob.errors
+    )
+
+    # Unlisted GYRE .fypp path fails closed.
+    _write(
+        map_dir / "routines.toml",
+        "schema_version = 1\n\n"
+        + _row(f"{gyre_unlisted}::demo_c", gyre_unlisted, "1"),
+    )
+    rep_unlisted = check.check_migration_map(
+        map_dir, repo, mesa_dir=mesa_dir, include_routines=False
+    )
+    assert not rep_unlisted.ok
+    assert any(
+        f"unresolved mesa_source file {gyre_unlisted!r}" in err
+        for err in rep_unlisted.errors
+    )
+
+    # Lowercase .f90 outside gyre/gyre/ never uses manifest fallback.
+    _write(
+        map_dir / "routines.toml",
+        "schema_version = 1\n\n"
+        + _row(f"{missing_f90}::demo_d", missing_f90, "1"),
+    )
+    rep_f90 = check.check_migration_map(
+        map_dir, repo, mesa_dir=mesa_dir, include_routines=False
+    )
+    assert not rep_f90.ok
+    assert any(
+        f"unresolved mesa_source file {missing_f90!r}" in err
+        for err in rep_f90.errors
+    )

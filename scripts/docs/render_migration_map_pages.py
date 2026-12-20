@@ -46,10 +46,13 @@ STATUS_ORDER: tuple[schema.MigrationStatus, ...] = (
 
 STATUS_DESCRIPTIONS: dict[schema.MigrationStatus, str] = {
     schema.MigrationStatus.PORTED: (
-        "Implemented in SPYRES with upstream-equivalent semantics."
+        "Rust engine behavior matches upstream MESA `26.4.1` (for every row "
+        "kind, even when Python bindings or trait signatures are not yet "
+        "frozen; Python exposure is tracked only by `python_name`)."
     ),
     schema.MigrationStatus.PARTIAL: (
-        "Implemented for a subset of modes, subscripts, types, or fidelity."
+        "Implemented with missing upstream MESA runtime behavior, modes, "
+        "subscripts, types, or wiring (never merely an unfrozen API)."
     ),
     schema.MigrationStatus.INERT_UNLESS_ENABLED: (
         "Implemented in SPYRES, inert unless a parent gate holds."
@@ -62,7 +65,7 @@ STATUS_DESCRIPTIONS: dict[schema.MigrationStatus, str] = {
     ),
     schema.MigrationStatus.UNIMPLEMENTED: "Not yet implemented in SPYRES.",
     schema.MigrationStatus.DEFERRED: (
-        "Intentionally deferred to post-v0.1.0 or post-unpin releases."
+        "Intentionally deferred (`v0.3.0+` unpin or out-of-scope tracking)."
     ),
     schema.MigrationStatus.NOT_APPLICABLE: (
         "Upstream-only artifact outside SPYRES runtime scope."

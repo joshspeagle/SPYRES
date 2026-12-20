@@ -85,6 +85,9 @@ pub fn set_j_rot_flag(
         model.layout.nvar_hydro = old_nvar - 1;
     }
     model.layout.nvar_total = model.layout.nvar_hydro + model.species;
+    if model.layout.nvar_hydro != old_nvar {
+        model.set_prev_mesh_species_or_nvar_hydro_changed(true);
+    }
     model.aux.need_to_setvars = true;
     Ok(())
 }

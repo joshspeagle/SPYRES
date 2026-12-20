@@ -565,7 +565,7 @@ fn test_901_set_vars_for_solver_domain_propagation() {
     }
     set_vars_for_solver(&mut model, false, &xh_start, &mut solver_dx)
         .expect("negative vol00 propagates NaN in edit_lnR as upstream does");
-    assert!(model.ln_r[1].is_nan());
+    assert_eq!(model.ln_r[1].to_bits(), 0xFFF8_0000_0000_0000);
 }
 
 #[test]
@@ -1043,12 +1043,12 @@ fn test_901_alpha_rti_nan_and_neg_zero_parity() {
     let mut m_nan =
         StarModel::new(2, vec![1], StarJobControls::default(), ctrl.clone());
     let (mut xh_nan, mut dx_nan) = make_rti_inputs(&mut m_nan);
-    xh_nan[ia] = f64::NAN;
+    xh_nan[ia] = f64::from_bits(0x7FF8_0000_0000_0000);
     let err_retriable =
         set_vars_for_solver(&mut m_nan, false, &xh_nan, &mut dx_nan)
             .expect_err("NaN alpha_RTI must not collapse to 0.0");
     assert!(matches!(err_retriable, StarError::ConvergenceFailure(_)));
-    assert!(m_nan.aux.alpha_rti[0].is_nan());
+    assert_eq!(m_nan.aux.alpha_rti[0].to_bits(), 0x7FF8_0000_0000_0000);
     assert_eq!(m_nan.retry_message, "bad num for alpha_RTI");
 
     // With `stop_for_bad_nums = true`, `NaN alpha_RTI` aborts fatally.
@@ -1389,12 +1389,12 @@ fn test_m4_b2_solver_nan_and_bdomain_operand_order_parity() {
         xh_start[k * nvar_hydro + m_wc.layout.i_lum] = 1.0e33;
     }
     let mut solver_dx = vec![0.0; 2 * nvar_hydro];
-    solver_dx[iwc] = f64::NAN;
+    solver_dx[iwc] = f64::from_bits(0x7FF8_0000_0000_0000);
     let err_wc =
         set_vars_for_solver(&mut m_wc, false, &xh_start, &mut solver_dx)
             .expect_err("NaN w_div_wc must propagate as bad num");
     assert!(matches!(err_wc, StarError::ConvergenceFailure(_)));
-    assert!(m_wc.aux.w_div_wc[0].is_nan());
+    assert_eq!(m_wc.aux.w_div_wc[0].to_bits(), 0x7FF8_0000_0000_0000);
     assert_eq!(m_wc.retry_message, "bad num for w_div_w_crit_roche");
 
     // 2. `apply_bdomain`: SSE2 `minsd`/`maxsd` operand order preserves

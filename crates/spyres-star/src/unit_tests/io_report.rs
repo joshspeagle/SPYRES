@@ -180,7 +180,10 @@ fn test_center_value_by_matches_upstream_degenerate_ieee754_cases() {
 
     // 1. `target == 0.0` with positive `dq` yields `0.0 / 0.0 = NaN`.
     let m_zero_tgt = make_center_test_model(vec![0.5, 0.5], 0.0);
-    assert!(center_value(&m_zero_tgt, &p).unwrap().is_nan());
+    assert_eq!(
+        center_value(&m_zero_tgt, &p).unwrap().to_bits(),
+        0xFFF8_0000_0000_0000
+    );
 
     // 2. `target < 0.0` with positive center `dq` yields `p[nz - 1]`.
     let m_neg_tgt = make_center_test_model(vec![0.5, 0.5], -1.0e-3);
@@ -190,15 +193,24 @@ fn test_center_value_by_matches_upstream_degenerate_ieee754_cases() {
 
     // 3. `target < 0.0` with `dq[nz - 1] == 0.0` yields `NaN`.
     let m_neg_zero_dq = make_center_test_model(vec![0.5, 0.0], -1.0e-3);
-    assert!(center_value(&m_neg_zero_dq, &p).unwrap().is_nan());
+    assert_eq!(
+        center_value(&m_neg_zero_dq, &p).unwrap().to_bits(),
+        0xFFF8_0000_0000_0000
+    );
 
     // 4. All-zero `dq` with `target > 0.0` yields `0.0 / 0.0 = NaN`.
     let m_all_zero = make_center_test_model(vec![0.0, 0.0], 1.0e-8);
-    assert!(center_value(&m_all_zero, &p).unwrap().is_nan());
+    assert_eq!(
+        center_value(&m_all_zero, &p).unwrap().to_bits(),
+        0xFFF8_0000_0000_0000
+    );
 
     // 5. `nz == 0` with empty `dq` and `p` yields `0.0 / 0.0 = NaN`.
     let m_empty = make_center_test_model(Vec::new(), 1.0e-8);
-    assert!(center_value(&m_empty, &[]).unwrap().is_nan());
+    assert_eq!(
+        center_value(&m_empty, &[]).unwrap().to_bits(),
+        0xFFF8_0000_0000_0000
+    );
 }
 
 #[test]
@@ -719,9 +731,12 @@ fn test_eval_csound_at_and_rsp_csound_face_match_upstream_expressions() {
     ));
     model.peos[0] = 0.0;
     model.rho[0] = 0.0;
-    assert!(eval_csound_at(&model, 0)
-        .expect("NaN passes through")
-        .is_nan());
+    assert_eq!(
+        eval_csound_at(&model, 0)
+            .expect("NaN passes through")
+            .to_bits(),
+        0xFFF8_0000_0000_0000
+    );
     assert!(matches!(
         eval_csound_at(&model, 3),
         Err(StarError::InvalidInput(_))

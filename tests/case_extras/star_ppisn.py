@@ -143,6 +143,8 @@ class PpisnStarExtras:
     `star/test_suite/ppisn/src/run_star_extras.f90:38-1381`.
     """
 
+    supports_photo_xtra: ClassVar[bool] = True
+
     upstream_routines: ClassVar[dict[str, str]] = {
         "extras_controls": "extras_controls",
         "extras_startup": "extras_startup",
@@ -382,18 +384,36 @@ class PpisnStarExtras:
 
     def extras_startup(
         self, state: dict[str, Any], restart: bool
-    ) -> dict[str, Any]:
-        """Reset the `lxtra`/`xtra`/`ixtra` trackers (`:494-521`).
+    ) -> dict[str, Any] | None:
+        """Reset `lxtra`/`xtra`/`ixtra` on cold start or re-read hydro
+        inlists on restart (`:495-542`).
 
-        The `pg%` interval writes (`:519-520`) only throttle `pgstar`. A
-        restart re-reads the hydro inlists (`:522-540`); the harness never
-        restarts from a photo.
+        The `pg%` interval writes (`:521-522`) only throttle `pgstar`. On a
+        photo restart, `read_star_photo` populates `ixtra`/`xtra`/`lxtra` on
+        the model before calling this hook, which syncs them onto `self` and
+        re-reads `inlist_hydro_on`, `inlist_hydro_off`, and
+        `inlist_after_first_pulse` per `lx_hydro_on` / `lx_hydro_has_been_on`.
         """
         if restart:
-            raise NotImplementedError(
-                "ppisn: extras_startup(restart=True) restores lxtra/xtra/ixtra "
-                "from the photo (:522-540); the harness never restarts"
-            )
+            self._sync_from_state(state)
+            ops: list[dict[str, Any]] = []
+            if self.lx_hydro_on:
+                ops.append(
+                    {"op": "read_controls", "filename": "inlist_hydro_on"}
+                )
+                ops.append({"op": "set_u_flag", "value": True})
+            elif self.lx_hydro_has_been_on:
+                ops.append(
+                    {"op": "read_controls", "filename": "inlist_hydro_off"}
+                )
+            if self.lx_hydro_has_been_on:
+                ops.append(
+                    {
+                        "op": "read_controls",
+                        "filename": "inlist_after_first_pulse",
+                    }
+                )
+            return {"ops": ops} if ops else None
         self.lx_hydro_on = False
         self.lx_hydro_has_been_on = False
         self.lx_have_saved_gamma_prof = False

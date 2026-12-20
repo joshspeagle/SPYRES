@@ -237,7 +237,7 @@ fn test_mesa_80_net_low_t_dxdt_neut_matches_mesa_split_burn_big_net_z1() {
         );
 
         let expected = -x_neut * (exp10(-2.959_f64) + exp10(-99.999_f64));
-        let got = res.dxdt[idx_neut];
+        let got = res.dxdt.as_ref().unwrap()[idx_neut];
         assert!(got < 0.0);
         assert!(
             ((got - expected) / expected).abs() < 1.0e-14,

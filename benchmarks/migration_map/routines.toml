@@ -6,6 +6,20 @@
 
 schema_version = 1
 
+# Transitional V2-M0 (#1817) seed row; superseded by
+# star/private/evolve.f90::do_evolve_step_part1 below and retired in V2-M7
+# (#2004).
+[[rows]]
+kind = "routine"
+mesa_name = "do_evolve_step_part1"
+mesa_source = "star/private/evolve.f90:41"
+rust_target = "crates/spyres-star/src/evolve/evolve.rs::star_evolve_step_part1"
+python_name = ""
+status = "ported"
+transform = "rename:star_evolve_step_part1"
+evidence = "case:star/1M_pre_ms_to_wd"
+issues = []
+
 [[rows]]
 kind = "routine"
 mesa_name = "star/private/evolve.f90::do_evolve_step_part1"
@@ -14,6 +28,6 @@ rust_target = "crates/spyres-star/src/evolve/evolve.rs::star_evolve_step_part1"
 python_name = ""
 status = "ported"
 transform = "rename:star_evolve_step_part1"
-evidence = "crates/spyres-star/src/evolve/evolve.rs"
+evidence = "case:star/1M_pre_ms_to_wd"
 issues = []
 notes = "Explicit fragment override preserving narrower primary Rust target symbol."

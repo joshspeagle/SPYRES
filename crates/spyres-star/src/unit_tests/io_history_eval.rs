@@ -20,8 +20,8 @@ use crate::io::history::{
     parse_star_history_columns, HistoryColumnSpec, MesaCellValue,
 };
 use crate::io::report::{
-    eval_astero_report_scalars, eval_shock_info, eval_upstream_omega_crit,
-    get_lrad_div_ledd, safe_log10, StepReportContext,
+    eval_astero_report_scalars, eval_ledd_erg_s, eval_shock_info,
+    eval_upstream_omega_crit, get_lrad_div_ledd, safe_log10, StepReportContext,
 };
 use crate::state::model::StarModel;
 
@@ -488,4 +488,67 @@ fn test_photosphere_xz_and_h_rich_preserve_maxsd_minsd_nan_precedence() {
     }
     let (px_neg0, _) = eval_photosphere_xz(&model, &ctx).expect("xz neg0");
     assert_eq!(px_neg0.to_bits(), 0.0_f64.to_bits());
+}
+
+#[test]
+fn history_log_l_div_ledd_negative_ledd_returns_safe_log10_floor() {
+    let mut model = sample_star_model();
+    model.opacity.fill(-0.4);
+    let ledd = eval_ledd_erg_s(&model);
+    assert!(ledd < 0.0, "expected negative Ledd, got {ledd}");
+    let row = eval_map(&model, &["log_L_div_Ledd"]);
+    let log_l_div_ledd = as_f64(&row[0].1);
+    let expected = safe_log10(model.surface_l_lsun() * L_SUN / ledd);
+    assert_eq!(log_l_div_ledd.to_bits(), 0xc058_bfff_ffff_ffff);
+    assert_eq!(log_l_div_ledd.to_bits(), expected.to_bits());
+}
+
+#[test]
+fn history_log_ledd_negative_ledd_returns_zero() {
+    let mut model = sample_star_model();
+    model.opacity.fill(-0.4);
+    let ledd = eval_ledd_erg_s(&model);
+    assert!(ledd < 0.0, "expected negative Ledd, got {ledd}");
+    let row = eval_map(&model, &["log_Ledd"]);
+    assert_eq!(as_f64(&row[0].1).to_bits(), 0.0_f64.to_bits());
+}
+
+#[test]
+fn history_ledd_columns_with_nan_ledd_follow_upstream_nan_semantics() {
+    let mut model = sample_star_model();
+    model.m_grav[0] = f64::from_bits(0x7FF8_0000_0000_0000);
+    let ledd = eval_ledd_erg_s(&model);
+    assert_eq!(
+        ledd.to_bits(),
+        0x7FF8_0000_0000_0000,
+        "expected NaN Ledd bits, got {ledd}"
+    );
+    let row = eval_map(&model, &["log_Ledd", "log_L_div_Ledd", "lum_div_Ledd"]);
+    assert_eq!(as_f64(&row[0].1).to_bits(), (-99.0_f64).to_bits());
+    assert_eq!(as_f64(&row[1].1).to_bits(), (-99.0_f64).to_bits());
+    assert_eq!(as_f64(&row[2].1).to_bits(), 0x7FF8_0000_0000_0000);
+}
+
+#[test]
+fn history_lum_div_ledd_negative_ledd_returns_negative_ratio() {
+    let mut model = sample_star_model();
+    model.opacity.fill(-0.4);
+    let ledd = eval_ledd_erg_s(&model);
+    assert!(ledd < 0.0, "expected negative Ledd, got {ledd}");
+    let row = eval_map(&model, &["lum_div_Ledd"]);
+    let ratio = as_f64(&row[0].1);
+    let expected = model.surface_l_lsun() * L_SUN / ledd;
+    assert!(ratio < 0.0, "expected negative ratio, got {ratio}");
+    assert_eq!(ratio.to_bits(), expected.to_bits());
+}
+
+#[test]
+fn history_ledd_ratios_return_zero_when_ledd_is_zero() {
+    let mut model = sample_star_model();
+    model.cgrav[0] = 0.0;
+    assert_eq!(eval_ledd_erg_s(&model).to_bits(), 0.0_f64.to_bits());
+    let row = eval_map(&model, &["log_L_div_Ledd", "lum_div_Ledd", "log_Ledd"]);
+    for (name, cell) in &row {
+        assert_eq!(as_f64(cell).to_bits(), 0.0_f64.to_bits(), "{name}");
+    }
 }

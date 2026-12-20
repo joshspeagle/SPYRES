@@ -1,0 +1,20 @@
+id = "cfg_incon_004_initial_y_vs_mod"
+warning_class = "inconsistent"
+description = "Explicit controls.initial_y (0.35) clashes with loaded saved_comp.mod initial_y (0.28)."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-INCON-004"
+subject = "controls.initial_y+mod.initial_y"
+warning_code = "CFG-INCON-004:controls.initial_y+mod.initial_y"
+severity = "warn"
+effective_value = { "controls.initial_y" = 0.35, "mod.initial_y" = 0.28 }
+sources = [
+  { loc = "inlist:12", file = "inlist", line = 12, key = "initial_y", text = "initial_y = 0.35d0" },
+  { loc = "saved_comp.mod:10", file = "saved_comp.mod", line = 10, key = "initial_y", text = "initial_y      2.8000000000000000D-01" },
+]
+upstream_ref = "star/private/init.f90:894; star/private/read_model.f90:283,823"

@@ -812,31 +812,15 @@ pub fn build_pre_ms_model(
     )
 }
 
-/// Constructs the pre-main-sequence [`StarModel`] with explicit
-/// [`EosConfig`] and [`KapConfig`] (`build_pre_ms_model`,
-/// `star/private/pre_ms_model.f90:34-288`, and its caller `model_builder`,
-/// `star/private/init.f90:894, 944, 966-1007`).
-///
-/// The network is `default_net_name`, or `job.net_name`, which holds
-/// `new_net_name`, when
-/// `change_net` or `change_initial_net` is set (`pre_ms_change_net`,
-/// `star/job/run_star_support.f90:1661-1667`); `search_dir` is passed to the
-/// network loader.
+/// Checks the minimum stellar mass allowed by `create_pre_main_sequence_model`
+/// (`star/private/init.f90:968-990`).
 ///
 /// # Errors
-/// Returns [`StarError`] if `initial_mass < 0.03`, `pre_ms_T_c >= 1d6`, the
-/// network cannot be loaded, the composition is invalid, or the EOS,
-/// opacity, MLT or root finding fails.
-#[allow(clippy::too_many_lines)]
-pub fn build_pre_ms_model_with_configs(
-    mut controls: StarControls,
-    mut job: StarJobControls,
-    eos_cfg: EosConfig,
-    kap_cfg: KapConfig,
-    search_dir: Option<&Path>,
-) -> Result<StarModel, StarError> {
-    // `init.f90:968-990`.
-    if controls.initial_mass < MIN_MASS_FOR_CREATE_PRE_MS {
+/// Returns [`StarError::InvalidInput`] if `initial_mass < 0.03` solar masses.
+pub(crate) fn check_pre_ms_min_mass(
+    initial_mass: f64,
+) -> Result<(), StarError> {
+    if initial_mass < MIN_MASS_FOR_CREATE_PRE_MS {
         // `write(*,'(a,1x,f5.2)')` writes `0.03` as ` 0.03`.
         let lines: [&str; 16] = [
             "",
@@ -861,11 +845,38 @@ pub fn build_pre_ms_model_with_configs(
         }
         return Err(StarError::InvalidInput(format!(
             "sorry: cannot create pre-ms smaller than \
-             {MIN_MASS_FOR_CREATE_PRE_MS} (initial_mass = {}); create it and \
-             relax to lower mass (`star/private/init.f90:968-990`)",
-            controls.initial_mass
+             {MIN_MASS_FOR_CREATE_PRE_MS} (initial_mass = {initial_mass}); \
+             create it and relax to lower mass (`star/private/init.f90:968-990`)"
         )));
     }
+    Ok(())
+}
+
+/// Constructs the pre-main-sequence [`StarModel`] with explicit
+/// [`EosConfig`] and [`KapConfig`] (`build_pre_ms_model`,
+/// `star/private/pre_ms_model.f90:34-288`, and its caller `model_builder`,
+/// `star/private/init.f90:894, 944, 966-1007`).
+///
+/// The network is `default_net_name`, or `job.net_name`, which holds
+/// `new_net_name`, when
+/// `change_net` or `change_initial_net` is set (`pre_ms_change_net`,
+/// `star/job/run_star_support.f90:1661-1667`); `search_dir` is passed to the
+/// network loader.
+///
+/// # Errors
+/// Returns [`StarError`] if `initial_mass < 0.03`, `pre_ms_T_c >= 1d6`, the
+/// network cannot be loaded, the composition is invalid, or the EOS,
+/// opacity, MLT or root finding fails.
+#[allow(clippy::too_many_lines)]
+pub fn build_pre_ms_model_with_configs(
+    mut controls: StarControls,
+    mut job: StarJobControls,
+    eos_cfg: EosConfig,
+    kap_cfg: KapConfig,
+    search_dir: Option<&Path>,
+) -> Result<StarModel, StarError> {
+    // `init.f90:968-990`.
+    check_pre_ms_min_mass(controls.initial_mass)?;
     // `model_builder` resets these before building (`init.f90:935-939`).
     controls.v_flag = false;
     controls.u_flag = false;

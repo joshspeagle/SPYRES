@@ -1333,6 +1333,14 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
         self.inner.extras_startup(m, r)
     }
 
+    fn set_rate_factors(
+        &mut self,
+        model: &mut StarModel,
+        net_info: &spyres_net::NetGeneralInfo,
+    ) -> Result<(), StarError> {
+        self.inner.set_rate_factors(model, net_info)
+    }
+
     fn extras_start_step(&mut self, m: &mut StarModel) -> ExtrasDirective {
         self.inner.extras_start_step(m)
     }
@@ -1434,7 +1442,10 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
         self.inner.other_rsp_linear_analysis(model, chem, log_dir)
     }
 
-    fn extra_history_columns(&self, m: &StarModel) -> Vec<(String, f64)> {
+    fn extra_history_columns(
+        &self,
+        m: &StarModel,
+    ) -> Result<Vec<(String, f64)>, StarError> {
         self.inner.extra_history_columns(m)
     }
 
@@ -1561,6 +1572,24 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
         &self,
     ) -> Option<crate::micro::other_hooks::SetOpMonoFactorsHandle> {
         self.inner.set_op_mono_factors_handle()
+    }
+
+    fn other_eval_i_rot_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEvalIRotHandle> {
+        self.inner.other_eval_i_rot_handle()
+    }
+
+    fn other_eval_fp_ft_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherEvalFpFtHandle> {
+        self.inner.other_eval_fp_ft_handle()
+    }
+
+    fn other_am_mixing_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        self.inner.other_am_mixing_handle()
     }
 }
 

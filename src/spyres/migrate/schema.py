@@ -144,6 +144,41 @@ _RUST_SYMBOL_PATH_RE: re.Pattern[str] = re.compile(
 _ISSUE_RE: re.Pattern[str] = re.compile(
     r"^(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[1-9][0-9]*$"
 )
+_EVIDENCE_REPO_PREFIXES: tuple[str, ...] = (
+    "crates/",
+    "src/",
+    "tests/",
+    "scripts/",
+    "benchmarks/",
+    "docs/",
+    "notes/",
+    ".github/",
+    "./",
+    "../",
+    "/",
+    "~/",
+)
+_CASE_ID_RE: re.Pattern[str] = re.compile(
+    r"^(?:star|binary|astero)/[A-Za-z0-9][A-Za-z0-9._+-]*$"
+)
+_SOURCE_EXT_RE: re.Pattern[str] = re.compile(
+    r"(?:^|/)[^/\s:]+\.(?:rs|py|pyi|f90|f95|f03|f08|f77|f|for|inc|fypp"
+    r"|c|cc|cpp|cxx|h|hh|hpp|defaults|list|toml|json|md|rst|sh|bash"
+    r"|tsv|csv|txt|yml|yaml|in|dat|mod|photo|hex)"
+    r"(?:(?::[0-9]+(?:-[0-9]+)?)|(?:::[A-Za-z0-9_:]+))?$",
+    re.IGNORECASE,
+)
+_LINE_ANCHOR_RE: re.Pattern[str] = re.compile(r"#L[0-9]+(?:-L?[0-9]+)?(?:\b|$)")
+_PYTEST_NODE_ID_RE: re.Pattern[str] = re.compile(
+    r"^(?:test:)?tests/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_]+\.py::"
+    r"[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*(?:\[[^\]\s]+\])?$"
+)
+_ORACLE_ID_RE: re.Pattern[str] = re.compile(
+    r"^oracle:[A-Za-z0-9][A-Za-z0-9._-]*$"
+)
+_RUST_TEST_ID_RE: re.Pattern[str] = re.compile(
+    r"^test:[A-Za-z_][A-Za-z0-9_-]*(?:::[A-Za-z_][A-Za-z0-9_-]*)+$"
+)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -201,11 +236,14 @@ class MigrationEntry:
         mesa_source: Upstream MESA ``<subdir>/...:<line[-end]>`` citation.
         rust_target: SPYRES target ``crates/<crate>/src/...rs[::Symbol]``, or
             empty string for non-Rust statuses.
-        python_name: Python symbol or dotted identifier, or empty string if
-            Rust-only or unimplemented.
+        python_name: For a control, its ``spyres-config/1`` path; for a field,
+            its name in the read-only ``get()`` accessor (``#1832``); for a
+            hook, its method name in the public Python extras API (``#2003``);
+            or empty string otherwise.
         status: Migration disposition in ``MigrationStatus``.
         transform: Mapping rule description (required when implemented).
-        evidence: Provenance or test citation supporting ``status``.
+        evidence: Passing case id, oracle id, or test id supporting ``status``
+            (never a source path).
         issues: Sequence of GitHub tracker references (``#NNN`` or
             ``owner/repo#NNN``).
         namelist: Lowercase Fortran namelist group for ``control`` rows.
@@ -252,7 +290,8 @@ class InternalWriteEntry:
             empty string if unimplemented/deferred/not applicable.
         status: Migration disposition in ``MigrationStatus``.
         trigger: Runtime condition or hook context triggering the write.
-        evidence: Source or test citation supporting ``status``.
+        evidence: Passing case id, oracle id, or test id supporting ``status``
+            (never a source path).
         issues: Sequence of GitHub tracker references.
         notes: Optional human-readable notes.
     """
@@ -421,6 +460,116 @@ def validate_issue_ref(raw: str) -> str:
             "'owner/repo#NNN'"
         )
     return raw
+
+
+def _is_valid_pytest_node_id(tok: str) -> bool:
+    if _PYTEST_NODE_ID_RE.fullmatch(tok) is None:
+        return False
+    body = tok[5:] if tok.startswith("test:") else tok
+    file_part = body.split("::", 1)[0]
+    return is_safe_relpath(file_part)
+
+
+def _validate_evidence_token(
+    tok: str,
+    *,
+    valid_cases: frozenset[str] | None,
+) -> str | None:
+    if "\\" in tok:
+        return "source/file path contains backslash"
+    if "://" in tok:
+        return "URL/URI path containing '://'"
+    if _LINE_ANCHOR_RE.search(tok) is not None:
+        return "source line anchor '#L<n>'"
+    if "~/" in tok:
+        return "home-relative path '~/'"
+
+    if _is_valid_pytest_node_id(tok):
+        return None
+    if tok.startswith("oracle:"):
+        oid = tok[7:]
+        if (
+            _ORACLE_ID_RE.fullmatch(tok) is None
+            or ".." in oid
+            or oid.endswith(".")
+        ):
+            return f"malformed oracle id {tok!r}"
+        if _SOURCE_EXT_RE.search(oid) is not None:
+            return f"source/file path {tok!r}"
+        return None
+    if tok.startswith("test:"):
+        if _RUST_TEST_ID_RE.fullmatch(tok) is None:
+            return f"malformed test id {tok!r}"
+        if _SOURCE_EXT_RE.search(tok[5:]) is not None:
+            return f"source/file path {tok!r}"
+        return None
+    if tok.startswith("case:"):
+        cid = tok[5:]
+        if (
+            _CASE_ID_RE.fullmatch(cid) is None
+            or ".." in cid
+            or _SOURCE_EXT_RE.search(cid) is not None
+        ):
+            return f"malformed case id {tok!r}"
+        if valid_cases is not None and cid not in valid_cases:
+            return f"unknown case id {cid!r} not in case_manifest.toml"
+        return None
+    if (
+        _CASE_ID_RE.fullmatch(tok) is not None
+        and ".." not in tok
+        and _SOURCE_EXT_RE.search(tok) is None
+    ):
+        if valid_cases is not None and tok in valid_cases:
+            return None
+        if valid_cases is not None:
+            return f"unknown case id {tok!r} not in case_manifest.toml"
+        return f"bare case id {tok!r} requires case_manifest.toml"
+
+    if tok.startswith(_EVIDENCE_REPO_PREFIXES):
+        return f"source path {tok!r}"
+    if _SOURCE_EXT_RE.search(tok) is not None:
+        return f"source/file path {tok!r}"
+    if "/" in tok:
+        return f"path-like value {tok!r}"
+    return (
+        f"unrecognized evidence token {tok!r} "
+        "(expected case:<suite>/<case>, oracle:<id>, test:<rust_path>, "
+        "or pytest node id)"
+    )
+
+
+def find_source_path_evidence(
+    raw: str,
+    *,
+    valid_cases: frozenset[str] | None = None,
+) -> str | None:
+    """Return a reason string when ``evidence`` violates D-10 ID grammars.
+
+    Splits ``raw`` on whitespace and requires every token to fully match one
+    of the four accepted forms: a passing case id (``case:<suite>/<case>`` or
+    bare ``<suite>/<case>`` present in ``case_manifest.toml`` when provided),
+    an oracle id (``oracle:<id>``), a Rust test id (``test:<mod>::<name>``),
+    or a pytest node id under ``tests/`` (``[test:]tests/...py::test_name``).
+    Source paths, URLs, home-relative paths, ``#L<n>`` anchors, ``.hex``
+    paths, free text, and trailing tokens are rejected.
+
+    Args:
+        raw: Raw ``evidence`` string from a migration-map entry.
+        valid_cases: Optional set of ``<suite>/<case>`` identifiers loaded from
+            ``benchmarks/history_harness/case_manifest.toml``.
+
+    Returns:
+        Short diagnostic reason if any whitespace-delimited token fails the
+        accepted grammar, otherwise ``None``.
+    """
+    s = raw.strip()
+    if not s:
+        return None
+    for tok in s.split():
+        reason = _validate_evidence_token(tok, valid_cases=valid_cases)
+        if reason is not None:
+            return reason
+    return None
 
 
 def expected_stem_kind(

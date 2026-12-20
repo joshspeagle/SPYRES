@@ -51,7 +51,8 @@ class DeferredIssue:
         title: Issue title text containing optional upstream ``file:line`` refs.
         state: Lowercase issue state string (e.g. ``open`` or ``closed``).
         kind: Backlog classification (``upstream-bug`` or ``enhancement``).
-        parity_pending: Whether the issue carries ``parity-pending``.
+        parity_pending: Whether the issue carries the snapshot's
+            ``parity_pending`` flag.
         needs_confirmation: Whether the issue carries ``needs-confirmation``.
     """
 
@@ -733,7 +734,10 @@ def load_routine_entries(
         deferred_tags = matched_by_routine.get(rkey, ())
         attached_issue_tags.update(deferred_tags)
         entry = _record_to_entry(rec, deferred_tags=deferred_tags)
-        origin = f"routine_table:{rec.upstream_path}::{rec.canonical_id}"
+        origin = (
+            f"routines.toml#routine_table:{rec.upstream_path}::"
+            f"{rec.canonical_id}"
+        )
         ident = entry.identity_key
         if ident in origins:
             errors.append(

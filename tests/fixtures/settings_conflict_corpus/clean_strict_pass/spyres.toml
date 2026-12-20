@@ -1,0 +1,6 @@
+schema = "spyres-config/1"
+mesa_release = "26.4.1"
+
+[policy]
+mode = "strict"
+acknowledge = []

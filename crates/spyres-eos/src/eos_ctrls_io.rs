@@ -97,6 +97,20 @@ impl Default for EosControlsState {
     }
 }
 
+impl EosControlsState {
+    /// Rejects non-bundled `eosDT_file_prefix` or `suffix_for_FreeEOS_Z`
+    /// overrides (`eos/defaults/eos.defaults:121-124, 299`).
+    ///
+    /// # Errors
+    /// Propagates [`crate::tables_4d::validate_bundled_eosdt_table_controls`].
+    pub fn validate_bundled_table_controls(&self) -> Result<(), EosError> {
+        crate::tables_4d::validate_bundled_eosdt_table_controls(
+            &self.eosdt_file_prefix,
+            &self.suffix_for_free_eos_z,
+        )
+    }
+}
+
 /// Namelist write/read buffer mirroring module-level Fortran `eos_ctrls_io`
 /// globals (`eos/private/eos_ctrls_io.f90:32-139`).
 #[derive(Debug, Clone, PartialEq)]
@@ -1189,6 +1203,7 @@ pub fn set_eos_controls(
     set_controls_for_writing(rq, &mut buf);
     let tmp = format!("&eos {}={} /", name.trim(), val.trim());
     let _ = parse_eos_namelist_text(&tmp, &mut buf)?;
+    buf.state.validate_bundled_table_controls()?;
     store_controls(rq, &buf);
     Ok(())
 }
@@ -1198,8 +1213,9 @@ pub fn set_eos_controls(
 /// (`eos/private/eos_ctrls_io.f90:287-357`).
 ///
 /// # Errors
-/// Returns [`EosError::InvalidState`] when `level >= 10` or namelist syntax is
-/// invalid, or [`EosError::TableIo`] when a nested (`level > 1`) inlist cannot
+/// Returns [`EosError::InvalidState`] when `level >= 10`, namelist syntax is
+/// invalid, or `eosDT_file_prefix` / `suffix_for_FreeEOS_Z` selects unbundled
+/// tables, or [`EosError::TableIo`] when a nested (`level > 1`) inlist cannot
 /// be opened.
 pub fn read_controls_file(
     rq: &mut EosControlsState,
@@ -1209,6 +1225,7 @@ pub fn read_controls_file(
     let mut buf = EosNamelistBuffer::default();
     set_controls_for_writing(rq, &mut buf);
     read_controls_file_with_buf(&mut buf, filename, level)?;
+    buf.state.validate_bundled_table_controls()?;
     store_controls(rq, &buf);
     Ok(())
 }
@@ -1341,5 +1358,44 @@ mod tests {
         read_controls_file(&mut reloaded, &tmp, 1).unwrap();
         assert!(reloaded.config.use_pc);
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn reject_custom_eosdt_prefix_and_freeeos_suffix_overrides() {
+        let def = eos_def_init();
+        let mut rq = EosControlsState::default();
+
+        let err_prefix =
+            set_eos_controls(&mut rq, "eosDT_file_prefix", "'custom'")
+                .expect_err("custom eosDT_file_prefix must fail");
+        assert!(err_prefix.to_string().contains("eosDT_file_prefix"));
+        assert_eq!(rq.eosdt_file_prefix, "mesa");
+
+        let err_suffix_low =
+            set_eos_controls(&mut rq, "suffix_for_FreeEOS_Z(1)", "'_ALT'")
+                .expect_err("custom low-Z suffix must fail");
+        assert!(err_suffix_low.to_string().contains("suffix_for_FreeEOS_Z"));
+        assert_eq!(rq.suffix_for_free_eos_z[0], "");
+
+        let err_suffix_co =
+            set_eos_controls(&mut rq, "suffix_for_FreeEOS_Z(13)", "''")
+                .expect_err("clearing _CO suffix must fail");
+        assert!(err_suffix_co.to_string().contains("suffix_for_FreeEOS_Z"));
+        assert_eq!(rq.suffix_for_free_eos_z[12], "_CO");
+
+        let bad_inlist =
+            std::env::temp_dir().join("spyres_eos_bad_prefix_override.nml");
+        std::fs::write(
+            &bad_inlist,
+            "&eos\n  eosDT_file_prefix = 'other_tables'\n/\n",
+        )
+        .expect("write bad inlist");
+        let err_read = read_namelist(&def, &bad_inlist)
+            .expect_err("read_namelist with custom prefix must fail");
+        assert!(err_read.to_string().contains("eosDT_file_prefix"));
+        let err_file = read_controls_file(&mut rq, &bad_inlist, 1)
+            .expect_err("read_controls_file with custom prefix must fail");
+        assert!(err_file.to_string().contains("eosDT_file_prefix"));
+        let _ = std::fs::remove_file(&bad_inlist);
     }
 }

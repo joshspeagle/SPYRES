@@ -322,11 +322,11 @@ fn dgesvd_all_shapes_and_dbdsqr_lower_match_sdk_liblapack_bit_for_bit() {
     assert!(bad.is_empty(), "{}", report(&bad));
 }
 
-/// The `INFO > 0` records (a `NaN` input, `dgesvd.f:3463-3474`). Their
-/// values match the SDK up to the sign bit of `NaN` results, which depends
-/// on which operand the compiled code propagates; see the module docs.
+/// The `INFO > 0` records (a `NaN` input, `dgesvd.f:3463-3474`). Routed
+/// through the `spyres_math` SSE NaN helpers matching Reference
+/// LAPACK/BLAS 3.12.0 (`liblapack.a`/`libblas.a`, `gfortran -O2 -fPIC`),
+/// every entry including `NaN` sign bits matches bit for bit (#1606).
 #[test]
-#[ignore = "NaN sign bits differ from the SDK on NaN-input records: svd.rs real arithmetic is not yet routed through the x86 NaN helpers (#1606)"]
 fn dgesvd_nan_input_info_records_match_sdk_liblapack_bit_for_bit() {
     let (n_gesvd, _, bad) = replay(true);
     assert_eq!(n_gesvd, 4, "NaN-input DGESVD records");
