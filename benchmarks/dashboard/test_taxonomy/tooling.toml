@@ -615,3 +615,10 @@ module = "tooling"
 kind = "invariant"
 provenance = "Invariant checks for the MESA 26.4.1 column migration map covering history, profile, binary_history, and astero_track columns (#1819)."
 
+[[tests]]
+path = "tests/migrate/test_internal_writes_catalogue.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Invariant checks for the MESA 26.4.1 internal control write catalogue against schema, namelist inventory, path exclusions, and spyres map check (#1814)."
+

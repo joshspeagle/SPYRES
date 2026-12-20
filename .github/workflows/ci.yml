@@ -367,7 +367,8 @@ jobs:
           # requiring external source trees or tracked open issues (new rules are
           # strict by default):
           # - MESA source tree (--mesa-dir): autodiff, mesa-tables, hdf5_min_digests,
-          #   rates_state_fixture, extras_routines, autodiff_minmax_order
+          #   rates_state_fixture, extras_routines, internal_writes,
+          #   autodiff_minmax_order
           # - GCC 15.2.0 source tree (--gcc-dir): gyre_quadmath
           # - glibc 2.39 source tree (--glibc-dir): glibc_exp_pow_data,
           #   glibc_log_data, glibc_trig_data
@@ -375,7 +376,7 @@ jobs:
           # Pin --sdk-glibc 2.39 so glibc_provenance verifies SOURCES.tsv, checksums,
           # and vector headers against the MESA SDK glibc rather than host runner glibc.
           python scripts/data/verify_generated.py --strict --sdk-glibc 2.39 \
-            --exclude autodiff mesa-tables hdf5_min_digests rates_state_fixture extras_routines autodiff_minmax_order \
+            --exclude autodiff mesa-tables hdf5_min_digests rates_state_fixture extras_routines internal_writes autodiff_minmax_order \
             --exclude gyre_quadmath \
             --exclude glibc_exp_pow_data glibc_log_data glibc_trig_data \
             --exclude replay_state
