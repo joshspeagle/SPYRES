@@ -25,6 +25,7 @@ use crate::star::star_helpers_py::to_py_err;
 pub struct PyBinaryExtrasAdapter {
     py_obj: Py<PyAny>,
     startup_method: Option<&'static str>,
+    start_step_method: Option<&'static str>,
     after_evolve_method: Option<&'static str>,
     has_other_wind_msun_yr: bool,
     has_check_model: bool,
@@ -50,6 +51,13 @@ impl PyBinaryExtrasAdapter {
         } else {
             None
         };
+        let start_step_method = if b.hasattr("extras_binary_start_step")? {
+            Some("extras_binary_start_step")
+        } else if b.hasattr("start_step")? {
+            Some("start_step")
+        } else {
+            None
+        };
         let after_evolve_method = if b.hasattr("extras_binary_after_evolve")? {
             Some("extras_binary_after_evolve")
         } else if b.hasattr("after_evolve")? {
@@ -68,6 +76,7 @@ impl PyBinaryExtrasAdapter {
         }
         Ok(Self {
             startup_method,
+            start_step_method,
             after_evolve_method,
             has_other_wind_msun_yr: b.hasattr("other_wind_msun_yr")?,
             has_check_model: b.hasattr("check_model")?,
@@ -174,6 +183,43 @@ impl BinaryExtras for PyBinaryExtrasAdapter {
                     format_py_err(py, &e)
                 )),
             }
+        })
+    }
+
+    fn start_step(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<BinaryExtrasAction, StarError> {
+        self.state.take_pending_star_err()?;
+        let Some(method) = self.start_step_method else {
+            return Ok(BinaryExtrasAction::KeepGoing);
+        };
+        let case_dir = self.state.staged_dir_string();
+        Python::attach(|py| {
+            let snap =
+                build_binary_snapshot(py, bin, &case_dir).map_err(|e| {
+                    StarError::InvalidInput(format!(
+                        "{method}: {}",
+                        format_py_err(py, &e)
+                    ))
+                })?;
+            let res =
+                self.py_obj.bind(py).call_method1(method, (snap,)).map_err(
+                    |e| {
+                        StarError::InvalidInput(format!(
+                            "{method}: {}",
+                            format_py_err(py, &e)
+                        ))
+                    },
+                )?;
+            parse_binary_action(&res, "extras_binary_start_step", bin).map_err(
+                |e| {
+                    StarError::InvalidInput(format!(
+                        "{method}: {}",
+                        format_py_err(py, &e)
+                    ))
+                },
+            )
         })
     }
 

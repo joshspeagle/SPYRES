@@ -243,7 +243,9 @@ fn test_896_and_897_local_lists_handle_unlisted_opcode1_and_missing_be7() {
         Some(&local),
         None,
     )
-    .expect_err("unlisted op_code == 1 under local rate_list.txt must fail with #896");
+    .expect_err(
+        "unlisted op_code == 1 under local rate_list.txt must fail with #896",
+    );
     assert!(err_896.to_string().contains("#896"), "{err_896}");
 
     // `#897` (A10): local `weak_rate_list.txt` omitting `r_be7_wk_li7` loads

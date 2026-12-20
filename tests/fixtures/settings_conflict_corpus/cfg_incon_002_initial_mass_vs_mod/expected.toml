@@ -17,4 +17,4 @@ sources = [
   { loc = "inlist:12", file = "inlist", line = 12, key = "initial_mass", text = "initial_mass = 1.0d0" },
   { loc = "saved_2msun.mod:6", file = "saved_2msun.mod", line = 6, key = "M/Msun", text = "M/Msun      2.0000000000000000D+00" },
 ]
-upstream_ref = "star/private/init.f90:873,1146-1151; star/private/read_model.f90:283,368"
+upstream_ref = "star/private/init.f90:891,941-942,1146-1151; star/private/read_model.f90:283,368,820"

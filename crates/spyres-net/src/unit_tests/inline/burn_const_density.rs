@@ -257,7 +257,8 @@ fn test_burn_1_zone_const_density_first_law_energy_and_jacobian_parity() {
                         unreachable!("basic.net uses molar outputs");
                     }
                 }
-                dfdy[species * nvar + species] = d_eps_dt / cv
+                dfdy[species * nvar + species] = d_eps_dt.expect("d_eps_dt")
+                    / cv
                     - (1.0 + d_cv_dlnt / cv) * eps_nuc / (cv * temp);
             });
             (f, dfdy, (abar, zbar, z2bar, ye, cv, eta, d_eta_dlnt))

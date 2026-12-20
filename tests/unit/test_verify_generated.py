@@ -477,6 +477,29 @@ def _setup_synthetic_new_targets(
         ),
     )
     _write(
+        repo / "benchmarks/migration_map/internal_writes.toml",
+        '[[internal_writes]]\nsite_id = "demo:key:l1"\n',
+    )
+    _write(
+        repo / "scripts/audit/extract_internal_writes.py",
+        (
+            "import argparse, pathlib, sys\n"
+            "p = argparse.ArgumentParser()\n"
+            "p.add_argument('--mesa-dir', required=True)\n"
+            "p.add_argument('--keys-file', required=True)\n"
+            "p.add_argument('--catalogue', required=True)\n"
+            "p.add_argument('--check', action='store_true')\n"
+            "a = p.parse_args()\n"
+            "exp = '[[internal_writes]]\\nsite_id = \"demo:key:l1\"\\n'\n"
+            "cur = pathlib.Path(a.catalogue).read_text(encoding='utf-8')\n"
+            "if cur != exp:\n"
+            "    sys.stderr.write('MISSING: demo:key:l1\\n')\n"
+            "    sys.exit(1)\n"
+            "print('Extracted 1 internal write site(s); catalogue has 1; "
+            "missing=0, spurious=0.')\n"
+        ),
+    )
+    _write(
         mesa_dir / "auto_diff/make/auto_diff_real_1var_order1_module.o",
         b"\x7fELF",
     )
@@ -658,7 +681,7 @@ def test_clean_match_and_json_out_preserves_files(
     assert exit_code == 0
     report = json.loads(json_out.read_text(encoding="utf-8"))
     assert report["overall_status"] == "PASS"
-    assert len(report["checks"]) == 36
+    assert len(report["checks"]) == 37
     by_id = {r["target_id"]: r for r in report["checks"]}
     assert by_id["glibc_provenance"]["status"] == "provenance"
     assert all(
@@ -742,6 +765,11 @@ def test_clean_match_and_json_out_preserves_files(
             b"[[cases]]\n",
         ),
         (
+            "benchmarks/migration_map/internal_writes.toml",
+            "internal_writes",
+            b'[[internal_writes]]\nsite_id = "demo:drifted:l2"\n',
+        ),
+        (
             "benchmarks/fortran_mesa/autodiff_support_int/"
             "int_minmax_operand_order.txt",
             "autodiff_minmax_order",
@@ -810,6 +838,7 @@ def test_skip_mesa_tables_and_ignores_ambient_mesa_dir(
         "hdf5_min_digests",
         "rates_state_fixture",
         "extras_routines",
+        "internal_writes",
         "autodiff_minmax_order",
     ):
         assert by_id_none[tid]["status"] == "SKIP"
@@ -955,6 +984,7 @@ def test_live_repo_skip_mesa_tables(tmp_path: pathlib.Path) -> None:
     assert by_id["glibc_provenance"]["status"] in {"provenance", "WARN"}
     for tid in ("nets_bin", "ion_tables", "namelist_keys"):
         assert by_id[tid]["status"] == "SKIP"
+    assert by_id["internal_writes"]["status"] == "SKIP"
     assert report["summary"]["ERROR"] == 0
     assert not any(tid.startswith("unregistered:") for tid in by_id)
 
@@ -1365,6 +1395,7 @@ def test_live_repo_ci_exclude_invocation(tmp_path: pathlib.Path) -> None:
             "hdf5_min_digests",
             "rates_state_fixture",
             "extras_routines",
+            "internal_writes",
             "autodiff_minmax_order",
             "--exclude",
             "gyre_quadmath",

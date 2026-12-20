@@ -9,8 +9,8 @@
 //! `(nz, nvar, nvar)` using 3-cell stencil forward-mode automatic
 //! differentiation ([`StarAdOrder1`]).
 
-use spyres_autodiff::f_max_mesa;
 use spyres_const::PI;
+use spyres_math::{f_add_mesa, f_max_mesa, f_mul_mesa};
 use spyres_utils::is_bad;
 
 use crate::controls::{StarError, VarLayout};
@@ -91,14 +91,14 @@ impl HenyeySystem {
         }
         let nvar = self.nvar;
         let blk_sz = nvar * nvar;
-        let scaled = deriv * self.x_scale[k_var * nvar + j_var];
+        let scaled = f_mul_mesa(deriv, self.x_scale[k_var * nvar + j_var]);
         let idx = k_equ * blk_sz + i_equ * nvar + j_var;
         if k_var == k_equ {
-            self.dblk[idx] += scaled;
+            self.dblk[idx] = f_add_mesa(self.dblk[idx], scaled);
         } else if k_var + 1 == k_equ {
-            self.lblk[idx] += scaled;
+            self.lblk[idx] = f_add_mesa(self.lblk[idx], scaled);
         } else if k_equ + 1 == k_var {
-            self.ublk[idx] += scaled;
+            self.ublk[idx] = f_add_mesa(self.ublk[idx], scaled);
         }
     }
 

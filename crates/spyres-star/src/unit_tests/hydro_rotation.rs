@@ -165,9 +165,11 @@ fn test_eval_i_rot_closed_forms_and_paxton_2019_polynomial() {
 #[test]
 fn test_eval_fp_ft_and_am_sig_match_objdump_nan_operand_order() {
     let r = R_SUN;
-    let (_, _, r_polar, r_equatorial) = eval_fp_ft(r, f64::NAN);
-    assert!(
-        r_equatorial.is_nan(),
+    let (_, _, r_polar, r_equatorial) =
+        eval_fp_ft(r, f64::from_bits(0x7FF8_0000_0000_0000));
+    assert_eq!(
+        r_equatorial.to_bits(),
+        0x7FF8_0000_0000_0000,
         "eval_fp_ft r_equatorial must return NaN when src=r*re_factor is NaN (hydro_rotation.o:0x1333)"
     );
     assert_eq!(
@@ -199,9 +201,17 @@ fn test_eval_fp_ft_and_am_sig_match_objdump_nan_operand_order() {
         "hydro_rotation.o:0xb0d replaces NaN am_nu[0] with 0.0"
     );
     let mut am_sig_nan_kp1 = vec![0.0; 2];
-    get1_am_sig(&m, 0, 2, &[2.0, f64::NAN], &mut am_sig_nan_kp1, 1.0);
-    assert!(
-        am_sig_nan_kp1[0].is_nan(),
+    get1_am_sig(
+        &m,
+        0,
+        2,
+        &[2.0, f64::from_bits(0x7FF8_0000_0000_0000)],
+        &mut am_sig_nan_kp1,
+        1.0,
+    );
+    assert_eq!(
+        am_sig_nan_kp1[0].to_bits(),
+        0x7FF8_0000_0000_0000,
         "hydro_rotation.o:0xb11 keeps src=am_nu[1]=NaN when dst=0.0"
     );
 

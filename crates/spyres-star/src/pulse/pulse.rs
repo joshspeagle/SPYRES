@@ -256,7 +256,12 @@ fn get_pulse_data_select(
     keep_surface_point: bool,
     add_atmosphere: bool,
 ) -> Result<PulseDataset, PulseWriteError> {
-    let get_err = |e: GyreDataError| PulseWriteError::Upstream(e.to_string());
+    let get_err = |e: GyreDataError| match e {
+        GyreDataError::Unported { what, at } => {
+            PulseWriteError::Unsupported(format!("{what} ({at})"))
+        }
+        GyreDataError::Upstream(m) => PulseWriteError::Upstream(m.to_owned()),
+    };
     match data_format
         .trim_end_matches(' ')
         .to_ascii_lowercase()

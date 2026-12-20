@@ -144,7 +144,8 @@ pub use tables_4d::{
     eval_free_eos, eval_opal_scvh_eos, eval_xtable, format_xz_str,
     get1_eosdt_for_x, get1_eosdt_results, get_eosdt_table_filenames,
     get_free_eos_alfa, get_opal_scvh_alfa_and_partials, locate_log_q,
-    locate_log_t, make_xeos_interpolation_data, DtXzInfo, EosDtTableKind,
+    locate_log_t, make_xeos_interpolation_data,
+    validate_bundled_eosdt_table_controls, DtXzInfo, EosDtTableKind,
     EosDtTableSet, EosDtVertex, EosDtXzTable, FreeEosConfig, OpalScvhConfig,
     NUM_EOS_TABLE_VALS,
 };

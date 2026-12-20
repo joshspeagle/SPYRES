@@ -938,7 +938,7 @@ fn test_1012_star_evolve_stops_once_on_termination_without_recheck() {
     let mut nan_model = pra_zams_ready();
     nan_model.aux.doing_relax = true;
     nan_model.aux.step_hist.l_surf_old = 0.0;
-    nan_model.dt = f64::NAN;
+    nan_model.dt = f64::from_bits(0x7FF8_0000_0000_0000);
     nan_model.dt_next = 123.0;
     nan_model.why_tlim = 1;
     nan_model.controls.ts_stop.force_timestep = -1.0;
@@ -951,8 +951,8 @@ fn test_1012_star_evolve_stops_once_on_termination_without_recheck() {
         matches!(act_nan_dt, TimestepAction::Terminate(ref s) if s == "timestep_controller"),
         "expected canonical timestep_controller termination, got {act_nan_dt:?}"
     );
-    assert!(nan_model.dt_next.is_nan());
-    assert!(rep_nan_dt.dt_next.is_nan());
+    assert_eq!(nan_model.dt_next.to_bits(), 0x7FF8_0000_0000_0000);
+    assert_eq!(rep_nan_dt.dt_next.to_bits(), 0x7FF8_0000_0000_0000);
 }
 
 #[test]

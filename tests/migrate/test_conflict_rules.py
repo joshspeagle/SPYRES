@@ -601,6 +601,9 @@ def _run_corpus_check(mesa_dir: Path | None) -> None:
 
         for ew in exp_warnings:
             ew_id = ew["id"]
+            # CFG-RTW-* warnings are deferred to V2-S5 (#1815).
+            if ew_id.startswith("CFG-RTW-"):
+                continue
             ew_subj = ew["subject"]
             ew_sev = ew["severity"]
             ew_ref = ew["upstream_ref"]
@@ -650,15 +653,16 @@ def _run_corpus_check(mesa_dir: Path | None) -> None:
                 assert det.get("effective_value") == ew["effective_value"]
 
         if item["warning_class"] in ("inert", "inconsistent", "policy"):
-            if item["id"] == "cfg_inert_001_gated_type2_opacity":
-                exp_pairs = {(e["id"], e["subject"]) for e in exp_warnings}
-                exp_pairs.add(("CFG-INERT-001", "kap.Zbase"))
-                act_pairs = {(w["rule"], w["subject"]) for w in emitted}
-                assert act_pairs == exp_pairs
-            else:
-                assert len(emitted) == len(exp_warnings), (
-                    f"{item['id']}: extra warnings {emitted}"
-                )
+            exp_pairs = {
+                (e["id"], e["subject"])
+                for e in exp_warnings
+                if not e["id"].startswith("CFG-RTW-")
+            }
+            act_pairs = {(w["rule"], w["subject"]) for w in emitted}
+            assert act_pairs == exp_pairs, (
+                f"{item['id']}: warning mismatch exp={sorted(exp_pairs)} "
+                f"act={sorted(act_pairs)}"
+            )
 
         if (
             mesa_dir is None

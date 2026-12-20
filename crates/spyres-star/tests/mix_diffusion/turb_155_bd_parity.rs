@@ -371,9 +371,10 @@ fn test_turb_support_unconditional_sc_and_thermohaline_fallbacks() {
         let mut model_sc_nan = build_bd_k375_k376_model();
         let face_lum_to_gradr = {
             set_mlt_vars(&mut model_sc_nan).expect("setup");
-            let target_gradr = model_sc_nan.grada[1]
-                * model_sc_nan.get_face_weights(1).0
-                + model_sc_nan.grada[0] * model_sc_nan.get_face_weights(1).1;
+            let (alfa, beta) =
+                model_sc_nan.get_face_weights(1).expect("face weights");
+            let target_gradr = model_sc_nan.grada[1] * alfa
+                + model_sc_nan.grada[0] * beta;
             target_gradr / model_sc_nan.gradr[1]
         };
         model_sc_nan.controls.alpha_semiconvection = 0.0;
@@ -529,11 +530,16 @@ fn test_semiconvection_langer85_0_ulp_scalar_and_ad() {
             "Y_face",
             out_alpha0.y_face,
         );
-        assert!(out_alpha0.d.val.is_nan());
-        assert!(mesa("sc_langer85_alpha0_gradr_eq_gradl", "D", "val").is_nan());
-        assert!(out_alpha0.conv_vel.val.is_nan());
-        assert!(mesa("sc_langer85_alpha0_gradr_eq_gradl", "conv_vel", "val")
-            .is_nan());
+        assert_dual1_mesa(
+            "sc_langer85_alpha0_gradr_eq_gradl",
+            "D",
+            out_alpha0.d,
+        );
+        assert_dual1_mesa(
+            "sc_langer85_alpha0_gradr_eq_gradl",
+            "conv_vel",
+            out_alpha0.conv_vel,
+        );
     });
 }
 

@@ -3,7 +3,18 @@
 
 from __future__ import annotations
 
-from spyres.migrate.check import ValidationReport, check_migration_map
+from spyres.migrate.check import (
+    DEFAULT_CASE_MANIFEST_RELPATH,
+    DEFAULT_EVIDENCE_ALLOWLIST_NAME,
+    M0_SEED_IDENTITY_KEYS,
+    EvidenceAllowlist,
+    ValidationReport,
+    check_allowlist_ratchet,
+    check_migration_map,
+    load_case_manifest_ids,
+    load_evidence_allowlist,
+    parse_evidence_allowlist_text,
+)
 from spyres.migrate.cli import build_parser, main
 from spyres.migrate.conflict_rules import (
     AcknowledgementValidationError,
@@ -69,6 +80,7 @@ from spyres.migrate.schema import (
     MigrationStatus,
     RustTarget,
     SourceCitation,
+    find_source_path_evidence,
 )
 from spyres.migrate.store import (
     MigrationLoadError,
@@ -84,8 +96,11 @@ __all__ = [
     "ALLOWED_INTERNAL_WRITE_KEYS",
     "ALLOWED_ROW_KEYS",
     "ALLOWED_TOP_LEVEL_KEYS",
+    "DEFAULT_CASE_MANIFEST_RELPATH",
+    "DEFAULT_EVIDENCE_ALLOWLIST_NAME",
     "EVIDENCE_REQUIRED_STATUSES",
     "ISSUES_REQUIRED_STATUSES",
+    "M0_SEED_IDENTITY_KEYS",
     "OPTIONAL_INTERNAL_WRITE_KEYS",
     "OPTIONAL_ROW_KEYS",
     "REQUIRED_INTERNAL_WRITE_KEYS",
@@ -100,6 +115,7 @@ __all__ = [
     "ControlProvenance",
     "CyclicIncludeError",
     "EntryKind",
+    "EvidenceAllowlist",
     "IncludeDepthError",
     "InlistResolutionError",
     "InternalWriteEntry",
@@ -126,6 +142,7 @@ __all__ = [
     "WriteEvent",
     "WriteKind",
     "build_parser",
+    "check_allowlist_ratchet",
     "check_migration_map",
     "default_map_dir",
     "default_repo_root",
@@ -135,14 +152,18 @@ __all__ = [
     "evaluate_policy",
     "evaluate_result_conflicts",
     "evaluate_stage_conflicts",
+    "find_source_path_evidence",
+    "load_case_manifest_ids",
     "load_cli_overrides",
     "load_conflict_rules",
+    "load_evidence_allowlist",
     "load_mesa_defaults_bundle",
     "load_migration_map",
     "load_migration_map_with_errors",
     "load_net_isotopes",
     "load_spyres_config",
     "main",
+    "parse_evidence_allowlist_text",
     "parse_fortran_namelist",
     "parse_mesa_defaults",
     "parse_mod_header",

@@ -582,6 +582,7 @@ pub(crate) fn apply_premix_omega_and_extra_heat_with_extras(
                 });
             }
         }
+        crate::hydro::rotation::require_rotation_hooks(model)?;
         crate::hydro::rotation::set_rotation_info(model, false);
         set_vars_if_needed_here(model)?;
     }

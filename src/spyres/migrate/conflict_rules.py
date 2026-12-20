@@ -1435,20 +1435,56 @@ def _evaluate_inert_003(
             )
             if (
                 rot_on
-                and not omega_on
                 and active_ov is not None
                 and _is_explicit(stage, "star_job", "new_omega")
             ):
                 ctrl = stage.resolved[("star_job", "new_omega")]
                 subj = _canon_subject("star_job", "new_omega", ctrl, reg)
-                srcs = [
-                    s
-                    for s in (
-                        _last_source(stage, "star_job", active_ov),
-                        _last_source(stage, "star_job", "new_omega"),
+                if omega_on and active_ov in (
+                    "set_surface_rotation_v",
+                    "set_initial_surface_rotation_v",
+                ):
+                    surf_v = _eff_val(
+                        stage, "star_job", "new_surface_rotation_v", defaults
                     )
-                    if s is not None
-                ]
+                    srcs = [
+                        s
+                        for s in (
+                            _last_source(stage, "star_job", "set_omega"),
+                            _last_source(
+                                stage, "star_job", "set_initial_omega"
+                            ),
+                            _last_source(stage, "star_job", "new_omega"),
+                            _last_source(stage, "star_job", active_ov),
+                            _last_source(
+                                stage, "star_job", "new_surface_rotation_v"
+                            ),
+                        )
+                        if s is not None
+                    ]
+                    used_qty = "star_job.new_surface_rotation_v"
+                    eff_val: Any = {
+                        "star_job.new_omega": ctrl.effective_value,
+                        "star_job.new_surface_rotation_v": surf_v,
+                        "derived_expr": "new_surface_rotation_v*1e5/r(1)",
+                    }
+                    use_ref = str(
+                        rules.incon_refs.get(
+                            "CFG_INERT_003_new_omega_competing", ref
+                        )
+                    )
+                else:
+                    srcs = [
+                        s
+                        for s in (
+                            _last_source(stage, "star_job", active_ov),
+                            _last_source(stage, "star_job", "new_omega"),
+                        )
+                        if s is not None
+                    ]
+                    used_qty = f"star_job.{active_ov}"
+                    eff_val = ctrl.effective_value
+                    use_ref = ref
                 warnings.append(
                     ConflictWarning(
                         warning_id=f"CFG-INERT-003:{subj}",
@@ -1463,9 +1499,9 @@ def _evaluate_inert_003(
                         ),
                         sources=tuple(srcs),
                         details={
-                            "effective_value": ctrl.effective_value,
-                            "used_quantity": f"star_job.{active_ov}",
-                            "upstream_ref": ref,
+                            "effective_value": eff_val,
+                            "used_quantity": used_qty,
+                            "upstream_ref": use_ref,
                         },
                     )
                 )
@@ -2530,6 +2566,7 @@ def _evaluate_incon_005(
         left_raw_qual = f"{nl}.{left_name}"
         ref = str(rule.get("upstream_ref", ""))
         msg = str(rule.get("message", ""))
+        sev = str(rule.get("severity", "warn"))
 
         if "threshold" in rule:
             thresh = float(rule["threshold"])
@@ -2543,7 +2580,7 @@ def _evaluate_incon_005(
                         rule="CFG-INCON-005",
                         subject=left_canon,
                         warning_class="inconsistent",
-                        severity="warn",
+                        severity=sev,
                         stage_id=stage.stage_id,
                         message=msg or f"{left_canon} violates bound {thresh}.",
                         sources=(src_l,) if src_l is not None else (),
@@ -2606,7 +2643,7 @@ def _evaluate_incon_005(
                     rule="CFG-INCON-005",
                     subject=subj,
                     warning_class="inconsistent",
-                    severity="warn",
+                    severity=sev,
                     stage_id=stage.stage_id,
                     message=msg
                     or (
@@ -2678,7 +2715,7 @@ def _evaluate_binary_cross_component(
             and z2 >= 0.0
             and _rel_differs(z1, z2, tol)
         ):
-            subj = f"binary.{lbl1}.kap.Zbase+{lbl2}.kap.Zbase"
+            subj = f"{lbl1}.kap.Zbase+{lbl2}.kap.Zbase"
             srcs = [
                 s
                 for s in (
@@ -2982,6 +3019,13 @@ def evaluate_stage_conflicts(
 
     if stage.components and "astero" not in stage.components:
         warnings.extend(_evaluate_binary_cross_component(stage, tbl))
+
+    for sw in stage.warnings:
+        if sw.rule == "CFG-STAGE-001":
+            sw_key = str(sw.details.get("key", ""))
+            ref_key = f"CFG_STAGE_001_{sw_key.replace('.', '_')}"
+            if ref_key in tbl.incon_refs:
+                sw.details["upstream_ref"] = str(tbl.incon_refs[ref_key])
 
     produced = infer_saved_mod_header(stage, loaded_mod=mod_hdr, rules=tbl)
     return warnings, produced

@@ -551,7 +551,7 @@ status = "not_applicable"
 transform = "identity"
 evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs"
 issues = []
-notes = "Terminal logging/header frequency control accepted for inlist parity without altering physics."
+notes = "Terminal logging/header frequency control accepted for inlist compatibility without altering physics."
 
 [[rows]]
 kind = "control"
@@ -1593,7 +1593,7 @@ status = "not_applicable"
 transform = "identity"
 evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs; strict_cases=1 (binary/double_bh)"
 issues = []
-notes = "Terminal logging/header frequency control accepted for inlist parity without altering physics."
+notes = "Terminal logging/header frequency control accepted for inlist compatibility without altering physics."
 
 [[rows]]
 kind = "control"
@@ -2149,7 +2149,7 @@ status = "not_applicable"
 transform = "identity"
 evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs"
 issues = []
-notes = "Terminal logging/header frequency control accepted for inlist parity without altering physics."
+notes = "Terminal logging/header frequency control accepted for inlist compatibility without altering physics."
 
 [[rows]]
 kind = "control"
@@ -2620,7 +2620,7 @@ status = "not_applicable"
 transform = "identity"
 evidence = "crates/spyres-binary/src/inlist/inventory.rs; crates/spyres-binary/src/inlist/controls.rs"
 issues = []
-notes = "Terminal logging/header frequency control accepted for inlist parity without altering physics."
+notes = "Terminal logging/header frequency control accepted for inlist compatibility without altering physics."
 
 [[rows]]
 kind = "control"

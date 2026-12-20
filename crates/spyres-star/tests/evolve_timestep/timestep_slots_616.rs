@@ -392,7 +392,7 @@ fn test_review_1235_d1_d2_d3_timestep_controller_early_and_main_caps() {
     // into `Terminate("timestep_controller")` (`timestep.f90:71-76`).
     let mut m_run_nan = base_model();
     m_run_nan.dt = 1.0e4 * SECYER;
-    m_run_nan.dt_next = f64::NAN;
+    m_run_nan.dt_next = f64::from_bits(0x7FF8_0000_0000_0000);
     m_run_nan.controls.ts_stop.never_skip_hard_limits = true;
     m_run_nan
         .controls
@@ -406,8 +406,8 @@ fn test_review_1235_d1_d2_d3_timestep_controller_early_and_main_caps() {
         matches!(act_run_nan, TimestepAction::Terminate(ref s) if s == "timestep_controller"),
         "got {act_run_nan:?}"
     );
-    assert!(m_run_nan.dt_next.is_nan());
-    assert!(rep_run_nan.dt_next.is_nan());
+    assert_eq!(m_run_nan.dt_next.to_bits(), 0x7FF8_0000_0000_0000);
+    assert_eq!(rep_run_nan.dt_next.to_bits(), 0x7FF8_0000_0000_0000);
     assert_eq!(m_run_nan.why_tlim, 23); // Tlim_dlgT_cntr
 
     // D3: Main-path `is_bad_num(dt_next)` stores bad `model.dt_next` and
@@ -415,7 +415,7 @@ fn test_review_1235_d1_d2_d3_timestep_controller_early_and_main_caps() {
     let mut m_d3 = base_model();
     m_d3.aux.doing_relax = true;
     m_d3.aux.step_hist.l_surf_old = 0.0;
-    m_d3.dt = f64::NAN;
+    m_d3.dt = f64::from_bits(0x7FF8_0000_0000_0000);
     m_d3.dt_next = 999.0;
     m_d3.why_tlim = 1;
     set_center(&mut m_d3, "he4", 0.25, 0.5);
@@ -430,8 +430,8 @@ fn test_review_1235_d1_d2_d3_timestep_controller_early_and_main_caps() {
         matches!(act_d3, TimestepAction::Terminate(ref s) if s == "timestep_controller"),
         "got {act_d3:?}"
     );
-    assert!(m_d3.dt_next.is_nan());
-    assert!(rep_d3.dt_next.is_nan());
+    assert_eq!(m_d3.dt_next.to_bits(), 0x7FF8_0000_0000_0000);
+    assert_eq!(rep_d3.dt_next.to_bits(), 0x7FF8_0000_0000_0000);
     assert_eq!(m_d3.why_tlim, TLIM_XHE_CNTR);
 }
 

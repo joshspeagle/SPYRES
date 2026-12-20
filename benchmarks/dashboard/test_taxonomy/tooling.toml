@@ -588,18 +588,46 @@ kind = "invariant"
 provenance = "Bijective completeness and status/gating invariants for all 6,797 MESA 26.4.1 namelist control rows in the migration map (#1818)."
 
 [[tests]]
-path = "tests/migrate/test_inlist_resolver.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-provenance = "Provenance-tracking Fortran namelist resolver, CFG-OVR/CFG-STAGE diagnostics, spyres map resolve CLI, and 106-case MESA differential parity (#1811)."
-
-[[tests]]
 path = "tests/migrate/test_settings_conflict_corpus.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
 provenance = "Settings-contract synthetic conflict corpus covering all 18 CFG-* warning IDs plus clean strict and stale-acknowledgement cases (#1812)."
+
+[[tests]]
+path = "tests/migrate/test_migration_map_fields.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Invariant coverage, scope uniqueness, FIELD_MAP alignment, and spyres-py exposure tests for star and binary state-field migration rows (#1821)."
+
+[[tests]]
+path = "tests/migrate/test_migration_map_hooks.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Invariant coverage, scope-uniqueness, and extras_routines cross-reference tests for MESA 26.4.1 hook rows (#1820)."
+
+[[tests]]
+path = "tests/migrate/test_migration_map_columns.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Invariant checks for the MESA 26.4.1 column migration map covering history, profile, binary_history, and astero_track columns (#1819)."
+
+[[tests]]
+path = "tests/migrate/test_internal_writes_catalogue.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Invariant checks for the MESA 26.4.1 internal control write catalogue against schema, namelist inventory, path exclusions, and spyres map check (#1814)."
+
+[[tests]]
+path = "tests/migrate/test_inlist_resolver.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Provenance-tracking Fortran namelist resolver, CFG-OVR/CFG-STAGE diagnostics, spyres map resolve CLI, and 106-case MESA differential comparison against spyres._rust (#1811)."
 
 [[tests]]
 path = "tests/migrate/test_conflict_rules.py"

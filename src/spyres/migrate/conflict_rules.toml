@@ -196,7 +196,7 @@ namelist = "kap"
 key = "Zbase"
 predicate = "kap_zbase_active"
 gate_control = "kap.use_Type2_opacities"
-upstream_ref = "kap/private/kap_eval.f90:520,631; kap/private/kap_eval.f90:432,447; star/private/winds.f90:336"
+upstream_ref = "kap/defaults/kap.defaults:171-173; kap/private/kap_eval.f90:529-536,631-634"
 reason = "kap.Zbase is inert when Type2 opacities, kapCN/AESOPUS low-T tables, and stellar winds are all inactive."
 
 [[inert_key_overrides]]
@@ -905,7 +905,8 @@ left = "kap_Type2_full_off_X"
 right = "kap_Type2_full_on_X"
 require_ge = true
 guard = "kap.use_Type2_opacities"
-upstream_ref = "kap/private/kap_ctrls_io.f90:252-255"
+severity = "error"
+upstream_ref = "kap/private/kap_ctrls_io.f90:252-256; kap/private/kap_eval.f90:568-575"
 message = "kap.kap_Type2_full_off_X must be >= kap.kap_Type2_full_on_X."
 
 [[blend_ordering_rules]]
@@ -1120,18 +1121,23 @@ z_mismatch_rel_tol = 1.0e-3
 mass_mismatch_rel_tol = 1.0e-3
 y_mismatch_rel_tol = 1.0e-3
 
-CFG_INCON_001_zbase = "star/private/init.f90:892; star/private/ctrls_io.f90:778; star/private/micro.f90:710,723-724"
+CFG_INCON_001_zbase = "star/private/init.f90:892,1152-1155; kap/private/kap_eval.f90:518,565-566,631-634"
 CFG_INCON_001_rsp_z = "star/private/rsp_eval_eos_and_kap.f90:71; star/defaults/controls.defaults:3169"
 CFG_INCON_001_zfracs = "star/job/run_star_support.f90:2205-2215; kap/defaults/kap.defaults:91,162"
 CFG_INCON_001_net_metals = "star/private/init.f90:892; star/private/read_model.f90:366"
-CFG_INCON_002_mod_mass = "star/private/init.f90:873,1146-1151; star/private/read_model.f90:283,368"
+CFG_INCON_002_mod_mass = "star/private/init.f90:891,941-942,1146-1151; star/private/read_model.f90:283,368,820"
 CFG_INCON_002_start_mode = "star/job/run_star_support.f90:1629-1660"
 CFG_INCON_002_binary_mass = "binary/defaults/binary_controls.defaults:17,28; star/defaults/controls.defaults:36"
-CFG_INCON_003_competing = "star/private/star_job_ctrls_io.f90:343-357,924-938; star/job/run_star_support.f90:2144-2165"
+CFG_INCON_003_competing = "star/private/star_job_ctrls_io.f90:924-938; star/job/run_star_support.f90:2144-2165"
 CFG_INCON_003_inactive_rot = "star/job/run_star_support.f90:2131-2186; star/private/star_job_ctrls_io.f90:336-357"
-CFG_INCON_004_y_mod = "star/private/init.f90:894; star/private/read_model.f90:283,716,823"
+CFG_INERT_003_new_omega_competing = "star/job/run_star_support.f90:2144-2148,2158-2165"
+CFG_INCON_004_y_mod = "star/private/init.f90:894; star/private/read_model.f90:283,823"
 CFG_INCON_004_comp_sum = "star/private/init.f90:892-894; star/job/run_star_support.f90:2198-2204"
 CFG_INCON_004_net_compat = "star/private/read_model.f90:414-420; star/private/diffusion.f90:206-214"
-CFG_INCON_005_binary_zbase = "binary/private/run_binary_support.f90:231,243; star/private/micro.f90:710"
+CFG_INCON_005_binary_zbase = "binary/private/run_binary_support.f90:231,243; kap/private/kap_eval.f90:518,631-634"
 CFG_INCON_005_binary_save = "binary/private/run_binary_support.f90:285-294"
+CFG_STAGE_001_star_job_create_pre_main_sequence_model = "star/private/star_job_ctrls_io.f90:575,649; star/defaults/star_job.defaults:385"
+CFG_STAGE_001_star_job_load_saved_model = "star/private/star_job_ctrls_io.f90:575,678; star/defaults/star_job.defaults:358"
+CFG_STAGE_001_star_job_load_model_filename = "star/private/star_job_ctrls_io.f90:575,679; star/defaults/star_job.defaults:359"
+CFG_STAGE_001_star_job_save_model_filename = "star/private/star_job_ctrls_io.f90:575,1063; star/defaults/star_job.defaults:260"
 CFG_POLICY_001 = "docs/design/settings-contract.md:205,313"
