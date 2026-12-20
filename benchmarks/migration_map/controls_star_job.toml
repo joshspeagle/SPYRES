@@ -570,7 +570,7 @@ status = "headless_plotting"
 transform = "identity"
 evidence = "crates/spyres-star/src/inlist/inventory/star_job.rs; crates/spyres-star/src/controls/star_job_ctrls_io.rs"
 issues = []
-notes = "Headless GUI flag: accepted in inlist for upstream parity without launching X11/PGPLOT windows."
+notes = "Headless GUI flag: accepted in inlist for upstream compatibility without launching X11/PGPLOT windows."
 
 [[rows]]
 kind = "control"
@@ -583,7 +583,7 @@ status = "headless_plotting"
 transform = "identity"
 evidence = "crates/spyres-star/src/inlist/inventory/star_job.rs; crates/spyres-star/src/controls/star_job_ctrls_io.rs"
 issues = []
-notes = "Headless GUI flag: accepted in inlist for upstream parity without launching X11/PGPLOT windows."
+notes = "Headless GUI flag: accepted in inlist for upstream compatibility without launching X11/PGPLOT windows."
 
 [[rows]]
 kind = "control"
@@ -704,7 +704,7 @@ status = "headless_plotting"
 transform = "identity"
 evidence = "crates/spyres-star/src/inlist/inventory/star_job.rs; crates/spyres-star/src/controls/star_job_ctrls_io.rs; strict_cases=1 (star/tzo)"
 issues = []
-notes = "Headless GUI flag: accepted in inlist for upstream parity without launching X11/PGPLOT windows."
+notes = "Headless GUI flag: accepted in inlist for upstream compatibility without launching X11/PGPLOT windows."
 
 [[rows]]
 kind = "control"
@@ -2243,7 +2243,7 @@ status = "headless_plotting"
 transform = "identity"
 evidence = "crates/spyres-star/src/inlist/inventory/star_job.rs; crates/spyres-star/src/controls/star_job.rs; strict_cases=42 (astero/example_astero,astero/fast_from_file,astero/fast_newuoa,astero/fast_scan_grid,+38)"
 issues = []
-notes = "Headless GUI flag: accepted in inlist for upstream parity without launching X11/PGPLOT windows."
+notes = "Headless GUI flag: accepted in inlist for upstream compatibility without launching X11/PGPLOT windows."
 
 [[rows]]
 kind = "control"
@@ -4414,7 +4414,7 @@ status = "headless_plotting"
 transform = "identity"
 evidence = "crates/spyres-star/src/inlist/inventory/star_job.rs; crates/spyres-star/src/controls/star_job_ctrls_io.rs; strict_cases=23 (star/1.3M_ms_high_Z,star/1.5M_with_diffusion,star/12M_pre_ms_to_core_collapse,star/15M_dynamo,+19)"
 issues = []
-notes = "Headless GUI flag: accepted in inlist for upstream parity without launching X11/PGPLOT windows."
+notes = "Headless GUI flag: accepted in inlist for upstream compatibility without launching X11/PGPLOT windows."
 
 [[rows]]
 kind = "control"
