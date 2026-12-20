@@ -265,6 +265,37 @@ def test_parse_golden_text_calls_rust_directly() -> None:
     assert float(records[0].values[0]) == 1.0
 
 
+def test_probes_require_dev_probes_raises_import_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Missing dev-probes bindings raise ImportError naming dev-probes."""
+    import types
+
+    import spyres
+    from spyres.testing import probes
+    from spyres.testing.probes import module_hex_gate
+
+    empty_rust = types.SimpleNamespace()
+    with pytest.raises(ImportError, match="dev-probes"):
+        probes.require_dev_probes(empty_rust)
+
+    partial_rust = types.SimpleNamespace(
+        **{name: object() for name in probes.DEV_PROBE_SYMBOLS[:-1]}
+    )
+    with pytest.raises(ImportError, match=probes.DEV_PROBE_SYMBOLS[-1]):
+        probes.require_dev_probes(partial_rust)
+
+    full_rust = types.SimpleNamespace(
+        **{name: object() for name in probes.DEV_PROBE_SYMBOLS}
+    )
+    probes.require_dev_probes(full_rust)
+
+    monkeypatch.setattr(spyres, "_rust", empty_rust)
+    monkeypatch.setitem(sys.modules, "spyres._rust", empty_rust)
+    with pytest.raises(ImportError, match="dev-probes"):
+        module_hex_gate._get_module_probes()
+
+
 def test_compare_run_artifacts_and_diff_artifacts_cli(
     tmp_path: pathlib.Path,
 ) -> None:

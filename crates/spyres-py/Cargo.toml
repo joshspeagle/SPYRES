@@ -16,7 +16,7 @@ doctest = false
 [features]
 default = []
 bench = ["dep:spyres-bench"]
-dev-probes = ["dep:spyres-testing"]
+dev-probes = []
 replay-tap = ["spyres-star/replay-tap"]
 
 [dependencies]
@@ -44,7 +44,6 @@ spyres-num = { path = "../spyres-num" }
 spyres-rates = { path = "../spyres-rates" }
 spyres-schema = { path = "../spyres-schema" }
 spyres-star = { path = "../spyres-star" }
-spyres-testing = { path = "../spyres-testing", optional = true }
 spyres-turb = { path = "../spyres-turb" }
 spyres-utils = { path = "../spyres-utils" }
 numpy.workspace = true

@@ -98,6 +98,30 @@ fn parse_fortran_float(token: &str) -> PyResult<f64> {
         .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
+/// Parses MESA `test_output` text into a list of tuples
+/// `(line_number, section, label, indices, values_array)`.
+#[pyfunction]
+fn parse_golden_text<'py>(
+    py: Python<'py>,
+    text: &str,
+) -> PyResult<Vec<(usize, String, String, Vec<i64>, Bound<'py, PyArray1<f64>>)>>
+{
+    let records = spyres_utils::parse_output_text(text)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    Ok(records
+        .into_iter()
+        .map(|r| {
+            (
+                r.line_number,
+                r.section,
+                r.label,
+                r.indices,
+                PyArray1::from_vec(py, r.values),
+            )
+        })
+        .collect())
+}
+
 /// Registers Tier A `spyres-utils` functions on `spyres._rust`.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_bad, m)?)?;
@@ -108,5 +132,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(tokenize, m)?)?;
     m.add_function(wrap_pyfunction!(is_fortran_float_token, m)?)?;
     m.add_function(wrap_pyfunction!(parse_fortran_float, m)?)?;
+    m.add_function(wrap_pyfunction!(parse_golden_text, m)?)?;
     Ok(())
 }

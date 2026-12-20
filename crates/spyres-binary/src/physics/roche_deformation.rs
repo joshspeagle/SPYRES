@@ -332,28 +332,6 @@ fn resolve_roche_data_dir() -> Result<PathBuf, StarError> {
     resolve_roche_data_dir_from(&resolve_mesa_test_inputs_dir())
 }
 
-/// Resolves the Roche distortion table directory from an explicit
-/// `roche_data_dir`, else `<mesa_root>/data/roche_data`, else the single-root
-/// [`resolve_mesa_test_inputs_dir`] fallback (`#1841`).
-pub fn resolve_roche_data_dir_with(
-    roche_data_dir: Option<&Path>,
-    mesa_root: Option<&Path>,
-) -> Result<PathBuf, StarError> {
-    if let Some(dir) = roche_data_dir {
-        if !dir.is_dir() {
-            return Err(StarError::IoError(format!(
-                "roche_data directory not found at '{}'",
-                dir.display()
-            )));
-        }
-        return Ok(dir.to_path_buf());
-    }
-    if let Some(root) = mesa_root {
-        return resolve_roche_data_dir_from(root);
-    }
-    resolve_roche_data_dir()
-}
-
 impl RocheDeformationTables {
     /// Loads the four Roche distortion tables from `roche_data_dir`.
     pub fn from_dir(roche_data_dir: &Path) -> Result<Self, StarError> {
@@ -636,25 +614,10 @@ pub fn synchronicity(
     Ok(f_switch)
 }
 
-#[derive(Debug, Clone)]
-enum RocheTablesRef {
-    Global(&'static RocheDeformationTables),
-    Owned(Arc<RocheDeformationTables>),
-}
-
-impl RocheTablesRef {
-    fn as_ref(&self) -> &RocheDeformationTables {
-        match self {
-            Self::Global(t) => t,
-            Self::Owned(t) => t.as_ref(),
-        }
-    }
-}
-
 /// Binary orbital parameters bound to a stellar component for [`TidalDeformationHook`].
 #[derive(Debug, Clone)]
 pub struct BinaryTidalDeformationHook {
-    tables: RocheTablesRef,
+    tables: &'static RocheDeformationTables,
     /// Log mass ratio $\log_{10}(M_{\mathrm{other}} / M_{\mathrm{this}})$.
     pub lq: f64,
     /// Roche-lobe radius $R_L$ of this star in $\mathrm{cm}$.
@@ -715,46 +678,7 @@ impl BinaryTidalDeformationHook {
         f_sync_switch_width: f64,
         f_sync_switch_lim: f64,
     ) -> Result<TidalDeformationHandle, StarError> {
-        Self::new_handle_with_fallbacks_and_dir(
-            m_this_g,
-            m_other_g,
-            separation_cm,
-            rl_this_cm,
-            period_sec,
-            m_this_ctrl_msun,
-            m_other_ctrl_msun,
-            initial_period_in_days,
-            f_sync_switch_from_rot_defor,
-            f_sync_switch_width,
-            f_sync_switch_lim,
-            None,
-        )
-    }
-
-    /// Variant of [`Self::new_handle_with_fallbacks`] loading tables from an
-    /// explicit `roche_data_dir` when supplied, avoiding ambient env lookups
-    /// (`#1841`).
-    #[allow(clippy::too_many_arguments)]
-    pub fn new_handle_with_fallbacks_and_dir(
-        m_this_g: f64,
-        m_other_g: f64,
-        separation_cm: f64,
-        rl_this_cm: f64,
-        period_sec: f64,
-        m_this_ctrl_msun: f64,
-        m_other_ctrl_msun: f64,
-        initial_period_in_days: f64,
-        f_sync_switch_from_rot_defor: f64,
-        f_sync_switch_width: f64,
-        f_sync_switch_lim: f64,
-        roche_data_dir: Option<&Path>,
-    ) -> Result<TidalDeformationHandle, StarError> {
-        let tables = match roche_data_dir {
-            Some(dir) => {
-                RocheTablesRef::Owned(Arc::new(RocheDeformationTables::from_dir(dir)?))
-            }
-            None => RocheTablesRef::Global(RocheDeformationTables::global()?),
-        };
+        let tables = RocheDeformationTables::global()?;
         let initial_period_sec = initial_period_in_days * SECDAY;
         let m1 = if m_this_g <= 0.0 {
             m_this_ctrl_msun * MSUN
@@ -802,7 +726,7 @@ impl TidalDeformationHook for BinaryTidalDeformationHook {
         r_cm: f64,
         omega: f64,
     ) -> TidalShellDeformation {
-        let tables = self.tables.as_ref();
+        let tables = self.tables;
         let ar = r_cm / self.r_roche_cm;
         let (fp, d_fp_dlnr, ft, d_ft_dlnr, _r_polar, _r_equatorial) =
             tables.roche_fp_ft_with_radii(self.lq, ar, r_cm);

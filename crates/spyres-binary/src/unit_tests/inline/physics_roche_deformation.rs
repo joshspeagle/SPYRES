@@ -460,33 +460,3 @@ fn test_roche_synchronicity_assign_stars_psi_and_radii_match_788() {
         let _ = SECYER;
     }
 }
-
-#[test]
-fn resolve_roche_data_dir_with_prefers_explicit_dir_and_handles_missing() {
-    let tmp = TempDirGuard::new("explicit_dir");
-    let explicit_dir = tmp.root.join("explicit_roche");
-    write_minimal_roche_tables(&explicit_dir, 0.55);
-    let got = resolve_roche_data_dir_with(Some(&explicit_dir), None)
-        .expect("explicit dir resolves");
-    assert_eq!(got, explicit_dir);
-    let h = BinaryTidalDeformationHook::new_handle_with_fallbacks_and_dir(
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        2.0,
-        1.0,
-        3.0,
-        0.8,
-        10.0,
-        0.01,
-        Some(&explicit_dir),
-    )
-    .expect("explicit handle loads");
-    let def = h.0.eval_shell(1, 100.0, 1.0e-3);
-    assert!(def.fp.is_finite() && def.ft.is_finite());
-
-    let missing = tmp.root.join("missing_roche");
-    assert!(resolve_roche_data_dir_with(Some(&missing), None).is_err());
-}

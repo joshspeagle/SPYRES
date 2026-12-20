@@ -206,27 +206,6 @@ pub struct BinaryCaseRunReport {
     pub accretor_retries: usize,
 }
 
-impl BinaryCaseRunReport {
-    /// Formats a compact one-line benchmark telemetry summary (`#1841`).
-    ///
-    /// Callers decide whether to print it (replaces direct `SPYRES_BENCH_LOG`
-    /// environment reads inside the binary runner).
-    #[must_use]
-    pub fn format_bench_log_line(&self, uncapped: bool) -> String {
-        format!(
-            "[binary_e2e] case={} uncapped={uncapped} passed={} steps={} term={} m1={:.4} m2={:.4} sep={:.4} wall_s={:.2}",
-            self.case_name,
-            self.passed,
-            self.total_steps,
-            self.termination_code,
-            self.final_m1_msun,
-            self.final_m2_msun,
-            self.final_separation_rsun,
-            self.wall_time_ms / 1000.0,
-        )
-    }
-}
-
 /// Telemetry and output paths returned by restarting a `binary/test_suite` case
 /// from a MESA `b_<photo>` checkpoint set.
 #[derive(Debug, Clone)]

@@ -235,12 +235,8 @@ def test_built_wheel_runs_user_mesa_directory_without_dev_extra(
             "from spyres.testing.compare import golden\n"
             "assert golden.is_fortran_float_token('1.0D+00')\n"
             "assert golden.parse_fortran_float('1.0D+00') == 1.0\n"
-            "try:\n"
-            "    golden.parse_golden_text('t T\\n  f(1) 1.0D+00\\n')\n"
-            "except RuntimeError as exc:\n"
-            "    assert 'dev-probes' in str(exc), str(exc)\n"
-            "else:\n"
-            "    raise AssertionError('expected dev-probes RuntimeError')\n"
+            "recs = golden.parse_golden_text('t T\\n  f(1) 1.0D+00\\n')\n"
+            "assert len(recs) == 1 and float(recs[0].values[0]) == 1.0\n"
             "print(spyres.__file__)\n"
             "print(spyres._rust.__file__)\n",
         ]

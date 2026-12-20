@@ -130,13 +130,104 @@ pub fn parse_fortran_float(token: &str) -> Result<f64, FortranFloatError> {
     Ok(value)
 }
 
+/// Single numeric record parsed from a MESA `test_output` file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutputRecord {
+    /// 1-based line number in the source file.
+    pub line_number: usize,
+    /// Active section header preceding this record (empty if none).
+    pub section: String,
+    /// Text label preceding the integer indices and floating-point values.
+    pub label: String,
+    /// Integer indices preceding the floating-point values on the line.
+    pub indices: Vec<i64>,
+    /// Parsed IEEE-754 binary64 (`f64`) values.
+    pub values: Vec<f64>,
+}
+
+/// Return whether a trimmed line consists solely of separator characters.
+fn is_separator_line(trimmed: &str) -> bool {
+    !trimmed.is_empty()
+        && trimmed
+            .bytes()
+            .all(|b| matches!(b, b' ' | b'\t' | b'-' | b'=' | b'#' | b'*'))
+}
+
+/// Parse the text of a MESA `<pkg>/test/test_output` file into records.
+///
+/// # Errors
+/// Returns [`FortranFloatError`] if a floating-point token is non-finite.
+///
+/// # Examples
+/// ```
+/// use spyres_utils::parse_output_text;
+///
+/// let sample = " test1 T\n  f(2, 1)  8.2630874248383526D-04\n";
+/// let records = parse_output_text(sample).unwrap();
+/// assert_eq!(records.len(), 1);
+/// assert_eq!(records[0].section, "test1 T");
+/// assert_eq!(records[0].label, "f(2, 1)");
+/// ```
+pub fn parse_output_text(
+    text: &str,
+) -> Result<Vec<OutputRecord>, FortranFloatError> {
+    let mut records = Vec::new();
+    let mut current_section = String::new();
+
+    for (idx, raw_line) in text.lines().enumerate() {
+        let line_number = idx + 1;
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || is_separator_line(trimmed) {
+            continue;
+        }
+
+        let tokens: Vec<&str> = trimmed.split_whitespace().collect();
+        let mut float_values = Vec::new();
+        let mut cursor = tokens.len();
+        while cursor > 0 {
+            let Some(res) = classify_float_token(tokens[cursor - 1]) else {
+                break;
+            };
+            float_values.push(res?);
+            cursor -= 1;
+        }
+
+        if float_values.is_empty() {
+            trimmed.clone_into(&mut current_section);
+            continue;
+        }
+        float_values.reverse();
+
+        let mut int_indices = Vec::new();
+        while cursor > 0 && is_integer_token(tokens[cursor - 1]) {
+            if let Ok(parsed_int) = tokens[cursor - 1].parse::<i64>() {
+                int_indices.push(parsed_int);
+                cursor -= 1;
+            } else {
+                break;
+            }
+        }
+        int_indices.reverse();
+
+        records.push(OutputRecord {
+            line_number,
+            section: current_section.clone(),
+            label: tokens[..cursor].join(" "),
+            indices: int_indices,
+            values: float_values,
+        });
+    }
+
+    Ok(records)
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
 
     use super::{
         classify_float_token, is_fortran_float_token, is_integer_token,
-        parse_fortran_float,
+        parse_fortran_float, parse_output_text,
     };
 
     #[test]
@@ -185,6 +276,25 @@ mod tests {
         assert!(parse_fortran_float("1.0e500").is_err());
         assert!(parse_fortran_float("").is_err());
         assert!(parse_fortran_float("   ").is_err());
+    }
+
+    #[test]
+    fn test_parse_output_text_handles_sections_indices_and_separators() {
+        let sample = "\
+---
+ test1 T
+  f(2, 1)  3  4  8.2630874248383526D-04  -1.5+02
+===
+";
+        let records = parse_output_text(sample).unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].line_number, 3);
+        assert_eq!(records[0].section, "test1 T");
+        assert_eq!(records[0].label, "f(2, 1)");
+        assert_eq!(records[0].indices, vec![3, 4]);
+        assert!((records[0].values[0] - 8.263_087_424_838_353e-4).abs() < 1e-19);
+        assert_eq!(records[0].values[1], -150.0);
+        assert!(parse_output_text("bad NaN\n").is_err());
     }
 
     proptest! {

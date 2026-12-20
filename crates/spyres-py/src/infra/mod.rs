@@ -31,23 +31,17 @@ pub mod schema_parse_py;
 /// Level-2 exact-hex test-suite probe for `star`.
 #[cfg(feature = "dev-probes")]
 pub mod star_hex_probe_py;
-/// Dev-probe (`spyres-testing`, `dev-probes` feature) bindings for
-/// `test_output` parsing.
-#[cfg(feature = "dev-probes")]
-pub mod testing_parse_py;
 /// PyO3 bindings for `spyres trace` (`star`, `binary`, `astero`) and MESA log
 /// reading.
 pub mod trace_py;
 /// Tier A (`spyres-utils`) bindings for IEEE-754 finiteness, strings, lexer,
-/// and Fortran float tokenization.
+/// Fortran float tokenization, and `test_output` parsing.
 pub mod utils_parse_py;
 
 /// Registers infrastructure, probe, tracing, and optional benchmark bindings
 /// on `spyres._rust`.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     utils_parse_py::register(m)?;
-    #[cfg(feature = "dev-probes")]
-    testing_parse_py::register(m)?;
     schema_parse_py::register(m)?;
     data_py::register(m)?;
     #[cfg(feature = "dev-probes")]

@@ -185,14 +185,7 @@ impl DegreeScanner {
                      gyre_input_file",
                 )));
             }
-            let mesa_dir = ctrl
-                .mesa_dir
-                .as_deref()
-                .filter(|p| !p.as_os_str().is_empty())
-                .map_or_else(
-                    || String::from("."),
-                    |p| p.to_string_lossy().into_owned(),
-                );
+            let mesa_dir = mesa_dir_or_dot(ctrl.mesa_dir.as_deref());
             let mut drv = AsteroGyre::init(case_dir, ctrl, &mesa_dir)?;
             drv.set_output_root(output_root, &ctrl.astero_results_directory);
             drv.store_model(model)?;
@@ -296,10 +289,7 @@ pub fn astero_get_one_el_info(
     store_model: bool,
     code: &str,
 ) -> Result<Option<MatchedDegreeWithAlt>, StarError> {
-    let env_mesa_dir = std::env::var("MESA_DIR")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(std::path::PathBuf::from);
+    let env_mesa_dir = resolve_mesa_dir_from_env();
     let mesa_dir = ctrl.mesa_dir.as_deref().or(env_mesa_dir.as_deref());
     astero_get_one_el_info_with_mesa_dir(
         model,
@@ -316,6 +306,23 @@ pub fn astero_get_one_el_info(
         code,
         mesa_dir,
     )
+}
+
+/// Resolves `MESA_DIR` from the process environment, treating empty or
+/// whitespace-only values as unset (`#1841`).
+pub(crate) fn resolve_mesa_dir_from_env() -> Option<std::path::PathBuf> {
+    std::env::var("MESA_DIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+/// Converts an optional `mesa_dir` path to a non-empty string, falling back to
+/// `"."` when unset or empty (`#1841`).
+fn mesa_dir_or_dot(mesa_dir: Option<&Path>) -> String {
+    mesa_dir
+        .filter(|p| !p.as_os_str().is_empty())
+        .map_or_else(|| String::from("."), |p| p.to_string_lossy().into_owned())
 }
 
 /// Variant of [`astero_get_one_el_info`] accepting an explicit `mesa_dir`
@@ -348,12 +355,7 @@ pub fn astero_get_one_el_info_with_mesa_dir(
     let (_, delta_nu_model) = eval_model_delta_nu_and_nu_max(model)?;
     let raw_modes = match code_low.as_str() {
         "gyre" => {
-            let mesa_dir_str = mesa_dir
-                .filter(|p| !p.as_os_str().is_empty())
-                .map_or_else(
-                    || String::from("."),
-                    |p| p.to_string_lossy().into_owned(),
-                );
+            let mesa_dir_str = mesa_dir_or_dot(mesa_dir);
             let mut drv =
                 AsteroGyre::init(case_dir, &local_ctrl, &mesa_dir_str)?;
             drv.set_output_root(output_root, &ctrl.astero_results_directory);
