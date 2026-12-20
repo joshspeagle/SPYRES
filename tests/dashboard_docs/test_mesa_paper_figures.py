@@ -6,12 +6,9 @@ Verifies that:
    deleted (`scripts/mesa_paper_figures/`, `docs/assets/figures/mesa_papers/`).
 2. `scripts/docs/figures/build_docs_figures.py` contains no synthetic
    paper-atlas hook.
-3. `docs/benchmarks/mesa_paper_figures.md` reflects the honest `#173` roadmap
-   with zero `"Verified Value"` tables, `ledger.csv` references, or links to
-   deleted `mesa_papers/` PNGs.
-4. Generated documentation pages (`docs/benchmarks/known-gaps.md` and
+3. Generated documentation pages (`docs/benchmarks/known-gaps.md` and
    `docs/benchmarks/coverage-map.md`) stay synchronized with repository data.
-5. Deterministic edge cases (non-zero verified LOC column sums, mutated gap
+4. Deterministic edge cases (non-zero verified LOC column sums, mutated gap
    counts, empty within-tolerance lists, `--check` exit codes, and zero
    dependence on `dashboard.json`) hold on synthetic repositories.
 """
@@ -227,23 +224,6 @@ def test_synthetic_mesa_paper_figures_and_ledgers_removed() -> None:
     assert "generate_all_mesa_paper_figures" not in build_figs
 
 
-def test_mesa_paper_figures_page_is_non_synthetic_roadmap() -> None:
-    """`mesa_paper_figures.md` describes the non-synthetic roadmap cleanly."""
-    page = ROOT / "docs" / "benchmarks" / "mesa_paper_figures.md"
-    assert page.is_file()
-    text = page.read_text(encoding="utf-8")
-    assert "MESA I-VI Comparison-Figure Roadmap" in text
-    assert "unmodified MESA `26.4.1` inlists" in text
-    assert "\u2014" not in text
-    for forbidden in (
-        "Verified Value",
-        "ledger.csv",
-        "assets/figures/mesa_papers/",
-        "reproduce_mesa_",
-    ):
-        assert forbidden not in text
-
-
 def test_generated_known_gaps_and_coverage_map_pages_are_fresh() -> None:
     """Committed `known-gaps.md` and generated `coverage-map.md` stay valid."""
     gaps_mod = cast(
@@ -350,7 +330,7 @@ def test_coverage_map_live_status_bullets_exclude_stale_claims() -> None:
         assert issue in rendered
     assert "deferred_scope" in rendered
     assert "#172" in rendered
-    if any(tg.issue == "#286" for tg in test_gaps):
+    if any(tg.issue == "#1999" for tg in test_gaps):
         assert "op_mono_op4stars" in rendered
         assert "op_mono_master_grid" in rendered
 

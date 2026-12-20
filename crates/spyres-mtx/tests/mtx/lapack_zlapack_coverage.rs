@@ -650,6 +650,22 @@ fn zgbtrf_blocked_80x80_with_diagonal_band_returns_zero_info() {
     assert_eq!(zgbtrf(n, n, kl, ku, &mut ab, ldab, &mut ip).unwrap(), 0);
 }
 
+#[test]
+fn zgbtrf_blocked_zero_leading_block_skips_negative_j2_update() {
+    // `ku = 65` selects `nb = 32 = kl`. The first 32 columns are zero, so
+    // `JU` stays 1 and `J2 = MIN(JU-J+1, KV) - JB = -31` (Reference
+    // LAPACK 3.12.0 (MESA SDK) `SRC/zgbtrf.f:360`): upstream skips the
+    // block update (`:393`) and returns `INFO = 1` (#1968).
+    let (kl, ku, n) = (32_usize, 65_usize, 40_usize);
+    let ldab = 2 * kl + ku + 1;
+    let mut ab = vec![Cplx::new(0.0, 0.0); ldab * n];
+    for j in 32..n {
+        ab[j * ldab + (kl + ku)] = Cplx::new(3.0, 1.0);
+    }
+    let mut ip = vec![0usize; n];
+    assert_eq!(zgbtrf(n, n, kl, ku, &mut ab, ldab, &mut ip).unwrap(), 1);
+}
+
 fn verify_unblocked_zgbtrs_trans(trans: u8) {
     let (n, kl, ku, ldab) = (4_usize, 1_usize, 1_usize, 4_usize);
     let mut ab = build_complex_banded_4x4();
@@ -2411,6 +2427,42 @@ fn dladiv_with_underflow_scale_returns_finite_quotient() {
     assert!(p1.is_finite() && q1.is_finite());
     let (p2, q2) = dladiv(1.0e-306, 1.0e-306, 1.0e-306, -1.0e-306);
     assert!(p2.is_finite() && q2.is_finite());
+}
+
+#[test]
+fn dladiv_with_nan_denominator_preserves_sdk_sign_and_payload_bits() {
+    let cases = [
+        (
+            0x7FF8_0000_0000_0001_u64,
+            0x7FF8_0000_0000_0001_u64,
+            0x7FF8_0000_0000_0001_u64,
+            0xFFF8_0000_0000_0001_u64,
+        ),
+        (
+            0x7FF8_0000_0000_0001_u64,
+            1.0_f64.to_bits(),
+            0x7FF8_0000_0000_0001_u64,
+            0xFFF8_0000_0000_0001_u64,
+        ),
+        (
+            0xFFF8_0000_0000_0002_u64,
+            0x7FF8_0000_0000_0001_u64,
+            0xFFF8_0000_0000_0002_u64,
+            0x7FF8_0000_0000_0002_u64,
+        ),
+        (
+            0xFFF8_0000_0000_0004_u64,
+            1.0e-305_f64.to_bits(),
+            0xFFF8_0000_0000_0004_u64,
+            0x7FF8_0000_0000_0004_u64,
+        ),
+    ];
+    for (c_bits, d_bits, want_p, want_q) in cases {
+        let (p, q) =
+            dladiv(1.0, 0.0, f64::from_bits(c_bits), f64::from_bits(d_bits));
+        assert_eq!(p.to_bits(), want_p, "p bits for ({c_bits:#x}, {d_bits:#x})");
+        assert_eq!(q.to_bits(), want_q, "q bits for ({c_bits:#x}, {d_bits:#x})");
+    }
 }
 
 #[test]

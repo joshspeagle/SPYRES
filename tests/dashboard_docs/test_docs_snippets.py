@@ -301,13 +301,7 @@ def test_docs_writing_structural_gates() -> None:
         *sorted((DOCS_DIR / "how-it-works").glob("*.md")),
         *sorted((DOCS_DIR / "reference").glob("*.md")),
         *sorted((DOCS_DIR / "reference" / "api").glob("*.md")),
-        *(
-            DOCS_DIR / "benchmarks" / name
-            for name in (
-                "tolerance-and-discrepancy-ledger.md",
-                "mesa_paper_figures.md",
-            )
-        ),
+        DOCS_DIR / "benchmarks" / "tolerance-and-discrepancy-ledger.md",
     ]
     for path in no_decisions_paths:
         assert path.is_file(), f"Missing doc path: {path}"

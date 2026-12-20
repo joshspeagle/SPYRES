@@ -228,7 +228,7 @@ fn test_xh_keeps_unclamped_alpha_rti() {
     let ia = m.layout.i_alpha_rti.expect("i_alpha_rti");
     m.xh[ia] = -0.01;
     m.xh[nv + ia] = 0.25;
-    m.xh[2 * nv + ia] = f64::NAN;
+    m.xh[2 * nv + ia] = f64::from_bits(0x7FF8_0000_0000_0000);
     m.unpack_xh();
     assert_eq!(m.aux.alpha_rti[0], 0.0);
     assert_eq!(m.aux.alpha_rti[1], 0.25);
@@ -236,7 +236,7 @@ fn test_xh_keeps_unclamped_alpha_rti() {
     assert_eq!(m.aux.alpha_rti_xh[0], -0.01);
     m.pack_xh();
     assert_eq!(m.xh[ia], -0.01);
-    assert!(m.xh[2 * nv + ia].is_nan());
+    assert_eq!(m.xh[2 * nv + ia].to_bits(), 0x7FF8_0000_0000_0000);
     // A write of `alpha_RTI` alone does not move `xh`; upstream writes
     // `xh(i_alpha_RTI,k)` explicitly where it means to.
     m.aux.alpha_rti[0] = 0.3;

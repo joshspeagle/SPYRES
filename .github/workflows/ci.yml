@@ -182,6 +182,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Fetch origin/main for migration-map ratchet checks
+        run: |
+          git rev-parse --verify --quiet origin/main >/dev/null || \
+            git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+
       - name: Set up SPYRES (debug + JAX cache)
         uses: ./.github/actions/setup-spyres
         with:
@@ -347,9 +352,9 @@ jobs:
 
       - name: Run Ruff formatter, linter, and Mypy strict type checker
         run: |
-          ruff format --check --line-length 80 src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
-          ruff check src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
-          mypy --strict src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py
+          ruff format --check --line-length 80 src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py scripts/mesa_reference/run_all_oracles.py
+          ruff check src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py scripts/mesa_reference/run_all_oracles.py
+          mypy --strict src tests scripts/docs scripts/dashboard scripts/audit/diff_mesa_defaults.py scripts/audit/mesa_terminations.py scripts/audit/case_budgets.py scripts/audit/case_timings.py scripts/audit/pgstar_inventory.py scripts/audit/compare_twin_studies_rates_cache.py scripts/audit/render_unported_branches.py scripts/data/build_physics_bundles.py scripts/data/verify_generated.py scripts/check_strict_determinism.py scripts/mesa_reference/measure_mesa_spread.py scripts/mesa_reference/extract_testhub.py scripts/mesa_reference/run_all_oracles.py
 
       - name: Verify bijective known-gaps, Level-2 module hex, and T0 window manifest gates
         run: |
@@ -362,7 +367,8 @@ jobs:
           # requiring external source trees or tracked open issues (new rules are
           # strict by default):
           # - MESA source tree (--mesa-dir): autodiff, mesa-tables, hdf5_min_digests,
-          #   rates_state_fixture, extras_routines, autodiff_minmax_order
+          #   rates_state_fixture, extras_routines, internal_writes,
+          #   autodiff_minmax_order
           # - GCC 15.2.0 source tree (--gcc-dir): gyre_quadmath
           # - glibc 2.39 source tree (--glibc-dir): glibc_exp_pow_data,
           #   glibc_log_data, glibc_trig_data
@@ -370,7 +376,7 @@ jobs:
           # Pin --sdk-glibc 2.39 so glibc_provenance verifies SOURCES.tsv, checksums,
           # and vector headers against the MESA SDK glibc rather than host runner glibc.
           python scripts/data/verify_generated.py --strict --sdk-glibc 2.39 \
-            --exclude autodiff mesa-tables hdf5_min_digests rates_state_fixture extras_routines autodiff_minmax_order \
+            --exclude autodiff mesa-tables hdf5_min_digests rates_state_fixture extras_routines internal_writes autodiff_minmax_order \
             --exclude gyre_quadmath \
             --exclude glibc_exp_pow_data glibc_log_data glibc_trig_data \
             --exclude replay_state
@@ -386,9 +392,9 @@ jobs:
           python scripts/audit/case_budgets.py --check
           python scripts/audit/case_timings.py --check
           python scripts/mesa_reference/extract_testhub.py --check
+          python scripts/mesa_reference/run_all_oracles.py --check
           python scripts/audit/pgstar_inventory.py --check
           python scripts/audit/render_unported_branches.py --check --fail-on-full-mismatch
-          python scripts/docs/render_benchmark_pages.py --check
           python scripts/docs/brand.py --check
           python scripts/dashboard/build_routine_table.py --check
           python scripts/dashboard/build_python_inventory.py --check
@@ -534,8 +540,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.engine_runs == 'true'
     runs-on: ${{ matrix.os }}
-    # #682: macOS release suite runs ~44-45m; keep 75m slack to prevent timeout flakes.
-    timeout-minutes: 75
+    # #682: macOS release suite runs ~51-54m; keep >= 45m headroom (105m) per CLAUDE.md.
+    timeout-minutes: 105
     strategy:
       fail-fast: false
       matrix:
@@ -620,6 +626,39 @@ jobs:
       - name: Verify identical strict SHA-256 across x86_64 and aarch64
         run: |
           python scripts/check_strict_determinism.py --compare "${{ runner.temp }}"/strict-digests/strict_*.json
+
+  strict-determinism-star-macos:
+    name: Strict Cross-Machine Star Oracles (macos-latest)
+    needs: changes
+    if: >-
+      needs.changes.outputs.engine_runs == 'true' &&
+      (startsWith(github.head_ref, 'train-') || inputs.tier == 't1')
+    runs-on: macos-latest
+    # #1606: run all spyres-star release oracle suites on Apple Silicon in a
+    # dedicated job so strict-determinism keeps >= 45m headroom.
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python for bundle fetch
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up Rust toolchain and verified data bundles
+        uses: ./.github/actions/setup-spyres
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          install-python-pkg: "false"
+          rust-cache-key: strict-star-macos
+
+      - name: Run spyres-star MESA 26.4.1 release oracle suites on macOS
+        env:
+          SPYRES_RATES_CACHE: ${{ runner.temp }}/spyres-rates-cache-star-macos
+        run: |
+          mkdir -p "$SPYRES_RATES_CACHE"
+          cargo test -p spyres-star --lib --tests --release
 
   # #682 (T1): a train PR re-runs the passing cases projected to
   # finish within 600 s, uncapped, with step counts enforced and the

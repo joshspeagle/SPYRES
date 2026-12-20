@@ -1,0 +1,14 @@
+schema = "spyres-extras-runtime-spec/1"
+api = "override_control"
+
+[[calls]]
+kind = "ExplicitOverride"
+model_number = 250
+stage_id = "stage_1"
+namelist = "controls"
+key = "varcontrol_target"
+old_value = 1.0e-4
+new_value = 3.0e-5
+actor = "notebook:cell_4"
+reason = "tighten varcontrol near core helium flash"
+retry_context = "accepted"

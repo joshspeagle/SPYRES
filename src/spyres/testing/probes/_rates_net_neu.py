@@ -443,6 +443,9 @@ def _probe_net(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
             False,
         )
         eps_nuc, deps_dr, deps_dt = out[0], out[1], out[2]
+        if deps_dr is None or deps_dt is None:
+            # Full net_get sets both; None means undefined upstream (#1993).
+            raise RuntimeError(f"{net_name}: d_eps_nuc_dRho/dT undefined")
         cats, rate_raw = out[8], out[10]
         if eta_override is not None:
             rxn_map = {name: j for j, name in enumerate(info.reaction_names)}

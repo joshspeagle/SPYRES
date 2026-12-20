@@ -129,7 +129,6 @@ PYTHONPATH="$REPO_ROOT/src" "$PYTHON_BIN" \
 "$PYTHON_BIN" "$REPO_ROOT/scripts/audit/pgstar_inventory.py" --check
 "$PYTHON_BIN" "$REPO_ROOT/scripts/audit/case_timings.py" --check
 "$PYTHON_BIN" "$REPO_ROOT/scripts/mesa_reference/extract_testhub.py" --check
-"$PYTHON_BIN" "$REPO_ROOT/scripts/docs/render_benchmark_pages.py" --repo-root "$REPO_ROOT" --check
 "$PYTHON_BIN" "$REPO_ROOT/scripts/docs/brand.py" --check
 "$PYTHON_BIN" "$REPO_ROOT/scripts/dashboard/build_routine_table.py" --repo-root "$REPO_ROOT" --check
 "$PYTHON_BIN" "$REPO_ROOT/scripts/dashboard/build_python_inventory.py" --repo-root "$REPO_ROOT" --check

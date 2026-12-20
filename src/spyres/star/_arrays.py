@@ -184,6 +184,11 @@ class StarModelArrays:
         self._rust_model.okay_to_set_mlt_vc = bool(value)
 
     @property
+    def num_setvars(self) -> int:
+        """Count of full `set_vars` evaluations (`s% num_setvars`)."""
+        return int(self._rust_model.num_setvars)
+
+    @property
     def rotation_flag(self) -> bool:
         """Whether stellar rotation (`rotation_flag`) is enabled."""
         return self._rust_model.rotation_flag

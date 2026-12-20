@@ -1,39 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for `#168` stellar evolution profiling artifacts and rendered docs."""
+"""Tests for `#168` stellar evolution profiling artifacts."""
 
 from __future__ import annotations
 
 import csv
-import importlib.util
 import json
 import pathlib
-import sys
 from typing import Any, cast
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _PROF_DIR = _REPO_ROOT / "benchmarks" / "evolution_profile" / "26.4.1"
-_AUDIT_MD = _REPO_ROOT / "notes" / "audit" / "evolution_profile_26_4_1.md"
-_DOCS_MD = _REPO_ROOT / "docs" / "benchmarks" / "evolution-profiling.md"
 _EXPECTED_CASES: tuple[str, ...] = (
     "1.3M_ms_high_Z",
     "semiconvection",
     "low_z",
     "make_metals",
 )
-
-
-def _load_renderer() -> Any:
-    path = (
-        _REPO_ROOT / "scripts" / "audit" / "render_evolution_profile_report.py"
-    )
-    spec = importlib.util.spec_from_file_location(
-        "render_evolution_profile_report", path
-    )
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["render_evolution_profile_report"] = mod
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def _read_json(name: str) -> dict[str, Any]:
@@ -70,8 +52,8 @@ def test_provenance_declares_hardware_toolchains_and_four_cases() -> None:
     assert "-O2" in str(bf["mesa_fortran_flags"])
 
 
-def test_profile_artifacts_and_reports_contain_zero_forbidden_tokens() -> None:
-    """Committed `#168` JSON, CSV, and markdown files contain zero bad paths."""
+def test_profile_artifacts_contain_zero_forbidden_tokens() -> None:
+    """Committed `#168` JSON and CSV files contain zero bad paths."""
     forbidden: tuple[str, ...] = (
         "/" + "home/",
         "/" + "mnt/",
@@ -81,8 +63,8 @@ def test_profile_artifacts_and_reports_contain_zero_forbidden_tokens() -> None:
         "-" + "desktop",
         "\u2014",
     )
-    checked = [*sorted(_PROF_DIR.iterdir()), _AUDIT_MD, _DOCS_MD]
-    assert len(checked) >= 12
+    checked = sorted(_PROF_DIR.iterdir())
+    assert len(checked) >= 10
     for path in checked:
         assert path.is_file(), f"Missing #168 artifact: {path}"
         text = path.read_text("utf-8")
@@ -199,20 +181,3 @@ def test_waste_removal_batching_and_accelerator_estimates_validate() -> None:
     assert 0.0 < float(accel["stateless_microphysics_fraction"]) < 1.0
     assert float(accel["amdahl_infinite_gpu_micro_speedup_ceiling"]) > 1.0
     assert len(cast(list[Any], accel["grid_projections"])) == 5
-
-
-def test_rendered_evolution_profile_reports_are_up_to_date() -> None:
-    """Tracked audit and docs markdown match `render_reports` byte-for-byte."""
-    mod = _load_renderer()
-    expected_audit, expected_docs = mod.render_reports(_PROF_DIR)
-    assert _AUDIT_MD.read_text("utf-8") == expected_audit
-    assert _DOCS_MD.read_text("utf-8") == expected_docs
-    assert "6.0x" in expected_audit
-    assert "6.0x" not in expected_docs
-    for text in (expected_audit, expected_docs):
-        assert "diagnostic (2 controls ignored)" in text
-        assert "diagnostic (3 controls ignored)" in text
-        assert "smoke: 60 steps" in text
-        assert "ms / Newton-iter" in text
-    assert "## 7. What Was Not Verified" in expected_audit
-    assert "## 7. What Was Not Measured" in expected_docs

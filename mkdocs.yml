@@ -104,12 +104,15 @@ nav:
       - Interacting Binaries: concepts/binaries.md
       - Asteroseismology: concepts/asteroseismology.md
   - Guides:
+      - Settings & Conflict Contract: design/settings-contract.md
       - Overview: guides/index.md
       - Inlists, Models & Data Caches: guides/inlists-and-models.md
       - Custom Physics Hooks: guides/custom-physics-hooks.md
       - Diagnostic Plotting: guides/plotting.md
       - Numerics Modes & Threading: guides/performance-and-numerics.md
       - Troubleshooting & Oracle Checks: guides/troubleshooting.md
+  - MESA to SPYRES:
+      - Overview & CLI Lookup: mesa-map/index.md
   - How It Works:
       - Overview: how-it-works/index.md
       - Architecture & Bindings: how-it-works/architecture.md
@@ -126,29 +129,25 @@ nav:
           - Nuclear Networks, Rates & Neutrinos (chem, ionization, neu, rates, net): reference/api/nuclear.md
           - Foundational Numerics & Convection (constants, math, interp, mtx, num, turb): reference/api/numerics.md
           - I/O, Schemas & Plotting (schema, data, plotting): reference/api/io-plotting.md
-      - Internal Testing & Benchmark API: reference/api/internal-testing-bench.md
       - Rust Crates: reference/rust-crates.md
-      - Validation Ledgers:
-          - Live Progress Dashboard: benchmarks/progress-dashboard.md
-          - Overview & Speedup Synthesis: benchmarks/overview.md
-          - Declared Known Gaps (106 Cases): benchmarks/known-gaps.md
-          - Per-Case Status History: benchmarks/case-status-history.md
-          - Port Coverage Map (26 Modules): benchmarks/coverage-map.md
-          - Phase B Module Scorecard: benchmarks/module-scorecard.md
-          - Routine Port Table: benchmarks/routine-table.md
-          - Oracle Provenance Report: benchmarks/oracle-provenance.md
-          - Python & JAX Inventory: benchmarks/python-inventory.md
-          - PGSTAR & PGBINARY Coverage: benchmarks/pgstar-coverage.md
-          - MESA I-VI Comparison Roadmap: benchmarks/mesa_paper_figures.md
-          - Kernel Performance Scorecards: benchmarks/kernel-scorecards.md
-          - Stellar Evolution Profiling (#168): benchmarks/evolution-profiling.md
-          - Tolerance & Discrepancy Ledger: benchmarks/tolerance-and-discrepancy-ledger.md
-      - Glossary: reference/glossary.md
-      - Notation & Units: reference/notation.md
       - Controls & Defaults: reference/defaults.md
       - Warnings, Errors & Gaps: reference/warnings.md
+      - Glossary: reference/glossary.md
+      - Notation & Units: reference/notation.md
       - Bibliography: reference/bibliography.md
       - Citing SPYRES: reference/citing.md
-      - Writing the Docs: writing.md
-      - Design & Brand: design/brand.md
-      - Settings Contract (v0.2.0): design/settings-contract.md
+  - Verification:
+      - Live Progress Dashboard: benchmarks/progress-dashboard.md
+      - Declared Known Gaps (106 Cases): benchmarks/known-gaps.md
+      - Per-Case Status History: benchmarks/case-status-history.md
+      - Port Coverage Map (26 Modules): benchmarks/coverage-map.md
+      - Phase B Module Scorecard: benchmarks/module-scorecard.md
+      - Routine Port Table: benchmarks/routine-table.md
+      - Oracle Provenance Report: benchmarks/oracle-provenance.md
+      - Python & JAX Inventory: benchmarks/python-inventory.md
+      - PGSTAR & PGBINARY Coverage: benchmarks/pgstar-coverage.md
+      - Tolerance & Discrepancy Ledger: benchmarks/tolerance-and-discrepancy-ledger.md
+      - Internal Testing & Benchmark API: reference/api/internal-testing-bench.md
+      - Project Standards:
+          - Writing the Docs: writing.md
+          - Design & Brand: design/brand.md

@@ -1,18 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Generates publication-styled Wave 3a EOS diagnostic figures for SPYRES.
 
-Produces two 300 dpi PNG figures in `docs/assets/figures/` styled from
+Produces a 300 dpi PNG figure in `docs/assets/figures/` styled from
 `docs/assets/brand/spyres.mplstyle`:
-1. `eos_helm_skye_phase_diagram.png`: $(\\log_{10} \\rho, \\log_{10} T)$ EOS
-   blending regime map and Coulomb crystallization transition $\\Gamma_i \\in
-   [170, 180]$ for a $\\mathrm{C}^{12}/\\mathrm{O}^{16}$ white dwarf mixture
-   (left), paired with interior $\\Gamma_1$ and crystallization phase profiles
-   comparing `PC` and `Skye` in Safe Rust (right).
-2. `wave3a_benchmark_staircase.png`: MESA `26.4.1` Wave 3a runtime comparison
-   at $N_{\\mathrm{zones}} = 1024$ loaded from `benchmarks/raw/26.4.1/` across
-   MESA `26.4.1` Fortran, Safe Rust, Python/PyO3 (`spyres._rust`), and
-   Python/JAX (`@jax.jit(vmap)`) (left), paired with `Skye` vs. `PC` vs. `HELM`
-   non-ideal Coulomb pressure profiles across density (right).
+`eos_helm_skye_phase_diagram.png`, showing the
+$(\\log_{10} \\rho, \\log_{10} T)$ EOS blending regime map and Coulomb
+crystallization transition $\\Gamma_i \\in [170, 180]$ for a
+$\\mathrm{C}^{12}/\\mathrm{O}^{16}$ white dwarf mixture (left), paired with
+interior $\\Gamma_1$ and crystallization phase profiles comparing `PC` and
+`Skye` in Safe Rust (right).
 """
 
 from __future__ import annotations
@@ -24,12 +20,10 @@ import numpy as np
 
 try:
     import _brand_style as _style
-    import raw_benchmarks as _raw_bench
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
     import _brand_style as _style
-    import raw_benchmarks as _raw_bench
 
 from spyres import eos as _eos
 
@@ -165,117 +159,3 @@ def plot_eos_helm_skye_phase_diagram(out_dir: pathlib.Path) -> None:
     ax[1].set_ylabel(r"Adiabatic Exponent [$\Gamma_1$]")
     ax[1].legend(loc="upper right", fontsize=8)
     _style.save_fig(fig, out_dir / "eos_helm_skye_phase_diagram.png")
-
-
-def plot_wave3a_benchmark_staircase(out_dir: pathlib.Path) -> None:
-    """Plot 4-way Wave 3a runtime comparison and Coulomb pressure curves.
-
-    Args:
-        out_dir: Target directory for `wave3a_benchmark_staircase.png`.
-    """
-    _style.configure_brand_style(legend_fontsize=8.0)
-    raw = _raw_bench.load_raw_benchmarks()
-    workloads = ["eos_ideal", "eos_helm", "eos_pc", "eos_skye"]
-    x_pos = np.arange(len(workloads), dtype=np.float64)
-    w_bar = 0.19
-    fortran_4t = np.array(
-        [raw.get("fortran", w, 1024).stage3.median_us for w in workloads]
-    )
-    rust_4t = np.array(
-        [raw.get("rust", w, 1024).stage3.median_us for w in workloads]
-    )
-    pyo3_4t = np.array(
-        [raw.get("python", w, 1024).stage1.median_us for w in workloads]
-    )
-    jax_vmap = np.array(
-        [raw.get("python", w, 1024).stage3.median_us for w in workloads]
-    )
-
-    fig, ax = _style.two_panel_fig(wspace=0.42)
-    bars = (
-        (-1.5, fortran_4t, _style.INK, 0.85, "MESA 26.4.1 Fortran (4t)"),
-        (-0.5, rust_4t, _style.BRAND, 0.95, "Safe Rust (4t rayon)"),
-        (0.5, pyo3_4t, _style.COOL, 0.90, "PyO3 (4t rayon)"),
-        (1.5, jax_vmap, _style.TIP, 0.85, "JAX (vmap)"),
-    )
-    for mult, arr, col, alp, lbl in bars:
-        ax[0].bar(
-            x_pos + mult * w_bar,
-            np.log10(arr),
-            width=w_bar,
-            color=col,
-            alpha=alp,
-            label=lbl,
-        )
-    ax[0].set_xticks(x_pos)
-    ax[0].set_xticklabels(workloads, fontsize=8.5)
-    ax[0].set_ylim(1.5, 4.30)
-    ax[0].set_xlabel(r"Wave 3a Workload ($N_{\mathrm{zones}} = 1024$)")
-    ax[0].set_ylabel(r"Latency [$\log_{10}(t / \mu\mathrm{s})$]")
-    ax[0].legend(loc="upper left", fontsize=8)
-
-    log10_rho = np.linspace(2.0, 7.5, 48, dtype=np.float64)
-    rho_arr = np.power(10.0, log10_rho)
-    t_arr = np.full_like(rho_arr, 10.0**8.0)
-    abar_arr = np.full_like(rho_arr, 12.0)
-    zbar_arr = np.full_like(rho_arr, 6.0)
-    xa_2d = np.ones((48, 1), dtype=np.float64)
-    azion_c = np.array([6.0], dtype=np.float64)
-    acmi_c = np.array([12.0], dtype=np.float64)
-    a_c = np.array([12.0], dtype=np.float64)
-
-    helm_p = np.asarray(
-        _eos.eval_helm_eos_zones(
-            t_arr, rho_arr, abar_arr, zbar_arr, backend="rust"
-        ).res,
-        dtype=np.float64,
-    )[:, _eos.I_LN_PGAS]
-    pc_p = np.asarray(
-        _eos.eval_pc_eos_zones(
-            rho_arr,
-            t_arr,
-            abar_arr,
-            zbar_arr,
-            xa_2d,
-            azion_c,
-            acmi_c,
-            backend="rust",
-        ).res,
-        dtype=np.float64,
-    )[:, _eos.I_LN_PGAS]
-    skye_p = np.asarray(
-        _eos.eval_skye_eos_zones(
-            rho_arr,
-            t_arr,
-            abar_arr,
-            zbar_arr,
-            xa_2d,
-            [6],
-            acmi_c,
-            a_c,
-            backend="rust",
-        ).res,
-        dtype=np.float64,
-    )[:, _eos.I_LN_PGAS]
-
-    ax[1].axhline(0.0, color=_style.INK_2, ls=":", lw=0.9, alpha=0.6)
-    ax[1].plot(
-        log10_rho,
-        pc_p - helm_p,
-        color=_style.COOL,
-        lw=1.7,
-        ls="--",
-        label=r"PC $-$ HELM ($\mathrm{C}^{12}$)",
-    )
-    ax[1].plot(
-        log10_rho,
-        skye_p - helm_p,
-        color=_style.BRAND,
-        lw=1.8,
-        label=r"Skye $-$ HELM ($\mathrm{C}^{12}$)",
-    )
-    ax[1].set_xlim(2.0, 7.5)
-    ax[1].set_xlabel(r"Density [$\log_{10}(\rho/\mathrm{g\,cm^{-3}})$]")
-    ax[1].set_ylabel(r"Coulomb Shift [$\Delta \ln P_{\mathrm{gas}}$]")
-    ax[1].legend(loc="lower left", fontsize=8.5)
-    _style.save_fig(fig, out_dir / "wave3a_benchmark_staircase.png")

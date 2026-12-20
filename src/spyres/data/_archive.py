@@ -5,13 +5,17 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import lzma
 import os
 import pathlib
 import shutil
+import ssl
 import subprocess
 import tarfile
+import time
 import tomllib
+import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from typing import IO, TYPE_CHECKING
@@ -25,6 +29,11 @@ RUNTIME_CACHE_SCHEMA_VERSION: int = 1
 # such as the OP monochromatic opacity data on Zenodo).
 SINGLE_FILE_KINDS: frozenset[str] = frozenset({"single_zst", "single_xz"})
 TAR_KINDS: frozenset[str] = frozenset({"tar_zst", "tar_xz"})
+# Download retry policy for release archives (`#1930`): five attempts in
+# total with exponential backoff of 2, 4, 8 and 16 s between them.
+_DOWNLOAD_ATTEMPTS: int = 5
+_DOWNLOAD_BACKOFF_SEC: float = 2.0
+_DOWNLOAD_CHUNK_BYTES: int = 4 * 1024 * 1024
 _LEGACY_DATA_CACHE_ENTRIES: tuple[str, ...] = (
     "eos_4d_slices",
     "ionization_full.bin",
@@ -213,8 +222,71 @@ def _stamp_path(root: pathlib.Path, bundle: ReleaseBundle) -> pathlib.Path:
     return root / ".stamps" / f"{bundle.name}.{short}.ready"
 
 
-def _download_archive(url: str, dst: pathlib.Path, expected_size: int) -> None:
-    """Stream ``url`` to ``dst`` with optional ``GITHUB_TOKEN`` header."""
+def _is_transient_download_error(exc: BaseException) -> bool:
+    """Return whether ``exc`` is a network failure worth retrying (`#1930`).
+
+    HTTP 429 and 5xx answers, dropped or reset connections (including
+    ``BrokenPipeError`` and ``http.client.RemoteDisconnected``), timeouts,
+    truncated bodies, TLS errors mid-stream and other URL errors are
+    transient. Any other HTTP status is not, and neither is a failed
+    certificate check, bare or wrapped in a ``URLError``.
+    """
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code == 429 or 500 <= exc.code < 600
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return False
+    if isinstance(exc, urllib.error.URLError):
+        return not isinstance(exc.reason, ssl.SSLCertVerificationError)
+    return isinstance(
+        exc,
+        (
+            ConnectionError,
+            TimeoutError,
+            ssl.SSLError,
+            http.client.IncompleteRead,
+        ),
+    )
+
+
+def _content_range_start(value: str | None) -> int | None:
+    """Parse the first byte offset of a ``Content-Range: bytes N-M/T``."""
+    if value is None:
+        return None
+    unit, _, spec = value.strip().partition(" ")
+    first, sep, _ = spec.partition("-")
+    if unit.lower() != "bytes" or not sep or not first.strip().isdigit():
+        return None
+    return int(first)
+
+
+def _download_archive(
+    url: str,
+    dst: pathlib.Path,
+    expected_size: int,
+    *,
+    attempts: int = _DOWNLOAD_ATTEMPTS,
+    backoff_sec: float = _DOWNLOAD_BACKOFF_SEC,
+) -> None:
+    """Stream ``url`` to ``dst`` with optional ``GITHUB_TOKEN`` header.
+
+    Transient network failures are retried up to ``attempts`` times in
+    total, sleeping ``backoff_sec * 2**k`` seconds before retry ``k + 1``
+    (`#1930`). A stream that ends cleanly but short of ``expected_size``
+    counts as a transient failure too. A retry resumes from the partial
+    file with a ``Range`` request when the server answers ``206 Partial
+    Content`` from the requested offset, and starts again from byte zero
+    otherwise. The final file must match ``expected_size`` exactly (when
+    positive); the archive checksum is verified afterwards by
+    :func:`_install_archive`.
+
+    Raises:
+        ValueError: If ``attempts`` is below one, or the file differs from
+            ``expected_size`` after the last attempt (short) or any
+            attempt (long).
+        RuntimeError: If the last attempt fails with a transient error.
+    """
+    if attempts < 1:
+        raise ValueError(f"attempts must be at least 1, got {attempts}")
     headers = {"User-Agent": "SPYRES-Data-Fetch/1.0"}
     token = (
         os.environ.get("GITHUB_TOKEN", "").strip()
@@ -222,16 +294,65 @@ def _download_archive(url: str, dst: pathlib.Path, expected_size: int) -> None:
     )
     if token and "github.com/" in url:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers)
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_suffix(f".part.{os.getpid()}")
     try:
-        with (
-            urllib.request.urlopen(req, timeout=120) as resp,
-            tmp.open("wb") as out,
-        ):
-            while chunk := resp.read(4 * 1024 * 1024):
-                out.write(chunk)
+        tmp.unlink(missing_ok=True)
+        last_exc: BaseException | None = None
+        for attempt in range(attempts):
+            if attempt > 0:
+                time.sleep(backoff_sec * 2 ** (attempt - 1))
+            offset = tmp.stat().st_size if tmp.exists() else 0
+            if 0 < expected_size <= offset:
+                # A previous attempt received every byte and then failed;
+                # an oversized partial file is discarded and refetched.
+                if offset == expected_size:
+                    last_exc = None
+                    break
+                tmp.unlink()
+                offset = 0
+            req_headers = dict(headers)
+            if offset > 0:
+                req_headers["Range"] = f"bytes={offset}-"
+            req = urllib.request.Request(url, headers=req_headers)
+            try:
+                with urllib.request.urlopen(req, timeout=120) as resp:
+                    status = getattr(resp, "status", 200)
+                    resume = (
+                        offset > 0
+                        and status == 206
+                        and _content_range_start(
+                            resp.headers.get("Content-Range")
+                        )
+                        == offset
+                    )
+                    if offset > 0 and status == 206 and not resume:
+                        # A partial answer from the wrong offset cannot be
+                        # spliced in: drop the partial file and retry.
+                        tmp.unlink()
+                        raise urllib.error.URLError(
+                            "server answered a Range request for byte "
+                            f"{offset} with an unexpected Content-Range"
+                        )
+                    with tmp.open("ab" if resume else "wb") as out:
+                        while chunk := resp.read(_DOWNLOAD_CHUNK_BYTES):
+                            out.write(chunk)
+            except Exception as exc:
+                if not _is_transient_download_error(exc):
+                    raise
+                last_exc = exc
+                continue
+            last_exc = None
+            if 0 < expected_size and tmp.stat().st_size < expected_size:
+                # A clean early EOF: retry while attempts remain; after
+                # the last one the size check below raises.
+                continue
+            break
+        if last_exc is not None:
+            raise RuntimeError(
+                f"Download of {dst.name} failed after {attempts} attempts; "
+                f"last error: {last_exc!r}"
+            ) from last_exc
         actual_size = tmp.stat().st_size
         if expected_size > 0 and actual_size != expected_size:
             raise ValueError(

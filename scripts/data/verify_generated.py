@@ -287,6 +287,7 @@ _ALL_NON_RUST_TARGETS: tuple[str, ...] = (
     "rates_state_fixture",
     "mesa_terminations",
     "extras_routines",
+    "internal_writes",
     "autodiff_minmax_order",
     "binary_assets",
     "glibc_provenance",
@@ -320,6 +321,8 @@ _RATES_STATE_FILES: tuple[str, ...] = (
 
 _MESA_TERMINATIONS_TOML = "benchmarks/history_harness/mesa_terminations.toml"
 _EXTRAS_ROUTINES_TOML = "benchmarks/history_harness/extras_routines.toml"
+_INTERNAL_WRITES_TOML = "benchmarks/migration_map/internal_writes.toml"
+_NAMELIST_KEYS_TXT = "crates/spyres-schema/data/mesa_26_4_1_namelist_keys.txt"
 _MINMAX_ORDER_TXT = (
     "benchmarks/fortran_mesa/autodiff_support_int/int_minmax_operand_order.txt"
 )
@@ -406,11 +409,7 @@ _REGISTERED_EXTERNAL_GENERATED_PATHS: dict[str, str] = {
         "rsp_check_2nd_crossing/PROVENANCE.toml"
     ): "scripts/mesa_reference/extract_artifact_reference.py",
     "docs/api_coverage_allowlist.toml": "scripts/docs/check_api_coverage.py",
-    "docs/benchmarks/kernel-scorecards.md": (
-        "scripts/docs/render_benchmark_pages.py"
-    ),
     "docs/benchmarks/known-gaps.md": "scripts/docs/render_known_gaps_page.py",
-    "docs/benchmarks/overview.md": "scripts/docs/render_benchmark_pages.py",
     "docs/benchmarks/pgstar-coverage.md": (
         "scripts/docs/render_pgstar_coverage.py"
     ),
@@ -487,6 +486,7 @@ _NON_RUST_VERIFIED_IDS: frozenset[str] = frozenset(
         "rates_state_fixture",
         "mesa_terminations",
         "extras_routines",
+        "internal_writes",
         "autodiff_minmax_order",
         "binary_assets",
     }
@@ -513,7 +513,7 @@ _STATIC_TARGET_ALIASES: dict[str, tuple[str, ...]] = {
         "hdf5_min_digests",
         "rates_state_fixture",
     ),
-    "audit": ("mesa_terminations", "extras_routines"),
+    "audit": ("mesa_terminations", "extras_routines", "internal_writes"),
     "data": (
         "nets_bin",
         "ion_tables",
@@ -557,6 +557,9 @@ _STATIC_TARGET_ALIASES: dict[str, tuple[str, ...]] = {
     "extras_routines": ("extras_routines",),
     "extras_routines.toml": ("extras_routines",),
     _EXTRAS_ROUTINES_TOML: ("extras_routines",),
+    "internal_writes": ("internal_writes",),
+    "internal_writes.toml": ("internal_writes",),
+    _INTERNAL_WRITES_TOML: ("internal_writes",),
     "minmax": ("autodiff_minmax_order",),
     "minmax_operand_order": ("autodiff_minmax_order",),
     "INT_MINMAX_DST_FIRST": ("autodiff_minmax_order",),
@@ -1727,6 +1730,90 @@ def _verify_extras_routines(
     )
 
 
+def _verify_internal_writes(
+    cfg: VerifyConfig, explicit: bool
+) -> CheckResult | None:
+    """Check ``internal_writes.toml`` against MESA via extractor script."""
+    del explicit
+    gen = "scripts/audit/extract_internal_writes.py"
+    missing = _check_paths_present(
+        cfg.repo_root,
+        "internal_writes",
+        "audit_ledger",
+        _INTERNAL_WRITES_TOML,
+        gen,
+    )
+    if missing is not None:
+        return missing
+    keys_path = cfg.repo_root / _NAMELIST_KEYS_TXT
+    if not keys_path.is_file():
+        return CheckResult(
+            "internal_writes",
+            "audit_ledger",
+            _INTERNAL_WRITES_TOML,
+            gen,
+            STATUS_ERROR,
+            f"missing namelist keys file: {_NAMELIST_KEYS_TXT}",
+        )
+    if cfg.mesa_dir is None:
+        return CheckResult(
+            "internal_writes",
+            "audit_ledger",
+            _INTERNAL_WRITES_TOML,
+            gen,
+            STATUS_SKIP,
+            "requires --mesa-dir",
+        )
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(cfg.repo_root / gen),
+            "--mesa-dir",
+            str(cfg.mesa_dir),
+            "--keys-file",
+            str(keys_path),
+            "--catalogue",
+            str(cfg.repo_root / _INTERNAL_WRITES_TOML),
+            "--check",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    committed = (cfg.repo_root / _INTERNAL_WRITES_TOML).read_bytes()
+    if proc.returncode == 0:
+        return CheckResult(
+            "internal_writes",
+            "audit_ledger",
+            _INTERNAL_WRITES_TOML,
+            gen,
+            STATUS_PASS,
+            proc.stdout.strip()
+            or "internal_writes.toml matches MESA internal control writes",
+            {"sha256": _sha256_bytes(committed), "size_bytes": len(committed)},
+        )
+    stderr = proc.stderr.strip()
+    if proc.returncode == 1 and not stderr.startswith("ERROR:"):
+        return CheckResult(
+            "internal_writes",
+            "audit_ledger",
+            _INTERNAL_WRITES_TOML,
+            gen,
+            STATUS_DRIFT,
+            "internal_writes.toml differs from MESA internal control writes",
+            {"stdout": proc.stdout.strip(), "stderr": stderr},
+        )
+    return CheckResult(
+        "internal_writes",
+        "audit_ledger",
+        _INTERNAL_WRITES_TOML,
+        gen,
+        STATUS_ERROR,
+        f"extract_internal_writes.py exited with code {proc.returncode}",
+        {"stdout": proc.stdout.strip(), "stderr": stderr},
+    )
+
+
 def _verify_autodiff_minmax_order(
     cfg: VerifyConfig, explicit: bool
 ) -> CheckResult | None:
@@ -2560,6 +2647,13 @@ def _non_rust_target_specs(
             _EXTRAS_ROUTINES_TOML,
             "scripts/audit/render_extras_routines.py",
             _verify_extras_routines,
+        ),
+        (
+            "internal_writes",
+            "audit_ledger",
+            _INTERNAL_WRITES_TOML,
+            "scripts/audit/extract_internal_writes.py",
+            _verify_internal_writes,
         ),
         (
             "autodiff_minmax_order",

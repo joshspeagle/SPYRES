@@ -326,10 +326,31 @@ pub fn format_rsp_map_rows(
                         .get(kk)
                         .map_or(0.0, |c| c[cid - 1]),
                     RspMapColumn::Builtin(_) => 0.0,
-                    RspMapColumn::Extra(idx) => extra_cols
-                        .get(*idx)
-                        .and_then(|(_, vals)| vals.get(kk).copied())
-                        .unwrap_or(f64::NAN),
+                    RspMapColumn::Extra(idx) => {
+                        let (_, vals) =
+                            extra_cols.get(*idx).ok_or_else(|| {
+                                StarError::InvalidInput(format!(
+                                    "format_rsp_map_rows: missing extra \
+                                     profile column index {idx} (len {}); \
+                                     upstream get_profile_val indexes \
+                                     extra_profile_col_vals unchecked \
+                                     (star/private/profile_getval.f90:254-257; \
+                                     #169, #1974)",
+                                    extra_cols.len()
+                                ))
+                            })?;
+                        *vals.get(kk).ok_or_else(|| {
+                            StarError::InvalidInput(format!(
+                                "format_rsp_map_rows: extra profile column \
+                                 {idx} length {} is shorter than zone index \
+                                 {k}; upstream get_profile_val indexes \
+                                 extra_profile_col_vals unchecked \
+                                 (star/private/profile_getval.f90:254-257; \
+                                 #169, #1974)",
+                                vals.len()
+                            ))
+                        })?
+                    }
                 };
                 out.push(' ');
                 write_mesa_d18_10(&mut out, v);
@@ -435,6 +456,58 @@ mod read_map_specs_tests {
         let (_, cols) = parse_rsp_map_columns("log\n", "m", &["log"])
             .expect("extra column named log");
         assert_eq!(cols, vec![RspMapColumn::Extra(0)]);
+    }
+
+    #[test]
+    fn format_rsp_map_rows_rejects_missing_or_short_extra_column() {
+        use crate::controls::{StarControls, StarError, StarJobControls};
+
+        let mut model = crate::init::zams::load_zams_model(
+            StarControls {
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("zams");
+        model.aux.center_degeneracy = Some(0.0);
+        let cols = [RspMapColumn::Extra(0)];
+
+        let missing = super::format_rsp_map_rows(&model, &cols, &[], 1, 1, 0.0)
+            .expect_err("missing extra col index must error loudly");
+        assert!(
+            matches!(missing, StarError::InvalidInput(ref msg)
+                if msg.contains("#169") && msg.contains("#1974")),
+            "{missing}"
+        );
+
+        let short_vals = vec![1.5_f64; model.nz - 2];
+        let short = super::format_rsp_map_rows(
+            &model,
+            &cols,
+            &[(String::from("my_extra"), short_vals)],
+            1,
+            1,
+            0.0,
+        )
+        .expect_err("short extra col must error loudly");
+        assert!(
+            matches!(short, StarError::InvalidInput(ref msg)
+                if msg.contains("#169") && msg.contains("#1974")),
+            "{short}"
+        );
+
+        let ok_vals = vec![1.5_f64; model.nz];
+        let rows = super::format_rsp_map_rows(
+            &model,
+            &cols,
+            &[(String::from("my_extra"), ok_vals)],
+            1,
+            1,
+            0.0,
+        )
+        .expect("full extra col succeeds");
+        assert!(rows.contains("  0.1500000000D+01"), "{rows}");
     }
 }
 

@@ -1086,7 +1086,7 @@ fn verify_other_hooks(t: &mut OracleTable, m: &mut StarModel) {
     t.assert_r(
         "oth_netget_1",
         "eps_nuc",
-        r_ng.expect("net_get").eval.eps_nuc,
+        r_ng.expect("net_get").eval.eps_nuc.unwrap(),
     );
 
     let neu_res = null_other_neu(

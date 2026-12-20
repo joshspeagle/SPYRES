@@ -349,6 +349,9 @@ pub fn burn_1_zone_with_screening(
                         }
                     }
                     if let Some(dfdy) = dfdy_out {
+                        let d_dxdt_dx = d_dxdt_dx.ok_or_else(|| {
+                            NetError::unset_after_just_dxdt("d_dxdt_dx")
+                        })?;
                         for i in 0..species {
                             let a_i = aion[i];
                             let row = i * species;

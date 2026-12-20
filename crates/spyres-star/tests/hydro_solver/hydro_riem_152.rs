@@ -144,7 +144,7 @@ fn test_expected_non_hse_term_local_v_flag_and_u_flag_exclusion() {
     m.ln_t_old = vec![5.0 * LN10, 5.0 * LN10, 3.0 * LN10];
 
     // `local_v_flag == true` at zone 1 (`logT_old = 5 >= 4`): `-dxh_v/dt`.
-    let res_local_true = expected_non_hse_term(&mut m, 1);
+    let res_local_true = expected_non_hse_term(&mut m, 1).expect("tdc");
     let exp_val_true = -(m.v[1] - m.v_start[1]) / m.dt;
     assert_close(
         "local_v_flag true val",
@@ -162,7 +162,7 @@ fn test_expected_non_hse_term_local_v_flag_and_u_flag_exclusion() {
     );
 
     // `local_v_flag == false` at zone 2 (`logT_old = 3 < 4`): `-2*v/dt`.
-    let res_local_false = expected_non_hse_term(&mut m, 2);
+    let res_local_false = expected_non_hse_term(&mut m, 2).expect("tdc");
     let exp_val_false = -2.0 * m.v[2] / m.dt;
     assert_close(
         "local_v_flag false val",
@@ -185,7 +185,7 @@ fn test_expected_non_hse_term_local_v_flag_and_u_flag_exclusion() {
     let mut uq = StarAdOrder1::constant(120.0);
     uq.d1[I_V_00] = -0.3;
     m.aux.uq_ad[1] = uq;
-    let res_drag_uq = expected_non_hse_term(&mut m, 1);
+    let res_drag_uq = expected_non_hse_term(&mut m, 1).expect("tdc");
     let exp_drag_val =
         exp_val_true - m.controls.drag_coefficient * m.v[1] / m.dt + 120.0;
     let exp_drag_dv = -1.0 / m.dt - m.controls.drag_coefficient / m.dt - 0.3;
@@ -207,7 +207,7 @@ fn test_expected_non_hse_term_local_v_flag_and_u_flag_exclusion() {
     mu.u = vec![2.0e5, 3.0e5, 4.0e5];
     mu.u_start = vec![0.0; 3];
     mu.aux.uq_ad[1] = uq;
-    let res_u = expected_non_hse_term(&mut mu, 1);
+    let res_u = expected_non_hse_term(&mut mu, 1).expect("tdc");
     assert_close("u_flag excludes accel/drag/uq", res_u.val, 0.0, 0.0, 0.0);
     assert_eq!(res_u.d1, [0.0; NUM_STAR_AD_VARS]);
 }
@@ -552,7 +552,7 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
         calc_ptot_cell_ad(&m, 1, false, false).expect("calc_ptot_cell_ad");
     let ptot1_shift =
         calc_ptot_cell_ad(&m, 1, true, false).expect("calc_ptot_cell_ad");
-    let (alfa, beta) = m.get_face_weights(1);
+    let (alfa, beta) = m.get_face_weights(1).expect("face weights");
     let rho_face = alfa * m.rho[1] + beta * m.rho[0];
     let mlt_now = m.controls.mlt_pturb_factor
         * spyres_math::pow2(m.aux.mlt_vc_old[1])
@@ -1030,31 +1030,40 @@ fn test_brunt_disabled_returns_nan_and_eval_surf_bc_rsp_and_irrad_uses_m() {
     m_no_b.controls.calculate_brunt_b = false;
     do_brunt_b(&mut m_no_b).expect("do_brunt_b disabled");
     do_brunt_n2(&mut m_no_b).expect("do_brunt_n2 disabled");
-    assert!(m_no_b.brunt_b.iter().all(|v| v.is_nan()));
+    assert!(m_no_b
+        .brunt_b
+        .iter()
+        .all(|v| v.to_bits() == spyres_utils::nan::SNAN_64));
     assert!(m_no_b
         .aux
         .mixing
         .unsmoothed_brunt_b
         .iter()
-        .all(|v| v.is_nan()));
-    assert!(m_no_b.brunt_n2.iter().all(|v| v.is_nan()));
+        .all(|v| v.to_bits() == spyres_utils::nan::SNAN_64));
+    assert!(m_no_b
+        .brunt_n2
+        .iter()
+        .all(|v| v.to_bits() == spyres_utils::nan::SNAN_64));
     assert!(m_no_b
         .aux
         .brunt_n2_composition_term
         .iter()
-        .all(|v| v.is_nan()));
+        .all(|v| v.to_bits() == spyres_utils::nan::SNAN_64));
 
     let mut m_no_n2 = model.clone();
     m_no_n2.controls.calculate_brunt_n2 = false;
     do_brunt_b(&mut m_no_n2).expect("do_brunt_b enabled");
     do_brunt_n2(&mut m_no_n2).expect("do_brunt_n2 disabled");
     assert!(m_no_n2.brunt_b.iter().all(|v| v.is_finite()));
-    assert!(m_no_n2.brunt_n2.iter().all(|v| v.is_nan()));
+    assert!(m_no_n2
+        .brunt_n2
+        .iter()
+        .all(|v| v.to_bits() == spyres_utils::nan::SNAN_64));
     assert!(m_no_n2
         .aux
         .brunt_n2_composition_term
         .iter()
-        .all(|v| v.is_nan()));
+        .all(|v| v.to_bits() == spyres_utils::nan::SNAN_64));
 
     // 2. `eval_surf_bc` with `rsp_flag` sets `T_surf = T(1)` and `P_surf = Peos(1)`
     //    with zero partials and tolerates `opacity[0] == 0.0`.
@@ -1189,13 +1198,18 @@ fn test_m4_b2_brunt_atm_and_temp_edge_parity() {
     m_t.controls.use_dprad_dm_form_of_t_gradient_eqn = true;
     m_t.controls.stop_for_bad_nums = true;
     m_t.save_start_values().expect("save_start_values");
-    m_t.lum[1] = f64::NAN;
+    m_t.lum[1] = f64::from_bits(0x7FF8_0000_0000_0000);
     let nvar = m_t.layout.nvar_hydro;
     let mut sys = HenyeySystem::new(m_t.nz, nvar, vec![1.0; m_t.nz * nvar]);
     let err_t = try_do1_temperature_eqn(&m_t, 1, &mut sys)
         .expect_err("NaN residual aborts fatally");
     assert!(!err_t.is_retriable());
-    assert!(sys.equ[nvar + m_t.layout.i_equ_l].is_nan());
+    // `hydro_temperature.f90:98` / `hydro_temperature.o:0x6db` applies `unary_minus_self`
+    // (`xorpd` sign-bit flip), turning `+0x7FF8_0000_0000_0000` into `0xFFF8_0000_0000_0000`.
+    assert_eq!(
+        sys.equ[nvar + m_t.layout.i_equ_l].to_bits(),
+        0xFFF8_0000_0000_0000
+    );
 }
 
 /// `extra_pressure` as an `other_pressure` hook sets it: one
@@ -1259,7 +1273,7 @@ fn test_face_work_extra_p_time_weights_neighbouring_cells() {
             .expect("eval1_work_v_flag_ad");
         m.controls.use_other_pressure = false;
         let extra_p = if k > 0 {
-            let (alfa, beta) = m.get_face_weights(k);
+            let (alfa, beta) = m.get_face_weights(k).expect("face weights");
             alfa * m.aux.extra_pressure[k]
                 + beta * m.aux.extra_pressure[k - 1].shift_m1()
         } else {

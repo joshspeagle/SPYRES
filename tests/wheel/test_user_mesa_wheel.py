@@ -146,7 +146,7 @@ def _verify_wheel_contents(whl_path: pathlib.Path) -> None:
 
     for required_member in (
         "spyres/testing/compare/_artifacts_cli.py",
-        "spyres/testing/compare/golden.py",
+        "spyres/testing/compare/reference_output.py",
         "spyres/testing/harness/_restart_cli.py",
         "spyres/testing/harness/_stage_logs_runner.py",
         "spyres/testing/harness/_trace_types.py",
@@ -232,9 +232,9 @@ def test_built_wheel_runs_user_mesa_directory_without_dev_extra(
             "-c",
             "import spyres, spyres._rust, spyres.star, spyres.binary, "
             "spyres.astero; "
-            "from spyres.testing.compare import golden; "
-            "assert len(golden.parse_golden_text('t T\\n  f(1) 1.0D+00\\n'))"
-            " == 1; "
+            "from spyres.testing.compare import reference_output; "
+            "assert len(reference_output.parse_golden_text("
+            "'t T\\n  f(1) 1.0D+00\\n')) == 1; "
             "print(spyres.__file__); print(spyres._rust.__file__)",
         ]
     )
