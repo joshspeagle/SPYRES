@@ -15,6 +15,21 @@ DEFAULT_EVIDENCE_ALLOWLIST_NAME: str = "migration_map_evidence_allowlist.toml"
 DEFAULT_CASE_MANIFEST_RELPATH: pathlib.Path = (
     pathlib.Path("benchmarks") / "history_harness" / "case_manifest.toml"
 )
+_GYRE_SOURCES_TSV_RELPATH: pathlib.Path = (
+    pathlib.Path("crates")
+    / "spyres-gyre"
+    / "tests"
+    / "data"
+    / "gyre_8_1"
+    / "SOURCES.tsv"
+)
+_PORT_MANIFEST_DIR_RELPATH: pathlib.Path = (
+    pathlib.Path("benchmarks") / "dashboard" / "port_manifest"
+)
+_PORT_MANIFEST_FILE_RELPATH: pathlib.Path = (
+    pathlib.Path("benchmarks") / "dashboard" / "port_manifest.toml"
+)
+_BUNDLE_EXCLUDED_SUFFIXES: frozenset[str] = frozenset({".F90", ".fypp", ".fpp"})
 
 M0_SEED_IDENTITY_KEYS: frozenset[tuple[str, ...]] = frozenset(
     {
@@ -114,6 +129,10 @@ class ValidationReport:
     counts_by_kind: dict[str, int]
     counts_by_status: dict[str, int]
     errors: tuple[str, ...]
+    routine_table_count: int = 0
+    routine_override_count: int = 0
+    deferred_issue_count: int = 0
+    github_snapshot: str = ""
     warnings: tuple[str, ...] = ()
     warnings_by_fragment: dict[str, int] = dataclasses.field(
         default_factory=dict
@@ -128,6 +147,10 @@ class ValidationReport:
             "files_checked": list(self.files_checked),
             "entry_count": self.entry_count,
             "internal_write_count": self.internal_write_count,
+            "routine_table_count": self.routine_table_count,
+            "routine_override_count": self.routine_override_count,
+            "deferred_issue_count": self.deferred_issue_count,
+            "github_snapshot": self.github_snapshot,
             "counts_by_kind": dict(self.counts_by_kind),
             "counts_by_status": dict(self.counts_by_status),
             "errors": list(self.errors),
@@ -369,21 +392,96 @@ def _check_rust_target(
             f"{origin}: rust_target line {parsed.line_end} exceeds "
             f"{rel_path} length ({line_count})"
         )
-    if parsed.symbol is not None and not _rust_symbol_exists(
-        stripped, parsed.symbol
+    for sym_path in parsed.symbols:
+        if not _rust_symbol_exists(stripped, sym_path):
+            errors.append(
+                f"{origin}: unresolved Rust symbol {sym_path!r} in {rel_path}"
+            )
+
+
+def _is_bundle_omitted_mesa_path(
+    rel_path: str,
+    mesa_dir: pathlib.Path,
+) -> bool:
+    """Return True when ``rel_path`` is omitted by the CI test-inputs tree."""
+    if rel_path.startswith("gyre/gyre/") and (
+        (mesa_dir / "SHA256SUMS.tsv").is_file()
+        or (mesa_dir / "gyre" / "gyre-8.1.tar.gz").is_file()
     ):
-        errors.append(
-            f"{origin}: unresolved Rust symbol {parsed.symbol!r} in {rel_path}"
-        )
+        return True
+    return (
+        pathlib.Path(rel_path).suffix in _BUNDLE_EXCLUDED_SUFFIXES
+        and (mesa_dir / "SHA256SUMS.tsv").is_file()
+    )
+
+
+def _load_bundled_mesa_line_counts(repo_root: pathlib.Path) -> dict[str, int]:
+    """Load committed line counts for sources omitted from CI test inputs."""
+    counts: dict[str, int] = {}
+    gyre_tsv = repo_root / _GYRE_SOURCES_TSV_RELPATH
+    if gyre_tsv.is_file():
+        for raw_line in gyre_tsv.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) < 2:
+                continue
+            try:
+                line_count = int(parts[1])
+            except ValueError:
+                continue
+            if line_count > 0:
+                counts[f"gyre/gyre/{parts[0]}"] = line_count
+
+    pm_dir = repo_root / _PORT_MANIFEST_DIR_RELPATH
+    pm_files: list[pathlib.Path]
+    if pm_dir.is_dir():
+        pm_files = [
+            path
+            for path in sorted(pm_dir.glob("*.toml"))
+            if not path.name.startswith("_")
+        ]
+    else:
+        pm_single = repo_root / _PORT_MANIFEST_FILE_RELPATH
+        pm_files = [pm_single] if pm_single.is_file() else []
+
+    for pm_path in pm_files:
+        try:
+            raw = tomllib.loads(pm_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            continue
+        files = raw.get("files", ())
+        if not isinstance(files, list):
+            continue
+        for entry in files:
+            if not isinstance(entry, dict):
+                continue
+            up = entry.get("upstream_path")
+            n_lines = entry.get("upstream_lines")
+            if (
+                isinstance(up, str)
+                and type(n_lines) is int
+                and n_lines > 0
+                and (
+                    up.startswith("gyre/gyre/")
+                    or pathlib.Path(up).suffix in _BUNDLE_EXCLUDED_SUFFIXES
+                )
+                and up not in counts
+            ):
+                counts[up] = n_lines
+    return counts
 
 
 def _check_mesa_source_file(
     raw_source: str,
     *,
     origin: str,
+    repo_root: pathlib.Path,
     mesa_dir: pathlib.Path,
     resolved_mesa: pathlib.Path,
     line_cache: dict[str, int | None],
+    manifest_lines_cache: list[dict[str, int] | None],
     errors: list[str],
 ) -> None:
     try:
@@ -398,14 +496,19 @@ def _check_mesa_source_file(
             resolved = candidate.resolve()
         except OSError:
             resolved = candidate
-        if (
-            not resolved.is_relative_to(resolved_mesa)
-            or not candidate.is_file()
-        ):
+        if not resolved.is_relative_to(resolved_mesa):
             line_cache[rel_path] = None
-        else:
+        elif candidate.is_file():
             text = candidate.read_text(encoding="utf-8", errors="replace")
             line_cache[rel_path] = len(text.splitlines())
+        elif _is_bundle_omitted_mesa_path(rel_path, mesa_dir):
+            manifest_lines = manifest_lines_cache[0]
+            if manifest_lines is None:
+                manifest_lines = _load_bundled_mesa_line_counts(repo_root)
+                manifest_lines_cache[0] = manifest_lines
+            line_cache[rel_path] = manifest_lines.get(rel_path)
+        else:
+            line_cache[rel_path] = None
 
     line_count = line_cache[rel_path]
     if line_count is None:
@@ -718,6 +821,8 @@ def check_migration_map(
     repo_root: pathlib.Path,
     *,
     mesa_dir: pathlib.Path | None = None,
+    include_routines: bool = True,
+    github_snapshot: pathlib.Path | None = None,
     evidence_allowlist: pathlib.Path | None = None,
 ) -> ValidationReport:
     """Validate migration-map fragments against schema and repository sources.
@@ -727,6 +832,10 @@ def check_migration_map(
         repo_root: Repository root containing ``crates/*/src/`` Rust sources.
         mesa_dir: Optional MESA 26.4.1 root directory; when provided, every
             ``mesa_source`` file and line range is also checked on disk.
+        include_routines: When ``True`` (default), include ``routine_table``
+            entries built from ``benchmarks/dashboard/``.
+        github_snapshot: Optional path to an offline GitHub snapshot JSON file
+            (defaults to ``benchmarks/dashboard/github_snapshot.json``).
         evidence_allowlist: Optional path to a transitional evidence allowlist
             TOML file. When omitted, ``map_dir.parent /
             migration_map_evidence_allowlist.toml`` is loaded if present.
@@ -750,6 +859,9 @@ def check_migration_map(
             counts_by_kind={k.value: 0 for k in schema.EntryKind},
             counts_by_status={s.value: 0 for s in schema.MigrationStatus},
             errors=tuple(errors),
+            github_snapshot=(
+                str(github_snapshot) if github_snapshot is not None else ""
+            ),
             warnings=(),
             warnings_by_fragment={},
         )
@@ -776,12 +888,18 @@ def check_migration_map(
         allowlist.fragments if allowlist is not None else frozenset()
     )
 
-    loaded, load_errors = store.collect_map_state(map_dir)
+    loaded, load_errors = store.collect_map_state(
+        map_dir,
+        repo_root=repo_root,
+        include_routines=include_routines,
+        github_snapshot=github_snapshot,
+    )
     errors.extend(load_errors)
 
     resolved_root = repo_root.resolve()
     rust_cache: dict[str, tuple[int, str] | None] = {}
     mesa_cache: dict[str, int | None] = {}
+    manifest_lines_cache: list[dict[str, int] | None] = [None]
     resolved_mesa = mesa_dir.resolve() if mesa_dir is not None else None
 
     for idx, entry in enumerate(loaded.entries):
@@ -812,9 +930,11 @@ def check_migration_map(
             _check_mesa_source_file(
                 entry.mesa_source,
                 origin=origin,
+                repo_root=repo_root,
                 mesa_dir=mesa_dir,
                 resolved_mesa=resolved_mesa,
                 line_cache=mesa_cache,
+                manifest_lines_cache=manifest_lines_cache,
                 errors=errors,
             )
 
@@ -846,9 +966,11 @@ def check_migration_map(
             _check_mesa_source_file(
                 iw.mesa_source,
                 origin=origin,
+                repo_root=repo_root,
                 mesa_dir=mesa_dir,
                 resolved_mesa=resolved_mesa,
                 line_cache=mesa_cache,
+                manifest_lines_cache=manifest_lines_cache,
                 errors=errors,
             )
 
@@ -891,6 +1013,10 @@ def check_migration_map(
         counts_by_kind=loaded.kind_counts(),
         counts_by_status=loaded.status_counts(),
         errors=tuple(errors),
+        routine_table_count=loaded.routine_table_count,
+        routine_override_count=loaded.routine_override_count,
+        deferred_issue_count=loaded.deferred_issue_count,
+        github_snapshot=loaded.github_snapshot,
         warnings=tuple(warnings),
         warnings_by_fragment=dict(sorted(warnings_by_fragment.items())),
     )

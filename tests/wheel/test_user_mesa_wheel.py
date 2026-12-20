@@ -231,17 +231,18 @@ def test_built_wheel_runs_user_mesa_directory_without_dev_extra(
             str(v_py),
             "-c",
             "import spyres, spyres._rust, spyres.star, spyres.binary, "
-            "spyres.astero; "
-            "from spyres.testing.compare import golden; "
-            "assert golden.is_fortran_float_token('1.0D+00'); "
-            "assert golden.parse_fortran_float('1.0D+00') == 1.0; "
+            "spyres.astero\n"
+            "from spyres.testing.compare import golden\n"
+            "assert golden.is_fortran_float_token('1.0D+00')\n"
+            "assert golden.parse_fortran_float('1.0D+00') == 1.0\n"
             "try:\n"
             "    golden.parse_golden_text('t T\\n  f(1) 1.0D+00\\n')\n"
             "except RuntimeError as exc:\n"
             "    assert 'dev-probes' in str(exc), str(exc)\n"
             "else:\n"
-            "    raise AssertionError('expected dev-probes RuntimeError'); "
-            "print(spyres.__file__); print(spyres._rust.__file__)",
+            "    raise AssertionError('expected dev-probes RuntimeError')\n"
+            "print(spyres.__file__)\n"
+            "print(spyres._rust.__file__)\n",
         ]
     )
     assert imp.returncode == 0, imp.stderr
