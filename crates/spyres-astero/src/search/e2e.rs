@@ -568,7 +568,9 @@ fn finalize_astero_case_report(
         vec![StageRunReport {
             inlist_name: String::from("inlist"),
             steps_taken: search_rep.total_steps,
-            total_newton_iterations: search_rep.total_steps * 2,
+            // Use the measured solver counter from `last_mod` rather than an
+            // estimate (`#871`).
+            total_newton_iterations: last_mod.total_num_solver_iterations,
             total_retries: 0,
             termination_code: String::new(),
             has_termination_code: false,

@@ -160,3 +160,4 @@ nav:
       - Writing the Docs: writing.md
       - Design & Brand: design/brand.md
       - Settings Contract (v0.2.0): design/settings-contract.md
+      - Config Schema v1 (v0.2.0): design/config-schema-v1.md

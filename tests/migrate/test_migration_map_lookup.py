@@ -9,13 +9,13 @@ import os
 import pathlib
 import subprocess
 import sys
+import types
 import urllib.request
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
 import yaml
-from mkdocs.config.defaults import MkDocsConfig
-from mkdocs.structure.files import Files
 
 from spyres import cli
 from spyres.migrate import lookup, schema, store
@@ -746,9 +746,66 @@ def test_mkdocs_hooks_exposes_generated_mesa_to_spyres_files(
     assert routines_payload["total"] >= 7997
     assert len(routines_payload["rows"]) == routines_payload["total"]
 
-    # Verify mkdocs_hooks integrates migration-map generation into render &
+    # Stub mkdocs modules so this test runs in Python shards without mkdocs.
+    mkdocs_mod = types.ModuleType("mkdocs")
+    mkdocs_cfg_pkg = types.ModuleType("mkdocs.config")
+    mkdocs_cfg_mod = types.ModuleType("mkdocs.config.defaults")
+    mkdocs_cfg_mod.MkDocsConfig = object  # type: ignore[attr-defined]
+    mkdocs_struct_pkg = types.ModuleType("mkdocs.structure")
+    mkdocs_files_mod = types.ModuleType("mkdocs.structure.files")
+    mkdocs_pages_mod = types.ModuleType("mkdocs.structure.pages")
+
+    class _StubFile:
+        def __init__(self, src_uri: str, content: str) -> None:
+            self.src_uri = src_uri
+            self.content = content
+
+        @classmethod
+        def generated(
+            cls,
+            _config: Any,
+            src_uri: str,
+            *,
+            content: str = "",
+        ) -> _StubFile:
+            return cls(src_uri=src_uri, content=content)
+
+    class _StubFiles:
+        def __init__(self, items: list[_StubFile]) -> None:
+            self._items = list(items)
+
+        def get_file_from_path(self, path: str) -> _StubFile | None:
+            for item in self._items:
+                if item.src_uri == path:
+                    return item
+            return None
+
+        def remove(self, item: _StubFile) -> None:
+            self._items.remove(item)
+
+        def append(self, item: _StubFile) -> None:
+            self._items.append(item)
+
+        def __iter__(self) -> Iterator[_StubFile]:
+            return iter(self._items)
+
+    mkdocs_files_mod.File = _StubFile  # type: ignore[attr-defined]
+    mkdocs_files_mod.Files = _StubFiles  # type: ignore[attr-defined]
+    mkdocs_pages_mod.Page = object  # type: ignore[attr-defined]
+    for mod_name, mod_obj in (
+        ("mkdocs", mkdocs_mod),
+        ("mkdocs.config", mkdocs_cfg_pkg),
+        ("mkdocs.config.defaults", mkdocs_cfg_mod),
+        ("mkdocs.structure", mkdocs_struct_pkg),
+        ("mkdocs.structure.files", mkdocs_files_mod),
+        ("mkdocs.structure.pages", mkdocs_pages_mod),
+    ):
+        monkeypatch.setitem(sys.modules, mod_name, mod_obj)
+
+    # Check mkdocs_hooks integrates migration-map generation into render &
     # on_files cleanly without running slow full-history dashboard collection.
     hooks = _load_script_module("mkdocs_hooks_test_stub", HOOKS_PATH)
+    monkeypatch.delitem(sys.modules, "mkdocs_hooks_test_stub", raising=False)
     monkeypatch.setattr(
         hooks.fetch, "resolve_mesa_test_inputs_dir", lambda: REPO_ROOT
     )
@@ -810,19 +867,13 @@ def test_mkdocs_hooks_exposes_generated_mesa_to_spyres_files(
     ):
         assert expected_uri in generated
 
-    cfg = MkDocsConfig(config_file_path=str(REPO_ROOT / "mkdocs.yml"))
-    cfg.load_dict(
-        {
-            "site_name": "SPYRES",
-            "docs_dir": str(REPO_ROOT / "docs"),
-            "site_dir": str(tmp_path / "site"),
-            "plugins": [],
-        }
+    cfg = types.SimpleNamespace(
+        config_file_path=str(REPO_ROOT / "mkdocs.yml"),
+        docs_dir=str(REPO_ROOT / "docs"),
+        site_dir=str(tmp_path / "site"),
+        use_directory_urls=True,
     )
-    errs, _warns = cfg.validate()
-    assert not errs, errs
-    cfg.plugins._current_plugin = "mkdocs_hooks"
-    files_obj = Files([])
+    files_obj = _StubFiles([])
     out_files = hooks.on_files(files_obj, cfg)
     out_uris = {f.src_uri for f in out_files}
     assert "mesa-to-spyres/index.md" in out_uris

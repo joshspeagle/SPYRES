@@ -171,6 +171,7 @@ fn get_kap_errors_only_where_the_blend_is_positive() {
     check_get_kap_op_mono(&c, 10, 6.5).unwrap();
     let msg = check_get_kap_op_mono(&c, 10, 5.0).unwrap_err().to_string();
     assert!(msg.contains(OP_MONO_NOT_PORTED), "{msg}");
+    assert!(msg.contains("(#2000)"), "{msg}");
     // `'mombarg'` skips the atmosphere and the surface cell.
     let m = OpMonoControls {
         op_mono_method: String::from("mombarg"),

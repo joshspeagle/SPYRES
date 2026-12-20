@@ -129,7 +129,7 @@ None.
   - `crates/spyres-py/src/star/extras_micro_hooks_py.rs` (`extras_micro_hooks_py`): `// 'kap_lib.f90:232-233': composition derivatives not implemented.`
   - `crates/spyres-schema/src/validation.rs` (`validation`): `/// Known upstream sections not yet implemented (e.g., 'stella', 'multi_stars_job').`
   - `crates/spyres-star/src/controls/job_rotation.rs` (`job_rotation`): `/// The notes on ['set_rotation_flag_on'] about unported and unstored arrays`
-  - `crates/spyres-star/src/controls/op_mono.rs` (`op_mono`): `//! not ported yet ('#286'); see ['crate::micro::op_mono'] for the points where`
+  - `crates/spyres-star/src/controls/op_mono.rs` (`op_mono`): `//! partially ported ('#286'; remaining unported paths in '#2000'); see`
   - `crates/spyres-star/src/hydro/brunt_surf.rs` (`brunt_surf`): `/// which are not ported; the standard path calls 'kap_get' without it`
   - `crates/spyres-star/src/init/job_init.rs` (`job_init`): `/// 'fill_arrays_with_NaNs' is not ported (#1704).`
   - `crates/spyres-star/src/inlist/inventory/copy_cleaned.rs` (`copy_cleaned`): `//! Case staging helper copying MESA cases with unported control overrides stripped.`
