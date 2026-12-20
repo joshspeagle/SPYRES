@@ -395,12 +395,26 @@ def test_hooks_have_valid_scopes_and_unique_bare_names() -> None:
     hook_rows = loaded.by_kind(schema.EntryKind.HOOK)
     assert hook_rows
 
+    seed_rows = [
+        row
+        for row in hook_rows
+        if row.identity_key in check.M0_SEED_IDENTITY_KEYS
+    ]
+    assert len(seed_rows) == 1
+    assert seed_rows[0].mesa_name == "extras_startup"
+
+    scoped_rows = [
+        row
+        for row in hook_rows
+        if row.identity_key not in check.M0_SEED_IDENTITY_KEYS
+    ]
+
     seen_by_scope: dict[str, set[str]] = {
         scope: set() for scope in VALID_SCOPES
     }
     sort_keys: list[tuple[int, str]] = []
 
-    for row in hook_rows:
+    for row in scoped_rows:
         assert ":" in row.mesa_name, (
             f"hook {row.mesa_name!r} missing <scope>: prefix"
         )
@@ -487,15 +501,56 @@ def test_extras_routines_hooks_map_to_implemented_rows() -> None:
     assert checked_hooks == expected_exercised
 
 
-def test_hooks_completeness_and_optional_full_mesa_sync() -> None:
+def test_hooks_coverage_and_optional_full_mesa_sync() -> None:
     """``hooks.toml`` covers every MESA 26.4.1 star, binary, and astero hook."""
     loaded = store.load_migration_map(REAL_MAP_DIR)
-    hook_rows = loaded.by_kind(schema.EntryKind.HOOK)
-    assert len(hook_rows) >= 126, (
-        f"expected >= 126 hook rows, got {len(hook_rows)}"
+    hook_rows = [
+        row
+        for row in loaded.by_kind(schema.EntryKind.HOOK)
+        if row.identity_key not in check.M0_SEED_IDENTITY_KEYS
+    ]
+    assert len(hook_rows) == 147, (
+        f"expected 147 scoped hook rows, got {len(hook_rows)}"
     )
 
-    present = {row.mesa_name.lower() for row in hook_rows}
+    by_name = {row.mesa_name.lower(): row for row in hook_rows}
+    r8_landed = (
+        "star:set_rate_factors",
+        "binary:extras_binary_start_step",
+        "astero:extras_controls",
+        "astero:extras_startup",
+        "astero:how_many_extra_history_columns",
+        "astero:data_for_extra_history_columns",
+    )
+    for name in r8_landed:
+        row = by_name[name]
+        assert row.status == schema.MigrationStatus.PORTED, name
+        assert not row.issues, (name, row.issues)
+
+    closed_issues = {"#522", "#1820", "#1915", "#1921", "#1922"}
+    unwired_rows = [
+        row
+        for row in hook_rows
+        if row.status
+        in {
+            schema.MigrationStatus.PARTIAL,
+            schema.MigrationStatus.UNIMPLEMENTED,
+        }
+    ]
+    assert len(unwired_rows) == 23
+    for row in unwired_rows:
+        assert "#2010" in row.issues, (row.mesa_name, row.issues)
+        assert not (set(row.issues) & closed_issues), (
+            row.mesa_name,
+            row.issues,
+        )
+    for row in hook_rows:
+        assert not (set(row.issues) & closed_issues), (
+            row.mesa_name,
+            row.issues,
+        )
+
+    present = set(by_name)
     expected_all = (
         STAR_DATA_PROCEDURE_HOOKS
         + STAR_EXTRA_HOOKS

@@ -1,0 +1,51 @@
+id = "cfg_incon_003_competing_rotation_targets"
+warning_class = "inconsistent"
+description = "Multiple competing star_job rotation targets (new_omega and new_surface_rotation_v) enabled simultaneously."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-INCON-003"
+subject = "star_job.new_omega+star_job.new_surface_rotation_v"
+warning_code = "CFG-INCON-003:star_job.new_omega+star_job.new_surface_rotation_v"
+severity = "warn"
+effective_value = { "star_job.new_omega" = 1.0e-4, "star_job.new_surface_rotation_v" = 50.0 }
+sources = [
+  { loc = "inlist:7", file = "inlist", line = 7, key = "new_omega", text = "new_omega = 1.0d-4" },
+  { loc = "inlist:9", file = "inlist", line = 9, key = "new_surface_rotation_v", text = "new_surface_rotation_v = 50.0d0" },
+]
+upstream_ref = "star/private/star_job_ctrls_io.f90:924-938; star/job/run_star_support.f90:2144-2165"
+
+[[expected_warnings]]
+id = "CFG-INERT-003"
+subject = "star_job.new_omega"
+warning_code = "CFG-INERT-003:star_job.new_omega"
+severity = "warn"
+effective_value = { "star_job.new_omega" = 1.0e-4, "star_job.new_surface_rotation_v" = 50.0, derived_expr = "new_surface_rotation_v*1e5/r(1)" }
+used_quantity = "star_job.new_surface_rotation_v"
+sources = [
+  { loc = "inlist:6", file = "inlist", line = 6, key = "set_initial_omega", text = "set_initial_omega = .true." },
+  { loc = "inlist:7", file = "inlist", line = 7, key = "new_omega", text = "new_omega = 1.0d-4" },
+  { loc = "inlist:8", file = "inlist", line = 8, key = "set_initial_surface_rotation_v", text = "set_initial_surface_rotation_v = .true." },
+  { loc = "inlist:9", file = "inlist", line = 9, key = "new_surface_rotation_v", text = "new_surface_rotation_v = 50.0d0" },
+]
+upstream_ref = "star/job/run_star_support.f90:2144-2148,2158-2165"
+
+[[expected_warnings]]
+id = "CFG-RTW-001"
+subject = "star_job.new_omega"
+warning_code = "CFG-RTW-001:star_job.new_omega"
+severity = "warn"
+effective_value = { "star_job.new_surface_rotation_v" = 50.0, derived_expr = "new_surface_rotation_v*1e5/r(1)" }
+prior_value = 1.0e-4
+model_number = 0
+actor = "star_job:set_initial_surface_rotation_v"
+sources = [
+  { loc = "inlist:7", file = "inlist", line = 7, key = "new_omega", text = "new_omega = 1.0d-4" },
+  { loc = "inlist:8", file = "inlist", line = 8, key = "set_initial_surface_rotation_v", text = "set_initial_surface_rotation_v = .true." },
+  { loc = "inlist:9", file = "inlist", line = 9, key = "new_surface_rotation_v", text = "new_surface_rotation_v = 50.0d0" },
+]
+upstream_ref = "star/job/run_star_support.f90:2158-2165"

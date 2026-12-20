@@ -1,7 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# MESA 26.4.1 to SPYRES hook mapping fragment (#1817, #1820).
+# MESA 26.4.1 to SPYRES star/binary/astero hook rows (#1820) plus transitional M0 extras_startup seed pending #2004.
 
 schema_version = 1
+
+[[rows]]
+kind = "hook"
+mesa_name = "extras_startup"
+mesa_source = "star/job/standard_run_star_extras.inc:35-43"
+rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::extras_startup"
+python_name = "extras_startup"
+status = "ported"
+transform = "trait_method:StarExtras::extras_startup"
+evidence = "case:star/12M_pre_ms_to_core_collapse"
+issues = []
 
 [[rows]]
 kind = "hook"
@@ -411,7 +422,7 @@ python_name = ""
 status = "partial"
 transform = "aux_field:HydroAuxState::other_am_mixing"
 evidence = "crates/spyres-star/src/state/hydro_state.rs; crates/spyres-star/src/rotation/mix.rs"
-issues = ["#1820", "#1915", "#1921"]
+issues = ["#2010"]
 notes = "Dispatched via model.aux.other_am_mixing in rotation/mix.rs; missing StarExtras handle accessor so user extras cannot attach it cleanly."
 [[rows]]
 kind = "hook"
@@ -422,8 +433,8 @@ python_name = ""
 status = "unimplemented"
 transform = ""
 evidence = "crates/spyres-astero/src/eval/sample.rs; crates/spyres-star/src/controls/misc.rs"
-issues = ["#1707", "#169", "#1915"]
-notes = "Rejected loudly in spyres-astero sample.rs when use_other_astero_freq_corr = true; R7 (#1915): verified unwired -> fails loudly."
+issues = ["#1707", "#2010"]
+notes = "Rejected loudly in spyres-astero sample.rs when use_other_astero_freq_corr = true; fails loudly when enabled, custom user hook wiring tracked under #2010."
 [[rows]]
 kind = "hook"
 mesa_name = "star:other_before_struct_burn_mix"
@@ -502,8 +513,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:KapHooks::other_compton_opacity"
 evidence = "crates/spyres-kap/src/types.rs; crates/spyres-star/src/inlist/populate_micro.rs"
-issues = ["#1820", "#1915"]
-notes = "Implemented on spyres-kap::KapHooks for Kap_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_compton_opacity); R7 (#1915): verified unwired -> fails loudly."
+issues = ["#2010"]
+notes = "Implemented on spyres-kap::KapHooks for Kap_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_compton_opacity); fails loudly when enabled, custom user hook wiring tracked under #2010."
 [[rows]]
 kind = "hook"
 mesa_name = "star:other_D_mix"
@@ -525,7 +536,7 @@ python_name = ""
 status = "unimplemented"
 transform = ""
 evidence = "crates/spyres-star/src/diffusion/element.rs; crates/spyres-star/src/state/star_other_a.rs"
-issues = ["#1820", "#1833", "#1915", "#1921"]
+issues = ["#2010"]
 notes = "Only null_other_diffusion stub is called in diffusion/element.rs; no custom hook handle is exposed."
 [[rows]]
 kind = "hook"
@@ -536,7 +547,7 @@ python_name = ""
 status = "unimplemented"
 transform = ""
 evidence = "crates/spyres-star/src/diffusion/element.rs; crates/spyres-star/src/state/star_other_a.rs"
-issues = ["#1820", "#1833", "#1915", "#1921"]
+issues = ["#2010"]
 notes = "Only null_other_diffusion_coefficients stub exists; use_other_diffusion_coefficients forces Paquette coefficients without a custom user hook."
 [[rows]]
 kind = "hook"
@@ -547,7 +558,7 @@ python_name = ""
 status = "unimplemented"
 transform = ""
 evidence = "crates/spyres-star/src/diffusion/element.rs; crates/spyres-star/src/state/star_other_a.rs"
-issues = ["#1820", "#1833", "#1915", "#1921"]
+issues = ["#2010"]
 notes = "Only default_other_diffusion_factor stub exists; no custom hook handle can be installed in StarExtras."
 [[rows]]
 kind = "hook"
@@ -558,8 +569,8 @@ python_name = ""
 status = "partial"
 transform = "hook_field:PulseDataHooks::other_edit_pulse_data"
 evidence = "crates/spyres-star/src/pulse/pulse.rs"
-issues = ["#522", "#1915", "#1921"]
-notes = "PulseDataHooks supports custom edit callback in Rust; missing StarExtras forwarding on star runner (#522)."
+issues = ["#2010"]
+notes = "PulseDataHooks supports custom edit callback in Rust; missing StarExtras forwarding on star runner (#2010)."
 [[rows]]
 kind = "hook"
 mesa_name = "star:other_elect_cond_opacity"
@@ -569,8 +580,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:KapHooks::other_elect_cond_opacity"
 evidence = "crates/spyres-kap/src/types.rs; crates/spyres-star/src/inlist/populate_micro.rs"
-issues = ["#1820", "#1915"]
-notes = "Implemented on spyres-kap::KapHooks for Kap_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_elect_cond_opacity); R7 (#1915): verified unwired -> fails loudly."
+issues = ["#2010"]
+notes = "Implemented on spyres-kap::KapHooks for Kap_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_elect_cond_opacity); fails loudly when enabled, custom user hook wiring tracked under #2010."
 [[rows]]
 kind = "hook"
 mesa_name = "star:other_energy"
@@ -603,8 +614,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:OtherEosHooks::other_eos_component"
 evidence = "crates/spyres-eos/src/other.rs; crates/spyres-star/src/inlist/populate_micro.rs"
-issues = ["#1820", "#1915"]
-notes = "Implemented on spyres-eos::OtherEosHooks for EoS_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_eos_component); R7 (#1915): verified unwired -> fails loudly."
+issues = ["#2010"]
+notes = "Implemented on spyres-eos::OtherEosHooks for EoS_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_eos_component); fails loudly when enabled, custom user hook wiring tracked under #2010."
 [[rows]]
 kind = "hook"
 mesa_name = "star:other_eos_frac"
@@ -614,8 +625,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:OtherEosHooks::other_eos_frac"
 evidence = "crates/spyres-eos/src/other.rs; crates/spyres-star/src/inlist/populate_micro.rs"
-issues = ["#1820", "#1915"]
-notes = "Implemented on spyres-eos::OtherEosHooks for EoS_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_eos_frac); R7 (#1915): verified unwired -> fails loudly."
+issues = ["#2010"]
+notes = "Implemented on spyres-eos::OtherEosHooks for EoS_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_eos_frac); fails loudly when enabled, custom user hook wiring tracked under #2010."
 [[rows]]
 kind = "hook"
 mesa_name = "star:other_eos_results"
@@ -625,8 +636,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:OtherEosHooks::other_eos_results"
 evidence = "crates/spyres-eos/src/other.rs; crates/spyres-star/src/inlist/populate_micro.rs"
-issues = ["#1820", "#1915"]
-notes = "Implemented on spyres-eos::OtherEosHooks for EoS_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_eos_results); R7 (#1915): verified unwired -> fails loudly."
+issues = ["#2010"]
+notes = "Implemented on spyres-eos::OtherEosHooks for EoS_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_eos_results); fails loudly when enabled, custom user hook wiring tracked under #2010."
 [[rows]]
 kind = "hook"
 mesa_name = "star:other_eps_grav"
@@ -636,7 +647,7 @@ python_name = ""
 status = "unimplemented"
 transform = ""
 evidence = "crates/spyres-star/src/hydro/eps_grav.rs; crates/spyres-star/src/state/star_other_a.rs"
-issues = ["#1820", "#1833", "#1915", "#1921"]
+issues = ["#2010"]
 notes = "Only null_other_eps_grav stub is invoked in hydro/eps_grav.rs; no custom hook handle is exposed."
 [[rows]]
 kind = "hook"
@@ -647,7 +658,7 @@ python_name = ""
 status = "partial"
 transform = "aux_field:HydroAuxState::other_eval_fp_ft"
 evidence = "crates/spyres-star/src/state/hydro_state.rs; crates/spyres-star/src/hydro/rotation.rs"
-issues = ["#1820", "#1915", "#1921"]
+issues = ["#2010"]
 notes = "Dispatched via model.aux.other_eval_fp_ft in hydro/rotation.rs; missing StarExtras handle accessor so user extras cannot attach it cleanly."
 [[rows]]
 kind = "hook"
@@ -658,7 +669,7 @@ python_name = ""
 status = "partial"
 transform = "aux_field:HydroAuxState::other_eval_i_rot"
 evidence = "crates/spyres-star/src/state/hydro_state.rs; crates/spyres-star/src/hydro/rotation.rs"
-issues = ["#1820", "#1915", "#1921"]
+issues = ["#2010"]
 notes = "Dispatched via model.aux.other_eval_i_rot in hydro/rotation.rs; missing StarExtras handle accessor so user extras cannot attach it cleanly."
 [[rows]]
 kind = "hook"
@@ -669,8 +680,8 @@ python_name = ""
 status = "partial"
 transform = "hook_field:PulseDataHooks::other_export_pulse_data"
 evidence = "crates/spyres-star/src/pulse/pulse.rs"
-issues = ["#522", "#1915", "#1921"]
-notes = "PulseDataHooks and export_pulse_data_with_hooks support custom callback in Rust; missing StarExtras forwarding on star runner (#522)."
+issues = ["#2010"]
+notes = "PulseDataHooks and export_pulse_data_with_hooks support custom callback in Rust; missing StarExtras forwarding on star runner (#2010)."
 [[rows]]
 kind = "hook"
 mesa_name = "star:other_get_pulsation_info"
@@ -692,8 +703,8 @@ python_name = ""
 status = "partial"
 transform = "hook_field:PulseDataHooks::other_get_pulse_data"
 evidence = "crates/spyres-star/src/pulse/pulse.rs"
-issues = ["#522", "#1915", "#1921"]
-notes = "PulseDataHooks and get_pulse_data_with_hooks support custom callback in Rust; missing StarExtras forwarding on star runner (#522)."
+issues = ["#2010"]
+notes = "PulseDataHooks and get_pulse_data_with_hooks support custom callback in Rust; missing StarExtras forwarding on star runner (#2010)."
 [[rows]]
 kind = "hook"
 mesa_name = "star:other_gradr_factor"
@@ -738,8 +749,8 @@ python_name = ""
 status = "unimplemented"
 transform = ""
 evidence = "crates/spyres-star/src/micro/op_mono.rs; crates/spyres-star/src/state/star_other_b.rs"
-issues = ["#1820", "#1833", "#1915"]
-notes = "Only null_other_kap_get_op_mono fallback exists in micro/op_mono.rs; no custom hook handle is exposed; R7 (#1915): verified unwired -> fails loudly."
+issues = ["#2010"]
+notes = "Only null_other_kap_get_op_mono fallback exists in micro/op_mono.rs; no custom hook handle is exposed; fails loudly when enabled, custom user hook wiring tracked under #2010."
 [[rows]]
 kind = "hook"
 mesa_name = "star:other_mesh_delta_coeff_factor"
@@ -808,7 +819,7 @@ python_name = ""
 status = "unimplemented"
 transform = ""
 evidence = "crates/spyres-star/src/micro/net.rs; crates/spyres-star/src/state/star_other_b.rs"
-issues = ["#1820", "#1833", "#1915", "#1921"]
+issues = ["#2010"]
 notes = "Also declared on net_def% other_net_derivs (net/public/net_def.f90:273); micro/net.rs enforces approx-net rejection and falls back to default_other_net_derivs."
 [[rows]]
 kind = "hook"
@@ -819,7 +830,7 @@ python_name = ""
 status = "unimplemented"
 transform = ""
 evidence = "crates/spyres-star/src/micro/net.rs; crates/spyres-star/src/state/star_other_b.rs"
-issues = ["#1820", "#1833", "#1915", "#1921"]
+issues = ["#2010"]
 notes = "Only null_other_net_get fallback (calling standard net_get) exists; no custom hook handle is exposed."
 [[rows]]
 kind = "hook"
@@ -922,8 +933,8 @@ python_name = ""
 status = "partial"
 transform = "trait_method:KapHooks::other_radiative_opacity"
 evidence = "crates/spyres-kap/src/types.rs; crates/spyres-star/src/inlist/populate_micro.rs"
-issues = ["#1820", "#1915"]
-notes = "Implemented on spyres-kap::KapHooks for Kap_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_radiative_opacity); R7 (#1915): verified unwired -> fails loudly."
+issues = ["#2010"]
+notes = "Implemented on spyres-kap::KapHooks for Kap_General_Info handle calls; missing star-inlist wiring (populate_micro.rs rejects use_other_radiative_opacity); fails loudly when enabled, custom user hook wiring tracked under #2010."
 [[rows]]
 kind = "hook"
 mesa_name = "star:other_rate_get"
@@ -1114,13 +1125,13 @@ notes = "Procedure pointer on star_info (star_data_step_work.inc) called when th
 kind = "hook"
 mesa_name = "star:set_rate_factors"
 mesa_source = "star_data/public/star_data_step_work.inc:222"
-rust_target = "crates/spyres-star/src/micro/net.rs::set_rate_factors"
-python_name = ""
-status = "partial"
-transform = "fn_port:set_rate_factors"
-evidence = "crates/spyres-star/src/micro/net.rs; crates/spyres-star/src/init/job_init.rs"
-issues = ["#1820", "#1833", "#1922"]
-notes = "Ported built-in special_rate_factors handler in micro/net.rs; custom user rate-factor override API deferred to v0.2.0 (#1833, #1922). With no user hook SPYRES matches MESA stock no-op; Fortran extras fail loudly at conversion."
+rust_target = "crates/spyres-star/src/inlist/runner/extras_traits.rs::StarExtras::set_rate_factors"
+python_name = "set_rate_factors"
+status = "ported"
+transform = "trait_method:StarExtras::set_rate_factors"
+evidence = "crates/spyres-star/src/inlist/runner/extras_traits.rs; crates/spyres-star/src/micro/net.rs; crates/spyres-py/src/star/extras_adapter_setup_py.rs"
+issues = []
+notes = "Wired on StarExtras::set_rate_factors (defaulting to stock micro::net::set_rate_factors) and PyStarExtrasAdapter::set_rate_factors (#1922/#1936)."
 [[rows]]
 kind = "hook"
 mesa_name = "binary:data_for_extra_binary_history_columns"
@@ -1195,13 +1206,13 @@ issues = []
 kind = "hook"
 mesa_name = "binary:extras_binary_start_step"
 mesa_source = "binary/public/binary_data.inc:274-275"
-rust_target = ""
-python_name = ""
-status = "unimplemented"
-transform = ""
-evidence = "crates/spyres-binary/src/other/binary_extras.rs; crates/spyres-binary/src/work/run_binary_extras.rs"
-issues = ["#1820", "#1833", "#1922"]
-notes = "Only unwired template/null_extras_binary_start_step helper exists; BinaryExtras start-step trait API deferred to v0.2.0 (#1833, #1922). With no user hook SPYRES matches MESA stock no-op; Fortran extras fail loudly at conversion."
+rust_target = "crates/spyres-binary/src/step/extras.rs::BinaryExtras::start_step"
+python_name = "extras_binary_start_step"
+status = "ported"
+transform = "trait_method:BinaryExtras::start_step"
+evidence = "crates/spyres-binary/src/step/extras.rs; crates/spyres-binary/src/step/driver.rs; crates/spyres-py/src/binary_astero/binary_extras_adapter_py.rs"
+issues = []
+notes = "Wired on BinaryExtras::start_step and PyBinaryExtrasAdapter (accepts extras_binary_start_step or start_step; #1922/#1936)."
 [[rows]]
 kind = "hook"
 mesa_name = "binary:extras_binary_startup"
@@ -1535,7 +1546,7 @@ python_name = ""
 status = "partial"
 transform = "trait_method:BinaryTidesOtherHooks::other_sync_spin_to_orbit"
 evidence = "crates/spyres-binary/src/system/tides.rs; crates/spyres-binary/src/system/system.rs"
-issues = ["#1820", "#1915", "#1921"]
+issues = ["#2010"]
 notes = "Implemented via BinaryTidesOtherHooks and BinarySystem::other_tides; missing BinaryExtras trait forwarding so custom user binary extras cannot override it."
 [[rows]]
 kind = "hook"
@@ -1558,19 +1569,19 @@ python_name = ""
 status = "partial"
 transform = "trait_method:BinaryTidesOtherHooks::other_tsync"
 evidence = "crates/spyres-binary/src/system/tides.rs; crates/spyres-binary/src/system/system.rs"
-issues = ["#1820", "#1915", "#1921"]
+issues = ["#2010"]
 notes = "Implemented via BinaryTidesOtherHooks and BinarySystem::other_tides; missing BinaryExtras trait forwarding so custom user binary extras cannot override it."
 [[rows]]
 kind = "hook"
 mesa_name = "astero:data_for_extra_history_columns"
 mesa_source = "astero/public/astero_def.f90:645-646"
-rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::data_for_extra_history_columns"
-python_name = ""
-status = "partial"
-transform = "fn_port:data_for_extra_history_columns"
-evidence = "crates/spyres-astero/src/work/run_star_extras.rs; crates/spyres-astero/src/search/track_extras.rs"
-issues = ["#1820", "#1833", "#1922"]
-notes = "AsteroTrackExtras::extra_history_columns emits the 5 standard chi2/delta_nu/surf_coef columns; custom user history column trait API deferred to v0.2.0 (#1833, #1922). With no user hook SPYRES matches MESA stock no-op; Fortran extras fail loudly at conversion."
+rust_target = "crates/spyres-astero/src/search/driver/hooks.rs::AsteroCaseHooks::extra_history_columns"
+python_name = "extra_history_columns"
+status = "ported"
+transform = "combined_pair:AsteroCaseHooks::extra_history_columns"
+evidence = "crates/spyres-astero/src/search/driver/hooks.rs; crates/spyres-astero/src/search/track_extras.rs; crates/spyres-py/src/binary_astero/astero_case_hooks_py.rs"
+issues = []
+notes = "Wired on AsteroCaseHooks::extra_history_columns, AsteroTrackExtras::extra_history_columns, and PyAsteroCaseHooksAdapter::extra_history_columns (#1922/#1936)."
 [[rows]]
 kind = "hook"
 mesa_name = "astero:data_for_extra_profile_columns"
@@ -1610,13 +1621,13 @@ notes = "Wired on Rust AsteroCaseHooks and called in AsteroTrackExtras::extras_c
 kind = "hook"
 mesa_name = "astero:extras_controls"
 mesa_source = "astero/public/astero_def.f90:639"
-rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::extras_controls"
-python_name = ""
-status = "partial"
-transform = "fn_port:extras_controls"
-evidence = "crates/spyres-astero/src/work/run_star_extras.rs; crates/spyres-astero/src/work/mod.rs"
-issues = ["#1820", "#1833", "#1922"]
-notes = "Template helper exists in work/run_star_extras.rs; dynamic per-track star control override trait API deferred to v0.2.0 (#1833, #1922). With no user hook SPYRES matches MESA stock no-op; Fortran extras fail loudly at conversion."
+rust_target = "crates/spyres-astero/src/search/driver/hooks.rs::AsteroCaseHooks::extras_controls"
+python_name = "extras_controls"
+status = "ported"
+transform = "trait_method:AsteroCaseHooks::extras_controls"
+evidence = "crates/spyres-astero/src/search/driver/hooks.rs; crates/spyres-py/src/binary_astero/astero_case_hooks_py.rs"
+issues = []
+notes = "Wired on AsteroCaseHooks::extras_controls and PyAsteroCaseHooksAdapter::extras_controls (#1922/#1936)."
 [[rows]]
 kind = "hook"
 mesa_name = "astero:extras_finish_step"
@@ -1633,24 +1644,24 @@ notes = "Wired on Rust AsteroCaseHooks and called in AsteroTrackExtras::extras_f
 kind = "hook"
 mesa_name = "astero:extras_startup"
 mesa_source = "astero/public/astero_def.f90:638"
-rust_target = "crates/spyres-astero/src/search/extras_support_unwired.rs::astero_extras_startup"
-python_name = ""
-status = "partial"
-transform = "fn_port:astero_extras_startup"
-evidence = "crates/spyres-astero/src/search/extras_support_unwired.rs; crates/spyres-astero/src/work/run_star_extras.rs; benchmarks/history_harness/extras_routines.toml"
-issues = ["#1820", "#1833", "#1922"]
-notes = "Helper exists in search/extras_support_unwired.rs; AsteroCaseHooks startup trait delegation deferred to v0.2.0 (#1833, #1922). With no user hook SPYRES matches MESA stock no-op; Fortran extras fail loudly at conversion."
+rust_target = "crates/spyres-astero/src/search/driver/hooks.rs::AsteroCaseHooks::extras_startup"
+python_name = "extras_startup"
+status = "ported"
+transform = "trait_method:AsteroCaseHooks::extras_startup"
+evidence = "crates/spyres-astero/src/search/driver/hooks.rs; crates/spyres-astero/src/search/track_extras.rs; crates/spyres-py/src/binary_astero/astero_case_hooks_py.rs; benchmarks/history_harness/extras_routines.toml"
+issues = []
+notes = "Wired on AsteroCaseHooks::extras_startup, AsteroTrackExtras::extras_startup, and PyAsteroCaseHooksAdapter::extras_startup (#1922/#1936)."
 [[rows]]
 kind = "hook"
 mesa_name = "astero:how_many_extra_history_columns"
 mesa_source = "astero/public/astero_def.f90:643-644"
-rust_target = "crates/spyres-astero/src/work/run_star_extras.rs::how_many_extra_history_columns"
-python_name = ""
-status = "partial"
-transform = "fn_port:how_many_extra_history_columns"
-evidence = "crates/spyres-astero/src/work/run_star_extras.rs; crates/spyres-astero/src/search/track_extras.rs"
-issues = ["#1820", "#1833", "#1922"]
-notes = "AsteroTrackExtras::extra_history_columns emits the 5 standard chi2/delta_nu/surf_coef columns; custom user history column trait API deferred to v0.2.0 (#1833, #1922). With no user hook SPYRES matches MESA stock no-op; Fortran extras fail loudly at conversion."
+rust_target = "crates/spyres-astero/src/search/driver/hooks.rs::AsteroCaseHooks::extra_history_columns"
+python_name = "extra_history_columns"
+status = "ported"
+transform = "combined_pair:AsteroCaseHooks::extra_history_columns"
+evidence = "crates/spyres-astero/src/search/driver/hooks.rs; crates/spyres-astero/src/search/track_extras.rs; crates/spyres-py/src/binary_astero/astero_case_hooks_py.rs"
+issues = []
+notes = "Wired on AsteroCaseHooks::extra_history_columns, AsteroTrackExtras::extra_history_columns, and PyAsteroCaseHooksAdapter::extra_history_columns (#1922/#1936)."
 [[rows]]
 kind = "hook"
 mesa_name = "astero:how_many_extra_profile_columns"
@@ -1672,7 +1683,7 @@ python_name = ""
 status = "partial"
 transform = "method:AsteroAdipls::set_other_adipls_mode_info"
 evidence = "crates/spyres-astero/src/pulse/adipls_support.rs; benchmarks/history_harness/extras_routines.toml"
-issues = ["#1820", "#1915", "#1921"]
+issues = ["#2010"]
 notes = "Callback wired on AsteroAdipls::set_other_adipls_mode_info; missing AsteroCaseHooks forwarding for custom user handlers."
 [[rows]]
 kind = "hook"

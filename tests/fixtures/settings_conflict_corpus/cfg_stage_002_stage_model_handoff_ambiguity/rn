@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+source "${MESA_DIR}/star/test_suite/test_suite_helpers"
+
+do_one inlist_part1 stage1.mod LOGS_stage1
+do_one inlist_part2 stage2.mod LOGS_stage2

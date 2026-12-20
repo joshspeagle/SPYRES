@@ -31,6 +31,7 @@ import _release_config  # noqa: E402
 DEFAULT_MANIFEST_REL = "benchmarks/fortran_mesa/oracle_suites.toml"
 RECIPES_DIR_REL = "benchmarks/fortran_mesa/recipes"
 FORTRAN_MESA_REL = "benchmarks/fortran_mesa"
+ALLOWED_META_SUBDIRS: frozenset[str] = frozenset({"recipes"})
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -54,12 +55,109 @@ class OracleSuiteSpec:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class ExemptSubdirSpec:
+    """Explicit exemption entry under ``[[metadata.exempt_subdirs]]``."""
+
+    subdir: str
+    reason: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class OracleManifest:
     """Parsed ``oracle_suites.toml`` manifest."""
 
     schema_version: int
     meta_subdirs: tuple[str, ...]
     suites: tuple[OracleSuiteSpec, ...]
+    exempt_subdirs: tuple[ExemptSubdirSpec, ...] = ()
+
+
+def _validate_direct_subdir_name(value: Any, *, field_label: str) -> str:
+    """Validate that ``value`` is a non-empty direct subdirectory name."""
+    if not isinstance(value, str):
+        raise ValueError(
+            f"{field_label} must be a string, got {type(value).__name__}"
+        )
+    if not value.strip() or value != value.strip():
+        raise ValueError(f"{field_label} must be a non-empty trimmed string")
+    if "/" in value or "\\" in value or value in {".", ".."}:
+        raise ValueError(
+            f"{field_label} ({value!r}) must be a direct subdirectory name"
+        )
+    return value
+
+
+def _parse_meta_subdirs(
+    meta: dict[str, Any], manifest_path: pathlib.Path
+) -> tuple[str, ...]:
+    """Parse and type-check ``metadata.meta_subdirs``."""
+    raw = meta.get("meta_subdirs", [])
+    if not isinstance(raw, list):
+        raise ValueError(
+            f"{manifest_path}: metadata.meta_subdirs must be a list of strings"
+        )
+    return tuple(
+        _validate_direct_subdir_name(
+            item, field_label=f"{manifest_path}: metadata.meta_subdirs[{idx}]"
+        )
+        for idx, item in enumerate(raw)
+    )
+
+
+def _parse_exempt_subdirs(
+    meta: dict[str, Any], manifest_path: pathlib.Path
+) -> tuple[ExemptSubdirSpec, ...]:
+    """Parse and type-check ``metadata.exempt_subdirs`` entries."""
+    raw = meta.get("exempt_subdirs", [])
+    if not isinstance(raw, list):
+        raise ValueError(
+            f"{manifest_path}: metadata.exempt_subdirs must be a list of tables"
+        )
+    allowed_keys = frozenset({"subdir", "reason"})
+    entries: list[ExemptSubdirSpec] = []
+    for idx, item in enumerate(raw):
+        prefix = f"{manifest_path}: metadata.exempt_subdirs[{idx}]"
+        if not isinstance(item, dict):
+            raise ValueError(f"{prefix} must be a table")
+        extra_keys = sorted(set(item) - allowed_keys)
+        if extra_keys:
+            raise ValueError(
+                f"{prefix} has unexpected key(s): {', '.join(extra_keys)}"
+            )
+        if "subdir" not in item:
+            raise ValueError(f"{prefix} missing required 'subdir'")
+        subdir = _validate_direct_subdir_name(
+            item["subdir"], field_label=f"{prefix}.subdir"
+        )
+        if "reason" not in item:
+            raise ValueError(f"{prefix} ({subdir!r}) missing required 'reason'")
+        reason = item["reason"]
+        if not isinstance(reason, str):
+            raise ValueError(
+                f"{prefix}.reason must be a string, got {type(reason).__name__}"
+            )
+        if not reason.strip():
+            raise ValueError(
+                f"{prefix}.reason for {subdir!r} must be non-empty"
+            )
+        entries.append(ExemptSubdirSpec(subdir=subdir, reason=reason))
+    return tuple(entries)
+
+
+def _parse_covered_subdirs(item: dict[str, Any]) -> tuple[str, ...]:
+    """Parse and type-check ``covered_subdirs`` for one suite table."""
+    raw = item.get("covered_subdirs", [])
+    suite_id = item.get("id", "<unknown>")
+    if not isinstance(raw, list):
+        raise ValueError(
+            f"{suite_id}: covered_subdirs must be a list of strings"
+        )
+    return tuple(
+        _validate_direct_subdir_name(
+            sd, field_label=f"{suite_id}.covered_subdirs[{idx}]"
+        )
+        for idx, sd in enumerate(raw)
+    )
 
 
 def load_oracle_manifest(manifest_path: pathlib.Path) -> OracleManifest:
@@ -75,15 +173,17 @@ def load_oracle_manifest(manifest_path: pathlib.Path) -> OracleManifest:
         ValueError: If required schema fields are missing or malformed.
     """
     raw = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
-    schema_version = int(raw.get("schema_version", 0))
-    if schema_version != 1:
+    raw_sv = raw.get("schema_version", 0)
+    if type(raw_sv) is not int or raw_sv != 1:
         raise ValueError(
-            f"{manifest_path}: expected schema_version=1, got {schema_version}"
+            f"{manifest_path}: expected schema_version=1, got {raw_sv!r}"
         )
+    schema_version = raw_sv
     meta = raw.get("metadata", {})
     if not isinstance(meta, dict):
         raise ValueError(f"{manifest_path}: [metadata] must be a table")
-    meta_subdirs = tuple(str(x) for x in meta.get("meta_subdirs", ()))
+    meta_subdirs = _parse_meta_subdirs(meta, manifest_path)
+    exempt_subdirs = _parse_exempt_subdirs(meta, manifest_path)
 
     suites_raw = raw.get("suites", [])
     if not isinstance(suites_raw, list) or not suites_raw:
@@ -108,9 +208,7 @@ def load_oracle_manifest(manifest_path: pathlib.Path) -> OracleManifest:
                 requires_sdk=bool(item.get("requires_sdk", True)),
                 runnable_in_batch=bool(item.get("runnable_in_batch", True)),
                 requires_on_demand=bool(item.get("requires_on_demand", False)),
-                covered_subdirs=tuple(
-                    str(d) for d in item.get("covered_subdirs", ())
-                ),
+                covered_subdirs=_parse_covered_subdirs(item),
                 recipe=str(item.get("recipe", "")),
                 notes=str(item.get("notes", "")),
                 env=tuple(sorted((str(k), str(v)) for k, v in env_raw.items())),
@@ -120,7 +218,99 @@ def load_oracle_manifest(manifest_path: pathlib.Path) -> OracleManifest:
         schema_version=schema_version,
         meta_subdirs=meta_subdirs,
         suites=tuple(suites),
+        exempt_subdirs=exempt_subdirs,
     )
+
+
+def _git_ignored_subdirs(
+    repo_root: pathlib.Path, subdirs: set[str]
+) -> set[str]:
+    """Return subdirectory names under ``FORTRAN_MESA_REL`` ignored by git."""
+    if not subdirs or not (repo_root / ".git").exists():
+        return set()
+    rel_paths = [f"{FORTRAN_MESA_REL}/{sd}" for sd in sorted(subdirs)]
+    proc = subprocess.run(
+        ["git", "check-ignore", "-z", "--stdin"],
+        cwd=repo_root,
+        input="\0".join(rel_paths) + "\0",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return set()
+    prefix = f"{FORTRAN_MESA_REL}/"
+    ignored: set[str] = set()
+    for entry in proc.stdout.split("\0"):
+        if entry.startswith(prefix):
+            ignored.add(entry[len(prefix) :])
+    return ignored
+
+
+def _validate_subdir_catalog(
+    *,
+    manifest: OracleManifest,
+    manifest_path: pathlib.Path,
+    repo_root: pathlib.Path,
+    bm_dir: pathlib.Path,
+    covered_subdirs: set[str],
+) -> list[str]:
+    """Validate directory completeness, metadata subdirs, and exemptions."""
+    errors: list[str] = []
+    bm_exists = bm_dir.is_dir()
+    if not bm_exists:
+        errors.append(f"missing {FORTRAN_MESA_REL} directory")
+
+    seen_meta: set[str] = set()
+    for ms in manifest.meta_subdirs:
+        if ms in seen_meta:
+            errors.append(f"duplicate meta_subdir: {ms!r}")
+        seen_meta.add(ms)
+        if ms not in ALLOWED_META_SUBDIRS:
+            allowed = sorted(ALLOWED_META_SUBDIRS)
+            errors.append(
+                f"disallowed meta_subdir {ms!r}; only {allowed} may be "
+                "listed in metadata.meta_subdirs (use "
+                "[[metadata.exempt_subdirs]] with a reason for other "
+                "non-suite directories)"
+            )
+        if ms in covered_subdirs:
+            errors.append(f"meta_subdir {ms!r} overlaps with covered_subdirs")
+        if bm_exists and not (bm_dir / ms).is_dir():
+            errors.append(
+                f"meta_subdir {ms!r} missing under {FORTRAN_MESA_REL}"
+            )
+
+    seen_exempt: set[str] = set()
+    for ex in manifest.exempt_subdirs:
+        if ex.subdir in seen_exempt:
+            errors.append(f"duplicate exempt_subdir: {ex.subdir!r}")
+        seen_exempt.add(ex.subdir)
+        if ex.subdir in seen_meta:
+            errors.append(
+                f"exempt_subdir {ex.subdir!r} overlaps with meta_subdirs"
+            )
+        if ex.subdir in covered_subdirs:
+            errors.append(
+                f"exempt_subdir {ex.subdir!r} overlaps with covered_subdirs"
+            )
+        if bm_exists and not (bm_dir / ex.subdir).is_dir():
+            errors.append(
+                f"exempt_subdir {ex.subdir!r} missing under {FORTRAN_MESA_REL}"
+            )
+
+    if bm_exists:
+        disk_subdirs = {p.name for p in bm_dir.iterdir() if p.is_dir()}
+        disk_subdirs -= _git_ignored_subdirs(repo_root, disk_subdirs)
+        allowed_meta = seen_meta & ALLOWED_META_SUBDIRS
+        accounted = covered_subdirs | allowed_meta | seen_exempt
+        for sd in sorted(disk_subdirs - accounted):
+            errors.append(
+                f"{FORTRAN_MESA_REL}/{sd}: uncatalogued subdirectory not "
+                f"listed in covered_subdirs, meta_subdirs, or "
+                f"metadata.exempt_subdirs of {manifest_path.name}"
+            )
+    return errors
 
 
 def validate_oracle_manifest(
@@ -210,14 +400,15 @@ def validate_oracle_manifest(
                     f"{manifest_path.name}"
                 )
 
-    if bm_dir.is_dir():
-        meta_set = set(manifest.meta_subdirs)
-        disk_subdirs = {p.name for p in bm_dir.iterdir() if p.is_dir()}
-        for sd in sorted(disk_subdirs - covered_subdirs - meta_set):
-            errors.append(
-                f"{FORTRAN_MESA_REL}/{sd}: subdirectory not covered by "
-                f"{manifest_path.name}"
-            )
+    errors.extend(
+        _validate_subdir_catalog(
+            manifest=manifest,
+            manifest_path=manifest_path,
+            repo_root=repo_root,
+            bm_dir=bm_dir,
+            covered_subdirs=covered_subdirs,
+        )
+    )
 
     return errors
 
@@ -818,8 +1009,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--manifest",
         type=pathlib.Path,
-        default=REPO_ROOT / DEFAULT_MANIFEST_REL,
-        help="Path to oracle_suites.toml manifest.",
+        default=None,
+        help=(
+            "Path to oracle_suites.toml manifest "
+            f"(default: <repo-root>/{DEFAULT_MANIFEST_REL})."
+        ),
     )
     parser.add_argument(
         "--repo-root",
@@ -891,7 +1085,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="List matching suites and exit without executing.",
     )
     parser.add_argument(
+        "--check",
         "--check-manifest",
+        dest="check_manifest",
         action="store_true",
         help="Validate oracle_suites.toml completeness and recipe linkage.",
     )
@@ -923,7 +1119,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint for listing, checking, or regenerating oracle suites."""
     args = parse_args(argv)
     repo_root = args.repo_root.resolve()
-    manifest_path = args.manifest.resolve()
+    manifest_path = (
+        args.manifest
+        if args.manifest is not None
+        else repo_root / DEFAULT_MANIFEST_REL
+    ).resolve()
 
     if args.check_manifest:
         errs = validate_oracle_manifest(manifest_path, repo_root)

@@ -3,6 +3,7 @@
 //! interpolation, and `load_zams_model` (`star/private/init_model.f90`).
 
 use std::collections::HashMap;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -533,23 +534,16 @@ pub fn load_zams_model_from_catalog(
     load_zams_model_from_catalog_in_range(catalog, controls, job).map(|r| r.0)
 }
 
-/// [`load_zams_model_from_catalog`], also returning `in_range`
-/// (`get1_zams_model`, `star/private/init_model.f90:138-333`): `false` when
-/// `initial_mass` lay outside the catalog and the model was taken at the
-/// edge mass, which `get_zams_model` then relaxes to the requested mass
-/// (`:118-127`).
+/// Validates `catalog.initial_z` and `catalog.initial_y` against `controls`
+/// (`read_zams_header`, `star/private/init_model.f90:304-330`).
 ///
 /// # Errors
-/// As [`load_zams_model_from_catalog`], and if the catalog's `initial_z`
-/// or (for `initial_y > 0`) `initial_y` differs from the controls by more
-/// than `1d-3` of the requested value (`read_zams_header`,
-/// `star/private/init_model.f90:304-330`; `get1_zams_model` stops on it,
-/// `:196-199`).
-pub(crate) fn load_zams_model_from_catalog_in_range(
+/// Returns [`StarError::InvalidInput`] if either differs by more than `1e-3`
+/// relative to the requested value.
+pub(crate) fn check_zams_header_composition(
     catalog: &ZamsCatalog,
-    controls: StarControls,
-    job: StarJobControls,
-) -> Result<(StarModel, bool), StarError> {
+    controls: &StarControls,
+) -> Result<(), StarError> {
     if (catalog.initial_z - controls.initial_z).abs()
         > 1.0e-3 * controls.initial_z
     {
@@ -571,6 +565,27 @@ pub(crate) fn load_zams_model_from_catalog_in_range(
             catalog.initial_y, controls.initial_y
         )));
     }
+    Ok(())
+}
+
+/// [`load_zams_model_from_catalog`], also returning `in_range`
+/// (`get1_zams_model`, `star/private/init_model.f90:138-333`): `false` when
+/// `initial_mass` lay outside the catalog and the model was taken at the
+/// edge mass, which `get_zams_model` then relaxes to the requested mass
+/// (`:118-127`).
+///
+/// # Errors
+/// As [`load_zams_model_from_catalog`], and if the catalog's `initial_z`
+/// or (for `initial_y > 0`) `initial_y` differs from the controls by more
+/// than `1d-3` of the requested value (`read_zams_header`,
+/// `star/private/init_model.f90:304-330`; `get1_zams_model` stops on it,
+/// `:196-199`).
+pub(crate) fn load_zams_model_from_catalog_in_range(
+    catalog: &ZamsCatalog,
+    controls: StarControls,
+    job: StarJobControls,
+) -> Result<(StarModel, bool), StarError> {
+    check_zams_header_composition(catalog, &controls)?;
     let m_target = controls.initial_mass;
     if catalog.models.is_empty() {
         return Err(StarError::InvalidInput(String::from(
@@ -832,16 +847,34 @@ pub fn load_zams_model_with_case_dir(
     load_zams_model_with_case_dir_in_range(controls, job, case_dir).map(|r| r.0)
 }
 
-/// [`load_zams_model_with_case_dir`], also returning `in_range` (see
-/// [`load_zams_model_from_catalog_in_range`]).
+/// Resolved ZAMS catalog (`zams_z2m2_y28` built-in or file-cached custom table).
+pub(crate) enum ResolvedZamsCatalog {
+    Static(&'static ZamsCatalog),
+    Cached(Arc<ZamsCatalog>),
+}
+
+impl Deref for ResolvedZamsCatalog {
+    type Target = ZamsCatalog;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Static(cat) => cat,
+            Self::Cached(cat) => cat,
+        }
+    }
+}
+
+/// Opens/resolves the ZAMS catalog for `controls.zams_filename` without
+/// interpolating a model (`get1_zams_model` / `read_zams_header`,
+/// `star/private/init_model.f90:162-191`).
 ///
 /// # Errors
-/// As [`load_zams_model_with_case_dir`].
-pub(crate) fn load_zams_model_with_case_dir_in_range(
-    controls: StarControls,
-    job: StarJobControls,
+/// Returns [`StarError`] if `controls.zams_filename` cannot be found or parsed.
+pub(crate) fn resolve_zams_catalog_for_case_dir(
+    controls: &StarControls,
+    job: &StarJobControls,
     case_dir: Option<&Path>,
-) -> Result<(StarModel, bool), StarError> {
+) -> Result<ResolvedZamsCatalog, StarError> {
     if let Some(data_dir) = resolve_star_mesa_data_dir(&job.mesa_dir, case_dir)
     {
         let zams_name = controls.zams_filename.trim();
@@ -873,7 +906,7 @@ pub(crate) fn load_zams_model_with_case_dir_in_range(
             )));
         };
         let catalog = load_cached_zams_catalog(chosen)?;
-        return load_zams_model_from_catalog_in_range(&catalog, controls, job);
+        return Ok(ResolvedZamsCatalog::Cached(catalog));
     }
     // Without a MESA data directory the embedded copy stands in for
     // `<mesa_data_dir>/star_data/zams_models/zams_z2m2_y28.data`; any file
@@ -889,9 +922,7 @@ pub(crate) fn load_zams_model_with_case_dir_in_range(
         };
         if local_path.is_file() {
             let catalog = load_cached_zams_catalog(&local_path)?;
-            return load_zams_model_from_catalog_in_range(
-                &catalog, controls, job,
-            );
+            return Ok(ResolvedZamsCatalog::Cached(catalog));
         }
     }
     if zams_name != BUILTIN_ZAMS_FILENAME {
@@ -900,7 +931,21 @@ pub(crate) fn load_zams_model_with_case_dir_in_range(
              (star/private/init_model.f90:162-173)"
         )));
     }
-    load_zams_model_from_catalog_in_range(ZamsCatalog::builtin(), controls, job)
+    Ok(ResolvedZamsCatalog::Static(ZamsCatalog::builtin()))
+}
+
+/// [`load_zams_model_with_case_dir`], also returning `in_range` (see
+/// [`load_zams_model_from_catalog_in_range`]).
+///
+/// # Errors
+/// As [`load_zams_model_with_case_dir`].
+pub(crate) fn load_zams_model_with_case_dir_in_range(
+    controls: StarControls,
+    job: StarJobControls,
+    case_dir: Option<&Path>,
+) -> Result<(StarModel, bool), StarError> {
+    let catalog = resolve_zams_catalog_for_case_dir(&controls, &job, case_dir)?;
+    load_zams_model_from_catalog_in_range(&catalog, controls, job)
 }
 
 /// The data file the embedded catalog reproduces.

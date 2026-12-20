@@ -221,7 +221,7 @@ pub fn update_rotation_mixing_info(
         }
     }
 
-    // `:1736-1739`; `null_other_am_mixing` only sets `ierr = 0`.
+    // `:1736-1739`; `null_other_am_mixing` only sets `ierr = 0` (`init.f90:604`).
     if model.controls.use_other_am_mixing {
         if let Some(hook) = model.aux.other_am_mixing.clone() {
             hook.apply(model)?;
@@ -283,8 +283,8 @@ fn set_am_nu_rot(
     let rm = &model.aux.rotmix;
     let am = &mut model.aux.am_nu_rot;
     let bad = |what: &str, k: usize, v: f64| {
-        StarError::ConvergenceFailure(format!(
-            "set_am_nu_rot: {what}({}) is bad: {v:e} (star/private/mix_info.f90:1830-1839, 1942-1952)",
+        StarError::InvalidInput(format!(
+            "set_am_nu_rot: {what}({}) is bad: {v:e} (star/private/mix_info.f90:1830-1839, 1945-1950)",
             k + 1
         ))
     };

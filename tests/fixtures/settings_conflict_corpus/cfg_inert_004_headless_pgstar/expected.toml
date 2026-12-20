@@ -1,0 +1,21 @@
+id = "cfg_inert_004_headless_pgstar"
+warning_class = "inert"
+description = "Headless &pgstar control pgstar.pgstar_interval is unread because star_job.pgstar_flag is .false."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-INERT-004"
+subject = "pgstar.pgstar_interval"
+warning_code = "CFG-INERT-004:pgstar.pgstar_interval"
+severity = "warn"
+effective_value = 10
+inventory_status = "headless_plotting"
+sources = [
+  { loc = "inlist:4", file = "inlist", line = 4, key = "pgstar_flag", text = "pgstar_flag = .false." },
+  { loc = "inlist:17", file = "inlist", line = 17, key = "pgstar_interval", text = "pgstar_interval = 10" },
+]
+upstream_ref = "star/job/run_star_support.f90:718-729"

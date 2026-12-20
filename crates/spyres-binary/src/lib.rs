@@ -96,6 +96,7 @@ pub use physics::roche_deformation::{
     eval_synchronicity_switch, BinaryTidalDeformationHook,
     RocheDeformationTables, RocheTable2D, ROCHE_NUDGE,
 };
+pub use step::driver::BinaryStepOutcome;
 pub use step::e2e::{
     run_binary_test_suite_case, run_binary_test_suite_case_with_extras,
     run_binary_test_suite_case_with_logs,

@@ -48,28 +48,25 @@ use spyres_math::{exp, exp10, log, log10, with_numerics_mode, NumericsMode};
 use spyres_neu::{neu_get, NeuFlags};
 use spyres_rates::{eval_ecapnuc_rate, screen_pair, ScreeningMode};
 
-fn signed_magnitude(bits: u64) -> i128 {
-    if (bits >> 63) != 0 {
-        -((bits ^ (1_u64 << 63)) as i128)
-    } else {
-        bits as i128
-    }
-}
-
 fn ulp_distance(a: f64, b: f64) -> u64 {
-    if a.is_nan() || b.is_nan() {
-        return if a.is_nan() && b.is_nan() {
-            0
-        } else {
-            u64::MAX
-        };
-    }
-    if a == 0.0 && b == 0.0 {
+    const ABS_MASK: u64 = 0x7FFF_FFFF_FFFF_FFFF;
+    const INF_BITS: u64 = 0x7FF0_0000_0000_0000;
+    let ba = a.to_bits();
+    let bb = b.to_bits();
+    if ba == bb {
         return 0;
     }
-    let da = signed_magnitude(a.to_bits());
-    let db = signed_magnitude(b.to_bits());
-    u64::try_from((da - db).unsigned_abs()).unwrap_or(u64::MAX)
+    if (ba & ABS_MASK) > INF_BITS || (bb & ABS_MASK) > INF_BITS {
+        return u64::MAX;
+    }
+    let ordered = |bits: u64| -> u64 {
+        if (bits >> 63) != 0 {
+            !bits
+        } else {
+            bits | (1_u64 << 63)
+        }
+    };
+    ordered(ba).abs_diff(ordered(bb))
 }
 
 fn assert_zero_ulp(label: &str, got: f64, expected_bits: u64) {

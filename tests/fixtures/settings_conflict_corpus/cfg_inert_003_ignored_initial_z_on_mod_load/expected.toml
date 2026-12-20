@@ -1,0 +1,22 @@
+id = "cfg_inert_003_ignored_initial_z_on_mod_load"
+warning_class = "inert"
+description = "Inlist controls.initial_z is ignored when loading a saved .mod file; MESA retains the saved model initial_z."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-INERT-003"
+subject = "controls.initial_z"
+warning_code = "CFG-INERT-003:controls.initial_z"
+severity = "warn"
+effective_value = 0.0142
+used_quantity = "saved model initial_z"
+sources = [
+  { loc = "inlist:3", file = "inlist", line = 3, key = "load_saved_model", text = "load_saved_model = .true." },
+  { loc = "inlist:12", file = "inlist", line = 12, key = "initial_z", text = "initial_z = 0.02d0" },
+  { loc = "saved_start.mod:9", file = "saved_start.mod", line = 9, key = "initial_z", text = "initial_z      1.4200000000000000D-02" },
+]
+upstream_ref = "star/private/init.f90:1152-1155; star/private/read_model.f90:366"

@@ -416,10 +416,16 @@ fn mesa_26_4_1_net_module_hex_zero_ulp() {
             }
 
             let vals = [
-                ("log(eps_nuc)", log10(res.eps_nuc)),
-                ("eps_nuc", res.eps_nuc),
-                ("d_lneps_dlnT", res.d_eps_nuc_dt * temp / res.eps_nuc),
-                ("d_lneps_dlnRho", res.d_eps_nuc_drho * rho / res.eps_nuc),
+                ("log(eps_nuc)", log10(res.eps_nuc.unwrap())),
+                ("eps_nuc", res.eps_nuc.unwrap()),
+                (
+                    "d_lneps_dlnT",
+                    res.d_eps_nuc_dt.unwrap() * temp / res.eps_nuc.unwrap(),
+                ),
+                (
+                    "d_lneps_dlnRho",
+                    res.d_eps_nuc_drho.unwrap() * rho / res.eps_nuc.unwrap(),
+                ),
             ];
             let ref_slice = &rows[start + 2..end];
             for (j, (label, got)) in vals.into_iter().enumerate() {
@@ -432,7 +438,8 @@ fn mesa_26_4_1_net_module_hex_zero_ulp() {
             for k in (4..ref_slice.len()).step_by(2) {
                 let cname = ref_slice[k].label.as_str();
                 assert_eq!(ref_slice[k + 1].label, cname);
-                let cval = res.eps_nuc_categories[cat_map[cname]];
+                let cval =
+                    res.eps_nuc_categories.as_ref().unwrap()[cat_map[cname]];
                 record(&format!("log10({cname})"), log10(cval), &ref_slice[k]);
                 record(cname, cval, &ref_slice[k + 1]);
             }

@@ -27,13 +27,24 @@ struct ExpectedAux {
 }
 
 fn ulp_distance(a: f64, b: f64) -> u64 {
+    const ABS_MASK: u64 = 0x7FFF_FFFF_FFFF_FFFF;
+    const INF_BITS: u64 = 0x7FF0_0000_0000_0000;
     let ba = a.to_bits();
     let bb = b.to_bits();
-    if (ba >> 63) == (bb >> 63) {
-        ba.abs_diff(bb)
-    } else {
-        (ba & 0x7fff_ffff_ffff_ffff).saturating_add(bb & 0x7fff_ffff_ffff_ffff)
+    if ba == bb {
+        return 0;
     }
+    if (ba & ABS_MASK) > INF_BITS || (bb & ABS_MASK) > INF_BITS {
+        return u64::MAX;
+    }
+    let ordered = |bits: u64| -> u64 {
+        if (bits >> 63) != 0 {
+            !bits
+        } else {
+            bits | (1_u64 << 63)
+        }
+    };
+    ordered(ba).abs_diff(ordered(bb))
 }
 
 fn check_channel(

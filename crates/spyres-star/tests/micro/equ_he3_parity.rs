@@ -41,25 +41,25 @@ fn hex(bits: u64) -> f64 {
     f64::from_bits(bits)
 }
 
-fn signed_magnitude(bits: u64) -> i128 {
-    if (bits >> 63) != 0 {
-        -((bits ^ (1_u64 << 63)) as i128)
-    } else {
-        bits as i128
-    }
-}
-
 fn ulp_distance(actual: f64, expected: f64) -> u64 {
-    if actual.is_nan() || expected.is_nan() {
-        return if actual.is_nan() && expected.is_nan() {
-            0
-        } else {
-            u64::MAX
-        };
+    const ABS_MASK: u64 = 0x7FFF_FFFF_FFFF_FFFF;
+    const INF_BITS: u64 = 0x7FF0_0000_0000_0000;
+    let ba = actual.to_bits();
+    let bb = expected.to_bits();
+    if ba == bb {
+        return 0;
     }
-    let a = signed_magnitude(actual.to_bits());
-    let b = signed_magnitude(expected.to_bits());
-    u64::try_from((a - b).unsigned_abs()).unwrap_or(u64::MAX)
+    if (ba & ABS_MASK) > INF_BITS || (bb & ABS_MASK) > INF_BITS {
+        return u64::MAX;
+    }
+    let ordered = |bits: u64| -> u64 {
+        if (bits >> 63) != 0 {
+            !bits
+        } else {
+            bits | (1_u64 << 63)
+        }
+    };
+    ordered(ba).abs_diff(ordered(bb))
 }
 
 const BASIC_SPECIES: &[&str] =
@@ -213,28 +213,28 @@ fn assert_zone_dxdt_and_equ_zero_ulp(zone: &ZoneOracle<'_>) {
     for (i, &name) in BASIC_SPECIES.iter().enumerate() {
         assert_eq!(
             model.dxdt_nuc[i].to_bits(),
-            res.dxdt[i].to_bits(),
+            res.dxdt.as_ref().unwrap()[i].to_bits(),
             "{} do_net vs net_get dxdt[{}]",
             zone.label,
             name,
         );
         assert_eq!(
             model.d_epsnuc_dx[i].to_bits(),
-            res.d_eps_nuc_dx[i].to_bits(),
+            res.d_eps_nuc_dx.as_ref().unwrap()[i].to_bits(),
             "{} do_net vs net_get d_epsnuc_dx[{}]",
             zone.label,
             name,
         );
         assert_eq!(
             model.d_dxdt_nuc_dlnd[i].to_bits(),
-            (res.d_dxdt_drho[i] * model.rho[0]).to_bits(),
+            (res.d_dxdt_drho.as_ref().unwrap()[i] * model.rho[0]).to_bits(),
             "{} do_net vs net_get d_dxdt_nuc_dlnd[{}]",
             zone.label,
             name,
         );
         assert_eq!(
             model.d_dxdt_nuc_dlnt[i].to_bits(),
-            (res.d_dxdt_dt[i] * model.t[0]).to_bits(),
+            (res.d_dxdt_dt.as_ref().unwrap()[i] * model.t[0]).to_bits(),
             "{} do_net vs net_get d_dxdt_nuc_dlnt[{}]",
             zone.label,
             name,
@@ -242,7 +242,7 @@ fn assert_zone_dxdt_and_equ_zero_ulp(zone: &ZoneOracle<'_>) {
         for (j, &col_name) in BASIC_SPECIES.iter().enumerate() {
             assert_eq!(
                 model.d_dxdt_nuc_dx[i * sp + j].to_bits(),
-                res.d_dxdt_dx[i * sp + j].to_bits(),
+                res.d_dxdt_dx.as_ref().unwrap()[i * sp + j].to_bits(),
                 "{} do_net vs net_get d_dxdt_nuc_dx[{}, {}]",
                 zone.label,
                 name,
@@ -387,23 +387,27 @@ fn test_do_net_dxdt_nuc_factor_order_matches_mesa_net() {
         for (i, &name) in BASIC_SPECIES.iter().enumerate() {
             assert_eq!(
                 model.dxdt_nuc[i].to_bits(),
-                (res.dxdt[i] * dxdt_fac).to_bits(),
+                (res.dxdt.as_ref().unwrap()[i] * dxdt_fac).to_bits(),
                 "scaled dxdt_nuc[{name}]",
             );
             assert_eq!(
                 model.d_dxdt_nuc_dlnd[i].to_bits(),
-                ((res.d_dxdt_drho[i] * dxdt_fac) * model.rho[0]).to_bits(),
+                ((res.d_dxdt_drho.as_ref().unwrap()[i] * dxdt_fac)
+                    * model.rho[0])
+                    .to_bits(),
                 "scaled d_dxdt_nuc_dlnd[{name}]",
             );
             assert_eq!(
                 model.d_dxdt_nuc_dlnt[i].to_bits(),
-                ((res.d_dxdt_dt[i] * dxdt_fac) * model.t[0]).to_bits(),
+                ((res.d_dxdt_dt.as_ref().unwrap()[i] * dxdt_fac) * model.t[0])
+                    .to_bits(),
                 "scaled d_dxdt_nuc_dlnt[{name}]",
             );
             for (j, &col_name) in BASIC_SPECIES.iter().enumerate() {
                 assert_eq!(
                     model.d_dxdt_nuc_dx[i * sp + j].to_bits(),
-                    (res.d_dxdt_dx[i * sp + j] * dxdt_fac).to_bits(),
+                    (res.d_dxdt_dx.as_ref().unwrap()[i * sp + j] * dxdt_fac)
+                        .to_bits(),
                     "scaled d_dxdt_nuc_dx[{name}, {col_name}]",
                 );
             }

@@ -341,10 +341,16 @@ pub fn run_astero_test_suite_case_with_hooks(
         .join("inlist_astero_search_controls")
         .is_file()
     {
-        let _ = parse_astero_search_controls_with_options(
+        let mut astero_ctrl = parse_astero_search_controls_with_options(
             staging.staged_dir.as_path(),
             inlist_opts,
         )?;
+        if first_bundle.job.astero_just_call_my_extras_check_model {
+            crate::search::driver::init_obs_controls_for_bundle(
+                &first_bundle,
+                &mut astero_ctrl,
+            )?;
+        }
     }
     // `astero/private/astero_run_support.f90:171-174,239`: with
     // `astero_just_call_my_extras_check_model` the search is skipped and
