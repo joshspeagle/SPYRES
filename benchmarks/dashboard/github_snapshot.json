@@ -425,48 +425,18 @@
       "draft": true
     },
     {
-      "number": 1907,
-      "title": "[Wave-0 / Hold pre-v0.1.0] V2-S2: Settings-contract synthetic conflict corpus (tests only)",
-      "draft": false
-    },
-    {
-      "number": 1908,
-      "title": "[Wave-0 / Hold pre-v0.1.0] V2-M0: Migration map data model, TOML fragment store, and spyres map check",
-      "draft": false
-    },
-    {
-      "number": 1909,
-      "title": "[Wave-0 / Hold pre-v0.1.0] V2-RF5: Enforce oracle catalog completeness in run_all_oracles.py --check and CI",
-      "draft": false
-    },
-    {
-      "number": 1910,
-      "title": "[Wave-0 / Hold pre-v0.1.0] V2-M3: Migration map hook rows for star, binary, and astero",
-      "draft": false
-    },
-    {
       "number": 1911,
-      "title": "[Wave-0 / Hold pre-v0.1.0] V2-S4: MESA-internal runtime control write catalogue",
+      "title": "V2-S4: MESA-internal runtime control write catalogue",
       "draft": false
     },
     {
       "number": 1912,
-      "title": "[Wave-0 / Hold pre-v0.1.0] V2-M2: Migration map column rows (history, profile, binary history, astero)",
+      "title": "V2-M2: Migration map column rows (history, profile, binary history, astero)",
       "draft": false
     },
     {
       "number": 1914,
       "title": "[Wave-0 / Hold pre-v0.1.0] V2-K0: Config schema v1 (spyres-config/1) design specification",
-      "draft": false
-    },
-    {
-      "number": 1916,
-      "title": "docs(migrate): map all 6,797 MESA 26.4.1 namelist control keys (V2-M1)",
-      "draft": false
-    },
-    {
-      "number": 1917,
-      "title": "docs(migrate): map all 1,247 MESA 26.4.1 star and binary fields (V2-M4)",
       "draft": false
     },
     {
