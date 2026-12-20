@@ -15,6 +15,21 @@ DEFAULT_EVIDENCE_ALLOWLIST_NAME: str = "migration_map_evidence_allowlist.toml"
 DEFAULT_CASE_MANIFEST_RELPATH: pathlib.Path = (
     pathlib.Path("benchmarks") / "history_harness" / "case_manifest.toml"
 )
+_GYRE_SOURCES_TSV_RELPATH: pathlib.Path = (
+    pathlib.Path("crates")
+    / "spyres-gyre"
+    / "tests"
+    / "data"
+    / "gyre_8_1"
+    / "SOURCES.tsv"
+)
+_PORT_MANIFEST_DIR_RELPATH: pathlib.Path = (
+    pathlib.Path("benchmarks") / "dashboard" / "port_manifest"
+)
+_PORT_MANIFEST_FILE_RELPATH: pathlib.Path = (
+    pathlib.Path("benchmarks") / "dashboard" / "port_manifest.toml"
+)
+_BUNDLE_EXCLUDED_SUFFIXES: frozenset[str] = frozenset({".F90", ".fypp", ".fpp"})
 
 M0_SEED_IDENTITY_KEYS: frozenset[tuple[str, ...]] = frozenset(
     {
@@ -384,13 +399,89 @@ def _check_rust_target(
             )
 
 
+def _is_bundle_omitted_mesa_path(
+    rel_path: str,
+    mesa_dir: pathlib.Path,
+) -> bool:
+    """Return True when ``rel_path`` is omitted by the CI test-inputs tree."""
+    if rel_path.startswith("gyre/gyre/") and (
+        (mesa_dir / "SHA256SUMS.tsv").is_file()
+        or (mesa_dir / "gyre" / "gyre-8.1.tar.gz").is_file()
+    ):
+        return True
+    return (
+        pathlib.Path(rel_path).suffix in _BUNDLE_EXCLUDED_SUFFIXES
+        and (mesa_dir / "SHA256SUMS.tsv").is_file()
+    )
+
+
+def _load_bundled_mesa_line_counts(repo_root: pathlib.Path) -> dict[str, int]:
+    """Load committed line counts for sources omitted from CI test inputs."""
+    counts: dict[str, int] = {}
+    gyre_tsv = repo_root / _GYRE_SOURCES_TSV_RELPATH
+    if gyre_tsv.is_file():
+        for raw_line in gyre_tsv.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) < 2:
+                continue
+            try:
+                line_count = int(parts[1])
+            except ValueError:
+                continue
+            if line_count > 0:
+                counts[f"gyre/gyre/{parts[0]}"] = line_count
+
+    pm_dir = repo_root / _PORT_MANIFEST_DIR_RELPATH
+    pm_files: list[pathlib.Path]
+    if pm_dir.is_dir():
+        pm_files = [
+            path
+            for path in sorted(pm_dir.glob("*.toml"))
+            if not path.name.startswith("_")
+        ]
+    else:
+        pm_single = repo_root / _PORT_MANIFEST_FILE_RELPATH
+        pm_files = [pm_single] if pm_single.is_file() else []
+
+    for pm_path in pm_files:
+        try:
+            raw = tomllib.loads(pm_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            continue
+        files = raw.get("files", ())
+        if not isinstance(files, list):
+            continue
+        for entry in files:
+            if not isinstance(entry, dict):
+                continue
+            up = entry.get("upstream_path")
+            n_lines = entry.get("upstream_lines")
+            if (
+                isinstance(up, str)
+                and type(n_lines) is int
+                and n_lines > 0
+                and (
+                    up.startswith("gyre/gyre/")
+                    or pathlib.Path(up).suffix in _BUNDLE_EXCLUDED_SUFFIXES
+                )
+                and up not in counts
+            ):
+                counts[up] = n_lines
+    return counts
+
+
 def _check_mesa_source_file(
     raw_source: str,
     *,
     origin: str,
+    repo_root: pathlib.Path,
     mesa_dir: pathlib.Path,
     resolved_mesa: pathlib.Path,
     line_cache: dict[str, int | None],
+    manifest_lines_cache: list[dict[str, int] | None],
     errors: list[str],
 ) -> None:
     try:
@@ -405,14 +496,19 @@ def _check_mesa_source_file(
             resolved = candidate.resolve()
         except OSError:
             resolved = candidate
-        if (
-            not resolved.is_relative_to(resolved_mesa)
-            or not candidate.is_file()
-        ):
+        if not resolved.is_relative_to(resolved_mesa):
             line_cache[rel_path] = None
-        else:
+        elif candidate.is_file():
             text = candidate.read_text(encoding="utf-8", errors="replace")
             line_cache[rel_path] = len(text.splitlines())
+        elif _is_bundle_omitted_mesa_path(rel_path, mesa_dir):
+            manifest_lines = manifest_lines_cache[0]
+            if manifest_lines is None:
+                manifest_lines = _load_bundled_mesa_line_counts(repo_root)
+                manifest_lines_cache[0] = manifest_lines
+            line_cache[rel_path] = manifest_lines.get(rel_path)
+        else:
+            line_cache[rel_path] = None
 
     line_count = line_cache[rel_path]
     if line_count is None:
@@ -803,6 +899,7 @@ def check_migration_map(
     resolved_root = repo_root.resolve()
     rust_cache: dict[str, tuple[int, str] | None] = {}
     mesa_cache: dict[str, int | None] = {}
+    manifest_lines_cache: list[dict[str, int] | None] = [None]
     resolved_mesa = mesa_dir.resolve() if mesa_dir is not None else None
 
     for idx, entry in enumerate(loaded.entries):
@@ -833,9 +930,11 @@ def check_migration_map(
             _check_mesa_source_file(
                 entry.mesa_source,
                 origin=origin,
+                repo_root=repo_root,
                 mesa_dir=mesa_dir,
                 resolved_mesa=resolved_mesa,
                 line_cache=mesa_cache,
+                manifest_lines_cache=manifest_lines_cache,
                 errors=errors,
             )
 
@@ -867,9 +966,11 @@ def check_migration_map(
             _check_mesa_source_file(
                 iw.mesa_source,
                 origin=origin,
+                repo_root=repo_root,
                 mesa_dir=mesa_dir,
                 resolved_mesa=resolved_mesa,
                 line_cache=mesa_cache,
+                manifest_lines_cache=manifest_lines_cache,
                 errors=errors,
             )
 
