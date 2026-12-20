@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import subprocess
+import sys
 
 import pytest
 
@@ -129,3 +132,90 @@ def test_internal_writes_invariants_and_exclusions() -> None:
     assert list(entries) == sorted(
         entries, key=lambda item: (item.mesa_source, item.mesa_name)
     )
+
+
+def test_internal_writes_r7_landed_sites_are_ported_and_no_closed_issues() -> (
+    None
+):
+    """All 11 R7-landed sites are ported with test evidence and open issues."""
+    r7_sites = {
+        "astero_run_support:max_years_for_timestep:l231",
+        "astero_support:delta_nu:l641",
+        "astero_support:delta_nu_sigma:l642",
+        "astero_support:l0_n_obs:l658",
+        "astero_support:l0_n_obs:l661",
+        "binary_evolve:initial_bh_spin:l145",
+        "binary_evolve:initial_bh_spin:l148",
+        "binary_mdot:solver_type:l347",
+        "run_star_support:save_photo_number:l789",
+        "run_star_support:save_model_number:l791",
+        "run_star_support:save_pulse_data_for_model_number:l793",
+    }
+    closed_issues = {"#1915", "#1918", "#1919", "#1920"}
+    loaded = store.load_migration_map(REAL_MAP_DIR)
+    entries = loaded.internal_writes
+    assert len(entries) == 444
+
+    by_id = {entry.site_id: entry for entry in entries}
+    for site_id in r7_sites:
+        row = by_id[site_id]
+        assert row.status is schema.MigrationStatus.PORTED, site_id
+        assert row.rust_target, site_id
+        assert all(tok.startswith("test:") for tok in row.evidence.split()), (
+            site_id,
+            row.evidence,
+        )
+
+    counts: dict[str, int] = {}
+    for entry in entries:
+        assert not (set(entry.issues) & closed_issues), (
+            entry.site_id,
+            entry.issues,
+        )
+        key = entry.status.value
+        counts[key] = counts.get(key, 0) + 1
+
+    assert counts == {
+        "not_applicable": 3,
+        "ported": 440,
+        "unimplemented": 1,
+    }
+    unimpl = [
+        entry
+        for entry in entries
+        if entry.status is schema.MigrationStatus.UNIMPLEMENTED
+    ]
+    assert len(unimpl) == 1
+    assert unimpl[0].site_id == "run_star_support:fill_arrays_with_nans:l3629"
+    assert "#1704" in unimpl[0].issues
+
+
+def test_count_migration_map_script_matches_internal_writes_toml() -> None:
+    """Committed row-counting script matches ``internal_writes.toml``."""
+    script = REPO_ROOT / "scripts" / "audit" / "count_migration_map.py"
+    toml_path = REAL_MAP_DIR / "internal_writes.toml"
+    env = os.environ.copy()
+    existing_pp = env.get("PYTHONPATH", "")
+    src_path = str(REPO_ROOT / "src")
+    env["PYTHONPATH"] = (
+        f"{src_path}{os.pathsep}{existing_pp}" if existing_pp else src_path
+    )
+    proc = subprocess.run(
+        [sys.executable, str(script), str(toml_path), "--json"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc.returncode == 0, f"Script failed: {proc.stderr}"
+    payload = json.loads(proc.stdout)
+    assert len(payload["fragments"]) == 1
+    frag = payload["fragments"][0]
+    assert frag["fragment"] == "internal_writes.toml"
+    assert frag["internal_writes_total"] == 444
+    assert frag["internal_writes_unique_keys"] == 123
+    assert frag["internal_writes_by_status"] == {
+        "not_applicable": 3,
+        "ported": 440,
+        "unimplemented": 1,
+    }

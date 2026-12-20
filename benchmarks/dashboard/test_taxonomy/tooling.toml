@@ -585,5 +585,5 @@ path = "tests/migrate/test_internal_writes_catalogue.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
-provenance = "Invariant checks verifying the MESA 26.4.1 internal control write catalogue against schema, namelist inventory, path exclusions, and spyres map check (#1814)."
+provenance = "Invariant checks for the MESA 26.4.1 internal control write catalogue against schema, namelist inventory, path exclusions, and spyres map check (#1814)."
 
