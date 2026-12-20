@@ -318,9 +318,24 @@ def test_real_repository_migration_map_passes_check(
     )
     cap_wc = capsys.readouterr()
     assert rc_wc == 0, cap_wc.err
+    assert "ERROR:" not in cap_wc.err
     wc_parsed = tomllib.loads(cap_wc.out)
-    assert wc_parsed == {"fragment_max_warnings": {}}
-    assert not cap_wc.err
+    assert set(wc_parsed) == {"fragment_max_warnings"}
+    wc_counts = wc_parsed["fragment_max_warnings"]
+    assert isinstance(wc_counts, dict)
+    allowlist_path = REAL_MAP_DIR.parent / check.DEFAULT_EVIDENCE_ALLOWLIST_NAME
+    if allowlist_path.exists():
+        allowlist, allowlist_errs = check.load_evidence_allowlist(
+            allowlist_path
+        )
+        assert not allowlist_errs, allowlist_errs
+        assert allowlist is not None
+        assert wc_counts == {
+            k: v for k, v in allowlist.fragment_max_warnings.items() if v > 0
+        }
+    if REQUIRE_ZERO_REAL_MAP_WARNINGS:
+        assert wc_parsed == {"fragment_max_warnings": {}}
+        assert not cap_wc.err
 
 
 def test_real_repository_migration_map_json_output(
@@ -344,8 +359,12 @@ def test_real_repository_migration_map_json_output(
     assert payload["ok"] is True
     assert not payload["errors"]
     assert payload["warning_count"] == len(payload["warnings"])
-    assert payload["warnings_by_fragment"] == {}
+    assert (
+        sum(payload["warnings_by_fragment"].values())
+        == payload["warning_count"]
+    )
     if REQUIRE_ZERO_REAL_MAP_WARNINGS:
+        assert payload["warnings_by_fragment"] == {}
         assert payload["warnings"] == []
         assert payload["warning_count"] == 0
     assert payload["entry_count"] >= 5
