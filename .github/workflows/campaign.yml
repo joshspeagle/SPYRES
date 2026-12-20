@@ -563,6 +563,7 @@ jobs:
         uses: ./.github/actions/setup-spyres
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          cargo-features: "dev-probes"
           pip-spec: '-e ".[dev]"'
           release: "true"
 

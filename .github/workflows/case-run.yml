@@ -193,9 +193,15 @@ jobs:
           cache: "pip"
 
       - name: Build a non-editable release wheel
+        env:
+          CASE_RUN_MODE: ${{ inputs.mode }}
         run: |
           python -m pip install --upgrade pip "maturin==1.16.0"
-          MATURIN_PEP517_ARGS="--profile=release" \
+          MATURIN_ARGS="--profile=release"
+          if [ "$CASE_RUN_MODE" = "determinism" ]; then
+            MATURIN_ARGS="$MATURIN_ARGS --features=dev-probes"
+          fi
+          MATURIN_PEP517_ARGS="$MATURIN_ARGS" \
             python -m pip wheel --no-build-isolation --no-deps -w dist .
 
       - name: Upload wheel
