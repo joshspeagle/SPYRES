@@ -63,6 +63,16 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
         ),
     )
     p_check.add_argument(
+        "--evidence-allowlist",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Optional transitional allowlist TOML file for source-path "
+            "evidence warnings (defaults to sibling "
+            "migration_map_evidence_allowlist.toml if present)."
+        ),
+    )
+    p_check.add_argument(
         "--json",
         action="store_true",
         help="Emit validation report JSON on stdout.",
@@ -87,14 +97,30 @@ def _run_check(args: argparse.Namespace) -> int:
         else store.default_map_dir(repo_root)
     )
     mesa_dir = args.mesa_dir.resolve() if args.mesa_dir is not None else None
+    allowlist_path = (
+        args.evidence_allowlist.resolve()
+        if args.evidence_allowlist is not None
+        else None
+    )
     report = check.check_migration_map(
         map_dir,
         repo_root,
         mesa_dir=mesa_dir,
+        evidence_allowlist=allowlist_path,
     )
 
     if args.json:
         print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
+
+    if report.warnings:
+        total_warnings = len(report.warnings)
+        for idx, warn in enumerate(report.warnings, start=1):
+            print(f"WARNING [{idx}/{total_warnings}]: {warn}", file=sys.stderr)
+        print(
+            f"Migration map check: {total_warnings} allowlisted "
+            "source-path evidence warning(s) pending V2-M7 (#2004).",
+            file=sys.stderr,
+        )
 
     if not report.ok:
         for err in report.errors:
@@ -106,10 +132,13 @@ def _run_check(args: argparse.Namespace) -> int:
         return 1
 
     if not args.json and not args.quiet:
+        warn_suffix = (
+            f" ({len(report.warnings)} warning(s))" if report.warnings else ""
+        )
         print(
             f"Migration map OK: {len(report.files_checked)} fragment(s), "
             f"{report.entry_count} row(s), "
-            f"{report.internal_write_count} internal write(s)."
+            f"{report.internal_write_count} internal write(s){warn_suffix}."
         )
     return 0
 

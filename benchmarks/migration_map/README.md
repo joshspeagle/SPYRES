@@ -40,10 +40,10 @@ namelist = "controls"
 mesa_name = "initial_mass"
 mesa_source = "star/defaults/controls.defaults:36"
 rust_target = "crates/spyres-star/src/controls/mod.rs::StarControls::initial_mass"
-python_name = ""
+python_name = "controls.initial_mass"
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-star/src/controls/mod.rs"
+evidence = "case:star/1.3M_ms_high_Z"
 issues = []
 ```
 
@@ -104,6 +104,13 @@ Reserved for `#1814` runtime internal-write cataloguing (`CFG-RTW-003`):
   `rust_target`, `status`, `trigger`, `evidence`, `issues`.
 - **Optional:** `notes`.
 - **Identity key:** `site_id.lower()` (unique across all fragments).
+
+### `python_name` and `evidence` Semantics (`#1817`)
+
+- **`python_name`:** for a control, its `spyres-config/1` path (for example `controls.mesh_delta_coeff`); for a field, its name in the read-only `get()` accessor (`#1832`); for a hook, its method name in the public Python extras API (`#2003`). Leave empty (`""`) for columns, routines, or unimplemented/Rust-only entries.
+- **`evidence`:** one of a passing case id, an oracle id, or a test id. Never a source path.
+
+`spyres map check` rejects source-path `evidence` values (`crates/`, `src/`, or any path-like value) as an error for the six `V2-M0` seed rows and for any fragment not in the committed transitional allowlist (`benchmarks/migration_map_evidence_allowlist.toml`). The transitional allowlist lists the `V2-M1` through `V2-M5` and `V2-S4` fragment files only; hits in allowlisted fragments print as counted warnings until `V2-M7` (`#2004`) regenerates those fragments and deletes the allowlist file.
 
 ## 6. Citation and Issue Grammars
 

@@ -11,5 +11,5 @@ rust_target = "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
 python_name = ""
 status = "ported"
 transform = "identity"
-evidence = "crates/spyres-star/src/io/history/eval.rs"
+evidence = "case:star/1M_pre_ms_to_wd"
 issues = []

@@ -3,7 +3,13 @@
 
 from __future__ import annotations
 
-from spyres.migrate.check import ValidationReport, check_migration_map
+from spyres.migrate.check import (
+    DEFAULT_EVIDENCE_ALLOWLIST_NAME,
+    M0_SEED_IDENTITY_KEYS,
+    ValidationReport,
+    check_migration_map,
+    load_evidence_allowlist,
+)
 from spyres.migrate.cli import build_parser, main
 from spyres.migrate.schema import (
     ALLOWED_INTERNAL_WRITE_KEYS,
@@ -25,6 +31,7 @@ from spyres.migrate.schema import (
     MigrationStatus,
     RustTarget,
     SourceCitation,
+    find_source_path_evidence,
 )
 from spyres.migrate.store import (
     MigrationLoadError,
@@ -40,8 +47,10 @@ __all__ = [
     "ALLOWED_INTERNAL_WRITE_KEYS",
     "ALLOWED_ROW_KEYS",
     "ALLOWED_TOP_LEVEL_KEYS",
+    "DEFAULT_EVIDENCE_ALLOWLIST_NAME",
     "EVIDENCE_REQUIRED_STATUSES",
     "ISSUES_REQUIRED_STATUSES",
+    "M0_SEED_IDENTITY_KEYS",
     "OPTIONAL_INTERNAL_WRITE_KEYS",
     "OPTIONAL_ROW_KEYS",
     "REQUIRED_INTERNAL_WRITE_KEYS",
@@ -64,6 +73,8 @@ __all__ = [
     "default_map_dir",
     "default_repo_root",
     "dump_fragment_toml",
+    "find_source_path_evidence",
+    "load_evidence_allowlist",
     "load_migration_map",
     "load_migration_map_with_errors",
     "main",

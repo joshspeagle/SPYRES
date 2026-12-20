@@ -144,6 +144,33 @@ _RUST_SYMBOL_PATH_RE: re.Pattern[str] = re.compile(
 _ISSUE_RE: re.Pattern[str] = re.compile(
     r"^(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[1-9][0-9]*$"
 )
+_EVIDENCE_SPLIT_RE: re.Pattern[str] = re.compile(r"[ \t\r\n;,()\[\]'\"]+")
+_EVIDENCE_REPO_PREFIXES: tuple[str, ...] = (
+    "crates/",
+    "src/",
+    "tests/",
+    "scripts/",
+    "benchmarks/",
+    "docs/",
+    "notes/",
+    ".github/",
+    "./",
+    "../",
+    "/",
+)
+_CASE_ID_RE: re.Pattern[str] = re.compile(
+    r"^(?:star|binary|astero)/[A-Za-z0-9][A-Za-z0-9._+-]*$"
+)
+_SOURCE_EXT_RE: re.Pattern[str] = re.compile(
+    r"(?:^|/)[^/\s:]+\.(?:rs|py|pyi|f90|f95|f03|f08|f77|f|for|inc|fypp"
+    r"|c|cc|cpp|cxx|h|hh|hpp|defaults|list|toml|json|md|rst|sh|bash"
+    r"|tsv|csv|txt|yml|yaml|in|dat|mod|photo)"
+    r"(?:(?::[0-9]+(?:-[0-9]+)?)|(?:::[A-Za-z0-9_:]+))?$",
+    re.IGNORECASE,
+)
+_PATH_LIKE_RE: re.Pattern[str] = re.compile(
+    r"^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+(?::[0-9]+(?:-[0-9]+)?)?$"
+)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -194,11 +221,14 @@ class MigrationEntry:
         mesa_source: Upstream MESA ``<subdir>/...:<line[-end]>`` citation.
         rust_target: SPYRES target ``crates/<crate>/src/...rs[::Symbol]``, or
             empty string for non-Rust statuses.
-        python_name: Python symbol or dotted identifier, or empty string if
-            Rust-only or unimplemented.
+        python_name: For a control, its ``spyres-config/1`` path; for a field,
+            its name in the read-only ``get()`` accessor (``#1832``); for a
+            hook, its method name in the public Python extras API (``#2003``);
+            or empty string otherwise.
         status: Migration disposition in ``MigrationStatus``.
         transform: Mapping rule description (required when implemented).
-        evidence: Provenance or test citation supporting ``status``.
+        evidence: Passing case id, oracle id, or test id supporting ``status``
+            (never a source path).
         issues: Sequence of GitHub tracker references (``#NNN`` or
             ``owner/repo#NNN``).
         namelist: Lowercase Fortran namelist group for ``control`` rows.
@@ -245,7 +275,8 @@ class InternalWriteEntry:
             empty string if unimplemented/deferred/not applicable.
         status: Migration disposition in ``MigrationStatus``.
         trigger: Runtime condition or hook context triggering the write.
-        evidence: Source or test citation supporting ``status``.
+        evidence: Passing case id, oracle id, or test id supporting ``status``
+            (never a source path).
         issues: Sequence of GitHub tracker references.
         notes: Optional human-readable notes.
     """
@@ -409,6 +440,43 @@ def validate_issue_ref(raw: str) -> str:
             "'owner/repo#NNN'"
         )
     return raw
+
+
+def find_source_path_evidence(raw: str) -> str | None:
+    """Return a reason string when ``evidence`` looks like a source path.
+
+    Valid evidence values are passing case ids (such as
+    ``case:star/1.3M_ms_high_Z`` or ``star/1M_pre_ms_to_wd``), oracle ids, or
+    test ids, never repository or filesystem source paths.
+
+    Args:
+        raw: Raw ``evidence`` string from a migration-map entry.
+
+    Returns:
+        Short diagnostic reason if ``raw`` contains a source or path-like
+        token, otherwise ``None``.
+    """
+    if not raw.strip():
+        return None
+    if "\\" in raw:
+        return "source/file path contains backslash"
+    for chunk in _EVIDENCE_SPLIT_RE.split(raw):
+        tok = chunk.rstrip(".:;,")
+        if not tok:
+            continue
+        if tok.startswith(_EVIDENCE_REPO_PREFIXES):
+            return f"source path {tok!r}"
+        bare = tok[5:] if tok.startswith("case:") else tok
+        if (
+            _CASE_ID_RE.fullmatch(bare) is not None
+            and _SOURCE_EXT_RE.search(bare) is None
+        ):
+            continue
+        if _SOURCE_EXT_RE.search(tok) is not None:
+            return f"source/file path {tok!r}"
+        if _PATH_LIKE_RE.fullmatch(tok) is not None:
+            return f"path-like value {tok!r}"
+    return None
 
 
 def expected_stem_kind(

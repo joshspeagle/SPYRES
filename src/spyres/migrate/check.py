@@ -6,8 +6,26 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import re
+import tomllib
 
 from spyres.migrate import schema, store
+
+DEFAULT_EVIDENCE_ALLOWLIST_NAME: str = "migration_map_evidence_allowlist.toml"
+
+M0_SEED_IDENTITY_KEYS: frozenset[tuple[str, ...]] = frozenset(
+    {
+        ("control", "controls", "initial_mass"),
+        ("control", "kap", "zbase"),
+        ("column", "model_number"),
+        ("field", "star_age"),
+        ("hook", "extras_startup"),
+        ("routine", "do_evolve_step_part1"),
+    }
+)
+
+_ALLOWLIST_ALLOWED_KEYS: frozenset[str] = frozenset(
+    {"schema_version", "remove_in_issue", "fragments"}
+)
 
 _RUST_STRIP_RE: re.Pattern[str] = re.compile(
     r"//[^\n]*|/\*[\s\S]*?\*/|\bb?r(#*)\"[\s\S]*?\"\1"
@@ -30,6 +48,7 @@ class ValidationReport:
         counts_by_kind: Row counts keyed by :class:`schema.EntryKind` value.
         counts_by_status: Row counts keyed by :class:`schema.MigrationStatus`.
         errors: Deterministic tuple of actionable validation errors.
+        warnings: Deterministic tuple of transitional validation warnings.
     """
 
     ok: bool
@@ -41,6 +60,7 @@ class ValidationReport:
     counts_by_kind: dict[str, int]
     counts_by_status: dict[str, int]
     errors: tuple[str, ...]
+    warnings: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         """Convert this report into a JSON-serializable dictionary."""
@@ -54,6 +74,8 @@ class ValidationReport:
             "counts_by_kind": dict(self.counts_by_kind),
             "counts_by_status": dict(self.counts_by_status),
             "errors": list(self.errors),
+            "warnings": list(self.warnings),
+            "warning_count": len(self.warnings),
         }
 
 
@@ -223,11 +245,108 @@ def _check_mesa_source_file(
         )
 
 
+def load_evidence_allowlist(
+    path: pathlib.Path,
+) -> tuple[frozenset[str], list[str]]:
+    """Load and validate a transitional source-path evidence allowlist.
+
+    Args:
+        path: Path to ``migration_map_evidence_allowlist.toml``.
+
+    Returns:
+        Tuple ``(fragments, errors)`` with allowed fragment filenames and any
+        validation diagnostics encountered.
+    """
+    errors: list[str] = []
+    if not path.is_file():
+        return (frozenset(), [f"evidence allowlist is not a file: {path}"])
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        return (
+            frozenset(),
+            [f"{path.name}: failed to read/parse evidence allowlist: {exc}"],
+        )
+
+    extra = sorted(set(raw) - _ALLOWLIST_ALLOWED_KEYS)
+    if extra:
+        errors.append(f"{path.name}: unknown top-level key(s): {extra}")
+
+    ver = raw.get("schema_version")
+    if "schema_version" not in raw:
+        errors.append(f"{path.name}: missing required 'schema_version'")
+    elif type(ver) is not int or ver != schema.SCHEMA_VERSION:
+        errors.append(
+            f"{path.name}: 'schema_version' must equal "
+            f"{schema.SCHEMA_VERSION}, got {ver!r}"
+        )
+
+    if "remove_in_issue" in raw:
+        rem = raw["remove_in_issue"]
+        if not isinstance(rem, str):
+            errors.append(f"{path.name}: 'remove_in_issue' must be str")
+        else:
+            try:
+                schema.validate_issue_ref(rem)
+            except ValueError as exc:
+                errors.append(f"{path.name}: {exc}")
+
+    frags_raw = raw.get("fragments")
+    if not isinstance(frags_raw, list) or not all(
+        isinstance(item, str) for item in frags_raw
+    ):
+        errors.append(f"{path.name}: 'fragments' must be a list of strings")
+        return (frozenset(), errors)
+
+    allowed: set[str] = set()
+    for item in frags_raw:
+        if (
+            not item.endswith(".toml")
+            or "/" in item
+            or "\\" in item
+            or ".." in item
+            or not schema.is_safe_relpath(item)
+        ):
+            errors.append(
+                f"{path.name}: invalid allowlisted fragment filename {item!r}"
+            )
+            continue
+        allowed.add(item)
+    return (frozenset(allowed), errors)
+
+
+def _check_evidence(
+    raw_evidence: str,
+    *,
+    origin: str,
+    identity_key: tuple[str, ...] | str,
+    allowlisted_fragments: frozenset[str],
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    reason = schema.find_source_path_evidence(raw_evidence)
+    if reason is None:
+        return
+    frag_name = origin.split("#", 1)[0]
+    is_seed = identity_key in M0_SEED_IDENTITY_KEYS
+    if frag_name in allowlisted_fragments and not is_seed:
+        warnings.append(
+            f"{origin}: source-path evidence {raw_evidence!r} ({reason}) is "
+            "allowlisted transitionally pending V2-M7 (#2004)"
+        )
+    else:
+        errors.append(
+            f"{origin}: evidence must be a case, oracle, or test id, never a "
+            f"source path: {raw_evidence!r} ({reason})"
+        )
+
+
 def check_migration_map(
     map_dir: pathlib.Path,
     repo_root: pathlib.Path,
     *,
     mesa_dir: pathlib.Path | None = None,
+    evidence_allowlist: pathlib.Path | None = None,
 ) -> ValidationReport:
     """Validate migration-map fragments against schema and repository sources.
 
@@ -236,12 +355,16 @@ def check_migration_map(
         repo_root: Repository root containing ``crates/*/src/`` Rust sources.
         mesa_dir: Optional MESA 26.4.1 root directory; when provided, every
             ``mesa_source`` file and line range is also verified on disk.
+        evidence_allowlist: Optional path to a transitional evidence allowlist
+            TOML file. When omitted, ``map_dir.parent /
+            migration_map_evidence_allowlist.toml`` is loaded if present.
 
     Returns:
         :class:`ValidationReport` summarizing pass/fail status, counts, and
-        all collected errors.
+        all collected errors and warnings.
     """
     errors: list[str] = []
+    warnings: list[str] = []
     if not repo_root.is_dir():
         errors.append(f"repository root is not a directory: {repo_root}")
         return ValidationReport(
@@ -254,10 +377,25 @@ def check_migration_map(
             counts_by_kind={k.value: 0 for k in schema.EntryKind},
             counts_by_status={s.value: 0 for s in schema.MigrationStatus},
             errors=tuple(errors),
+            warnings=(),
         )
 
     if mesa_dir is not None and not mesa_dir.is_dir():
         errors.append(f"MESA directory is not a directory: {mesa_dir}")
+
+    allowlisted_fragments: frozenset[str] = frozenset()
+    if evidence_allowlist is not None:
+        allowlisted_fragments, al_errors = load_evidence_allowlist(
+            evidence_allowlist
+        )
+        errors.extend(al_errors)
+    else:
+        candidate = map_dir.parent / DEFAULT_EVIDENCE_ALLOWLIST_NAME
+        if candidate.exists():
+            allowlisted_fragments, al_errors = load_evidence_allowlist(
+                candidate
+            )
+            errors.extend(al_errors)
 
     loaded, load_errors = store.collect_map_state(map_dir)
     errors.extend(load_errors)
@@ -276,6 +414,14 @@ def check_migration_map(
             resolved_root=resolved_root,
             rust_cache=rust_cache,
             errors=errors,
+        )
+        _check_evidence(
+            entry.evidence,
+            origin=origin,
+            identity_key=entry.identity_key,
+            allowlisted_fragments=allowlisted_fragments,
+            errors=errors,
+            warnings=warnings,
         )
         if mesa_dir is not None and resolved_mesa is not None:
             _check_mesa_source_file(
@@ -297,6 +443,14 @@ def check_migration_map(
             rust_cache=rust_cache,
             errors=errors,
         )
+        _check_evidence(
+            iw.evidence,
+            origin=origin,
+            identity_key=iw.identity_key,
+            allowlisted_fragments=allowlisted_fragments,
+            errors=errors,
+            warnings=warnings,
+        )
         if mesa_dir is not None and resolved_mesa is not None:
             _check_mesa_source_file(
                 iw.mesa_source,
@@ -317,4 +471,5 @@ def check_migration_map(
         counts_by_kind=loaded.kind_counts(),
         counts_by_status=loaded.status_counts(),
         errors=tuple(errors),
+        warnings=tuple(warnings),
     )

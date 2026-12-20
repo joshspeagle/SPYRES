@@ -63,7 +63,7 @@ def _valid_row(
     python_name: str = "",
     status: str = "ported",
     transform: str = "identity",
-    evidence: str = "crates/spyres-star/src/controls.rs",
+    evidence: str = "case:star/1.3M_ms_high_Z",
     issues: list[str] | None = None,
     read_when: str | None = None,
     notes: str | None = None,
@@ -119,7 +119,7 @@ def _seed_synthetic_all_kinds(map_dir: pathlib.Path) -> None:
                 rust_target="",
                 status="headless_plotting",
                 transform="none",
-                evidence="star/defaults/pgstar.defaults:10",
+                evidence="test:spyres-schema::pgstar_headless_omitted",
             ),
             _valid_row(
                 kind="control",
@@ -129,7 +129,7 @@ def _seed_synthetic_all_kinds(map_dir: pathlib.Path) -> None:
                 rust_target="",
                 status="unused",
                 transform="",
-                evidence="star/defaults/star_job.defaults:12",
+                evidence="test:spyres-star::unused_flag_ignored",
             ),
         ),
     )
@@ -220,7 +220,7 @@ def _seed_synthetic_all_kinds(map_dir: pathlib.Path) -> None:
         'rust_target = "crates/spyres-star/src/controls.rs::do_step"\n'
         'status = "ported"\n'
         'trigger = "during initial timestep relaxation"\n'
-        'evidence = "crates/spyres-star/src/controls.rs"\n'
+        'evidence = "test:spyres-star::evolve_relax_dt"\n'
         "issues = []\n",
     )
 
@@ -235,6 +235,17 @@ def test_real_repository_migration_map_passes_check(
     assert all(count >= 1 for count in loaded.kind_counts().values())
     assert loaded.get_control("controls", "initial_mass") is not None
     assert loaded.get_control("kap", "zbase") is not None
+    expected_python_names = {
+        ("control", "controls", "initial_mass"): "controls.initial_mass",
+        ("control", "kap", "zbase"): "kap.zbase",
+        ("column", "model_number"): "",
+        ("field", "star_age"): "star_age",
+        ("hook", "extras_startup"): "extras_startup",
+        ("routine", "do_evolve_step_part1"): "",
+    }
+    for entry in loaded.entries:
+        assert entry.python_name == expected_python_names[entry.identity_key]
+        assert schema.find_source_path_evidence(entry.evidence) is None
 
     rc = cli.main(
         [
@@ -272,6 +283,8 @@ def test_real_repository_migration_map_json_output(
     payload = json.loads(captured.out)
     assert payload["ok"] is True
     assert not payload["errors"]
+    assert payload["warnings"] == []
+    assert payload["warning_count"] == 0
     assert payload["entry_count"] >= 5
     assert set(payload["counts_by_kind"]) == {k.value for k in schema.EntryKind}
 
@@ -497,7 +510,7 @@ def test_missing_issues_on_gap_statuses_rejected(
         else ""
     )
     transform = "identity" if status == "partial" else ""
-    evidence = "crates/spyres-star/src/controls.rs"
+    evidence = "case:star/1M_pre_ms_to_wd"
     _write_toml(
         map_dir / "routines.toml",
         _join_blocks(
@@ -709,3 +722,223 @@ def test_cli_map_check_succeeds_without_rust_extension() -> None:
     )
     assert proc.returncode == 0, f"{proc.stderr}\n{proc.stdout}"
     assert "Migration map OK:" in proc.stdout
+
+
+@pytest.mark.parametrize(
+    "bad_evidence",
+    [
+        "crates/spyres-star/src/controls.rs",
+        "src/spyres/cli.py",
+        "star/defaults/controls.defaults:36",
+        "kap/private/kap_eval.f90:631",
+        "foo/bar",
+        "./local/file.rs",
+        "controls.rs::StarControls",
+    ],
+)
+def test_source_path_evidence_rejected(
+    tmp_path: pathlib.Path,
+    bad_evidence: str,
+) -> None:
+    """Source-path and path-like ``evidence`` values fail without allowlist."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    _write_toml(
+        map_dir / "controls.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                mesa_name="mesh_delta_coeff",
+                rust_target=(
+                    "crates/spyres-star/src/controls.rs::"
+                    "StarControls::mesh_delta_coeff"
+                ),
+                evidence=bad_evidence,
+            ),
+        ),
+    )
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert not report.ok
+    assert report.warnings == ()
+    assert any("never a source path" in err for err in report.errors), (
+        report.errors
+    )
+
+
+@pytest.mark.parametrize(
+    "good_evidence",
+    [
+        "case:star/1.3M_ms_high_Z",
+        "star/1M_pre_ms_to_wd",
+        "binary/double_bh",
+        "astero/astero_gyre",
+        "oracle:gyre_lapack_nan_oracle",
+        "adipls_gensr_oracles",
+        (
+            "test:spyres-kap::kap_golden::"
+            "test_kap_co_enhanced_matches_fortran_golden_test_2"
+        ),
+    ],
+)
+def test_valid_case_oracle_and_test_evidence_accepted(
+    tmp_path: pathlib.Path,
+    good_evidence: str,
+) -> None:
+    """Case, oracle, and test IDs are accepted with zero errors or warnings."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    _write_toml(
+        map_dir / "controls.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                mesa_name="mesh_delta_coeff",
+                rust_target=(
+                    "crates/spyres-star/src/controls.rs::"
+                    "StarControls::mesh_delta_coeff"
+                ),
+                evidence=good_evidence,
+            ),
+        ),
+    )
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert report.ok, report.errors
+    assert report.errors == ()
+    assert report.warnings == ()
+
+
+def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Allowlist downgrades non-seed hits to counted warnings, not M0 seeds."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    _write_toml(
+        tmp_path / check.DEFAULT_EVIDENCE_ALLOWLIST_NAME,
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        'fragments = ["controls.toml", "controls_astero.toml", '
+        '"internal_writes.toml"]\n',
+    )
+    _write_toml(
+        map_dir / "controls_astero.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                namelist="astero_search_controls",
+                mesa_name="mesh_delta_coeff",
+                rust_target=(
+                    "crates/spyres-star/src/controls.rs::"
+                    "StarControls::mesh_delta_coeff"
+                ),
+                evidence="crates/spyres-star/src/controls.rs",
+            ),
+        ),
+    )
+    _write_toml(
+        map_dir / "internal_writes.toml",
+        "schema_version = 1\n\n"
+        "[[internal_writes]]\n"
+        'site_id = "evolve:relax_dt"\n'
+        'namelist = "controls"\n'
+        'mesa_name = "max_timestep"\n'
+        'mesa_source = "star/private/evolve.f90:710"\n'
+        'rust_target = "crates/spyres-star/src/controls.rs::do_step"\n'
+        'status = "ported"\n'
+        'trigger = "during initial timestep relaxation"\n'
+        'evidence = "crates/spyres-star/src/controls.rs"\n'
+        "issues = []\n",
+    )
+
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert report.ok, report.errors
+    assert len(report.warnings) == 2
+
+    rc_plain = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(map_dir),
+            "--repo-root",
+            str(tmp_path),
+        ]
+    )
+    cap_plain = capsys.readouterr()
+    assert rc_plain == 0
+    assert "(2 warning(s))" in cap_plain.out
+    assert "WARNING [1/2]:" in cap_plain.err
+    assert "WARNING [2/2]:" in cap_plain.err
+    assert "2 allowlisted source-path evidence warning(s)" in cap_plain.err
+
+    rc_json = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(map_dir),
+            "--repo-root",
+            str(tmp_path),
+            "--json",
+        ]
+    )
+    cap_json = capsys.readouterr()
+    assert rc_json == 0
+    payload = json.loads(cap_json.out)
+    assert payload["ok"] is True
+    assert payload["warning_count"] == 2
+    assert len(payload["warnings"]) == 2
+
+    _write_toml(
+        map_dir / "controls_custom.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                namelist="controls",
+                mesa_name="unlisted_ctrl",
+                rust_target="crates/spyres-star/src/controls.rs::do_step",
+                evidence="crates/spyres-star/src/controls.rs",
+            ),
+        ),
+    )
+    rc_unlisted = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(map_dir),
+            "--repo-root",
+            str(tmp_path),
+        ]
+    )
+    cap_unlisted = capsys.readouterr()
+    assert rc_unlisted == 1
+    assert "controls_custom.toml#rows[0]" in cap_unlisted.err
+    (map_dir / "controls_custom.toml").unlink()
+
+    _write_toml(
+        map_dir / "controls.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                namelist="controls",
+                mesa_name="initial_mass",
+                evidence="crates/spyres-star/src/controls.rs",
+            ),
+        ),
+    )
+    rc_seed = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(map_dir),
+            "--repo-root",
+            str(tmp_path),
+        ]
+    )
+    cap_seed = capsys.readouterr()
+    assert rc_seed == 1
+    assert "controls.toml#rows[0]" in cap_seed.err
+    assert "never a source path" in cap_seed.err
