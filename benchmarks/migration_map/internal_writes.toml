@@ -13,7 +13,7 @@ status = "ported"
 trigger = "In adipls_mode_info: when (len_trim(save_mode_filename) <= 0), sets save_mode_filename = 'save_mode.data'"
 evidence = "resolve_mode_save_path defaults empty save_mode_filename to 'save_mode.data' locally without mutating self.save_mode_filename, matching all MESA readers after adipls_support.f90:183."
 issues = ["#1815"]
-notes = "Equivalent: write_astero_search_controls runs at startup before evolution (astero_run_support.f90:134), and every subsequent MESA reader (adipls_support.f90:184,190; gyre_support.f90:288-296) runs the identical empty-string fallback before opening; no later reader observes unmutated save_mode_filename (#1915)."
+notes = "no-mutation-equivalent; Equivalent: write_astero_search_controls runs at startup before evolution (astero_run_support.f90:134), and every subsequent MESA reader (adipls_support.f90:184,190; gyre_support.f90:288-296) runs the identical empty-string fallback before opening; no later reader observes unmutated save_mode_filename (#1915)."
 [[internal_writes]]
 site_id = "adipls_support:el_to_save:l97"
 namelist = "astero_search_controls"
@@ -57,7 +57,7 @@ status = "ported"
 trigger = "In do_run_star_astero: executes vary_param(1:max_parameters) = .false."
 evidence = "Single-track use_first_values and astero_just_call_my_extras_check_model runs evaluate eval_param_set(first_params()) and pass first_params() identically in apply_params_to_bundle without mutating ctrl.param_set.vary."
 issues = ["#1815"]
-notes = "Equivalent: in MESA, eval1 (astero_run_support.f90:173) runs once and write_astero_search_controls (:134) precedes it; show_best/write_best/search arms do not read vary_param afterwards, and extras_support.f90:976-985 observes the exact same first_param sequence (#1915)."
+notes = "no-mutation-equivalent; Equivalent: in MESA, eval1 (astero_run_support.f90:173) runs once and write_astero_search_controls (:134) precedes it; show_best/write_best/search arms do not read vary_param afterwards, and extras_support.f90:976-985 observes the exact same first_param sequence (#1915)."
 [[internal_writes]]
 site_id = "astero_run_support:max_years_for_timestep:l231"
 namelist = "controls"
@@ -333,7 +333,7 @@ status = "ported"
 trigger = "In save_gyre_mode_info: when (len_trim(save_mode_filename) <= 0), sets save_mode_filename = 'save_mode.data'"
 evidence = "save_gyre_mode_info defaults empty save_mode_filename locally to 'save_mode.data' without mutating self.save_mode_filename, matching all MESA readers after gyre_support.f90:288."
 issues = ["#1815"]
-notes = "Equivalent: startup write_astero_search_controls (astero_run_support.f90:134) precedes evolution and every later reader (gyre_support.f90:289,296; adipls_support.f90:183-190) applies the same blank fallback; no later reader observes unmutated save_mode_filename (#1915)."
+notes = "no-mutation-equivalent; Equivalent: startup write_astero_search_controls (astero_run_support.f90:134) precedes evolution and every later reader (gyre_support.f90:289,296; adipls_support.f90:183-190) applies the same blank fallback; no later reader observes unmutated save_mode_filename (#1915)."
 [[internal_writes]]
 site_id = "binary_ce:mix_factor:l355"
 namelist = "controls"
