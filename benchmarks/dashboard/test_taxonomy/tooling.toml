@@ -627,7 +627,7 @@ path = "tests/migrate/test_inlist_resolver.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
-provenance = "Provenance-tracking Fortran namelist resolver, CFG-OVR/CFG-STAGE diagnostics, spyres map resolve CLI, and 106-case MESA differential comparison against spyres._rust (#1811)."
+provenance = "Provenance-tracking Fortran namelist resolver, CFG-OVR/CFG-STAGE diagnostics, spyres map resolve CLI, self-consistency check against SPYRES's Rust reader across 106 MESA cases, and star/twin_studies include order checked against stored MESA out.txt (#1811)."
 
 [[tests]]
 path = "tests/migrate/test_conflict_rules.py"

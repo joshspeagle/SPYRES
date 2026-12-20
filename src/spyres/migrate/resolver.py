@@ -27,6 +27,57 @@ MAX_INCLUDE_SLOTS = 5
 MAX_INCLUDE_DEPTH = 10
 MAX_REPEAT_COUNT = 100_000
 
+# MESA 26.4.1 per-namelist reader citations for shared ExtraSlots loops,
+# `level >= 10` checks, open/read ierr propagation, and IOSTAT_END handling.
+NAMELIST_READER_REFS: dict[str, str] = {
+    "star_job": (
+        "star/private/star_job_ctrls_io.f90:545-546,563-607; "
+        "const/public/const_def.f90:39"
+    ),
+    "controls": (
+        "star/private/ctrls_io.f90:628-638,665-708; "
+        "const/public/const_def.f90:39"
+    ),
+    "eos": (
+        "eos/private/eos_ctrls_io.f90:298-355; const/public/const_def.f90:39"
+    ),
+    "kap": (
+        "kap/private/kap_ctrls_io.f90:161-217; const/public/const_def.f90:39"
+    ),
+    "colors": (
+        "colors/private/colors_ctrls_io.f90:86-143; "
+        "const/public/const_def.f90:39"
+    ),
+    "pgstar": (
+        "star/private/pgstar_ctrls_io.f90:3089-3133; "
+        "const/public/const_def.f90:39"
+    ),
+    "binary_job": (
+        "binary/private/binary_job_ctrls_io.f90:96-140; "
+        "const/public/const_def.f90:39"
+    ),
+    "binary_controls": (
+        "binary/private/binary_ctrls_io.f90:284-328; "
+        "const/public/const_def.f90:39"
+    ),
+    "pgbinary": (
+        "binary/private/pgbinary_ctrls_io.f90:1394-1435; "
+        "const/public/const_def.f90:39"
+    ),
+    "astero_search_controls": (
+        "astero/public/astero_def.f90:862-905; const/public/const_def.f90:39"
+    ),
+    "astero_pgstar_controls": (
+        "astero/public/astero_def.f90:965-1007; const/public/const_def.f90:39"
+    ),
+}
+
+# Readers that catch IOSTAT_END, print WARNING, preserve stored controls,
+# and return with ierr = 0 without descending into extra inlist slots.
+MISSING_GROUP_WARN_SECTIONS: frozenset[str] = frozenset(
+    {"eos", "kap", "colors"}
+)
+
 SECTION_INCLUDE_PREFIX: dict[str, str] = {
     "star_job": "star_job",
     "controls": "controls",
@@ -1505,14 +1556,12 @@ def _resolve_include_target(
     base_dir: Path,
     target_name: str,
 ) -> Path:
-    """Resolve ``extra_*_inlist_name`` against ``base_dir`` or ``shared``."""
-    direct = base_dir / target_name
-    if direct.exists():
-        return direct.resolve()
-    shared = base_dir.parent / "shared" / target_name
-    if shared.exists():
-        return shared.resolve()
-    return direct.resolve()
+    """Resolve ``extra_*_inlist_name`` strictly against case work dir.
+
+    Matches MESA's ``open(..., file=trim(filename))`` relative to the process
+    working directory (``star/private/ctrls_io.f90:672``).
+    """
+    return (base_dir / target_name).resolve()
 
 
 def _parse_include_directive(
@@ -1557,6 +1606,31 @@ def _display_relpath(path: Path, base_dir: Path) -> str:
         return path.name
 
 
+@dataclass
+class _ExtraSlots:
+    """Shared module-state include slots for one MESA namelist reader.
+
+    MESA keeps ``read_extra_<sec>_inlist(1:5)`` and
+    ``extra_<sec>_inlist_name(1:5)`` in module scope across recursive calls:
+    each child read overwrites slots in place, and the include loop copies and
+    resets each slot immediately before descending into it
+    (``star/private/ctrls_io.f90:697-708``;
+    ``star/private/star_job_ctrls_io.f90:597-607``;
+    ``eos/private/eos_ctrls_io.f90:344-354``;
+    ``kap/private/kap_ctrls_io.f90:207-217``;
+    ``colors/private/colors_ctrls_io.f90:133-143``).
+    """
+
+    read: list[bool] = field(
+        default_factory=lambda: [False] * MAX_INCLUDE_SLOTS
+    )
+    name: list[str] = field(
+        default_factory=lambda: ["undefined"] * MAX_INCLUDE_SLOTS
+    )
+    line: list[int] = field(default_factory=lambda: [0] * MAX_INCLUDE_SLOTS)
+    aborted: bool = False
+
+
 class _ResolutionSession:
     """Stateful single-stage resolver recording ordered provenance."""
 
@@ -1584,6 +1658,7 @@ class _ResolutionSession:
         self.inputs_meta: dict[str, dict[str, Any]] = {}
         self._parsed_cache: dict[Path, list[ParsedBlock]] = {}
         self._slot_slices: dict[tuple[str, str, str], bool] = {}
+        self._extra_slots: dict[str, _ExtraSlots] = {}
 
     def _next_seq(self) -> int:
         self._seq += 1
@@ -1718,8 +1793,8 @@ class _ResolutionSession:
             else:
                 entry.effective_value = item.value
 
-        # Skip CFG-OVR-002/003 chatter for include trigger variables cleared per
-        # recursion frame; intra-block duplicates on them still trigger OVR-001.
+        # Skip CFG-OVR-002/003 chatter for shared include trigger variables;
+        # intra-block duplicates on them still trigger CFG-OVR-001.
         is_inc_directive = (
             _parse_include_directive(sec_l, item.key, item.subscript)
             is not None
@@ -1912,10 +1987,36 @@ class _ResolutionSession:
         active_stack: tuple[Path, ...],
         gui_active: bool,
     ) -> None:
-        """Resolve one namelist section recursively via MESA's 5-slot DFS."""
+        """Resolve one namelist section using MESA's shared 5-slot reader.
+
+        Starts at ``depth = 1`` and errors at ``depth >= 10`` (at most 9 nested
+        files), matching ``star/private/ctrls_io.f90:628,665`` and the other
+        readers listed in ``NAMELIST_READER_REFS``.
+        """
         sec_l = section.lower()
+        slots = self._extra_slots.setdefault(sec_l, _ExtraSlots())
+        if slots.aborted:
+            return
+
+        reader_ref = NAMELIST_READER_REFS.get(
+            sec_l, NAMELIST_READER_REFS["controls"]
+        )
         resolved_path = file_path.resolve()
         rel_file = _display_relpath(resolved_path, self.base_dir)
+
+        if depth >= MAX_INCLUDE_DEPTH:
+            raise IncludeDepthError(
+                f"Include depth {depth} reached MESA limit "
+                f"({MAX_INCLUDE_DEPTH}) for '{rel_file}'",
+                code="CFG-ERR-004",
+                source=SourceLocation(rel_file, 1, sec_l, include_chain),
+                details={
+                    "depth": depth,
+                    "include_chain": list(include_chain),
+                    "upstream_ref": reader_ref,
+                },
+            )
+
         blocks = self._read_blocks(resolved_path)
 
         # Fortran `READ(unit, nml=sec)` consumes the first matching block.
@@ -1925,19 +2026,50 @@ class _ResolutionSession:
                 matching_block = blk
                 break
         if matching_block is None:
+            if sec_l in GUI_SECTIONS and not gui_active:
+                return
+            if sec_l in MISSING_GROUP_WARN_SECTIONS:
+                # eos/kap/colors treat IOSTAT_END as a WARNING, keep stored
+                # controls, and return with ierr = 0 without running includes.
+                self.warnings.append(
+                    ConflictWarning(
+                        warning_id=f"CFG-INC-002:{sec_l}.{rel_file}",
+                        rule="CFG-INC-002",
+                        subject=f"{sec_l}.{rel_file}",
+                        warning_class="include",
+                        severity="warn",
+                        stage_id=self.stage_id,
+                        message=(
+                            f"WARNING: Failed to find {sec_l} namelist in "
+                            f"file: {rel_file}"
+                        ),
+                        sources=(
+                            SourceLocation(rel_file, 1, sec_l, include_chain),
+                        ),
+                        details={"upstream_ref": reader_ref},
+                    )
+                )
+                return
+            # Other readers treat IOSTAT_END as ierr /= 0 and stop further
+            # reads for this namelist (star/private/ctrls_io.f90:677-691,706).
+            slots.aborted = True
+            self.errors.append(
+                {
+                    "id": f"CFG-INC-003:{sec_l}.{rel_file}",
+                    "severity": "error",
+                    "stage": self.stage_id,
+                    "message": (
+                        f"Failed to find {sec_l} namelist in file: {rel_file}"
+                    ),
+                    "source": SourceLocation(
+                        rel_file, 1, sec_l, include_chain
+                    ).to_dict(),
+                    "details": {"upstream_ref": reader_ref},
+                }
+            )
             return
 
-        # Per-recursion-frame cleared include slots (MESA clears module
-        # flags immediately before entering recursive includes).
-        slot_read: dict[int, bool] = {
-            s: False for s in range(1, MAX_INCLUDE_SLOTS + 1)
-        }
-        slot_name: dict[int, str] = {
-            s: "undefined" for s in range(1, MAX_INCLUDE_SLOTS + 1)
-        }
-        slot_line: dict[int, int] = {}
         seen_in_block: set[tuple[str, str | None]] = set()
-
         for item in matching_block.assignments:
             src = SourceLocation(
                 file=rel_file,
@@ -1955,25 +2087,34 @@ class _ResolutionSession:
             inc = _parse_include_directive(sec_l, item.key, item.subscript)
             if inc is not None:
                 kind_tag, slot = inc
+                idx = slot - 1
                 if kind_tag == "read" and isinstance(item.value, bool):
-                    slot_read[slot] = item.value
-                    slot_line[slot] = item.line
+                    slots.read[idx] = item.value
+                    slots.line[idx] = item.line
                 elif kind_tag == "name" and isinstance(item.value, str):
-                    slot_name[slot] = item.value
-                    slot_line.setdefault(slot, item.line)
+                    slots.name[idx] = item.value
+                    if slots.line[idx] == 0:
+                        slots.line[idx] = item.line
 
         prefix = SECTION_INCLUDE_PREFIX.get(sec_l, sec_l)
+        # Shared module-state copy-and-reset loop (ctrls_io.f90:697-708).
         for slot in range(1, MAX_INCLUDE_SLOTS + 1):
-            if not slot_read[slot]:
+            idx = slot - 1
+            read_flag = slots.read[idx]
+            slots.read[idx] = False
+            raw_target = slots.name[idx].strip()
+            slots.name[idx] = "undefined"
+            trig_line = slots.line[idx] or matching_block.line
+            slots.line[idx] = 0
+
+            if not read_flag:
                 continue
-            raw_target = slot_name[slot].strip()
-            if not raw_target or raw_target.lower() == "undefined":
+            # Only blank filenames are skipped by Fortran len_trim(filename)>0
+            # (ctrls_io.f90:671); 'undefined' is opened like any other name.
+            if not raw_target:
                 continue
 
-            target_path = _resolve_include_target(
-                resolved_path.parent, raw_target
-            )
-            trig_line = slot_line.get(slot, matching_block.line)
+            target_path = _resolve_include_target(self.base_dir, raw_target)
             hop = (
                 f"{rel_file}:{trig_line} -> read_extra_{prefix}_inlist({slot})"
             )
@@ -1991,6 +2132,7 @@ class _ResolutionSession:
                     details={
                         "include_chain": list(next_chain),
                         "cycle_target": cycle_rel,
+                        "upstream_ref": reader_ref,
                     },
                 )
 
@@ -2006,6 +2148,7 @@ class _ResolutionSession:
                     details={
                         "depth": next_depth,
                         "include_chain": list(next_chain),
+                        "upstream_ref": reader_ref,
                     },
                 )
 
@@ -2023,7 +2166,11 @@ class _ResolutionSession:
                         source=SourceLocation(
                             rel_file, trig_line, sec_l, next_chain
                         ),
+                        details={"upstream_ref": reader_ref},
                     )
+                # `if (ierr /= 0) return` stops further reads in this namelist
+                # at every enclosing level (ctrls_io.f90:672-676,706).
+                slots.aborted = True
                 self.errors.append(
                     {
                         "id": f"CFG-INC-001:{sec_l}.{raw_target}",
@@ -2033,9 +2180,10 @@ class _ResolutionSession:
                         "source": SourceLocation(
                             rel_file, trig_line, sec_l, next_chain
                         ).to_dict(),
+                        "details": {"upstream_ref": reader_ref},
                     }
                 )
-                continue
+                return
 
             target_rel = _display_relpath(target_path, self.base_dir)
             self.include_graph.setdefault(rel_file, [])
@@ -2053,6 +2201,8 @@ class _ResolutionSession:
                 active_stack=(*active_stack, target_path),
                 gui_active=gui_active,
             )
+            if slots.aborted:
+                return
 
 
 def _is_defaults_slice_conflict(
@@ -2258,7 +2408,7 @@ def resolve_inlist(
             session.resolve_section_dfs(
                 sec,
                 entry_path,
-                depth=0,
+                depth=1,
                 include_chain=(),
                 active_stack=(entry_path,),
                 gui_active=gui_active,
@@ -2932,6 +3082,84 @@ def resolve_case(
         else None
     )
 
+    # A multi_stars_job directory (e.g. twin_studies) executes all listed star
+    # inlists concurrently as one multi_stars run, not separate stages
+    # (star/job/multi_stars_extras.inc:35-61).
+    if (cdir / "inlist_multi_stars_job").is_file() and ops:
+        multi_spec = StageSpec(
+            stage_id="stage_1",
+            op="multi_stars",
+            inlist="inlist_multi_stars_job",
+            script_file=ops[0].script_file,
+            script_line=ops[0].script_line,
+        )
+        multi_components: dict[str, StageResolution] = {}
+        multi_warnings: list[ConflictWarning] = []
+        multi_errors: list[dict[str, Any]] = []
+        multi_inputs: list[dict[str, Any]] = []
+        multi_graph: dict[str, list[str]] = {}
+        for idx, spec in enumerate(ops, start=1):
+            if spec.op == "cp":
+                continue
+            comp_path = cdir / spec.inlist
+            if not comp_path.is_file():
+                multi_errors.append(
+                    {
+                        "id": f"CFG-STAGE-ERR:stage_1:star_{idx}",
+                        "severity": "error",
+                        "stage": "stage_1",
+                        "message": (
+                            f"Missing multi_stars inlist '{spec.inlist}'"
+                        ),
+                    }
+                )
+                continue
+            comp_res = resolve_inlist(
+                comp_path,
+                mesa_dir=m_dir,
+                defaults_bundle=defaults_bundle,
+                overrides=overrides,
+                override_actor=override_actor,
+                stage_id=f"stage_1:star_{idx}",
+                base_dir=cdir,
+                strict_unknown_controls=strict_unknown_controls,
+                strict_missing_includes=strict_missing_includes,
+                validate_registry=validate_registry,
+                run_conflict_rules=run_conflict_rules,
+            )
+            multi_components[f"star_{idx}"] = comp_res.stages[0]
+            multi_warnings.extend(comp_res.warnings)
+            multi_errors.extend(comp_res.errors)
+            multi_inputs.extend(comp_res.inputs)
+            for src_k, dsts in comp_res.include_graph.items():
+                multi_graph.setdefault(src_k, [])
+                for d in dsts:
+                    if d not in multi_graph[src_k]:
+                        multi_graph[src_k].append(d)
+        digest_h = hashlib.sha256()
+        for ckey, cst in sorted(multi_components.items()):
+            digest_h.update(f"{ckey}:{cst.config_digest_sha256}\n".encode())
+        primary_comp = multi_components.get("star_1")
+        stages.append(
+            StageResolution(
+                stage_id="stage_1",
+                spec=multi_spec,
+                entry_inlist="inlist_multi_stars_job",
+                include_graph=multi_graph,
+                resolved=primary_comp.resolved if primary_comp else {},
+                warnings=multi_warnings,
+                errors=multi_errors,
+                config_digest_sha256=digest_h.hexdigest(),
+                inputs=multi_inputs,
+                components=multi_components,
+            )
+        )
+        all_warnings.extend(multi_warnings)
+        all_errors.extend(multi_errors)
+        all_inputs.extend(multi_inputs)
+        merged_graph = multi_graph
+        ops = []
+
     for spec in ops:
         if spec.op == "cp":
             pending_cps[spec.cp_dst] = spec.cp_src
@@ -3052,8 +3280,7 @@ def resolve_case(
                     st.warnings.extend(comp_res.warnings)
                     st.errors.extend(comp_res.errors)
 
-        is_parallel_multi_star = (cdir / "inlist_multi_stars_job").is_file()
-        if stages and not is_parallel_multi_star:
+        if stages:
             stage_warns = _emit_stage_warnings(
                 prev_stage=stages[-1],
                 next_stage=st,
