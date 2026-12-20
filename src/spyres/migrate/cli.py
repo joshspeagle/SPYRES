@@ -63,6 +63,24 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
         ),
     )
     p_check.add_argument(
+        "--github-snapshot",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Offline GitHub snapshot JSON path "
+            "(defaults to <repo-root>/benchmarks/dashboard/"
+            "github_snapshot.json)."
+        ),
+    )
+    p_check.add_argument(
+        "--no-routines",
+        action="store_true",
+        help=(
+            "Skip automatic routine_table wiring and validate TOML fragments "
+            "only."
+        ),
+    )
+    p_check.add_argument(
         "--evidence-allowlist",
         type=pathlib.Path,
         default=None,
@@ -106,6 +124,11 @@ def _run_check(args: argparse.Namespace) -> int:
         else store.default_map_dir(repo_root)
     )
     mesa_dir = args.mesa_dir.resolve() if args.mesa_dir is not None else None
+    github_snapshot = (
+        args.github_snapshot.resolve()
+        if args.github_snapshot is not None
+        else None
+    )
     allowlist_path = (
         args.evidence_allowlist.resolve()
         if args.evidence_allowlist is not None
@@ -115,6 +138,8 @@ def _run_check(args: argparse.Namespace) -> int:
         map_dir,
         repo_root,
         mesa_dir=mesa_dir,
+        include_routines=not args.no_routines,
+        github_snapshot=github_snapshot,
         evidence_allowlist=allowlist_path,
     )
 
@@ -163,7 +188,10 @@ def _run_check(args: argparse.Namespace) -> int:
         )
         print(
             f"Migration map OK: {len(report.files_checked)} fragment(s), "
-            f"{report.entry_count} row(s), "
+            f"{report.entry_count} row(s) "
+            f"({report.routine_table_count} from routine_table, "
+            f"{report.routine_override_count} override(s), "
+            f"{report.deferred_issue_count} deferred issue(s)), "
             f"{report.internal_write_count} internal write(s){warn_suffix}."
         )
     return 0
