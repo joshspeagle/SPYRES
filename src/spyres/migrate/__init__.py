@@ -13,6 +13,7 @@ from spyres.migrate.check import (
     check_migration_map,
     load_case_manifest_ids,
     load_evidence_allowlist,
+    parse_evidence_allowlist_text,
 )
 from spyres.migrate.cli import build_parser, main
 from spyres.migrate.schema import (
@@ -86,4 +87,5 @@ __all__ = [
     "load_migration_map",
     "load_migration_map_with_errors",
     "main",
+    "parse_evidence_allowlist_text",
 ]

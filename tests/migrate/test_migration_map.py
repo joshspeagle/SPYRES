@@ -8,6 +8,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -216,7 +217,7 @@ def _seed_synthetic_all_kinds(map_dir: pathlib.Path) -> None:
                 rust_target="",
                 status="not_applicable",
                 transform="",
-                evidence="Fortran scratch pointer only.",
+                evidence="test:spyres-star::legacy_scratch_not_applicable",
             ),
         ),
     )
@@ -304,6 +305,23 @@ def test_real_repository_migration_map_passes_check(
     if REQUIRE_ZERO_REAL_MAP_WARNINGS:
         assert not captured.err
 
+    rc_wc = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(REAL_MAP_DIR),
+            "--repo-root",
+            str(REPO_ROOT),
+            "--warning-counts",
+        ]
+    )
+    cap_wc = capsys.readouterr()
+    assert rc_wc == 0, cap_wc.err
+    wc_parsed = tomllib.loads(cap_wc.out)
+    assert wc_parsed == {"fragment_max_warnings": {}}
+    assert not cap_wc.err
+
 
 def test_real_repository_migration_map_json_output(
     capsys: pytest.CaptureFixture[str],
@@ -326,6 +344,7 @@ def test_real_repository_migration_map_json_output(
     assert payload["ok"] is True
     assert not payload["errors"]
     assert payload["warning_count"] == len(payload["warnings"])
+    assert payload["warnings_by_fragment"] == {}
     if REQUIRE_ZERO_REAL_MAP_WARNINGS:
         assert payload["warnings"] == []
         assert payload["warning_count"] == 0
@@ -802,6 +821,22 @@ def test_cli_map_check_succeeds_without_rust_extension() -> None:
             "mesa_26_4_1_gyre_special.hex"
         ),
         "mesa_26_4_1_gyre_special.hex",
+        "oracle:module_hex/eos",
+        "oracle:foo.hex",
+        "oracle:foo.",
+        "oracle:",
+        "x:crates/spyres-star/src/controls.rs",
+        "x:crates/foo",
+        "trust me",
+        "adipls_gensr_oracles",
+        "Fortran scratch pointer only.",
+        "case:star/1.3M_ms_high_Z junk",
+        "oracle:gyre_lapack_nan_oracle junk",
+        "test:spyres-star::do_step junk",
+        "tests/migrate/test_migration_map.py::test_foo junk",
+        "tests/../src/spyres/cli.py::main",
+        "tests/./test_migration_map.py::test_foo",
+        "test:foo",
     ],
 )
 def test_source_path_evidence_rejected(
@@ -841,7 +876,11 @@ def test_source_path_evidence_rejected(
         "binary/double_bh",
         "astero/astero_gyre",
         "oracle:gyre_lapack_nan_oracle",
-        "adipls_gensr_oracles",
+        "oracle:adipls_gensr_oracles",
+        (
+            "case:star/1.3M_ms_high_Z oracle:gyre_lapack_nan_oracle "
+            "test:spyres-star::do_step"
+        ),
         (
             "test:spyres-kap::kap_golden::"
             "test_kap_co_enhanced_matches_fortran_golden_test_2"
@@ -912,6 +951,29 @@ def test_owner_scoped_rust_members_accepted(
     assert report.ok, report.errors
 
 
+def test_missing_case_manifest_fails_closed(tmp_path: pathlib.Path) -> None:
+    """Missing ``case_manifest.toml`` returns an explicit validation error."""
+    _seed_rust_crate(tmp_path)
+    map_dir = tmp_path / "map"
+    _write_toml(
+        map_dir / "controls.toml",
+        _join_blocks("schema_version = 1\n", _valid_row()),
+    )
+    manifest_path = tmp_path / check.DEFAULT_CASE_MANIFEST_RELPATH
+    manifest_path.unlink()
+
+    ids, manifest_errors = check.load_case_manifest_ids(tmp_path)
+    assert ids is None
+    assert len(manifest_errors) == 1
+    assert "missing required case manifest" in manifest_errors[0]
+
+    report = check.check_migration_map(map_dir, tmp_path)
+    assert not report.ok
+    assert any(
+        "missing required case manifest" in err for err in report.errors
+    ), report.errors
+
+
 def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
@@ -923,9 +985,12 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
         tmp_path / check.DEFAULT_EVIDENCE_ALLOWLIST_NAME,
         "schema_version = 1\n"
         'remove_in_issue = "#2004"\n'
-        "max_warnings = 2\n\n"
+        "fragments = [\n"
+        '  "controls.toml",\n'
+        '  "controls_astero.toml",\n'
+        '  "internal_writes.toml",\n'
+        "]\n\n"
         "[fragment_max_warnings]\n"
-        '"controls.toml" = 1\n'
         '"controls_astero.toml" = 1\n'
         '"internal_writes.toml" = 1\n',
     )
@@ -962,6 +1027,10 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
     report = check.check_migration_map(map_dir, tmp_path)
     assert report.ok, report.errors
     assert len(report.warnings) == 2
+    assert report.warnings_by_fragment == {
+        "controls_astero.toml": 1,
+        "internal_writes.toml": 1,
+    }
 
     rc_plain = cli.main(
         [
@@ -978,7 +1047,7 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
     assert "(2 warning(s))" in cap_plain.out
     assert "WARNING [1/2]:" in cap_plain.err
     assert "WARNING [2/2]:" in cap_plain.err
-    assert "2 allowlisted source-path evidence warning(s)" in cap_plain.err
+    assert "2 allowlisted evidence warning(s)" in cap_plain.err
 
     rc_json = cli.main(
         [
@@ -997,6 +1066,50 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
     assert payload["ok"] is True
     assert payload["warning_count"] == 2
     assert len(payload["warnings"]) == 2
+    assert payload["warnings_by_fragment"] == {
+        "controls_astero.toml": 1,
+        "internal_writes.toml": 1,
+    }
+
+    rc_wc = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(map_dir),
+            "--repo-root",
+            str(tmp_path),
+            "--warning-counts",
+        ]
+    )
+    cap_wc = capsys.readouterr()
+    assert rc_wc == 0
+    assert tomllib.loads(cap_wc.out) == {
+        "fragment_max_warnings": {
+            "controls_astero.toml": 1,
+            "internal_writes.toml": 1,
+        }
+    }
+    assert "WARNING [" not in cap_wc.err
+    assert "2 allowlisted evidence warning(s) across 2 fragment(s)" in (
+        cap_wc.err
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main(
+            [
+                "map",
+                "check",
+                "--map-dir",
+                str(map_dir),
+                "--repo-root",
+                str(tmp_path),
+                "--json",
+                "--warning-counts",
+            ]
+        )
+    assert exc_info.value.code == 1
+    capsys.readouterr()
 
     _write_toml(
         map_dir / "controls_custom.toml",
@@ -1052,20 +1165,14 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
     assert "never a source path" in cap_seed.err
 
 
-def test_allowlist_ceiling_exceeded_and_monotonic_ratchet(
+def test_allowlist_exact_ceilings_and_warning_counts_cli(
     tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Exceeding warning ceilings fails; ratchet rejects increases/additions."""
+    """Missing, exceeded, and slack per-fragment ceilings all fail closed."""
     _seed_rust_crate(tmp_path)
     map_dir = tmp_path / "map"
-    _write_toml(
-        tmp_path / check.DEFAULT_EVIDENCE_ALLOWLIST_NAME,
-        "schema_version = 1\n"
-        'remove_in_issue = "#2004"\n'
-        "max_warnings = 1\n\n"
-        "[fragment_max_warnings]\n"
-        '"controls_astero.toml" = 1\n',
-    )
+    allowlist_path = tmp_path / check.DEFAULT_EVIDENCE_ALLOWLIST_NAME
     _write_toml(
         map_dir / "controls_astero.toml",
         _join_blocks(
@@ -1084,43 +1191,168 @@ def test_allowlist_ceiling_exceeded_and_monotonic_ratchet(
             ),
         ),
     )
-    report = check.check_migration_map(map_dir, tmp_path)
-    assert not report.ok
-    joined = "\n".join(report.errors)
-    assert "exceed committed ceiling (1)" in joined
-    assert "exceed committed fragment ceiling (1)" in joined
 
-    base = check.EvidenceAllowlist(
-        max_warnings=10,
+    _write_toml(
+        allowlist_path,
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        'fragments = ["controls_astero.toml"]\n\n'
+        "[fragment_max_warnings]\n",
+    )
+    rc_missing = cli.main(
+        [
+            "map",
+            "check",
+            "--map-dir",
+            str(map_dir),
+            "--repo-root",
+            str(tmp_path),
+            "--warning-counts",
+        ]
+    )
+    cap_missing = capsys.readouterr()
+    assert rc_missing == 1
+    assert tomllib.loads(cap_missing.out) == {
+        "fragment_max_warnings": {"controls_astero.toml": 2}
+    }
+    assert "have no committed ceiling" in cap_missing.err
+
+    _write_toml(
+        allowlist_path,
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        'fragments = ["controls_astero.toml"]\n\n'
+        "[fragment_max_warnings]\n"
+        '"controls_astero.toml" = 1\n',
+    )
+    rep_high = check.check_migration_map(map_dir, tmp_path)
+    assert not rep_high.ok
+    assert any("exceed committed ceiling (1)" in e for e in rep_high.errors)
+
+    _write_toml(
+        allowlist_path,
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        'fragments = ["controls_astero.toml"]\n\n'
+        "[fragment_max_warnings]\n"
+        '"controls_astero.toml" = 3\n',
+    )
+    rep_slack = check.check_migration_map(map_dir, tmp_path)
+    assert not rep_slack.ok
+    assert any("below committed ceiling (3)" in e for e in rep_slack.errors), (
+        rep_slack.errors
+    )
+
+    _write_toml(
+        allowlist_path,
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        'fragments = ["controls_astero.toml"]\n\n'
+        "[fragment_max_warnings]\n"
+        '"controls_astero.toml" = 2\n',
+    )
+    rep_exact = check.check_migration_map(map_dir, tmp_path)
+    assert rep_exact.ok, rep_exact.errors
+
+    _write_toml(
+        map_dir / "controls_astero.toml",
+        _join_blocks(
+            "schema_version = 1\n",
+            _valid_row(
+                namelist="astero_search_controls",
+                mesa_name="ctrl_one",
+                rust_target="crates/spyres-star/src/controls.rs::do_step",
+                evidence="case:star/1.3M_ms_high_Z",
+            ),
+        ),
+    )
+    rep_zero_slack = check.check_migration_map(map_dir, tmp_path)
+    assert not rep_zero_slack.ok
+    assert any(
+        "below committed ceiling (2)" in e for e in rep_zero_slack.errors
+    ), rep_zero_slack.errors
+
+
+def test_allowlist_schema_rejects_global_max_and_unlisted_ceiling() -> None:
+    """Allowlist rejects removed ``max_warnings`` and unlisted ceiling keys."""
+    _, errs_max = check.parse_evidence_allowlist_text(
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        "max_warnings = 5\n"
+        'fragments = ["controls.toml"]\n\n'
+        "[fragment_max_warnings]\n",
+        origin="allowlist.toml",
+    )
+    assert any(
+        "unknown top-level key(s): ['max_warnings']" in e for e in errs_max
+    )
+
+    _, errs_unlisted = check.parse_evidence_allowlist_text(
+        "schema_version = 1\n"
+        'remove_in_issue = "#2004"\n'
+        'fragments = ["controls.toml"]\n\n'
+        "[fragment_max_warnings]\n"
+        '"hooks.toml" = 1\n',
+        origin="allowlist.toml",
+    )
+    assert any(
+        "ceiling declared for unlisted fragment 'hooks.toml'" in e
+        for e in errs_unlisted
+    )
+
+
+def test_allowlist_monotonic_ratchet_rules() -> None:
+    """Ratchet allows one-time ceiling add and lowering, rejects increases."""
+    m0 = check.EvidenceAllowlist(
+        fragments=frozenset({"controls.toml", "hooks.toml"}),
+        fragment_max_warnings={},
+    )
+    assert check.check_allowlist_ratchet(None, m0) == []
+    assert check.check_allowlist_ratchet(
+        None,
+        check.EvidenceAllowlist(
+            fragments=frozenset({"controls.toml"}),
+            fragment_max_warnings={"hooks.toml": 1},
+        ),
+    ) == ["ceiling declared for non-allowlisted fragment 'hooks.toml'"]
+
+    with_ceilings = check.EvidenceAllowlist(
+        fragments=frozenset({"controls.toml", "hooks.toml"}),
         fragment_max_warnings={"controls.toml": 5, "hooks.toml": 5},
     )
-    assert check.check_allowlist_ratchet(None, base) == []
-    assert check.check_allowlist_ratchet(base, None) == []
+    assert check.check_allowlist_ratchet(m0, with_ceilings) == []
+    assert check.check_allowlist_ratchet(with_ceilings, None) == []
     assert (
         check.check_allowlist_ratchet(
-            base,
+            with_ceilings,
             check.EvidenceAllowlist(
-                max_warnings=8,
-                fragment_max_warnings={"controls.toml": 4, "hooks.toml": 4},
+                fragments=frozenset({"controls.toml", "hooks.toml"}),
+                fragment_max_warnings={"controls.toml": 4, "hooks.toml": 0},
+            ),
+        )
+        == []
+    )
+    assert (
+        check.check_allowlist_ratchet(
+            with_ceilings,
+            check.EvidenceAllowlist(
+                fragments=frozenset({"controls.toml"}),
+                fragment_max_warnings={"controls.toml": 5},
             ),
         )
         == []
     )
     errs = check.check_allowlist_ratchet(
-        base,
+        with_ceilings,
         check.EvidenceAllowlist(
-            max_warnings=11,
-            fragment_max_warnings={
-                "controls.toml": 6,
-                "hooks.toml": 5,
-                "new.toml": 1,
-            },
+            fragments=frozenset({"controls.toml", "hooks.toml", "new.toml"}),
+            fragment_max_warnings={"controls.toml": 6},
         ),
     )
     err_text = "\n".join(errs)
-    assert "max_warnings increased from 10 to 11" in err_text
     assert "ceiling for 'controls.toml' increased from 5 to 6" in err_text
     assert "new allowlisted fragment 'new.toml' added" in err_text
+    assert "ceiling for 'hooks.toml' (was 5) was removed" in err_text
 
 
 def test_real_allowlist_ceiling_does_not_increase_vs_origin_main() -> None:
@@ -1134,23 +1366,21 @@ def test_real_allowlist_ceiling_does_not_increase_vs_origin_main() -> None:
         check=False,
     )
     if proc.returncode != 0:
-        return
-    import tomllib
-
-    raw = tomllib.loads(proc.stdout)
-    base = check.EvidenceAllowlist(
-        max_warnings=int(raw["max_warnings"]),
-        fragment_max_warnings={
-            str(k): int(v) for k, v in raw["fragment_max_warnings"].items()
-        },
-        remove_in_issue=str(raw.get("remove_in_issue", "")),
-    )
+        base: check.EvidenceAllowlist | None = check.EvidenceAllowlist(
+            fragments=frozenset(),
+            fragment_max_warnings={},
+        )
+    else:
+        base, base_errs = check.parse_evidence_allowlist_text(
+            proc.stdout, origin=f"origin/main:{rel}"
+        )
+        assert not base_errs, base_errs
     current_path = REPO_ROOT / rel
     if not current_path.exists():
-        assert check.check_allowlist_ratchet(base, None) == []
-        return
-    current, errs = check.load_evidence_allowlist(current_path)
-    assert not errs, errs
+        current: check.EvidenceAllowlist | None = None
+    else:
+        current, errs = check.load_evidence_allowlist(current_path)
+        assert not errs, errs
     assert check.check_allowlist_ratchet(base, current) == []
 
 

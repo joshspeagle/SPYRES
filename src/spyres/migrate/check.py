@@ -31,7 +31,7 @@ _ALLOWLIST_ALLOWED_KEYS: frozenset[str] = frozenset(
     {
         "schema_version",
         "remove_in_issue",
-        "max_warnings",
+        "fragments",
         "fragment_max_warnings",
     }
 )
@@ -101,6 +101,8 @@ class ValidationReport:
         counts_by_status: Row counts keyed by :class:`schema.MigrationStatus`.
         errors: Deterministic tuple of actionable validation errors.
         warnings: Deterministic tuple of transitional validation warnings.
+        warnings_by_fragment: Per-fragment allowlisted warning counts keyed by
+            fragment filename.
     """
 
     ok: bool
@@ -113,6 +115,9 @@ class ValidationReport:
     counts_by_status: dict[str, int]
     errors: tuple[str, ...]
     warnings: tuple[str, ...] = ()
+    warnings_by_fragment: dict[str, int] = dataclasses.field(
+        default_factory=dict
+    )
 
     def to_dict(self) -> dict[str, object]:
         """Convert this report into a JSON-serializable dictionary."""
@@ -128,6 +133,9 @@ class ValidationReport:
             "errors": list(self.errors),
             "warnings": list(self.warnings),
             "warning_count": len(self.warnings),
+            "warnings_by_fragment": dict(
+                sorted(self.warnings_by_fragment.items())
+            ),
         }
 
 
@@ -174,22 +182,18 @@ def _is_declared_rust_item(stripped: str, name: str) -> bool:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class EvidenceAllowlist:
-    """Transitional source-path evidence allowlist with monotonic ceilings.
+    """Transitional evidence allowlist with per-fragment ceilings.
 
     Attributes:
-        max_warnings: Maximum total allowlisted source-path warnings allowed.
-        fragment_max_warnings: Per-fragment warning ceiling keyed by filename.
+        fragments: Set of allowlisted fragment filenames.
+        fragment_max_warnings: Exact warning ceiling keyed by fragment
+            filename (absent until the owning Wave 1 PR records it).
         remove_in_issue: Tracker issue responsible for deleting this allowlist.
     """
 
-    max_warnings: int
+    fragments: frozenset[str]
     fragment_max_warnings: Mapping[str, int]
     remove_in_issue: str = ""
-
-    @property
-    def fragments(self) -> frozenset[str]:
-        """Return the set of allowlisted fragment filenames."""
-        return frozenset(self.fragment_max_warnings)
 
 
 def _extract_brace_body(text: str, open_brace_idx: int) -> str | None:
@@ -427,12 +431,12 @@ def load_case_manifest_ids(
             ``benchmarks/history_harness/case_manifest.toml``.
 
     Returns:
-        Tuple ``(case_ids, errors)``. ``case_ids`` is ``None`` if the manifest
-        file is absent under ``repo_root``.
+        Tuple ``(case_ids, errors)``. Returns ``(None, [error])`` if the
+        manifest file is absent, unreadable, or invalid.
     """
     manifest_path = repo_root / DEFAULT_CASE_MANIFEST_RELPATH
     if not manifest_path.exists():
-        return (None, [])
+        return (None, [f"missing required case manifest: {manifest_path}"])
     if not manifest_path.is_file():
         return (
             None,
@@ -471,39 +475,51 @@ def load_case_manifest_ids(
     return (frozenset(ids), errors)
 
 
-def load_evidence_allowlist(
-    path: pathlib.Path,
+def _is_valid_allowlist_fragment_name(name: object) -> bool:
+    return (
+        isinstance(name, str)
+        and name.endswith(".toml")
+        and "/" not in name
+        and "\\" not in name
+        and ".." not in name
+        and schema.is_safe_relpath(name)
+    )
+
+
+def parse_evidence_allowlist_text(
+    text: str,
+    *,
+    origin: str,
 ) -> tuple[EvidenceAllowlist | None, list[str]]:
-    """Load and validate a transitional source-path evidence allowlist.
+    """Parse and validate transitional evidence allowlist TOML text.
 
     Args:
-        path: Path to ``migration_map_evidence_allowlist.toml``.
+        text: Raw TOML content of ``migration_map_evidence_allowlist.toml``.
+        origin: Diagnostic prefix (typically the filename).
 
     Returns:
-        Tuple ``(allowlist, errors)`` with parsed ceilings and any validation
-        diagnostics encountered.
+        Tuple ``(allowlist, errors)`` with parsed fragment list, per-fragment
+        ceilings, and any validation diagnostics encountered.
     """
     errors: list[str] = []
-    if not path.is_file():
-        return (None, [f"evidence allowlist is not a file: {path}"])
     try:
-        raw = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raw = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
         return (
             None,
-            [f"{path.name}: failed to read/parse evidence allowlist: {exc}"],
+            [f"{origin}: failed to read/parse evidence allowlist: {exc}"],
         )
 
     extra = sorted(set(raw) - _ALLOWLIST_ALLOWED_KEYS)
     if extra:
-        errors.append(f"{path.name}: unknown top-level key(s): {extra}")
+        errors.append(f"{origin}: unknown top-level key(s): {extra}")
 
     ver = raw.get("schema_version")
     if "schema_version" not in raw:
-        errors.append(f"{path.name}: missing required 'schema_version'")
+        errors.append(f"{origin}: missing required 'schema_version'")
     elif type(ver) is not int or ver != schema.SCHEMA_VERSION:
         errors.append(
-            f"{path.name}: 'schema_version' must equal "
+            f"{origin}: 'schema_version' must equal "
             f"{schema.SCHEMA_VERSION}, got {ver!r}"
         )
 
@@ -511,68 +527,68 @@ def load_evidence_allowlist(
     if "remove_in_issue" in raw:
         rem = raw["remove_in_issue"]
         if not isinstance(rem, str):
-            errors.append(f"{path.name}: 'remove_in_issue' must be str")
+            errors.append(f"{origin}: 'remove_in_issue' must be str")
         else:
             try:
                 remove_in_issue = schema.validate_issue_ref(rem)
             except ValueError as exc:
-                errors.append(f"{path.name}: {exc}")
+                errors.append(f"{origin}: {exc}")
 
-    max_warnings_raw = raw.get("max_warnings")
-    max_warnings: int | None = None
-    if "max_warnings" not in raw:
-        errors.append(f"{path.name}: missing required 'max_warnings'")
-    elif type(max_warnings_raw) is not int or max_warnings_raw < 0:
-        errors.append(
-            f"{path.name}: 'max_warnings' must be a non-negative integer"
-        )
+    frags_raw = raw.get("fragments")
+    seen_frags: set[str] = set()
+    frags_is_list = isinstance(frags_raw, list)
+    if "fragments" not in raw:
+        errors.append(f"{origin}: missing required 'fragments'")
+    elif not isinstance(frags_raw, list):
+        errors.append(f"{origin}: 'fragments' must be a list of filenames")
     else:
-        max_warnings = max_warnings_raw
+        for item in frags_raw:
+            if not _is_valid_allowlist_fragment_name(item):
+                errors.append(
+                    f"{origin}: invalid allowlisted fragment filename {item!r}"
+                )
+                continue
+            assert isinstance(item, str)
+            if item in seen_frags:
+                errors.append(
+                    f"{origin}: duplicate allowlisted fragment {item!r}"
+                )
+                continue
+            seen_frags.add(item)
 
     frag_caps_raw = raw.get("fragment_max_warnings")
     frag_caps: dict[str, int] = {}
+    caps_is_mapping = isinstance(frag_caps_raw, Mapping)
     if "fragment_max_warnings" not in raw:
-        errors.append(f"{path.name}: missing required 'fragment_max_warnings'")
+        errors.append(f"{origin}: missing required 'fragment_max_warnings'")
     elif not isinstance(frag_caps_raw, Mapping):
-        errors.append(
-            f"{path.name}: 'fragment_max_warnings' must be a TOML table"
-        )
+        errors.append(f"{origin}: 'fragment_max_warnings' must be a TOML table")
     else:
         for item, cap in frag_caps_raw.items():
-            if (
-                not isinstance(item, str)
-                or not item.endswith(".toml")
-                or "/" in item
-                or "\\" in item
-                or ".." in item
-                or not schema.is_safe_relpath(item)
-            ):
+            if not _is_valid_allowlist_fragment_name(item):
                 errors.append(
-                    f"{path.name}: invalid allowlisted fragment filename "
-                    f"{item!r}"
+                    f"{origin}: invalid allowlisted fragment filename {item!r}"
+                )
+                continue
+            assert isinstance(item, str)
+            if frags_is_list and item not in seen_frags:
+                errors.append(
+                    f"{origin}: ceiling declared for unlisted fragment {item!r}"
                 )
                 continue
             if type(cap) is not int or cap < 0:
                 errors.append(
-                    f"{path.name}: ceiling for {item!r} must be a non-negative "
+                    f"{origin}: ceiling for {item!r} must be a non-negative "
                     "integer"
                 )
                 continue
             frag_caps[item] = cap
 
-    if max_warnings is not None and isinstance(frag_caps_raw, Mapping):
-        frag_sum = sum(frag_caps.values())
-        if max_warnings > frag_sum:
-            errors.append(
-                f"{path.name}: 'max_warnings' ({max_warnings}) exceeds sum of "
-                f"fragment ceilings ({frag_sum})"
-            )
-
-    if max_warnings is None or not isinstance(frag_caps_raw, Mapping):
+    if not frags_is_list or not caps_is_mapping:
         return (None, errors)
     return (
         EvidenceAllowlist(
-            max_warnings=max_warnings,
+            fragments=frozenset(seen_frags),
             fragment_max_warnings=frag_caps,
             remove_in_issue=remove_in_issue,
         ),
@@ -580,14 +596,41 @@ def load_evidence_allowlist(
     )
 
 
+def load_evidence_allowlist(
+    path: pathlib.Path,
+) -> tuple[EvidenceAllowlist | None, list[str]]:
+    """Load and validate a transitional evidence allowlist file.
+
+    Args:
+        path: Path to ``migration_map_evidence_allowlist.toml``.
+
+    Returns:
+        Tuple ``(allowlist, errors)`` with parsed fragment list, per-fragment
+        ceilings, and any validation diagnostics encountered.
+    """
+    if not path.is_file():
+        return (None, [f"evidence allowlist is not a file: {path}"])
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return (
+            None,
+            [f"{path.name}: failed to read/parse evidence allowlist: {exc}"],
+        )
+    return parse_evidence_allowlist_text(text, origin=path.name)
+
+
 def check_allowlist_ratchet(
     base: EvidenceAllowlist | None,
     current: EvidenceAllowlist | None,
 ) -> list[str]:
-    """Ensure transitional allowlist warning ceilings never increase.
+    """Ensure transitional allowlist fragment ceilings never increase.
 
-    Introducing the initial allowlist (``base is None``) or deleting it
-    (``current is None``) is allowed.
+    Deleting the allowlist (``current is None``) is allowed. When ``base`` is
+    ``None`` it is treated as an empty allowlist (never skipped). A ceiling
+    absent in ``base`` may be added once for an allowlisted fragment; once
+    present it may only be lowered (or dropped together with the fragment from
+    ``fragments``).
 
     Args:
         base: Baseline allowlist from the base revision, if present.
@@ -596,25 +639,42 @@ def check_allowlist_ratchet(
     Returns:
         List of violation messages (empty when monotonic).
     """
-    if base is None or current is None:
+    if current is None:
         return []
+    effective_base = (
+        base
+        if base is not None
+        else EvidenceAllowlist(fragments=frozenset(), fragment_max_warnings={})
+    )
     errors: list[str] = []
-    if current.max_warnings > base.max_warnings:
-        errors.append(
-            f"allowlist max_warnings increased from {base.max_warnings} to "
-            f"{current.max_warnings}; warning ceiling may only go down"
-        )
-    for frag, cap in sorted(current.fragment_max_warnings.items()):
-        if frag not in base.fragment_max_warnings:
+    if effective_base.fragments:
+        for frag in sorted(current.fragments - effective_base.fragments):
             errors.append(
                 f"new allowlisted fragment {frag!r} added; allowlist may only "
                 "shrink"
             )
-        elif cap > base.fragment_max_warnings[frag]:
-            base_cap = base.fragment_max_warnings[frag]
+    for frag, cap in sorted(current.fragment_max_warnings.items()):
+        if frag not in current.fragments:
             errors.append(
-                f"allowlist ceiling for {frag!r} increased from {base_cap} to "
-                f"{cap}; warning ceiling may only go down"
+                f"ceiling declared for non-allowlisted fragment {frag!r}"
+            )
+        elif frag in effective_base.fragment_max_warnings:
+            base_cap = effective_base.fragment_max_warnings[frag]
+            if cap > base_cap:
+                errors.append(
+                    f"allowlist ceiling for {frag!r} increased from {base_cap} "
+                    f"to {cap}; warning ceiling may only go down"
+                )
+    for frag in sorted(effective_base.fragment_max_warnings):
+        if (
+            frag in current.fragments
+            and frag not in current.fragment_max_warnings
+        ):
+            base_cap = effective_base.fragment_max_warnings[frag]
+            errors.append(
+                f"allowlist ceiling for {frag!r} (was {base_cap}) was removed "
+                f"while fragment remains in 'fragments'; lower it to 0 or "
+                f"remove {frag!r} from 'fragments'"
             )
     return errors
 
@@ -640,7 +700,7 @@ def _check_evidence(
     is_seed = identity_key in M0_SEED_IDENTITY_KEYS
     if frag_name in allowlisted_fragments and not is_seed:
         warnings.append(
-            f"{origin}: source-path evidence {raw_evidence!r} ({reason}) is "
+            f"{origin}: non-conforming evidence {raw_evidence!r} ({reason}) is "
             "allowlisted transitionally pending V2-M7 (#2004)"
         )
         warnings_by_fragment[frag_name] = (
@@ -649,7 +709,7 @@ def _check_evidence(
     else:
         errors.append(
             f"{origin}: evidence must be a case, oracle, or test id, never a "
-            f"source path: {raw_evidence!r} ({reason})"
+            f"source path or free text: {raw_evidence!r} ({reason})"
         )
 
 
@@ -691,6 +751,7 @@ def check_migration_map(
             counts_by_status={s.value: 0 for s in schema.MigrationStatus},
             errors=tuple(errors),
             warnings=(),
+            warnings_by_fragment={},
         )
 
     if mesa_dir is not None and not mesa_dir.is_dir():
@@ -792,18 +853,32 @@ def check_migration_map(
             )
 
     if allowlist is not None:
-        if len(warnings) > allowlist.max_warnings:
-            errors.append(
-                f"allowlisted source-path evidence warnings ({len(warnings)}) "
-                f"exceed committed ceiling ({allowlist.max_warnings}) in "
-                f"{allowlist_name}"
-            )
-        for frag, count in sorted(warnings_by_fragment.items()):
+        checked_frags = sorted(
+            set(warnings_by_fragment) | set(allowlist.fragment_max_warnings)
+        )
+        for frag in checked_frags:
+            actual = warnings_by_fragment.get(frag, 0)
+            if frag not in allowlist.fragment_max_warnings:
+                if actual > 0:
+                    errors.append(
+                        f"{frag}: {actual} allowlisted evidence warning(s) "
+                        f"have no committed ceiling in {allowlist_name}; "
+                        f"add {frag!r} = {actual} under "
+                        "[fragment_max_warnings] (generate with "
+                        "'spyres map check --warning-counts')"
+                    )
+                continue
             cap = allowlist.fragment_max_warnings[frag]
-            if count > cap:
+            if actual > cap:
                 errors.append(
-                    f"{frag}: allowlisted source-path evidence warnings "
-                    f"({count}) exceed committed fragment ceiling ({cap})"
+                    f"{frag}: allowlisted evidence warnings ({actual}) "
+                    f"exceed committed ceiling ({cap}) in {allowlist_name}"
+                )
+            elif actual < cap:
+                errors.append(
+                    f"{frag}: allowlisted evidence warnings ({actual}) are "
+                    f"below committed ceiling ({cap}) in {allowlist_name}; "
+                    f"lower ceiling to {actual}"
                 )
 
     return ValidationReport(
@@ -817,4 +892,5 @@ def check_migration_map(
         counts_by_status=loaded.status_counts(),
         errors=tuple(errors),
         warnings=tuple(warnings),
+        warnings_by_fragment=dict(sorted(warnings_by_fragment.items())),
     )
