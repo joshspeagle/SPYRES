@@ -427,3 +427,4 @@ date_utc	commit	event	engine_ported_pct	all_mesa_checked_pct	cases_passing	rust_
 2026-12-19	6b1f1172	main merge	99.2	43.6	106	90.5	91.1	55	71	343
 2026-12-19	84fcfd5b	main merge	99.2	43.6	106	90.5	91.1	55	71	343
 2026-12-19	a1c05f6d	main merge	99.2	43.6	106	90.5	91.1	55	72	343
+2026-12-20	64d1fcc5	main merge	99.2	43.6	106	90.7	91.1	55	72	343
