@@ -162,6 +162,21 @@ def _partition_taxonomy(entry: taxonomy_types.TestFileRecord, _ctx: Any) -> str:
     return entry.module
 
 
+def _canonicalize_taxonomy_record(
+    record: taxonomy_types.TestFileRecord,
+) -> taxonomy_types.TestFileRecord:
+    """Sort routine lists that ``dump_test_taxonomy_entries`` emits sorted."""
+    oracles = tuple(
+        dataclasses.replace(oracle, routines=tuple(sorted(oracle.routines)))
+        for oracle in record.oracles
+    )
+    return dataclasses.replace(
+        record,
+        routines=tuple(sorted(record.routines)),
+        oracles=oracles,
+    )
+
+
 def _render_taxonomy_merged(
     entries: Sequence[taxonomy_types.TestFileRecord],
     schema_version: int | None,
@@ -417,6 +432,7 @@ TEST_TAXONOMY_SPEC = _toml_fragments.RegistrySpec[
     entry_key=lambda r: r.path,
     render_fragment=taxonomy_types.dump_test_taxonomy_entries,
     render_merged=_render_taxonomy_merged,
+    canonicalize_entry=_canonicalize_taxonomy_record,
     committed_composite=False,
 )
 
@@ -548,7 +564,9 @@ def _split_inputs_from_monolith(
 ) -> tuple[Any, list[Any]]:
     path = repo_root / REGISTRY_SPECS[name].target_path
     if name == "port_manifest":
-        m = port_manifest.load_port_manifest(path)
+        m = port_manifest.parse_port_manifest_text(
+            path.read_text(encoding="utf-8"), str(path)
+        )
         meta = ManifestMetadata(
             schema_version=m.schema_version,
             upstream_version=m.upstream_version,
@@ -557,15 +575,15 @@ def _split_inputs_from_monolith(
         )
         return meta, list(m.entries)
     if name == "test_taxonomy":
-        t = taxonomy_types.load_test_taxonomy(path)
+        t = taxonomy_types._load_test_taxonomy_single_file(path)
         return t.schema_version, list(t.entries)
     if name == "routine_map_allowlist":
-        _, allowed = routine_gate.load_allowlist(path)
+        _, allowed = routine_gate._load_allowlist_single_file(path)
         return None, allowed
     if name == "known_gaps":
         return None, _load_known_gaps_file(path)
     if name == "port_status_na":
-        return None, routine_na.load_na(path)
+        return None, routine_na._load_na_single_file(path)
     raise KeyError(name)
 
 

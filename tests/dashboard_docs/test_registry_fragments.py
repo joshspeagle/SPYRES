@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -726,3 +728,510 @@ def test_audit_scripts_output_dir_writes_staged_renders(
         "python_inventory.json",
     }
     assert expected <= {p.name for p in out_dir.iterdir()}
+
+
+def _backdate_tree(
+    frag_dir: pathlib.Path,
+) -> tuple[dict[pathlib.Path, bytes], int]:
+    """Snapshot bytes and set a fixed past mtime on all TOML fragments."""
+    old_ns = 1_700_000_000_000_000_000
+    snapshots: dict[pathlib.Path, bytes] = {}
+    for path in sorted(frag_dir.glob("*.toml")):
+        snapshots[path] = path.read_bytes()
+        os.utime(path, ns=(old_ns, old_ns))
+    return snapshots, old_ns
+
+
+def _assert_untouched(
+    snapshots: dict[pathlib.Path, bytes],
+    old_ns: int,
+    *,
+    modified: set[pathlib.Path],
+) -> None:
+    """Assert non-modified fragments kept exact bytes and mtime."""
+    for path, orig_bytes in sorted(snapshots.items()):
+        if path in modified:
+            continue
+        assert path.read_bytes() == orig_bytes, path.name
+        assert path.stat().st_mtime_ns == old_ns, path.name
+
+
+def test_split_preserves_untouched_port_manifest_fragments(
+    tmp_path: pathlib.Path,
+) -> None:
+    """--split keeps formatted port_manifest fragments untouched."""
+    frag_dir = _seed_empty_port_manifest_repo(tmp_path)
+    const_a = port_manifest.PortManifestEntry(
+        upstream_path="const/public/const_def.f90",
+        module="const",
+        upstream_lines=42,
+        upstream_sha256="a" * 64,
+        spyres_files=("crates/spyres-const/src/lib.rs",),
+        routine_map=(("a_fn", "x::a"), ("b_fn", "x::b")),
+        notes="Keep me.",
+    )
+    const_b = port_manifest.PortManifestEntry(
+        upstream_path="const/public/const_lib.f90",
+        module="const",
+        upstream_lines=10,
+        upstream_sha256="b" * 64,
+    )
+    eos_old = port_manifest.PortManifestEntry(
+        upstream_path="eos/public/eos_def.f90",
+        module="eos",
+        upstream_lines=20,
+        upstream_sha256="c" * 64,
+        notes="Before edit.",
+    )
+    eos_new = port_manifest.PortManifestEntry(
+        upstream_path="eos/public/eos_def.f90",
+        module="eos",
+        upstream_lines=20,
+        upstream_sha256="c" * 64,
+        notes="After edit.",
+    )
+    meta_path = frag_dir / "_metadata.toml"
+    meta_path.write_text(
+        "# Custom metadata comment.\n" + meta_path.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    const_path = frag_dir / "const.toml"
+    const_path.write_text(
+        "\n".join(
+            [
+                "# Custom const header.",
+                "",
+                "[[files]]",
+                'upstream_path = "const/public/const_lib.f90"',
+                'module = "const"',
+                "upstream_lines = 10",
+                f'upstream_sha256 = "{"b" * 64}"',
+                "routine_map_partial = []",
+                "",
+                "[[files]]",
+                f'upstream_sha256 = "{"a" * 64}"',
+                'notes = "Keep me."',
+                'upstream_path = "const/public/const_def.f90"',
+                'module = "const"',
+                "upstream_lines = 42",
+                'spyres_files = ["crates/spyres-const/src/lib.rs"]',
+                "[files.routine_map]",
+                'b_fn = "x::b"',
+                'a_fn = "x::a"',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    eos_path = frag_dir / "eos.toml"
+    eos_path.write_text(
+        port_manifest.dump_port_manifest_entries((eos_old,), "eos"),
+        encoding="utf-8",
+    )
+    monolith = tmp_path / "benchmarks" / "dashboard" / "port_manifest.toml"
+    monolith.write_text(
+        port_manifest.dump_port_manifest(
+            port_manifest.PortManifest(
+                schema_version=1,
+                upstream_version=port_manifest.EXPECTED_UPSTREAM_VERSION,
+                upstream_commit=port_manifest.EXPECTED_UPSTREAM_COMMIT,
+                archive_md5=port_manifest.EXPECTED_ARCHIVE_MD5,
+                entries=(const_a, const_b, eos_new),
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    snapshots, old_ns = _backdate_tree(frag_dir)
+    rc = merge_registries.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "--split",
+            "--only",
+            "port_manifest",
+            "--quiet",
+        ]
+    )
+    assert rc == 0
+    _assert_untouched(snapshots, old_ns, modified={eos_path})
+    assert "After edit." in eos_path.read_text(encoding="utf-8")
+
+    # Strict byte check remains active when check=True.
+    meta = merge_registries.ManifestMetadata(
+        schema_version=1,
+        upstream_version=port_manifest.EXPECTED_UPSTREAM_VERSION,
+        upstream_commit=port_manifest.EXPECTED_UPSTREAM_COMMIT,
+        archive_md5=port_manifest.EXPECTED_ARCHIVE_MD5,
+    )
+    assert (
+        _toml_fragments.split_registry(
+            merge_registries.PORT_MANIFEST_SPEC,
+            tmp_path,
+            (const_a, const_b, eos_new),
+            meta,
+            check=True,
+            quiet=True,
+        )
+        == 1
+    )
+
+
+def test_split_preserves_untouched_test_taxonomy_and_catches_changes(
+    tmp_path: pathlib.Path,
+) -> None:
+    """--split ignores unsorted taxonomy routines but rewrites real edits."""
+    frag_dir = _seed_empty_taxonomy_repo(tmp_path)
+    meta_path = frag_dir / "_metadata.toml"
+    meta_path.write_text(
+        "# Custom taxonomy comment.\n" + meta_path.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    const_path = frag_dir / "const.toml"
+    const_path.write_text(
+        "\n".join(
+            [
+                "# Keep custom comment.",
+                "",
+                "[[tests]]",
+                'path = "tests/unit/test_const_oracle.py"',
+                'language = "python"',
+                'module = "const"',
+                'kind = "oracle"',
+                'routines = ["z_fn", "a_fn"]',
+                "",
+                "[[tests.oracles]]",
+                'reference = "benchmarks/fortran_mesa/const/ref.tsv"',
+                'precision = "exact"',
+                'routines = ["const/a::z", "const/a::a"]',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    eos_rec = taxonomy_types.TestFileRecord(
+        path="tests/unit/test_eos.py",
+        language="python",
+        module="eos",
+        kind="invariant",
+    )
+    eos_path = frag_dir / "eos.toml"
+    eos_path.write_text(
+        taxonomy_types.dump_test_taxonomy_entries((eos_rec,), "eos"),
+        encoding="utf-8",
+    )
+    const_rec = taxonomy_types.TestFileRecord(
+        path="tests/unit/test_const_oracle.py",
+        language="python",
+        module="const",
+        kind="oracle",
+        routines=("a_fn", "z_fn"),
+        oracles=(
+            taxonomy_types.load_test_taxonomy_entries(const_path)[0].oracles[0],
+        ),
+    )
+    eos_updated = taxonomy_types.TestFileRecord(
+        path="tests/unit/test_eos.py",
+        language="python",
+        module="eos",
+        kind="regression",
+    )
+    monolith = tmp_path / "benchmarks" / "dashboard" / "test_taxonomy.toml"
+    monolith.write_text(
+        taxonomy_types.dump_test_taxonomy(
+            taxonomy_types.TestTaxonomy(
+                schema_version=1, entries=(const_rec, eos_updated)
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    snapshots, old_ns = _backdate_tree(frag_dir)
+    rc = merge_registries.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "--split",
+            "--only",
+            "test_taxonomy",
+            "--quiet",
+        ]
+    )
+    assert rc == 0
+    _assert_untouched(snapshots, old_ns, modified={eos_path})
+    assert 'kind = "regression"' in eos_path.read_text(encoding="utf-8")
+
+    # Semantic edit to metadata and duplicate key in const.toml trigger writes.
+    const_path.write_text(
+        const_path.read_text(encoding="utf-8")
+        + "\n".join(
+            [
+                "",
+                "[[tests]]",
+                'path = "tests/unit/test_const_oracle.py"',
+                'language = "python"',
+                'module = "const"',
+                'kind = "invariant"',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monolith.write_text(
+        taxonomy_types.dump_test_taxonomy(
+            taxonomy_types.TestTaxonomy(
+                schema_version=2, entries=(const_rec, eos_updated)
+            )
+        ),
+        encoding="utf-8",
+    )
+    snapshots2, old_ns2 = _backdate_tree(frag_dir)
+    rc2 = merge_registries.main(
+        [
+            "--repo-root",
+            str(tmp_path),
+            "--split",
+            "--only",
+            "test_taxonomy",
+            "--quiet",
+        ]
+    )
+    assert rc2 == 0
+    _assert_untouched(snapshots2, old_ns2, modified={meta_path, const_path})
+    assert "schema_version = 2" in meta_path.read_text(encoding="utf-8")
+    assert len(taxonomy_types.load_test_taxonomy_entries(const_path)) == 1
+
+
+def test_split_preserves_allowlist_known_gaps_and_na_fragments(
+    tmp_path: pathlib.Path,
+) -> None:
+    """--split keeps untouched allowlist, known_gaps, and N/A fragments."""
+    # routine_map_allowlist
+    allow_dir = tmp_path / "benchmarks" / "dashboard" / "routine_map_allowlist"
+    allow_dir.mkdir(parents=True)
+    v_const = routine_gate.Violation(
+        "fn_item", "const/public/const_def.f90", "init", "x::PI", "PI"
+    )
+    v_eos_old = routine_gate.Violation(
+        "fn_item", "eos/public/eos_def.f90", "init", "y::OLD", "OLD"
+    )
+    v_eos_new = routine_gate.Violation(
+        "fn_item", "eos/public/eos_def.f90", "init", "y::NEW", "NEW"
+    )
+    (allow_dir / "const.toml").write_text(
+        "# Custom allowlist note.\n\n"
+        + routine_gate.render_allowlist_fragment((v_const,), "const"),
+        encoding="utf-8",
+    )
+    (allow_dir / "eos.toml").write_text(
+        routine_gate.render_allowlist_fragment((v_eos_old,), "eos"),
+        encoding="utf-8",
+    )
+    allow_mono = tmp_path / routine_gate.ALLOWLIST_RELPATH
+    allow_mono.write_text(
+        routine_gate.render_allowlist([v_const, v_eos_new]), encoding="utf-8"
+    )
+    allow_snaps, allow_ns = _backdate_tree(allow_dir)
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--split",
+                "--only",
+                "routine_map_allowlist",
+                "--quiet",
+            ]
+        )
+        == 0
+    )
+    _assert_untouched(allow_snaps, allow_ns, modified={allow_dir / "eos.toml"})
+    assert "y::NEW" in (allow_dir / "eos.toml").read_text(encoding="utf-8")
+
+    # Invalid extra [counts] table causes rewrite.
+    (allow_dir / "const.toml").write_text(
+        "[counts]\nfn_item = 1\n", encoding="utf-8"
+    )
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--split",
+                "--only",
+                "routine_map_allowlist",
+                "--quiet",
+            ]
+        )
+        == 0
+    )
+    assert "[counts]" not in (allow_dir / "const.toml").read_text(
+        encoding="utf-8"
+    )
+
+    # known_gaps
+    _seed_empty_taxonomy_repo(tmp_path)
+    kg_dir = tmp_path / "benchmarks" / "history_harness" / "known_gaps"
+    kg_dir.mkdir(parents=True)
+    gap_star_a = case_manifest.KnownGapSpec(
+        suite="star", case="alpha", issue="#160", reason="Alpha."
+    )
+    gap_star_b = case_manifest.KnownGapSpec(
+        suite="star", case="beta", issue="#160", reason="Beta."
+    )
+    gap_bin_old = case_manifest.KnownGapSpec(
+        suite="binary", case="algol", issue="#160", reason="Old."
+    )
+    gap_bin_new = case_manifest.KnownGapSpec(
+        suite="binary", case="algol", issue="#160", reason="New."
+    )
+    # Write star.toml explicitly in reverse entry order.
+    star_lines = [
+        "# Custom gap comment.",
+        "",
+        *merge_registries.render_known_gap_lines(gap_star_b),
+        *merge_registries.render_known_gap_lines(gap_star_a),
+    ]
+    (kg_dir / "star.toml").write_text("\n".join(star_lines), encoding="utf-8")
+    (kg_dir / "binary.toml").write_text(
+        merge_registries.dump_known_gaps((gap_bin_old,)), encoding="utf-8"
+    )
+    kg_mono = tmp_path / "benchmarks" / "history_harness" / "known_gaps.toml"
+    kg_mono.write_text(
+        merge_registries.dump_known_gaps((gap_star_a, gap_star_b, gap_bin_new)),
+        encoding="utf-8",
+    )
+    kg_snaps, kg_ns = _backdate_tree(kg_dir)
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--split",
+                "--only",
+                "known_gaps",
+                "--quiet",
+            ]
+        )
+        == 0
+    )
+    _assert_untouched(kg_snaps, kg_ns, modified={kg_dir / "binary.toml"})
+    assert "New." in (kg_dir / "binary.toml").read_text(encoding="utf-8")
+
+    # port_status_na
+    na_dir = tmp_path / "benchmarks" / "dashboard" / "port_status_na"
+    na_dir.mkdir(parents=True)
+    na_const_a = routine_na.NotApplicable(
+        upstream_path="const/public/const_def.f90",
+        routine="a_sub",
+        category="stub",
+        reason="Stub A.",
+    )
+    na_const_b = routine_na.NotApplicable(
+        upstream_path="const/public/const_def.f90",
+        routine="b_sub",
+        category="stub",
+        reason="Stub B.",
+    )
+    na_eos_old = routine_na.NotApplicable(
+        upstream_path="eos/public/eos_def.f90",
+        routine="old_sub",
+        category="stub",
+        reason="Old.",
+    )
+    na_eos_new = routine_na.NotApplicable(
+        upstream_path="eos/public/eos_def.f90",
+        routine="old_sub",
+        category="stub",
+        reason="Updated.",
+    )
+    na_const_lines = [
+        "# Custom N/A note.",
+        "",
+        *routine_na.render_na_lines(na_const_b),
+        *routine_na.render_na_lines(na_const_a),
+    ]
+    (na_dir / "const.toml").write_text(
+        "\n".join(na_const_lines), encoding="utf-8"
+    )
+    (na_dir / "eos.toml").write_text(
+        routine_na.dump_na((na_eos_old,)), encoding="utf-8"
+    )
+    na_mono = tmp_path / routine_na.NA_RELPATH
+    na_mono.write_text(
+        routine_na.dump_na((na_const_a, na_const_b, na_eos_new)),
+        encoding="utf-8",
+    )
+    na_snaps, na_ns = _backdate_tree(na_dir)
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--split",
+                "--only",
+                "port_status_na",
+                "--quiet",
+            ]
+        )
+        == 0
+    )
+    _assert_untouched(na_snaps, na_ns, modified={na_dir / "eos.toml"})
+    assert "Updated." in (na_dir / "eos.toml").read_text(encoding="utf-8")
+
+    # Corrupt TOML syntax is rewritten cleanly.
+    (na_dir / "const.toml").write_text("[[na]\nbroken", encoding="utf-8")
+    assert (
+        merge_registries.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--split",
+                "--only",
+                "port_status_na",
+                "--quiet",
+            ]
+        )
+        == 0
+    )
+    assert len(routine_na.load_na(na_dir / "const.toml")) == 2
+
+
+def test_split_live_non_empty_fragments_stay_untouched(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Re-splitting live registries leaves every populated fragment intact."""
+    for name in (
+        "port_manifest",
+        "test_taxonomy",
+        "port_status_na",
+        "known_gaps",
+    ):
+        spec = merge_registries.REGISTRY_SPECS[name]
+        src_dir = _REPO_ROOT / spec.fragment_dir
+        dst_dir = tmp_path / spec.fragment_dir
+        dst_dir.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src_dir, dst_dir)
+        if spec.allow_missing_stems:
+            for path in list(dst_dir.glob("*.toml")):
+                if not spec.load_fragment(path, None):
+                    path.unlink()
+        merged = _toml_fragments.render_merged_registry(spec, tmp_path)
+        mono = tmp_path / spec.target_path
+        mono.parent.mkdir(parents=True, exist_ok=True)
+        mono.write_text(merged, encoding="utf-8")
+        snapshots, old_ns = _backdate_tree(dst_dir)
+        assert (
+            merge_registries.main(
+                [
+                    "--repo-root",
+                    str(tmp_path),
+                    "--split",
+                    "--only",
+                    name,
+                    "--quiet",
+                ]
+            )
+            == 0
+        )
+        _assert_untouched(snapshots, old_ns, modified=set())

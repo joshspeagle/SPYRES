@@ -8,6 +8,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import tempfile
 import tomllib
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from typing import Any
@@ -558,6 +559,7 @@ class RegistrySpec[EntryT, MetaT]:
     render_metadata: Callable[[MetaT], str] | None = None
     pre_validate: Callable[[pathlib.Path], None] | None = None
     load_context: Callable[[pathlib.Path], Any] | None = None
+    canonicalize_entry: Callable[[EntryT], Any] | None = None
     committed_composite: bool = True
 
 
@@ -648,13 +650,12 @@ def render_merged_registry[EntryT, MetaT](
     return spec.render_merged(loaded[1], loaded[0])
 
 
-def build_fragment_outputs[EntryT, MetaT](
+def _build_fragment_outputs_with_context[EntryT, MetaT](
     spec: RegistrySpec[EntryT, MetaT],
     repo_root: pathlib.Path,
     entries: Sequence[EntryT],
     metadata: MetaT | None,
-) -> tuple[dict[pathlib.Path, str], list[pathlib.Path]]:
-    """Build target fragment file contents and obsolete files for deletion."""
+) -> tuple[dict[pathlib.Path, str], list[pathlib.Path], Any]:
     if spec.pre_validate is not None:
         spec.pre_validate(repo_root)
     context = spec.load_context(repo_root) if spec.load_context else None
@@ -699,6 +700,19 @@ def build_fragment_outputs[EntryT, MetaT](
         for existing in sorted(frag_dir.glob("*.toml")):
             if existing not in outputs:
                 stale.append(existing)
+    return outputs, stale, context
+
+
+def build_fragment_outputs[EntryT, MetaT](
+    spec: RegistrySpec[EntryT, MetaT],
+    repo_root: pathlib.Path,
+    entries: Sequence[EntryT],
+    metadata: MetaT | None,
+) -> tuple[dict[pathlib.Path, str], list[pathlib.Path]]:
+    """Build target fragment file contents and obsolete files for deletion."""
+    outputs, stale, _ = _build_fragment_outputs_with_context(
+        spec, repo_root, entries, metadata
+    )
     return outputs, stale
 
 
@@ -791,6 +805,80 @@ def merge_registry[EntryT, MetaT](
     )
 
 
+def _entries_equivalent[EntryT, MetaT](
+    spec: RegistrySpec[EntryT, MetaT],
+    existing: Sequence[EntryT],
+    expected: Sequence[EntryT],
+) -> bool:
+    """Return whether two parsed fragment record lists match by key."""
+    norm = spec.canonicalize_entry
+    existing_by_key: dict[Hashable, Any] = {}
+    for entry in existing:
+        key = spec.entry_key(entry)
+        if key in existing_by_key:
+            return False
+        existing_by_key[key] = entry if norm is None else norm(entry)
+    expected_by_key: dict[Hashable, Any] = {}
+    for entry in expected:
+        key = spec.entry_key(entry)
+        if key in expected_by_key:
+            return False
+        expected_by_key[key] = entry if norm is None else norm(entry)
+    return existing_by_key == expected_by_key
+
+
+def _fragment_is_equivalent[EntryT, MetaT](
+    spec: RegistrySpec[EntryT, MetaT],
+    path: pathlib.Path,
+    expected_text: str,
+    context: Any,
+    tmp_dir: pathlib.Path,
+) -> bool:
+    """Return whether ``path`` holds the same parsed records as rendered."""
+    if path.read_bytes() == expected_text.encode("utf-8"):
+        return True
+    tmp_path = tmp_dir / path.name
+    with tmp_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(expected_text)
+    is_meta = (
+        spec.metadata_filename is not None
+        and path.name == spec.metadata_filename
+    )
+    if is_meta:
+        if spec.load_metadata is None:
+            raise RuntimeError(f"{spec.name}: missing load_metadata handler")
+        expected_meta = spec.load_metadata(tmp_path)
+        try:
+            existing_meta = spec.load_metadata(path)
+        except (tomllib.TOMLDecodeError, ValueError, KeyError, TypeError):
+            return False
+        return bool(existing_meta == expected_meta)
+    expected_entries = spec.load_fragment(tmp_path, context)
+    try:
+        existing_entries = spec.load_fragment(path, context)
+    except (tomllib.TOMLDecodeError, ValueError, KeyError, TypeError):
+        return False
+    return _entries_equivalent(spec, existing_entries, expected_entries)
+
+
+def _drop_unchanged_fragments[EntryT, MetaT](
+    spec: RegistrySpec[EntryT, MetaT],
+    outputs: Mapping[pathlib.Path, str],
+    context: Any,
+) -> dict[pathlib.Path, str]:
+    """Omit existing fragment files matching their rendered records."""
+    kept: dict[pathlib.Path, str] = {}
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        tmp_dir = pathlib.Path(raw_tmp)
+        for path, expected_text in outputs.items():
+            if path.is_file() and _fragment_is_equivalent(
+                spec, path, expected_text, context, tmp_dir
+            ):
+                continue
+            kept[path] = expected_text
+    return kept
+
+
 def split_registry[EntryT, MetaT](
     spec: RegistrySpec[EntryT, MetaT],
     repo_root: pathlib.Path,
@@ -800,8 +888,18 @@ def split_registry[EntryT, MetaT](
     check: bool,
     quiet: bool = False,
 ) -> int:
-    """Write or byte-check fragment files for ``spec`` from ``entries``."""
-    outputs, stale = build_fragment_outputs(spec, repo_root, entries, metadata)
+    """Write or byte-check fragment files for ``spec`` from ``entries``.
+
+    When ``check`` is ``False``, existing fragment and metadata files whose
+    parsed TOML records match the newly rendered output are left untouched
+    (bytes and modification time preserved). Strict byte-for-byte comparison
+    remains active when ``check`` is ``True``.
+    """
+    outputs, stale, context = _build_fragment_outputs_with_context(
+        spec, repo_root, entries, metadata
+    )
+    if not check:
+        outputs = _drop_unchanged_fragments(spec, outputs, context)
     return check_generated_outputs(
         outputs,
         repo_root=repo_root,
