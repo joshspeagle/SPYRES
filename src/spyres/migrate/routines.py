@@ -14,6 +14,7 @@ import dataclasses
 import json
 import pathlib
 import re
+import tomllib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -21,6 +22,9 @@ from spyres.migrate import schema
 
 DEFAULT_GITHUB_SNAPSHOT_REL: pathlib.Path = (
     pathlib.Path("benchmarks") / "dashboard" / "github_snapshot.json"
+)
+DEFAULT_UNWIRED_AUDIT_REL: pathlib.Path = (
+    pathlib.Path("benchmarks") / "migration_map_unwired_audit.toml"
 )
 _INVENTORY_REL: pathlib.Path = (
     pathlib.Path("benchmarks") / "dashboard" / "routine_inventory.json"
@@ -483,10 +487,55 @@ def _merge_issue_tags(
     return tuple(merged)
 
 
+def _load_unwired_audit(
+    repo_root: pathlib.Path,
+) -> tuple[dict[str, tuple[str, str, str]], list[str]]:
+    path = repo_root / DEFAULT_UNWIRED_AUDIT_REL
+    if not path.is_file():
+        return ({}, [f"missing unwired routine audit file: {path}"])
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        return ({}, [f"{path.name}: failed to parse unwired audit: {exc}"])
+    rows = raw.get("entries")
+    if not isinstance(rows, list):
+        return ({}, [f"{path.name}: 'entries' must be a list of tables"])
+    audit: dict[str, tuple[str, str, str]] = {}
+    errors: list[str] = []
+    for idx, row in enumerate(rows):
+        if not isinstance(row, dict):
+            errors.append(f"{path.name}: entries[{idx}] must be a table")
+            continue
+        mesa_name = str(row.get("mesa_name", "")).strip()
+        cls = str(row.get("classification", "")).strip()
+        call_path = str(row.get("call_path", "")).strip()
+        issue = str(row.get("issue", "")).strip()
+        if not mesa_name:
+            errors.append(f"{path.name}: entries[{idx}] missing mesa_name")
+            continue
+        if cls not in {"engine_called", "library_only"}:
+            errors.append(
+                f"{path.name}: entries[{idx}] invalid classification {cls!r}"
+            )
+            continue
+        if cls == "engine_called" and (not call_path or not issue):
+            errors.append(
+                f"{path.name}: {mesa_name} engine_called requires call_path "
+                "and issue"
+            )
+            continue
+        if mesa_name in audit:
+            errors.append(f"{path.name}: duplicate entry for {mesa_name!r}")
+            continue
+        audit[mesa_name] = (cls, call_path, issue)
+    return (audit, errors)
+
+
 def _record_to_entry(
     rec: Any,
     *,
     deferred_tags: tuple[str, ...],
+    unwired_info: tuple[str, str, str] | None = None,
 ) -> schema.MigrationEntry:
     mesa_name = f"{rec.upstream_path}::{rec.canonical_id}"
     mesa_source = (
@@ -496,12 +545,29 @@ def _record_to_entry(
     )
 
     if rec.level == "full":
-        status = schema.MigrationStatus.PORTED
         rust_target = _normalize_rust_target(rec.rust_target)
         transform = _derive_transform(rec.routine, rust_target)
         evidence = _rust_file_from_target(rust_target)
-        issues = _merge_issue_tags((), deferred_tags)
-        notes = ""
+        if unwired_info is not None:
+            cls, call_path, issue = unwired_info
+            if cls == "engine_called":
+                status = schema.MigrationStatus.PARTIAL
+                issues = _merge_issue_tags((issue,), deferred_tags)
+                notes = (
+                    f"Unwired in SPYRES; MESA 26.4.1 engine calls via "
+                    f"{call_path}."
+                )
+            else:
+                status = schema.MigrationStatus.PORTED
+                issues = _merge_issue_tags((), deferred_tags)
+                notes = (
+                    "Library entry point (not called by MESA 26.4.1 engine; "
+                    "unwired standalone port)."
+                )
+        else:
+            status = schema.MigrationStatus.PORTED
+            issues = _merge_issue_tags((), deferred_tags)
+            notes = ""
     elif rec.level == "partial":
         status = schema.MigrationStatus.PARTIAL
         rust_target = _normalize_rust_target(rec.rust_target)
@@ -514,11 +580,13 @@ def _record_to_entry(
             base_issues: tuple[str, ...] = rec.unported_issues
         else:
             evidence = f"{rust_file}; benchmarks/dashboard/port_manifest/"
-            base_issues = () if deferred_tags else ("#174",)
+            base_issues = ()
         issues = _merge_issue_tags(base_issues, deferred_tags)
-        notes = (
-            "Demoted to partial via unported_branches or routine_map_partial."
-        )
+        reasons = tuple(getattr(rec, "unported_reasons", ()))
+        if reasons:
+            notes = "; ".join(reasons)
+        else:
+            notes = "Partial port in port_manifest (routine_map_partial)."
     elif rec.level == "deferred_scope":
         status = schema.MigrationStatus.DEFERRED
         rust_target = ""
@@ -636,13 +704,29 @@ def load_routine_entries(
         snap_path: pathlib.Path | None = github_snapshot
     else:
         candidate = default_github_snapshot(repo_root)
-        snap_path = candidate if candidate.is_file() else None
-        if snap_path is not None:
-            snap_str = str(snap_path)
+        if not candidate.is_file():
+            errors.append(
+                f"missing default offline GitHub snapshot: {candidate}"
+            )
+            return RoutineLoadResult(
+                entries=(),
+                origins={},
+                deferred_tags_by_key={},
+                deferred_issues_attached=0,
+                snapshot_path=str(candidate),
+                errors=tuple(errors),
+            )
+        snap_path = candidate
+        snap_str = str(snap_path)
 
     inv_exists = (repo_root / _INVENTORY_REL).is_file()
     man_exists = _has_port_manifest_files(repo_root)
     if not inv_exists and not man_exists:
+        errors.append(
+            "missing routine_table sources under "
+            f"{repo_root / 'benchmarks/dashboard'} "
+            "(routine_inventory.json and port_manifest)"
+        )
         return RoutineLoadResult(
             entries=(),
             origins={},
@@ -719,6 +803,15 @@ def load_routine_entries(
             errors=tuple(errors),
         )
 
+    has_unwired_full = any(
+        rec.level == "full" and "unwired" in rec.rust_target.lower()
+        for rec in records
+    )
+    unwired_audit: dict[str, tuple[str, str, str]] = {}
+    if has_unwired_full:
+        unwired_audit, audit_errors = _load_unwired_audit(repo_root)
+        errors.extend(audit_errors)
+
     inv_files = inventory.get("files", {})
     matched_by_routine = match_deferred_issues_to_routines(
         open_issues, inv_files
@@ -733,7 +826,21 @@ def load_routine_entries(
         rkey = (rec.upstream_path, rec.canonical_id)
         deferred_tags = matched_by_routine.get(rkey, ())
         attached_issue_tags.update(deferred_tags)
-        entry = _record_to_entry(rec, deferred_tags=deferred_tags)
+        mesa_name = f"{rec.upstream_path}::{rec.canonical_id}"
+        unwired_info: tuple[str, str, str] | None = None
+        if rec.level == "full" and "unwired" in rec.rust_target.lower():
+            unwired_info = unwired_audit.get(mesa_name)
+            if unwired_info is None:
+                errors.append(
+                    f"routines.toml#routine_table:{mesa_name}: missing "
+                    f"classification in {DEFAULT_UNWIRED_AUDIT_REL}"
+                )
+                continue
+        entry = _record_to_entry(
+            rec,
+            deferred_tags=deferred_tags,
+            unwired_info=unwired_info,
+        )
         origin = (
             f"routines.toml#routine_table:{rec.upstream_path}::"
             f"{rec.canonical_id}"

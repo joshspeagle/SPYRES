@@ -91,6 +91,9 @@ from spyres.testing.inventory import (
 MD_RELPATH = "notes/audit/routine_table.md"
 JSON_RELPATH = "notes/audit/routine_table.json"
 UNPORTED_BRANCHES_RELPATH = "benchmarks/dashboard/unported_branches.toml"
+UNPORTED_DECLARATIONS_RELPATH = (
+    "benchmarks/dashboard/unported_branches_declarations.toml"
+)
 _UNPORTED_DEMOTE_CLASSIFICATIONS = frozenset(
     {"unported_branch", "declared_unsupported", "deferred_scope"}
 )
@@ -280,6 +283,9 @@ class RoutineRecord:
         na_reason: N/A justification from ``port_status_na``, or empty.
         unported_issues: Issue references from ``unported_branches.toml``
             demoting this routine to ``partial``.
+        unported_reasons: Human-readable reasons joined from
+            ``unported_branches_declarations.toml`` /
+            ``unported_branches.toml`` for demoted ``partial`` routines.
         deferred_scope_issue: Owning deferred-scope tracker issue when
             ``level == "deferred_scope"``.
     """
@@ -299,6 +305,7 @@ class RoutineRecord:
     na_category: str = ""
     na_reason: str = ""
     unported_issues: tuple[str, ...] = ()
+    unported_reasons: tuple[str, ...] = ()
     deferred_scope_issue: str = ""
 
 
@@ -435,6 +442,68 @@ def load_unported_branch_routines(
     return set(load_unported_branch_routine_issues(repo_root))
 
 
+def load_unported_branch_routine_reasons(
+    repo_root: pathlib.Path,
+) -> dict[tuple[str, str], tuple[str, ...]]:
+    """Load demotion reasons per ``(upstream_path, routine_key)``.
+
+    Joins demoting branches in ``benchmarks/dashboard/unported_branches.toml``
+    against ``notes`` in ``unported_branches_declarations.toml`` (falling back
+    to ``id: snippet`` or ``id`` if no declaration note exists).
+
+    Args:
+        repo_root: Repository root containing ``benchmarks/dashboard/``.
+
+    Returns:
+        Mapping from ``(upstream_path, routine_key)`` to ordered unique reason
+        strings.
+    """
+    path = repo_root / UNPORTED_BRANCHES_RELPATH
+    if not path.is_file():
+        return {}
+    decl_notes: dict[str, str] = {}
+    decl_path = repo_root / UNPORTED_DECLARATIONS_RELPATH
+    if decl_path.is_file():
+        decl_raw = tomllib.loads(decl_path.read_text(encoding="utf-8"))
+        for item in decl_raw.get("entries", ()):
+            if not isinstance(item, dict):
+                continue
+            eid = str(item.get("id", "")).strip()
+            note = " ".join(str(item.get("notes", "")).split())
+            if eid and note:
+                decl_notes[eid] = note
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    branches = raw.get("branches", [])
+    if not isinstance(branches, list):
+        return {}
+    reasons_by_routine: dict[tuple[str, str], list[str]] = {}
+    for branch in branches:
+        if not isinstance(branch, dict):
+            continue
+        classification = str(branch.get("classification", "")).strip()
+        if classification not in _UNPORTED_DEMOTE_CLASSIFICATIONS:
+            continue
+        bid = str(branch.get("id", "")).strip()
+        snippet = " ".join(str(branch.get("snippet", "")).split())
+        reason = decl_notes.get(bid) or (
+            f"{bid}: {snippet}" if bid and snippet else bid
+        )
+        if not reason:
+            continue
+        raw_routines = branch.get("manifest_routines", [])
+        if not isinstance(raw_routines, list):
+            continue
+        for item in raw_routines:
+            up, sep, rk = str(item).strip().partition("::")
+            up_clean = up.strip()
+            rk_clean = rk.strip()
+            if sep and up_clean and rk_clean:
+                bucket = reasons_by_routine.setdefault((up_clean, rk_clean), [])
+                if reason not in bucket:
+                    bucket.append(reason)
+    return {k: tuple(v) for k, v in reasons_by_routine.items()}
+
+
 def collect_routine_records(
     repo_root: pathlib.Path,
     *,
@@ -442,6 +511,7 @@ def collect_routine_records(
     inventory: Mapping[str, Any] | None = None,
     na_entries: list[routine_na.NotApplicable] | None = None,
     unported_issues: Mapping[tuple[str, str], tuple[str, ...]] | None = None,
+    unported_reasons: Mapping[tuple[str, str], tuple[str, ...]] | None = None,
 ) -> list[RoutineRecord]:
     """Collect per-routine classifications across all inventory files.
 
@@ -452,6 +522,8 @@ def collect_routine_records(
         na_entries: Optional loaded N/A declarations.
         unported_issues: Optional mapping from ``(upstream_path, routine_key)``
             to demoting issue references.
+        unported_reasons: Optional mapping from ``(upstream_path, routine_key)``
+            to demoting reason strings.
 
     Returns:
         Deterministic list of :class:`RoutineRecord` objects ordered by
@@ -478,6 +550,11 @@ def collect_routine_records(
         load_unported_branch_routine_issues(repo_root)
         if unported_issues is None
         else unported_issues
+    )
+    loaded_reasons = (
+        load_unported_branch_routine_reasons(repo_root)
+        if unported_reasons is None
+        else unported_reasons
     )
     inv_dict = dict(loaded_inventory)
     bad = {
@@ -517,6 +594,7 @@ def collect_routine_records(
                 rkey = cid
                 rust_tgt = ""
                 u_issues: tuple[str, ...] = ()
+                u_reasons: tuple[str, ...] = ()
                 def_issue = ""
             elif rid in part.partial_ids:
                 level = "partial"
@@ -524,6 +602,7 @@ def collect_routine_records(
                 na_rsn = ""
                 rkey, rust_tgt = mapped if mapped is not None else (cid, "")
                 u_issues = loaded_unported.get((entry.upstream_path, rkey), ())
+                u_reasons = loaded_reasons.get((entry.upstream_path, rkey), ())
                 def_issue = ""
             elif rid in part.full_ids:
                 level = "full"
@@ -531,6 +610,7 @@ def collect_routine_records(
                 na_rsn = ""
                 rkey, rust_tgt = mapped if mapped is not None else (cid, "")
                 u_issues = ()
+                u_reasons = ()
                 def_issue = ""
             elif rid in part.deferred_ids:
                 level = "deferred_scope"
@@ -539,6 +619,7 @@ def collect_routine_records(
                 rkey = cid
                 rust_tgt = ""
                 u_issues = ()
+                u_reasons = ()
                 def_issue = port_manifest.DEFERRED_SCOPE_ISSUES.get(
                     entry.module, ""
                 )
@@ -549,6 +630,7 @@ def collect_routine_records(
                 rkey = cid
                 rust_tgt = ""
                 u_issues = ()
+                u_reasons = ()
                 def_issue = ""
 
             records.append(
@@ -568,6 +650,7 @@ def collect_routine_records(
                     na_category=na_cat,
                     na_reason=na_rsn,
                     unported_issues=u_issues,
+                    unported_reasons=u_reasons,
                     deferred_scope_issue=def_issue,
                 )
             )

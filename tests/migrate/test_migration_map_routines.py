@@ -279,12 +279,52 @@ def test_real_repo_routines_and_deferred_issues(
     assert unnamed is not None
     assert unnamed.status == schema.MigrationStatus.NOT_APPLICABLE
 
-    # Unported branch partial demotions carry their issue tags.
+    # Unported branch partial demotions carry issue tags and real notes.
     kap_get = loaded.get_routine("star/private/kap_support.f90", "get_kap")
     assert kap_get is not None
     assert kap_get.status == schema.MigrationStatus.PARTIAL
     assert "#2000" in kap_get.issues
     assert "#1858" in kap_get.issues
+    assert "Demoted to partial" not in kap_get.notes
+    assert "A01:" in kap_get.notes
+
+    unported_partials = [
+        r for r in scoped_rows if "unported_branches.toml" in r.evidence
+    ]
+    assert len(unported_partials) == 7
+    for row in unported_partials:
+        assert row.status == schema.MigrationStatus.PARTIAL
+        assert row.notes
+        assert "Demoted to partial" not in row.notes
+        assert "#174" not in row.issues
+
+    # Unwired audit classifies 429 rows: 200 engine_called -> partial,
+    # 229 library_only -> ported.
+    unwired_rows = [
+        r
+        for r in scoped_rows
+        if "unwired" in r.rust_target.lower()
+        and "unported_branches.toml" not in r.evidence
+    ]
+    assert len(unwired_rows) == 429
+    unwired_partial = [
+        r for r in unwired_rows if r.status == schema.MigrationStatus.PARTIAL
+    ]
+    unwired_ported = [
+        r for r in unwired_rows if r.status == schema.MigrationStatus.PORTED
+    ]
+    assert len(unwired_partial) == 200
+    assert len(unwired_ported) == 229
+    for row in unwired_partial:
+        assert "Unwired in SPYRES; MESA 26.4.1 engine calls via " in row.notes
+        assert row.issues
+        assert "#174" not in row.issues
+    for row in unwired_ported:
+        assert "Library entry point" in row.notes
+        assert "#174" not in row.issues
+
+    # No synthesized routine row carries closed #174 fallback.
+    assert not any("#174" in r.issues for r in scoped_rows)
 
     # Stella deferred_scope carries #172.
     expected_stella = sum(
@@ -604,7 +644,7 @@ def test_migrate_import_decoupled_from_dev_inventory_and_rust(
         "import pathlib\n"
         "from spyres import migrate\n"
         f"p = pathlib.Path({frag_dir.as_posix()!r})\n"
-        "m = migrate.load_migration_map(p)\n"
+        "m = migrate.load_migration_map(p, include_routines=False)\n"
         "assert len(m.entries) == 1\n"
     )
     proc = subprocess.run(
@@ -739,3 +779,234 @@ def test_mesa_test_inputs_manifest_fallback_is_fail_closed(
         f"unresolved mesa_source file {missing_f90!r}" in err
         for err in rep_f90.errors
     )
+
+
+def test_include_routines_fails_closed_when_sources_missing(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Missing snapshot, dashboard sources, or repo root fail closed."""
+    frag_dir = tmp_path / "standalone_map"
+    _write(
+        frag_dir / "routines.toml",
+        "schema_version = 1\n\n"
+        "[[rows]]\n"
+        'kind = "routine"\n'
+        'mesa_name = "star/private/mod_a.f90::demo"\n'
+        f'mesa_source = "{_SYNTH_SRC}:10"\n'
+        'rust_target = ""\n'
+        'python_name = ""\n'
+        'status = "unimplemented"\n'
+        'transform = ""\n'
+        'evidence = ""\n'
+        'issues = ["#1822"]\n',
+    )
+
+    # (a) Cannot infer repository root from frag_dir.
+    with pytest.raises(store.MigrationLoadError, match="cannot infer"):
+        store.load_migration_map(frag_dir, include_routines=True)
+    rep_root = check.check_migration_map(
+        frag_dir, tmp_path, include_routines=True
+    )
+    assert not rep_root.ok
+    assert any("github_snapshot.json" in err for err in rep_root.errors)
+
+    # (b) Missing default github_snapshot.json fails closed even when
+    # routine_inventory.json and port_manifest exist.
+    repo = tmp_path / "repo"
+    map_dir = _seed_synthetic_repo(repo)
+    (repo / "benchmarks" / "dashboard" / "github_snapshot.json").unlink()
+    with pytest.raises(store.MigrationLoadError, match="github_snapshot"):
+        store.load_migration_map(map_dir, repo_root=repo, include_routines=True)
+    rep_snap = check.check_migration_map(map_dir, repo, include_routines=True)
+    assert not rep_snap.ok
+    assert any("github_snapshot" in err for err in rep_snap.errors)
+
+    # (c) Missing both routine_inventory.json and port_manifest fails closed.
+    bare = tmp_path / "bare"
+    bare_map = bare / "benchmarks" / "migration_map"
+    _write(
+        bare_map / "routines.toml",
+        (frag_dir / "routines.toml").read_text(encoding="utf-8"),
+    )
+    _write(
+        bare / "benchmarks" / "dashboard" / "github_snapshot.json",
+        json.dumps({"deferred_169": []}),
+    )
+    with pytest.raises(store.MigrationLoadError, match="routine_table sources"):
+        store.load_migration_map(
+            bare_map, repo_root=bare, include_routines=True
+        )
+    rep_dash = check.check_migration_map(bare_map, bare, include_routines=True)
+    assert not rep_dash.ok
+    assert any("routine_table sources" in err for err in rep_dash.errors)
+
+
+def test_unwired_audit_missing_entry_and_no_174_fallback(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Unwired rows require audit entries; partial rows never emit #174."""
+    repo = tmp_path / "repo"
+    map_dir = _seed_synthetic_repo(repo)
+    _write(
+        repo / "crates" / "spyres-star" / "src" / "demo_unwired.rs",
+        "pub fn unwired_fn() {}\n",
+    )
+    _write(
+        repo / "benchmarks" / "dashboard" / "port_manifest.toml",
+        "schema_version = 1\n"
+        'upstream_version = "r26.4.1"\n'
+        'upstream_commit = "c8c202662922a22b3efefa824473ad615c623afd"\n'
+        'archive_md5 = "994fd28f38da92efc80e38ca11d8317b"\n\n'
+        "[[files]]\n"
+        'upstream_path = "star/private/mod_a.f90"\n'
+        'module = "star"\n'
+        "upstream_lines = 80\n"
+        f'upstream_sha256 = "{"a" * 64}"\n'
+        'routine_map_partial = ["part_fn"]\n\n'
+        "[files.routine_map]\n"
+        'overridden_fn = "crates/spyres-star/src/evolve.rs::sym_one"\n'
+        'full_fn = "crates/spyres-star/src/demo_unwired.rs::unwired_fn"\n'
+        'part_fn = "crates/spyres-star/src/evolve.rs::sym_part"\n',
+    )
+    # Remove unported_branches.toml so part_fn has no unported issue.
+    (repo / "benchmarks" / "dashboard" / "unported_branches.toml").unlink()
+    # Replace snapshot so part_fn has no deferred issue either.
+    _write(
+        repo / "benchmarks" / "dashboard" / "github_snapshot.json",
+        json.dumps({"deferred_169": []}),
+    )
+
+    rep = check.check_migration_map(map_dir, repo, include_routines=True)
+    assert not rep.ok
+    assert any("missing unwired routine audit file" in e for e in rep.errors)
+    assert any("missing classification" in e for e in rep.errors)
+    assert not any("#174" in e for e in rep.errors)
+    assert any("requires at least one issue" in e for e in rep.errors)
+
+
+def test_classify_unwired_routines_script_synthetic(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Committed classifier distinguishes engine callers from library rows."""
+    repo = tmp_path / "repo"
+    mesa = tmp_path / "mesa"
+    _write(
+        repo / "crates" / "spyres-star" / "src" / "demo_unwired.rs",
+        "pub fn fn_called() {}\npub fn fn_lib() {}\n",
+    )
+    _write(
+        repo / "benchmarks" / "dashboard" / "port_manifest.toml",
+        "schema_version = 1\n"
+        'upstream_version = "r26.4.1"\n'
+        'upstream_commit = "c8c202662922a22b3efefa824473ad615c623afd"\n'
+        'archive_md5 = "994fd28f38da92efc80e38ca11d8317b"\n\n'
+        "[[files]]\n"
+        'upstream_path = "star/private/mod_a.f90"\n'
+        'module = "star"\n'
+        "upstream_lines = 40\n"
+        f'upstream_sha256 = "{"a" * 64}"\n\n'
+        "[files.routine_map]\n"
+        'fn_called = "crates/spyres-star/src/demo_unwired.rs::fn_called"\n'
+        'fn_lib = "crates/spyres-star/src/demo_unwired.rs::fn_lib"\n',
+    )
+    inv_payload = {
+        "header": {
+            "generator": "scripts/dashboard/build_routine_inventory.py",
+            "schema_version": 1,
+            "mesa_version": "r26.4.1",
+            "upstream_commit": "c8c202662922a22b3efefa824473ad615c623afd",
+            "covered_suffixes": [".f90"],
+            "skipped_files_by_suffix": {},
+            "files": 1,
+            "routines": 2,
+        },
+        "files": {
+            "star/private/mod_a.f90": {
+                "sha256": "a" * 64,
+                "lines": 40,
+                "outside": 0,
+                "routines": [
+                    ["fn_called", "subroutine", "", 1, 10],
+                    ["fn_lib", "subroutine", "", 11, 20],
+                ],
+            }
+        },
+    }
+    _write(
+        repo / "benchmarks" / "dashboard" / "routine_inventory.json",
+        json.dumps(inv_payload),
+    )
+    _write(
+        mesa / "star" / "private" / "caller.f90",
+        "subroutine caller()\n  call fn_called()\nend subroutine caller\n",
+    )
+    script = REPO_ROOT / "scripts" / "audit" / "classify_unwired_routines.py"
+    env = dict(os.environ, PYTHONPATH=str(REPO_ROOT / "src"))
+    write_proc = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--repo-root",
+            str(repo),
+            "--mesa-dir",
+            str(mesa),
+            "--write",
+            "--json",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert write_proc.returncode == 0, write_proc.stderr
+    summary = json.loads(write_proc.stdout)
+    assert summary["unwired_total"] == 2
+    assert summary["engine_called_partial"] == 1
+    assert summary["library_only_ported"] == 1
+    assert summary["drift"] is False
+
+    check_proc = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--repo-root",
+            str(repo),
+            "--mesa-dir",
+            str(mesa),
+            "--check",
+            "--json",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert check_proc.returncode == 0, check_proc.stderr
+    assert json.loads(check_proc.stdout)["drift"] is False
+
+    audit_path = repo / "benchmarks" / "migration_map_unwired_audit.toml"
+    audit_path.write_text(
+        audit_path.read_text(encoding="utf-8").replace(
+            'classification = "library_only"',
+            'classification = "engine_called"',
+        ),
+        encoding="utf-8",
+    )
+    drift_proc = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--repo-root",
+            str(repo),
+            "--mesa-dir",
+            str(mesa),
+            "--check",
+            "--json",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert drift_proc.returncode == 1
+    assert json.loads(drift_proc.stdout)["drift"] is True

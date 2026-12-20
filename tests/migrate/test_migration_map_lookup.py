@@ -398,6 +398,7 @@ def test_cli_map_lookup_flags_output_and_exit_codes(
             "--kind",
             "control",
             "--exact",
+            "--no-routines",
             "--map-dir",
             str(map_dir),
             "--repo-root",
@@ -444,6 +445,7 @@ def test_cli_map_lookup_flags_output_and_exit_codes(
             "map",
             "lookup",
             "totally_missing_item",
+            "--no-routines",
             "--map-dir",
             str(map_dir),
             "--repo-root",
@@ -460,6 +462,7 @@ def test_cli_map_lookup_flags_output_and_exit_codes(
             "lookup",
             "totally_missing_item",
             "--json",
+            "--no-routines",
             "--map-dir",
             str(map_dir),
             "--repo-root",
@@ -531,7 +534,7 @@ def test_cli_map_lookup_runs_without_rust_or_inventory(
         "sys.modules['spyres.testing.inventory'] = None\n"
         "from spyres import cli\n"
         "rc = cli.main(['map', 'lookup', 'do_evolve_step_part1', '--exact', "
-        "'--json', '--map-dir', "
+        "'--json', '--no-routines', '--map-dir', "
         f"{map_dir.as_posix()!r}, '--repo-root', {tmp_path.as_posix()!r}])\n"
         "raise SystemExit(rc)\n"
     )

@@ -379,7 +379,9 @@ def test_all_five_kinds_all_statuses_and_dump_roundtrip(
     map_dir = tmp_path / "map"
     _seed_synthetic_all_kinds(map_dir)
 
-    report = check.check_migration_map(map_dir, tmp_path)
+    report = check.check_migration_map(
+        map_dir, tmp_path, include_routines=False
+    )
     assert report.ok, report.errors
     assert report.entry_count == 9
     assert report.internal_write_count == 1
@@ -391,7 +393,7 @@ def test_all_five_kinds_all_statuses_and_dump_roundtrip(
         "routine": 1,
     }
 
-    loaded = store.load_migration_map(map_dir)
+    loaded = store.load_migration_map(map_dir, include_routines=False)
     assert loaded.get("hook", "extras_startup") is not None
     assert loaded.get_internal_write("evolve:relax_dt") is not None
     assert loaded.get("control", "initial_mass", namelist="kap") is not None
@@ -406,7 +408,9 @@ def test_all_five_kinds_all_statuses_and_dump_roundtrip(
         roundtrip_dir / "internal_writes.toml",
         store.dump_fragment_toml((), internal_writes=loaded.internal_writes),
     )
-    rt_report = check.check_migration_map(roundtrip_dir, tmp_path)
+    rt_report = check.check_migration_map(
+        roundtrip_dir, tmp_path, include_routines=False
+    )
     assert rt_report.ok, rt_report.errors
     assert rt_report.entry_count == len(loaded.entries)
 
@@ -766,6 +770,7 @@ def test_cli_bare_map_command_and_mesa_dir_check(
             str(tmp_path),
             "--mesa-dir",
             str(mesa_dir),
+            "--no-routines",
         ]
     )
     assert rc_ok == 0
@@ -936,7 +941,9 @@ def test_valid_case_oracle_and_test_evidence_accepted(
             ),
         ),
     )
-    report = check.check_migration_map(map_dir, tmp_path)
+    report = check.check_migration_map(
+        map_dir, tmp_path, include_routines=False
+    )
     assert report.ok, report.errors
     assert report.errors == ()
     assert report.warnings == ()
@@ -966,7 +973,9 @@ def test_owner_scoped_rust_members_accepted(
             ),
         ),
     )
-    report = check.check_migration_map(map_dir, tmp_path)
+    report = check.check_migration_map(
+        map_dir, tmp_path, include_routines=False
+    )
     assert report.ok, report.errors
 
 
@@ -1043,7 +1052,9 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
         "issues = []\n",
     )
 
-    report = check.check_migration_map(map_dir, tmp_path)
+    report = check.check_migration_map(
+        map_dir, tmp_path, include_routines=False
+    )
     assert report.ok, report.errors
     assert len(report.warnings) == 2
     assert report.warnings_by_fragment == {
@@ -1059,6 +1070,7 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
             str(map_dir),
             "--repo-root",
             str(tmp_path),
+            "--no-routines",
         ]
     )
     cap_plain = capsys.readouterr()
@@ -1076,6 +1088,7 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
             str(map_dir),
             "--repo-root",
             str(tmp_path),
+            "--no-routines",
             "--json",
         ]
     )
@@ -1098,6 +1111,7 @@ def test_allowlisted_fragment_warns_and_m0_seed_row_still_errors(
             str(map_dir),
             "--repo-root",
             str(tmp_path),
+            "--no-routines",
             "--warning-counts",
         ]
     )
@@ -1244,7 +1258,9 @@ def test_allowlist_exact_ceilings_and_warning_counts_cli(
         "[fragment_max_warnings]\n"
         '"controls_astero.toml" = 1\n',
     )
-    rep_high = check.check_migration_map(map_dir, tmp_path)
+    rep_high = check.check_migration_map(
+        map_dir, tmp_path, include_routines=False
+    )
     assert not rep_high.ok
     assert any("exceed committed ceiling (1)" in e for e in rep_high.errors)
 
@@ -1256,7 +1272,9 @@ def test_allowlist_exact_ceilings_and_warning_counts_cli(
         "[fragment_max_warnings]\n"
         '"controls_astero.toml" = 3\n',
     )
-    rep_slack = check.check_migration_map(map_dir, tmp_path)
+    rep_slack = check.check_migration_map(
+        map_dir, tmp_path, include_routines=False
+    )
     assert not rep_slack.ok
     assert any("below committed ceiling (3)" in e for e in rep_slack.errors), (
         rep_slack.errors
@@ -1270,7 +1288,9 @@ def test_allowlist_exact_ceilings_and_warning_counts_cli(
         "[fragment_max_warnings]\n"
         '"controls_astero.toml" = 2\n',
     )
-    rep_exact = check.check_migration_map(map_dir, tmp_path)
+    rep_exact = check.check_migration_map(
+        map_dir, tmp_path, include_routines=False
+    )
     assert rep_exact.ok, rep_exact.errors
 
     _write_toml(
@@ -1285,7 +1305,9 @@ def test_allowlist_exact_ceilings_and_warning_counts_cli(
             ),
         ),
     )
-    rep_zero_slack = check.check_migration_map(map_dir, tmp_path)
+    rep_zero_slack = check.check_migration_map(
+        map_dir, tmp_path, include_routines=False
+    )
     assert not rep_zero_slack.ok
     assert any(
         "below committed ceiling (2)" in e for e in rep_zero_slack.errors

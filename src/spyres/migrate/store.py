@@ -425,12 +425,17 @@ def collect_map_state(
                     routine_res.deferred_tags_by_key.get(ident, ())
                 )
             deferred_issue_count = len(kept_deferred_tags)
-        elif github_snapshot is not None:
-            snapshot_used = str(github_snapshot)
-            try:
-                routines.load_open_deferred_issues(github_snapshot)
-            except ValueError as exc:
-                errors.append(str(exc))
+        else:
+            errors.append(
+                "cannot infer repository root for routine_table wiring from "
+                f"{map_dir}; pass repo_root or include_routines=False"
+            )
+            if github_snapshot is not None:
+                snapshot_used = str(github_snapshot)
+                try:
+                    routines.load_open_deferred_issues(github_snapshot)
+                except ValueError as exc:
+                    errors.append(str(exc))
 
     partial = MigrationMap(
         schema_version=schema.SCHEMA_VERSION,
