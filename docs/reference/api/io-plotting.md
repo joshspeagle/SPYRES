@@ -118,9 +118,11 @@ print(
 
 ## MESA-to-SPYRES Migration Map (`spyres.migrate`)
 
-`spyres.migrate` defines the canonical TOML fragment schema for MESA-to-SPYRES migration maps, validates fragment stores, source citations, and Rust symbol targets (`spyres map check`), and provides a pure-Python provenance-tracking MESA inlist and stage resolver (`spyres map resolve`).
+`spyres.migrate` defines the canonical TOML fragment schema for MESA-to-SPYRES migration maps, wires MESA `26.4.1` routine rows from `routine_table` with open deferred-register issues attached from the offline `github_snapshot.json` (`spyres.migrate.routines`), validates fragment stores, source citations, and Rust symbol targets (`spyres map check`), and provides a pure-Python provenance-tracking MESA inlist and stage resolver (`spyres map resolve`).
 
 ::: spyres.migrate.schema
+
+::: spyres.migrate.routines
 
 ::: spyres.migrate.store
 
