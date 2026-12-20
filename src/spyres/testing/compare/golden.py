@@ -128,8 +128,7 @@ def parse_fortran_float(token: str) -> float:
 def parse_golden_text(text: str) -> list[GoldenRecord]:
     """Parse the text of a MESA ``<pkg>/test/test_output`` file into records.
 
-    Delegates to ``spyres_testing::parse_golden_text`` via
-    ``spyres._rust``.
+    Delegates to ``spyres_utils::parse_output_text`` via ``spyres._rust``.
 
     Args:
         text: Full UTF-8 contents of a MESA ``test_output`` file.

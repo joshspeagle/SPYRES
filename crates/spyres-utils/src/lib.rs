@@ -40,7 +40,7 @@ pub use env_flags::{
 };
 pub use fortran_parse::{
     is_fortran_float_token, is_integer_token, parse_fortran_float,
-    FortranFloatError,
+    parse_output_text, FortranFloatError, OutputRecord,
 };
 pub use paths::{
     require_mesa_test_input_path, resolve_mesa_test_inputs_dir,

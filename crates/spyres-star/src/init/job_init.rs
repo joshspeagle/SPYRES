@@ -857,7 +857,10 @@ fn init_or_update_model_impl_inner(
         // `add_fpe_checks` and `multiply_tolerances` after `star_setup`
         // (`star/job/run_star_support.f90:386-392, 3612-3677`).
         add_fpe_checks()?;
-        crate::init::run_star_support_extra::multiply_tolerances(&mut shell)?;
+        crate::init::run_star_support_extra::multiply_tolerances_with_f64(
+            &mut shell,
+            bundle.resolution_factor,
+        )?;
         // Module-level partials self-tests force one thread
         // (`star/job/run_star_support.f90:397-402`). SPYRES's strict mode
         // gives the same result on any thread count, so only the line is

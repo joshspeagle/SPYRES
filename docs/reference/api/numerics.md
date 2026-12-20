@@ -207,6 +207,7 @@ Low-level Safe Rust PyO3 bindings exposed via `spyres._rust` for constants, util
 - **`const_probe_values`** (`() -> list[float]`): Returns the 23 CGS constants of `spyres-const` printed by upstream `const/test`, in order: `pi`, `ln10`, `boltz_sigma`, `boltz_sigma*4`, `boltz_sigma*4/clight`, `boltz_sigma/clight`, `crad`, `secyer`, `Msun`, `Rsun`, `Lsun`, `ly`, `m_earth`, `au`, `amu`, `mn`, `mp`, `me`, `planck_h`, `qe`, `avo`, `clight`, and `kerg`.
 - **`is_fortran_float_token`** (`(token: str) -> bool`): Returns `True` if `token` is a Fortran floating-point literal (standard IEEE literals, `D`/`d` exponents, or exponent-less `1.0-10` notation).
 - **`parse_fortran_float`** (`(token: str) -> float`): Parses a Fortran or IEEE-754 floating-point literal into `f64`, raising `ValueError` on invalid input.
+- **`parse_golden_text`** (`(text: str) -> list[tuple[int, str, str, list[int], _ArrF64]]`): Parses MESA `test_output` text via `spyres_utils::parse_output_text` into `(line_number, section, label, indices, values)` records, raising `ValueError` on non-finite tokens.
 
 ### `math_solvers`, `math_hex_probe`, and `math_vec_audit`
 

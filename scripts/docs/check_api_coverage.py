@@ -59,7 +59,6 @@ PYO3_MODULE_TO_CRATE: dict[str, str] = {
     "infra.num_hex_probe_py": "spyres-testing",
     "infra.schema_parse_py": "spyres-schema",
     "infra.star_hex_probe_py": "spyres-testing",
-    "infra.testing_parse_py": "spyres-testing",
     "infra.trace_py": "spyres-testing",
     "infra.utils_parse_py": "spyres-utils",
     "physics.atm_t_tau_py": "spyres-atm",

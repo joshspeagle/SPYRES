@@ -9,7 +9,8 @@ use spyres_star::init::relax::{
     do_relax_angular_momentum, RelaxAngularMomentumConfig,
 };
 use spyres_star::init::run_star_support_extra::{
-    multiply_tolerances, relax_tsurf_factor, resolve_inlist_fname,
+    multiply_tolerances_with_f64, relax_tsurf_factor,
+    resolve_inlist_fname_with,
     stop_is_requested,
 };
 use spyres_star::init::set_flags_extra::{
@@ -352,11 +353,13 @@ fn run_star_support_and_relax_drivers_0ulp() {
         "RSS_AFTER Tsurf_factor"
     );
     let rss_inl = rows_with_prefix("RSS_INLIST");
-    let resolved = resolve_inlist_fname(true, Some("custom_inlist"));
+    let resolved =
+        resolve_inlist_fname_with(true, None, None, Some("custom_inlist"));
     assert_eq!(!resolved.is_empty(), rss_inl[0][1] == "T");
 
     let mut tol_m = load_zams_1msun_with_vars();
-    multiply_tolerances(&mut tol_m).expect("multiply_tolerances");
+    multiply_tolerances_with_f64(&mut tol_m, None)
+        .expect("multiply_tolerances_with_f64");
     assert!(!stop_is_requested(5, "", std::path::Path::new(".")));
 
     // 2. Down-meshed ZAMS model for fast relax driver checks (mirroring MESA batch)

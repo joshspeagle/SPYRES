@@ -89,6 +89,9 @@ _DECLARED_INPUT_ONLY_TSV_ROWS: dict[str, int] = {
 
 def _get_module_probes() -> dict[str, _hex_helpers.ProbeFn]:
     """Load compiled probe callbacks lazily for live hex evaluation."""
+    from spyres.testing import probes
+
+    probes.require_dev_probes()
     from spyres.testing.probes import (
         _const_math,
         _eos_ionization,
@@ -513,7 +516,9 @@ def verify_module_hex_gate(
     unknown_declared = sorted(set(declared_gaps) - set(summary_mods))
 
     from spyres import _rust
+    from spyres.testing import probes
 
+    probes.require_dev_probes(_rust)
     prev_mode = _rust.get_numerics_mode()
     results: list[ModuleProbeResult] = []
     undeclared_gaps: list[str] = []

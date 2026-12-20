@@ -872,7 +872,6 @@ dependencies = [
  "spyres-rates",
  "spyres-schema",
  "spyres-star",
- "spyres-testing",
  "spyres-turb",
  "spyres-utils",
 ]
