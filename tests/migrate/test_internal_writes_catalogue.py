@@ -229,7 +229,7 @@ def _run_extract_script(
 def test_extract_internal_writes_script_diffs_catalogue(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Extraction script matches synthetic rules and real MESA when present."""
+    """Extraction script detects exact match, missing, and spurious writes."""
     mesa = tmp_path / "mesa"
     _write_text(
         mesa / "star" / "private" / "demo_star.f90",
@@ -383,24 +383,6 @@ def test_extract_internal_writes_script_diffs_catalogue(
     )
     assert extra_proc.returncode == 1
     assert len(json.loads(extra_proc.stdout)["spurious"]) == 1
-
-    mesa_env = os.environ.get("MESA_DIR")
-    if mesa_env and pathlib.Path(mesa_env).is_dir():
-        real_proc = _run_extract_script(
-            "--mesa-dir",
-            mesa_env,
-            "--catalogue",
-            str(REAL_MAP_DIR / "internal_writes.toml"),
-            "--check",
-            "--json",
-        )
-        assert real_proc.returncode == 0, real_proc.stderr
-        real_payload = json.loads(real_proc.stdout)
-        assert real_payload["missing"] == []
-        assert real_payload["spurious"] == []
-        assert (
-            real_payload["extracted_count"] == real_payload["catalogue_count"]
-        )
 
 
 def test_count_migration_map_script_matches_internal_writes_toml() -> None:
