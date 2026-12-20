@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import json
-import math
+import os
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +17,7 @@ from spyres.migrate import resolver
 from spyres.migrate.resolver import (
     CyclicIncludeError,
     IncludeDepthError,
+    MissingIncludeError,
     NamelistParseError,
     UnknownControlError,
     WriteKind,
@@ -225,9 +227,11 @@ def test_recursive_dfs_cleared_flags_shared_and_cycle_detection(
             "controls": "mesh_delta_coeff = 1.0d0\nmax_age = -1\n"
         },
     )
-    # DFS order: parent(2.0) -> mid(1.5) -> leaf(0.75) -> shared_sib(0.25)
-    assert res.get("controls", "mesh_delta_coeff") == pytest.approx(0.25)
-    assert res.get("controls", "max_age") == pytest.approx(1e9)
+    # Shared ExtraSlots order (star/private/ctrls_io.f90:697-708):
+    # parent(2.0) -> mid(1.5) overwrites parent slot 2 -> leaf(0.75);
+    # inlist_shared_sib is never read because mid resets slot 2 before return.
+    assert res.get("controls", "mesh_delta_coeff") == 0.75
+    assert res.get("controls", "max_age") == -1.0
     assert (
         res.get("simplex_search_controls", "max_iter_for_enforce_cycle") == 42
     )
@@ -236,7 +240,7 @@ def test_recursive_dfs_cleared_flags_shared_and_cycle_detection(
     seq_vals = [
         (ev.kind, ev.value, ev.source.include_chain) for ev in prov.history
     ]
-    assert [v for _k, v, _c in seq_vals] == [1.0, 2.0, 1.5, 0.75, 0.25]
+    assert [v for _k, v, _c in seq_vals] == [1.0, 2.0, 1.5, 0.75]
     assert seq_vals[0][0] == WriteKind.MESA_DEFAULT
     assert seq_vals[2][2] == (
         "inlist_parent:3 -> read_extra_controls_inlist(1)",
@@ -248,7 +252,6 @@ def test_recursive_dfs_cleared_flags_shared_and_cycle_detection(
     assert [w.warning_id for w in res.warnings if w.rule == "CFG-OVR-002"] == [
         "CFG-OVR-002:controls.mesh_delta_coeff",
         "CFG-OVR-002:controls.mesh_delta_coeff",
-        "CFG-OVR-002:controls.mesh_delta_coeff",
     ]
     # Note cleared read_extra_controls_inlist(3) produced CFG-OVR-001 on slot 3,
     # and did NOT try to open 'does_not_exist'.
@@ -257,6 +260,94 @@ def test_recursive_dfs_cleared_flags_shared_and_cycle_detection(
         for w in res.warnings
     )
     assert not res.errors
+    assert "inlist_shared_sib" not in res.include_graph.get("inlist_parent", [])
+
+    # No ../shared fallback (star/private/ctrls_io.f90:672): file in shared/
+    # alone must fail with CFG-INC-001 / MissingIncludeError.
+    shared_only = _write(
+        case_dir / "inlist_wants_shared",
+        """
+        &controls
+           read_extra_controls_inlist(1) = .true.
+           extra_controls_inlist_name(1) = 'inlist_shared_sib'
+        /
+        """,
+    )
+    res_no_shared = resolve_inlist(shared_only)
+    assert any(
+        e["id"] == "CFG-INC-001:controls.inlist_shared_sib"
+        for e in res_no_shared.errors
+    )
+    with pytest.raises(MissingIncludeError) as miss_exc:
+        resolve_inlist(shared_only, strict_missing_includes=True)
+    assert miss_exc.value.code == "CFG-ERR-005"
+
+    # 'undefined' is opened (not skipped) and aborts further reads via ierr.
+    _write(case_dir / "inlist_after_undef", "&controls\n  max_age = 99d0\n/\n")
+    undef_inl = _write(
+        case_dir / "inlist_undef_slot",
+        """
+        &controls
+           mesh_delta_coeff = 3.0d0
+           read_extra_controls_inlist(1) = .true.
+           read_extra_controls_inlist(2) = .true.
+           extra_controls_inlist_name(2) = 'inlist_after_undef'
+        /
+        """,
+    )
+    res_undef = resolve_inlist(undef_inl)
+    assert any(
+        e["id"] == "CFG-INC-001:controls.undefined" for e in res_undef.errors
+    )
+    assert res_undef.get("controls", "max_age") is None
+    assert "inlist_after_undef" not in res_undef.include_graph.get(
+        "inlist_undef_slot", []
+    )
+
+    # Missing &eos/&kap/&colors group in child emits WARNING (ierr=0) and
+    # keeps stored values while sibling slot still runs; missing &controls
+    # group aborts further reads for &controls.
+    _write(case_dir / "inlist_no_groups", "&star_job\n/\n")
+    _write(
+        case_dir / "inlist_eos_after",
+        "&eos\n  use_PC = .true.\n/\n&controls\n  max_age = 7d0\n/\n",
+    )
+    grp_inl = _write(
+        case_dir / "inlist_missing_group",
+        """
+        &eos
+           read_extra_eos_inlist(1) = .true.
+           extra_eos_inlist_name(1) = 'inlist_no_groups'
+           read_extra_eos_inlist(2) = .true.
+           extra_eos_inlist_name(2) = 'inlist_eos_after'
+        /
+        &kap
+           read_extra_kap_inlist(1) = .true.
+           extra_kap_inlist_name(1) = 'inlist_no_groups'
+        /
+        &colors
+           read_extra_colors_inlist(1) = .true.
+           extra_colors_inlist_name(1) = 'inlist_no_groups'
+        /
+        &controls
+           read_extra_controls_inlist(1) = .true.
+           extra_controls_inlist_name(1) = 'inlist_no_groups'
+           read_extra_controls_inlist(2) = .true.
+           extra_controls_inlist_name(2) = 'inlist_eos_after'
+        /
+        """,
+    )
+    res_grp = resolve_inlist(grp_inl)
+    warn_ids = {w.warning_id for w in res_grp.warnings}
+    assert "CFG-INC-002:eos.inlist_no_groups" in warn_ids
+    assert "CFG-INC-002:kap.inlist_no_groups" in warn_ids
+    assert "CFG-INC-002:colors.inlist_no_groups" in warn_ids
+    assert res_grp.get("eos", "use_PC") is True
+    assert any(
+        e["id"] == "CFG-INC-003:controls.inlist_no_groups"
+        for e in res_grp.errors
+    )
+    assert res_grp.get("controls", "max_age") is None
 
     # Direct cycle A -> B -> A must raise deterministic CyclicIncludeError.
     _write(
@@ -282,7 +373,8 @@ def test_recursive_dfs_cleared_flags_shared_and_cycle_detection(
     assert exc_info.value.code == "CFG-ERR-003"
     assert "cyc_a" in str(exc_info.value)
 
-    # Depth >= 10 limit raises IncludeDepthError while depth 9 succeeds.
+    # MESA starts at level=1 and errors at level>=10 (ctrls_io.f90:628,665):
+    # chain_2..chain_10 is 9 files (succeeds); chain_1..chain_10 is 10 (fails).
     for d in range(11):
         if d < 10:
             _write(
@@ -296,10 +388,10 @@ def test_recursive_dfs_cleared_flags_shared_and_cycle_detection(
             )
         else:
             _write(case_dir / "chain_10", "&controls\n  max_age = 5d0\n/\n")
-    ok9 = resolve_inlist(case_dir / "chain_1")
-    assert ok9.get("controls", "max_age") == pytest.approx(5.0)
+    ok9 = resolve_inlist(case_dir / "chain_2")
+    assert ok9.get("controls", "max_age") == 5.0
     with pytest.raises(IncludeDepthError) as depth_exc:
-        resolve_inlist(case_dir / "chain_0")
+        resolve_inlist(case_dir / "chain_1")
     assert depth_exc.value.code == "CFG-ERR-004"
 
 
@@ -645,8 +737,158 @@ def test_cli_map_resolve_and_pure_python_isolation(
     assert json.loads(err_out.out)["errors"][0]["id"] == "CFG-ERR-003"
 
 
-def test_mesa_test_suite_106_cases_differential_parity() -> None:
-    """Differential sweep over all 106 MESA cases vs Rust/PyO3 parser."""
+_STAR_BUNDLE_KEY_MAP: tuple[tuple[str, str, str], ...] = (
+    (
+        "star_job",
+        "create_pre_main_sequence_model",
+        "create_pre_ms_model",
+    ),
+    ("star_job", "create_initial_model", "create_initial_model"),
+    ("star_job", "create_rsp_model", "create_rsp_model"),
+    ("star_job", "load_saved_model", "load_saved_model"),
+    ("star_job", "load_model_filename", "load_model_filename"),
+    ("star_job", "save_model_when_terminate", "save_model_when_terminate"),
+    ("star_job", "save_model_filename", "save_model_filename"),
+    ("star_job", "change_net", "change_net"),
+    ("star_job", "change_initial_net", "change_initial_net"),
+    ("star_job", "new_net_name", "new_net_name"),
+    (
+        "star_job",
+        "remove_initial_center_by_entropy",
+        "remove_initial_center_by_entropy",
+    ),
+    ("star_job", "remove_center_by_entropy", "remove_center_by_entropy"),
+    (
+        "star_job",
+        "remove_center_set_zero_v_center",
+        "remove_center_set_zero_v_center",
+    ),
+    (
+        "star_job",
+        "remove_center_adjust_l_center",
+        "remove_center_adjust_L_center",
+    ),
+    (
+        "star_job",
+        "required_termination_code_string",
+        "required_termination_code_string",
+    ),
+    ("star_job", "change_u_flag", "change_u_flag"),
+    ("star_job", "new_u_flag", "new_u_flag"),
+    ("star_job", "change_rti_flag", "change_rti_flag"),
+    ("star_job", "new_rti_flag", "new_rti_flag"),
+    ("controls", "initial_mass", "initial_mass"),
+    ("controls", "initial_z", "initial_z"),
+    ("controls", "initial_y", "initial_y"),
+    ("controls", "max_model_number", "max_model_number"),
+    ("controls", "max_age", "max_age"),
+    ("controls", "stop_near_zams", "stop_near_zams"),
+    ("controls", "v_flag", "v_flag"),
+    ("controls", "u_flag", "u_flag"),
+    ("controls", "rti_flag", "rti_flag"),
+    ("controls", "rotation_flag", "rotation_flag"),
+    ("controls", "rsp_flag", "rsp_flag"),
+    ("controls", "rsp2_flag", "rsp2_flag"),
+    ("star_job", "change_rsp2_flag", "change_rsp2_flag"),
+    ("star_job", "new_rsp2_flag", "new_rsp2_flag"),
+    ("controls", "okay_to_remesh", "okay_to_remesh"),
+    ("controls", "use_gold_tolerances", "use_gold_tolerances"),
+    ("controls", "use_gold2_tolerances", "use_gold2_tolerances"),
+    ("controls", "op_split_burn", "op_split_burn"),
+    ("controls", "op_split_burn_min_t", "op_split_burn_min_t"),
+    (
+        "controls",
+        "solver_max_tries_before_reject",
+        "solver_max_tries_before_reject",
+    ),
+    ("controls", "max_tries1", "max_tries1"),
+    ("controls", "use_other_cgrav", "use_other_cgrav"),
+)
+
+
+# star_info runtime state flags exposed on star_parse_inlist_bundle but not
+# declared as namelist controls in star_job.defaults or controls.defaults.
+_NON_NAMELIST_STATE_KEYS: frozenset[str] = frozenset(
+    {"v_flag", "u_flag", "rti_flag", "rotation_flag", "rsp_flag", "rsp2_flag"}
+)
+
+# Exact Fortran real(sp) -> real(dp) literal defaults in astero_search.defaults
+# (astero/defaults/astero_search.defaults:1385-1386,
+#  astero/public/astero_def.f90:268,
+#  crates/spyres-astero/src/inlist/controls.rs:420-421).
+_ASTERO_SP_DEFAULT_EXACT: dict[str, tuple[float, float]] = {
+    "nu_lower_factor": (0.8, struct.unpack("f", struct.pack("f", 0.8))[0]),
+    "nu_upper_factor": (1.2, struct.unpack("f", struct.pack("f", 1.2))[0]),
+}
+
+
+def _assert_exact_star_bundle(
+    label: str,
+    stage: resolver.StageResolution,
+    rb: dict[str, object],
+) -> None:
+    expected_rkeys = {rkey for _nl, _k, rkey in _STAR_BUNDLE_KEY_MAP} | {
+        "entry_inlist",
+        "sections",
+    }
+    assert set(rb.keys()) == expected_rkeys, f"{label}: key-set drift"
+    for nl, key, rkey in _STAR_BUNDLE_KEY_MAP:
+        if rkey in _NON_NAMELIST_STATE_KEYS:
+            assert rb[rkey] is False, f"{label} {rkey}: {rb[rkey]!r}"
+            continue
+        pv = stage.get(nl, key)
+        rv = rb[rkey]
+        if key == "load_model_filename" and pv == "undefined" and rv == "":
+            continue
+        if (
+            key == "max_model_number"
+            and isinstance(pv, int)
+            and pv <= 0
+            and rv is None
+        ):
+            continue
+        if key == "required_termination_code_string":
+            prov_req = stage.resolved.get((nl, key))
+            if prov_req is None or prov_req.is_default_only:
+                norm_pv: list[str] = []
+            elif isinstance(pv, str):
+                norm_pv = [pv]
+            elif isinstance(pv, dict):
+                norm_pv = [
+                    str(v)
+                    for _, v in sorted(pv.items(), key=lambda kv: int(kv[0]))
+                ]
+            else:
+                norm_pv = []
+            assert norm_pv == rv, f"{label} {nl}.{key}: {norm_pv!r} != {rv!r}"
+            continue
+        assert pv == rv, f"{label} {nl}.{key}: {pv!r} != {rv!r}"
+
+
+def _parse_twin_out_reads(out_path: Path) -> list[list[str]]:
+    groups: list[list[str]] = []
+    cur: list[str] = []
+    for raw in out_path.read_text(
+        encoding="utf-8", errors="replace"
+    ).splitlines():
+        s = raw.strip()
+        if s.startswith("WARNING: Failed to find colors namelist in file:"):
+            if cur:
+                groups.append(cur)
+                cur = []
+        elif s.startswith("read inlist_"):
+            cur.append(s.split(None, 1)[1].strip())
+    if cur:
+        groups.append(cur)
+    return groups
+
+
+def test_mesa_test_suite_106_cases_rust_reader_agreement() -> None:
+    """Self-consistency check vs SPYRES's Rust reader across 106 MESA cases.
+
+    Also checks ``star/twin_studies`` include order against stored MESA
+    ``out.txt`` when available under ``MESA_HISTORIES_DIR`` or the cache root.
+    """
     mesa_dir = gap_markers.require_mesa_test_inputs_dir()
     if mesa_dir is None:
         return
@@ -656,7 +898,7 @@ def test_mesa_test_suite_106_cases_differential_parity() -> None:
     cases = list(resolver.iter_case_manifest_dirs(REPO_ROOT, mesa_dir))
     assert len(cases) == 106
 
-    # 1. Verify .defaults parsing covers every entry parsed by _rust.
+    # 1. Check .defaults parsing covers every entry parsed by _rust.
     for _nl, relpaths in resolver.DEFAULT_FILE_SPECS:
         for rel in relpaths:
             dpath = mesa_dir / rel
@@ -671,7 +913,7 @@ def test_mesa_test_suite_106_cases_differential_parity() -> None:
             rs_keys = {row[0].lower() for row in _rust.parse_defaults_text(txt)}
             assert rs_keys <= py_keys, f"{rel}: missing {rs_keys - py_keys}"
 
-    # 2. Preload .defaults once and run full differential check over 106 cases.
+    # 2. Preload .defaults once and compare all 106 cases exactly.
     defaults_bundle = load_mesa_defaults_bundle(mesa_dir)
     for suite, case, cdir in cases:
         # 2a. Raw Fortran namelist comparison on all inlist* files in the case.
@@ -714,7 +956,7 @@ def test_mesa_test_suite_106_cases_differential_parity() -> None:
             )
             assert py_ops == rs_ops, f"rn diff in {suite}/{case}"
 
-        # 2c. Full resolution comparison on runnable stages and defaults.
+        # 2c. Full exact resolution comparison against Rust readers.
         res = resolve_case(
             cdir,
             mesa_dir=mesa_dir,
@@ -725,7 +967,68 @@ def test_mesa_test_suite_106_cases_differential_parity() -> None:
         )
         assert defaults_bundle is not None
 
-        if suite in ("star", "astero") and case != "twin_studies":
+        if suite == "star" and case == "twin_studies":
+            # Treated as one multi_stars run with two star components.
+            assert len(res.stages) == 1
+            mst = res.stages[0]
+            assert mst.spec.op == "multi_stars"
+            assert set(mst.components.keys()) == {"star_1", "star_2"}
+            expected_chain = [
+                "inlist_to_end_core_he_burn_header",
+                "inlist_common",
+                "inlist_mass_Z_wind_rotation",
+                "inlist_to_end_core_he_burn",
+            ]
+            hist_root = Path(
+                os.environ.get(
+                    "MESA_HISTORIES_DIR",
+                    str(Path.home() / ".cache" / "spyres" / "mesa_histories"),
+                )
+            )
+            out_txt = hist_root / "runs" / "star" / "twin_studies" / "out.txt"
+            if out_txt.is_file():
+                out_reads = _parse_twin_out_reads(out_txt)
+                assert out_reads == [
+                    ["inlist_multi_stars_job"],
+                    expected_chain,
+                    expected_chain,
+                ]
+
+            for slot, hdr, skipped in (
+                ("star_1", "inlist_star1_header", "inlist_star1"),
+                ("star_2", "inlist_star2_header", "inlist_star2"),
+            ):
+                comp = mst.components[slot]
+                # Check &controls read order matches stored MESA out.txt
+                # exactly (inlist_star1/2 is never read by &controls; only
+                # &eos leaks slot 2 via shared module state).
+                ctrl_events = sorted(
+                    (
+                        ev
+                        for (nl, _k), prov in comp.resolved.items()
+                        if nl == "controls"
+                        for ev in prov.history
+                        if ev.kind == WriteKind.INLIST_ASSIGNMENT
+                    ),
+                    key=lambda ev: ev.seq,
+                )
+                ctrl_order: list[str] = []
+                for ev in ctrl_events:
+                    if ev.source.file not in ctrl_order:
+                        ctrl_order.append(ev.source.file)
+                assert ctrl_order == [hdr, *expected_chain]
+                assert skipped not in ctrl_order
+                assert comp.get("controls", "log_directory") == "LOGS"
+                # Confirm &eos leaked slot 2 (inlist_star1/2) via #705.
+                assert skipped in comp.include_graph.get("inlist_common", [])
+                rb = _rust.star_parse_inlist_bundle(
+                    str(cdir / hdr),
+                    allow_unsupported_controls=True,
+                )
+                _assert_exact_star_bundle(f"{suite}/{case}:{slot}", comp, rb)
+            continue
+
+        if suite in ("star", "astero"):
             for st in res.stages:
                 if st.spec.op != "do_one":
                     continue
@@ -733,64 +1036,9 @@ def test_mesa_test_suite_106_cases_differential_parity() -> None:
                     str(cdir / st.spec.inlist),
                     allow_unsupported_controls=True,
                 )
-                pairs = (
-                    (
-                        "star_job",
-                        "create_pre_main_sequence_model",
-                        "create_pre_ms_model",
-                    ),
-                    (
-                        "star_job",
-                        "create_initial_model",
-                        "create_initial_model",
-                    ),
-                    ("star_job", "load_saved_model", "load_saved_model"),
-                    ("star_job", "load_model_filename", "load_model_filename"),
-                    (
-                        "star_job",
-                        "save_model_when_terminate",
-                        "save_model_when_terminate",
-                    ),
-                    ("star_job", "save_model_filename", "save_model_filename"),
-                    ("star_job", "change_net", "change_net"),
-                    ("star_job", "change_initial_net", "change_initial_net"),
-                    ("star_job", "new_net_name", "new_net_name"),
-                    ("controls", "initial_mass", "initial_mass"),
-                    ("controls", "initial_y", "initial_y"),
-                    ("controls", "initial_z", "initial_z"),
-                    ("controls", "max_model_number", "max_model_number"),
-                    ("controls", "max_age", "max_age"),
-                    ("controls", "use_gold_tolerances", "use_gold_tolerances"),
-                    (
-                        "controls",
-                        "use_gold2_tolerances",
-                        "use_gold2_tolerances",
-                    ),
+                _assert_exact_star_bundle(
+                    f"{suite}/{case}:{st.stage_id}", st, rb
                 )
-                for nl, key, rkey in pairs:
-                    pv = st.get(nl, key)
-                    rv = rb[rkey]
-                    if (
-                        key == "load_model_filename"
-                        and pv == "undefined"
-                        and rv == ""
-                    ):
-                        continue
-                    if (
-                        key == "max_model_number"
-                        and isinstance(pv, int)
-                        and pv <= 0
-                        and rv is None
-                    ):
-                        continue
-                    if isinstance(pv, float) and isinstance(rv, float):
-                        assert math.isclose(
-                            pv, rv, rel_tol=1e-6, abs_tol=1e-12
-                        ), f"{suite}/{case} {nl}.{key}: {pv} != {rv}"
-                    else:
-                        assert pv == rv, (
-                            f"{suite}/{case} {nl}.{key}: {pv!r} != {rv!r}"
-                        )
 
         if suite == "astero":
             ra = _rust.astero_parse_search_controls(
@@ -798,40 +1046,48 @@ def test_mesa_test_suite_106_cases_differential_parity() -> None:
             )
             for k, rv in ra.items():
                 pv = res.get("astero_search_controls", k)
-                if isinstance(rv, float):
-                    assert isinstance(pv, (int, float))
-                    assert math.isclose(
-                        float(pv), rv, rel_tol=1e-6, abs_tol=1e-12
-                    )
-                elif isinstance(rv, (bool, int, str)):
-                    assert pv == rv, f"{case} astero {k}: {pv!r} != {rv!r}"
-                elif isinstance(rv, list) and rv and isinstance(rv[0], list):
+                if isinstance(rv, list) and rv and isinstance(rv[0], list):
                     assert isinstance(pv, dict)
                     for i0, row in enumerate(rv):
                         for j1, cell in enumerate(row, start=1):
-                            if isinstance(cell, float):
-                                got_2d = pv[f"{i0},{j1}"]
-                                assert isinstance(got_2d, (int, float))
-                                assert math.isclose(
-                                    float(got_2d),
-                                    cell,
-                                    rel_tol=1e-6,
-                                    abs_tol=1e-12,
+                            if isinstance(cell, (bool, int, float, str)):
+                                assert pv[f"{i0},{j1}"] == cell, (
+                                    f"{case} astero {k}({i0},{j1}): "
+                                    f"{pv[f'{i0},{j1}']!r} != {cell!r}"
                                 )
                 elif isinstance(rv, list) and rv:
                     assert isinstance(pv, dict)
                     lb = 0 if k in ("nl", "iscan_factor") else 1
                     for idx, elem in enumerate(rv, start=lb):
-                        got = pv[str(idx)]
-                        if isinstance(elem, float):
-                            assert isinstance(got, (int, float))
-                            assert math.isclose(
-                                float(got), elem, rel_tol=1e-6, abs_tol=1e-12
-                            )
-                        else:
-                            assert got == elem
+                        assert pv[str(idx)] == elem, (
+                            f"{case} astero {k}({idx}): "
+                            f"{pv[str(idx)]!r} != {elem!r}"
+                        )
+                elif isinstance(rv, (bool, int, float, str)):
+                    sp_pair = _ASTERO_SP_DEFAULT_EXACT.get(k)
+                    prov_a = res.resolved.get(("astero_search_controls", k))
+                    if (
+                        sp_pair is not None
+                        and prov_a is not None
+                        and prov_a.is_default_only
+                        and pv == sp_pair[0]
+                    ):
+                        assert rv == sp_pair[1], (
+                            f"{case} astero {k}: {pv!r} (sp={sp_pair[1]!r}) "
+                            f"!= {rv!r}"
+                        )
+                    else:
+                        assert pv == rv, f"{case} astero {k}: {pv!r} != {rv!r}"
 
         if suite == "binary":
-            assert res.stages
-            assert "star_1" in res.stages[0].components
-            assert "star_2" in res.stages[0].components
+            assert len(res.stages) == 1
+            bst = res.stages[0]
+            assert "star_1" in bst.components
+            assert "star_2" in bst.components
+            for slot in ("star_1", "star_2"):
+                comp = bst.components[slot]
+                rb = _rust.star_parse_inlist_bundle(
+                    str(cdir / comp.entry_inlist),
+                    allow_unsupported_controls=True,
+                )
+                _assert_exact_star_bundle(f"{suite}/{case}:{slot}", comp, rb)
