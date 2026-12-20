@@ -9,8 +9,10 @@ parsing through the canonical Safe Rust ``spyres_testing`` implementation in
 ``spyres._rust`` and checks elementwise relative and absolute numerical
 agreement (``<= 1e-12`` relative error by default).
 
-Legacy symbol names (``GoldenRecord``, ``parse_golden_text``, etc.) remain
-exported for compatibility with existing callers and ``spyres._rust``.
+Legacy symbol names (``GoldenRecord``, ``parse_golden_text``,
+``assert_golden_records_match``, and ``tests/unit/test_golden.py``) remain
+exported for compatibility with existing callers and ``spyres._rust``; renaming
+them is tracked in ``#2016``.
 """
 
 from __future__ import annotations

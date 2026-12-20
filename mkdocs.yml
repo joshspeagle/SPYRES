@@ -111,8 +111,6 @@ nav:
       - Diagnostic Plotting: guides/plotting.md
       - Numerics Modes & Threading: guides/performance-and-numerics.md
       - Troubleshooting & Oracle Checks: guides/troubleshooting.md
-  - MESA to SPYRES:
-      - Overview & CLI Lookup: mesa-map/index.md
   - How It Works:
       - Overview: how-it-works/index.md
       - Architecture & Bindings: how-it-works/architecture.md

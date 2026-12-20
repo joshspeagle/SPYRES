@@ -17,6 +17,6 @@ For initial setup, start with [Install](../start/install.md) and [Quickstart](..
 ## Related References
 
 - **Parameters and conventions:** [Defaults](../reference/defaults.md), [Warnings](../reference/warnings.md), [Notation](../reference/notation.md), and [Glossary](../reference/glossary.md).
-- **Settings and configuration contract:** [Settings & Conflict Contract](../design/settings-contract.md) and [MESA to SPYRES](../mesa-map/index.md).
+- **Settings and configuration contract:** [Settings & Conflict Contract](../design/settings-contract.md).
 - **Acceptance criteria and benchmarks:** [Validation](../how-it-works/validation.md), [Known Gaps](../benchmarks/known-gaps.md), and [Case Status History](../benchmarks/case-status-history.md).
 - **Module signatures:** [API Reference](../reference/api/index.md).
