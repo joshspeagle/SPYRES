@@ -28,6 +28,8 @@ HOOKS_PATH: pathlib.Path = REPO_ROOT / "scripts" / "docs" / "mkdocs_hooks.py"
 RENDERER_PATH: pathlib.Path = (
     REPO_ROOT / "scripts" / "docs" / "render_migration_map_pages.py"
 )
+_DEMO_EXTRAS_SRC = "demo_pkg/demo_extras.f90"
+_DEMO_EVOLVE_SRC = "demo_pkg/demo_evolve.f90"
 
 
 def _load_script_module(name: str, path: pathlib.Path) -> Any:
@@ -87,6 +89,7 @@ def _build_synthetic_map(
             ),
             python_name="spyres.star.StarModel.initial_mass",
             status=schema.MigrationStatus.PORTED,
+            evidence="case:star/1.3M_ms_high_Z",
         ),
         _entry(
             kind=schema.EntryKind.CONTROL,
@@ -120,9 +123,37 @@ def _build_synthetic_map(
             issues=("#1817",),
         ),
         _entry(
+            kind=schema.EntryKind.COLUMN,
+            mesa_name="history:log_L",
+            mesa_source="star/defaults/history_columns.list:45",
+            rust_target=(
+                "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
+            ),
+            status=schema.MigrationStatus.PORTED,
+            evidence="oracle:demo_history_oracle",
+        ),
+        _entry(
+            kind=schema.EntryKind.COLUMN,
+            mesa_name="history:star_mass",
+            mesa_source="star/defaults/history_columns.list:46",
+            rust_target=(
+                "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
+            ),
+            status=schema.MigrationStatus.PORTED,
+        ),
+        _entry(
+            kind=schema.EntryKind.COLUMN,
+            mesa_name="profile:star_mass",
+            mesa_source="star/defaults/profile_columns.list:12",
+            rust_target=(
+                "crates/spyres-star/src/io/history/eval.rs::eval_scalar_column"
+            ),
+            status=schema.MigrationStatus.PORTED,
+        ),
+        _entry(
             kind=schema.EntryKind.HOOK,
             mesa_name="extras_startup",
-            mesa_source="star/job/other_extras.f90:10-20",
+            mesa_source=f"{_DEMO_EXTRAS_SRC}:10-20",
             rust_target=(
                 "crates/spyres-star/src/inlist/runner/extras_traits.rs::"
                 "StarExtras::extras_startup"
@@ -140,9 +171,17 @@ def _build_synthetic_map(
             status=schema.MigrationStatus.PORTED,
         ),
         _entry(
+            kind=schema.EntryKind.FIELD,
+            mesa_name="star:star_mass",
+            mesa_source="star_data/public/star_data_step_work.inc:796",
+            rust_target="crates/spyres-star/src/state/model.rs::StarModel::star_mass",
+            python_name="star_mass",
+            status=schema.MigrationStatus.PORTED,
+        ),
+        _entry(
             kind=schema.EntryKind.ROUTINE,
             mesa_name="star/private/evolve.f90::do_evolve_step_part1",
-            mesa_source="star/private/evolve.f90:41-279",
+            mesa_source=f"{_DEMO_EVOLVE_SRC}:41-279",
             rust_target=(
                 "crates/spyres-star/src/evolve/evolve.rs::"
                 "star_evolve_step_part1+helper_step"
@@ -154,7 +193,7 @@ def _build_synthetic_map(
         _entry(
             kind=schema.EntryKind.ROUTINE,
             mesa_name="net/private/net_screen.f90::screen_net::eval_screen_triple",
-            mesa_source="star/private/evolve.f90:100",
+            mesa_source=f"{_DEMO_EVOLVE_SRC}:100",
             rust_target="",
             status=schema.MigrationStatus.UNIMPLEMENTED,
             transform="",
@@ -164,7 +203,7 @@ def _build_synthetic_map(
         _entry(
             kind=schema.EntryKind.ROUTINE,
             mesa_name="stella/src/def_mod.f90::stella_step",
-            mesa_source="star/private/evolve.f90:120",
+            mesa_source=f"{_DEMO_EVOLVE_SRC}:120",
             rust_target="",
             status=schema.MigrationStatus.DEFERRED,
             transform="",
@@ -174,7 +213,7 @@ def _build_synthetic_map(
         _entry(
             kind=schema.EntryKind.ROUTINE,
             mesa_name="eos/eosDT_builder/src/xtrin.f::@4",
-            mesa_source="star/private/evolve.f90:140",
+            mesa_source=f"{_DEMO_EVOLVE_SRC}:140",
             rust_target="",
             status=schema.MigrationStatus.NOT_APPLICABLE,
             transform="",
@@ -198,7 +237,7 @@ def _build_synthetic_map(
             _entry(
                 kind=schema.EntryKind.ROUTINE,
                 mesa_name=f"star/private/mod_{idx % 12}.f90::synth_fn_{idx}",
-                mesa_source=f"star/private/evolve.f90:{line_no}",
+                mesa_source=f"{_DEMO_EVOLVE_SRC}:{line_no}",
                 rust_target=(
                     f"crates/spyres-star/src/evolve/evolve.rs::synth_rust_{idx}"
                     if idx % 3 == 0
@@ -274,7 +313,7 @@ def _seed_fragment_repo(root: pathlib.Path) -> pathlib.Path:
         "[[rows]]\n"
         'kind = "routine"\n'
         'mesa_name = "star/private/evolve.f90::do_evolve_step_part1"\n'
-        'mesa_source = "star/private/evolve.f90:41-279"\n'
+        f'mesa_source = "{_DEMO_EVOLVE_SRC}:41-279"\n'
         'rust_target = "crates/spyres-star/src/controls.rs::'
         'star_evolve_step_part1"\n'
         'python_name = ""\n'
@@ -287,8 +326,8 @@ def _seed_fragment_repo(root: pathlib.Path) -> pathlib.Path:
     return map_dir
 
 
-def test_lookup_across_mesa_python_rust_and_routine_keys() -> None:
-    """``MigrationMap.lookup`` searches MESA, Python, Rust, and keys."""
+def test_lookup_matches_mesa_python_rust_and_bare_suffix_keys() -> None:
+    """``MigrationMap.lookup`` searches qualified and bare suffix keys."""
     mmap = _build_synthetic_map()
 
     # Exact MESA name and namelist-qualified keys.
@@ -324,7 +363,10 @@ def test_lookup_across_mesa_python_rust_and_routine_keys() -> None:
     assert ranked[0].mesa_name == "initial_mass"
 
     # Filters and limit behavior.
-    assert mmap.lookup("star", kind="field")[0].mesa_name == "star_age"
+    assert [e.mesa_name for e in mmap.lookup("star", kind="field")] == [
+        "star:star_mass",
+        "star_age",
+    ]
     assert (
         mmap.lookup("model_number", status="partial")[0].mesa_name
         == "model_number"
@@ -341,6 +383,25 @@ def test_lookup_across_mesa_python_rust_and_routine_keys() -> None:
         mmap.lookup("star", kind="invalid_kind")
     with pytest.raises(ValueError):
         mmap.lookup("star", status="invalid_status")
+
+    # Exact bare suffix after ':' for columns and fields, plus ambiguity.
+    hits_log_l = mmap.lookup("log_L", exact=True)
+    assert [e.mesa_name for e in hits_log_l] == ["history:log_L"]
+    hits_mass = mmap.lookup("star_mass", exact=True)
+    assert [e.mesa_name for e in hits_mass] == [
+        "history:star_mass",
+        "profile:star_mass",
+        "star:star_mass",
+    ]
+    ambig_rep = lookup.build_lookup_report(
+        mmap.entries,
+        mmap.entry_origins,
+        "star_mass",
+        exact=True,
+    )
+    ambig_text = lookup.format_lookup_text(ambig_rep)
+    assert ambig_text.startswith("Ambiguous query 'star_mass'")
+    assert "found 3 entries" in ambig_text
 
     # Verify entry_search_keys, build_lookup_report, and format_lookup_text.
     routine_entry = hits_leaf[0]
@@ -359,7 +420,7 @@ def test_lookup_across_mesa_python_rust_and_routine_keys() -> None:
     assert "#1228" in rendered_text
 
 
-def test_real_repo_lookup_offline_with_routines_and_issues(
+def test_real_repo_lookup_attaches_routines_and_issues_offline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Real repo map lookup attaches routine_table rows and snapshot issues."""
@@ -381,8 +442,22 @@ def test_real_repo_lookup_offline_with_routines_and_issues(
     assert len(triple_hits) == 1
     assert "#1228" in triple_hits[0].issues
 
+    log_l_hits = loaded.lookup("log_L", exact=True)
+    assert [e.mesa_name for e in log_l_hits] == ["history:log_L"]
+    mass_hits = loaded.lookup("star_mass", exact=True)
+    assert len(mass_hits) == 3
+    mass_rep = lookup.build_lookup_report(
+        loaded.entries,
+        loaded.entry_origins,
+        "star_mass",
+        exact=True,
+    )
+    assert lookup.format_lookup_text(mass_rep).startswith(
+        "Ambiguous query 'star_mass'"
+    )
 
-def test_cli_map_lookup_flags_output_and_exit_codes(
+
+def test_cli_map_lookup_formats_filters_and_exits_one_on_miss_or_error(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -439,7 +514,7 @@ def test_cli_map_lookup_flags_output_and_exit_codes(
     assert payload["matches"][0]["python_name"] == "spyres.star.StarModel"
     assert payload["matches"][0]["origin"] == "controls.toml#rows[0]"
 
-    # Zero matches exits 0 with clear message / empty matches JSON.
+    # Zero matches exits 1 with clear message / empty matches JSON.
     rc_none = cli.main(
         [
             "map",
@@ -453,7 +528,7 @@ def test_cli_map_lookup_flags_output_and_exit_codes(
         ]
     )
     cap_none = capsys.readouterr()
-    assert rc_none == 0, cap_none.err
+    assert rc_none == 1, cap_none.out
     assert "No migration map entries matched" in cap_none.out
 
     rc_none_json = cli.main(
@@ -470,7 +545,7 @@ def test_cli_map_lookup_flags_output_and_exit_codes(
         ]
     )
     cap_none_json = capsys.readouterr()
-    assert rc_none_json == 0
+    assert rc_none_json == 1
     assert json.loads(cap_none_json.out)["count"] == 0
 
     # Invalid arguments exit 1 cleanly.
@@ -521,7 +596,7 @@ def test_cli_map_lookup_flags_output_and_exit_codes(
     assert "ERROR:" in capsys.readouterr().err
 
 
-def test_cli_map_lookup_runs_without_rust_or_inventory(
+def test_cli_map_lookup_succeeds_without_rust_or_inventory(
     tmp_path: pathlib.Path,
 ) -> None:
     """``spyres map lookup`` is pure Python without ``_rust``."""
@@ -552,8 +627,10 @@ def test_cli_map_lookup_runs_without_rust_or_inventory(
     assert payload["matches"][0]["status"] == "partial"
 
 
-def test_render_migration_map_pages_small_and_large_maps() -> None:
-    """Dynamic page and JSON renderer handles small and 8,000+ row maps."""
+def test_render_migration_map_pages_emits_measured_disclosure_and_scales() -> (
+    None
+):
+    """Renderer emits measured/not-measured disclosures and scales to 8,000+."""
     renderer = _load_script_module("render_migration_map_pages", RENDERER_PATH)
 
     small_map = _build_synthetic_map(extra_routines=0)
@@ -577,9 +654,18 @@ def test_render_migration_map_pages_small_and_large_maps() -> None:
     summary_json = json.loads(small_files["mesa-to-spyres/summary.json"])
     assert summary_json["total_entries"] == len(small_map.entries)
     assert summary_json["kind_counts"] == small_map.kind_counts()
+    assert summary_json["measured_count"] == 2
+    assert summary_json["not_measured_count"] == len(small_map.entries) - 2
 
     controls_json = json.loads(small_files["mesa-to-spyres/controls.json"])
     assert controls_json["total"] == 4
+    assert controls_json["measured_count"] == 1
+    assert controls_json["not_measured_count"] == 3
+    ctrl_by_name = {r["mesa_name"]: r for r in controls_json["rows"]}
+    assert ctrl_by_name["initial_mass"]["evidence_measured"] is True
+    assert ctrl_by_name["initial_mass"]["evidence_marker"] == ""
+    assert ctrl_by_name["Zbase"]["evidence_measured"] is False
+    assert ctrl_by_name["Zbase"]["evidence_marker"] == "not measured (#2004)"
     assert controls_json["namelists"] == [
         "controls",
         "kap",
@@ -587,6 +673,27 @@ def test_render_migration_map_pages_small_and_large_maps() -> None:
         "star_job",
     ]
     assert controls_json["packages"] == ["kap", "star"]
+
+    index_md = small_files["mesa-to-spyres/index.md"]
+    assert (
+        "ported; measured only where evidence names a case, oracle or test"
+        in index_md
+    )
+    assert "| Category | Entries | Measured | Not Measured |" in index_md
+    assert "#2004" in index_md
+    assert "not yet indexed" in index_md
+    assert "spyres map check" in index_md
+    for slug in ("controls", "columns", "hooks", "fields", "routines"):
+        page_md = small_files[f"mesa-to-spyres/{slug}.md"]
+        assert (
+            "| Status | Entries | Measured | Not Measured | Share | Meaning |"
+            in page_md
+        )
+        assert "not measured (#2004)" in page_md
+        assert (
+            "ported; measured only where evidence names a case, oracle or test"
+            in page_md
+        )
 
     for uri, text in small_files.items():
         assert "\u2014" not in text, uri
@@ -602,7 +709,27 @@ def test_render_migration_map_pages_small_and_large_maps() -> None:
     assert "8,204" in large_files["mesa-to-spyres/index.md"]
 
 
-def test_render_migration_map_pages_on_real_repo_and_hooks_wiring(
+def test_render_migration_map_pages_real_repo_wires_hooks_and_discloses() -> (
+    None
+):
+    """Real repo renderer uses canonical evidence counts on all pages."""
+    renderer = _load_script_module("render_migration_map_pages", RENDERER_PATH)
+    real_files = renderer.render_migration_map_site_files(REPO_ROOT)
+    summary = json.loads(real_files["mesa-to-spyres/summary.json"])
+    assert summary["measured_by_kind_status"]["routine"]["ported"] == 2
+    assert summary["not_measured_by_kind_status"]["routine"]["ported"] == 5539
+    assert (
+        summary["measured_count"] + summary["not_measured_count"]
+        == summary["total_entries"]
+    )
+    assert "not measured (#2004)" in real_files["mesa-to-spyres/routines.md"]
+    assert (
+        "ported; measured only where evidence names a case, oracle or test"
+        in real_files["mesa-to-spyres/index.md"]
+    )
+
+
+def test_mkdocs_hooks_exposes_generated_mesa_to_spyres_files(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -702,8 +829,10 @@ def test_render_migration_map_pages_on_real_repo_and_hooks_wiring(
     assert "mesa-to-spyres/routines.json" in out_uris
 
 
-def test_mkdocs_nav_separates_mesa_to_spyres_and_keeps_repo_clean() -> None:
-    """``mkdocs.yml`` exposes top-level ``MESA to SPYRES`` tab untracked."""
+def test_mkdocs_nav_places_mesa_to_spyres_after_how_it_works_untracked() -> (
+    None
+):
+    """``mkdocs.yml`` puts ``MESA to SPYRES`` after ``How It Works``."""
     raw_yml = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     # Ignore !!python/name tags only used inside markdown_extensions.
     nav_part = "nav:\n" + raw_yml.split("\nnav:\n", 1)[1]
@@ -714,7 +843,11 @@ def test_mkdocs_nav_separates_mesa_to_spyres_and_keeps_repo_clean() -> None:
     ]
     top_names = [name for name, _ in top_sections]
     assert "MESA to SPYRES" in top_names
+    assert "How It Works" in top_names
     assert "Reference" in top_names
+    assert (
+        top_names.index("MESA to SPYRES") == top_names.index("How It Works") + 1
+    )
     assert top_names.index("MESA to SPYRES") != top_names.index("Reference")
 
     mesa_nav = dict(top_sections)["MESA to SPYRES"]

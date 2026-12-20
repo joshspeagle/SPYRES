@@ -122,6 +122,19 @@ def entry_search_keys(entry: schema.MigrationEntry) -> EntrySearchKeys:
         _append_unique(primary, seen_p, f"{entry.namelist}::{entry.mesa_name}")
         _append_unique(primary, seen_p, f"{entry.namelist}.{entry.mesa_name}")
 
+    if (
+        entry.kind
+        in (
+            schema.EntryKind.COLUMN,
+            schema.EntryKind.FIELD,
+            schema.EntryKind.HOOK,
+        )
+        and ":" in entry.mesa_name
+        and "::" not in entry.mesa_name
+    ):
+        _, _, bare_name = entry.mesa_name.partition(":")
+        _append_unique(primary, seen_p, bare_name)
+
     if entry.kind == schema.EntryKind.ROUTINE and "::" in entry.mesa_name:
         _, _, canonical_id = entry.mesa_name.partition("::")
         _append_unique(primary, seen_p, canonical_id)
@@ -328,10 +341,14 @@ def format_lookup_text(report: LookupReport) -> str:
             f"No migration map entries matched {report.query!r}{filter_note}."
         )
 
-    noun = "entry" if len(report.matches) == 1 else "entries"
-    lines: list[str] = [
-        f"Found {len(report.matches)} {noun} for {report.query!r}{filter_note}:"
-    ]
+    if len(report.matches) > 1:
+        header = (
+            f"Ambiguous query {report.query!r}{filter_note}: "
+            f"found {len(report.matches)} entries:"
+        )
+    else:
+        header = f"Found 1 entry for {report.query!r}{filter_note}:"
+    lines: list[str] = [header]
     for idx, entry in enumerate(report.matches, start=1):
         label = (
             f"{entry.namelist}::{entry.mesa_name}"

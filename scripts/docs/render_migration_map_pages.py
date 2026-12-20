@@ -16,7 +16,7 @@ import pathlib
 import sys
 from collections.abc import Sequence
 
-from spyres.migrate import schema, store
+from spyres.migrate import check, schema, store
 
 try:
     import _common
@@ -46,9 +46,7 @@ STATUS_ORDER: tuple[schema.MigrationStatus, ...] = (
 
 STATUS_DESCRIPTIONS: dict[schema.MigrationStatus, str] = {
     schema.MigrationStatus.PORTED: (
-        "Rust engine behavior matches upstream MESA `26.4.1` (for every row "
-        "kind, even when Python bindings or trait signatures are not yet "
-        "frozen; Python exposure is tracked only by `python_name`)."
+        "ported; measured only where evidence names a case, oracle or test"
     ),
     schema.MigrationStatus.PARTIAL: (
         "Implemented with missing upstream MESA runtime behavior, modes, "
@@ -71,6 +69,9 @@ STATUS_DESCRIPTIONS: dict[schema.MigrationStatus, str] = {
         "Upstream-only artifact outside SPYRES runtime scope."
     ),
 }
+
+UNMEASURED_MARKER: str = "not measured (#2004)"
+PENDING_EVIDENCE_ISSUE_URL: str = f"{ISSUE_BASE_URL}/2004"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -173,6 +174,39 @@ def _sorted_entries(
     )
 
 
+def is_evidence_measured(
+    entry: schema.MigrationEntry,
+    *,
+    valid_cases: frozenset[str] | None = None,
+) -> bool:
+    """Return ``True`` when ``entry.evidence`` conforms to ``#1817`` IDs.
+
+    Reuses :func:`spyres.migrate.schema.find_source_path_evidence` so the site
+    renderer and ``spyres map check`` apply identical rules: ``evidence`` must
+    be non-empty and every whitespace-delimited token must match a valid
+    ``case:`` / manifested case id, ``oracle:`` id, ``test:`` Rust test id, or
+    pytest node id under ``tests/``.
+
+    Args:
+        entry: Migration-map entry to classify.
+        valid_cases: Optional set of ``<suite>/<case>`` IDs loaded from
+            ``benchmarks/history_harness/case_manifest.toml``.
+
+    Returns:
+        ``True`` when ``entry.evidence`` is valid canonical measurement
+        evidence, ``False`` otherwise.
+    """
+    if not entry.evidence.strip():
+        return False
+    return (
+        schema.find_source_path_evidence(
+            entry.evidence,
+            valid_cases=valid_cases,
+        )
+        is None
+    )
+
+
 def _status_counts(
     entries: Sequence[schema.MigrationEntry],
 ) -> dict[str, int]:
@@ -182,15 +216,36 @@ def _status_counts(
     }
 
 
+def _status_evidence_split(
+    entries: Sequence[schema.MigrationEntry],
+    *,
+    valid_cases: frozenset[str] | None = None,
+) -> tuple[dict[str, int], dict[str, int]]:
+    measured: collections.Counter[str] = collections.Counter()
+    not_measured: collections.Counter[str] = collections.Counter()
+    for entry in entries:
+        if is_evidence_measured(entry, valid_cases=valid_cases):
+            measured[entry.status.value] += 1
+        else:
+            not_measured[entry.status.value] += 1
+    return (
+        {s.value: measured.get(s.value, 0) for s in STATUS_ORDER},
+        {s.value: not_measured.get(s.value, 0) for s in STATUS_ORDER},
+    )
+
+
 def render_kind_json(
     kind: schema.EntryKind,
     entries: Sequence[schema.MigrationEntry],
+    *,
+    valid_cases: frozenset[str] | None = None,
 ) -> str:
     """Render deterministic compact JSON for one entry kind.
 
     Args:
         kind: Canonical entry kind for the payload.
         entries: Entries belonging to ``kind``.
+        valid_cases: Optional manifested case IDs from ``case_manifest.toml``.
 
     Returns:
         Compact UTF-8 JSON string ending with a newline.
@@ -204,11 +259,20 @@ def render_kind_json(
             if "/" in e.mesa_source
         }
     )
+    meas_by_status, unmeas_by_status = _status_evidence_split(
+        ordered, valid_cases=valid_cases
+    )
+    meas_total = sum(meas_by_status.values())
+    unmeas_total = sum(unmeas_by_status.values())
     payload = {
         "schema_version": schema.SCHEMA_VERSION,
         "kind": kind.value,
         "total": len(ordered),
+        "measured_count": meas_total,
+        "not_measured_count": unmeas_total,
         "status_counts": _status_counts(ordered),
+        "measured_by_status": meas_by_status,
+        "not_measured_by_status": unmeas_by_status,
         "namelists": namelists,
         "packages": packages,
         "rows": [
@@ -222,6 +286,12 @@ def render_kind_json(
                 "status": e.status.value,
                 "transform": e.transform,
                 "evidence": e.evidence,
+                "evidence_measured": (
+                    measured_flag := is_evidence_measured(
+                        e, valid_cases=valid_cases
+                    )
+                ),
+                "evidence_marker": "" if measured_flag else UNMEASURED_MARKER,
                 "issues": list(e.issues),
                 "read_when": e.read_when,
                 "notes": e.notes,
@@ -232,11 +302,16 @@ def render_kind_json(
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
 
 
-def render_summary_json(migration_map: store.MigrationMap) -> str:
+def render_summary_json(
+    migration_map: store.MigrationMap,
+    *,
+    valid_cases: frozenset[str] | None = None,
+) -> str:
     """Render aggregate counts JSON across all migration-map categories.
 
     Args:
         migration_map: Loaded :class:`store.MigrationMap`.
+        valid_cases: Optional manifested case IDs from ``case_manifest.toml``.
 
     Returns:
         Indented UTF-8 JSON summary string ending with a newline.
@@ -245,16 +320,41 @@ def render_summary_json(migration_map: store.MigrationMap) -> str:
         spec.kind.value: _status_counts(migration_map.by_kind(spec.kind))
         for spec in KIND_SPECS
     }
+    meas_by_kind_status: dict[str, dict[str, int]] = {}
+    unmeas_by_kind_status: dict[str, dict[str, int]] = {}
+    meas_by_kind: dict[str, int] = {}
+    unmeas_by_kind: dict[str, int] = {}
+    for spec in KIND_SPECS:
+        m_st, u_st = _status_evidence_split(
+            migration_map.by_kind(spec.kind),
+            valid_cases=valid_cases,
+        )
+        meas_by_kind_status[spec.kind.value] = m_st
+        unmeas_by_kind_status[spec.kind.value] = u_st
+        meas_by_kind[spec.kind.value] = sum(m_st.values())
+        unmeas_by_kind[spec.kind.value] = sum(u_st.values())
+    meas_all, unmeas_all = _status_evidence_split(
+        migration_map.entries,
+        valid_cases=valid_cases,
+    )
     payload = {
         "schema_version": migration_map.schema_version,
         "total_entries": len(migration_map.entries),
+        "measured_count": sum(meas_all.values()),
+        "not_measured_count": sum(unmeas_all.values()),
         "internal_write_count": len(migration_map.internal_writes),
         "routine_table_count": migration_map.routine_table_count,
         "routine_override_count": migration_map.routine_override_count,
         "deferred_issue_count": migration_map.deferred_issue_count,
         "kind_counts": migration_map.kind_counts(),
         "status_counts": migration_map.status_counts(),
+        "measured_by_status": meas_all,
+        "not_measured_by_status": unmeas_all,
+        "measured_by_kind": meas_by_kind,
+        "not_measured_by_kind": unmeas_by_kind,
         "by_kind": by_kind,
+        "measured_by_kind_status": meas_by_kind_status,
+        "not_measured_by_kind_status": unmeas_by_kind_status,
     }
     return json.dumps(payload, indent=2, sort_keys=True) + "\n"
 
@@ -262,12 +362,15 @@ def render_summary_json(migration_map: store.MigrationMap) -> str:
 def render_kind_markdown(
     kind: schema.EntryKind,
     entries: Sequence[schema.MigrationEntry],
+    *,
+    valid_cases: frozenset[str] | None = None,
 ) -> str:
     """Render the searchable Markdown page for one migration-map kind.
 
     Args:
         kind: Canonical entry kind to render.
         entries: Entries belonging to ``kind``.
+        valid_cases: Optional manifested case IDs from ``case_manifest.toml``.
 
     Returns:
         Deterministic Markdown document ending with a newline.
@@ -275,6 +378,11 @@ def render_kind_markdown(
     spec = _SPEC_BY_KIND[kind]
     total = len(entries)
     counts = _status_counts(entries)
+    meas_by_status, unmeas_by_status = _status_evidence_split(
+        entries, valid_cases=valid_cases
+    )
+    meas_total = sum(meas_by_status.values())
+    unmeas_total = sum(unmeas_by_status.values())
     json_filename = f"{spec.slug}.json"
     nav_links = " | ".join(
         [
@@ -296,6 +404,16 @@ def render_kind_markdown(
         "",
         f"Sections: {nav_links}",
         "",
+        (
+            f'!!! warning "Evidence disclosure ({UNMEASURED_MARKER})"\n'
+            "    A row counts as **measured** only when its `evidence` field "
+            "conforms to canonical `case:`, `oracle:`, or `test:` IDs (checked "
+            "via `spyres.migrate.schema.find_source_path_evidence`). Legacy "
+            "source-path or free-text `evidence` strings are labeled "
+            f"`{UNMEASURED_MARKER}` pending "
+            f"[#2004]({PENDING_EVIDENCE_ISSUE_URL})."
+        ),
+        "",
         "## Interactive Search & Filter",
         "",
         (
@@ -306,7 +424,8 @@ def render_kind_markdown(
         (
             '<p class="spyres-map-json-source" markdown="1">'
             f"Data payload: [{json_filename}]({json_filename}) "
-            f"(<span data-map-total>{total:,}</span> entries). "
+            f"(<span data-map-total>{total:,}</span> entries; "
+            f"{meas_total:,} measured, {unmeas_total:,} {UNMEASURED_MARKER}). "
             f"Terminal lookup: <code>spyres map lookup &lt;query&gt; "
             f"--kind {kind.value}</code></p>"
         ),
@@ -321,24 +440,37 @@ def render_kind_markdown(
         "",
         "## Status Breakdown",
         "",
-        "| Status | Entries | Share | Meaning |",
-        "| :--- | ---: | ---: | :--- |",
+        "| Status | Entries | Measured | Not Measured | Share | Meaning |",
+        "| :--- | ---: | ---: | ---: | ---: | :--- |",
     ]
     for status in STATUS_ORDER:
         cnt = counts[status.value]
+        m_cnt = meas_by_status[status.value]
+        u_cnt = unmeas_by_status[status.value]
         pct = (100.0 * cnt / total) if total else 0.0
         desc = STATUS_DESCRIPTIONS[status]
-        lines.append(f"| `{status.value}` | {cnt:,} | {pct:.1f}% | {desc} |")
-    lines.append(f"| **Total** | **{total:,}** | **100.0%** | |")
+        lines.append(
+            f"| `{status.value}` | {cnt:,} | {m_cnt:,} | {u_cnt:,} | "
+            f"{pct:.1f}% | {desc} |"
+        )
+    lines.append(
+        f"| **Total** | **{total:,}** | **{meas_total:,}** | "
+        f"**{unmeas_total:,}** | **100.0%** | |"
+    )
     lines.append("")
     return "\n".join(lines)
 
 
-def render_index_markdown(migration_map: store.MigrationMap) -> str:
+def render_index_markdown(
+    migration_map: store.MigrationMap,
+    *,
+    valid_cases: frozenset[str] | None = None,
+) -> str:
     """Render the landing page ``mesa-to-spyres/index.md``.
 
     Args:
         migration_map: Loaded :class:`store.MigrationMap`.
+        valid_cases: Optional manifested case IDs from ``case_manifest.toml``.
 
     Returns:
         Deterministic Markdown document ending with a newline.
@@ -356,13 +488,34 @@ def render_index_markdown(migration_map: store.MigrationMap) -> str:
         "synthesized from `routine_table`, and open deferred-register issues "
         "are attached offline from `github_snapshot.json`.",
         "",
+        (
+            f'!!! warning "Evidence coverage pending '
+            f'[#2004]({PENDING_EVIDENCE_ISSUE_URL})"\n'
+            "    Status `ported` means Rust code is mapped to the item; it is "
+            "**measured** only where `evidence` conforms to the canonical "
+            "`#1817` `case:`, `oracle:`, or `test:` ID grammar (checked via "
+            "`spyres.migrate.schema.find_source_path_evidence` against "
+            "`benchmarks/history_harness/case_manifest.toml`). Legacy "
+            "source-path or free-text `evidence` strings (including "
+            "pre-`#2004` notes mentioning `strict_cases=...` or `exercised "
+            "...` inline) are classified as "
+            f"`{UNMEASURED_MARKER}` until "
+            f"`V2-M7` ([#2004]({PENDING_EVIDENCE_ISSUE_URL})) normalizes them "
+            "into canonical IDs. The duplicate `do_evolve_step_part1` "
+            "seed/override entry in `routines.toml` is also tracked for "
+            f"cleanup in [#2004]({PENDING_EVIDENCE_ISSUE_URL})."
+        ),
+        "",
         "## Coverage by Category",
         "",
-        "| Category | Entries | Ported | Partial | Inert Unless Enabled | "
-        "Headless / Unused / N/A | Unimplemented / Deferred |",
-        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Category | Entries | Measured | Not Measured | Ported | Partial | "
+        "Inert Unless Enabled | Headless / Unused / N/A | "
+        "Unimplemented / Deferred |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
 
+    tot_meas = 0
+    tot_unmeas = 0
     tot_ported = 0
     tot_partial = 0
     tot_inert = 0
@@ -372,6 +525,11 @@ def render_index_markdown(migration_map: store.MigrationMap) -> str:
     for spec in KIND_SPECS:
         kind_entries = migration_map.by_kind(spec.kind)
         sc = _status_counts(kind_entries)
+        m_st, u_st = _status_evidence_split(
+            kind_entries, valid_cases=valid_cases
+        )
+        m_cnt = sum(m_st.values())
+        u_cnt = sum(u_st.values())
         ported = sc[schema.MigrationStatus.PORTED.value]
         partial = sc[schema.MigrationStatus.PARTIAL.value]
         inert = sc[schema.MigrationStatus.INERT_UNLESS_ENABLED.value]
@@ -384,6 +542,8 @@ def render_index_markdown(migration_map: store.MigrationMap) -> str:
             sc[schema.MigrationStatus.UNIMPLEMENTED.value]
             + sc[schema.MigrationStatus.DEFERRED.value]
         )
+        tot_meas += m_cnt
+        tot_unmeas += u_cnt
         tot_ported += ported
         tot_partial += partial
         tot_inert += inert
@@ -391,14 +551,15 @@ def render_index_markdown(migration_map: store.MigrationMap) -> str:
         tot_gap += gap
         lines.append(
             f"| [{spec.nav_title}]({spec.slug}.md) | "
-            f"{len(kind_entries):,} | {ported:,} | {partial:,} | "
-            f"{inert:,} | {non_exec:,} | {gap:,} |"
+            f"{len(kind_entries):,} | {m_cnt:,} | {u_cnt:,} | "
+            f"{ported:,} | {partial:,} | {inert:,} | {non_exec:,} | {gap:,} |"
         )
 
     lines.extend(
         [
             (
-                f"| **Total** | **{total:,}** | **{tot_ported:,}** | "
+                f"| **Total** | **{total:,}** | **{tot_meas:,}** | "
+                f"**{tot_unmeas:,}** | **{tot_ported:,}** | "
                 f"**{tot_partial:,}** | **{tot_inert:,}** | "
                 f"**{tot_non_exec:,}** | **{tot_gap:,}** |"
             ),
@@ -414,7 +575,9 @@ def render_index_markdown(migration_map: store.MigrationMap) -> str:
             ),
             (
                 f"- **Runtime internal writes**: `{iw_count:,}` catalogued "
-                "sites across `benchmarks/migration_map/`."
+                "sites in `benchmarks/migration_map/internal_writes.toml` "
+                "(not yet indexed in `spyres map lookup` or these interactive "
+                f"tables; tracked under [#2004]({PENDING_EVIDENCE_ISSUE_URL}))."
             ),
             "",
             "## Status Definitions",
@@ -426,13 +589,20 @@ def render_index_markdown(migration_map: store.MigrationMap) -> str:
                 for status in STATUS_ORDER
             ),
             "",
-            "## Lookup from CLI and Python",
+            "## CLI and Python Usage",
             "",
-            "Use `spyres map lookup <query>` to query controls, columns, "
-            "hooks, fields, and routines from the terminal:",
+            "The canonical machine-readable TOML fragments live under "
+            "`benchmarks/migration_map/` in the repository. Validate fragments "
+            "and transitional allowlist warning counts locally with "
+            "`spyres map check`, or search entries with `spyres map lookup` "
+            "(which exits `1` on zero matches or errors and prints an "
+            "`Ambiguous query` header when multiple rows match):",
             "",
             "```bash",
+            "spyres map check",
+            "spyres map check --warning-counts",
             "spyres map lookup initial_mass",
+            "spyres map lookup log_L --kind column --exact",
             "spyres map lookup Zbase --kind control --exact",
             "spyres map lookup do_evolve_step_part1 --kind routine --json",
             "spyres map lookup StarControls::initial_mass --status ported",
@@ -454,10 +624,11 @@ def render_index_markdown(migration_map: store.MigrationMap) -> str:
             ")",
             "```",
             "",
-            "See [I/O, Schemas & Plotting API]"
-            "(../reference/api/io-plotting.md) and the "
+            "For active setup and configuration rules, see "
             "[Settings & Conflict Contract](../design/settings-contract.md) "
-            "for schema and provenance details.",
+            "and the [Guides](../guides/index.md), plus "
+            "[I/O, Schemas & Plotting API]"
+            "(../reference/api/io-plotting.md).",
             "",
         ]
     )
@@ -466,26 +637,33 @@ def render_index_markdown(migration_map: store.MigrationMap) -> str:
 
 def render_migration_map_files(
     migration_map: store.MigrationMap,
+    *,
+    valid_cases: frozenset[str] | None = None,
 ) -> dict[str, str]:
     """Render all site files for an already-loaded :class:`store.MigrationMap`.
 
     Args:
         migration_map: Loaded migration map instance.
+        valid_cases: Optional manifested case IDs from ``case_manifest.toml``.
 
     Returns:
         Mapping from site source path (relative to ``docs/``) to file content.
     """
     files: dict[str, str] = {
-        INDEX_URI: render_index_markdown(migration_map),
-        SUMMARY_JSON_URI: render_summary_json(migration_map),
+        INDEX_URI: render_index_markdown(
+            migration_map, valid_cases=valid_cases
+        ),
+        SUMMARY_JSON_URI: render_summary_json(
+            migration_map, valid_cases=valid_cases
+        ),
     }
     for spec in KIND_SPECS:
         kind_entries = migration_map.by_kind(spec.kind)
         files[kind_page_uri(spec.kind)] = render_kind_markdown(
-            spec.kind, kind_entries
+            spec.kind, kind_entries, valid_cases=valid_cases
         )
         files[kind_json_uri(spec.kind)] = render_kind_json(
-            spec.kind, kind_entries
+            spec.kind, kind_entries, valid_cases=valid_cases
         )
     return files
 
@@ -508,7 +686,14 @@ def render_migration_map_site_files(
     Returns:
         Mapping from site source path (relative to ``docs/``) to rendered
         Markdown and JSON content.
+
+    Raises:
+        ValueError: If ``benchmarks/history_harness/case_manifest.toml`` fails
+            to load.
     """
+    valid_cases, manifest_errs = check.load_case_manifest_ids(repo_root)
+    if manifest_errs:
+        raise ValueError("; ".join(manifest_errs))
     effective_map_dir = (
         store.default_map_dir(repo_root) if map_dir is None else map_dir
     )
@@ -518,4 +703,4 @@ def render_migration_map_site_files(
         include_routines=include_routines,
         github_snapshot=github_snapshot,
     )
-    return render_migration_map_files(loaded)
+    return render_migration_map_files(loaded, valid_cases=valid_cases)

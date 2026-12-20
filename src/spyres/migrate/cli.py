@@ -291,7 +291,7 @@ def _run_lookup(
         print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
     else:
         print(lookup.format_lookup_text(report))
-    return 0
+    return 0 if report.matches else 1
 
 
 def main(
@@ -304,8 +304,8 @@ def main(
     Subcommands:
         * ``check``: Exit ``0`` when checks pass, ``1`` on validation/usage
           errors.
-        * ``lookup``: Exit ``0`` when the query succeeds (including ``0``
-          matches) and ``1`` on invalid arguments or map load failures.
+        * ``lookup``: Exit ``0`` when at least one entry matches, and ``1`` on
+          zero matches, invalid arguments, or map load failures.
 
     Args:
         argv: Optional CLI argument list (defaults to ``sys.argv[1:]``).
