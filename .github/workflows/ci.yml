@@ -182,6 +182,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Fetch origin/main for migration-map ratchet checks
+        run: |
+          git rev-parse --verify --quiet origin/main >/dev/null || \
+            git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+
       - name: Set up SPYRES (debug + JAX cache)
         uses: ./.github/actions/setup-spyres
         with:

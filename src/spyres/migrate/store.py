@@ -1,0 +1,458 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""TOML fragment store, lookup index, and serializer for migration maps."""
+
+from __future__ import annotations
+
+import collections
+import dataclasses
+import json
+import pathlib
+import tomllib
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from spyres.migrate import schema
+
+
+class MigrationLoadError(ValueError):
+    """Structural or schema violation while loading migration-map fragments."""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class MigrationMap:
+    """Validated in-memory migration map assembled from TOML fragments.
+
+    Attributes:
+        schema_version: Schema version integer (currently ``1``).
+        entries: Ordered tuple of validated :class:`schema.MigrationEntry` rows.
+        internal_writes: Ordered tuple of validated
+            :class:`schema.InternalWriteEntry` rows.
+        files: Sorted tuple of fragment filenames relative to ``map_dir``.
+        entry_origins: Mapping from ``entry.identity_key`` to fragment origin.
+        internal_write_origins: Mapping from ``iw.identity_key`` to fragment
+            origin.
+    """
+
+    schema_version: int
+    entries: tuple[schema.MigrationEntry, ...]
+    internal_writes: tuple[schema.InternalWriteEntry, ...]
+    files: tuple[str, ...]
+    entry_origins: Mapping[tuple[str, ...], str]
+    internal_write_origins: Mapping[str, str]
+    entry_origin_list: tuple[str, ...] = ()
+    internal_write_origin_list: tuple[str, ...] = ()
+    _by_key: dict[tuple[str, ...], schema.MigrationEntry] = dataclasses.field(
+        init=False, repr=False, compare=False
+    )
+    _iw_by_key: dict[str, schema.InternalWriteEntry] = dataclasses.field(
+        init=False, repr=False, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "_by_key",
+            {entry.identity_key: entry for entry in self.entries},
+        )
+        object.__setattr__(
+            self,
+            "_iw_by_key",
+            {iw.identity_key: iw for iw in self.internal_writes},
+        )
+
+    def by_kind(
+        self, kind: schema.EntryKind | str
+    ) -> tuple[schema.MigrationEntry, ...]:
+        """Return all entries matching ``kind`` in fragment order."""
+        target = schema.EntryKind(kind)
+        return tuple(e for e in self.entries if e.kind == target)
+
+    def get_control(
+        self, namelist: str, mesa_name: str
+    ) -> schema.MigrationEntry | None:
+        """Look up a ``control`` entry by ``(namelist, mesa_name)``."""
+        key = (
+            schema.EntryKind.CONTROL.value,
+            namelist.strip().lower(),
+            mesa_name.strip().lower(),
+        )
+        return self._by_key.get(key)
+
+    def get(
+        self,
+        kind: schema.EntryKind | str,
+        mesa_name: str,
+        *,
+        namelist: str = "",
+    ) -> schema.MigrationEntry | None:
+        """Look up any entry by ``(kind, [namelist], mesa_name)``."""
+        target = schema.EntryKind(kind)
+        if target == schema.EntryKind.CONTROL:
+            return self.get_control(namelist, mesa_name)
+        return self._by_key.get((target.value, mesa_name.strip().lower()))
+
+    def get_internal_write(
+        self, site_id: str
+    ) -> schema.InternalWriteEntry | None:
+        """Look up a ``V2-S4`` internal-write entry by ``site_id``."""
+        return self._iw_by_key.get(site_id.strip().lower())
+
+    def kind_counts(self) -> dict[str, int]:
+        """Return counts per canonical :class:`schema.EntryKind`."""
+        counts = collections.Counter(e.kind.value for e in self.entries)
+        return {k.value: counts.get(k.value, 0) for k in schema.EntryKind}
+
+    def status_counts(self) -> dict[str, int]:
+        """Return counts per :class:`schema.MigrationStatus` across rows."""
+        counts = collections.Counter(e.status.value for e in self.entries)
+        return {s.value: counts.get(s.value, 0) for s in schema.MigrationStatus}
+
+
+def default_repo_root() -> pathlib.Path:
+    """Resolve the SPYRES repository root from checkout or current dir."""
+    checkout_root = pathlib.Path(__file__).resolve().parents[3]
+    if (checkout_root / "crates").is_dir():
+        return checkout_root
+    return pathlib.Path.cwd().resolve()
+
+
+def default_map_dir(repo_root: pathlib.Path | None = None) -> pathlib.Path:
+    """Return the default ``benchmarks/migration_map`` path."""
+    root = default_repo_root() if repo_root is None else repo_root
+    return root / "benchmarks" / "migration_map"
+
+
+def collect_fragment_files(
+    map_dir: pathlib.Path,
+) -> tuple[list[pathlib.Path], list[str]]:
+    """Collect sorted ``*.toml`` fragments and reject unexpected files."""
+    if not map_dir.exists():
+        return ([], [f"migration map directory does not exist: {map_dir}"])
+    if not map_dir.is_dir():
+        return ([], [f"migration map path is not a directory: {map_dir}"])
+
+    toml_files: list[pathlib.Path] = []
+    errors: list[str] = []
+    for child in sorted(map_dir.iterdir()):
+        if child.is_dir():
+            errors.append(
+                f"{child.name}: unexpected subdirectory in migration map "
+                "directory"
+            )
+            continue
+        if child.name == "README.md":
+            if not child.is_file():
+                errors.append(f"{child.name}: README.md is not a regular file")
+            continue
+        if child.suffix != ".toml":
+            errors.append(
+                f"{child.name}: unexpected non-TOML entry in migration map "
+                "directory"
+            )
+            continue
+        if not child.is_file():
+            errors.append(f"{child.name}: TOML fragment is not a regular file")
+            continue
+        toml_files.append(child)
+
+    if not toml_files and not errors:
+        errors.append(f"{map_dir}: no *.toml fragment files found")
+    return (toml_files, errors)
+
+
+def _validate_top_level(
+    raw: dict[str, Any],
+    *,
+    relname: str,
+    stem_kind: schema.EntryKind | str | None,
+) -> list[str]:
+    errors: list[str] = []
+    extra = sorted(set(raw) - schema.ALLOWED_TOP_LEVEL_KEYS)
+    if extra:
+        errors.append(f"{relname}: unknown top-level key(s): {extra}")
+
+    ver = raw.get("schema_version")
+    if "schema_version" not in raw:
+        errors.append(f"{relname}: missing required 'schema_version'")
+    elif type(ver) is not int or ver != schema.SCHEMA_VERSION:
+        errors.append(
+            f"{relname}: 'schema_version' must equal {schema.SCHEMA_VERSION}, "
+            f"got {ver!r}"
+        )
+
+    if "rows" not in raw and "internal_writes" not in raw:
+        errors.append(
+            f"{relname}: fragment must define 'rows' or 'internal_writes'"
+        )
+
+    if "rows" in raw:
+        rows_raw = raw["rows"]
+        if not isinstance(rows_raw, list):
+            errors.append(f"{relname}: 'rows' must be an array of tables")
+        elif stem_kind == "internal_writes" and rows_raw:
+            errors.append(
+                f"{relname}: 'internal_writes' fragment cannot contain 'rows'"
+            )
+
+    if "internal_writes" in raw:
+        iw_raw = raw["internal_writes"]
+        if not isinstance(iw_raw, list):
+            errors.append(
+                f"{relname}: 'internal_writes' must be an array of tables"
+            )
+        elif isinstance(stem_kind, schema.EntryKind) and iw_raw:
+            errors.append(
+                f"{relname}: standard fragment for {stem_kind.value!r} "
+                "cannot contain 'internal_writes'"
+            )
+    return errors
+
+
+def _load_single_fragment(
+    frag_path: pathlib.Path,
+    *,
+    entries: list[schema.MigrationEntry],
+    internal_writes: list[schema.InternalWriteEntry],
+    seen_rows: dict[tuple[str, ...], str],
+    seen_iws: dict[str, str],
+    entry_origin_list: list[str],
+    iw_origin_list: list[str],
+    errors: list[str],
+) -> None:
+    relname = frag_path.name
+    try:
+        text = frag_path.read_text(encoding="utf-8")
+        raw = tomllib.loads(text)
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        errors.append(f"{relname}: failed to read/parse TOML: {exc}")
+        return
+
+    stem_kind = schema.expected_stem_kind(frag_path.stem)
+    errors.extend(
+        _validate_top_level(raw, relname=relname, stem_kind=stem_kind)
+    )
+
+    row_kind = stem_kind if isinstance(stem_kind, schema.EntryKind) else None
+    rows_raw = raw.get("rows")
+    if isinstance(rows_raw, list):
+        for idx, item in enumerate(rows_raw):
+            origin = f"{relname}#rows[{idx}]"
+            if not isinstance(item, Mapping):
+                errors.append(f"{origin}: entry must be a TOML table")
+                continue
+            ident = schema.extract_row_identity_key(item)
+            if ident is not None:
+                if ident in seen_rows:
+                    errors.append(
+                        f"{origin}: duplicate identity key {ident!r} "
+                        f"(already declared at {seen_rows[ident]})"
+                    )
+                else:
+                    seen_rows[ident] = origin
+            entry, row_errs = schema.parse_row_mapping(
+                item, origin=origin, expected_kind=row_kind
+            )
+            errors.extend(row_errs)
+            if entry is not None:
+                entries.append(entry)
+                entry_origin_list.append(origin)
+
+    iw_raw = raw.get("internal_writes")
+    if isinstance(iw_raw, list):
+        for idx, item in enumerate(iw_raw):
+            origin = f"{relname}#internal_writes[{idx}]"
+            if not isinstance(item, Mapping):
+                errors.append(f"{origin}: entry must be a TOML table")
+                continue
+            site_val = item.get("site_id")
+            if isinstance(site_val, str) and site_val.strip():
+                site_key = site_val.strip().lower()
+                if site_key in seen_iws:
+                    errors.append(
+                        f"{origin}: duplicate internal_write site_id "
+                        f"{site_val!r} (already declared at "
+                        f"{seen_iws[site_key]})"
+                    )
+                else:
+                    seen_iws[site_key] = origin
+            iw_entry, iw_errs = schema.parse_internal_write_mapping(
+                item, origin=origin
+            )
+            errors.extend(iw_errs)
+            if iw_entry is not None:
+                internal_writes.append(iw_entry)
+                iw_origin_list.append(origin)
+
+
+def collect_map_state(
+    map_dir: pathlib.Path,
+) -> tuple[MigrationMap, list[str]]:
+    """Parse all fragments in ``map_dir`` and return partial state plus errors.
+
+    Args:
+        map_dir: Directory containing ``schema_version = 1`` TOML fragments.
+
+    Returns:
+        Tuple ``(migration_map, errors)``. Valid rows are retained in
+        ``migration_map`` even when other rows fail validation so downstream
+        checkers can report all errors in a single pass.
+    """
+    frag_files, errors = collect_fragment_files(map_dir)
+    entries: list[schema.MigrationEntry] = []
+    internal_writes: list[schema.InternalWriteEntry] = []
+    seen_rows: dict[tuple[str, ...], str] = {}
+    seen_iws: dict[str, str] = {}
+    entry_origin_list: list[str] = []
+    iw_origin_list: list[str] = []
+
+    for frag_path in frag_files:
+        _load_single_fragment(
+            frag_path,
+            entries=entries,
+            internal_writes=internal_writes,
+            seen_rows=seen_rows,
+            seen_iws=seen_iws,
+            entry_origin_list=entry_origin_list,
+            iw_origin_list=iw_origin_list,
+            errors=errors,
+        )
+
+    partial = MigrationMap(
+        schema_version=schema.SCHEMA_VERSION,
+        entries=tuple(entries),
+        internal_writes=tuple(internal_writes),
+        files=tuple(p.name for p in frag_files),
+        entry_origins=seen_rows,
+        internal_write_origins=seen_iws,
+        entry_origin_list=tuple(entry_origin_list),
+        internal_write_origin_list=tuple(iw_origin_list),
+    )
+    return (partial, errors)
+
+
+def load_migration_map_with_errors(
+    map_dir: pathlib.Path,
+) -> tuple[MigrationMap | None, list[str]]:
+    """Load all TOML fragments from ``map_dir`` and collect structural errors.
+
+    Args:
+        map_dir: Directory containing ``schema_version = 1`` TOML fragments.
+
+    Returns:
+        Tuple ``(migration_map, errors)``. ``migration_map`` is ``None`` if any
+        structural, schema, or duplicate-key errors were encountered.
+    """
+    loaded, errors = collect_map_state(map_dir)
+    if errors:
+        return (None, errors)
+    return (loaded, [])
+
+
+def load_migration_map(map_dir: pathlib.Path) -> MigrationMap:
+    """Load and structurally validate a migration map from ``map_dir``.
+
+    Args:
+        map_dir: Directory containing migration-map TOML fragments.
+
+    Returns:
+        Validated :class:`MigrationMap`.
+
+    Raises:
+        MigrationLoadError: If any fragment fails structural or schema checks.
+    """
+    loaded, errors = load_migration_map_with_errors(map_dir)
+    if loaded is None or errors:
+        raise MigrationLoadError("\n".join(errors))
+    return loaded
+
+
+def _toml_str(val: str) -> str:
+    return json.dumps(val, ensure_ascii=False)
+
+
+def _toml_str_list(vals: Sequence[str]) -> str:
+    inner = ", ".join(_toml_str(v) for v in vals)
+    return f"[{inner}]"
+
+
+def _append_row_lines(lines: list[str], entry: schema.MigrationEntry) -> None:
+    lines.append("[[rows]]")
+    lines.append(f"kind = {_toml_str(entry.kind.value)}")
+    if entry.kind == schema.EntryKind.CONTROL or entry.namelist:
+        lines.append(f"namelist = {_toml_str(entry.namelist)}")
+    lines.extend(
+        [
+            f"mesa_name = {_toml_str(entry.mesa_name)}",
+            f"mesa_source = {_toml_str(entry.mesa_source)}",
+            f"rust_target = {_toml_str(entry.rust_target)}",
+            f"python_name = {_toml_str(entry.python_name)}",
+            f"status = {_toml_str(entry.status.value)}",
+            f"transform = {_toml_str(entry.transform)}",
+        ]
+    )
+    if entry.read_when:
+        lines.append(f"read_when = {_toml_str(entry.read_when)}")
+    lines.append(f"evidence = {_toml_str(entry.evidence)}")
+    lines.append(f"issues = {_toml_str_list(entry.issues)}")
+    if entry.notes:
+        lines.append(f"notes = {_toml_str(entry.notes)}")
+    lines.append("")
+
+
+def _append_internal_write_lines(
+    lines: list[str], iw: schema.InternalWriteEntry
+) -> None:
+    lines.extend(
+        [
+            "[[internal_writes]]",
+            f"site_id = {_toml_str(iw.site_id)}",
+            f"namelist = {_toml_str(iw.namelist)}",
+            f"mesa_name = {_toml_str(iw.mesa_name)}",
+            f"mesa_source = {_toml_str(iw.mesa_source)}",
+            f"rust_target = {_toml_str(iw.rust_target)}",
+            f"status = {_toml_str(iw.status.value)}",
+            f"trigger = {_toml_str(iw.trigger)}",
+            f"evidence = {_toml_str(iw.evidence)}",
+            f"issues = {_toml_str_list(iw.issues)}",
+        ]
+    )
+    if iw.notes:
+        lines.append(f"notes = {_toml_str(iw.notes)}")
+    lines.append("")
+
+
+def dump_fragment_toml(
+    entries: Sequence[schema.MigrationEntry],
+    *,
+    internal_writes: Sequence[schema.InternalWriteEntry] = (),
+    header_lines: Sequence[str] = (),
+) -> str:
+    """Serialize migration-map entries deterministically to TOML text.
+
+    Args:
+        entries: Sequence of :class:`schema.MigrationEntry` rows to emit.
+        internal_writes: Optional sequence of
+            :class:`schema.InternalWriteEntry` rows to emit.
+        header_lines: Optional leading comment lines (without trailing newline).
+
+    Returns:
+        Canonical UTF-8 TOML fragment string.
+    """
+    lines: list[str] = list(header_lines)
+    if lines and lines[-1]:
+        lines.append("")
+    lines.append(f"schema_version = {schema.SCHEMA_VERSION}")
+    lines.append("")
+
+    if not entries and not internal_writes:
+        lines.append("rows = []")
+        lines.append("")
+        return "\n".join(lines)
+
+    for entry in sorted(entries, key=lambda e: e.identity_key):
+        _append_row_lines(lines, entry)
+
+    for iw in sorted(internal_writes, key=lambda w: w.identity_key):
+        _append_internal_write_lines(lines, iw)
+
+    return "\n".join(lines)
