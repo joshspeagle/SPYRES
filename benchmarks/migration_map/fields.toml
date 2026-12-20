@@ -1,7 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# MESA 26.4.1 to SPYRES binary b% state-field mapping fragment (#1821).
+# MESA 26.4.1 to SPYRES binary b% state-field rows (#1821) plus transitional M0 star_age seed pending #2004.
 
 schema_version = 1
+
+[[rows]]
+kind = "field"
+mesa_name = "star_age"
+mesa_source = "star_data/public/star_data_step_work.inc:795"
+rust_target = "crates/spyres-star/src/state/model.rs::StarModel::star_age"
+python_name = "star_age"
+status = "ported"
+transform = "identity"
+evidence = "case:star/1M_pre_ms_to_wd"
+issues = []
 
 [[rows]]
 kind = "field"
@@ -22,10 +33,10 @@ mesa_source = "binary/public/binary_data.inc:50-52"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::star_indices"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.star_indices[1]"
+transform = "snapshot:BinaryStepValues.star_indices[1]"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step accretor index stored in BinarySystem::generations (rust_only)."
+notes = "Previous step accretor index stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -94,10 +105,10 @@ mesa_source = "binary/public/binary_data.inc:5-26"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::angular_momentum_j"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.angular_momentum_j"
+transform = "snapshot:BinaryStepValues.angular_momentum_j"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -118,10 +129,10 @@ mesa_source = "binary/public/binary_data.inc:5-26"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::binary_age"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.binary_age"
+transform = "snapshot:BinaryStepValues.binary_age"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -238,10 +249,10 @@ mesa_source = "binary/public/binary_data.inc:37-41"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_ebind"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.ce_ebind[0]"
+transform = "snapshot:BinaryStepValues.ce_ebind[0]"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -262,10 +273,10 @@ mesa_source = "binary/public/binary_data.inc:37-41"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_ebind"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.ce_ebind[1]"
+transform = "snapshot:BinaryStepValues.ce_ebind[1]"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -298,10 +309,10 @@ mesa_source = "binary/public/binary_data.inc:28-31"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_flag"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.ce_flag"
+transform = "snapshot:BinaryStepValues.ce_flag"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -322,10 +333,10 @@ mesa_source = "binary/public/binary_data.inc:28-31"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_init"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.ce_init"
+transform = "snapshot:BinaryStepValues.ce_init"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -418,10 +429,10 @@ mesa_source = "binary/public/binary_data.inc:37-41"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_lambda"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.ce_lambda[0]"
+transform = "snapshot:BinaryStepValues.ce_lambda[0]"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -442,10 +453,10 @@ mesa_source = "binary/public/binary_data.inc:37-41"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_lambda"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.ce_lambda[1]"
+transform = "snapshot:BinaryStepValues.ce_lambda[1]"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -478,10 +489,10 @@ mesa_source = "binary/public/binary_data.inc:33-35"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_num"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.ce_num[0]"
+transform = "snapshot:BinaryStepValues.ce_num[0]"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepValues (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -502,10 +513,10 @@ mesa_source = "binary/public/binary_data.inc:33-35"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_num"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.ce_num[1]"
+transform = "snapshot:BinaryStepValues.ce_num[1]"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepValues (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -586,10 +597,10 @@ mesa_source = "binary/public/binary_data.inc:44-45"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ce_years_detached"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.ce_years_detached"
+transform = "snapshot:BinaryStepValues.ce_years_detached"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -610,10 +621,10 @@ mesa_source = "binary/public/binary_data.inc:5-26"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::change_factor"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.change_factor"
+transform = "snapshot:BinaryStepValues.change_factor"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -730,10 +741,10 @@ mesa_source = "binary/public/binary_data.inc:60"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::dt_why_reason"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.dt_why_reason"
+transform = "snapshot:BinaryStepValues.dt_why_reason"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -790,10 +801,10 @@ mesa_source = "binary/public/binary_data.inc:5-26"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::eccentricity"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.eccentricity"
+transform = "snapshot:BinaryStepValues.eccentricity"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -1054,10 +1065,10 @@ mesa_source = "binary/public/binary_data.inc:55"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::ignore_rlof_flag"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.ignore_rlof_flag"
+transform = "snapshot:BinaryStepValues.ignore_rlof_flag"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -1270,10 +1281,10 @@ mesa_source = "binary/public/binary_data.inc:5-26"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::m"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.m"
+transform = "snapshot:BinaryStepValues.m"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -1294,10 +1305,10 @@ mesa_source = "binary/public/binary_data.inc:5-26"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::max_timestep"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.max_timestep"
+transform = "snapshot:BinaryStepValues.max_timestep"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -1486,10 +1497,10 @@ mesa_source = "binary/public/binary_data.inc:3"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::model_number"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.model_number"
+transform = "snapshot:BinaryStepValues.model_number"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations and BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -1510,10 +1521,10 @@ mesa_source = "binary/public/binary_data.inc:58"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::model_twins_flag"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.model_twins_flag"
+transform = "snapshot:BinaryStepValues.model_twins_flag"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -1534,10 +1545,10 @@ mesa_source = "binary/public/binary_data.inc:5-26"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::mtransfer_rate"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.mtransfer_rate"
+transform = "snapshot:BinaryStepValues.mtransfer_rate"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -1618,10 +1629,10 @@ mesa_source = "binary/public/binary_data.inc:5-26"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::period"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.period"
+transform = "snapshot:BinaryStepValues.period"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -1654,10 +1665,10 @@ mesa_source = "binary/public/binary_data.inc:50-52"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::star_indices"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.star_indices[2]"
+transform = "snapshot:BinaryStepValues.star_indices[2]"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step point-mass index stored in BinarySystem::generations (rust_only)."
+notes = "Previous step point-mass index stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -1678,10 +1689,10 @@ mesa_source = "binary/public/binary_data.inc:5-26"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::r"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.r"
+transform = "snapshot:BinaryStepValues.r"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -1738,10 +1749,10 @@ mesa_source = "binary/public/binary_data.inc:5-26"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::rl"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.rl"
+transform = "snapshot:BinaryStepValues.rl"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -1762,10 +1773,10 @@ mesa_source = "binary/public/binary_data.inc:5-26"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::rl_relative_gap"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.rl_relative_gap"
+transform = "snapshot:BinaryStepValues.rl_relative_gap"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -1834,10 +1845,10 @@ mesa_source = "binary/public/binary_data.inc:5-26"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::separation"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.separation"
+transform = "snapshot:BinaryStepValues.separation"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"
@@ -1966,10 +1977,10 @@ mesa_source = "binary/public/binary_data.inc:28-31"
 rust_target = "crates/spyres-binary/src/system/photo_mesa_build.rs::BinaryStepValues::using_jdot_mb"
 python_name = ""
 status = "ported"
-transform = "snapshot:generations.using_jdot_mb"
+transform = "snapshot:BinaryStepValues.using_jdot_mb"
 evidence = "crates/spyres-binary/src/system/photo_mesa_build.rs; rust_only"
 issues = []
-notes = "Previous step stored in BinarySystem::generations / BinaryStepSnapshot (rust_only)."
+notes = "Previous step stored in BinaryStepValues photo snapshot (rust_only)."
 
 [[rows]]
 kind = "field"

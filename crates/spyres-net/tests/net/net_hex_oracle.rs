@@ -306,10 +306,10 @@ fn mesa_26_4_1_net_get_hex_oracles() {
             let mut s_stats = GroupStats::default();
             for (field, want) in &case.scalars_out {
                 let got = match field.as_str() {
-                    "eps_nuc" => res.eps_nuc,
-                    "d_eps_nuc_dRho" => res.d_eps_nuc_drho,
-                    "d_eps_nuc_dT" => res.d_eps_nuc_dt,
-                    "eps_neu_total" => res.eps_neu_total,
+                    "eps_nuc" => res.eps_nuc.unwrap(),
+                    "d_eps_nuc_dRho" => res.d_eps_nuc_drho.unwrap(),
+                    "d_eps_nuc_dT" => res.d_eps_nuc_dt.unwrap(),
+                    "eps_neu_total" => res.eps_neu_total.unwrap(),
                     other => panic!("unknown scalar output {other:?}"),
                 };
                 s_stats.record(field.as_str(), got, *want);
@@ -319,10 +319,10 @@ fn mesa_26_4_1_net_get_hex_oracles() {
             for (field, iso_name, want) in &case.iso_out {
                 let idx = iso_slot(&g, cat, iso_name);
                 let got = match field.as_str() {
-                    "dxdt" => res.dxdt[idx],
-                    "d_dxdt_dRho" => res.d_dxdt_drho[idx],
-                    "d_dxdt_dT" => res.d_dxdt_dt[idx],
-                    "d_eps_nuc_dx" => res.d_eps_nuc_dx[idx],
+                    "dxdt" => res.dxdt.as_ref().unwrap()[idx],
+                    "d_dxdt_dRho" => res.d_dxdt_drho.as_ref().unwrap()[idx],
+                    "d_dxdt_dT" => res.d_dxdt_dt.as_ref().unwrap()[idx],
+                    "d_eps_nuc_dx" => res.d_eps_nuc_dx.as_ref().unwrap()[idx],
                     other => panic!("unknown ISO output {other:?}"),
                 };
                 i_stats.record(format!("{field}[{iso_name}]"), got, *want);
@@ -332,13 +332,13 @@ fn mesa_26_4_1_net_get_hex_oracles() {
             for (iso_i, iso_j, want) in &case.jac_out {
                 let ii = iso_slot(&g, cat, iso_i);
                 let jj = iso_slot(&g, cat, iso_j);
-                let got = res.d_dxdt_dx[ii * g.num_isos + jj];
+                let got = res.d_dxdt_dx.as_ref().unwrap()[ii * g.num_isos + jj];
                 j_stats.record(format!("jac[{iso_i},{iso_j}]"), got, *want);
             }
 
             let mut c_stats = GroupStats::default();
             for (c_idx, cname, want) in &case.cat_out {
-                let got = res.eps_nuc_categories[c_idx - 1];
+                let got = res.eps_nuc_categories.as_ref().unwrap()[c_idx - 1];
                 c_stats.record(format!("cat[{c_idx}:{cname}]"), got, *want);
             }
 
@@ -524,14 +524,18 @@ fn mesa_26_4_1_set_molar_abundances_hex_oracles() {
             want_eps,
             "eval_net_with_work eps_nuc mismatch"
         );
-        assert_eq!(res.eps_nuc.to_bits(), want_eps, "net_get eps_nuc mismatch");
+        assert_eq!(
+            res.eps_nuc.unwrap().to_bits(),
+            want_eps,
+            "net_get eps_nuc mismatch"
+        );
         for (iso, &want_dxdt) in &dxdt_bits {
             let slot = iso_slot(&g, cat, iso);
             assert_eq!(
-                res.dxdt[slot].to_bits(),
+                res.dxdt.as_ref().unwrap()[slot].to_bits(),
                 want_dxdt,
                 "dxdt bit mismatch for {iso}: got=0x{:016X} want=0x{want_dxdt:016X}",
-                res.dxdt[slot].to_bits()
+                res.dxdt.as_ref().unwrap()[slot].to_bits()
             );
         }
     });

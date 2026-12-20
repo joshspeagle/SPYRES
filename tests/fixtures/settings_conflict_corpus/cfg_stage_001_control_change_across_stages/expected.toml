@@ -1,0 +1,113 @@
+id = "cfg_stage_001_control_change_across_stages"
+warning_class = "stage"
+description = "controls.mesh_delta_coeff changes from 1.0 in stage_1 (inlist_part1) to 0.5 in stage_2 (inlist_part2)."
+runner_kind = "multi_stage"
+entry_path = "rn"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-STAGE-001"
+subject = "stage_1->stage_2:controls.mesh_delta_coeff"
+warning_code = "CFG-STAGE-001:stage_1->stage_2:controls.mesh_delta_coeff"
+severity = "warn"
+effective_value = 0.5
+stage_from = "stage_1"
+stage_to = "stage_2"
+old_value = 1.0
+new_value = 0.5
+sources = [
+  { loc = "rn:4", file = "rn", line = 4, key = "inlist_part1", text = "do_one inlist_part1 stage1.mod LOGS_stage1" },
+  { loc = "rn:5", file = "rn", line = 5, key = "inlist_part2", text = "do_one inlist_part2 stage2.mod LOGS_stage2" },
+  { loc = "inlist_part1:15", file = "inlist_part1", line = 15, key = "mesh_delta_coeff", text = "mesh_delta_coeff = 1.0d0" },
+  { loc = "inlist_part2:14", file = "inlist_part2", line = 14, key = "mesh_delta_coeff", text = "mesh_delta_coeff = 0.5d0" },
+]
+upstream_ref = "star/private/ctrls_io.f90:677,1505"
+
+[[expected_warnings]]
+id = "CFG-STAGE-001"
+subject = "stage_1->stage_2:star_job.create_pre_main_sequence_model"
+warning_code = "CFG-STAGE-001:stage_1->stage_2:star_job.create_pre_main_sequence_model"
+severity = "warn"
+effective_value = false
+stage_from = "stage_1"
+stage_to = "stage_2"
+old_value = true
+new_value = false
+sources = [
+  { loc = "rn:4", file = "rn", line = 4, key = "inlist_part1", text = "do_one inlist_part1 stage1.mod LOGS_stage1" },
+  { loc = "rn:5", file = "rn", line = 5, key = "inlist_part2", text = "do_one inlist_part2 stage2.mod LOGS_stage2" },
+  { loc = "inlist_part1:3", file = "inlist_part1", line = 3, key = "create_pre_main_sequence_model", text = "create_pre_main_sequence_model = .true." },
+]
+upstream_ref = "star/private/star_job_ctrls_io.f90:575,649; star/defaults/star_job.defaults:385"
+
+[[expected_warnings]]
+id = "CFG-STAGE-001"
+subject = "stage_1->stage_2:star_job.load_saved_model"
+warning_code = "CFG-STAGE-001:stage_1->stage_2:star_job.load_saved_model"
+severity = "warn"
+effective_value = true
+stage_from = "stage_1"
+stage_to = "stage_2"
+old_value = false
+new_value = true
+sources = [
+  { loc = "rn:4", file = "rn", line = 4, key = "inlist_part1", text = "do_one inlist_part1 stage1.mod LOGS_stage1" },
+  { loc = "rn:5", file = "rn", line = 5, key = "inlist_part2", text = "do_one inlist_part2 stage2.mod LOGS_stage2" },
+  { loc = "inlist_part2:3", file = "inlist_part2", line = 3, key = "load_saved_model", text = "load_saved_model = .true." },
+]
+upstream_ref = "star/private/star_job_ctrls_io.f90:575,678; star/defaults/star_job.defaults:358"
+
+[[expected_warnings]]
+id = "CFG-STAGE-001"
+subject = "stage_1->stage_2:star_job.load_model_filename"
+warning_code = "CFG-STAGE-001:stage_1->stage_2:star_job.load_model_filename"
+severity = "warn"
+effective_value = "stage1.mod"
+stage_from = "stage_1"
+stage_to = "stage_2"
+old_value = "undefined"
+new_value = "stage1.mod"
+sources = [
+  { loc = "rn:4", file = "rn", line = 4, key = "inlist_part1", text = "do_one inlist_part1 stage1.mod LOGS_stage1" },
+  { loc = "rn:5", file = "rn", line = 5, key = "inlist_part2", text = "do_one inlist_part2 stage2.mod LOGS_stage2" },
+  { loc = "inlist_part2:4", file = "inlist_part2", line = 4, key = "load_model_filename", text = "load_model_filename = 'stage1.mod'" },
+]
+upstream_ref = "star/private/star_job_ctrls_io.f90:575,679; star/defaults/star_job.defaults:359"
+
+[[expected_warnings]]
+id = "CFG-STAGE-001"
+subject = "stage_1->stage_2:star_job.save_model_filename"
+warning_code = "CFG-STAGE-001:stage_1->stage_2:star_job.save_model_filename"
+severity = "warn"
+effective_value = "stage2.mod"
+stage_from = "stage_1"
+stage_to = "stage_2"
+old_value = "stage1.mod"
+new_value = "stage2.mod"
+sources = [
+  { loc = "rn:4", file = "rn", line = 4, key = "inlist_part1", text = "do_one inlist_part1 stage1.mod LOGS_stage1" },
+  { loc = "rn:5", file = "rn", line = 5, key = "inlist_part2", text = "do_one inlist_part2 stage2.mod LOGS_stage2" },
+  { loc = "inlist_part1:5", file = "inlist_part1", line = 5, key = "save_model_filename", text = "save_model_filename = 'stage1.mod'" },
+  { loc = "inlist_part2:6", file = "inlist_part2", line = 6, key = "save_model_filename", text = "save_model_filename = 'stage2.mod'" },
+]
+upstream_ref = "star/private/star_job_ctrls_io.f90:575,1063; star/defaults/star_job.defaults:260"
+
+[[expected_provenance]]
+key = "controls.mesh_delta_coeff"
+namelist = "controls"
+effective_value = 0.5
+writes = [
+  { seq = 1, stage_id = "stage_1", kind = "InlistAssignment", value = 1.0, loc = "inlist_part1:15", file = "inlist_part1", line = 15 },
+  { seq = 2, stage_id = "stage_2", kind = "InlistAssignment", value = 0.5, loc = "inlist_part2:14", file = "inlist_part2", line = 14 },
+]
+
+[[expected_provenance]]
+key = "star_job.save_model_filename"
+namelist = "star_job"
+effective_value = "stage2.mod"
+writes = [
+  { seq = 1, stage_id = "stage_1", kind = "InlistAssignment", value = "stage1.mod", loc = "inlist_part1:5", file = "inlist_part1", line = 5 },
+  { seq = 2, stage_id = "stage_2", kind = "InlistAssignment", value = "stage2.mod", loc = "inlist_part2:6", file = "inlist_part2", line = 6 },
+]

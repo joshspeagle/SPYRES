@@ -16,13 +16,14 @@ use crate::controls::{
 use crate::init::load_model::resolve_model_path;
 use crate::inlist::parser::InlistBundle;
 use crate::inlist::runner::{DefaultStarExtras, RspBuildOutcome, StarExtras};
-use crate::io::model_io::read_mod_str_with_dir;
+use crate::io::model_io::read_mod_str_with_net_hook;
 use crate::io::rsp_map::{
     format_rsp_map_header, format_rsp_map_rows, parse_rsp_map_columns,
     resolve_rsp_map_column_names,
 };
 use crate::rsp::build::{
-    do_rsp_build_model, finish_rsp_build_model, new_rsp_star,
+    do_rsp_build_model_with_extras, finish_rsp_build_model,
+    new_rsp_star_with_extras,
 };
 use crate::rsp::def::RspDerivedConsts;
 use crate::rsp::eos_kap::{get_surf_p_t_kap, RspChemCache};
@@ -95,6 +96,7 @@ pub(crate) enum InitRspOutcome {
 pub(crate) fn init_rsp_model_from_bundle(
     bundle: &InlistBundle,
     existing_model: &mut Option<StarModel>,
+    hooks: &crate::state::hydro_state::HydroAuxState,
     extras: &mut dyn StarExtras,
 ) -> Result<InitRspOutcome, StarError> {
     let job = &bundle.job;
@@ -116,11 +118,13 @@ pub(crate) fn init_rsp_model_from_bundle(
             // `build_rsp_model` (`star/private/rsp.f90:70-136`): the star is
             // set up, the hook builds on it (typically through
             // `star_do1_rsp_build`), and the build is finished.
-            let mut model = new_rsp_star(
+            let mut model = new_rsp_star_with_extras(
                 controls.clone(),
                 job.clone(),
-                bundle.eos_config,
+                &bundle.eos_config,
                 bundle.kap_config.clone(),
+                Some((bundle, hooks)),
+                extras,
             )?;
             match extras.other_rsp_build_model(&mut model, bundle)? {
                 Some(RspBuildOutcome::Built) => {}
@@ -136,19 +140,26 @@ pub(crate) fn init_rsp_model_from_bundle(
             finish_rsp_build_model(&mut model)?;
             model
         } else {
-            let (m, _) = do_rsp_build_model(
+            let (m, _) = do_rsp_build_model_with_extras(
                 controls.clone(),
                 job.clone(),
-                bundle.eos_config,
-                bundle.kap_config.clone(),
                 // `do_LINA` writes into `s% log_directory`
                 // (`star/private/rsp_build.f90:234`, `star/private/rsp_lina.f90:1077`).
                 Some(
                     &bundle.case_dir.join(controls.output.log_directory.trim()),
                 ),
+                bundle,
+                hooks,
+                extras,
             )?;
             m
         };
+        // Preserve `&controls` namelist state from `star_setup` before
+        // `do_star_job_controls_after` and `extras_startup`
+        // (`star/job/run_star_support.f90:382-383, 446-447, 459-460`,
+        // `star/private/ctrls_io.f90:595-611`).
+        model.controls_namelist =
+            Some(crate::init::job_init::controls_namelist_from_bundle(bundle));
         rsp_star_job_controls_after(&mut model, bundle, false, extras)?;
         model.save_old_values();
         crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
@@ -178,6 +189,13 @@ pub(crate) fn init_rsp_model_from_bundle(
             }
             prev.eos_config = bundle.eos_config;
             prev.kap_config = bundle.kap_config.clone();
+            // Preserve `&controls` namelist state from `star_setup` before
+            // `do_star_job_controls_after` and `extras_startup`
+            // (`star/job/run_star_support.f90:382-383, 446-447, 459-460`,
+            // `star/private/ctrls_io.f90:595-611`).
+            prev.controls_namelist = Some(
+                crate::init::job_init::controls_namelist_from_bundle(bundle),
+            );
             rsp_star_job_controls_after(&mut prev, bundle, false, extras)?;
             crate::inlist::runner::install_star_aux_hooks(&*extras, &mut prev);
             rsp_finish_before_evolve(&mut prev, job, false, extras)?;
@@ -205,11 +223,44 @@ pub(crate) fn init_rsp_model_from_bundle(
                 mod_path.display()
             ))
         })?;
-        let mut m = read_mod_str_with_dir(
+        let mut net_hook = |mod_controls: &crate::controls::StarControls,
+                            mod_job: &StarJobControls,
+                            pre_species: usize,
+                            pre_mstar: f64,
+                            pre_xmstar: f64,
+                            pre_m_center: f64| {
+            let mod_net = mod_job.net_name.trim_end().to_string();
+            let net_shell = crate::init::job_init::run_model_builder_set_net(
+                crate::init::job_init::ModelBuilderNetShellSpec {
+                    controls: mod_controls.clone(),
+                    job: mod_job.clone(),
+                    net_name: &mod_net,
+                    pre_species,
+                    pre_nz: 0,
+                    masses: (pre_mstar, pre_xmstar, pre_m_center),
+                    eos_config: bundle.eos_config,
+                    kap_config: bundle.kap_config.clone(),
+                    bundle,
+                    hooks,
+                    rates_run: None,
+                    initial_xtra: None,
+                },
+                extras,
+            )
+            .inspect_err(|_| {
+                println!(
+                    " do_read_saved_model failed in set_net for net_name = {mod_net}"
+                );
+            })?;
+            Ok(net_shell)
+        };
+        let mut m = read_mod_str_with_net_hook(
             &text,
             controls.clone(),
             job.clone(),
             Some(&bundle.case_dir),
+            Some(&mut net_hook),
+            true,
         )?;
         if m.controls.rsp_flag {
             // `if (s% dt_next < 0) s% dt_next = yrs_for_init_timestep(s)*secyer`
@@ -232,7 +283,13 @@ pub(crate) fn init_rsp_model_from_bundle(
             crate::init::job_init::zero_extra_heat(&mut m);
             rsp_setup_model(&mut m, false, false)?;
             // `do_star_job_controls_after` follows `model_builder`, whose
-            // `finish_load_model` ran the `RSP` set-up above.
+            // `finish_load_model` ran the `RSP` set-up above; preserve
+            // `&controls` namelist state before `do_star_job_controls_after`
+            // and `extras_startup` (`star/job/run_star_support.f90:382-383,
+            // 446-447, 459-460`, `star/private/ctrls_io.f90:595-611`).
+            m.controls_namelist = Some(
+                crate::init::job_init::controls_namelist_from_bundle(bundle),
+            );
             rsp_star_job_controls_after(&mut m, bundle, false, extras)?;
             m.save_old_values();
             rsp_finish_before_evolve(&mut m, job, false, extras)?;
@@ -526,7 +583,9 @@ pub(crate) fn rsp_finish_load_model(
 ///
 /// # Errors
 /// `set_phase_of_evolution`'s checks.
-pub(crate) fn model_builder_rsp_tail(model: &mut StarModel) -> Result<(), StarError> {
+pub(crate) fn model_builder_rsp_tail(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
     // `star/private/init.f90:1052-1053`: caps `dt_next` only. The reference
     // object computes `secyer*max_years` first and then `minsd dt_next` into
     // it (`star/make/init.o:0x8f0`), so a NaN `dt_next` comes through.
@@ -1081,16 +1140,21 @@ pub(crate) fn set_random_velocities(
 
 /// Executes post-step 3D map output and history file switching when
 /// `RSP_write_map` is enabled (`add_to_map` and `read_map_specs` in
-/// `star/private/rsp.f90:495-637`).
+/// `star/private/rsp.f90:493-637`).
+///
+/// Matches MESA upstream by reading `model`'s stored `extra_profile_col_*`
+/// fields (populated only when `pgstar_flag = true`,
+/// `star/private/pgstar_full.f90:1395-1409`), rather than evaluating
+/// `extras.extra_profile_columns` freshly.
 ///
 /// # Errors
 /// Returns [`StarError`] if `RSP_map_columns_filename` cannot be opened or
-/// parsed, `extra_profile_columns` fails, or map file I/O fails.
+/// parsed, or map file I/O fails.
 pub fn rsp_after_step_map(
     model: &mut StarModel,
     case_dir: &Path,
     log_dir: Option<&Path>,
-    extras: &dyn StarExtras,
+    _extras: &dyn StarExtras,
 ) -> Result<(), StarError> {
     if !model.controls.rsp_flag || !model.controls.rsp.write_map {
         return Ok(());
@@ -1100,7 +1164,12 @@ pub fn rsp_after_step_map(
     let ip = model.aux.rsp.num_periods as isize;
 
     if ip + 1 >= npch1 && ip < npch2 {
-        let extra_cols = extras.extra_profile_columns(model)?;
+        let extra_cols: Vec<(String, Vec<f64>)> = model
+            .extra_profile_col_names()
+            .iter()
+            .zip(model.extra_profile_col_vals().iter())
+            .map(|(name, vals)| (name.clone(), vals.clone()))
+            .collect();
         let extra_names: Vec<&str> =
             extra_cols.iter().map(|(name, _)| name.trim()).collect();
 

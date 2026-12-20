@@ -646,7 +646,7 @@ pub(super) fn record_logs_step_with_extras(
             Vec::new()
         };
     let hist_cols = if hist_due {
-        extras.extra_history_columns(model)
+        extras.extra_history_columns(model)?
     } else {
         Vec::new()
     };

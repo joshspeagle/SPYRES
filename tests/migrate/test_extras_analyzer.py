@@ -510,17 +510,20 @@ end module run_binary_extras
     assert fields["star:xa"].read_count == 1
     assert fields["star:xa"].write_count == 1
     assert fields["star:lxtra"].access == FieldAccessKind.WRITE
-    assert fields["star:job%new_mass"].access == FieldAccessKind.WRITE
-    assert fields["star:job%new_mass"].parent_field_key == "star:job"
-    assert fields["star:job%new_mass"].parent_status == "ported"
+    assert fields["star_job:new_mass"].access == FieldAccessKind.WRITE
+    assert fields["star_job:new_mass"].mapped is True
+    assert fields["star_job:new_mass"].map_kind == "control"
+    assert fields["star_job:new_mass"].field_name == "job%new_mass"
+    assert fields["star_job:new_mass"].parent_field_key == "star:job"
+    assert fields["star_job:new_mass"].parent_status == "ported"
 
     payload = rep.to_dict()
     assert json.loads(json.dumps(payload))["suite"] == "binary"
     assert {f.mesa_key for f in rep.written_fields} == {
-        "star:job%new_mass",
         "star:lxtra",
         "star:star_age",
         "star:xa",
+        "star_job:new_mass",
     }
     assert "binary:separation" in {f.mesa_key for f in rep.read_only_fields}
     assert "star:xa" in {f.mesa_key for f in rep.read_fields}

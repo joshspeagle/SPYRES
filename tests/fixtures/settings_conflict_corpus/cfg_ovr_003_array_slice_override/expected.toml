@@ -1,0 +1,39 @@
+id = "cfg_ovr_003_array_slice_override"
+warning_class = "overwrite"
+description = "Leading-element array slice overshoot_f(:) = 0.016d0 overridden on slot (1) while sibling slot (2) stays unwarned."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-OVR-003"
+subject = "controls.overshoot_f(1)"
+warning_code = "CFG-OVR-003:controls.overshoot_f(1)"
+severity = "warn"
+effective_value = 0.014
+sources = [
+  { loc = "inlist:23", file = "inlist", line = 23, key = "overshoot_f", text = "overshoot_f(:) = 0.016d0" },
+  { loc = "inlist:25", file = "inlist", line = 25, key = "overshoot_f", text = "overshoot_f(1) = 0.014d0" },
+]
+upstream_ref = "star/defaults/controls.defaults:2713"
+
+[[expected_provenance]]
+key = "controls.overshoot_f(1)"
+namelist = "controls"
+subscript = "1"
+effective_value = 0.014
+writes = [
+  { seq = 1, stage_id = "stage_1", kind = "InlistAssignment", value = 0.016, loc = "inlist:23", file = "inlist", line = 23 },
+  { seq = 2, stage_id = "stage_1", kind = "InlistAssignment", value = 0.014, loc = "inlist:25", file = "inlist", line = 25 },
+]
+
+[[expected_provenance]]
+key = "controls.overshoot_f(2)"
+namelist = "controls"
+subscript = "2"
+effective_value = 0.01
+writes = [
+  { seq = 1, stage_id = "stage_1", kind = "InlistAssignment", value = 0.01, loc = "inlist:24", file = "inlist", line = 24 },
+]

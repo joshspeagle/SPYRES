@@ -643,7 +643,7 @@ def _process_lhs_target(
     line: int,
     accesses: list[RawMemberAccess],
 ) -> None:
-    """Record a write if ``lhs`` is a complete ``s%...``/``b%...`` target."""
+    """Record a write if ``lhs`` is a full ``s%...``/``b%...`` target."""
     target_roots = star_vars | binary_vars
     parsed = _parse_designator(lhs, 0)
     if (

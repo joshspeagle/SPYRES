@@ -37,6 +37,11 @@
 //! header line `# restarts: recorded` marks a dump that writes these
 //! records.
 //!
+//! `SPYRES_STEPDUMP_EVERY_CALL` (any value but empty or `0`) writes the
+//! `STATE`, `DM`, `AUX` and `EQU` records at every solver call instead of
+//! only at the first call of a model. It matches the every-call MESA overlay
+//! of `benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/` (#342).
+//!
 //! The dump only reads solver state: it changes no value, branch or order of
 //! arithmetic.
 //!
@@ -412,6 +417,17 @@ pub fn stage_dump_complete() -> bool {
     let Some(mtx) = dump() else { return false };
     let Ok(st) = mtx.lock() else { return false };
     st.is_stage_dump_complete()
+}
+
+/// Returns `true` when `SPYRES_STEPDUMP_EVERY_CALL` asks for the per-zone
+/// records at every solver call, not only the first call of a model.
+#[must_use]
+pub(crate) fn every_call() -> bool {
+    static EVERY_CALL: OnceLock<bool> = OnceLock::new();
+    *EVERY_CALL.get_or_init(|| {
+        std::env::var("SPYRES_STEPDUMP_EVERY_CALL")
+            .is_ok_and(|v| !v.trim().is_empty() && v.trim() != "0")
+    })
 }
 
 /// Returns `true` when `SPYRES_STEPDUMP` is set, so callers can skip

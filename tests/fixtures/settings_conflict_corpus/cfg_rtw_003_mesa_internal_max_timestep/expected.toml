@@ -1,0 +1,54 @@
+id = "cfg_rtw_003_mesa_internal_max_timestep"
+warning_class = "runtime_write"
+description = "MESA-internal evolve hi-T limiter writes controls.max_years_for_timestep and controls.max_timestep at note severity (does not fail --strict-config)."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = true
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-RTW-003"
+subject = "controls.max_years_for_timestep@evolve_hi_t_limit"
+warning_code = "CFG-RTW-003:controls.max_years_for_timestep@evolve_hi_t_limit"
+severity = "note"
+effective_value = 100.0
+prior_value = 10000.0
+site_id = "evolve:hi_t_max_timestep"
+sources = [
+  { loc = "inlist:13", file = "inlist", line = 13, key = "max_years_for_timestep", text = "max_years_for_timestep = 1.0d4" },
+  { loc = "inlist:14", file = "inlist", line = 14, key = "max_timestep_hi_T_limit", text = "max_timestep_hi_T_limit = 1.0d5" },
+  { loc = "inlist:15", file = "inlist", line = 15, key = "hi_T_max_years_for_timestep", text = "hi_T_max_years_for_timestep = 1.0d2" },
+]
+upstream_ref = "star/private/evolve.f90:705-709"
+
+[[expected_warnings]]
+id = "CFG-RTW-003"
+subject = "controls.max_timestep@evolve_hi_t_limit"
+warning_code = "CFG-RTW-003:controls.max_timestep@evolve_hi_t_limit"
+severity = "note"
+effective_value = 3155760000.0
+prior_value = 0.0
+site_id = "evolve:hi_t_max_timestep"
+sources = [
+  { loc = "inlist:14", file = "inlist", line = 14, key = "max_timestep_hi_T_limit", text = "max_timestep_hi_T_limit = 1.0d5" },
+  { loc = "inlist:15", file = "inlist", line = 15, key = "hi_T_max_years_for_timestep", text = "hi_T_max_years_for_timestep = 1.0d2" },
+]
+upstream_ref = "star/private/evolve.f90:705-710"
+
+[[expected_provenance]]
+key = "controls.max_years_for_timestep"
+namelist = "controls"
+effective_value = 100.0
+writes = [
+  { seq = 1, stage_id = "stage_1", kind = "InlistAssignment", value = 10000.0, loc = "inlist:13", file = "inlist", line = 13 },
+  { seq = 2, stage_id = "stage_1", kind = "MesaInternalWrite", value = 100.0, loc = "inlist:15", file = "inlist", line = 15 },
+]
+
+[[expected_provenance]]
+key = "controls.max_timestep"
+namelist = "controls"
+effective_value = 3155760000.0
+writes = [
+  { seq = 1, stage_id = "stage_1", kind = "MesaInternalWrite", value = 3155760000.0, loc = "inlist:15", file = "inlist", line = 15 },
+]

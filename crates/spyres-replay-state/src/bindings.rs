@@ -414,8 +414,8 @@ fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
     let dt = m.dt;
     fill_d_eps_grav_dx_cell(m, k, used_std, inc_comp, dt);
     // `other_eps_grav` runs after the standard calculation and before
-    // `eps_grav_factor` (`star/private/eps_grav.f90:60-67`; matches
-    // `spyres-star/src/hydro/eps_grav.rs:455-457`).
+    // `eps_grav_factor` (`star/private/eps_grav.f90:60-64`; matches
+    // `spyres-star/src/hydro/eps_grav.rs`).
     if m.controls.use_other_eps_grav {
         spyres_star::state::star_other_a::null_other_eps_grav(m, k, dt)
             .map_err(|e| e.to_string())?;
@@ -902,7 +902,8 @@ pub fn get(fam: &str) -> Option<Binding> {
         // equation in hydro/eqns.rs assemble_henyey_system (not under
         // u_flag), so the binding runs it after the call in the same way.
         "EXPECTED_NON_HSE_TERM" => model(|m, k, _| {
-            let x = hydro::momentum::expected_non_hse_terms(m, k);
+            let x = hydro::momentum::expected_non_hse_terms(m, k)
+                .map_err(|e| e.to_string())?;
             if !m.controls.u_flag {
                 let drag = hydro::momentum::dvdt_drag_value(m, k);
                 *m.aux
@@ -956,7 +957,7 @@ pub fn get(fam: &str) -> Option<Binding> {
         // routine_map: get_face_weights -> mesh.rs StarModel::get_face_weights
         // (live in momentum, MLT, TDC and Riemann code).
         "GET_FACE_WEIGHTS" => model(|m, k, _| {
-            let (alfa, beta) = m.get_face_weights(k);
+            let (alfa, beta) = m.get_face_weights(k).map_err(|e| e.to_string())?;
             Ok(vec![
                 ("alfa", Value::Real(alfa)),
                 ("beta", Value::Real(beta)),

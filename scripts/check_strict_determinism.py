@@ -16,12 +16,14 @@ Implements Items 15 and 16 of `#165` and the uncapped campaign extension (#144):
    `--cases`, `--suite`/`--case`) remain supported.
 3. Supports `--json-out <path>` to emit a machine-portable summary JSON and
    `--compare <json_a> <json_b>` to gate cross-architecture (`x86_64` vs
-   `aarch64`) bit-identity in CI.
+   `aarch64`) bit-identity in CI, masking the volatile run `date` header value
+   with a fixed placeholder before computing byte lengths and digests while
+   preserving the observed raw dates in JSON metadata.
 4. With `--repeat N` (N > 1), runs the 1-thread and 4-thread pair N times per
    case, records every mismatch instead of stopping at the first, checks that
-   every run of a case gives the same history digest, and keeps the history
-   files of each run under `--keep-outputs` (a stress check for intermittent
-   mismatches). The exit status is 1 when any run differs.
+   every run of a case gives the same normalized history digest, and keeps the
+   history files of each run under `--keep-outputs` (a stress check for
+   intermittent mismatches). The exit status is 1 when any run differs.
 """
 
 from __future__ import annotations
@@ -55,12 +57,116 @@ _DEFAULT_CASES: tuple[tuple[str, str], ...] = (
     ("binary", "jdot_gr_check"),
 )
 _DEFAULT_STEPS: int | None = None
+_DATE_HEADER_PLACEHOLDER = '"00000000"'
+_HEADER_VALUE_TOKEN_RE = re.compile(r'"[^"]*"|\S+')
+
+
+def _mask_header_date(
+    raw_bytes: bytes,
+    rel: str,
+    *,
+    require_strict_backend: bool,
+) -> tuple[bytes, str]:
+    """Normalize the MESA header ``date`` column value before hashing.
+
+    Raises:
+        RuntimeError: If the file header is malformed, misses or duplicates
+            the ``date`` column, or fails the ``math_backend = "strict"`` check.
+    """
+    try:
+        text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as err:
+        raise RuntimeError(f"{rel} is not valid UTF-8: {err}") from err
+
+    lines = text.splitlines(keepends=True)
+    if len(lines) < 3:
+        raise RuntimeError(
+            f"{rel} header has fewer than 3 lines: {lines[:4]!r}"
+        )
+
+    header_names = lines[1].split()
+    tokens = list(_HEADER_VALUE_TOKEN_RE.finditer(lines[2]))
+    if len(tokens) != len(header_names):
+        raise RuntimeError(
+            f"{rel} header column/value count mismatch: "
+            f"{len(header_names)} names vs {len(tokens)} values"
+        )
+
+    if require_strict_backend:
+        mb_indices = [
+            idx
+            for idx, name in enumerate(header_names)
+            if name == "math_backend"
+        ]
+        if len(mb_indices) != 1 or tokens[mb_indices[0]].group(0) != '"strict"':
+            raise RuntimeError(
+                f'{rel} header missing math_backend="strict": {lines[:4]!r}'
+            )
+
+    date_indices = [
+        idx for idx, name in enumerate(header_names) if name == "date"
+    ]
+    if not date_indices:
+        raise RuntimeError(
+            f"{rel} header missing required 'date' column: {lines[1]!r}"
+        )
+    if len(date_indices) > 1:
+        raise RuntimeError(
+            f"{rel} header has duplicate 'date' columns: {lines[1]!r}"
+        )
+
+    date_match = tokens[date_indices[0]]
+    raw_token = date_match.group(0)
+    if not (
+        len(raw_token) >= 3
+        and raw_token.startswith('"')
+        and raw_token.endswith('"')
+    ):
+        raise RuntimeError(
+            f"{rel} header 'date' value must be a non-empty quoted token, "
+            f"got {raw_token!r}"
+        )
+    raw_date = raw_token[1:-1]
+    if not raw_date or any(ch.isspace() for ch in raw_date):
+        raise RuntimeError(
+            f"{rel} header 'date' value is empty or contains whitespace: "
+            f"{raw_token!r}"
+        )
+
+    line3 = lines[2]
+    lines[2] = (
+        line3[: date_match.start()]
+        + _DATE_HEADER_PLACEHOLDER
+        + line3[date_match.end() :]
+    )
+    return "".join(lines).encode("utf-8"), raw_date
+
+
+def _comparable_file_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """Return digest fields of a file entry, excluding volatile ``raw_date``."""
+    return {k: v for k, v in entry.items() if k != "raw_date"}
+
+
+def _comparable_files(
+    files: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Strip volatile per-file ``raw_date`` metadata before digest equality."""
+    return {rel: _comparable_file_entry(entry) for rel, entry in files.items()}
+
+
+def _comparable_case_record(rec: dict[str, Any]) -> dict[str, Any]:
+    """Strip volatile raw date metadata from one case record before compare."""
+    normalized = {k: v for k, v in rec.items() if k != "history_4t_raw_dates"}
+    raw_files = normalized.get("history_files")
+    if isinstance(raw_files, dict):
+        normalized["history_files"] = _comparable_files(raw_files)
+    return normalized
 
 
 def _collect_history_digests(
     out_dir: pathlib.Path, suite: str
 ) -> dict[str, dict[str, Any]]:
-    """Verify ``strict`` header and hash all history logs in ``out_dir``."""
+    """Verify ``strict`` header, mask ``date``, and hash history logs."""
     candidates: list[pathlib.Path] = []
     if suite == "binary":
         bh = out_dir / "binary_history.data"
@@ -86,16 +192,15 @@ def _collect_history_digests(
         candidates, key=lambda p: p.relative_to(out_dir).as_posix()
     ):
         rel = path.relative_to(out_dir).as_posix()
-        if path.name == "history.data":
-            lines = path.read_text(encoding="utf-8").splitlines()
-            if len(lines) < 3 or '"strict"' not in lines[2]:
-                raise RuntimeError(
-                    f'{rel} header missing math_backend="strict": {lines[:4]!r}'
-                )
-        raw_bytes = path.read_bytes()
+        norm_bytes, raw_date = _mask_header_date(
+            path.read_bytes(),
+            rel,
+            require_strict_backend=(path.name == "history.data"),
+        )
         files[rel] = {
-            "bytes": len(raw_bytes),
-            "sha256": hashlib.sha256(raw_bytes).hexdigest(),
+            "bytes": len(norm_bytes),
+            "sha256": hashlib.sha256(norm_bytes).hexdigest(),
+            "raw_date": raw_date,
         }
     return files
 
@@ -232,7 +337,7 @@ def _parse_trace_summary(stdout: str) -> tuple[str, int]:
 def _measure_case(
     suite: str, case: str, max_steps: int | None
 ) -> dict[str, Any]:
-    """Run 1t vs 4t strict trace for one case and assert byte-identity."""
+    """Run 1t vs 4t strict trace for one case and assert normalized identity."""
     sha_1t, bytes_1t, files_1t, term_1t, steps_1t = _run_strict_evolution(
         suite, case, max_steps, threads=1
     )
@@ -242,7 +347,7 @@ def _measure_case(
     identical = (
         sha_1t == sha_4t
         and bytes_1t == bytes_4t
-        and files_1t == files_4t
+        and _comparable_files(files_1t) == _comparable_files(files_4t)
         and term_1t == term_4t
         and steps_1t == steps_4t
     )
@@ -252,7 +357,12 @@ def _measure_case(
             f"1t={sha_1t} ({bytes_1t} B, {steps_1t} steps, {term_1t}) vs "
             f"4t={sha_4t} ({bytes_4t} B, {steps_4t} steps, {term_4t})"
         )
-    return {
+    raw_dates_4t = {
+        rel: str(entry["raw_date"])
+        for rel, entry in files_4t.items()
+        if "raw_date" in entry
+    }
+    record: dict[str, Any] = {
         "suite": suite,
         "case": case,
         "max_steps": max_steps,
@@ -265,6 +375,9 @@ def _measure_case(
         "history_files": files_1t,
         "thread_1_vs_4_byte_identical": identical,
     }
+    if raw_dates_4t:
+        record["history_4t_raw_dates"] = raw_dates_4t
+    return record
 
 
 def _stress_case(
@@ -317,12 +430,21 @@ def _stress_case(
                     "termination_code": term,
                 }
             )
+            comp_files = _comparable_files(files)
+            comp_first = _comparable_files(first[2])
             differs = sorted(
                 rel
-                for rel in set(files) | set(first[2])
-                if files.get(rel) != first[2].get(rel)
+                for rel in set(comp_files) | set(comp_first)
+                if comp_files.get(rel) != comp_first.get(rel)
             )
             entry["files_differing_from_first"] = differs
+            raw_dates = {
+                rel: str(item["raw_date"])
+                for rel, item in files.items()
+                if "raw_date" in item
+            }
+            if raw_dates:
+                entry["raw_dates"] = raw_dates
             identical = (
                 sha == first[0] and term == first[3] and steps == first[4]
             )
@@ -476,12 +598,29 @@ def _check_cross_record_equality(
     ok = True
     for idx, rec in enumerate(records[1:], start=1):
         for key in keys:
-            if rec.get(key) != base.get(key):
+            rec_val = rec.get(key)
+            base_val = base.get(key)
+            if key == "cases":
+                if isinstance(rec_val, list):
+                    rec_val = [
+                        _comparable_case_record(item)
+                        if isinstance(item, dict)
+                        else item
+                        for item in rec_val
+                    ]
+                if isinstance(base_val, list):
+                    base_val = [
+                        _comparable_case_record(item)
+                        if isinstance(item, dict)
+                        else item
+                        for item in base_val
+                    ]
+            if rec_val != base_val:
                 sys.stderr.write(
                     f"MISMATCH on `{key}` between {paths[0].name} "
-                    f"({base.get('os')}/{base.get('arch')}: {base.get(key)!r}) "
+                    f"({base.get('os')}/{base.get('arch')}: {base_val!r}) "
                     f"and {paths[idx].name} "
-                    f"({rec.get('os')}/{rec.get('arch')}: {rec.get(key)!r})\n"
+                    f"({rec.get('os')}/{rec.get('arch')}: {rec_val!r})\n"
                 )
                 ok = False
     return ok

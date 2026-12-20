@@ -107,9 +107,10 @@ pub fn eval_current_y_and_z(
             }
         }
     }
+    // `star/private/star_utils.f90:239-240`: x86 arithmetic NaN -> `0xFFF8000000000000`.
     let total_mass_z = total_mass - (total_mass_h + total_mass_he);
-    let z_avg = total_mass_z / total_mass;
-    let y_avg = total_mass_he / total_mass;
+    let z_avg = spyres_math::f_div_mesa(total_mass_z, total_mass);
+    let y_avg = spyres_math::f_div_mesa(total_mass_he, total_mass);
     Ok((y_avg, z_avg))
 }
 
@@ -183,7 +184,8 @@ pub fn eval_current_abundance(
         total_mass += cell_mass;
         jmass += cell_mass * model.cell_xa(k)[j];
     }
-    Ok(jmass / total_mass)
+    // `star/private/star_utils.f90:285`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+    Ok(spyres_math::f_div_mesa(jmass, total_mass))
 }
 
 /// Adjusts two species' mass fractions across `nzlo..=nzhi` (0-based inclusive)

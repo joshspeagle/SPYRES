@@ -166,18 +166,24 @@ fn parse_history_exact_hex(tsv: &str) -> Vec<HistoryHexCell> {
 }
 
 fn ulp_distance(a: f64, b: f64) -> u64 {
-    fn to_ordered(x: f64) -> i64 {
-        let bits = x.to_bits().cast_signed();
-        if bits < 0 {
-            i64::MIN.wrapping_sub(bits)
-        } else {
-            bits
-        }
-    }
-    if a.to_bits() == b.to_bits() {
+    const ABS_MASK: u64 = 0x7FFF_FFFF_FFFF_FFFF;
+    const INF_BITS: u64 = 0x7FF0_0000_0000_0000;
+    let ba = a.to_bits();
+    let bb = b.to_bits();
+    if ba == bb {
         return 0;
     }
-    to_ordered(a).abs_diff(to_ordered(b))
+    if (ba & ABS_MASK) > INF_BITS || (bb & ABS_MASK) > INF_BITS {
+        return u64::MAX;
+    }
+    let ordered = |bits: u64| -> u64 {
+        if (bits >> 63) != 0 {
+            !bits
+        } else {
+            bits | (1_u64 << 63)
+        }
+    };
+    ordered(ba).abs_diff(ordered(bb))
 }
 
 fn eval_scaled_time_and_age(

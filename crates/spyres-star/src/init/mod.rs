@@ -21,3 +21,5 @@ pub mod rn_parser;
 pub mod run_star_support_extra;
 pub mod set_flags_extra;
 pub mod zams;
+
+pub use job_init::start_run1_star;

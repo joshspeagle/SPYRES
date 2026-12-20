@@ -17,6 +17,7 @@ pub use run::{
 };
 #[cfg(test)]
 pub(crate) use track::failed_sample_result;
+pub(crate) use track::init_obs_controls_for_bundle;
 pub use track::run_single_astero_track_with_case_hooks;
 
 use spyres_star::inlist::runner::StageRunReport;
