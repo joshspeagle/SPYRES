@@ -31,6 +31,7 @@ import _release_config  # noqa: E402
 DEFAULT_MANIFEST_REL = "benchmarks/fortran_mesa/oracle_suites.toml"
 RECIPES_DIR_REL = "benchmarks/fortran_mesa/recipes"
 FORTRAN_MESA_REL = "benchmarks/fortran_mesa"
+ALLOWED_META_SUBDIRS: frozenset[str] = frozenset({"recipes"})
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -221,10 +222,36 @@ def load_oracle_manifest(manifest_path: pathlib.Path) -> OracleManifest:
     )
 
 
+def _git_ignored_subdirs(
+    repo_root: pathlib.Path, subdirs: set[str]
+) -> set[str]:
+    """Return subdirectory names under ``FORTRAN_MESA_REL`` ignored by git."""
+    if not subdirs or not (repo_root / ".git").exists():
+        return set()
+    rel_paths = [f"{FORTRAN_MESA_REL}/{sd}" for sd in sorted(subdirs)]
+    proc = subprocess.run(
+        ["git", "check-ignore", "-z", "--stdin"],
+        cwd=repo_root,
+        input="\0".join(rel_paths) + "\0",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return set()
+    prefix = f"{FORTRAN_MESA_REL}/"
+    ignored: set[str] = set()
+    for entry in proc.stdout.split("\0"):
+        if entry.startswith(prefix):
+            ignored.add(entry[len(prefix) :])
+    return ignored
+
+
 def _validate_subdir_catalog(
     *,
     manifest: OracleManifest,
     manifest_path: pathlib.Path,
+    repo_root: pathlib.Path,
     bm_dir: pathlib.Path,
     covered_subdirs: set[str],
 ) -> list[str]:
@@ -239,6 +266,14 @@ def _validate_subdir_catalog(
         if ms in seen_meta:
             errors.append(f"duplicate meta_subdir: {ms!r}")
         seen_meta.add(ms)
+        if ms not in ALLOWED_META_SUBDIRS:
+            allowed = sorted(ALLOWED_META_SUBDIRS)
+            errors.append(
+                f"disallowed meta_subdir {ms!r}; only {allowed} may be "
+                "listed in metadata.meta_subdirs (use "
+                "[[metadata.exempt_subdirs]] with a reason for other "
+                "non-suite directories)"
+            )
         if ms in covered_subdirs:
             errors.append(f"meta_subdir {ms!r} overlaps with covered_subdirs")
         if bm_exists and not (bm_dir / ms).is_dir():
@@ -265,12 +300,10 @@ def _validate_subdir_catalog(
             )
 
     if bm_exists:
-        disk_subdirs = {
-            p.name
-            for p in bm_dir.iterdir()
-            if p.is_dir() and not p.name.startswith(".")
-        }
-        accounted = covered_subdirs | seen_meta | seen_exempt
+        disk_subdirs = {p.name for p in bm_dir.iterdir() if p.is_dir()}
+        disk_subdirs -= _git_ignored_subdirs(repo_root, disk_subdirs)
+        allowed_meta = seen_meta & ALLOWED_META_SUBDIRS
+        accounted = covered_subdirs | allowed_meta | seen_exempt
         for sd in sorted(disk_subdirs - accounted):
             errors.append(
                 f"{FORTRAN_MESA_REL}/{sd}: uncatalogued subdirectory not "
@@ -371,6 +404,7 @@ def validate_oracle_manifest(
         _validate_subdir_catalog(
             manifest=manifest,
             manifest_path=manifest_path,
+            repo_root=repo_root,
             bm_dir=bm_dir,
             covered_subdirs=covered_subdirs,
         )

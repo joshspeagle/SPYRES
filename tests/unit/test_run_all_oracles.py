@@ -681,6 +681,7 @@ def _write_synthetic_oracle_repo(
     root: pathlib.Path,
     *,
     extra_subdirs: Sequence[str] = (),
+    meta_subdirs: Sequence[str] = ("recipes",),
     metadata_extra: str = "",
     exempt_toml: str = "",
 ) -> tuple[pathlib.Path, pathlib.Path]:
@@ -691,10 +692,11 @@ def _write_synthetic_oracle_repo(
     for sub in extra_subdirs:
         (bm_dir / sub).mkdir(parents=True, exist_ok=True)
     manifest = bm_dir / "oracle_suites.toml"
+    meta_toml = json.dumps(list(meta_subdirs))
     manifest.write_text(
         "schema_version = 1\n\n"
         "[metadata]\n"
-        'meta_subdirs = ["recipes"]\n'
+        f"meta_subdirs = {meta_toml}\n"
         f"{metadata_extra}"
         f"{exempt_toml}\n"
         "[[suites]]\n"
@@ -756,10 +758,10 @@ def test_validate_oracle_manifest_fails_closed_on_uncatalogued_subdir(
         extra_subdirs=("uncatalogued_dir", "build", ".hidden_cache"),
     )
     errors = run_all_oracles.validate_oracle_manifest(manifest, repo)
-    assert len(errors) == 2
+    assert len(errors) == 3
     assert any("uncatalogued_dir" in err for err in errors)
     assert any("build" in err for err in errors)
-    assert not any(".hidden_cache" in err for err in errors)
+    assert any(".hidden_cache" in err for err in errors)
 
     rc = run_all_oracles.main(
         ["--check", "--repo-root", str(repo), "--manifest", str(manifest)]
@@ -769,6 +771,7 @@ def test_validate_oracle_manifest_fails_closed_on_uncatalogued_subdir(
     assert "ERROR:" in captured.err
     assert "uncatalogued_dir" in captured.err
     assert "build" in captured.err
+    assert ".hidden_cache" in captured.err
 
     # Missing benchmarks/fortran_mesa directory also fails closed.
     empty_repo = tmp_path / "empty_repo"
@@ -777,6 +780,46 @@ def test_validate_oracle_manifest_fails_closed_on_uncatalogued_subdir(
         manifest, empty_repo
     )
     assert any("benchmarks/fortran_mesa" in err for err in missing_bm_errors)
+
+
+def test_validate_oracle_manifest_skips_only_gitignored_subdirs(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Only directories matched by ``git check-ignore`` are skipped."""
+    repo, manifest = _write_synthetic_oracle_repo(
+        tmp_path / "repo_gitignored",
+        extra_subdirs=("uncatalogued_dir", "build", ".hidden_cache"),
+    )
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / ".gitignore").write_text("build/\n", encoding="utf-8")
+
+    errors = run_all_oracles.validate_oracle_manifest(manifest, repo)
+    assert len(errors) == 2
+    assert any("uncatalogued_dir" in err for err in errors)
+    assert any(".hidden_cache" in err for err in errors)
+    assert not any("build" in err for err in errors)
+
+
+def test_validate_oracle_manifest_rejects_disallowed_meta_subdir(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Only pinned ``ALLOWED_META_SUBDIRS`` may bypass exempt reasons."""
+    repo, manifest = _write_synthetic_oracle_repo(
+        tmp_path / "repo_bad_meta",
+        extra_subdirs=("zz_new_oracle",),
+        meta_subdirs=("recipes", "zz_new_oracle"),
+    )
+    errors = run_all_oracles.validate_oracle_manifest(manifest, repo)
+    assert any("disallowed meta_subdir 'zz_new_oracle'" in e for e in errors)
+    assert any("zz_new_oracle: uncatalogued subdirectory" in e for e in errors)
+
+    rc = run_all_oracles.main(
+        ["--check", "--repo-root", str(repo), "--manifest", str(manifest)]
+    )
+    captured = capsys.readouterr()
+    assert rc != 0
+    assert "disallowed meta_subdir 'zz_new_oracle'" in captured.err
 
 
 def test_validate_oracle_manifest_accepts_valid_exempt_subdir(
@@ -963,7 +1006,7 @@ def _load_select_jobs_module() -> types.ModuleType:
 def test_ci_workflow_runs_oracle_catalog_check_and_triggers_on_changes() -> (
     None
 ):
-    """CI ``docs`` job runs ``run_all_oracles.py --check`` on catalog edits."""
+    """CI ``docs`` job runs ``run_all_oracles.py --check`` on every run."""
     ci_path = REPO_ROOT / ".github" / "workflows" / "ci.yml"
     ci_doc = yaml.safe_load(ci_path.read_text(encoding="utf-8"))
     assert isinstance(ci_doc, dict)
