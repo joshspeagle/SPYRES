@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Command-line interface for ``spyres map`` migration-map checks."""
+"""Command-line interface for ``spyres map`` validation and lookup."""
 
 from __future__ import annotations
 
@@ -9,7 +9,14 @@ import pathlib
 import sys
 from typing import NoReturn
 
-from spyres.migrate import check, extras_analyzer, resolver, store
+from spyres.migrate import (
+    check,
+    extras_analyzer,
+    lookup,
+    resolver,
+    schema,
+    store,
+)
 
 
 class _MapArgParser(argparse.ArgumentParser):
@@ -20,6 +27,41 @@ class _MapArgParser(argparse.ArgumentParser):
         self.exit(1, f"{self.prog}: error: {message}\n")
 
 
+def _add_common_map_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--map-dir",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Migration map fragment directory "
+            "(defaults to <repo-root>/benchmarks/migration_map)."
+        ),
+    )
+    parser.add_argument(
+        "--repo-root",
+        type=pathlib.Path,
+        default=None,
+        help="Repository root used to resolve rust_target paths.",
+    )
+    parser.add_argument(
+        "--github-snapshot",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "Offline GitHub snapshot JSON path "
+            "(defaults to <repo-root>/benchmarks/dashboard/"
+            "github_snapshot.json)."
+        ),
+    )
+    parser.add_argument(
+        "--no-routines",
+        action="store_true",
+        help=(
+            "Skip automatic routine_table wiring and read TOML fragments only."
+        ),
+    )
+
+
 def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
     """Construct the ``argparse.ArgumentParser`` for ``spyres map``.
 
@@ -27,7 +69,7 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
         prog: Program name displayed in usage and help text.
 
     Returns:
-        Configured argument parser with the ``check`` subcommand.
+        Configured argument parser with ``check`` and ``lookup`` subcommands.
     """
     parser = _MapArgParser(
         prog=prog,
@@ -39,45 +81,13 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
         "check",
         help="Validate TOML fragments, schema invariants, and Rust targets.",
     )
-    p_check.add_argument(
-        "--map-dir",
-        type=pathlib.Path,
-        default=None,
-        help=(
-            "Migration map fragment directory "
-            "(defaults to <repo-root>/benchmarks/migration_map)."
-        ),
-    )
-    p_check.add_argument(
-        "--repo-root",
-        type=pathlib.Path,
-        default=None,
-        help="Repository root used to resolve rust_target paths.",
-    )
+    _add_common_map_args(p_check)
     p_check.add_argument(
         "--mesa-dir",
         type=pathlib.Path,
         default=None,
         help=(
             "Optional MESA 26.4.1 root to verify mesa_source files and lines."
-        ),
-    )
-    p_check.add_argument(
-        "--github-snapshot",
-        type=pathlib.Path,
-        default=None,
-        help=(
-            "Offline GitHub snapshot JSON path "
-            "(defaults to <repo-root>/benchmarks/dashboard/"
-            "github_snapshot.json)."
-        ),
-    )
-    p_check.add_argument(
-        "--no-routines",
-        action="store_true",
-        help=(
-            "Skip automatic routine_table wiring and validate TOML fragments "
-            "only."
         ),
     )
     p_check.add_argument(
@@ -108,6 +118,47 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
         "--quiet",
         action="store_true",
         help="Suppress summary output when validation passes.",
+    )
+
+    p_lookup = sub.add_parser(
+        "lookup",
+        help="Search MESA controls, columns, hooks, fields, and routines.",
+    )
+    p_lookup.add_argument(
+        "query",
+        help=(
+            "Identifier or substring to search across MESA, Rust, Python, "
+            "and routine keys."
+        ),
+    )
+    p_lookup.add_argument(
+        "--kind",
+        choices=[k.value for k in schema.EntryKind],
+        default=None,
+        help="Filter results to one migration-map entry kind.",
+    )
+    p_lookup.add_argument(
+        "--status",
+        choices=[s.value for s in schema.MigrationStatus],
+        default=None,
+        help="Filter results to one migration status.",
+    )
+    p_lookup.add_argument(
+        "--exact",
+        action="store_true",
+        help="Match full identifiers/keys rather than substrings.",
+    )
+    p_lookup.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Maximum number of matches to return.",
+    )
+    _add_common_map_args(p_lookup)
+    p_lookup.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit lookup results as JSON on stdout.",
     )
 
     p_resolve = sub.add_parser(
@@ -233,7 +284,9 @@ def build_parser(prog: str = "spyres map") -> argparse.ArgumentParser:
     return parser
 
 
-def _run_check(args: argparse.Namespace) -> int:
+def _resolve_common_paths(
+    args: argparse.Namespace,
+) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path | None]:
     repo_root = (
         args.repo_root.resolve()
         if args.repo_root is not None
@@ -244,12 +297,17 @@ def _run_check(args: argparse.Namespace) -> int:
         if args.map_dir is not None
         else store.default_map_dir(repo_root)
     )
-    mesa_dir = args.mesa_dir.resolve() if args.mesa_dir is not None else None
     github_snapshot = (
         args.github_snapshot.resolve()
         if args.github_snapshot is not None
         else None
     )
+    return (repo_root, map_dir, github_snapshot)
+
+
+def _run_check(args: argparse.Namespace) -> int:
+    repo_root, map_dir, github_snapshot = _resolve_common_paths(args)
+    mesa_dir = args.mesa_dir.resolve() if args.mesa_dir is not None else None
     allowlist_path = (
         args.evidence_allowlist.resolve()
         if args.evidence_allowlist is not None
@@ -316,6 +374,52 @@ def _run_check(args: argparse.Namespace) -> int:
             f"{report.internal_write_count} internal write(s){warn_suffix}."
         )
     return 0
+
+
+def _run_lookup(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> int:
+    if not str(args.query).strip():
+        parser.error("query must not be empty")
+    if args.limit is not None and args.limit < 0:
+        parser.error("--limit must be non-negative")
+
+    repo_root, map_dir, github_snapshot = _resolve_common_paths(args)
+    if not repo_root.is_dir():
+        print(
+            f"ERROR: repository root is not a directory: {repo_root}",
+            file=sys.stderr,
+        )
+        return 1
+
+    try:
+        loaded = store.load_migration_map(
+            map_dir,
+            repo_root=repo_root,
+            include_routines=not args.no_routines,
+            github_snapshot=github_snapshot,
+        )
+    except store.MigrationLoadError as exc:
+        for err_line in str(exc).splitlines():
+            print(f"ERROR: {err_line}", file=sys.stderr)
+        return 1
+
+    report = lookup.build_lookup_report(
+        loaded.entries,
+        loaded.entry_origins,
+        args.query,
+        kind=args.kind,
+        status=args.status,
+        exact=args.exact,
+        limit=args.limit,
+        map_dir=str(map_dir),
+        repo_root=str(repo_root),
+    )
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
+    else:
+        print(lookup.format_lookup_text(report))
+    return 0 if report.matches else 1
 
 
 def _run_resolve(args: argparse.Namespace) -> int:
@@ -495,17 +599,25 @@ def main(
 ) -> int:
     """Run the ``spyres map`` CLI entrypoint.
 
+    Subcommands:
+        * ``check``: Exit ``0`` when checks pass, ``1`` on validation/usage
+          errors.
+        * ``lookup``: Exit ``0`` when at least one entry matches, and ``1`` on
+          zero matches, invalid arguments, or map load failures.
+
     Args:
         argv: Optional CLI argument list (defaults to ``sys.argv[1:]``).
         prog: Program name passed to the argument parser.
 
     Returns:
-        Exit code ``0`` when checks pass, ``1`` on validation or usage errors.
+        Exit code ``0`` on success, ``1`` on validation, load, or usage errors.
     """
     parser = build_parser(prog=prog)
     args = parser.parse_args(argv)
     if args.map_command == "check":
         return _run_check(args)
+    if args.map_command == "lookup":
+        return _run_lookup(args, parser)
     if args.map_command == "resolve":
         return _run_resolve(args)
     if args.map_command == "analyze-extras":

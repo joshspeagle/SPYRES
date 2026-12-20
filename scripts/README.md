@@ -80,8 +80,9 @@ release asset in `src/spyres/data/bundles.toml` (with its SHA-256 manifest in
 - `scripts/docs/`: `_common.py`, `mkdocs_hooks.py`, `brand.py`,
   `check_api_coverage.py`, `raw_benchmarks.py`,
   `render_coverage_map_page.py`, `render_known_gaps_page.py`,
-  `render_module_scorecard.py`, `render_pgstar_coverage.py`,
-  `render_case_status_history.py`, and `scripts/docs/figures/`
+  `render_migration_map_pages.py`, `render_module_scorecard.py`,
+  `render_pgstar_coverage.py`, `render_case_status_history.py`, and
+  `scripts/docs/figures/`
   (`_brand_style.py`, `build_docs_figures.py`, `wave{2,3a,3b,4,5}.py`).
 
 ### `scripts/ci/`, `scripts/autodiff/`, & `scripts/windows/`
