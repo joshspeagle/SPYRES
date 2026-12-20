@@ -60,12 +60,12 @@ class StarModel(_arrays.StarModelArrays):
     ) -> StarModel:
         """Load a Zero-Age Main Sequence (ZAMS) model (`get_zams_model`)."""
         rm = _rust.RustStarModel.from_zams(
-            float(initial_mass), float(initial_z), float(initial_y)
+            float(initial_mass),
+            float(initial_z),
+            float(initial_y),
+            bool(eval_hydro),
         )
-        inst = cls(rm)
-        if eval_hydro:
-            inst._finish_load_model()
-        return inst
+        return cls(rm)
 
     @classmethod
     def from_pre_ms(
@@ -84,11 +84,9 @@ class StarModel(_arrays.StarModelArrays):
             float(initial_y),
             float(t_c),
             float(d_log10_p),
+            bool(eval_hydro),
         )
-        inst = cls(rm)
-        if eval_hydro:
-            inst._finish_load_model(skip_net=True, skip_net_jacobian=True)
-        return inst
+        return cls(rm)
 
     @classmethod
     def from_mod_str(
@@ -96,49 +94,79 @@ class StarModel(_arrays.StarModelArrays):
         text: str,
         eval_hydro: bool = False,
         search_dir: str | pathlib.Path | None = None,
+        zbase: float | None = None,
     ) -> StarModel:
         """Parse an upstream MESA ASCII `.mod` string into a `StarModel`.
 
         Args:
             text: Contents of the `.mod` file.
-            eval_hydro: Evaluate hydro variables after loading.
+            eval_hydro: Run full `finish_load_model` (`restart=False`) after
+                loading.
             search_dir: Directory searched first for the model's network
                 file (for example a test case's own `.net`), before the
                 built-in network bundle.
+            zbase: Optional base metallicity overriding the `&kap` `-1.0`
+                default when set.
 
         Returns:
             The loaded `StarModel`.
         """
         sdir = None if search_dir is None else str(search_dir)
-        inst = cls(_rust.RustStarModel.from_mod_str(text, sdir))
-        if eval_hydro:
-            inst._finish_load_model()
-        return inst
+        zb = None if zbase is None else float(zbase)
+        return cls(
+            _rust.RustStarModel.from_mod_str(text, sdir, bool(eval_hydro), zb)
+        )
 
     @classmethod
     def from_mod_file(
-        cls, path: str | pathlib.Path, eval_hydro: bool = False
+        cls,
+        path: str | pathlib.Path,
+        eval_hydro: bool = False,
+        zbase: float | None = None,
     ) -> StarModel:
         """Read an ASCII `.mod` file from disk into a `StarModel`.
 
         The model's network is looked up first in the file's own directory,
         then in the built-in network bundle.
+
+        Args:
+            path: Path to the `.mod` file.
+            eval_hydro: Run full `finish_load_model` (`restart=False`) after
+                loading.
+            zbase: Optional base metallicity overriding the `&kap` `-1.0`
+                default when set.
+
+        Returns:
+            The loaded `StarModel`.
         """
         path = pathlib.Path(path)
         text = path.read_text(encoding="utf-8")
         return cls.from_mod_str(
-            text, eval_hydro=eval_hydro, search_dir=path.parent
+            text, eval_hydro=eval_hydro, search_dir=path.parent, zbase=zbase
         )
 
     @classmethod
     def from_photo_bytes(
         cls, data: bytes, eval_hydro: bool = False
     ) -> StarModel:
-        """Restore a `StarModel` from binary `.photo` restart bytes."""
-        inst = cls(_rust.RustStarModel.from_photo_bytes(data))
-        if eval_hydro:
-            inst._finish_load_model()
-        return inst
+        """Restore a `StarModel` from binary `.photo` restart bytes.
+
+        With `eval_hydro=False` (default), preserves the decoded snapshot
+        flags and state verbatim for bit-exact continuation. With
+        `eval_hydro=True`, applies MESA restart semantics
+        (`doing_first_model_after_restart=True`,
+        `finish_load_model(restart=True)`, and the `max_years_for_timestep`
+        cap on `dt_next`).
+
+        Args:
+            data: Serialized `.photo` bytes.
+            eval_hydro: Run full MESA restart `finish_load_model` after
+                decoding (`restart=True`).
+
+        Returns:
+            The restored `StarModel`.
+        """
+        return cls(_rust.RustStarModel.from_photo_bytes(data, bool(eval_hydro)))
 
     def to_mod_str(self) -> str:
         """Serialize the model to an ASCII `.mod` string."""
@@ -168,21 +196,6 @@ class StarModel(_arrays.StarModelArrays):
         `do_report` (`star/private/report.f90:327`).
         """
         return float(self._rust_model.set_phot_info())
-
-    def _finish_load_model(
-        self, skip_net: bool = False, skip_net_jacobian: bool = False
-    ) -> None:
-        """Evaluate a newly loaded model as `finish_load_model` does.
-
-        Upstream ends every model load (ZAMS, pre-MS, saved model, photo) in
-        `finish_load_model` (`star/private/init.f90:909, 1046`): `set_vars`,
-        then `do_report` (`star/private/read_model.f90:161-198`), which sets
-        `teff` in `set_phot_info` (`star/private/report.f90:327`).
-        """
-        self.eval_hydro_vars(
-            skip_net=skip_net, skip_net_jacobian=skip_net_jacobian
-        )
-        self.set_phot_info()
 
     def set_primary_state(
         self,

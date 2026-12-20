@@ -1,0 +1,27 @@
+&star_job
+  show_log_description_at_start = .false.
+  create_pre_main_sequence_model = .true.
+/
+&eos
+/
+&kap
+  Zbase = 0.02d0
+/
+&controls
+  initial_mass = 1.5d0
+  initial_z = 0.02d0
+  overshoot_scheme(1) = 'exponential'
+  overshoot_zone_type(1) = 'any'
+  overshoot_zone_loc(1) = 'core'
+  overshoot_bdy_loc(1) = 'any'
+  overshoot_f0(1) = 0.004d0
+  overshoot_scheme(2) = 'exponential'
+  overshoot_zone_type(2) = 'any'
+  overshoot_zone_loc(2) = 'shell'
+  overshoot_bdy_loc(2) = 'any'
+  overshoot_f0(2) = 0.004d0
+  overshoot_f(:) = 0.016d0
+  overshoot_f(2) = 0.010d0
+  overshoot_f(1) = 0.014d0
+  max_model_number = 10
+/

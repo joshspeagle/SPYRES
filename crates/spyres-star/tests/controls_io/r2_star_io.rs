@@ -1347,9 +1347,7 @@ fn check_history_extras_and_writer(
     let k2 = apsidal_constant(model, 2).expect("apsidal");
     let exp_k2 =
         get_f64(tab, "hist_eval", cid, "out", "val:apsidal_constant_k2");
-    if !(k2.is_nan() && exp_k2.is_nan()) {
-        assert_bits_eq(&format!("{cid} apsidal_constant_k2"), k2, exp_k2);
-    }
+    assert_bits_eq(&format!("{cid} apsidal_constant_k2"), k2, exp_k2);
     for gcol in ["grav_dark_L_polar", "grav_dark_Teff_equatorial"] {
         let gv = star_get_history_output(model, gcol).expect(gcol);
         assert_bits_eq(

@@ -75,18 +75,7 @@ def test_case_manifest_covers_all_106_mesa_26_4_1_cases_and_known_gaps() -> (
         by_key[("star", "1.3M_ms_high_Z")].required_termination
         == "log_L_upper_limit"
     )
-    assert {
-        k for k, v in gaps.items() if v.gap_kind != "photo_restart"
-    } == set()
-    assert set(gaps) == {
-        ("star", "ccsn_IIp"),
-        ("star", "ppisn"),
-        ("star", "wd_acc_small_dm"),
-    }
-    assert all(
-        spec.gap_kind == "photo_restart" and spec.issue == "#1904"
-        for spec in gaps.values()
-    )
+    assert gaps == {}
 
     root = case_manifest.repo_root()
     for entry in manifest.cases:

@@ -1,0 +1,172 @@
+schema = "spyres-settings-conflict-corpus/1"
+mesa_release = "26.4.1"
+contract_doc = "docs/design/settings-contract.md"
+issue = "#1812"
+
+[[cases]]
+id = "cfg_ovr_001_repeated_scalar"
+path = "cfg_ovr_001_repeated_scalar"
+warning_class = "overwrite"
+target_rule = "CFG-OVR-001"
+expected_file = "cfg_ovr_001_repeated_scalar/expected.toml"
+consumers = ["V2-S1", "V2-S6"]
+
+[[cases]]
+id = "cfg_ovr_002_nested_include"
+path = "cfg_ovr_002_nested_include"
+warning_class = "overwrite"
+target_rule = "CFG-OVR-002"
+expected_file = "cfg_ovr_002_nested_include/expected.toml"
+consumers = ["V2-S1", "V2-S6"]
+
+[[cases]]
+id = "cfg_ovr_003_array_slice_override"
+path = "cfg_ovr_003_array_slice_override"
+warning_class = "overwrite"
+target_rule = "CFG-OVR-003"
+expected_file = "cfg_ovr_003_array_slice_override/expected.toml"
+consumers = ["V2-S1", "V2-S6"]
+
+[[cases]]
+id = "cfg_ovr_004_cli_override_toml"
+path = "cfg_ovr_004_cli_override_toml"
+warning_class = "overwrite"
+target_rule = "CFG-OVR-004"
+expected_file = "cfg_ovr_004_cli_override_toml/expected.toml"
+consumers = ["V2-S1", "V2-S6"]
+
+[[cases]]
+id = "cfg_inert_001_gated_type2_opacity"
+path = "cfg_inert_001_gated_type2_opacity"
+warning_class = "inert"
+target_rule = "CFG-INERT-001"
+expected_file = "cfg_inert_001_gated_type2_opacity/expected.toml"
+consumers = ["V2-S3", "V2-S6"]
+
+[[cases]]
+id = "cfg_inert_002_shadowed_accretion_mode"
+path = "cfg_inert_002_shadowed_accretion_mode"
+warning_class = "inert"
+target_rule = "CFG-INERT-002"
+expected_file = "cfg_inert_002_shadowed_accretion_mode/expected.toml"
+consumers = ["V2-S3", "V2-S6"]
+
+[[cases]]
+id = "cfg_inert_003_ignored_initial_z_on_mod_load"
+path = "cfg_inert_003_ignored_initial_z_on_mod_load"
+warning_class = "inert"
+target_rule = "CFG-INERT-003"
+expected_file = "cfg_inert_003_ignored_initial_z_on_mod_load/expected.toml"
+consumers = ["V2-S3", "V2-S6"]
+
+[[cases]]
+id = "cfg_inert_004_headless_pgstar"
+path = "cfg_inert_004_headless_pgstar"
+warning_class = "inert"
+target_rule = "CFG-INERT-004"
+expected_file = "cfg_inert_004_headless_pgstar/expected.toml"
+consumers = ["V2-S3", "V2-S6"]
+
+[[cases]]
+id = "cfg_incon_001_initial_z_vs_zbase"
+path = "cfg_incon_001_initial_z_vs_zbase"
+warning_class = "inconsistent"
+target_rule = "CFG-INCON-001"
+expected_file = "cfg_incon_001_initial_z_vs_zbase/expected.toml"
+consumers = ["V2-S3", "V2-S6"]
+
+[[cases]]
+id = "cfg_incon_002_initial_mass_vs_mod"
+path = "cfg_incon_002_initial_mass_vs_mod"
+warning_class = "inconsistent"
+target_rule = "CFG-INCON-002"
+expected_file = "cfg_incon_002_initial_mass_vs_mod/expected.toml"
+consumers = ["V2-S3", "V2-S6"]
+
+[[cases]]
+id = "cfg_incon_003_competing_rotation_targets"
+path = "cfg_incon_003_competing_rotation_targets"
+warning_class = "inconsistent"
+target_rule = "CFG-INCON-003"
+expected_file = "cfg_incon_003_competing_rotation_targets/expected.toml"
+consumers = ["V2-S3", "V2-S5", "V2-S6"]
+
+[[cases]]
+id = "cfg_incon_004_initial_y_vs_mod"
+path = "cfg_incon_004_initial_y_vs_mod"
+warning_class = "inconsistent"
+target_rule = "CFG-INCON-004"
+expected_file = "cfg_incon_004_initial_y_vs_mod/expected.toml"
+consumers = ["V2-S3", "V2-S6"]
+
+[[cases]]
+id = "cfg_incon_005_inverted_blend_bounds"
+path = "cfg_incon_005_inverted_blend_bounds"
+warning_class = "inconsistent"
+target_rule = "CFG-INCON-005"
+expected_file = "cfg_incon_005_inverted_blend_bounds/expected.toml"
+consumers = ["V2-S3", "V2-S6"]
+
+[[cases]]
+id = "cfg_incon_005_binary_zbase_mismatch"
+path = "cfg_incon_005_binary_zbase_mismatch"
+warning_class = "inconsistent"
+target_rule = "CFG-INCON-005"
+expected_file = "cfg_incon_005_binary_zbase_mismatch/expected.toml"
+consumers = ["V2-S3", "V2-S6"]
+
+[[cases]]
+id = "cfg_stage_001_control_change_across_stages"
+path = "cfg_stage_001_control_change_across_stages"
+warning_class = "stage"
+target_rule = "CFG-STAGE-001"
+expected_file = "cfg_stage_001_control_change_across_stages/expected.toml"
+consumers = ["V2-S1", "V2-S6"]
+
+[[cases]]
+id = "cfg_stage_002_stage_model_handoff_ambiguity"
+path = "cfg_stage_002_stage_model_handoff_ambiguity"
+warning_class = "stage"
+target_rule = "CFG-STAGE-002"
+expected_file = "cfg_stage_002_stage_model_handoff_ambiguity/expected.toml"
+consumers = ["V2-S1", "V2-S6"]
+
+[[cases]]
+id = "cfg_rtw_001_star_job_set_irradiation"
+path = "cfg_rtw_001_star_job_set_irradiation"
+warning_class = "runtime_write"
+target_rule = "CFG-RTW-001"
+expected_file = "cfg_rtw_001_star_job_set_irradiation/expected.toml"
+consumers = ["V2-S5", "V2-S6"]
+
+[[cases]]
+id = "cfg_rtw_002_extras_and_override_control"
+path = "cfg_rtw_002_extras_and_override_control"
+warning_class = "runtime_write"
+target_rule = "CFG-RTW-002"
+expected_file = "cfg_rtw_002_extras_and_override_control/expected.toml"
+consumers = ["V2-S5", "V2-S6"]
+
+[[cases]]
+id = "cfg_rtw_003_mesa_internal_max_timestep"
+path = "cfg_rtw_003_mesa_internal_max_timestep"
+warning_class = "runtime_write"
+target_rule = "CFG-RTW-003"
+expected_file = "cfg_rtw_003_mesa_internal_max_timestep/expected.toml"
+consumers = ["V2-S5", "V2-S6"]
+
+[[cases]]
+id = "clean_strict_pass"
+path = "clean_strict_pass"
+warning_class = "clean"
+target_rule = "NONE"
+expected_file = "clean_strict_pass/expected.toml"
+consumers = ["V2-S1", "V2-S3", "V2-S5", "V2-S6"]
+
+[[cases]]
+id = "stale_ack"
+path = "stale_ack"
+warning_class = "policy"
+target_rule = "CFG-POLICY-001"
+expected_file = "stale_ack/expected.toml"
+consumers = ["V2-S6"]

@@ -109,6 +109,43 @@ fn emit_hard_limit_retry_trace(
     jl.emit();
 }
 
+/// Outcome of one [`BinarySystem::try_step_with_extras_outcome`] call.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BinaryStepOutcome {
+    /// Step completed through the step solver and `finish_accepted_step`.
+    Completed {
+        /// Suggested next timestep (s).
+        next_dt: f64,
+        /// Timestep limit code (`B_TLIM_*`).
+        limit_reason: i32,
+    },
+    /// `extras_binary_start_step` returned a non-`KeepGoing` result, exiting
+    /// `evolve_loop` directly (`binary/private/run_binary_support.f90:401`).
+    StartStepExit {
+        /// Current step trial timestep (s).
+        next_dt: f64,
+        /// Current timestep limit code (`B_TLIM_*`).
+        limit_reason: i32,
+    },
+}
+
+impl BinaryStepOutcome {
+    /// Extracts `(next_dt, limit_reason)`.
+    #[must_use]
+    pub const fn next_dt_and_reason(self) -> (f64, i32) {
+        match self {
+            Self::Completed {
+                next_dt,
+                limit_reason,
+            }
+            | Self::StartStepExit {
+                next_dt,
+                limit_reason,
+            } => (next_dt, limit_reason),
+        }
+    }
+}
+
 impl BinarySystem {
     /// Advances the coupled binary system by one timestep `dt` (s) using [`DefaultBinaryExtras`].
     pub fn step(&mut self, dt: f64) -> (f64, i32) {
@@ -131,6 +168,43 @@ impl BinarySystem {
         self.try_step_with_extras(dt, &mut DefaultBinaryExtras)
     }
 
+    fn run_binary_start_step(
+        &mut self,
+        extras: &mut dyn BinaryExtras,
+        dt_try: f64,
+    ) -> Result<Option<BinaryStepOutcome>, StarError> {
+        // `binary/private/run_binary_support.f90:396-401`: run at the top of
+        // `step_loop` before `set_donor_star` and `set_star_timesteps`.
+        match extras.start_step(self) {
+            Ok(BinaryExtrasAction::KeepGoing) => Ok(None),
+            Ok(BinaryExtrasAction::Terminate(reason)) => {
+                self.last_termination_reason = Some(reason);
+                Ok(Some(BinaryStepOutcome::StartStepExit {
+                    next_dt: dt_try,
+                    limit_reason: self.dt_why_reason,
+                }))
+            }
+            Ok(BinaryExtrasAction::Redo | BinaryExtrasAction::Retry) => {
+                // `run_binary_support.f90:401`: `if (result /= keep_going) exit evolve_loop`
+                // exits without setting a termination code.
+                Ok(Some(BinaryStepOutcome::StartStepExit {
+                    next_dt: dt_try,
+                    limit_reason: self.dt_why_reason,
+                }))
+            }
+            Ok(BinaryExtrasAction::Error(msg)) => {
+                // `run_binary_support.f90:397-400`: prints and returns with
+                // no snapshot restore.
+                println!(" error in extras_binary_start_step");
+                Err(StarError::ConvergenceFailure(msg))
+            }
+            Err(err) => {
+                println!(" error in extras_binary_start_step");
+                Err(err)
+            }
+        }
+    }
+
     /// Advances the coupled binary system by one timestep `dt` (s) with custom [`BinaryExtras`],
     /// returning `(next_dt_sec, limit_reason)` or [`StarError`] on unrecoverable solver failure.
     pub fn try_step_with_extras(
@@ -138,6 +212,18 @@ impl BinarySystem {
         dt: f64,
         extras: &mut dyn BinaryExtras,
     ) -> Result<(f64, i32), StarError> {
+        self.try_step_with_extras_outcome(dt, extras)
+            .map(BinaryStepOutcome::next_dt_and_reason)
+    }
+
+    /// Advances the coupled binary system by one timestep `dt` (s) with custom
+    /// [`BinaryExtras`], distinguishing normal step completion from an early
+    /// `evolve_loop` exit triggered by `extras_binary_start_step`.
+    pub fn try_step_with_extras_outcome(
+        &mut self,
+        dt: f64,
+        extras: &mut dyn BinaryExtras,
+    ) -> Result<BinaryStepOutcome, StarError> {
         self.controls.mass_transfer_alpha = self.mass_transfer_alpha;
         self.controls.mass_transfer_beta = self.mass_transfer_beta;
         self.controls.mass_transfer_delta = self.mass_transfer_delta;
@@ -271,10 +357,57 @@ impl BinarySystem {
                 );
         loop {
             if outer_retry > 0 {
-                let snap = if restore_pre_mesh {
-                    pre_mesh_snap.as_ref().unwrap_or(&pre_step_snap)
+                // The restore of `restore_snapshot`: the run tallies,
+                // `why_Tlim` and `have_mlt_vc` survive (#342).
+                use crate::system::snapshot::restore_keeping_run_tallies;
+
+                let post_snap =
+                    post_mesh_snap.as_ref().unwrap_or(&pre_step_snap);
+                let has_comp_star =
+                    matches!(self.companion, BinaryCompanion::Star(_));
+                let swapped =
+                    self.donor_i != post_snap.donor_i && has_comp_star;
+                let (donor_slot_star, comp_slot_star): (
+                    &spyres_star::StarModel,
+                    Option<&spyres_star::StarModel>,
+                ) = match (&self.donor, &self.companion) {
+                    (d, BinaryCompanion::Star(s2)) if swapped => (s2, Some(d)),
+                    (d, BinaryCompanion::Star(s2)) => (d, Some(s2)),
+                    (d, BinaryCompanion::PointMass { .. }) => (d, None),
+                };
+                let donor_restore_mesh =
+                    donor_slot_star.controls.mix_wind.restore_mesh_on_retry
+                        && !donor_slot_star.controls.rsp_flag;
+                let comp_restore_mesh = comp_slot_star.is_some_and(|s2| {
+                    s2.controls.mix_wind.restore_mesh_on_retry
+                        && !s2.controls.rsp_flag
+                });
+                let donor_changed = donor_restore_mesh
+                    && donor_slot_star.prev_mesh_species_or_nvar_hydro_changed();
+                let comp_changed = comp_restore_mesh
+                    && comp_slot_star.is_some_and(|s2| {
+                        s2.prev_mesh_species_or_nvar_hydro_changed()
+                    });
+                let donor_wants_pre = donor_restore_mesh && !donor_changed;
+                let comp_wants_pre = comp_restore_mesh && !comp_changed;
+                let saved_donor_changed = donor_changed.then(|| {
+                    spyres_star::PrimaryStateBuffer::from_model(donor_slot_star)
+                });
+                let saved_comp_changed = if comp_changed {
+                    comp_slot_star
+                        .map(spyres_star::PrimaryStateBuffer::from_model)
                 } else {
-                    post_mesh_snap.as_ref().unwrap_or(&pre_step_snap)
+                    None
+                };
+
+                let uniform_pre = !donor_changed
+                    && !comp_changed
+                    && donor_wants_pre
+                    && (!has_comp_star || comp_wants_pre);
+                let snap = if uniform_pre {
+                    pre_mesh_snap.as_ref().unwrap_or(post_snap)
+                } else {
+                    post_snap
                 };
                 self.restore_snapshot(snap)?;
                 // `binary/private/run_binary_support.f90:614`,
@@ -282,35 +415,79 @@ impl BinarySystem {
                 // `binary_prepare_to_retry` restores `ixtra`/`xtra`/`lxtra`
                 // from `*_old`.
                 extras.set_binary_xtra(&self.xtra_old);
-                if restore_pre_mesh {
-                    // Each star's `prepare_to_retry` runs `normalize_dqs` on
-                    // the restored `prev_mesh_dq`, and `set_current_to_old`
-                    // sets `q`, `m`, `dm` and `dm_bar` from it
-                    // (`star/private/evolve.f90:2191-2208`,
-                    // `evolve_support.f90:192-201`;
-                    // `binary/private/run_binary_support.f90:612`).
-                    if self.donor.controls.mix_wind.restore_mesh_on_retry
-                        && !self.donor.controls.rsp_flag
-                    {
-                        spyres_star::evolve::evolve::restore_prev_mesh_dq_on_retry(
-                            &mut self.donor,
-                        )?;
-                    }
-                    if let BinaryCompanion::Star(ref mut s2) = self.companion {
-                        if s2.controls.mix_wind.restore_mesh_on_retry
-                            && !s2.controls.rsp_flag
-                        {
-                            spyres_star::evolve::evolve::restore_prev_mesh_dq_on_retry(
-                                s2,
-                            )?;
+
+                let restore_pre_star =
+                    |star: &mut spyres_star::StarModel,
+                     pre_buf: Option<&spyres_star::PrimaryStateBuffer>|
+                     -> Result<(), StarError> {
+                        if let Some(buf) = pre_buf {
+                            restore_keeping_run_tallies(buf, star)?;
                         }
+                        // Each star's `prepare_to_retry` runs `normalize_dqs`
+                        // on the restored `prev_mesh_dq`, and
+                        // `set_current_to_old` sets `q`, `m`, `dm` and
+                        // `dm_bar` from it (`evolve.f90:2191-2208`,
+                        // `evolve_support.f90:192-201`;
+                        // `binary/private/run_binary_support.f90:612`).
+                        spyres_star::evolve::evolve::restore_prev_mesh_dq_on_retry(
+                            star,
+                        )?;
+                        star.aux.need_to_setvars = true;
+                        sync_vars_for_new_step_star(star, false)
+                    };
+                let restore_changed_star =
+                    |star: &mut spyres_star::StarModel,
+                     changed_buf: &spyres_star::PrimaryStateBuffer|
+                     -> Result<(), StarError> {
+                        let snap_scalars = (
+                            star.model_number,
+                            star.star_age,
+                            star.time_sec,
+                            star.aux.step_hist.was_in_implicit_wind_limit,
+                            star.aux.step_hist.phase_of_evolution,
+                        );
+                        restore_keeping_run_tallies(changed_buf, star)?;
+                        spyres_star::evolve::evolve::restore_from_old(star)?;
+                        (
+                            star.model_number,
+                            star.star_age,
+                            star.time_sec,
+                            star.aux.step_hist.was_in_implicit_wind_limit,
+                            star.aux.step_hist.phase_of_evolution,
+                        ) = snap_scalars;
+                        star.aux.need_to_setvars = true;
+                        sync_vars_for_new_step_star(star, false)
+                    };
+
+                if let Some(buf) = saved_donor_changed.as_ref() {
+                    restore_changed_star(&mut self.donor, buf)?;
+                } else if donor_wants_pre {
+                    let pre_buf = if uniform_pre {
+                        None
+                    } else {
+                        pre_mesh_snap.as_ref().map(|s| &s.donor_state)
+                    };
+                    restore_pre_star(&mut self.donor, pre_buf)?;
+                }
+                if let BinaryCompanion::Star(ref mut s2) = self.companion {
+                    if let Some(buf) = saved_comp_changed.as_ref() {
+                        restore_changed_star(s2, buf)?;
+                    } else if comp_wants_pre {
+                        let pre_buf = if uniform_pre {
+                            None
+                        } else {
+                            pre_mesh_snap
+                                .as_ref()
+                                .and_then(|s| s.companion_state.as_ref())
+                        };
+                        restore_pre_star(s2, pre_buf)?;
                     }
-                    self.donor.aux.need_to_setvars = true;
-                    sync_vars_for_new_step_star(&mut self.donor, false)?;
-                    if let BinaryCompanion::Star(ref mut s2) = self.companion {
-                        s2.aux.need_to_setvars = true;
-                        sync_vars_for_new_step_star(s2, false)?;
-                    }
+                }
+                if saved_donor_changed.is_some()
+                    || saved_comp_changed.is_some()
+                    || (!uniform_pre && (donor_wants_pre || comp_wants_pre))
+                {
+                    self.refresh_tidal_deformation_hooks(false)?;
                 }
                 self.apply_retry_holds(&retry_holds);
                 self.apply_latched_report_flags(&latched_reports);
@@ -319,6 +496,9 @@ impl BinarySystem {
                 self.donor.dt = dt_try;
                 if let BinaryCompanion::Star(ref mut s2) = self.companion {
                     s2.dt = dt_try;
+                }
+                if let Some(out) = self.run_binary_start_step(extras, dt_try)? {
+                    return Ok(out);
                 }
                 // `run_binary_support.f90:409-410`.
                 let _ = self.set_donor_star(None)?;
@@ -333,6 +513,9 @@ impl BinarySystem {
                     });
                 }
             } else {
+                if let Some(out) = self.run_binary_start_step(extras, dt_try)? {
+                    return Ok(out);
+                }
                 // `run_binary_support.f90:410`: call at top of initial try.
                 self.set_star_timesteps();
             }
@@ -403,12 +586,15 @@ impl BinarySystem {
                     spyres_star::rotation::mix_info::store_prev_mesh_st_info(
                         &mut self.donor,
                     );
+                    self.donor
+                        .set_prev_mesh_species_or_nvar_hydro_changed(false);
                 }
                 if let BinaryCompanion::Star(ref mut s2) = self.companion {
                     if !s2.controls.rsp_flag {
                         spyres_star::rotation::mix_info::store_prev_mesh_st_info(
                             s2,
                         );
+                        s2.set_prev_mesh_species_or_nvar_hydro_changed(false);
                     }
                 }
                 if restore_pre_mesh {
@@ -457,12 +643,17 @@ impl BinarySystem {
                 };
                 loop {
                     if redo_idx > 0 {
-                        // `run_binary_support.f90:409-410`.
+                        // `run_binary_support.f90:396-410`.
                         self.donor.dt = dt_try;
                         if let BinaryCompanion::Star(ref mut s2) =
                             self.companion
                         {
                             s2.dt = dt_try;
+                        }
+                        if let Some(out) =
+                            self.run_binary_start_step(extras, dt_try)?
+                        {
+                            return Ok(out);
                         }
                         let _ = self.set_donor_star(None)?;
                         self.set_star_timesteps();
@@ -619,7 +810,10 @@ impl BinarySystem {
                                 acc_conv.as_deref(),
                                 outer_retry,
                             );
-                            return Ok(out);
+                            return Ok(BinaryStepOutcome::Completed {
+                                next_dt: out.0,
+                                limit_reason: out.1,
+                            });
                         }
                         Ok(SingleTrialOutcome::CutDt(dt_cut)) => {
                             self.counters.num_dt_cuts += 1;
@@ -790,7 +984,10 @@ impl BinarySystem {
                                     outer_retry,
                                 );
                             }
-                            return Ok(out);
+                            return Ok(BinaryStepOutcome::Completed {
+                                next_dt: out.0,
+                                limit_reason: out.1,
+                            });
                         }
                         TrialDecision::Terminate(reason) => {
                             self.finalize_terminated_star_steps(
@@ -799,10 +996,14 @@ impl BinarySystem {
                                 outer_retry,
                             );
                             self.last_termination_reason = Some(reason);
-                            return self.finish_accepted_step(
+                            let out = self.finish_accepted_step(
                                 pre_step_snap.mtransfer_rate,
                                 extras,
-                            );
+                            )?;
+                            return Ok(BinaryStepOutcome::Completed {
+                                next_dt: out.0,
+                                limit_reason: out.1,
+                            });
                         }
                         TrialDecision::Redo => {
                             if let Err(e) = self
@@ -900,6 +1101,11 @@ impl BinarySystem {
             let mut loop_pass = 0_usize;
             loop {
                 if loop_pass > 0 {
+                    if let Some(out) =
+                        self.run_binary_start_step(extras, dt_try)?
+                    {
+                        return Ok(out);
+                    }
                     // `run_binary_support.f90:409`: `set_donor_star` runs at
                     // the top of every try (handling `keep_donor_fixed`,
                     // `"roche_lobe"`, `mtransfer_rate > 0`, and `"contact"` in
@@ -1047,7 +1253,7 @@ impl BinarySystem {
                             solver.set_implicit_functions(
                                 self.implicit_function_lo_hi,
                             );
-                            let act = solver.evaluate_trial_with_context(
+                            let act_res = solver.evaluate_trial_with_context(
                                 &self.controls.mdot_scheme,
                                 objective,
                                 rlo_num_tries,
@@ -1063,7 +1269,12 @@ impl BinarySystem {
                                         .rl_relative_gap_by_star(),
                                     point_mass_i: self.point_mass_i,
                                 },
-                            )?;
+                            );
+                            if solver.take_reset_solver_type_to_both() {
+                                self.controls.solver_type =
+                                    String::from("both");
+                            }
+                            let act = act_res?;
                             self.change_factor = solver.change_factor;
                             self.implicit_function_lo_hi =
                                 solver.implicit_functions();
@@ -1218,7 +1429,10 @@ impl BinarySystem {
                             acc_conv.as_deref(),
                             outer_retry,
                         );
-                        return Ok(out);
+                        return Ok(BinaryStepOutcome::Completed {
+                            next_dt: out.0,
+                            limit_reason: out.1,
+                        });
                     }
                     Ok(SingleTrialOutcome::StarSolverRetry {
                         dt_used,
@@ -1435,7 +1649,10 @@ impl BinarySystem {
                                 outer_retry,
                             );
                         }
-                        return Ok(out);
+                        return Ok(BinaryStepOutcome::Completed {
+                            next_dt: out.0,
+                            limit_reason: out.1,
+                        });
                     }
                     TrialDecision::Terminate(reason) => {
                         if self.mtransfer_rate > 0.0 {
@@ -1447,10 +1664,14 @@ impl BinarySystem {
                             outer_retry,
                         );
                         self.last_termination_reason = Some(reason);
-                        return self.finish_accepted_step(
+                        let out = self.finish_accepted_step(
                             pre_step_snap.mtransfer_rate,
                             extras,
-                        );
+                        )?;
+                        return Ok(BinaryStepOutcome::Completed {
+                            next_dt: out.0,
+                            limit_reason: out.1,
+                        });
                     }
                     TrialDecision::Redo => {
                         // `run_binary_support.f90:598` reads the flag

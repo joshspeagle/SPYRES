@@ -1,0 +1,19 @@
+id = "stale_ack"
+warning_class = "policy"
+description = "Clean MESA setup paired with an unhit acknowledge entry; --strict-config must fail via CFG-POLICY-001."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = true
+acknowledge = ["CFG-OVR-002:controls.mesh_delta_coeff"]
+expected_exit_code = 1
+
+[[expected_warnings]]
+id = "CFG-POLICY-001"
+subject = "CFG-OVR-002:controls.mesh_delta_coeff"
+warning_code = "CFG-POLICY-001:CFG-OVR-002:controls.mesh_delta_coeff"
+severity = "warn"
+effective_value = "CFG-OVR-002:controls.mesh_delta_coeff"
+sources = [
+  { loc = "spyres.toml:6", file = "spyres.toml", line = 6, key = "acknowledge", text = "acknowledge = [\"CFG-OVR-002:controls.mesh_delta_coeff\"]" },
+]
+upstream_ref = "docs/design/settings-contract.md:205,313"

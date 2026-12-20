@@ -339,8 +339,14 @@ pub fn wrap_d_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
 /// Artificial viscosity and `RSP2` turbulent pressure enter `Ptot`
 /// ([`calc_ptot_ad_tw`]); MLT turbulent pressure and the `RTI` terms are
 /// separate terms of the residual (`star/private/hydro_momentum.f90:113-128`).
-pub fn expected_non_hse_term(model: &mut StarModel, k: usize) -> StarAdOrder1 {
-    expected_non_hse_terms(model, k).other_ad
+///
+/// # Errors
+/// As [`expected_non_hse_terms`].
+pub fn expected_non_hse_term(
+    model: &mut StarModel,
+    k: usize,
+) -> Result<StarAdOrder1, StarError> {
+    Ok(expected_non_hse_terms(model, k)?.other_ad)
 }
 
 /// Output arguments of `expected_non_HSE_term`
@@ -356,7 +362,13 @@ pub struct NonHseTerms {
 }
 
 /// [`expected_non_hse_term`] with `accel_ad` and `Uq_ad`.
-pub fn expected_non_hse_terms(model: &mut StarModel, k: usize) -> NonHseTerms {
+///
+/// # Errors
+/// As [`crate::hydro::tdc_hydro::compute_tdc_uq_face`] (#1989).
+pub fn expected_non_hse_terms(
+    model: &mut StarModel,
+    k: usize,
+) -> Result<NonHseTerms, StarError> {
     let mut accel_out = StarAdOrder1::ZERO;
     let mut uq_out = StarAdOrder1::ZERO;
     if model.aux.dvdt_drag.len() < model.nz {
@@ -415,17 +427,17 @@ pub fn expected_non_hse_terms(model: &mut StarModel, k: usize) -> NonHseTerms {
         {
             // `Uq_ad = compute_tdc_Uq_face(s, k, ierr)`
             // (`star/private/hydro_momentum.f90:433-436`).
-            let uq = crate::hydro::tdc_hydro::compute_tdc_uq_face(model, k);
+            let uq = crate::hydro::tdc_hydro::compute_tdc_uq_face(model, k)?;
             uq_out = uq;
             non_hse = non_hse + uq;
         }
     }
 
-    NonHseTerms {
+    Ok(NonHseTerms {
         other_ad: non_hse,
         accel_ad: accel_out,
         uq_ad: uq_out,
-    }
+    })
 }
 
 /// `d_Ptot_dxa(j)` of `calc_Ptot_ad_tw` for cell `cell` without
@@ -512,7 +524,7 @@ pub(crate) fn get_dptot_face_info(
     let (alfa, beta) = if k == 0 {
         (1.0, 0.0)
     } else {
-        model.get_face_weights(k)
+        model.get_face_weights(k)?
     };
     let ptotavg_ad = if k == 0 {
         ptot00_ad
@@ -547,7 +559,7 @@ fn try_get1_momentum_eqn(
     let (grav_ad, area_ad) = expected_hse_grav_and_area(model, k);
     let dm_div_a_ad = dm_face / area_ad;
     // `setup_non_HSE`
-    let other_ad = expected_non_hse_term(model, k);
+    let other_ad = expected_non_hse_term(model, k)?;
     // `setup_dPtot` (`get_dPtot_face_info`, `star/private/hydro_momentum.f90:457-542`)
     let dptot_info = get_dptot_face_info(model, k, p_surf_ad)?;
     // `setup_d_mlt_Pturb`

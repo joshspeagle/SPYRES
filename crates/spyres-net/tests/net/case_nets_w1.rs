@@ -96,10 +96,14 @@ fn assert_net_evaluates_cleanly(g: &NetGeneralInfo, label: &str) {
         ScreeningMode::Extended,
     )
     .unwrap_or_else(|e| panic!("{label} net_get: {e}"));
-    assert!(out.eps_nuc.is_finite(), "{label} eps_nuc must be finite");
-    assert_eq!(out.dxdt.len(), g.num_isos);
     assert!(
-        out.dxdt.iter().all(|v| v.is_finite()),
+        out.eps_nuc.unwrap().is_finite(),
+        "{label} eps_nuc must be finite"
+    );
+    let dxdt = out.dxdt.as_deref().expect("dxdt");
+    assert_eq!(dxdt.len(), g.num_isos);
+    assert!(
+        dxdt.iter().all(|v| v.is_finite()),
         "{label} dxdt must be finite"
     );
 }

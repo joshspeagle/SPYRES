@@ -139,10 +139,13 @@ pub fn get1_hist_value(
 ) -> Result<Option<f64>, StarError> {
     // Fortran `==` on character values ignores trailing blanks.
     let name = name.trim_end();
-    let extras = sources.extras.extra_history_columns(model);
-    let binary: &[(String, f64)] =
-        sources.binary.as_ref().map_or(&[], |b| b.columns.as_slice());
-    let has = |cols: &[(String, f64)]| cols.iter().any(|(n, _)| n.trim_end() == name);
+    let extras = sources.extras.extra_history_columns(model)?;
+    let binary: &[(String, f64)] = sources
+        .binary
+        .as_ref()
+        .map_or(&[], |b| b.columns.as_slice());
+    let has =
+        |cols: &[(String, f64)]| cols.iter().any(|(n, _)| n.trim_end() == name);
     // `integer_dict_lookup(s% history_names_dict, name, i, ierr)` (`:3281-3282`).
     let in_dict = if model.history_names.define_on_next_row {
         has(&extras)
@@ -151,7 +154,8 @@ pub fn get1_hist_value(
                 .as_ref()
                 .is_some_and(|b| b.in_star_history && has(&b.columns))
     } else {
-        let Some(i) = model.history_names.lookup(name).filter(|&i| i != 0) else {
+        let Some(i) = model.history_names.lookup(name).filter(|&i| i != 0)
+        else {
             return Ok(None);
         };
         if let Some(&val) = model.aux.step_hist.pgstar_hist_vals.get(i - 1) {
@@ -275,7 +279,11 @@ pub fn write_retry_reason(model: &StarModel) -> Result<(), StarError> {
     }
     let text = result_reason_text(model)?;
     let n = (model.model_number_old + 1).to_string();
-    let n = if n.len() > 6 { "*".repeat(6) } else { format!("{n:>6}") };
+    let n = if n.len() > 6 {
+        "*".repeat(6)
+    } else {
+        format!("{n:>6}")
+    };
     println!("{n}   retry reason {text}\n");
     Ok(())
 }
@@ -753,29 +761,28 @@ fn show_trace_history_values(
         // a history column, and `get_history_values` marks it
         // `failed_to_find_value` (`star/private/history.f90:3240-3260,
         // 3384-3385`).
-        let value = if let Ok(specs) =
-            parse_star_history_columns(name, None, model)
-        {
-            let cells =
-                evaluate_star_history_cells_with_ctx(model, &specs, ctx)?;
-            let Some(cell) = cells.into_iter().next() else {
-                continue;
-            };
-            cell?.1
-        } else {
-            // `do_one_utils.f90:475-484`.
-            let Some(val) = get1_hist_value(model, name, sources)? else {
-                println!(" failed to find history value {name}");
-                continue;
-            };
-            if !val.is_finite() {
-                return Err(StarError::InvalidInput(format!(
-                    "show_trace_history_values bad from get1_hist_value: \
+        let value =
+            if let Ok(specs) = parse_star_history_columns(name, None, model) {
+                let cells =
+                    evaluate_star_history_cells_with_ctx(model, &specs, ctx)?;
+                let Some(cell) = cells.into_iter().next() else {
+                    continue;
+                };
+                cell?.1
+            } else {
+                // `do_one_utils.f90:475-484`.
+                let Some(val) = get1_hist_value(model, name, sources)? else {
+                    println!(" failed to find history value {name}");
+                    continue;
+                };
+                if !val.is_finite() {
+                    return Err(StarError::InvalidInput(format!(
+                        "show_trace_history_values bad from get1_hist_value: \
                      {val} for '{name}' (star/private/do_one_utils.f90:483)"
-                )));
-            }
-            MesaCellValue::Float(val)
-        };
+                    )));
+                }
+                MesaCellValue::Float(val)
+            };
         match value {
             MesaCellValue::Int(i) => {
                 out.push_str(&write_line(

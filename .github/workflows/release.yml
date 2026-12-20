@@ -506,8 +506,11 @@ jobs:
           WHL312="$(python3 -c 'import glob; w = sorted(glob.glob("dist/*-cp312-abi3-*.whl")); assert len(w) == 1, w; print(w[0])')"
           "$VENV312/bin/python" -m pip install "$WHL312"
           "$VENV312/bin/spyres" --version
+          "$VENV312/bin/spyres" --help
+          "$VENV312/bin/spyres" data status
           "$VENV312/bin/spyres" data fetch
           "$VENV312/bin/spyres" data verify
+          "$VENV312/bin/spyres" data status
           mkdir -p "$SPYRES_RATES_CACHE"
 
           PYTEST_VENV="${{ runner.temp }}/pytest-venv"

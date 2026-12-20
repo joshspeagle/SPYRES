@@ -1,0 +1,31 @@
+id = "cfg_ovr_002_nested_include"
+warning_class = "overwrite"
+description = "Nested read_extra_controls_inlist(1) include overrides parent controls.mesh_delta_coeff in DFS order."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-OVR-002"
+subject = "controls.mesh_delta_coeff"
+warning_code = "CFG-OVR-002:controls.mesh_delta_coeff"
+severity = "warn"
+effective_value = 0.5
+include_chain = ["inlist:14 -> read_extra_controls_inlist(1) -> inlist_extra"]
+sources = [
+  { loc = "inlist:13", file = "inlist", line = 13, key = "mesh_delta_coeff", text = "mesh_delta_coeff = 1.0d0" },
+  { loc = "inlist:14", file = "inlist", line = 14, key = "read_extra_controls_inlist", text = "read_extra_controls_inlist(1) = .true." },
+  { loc = "inlist_extra:2", file = "inlist_extra", line = 2, key = "mesh_delta_coeff", text = "mesh_delta_coeff = 0.5d0" },
+]
+upstream_ref = "star/private/ctrls_io.f90:698-706"
+
+[[expected_provenance]]
+key = "controls.mesh_delta_coeff"
+namelist = "controls"
+effective_value = 0.5
+writes = [
+  { seq = 1, stage_id = "stage_1", kind = "InlistAssignment", value = 1.0, loc = "inlist:13", file = "inlist", line = 13 },
+  { seq = 2, stage_id = "stage_1", kind = "InlistAssignment", value = 0.5, loc = "inlist_extra:2", file = "inlist_extra", line = 2 },
+]

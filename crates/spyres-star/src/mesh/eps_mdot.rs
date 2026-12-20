@@ -528,7 +528,14 @@ pub fn calculate_eps_mdot(
         thermal_energy[j] = model.t[j - 1] * model.cp[j - 1];
     }
 
-    let mdot_acoustic_surface = delta_m * p_bar[1] / rho_bar[1] / dt;
+    // `star/private/eps_mdot.f90:614`: x86 arithmetic NaN -> `0xFFF8000000000000`.
+    let mdot_acoustic_surface = spyres_math::f_div_mesa(
+        spyres_math::f_div_mesa(
+            spyres_math::f_mul_mesa(delta_m, p_bar[1]),
+            rho_bar[1],
+        ),
+        dt,
+    );
 
     let mut eps_mdot_per_total_mass = vec![0.0_f64; nz + 1];
     for j in 1..=nz {
