@@ -1,0 +1,34 @@
+id = "cfg_rtw_002_extras_hook"
+warning_class = "runtime_write"
+description = "User extras hook update mutates controls.varcontrol_target from 1e-4 to 5e-5 at model 12 without requiring an explicit override reason."
+runner_kind = "star"
+entry_path = "inlist"
+strict_config = false
+acknowledge = []
+expected_exit_code = 0
+
+[[expected_warnings]]
+id = "CFG-RTW-002"
+subject = "controls.varcontrol_target"
+warning_code = "CFG-RTW-002:controls.varcontrol_target"
+severity = "warn"
+effective_value = 5.0e-5
+prior_value = 1.0e-4
+model_number = 12
+actor = "extras:extras_check_model"
+reason = "adjust varcontrol_target from extras_check_model"
+sources = [
+  { loc = "inlist:13", file = "inlist", line = 13, key = "varcontrol_target", text = "varcontrol_target = 1.0d-4" },
+  { loc = "extras_override.toml:9", file = "extras_override.toml", line = 9, key = "varcontrol_target", text = "key = \"varcontrol_target\"" },
+  { loc = "extras_override.toml:11", file = "extras_override.toml", line = 11, key = "new_value", text = "new_value = 5.0e-5" },
+]
+upstream_ref = "star/job/run_star_support.f90:212,733"
+
+[[expected_provenance]]
+key = "controls.varcontrol_target"
+namelist = "controls"
+effective_value = 5.0e-5
+writes = [
+  { seq = 1, stage_id = "stage_1", kind = "InlistAssignment", value = 1.0e-4, loc = "inlist:13", file = "inlist", line = 13 },
+  { seq = 2, stage_id = "stage_1", kind = "ExtrasHook", value = 5.0e-5, loc = "extras_override.toml:11", file = "extras_override.toml", line = 11 },
+]

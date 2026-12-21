@@ -148,6 +148,14 @@ expected_file = "cfg_rtw_002_extras_and_override_control/expected.toml"
 consumers = ["V2-S5", "V2-S6"]
 
 [[cases]]
+id = "cfg_rtw_002_extras_hook"
+path = "cfg_rtw_002_extras_hook"
+warning_class = "runtime_write"
+target_rule = "CFG-RTW-002"
+expected_file = "cfg_rtw_002_extras_hook/expected.toml"
+consumers = ["V2-S5", "V2-S6"]
+
+[[cases]]
 id = "cfg_rtw_003_mesa_internal_max_timestep"
 path = "cfg_rtw_003_mesa_internal_max_timestep"
 warning_class = "runtime_write"

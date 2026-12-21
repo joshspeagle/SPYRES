@@ -79,6 +79,7 @@ class PolicyEvaluation:
     stale_acknowledgements: tuple[str, ...]
     policy_warnings: tuple[ConflictWarning, ...]
     internal_write_notes: tuple[dict[str, Any], ...]
+    runtime_overrides: tuple[dict[str, Any], ...]
     blocking_warnings: tuple[dict[str, Any], ...]
     error_warnings: tuple[dict[str, Any], ...]
     exit_code: int
@@ -273,6 +274,11 @@ def evaluate_resolution_policy(
 
     # Keep note-severity items clearly separated from user warnings.
     notes = [d for d in emitted_all if d.get("severity") == "note"]
+    rt_overrides = [
+        d
+        for d in triggered_all
+        if d.get("rule") in ("CFG-RTW-001", "CFG-RTW-002")
+    ]
     blocking: list[dict[str, Any]] = list(error_dicts)
     for d in emitted_all:
         sev = d.get("severity", "warn")
@@ -297,6 +303,7 @@ def evaluate_resolution_policy(
         stale_acknowledgements=tuple(stale_list),
         policy_warnings=tuple(policy_warns),
         internal_write_notes=tuple(notes),
+        runtime_overrides=tuple(rt_overrides),
         blocking_warnings=tuple(blocking),
         error_warnings=tuple(error_dicts),
         exit_code=exit_code,
@@ -402,6 +409,9 @@ def build_run_record(
     record["stale_acknowledgements"] = list(evaluation.stale_acknowledgements)
     record["internal_write_notes"] = [
         dict(item) for item in evaluation.internal_write_notes
+    ]
+    record["runtime_overrides"] = [
+        dict(item) for item in evaluation.runtime_overrides
     ]
     record["errors"] = list(result.errors)
     return record
